@@ -197,6 +197,8 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:skills:check` | 户口簿 F1~F12（含 F3 contracts 双向、F5 handler 存在、F11 注册、F12 manifest 双向） | error |
 | `prompts:data-source:check` | dataSource 声明 ↔ 模型/API | error |
 | `prompts:yaml:check` | 词表一致性（类型/角色/render 拼写） | error |
+| `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
+| `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
 | `prompts:fields-sync:check` | core fields ↔ 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
 | `prompts:payload-prefix:check:strict` | payload 稳定前缀护栏：真实遥测校验各 skill 最近 payload 首键仍在声明稳定段内（strict：违规即失败） | error |
 | `prompts:threshold-coupling:check` | 提示词文本 ↔ 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
@@ -211,7 +213,7 @@ field-sync 的缺项/孤儿不应由平台操作产生；若门禁报缺项/孤�
 SkillDesignPage「协议」tab：编辑 core（表单/源码双模式）→ **编译预览**（dry run，不触发语义
 judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 
-发布管线（prompt-lab.ts：225-484，`POST /publish-core`）：
+发布管线（`backend/src/routes/prompt-lab.ts` 的 `POST /publish-core`，配合 `backend/src/services/prompt-lab/publish-flow.ts`）：
 1. **编辑分级**：`classifyCoreEdit` → safe / restricted / blocked（字段冻结、平台包装字段等）。
 2. **审批门**：非 safe 编辑强制 `developerApproval.reference`（引用输入），缺失 → 422 `STRUCTURAL_CHANGE_REQUIRES_DEVELOPER_APPROVAL`。
 3. **语义门**：`decideSemanticGate` → 语义不确定 → 409 `SEMANTIC_UNCERTAIN`（前端可人工确认强制发布）。

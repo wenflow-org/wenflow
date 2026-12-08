@@ -27,7 +27,7 @@
 ## 三、光环效应拆分与微模型独立实验规范
 
 ### 为什么要拆分（已验证实证）
-- 在 `self-assessment-signal` 的全库 7,165 回合实测中（见 [self-assessment-signal.ts](../../backend/src/services/ai-teaching/self-assessment-signal.ts)），让**同一个教学主模型**在判完 `understanding` 后同轮输出 `selfAssessmentSignal`，会导致严重光环效应（82% 标 `high` 的回合学生并无自评，学生说“不懂”时仍有 20.3% 被标成 `high`）。
+- 在 `self-assessment-signal` 的全库 7,165 回合实测中（原 `self-assessment-signal.ts`，已于 2026-12-07 退役删除，见 §四 第二批），让**同一个教学主模型**在判完 `understanding` 后同轮输出 `selfAssessmentSignal`，会导致严重光环效应（82% 标 `high` 的回合学生并无自评，学生说“不懂”时仍有 20.3% 被标成 `high`）。
 - **结论**：「交给 LLM 处理」≠「全部塞进主教学模型同一次 JSON 输出」。
 
 ### 标准实验与接入流程

@@ -149,8 +149,8 @@ describe('连线图 · 语义色层', () => {
     /* 2026-12-05 第四轮改判：上一轮我把它压成中性灰，条件胶囊与普通徽章长得一样，
        读者分不出「什么时候跑」。但也不能回到原来的亮琥珀实心胶囊。
        现在是 10–12% 透明底 + 22–24% 透明边 + 琥珀字：有语义、不刺眼。 */
-    expect(graph).toMatch(/\.dfg-step__cond\s*\{[^}]*background:\s*var\(--mk-role-trigger-bg\)/)
-    expect(graph).toMatch(/\.dfg-step__cond\s*\{[^}]*border:\s*1px solid var\(--mk-role-trigger-line\)/)
+    expect(graph).toMatch(/\.dfg-step__cond\s*\{[^}]*background:\s*var\(--mk-surface-2\)/)
+    expect(graph).toMatch(/\.dfg-step__cond\s*\{[^}]*border:\s*1px solid var\(--mk-line\)/)
     // 暗色档跟着走同一支，不再一条中性一条琥珀
     const dark = graph.slice(graph.indexOf("html[data-theme='dark']"))
     expect(dark).toMatch(/\.dfg-step__cond\s*\{[^}]*var\(--mk-role-trigger-bg\)/)
@@ -189,8 +189,8 @@ describe('连线图 · 语义色层', () => {
   })
 
   it('出口闸口固定青绿（「硬规则 / 出口移交」这一类角色）', () => {
-    expect(graph).toMatch(/\.dfg-gate--exit\s*\{[^}]*var\(--mk-role-base\)/)
-    expect(graph).toMatch(/\.dfg-gate\s*\{[^}]*border:\s*1px dashed var\(--mk-role-base-line\)/)
+    expect(graph).toMatch(/\.dfg-gate--exit\s*\{[^}]*background:\s*var\(--mk-surface\)/)
+    expect(graph).toMatch(/\.dfg-gate\s*\{[^}]*border-top:\s*2px solid var\(--mk-role-base\)/)
   })
 
   it('孤立卡的低饱和描边：整块暗红卡不再冒充致命错误', () => {

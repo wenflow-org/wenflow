@@ -4,9 +4,9 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const files = execSync('git ls-files doc', { encoding: 'utf8' })
+const files = execSync('git ls-files doc "*.md"', { encoding: 'utf8' })
   .split('\n')
-  .filter((f) => f.endsWith('.md'));
+  .filter((f) => f.endsWith('.md') && (!f.includes('/') || f.startsWith('doc/')) && fs.existsSync(f));
 
 const broken = [];
 let checked = 0;

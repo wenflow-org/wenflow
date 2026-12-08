@@ -392,6 +392,19 @@
                 >{{ step.detail }}</span>
               </li>
             </ol>
+            <span
+              v-if="phaseModeBadge"
+              class="lessonbar__badge"
+              :title="phaseModeBadge.title"
+            >{{ phaseModeBadge.label }}</span>
+            <button
+              v-if="!completed && lessonPhase?.gapKcs?.length"
+              type="button"
+              class="lessonbar__gaps"
+              :aria-expanded="gapsOpen"
+              :title="`待验证知识点：${lessonPhase.gapKcs.join('、')}`"
+              @click="gapsOpen = !gapsOpen"
+            >待验证 {{ lessonPhase.gapKcs.length }}</button>
             <button
               v-if="sessionMistakes.length"
               type="button"
@@ -416,6 +429,31 @@
                 <p v-if="mk.explanation" class="mistakes-drawer__e">{{ mk.explanation }}</p>
               </li>
             </ul>
+          </div>
+          <div v-if="gapsOpen && !completed && lessonPhase?.gapKcs?.length" class="gaps-drawer">
+            <div class="gaps-drawer__head">
+              <strong>本课待验证知识点（{{ lessonPhase.gapKcs.length }}）</strong>
+              <button type="button" class="gaps-drawer__close" @click="gapsOpen = false">收起</button>
+            </div>
+            <ul class="gaps-drawer__list">
+              <li v-for="kc in lessonPhase.gapKcs" :key="kc" class="gaps-drawer__chip">{{ kc }}</li>
+            </ul>
+            <div class="gaps-drawer__actions">
+              <button
+                v-if="lessonPhase.phase === 'orient' || lessonPhase.phase === 'build'"
+                type="button"
+                class="gaps-drawer__btn"
+                :disabled="typing || finalizing || checkpointPending"
+                @click="gapsOpen = false; sendDirect('跳过讲解，直接考我')"
+              >跳过讲解，直接考我</button>
+              <button
+                v-if="(lessonPhase.phase === 'integrate' || lessonPhase.phase === 'transfer' || lessonPhase.phase === 'audit') && !lessonPhase.scaffoldReclaimed"
+                type="button"
+                class="gaps-drawer__btn"
+                :disabled="typing || finalizing || checkpointPending"
+                @click="gapsOpen = false; sendDirect('有点乱，你带我一步步理一下')"
+              >有点乱，带我理一下</button>
+            </div>
           </div>
           <!-- 板书灯箱：全页**唯一**的板书放大层（2026-12-05 走查）。
                此前左栏「放大」和板书右下角的「点击放大」各挂一套：
@@ -1823,6 +1861,7 @@ const lastTaughtPoint = ref('');
  * 回合/提交响应带摘要；刷新后从会话详情的 teachingState.lessonPhase 还原。协议未生效的课堂为 null（不显示阶段条）。
  */
 const lessonPhase = ref<LessonPhaseSummary | null>(null);
+const gapsOpen = ref(false);
 const mistakesOpen = ref(false);
 const boardQuizExpanded = ref(false);
 const highlightedMsgId = ref<string | null>(null);
@@ -1832,6 +1871,7 @@ function mergeLessonPhase(next: LessonPhaseSummary | null): LessonPhaseSummary |
   if (!next) return null;
   const prevSegments = lessonPhase.value?.segments;
   const segments = Array.isArray(next.segments) && next.segments.length ? next.segments : prevSegments;
+  const gapKcs = Array.isArray(next.gapKcs) ? next.gapKcs : lessonPhase.value?.gapKcs;
   const segNo = Number(next.segment);
   const derivedTitle = next.currentSegmentTitle
     ?? (Array.isArray(segments) && Number.isInteger(segNo)
@@ -1840,6 +1880,7 @@ function mergeLessonPhase(next: LessonPhaseSummary | null): LessonPhaseSummary |
   return {
     ...next,
     ...(segments ? { segments } : {}),
+    ...(gapKcs ? { gapKcs } : {}),
     ...(derivedTitle ? { currentSegmentTitle: derivedTitle } : {}),
   };
 }
@@ -1942,6 +1983,20 @@ const phaseSteps = computed(() => {
     };
   });
 });
+const phaseModeBadge = computed<{ label: string; title: string } | null>(() => {
+  const summary = lessonPhase.value;
+  if (!summary) return null;
+  if (summary.overloadDowngraded) {
+    return { label: '已精简节奏', title: '已为你减轻本课节奏，聚焦核心应用' };
+  }
+  if (summary.scaffoldReclaimed) {
+    return { label: '定点补漏', title: '针对刚暴露的盲区临时微补，补完即回检验' };
+  }
+  if (summary.scaffoldFaded) {
+    return { label: '直测模式', title: '已跳过基础铺垫，直接进入应用检验' };
+  }
+  return null;
+});
 /** 会话详情里持久化的阶段状态 → 顶部阶段条用的摘要 */
 function phaseFromTeachingState(raw: unknown): LessonPhaseSummary | null {
   const state = raw as LessonPhaseStatePayload | null | undefined;
@@ -1962,6 +2017,9 @@ function phaseFromTeachingState(raw: unknown): LessonPhaseSummary | null {
     ...(currentSegmentTitle ? { currentSegmentTitle } : {}),
     passedPhases: state?.passedPhases || [],
     challengesUpheld: state?.challengesUpheld,
+    overloadDowngraded: state?.overloadDowngraded === true,
+    scaffoldFaded: state?.scaffoldFaded === true,
+    scaffoldReclaimed: state?.scaffoldReclaimed === true,
   };
 }
 /**
@@ -7157,6 +7215,94 @@ onBeforeUnmount(() => {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--blue-deep);
+}
+.lessonbar__badge,
+.lessonbar__gaps {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--mk-radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 500;
+  white-space: nowrap;
+}
+.lessonbar__gaps {
+  cursor: pointer;
+}
+.lessonbar__gaps:hover {
+  border-color: var(--blue);
+  color: var(--blue-deep);
+}
+.lessonbar__badge {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  color: var(--blue-deep);
+}
+.gaps-drawer {
+  margin: 8px 16px 4px;
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
+}
+.gaps-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  margin-bottom: 8px;
+}
+.gaps-drawer__close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px * var(--mk-fs-scale));
+  cursor: pointer;
+}
+.gaps-drawer__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gaps-drawer__chip {
+  padding: 2px 9px;
+  border-radius: var(--mk-radius-pill);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(12px * var(--mk-fs-scale));
+}
+.gaps-drawer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.gaps-drawer__btn {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: var(--mk-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line));
+  background: var(--surface);
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 500;
+  cursor: pointer;
+}
+.gaps-drawer__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .lessonbar__mistakes {
   height: 26px;

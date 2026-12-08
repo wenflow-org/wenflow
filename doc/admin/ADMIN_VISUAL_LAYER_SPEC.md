@@ -152,7 +152,7 @@
 - 行内胶囊密度：胶囊只给「扫表时需要被一眼看到的状态档」——生命周期状态、课后总结结论（有总结 / 缺总结）。分类值（课型）、从属说明（低参与 / 手动结束）一律用文字；需要提醒但不升级为状态档的（建议处置）用「图标 + 文字」或直接收进 title，不铺色底。同一事实只占一处着色：时长不按长短分色。教学会话每行最多 1–2 枚胶囊。
 - 教学会话默认只给五个读点：课堂 / 用户 / 状态 / 时长 / 课后总结。课型默认收进列菜单（常态是「正课」）；用户格的邮箱与 ID、状态格的进度与结束方式、总结格的降级与建议处置全部收进 title，不再各占行内位置。课后总结行内只留两档，且两档都用徽章：有总结（绿色实心）/ 缺总结（琥珀虚线，含降级总结，与 KPI、筛选同一口径）；未生成按空值占位。
 - 学习状态列序与教学组对齐：用户 → 当前进度 → 趋势 / 疲劳 → 风险摘要 → 置信度 → 数据更新 → 操作。风险摘要前移到置信度之前，默认「风险优先」排序的判据先被看到。
-- 学习组身份列统一叫「用户」（GC / OC / TS 原有口径，学习状态、复习积压同此）。学习状态页无主体对象，用户列可居首；其余页保持「主体列 → 用户 → 状态/指标 → 时间 → 操作」。身份相关 KPI 与分页单位同步用「用户账号 / 低置信用户 / 位用户」，不再混用「学习者」。
+- 学习组身份列：目标对话 / 学习路径 / 教学会话 / 复习积压统一叫「用户」，保持「主体列 → 用户 → 状态/指标 → 时间 → 操作」。现状例外：`LearnerCenter.vue`（学习状态页）无主体对象且身份列居首，当前列头与 KPI/状态条仍沿用「学习者 / 低置信学习者 / 位学习者」。
 - 目标对话的「路径」状态并入「状态」列（已完成即已生成），不再单列重复；行点击本身已进座舱，因此不再单列「详情」按钮，路径页签入口收进 ⋯ 菜单的「查看路径」，操作列只保留溢出菜单。
 - 学习状态的操作列：行点击已进学习者详情，不再重复「详情」；唯一可见动作「发提醒」就是给该用户发一条站内信（`adminNotificationsApi.send`，标题是站内提醒），悬停说明渠道；「重算」在 ⋯。行动作统一 `.mk-link` 蓝，不按风险等级换色——风险由左侧风险摘要列表达。
 - 禁用在操作列里混用 `.mk-btn--sm` 与 `.mk-link`；禁用态仍用 `.mk-link:disabled`，不换成灰按钮。
@@ -276,7 +276,7 @@
 
 ## 1. 层级（Typography hierarchy）
 
-文本只有**三个角色 token**（micro 12 / body 14 / emphasis 15；档位覆写在 `styles/main.css` 的 `:root`（全局加载）—— 1440 档 12.5/14.5/15.5、1920 档 13/15/16，2800/3600 档见同名文件；`mk-primitives.css` 只被 admin 壳懒加载，内不再自造字号）。
+文本只有**三个角色 token**（micro 12 / body 14 / emphasis 15；档位覆写在 `styles/main.css` 的 `:root`（全局加载）—— 1440 档 12.5/14.5/15.5、1920 档 13/15/16、2560 档 14/16/17.5、3400 档 16/18/20，见同名文件；`mk-primitives.css` 只被 admin 壳懒加载，内不再自造字号）。
 展示型字号另有两条 token，不占文本档、不参与「≤3 档」计数：
 `--mk-fs-display`（页头 / hero / 登录标题 / 确认框标题，基准 24）与 `--mk-fs-metric`（KPI 数值，基准 26）。
 两条规则：
@@ -348,7 +348,7 @@
 | `.btn / .btn--sm` | `.mk-btn / .mk-btn--sm` | 原语 |
 | `.card/.card__head/.card__title/.card__sub/.card__tools/.card__body` | `.mk-card` 族（title 15/700） | 原语 |
 | `.grid + .card > .kpi` | `MkKpi`（白面、数值 28/700、foot 可带 ▲▼ 趋势）+ `.mk-kpi-grid` | 原语组件 |
-| `.tabs` | 顶层视图切换 = **下划线页签**（宿主页实现，如 `Users.vue` 的账号/学习状态；`.mk-pills` 不再承担视图切换，只留筛选/多标签过滤） | 页面 |
+| `.tabs` | 顶层视图切换 = **下划线页签**（宿主页实现，如 `HealthCenter.vue`、`ExecLogs.vue`、`AuditLogs.vue`、`SystemSettings.vue`；`.mk-pills` 不再承担视图切换，只留筛选/多标签过滤） | 页面 |
 | `.subtabs` | `MkSubTabs`（下划线式，9×12；抽屉/弹窗内部内容分区） | 原语组件 |
 | `.chips / .chip` | `.mk-pills / .mk-pill`（描边胶囊；激活=蓝底蓝字蓝调边） | 原语 |
 | `.chip` 内嵌下拉（卡头维度筛选：时间范围 / 节点 / 状态 / 级别…） | **共享原语** `MkPillSelect`（`.mk-pill` 触发器 + 自绘 listbox + 可见文本层）。**卡头里的维度下拉一律走它**：原生 `<select>` 的弹层由浏览器绘制，改不了圆角/描边/行距/选中态，故改为 `button[role=combobox]` + `ul[role=listbox]`，弹层参数与 `MkCols` 菜单同源（`--mk-surface` / `--mk-line` / `--mk-shadow-pop` / `--mk-z-menu`），保留 ↑↓ / Home / End / Enter / Esc 与点外部关闭 | 原语组件 |
@@ -363,7 +363,7 @@
 | `.skd-tbd`（96px 虚线占位块） | 页面本地复刻（SkillDetail 试跑页签：后端暂不下发逐步执行链路时的占位灰块——testSkill 暂只回最终输出；与 `.mk-empty--line` 的一行式空态是不同事实，同页「样例输出」卡未跑/无输出亦复用此块） | 页面 |
 | `.drawer/.modal/.ovl` | `.mk-drawer/.mk-modal` | 原语 |
 | `.field/.input/.select` | `.mk-filter__input/.mk-filter__select`、`.mk-field` | 原语 |
-| `.stageband/.stageband__legend/.sbl` | **共享原语**（`mk-primitives.css`，TeachingSessions / OpsContent / MemoryReview 共用） | 原语 |
+| `.stageband/.stageband__legend/.sbl` | **共享原语**（`mk-primitives.css` 保留的阶段条样式原语；教学组列表页已移除贴表分布条，`RunStageBar` 等沿用其 12px 圆角条视觉语言） | 原语 |
 | `.buckets/.bucket` | 页面本地复刻（GoalConversations / LearnerDetail） | 页面 |
 | `.loop` | 页面本地复刻（Overview 教学闭环） | 页面 |
 | ~~`.barchart`~~ | **不使用**：Overview 近 7 天活跃用统一柱图组件 `OvBars`（零值「·」+ 今日列高亮内建）；echarts 重图仍走 MkChart | — |
@@ -404,7 +404,7 @@
 
 ### 7.5.1 令牌层：唯一事实源
 
-`frontend/src/styles/tokens.css` 是 `--wf-*` 唯一令牌层（157 枚）。加载顺序由
+`frontend/src/styles/tokens.css` 是 `--wf-*` 唯一令牌层（158 枚）。加载顺序由
 `main.css` 顶部第一行 `@import` 保证——**必须早于** `design-system.css`、
 `admin-surface.css`、`main.css` 自身块，因为别名要指向已定义的令牌。
 
@@ -453,7 +453,7 @@ admin-theme.css
 
 ### 7.5.3 治理面已扩到用户侧
 
-守卫 `isGoverned()` 现覆盖 `views/v2/`、`components/user|chat|learning|ui/`、`HomeNext`、
+守卫 `isGoverned()` 现覆盖 `views/v2/`、`views/user/`、`components/user|chat|learning|ui/`、`HomeNext`、
 `VisionNext`；`HEX_CSS_TARGETS` 增补 `design-system.css`、`learning-components.css`。
 另含两条**硬失败**规则（非棘轮，必须恒为 0）：
 
@@ -470,7 +470,7 @@ admin-theme.css
 收窄到 admin。原因：规则 5/6 的建议是「改用 `<MkLoading>` / `.mk-skeleton`」，而这两个原语定义在
 `mk-primitives.css`——该文件只被 `AdminConsole.vue` **懒加载**，用户侧路由从不加载它。
 
-既有缺陷：`V2LearningPage.vue:110` 已经在用 `<MkLoading>`，但在用户侧路由下
+既有缺陷：`V2LearningPage.vue`（第 201 行）已经在用 `<MkLoading>`，但在用户侧路由下
 `.mk-spinner` 与 `.mk-loading` 两个类**零命中**，转圈根本不显示。照着规则 5 的报错去改
 用户侧页面，只会把同一个坏组件换一个地方用。
 
@@ -526,6 +526,77 @@ MkSelect 触发器裸 class 的 (0,1,0)——下拉在用户页会被清成透�
   42px 高、16px 圆角（工具条仍用 MkSelect 的 32px 紧凑档）。日期输入的日历钮按图标灰度处理，
   `color-scheme` 跟随明暗主题。
 - 用户侧文案不出现「平台默认」：状态条与调用日志统一写「内置模型 / 内置模型服务」。
+
+---
+
+## 8. 表格列宽与列头守卫（原列宽/表头规范合并）
+
+> 本节合并原 `ADMIN_COLUMN_WIDTH_SPEC.md` 与 `ADMIN_TABLE_HEADER_SPEC.md` 的有效口径。
+> 卡头工具条（`.mk-card__head`）的槽位、控件形态与筛选语法以 **§6 组件词汇表**为唯一口径，本节只约束表格列宽与 `<thead>` 列头。
+
+### 8.1 列宽机制契约与 token（原 ADMIN_COLUMN_WIDTH_SPEC）
+
+**机制契约（改表格前必读）**
+
+`.mk-table--fixed`（`table-layout: fixed` + `width: 100%`）下：
+
+1. **列宽是比例，不是绝对值**：容器余量按各列声明的基准宽**等比摊分**。基准合计 < 容器 → 全表等比放大；合计 > 容器 → 全表等比缩小且可能出现横向溢出。
+2. **每列都必须给宽度**：漏写 `<colgroup>` 且 `<th>` 未声明宽度类 = 全部列等分容器（例：10 列表每列平分宽度，导致 2 位数数字列白占超宽、文本列被挤高）。
+3. **各列基准合计必须 ≤ 容器宽**（1440 下 1140px，见 §10），否则整表横向溢出。
+4. 想让某列多拿宽度，只能提高它的基准占比；余量按各列宽度权重摊到所有列（无单一吸收列，不堆进主标识列，避免出现超宽空列）；长度不可预测的成对文本列用 `.mk-col--flex`（min/max 档）。
+
+**列宽 token（两档同步改）**
+
+定义处：`frontend/src/styles/main.css` `:root`（基准）+ `frontend/src/styles/mk-primitives.css` `@media (min-width: 2000px)`（4K 档，×≈1.16）。**改档位必须两处同步。**
+
+| token | 基准 | 2000 | 用途 |
+|---|---|---|---|
+| `--mk-col-id` | 128 | 148 | ID/短码（8-12 字符 + …，长 ID 先 `shortId()`） |
+| `--mk-col-time` | 72 | 84 | 纯时刻 `HH:mm:ss` |
+| `--mk-col-time-full` | 110 | 128 | 相对时间 / 含日期短戳 |
+| `--mk-col-datetime` | 176 | 205 | 完整日期时间（mono） |
+| `--mk-col-text-sm` | 168 | 195 | 短文本：阶段/类别/目标类型/「observe · 11 小时前」 |
+| `--mk-col-text` | 320 | 372 | 长文本列基准 |
+| `--mk-col-badge` | 64 | 76 | 状态徽章（≤3 字） |
+| `--mk-col-num` | 56 | 64 | 纯数字（右对齐） |
+| `--mk-col-num-wide` | 108 | 130 | 组合数字（12,345 · 6,789） |
+| `--mk-col-model` | 116 | 140 | 模型名/技能名 |
+| `--mk-col-model-wide` | 140 | 165 | 长模型名（含别名标注） |
+| `--mk-col-actions` | 72 | 84 | 操作列：1 按钮 |
+| `--mk-col-actions-wide` | 120 | 140 | 操作列：2-3 按钮 / 含 ⋯ 菜单 |
+| `--mk-col-flex-min/max` | 180/720 | 220/840 | 弹性列上下限 |
+| `--mk-cell-main-max` | 300 | 340 | `mk-cell-main` 主行截断上限 |
+
+（注：badge/num 的名义预算未计单元格左右 padding 24px，3 字徽章/带排序箭头的 3 字表头会差 10-20px，靠等比放大兜底；若某列渲染后贴边，优先升档而不是加像素。）
+
+**工具类与对齐契约**
+
+- 工具类 `.mk-col--id/-time/-time-full/-datetime/-text-sm/-text/-badge/-num/-num-wide/-model/-model-wide/-actions/-actions-wide/-flex`（`mk-primitives.css`）：只管宽度；字体/对齐归 `.mono` / `.mk-num` / `.mk-badge`，职责不重叠。
+- **数字列**：`th` + `td` 都加 `.mk-num`（右对齐 + `tabular-nums`，不换行；**不设等宽字体**，字体跟页面正文走、数字对齐由 `tabular-nums` 保证，等宽只留给 `.mono` 的 id/代码串；`.mk-table` 的 `td`/`th` 默认 `tabular-nums`，`.mk-num` 额外给右对齐与 `nowrap`）。
+- **fixed 表内 `.mk-num`/`.mk-actions` 的 `min-width` 被归零**（`.mk-table--fixed .mk-num`）：列宽即契约，`min-width` 会把 56px 数字列撑溢出、右对齐数字越过列缘挤进邻列 padding。
+- **截断三件套**：`.mk-ellipsis` / `.mk-cell-text(-lg)` / `.mk-cell-main strong`（上限 `--mk-cell-main-max`），长路径类单元格一律给 `title` 全值。
+
+### 8.2 列头语义与 `design:check` 守卫（原 ADMIN_TABLE_HEADER_SPEC 有效部分）
+
+**列头（`<thead>`）硬约束**
+
+1. **每个 `<th>` 声明 `scope`**：列表头 `scope="col"`；行表头 `scope="row"`，保证读屏软件能把单元格与列关联。
+2. **可排序列**：`th.mk-th--sortable` + `aria-sort`（`none` / `ascending` / `descending`）+ 内层 `button.mk-th__btn` + `span.mk-th__caret`。整格可点，按钮负责键盘与辅助技术；表头 `nowrap` 是列宽的事实下限，可排序列常驻淡指示器口径见 §6。
+3. **对齐**：文本左对齐；数字列 `td.mk-num`（表头同加 `.mk-num`，或 `th.mk-th--right`）；操作列 `th.mk-th--right`（宽度统一 `.mk-c-act`）。**禁止页面私有 `.right` / `.left`**。
+4. **粘性表头与底线分层**：表格放进 `.mk-table-scroll`，由 `.mk-page--fill` + `.mk-card--fill` 提供纵向滚动区（`mk-primitives.css` 已将 `th` 设为 `sticky; top: 0`），页面不另造吸顶。表头只靠 `background: var(--mk-table-head-bg)` + `1px` 底线分层，不做大写眉标、不加图标墙、不加第二层底色。
+5. **列宽声明**：列多或需要跨页对齐的表用 `.mk-table--fixed` 配 `<colgroup>` 或所有 `<th>` 带宽度类（`.mk-col--*` / 页面前缀列宽类 / `.mk-c-act`）；简单列表可自动布局（`.mk-table--nowrap`），操作列仍须 `mk-th--right`。
+
+**`npm run design:check` 守卫规则**
+
+三条硬失败规则（无基线，新写一处即断）在 `frontend/scripts/check-design-system.mjs`：
+
+| 规则 | 判据 |
+|---|---|
+| 20 | admin 页面每个 `<th>` 必须声明 `scope` |
+| 21 | `th.mk-th--sortable` 必须带 `aria-sort` |
+| 22 | `.mk-table--fixed` 必须配 `<colgroup>`，或该表所有 `<th>` 均带宽度类（裸 `<th>` 触发失败） |
+
+规则 20/21 使用引号感知的标签切分，属性表达式内出现 `>` 不会误判；规则 22 按表检查。
 
 ---
 

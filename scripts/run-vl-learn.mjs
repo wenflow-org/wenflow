@@ -32,7 +32,9 @@ function fetch(method, path, body, cookie) {
 async function main() {
   console.log('1. 登录 admin...');
   const login = await fetch('POST', '/api/admin-auth/login', {
-    name: 'admin', password: 'ChangeMe_2026_Admin', remember: true
+    name: process.env.E2E_ADMIN_NAME || process.env.INIT_ADMIN_NAME || 'admin',
+    password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
+    remember: true
   });
   const loginData = JSON.parse(login.body);
   if (!loginData.success) { console.log('  登录失败:', loginData); return; }

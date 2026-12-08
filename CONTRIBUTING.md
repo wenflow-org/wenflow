@@ -29,7 +29,7 @@
 
 ```bash
 # 1) 初始化 backend/.env（JWT_SECRET、AI 配置、初始管理员）
-npm run env:setup        # Windows PowerShell；Linux/macOS 用 cp backend/.env.example backend/.env 后手工填写
+npm run env:setup        # 全平台通用（node scripts/setup-env.mjs）
 
 # 2) 启动本机开发（自动装依赖、生成双 Prisma Client、执行 migrate、同步 core prompts）
 npm run dev

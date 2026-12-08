@@ -248,7 +248,6 @@ export function useCheckpointFlow(
       const sessionId = session.value.sessionId;
       const revision = session.value.revision;
       const checkpointIdempotencyKey = createCheckpointKey(checkpointId);
-      let streamed = '';
       let r: Record<string, any>;
       // 讲解流停滞看门狗（#113）：90s 内没有 judgement/delta 就中止，别让卡片永远停在
       // 「导师正在讲解…」。判定已到的情况会被外层 catch 保留（只丢讲解，不丢对错）。
@@ -306,7 +305,6 @@ export function useCheckpointFlow(
             // 「90s 无讲解即中止」会被永久喂住，状态行一直挂着只能刷新）
             if (!t) return;
             armSubmitWatchdog();
-            streamed += t;
             // 会话已被替换（重新开课）时不再往新会话的对话流里写旧回合的讲解
             if (session.value === sessionAtSubmit) explanation?.append(t);
           },

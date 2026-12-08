@@ -189,7 +189,7 @@ skill_model_configs 是运行时绑定层：路由（endpoint/key）、模型（
 参数覆盖（paramOverrides：temperature/topP/maxTokens，逐字段继承/覆盖）、兜底链（fallbackChain，
 ≤2 跳、同 tier、保存时校验该通道真能服务）。**运行时路由只读裸 skillId 行**（`skill:` 前缀行是
 展示名，PUT 会拒绝写入）。endpoint 必须带 scheme。生效值与来源以管理端 GET 投影为准
-（`generationParams.sources`）。详见 doc/MODEL_GATEWAY_DESIGN.md §4.5/§4.9。
+（`generationParams.sources`）。详见 doc/architecture/MODEL_GATEWAY_DESIGN.md §4.5/§4.9。
 
 ### 4.2 路由配置三个坑
 
@@ -197,8 +197,8 @@ skill_model_configs 是运行时绑定层：路由（endpoint/key）、模型（
    展示名，写入不生效。
 2. skill 级 endpoint 必须带 scheme（`http://…`），executor 自动补 `/v1/chat/completions`；
    无 scheme 时调用报 `NETWORK_POLICY_BLOCKED「URL 格式无效」`。
-3. backend/.env 新增变量需重启 dev 进程才生效——当前入口是 `node restart.mjs`（ts-node
-   `--transpile-only` 一次性启动，无 watcher），改完 env 后重跑 `npm run dev`（或 `node restart.mjs`）。
+3. backend/.env 新增变量需重启 dev 进程才生效——当前入口是 `node backend/restart.mjs`（ts-node
+   `--transpile-only` 一次性启动，无 watcher），改完 env 后重跑 `npm run dev`（或 `node backend/restart.mjs`）。
 
 ### 4.3 遥测护栏（建议告警项）
 

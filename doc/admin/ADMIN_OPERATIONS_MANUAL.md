@@ -16,7 +16,7 @@
 
 ### 1.1 管理端定位与登录
 
-- 管理端是**运营驾驶舱 + 排障台**，回答四类问题：教学闭环是否跑通、用户/学习者是否健康、Skill 是否在正常运行、成本是否异常（`manifest.ts:47-77`；`Overview.vue:1-359`）。
+- 管理端是**运营驾驶舱 + 排障台**，回答四类问题：教学闭环是否跑通、用户/学习者是否健康、Skill 是否在正常运行、成本是否异常（`manifest.ts` `MOCK_SCENES`；`Overview.vue`）。
 - 入口：访问 `/admin` 会重定向到 `/admin/overview`（`router/index.ts:182-184`）。
 - 登录页 `/admin/login`（`router/index.ts:176-181`）：
   - 字段为**管理员账号 + 密码 + 「记住本机登录状态」勾选**（`Login.vue:20-77`）。
@@ -30,31 +30,30 @@
 
 ### 1.2 页面地图（路由 → 一句话职责）
 
-侧栏由 `manifest.ts:47-77` 单源定义，`MOCK_SCENES` 共 20 条目：19 个可见场景（1 个置顶「平台总览」+ 18 个分属运营 / 学习 / 仿真 / Skill / 观测与排查五组）+ 1 个隐藏场景（glossary 运营术语表，顶栏帮助按钮入口）。`/admin/:page?` 是唯一宿主路由（`router/index.ts:375`），组件注册见 `AdminConsole.vue:133-173`。
+侧栏由 `manifest.ts`（`MOCK_SCENES`）单源定义，共 **19 条目**：18 个可见场景（2 个置顶「平台总览 / 运营中心」+ 16 个分属「学习业务 / 仿真评测 / 引擎编排 / 观测排查 / 系统与安全」五组）+ 1 个隐藏场景（`glossary` 运营术语表，顶栏帮助按钮入口）。`/admin/:page?` 是唯一宿主路由（`router/index.ts`），组件注册见 `AdminConsole.vue`（`SCENE_COMPONENTS`）。
 
 | 组 | 路由 | 场景 label | 一句话职责 | 组件 |
 |---|---|---|---|---|
-| 总览 | `/admin/overview` | 平台总览 | 全站健康一屏：KPI + 教学闭环 + 待办 + 事件流 | `Overview.vue` |
-| 运营 | `/admin/ops-hub` | 运营中心 | 反馈、成就、公告、站内通知（运营待办页签 2026-11-09 下线） | `OpsHub.vue` |
-| 学习 | `/admin/goal-conversations` | 目标对话 | 目标澄清会话、路径生成源头、重建/删除 | `GoalConversations.vue` |
-| 学习 | `/admin/learning-paths` | 学习路径 | 路径治理：下线/恢复/删除、状态分布 | `OpsContent.vue` |
-| 学习 | `/admin/teaching-sessions` | 教学会话 | 会话状态实时监视、缺总结/异常/建议定位 | `TeachingSessions.vue` |
-| 学习 | `/admin/learner-state` | 学习状态 | 学习者状态分布、风险与低置信群体排查、重算 | `LearnerCenter.vue` |
-| 学习 | `/admin/memory-review` | 复习积压 | FSRS 到期积压、课内温故计划、概念归并审计 | `MemoryReviewOverview.vue` |
-| 仿真 | `/admin/virtual-learners` | 虚拟学习者 | 合成画像压测教学闭环、运行/回收 | `VirtualLearners.vue` |
-| 仿真 | `/admin/session-audit` | 会话评审报告 | 黑盒运行双评估（裁判终局评审 + 角色保真审计）的唯一查看面 | `SessionAudit.vue` |
-| 仿真 | `/admin/virtual-learner-cards` | 学习者卡库 | 角色卡（纯档案+故事池，不建账号）导入导出 | `VirtualLearnerCards.vue` |
-| Skill | `/admin/orchestrator` | 字段流转 | 顶层 Agent 数据流转、字段影响范围、治理 | `Orchestrator.vue` |
-| Skill | `/admin/skills` | Skill 目录 | Skill 运行；页头「批量模型配置」弹窗 | `Skills.vue` |
-| Skill | `/admin/system-settings?tab=api` | 模型与外部接入 | 联网搜索（外部 provider 密钥/入口/启停）并入首页签；旧 `/admin/addons` 已改投 `tab=api` | `ExternalSearchPanel.vue` |
-| 观测与排查 | `/admin/execution-logs` | 执行日志 | Skill 执行日志 + Trace 链路、失败定位 | `ExecLogs.vue` |
-| 观测与排查 | `/admin/audit-logs` | 审计日志 | 管理操作审计 + 管理员登录审计 | `AuditLogs.vue` |
-| 观测与排查 | `/admin/token-cost` | 成本分析 | 模型/Skill/用户/模型维度 Token 与成本 | `TokenCost.vue` |
-| 观测与排查 | `/admin/health-center` | 健康中心 | 服务可用性、一致性核查、完成度 | `HealthCenter.vue` |
-| 运营 | `/admin/system-settings` | 系统设置 | 模型与外部接入 / 数据导出 / 会话安全 / 访问与注册（`?tab=api|export|security|access`） | `SystemSettings.vue`（内嵌 `ApiConfig.vue` 等） |
-| 运营 | `/admin/people` | 用户账号 | 账号管理：角色、登录状态、软删/恢复、批量导出、注册设置 | `People.vue`（内嵌 `Users.vue`） |
+| 置顶（总览） | `/admin/overview` | 平台总览 | 全站健康一屏：KPI + 教学闭环 + 待办 + 事件流 | `Overview.vue` |
+| 置顶（总览） | `/admin/ops-hub` | 运营中心 | 反馈、成就、公告、站内通知（运营待办页签 2026-11-09 下线） | `OpsHub.vue` |
+| 学习业务 | `/admin/goal-conversations` | 目标对话 | 目标澄清会话、路径生成源头、重建/删除 | `GoalConversations.vue` |
+| 学习业务 | `/admin/learning-paths` | 学习路径 | 路径治理：下线/恢复/删除、状态分布 | `OpsContent.vue` |
+| 学习业务 | `/admin/teaching-sessions` | 教学会话 | 会话状态实时监视、缺总结/异常/建议定位 | `TeachingSessions.vue` |
+| 学习业务 | `/admin/learner-state` | 学习状态 | 学习者状态分布、风险与低置信群体排查、重算 | `LearnerCenter.vue` |
+| 学习业务 | `/admin/memory-review` | 复习积压 | FSRS 到期积压、课内温故计划、概念归并审计 | `MemoryReviewOverview.vue` |
+| 仿真评测 | `/admin/virtual-learner-cards` | 学习者卡库 | 角色卡（纯档案+故事池，不建账号）导入导出 | `VirtualLearnerCards.vue` |
+| 仿真评测 | `/admin/virtual-learners` | 虚拟学习者 | 合成画像压测教学闭环、运行/回收 | `VirtualLearners.vue` |
+| 仿真评测 | `/admin/session-audit` | 会话评审报告 | 黑盒运行双评估（裁判终局评审 + 角色保真审计）的唯一查看面 | `SessionAudit.vue` |
+| 引擎编排 | `/admin/orchestrator` | 字段流转 | 顶层 Agent 数据流转、字段影响范围与字段路由 | `Orchestrator.vue` |
+| 引擎编排 | `/admin/skills` | Skill 目录 | Skill 运行；页头「批量模型配置」弹窗 | `Skills.vue` |
+| 观测排查 | `/admin/health-center` | 健康中心 | 服务可用性、一致性核查、完成度、事件投递失败 | `HealthCenter.vue` |
+| 观测排查 | `/admin/execution-logs` | 执行日志 | Skill 执行日志 + Trace 链路、失败定位 | `ExecLogs.vue` |
+| 观测排查 | `/admin/token-cost` | 成本分析 | 模型/Skill/用户维度 Token 与成本 | `TokenCost.vue` |
+| 系统与安全 | `/admin/people` | 用户账号 | 账号管理：角色、登录状态、软删/恢复、批量导出、注册设置 | `People.vue`（内嵌 `Users.vue`） |
+| 系统与安全 | `/admin/audit-logs` | 审计日志 | 管理操作审计 + 管理员登录审计 | `AuditLogs.vue` |
+| 系统与安全 | `/admin/system-settings` | 系统设置 | 模型与外部接入（含对话/向量/重排/决策模型与联网搜索）/ 数据导出 / 会话安全 / 访问与注册（`?tab=api|export|security|access`） | `SystemSettings.vue`（内嵌 `ApiConfig.vue` 等） |
 
-**二级页**（不占独立侧栏项，经 `?view=&id=` 深链寻址，`AdminConsole.vue:175-190, 276-360`）：
+**二级页**（不占独立侧栏项，经 `?view=&id=` 深链寻址，`AdminConsole.vue` `DETAIL_COMPONENTS`）：
 
 | `view` 取值 | 二级页 | 组件 |
 |---|---|---|
@@ -62,12 +61,14 @@
 | `user` | `LearnerDetail.vue` 的别名（默认落概览；账号信息已并入概览右栏） | `LearnerDetail.vue` |
 | `virtual` | 虚拟学习者画像 | `VirtualProfile.vue` |
 | `session` / `session-real` | 会话座舱（虚拟会话控制台 / 真实会话只读监控） | `SessionCockpit.vue` |
-| `path` | 路径详情 | `PathDetail.vue` |
+| `path` | 路径详情（深链适配层：反查目标对话后换开座舱 Path 页签，无关联对话时展示孤儿路径卡片） | `PathDetail.vue` |
 | `skill` | Skill 详情 | `SkillDetail.vue` |
+| `card` | 角色卡详情（学习者卡库点卡进入） | `CardDetailPage.vue` |
+| `card-import` | 导入角色卡（学习者卡库页头「导入卡」进入） | `CardImportPage.vue` |
 
-**隐藏场景**（不在侧栏但 URL 可达）：`/admin/glossary`（运营术语表，manifest `hidden: true`，顶栏帮助按钮入口，`glossary` 组件）；`/admin/skill-workbench`（Skill 工作台：核心文件清单与编译同步状态；「从 0 新建 Skill」统一走 CLI，管理台不提供 —— `PromptWorkbench.vue:172`，注册见 `AdminConsole.vue:167-169`）；`/admin/skills/:agentId+`（Skill 详情旧深链，重定向到 `?view=skill&id=`，`router/index.ts:195`）。
+**隐藏场景**（不在侧栏但 URL 可达）：`/admin/glossary`（运营术语表，manifest `hidden: true`，顶栏帮助按钮入口，`AdminGlossary.vue`）；`/admin/skill-workbench`（Skill 工作台：核心文件清单与编译同步状态；「从 0 新建 Skill」统一走 CLI，管理台不提供 —— `PromptWorkbench.vue`，注册见 `AdminConsole.vue` `SCENE_COMPONENTS['skill-workbench']`）；`/admin/skills/:agentId+`（Skill 详情旧深链，重定向到 `?view=skill&id=`，`router/index.ts`）。
 
-**常见旧书签重定向**（`router/index.ts:187-373`）：`/admin/console/:page`、`/admin/users→people`、`/admin/learner-center|profile-learner-models→learner-state`、`/admin/sessions?tab=`（→ teaching-sessions / goal-conversations / learning-paths）、`/admin/content|ops-content→learning-paths`、`/admin/skills?tab=prompt-eval→skills`、`/admin/health→health-center`、`/admin/traces|trace-waterfall|prompt-call-logs|event-center→execution-logs`、`/admin/batch-experiments→virtual-learners`、`/admin/feedback→ops-hub?tab=feedback`、`/admin/announcements|messages→ops-hub?tab=announce`、`/admin/notifications→ops-hub?tab=inapp`、`/admin/achievements|ops-achievements→ops-hub?tab=achievements`、`/admin/devtools→health-center`、`/admin/export-data→system-settings?tab=export`、`/admin/session-security→system-settings?tab=security`、`/admin/access-control→system-settings?tab=access`、`/admin/models|api-config→system-settings?tab=api`、`/admin/prompt-eval→skills`、`/admin/ops-center?tab=tools→health-center`、`/admin/addons|external-capabilities→system-settings?tab=api`。
+**常见旧书签重定向**（`router/index.ts` 旧 URL 别名区）：`/admin/console/:page`、`/admin/users→people`、`/admin/learner-center|profile-learner-models→learner-state`、`/admin/sessions?tab=`（→ teaching-sessions / goal-conversations / learning-paths）、`/admin/content|ops-content→learning-paths`、`/admin/skills?tab=prompt-eval→skills`、`/admin/health→health-center`、`/admin/traces|trace-waterfall|prompt-call-logs|event-center→execution-logs`、`/admin/batch-experiments→virtual-learners`、`/admin/feedback→ops-hub?tab=feedback`、`/admin/announcements|messages→ops-hub?tab=announce`、`/admin/notifications→ops-hub?tab=inapp`、`/admin/achievements|ops-achievements→ops-hub?tab=achievements`、`/admin/devtools→health-center`、`/admin/export-data→system-settings?tab=export`、`/admin/session-security→system-settings?tab=security`、`/admin/access-control→system-settings?tab=access`、`/admin/models|api-config→system-settings?tab=api`、`/admin/prompt-eval→skills`、`/admin/ops-center?tab=tools→health-center`、`/admin/addons|external-capabilities→system-settings?tab=api`。
 
 ### 1.3 全局交互方言（写一次，全站适用）
 
@@ -76,11 +77,8 @@
    - 口径写法：`hint` = 一短句可见口径；悬停 `title` = 长解释。`tone`（ok/warn/bad）给数字着色；`clickable` 表示可点跳转（`MkKpi.vue:1-23`）。
    - **列表页可能没有 KPI 栅格**（撤带属正常设计），不据此判缺陷。
 
-2. **贴表分布条（`MkDistBand`）**：教学组与多页统一标准件。
-   - 位置：**列表卡上方、页面级**（分段条在上）。
-   - 点击分段或图例 = 下钻筛选下方表格，**再点同段取消**（`MkDistBand.vue:20-48, 77-90`）。
-   - 图例恒显计数（含 0 值档），非零段才出色块；偏态保护：1 人也露出可点色标（段宽下限 3% + `min-width:14px`，`MkDistBand.vue:95-97, 112`）。
-   - 口径提示：分布条若副标标注「窗口 / 非全量」，表示只统计**当前已加载列表**；服务端全量的页面会在副标写明「服务端 group-by」。
+2. **贴表分布条（`MkDistBand`）**：教学组六页已全面移除 `MkDistBand`（改为 KPI + 下拉筛选承载，守卫见 `distband-collapse.test.ts`），当前全站仅 `VirtualLearnerRunningBar.vue`（虚拟学习者运行态阶段分布条）使用。
+   - 交互特性：点击分段或图例可下钻展开对应阶段实例，再点取消；图例恒显计数（含 0 值档），非零段出色块，并带偏态保护（`MkDistBand.vue`）。
 
 3. **下划线页签（tabs）**：页内视图切换一律下划线 tabs（激活蓝字 + 2px 蓝下划线）；**胶囊 pills 只做筛选 chips，不做视图切换**（`HealthCenter.vue:88-108`；`ExecLogs.vue:49-51`；`AuditLogs.vue:49-66`）。
 
@@ -93,8 +91,8 @@
 7. **抽屉与二级页**：实体详情一律走**二级页**（行点击或详情钮 → `?view=&id=`，可刷新/分享/前进后退），不再用抽屉；弹层只留给子实体（任务详情、干预提醒等）（`store.ts:289-331`；`PathDetail.vue:48-50`）。
 
 8. **深链参数惯例**：
-   - 二级页：`?view=<learner|user|virtual|session|session-real|path|skill>&id=<实体ID>`，可带 `includeTest=true`（查看虚拟/测试账号明细，`AdminConsole.vue:283-298`）。
-   - 旧 `?skill=<id>` 会被自动翻译成 `?view=skill&id=<id>`（`AdminConsole.vue:405-420`）。
+   - 二级页：`?view=<learner|user|virtual|session|session-real|path|skill|card|card-import>&id=<实体ID>`，可带 `includeTest=true`（查看虚拟/测试账号明细，`AdminConsole.vue`）。
+   - 旧 `?skill=<id>` 会被自动翻译成 `?view=skill&id=<id>`（`AdminConsole.vue`）。
    - 跨页排查意图（`store.ts:230-241`）跳执行日志时写入：`?agent=<SkillID>&status=<err|warn|ok>&cat=<错误类别>&range=<时间窗>`。
    - 页面内页签/子视图深链：`?tab=`（如 `skills`、`health-center`、`ops-hub`、`audit-logs`、`execution-logs`、`system-settings`）。
 
@@ -157,7 +155,7 @@
 | 状态条（独立非嵌入时） | 共 N 人（截断时「共 TOTAL 人 · 当前显示 M」）· 近 7 天活跃 N；title 另含管理员数与注册开关（`Users.vue:3-20`） |
 | pills 计数 | 全部 / 管理员 / 普通用户 / 近 7 天活跃 / 近 7 日新增 / 从未登录 / 已删除；「近 7 天活跃」= `lastLoginAt` 在 7 天内（`Users.vue:465-472, 374`） |
 | 「已删除」列表 | 独立数据源 `GET /admin/users?status=deleted`（`Users.vue:331-370`；`adminApi.ts:2273-2276`） |
-| 默认隐藏列 | 选择框（列菜单可恢复）（`Users.vue:60-63, 410-433`） |
+| 默认隐藏列 | 注册时间（列菜单可恢复；勾选列默认常驻）（`Users.vue` `MkCols`） |
 | 等级 / XP | 等级由 XP 按公式 `floor(sqrt(xp/100))+1` 推导，展示「L2 · 进阶 · N 条路径」，悬停看 XP 与升级差（`learner-profile.ts:76-83, 101-102`；展示见 `Users.vue:139`） |
 
 **常见操作**
@@ -349,7 +347,7 @@
 
 **常见操作**
 1. 看积压：读「当前到期」KPI；列表默认按待复习量倒序，从上往下处理；或点「有待复习」快筛只看有待复习者。
-2. 进明细：点整行 → 学习者详情二级页的「记忆与复习」页签（`MemoryReviewOverview.vue:594-598`）；旧深链 `?userId=` 由本页转发到「记忆调度」页签（`MemoryReviewOverview.vue:604-620`）。
+2. 进明细：点整行 → 学习者详情二级页的「记忆与复习」页签（`MemoryReviewOverview.vue` `openLearner`）；旧深链 `?userId=` 同样由本页转发到 `tab=memory`「记忆与复习」页签（`MemoryReviewOverview.vue` `onMounted`，落点常量 `LEARNER_DETAIL_LANDING.memoryReview`）。
 3. 待确认 / 归并候选 / 散键：点行内对应数字 → 学习者详情「记忆调度」页签（确认 / 驳回 / 执行归并 / 回滚都在那里）（`MemoryReviewOverview.vue:167, 179, 188, 601-603`）。
 4. 重新观察：行内「重新观察」= 对该用户跑一次记忆复盘（只记录建议，不动 `memory_traces`）（`MemoryReviewOverview.vue:213, 562-590`；`adminApi.ts:455-456`）。
 
@@ -415,7 +413,7 @@
 | 执行日志 | `/admin/execution-logs` | 日志 + Trace 链路排障 | 页签：日志 / Trace 链路。筛选：状态下拉(err/warn/ok)、来源(测试)、时间窗(15m/1h/today/yesterday/week/month/all/自定义)、节点(Skill)、关键词、Trace ID、sessionId、错误类别。URL 参数：`agent/status/cat/range/q/trace/session/test/from/to`（`ExecLogs.vue:66-127, 880-936`） |
 | 成本分析 | `/admin/token-cost` | Token 与成本透视 | 时间窗 7/30/90 天；KPI：调用成本、已定价调用、总 Token、失败。按 Skill / 按用户（支持搜索，单次上限 100，可「查看全部」）/ 按模型排行；CSV 导出（`TokenCost.vue:82-112, 155-260, 361-405, 485-530`） |
 | 审计日志 | `/admin/audit-logs` | 管理操作 + 管理员登录审计 | 页签：操作审计 / 登录审计（`?tab=login`）。时间窗 today/yesterday/week/month/all；失败下钻走 KPI「失败记录」与「失败动作」下拉（仅状态=仅失败时出现）。登录审计行可跳「会话安全」（`AuditLogs.vue:49-66, 105-115, 325-326, 948-951`） |
-| 系统设置 | `/admin/system-settings` | 模型与外部接入 / 数据导出 / 会话安全 / 访问与注册 | 页签 `api` / `export` / `security` / `access`（`?tab=`）；旧 `/admin/api-config`、`/admin/models` 落 `tab=api`，旧 `?tab=security` 落 `tab=access`，旧 `/admin/addons`、`/admin/external-capabilities` 与 `?tab=addons` 均落 `tab=api`（`SystemSettings.vue`）。模型与外部接入页签内：供应商面板（平台详情二级页签 = 模型 / 连接 / 基础设施 / 生成参数）+ 调用策略 + 外部检索（`ExternalSearchPanel.vue`：联网搜索 / 抓取的 provider 密钥、地址与启停），无页首 KPI 带。**基础设施模型**：平台供应商详情二级页签「基础设施」与页内 InfraModelsPanel（`ApiConfig.vue`），管 Embedding / Reranker 端点·密钥·模型（默认 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`），管理端配置优先于 `EMBEDDING_*`/`RERANK_*` 环境变量；任一未配置则资料语义层 fail-open 回退关键词（不报错、功能降级） |
+| 系统设置 | `/admin/system-settings` | 模型与外部接入 / 数据导出 / 会话安全 / 访问与注册 | 页签 `api` / `export` / `security` / `access`（`?tab=`）；旧 `/admin/api-config`、`/admin/models` 落 `tab=api`，旧 `?tab=security` 落 `tab=access`，旧 `/admin/addons`、`/admin/external-capabilities` 与 `?tab=addons` 均落 `tab=api`（`SystemSettings.vue`）。「模型与外部接入」首页签无旧二级页签、无页首 KPI 带，自上而下三级平铺：① 顶部紧凑通道与自检栏（主通道 + 测试连通 / 连接与策略弹窗 / 全链路自检）② 2×2 能力槽位矩阵（对话模型 / 向量模型 / 重排模型 / 决策，`InfraModelsPanel`；向量/重排默认 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`，管理端配置优先于 `EMBEDDING_*`/`RERANK_*` 环境变量，任一未配置时资料语义层 fail-open 回退关键词）③ 对话模型库 + 外部检索（`ExternalSearchPanel.vue`：联网搜索/抓取的 provider 密钥、地址与启停） |
 | 外部检索 | `/admin/system-settings?tab=api` | 联网搜索 provider 配置与启停 | 单列卡：搜索（单档，选一家）/ 抓取（可排主备）的密钥与地址、单点测试、启停；插件页签与生图 / MCP 本机工具已下线（`ExternalSearchPanel.vue`） |
 | 运营中心 | `/admin/ops-hub` | 反馈 / 成就 / 公告 / 站内通知 | 页签：`feedback` / `achievements` / `announce` / `inapp`（`?tab=`；`todo` 2026-11-09 下线并改投 `feedback`）；子视图不向宿主上报计数，无「未访问」占位（`OpsHub.vue`） |
 | 学习者详情（二级页） | `?view=learner` 或 `?view=user` | 单学习者概览/画像/证据/图谱/会话/记忆与复习/记忆调度（账号信息在概览右栏） | 会话窗口「该学习者最近 20 条教学会话」；记忆页签空态「完成教学回合后自动生成」（`LearnerDetail.vue:757-758, 873-878, 943`） |
@@ -442,7 +440,7 @@
 2. 点行进入学习者详情，看「证据」时间线：低置信且 `signal` 偏 struggle/incomplete 才是问题；domain 类证据（goal/path）不套学习成败语义（`evidence.ts:1-40`）。
 3. 看该用户教学会话：`/admin/teaching-sessions` 搜索，找中断/超时/重复失败的会话（`TeachingSessions.vue:121, 213-226`）。
 4. 若会话大量缺总结 → 去执行日志按 `sessionId` 查 `teaching-wrapup` 失败。
-5. 若概念挣扎集中 → 直接在学习者详情的「记忆与复习 / 记忆调度」页签看（`LearnerDetail.vue:1108-1115`）；旧深链 `/admin/memory-review?userId=<id>` 会转发到「记忆调度」页签（`MemoryReviewOverview.vue:604-620`）。在该页签看薄弱项与「需回路径重学」。
+5. 若概念挣扎集中 → 直接在学习者详情的「记忆与复习 / 记忆调度」页签看（`LearnerDetail.vue`）；旧深链 `/admin/memory-review?userId=<id>` 会转发到 `tab=memory`「记忆与复习」页签（`MemoryReviewOverview.vue` `onMounted`）。在该页签看薄弱项与「需回路径重学」。
 6. 处置：必要时行内「发提醒」发站内通知（`LearnerCenter.vue:445-480`）；数据疑似陈旧时单条「重算」快照。
 
 ### SOP-3 教学会话卡住 / 异常怎么处置
@@ -498,7 +496,7 @@
 ## 4. 机器可读附录（YAML 速查表）
 
 > 供 agent 直接解析。`route` 为深链地址；`subpage` 为二级页 `view` 取值；`filters` 为可用筛选参数（URL 或页面控件）；`actions` 为动作名（`destructive:true` 属破坏性，见 §5）。
-> 参数来源：`store.ts:230-241`、`AdminConsole.vue:276-360`、各页面 `route.query` 与 API 封装。
+> 参数来源：`store.ts`、`AdminConsole.vue`、各页面 `route.query` 与 API 封装。
 
 ```yaml
 version: 1
@@ -509,7 +507,7 @@ entry:
   default_redirect: /admin/overview
   auth: "HttpOnly cookie; JS session marker key = wenflow_admin_session; account JSON key = admin_user"
 subpage_query:
-  view_values: [learner, user, virtual, session, session-real, path, skill]
+  view_values: [learner, user, virtual, session, session-real, path, skill, card, card-import]
   id_param: id
   scope_param: includeTest   # 二级页深链参数（true = 查看虚拟/测试账号明细）；无页级共享开关
 legacy_alias:
@@ -532,10 +530,10 @@ pages:
     scene: people
     purpose: 账号管理（角色/登录状态/软删恢复/批量导出）
     kpis: []   # 已无 KPI/口径开关：列表 = 全部非虚拟账号，测试/审计账号行内备注
-    filters: {search: [昵称, 邮箱, ID], pills: [all, admin, user, online, deleted]}
+    filters: {search: [昵称, 邮箱, ID], pills: [all, admin, user, online, new7d, never, deleted]}
     table:
       columns: [用户, 邮箱, 角色, 路径/会话, 注册时间, 最后登录, 操作]
-      default_hidden: [check, created]
+      default_hidden: [created]
       sort: [user, level, paths, created, lastlogin]
       page_size: [15, 30, 50, 100]
     actions:
@@ -557,7 +555,7 @@ pages:
       risk: "trend == down || fatigue == 高 || has_risk_summary"
       watch: "!risk && fatigue == 中"
       low_confidence: "confidence < 0.5"
-    window_limit: 500
+    window_limit: 2000
     actions:
       - {name: openDetail, view: learner}
       - {name: openIntervene, write: true, api: "POST /admin/notifications (kind=learning, scope=user)"}
@@ -612,14 +610,12 @@ pages:
       - {name: remove, destructive: true, api: "DELETE /admin/learning-content/paths/:id"}
   - id: path-detail
     subpage: path
-    purpose: 路径结构（阶段/任务）
+    purpose: 路径深链适配层（解析关联目标对话后换开座舱 Path 页签；无关联对话时展示孤儿路径卡片；路径内容体在 PathJourneyPanel.vue）
     metrics:
-      overall_progress: "completed stages / total stages"
-      task_totals: "completed subtasks / total subtasks (different denominator)"
+      stage_tasks: "completed tasks / total tasks (per stage header)"
     actions:
       - {name: toggleArchive, write: true}
       - {name: goLearner, view: learner, includeTest: true}
-      - {name: openTask, modal: true}
   - id: memory-review
     route: /admin/memory-review
     scene: memory-review
@@ -631,9 +627,9 @@ pages:
       sort: due desc
       columns: [用户, 记忆痕迹, 待复习, 需关注, 归并候选, 散键, 记忆强度, 最近复习, 操作]
     note: 无到期时间轴分布带；明细/归并/回滚在学习者详情「记忆与复习 / 记忆调度」页签
-    detail_query: "?userId=<id>"   # 旧深链转发到学习者详情
+    detail_query: "?userId=<id>"   # 旧深链转发到学习者详情「记忆与复习」页签（tab=memory）
     actions:
-      - {name: openDetail, view: learner, tab: memoryReview}
+      - {name: openDetail, view: learner, tab: memory}
       - {name: openOps, view: learner, tab: memory-ops}
       - {name: recompute, write: true, api: "POST /admin/memory-review/:userId/recompute", effect: observe-only}
   - id: health-center
@@ -655,7 +651,6 @@ pages:
     kpis: [完成率, 系统失败率, 今日调用, 无响应候选]
     actions:
       - {name: openCreate, write: true}
-      - {name: openBatchCreate, write: true}
       - {name: openReclaimModal, write: true, kind: mark-stalled-failed, dry_run: true}
   - id: session-audit
     route: /admin/session-audit
@@ -671,7 +666,7 @@ pages:
     route: /admin/orchestrator
     scene: orchestrator
     purpose: 顶层 Agent 数据流转/字段血缘/治理
-    panes: [overview, <5 stages>, journey, routing, governance]   # 总览 + 五阶段；阶段内二级页签 字段旅程/字段路由/治理
+    panes: [overview, <5 stages>, journey, routing]   # 总览 + 五阶段；阶段内二级页签 字段旅程/字段路由（治理区已撤除）
     note: 无页级 KPI/告警条（阶段/Skill 进总览卡头 meta，治理信号在健康中心）
     deep_links: {compat_tab: "?tab=topology"}
   - id: skills
@@ -716,7 +711,7 @@ pages:
     purpose: 模型与外部接入/数据导出/会话安全/访问与注册
     kpis: []   # 无页首 KPI 带
     tabs: [api, export, security, access]
-    sub_tabs: [model, connection, infra, generation]   # 模型与外部接入 → 供应商详情二级页签
+    api_panels: [通道与自检栏, 能力槽位矩阵(对话/向量/重排/决策), 对话模型库, 外部检索]   # 三级平铺，无旧二级页签
     note: 旧 /admin/api-config、/admin/models 落 tab=api；旧 ?tab=security 落 tab=access；旧 ?tab=addons 与 /admin/addons、/admin/external-capabilities 均落 tab=api
     actions:
       - {name: revokeAdminSession, destructive: true, api: "DELETE /admin/sessions/:id"}

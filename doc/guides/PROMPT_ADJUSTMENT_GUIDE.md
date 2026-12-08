@@ -4,7 +4,7 @@
 
 > 面向拿到项目后需要调整提示词的开发者/运营。prompt 体系**只有一个入口**：内容调整统一改
 > `prompts/core/<skillId>.yaml`，由 v4 确定性编译器在**内存**编译后写入 DB（2026-12-01 起无 md 产物层），
-> 机制详见 `doc/SKILL_PROTOCOL_V4.md` 与 `prompts/_README.md`。
+> 机制详见 `doc/architecture/SKILL_PROTOCOL_V4.md` 与 `prompts/_README.md`。
 
 ## 一句话原则
 
@@ -14,29 +14,29 @@ DB 镜像的 `systemPrompt` 原文；盘上不再有 `prompts/skill.<id>.md` 可
 
 **定位边界**：管理台只做**轻运营调整**——改已有 prompt 文案/参数、发布、回滚、试跑、看健康；
 **从 0 新建 Skill 是代码级动作**（scaffold 只出骨架片段，还需三处手工接线），统一走 CLI/
-开发流（`doc/SKILL_DEVELOPMENT_GUIDE.md`），管理台不再提供新建入口。
+开发流（`doc/guides/SKILL_DEVELOPMENT_GUIDE.md`），管理台不再提供新建入口。
 
 | 层 | 位置 | 能否手改 |
 |---|---|---|
-| 真源 SSOT | `prompts/core/*.yaml`（34 个 + 1 个遗留 md） | ✅ 唯一人工编辑入口 |
+| 真源 SSOT | `prompts/core/*.yaml`（32 个 + 1 个遗留 md） | ✅ 唯一人工编辑入口 |
 | 遗留产物 | `prompts/skill.teaching-board-design.md`（无 core 源，唯一例外） | ❌ 勿手改 |
 | DB 镜像 | system 库 `agent_prompts` | ❌ 直改被中间件 409 拦截 |
 
 ## 动线 A：管理台可视化（推荐，防呆最全）
 
 ```
-侧栏「Skill 与提示词」→ 列表行「设计 →」直达设计页（或点行开抽屉速览 →「打开 Prompt 设计页」）
+侧栏「引擎编排 → Skill 目录」→ 列表行「设计 →」直达设计页（或点行开抽屉速览 →「打开 Prompt 设计页」）
   → 设计页「协议」页签（core YAML 编辑）
   → 保存并编译 → 发布 →（语义评审 409 SEMANTIC_UNCERTAIN 时确认强制发布）
 ```
 
 - 设计页六页签按任务流排序：**协议(改) → 试跑(验) → 版本(看线上) → 运行时(调) → 工程(查) → 字段路由**，默认落「协议」。
 - 发布链自带守门：五块结构检查、字段冻结检查、LLM 语义评审、发布前自动备份（core.yaml 快照）、DB 版本化（coreHash/coreVersion 锚点）。
-- 回滚：设计页「版本」页签，或 `POST /api/prompt-lab/core/:skillId/rollback`。
+- 回滚：设计页「版本」页签，或 `POST /api/admin/prompt-lab/core/:skillId/rollback`。
 - 发布会把 `coreVersion` 回写 `prompts/core/<skillId>.yaml`——**记得提交该 yaml**（不再有 md 产物）。
 - **新建 Skill 不在管理台**：走 CLI
   `cd backend && npx ts-node --transpile-only scripts/scaffold-skill.ts --skill-id=... --kind=...`
-  然后按 `doc/SKILL_DEVELOPMENT_GUIDE.md` §4 完成三处接线。
+  然后按 `doc/guides/SKILL_DEVELOPMENT_GUIDE.md` §4 完成三处接线。
 
 ## 动线 B：本地 CLI（日常开发）
 
@@ -103,7 +103,7 @@ npm run prompts:snapshots
 
 ## 相关文档
 
-- `doc/SKILL_DEVELOPMENT_GUIDE.md` —— 从零**新建/改造 Skill** 全流程（scaffold/接线/门禁/发布），本指南是其「调整已有 prompt」侧的姊妹篇
-- `doc/SKILL_PROTOCOL_V4.md` —— 协议机制（五块结构/字段冻结/发布原子性）
+- `doc/guides/SKILL_DEVELOPMENT_GUIDE.md` —— 从零**新建/改造 Skill** 全流程（scaffold/接线/门禁/发布），本指南是其「调整已有 prompt」侧的姊妹篇
+- `doc/architecture/SKILL_PROTOCOL_V4.md` —— 协议机制（五块结构/字段冻结/发布原子性）
 - `prompts/_README.md` —— 目录结构与两级模型
 - 健康中心三分语义与基准体系：见 `backend/src/services/health-center.service.ts` 头注（原 DRIFT_BASELINE_SURVEY 文档已不在仓库）

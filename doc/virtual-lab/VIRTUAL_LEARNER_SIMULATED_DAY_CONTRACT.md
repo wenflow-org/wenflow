@@ -2,8 +2,7 @@
 
 > 📌 类型：活规范（系统层与页面层之间日期模拟的机制契约与冻结接口）｜索引见 [doc/README.md](../README.md)。
 
-> **定位**：钉死"学习分散在各自然天"仿真的分工边界与数据契约，避免系统层与页面层各写一半。
-> **设计全文**：`doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md`。
+> **定位**：钉死"学习分散在各自然天"仿真的分工边界、数据契约与负担评估口径，避免系统层与页面层各写一半。原设计初稿已归档至 `doc/local/archive-20261208/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md`。
 
 ---
 
@@ -18,7 +17,7 @@
 - **隔离**：只对 `isVirtualLearner = 1`；`asOf` 上界（`calculatedAt <= asOf`）天然排除真实行。VL 数据进入真实时间窗时以 `now` 为上界。
 - **推进顺序向前**（day0→day1→…）；审计/运维列（`createdAt/updatedAt`）保持真墙钟。
 
-依据：`learning-state.service.ts:399-401`（窗口 `lte: asOf`）、`scripts/simulate-learner-days.ts`（6 条断言已在跑）。
+依据：`learning-state.service.ts:399-401`（窗口 `lte: asOf`）、`backend/src/scripts/simulate-learner-days.ts`（6 条断言已在跑）。
 
 ---
 
@@ -33,7 +32,7 @@
 
 ---
 
-## 三、冻结接口（①②③ 已实现；④ 未实现）
+## 三、冻结接口（①②③ 已实现；④ 已取消）
 
 ### ① `GET /api/admin/virtual-learners/sessions/:sessionId/simulation-clock` ✅ 已实现
 ```jsonc
@@ -61,7 +60,8 @@
 ```
 > 实现 `backend/src/routes/admin/virtual-learners.assisted-simulation.ts`（经 `virtual-learners.assisted-runtime.ts` 挂载）；当前只消费 `days`/`runTasks`，不含 `maxMinutesPerDay`/`stopOnIntervention`。
 
-### ④ `GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|intervention`（未实现）
+### ④ `GET /api/admin/batch-experiments/:experimentId/day-timeline?metric=burden|intervention`（已取消）
+> 已随 `batch-experiments` 模块于 2026-11 下线取消；按天时间线仅保留会话级接口（②）。
 
 ---
 
@@ -80,8 +80,7 @@
 | 7 | `services/ai-teaching/TeachingSessionRepository.ts reserve` | 显式 `startTime` | ✓ `startTime: now`（`simulatedNowOr()`），租约同源 |
 | 8 | `services/ai-teaching/teaching-session-lifecycle.ts loadRetrievabilityHints` | `asOf` | ✓ `simulatedNowOr()`（FSRS 可提取度） |
 
-> 只读侧已就绪（`getCurrentState/getPreviousMetrics({pathId,asOf})`、`getAggregatedState({asOf})`、`buildReviewPlan({now})`）。
-> 仍未做的是系统层的 batch day-timeline 路由（§三 ④）。
+> 只读侧已就绪（`getCurrentState/getPreviousMetrics({pathId,asOf})`、`getAggregatedState({asOf})`、`buildReviewPlan({now})`）；原规划的 batch day-timeline 路由（§三 ④）已随 `batch-experiments` 模块于 2026-11 下线取消。
 
 ---
 
@@ -100,3 +99,52 @@
 ## 六、日界与会话锚点
 
 日界统一为**应用时区本地日**（单一真理源 `backend/src/services/time/day-boundary.ts`；`getNaturalDayDiff` 走 `dayDiffInDays`，与 `getAggregatedState.dayLoad` / `ReviewQuotaService` / `resolveDayWindow` 同口径）。`baseDate` 默认取**会话创建日**，可在会话级覆盖；`advance-day` 在模拟时钟上下文内走真实会话路径（写 `baseDate + dayIndex`、按 `asOf` 读回）。
+
+---
+
+## 七、技能时间感知与负担评估矩阵
+
+### 7.1 技能时间感知与进入通道
+
+两条技能族对模拟时间的感知现状（`prompts/core/*.yaml` + `backend/src/skills/**`）：
+
+- **真实教学链**：
+  - `teaching-wrapup`：**直接感知**，通过 `reviewHints`（FSRS 保持率）经 `simulatedNowOr()` 取模拟时刻。
+  - `teaching-turn` / `profile-adaptive-copy` / `profile-learning-predict`：**间接感知**，分别经 `learnerPrediction`/`behavioralProfile`、`paceHint/warningCopy`、疲劳信号与概念台账体现负荷。
+  - `profile-state-review` / `teaching-replan-attribution` / `teaching-peer-reinforcement` / `profile-concept-consolidate` / `profile-concept-load`：无直接时间输入（重排召回门仍完全由 `deriveReplanSignal` 阈值代码决定）。
+- **虚拟学习者模拟链**：
+  - `simulation-learn-turn`：已接可选 `temporalContext`（`prompts/core/simulation-learn-turn.yaml`），并经 `learnerMemory` 间接感知到期复习；受 `epistemicGrounding` 硬约束。
+  - `simulation-goal-dialogue` / `simulation-path-evaluate`：通过 `learnerMemory`（`dueReview` 等）间接感知。
+  - `simulation-epistemic-grounding`：**必须保持无时间**（ESS 认知判决硬约束，对抗能力悖论，不得放松 `sampledCorrectness` 与 persona 掌握度的一致性）。
+  - `simulation-persona-designer` / `scenario-designer` / `simulation-memory-curate`：无时间语义；`simulation-referee` / `actor-auditor` 仅读证据时间戳，不得因跨日推进降低角色保真分。
+
+**时间进入 skill 的 4 条既有通道**：
+1. `learnerMemory`（`mastered/dueReview/struggling/recentCompleted`）：经 `buildLearnerMemorySnapshot` → `getDueTraces` 缺省走 `simulatedNowOr()`（当前仅表达"到期"，无 `dueInDays`）。
+2. `teaching-wrapup.reviewHints`：`loadRetrievabilityHints` 经 `simulatedNowOr()` 计算 FSRS 可提取度。
+3. `teaching-turn.analysis.loadIndex / loadBasis` + `interactionProfile`（虚拟学习者该 profile 为 `absent`）。
+4. `profile-adaptive-copy` 的 `paceHint/warningCopy`（与负荷联动）。
+
+### 7.2 负担 / 干预评估矩阵（每天一行，来源全为既有产出）
+
+> 注：`generateIntervention` 不存在于代码（`InterventionDecision` 仅保留类型定义）；干预与动态调整一律从既有真实产出聚合，不新增表、不自造口径。
+
+| 评估维度 | 来源表 / 产出 | 字段 |
+|---|---|---|
+| 时间负担（计划/实学） | `goal_scheduling_ledger` | `budgetMinutes / consumedMinutes / loadAvg` |
+| 当日总负担 | `getAggregatedState(asOf).dayLoad` | `lessons / minutes / fatigueBonus` |
+| 路径级 vs 全局 | `getAggregatedState(asOf).perPath[]` | `perPath[].metrics`（按路径隔离） |
+| 认知负荷（会话级） | `learning_metrics(metricType='session_load')` | `value`（均值） / `metadata.max` / `metadata.basisDist` |
+| 任务级负荷档位 | `subtasks` | `estimatedMinutes / cognitiveLoad / status / completedAt` |
+| 知识负荷（跨日） | `learning_metrics` + `restoreMetrics(asOf)` | `lss / ktl / lf / lsb` |
+| 干预（课内阶段路由） | 课堂事件历史（`AITeachingCoordinator.determineNextStage`） | `type='intervention'` + `occurredAt` + reason |
+| 降载（回合级三路由） | 会话消息 `analysis`（`teaching-turn`） | `loadIndex`（<0.3 / 0.6–0.8 / >0.85） / `loadBasis` |
+| 难度调整 | `learner_evidence(evidenceType='task:difficulty:adjustment')` | `baseline / adjusted / direction / reasons[] / applied` |
+| 难度调整效果 | `measureTaskDifficultyEffects` | 同类理由缓解率、`Δlsb`（执行组 vs 对照组） |
+| 重排信号 | `deriveReplanSignal` | `reasonCodes[]`（`fatigue_high` 等 7 类） |
+| 重排归因 | `teaching-replan-attribution` 输出 | `primaryReasonCode / recommendation / claim / checkOn` |
+| 每日温故额度 | `learner_projections(scope='review-quota')` | `limitLoad / usedLoad / remainingLoad / reservedKeys` |
+| 动态调整（记忆） | `buildReviewPlan(now=simulatedNow)` | `budget`（1.0/2.0/3.0） / `usedLoad / backlogCount / successRate` |
+| 动态调整（状态） | `restoreMetrics(asOf)`（PMC 按天日负荷 EWMA） | `ktl / lf` 衰减 |
+| 节奏 | `derivePacing(lf, ktl)` / `deriveLearningControlState` | `slow / moderate / fast`；`paceMode / challengeLevelCap` |
+| 预测校准 | `profile-learning-predict` + 实收 | `stallRisk / reliability` vs 任务结果 |
+| 课后主观负荷 | `teaching-wrapup.evaluation` | `sessionLss / sessionKtl / sessionLf` |

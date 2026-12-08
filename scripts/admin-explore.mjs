@@ -9,7 +9,10 @@ import { chromium } from 'playwright';
 import { auditPages } from './lib/audit-route-matrix.mjs';
 
 const BASE = 'http://localhost:5173';
-const CREDS = { name: 'admin', password: 'ChangeMe_2026_Admin' };
+const CREDS = {
+  name: process.env.E2E_ADMIN_NAME || process.env.INIT_ADMIN_NAME || 'admin',
+  password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
+};
 
 /** 与全量巡检共用 scripts/audit-route-matrix.json；无详情上下文的二级页自动跳过。 */
 const pageUrls = auditPages('admin', {}).map(([name, url]) => ({ name, url }));

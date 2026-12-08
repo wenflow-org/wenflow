@@ -12,8 +12,8 @@
 > - [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)：**自动生成的机械附录**（`npm run prompts:self-intro`）。它是每个核心提示单元的 what——identity / channels / inputs / fields / handoff / constraints，**没有 why**。本文引用它，不整表照抄；要看某字段精确类型与边界原文，请翻它。
 > - [`SKILL_DEVELOPMENT_GUIDE.md`](../guides/SKILL_DEVELOPMENT_GUIDE.md)：**how-to**（选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试）。本文是它前面的 **why**；新增/改造请从本文建立意图，再走那篇的流程。
 > - [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md)：规范（什么是合法 core.yaml / 编排文件 / 编译产物）。
-> - `AGENT_IO_DESIGN_V3.md`：字段路由模型（Agent 中心、`agent-output-v1` 外壳、`internal.ext.*`）。
-> - 设计缘由来源：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)、[`LEARNER_STATE_REVIEW_DESIGN.md`](./LEARNER_STATE_REVIEW_DESIGN.md)、`UPGRADE_DIRECTION_20Q.md`、[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)。
+> - `AGENT_IO_DESIGN_V3.md`（本地未入库历史设计稿，现行规范定义见 [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md) §2.6）：字段路由模型（Agent 中心、`agent-output-v1` 外壳、`internal.ext.*`）。
+> - 设计缘由来源：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)、[`LEARNER_STATE_REVIEW_DESIGN.md`](./LEARNER_STATE_REVIEW_DESIGN.md)、`UPGRADE_DIRECTION_20Q.md`（本地未入库历史资料）、[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)。
 >
 > **权威口径**：本文只解释"为什么"。**"是什么"以 `prompts/core/*.yaml`（控制面）为准，"怎么流"以 `prompts/orchestration/<stage>.yaml`（数据面唯一声明源）为准，"属于哪类/挂在哪个 Agent 下"以 `prompts/skills.yaml`（户口簿）为准。**
 >
@@ -365,6 +365,8 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | Skill | 一句话缘由 | 边界/现状 |
 |---|---|---|
 | `teaching-opening` | 为一个教学 Session 生成短、低门槛、可直接渲染的**开场交互块**（message/question/quickReplies/mode） | aux 旁挂 teaching step2；有 `buildDeterministicOpening` 兜底与 30s 超时 |
+| `teaching-exit-ticket` | 结课前生成一道覆盖契约核心 KC 的**新情境终检题**（与课内检查点分离，通过即计入独立证据与结课报告） | aux 旁挂 teaching step8；由 `teaching-turn-engine` 在收束信号出现且契约启用时直调，产物存 `sessionArtifacts.exitTicket`，判分走 `judgeCheckpointAnswer`，证据 `kind=exit-ticket` |
+| `teaching-retention-probe` | 课后 24–72 小时对已学核心 KC 生成一道**新情境单点题**（延迟保持探针，未通过降级掌握度） | aux 挂于 `teaching-agent`；由 `retention-probe.service` 课后调度与到期出题，答案键仅服务端保存，判分走 `judgeCheckpointAnswer`，失败经 `review:completed` 口径降级 `memory_traces` |
 | `profile-state-review` | **诊断层**：基于投影给出可证伪的结构化洞察（为什么卡/下一步怎么调）+ BKT 观测 + 校准闭环 | 补"状态层与呈现层之间的诊断层缺失"；`evidenceRefs` 无引用即丢弃，不报精确掌握度 |
 | `profile-concept-consolidate` | 判断多个知识点名字里哪些其实是**同一个概念的不同说法**，输出可执行、可审计的归并建议 | 默认 `observe` 只记录不动数据，`apply` 只执行 `autoApplicable`；用户级跨 path，审计与回滚落 `learner_projections` |
 | `profile-concept-load` | 逐概念判定粒度/知识类型/检索难度档位，供**温故配额按认知负担裁剪**（CLT 内在负荷） | LLM 只出档位，**数值由 `concept-load.service` 公式给**；缺项才调 LLM，失败降级到规则版 |
@@ -373,7 +375,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `skill-compiler` | **预留**的 Prompt-AI 单轮验收：执行 system prompt 并检查必填字段覆盖 | 同上，`compileSkill` 待接线；platform-direct |
 | `semantic-freeze-judge` | 发布流水线 **Gate#3**：判定两个 prompt 版本在目标语义上的冻结一致性（字段/规则/约束/身份/通道） | 平台守门直调（`platform-direct`），不走 v4-aux handlers；拿不准一律 `uncertain` |
 
-### 4.2 独立 handler-only 组件（无 parentAgent，不进 agentMembers）
+### 4.2 handler-only 组件（不进 agentMembers / 字段路由）
 
 | Skill | 一句话缘由 | 依据 |
 |---|---|---|
@@ -384,6 +386,8 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `path-material-collect` | 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文要点，产出 Material Pack | handler-only 编排器（混合形态）；含一个 LLM 抽取环节，prompt 以 `core/path-material-collect.yaml` 承载；三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令 |
 | `path-material-brief` | Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用 | handler-only 混合形态（照 path-material-collect 成例）；惰性生成 + 缓存、失败 fail-open；含 LLM 理解环节，prompt 以 `core/path-material-brief.yaml` 承载 |
 | `teaching-board-design` | 按本轮教学意图生成课堂白板（认知减负区）的板面 spec，经 `teaching-turn` 归一化后上墙 | handler-only（`registrationPoint: none`，由 `teaching-turn-engine` 按轮内意图直调 `designBoard`，不进 skillHandlers 派发表）；含 LLM 绘图环节（prompt 产物 `skill.teaching-board-design.md`）；失败 fail-open 返回 null |
+| `teaching-classroom-judge` | 基于单节课逐轮记录 + 板书/图文载荷 + 收束产出，出具独立 LLM **课堂质量病历单**（`code/severity/evidenceIds`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-classroom-judge.yaml`）；读取 `teaching_sessions`、`teaching_session_messages` |
+| `teaching-observer` | 课堂回合的**异步旁路观测器**：只从课堂对话提取不参与当轮教学决策的观测信号（`selfAssessmentSignal` / `rsmAttempts`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-observer.yaml`）；回合提交后由 `teaching-observer.service` 异步触发（`TEACHING_OBSERVER_MODE=shadow` 启用，默认 off），结果落 `turn_observations`，不写 `teachingState` |
 
 > 说明：`profile-learner-model` 虽为 `kind: handler-only`，但它挂在 `profile-agent` 下且是 profile 阶段的核心画像聚合组件（拉取式 API，不在事件链 steps 内），故在 [§3.4](#34-profile-阶段) 深读，不在本表重复。
 
@@ -419,12 +423,12 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - 机械附录（what）：[`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)
 - 开发指南（how）：[`SKILL_DEVELOPMENT_GUIDE.md`](../guides/SKILL_DEVELOPMENT_GUIDE.md)
 - 协议规范：[`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md)
-- 字段路由模型：`AGENT_IO_DESIGN_V3.md`
+- 字段路由模型：`AGENT_IO_DESIGN_V3.md`（本地未入库历史设计稿，现行规范定义见 [`SKILL_PROTOCOL_V4.md`](./SKILL_PROTOCOL_V4.md) §2.6）
 - Goal / Path 澄清契约：[`GOAL_PATH_CLARIFICATION_CONTRACT.md`](./GOAL_PATH_CLARIFICATION_CONTRACT.md)
 - 虚拟学习者链路：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)
 - 学习者模型架构：[`LEARNER_MODEL_ARCHITECTURE.md`](./LEARNER_MODEL_ARCHITECTURE.md)
 - 状态评审 / 诊断层设计：[`LEARNER_STATE_REVIEW_DESIGN.md`](./LEARNER_STATE_REVIEW_DESIGN.md)
-- 20 问分级结论（定位 §1 / 路线取舍 §6）：`UPGRADE_DIRECTION_20Q.md`
+- 20 问分级结论（定位 §1 / 路线取舍 §6）：`UPGRADE_DIRECTION_20Q.md`（本地未入库历史资料）
 - 教育理论地图（认知负荷/检索练习/ICAP 与 SRL 的现状落点）：[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)
 - 数据源：`prompts/core/*.yaml`、`prompts/orchestration/*.yaml`、`prompts/skills.yaml`、`backend/src/coordinators/*.definition.ts`
 

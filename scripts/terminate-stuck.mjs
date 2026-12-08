@@ -1,8 +1,16 @@
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-const db = new DatabaseSync('D:/wenflow/wenflow/backend/prisma/dev.db');
+
+const sid = process.argv[2];
+if (!sid) {
+  console.error('Usage: node scripts/terminate-stuck.mjs <sessionId>');
+  process.exit(1);
+}
+
+const dbPath = process.env.WENFLOW_DB_PATH || path.resolve(import.meta.dirname, '..', 'backend', 'prisma', 'dev.db');
+const db = new DatabaseSync(dbPath);
 const q = (s, ...a) => db.prepare(s).run(...a);
 
-const sid = '79d55fd6-186f-4fa8-8700-68afa5634359';
 const now = Date.now();
 q('UPDATE virtual_sessions SET status = ?, updatedAt = ? WHERE id = ?', 'abandoned', now, sid);
 console.log('session terminated:', sid);

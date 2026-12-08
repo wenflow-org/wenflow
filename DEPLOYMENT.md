@@ -138,7 +138,7 @@ npm run dev:lan                       # 自动获取局域网 IP
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
-首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建、学习者卡库自动种子 200 张默认金标卡（仅卡库为空时；`WENFLOW_SEED_LEARNER_CARDS=false` 可关闭）。
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；200 张默认金标学习者卡不再随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
 
 **第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
 
@@ -423,7 +423,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 
 管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
-详见 [`doc/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
+详见 [`doc/admin/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
 
 ---
 
@@ -533,6 +533,6 @@ wenflow/
 ## 相关文档
 
 - `README.md`
-- `doc/ADMIN_OPERATIONS_MANUAL.md`（管理员账户、登录安全与运营手册）
+- `doc/admin/ADMIN_OPERATIONS_MANUAL.md`（管理员账户、登录安全与运营手册）
 
 ---

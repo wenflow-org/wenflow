@@ -66,7 +66,7 @@ describe('表格方言回归门禁', () => {
     }
     expect(
       offenders,
-      'td 的 nowrap 请改用表级 .mk-table--nowrap（SPEC §2 / ADMIN_COLUMN_WIDTH_SPEC §3）',
+      'td 的 nowrap 请改用表级 .mk-table--nowrap（SPEC §2 / doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8）',
     ).toEqual([])
   })
 

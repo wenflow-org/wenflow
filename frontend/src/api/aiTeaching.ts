@@ -70,6 +70,10 @@ export interface LessonPhaseSummary {
   boardReveal?: 'none' | 'whole' | 'skeleton' | 'partial' | 'full';
   passedPhases?: string[];
   challengesUpheld?: number;
+  gapKcs?: string[];
+  overloadDowngraded?: boolean;
+  scaffoldFaded?: boolean;
+  scaffoldReclaimed?: boolean;
 }
 
 /** 会话详情里持久化的阶段状态（teachingState.lessonPhase，前端的只读投影） */
@@ -80,6 +84,9 @@ export interface LessonPhaseStatePayload {
   segments?: Array<{ index: number; title: string }>;
   passedPhases?: string[];
   challengesUpheld?: number;
+  overloadDowngraded?: boolean;
+  scaffoldFaded?: boolean;
+  scaffoldReclaimed?: boolean;
 }
 
 export interface TeachingSession {

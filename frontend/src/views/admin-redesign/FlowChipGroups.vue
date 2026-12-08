@@ -180,7 +180,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 </script>
 
 <style scoped>
-.dfg-groups { display: grid; gap: 4px; min-width: 0; width: 100%; flex: 1; }
+.dfg-groups { display: grid; gap: 5px; min-width: 0; width: 100%; flex: 1; }
 .dfg-group { min-width: 0; transition: opacity 0.12s ease, filter 0.12s ease; }
 .dfg-group.is-dimmed { opacity: 0.28; filter: saturate(0.35); }
 .dfg-group__row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
@@ -188,27 +188,22 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   display: flex;
   align-items: center;
   flex: 1;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   max-width: 100%;
-  padding: 0 8px;
+  padding: 0 10px;
   box-sizing: border-box;
-  /* 中性底 + 左侧 3px 族色条（2026-12-05 第五轮）：
-     原先整行底是 `--hz` 6% 混色，族色一旦是红（goalConversation #dc2626）
-     整行就泛着暗红，读起来像一条报错。现在卡面回归中性，
-     族色只留在左侧色条与那颗 6px 色点上——「这是哪一族」照样一眼可辨，
-     但不再让某一个族色的明度决定整行的观感。 */
   border: 1px solid var(--mk-line);
-  border-left: 3px solid var(--hz);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-graph-node-bg);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
   font: inherit;
   color: var(--mk-ink);
   text-align: left;
   cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
-.dfg-group__head:hover { border-color: var(--hz); }
+.dfg-group__head:hover { border-color: var(--mk-blue); background: var(--mk-surface); }
 .dfg-group.is-on .dfg-group__head {
   border-color: var(--hz);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--hz) 20%, transparent);
@@ -244,15 +239,16 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 .dfg-group__chev { margin-left: auto; flex-shrink: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .dfg-group__trace {
   flex: none;
-  padding: 0 8px;
+  padding: 0 9px;
   white-space: nowrap;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-graph-node-bg);
-  color: var(--mk-faint);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
   font: inherit;
   font-size: var(--mk-fs-micro);
   cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
 }
 .dfg-group__trace:hover {
   border-color: var(--mk-blue);
@@ -272,17 +268,16 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 .dfg-chip {
   display: inline-flex; align-items: center; gap: 6px;
   height: 28px; max-width: 100%;
-  padding: 0 9px 0 7px;
+  padding: 0 9px;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--hz) 32%, var(--mk-line));
-  border-left: 3px solid var(--hz);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-graph-node-bg);
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
   font: inherit; color: var(--mk-ink); text-align: left;
   cursor: pointer;
   transition: border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease, filter 0.12s ease;
 }
-.dfg-chip:hover { border-color: var(--hz); }
+.dfg-chip:hover { border-color: var(--mk-blue); }
 .dfg-chip.is-dimmed { opacity: 0.3; filter: saturate(0.35); }
 .dfg-chip.is-related { opacity: 1; filter: none; }
 .dfg-chip.is-focused {
@@ -308,9 +303,9 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 .dfg-chip.is-drift { border-color: var(--mk-amber); }
 .dfg-group.has-drift .dfg-group__head { border-color: color-mix(in srgb, var(--mk-amber) 55%, var(--mk-line)); }
 
-/* 暗色档：faint/muted 对照度由 token 承担，这里只补芯片/组行表面与族色提亮 */
-html[data-theme='dark'] .dfg-group__head { background: color-mix(in srgb, var(--hz) 10%, var(--mk-surface)); }
-html[data-theme='dark'] .dfg-chip { background: var(--mk-surface); color: var(--mk-graph-node-ink); }
+/* 暗色档：faint/muted 对照度由 token 承担，保持与总览一致的沉稳炭灰底 */
+html[data-theme='dark'] .dfg-group__head { background: var(--mk-surface-2); }
+html[data-theme='dark'] .dfg-chip { background: var(--mk-surface-2); color: var(--mk-graph-node-ink); }
 html[data-theme='dark'] .dfg-chip__dot,
 html[data-theme='dark'] .dfg-group__dot { filter: brightness(1.3); }
 html[data-theme='dark'] .dfg-chip__flag { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-flag-purple-ink); }

@@ -10,7 +10,7 @@
  * 组织口径（2026-10-29 拍板）：**场景为一级轴，Agent 为二级轴，Prompt 为三级轴**。
  * 原因：运行时是按阶段推进的状态机，编排文件也按阶段拆分；而 path-reviewer / path-kc-mapping /
  * profile-learning-predict 等 Skill 由 service 侧越步调用，只看 Agent steps 会漏掉真实调用点。
- * Agent 维度的"为什么"仍以 doc/AGENT_SKILL_MANUAL.md 为准，本文件只回答 what / who / where。
+ * Agent 维度的"为什么"仍以 doc/architecture/AGENT_SKILL_MANUAL.md 为准，本文件只回答 what / who / where。
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -454,7 +454,7 @@ export function buildPipelineMap(): PipelineMap {
       'prompts/core/*.yaml',
       'prompts/manifests/*.yaml',
       'backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts',
-      'doc/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）',
+      'doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）',
     ],
     stages,
     prompts,
@@ -492,7 +492,7 @@ export function renderPipelineMarkdown(map: PipelineMap): string {
   L.push('是由 service 侧越步调用的，只看 Agent 的 `steps` 会漏掉真实调用点。因此：');
   L.push('');
   L.push('1. **场景（阶段）** 回答"什么时候、按什么顺序发生"；');
-  L.push('2. **Agent** 回答"谁拥有字段路由与生命周期"（为什么这样拆见 `doc/AGENT_SKILL_MANUAL.md`）；');
+  L.push('2. **Agent** 回答"谁拥有字段路由与生命周期"（为什么这样拆见 `doc/architecture/AGENT_SKILL_MANUAL.md`）；');
   L.push('3. **Prompt** 回答"具体改哪份文件"（正文唯一源在 `prompts/core/`，本图只做目录与契约索引）。');
   L.push('');
   L.push('机器可读版本：`doc/pipeline-map.json`；提示词正文汇编（原文，按场景归档）：`doc/PIPELINE_PROMPTS.md`。');

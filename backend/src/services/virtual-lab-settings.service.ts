@@ -12,7 +12,7 @@ const RUNTIME_CACHE_TTL_MS = 30_000;
 
 /**
  * 日期模拟（虚拟侧）：控制"学习分散在各自然天"的仿真推进。
- * 设计见 doc/VIRTUAL_LEARNER_SIMULATED_DAY_DESIGN.md §八（默认关闭，现网零变化）。
+ * 契约见 doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md（默认关闭，现网零变化）。
  *
  * #106：原 defaultDailyMinutesCap / defaultDaysPerWeek 已移除——模拟时钟
  * （simulated-day.service.resolveSimulationClock）与时间线均未消费，属「定义了但没人读」

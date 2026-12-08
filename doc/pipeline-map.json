@@ -6,7 +6,7 @@
     "prompts/core/*.yaml",
     "prompts/manifests/*.yaml",
     "backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts",
-    "doc/AGENT_SKILL_MANUAL.md（Agent 维度的\"为什么\"）"
+    "doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的\"为什么\"）"
   ],
   "stages": [
     {

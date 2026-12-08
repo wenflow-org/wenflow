@@ -3,7 +3,7 @@
 > 📌 生成物｜场景/Agent/Prompt 全景索引（由 `pipeline:map` 生成，勿手改）
 >
 > 本文件由 `npm --prefix backend run pipeline:map` 从代码与 File-as-Truth 自动生成，**不要手改**。
-> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts`、`doc/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
+> 数据源：`prompts/skills.yaml`、`prompts/orchestration/*.yaml`、`prompts/core/*.yaml`、`prompts/manifests/*.yaml`、`backend/src/coordinators/{goal,path,ai-teaching,learner,simulation}.definition.ts`、`doc/architecture/AGENT_SKILL_MANUAL.md（Agent 维度的"为什么"）`。
 
 ## 口径：为什么以「场景」为一级轴
 
@@ -12,7 +12,7 @@
 是由 service 侧越步调用的，只看 Agent 的 `steps` 会漏掉真实调用点。因此：
 
 1. **场景（阶段）** 回答"什么时候、按什么顺序发生"；
-2. **Agent** 回答"谁拥有字段路由与生命周期"（为什么这样拆见 `doc/AGENT_SKILL_MANUAL.md`）；
+2. **Agent** 回答"谁拥有字段路由与生命周期"（为什么这样拆见 `doc/architecture/AGENT_SKILL_MANUAL.md`）；
 3. **Prompt** 回答"具体改哪份文件"（正文唯一源在 `prompts/core/`，本图只做目录与契约索引）。
 
 机器可读版本：`doc/pipeline-map.json`；提示词正文汇编（原文，按场景归档）：`doc/PIPELINE_PROMPTS.md`。

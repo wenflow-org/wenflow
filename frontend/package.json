@@ -1,8 +1,13 @@
 {
   "name": "wenflow-frontend",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "WenFlow Frontend - 问流前端",
   "type": "module",
+  "author": "Jinl2l3",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit -p tsconfig.json && vite build",

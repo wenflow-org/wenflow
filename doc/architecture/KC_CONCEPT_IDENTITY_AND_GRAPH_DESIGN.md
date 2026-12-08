@@ -2,7 +2,7 @@
 
 > 📌 类型：活规范（概念身份注册表、概念边表与调控接入的现行规则）｜索引见 [doc/README.md](../README.md)。
 
-> 关联：`doc/LEARNER_STATE_REVIEW_DESIGN.md`（调控分工纪律）、`doc/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/LEARNER_MODEL_ARCHITECTURE.md`
+> 关联：`doc/architecture/LEARNER_STATE_REVIEW_DESIGN.md`（调控分工纪律）、`doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/architecture/LEARNER_MODEL_ARCHITECTURE.md`
 
 ---
 
@@ -135,11 +135,11 @@ export async function resolveConcept(
 三步，全部可重入：
 
 1. **建表**（`prisma/migrations`）——纯新增，无数据风险。
-2. **存量回填**（`scripts/backfill-concept-registry.ts`）：
+2. **存量回填**（现行脚本 `backend/src/scripts/backfill-concept-graph.ts`，原 L1 一次性注册表脚本已退役；现行 CLI 负责将存量路径 `aiPromptTemplate.kcAnnotation` 中的 `kcGraph.edges` 与 `conceptKcs` 嵌套物化为 `concept_edges` 并解析概念节点，支持 `--dry-run`、`--scope=virtual|all`、`--limit`、`--path-ids`）：
    - 对每个 `userId`，把 `memory_traces.conceptKey` 去重后逐个 `resolveConcept(createIfMissing)`；
    - 同样处理 `misconception_ledger.conceptKey`（同一文本解析到同一 `conceptId`，跨表 join 覆盖率随之抬升）；
    - `subtasks`/`milestones` 按 `linkedConceptName`/`coreConceptName` resolve；
-   - 只对 `isVirtualLearner=1` 先跑（隔离真实用户）。
+   - 只对 `isVirtualLearner=1` 先跑（`--scope=virtual`，隔离真实用户）。
 3. **归并执行**（可选）：对回填结果跑 consolidator P2，把语义近义登记为 alias。
 
 回填必须**幂等**且**可分批**（按 userId 分片、支持 `--dry-run`、`--limit`）。
@@ -264,7 +264,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 
 ```
 回填前：memory{dueCount, traceCount, fragileCount, avgRetention} 快照
-  → scripts/backfill-concept-registry.ts --virtual-only --dry-run  # 看计划
+  → backend/src/scripts/backfill-concept-graph.ts --scope=virtual --dry-run  # 看计划
   → 正式回填
 回填后：同口径再取一次
 ```

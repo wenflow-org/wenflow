@@ -2,7 +2,7 @@
 提交 PR 前请确认：
 1. 目标分支是 develop（main 只接受经过验证的合入）
 2. 已在本地跑通 npm run check
-3. 若改动了 prompts/core/*.yaml，已执行 compile 并同步数据库 ACTIVE 版本
+3. 若改动了 prompts/core/*.yaml，已同步数据库 ACTIVE 版本（npm run prompts:sync-core 或确认启动/热重载生效）
 请删除本段注释后再提交。
 -->
 

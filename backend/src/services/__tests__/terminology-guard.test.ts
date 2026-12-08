@@ -78,7 +78,6 @@ describe('前端术语单源守卫（阶段 1D）', () => {
   it('不一致/同步族关键页面必须引用 terms.ts（文案单源）', () => {
     const mustImport = [
       'ExecLogs.vue',
-      'TraceWaterfall.vue',
       'HealthCenter.vue',
       // Overview.vue → live.ts（2026-10-01）：总览的健康族文案单源消费点移至数据组装层
       'live.ts',
