@@ -849,7 +849,7 @@ onBeforeUnmount(() => {
 .pcard__badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--red) 12%, transparent); }
 /* 2026-09-27 防误触：⋯ 从裸文本字形升级成实体幽灵按钮——有边界、有 hover/open 态。
    2026-10-08 走查 #59/#71：原来桌面档 32×32，低于仓库自设的 36px 触控硬线
-   （frontend/scripts/check-mobile-spec.mjs「lt36 阈值一律 0——任何可点元素都不许低于 36px」），
+   （移动端可点热区一律 ≥36px，任何可点元素都不许低于 36px），
    而它一按就弹「删除路径」，是本屏唯一的破坏性入口，却比同屏同类按钮小一圈。
    两档统一 36×36（视觉盒给足，自动化量测读到的就是可点区）；窄屏再叠 ::before 外扩。 */
 .pcard__more {

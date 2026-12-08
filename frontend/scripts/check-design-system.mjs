@@ -319,9 +319,8 @@ const TOKEN_HOOK_WHITELIST = new Set(['--mk-empty-min-h', '--mk-skel-card-min', 
  * 两桶的差别就是"已登记的欠账" vs "刚冒出来的洞"——欠账逐条可核销（修掉一个少一个，
  * 修完请从本集合摘除，否则它会一直挂在报告里），新洞立刻挡住 CI。数量不许增长。
  *
- * 2026-10-02：本集合**已清空**。两笔欠账都在批次 A/B/C 期间用
- * scripts/fix-bad-tokens.mjs 修掉了（--mk-ep-primary-bg → --mk-blue、
- * --transition-base → --transition-fast）。集合保留为空而非删掉整个机制：
+ * 2026-10-02：本集合**已清空**。两笔欠账已在批次 A/B/C 期间修掉
+ * （--mk-ep-primary-bg → --mk-blue、--transition-base → --transition-fast）。集合保留为空而非删掉整个机制：
  * 下次出现同类问题时，登记位和「不许增长」的约束要立刻可用。
  */
 const KNOWN_UNDEFINED = new Map([
