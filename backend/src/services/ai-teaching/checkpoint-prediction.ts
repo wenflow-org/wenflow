@@ -4,7 +4,7 @@
  * 为什么需要：检查点证据（`learner_evidence: checkpoint:result`）此前只有「对/错」与题型，
  * 没有**系统在判分前的掌握度预测**——于是无法回答「阈值/分档是否校准」：没人知道
  * 系统认为学习者已掌握时，实际答对率是多少。本模块在判分当回合解析一个预测值，
- * 随证据落库，供 `audit-threshold-calibration.ts` 画校准表、拟合阈值。
+ * 随证据落库，供 `audit-checkpoint.ts --mode=calibration` 画校准表、拟合阈值。
  *
  * 预测来源优先级（全部为确定性、无额外 LLM 调用）：
  *   1. 本回合 `analysis.ktEstimate.conceptMastery` 命中同一概念（按概念名归一或 kcId）；

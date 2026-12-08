@@ -132,7 +132,7 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.2 只读审计（`audit-*`，安全只读）
 
-`audit-churn-signals`（休眠/流失分档）· `audit-degradation-rate`（降级率 DNR）· `audit-difficulty --mode={ledger,fairness,cohorts}`（难度台账/个体公平/分层公平）· `audit-field-hit-rates`（字段运行时命中率 / 死字段）· `audit-handoff-edges`（编排交接边用量）· `audit-learning-metrics-scale`（指标量纲）· `audit-retention-curve`（保持率×间隔）· `audit-review-{loop,quality}`（复习闭环参数 / 选点质量）· `audit-session-cost`（按会话 token 成本）· `audit-skill-latency`（skill 延迟分位）· `audit-success-band`（成功率带）· `audit-sensitive-storage`（敏感存储权限，`--apply` 才改）
+`audit-churn-signals`（休眠/流失分档）· `audit-degradation-rate`（降级率 DNR）· `audit-difficulty --mode={ledger,fairness,cohorts}`（难度台账/个体公平/分层公平）· `audit-field-hit-rates`（字段运行时命中率 / 死字段）· `audit-handoff-edges`（编排交接边用量）· `audit-learning-metrics-scale`（指标量纲）· `audit-retention-curve`（保持率×间隔）· `audit-review-{loop,quality}`（复习闭环参数 / 选点质量）· `audit-session-cost`（按会话 token 成本）· `audit-skill-latency`（skill 延迟分位）· `audit-checkpoint --mode={band,calibration}`（成功率带 / 阈值校准，`calibration:audit`）· `audit-sensitive-storage`（敏感存储权限，`--apply` 才改）
 
 ### 3.3 端到端探针（`probe-*-e2e`，**真模型**）
 
