@@ -1,5 +1,5 @@
 /* eslint-disable no-console -- 一次性离线对账 CLI：面向人读的输出，不需要 logger */
-/* eslint-disable @typescript-eslint/no-explicit-any -- sqlite 行与历史 JSON 载荷形状动态（对齐 eval-decision-wholeflow 先例） */
+/* eslint-disable @typescript-eslint/no-explicit-any -- sqlite 行与历史 JSON 载荷形状动态（对齐 eval-decision.ts --eval=wholeflow 先例） */
 /* eslint-disable @typescript-eslint/no-require-imports -- node:sqlite 目前只有 CommonJS require 形态的类型入口 */
 /**
  * teaching-observer 影子对账（2026-11-30）。
@@ -9,7 +9,7 @@
  * （切读侧、删 speaker 侧规格）的放行门槛：自评信号精确一致 ≥90%。
  *
  * 银标 = 生产 LLM 当时写进 teaching_session_messages.analysis 的值（银标，非人工标注，
- * 与 eval-decision-wholeflow 同口径）。输入只读 prisma/dev.db，不改任何库表；
+ * 与 eval-decision.ts --eval=wholeflow 同口径）。输入只读 prisma/dev.db，不改任何库表；
  * 每个抽样回合调用一次真实模型（走 skill:teaching-observer 的 ACTIVE prompt）。
  *
  * 抽样：按会话顺序回放，每个 assistant 回合取其紧邻的前一条 user 消息为本轮学生原话；

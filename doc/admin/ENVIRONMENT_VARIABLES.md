@@ -88,8 +88,8 @@
 | `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
-| `TRIAGE_CASE_DIR`（仅脚本） | backend/src/scripts/eval-systemone-triage-v2.ts |
-| `TRIAGE_RETRIES`（仅脚本） | backend/src/scripts/eval-systemone-triage-v2.ts |
+| `TRIAGE_CASE_DIR`（仅脚本） | backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
+| `TRIAGE_RETRIES`（仅脚本） | backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
 | `USE_COMPILED_PROMPT` ⚠ | backend/src/scripts/probe-confirm-intent.ts |
 | `WENFLOW_ALLOW_MULTI_INSTANCE` ⚠ | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
@@ -132,11 +132,11 @@
 | `QWEN_RERANK_URL`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts |
 | `RPM_QUEUE_WAIT_MS` | backend/src/gateway/api-gateway/index.ts |
 | `SERVER_REQUEST_TIMEOUT_MS` | backend/src/config/server-timeouts.ts |
-| `SYSTEMONE_API_KEY`（仅脚本） | backend/src/scripts/eval-decision-wholeflow.ts<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone-cognition.ts |
-| `SYSTEMONE_AUTH_STYLE`（仅脚本） | backend/src/scripts/eval-decision-wholeflow.ts<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone-triage-v2.ts |
-| `SYSTEMONE_BASE_URL`（仅脚本） | backend/src/scripts/eval-decision-wholeflow.ts<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone-cognition.ts |
-| `SYSTEMONE_MODEL`（仅脚本） | backend/src/scripts/eval-decision-wholeflow.ts<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone-cognition.ts |
-| `SYSTEMONE_TAG`（仅脚本） | backend/src/scripts/eval-decision-wholeflow.ts |
+| `SYSTEMONE_API_KEY`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_AUTH_STYLE`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
+| `SYSTEMONE_BASE_URL`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_MODEL`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_TAG`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow |
 | `TRIGGER_POLL_TIMEOUT_MS`（仅脚本） | backend/src/scripts/trigger-path-generation.ts |
 | `TRIGGER_USER_ID`（仅脚本） | backend/src/scripts/trigger-path-generation.ts |
 
