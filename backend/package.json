@@ -119,7 +119,8 @@
     "capability:check": "ts-node src/scripts/check-capability-consumers.ts",
     "test:e2e:long": "node scripts/test-live/teaching-longcourse-e2e.mjs",
     "prompts:reachability:baseline:update": "ts-node src/scripts/check-routing-reachability.ts --update-baseline",
-    "audit:referee-anchor": "ts-node src/scripts/export-referee-anchor.ts"
+    "audit:referee-anchor": "ts-node src/scripts/export-referee-anchor.ts",
+    "material:check": "ts-node --transpile-only src/scripts/check-material-collector.ts"
   },
   "keywords": [
     "ai",

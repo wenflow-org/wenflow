@@ -185,7 +185,7 @@ node scripts/<名字>.mjs [参数]
 | `seed-field-routings.ts` | 字段路由三表 seed（CI / 手动） |
 | `field-routing-orchestration-sync.ts` | 编排文件 → 三表全量对账 upsert |
 | `generate-agent-snapshots.ts --check` / `generate-agents-self-intro.ts` | 生成 `prompts/agent-snapshots.md` / `AGENTS_SELF_INTRO.md` |
-| `check-material-collector.ts` | `material-collector` 真跑冒烟（真实 search / fetch / LLM；无 npm 入口，手工 `ts-node`） |
+| `check-material-collector.ts` | `material-collector` 真跑冒烟（真实 search / fetch / LLM；`npm run material:check`） |
 | `export-material-demo.ts` | 附件→路径→任务→课堂 导出为自包含 HTML |
 | `verify-kv-prefix-cache.ts` | 连调 goal 3 次验证 TTFT 与缓存命中 |
 
