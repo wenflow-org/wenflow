@@ -58,4 +58,31 @@ describe('safe-http SAFE_HTTP_TRUSTED_HOSTS', () => {
       expect.objectContaining({ address: '198.18.1.205' })
     )
   })
+
+  it('白名单不得放行云元数据地址（169.254.169.254）', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'trusted.example.com'
+    lookupMock.mockResolvedValue([{ address: '169.254.169.254', family: 4 }])
+
+    await expect(validateExternalUrl('https://trusted.example.com', {
+      privateNetworkPolicy: 'public-only'
+    })).rejects.toThrow(/元数据|保留地址/)
+  })
+
+  it('白名单不得放行本机/局域网地址（127.0.0.1）', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'trusted.example.com'
+    lookupMock.mockResolvedValue([{ address: '127.0.0.1', family: 4 }])
+
+    await expect(validateExternalUrl('https://trusted.example.com', {
+      privateNetworkPolicy: 'public-only'
+    })).rejects.toThrow(/本机或局域网/)
+  })
+
+  it('白名单命中公网地址仍正常放行', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'trusted.example.com'
+    lookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+
+    await expect(validateExternalUrl('https://trusted.example.com')).resolves.toEqual(
+      expect.objectContaining({ address: '93.184.216.34', family: 4 })
+    )
+  })
 })

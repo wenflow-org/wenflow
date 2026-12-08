@@ -236,6 +236,13 @@ function isLocalOrPrivateIpv4(address: string): boolean {
     || (a === 192 && b === 168)
 }
 
+/** fake-IP / TUN 代理（Clash 等）的标准占位段 198.18.0.0/15；仅这段允许受信域名放行。 */
+function isFakeIpPlaceholderAddress(address: string): boolean {
+  const parts = parseIpv4(address)
+  if (!parts) return false
+  return parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)
+}
+
 function isAlwaysBlockedIpv4(address: string): boolean {
   const parts = parseIpv4(address)
   if (!parts) return false
@@ -519,8 +526,20 @@ export async function validateExternalUrl(
   if (!addresses.length) {
     throw new UnsafeUrlError('域名未解析到可用地址')
   }
-  // 显式信任的域名跳过地址段拒绝（fake-IP 代理开发环境；白名单默认空，策略不变）
+  // 显式信任的域名只跳过「fake-IP 代理导致保留段误判」，不能成为元数据/内网后门。
+  // 旧实现把这段放在 isAlwaysBlockedAddress / 私网校验之前，白名单域名解析到
+  // 169.254.169.254、127.0.0.1 或 198.18/15 外的保留段都会直接放行（public-only 也不拦）。
   if (isTrustedHostname(hostname)) {
+    if (addresses.some(item => isLocalOrPrivateAddress(item.address))) {
+      throw new UnsafeUrlError(
+        '受信域名解析到了本机或局域网地址，拒绝放行；SAFE_HTTP_TRUSTED_HOSTS 仅用于 fake-IP/TUN 代理'
+      )
+    }
+    if (addresses.some(item => isAlwaysBlockedAddress(item.address) && !isFakeIpPlaceholderAddress(item.address))) {
+      throw new UnsafeUrlError(
+        '受信域名解析到了 Link-local、元数据或保留地址，拒绝放行；SAFE_HTTP_TRUSTED_HOSTS 仅用于 fake-IP/TUN 代理'
+      )
+    }
     return {
       url,
       address: addresses[0].address,
