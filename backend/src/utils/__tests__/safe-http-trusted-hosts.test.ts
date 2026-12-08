@@ -3,8 +3,9 @@ jest.mock('axios', () => ({
   __esModule: true,
   default: { request: jest.fn() }
 }))
+const mockCanAccessPrivateNetwork = jest.fn(() => false)
 jest.mock('../../services/runtime-network-policy.service', () => ({
-  canAccessPrivateNetwork: () => false
+  canAccessPrivateNetwork: (...args: unknown[]) => mockCanAccessPrivateNetwork(...args)
 }))
 
 import { lookup } from 'dns/promises'
@@ -25,6 +26,8 @@ describe('safe-http SAFE_HTTP_TRUSTED_HOSTS', () => {
       process.env.SAFE_HTTP_TRUSTED_HOSTS = original
     }
     lookupMock.mockReset()
+    mockCanAccessPrivateNetwork.mockReset()
+    mockCanAccessPrivateNetwork.mockReturnValue(false)
   })
 
   it('未配置白名单时，解析到保留地址的域名仍被拒绝（默认策略不变）', async () => {
@@ -84,5 +87,55 @@ describe('safe-http SAFE_HTTP_TRUSTED_HOSTS', () => {
     await expect(validateExternalUrl('https://trusted.example.com')).resolves.toEqual(
       expect.objectContaining({ address: '93.184.216.34', family: 4 })
     )
+  })
+
+  it('白名单 + 私网放行策略允许时，同批解析里的 fc00::/7 占位不再误杀，并优先连 198.18/15', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'newapi.wenflow.org'
+    // Clash 一类 TUN 代理的实际返回：IPv6 占位在前、fake-IP 在后
+    lookupMock.mockResolvedValue([
+      { address: 'fc00::1c8', family: 6 },
+      { address: '198.18.1.210', family: 4 }
+    ])
+    mockCanAccessPrivateNetwork.mockReturnValue(true)
+
+    await expect(validateExternalUrl('https://newapi.wenflow.org/v1/embeddings')).resolves.toEqual(
+      expect.objectContaining({ address: '198.18.1.210', family: 4 })
+    )
+  })
+
+  it('私网放行策略拒绝时，白名单仍不得放行 fc00::/7 占位', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'newapi.wenflow.org'
+    lookupMock.mockResolvedValue([
+      { address: 'fc00::1c8', family: 6 },
+      { address: '198.18.1.210', family: 4 }
+    ])
+
+    await expect(validateExternalUrl('https://newapi.wenflow.org/v1/embeddings')).rejects.toThrow(/本机或局域网/)
+  })
+
+  it('受信域名的私网闸门只看全局策略，不被 provider 自己的 public-only 一票否决', async () => {
+    // 回归 2026-12-08：bge/tavily/tinyfish/exa 都硬写 privateNetworkPolicy='public-only'，
+    // 叠加 Clash 的 fc00::/7 占位后连 SAFE_HTTP_ALLOW_PRIVATE_NETWORK=true 也放不进去。
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'newapi.wenflow.org'
+    lookupMock.mockResolvedValue([
+      { address: 'fc00::1c8', family: 6 },
+      { address: '198.18.1.210', family: 4 }
+    ])
+    mockCanAccessPrivateNetwork.mockReturnValue(true)
+
+    await expect(validateExternalUrl('https://newapi.wenflow.org/v1/embeddings', {
+      privateNetworkPolicy: 'public-only'
+    })).resolves.toEqual(expect.objectContaining({ address: '198.18.1.210', family: 4 }))
+  })
+
+  it('放行私网后仍不得放行云元数据地址', async () => {
+    process.env.SAFE_HTTP_TRUSTED_HOSTS = 'trusted.example.com'
+    lookupMock.mockResolvedValue([
+      { address: '198.18.1.210', family: 4 },
+      { address: '169.254.169.254', family: 4 }
+    ])
+    mockCanAccessPrivateNetwork.mockReturnValue(true)
+
+    await expect(validateExternalUrl('https://trusted.example.com')).rejects.toThrow(/元数据|保留地址/)
   })
 })
