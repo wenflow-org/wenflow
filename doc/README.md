@@ -18,10 +18,8 @@
 | [GOAL_PATH_CLARIFICATION_CONTRACT.md](architecture/GOAL_PATH_CLARIFICATION_CONTRACT.md) | 活规范 | Goal / Path 澄清契约：字段、服务端门控与 Path 消费方式 |
 | [PATH_PRODUCTION_REPLAN_CONTRACT.md](architecture/PATH_PRODUCTION_REPLAN_CONTRACT.md) | 活规范 | 路径生产与重规划契约 |
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
-| [KC_MULTIPATH_AND_LEARNER_SIGNAL_SCOPE.md](architecture/KC_MULTIPATH_AND_LEARNER_SIGNAL_SCOPE.md) | 活规范 | 概念多路径与学习者信号作用域 |
-| [LEARNER_CENTER_AND_STATE_FUSION.md](architecture/LEARNER_CENTER_AND_STATE_FUSION.md) | 活规范 | 学习者中心与状态融合（含负荷 / 疲劳 / 状态模型） |
-| [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构与快照契约 |
-| [LEARNER_STATE_REVIEW_DESIGN.md](architecture/LEARNER_STATE_REVIEW_DESIGN.md) | 设计方案 | 学习者状态诊断层、探针置信更新与校准闭环（表名以代码为准） |
+| [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
+| [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
 
 ### 2. 开发指南与自动生成物（[guides/](guides/)）
 
@@ -40,7 +38,8 @@
 |---|---|---|
 | [ADMIN_OPERATIONS_MANUAL.md](admin/ADMIN_OPERATIONS_MANUAL.md) | 活规范 | 管理端运营操作手册 |
 | [ADMIN_VISUAL_LAYER_SPEC.md](admin/ADMIN_VISUAL_LAYER_SPEC.md) | 活规范 | 管理端视觉规范、Quiet UI 语言、表格列宽与列头守卫 |
-| [ADMIN_TERMINOLOGY_AUDIT.md](admin/ADMIN_TERMINOLOGY_AUDIT.md) | 活规范 | 管理端术语 SSOT |
+| [ADMIN_TERMINOLOGY.md](admin/ADMIN_TERMINOLOGY.md) | 活规范 | 管理端术语规范与禁用词表 |
+| [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 登记表 | 生产代码读取但未进 `.env.example` 的运行期开关（含 14 个危险开关） |
 
 ### 4. 虚拟学习者实验室（[virtual-lab/](virtual-lab/)）
 
@@ -80,7 +79,7 @@ frontend/           Vue 3 + TypeScript + Vite 前端
     views/admin-redesign/ 管理端页面与场景清单 manifest.ts
     components/mk/        管理端共享原语（MkKpi / MkRowList / MkDistBand …）
     api/ · stores/ · router/ · composables/
-prompts/            File-as-Truth 提示词：core/*.yaml 真源 → 内存编译 → DB（无 md 产物）
+prompts/            File-as-Truth 提示词：core/*.yaml 真源 → 内存编译 → DB
 scripts/            仓库根脚本（跑批 / 巡检 / 演示 / 门禁），索引见 guides/DEV_SCRIPTS.md
 virtual-learners/   虚拟学习者语料：presets.yaml + 学习者卡库 cards/
 doc/                设计文档索引（本目录）
@@ -91,7 +90,7 @@ doc/                设计文档索引（本目录）
 
 ### 学习者端
 
-落地页 `/` 与 `/vision`，登录 `/login`、注册 `/register`、找回密码 `/reset-password`，开发者文档 `/docs`，登录后进入学习台。
+落地页 `/` 与 `/vision`，登录 `/login`、注册 `/register`、找回密码 `/reset-password`，登录后进入学习台。
 
 学习台五个入口：
 
