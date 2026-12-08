@@ -14,19 +14,18 @@
  * 退出码：恒为 0（这是对照测量，不是门禁）；结论以打印的对照表为准。
  */
 
-import 'dotenv/config';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { resolveMaterialsRoot, writeMaterial, type MaterialRecord } from '../services/materials/material-store';
-import { chunkMaterialMarkdown, type MaterialChunk } from '../services/materials/material-chunker';
-import { extractSectionWindow } from '../services/materials/material-sections';
+import { resolveMaterialsRoot, writeMaterial, type MaterialRecord } from '../../services/materials/material-store';
+import { chunkMaterialMarkdown, type MaterialChunk } from '../../services/materials/material-chunker';
+import { extractSectionWindow } from '../../services/materials/material-sections';
 import {
   buildMaterialVectorIndex,
   recallMaterialChunks,
   selectRepresentativeText,
-} from '../services/materials/material-semantic.service';
+} from '../../services/materials/material-semantic.service';
 
 const BRIEF_BUDGET = 24_000;
 
@@ -68,7 +67,7 @@ interface Ab2Row {
 }
 
 function arg(name: string, fallback: number): number {
-  const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
+  const hit = process.argv.find((a) => a.startsWith(`--${name}=`) && !a.startsWith('--mode='));
   const value = hit ? Number(hit.split('=')[1]) : NaN;
   return Number.isFinite(value) ? value : fallback;
 }
@@ -183,10 +182,10 @@ function buildDegradedQuery(markdown: string, sectionText: string): string | nul
   return query;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const docs = Math.max(4, arg('docs', 12));
   const queriesPerDoc = Math.max(1, arg('queries', 2));
-  const only = (process.argv.find((a) => a.startsWith('--only=')) || '').split('=')[1] || 'all';
+  const only = (process.argv.find((a) => a.startsWith('--only=') && !a.startsWith('--mode=')) || '').split('=')[1] || 'all';
 
   const sources = collectSources(docs);
   console.log(`[ab] 真实长文档候选 ${sources.length} 份（>${BRIEF_BUDGET} 字）`);
@@ -327,7 +326,3 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error('[material:semantic:ab] 运行失败:', error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});

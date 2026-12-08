@@ -13,7 +13,7 @@
  *   G **新链路的入库半边**：入库时补 ATX 标题（normalizeWebTextStructure → parseDocument 出 anchors）+ 旧 pack
  *   F **新链路完整版**：G 的结构 + buildPackFromMaterialAsync（语义 tldr + 分层 48 点）——即生产实现
  *
- * 判据（避开目录页污染，与 ab-material-semantic 同教训）：
+ * 判据（避开目录页污染，与 eval-material-ab.ts --mode=semantic 同教训）：
  *   探针只取**块正文**（去掉块首标题行）中段的 36 字片段，且该片段不得出现在全文前 1500 字里；
  *   看资料包文本（tldr + sections + keyPoints）是否包含它。late = 全文后半（块序号 ≥50%），
  *   head = 全文前 1/4（用来验证语义采样没有把开头丢掉）。
@@ -24,28 +24,27 @@
  * 退出码：恒为 0（对照测量，不是门禁）。
  */
 
-import 'dotenv/config';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { resolveMaterialsRoot, readMaterial, writeMaterial, type MaterialRecord } from '../services/materials/material-store';
-import { chunkMaterialMarkdown, type MaterialChunk } from '../services/materials/material-chunker';
+import { resolveMaterialsRoot, readMaterial, writeMaterial, type MaterialRecord } from '../../services/materials/material-store';
+import { chunkMaterialMarkdown, type MaterialChunk } from '../../services/materials/material-chunker';
 import {
   MAX_PACK_KEY_POINTS,
   MAX_POINT_CHARS,
   MAX_TLDR_CHARS,
   buildPackFromMaterial,
   buildPackFromMaterialAsync,
-} from '../services/materials/material-pack.builder';
-import { parseDocument } from '../services/materials/document-parser';
-import { normalizeWebTextStructure } from '../services/materials/material-web-structure';
+} from '../../services/materials/material-pack.builder';
+import { parseDocument } from '../../services/materials/document-parser';
+import { normalizeWebTextStructure } from '../../services/materials/material-web-structure';
 import {
   ensureMaterialVectorIndex,
   selectDiverseChunks,
   selectRepresentativeText,
-} from '../services/materials/material-semantic.service';
-import type { MaterialVectorIndex } from '../services/materials/material-vector-store';
+} from '../../services/materials/material-semantic.service';
+import type { MaterialVectorIndex } from '../../services/materials/material-vector-store';
 
 const DEFAULT_MIN_DOC_CHARS = 20_000;
 const LATE_SAMPLES = 6;
@@ -101,7 +100,7 @@ function safePathWithin(root: string, ...parts: string[]): string | null {
 }
 
 function arg(name: string, fallback: number): number {
-  const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
+  const hit = process.argv.find((a) => a.startsWith(`--${name}=`) && !a.startsWith('--mode='));
   const value = hit ? Number(hit.split('=')[1]) : NaN;
   return Number.isFinite(value) ? value : fallback;
 }
@@ -308,7 +307,7 @@ function stratifiedKeyPoints(
   return out;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const docs = Math.max(2, arg('docs', 10));
   const minChars = Math.max(1_000, arg('min', DEFAULT_MIN_DOC_CHARS));
   const sources = collectSources(docs, minChars);
@@ -482,6 +481,3 @@ async function main(): Promise<void> {
   console.log('\nA=现状 B=语义tldr C=语义tldr+MMR24 D=分层24 E=分层48 G=新入库结构+旧pack F=新链路（生产）');
 }
 
-main().catch((error) => {
-  console.error('[ab-path-pack] 失败', error instanceof Error ? error.message : String(error));
-});
