@@ -659,3 +659,47 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     wrapper.unmount();
   });
 });
+
+describe('同一任务第 N 次尝试角标（2026-12-08 走查）', () => {
+  it('同 taskId 出现 ≥2 次才标，按开始时间升序编号；单次尝试不打扰', async () => {
+    listMock.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          items: [
+            // 同一任务三次（乱序返回，靠 startTime 排序）
+            makeItem('t3', { taskId: 'task-a', status: 'completed', startTime: '2026-08-12T06:00:00.000Z' }),
+            makeItem('t1', { taskId: 'task-a', status: 'active', startTime: '2026-08-12T02:00:00.000Z' }),
+            makeItem('t2', { taskId: 'task-a', status: 'completed', startTime: '2026-08-12T04:00:00.000Z' }),
+            // 另一任务只跑过一次：不给角标
+            makeItem('solo', { taskId: 'task-b', status: 'completed' }),
+          ]
+        }
+      }
+    });
+    const wrapper = await mountLive();
+    const rows = wrapper.findAll('tbody tr');
+    const badge = (i: number) => rows[i].find('.ts-attempt');
+
+    // 第 1 行（t3，最晚开始）→ 第 3/3 次
+    expect(badge(0).exists()).toBe(true);
+    expect(badge(0).text()).toContain('第 3/3 次');
+    // 第 2 行（t1，最早开始）→ 第 1/3 次
+    expect(badge(1).text()).toContain('第 1/3 次');
+    expect(badge(2).text()).toContain('第 2/3 次');
+    // 单次尝试不出现角标
+    expect(badge(3).exists()).toBe(false);
+    // 口径写进 title：分母是加载窗口，不是后端全量
+    expect(badge(0).attributes('title')).toContain('不是后端全量');
+    wrapper.unmount();
+  });
+
+  it('taskId 缺失时不报错、也不出角标', async () => {
+    listMock.mockResolvedValue({
+      data: { success: true, data: { items: [makeItem('a'), makeItem('b')] } }
+    });
+    const wrapper = await mountLive();
+    expect(wrapper.findAll('.ts-attempt')).toHaveLength(0);
+    wrapper.unmount();
+  });
+});

@@ -234,7 +234,16 @@
             >
               <td>
                 <div class="mk-cell-main">
-                  <strong :title="r.topic">{{ r.topic }}</strong>
+                  <div class="ts-title-row">
+                    <strong :title="r.topic">{{ r.topic }}</strong>
+                    <!-- 同一任务第 N 次尝试（2026-12-08 走查）：同 taskId 在加载窗口内出现 ≥2 次才标，
+                         单次尝试不加噪。分母是加载窗口，不是后端全量（跨页历史尝试数不到）。 -->
+                    <span
+                      v-if="attemptIndexBySessionId.get(r.id)"
+                      class="mk-badge mk-badge--sm ts-attempt"
+                      :title="`同一任务（taskId ${r.taskId}）在当前列表窗口内共 ${attemptIndexBySessionId.get(r.id)!.total} 次会话，这是第 ${attemptIndexBySessionId.get(r.id)!.no} 次。多次可能是重试或补课，按开始时间升序编号；分母是列表加载窗口，不是后端全量。`"
+                    >第 {{ attemptIndexBySessionId.get(r.id)!.no }}/{{ attemptIndexBySessionId.get(r.id)!.total }} 次</span>
+                  </div>
                   <!-- 副行并档（2026-10-06 审核 #39）：原「学科·任务类型」与「总结摘要」两行
                        合成一条（全文仍留 title），会话列三行并回两行，行高向全站 66px 档收敛 -->
                   <!-- 2026-11-01 外部评审 P2：副行原样带一截 8 位会话哈希（` · e69f0968`），
@@ -442,6 +451,10 @@ interface WrapupSummary {
 interface Row {
   id: string
   userId: string
+  /** 任务 id（后端 platform-teaching-sessions 已下发）：用于标出「同一任务第 N 次尝试」。
+      2026-12-08 走查：同一任务三行并列（进行中/已完成/缺总结）时无归组、无次数角标，
+      要判断「这学员到底会没会」得自己比时间。taskId 是唯一可归组的键。 */
+  taskId: string
   topic: string
   subject: string
   taskType: string
@@ -519,6 +532,31 @@ const totalFromBackend = ref(false)
 /* 「只看有建议」服务端过滤（评审 §5 可点穿）：接 adminApi 既有 onlyWithAdvisory 参数 */
 const onlyAdvisory = ref(false)
 const truncated = computed(() => rows.value.length >= LIST_LIMIT)
+
+/**
+ * 同一任务的第几次尝试（2026-12-08 走查）。
+ *
+ * 同一任务常出现多行（进行中 / 已完成 / 缺总结），此前无归组、无次数角标，
+ * 判断「这学员到底会没会」得自己比时间。这里按 taskId 在**当前已加载窗口**内
+ * 按开始时间升序编号：只有同一 taskId 出现 ≥2 次才给角标（单次尝试不打扰）。
+ * 口径写清：分母是列表加载窗口，不是后端全量——跨页的历史尝试数不到。
+ */
+const attemptIndexBySessionId = computed<Map<string, { no: number; total: number }>>(() => {
+  const byTask = new Map<string, Row[]>()
+  for (const row of rows.value) {
+    if (!row.taskId) continue
+    const list = byTask.get(row.taskId) ?? []
+    list.push(row)
+    byTask.set(row.taskId, list)
+  }
+  const out = new Map<string, { no: number; total: number }>()
+  for (const list of byTask.values()) {
+    if (list.length < 2) continue
+    const ordered = [...list].sort((a, b) => new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime())
+    ordered.forEach((row, index) => out.set(row.id, { no: index + 1, total: ordered.length }))
+  }
+  return out
+})
 
 /* 请求代际号（2026-10-06 审核 F2-3，判例 GoalConversations.statsReqSeq）：
    本页列表接口实测可滞后数秒，且 20s 轮询与口径切换/手动刷新会并发；
@@ -689,6 +727,7 @@ function mapRow(s: Record<string, unknown>): Row {
     /* s.id 缺失不得拼出 "undefined"（控制台按钮/抽屉标题已由 v-if="r.id" 守卫） */
     id: s.id ? String(s.id) : '',
     userId: String(s.userId || ''),
+    taskId: s.taskId ? String(s.taskId) : '',
     /* 兜底不展示裸 cuid：主题回「未命名会话」；用户缺失降级邮箱前缀 → 「用户 ·尾4位」 */
     topic: String(s.topic || '未命名课堂'),
     subject: String(s.subject || '—'),
@@ -1235,6 +1274,11 @@ defineExpose({ refreshNow })
    前缀更不符）。管理端不用 emoji（判例 AchIcon：2026-09-14 摘除后端成就图标那批，改色块 + 首字标）。
    去掉前缀，信息由文案本身与 title 承担。 */
 .ts-summary { cursor: help; }
+/* 标题 + 尝试次数角标同一行（2026-12-08）：mk-cell-main 是单列 grid，
+   直接塞角标会掉到第三行；这里用 flex 让角标紧贴标题右侧，标题仍可省略号截断。 */
+.ts-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ts-title-row strong { min-width: 0; }
+.ts-attempt { flex: none; }
 /* 行首关注度色条已撤（2026-10-03 用户拍板：与「关注」列同源冗余、语义不可发现）；
    关注度由「关注」列（高/中/低 色字 + title）单源承载 *//* 关注度列：小色点 + 文字（从徽章降级，不占徽章位） */
 .ts-att { font-size: var(--mk-admin-fs-body); font-weight: 600; color: var(--mk-faint); white-space: nowrap; }.ts-att--high { color: var(--mk-red); }.ts-att--medium { color: var(--mk-amber); }.ts-att--low { color: var(--mk-faint); }

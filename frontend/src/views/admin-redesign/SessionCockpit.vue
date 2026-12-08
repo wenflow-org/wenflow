@@ -93,18 +93,38 @@
              （2026-10-19 用户走查「刷新重复了吧」）：hero 这颗与顶栏那颗同屏并列、动作又各刷一半
              ——顶栏刷全站 live 域，本页会话载荷走独立 console 接口不在其中，读者点了以为重复。
              现由本页 watch(liveRefreshSeq) 接住顶栏刷新（同 Orchestrator 判例），hero 不再出刷新钮。 -->
-        <!-- 会话日志 / 原始数据：所有模式的统一排障入口（原右栏常驻） -->
+        <!-- 课堂记录 / 原始数据：所有模式的统一排障入口（原右栏常驻） -->
         <template v-if="!isRealMode">
-          <button type="button" class="mk-btn" @click="openLogsDrawer('logs')">会话日志</button>
-          <button type="button" class="mk-btn" @click="rawOpen = true">原始数据</button>
+          <button
+            type="button"
+            class="mk-btn"
+            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）+ 白板快照 + 路径/证据事件"
+            @click="openLogsDrawer('logs')"
+          >课堂记录</button>
+          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整载荷 JSON" @click="rawOpen = true">原始数据</button>
         </template>
         <template v-if="isRealMode">
           <!-- 会话日志改为默认收起的右侧抽屉（2026-11-30）：原 340px 常驻右栏在「学习」
                页签把课表与课堂正文挤成三栏，展开日志原文时 JSON 只剩细条。入口与
                「执行日志 / 原始数据」并排，读者要排障时再打开。 -->
-          <button type="button" class="mk-btn" @click="openLogsDrawer('logs')">会话日志</button>
-          <button type="button" class="mk-btn" @click="rawOpen = true">原始数据</button>
-          <button type="button" class="mk-btn" @click="goExecLogs">执行日志</button>
+          <!-- 2026-12-08 走查：三个钮视觉平级但行为不同——前两个在本页开抽屉，
+               「执行日志」直接换页（openSession 改场景）。两个问题各自修：
+               ① 「会话日志」实际装的是逐轮课堂事件 + 白板快照，叫「日志」会让人先找调用/错误日志
+                  → 改名「课堂记录」并保留"日志"作为副说法，title 写明内容；
+               ② 「执行日志」会离开本页 → 加 ↗ 与 title，不再和原页动作长得一样。 -->
+          <button
+            type="button"
+            class="mk-btn"
+            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）+ 白板快照 + 路径/证据事件；要调用/错误日志请看「执行日志 ↗」"
+            @click="openLogsDrawer('logs')"
+          >课堂记录</button>
+          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整载荷 JSON" @click="rawOpen = true">原始数据</button>
+          <button
+            type="button"
+            class="mk-btn"
+            title="离开本页：跳到执行日志页并按这条会话筛选（模型调用、错误、耗时）"
+            @click="goExecLogs"
+          >执行日志 ↗</button>
           <!-- 返回钮撤（2026-11-09 头部降噪）：壳层面包屑左侧那颗「‹」与它同目标同语义，
                右上角再来一枚大按钮是同一动作的第二处摆法；返回目标与 tip 由面包屑承载。 -->
         </template>
@@ -385,8 +405,18 @@
                 title="后台自动推进：目标 → 路径 → 课堂全部跑完"
                 @click="act('autopilotStart')"
               >开始运行</button>
-              <button type="button" class="mk-btn" @click="openLogsDrawer('logs')">会话日志</button>
-              <button type="button" class="mk-btn" @click="goExecLogs">执行日志</button>
+              <button
+                type="button"
+                class="mk-btn"
+                title="本页抽屉：逐轮课堂事件 + 白板快照 + 路径/证据事件"
+                @click="openLogsDrawer('logs')"
+              >课堂记录</button>
+              <button
+                type="button"
+                class="mk-btn"
+                title="离开本页：跳到执行日志页并按这条会话筛选（模型调用、错误、耗时）"
+                @click="goExecLogs"
+              >执行日志 ↗</button>
             </div>
           </div>
         </section>
@@ -658,7 +688,20 @@
                    把原第 3 栏的 300px 还给对话与白板。 -->
               <div v-if="viewedLesson || knowledgeRows.length" class="cp-lesson-bar" aria-label="本课状态与阶段进度">
                 <span class="cp-lesson-bar__label">本课知识状态</span>
-                <span v-if="knowledgeRows.length" class="cp-lesson-bar__count">已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</span>
+                <!-- 2026-12-08 走查：`已掌握 0/2` 紧挨着 79% / 90% 会被读成「数字错了」。
+                     这两个是不同维度：「已掌握」数的是平台 status=mastered，"%" 是 progress 读数。
+                     阈值与图例同源在 graphSemantics（0.8 已掌握 / 0.45 记忆偏弱），但**本条的
+                     已掌握仍只认 status**——不改成按百分比判，否则又会出现第三种读法。
+                     口径写在 title 里（可见位只加一句短注，不铺解释型长文）。 -->
+                <span
+                  v-if="knowledgeRows.length"
+                  class="cp-lesson-bar__count"
+                  title="「已掌握」按平台状态计数（status=mastered），与右侧百分比（progress 读数）是两个维度：进度到 90% 但状态仍是「学习中」时不计入已掌握。"
+                >已掌握 {{ knowledgeMasteredCount }}/{{ knowledgeRows.length }}</span>
+                <span
+                  v-if="knowledgeRows.length && knowledgeMasteredCount < knowledgeRows.length"
+                  class="cp-lesson-bar__note cp-lesson-bar__note--hint"
+                >按状态计，非按进度</span>
                 <div v-if="knowledgeRows.length" class="cp-know-list">
                   <span v-for="k in knowledgeRows" :key="k.name" class="cp-know-pill" :title="k.name">
                     <span class="cp-know-pill__name">{{ k.name }}</span>
@@ -1146,11 +1189,11 @@
           class="cp-logdrawer"
           role="dialog"
           aria-modal="true"
-          :aria-label="logsDrawerTab === 'logs' ? '会话日志' : '诊断轨迹'"
+          :aria-label="logsDrawerTab === 'logs' ? '课堂记录' : '诊断轨迹'"
         >
           <div class="cp-logdrawer__head">
             <div class="cp-logdrawer__title">
-              <h2>{{ logsDrawerTab === 'logs' ? '会话日志' : '诊断轨迹' }}</h2>
+              <h2>{{ logsDrawerTab === 'logs' ? '课堂记录' : '诊断轨迹' }}</h2>
               <span class="cp-logdrawer__hint">
                 {{ logsDrawerTab === 'logs'
                   ? `${isRealMode ? '最近' : isTerminal ? '已结束 · 最近' : '每 5 秒刷新 · 最近'} ${LOG_WINDOW} 条`
@@ -1168,7 +1211,7 @@
               :aria-selected="logsDrawerTab === 'logs'"
               :tabindex="logsDrawerTab === 'logs' ? 0 : -1"
               @click="logsDrawerTab = 'logs'"
-            >会话日志</button>
+            >课堂记录</button>
             <button
               type="button"
               role="tab"
@@ -5395,6 +5438,8 @@ async function copyRawJson() {
   white-space: nowrap;
 }
 .cp-lesson-bar__stage { font-variant-numeric: tabular-nums; }
+/* 口径短注（2026-12-08）：「已掌握 0/2」紧挨 90% 时补一句「按状态计」，不与失败态混色 */
+.cp-lesson-bar__note--hint { color: var(--mk-muted); }
 .cp-lesson-bar__link { flex: none; font-size: var(--mk-fs-micro); }
 .cp-know-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .cp-know-pill {

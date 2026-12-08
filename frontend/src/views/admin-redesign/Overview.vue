@@ -1020,12 +1020,20 @@ const vlTiles = computed<MkStatItem[]>(() => {
     },
     {
       label: '在跑运行',
-      value: vlValue(String(s.running))
+      value: vlValue(String(s.running)),
+      /* 2026-12-08 走查：这一格和右边「自动驾驶并发 0/10」并排时会被读成矛盾
+         （1 个在跑、并发却是 0）。两者是不同计数：这里是**当前真的在跑的会话数**
+         （含人工手动发起的），并发名额只约束**自动驾驶**拉起的那些。写进 title，
+         可见位仍只放数字，不加解释型长文。 */
+      title: '当前处于运行中的会话数（含人工手动发起）；右侧「自动驾驶并发」只约束自动拉起的名额，两者口径不同'
     },
     {
       label: '自动驾驶并发',
       value: vlValue(`${c.used}/${c.limit}`),
-      tone: ready && c.used >= c.limit ? 'warn' : ''
+      tone: ready && c.used >= c.limit ? 'warn' : '',
+      title: c.used >= c.limit
+        ? `自动驾驶名额已满（${c.used}/${c.limit}），排队 ${c.queued ?? 0} 个；空位后自动启动，排队期间不占模型调用`
+        : `自动驾驶已用 ${c.used} 个名额，上限 ${c.limit}；排队 ${c.queued ?? 0} 个。只统计自动拉起的运行，不含人工手动发起`
     },
     {
       /* 与虚拟学习者页 KPI 同源（都读 staleCount）：此前这里叫「无响应运行」、

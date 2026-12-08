@@ -284,7 +284,7 @@ describe('SessionCockpit 双模式', () => {
   it('真实模式 hero 给「执行日志」出口：按 sessionId 落执行日志的 Trace 归组', async () => {
     getRealSessionConsole.mockResolvedValue(realTeachingPayload());
     const wrapper = await mountCockpit('session-real', 'ts_real_1');
-    const btn = wrapper.findAll('.mk-hero__actions button').find((b) => b.text() === '执行日志');
+    const btn = wrapper.findAll('.mk-hero__actions button').find((b) => b.text().startsWith('执行日志'));
     expect(btn).toBeTruthy();
     intent.scene = '';
     // 上一次排查可能留下时间范围；座舱跳转必须清掉，否则 session 过滤会叠成空结果
@@ -319,8 +319,8 @@ describe('SessionCockpit 双模式', () => {
     const heroActions = wrapper.find('.mk-hero__actions');
     expect(heroActions.text()).not.toContain('刷新');
     expect(heroActions.text()).not.toContain('←');
-    expect(heroActions.text()).toContain('执行日志');
-    expect(heroActions.text()).toContain('会话日志');
+    expect(heroActions.text()).toContain('执行日志 ↗');
+    expect(heroActions.text()).toContain('课堂记录');
     expect(heroActions.text()).toContain('原始数据');
 
     /* 2026-12-05 一体式步进 Tab：4 个 Tab，每格最多报一个不重影的数字。
@@ -333,9 +333,9 @@ describe('SessionCockpit 双模式', () => {
     }
 
     // 时间线日志卡（真实模式由 payload.timeline 承载）：
-    // 2026-11-30 起日志默认收进右侧抽屉，点 hero「会话日志」打开；
+    // 2026-11-30 起日志默认收进右侧抽屉，点 hero「课堂记录」打开（2026-12-08 由「会话日志」改名：装的是课堂实录不是调用日志）；
     // 2026-10-22 起聊天消息折叠为一条读数行（全文在左侧页签），路径/证据/总结事件仍逐条
-    await heroActions.findAll('button').find((b) => b.text() === '会话日志')!.trigger('click');
+    await heroActions.findAll('button').find((b) => b.text() === '课堂记录')!.trigger('click');
     await settle();
     const drawer = document.body.querySelector('.cp-logdrawer') as HTMLElement | null;
     expect(drawer).not.toBeNull();
@@ -1383,8 +1383,8 @@ describe('SessionCockpit 双模式', () => {
     expect(wrapper.text()).not.toContain('85%');
 
     // 诊断轨迹已从右栏迁入默认收起的排障抽屉（2026-11-30）：
-    // 打开「会话日志」抽屉，再切到「诊断轨迹」页签。
-    const logsBtn = wrapper.findAll('.mk-hero__actions button').find((b) => b.text() === '会话日志');
+    // 打开「课堂记录」抽屉，再切到「诊断轨迹」页签。
+    const logsBtn = wrapper.findAll('.mk-hero__actions button').find((b) => b.text() === '课堂记录');
     await logsBtn!.trigger('click');
     await settle();
     const drawer = document.body.querySelector('.cp-logdrawer') as HTMLElement | null;

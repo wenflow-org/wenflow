@@ -263,7 +263,10 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 2026-11-09 头部降噪：返回钮（← 教学会话列表）撤——壳层面包屑左侧的「‹」同目标同语义；
     // 学习者入口并入 pills 行徽章。动作区只剩确定性出口。
     const acts = w.findAll('.mk-hero__actions button').map((b) => b.text());
-    expect(acts).toEqual(['会话日志', '原始数据', '执行日志']);
+    /* 2026-12-08 走查：①「会话日志」改名「课堂记录」——抽屉里装的是逐轮课堂事件 + 白板快照，
+       不是调用/错误日志，叫日志会让人先找错地方；②「执行日志」带 ↗——它换页（openSession
+       改场景），与另两个"本页开抽屉"的动作行为不同，不能让它们长得一样。 */
+    expect(acts).toEqual(['课堂记录', '原始数据', '执行日志 ↗']);
     expect(w.text()).not.toContain('导出日志');
     expect(w.text()).not.toContain('中断会话');
 
