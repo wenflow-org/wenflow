@@ -4,7 +4,7 @@
  * 同时问三个问题：promotion(choice) / same_as_backbone(noul) / fsrs(choice)。
  * 另测三条降级路径：custom 未配置、超时、DECISION_DISABLED。
  */
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
+import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionQuestion } from '../../services/decision';
 import { fallbackOf } from '../../services/gates/telemetry';
 import { loadPluginProviderConfig } from '../../services/plugin-providers.service';
 import { loadInfraModelConfig } from '../../services/embedding/infra-config.service';
@@ -225,7 +225,7 @@ const cases: KcCase[] = [
   },
 ];
 
-function questions(): Record<string, unknown> {
+function questions(): Record<string, DecisionQuestion> {
   return {
     promotion: {
       type: 'choice',
