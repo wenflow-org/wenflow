@@ -65,6 +65,7 @@ node scripts/<名字>.mjs [参数]
 ### 2.1 链路总图
 
 > 跑批入口只保留 3 个：`simulate-learner-e2e.ts`（全链/跨日）、`vl-batch-path.mjs`（批量造数到路径）、`vl-preset-run.mjs`（固定 preset 回归）。旧的 `run-vl-*` / `vlab-*` 驱动已退役。
+> 根目录别名：`npm run vl:e2e` / `vl:batch-path` / `vl:preset-run`（`vl:preset-stories` 为 preset 回归的前置准备）。
 
 ```
 [准备]  prune-virtual-learners.ts        清理临时 VL（默认 dry-run + 自动备份）
@@ -237,6 +238,7 @@ node scripts/<名字>.mjs [参数]
 | 命令 | 作用 |
 |---|---|
 | `npm run dev` | 跨平台开发入口（`scripts/dev-entry.mjs`） |
+| `npm run vl:e2e` / `vl:batch-path` / `vl:preset-run` | 虚拟学习者 3 个主入口 |
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
 | `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
