@@ -162,15 +162,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/v2/V2Library.vue'),
     meta: { title: '资料库', requiresAuth: true }
   },
-  {
-    path: '/docs',
-    name: 'DeveloperDocs',
-    component: () => import('@/views/DeveloperDocs.vue'),
-    meta: { title: '开发者文档' }
-  },
   // ===== 旧 /v2/* 预览地址已于 2026-11-01 移除（用户拍板）=====
   // 新 UI 上线后这些地址只是重定向，长期无人引用；连带清理见：巡检脚本
-  // scripts/v4-ui-audit.mjs 的 v2-* 条目、README 的 /v2 说明。
+  // scripts/ui-audit.mjs --mode=v4-ui 的 v2-* 条目、README 的 /v2 说明。
   // 另注意：组件名与目录仍沿用 views/v2/ + V2* 前缀（只改了 URL，没改命名）。
   {
     path: '/admin/login',

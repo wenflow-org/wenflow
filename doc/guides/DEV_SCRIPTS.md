@@ -24,7 +24,7 @@
 | 目录 | 定位 |
 |---|---|
 | `backend/src/scripts/` | **正式工具**：门禁 / 只读审计 / E2E 探针 / 评测 / 运维（历史一次性回填已于 2026-12-08 退役） |
-| `scripts/`（仓库根） | **虚拟学习者 / 跑批 / 巡检 / 开发入口** |
+| `scripts/`（仓库根） | **虚拟学习者 / 跑批 / 巡检 / 开发入口**；渲染层巡检统一走 `ui-audit.mjs --mode={admin,v4-ui,mobile-density,learner-align}`（实现放 `scripts/ui-audit/`） |
 | `backend/scripts/` | **开发与工程辅助**：`scaffold-skill.ts`、`sync-one-prompt.ts`、`check-route-db-boundary.mjs`、`run-jest-with-env.mjs` 等 |
 | `frontend/scripts/` | 前端设计系统守卫 |
 
