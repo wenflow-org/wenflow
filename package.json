@@ -57,7 +57,8 @@
     "design:check": "npm --prefix frontend run design:check",
     "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
     "restart:backend": "node backend/restart.mjs",
-    "dev:backend:watch": "node backend/restart.mjs --watch"
+    "dev:backend:watch": "node backend/restart.mjs --watch",
+    "vl:report": "node scripts/vl-report.mjs"
   },
   "keywords": [
     "wenflow",

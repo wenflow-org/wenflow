@@ -82,9 +82,9 @@ node scripts/<名字>.mjs [参数]
         kc-resume-case.ts --session=<id> 失败后续跑（保留 goal 与路径，只补课）
    ↓
 [观察]
-        vl-path-report.mjs --tag=<tag>   人设 + 故事池 + 路径 全景 HTML（输出 backend/vlab-runs/*.html）
-        vl-dataset-report.mjs --tag=<tag> 数据集汇总（规模分布 / scope_size / targetMilestones 落点）
-        vl-blocktype-report.mjs          源头问题类型标注覆盖率与分布
+        vl-report.mjs --mode=paths --tag=<tag>    人设 + 故事池 + 路径 全景 HTML（输出 backend/vlab-runs/*.html）
+        vl-report.mjs --mode=dataset --tag=<tag>  数据集汇总（规模分布 / scope_size / targetMilestones 落点）
+        vl-report.mjs --mode=blocktype --tag=<tag> 源头问题类型标注覆盖率与分布（`npm run vl:report --` 同源）
         vl-ai-audit.mjs                  AI 独立盲评（分诊判定不给模型看系统产出的路径）
    ↓
 [救场]
