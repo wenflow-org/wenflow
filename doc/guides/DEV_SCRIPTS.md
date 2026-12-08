@@ -162,7 +162,7 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.5 离线评测
 
-`eval-path-review`（真实路径跑 `path-reviewer`，`--replan` 可 dry 跑重规划）· `eval-goal-material --mode={gate,ingest,packing,retrieval,answerability}`（goal 资料门/落库/打包/检索/可答性，共用语料缓存）· `eval-concept-load`（LLM 概念负荷档位评测）· `eval-goal-web --mode={finalturn,multiturn}`（goal 联网 A/B）· `eval-material-ab --mode={semantic,path-pack}`（资料语义层 A/B 对照）· `eval-material-semantic`（资料语义层回归，`material:semantic:eval`）· `eval-systemone --eval={cognition,triage,triage-v2}`（外部模型离线对照）· `eval-decision --eval={wholeflow,kc-promotion}`（决策模型离线评测）· `offline-eval/run.mjs --target=classroom|path|all`（课堂/路径 LLM 判读统一入口，`--selftest` 不调模型）
+`eval-path-review`（真实路径跑 `path-reviewer`，`--replan` 可 dry 跑重规划）· `eval-goal-material --mode={gate,ingest,packing,retrieval,answerability}`（goal 资料门/落库/打包/检索/可答性，共用语料缓存）· `referee --mode={judge,export-md}`（mini-batch 课堂逐节裁决 / 逐轮导出 Markdown）· `eval-concept-load`（LLM 概念负荷档位评测）· `eval-goal-web --mode={finalturn,multiturn}`（goal 联网 A/B）· `eval-material-ab --mode={semantic,path-pack}`（资料语义层 A/B 对照）· `eval-material-semantic`（资料语义层回归，`material:semantic:eval`）· `eval-systemone --eval={cognition,triage,triage-v2}`（外部模型离线对照）· `eval-decision --eval={wholeflow,kc-promotion}`（决策模型离线评测）· `offline-eval/run.mjs --target=classroom|path|all`（课堂/路径 LLM 判读统一入口，`--selftest` 不调模型）
 
 ### 3.6 运维 / 数据库
 
