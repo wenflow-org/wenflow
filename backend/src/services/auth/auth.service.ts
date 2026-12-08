@@ -367,6 +367,16 @@ class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await withTransaction(async (tx) => {
+      // 一次性令牌必须原子占用：先按 usedAt IS NULL 条件更新，抢占失败就整笔回滚。
+      // 旧实现先 findFirst 再按 id 无条件写 usedAt，两个并发请求可同时通过校验
+      // （后写覆盖密码，同一链接实际被复用）。
+      const claimed = await tx.password_reset_tokens.updateMany({
+        where: { id: record.id, usedAt: null },
+        data: { usedAt: new Date() }
+      });
+      if (claimed.count !== 1) {
+        throw new ResetTokenInvalidError();
+      }
       await tx.users.update({
         where: { id: record.userId },
         data: {
@@ -374,10 +384,6 @@ class AuthService {
           tokenVersion: { increment: 1 },
           updatedAt: new Date()
         }
-      });
-      await tx.password_reset_tokens.update({
-        where: { id: record.id },
-        data: { usedAt: new Date() }
       });
     }, { label: 'auth.resetPassword' });
     // 同步吊销该用户全部会话（安全审计 M2，与 changePassword 同策略）
