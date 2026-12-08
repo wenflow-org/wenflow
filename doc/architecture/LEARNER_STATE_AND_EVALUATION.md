@@ -543,7 +543,7 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 | 概念档位（`granularity / difficultyBand`） | `concept-load-estimator` skill | `concept-load.service.ts` → `learner_projections(scope=concept-load)` |
 | 快照各投影（`teaching / replan / review / planning`） | `LearnerProjectionService` | 对应下游消费者 |
 
-字段级运行时命中率由两块纯函数提供（`topology/field-hit-rates.ts`、`topology/handoff-edge-usage.ts`），当前保留供离线 CLI（如 `audit-handoff-edges`）使用，`routes/admin/platform.ts` 生产路由无 `fieldStats` 响应。逻辑图的 `dead / drift` 统计与状态融合互证，用于暴露声明了但未产出或未被消费的状态字段。
+字段级运行时命中率由两块纯函数提供（`topology/field-hit-rates.ts`、`topology/handoff-edge-usage.ts`），当前保留供离线 CLI（如 `audit-topology --mode=handoff`）使用，`routes/admin/platform.ts` 生产路由无 `fieldStats` 响应。逻辑图的 `dead / drift` 统计与状态融合互证，用于暴露声明了但未产出或未被消费的状态字段。
 
 > 2026-12-08 审计：原第三块 `topology/topology-field-stats.ts`（以及 `topology-edge-stats.ts`）生产与测试均无消费方，已删除；命中率聚合仍在上面两块里。
 

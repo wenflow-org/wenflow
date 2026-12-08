@@ -195,7 +195,7 @@
 | `MATERIAL_RERANK_GATE_MIN_SCORE` | backend/src/services/materials/material-rerank.service.ts |
 | `MATERIAL_RERANK_GATE_TIMEOUT_MS` | backend/src/services/materials/material-rerank.service.ts |
 | `MATERIAL_SUPPLEMENT_SYNC_BUDGET_MS` | backend/src/services/ai-teaching/teaching-supplement.service.ts |
-| `MATERIAL_UPLOAD_DIR` | backend/src/scripts/ab-material-semantic.ts<br>backend/src/scripts/ab-path-material-pack.ts<br>backend/src/scripts/eval-goal-material/ingest.ts |
+| `MATERIAL_UPLOAD_DIR` | backend/src/scripts/eval-material-ab.ts --mode=semantic<br>backend/src/scripts/eval-material-ab.ts --mode=path-pack<br>backend/src/scripts/eval-goal-material/ingest.ts |
 | `MATERIAL_UPLOAD_INJECTION_DISABLED` | backend/src/services/materials/material-pack.builder.ts |
 | `MATERIAL_USAGE_CACHE_TTL_MS` | backend/src/services/materials/material-usage.service.ts |
 | `MATERIAL_USER_QUOTA_BYTES` | backend/src/services/materials/material-upload.service.ts |
