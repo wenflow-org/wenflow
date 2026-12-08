@@ -912,24 +912,39 @@ async function runFullSelfCheck(): Promise<void> {
     const [llmRes, infraRes] = await Promise.all([llmTask, infraTask])
     let passed = 0
     let failed = 0
+    /* 记下通过的项名（2026-12-08 外部走查 P1-1）：原本文案只说「通过（N 项）」，
+       运维看完不知道到底验了哪几条（本轮实际是 1 个 LLM + 1 个 infra，向量/重排因
+       未配置被跳过）。逐项落成短名，空项时退回只报数。 */
+    const passedNames: string[] = []
+    const failedNames: string[] = []
     if (llmRes) {
-      if (llmRes.ok) passed += 1
-      else failed += 1
+      if (llmRes.ok) { passed += 1; passedNames.push('对话模型') }
+      else { failed += 1; failedNames.push('对话模型') }
     }
     if (infraRes) {
-      for (const r of Object.values(infraRes)) {
+      const INFRA_LABEL: Record<string, string> = { embedding: '向量模型', rerank: '重排模型', decision: '决策模型' }
+      for (const [kind, r] of Object.entries(infraRes)) {
         if (r.skipped) continue
-        if (r.ok) passed += 1
-        else failed += 1
+        const name = INFRA_LABEL[kind] || kind
+        if (r.ok) { passed += 1; passedNames.push(name) }
+        else { failed += 1; failedNames.push(name) }
       }
     }
+    const passedText = passed ? `通过 ${passed} 项${passedNames.length ? `（${passedNames.join('、')}）` : ''}` : ''
+    const failedText = failed ? `失败 ${failed} 项（${failedNames.join('、')}）` : ''
     if (!passed && !failed) {
       toast.info('暂无可自检的已配置模型')
     } else if (!failed) {
-      toast.success(`全链路自检通过（${passed} 项）`)
+      toast.success(`全链路自检通过：${passedText}`)
     } else {
-      toast.error(`全链路自检完成：${passed} 项通过，${failed} 项失败`)
+      toast.error(`全链路自检完成：${[passedText, failedText].filter(Boolean).join('，')}`)
     }
+  } catch (error) {
+    /* 2026-12-08 外部走查 P1-1：原函数只有 try/finally，没有 catch。两个自检任务任一
+       reject（网络断、超时、500）时会变成未处理的 Promise 拒绝——按钮复位、界面毫无变化、
+       可以无限重复点击，使用者完全不知道发生了什么。这里统一收口成一条失败提示。 */
+    const detail = error instanceof Error ? error.message : String(error || '')
+    toast.error(`全链路自检未能完成${detail ? `：${detail}` : '，请稍后重试'}`)
   } finally {
     selfChecking.value = false
   }

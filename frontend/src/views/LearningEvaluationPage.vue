@@ -179,7 +179,13 @@
           <ul v-if="missedCheckpoints.length" class="evaluation-mistakes-list">
             <li v-for="(mk, mi) in missedCheckpoints" :key="mk.checkpointId || mi" class="evaluation-mistakes-item">
               <p class="evaluation-mistakes-item__q">{{ mk.question || mk.title }}</p>
-              <p class="evaluation-mistakes-item__a">当时作答：{{ formatChosenOptions(mk) }}</p>
+              <p class="evaluation-mistakes-item__a">
+                当时作答：{{ formatChosenOptions(mk) }}
+                <!-- 推断来源必须可见（2026-12-08 外部走查 P0-2）：存量会话没有 checkpointId，
+                     按时间邻近捞到的那句话有可能是别的题、甚至追问/表情。把它当事实写
+                     「当时作答」就是在给用户错误信息，至少要说清这是从对话里推的。 -->
+                <span v-if="answerIsInferred(mk)" class="evaluation-mistakes-item__inferred">（从课堂对话推断）</span>
+              </p>
               <button type="button" class="evaluation-mistakes-item__jump" @click="jumpToTranscript">查看当时讲解 ↓</button>
             </li>
           </ul>
@@ -553,6 +559,12 @@ const reviewScheduleItems = computed(() => {
   }));
 });
 
+/** 简答作答是否只能从对话推断（无 checkpointId 或无精确命中）：模板据此标注来源 */
+function answerIsInferred(cp: TranscriptCheckpoint): boolean {
+  if (cp.answerText?.trim() || (cp.selectedOptionIds || []).length) return false;
+  return answerWithSource(cp).inferred;
+}
+
 function formatChosenOptions(cp: TranscriptCheckpoint): string {
   const answerText = cp.answerText?.trim();
   if (answerText) return answerText;
@@ -564,13 +576,38 @@ function formatChosenOptions(cp: TranscriptCheckpoint): string {
       .join('、');
   }
   // 简答题：服务端按隐私约定不落作答原文，但学员当时的原话就在课堂对话里
-  //（提交时以「我的答案：…」落成 user 消息）。从对话回放取最近一条，避免这里只剩
-  // 「已提交作答」这种对用户毫无信息量的占位。
-  return lookupAnswerFromTranscript(cp) || '已提交作答';
+  //（提交时以「我的答案：…」落成 user 消息，并带该消息自己的 checkpointId）。
+  // 优先按 id 精确配对；存量会话没有 id 才回退按时间邻近猜。
+  return answerWithSource(cp).text || '已提交作答';
 }
 
-/** 在课堂对话里回捞简答作答：取检查点提交时间之前最近的一条学员消息。 */
-function lookupAnswerFromTranscript(cp: TranscriptCheckpoint): string {
+/**
+ * 在课堂对话里回捞简答作答。
+ *
+ * 2026-12-08 外部走查 P0-2：此处原先是**纯按时间猜**——取「该检查点提交时间之前最近的一条
+ * 学员消息」。重问（换表征后换了题面）之后这条猜法会捞到原题那次作答，于是报告里出现
+ * 「学员没见过的题面 + 他对另一道题的回答」，比留占位更糟。
+ * 现在先按消息上的 checkpointId 精确配对（写入侧 2026-12-08 起会带上），存量消息无 id 时
+ * 才回退旧逻辑，且回退结果要标成推断来源，不得当作事实展示。
+ */
+function answerWithSource(cp: TranscriptCheckpoint): { text: string; inferred: boolean } {
+  const messages = sessionDetail.value?.messages || [];
+  const cpId = String(cp.checkpointId || '').trim();
+  if (cpId) {
+    const exact = messages.filter(
+      (m) => m.role === 'user' && String((m as { checkpointId?: string }).checkpointId || '').trim() === cpId
+    );
+    // 同题重答会有多条，取最后一条（与 checkpointHistory 取最后一次的口径一致）
+    const last = exact[exact.length - 1];
+    const text = String(last?.content || '').trim().replace(/^我的答案[:：]\s*/, '');
+    if (text) return { text, inferred: false };
+  }
+  const guessed = guessAnswerFromTranscript(cp);
+  return { text: guessed, inferred: !!guessed };
+}
+
+/** 存量兜底：没有 checkpointId 时按提交时间邻近后捞，结果一律视为推断 */
+function guessAnswerFromTranscript(cp: TranscriptCheckpoint): string {
   const messages = sessionDetail.value?.messages || [];
   const deadline = toTs(cp.submittedAt);
   const candidates = messages.filter((m) => m.role === 'user');
@@ -2687,6 +2724,9 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-item__q { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .evaluation-mistakes-item__a { margin: 0 0 6px; font-size: 12.5px; color: var(--red, #dc2626); }
+/* 推断来源标注（2026-12-08 外部走查 P0-2）：比正文弱一档、不与作答同色，
+   让读者一眼分清「这是学员的原话」与「这是从对话里推的」。 */
+.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: 11.5px; }
 .evaluation-mistakes-item__jump {
   border: none;
   background: transparent;

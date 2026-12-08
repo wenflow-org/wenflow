@@ -55,6 +55,9 @@ export interface TranscriptMessage {
   /** 该消息的原始时间戳（`timestamp` 优先，退回 `createdAt`/`time`）；缺失为空串。
    *  与检查点合并成一条时间轴时用它排序——座舱里两者必须按课堂发生顺序交错，不能把检查点堆到末尾。 */
   at: string
+  /* 检查点作答消息的归属 id（2026-12-08 外部走查 P0-2）：有它才能精确配对，
+     没有时退化为「提交前最近一条学员发言」这一猜测（存量消息）。 */
+  checkpointId?: string
   /* 载荷形状由后端 normalizeFigure/normalizeDiagram 决定；座舱只透传给渲染组件，不在这里重塑。 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   figures: any[]
@@ -72,7 +75,8 @@ export function transcriptMessages(value: unknown): TranscriptMessage[] {
       content: firstText(message.content, message.text, message.message),
       at: firstText(message.timestamp, message.createdAt, message.time),
       figures: rawFigures.map(asRecord).filter((figure) => firstText(figure.kind)),
-      diagrams: rawDiagrams.map(asRecord).filter((diagram) => firstText(diagram.code))
+      diagrams: rawDiagrams.map(asRecord).filter((diagram) => firstText(diagram.code)),
+      ...(firstText(message.checkpointId) ? { checkpointId: firstText(message.checkpointId) } : {})
     }
   }).filter((message) => message.content || message.figures.length || message.diagrams.length)
 }
@@ -149,9 +153,24 @@ export function mergeLearnTimeline(
   const consumedMessageKeys = new Set<string>()
   checkpoints.forEach((checkpoint, index) => {
     const submittedAt = timeValue(checkpoint.submittedAt)
+    const cpId = String(checkpoint.checkpointId || '').trim()
     let at = submittedAt
     let answerText: string | null = null
-    if (submittedAt !== null) {
+    /* 优先按 checkpointId 精确配对（2026-12-08 外部走查 P0-2）：重问会换题面，
+       按时间邻近取「提交前最近一条学员发言」会把**原题**的答案配给重问后的题面。 */
+    if (cpId) {
+      const exact = learnerTurns.filter((turn) => turn.message?.checkpointId === cpId)
+      const anchor = exact[exact.length - 1]
+      if (anchor) {
+        at = anchor.at
+        const content = anchor.message?.content?.trim() || ''
+        if (content) {
+          answerText = content
+          consumedMessageKeys.add(anchor.key)
+        }
+      }
+    }
+    if (submittedAt !== null && answerText === null) {
       let anchor: LearnTimelineEntry & { at: number } | null = null
       for (const turn of learnerTurns) {
         if (turn.at <= submittedAt && (!anchor || turn.at >= anchor.at)) anchor = turn

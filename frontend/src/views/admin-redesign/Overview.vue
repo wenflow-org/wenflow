@@ -735,10 +735,16 @@ const kpiCards = computed<KpiCard[]>(() => {
   const removedAt = src.findIndex((k) => k.key === 'goalConversations');
   const cards = src
     .filter((k) => k.key !== 'goalConversations')
+    /* 2026-12-08 外部走查 P0-3：此前这里搬的是 `note`，而模板读的是 `k.valueNote`——
+       两边字段名对不上，卡面数值行恒无注记，live.ts 那句「分母写进 foot（读数自证）」
+       实际只进了 tooltip。成功率卡与下方闭环/待处理的失败数分母各不相同，卡面不给分母
+       就永远对不上账。现在二者都接：valueNote 进数值行（同一条读数的分解，不是解释文案，
+       不违反 2026-11-01「KPI 面板下方不许有解释说明文字」的裁决），foot 仍进 tooltip。 */
     .map((k): KpiCard => ({
       key: k.key,
       label: k.label,
       value: kpisSettled.value ? k.value : '—',
+      valueNote: k.valueNote,
       foot: k.foot,
       hint: k.hint,
       note: k.note,

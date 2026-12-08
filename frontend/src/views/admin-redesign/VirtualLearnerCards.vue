@@ -95,13 +95,19 @@
           <!-- 批量入口（2026-12-05 走查）：此前「全选本页」常驻卡头，而下方卡片默认不显示勾选框——
                悬空的勾选框指向一个看不见的批量态。现在改成显式「批量选择」开关：
                进入后才给卡片/表格挂勾选框，全选与派生动作收进既有 .mk-batchbar 批量条。
-               101 张卡是客户端分页的，「本页」口径在批量条里照旧写明。 -->
+               101 张卡是客户端分页的，「本页」口径在批量条里照旧写明。
+               2026-12-08 外部走查 P2-1：批量态下必须留一个常驻退出位。此前按钮在 pickMode 时
+               整颗隐藏，唯一退出动作「取消选择」又挂在 `v-if="selected.length"` 的批量条里——
+               点开批量选择、一张都不勾，就两条出口同时消失（按钮没了、批量条不出现），
+               只能刷新页面。现在同一颗按钮在批量态变成「退出批量」，随时可退。 -->
           <button
-            v-if="pagedCards.length && !pickMode"
+            v-if="pagedCards.length"
             type="button"
             class="mk-btn mk-btn--sm"
-            @click="pickMode = true"
-          >批量选择</button>
+            :class="{ 'mk-btn--ghost': pickMode }"
+            :aria-pressed="pickMode ? 'true' : 'false'"
+            @click="pickMode ? exitPickMode() : (pickMode = true)"
+          >{{ pickMode ? '退出批量' : '批量选择' }}</button>
         </div>
       </div>
 

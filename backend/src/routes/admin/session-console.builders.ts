@@ -37,6 +37,9 @@ export interface ConsoleMessage {
    *  侧表消息原本就有 figures/diagrams；这里只在存在时透传，旧会话/纯文字消息形状不变。 */
   figures?: unknown[];
   diagrams?: unknown[];
+  /** 检查点作答消息的归属 id（2026-12-08 外部走查 P0-2）：座舱据此把「我的答案：…」配回具体题目。
+   *  不透传时座舱只能按时间邻近猜，重问后会张冠李戴。仅在消息上有时透传。 */
+  checkpointId?: string;
 }
 
 export function normalizeRole(role: string | null | undefined): 'user' | 'assistant' {
@@ -64,6 +67,7 @@ export function teachingMessages(raw: unknown, limit = 60): ConsoleMessage[] {
       time: typeof m.timestamp === 'string' ? m.timestamp : null,
       ...(Array.isArray(m.figures) && m.figures.length ? { figures: m.figures } : {}),
       ...(Array.isArray(m.diagrams) && m.diagrams.length ? { diagrams: m.diagrams } : {}),
+      ...(typeof m.checkpointId === 'string' && m.checkpointId.trim() ? { checkpointId: m.checkpointId } : {}),
     }));
 }
 

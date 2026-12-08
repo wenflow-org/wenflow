@@ -967,7 +967,13 @@
                             <span v-if="k.evidenceUnverified" class="cp-lesson-wrapup__kp-unverified" title="完成时未找到该点的课内回链证据，掌握结论未经核实">证据未核实</span>
                             <span class="cp-lesson-wrapup__kp-status cp-know-state" :data-tone="knowledgeStateTone(k.status)">{{ KNOWLEDGE_STATUS_TEXT[k.status] || k.status }}</span>
                             <span class="mk-minibar cp-lesson-wrapup__kp-bar"><i class="mk-minibar__fill" :data-tone="knowledgeBarTone(k.status)" :style="{ width: Math.min(100, Math.max(0, k.progress || 0)) + '%' }"></i></span>
-                            <span class="cp-lesson-wrapup__kp-val mono">{{ Math.round(k.progress || 0) }}%</span>
+                            <!-- 口径（2026-12-08 外部走查 P1-3）：本格左侧状态与右侧百分比是两维，
+                                 与上图「已掌握 d/t」同一判例。读作「学习中 90%」时容易被当成掌握度 90%，
+                                 补一条 title 说明它只是进度读数。 -->
+                            <span
+                              class="cp-lesson-wrapup__kp-val mono"
+                              :title="`进度 ${Math.round(k.progress || 0)}%（progress 读数，不是掌握度）；当前状态「${KNOWLEDGE_STATUS_TEXT[k.status] || k.status}」按平台 status 判定`"
+                            >{{ Math.round(k.progress || 0) }}%</span>
                           </div>
                         </div>
 

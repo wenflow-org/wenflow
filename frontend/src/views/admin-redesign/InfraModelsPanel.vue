@@ -34,7 +34,10 @@
           <p class="mpp-eng__purpose" :title="purposeOf(g.kind)">{{ purposeOf(g.kind) }}</p>
 
           <div class="mpp-eng__current">
-            <span class="mpp-eng__current-label">当前模型</span>
+            <!-- 标签随配置态切换（2026-12-08 外部走查 P2-2）：未配置地址时卡面仍列出模型名
+                 （BAAI/bge-m3 等），原文叫「当前模型」，读者会当成「已经配好了，怎么又说未配置」。
+                 没配地址时它只是**预置候选**，一个都不会被调用。 -->
+            <span class="mpp-eng__current-label">{{ statusOf(g.entry).label === '未配置' ? '预置模型' : '当前模型' }}</span>
             <select
               v-if="g.entry.models.length > 1"
               class="mpp-eng__select mono"

@@ -501,8 +501,28 @@ describe('模型与接入 · UI 配置流程检查', () => {
 
     expect(providerTestMock).toHaveBeenCalledWith('platform', { modelId: 'deepseek-v4.1-flash' })
     expect(infraTestMock).toHaveBeenCalledTimes(3)
-    expect(toastSuccessMock).toHaveBeenCalledWith('全链路自检通过（4 项）')
+    /* 2026-12-08 外部走查 P1-1：文案不再只报「N 项」，而是点名通过了哪几项——
+       运维看完要能知道到底验了什么（此前向量/重排未配置被跳过时，只看到「4 项」无从判断）。 */
+    expect(toastSuccessMock).toHaveBeenCalledWith('全链路自检通过：通过 4 项（对话模型、向量模型、重排模型、决策模型）')
     expect(w.find('.ac-slot-card').text()).toContain('调用通过')
+    w.unmount()
+  })
+
+  it('全链路自检有失败项时：点名是哪一项失败，不只报数（P1-1）', async () => {
+    /* 2026-12-08 外部走查 P1-1：原本文案只说「通过 N 项 / 失败 M 项」，运维不知道是哪一项挂了。
+       这里让对话模型测试 throw——testModelById 内部 catch 成 {ok:false}（所以不抛到外层），
+       走的正是「部分失败」分支，也就是实际最常见的那条路径。 */
+    providerTestMock.mockRejectedValueOnce(new Error('网络中断'))
+    const w = mountPage({ embedded: true, active: true })
+    await flushPromises()
+
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '全链路自检')!.trigger('click')
+    await flushPromises()
+
+    expect(toastErrorMock).toHaveBeenCalled()
+    const msg = String(toastErrorMock.mock.calls.at(-1)?.[0] ?? '')
+    expect(msg).toContain('失败 1 项')
+    expect(msg).toContain('对话模型')
     w.unmount()
   })
 })

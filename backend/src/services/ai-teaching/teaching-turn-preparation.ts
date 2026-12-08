@@ -598,7 +598,11 @@ export function buildUpdatedMessages(
       content: message,
       timestamp: new Date().toISOString(),
       ...(hasLearnerImages ? { images: options.images } : {}),
-      ...(options.checkpointId ? { checkpoint: true } : {}),
+      // checkpointId 一并落库（2026-12-08 外部走查 P0-2）：只有 `checkpoint: true` 时，
+      // 读侧无法把这句作答配回「是哪一道题」——评估页只能按时间猜「提交前最近一条学员消息」，
+      // 重问（换表征后的新题面）之后就把**原题的答案**配给了重问的题面。
+      // 检查点 id 不是答案键，也不是作答原文，不涉及那条隐私取舍（简答原文仍不落库）。
+      ...(options.checkpointId ? { checkpoint: true, checkpointId: options.checkpointId } : {}),
       ...(options.interactionMeta && Object.keys(options.interactionMeta).length > 0
         ? { meta: options.interactionMeta as Record<string, number> }
         : {}),

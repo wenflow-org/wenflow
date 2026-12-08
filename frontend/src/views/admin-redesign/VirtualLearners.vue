@@ -63,9 +63,14 @@
            KPI 恒显「失败率 0%」假绿。现 loading→「…」、error→弱红「不可用」可点重试（调 live 层
            retryLiveVirtualStats）、仅成功后渲染数字。 -->
       <section class="mk-kpi-grid">
+        <!-- 2026-12-08 外部走查 P1-2：本卡读「0%」，而下方列表里每个人「1 / 1」——
+             那一列是**故事/路径**条数，不是会话数，同屏并排被读成「5 场会话都没完成」，
+             于是「0% 与每人 1 场」看起来对不上账（实际 0/5 完成、1/5 失败 = 20% 完全自洽）。
+             分母写进数值行即可自证：0% 旁边就是「/ 5 场」。 -->
         <MkKpi
           label="完成率（全部会话）"
           :value="statsKpiValue(completionKpiText)"
+          :value-note="statsState === 'ready' && runStats.totalSessions > 0 ? `/ ${runStats.totalSessions} 场` : ''"
           :tone="statsState === 'error' ? 'bad' : runStats.totalSessions > 0 ? '' : 'muted'"
           :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : statsState === 'loading' ? '统计加载中…' : ''"
           :title="statsState === 'error' ? STATS_RETRY_TITLE : completionTitle"
