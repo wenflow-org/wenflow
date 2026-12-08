@@ -161,3 +161,36 @@ describe('QA 账号口径（教学组测试视角，2026-10-21 剔除虚拟学�
     expect((where.id as { in: string[] }).in[0]).not.toBe('u-real');
   });
 });
+
+describe('业务列表口径默认排除软删账号（2026-12-08 审计）', () => {
+  const rows = [
+    { id: 'u-real', name: '陈晓', email: 'chenxiao@example.com', isVirtualLearner: false },
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    usersFindMany.mockResolvedValue(rows);
+  });
+
+  it('buildListUserWhere 无论是否排除测试都叠加 deletedAt: null', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { buildListUserWhere } = require('../test-account');
+    expect(await buildListUserWhere(true)).toMatchObject({ deletedAt: null });
+    expect(await buildListUserWhere(false)).toMatchObject({ deletedAt: null });
+  });
+
+  it('buildScopeUserWhere 三档都叠加 deletedAt: null（test 档也不例外）', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { buildScopeUserWhere } = require('../test-account');
+    for (const scope of ['real', 'test', 'all'] as const) {
+      expect(await buildScopeUserWhere(scope)).toMatchObject({ deletedAt: null });
+    }
+  });
+
+  it('显式传入的软删条件优先（回收站视角可控）', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { buildListUserWhere } = require('../test-account');
+    const where = await buildListUserWhere(true, { deletedAt: { not: null } });
+    expect(where.deletedAt).toEqual({ not: null });
+  });
+})

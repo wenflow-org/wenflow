@@ -210,9 +210,11 @@ export async function buildListUserWhere(
   excludeTest: boolean,
   extra?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  // 软删账号默认不进业务列表/KPI（回收站是单独的状态视角，不走本入口）。
+  const withSoftDelete = { deletedAt: null, ...(extra || {}) };
   return excludeTest
-    ? buildRealUserWhere(extra)
-    : buildNonVirtualUserWhere(extra);
+    ? buildRealUserWhere(withSoftDelete)
+    : buildNonVirtualUserWhere(withSoftDelete);
 }
 
 /** 解析查询里的 excludeTest：**缺省视为 true**（默认排除测试账号）。 */
@@ -260,16 +262,19 @@ export async function buildScopeUserWhere(
   scope: UserScope,
   extra?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  // 软删账号默认不进业务列表/KPI：除回收站外的口径都应叠加 deletedAt: null。
+  // 旧行为把这条留给调用方，结果目标对话/教学会话等页把已删账号的数据算了进去。
+  const withSoftDelete = { deletedAt: null, ...(extra || {}) };
   if (scope === 'test') {
     const ids = await findQaAccountIds();
     return {
       // 空集时省掉条件：`id: { in: [] }` 匹配不到任何行，但少一条无用谓词
       ...(ids.length ? { id: { in: ids } } : { id: { in: ['__none__'] } }),
-      ...(extra || {}),
+      ...withSoftDelete,
     };
   }
-  if (scope === 'all') return buildNonVirtualUserWhere(extra);
-  return buildRealUserWhere(extra);
+  if (scope === 'all') return buildNonVirtualUserWhere(withSoftDelete);
+  return buildRealUserWhere(withSoftDelete);
 }
 
 /** 三档范围对应的账号 id 集合（供按 userId 聚合的统计复用，避免再扫一遍 users）。 */
@@ -290,7 +295,7 @@ export async function buildListScopeWhere(
   extra?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   if (query.scope !== undefined) return buildScopeUserWhere(parseUserScope(query.scope), extra);
-  return buildListUserWhere(parseExcludeTest(query.excludeTest), extra);
+  return buildListUserWhere(parseExcludeTest(query.excludeTest), { deletedAt: null, ...(extra || {}) });
 }
 
 

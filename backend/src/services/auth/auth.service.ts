@@ -272,6 +272,14 @@ class AuthService {
         throw new Error('用户不存在');
       }
 
+      // 与 authMiddleware 同口径：tokenVersion 是改密/重置后的主吊销手段。
+      // 旧实现只验签名与 deletedAt，改密后的旧 JWT 仍会被 /verify 判为有效。
+      // 同时拒绝无 tokenVersion 的 legacy 令牌（否则可绕过密码修改失效）。
+      if (typeof decoded.tokenVersion !== 'number'
+        || (user.tokenVersion ?? 0) !== decoded.tokenVersion) {
+        throw new Error('Token 版本已失效');
+      }
+
       return {
         id: user.id,
         email: user.email,

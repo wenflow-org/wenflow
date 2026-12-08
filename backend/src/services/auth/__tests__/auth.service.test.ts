@@ -198,7 +198,7 @@ describe('AuthService 软删除账号', () => {
   })
 
   it('verifyToken 对软删账号拒绝（查询过滤 deletedAt: null）', async () => {
-    mockSessionTokenVerify.mockReturnValue({ userId: 'u1', name: 'u1' })
+    mockSessionTokenVerify.mockReturnValue({ userId: 'u1', name: 'u1', tokenVersion: 0 })
     userMocks.findFirst.mockResolvedValue(null)
 
     await expect(authService.verifyToken('any-token')).rejects.toThrow('无效的 Token')
@@ -209,26 +209,52 @@ describe('AuthService 软删除账号', () => {
   })
 
   it('verifyToken 对测试/审计账号存量会话拒绝（用户侧不再展示测试账号）', async () => {
-    mockSessionTokenVerify.mockReturnValue({ userId: 'qa-1', name: 'qa_audit_0821' })
+    mockSessionTokenVerify.mockReturnValue({ userId: 'qa-1', name: 'qa_audit_0821', tokenVersion: 0 })
     userMocks.findFirst.mockResolvedValue({
       id: 'qa-1',
       name: 'qa_audit_0821',
-      email: 'qa_audit_0821@wenflow.local'
+      email: 'qa_audit_0821@wenflow.local',
+      tokenVersion: 0
     })
 
     await expect(authService.verifyToken('stale-token')).rejects.toThrow('无效的 Token')
   })
 
   it('verifyToken 对真实用户正常放行', async () => {
-    mockSessionTokenVerify.mockReturnValue({ userId: 'u-real', name: 'real-user' })
+    mockSessionTokenVerify.mockReturnValue({ userId: 'u-real', name: 'real-user', tokenVersion: 3 })
     userMocks.findFirst.mockResolvedValue({
       id: 'u-real',
       name: 'real-user',
-      email: 'real@example.com'
+      email: 'real@example.com',
+      tokenVersion: 3
     })
 
     const user = await authService.verifyToken('valid-token')
     expect(user.name).toBe('real-user')
+  })
+
+  it('verifyToken 拒绝改密后 tokenVersion 落后的旧令牌', async () => {
+    mockSessionTokenVerify.mockReturnValue({ userId: 'u-real', name: 'real-user', tokenVersion: 2 })
+    userMocks.findFirst.mockResolvedValue({
+      id: 'u-real',
+      name: 'real-user',
+      email: 'real@example.com',
+      tokenVersion: 3
+    })
+
+    await expect(authService.verifyToken('stale-token')).rejects.toThrow('无效的 Token')
+  })
+
+  it('verifyToken 拒绝无 tokenVersion 的 legacy 令牌', async () => {
+    mockSessionTokenVerify.mockReturnValue({ userId: 'u-real', name: 'real-user' })
+    userMocks.findFirst.mockResolvedValue({
+      id: 'u-real',
+      name: 'real-user',
+      email: 'real@example.com',
+      tokenVersion: 0
+    })
+
+    await expect(authService.verifyToken('legacy-token')).rejects.toThrow('无效的 Token')
   })
 })
 
