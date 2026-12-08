@@ -3,7 +3,6 @@ export {}
 const skillFindUnique = jest.fn()
 const skillUpdate = jest.fn()
 const logCreate = jest.fn()
-const userSkillFindUnique = jest.fn()
 
 jest.mock('../../config/system-database', () => ({
   __esModule: true,
@@ -15,8 +14,7 @@ jest.mock('../../config/system-database', () => ({
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    agent_call_logs: { create: logCreate },
-    user_skill_configs: { findUnique: userSkillFindUnique }
+    agent_call_logs: { create: logCreate }
   }
 }))
 
@@ -57,7 +55,6 @@ describe('工具执行 hooks / 审批 / 结构化降级', () => {
     skillFindUnique.mockResolvedValue({ callCount: 2, successRate: 0.5 })
     skillUpdate.mockResolvedValue({})
     logCreate.mockResolvedValue({})
-    userSkillFindUnique.mockResolvedValue(null)
   })
 
   afterEach(() => {

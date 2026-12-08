@@ -1,4 +1,3 @@
-import prisma from '../config/database';
 import systemPrisma from '../config/system-database';
 import { getRequestContext, runWithContext } from '../gateway/api-gateway/context';
 import { getAgentOfSkill } from '../services/agent-manifest.service';
@@ -167,19 +166,6 @@ function resolveExecutionUserId(
   return candidates.find((value) => typeof value === 'string' && value.trim())?.trim();
 }
 
-async function assertSkillEnabledForUser(skillId: string, userId?: string): Promise<void> {
-  if (!userId || userId === 'system') return;
-  const config = await prisma.user_skill_configs.findUnique({
-    where: { userId_skillName: { userId, skillName: skillId } },
-    select: { enabled: true },
-  });
-  if (config?.enabled === false) {
-    throw Object.assign(new Error(`Skill ${skillId} is disabled for this user`), {
-      code: 'SKILL_DISABLED',
-    });
-  }
-}
-
 export async function executeSkillHandler(
   definition: SkillDefinition | { id?: string; name?: string },
   input: any,
@@ -288,7 +274,9 @@ export async function executeSkillHandler(
     });
 
     try {
-      await assertSkillEnabledForUser(skillId, userId);
+      // 用户侧 Skill 启停闸门已于 2026-12-08 撤销：`user_skill_configs` 无任何写入路径
+      // （原 /api/user/skills 已下线），行永不存在 → 每次执行都白查一次主库。
+      // 表随 schema 清理轮迁移摘除。
 
       // 工具执行闸门（2026-10-21）：审批命中而未带 approved 时拒绝执行。
       // 默认审批名单为空 → 与改造前完全一致。

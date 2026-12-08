@@ -64,7 +64,6 @@ import configRoutes from '../routes/config';
 
 // 用户自定义路由
 import userAgentsRoutes from '../routes/user-agents';
-import userSkillsRoutes from '../routes/user-skills';
 import userApiConfigRoutes from '../routes/user-api-config';
 import userAgentModelConfigsRoutes from '../routes/user-agent-model-configs';
 import userMcpRoutes from '../routes/user-mcp';
@@ -220,7 +219,6 @@ export function registerRoutes(app: express.Express): void {
 
   // 用户自定义路由
   app.use('/api/user/agents', authMiddleware, directUserSessionOnly, acpContextMiddleware('user'), userAgentsRoutes);
-  app.use('/api/user/skills', authMiddleware, directUserSessionOnly, acpContextMiddleware('user'), userSkillsRoutes);
   app.use('/api/user/api-config', authMiddleware, directUserSessionOnly, acpContextMiddleware('user'), userApiConfigRoutes);
   app.use('/api/user/agent-model-configs', authMiddleware, directUserSessionOnly, acpContextMiddleware('user'), userAgentModelConfigsRoutes);
   app.use('/api/user/mcp', authMiddleware, directUserSessionOnly, acpContextMiddleware('user'), userMcpRoutes);
