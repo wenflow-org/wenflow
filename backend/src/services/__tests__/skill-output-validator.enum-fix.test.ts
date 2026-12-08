@@ -18,4 +18,17 @@ describe('extractEnumCandidates 修复验证（example-first|predict|self-assess
     expect(r.valid).toBe(false);
     expect(r.issues[0].code).toBe('enum-out-of-range');
   });
+
+  it('带空格分隔与尾随说明的最后一个候选值不再被吞', () => {
+    // 实证 desc：teaching-classroom-judge.verdict / simulation-memory-curate.selfCalibrationBias
+    const spaced = [{
+      name: 'verdict',
+      type: 'enum',
+      desc: 'pass | pass_with_concerns | fail | inconclusive。必须与 findings/scores 一致：证据不足时判 inconclusive。',
+    }];
+    for (const value of ['pass', 'pass_with_concerns', 'fail', 'inconclusive']) {
+      expect(validateOutputAgainstFields({ verdict: value }, spaced).valid).toBe(true);
+    }
+    expect(validateOutputAgainstFields({ verdict: 'bogus' }, spaced).valid).toBe(false);
+  });
 });

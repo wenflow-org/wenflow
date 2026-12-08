@@ -103,14 +103,19 @@ function valueTypeMatches(value: unknown, base: string): boolean {
 
 function extractEnumCandidates(desc: string | undefined): string[] | null {
   if (!desc) return null;
+  // 候选段一律先 trim 再取前缀：枚举值后面常跟说明文字（`inconclusive。必须与...`、
+  // `unknown —— 机器读取...`），旧实现要么因前导空格丢掉整段，要么因 `^[\w-]+$` 拒绝
+  // 带尾随说明的最后一段，导致最后一个合法值被判越界（classroom-judge 的 inconclusive、
+  // memory-curate 的 unknown 均已实证）。
+  const leadingCandidate = (part: string): string => {
+    const m = part.trim().match(/^[\w-]+/)
+    return m ? m[0] : ''
+  };
   // `|` 是枚举的标准分隔符：按它切分后，每段截到第一个非候选字符（说明文字等）为止，
   // 避免 `example-first|predict|self-assess，必须保持...` 这类 desc 把 self-assess 与说明混在一起被吞。
   const pipeParts = desc
     .split('|')
-    .map((part) => {
-      const m = part.match(/^[\w-]+/)
-      return m ? m[0] : ''
-    })
+    .map(leadingCandidate)
     .filter((part) => part.length > 0);
   if (pipeParts.length >= 2) return pipeParts;
 
@@ -119,8 +124,8 @@ function extractEnumCandidates(desc: string | undefined): string[] | null {
     if (!desc.includes(marker)) continue;
     const parts = desc
       .split(marker)
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0 && /^[\w-]+$/.test(part));
+      .map(leadingCandidate)
+      .filter((part) => part.length > 0);
     if (parts.length >= 2) return parts;
     candidates.push(...parts);
   }
