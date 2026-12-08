@@ -862,7 +862,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 .mk-cell-main strong { display: block; max-width: var(--mk-cell-main-max); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 通知 / 公告标题：管理表、用户端横幅、通知中心统一单行省略。
    完整标题仍在 DOM 文本里（读屏可读），调用方再挂 title 供鼠标悬停查看。 */
-.notice-title { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* .notice-title 已移入 styles/mk-shared-primitives.css（用户端横幅/通知中心同用，必须全局加载）。 */
 .mk-cell-sub { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 表格主行单值（时间 / 相对时间 / 百分比 / 条数）：13px 正文档。
    与 .mk-cell-sub（第二行副文 12px）分开，避免「时间 12px、旁边姓名 13px」的同排落差。 */
@@ -991,46 +991,10 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   max-width: 320px;
 }
 
-/* ----- 徽标 ----- */
-.mk-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: var(--mk-radius-xs);
-  border: 1px solid transparent;
-  font-size: var(--mk-admin-fs-aux);
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.mk-badge--ok { background: var(--mk-green-bg); color: var(--mk-green); }
-/* 警告/漂移：虚线描边 + 琥珀色（形状编码：与实心红"失败"区分，色弱用户可辨） */
-.mk-badge--warn {
-  background: var(--mk-amber-bg);
-  color: var(--mk-amber);
-  border: 1px dashed rgba(180, 83, 9, 0.45);
-  padding: 1px 8px;
-}
-.mk-badge--bad { background: var(--mk-red-bg); color: var(--mk-red); }
-.mk-badge--muted {
-  background: transparent;
-  border-color: var(--mk-line);
-  color: var(--mk-muted);
-  font-weight: 500;
-}
-.mk-badge--info { background: var(--mk-badge-info-bg); color: var(--mk-badge-info-fg, var(--mk-blue)); }
-/* 紧凑变体：行内小标签（12px / 1px 8px），替代各页面散落的 gc-tag/ts-tag/ul-tag */
-.mk-badge--sm { font-size: var(--mk-admin-fs-aux); padding: 1px 8px; letter-spacing: 0.03em; }
-/* 测试/审计账号备注：中性 slate（2026-10-24 语义统一——「测试只是备注」不是告警，
-   原先 amber 与「需关注」同色，列表里整列像在报错；与虚拟学习者的虚线灰用实线边框区分） */
-.mk-badge--test { background: var(--mk-surface-3); color: var(--mk-muted); border: 1px solid var(--mk-line); }
-/* 虚拟学习者标记：slate 灰 + 虚线边框（与测试 amber 区分） */
-.mk-badge--virtual { background: var(--mk-badge-virtual-bg); color: var(--mk-badge-virtual-fg); border: 1px dashed var(--mk-badge-virtual-line); }
-/* 管理员自身标记：蓝色实心 */
-.mk-badge--self { background: var(--mk-blue-bg-strong); color: var(--mk-pill-count-active-fg, #1f57cc); }
-/* 已删除标记：灰色 */
-.mk-badge--deleted { background: var(--mk-badge-deleted-bg); color: var(--mk-badge-deleted-fg); }
+/* ----- 徽标 -----
+   基类与跨端语义色（ok/warn/bad/muted/info/sm/test/deleted）已移入
+   styles/mk-shared-primitives.css：用户端图谱状态徽章与模型强度标记同用。
+   管理端专属变体（virtual/self/default/default-soft 及下方 role/flow/lock/rec 族）仍在本文件。 */
 /* 默认 / 当前生效项（2026-11-09 设计语言收敛）：全站唯一一枚「这一个是默认」的实心主色徽章。
    此前同一个语义在「对话模型」卡是蓝底胶囊，在「向量 / 重排模型」卡却是裸白字——
    因为 ModelProvidersPanel 的 .mpp-default-chip 只写在它自己的 scoped 块里，
@@ -1667,81 +1631,13 @@ html[data-theme='dark'] .mk-link,
   min-height: 0;
 }
 
-/* ----- 加载态（统一形态：spinner + 文案）-----
-   此前各页自搓容器（.dt-loading / .gc-none / .oc-loading / .pe-detail-loading /
-   .be-detail-loading / .sbx__empty / .dfg-empty / .frt__empty …）形态各异，
-   加载文案也各写各的。与 .mk-empty 同一套口径，三种形态：
-     .mk-loading            区块内居中（默认，块级 flex）
-     .mk-loading--inline    抽屉/表格行内/**按钮忙碌态**：inline-flex、左对齐、更紧凑
-     .mk-loading--min       填满视口并垂直居中（整页加载）
-   根节点是 <span>，因此可合法嵌进 <button>。 */
-.mk-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 18px 16px;
-  color: var(--mk-faint);
-  font-size: var(--mk-fs-body);
-}
-.mk-loading--inline {
-  display: inline-flex;
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 0;
-  font-size: inherit;
-}
-/* 两档叠加时 --inline 必须赢（2026-10-06 审核）：`--inline` 与 `--min` 同特异度，
-   靠源码顺序会被后面的 --min 覆盖，故在 --min 上显式排除 --inline。
-   实测 MkRowList / LearnerDetail 的 `.mk-loading--inline.mk-loading--min` 高 470px
-   （=100dvh-230px），行列表加载态在卡内撑出近一屏空白。--min 只服务整页加载。 */
-.mk-loading--min:not(.mk-loading--inline) { min-height: var(--mk-empty-min-h, calc((100dvh - 230px) / var(--admin-zoom, 1))); }
-.mk-loading__text { color: var(--mk-muted); }
+/* ----- 加载态 -----
+   .mk-loading / --inline / --min / __text 已移入 styles/mk-shared-primitives.css
+   （用户端 MkLoading 依赖；此前只在 admin 懒加载层，spinner 零命中）。 */
 
-/* ----- 骨架屏（统一 shimmer）-----
-   此前 5 处各写一套渐变 + keyframes + 暗色覆写，像素级不一致：
-     起始色 #eef2f7 / #eef2f8 / #eef2fa 三种，暗色 #1b2537+#232f45 与 #1d2739+#2a3a55 两套，
-     速度 1.2s / 1.4s，background-size 200% / 220%。
-   收敛为单一定义：形状由各页的布局类负责（尺寸/圆角），shimmer 视觉一律走 .mk-skeleton。 */
-.mk-skeleton {
-  --mk-skel-from: var(--mk-skeleton-from);
-  --mk-skel-to: var(--mk-skeleton-to);
-  /* 显式 block：让宽高在非 grid/flex 父级下也生效（grid/flex 项本就会被 blockify） */
-  display: block;
-  background: linear-gradient(90deg, var(--mk-skel-from) 25%, var(--mk-skel-to) 50%, var(--mk-skel-from) 75%);
-  background-size: 200% 100%;
-  animation: mk-skeleton-shimmer 1.2s ease infinite;
-  border-radius: var(--mk-radius-sm);
-}
-@keyframes mk-skeleton-shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-.mk-skeleton--circle { border-radius: 50%; }
-.mk-skeleton--block { border-radius: var(--mk-radius-xl); }
-/* 尊重「减少动态效果」偏好 */
-@media (prefers-reduced-motion: reduce) {
-  .mk-skeleton { animation: none; }
-}
-
-/* ----- 骨架版式（形状层）-----
-   与 .mk-skeleton（视觉层）配合：页面只声明"什么形状"，不再各写一套布局类。
-   用法见 MkSkeleton.vue 的 variant：rows / cards / identity / bars。 */
-.mk-skeleton-rows { display: grid; gap: 8px; }
-.mk-skeleton-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--mk-skel-card-min, 150px), 1fr));
-  gap: 10px;
-}
-/* 固定列数（需要与真实布局逐列对齐时用，如详情页 4 联指标） */
-.mk-skeleton-cards--fixed { grid-template-columns: repeat(var(--mk-skel-cols, 4), minmax(0, 1fr)); }
-.mk-skeleton-identity { display: flex; align-items: center; gap: 14px; }
-.mk-skeleton-identity__lines { display: grid; gap: 6px; flex: 1; max-width: 360px; }
-/* 柱状图骨架：等高容器 + 错落高度（3 档循环），读起来像图表而非进度条 */
-.mk-skeleton-bars { display: flex; align-items: flex-end; gap: 6px; }
-.mk-skeleton-bars > .mk-skeleton { flex: 1; height: 70%; }
-.mk-skeleton-bars > .mk-skeleton:nth-child(2n) { height: 45%; }
-.mk-skeleton-bars > .mk-skeleton:nth-child(3n) { height: 88%; }
+/* ----- 骨架屏 -----
+   .mk-skeleton（shimmer 视觉层）与版式类（rows/cards/identity/bars）已移入
+   styles/mk-shared-primitives.css：用户端首屏骨架与 admin 表格骨架同一套。 */
 
 /* ----- 分段控件（mk-seg：互斥选项的按钮组）-----
    与 .mk-pills 的区别是**语义**：pills = 筛选/切换（多标签过滤），seg = 互斥选择（单选）。
@@ -2159,25 +2055,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   color: var(--mk-muted);
 }
 
-/* 加载点 */
-.mk-spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 2px solid color-mix(in srgb, var(--mk-blue) 25%, transparent);
-  border-top-color: var(--mk-blue, #2f6ae0);
-  border-radius: 50%;
-  animation: mk-spin 0.7s linear infinite;
-  vertical-align: -2px;
-}
-/* 大号 spinner：启动屏等独立占位场景（AdminConsole 启动屏收敛于此） */
-.mk-spinner--lg {
-  width: 18px;
-  height: 18px;
-  border-width: 2.5px;
-  vertical-align: -4px;
-}
-@keyframes mk-spin { to { transform: rotate(360deg); } }
+/* 加载点（.mk-spinner / --lg / @keyframes mk-spin）已移入 styles/mk-shared-primitives.css。 */
 
 /* ----- 抽屉（mk-drawer：覆盖层通用骨架）。收敛情况：
    已全部迁入：GoalConversations / TeachingSessions / DataFlowGraph / SkillDrawer / AdminGlossaryDrawer / Feedback 等；

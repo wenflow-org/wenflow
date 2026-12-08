@@ -1,0 +1,137 @@
+/* 跨端共用原语（mk- / notice- 前缀，全站加载）。
+
+   为什么单独成文件（2026-12-08 审计 P1）：
+   `mk-primitives.css` 只被 AdminConsole.vue 懒加载，而用户端（/learn、/knowledge-map、
+   通知中心、个人设置）同样在用 `<MkLoading>`、`.mk-badge`、`.notice-title`。
+   于是用户端路由下这些类零命中：转圈不显示、图谱状态徽章丢语义色、公告标题不再省略。
+   本文件只收**两端都在用**的那一层原语，由 main.css 全局 @import；
+   管理端专属的表格/抽屉/页头/档位规则仍留在 mk-primitives.css。
+
+   纪律：本文件里的取值必须与 mk-primitives.css 逐项同源（那边已删同块，只留指针注释），
+   新增跨端原语请放这里，不要再放回管理端懒加载层。 */
+
+/* ----- 通知 / 公告标题：管理表、用户端横幅、通知中心统一单行省略 ----- */
+.notice-title { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ----- 徽标 ----- */
+.mk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--mk-radius-xs);
+  border: 1px solid transparent;
+  font-size: var(--mk-admin-fs-aux);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.mk-badge--ok { background: var(--mk-green-bg); color: var(--mk-green); }
+/* 警告/漂移：虚线描边 + 琥珀色（形状编码：与实心红"失败"区分，色弱用户可辨） */
+.mk-badge--warn {
+  background: var(--mk-amber-bg);
+  color: var(--mk-amber);
+  border: 1px dashed rgba(180, 83, 9, 0.45);
+  padding: 1px 8px;
+}
+.mk-badge--bad { background: var(--mk-red-bg); color: var(--mk-red); }
+.mk-badge--muted {
+  background: transparent;
+  border-color: var(--mk-line);
+  color: var(--mk-muted);
+  font-weight: 500;
+}
+.mk-badge--info { background: var(--mk-badge-info-bg); color: var(--mk-badge-info-fg, var(--mk-blue)); }
+/* 紧凑变体：行内小标签（12px / 1px 8px） */
+.mk-badge--sm { font-size: var(--mk-admin-fs-aux); padding: 1px 8px; letter-spacing: 0.03em; }
+/* 测试/审计账号备注：中性 slate（「测试只是备注」不是告警） */
+.mk-badge--test { background: var(--mk-surface-3); color: var(--mk-muted); border: 1px solid var(--mk-line); }
+/* 已删除标记：灰色 */
+.mk-badge--deleted { background: var(--mk-badge-deleted-bg); color: var(--mk-badge-deleted-fg); }
+
+/* 暗色对比度（与 mk-primitives 的暗色段同口径）：
+   「失败」等 --mk-badge--bad 用 --mk-red 压 14% 红 tint 底在深色下仅 3.8:1 < 4.5，
+   暗色档把前景向白提亮 35%（约 #fca5a5，同底 6.87:1），底色不动。 */
+html[data-theme='dark'] .mk-badge--bad { color: color-mix(in srgb, var(--mk-red) 65%, white); }
+
+/* ----- 加载态（统一形态：spinner + 文案）-----
+   .mk-loading            区块内居中（默认，块级 flex）
+   .mk-loading--inline    抽屉/表格行内/**按钮忙碌态**：inline-flex、左对齐、更紧凑
+   .mk-loading--min       填满视口并垂直居中（整页加载）
+   根节点是 <span>，因此可合法嵌进 <button>。 */
+.mk-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 16px;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-body);
+}
+.mk-loading--inline {
+  display: inline-flex;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0;
+  font-size: inherit;
+}
+/* 两档叠加时 --inline 必须赢：同特异度下靠源码顺序会被 --min 覆盖，故在 --min 上显式排除。
+   --min 只服务整页加载，行列表加载态不得撑出近一屏空白。 */
+.mk-loading--min:not(.mk-loading--inline) { min-height: var(--mk-empty-min-h, calc((100dvh - 230px) / var(--admin-zoom, 1))); }
+.mk-loading__text { color: var(--mk-muted); }
+
+/* 加载点：用户端的 MkLoading 只有在这里拿到样式 */
+.mk-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--mk-blue) 25%, transparent);
+  border-top-color: var(--mk-blue, #2f6ae0);
+  border-radius: 50%;
+  animation: mk-spin 0.7s linear infinite;
+  vertical-align: -2px;
+}
+.mk-spinner--lg {
+  width: 18px;
+  height: 18px;
+  border-width: 2.5px;
+  vertical-align: -4px;
+}
+@keyframes mk-spin { to { transform: rotate(360deg); } }
+
+/* ----- 骨架屏（统一 shimmer 视觉层）-----
+   形状由各页的布局类负责（尺寸/圆角），shimmer 视觉一律走 .mk-skeleton。 */
+.mk-skeleton {
+  --mk-skel-from: var(--mk-skeleton-from);
+  --mk-skel-to: var(--mk-skeleton-to);
+  /* 显式 block：让宽高在非 grid/flex 父级下也生效（grid/flex 项本就会被 blockify） */
+  display: block;
+  background: linear-gradient(90deg, var(--mk-skel-from) 25%, var(--mk-skel-to) 50%, var(--mk-skel-from) 75%);
+  background-size: 200% 100%;
+  border-radius: var(--mk-radius-sm);
+  animation: mk-skeleton-shimmer 1.2s ease infinite;
+}
+@keyframes mk-skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.mk-skeleton--circle { border-radius: 50%; }
+.mk-skeleton--block { border-radius: var(--mk-radius-xl); }
+@media (prefers-reduced-motion: reduce) {
+  .mk-skeleton { animation: none; }
+}
+
+/* 骨架版式（形状层）：页面只声明"什么形状"，不再各写一套布局类。 */
+.mk-skeleton-rows { display: grid; gap: 8px; }
+.mk-skeleton-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--mk-skel-card-min, 150px), 1fr));
+  gap: 10px;
+}
+.mk-skeleton-cards--fixed { grid-template-columns: repeat(var(--mk-skel-cols, 4), minmax(0, 1fr)); }
+.mk-skeleton-identity { display: flex; align-items: center; gap: 14px; }
+.mk-skeleton-identity__lines { display: grid; gap: 6px; flex: 1; max-width: 360px; }
+.mk-skeleton-bars { display: flex; align-items: flex-end; gap: 6px; }
+.mk-skeleton-bars > .mk-skeleton { flex: 1; height: 70%; }
+.mk-skeleton-bars > .mk-skeleton:nth-child(2n) { height: 45%; }
+.mk-skeleton-bars > .mk-skeleton:nth-child(3n) { height: 88%; }
