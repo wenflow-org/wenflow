@@ -11,9 +11,49 @@
  *   挂「未解析」会被读成故障；真正查不到的 agent 才标注）
  * - 调用统计 = 运行时 agent/skill 节点（liveTopoNodes），桥接 agent 为其下 skill 聚合
  */
-import { shortName, type StageDetailLike } from './fieldFlowLayout'
-
 /* ================= 常量 ================= */
+
+/**
+ * 阶段详情（后端 /admin/field-routings/stages/:stage 的响应形状）。
+ *
+ * 2026-12-08 审计：原定义在 fieldFlowLayout.ts，但该文件除 `shortName` / `StageDetailLike`
+ * 外全是未接线的旧布局实现（computeLayouts / buildStage 等零引用），已删除；本类型与
+ * shortName 迁到真正使用它们的 dataFlow.ts。
+ */
+export interface StageDetailLike {
+  stage: string
+  /** 编排文件是否可写（后端探测；缺省按可写，兼容旧响应） */
+  writable?: boolean
+  fields: Array<{
+    fieldId: string
+    valueType?: string
+    promptRole?: string
+    description?: string | null
+    pathInRawOutput?: string | null
+    persistKey?: string | null
+  }>
+  agents: Array<{ agentId: string; description?: string }>
+  routings: Array<{
+    agentId: string
+    fieldId: string
+    render: string
+    handoff: string | string[] | null
+    internal: boolean
+    accumulate: boolean
+    locks?: { level?: string }
+    notes?: string | null
+  }>
+  /** promptRole 人话表：后端 yaml-vocabulary 单源，随本接口下发一次（不随阶段变化）。
+   *  分组字段表的「必填性」列消费它；旧响应可能不带，故可选。 */
+  promptRoleMeta?: Array<{ id: string; label: string; hint: string }>
+}
+
+/** 长字段名缩写：保留前 2 段 + 末段 */
+export function shortName(fieldId: string) {
+  const parts = fieldId.split('.')
+  if (parts.length <= 3) return fieldId
+  return `${parts.slice(0, 2).join('.')}…${parts[parts.length - 1]}`
+}
 
 export const STAGE_ORDER = ['goal', 'path', 'teaching', 'profile', 'simulation'] as const
 export const STAGE_LABELS: Record<string, string> = {

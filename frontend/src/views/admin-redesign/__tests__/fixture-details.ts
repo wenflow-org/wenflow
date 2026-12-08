@@ -1,6 +1,6 @@
 // 运行时真实数据快照（work/orch-probe/stage-details.json 提取，仅字段路由矩阵）
 // 注：字段定义/契约行做了必要精简，routings 为全量；结构与 GET /stages/:stage 一致
-import type { StageDetailLike } from '../fieldFlowLayout'
+import type { StageDetailLike } from '../dataFlow'
 export const fixtureDetails: Record<string, StageDetailLike> = {
   "goal": {
     "stage": "goal",

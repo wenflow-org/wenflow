@@ -423,7 +423,7 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MockSkeletonTable from './SkeletonTable.vue'
 import { STAGE_LABELS, buildStageFlow, driftFieldIdsOf, groupChips, type DefStepLike, type StageFlow } from './dataFlow'
-import type { StageDetailLike } from './fieldFlowLayout'
+import type { StageDetailLike } from './dataFlow'
 import { onTabRowKeydown } from '@/utils/rovingTablist'
 import { toast } from '@/utils/toast'
 

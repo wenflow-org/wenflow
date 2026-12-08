@@ -598,7 +598,7 @@ import {
   buildStageFlow, familyHue, familyOf, type FlowChip, type FlowStep, type StageFlow, type DefStepLike,
   STAGE_ORDER, STAGE_LABELS, conditionText, loopText,
 } from './dataFlow'
-import type { StageDetailLike } from './fieldFlowLayout'
+import type { StageDetailLike } from './dataFlow'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import FlowChipGroups from './FlowChipGroups.vue'
