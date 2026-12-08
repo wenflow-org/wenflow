@@ -163,6 +163,20 @@
             </template>
           </section>
 
+          <!-- 路径读取失败：与「真的没有路径」分开呈现。旧实现把失败读成空态，
+               有路径的用户会看到新手引导卡，误以为自己还没规划过。 -->
+          <section v-if="!primaryPath && sourceFailed.paths" class="card action action--alert">
+            <div class="action__eyebrow action__eyebrow--alert">
+              <span>数据读取失败</span>
+            </div>
+            <h2 class="action__title">学习路径暂时没读到</h2>
+            <p class="action__desc">这不代表你没有路径。稍后重试即可，已保存的目标与进度不会丢。</p>
+            <div class="action__footer">
+              <button type="button" class="btn-primary" @click="loadAll">重试</button>
+              <router-link to="/learning-paths" class="link-muted">去学习路径页看看</router-link>
+            </div>
+          </section>
+
           <section v-if="pageState === 'attention'" class="card action action--alert">
             <div class="action__eyebrow action__eyebrow--alert">
               <span>需要先处理</span>
@@ -200,8 +214,9 @@
           </section>
 
           <!-- 新手态：引导卡（占满双列——原右侧「还没有学习路径」占位卡与这里同屏
-               说两遍同一件事，走查 2026-09-27 冗余项，合并为一处，行动留给本卡） -->
-          <section v-if="pageState === 'empty'" class="card action action--empty">
+               说两遍同一件事，走查 2026-09-27 冗余项，合并为一处，行动留给本卡）。
+               只在「路径接口成功且确实 0 条」时出现：读取失败走上方失败卡。 -->
+          <section v-if="pageState === 'empty' && !sourceFailed.paths" class="card action action--empty">
             <!-- 图标盘与标题同行（2026-11-07 用户走查 图3/图4）：原 66px 图标盘独占一整行，
                  右侧 90% 全空，卡片顶部白吃 64px。收到 40px 挪到标题左侧，与「标题 + 副标题」
                  组成一行（flex items-center gap-3 那一档）。 -->
@@ -434,7 +449,9 @@ const NETWORK_FALLBACK = '暂时无法连接服务，请稍后重试。';
 const loadErrorDescription = ref(NETWORK_FALLBACK);
 /** 各数据源失败标记：区块级降级提示（不整页失败，也不伪装成空态） */
 const sourceFailed = ref<Record<string, boolean>>({
-  week: false
+  week: false,
+  /** 路径列表读取失败：用于区分「真的没有路径」与「读不到路径」 */
+  paths: false
 });
 /**
  * SWR 快照（模块级，跨导航存活）：进入学习台先立即渲染上一次数据（无骨架屏），
@@ -502,7 +519,7 @@ async function loadAll() {
   } else {
     loading.value = true;
     loadError.value = false;
-    sourceFailed.value = { week: false };
+    sourceFailed.value = { week: false, paths: false };
   }
   loadErrorDescription.value = NETWORK_FALLBACK;
   const fastGroup = await Promise.allSettled([
@@ -531,6 +548,7 @@ async function loadAll() {
   const [statsR, pathsR, sessionsR, achR, dueR, planR] = fastGroup;
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
   if (pathsR.status === 'fulfilled') paths.value = pathsR.value as unknown as Array<Record<string, any>>;
+  else sourceFailed.value.paths = true; // 路径失败不得被读成「没有路径」
   if (sessionsR.status === 'fulfilled') sessions.value = sessionsR.value;
   else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);

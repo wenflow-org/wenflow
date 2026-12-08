@@ -807,6 +807,9 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener('resize', onViewportResize);
   window.visualViewport?.removeEventListener('scroll', onViewportResize);
   narrowMq?.removeEventListener('change', onNarrowChange);
+  // 离页中止在途 SSE：旧实现只停轮询、不 abort 生成，切到学习台后请求仍跑到
+  // 90s 停滞 / 10min 总闸，服务端把这轮生成跑完（计费+占槽位），结果写进已卸载实例。
+  live.stop();
   // 离页/刷新前把在途草稿落盘（防抖窗口内未落的那一版）
   window.clearTimeout(draftTimer);
   saveDraft();
