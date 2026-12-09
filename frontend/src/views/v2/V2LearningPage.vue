@@ -128,12 +128,12 @@
               class="learn__menu-item"
               role="switch"
               :aria-checked="webSupplementAllowed"
-              title="切换后对下一节课生效"
               @click="toggleWebSupplement"
             >
               <span class="learn__menu-lead">
                 <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
                 <span>联网查资料</span>
+                <span class="learn__menu-meta">下节生效</span>
               </span>
               <span class="learn__menu-switch-wrap">
                 <span class="learn__menu-switch-state">{{ webSupplementAllowed ? '已开启' : '已关闭' }}</span>
@@ -142,7 +142,6 @@
                 </span>
               </span>
             </button>
-            <span class="learn__menu-foot">联网设置切换后下节生效</span>
           </div>
         </ImmersiveMenu>
         <!-- 知识点浮窗：锚在头部入口下方的非模态浮窗（不再是从左侧压满全高的抽屉）。
@@ -199,7 +198,7 @@
             <template v-if="kpView === 'graph'">
               <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
               <MkLoading v-else-if="graphLoading" inline />
-              <p v-else-if="!kpRelationRows.length" class="kp__hint">暂无概念关系，可先切回「列表」查看。</p>
+              <p v-else-if="!kpRelationRows.length" class="kp__hint">暂无概念关系。</p>
               <ul v-else class="kp__rel">
                 <li v-for="(row, ri) in kpRelationRows" :key="ri" class="kp__rel-row">
                   <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.head }}</span>
@@ -241,8 +240,7 @@
         <span class="spinner"></span>
         <h2>正在准备本节内容…</h2>
         <!-- 2026-11-24：标题已在顶栏（任务名 + 第 N / M 节），加载态不再复读一遍。 -->
-        <p v-if="initRetrying">课堂正在启动，系统会自动重试，请稍候。</p>
-        <p v-else>问流正在组织讲解和练习。</p>
+        <p v-if="initRetrying">正在重试，请稍候。</p>
         <div class="stage-card__skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
         <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
         <div class="stage-card__actions">
@@ -375,7 +373,6 @@
                 :key="step.phase"
                 class="lessonbar__step"
                 :class="{ 'is-done': step.done, 'is-current': step.current, 'is-clickable': step.done || step.current }"
-                :title="`阶段：${step.phase}`"
                 :aria-current="step.current ? 'step' : undefined"
                 @click="(step.done || step.current) && scrollToPhase(step.phase)"
               >
@@ -419,7 +416,7 @@
           </div>
           <div v-if="mistakesOpen && sessionMistakes.length" class="mistakes-drawer">
             <div class="mistakes-drawer__head">
-              <strong>本课错题回看（{{ sessionMistakes.length }}）</strong>
+              <strong>本课错题回看</strong>
               <button type="button" class="mistakes-drawer__close" @click="mistakesOpen = false">收起</button>
             </div>
             <ul class="mistakes-drawer__list">
@@ -432,7 +429,7 @@
           </div>
           <div v-if="gapsOpen && !completed && lessonPhase?.gapKcs?.length" class="gaps-drawer">
             <div class="gaps-drawer__head">
-              <strong>本课待验证知识点（{{ lessonPhase.gapKcs.length }}）</strong>
+              <strong>本课待验证知识点</strong>
               <button type="button" class="gaps-drawer__close" @click="gapsOpen = false">收起</button>
             </div>
             <ul class="gaps-drawer__list">
@@ -498,7 +495,7 @@
                   @keydown.esc="cancelEdit"
                 ></textarea>
                 <div class="msg__edit-actions">
-                  <span class="msg__edit-hint">作为新一轮发送，原消息保留</span>
+                  <span class="msg__edit-hint">原消息保留，作为新一轮发送</span>
                   <span class="msg__edit-save" role="button" tabindex="0" @click="saveEdit(m)" @keydown.enter="saveEdit(m)" @keydown.space.prevent="saveEdit(m)">修正后重发</span>
                   <span class="msg__edit-cancel" role="button" tabindex="0" @click="cancelEdit" @keydown.enter="cancelEdit" @keydown.space.prevent="cancelEdit">取消</span>
                 </div>
@@ -567,7 +564,6 @@
                     >
                       <pre class="msg__material-body">{{ openingMaterial.text }}</pre>
                     </div>
-                    <p v-if="isLongOpeningMaterial" class="msg__material-scrollhint">材料较长，可在框内滚动阅读</p>
                   </div>
                   <button
                     v-else
@@ -760,7 +756,7 @@
             <!-- 空题干兜底（2026-12-04 外部深测 P0-2）：服务端已在下发前后两道拦截，
                  这里只兜底存量/异常形状——不再渲染一张只有输入框、无法作答的卡。 -->
             <p v-if="checkpointUnavailable" class="checkpoint__voided" role="status">
-              这道题的题面没有取到，已作废。可以跳过继续。
+              题面没有取到，已作废，可跳过。
             </p>
           </div>
           <template v-if="checkpointUnavailable"></template>
@@ -826,7 +822,7 @@
                用户不答直接继续聊 → 本节后面一道新小测都不会再出，而界面原先零提示。
                触发取「有待答小测时用户又发了一条消息」这一确定信号，不引入计时器。 -->
           <p v-if="checkpointWalkedPast" class="checkpoint__aside">
-            这道先留着：答完或跳过之后，本节才会继续往下问。
+            答完或跳过这道，本节才会继续往下问。
           </p>
           </div>
         </Transition>
@@ -873,7 +869,7 @@
           <div v-if="showReadyBanner" class="ready" role="region" aria-label="本节完成提示">
             <div class="ready__body">
               <strong>{{ allKpMastered ? '本节知识点已全部掌握' : '本节目标已达成' }}</strong>
-              <span>已完成本节核心检验。可以完成本节，系统会生成本次学习总结。</span>
+              <span>完成后会生成本次学习总结。</span>
             </div>
             <button type="button" class="btn-primary ready__go" @click="completeAndSettle()">完成本节</button>
           </div>
@@ -935,7 +931,7 @@
             class="composer__yield"
             @click="composerForcedOpen = true"
           >
-            <span class="composer__yield-text">这道请在卡片里作答</span>
+            <span class="composer__yield-text">本节的题还在等你</span>
             <span class="composer__yield-cta">直接提问 ›</span>
           </button>
         </div>
@@ -988,7 +984,7 @@
               rows="1"
               maxlength="800"
               :disabled="completed || finalizing"
-              :placeholder="checkpoint && !completed ? '这道请在卡片里作答…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的判断或卡点…'"
+              :placeholder="checkpoint && !completed ? '想聊别的，直接说…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的判断或卡点…'"
               @keydown.enter.exact.prevent="send"
               @paste="onComposerPaste"
             ></textarea>
@@ -1040,6 +1036,8 @@
             <p v-if="finishAction === 'end_only'" class="finish__notcounted">
               本次不计入完成，任务进度与里程碑保持不变。
             </p>
+            <!-- 兜底保留（2026-12-09 复核）：正常路径必然有值，但它是浮层唯一的正文，
+                 一旦上游判空就会露出一个空段落——宁可留一句通用收尾。 -->
             <p>{{ wrapupText || '这次学习已经记录。' }}</p>
             <div v-if="finishStats.length" class="finish__stats">
               <span v-for="(s, i) in finishStats" :key="i"><b>{{ s.value }}</b>{{ s.label }}</span>
@@ -1112,7 +1110,7 @@
           <p v-if="boardPhaseHint" class="boardrail__hint">{{ boardPhaseHint }}</p>
           <div class="boardrail__body">
             <div v-if="!!checkpoint && !boardQuizExpanded" class="boardrail__quiz-pause">
-              <p>作答时已暂收板书，便于专注思考</p>
+              <p>作答中，板书已暂收</p>
               <button type="button" class="boardrail__quiz-btn" @click="boardQuizExpanded = true">展开对照</button>
             </div>
             <template v-else>
@@ -1162,7 +1160,7 @@
         </div>
         <div ref="peerScrollEl" class="peerdock__scroll">
           <div v-if="!peerItems.length && !peerSending" class="peerdock__empty">
-            卡在哪一步了？可以直接问我思路或举个例子，我陪你一起拆。
+            卡在哪一步了？可以直接问我思路，或让我举个例子。
           </div>
           <div v-for="(p, i) in peerItems" :key="i" class="peerdock__msg" :class="`peerdock__msg--${p.role}`">
             <div class="peerdock__bubble" v-html="formatMessage(p.text)"></div>
@@ -1190,7 +1188,7 @@
             v-model="peerInput"
             type="text"
             maxlength="500"
-            placeholder="和伴学聊聊你的卡点…"
+            placeholder="输入你的问题…"
             @keydown.enter.exact.prevent="sendPeer"
           />
           <button
@@ -1405,7 +1403,7 @@ const webSupplementAllowed = ref(localStorage.getItem(WEB_SUPPLEMENT_KEY) !== '0
 function toggleWebSupplement(): void {
   webSupplementAllowed.value = !webSupplementAllowed.value;
   localStorage.setItem(WEB_SUPPLEMENT_KEY, webSupplementAllowed.value ? '1' : '0');
-  toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节课生效）' : '已关闭联网查资料，切为闭卷模式（下节课生效）');
+  toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节生效）' : '已关闭联网查资料（下节生效）');
 }
 
 /* 知识点面板：原型是单列 880 无侧栏 → 头部入口打开非模态浮窗
@@ -1559,7 +1557,7 @@ const settleElapsedText = computed(() => {
 })
 const settleSlowHint = computed(() =>
   settleElapsedSec.value >= 60
-    ? '仍在处理，完成后会自动进入学习反馈'
+    ? '仍在处理，请稍候'
     : settleElapsedSec.value >= 30 ? '总结生成中' : ''
 )
 const settleSteps = computed<Array<{ key: string; label: string; state: 'done' | 'active' | 'pending' }>>(() => {
@@ -2385,7 +2383,7 @@ watch(checkpoint, (cp, prev) => {
         code: settleBlock.value.code,
         server: true,
         title: '小测已收起，可再次结算',
-        message: '刚才的结算被拦下：这道小测当时还没有处理完。再次点「完成本节」即可继续结算。若仍不满足条件，会再次提示原因。',
+        message: '小测当时还没处理完，再点「完成本节」即可继续结算；仍不符合会再次提示原因。',
         action: 'dismiss',
         actionLabel: '知道了'
       }
@@ -3609,7 +3607,7 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
     if (!stopRequested || turnTimedOut) {
       if (status === 409) await new Promise((resolve) => window.setTimeout(resolve, 1500));
       if (await reconcileFromServer()) {
-        toast.info('已同步后台已完成的回复');
+        toast.info('已同步最新回复');
         return true;
       }
     }
@@ -4126,8 +4124,8 @@ async function switchKpToGraph() {
     graphNodes.value = Array.isArray(data?.nodes) ? data!.nodes! : []
     graphEdges.value = Array.isArray(data?.edges) ? data!.edges! : []
     graphMeta.value = data?.meta ?? null
-  } catch (e) {
-    graphError.value = `图谱加载失败：${e instanceof Error ? e.message : String(e)}`
+  } catch {
+    graphError.value = '图谱加载失败，请稍后重试。'
   } finally {
     graphLoading.value = false
   }
@@ -4232,7 +4230,7 @@ function onVisibilityChange() {
           await recoverSession(sid);
         }
         // 回到前台：若后台在本标签不可见期间已落库了新回复/检查点，按数据库补拉一次
-        if (await reconcileFromServer()) toast.info('已补拉后台已完成的回复');
+        if (await reconcileFromServer()) toast.info('已同步最新回复');
       }
     } catch {
       // pause 失败不致命：会话仍可交互，下次 visible 时由 resume/恢复逻辑兜底
@@ -4560,10 +4558,12 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  /* 2026-12-09 去 scrollbar-width: thin（三处同改）：Chromium 里一旦非 auto，
+     `::-webkit-scrollbar` 整族失配，v2.css 给 .v2-page * 画的 4px 半透明滑块就落空，
+     退回 10px 原生槽；Firefox 由 v2.css 的 @supports(-moz-appearance) 显式 thin。 */
   position: relative;
 }
-.boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; scrollbar-width: thin; }
+.boardrail__body :deep(.teaching-figure) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; }
 .boardrail__body :deep(svg) { max-width: 100%; height: auto; display: block; }
 /* 材料容器也是左栏的 flex 子项（2026-12-05 课堂走查）：要能收缩，否则内容一长就顶住
    板书区，把板面挤成一条缝；min-height: 0 是 flex 里允许子项缩到内容以下的前提。 */
@@ -4586,7 +4586,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
-  scrollbar-width: thin;
 }
 /* 与板书同屏时材料只占三分之一上下（板书才是这一屏的对照物）：用 flex-basis 说比例，
    不再写死 220px 硬上限——硬上限会和板书区的硬上限在矮视口上互相打架。 */
@@ -6371,7 +6370,6 @@ onBeforeUnmount(() => {
 .learn__menu-switch--on .learn__menu-switch-knob { transform: translateX(16px); }
 .learn__menu-switch--on ~ .learn__menu-switch-state,
 .learn__menu-item[aria-checked='true'] .learn__menu-switch-state { color: var(--blue-deep); }
-.learn__menu-foot { padding: 4px 12px 2px; font-size: var(--mk-fs-micro); color: var(--faint); }
 .learn__menu-item:hover { background: color-mix(in srgb, var(--surface) 95%, var(--ink)); color: var(--ink); }
 .learn__menu-item:hover .learn__menu-icon { color: var(--ink); }
 .learn__menu-item--danger { color: var(--red-ink); }
@@ -6485,15 +6483,8 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
-  scrollbar-width: thin;
 }
 .msg__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.msg__material-scrollhint {
-  margin: 6px 0 0;
-  color: var(--faint);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.4;
-}
 .msg__bubble--html :deep(p) { margin: 0 0 11px; }
 .msg__bubble--html :deep(p:last-child) { margin-bottom: 0; }
 /* 气泡内的排版层级（2026-12-05 走查：Quiet UI 拆掉了框和彩标，正文内部的字重/留白/轻引用
@@ -6768,7 +6759,7 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .stage-card h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
-.stage-card p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44ch; }
+.stage-card p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
 .stage-card__warn {
   width: 44px; height: 44px; border-radius: 50%;
   background: color-mix(in srgb, var(--amber) 14%, transparent);

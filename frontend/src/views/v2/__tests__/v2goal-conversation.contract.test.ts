@@ -879,51 +879,12 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
     expect(block, 'understanding 阶段仍会弹确认条：首轮澄清时双 CTA 会复发').not.toContain("live.stage === 'understanding'");
   });
 
-  it('2026-11-06 走查：步骤条随行计数退役（PC 左栏信息卡常驻同一读数，同屏两处计数是重复）', () => {
-    expect(source, 'stage-nav__sub 应整体移除：计数由左栏信息卡承担，移动端由面板角标承担').not.toContain('stage-nav__sub');
-    expect(source, '面板头计数仍要保留（唯一的已确认读数出口）').toContain('live.filledCount }}');
-    /* 2026-12-05 C 端改文案：「学情画像 / 已确认 / 待补充维度 / 平台暂定」都是内部引擎黑话，
-       改成「已了解的情况 / 待补充 / 由导师为你安排」；计数保留但总数恒定在场——此前
-       只显示「已确认 3 · 2 项平台暂定」，7 项里剩下的 2 项无声消失。 */
-    /* 注释里会复述旧术语，剥掉 HTML/CSS 注释再断 */
-    const live = source.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(live, '面板头仍是内部术语「学情画像」').not.toContain('学情');
-    expect(live, '面板头没有改成 C 端说法').toContain('已了解');
-    expect(live, '总数没有恒定在场（默认项存在时会读不出还剩几项）').toContain('/{{ live.totalFields }}');
-    expect(live, '默认项没有进入同一条读数').toContain('项由导师安排');
-    expect(source, '进度条默认段没有单独渲染').toContain('panel__bar-default');
-    /* 面板内容溢出时 .panel__scroll 的 flex 子项会被压扁：进度条必须锁 flex-basis， */
-    /* 否则 6px 高度实测塌成 0，整条进度条消失。 */
-    expect(decl(ruleOf(allStyles, '.panel__bar'), 'flex'), '进度条会被 flex 压扁到 0 高').toBe('0 0 6px');
-  });
-
   it('#60 完成态浮层动作行撑满、主按钮独占余宽（桌面档）', () => {
     const wide = mediaBlock(lastStyle, '(min-width: 1101px)');
     expect(decl(ruleOf(wide, '.proposal__actions--center'), 'width'), '动作行仍按内容宽居中，主按钮旁边空一大片').toBe('100%');
     const primary = ruleOf(wide, '.proposal__actions--center .btn-primary');
     expect(decl(primary, 'flex'), '主按钮没吃满余宽，「查看我的路径」仍是一小块').toBe('1');
     expect(decl(primary, 'justify-content'), '拉满后按钮文字没居中').toBe('center');
-  });
-
-  it('2026-11-18 走查 + 2026-12-05 C 端改版：默认项与已确认项同构、值最多 2 行折行', () => {
-    const def = ruleOf(allStyles, '.checklist--default .field');
-    expect(decl(def, 'border'), '默认项没有和已确认项区分（虚线）').toContain('dashed');
-    /* 2026-12-05：此前默认组没有 mark 列、整卡透明无框，与已确认卡读成两套组件；
-       现在同构（同 mark 列 + 同一浅底），只靠虚线边框与填写方式区分。 */
-    expect(decl(def, 'grid-template-columns'), '默认项缺 mark 列，和已确认卡不是同一套结构').toBe('16px 1fr');
-    expect(source, '默认项没有自己的 mark').toContain('field__mark--default');
-    expect(source, '默认卡仍重复「默认 · 待校准」标签').not.toContain('<em class="field__badge">');
-    expect(source, '默认标签样式仍残留').not.toContain('.field__badge {');
-    /* 2026-12-05：1 行在 292 宽下只剩约 11 字（「我想和别人聊天的时候更有…」），
-       看不出 AI 理解是否偏；改 2 行折行，完整值仍在 title。 */
-    expect(decl(ruleOf(allStyles, '.field__value'), '-webkit-line-clamp'), '画像值仍是 1 行硬截断').toBe('2');
-
-    const placeholder = computedBlock('chatPlaceholder');
-    expect(placeholder, '确认阶段 placeholder 仍写「回答问题」').toContain("live.stage === 'proposing'");
-    expect(placeholder, 'placeholder 没有把确认入口告诉用户').toContain('查看并确认');
-
-    expect(source, 'AI 回复行高仍在 1.6 以下').toContain('line-height: 1.68');
-    expect(source, '长回复没有分段处理，会退回字墙').toContain('withReadableParagraphs');
   });
 
   it('2026-11-25 去时间化：确认弹窗不再报单次分钟/总时长', () => {

@@ -25,7 +25,7 @@
         <section v-if="pathOffline" class="genbar card genbar--muted">
           <div class="genbar__text">
             <strong>该学习路径已下线</strong>
-            <p>管理员已将其下架，暂不可继续学习。如需恢复请联系管理员。</p>
+            <p>暂不可继续学习，如需恢复请联系管理员。</p>
           </div>
         </section>
         <!-- 生成中/失败横幅 -->
@@ -58,7 +58,7 @@
         >
           <div class="genbar__text">
             <strong>知识图谱尚未完整生成</strong>
-            <p>课程已可学习，但知识点关联、复习安排与证据密度可能不完整。补全不会影响已完成的内容。</p>
+            <p>课程已可学习，知识点关联还在补全，不影响已完成的内容。</p>
           </div>
           <button
             type="button"
@@ -114,7 +114,21 @@
                  与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
             <div v-if="finalDeliverable" class="hero__deliverable">
               <span class="hero__deliverable-tag">走完会拿到</span>
-              <p class="hero__deliverable-line" :title="finalDeliverable">{{ finalDeliverable }}</p>
+              <p
+                ref="deliverableRef"
+                class="hero__deliverable-line"
+                :class="{ 'hero__deliverable-line--expanded': deliverableExpanded }"
+                :title="finalDeliverable"
+              >{{ finalDeliverable }}</p>
+              <!-- 2026-12-09 实测：2 行在 768 下需要 3 行、390 下需要 5 行，手机档放宽到 3 行
+                   仍停在半句（「…论证的承重环、结…」）。行数阈值靠猜永远是错的——与简介同一套
+                   测量 + 展开全文，只在实际被裁时出现。 -->
+              <button
+                v-if="deliverableOverflow"
+                type="button"
+                class="hero__desc-toggle"
+                @click="toggleDeliverable"
+              >{{ deliverableExpanded ? '收起' : '展开全文' }}</button>
             </div>
             <div class="hero__actions">
               <button
@@ -242,7 +256,7 @@
                   <p v-if="!stageTasks(stage).length" class="stage__pending">
                     {{ si === 0
                       ? '课表正在准备 · 稍后回来即可开始'
-                      : '课表待解锁 · 学完上一阶段后，会按你的实际表现生成这一阶段的课' }}
+                      : '课表待解锁 · 学完上一阶段后开放' }}
                   </p>
                   <template v-for="task in stageTasks(stage)" :key="task.id">
                   <div
@@ -493,10 +507,12 @@
                 <template v-else>
                   <span class="sidecard__sub-head">当前引用：{{ materialPreview.sectionTitle || materialPreview.title }}</span>
                   <blockquote v-if="materialPreview.quote" class="material-quote">{{ materialPreview.quote }}</blockquote>
-                  <p v-else class="materials-note">这一条没有可摘录的整句，直接看原文。</p>
+                  <p v-else class="materials-note">这一条没有可摘录的整句。</p>
                 </template>
+                <!-- 2026-12-09：去掉行尾 ↗——openMaterialReader 在本页打开阅读器，
+                     不是新标签页/站外。 -->
                 <button type="button" class="materials-open" @click="openMaterialReader">
-                  查看完整章节原文 ↗
+                  查看完整章节原文
                 </button>
                 <button type="button" class="materials-toggle" @click="materialPreview.open = false">收起</button>
               </div>
@@ -743,7 +759,8 @@
             <template v-if="reshapeSingleScope">
               <p class="adjust-scope__label">调整范围</p>
               <p class="adjust-scope__single">
-                还没开始学，这次只调整<template v-if="firstOpenStageNo">第 {{ firstOpenStageNo }} 阶段</template>这一阶段的安排。
+                <template v-if="firstOpenStageNo">只调整第 {{ firstOpenStageNo }} 阶段的安排。</template>
+                <template v-else>只调整当前阶段的安排。</template>
               </p>
             </template>
             <template v-else>
@@ -1127,7 +1144,7 @@ async function openMaterialReader() {
     const material = await readMaterial(materialId);
     const normalized = normalizeMaterialMarkdown(material?.markdown || '');
     reader.value.html = normalized ? plainMessageHtml(normalized) : '';
-    if (!reader.value.html) reader.value.error = '（正文为空）';
+    if (!reader.value.html) reader.value.error = '正文为空';
   } catch (error) {
     reader.value.error = `读取失败：${String((error as { message?: string })?.message || error)}`;
   } finally {
@@ -1174,6 +1191,22 @@ function toggleHeroDesc() {
   if (!descExpanded.value) nextTick(measureHeroDesc);
 }
 
+/** 终局交付物（2026-12-09）：与简介同一套「测量 → 溢出才给展开」。
+ *  此前靠 media query 把 clamp 从 2 行放宽到 3 行，但同一段 88 字在 390 下需要 5 行，
+ *  放宽后仍停在半句；768 则是 3 行被 2 行截断，中间档根本没覆盖到。 */
+const deliverableExpanded = ref(false);
+const deliverableOverflow = ref(false);
+const deliverableRef = ref<HTMLElement | null>(null);
+
+function measureDeliverable() {
+  deliverableOverflow.value = !deliverableExpanded.value && isClampedOverflow(deliverableRef.value);
+}
+
+function toggleDeliverable() {
+  deliverableExpanded.value = !deliverableExpanded.value;
+  if (!deliverableExpanded.value) nextTick(measureDeliverable);
+}
+
 /* 设计意图标题：后端 title 取 problemSpace.realProblem（问题原文，可达数百字） */
 const intentExpanded = ref(false);
 const intentOverflow = ref(false);
@@ -1192,6 +1225,7 @@ function toggleIntentTitle() {
 function measureClampedText() {
   measureHeroDesc();
   measureIntentTitle();
+  measureDeliverable();
 }
 
 watch(heroDescription, () => {
@@ -2205,6 +2239,13 @@ const finalDeliverable = computed(() => {
   // 旧接口没有该字段：回退到既有 builder 语义（兼容存量载荷）。
   return String(path.value?.pathTopology || '') === 'builder' ? (lastGoal || pathLevelText) : (pathLevelText || lastGoal);
 });
+/* 交付物变化（切路径/静默刷新）时收起并重新量：与 heroDescription 的 watch 同语义，
+   但 finalDeliverable 定义在下方，故 watch 也放在这里。 */
+watch(finalDeliverable, () => {
+  deliverableExpanded.value = false;
+  nextTick(measureDeliverable);
+});
+
 const TOPOLOGY_LABELS: Record<string, string> = {
   exploratory: '探索起步',
   builder: '工程落地',
@@ -2437,9 +2478,12 @@ async function viewFeedback(task: Record<string, any>) {
     /* 无评估记录或加载失败：走降级引导 */
   }
   // 降级：无当堂评估记录时给出可操作的替代入口（回看历史；或用户自行重新进入任务学习）
+  // 2026-12-09 降噪：后一句「你可以回看学习历史，也可以直接打开这个任务重新进入」是对按钮的
+  // 二次指路（右下角就是「回看学习历史」），删。但「可能还在结算中」这种尚在处理的判断必须留——
+  // 它决定用户是「等一会儿」还是「现在就去历史里找」，删了就只剩一句无可作为的否定。
   const go = await askConfirm({
     title: '暂无当堂评估记录',
-    message: '这节课还没有生成学习反馈，可能还在结算中。你可以回看学习历史，也可以直接打开这个任务重新进入。',
+    message: '这节课还没有生成学习反馈，可能还在结算中。',
     confirmText: '回看学习历史',
     danger: false,
   });
@@ -2473,7 +2517,10 @@ function onWindowResize() {
 .detail__main {
   max-width: 1080px; margin: 0 auto;
   padding: 20px 28px 48px;
-  display: grid; gap: 16px;
+  /* 2026-12-09 多分辨率走查：隐式列按内容 min-content 撑宽，阶段列表里一行长串把这一列
+     顶到 1843px，max-width 形同虚设——1440 视口实测横向溢出 561px、1920 溢出 179px，
+     而 390 下只是被外壳 overflow:hidden 裁掉。显式 minmax(0,1fr) 让列宽跟随容器。 */
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
 }
 .crumbs { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
 /* 电脑档热区 36px（2026-10-08 走查 #64）：padding 5px 0 实测 61×30，低于仓库 36px 硬线；
@@ -2565,7 +2612,7 @@ function onWindowResize() {
 
 /* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
 .detail__grid { display: block; }
-.stages { display: grid; gap: 12px; scroll-margin-top: 76px; }
+.stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 76px; }
 
 .stages__empty {
   padding: 28px 24px;
@@ -2765,10 +2812,14 @@ function onWindowResize() {
   overflow: hidden;
   white-space: normal;
 }
-/* 2026-12-02 手机走查：「走完会拿到」是整页最关键的结果承诺，390 档两行仍被截成
-   「…逐条作出可签、超限需…」——手机上放宽到三行，先让结果读完。 */
-@media (max-width: 640px) {
-  .hero__deliverable-line { -webkit-line-clamp: 3; }
+/* 展开态：解除 clamp（与 .hero__desc--expanded 同构）。
+   2026-12-02 曾用 media query 在 390 档放宽到 3 行，但 2026-12-09 实测同一段 88 字
+   在 390 下需要 5 行、768 下需要 3 行却被 2 行截断——行数阈值靠猜治不了，
+   改由 measureDeliverable 实测溢出后给「展开全文」。 */
+.hero__deliverable-line--expanded {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
 }
 .badge--topology { background: transparent; border: 1px dashed color-mix(in srgb, var(--blue) 35%, transparent); color: var(--blue-deep); }
 /* 手动微调模式的顶部条：明确「这不是常规学习态」，并给唯一出口 */

@@ -8,7 +8,7 @@
       <div class="login-gate">
         <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="login-gate__logo" />
         <h1>登录后体验真实对话</h1>
-        <p>登录后，说说你想学会什么。问流 AI 会先澄清目标，你确认方案后再生成学习路径。</p>
+        <p>说说你想学会什么。</p>
         <a class="btn-primary btn-primary--lg" href="/login?redirect=/goal-conversation">去登录</a>
       </div>
     </main>
@@ -18,7 +18,7 @@
       <div class="entry__hero">
         <div class="entry__hero-text">
           <h1>从一件真实的小事开始</h1>
-          <p>比如「系统看懂公司财报」或「用博弈论分析复杂决策」。问流 AI 先澄清目标，你确认方案后再生成路径。</p>
+          <p>说出最近想解决的一件事，越具体越好。</p>
         </div>
       </div>
 
@@ -155,7 +155,7 @@
               type="button"
               class="recent__remove"
               :aria-label="`从最近会话移除：${r.preview}`"
-              title="从最近会话移除（不影响已有学习记录）"
+              title="从最近会话移除"
               @click.prevent="removeRecentGoal(r)"
             >✕</button>
           </li>
@@ -183,7 +183,7 @@
           <span
             class="panel__count"
             :title="live.defaultCount ? '平台先按默认填了几项，尚未经你确认。可直接在对话里改' : undefined"
-          ><span class="panel__count-k">{{ live.filledCount }}</span><span class="panel__count-total">/{{ live.totalFields }}</span><span v-if="live.defaultCount" class="panel__count-default"> · {{ live.defaultCount }} 项由导师安排</span></span>
+          ><span class="panel__count-k">{{ live.filledCount }}</span><span class="panel__count-total">/{{ live.totalFields }}</span></span>
           <span class="panel__caret" aria-hidden="true">{{ panelExpanded ? '▾' : '▸' }}</span>
         </button>
         <!-- 面板背后的遮罩（2026-11-05 用户裁定）：窄屏面板是悬浮层，直接浮在聊天字上，
@@ -196,9 +196,13 @@
           <div class="panel__scroll">
           <!-- 进度条把「已确认」与「系统默认」都算作已填：2/7 + 3 默认只显示 28% 会让用户
                在方案已成形时以为还差一大半。默认段用中性灰，不抢已确认的蓝。 -->
+          <!-- 灰段图例（2026-12-09）：卡头计数只写「已确认/总数」，而这条把「系统默认」也
+               算进去，5/7 的宽度配 2/7 的文字是同屏两个读数打架——原先靠卡头那半句
+               「N 项由导师安排」解释，正文删掉后图例改挂在条上（口径进 title，不占版面）。 -->
           <div
             class="panel__bar"
             role="progressbar"
+            :title="live.defaultCount ? `蓝色 ${live.filledCount} 项已确认，灰色 ${live.defaultCount} 项由导师先按默认填` : `${live.filledCount} 项已确认`"
             :aria-valuenow="live.filledCount + live.defaultCount"
             :aria-valuemin="0"
             :aria-valuemax="live.totalFields"
@@ -426,7 +430,7 @@
           <div class="proposal-invite__text">
             <strong class="proposal-invite__title">学习方案 · 待确认</strong>
             <span v-if="entryCopy.hint" class="proposal-invite__sub">{{ entryCopy.hint }}</span>
-            <span v-else-if="live.proposal?.stages?.length" class="proposal-invite__sub">已整理 {{ live.proposal.stages.length }} 个方向，可随时查看或继续微调</span>
+            <span v-else-if="live.proposal?.stages?.length" class="proposal-invite__sub">已整理 {{ live.proposal.stages.length }} 个方向</span>
           </div>
           <button type="button" class="btn-primary proposal-invite__btn" @click="openProposalReview">{{ entryCopy.button }}</button>
         </div>
@@ -549,7 +553,7 @@
         <h2 class="proposal__title">正在生成你的路径…</h2>
         <!-- 等待态只讲两件事：还要多久、完成后去哪看。「可以离开」由下方的
              proposal__note 单独承担，同一屏不再说两遍（2026-10-29 全站副文审计） -->
-        <p class="proposal__generating-note">{{ genWaitText }} · 根据 {{ live.filledCount }} 条已确认信息拆解。</p>
+        <p class="proposal__generating-note">{{ genWaitText }}</p>
         <div class="skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
         <div class="proposal__note">可以离开本页，完成后会出现在路径列表。</div>
         <!-- 回看方案（2026-11-05 UX 审计）：确认后提案浮层即被生成面板取代，原两个重开入口
@@ -583,7 +587,7 @@
           </span>
           <h2 class="proposal__title">这一目标暂不会生成学习路径</h2>
           <!-- 有服务端落库的拒绝原文就直接展示（用户要知道「为什么」）；没有才回落到通用说明。 -->
-          <p class="proposal__generating-note">{{ live.completionNote || '完整说明已在对话里给出。情况有变化时，回复补充说明，问流会结合补充重新判断。' }}</p>
+          <p class="proposal__generating-note">{{ live.completionNote || '情况有变化，可在对话里补充说明。' }}</p>
           <div class="proposal__actions proposal__actions--center">
             <button type="button" class="btn-primary btn-primary--lg" @click="proposalDismissed = true; proposalReviewRequested = false">回到对话</button>
           </div>
@@ -699,8 +703,8 @@ const startFailed = computed(() => live.failed === 'start' && !live.stopped);
    有会话时「查看最新进展」走快照回读（useGoalLive.retry），无会话（首轮未创建）只能重新开始。 */
 const stoppedWaitText = computed(() =>
   live.hasSession()
-    ? '已停止等待回复。已提交的生成可能仍在后台继续，可稍后回来查看结果。'
-    : '已停止等待首轮回复，本轮没有创建会话。'
+    ? '已停止等待，稍后可回来查看结果。'
+    : '已停止等待，本轮未创建会话'
 );
 const stoppedRetryLabel = computed(() => (live.hasSession() ? '查看最新进展' : '重新开始'));
 /* 移动端输入框 placeholder 缩短（长文案换行后被裁，占两行以上无法完整显示） */
@@ -729,8 +733,8 @@ const chatPlaceholder = computed(() => {
   // 占位符必须跟着阶段走，否则用户还在按「回答问题」理解这个框，不知道可以直接确认。
   if (live.stage === 'proposing' && live.proposal) {
     return isNarrow.value
-      ? '想调整哪块直接说。确认请点「查看并确认」。'
-      : '想调整方向可直接输入。确认生成请点「查看并确认」。';
+      ? '想调整哪块直接说。'
+      : '想调整方向可直接输入。';
   }
   return isNarrow.value ? '回答问题，或补充基础、时间…' : '回答导师的问题，或补充你的基础、时间和限制…';
 });
@@ -1114,12 +1118,12 @@ const CHAT_WAIT_STAGES: Array<[number, string]> = [
   [4, '正在整理你的想法…'],
   [12, '正在梳理关键信息…'],
   [30, '正在组织回复…'],
-  [Infinity, '内容较多，仍在生成，请稍候…'],
+  [Infinity, '仍在生成，请稍候…'],
 ];
 const GEN_WAIT_STAGES: Array<[number, string]> = [
   [15, '正在生成方案…'],
-  [45, '仍在生成，内容较多时会久一些…'],
-  [Infinity, '比预期更久。可以先停止等待，稍后回来查看结果。'],
+  [45, '仍在生成，请稍候…'],
+  [Infinity, '比预期更久，可先停止等待，稍后回来查看结果。'],
 ];
 function stageText(stages: Array<[number, string]>) {
   for (const [until, text] of stages) if (waitTick.value < until) return text;
@@ -1358,8 +1362,8 @@ const doneGenNote = computed(() => {
      对早已生成完的路径是假状态。未拿到状态只报「正在确认」，等轮询落地再说事实。 */
   if (!lc) return '路径已创建，正在确认生成进度…';
   if (lc.status === 'failed' || lc.status === 'stale') return '生成没有完成，可在学习路径里重试。';
-  if (lc.phase === 'ready') return '生成完成，可去学习路径查看。';
-  return `正在为你拆解阶段与课时，现在就能进去查看进度`;
+  if (lc.phase === 'ready') return '生成完成。';
+  return '阶段与课时仍在生成';
 });
 
 /** Escape 关闭方案浮层（状态保留，对话可继续）。
@@ -1596,7 +1600,7 @@ async function doResume() {
 async function doReset() {
   const ok = await askConfirm({
     title: '开始新规划',
-    message: '将结束当前页面的规划，回到目标输入页。已保存的会话仍可从最近会话或原链接打开。',
+    message: '将结束当前规划并回到目标输入页，已保存的会话仍可再打开。',
     confirmText: '开始新规划',
   });
   if (!ok) return;
@@ -1754,7 +1758,7 @@ function shuffleScenes() {
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
 .login-gate h1 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
-.login-gate p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 52ch; line-height: 1.7; }
+.login-gate p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 52em; line-height: 1.7; }
 
 .resume {
   width: 100%; max-width: 640px; margin: 4px auto 0;
@@ -2160,10 +2164,7 @@ function shuffleScenes() {
 }
 .panel__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
 .panel__count { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
-/* 总数恒定在场（2026-12-05）：此前有默认项时只显示「已确认 3 · 2 项平台暂定」，
-   7 项里剩下的 2 项无声消失；3/7 + 默认项说明把总数与构成一次讲清 */
 .panel__count-total { color: var(--faint); font-weight: 600; }
-.panel__count-default { font-weight: 600; color: var(--faint); }
 /* 折叠指示箭头：仅移动端显示 */
 .panel__caret { display: none; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex-shrink: 0; }
 .panel__body { display: flex; flex-direction: column; min-height: 0; }
@@ -2851,7 +2852,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .proposal__stop:active:not(:disabled) { transform: scale(0.98); }
 .proposal__eyebrow { display: block; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .07em; color: var(--blue-deep); }
 .proposal__title { margin: 0; font-size: calc(18px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
-.proposal__generating-note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44ch; }
+.proposal__generating-note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
 .proposal__rows { display: grid; gap: 10px; width: 100%; }
 .proposal__row {
   display: grid; gap: 4px;
@@ -3053,7 +3054,6 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      而它承载的只是一个次要计数。改成柔和的蓝底蓝字，并加一圈 surface 描边（用
      box-shadow 而非 border，不占布局尺寸），让角标与药丸之间有一道干净的呼吸缝。 */
   .panel__count-k { display: none; }
-  .panel__count-default { display: none; }
   /* 「已了解 3/7 ▸」（2026-11-05 极简进度条 / 2026-12-05 C 端文案）：
      窄屏只留「已了解」三字（桌面是「已了解的情况」）；
      三字与阶段导航共享一行，仍留得下计数。 */

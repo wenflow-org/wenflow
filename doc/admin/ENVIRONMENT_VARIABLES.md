@@ -39,6 +39,9 @@
 | `TEACHING_PRECHECK_MODE` | 课堂前检模式：`shadow`（默认，只判定 + 记遥测）/ `on`（注入 controls.precheck）/ `off` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_DECISION` | 旧开关：`1` = on / `0` = off（未设 MODE 时生效） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_PREFILTER_DISABLED` | 课堂前检跳过代码预过滤 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_PREFILTER` | 课堂前检预筛：`always`（默认，每轮都判）/ `hints`（旧白名单，实测漏掉 84.7% 学员发言） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MAX_ATTEMPTS` | 单轮判定尝试次数（默认 shadow 2 / on 1）；提高会增加决策模型调用量 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | 重试退避基数（默认 600ms，按尝试次数线性放大） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION` | 论证判别改用决策模型 | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `RESPONSE_TRIAGE_DECISION` | 响应分诊改用决策模型 | backend/src/services/learning/response-triage.ts |
 | `LOG_TRIAGE_DECISION_MODEL` / `LOG_TRIAGE_DISABLED` | 日志归因指定模型 / 整体停用 | backend/src/services/admin/log-triage.service.ts |
@@ -95,6 +98,9 @@
 | `TEACHING_FIGURE_SPEC_DISABLED` | backend/src/skills/teaching-turn/figure-normalizer.ts |
 | `TEACHING_MESSAGES_MAX_PER_HOUR` | backend/src/routes/ai-teaching.routes.helpers.ts |
 | `TEACHING_PRECHECK_DECISION` ⚠ | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MAX_ATTEMPTS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_PREFILTER` ⚠ | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_SCHEMA_HYPOTHESIS_TIMEOUT_MS` | backend/src/services/ai-teaching/teaching-schema-hypothesis.ts |
 | `TEACHING_TEMPORAL_LONG_GAP_DAYS` | backend/src/services/ai-teaching/TeachingContextBuilder.ts |
 | `TEACHING_VISUAL_ENABLED` | backend/src/scripts/vision-context-acceptance.ts<br>backend/src/services/ai-teaching/teaching-visual.service.ts |

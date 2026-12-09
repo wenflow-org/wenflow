@@ -98,7 +98,7 @@
           <!-- 课堂未正常完成（未完结、无总结产物）：「重试」只会重拉同一份空态、拉不出
                新产物（实测仅重发一次 detail 请求）。明说事实并给退路，不再让用户在
                同一空态里反复点重试（2026-11-05 UX 审计） -->
-          <p v-if="incompleteSession">无评估产物可重试，对话记录和已保存进度均可继续查看。</p>
+          <p v-if="incompleteSession">对话记录和已保存进度均可继续查看。</p>
           <p v-else>不影响你保存进度、完成任务或查看本次对话。</p>
           <!-- 降级 ≠ 终点（2026-10-12）：重试守卫与管理端同源（完结+退化+冷却），后台执行立即返回，
                前端按 regeneratedAt 变化轮询收结果，不挂长请求 -->
@@ -172,7 +172,6 @@
         <section v-if="missedCheckpoints.length || reviewScheduleItems.length" class="evaluation-mistakes-card">
           <div class="evaluation-mistakes-card__head">
             <div>
-              <p class="evaluation-mistakes-card__kicker">巩固闭环</p>
               <h2>本节错题与巩固</h2>
             </div>
           </div>
@@ -422,7 +421,7 @@ const wrapup = computed<WrapupArtifact>(() => {
     summary: {
       topicSummary: '本次会话未正常结束，没有生成学习总结。',
       knowledgeSummary: '未生成知识点评估。',
-      practiceAdvice: '完成一次完整的课堂学习后，这里会给出下一步建议。',
+      practiceAdvice: '完成一次完整的课堂学习后即可查看练习建议。',
       learningEvaluation: '未生成学习评价。',
       knowledgeItems: [],
       keyTakeaways: [],
@@ -837,7 +836,7 @@ const shouldContinuePolling = (detail: SessionDetail | null) => {
     }
     stopPolling();
     finalizationRetrying.value = false;
-    error.value = '课堂结算暂未完成（已自动重试多次）。稍后重新进入仍可查看结果。';
+    error.value = '课堂结算暂未完成，稍后重新进入仍可查看结果。';
     return false;
   }
   finalizationRetrying.value = false;
@@ -2697,12 +2696,6 @@ onUnmounted(() => {
   border-radius: var(--mk-radius-xl, 16px);
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
   background: var(--surface);
-}
-.evaluation-mistakes-card__kicker {
-  margin: 0 0 2px;
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--amber, #b45309);
 }
 .evaluation-mistakes-card__head h2 {
   margin: 0 0 12px;

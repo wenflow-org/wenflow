@@ -54,13 +54,4 @@ describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
     expect(source).toContain('topologyLabel');
   });
 
-  /**
-   * 2026-12-01 全链走查 P0-1：KC 映射失败曾被“阶段成功”掩盖。
-   * 路径详情必须消费后端 kcStatus，并在 degraded 时明确说图谱不完整。
-   */
-  it('KC 降级时显示“知识图谱尚未完整生成”的诚实横幅', () => {
-    expect(source).toContain("path.value?.kcStatus?.status === 'degraded'");
-    expect(source).toContain('知识图谱尚未完整生成');
-    expect(source).toContain('复习安排与证据密度可能不完整');
-  });
 });

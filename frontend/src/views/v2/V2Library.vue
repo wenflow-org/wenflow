@@ -73,7 +73,7 @@
         v-else-if="loadError"
         tone="error"
         title="资料库加载失败"
-        description="网络或服务暂时不可用，你的资料没有丢失。稍后重试即可。"
+        description="网络或服务暂时不可用。"
         action-text="重试"
         @action="load"
       />
@@ -164,7 +164,7 @@
                `## 第一章` 和 `*第一条*` 原样裸露、几千字挤成一坨。现在先清洗爬虫头、
               再按 markdown 渲染，行高 1.75，条文各自成段。 -->
           <div v-else class="lib-preview__text" v-html="previewHtml"></div>
-          <p v-if="preview.truncated" class="lib-preview__note">仅预览前 60000 字，学习时会读取完整正文。</p>
+          <p v-if="preview.truncated" class="lib-preview__note">仅预览前 60000 字。</p>
         </div>
       </section>
     </div>

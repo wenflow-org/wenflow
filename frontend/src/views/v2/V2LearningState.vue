@@ -54,14 +54,16 @@
                     <!-- 内部算法式（「整体状态＝学习负荷 − 疲劳」）不再直出（2026-11-06 审计 §7.1）：
                          用户不需要知道状态是怎么算出来的，只需要知道落在哪一档 -->
                     <li><b class="dot dot--green"></b>整体状态：疲劳÷负荷 ≤0.85 精力充沛 · 0.85–1.15 最优训练区 · ≥1.15 需要减量</li>
-                    <li><b class="dot dot--blue"></b>四项为最近一次状态读数，曲线按日展开</li>
-                    <li><b class="dot dot--blue"></b>数据积累期显示「积累中」，暂不定档</li>
+                    <!-- 色点只是「颜色→哪条线」的索引（2026-12-09）：下面两条讲的是读数口径，
+                         与折线颜色无关，原先也挂着蓝点，等于说「这两条是学习负荷线」。
+                         去掉色点（.legend--plain 只缩进对齐），口径本身原样保留。 -->
+                    <li class="legend__plain">四项为最近一次状态读数</li>
+                    <li class="legend__plain">数据积累期显示「积累中」，暂不定档</li>
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正：
                          KTL 已改 0–100 展示刻度，旧文「负荷 0–10」是内部刻度遗留，与同屏 25.29 打架）。
                          同屏并排的相对量与 0–100 分量分别标单位；图例只提示「看趋势、不横向比」，
                          不再让用户拿 <20 的整体状态图例去套 10 分的疲劳。 -->
                     <li><b class="dot dot--purple"></b>各指标量纲不同（状态 −100~+100，压力/负荷/疲劳 0–100），看各自趋势即可</li>
-                    <li><b class="dot dot--amber"></b>保持规律学习让学习负荷平稳积累。疲劳偏高时安排休息，避免长期处于低状态区</li>
                   </ul>
                 </details>
                 <!-- 「近 N 天」实画跨度小字已删（2026-11-06 走查）：右侧就是 [近7天|近30天] 切换器，
@@ -228,7 +230,7 @@
               </div>
               <!-- 500 条上限的口径说明（2026-09-27）：凑满上限说明大概率被截断，
                    早段日子没有背景柱不是故障，先说清楚 -->
-              <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录，更早的日子未计入。</p>
+              <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录。</p>
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
               <p class="ff-barhint">柱＝当日学习时长</p>
@@ -252,7 +254,7 @@
             <!-- 加载失败常显（收起也不许吞掉错误，P1 口径）：guidance 失败可见提示、可原地重试，
                  不再冒充"没有数据" -->
             <div v-if="guidanceLoadFailed" class="chart__empty" role="alert">
-              AI 建议暂时取不到（生成较慢或失败）。
+              AI 建议暂时取不到。
               <button type="button" class="guide-retry" :disabled="guidanceLoading" @click="loadGuidance">
                 {{ guidanceLoading ? '重试中…' : '重试' }}
               </button>
@@ -629,14 +631,14 @@ function stateBandOf(ktl?: number | null, lf?: number | null, mature?: boolean):
     return {
       key: 'pending', tone: 'blue', color: 'var(--blue-deep)', kpiNote: '暂不定档',
       zone: { cls: 'optimal', label: '积累中' },
-      verdict: '学习负荷还在积累，整体状态暂不评定分数。疲劳不高时按既定节奏学习即可。'
+      verdict: '学习负荷还在积累，按既定节奏学习即可。'
     };
   }
   if (acwr >= LOAD_ACWR.high) {
     return {
       key: 'overloaded', tone: 'red', color: 'var(--red-ink)', kpiNote: '疲劳过高',
       zone: { cls: 'risk', label: '疲劳过高' },
-      verdict: '疲劳已明显高于近期负荷基座：今天优先休息，或只做轻量复习，等疲劳降下来再加量。'
+      verdict: '疲劳已明显高于近期水平：今天优先休息，或只做轻量复习，等疲劳降下来再加量。'
     };
   }
   if (acwr >= LOAD_ACWR.medium) {
@@ -741,7 +743,7 @@ function toneOf(key: MetricKey, v: number, mature?: boolean, ktl?: number | null
 }
 
 const METRIC_TIPS: Record<MetricKey, string> = {
-  lsb: '整体状态＝学习负荷 − 疲劳；分档看疲劳÷负荷：≤0.85 精力充沛，0.85–1.15 最优训练区，≥1.15 需要减量',
+  lsb: '分档看疲劳÷负荷：≤0.85 精力充沛，0.85–1.15 最优训练区，≥1.15 需要减量',
   lss: '近期学习安排带来的压力，50 分及以下适中，75 分以上过高',
   ktl: '长期学习压力的累积，越高说明负荷越重，变化平缓',
   lf: '近期学习累积的疲劳，60 分及以下较低，85 分以上过高'
@@ -1703,7 +1705,9 @@ function keepSuggestion(targetCard?: DecisionCard | Event) {
     if (card.sessionId) {
       void aiTeachingAPI.recordAdvisoryResponse(card.sessionId, 'keep').catch(() => { /* 埋点失败静默 */ });
     }
-    advisoryDone.value = '已保持原计划，这条调整不会再出现在待确认里。';
+    /* 本地忽略这条待确认后，用户会去「学习调控」里核对它是否还在——不说清就会被读成
+       点击没生效。后果句保留（只压掉实现措辞），别退化成一句「已保持原计划」。 */
+    advisoryDone.value = '已保持原计划，这条调整不再出现在待确认里。';
     return;
   }
   advisoryDone.value = '好的，保持原计划，后续阶段不做改动。';
@@ -2234,11 +2238,12 @@ function loadGuidance() {
 .pref strong { font-size: calc(13px * var(--mk-fs-scale)); }
 .pref span { font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
 .legend li { display: flex; align-items: baseline; gap: 8px; font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.65; }
+/* 无色点的口径行（2026-12-09）：缩进对齐到色点行正文，不借用「蓝 = 学习负荷」的索引语义 */
+.legend__plain { padding-left: 17px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .dot--green { background: var(--wf-color-success); }
 .dot--blue { background: var(--blue); }
 .dot--purple { background: var(--accent); }
-.dot--amber { background: var(--amber); }
 
 @media (max-width: 1100px) {
   .state__main { padding: 16px 14px 32px; }
@@ -2275,7 +2280,7 @@ function loadGuidance() {
   background: color-mix(in srgb, var(--blue) 10%, transparent);
 }
 .chart__empty--first strong { font-size: calc(15px * var(--mk-fs-scale)); color: var(--ink); }
-.chart__empty--first p { max-width: 42ch; line-height: 1.7; }
+.chart__empty--first p { max-width: 42em; line-height: 1.7; }
 .chart__empty-cta {
   margin-top: 14px;
   display: inline-flex; align-items: center;

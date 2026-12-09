@@ -14,7 +14,7 @@
     <!-- 注册状态：暂不可用 -->
     <div v-else-if="status !== 'enabled'" class="state state--warn">
       <template v-if="status === 'temporaryUnavailable'">
-        <strong>核心学习服务正在恢复</strong>
+        <strong>注册服务正在恢复</strong>
         <p>暂时无法创建账号，稍后再试。</p>
       </template>
       <template v-else-if="status === 'disabled'">

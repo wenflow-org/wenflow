@@ -96,7 +96,7 @@ describe('课堂旧资料正文：限高滚动而非文字墙', () => {
     w.unmount();
   });
 
-  it('气泡内长材料默认折叠；展开后进入限高滚动容器并给提示', async () => {
+  it('气泡内长材料默认折叠；展开后进入限高滚动容器', async () => {
     const w = mount(V2LearningPage, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
     await flushPromises();
@@ -109,7 +109,6 @@ describe('课堂旧资料正文：限高滚动而非文字墙', () => {
     expect(scroll.attributes('role')).toBe('region');
     expect(scroll.attributes('tabindex')).toBe('0');
     expect(scroll.find('.msg__material-body').text()).toBe(LONG_MATERIAL);
-    expect(w.find('.msg__material-scrollhint').text()).toContain('可在框内滚动阅读');
     w.unmount();
   });
 

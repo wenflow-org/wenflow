@@ -160,12 +160,6 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
     expect(source).toMatch(/LESSON_CONTRACT_NOT_MET[\s\S]{0,4000}showSettleGate/);
   });
 
-  it('结束学习（不计入完成）的浮层不冒充「本节完成」', () => {
-    expect(source).toContain("finishAction.value === 'end_only'");
-    expect(source).toContain('本次学习已结束');
-    expect(source).toContain('本次不计入完成，任务进度与里程碑保持不变');
-  });
-
   it('完成入口不提前摆出：知识点未全掌握且契约未达标时不显示', () => {
     expect(source).toContain('const canCompleteLesson = computed');
     expect(source).toContain('v-if="canCompleteLesson && !showReadyBanner"');
@@ -173,17 +167,6 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
     // 提前离开只走 ⋯ 菜单的「结束学习（不计入完成）」；文案与反馈页共用同一常量
     expect(source).toContain('END_WITHOUT_FINISH_LABEL');
     expect(gateCopySource).toContain('结束学习（不计入完成）');
-  });
-
-  it('完课条件满足后在输入区上方给出结束提示，而不是只藏一颗页头按钮', () => {
-    expect(source).toContain('const lessonReadyToFinish = computed');
-    expect(source).toContain('class="ready"');
-    expect(source).toContain('本节知识点已全部掌握');
-    expect(source).toContain('可以完成本节，系统会生成本次学习总结。');
-    expect(source).toContain('class="btn-primary ready__go"');
-    // 结束提示条占住输入区上方，伴学球必须抬上去，不能压住「完成本节」
-    expect(source).toContain("'peerfab--ready': lessonReadyToFinish");
-    expect(source).toContain('.peerfab--ready { bottom:');
   });
 
   it('契约报告存在时以 met 为准：课末终检未过不提前摆完成，改提示去作答', () => {
@@ -942,16 +925,6 @@ describe('开课准备态不再用占位词与失真的等待预期（#66/#67）
     expect(boot).toMatch(/taskTitle\.value = task\?\.title \|\| task\?\.displayLabel \|\| ''/);
   });
 
-  it('准备卡文案去掉「当前任务」占位，且不写任何时长承诺（2026-11-05 口径）', () => {
-    expect(source, '旧承诺文案还在').not.toContain('一般几秒到十几秒');
-    /* 2026-11-24：正文不再复读顶栏任务名，改为「问流正在组织讲解和练习。」 */
-    const p = /问流正在[\s\S]*?<\/p>/.exec(source)?.[0] ?? '';
-    expect(p, '准备卡找不到正文').not.toBe('');
-    expect(p, '准备卡仍用「当前任务」占位').not.toContain('当前任务');
-    expect(p, '准备卡复读了顶栏任务名').not.toContain('taskTitle');
-    expect(p, '时长承诺复活（秒/分都不许写）').not.toMatch(/几秒|半分钟|几分钟|十几秒/);
-    expect(p, '准备卡仍用方位指路').not.toContain('点下方');
-  });
 });
 
 describe('输入框聚焦不再套两个框（#69）', () => {

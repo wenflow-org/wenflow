@@ -10,7 +10,7 @@
           <h1>先说清你想解决的事，<br />再开始学习。</h1>
           <!-- 2026-11-04 去「帮你」代劳预设，改陈述动作 -->
           <p>
-            不用整理成完美目标。说清你想解决的事，问流理出方向、生成路径——学习台直接给出今天能动手的一步。没有预置课程和题库，路径和课都按你的问题现场生成。
+            不用整理成完美目标。问流理出方向、生成路径，学习台直接给出今天能动手的一步。没有预置课程和题库，路径和课都按你的问题现场生成。
           </p>
           <div class="hn-hero__cta">
             <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg">{{ primaryLabel }}</router-link>
@@ -101,7 +101,7 @@
       <section class="hn-desk hn-shell">
         <div class="hn-desk__copy" v-reveal>
           <h2>边学边管住节奏与复习。</h2>
-          <p>学完之后，掌握会写回路径。薄弱点下节课<span class="hn-keep">接着练</span>，复习按遗忘曲线排。学习负荷和学习疲劳<span class="hn-keep">一起看</span>，状态低就把节奏放慢。</p>
+          <p>学完之后，薄弱点下节课<span class="hn-keep">接着练</span>，复习按遗忘曲线排。学习负荷和学习疲劳<span class="hn-keep">一起看</span>，状态低就把节奏放慢。</p>
           <ul>
             <li><strong>学习负荷</strong>这周一共学了多少</li>
             <li><strong>学习疲劳</strong>现在还能不能继续</li>
@@ -173,7 +173,7 @@ const steps = [
   { t: '澄清目标', d: '从最近卡住的事开始。\n把范围收到今天能动手。', where: '目标规划' },
   { t: '生成路径', d: '先得到阶段与任务。\n之后按学习情况重排。', where: '学习路径' },
   { t: '回合学习', d: '讲、问、检查，白板随讲解更新\n答偏了当场指出。', where: '学习台' },
-  { t: '复习与状态', d: '掌握会写回路径。\n薄弱点接着练，状态低就放缓。', where: '学习状态' }
+  { t: '复习与状态', d: '薄弱点按遗忘曲线回头练。\n状态低就放缓节奏。', where: '学习状态' }
 ]
 
 const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
@@ -393,7 +393,10 @@ main {
 }
 .hn-hero__copy > p {
   margin: 0;
-  max-width: 36ch;
+  /* 36ch → 36em：2026-12-09 多分辨率走查实测，36ch 在 1440 视口下算出 373.8px，
+     只放得下 21 个汉字，而父容器有 716px——右侧空 342px 却把文字折成 4 行。
+     ch 量的是数字「0」宽度（17.71px 字号下 10.38px），中文正文是它的 1.71 倍。 */
+  max-width: 36em;
   font-size: calc(17px * var(--mk-fs-scale));
   line-height: 1.75;
   color: var(--muted);
@@ -945,7 +948,8 @@ main {
   font-size: var(--mk-fs-emphasis);
   line-height: 1.75;
   color: var(--muted);
-  max-width: 38ch;
+  /* 38ch → 38em（ch 在中文下只有汉字的 0.58 倍，原值实际只放 22 字） */
+  max-width: 38em;
 }
 .hn-desk__copy ul {
   list-style: none;
@@ -1032,7 +1036,8 @@ main {
   font-size: clamp(26px, 3.6vw, 44px);
   letter-spacing: -0.035em;
   line-height: 1.12;
-  max-width: 18ch;
+  /* 18ch → 18em（ch 在中文下只有汉字的 0.58 倍，原值实际只放 11 字） */
+  max-width: 18em;
   text-wrap: balance;
   color: var(--on-navy);
 }
@@ -1220,7 +1225,7 @@ main {
   }
   .hn-hero__copy > p {
     font-size: calc(22px * var(--mk-fs-scale));
-    max-width: 34ch;
+    max-width: 34em;
   }
   .hn-pill {
     padding: 8px 14px;
@@ -1283,7 +1288,7 @@ main {
   }
   /* .hn-desk__copy > p 继承基础档 --mk-fs-emphasis（17.25），仅保留行长约束 */
   .hn-desk__copy > p {
-    max-width: 34ch;
+    max-width: 20em;
   }
   .hn-desk__copy ul {
     gap: 18px;
