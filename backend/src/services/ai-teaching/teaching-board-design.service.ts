@@ -32,11 +32,18 @@ const LESSON_BOARD_DESIGNER_SYSTEM = BOARD_DESIGNER_PROMPT
   ? `${BOARD_DESIGNER_PROMPT}\n\n${BOARD_LESSON_KIND_GUIDE}`
   : '';
 /**
- * teaching-board-design 是 teaching-turn 的视觉翻译器，跑在同一档对话模型上。
- * 不配置时路由会落到平台默认模型（当前是 deepseek-v4.1-flash-JUDGE，评测专用、无可用渠道），
- * 绘图调用会 503；这里显式钉回教学对话模型，保持两段调用同一视觉/语言水平。
+ * teaching-board-design 是 teaching-turn 的视觉翻译器，要和它跑在同一档对话模型上。
+ *
+ * 2026-12-10 起改为**跟随平台默认**，不再硬钉具体模型：
+ * 此前这里写死 `deepseek-v4.1-flash`，理由是「不配置时路由会落到平台默认的
+ * deepseek-v4.1-flash-JUDGE（评测专用、无可用渠道）会 503」——那个理由随平台默认模型
+ * 换成正式的对话模型后已不成立。硬钉的真实后果是：管理端把平台模型换成 muse-ember-1.1 后，
+ * 这个技能仍静默跑 deepseek，UI 显示与实际调用不一致（换模型走查时才发现）。
+ *
+ * 保留 `BOARD_DESIGNER_MODEL` 环境变量作为应急出口（某个模型画板图不稳定时可单独钉回），
+ * 未设置时返回 undefined → 交给路由按 skill_model_configs → 平台默认解析，与其他技能同一套。
  */
-const BOARD_DESIGNER_MODEL = process.env.BOARD_DESIGNER_MODEL || 'deepseek-v4.1-flash';
+const BOARD_DESIGNER_MODEL = process.env.BOARD_DESIGNER_MODEL?.trim() || undefined;
 
 export interface BoardDesignRequest {
   task: { title: string; description: string; taskType: string; material?: string | null };
