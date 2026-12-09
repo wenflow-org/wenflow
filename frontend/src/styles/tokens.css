@@ -158,6 +158,7 @@
   --wf-border-light: var(--wf-neutral-150);
   --wf-border-dark: var(--wf-neutral-400);
   --wf-border-focus: var(--wf-color-primary);
+  --wf-card-border-soft: color-mix(in srgb, var(--wf-border-default) 50%, transparent);
 
   /* ---- 焦点环（全站唯一一圈） ---- */
   --wf-focus-ring: color-mix(in srgb, var(--wf-color-primary) 20%, transparent);
@@ -391,42 +392,43 @@
   --wf-color-danger-light: #f7b8b9;
   --wf-color-danger-dark: #ef7578;
 
-  /* ---- 中性阶（暗色：炭灰阶梯，反转 50/100/900/950） ---- */
-  --wf-neutral-50: #202124;
-  --wf-neutral-100: #141415;
-  --wf-neutral-150: #1b1c1f;
-  --wf-neutral-200: #36373c;
-  --wf-neutral-300: #3e3f42;
-  --wf-neutral-400: #4a4c4f;
-  --wf-neutral-500: #7a7e85;
-  --wf-neutral-600: #afb1b6;
-  --wf-neutral-700: #bfc1c4;
-  --wf-neutral-800: #dddddf;
-  --wf-neutral-900: #efeff0;
+  /* ---- 中性阶（暗色：通透深炭冷灰，拉开底色/表面/边框台阶） ---- */
+  --wf-neutral-50: #161b22;
+  --wf-neutral-100: #0d1117;
+  --wf-neutral-150: #121720;
+  --wf-neutral-200: #303846;
+  --wf-neutral-300: #394354;
+  --wf-neutral-400: #49566b;
+  --wf-neutral-500: #8795a8;
+  --wf-neutral-600: #b4c0d0;
+  --wf-neutral-700: #cbd5e1;
+  --wf-neutral-800: #e2e8f0;
+  --wf-neutral-900: #f0f4f8;
   --wf-neutral-950: #ffffff;
 
   /* ---- 语义角色（暗色档） ---- */
-  --wf-bg-body: #141415;
-  --wf-bg-surface: #202124;
-  --wf-bg-elevated: #25262a;
-  --wf-bg-subtle: #1b1c1f;
-  --wf-bg-muted: #2a2b2d;
-  --wf-bg-hover: #2a2b2d;
-  --wf-bg-active: #36373c;
+  --wf-bg-body: #0d1117;
+  --wf-bg-surface: #161b22;
+  --wf-bg-elevated: #1d2430;
+  --wf-bg-subtle: #121720;
+  --wf-bg-muted: #212834;
+  --wf-bg-hover: #212834;
+  --wf-bg-active: #2a3342;
 
-  --wf-text-primary: #efeff0;
-  --wf-text-secondary: #bfc1c4;
-  --wf-text-muted: #afb1b6;
-  --wf-text-disabled: #7a7e85;
-  --wf-text-inverse: #141415;
+  --wf-text-primary: #f0f4f8;
+  --wf-text-secondary: #cbd5e1;
+  --wf-text-muted: #b4c0d0;
+  --wf-text-disabled: #8795a8;
+  --wf-text-inverse: #0d1117;
   /* 2026-11-05 用户终裁「主按钮蓝底白字」：随 --wf-color-primary 收深至 #2f6ae0，
      白字 4.9:1 达 AA（原 #10131a 暗字 pairing 已废，见上方品牌交互色注释） */
   --wf-text-on-primary: #ffffff;
 
-  --wf-border-default: #36373c;
-  --wf-border-light: #2a2b2d;
-  --wf-border-dark: #4a4c4f;
+  --wf-border-default: #303846;
+  --wf-border-light: #232a36;
+  --wf-border-dark: #49566b;
   --wf-border-focus: #8db3fa;
+  --wf-card-border-soft: var(--wf-border-default);
 
   --wf-focus-ring: color-mix(in srgb, var(--wf-color-primary) 32%, transparent);
 

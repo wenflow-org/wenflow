@@ -108,11 +108,6 @@ vi.mock('../live', async () => {
   };
 });
 
-vi.mock('../traceCost', () => ({
-  loadModelPrices: vi.fn(async () => null),
-  estimateTraceCostUsd: vi.fn(() => ({ usd: null, priced: 0, unpriced: 0, pricedModels: [], unpricedModels: [] }))
-}));
-
 vi.mock('../store', async () => {
   const { ref, reactive } = await import('vue');
   return {

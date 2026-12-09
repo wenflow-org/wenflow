@@ -15,6 +15,10 @@
     "env:setup": "node scripts/setup-env.mjs",
     "env:edit": "node scripts/setup-env.mjs --edit",
     "doctor": "node scripts/doctor.mjs",
+    "vl:e2e": "npm --prefix backend run vl:e2e --",
+    "vl:batch-path": "node scripts/vl-batch-path.mjs",
+    "vl:preset-run": "node scripts/vl-preset-run.mjs",
+    "vl:preset-stories": "node scripts/vl-preset-stories.mjs",
     "secrets:audit": "npm --prefix backend run secrets:audit",
     "secrets:migrate": "npm --prefix backend run secrets:migrate",
     "prisma:migrate:verify-clean": "npm --prefix backend run prisma:migrate:verify-clean",
@@ -53,7 +57,8 @@
     "design:check": "npm --prefix frontend run design:check",
     "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
     "restart:backend": "node backend/restart.mjs",
-    "dev:backend:watch": "node backend/restart.mjs --watch"
+    "dev:backend:watch": "node backend/restart.mjs --watch",
+    "vl:report": "node scripts/vl-report.mjs"
   },
   "keywords": [
     "wenflow",

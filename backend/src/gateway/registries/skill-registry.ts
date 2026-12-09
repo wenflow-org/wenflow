@@ -224,7 +224,7 @@ export class SkillRegistry {
    * （stage-designer、kc-mapper、virtual-learner-* 等 28 行），管理端 Skill 目录
    * 因此显示 ~60 个，而代码实际只注册 35 个。DB 行是历史快照，不能当"存在"的判据：
    * **只有本次进程真正 import 过、带 handler 的 Skill 才算存在**，DB 只用于回填统计。
-   * 无 handler 的残留行跳过并汇总成一条告警，交给 cleanup-orphan-skill-registrations 清理。
+   * 无 handler 的残留行跳过并汇总成一条告警，交给 skills-maintenance --mode=orphans 清理。
    */
   async loadFromDatabase(): Promise<void> {
     const records = await this.prisma.skill_registrations.findMany();
@@ -246,7 +246,7 @@ export class SkillRegistry {
       console.warn(
         `[skill-registry] 跳过 ${orphans.length} 条无代码实现的僵尸注册（DB 残留，不参与运行）：`
         + `${orphans.sort().join(', ')}`
-        + '；清理见 backend/src/scripts/cleanup-orphan-skill-registrations.ts'
+        + '；清理见 backend/src/scripts/skills-maintenance.ts --mode=orphans'
       );
     }
   }

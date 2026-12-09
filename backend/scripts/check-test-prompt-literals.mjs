@@ -12,7 +12,8 @@
  *
  * 用法：
  *   node scripts/check-test-prompt-literals.mjs
- *   node scripts/check-test-prompt-literals.mjs --update
+ *   node scripts/check-test-prompt-literals.mjs --update            # 只许收缩
+ *   node scripts/check-test-prompt-literals.mjs --update --force    # 显式放宽棘轮
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,11 +31,14 @@ const MIN_CJK = 10;
 const CJK = /[\u4e00-\u9fff]/;
 const ASSERT_LITERAL = /(?:toContain|toBe|toEqual|toMatch)\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g;
 
+/** 备份目录按 .gitignore 的同名规则排除：里面的历史提示词不是当前生效语料。 */
+const SKIP_DIRS = new Set(['node_modules', 'coverage', 'backups']);
+
 function* walk(dir, predicate) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'coverage') continue;
+      if (SKIP_DIRS.has(entry.name)) continue;
       yield* walk(full, predicate);
     } else if (predicate(full)) {
       yield full;
@@ -96,6 +100,23 @@ if (update) {
   const entries = violations
     .filter((entry) => (seen.has(entry.key) ? false : (seen.add(entry.key), true)))
     .map(({ key, file, literal }) => ({ key, file, literal }));
+  // 棘轮：--update 只能收缩，不能把新违规洗白。
+  // 2026-12-08 审计：旧实现无条件用当前扫描结果重写基线，跑一次 --update 即可让
+  // 新增的「锁提示词文案」断言变成合法存量，diff 里只看得到数字变大。
+  const previous = new Set((readBaseline().entries || []).map((entry) => entry.key));
+  const force = process.argv.includes('--force');
+  const grown = entries.filter((entry) => !previous.has(entry.key));
+  if (grown.length > 0 && !force) {
+    console.error(`[test-prompt-literals] 基线棘轮只降不升：本次 --update 会新增 ${grown.length} 条，已拒绝写盘。`);
+    for (const entry of grown.slice(0, 20)) {
+      console.error(`  ${entry.file} ${JSON.stringify(String(entry.literal).slice(0, 60))}`);
+    }
+    console.error('先改这些断言（断言状态机字段而非提示词原文）；确需保留请显式加 --force。');
+    process.exit(1);
+  }
+  if (grown.length > 0) {
+    console.warn(`[test-prompt-literals] ⚠ --force：基线将上调 ${grown.length} 条（棘轮被显式放宽）`);
+  }
   fs.writeFileSync(BASELINE, JSON.stringify({ version: 1, entries }, null, 2) + '\n');
   console.log(`[test-prompt-literals] baseline 已更新：${entries.length} 条`);
   process.exit(0);

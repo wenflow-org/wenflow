@@ -26,17 +26,17 @@
               <span>目标规划</span>
               <span class="hn-chip">澄清问题</span>
             </div>
-            <div class="hn-bubble hn-bubble--user" :class="{ 'hn-demo--off': phase < 1 }">孩子不愿写作业，一催就吵，想搞清楚原因</div>
+            <div class="hn-bubble hn-bubble--user" :class="{ 'hn-demo--off': phase < 1 }">翻开上市公司财报就懵，想系统看懂企业真实盈利质量</div>
             <div class="hn-bubble hn-bubble--ai" :class="{ 'hn-demo--off': phase < 2 }">
               <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="" />
               <div>
                 <!-- 回复常驻布局，只把可见性交给相位：打字态若换成矮一截的 dots，
                      卡片会从 317 长到 378，首屏下面的 band 整段下移（2026-11-26 用户反馈）。 -->
                 <div v-if="phase < 3" class="hn-typing__dots" aria-label="正在输入"><i /><i /><i /></div>
-                <p :class="{ 'hn-demo--hidden': phase < 3 }">先不急着管。他磨蹭的那半小时，具体在做什么？</p>
+                <p :class="{ 'hn-demo--hidden': phase < 3 }">先不急着背指标。你现在卡在哪一步？</p>
                 <div class="hn-tags" :class="{ 'hn-demo--hidden': phase < 3 }">
-                  <span class="hn-tag" :class="{ 'hn-tag--on': phase >= 4 }">卡在第一题</span>
-                  <span class="hn-tag">一催就顶嘴</span>
+                  <span class="hn-tag" :class="{ 'hn-tag--on': phase >= 4 }">分不清三张表勾稽</span>
+                  <span class="hn-tag">看不出利润水分</span>
                 </div>
               </div>
             </div>
@@ -51,8 +51,8 @@
               <span>学习台</span>
               <span class="hn-chip hn-chip--green">今日行动</span>
             </div>
-            <p class="hn-stage__from">来自「孩子不愿写作业」</p>
-            <h3>把「就是懒」拆成能看到的信号</h3>
+            <p class="hn-stage__from">来自「系统读懂公司财报」</p>
+            <h3>从利润表和现金流的反差看盈利质量</h3>
             <div class="hn-stage__meta">
               <span>阶段 1 / 3</span>
               <span>约 25 分钟</span>
@@ -494,7 +494,7 @@ main {
   /* 单卡聚焦（2026-11-30）：原来上下两张各自旋转的微缩卡，视觉上像两个独立浮层；
      现在收成一张完整的产品卡——外层承担圆角/边框/弥散阴影，内部两段用分隔线分区。 */
   background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   box-shadow: var(--wf-shadow-learn);
   padding: 12px;
@@ -520,7 +520,7 @@ main {
 /* 首屏之外的面板仍保持独立卡片语言（学习状态预览等） */
 .hn-panel {
   background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   padding: 18px;
   box-shadow: var(--wf-shadow-learn);

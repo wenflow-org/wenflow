@@ -27,9 +27,6 @@ export interface SkillModelConfig {
   reasoningEffort?: string | null;
   endpoint?: string | null;
   apiKey?: string | null;
-  /** 僵尸列：DB 列本身非空，但 getAll 里会显式置 undefined（不再回显），所以是可选的 */
-  temperature?: number;
-  maxTokens?: number;
   /** 参数覆盖 JSON 原文（{"temperature":..,"topP":..,"maxTokens":..}，null=未覆盖） */
   paramOverrides?: string | null;
   /** 兜底链 JSON 原文：2026-11-04 随降级功能下线不再读写，DB 列保留（不删列）。 */
@@ -54,8 +51,6 @@ class SkillModelConfigService {
       tier: 'chat',
       thinkingMode: 'default',
       reasoningEffort: 'default',
-      temperature: 0.7,
-      maxTokens: 2000,
       requestTimeoutMs: null,
       maxLogicalRetries: null,
       // 外挂能力组件默认就作为独立能力对象管理，不再落回继承态。
@@ -83,8 +78,6 @@ class SkillModelConfigService {
         reasoningEffort: defaultConfig.reasoningEffort,
         endpoint: defaultConfig.endpoint,
         apiKey: defaultConfig.apiKey,
-        temperature: defaultConfig.temperature,
-        maxTokens: defaultConfig.maxTokens,
         requestTimeoutMs: defaultConfig.requestTimeoutMs,
         maxLogicalRetries: defaultConfig.maxLogicalRetries,
         enabled: defaultConfig.enabled,
@@ -130,9 +123,6 @@ class SkillModelConfigService {
           lastCalledAt: skill.lastCalledAt || null,
           thinkingMode: persisted.thinkingMode || 'default',
           reasoningEffort: persisted.reasoningEffort || 'default',
-          // temperature/maxTokens 为僵尸列(写路径已剥离、运行时不读),不再回显以免误导
-          temperature: undefined,
-          maxTokens: undefined,
         };
       }));
 
@@ -181,7 +171,8 @@ class SkillModelConfigService {
 
   async upsert(skillId: string, config: Partial<SkillModelConfig>): Promise<SkillModelConfig> {
     try {
-      // Phase 2：禁止通过本表写入生成参数；保留列仅为 schema 兼容
+      // Phase 2：禁止通过本表写入生成参数；旧客户端的裸 temperature/maxTokens 仍在此剥除
+      // （2026-12-08 起 DB 列已删，剥除保留是为了不把未知字段传给 Prisma）。
       const {
         temperature: _dropTemperature,
         maxTokens: _dropMaxTokens,
@@ -199,8 +190,6 @@ class SkillModelConfigService {
         create: {
           id: uuidv4(),
           skillId,
-          temperature: 0.7,
-          maxTokens: 2000,
           ...data,
           updatedAt: new Date(),
         },

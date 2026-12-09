@@ -187,6 +187,42 @@ export interface StructuredPayloadParseResult {
  * 尝试修复不完整 JSON（缺右括号/尾逗号/末尾冒号/奇数引号）。
  * 修复仍是尽力而为，失败由调用方走下一级策略或判定解析失败。
  */
+/**
+ * 去掉 `}` / `]` 前的结构性尾逗号（`{"a":1,}` → `{"a":1}`）。
+ *
+ * 不能用 `/,\s*([}\]])/g` 直接替换：那会把**字符串内部**的 `,}` 也一起吃掉——
+ * 实测键名 `"yb'}+,}X?c"` 被改成 `"yb'}+}X?c"`，键名静默损坏（2026-12-08 属性测试抓到）。
+ * 这里按字符串状态逐个判断，只有结构位的逗号才删。
+ */
+function dropTrailingCommas(jsonStr: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < jsonStr.length; i += 1) {
+    const ch = jsonStr[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < jsonStr.length && /\s/.test(jsonStr[j])) j += 1;
+      const next = jsonStr[j];
+      if (next === '}' || next === ']') continue; // 结构性尾逗号：丢掉
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function fixIncompleteJson(jsonStr: string): string {
   let fixed = jsonStr.trim();
   const stack: Array<'{' | '['> = [];
@@ -227,7 +263,7 @@ function fixIncompleteJson(jsonStr: string): string {
     const opener = stack.pop();
     fixed += opener === '{' ? '}' : ']';
   }
-  fixed = fixed.replace(/,\s*([}\]])/g, '$1');
+  fixed = dropTrailingCommas(fixed);
   return fixed;
 }
 

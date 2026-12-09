@@ -7,7 +7,9 @@ import { analyzeW2 } from '../skills-readiness.service';
 
 /**
  * Agent Manifest 一致性诊断（GET /api/admin/manifest/diagnostics 的数据层）。
- * 由 routes/admin/platform.ts 下沉：注册表/模型配置/调用日志/目录/技能注册五向对账。
+ * 由 routes/admin/platform.ts 下沉：注册表/调用日志/目录/技能注册四向对账。
+ * （2026-12-08：模型配置这一路随 agent_model_configs 表一并删除——对应前端页面
+ *   与 ManifestDiagnosticsData 接口早在 871ea4cb2 就已下线，产物长期零消费。）
  */
 type OutputContractBucket = 'v1' | 'legacy' | 'mixed' | 'unknown';
 
@@ -69,21 +71,13 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
     'ai-service'
   ]);
 
-  const [registrations, modelConfigs, logGroups, catalog, agentCallOutputSamples, skillRegistrations] = await Promise.all([
+  const [registrations, logGroups, catalog, agentCallOutputSamples, skillRegistrations] = await Promise.all([
     systemPrisma.agent_registrations.findMany({
       orderBy: { id: 'asc' },
       select: {
         id: true,
         name: true,
         type: true,
-        updatedAt: true
-      }
-    }),
-    systemPrisma.agent_model_configs.findMany({
-      orderBy: { agentId: 'asc' },
-      select: {
-        agentId: true,
-        enabled: true,
         updatedAt: true
       }
     }),
@@ -110,7 +104,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
   const agentCallContractCounts = summarizeOutputContracts(agentCallOutputSamples);
 
   const registrationIds = registrations.map(item => item.id);
-  const modelConfigIds = modelConfigs.map(item => item.agentId);
   const calledAgentIds = logGroups.map(item => item.agentId);
   const catalogIds = Object.keys(catalog || {});
 
@@ -124,15 +117,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
   });
 
   const aliasRegistrations = registrationIds
-    .map(id => ({ id, canonicalId: getCanonicalAgentId(id) }))
-    .filter(item => item.id !== item.canonicalId && canonicalManifestIds.has(item.canonicalId));
-
-  const unknownModelConfigs = modelConfigIds.filter(id => {
-    const canonicalId = getCanonicalAgentId(id);
-    return !canonicalManifestIds.has(canonicalId);
-  });
-
-  const aliasModelConfigs = modelConfigIds
     .map(id => ({ id, canonicalId: getCanonicalAgentId(id) }))
     .filter(item => item.id !== item.canonicalId && canonicalManifestIds.has(item.canonicalId));
 
@@ -192,7 +176,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
     summary: {
       manifestTotal: canonicalManifestIds.size,
       registrationTotal: registrations.length,
-      modelConfigTotal: modelConfigs.length,
       calledAgentTotal: calledAgentIds.length,
       catalogTotal: catalogIds.length,
       outputContractSampleSize: agentCallContractCounts.sampleSize,
@@ -200,7 +183,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
       driftCount:
         missingRegistrations.length +
         unknownRegistrations.length +
-        unknownModelConfigs.length +
         unknownLogAgents.length +
         catalogOnly.length +
         missingSkillRegistrations.length +
@@ -213,8 +195,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
       missingRegistrations,
       unknownRegistrations,
       aliasRegistrations,
-      unknownModelConfigs,
-      aliasModelConfigs,
       unknownLogAgents,
       aliasLogAgents,
       catalogOnly,
@@ -227,7 +207,6 @@ export async function collectManifestDiagnostics(): Promise<unknown> {
     },
     samples: {
       registrations,
-      modelConfigs,
       calledAgents: logGroups
     }
   };

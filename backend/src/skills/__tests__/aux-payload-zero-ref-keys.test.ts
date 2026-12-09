@@ -26,7 +26,7 @@ describe('aux 载荷零引用键剔除', () => {
   it('profile-state-review 必须把 priorInsights 发给模型（设计文档 §4.4 第 5 条）', async () => {
     // 2026-11-08 复核：此前误判 priorInsights 为「零引用废内容」而删除，已撤回。
     // 它虽在提示词正文里零字面引用，但有活写入方（LearnerStateReviewService 每轮 refresh
-    // 调 getActiveInsights）与具名契约（doc/LEARNER_STATE_REVIEW_DESIGN.md §4.4 第 5 条：
+    // 调 getActiveInsights）与具名契约（doc/architecture/LEARNER_STATE_AND_EVALUATION.md：
     // 「输入里的 priorInsights：能延续/推翻就显式说明，不要重复造新条目」）。
     const priorInsights = [{ id: 'i1', claim: '上一轮结论', status: 'active', evidenceRefs: ['ev1'] }];
     await auxSkillHandlers['profile-state-review']({

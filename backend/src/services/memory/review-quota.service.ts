@@ -82,21 +82,19 @@ export function reviewDailyQuotaKey(userId: string, date: string): string {
 }
 
 /**
- * 读当日额度行，带**过渡兼容**：日界从 UTC 切到应用时区本地日（2026-09-22）后，
- * 切换当天新键可能还没有行、而旧 UTC 键存着当天已用额度——此时回退读旧键，
- * 避免"换口径当天额度被重置"。
+ * 读当日额度行。
+ *
+ * 历史：日界从 UTC 切到应用时区本地日（2026-09-22）时，曾加过「本地键缺失 → 回退读 UTC 键」
+ * 的过渡兼容。该兼容没有截止日，会永久生效：凌晨（CST 00:00–08:00）本地键已是今天、
+ * UTC 键仍是昨天，于是把昨天的 usedLoad/sessions 并入今天，甚至把 payload.date 留成昨天。
+ * 切换早已完成，这里只读应用时区本地键，不再回退。
  */
-async function readQuotaRowWithLegacyFallback(
+async function readQuotaRow(
   userId: string,
   date: string,
-  now: Date,
   deps: ReviewQuotaDeps,
 ): Promise<{ payload?: string } | null | undefined> {
-  const row = await deps.read(reviewDailyQuotaKey(userId, date));
-  if (row?.payload) return row;
-  const legacyDate = now.toISOString().slice(0, 10);
-  if (legacyDate === date) return row;
-  return deps.read(reviewDailyQuotaKey(userId, legacyDate));
+  return deps.read(reviewDailyQuotaKey(userId, date));
 }
 
 function emptyState(date: string, limitLoad: number): ReviewDailyState {
@@ -113,7 +111,7 @@ export async function getDailyState(
   const date = quotaDateKey(now);
   const limitLoad = options.limitLoad ?? resolveDailyLoadLimit();
   try {
-    const row = await readQuotaRowWithLegacyFallback(userId, date, now, deps);
+    const row = await readQuotaRow(userId, date, deps);
     if (!row?.payload) return emptyState(date, limitLoad);
     const parsed = JSON.parse(row.payload) as ReviewDailyQuotaPayload;
     const usedLoad = Number(parsed?.usedLoad) || 0;
@@ -146,7 +144,7 @@ export async function reserveDailyQuota(
   if (!input.keys.length || !(input.load > 0)) return getDailyState(userId, { now, deps, limitLoad });
 
   try {
-    const row = await readQuotaRowWithLegacyFallback(userId, date, now, deps);
+    const row = await readQuotaRow(userId, date, deps);
     const existing: ReviewDailyQuotaPayload = row?.payload
       ? JSON.parse(row.payload) as ReviewDailyQuotaPayload
       : {

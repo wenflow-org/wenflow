@@ -110,8 +110,8 @@ export async function seedSkillModelConfigsIfEmpty(
           model: entry.model || null,
           thinkingMode: entry.thinkingMode,
           reasoningEffort: 'default',
-          temperature: 0.7,
-          maxTokens: 2000,
+          // 2026-12-08：temperature / maxTokens 两列已从 schema 删除，这里再写会让整条
+          // seed 在 Prisma 校验阶段失败（被下方 catch 吞成 warn），新库因此一直播不进模型配置。
           createdAt: new Date(),
           updatedAt: new Date(),
         },

@@ -1,6 +1,6 @@
 # v4 核心文件：profile-concept-load（SKILL_PROTOCOL_V4 §2）
 # 单概念「认知负担」判定器（记忆层 · 温故配额用）。
-# 纪律（LEARNER_STATE_REVIEW_DESIGN §2.2）：LLM 只出**档位观测**，数值权重由代码公式给；
+# 纪律（doc/architecture/LEARNER_STATE_AND_EVALUATION.md §2.2）：LLM 只出**档位观测**，数值权重由代码公式给；
 # 机器可判的部分（标点/长度/引号）已由 normalizeConceptKey 等确定性规则吃掉，本 skill 只判
 # 规则判不准的语义面：这个点是不是"技能簇"、偏陈述还是偏程序、检索起来有多难。
 skillId: profile-concept-load

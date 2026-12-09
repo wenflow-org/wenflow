@@ -8,6 +8,7 @@
  * 别名成员可由 `platform_api_configs.chatModels/reasoningModels/lightModels` 覆盖。
  */
 import systemPrisma from '../config/system-database';
+import telemetryPrisma from '../config/telemetry-database';
 import {
   AVAILABLE_MODELS, MODEL_ALIASES, MODEL_MAP, getModelAliasMembers,
   getProviderCatalog, getLlmRegistryStatus, getModelDefaults, reloadLlmProvidersIfChanged,
@@ -254,14 +255,8 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     description: model.description
   }));
 
-  // 遗留表检测:agent_model_configs 已于 2026-10-08 摘出路由解析链（doc/MODEL_GATEWAY_DESIGN.md
-  // §422 决定），遗留行不再影响路由——只提示清理，不再说「优先级高于平台默认」。
-  try {
-    const agentOverrideCount = await systemPrisma.agent_model_configs.count({ where: { enabled: true } });
-    if (agentOverrideCount > 0) {
-      warnings.push(`${agentOverrideCount} 行 agent_model_configs 遗留数据（已不参与路由解析，可清理）。`);
-    }
-  } catch { /* 总览是诊断页:统计失败不阻塞其余信息 */ }
+  // agent_model_configs 遗留提示已于 2026-12-08 删除：该表已摘出解析链（2026-10-08），
+  // 现网恒 0 行，唯一"用途"是让这条告警和迁移脚本维护它自己。
 
   // 启用的 skill_model_configs 若显式钉了目录外模型，同样会 transport 失败（#177：同一陷阱
   // 此前已在 teaching-board-design 手工绕过一次）。未配模型（null/空）走「继承平台默认」，由上面的
@@ -299,17 +294,14 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
   const rateWindowMinutes = 60;
   let count429 = 0;
   try {
-    const callLogs = (systemPrisma as unknown as {
-      agent_call_logs?: { count: (args: unknown) => Promise<number> };
-    }).agent_call_logs;
-    count429 = callLogs
-      ? await callLogs.count({
-          where: {
-            calledAt: { gte: new Date(Date.now() - rateWindowMinutes * 60_000) },
-            statusCode: 429
-          }
-        })
-      : 0;
+    // agent_call_logs 属于主/遥测 schema，不在 System DB；旧实现从 systemPrisma 以
+    // `as unknown` 强转读取，delegate 恒 undefined → KPI 永远 0 且不触发告警。
+    count429 = await telemetryPrisma.agent_call_logs.count({
+      where: {
+        calledAt: { gte: new Date(Date.now() - rateWindowMinutes * 60_000) },
+        statusCode: 429
+      }
+    });
   } catch {
     warnings.push('近 1 小时 429 计数读取失败，当前显示 0，不代表没有限流。');
   }

@@ -8,7 +8,7 @@
 
 ### 1.1 四条基本原则
 
-1. **核心文件是源代码，prompt 是编译结果。** 业务逻辑的唯一真相源（SSOT）是每个 skill 一份的 `core.yaml`；运行时 prompt 由编译链在**内存**生成（2026-12-01 起不再落盘 `skill.<id>.md`），人工不直接编辑线上 prompt。
+1. **核心文件是源代码，prompt 是编译结果。** 业务逻辑的唯一真相源（SSOT）是每个 skill 一份的 `core.yaml`；运行时 prompt 由编译链在**内存**实时生成（不落盘），人工不直接编辑线上 prompt。
 2. **大模型是状态归约器（Reducer）。** 每次请求无状态：平台注入全量旧状态与新输入，模型计算当轮输出。模型不依赖历史消息维持状态；历史对话经 dialogue 池注入，仅用于语境理解。
 3. **控制面与数据面分离。** 控制面 = 核心文件（运营编辑业务要素）；数据面 = 材料池组装、状态机流转、解析校验、状态合并（平台代码）。两面之间只经编译链连接。
 4. **字段数据通过功能描述实现。** 字段表的功能描述列不是注释，是模型产出该字段内容的指令本身。
@@ -51,16 +51,13 @@ constraints: [string, ...]   # 必填，业务边界约束，可为空数组
 params:                      # 必填，执行参数
   temperature: number        #   必填
   maxTokens: integer         #   必填
-  failurePolicy: enum        #   必填，retry | propagate（fallback 已退役：纯重试 + 明确失败）
+  failurePolicy: enum        #   必填，retry | propagate（纯重试 + 明确失败）
 examples: [string, ...]      # 可选，编译参考用例，不进字段表
 outputMedia: enum            # 可选，json（默认）| markdown | text；决定 §4.3 注入条款分支
 deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5.4（仅 outputMedia=json 时生效）
 ```
 
-> **`params.maxTokens` 的运行时口径**：它是**下限请求**。`services/resolve-llm-call-params.ts` 解析出最终模型后，
-> 把 `maxTokens` 按该模型的输出上限做 clamp（低于上限时抬到上限、超过则压回）；代码侧输出地板为
-> `MIN_OUTPUT_TOKENS = 256`（低于地板的请求抬到 256）。唯一例外是"运行时显式覆盖"（`runtime-override`，调试 / 低耗时才可调小）。
-> 因此 core 文件里的 `maxTokens` 只表达"至少给这么多预算"，**实际有效上限由模型决定**。
+> **`params.maxTokens` 的运行时口径**（详规见 [MODEL_GATEWAY_DESIGN.md](MODEL_GATEWAY_DESIGN.md) §4.3）：采用**声明优先**。`services/resolve-llm-call-params.ts` 以 `prompts/core/*.yaml` 中的声明值为权威意图（当前所有 core 统一声明 `64000`，由 `pipeline-coherence` 测试锁定），仅在超过目标模型硬上限时向下 clamp（不自动抬到模型硬上限）；代码侧输出下限地板为 `MIN_OUTPUT_TOKENS = 256`。运行时可通过 `skill_model_configs.paramOverrides` 显式覆盖。
 
 ### 2.3 字段类型受控词表
 
@@ -104,7 +101,7 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 
 字段路由域（字段定义、agent 契约、路由矩阵）的**声明源**为 `prompts/orchestration/<stage>.yaml`（goal/path/teaching/profile/simulation 各一份，进 git，File-as-Truth）。本域属于 §1.1 原则 3 的**数据面**（运行时管线配置），与控制面（`prompts/core/*.yaml`，prompt 内容）经 bootstrap 编译链连接；编排文件**不修改 core.yaml 任何条款**，也不承载 prompt 文本。
 
-> 概念模型（Field / Skill / Agent 三层、路由四属性、输出信封）见 `AGENT_IO_DESIGN_V3.md`；本节是其声明源的规范性定义。
+> 字段路由域基于 Field / Skill / Agent 三层模型（由 Agent 持有下辖字段的 `render` / `handoff` / `internal` / `accumulate` 路由策略）；本节是其声明源的规范性定义。
 
 #### Schema（规范性定义）
 
@@ -322,7 +319,7 @@ type SkillResult = {
    - `__onFailure`：`'throw' | 'fallback'`，覆盖 core 声明的默认策略（仅用于必须保持既有抛出契约的调用点，如 path-planning 的 goal-analysis）。
 3. **失败策略执行语义**（handler 行为必须与 core `params.failurePolicy` 一致）：
    - `propagate`：失败抛错（经 executor 记录 failed span 后重抛），由调用方 try/catch 决定降级。
-   - `fallback`：**已退役**——core 无 fallback 值；存量数据带该值时 runAux 防御性按 propagate 处理并 warn，不产出降级产物。
+   - `fallback`（历史兼容）：core 不再声明该值；存量数据带该值时 runAux 防御性按 `propagate` 处理并 warn，不产出降级产物。
    - `retry`：由 callPrompt 的 retryStrategy 与逻辑重试预算承载，handler 不重复实现。
 4. **failurePolicy 双词表映射**（唯一合法映射）：core 词表 → manifest 词表为 `propagate → blocking`、`fallback → deterministic`、`retry → retry`；两边一一对应，lint/parity 检查已硬约束。新文件不得创造第四种取值。
 5. **平台层例外**：`semantic-freeze-judge` 是发布流水线的 Gate #3，由 `services/prompt-lab/semantic-freeze-judge.ts` 直调 `callPrompt`，不注册进 `skillHandlers`；这是唯一合法的业务外直调例外，新增例外须先修改本节。
@@ -366,7 +363,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 |---|---|
 | 核心文件 | `prompts/core/<skillId>.yaml`，业务逻辑 SSOT，唯一人工编辑入口 |
 | 编排文件 | `prompts/orchestration/<stage>.yaml`，字段路由域的声明源（§2.6，数据面配置） |
-| 编译结果 / Runtime Prompt | 编译链在内存生成的五块结构 prompt，模型唯一读取文本（2026-12-01 起无 md 产物文件） |
+| 编译结果 / Runtime Prompt | 编译链在内存生成的五块结构 prompt（不落盘），模型唯一读取文本 |
 | 材料池 | §3 定义的六类标准化输入 |
 | 字段表 | 核心文件 fields / 产物"输出字段"块，三要素：名称·类型·功能描述 |
 | 当轮字段 | `turn: true` 字段，当次消费即弃 |
@@ -410,22 +407,8 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 
 acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-selector：已注销 skill 身份，仅保留纯函数模块（`backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS`）。
 
-**退役登记**
+**退役机制**
 
-退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（从未注册、仅 manifest 残留）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「PURGED ⊆ ALL、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。新退役一个 skill，同步更新本表。
-
-| 退役的 skill | 承接 / 依据 |
-|---|---|
-| label-generator、state-assessment、confidence-handler | 生产零调用 / 事件无发射者 |
-| text-structure-analyzer、retrieval、web-extractor、image-analyzer、memory-search、smart-search | 无调用点 |
-| session-knowledge-distiller、dialogue-concept-extractor | 合并为 profile-lesson-enrich（同一事件消费者、输入高度重叠，单次调用产出全部字段） |
-| goal-profile-inference、learning-pattern-distiller、path-scene-framing、prompt-compiler、goal-analysis、basic-generator、generic-planner、basic-extractor、data-mapping、structured-output-parser | 随退役名单一并退场 |
-| concept-priority、path-adjustment-generator | 无 core.yaml、无 handler，仅 manifest 残留 |
-| session-evaluation-fallback | teaching-wrapup 缺 evaluation 时直接 `evaluation=null` + `unavailable`，不需要兜底 skill |
-| course-design | "周计划"模型被 path → milestone → path-task-design 取代 |
-| goal-alignment-checker | 被现役 path-reviewer（CIDDP 五维，含 Pertinence，且能触发重规划）完全覆盖 |
-| basic-evaluator | 无"评分/等级"产品面；其 prompt 设计可用于作业评分 / 等级 / 证书 |
-| generic-chat | 无专用 skill 时的通用文本兜底；正式业务均有专用 skill，唯一入口 `aiService.chat()` 无调用方 |
-| triage-judge（需求分流判官） | 判据评测未达标（60 例：弃权率 32%、once 召回≈0）；goal 链分流改为确定性 `triageGoalResponse`。入 `RESIDUE_ONLY_SKILLS`：handler 保留供 eval / replay 脚本直调，启动 purge 不清其存量行，物理清理走 `backend/src/scripts/cleanup-retired-field-data.ts` |
+退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（从未注册、仅 manifest 残留）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「`PURGED ⊆ ALL`、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。
 
 参照样例：`prompts/core/goal-conversation.yaml`。

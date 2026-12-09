@@ -27,7 +27,7 @@
 ## 三、光环效应拆分与微模型独立实验规范
 
 ### 为什么要拆分（已验证实证）
-- 在 `self-assessment-signal` 的全库 7,165 回合实测中（原 `self-assessment-signal.ts`，已于 2026-12-07 退役删除，见 §四 第二批），让**同一个教学主模型**在判完 `understanding` 后同轮输出 `selfAssessmentSignal`，会导致严重光环效应（82% 标 `high` 的回合学生并无自评，学生说“不懂”时仍有 20.3% 被标成 `high`）。
+- 在全库 7,165 回合的 `selfAssessmentSignal` 实测中，让**同一个教学主模型**在判完 `understanding` 后同轮输出 `selfAssessmentSignal`，会导致严重光环效应（82% 标 `high` 的回合学生并无自评，学生说“不懂”时仍有 20.3% 被标成 `high`）。因此，自评信号不再由主模型同轮产出或由代码猜词，而是交由旁路 `teaching-observer` / calibration 链路按实际表现独立观测与对账。
 - **结论**：「交给 LLM 处理」≠「全部塞进主教学模型同一次 JSON 输出」。
 
 ### 标准实验与接入流程
@@ -40,31 +40,19 @@
 
 ---
 
-## 四、分批治理台账
+## 四、现行模块落点与决策适配器
 
-### 第一批（已落地：确定性减法与解耦）
-- **课堂回合完成语硬拒降级**：[teaching-turn/index.ts](../../backend/src/skills/teaching-turn/index.ts) 移除 `TEACHING_TURN_REPLY_COMPLETION_MISMATCH` 硬拒，改为 `logger.warn` 观测，交由下游 `completionReady` 裁决。
-- **课后总结保持率断言**：[teaching-wrapup/index.ts](../../backend/src/skills/teaching-wrapup/index.ts) 移除整份重生成硬拒，保留 `SessionWrapupAgent.generate()` 内 `stripUnsupportedRetentionClaims` 的小句级手术剥离。
-- **阶段设计三合一合并修复**：[stage-enrichment.design-worker.ts](../../backend/src/services/learning/generation/stage-enrichment.design-worker.ts) 将跨阶段动作族、验收越界、文书生产课三条修复合并为最多 1 次 `executeSkill` 重调。
-- **终态证据保护**：[terminal-consistency.ts](../../backend/src/services/ai-teaching/terminal-consistency.ts) 停止以 `CONTRADICTION_MARKERS` 改写 `status`/`progress`，改为 `terminalConsistencyFlagged: true` 观测标记。
-- **单源与类型化收口**：[output-consistency.ts](../../backend/src/skills/goal-conversation/output-consistency.ts) 与 [goal-conversation.parser.ts](../../backend/src/skills/goal-conversation/goal-conversation.parser.ts) 合并确认芯片正则；[ai-teaching.routes.helpers.ts](../../backend/src/routes/ai-teaching.routes.helpers.ts) 优先识别显式 `error.code`。
+### 确定性守卫与结构化优先
+- **课堂回合完成语观测**：[teaching-turn/index.ts](../../backend/src/skills/teaching-turn/index.ts) 对完成语不一致仅做 `logger.warn` 观测，不拒收整轮对话，由下游 `completionReady` 裁决。
+- **课后总结保持率断言**：[teaching-wrapup/index.ts](../../backend/src/skills/teaching-wrapup/index.ts) 不做整份重生成硬拒，由 `SessionWrapupAgent.generate()` 内 `stripUnsupportedRetentionClaims` 执行小句级手术剥离。
+- **阶段设计合并修复**：[stage-enrichment.design-worker.ts](../../backend/src/services/learning/generation/stage-enrichment.design-worker.ts) 将跨阶段动作族、验收越界、文书生产课三条质量检查的 `repairHints` 合并，最多发起 1 次 `executeSkill` 修复重调。
+- **终态证据保护**：[terminal-consistency.ts](../../backend/src/services/ai-teaching/terminal-consistency.ts) 不改写 `status`/`progress`，仅记录 `terminalConsistencyFlagged: true` 观测标记。
+- **跨阶段去重只观测**：[stage-cross-stage-dedup.ts](../../backend/src/services/learning/generation/stage-cross-stage-dedup.ts) 仅记录告警与台账、不自动删课，避免标题语义误判导致不可逆删课。
+- **板书与配图结构化优先**：[board-intent.ts](../../backend/src/services/ai-teaching/board-intent.ts)（`explicitBoardAction` / `explicitAskAbout`）与 [teaching-visual.service.ts](../../backend/src/services/ai-teaching/teaching-visual.service.ts)（`explicitVisualNeed` / `explicitKindHint`）优先采信上游显式结构化意图，绕过散文线索匹配。
+- **裸数字时长解析收紧**：[capacity-authority.ts](../../backend/src/services/learning/capacity-authority.ts) 的 `parseSessionMinutes` 仅在整串匹配裸数字时生效，避免将「每周 2 次 / 3 天 / 2 周」误读为分钟数。
+- **单源正则与类型化错误码**：[output-consistency.ts](../../backend/src/skills/goal-conversation/output-consistency.ts) 与 [goal-conversation.parser.ts](../../backend/src/skills/goal-conversation/goal-conversation.parser.ts) 共享单一确认芯片正则；[ai-teaching.routes.helpers.ts](../../backend/src/routes/ai-teaching.routes.helpers.ts)、[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts)、[virtual-session-http.ts](../../backend/src/routes/admin/virtual-session-http.ts) 与 [gates/telemetry.ts](../../backend/src/services/gates/telemetry.ts) 均优先识别显式 `error.code` / `status`。
 
-### 第二批（已落地基础能力 + 开关灰度中）
-- **`parseSessionMinutes` 裸数字兜底修复**：[capacity-authority.ts](../../backend/src/services/learning/capacity-authority.ts) 收紧裸数字正则至整串匹配 `^(${NUM})$`，避免「每周 2 次 / 3 天 / 2 周」被误读成 2/3 分钟。
-- **论证课判别决策适配器**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 新增 `resolveArgumentClassificationTask`（开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，带 `source: 'decision' | 'pattern'`）。
-- **独立自评信号决策适配器（已退役，2026-12-07）**：`self-assessment-signal.ts` 的中文词表派生与决策适配器一并删除；自评不再由代码从学生原话猜词，改由旁路 teaching-observer / calibration 链路按实际表现对账。
-- **已退役评估器默认关停**：[teaching-turn.normalizers.ts](../../backend/src/skills/teaching-turn/teaching-turn.normalizers.ts) 默认关闭已退役的 44 条正则 `acceptance-evidence-evaluator` 每轮计算（仅 `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1` 时启用）。
-
-### 第三批（已落地：非破坏性去重、板书结构化优先与错误码解耦）
-- **跨阶段去重只观测**：[stage-cross-stage-dedup.ts](../../backend/src/services/learning/generation/stage-cross-stage-dedup.ts) 删除路径已退役（2026-12-07）：无论显式传参还是 `CROSS_STAGE_DEDUP_MODE=drop`，都只记录告警与台账、不删课。标题相似度是中文语义判定，误删不可逆，改为复现后按样本修。
-- **板书意图结构化字段优先**：[board-intent.ts](../../backend/src/services/ai-teaching/board-intent.ts) 新增 `explicitBoardAction` 与 `explicitAskAbout`，上游给出结构化意图时直接采信，绕开 `SCENE_WORDS`/`VARIANT_WORDS` 散文猜词。
-- **其余中文错误映射类型化收口**：[FinalizationErrors.ts](../../backend/src/services/ai-teaching/FinalizationErrors.ts) 与 [virtual-session-http.ts](../../backend/src/routes/admin/virtual-session-http.ts) 均改为显式 `error.code` / `status` 优先于中文 `message.includes`。
-
-### 第四批（已落地：遥测类型化、配图结构化优先与分诊第二轴适配器）
-- **门控遥测错误分类类型化**：[gates/telemetry.ts](../../backend/src/services/gates/telemetry.ts) 的 `fallbackOf` 优先识别 `DECISION_DISABLED` / `DECISION_PROVIDER_NOT_CONFIGURED` / `AbortError` / `ETIMEDOUT` 等结构化错误码，不再被中文文案抢先覆盖。
-- **配图时机结构化优先**：[teaching-visual.service.ts](../../backend/src/services/ai-teaching/teaching-visual.service.ts) 的 `buildVisualOpportunity` 新增 `explicitVisualNeed` / `explicitKindHint` 显式结构化覆盖，可绕过散文线索猜词。
-- **分诊第二轴决策适配器**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 新增 `resolveSupportNeedWithDecision`（开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回结构化字段）。
-
-### 后续待离线实验放量（可按业务节奏推进）
-- **灰度实验与放量**：对已建好的 2 个决策适配器（`TEACHING_ARGUMENT_TASK_DECISION`、`RESPONSE_TRIAGE_DECISION`）在虚拟学习者实验室 / `offline:eval` 上跑对照实验后开启；
-- **其余可延续项**：`student-intent.ts` 收编剩余 `REPEAT` 快捷意图，以及 `virtual-lab` 仿真偏置词表（仅影响评测读数）。
+### 决策适配器（Strict Fail-Open）
+- **论证课判别**：[teaching-argument-task.ts](../../backend/src/services/ai-teaching/teaching-argument-task.ts) 提供 `resolveArgumentClassificationTask`（环境变量开关 `TEACHING_ARGUMENT_TASK_DECISION=1`，Strict Fail-Open 退回 `isArgumentClassificationTask`，返回带 `source: 'decision' | 'pattern'`）。
+- **分诊第二轴**：[response-triage.ts](../../backend/src/services/learning/response-triage.ts) 提供 `resolveSupportNeedWithDecision`（环境变量开关 `RESPONSE_TRIAGE_DECISION=1`，Strict Fail-Open 退回结构化字段）。
+- **灰度策略**：上述决策适配器默认关闭，经虚拟学习者实验室 / `offline:eval` 对照实验验证后按需放量；`teaching-turn.normalizers.ts` 中的历史正则评估器亦默认关闭（仅 `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1` 时启用）。

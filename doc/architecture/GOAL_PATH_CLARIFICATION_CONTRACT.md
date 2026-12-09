@@ -187,7 +187,7 @@ open ──► probe ──► propose ──► confirm
 - 提案给出后不再问「先看哪一块」；方案讲清后不复读。
 - 用户说「先去忙 / 回头再说」时一句话收口，不再提问、不下发快捷回复。
 
-### 4.7 旧字段的现行处置
+### 4.7 兼容字段边界
 
 | 字段 | 现行状态 |
 |---|---|
@@ -225,7 +225,7 @@ open ──► probe ──► propose ──► confirm
 
 提案门控放宽两项的原因：20 例实测里，把 `core.question` / `baseline.evidence` 当硬门会让已经拿到可用方案的学习者被反复要求补字段，直至离场——这正是要避免的「填表式入口」。路径需要可追溯的问题与基线，所以在确认边界和 Path 入口仍按严格口径要求。
 
-`baseline.unknown` 的规则是为堵一个绕过口：模型曾把「会改变第一站」的未知只写进 `baseline.unknown`、不写进 `unknowns`，从而直接提案。现在它非空即视为未闭合；propose 回合里会影响第一站的写进 `unknowns`，已答清的移到 `known`，不打算问的写进 `assumptions`。已镜像进 `unknowns` 的项不重复拦，避免逼模型为了过门删掉真实的基线记录。
+`baseline.unknown` 的规则用于堵住绕过口：防止模型把「会改变第一站」的未知仅写入 `baseline.unknown` 而绕过 `unknowns` 检查，从而直接提案。因此它非空即视为未闭合；propose 回合里会影响第一站的写进 `unknowns`，已答清的移到 `known`，不打算问的写进 `assumptions`。已镜像进 `unknowns` 的项不重复拦，避免逼模型为了过门删掉真实的基线记录。
 
 ### 5.3 拦截时怎么改写
 
@@ -291,7 +291,7 @@ interface MilestoneRationale {
 
 ### 6.3 与 Path 既有机制的关系
 
-Path 原有的三块基础设施保留，改为直接读契约：RPKT 前提递归、CLT 负荷分区、UbD 式里程碑验收。契约证据与 `current_baseline.level` 冲突时以契约证据为准。
+Path 的三块基础设施直接消费澄清契约：RPKT 前提递归、CLT 负荷分区、UbD 式里程碑验收。契约证据与 `current_baseline.level` 冲突时以契约证据为准。
 
 有契约时，`entryState / intentType` 在定帧输入里置空，`pathTopologyHint` 缺省，由 `path-planning` 按契约语义判拓扑（拓扑随路径落库，是课堂层判断「起步段」的唯一信号）。提示词里的旧标签分支都标明「仅无 clarification 的旧会话」。
 
@@ -316,7 +316,7 @@ Path 原有的三块基础设施保留，改为直接读契约：RPKT 前提递�
 | 材料目标未触发采集 | 7 | 1 |
 
 - 默认门控没有造成路径/教学回归；Goal 收敛率与路径生成率反而提升。
-- A/B 暴露的两次过度拦截已是现行规则：`core.question` / `baseline.evidence` 不作提案硬门；`scope = instance` 不直接判一次性。
+- A/B 验证确认的两条边界规则：`core.question` / `baseline.evidence` 不作提案硬门；`scope = instance` 不直接判一次性。
 - 低温采样（`temperature: 0.35`）压低「同一轮既想提案又补未知」的发散，但不能消除模型方差；门控的作用是把「未闭合却提案」变成不变量。
 - **已知边界**：门控拦的是「时间点」，拦不住「脑补内容」——提案元素是否可回溯到用户证据，目前靠提示词规则，没有语义级校验。提问质量也仍取决于模型（可能问术语消歧而非基线）。1 天批次只验证「路径能否生成、课堂能否开课」，不代表多日课程的最终形状。
 

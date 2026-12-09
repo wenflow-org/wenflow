@@ -16,13 +16,15 @@
  * 物理删除口径），若目标中含虚拟学习者底层账号则跳过并告警，绝不在此清除。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --dry-run   # 只统计（推荐先跑）
- *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --before=2026-01-01T00:00:00Z
- *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --ids=u1,u2,u3
+ *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts                 # 只统计（默认 dry-run）
+ *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --apply         # 实际删除
+ *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --before=2026-01-01T00:00:00Z --apply
+ *   npx ts-node --transpile-only src/scripts/purge-soft-deleted-users.ts --ids=u1,u2,u3 --apply
  * 参数：
  *   --before=<ISO 日期>  只清 deletedAt < 该时间的用户（默认全部）
  *   --ids=a,b,c          只清指定用户 id（逗号分隔，与 --before 同时生效时取交集）
- *   --dry-run            只统计不删除（默认不传即实际删除，请先 dry-run 确认）
+ *   --apply              实际删除（默认只统计）
+ *   --dry-run            兼容旧用法，显式声明只统计
  * 注意：实际删除须在服务停机时执行（避免运行期窗口故障）。
  */
 import 'dotenv/config';
@@ -54,11 +56,13 @@ export interface PurgeArgs {
 }
 
 export function parsePurgeArgs(argv: string[]): PurgeArgs {
-  const args: PurgeArgs = { ids: [], dryRun: false };
+  const args: PurgeArgs = { ids: [], dryRun: true };
 
   for (const arg of argv) {
     if (arg === '--dry-run') {
       args.dryRun = true;
+    } else if (arg === '--apply') {
+      args.dryRun = false;
     } else if (arg.startsWith('--before=')) {
       const raw = arg.slice('--before='.length);
       if (!raw) throw new Error('--before 需要 ISO 日期值，例如 --before=2026-01-01T00:00:00Z');
@@ -187,7 +191,7 @@ export async function purgeSoftDeletedUsers(
 
   // ④ 输出统计
   console.log(
-    `[purge] mode=${dryRun ? 'dry-run' : 'apply'}${dryRun ? '（只统计未删除；去掉 --dry-run 执行清除）' : ''}` +
+    `[purge] mode=${dryRun ? 'dry-run' : 'apply'}${dryRun ? '（只统计未删除；加 --apply 执行清除）' : ''}` +
     ` targets=${purgeTargets.length}${before ? ` before=${before.toISOString()}` : ''}${ids.length > 0 ? ` ids=${ids.join(',')}` : ''}`
   );
   console.log('[purge] 按表合计：');

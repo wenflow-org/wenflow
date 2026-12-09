@@ -73,14 +73,14 @@
                 <span>目标规划</span>
                 <span class="ob__chip">澄清问题</span>
               </div>
-              <div class="ob__bubble ob__bubble--user">季度汇报总像流水账，领导说抓不住重点</div>
+              <div class="ob__bubble ob__bubble--user">看数据报告总被相关性误导，想系统建立概率与贝叶斯思维</div>
               <div class="ob__bubble ob__bubble--ai">
                 <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="" />
                 <div class="ob__bubble-body">
                   <p>好，我们先把问题说小一点。你更想先打通哪一块？</p>
                   <div class="ob__demo-tags">
-                    <span class="is-on">先抛结论的骨架</span>
-                    <span>被追问时拿证据兜住</span>
+                    <span class="is-on">基率与条件概率直觉</span>
+                    <span>区分相关与因果</span>
                   </div>
                 </div>
               </div>
@@ -108,17 +108,17 @@
             <div class="ob__demo" aria-hidden="true">
               <div class="ob__demo-bar">
                 <span>学习路径</span>
-                <span class="ob__chip">结构化季度汇报</span>
+                <span class="ob__chip">概率与贝叶斯思维</span>
               </div>
               <div class="ob__demo-stages">
                 <div class="ob__stage is-done"><i>✓</i><b>打基础</b><small>已完成</small></div>
-                <div class="ob__stage is-on"><i>2</i><b>结论先行</b><small>当前阶段</small></div>
-                <div class="ob__stage"><i>3</i><b>追问拆解</b><small>待开始</small></div>
+                <div class="ob__stage is-on"><i>2</i><b>先验与更新</b><small>当前阶段</small></div>
+                <div class="ob__stage"><i>3</i><b>因果推断</b><small>待开始</small></div>
               </div>
               <div class="ob__demo-prog"><i style="--w: 42%"></i></div>
               <div class="ob__demo-action ob__demo-action--stack">
                 <span class="ob__demo-action__tag">今日行动</span>
-                <span class="ob__demo-action__body"><b>把背景流水账压成一句话结论</b><small>阶段 2 / 3</small></span>
+                <span class="ob__demo-action__body"><b>用贝叶斯框架重算一次误报率</b><small>阶段 2 / 3</small></span>
               </div>
             </div>
 
@@ -152,7 +152,7 @@
               </div>
               <div class="ob__demo-action">
                 <span class="ob__demo-action__tag">今日行动</span>
-                <span class="ob__demo-action__body"><b>完成今日一步：结论先行</b><small>来自「结构化季度汇报」</small></span>
+                <span class="ob__demo-action__body"><b>完成今日一步：先验与更新</b><small>来自「概率与贝叶斯思维」</small></span>
               </div>
               <div class="ob__demo-metrics">
                 <span><small>健康度</small><b>良好</b></span>

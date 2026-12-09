@@ -214,6 +214,16 @@ describe('分课组双栏工作台', () => {
     expect(COCKPIT).toContain('function openViewedLessonWrapup()')
   })
 
+  it('「已掌握」口径写明按状态计，不让人读成百分比算错（2026-12-08）', () => {
+    /* 走查实测：「已掌握 0/2」紧挨 79% / 90% 会被读成数字错了。两者是不同维度——
+       「已掌握」只认 status=mastered，百分比是 progress 读数。口径必须挂在可见位或 title，
+       且**不得**改成按百分比判（那会引出第三种读法）。 */
+    expect(cockpitTemplate).toContain('按状态计，非按进度')
+    expect(cockpitTemplate).toContain('「已掌握」按平台状态计数（status=mastered）')
+    // 已掌握计数仍只认 statusLabel，不许改成按 progress 阈值
+    expect(COCKPIT).toContain("knowledgeRows.value.filter((row) => row.statusLabel === '已掌握')")
+  })
+
   it('窄屏双栏落单列，不并排挤压', () => {
     expect(COCKPIT).toMatch(/@media \(max-width: 900px\) \{[\s\S]{0,400}?\.cp\.mk-page--fill \.cp-learn-grid \{ grid-template-columns: 1fr; \}/)
   })

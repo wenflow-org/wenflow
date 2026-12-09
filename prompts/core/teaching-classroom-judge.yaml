@@ -6,7 +6,7 @@
 # 不可证（TEACHING_BOARD_UNVERIFIABLE）。本 skill 直接评审**单节课**的完整逐轮记录，
 # 证据粒度到轮次，且能看到学习者真实看到的板书/图文内容。
 #
-# 调用方：跑数脚本 judge-minibatch-classrooms.ts（黑盒会话终态后逐节课调用）；
+# 调用方：跑数脚本 referee.ts --mode=judge（黑盒会话终态后逐节课调用）；
 # 与教学主链路完全解耦，不进任何编排。
 skillId: teaching-classroom-judge
 baseVersion: 1

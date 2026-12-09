@@ -230,7 +230,23 @@ describe('validateSkillOutputFields（P3 运行时入口）', () => {
       pedagogy: { strategies: ['explain'] },
       control: { isCompletionCandidate: false, shouldTriggerPeer: false },
     })
-    // teaching-turn 的 fields 含必填 reply/analysis/knowledge/pedagogy/control
+    // teaching-turn 的 fields 含必填 reply/analysis/knowledge/control
+    expect(result).not.toBeNull()
+    expect(result!.valid).toBe(true)
+  })
+
+  /**
+   * 2026-12-08 真课回归（shadow-1208 第 6 回合）：模型省掉 pedagogy 时整轮 422、
+   * `simulation-coordinator` 直接「停止当前学习步骤」——而 normalizer 本来就会用
+   * `deriveFallbackStrategies` 补默认值。契约比实现严，杀死了本可继续的课堂。
+   */
+  it('teaching-turn 省略 pedagogy 时仍合法（平台有默认策略）', async () => {
+    const result = await validateSkillOutputFields('skill:teaching-turn', {
+      reply: '这一步我直接示范给你看',
+      analysis: { understanding: 0.5, emotionalState: 'confused' },
+      knowledge: { currentPoint: '限定谓语', points: [] },
+      control: { isCompletionCandidate: false, shouldTriggerPeer: false },
+    })
     expect(result).not.toBeNull()
     expect(result!.valid).toBe(true)
   })

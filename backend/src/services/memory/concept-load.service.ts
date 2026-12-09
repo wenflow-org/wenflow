@@ -3,7 +3,7 @@
  *
  * 背景：`estimateConceptLoad` 原本用正则 + 系数猜"这条名字是不是技能簇/过程型"——
  * 但它判不准语义（`A、B` 可能是并列，也可能是修饰；"流程"字样不等于真要多步检索）。
- * 按 LEARNER_STATE_REVIEW_DESIGN §2.2 的分工，把**档位判断**交给 LLM、**数值权重**仍由代码
+ * 按 doc/architecture/LEARNER_STATE_AND_EVALUATION.md 的分工，把**档位判断**交给 LLM、**数值权重**仍由代码
  * 公式给（LLM 不自报分数），因此这里是「范式 A：LLM 出观测 + 代码算数值」的第二个落地。
  *
  * 两种来源并存，调用方无需关心：

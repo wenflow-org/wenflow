@@ -20,7 +20,7 @@
  *   4) 分母是"该 skill 的全部调用"（含失败行与解析失败行），与
  *      "出现该键的调用 / 总调用"一致；小样本波动大。
  *
- * 本模块只做纯计算，DB / YAML 读取由 CLI（audit-field-hit-rates.ts）负责，便于单测与复用。
+ * 本模块只做纯计算，DB / YAML 读取由 CLI（audit-topology.ts --mode=field-hit）负责，便于单测与复用。
  */
 
 /** 聚合输入行：只依赖这 2 个真实列；其余字段忽略 */

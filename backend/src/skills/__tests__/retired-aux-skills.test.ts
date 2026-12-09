@@ -7,7 +7,7 @@
  * 3. 保留可执行面：eval-triage-judge / replay-path-planning 经 auxSkillDefinitionMap +
  *    executableSkillHandlers 直调不破——退役 ≠ 删代码。
  * 名单采用「不入启动 purge」位（不动历史数据）：skill_model_configs / agent_prompts ACTIVE
- * 存量行保留，仅供 cleanup-retired-field-data 手动清理——本测试不覆盖 DB 行为（启动 purge
+ * 存量行保留，仅供 skills-maintenance --mode=retired 手动清理——本测试不覆盖 DB 行为（启动 purge
  * 只对 PURGED_SKILLS 生效，triage-judge 不在其中，属设计口径）。
  */
 import { ALL_RETIRED_SKILLS } from '../retired-skills';

@@ -8,7 +8,7 @@
  * 一次决策模型调用判缺陷类型、体裁、可用性、主题一致性与成段正文，按**缺陷类型/体裁**分流，
  * 而不是卡单一可用性阈值。
  * （2026-10-22 注释对齐：初版设想的「确定性规则层（长度/中文占比/控制字符/URL）」
- * 最终没有落在本文件——那套启发式活在评测脚本 eval-goal-material-gate.ts，作为
+ * 最终没有落在本文件——那套启发式活在评测脚本 eval-goal-material.ts --mode=gate，作为
  * 评测参照标签；本文件只有空文本判断 + 决策模型，别按旧注释找不存在的代码。）
  *
  * 实测（同一批 46 份，以启发式标签为参照）：
@@ -32,7 +32,7 @@ import { logger } from '../../utils/logger';
 import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionAnswer, type DecisionQuestion } from '../decision';
 import { gateVerdict, recordGateTelemetry } from '../gates';
 
-/** 与 eval-goal-material-gate.ts 的启发式分类保持同一套口径，便于对账。 */
+/** 与 eval-goal-material.ts --mode=gate 的启发式分类保持同一套口径，便于对账。 */
 export type MaterialDefect =
   | 'ok'
   | 'bot_wall'

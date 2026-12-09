@@ -10,7 +10,6 @@ const path = require('node:path')
 
 const userOverrideFindFirst = jest.fn()
 const userProviderFindUnique = jest.fn()
-const agentConfigFindFirst = jest.fn()
 const skillConfigFindFirst = jest.fn()
 const platformConfigFindFirst = jest.fn()
 /** #177：目录热重载后归一化平台默认会读/写 platform_api_configs */
@@ -28,7 +27,6 @@ jest.mock('../../../config/database', () => ({
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_model_configs: { findFirst: agentConfigFindFirst },
     skill_model_configs: { findFirst: skillConfigFindFirst },
     platform_api_configs: {
       findFirst: platformConfigFindFirst,

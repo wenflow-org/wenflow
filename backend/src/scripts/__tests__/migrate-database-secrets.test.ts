@@ -8,7 +8,6 @@ const emptySystemModel = () => ({ findMany: jest.fn().mockResolvedValue([]), upd
 const userApis = emptyMainModel()
 const userAgents = emptyMainModel()
 const platform = emptySystemModel()
-const agents = emptySystemModel()
 const skills = emptySystemModel()
 const lab = emptySystemModel()
 
@@ -27,7 +26,6 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_api_configs: platform,
-    agent_model_configs: agents,
     skill_model_configs: skills,
     agent_lab_configs: lab,
     $disconnect: jest.fn()
@@ -50,7 +48,6 @@ describe('数据库 Secret 迁移', () => {
     userApis.findMany.mockResolvedValue([])
     userAgents.findMany.mockResolvedValue([])
     platform.findMany.mockResolvedValue([])
-    agents.findMany.mockResolvedValue([])
     skills.findMany.mockResolvedValue([])
     lab.findMany.mockResolvedValue([])
     mainMcpUpdate.mockResolvedValue({})

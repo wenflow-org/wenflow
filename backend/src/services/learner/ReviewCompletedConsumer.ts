@@ -218,11 +218,16 @@ export class ReviewCompletedConsumer {
       const attemptId = typeof data.reviewAttemptId === 'string' ? data.reviewAttemptId.trim() : '';
       const seenInEvent = new Set<string>();
       for (const item of items) {
-        const conceptKey = String(item.conceptKey || '').trim();
+        const rawConceptKey = String(item.conceptKey || '').trim();
+        if (!rawConceptKey) continue;
+        // 概念键归一化必须与主写入路径（memory-trace.service recordExtraction）同口径：
+        // 旧实现拿原始文本查/写 memory_traces，名称含「」、冒号从句或尾标点时查不到原 trace，
+        // 于是从空卡重排并新建第二条行。raw 仅用于兼容读取与留痕，身份一律用归一键。
+        const conceptKey = normalizeConceptKey(rawConceptKey);
         if (!conceptKey) continue;
         // #109：路径骨架 concept-N 不是概念身份——本消费者直写 memory_traces（不经过
         // recordExtraction 的护栏），必须在这里同样丢弃，否则复习事件仍是占位行的生成源。
-        if (isPlaceholderConceptKey(normalizeConceptKey(conceptKey))) continue;
+        if (isPlaceholderConceptKey(conceptKey)) continue;
 
         // 事件内重复（同一事件里同名概念重复出现）：只处理第一条
         const evidenceKey = reviewEvidenceKeyForConcept(conceptKey);
@@ -256,10 +261,16 @@ export class ReviewCompletedConsumer {
           }
         }
 
-        // 现有记忆状态：既是 FSRS 前值，也是 elapsedDays 的来源（必须在写证据前读到）
+        // 现有记忆状态：既是 FSRS 前值，也是 elapsedDays 的来源（必须在写证据前读到）。
+        // 兼容读取：历史上本消费者曾按原始文本写过行，归一键查不到时回退读 raw 键，
+        // 保证这些行被继续更新（而不是从空卡重排 + 新建重复行）。
         const existing = await tx.memory_traces.findUnique({
           where: { userId_conceptKey: { userId: userId, conceptKey } }
-        });
+        }) ?? (rawConceptKey !== conceptKey
+          ? await tx.memory_traces.findUnique({
+              where: { userId_conceptKey: { userId: userId, conceptKey: rawConceptKey } }
+            })
+          : null);
         // 距**上一次接触**的间隔（天）：这是"保持率 × 间隔"曲线的横轴。
         // 此前证据里只有结果、没有间隔 → 无法回答"隔多久还记不记得"，也就无法本地校准调度参数。
         // 无前次记录（首次）为 null，不参与曲线；前次记录缺 lastSeenAt（列可空）同理。
@@ -316,6 +327,8 @@ export class ReviewCompletedConsumer {
             measurementType: reviewProvenance.measurementType,
             payload: JSON.stringify({
               conceptKey,
+              // 归一化前的原始文本随证据留痕：便于回溯「合并了哪些写法」
+              ...(rawConceptKey !== conceptKey ? { rawConceptKey } : {}),
               // #94：稳定键随证据留痕（可回溯"这条复习是按哪个 KC 锚定的"）
               ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
               // 独立作答身份随行（外部评审 P1.1）：同一 evidenceKey 家族里区分课堂温故与探针作答
@@ -366,45 +379,55 @@ export class ReviewCompletedConsumer {
         const traceStability = item.rating === 'again'
           ? 'fragile'
           : item.status === 'mastered' ? 'stable' : 'developing';
-        await tx.memory_traces.upsert({
-          where: {
-            userId_conceptKey: { userId: userId, conceptKey }
-          },
-          create: {
-            id: `mt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
-            userId: userId,
-            conceptKey,
-            // #94：解析成功 → 锚定身份必填；未解析出 → null（「未挂靠」的现有列表达，同写入主链契约）
-            conceptId: anchoredConceptId,
-            label: item.label ?? null,
-            masteryScore: clamp01(item.masteryScore),
-            stability: traceStability,
-            lastSeenAt: now,
-            extractionCount: 1,
-            source: 'review-event',
-            pathId: sessionPathId,
-            dueAt,
-            fsrsStability: adjustedStability,
-            fsrsDifficulty: result.state.difficulty,
-            fsrsLapses: result.state.lapses,
-            fsrsReps: result.state.reps,
-          },
-          update: {
-            label: item.label ?? undefined,
-            // #94：只在解析成功时覆盖（未解析出不得把已锚定的行写回 null，同写入主链契约）
-            ...(anchoredConceptId !== null ? { conceptId: anchoredConceptId } : {}),
-            masteryScore: clamp01(item.masteryScore),
-            stability: traceStability,
-            lastSeenAt: now,
-            extractionCount: { increment: 1 },
-            source: 'review-event',
-            dueAt,
-            fsrsStability: adjustedStability,
-            fsrsDifficulty: result.state.difficulty,
-            fsrsReps: result.state.reps,
-            fsrsLapses: result.state.lapses,
-          }
-        });
+        const traceUpdate = {
+          label: item.label ?? undefined,
+          // #94：只在解析成功时覆盖（未解析出不得把已锚定的行写回 null，同写入主链契约）
+          ...(anchoredConceptId !== null ? { conceptId: anchoredConceptId } : {}),
+          masteryScore: clamp01(item.masteryScore),
+          stability: traceStability,
+          lastSeenAt: now,
+          extractionCount: { increment: 1 },
+          source: 'review-event',
+          dueAt,
+          fsrsStability: adjustedStability,
+          fsrsDifficulty: result.state.difficulty,
+          fsrsReps: result.state.reps,
+          fsrsLapses: result.state.lapses,
+        } as const;
+        // 命中历史 raw 键行：按 id 更新，保持原行身份、也不引入第二次键迁移风险；
+        // 其余情况（归一行已存在 / 首次写入）走归一键 upsert。
+        if (existing && existing.conceptKey !== conceptKey) {
+          await tx.memory_traces.update({
+            where: { id: existing.id },
+            data: traceUpdate,
+          });
+        } else {
+          await tx.memory_traces.upsert({
+            where: {
+              userId_conceptKey: { userId: userId, conceptKey }
+            },
+            create: {
+              id: `mt_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+              userId: userId,
+              conceptKey,
+              // #94：解析成功 → 锚定身份必填；未解析出 → null（「未挂靠」的现有列表达，同写入主链契约）
+              conceptId: anchoredConceptId,
+              label: item.label ?? null,
+              masteryScore: clamp01(item.masteryScore),
+              stability: traceStability,
+              lastSeenAt: now,
+              extractionCount: 1,
+              source: 'review-event',
+              pathId: sessionPathId,
+              dueAt,
+              fsrsStability: adjustedStability,
+              fsrsDifficulty: result.state.difficulty,
+              fsrsLapses: result.state.lapses,
+              fsrsReps: result.state.reps,
+            },
+            update: traceUpdate,
+          });
+        }
         appliedItems += 1;
       }
 
@@ -540,7 +563,8 @@ export class ReviewCompletedConsumer {
   ): Promise<Map<string, string | null>> {
     const anchors = new Map<string, string | null>();
     for (const item of items) {
-      const conceptKey = String(item?.conceptKey || '').trim();
+      // 与消费循环同口径：锚定表按归一键建立，否则含引号/从句的条目永远取不到 conceptId。
+      const conceptKey = normalizeConceptKey(String(item?.conceptKey || '').trim());
       if (!conceptKey || anchors.has(conceptKey)) continue;
       const kcId = typeof item.kcId === 'string' && item.kcId.trim() ? item.kcId.trim() : null;
       anchors.set(conceptKey, await resolveConceptIdSafe(userId, conceptKey, pathId, kcId));

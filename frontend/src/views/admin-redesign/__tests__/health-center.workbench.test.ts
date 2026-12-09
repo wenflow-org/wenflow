@@ -158,6 +158,28 @@ describe('健康中心（G1）', () => {
     wrapper.unmount();
   });
 
+  it('读取失败的项在组头单列「未判定」，不再计进「正常」（2026-12-08）', async () => {
+    /* 走查实测：行内已写「未判定」，组头却因 severity=info && count=0 计进「正常」，
+       页首 KPI 又按 abnormal 把它算进「异常」——同一项三处三种档位。
+       组头现在单列一档，从 ok 里剔除：读不到 ≠ 查过且通过。 */
+    const report = makeReport();
+    report.health.items.push({
+      ...makeItem('runtime-degradation', 'info', 0, ['degradation_events 读取失败或表尚未创建']),
+      base: 'runtime',
+      status: 'unavailable',
+    });
+    getSummaryMock.mockResolvedValue({ data: { success: true, data: report } });
+    const wrapper = await mountWorkbench();
+    const stats = wrapper.find('#hc-group-runtime .hc-group__stats');
+    expect(stats.exists()).toBe(true);
+    expect(stats.text()).toContain('未判定 1');
+    // 未判定不进「正常」档：本域没有真正查过且通过的项
+    expect(stats.text()).not.toMatch(/正常 [1-9]/);
+    // 组头口径写在 title：互斥分桶，加总为本域总项数
+    expect(stats.attributes('title')).toContain('每一项只计一次');
+    wrapper.unmount();
+  });
+
   it('正常项的 okNote 照常渲染（这条新分支不能吃掉正常态说明）', async () => {
     const report = makeReport();
     report.health.items.push({

@@ -272,7 +272,7 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response) => {
  *
  * 2026-09-28 拆除调用次数统计层（原 Q9：节点 stats / 隶属边用量 / 字段命中率，
  * 聚合 prompt_call_logs 实测 9s+）：调用量不是编排图的判读对象，用量看执行日志 / 成本分析。
- * 聚合实现保留在 services/topology/*（audit-handoff-edges 等 CLI 仍用），本路由不再调用。
+ * 聚合实现保留在 services/topology/*（audit-topology --mode=handoff 等 CLI 仍用），本路由不再调用。
  * ?range= 兼容保留（旧前端仍会带），仅参与缓存 key 与 summary 回显，不再影响返回内容。
  */
 
@@ -480,7 +480,7 @@ router.get('/agents/topology', async (req: Request, res: Response) => {
        依据：range=all 全历史 groupBy + 字段命中率 payload 解析实测 9s+，是编排页最重的一笔；
        而调用量本身不是编排图的判读对象（健康与用量在执行日志 / 成本分析有更对口的口径）。
        拓扑回归纯定义视图：Agent/Skill 清单 + 隶属边 + 生效模型配置。
-       聚合实现保留在 services/topology/*（audit-handoff-edges 等 CLI 仍在用），只是本路由不再调。 */
+       聚合实现保留在 services/topology/*（audit-topology --mode=handoff 等 CLI 仍在用），只是本路由不再调。 */
 
     const summary = {
       agentCount: topAgents.length,

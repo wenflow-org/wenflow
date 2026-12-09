@@ -926,3 +926,69 @@ describe('整课板书：state-strip 按段露出', () => {
     expect(out.svg).toContain('场所：细胞质基质');
   });
 });
+
+/**
+ * 渲染回归基线（原 `scripts/figure-regression-baseline.ts`，2026-12-08 收进测试）：
+ * 同一批 spec 的 width/height 与文本序列不得漂移；以前靠手工跑脚本落 JSON，现在由 CI 守。
+ */
+describe('渲染基线：六种基础图型几何与文本序列', () => {
+  const BASELINE_SPECS: Array<[string, string, Record<string, unknown>]> = [
+    ['grid', 'g1', {
+      rows: 2, cols: 2, rowLabels: ['甲', '乙'], colLabels: ['位置', '方向'],
+      cells: [{ r: 0, c: 0, text: '前面' }, { r: 0, c: 1, text: '向右' }, { r: 1, c: 0, text: '后面' }],
+    }],
+    ['matrix', 'm1', {
+      rowLabels: ['要点一', '要点二'], colLabels: ['第一段', '第二段'],
+      cells: [{ r: 0, c: 0, tone: 'hit' }, { r: 0, c: 1, tone: 'miss' }, { r: 1, c: 0, tone: 'dup' }, { r: 1, c: 1, tone: 'key' }],
+    }],
+    ['compare', 'c1', {
+      left: { head: '行为主义', items: ['看结果', '给反馈'] },
+      right: { head: '建构主义', items: ['看过程'] },
+      divider: '分歧：\n学习发生在哪里',
+    }],
+    ['quadrant', 'q1', {
+      colLabels: ['效度高', '效度低'], rowLabels: [{ label: '信度高' }, { label: '信度低' }],
+      cells: [
+        { title: '可信可用', body: ['可以据此'], tone: 'ok' },
+        { title: '稳定但偏', body: [] },
+        { title: '偶然命中', body: [] },
+        { title: '不可用', body: [], tone: 'warn' },
+      ],
+    }],
+    ['bipartite', 'b1', {
+      left: { head: '目标', nodes: [{ id: 'a', label: '倾听' }, { id: 'b', label: '表达' }] },
+      right: { head: '建议', nodes: [{ id: 'x', label: '多给机会' }] },
+      edges: [{ from: 'a', to: 'x' }, { from: 'b', to: 'x' }],
+    }],
+    ['board', 'd1', {
+      pieces: [{ col: 4, rank: 9, key: 'K' }, { col: 4, rank: 0, key: 'k' }],
+      arrows: [{ a1: { col: 4, rank: 9 }, a2: { col: 4, rank: 7 }, label: '进一' }],
+    }],
+  ];
+
+  // 基线来自原 figure-regression-baseline.ts 的首次落盘；几何或标签序列变化时这里必须显式改。
+  const EXPECTED: Record<string, { kind: string; width?: number; height?: number; texts?: string[] }> = {
+    g1: { kind: 'grid', width: 180, height: 122, texts: ['位置', '方向', '甲', '乙', '前面', '向右', '后面'] },
+    m1: { kind: 'matrix', width: 274, height: 162, texts: ['第一段', '第二段', '要点一', '要点二', '√', '—', '叠', '◆', '√ 有　　— 无　　叠 重复　　◆ 关键'] },
+    c1: { kind: 'compare', width: 724, height: 142, texts: ['行为主义', '看结果', '给反馈', '建构主义', '看过程', '分歧：', '学习发生在哪里'] },
+    q1: { kind: 'quadrant', width: 680, height: 304, texts: ['效度高', '效度低', '信度高', '信度低', '可信可用', '可以据此', '稳定但偏', '偶然命中', '不可用'] },
+    b1: { kind: 'bipartite', width: 640, height: 150, texts: ['目标', '建议', '倾听', '表达', '多给机会'] },
+    d1: { kind: 'board', width: 428, height: 482, texts: ['楚 河', '汉 界', '进一', '将', '帅'] },
+  };
+
+  it('几何与文本序列稳定', () => {
+    const out: Record<string, unknown> = {};
+    for (const [kind, id, spec] of BASELINE_SPECS) {
+      const r = renderSpecFigure(kind, spec);
+      out[id] = r
+        ? {
+            kind,
+            width: r.width,
+            height: r.height,
+            texts: [...r.svg.matchAll(/>([^<>]{1,40})<\/text>/g)].map((m) => m[1]),
+          }
+        : { kind, failed: true };
+    }
+    expect(out).toEqual(EXPECTED);
+  });
+});

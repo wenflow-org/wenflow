@@ -938,6 +938,7 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
         ? {
             settlement: {
               idempotencyKey: options.idempotencyKey,
+              attemptToken: options.idempotencyAttemptToken,
               result: options.settlementResult
                 ? options.settlementResult(baseResult as unknown as Record<string, any>)
                 : baseResult as unknown as Record<string, any>,

@@ -93,6 +93,10 @@ if (unsafe.length > 0 || files.length > 500) {
 }
 
 // ---- 3. 组装子集（保持与全链相同的失败即停语义） ----
+// 每条 step 是**完整的 npm 调用串**：runSteps 会拼成 `npm run <step>`。
+// 2026-12-08 审计：这里曾写成 `--prefix backend run lint`，拼出来是
+// `npm run --prefix backend run lint` → npm 报 Missing script: "run"，
+// 任何源码变更加速档都必然失败。前缀必须写在 step 内部（`--prefix X run Y`）。
 const steps = ['security:scan:current', 'prisma:validate'];
 if (backendSrc) {
   steps.push('typecheck:backend', 'llm:calls:check', '--prefix backend run lint');
@@ -129,7 +133,12 @@ function runSteps(stepList, dry = args.includes('--dry-run')) {
     return 0;
   }
   for (const step of stepList) {
-    const cmd = step.startsWith('node ') ? step : `npm run ${step}`;
+    // `--prefix backend run lint` 这类串本身已是 npm 语法，不能再套 `npm run`。
+    const cmd = step.startsWith('node ')
+      ? step
+      : step.startsWith('--prefix ')
+        ? `npm ${step}`
+        : `npm run ${step}`;
     console.log(`\n[quality:fast] ▶ ${cmd}`);
     const r = spawnSync(cmd, { shell: true, stdio: 'inherit' });
     if (r.status !== 0) {

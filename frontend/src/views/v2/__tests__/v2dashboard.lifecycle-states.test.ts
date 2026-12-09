@@ -305,3 +305,31 @@ describe('学习台全生命周期状态检查', () => {
     expect(w.text(), '「今天休息」入口已整条删除').not.toContain('今天休息');
   });
 });
+
+describe('学习台路径读取失败不得伪装成空态（2026-12-08 审计）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    userState.user = { id: 'u-fail', name: '老同学' };
+    localStorage.clear();
+    getMock.mockReset();
+    getStats.mockReset();
+    getPaths.mockReset();
+    getAdaptiveGuidance?.mockReset?.();
+  });
+
+  it('paths 接口失败时显示读取失败卡，而不是「还没有路径」新手引导', async () => {
+    getStats.mockResolvedValue({});
+    getPaths.mockRejectedValue(new Error('500 server error'));
+    getAdaptiveGuidance.mockResolvedValue(null);
+    getRetentionProbesDue.mockResolvedValue([]);
+    getMock.mockImplementation(() => Promise.resolve({ data: [] }));
+
+    const w = mount(V2Dashboard, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    expect(w.text()).toContain('学习路径暂时没读到');
+    expect(w.find('.action--empty').exists()).toBe(false);
+  });
+});

@@ -18,7 +18,7 @@
  *   npx ts-node --transpile-only src/scripts/eval-jevbench-public.ts --split=easy
  *   npx ts-node --transpile-only src/scripts/eval-jevbench-public.ts --split=original --limit=20
  *
- * 环境变量（同 eval-systemone-triage-v2）：
+ * 环境变量（同 eval-systemone.ts --eval=triage-v2）：
  *   JEVBENCH_DIR       公开集所在目录（默认 <repo>/doc/local/JEVBENCH-PUBLIC）
  *   SYSTEMONE_BASE_URL / SYSTEMONE_MODEL / SYSTEMONE_API_KEY / SYSTEMONE_AUTH_STYLE
  */

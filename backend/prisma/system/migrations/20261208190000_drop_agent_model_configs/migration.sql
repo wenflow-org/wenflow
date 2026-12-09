@@ -1,0 +1,15 @@
+-- 删除 agent_model_configs（2026-12-08）。
+--
+-- 该表自 2026-10-08 摘出模型路由解析链后就没有任何读取方了，剩下的三处引用
+-- 全是在"维护它自己"：
+--   1. services/model-registry.service.ts 的 count()，只用来警告"你有 N 行遗留数据可清理"；
+--   2. services/admin/platform-manifest-diagnostics.service.ts 的 findMany()，
+--      产出 modelConfigTotal / unknownModelConfigs 两个字段——对应前端页面与
+--      ManifestDiagnosticsData 接口已于 871ea4cb2 删除，现零消费（含 samples.modelConfigs）；
+--   3. scripts/migrate-database-secrets.ts 把它自己当密钥迁移来源。
+-- 同一提交里三处一并移除；表在 dev 与现网均 0 行。
+--
+-- 回滚：如需恢复，按 system 库 schema 重建该表结构（id/agentId unique/tier/model/
+-- endpoint/apiKey/temperature/maxTokens/priority/enabled/timestamps/reasoningEffort/
+-- thinkingMode）。数据不可恢复（删前为 0 行）。
+DROP TABLE "agent_model_configs";

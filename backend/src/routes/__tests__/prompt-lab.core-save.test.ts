@@ -36,10 +36,6 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: jest.fn(() => ({ invalidateCache: jest.fn() })),
 }));
 
-jest.mock('../../services/cache/prompt-cache.service', () => ({
-  promptCache: { clearAgentCache: jest.fn() },
-}));
-
 // 非 canonical 排版：flow 列表 / 块标量 / 无引号 type —— 序列化器会整体重排
 const FIXTURE_CORE = [
   '# demo core（fixture）',

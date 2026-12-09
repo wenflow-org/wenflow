@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { buildFieldLineage, STAGE_LABELS, type DefStepLike, type LineageNode } from './dataFlow'
-import type { StageDetailLike } from './fieldFlowLayout'
+import type { StageDetailLike } from './dataFlow'
 
 const props = defineProps<{
   stageId: string

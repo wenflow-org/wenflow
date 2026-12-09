@@ -2,7 +2,6 @@ export {}
 
 const userOverrideFindFirst = jest.fn()
 const userProviderFindUnique = jest.fn()
-const agentConfigFindFirst = jest.fn()
 const skillConfigFindFirst = jest.fn()
 const platformConfigFindFirst = jest.fn()
 
@@ -17,7 +16,6 @@ jest.mock('../../../config/database', () => ({
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_model_configs: { findFirst: agentConfigFindFirst },
     skill_model_configs: { findFirst: skillConfigFindFirst },
     platform_api_configs: { findFirst: platformConfigFindFirst }
   }
@@ -47,8 +45,7 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
     jest.clearAllMocks()
     userOverrideFindFirst.mockResolvedValue(null)
     userProviderFindUnique.mockResolvedValue(null)
-    agentConfigFindFirst.mockResolvedValue(null)
-    skillConfigFindFirst.mockResolvedValue(null)
+      skillConfigFindFirst.mockResolvedValue(null)
     platformConfigFindFirst.mockResolvedValue({ ...BASE_PLATFORM })
   })
 

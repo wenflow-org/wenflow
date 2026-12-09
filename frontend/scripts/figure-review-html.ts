@@ -1,15 +1,27 @@
 /**
- * 把 figure-out/figures.json 渲染成一份**单文件**评审页（无脚本、无外链，可直接发出去）。
+ * 教学图落页工具（单入口）：图库评审页 / 逐页截图页 / 抽检页 / 单图重放。
  *
- * 为什么不再用浏览器截图存页面：截图里的样式来自 dev server 注入，改一次渲染器就得重抓；
- * 这里走同一套组件 + 同一个渲染器做 SSR，页面内容和真实课堂看到的一致，跑一次就是最新的。
+ * 五个视角都用**产品同一套组件与渲染器**做 SSR，页面内容和真实课堂看到的一致：
+ * - `--mode=review`（默认）：`figure-out/figures.json` → 单文件评审页（无脚本、无外链）。
+ *   环境变量沿用 `REVIEW_SRC` / `REVIEW_TITLE` / `REVIEW_HINT` / `REVIEW_OUT`；
+ * - `--mode=pages`：每条图一张独立 HTML（每页一张、左上角、白底），给浏览器逐页截图用；
+ * - `--mode=spotcheck`：只放指定序号的图，避免整页滚动截图失真；
+ * - `--mode=replay`：用 `renderSpecFigure` 重放库里真实存下来的那张图（不是新编的 spec）；
+ * - `--mode=replay-positionline`：位置线通道不走 `renderSpecFigure`，改用 TeachingFigure.vue 做 SSR。
  *
- * 用法（frontend 目录）：node node_modules/vite-node/vite-node.mjs scripts/figure-review-html.ts
+ * 用法（frontend 目录）：
+ *   npx --yes vite-node@6 scripts/figure-review-html.ts --mode=review
+ *   npx --yes vite-node@6 scripts/figure-review-html.ts --mode=pages <items.json> <outDir>
+ *   npx --yes vite-node@6 scripts/figure-review-html.ts --mode=spotcheck 269,289,321
+ *   npx --yes vite-node@6 scripts/figure-review-html.ts --mode=replay <spec.json> [out.html]
+ *   npx --yes vite-node@6 scripts/figure-review-html.ts --mode=replay-positionline <spec.json> <out.html>
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { createSSRApp, h } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import TeachingFigure from '../src/components/TeachingFigure.vue';
+import { renderSpecFigure } from '@/components/teaching-figure/render';
 
 /**
  * 组件样式直接从 SFC 源文件取。
@@ -21,6 +33,18 @@ const FIGURE_CSS = (() => {
   const sfc = readFileSync(new URL('../src/components/TeachingFigure.vue', import.meta.url), 'utf8');
   return [...sfc.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
 })();
+
+const esc = (x: unknown) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function arg(name: string): string | null {
+  const hit = process.argv.find((item) => item.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : null;
+}
+
+/** 位置参数（剔除 --mode=… 等选项），用于 pages / spotcheck / replay 的路径与序号。 */
+const positional = () => process.argv.slice(2).filter((item) => !item.startsWith('--'));
+
+// ── review ──────────────────────────────────────────────────────────────
 
 interface GalleryItem {
   sessionId: string;
@@ -137,23 +161,23 @@ const HINT =
   '这些是库里真实下发过的 spec，用产品同一个渲染器重画；每张上方是它所处的那一轮（紧邻的学生发言 + 老师这条回复，老师正文最多显示 6 行）。'
   + '紫色块是出图动机：谁触发的、命中哪段原文、建议什么图型；模型自述另起一行。';
 
-const esc = (x: unknown) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const SRC = process.env.REVIEW_SRC || 'figures.json';
-const items = JSON.parse(readFileSync(new URL(`../figure-out/${SRC}`, import.meta.url), 'utf8')) as GalleryItem[];
-const TITLE = process.env.REVIEW_TITLE || '课堂教学图图库';
-const HINT_TEXT = process.env.REVIEW_HINT || HINT;
+async function runReview(): Promise<void> {
+  const SRC = process.env.REVIEW_SRC || 'figures.json';
+  const items = JSON.parse(readFileSync(new URL(`../figure-out/${SRC}`, import.meta.url), 'utf8')) as GalleryItem[];
+  const TITLE = process.env.REVIEW_TITLE || '课堂教学图图库';
+  const HINT_TEXT = process.env.REVIEW_HINT || HINT;
 
-const root = {
-  render: () =>
-    h('div', {}, [
-      h('h1', {}, TITLE),
-      h('div', { class: 'hint' }, HINT_TEXT),
-      h('div', { class: 'grid' }, items.map(card)),
-    ]),
-};
+  const root = {
+    render: () =>
+      h('div', {}, [
+        h('h1', {}, TITLE),
+        h('div', { class: 'hint' }, HINT_TEXT),
+        h('div', { class: 'grid' }, items.map(card)),
+      ]),
+  };
 
-const body = await renderToString(createSSRApp(root));
-const html = `<!doctype html>
+  const body = await renderToString(createSSRApp(root));
+  const html = `<!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <title>${esc(TITLE)}</title>
@@ -162,11 +186,145 @@ const html = `<!doctype html>
 </head>
 <body>${body}</body></html>`;
 
-const targets = process.env.REVIEW_OUT
-  ? [new URL(`../../outputs/${process.env.REVIEW_OUT}`, import.meta.url)]
-  : [
-      new URL('../../outputs/teaching-figures-review.html', import.meta.url),
-      new URL('../figure-out/review.html', import.meta.url),
-    ];
-for (const path of targets) writeFileSync(path, html, 'utf8');
-console.log(`wrote ${items.length} figures, ${Math.round(html.length / 1024)}KB`);
+  const targets = process.env.REVIEW_OUT
+    ? [new URL(`../../outputs/${process.env.REVIEW_OUT}`, import.meta.url)]
+    : [
+        new URL('../../outputs/teaching-figures-review.html', import.meta.url),
+        new URL('../figure-out/review.html', import.meta.url),
+      ];
+  for (const target of targets) writeFileSync(target, html, 'utf8');
+  console.log(`wrote ${items.length} figures, ${Math.round(html.length / 1024)}KB`);
+}
+
+// ── pages ───────────────────────────────────────────────────────────────
+
+async function runPages(): Promise<void> {
+  const [SRC, OUT] = positional();
+  if (!SRC || !OUT) throw new Error('用法: --mode=pages <items.json> <outDir>');
+  const items = JSON.parse(readFileSync(SRC, 'utf8')) as Array<{ figure: unknown }>;
+  mkdirSync(OUT, { recursive: true });
+  let i = 0;
+  for (const it of items) {
+    const html = await renderToString(createSSRApp({ render: () => h('div', { class: 'slot' }, [h(TeachingFigure, { figure: it.figure as never })]) }));
+    writeFileSync(
+      `${OUT}/${i}.html`,
+      `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#fff}.slot{width:840px;padding:8px}${FIGURE_CSS}</style>${html}`,
+      'utf8',
+    );
+    i += 1;
+  }
+  console.log('pages', i, '→', OUT);
+}
+
+// ── spotcheck ───────────────────────────────────────────────────────────
+
+function runSpotcheck(): Promise<void> {
+  const [idxArg] = positional();
+  const idxs = String(idxArg || '').split(',').map((s) => Number(s.trim()) - 1).filter((n) => Number.isInteger(n));
+  const srcArg = arg('src') || 'figure-out/figures.json';
+  const items = JSON.parse(readFileSync(path.resolve(srcArg), 'utf8')) as GalleryItem[];
+
+  const cards = idxs.map((i) => {
+    const it = items[i];
+    const fig = (it?.figure || {}) as { kind?: string; spec?: Record<string, unknown>; palette?: string; caption?: string };
+    const r = renderSpecFigure(fig.kind as never, (fig.spec ?? fig) as never, { palette: (fig.palette || 'indigo') as never });
+    const svg = r ? r.svg : '<p style="color:#b91c1c">渲染失败</p>';
+    return `<section class="card"><h2>#${i + 1} · ${fig.kind} · ${it?.user || ''}</h2>
+<p class="cap">${(fig.caption || '').replace(/</g, '&lt;')}</p><div class="canvas">${svg}</div></section>`;
+  }).join('\n');
+
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>figure spotcheck</title>
+<style>${FIGURE_CSS}
+body{margin:0;padding:16px;background:#eef0f5;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.card{background:#fff;border:1px solid #e3e7ef;border-radius:12px;padding:12px 14px;margin:0 0 14px}
+.card h2{font:600 13px/1.6 ui-monospace,Consolas,monospace;color:#4b5563;margin:0 0 4px}
+.cap{font-size:13px;color:#5b6474;margin:0 0 8px}
+.canvas svg{display:block;max-width:100%;height:auto}
+</style></head><body>${cards}</body></html>`;
+
+  const out = path.resolve('figure-out/spotcheck.html');
+  writeFileSync(out, html);
+  console.log('written', out, idxs.map((i) => `#${i + 1}`).join(' '));
+  return Promise.resolve();
+}
+
+// ── replay ──────────────────────────────────────────────────────────────
+
+function runReplay(): Promise<void> {
+  const [specArg, outArg] = positional();
+  if (!specArg) throw new Error('用法: --mode=replay <spec.json> [out.html]');
+  const payload = JSON.parse(readFileSync(path.resolve(specArg), 'utf8')) as {
+    kind: string;
+    palette?: string;
+    spec?: Record<string, unknown>;
+    caption?: string | null;
+    at?: string;
+  };
+
+  const r = renderSpecFigure(payload.kind as never, payload.spec as never, { palette: (payload.palette || 'indigo') as never });
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>figure replay</title>
+<style>
+  body{margin:0;padding:20px;background:#f6f7f9;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .meta{font:12px/1.7 ui-monospace,Consolas,monospace;color:#7b8494;margin-bottom:10px}
+  .card{background:#fff;border:1px solid #e3e7ef;border-radius:12px;padding:14px;display:inline-block}
+  svg{display:block}
+</style></head><body>
+<div class="meta">${payload.kind} / ${payload.palette || 'indigo'} · ${payload.at || ''} · 这是课堂里实际下发的那份 spec，用同一渲染器重画</div>
+<div class="card">${r ? r.svg : '渲染失败'}</div>
+</body></html>`;
+
+  const out = path.resolve(outArg || '../outputs/learn-visual-aids-20261017/replay.html');
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, html);
+  console.log('written', out, r ? `${r.width}x${r.height}` : 'failed');
+  return Promise.resolve();
+}
+
+// ── replay-positionline ────────────────────────────────────────────────
+
+/**
+ * 位置线通道的重放：它不走 renderSpecFigure，而是在 TeachingFigure.vue 里用模板画。
+ * 所以这里用同一个组件做一次 SSR，把课堂里真的下发的那份 spec 渲染出来——
+ * 重放的必须是产品代码，不是另写一份近似实现。
+ */
+async function runReplayPositionline(): Promise<void> {
+  const [specArg, outArg] = positional();
+  if (!specArg || !outArg) throw new Error('用法: --mode=replay-positionline <spec.json> <out.html>');
+  const payload = JSON.parse(readFileSync(path.resolve(specArg), 'utf8'));
+  const app = createSSRApp({ render: () => h(TeachingFigure, { figure: payload }) });
+  const body = await renderToString(app);
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>position-line replay</title>
+<style>
+  body{margin:0;padding:20px;background:#f6f7f9;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .card{background:#fff;border:1px solid #e3e7ef;border-radius:12px;padding:14px;display:inline-block}
+  img,svg{display:block}
+</style></head><body><div class="card">${body}</div></body></html>`;
+  const out = path.resolve(outArg);
+  writeFileSync(out, html);
+  console.log('written', out, body.length);
+}
+
+// ── dispatch ────────────────────────────────────────────────────────────
+
+const MODES = ['review', 'pages', 'spotcheck', 'replay', 'replay-positionline'];
+
+const MODE = arg('mode') || 'review';
+if (!MODES.includes(MODE)) {
+  console.error(`用法：node ... scripts/figure-review-html.ts --mode=${MODES.join('|')}`);
+  console.error('  review              图库评审页（默认；REVIEW_SRC/TITLE/HINT/OUT）');
+  console.error('  pages               每条图一张独立 HTML：<items.json> <outDir>');
+  console.error('  spotcheck           只放指定序号：269,289,321');
+  console.error('  replay              重放单图 spec：<spec.json> [out.html]');
+  console.error('  replay-positionline 位置线通道 SSR 重放：<spec.json> <out.html>');
+  process.exitCode = 1;
+} else if (MODE === 'review') {
+  await runReview();
+} else if (MODE === 'pages') {
+  await runPages();
+} else if (MODE === 'spotcheck') {
+  await runSpotcheck();
+} else if (MODE === 'replay') {
+  await runReplay();
+} else {
+  await runReplayPositionline();
+}

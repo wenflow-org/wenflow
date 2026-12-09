@@ -422,24 +422,36 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
            会让「丢响应后重试」永远撞 TEACHING_IDEMPOTENCY_KEY_REUSED，重放机制整个失效。 */
       }),
     });
+    const attemptToken = reservation.kind === 'reserved' ? reservation.attemptToken : undefined;
     const synthetic = req.user?.projection?.grantSource === 'synthetic';
     if (resolveIdempotentReservation(res, reservation, wantsStream, (r) => buildMessageResultData(r, synthetic))) return;
 
     if (wantsStream) {
-      return handleStreamingMessage(req, res, sessionId, message, expectedRevision, interactionMeta, idempotencyKey, images);
+      return handleStreamingMessage(
+        req,
+        res,
+        sessionId,
+        message,
+        expectedRevision,
+        interactionMeta,
+        idempotencyKey,
+        images,
+        attemptToken,
+      );
     }
 
     try {
       const result = await aiTeachingCoordinator.processStudentMessage(
         sessionId,
         message,
-        { expectedRevision, interactionMeta, idempotencyKey, images }
+        { expectedRevision, interactionMeta, idempotencyKey, idempotencyAttemptToken: attemptToken, images }
       );
 
       const data = buildMessageResultData(result, synthetic);
       await settleIdempotentOperation('complete', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         result: data,
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
@@ -449,6 +461,7 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         errorCode,
       });
       // 失败留痕：与流式出口同口径——非流式失败的回合也必须在会话时间线上可查（174-2）
@@ -485,6 +498,7 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
       kind: 'resume-continue',
       requestHash: teachingOperationRequestHash('resume-continue', { revision: expectedRevision }),
     });
+    const attemptToken = reservation.kind === 'reserved' ? reservation.attemptToken : undefined;
     const synthetic = req.user?.projection?.grantSource === 'synthetic';
     if (resolveIdempotentReservation(res, reservation, wantsStream, (r) => buildMessageResultData(r, synthetic))) return;
 
@@ -513,12 +527,14 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
           expectedRevision,
           kind: 'resume-continue',
           idempotencyKey,
+          idempotencyAttemptToken: attemptToken,
         });
         const synthetic = req.user?.projection?.grantSource === 'synthetic';
         const data = buildMessageResultData(result, synthetic);
         await settleIdempotentOperation('complete', {
           sessionId,
           idempotencyKey,
+          attemptToken,
           result: data,
           revision: typeof data.revision === 'number' ? data.revision : null,
         });
@@ -528,6 +544,7 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
         await settleIdempotentOperation('fail', {
           sessionId,
           idempotencyKey,
+          attemptToken,
           errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
         });
         const { status, code, message: errorMessage } = resolveTeachingError(error, '恢复续讲失败');
@@ -543,12 +560,14 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
         expectedRevision,
         kind: 'resume-continue',
         idempotencyKey,
+        idempotencyAttemptToken: attemptToken,
       });
       const synthetic = req.user?.projection?.grantSource === 'synthetic';
       const data = buildMessageResultData(result, synthetic);
       await settleIdempotentOperation('complete', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         result: data,
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
@@ -557,6 +576,7 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
       });
       throw error;
@@ -605,17 +625,21 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', async (req:
         revision,
       }),
     });
+    const attemptToken = reservation.kind === 'reserved' ? reservation.attemptToken : undefined;
     if (resolveIdempotentReservation(res, reservation, false)) return;
 
     try {
+      const submitArgs: [number, string, undefined?, string?] = [revision, idempotencyKey];
+      if (attemptToken) submitArgs.push(undefined, attemptToken);
       const result = await aiTeachingCoordinator.submitCheckpoint(sessionId, checkpointId, {
         selectedOptionIds,
         answerText,
         ...(skip ? { skip: true } : {}),
-      }, revision, idempotencyKey);
+      }, ...submitArgs);
       await settleIdempotentOperation('complete', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         result,
         revision: typeof (result as any)?.revision === 'number' ? (result as any).revision : null,
       });
@@ -624,6 +648,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', async (req:
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
+        attemptToken,
         errorCode: typeof error?.code === 'string' ? error.code : 'CHECKPOINT_SUBMIT_FAILED',
       });
       throw error;
@@ -682,6 +707,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', asyn
       revision,
     }),
   });
+  const attemptToken = reservation.kind === 'reserved' ? reservation.attemptToken : undefined;
   if (resolveIdempotentReservation(res, reservation, true)) return;
 
   await handleStreamingSession(
@@ -689,10 +715,18 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', asyn
     res,
     async () => {
       try {
-        const data = await aiTeachingCoordinator.submitCheckpoint(sessionId, checkpointId, { selectedOptionIds, answerText }, revision, idempotencyKey) as unknown as Record<string, unknown>;
+        const submitArgs: [number, string, undefined?, string?] = [revision, idempotencyKey];
+        if (attemptToken) submitArgs.push(undefined, attemptToken);
+        const data = await aiTeachingCoordinator.submitCheckpoint(
+          sessionId,
+          checkpointId,
+          { selectedOptionIds, answerText },
+          ...submitArgs,
+        ) as unknown as Record<string, unknown>;
         await settleIdempotentOperation('complete', {
           sessionId,
           idempotencyKey,
+          attemptToken,
           result: data,
           revision: typeof (data as any)?.revision === 'number' ? (data as any).revision : null,
         });
@@ -701,6 +735,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', asyn
         await settleIdempotentOperation('fail', {
           sessionId,
           idempotencyKey,
+          attemptToken,
           errorCode: typeof error?.code === 'string' ? error.code : 'CHECKPOINT_SUBMIT_FAILED',
         });
         throw error;

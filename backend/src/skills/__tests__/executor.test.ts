@@ -3,8 +3,6 @@ export {}
 const skillFindUnique = jest.fn()
 const skillUpdate = jest.fn()
 const logCreate = jest.fn()
-const userSkillFindUnique = jest.fn()
-
 jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
@@ -18,8 +16,7 @@ jest.mock('../../config/system-database', () => ({
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    agent_call_logs: { create: logCreate },
-    user_skill_configs: { findUnique: userSkillFindUnique }
+    agent_call_logs: { create: logCreate }
   }
 }))
 
@@ -43,7 +40,6 @@ describe('统一 Skill Executor', () => {
     skillFindUnique.mockResolvedValue({ callCount: 2, successRate: 0.5 })
     skillUpdate.mockResolvedValue({})
     logCreate.mockResolvedValue({})
-    userSkillFindUnique.mockResolvedValue(null)
   })
 
   it('为业务与 Gateway handler 提供相同的 Agent/Skill 上下文和结果包装', async () => {
@@ -303,28 +299,6 @@ describe('统一 Skill Executor', () => {
         }
       }
     ))
-  })
-
-  it('用户显式禁用 Skill 后在统一执行边界拒绝调用', async () => {
-    userSkillFindUnique.mockResolvedValue({ enabled: false })
-    const handler = jest.fn()
-
-    await expect(runWithContext({ userId: 'user-1' }, () => executeSkillHandler(
-      { name: 'text-structure-analyzer' },
-      {},
-      handler
-    ))).rejects.toMatchObject({ code: 'SKILL_DISABLED' })
-
-    expect(userSkillFindUnique).toHaveBeenCalledWith({
-      where: {
-        userId_skillName: {
-          userId: 'user-1',
-          skillName: 'text-structure-analyzer'
-        }
-      },
-      select: { enabled: true }
-    })
-    expect(handler).not.toHaveBeenCalled()
   })
 
   it('MCP Skill 日志不持久化调用参数和远程结果正文', async () => {

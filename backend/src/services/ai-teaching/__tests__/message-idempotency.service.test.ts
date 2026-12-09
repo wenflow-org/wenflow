@@ -47,7 +47,7 @@ describe('TeachingMessageIdempotencyService', () => {
 
   it('新 key → 建 processing 行并放行', async () => {
     mockFindUnique.mockResolvedValue(null);
-    await expect(reserveTeachingOperation(input)).resolves.toEqual({ kind: 'reserved' });
+    await expect(reserveTeachingOperation(input)).resolves.toEqual(expect.objectContaining({ kind: 'reserved', attemptToken: expect.any(String) }));
     expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         sessionId: 'session-1',
@@ -85,7 +85,7 @@ describe('TeachingMessageIdempotencyService', () => {
 
   it('同 key 的 processing 行已超时 → 抢回处理权（允许重试）', async () => {
     mockFindUnique.mockResolvedValue(row({ updatedAt: new Date(Date.now() - 20 * 60 * 1000) }));
-    await expect(reserveTeachingOperation(input)).resolves.toEqual({ kind: 'reserved' });
+    await expect(reserveTeachingOperation(input)).resolves.toEqual(expect.objectContaining({ kind: 'reserved', attemptToken: expect.any(String) }));
     expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ sessionId: 'session-1', idempotencyKey: 'key-1', status: 'processing' }),
       data: expect.objectContaining({ status: 'processing', resultJson: null }),
@@ -94,7 +94,7 @@ describe('TeachingMessageIdempotencyService', () => {
 
   it('同 key 上次失败 → 允许重试', async () => {
     mockFindUnique.mockResolvedValue(row({ status: 'failed' }));
-    await expect(reserveTeachingOperation(input)).resolves.toEqual({ kind: 'reserved' });
+    await expect(reserveTeachingOperation(input)).resolves.toEqual(expect.objectContaining({ kind: 'reserved', attemptToken: expect.any(String) }));
     expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ status: 'failed' }),
     }));
@@ -123,6 +123,25 @@ describe('TeachingMessageIdempotencyService', () => {
     await failTeachingOperation({ sessionId: 'session-1', idempotencyKey: 'key-1', errorCode: 'BOOM' });
     expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'failed', errorCode: 'BOOM' }),
+    }));
+  });
+
+  it('结算携带 attemptToken 时按 updatedAt 做 fencing；缺 token 保持旧行为', async () => {
+    const token = new Date('2026-12-01T00:00:00.000Z').toISOString();
+
+    await completeTeachingOperation({
+      sessionId: 'session-1', idempotencyKey: 'key-1', result: { ok: true }, revision: 1, attemptToken: token,
+    });
+    expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ updatedAt: new Date(token) }),
+    }));
+
+    mockUpdateMany.mockClear();
+    await failTeachingOperation({
+      sessionId: 'session-1', idempotencyKey: 'key-1', errorCode: 'BOOM', attemptToken: token,
+    });
+    expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ updatedAt: new Date(token) }),
     }));
   });
 

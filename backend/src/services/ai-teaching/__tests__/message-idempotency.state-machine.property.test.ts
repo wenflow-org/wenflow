@@ -261,7 +261,7 @@ describe('TeachingMessageIdempotencyService · 状态机与竞态性质', () => 
                 };
                 if (m.phase === 'absent') {
                   const res = await reserveTeachingOperation(input);
-                  expect(res).toEqual({ kind: 'reserved' });
+                  expect(res).toMatchObject({ kind: 'reserved' });
                   m.phase = 'processing';
                   m.requestHash = reqHash;
                   m.kind = op.kind;
@@ -293,7 +293,7 @@ describe('TeachingMessageIdempotencyService · 状态机与竞态性质', () => 
                 }
                 // failed or stale processing -> takeover
                 const res = await reserveTeachingOperation(input);
-                expect(res).toEqual({ kind: 'reserved' });
+                expect(res).toMatchObject({ kind: 'reserved' });
                 m.phase = 'processing';
                 m.result = null;
                 m.revision = null;
@@ -362,7 +362,7 @@ describe('TeachingMessageIdempotencyService · 状态机与竞态性质', () => 
     const fulfilled = outcomes.filter((o) => o.status === 'fulfilled');
     const rejected = outcomes.filter((o) => o.status === 'rejected');
     expect(fulfilled).toHaveLength(1);
-    expect((fulfilled[0] as PromiseFulfilledResult<{ kind: string }>).value).toEqual({ kind: 'reserved' });
+    expect((fulfilled[0] as PromiseFulfilledResult<{ kind: string }>).value).toMatchObject({ kind: 'reserved' });
     expect(rejected).toHaveLength(1);
     expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(TeachingMessageInFlightError);
   });

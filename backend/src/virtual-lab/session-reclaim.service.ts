@@ -369,10 +369,11 @@ export class VirtualSessionReclaimService {
           });
         }
       }
-      result.sessions.push(entry);
       if (!dryRun) {
-        await this.reclaimSession(session, staleMs, now, thresholdMs, reason);
+        const reclaimed = await this.reclaimSession(session, staleMs, now, thresholdMs, reason);
+        if (!reclaimed) continue;
       }
+      result.sessions.push(entry);
       result.reclaimed += 1;
     }
 
@@ -414,8 +415,9 @@ export class VirtualSessionReclaimService {
     });
   }
 
-  /** 标记单个僵尸会话为 failed：只改状态 + 审计，不删除任何数据 */
-  private async reclaimSession(session: SessionRow, staleMs: number, now: Date, thresholdMs: number, reason: string) {
+  /** 标记单个僵尸会话为 abandoned：只改状态 + 审计，不删除任何数据。
+   *  返回 false = CAS 未命中（读取后被并发推进/改写），本轮放弃，避免覆盖活写入。 */
+  private async reclaimSession(session: SessionRow, staleMs: number, now: Date, thresholdMs: number, reason: string): Promise<boolean> {
     const reclaimedAt = now.toISOString();
     let stageResults: any = {};
     try {
@@ -437,21 +439,17 @@ export class VirtualSessionReclaimService {
       stageResults.autopilot.lastError = '僵尸会话自动回收';
     }
 
-    // 回收轨迹进日志子表（首写惰性播种旧列；不再读改写 logs 大列）
-    await appendSessionLogs(session.id, [{
-      timestamp: reclaimedAt,
-      phase: 'error',
-      details: {
-        error: `僵尸会话自动回收：${session.status} 超过 ${formatThreshold(thresholdMs)}无写入`,
-        output: { action: 'stale-session-reclaim', reason, thresholdMs, previousStatus: session.status, staleMs }
-      }
-    }], { db: this.database as unknown as VirtualSessionLogStoreClient });
-
     const before = { status: session.status, currentStage: session.currentStage, updatedAt: session.updatedAt.toISOString(), staleMs };
     // 终态记 abandoned（拍板 2026-08-21）：僵尸回收是运维清理而非系统失败，
-    // 不应污染 failed 口径。reason=stale 仍记录在 stageResults.staleReclaim
-    await this.database.virtual_sessions.update({
-      where: { id: session.id },
+    // 不应污染 failed 口径。reason=stale 仍记录在 stageResults.staleReclaim。
+    // CAS：只有「读取时那一条仍处于 running/created 且 updatedAt 未被推进」才允许回收；
+    // 否则说明扫描后会话被 resume/worker 写活，直接写回会整体覆盖并发进度（stageResults 丢失）。
+    const updated = await this.database.virtual_sessions.updateMany({
+      where: {
+        id: session.id,
+        status: { in: ['running', 'created'] },
+        updatedAt: session.updatedAt
+      },
       data: {
         status: 'abandoned',
         currentStage: session.currentStage || 'goal',
@@ -460,6 +458,24 @@ export class VirtualSessionReclaimService {
         updatedAt: now
       }
     });
+    if (updated.count !== 1) {
+      logger.warn('[session-reclaim] CAS 未命中，会话已被并发推进，放弃本轮回收', {
+        sessionId: session.id,
+        expectedUpdatedAt: session.updatedAt.toISOString()
+      });
+      return false;
+    }
+
+    // 回收轨迹进日志子表（首写惰性播种旧列；不再读改写 logs 大列）——必须在 CAS 成功后写，
+    // 避免「日志说已回收、状态实际没改」的假记录。
+    await appendSessionLogs(session.id, [{
+      timestamp: reclaimedAt,
+      phase: 'error',
+      details: {
+        error: `僵尸会话自动回收：${session.status} 超过 ${formatThreshold(thresholdMs)}无写入`,
+        output: { action: 'stale-session-reclaim', reason, thresholdMs, previousStatus: session.status, staleMs }
+      }
+    }], { db: this.database as unknown as VirtualSessionLogStoreClient });
     // 级联归档该会话的路径（2026-10-02 小陈案例 P1-2）：会话废弃后 path 若保持 active，
     // 会与重开会话新生成的 path 并存，学习者侧出现两条可用路径且投影取哪条未定义。
     // 只归档仍在 active 的（completed/archived 等终态不动）。
@@ -500,6 +516,7 @@ export class VirtualSessionReclaimService {
       thresholdMs,
       staleMs
     });
+    return true;
   }
 }
 

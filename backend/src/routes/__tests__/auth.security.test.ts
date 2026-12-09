@@ -67,7 +67,8 @@ jest.mock('../../services/auth/register-quota.service', () => ({
     assertWithinDailyQuota,
     recordSuccessfulRegistration
   },
-  resolveIpDailyQuota: jest.fn(() => 5),
+  // 模拟「env 未设置」：平台开关未配置时，注册与状态页都必须落到 0（不限额）。
+  resolveIpDailyQuota: jest.fn(() => 0),
   IpRegisterQuotaExceededError: MockIpRegisterQuotaExceededError,
   DEFAULT_IP_DAILY_QUOTA: 5
 }))
@@ -172,6 +173,20 @@ describe('普通登录路由安全边界', () => {
     expect(assertWithinDailyQuota).toHaveBeenCalledWith('10.0.0.9', 5)
     expect(register).toHaveBeenCalledWith({ name: 'alice', password: 'password1' })
     expect(recordSuccessfulRegistration).toHaveBeenCalledWith('10.0.0.9', 'alice')
+    expect(res.statusCode).toBe(201)
+  })
+
+  it('平台未显式配置配额开关时默认不限额（与 /registration-status 同口径）', async () => {
+    getPlatformSettings.mockResolvedValue({ registrationEnabled: true })
+    register.mockResolvedValue({ token: 'token-1', user: { id: 'u-1', name: 'alice' } })
+    const req: any = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9', headers: {} }
+    const res = createResponse()
+    const next = jest.fn()
+
+    await routes['POST /register'][0](req, res, next)
+
+    expect(assertWithinDailyQuota).toHaveBeenCalledWith('10.0.0.9', 0)
+    expect(register).toHaveBeenCalled()
     expect(res.statusCode).toBe(201)
   })
 })

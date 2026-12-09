@@ -8,7 +8,8 @@
  * 不直接改库——这样 wrapup / 状态提交 / 事件派发都照常发生，不产生"半截状态"。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/wake-hanging-sessions.ts [--user=<ID>] [--dry]
+ *   npx ts-node --transpile-only src/scripts/wake-hanging-sessions.ts [--user=<ID>]              # 默认只列不收束
+ *   npx ts-node --transpile-only src/scripts/wake-hanging-sessions.ts [--user=<ID>] --apply      # 实际收束
  */
 import 'dotenv/config';
 import prisma from '../config/database';
@@ -21,7 +22,8 @@ function arg(name: string): string | null {
 
 async function main(): Promise<void> {
   const requested = arg('user');
-  const dry = process.argv.includes('--dry');
+  // 安全默认：只列不收束；显式 --apply 才走收束路径
+  const dry = !process.argv.includes('--apply');
 
   // finalizing 行由 reserve 的租约回收逻辑处理（进程中断后租约到点即可被 supersede），
   // 这里只收束 active/paused —— 它们会占着 openKey。
@@ -38,7 +40,7 @@ async function main(): Promise<void> {
     console.log('[wake] 没有悬挂会话（active/paused）');
     return;
   }
-  console.log(`[wake] 发现 ${rows.length} 个悬挂会话${dry ? '（--dry 只列不收束）' : ''}`);
+  console.log(`[wake] 发现 ${rows.length} 个悬挂会话${dry ? '（默认只列不收束；加 --apply 执行）' : ''}`);
 
   for (const row of rows) {
     const age = Math.round((Date.now() - new Date(row.startTime).getTime()) / 60000);

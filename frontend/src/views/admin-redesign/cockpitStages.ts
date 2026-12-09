@@ -122,14 +122,16 @@ export function useCockpitStages(deps: {
        同源）；载荷只给概要时退后端计数，里程碑视图/计数是最后兜底（终态会话保持旧读数）。 */
     const tasks = pathMilestonesView.value.flatMap((m) => m.tasks)
     /* 2026-11-11（困惑测试 #28）：列表进度 tooltip 的分母是「本阶段任务数」，这里是整条
-       路径摊平——两个数同屏出现（4 vs 21）却没有口径词。这里标「全路径」，列表侧标「本阶段」。 */
-    if (tasks.length) return `全路径任务 ${tasks.filter((t) => t.completed).length}/${tasks.length}`
+       路径摊平——两个数同屏出现（4 vs 21）却没有口径词。这里标「全路径」，列表侧标「本阶段」。
+       2026-12-08 走查：`全路径任务 1/4` 断句不通（读成「全路径 / 任务1/4」），
+       改成「全路径 N/M 个任务」，量的落点在后、口径词在前。 */
+    if (tasks.length) return `全路径 ${tasks.filter((t) => t.completed).length}/${tasks.length} 个任务`
     const srPath = asRecord(stageResults.value.path)
     const doneTasks = numberValue(pathStatusPath.value.completedTasks) ?? numberValue(srPath.completedTasks)
       ?? numberValue(stageStatus.value.path?.completedTasks)
     const totalTasks = numberValue(pathStatusPath.value.totalTasks) ?? numberValue(srPath.totalTasks)
       ?? numberValue(stageStatus.value.path?.totalTasks)
-    if (doneTasks !== null && totalTasks) return `全路径任务 ${doneTasks}/${totalTasks}`
+    if (doneTasks !== null && totalTasks) return `全路径 ${doneTasks}/${totalTasks} 个任务`
     const completedMilestones = numberValue(pathStatusPath.value.completedMilestones)
       ?? numberValue(srPath.completedMilestones)
       ?? numberValue(stageStatus.value.path?.completedMilestones)

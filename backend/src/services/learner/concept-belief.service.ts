@@ -1,7 +1,7 @@
 /**
  * 概念信念服务（Slice 3a）：零训练、可配置参数的 BKT 时序更新。
  *
- * 设计约束（doc/LEARNER_STATE_REVIEW_DESIGN.md §6）：不训练模型。
+ * 设计约束（doc/architecture/LEARNER_STATE_AND_EVALUATION.md）：不训练模型。
  * - 观测来自 truth-discovery 融合后的判定（LearnerStateReviewService）：LLM 诊断
  *   （profile-state-review 的 conceptAssessments）与**代码裁决锚题**等多源主张按来源权重融合
  *   （code_judged 0.95 > llm_inference 0.50），代码裁决优先、LLM 不静默覆盖；无证据的概念不产生观测

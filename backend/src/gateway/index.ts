@@ -21,6 +21,7 @@ import {
 } from '../agents/protocol';
 import { normalizeAgentOutput } from '../agents/output-normalizer';
 import { executeSkillHandler } from '../skills/executor';
+import { assertSkillPluginEnabled } from '../skills/plugin-gate';
 import { mcpGateway } from '../core/mcp/McpGateway';
 
 // Gateway 配置
@@ -130,6 +131,10 @@ export class EduClawGateway {
     if (!registration.handler) {
       throw new Error('Skill has no handler');
     }
+
+    // 插件启停门：管理端 test/trial 与 user-mcp 都从这里直调 Skill，
+    // 缺这道判断会绕过「停用插件 = 成员能力不执行」（与 executeSkillWithResult 同一判据）。
+    await assertSkillPluginEnabled(skillName);
 
     try {
       const result = options

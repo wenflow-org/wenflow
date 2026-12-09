@@ -25,6 +25,7 @@ import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
 import { arbitrateTurnPrecheck } from './teaching-precheck-arbiter';
+import { deriveTurnMoveSignals, logTurnMoveShadow, resolveTurnMove, resolveTurnMoveMode } from './turn-move';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
 function toMessageRole(role: string): 'user' | 'assistant' | 'system' {
@@ -161,6 +162,30 @@ export async function buildTeachingTurnInput(
     lessonPhaseDirective: options.lessonPhase?.directive ?? null,
     activeHypothetical: options.activeHypothetical === true,
   });
+
+  // 回合动作影子仲裁（2026-12-08 Phase 1）：只记日志，不改本轮任何输入。
+  // 目的：在动提示词块结构与 turnDirective 之前，先量清楚「按单一仲裁者走」与现行为的分歧有多少。
+  // 阈值与优先级见 turn-move.ts；`TEACHING_TURN_MOVE_MODE=off`（默认）时零开销。
+  if (resolveTurnMoveMode() !== 'off') {
+    const derived = deriveTurnMoveSignals(session.messages);
+    logTurnMoveShadow(
+      resolveTurnMove({
+        precheck: options.precheck,
+        frustratedStreak: Number(teachingState.learnerStateContext?.frustratedStreak ?? 0),
+        confusedStreak: derived.confusedStreak,
+        previousLoadBand: derived.previousLoadBand,
+        previousStudentNeed: derived.previousStudentNeed,
+        learnerMessage: [...session.messages].reverse().find((item) => item.role === 'user')?.content,
+        isFirstTeachingTurn: derived.isFirstTeachingTurn,
+        emitCheckpoint: hardGates.emitCheckpoint,
+        pendingCheckpoint: Boolean(teachingState.pendingCheckpoint),
+        hasCheckpointVerdict: Boolean(options.checkpointVerdict || options.exitTicketVerdict),
+        lessonPhase: options.lessonPhase?.state?.phase ?? null,
+        helpSeekingCount: context.behavioralProfile?.helpSeekingCount,
+      }),
+      { sessionId: session.id, taskId: session.taskId },
+    );
+  }
 
   const scenario: TeachingTurnInput['scenario'] = {
     subject: context.subject,

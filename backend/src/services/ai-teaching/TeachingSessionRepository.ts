@@ -671,6 +671,8 @@ export class TeachingSessionRepository {
        */
       settlement?: {
         idempotencyKey: string;
+        /** reserve/takeover 返回的 fencing token：旧 attempt 的迟到结算写 0 行 */
+        attemptToken?: string;
         result: Record<string, any>;
         revision?: number | null;
       } | null;
@@ -759,6 +761,7 @@ export class TeachingSessionRepository {
         await completeTeachingOperation({
           sessionId,
           idempotencyKey: payload.settlement.idempotencyKey,
+          attemptToken: payload.settlement.attemptToken,
           result: payload.settlement.result,
           revision: payload.settlement.revision ?? null,
         }, tx as unknown as import('./TeachingMessageIdempotencyService').TeachingOperationLedgerClient);

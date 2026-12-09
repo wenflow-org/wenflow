@@ -19,7 +19,8 @@ const notifications = read('../Notifications.vue');
 const announcements = read('../Announcements.vue');
 const banner = read('../../../components/AnnouncementBanner.vue');
 const notifCenter = read('../../v2/V2NotifCenter.vue');
-const primitives = read('../../../styles/mk-primitives.css');
+const primitives = read('../../../styles/mk-shared-primitives.css');
+const adminOnlyPrimitives = read('../../../styles/mk-primitives.css');
 
 describe('通知 / 公告标题长度契约', () => {
   it('上限 50 字，且两套表单都引用同一个常量', () => {
@@ -41,10 +42,13 @@ describe('通知 / 公告标题长度契约', () => {
   });
 
   it('全局只定义一处单行省略规则', () => {
+    // 规则迁到全局 shared 层（2026-12-08）：用户端公告横幅/通知中心也加载它；
+    // 管理端专用的 mk-primitives.css 不得再留一份副本。
     const rule = primitives.match(/\.notice-title \{[^}]+\}/)?.[0] ?? '';
     expect(rule).toContain('white-space: nowrap');
     expect(rule).toContain('overflow: hidden');
     expect(rule).toContain('text-overflow: ellipsis');
+    expect(adminOnlyPrimitives, '管理端样式不应再定义 .notice-title').not.toMatch(/\.notice-title \{[^}]+\}/);
     // 页面级不再各写一份标题截断
     for (const source of [banner, notifCenter]) {
       expect(source).not.toMatch(/strong[^{]*\{[^}]*text-overflow:\s*ellipsis/);

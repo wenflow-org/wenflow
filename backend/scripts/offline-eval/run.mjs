@@ -259,8 +259,9 @@ function judgeVersionFor(target) {
 
 function selftest() {
   let passed = 0;
-  const total = 20;
+  let total = 0;
   const assert = (cond, label) => {
+    total += 1;
     if (!cond) throw new Error(`selftest failed: ${label}`);
     passed += 1;
   };

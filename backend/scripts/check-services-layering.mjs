@@ -46,8 +46,12 @@ export function growthTolerance(baselineLines) {
 
 /**
  * 单个文件的体积判定（纯函数，供自测）。
- * - > hardCap (2500)：hard 阻断（必须拆分）
- * - > budget (1500)：warn 提示（不阻断开发，取消单向棘轮锁）
+ * - > hardCap (2500)：hard 阻断（必须拆分，--allow-grow 不放行）
+ * - > budget (1500) 且**未登记**：violation 阻断（B3：新文件超预算必须登记/拆分）
+ *   2026-12-08 审计：旧实现一律返回 warn，而主流程只把 violation|hard 计入失败，
+ *   于是 1500–2499 行的新文件可静默过 CI，与文件头 B3「未登记的新文件超预算直接失败」相反。
+ * - 已登记但超出容差：violation（需要 --update --allow-grow 才能登记增长）
+ * - 已登记且在容差内：warn（加几行注释/小修复不逼人改基线）
  * @returns {{level:'hard'|'violation'|'warn'|'ok', message:string}}
  */
 export function evaluateSize(file, lines, baselineLines, budget = LINE_BUDGET, hardCap = HARD_CAP) {
@@ -55,9 +59,22 @@ export function evaluateSize(file, lines, baselineLines, budget = LINE_BUDGET, h
     return { level: 'hard', message: `${file} ${lines} 行，超过硬顶 ${hardCap} 行（必须拆分）` }
   }
   if (lines > budget) {
+    if (baselineLines === undefined) {
+      return {
+        level: 'violation',
+        message: `${file} ${lines} 行，超过预算 ${budget} 行且未登记；请拆分，或 --update --allow-grow 登记`,
+      }
+    }
+    const tolerance = growthTolerance(baselineLines)
+    if (lines > baselineLines + tolerance) {
+      return {
+        level: 'violation',
+        message: `${file} 从 ${baselineLines} 涨到 ${lines} 行，超出容差 ${tolerance} 行；确需增长请 --update --allow-grow`,
+      }
+    }
     return {
       level: 'warn',
-      message: `${file} ${lines} 行（超过软提醒线 ${budget} 行，硬顶 ${hardCap} 行）`,
+      message: `${file} ${lines} 行（超过预算 ${budget} 行，在已登记的容差带内；硬顶 ${hardCap} 行）`,
     }
   }
   if (baselineLines !== undefined && lines > baselineLines + growthTolerance(baselineLines)) {
@@ -161,8 +178,9 @@ function selftest() {
   cases.push(['容差下限恒为 20 行', growthTolerance(500) === 20])
   cases.push(['容差：1800 行基线仍取下限 20', growthTolerance(1800) === 20])
   cases.push(['容差按 1% 放大（5000 → 50）', growthTolerance(5000) === 50])
-  cases.push(['超出软提醒线只告警不失败', evaluateSize('x.ts', 1815, 1800).level === 'warn'])
-  cases.push(['超过 1500 未登记只告警不失败', evaluateSize('x.ts', 1550, undefined).level === 'warn'])
+  cases.push(['已登记且在容差内只告警', evaluateSize('x.ts', 1815, 1800).level === 'warn'])
+  cases.push(['超过预算且未登记 → 阻断（B3）', evaluateSize('x.ts', 1550, undefined).level === 'violation'])
+  cases.push(['已登记但超出容差 → 阻断', evaluateSize('x.ts', 1830, 1800).level === 'violation'])
   cases.push(['1500 以内通过', evaluateSize('x.ts', 1200, undefined).level === 'ok'])
 
   // B1 绝对硬顶

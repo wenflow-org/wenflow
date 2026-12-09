@@ -36,6 +36,10 @@ services:
       - DATABASE_URL=file:/app/data/dev.db
       - SYSTEM_DATABASE_URL=file:/app/data/system.db
       - NODE_ENV=production
+      # 显式钉死生产 SSRF 姿态：即使 backend/.env 由开发示例复制而来，
+      # 也不继承 SAFE_HTTP_ALLOW_PRIVATE_NETWORK=true（需要内网模型服务时用
+      # SAFE_HTTP_PRIVATE_HOSTS 精确放行，或经 Admin 平台策略覆盖）。
+      - SAFE_HTTP_ALLOW_PRIVATE_NETWORK=false
       - TRUST_PROXY=${WENFLOW_NGINX_PROXY_IP:-172.29.0.10}
       - ADMIN_ACCESS_MODE=private
       - LOG_DIR=/app/data/logs

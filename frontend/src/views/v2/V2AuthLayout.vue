@@ -19,7 +19,7 @@
       </div>
     </main>
 
-    <!-- compact：认证页是终端用户入口，页脚不露 开发者文档/GitHub（走查 2026-09-27 冗余文案项） -->
+    <!-- compact：认证页是终端用户入口，页脚不露 GitHub 链接 -->
     <V2Footer compact />
   </div>
 </template>

@@ -264,6 +264,8 @@ export async function submitCheckpoint(
   expectedRevision?: number,
   /** 路由幂等键：传入后检查点结果与回合提交同事务落账本（崩溃后可重放） */
   idempotencyKey?: string,
+  /** reserve/takeover 返回的 fencing token：旧 attempt 的迟到结算不得覆盖新尝试 */
+  idempotencyAttemptToken?: string,
 ): Promise<CheckpointSubmitResult> {
   const operationClaim = await teachingSessionRepository.claimOperation(
     sessionId,
@@ -329,7 +331,7 @@ export async function submitCheckpoint(
         taskId: session.taskId,
         userId: session.userId,
         ...(idempotencyKey
-          ? { settlement: { idempotencyKey, result: skippedResult as unknown as Record<string, any>, revision: skippedResult.revision } }
+          ? { settlement: { idempotencyKey, attemptToken: idempotencyAttemptToken, result: skippedResult as unknown as Record<string, any>, revision: skippedResult.revision } }
           : {}),
       });
 
@@ -375,6 +377,7 @@ export async function submitCheckpoint(
           ...(payload.answerText ? { answerText: undefined } : {}),
         },
         idempotencyKey,
+        idempotencyAttemptToken,
         // 账本存的是检查点对外结果而非回合原始载荷：重放时直接返回同一形状
         ...(idempotencyKey ? { settlementResult: (base: any) => buildCheckpointSubmitResult(base) } : {}),
       }

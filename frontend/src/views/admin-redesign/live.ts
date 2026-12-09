@@ -1257,7 +1257,17 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
       key: 'todaySuccessRate' as const,
       label: TERMS.healthScore,
       value: todayCalls > 0 && !todaySuccessRateMissing ? `${todaySuccessRate}%` : '—',
-      foot: todaySuccessRateMissing ? '成功率未取到' : todayFailed > 0 ? `失败 ${todayFailed}` : todayOnlySimulated ? '今日无真实调用' : '无失败',
+      /* 2026-12-08 走查：卡面原只写「失败 N」，与下方闭环「课后评估 24 次总结里失败 6」
+         及待处理「今日失败 2 次」并排时，三个失败数分母各不相同却都不写在可见位，
+         人第一眼 97.4%、右移两屏看到「失败 6」会怀疑数字对不上。分母写进 foot（读数自证），
+         不另加解释型文案。 */
+      foot: todaySuccessRateMissing
+        ? '成功率未取到'
+        : todayCalls > 0
+          ? `今日 ${fmt(todayCalls)} 次调用${todayFailed > 0 ? ` · 失败 ${todayFailed}` : ' · 无失败'}`
+          : todayFailed > 0
+            ? `失败 ${todayFailed}（今日无真实调用）`
+            : todayOnlySimulated ? '今日无真实调用' : '无失败',
       hint: '',
     },
     {

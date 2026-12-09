@@ -845,9 +845,12 @@ const pollEvaluation = async () => {
     }
   } catch (err: any) {
     if (componentUnmounted) return;
-    // 网络类错误跳过本轮继续轮询（会话可能仍在后台结算），仅超时才终止
+    // 网络类错误跳过本轮继续轮询（会话可能仍在后台结算），仅确定性失败才终止。
+    // 500/502/503 是后端瞬时故障（结算/总结生成期最常见），必须留在可重试分支：
+    // 旧实现把 500 与 404/401 并列当终态，一次抖动就让用户看到「加载评估失败」并停轮询，
+    // 与后端自动重试窗口相悖。POLL_TIMEOUT_MS 仍是最终兜底。
     const status = (err as any)?.status;
-    if (status === 404 || status === 500 || status === 401) {
+    if (status === 404 || status === 401) {
       stopPolling();
       error.value = err?.message || '加载评估失败';
       return;
@@ -997,7 +1000,17 @@ const fetchEvaluation = async () => {
       stopPolling();
     }
   } catch (err: any) {
-    error.value = err?.message || '加载评估失败';
+    // 与轮询分支同口径：5xx 是结算期瞬时故障，先转进轮询（含 60s 总超时兜底），
+    // 只对 404/401 这类确定性失败直接报终态。
+    const status = (err as any)?.status;
+    if (status === 404 || status === 401) {
+      error.value = err?.message || '加载评估失败';
+    } else {
+      pollingActive = true;
+      pollStartedAt = Date.now();
+      if (document.hidden) pollHiddenAt = Date.now();
+      schedulePoll();
+    }
   } finally {
     loading.value = false;
   }

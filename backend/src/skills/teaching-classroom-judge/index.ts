@@ -9,7 +9,7 @@
  *
  * 形态照 path-material-collect 混合成例：handler-only 注册（不进 agentMembers、
  * 不进字段路由），prompt 由 prompts/core/teaching-classroom-judge.yaml 编译产物承载。
- * 调用方是跑数脚本 judge-minibatch-classrooms.ts（黑盒会话终态后逐节课调用），
+ * 调用方是跑数脚本 referee.ts --mode=judge（黑盒会话终态后逐节课调用），
  * 与教学主链路完全解耦——课堂评审缺席不影响任何教学行为。
  */
 import { callPrompt } from '../../composers/prompt-composer';

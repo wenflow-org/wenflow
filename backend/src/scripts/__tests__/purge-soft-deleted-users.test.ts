@@ -7,13 +7,17 @@ jest.mock('../../config/database', () => ({
 import { parsePurgeArgs, purgeSoftDeletedUsers } from '../purge-soft-deleted-users';
 
 describe('parsePurgeArgs（purge-soft-deleted-users）', () => {
-  it('默认：全部软删用户、非 dry-run', () => {
+  it('默认：全部软删用户、dry-run（安全默认）', () => {
     const args = parsePurgeArgs([]);
-    expect(args).toEqual({ before: undefined, ids: [], dryRun: false });
+    expect(args).toEqual({ before: undefined, ids: [], dryRun: true });
   });
 
   it('--dry-run 置位', () => {
     expect(parsePurgeArgs(['--dry-run']).dryRun).toBe(true);
+  });
+
+  it('--apply 才实际删除', () => {
+    expect(parsePurgeArgs(['--apply']).dryRun).toBe(false);
   });
 
   it('--before 解析为 Date', () => {

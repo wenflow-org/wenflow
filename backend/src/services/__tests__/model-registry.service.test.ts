@@ -8,9 +8,14 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_api_configs: { findFirst: platformFindFirst },
-    agent_prompts: { count: agentPromptsCount },
-    agent_call_logs: { count: agentCallCount }
+    agent_prompts: { count: agentPromptsCount }
   }
+}))
+
+// agent_call_logs 在主/遥测 schema；429 KPI 必须从 telemetryPrisma 读（审计 P1）。
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: { agent_call_logs: { count: agentCallCount } }
 }))
 
 import { getModelRegistryOverview } from '../model-registry.service'

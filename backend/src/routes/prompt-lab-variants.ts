@@ -14,7 +14,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
-import { promptCache } from '../services/cache/prompt-cache.service';
+import { agentConfigService } from '../services/agentConfig.service';
 import { compileCoreFile } from '../services/prompt-lab/core-compiler';
 import { resolveCoreSnapshot } from '../services/prompt-lab/core-version-snapshot';
 import { writeTextPreservingEol } from '../utils/write-text-preserving-eol';
@@ -139,8 +139,8 @@ router.post('/variants/:skillId', async (req, res) => {
         createdBy: 'prompt-lab-variant',
       });
       try {
-        promptCache.clearAgentCache(agentId);
-        promptCache.clearAgentCache(skillId);
+        agentConfigService.clearCachedPrompt(agentId);
+        agentConfigService.clearCachedPrompt(skillId);
       } catch { /* 缓存清理失败不阻断 */ }
       setAuditAction(res, 'prompt-lab-variant-create', { targetType: 'skill', targetId: skillId });
       setAuditAfter(res, { variant, weight, fromVersion: source.version, newVersion: created.version, promptId: created.id });
@@ -164,7 +164,7 @@ router.patch('/variants/:id', async (req, res) => {
     if (row.status !== 'ACTIVE') return res.status(409).json({ error: '变体已停止，不能再调权重' });
     await updatePromptVariantWeight(id, weight);
     try {
-      promptCache.clearAgentCache(row.agentId);
+      agentConfigService.clearCachedPrompt(row.agentId);
     } catch { /* ignore */ }
     setAuditAction(res, 'prompt-lab-variant-weight', { targetType: 'skill', targetId: row.agentId });
     res.json({ success: true, id, variant: row.variant, weight });
@@ -182,7 +182,7 @@ router.post('/variants/:id/stop', async (req, res) => {
     if (row.status !== 'ACTIVE') return res.status(409).json({ error: '变体已停止' });
     await archivePromptRow(id);
     try {
-      promptCache.clearAgentCache(row.agentId);
+      agentConfigService.clearCachedPrompt(row.agentId);
     } catch { /* ignore */ }
     setAuditAction(res, 'prompt-lab-variant-stop', { targetType: 'skill', targetId: row.agentId });
     setAuditBefore(res, { variant: row.variant, version: row.version, weight: row.trafficWeight });
@@ -269,8 +269,8 @@ router.post('/variants/:id/promote', async (req, res) => {
 
       // 3) 缓存清理
       try {
-        promptCache.clearAgentCache(agentId);
-        promptCache.clearAgentCache(skillId);
+        agentConfigService.clearCachedPrompt(agentId);
+        agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
       } catch (cacheErr: any) {

@@ -334,7 +334,7 @@ const RUBRIC = `你是独立的学习路径质量评审员。评审对象是一�
 - progression 递进与复用：难度是否逐阶段上升；核心概念是否在后继阶段被复用而不是一次性出现；有无重复任务。
 - feasibility 平台可行性：是否只安排对话平台能教/能判的内容；实体操作是否诚实收窄到线下并说明限制；有没有假实操承诺。
 
-十个二元问题（true = 存在该问题）：
+十一个二元问题（true = 存在该问题）：
 - domainViolation：承诺平台无法观测/纠偏的实体操作（如要求拍照、录屏、现场演奏、驾驶），或假装能判实体动作质量。
 - prerequisiteGap：后继任务依赖的前置概念从未被引入，或阶段顺序与 KC 前置边矛盾。
 - budgetMismatch：总课时与用户预算/可用时间明显不符（结构事实里给了比值，可引用）。
@@ -362,7 +362,7 @@ const RUBRIC = `你是独立的学习路径质量评审员。评审对象是一�
 输出严格 JSON（不要 markdown 代码块、不要表外字段）：
 {
   "dimensions": {"goalAlignment":0.0,"integrity":0.0,"granularity":0.0,"specificity":0.0,"progression":0.0,"feasibility":0.0},
-  "flags": {"domainViolation":false,"prerequisiteGap":false,"budgetMismatch":false,"placeholderTask":false,"duplicateTask":false,"manualLaborTrap":false,"asyncTimeLock":false,"missingToolScaffold":false,"promiseConsistency":false,"domainAccuracy":false},
+  "flags": {"domainViolation":false,"prerequisiteGap":false,"budgetMismatch":false,"placeholderTask":false,"duplicateTask":false,"manualLaborTrap":false,"asyncTimeLock":false,"missingToolScaffold":false,"promiseConsistency":false,"domainAccuracy":false,"judgeabilityGap":false},
   "evidence": {"<判 true 的 flag 名>": ["逐字引文"]},
   "issues": [{"dimension":"integrity","severity":"low|medium|high","quote":"原话/阶段编号","suggestion":"具体改法"}],
   "confidence": 0.0

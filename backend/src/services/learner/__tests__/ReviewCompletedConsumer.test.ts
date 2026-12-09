@@ -78,7 +78,7 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
     domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock }
     teaching_sessions: { findUnique: jest.Mock }
     learner_evidence: { findMany: jest.Mock; create: jest.Mock }
-    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; findMany: jest.Mock; count: jest.Mock }
+    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock }
     learner_projections: { upsert: jest.Mock }
   }
 
@@ -121,6 +121,7 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
     memory_traces: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },
@@ -256,6 +257,68 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
     // 会话不同 → 稳定键不同 → 两次都应用
     expect(tx.learner_evidence.create).toHaveBeenCalledTimes(2)
     expect(tx.memory_traces.upsert).toHaveBeenCalledTimes(2)
+  })
+
+  it('概念键按归一口径写入：引号/尾标点不再产生第二条 trace', async () => {
+    const quoted = createDomainEvent({
+      id: 'evt-quoted',
+      type: 'review:completed',
+      aggregateType: 'review',
+      aggregateId: 'ts-1',
+      userId: 'user-1',
+      source: 'session-finalization',
+      occurredAt: new Date(1_700_000_000_000),
+      data: {
+        sessionId: 'ts-1',
+        mode: 'tutor',
+        reviewItems: [{ conceptKey: '「光合作用」。', label: '光合作用', status: 'learning', progress: 40, masteryScore: 0.5, rating: 'hard' }],
+      },
+    })
+
+    await new ReviewCompletedConsumer().handle(quoted)
+
+    expect(tx.memory_traces.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId_conceptKey: { userId: 'user-1', conceptKey: '光合作用' } },
+    }))
+    expect(tx.learner_evidence.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ evidenceKey: 'review:result:光合作用' }),
+    }))
+  })
+
+  it('历史 raw 键行仍被继续更新，不新建重复行', async () => {
+    tx.memory_traces.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'mt-legacy',
+        conceptKey: '「光合作用」',
+        masteryScore: 0.5,
+        extractionCount: 1,
+        lastSeenAt: new Date(1_600_000_000_000),
+      })
+
+    await new ReviewCompletedConsumer().handle(createDomainEvent({
+      id: 'evt-legacy-raw',
+      type: 'review:completed',
+      aggregateType: 'review',
+      aggregateId: 'ts-1',
+      userId: 'user-1',
+      source: 'session-finalization',
+      occurredAt: new Date(1_700_000_000_000),
+      data: {
+        sessionId: 'ts-1',
+        mode: 'tutor',
+        reviewItems: [{ conceptKey: '「光合作用」', label: '光合作用', status: 'learning', progress: 40, masteryScore: 0.5, rating: 'hard' }],
+      },
+    }))
+
+    expect(tx.memory_traces.findUnique).toHaveBeenNthCalledWith(1, {
+      where: { userId_conceptKey: { userId: 'user-1', conceptKey: '光合作用' } },
+    })
+    expect(tx.memory_traces.findUnique).toHaveBeenNthCalledWith(2, {
+      where: { userId_conceptKey: { userId: 'user-1', conceptKey: '「光合作用」' } },
+    })
+    expect(tx.memory_traces.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'mt-legacy' } }))
+    expect(tx.memory_traces.upsert).not.toHaveBeenCalled()
   })
 
   it('延迟保持探针（带 reviewAttemptId）：同会话同概念已有课堂温故行，探针仍独立应用（外部评审 P1.1）', async () => {
@@ -400,7 +463,7 @@ describe('ReviewCompletedConsumer memory 投影写入（B2）', () => {
     domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock }
     teaching_sessions: { findUnique: jest.Mock }
     learner_evidence: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock }
-    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; findMany: jest.Mock; count: jest.Mock }
+    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock }
     learner_projections: { upsert: jest.Mock }
   }
 
@@ -497,7 +560,7 @@ describe('ReviewCompletedConsumer kcId 锚定（#94 写入侧稳定键）', () =
     domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock }
     teaching_sessions: { findUnique: jest.Mock }
     learner_evidence: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock }
-    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; findMany: jest.Mock; count: jest.Mock }
+    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock }
     learner_projections: { upsert: jest.Mock }
   }
 
@@ -511,6 +574,7 @@ describe('ReviewCompletedConsumer kcId 锚定（#94 写入侧稳定键）', () =
     memory_traces: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },
@@ -616,7 +680,7 @@ describe('ReviewCompletedConsumer 模拟钟绑定（M-15）', () => {
     domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock }
     teaching_sessions: { findUnique: jest.Mock }
     learner_evidence: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock }
-    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; findMany: jest.Mock; count: jest.Mock }
+    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock }
     learner_projections: { upsert: jest.Mock }
   }
 
@@ -716,7 +780,7 @@ describe('ReviewCompletedConsumer · 复习 stability 映射（#158）', () => {
     domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock }
     teaching_sessions: { findUnique: jest.Mock }
     learner_evidence: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock }
-    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; findMany: jest.Mock; count: jest.Mock }
+    memory_traces: { findUnique: jest.Mock; upsert: jest.Mock; update: jest.Mock; findMany: jest.Mock; count: jest.Mock }
     learner_projections: { upsert: jest.Mock }
   }
 
@@ -730,6 +794,7 @@ describe('ReviewCompletedConsumer · 复习 stability 映射（#158）', () => {
     memory_traces: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },

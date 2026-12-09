@@ -164,15 +164,12 @@ describe('审计脚本共享路由矩阵', () => {
     }
   });
 
-  it('四套审计脚本都从共享矩阵取页面', () => {
+  it('审计脚本都从共享矩阵取页面', () => {
     for (const file of [
-      'scripts/overnight-ui-audit.mjs',
-      'scripts/v4-ui-audit.mjs',
-      'scripts/overnight-screenshot-audit.mjs',
-      'scripts/admin-audit.mjs',
-      'scripts/admin-explore.mjs',
+      'scripts/ui-audit/v4-ui.mjs',
+      'scripts/ui-audit/admin.mjs',
     ]) {
-      expect(read(file), `${file} 未接共享矩阵`).toContain("from './lib/audit-route-matrix.mjs'");
+      expect(read(file), `${file} 未接共享矩阵`).toContain("from '../lib/audit-route-matrix.mjs'");
     }
     const lib = read('scripts/lib/audit-route-matrix.mjs');
     expect(lib).toContain("join(HERE, '..', 'audit-route-matrix.json')");

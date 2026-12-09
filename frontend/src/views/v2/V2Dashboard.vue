@@ -163,6 +163,20 @@
             </template>
           </section>
 
+          <!-- 路径读取失败：与「真的没有路径」分开呈现。旧实现把失败读成空态，
+               有路径的用户会看到新手引导卡，误以为自己还没规划过。 -->
+          <section v-if="!primaryPath && sourceFailed.paths" class="card action action--alert">
+            <div class="action__eyebrow action__eyebrow--alert">
+              <span>数据读取失败</span>
+            </div>
+            <h2 class="action__title">学习路径暂时没读到</h2>
+            <p class="action__desc">这不代表你没有路径。稍后重试即可，已保存的目标与进度不会丢。</p>
+            <div class="action__footer">
+              <button type="button" class="btn-primary" @click="loadAll">重试</button>
+              <router-link to="/learning-paths" class="link-muted">去学习路径页看看</router-link>
+            </div>
+          </section>
+
           <section v-if="pageState === 'attention'" class="card action action--alert">
             <div class="action__eyebrow action__eyebrow--alert">
               <span>需要先处理</span>
@@ -200,8 +214,9 @@
           </section>
 
           <!-- 新手态：引导卡（占满双列——原右侧「还没有学习路径」占位卡与这里同屏
-               说两遍同一件事，走查 2026-09-27 冗余项，合并为一处，行动留给本卡） -->
-          <section v-if="pageState === 'empty'" class="card action action--empty">
+               说两遍同一件事，走查 2026-09-27 冗余项，合并为一处，行动留给本卡）。
+               只在「路径接口成功且确实 0 条」时出现：读取失败走上方失败卡。 -->
+          <section v-if="pageState === 'empty' && !sourceFailed.paths" class="card action action--empty">
             <!-- 图标盘与标题同行（2026-11-07 用户走查 图3/图4）：原 66px 图标盘独占一整行，
                  右侧 90% 全空，卡片顶部白吃 64px。收到 40px 挪到标题左侧，与「标题 + 副标题」
                  组成一行（flex items-center gap-3 那一档）。 -->
@@ -394,13 +409,11 @@ const dateText = computed(() => {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]}`;
 });
 
-/* 起步示例（文本大模型原生擅长：条文判断、教材梳理与结构化表达）：
-   「练口语 / 乐器 / 手工 / 画画」及依赖外部桌面软件操作的目标留给专用工具，
-   这里保留完全能在对话、分析、对照与教材理解中闭环的三类示例。 */
+/* 起步示例（长学习、提升认知、纯文本模型可完整闭环，无物理交互） */
 const examples = [
-  { text: '拿到劳动合同能自己挑出风险条款', seed: '我下周一要签新公司的劳动合同，竞业限制、试用期和违约金那几段拿不准，想学会自己逐条判断哪些条款有坑' },
-  { text: '人教版高中生物《细胞呼吸》专题梳理', seed: '我在学人教版高中生物必修一第5章《细胞呼吸的原理和应用》，总是把有氧和无氧呼吸的场所、产物和能量去向混在一起，想按教材彻底理清' },
-  { text: '三分钟季度汇报讲清结论与依据', seed: '上周季度评审我讲了三分钟，领导说没抓住重点。我一汇报就变成报流水账，想把结论先行的汇报结构真正练出来' },
+  { text: '读懂公司财报与基本面', seed: '我想系统学会看懂上市公司财报，不只是背几个财务指标，而是能从利润表、资产负债表和现金流量表的勾稽关系里，判断一家公司的商业模式和真实盈利质量' },
+  { text: '用博弈论看清策略与激励', seed: '我平时看商业竞争和制度设计总停留在表面现象，想系统学习博弈论和机制设计的核心框架，学会从参与方激励、信息结构和均衡演化的角度分析复杂决策问题' },
+  { text: '建立概率与贝叶斯思维', seed: '我发现自己看数据报告和新闻结论时很容易被幸存者偏差和相关性误导，想系统学习概率思维、贝叶斯更新和因果推断的基础框架，训练自己在不确定性下做严谨判断' },
 ];
 
 /* ================= 数据加载 ================= */
@@ -434,7 +447,9 @@ const NETWORK_FALLBACK = '暂时无法连接服务，请稍后重试。';
 const loadErrorDescription = ref(NETWORK_FALLBACK);
 /** 各数据源失败标记：区块级降级提示（不整页失败，也不伪装成空态） */
 const sourceFailed = ref<Record<string, boolean>>({
-  week: false
+  week: false,
+  /** 路径列表读取失败：用于区分「真的没有路径」与「读不到路径」 */
+  paths: false
 });
 /**
  * SWR 快照（模块级，跨导航存活）：进入学习台先立即渲染上一次数据（无骨架屏），
@@ -502,7 +517,7 @@ async function loadAll() {
   } else {
     loading.value = true;
     loadError.value = false;
-    sourceFailed.value = { week: false };
+    sourceFailed.value = { week: false, paths: false };
   }
   loadErrorDescription.value = NETWORK_FALLBACK;
   const fastGroup = await Promise.allSettled([
@@ -531,6 +546,7 @@ async function loadAll() {
   const [statsR, pathsR, sessionsR, achR, dueR, planR] = fastGroup;
   if (statsR.status === 'fulfilled') stats.value = statsR.value as Record<string, any>;
   if (pathsR.status === 'fulfilled') paths.value = pathsR.value as unknown as Array<Record<string, any>>;
+  else sourceFailed.value.paths = true; // 路径失败不得被读成「没有路径」
   if (sessionsR.status === 'fulfilled') sessions.value = sessionsR.value;
   else sourceFailed.value.week = true; // 近 7 天节奏依赖 sessions
   if (achR.status === 'fulfilled') achievements.value = unwrapArray(achR.value);
@@ -1228,7 +1244,7 @@ onMounted(() => {
   background: var(--surface);
   /* 学习端材质（2026-11-30）：弱化 1px 灰线框，改用低透明弥散阴影托层次；
      后台继续用发丝线 + 平面，不与 C 端抢同一档质感。 */
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   box-shadow: var(--wf-shadow-learn);
 }

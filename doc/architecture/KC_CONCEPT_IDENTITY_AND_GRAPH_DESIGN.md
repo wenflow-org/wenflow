@@ -2,11 +2,11 @@
 
 > 📌 类型：活规范（概念身份注册表、概念边表与调控接入的现行规则）｜索引见 [doc/README.md](../README.md)。
 
-> 关联：`doc/architecture/LEARNER_STATE_REVIEW_DESIGN.md`（调控分工纪律）、`doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/architecture/LEARNER_MODEL_ARCHITECTURE.md`
+> 关联：`doc/architecture/LEARNER_STATE_AND_EVALUATION.md`（调控分工纪律）、`doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/architecture/LEARNER_MODEL_ARCHITECTURE.md`
 
 ---
 
-## 0. 结论（TLDR）
+## 1. 结论（TLDR）
 
 1. **先身份，后图。** `concept-N` 是路径内局部序号：`concept-2` 在 A 路径是"Excel数据加载与清洗后输出的结构化管道"，在 B 路径是"文件路径与数据加载的映射关系"——同键不同义。图必须先有可 join 的身份。
 2. **归并 ≠ 身份。** `ConceptConsolidatorService` 做概念归并：LLM 出可证伪建议、代码执行、全程审计可回滚；它改变的是建议/审计，不是可 join 的键。身份由 L1 注册表承担——consolidator 的决策物化为 alias 行（§3.2）。
@@ -91,7 +91,7 @@ model concept_aliases {
 
 - P1（观察）：只写审计投影。
 - P2（执行）：不 `executeMerges` 重写/删除 `memory_traces`，而是
-  1. 选定 canonical（`canonicals` 参数，`memory-review.ts:322`）；
+  1. 选定 canonical（`canonicals` 参数，`memory-review.ts`）；
   2. 为其建立 `concepts` 行（若不存在）；
   3. 把被归并的每个 `conceptKey` 插为 `concept_aliases(source='consolidator')`；
   4. 回填受影响 `memory_traces.conceptId`。
@@ -119,10 +119,10 @@ export async function resolveConcept(
 
 | # | 位置 | 现行写入 |
 |---|---|---|
-| 1 | `memory-trace.service.ts:190` `recordExtraction` | 先 `resolveConcept`，同写 `conceptId` |
-| 2 | `memory-trace.service.ts:290` `recordExtraction` 批量入口 | 同上（批量去重后一次 resolve） |
-| 3 | `memory-trace.service.ts:435` `bumpReviewInterval` | 按 `conceptId`（回落 key） |
-| 4 | `LearnerKnowledgeMemoryService.ts:559` `prerequisiteGaps` | 走图（见 §5） |
+| 1 | `memory-trace.service.ts` `recordExtraction` | 先 `resolveConcept`，同写 `conceptId` |
+| 2 | `memory-trace.service.ts` `recordExtraction` 批量入口 | 同上（批量去重后一次 resolve） |
+| 3 | `memory-trace.service.ts` `bumpReviewInterval` | 按 `conceptId`（回落 key） |
+| 4 | `LearnerKnowledgeMemoryService.ts` `prerequisiteGaps` | 走图（见 §5） |
 | 5 | `misconception-ledger.service.ts` 写入 | 同写 `conceptId` |
 | 6 | `stage-enrichment.ts` 子任务落库 | 增写 `conceptId`（resolve `linkedConceptName`） |
 | 7 | `kc-annotation.ts` 持久化 | 节点补 `conceptId`；边物化（L2） |
@@ -135,7 +135,7 @@ export async function resolveConcept(
 三步，全部可重入：
 
 1. **建表**（`prisma/migrations`）——纯新增，无数据风险。
-2. **存量回填**（现行脚本 `backend/src/scripts/backfill-concept-graph.ts`，原 L1 一次性注册表脚本已退役；现行 CLI 负责将存量路径 `aiPromptTemplate.kcAnnotation` 中的 `kcGraph.edges` 与 `conceptKcs` 嵌套物化为 `concept_edges` 并解析概念节点，支持 `--dry-run`、`--scope=virtual|all`、`--limit`、`--path-ids`）：
+2. **存量回填**（`backend/src/scripts/backfill-concept-graph.ts`，负责将存量路径 `aiPromptTemplate.kcAnnotation` 中的 `kcGraph.edges` 与 `conceptKcs` 嵌套物化为 `concept_edges` 并解析概念节点，支持 `--dry-run`、`--scope=virtual|all`、`--limit`、`--path-ids`）：
    - 对每个 `userId`，把 `memory_traces.conceptKey` 去重后逐个 `resolveConcept(createIfMissing)`；
    - 同样处理 `misconception_ledger.conceptKey`（同一文本解析到同一 `conceptId`，跨表 join 覆盖率随之抬升）；
    - `subtasks`/`milestones` 按 `linkedConceptName`/`coreConceptName` resolve；
@@ -209,7 +209,7 @@ model concept_edges {
 
 ### 5.1 `neighboringConcepts`：1-hop 图遍历
 
-`teaching-context-knowledge.ts:146`（`fetchGraphNeighbors`）与 `:246`（`buildCognitiveFrame` 内选邻居）按 1-hop 图取邻居：
+`teaching-context-knowledge.ts` 中的 `fetchGraphNeighbors` 与 `buildCognitiveFrame` 按 1-hop 图取邻居：
 
 ```ts
 // 伪码：当前 concept 的 1-hop 邻居（prerequisite 入边优先 → 后继 → part_of 兄弟）
@@ -225,7 +225,7 @@ const neighbors = await conceptGraphService.neighbors(userId, currentConceptId, 
 
 ### 5.2 `prerequisiteGaps`：沿 prerequisite 边找上游缺口（最高价值）
 
-`LearnerKnowledgeMemoryService.ts:559-568` 的 `prerequisiteGaps` 指"沿 prerequisite 边**向上游**找未掌握的前置 KC"，不是"当前概念自己没掌握"：
+`LearnerKnowledgeMemoryService.ts` 的 `prerequisiteGaps` 指"沿 prerequisite 边**向上游**找未掌握的前置 KC"，不是"当前概念自己没掌握"：
 
 ```ts
 // 沿 prerequisite 边**向上游**找未掌握的前置 KC（才是"缺口"）
@@ -237,7 +237,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 
 ### 5.3 `ReplanAdvisory` severity：按缺口结构定级
 
-`ReplanAdvisoryService.ts:133/149`。severity 按**缺口深度 + 是否阻塞当前 KC** 定级（有 prerequisite 边直连当前 → high；两跳 → medium），不再仅依据 `stability === 'fragile'`。
+`ReplanAdvisoryService.ts` 中，severity 按**缺口深度 + 是否阻塞当前 KC** 定级（有 prerequisite 边直连当前 → high；两跳 → medium），不再仅依据 `stability === 'fragile'`。
 
 **风险控制**：severity 影响 `highRisk` → 影响是否弹重规划建议，属**用户可见行为**。必须用跨日对照确认触发率没有异常抬升（见 §6.3 断言 7）。
 
@@ -249,12 +249,12 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 
 | 能力 | 位置 |
 |---|---|
-| 可丢弃学习者端到端驱动（断点续跑/不烧日/自动清理） | `src/scripts/simulate-learner-e2e.ts`（512 行） |
+| 可丢弃学习者端到端驱动（断点续跑/不烧日/自动清理） | `src/scripts/simulate-learner-e2e.ts` |
 | 纯函数判定层（就绪/退避/终局分类） | `src/services/virtual-lab/run-harness.ts` |
-| 逐日推进（重放业务时间戳，不 mock 时钟） | `POST /api/admin/virtual-learners/sessions/:id/advance-day`（`virtual-learners.assisted-simulation.ts:178`） |
-| 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-lifecycle.ts:913`） |
-| **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-lifecycle.ts:931`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |
-| 批量规模化（已下线） | 原 `batch-experiment.service.ts`（2026-11 删除）；现按实例逐个运行，聚合各自 `day-timeline` |
+| 逐日推进（重放业务时间戳，不 mock 时钟） | `POST /api/admin/virtual-learners/sessions/:id/advance-day`（`virtual-learners.assisted-simulation.ts`） |
+| 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-lifecycle.ts`） |
+| **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-lifecycle.ts`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |
+| 多实例对照 | 按实例逐个运行，聚合各自 `day-timeline` |
 
 ### 6.2 两条验证轨道
 
@@ -277,14 +277,14 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 # 基线（参照版本）
 E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
   npx ts-node --transpile-only src/scripts/simulate-learner-e2e.ts \
-    --name="[kc-design] 基线 0922" --days=14 --base-days-ago=21 \
-    --state=C:/tmp/kc-baseline.json
+    --name="[kc-design] baseline" --days=14 --base-days-ago=21 \
+    --state=/tmp/kc-baseline.json
 
 # 现行（同 name 前缀便于对比；--keep 保留现场供 day-timeline 复查）
 E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
   npx ts-node --transpile-only src/scripts/simulate-learner-e2e.ts \
-    --name="[kc-design] 现行 0922" --days=14 --base-days-ago=21 \
-    --state=C:/tmp/kc-after.json --keep
+    --name="[kc-design] current" --days=14 --base-days-ago=21 \
+    --state=/tmp/kc-after.json --keep
 ```
 
 `--days=14` 覆盖至少两个复习周期（FSRS 首轮间隔 + ACT-R 幂律衰减可见段）；`--base-days-ago=21` 让日历锚点在过去、不进入未来（契约 §一）。
@@ -295,9 +295,9 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 | # | 断言 | 取数 | 阈值 |
 |---|---|---|---|
-| 1 | **重复键收敛**：`distinct conceptKey / distinct conceptId` 比值 | `memory_traces` SQL | 2026-09 基线 ≈1.00（848/843）；目标 ≥1.15 |
-| 2 | **跨表可 join**：`misconception_ledger.conceptId` ∩ `memory_traces.conceptId` 覆盖率 | SQL | 2026-09 基线 28%（231/829）；目标 ≥80% |
-| 3 | **子任务可解析**：`subtasks` 有 `conceptId` 的比例 | SQL | 100%（2026-11-26：3145/3145 全部 resolve） |
+| 1 | **重复键收敛**：`distinct conceptKey / distinct conceptId` 比值 | `memory_traces` SQL | 目标 ≥1.15（历史基线 ≈1.00） |
+| 2 | **跨表可 join**：`misconception_ledger.conceptId` ∩ `memory_traces.conceptId` 覆盖率 | SQL | 目标 ≥80%（历史基线 28%） |
+| 3 | **子任务可解析**：`subtasks` 有 `conceptId` 的比例 | SQL | 100% |
 | 4 | **归并不失真**：`avgRetention` 前后差 | `day-timeline.memory` | \|Δ\| ≤ 0.05（不能把掌握度搞乱） |
 | 5 | **复习清单收敛但不消失**：`dueCount` | `day-timeline.memory` | 下降但 > 0（归并重复项，不是清空） |
 | 6 | **邻域有依据**：`cognitiveFrame.neighboringConcepts` 每项与当前 concept 间存在 edge | 断言脚本 | 100% |
@@ -309,7 +309,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 ### 6.4 规模化
 
-单学习者对照只能看趋势；要"看到效果"的稳定性，建 **N=6~10 个可丢弃学习者**逐个运行（覆盖不同 `sampleType`：学生样本 / 自由生成），把各自 `day-timeline` 的 `memory.*` 与 `difficultyAdjustments` 按天聚合，看分布而非单点。原 `batch-experiment.service.ts` 批量入口已于 2026-11 下线。
+单学习者对照只能看趋势；要"看到效果"的稳定性，建 **N=6~10 个可丢弃学习者**逐个运行（覆盖不同 `sampleType`：学生样本 / 自由生成），把各自 `day-timeline` 的 `memory.*` 与 `difficultyAdjustments` 按天聚合，看分布而非单点。
 
 ### 6.5 前置条件
 
@@ -331,7 +331,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 **已知限制**
 
-1. **`prerequisite` 边在路径内不均衡**：kc-mapper 只为部分路径产出前置结构（2026-11-26 复核：526 条路径中 256 条有 kc-mapper 前置边）；`part_of`（代码从 `conceptKcs` 嵌套推导）是另一类结构，两类边都由同一套物化写入。
+1. **`prerequisite` 边在路径内不均衡**：kc-mapper 只为部分路径产出前置结构（约半数路径产出 kc-mapper 前置边）；`part_of`（代码从 `conceptKcs` 嵌套推导）是另一类结构，两类边都由同一套物化写入。
 2. `memory_traces` 内部比值无改善（`@@unique(userId,conceptKey)` 写入时已去重）。
 3. **计划↔痕迹贯通率低**——子任务的"关系描述式"命名与痕迹的 KC 级命名是两套词汇，机械归一化桥不过去；alias 升格（LLM 建议）才是收敛杠杆，需实际跑一轮归并才会见效。
 4. **kc-mapper 重跑会累积被覆盖版本的边**：多出的边端点不在 stored `kcGraph.nodes` 中。断言 9 按逐路径**超集不变式**（物化行数 ≥ stored 数）执行，多出行数单独报出；是否清理作废边属产品裁决。
@@ -343,7 +343,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 - **不做 embedding 检索 / 图谱嵌入 / 多跳 prompt 注入**——无消费者，且会退化。
 - **不改 Path 契约**（只增列，不改既有列语义与 `path-status` 字段）。
-- **不训练模型**（沿用 `LEARNER_STATE_REVIEW_DESIGN.md` §6）。
+- **不训练模型**（沿用 `LEARNER_STATE_AND_EVALUATION.md` 的零训练可配置 BKT 约束）。
 - **不让 LLM 直接写 `conceptId`**——LLM 只出可证伪建议，代码执行（沿用 consolidator 纪律）。
 - **不在关键路径 await LLM**（沿用 `TaskDifficultyAdjustmentService` 纪律）。
 - **不合并每日温故额度与每日时长上限**（跨日模拟契约 §五 不变式 7）。

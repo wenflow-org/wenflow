@@ -341,16 +341,19 @@ router.patch('/:id', async (req, res, next) => {
       }
     });
 
-    // 安全审计 M5：改密后联动吊销该用户的管理员会话。tokenVersion 只拦截用户侧 JWT，
+    // 安全审计 M5：只有实际改密才联动吊销会话。tokenVersion 只拦截用户侧 JWT，
     // admin 认证链不消费该字段——不吊销的话被改密管理员的旧 token（记住登录 7 天）仍然有效。
-    try {
-      await revokeAdminSessions({ adminId: userId, revokedAt: null });
-    } catch (revokeError) {
-      // 吊销失败不阻塞改密结果，但必须留痕（旧 admin 会话将继续有效直至过期）
-      logger.error('[admin-users] 改密后吊销管理员会话失败:', revokeError);
+    // 仅改 name/xp/email 等资料字段不得踢下线（此前吊销在 if (password) 块外，属误伤）。
+    if (password) {
+      try {
+        await revokeAdminSessions({ adminId: userId, revokedAt: null });
+      } catch (revokeError) {
+        // 吊销失败不阻塞改密结果，但必须留痕（旧 admin 会话将继续有效直至过期）
+        logger.error('[admin-users] 改密后吊销管理员会话失败:', revokeError);
+      }
+      // 同步吊销该用户的用户侧会话（安全审计 M2；tokenVersion 仍是主吊销手段）
+      await revokeAllUserSessions(userId);
     }
-    // 同步吊销该用户的用户侧会话（安全审计 M2；tokenVersion 仍是主吊销手段）
-    await revokeAllUserSessions(userId);
 
     res.json({
       success: true,

@@ -1,6 +1,6 @@
 /**
  * 用户侧主题统一（SSOT）回归测试：
- * - readTheme：主 key v2_theme 优先，兼容 key wenflow-theme 回退，无值跟随系统偏好
+ * - readTheme：主 key v2_theme 优先，兼容 key wenflow-theme 回退，无值默认浅色（light）
  * - writeTheme：双 key 同步写入（防止 router beforeEach 按旧 key 覆盖 → 黑白闪）
  * - applyDocumentTheme：data-theme 与 .dark class 同步
  */
@@ -47,9 +47,9 @@ describe('readTheme', () => {
     expect(readTheme()).toBe('dark');
   });
 
-  it('双 key 均缺失时跟随系统偏好', () => {
+  it('双 key 均缺失时默认返回浅色（不随系统深色）', () => {
     setMatchMedia(true);
-    expect(readTheme()).toBe('dark');
+    expect(readTheme()).toBe('light');
     setMatchMedia(false);
     expect(readTheme()).toBe('light');
   });

@@ -4,7 +4,7 @@
  * 背景（#184）：`simulation.yaml` 的 13 条 VL 审计 routing 已按 `reachability: manual|external`
  * 标注（永久死边改为显式的人工/外部入口声明）；但**其余 routing 仍靠缺省 auto**，
  * 没有任何 CI 断言能拦住「新加一条永远不被自动链调用的 routing」——它只会以运行时死边
- * （audit-field-hit-rates / audit-handoff-edges，需 DB + 观测窗口）的形式被人看见。
+ * （audit-topology --mode=field-hit / audit-topology --mode=handoff，需 DB + 观测窗口）的形式被人看见。
  *
  * 本门禁把这件事前移到声明层（读 prompts/orchestration/*.yaml，不碰 DB、不开服务）：
  *   ① 每条受管辖 routing 必须 = 显式 `reachability: manual|external`

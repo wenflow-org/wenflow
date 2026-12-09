@@ -1,10 +1,12 @@
-# 学习者模型场景设计（新版架构）
+# 学习者模型架构设计
 
-> 📌 类型：活规范（定义学习者快照的契约、数据来源、刷新时机与 admin 观察口径）｜索引见 [doc/README.md](../README.md)。
+> 📌 类型：活规范（定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径）｜索引见 [doc/README.md](../README.md)。
+>
+> **文档分工**：本文聚焦**数据契约、信号作用域、快照与投影架构**（what / where）；状态融合、诊断层、`profile-state-review`、BKT、难度裁决与校准闭环见 [`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)；概念身份与图谱物化细节见 [`KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md`](./KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md)。
 
 ## 1. 目标
 
-本文档定义新版架构下的学习者模型场景，目标是：
+本文档定义学习者模型的架构与数据契约，目标是：
 
 - 为教学、路径重调、后台诊断提供统一的学习者快照（Learner Snapshot）
 - 将用户长期画像、近期学习状态、路径级知识记忆从教学链路中解耦
@@ -13,7 +15,7 @@
 
 本文档覆盖：
 
-- `profile-learner-model`（旧名 `skill:learner-model`）
+- `profile-learner-model`
 - `LearnerSnapshot`
 - `TeachingContextBuilder` 的 learner 接入
 - learner snapshot 的后台观察与重算入口
@@ -63,7 +65,7 @@
 - 对内：若干 deterministic service
 - 更新方式：事件驱动刷新 + 按需读取
 
-## 4. 在新版架构中的位置
+## 4. 在系统架构中的位置
 
 ```text
 goal_conversations
@@ -86,7 +88,7 @@ teaching-turn / teaching-peer-reinforcement / teaching-wrapup
 
 ### 5.1 Canonical Agent Id
 
-- `profile-learner-model`（别名 `learner-model`、`learner-model-agent`）
+- `profile-learner-model`
 
 ### 5.2 输出命名空间
 
@@ -336,11 +338,59 @@ type TeachingLearnerProjection = {
 }
 ```
 
-## 8. AI 介入时机
+## 8. 信号作用域与多路径边界
+
+当同一用户并行或先后学习多条路径时，学习者模型必须明确区分**跨路径共享的用户级信号**、**路径内隔离的路径级信号**与**短暂的教学现场级信号**，避免跨路径污染或低估真实负荷。
+
+数据流总入口：`LearnerSnapshotService.getSnapshot()` → `LearnerKnowledgeMemoryService.build({ userId, learningPathId? })`，产出 `LearnerKnowledgeMemory = { currentPath?, globalSignals, globalBackground }`，再经 `LearnerProjectionService` 裁剪为教学、重规划与新建路径上下文（`toPlanningProjection()` 产出 `learnerLearningContext` 注入 `path-generation.core.ts`）。分域依据为 `build()` 中各数据源实际使用的过滤键（`userId` vs `pathId`）。
+
+### 8.1 信号分域表
+
+#### 用户级（跨路径共享）
+
+| 信号 | 出处 | 跨路径依据 |
+|---|---|---|
+| 认知负荷四指标 `lss/ktl/lf/lsb`（聚合） | `learningStateService.getAggregatedState(userId, { asOf })` | 每路径取最新后再取 `max` + 当日课量疲劳加成；疲劳属于学习者本人，按路径割裂会低估真实负荷 |
+| 记忆痕迹 `memory_traces`（ACT-R / FSRS） | `build()` 按 `userId` 查询（无 `pathId`）→ 注入 `conceptStates`（`sourceType='memory-trace'`） | 概念在任一路径学过，在其他路径中同样具备记忆痕迹 |
+| 概念身份 `concepts` / `concept_aliases` | 主键 `(userId, aliasNorm)` | 概念身份归属学习者本人 |
+| 误解台账 `misconception_ledger` | 按 `userId` 聚合 | 同一误解在跨路径场景下仍需警惕 |
+| 每日温故额度 / 复习排程 | `ReviewQuotaService` 按 `userId` 排程 | 复习配额按人分配，不按路径切分 |
+
+#### 路径级（仅当前路径内）
+
+| 信号 | 出处 |
+|---|---|
+| `currentPath.{milestoneProgress, taskMastery, recentEvidence}` | `teaching_sessions` / `learner_evidence` 均按 `pathId: path.id` 过滤 |
+| `currentPath.conceptStates` 的任务 / 会话来源信号 | 由当前路径的 `subtasks` / `teaching_sessions` 生成 |
+| `prerequisiteGaps`（上游闭包） | `upstreamClosure(..., { pathId })`，沿当前路径 `prerequisite` 边向上游遍历 |
+| `dynamicState.lessonMetrics` | `resolveLessonState(userId, lessonScopePathId)` |
+| `replanSignal` | 针对当前路径（`scope: next_milestone / downstream_path`） |
+| 路径级难度基线 | `decideTaskDifficulty(...lessonMetrics...)` |
+
+#### 教学现场级（短暂，不跨课）
+
+- `teachingHints`（`promptEnhancement` / `emphasize` / `avoid` / `riskFactors`）
+- `checkpointNeed`、`shouldOfferBreak`
+- `recommendedInteraction`（`hintTiming` / `encouragement` / `challenge`）
+
+### 8.2 跨路径并集消费机制
+
+1. **`globalBackground`（用户级跨路径并集）**：`conceptLedger` / `recurringConfusions` / `blockedFoundations` / `transferSignals` 来自用户级全部路径的 `learner_evidence`（`pathId: { in: pathIds }`，其中 `pathIds` = 当前路径 + 最近 8 条其它路径）。`sourcePaths` 由「概念 → 出现路径」倒排累积多路径，因此路径 B 中被阻塞的基础概念也会在路径 A 中发出提醒。
+2. **`globalSignals`（用户级概念状态并集）**：`masteredConcepts` / `fragileConcepts` / `strugglingConcepts` 由用户级 `globalConceptStates`（全部路径 + 用户级记忆痕迹）推导，而非仅限 `currentPath` 子集；路径 B 中经课堂蒸馏掌握的概念同样会进入路径 A 的 `globalSignals`，`currentPath.conceptStates` 为其路径子集。
+3. **缺省 `learningPathId` 兜底**：`build()` 未传入 `learningPathId` 时，按 `updatedAt desc` 取最新一条 `active` 路径。该兜底仅决定 `currentPath` 的归属，不影响 `globalSignals` 与 `globalBackground` 的用户级并集取数。
+
+### 8.3 概念图谱消费与多路径隔离边界
+
+1. **1-hop 邻域与前置缺口闭包**：`neighboringConcepts` 取当前概念的 1-hop 图邻居（`prerequisite` / `part_of`，按关系优先级确定排序，前置优先，不依赖数据库行序）。任务概念属于 `concept` 级，`kcGraph.edges` 属于 `kc→kc` 级，两者通过物化时的概念级前置投影（`source='prerequisite-projection'`）衔接；`prerequisiteGaps` 沿该投影后的 `prerequisite` 边向上游取闭包（物化时跳过自环、互为反向的一对只保留一条，缺 `kcId → coreConcept` 映射时仅写 KC 级边）。
+2. **教学上下文「本课知识范围」三槽位**：`buildTaskKnowledgeSeeds` 取 `kcAnnotation.taskKcLinks`（缺失时回落任务自身 canonical 概念）；`LearnerPrerequisiteGap.source` 区分 `graph`（真实上游前置）与 `fallback`（图缺失时的本课薄弱概念）；`pickPrerequisiteConcepts` 对 `source==='graph'` 直接采用（上游概念与本课概念天然不同名，不做名字子串匹配）；`supportingConcepts` 同时排除 `primary` 与 `prerequisite`，保证三槽位互不重复且 `prerequisite` 仅在存在真实上游缺口时非空。
+3. **用户级图谱边与跨路径复用前提**：`concept_edges` 物化 KC 级前置边时，同步写入 `scope='user'`、`pathId=null` 的用户级边（`concept-graph.service.ts`），使多路径图谱在结构上可连通。跨路径概念复用的前提是建立跨路径共享的概念身份；在共享概念身份尚未打通时，用户级图谱表现为按路径隔离的若干不连通簇。
+4. **重跑超集不变式**：`kc-mapper` 重跑会在 `concept_edges` 中累积旧版本覆盖前的边，因此图物化校验采用逐路径**超集不变式**（物化行数 ≥ stored 数，确保物化未漏），并将多出的历史行数单独观测。
+
+## 9. AI 介入时机
 
 不建议在每轮消息后重算完整 learner snapshot。
 
-### 8.1 强介入节点（调用 profile-learner-model）
+### 9.1 强介入节点（调用 profile-learner-model）
 
 1. `goal:understanding:updated`
 
@@ -362,11 +412,11 @@ type TeachingLearnerProjection = {
 - 目标：刷新任务与里程碑推进状态
 - 输出重点：`progress`、`currentPosition`、`taskMastery`
 
-5. `path:adjusted` / future `path:replanned`
+5. `path:adjusted`
 
 - 目标：重建 path-scoped snapshot
 
-### 8.2 弱介入节点（不重算全量 snapshot）
+### 9.2 弱介入节点（不重算全量 snapshot）
 
 1. `processStudentMessage`
 2. `processPeerMessage`
@@ -378,34 +428,34 @@ type TeachingLearnerProjection = {
 - latest strategies
 - peerTriggered
 
-### 8.3 读取节点（只读 snapshot）
+### 9.3 读取节点（只读 snapshot）
 
 1. `TeachingContextBuilder`
-2. future replan
+2. 路径重排（replan）
 3. admin 详情页
 
-## 9. 计算策略
+## 10. 计算策略
 
-### 9.1 基本原则
+### 10.1 基本原则
 
 - 确定性聚合为主
 - LLM 辅助总结为辅
 
-### 9.2 建议的数据优先级
+### 10.2 建议的数据优先级
 
 1. `subtasks.status / completedAt`
 2. `teaching_sessions.knowledgeState`
 3. `summary / evaluation`
 4. `goal_conversations`
 
-### 9.3 Concept Key 归一化优先级
+### 10.3 Concept Key 归一化优先级
 
 1. `coreConcept`
 2. `displayLabel`
 3. `learningObjectives`
 4. `teaching_sessions.knowledgeState.name`
 
-### 9.4 v1 最小判断规则
+### 10.4 v1 最小判断规则
 
 #### taskMastery
 
@@ -425,9 +475,9 @@ type TeachingLearnerProjection = {
 
 若当前 task/milestone 所需 concept 在已完成任务或近期 session 中缺少稳定证据，且近期出现持续 confusion/low understanding，则标记为 prerequisite gap。
 
-## 10. Admin 设计
+## 11. Admin 设计
 
-### 10.1 设计原则
+### 11.1 设计原则
 
 admin v1 优先做：
 
@@ -441,7 +491,7 @@ admin v1 优先做：
 - 人工直接改 concept mastery
 - 人工改 teaching hints
 
-### 10.2 页面
+### 11.2 页面
 
 #### 1. Learner Models 列表页
 
@@ -471,17 +521,15 @@ tab：
 3. Knowledge Memory
 4. Teaching Hints
 
-### 10.3 v1 必要操作
+### 11.3 v1 必要操作
 
 1. 手动重算 snapshot
 2. 查看 recent evidence
 3. 查看 snapshot version / freshness / confidence
 
-## 11. Admin API 设计
+## 12. Admin API 设计
 
-建议新增：
-
-### 11.1 列表
+### 12.1 列表
 
 `GET /api/admin/profile-learner-models`
 
@@ -494,7 +542,7 @@ tab：
 - `page`
 - `limit`
 
-### 11.2 详情
+### 12.2 详情
 
 `GET /api/admin/profile-learner-models/:userId`
 
@@ -503,7 +551,7 @@ query：
 - `pathId`
 - `mode=global|path|teaching`
 
-### 11.3 手动重算
+### 12.3 手动重算
 
 `POST /api/admin/profile-learner-models/:userId/recompute`
 
@@ -512,7 +560,7 @@ body：
 - `pathId?`
 - `scope=global|path`
 
-### 11.4 最近证据
+### 12.4 最近证据
 
 `GET /api/admin/profile-learner-models/:userId/evidence`
 
@@ -521,25 +569,25 @@ query：
 - `pathId?`
 - `limit?`
 
-## 12. 服务拆分
+## 13. 服务拆分
 
 学习者模型场景的 orchestrator 已在编排层注册（见 §3）；支撑它的服务：
 
-### 12.1 `LearnerSnapshotService`
+### 13.1 `LearnerSnapshotService`
 
 职责：
 
 - 聚合生成 `LearnerSnapshot`
 - 控制 freshness / confidence / scope
 
-### 12.2 `LearnerKnowledgeMemoryService`
+### 13.2 `LearnerKnowledgeMemoryService`
 
 职责：
 
 - 计算 path/milestone/task/concept 级记忆
 - 生成 `taskMastery / conceptStates / milestoneProgress / prerequisiteGaps`
 
-### 12.3 `LearnerProjectionService`
+### 13.3 `LearnerProjectionService`
 
 职责：
 
@@ -550,13 +598,13 @@ query：
 - `toTeachingProjection(snapshot)`
 - `toReplanProjection(snapshot)`
 
-### 12.4 `LearnerSnapshotRefreshService`
+### 13.4 `LearnerSnapshotRefreshService`
 
 职责：
 
 - 响应事件触发局部或全量重算
 
-## 13. 文件落点
+## 14. 文件落点
 
 ### 后端 Agent
 
@@ -582,7 +630,7 @@ query：
 
 ### Admin API
 
-- `backend/src/routes/admin/profile-learner-models.ts`（列表/详情页路由现为 `/admin/learner-state`，`/admin/learner-models` 与 `/admin/learner-center` 重定向至此）
+- `backend/src/routes/admin/profile-learner-models.ts`（前端路由 `/admin/learner-state`）
 
 ### Admin 前端
 
@@ -591,15 +639,15 @@ query：
 - `frontend/src/api/adminApi.ts`
 - `frontend/src/router/index.ts`
 
-## 14. 实现范围
+## 15. 实现范围
 
 已实现：`LearnerSnapshot` / `TeachingLearnerProjection` 契约与 Teaching 接入、Knowledge Memory v1（`taskMastery / conceptStates / milestoneProgress / recentEvidence`）、事件刷新（`goal:understanding:updated`、`path:generated`、`lesson:completed`、`task:completed`、`path:adjusted`）、Admin 观察页（列表 / 详情 / 手动重算 / recent evidence）。
 
 replan 消费：milestone/path replan 从 learner memory 读状态，而不是只依赖 `completedTaskIds`。`requestPathReplan()` 把 `learnerReplanProjection` 放入返回的 `request.evidence`，replan 链路消费该投影作为上游输入（契约见 PATH_PRODUCTION_REPLAN_CONTRACT.md）。
 
-## 15. 当前决策总结
+## 16. 当前决策总结
 
-1. `profile-learner-model` 是 canonical id（旧名 `skill:learner-model`）。
+1. `profile-learner-model` 是 canonical id。
 2. 输出命名空间使用 `internal.ext.learner`。
 3. 学习者模型主链 orchestrator 已在编排层注册（id `profile-agent`、`managedByCode: true`；链路 `profile-learner-model` → `profile-lesson-enrich` → `LearnerSnapshotRefreshService`）。
 4. learner snapshot 采用“事件刷新 + 按需读取”模型。
