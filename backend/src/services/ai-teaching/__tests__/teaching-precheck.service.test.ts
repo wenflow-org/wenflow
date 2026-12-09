@@ -172,9 +172,16 @@ describe('runTeachingPrecheck', () => {
     expect(decideImpl).toHaveBeenCalledTimes(1);
   });
 
-  it('未注入 decideImpl 且功能开关关闭 → 返回 null、不触网', async () => {
-    const value = await runTeachingPrecheck({ message: '我懂了，继续吧' });
-    expect(value).toBeNull();
+  it('显式 off 且未注入 decideImpl → 返回 null、不触网', async () => {
+    // 2026-12-09：默认已改为 shadow，这里必须显式关掉——否则结果取决于决策模型是否配置，
+    // 单测会在有 DECISION_* 环境变量的机器上真的发出请求。
+    process.env.TEACHING_PRECHECK_MODE = 'off';
+    try {
+      const value = await runTeachingPrecheck({ message: '我懂了，继续吧' });
+      expect(value).toBeNull();
+    } finally {
+      delete process.env.TEACHING_PRECHECK_MODE;
+    }
   });
 
   it('空消息直接返回 null，不触达决策服务', async () => {
@@ -252,6 +259,21 @@ describe('本地预筛 / 模式', () => {
     expect(shouldRunTeachingPrecheck('直接告诉我答案')).toBe(true);
   });
 
+  it('学员在交答案（「我的答案：」）不触发；求答案的说法才触发', () => {
+    // 回归 2026-12-09：裸「答案」让 13 次命中里 12 次是「我的答案：xxx」，判定恒为 other。
+    expect(shouldRunTeachingPrecheck('我的答案：42')).toBe(false);
+    expect(shouldRunTeachingPrecheck('我觉得答案是 B')).toBe(false);
+    expect(shouldRunTeachingPrecheck('这题答案是什么？')).toBe(true);
+    expect(shouldRunTeachingPrecheck('直接给答案吧')).toBe(true);
+  });
+
+  it('认知负荷类说法也进判定（yield_pace 最该看懂的口语信号）', () => {
+    expect(shouldRunTeachingPrecheck('脑子跟不上了')).toBe(true);
+    expect(shouldRunTeachingPrecheck('这块又糊了')).toBe(true);
+    expect(shouldRunTeachingPrecheck('信息太多了，来不及')).toBe(true);
+    expect(shouldRunTeachingPrecheck('你慢点')).toBe(true);
+  });
+
   it('结束语 / 求助 / 跳过讲解的信号也进判定（预筛只决定要不要问）', () => {
     for (const message of [
       '今天就到这儿吧，谢谢老师',
@@ -277,6 +299,15 @@ describe('本地预筛 / 模式', () => {
     delete process.env.TEACHING_PRECHECK_MODE;
     expect(resolveTeachingPrecheckMode()).toBe('on');
     process.env.TEACHING_PRECHECK_DECISION = '0';
+    expect(resolveTeachingPrecheckMode()).toBe('off');
+  });
+
+  it('什么都不设时默认 shadow（2026-12-09 起；off 只能显式选择）', () => {
+    // 影子判定不注入、不阻塞，是给 TurnMove 定阈值的数据来源；默认 off 等于永远没有数据。
+    delete process.env.TEACHING_PRECHECK_MODE;
+    delete process.env.TEACHING_PRECHECK_DECISION;
+    expect(resolveTeachingPrecheckMode()).toBe('shadow');
+    process.env.TEACHING_PRECHECK_MODE = 'off';
     expect(resolveTeachingPrecheckMode()).toBe('off');
   });
 

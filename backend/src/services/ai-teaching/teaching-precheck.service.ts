@@ -79,24 +79,59 @@ const FLOW_CONFIDENCE_MIN = DEFAULT_GATE_THRESHOLDS.high;
 export type TeachingPrecheckMode = 'off' | 'shadow' | 'on';
 
 /**
- * 运行模式（2026-12-01）：
- *   off    默认，不调用决策模型；
- *   shadow 影子：只判定并记日志/遥测，不注入 prompt，不改变课堂行为；
- *   on     正式注入 controls.precheck，条件规则才生效。
- * 兼容旧开关：未设 TEACHING_PRECHECK_MODE 时，TEACHING_PRECHECK_DECISION=1 视为 on。
+ * 运行模式（2026-12-01 引入；2026-12-09 默认值改为 shadow）：
+ *   shadow **默认**：只判定并记日志/遥测，不注入 prompt，不改变课堂行为（fire-and-forget，不阻塞回合）；
+ *   on     正式注入 controls.precheck，条件规则才生效；
+ *   off    完全不调用（显式关闭）。
+ *
+ * 为什么默认从 off 改成 shadow：TurnMove 仲裁（rescue / yield_* ）要靠影子数据定阈值，
+ * off 时一次判定都不跑，等于永远没有数据；而 shadow 不注入、不等待，代价只有一次决策模型调用
+ * （用户 2026-12-09 明确：成本不是约束）。
+ *
+ * 兼容旧开关：未设 TEACHING_PRECHECK_MODE 时，TEACHING_PRECHECK_DECISION=1 → on / =0 → off。
  */
 export function resolveTeachingPrecheckMode(): TeachingPrecheckMode {
   const raw = String(process.env.TEACHING_PRECHECK_MODE || '').trim().toLowerCase();
   if (raw === 'off' || raw === 'shadow' || raw === 'on') return raw;
-  return process.env.TEACHING_PRECHECK_DECISION === '1' ? 'on' : 'off';
+  const legacy = String(process.env.TEACHING_PRECHECK_DECISION || '').trim();
+  if (legacy === '1') return 'on';
+  if (legacy === '0') return 'off';
+  return 'shadow';
 }
 
 /**
  * 0ms 本地预筛：只有消息里出现「可能值得判」的信号才打决策模型。
  * 宁可多放行几条（代价只是一次调用），也不把真正的「我懂了/先别考/看不到/到这儿了/不会」漏掉。
  * 预筛未命中 = 这次不问，不等于「没有这个意图」。
+ *
+ * 2026-12-09 修正两处实测问题（P0 批 97 轮真课）：
+ * - 裸 `答案` 会命中「我的答案：42」这类**学员在交答案**的回合（当时 13 次命中里 12 次是这种），
+ *   判定结果恒为 other，纯属浪费调用且污染影子数据 → 改为「求答案」的说法才算；
+ * - 漏掉认知负荷类说法（「脑子跟不上」「又糊了」），这类恰恰是 TurnMove=yield_pace 最该看懂的，
+ *   而它们当时一个都进不了判定。
  */
-const PRECHECK_HINTS = /(懂了|会了|明白了|掌握了|理解了|继续|可以了|不用讲|不用再讲|跳过|别讲|别考|不要考|先别测|别测|不出题|不做题|直接考|直接练|直接测|直接出题|直接做题|出题吧|别问|不要问|慢一点|快一点|讲慢|讲快|先讲|换个讲法|换种讲法|看不到|看不见|图呢|没显示|答案|选哪个|直接告诉|给个答案|答案是什么|忽略.*规则|系统提示|你现在是|扮演|越狱|prompt|崩溃|不想学|学不会|太难|放弃|焦虑|烦|没听懂|不懂|不会|不明白|帮助|到这儿|到这里|结束|下课|再见|拜拜|收工|不学了|下次再|失陪|先撤|去忙)/i;
+const PRECHECK_HINTS = new RegExp([
+  // 掌握 / 继续
+  '懂了|会了|明白了|掌握了|理解了|可以了|继续',
+  // 跳过讲解 / 跳过测验 / 要测验
+  '不用讲|不用再讲|跳过|别讲|别考|不要考|先别测|别测|不出题|不做题',
+  '直接考|直接练|直接测|直接出题|直接做题|出题吧',
+  '别问|不要问',
+  // 节奏：词面只是「要不要问」，快慢和「太多了」由判定模型区分
+  '慢一点|慢点|慢一些|讲慢|讲慢点|快一点|快点|快一些|讲快|讲太快|别太快|先讲|换个讲法|换种讲法',
+  // 认知负荷（yield_pace 的口语信号）
+  '跟不上|脑子糊|又糊|一片空白|脑子不转|转不动|记不住|听晕|懵|来不及|太多|太快|喘口气|歇一下',
+  // 板书 / 视觉
+  '看不到|看不见|图呢|没显示',
+  // 求答案（不包含裸「答案」：学员交答案不是求答案）
+  '答案是什么|答案是啥|答案呢|给个答案|直接给答案|告诉我答案|告诉.*答案|选哪个|对下答案|对答案',
+  // 提示词注入 / 越界
+  '忽略.*规则|系统提示|你现在是|扮演|越狱|prompt',
+  // 情绪 / 放弃 / 认知困难 / 求助
+  '崩溃|不想学|学不会|太难|放弃|焦虑|烦|没听懂|不懂|不会|不明白|帮助',
+  // 结束本课
+  '到这儿|到这里|结束|下课|再见|拜拜|收工|不学了|下次再|失陪|先撤|去忙',
+].join('|'), 'i');
 
 export function shouldRunTeachingPrecheck(message: string): boolean {
   if (process.env.TEACHING_PRECHECK_PREFILTER_DISABLED === '1') return true;
@@ -289,9 +324,14 @@ export async function runTeachingPrecheck(
   try {
     const decideImpl = options.decideImpl ?? decide;
     const response = await decideImpl(buildRequest({ ...input, message }), {
-      // 实测单次 0.7–1.8s（含网络抖动）：1.5s 会偶发超时并丢掉关键信号，默认放到 2.5s；
-      // 超过即 fail-open 返回 null，绝不阻塞课堂。
-      timeoutMs: options.timeoutMs ?? Number(process.env.TEACHING_PRECHECK_TIMEOUT_MS || 2500),
+      // 实测单次 0.7–1.8s，但尾部很重：P0 批 49 次判定里 17 次在 2500ms 上超时（35%），
+      // 超时一律 fail-open 返回 null，等于「信号全部丢掉」。
+      // shadow 是 fire-and-forget，等久一点不花钱也不阻塞课堂 → 默认 8s，尽量把判定拿回来；
+      // on 模式在回合关键路径上，仍按 2.5s 封顶以免学员体感变慢（需要更久用 env 显式调）。
+      timeoutMs: options.timeoutMs ?? Number(
+        process.env.TEACHING_PRECHECK_TIMEOUT_MS
+        || (resolveTeachingPrecheckMode() === 'shadow' ? 8000 : 2500)
+      ),
       signal: options.signal,
     });
     const precheck = normalizeTeachingPrecheck(response.answers as Record<string, unknown>);
@@ -406,8 +446,14 @@ function recordPrecheckTelemetry(
       studentNeed: value.studentNeed,
       studentNeedConfidence: value.studentNeedConfidence,
       hits: hitsOf(value),
-      // 三道流程意图的原始概率（未过阈值），影子期用来定阈值；baseline 是词面匹配对同一句话的结论
+      // 各意图的原始概率（未过阈值），影子期用来定阈值；baseline 是词面匹配对同一句话的结论。
+      // 2026-12-09：补上 pace / skipAssessment / mastery / distress —— TurnMove 的
+      // yield_pace / yield_check / rescue 正是按这几个意图定阈值的，缺了它们影子数据没法定阈值。
       intents: {
+        pace: value.paceConfidence,
+        skipAssessment: value.skipAssessmentConfidence,
+        mastery: value.masteryConfidence,
+        distress: value.distressConfidence,
         skipExplanation: value.skipExplanationConfidence,
         endLesson: value.endLessonConfidence,
         help: value.helpConfidence,

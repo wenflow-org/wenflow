@@ -36,7 +36,8 @@
 | 变量 | 行为差异 | 读取点 |
 | --- | --- | --- |
 | `WENFLOW_TWO_STAGE_TEACHING` | 两阶段教学：先 reasoning 产 analysis，再 chat 产 reply | backend/src/skills/teaching-turn/index.ts |
-| `TEACHING_PRECHECK_DECISION` | 课堂前检改用决策模型（默认走确定性规则） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MODE` | 课堂前检模式：`shadow`（默认，只判定 + 记遥测）/ `on`（注入 controls.precheck）/ `off` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_DECISION` | 旧开关：`1` = on / `0` = off（未设 MODE 时生效） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_PREFILTER_DISABLED` | 课堂前检跳过代码预过滤 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION` | 论证判别改用决策模型 | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `RESPONSE_TRIAGE_DECISION` | 响应分诊改用决策模型 | backend/src/services/learning/response-triage.ts |
@@ -150,6 +151,7 @@
 | `DASHSCOPE_API_KEY`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts<br>backend/src/scripts/eval-goal-material/gate.ts |
 | `LLM_GENERATE_MAX_PER_HOUR` | backend/src/routes/learning.helpers.ts |
 | `LLM_PROVIDERS_CONFIG` | backend/src/config/models.config.ts |
+| `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
 | `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
 | `LOG_LEVEL` | backend/src/utils/logger.ts |
 | `LOG_TRIAGE_DECISION_MODEL` ⚠ | backend/src/services/admin/log-triage.service.ts |

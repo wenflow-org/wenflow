@@ -75,7 +75,8 @@ export const GUARD_WEAKENING_SWITCHES: readonly DangerSwitch[] = [
  */
 export const BEHAVIOR_SWITCHES: readonly DangerSwitch[] = [
   { name: 'WENFLOW_TWO_STAGE_TEACHING', risk: '两阶段教学：先 reasoning 产 analysis，再 chat 产 reply' },
-  { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检改用决策模型（默认关闭，走确定性规则）' },
+  { name: 'TEACHING_PRECHECK_DECISION', risk: '课堂前检改用决策模型（旧开关：1=on / 0=off，未设走 MODE）' },
+  { name: 'TEACHING_PRECHECK_MODE', risk: '课堂前检模式：shadow（默认，只判定不注入）/ on（注入 controls.precheck）/ off' },
   { name: 'TEACHING_PRECHECK_PREFILTER_DISABLED', risk: '课堂前检跳过代码预过滤，全部交给模型判' },
   { name: 'TEACHING_ARGUMENT_TASK_DECISION', risk: '论证判别改用决策模型' },
   { name: 'RESPONSE_TRIAGE_DECISION', risk: '响应分诊改用决策模型' },
