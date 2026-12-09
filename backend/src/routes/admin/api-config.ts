@@ -52,7 +52,7 @@ router.get('/', async (req, res) => {
         defaultModel: config.defaultModel,
         defaultEvaluationModel: config.defaultEvaluationModel,
         defaultTemperature: config.defaultTemperature ?? 0.7,
-        defaultMaxTokens: config.defaultMaxTokens ?? 2048,
+        defaultMaxTokens: config.defaultMaxTokens ?? 64000,
         defaultThinkingMode: config.defaultThinkingMode || 'default',
         defaultReasoningEffort: config.defaultReasoningEffort || 'default',
         defaultResponseFormat: config.defaultResponseFormat || 'none',

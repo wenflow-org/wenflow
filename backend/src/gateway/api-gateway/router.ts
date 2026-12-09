@@ -15,6 +15,19 @@ const SKILL_KEY_CONTEXT = 'system.skill_model_configs.apiKey';
 const USER_KEY_CONTEXT = 'main.user_api_configs.apiKey';
 const USER_AGENT_KEY_CONTEXT = 'main.user_agent_model_configs.apiKey';
 
+/**
+ * 路由层输出预算兜底（2026-12-09 由 2000 提到 64000）。
+ *
+ * 2000 是历史遗留值，远低于注册表里各模型的 `defaultMaxTokens`（32768）。网关在
+ * `finish_reason=length` 时已改判 `TRUNCATED_OUTPUT` 失败（见 executor.ts），兜底值定得太低
+ * 会把「本来写得完的回复」变成整轮失败：实测 dev 库 4438 次成功调用里有 10 次踩到
+ * `finish_reason=length`，其中 2000/2047/2048 三档正是被这个量级的预算截断的。
+ *
+ * 64000 与 `prompts/core/*.yaml` 里长产出技能的声明值同档；真正的上限仍由模型能力
+ * `maxOutputTokens` 在 `resolve-llm-call-params` 里 clamp，这里只是「没人配时的合理默认」。
+ */
+const DEFAULT_ROUTE_MAX_TOKENS = 64_000;
+
 interface Config {
   providerId: string;
   endpoint: string;
@@ -402,7 +415,7 @@ export class APIRouter {
         thinkingMode: 'default',
         reasoningEffort: 'default',
         temperature: config.temperature ?? platformConfig?.defaultTemperature ?? 0.7,
-        maxTokens: config.maxTokens ?? platformConfig?.defaultMaxTokens ?? 2000,
+        maxTokens: config.maxTokens ?? platformConfig?.defaultMaxTokens ?? DEFAULT_ROUTE_MAX_TOKENS,
         // 用户自选 agent 端点与平台端点同口径：跟随管理员网络策略（2026-10-08 纪元 2 拍板）
         privateNetworkPolicy: 'runtime'
       };
@@ -464,7 +477,7 @@ export class APIRouter {
         reasoningEffort,
         responseFormat,
         temperature: 0.7,
-        maxTokens: 2000,
+        maxTokens: DEFAULT_ROUTE_MAX_TOKENS,
         // 用户自有 provider：开发者自选端点（内网/外网都可以），跟随管理员网络策略
         // （allowPrivateNetwork / privateNetworkHosts 白名单），不再写死 public-only。
         // 2026-10-08 拍板：模拟真实情景——开发者自己决定走什么网络。
@@ -585,7 +598,7 @@ export class APIRouter {
         reasoningEffort: this.normalizeReasoningEffort(modelDefaults.reasoningEffort || config.defaultReasoningEffort || 'default'),
         responseFormat: this.normalizeResponseFormat(modelDefaults.responseFormat ?? config.defaultResponseFormat),
         temperature: config.defaultTemperature ?? 0.7,
-        maxTokens: config.defaultMaxTokens ?? 2000,
+        maxTokens: config.defaultMaxTokens ?? DEFAULT_ROUTE_MAX_TOKENS,
         privateNetworkPolicy: 'runtime',
         providerType: 'openai-compatible',
         source: 'platform'
@@ -611,7 +624,7 @@ export class APIRouter {
       reasoningEffort: 'default',
       responseFormat: 'none',
       temperature: 0.7,
-      maxTokens: 2000,
+      maxTokens: DEFAULT_ROUTE_MAX_TOKENS,
       privateNetworkPolicy: 'runtime',
       providerType: 'openai-compatible',
       source: 'env-fallback'

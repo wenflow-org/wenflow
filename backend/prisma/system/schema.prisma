@@ -87,7 +87,9 @@ model platform_api_configs {
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @default(now())
   defaultTemperature     Float     @default(0.7)
-  defaultMaxTokens       Int       @default(2000)
+  /// 2026-12-09 由 2000 提到 64000：网关把 finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，
+  /// 过小的输出预算会把「本来写得完的回复」变成整轮失败。真正上限仍由模型 maxOutputTokens clamp。
+  defaultMaxTokens       Int       @default(64000)
   defaultThinkingMode    String?   @default("default")
   defaultReasoningEffort String?   @default("default")
   defaultResponseFormat  String?   @default("none")

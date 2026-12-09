@@ -274,6 +274,20 @@ describe('本地预筛 / 模式', () => {
     expect(shouldRunTeachingPrecheck('你慢点')).toBe(true);
   });
 
+  it('「直接告诉我…」不限定接「答案」（回归 2026-12-09）', () => {
+    // 去掉裸「答案」时把旧正则的 `直接告诉` 一起丢了：下面几句在重构前都能命中，
+    // 重构后全部静默跳过判定。求答案不一定要说出「答案」二字。
+    for (const message of [
+      '直接告诉我答案',
+      '直接告诉我步骤',
+      '直接告诉我思路',
+      '直接告诉我怎么做',
+      '别绕了，直接告诉我',
+    ]) {
+      expect(shouldRunTeachingPrecheck(message)).toBe(true);
+    }
+  });
+
   it('结束语 / 求助 / 跳过讲解的信号也进判定（预筛只决定要不要问）', () => {
     for (const message of [
       '今天就到这儿吧，谢谢老师',
