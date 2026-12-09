@@ -31,6 +31,7 @@ export const FAMILY_ZH: Record<string, string> = {
   confirmedProposal: '确认方案',
   structuredData: '结构化档案',
   core: '核心数据',
+  state: '回合状态',
   conceptLedger: '概念掌握情况',
   milestones: '学习里程碑',
   path: '路径主干',
@@ -89,6 +90,91 @@ export const FAMILY_ZH: Record<string, string> = {
 
 export function familyZh(name: string): string {
   return FAMILY_ZH[name] || name
+}
+
+/**
+ * aux 型 skill 的产物去向（2026-12-09）。
+ *
+ * 这类 skill 在 `prompts/skills.yaml` 登记为 `kind: aux`，按既有设计**不进字段路由**
+ * （11 条 aux 同此口径）。所以连线图上它们是 0 输入 0 产出——这是如实的，不是漏声明。
+ * 但字面「0 产出」会被读成「它什么都没做」，而它们的产物其实直接进了课堂。
+ *
+ * 文案口径：卡片只有 300px 宽（缩放到 26% 时更窄），说明必须**一行说得完**。
+ * 所以这里只写「产物是什么 → 去了哪」，细节（文件/字段/判分入口）留给 title 与代码。
+ */
+export const AUX_PRODUCT_NOTE: Record<string, string> = {
+  'skill:teaching-opening':
+    '产物直接进课堂首屏消息（开场白 + 引导问），不登记为路由字段',
+  'skill:teaching-exit-ticket':
+    '产物写入 session 产物（终检题），不登记为路由字段',
+}
+
+/** 未收录的 aux 给一句通用说明（不编造具体去向） */
+export const AUX_PRODUCT_NOTE_FALLBACK =
+  'aux 型 skill：按既有设计不进字段路由，产物由调用方直接消费'
+
+export function auxProductNote(agentId: string): string {
+  return AUX_PRODUCT_NOTE[agentId] || AUX_PRODUCT_NOTE_FALLBACK
+}
+
+/**
+ * 业务相位（2026-12-09）：编排定义 `step.phase` 的展示口径。
+ *
+ * 背景：03 教学阶段的 8 张卡原本平铺成一条左→右的链，读起来像「按 1..8 顺序各跑一遍」。
+ * 真实的执行体是 `LearnStage` 状态机：开场一次、回合循环 N 次、收尾一次。编排定义现在
+ * 显式声明每步属于哪个相位，画布据此在卡上方画相位带——这是「业务流程」而不是「步骤清单」。
+ *
+ * `repeat` 是该相位的运行次数口径，直接写在带上，避免运营去猜「这几张卡到底跑几次」。
+ * 未收录的相位原样显示原文（不编造）。
+ */
+export const PHASE_META: Record<string, { label: string; repeat: string; hint: string }> = {
+  build: {
+    label: '装配',
+    repeat: '每回合前置',
+    hint: '进入回合前先装配上下文：学习者快照、当前任务、画像信号与控制项',
+  },
+  open: {
+    label: '开场',
+    repeat: '一次',
+    hint: '会话开始时生成开场白与引导问，产物直接进首屏消息',
+  },
+  loop: {
+    label: '回合循环',
+    repeat: '每条学生消息重进',
+    hint: '学生每说一句就重跑一遍：教学回合 →（条件）伴学补强 / 检查点裁决 / 出口测验',
+  },
+  close: {
+    label: '收尾',
+    repeat: '一次',
+    hint: '会话结束时总结课堂、刷新学习者投影，并生成只记录不执行的重规划建议',
+  },
+  /* 仿真链（05）：它陪跑的就是 01/02/03 那三段，相位名用「跑到了哪一段」，
+     与主链三张图的阶段名对齐，而不是另起一套 sim 术语。 */
+  claim: {
+    label: '陪跑澄清',
+    repeat: '按目标对话轮次',
+    hint: '虚拟学习者扮演学生，把 01 目标澄清整段真实跑一遍',
+  },
+  plan: {
+    label: '陪跑规划',
+    repeat: '一次',
+    hint: '目标收敛后跑 02 路径规划；legacy 路径评审只在旧版 assisted 座舱里触发',
+  },
+  teach: {
+    label: '陪跑教学',
+    repeat: '按教学回合',
+    hint: '跑 03 课堂教学：虚拟学习者每回合作答，交给真实教学 Agent 推进',
+  },
+  grade: {
+    label: '评测与沉淀',
+    repeat: '会话结束后',
+    hint: '裁判与保真度审计走独立面（/api/admin/session-audits，仅黑盒 API 会话），课后记忆沉淀在任一链路完成时触发',
+  },
+}
+
+export function phaseMeta(phase?: string): { label: string; repeat: string; hint: string } {
+  if (!phase) return { label: '', repeat: '', hint: '' }
+  return PHASE_META[phase] || { label: phase, repeat: '', hint: '' }
 }
 
 const UI_COPY_FAMILY_EXACT = new Set([

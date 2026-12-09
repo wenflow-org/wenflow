@@ -139,6 +139,14 @@ const RESIDUE_ONLY_SKILLS: readonly string[] = [
   'triage-judge',
   // 2026-12-07 profile-progress-report 完整退役（曾注册；同「不动历史数据」口径）
   'profile-progress-report',
+  // 2026-12-09 补登其改名前的旧 id：learner-progress-report 的 alias 随 skill 一起从户口簿移除，
+  // alias 映射因此消失，DB 里的 ACTIVE 历史行失去豁免依据，W1 会把它当真残留报出来。
+  'learner-progress-report',
+  // 2026-11-23 元技能退役（skill-author / skill-compiler）：注册代码与户口簿当时已摘，
+  // 但漏登本名单——W1 于是把 system.db 里的 ACTIVE 历史行当残留报异常，健康中心长期 2 项红点。
+  // 按本文件维护规则第 1 条（曾注册过即登记），本批口径为「不动历史数据」故放 RESIDUE_ONLY。
+  'skill-author',
+  'skill-compiler',
 ] as const;
 
 /**

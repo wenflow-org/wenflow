@@ -98,7 +98,9 @@ describe('structured-validator：Delta 模式', () => {
     const onlyConfidence = JSON.stringify({ reply: '好', nextQuestions: [], state: { confidence: 0.6 } });
     expect(validateGoalConversationStructuredOutput(onlyConfidence, { deltaMode: true }).valid).toBe(true);
 
-    const badConfidence = JSON.stringify({ reply: '好', nextQuestions: [], state: { confidence: 'high' } });
-    expect(validateGoalConversationStructuredOutput(badConfidence, { deltaMode: true }).valid).toBe(false);
+    /* 2026-12-09：confidence 已退出模型输出（平台按 stage 档位派生），校验层不再读它——
+       即便模型多发了这个字段，也不该因为它的类型问题判整条输出非法。 */
+    const strayConfidence = JSON.stringify({ reply: '好', nextQuestions: [], state: { confidence: 'high' } });
+    expect(validateGoalConversationStructuredOutput(strayConfidence, { deltaMode: true }).valid).toBe(true);
   });
 });

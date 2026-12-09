@@ -219,7 +219,9 @@ describe('条件条款路径 ↔ 真实装配对账（teaching-turn.yaml 的 〔
     const emitInput = attachEngineKeys(
       await buildTeachingTurnInput(SESSION_RICH, CONTEXT_RICH, {
         ...OPTIONS_RICH,
-        precheck: { ...OPTIONS_RICH.precheck, skipAssessmentRequest: false },
+        // 正例要把两个「让位」来源都清掉：skipAssessmentRequest（2026-12-08 起的硬闸）
+        // 与 emotionalDistress（2026-12-09 起 rescue 回合统一不出题，与 prompt「急救轮不推进新知识点」对齐）
+        precheck: { ...OPTIONS_RICH.precheck, skipAssessmentRequest: false, emotionalDistress: false },
       } as never),
     );
     expect(isConditionMet('controls.emitCheckpoint === true', emitInput)).toBe(true);

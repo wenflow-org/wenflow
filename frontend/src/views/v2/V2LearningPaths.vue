@@ -32,7 +32,7 @@
         v-else-if="loadError"
         tone="error"
         title="路径加载失败"
-        description="网络或服务暂时不可用，你的学习进度不受影响。"
+        description="网络或服务暂时不可用。"
         action-text="重试"
         @action="load"
       />
@@ -224,7 +224,6 @@
           v-else-if="cards.length === 0"
           tone="empty"
           title="还没有学习路径"
-          description="问流会把你规划的目标拆成可执行的阶段与任务，再带你逐步学下去。"
           action-text="规划第一个目标"
           @action="router.push('/goal-conversation')"
         />
@@ -330,7 +329,7 @@ const deleteBusy = ref(false);
     2026-10-08 走查 #15：这两处原先各写一份，轮询一跑就把「主结构生成中，一般 1-2 分钟内完成…」
     换成「主结构生成中…」，那句用户最需要的时长承诺整段消失（手机档实测只剩短句，
     且本屏 docH=视口高、没有滚动可达的后半段）。抽成一处后不可能再各自漂移。 */
-const CORE_PHASE_TEXT = '路径生成中，完成后会出现在这里…';
+const CORE_PHASE_TEXT = '路径生成中…';
 function phaseTextOf(lc: { phase?: string | null; completedStages?: number | null; totalStages?: number | null }) {
   if (lc.phase === 'core') return CORE_PHASE_TEXT;
   // 阶段数已满但整体未 ready：这是「任务正在写入」而不是 100% 卡死（#112）
@@ -584,9 +583,8 @@ const emptyText = computed(() => {
 
 /** 空态补一句「下一步能做什么」（标题保持 ≤20 字，说明行给动作指向） */
 const emptyHint = computed(() => {
-  if (search.value) return '换个关键词，或清空搜索看全部路径。';
-  if (cards.value.length === 0) return '说出最近想解决的一件事，就能开始规划。';
-  return '换一个状态筛选试试。';
+  if (search.value) return '换个关键词试试。';
+  return '';
 });
 const emptyActionText = computed(() => {
   if (cards.value.length === 0) return '规划第一个目标';
@@ -794,7 +792,13 @@ onBeforeUnmount(() => {
 }
 .filter--active b { color: var(--blue-deep); }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+/* 卡片网格（2026-12-09 4K 走查修复）：最小轨道宽度跟随全局字号档一起放大。
+   此前是硬编码 minmax(320px, 1fr)：≥1440 起标题字号按 --mk-fs-scale 涨到 17.5/20px，
+   而卡片仍是 320 起、实测落在 360，一行能容的字反而变少——
+   「乡土社会结构：概念界定与篇目共读」在 1477/1920/2363 都是一行，到 2954/3840
+   被迫折成「乡土社会结构：概 / 念界定与篇目共读」（8 + 10 字），首行断在词中间。
+   乘上 --mk-fs-scale 后：2954 落 4 列 454px、3840 同档 4 列 454px，上述标题恢复单行。 */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--mk-fs-scale, 1)), 1fr)); gap: 16px; }
 /* 卡片＝原型两段式窄列表卡（wf-pathcard / wf-pathitem）：16px 内边距、16 圆角、无缩略图方块、
    无描述段落、无 hover 抬升（原型 wf-card 只靠光标示意可点，状态由常驻徽章承担） */
 .pcard {
@@ -867,7 +871,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   /* 2026-12-02 走查：三栏网格下 295px 标题盒会把 18 字路径名切成
      「…违约金判 / 读」——第二行只剩一个字，且首行右缘贴住 ⋯ 菜单。
-     balance 让两行长度接近，消除单字孤行。 */
+     balance 让两行长度接近，消除单字孤行。
+     2026-12-09 4K 走查复核后保留 balance：当时的「换行太早」不是它单独造成的，
+     病根是下面的卡片最小宽度没跟字号档一起放大（详见 .cards 注释）。盒宽修好后
+     再对比同一条 21 字标题——balance 断在「·」分隔处（10/11），
+     pretty 会留 19+2 的孤尾「设计」，两害相权仍取 balance。 */
   text-wrap: balance;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }

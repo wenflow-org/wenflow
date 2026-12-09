@@ -101,7 +101,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="loading && !rows.length" :cols="7" />
+      <MockSkeletonTable v-if="loading && !rows.length" :cols="7" flat />
       <MkEmptyState
         v-else-if="failed"
         min

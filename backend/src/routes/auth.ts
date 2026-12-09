@@ -13,7 +13,7 @@ import {
   resolveRefreshToken,
   THIRTY_DAYS_MS,
 } from '../utils/auth-cookie';
-import { verifyRefreshToken } from '../utils/session-token';
+import { verifyRefreshToken, classifyTokenError } from '../utils/session-token';
 import { rotateUserSession, revokeUserSessionByToken } from '../services/auth/user-session.service';
 import { logger } from '../utils/logger';
 import {
@@ -453,14 +453,17 @@ router.post('/refresh', async (req, res, next) => {
       data: { message: '令牌已刷新' }
     });
   } catch (error: any) {
-    if (error.name === 'TokenExpiredError') {
+    /* 按错误类分类，不只认 TokenExpiredError / JsonWebTokenError 两个 name
+       （2026-12-09：`nbf` 在未来的 NotBeforeError 会被漏成 500）。 */
+    const kind = classifyTokenError(error);
+    if (kind === 'expired') {
       logRefreshFailure(req, 'token_expired', { expiredAt: error.expiredAt || null });
       return res.status(401).json({
         success: false,
         error: { message: '刷新令牌已过期，请重新登录', code: 'REFRESH_TOKEN_EXPIRED' }
       });
     }
-    if (error.name === 'JsonWebTokenError') {
+    if (kind === 'not_before' || kind === 'invalid') {
       logRefreshFailure(req, 'token_invalid', { error: String(error.message || '').slice(0, 120) });
       return res.status(401).json({
         success: false,

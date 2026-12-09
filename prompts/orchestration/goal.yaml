@@ -2,6 +2,25 @@
 # 由字段路由 seed TS 机械迁移（1:1）；seed TS 已退役，本文件为唯一声明源。
 #
 # contracts.displayName/description 仍由 agent-manifest 派生（yaml 只声明 agentId）。
+#
+# 2026-12-09 对齐 core v21（用户走查 01 连线图）：
+#   此前本文件仍是「旧版字段注册表 + 后端派生落库视图」，导致图上三处失真：
+#     · understanding 只画了 surface_goal/real_problem/time_dimensions 等**后端派生**字段，
+#       v21 模型真正产出的 targetDiscipline / skill_nature / platform_judgment /
+#       cognitive_profile / emotional_profile / learning_signal 等一个都没出现；
+#     · clarification（唯一真相源）被压成一行 object，图上「澄清契约」失踪；
+#     · core.stage / core.isCompleted 这类运行时信封被当成 skill 模型产出，混进「核心数据」。
+#   本次按 prompts/core/goal-conversation.yaml（coreVersion 21）逐项对齐：
+#     1) 真实字段：state.* / understanding.*（14 个顶层属性，与 core 声明一一对应）/
+#        clarification.*（7 个顶层块：core / baseline / stopping / constraints / assumptions /
+#        blockingNeed / unknowns）/ nextAction / proposalAction / confirmedProposal.* / quickReplies；
+#     2) 派生节点：surface_goal 等 17 个 backend 由 clarification 确定性派生的兼容字段
+#        保留路由（它们确实流向 path），但 promptRole 改为 derived-presentation，
+#        图上挂「派生」徽章，不再冒充模型产出；
+#     3) 运行时信封：state.conversationId / state.isCompleted 由平台状态机注入
+#        （core 只声明 state.stage/state.confidence），归 control-signal 且 render: hidden。
+#     数据面口径不变：path 侧仍从 collectedData.clarification / understanding 读取，
+#     本文件只影响 admin 侧的字段流转图、可达性与漂移对账（运行时不读这张表）。
 
 stage: goal
 order: 1
@@ -13,669 +32,438 @@ contracts:
   - agentId: goal-agent
 
 fields:
-  # === skill:goal-conversation 产出 ===
-  # hard-required
-  - fieldId: understanding.surface_goal
-    promptRole: hard-required
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.surface_goal
-    snakeName: surface_goal
-    camelName: surfaceGoal
-    persistKey: surfaceGoal
-    description: 用户最初表述的"想学什么"原话（后端由 clarification 派生兼容）
-    systemLocked: true
-  - fieldId: understanding.real_problem
-    promptRole: hard-required
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.real_problem
-    description: 深层真实问题（回溯后收敛，后端由 clarification 派生兼容）
-    systemLocked: true
-  - fieldId: understanding.available_resources.time_budget
-    promptRole: hard-required
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_budget
-    description: 时间预算（后端由 clarification 派生兼容）
-    systemLocked: true
-  - fieldId: understanding.available_resources.time_horizon
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_horizon
-    description: 时间视角（紧迫 vs 从容，后端由 clarification 派生兼容）
-  - fieldId: understanding.success_criteria.observable_result
-    promptRole: hard-required
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.success_criteria.observable_result
-    description: 学习成功的可观察结果（后端由 clarification 派生兼容）
-    systemLocked: true
-  # soft-info
-  - fieldId: understanding.current_baseline.level
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.current_baseline.level
-    description: 当前水平（后端由 clarification 派生兼容）
-  - fieldId: understanding.current_baseline.evidence
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.current_baseline.evidence
-    description: 当前水平的证据（后端由 clarification 派生兼容）
-  - fieldId: understanding.success_criteria.acceptance_check
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.success_criteria.acceptance_check
-    description: 验收检查方法（后端由 clarification 派生兼容）
-  - fieldId: understanding.available_resources.time_per_session
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_per_session
-    description: 每次学习时长（后端由 clarification 派生兼容）
-  - fieldId: understanding.constraints_and_boundaries
-    promptRole: soft-info
-    valueType: array<string>
-    pathInRawOutput: internal.ext.goalConversation.understanding.constraints_and_boundaries
-    description: 约束与边界（后端由 clarification 派生兼容）
-    bindings:
-      accumulate: true
-  - fieldId: understanding.pain_points
-    promptRole: soft-info
-    valueType: array<string>
-    pathInRawOutput: internal.ext.goalConversation.understanding.pain_points
-    description: 当前痛点（后端由 clarification 派生兼容）
-  - fieldId: understanding.scenario
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.scenario
-    description: 学习场景（后端由 clarification 派生兼容）
-  - fieldId: understanding.deadline_text
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.deadline_text
-    description: 截止日期文本（后端由 clarification 派生兼容）
-  - fieldId: understanding.deadline_date
-    promptRole: soft-info
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.deadline_date
-    description: 外部截止绝对日期（YYYY-MM-DD，后端由 clarification 派生兼容）
-  - fieldId: understanding.time_dimensions
-    promptRole: hidden-inference
-    valueType: object
-    pathInRawOutput: internal.ext.goalConversation.understanding.time_dimensions
-    description: 时间物理边界（后端由 clarification.constraints 派生：timeModelVersion=2 / sessionsLengthMin / sessionsLengthSource / deadlineDate）
-  # hidden-inference
-  - fieldId: understanding.background_experience
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.background_experience
-    description: 背景经验推断（后端由 clarification 派生兼容）
-  - fieldId: understanding.targetDiscipline
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.targetDiscipline
-    description: 用户真正要学的学科/知识体系（工作/开发背景不抢主语）
-  - fieldId: understanding.applicationContext
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.applicationContext
-    description: 应用背景/迁移场景（仅用于例子与迁移，不替代学习目标）
-  - fieldId: clarification
-    promptRole: hard-required
-    valueType: object
-    pathInRawOutput: internal.ext.goalConversation.clarification
-    description: 澄清契约（唯一事实源：core / baseline / stopping / constraints / assumptions / blockingNeed / unknowns）
-  - fieldId: nextAction
+  # ============================================================
+  # 运行时信封 / 平台状态机（core 声明 state.stage / state.confidence；
+  # conversationId / isCompleted 为执行信封注入，不是 skill 的模型产出）
+  # ============================================================
+  - fieldId: state.stage
     promptRole: control-signal
     valueType: string
-    pathInRawOutput: internal.ext.goalConversation.nextAction
-    description: 澄清推进动作（enum ask|propose|close）
-  - fieldId: proposalAction
+    pathInRawOutput: internal.core.stage
+    description: "回合阶段（understanding / proposing / completed；由平台状态机与用户点击确认流转，模型不得输出 ready）"
+  - fieldId: state.confidence
+    promptRole: control-signal
+    valueType: number
+    pathInRawOutput: internal.core.confidence
+    description: "收敛置信度 0-0.99（纯观测指标，不参与阶段推进；仅作 UI 进度条）"
+  - fieldId: state.conversationId
     promptRole: control-signal
     valueType: string
-    pathInRawOutput: internal.ext.goalConversation.proposalAction
-    description: 草稿动作（enum keep|update|clear）；clear=用户大幅换目标，清空旧提案并退回 understanding
-  # 2026-10-24 契约同步批：以下分诊/结构化字段此前仅存在于提示词与消费端，补齐声明层
+    pathInRawOutput: internal.core.conversationId
+    description: "对话 ID（运行时信封注入，非模型产出）"
+  - fieldId: state.isCompleted
+    promptRole: control-signal
+    valueType: boolean
+    pathInRawOutput: internal.core.isCompleted
+    description: "对话是否完成（运行时信封注入，非模型产出）"
+
+  # ============================================================
+  # understanding · 模型真实产出（core v21 声明 14 个顶层属性，hidden 后台判断）
+  # ============================================================
   - fieldId: understanding.primary_block_type
     promptRole: hidden-inference
     valueType: string
+    enumValues: [capability, oneoff_operation, environment_tooling, permission_process, emotion_relationship]
     pathInRawOutput: internal.ext.goalConversation.understanding.primary_block_type
-    description: 主阻塞类型诊断（enum capability|oneoff_operation|environment_tooling|permission_process|emotion_relationship；达到诊断门槛才填，证据不足整体留空；影响平台分诊与路径体量）
+    description: "主阻塞类型（hidden；学习类默认 capability，证据不足留空）"
   - fieldId: understanding.recurrence
     promptRole: hidden-inference
     valueType: string
+    enumValues: [oneoff, recurring]
     pathInRawOutput: internal.ext.goalConversation.understanding.recurrence
-    description: 主阻塞是否反复发生（enum oneoff|recurring；与 primary_block_type 同门槛同留空规则）——triage 分流钥匙（transferable×recurrence）
+    description: "主阻塞是否反复发生（hidden；与 primary_block_type 同门槛）"
   - fieldId: understanding.block_type_evidence
     promptRole: hidden-inference
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.understanding.block_type_evidence
-    description: primary_block_type 的一句支撑证据（优先保留用户原话关键词）
-  - fieldId: understanding.support_need
+    description: "支撑 primary_block_type 的一句用户原话证据（hidden）"
+  - fieldId: understanding.skill_nature
     promptRole: hidden-inference
     valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.support_need
-    description: 学习之外的支持需求（enum none|emotional|referral，后端由 clarification 派生兼容）
+    enumValues: [tool_operation, cognitive_internalized, physical_internalized, knowledge_structure]
+    pathInRawOutput: internal.ext.goalConversation.understanding.skill_nature
+    description: "能力物理属性（hidden；决定下游 AI 能否代跑核心动作）"
+  - fieldId: understanding.platform_judgment
+    promptRole: hidden-inference
+    valueType: string
+    enumValues: [judgeable_output, judgeable_sensor, not_judgeable]
+    pathInRawOutput: internal.ext.goalConversation.understanding.platform_judgment
+    description: "平台可判定性（hidden；not_judgeable 须在 reply 说明边界并收口）"
+  - fieldId: understanding.targetDiscipline
+    promptRole: hidden-inference
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.targetDiscipline
+    description: "用户真正要学的学科 / 知识体系（hidden；「在做 X，想学 Y」时必须填 Y）"
+  - fieldId: understanding.applicationContext
+    promptRole: hidden-inference
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.applicationContext
+    description: "应用背景 / 迁移场景（hidden，只用于例子与迁移设计，不替代 targetDiscipline）"
+  - fieldId: understanding.suspected_prerequisites
+    promptRole: hidden-inference
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.understanding.suspected_prerequisites
+    description: "疑似前置风险（hidden，≤2 条概念名；已确认不会的走 clarification.baseline.unknown，不重复）"
+  - fieldId: understanding.learning_signal
+    promptRole: hidden-inference
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.learning_signal
+    description: "交付与节奏偏好原话摘要（hidden，≤30 字，被动捕获；无证据留空）"
+  - fieldId: understanding.goal_orientation
+    promptRole: hidden-inference
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.goal_orientation
+    description: "目标取向（hidden）：「偏掌握型」或「偏表现型」开头 + 一句依据，≤40 字"
+  - fieldId: understanding.cognitive_profile
+    promptRole: hidden-inference
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.understanding.cognitive_profile
+    description: "学习支持信号 {prior_knowledge_structure(scattered|systematic|blank), confusion_pattern(application-difficulty|concept-confusion|principle-misunderstanding|terminology-barrier)}；被动捕获，无证据整体留空"
+  - fieldId: understanding.emotional_profile
+    promptRole: hidden-inference
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.understanding.emotional_profile
+    description: "稳定学习基调 {confidence_level(confident|moderate|anxious)}；被动捕获，与当轮 blockingNeed 分工不互相替代"
   - fieldId: understanding.school_anchor
     promptRole: hidden-inference
     valueType: object
     pathInRawOutput: internal.ext.goalConversation.understanding.school_anchor
-    description: 校内体系锚 {textbook 教材版本, examScope 考试形式, schoolPace 在校进度}；身处教材/考试体系才填，至少一项有值，无依据整体留空（教学侧 pathBackgroundContext.schoolAnchor 消费）
-  - fieldId: understanding.skill_nature
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.skill_nature
-    description: 技能性质 tool_operation|cognitive_internalized|physical_internalized|knowledge_structure；决定 AI 能否代跑核心动作，判不出留空（2026-10-27 补齐路由声明）
-  - fieldId: understanding.platform_judgment
-    promptRole: hidden-inference
-    valueType: string
-    pathInRawOutput: internal.ext.goalConversation.understanding.platform_judgment
-    description: 平台可判定性 judgeable_output|judgeable_sensor|not_judgeable；与 skill_nature 相互独立
+    description: "校内体系锚 {textbook 教材版本, examScope 考试范围, schoolPace 在校进度}；无依据整体留空（pathBackgroundContext.schoolAnchor 消费）"
   - fieldId: understanding.needsMaterial
     promptRole: hidden-inference
     valueType: object
     pathInRawOutput: internal.ext.goalConversation.understanding.needsMaterial
-    description: 资料需求 {kind,title,why,origin(public|private),queries[]}；origin=private 表示内部/私有资料，下游跳过联网、等待用户上传；无需求留空（下游 path-material-collect 消费）
-  # proposal-output
+    description: "资料需求 {kind,title,why,origin(public|private),queries[]}；origin=private 表示内部/私有资料，下游跳过联网等待用户上传；无需求整体省略（path-material-collect 消费）"
+
+  # ============================================================
+  # understanding · 后端派生字段（derived-presentation）
+  # 来自 clarification-derivation.ts：模型不再输出，后端从 clarification 确定性派生，
+  # 供下游 path / 前端展示消费。图上保留真实流转，但徽章标「派生」，不冒充模型产出。
+  # ============================================================
+  - fieldId: understanding.surface_goal
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.surface_goal
+    description: "用户最初表述的「想学什么」原话（派生：clarification.core.evidence[0] ?? core.question）"
+    systemLocked: true
+  - fieldId: understanding.real_problem
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.real_problem
+    description: "深层真实问题（派生：clarification.core.question）"
+    systemLocked: true
+  - fieldId: understanding.background_experience
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.background_experience
+    description: "背景经验（派生：clarification.baseline.known / evidence）"
+    systemLocked: true
+  - fieldId: understanding.constraints_and_boundaries
+    promptRole: derived-presentation
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.understanding.constraints_and_boundaries
+    description: "约束与边界（派生：clarification.constraints.environment）"
+    bindings:
+      accumulate: true
+    systemLocked: true
+  - fieldId: understanding.pain_points
+    promptRole: derived-presentation
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.understanding.pain_points
+    description: "当前痛点（派生：clarification.core.evidence）"
+    systemLocked: true
+  - fieldId: understanding.scenario
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.scenario
+    description: "学习场景（派生：surface_goal / background_experience / real_problem 合成）"
+    systemLocked: true
+  - fieldId: understanding.current_baseline.level
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.current_baseline.level
+    description: "当前水平（派生：clarification.baseline.evidence；不写 beginner/intermediate 等级）"
+    systemLocked: true
+  - fieldId: understanding.current_baseline.evidence
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.current_baseline.evidence
+    description: "当前水平证据（派生：clarification.baseline.evidence 拼接）"
+    systemLocked: true
+  - fieldId: understanding.success_criteria.observable_result
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.success_criteria.observable_result
+    description: "学习成功的可观察结果（派生：clarification.stopping.statement）"
+    systemLocked: true
+  - fieldId: understanding.success_criteria.acceptance_check
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.success_criteria.acceptance_check
+    description: "验收检查方法（派生：clarification.stopping.evidence）"
+    systemLocked: true
+  - fieldId: understanding.available_resources.time_budget
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_budget
+    description: "时间预算（派生：clarification.constraints.timePerSessionMin）"
+    systemLocked: true
+  - fieldId: understanding.available_resources.time_horizon
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_horizon
+    description: "时间视角（派生：clarification.constraints.deadline）"
+    systemLocked: true
+  - fieldId: understanding.available_resources.time_per_session
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.available_resources.time_per_session
+    description: "每次学习时长（派生：clarification.constraints.timePerSessionMin）"
+    systemLocked: true
+  - fieldId: understanding.deadline_text
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.deadline_text
+    description: "截止日期文本（派生：clarification.constraints.deadline）"
+    systemLocked: true
+  - fieldId: understanding.deadline_date
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.deadline_date
+    description: "截止绝对日期 YYYY-MM-DD（派生：clarification.constraints.deadline，仅 ISO 日期才落）"
+    systemLocked: true
+  - fieldId: understanding.time_dimensions
+    promptRole: derived-presentation
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.understanding.time_dimensions
+    description: "时间物理边界（派生：clarification.constraints；timeModelVersion=2 / sessionsLengthMin / deadlineDate）"
+    systemLocked: true
+  - fieldId: understanding.support_need
+    promptRole: derived-presentation
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.understanding.support_need
+    description: "学习之外的支持需求（派生：clarification.blockingNeed，enum none|emotional|referral）"
+    systemLocked: true
+
+  # ============================================================
+  # clarification · 唯一真相源（core v21 的 7 个顶层块，模型直接产出）
+  # 2026-12-09：原先把整块压成一行 object，图上「澄清契约」只剩一个不可读的
+  # 胶囊；这里按 core 的顶层结构展开成 7 行，左侧看得见契约本体。
+  # ============================================================
+  - fieldId: clarification.core
+    promptRole: hard-required
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.clarification.core
+    description: "核心张力与用户原话证据 {question 具体问题（不是主题词）, evidence[] 用户原话/术语}"
+  - fieldId: clarification.baseline
+    promptRole: hard-required
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.clarification.baseline
+    description: "先验证据 {known[] 有证据的已知, unknown[] 已确认盲区, misconceptions[] 有证据的误解, evidence[] 基线证据}"
+  - fieldId: clarification.stopping
+    promptRole: hard-required
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.clarification.stopping
+    description: "停机条件 {kind(explain|do|decide), scope(instance|class), evidence(platform|self|external), statement 可观察的通关证据}"
+  - fieldId: clarification.constraints
+    promptRole: soft-info
+    valueType: object
+    pathInRawOutput: internal.ext.goalConversation.clarification.constraints
+    description: "物理时间与环境约束 {timePerSessionMin 单次分钟数, deadline 外部硬截止, environment[] 环境硬约束}；未提就留空"
+  - fieldId: clarification.assumptions
+    promptRole: soft-info
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.clarification.assumptions
+    description: "提案依赖的显式假设（用户跳过/授权代定时写入，不逐条播报）"
+  - fieldId: clarification.blockingNeed
+    promptRole: hard-required
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.clarification.blockingNeed
+    description: "除学习外是否需要情绪 / 转介支持（none / emotional / referral）"
+  - fieldId: clarification.unknowns
+    promptRole: soft-info
+    valueType: array<object>
+    pathInRawOutput: internal.ext.goalConversation.clarification.unknowns
+    description: "会改变路径的未知项清单 [{id, question, planImpact(first-station|stopping|scope|later), discriminates[]}]"
+
+  # ============================================================
+  # 控制信号（模型直接产出，驱动澄清推进）
+  # ============================================================
+  - fieldId: nextAction
+    promptRole: control-signal
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.nextAction
+    description: "澄清推进动作（ask / propose / close；存在 first-station / stopping 未知时必须 ask）"
+  - fieldId: proposalAction
+    promptRole: control-signal
+    valueType: string
+    pathInRawOutput: internal.ext.goalConversation.proposalAction
+    description: "草稿动作（keep / update / clear）；clear=用户大幅换目标，清空旧提案并退回 understanding"
+
+  # ============================================================
+  # 方案产出（proposing 阶段）
+  # ============================================================
   - fieldId: confirmedProposal.learning_direction
     promptRole: proposal-output
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.confirmedProposal.learning_direction
-    description: 确认的学习方向
+    description: "这一版路径先聚焦解决什么"
   - fieldId: confirmedProposal.first_deliverable
     promptRole: proposal-output
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.confirmedProposal.first_deliverable
-    description: 第一个交付物
+    description: "整条路径最早可见的认知产物（文字/逻辑可见，不是线下打卡或代办业务）"
   - fieldId: confirmedProposal.key_stages
     promptRole: proposal-output
     valueType: array<string>
     pathInRawOutput: internal.ext.goalConversation.confirmedProposal.key_stages
-    description: 关键阶段
-  - fieldId: confirmedProposal.out_of_scope
-    promptRole: proposal-output
-    valueType: array<string>
-    pathInRawOutput: internal.ext.goalConversation.confirmedProposal.out_of_scope
-    description: 不在此次学习的范围
+    description: "1-6 条方向切口（与 scope_size 严格自洽，不承诺站数）"
   - fieldId: confirmedProposal.scope_size
     promptRole: proposal-output
     valueType: string
     pathInRawOutput: internal.ext.goalConversation.confirmedProposal.scope_size
-    description: 体量分档标签（[单点概念] 1-2 条 / [技能模块] 2-3 条 / [完整学科] 4-6 条）+ 一句判断依据
-  # public-reply
+    description: "体量分档标签（[单点概念] 1-2 条 / [技能模块] 2-3 条 / [完整学科] 4-6 条）+ 一句判断依据"
+  - fieldId: confirmedProposal.out_of_scope
+    promptRole: proposal-output
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.confirmedProposal.out_of_scope
+    description: "内部边界（hidden）：仅写用户诉求内本轮延后或未覆盖模块"
+
+  # ============================================================
+  # 公开回复 / 旧包装形态
+  # ============================================================
   - fieldId: userVisible
     promptRole: public-reply
     valueType: string
     pathInRawOutput: userVisible
-    description: 给用户看的内容（适合 LLM 聊天 UI）
-  - fieldId: goalConversation.nextQuestions
-    promptRole: public-reply
-    valueType: array<string>
-    pathInRawOutput: internal.ext.goalConversation.nextQuestions
-    description: 下一轮建议问题
+    description: "给用户看的内容（core `reply` 的执行信封承载，适合聊天 UI）"
   - fieldId: goalConversation.quickReplies
     promptRole: public-reply
     valueType: array<string>
     pathInRawOutput: internal.ext.goalConversation.quickReplies
-    description: 快捷回复选项
-  # control-signal
-  - fieldId: core.conversationId
-    promptRole: control-signal
-    valueType: string
-    pathInRawOutput: internal.core.conversationId
-    description: 对话 ID
-  - fieldId: core.stage
-    promptRole: control-signal
-    valueType: string
-    pathInRawOutput: internal.core.stage
-    description: 对话阶段
-  - fieldId: core.confidence
-    promptRole: control-signal
-    valueType: number
-    pathInRawOutput: internal.core.confidence
-    description: 收敛置信度
-  - fieldId: core.isCompleted
-    promptRole: control-signal
-    valueType: boolean
-    pathInRawOutput: internal.core.isCompleted
-    description: 对话是否完成
+    description: "2-3 个语义完整的自然中文短语（≤8 字）；用户离场 / 收口轮留空"
+  - fieldId: goalConversation.nextQuestions
+    promptRole: derived-presentation
+    valueType: array<string>
+    pathInRawOutput: internal.ext.goalConversation.nextQuestions
+    description: "下一轮待问问题（派生：clarification.unknowns[0].question；v21 已无此模型字段，仅兼容旧前端追问提示）"
 
 routings:
-  # === skill:goal-conversation 产出的字段 ===
-  # hard-required: visible, handoff to goal-agent
-  - agentId: skill:goal-conversation
-    fieldId: understanding.surface_goal
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: user-clarification
-  - agentId: skill:goal-conversation
-    fieldId: understanding.real_problem
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: user-clarification
-  - agentId: skill:goal-conversation
-    fieldId: understanding.available_resources.time_budget
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: user-clarification
-  - agentId: skill:goal-conversation
-    fieldId: understanding.success_criteria.observable_result
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: user-clarification
-  # soft-info: visible or hidden based on sensitivity
-  - agentId: skill:goal-conversation
-    fieldId: understanding.available_resources.time_horizon
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: understanding.current_baseline.level
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-  - agentId: skill:goal-conversation
-    fieldId: understanding.current_baseline.evidence
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-  - agentId: skill:goal-conversation
-    fieldId: understanding.success_criteria.acceptance_check
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: understanding.available_resources.time_per_session
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: understanding.constraints_and_boundaries
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-  - agentId: skill:goal-conversation
-    fieldId: understanding.pain_points
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-  - agentId: skill:goal-conversation
-    fieldId: understanding.scenario
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: understanding.deadline_text
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  # hidden-inference: hidden, handoff to goal-agent, accumulate to learner model
-  - agentId: skill:goal-conversation
-    fieldId: understanding.background_experience
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.targetDiscipline
-    render: hidden
-    handoff: [goal-agent, path]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.applicationContext
-    render: hidden
-    handoff: [goal-agent, path]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: clarification
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: nextAction
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: proposalAction
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: auto — goal-conversation 状态机读取 proposalAction（clear 时清空旧提案并退回 understanding）
-  # 2026-10-24 契约同步批新增字段的路由
-  - agentId: skill:goal-conversation
-    fieldId: understanding.deadline_date
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    notes: 排程一级输入（绝对日期锚）
-  - agentId: skill:goal-conversation
-    fieldId: understanding.time_dimensions
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: R8 时间模型：三权威字段（sessionsLengthMin/objectiveScopeHours/deadlineDate）；旧算术字段仅诊断
-  - agentId: skill:goal-conversation
-    fieldId: understanding.primary_block_type
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.recurrence
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.block_type_evidence
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.support_need
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.school_anchor
-    render: hidden
-    handoff: [goal-agent]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-    notes: 教学侧学校体系锚（pathBackgroundContext.schoolAnchor）
-  - agentId: skill:goal-conversation
-    fieldId: understanding.skill_nature
-    render: hidden
-    handoff: [goal-agent, path]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.platform_judgment
-    render: hidden
-    handoff: [goal-agent, path]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  - agentId: skill:goal-conversation
-    fieldId: understanding.needsMaterial
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: true
-    visibilityPreset: agent-internal
-  # proposal-output: visible, handoff to goal-agent
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.learning_direction
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.first_deliverable
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.key_stages
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.out_of_scope
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: confirmedProposal.scope_size
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  # public-reply: visible, no handoff (stays in goal conversation)
-  - agentId: skill:goal-conversation
-    fieldId: userVisible
-    render: visible
-    handoff: []
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: goalConversation.nextQuestions
-    render: visible
-    handoff: []
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: goalConversation.quickReplies
-    render: visible
-    handoff: []
-    internal: false
-    accumulate: false
-  # control-signal
-  - agentId: skill:goal-conversation
-    fieldId: core.conversationId
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: core.stage
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
-  - agentId: skill:goal-conversation
-    fieldId: core.confidence
-    render: visible
-    handoff: []
-    internal: true
-    accumulate: false
-    notes: internal — 仅作 UI 进度条
-  - agentId: skill:goal-conversation
-    fieldId: core.isCompleted
-    render: visible
-    handoff: [goal-agent]
-    internal: false
-    accumulate: false
+  # ============================================================
+  # skill:goal-conversation 产出
+  # ============================================================
+  # --- 运行时信封（平台状态机注入） ---
+  - { agentId: "skill:goal-conversation", fieldId: state.stage, render: hidden, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "运行时信封：core.stage 的承载位（非模型产出）" }
+  - { agentId: "skill:goal-conversation", fieldId: state.confidence, render: hidden, handoff: [], internal: true, accumulate: false, notes: "运行时信封：仅作 UI 进度条" }
+  - { agentId: "skill:goal-conversation", fieldId: state.conversationId, render: hidden, handoff: [goal-agent], internal: true, accumulate: false, notes: "运行时信封（非模型产出）" }
+  - { agentId: "skill:goal-conversation", fieldId: state.isCompleted, render: hidden, handoff: [goal-agent], internal: true, accumulate: false, notes: "运行时信封（非模型产出）" }
 
-  # === goal-agent 桥接路由：接收并转交到 path ===
-  - agentId: goal-agent
-    fieldId: understanding.surface_goal
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.real_problem
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-    notes: path description 的最终兜底
-  - agentId: goal-agent
-    fieldId: understanding.background_experience
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-  - agentId: goal-agent
-    fieldId: understanding.constraints_and_boundaries
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.pain_points
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.scenario
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: clarification
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-  - agentId: goal-agent
-    fieldId: understanding.deadline_text
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.current_baseline.level
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.current_baseline.evidence
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.success_criteria.observable_result
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.success_criteria.acceptance_check
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.available_resources.time_budget
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.available_resources.time_horizon
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.available_resources.time_per_session
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: confirmedProposal.learning_direction
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: confirmedProposal.first_deliverable
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: confirmedProposal.key_stages
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: confirmedProposal.out_of_scope
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: confirmedProposal.scope_size
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-  - agentId: goal-agent
-    fieldId: understanding.time_dimensions
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: R8 planningHints 主输入：objectiveScopeHours 优先于日历/节奏乘法；deadlineDate 为唯一日历权威
-  - agentId: goal-agent
-    fieldId: understanding.deadline_date
-    render: visible
-    handoff: [path]
-    internal: false
-    accumulate: false
-    notes: 排程一级输入（绝对日期锚）
-  - agentId: goal-agent
-    fieldId: understanding.primary_block_type
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: 一节课量级分流（triage）输入
-  - agentId: goal-agent
-    fieldId: understanding.recurrence
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: 一节课量级分流（triage）输入
-  - agentId: goal-agent
-    fieldId: understanding.school_anchor
-    render: hidden
-    handoff: [path]
-    internal: false
-    accumulate: false
-    visibilityPreset: agent-internal
-    notes: 教学侧学校体系锚透传
+  # --- understanding · 模型真实产出（core v21，hidden 后台判断） ---
+  - { agentId: "skill:goal-conversation", fieldId: understanding.primary_block_type, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.recurrence, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.block_type_evidence, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.skill_nature, render: hidden, handoff: [goal-agent, path], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.platform_judgment, render: hidden, handoff: [goal-agent, path], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.targetDiscipline, render: hidden, handoff: [goal-agent, path], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.applicationContext, render: hidden, handoff: [goal-agent, path], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.suspected_prerequisites, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.learning_signal, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.goal_orientation, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.cognitive_profile, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.emotional_profile, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.school_anchor, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal, notes: "教学侧学校体系锚（pathBackgroundContext.schoolAnchor）" }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.needsMaterial, render: hidden, handoff: [goal-agent, path], internal: false, accumulate: true, visibilityPreset: agent-internal }
+
+  # --- understanding · 后端派生（derived-presentation） ---
+  - { agentId: "skill:goal-conversation", fieldId: understanding.surface_goal, render: visible, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: user-clarification }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.real_problem, render: visible, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: user-clarification }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.background_experience, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.constraints_and_boundaries, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.pain_points, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.scenario, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.current_baseline.level, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.current_baseline.evidence, render: visible, handoff: [goal-agent], internal: false, accumulate: true }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.success_criteria.observable_result, render: visible, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: user-clarification }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.success_criteria.acceptance_check, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.available_resources.time_budget, render: visible, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: user-clarification }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.available_resources.time_horizon, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.available_resources.time_per_session, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.deadline_text, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.deadline_date, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.time_dimensions, render: hidden, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: understanding.support_need, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+
+  # --- clarification · 唯一真相源（模型真实产出，7 个顶层块） ---
+  - { agentId: "skill:goal-conversation", fieldId: clarification.core, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.baseline, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.stopping, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.constraints, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.assumptions, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.blockingNeed, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: clarification.unknowns, render: hidden, handoff: [goal-agent], internal: false, accumulate: true, visibilityPreset: agent-internal }
+
+  # --- 控制信号 ---
+  - { agentId: "skill:goal-conversation", fieldId: nextAction, render: hidden, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: "skill:goal-conversation", fieldId: proposalAction, render: hidden, handoff: [goal-agent], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "auto — goal-conversation 状态机读取 proposalAction（clear 时清空旧提案并退回 understanding）" }
+
+  # --- 方案产出 ---
+  - { agentId: "skill:goal-conversation", fieldId: confirmedProposal.learning_direction, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: confirmedProposal.first_deliverable, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: confirmedProposal.key_stages, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: confirmedProposal.out_of_scope, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: confirmedProposal.scope_size, render: visible, handoff: [goal-agent], internal: false, accumulate: false }
+
+  # --- 公开回复（留在对话内，不移交） ---
+  - { agentId: "skill:goal-conversation", fieldId: userVisible, render: visible, handoff: [], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: goalConversation.quickReplies, render: visible, handoff: [], internal: false, accumulate: false }
+  - { agentId: "skill:goal-conversation", fieldId: goalConversation.nextQuestions, render: hidden, handoff: [], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "派生自 clarification.unknowns[0]；仅前端追问提示，v21 已无此模型字段" }
+
+  # ============================================================
+  # goal-agent 桥接：接收并转交到 path（只列 path 实际会读的字段）
+  # ============================================================
+  # --- understanding · 模型真实产出中的 path 输入 ---
+  - { agentId: goal-agent, fieldId: understanding.primary_block_type, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "一节课量级分流（triage）输入" }
+  - { agentId: goal-agent, fieldId: understanding.recurrence, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "一节课量级分流（triage）输入" }
+  - { agentId: goal-agent, fieldId: understanding.skill_nature, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.platform_judgment, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.targetDiscipline, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.applicationContext, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.suspected_prerequisites, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "首课由 teaching 用 1 个自然问题验证前置" }
+  - { agentId: goal-agent, fieldId: understanding.learning_signal, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.goal_orientation, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "path 决定挑战度与首阶段负荷" }
+  - { agentId: goal-agent, fieldId: understanding.school_anchor, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "教学侧学校体系锚透传" }
+  - { agentId: goal-agent, fieldId: understanding.needsMaterial, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "path-material-collect 消费" }
+
+  # --- understanding · 后端派生（path 的 visibleSummary 全量读取） ---
+  - { agentId: goal-agent, fieldId: understanding.surface_goal, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.real_problem, render: visible, handoff: [path], internal: false, accumulate: false, notes: "path description 的最终兜底" }
+  - { agentId: goal-agent, fieldId: understanding.background_experience, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: understanding.constraints_and_boundaries, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.pain_points, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.scenario, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.current_baseline.level, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.current_baseline.evidence, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.success_criteria.observable_result, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.success_criteria.acceptance_check, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.available_resources.time_budget, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.available_resources.time_horizon, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.available_resources.time_per_session, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.deadline_text, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: understanding.deadline_date, render: visible, handoff: [path], internal: false, accumulate: false, notes: "排程一级输入（绝对日期锚）" }
+  - { agentId: goal-agent, fieldId: understanding.time_dimensions, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "R8 planningHints 主输入：objectiveScopeHours 优先于日历/节奏乘法；deadlineDate 为唯一日历权威" }
+
+  # --- clarification · 唯一真相源（path 闸门直接读契约对象） ---
+  - { agentId: goal-agent, fieldId: clarification.core, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.baseline, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.stopping, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "path 准入闸门：停机条件缺了会拦下提案" }
+  - { agentId: goal-agent, fieldId: clarification.constraints, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.assumptions, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.blockingNeed, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal }
+  - { agentId: goal-agent, fieldId: clarification.unknowns, render: hidden, handoff: [path], internal: false, accumulate: false, visibilityPreset: agent-internal, notes: "first-station / stopping 未知项由 path 前置建桥" }
+
+  # --- 方案产出 ---
+  - { agentId: goal-agent, fieldId: confirmedProposal.learning_direction, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: confirmedProposal.first_deliverable, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: confirmedProposal.key_stages, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: confirmedProposal.out_of_scope, render: visible, handoff: [path], internal: false, accumulate: false }
+  - { agentId: goal-agent, fieldId: confirmedProposal.scope_size, render: visible, handoff: [path], internal: false, accumulate: false }

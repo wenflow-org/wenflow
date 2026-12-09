@@ -90,6 +90,29 @@ const warnLegacyTokenUse = (): void => {
   console.warn('[session-token] 命中 legacy Token 兼容路径（无 iss/aud/type 的旧格式令牌）；请重新登录换发新格式 Token，legacy 支持后续将移除');
 };
 
+/**
+ * Token 校验失败的分类（2026-12-09 修「过期会话打成 500」）。
+ *
+ * jsonwebtoken 的三个错误类都继承 JsonWebTokenError，但**只有** `name` 分别是
+ * TokenExpiredError / NotBeforeError / JsonWebTokenError。此前各处写
+ * `error.name === 'JsonWebTokenError'`，于是：
+ *   - `nbf` 位于未来的 Token（NotBeforeError）不匹配，落到 catch 末尾的 500「认证失败」；
+ *   - 调用方据此把「令牌还没生效」当成服务故障，重试也不会好。
+ * 统一用 `instanceof` 判定，新增错误类不会再漏。
+ *
+ * 返回 'expired' | 'not_before' | 'invalid' | 'other'。
+ * 'other' 才是不该被当成客户端凭据问题的异常（配置缺失等），仍应报 500。
+ */
+export type TokenFailureKind = 'expired' | 'not_before' | 'invalid' | 'other';
+
+export const classifyTokenError = (error: unknown): TokenFailureKind => {
+  if (error instanceof jwt.TokenExpiredError) return 'expired';
+  if (error instanceof jwt.NotBeforeError) return 'not_before';
+  // JsonWebTokenError 是上面两个的基类，必须最后判
+  if (error instanceof jwt.JsonWebTokenError) return 'invalid';
+  return 'other';
+};
+
 export const verifySessionToken = (
   token: string,
   expectedType: SessionTokenType

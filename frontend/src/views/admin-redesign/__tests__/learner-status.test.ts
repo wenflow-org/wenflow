@@ -326,7 +326,9 @@ describe('数据覆盖率 KPI 副注（审计 #3）', () => {  it('卡面带 X/Y
     // 2026-11-11 全站打磨：1280 宽六卡一排时完整句会被卡右侧裁掉，副注只留 X/Y 位；
     // 完整口径仍在卡根 title（悬停 / 读屏可达）。
     expect(note.text()).toBe('2/3 位');
-    expect(cov.attributes('title')).toContain('有学习任务且测得置信度的学习者 2 / 已加载 3 位');
+    // 2026-12-09 文案降噪：分子/分母已由副注 `2/3 位` 就地给出，title 只补副注说不出的那件事
+    // （未开始学习的账号也计入分母），不再把同一组数字在 title 里再念一遍。
+    expect(cov.attributes('title')).toContain('未开始学习的学习者计入分母');
     w.unmount();
   });
 });

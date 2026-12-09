@@ -63,9 +63,14 @@
            KPI 恒显「失败率 0%」假绿。现 loading→「…」、error→弱红「不可用」可点重试（调 live 层
            retryLiveVirtualStats）、仅成功后渲染数字。 -->
       <section class="mk-kpi-grid">
+        <!-- 2026-12-08 外部走查 P1-2：本卡读「0%」，而下方列表里每个人「1 / 1」——
+             那一列是**故事/路径**条数，不是会话数，同屏并排被读成「5 场会话都没完成」，
+             于是「0% 与每人 1 场」看起来对不上账（实际 0/5 完成、1/5 失败 = 20% 完全自洽）。
+             分母写进数值行即可自证：0% 旁边就是「/ 5 场」。 -->
         <MkKpi
           label="完成率（全部会话）"
           :value="statsKpiValue(completionKpiText)"
+          :value-note="statsState === 'ready' && runStats.totalSessions > 0 ? `/ ${runStats.totalSessions} 场` : ''"
           :tone="statsState === 'error' ? 'bad' : runStats.totalSessions > 0 ? '' : 'muted'"
           :hint="statsState === 'error' ? STATS_UNAVAILABLE_HINT : statsState === 'loading' ? '统计加载中…' : ''"
           :title="statsState === 'error' ? STATS_RETRY_TITLE : completionTitle"
@@ -191,7 +196,7 @@
         <button type="button" class="mk-link" @click="batchSummary = null">关闭</button>
       </p>
 
-      <MockSkeletonTable v-if="liveLoading && !samples.length" :cols="6" />
+      <MockSkeletonTable v-if="liveLoading && !samples.length" :cols="6" flat />
       <div v-else-if="filtered.length" class="mk-table-scroll vl-table-scroll">
       <!-- 原型 .tbl 词汇：自动布局（无 colgroup），td 靠 nowrap 撑列、长内容列给 px 截断上限；
            超宽由 .mk-table-scroll 横向滚动兜底（此前 fixed+colgroup 是本页私造的另一种表格语言）。
@@ -1360,7 +1365,7 @@ function onBatchReclaim(ids: string[]) {
   margin: 0; padding: 8px 16px;
   border-bottom: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-blue);
-  background: var(--mk-surface-2); color: var(--mk-ink);
+  background: transparent; color: var(--mk-ink);
   font-size: var(--mk-fs-micro); line-height: 1.5;
 }
 .vl-batch-summary--ok { border-left-color: var(--mk-green); }

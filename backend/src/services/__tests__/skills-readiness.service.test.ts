@@ -57,6 +57,29 @@ describe('skills-readiness：W1 ACTIVE 覆盖', () => {
     expect(check.items.map((i) => i.code)).toEqual(['W1', 'W1']);
     expect(ZOMBIE_SKILL_IDS).toEqual([]);
   });
+
+  it('旧名延续：DB ACTIVE 用已声明的 alias → aliasExempt，不算异常（2026-12-09）', () => {
+    // 复现「27 个 id 全量改名」后的真实形态：DB 仍留着 skill:stage-designer，
+    // 户口簿已改名 path-task-design 并声明 alias: [stage-designer]。
+    const book = makeBook([
+      makeEntry({ skillId: 'path-task-design', aliases: ['stage-designer'] }),
+    ]);
+    const check = analyzeW1(book, [{ agentId: 'skill:path-task-design' }, { agentId: 'skill:stage-designer' }]);
+    expect(check.ok).toBe(true);
+    expect(check.zombieActive).toEqual([]);
+    expect(check.aliasExempt).toEqual(['stage-designer']);
+    expect(check.items).toEqual([]);
+  });
+
+  it('退役名单优先于 alias：退役旧名不能被 alias 洗白（不进 aliasExempt）', () => {
+    const book = makeBook([
+      makeEntry({ skillId: 'some-active-skill', aliases: ['triage-judge'] }),
+    ]);
+    const check = analyzeW1(book, [{ agentId: 'skill:some-active-skill' }, { agentId: 'skill:triage-judge' }]);
+    expect(check.retiredExempt).toEqual(['triage-judge']);
+    expect(check.aliasExempt).toEqual([]);
+    expect(check.ok).toBe(true);
+  });
 });
 
 describe('skills-readiness：W2 注册对账', () => {
@@ -80,6 +103,27 @@ describe('skills-readiness：W2 注册对账', () => {
     expect(check.ok).toBe(false);
     expect(check.missingRegistration).toEqual(['goal-conversation']);
     expect(check.zombieRegistration).toEqual(['ghost-registration']);
+  });
+
+  it('旧名延续：注册行是已声明的 alias → aliasExempt，不算异常（2026-12-09）', () => {
+    const book = makeBook([
+      makeEntry({ skillId: 'path-task-design', aliases: ['stage-designer'] }),
+    ]);
+    const check = analyzeW2(book, [{ name: 'path-task-design' }, { name: 'stage-designer' }]);
+    expect(check.ok).toBe(true);
+    expect(check.zombieRegistration).toEqual([]);
+    expect(check.aliasExempt).toEqual(['stage-designer']);
+  });
+
+  it('alias 目标不活跃（已改名但新名也退役）→ 仍按幽灵行报异常', () => {
+    const book = makeBook([
+      makeEntry({ skillId: 'some-active-skill', aliases: ['legacy-name-of-retired'] }),
+    ]);
+    // legacy-name-of-retired 的 alias 目标 some-active-skill 活跃 → 豁免；
+    // 用一个 alias 指向不存在的目标验证反向：直接给没有 alias 的行。
+    const check = analyzeW2(book, [{ name: 'some-active-skill' }, { name: 'no-such-alias' }]);
+    expect(check.zombieRegistration).toEqual(['no-such-alias']);
+    expect(check.ok).toBe(false);
   });
 });
 

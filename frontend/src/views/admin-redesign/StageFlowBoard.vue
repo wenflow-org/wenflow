@@ -65,17 +65,25 @@
         </div>
       </label>
 
-      <!-- 筛选只在表格视图有意义：连线图有自己的搜索（高亮画布里的芯片）与「显示内部字段」，
+      <!-- 筛选只在表格视图有意义：连线图有自己的搜索（高亮画布里的芯片）与「只看学习者可见」，
            这一行的控件搬到那边会形成两套筛选，读者又得分辨哪个作用于哪块。 -->
       <template v-if="view === 'table'">
-        <select v-model="roleFilter" class="sfb__select" aria-label="按必填性筛选">
-          <option value="">全部必填性</option>
-          <option v-for="r in roleOptions" :key="r.id" :value="r.id">{{ r.label }}</option>
-        </select>
-        <select v-model="producerFilter" class="sfb__select" aria-label="按产出方筛选">
-          <option value="">全部产出方</option>
-          <option v-for="p in producerOptions" :key="p" :value="p">{{ p }}</option>
-        </select>
+        <!-- 2026-12-09：两处原生 <select> 换 MkSelect——原生控件在 Windows 上弹的是
+             系统蓝底菜单，与本页其余控件两套观感（共享原语 MkSelect 就是为此存在的）。 -->
+        <MkSelect
+          v-model="roleFilter"
+          class="sfb__select"
+          size="sm"
+          :options="roleSelectOptions"
+          aria-label="按必填性筛选"
+        />
+        <MkSelect
+          v-model="producerFilter"
+          class="sfb__select"
+          size="sm"
+          :options="producerSelectOptions"
+          aria-label="按产出方筛选"
+        />
         <button v-if="filterActive" type="button" class="mk-btn mk-btn--sm" @click="resetFilters">清除筛选</button>
         <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
       </template>
@@ -126,6 +134,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import StageFieldTable from './StageFieldTable.vue'
+import MkSelect from '@/components/mk/MkSelect.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
 import type { FlowChip } from './dataFlow'
 
@@ -242,6 +251,16 @@ const roleOptions = computed(() => {
 
 const producerOptions = computed(() => [...new Set(props.chips.map((c) => c.agentId))].sort())
 
+/* MkSelect 的 options 形态（含「全部」空值档）；原生 <option value=""> 的等价物 */
+const roleSelectOptions = computed(() => [
+  { value: '', label: '全部必填性' },
+  ...roleOptions.value.map((r) => ({ value: r.id, label: r.label }))
+])
+const producerSelectOptions = computed(() => [
+  { value: '', label: '全部产出方' },
+  ...producerOptions.value.map((p) => ({ value: p, label: p }))
+])
+
 const filterActive = computed(() => !!(keyword.value.trim() || roleFilter.value || producerFilter.value))
 
 const filteredChips = computed(() => {
@@ -335,10 +354,8 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 }
 .sfb__mech-panel {
   flex: none;
-  padding: 10px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  padding: 10px 0 0;
+  border-top: 1px solid var(--mk-line);
 }
 .sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {
@@ -434,17 +451,10 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb__cross-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfb__cross-meta { color: var(--mk-faint); white-space: nowrap; }
 
-.sfb__select {
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
-  color: var(--mk-muted);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  cursor: pointer;
-}
-.sfb__select:focus { outline: none; border-color: var(--mk-blue); }
+/* 筛选下拉（2026-12-09 换 MkSelect）：高度/描边/字号全部交回原语自己的令牌，
+   页面只收窄最小宽度——原生 select 时代这里写死 28px，与工具条其它控件（--mk-ctrl-h）不同高。
+   用 :deep 是因为 class 落在子组件的触发器 button 上，scoped 属性只到根节点。 */
+.sfb__select :deep(.mk-select__trigger),
+:deep(.sfb__select) { min-width: 96px; }
 .sfb__hit { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 </style>

@@ -65,7 +65,6 @@
         <section class="vn-cap vn-shell">
           <div class="vn-cap__head" v-reveal>
             <h2>三个判断</h2>
-            <p>基于以上认识，产品上做了三个取舍。</p>
           </div>
           <ol class="vn-cap__list">
             <li v-for="(item, i) in caps" :key="item.t" v-reveal="{ delay: i * 60 }">
@@ -93,7 +92,7 @@
               如果它能帮助学习者建立更清晰的学习路径，或为后来做教育产品的团队减少一些<span class="vn-keep">试错成本</span>，<span class="vn-keep">便已</span><span class="vn-keep">达到初衷</span>。
             </p>
             <p class="vn-origin__status">
-              目前主链路已经跑通，代码与设计文档全部公开，仍在持续<span class="vn-keep">完善细节</span>与稳定性。
+              目前核心流程已经跑通，代码与设计文档全部公开，仍在持续<span class="vn-keep">完善细节</span>与稳定性。
             </p>
             <div class="vn-status__links">
               <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer">GitHub</a>
@@ -535,12 +534,6 @@ main {
   margin: 0;
   font-size: clamp(24px, 3.2vw, 34px);
   letter-spacing: -0.04em;
-}
-.vn-cap__head p {
-  margin: 0;
-  font-size: calc(14px * var(--mk-fs-scale));
-  line-height: 1.7;
-  color: var(--muted);
 }
 .vn-cap__list {
   list-style: none;

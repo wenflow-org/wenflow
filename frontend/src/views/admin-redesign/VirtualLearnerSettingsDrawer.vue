@@ -6,8 +6,19 @@
        三项共用一个保存（同一份设置接口，分开保存会让「改了两项只按一个」的另一项悄悄没生效）。 -->
   <Teleport v-if="render" to="body">
     <div v-if="open" ref="maskRef" class="mk-drawer">
-      <div class="mk-drawer__mask" @click="close"></div>
-      <div ref="panelRef" class="mk-drawer__panel" role="dialog" aria-label="容量与实验环境">
+      <!-- 遮罩关闭改走 useMaskClose（2026-12-09 抽屉审计）：原先直接 @click="close"，
+           在输入框里按下选中数字、拖到遮罩上松手，抽屉会当场关掉——未保存的 RPM /
+           并发改动丢失且没有任何提示。useMaskClose 只认「按下与抬起都在遮罩上」。
+           另补 Esc（本抽屉此前是全站唯一没有 Esc 的抽屉）与面板可聚焦。 -->
+      <div ref="maskEl" class="mk-drawer__mask"></div>
+      <div
+        ref="panelRef"
+        class="mk-drawer__panel"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
+        aria-label="容量与实验环境"
+      >
         <header class="mk-drawer__head">
           <div class="mk-drawer__heading">
             <!-- 副题「并发与出站速率上限，以及日期模拟」就是抽屉内三个字段的自述；
@@ -31,7 +42,8 @@
         </div>
         <footer class="mk-drawer__foot">
           <span v-if="dirty" class="vl-settings-drawer__dirty">未保存</span>
-          <button type="button" class="mk-btn" @click="close">关闭</button>
+          <!-- 底栏不再放「关闭」（2026-12-09 抽屉审计）：页头 ✕、遮罩、Esc 三条路已经够，
+               底栏再来一枚关闭是把次要动作摆到与「保存」同权的位置。 -->
           <button
             type="button"
             class="mk-btn mk-btn--primary"
@@ -47,6 +59,8 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import VirtualLabLoadSettings from './VirtualLabLoadSettings.vue'
+import { useEscape } from './useEscape'
+import { useMaskClose } from './useOverlay'
 
 const props = withDefaults(defineProps<{
   concurrency?: { used: number; limit: number; queued: number }
@@ -74,11 +88,14 @@ const failed = ref(false)
 const settingsRef = ref<InstanceType<typeof VirtualLabLoadSettings> | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const maskRef = ref<HTMLElement | null>(null)
+const maskEl = ref<HTMLElement | null>(null)
 
 function show() {
   render.value = true
   open.value = true
-  void nextTick(() => panelRef.value?.focus?.())
+  /* 面板现在是可聚焦的（tabindex="-1"）：原先 focus() 打在没有 tabindex 的 div 上
+     是空操作，打开后焦点还停在页头菜单里，Tab 会直接走回页面背后。 */
+  void nextTick(() => panelRef.value?.focus?.({ preventScroll: true }))
 }
 function close() {
   open.value = false
@@ -87,6 +104,11 @@ function close() {
 function save() {
   void settingsRef.value?.save()
 }
+
+/* Esc 与遮罩关闭（2026-12-09 抽屉审计）：本抽屉此前是全站唯一 Esc 关不掉的抽屉，
+   遮罩又是「按下即关」，拖选输入内容时松手会误关并丢掉未保存的改动。 */
+useEscape(() => open.value, close)
+useMaskClose(maskEl, close)
 
 /* 关闭后卸载内容：抽屉里的日期模拟表单每次打开重新拉取，避免拿着上次的旧值保存 */
 watch(open, (v) => {

@@ -96,7 +96,7 @@
         action-busy-text="重试中…"
         @action="refreshAll"
       />
-      <MockSkeletonTable v-else-if="loading && !rows.length" :cols="9" :rows="userPageSize" />
+      <MockSkeletonTable v-else-if="loading && !rows.length" :cols="9" :rows="userPageSize" flat />
       <!-- 整页无数据（2026-10-24 用户「空数据的时候，页面很奇怪，没有统一设计」）：
           min → 空态吃掉卡内剩余高度并在其中居中（.mk-card--fill > .mk-empty--min 共享口径），
           不再「文案贴顶 + 下方六百像素空白」 -->
@@ -693,8 +693,8 @@ const overviewCards = computed<OverviewCard[]>(() => {
      后端 totals 已改成只在当前视图内计数）。 */
   const noAudit = (t.usersWithAudit ?? 0) === 0
   return [
-    { label: '有记忆痕迹的学习者', value: val(t.users), hint: '当前视图内有至少一条记忆痕迹的学习者数（虚拟学习者按页面开关排除）', tone: numTone('') },
-    { label: '记忆痕迹', value: val(t.traces), hint: '一条「概念—学习者」记忆记录（含掌握度与复习计划），不是会话数', tone: numTone('') },
+    { label: '有记忆痕迹的学习者', value: val(t.users), hint: '当前视图内有至少一条记忆痕迹的学习者数', tone: numTone('') },
+    { label: '记忆痕迹', value: val(t.traces), hint: '一条「概念—学习者」记忆记录，含掌握度与复习计划，不是会话数', tone: numTone('') },
     { label: '当前到期', value: val(t.due), hint: numHint(''), tone: numTone(dueWarn.value ? 'warn' : ''), title: dueCardTitle.value },
     {
       label: '需人工确认',
@@ -703,7 +703,9 @@ const overviewCards = computed<OverviewCard[]>(() => {
          （2026-11-29 走查：五张卡里唯独这张字宽失控）。 */
       value: na ? '—' : noAudit ? '—' : (reviewQueue ?? t.ambiguous),
       valueNote: !na && noAudit ? '未观察' : undefined,
-      hint: '全库待人审条数 = 人审档建议 + 需人工确认对 + 散键清理建议。点卡落到「需关注」筛选，那个数按当前页人数算（判据：薄弱概念或待确认归并项），两者不同源',
+      /* 2026-12-09 文案降噪：原 hint 是 80 字、把「两个数为何不同源」整套辩护摆上屏。
+         卡面只留「是什么数的条数」，不同源的说明交给点卡后的筛选标题承担。 */
+      hint: '全库待人审条数：人审档建议 + 需人工确认对 + 散键清理建议',
       tone: numTone(noAudit ? 'muted' : (reviewQueue ?? t.ambiguous) > 0 ? 'warn' : ''),
       /* 确认 / 驳回 / 回滚在「记忆调度」页签：卡可点，落到需关注快筛（同一批人） */
       clickable: !noAudit

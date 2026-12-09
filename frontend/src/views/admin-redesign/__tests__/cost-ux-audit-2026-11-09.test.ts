@@ -159,13 +159,7 @@ describe('成本页 · 趋势图参考网格线（图 7）', () => {
   });
 });
 
-describe('成本页 · 底部呼吸位（图 7 最下方排行卡不被截断）', () => {
-  it('页根在全站 48px 底留白之外再补 16px，最后一张卡不贴视口底边', () => {
-    const src = read('TokenCost.vue');
-    expect(src).toContain('class="mk-page tc-page"');
-    expect(src).toMatch(/\.tc-page\s*\{[^}]*padding-bottom:\s*calc\(var\(--mk-page-pad-b\)\s*\+\s*16px\)/);
-  });
-});
+
 
 describe('成本页 · 占比条百分比槽固定宽度（图 7）', () => {
   it('排行表占比列的数字槽为固定 44px，微型进度条上下对齐', () => {

@@ -13,9 +13,6 @@
  *  1) 挂载期不得在「上一页路径」上写回（路径没落到本场景就什么都不写）；
  *  2) 所有写回显式带 path，不再依赖「当前 route」是谁。
  */
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -89,10 +86,6 @@ import AuditLogs from '../AuditLogs.vue'
 import OpsHub from '../OpsHub.vue'
 import { chooseFilter } from './filter-controls'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const AUDIT_SRC = readFileSync(resolve(here, '../AuditLogs.vue'), 'utf8')
-const OPSHUB_SRC = readFileSync(resolve(here, '../OpsHub.vue'), 'utf8')
-
 /** 与 app 同形的场景路由：`/admin/:page?` 由 AdminConsole 按 page 解析场景 id */
 function makeRouter(): Router {
   return createRouter({
@@ -148,14 +141,7 @@ describe('审计日志 · 挂载期不写上一页路径', () => {
     w.unmount()
   })
 
-  it('源码契约：两条写回都带 path，且挂载路径不匹配时直接返回', () => {
-    expect(AUDIT_SRC).toMatch(/const AUDIT_SCENE_PATH = '\/admin\/audit-logs'/)
-    expect(AUDIT_SRC).toMatch(/if \(route\.path !== AUDIT_SCENE_PATH\) return/)
-    // 不带 path 的 replace 会把「当前 route」当成目标——两条写回都必须显式给 path
-    expect(AUDIT_SRC).toContain('void router.replace({ path: AUDIT_SCENE_PATH, query: q })')
-    expect(AUDIT_SRC).toContain('void router.replace({ path: AUDIT_SCENE_PATH, query: next })')
-    expect(AUDIT_SRC).not.toMatch(/router\.replace\(\{ query:/)
-  })
+
 })
 
 describe('运营中心 · 默认预筛等路径就位后再写', () => {
@@ -189,14 +175,5 @@ describe('运营中心 · 默认预筛等路径就位后再写', () => {
     w.unmount()
   })
 
-  it('源码契约：默认页签挂在 route.path watch 上，onMounted 不再写 URL', () => {
-    expect(OPSHUB_SRC).toMatch(/const OPS_HUB_PATH = '\/admin\/ops-hub'/)
-    expect(OPSHUB_SRC).toMatch(/watch\(\s*\(\) => route\?\.path,/)
-    expect(OPSHUB_SRC).toContain('void router.replace({ path: OPS_HUB_PATH, query: { ...route.query, tab: \'feedback\' } })')
-    // 不得再夹带默认筛选值（见上一条用例的走查记录）
-    expect(OPSHUB_SRC).not.toContain("status: 'new' } })")
-    // onMounted 只拉数据，不再碰地址栏
-    const onMounted = OPSHUB_SRC.slice(OPSHUB_SRC.indexOf('onMounted(() => {'))
-    expect(onMounted.slice(0, 200)).not.toContain('router.replace')
-  })
+
 })

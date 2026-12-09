@@ -119,31 +119,44 @@ describe('Users 客户端分页（mk-pagination）', () => {
 
   /* 2026-12-06 数据复查：本页「共 N 个账号」含测试/审计账号、不含虚拟学习者，
      平台总览「总用户」只算真实账号——两个数同屏看像打架，范围要写在数旁边。
-     宿主 People 页以 embedded 挂载，页面状态条（mk-status）不渲染，所以范围说明
-     只能落在分页器 note（与「共 N 个账号」同一行、同一处）。 */
-  it('账号范围说明随分页器出现：含测试/审计账号、不含虚拟学习者', async () => {
+     2026-12-09 文案降噪：这句口径从分页器可见行收进「账号总数」卡的 title
+     （悬停 / 读屏可达），屏上不再多一行解释。 */
+  it('账号范围口径可达：落在「账号总数」卡 title，分页器不再常驻一句', async () => {
     const w = await mountUsers();
     await nextTick();
-    const note = w.find('.pagination-note');
-    expect(note.exists()).toBe(true);
-    expect(note.text()).toBe('含测试/审计账号（行内标「测试」），不含虚拟学习者');
+    expect(w.find('.pagination-note').exists()).toBe(false);
+    const totalKpi = w.findAll('.mk-kpi').find((k) => k.text().includes('账号总数'));
+    expect(totalKpi?.attributes('title')).toContain('不含虚拟学习者');
     w.unmount();
   });
 
   /* 2026-12-07：总览的活跃读数提示语要引用本页「近 7 天活跃」，但它原先只在下拉选项的
-     文案里（下拉收起时看不见）。卡头补一枚同谓词读数：值 = recentLogin(lastLoginAt) 命中数，
-     与「视图 → 近 7 天活跃（N）」同一谓词，不新增第二个分母。 */
-  it('近 7 天活跃读数直接可见（与下拉选项同谓词）', async () => {
+     文案里（下拉收起时看不见），当时在卡头补了一枚 meta 读数。
+     2026-12-09 用户「上方加一个 KPI 面板」：该读数升为页级 KPI 卡（可点即筛），
+     卡头那枚重复的 meta 撤掉——同屏两处同一数字属重复入口。谓词不变：
+     recentLogin(lastLoginAt)，与「视图 → 近 7 天活跃（N）」、下拉选项同一分母。 */
+  it('近 7 天活跃读数在页级 KPI 卡（与下拉选项同谓词，可点即筛）', async () => {
     liveUsers.value = [
       { ...makeUser(1), lastLoginAt: new Date(Date.now() - 86400000).toISOString() },
       { ...makeUser(2), lastLoginAt: '2026-01-01T10:00:00.000Z' }
     ] as unknown as typeof liveUsers.value;
     const w = await mountUsers();
     await nextTick();
-    const meta = w.findAll('.mk-card__meta').find((n) => n.text().includes('近 7 天活跃'));
-    expect(meta).toBeTruthy();
-    expect(meta!.text()).toBe('近 7 天活跃 1');
-    expect(meta!.attributes('title')).toContain('按最后登录时间');
+    const card = w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text().trim() === '近 7 天活跃');
+    expect(card).toBeTruthy();
+    expect(card!.find('.mk-kpi__num').text()).toBe('1');
+    expect(card!.attributes('title')).toContain('按最后登录时间');
+    // 卡头不再留同数字的 meta（KPI 带已是唯一可见处）
+    expect(w.findAll('.mk-card__meta').some((n) => n.text().includes('近 7 天活跃'))).toBe(false);
+    // 点卡即筛，再点取消
+    await card!.trigger('click');
+    await nextTick();
+    expect(w.findAll('tbody tr')).toHaveLength(1);
+    const activeCard = () => w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text().trim() === '近 7 天活跃')!;
+    expect(activeCard().classes()).toContain('ul-kpi--on');
+    await activeCard().trigger('click');
+    await nextTick();
+    expect(w.findAll('tbody tr')).toHaveLength(2);
     w.unmount();
   });
 

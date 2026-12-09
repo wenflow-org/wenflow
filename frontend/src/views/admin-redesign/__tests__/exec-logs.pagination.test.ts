@@ -256,6 +256,21 @@ describe('ExecLogs 传统分页（方案 A）', () => {
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ traceId: 'log:acl_1794047896321_8yxjf5pf' });
   });
 
+  /* 2026-12-09 走查：`se:` 是会话语义，原先被剥掉塞进 traceId，后端按 traceId 列查必然 0 行，
+     与「精确 ID」弹层里同名输入框的结果对不上。现在按前缀分流到 sessionId（后端查 metadata）。 */
+  it('搜索框粘会话 ID 回车：转成 sessionId 参数，不塞进 traceId', async () => {
+    liveLogsTotal.value = 1;
+    liveLogsFiltered.value = [fakeSpan(1)];
+    const w = await mountExec();
+    await nextTick();
+    const input = w.find<HTMLInputElement>('.mk-card__head-right input');
+    await input.setValue('se:2026_2ade7a');
+    await input.trigger('keydown.enter');
+    await flushPromises();
+    expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ sessionId: '2026_2ade7a' });
+    expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).traceId).toBeUndefined();
+  });
+
   it('P2 Tokens 列（列设置开启）：有传输层统计 → 展示「输入 x / 输出 y」实际值（tooltip 不暴露表名）', async () => {
     localStorage.setItem('wf_exec_hidden_cols_v2', '[]') // 开启全部列(含 tokens)
     liveLogsTotal.value = 1;
@@ -709,7 +724,10 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     await nextTick();
     const skel = w.find('.exec-skel');
     expect(skel.exists()).toBe(true);
-    expect(skel.find('.skl-card').exists()).toBe(true);
+    /* 骨架不带自己的卡片外壳（2026-12-09 框套框审计）：它已经在 .mk-card--fill 里面，
+       再渲染一层 .mk-card 就是卡中卡。走 flat 档（.skl-list），外壳交给宿主卡。 */
+    expect(skel.find('.skl-list').exists()).toBe(true);
+    expect(skel.find('.skl-card').exists()).toBe(false);
     expect(skel.find('.exec-skel__foot').exists()).toBe(true);
     // 骨架期分页器不渲染真实页码（占位由 .exec-skel__foot 承担）
     expect(w.find('.mk-pagination').exists()).toBe(false);

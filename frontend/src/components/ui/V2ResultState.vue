@@ -65,8 +65,10 @@ defineEmits<{ (e: 'action'): void }>();
 .v2result__desc {
   margin: 0 auto 16px;
   /* 2026-12-05：36ch 会把「完成第一次学习后，这里会按时间记录你的每次会话。」
-     的「会话。」挤到第二行末尾孤零零；放宽到 44ch 让它整句落在同一行。 */
-  max-width: 44ch;
+     的「会话。」挤到第二行末尾孤零零；当时靠放宽到 44ch 绕过去了。
+     2026-12-09 查清根因：ch 量的是数字「0」宽度，中文下只有汉字的 0.58 倍——
+     44ch 实际只放 25 字。改 em（1em = 1 汉字）后，这一行宽才真的是 44 个字。 */
+  max-width: 44em;
   font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.65;
   color: var(--muted);

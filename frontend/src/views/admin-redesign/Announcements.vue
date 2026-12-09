@@ -34,8 +34,9 @@
           />
         </div>
         <span class="mk-card__head-right">
-          <!-- 嵌入运营中心后页级 KPI 已撤（2026-12-05 方案 A）：总数与草稿数收进本页工具栏。 -->
-          <span v-if="!liveFailed" class="mk-card__meta">共 {{ rows.length }} 条 · 草稿 {{ draftCount }}</span>
+          <!-- 2026-12-09 文案降噪：此处原有一枚「共 N 条 · 草稿 N」，与独立页状态条、分页器
+               「共 N 条」同屏三处同数（嵌入宿主时又只剩它与分页器两处）。总数由分页器单源承担，
+               草稿数在「状态」下拉选项里带计数，这枚 meta 整条撤除。 -->
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索标题 / 正文" />
           <!-- 命中数只在真筛过时出（2026-10-26 动线收口）：未筛时它与分页器「共 N 条」同数同源。
@@ -49,7 +50,7 @@
         </span>
       </div>
 
-      <MockSkeletonTable v-if="liveLoading && !rows.length" :cols="7" />
+      <MockSkeletonTable v-if="liveLoading && !rows.length" :cols="7" flat />
       <!-- 失败优先于旧数据：刷新失败时不能继续把上一页的行当成本次结果 -->
       <MkEmptyState
         v-else-if="liveFailed"
@@ -151,9 +152,6 @@
       <MkEmptyState
         v-else
         :title="isFiltered ? '没有匹配的公告' : '还没有公告'"
-        :description="isFiltered
-          ? '当前级别 / 状态 / 关键词条件下没有公告，可清除筛选查看全部。'
-          : '还没有发布过公告。点右上角「新建公告」创建第一条，发布后用户端可见。'"
         :action-text="isFiltered ? '清除筛选' : embedded ? '' : '新建公告'"
         min
         @action="isFiltered ? clearFilters() : openCreate()"
@@ -226,7 +224,7 @@
                   {{ a.label }}
                 </button>
               </div>
-              <span v-if="form.audience === 'admin'" class="mk-field__hint" title="运维、巡检、内部变更建议选「仅管理员」：学习者端横幅不会展示这条。">仅管理员：学习者端不展示</span>
+              <span v-if="form.audience === 'admin'" class="mk-field__hint" title="学习者端横幅不会展示这条">仅管理员可见</span>
             </label>
           </div>
           <label class="mk-field" :class="{ 'mk-field--error': errors.body }">
@@ -271,10 +269,10 @@
           </template>
           <template v-else>
             <button type="button" class="mk-btn" :disabled="creating || !formComplete" @click="create(false)">
-              {{ creating ? '保存中…' : '存为草稿' }}
+              {{ creating ? '存为草稿中…' : '存为草稿' }}
             </button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="creating || !formComplete" @click="create(true)">
-              {{ creating ? '保存中…' : '创建并发布' }}
+              {{ creating ? '发布中…' : '创建并发布' }}
             </button>
           </template>
         </div>

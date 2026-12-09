@@ -27,7 +27,9 @@ const PROMPT_ALIGNED_LLM_OUTPUT = {
   pathHint: '当前围绕「Python 入门」推进。',
   nextStep: '继续沿着当前焦点往前走。',
   paceHint: '当前节奏正常，可以继续推进。',
-  emptyStateCopy: '先从一个具体目标开始。',
+  // 2026-12-09：emptyStateCopy 退出模型输出（core v2）——非空态由平台派生为 ""，
+  // 空态的真文案由 buildFallback 产出（有独立用例守住）。
+  emptyStateCopy: '',
   warningCopy: '当前没有明显风险。',
 }
 

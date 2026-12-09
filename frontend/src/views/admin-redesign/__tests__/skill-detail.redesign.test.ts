@@ -21,8 +21,6 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { nextTick } from 'vue'
 // ?raw 读源码：接线断言（openSubPage('skill') / 无 SkillDrawer 引用）对源文本做白盒校验
 import SkillsSource from '../Skills.vue?raw'
-import OrchestratorSource from '../Orchestrator.vue?raw'
-import InspectorDrawerSource from '../OrchestratorInspectorDrawer.vue?raw'
 import { DETAIL_COMPONENTS } from '../AdminConsole.vue'
 import SkillDetail from '../SkillDetail.vue'
 import Skills from '../Skills.vue'
@@ -275,141 +273,25 @@ describe('技能详情接线（原型 open-skill 跳页，不是抽屉）', () =
     w.unmount()
   })
 
-  it('Orchestrator.vue 总览点节点开检视抽屉，且不再引用 SkillDrawer', () => {
-    expect(OrchestratorSource).not.toContain('SkillDrawer')
-    /* 2026-12-05 第三次重构：单点开页级检视抽屉，双击才进阶段工作台；
-       常驻右栏与「页底摘要条」都已退役。 */
-    expect(OrchestratorSource).toContain('function openStageOverview')
-    expect(OrchestratorSource).toContain('@click="inspectStage(id)"')
-    expect(OrchestratorSource).toContain('@click="inspectPacket(id, trunkStageIds[idx + 1])"')
-    expect(OrchestratorSource).toContain('@dblclick="openStageOverview(id)"')
-    // 抽屉由页级挂载，阶段 / 数据包两种模式共用一个壳
-    expect(OrchestratorSource).toContain('class="orch-inspector-drawer"')
-    expect(OrchestratorSource).toContain(':mode="inspectorMode"')
-    expect(InspectorDrawerSource).toContain('class="orch-drawer"')
-    expect(InspectorDrawerSource).toContain('mode === \'stage\'')
-    expect(InspectorDrawerSource).toContain('mode === \'packet\'')
-    // Agent 卡：中文业务名当主标题，英文 agent id 作旁注
-    expect(OrchestratorSource).toContain('orch-node orch-node--trunk')
-    expect(OrchestratorSource).toContain('{{ id }}-agent')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[id].title')
-  })
 
-  it('编排图页首 KPI 带与告警条已撤（2026-10-12 用户走查）：读数进卡头 meta，页级告警迁健康中心', () => {
-    // 三张纯读数卡 + 两枚告警卡都不再渲染：本页无 KPI、无页级告警条（告警迁健康中心
-    // 检查项 orchestration-steps / w4-corehash）
-    expect(OrchestratorSource).not.toContain('label="阶段"')
-    expect(OrchestratorSource).not.toContain('label="阶段交接"')
-    expect(OrchestratorSource).not.toContain('<MkKpi')
-    expect(OrchestratorSource).not.toContain('import MkKpi')
-    expect(OrchestratorSource).not.toContain('mk-alert')
-    expect(OrchestratorSource).not.toContain('unresolvedCount')
-    // 行级证据（交接明细表的徽章）2026-10-13 随该表整体删除：与「字段旅程」页签同源重复
-    // 且两处字段数打架（7 vs 25）；治理信号现只在健康中心，本页不再持有任何治理读数
-    expect(OrchestratorSource).not.toContain('orch-handoff__badge-btn')
-    expect(OrchestratorSource).not.toContain('goUnresolved')
-    expect(OrchestratorSource).not.toContain('goHashDrift')
-    expect(OrchestratorSource).not.toContain('stageHandoffs')
-    // 阶段数/Skill 总数收进总览卡头右组 meta（F8-4 三源口径 title 随行）
-    // 2026-11-29：限定词从「编排 Skill」改为「编排节点」——它数的是拓扑挂载节点，
-    // 与 Skill 目录档案、运行时定义都不是同一个分母
-    expect(OrchestratorSource).toContain('}} 阶段 · {{ totalSkills }} 个编排节点')
-    expect(OrchestratorSource).toContain(':title="skillKpiTitle"')
-  })
+
+
 
   /* 2026-12-05 重构：总览只有五个固定核心模块，自由缩放画布是没有意义的壳子
      （上下留出 60% 死黑、主体被缩得很小），改成自适应宽度的紧凑布局。 */
-  it('总览不再有自由缩放画布（五个固定模块不需要画布壳）', () => {
-    for (const dead of ['odgZoom', 'onOdgWheelZoom', 'odgCanvasStyle', 'ODG_ZOOM_WHEEL_K', 'onOdgPointerDown', 'orch-odg-scroll']) {
-      expect(OrchestratorSource, `${dead} 是画布壳的遗留，应随画布一起删除`).not.toContain(dead)
-    }
-    // 不留「重置 100%」这类无意义按钮
-    expect(OrchestratorSource).not.toContain('缩放 100%')
-    expect(OrchestratorSource).not.toContain('适应宽度 ·')
-  })
 
-  it('总览用区标签交代系统定位，布局靠画布自适应', () => {
-    // 第三次重构后定位文案收进三个业务区的区标签（卡内不再挂一整行 lede）
-    expect(OrchestratorSource).toContain('核心学习主干 · 01 → 02 → 03')
-    expect(OrchestratorSource).toContain('共享底座')
-    expect(OrchestratorSource).toContain('外围旁路')
-    // 布局靠画布宽度区间 + 滚动，不靠固定 px 画布宽
-    expect(OrchestratorSource).toMatch(/\.orch-diagram\s*\{[^}]*max-width:\s*1380px/)
-    expect(OrchestratorSource).toMatch(/\.orch-canvas\s*\{[^}]*overflow:\s*auto/)
-  })
 
-  it('编排图导航两级页签（2026-10-26：字段旅程补回阶段内页签）', () => {
-    // 一级 = 总览 + 阶段；原来的「阶段选择」胶囊行退役（同一屏两套导航）
-    expect(OrchestratorSource).toContain('class="tabs orch-top-tabs"')
-    expect(OrchestratorSource).toContain('@click="goOverview"')
-    expect(OrchestratorSource).toContain('@click="selectStageTab(s.id)"')
-    expect(OrchestratorSource).not.toContain('class="orch-stage-pills"')
-    expect(OrchestratorSource).not.toContain('stageScoped')
-    // 阶段内子视图：2026-12-05 收尾后只剩「字段流转」（默认组表 + 可切换连线图）。
-    // 「字段路由」页签撤除——它和字段流转看的是同一批字段的两张表，读者被迫记住
-    // 「搜索在另一个页签里」；它自带的搜索与角色筛选已并入表格上方工具栏。
-    expect(OrchestratorSource).toContain("const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [")
-    expect(OrchestratorSource).toContain("{ id: 'journey', label: '字段流转' }")
-    expect(OrchestratorSource).not.toContain("{ id: 'routing', label: '字段路由' }")
-    // 2026-12-02：治理页签撤除——漂移并回健康中心检查项，变更记录归审计日志
-    expect(OrchestratorSource).not.toContain('orch-tab-governance')
-    expect(OrchestratorSource).not.toContain('goGovernance')
-    expect(OrchestratorSource).not.toContain('DriftAuditPanel')
-    expect(OrchestratorSource).not.toContain('>治理</button>')
-    // 回程逻辑已删：再点当前阶段页签不再有特殊分支
-    expect(OrchestratorSource).not.toContain('pane.value !== \'overview\' && active.value === id')
-    // 阶段内容与页签同壳（一级页签 aria-controls 指向它）
-    /* 2026-12-05 第二轮：那条只剩「字段流转」一项的二级页签栏已撤除——
-       它与下方的「分组表 | 连线图」叠成三层导航。视图切换与「查看编排文件」
-       现在并在 StageFlowBoard 自己的一条工具栏里。 */
-    expect(OrchestratorSource).toContain('id="orch-stage-view"')
-    expect(OrchestratorSource).not.toContain('class="tabs orch-subtabs"')
-    expect(OrchestratorSource).toContain("pane.value = 'journey'")
-    expect(OrchestratorSource).toContain('function selectStageTab(id: string)')
-    /* SkillFieldRouting 传来的 ?tab=field-routings 必须落在字段流转（此前静默落回总览）。
-       2026-12-05 收尾后它进的是 legacyJourneyTabs——历史深链统一落到那张唯一的表。 */
-    expect(OrchestratorSource).toContain("'field-routings'")
-    expect(OrchestratorSource).toContain('legacyJourneyTabs.includes(qTab)')
-  })
 
-  it('总览回退同时清 stage/tab，避免 ?stage= 把面板拉回阶段视图（2026-12-04 走查）', () => {
-    // 旧实现只删 tab、保留 stage；router.replace 触发的 route watcher 把
-    // ?stage= 当成只带阶段深链，又把 pane 设回阶段默认视图——点总览高亮了但面板不动。
-    expect(OrchestratorSource).toContain("if (p === 'overview')")
-    expect(OrchestratorSource).toContain('delete q.stage')
-    expect(OrchestratorSource).toContain('delete q.tab')
-    expect(OrchestratorSource).toContain('if (!curStage && !curTab) return')
-  })
+
+
+
+
 
   /* 2026-11-10 用户「阶段换成英文名，和 agent 一样」；2026-12-05 第三次重构再把
      页签改回带序号的中文业务名（「01 目标澄清」），英文 agent 名退成卡片旁注与悬停。 */
-  it('页签用中文序号名，英文 agent 名作旁注与悬停', () => {
-    expect(OrchestratorSource).toContain('{{ stageTabLabel(s) }}')
-    expect(OrchestratorSource).toContain('const STAGE_TAB_COPY')
-    expect(OrchestratorSource).toContain("goal: '01 目标澄清'")
-    expect(OrchestratorSource).toContain('class="orch-node__title"')
-    expect(OrchestratorSource).toContain('class="orch-node__id mono"')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[id].title')
-    expect(OrchestratorSource).toContain('TRUNK_COPY[id].duty')
-    // 悬停仍是业务名（中文）在先
-    expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
-    expect(OrchestratorSource).toContain('return [s.name,')
-  })
 
-  it('编排图悬停信息双层结构（2026-10-14 用户：业务名 + 技术查验）', () => {
-    // 阶段页签：首行阶段名，其后 Agent / Skill 数 / 操作提示
-    expect(OrchestratorSource).toContain('function stageTabTitle(s: Stage): string')
-    expect(OrchestratorSource).toContain('Agent: ${s.agentId}')
-    expect(OrchestratorSource).toContain('Skill: ${s.skills.length} 个')
-    // 总览 Agent 卡：可见文本是业务名 + 职责 + 零件 + 脉搏
-    /* 2026-12-05 第八轮：删掉了「选中 X 查看它的承接与交付」这类 title——
-       它只复述「这张卡可点」，属交互说明书，且三张卡同文案（copy:check R6）。
-       卡片自解释：标题 + 职责 + 零件名 + 脉搏，读者不必悬停才知道是什么。 */
-    expect(OrchestratorSource).toContain('class="orch-node__pulse"')
-    expect(OrchestratorSource).toContain('{{ TRUNK_COPY[id].duty }}')
-    expect(OrchestratorSource, '说明书式 title 又回来了').not.toContain('查看它的承接与交付')
-    // 2026-11-10 用户「入出、必填产出 都去掉」：总览不再挂字段读数
-  })
+
+
 })
 
 describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {

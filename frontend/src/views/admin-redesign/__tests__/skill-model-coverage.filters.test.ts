@@ -32,7 +32,13 @@ vi.mock('@/api/adminApi', () => ({
     getModelCatalog: vi.fn(async () => ({ data: { data: { models: [] } } }))
   }
 }))
-vi.mock('../useConfirm', () => ({ askConfirm: vi.fn(async () => true) }))
+/* busy 模式下业务结束必须关窗（doneConfirm/failConfirm），组件现在会调它们；
+   早先的 mock 只给 askConfirm，导致 finally 里的兜底 failConfirm 未定义。 */
+vi.mock('../useConfirm', () => ({
+  askConfirm: vi.fn(async () => true),
+  doneConfirm: vi.fn(),
+  failConfirm: vi.fn()
+}))
 
 async function mountCoverage(props: Record<string, unknown> = {}) {
   const w = mount(SkillModelCoverage, {
@@ -109,12 +115,15 @@ describe('SkillModelCoverage · 来源筛选与下钻', () => {
     const w = await mountCoverage()
     await chooseFilter(w as never, '来源', '独立通道')
     await w.find('thead input[type="checkbox"]').setValue(true)
-    expect(w.find('.skc__apply .mk-btn--primary').text()).toBe('套用到 1 个技能')
+    /* 2026-12-10 拆分后模型动作与通道动作各有一个按钮，两者都应反映当前选中数 */
+    expect(w.find('.skc__apply--model .mk-btn--primary').text()).toContain('（1）')
+    expect(w.find('.skc__apply--channel .mk-btn').text()).toContain('（1）')
 
     // 切回全部：已选的那行保留，全选框不是「全选」态
     await chooseFilter(w as never, '来源', '全部')
     expect((w.find('thead input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
-    expect(w.find('.skc__apply .mk-btn--primary').text()).toBe('套用到 1 个技能')
+    expect(w.find('.skc__apply--model .mk-btn--primary').text()).toContain('（1）')
+    expect(w.find('.skc__apply--channel .mk-btn').text()).toContain('（1）')
     w.unmount()
   })
 
@@ -161,6 +170,41 @@ describe('SkillModelCoverage · 来源筛选与下钻', () => {
     expect(payload.clearModel).toBe(true)
     expect(payload.skillIds).toHaveLength(4)
     expect(payload.endpoint).toBeUndefined()
+    w.unmount()
+  })
+
+  /* 2026-12-10 真实走查：想「把模型换成 X」时，界面只给了一条必须先填 endpoint + apiKey
+     的批量栏，而模型选择器只是「换通道时顺带改模型」的附属品，于是被 guard 拦下。
+     现在「设为指定模型」是一次独立的、不需要通道的写操作。 */
+  it('「设为指定模型」不需要通道：只提交 model，不带 endpoint/apiKey', async () => {
+    const w = await mountCoverage()
+    await w.find('thead input[type="checkbox"]').setValue(true)
+    /* MkModelPicker 是 button + Teleport popover（无原生 input），直接驱动它的 v-model */
+    const picker = w.findComponent({ name: 'MkModelPicker' })
+    expect(picker.exists(), '批量区应有模型选择器').toBe(true)
+    picker.vm.$emit('update:modelValue', 'muse-ember-1.1')
+    await flushPromises()
+
+    const btn = w.findAll('button').find((b) => b.text().includes('设为指定模型'))
+    expect(btn, '批量区应有「设为指定模型」').toBeTruthy()
+    expect((btn!.element as HTMLButtonElement).disabled).toBe(false)
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const payload = bulkApplyMock.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(payload.model).toBe('muse-ember-1.1')
+    expect(payload.endpoint).toBeUndefined()
+    expect(payload.apiKey).toBeUndefined()
+    expect(payload.clearModel).toBeUndefined()
+    expect(payload.skillIds).toHaveLength(4)
+    w.unmount()
+  })
+
+  it('模型为空时「设为指定模型」禁用（不会误清空模型）', async () => {
+    const w = await mountCoverage()
+    await w.find('thead input[type="checkbox"]').setValue(true)
+    const btn = w.findAll('button').find((b) => b.text().includes('设为指定模型'))
+    expect((btn!.element as HTMLButtonElement).disabled).toBe(true)
     w.unmount()
   })
 })

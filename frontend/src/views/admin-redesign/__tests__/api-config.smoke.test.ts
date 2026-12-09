@@ -478,10 +478,17 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge')).toHaveLength(3);
     expect(wrapper.findAll('.mpp-eng .mk-card__head .mk-badge').map((b) => b.text()))
       .toEqual(['已就绪', '已就绪', '已就绪']);
-    // 「按需」仍在屏上，落在用途句里
-    expect(wrapper.findAll('.mpp-eng__purpose').map((p) => p.text()).join(' ')).toContain('按需启用');
+    // 「按需」仍可达（2026-12-09：从卡面用途句改为标题 title，悬停/读屏）
+    expect(wrapper.findAll('.mpp-eng .mk-card__title').map((t) => t.attributes('title') || '').join(' '))
+      .toContain('按需启用');
     expect(wrapper.find('.mpp-eng').text()).not.toContain('配置来源');
     expect(wrapper.find('.mpp-eng .mk-card__head').text()).not.toContain('已配置');
+    /* 2026-12-09 降噪（用户「这个如果要降噪，会怎么设计」，采纳全量）：
+       ① host 行前面那颗状态点退役——卡头徽标说的是同一件事，一张卡里状态只说一次；
+       ② 主卡里不再有「添加模型」——下面「对话模型库」的卡头就是同一个动作。 */
+    expect(wrapper.findAll('.mpp-eng__dot, .ac-slot-card__dot')).toHaveLength(0);
+    expect(wrapper.find('.ac-slot-card').findAll('button').map((b) => b.text()))
+      .not.toContain('添加模型');
     wrapper.unmount();
   });
 
@@ -526,7 +533,9 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp-models').text()).not.toContain('已挂载模型');
     expect(wrapper.find('.mpp-models').text()).not.toContain('默认：');
     expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 添加对话模型']);
-    expect(wrapper.find('.mpp-models').text()).not.toContain('手动录入');
+    /* 2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入从清单弹窗底栏提到卡头，
+       与主按钮并列——两个入口职责不同（拉清单勾选 / 直接填 ID）。 */
+    expect(wrapper.find('.mpp-manual').text()).toBe('手动录入');
     // 上游读数与「重新获取」不再常驻：拉清单并入「＋ 添加模型」（2026-11-04 用户「多此一举」）
     expect(wrapper.find('.mpp-toolbar__meta').exists()).toBe(false);
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false);
@@ -575,10 +584,11 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.findAll('.mpp-step, .mpp-step__no, .mpp-step__name')).toHaveLength(0);
     expect(wrapper.find('.mpp-body .mpp-side').exists()).toBe(false);
     expect(wrapper.find('.mpp-models').exists()).toBe(true);
-    // 卡头右组只有添加入口：连接搬进那张弹窗后，不再有流程按钮、刷新图标或第二颗入口
-    // （2026-11-04 用户「不要有刷新」；2026-11-05「只保留添加模型」）
+    // 卡头右组两个入口：手动录入（次）+ 添加对话模型（主）。连接搬进那张弹窗后，
+    // 不再有流程按钮、刷新图标或第三颗入口
+    // （2026-11-04 用户「不要有刷新」；2026-11-05「只保留添加模型」；2026-12-09 补手动录入）
     const head = wrapper.find('.mpp > .mk-card__head');
-    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['＋ 添加对话模型']);
+    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['手动录入', '＋ 添加对话模型']);
     expect(head.find('.mpp-regreload').exists()).toBe(false);
     // 二级页签也撤了：没有 tab 控件，内容常驻
     expect(wrapper.findAll('.mpp-subtabs').length).toBe(0);

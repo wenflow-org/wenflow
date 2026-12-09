@@ -50,7 +50,8 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '确定性拦截未补齐真实问题/时间预算的过早提案。',
   },
   {
-    id: 'path-topology-decision',
+    // 2026-12-09：id 与发射点对齐（原写 path-topology-decision，代码 emit path-planning-topology-decision）
+    id: 'path-planning-topology-decision',
     stage: 'path',
     kind: 'decision-gate',
     label: '路径拓扑分类',
@@ -64,11 +65,35 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '对五维质量档位做快速分诊，全过则跳过重型审稿。',
   },
   {
-    id: 'subtask-material-completeness-decision',
+    // 2026-12-09：id 与发射点对齐（原写 subtask-material-completeness-decision，代码 emit stage-material-completeness-decision）
+    id: 'stage-material-completeness-decision',
     stage: 'path',
     kind: 'decision-gate',
     label: '子任务材料完整性',
     description: '判定子任务携带材料是否足以独立作答。',
+  },
+  {
+    // 2026-12-09 补登：这三道资料门早已在发遥测，但一直不在目录里，健康面完全看不见。
+    // 三者都在 path.coordinator 的资料编排链上，按「能不能用 / 是否切题 / 排哪一份」分工。
+    id: 'material-quality',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '资料可用性质检',
+    description: '上传/抓取的资料是否成篇、是否切题、是否可被正文引用（不可用即不入库）。',
+  },
+  {
+    id: 'material-fit',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '资料与目标契合度',
+    description: '判定资料是否匹配当前学习目标；默认 fail-closed（不契合即淘汰）。',
+  },
+  {
+    id: 'material-rerank',
+    stage: 'path',
+    kind: 'decision-gate',
+    label: '资料注入重排',
+    description: '交叉编码器为「目标、资料」打分并重排注入顺序；未配置时 fail-open 全放行。',
   },
   {
     id: 'teaching-precheck',
@@ -113,11 +138,20 @@ export const GATE_CATALOG: readonly GateCatalogEntry[] = [
     description: '选择题集合比对与简答关键词确定性判分。',
   },
   {
+    // 2026-12-09 补登：board-answer-leak 一直在发遥测，但目录里没有它。
+    // 它是最能反映「出题轮把答案漏在板书/图上」的门，健康面缺它等于漏掉最关键的一类退化。
+    id: 'board-spoiler',
+    stage: 'teaching',
+    kind: 'code-gate',
+    label: '板书/配图答案泄漏防护',
+    description: '出题轮从板书与图里挖掉命中答案的叶子；命中即计一次泄漏防护。',
+  },
+  {
     id: 'retention-probe-decision',
     stage: 'profile',
     kind: 'decision-gate',
     label: '延迟保持探针判分',
-    description: '简答型跨天保持探针走异构语义复核。',
+    description: '简答型跨天保持探针走同一 rubric 语义复核，但在探针调用点独立记遥测（与课堂内检查点分开观测）。',
   },
   {
     id: 'concept-load-decision',

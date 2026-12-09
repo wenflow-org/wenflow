@@ -128,8 +128,8 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
     expect(tightened.planningHints.subtaskMinutesRange[1]).toBeLessThanOrEqual(45)
     expect(tightened.planningHints.subtaskMinutesRange[1])
       .toBeLessThanOrEqual(base.planningHints.subtaskMinutesRange[1])
-    expect(tightened.planningHints.maxWeeks).toBeLessThanOrEqual(2)
-    expect(tightened.planningHints.maxWeeks).toBeLessThanOrEqual(base.planningHints.maxWeeks)
+    // 2026-12-09：maxWeeks 的「≤2 周」收紧已撤（该键不进提示词、全仓无读取方）
+    expect(tightened.planningHints.maxWeeks).toBe(base.planningHints.maxWeeks)
   })
 
   it('triageHint 透传并真正收紧体量（Goal 分诊生产接线）', async () => {

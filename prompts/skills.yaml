@@ -570,6 +570,9 @@ skills:
   - skillId: path-material-collect
     kind: handler-only
     handlerRef: backend/src/skills/path-material-collect/index.ts
+    # 改名遗留（2026-12）：DB 里仍有 skill:material-collector 的 ACTIVE 行。alias 让 W1/W2 把它
+    # 认成「旧名延续」而不是残留——与 27 个 id 改名时建立的 alias 同一口径（否则健康中心永久红）。
+    aliases: [material-collector]
     noPromptFile: true
     displayName: 资料采集编排器 Skill
     description: 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文的要点，产出 Material Pack
@@ -582,6 +585,8 @@ skills:
     kind: handler-only
     parentAgent: path-agent
     handlerRef: backend/src/skills/path-material-brief/index.ts
+    # 改名遗留（2026-12）：DB 里仍有 skill:material-brief 的 ACTIVE 行，同 material-collector。
+    aliases: [material-brief]
     noPromptFile: true
     displayName: 资料理解摘要器 Skill
     description: Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/文档组织维度），持久化在资料记录上供 goal/path 复用
@@ -612,6 +617,8 @@ skills:
     kind: handler-only
     handlerRef: backend/src/services/ai-teaching/teaching-board-design.service.ts
     registrationPoint: none
+    # 改名遗留（2026-12）：DB 里仍有 skill:board-designer 的 ACTIVE 行（rename 时漏挂 alias）。
+    aliases: [board-designer]
     # #235：它**有**提示词（prompts/skill.teaching-board-design.md），只是没有 core yaml 源。
     # noPromptFile 问的是「有没有提示词文件」，此前写 true 与文件系统直接矛盾，
     # 也让 pipeline map 把它当成「无提示词的纯代码 handler」而隐藏了这份板面 spec 契约。

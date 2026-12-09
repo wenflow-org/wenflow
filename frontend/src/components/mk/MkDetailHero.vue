@@ -86,7 +86,9 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
    简介被截成一行就只能读个开头，等于没写 */
 .mk-hero__desc {
   margin: 0;
-  max-width: 78ch;
+  /* 78ch → 78em：原写 78ch 是按「一行 78 字」估的，但 ch 量的是数字「0」宽度，
+     中文下只放得下约 45 字（0.58 倍）。改 em 后 1em = 1 汉字，与设计意图一致。 */
+  max-width: 78em;
   font-size: var(--mk-fs-body, 13px);
   color: var(--mk-ink);
   line-height: 1.6;

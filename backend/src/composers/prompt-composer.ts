@@ -313,7 +313,16 @@ export async function callPrompt<TInput, TOutput>(
   if (spec.prepareSystemPrompt) {
     systemPrompt = await spec.prepareSystemPrompt(systemPrompt, input, context);
   }
-  const promptDrift = detectPromptDrift(spec.defaultSystemPrompt, promptConfig?.systemPrompt || null);
+  // prompt 漂移检测（2026-12-09 收口）：只在「调用点没有自带 system prompt」时才有意义。
+  //
+  // 为什么：drift 的语义是「代码侧默认 prompt 与 DB ACTIVE 不一致 → 线上可能跑的不是发布版」。
+  // 一旦调用点提供 systemPromptOverride，实际发给模型的是 override，代码默认 prompt 根本不参与
+  // 请求——此时再拿 `spec.defaultSystemPrompt` 去比 DB，只会产出一条结构上恒假的漂移记录。
+  // 实证：teaching-board-design 的默认 prompt 是「DB 正文剥掉 mode 标记 + 拼图型契约」的派生版，
+  // 与 DB 原文永远不相等，于是 107 次调用全部被记成 drift，健康中心「运行时漂移」长期挂着它。
+  const promptDrift = systemPromptOverride
+    ? null
+    : detectPromptDrift(spec.defaultSystemPrompt, promptConfig?.systemPrompt || null);
   const systemPromptHash = hashPrompt(systemPrompt);
   // 路由表快照指纹：admin 改 routings 后 hash 变化（≤30s），让按 version/coreHash 归因的分析
   // 能识别"prompt 变了但版本没变"的场景（版本追踪盲区补强）

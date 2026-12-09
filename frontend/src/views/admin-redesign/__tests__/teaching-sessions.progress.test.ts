@@ -421,9 +421,9 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     const wrapper = await mountLive();
     expect(wrapper.find('.ts-adv-note').exists()).toBe(false);
     const out = wrapper.find('tbody tr .ts-out');
-    /* 2026-11-09 用户走查（图 3）：顶部「有建议 14」在列里没有落点——总结格就地透出
-       「有建议」徽章（处置细节仍只在 title），KPI 读数因此能逐行对上。 */
-    expect(out.text()).toBe('—有建议');
+    /* 2026-12-08 A+ 降噪：进行中不再用「—」占位，总结格只留建议处置徽章
+       （处置细节仍只在 title），KPI「有建议」因此能逐行对上。 */
+    expect(out.text()).toBe('有建议');
     expect(out.find('.mk-badge').classes()).toContain('mk-badge--bad');
     const title = out.attributes('title') || '';
     expect(title).toContain('未生成');
@@ -477,19 +477,19 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     const out = wrapper.find('tbody tr .ts-out');
     /* 2026-11-09：建议信号上屏后，已处置态与「仍需人看」在行内分开——
        学员已选择保持原计划出灰色「已保持计划」，不再与待确认建议同色。 */
-    expect(out.text()).toBe('—已保持计划');
+    expect(out.text()).toBe('已保持计划');
     expect(out.find('.mk-badge').classes()).toContain('mk-badge--muted');
     expect(out.attributes('title')).toContain('处置：学习者选择保持原计划');
     wrapper.unmount();
   });
 
-  it('课后总结：有总结走弱化文字、缺总结才用琥珀徽章，未生成按空值', async () => {
+  it('总结列只放例外：正常完课与进行中留空，缺总结才出琥珀徽章', async () => {
     listMock.mockResolvedValue({
       data: {
         success: true,
         data: {
           items: [
-            makeItem('done', { status: 'completed', wrapup: { status: 'complete', summary: { topicSummary: '总结' } } }),
+            makeItem('done', { status: 'completed', wrapup: { status: 'complete', summary: { topicSummary: '本节课围绕分镜节奏展开。' } } }),
             makeItem('miss', { status: 'completed', wrapup: null }),
             makeItem('active', { status: 'active', wrapup: null })
           ]
@@ -498,14 +498,19 @@ describe('TeachingSessions 页层次（newui renderSessions / openTurnDetail 对
     });
     const wrapper = await mountLive();
     const rows = wrapper.findAll('tbody tr');
-    const ok = rows[0].find('.ts-out .ts-out__ok');
-    expect(ok.text()).toBe('有总结');
-    // 2026-12-04 视觉降噪：正常结论不再叠第二颗正向胶囊，只有异常（缺总结）发徽章
-    expect(rows[0].find('.ts-out .mk-badge').exists()).toBe(false);
+    /* 正常完课：整格留空（「有总结」不再当行内结论），总结首句退到悬停。 */
+    const ok = rows[0].find('.ts-out');
+    expect(ok.text()).toBe('');
+    expect(ok.find('.mk-badge').exists()).toBe(false);
+    expect(ok.attributes('title')).toContain('本节课围绕分镜节奏展开。');
+    /* 缺总结是运营唯一要处置的总结例外，保留琥珀徽章。 */
     const missing = rows[1].find('.ts-out .mk-badge');
     expect(missing.text()).toBe('缺总结');
     expect(missing.classes()).toContain('mk-badge--warn');
-    expect(rows[2].find('.ts-out .mk-na').text()).toBe('—');
+    /* 进行中：总结尚未到生成时机，按空值处理，不再用「—」占一列灰点。 */
+    const pending = rows[2].find('.ts-out');
+    expect(pending.text()).toBe('');
+    expect(pending.attributes('title')).toContain('未生成');
     wrapper.unmount();
   });
 

@@ -63,7 +63,9 @@
               aria-label="搜索账号或 IP"
             />
           </span>
-          <span class="ss-scope-hint">仅管理员后台登录</span>
+          <!-- 2026-12-09 文案降噪：原有一枚「仅管理员后台登录」常驻在搜索框右边——
+               页名 title 已写「管理员后台登录凭证，不含学习者账号」，这枚是同一句的第二遍，
+               且贴在搜索框后像给输入框加的注释。 -->
         </div>
         <div class="mk-card__head-right ss-head-acts">
           <button
@@ -83,7 +85,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="loading && !sessions.length" :cols="8" :rows="6" />
+      <MockSkeletonTable v-if="loading && !sessions.length" :cols="8" :rows="6" flat />
 
       <div v-else-if="sortedRows.length" class="mk-table-scroll">
         <table class="mk-table mk-table--fixed ss-table">
@@ -170,7 +172,6 @@
         v-else
         min
         :title="hasFilter ? '当前筛选无会话' : '暂无管理员会话'"
-        :description="hasFilter ? '当前条件下没有会话，可清除筛选查看全部。' : '还没有管理员登录后台。有人登录后，会话会按活跃状态列在这里。'"
         :action-text="hasFilter ? '清除筛选' : ''"
         @action="clearFilters"
       >
@@ -648,7 +649,6 @@ onMounted(async () => {
 .ss-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ss-search { width: 180px; }
 .ss-search :deep(.mk-filter__input) { width: 100%; font-size: var(--mk-fs-micro); }
-.ss-scope-hint { color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
 
 /* 卡头右组：两枚批量动作（清理全站历史 / 只下线当前账号的其他设备） */
 .ss-head-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }

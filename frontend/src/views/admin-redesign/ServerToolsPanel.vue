@@ -94,10 +94,8 @@
           </table>
         </div>
         <div class="mk-list-more">
-          <!-- CP8：死信总条数由卡头 warn 徽标单源承载，列表尾不再复读「共 N 条死信」。
-               口径与后端一致（outbox.worker 按 occurredAt 升序 take 50 → 实为最早 50 条，
-               不是「最近」）；总数一并给出，避免把窗口读成全量 -->
-          <span>最早 50 条（共 {{ deadCount }} 条）</span>
+          <!-- CP8：死信总条数由卡头 warn 徽标单源承载，列表尾只交代窗口边界 -->
+          <span>最早 50 条</span>
           <button type="button" class="mk-link" @click="loadDead">刷新</button>
         </div>
       </template>
@@ -105,14 +103,11 @@
       <MkEmptyState
         v-else-if="deadCount > 0"
         title="当前窗口没有返回失败记录"
-        :description="`共 ${deadCount} 条待重发，刷新后再看。`"
         action-text="刷新"
         compact
         @action="loadDead"
       />
-      <!-- 健康态：不是「空表格」，而是一句可确认的结论 + 一条刷新出口
-           （原来结论下还有一行范围说明，2026-11-02 随卡下那行自我介绍一并撤掉，
-             屏上只剩「没有投递失败的事件」与「刷新」） -->
+      <!-- 健康态：不是「空表格」，而是一句可确认的结论 + 一条刷新出口 -->
       <div v-else class="stp-ok">
         <span class="stp-ok__icon" aria-hidden="true">
           <CircleCheck :size="22" :stroke-width="1.9" />

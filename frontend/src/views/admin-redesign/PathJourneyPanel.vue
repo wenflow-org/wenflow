@@ -774,13 +774,14 @@ async function retryGeneration() {
   .pjp-body { grid-template-columns: minmax(0, 1fr) 440px; }
 }
 .pjp-main { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px 20px 16px; }
+/* 右侧资料栏（2026-12-09 框套框审计）：原先整栏铺 --mk-surface-2 灰底，是「白卡内大面积
+   灰底铺块」。改为与正文同白底，靠左侧 1px 线分区——与座舱「目标」页右栏同一处理。 */
 .pjp-side {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 14px 16px 16px;
   border-left: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
 }
 .pjp-side__block { display: grid; gap: 8px; }
 .pjp-side__block + .pjp-side__block { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
@@ -792,6 +793,7 @@ async function retryGeneration() {
   letter-spacing: 0.04em;
 }
 .pjp-mats { display: grid; gap: 8px; }
+/* 资料按钮：右栏已是白底，按钮保留描边框（它可点，需要边界），底走白面而不是灰面 */
 .pjp-mat {
   display: grid;
   gap: 4px;
@@ -805,7 +807,7 @@ async function retryGeneration() {
   text-align: left;
   cursor: pointer;
 }
-.pjp-mat:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-surface-2); }
+.pjp-mat:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-hover-surface); }
 .pjp-mat:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .pjp-mat__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pjp-mat__name {
@@ -837,28 +839,30 @@ async function retryGeneration() {
 /* 治理菜单遮罩：菜单开着时吃掉「点空白关菜单」的那一下，不落到下层任务行 */
 .pjp-menu__scrim { position: fixed; inset: 0; z-index: var(--mk-z-menu); }
 
-/* stagecard（原型 .stagecard：整卡描边、头浅底、体下沉任务行；2026-10-18 起常开不折叠） */
-.pd-stack { display: grid; gap: 12px; }
+/* stagecard（原型 .stagecard：整卡描边、头浅底、体下沉任务行；2026-10-18 起常开不折叠）。
+   2026-12-09 框套框审计：本面板整套长在宿主的 section.mk-card 里，原先每个阶段再画一张
+   描边圆角卡、每条任务再画一张 → 「白卡 → 白卡 → 白卡」三层。现在阶段之间只用 1px 线
+   分段，任务行也只用行线：卡片的边界由宿主那张卡统一承担。 */
+.pd-stack { display: grid; gap: 0; }
 .pd-stage {
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
   overflow: hidden;
-  background: var(--mk-surface);
+  border-top: 1px solid var(--mk-line);
 }
+.pd-stage:first-child { border-top: 0; }
 .pd-stage__head {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 12px 16px;
+  padding: 12px 0;
   border: 0;
-  background: var(--mk-surface-2);
+  background: transparent;
   font: inherit;
   color: inherit;
   text-align: left;
 }
 .pd-stage__head--toggle { cursor: pointer; }
-.pd-stage__head--toggle:hover { background: var(--mk-surface-3); }
+.pd-stage__head--toggle:hover { background: var(--mk-hover-surface); }
 .pd-stage__head--toggle:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
 .pd-stage__chevron { flex: none; width: 14px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-body); }
 /* 里程碑编号：实心亮蓝圆 → 全站统一的浅蓝软标（2026-12-03 降噪），等宽数字对齐 */
@@ -878,8 +882,9 @@ async function retryGeneration() {
 .pd-stage__meta { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .pd-stage__body {
   display: grid; gap: 8px;
-  padding: 12px 16px;
+  padding: 0 0 12px;
   border-top: 1px solid var(--mk-line);
+  padding-top: 12px;
 }
 /* 阶段内容层（#54）：描述/目标/核心概念/预计学时；与任务行同栏，底部分隔开 */
 .pd-stage__brief { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--mk-line); }
@@ -892,20 +897,25 @@ async function retryGeneration() {
 .pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pd-stage__hours { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-family: var(--mk-mono); }
 
-/* taskrow（原型 .taskrow：左子序号 + 任务名/副行 + 行尾静默状态；--done/--active 修饰） */
+/* taskrow（原型 .taskrow：左子序号 + 任务名/副行 + 行尾静默状态；--done/--active 修饰）。
+   2026-12-09 框套框审计：任务行原先每条都是描边圆角白卡，嵌在阶段卡里、阶段卡又嵌在宿主
+   section.mk-card 里——三层白卡。现在任务只靠行线分隔，可点区域用左侧留白 + hover 底表达。 */
 .pd-task {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--mk-line) 55%, transparent);
+  border-radius: 0;
+  background: transparent;
   font: inherit;
   color: inherit;
   text-align: left;
 }
+.pd-task:first-of-type { border-top: 0; }
+.pd-task--clickable:hover { background: var(--mk-hover-surface); }
 /* 子序号：等宽、淡灰、tabular-nums，与里程碑编号同一套结构；不再画方框（避免读成可勾选） */
 .pd-task__no {
   flex: none; min-width: 28px; margin-top: 1px;
@@ -925,7 +935,6 @@ async function retryGeneration() {
 .pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
 /* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
 .pd-task--clickable { cursor: pointer; }
-.pd-task--clickable:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-surface-2); }
 .pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .pd-task__main { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .pd-task__title { font-size: var(--mk-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

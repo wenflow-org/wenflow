@@ -1,7 +1,7 @@
 ﻿import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
 import { nextTick } from 'vue';
 import { useUserStore } from '../stores/user';
-import { adminAuthApi, clearAdminSession, hasAdminSession } from '../api/adminApi';
+import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } from '../api/adminApi';
 import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 
@@ -607,7 +607,25 @@ router.beforeEach(async (to, _from, next) => {
       ? await useUserStore().restoreFromCookie()
       : useUserStore().hasSession;
   const projectionToken = getProjectionToken();
-  const adminSession = hasAdminSession();
+  let adminSession = hasAdminSession();
+
+  /* 标记缺失时用 HttpOnly cookie 自举（2026-12-08 外部走查）：
+     上面这段注释一直承诺「有效会话不再误弹登录页」，但此前只在**标记存在**访问登录页时
+     才验证 cookie；标记丢失（换了标签页形态、清过站点数据、sessionStorage 未勾「记住」时
+     被系统回收）而 cookie 仍有效的那类用户，直接被踢回登录页。
+     现在反过来补：受保护页缺标记 → 问后端一次；确实有效就补回标记并放行，
+     只有后端明确 401/403 才判失效。网络抖动按「放行」——宁可让页面自己报错，
+     也不要把有效会话误判成未登录（与下面 AdminLogin 分支的容错口径一致）。 */
+  if (to.meta.requiresAdminAuth && !adminSession) {
+    try {
+      await adminAuthApi.getMe();
+      markAdminSession(true);
+      adminSession = true;
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
+      if (status !== 401 && status !== 403) adminSession = true;
+    }
+  }
 
   // 管理平台路由检查
   if (to.meta.requiresAdminAuth) {

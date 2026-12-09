@@ -329,7 +329,7 @@ const emit = defineEmits<{
 
 /* 文案单源（R6 复读单源化）：title 与 aria-label 同文案各渲染一份 */
 const COLLAPSE_LOCK_HINT = '窄屏下侧栏保持图标轨'
-const GLOSSARY_BTN_LABEL = '运营术语表 / 这是什么'
+const GLOSSARY_BTN_LABEL = '运营术语表'
 
 /* 滚动修复 #9：回到顶部按钮（内容区真正下滚后才出现）；
    应用式布局下真正滚动的是页面级容器（admin 为 .mk-page），
@@ -894,9 +894,12 @@ const groupedScenes = computed(() => {
   align-content: start;
   padding-bottom: 8px;
   /* 徽章计数晚到会让导航从「不溢出」变「溢出」，滚动条出现时整列文字横向跳 10px。
-     预留稳定槽位（并把槽位改细）后，加载前后导航项左缘不动、也不压住标签与徽章。 */
+     预留稳定槽位后，加载前后导航项左缘不动、也不压住标签与徽章。
+     2026-12-09 去掉 scrollbar-width: thin——thin 在 Chromium 下会**关掉**
+     `::-webkit-scrollbar` 整族（design-system.css 的 4px 细滑块随之落空），退回原生
+     10px 带箭头的槽；实测导航预留宽度 10px，交给自绘 4px 槽后只占 4px，文字多出 6px。
+     Firefox 不认 webkit 伪元素，仍由 design-system.css 的 @supports(-moz-appearance) 给 thin。 */
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
 }
 /* 置顶独立入口区（D5）：驾驶舱入口，与分组间用分隔线区分 */
 .mshell__pinned {

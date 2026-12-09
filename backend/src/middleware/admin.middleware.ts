@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { resolveAuthToken } from '../utils/auth-cookie';
+import { classifyTokenError } from '../utils/session-token';
 
 // lastSeenAt 更新节流：同 jti 60s 内至多落库一次（fire-and-forget）
 const LAST_SEEN_THROTTLE_MS = 60 * 1000;
@@ -126,14 +127,25 @@ export const adminMiddleware = async (
 
     next();
   } catch (error: any) {
-    if (error.name === 'TokenExpiredError') {
+    /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
+       JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」，
+       前端把「令牌还没生效」当成服务故障。classifyTokenError 用 instanceof 分类。 */
+    const kind = classifyTokenError(error);
+    if (kind === 'expired') {
       return res.status(401).json({
         success: false,
         error: { message: 'Token 已过期' }
       });
     }
 
-    if (error.name === 'JsonWebTokenError') {
+    if (kind === 'not_before') {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Token 尚未生效' }
+      });
+    }
+
+    if (kind === 'invalid') {
       return res.status(401).json({
         success: false,
         error: { message: '无效的 Token' }

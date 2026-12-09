@@ -6,12 +6,18 @@
  * 「学生连续说懵、要求先给完整例子」与 `conceptual` 的 `explain/scaffold/diagnose` 打架，
  * 老师只能一直追问（长难句/复购率两场实证 5 连懵、0 次示范）。
  *
- * 本模块只做一件事：**把这轮该用什么姿态回应收成一个纯函数结论**。Phase 1 不改任何课堂行为——
- * 结论只进日志，供影子里对照「如果按新仲裁走会怎样」。真正的落点在后续阶段：
- * `rescue` → 现有 `classroomContext.stage='intervention'`；`demonstrate` → `lessonPhase` 的准备层
- * 与 `turnDirective`；`yield_check` → `controls.emitCheckpoint=false`。都不是新增一条尾部散文规则
- * ——提示词里 `lessonPhase > turnDirective > teachingStrategyGuidance > 其它` 的优先级链已经写死，
- * 尾部追加只会继续被压住。
+ * 本模块现在是**唯一仲裁者**（2026-12-09 收敛）：一次判定同时给出三样东西——
+ * 1) `move`：老师这轮该用什么姿态；
+ * 2) `hardGates`：三个硬闸，**线上生效**（原先散落在 `teaching-precheck-arbiter` 里）；
+ * 3) `primaryDirective`：本轮最多一条主指令，**线上生效**（同上）。
+ *
+ * `move` 的落点进度：`rescue` / `yield_check` 已接到 `emitCheckpoint`（2026-12-09，与 prompt
+ * 「情绪急救轮不推进新知识点」对齐）；`demonstrate` / `yield_pace` 还没有落点——它们要改的是
+ * 回复姿态，得先有影子数据支撑阈值。`TEACHING_TURN_MOVE_MODE` 只控制**日志**，不控制这两个
+ * 已生效的硬闸（否则「设了 shadow 以为没改行为」会反过来误导）。
+ *
+ * 也就是说 `teaching-precheck-arbiter` 已退化成纯投影，两处规则不再可能各改一半。
+ * 等价性由 `__tests__/arbiter-equivalence.test.ts` 用 18k+ 组合钉住（差异只允许出现在 rescue 回合）。
  *
  * 阈值纪律：`DEMONSTRATE_CONFUSED_STREAK = 2` 与 `RESCUE_FRUSTRATED_STREAK = 2` **不得下调**。
  * 下调到 1 会把「一次没听懂」当成「需要完整示范」，砍掉合意困难（与 productiveFailure 的
@@ -21,6 +27,37 @@ import { logger } from '../../utils/logger';
 import type { TeachingPrecheck } from '../../skills/teaching-turn/types';
 import { detectLearnerReclaimRequest } from './lesson-phase';
 import type { LoadBand } from '../learning/load-band';
+
+/** 主指令来源（`lessonPhase` 之外都由本模块的仲裁规则产生）。 */
+export type TurnDirectiveSource =
+  | 'verdict'
+  | 'schemaChange'
+  | 'emotionalDistress'
+  | 'answerSeeking'
+  | 'perfunctory'
+  | 'lessonPhase';
+
+export interface TurnPrimaryDirective {
+  source: TurnDirectiveSource;
+  directive: string;
+}
+
+/** 硬闸：直接改控制位，不靠写小作文求大模型。 */
+export interface TurnPrecheckHardGates {
+  emitCheckpoint: boolean;
+  materialVisibilityIssue: boolean;
+  lockMasteryPromotion: boolean;
+}
+
+export const SCHEMA_CHANGE_DIRECTIVE =
+  '学生本轮要求改变本课已定的结构（列义/列序/行的先后/步骤先后）：不要把变更说成已经生效。'
+  + '板书是基准；先明确一句「这是假设版，板书不动」，再用一句话点出假设版的关键差别，然后回到板上主线，'
+  + '不要因为假设推演丢掉本段进度。'
+  + '不得用「板子只是底稿/参照」「按对话里那版」把两套口径说成并存。';
+
+export const ACTIVE_HYPOTHETICAL_DIRECTIVE =
+  '本课正处于假设推演态：板书仍是基准，调整版只能当作假设讲，不要说成已生效；'
+  + '引用顺序时按板上标签走（「板上第1步…」），假设版另用「假设版」措辞。';
 
 /** 本轮老师的回应姿态。`phase_default` = 不覆盖，交还 lessonPhase。 */
 export type TurnMove = 'rescue' | 'demonstrate' | 'yield_pace' | 'yield_check' | 'phase_default';
@@ -62,7 +99,19 @@ export interface TurnMoveSignals {
   learnerMessage?: string | null;
   /** 本课第一个教学回合（开场欢迎语不算）——新概念起点 */
   isFirstTeachingTurn?: boolean;
+  /**
+   * 编排层给的**出题基准**（硬闸在此之上压平：`skipAssessmentRequest` 会把它压成 false）。
+   * 注意 move 段与「是否分歧」用的都是压平后的值——与 2026-12-08 影子版口径一致，别改成基准值。
+   */
   emitCheckpoint?: boolean;
+  /** 本轮手里有任务材料（图文互锁解除的前提） */
+  hasTaskMaterial?: boolean;
+  /** 编排层已判定的材料可见性问题（与 precheck.visualIssue 取或） */
+  baseMaterialVisibilityIssue?: boolean;
+  /** lessonPhase 给的阶段指令：只在没有更高优先级姿态时下发 */
+  lessonPhaseDirective?: string | null;
+  /** 上一回合异步判定命中、且状态仍有效：本课处于假设推演态（板书仍是基准） */
+  activeHypothetical?: boolean;
   pendingCheckpoint?: boolean;
   hasCheckpointVerdict?: boolean;
   /** 当前阶段名（仅用于日志对照，不参与判定） */
@@ -82,6 +131,13 @@ export interface TurnMoveDecision {
   expectsCheckpoint: boolean;
   /** 编排层给的 emitCheckpoint 与新口径不一致——影子期最该盯的那一类 */
   checkpointDivergence: boolean;
+  /**
+   * 唯一落点（线上行为）：三个硬闸。
+   * 与 `move` 正交——`move` 只用于日志与将来的 on 落点，硬闸才是当前真正改变课堂的字段。
+   */
+  hardGates: TurnPrecheckHardGates;
+  /** 唯一落点（线上行为）：本轮最多下发的一条主指令（`lessonPhase` 也是候选之一）。 */
+  primaryDirective: TurnPrimaryDirective | null;
   signals: {
     frustratedStreak: number;
     confusedStreak: number;
@@ -140,6 +196,8 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
     reclaimRequested: detectLearnerReclaimRequest(String(signals.learnerMessage || '')),
   });
   const skipAssessmentRequested = precheck?.skipAssessmentRequest === true;
+  // 硬闸第一层：学生明确要求先别考（2026-12-08 起就生效，语义不变）
+  const baseEmitCheckpoint = emitCheckpoint && !skipAssessmentRequested;
 
   let move: TurnMove = 'phase_default';
   let reason = '无急救/示范/让位信号，交还 lessonPhase';
@@ -170,21 +228,71 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
     reason = '学生要求调整节奏（先讲/慢一点/换个讲法）';
   }
 
+  // 「不考」是学习者诉求，不是某个 move 的专属：学生说「先给我个例子，但先别考」时
+  // move 走 demonstrate（要执行的是「讲」），检查点仍必须让位（教学节奏请求必须兑现）。
+  const expectsCheckpoint = baseEmitCheckpoint
+    && move !== 'rescue'
+    && move !== 'yield_check';
+
+  // ── 唯一落点：硬闸 ────────────────────────────────────────────────────────
+  // 2026-12-09：emitCheckpoint 改由 move 统一裁决。此前只压 skipAssessment，rescue 回合照样出题，
+  // 与 prompt「情绪急救轮不推进新知识点」自相矛盾。本次**唯一**的行为变化就是 rescue 回合
+  // （emotionalDistress 或连续 ≥2 轮挫败）不再发检查点；其余组合与旧实现逐字节一致——
+  // 由 __tests__/arbiter-equivalence.test.ts 逐条断言「差异只出现在 rescue 回合」。
+  const hardGates: TurnPrecheckHardGates = {
+    emitCheckpoint: expectsCheckpoint,
+    materialVisibilityIssue: signals.baseMaterialVisibilityIssue === true
+      || (signals.hasTaskMaterial === true && precheck?.visualIssue === true),
+    lockMasteryPromotion: precheck?.masteryClaim === true,
+  };
+
   // 检查点处境与 move 正交：裁决回填 > 本轮出题 > 有待答 > 无。
+  // 用 expectsCheckpoint（而不是基准值）——它回答的是「本轮**真的**会出题吗」。
   const checkpointState: CheckpointState = hasCheckpointVerdict
     ? 'verdict'
-    : emitCheckpoint
+    : expectsCheckpoint
       ? 'emit'
       : pendingCheckpoint
         ? 'pending'
         : 'none';
 
-  // 「不考」是学习者诉求，不是某个 move 的专属：学生说「先给我个例子，但先别考」时
-  // move 走 demonstrate（要执行的是「讲」），检查点仍必须让位（教学节奏请求必须兑现）。
-  const expectsCheckpoint = emitCheckpoint
-    && move !== 'rescue'
-    && move !== 'yield_check'
-    && !skipAssessmentRequested;
+  // 分歧看的是「编排层的基准 vs 新口径」：拿基准值比，skipAssessment / rescue 这两个
+  // 主要的让位来源才看得见（用压平后的值比会把自己抹平，旧实现生产路径就恒 false）。
+  const checkpointDivergence = emitCheckpoint !== expectsCheckpoint;
+
+  // ── 唯一落点：主指令（优先级与 move 不同，按「对话姿态」排）──────────────
+  // 为什么两套顺序：move 回答「老师该用什么姿态」，本条回答「本轮只能下发哪一句话」。
+  // 顺序是线上既定契约（2026-12-09 前由 teaching-precheck-arbiter 承载），改动即行为变更。
+  let primaryDirective: TurnPrimaryDirective | null = null;
+  if (hasCheckpointVerdict) {
+    primaryDirective = {
+      source: 'verdict',
+      directive: '先按系统代码裁决如实给出本轮作答结论（通过/未通过及缺漏要点），再继续后续引导。',
+    };
+  } else if (precheck?.schemaChangeRequest === true) {
+    // 单点下发（2026-12-04 spike）：只在仲裁器里给这一条，提示词里不再写同义规则。
+    primaryDirective = { source: 'schemaChange', directive: SCHEMA_CHANGE_DIRECTIVE };
+  } else if (signals.activeHypothetical === true) {
+    // 跨轮延续：学员本轮没再提「改」，但上一回合的假设态仍有效。
+    primaryDirective = { source: 'schemaChange', directive: ACTIVE_HYPOTHETICAL_DIRECTIVE };
+  } else if (precheck?.emotionalDistress === true) {
+    primaryDirective = {
+      source: 'emotionalDistress',
+      directive: '本轮优先情绪急救：先正面回应他具体卡住的那句话（不要泛泛说“这很正常/谁都会这样”），降低当前步长并给一个必能完成的小动作，本轮不推进新知识点。',
+    };
+  } else if (precheck?.answerSeeking === true) {
+    primaryDirective = {
+      source: 'answerSeeking',
+      directive: '学生本轮直接索要答案：拒给最终答案与答案键，改给一条定位卡点的最小线索或半步支架，把最后一步留给学生完成。',
+    };
+  } else if (precheck?.perfunctory === true) {
+    primaryDirective = {
+      source: 'perfunctory',
+      directive: '学生本轮为敷衍短答：不要顺着直接推进新内容，先给一句轻承接并抛一个低门槛二选一或微确认动作拉回主动思考。',
+    };
+  } else if (typeof signals.lessonPhaseDirective === 'string' && signals.lessonPhaseDirective.trim().length > 0) {
+    primaryDirective = { source: 'lessonPhase', directive: signals.lessonPhaseDirective.trim() };
+  }
 
   return {
     move,
@@ -193,7 +301,9 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
     skipAssessmentRequested,
     checkpointState,
     expectsCheckpoint,
-    checkpointDivergence: emitCheckpoint !== expectsCheckpoint,
+    checkpointDivergence,
+    hardGates,
+    primaryDirective,
     signals: { frustratedStreak, confusedStreak, previousLoadBand, isFirstTeachingTurn, lessonPhase },
   };
 }
@@ -237,10 +347,11 @@ export function deriveTurnMoveSignals(
 }
 
 /**
- * 影子模式开关（2026-12-08）：
- * - `off`（默认）：不判定、不记日志；
- * - `shadow`：判定并记一条结构化日志，**不改任何课堂行为**；
- * - `on`：Phase 2 才实现；当前显式降级为 shadow 并打一条 warn——避免「设了 on 以为生效」。
+ * 影子日志开关（2026-12-08）：
+ * - `off`（默认）：不写日志（判定本身仍会跑——`rescue`/`yield_check` 的检查点让位是线上行为，
+ *   与这个开关无关）；
+ * - `shadow`：判定并记一条结构化日志，不改任何课堂行为；
+ * - `on`：目前等价于 shadow（`demonstrate`/`yield_pace` 的落点还没接），显式降级并打一条 warn。
  */
 export type TurnMoveMode = 'off' | 'shadow' | 'on';
 
@@ -265,7 +376,7 @@ export function logTurnMoveShadow(
   if (mode === 'off') return;
   if (mode === 'on' && !warnedOnMode) {
     warnedOnMode = true;
-    logger.warn('[turn-move] TEACHING_TURN_MOVE_MODE=on 尚未实现落点，已降级为 shadow（不改课堂行为）');
+    logger.warn('[turn-move] TEACHING_TURN_MOVE_MODE=on 尚无额外落点（demonstrate/yield_pace 仍只判定），按 shadow 记录；rescue/yield_check 的检查点让位与开关无关，已生效');
   }
   logger.info('[turn-move][shadow]', {
     sessionId: meta.sessionId,
@@ -277,6 +388,9 @@ export function logTurnMoveShadow(
     checkpointState: decision.checkpointState,
     expectsCheckpoint: decision.expectsCheckpoint,
     checkpointDivergence: decision.checkpointDivergence,
+    // 线上真正生效的两个落点：影子期用来核「move 想做的」与「代码实际做的」差多少
+    hardGates: decision.hardGates,
+    primaryDirectiveSource: decision.primaryDirective?.source ?? null,
     ...decision.signals,
   });
 }

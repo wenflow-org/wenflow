@@ -102,7 +102,10 @@ describe('外部检索面板', () => {
     const wrapper = await mountPanel()
     expect(wrapper.findAll('.xsp.mk-card')).toHaveLength(1)
     expect(wrapper.find('.xsp__head .mk-card__title').text()).toBe('联网搜索')
-    expect(wrapper.text()).toContain('在目标对话与资料采集时检索、抓取外部网页')
+    // 2026-12-09 降噪：卡头那句能力说明不再占一行正文，收进标题 title（口径只说一次）
+    expect(wrapper.find('.xsp__head .mk-card__title').attributes('title'))
+      .toContain('在目标对话与资料采集时检索、抓取外部网页')
+    expect(wrapper.text()).not.toContain('在目标对话与资料采集时检索、抓取外部网页')
     const facts = wrapper.find('.xsp__facts').text()
     expect(facts).toContain('搜索')
     expect(facts).toContain('TinyFish')

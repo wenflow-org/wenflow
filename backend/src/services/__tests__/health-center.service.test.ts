@@ -236,6 +236,23 @@ describe('健康中心聚合（基准体系版）', () => {
     }
   });
 
+  it('运行时漂移查询带 7 天窗口（旧记录不能永久占住卡片）', async () => {
+    const findMany = jest.fn().mockResolvedValue([])
+    const db: HealthCenterDbAdapter = { ...EMPTY_DB, prompt_call_logs: { findMany } }
+    resetHealthCenterCache()
+    await buildHealthCenterReport(db)
+
+    const arg = findMany.mock.calls[0]?.[0]
+    expect(arg?.where?.promptDrift).toBe(true)
+    // 必须带时间窗：此前只 take(50)、无 where，历史漂移永远顶在卡片上，
+    // 修好之后也下不去（teaching-board-design ×107 实证）。
+    expect(arg?.where?.createdAt?.gte).toBeInstanceOf(Date)
+    const gte = arg.where.createdAt.gte as Date
+    const ageDays = (Date.now() - gte.getTime()) / 86400000
+    expect(ageDays).toBeGreaterThan(6.9)
+    expect(ageDays).toBeLessThan(7.1)
+  })
+
   it('术语统一：漂移三义在健康区 label 上区分（契约漂移 / W4 漂移 / 运行时漂移）', async () => {
     const report = await buildHealthCenterReport(EMPTY_DB);
     const byId = new Map(report.items.map((item) => [item.id, item]));

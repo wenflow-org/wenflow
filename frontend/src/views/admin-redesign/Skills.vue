@@ -102,7 +102,7 @@
             aria-label="按生效模型筛选"
             :options="modelOptions"
             :active="!!modelFilter"
-            mono
+            :mono="!!modelFilter"
           />
         </div>
         <!-- 卡头右组（全站列表页语法）：搜索 → 排序。排序走下拉 + 方向按钮
@@ -134,26 +134,13 @@
         <button type="button" class="mk-alert__btn" @click="retrySkills">重试</button>
       </div>
 
-      <!-- 健康点图例（2026-11-11 困惑测试 #73；2026-11-12 收口）：屏上只留四个短档位，
-           阈值与「需关注」的映射收进各自 tooltip；不再在行尾复述一遍筛选规则。 -->
-      <p v-if="!(skillsError && !cards.length)" class="sk-health-legend" aria-label="状态点说明">
-        <span class="sk-health-legend__label">状态点</span>
-        <span class="sk-health-legend__item" title="成功率 ≥ 97%：窗口内调用基本都成功" aria-label="健康：成功率 ≥ 97%">
-          <i class="sk-dot sk-dot--ok" aria-hidden="true"></i>健康
-        </span>
-        <span class="sk-health-legend__item" title="成功率 90%–97%：有失败，但未到异常档" aria-label="有失败：成功率 90%–97%">
-          <i class="sk-dot sk-dot--warn" aria-hidden="true"></i>有失败
-        </span>
-        <span class="sk-health-legend__item" title="成功率 < 90%：异常档，「需关注」筛选只收这一档" aria-label="异常：成功率低于 90%，「需关注」筛选只收这一档">
-          <i class="sk-dot sk-dot--error" aria-hidden="true"></i>异常
-        </span>
-        <span class="sk-health-legend__item" title="窗口内没有调用记录" aria-label="未调用：窗口内没有调用记录">
-          <i class="sk-dot sk-dot--idle" aria-hidden="true"></i>未调用
-        </span>
-        <span class="sk-health-legend__note">「需关注」= 异常档</span>
-      </p>
+      <!-- 健康点图例 2026-12-09 退役（用户「状态点那一行，我觉得没啥用」）。
+           理由：它是一整行只读说明，占用工具栏与表头之间的固定高度，而它解释的四档阈值
+           已经分别写在每颗点自己的 title / aria-label 上（健康 → `成功率 ≥ 97%` …），
+           「需关注 = 异常档」也写在 KPI 的 title 里——按全站文案纪律，口径只在 title 说一次，
+           不再在正文里复述第二遍。点本身保留：32 行的目录里，左缘一颗颜色是唯一天然可扫的信号。 -->
 
-      <MockSkeletonTable v-if="liveLoading && !cards.length" :cols="7" />
+      <MockSkeletonTable v-if="liveLoading && !cards.length" :cols="7" flat />
       <template v-else>
       <!-- 目录表（2026-11-09 重新设计）：固定列宽表，中区不再留空。
            列 = Skill 信息 | 归属 Agent | 路由模型 | 最近更新 | 调用次数 | 成功率 | 操作。
@@ -312,11 +299,11 @@
               <!-- 2026-10-31 三轮评审：本卡 29 与下方覆盖表「共 31 个技能」上下相距 20px，
                    两个裸数并排读作口径打架。2026-11-02 起本卡与覆盖表同源计数（分母就是覆盖表），
                    两个数字天然一致，悬停只留一句「这一行数的是什么」。 -->
-              <MkKpi label="已路由 Skill" :value="routedSkillCount" :hint="coverageReady ? '覆盖表已登记的路由行数（含未入目录的平台内部 / 工具 Skill）' : ''" />
+              <MkKpi label="已路由 Skill" :value="routedSkillCount" :hint="coverageReady ? '覆盖表已登记的路由行数' : ''" />
               <MkKpi
                 label="主模型覆盖"
                 :value="primaryCoverageText"
-                :hint="coverageReady ? '使用最多的模型占已路由 Skill 的比例。未单独配置的按解析后的平台默认模型计入。目录页「目录档案」只数入目录档案，本表多出平台内部 / 工具 Skill' : ''"
+                :hint="coverageReady ? '使用最多的模型占比，未配置的按平台默认计入（本表含平台内部 / 工具 Skill）' : ''"
               />
             </section>
             <SkillModelCoverage
@@ -1200,13 +1187,6 @@ const primaryCoverageText = computed(() =>
   }
 }
 .sk-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-/* 健康点图例（2026-11-11 困惑测试 #73） */
-.sk-health-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin: 0 14px 8px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.sk-health-legend__label { color: var(--mk-faint); font-weight: 600; }
-.sk-health-legend__item { display: inline-flex; align-items: center; gap: 6px; cursor: help; }
-/* 图例是静态说明：红点不闪（闪动只用于表格行，提醒当下有异常） */
-.sk-health-legend .sk-dot--error { animation: none; }
-.sk-health-legend__note { margin-left: auto; color: var(--mk-faint); }
 .sk-dot--ok { background: var(--mk-green); }
 .sk-dot--idle { background: var(--mk-faint); }
 /* P2（2026-10-04 全站评审）：琥珀「有失败」中间档（errors>0 但成功率 ≥90%）；

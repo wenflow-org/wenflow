@@ -154,7 +154,7 @@
     <div v-if="orchOpen" ref="orchMaskRef" class="mk-modal">
       <div ref="orchPanelRef" class="mk-modal__panel mk-modal__panel--wide frt__orch-panel" role="dialog" aria-label="查看编排文件">
         <div class="mk-modal__head">
-          <h3 class="mk-modal__title">编排文件 · {{ stage }}.yaml</h3>
+          <h3 class="mk-modal__title">编排文件</h3>
           <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeOrchestration">✕</button>
         </div>
         <div class="mk-modal__body">
@@ -167,12 +167,12 @@
             <summary class="frt__orch-quick-title">值域速查</summary>
             <div class="frt__orch-quick-grid">
               <span class="frt__orch-quick-item"><b>字段角色</b>{{ roleNames }}</span>
-              <span class="frt__orch-quick-item"><b>对外可见性</b>可见 / 隐藏（render）</span>
-              <span class="frt__orch-quick-item"><b>流转去向</b>阶段名（goal/path/teaching/profile/simulation）或 agent / skill:</span>
-              <span class="frt__orch-quick-item"><b>存储字段名</b>仅存储字段名与字段名不一致时标注</span>
+              <span class="frt__orch-quick-item"><b>对外可见性</b>可见 / 隐藏</span>
+              <span class="frt__orch-quick-item"><b>流转去向</b>阶段名 / agent / skill:&lt;id&gt;</span>
+              
             </div>
           </details>
-          <p class="frt__orch-label">文件内容（只读）</p>
+          
           <div class="frt__orch-code">
             <pre class="frt__orch-pre mono"><code v-html="orchHighlighted"></code></pre>
           </div>
@@ -586,7 +586,6 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__filter-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 禁用方向按钮的包裹层只负责挂 title（disabled 按钮不弹 tooltip） */
 .frt__dirwrap { display: inline-flex; }
-.frt__orch-label { margin: 10px 2px 4px; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
 
 .frt__orch-summary {
   display: flex;
@@ -594,10 +593,11 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-bg);
+  padding: 0 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--mk-line);
+  border-radius: 0;
+  background: transparent;
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }

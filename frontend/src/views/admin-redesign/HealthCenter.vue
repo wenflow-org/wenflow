@@ -14,15 +14,17 @@
       id="hc-raw-detail-drawer"
       title="降级事件原始来源"
       aria-label="降级事件原始来源"
+      width-size="sm"
       @close="rawDetailItem = null"
     >
+      <!-- 宽度收窄（2026-12-09 抽屉审计）：内容只有「来源 / 类别 × 次数」几行短文本，
+           原先吃母版默认的 560–1040px，打开是半屏宽的空白。 -->
       <p class="mk-card__note">来源 / 类别 × 次数（原始记录）</p>
-      <ul class="hc-raw-list">
+      <ul v-if="rawDetailItem.detail.length" class="hc-raw-list">
         <li v-for="(line, i) in rawDetailItem.detail" :key="i" class="mono-id">{{ line }}</li>
       </ul>
-      <template #footer>
-        <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="rawDetailItem = null">关闭</button>
-      </template>
+      <p v-else class="mk-card__note">这条降级事件没有更细的来源记录。</p>
+      <!-- 关闭只留页头 ✕（2026-12-09 抽屉审计）：底栏再来一枚是同一动作的第二处摆法。 -->
     </AdminDetailDrawer>
 
     <MkEmptyState
@@ -231,7 +233,7 @@
                     <p v-if="detailTruncated(item)" class="hc-check__detail-more">
                       <span>{{ detailMoreText(item) }}</span>
                       <button type="button" class="mk-link" @click="toggleDetailAll(item.id)">
-                        {{ detailAllOpenIds.has(item.id) ? '收起' : `展开全部（共 ${item.detail.length} 条）` }}
+                        {{ detailAllOpenIds.has(item.id) ? '收起' : '展开全部' }}
                       </button>
                     </p>
                     <button
@@ -1015,7 +1017,10 @@ defineExpose({ refresh })
 <style scoped>
 /* 页签内容容器（审核 #78：role=tabpanel）：原 <template> 不产生 DOM，卡片直接是 .mk-page 的
    grid 子项吃页面 gap；包一层 div 后需自持同款堆叠节拍与 min-width:0，避免卡间距塌陷/横向溢出 */
-.hc-panel { display: grid; gap: var(--mk-stack-gap); align-content: start; min-width: 0; }
+/* 2026-12-09 多分辨率走查：隐式列宽取内容的 min-content，明细里一条长串会把这一列
+   撑到 940px+，在 390 / 768 下整张卡被 .mk-page 的 overflow:hidden 裁掉（实测卡宽 943、视口 768）。
+   显式声明 minmax(0, 1fr)，列宽跟随面板、内容各自收缩或滚动。 */
+.hc-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mk-stack-gap); align-content: start; min-width: 0; }
 /* .hc-refresh-note 已删（2026-12-05 页头统一）：新鲜度改走页头副文，不再需要自定义注记样式 */
 /* 首载骨架（R3）：形状由 MkSkeleton 提供，本类只补占位布局与间距 */
 .hc-skel__kpi { display: grid; gap: 8px; align-content: start; }
@@ -1066,7 +1071,13 @@ defineExpose({ refresh })
   /* 中 / 右两列随字级档位一起放大（2026-12-03 多分辨率走查 P2-2）：4K 档语义徽章的字抬到
      --mk-fs-body（18px）而列宽还是 128px，「一致性偏差 / 运行时观测」被省略号截断。
      宽度乘 --mk-fs-scale（与 micro 档同倍率：1 / 1.0417 / 1.0833 / 1.1667 / 1.3333），
-     128px → 170px 正好容下 5 字 + 数字槽；各档仍按列对齐，数字竖线不乱。 */
+     128px → 170px 正好容下 5 字 + 数字槽；各档仍按列对齐，数字竖线不乱。
+     2026-12-09 垂直基线修复：grid 默认 align-items: stretch，行内展开明细后
+     整行被拉高，中/右两列（计数+语义、动作）各自垂直居中，于是数字与徽章
+     在 560px 高的行里掉到中间（实测比标题低 11px），而标题贴着行顶——
+     同一行的三列基线错开。改 start + 各自补 10px 上内衬，与标题行首行对齐；
+     展开的明细仍占整行宽（grid-column: 1 / -1），不受影响。 */
+  align-items: start;
   grid-template-columns: minmax(0, 1fr) calc(128px * var(--mk-fs-scale)) calc(172px * var(--mk-fs-scale));
   gap: 0 10px;
   padding: 0 16px;
@@ -1086,6 +1097,8 @@ defineExpose({ refresh })
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* 与标题行首行同一基线（见 .hc-check 的 align-items: start 注释） */
+  padding-top: 10px;
 }
 .hc-check__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .hc-check__dot--ok { background: var(--mk-green); }
@@ -1099,11 +1112,18 @@ defineExpose({ refresh })
 /* 展开箭头贴标题尾（2026-10-31 外部评审）：不跨到行右缘 */
 .hc-check__titleline { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .hc-check__num { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.hc-check__sem { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--mk-fs-micro); color: var(--mk-muted); background: var(--mk-line); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-/* 正常 / 零计数用中性底，不继承异常语义的着色 */
-.hc-check__sem--neutral { background: var(--mk-surface-3); color: var(--mk-faint); }
+/* 语义标签（2026-12-09 暗色走查）：此前底衬用 `var(--mk-line)`——那是**边框**色，
+   浅色档 #e6ebf4 尚可读作淡灰块，暗色档是 #303846 的中灰，压在近黑的卡面上
+   就是一块突兀的亮灰斑（用户截图里的「色块」）。语义标签是文字注脚，不是可点控件，
+   不该自带面积：改为无底、只留 faint 文字，与右侧「查看 →」同为无容器文字。
+   正常 / 零计数档仍走 --mk-faint/--mk-surface-3 的既有弱化口径之外的同级视觉——
+   两档现在只靠字色深浅区分（异常 = muted，正常 = faint）。 */
+.hc-check__sem { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--mk-fs-micro); color: var(--mk-muted); padding: 1px 0; white-space: nowrap; }
+/* 正常 / 零计数用更淡的字，不再靠底色区分 */
+.hc-check__sem--neutral { color: var(--mk-faint); }
 .hc-check__caret { color: var(--mk-faint); font-size: var(--mk-fs-micro); flex: none; }
-.hc-check__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; }
+/* 动作列与标题行首行对齐（同 .hc-check__metrics 的 padding-top，理由见 .hc-check） */
+.hc-check__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; padding-top: 10px; }
 
 /* 最近修复：卡头下方一行，修复后只增一行 */
 .hc-fixlog {
@@ -1161,6 +1181,8 @@ defineExpose({ refresh })
 @media (max-width: 700px) {
   .hc-group__summary { flex-wrap: wrap; }
   .hc-check { grid-template-columns: minmax(0, 1fr); }
+  /* 单列档：中/右两列各成一行，不再与标题同基线，上内衬收回 0（标题按钮自带上衬） */
+  .hc-check__metrics { padding-top: 0; }
   .hc-check__actions { flex-wrap: wrap; padding: 0 0 10px 18px; }
 }
 

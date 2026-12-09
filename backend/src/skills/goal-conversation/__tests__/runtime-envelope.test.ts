@@ -141,7 +141,8 @@ describe('goal-conversation runtime envelope contract', () => {
         stateOwner: 'model',
         nextState: expect.objectContaining({
           stage: 'understanding',
-          confidence: 0.66,
+          // 2026-12-09 v22：confidence 由 stage 派生（understanding 档代表值 0.5），不再取模型自报的 0.66
+          confidence: 0.5,
         }),
       }),
     }))

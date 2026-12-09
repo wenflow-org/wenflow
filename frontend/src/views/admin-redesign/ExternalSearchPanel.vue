@@ -9,8 +9,10 @@
           <Globe :size="15" :stroke-width="1.8" />
         </span>
         <div class="xsp__title-wrap">
-          <h3 class="mk-card__title">联网搜索</h3>
-          <p class="xsp__desc">{{ group.description }}</p>
+          <!-- 2026-12-09 降噪：卡头那句说明（「在目标对话与资料采集时检索、抓取外部网页。」）
+               原本是标题右边一行灰字。它回答的是「这个开关管什么」，属于口径，按全站纪律
+               进 title——卡头只留名字、状态徽章与开关。 -->
+          <h3 class="mk-card__title" :title="group.description">联网搜索</h3>
         </div>
         <span v-if="stateFailed" class="mk-badge mk-badge--warn">启停状态未读取</span>
         <span v-else-if="health.bad" class="mk-badge mk-badge--sm mk-badge--warn">{{ health.label }} 缺少密钥</span>
@@ -43,7 +45,6 @@
     </div>
 
     <div class="xsp__foot">
-      <span class="xsp__hint">检索或抓取失败时资料包标为未找到，不用模型记忆冒充资料</span>
       <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
     </div>
 
@@ -490,7 +491,6 @@ defineExpose({ refresh })
   color: var(--mk-muted);
 }
 .xsp__title-wrap { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.xsp__desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp__error { margin-top: 10px; }
 .xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
 .xsp__facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 0; }
@@ -502,13 +502,12 @@ defineExpose({ refresh })
 .xsp__foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);
 }
-.xsp__hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
 .xsp-sec { display: flex; flex-direction: column; gap: 10px; }

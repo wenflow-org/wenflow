@@ -244,7 +244,17 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 - **预算硬上限**（`retry-budget.ts#RETRY_BUDGET_HARD_LIMITS`）：`maxUpstreamAttempts=10` / `maxTransportRetries=5` / `maxLogicalRetries=5` / `maxRequestTimeoutMs=600s` / `maxRetryAfterMs=10s`；skill 可通过 `maxLogicalRetries` 在上限内收紧。
 - **退避**：`min(10s, base · 2^(n−1))` 内全抖动，以 `Retry-After` 为下限；`Retry-After` 超过 `maxRetryAfterMs` 的错误不再重试。
 - **两层重试**：传输层重试在 `executor.execute` 的 attempt 循环内；逻辑层重试在 `callPrompt`（解析 / 校验 / 空内容失败触发）。
-- **语义失败定向重试**：`TRUNCATED_EMPTY_OUTPUT`（`content` 空且 `finish_reason=length`）判可重试，重试时**关闭思考**（不是整包翻倍 maxTokens）。
+- **语义失败定向重试**：`TRUNCATED_EMPTY_OUTPUT`（`content` 空且 `finish_reason=length`）/ `ATTEMPT_TIMEOUT` 判可重试，重试时**关闭思考**（不是整包翻倍 maxTokens），避免在原地再撞一次同样的墙。
+- **「输出没写完」一律判失败**（2026-12-09）：`finish_reason=length` 且 `content` 非空时归 `TRUNCATED_OUTPUT`，不再当成功返回——被 max_tokens 硬截断的 JSON/半句话下游都用不了，当成功返回只会把错误推给业务层的「解析失败」，且丢掉错误码。缓冲与流式两条路径同款判定，重试同样关闭思考。
+- **分层超时是唯一的通用兜底**（2026-12-09 定稿；`safe-http` + `executor` 常量）：
+  | 层 | 覆盖 | 默认 |
+  |---|---|---|
+  | 首字（TTFT） | 请求发出 → 响应头就绪 | 路由级 `effectiveTimeoutMs`（多数 600s，硬上限 600s） |
+  | 空闲（idle） | 响应体两次数据块之间的间隔 | `LLM_STREAM_IDLE_TIMEOUT_MS`，**120s**（原 60s） |
+  | 总时长（total） | 响应头到达 → 流结束 | `LLM_STREAM_TOTAL_TIMEOUT_MS`，**480s**（原 300s） |
+
+  放宽依据（近 30 天、2020 次成功调用）：186 次首字 >30s、72 次 >60s；3 次总时长 >300s（最长 369.8s），旧值会掐掉本可成功的慢回复。僵尸流由 idle 先拦（120s 无数据即断），total 只兜「一直有数据但极慢」；两层各自留有 env 开关。
+- **不做正文启发式**（2026-12-09 决定，此前一版曾加「尾部 200 字符复读 ≥8 次」的退化检测，已撤）：机械规则只能抓逐字复读，抓不到语义死循环、上游排队与流式卡顿，而分层超时 + 重试对这些是同一套兜底；代价只是「恰好原样复读」时多等到 total 超时。网关层**不改写、不截取、不猜测正文**。
 - **不做降级 / 冷却 / 熔断**：重试预算耗尽即终局失败，不换模型、不进冷却。单聚合端点前提下，换模型会把「失败」变成「静默换型」；预算耗尽直接报错，由调用方决定是否重发。
 - **遗留**：`skill_model_configs.fallbackChain` 列保留但不读写；`/admin/model-registry` 不返回 `fallbackChains` / `cooldowns`。
 

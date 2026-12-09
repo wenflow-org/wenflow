@@ -512,7 +512,12 @@ export interface TeachingLearnerProjection {
     struggling: string[];
   };
   backgroundKnowledge: {
-    reusableFoundations: string[];
+    /**
+     * 2026-12-09 摘除：reusableFoundations 不属于课堂投影。
+     * 它的消费方是画像展示（admin LearnerDetail）与 profile-agent 投影；教学链的提示词
+     * 一条都没读它（teaching-turn 只读 transferSignals），path-planning 白名单里也已有
+     * masteredConcepts。留在载荷里只烧 token。台账本体仍在 globalBackground。
+     */
     blockedFoundations: string[];
     recentConceptLedger: LearnerBackgroundConceptLedgerItem[];
     recurringConfusions: LearnerRecurringConfusion[];

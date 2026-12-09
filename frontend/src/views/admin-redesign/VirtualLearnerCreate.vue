@@ -13,7 +13,7 @@
         <!-- 生产只等建卡入库（秒回）；故事由服务端后台生成，弹窗在卡入库后立即关闭 -->
         <p v-if="creating" class="mk-alert mk-alert--info" role="status">正在建卡入库…</p>
         <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
-          <span class="mk-field__label">称呼 / 样本名 <em class="mk-field__req">必填</em></span>
+          <span class="mk-field__label">称呼 <em class="mk-field__req">必填</em></span>
           <input v-model="form.name" class="mk-field__input" placeholder="例如：焦虑的转行者 / 自由职业写作者" />
           <span v-if="errors.name" class="mk-field__err">{{ errors.name }}</span>
         </label>
@@ -22,9 +22,10 @@
           <textarea
             v-model="form.story"
             class="mk-field__textarea"
-            placeholder="一句关键词也行：职业处境、性格与长期底色（不写某次学习事件）"
+            placeholder="职业处境、性格与长期底色"
+            title="写职业处境与长期底色，不写某一次学习事件"
           ></textarea>
-          <span class="mk-field__hint">{{ form.story.length }} {{ STORY_HINT_LIBRARY }}</span>
+          <span class="mk-field__hint">{{ form.story.length }} 字</span>
           <span v-if="errors.story" class="mk-field__err">{{ errors.story }}</span>
         </label>
         <div v-if="isLive" class="vl-ai-row">
@@ -57,11 +58,12 @@
         <details class="vl-advanced">
           <summary title="不是某次故事的目标">{{ ASPIRATION_SUMMARY }}</summary>
           <label class="mk-field">
-            <span class="mk-field__label">长期倾向</span>
             <input
               v-model="form.aspiration"
               class="mk-field__input"
-              placeholder="例如：总想补职场工具（留空则由故事的学习需求定义）"
+              aria-label="长期学习倾向"
+              placeholder="例如：总想补职场工具"
+              title="留空则由入库后的故事定义学习需求"
             />
           </label>
         </details>
@@ -87,8 +89,7 @@ import { useOverlay, useMaskClose } from './useOverlay'
 import { toast } from '@/utils/toast'
 
 /* ---------- 文案单源（R6 同文件复读治理）：同一句用户可见文案只在此定义一次，模板就地引用 ---------- */
-const STORY_HINT_LIBRARY = '字 · 一句关键词也行 · 学习需求由入库后自动生成的故事定义'
-const PERSONA_BACKFILLED_NOTE = '已回填人设，可改称呼/背景后创建'
+const PERSONA_BACKFILLED_NOTE = '已回填人设'
 const ASPIRATION_SUMMARY = '长期学习倾向'
 
 /* render=false 时不渲染 Teleport（保持与拆分前一致的 tab 条件渲染语义），弹窗状态仍常驻 */
@@ -114,10 +115,10 @@ function open() {
 /** 平台生产：只等建卡入库（秒回）；故事改为服务端后台生成，入库后立刻关窗交还页面。 */
 async function createSample() {
   errors.value = {}
-  if (!form.value.name.trim()) errors.value.name = '请输入称呼 / 样本名'
+  if (!form.value.name.trim()) errors.value.name = '请输入称呼'
   // 2026-12-01：不再要求先凑满 20 字——建卡秒回、故事由后台生成，
   // 一句关键词也能先入库（人设细节可以之后再「AI 生成身份」补全）。
-  if (form.value.story.trim().length < 6) errors.value.story = '至少 6 字：一句处境或关键词即可'
+  if (form.value.story.trim().length < 6) errors.value.story = '至少 6 字'
   if (Object.keys(errors.value).length) return
 
   const name = form.value.name.trim()
@@ -131,7 +132,7 @@ async function createSample() {
     })
     if (!createdId) {
       createOpen.value = false
-      toast.success('角色卡已创建，但列表刷新失败——请手动刷新卡库查看')
+      toast.success('角色卡已创建，列表刷新失败')
       return
     }
 
@@ -153,7 +154,7 @@ async function createSample() {
       // 让卡墙立刻拿到 generating 状态，进入轮询
       emit('produced', createdId)
     } catch (e) {
-      toast.error(`卡片已入库，但后台故事启动失败：${errMsg(e)}（可在卡详情重试）`)
+      toast.error(`卡片已入库，后台故事启动失败：${errMsg(e)}`)
       emit('produced', createdId)
     }
   } catch (e) {
@@ -185,7 +186,7 @@ async function generatePersona() {
     const d = res.data?.data ?? res.data ?? {}
     const seed = (d.personaSeed || d.profile || d) as Record<string, unknown>
     if (!seed || typeof seed !== 'object') {
-      toast.error('生成失败：未拿到有效人设，请重试')
+      toast.error('生成失败，请重试')
       return
     }
     personaSeed.value = seed

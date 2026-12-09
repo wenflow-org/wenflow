@@ -259,7 +259,11 @@ export class LearnerProjectionService {
         struggling: snapshot.knowledgeMemory.globalSignals.strugglingConcepts,
       },
       backgroundKnowledge: {
-        reusableFoundations: snapshot.knowledgeMemory.globalBackground.reusableFoundations,
+        // 2026-12-09：reusableFoundations 从课堂投影摘除（产品决策 B）。
+        // 它只有画像展示 / profile-agent 用（LearnerDetail「可复用基础」），教学链的提示词
+        // 一条都没读它——teaching-turn 只引用 learner.backgroundKnowledge.transferSignals。
+        // 而 path-planning 的白名单里已有 masteredConcepts（已稳定掌握）+ blockedFoundations，
+        // 近义字段没有再进去的价值。台账本体仍留在 globalBackground 供 guidance/review 投影使用。
         blockedFoundations: snapshot.knowledgeMemory.globalBackground.blockedFoundations,
         recentConceptLedger: snapshot.knowledgeMemory.globalBackground.conceptLedger.slice(0, 12),
         recurringConfusions: snapshot.knowledgeMemory.globalBackground.recurringConfusions.slice(0, 8),

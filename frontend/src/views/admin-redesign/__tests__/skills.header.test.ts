@@ -374,4 +374,35 @@ describe('Skills 页首统计（2026-10-04 状态条退役换 KPI 卡带）', ()
     expect(row.find('.sk-alias').exists()).toBe(false)
     w.unmount()
   })
+
+  /* 2026-12-09 用户「状态点那一行，我觉得没啥用」：整行图例退役。
+     四档阈值现在只活在每颗点自己的 title / aria-label 上，「需关注 = 异常档」留在 KPI title。 */
+  it('健康点图例行已退役：点保留且自带说明，正文不再复述四档阈值', async () => {
+    const w = await mountSkills()
+    expect(w.find('.sk-health-legend').exists()).toBe(false)
+    expect(w.text()).not.toContain('状态点')
+    const dot = w.find('tbody tr .sk-dot')
+    expect(dot.exists()).toBe(true)
+    expect(dot.attributes('title')).toBeTruthy()
+    expect(dot.attributes('aria-label')).toBeTruthy()
+    w.unmount()
+  })
+
+  /* 2026-12-09 用户「上面的筛选，模型全部，全部两个字字体也不对」：
+     等宽是机器串的语义（--mk-mono），「全部」是中文常态标签——套等宽会掉进另一套
+     CJK 回退字体，与旁边「关注 / 归属」两枚胶囊明显不同字。只有筛到具体模型才给等宽。 */
+  it('模型筛选：未筛时「全部」走正文字体，筛到具体模型才等宽', async () => {
+    const w = await mountSkills()
+    const modelTxt = () =>
+      w
+        .findAll('.mk-pillselect-wrap')
+        .find((x) => x.find('.mk-pillselect__k').text() === '模型')!
+        .find('.mk-pillselect__txt')
+    expect(modelTxt().text()).toBe('全部')
+    expect(modelTxt().classes()).not.toContain('mono')
+    await chooseFilter(w as never, '模型', 'deepseek-v4.1-flash')
+    expect(modelTxt().text()).toBe('deepseek-v4.1-flash')
+    expect(modelTxt().classes()).toContain('mono')
+    w.unmount()
+  })
 })

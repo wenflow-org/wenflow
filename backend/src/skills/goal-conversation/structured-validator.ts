@@ -126,7 +126,6 @@ export function validateGoalConversationStructuredOutput(
   }
 
   const stage = parsedJson.stage || parsedJson.state?.stage;
-  const confidence = parsedJson.confidence ?? parsedJson.state?.confidence;
   const hasReply = typeof parsedJson.reply === 'string' && parsedJson.reply.trim().length > 0;
   const goalConversation = parsedJson.goalConversation;
   const topLevelKeys = Object.keys(parsedJson);
@@ -246,6 +245,7 @@ export function validateGoalConversationStructuredOutput(
   }
 
   // Delta 模式：state 缺席时整体跳过；state 存在时按字段出现校验（缺席=不变，由合并层回填 previous）
+  // 2026-12-09：confidence 已退出模型输出（平台按 stage 档位派生），不再作为必填数字校验。
   const statePresent = parsedJson.state && typeof parsedJson.state === 'object';
   if (!options.deltaMode) {
     if (!['understanding', 'proposing', 'ready', 'completed'].includes(stage)) {
@@ -258,17 +258,6 @@ export function validateGoalConversationStructuredOutput(
         violations: ['state.stage 必须是 understanding / proposing / ready / completed 之一']
       };
     }
-
-    if (typeof confidence !== 'number' || !Number.isFinite(confidence)) {
-      return {
-        valid: false,
-        parseMode,
-        parsedJson,
-        dialogueText,
-        failureType: 'missing_required_fields',
-        violations: ['state.confidence 必须是合法数字']
-      };
-    }
   } else if (statePresent) {
     if (parsedJson.state.stage !== undefined && !['understanding', 'proposing', 'ready', 'completed'].includes(parsedJson.state.stage)) {
       return {
@@ -278,17 +267,6 @@ export function validateGoalConversationStructuredOutput(
         dialogueText,
         failureType: 'invalid_stage',
         violations: ['state.stage 必须是 understanding / proposing / ready / completed 之一']
-      };
-    }
-    if (parsedJson.state.confidence !== undefined
-      && (typeof parsedJson.state.confidence !== 'number' || !Number.isFinite(parsedJson.state.confidence))) {
-      return {
-        valid: false,
-        parseMode,
-        parsedJson,
-        dialogueText,
-        failureType: 'missing_required_fields',
-        violations: ['state.confidence 必须是合法数字']
       };
     }
   }

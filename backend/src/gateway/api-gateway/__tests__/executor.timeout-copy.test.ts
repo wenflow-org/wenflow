@@ -2,12 +2,12 @@
  * 超时错误文案护栏（2026-10-15，评审 F21 / issue #24）
  *
  * 病根：`classifyTransportError` 曾把文案拼成 `API request timed out after ${effectiveTimeoutMs}ms`
- * ——报的是**配置上限**而不是本次实际发生了什么。流式路径有三个限流器（空闲 60s / 总时长 / 单次
+ * ——报的是**配置上限**而不是本次实际发生了什么。流式路径有三个限流器（空闲 120s / 总时长 / 单次
  * 上限 600s），先触发的往往不是上限：库里留下过 `errorMessage=…after 600000ms` 而
  * `durationMs=165325` 的自相矛盾行，运维按文案会去调大 600s 上限，排查方向被直接带偏。
  *
  * 契约（本护栏锁的正是文案本身，因为它是这条缺陷唯一的可见面）：
- *  1) 流式看门狗触发 → 报 `after {实测}ms (stream watchdog: idle 60000ms / total {阈值}ms)`；
+ *  1) 流式看门狗触发 → 报 `after {实测}ms (stream watchdog: idle 120000ms / total {阈值}ms)`；
  *  2) 缓冲路径触发 → 报 `after {实测}ms (per-attempt cap {上限}ms)`；
  *  3) 两者都**不得**把配置上限当成实测耗时（老形态的判据：文案里出现 600000 而实际只跑了几百毫秒）。
  *
@@ -126,7 +126,7 @@ describe('超时错误文案（#24：报实测耗时与真正生效的限流器�
     const record = lastAttemptRecord();
     expect(record?.errorCode).toBe('ATTEMPT_TIMEOUT');
     const message = String(record?.errorMessage);
-    expect(message).toContain('stream watchdog: idle 60000ms / total 400ms');
+    expect(message).toContain('stream watchdog: idle 120000ms / total 400ms');
     const elapsed = Number((message.match(/after (\d+)ms/) || [])[1]);
     expect(Number.isFinite(elapsed)).toBe(true);
     expect(elapsed).toBeLessThan(5_000); // 实测耗时，不是 600000 上限

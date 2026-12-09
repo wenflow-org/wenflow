@@ -298,7 +298,8 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     const kpiNum = (label: string) =>
       w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === label)?.find('.mk-kpi__num').text();
     // 1/26 = 3.846… → 4%；系统失败率 / 合计同为整数百分号
-    expect(kpiNum('完成率（全部会话）')).toBe('4%');
+    // 2026-12-08 外部走查 P1-2：数值行追加分母「/ N 场」，0% 与列表「每人 1 场」不再被读成对不上账
+    expect(kpiNum('完成率（全部会话）')).toBe('4%/ 26 场');
     expect(kpiNum('系统失败率（全部会话）')).toBe('19%');
     expect(w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === '系统失败率（全部会话）')?.attributes('title')).toContain('两类合计占 69%');
     expect(w.text()).not.toMatch(/3\.8461538/);
@@ -310,7 +311,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     const w = await mountPage();
     const kpiNum = (label: string) =>
       w.findAll('.mk-kpi').find((c) => c.find('.mk-kpi__label').text() === label)?.find('.mk-kpi__num').text();
-    expect(kpiNum('完成率（全部会话）')).toBe('<1%');
+    expect(kpiNum('完成率（全部会话）')).toBe('<1%/ 685 场');
   });
 
   it('并发读数并进容量抽屉：KPI 带不再有「并发」卡，读数与上限输入同行', async () => {
@@ -672,7 +673,7 @@ describe('VirtualLearners 批量管理与生命周期视图', () => {
     await flushPromises();
     const body = document.body.textContent || '';
     // 弹窗候选数与按钮角标同数（2），并给出豁免分项
-    expect(body).toContain('扫描到 2 个超过回收阈值的无响应候选会话（与「回收无响应」按钮同一统计方式）');
+    expect(body).toContain('扫描到 2 个候选会话');
     expect(body).toContain('可回收 0 个');
     expect(body).toContain('豁免 2 个');
     // 豁免项逐条可见 + 原因标签

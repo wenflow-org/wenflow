@@ -140,6 +140,18 @@ describe('MkModelPicker', () => {
     w.unmount()
   })
 
+  it('有值时 × 顶替 ▾：同一控件不挂两个入口（2026-12-09 用户「又是下拉又是x」）', async () => {
+    const empty = mountPicker({ modelValue: '' })
+    expect(empty.find('.mk-mp__chev').exists()).toBe(true)
+    expect(empty.find('.mk-mp__clear').exists()).toBe(false)
+    empty.unmount()
+
+    const filled = mountPicker({ modelValue: 'deepseek-v4.1-flash' })
+    expect(filled.find('.mk-mp__chev').exists()).toBe(false)
+    expect(filled.find('.mk-mp__clear').exists()).toBe(true)
+    filled.unmount()
+  })
+
   it('disabled 时不打开列表', async () => {
     const w = mountPicker({ disabled: true })
     await openPicker(w)

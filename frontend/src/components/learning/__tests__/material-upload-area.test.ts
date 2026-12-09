@@ -109,7 +109,8 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     await flushPromises();
     await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
     await flushPromises();
-    expect(w.find('.mat-upload__picker-hint').text()).toContain('进入路径生成');
+    // 2026-12-09 文案降噪：挂载语义收进 chips 的 title，底栏只留资料库入口
+    expect(w.find('.mat-upload__picker-hint').text()).toContain('管理资料库');
     const lib = w.find('.mat-upload__picker-lib');
     expect(lib.exists()).toBe(true);
     expect(lib.text()).toBe('管理资料库');
@@ -175,7 +176,7 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     await flushPromises();
 
     expect(w.findAll('.mat-upload__picker-row').length).toBe(0);
-    expect(w.find('.mat-upload__picker-empty').text()).toContain('还没挂载资料');
+    expect(w.find('.mat-upload__picker-empty').text()).toContain('还没有挂载资料');
     // 点「从资料库选择」→ 资料库才展开
     await w.find('.mat-upload__picker-browse').trigger('click');
     await flushPromises();

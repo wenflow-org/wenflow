@@ -373,7 +373,7 @@ function buildAnalysisOnlyPayload(input: TeachingTurnInput) {
   return {
     ...buildPromptInput(input),
     _analysisOnlyDirective:
-      '【本次调用为认知判定阶段】只输出 analysis 对象（含 cognitiveLevel/levelScore/understanding/confusionPoints/engagement/emotionalState/loadBand/loadBasis），'
+      '【本次调用为认知判定阶段】只输出 analysis 对象（含 cognitiveLevel/levelScore/understanding/confusionPoints/engagement/emotionalState/loadBand），'
       + '不输出 reply/knowledge/pedagogy/control。所有判定必须基于输入证据，无证据时按规则取默认值。',
   };
 }

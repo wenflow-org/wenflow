@@ -468,9 +468,9 @@ function marksOf(r: MergedRow): string[] {
 .ft__scroll {
   overflow-x: auto;
   min-width: 0;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface);
+  /* 不再自己描边（2026-12-09 框套框审计）：.ft__table 表头已有底线、每行已有分隔线，
+     外面再套一圈 border + 圆角等于同一份边界画两遍。全站其他表格滚动壳
+     （.mk-table-scroll / .frt__scroll / .tc-table）都只有 overflow-x，这里是唯一例外。 */
 }
 /* table-layout: fixed 让 colgroup 的百分比真正生效（不设时列宽全由内容决定）。
    窄屏下限：固定布局下百分比列会被压到装不下一个键名，整表给最小宽度改为横向滚动。 */

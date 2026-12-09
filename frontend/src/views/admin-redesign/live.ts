@@ -938,7 +938,7 @@ export interface LiveOverviewFull {
   headline: string
   subline: string
   /* key = 稳定标识（跳转目标按它匹配，不按可改的展示名/数组下标） */
-  kpis: { key: KpiKey; label: string; value: string; foot: string; hint: string; note?: string; trend?: { pct: string; up: boolean } }[]
+  kpis: { key: KpiKey; label: string; value: string; /** 数值行内分解注记（2026-12-08 外部走查 P0-3）：同一条读数拆开看，进卡面；与 foot（进 tooltip）同源 */ valueNote?: string; foot: string; hint: string; note?: string; trend?: { pct: string; up: boolean } }[]
   wrapup: {
     sampleSize: number
     summaryModel: number
@@ -1259,8 +1259,13 @@ async function fetchLiveOverview(): Promise<OverviewHead> {
       value: todayCalls > 0 && !todaySuccessRateMissing ? `${todaySuccessRate}%` : '—',
       /* 2026-12-08 走查：卡面原只写「失败 N」，与下方闭环「课后评估 24 次总结里失败 6」
          及待处理「今日失败 2 次」并排时，三个失败数分母各不相同却都不写在可见位，
-         人第一眼 97.4%、右移两屏看到「失败 6」会怀疑数字对不上。分母写进 foot（读数自证），
-         不另加解释型文案。 */
+         人第一眼 97.4%、右移两屏看到「失败 6」会怀疑数字对不上。
+         分母写进价值行（valueNote，读数自证），不另加解释型文案；foot 仍留完整句进 tooltip。 */
+      valueNote: todaySuccessRateMissing
+        ? ''
+        : todayCalls > 0
+          ? `/ ${fmt(todayCalls)} 次`
+          : '',
       foot: todaySuccessRateMissing
         ? '成功率未取到'
         : todayCalls > 0

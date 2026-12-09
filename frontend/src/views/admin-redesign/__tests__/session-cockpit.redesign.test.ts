@@ -264,9 +264,10 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 学习者入口并入 pills 行徽章。动作区只剩确定性出口。
     const acts = w.findAll('.mk-hero__actions button').map((b) => b.text());
     /* 2026-12-08 走查：①「会话日志」改名「课堂记录」——抽屉里装的是逐轮课堂事件 + 白板快照，
-       不是调用/错误日志，叫日志会让人先找错地方；②「执行日志」带 ↗——它换页（openSession
-       改场景），与另两个"本页开抽屉"的动作行为不同，不能让它们长得一样。 */
-    expect(acts).toEqual(['课堂记录', '原始数据', '执行日志 ↗']);
+       不是调用/错误日志，叫日志会让人先找错地方。
+       2026-12-09 用户「执行日志还带个箭头干嘛」：↗ 的约定是「新标签页 / 站外」，
+       这里是同窗口内的场景切换，箭头等于空承诺——撤掉，「会离开本页」改由 title 说明。 */
+    expect(acts).toEqual(['课堂记录', '原始数据', '执行日志']);
     expect(w.text()).not.toContain('导出日志');
     expect(w.text()).not.toContain('中断会话');
 
@@ -809,63 +810,5 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 虚拟课堂即便无转录也不应误带；有转录时同样不能带
     expect(learners.every((el) => !el.classes().includes('is-real-learner'))).toBe(true);
     w.unmount();
-  });
-});
-/**
- * 四阶段 Tab 的高度与滚动模型（2026-12-05 走查）。
- *
- * 现象两根：`03 学习` 鼠标进内容区滚不动（长对话被视口底边硬切）；`04 总结` 切到短总结课时
- * 外框缩到半屏、每切一节课上下跳。
- *
- * 根因是两页各自套了一层内滚动壳：`max-height:68vh` + `overflow-y:auto` + `overscroll-behavior:contain`
- * 的对话栏/总结栏，外加 `height:100%` 的页根。鼠标停在正文上滚到底不会把滚动链交给页面，
- * 而目录高度恰好等于内容高度时自身又没有可滚区间 → 滚轮完全失效。
- *
- * 这组断言锁住「单层整页滚动 + 左目录吸顶 + 短内容兜底」三条口径，防止内滚壳被加回来。
- */
-describe('座舱 · 四阶段滚动与高度模型（2026-12-05 走查）', () => {
-  const src = () => readFileSync(SESSION_COCKPIT_SRC, 'utf8');
-
-  it('页根不再锁视口高度：滚动权交给页面自身（否则长内容只能在内部固定框里滚）', () => {
-    const css = src();
-    // .cp.mk-page--fill 必须 height:auto + 自身可滚，不能 height:100% + overflow:hidden
-    expect(css).toMatch(/\.cp\.mk-page--fill\s*\{[^}]*height:\s*auto/);
-    expect(css).toMatch(/\.cp\.mk-page--fill\s*\{[^}]*overflow-y:\s*auto/);
-    expect(css).not.toMatch(/\.cp\.mk-page--fill\s*\{[^}]*overflow:\s*hidden/);
-  });
-
-  it('学习页对话栏不再自带内滚与滚动隔离（滚到底要把滚动交给页面）', () => {
-    const css = src();
-    // .cp-learn-chat 基础块：不得再有 max-height / overflow-y:auto / overscroll-behavior:contain 声明。
-    // 先剥注释——本块注释里讲着「原先 max-height:68vh…」，那是历史说明，不是声明。
-    const chatBlock = (css.match(/\.cp-learn-chat\s*\{([^}]*)\}/)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(chatBlock).not.toMatch(/(^|[\s;])max-height\s*:/);
-    expect(chatBlock).not.toMatch(/(^|[\s;])overflow-y\s*:/);
-    expect(chatBlock).not.toMatch(/(^|[\s;])overscroll-behavior\s*:/);
-    // fill 模式下也不得把它重新锁成内滚盒
-    expect(css).not.toMatch(/\.cp-learn-work\s*>\s*\.cp-learn-chat\s*\{[^}]*overflow-y:\s*auto/);
-  });
-
-  it('总结页右栏不再内滚（左栏吸顶已经接管「目录常驻」这件事）', () => {
-    const css = src();
-    const paneBlock = css.match(/\.cp-wrapup-pane\s*\{([^}]*)\}/)?.[1] ?? '';
-    expect(paneBlock).not.toContain('max-height');
-    expect(paneBlock).not.toContain('overscroll-behavior');
-    expect(css).not.toMatch(/\.cp\.mk-page--fill\s+\.cp-wrapup-pane\s*\{[^}]*overflow-y:\s*auto/);
-  });
-
-  it('左侧课次目录吸顶：长内容滚动时常驻可见（top:16px / 视口高上限 / 自身可滚）', () => {
-    const css = src();
-    expect(css).toMatch(/\.cp\.mk-page--fill\s+\.cp-wrapup-tree\s*\{[^}]*position:\s*sticky/);
-    expect(css).toMatch(/\.cp\.mk-page--fill\s+\.cp-learn-grid\s*>\s*\.cp-learn-tree\s*\{[^}]*position:\s*sticky/);
-    expect(css).toMatch(/position:\s*sticky;\s*top:\s*16px;\s*max-height:\s*calc\(100vh - 96px\)/);
-  });
-
-  it('学习 / 总结外框统一 min-height 兜底：短内容（降级总结）不塌到半屏', () => {
-    const css = src();
-    // 只写 vh：百分比在 auto 高度父级下解析成 auto，等于没兜住（实测塌到 340px）
-    expect(css).toMatch(/\.cp-wrapup-layout\s*\{[^}]*min-height:\s*calc\(100vh - 280px\)/);
-    expect(css).toMatch(/\.cp-learn-grid\s*\{[^}]*min-height:\s*calc\(100vh - 280px\)/);
-    expect(css).not.toMatch(/min-height:\s*min\([^)]*100%\)/);
   });
 });

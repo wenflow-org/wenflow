@@ -19,7 +19,7 @@ import { executeSkill } from '../../skills';
 import { learningPredictorDefinition, type LearningPredictorOutput } from '../../skills/profile-learning-predict';
 import { getRequestContext, runInAgentScope } from '../../gateway/api-gateway/context';
 import { AI_TEACHING_AGENT_ID } from './teaching-turn-shared';
-import { predictionCalibrationService } from '../learner/PredictionCalibrationService';
+import { predictionCalibrationService, isColdStartPrediction } from '../learner/PredictionCalibrationService';
 import { loadRetrievabilityHints } from './retention-hints';
 import { getActiveForConcepts } from '../learner/misconception-ledger.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
@@ -700,6 +700,8 @@ export async function buildLearnerPrediction(
     predictionFailureCooldown.delete(cooldownKey);
 
     // 3) 记录校准行（await：保证 outcome 回写时能找到记录）
+    // 冷启动（2026-12-09）：无摘要 + 四类硬证据全缺 + 低疲劳时，模型给的是 0.45-0.55
+    // 保守基线而非判断。落 coldStart 列，统计侧据此把这类行从命中率分母剔除。
     await predictionCalibrationService.recordPrediction({
       userId,
       pathId,
@@ -708,6 +710,11 @@ export async function buildLearnerPrediction(
       sessionId: sessionId || undefined,
       prediction,
       summaryEcho: summary?.slice(0, 300),
+      coldStart: isColdStartPrediction({
+        knowledgeStateSummary: summary,
+        fatigueSignal: opts.fatigueSignal,
+        hardEvidence: he as Record<string, unknown>,
+      }),
     });
 
     return await withReliability(userId, prediction, predictionEvidenceSources(opts.hardEvidence));
@@ -801,6 +808,13 @@ function safeParseStringArray(raw: string | null | undefined): string[] {
  */
 export { readPreviousLessonReport } from './teaching-context-recap';
 
+/** 求助行为三档 → 提示词可读的中文标签（2026-12-09 模型输出改枚举后使用） */
+const HELP_SEEKING_LABELS: Record<string, string> = {
+  executive: '执行性求助（直接要答案/要指令，想跳过思考）',
+  instrumental: '工具性求助（要最小提示，愿意自己继续试）',
+  avoidant: '回避性求助（转移话题/拖延，回避任务）',
+};
+
 /** 行为投影器（LLM-KT Behavioral Dynamics Projector）：近期回合级行为动态压缩 */
 export async function fetchBehavioralProfile(
   userId: string,
@@ -860,8 +874,12 @@ export async function fetchBehavioralProfile(
     // 求助行为（2026-09-17 起被消费；此前 teaching-turn 每轮产出 helpSeekingType 却没人读，审计 §5.2 P2 尾巴）：
     // 只给"最近几轮的原话 + 次数"，供提示词做**软拦截**——学生反复直接要答案时，先给最小提示/反问，
     // 而不是把答案交出去（该字段的产出方注释本就写着"供后台统计与软拦截"）。
+    // 2026-12-09 起模型输出为三档枚举，进提示词前映射回人话；历史自由文本原样透传。
     const helpSeeking = allAnalysis
-      .map((analysis) => (typeof analysis?.helpSeekingType === 'string' ? analysis.helpSeekingType.trim() : ''))
+      .map((analysis) => {
+        const raw = typeof analysis?.helpSeekingType === 'string' ? analysis.helpSeekingType.trim() : '';
+        return raw ? (HELP_SEEKING_LABELS[raw] ?? raw) : '';
+      })
       .filter((value) => value.length > 0);
 
     return {

@@ -258,4 +258,37 @@ describe('APIRouter Agent/Skill 路由叠加', () => {
       else process.env.AI_API_KEY = originalApiKey
     }
   })
+
+  it('平台未配置 defaultMaxTokens 时兜底 64000，不再退回 2000（回归 2026-12-09）', async () => {
+    // 2000 是历史遗留兜底：网关把 finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，
+    // 兜底预算过小会把「本来写得完的回复」变成整轮失败（实测 2000/2047/2048 三档都踩到）。
+    // 未配置时必须走 64000，真正的上限仍由模型 maxOutputTokens 在参数解析层 clamp。
+    platformConfigFindFirst.mockResolvedValue({
+      apiUrl: 'https://platform.example/v1',
+      apiKey: 'platform-key',
+      defaultModel: 'platform-model',
+      defaultReasoningModel: 'platform-reasoning',
+      defaultTemperature: 0.7,
+      defaultMaxTokens: null,
+      reasoningEndpoint: null
+    })
+
+    const resolved = await new APIRouter().resolve({})
+    expect(resolved.maxTokens).toBe(64000)
+  })
+
+  it('平台配置了 defaultMaxTokens 时以配置值为准（兜底不覆盖显式配置）', async () => {
+    platformConfigFindFirst.mockResolvedValue({
+      apiUrl: 'https://platform.example/v1',
+      apiKey: 'platform-key',
+      defaultModel: 'platform-model',
+      defaultReasoningModel: 'platform-reasoning',
+      defaultTemperature: 0.7,
+      defaultMaxTokens: 2048,
+      reasoningEndpoint: null
+    })
+
+    const resolved = await new APIRouter().resolve({})
+    expect(resolved.maxTokens).toBe(2048)
+  })
 })

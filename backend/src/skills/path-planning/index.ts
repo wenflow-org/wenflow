@@ -479,8 +479,11 @@ async function generatePath(
         : [];
   const observableResult = framingNormalizedInput?.successCriteria?.observableResult || null;
   const acceptanceCheck = framingNormalizedInput?.successCriteria?.acceptanceCheck || null;
-  // 2026-11-24 契约收窄：key_stages 只是方向切口，不再锁定阶段数。
-  // 数量只按 planningHints.milestoneRange 校验；无 targetMilestones 时 validator 不做精确等值。
+  // 2026-12-09 层权责收口：「上游定范围、中游出首版、进课动态调」。
+  // 阶段数不再按上游静态区间硬校验——planningHints.milestoneRange（含 confirmedStages ±1 兜底）
+  // 只作为给模型的软提示与复盘口径，validator 只把它写进 warnings。
+  // 代码层唯一硬边界是全局 1..8（MILESTONE_COUNT_HARD_CAP），且超限也只告警不重调。
+  // 这让 replan 动态重排（阶段数理应可增可减）不会被初始静态区间卡死。
   const framingMilestoneRange = (framingNormalizedInput?.planningHints as any)?.milestoneRange;
   const expectedMilestoneRange: [number, number] | null =
     Array.isArray(framingMilestoneRange)
@@ -488,12 +491,11 @@ async function generatePath(
     && framingMilestoneRange.every((n: any) => Number.isInteger(n))
       ? [framingMilestoneRange[0], framingMilestoneRange[1]]
       : (confirmedStages.length > 0
-          // 旧数据/重规划兜底：围绕方向数给 ±1 的自然区间，不把方向数当等值契约。
+          // 旧数据/重规划兜底：围绕方向数给 ±1 的软提示区间（仅用于 warning 与提示词参考）。
           // 下限 1（2026-12-05）：单点概念的一站方案不该被兜底区间顶成两站。
           ? [Math.max(1, Math.min(8, confirmedStages.length - 1)), Math.max(1, Math.min(8, confirmedStages.length + 1))]
           : null);
-  // 2026-11-24 契约收窄：即使 hints 里还带着内部软建议 targetMilestones，也不作为精确契约；
-  // 数量只按 milestoneRange 校验，避免把 Goal 的方向数重新变成阶段数硬锁。
+  // targetMilestones 同样只是内部软建议，不再作为精确数量契约（validator 已降级为 warning）。
   const forcedMilestones: number | null = null;
   const expectedMilestones: number | null = forcedMilestones;
   const promptFriendlySceneFraming = buildPromptFriendlyNormalizedInput(framingNormalizedInput);
@@ -683,6 +685,16 @@ ${replan ? renderReplanSection(replan) : ''}
     coerceParsedForContract: (parsed: any) => coercePathPlanningParsed(parsed, promptMaterials),
     validateParsedOutput: (parsed) => {
       const base = validatePathPlanningOutput(parsed, expectedMilestones, expectedMilestoneRange, forcedMilestones);
+      // 阶段数软提示（2026-12-09）：上游 milestoneRange / targetMilestones 已降级为 warning，
+      // 这里把它记进日志供复盘——不消费掉等于白算，评审也就看不到「模型偏离了上游体量预期」。
+      if (base.valid && Array.isArray((base as any).warnings) && (base as any).warnings.length) {
+        logger.info('[path-planning] 阶段数软提示（不重调）', {
+          warnings: (base as any).warnings,
+          milestones: Array.isArray(parsed?.milestones) ? parsed.milestones.length : 0,
+          hint: expectedMilestoneRange,
+          triggerSource: (input as any)?.metadata?.replan?.triggerSource ?? null,
+        });
+      }
       if (!base.valid) return base;
       // 离线评测要单独看 prompt 质量，不能被代码层的范围门挡住（正常运行时不受影响）
       if (process.env.PATH_EVAL_BYPASS_GATES === '1') return base;
@@ -700,7 +712,11 @@ ${replan ? renderReplanSection(replan) : ''}
           };
         }
       }
-      return validateScopeBinding(parsed, learningScope);
+      const scoped = validateScopeBinding(parsed, learningScope);
+      // 范围绑定通过时，把阶段数软提示一并带回（上面已经记过日志，这里保证不丢给调用方）。
+      return scoped.valid && Array.isArray((base as any).warnings) && (base as any).warnings.length
+        ? { ...scoped, warnings: (base as any).warnings }
+        : scoped;
     },
     // 来源诚实（2026-11-12）：无材料时 summary/milestone 不得宣称「真实/公开记录」——
     // goal 层的口头承诺（「都是公开日志能查到的」）不得被抄进路径合同当事实。

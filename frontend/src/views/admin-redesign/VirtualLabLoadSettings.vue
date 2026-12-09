@@ -47,8 +47,7 @@
     <!-- 2026-10-28 用户「rpm 全站共享，虚拟学习者单独设置最高 rpm 就行了」：
          这里只是虚拟学习者自己的上限，不是全站额度——两者同时生效，说清免得被读成二选一。 -->
     <p class="vl-settings__hint">
-      <span title="实际调用仍占用「模型与接入」里的全站 RPM 共享额度。">这里只是独立上限，不是全站额度。</span>
-      <a class="mk-link" href="/admin/system-settings?tab=api">查看全站额度 →</a>
+      <a class="mk-link" href="/admin/system-settings?tab=api" title="实际调用仍占用「模型与接入」里的全站 RPM 共享额度；这里是虚拟学习者自己的上限，两者同时生效">查看全站额度 →</a>
     </p>
 
     <!-- 日期模拟默认收起：它是一整套模拟日历（每天几节、每周几天、上课星期…），

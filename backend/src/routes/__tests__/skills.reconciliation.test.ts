@@ -54,6 +54,10 @@ jest.mock('../../services/skill-registry/skills-file', () => {
   return {
     loadSkillsBookRaw: jest.fn(() => book),
     getActiveSkillIds: jest.fn(() => new Set(book.skills.map((entry: any) => entry.skillId))),
+    /* 2026-12-09 新增「旧名延续」档后 handler 会读别名映射；此处默认空映射，
+       即「没有任何别名」这一最简单情形，让既有断言维度保持不变。
+       别名本身的判定由别名专项用例覆盖。 */
+    getSkillAliasMap: jest.fn(() => new Map()),
   };
 });
 

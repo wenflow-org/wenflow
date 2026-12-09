@@ -162,7 +162,7 @@
             </div>
             <ul class="help-list">
               <li><strong>自带模型服务</strong><span>接入你自己购买的模型服务（DeepSeek / OpenAI / 兼容端点），学习对话将使用你的模型</span></li>
-              <li><strong>内置模型</strong><span>不配置时使用内置模型，无需任何操作</span></li>
+              <li><strong>内置模型</strong><span>不配置时使用内置模型</span></li>
               <li><strong>密钥安全</strong><span>API Key 加密存储，仅用于平台调用你的模型服务</span></li>
             </ul>
             <div class="help-tip">
@@ -278,7 +278,7 @@
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。需要恢复时请联系管理员。</p>
+              <p id="danger-desc">停用后账号将无法登录，学习数据暂时不可访问。</p>
             </div>
           </div>
           <div class="danger-form">
@@ -396,7 +396,7 @@
             />
           </label>
           <label class="uc-field">
-            <span class="uc-field__label">API Key（可选）</span>
+            <span class="uc-field__label" title="选填">API Key</span>
             <input
               v-model="mcpForm.apiKey"
               type="password"
@@ -405,8 +405,9 @@
             />
           </label>
           <p v-if="mcpForm.transport === 'mcp'" class="mcp-hint">
-            MCP 服务的工具由服务端 <code>tools/list</code> 自动发现，无需逐个登记。测试与调用时以
-            <code>{{ mcpForm.id || 'id' }}:&lt;toolName&gt;</code> 寻址。
+            <!-- 「由服务端 tools/list 自动发现」是实现机制，删；但「无需逐个登记」是用户要不要干活的
+                 结论，不能一起删——否则下面那个 &lt;toolName&gt; 会让人以为得自己把每个工具都填进来。 -->
+            无需逐个登记工具；测试与调用时以 <code>{{ mcpForm.id || 'id' }}:&lt;toolName&gt;</code> 寻址。
           </p>
           <div class="action-buttons">
             <button type="button" class="uc-btn uc-btn--primary" :disabled="mcpSaving" @click="saveMcpTool">

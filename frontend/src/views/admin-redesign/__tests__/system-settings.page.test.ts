@@ -16,7 +16,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import SystemSettingsSource from '../SystemSettings.vue?raw'
 
 const apiObject = vi.hoisted(() => {
   const ok = <T,>(data: T) => ({ data: { data } })
@@ -260,14 +259,7 @@ describe('切页签不得丢掉未保存的接入配置', () => {
   })
 })
 
-describe('宿主宽度：全宽左对齐，不再收成居中版心', () => {
-  it('页头 / 页签 / 面板都不挂 max-width 或 margin-inline:auto', () => {
-    // 2026-11-29 用户走查：1120px 版心在宽屏下让面包屑与页签脱节、两侧死灰，
-    // 还把会话安全表右列挤出可视区。全宽后由面板内部自行分列。
-    expect(SystemSettingsSource).not.toMatch(/max-width:\s*1120px/)
-    expect(SystemSettingsSource).not.toMatch(/margin-inline:\s*auto/)
-  })
-})
+
 
 describe('嵌入态：面板不自带页头', () => {
   beforeEach(() => { vi.clearAllMocks() })

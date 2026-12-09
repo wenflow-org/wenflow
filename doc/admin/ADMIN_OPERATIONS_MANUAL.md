@@ -1,30 +1,19 @@
 # WenFlow 管理端运营操作手册
 
-> 📌 类型：活规范（管理端运营操作手册：页面口径、操作步骤与安全红线）｜索引见 [doc/README.md](../README.md)。
-
-> **适用范围**：WenFlow 教学平台管理后台（`/admin/*`）。
-> **事实源**：本手册所有路由、筛选谓词、指标口径、动作名均抄自前端代码
-> `frontend/src/views/admin-redesign/*.vue`、`frontend/src/api/adminApi.ts`、
-> `frontend/src/views/admin-redesign/live.ts`、`frontend/src/views/admin-redesign/store.ts`、
-> `frontend/src/router/index.ts`。凡与截图、旧评审或以旧版本代码写成的文档冲突，**以当前代码为准**。
-> **读者**：人类运营（照着做）+ agent（路由 / 参数 / 动作名可机器解析）。
-> **不写实现细节**：只回答「这页管什么业务问题、数字怎么算出来、你该点什么、异常了去哪」。
-
----
+> 本文档面向 WenFlow 管理后台（`/admin/*`）的运维与开发团队，涵盖路由架构、各业务页面职责、高频运营 SOP、高风险操作清单以及初始管理员与登录安全配置。索引见 [doc/README.md](../README.md)。
 
 ## 1. 概览与路由架构
 
 ### 1.1 登录与会话机制
 
-- 入口 `/admin/login`：管理员账号 + 密码 + 「记住本机登录状态」勾选。勾选写 `localStorage`，不勾写 `sessionStorage`。
-- 「已登录」标记键是 `wenflow_admin_session`（值 `'1'`）；`admin_user` 只存账号信息，不是登录判据。
-- 实际凭据是 **HttpOnly Cookie**；JS 侧不存 token。
-- 未登录访问受保护页 → 跳 `/admin/login?redirect=<原路径>`；`safeRedirect` 只允许同源且以 `/admin/` 开头。
-- 登录失败：凭证错误进横幅；429 提示过于频繁；无状态码或 5xx 提示服务不可用。
-- 退出：右上角账户菜单 → 退出登录。
-- 新建/重置用户密码规则：**≥8 位且同时含字母与数字**。
+- **入口与跳转**：访问 `/admin` 自动重定向至 `/admin/overview`；未登录访问受保护页会跳转至 `/admin/login?redirect=<原路径>`，登录后回到原深链（仅允许同源 `/admin/` 路径）。
+- **鉴权方式**：后端使用 **HttpOnly Cookie** 维护会话；前端在 `localStorage`（勾选「记住本机登录状态」）或 `sessionStorage` 中保存登录标记 `wenflow_admin_session` 与账号信息 `admin_user`。
+- **顶栏全局工具**：运营术语表（`/admin/glossary`）、明暗主题切换、刷新按钮，以及右上角账户菜单（退出登录）。
+- **密码规则**：管理端新建或重置普通用户密码须 ≥8 位且同时包含字母与数字；初始管理员密码须 ≥12 位且包含大小写字母与数字。
 
 ### 1.2 页面地图（2 置顶 + 5 业务分组）
+
+侧栏导航由 `frontend/src/views/admin-redesign/manifest.ts`（`MOCK_SCENES`）单源定义，统一挂在宿主路由 `/admin/:page?` 下（组件注册见 `AdminConsole.vue`）：
 
 | 分组 | 路由 | 页面名称 | 核心职责 | 组件 |
 |---|---|---|---|---|
@@ -49,18 +38,14 @@
 
 ### 1.3 二级详情页与隐藏页面
 
-| `view` 取值 | 二级页 | 组件 |
-|---|---|---|
-| `learner` | 学习者详情 | `LearnerDetail.vue` |
-| `user` | `LearnerDetail.vue` 别名（默认落概览） | `LearnerDetail.vue` |
-| `virtual` | 虚拟学习者画像 | `VirtualProfile.vue` |
-| `session` / `session-real` | 会话座舱（虚拟控制台 / 真实只读监控） | `SessionCockpit.vue` |
-| `path` | 路径详情 | `PathDetail.vue` |
-| `skill` | Skill 详情 | `SkillDetail.vue` |
-
-隐藏页面（URL 可达，不在侧栏）：`/admin/glossary`（运营术语表，顶栏帮助入口）、`/admin/skill-workbench`（Skill 工作台：核心文件清单与编译同步）。
-
----
+- **二级详情页**（经 `?view=<type>&id=<实体ID>` 寻址，支持刷新与分享；可附带 `includeTest=true` 查看测试/虚拟账号明细）：
+  - `learner` / `user`：学习者详情（`LearnerDetail.vue`，含概览与账号信息、证据、预测校准、学习路径、教学会话、记忆与复习、记忆调度）。
+  - `virtual`：虚拟学习者画像（`VirtualProfile.vue`，故事池、运行记录与会话控制）。
+  - `session` / `session-real`：会话座舱（`SessionCockpit.vue`，虚拟会话控制台 / 真实会话只读监控）。
+  - `path`：路径详情（`PathDetail.vue` / `PathJourneyPanel.vue`，关联目标对话时跳转座舱路径页签，否则展示孤儿路径卡片）。
+  - `skill`：Skill 详情（`SkillDetail.vue`，契约、协议、提示词与运行时配置）。
+  - `card` / `card-import`：角色卡详情与导入（`CardDetailPage.vue` / `CardImportPage.vue`）。
+- **隐藏页面**：`/admin/glossary`（运营术语表，`AdminGlossary.vue`，顶栏帮助入口）与 `/admin/skill-workbench`（Skill 工作台，`PromptWorkbench.vue`，核心文件清单与编译同步状态）。
 
 ## 2. 各业务分组功能速览
 
@@ -73,26 +58,26 @@
 
 - **目标对话（`/admin/goal-conversations`）**：监控目标澄清会话总量、完结率、停滞（活跃且超 7 天未更新）与未生成路径数量；支持按状态筛选、查看关联路径、重建路径（覆盖当前路径）、跳转执行链路与删除会话。
 - **学习路径（`/admin/learning-paths`）**：按全平台口径统计路径、里程碑、任务与生成失败量；支持按状态与关键词筛选、进入路径详情查看各阶段任务完成度，以及下线、恢复或删除路径。
-- **教学会话（`/admin/teaching-sessions`）**：会话状态实时监视；按异常、缺总结、建议三类信号定位问题会话；行点开进入会话座舱只读监控。
-- **学习状态（`/admin/learner-state`）**：学习者状态分布、风险群体与低置信群体排查；支持提醒干预与快照重算。
-- **复习积压（`/admin/memory-review`）**：FSRS 到期积压、课内温故计划负担与检索成功率、概念归并待确认项；明细与归并操作在学习者详情「记忆与复习 / 记忆调度」页签。
+- **教学会话（`/admin/teaching-sessions`）**：每 20s 轮询监控会话状态，核心关注需关注、异常（失败/收尾失败/超时，堆积 ≥10 转红）、终态缺总结与带教学建议的会话；支持按状态、总结、课型与时间窗筛选，点击行进入真实会话只读座舱或跳转执行日志。
+- **学习状态（`/admin/learner-state`）**：展示学习者快照覆盖率、平均置信度与风险分布（需关注、观察、低置信 `<50%`）；支持发送定向站内提醒、单条或批量重算学习者快照，点击行进入学习者详情。
+- **复习积压（`/admin/memory-review`）**：监控 FSRS 记忆痕迹总量、当前到期积压（占比 ≥20% 或人均 ≥5 转警示）与待人工确认的概念归并项；点击行进入学习者详情的「记忆与复习 / 记忆调度」页签查看温故计划、执行或回滚归并，行内支持触发只读「重新观察」。
 
 ### 2.3 仿真评测
 
-- **学习者卡库（`/admin/virtual-learner-cards`）**：角色卡（纯档案 + 故事池，不建账号）的导入与导出；卡库不随服务启动自动播种，改在卡库页显式点击「加载卡库」。
-- **虚拟学习者（`/admin/virtual-learners`）**：合成画像压测教学闭环；运行监控、并发容量、卡死会话回收（写操作，执行前给干跑清单）。建号只在卡库（导入卡 / 平台生产 / 预置一键加载），本页只做「选角 → 派生」。
-- **会话评审报告（`/admin/session-audit`）**：黑盒运行双评估（裁判终局评审 + 角色保真审计）的唯一查看面；`?session=` 深链。
+- **学习者卡库（`/admin/virtual-learner-cards`）**：管理角色卡的导入（YAML/JSON）与导出，角色卡仅包含档案与故事池，不创建真实用户账号。
+- **虚拟学习者（`/admin/virtual-learners`）**：基于角色卡派生虚拟学习者压测教学闭环，监控完成率、系统失败率、今日调用与无响应候选，支持通过「回收无响应」干跑确认后将卡死会话批量标记为失败。
+- **会话评审报告（`/admin/session-audit`）**：只读查看黑盒运行的裁判终局评审与角色保真审计报告，支持 `?session=` 深链。
 
 ### 2.4 引擎编排
 
-- **字段流转（`/admin/orchestrator`）**：顶层 Agent 数据流转、字段旅程与字段路由；支持全局字段搜索与血缘详情抽屉；单 Skill 试跑支持临时参数与真实入参复现。
-- **Skill 目录（`/admin/skills`）**：Skill 运行指标与状态管理；页头「批量模型配置」弹窗；旧 `?tab=prompt-eval` 与 `/admin/prompt-eval` 落回本页。
+- **字段流转（`/admin/orchestrator`）**：展示顶层 Agent 在总览及五个阶段内的数据流转、字段旅程与字段路由关系。
+- **Skill 目录（`/admin/skills`）**：展示全部 Skill 的上线状态、成功率、平均耗时与需关注项；页头提供「批量模型配置」弹窗，点击单条进入 Skill 详情页维护协议、提示词与运行时参数。
 
 ### 2.5 观测排查
 
-- **健康中心（`/admin/health-center`）**：服务检查、契约/哈希一致性核查、完成度、事件投递失败重发；两个页签（健康检查 / 技能核查），支持一键修复（自动备份 + 记录审计）。
-- **执行日志（`/admin/execution-logs`）**：Skill 执行日志与 Trace 链路检索；筛选含状态、来源、时间窗、节点、关键词、Trace ID、sessionId、错误类别。
-- **成本分析（`/admin/token-cost`）**：按模型、Skill、用户维度的 Token 与成本透视；时间窗 7/30/90 天；支持 CSV 导出。
+- **健康中心（`/admin/health-center`）**：每 60s 自动巡检服务可用性、文件↔DB 契约与编译哈希一致性、技能对账及完成度，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。
+- **执行日志（`/admin/execution-logs`）**：提供日志列表与 Trace 链路双视图，支持按时间窗、Skill、状态、错误类别、Trace ID、Session ID 与关键词检索，支持 URL 参数（`agent/status/cat/range/q/trace/session/test/from/to`）直达现场。
+- **成本分析（`/admin/token-cost`）**：支持 7 / 30 / 90 天时间窗，展示调用成本、已定价调用、总 Token 与失败数，提供按 Skill、按用户（支持搜索）、按模型排行及 CSV 导出。
 
 ### 2.6 系统与安全
 
@@ -128,52 +113,46 @@ KPI 带：专题（未归档总数）/ 启用（`status=active`）/ 有入口（
 
 **红线**：删除专题会级联删除资料记录并清理专题目录，不可恢复；归档不会删资料，但会让入口失效且不能验课。
 
----
-
 ## 3. 高频运营 SOP
 
 ### SOP-1 链路与会话异常排查
 
-1. 打开 `/admin/overview` 看教学闭环哪一环断了；点异常节点直接下钻执行日志。
-2. 进 `/admin/teaching-sessions`，用「异常 / 缺总结 / 建议」三类信号定位问题会话。
-3. 点行进入会话座舱（`?view=session-real`）只读监控，看该会话的路径与回合。
-4. 需要看 Skill 级明细与重试时间线 → `/admin/execution-logs`，按 Trace ID 检索。
+1. 在 `/admin/overview` 观察顶部结论条与教学闭环状态；若成功率下降或教学会话异常，跳转 `/admin/teaching-sessions` 点击「异常」或「缺总结」KPI 卡定位问题会话。
+2. 点击异常会话进入只读座舱，随后跳转 `/admin/execution-logs` 按 `sessionId` 查看完整调用链路与 `errorCategory`（终态缺总结按节点 `teaching-wrapup` + 失败态排查）。
+3. 若怀疑配置或编译产物不同步，打开 `/admin/health-center` 查看四张概要卡：可自动修复项直接执行「修复」（自动备份并记审计日志），手动项点击「查看 →」前往字段流转页同步或前往 Skill 详情「协议」页签发布。
+4. 若存在后台任务（画像更新、成就发放等）未送达，在健康中心的「事件投递失败」区核对范围后重发。
 
 ### SOP-2 模型接入、切换与成本排查
 
-1. 接新模型：`/admin/system-settings?tab=api` → 能力模型卡「＋ 添加模型」→ 拉取上游清单或手动录入 → 单行连通性测试 → 设价格。
-2. 设默认模型：模型行「设为默认」；删除当前默认会自动改指下一个可用模型。
-3. 成本异常：`/admin/token-cost` 按模型 / Skill / 用户三个维度看排行，配合时间窗对比；回到执行日志按 Trace 定位单次调用。
+1. 打开 `/admin/system-settings?tab=api`，在对话模型、向量模型或重排模型卡片点击「＋ 添加模型」，配置服务地址、API Key 与调用策略，拉取并勾选要引入的模型。
+2. 在模型行点击「配置」维护能力声明（思考、推理挡位、视觉）、调用限制与单价，点击「测试」验证连通性；通过行内 `⋯` 设为「默认」（对话）或「启用」（向量/重排）。
+3. 如需为单个或多个 Skill 指定独立模型与推理参数，可在 `/admin/skills` 页头使用「批量模型配置」，或进入 Skill 详情的「运行时」页签点击「配置」调整。
+4. 成本异常时打开 `/admin/token-cost`，选择 7 / 30 / 90 天窗口，依次核查按 Skill、按用户与按模型排行，结合失败数下钻执行日志，必要时导出 CSV 归档。
 
 ### SOP-3 学习者状态与复习积压排查
 
-1. `/admin/learner-state` 看风险与低置信群体；点行进学习者详情。
-2. 复习相关明细进学习者详情「记忆与复习 / 记忆调度」页签。
-3. `/admin/memory-review` 看全平台到期积压与待确认归并项，按页内数字下钻到具体学习者。
-4. 「当前到期」持续超阈值 → 检查课内温故计划的检索成功率（<70% 应收缩负担预算）。
+1. 在 `/admin/learner-state` 点击「需关注」或「低置信」KPI 卡定位目标群体，点击行进入学习者详情查看「证据」时间线与「教学会话」记录。
+2. 如数据疑似陈旧，在学习状态页执行单条或批量「重算」；确需人工介入时点击「发提醒」下发定向站内学习通知。
+3. 在 `/admin/memory-review` 观察「当前到期」占比（默认按待复习量倒序），点击行进入学习者详情的「记忆与复习」页签核查课内温故计划的检索成功率与「需回路径重学」项。
+4. 处理概念重复时，通过行内「归并候选 / 散键 / 待确认」数字直达「记忆调度」页签：默认仅勾选可自动执行项，人工确认项须核对概念 A/B 理由后再执行；若误合并可在已执行列表中执行「回滚」。
 
 ### SOP-4 目标澄清与路径生成失败处置
 
-1. `/admin/goal-conversations` 按状态筛出停滞（活跃且超 7 天未更新）与未生成路径的会话。
-2. 看会话详情确认是澄清未收敛还是生成失败；生成失败看执行日志对应 Trace。
-3. 需要重来 → 行 `⋯`「重建路径」（覆盖当前路径，旧版本不可恢复）。
-4. 会话本身无用 → 删除（不可撤销）。
+1. 在 `/admin/overview` 点击教学闭环「路径规划」的失败计数，或直接进入 `/admin/learning-paths` 筛选「生成失败」。
+2. 查看失败路径详情后，回到 `/admin/goal-conversations` 搜索对应用户或会话，核对澄清轮次与状态，通过行内 `⋯` 执行「重建路径」。
+3. 若反复失败，前往 `/admin/execution-logs` 按该会话 `sessionId` 或 `goal-conversation` / `path-planning` 节点追查上游模型或 Schema 报错。
 
 ### SOP-5 虚拟学习者压测与卡死回收
 
-1. `/admin/virtual-learner-cards` 先确认卡库已加载（按需加载，不随启动播种）。
-2. `/admin/virtual-learners` 选角 → 派生实例 → 运行；看完成率与系统失败率。
-3. 「回收无响应（N）」先看干跑清单确认对象，再批量标失败（不可逆）。
-4. 单个画像的详细运行记录与评审报告 → 画像二级页 / `/admin/session-audit`。
+1. 在 `/admin/virtual-learner-cards` 导入或确认角色卡，再前往 `/admin/virtual-learners` 派生虚拟学习者并启动压测。
+2. 观察「无响应候选」KPI 与会话状态；出现卡死时点击「回收无响应」，先核对干跑清单再确认批量标记失败。
+3. 压测结束后，在虚拟学习者画像页点击运行记录进入 `/admin/session-audit` 复核裁判终局评审与角色保真审计结果。
 
 ### SOP-6 内容、账号与通知运营
 
-1. 用户反馈：`/admin/ops-hub?tab=feedback`，页签角标是待处理数。
-2. 公告与站内通知：`announce` / `inapp` 页签；成就规则在 `achievements`。
-3. 账号治理：`/admin/people`，删优先用软删（可恢复）。
-4. 专题包：`/admin/ops-hub?tab=topic`，流程是「配包（声明 + 资料）→ 验课 → 开放入口 → 收集反馈共建」，详见 §2.7。
-
----
+1. 新用户排查：在 `/admin/people` 按昵称、邮箱或 ID 检索账号状态与角色，点击行进入学习者详情确认其目标对话、路径与学习行为。
+2. 运营触达：在 `/admin/ops-hub` 依次处理用户反馈、维护成就规则、发布平台公告或下发站内通知。
+3. 专题包：`/admin/ops-hub?tab=topic`，流程是「配包（声明 + 资料）→ 验课 → 开放入口 → 收集反馈共建」，详见 §2.7。
 
 ## 4. 高风险与破坏性操作清单
 
@@ -204,29 +183,48 @@ KPI 带：专题（未归档总数）/ 启用（`status=active`）/ 有入口（
 - **操作建议**：执行不可逆操作前核对目标 ID 与影响范围；路径与账号治理优先使用「下线」「软删」等可逆动作；批量操作（回收无响应、死信重发、概念归并）先核对干跑清单。专题包改动优先用「归档」而不是「删除」。
 - **内置保护**：管理员无法删除自己、无法降级最后一名管理员、无法吊销自己当前活跃会话（后端返回 `409`）。
 
----
-
 ## 5. 初始管理员与登录安全
 
 ### 5.1 初始管理员配置
 
-首次部署通过环境变量创建初始管理员：`INIT_ADMIN_NAME` / `INIT_ADMIN_PASSWORD`（密码需 ≥8 位且含字母与数字）。
-初始管理员仅在首次启动时创建；已存在同名账号时不覆盖。生产环境务必在首登后立即改密。
+后端启动时按 `backend/.env` 自动创建初始管理员；数据库已有管理员时跳过。
+
+- `INIT_ADMIN_NAME` 未配置时默认为 `admin`。
+- 开发环境未配置 `INIT_ADMIN_PASSWORD` 时使用默认口令 `ChangeMe_2026_Admin`；生产环境（`NODE_ENV=production`）拒绝默认口令，必须显式配置，否则跳过创建并告警。
+- 密码至少 12 位，包含大小写字母和数字；已有管理员不会因修改环境变量而更新密码。
+- 弱口令、初始用户名/邮箱被普通用户占用或数据库写入失败时，后端拒绝启动。
+
+```env
+INIT_ADMIN_NAME=admin
+INIT_ADMIN_EMAIL=admin@wenflow.local
+INIT_ADMIN_PASSWORD=<set-a-unique-strong-password>
+```
 
 ### 5.2 访问策略
 
-`ADMIN_ACCESS_MODE` 三档：`loopback`（仅本机）/ `private`（内网 + `ADMIN_ALLOWED_IPS` 精确放行）/ `any`（不限制，**生产会被强制降级为 `private`**）。
-出站策略：`SAFE_HTTP_ALLOW_PRIVATE_NETWORK` 控制是否允许访问内网地址；MCP 与联网检索另走 `public-only`，本机地址一律拒绝。
+管理员来源策略可通过「系统设置 → 访问与注册」持久化至 System DB 并热生效；环境变量仅在数据库未配置时作为默认值：
+
+```env
+# loopback: 仅本机（localhost / 127.0.0.1 / ::1）
+# private: 本机与 RFC1918 局域网（默认推荐）
+# any: 不限制来源（不建议直接暴露于公网）
+ADMIN_ACCESS_MODE=private
+ADMIN_ALLOWED_IPS=
+```
+
+生产环境远程管理建议通过 VPN 或受控反向代理接入并配置精确 IP 白名单。反向代理场景下需核对 `CORS_ORIGIN`（不带尾部 `/`）与 `TRUST_PROXY`（填写直连后端的代理 IP/CIDR，禁止设为 `true`），且后端端口不得绕过代理直接对外暴露。
 
 ### 5.3 忘记密码与登录排查
 
-- 忘记密码：有服务器权限时用脚本重置；无权限时请另一位管理员在「用户账号」内重置。
-- 登录失败排查顺序：账号是否存在 → 密码是否满足规则 → 是否被软删 → 会话是否被吊销 → 访问策略是否拦了来源 IP。
-- 429：登录尝试过于频繁，等待冷却。
+- **忘记密码**：不要删除数据库。应先备份主库与数据库加密 Keyring，通过受控维护脚本为目标管理员写入新的 bcrypt 哈希，吊销其现有会话并审计恢复记录。尚未创建任何管理员时，可设置 `INIT_ADMIN_PASSWORD` 后重启，或运行 `node create-admin.js`。
+- **启动无管理员**：检查 `INIT_ADMIN_NAME` / `INIT_ADMIN_PASSWORD`、库内是否已存在管理员及后端数据库/Prisma 日志。
+- **反代后登录异常**：核对 `CORS_ORIGIN`、`TRUST_PROXY` 与后端端口暴露情况。首次登录后应立即修改默认密码，严禁将 `backend/.env` 提交至仓库。安全与泄露响应要求见 [`SECURITY.md`](../../SECURITY.md)。
 
 ### 5.4 发布前检查
 
-1. `npm run check:quality:readonly` 全绿。
-2. 迁移干净回放通过（`prisma:migrate:verify-clean`）。
-3. 管理端关键页走查：总览、目标对话、学习路径、教学会话、健康中心、专题与资料。
-4. 专题包若有改动，跑 `backend/scripts/topic-pack-source-e2e.mjs`（三源 + 口令）与 `topic-pack-acceptance.mjs`（验课）。
+```powershell
+npm run security:scan
+npm run check
+```
+
+专题包若有改动，另跑 `backend/scripts/topic-pack-source-e2e.mjs`（三源 + 口令）与 `backend/scripts/topic-pack-acceptance.mjs`（验课）；管理端关键页走查含「专题与资料」。

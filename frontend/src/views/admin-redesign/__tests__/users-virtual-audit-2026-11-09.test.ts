@@ -14,8 +14,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import Users from '../Users.vue';
 import VirtualLearners from '../VirtualLearners.vue';
 import { liveUsers } from '../live';
@@ -158,14 +156,6 @@ function makeVirtual(i: number, overrides: Record<string, unknown> = {}) {
   };
 }
 
-const readSource = (file: string) => readFileSync(resolve(__dirname, '..', file), 'utf8');
-/** 取 <style scoped> 里某个类选择器的规则体（只取第一处） */
-function ruleBody(src: string, selector: string): string {
-  const style = src.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return style.match(new RegExp(`${esc}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
-}
-
 beforeEach(() => {
   localStorage.clear();
   getMeMock.mockClear();
@@ -219,15 +209,7 @@ describe('A · 用户账号「当前账号」徽章紧跟姓名', () => {
     w.unmount();
   });
 
-  it('姓名行不是 space-between（徽章贴姓名，不推列右缘）', () => {
-    const src = readSource('Users.vue');
-    const body = ruleBody(src, '.ul-nameline');
-    expect(body).not.toBe('');
-    expect(body).not.toMatch(/justify-content:\s*space-between/);
-    expect(body).toMatch(/gap:\s*6px/);
-    // 旧容器 .ul-tags 的 margin-left:auto 已删除
-    expect(ruleBody(src, '.ul-tags')).toBe('');
-  });
+
 });
 
 /* ============================================================ B */
@@ -241,14 +223,6 @@ describe('B · 用户账号表格滚动区底部留白 + 渐隐遮罩', () => {
     expect(wrap.exists()).toBe(true);
     expect(wrap.classes()).toContain('ul-tablewrap');
     w.unmount();
-
-    const body = ruleBody(readSource('Users.vue'), '.ul-tablewrap');
-    expect(body).toMatch(/padding-bottom:\s*16px/);
-    // 与 TeachingSessions .ts-table-scroll 同款：token 遮罩色 + 12px 渐隐区 + 透明尾
-    expect(body).toMatch(/mask-image:\s*linear-gradient\(to bottom, var\(--mk-ink\) 0, var\(--mk-ink\) calc\(100% - 12px\), transparent 100%\)/);
-    expect(body).not.toMatch(/#[0-9a-f]{3,8}/i);
-    // 渐隐区 12px < 留白 16px：不裁字形
-    expect(body).toMatch(/-webkit-mask-image/);
   });
 });
 
@@ -281,11 +255,6 @@ describe('C · 虚拟学习者卡片随内容增高 + 分页条恒显', () => {
     // 分页条在卡内、卡片之下（卡尾可见）
     expect(card.find('.mk-pagination').exists()).toBe(true);
     w.unmount();
-
-    const src = readSource('VirtualLearners.vue');
-    expect(ruleBody(src, '.vl-card')).toMatch(/flex:\s*1 1 auto/);
-    expect(ruleBody(src, '.vl-card')).toMatch(/max-height:\s*100%/);
-    expect(ruleBody(src, '.vl-cardwrap')).toMatch(/flex:\s*1 1 auto/);
   });
 
   it('0 行时不渲染分页条（空态已说明无数据）', async () => {
@@ -348,10 +317,5 @@ describe('D · 「异常」列头去掉漏斗，排序 caret 在文字右侧', (
     // caret 是按钮内最后一个子节点（文字 → caret，行内顺序）
     expect(btn.element.lastElementChild).toBe(caret.element);
     w.unmount();
-
-    // 源码里不再有列头漏斗开关类，也没有把 caret 绝对定位到左侧的自定义规则
-    const src = readSource('VirtualLearners.vue');
-    expect(src).not.toMatch(/vl-th-filter/);
-    expect(src).not.toMatch(/mk-th__caret[^{}]*\{[^}]*left:/);
   });
 });

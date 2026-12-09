@@ -733,6 +733,101 @@ describe('APIExecutor P1：重试耗尽与截断空输出', () => {
     expect(safeHttpRequestMock.mock.calls[0][1].body.thinking).toBeUndefined()
     expect(safeHttpRequestMock.mock.calls[1][1].body.thinking).toEqual({ type: 'disabled' })
   })
+
+  it('有内容但 finish_reason=length → 判 TRUNCATED_OUTPUT，重试时同样关闭思考', async () => {
+    // 2026-12-09 之前这里当成功返回：下游拿到被 max_tokens 截断的半个 JSON，
+    // 解析失败后再变成一个看不出原因的空回复（真课 a1772ad0 就是这样拖了 5 轮 x 200 秒）。
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-truncated-content',
+        model: 'test-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"reply":"半句话' }, finish_reason: 'length' }]
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-ok',
+        model: 'test-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"reply":"ok"}' }, finish_reason: 'stop' }]
+      }))
+    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+
+    const response = await new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-truncated-content' }
+    )
+
+    expect(response.choices[0].message.content).toBe('{"reply":"ok"}')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    expect(safeHttpRequestMock.mock.calls[1][1].body.thinking).toEqual({ type: 'disabled' })
+  })
+})
+
+describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks()
+    safeHttpRequestMock.mockReset()
+    streamRequestMock.mockReset()
+    agentLogCreate.mockReset().mockResolvedValue({})
+    attemptCreate.mockReset().mockResolvedValue({})
+  })
+
+  function sseContentChunk(content: string): Buffer {
+    return Buffer.from(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
+  }
+
+  it('parseChatResponseBody：length + 有内容 → TRUNCATED_OUTPUT；length + 空 → TRUNCATED_EMPTY_OUTPUT', () => {
+    const executor = new APIExecutor() as any
+    expect(() => executor.parseChatResponseBody(
+      JSON.stringify({ choices: [{ message: { content: '半句' }, finish_reason: 'length' }] }),
+      'https://example.com/v1/chat/completions', 'application/json', 200
+    )).toThrow(expect.objectContaining({ code: 'TRUNCATED_OUTPUT', retryable: true }))
+
+    expect(() => executor.parseChatResponseBody(
+      JSON.stringify({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }),
+      'https://example.com/v1/chat/completions', 'application/json', 200
+    )).toThrow(expect.objectContaining({ code: 'TRUNCATED_EMPTY_OUTPUT' }))
+  })
+
+  it('流式 finish_reason=length 且内容非空 → TRUNCATED_OUTPUT（不再当成功返回）', async () => {
+    streamRequestMock.mockImplementation(async (url: string, options: any) => {
+      options.onHeaders?.(200, { 'content-type': 'text/event-stream' })
+      options.onChunk?.(sseContentChunk('{"reply":"半句话'))
+      options.onChunk?.(Buffer.from(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] })}\n\ndata: [DONE]\n\n`
+      ))
+      return { status: 200, headers: { 'content-type': 'text/event-stream' }, url, totalBytes: 64 }
+    })
+
+    await expect(new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }], stream: true },
+      { traceId: 'trace-stream-truncated', onStreamChunk: () => {} }
+    )).rejects.toMatchObject({ code: 'TRUNCATED_OUTPUT', category: 'protocol', retryable: true })
+  })
+
+  it('超时重试时关闭思考（不在原地再撞一次同样的墙）', async () => {
+    const timeoutError: any = new Error('API request timed out after 120ms (per-attempt cap 5000ms)')
+    timeoutError.code = 'ETIMEDOUT'
+    safeHttpRequestMock
+      .mockRejectedValueOnce(timeoutError)
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-ok',
+        model: 'test-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+
+    const response = await new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-timeout-thinking-off' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    expect(safeHttpRequestMock.mock.calls[0][1].body.thinking).toBeUndefined()
+    expect(safeHttpRequestMock.mock.calls[1][1].body.thinking).toEqual({ type: 'disabled' })
+  })
 })
 
 describe('APIExecutor P2：本地并发闸门', () => {

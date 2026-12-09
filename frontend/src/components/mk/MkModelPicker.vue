@@ -16,12 +16,15 @@
       @click="toggle"
     >
       <span class="mk-mp__value mono" :class="{ 'mk-mp__value--empty': !modelValue }">{{ displayText }}</span>
-      <ChevronDown :size="14" class="mk-mp__chev" aria-hidden="true" />
+      <!-- 有值时可清除：× 顶替 ▾，同一条控件上只留一个入口（2026-12-09 用户「又是下拉又是x，
+           可调强度那是通过 UI 实现的，加这种说明文字，没必要」——前一句说的是这枚双图标，
+           后一句说的是选项行里的「（可调强度）」）。与 AdminFilterSelect 的 showClear 同一处理。 -->
+      <ChevronDown v-if="!showClear" :size="14" class="mk-mp__chev" aria-hidden="true" />
     </button>
     <!-- 清除钮必须与主按钮平级：嵌在 button 里是非法交互元素；而外层 <label> 会把整块点击
          转给第一个可标注的子控件——放进来那次，点选择器等于点了清除。 -->
     <button
-      v-if="modelValue && !disabled"
+      v-if="showClear"
       type="button"
       class="mk-mp__clear"
       aria-label="清除"
@@ -68,12 +71,14 @@
             <span class="mk-mp__meta">
               <span class="mk-mp__tags">
                 <!-- 2026-12-05 走查：「思考」与「强度」原先是两枚标签，同一件事被拆成两个能力，
-                     与页面上「支持思考 · 视觉」的口径也对不上。合并成一枚，挡位进 title。 -->
+                     与页面上「支持思考 · 视觉」的口径也对不上。合并成一枚，挡位进 title。
+                     2026-12-09 用户「可调强度那是通过 UI 实现的，加这种说明文字，没必要」：
+                     标签只留能力名，可调强度由下面的挡位选择器自己表达，不再写在标签里。 -->
                 <span
                   v-if="row.opt.thinking"
                   class="mk-badge mk-badge--muted"
                   :title="row.opt.efforts?.length ? `支持思考模式，可调强度：${row.opt.efforts.join(' / ')}` : '支持思考模式'"
-                >{{ row.opt.efforts?.length ? '思考（可调强度）' : '思考' }}</span>
+                >思考</span>
                 <span v-else-if="row.opt.efforts?.length" class="mk-badge mk-badge--muted" :title="`支持推理强度：${row.opt.efforts.join(' / ')}`">强度</span>
                 <span v-if="row.opt.vision" class="mk-badge mk-badge--muted" title="支持图片输入">视觉</span>
               </span>
@@ -142,7 +147,8 @@ const props = withDefaults(
     /** 不可选的模型 ID（主模型、已选备用） */
     exclude?: string[]
     disabled?: boolean
-    /** 紧凑档（32px）：与 `.mk-input` / `.mk-select` 同排时不再高出 8px */
+    /** 紧凑档：取工具条档 --mk-ctrl-h（弹层内自动取表单档 --mk-field-h），
+     *  与 `.mk-input` / `.mk-select` 同排时不再高出一头 */
     compact?: boolean
   }>(),
   {
@@ -210,6 +216,9 @@ const displayText = computed(() => {
   if (props.modelValue) return props.modelValue
   return props.allowInherit ? props.inheritLabel : props.placeholder
 })
+/** 有值且可用 → 右侧只留清除 ×（▾ 让位）：两个同权入口并排会被读成「两个动作」。
+ *  与 AdminFilterSelect 的 showClear 同一判据。 */
+const showClear = computed(() => !!props.modelValue && !props.disabled)
 /** 关闭态只显示模型 ID（长 ID 在窄列里会被显示名挤成省略号）；显示名进 title 与候选行 */
 const controlTitle = computed(() => {
   if (!props.modelValue) return displayText.value
@@ -365,7 +374,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
+  /* 表单档（2026-12-09）：此前写死 40——同排的 .mk-input / .mk-field__input 是
+     --mk-field-h（38 / 2560 档 46 / 4K 档 52），基准差 2px，到 4K 差出 12px。
+     高度与输入框同源，档位抬升时一起抬。 */
+  min-height: var(--mk-field-h);
   padding: 9px 38px 9px 11px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -382,15 +394,23 @@ onBeforeUnmount(() => {
    焦点环交给真正的输入焦点（内层搜索框）。 */
 .mk-mp--open .mk-mp__control { border-color: var(--mk-blue); box-shadow: none; }
 .mk-mp__control:disabled { opacity: 0.55; cursor: not-allowed; }
-/* 紧凑档：与 32px 的 .mk-input / .mk-select 并排（批量套用行、设置表单） */
-.mk-mp--compact .mk-mp__control { min-height: 32px; padding: 6px 32px 6px 9px; font-size: var(--mk-fs-micro); }
-.mk-mp--compact .mk-mp__clear { right: 22px; font-size: var(--mk-fs-micro); }
+/* 紧凑档：工具条里与 .mk-pill / .mk-filter__input 并排（批量套用行、设置表单）。
+   高度取令牌（2026-12-09 用户「输入框搜索框大小都不一样」）：此前写死 32，
+   2560 档工具条抬到 40 时它还停在 32，同一行里比邻居矮 8px。 */
+.mk-mp--compact .mk-mp__control { min-height: var(--mk-ctrl-h); padding: 6px 32px 6px 9px; font-size: var(--mk-fs-micro); }
+/* 弹层内的表单行一律表单档——与 mk-select.css 的 `.mk-modal__panel .mk-select` 同判例：
+   弹层里选模型这类控件旁边就是 .mk-input（--mk-field-h），紧凑档是工具条语汇，
+   放进表单行会矮一头。 */
+.mk-modal__panel .mk-mp--compact .mk-mp__control { min-height: var(--mk-field-h); }
+.mk-mp--compact .mk-mp__clear { right: 32px; font-size: var(--mk-fs-micro); }
 .mk-mp__value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-mp__value--empty { color: var(--mk-faint); font-family: inherit; }
+/* × 落在 ▾ 原来的槽位上（控件 padding-right 38；紧凑档 32）：两者互斥显示，
+   位置一致才不会在「选了/没选」之间跳一下。 */
 .mk-mp__clear {
   position: absolute;
   top: 50%;
-  right: 24px;
+  right: 38px;
   transform: translateY(-50%);
   padding: 0 2px;
   border: 0;

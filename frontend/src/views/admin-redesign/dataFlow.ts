@@ -13,6 +13,8 @@
  */
 /* ================= 常量 ================= */
 
+import { auxProductNote } from './orchestratorCopy'
+
 /**
  * 阶段详情（后端 /admin/field-routings/stages/:stage 的响应形状）。
  *
@@ -63,10 +65,12 @@ export const STAGE_LABELS: Record<string, string> = {
 /** 数据族（fieldId 首段）→ 身份色；未收录的按稳定哈希落入调色板 */
 const FAMILY_COLORS: Record<string, string> = {
   understanding: '#2f6ae0',     // 目标理解 · 蓝
+  clarification: '#4f46e5',     // 澄清契约 · 靛蓝（唯一真相源，独立成族）
   confirmedProposal: '#0ea5e9', // 确认提案 · 天蓝
   confidenceScores: '#0891b2',  // 置信 · 青
   structuredData: '#2563eb',
   core: '#64748b',              // 会话核心 · 灰
+  state: '#64748b',             // 回合状态 · 灰（平台状态机，非模型产出）
   normalizedInput: '#8b5cf6',   // 标准化输入 · 紫
   cognitiveCore: '#0d9488',     // 认知核心 · 青绿
   milestones: '#059669',        // 里程碑 · 绿
@@ -151,6 +155,8 @@ export interface FlowChipGroup {
   hasAccumulate: boolean
   /** 组内是否含内部字段（组头标「内」） */
   hasInternal: boolean
+  /** 组内是否有后端派生字段（组头标「派生」）。2026-12-09：与模型真实产出区分开 */
+  hasDerived: boolean
 }
 
 /** 按数据族分组；组序按字段数降序（大族先读），同数按族名稳定排序。 */
@@ -167,6 +173,7 @@ export function groupChips(chips: FlowChip[]): FlowChipGroup[] {
         hasHandoff: false,
         hasAccumulate: false,
         hasInternal: false,
+        hasDerived: false,
       }
       map.set(c.family, g)
     }
@@ -175,6 +182,7 @@ export function groupChips(chips: FlowChip[]): FlowChipGroup[] {
     if (c.handoffTargets.length) g.hasHandoff = true
     if (c.accumulate) g.hasAccumulate = true
     if (c.internal) g.hasInternal = true
+    if (c.role === 'derived-presentation') g.hasDerived = true
   }
   return [...map.values()].sort((a, b) => (b.count - a.count) || a.family.localeCompare(b.family))
 }
@@ -208,16 +216,26 @@ export interface FlowChip {
 export interface FlowStep {
   index: number              // 展示顺序（1 起；sidecar 不占主序号，index=0）
   agentId: string
-  kind: 'skill' | 'service' | 'bridge-entry' | 'cross-agent' | 'orphan'
+  kind: 'skill' | 'service' | 'bridge-entry' | 'cross-agent' | 'orphan' | 'aux'
   /** 服务侧/异步旁路：契约里有、但不在 agent defSteps 内的 skill（如 path-reviewer / path-kc-mapping）。
    *  它们有字段路由、但不是主链步骤，不参与主步骤编号。 */
   sidecar?: boolean
-  name: string               // 显示名（resolved 优先）
+  name: string               // 显示名（编排定义 displayName 优先，其次 resolved，最后 agentId）
   role?: string
   loopOver?: string
   condition?: string
+  /** 业务相位（编排定义 phase）：build 装配 / open 开场 / loop 回合循环 / close 收尾。
+   *  缺省 = 该编排没有声明相位，画布不分组（01/02 这种线性阶段保持原样）。 */
+  phase?: string
+  /** 这一步产出的运行时对象（非字段路由）：代码服务 / aux 的产物不进 routing 表，
+   *  但 definition.variableGraph 里已声明，这里透出来避免「0 产出」被读成「什么都没做」。 */
+  internalVars?: string[]
   /** 代码服务的人话说明（后端编排定义里的 summary）；Skill 步骤没有 */
   summary?: string
+  /** aux 型 skill 的产物去向说明（2026-12-09）：这类 skill 在 skills.yaml 登记为 kind: aux，
+   *  按既有设计「不进字段路由」，所以图上 0 输入 0 产出是**如实**的——
+   *  但字面「0 产出」会被读成「它什么都没做」。用一句话说明产物实际去了哪。 */
+  auxNote?: string
   unresolved: boolean
   inputs: FlowChip[]         // 流入本步骤的字段（routing.handoff ∋ agentId）
   outputs: FlowChip[]        // 本步骤产出的字段（routing.agentId = agentId / bridge 归属）
@@ -257,10 +275,21 @@ export interface StageFlow {
 export interface DefStepLike {
   step?: number
   agentId?: string
+  /** 编排定义里的步骤类型（service / skill / agent）：跨阶段引用与服务的判定要用 */
+  kind?: string
   role?: string
   loopOver?: string
   condition?: string
   summary?: string
+  /** 业务相位（编排定义显式声明）：build 装配 / open 开场 / loop 回合循环 / close 收尾。
+   *  这是「这一步什么时候会跑」的唯一声明，画布据此分组；没声明的阶段不画相位带。 */
+  phase?: string
+  /** 覆盖显示名。代码服务在 Agent 名册里查不到，resolved.displayName 会退回机器 id
+   *  （`AITeachingCoordinator.submitCheckpoint` 在 300px 卡里会断成 submitCh/eckpoint），
+   *  由编排定义在这里给中文业务名，机器 id 留在卡头下方等宽小字里备查。 */
+  displayName?: string
+  /** 指向本编排 `variableGraph` 的键：这一步产出的**运行时对象**（非路由字段，代码直接消费） */
+  variableNode?: string
   resolved?: { displayName?: string; kind?: string; unresolved?: boolean }
 }
 
@@ -306,6 +335,9 @@ export function buildStageFlow(
   detailsById: Record<string, StageDetailLike | null>,
   defSteps: DefStepLike[],
   stageNames: Record<string, string>,
+  /** 编排定义里的 variableGraph（`{ 节点键: [运行时对象] }`）：代码服务/aux 的产物不进
+   *  字段路由，只在这里声明。steps[].variableNode 指向它的键。 */
+  variableGraph?: Record<string, string[]>,
 ): StageFlow {
   const stageName = stageNames[stageId] || STAGE_LABELS[stageId] || stageId
   const agentId = `${stageId}-agent`
@@ -427,6 +459,13 @@ export function buildStageFlow(
     // 服务侧/异步旁路：有契约、有字段路由，但不在 agent defSteps 内。
     // 这类 skill 不是主链步骤，不能占用主步骤序号（否则编排图会把 reviewer/kc-mapping 画成第 3/4 步）。
     const isSidecar = isSkill && !isBridge && !defAgentSet.has(a)
+    /* aux 型 skill（2026-12-09）：在 agent defSteps 里出现，但**不在本阶段 contracts**
+       （因此没有 fields/routings 声明）。skills.yaml 把这类登记为 kind: aux，
+       既有设计明确「aux 不进字段路由」——所以图上 0 输入 0 产出是如实的，
+       但字面「0 产出」会被读成「它什么都没做」。
+       实测两例：teaching-opening（开场白直接进会话消息）、teaching-exit-ticket
+       （终检题进 sessionArtifacts）。这里把它们与「真孤儿」区分开。 */
+    const isAux = !isSkill && !isBridge && defAgentSet.has(a) && a.startsWith('skill:') && !!def
     // 闸口卡只显示「分发给内部 Skill」的字段；跨阶段行为出口卡内容，不混入
     const outputs = isBridge ? bridgeDistribute : allRoutings.filter((c) => c.agentId === a)
     // 输入：跳过桥接派生（闸口只分发不消费），其它步骤 = 路由指向本步骤的字段
@@ -442,10 +481,18 @@ export function buildStageFlow(
     const isOrphan = isSkill && !outputs.length && !inputs.length
     const kind = isBridge ? 'bridge-entry' as const
       : isOrphan ? 'orphan' as const
-        : isSkill ? 'skill' as const
-          : owner ? 'cross-agent' as const
-            : (def?.resolved?.kind === 'service' ? 'service' as const : 'skill' as const)
-    const name = isBridge ? `${stageName}入口` : resolvedName || a.replace(/^skill:/, '')
+        : isAux ? 'aux' as const
+          : isSkill ? 'skill' as const
+            : owner ? 'cross-agent' as const
+              : (def?.resolved?.kind === 'service' ? 'service' as const : 'skill' as const)
+    const name = isBridge
+      ? `${stageName}入口`
+      : (def?.displayName || resolvedName || a.replace(/^skill:/, ''))
+    // 运行时对象（非字段路由）：编排定义 variableGraph 里按节点键声明，step.variableNode 指过来。
+    // 只有没有字段路由的步骤才渲染（有 routing 的步骤已经有真实产出芯片，再列一遍是复读）。
+    const internalVars = !outputs.length && !inputs.length && def?.variableNode
+      ? (variableGraph?.[def.variableNode] || [])
+      : []
     steps.push({
       index: isSidecar ? 0 : ++mainIndex,
       sidecar: isSidecar || undefined,
@@ -455,7 +502,10 @@ export function buildStageFlow(
       role: def?.role,
       loopOver: def?.loopOver,
       condition: def?.condition,
+      phase: def?.phase,
+      internalVars: internalVars.length ? internalVars : undefined,
       summary: def?.summary,
+      auxNote: isAux ? auxProductNote(a) : undefined,
       // 代码服务不在 Agent 名册是设计如此（健康中心「步骤解析」检查项同样排除 service 步骤），
       // 不参与「未解析」标注；其余步骤查不到定义 = 运行时不可路由，如实标注。
       unresolved: Boolean(def?.resolved?.unresolved) && kind !== 'service',
@@ -490,6 +540,16 @@ export function buildStageFlow(
   // 入口 → 桥接闸口：语义连接（入口字段经闸口整装后分发给内部 skill）
   for (const c of entryUnique.values()) {
     if (bridgeDistribute.length) addEdge(c.id, `${agentId}\0__gate__`, c.fieldId, c.hue, 'entry')
+  }
+  /* 闸口 → 下游 Skill（2026-12-09）：桥接分发行此前是「由入口/步骤槽位表达，不画」，
+     于是画布上闸口与两张 Skill 卡之间一条线都没有——降级成中间态胶囊后，
+     这一段空白读起来就是「链路断了」。分发本身就是这个节点的唯一职责，
+     按目标 Skill 各画一条（同一目标多字段只画一根，族色取首条）。 */
+  for (const c of bridgeDistribute) {
+    for (const t of c.handoffTargets) {
+      if (!stepAgents.has(t)) continue
+      addEdge(`${agentId}\0__gate__`, c.id, c.fieldId, c.hue, 'internal', t)
+    }
   }
 
   /* ----- 汇总 ----- */
@@ -538,6 +598,7 @@ const CONDITION_TEXT: Record<string, string> = {
   'after a lesson/task completes in any chain': '任一链路中课程 / 任务完成后',
   'when learner profile related events arrive': '学习者画像相关事件到达时',
   'when a pending checkpoint is returned': '返回待处理检查点时',
+  'when completion is ready and the end-of-lesson exit ticket has not passed': '课程可结课、且课后出口测验尚未通过时',
   'when control.shouldTriggerPeer = true': '控制信号要求同伴强化时',
   'legacy assisted mode only': '仅旧版 assisted 座舱手动「路径评审」触发（黑盒主链不调用，自动入口已关闭）',
   'external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）': '外部触发：调用 /api/admin/session-audits（仅黑盒 API 会话）',
@@ -546,7 +607,18 @@ export function conditionText(raw: string | null | undefined): string {
   const key = String(raw || '')
   return CONDITION_TEXT[key] || key
 }
-const LOOP_TEXT: Record<string, string> = { 'teaching-turns': '按教学回合' }
+/* 循环对象（`loopOver`，来自 backend/src/coordinators/*.definition.ts）：
+   这些值是重试/轮次语义的机器标识，直接显示会跟「循环 conversation-rounds」一样
+   像是漏翻。全量枚举（2026-12-09 核对 5 处 definition）：conversation-rounds /
+   goal-rounds / teaching-turns / messages / milestones。未收录的照旧显示原文。
+   机器原值仍通过卡头 title 给出，运营要核编排时看得到。 */
+const LOOP_TEXT: Record<string, string> = {
+  'conversation-rounds': '按对话轮次',
+  'goal-rounds': '按目标对话轮次',
+  'teaching-turns': '按教学回合',
+  'messages': '按会话消息',
+  'milestones': '按里程碑',
+}
 export function loopText(raw: string | null | undefined): string {
   const key = String(raw || '')
   return LOOP_TEXT[key] || key
@@ -721,4 +793,42 @@ export function driftFieldIdsOf(items: Array<{ kind?: string; key?: string }>): 
     }
   }
   return [...out].filter(Boolean)
+}
+
+/* ================= 业务相位分行（2026-12-09） =================
+   9 步一字排开约 4100px，适配宽度只能压到 26%——卡题读不出来。
+   按编排定义声明的 `step.phase` 折成若干行后，最宽一行通常只有 1–4 格，
+   同样的视口能放大一倍多；「什么时候跑」也由行的位置直接表达。
+
+   规则（都是显示层口径，不改编排文件）：
+   - 连续同相位合并成一行；
+   - **没有 phase 的步骤并入下一条有相位的行**（末尾则并入上一条），
+     因为闸口胶囊、跨阶段引用这类步骤属于它后面那一段的业务时段；
+   - 整条链都没有 phase → 返回空数组，调用方退回原来的单行扁平布局
+     （01/02 的表现与改造前完全一致）。 */
+export interface PhaseLane<T> {
+  phase: string
+  steps: T[]
+}
+
+export function buildPhaseLanes<T extends { phase?: string }>(steps: T[]): Array<PhaseLane<T>> {
+  const lanes: Array<PhaseLane<T>> = []
+  if (!steps.some((s) => s.phase)) return lanes
+  let pending: T[] = []
+  for (const s of steps) {
+    if (!s.phase) {
+      if (lanes.length) lanes[lanes.length - 1].steps.push(s)
+      else pending.push(s)
+      continue
+    }
+    const last = lanes[lanes.length - 1]
+    if (last && last.phase === s.phase) last.steps.push(s)
+    else {
+      lanes.push({ phase: s.phase, steps: [...pending, s] })
+      pending = []
+    }
+  }
+  // 全是无相位步骤且排在最后：兜回上一条行，不丢卡（不另造一个「无相位」行）
+  if (pending.length && lanes.length) lanes[lanes.length - 1].steps.push(...pending)
+  return lanes
 }

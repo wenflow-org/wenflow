@@ -472,7 +472,12 @@ describe('gated 模式：非学习路径不自动推进', () => {
     expect(mockRunGoalAsync).not.toHaveBeenCalled();
   });
 
-  it('combination 仍走 gated：首次确认只写待确认项，不调 runGoalAsync', async () => {
+  /**
+   * 2026-12-08 语义订正：`combination` 是**正向**出口（照常建路径 + 课堂侧情绪缓冲），
+   * gated 的用途是拦「不建路径」的负向出口。把 combination 也当成待确认项，
+   * 等于让最焦虑的用户多点一次「是否仍要生成路径」——正好与本次修复目的相反。
+   */
+  it('combination 视同 learning_path：gated 下直接推进路径，不写待确认项', async () => {
     mockPlatformSettingFindUnique.mockResolvedValue({ key: 'responseTriageMode', value: 'gated' });
     seedConversation({
       stage: 'proposing',
@@ -495,10 +500,10 @@ describe('gated 模式：非学习路径不自动推进', () => {
       { confirmProposal: true }
     );
 
-    expect(mockRunGoalAsync).not.toHaveBeenCalled();
-    expect(result.internal.core.stage).toBe('proposing');
+    expect(mockRunGoalAsync).toHaveBeenCalled();
     const persisted = JSON.parse(conversationRecord.collectedData);
-    expect(persisted.responseTriagePending).toEqual(expect.objectContaining({ mode: 'combination' }));
+    expect(persisted.responseTriagePending).toBeUndefined();
+    expect(result.internal.core.stage).not.toBe('proposing');
   });
 
   it('combination 再次确认即放行，照常推进路径', async () => {

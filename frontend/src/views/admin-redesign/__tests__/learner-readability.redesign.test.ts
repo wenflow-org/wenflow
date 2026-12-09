@@ -10,7 +10,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import LearnerCenter from '../LearnerCenter.vue';
-import LearnerCenterSource from '../LearnerCenter.vue?raw';
 import { chooseFilter, filterOptions, filterValue } from './filter-controls';
 import { liveLearners } from '../live';
 import { subPage } from '../store';
@@ -368,8 +367,5 @@ describe('LearnerCenter 当前进度格：路径与路径数角标不被裁（P1
     w.unmount();
   });
 
-  it('源码不再给该格加 44px 限高（主行两行截断仍保留）', () => {
-    expect(LearnerCenterSource).not.toContain('max-height: 44px');
-    expect(LearnerCenterSource).toContain('-webkit-line-clamp: 2');
-  });
+
 });

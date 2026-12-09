@@ -40,7 +40,7 @@
               </label>
               <label class="mk-field">
                 <span class="mk-field__label">显示名称</span>
-                <input v-model="form.label" class="mk-field__input" placeholder="默认跟随模型 ID" @input="onLabelInput" />
+                <input v-model="form.label" class="mk-field__input" placeholder="如：DeepSeek V4.1 Flash" title="留空则跟随模型 ID" @input="onLabelInput" />
               </label>
             </div>
           </section>
@@ -115,60 +115,66 @@
             </div>
           </section>
 
-          <section class="med-sec">
-            <!-- 2026-11-11 用户「这种文案不要有」：撤掉整行参数释义；
-                 单位并回字段名（三个 tokens 字段），并发留空即不限由占位符表达。 -->
-            <div class="med-subrow">
-              <h5 class="med-sub">调用限制</h5>
-            </div>
-            <div class="med-two">
-              <label class="mk-field">
-                <span class="mk-field__label">输出上限（tokens）</span>
-                <input v-model.number="form.maxOutputTokens" class="mk-field__input mono" type="number" min="1" placeholder="默认" />
-              </label>
-              <label class="mk-field">
-                <span class="mk-field__label">默认输出（tokens）</span>
-                <input v-model.number="form.defaultMaxTokens" class="mk-field__input mono" type="number" min="1" placeholder="默认" />
-              </label>
-              <label class="mk-field">
-                <span class="mk-field__label">推理预留（tokens）</span>
-                <input v-model.number="form.reasoningReserveTokens" class="mk-field__input mono" type="number" min="1" placeholder="默认" />
-              </label>
-              <label class="mk-field">
-                <span class="mk-field__label">并发上限</span>
-                <input v-model.number="form.maxParallelRequests" class="mk-field__input mono" type="number" min="1" placeholder="不限" />
-              </label>
-            </div>
-          </section>
+          <!-- 限额与价格折起来（2026-12-09 用户「新增一个模型还是比较麻烦」）：
+               新建时 14 个字段、7 个空输入框一屏铺开，而真正必填的只有「模型 ID」——
+               限额留空即沿用上游，价格只有成本分析要用。改成默认收起、摘要句说明留空会怎样；
+               编辑已有模型时默认展开（那多半就是来改参数的）。
+               注意：这与 2026-11-05 撤掉的「高级设置」不是同一件事——那次把**能力开关和
+               它的默认值**折在一起，因果被藏起来；这里折的是与能力无关的数值项。 -->
+          <details class="med-sec med-more" :open="moreOpen" @toggle="onMoreToggle">
+            <summary class="med-more__sum">
+              调用限制与价格
+              <span class="med-more__hint">留空即沿用上游；价格只影响成本分析</span>
+            </summary>
 
-          <!-- 价格不是接入模型的关键路径（2026-10-28 用户「单价不是很重要的东西，
-               可以在二级页面编辑」）：只在成本分析需要时再填。 -->
-          <section class="med-sec">
-            <div class="med-subrow">
-              <!-- 2026-11-30：单位直接并进标题；「只影响成本分析」属于默认态免责小字，删掉。 -->
-              <h5 class="med-sub">价格（USD / 1M tokens）</h5>
+            <div class="med-more__body">
+              <div class="med-subrow">
+                <h5 class="med-sub">调用限制（tokens）</h5>
+              </div>
+              <div class="med-two">
+                <label class="mk-field">
+                  <span class="mk-field__label">输出上限</span>
+                  <input v-model.number="form.maxOutputTokens" class="mk-field__input mono" type="number" min="1" placeholder="沿用上游" />
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">默认输出</span>
+                  <input v-model.number="form.defaultMaxTokens" class="mk-field__input mono" type="number" min="1" placeholder="沿用上游" />
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">推理预留</span>
+                  <input v-model.number="form.reasoningReserveTokens" class="mk-field__input mono" type="number" min="1" placeholder="沿用上游" />
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">并发上限</span>
+                  <input v-model.number="form.maxParallelRequests" class="mk-field__input mono" type="number" min="1" placeholder="不限" />
+                </label>
+              </div>
+
+              <div class="med-subrow med-more__sub2">
+                <h5 class="med-sub">价格（USD / 1M tokens）</h5>
+              </div>
+              <div class="med-price">
+                <label class="mk-field">
+                  <span class="mk-field__label">输入</span>
+                  <input v-model.number="form.inputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">缓存命中</span>
+                  <input v-model.number="form.cachedInputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
+                </label>
+                <label class="mk-field">
+                  <span class="mk-field__label">输出</span>
+                  <input v-model.number="form.outputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
+                </label>
+              </div>
+              <!-- 生效范围（2026-12-05 走查）：改价后到底影响什么，原先一个字都没说。
+                   实情是查询时按当前单价实时换算（agent_call_logs 只存 token，不存金额），
+                   所以改价会重算成本分析里**所有历史窗口**的金额。 -->
+              <p class="med-price__scope">
+                改价会重算「成本分析」里全部历史窗口的金额。
+              </p>
             </div>
-            <div class="med-price">
-              <label class="mk-field">
-                <span class="mk-field__label">输入</span>
-                <input v-model.number="form.inputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
-              </label>
-              <label class="mk-field">
-                <span class="mk-field__label">缓存命中</span>
-                <input v-model.number="form.cachedInputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
-              </label>
-              <label class="mk-field">
-                <span class="mk-field__label">输出</span>
-                <input v-model.number="form.outputPer1M" class="mk-field__input mono" type="number" min="0" step="0.001" />
-              </label>
-            </div>
-            <!-- 生效范围（2026-12-05 走查）：改价后到底影响什么，原先一个字都没说。
-                 实情是查询时按当前单价实时换算（agent_call_logs 只存 token，不存金额），
-                 所以改价会重算成本分析里**所有历史窗口**的金额。 -->
-            <p class="med-price__scope">
-              改完立即生效，并会重算「成本分析」里全部历史窗口的金额——成本是按当前单价实时换算的，不按调用时的价格固化。
-            </p>
-          </section>
+          </details>
         </div>
 
         <div class="mk-modal__foot">
@@ -272,7 +278,7 @@ const THINKING_MODE_OPTIONS: Array<{ value: 'default' | 'enabled' | 'disabled'; 
 const effortSelectOptions = computed(() => effortOptions(
   form.reasoningEfforts,
   // 一条都没填时那唯一一项要自己说明原因：否则「不指定」读起来像还有别的档位没展开
-  form.reasoningEfforts.length ? NOT_SPECIFIED_LABEL : '这台模型没有声明挡位'
+  form.reasoningEfforts.length ? NOT_SPECIFIED_LABEL : '无可用挡位'
 ))
 /** 档位输入草稿（回车或失焦即添加；形态不对就地报错，不写进列表） */
 const effortDraft = ref('')
@@ -282,7 +288,7 @@ function addEffort(): void {
   const token = effortDraft.value.trim().toLowerCase()
   if (!token) return
   if (!REASONING_EFFORT_PATTERN.test(token)) {
-    error.value = '挡位填的是要发给上游的那个词，只能是不带空格的短词。'
+    error.value = '只能填不带空格的短词'
     return
   }
   if (!form.reasoningEfforts.includes(token)) form.reasoningEfforts.push(token)
@@ -327,11 +333,26 @@ watch(
   { flush: 'sync' }
 )
 
+/** 「调用限制与价格」折叠态（2026-12-09）：
+ *  新建时默认收起——必填只有模型 ID 与名称，7 个空数字框摆在首屏只是让人以为都得填；
+ *  编辑已有模型时默认展开（来这儿多半就是改限额或单价）。
+ *  一旦用户自己点过 summary，就不再被 openWith 重置（记录手动意图）。 */
+/** 「调用限制与价格」折叠态（2026-12-09）：
+ *  新建时默认收起——必填只有模型 ID 与名称，7 个空数字框摆在首屏只是让人以为都得填；
+ *  编辑已有模型时默认展开（来这儿多半就是改限额或单价）。
+ *  `open` 用绑定而非默认属性：details 的原生开合要回写到状态，否则每次重渲染
+ *  （如输入触发）都会跳回初始值。toggle 里回写的值与原值相同，再触发一次也无副作用。 */
+const moreOpen = ref(false)
+function onMoreToggle(e: Event): void {
+  const el = e.target as HTMLDetailsElement | null
+  if (el && el.tagName === 'DETAILS') moreOpen.value = el.open
+}
+
 const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
 const canSubmit = computed(() => (isCreate.value ? MODEL_ID_PATTERN.test(form.id.trim()) : true))
 /** 标题：批量队列显示 2/5，让用户知道还有几个要配；编辑态不带队列进度 */
 const title = computed(() => {
-  if (!isCreate.value) return `模型设置 · ${form.id}`
+  if (!isCreate.value) return '模型设置'
   return stepInfo.value ? `添加模型 · ${stepInfo.value.index}/${stepInfo.value.total}` : '添加模型'
 })
 function openWith(target: { providerId: string; model: ModelLike | null; presetId?: string; step?: { index: number; total: number } }): void {
@@ -339,6 +360,7 @@ function openWith(target: { providerId: string; model: ModelLike | null; presetI
   providerId.value = target.providerId
   stepInfo.value = target.model ? null : (target.step ?? null)
   error.value = ''
+  moreOpen.value = !!target.model
   const m = target.model
   const preset = target.presetId ?? ''
   form.id = m?.id ?? preset
@@ -481,6 +503,30 @@ defineExpose({ openWith, close })
   font-weight: 700;
   letter-spacing: 0.04em;
 }
+
+/* 「调用限制与价格」折叠块（2026-12-09）：与上面两段同样的 18px 分区间距；
+   摘要行本身就是一个可点的分区标题，右侧那句灰字说明留空会怎样。 */
+.med-more { margin-top: 18px; }
+.med-more__sum {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.med-more__sum::-webkit-details-marker { display: none; }
+.med-more__sum::before { content: '▸'; color: var(--mk-faint); font-weight: 400; }
+.med-more[open] > .med-more__sum::before { content: '▾'; }
+.med-more__sum:hover { color: var(--mk-ink); }
+.med-more__sum:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); border-radius: var(--mk-radius-sm); }
+.med-more__hint { color: var(--mk-faint); font-weight: 400; letter-spacing: 0; }
+.med-more__body { display: grid; gap: 4px; margin-top: 12px; }
+.med-more__sub2 { margin-top: 14px; }
 
 /* 能力：两枚紧凑勾选标签（思考 / 视觉），名称与模型表的功能列一致 */
 .med-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

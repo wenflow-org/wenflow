@@ -295,9 +295,32 @@ describe('Admin 主路由解析', () => {
 describe('Admin 鉴权守卫', () => {
   it('无会话访问受保护页 → 重定向 /admin/login 并携带 redirect', async () => {
     setAdminSession(false);
-    await router.push('/admin/overview');
-    expect(router.currentRoute.value.path).toBe('/admin/login');
-    expect(router.currentRoute.value.query.redirect).toBe('/admin/overview');
+    // 2026-12-08：标记缺失时守卫会用 HttpOnly cookie 自举一次，这里显式给出「后端没有会话」
+    const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockRejectedValue({ message: '会话已失效，请重新登录', status: 401 });
+    try {
+      await router.push('/admin/overview');
+      expect(router.currentRoute.value.path).toBe('/admin/login');
+      expect(router.currentRoute.value.query.redirect).toBe('/admin/overview');
+    } finally {
+      getMeSpy.mockRestore();
+      setAdminSession(true);
+    }
+  });
+
+  /* 2026-12-08 外部走查：本地标记丢失（换标签页 / 清站点数据 / sessionStorage 被回收）
+     但 HttpOnly cookie 仍有效时，此前直接被踢回登录页——注释承诺过的 cookie 自举只做在
+     相反的方向（有标记访问登录页）。现在补上这一侧。 */
+  it('标记丢失但 cookie 会话有效 → 自举恢复标记并放行，不弹登录页', async () => {
+    setAdminSession(false);
+    const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockResolvedValue({ status: 200 } as never);
+    try {
+      await router.push('/admin/overview');
+      expect(router.currentRoute.value.path).toBe('/admin/overview');
+      expect(hasAdminSession()).toBe(true);
+    } finally {
+      getMeSpy.mockRestore();
+      setAdminSession(true);
+    }
   });
 
   it('有会话访问受保护页 → 放行', async () => {

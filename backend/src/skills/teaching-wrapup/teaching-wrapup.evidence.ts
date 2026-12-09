@@ -496,6 +496,13 @@ export function requireReasoning(value: unknown): string | null {
  */
 export const WRAPUP_SUMMARY_VERSION = 'v2';
 
+/**
+ * 评估置信度的平台默认权重（2026-12-09 起模型不再输出该字段）。
+ * 与 `prepareSessionScoreCommit` 对 `confidence === undefined` 的默认值同口径；
+ * 低置信度会话的部分池化由此值驱动，零证据分支另有确定式 0.1 覆盖。
+ */
+export const WRAPUP_DEFAULT_EVALUATION_CONFIDENCE = 0.75;
+
 export const WRAPUP_METRIC_METADATA = {
   sessionLss: {
     isDirectMeasurement: false,
@@ -644,14 +651,17 @@ export function extractEvaluation(value: unknown): SessionWrapupEvaluation | nul
   const sessionLss = readEvaluationMetric(record.sessionLss);
   const sessionKtl = readEvaluationMetric(record.sessionKtl);
   const sessionLf = readEvaluationMetric(record.sessionLf);
-  const confidence = requireNumber(record.confidence, 0, 1);
+  // 2026-12-09：confidence 退出模型输出（模型自评恒落在 0.7-0.9，见 ReplanAdvisoryService
+  // 的 41 节实测），缺失时取平台默认权重 0.75——与 prepareSessionScoreCommit 对
+  // `confidence === undefined` 的默认值同口径。零证据会话仍由确定式兜底覆盖为 0.1，
+  // 不依赖这里。
+  const confidence = requireNumber(record.confidence, 0, 1) ?? WRAPUP_DEFAULT_EVALUATION_CONFIDENCE;
   const reasoning = requireReasoning(record.reasoning);
 
   if (
     !sessionLss ||
     !sessionKtl ||
     !sessionLf ||
-    confidence === null ||
     reasoning === null
   ) {
     return null;

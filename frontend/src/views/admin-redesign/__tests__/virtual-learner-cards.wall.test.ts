@@ -72,7 +72,6 @@ vi.mock('../live', async () => {
 });
 
 import VirtualLearnerCards from '../VirtualLearnerCards.vue';
-import Source from '../VirtualLearnerCards.vue?raw';
 import { toast } from '@/utils/toast';
 
 const mountPage = async () => {
@@ -136,7 +135,7 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     const w = await mountPage();
     // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏分段 Tab
     expect(w.findAll('.mk-kpi')).toHaveLength(0);
-    const tabs = w.findAll('.vlc-tabs .mk-seg__item').map((x) => x.text().replace(/\s+/g, ''));
+    const tabs = w.findAll('.vlc-tabs .tab').map((x) => x.text().replace(/\s+/g, ''));
     /* 2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建）。
        2026-12-05 走查 P0：「已派生」从这组互斥单选里拆出，改为独立复选开关
        （否则「自建的已派生卡」两个条件无法同时表达），故这里只剩三档。 */
@@ -150,8 +149,9 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     const wallText = wall.map((c) => c.text()).join('\n')
     expect(wallText).toContain('高一学生小陈')
     expect(wallText).toContain('web')
-    // 视图切换：卡片 / 表格
-    expect(w.findAll('.vlc-viewseg .mk-seg__item').map((x) => x.text())).toEqual(['卡片', '表格']);
+    // 视图切换：页面级下划线页签（卡片 / 表格），不再在卡头里套灰槽分段控件
+    expect(w.findAll('.mk-subtab').map((x) => x.text())).toEqual(['卡片', '表格']);
+    expect(w.find('.vlc-viewseg').exists()).toBe(false);
   });
 
   it('派生实例不进卡墙（卡库＝身份池），只剩身份卡', async () => {
@@ -342,14 +342,9 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
   });
 
   /* 2026-10-27 用户「高度不一样，内部的信息密度也不高」：
-     卡脚钉底（同一行按钮同基线）+ 只印有区分度的信息（builtin 占位卡号 / 全同难度不上卡面）。 */
-  it('卡脚钉底：卡体是纵向 flex，按钮靠 margin-top:auto 落到卡底同一基线', () => {
-    const cardRule = Source.slice(Source.indexOf('.vlc-card {'), Source.indexOf('}', Source.indexOf('.vlc-card {')))
-    expect(cardRule).toContain('display: flex')
-    expect(cardRule).toContain('flex-direction: column')
-    const footRule = Source.slice(Source.indexOf('.vlc-card__foot {'), Source.indexOf('}', Source.indexOf('.vlc-card__foot {')))
-    expect(footRule).toContain('margin-top: auto')
-  });
+     卡脚钉底（同一行按钮同基线）+ 只印有区分度的信息（builtin 占位卡号 / 全同难度不上卡面）。
+     2026-12-09：原先另有一条读 `.vue` 源码正则断言「卡体是纵向 flex、按钮 margin-top:auto」的
+     用例，已随源码扫描型守卫一并移除——它锁的是写法而非渲染结果。 */
 
   it('「builtin」占位卡号不上卡面（预置卡统一值，不区分任何两张卡）', async () => {
     cardsIndexMock.mockImplementation(async () => ({
@@ -669,45 +664,6 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
   });
 });
 
-/**
- * 2026-11-10 用户走查：「派生那个 pill 在卡片上的高度都不一致」。
- * 根因是卡头 align-items:center——标题折成两行时，「已派生 N」徽章与勾选框跟着沉到两行中线
- * （57px 卡头里比单行卡低 ≈12px），同一排卡扫过去徽章高低错落。
- * 改 flex-start 后两者都钉在标题首行（行高 24.75 vs 徽章 23.34，首行内差 <1px）。
- */
-describe('卡头徽章对齐（2026-11-10）', () => {
-  it('卡头顶部对齐：标题折行时徽章/勾选框不再往卡头中线沉', () => {
-    const rule = Source.match(/\.vlc-card__head \{[^}]*\}/)?.[0] ?? '';
-    expect(rule).toContain('align-items: flex-start');
-    expect(rule, 'center 会让两行标题的卡把徽章压到中线').not.toContain('align-items: center');
-  });
-});
 
-/**
- * 2026-11-10 逻辑矛盾检索：批量派生上限与筛选/刷新后的选中清理。
- * 后端 cloneCardsToLearners 的 CLONE_MAX_ITEMS = 20，卡库「全选本页」一页 30 张——
- * 前端不挡就会出现「对话框说创建 30 个、后端 400 一次最多 20 张」。
- */
-describe('批量派生上限与选中清理（2026-11-10）', () => {
-  it('勾选上限 20 张，提示只有一处文案', () => {
-    expect(Source).toMatch(/const DERIVE_MAX = 20/)
-    expect(Source).toContain('const DERIVE_MAX_NOTE')
-    expect(Source).toMatch(/if \(selected\.value\.length >= DERIVE_MAX\)/)
-    expect(Source).toContain('merged.slice(0, DERIVE_MAX)')
-  })
 
-  it('筛选变化清空选中；数据刷新按存活 id 收敛', () => {
-    /* 2026-12-05：「只看已派生」拆成独立开关后也属于筛选条件，变化时同样要清空选角
-       （否则批量条会继续带着一个已经不在视口里的旧集合）。 */
-    expect(Source).toMatch(/watch\(\[keyword, tier, tab, derivedOnly\], \(\) => \{[\s\S]*?clearPick\(\)/)
-    expect(Source).toMatch(/watch\(cards, \(\) => \{[\s\S]*?const alive = new Set/)
-  })
 
-  it('「身份池已派空」用身份卡底册判断，不吃档位/关键词筛选', () => {
-    expect(Source).toContain('const wallCards = computed(() => cards.value.filter((c) => !isInstanceCard(c)))')
-    // 实例判据与后端 instance-scope 对齐：derivedFrom ∪ origin（旧服务端无 isInstance 才退回 derivedFrom）
-    expect(Source).toContain('c.isInstance ?? !!c.derivedFrom')
-    expect(Source).toContain('v-else-if="!wallCards.length && summary?.derived"')
-    expect(Source).not.toContain('v-else-if="!filtered.length && !keyword.trim() && summary?.derived"')
-  })
-})

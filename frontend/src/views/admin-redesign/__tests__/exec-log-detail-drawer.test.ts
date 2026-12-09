@@ -133,7 +133,7 @@ describe('执行日志详情抽屉', () => {
     w.unmount()
   })
 
-  it('对齐审计抽屉模板：状态徽标 + 事实条 + 固定底栏', () => {
+  it('对齐审计抽屉模板：状态徽标 + 事实条 + 无底栏', () => {
     const w = mount(ExecLogDetailDrawer, { props: { log, detail, prompt } })
     expect(w.find('.admin-drawer').exists()).toBe(true)
     const badge = w.find('.admin-status-badge')
@@ -141,10 +141,10 @@ describe('执行日志详情抽屉', () => {
     expect(badge.find('.admin-status-badge__dot').exists()).toBe(true)
     const facts = w.findAll('.exec-drawer__facts dt').map((n) => n.text())
     expect(facts.slice(0, 5)).toEqual(['模型', '错误码', 'Trace ID', '关联会话', '耗时'])
-    const footer = w.find('.admin-drawer__foot').text()
-    expect(footer).toContain('调用时间线')
-    expect(footer).toContain('复制追踪标识')
-    expect(footer).toContain('关闭')
+    /* 底栏整条撤掉（2026-12-09 抽屉审计）：原先「调用时间线」（页签行里已有同一动作）
+       与「复制追踪标识」（Trace ID 旁的图标已有）在底栏各重复一次；收完之后只剩「关闭」，
+       而页头 ✕ 做的是同一件事，于是这条底栏本身就是空的。 */
+    expect(w.find('.admin-drawer__foot').exists()).toBe(false)
     w.unmount()
   })
 

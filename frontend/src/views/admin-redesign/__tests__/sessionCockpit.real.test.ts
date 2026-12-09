@@ -319,7 +319,9 @@ describe('SessionCockpit 双模式', () => {
     const heroActions = wrapper.find('.mk-hero__actions');
     expect(heroActions.text()).not.toContain('刷新');
     expect(heroActions.text()).not.toContain('←');
-    expect(heroActions.text()).toContain('执行日志 ↗');
+    // 2026-12-09：执行日志撤掉 ↗（同窗口换页不是"新标签页"，箭头是空承诺）
+    expect(heroActions.text()).toContain('执行日志');
+    expect(heroActions.text()).not.toContain('↗');
     expect(heroActions.text()).toContain('课堂记录');
     expect(heroActions.text()).toContain('原始数据');
 
@@ -376,7 +378,7 @@ describe('SessionCockpit 双模式', () => {
     expect(rawView!.textContent).toContain('Python 入门学习路径');
     expect(rawView!.textContent).toContain('函数基础');
     expect(rawView!.textContent).toContain('参数与返回值');
-    [...rawView!.querySelectorAll('button')].find((b) => b.textContent === '关闭')?.click();
+    [...rawView!.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === '关闭')?.click();
     await flushPromises();
 
     // 黑盒/仿真专属区隐藏：无 act() 按钮、无对抗预算、无删除会话、无评审面板

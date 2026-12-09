@@ -89,7 +89,18 @@ watch(
   margin: 0;
   padding: 2px 0 6px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  /* 滚动条（2026-12-09 用户「横向滚动栏不要出现，好丑」）：这里不画任何滚动条。
+     两条原因：① 原先写 scrollbar-width: thin，而 thin 在 Windows Chromium 上仍会渲染
+     一条带上下三角箭头的原生槽（design-system.css 2026-11-05 已为此把全站 thin 改成 none）；
+     ② 更隐蔽的是 Chromium 里 scrollbar-width 一旦非 auto，::-webkit-scrollbar 系列规则
+     全部失效——本项目给 .v2-page * 画的 4px 半透明滑块因此落空，退化成原生粗槽。
+     现在 none + 高度 0 彻底不画；滑动仍可用触控板横滚/Shift+滚轮，且
+     scrollCurrentIntoView 会保证当前阶段始终滚进视口，不依赖滚动条提示「还有更多」。 */
+  scrollbar-width: none;
+}
+.path-strip__list::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 /* 单项宽度（2026-12-05 走查）：原先固定 min 140 / max 240，3~4 个阶段时只占画布左半，

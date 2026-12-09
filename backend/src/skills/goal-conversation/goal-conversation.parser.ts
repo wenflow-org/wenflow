@@ -146,13 +146,29 @@ ${parsedJson.pain_points || parsedJson.understanding?.pain_points ? `你的痛�
  * 「proposing + ≥0.95」在结构上不再可能出现（降级重算与常规归一都走这张表）。
  */
 export const STAGE_CONFIDENCE_BANDS = {
-  understanding: { min: 0.15, max: 0.92 },
-  proposing: { min: 0.75, max: 0.94 },
-  ready: { min: 0.95, max: 0.98 }
+  understanding: { min: 0.15, max: 0.92, mid: 0.5 },
+  proposing: { min: 0.75, max: 0.94, mid: 0.85 },
+  ready: { min: 0.95, max: 0.98, mid: 0.96 }
 } as const;
 
 /** 置信度档位表（只读导出）：服务层降级重算与这里同口径，测试用它做一致性校验。 */
 export const GOAL_STAGE_CONFIDENCE_BANDS = STAGE_CONFIDENCE_BANDS;
+
+/**
+ * 平台派生的回合置信度：取 stage 档位的代表值（`band.mid`，落在档位区间内）。
+ *
+ * 2026-12-09（core v22）起 confidence 不再由模型输出：模型每轮编一个两位小数，
+ * 代码拿到后第一件事就是按 stage 档位把它夹回区间（信息熵归零），同时它还是
+ * 每轮必填的数字字段——漏写就判 missing_required_fields 整轮重试。
+ * 现在档位是唯一来源，模型每轮少填一个必填项。
+ */
+export function deriveStageConfidence(
+  stage: 'understanding' | 'proposing' | 'ready' | 'completed'
+): number {
+  const band = STAGE_CONFIDENCE_BANDS[stage as keyof typeof STAGE_CONFIDENCE_BANDS]
+    || STAGE_CONFIDENCE_BANDS.understanding;
+  return band.mid;
+}
 
 export function normalizeStageAndConfidence(
   stage: 'understanding' | 'proposing' | 'ready' | 'completed',
@@ -543,12 +559,9 @@ export function parseGoalConversationResponse(
     }
   }
 
-  // 直接使用 AI 返回的 confidence；Delta 模式下缺席=不变，回填上一轮置信度
-  let confidence = typeof (parsedJson?.confidence ?? parsedJson?.state?.confidence) === 'number'
-    ? (parsedJson?.confidence ?? parsedJson?.state?.confidence)
-    : (deltaOptions?.deltaMode && typeof stageControlOptions?.previousConfidence === 'number'
-        ? stageControlOptions.previousConfidence
-        : 0.2);
+  // confidence：唯一来源是 stage（2026-12-09 v22 起退出模型输出，见 deriveStageConfidence）。
+  // 模型即使仍回写旧值也不会被采用——同一件事不再有两个真源。
+  let confidence = deriveStageConfidence(stage);
 
   const explicitClear = proposalAction === 'clear';
   if (explicitClear) {
@@ -558,7 +571,8 @@ export function parseGoalConversationResponse(
     if (nextAction === 'propose') nextAction = 'ask';
   }
 
-  const stageControl = normalizeStageAndConfidence(stage, confidence, stageControlOptions);
+  // stage 可能被 explicitClear / 提案门改写，统一在归一前按最终 stage 重算
+  const stageControl = normalizeStageAndConfidence(stage, deriveStageConfidence(stage), stageControlOptions);
   stage = stageControl.stage;
   confidence = stageControl.confidence;
 
@@ -818,7 +832,9 @@ export function buildRetryNotice(prevFailureType: string, prevViolations: string
   lines.push('- 若把 understanding 嵌进 state.understanding，请改为放到顶层（与 state 同级）');
   lines.push('- 若把 nextQuestions 嵌进 state.nextQuestions，请改为放到顶层');
   lines.push('- 不要使用 goalConversation 包装层；quickReplies / understanding / nextQuestions 等字段直接放在顶层');
-  lines.push('- state 必须包含 stage / confidence 两个字段（stage 即阶段权威，不要再填 done），不要把 understanding 塞进 state');
+  // 2026-12-09（core v22）：confidence 已退出模型输出，由平台按 stage 档位派生。
+  // 旧文案要求「必须包含 stage / confidence」，照做会多出一个未声明键，反而再失败一轮。
+  lines.push('- state 只包含 stage 一个字段（understanding / proposing / completed；不要填 done，也不要填 confidence——平台按 stage 派生），不要把 understanding 塞进 state');
   lines.push('- time_dimensions 只填 sessionsLengthMin/sessionLengthMin、sessionsLengthSource、deadlineDate；数值字段必须是 number，sessionsLengthSource 用 explicit/estimated/default，deadlineDate 用 YYYY-MM-DD 或 null');
   lines.push('- 起草时严格按 system prompt 的输出规格，参考但不要照搬输入 payload 的嵌套形态');
   return lines.join('\n');

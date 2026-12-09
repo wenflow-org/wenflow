@@ -62,7 +62,7 @@
       <!-- 2026-11-04：pagination.total 是折叠后的记录数（同一次调用的重复行已去重、同会话多轮归成一条），
            不是原始调用次数，故不写「总调用」；导出与列表同走折叠视图，两处条数一致。 -->
       <div class="stat-card">
-        <span>记录条数（折叠后）</span>
+        <span title="同一次调用的重复行已合并、同一会话的多轮归为一条">记录条数</span>
         <strong>{{ loading ? '—' : pagination.total }}</strong>
       </div>
       <div class="stat-card">
@@ -218,11 +218,11 @@
           <details class="detail-collapse" open>
             <summary>输入 / 输出摘要</summary>
             <div class="io-block">
-              <span class="io-label">输入 (input)</span>
+              <span class="io-label">输入</span>
               <pre class="code-block">{{ formatTextBlock(currentLog.input) }}</pre>
             </div>
             <div class="io-block">
-              <span class="io-label">输出 (output)</span>
+              <span class="io-label">输出</span>
               <pre class="code-block">{{ formatTextBlock(currentLog.output) }}</pre>
             </div>
           </details>
@@ -1396,9 +1396,9 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
     display: block;
   }
 
-  .logs-scroll {
-    scrollbar-width: thin;
-  }
+  /* 2026-12-09 去掉 scrollbar-width: thin：Chromium 里非 auto 会关掉下面这两条
+     `::-webkit-scrollbar` 自绘（8px 常显横滚条因此从未生效，一直是原生槽）。
+     自绘生效不需要任何声明；Firefox 由 v2.css 的 @supports(-moz-appearance) 给 thin。 */
 
   .logs-scroll::-webkit-scrollbar {
     height: 8px;

@@ -23,7 +23,12 @@
             @click="mode = 'raw'"
           >原始 JSON</button>
         </div>
-        <button type="button" class="mk-link payload-block__copy" @click="copy">{{ copyState }}</button>
+        <button
+          type="button"
+          class="mk-link payload-block__copy"
+          :title="mode === 'raw' ? '复制当前视图：原始 JSON' : '复制当前视图：格式化文本'"
+          @click="copy"
+        >{{ copyState }}</button>
       </div>
     </header>
     <pre class="payload-block__body">{{ body || '（空）' }}</pre>
@@ -137,8 +142,11 @@ onBeforeUnmount(() => {
   background: var(--mk-code-bg);
   color: var(--mk-code-fg);
   font: 11px/1.65 var(--mk-mono);
-  max-height: 340px;
-  overflow: auto;
+  /* 载荷区自己不再限高（2026-12-09 抽屉审计）：原先 max-height:340 + overflow:auto，
+     而 Prompt 页签一屏叠 4 块（请求消息 / 模型原文 / 抽取 JSON / 归一化结果），
+     加上抽屉正文自己那层滚动，就成了 5 层套娃——滚轮到底该滚哪一个全靠运气。
+     现在只在**横向**兜底（长行不撑破抽屉），纵向交给抽屉正文单一滚动。 */
+  overflow-x: auto;
   overscroll-behavior: contain;
   white-space: pre-wrap;
   word-break: break-word;

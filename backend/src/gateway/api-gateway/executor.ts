@@ -23,18 +23,48 @@ export { foldSystemMessagesIntoUser, resolveSystemPromptFoldPolicy } from './wir
  * 避免出现「配置宣称 600s、执行器截断 300s」的口径矛盾（见 doc/MODEL_GATEWAY_DESIGN.md §4.5）。
  */
 const MAX_SINGLE_ATTEMPT_TIMEOUT_MS = RETRY_BUDGET_HARD_LIMITS.maxRequestTimeoutMs;
-/** 流式响应的空闲超时：两次数据块间隔超过该值即判定超时（数据流动时重置） */
-const STREAM_IDLE_TIMEOUT_MS = 60_000;
-// 流总时长看门狗（2026-10-03）：ttft 只管首字节、idle 只管无数据间隙，3 t/s 的细水长流
+/**
+ * 流式响应的空闲超时：两次数据块间隔超过该值即判定超时（收到数据就重置）。
+ *
+ * 2026-12-09 由 60s 放宽到 120s。上游并不稳定：近 30 天 1873 次成功调用里 186 次首字 >30s、
+ * 72 次 >60s（推理阶段时不时整段静默）。旧值会把这类「只是慢、没死」的流判成超时，
+ * 白白重试一次；120s 仍能在 2 分钟无数据时认定连接已死。LLM_STREAM_IDLE_TIMEOUT_MS 可调。
+ */
+const STREAM_IDLE_TIMEOUT_MS = Math.min(
+  Number(process.env.LLM_STREAM_IDLE_TIMEOUT_MS || 120_000),
+  MAX_SINGLE_ATTEMPT_TIMEOUT_MS
+);
+// 流总时长看门狗（2026-10-03 引入）：ttft 只管首字节、idle 只管无数据间隙，3 t/s 的细水长流
 // 两者都骗过，单槽位被钉 10 分钟以上（网关实测 12m18s/$0.70）。超限中断 → SafeHttpTimeoutError
-// → 分类为可重试超时 → 既有重试链立即冲跑。默认 5 分钟：健康流 20-80 t/s 下 5 分钟够 6k-24k token
-// 输出（skill 调用极少超过），坏流最多占用 5 分钟即让位。LLM_STREAM_TOTAL_TIMEOUT_MS 可调。
+// → 分类为可重试超时 → 既有重试链立即冲跑。
+//
+// 2026-12-09 由 300s 放宽到 480s：近 30 天 2020 次成功调用里有 3 次 >300s（最长 369.8s），
+// 也就是说旧值会掐掉本来能成的长回复。上游不稳定时「宽容」比「早放」更划算——真正的僵尸流
+// 由 idle（120s 无数据）先拦住，这里只兜「一直有数据但极慢」的那一类；
+// 480s 仍是一条独立的上限（低于单次尝试硬上限 600s），不至于把槽位钉住十几分钟。
+// LLM_STREAM_TOTAL_TIMEOUT_MS 可调。
 const STREAM_TOTAL_TIMEOUT_MS = Math.min(
-  Number(process.env.LLM_STREAM_TOTAL_TIMEOUT_MS || 300_000),
+  Number(process.env.LLM_STREAM_TOTAL_TIMEOUT_MS || 480_000),
   MAX_SINGLE_ATTEMPT_TIMEOUT_MS
 );
 /** 流式响应累计字节上限 */
 const STREAM_MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * 重试时关闭思考的错误码（2026-12-09 定稿的口径：不做任何正文启发式，靠「分层超时 + 重试」兜底）。
+ *
+ * 共同点：上游 200、状态码正常，但这一次的输出不可用——预算没花在正文上。
+ * 重试时关思考是**定向调整**（把预算留给正文），不是翻倍 maxTokens：后者会把一次 186s 的失败
+ * 放大成 2 倍甚至 5 倍（2026-12-08 实证：单节课 5 次 64000 token、共 1075s）。
+ *
+ * - `TRUNCATED_EMPTY_OUTPUT`：finish_reason=length 且正文为空；
+ * - `TRUNCATED_OUTPUT`：finish_reason=length 且正文非空——截断的 JSON/半句话下游都用不了，
+ *   当成功返回只会把「解析失败」的锅甩给业务层，错误码也丢失；
+ * - `ATTEMPT_TIMEOUT`：首字/空闲/总时长任一超时。原地带思考重试最容易再撞一次同样的墙。
+ */
+const RETRY_DISABLE_THINKING_CODES: ReadonlySet<string> = new Set([
+  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'ATTEMPT_TIMEOUT'
+]);
 
 /**
  * 前缀缓存会话亲和键（与 executeRequest 注入的 AI_CACHE_SESSION_HEADER 头一致）。
@@ -297,8 +327,8 @@ export class APIExecutor {
             willRetry = false;
           }
         }
-        if (willRetry && executionError.code === 'TRUNCATED_EMPTY_OUTPUT') {
-          // 语义失败定向重试：空内容 + finish_reason=length 时关闭思考（不翻倍 maxTokens）。
+        if (willRetry && RETRY_DISABLE_THINKING_CODES.has(String(executionError.code || ''))) {
+          // 语义失败定向重试：空内容 / 被截断 / 超时的重试都关思考（不翻倍 maxTokens）。
           // 见 doc/MODEL_GATEWAY_DESIGN.md §4.5。
           currentRequest = { ...currentRequest, thinking: { type: 'disabled' }, reasoning_effort: undefined };
         }
@@ -690,6 +720,19 @@ export class APIExecutor {
               }
             );
           }
+          if (state.finishReason === 'length') {
+            // 200 + 有内容但 finish_reason=length：内容是被 max_tokens 硬截断的半成品。
+            // 2026-12-09 之前这里当成功返回，于是「64000 token 的复读垃圾」一路流到业务层，
+            // 业务层 JSON 解析失败后又变成一个看不出原因的空回复。截断就是截断，判失败并
+            // 带上真实用量，让失败看得见（重试预算/降载由上游策略决定，不在这里原样重发）。
+            throw new GatewayExecutionError(
+              `API stream output truncated at max_tokens (finish_reason=length) from ${requestUrl}: ${state.content.length} chars, completion_tokens=${state.usage?.completion_tokens ?? 'unknown'}. Tail: ${this.truncate(state.content.slice(-240), 240)}`,
+              {
+                category: 'protocol', code: 'TRUNCATED_OUTPUT', statusCode,
+                requestUrl, contentType, retryable: true
+              }
+            );
+          }
           parsedResponse = {
             id: state.id || 'stream',
             model: state.model || String(requestBody.model || route.model),
@@ -840,6 +883,17 @@ export class APIExecutor {
             code: truncated ? 'TRUNCATED_EMPTY_OUTPUT' : 'INVALID_RESPONSE_SCHEMA',
             statusCode, requestUrl, contentType,
             retryable: truncated
+          }
+        );
+      }
+      if (String(firstChoice?.finish_reason || '') === 'length') {
+        // 缓冲路径同款判定（见流式路径注释）：200 + 有内容 + finish_reason=length 是被
+        // max_tokens 硬截断的半成品，当成功返回只会让业务层拿到无法解析的 JSON。
+        throw new GatewayExecutionError(
+          `API returned truncated content (finish_reason=length) from ${requestUrl}: ${content.length} chars. Tail: ${this.truncate(content.slice(-240), 240)}`,
+          {
+            category: 'protocol', code: 'TRUNCATED_OUTPUT', statusCode,
+            requestUrl, contentType, retryable: true
           }
         );
       }

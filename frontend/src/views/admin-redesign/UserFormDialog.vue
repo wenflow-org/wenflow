@@ -60,10 +60,15 @@
           <!-- 登录锁定解除（2026-12-01）：连续输错触发 429 后，运营原先只能等窗口过期。 -->
           <div v-if="user" class="mk-field">
             <span class="mk-field__label">登录状态</span>
-            <button type="button" class="mk-btn" :disabled="unlocking" @click="unlockLogin">
+            <button
+              type="button"
+              class="mk-btn"
+              :disabled="unlocking"
+              title="连续输错触发限时锁定后可立即恢复"
+              @click="unlockLogin"
+            >
               {{ unlocking ? '解除中…' : '解除登录锁定' }}
             </button>
-            <span class="mk-field__hint">连续输错被限时锁定后，可在这里立即恢复。</span>
           </div>
         </div>
         <div class="mk-modal__foot">

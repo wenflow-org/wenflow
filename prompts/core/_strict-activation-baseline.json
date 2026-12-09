@@ -1,0 +1,185 @@
+{
+  "goal-conversation": {
+    "active": true,
+    "blocking": []
+  },
+  "path-kc-mapping": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "path-material-brief": {
+    "active": true,
+    "blocking": []
+  },
+  "path-material-collect": {
+    "active": true,
+    "blocking": []
+  },
+  "path-planning": {
+    "active": false,
+    "blocking": [
+      "object-properties-unavailable:cognitiveCore",
+      "object-properties-unavailable:milestones"
+    ]
+  },
+  "path-reviewer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "path-task-design": {
+    "active": true,
+    "blocking": []
+  },
+  "profile-adaptive-copy": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "profile-concept-consolidate": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "profile-concept-load": {
+    "active": true,
+    "blocking": []
+  },
+  "profile-learning-predict": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "profile-lesson-enrich": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "profile-state-review": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "semantic-freeze-judge": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-actor-audit": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-epistemic-grounding": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-goal-dialogue": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-learn-turn": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-memory-curate": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-path-evaluate": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-persona-designer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-referee": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "simulation-scenario-designer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-classroom-judge": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-exit-ticket": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-observer": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-opening": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-peer-reinforcement": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-replan-attribution": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-retention-probe": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-turn": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  },
+  "teaching-wrapup": {
+    "active": false,
+    "blocking": [
+      "no-structured-declaration"
+    ]
+  }
+}

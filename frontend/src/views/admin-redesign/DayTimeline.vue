@@ -547,17 +547,18 @@ watch(
    本页只给形状（高度 + mk-skeleton-cards 的自适应列） */
 .dt-skel__cell { height: 76px; }
 
-/* 时钟状态行：原型 .statusbar（219-229）= 状态点 + b 标题 + meta + 右侧动作 */
+/* 时钟状态行：原型 .statusbar（219-229）= 状态点 + b 标题 + meta + 右侧动作。
+   2026-12-09 框套框审计：宿主已是 section.mk-card，这条再画描边+圆角+白底就是卡中卡。
+   改成卡内的一条细线状态行（上下各 1px），边界交给宿主。 */
 .dt-status {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 14px;
+  padding: 9px 0;
   min-height: 48px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
+  border-top: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);
 }
 .dt-status__dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
@@ -604,7 +605,10 @@ watch(
 
 /* ===== 日程格：原型 .schgrid/.schcell（544-553）=====
    原型 116px 是「一周仿真日程」的窄格；本页每格承载课量/读数/任务明细，
-   故加宽 minmax 到 240px，其余（gap 10、padding 10/12、gap 4、四态底色）原样。 */
+   故加宽 minmax 到 240px，其余（gap 10、padding 10/12、gap 4、四态底色）原样。
+   2026-12-09 框套框审计：本块长在宿主的 section.mk-card 里，原先每格再画一圈描边 +
+   圆角 + 白底，卡内一整片小卡。现在格子只留 1px 细线框、去圆角与白底——
+   边界仍清晰，但不再复刻一层卡片材质。 */
 /* auto-fill 而非 auto-fit（2026-10-31 四轮评审 R9）：auto-fit 会折叠空轨道，
    折叠空日后仅剩的「第 1 天」单卡被拉满整行 1500px；auto-fill 保持每卡 ~240px 栏宽 */
 .schgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
@@ -614,8 +618,8 @@ watch(
   align-content: start;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
-  background: var(--mk-surface);
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
   /* LY8：网格项默认 min-width:auto 会被内部 nowrap 内容（任务 meta / 读数行）顶开，
      258px 的格宽下 345px 子内容溢出到右邻格。置 0 让子元素按格宽收缩。 */
   min-width: 0;

@@ -105,7 +105,7 @@
                   <strong class="cdd-group__name">{{ g.name }}</strong>
                   <span class="cdd-group__meta">{{ pickedCount(g.profileId) }} / {{ g.tasks.length }} 个故事</span>
                 </div>
-                <p v-if="!g.tasks.length" class="mk-empty--line">这张卡没有故事，无法派生。</p>
+                <p v-if="!g.tasks.length" class="mk-empty--line">这张卡没有故事。</p>
                 <ul v-else class="cdd-tasks">
                   <li v-for="t in g.tasks" :key="t.id" class="cdd-task">
                     <label class="mk-field mk-field--switch cdd-task__pick">
@@ -126,7 +126,7 @@
                 <input
                   v-model="note"
                   class="mk-field__input"
-                  placeholder="可选，用于标记本次实验目的或批次"
+                  placeholder="如：批次 A / 实验目的"
                 />
               </label>
 
@@ -317,7 +317,7 @@ async function load() {
     for (const g of next) map[g.profileId] = g.tasks.map((t) => t.id)
     picked.value = map
   } catch (e) {
-    error.value = errMsg(e) || '故事读取失败'
+    error.value = errMsg(e) || '请检查网络后重试'
   } finally {
     loading.value = false
   }

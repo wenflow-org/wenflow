@@ -157,7 +157,7 @@
                       @click="answerProbe(p, probeAnswers[i], i)"
                     >提交</button>
                   </div>
-                  <p v-if="p.attempts > 0" class="probe__meta">第 {{ p.attempts + 1 }} 次作答，以最新一次为准</p>
+                  <p v-if="p.attempts > 0" class="probe__meta" title="以最新一次作答为准">第 {{ p.attempts + 1 }} 次作答</p>
                 </template>
               </div>
             </template>
@@ -170,7 +170,7 @@
               <span>数据读取失败</span>
             </div>
             <h2 class="action__title">学习路径暂时没读到</h2>
-            <p class="action__desc">这不代表你没有路径。稍后重试即可，已保存的目标与进度不会丢。</p>
+            <p class="action__desc">稍后重试即可，已保存的目标与进度不会丢。</p>
             <div class="action__footer">
               <button type="button" class="btn-primary" @click="loadAll">重试</button>
               <router-link to="/learning-paths" class="link-muted">去学习路径页看看</router-link>
@@ -202,7 +202,10 @@
               <span class="action__from">来自路径「{{ primaryPath?.title }}」</span>
             </div>
             <h2 class="action__title">路径正在生成，稍等一下</h2>
-            <p class="action__desc">生成完成后，这里会直接出现今日行动。</p>
+            <!-- 生成期只有一颗禁用态按钮，用户不知道「等多久 / 要不要守在这」。
+                 删掉原句「生成完成后，这里会直接出现今日行动」（是在讲渲染流程）后，
+                 补一句真实的期望管理——不是机制解说，是「你可以先走」。 -->
+            <p class="action__desc">可以先去别处，生成好再回来。</p>
             <div class="action__footer">
               <span class="btn-primary btn-primary--off" title="路径生成中，暂不可重试">
                 <span class="spinner spinner--sm"></span>
@@ -228,9 +231,10 @@
               </div>
             </div>
             <div class="action__examples">
+              <!-- 2026-12-09 撤掉行尾的 ↗：这颗芯片是站内跳转（去 /goal-conversation 带 seed），
+                   不是新标签页；外链箭头会让人以为要点开别处。 -->
               <router-link v-for="e in examples" :key="e.text" :to="{ path: '/goal-conversation', query: { seed: e.seed } }" class="example">
                 <span>{{ e.text }}</span>
-                <ArrowUpRight :size="13" :stroke-width="2.2" aria-hidden="true" />
               </router-link>
             </div>
             <div class="action__footer">
@@ -369,7 +373,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Box, Medal, Sparkles, ArrowUpRight, BookOpen } from 'lucide-vue-next';
+import { Box, Medal, Sparkles, BookOpen } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
 import { toast } from '@/utils/toast';
@@ -776,8 +780,8 @@ const actionTitle = computed(() => {
   return '今天没有待办任务';
 });
 
-/* 起步预期固定说明确认与渐进生成，不承诺对话或生成耗时。 */
-const guidanceEmptyText = '先聊清目标、起点和可用时间，确认方案后生成路径，课程会随进展逐步准备。';
+/* 起步预期固定说明：聊清目标后确认方案并生成路径。 */
+const guidanceEmptyText = '先聊清目标、起点和可用时间，确认方案后生成路径。';
 
 /* skill 今日行动（todayActions 语义跳转解析） */
 interface SkillAction { label: string; to: string; primary: boolean }
@@ -1380,7 +1384,7 @@ onMounted(() => {
 .action__title { margin: 0; font-size: calc(19px * var(--mk-fs-scale)); line-height: 1.35; letter-spacing: -0.01em; }
 /* 描述性正文（任务单 §4）：常规字重 400 + 行高 1.5，不靠加粗表达层级；
    标题与关键数值才用 semibold/bold */
-.action__desc { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 400; line-height: 1.5; color: var(--muted); max-width: 56ch; }
+.action__desc { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); font-weight: 400; line-height: 1.5; color: var(--muted); max-width: 56em; }
 /* 今日行动的说明可能很长（用户自己的任务描述），封顶截断：
    只在这一处夹，状态类文案（生成中/失败/空态）不夹，别把「你也可以先去别的页面看看」切掉。
    2026-11-04：两行封顶会在列举中途（如「…现价 / 昨收 / 涨跌幅）：1) 现价 10.50」）被 clip
@@ -1497,7 +1501,7 @@ onMounted(() => {
    ② 高度 32 → 36：check-mobile-spec 的 lt36 预算恒为 0，芯片类走本文件登记的
       「紧凑芯片 36-40」档（v2.css 的移动端 44px 兜底只覆盖 .btn-primary/.btn-ghost，
       明确不含芯片），32px 在新手态手机上会当场越阈。
-   行尾补一个 ↗：说明「点了会带着这句话去开始规划」。 */
+   2026-12-09：行尾那颗 ↗ 撤了——芯片是站内跳转，不是外链。 */
 .example {
   display: inline-flex; align-items: center; gap: 6px;
   height: 36px; padding: 0 12px; border-radius: var(--mk-radius-md);

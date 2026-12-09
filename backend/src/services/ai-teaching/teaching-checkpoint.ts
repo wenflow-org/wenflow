@@ -7,6 +7,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { shouldRunAnchorProbe, partitionDelayedAnchorCandidates, selectAnchorCandidates, evaluateAnchorProbeOutcome } from '../learner/anchor-probe';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 import {
   ANCHOR_RESULT_LOOKBACK,
   summarizeAnchorEvidence,
@@ -690,11 +691,25 @@ const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
   '只输出一个 JSON 对象：{"passed": true或false, "reason": "一句话依据（≤60字，点出覆盖/缺失或错误结论）"}',
 ].join('\n');
 
+/**
+ * 判分器的输出预算（2026-12-09 实测校准，别再按「一句话 JSON 用不了多少」估）。
+ *
+ * 判分要的正文确实只有几十字，但**思考预算和正文共用一个 max_tokens**：
+ * - 换到 muse-ember-1.1 后实测：mt=400 时 completion_tokens 打满 400、其中 reasoning 398，
+ *   正文为空（finish_reason=length）→ 网关判 TRUNCATED_EMPTY_OUTPUT，四次重试全空，
+ *   该回合判分缺席、退化成 model-reference 弱证据；
+ * - 同一请求 mt=800 时 reasoning 609 + 正文 79，判分正常。
+ *
+ * 这与 `src/scripts/eval-field-direction.ts` 里「300 token 被 reasoning 吃光」是同一个坑，
+ * 那边也是把预算抬到 1200。这里对齐。预算是上限不是开销：不思考的模型仍只花几十 token。
+ */
+const RUBRIC_JUDGE_MAX_TOKENS = 1200;
+
 function defaultRubricJudgeCall(messages: ChatMessage[]): Promise<string> {
   // 业务代码直连 APIGateway 的第二个登记点（scripts/check-llm-call-boundary.ts ALLOWED_DIRECT_CALLERS）。
   // userId/traceId/sessionId 由 APIGateway.execute 从 getRequestContext() 继承，不丢追溯。
   return getAPIGateway().execute(
-    { messages, temperature: 0, max_tokens: 400 },
+    { messages, temperature: 0, max_tokens: RUBRIC_JUDGE_MAX_TOKENS },
     { skillId: 'teaching-turn', agentId: 'skill:teaching-turn' },
     { requestPath: 'ai-teaching/checkpoint-answer-judge' },
   ).then((response) => response?.choices?.[0]?.message?.content || '');
@@ -781,6 +796,14 @@ export async function judgeShortAnswerByRubricModel(
     // ② 把它当成给学生看的文案整句转述。裁判要说的只有一件事：学生差在哪半步。
     // 判定结果由 passed 承载，不必在 detail 里再声明一遍「通过/未通过」。
     const detail = reason || (parsed.passed ? '答到了题干所问' : '没答到题干所问');
+    // 2026-12-09：补遥测（门控目录登记了 checkpoint-short-answer-decision，此前 0 个发射点，
+    // 健康面永远 idle）。这条是简答的**唯一裁决通道**，它的失败率/延迟是最该被看见的一组数。
+    recordGateTelemetry(gateVerdict({
+      gate: 'checkpoint-short-answer-decision',
+      action: parsed.passed ? 'pass' : 'drop',
+      confidence: 1,
+      reason: parsed.passed ? 'rubric-pass' : 'rubric-drop',
+    }), { log: 'anomaly' });
     return {
       judgedBy: 'model-rubric',
       passed: parsed.passed,

@@ -30,6 +30,7 @@
 import {
   loadSkillsBookRaw,
   getActiveSkillIds,
+  getSkillAliasMap,
   type SkillsBook,
   type SkillEntry,
 } from './skill-registry/skills-file';
@@ -92,6 +93,8 @@ export interface W1Check {
   zombieSkillActive: string[];
   /** 退役名单内的幽灵位：DB 历史行按「不动历史数据」口径保留，单列供审计但不算异常 */
   retiredExempt: string[];
+  /** 旧名延续：DB 行用的是 ctx.skills.yaml 里已声明的 alias（改名遗留），单列审计不算异常 */
+  aliasExempt: string[];
   items: ReadinessWarningItem[];
 }
 
@@ -104,6 +107,8 @@ export interface W2Check {
   zombieRegistration: string[];
   /** 退役名单内的幽灵注册行（同上口径：保留历史数据，不计异常） */
   retiredExempt: string[];
+  /** 旧名延续：注册行名是已声明 alias（改名遗留），单列审计不算异常 */
+  aliasExempt: string[];
   items: ReadinessWarningItem[];
 }
 
@@ -170,6 +175,7 @@ function registrationPointOf(entry: SkillEntry): string {
 
 export function analyzeW1(book: SkillsBook, activeRows: CoreHashParityActiveRow[]): W1Check {
   const activeIds = getActiveSkillIds(book);
+  const aliasMap = getSkillAliasMap(book);
   const activePromptIds = new Set(activeRows.map((row) => row.agentId));
 
   const missingActive = book.skills
@@ -187,7 +193,17 @@ export function analyzeW1(book: SkillsBook, activeRows: CoreHashParityActiveRow[
     .sort();
   // 退役名单内的幽灵位：DB 历史行按既定口径保留，单列审计、不计异常
   const retiredExempt = zombieActiveAll.filter((skillId) => isRetiredSkill(skillId));
-  const zombieActive = zombieActiveAll.filter((skillId) => !isRetiredSkill(skillId));
+  // 旧名延续（2026-12-09）：改名后 DB ACTIVE 行仍是旧 agentId，能通过 alias 映射到**仍活跃**的
+  // skill 才说明"能力还在、只是名字换了"，不是残留。归入 aliasExempt：可审计、不算异常。
+  // 注意 alias 目标本身可能已退役（learner-progress-report → profile-progress-report），
+  // 那种情况仍按残留处理——否则退役能力的旧名会被 alias 洗白。
+  const isActiveAlias = (skillId: string): boolean => {
+    const canonical = aliasMap.get(skillId);
+    return canonical !== undefined && activeIds.has(canonical);
+  };
+  const restAfterRetired = zombieActiveAll.filter((skillId) => !isRetiredSkill(skillId));
+  const aliasExempt = restAfterRetired.filter(isActiveAlias);
+  const zombieActive = restAfterRetired.filter((skillId) => !isActiveAlias(skillId));
 
   const zombieSkillActive = book.skills
     .filter((entry) => (ZOMBIE_SKILL_IDS as readonly string[]).includes(entry.skillId) && activePromptIds.has(`skill:${entry.skillId}`))
@@ -219,12 +235,14 @@ export function analyzeW1(book: SkillsBook, activeRows: CoreHashParityActiveRow[
     zombieActive,
     zombieSkillActive,
     retiredExempt,
+    aliasExempt,
     items,
   };
 }
 
 export function analyzeW2(book: SkillsBook, registrations: Array<{ name: string }>): W2Check {
   const activeIds = getActiveSkillIds(book);
+  const aliasMap = getSkillAliasMap(book);
   const registeredNames = new Set(registrations.map((row) => row.name.trim()).filter(Boolean));
 
   const missingRegistration = book.skills
@@ -241,7 +259,14 @@ export function analyzeW2(book: SkillsBook, registrations: Array<{ name: string 
   const zombieRegistrationAll = [...registeredNames].filter((name) => !activeIds.has(name)).sort();
   // 同 W1：退役名单内的注册行按「不动历史数据」保留，单列审计、不计异常
   const retiredExempt = zombieRegistrationAll.filter((name) => isRetiredSkill(name));
-  const zombieRegistration = zombieRegistrationAll.filter((name) => !isRetiredSkill(name));
+  // 旧名延续（2026-12-09）：与 W1 同一判据——alias 目标必须仍活跃，否则退役旧名会被洗白
+  const isActiveAlias = (name: string): boolean => {
+    const canonical = aliasMap.get(name);
+    return canonical !== undefined && activeIds.has(canonical);
+  };
+  const restAfterRetired = zombieRegistrationAll.filter((name) => !isRetiredSkill(name));
+  const aliasExempt = restAfterRetired.filter(isActiveAlias);
+  const zombieRegistration = restAfterRetired.filter((name) => !isActiveAlias(name));
 
   const items: ReadinessWarningItem[] = [
     ...missingRegistration.map((skillId) => ({
@@ -264,6 +289,7 @@ export function analyzeW2(book: SkillsBook, registrations: Array<{ name: string 
     missingRegistration,
     zombieRegistration,
     retiredExempt,
+    aliasExempt,
     items,
   };
 }

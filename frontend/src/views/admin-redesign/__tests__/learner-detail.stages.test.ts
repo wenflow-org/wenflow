@@ -2298,6 +2298,61 @@ describe('LearnerDetail 多路径作用域：概念与叙述按路径收窄', ()
       routeQuery.tab = 'sessions';
     }
   });
+
+  /* 2026-12-09 走查（截图反馈「展开其余 4 条，点了还是这个」）：
+     summary 恒读「展开其余 N 条」不随开合变化，展开段另起 <ol> 又从 1 编号，
+     读起来像「点了没反应 / 同样四条又来一遍」。契约：开合两态各有文案，展开段序号接续。 */
+  it('叙述清单折叠：summary 有「展开 / 收起」两态，展开段从第 4 条接续编号', async () => {
+    const detailMock = vi.mocked(liveGetLearnerDetail);
+    const origDetail = detailMock.getMockImplementation();
+    setActivePinia(createPinia());
+    routeQuery.tab = 'profile';
+    listSessions.mockReset().mockResolvedValue({ data: { data: { items: [] } } });
+    listPaths.mockReset().mockResolvedValue({
+      data: { data: { paths: [{ id: 'lp1', title: '化学路径', status: 'active', updatedAt: new Date().toISOString() }] } },
+    });
+    const history = {
+      totalSessions: 2,
+      totalMessages: 28,
+      avgSessionDuration: 3,
+      topicsExplored: ['原电池', '电解池', '电极电势', '盐桥', '金属腐蚀'],
+      conceptsStruggled: ['电极角色', '电子流向', '负极钝化', '内电路载流子'],
+    };
+    detailMock.mockResolvedValue(scopedDetail({
+      profile: {
+        narrativeInsights: { goalNarrative: '看懂电化学', motivationNarrative: '带高三化学' },
+        history,
+        narrativeSource: { goalTitle: '电化学路径', completedAt: '2026-12-08T10:00:00.000Z' },
+      },
+      pathContext: {
+        pathId: 'lp1',
+        narrative: { narrativeInsights: { goalNarrative: '看懂电化学' } },
+        history,
+      },
+    }) as never);
+    try {
+      const w = await mountLd([]);
+      const details = w.findAll('.ld-insights__more');
+      expect(details.length).toBe(2); // 两个清单节都超 3 条
+      const first = details[0];
+      // 收起态文案（可见）
+      expect(first.find('.ld-more-closed').text()).toBe('展开其余 2 条');
+      // 展开态文案存在且为「收起」（CSS 按 [open] 二选一显示）
+      expect(first.find('.ld-more-open').text()).toBe('收起');
+      // 展开段接续第 4 条起编号，不再从 1 重排
+      const more = first.find('ol.ld-insights__list');
+      expect(more.attributes('start')).toBe('4');
+      expect(more.findAll('li').length).toBe(2);
+      // 第二组（挣扎过概念 4 条）同理：剩 1 条，展开段从第 4 条起
+      const second = details[1];
+      expect(second.find('.ld-more-closed').text()).toBe('展开其余 1 条');
+      expect(second.find('ol.ld-insights__list').attributes('start')).toBe('4');
+      w.unmount();
+    } finally {
+      if (origDetail) detailMock.mockImplementation(origDetail);
+      routeQuery.tab = 'sessions';
+    }
+  });
 });
 
 describe('LearnerDetail 多路径作用域：记忆表按路径概念收窄', () => {

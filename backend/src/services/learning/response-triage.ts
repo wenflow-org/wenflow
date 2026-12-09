@@ -337,12 +337,23 @@ export function triageGoalResponse(input: ResponseTriageInput | null | undefined
         reasons: [...reasons, 'stopping.scope=instance × kind=do × 无基线证据（一次性操作，不排课）'],
       };
     }
+    // 情绪压力不改变「要不要建路径」，只改变「建路径时要不要同时缓冲」。
+    // 2026-12-08：契约路径此前从不到达 applySupportNeed（第 320 行 route==='support' 提前 return，
+    // 而 deriveGoalRoute 又把任何非 none 都判成 support），于是 `learning_path + emotional → combination`
+    // 这条早已写好的出口在契约链上一次都没执行过。这里补上：有学习目标 → 照常建路径，
+    // 情绪负载以 combination 表达。注意 combination 目前只等于「不阻断」——路径闸门照样放行，
+    // 但没有任何课堂侧注入；真正接住情绪的是 TurnMove=rescue，它现在仍是 shadow（见 turn-move.ts）。
+    const emotionalLoad = contract.blockingNeed === 'emotional';
     return {
-      mode: 'learning_path',
+      mode: emotionalLoad ? 'combination' : 'learning_path',
       confidence: contract.stopping.statement ? 'medium' : 'low',
-      reasons: [...reasons, contract.stopping.statement
-        ? `stopping.kind=${contract.stopping.kind} / scope=${contract.stopping.scope}`
-        : '契约尚无 stopping.statement，路径可生成但需补停机条件'],
+      reasons: [
+        ...reasons,
+        contract.stopping.statement
+          ? `stopping.kind=${contract.stopping.kind} / scope=${contract.stopping.scope}`
+          : '契约尚无 stopping.statement，路径可生成但需补停机条件',
+        ...(emotionalLoad ? ['blockingNeed=emotional → 学习路径 + 课堂情绪缓冲（不阻断）'] : []),
+      ],
     };
   }
   const realProblem = pickString(understanding, ['realProblem', 'real_problem']);

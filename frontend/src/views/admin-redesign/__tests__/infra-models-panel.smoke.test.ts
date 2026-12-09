@@ -8,7 +8,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import InfraModelsPanel from '../InfraModelsPanel.vue'
-import InfraModelsPanelSource from '../InfraModelsPanel.vue?raw'
 
 const { getMock, testMock, updateMock, pullMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -155,8 +154,9 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     expect(list[0].text()).toContain('Embedding')
     expect(list[1].text()).toContain('Reranker')
     expect(list[2].text()).toContain('Decision')
-    // 「按需」是用法，留在用途句；卡头只挂健康度（2026-12-08 外部走查 V-2）
-    expect(list[2].find('.mpp-eng__purpose').text()).toContain('按需启用')
+    // 「按需」是用法不是健康度：卡头只挂健康度徽标（2026-12-08 外部走查 V-2）；
+    // 2026-12-09 文案降噪：用法句不再占卡面一行，改挂标题 title（悬停/读屏可达）
+    expect(list[2].find('.mk-card__title').attributes('title')).toContain('按需启用')
     expect(list[2].find('.mpp-eng__id').text()).not.toContain('按需')
 
     expect(list[0].find('.mk-card__head .mk-badge').text()).toBe('已就绪')
@@ -180,7 +180,9 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     await flushPromises()
     const card = cards(wrapper)[0]
     expect(card.find('.mk-card__head .mk-badge').text()).toBe('缺密钥')
-    expect(card.find('.mpp-eng__dot--warn').exists()).toBe(true)
+    // 2026-12-09 降噪：host 行那颗状态点退役，状态只在卡头徽标上说一次
+    expect(card.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--warn')
+    expect(card.find('.mpp-eng__dot').exists()).toBe(false)
     expect(card.find('.mpp-eng__acts--face').findAll('button').map((b) => b.text()))
       .toEqual(['配置', '添加模型'])
     wrapper.unmount()
@@ -202,9 +204,9 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     expect(emb.find('.mk-card__head .mk-badge').text()).toBe('未配置')
     expect(emb.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--warn')
     expect(rer.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--warn')
-    // 决策是可选能力，没配属设计如此 → muted，且用途句已说明「按需 / 不影响主链」
+    // 决策是可选能力，没配属设计如此 → muted，且标题 title 已说明「按需 / 不影响主链」
     expect(dec.find('.mk-card__head .mk-badge').classes()).toContain('mk-badge--muted')
-    expect(dec.find('.mpp-eng__purpose').text()).toContain('不影响平台主链')
+    expect(dec.find('.mk-card__title').attributes('title')).toContain('不影响平台主链')
     wrapper.unmount()
   })
 
@@ -216,9 +218,13 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    const select = cards(wrapper)[0].find('.mpp-eng__select')
+    // 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），交互改为「开触发器 → 点选项」
+    const select = cards(wrapper)[0].find('.mpp-eng__select .mk-select')
     expect(select.exists()).toBe(true)
-    await select.setValue('text-embedding-3-large')
+    await select.find('button.mk-select__trigger').trigger('click')
+    const target = select.findAll('.mk-listbox-opt').find((o) => o.text().includes('text-embedding-3-large'))!
+    expect(target).toBeTruthy()
+    await target.trigger('click')
     await flushPromises()
 
     expect(updateMock).toHaveBeenCalledWith({
@@ -341,9 +347,5 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     wrapper.unmount()
   })
 
-  it('4 列响应式栅格：宽屏 4 列、中屏 2 列、窄屏单列', () => {
-    expect(InfraModelsPanelSource).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
-    expect(InfraModelsPanelSource).toContain('@media (max-width: 1279.98px)')
-    expect(InfraModelsPanelSource).toContain('@media (max-width: 767.98px)')
-  })
+
 })

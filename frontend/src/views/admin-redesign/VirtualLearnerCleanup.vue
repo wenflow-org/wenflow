@@ -11,9 +11,8 @@
         <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false">✕</button>
       </div>
       <div class="mk-modal__body">
-        <p class="mk-alert mk-alert--info">
+        <p class="mk-alert mk-alert--info" title="候选按全库实例统计，不只是当前页">
           将删除创建时间早于保留期的虚拟学习者，其会话、教学记录、学习数据一并清除，不可恢复。
-          进行中的账号与保留名单命中的账号自动豁免。候选按<b>全库实例</b>统计，不只是当前页。
         </p>
         <div class="vl-cleanup-criteria">
           <label class="vl-cleanup-field">
@@ -27,13 +26,13 @@
             />
           </label>
           <label class="vl-cleanup-field vl-cleanup-field--grow">
-            <span>保留名单（每行一个画像标签）</span>
+            <span>保留名单</span>
             <textarea v-model="state.keepTagsText" rows="3" :disabled="state.busy" placeholder="rw-acad5-31&#10;preset:nurse-career-transition"></textarea>
           </label>
         </div>
         <p v-if="state.loading" class="vl-cleanup-footnote">正在统计候选…</p>
         <p v-else-if="state.loadError" class="vl-cleanup-footnote vl-cleanup-footnote--error">
-          候选读取失败：{{ state.loadError }}（重开向导重试。不会基于半份数据删除）
+          候选读取失败：{{ state.loadError }}
         </p>
         <template v-else-if="candidates.length">
           <p class="vl-cleanup-summary">
@@ -47,7 +46,7 @@
               <span class="vl-cleanup-meta">会话 {{ s.sessions }}</span>
             </div>
             <p v-if="candidates.length > previewRows.length" class="vl-cleanup-footnote">
-              仅列前 {{ previewRows.length }} 条，其余 {{ candidates.length - previewRows.length }} 人同样删除。
+              仅列前 {{ previewRows.length }} 条，共 {{ candidates.length }} 人。
             </p>
           </div>
         </template>

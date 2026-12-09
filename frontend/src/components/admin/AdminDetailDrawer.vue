@@ -7,10 +7,12 @@
     <div
       ref="panelEl"
       class="admin-drawer__panel"
+      :class="panelClass"
       tabindex="-1"
-      role="region"
+      :role="scrim ? 'dialog' : 'region'"
+      :aria-modal="scrim ? 'true' : undefined"
       :aria-label="ariaLabel || title"
-      :style="{ width }"
+      :style="widthSize ? undefined : { width }"
     >
       <header class="admin-drawer__head">
         <div class="admin-drawer__heading">
@@ -35,7 +37,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 /**
  * 后台统一右侧详情抽屉（2026-12-01 收敛）：
@@ -48,18 +50,24 @@ import { onMounted, ref } from 'vue'
  * - 打开时焦点落到面板容器，调用方负责关闭后归还触发元素。
  * 页面不要再写行内展开长 JSON；详情一律进这里。
  */
-withDefaults(
+const props = withDefaults(
   defineProps<{
     id?: string
     title: string
     ariaLabel?: string
     closeLabel?: string
     width?: string
+    /** 宽度档（2026-12-09 抽屉审计）：直接用 mk-drawer 原语的档位类
+     *  （`mk-drawer__panel--sm/--md/--wide`），页面因此不必各写 clamp / min() 字面量，
+     *  4K 抬升也由原语的断点统一接管，不必每个抽屉抄一遍。给了它就忽略 `width`。 */
+    widthSize?: 'sm' | 'md' | 'wide' | 'xl'
     /** 模态预览：加遮罩并截断对下层的点击（点遮罩关闭） */
     scrim?: boolean
   }>(),
-  { id: 'admin-detail-drawer', ariaLabel: '', closeLabel: '关闭详情', width: 'clamp(560px, 54vw, 1040px)', scrim: false }
+  { id: 'admin-detail-drawer', ariaLabel: '', closeLabel: '关闭详情', width: 'clamp(var(--mk-drawer-w, 560px), 54vw, var(--mk-drawer-w-xxl, 1040px))', widthSize: undefined, scrim: false }
 )
+
+const panelClass = computed(() => (props.widthSize ? `mk-drawer__panel--${props.widthSize}` : ''))
 
 const emit = defineEmits<{ close: [] }>()
 const panelEl = ref<HTMLElement | null>(null)
@@ -156,11 +164,17 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   display: grid;
   gap: 14px;
   align-content: start;
+  /* 切换页签/切条目时，有无滚动条会让整块正文横向抖一下（与 mk-drawer__body 同处理） */
+  scrollbar-gutter: stable;
 }
 .admin-drawer__foot {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  /* 窄屏收起时三枚按钮放不下会被 panel 的 overflow:hidden 裁掉最左一枚
+     （2026-12-09 抽屉审计）——允许换行，且不参与 body 的高度分配。 */
+  flex-wrap: wrap;
+  flex: none;
   gap: 8px;
   padding: 10px 18px;
   border-top: 1px solid var(--mk-line);

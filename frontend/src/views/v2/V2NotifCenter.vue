@@ -91,7 +91,7 @@
                 <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a2.5 2.5 0 0 0-5 0v.68C6.63 5.36 5 7.93 5 11v5l-2 2v1h18v-1l-2-2z" opacity=".85"/></svg>
               </span>
               <p>暂无通知</p>
-              <span>完成一次学习、路径有更新或系统有提醒时，会出现在这里。</span>
+              
               <span class="nc__empty-links">
                 <router-link to="/dashboard">去学习台</router-link>
                 <router-link to="/learning-paths">查看学习路径</router-link>
@@ -228,7 +228,7 @@
                 <svg viewBox="0 0 24 24" width="28" height="28"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9 7h6M9 12h6M9 17h3"/><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
               </span>
               <p>暂无 AI 任务</p>
-              <span>AI 处理任务时会在这里显示进度。</span>
+              
               <span class="nc__empty-links">
                 <router-link to="/dashboard">去学习台</router-link>
               </span>

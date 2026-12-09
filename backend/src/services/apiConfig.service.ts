@@ -46,7 +46,10 @@ const defaultConfig: APIConfig = {
   // 仅影响全新安装的初值——已有库里 defaultEvaluationModel 是持久化值，getConfig 优先取它。
   defaultEvaluationModel: process.env.AI_MODEL || '',
   defaultTemperature: 0.7,
-  defaultMaxTokens: 2048,
+  // 2026-12-09 由 2048 提到 64000：2048 是历史遗留的极小预算，配合网关把
+  // finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，长回复会被整轮判失败。
+  // 这里只影响**全新安装**的初值；已有库以持久化值为准（迁移另行抬升存量）。
+  defaultMaxTokens: 64000,
   defaultThinkingMode: 'default',
   defaultReasoningEffort: 'default',
   defaultResponseFormat: 'none',

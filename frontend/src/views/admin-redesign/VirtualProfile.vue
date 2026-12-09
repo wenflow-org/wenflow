@@ -56,7 +56,7 @@
             v-if="activeSessionId"
             type="button"
             class="mk-btn"
-            title="打开当前活跃会话的座舱：查看对话、推进/暂停/终止等实时控制"
+            title="进入当前会话座舱"
             @click="goCockpit()"
           >进入座舱</button>
           <div class="mk-menu vp-hero__more">
@@ -73,21 +73,19 @@
                 v-if="d.userId"
                 type="button"
                 class="mk-menu__item"
-                title="同一账号的学习视图：概念 / 证据 / 图谱 / 教学会话"
+                title="同一账号的学习视图"
                 @click="closeMenu(); goRealLearner()"
               >学习详情</button>
               <button
                 type="button"
                 class="mk-menu__item"
-                :title="d.sourceCard
-                  ? `查看来源卡：本档案由身份卡「${d.sourceCard.name}」克隆而来，打开原卡（人设 / 故事池）`
-                  : '查看身份卡：本档案自己就是一张身份卡（人设 / 故事池 / 已备故事）'"
+                :title="d.sourceCard ? `来源卡：${d.sourceCard.name}` : '本档案自己就是一张身份卡'"
                 @click="closeMenu(); goSourceCard()"
               >{{ d.sourceCard ? '查看来源卡' : '查看身份卡' }}</button>
               <button
                 type="button"
                 class="mk-menu__item"
-                title="编辑画像与偏好：修改名称、长期倾向、知识水平、个性特质等"
+                title="编辑名称、长期倾向、知识水平与个性特质"
                 @click="closeMenu(); editOpen = true"
               >编辑画像</button>
               <!-- 会话生命周期动作（原 Tab 行 ⋯ 里的 暂停/继续/终止 等）：仍归这个账号级菜单 -->
@@ -170,7 +168,7 @@
             class="mk-status__action"
             :class="{ 'mk-status__action--primary': !stories.length }"
             :disabled="genBusy"
-            title="AI 生成故事：可选样本类型、生成方向与数量，生成后直接进入故事池"
+            title="AI 生成故事，生成后进入故事池"
             @click="openGenerate"
           >
           {{ genBusy ? `生成中 ${genProgress.done}/${genProgress.total}…` : '生成故事' }}
@@ -280,7 +278,7 @@
                       v-if="latestRun.sessionId"
                       type="button"
                       class="mk-link vp-lastrun__cockpit"
-                      title="进入这次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制"
+                      title="进入这次运行的座舱"
                       @click="openSessionCockpit(String(latestRun.sessionId))"
                     >进入座舱</button>
                     <p v-if="runSummary" class="vp-lastrun__summary" :title="runSummaryTitle">{{ runSummary }}</p>
@@ -361,7 +359,6 @@
             <MkEmptyState
               v-else
               title="暂无能力维度评分"
-              description="还没有可计量的能力维度。"
               compact
             />
           </div>
@@ -428,7 +425,10 @@
         <!-- 记忆池：这个虚拟学习者"记住了什么"——4 列表（知识点/记忆强度/复习到期/来源）+ 记忆保持曲线 + 最近完成事项 -->
         <section v-if="activeTab === 'memory'" class="mk-card">
           <div class="mk-card__head">
-            <h3 class="mk-card__title">记忆与调度 · {{ memoryPoolRows.length }} 个概念<template v-if="memoryCount"> / 共 {{ memoryCount }} 条</template></h3>
+            <!-- 2026-12-09 文案降噪：标题原为「记忆与调度 · N 个概念 / 共 M 条」——
+                 两个不同量纲的数挤在同一行，且 M 条的口径由下方折行注记解释。
+                 标题只留概念数（它是本卡列的对象），痕迹总数在图例/口径里说明。 -->
+            <h3 class="mk-card__title">记忆与调度 · {{ memoryPoolRows.length }} 个概念</h3>
             <div class="mk-card__head-right">
               <!-- 账号级记忆与复习（2026-10-24）：本页只列本档案的记忆痕迹，跨路径明细在账号详情。
                    2026-10-31 四轮评审 R8：刷新挪到行尾——插在中间会把「账号级记忆与复习 →」
@@ -465,7 +465,7 @@
           <MkEmptyState
             v-else-if="isLive && memoryEmpty"
             title="还没有学到概念"
-            description="完成课程后，学到的概念和做过的事会沉淀到这里。"
+            description="完成课程后沉淀到这里"
             action-text="去故事池"
             action-tone="quiet"
             compact
@@ -506,14 +506,13 @@
             <MkEmptyState
               v-else
               title="还没有学到概念"
-              description="完成课程后，学到的概念和做过的事会沉淀到这里。"
               compact
             />
 
-            <!-- 口径披露（#76）：表内只渲染有记忆痕迹的概念（后端按保留率排序截断到 8 条），
-                 与卡头「共 N 条」的四桶合计不同源时，这里写明差别 -->
+            <!-- 口径披露（#76）：表内只渲染有记忆痕迹的概念（后端按保留率排序截断到 8 条）。
+                 2026-12-09：卡头已不再报「共 N 条」（两个量纲挤一行），由本条承担截断披露。 -->
             <p v-if="memoryPoolRows.length && memoryCount > memoryPoolRows.length" class="vp-memory__pool-note">
-              仅展示有记忆痕迹的最近 {{ memoryPoolRows.length }} 个概念，总数见卡头。账号级完整明细（跨路径 / 归并建议）见「记忆与复习」。
+              仅展示有记忆痕迹的最近 {{ memoryPoolRows.length }} 个概念（共 {{ memoryCount }} 条痕迹），账号级明细见「记忆与复习」
             </p>
 
             <!-- 记忆保持曲线（Q2/Q8）：到期 / 已掌握概念的保留率随天数衰减 -->
@@ -571,7 +570,9 @@
               <span v-if="storyFilter" class="mk-card__meta">命中 {{ displayStories.length }}</span>
             </h3>
           </div>
-          <p class="vp-pane-hint">故事决定这一轮模拟的学习需求。行内「运行此故事」会预选该故事，发起后可在「运行记录」看阶段与结果。</p>
+          <!-- 2026-12-09 文案降噪：原有一句「故事决定这一轮模拟的学习需求。行内「运行此故事」会预选该故事，
+               发起后可在「运行记录」看阶段与结果。」——它把行内按钮的行为与页签去向整段说明了一遍，
+               属卡内常驻 E 类。行内按钮文案本身已自明，整句撤除。 -->
           <!-- 批量条（2026-12-01 走查）：全选与复选框同侧，不再甩到卡头最右端跨屏对齐。
                2026-12-05：只有 1 条故事时「全选」没有任何选择意义（勾了也只能得到它本身），
                悬空摆一个全选框反而让人以为还有别的故事没显示。单条时不出批量条。 -->
@@ -787,7 +788,6 @@
               :title="`运行记录较多，仅显示最近 ${RUNS_TAB_WINDOW} 次`"
             >显示最近 {{ RUNS_TAB_WINDOW }} 次</span>
           </div>
-          <p class="vp-pane-hint"></p>
           <!-- 空态统一（2026-12-05 走查 P1）：此前这里是「图居中、文字贴左」的错位布局——
                MkEmptyState 默认把图标居中，但挂了 LINE_EMPTY 后文字块被改成 text-align:left。
                两个方向相反的规则叠在同一个节点上，就成了半张脸。现在空态一律走默认居中形态。 -->
@@ -816,8 +816,8 @@
                   :show-task-text="false"
                 />
                 <div v-if="isLive && r.sessionId" class="vp-run-row__ops">
-                  <button type="button" class="mk-link" title="进入该次运行的座舱：查看对话、推进/自动/暂停/终止等细粒度控制" @click="openSessionCockpit(r.sessionId)">进入座舱</button>
-                  <button v-if="isAuditableRun(r)" type="button" class="mk-link" title="打开会话评审报告页：生成或查看这次运行的裁判评审与角色保真审计" @click="openSessionAudit(r.sessionId)">评审报告</button>
+                  <button type="button" class="mk-link" title="进入该次运行的座舱" @click="openSessionCockpit(r.sessionId)">进入座舱</button>
+                  <button v-if="isAuditableRun(r)" type="button" class="mk-link" title="打开评审报告" @click="openSessionAudit(r.sessionId)">评审报告</button>
                   <!-- 危险动作收进 ⋯：删除与「进入座舱」只隔 12px 时误点成本太高；
                        运行中禁用（终态才可删），不再把红字常驻在行尾。 -->
                   <details class="vp-run-more" @click.stop>
@@ -3527,8 +3527,6 @@ async function quietReload(id: string) {
 /* 概览「下一步」：一句话 + 一颗动作，替掉原先只复读画像类型的空卡 */
 .vp-next__body { display: grid; gap: 10px; justify-items: start; }
 .vp-next__hint { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); line-height: 1.55; }
-/* 页签内的一句上下文：解释这页在看什么，不占一整个卡片 */
-.vp-pane-hint { margin: 0 16px 10px; color: var(--mk-muted); font-size: var(--mk-fs-micro); line-height: 1.55; }
 /* 画像页人物背景：先给「主测场景」这个可核对的事实，再读故事与倾向 */
 .vp-profile-scene { display: flex; gap: 10px; align-items: baseline; }
 .vp-profile-scene span { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
@@ -3749,21 +3747,18 @@ async function quietReload(id: string) {
 /* 筛选 0 行：一行内联提示 + 复位链接 */
 .vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* ===== 故事池：列表（选中 → 运行目标；展开 → 详情区） ===== */
-.vp-stories { display: grid; gap: 8px; padding: 12px; }
+.vp-stories { display: grid; gap: 0; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
 .vp-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .vp-filter-count { font-weight: 800; margin-left: 2px; opacity: 0.75; }
 
 .vp-story {
+  position: relative;
   display: grid;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
-  overflow: hidden;
-  transition: border-color 0.14s ease;
+  min-width: 0;
+  border-top: 1px solid var(--mk-line);
 }
-.vp-story:hover { border-color: rgba(47, 106, 224, 0.35); }
-.vp-story.is-selected { border-color: rgba(47, 106, 224, 0.5); }
+.vp-story:first-child { border-top: 0; }
 
 /* 列表行（#72）：整行点击已退役——行容器不再是可点元素（内嵌 checkbox/按钮，
    整行 pointer 光标是对「点了没反应」的假承诺）；入口收敛到标题格 */
@@ -3777,12 +3772,10 @@ async function quietReload(id: string) {
 /* 行悬停中性底（原型 .tbl tbody tr:hover 词汇），选中才上蓝。
    选中态此前还画了一个 radio 圈，与左侧批量 checkbox 并排成「两个圆」；
    单选用标题可点 + 行底色表达，圆点撤除（2026-10-24 用户「故事池设计得太乱」）。 */
-.vp-story__row:hover { background: var(--mk-surface-2); }
+.vp-story__row:hover { background: var(--mk-hover-surface); }
 /* 「当前故事」标记（2026-12-06 走查 P1 二次）：底色与蓝描边全部撤掉，只保留 2px
    左侧蓝轨——「正在看的这一条」是位置标记，「已勾选」是复选框，两种选态不再共用蓝色语言。
    唯一一条故事也不再自动选中（见 loadDetail 里的 selectedStoryId 处理）。 */
-.vp-story.is-selected { border-color: var(--mk-line); }
-.vp-story.is-selected .vp-story__row { background: transparent; }
 .vp-story.is-selected::before {
   content: '';
   position: absolute;
@@ -3792,7 +3785,6 @@ async function quietReload(id: string) {
   border-radius: var(--mk-radius-xs);
   background: var(--mk-blue);
 }
-.vp-story { position: relative; overflow: hidden; }
 /* 多选 checkbox（对齐一级页批量操作） */
 .vp-story__checkbox {
   width: 16px;
@@ -3861,7 +3853,8 @@ async function quietReload(id: string) {
 .vp-story__outline {
   margin: 0;
   /* 宽屏（2K/4K）下故事概述不再横跨整屏：76ch 是中文约 38 个字的扫读上限 */
-  max-width: 76ch;
+  /* 76ch → 76em（ch 在中文下只有汉字的 0.58 倍，原值实际只放 44 字） */
+  max-width: 76em;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   line-height: 1.5;
@@ -3909,13 +3902,13 @@ async function quietReload(id: string) {
 
 /* 运行 tab：会话流水（按时间倒序 + 日期分组；轴与故事池互补） */
 .vp-run-flow { display: grid; gap: 14px; padding: 12px; }
-.vp-run-day { display: grid; gap: 6px; }
+.vp-run-day { display: grid; gap: 0; }
 .vp-run-day__label {
   font-size: var(--mk-fs-micro);
   font-weight: 800;
   letter-spacing: 0.06em;
   color: var(--mk-faint);
-  padding: 2px 2px 0;
+  padding: 2px 2px 6px;
 }
 .vp-run-row {
   display: grid;
@@ -3923,12 +3916,10 @@ async function quietReload(id: string) {
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
-  transition: border-color 0.12s ease;
+  transition: background 0.12s ease;
 }
-.vp-run-row:hover { border-color: rgba(47, 106, 224, 0.35); }
+.vp-run-row + .vp-run-row { border-top: 1px solid var(--mk-line); }
+.vp-run-row:hover { background: var(--mk-hover-surface); }
 .vp-run-row__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 /* 运行行主列：标题 + 结果读数两行（任务 / 回合 / 时长），窄屏由 ellipsis 兜住 */
 .vp-run-row__main { display: grid; gap: 2px; min-width: 0; }

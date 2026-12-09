@@ -1,11 +1,11 @@
 <template>
   <div :class="embedded ? 'mk-page--fill nt-embedded' : 'mk-page'">
+    <!-- 2026-12-09 文案降噪：状态条原在标题右侧再报一遍「共 N / 未读 N」，与卡头读数行、
+         分页器「共 N 条」同屏三处。计数收进卡头一处（总量 → 未读 → 已读率是一句完整的分母句），
+         状态条只留域标题与状态点。 -->
     <div v-if="!embedded" class="mk-status" :class="statusTone">
       <span class="mk-status__dot"></span>
       <strong class="mk-status__title">站内通知</strong>
-      <span class="mk-status__sep"></span>
-      <span class="mk-status__meta">共 {{ total }}</span>
-      <span class="mk-status__meta">未读 {{ unreadTotal }}</span>
     </div>
 
     <div class="mk-card mk-card--fill">
@@ -61,7 +61,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="loading && !items.length" :cols="5" />
+      <MockSkeletonTable v-if="loading && !items.length" :cols="5" flat />
       <!-- 失败优先于旧数据：刷新失败时不能继续把上一页的行当成本次结果 -->
       <MkEmptyState
         v-else-if="failed"
@@ -174,7 +174,6 @@
         v-else-if="isFiltered"
         min
         title="当前筛选无匹配"
-        description="当前类型 / 仅未读 / 关键词条件下没有通知，可清除筛选查看全部。"
         action-text="清除筛选"
         @action="clearFilter"
       />
@@ -182,7 +181,6 @@
         v-else
         min
         title="还没有通知"
-        description="还没有发送过站内通知。"
         :action-text="embedded ? '' : '发送第一条通知'"
         @action="openSend"
       />
@@ -194,7 +192,7 @@
         v-model:pageSize="pageSize"
         :total="total"
         :loading="loading"
-        :note="keyword.trim() ? '在当前页内搜索' : ''"
+        :note="''"
         show-total
         @update:page="reload"
       />
@@ -214,7 +212,7 @@
                  计数与标签分属两行（公告弹窗同款）：塞进标签里会与必填星号同行挤在一起。 -->
             <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
               <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
-              <input v-model="form.title" class="mk-field__input" :maxlength="NOTICE_TITLE_MAX" placeholder="通知标题" />
+              <input v-model="form.title" class="mk-field__input" :maxlength="NOTICE_TITLE_MAX" placeholder="例如：课程更新提醒" />
               <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
               <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
             </label>
@@ -223,8 +221,8 @@
                    正文确实可以不填（发送时按空值处理）：把留空后果写出来，
                    与公告弹窗「正文必填」的差异才讲得清（2026-11-02 评审） -->
               <span class="mk-field__label">正文</span>
-              <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="通知正文" />
-              <span class="mk-field__hint">不填则只发送标题 · {{ form.body.length }} / {{ BODY_MAX }} 字</span>
+              <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="写清变更内容与生效时间" title="留空则只发送标题" />
+              <span class="mk-field__hint">{{ form.body.length }} / {{ BODY_MAX }} 字</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">类型</span>

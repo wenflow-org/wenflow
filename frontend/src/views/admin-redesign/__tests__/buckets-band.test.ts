@@ -142,7 +142,7 @@ describe('教学组 buckets 构成带（2026-10-04 统一形态）', () => {
     w.unmount();
   });
 
-  it('用户账号：无构成带，计数住筛选 pill（全部 / 管理员 / 普通用户 / 活跃 / 新增 / 从未登录）', async () => {
+  it('用户账号：无构成带，KPI 带四卡读数（2026-12-09）+ 计数住筛选 pill', async () => {
     const { router, ready } = mockRouter('/admin/people');
     await ready;
     const w = mount(People, { global: { plugins: [router] } });
@@ -158,8 +158,12 @@ describe('教学组 buckets 构成带（2026-10-04 统一形态）', () => {
     ];
     liveUsersTotal.value = 3;
     await nextTick();
-    // KPI 带已退役：计数住在筛选 pill 上（除「全部」外一律显命中数）
-    expect(w.find('.mk-kpi-grid').exists()).toBe(false);
+    /* 2026-12-09 用户「用户账户上方加一个 KPI 面板，按 admin 标准设计」：
+       原先撤掉的页级 KPI 以 AdminKpiStrip 四卡回归（账号总数 / 管理员 / 近 7 天活跃 / 从未登录），
+       形制与执行日志 / 审计日志 / 健康中心同构；计数仍同时住在筛选 pill 上（可点即筛，同谓词）。 */
+    const labels = w.findAll('.mk-kpi-grid .mk-kpi__label').map((c) => c.text().trim());
+    expect(labels).toEqual(['账号总数', '管理员', '近 7 天活跃', '从未登录']);
+    expect(w.findAll('.mk-kpi__num').map((c) => c.text())).toEqual(['3', '1', '1', '2']);
     const opts = filterOptions(w as never, '视图');
     expect(opts).toEqual([
       '全部用户', '管理员（1）', '普通用户（2）', '近 7 天活跃（1）', '近 7 日新增（0）', '从未登录（2）', '已删除'

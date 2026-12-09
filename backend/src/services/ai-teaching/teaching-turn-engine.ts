@@ -347,6 +347,9 @@ export async function processStudentMessage(
     // 否则学生答错顺序最容易被误判成 schema_change_request（2026-12-04 spike）。
     teacherQuestion: getPendingCheckpoint(previousTeachingState)?.question ?? null,
     boardPresent: boardPresenceBeforeTurn(sessionArtifacts, session.taskId),
+    // 判定留痕坐标（2026-12-09）：revision 与 commitTurnState 对齐，重放/重试幂等。
+    // 只记「这一轮判了什么」，不改任何课堂行为。
+    trace: { sessionId, revision: session.revision + 1 },
   });
 
   const boardCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending };

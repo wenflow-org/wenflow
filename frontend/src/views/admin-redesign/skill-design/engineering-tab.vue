@@ -4,108 +4,108 @@
        原先手搓的 .sdp-kv 表（自带灰底列与硬编码色值）整套下线；
        与宿主「工程信息」那张 kv 卡合并成一份（宿主那份已删）。 -->
   <div class="sdp-pane">
-    <!-- 2026-12-01 用户：基础信息 / 依赖与发布 / 运行时契约 收成三列紧凑属性卡（宽屏并列，窄屏堆叠）。 -->
-    <div class="sdp-eng__grid">
-    <section class="mk-card sdp-eng__card">
-      <div class="mk-card__head"><h3 class="mk-card__title">基础信息</h3></div>
-      <div class="sdp-eng__body">
-        <div class="mk-facts mk-facts--rows">
-          <div><span title="kind">类型</span><strong class="mono">{{ overview.kind }}</strong></div>
-          <div v-if="overview.db?.version">
-            <span title="db.version">生效版本</span>
-            <strong class="mono">v{{ overview.db.version }}</strong>
-          </div>
-          <!-- B19-F7-3：agent_prompts.useCount 列（2026-10-31 四轮评审撤除）——
-               该计数列后端从未递增（全库检索无任何 increment 写点），恒显 0，
-               与运行时 KPI/版本页签的真实调用数（调用日志聚合 191 次）同屏打架。
-               数据列启用前不再上屏「0」，避免把假零读成真没调用。 -->
-          <!-- 2026-11-06：标签写「发布时记录的模型」——它是发布时写进 agent_prompts 的值，
-               运行时实际用哪个由「模型与路由」那张卡决定（两处口径不同，标签写「默认模型」
-               会被读成「现在跑的就是它」）。 -->
-          <div v-if="overview.db?.model">
-            <span>发布时记录的模型</span>
-            <strong class="mono" title="发布时记录下来的模型，运行时实际用哪个由「模型与路由」决定">{{ overview.db.model }}</strong>
-          </div>
-          <div v-if="overview.db?.publishedAt"><span>发布时间</span><strong>{{ fmtTime(String(overview.db.publishedAt)) }}</strong></div>
-          <!-- 2026-11-11（困惑测试 #87）：标签「不一致状态」不说是谁和谁不一致，值「已同步」也不说比的是什么。
-               后端比的是磁盘 prompt 文件正文哈希 vs agent_prompts 生效记录正文哈希（prompt-ops-overviews.ts）。 -->
-          <div v-if="overview.drift">
-            <span title="磁盘 Prompt 文件正文与数据库生效记录正文的内容哈希是否一致。已同步 = 两边正文相同">不一致状态</span>
-            <strong class="mono" :class="overview.drift === 'in-sync' ? 'sdp-ok' : 'sdp-warn'">{{ driftLabel(overview.drift) }}</strong>
-          </div>
-        </div>
-
-        <!-- 开发者底层工程元数据（2026-11-08 用户「把 TypeScript 代码文件路径和行号、数据库种子 ID
-             全摆在明面上」）：机器标识（Agent 标识 / Prompt 文件路径 / 文件哈希 / 生效记录 ID）
-             折进默认收起的抽屉，日常读「这个 Skill 是什么、发布的哪一版」不需要它们，
-             排障要时再展开。 -->
-        <details class="sdp-adv">
-          <summary class="sdp-adv__sum">开发者底层工程元数据</summary>
-          <div class="mk-facts mk-facts--rows sdp-adv__body">
-            <div><span title="agentId">Agent 标识</span><strong class="mono">{{ overview.agentId }}</strong></div>
-            <!-- 2026-11-02 评审：这一行是 core 编译出来的 Prompt 文件（agent-overview 的 file.path），
-                 不是可编辑的核心文件；标签写「文件路径」会与协议页签的 prompts/core/<id>.yaml 撞名。 -->
-            <div v-if="overview.file">
-              <span title="file.path">Prompt 文件</span>
-              <strong class="mono" :title="overview.file.path">{{ overview.file.path }}</strong>
-            </div>
-            <div v-if="overview.file?.hash">
-              <span title="file.hash">Prompt 文件哈希</span>
-              <strong class="mono" :title="`${overview.file.hash}（编译产物 prompts/${skillId}.md 的正文哈希）`">{{ shortHash(overview.file.hash) }}</strong>
-            </div>
-            <div v-if="overview.db?.id">
-              <span title="db.id">生效记录 ID</span>
-              <strong class="mono">{{ overview.db.id }}</strong>
-            </div>
-          </div>
-        </details>
-      </div>
-    </section>
-
-    <section class="mk-card sdp-eng__card">
+    <!-- 2026-12-09 用户「框框有点多」：原先基础信息 / 依赖与发布 / 运行时契约各占一张卡，
+         三张并排就是三道边框；它们都是「这个 Skill 的静态属性」，本来就是一件事。
+         现在并进一张卡，三列之间用 1px 竖线分区（窄屏换横线堆叠）——与 mk-primitives
+         「白卡内分区用 1px 极浅线」同一条判例。 -->
+    <section class="mk-card">
       <div class="mk-card__head">
-        <h3 class="mk-card__title">依赖与发布</h3>
+        <h3 class="mk-card__title">工程属性</h3>
         <span class="mk-card__meta">{{ coreDeps.length ? `${coreDeps.length} 项上游依赖` : '无依赖声明' }}</span>
       </div>
-      <div class="sdp-eng__body">
-        <!-- 依赖取 core YAML inputs 的 skill: / sandbox: 引用（原型 renderSkillDetail 2367-2371 的 chips） -->
-        <div v-if="coreDeps.length" class="sdp-deps">
-          <span v-for="d in coreDeps" :key="d" class="mk-badge mk-badge--muted mono" :title="d">{{ d }}</span>
-        </div>
-        <div v-else-if="coreDepsFailed" class="mk-alert mk-alert--row" role="alert">
-          <span class="mk-alert__msg">核心文件读取失败，依赖清单不可得。</span>
-        </div>
-        <p v-else class="mk-empty--line" title="core YAML 未声明 inputs 的 skill: / sandbox: 引用">该 Skill 未声明输入依赖。</p>
-        <!-- 发布链在仓库 / 流水线完成；本页只读检视，不再提供保存与发布入口 -->
-        <p class="mk-card__note" title="草稿 / 评审 / 灰度 / 回滚状态暂未提供">发布链由仓库 / 流水线完成（本页只读）。</p>
-      </div>
-    </section>
+      <div class="sdp-eng__grid">
+        <div class="sdp-eng__col">
+          <header class="mk-section__head"><h4 class="mk-section__title">基础信息</h4></header>
+          <div class="mk-facts mk-facts--rows">
+            <div><span title="kind">类型</span><strong class="mono">{{ overview.kind }}</strong></div>
+            <div v-if="overview.db?.version">
+              <span title="db.version">生效版本</span>
+              <strong class="mono">v{{ overview.db.version }}</strong>
+            </div>
+            <!-- B19-F7-3：agent_prompts.useCount 列（2026-10-31 四轮评审撤除）——
+                 该计数列后端从未递增（全库检索无任何 increment 写点），恒显 0，
+                 与运行时 KPI/版本页签的真实调用数（调用日志聚合 191 次）同屏打架。
+                 数据列启用前不再上屏「0」，避免把假零读成真没调用。 -->
+            <!-- 2026-11-06：标签写「发布时记录的模型」——它是发布时写进 agent_prompts 的值，
+                 运行时实际用哪个由「模型与路由」那张卡决定（两处口径不同，标签写「默认模型」
+                 会被读成「现在跑的就是它」）。 -->
+            <div v-if="overview.db?.model">
+              <span>发布时记录的模型</span>
+              <strong class="mono" title="发布时记录下来的模型，运行时实际用哪个由「模型与路由」决定">{{ overview.db.model }}</strong>
+            </div>
+            <div v-if="overview.db?.publishedAt"><span>发布时间</span><strong>{{ fmtTime(String(overview.db.publishedAt)) }}</strong></div>
+            <!-- 2026-11-11（困惑测试 #87）：标签「不一致状态」不说是谁和谁不一致，值「已同步」也不说比的是什么。
+                 后端比的是磁盘 prompt 文件正文哈希 vs agent_prompts 生效记录正文哈希（prompt-ops-overviews.ts）。 -->
+            <div v-if="overview.drift">
+              <span title="磁盘 Prompt 文件正文与数据库生效记录正文的内容哈希是否一致。已同步 = 两边正文相同">不一致状态</span>
+              <strong class="mono" :class="overview.drift === 'in-sync' ? 'sdp-ok' : 'sdp-warn'">{{ driftLabel(overview.drift) }}</strong>
+            </div>
+          </div>
 
-    <section v-if="overview.runtimeContract" class="mk-card sdp-eng__card">
-      <div class="mk-card__head">
-        <h3 class="mk-card__title">运行时契约</h3>
-        <span class="mk-card__meta mono">{{ overview.runtimeContractSource === 'manifest' ? 'prompts/manifests' : 'buildDefaultRuntimeContract' }}</span>
-      </div>
-      <div class="sdp-eng__body">
-        <!-- 阶段集合 / 默认阶段 / 终止阶段 三行 2026-11-06 移进「协议」页签的「流程」卡：
-             它们与 core 声明的状态机是同一件事的两个来源，摆在两页会互相打脸（协议说没声明、
-             这里列着两个阶段）。本卡只留与流程无关的技术封套。 -->
-        <div class="mk-facts mk-facts--rows">
-          <div><span title="version">契约版本</span><strong class="mono">{{ overview.runtimeContract.version }}</strong></div>
-          <div><span title="contextMode">上下文模式</span><strong class="mono">{{ overview.runtimeContract.contextMode }}</strong></div>
-          <div v-if="overview.runtimeContract.businessState?.domain">
-            <span title="domain">业务域</span>
-            <strong class="mono">{{ overview.runtimeContract.businessState.domain }}</strong>
+          <!-- 开发者底层工程元数据（2026-11-08 用户「把 TypeScript 代码文件路径和行号、数据库种子 ID
+               全摆在明面上」）：机器标识（Agent 标识 / Prompt 文件路径 / 文件哈希 / 生效记录 ID）
+               折进默认收起的抽屉，日常读「这个 Skill 是什么、发布的哪一版」不需要它们，
+               排障要时再展开。 -->
+          <details class="sdp-adv">
+            <summary class="sdp-adv__sum">开发者底层工程元数据</summary>
+            <div class="mk-facts mk-facts--rows sdp-adv__body">
+              <div><span title="agentId">Agent 标识</span><strong class="mono">{{ overview.agentId }}</strong></div>
+              <!-- 2026-11-02 评审：这一行是 core 编译出来的 Prompt 文件（agent-overview 的 file.path），
+                   不是可编辑的核心文件；标签写「文件路径」会与协议页签的 prompts/core/<id>.yaml 撞名。 -->
+              <div v-if="overview.file">
+                <span title="file.path">Prompt 文件</span>
+                <strong class="mono" :title="overview.file.path">{{ overview.file.path }}</strong>
+              </div>
+              <div v-if="overview.file?.hash">
+                <span title="file.hash">Prompt 文件哈希</span>
+                <strong class="mono" :title="`${overview.file.hash}（编译产物 prompts/${skillId}.md 的正文哈希）`">{{ shortHash(overview.file.hash) }}</strong>
+              </div>
+              <div v-if="overview.db?.id">
+                <span title="db.id">生效记录 ID</span>
+                <strong class="mono">{{ overview.db.id }}</strong>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="sdp-eng__col">
+          <header class="mk-section__head"><h4 class="mk-section__title">依赖与发布</h4></header>
+          <!-- 依赖取 core YAML inputs 的 skill: / sandbox: 引用（原型 renderSkillDetail 2367-2371 的 chips） -->
+          <div v-if="coreDeps.length" class="sdp-deps">
+            <span v-for="d in coreDeps" :key="d" class="mk-badge mk-badge--muted mono" :title="d">{{ d }}</span>
           </div>
-          <div v-if="overview.runtimeContract.contextUpdate?.mode">
-            <span title="contextUpdate.mode">上下文更新模式</span>
-            <strong class="mono">{{ overview.runtimeContract.contextUpdate.mode }}</strong>
+          <div v-else-if="coreDepsFailed" class="mk-alert mk-alert--row" role="alert">
+            <span class="mk-alert__msg">核心文件读取失败，依赖清单不可得。</span>
           </div>
-          <div><span title="outputEnvelope">输出封装</span><strong class="mono">{{ overview.runtimeContract.outputEnvelope }}</strong></div>
+          <p v-else class="mk-empty--line" title="core YAML 未声明 inputs 的 skill: / sandbox: 引用">该 Skill 未声明输入依赖。</p>
+          <!-- 发布链在仓库 / 流水线完成；本页只读检视，不再提供保存与发布入口 -->
+          <p class="mk-card__note" title="草稿 / 评审 / 灰度 / 回滚状态暂未提供">发布链由仓库 / 流水线完成（本页只读）。</p>
+        </div>
+
+        <div v-if="overview.runtimeContract" class="sdp-eng__col">
+          <header class="mk-section__head">
+            <h4 class="mk-section__title">运行时契约</h4>
+            <span class="mk-card__meta mono">{{ overview.runtimeContractSource === 'manifest' ? 'prompts/manifests' : 'buildDefaultRuntimeContract' }}</span>
+          </header>
+          <!-- 阶段集合 / 默认阶段 / 终止阶段 三行 2026-11-06 移进「协议」页签的「流程」卡：
+               它们与 core 声明的状态机是同一件事的两个来源，摆在两页会互相打脸（协议说没声明、
+               这里列着两个阶段）。本卡只留与流程无关的技术封套。 -->
+          <div class="mk-facts mk-facts--rows">
+            <div><span title="version">契约版本</span><strong class="mono">{{ overview.runtimeContract.version }}</strong></div>
+            <div><span title="contextMode">上下文模式</span><strong class="mono">{{ overview.runtimeContract.contextMode }}</strong></div>
+            <div v-if="overview.runtimeContract.businessState?.domain">
+              <span title="domain">业务域</span>
+              <strong class="mono">{{ overview.runtimeContract.businessState.domain }}</strong>
+            </div>
+            <div v-if="overview.runtimeContract.contextUpdate?.mode">
+              <span title="contextUpdate.mode">上下文更新模式</span>
+              <strong class="mono">{{ overview.runtimeContract.contextUpdate.mode }}</strong>
+            </div>
+            <div><span title="outputEnvelope">输出封装</span><strong class="mono">{{ overview.runtimeContract.outputEnvelope }}</strong></div>
+          </div>
         </div>
       </div>
     </section>
-    </div><!-- /三列紧凑属性卡 -->
 
     <section class="mk-card">
       <div class="mk-card__head">
@@ -314,18 +314,42 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 
 <style scoped>
 .sdp-pane { display: grid; gap: 14px; align-content: start; }
-/* 三列紧凑属性卡：宽屏并列，每张卡只留属性读数 */
-.sdp-eng__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.sdp-eng__card { min-width: 0; }
-.sdp-eng__card .sdp-eng__body { gap: 8px; padding: 10px 14px; }
-.sdp-eng__card .mk-facts--rows > div { gap: 6px; }
+/* 属性卡内三列（2026-12-09）：三块之间用 1px 竖线分区，不再各占一张卡。
+   按内容权重分宽而不是等分——实测 1280 视口：「依赖与发布」只有两枚 chip 与一句说明，
+   等分就是半列空白；「运行时契约」的 `prompt-runtime-contract/v1` 在 345px 等分列宽下
+   会被折成两行。1.15 / 0.85 / 1.15 让两侧各得 ~380px，中间收窄到 ~310px。 */
+.sdp-eng__grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr 1.15fr;
+  gap: 0;
+  padding: 6px 0 12px;
+}
+.sdp-eng__col { min-width: 0; display: grid; gap: 8px; align-content: start; padding: 0 16px; }
+.sdp-eng__col + .sdp-eng__col { border-left: 1px solid var(--mk-line); }
+.sdp-eng__col .mk-facts--rows > div { gap: 6px; }
 /* 标签列放宽 20px（96 → 116）：「上下文更新模式」在 96px 下会被挤成「上下文更新模 / 式」 */
-.sdp-eng__card .mk-facts--rows > div { grid-template-columns: 116px minmax(0, 1fr); }
-@media (max-width: 1280px) {
-  .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sdp-eng__col .mk-facts--rows > div { grid-template-columns: 116px minmax(0, 1fr); }
+/* 三列 → 两列 → 一列。断点取 1100 / 860（2026-12-09 实测）：1280 视口下列宽约 330px，
+   「上下文更新模式 116px + state-refresh」放得下，没必要提前落到两列——那样第三列
+   会单独占一整行、右侧留半屏空白（原断点 1280 正是这个形态）。 */
+@media (max-width: 1100px) {
+  .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  .sdp-eng__col:nth-child(3) {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--mk-line);
+    padding-top: 14px;
+  }
 }
 @media (max-width: 860px) {
-  .sdp-eng__grid { grid-template-columns: minmax(0, 1fr); }
+  .sdp-eng__grid { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  .sdp-eng__col { padding: 0 14px; }
+  .sdp-eng__col + .sdp-eng__col {
+    border-left: 0;
+    border-top: 1px solid var(--mk-line);
+    padding-top: 14px;
+  }
+  .sdp-eng__col:nth-child(3) { border-top: 1px solid var(--mk-line); }
 }
 .sdp-ok { color: var(--mk-green); }
 .sdp-warn { color: var(--mk-amber); }
@@ -345,16 +369,17 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 .sdp-adv[open] > .sdp-adv__sum::before { content: '▾ '; }
 .sdp-adv__sum:hover { color: var(--mk-ink); }
 .sdp-adv__body { margin-top: 8px; }
-.sdp-protocols { display: grid; gap: 8px; }
+.sdp-protocols { display: grid; gap: 0; }
 .sdp-deps { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 协议条目（2026-12-09 用户「框框有点多」）：原先每条是「描边 + 圆角 + 浅底」的盒子，
+   装在外层卡里就是卡中卡。改为同一张卡内按 1px 横线分区，条目之间不再画框。 */
 .sdp-protocol {
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  padding: 10px 12px;
+  border-top: 1px solid var(--mk-line);
+  padding: 10px 0 0;
   display: grid;
   gap: 4px;
-  background: var(--mk-surface-2);
 }
+.sdp-protocol:first-child { border-top: 0; padding-top: 0; }
 .sdp-protocol header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sdp-protocol strong { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
 .sdp-protocol p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
@@ -369,14 +394,14 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   color: var(--mk-amber);
   font-size: var(--mk-fs-micro);
 }
-.sdp-rules { display: grid; gap: 6px; }
+.sdp-rules { display: grid; gap: 8px; padding-left: 2px; }
+/* 规则条目：只留左侧 2px 色条作为「这是一条规则」的记号，去掉浅底（2026-12-09）——
+   白卡内的灰底子块正是 mk-primitives 判例里禁掉的那一层。 */
 .sdp-rule {
   display: grid;
   gap: 3px;
-  padding: 7px 10px 7px 12px;
+  padding: 1px 0 1px 10px;
   border-left: 2px solid rgba(141, 107, 255, 0.45);
-  background: var(--mk-surface-2);
-  border-radius: 0 var(--mk-radius-sm) var(--mk-radius-sm) 0;
   font-size: var(--mk-fs-micro);
 }
 .sdp-rule__id { color: var(--wf-color-accent); font-size: var(--mk-fs-micro); font-weight: 700; }
@@ -384,16 +409,14 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
 
 /* 4K：字号跟随壳层放大（键值走 .mk-facts，档位由原语自带） */
 @media (min-width: 3600px) {
-  .sdp-protocol { padding: 14px 16px; }
+  .sdp-protocol { padding-top: 14px; }
+  .sdp-protocol:first-child { padding-top: 0; }
   .sdp-protocol strong { font-size: var(--mk-fs-emphasis); }
   .sdp-protocol p { font-size: var(--mk-fs-body); }
   .sdp-protocol__sites { font-size: var(--mk-fs-body); }
   .sdp-conflict { font-size: var(--mk-fs-body); padding: 13px 16px; }
-  .sdp-rule { font-size: var(--mk-fs-body); padding: 10px 12px 10px 16px; }
+  .sdp-rule { font-size: var(--mk-fs-body); padding: 2px 0 2px 12px; }
   .sdp-rule__id { font-size: var(--mk-fs-body); }
 }
-
-/* 暗色：色值全走 token 后只剩协议卡的两处紫调 */
-[data-theme='dark'] .sdp-rule { background: rgba(141, 107, 255, 0.08); }
 
 </style>

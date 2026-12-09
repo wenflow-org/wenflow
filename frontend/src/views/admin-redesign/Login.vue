@@ -84,12 +84,13 @@
 
         <aside class="auth__demo-side">
           <!-- 2026-10-15 用户拍板「结合设计语言设计属于 admin 的登录页，不照搬用户侧」：
-               右侧改为管理控制台导览——分组/图标取自侧栏清单（manifest），排版沿用管理端
-               设计语言（大写小字分组标签 + 线性图标条目 + --mk-* 令牌），不是用户侧
-               目标对话演示的复制品，也不携带任何运行期数字。 -->
+               右侧是管理控制台的导航概览——分组与图标取自侧栏清单（manifest），
+               沿用管理端设计语言（大写小字分组标签 + 线性图标条目 + --mk-* 令牌）。
+               2026-12-09 文案降噪：删掉「真实学习者与虚拟学习者的教学观测台」这句宣传语，
+               以及每行下面那句把组内页面逐个念一遍的副文（侧栏里本来就能看到）；
+               五组标签本身就是「控制台里有什么」的完整答案。 -->
           <div class="cpreview">
             <p class="cpreview__cap">管理控制台</p>
-            <h2 class="cpreview__title">真实学习者与虚拟学习者的教学观测台</h2>
             <ul class="cpreview__list">
               <li v-for="d in DOMAINS" :key="d.label" class="cpreview__row">
                 <span class="cpreview__ico" aria-hidden="true">
@@ -97,7 +98,6 @@
                 </span>
                 <span class="cpreview__text">
                   <strong>{{ d.label }}</strong>
-                  <small>{{ d.sub }}</small>
                 </span>
               </li>
             </ul>
@@ -126,14 +126,15 @@ const isDark = useIsDark();
 
 /* 右侧导览的域清单：分组名与图标与侧栏清单（manifest.ts）同源，是「控制台里有什么」的
    静态事实，不含任何运行期计数——登录页不展示会过期的数字。
+   2026-12-09：每组的 sub（组内页面清单）删除，标签本身即分组名。
    2026-10-27 用户「账号与接入组不要了，组内页面移到运营」：侧栏收成 5 组，
    本清单同步；2026-11-01 模型与接入与系统运维四页签合并为「系统设置」，仍在运营组。 */
-const DOMAINS: { label: string; sub: string; icon: Component }[] = [
-  { label: '运营', sub: '运营待办、反馈、成就与公告，以及系统设置、用户账号', icon: Megaphone },
-  { label: '学习', sub: '目标对话、学习路径、教学会话、学习状态与复习积压', icon: Users },
-  { label: '仿真', sub: '虚拟学习者运行、会话评审报告与学习者卡库', icon: FlaskConical },
-  { label: 'Skill', sub: '字段流转、Skill 目录与插件', icon: Sparkles },
-  { label: '观测与排查', sub: '执行日志、审计日志、成本分析与健康中心', icon: ScrollText }
+const DOMAINS: { label: string; icon: Component }[] = [
+  { label: '运营', icon: Megaphone },
+  { label: '学习', icon: Users },
+  { label: '仿真', icon: FlaskConical },
+  { label: 'Skill', icon: Sparkles },
+  { label: '观测与排查', icon: ScrollText }
 ]
 import { useRoute, useRouter } from 'vue-router'
 import { adminAuthApi, markAdminSession } from '@/api/adminApi'
@@ -549,13 +550,7 @@ onMounted(() => {
   color: var(--mk-faint);
   user-select: none;
 }
-.cpreview__title {
-  margin: 0;
-  font-size: var(--mk-fs-emphasis);
-  font-weight: 700;
-  line-height: 1.5;
-  color: var(--ink);
-}
+/* .cpreview__title 已随导览宣传语删除（2026-12-09 文案降噪） */
 .cpreview__list {
   list-style: none;
   margin: 2px 0 0;
@@ -608,11 +603,7 @@ onMounted(() => {
   font-weight: 600;
   color: var(--ink);
 }
-.cpreview__text small {
-  font-size: var(--mk-fs-micro);
-  color: var(--muted);
-  line-height: 1.55;
-}
+/* .cpreview__text small 已随分组副文删除（2026-12-09 文案降噪） */
 
 .auth__footer {
   position: relative;

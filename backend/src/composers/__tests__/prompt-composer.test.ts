@@ -107,6 +107,51 @@ describe('callPrompt runtime overrides', () => {
     }))
   })
 
+  it('调用点提供 systemPromptOverride 时不记 promptDrift（派生的 default 与 DB 永不相等）', async () => {
+    // 复现 teaching-board-design：默认 prompt 是「DB 正文剥掉 mode 标记 + 拼图型契约」的派生版，
+    // 实际发出去的是 override。此前仍拿 defaultSystemPrompt 比 DB，107 次调用全被记成 drift。
+    mockGetActivePrompt.mockResolvedValue({
+      systemPrompt: 'db prompt with markers',
+      version: 3,
+      metadata: { promptLab: { runtimeContract: ACTIVE_METADATA_RUNTIME_CONTRACT } }
+    })
+    const result = await runWithContext({
+      promptRuntimeOverride: { systemPromptOverride: 'derived prompt + figure guide' },
+    }, () => callPrompt({
+      agentId: 'skill:test-drift',
+      defaultSystemPrompt: 'derived prompt',
+      requireActivePrompt: true,
+      caller: { skillId: 'test-drift' },
+      buildUserPayload: () => ({}),
+      normalizeOutput: parsed => parsed
+    }, {}))
+
+    expect(result.success).toBe(true)
+    expect(result.debug.promptDrift).toBeNull()
+    expect(mockPromptCallCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ promptDrift: false })
+    }))
+  })
+
+  it('没有 override 时仍比对 defaultSystemPrompt 与 DB（真漂移要能报出来）', async () => {
+    mockGetActivePrompt.mockResolvedValue({
+      systemPrompt: 'db prompt v2',
+      version: 2,
+      metadata: { promptLab: { runtimeContract: ACTIVE_METADATA_RUNTIME_CONTRACT } }
+    })
+    const result = await runWithContext({}, () => callPrompt({
+      agentId: 'skill:test-real-drift',
+      defaultSystemPrompt: 'code default prompt',
+      requireActivePrompt: true,
+      caller: { skillId: 'test-real-drift' },
+      buildUserPayload: () => ({}),
+      normalizeOutput: parsed => parsed
+    }, {}))
+
+    expect(result.success).toBe(true)
+    expect(result.debug.promptDrift?.driftDetected).toBe(true)
+  })
+
   it('Context Envelope 默认不进入 payload，但可用于显式业务投影和 Gateway telemetry', async () => {
     mockGetActivePrompt.mockResolvedValue({
       systemPrompt: 'active prompt',

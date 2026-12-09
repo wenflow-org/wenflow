@@ -72,7 +72,7 @@ describe('path-planning raw validator', () => {
     })).toEqual({ valid: false, failureReason: 'PATH_PLANNING_STAGE_NUMBER_GAP' })
   })
 
-  it('enforces exact milestone count when expectedMilestones is provided', () => {
+  it('阶段数只受全局 1..8 护栏约束：上游 hint 越界只记 warning，不打回', () => {
     const output3 = {
       ...validOutput,
       milestones: [
@@ -81,31 +81,28 @@ describe('path-planning raw validator', () => {
         { stageNumber: 3, title: 't3', coreConcept: 'concept-1' },
       ],
     }
-    // 数量匹配 → 通过
+    // 2026-12-09 层权责收口：expectedMilestones / milestoneRange / forced 全部降级为软提示
     expect(validatePathPlanningOutput(output3, 3)).toEqual({ valid: true })
-    // 数量不匹配 → 打回（关键：prompt 要求精确输出 N 个，代码层仍然是硬校验）
     expect(validatePathPlanningOutput(output3, 4)).toEqual({
-      valid: false,
-      failureReason: 'PATH_PLANNING_MILESTONE_COUNT_MISMATCH(expected=4, got=3)',
+      valid: true,
+      warnings: ['PATH_PLANNING_MILESTONE_COUNT_OUTSIDE_HINT(count=3, hint=4..4)'],
+    })
+    expect(validatePathPlanningOutput(output3, 2, [4, 6])).toEqual({
+      valid: true,
+      warnings: ['PATH_PLANNING_MILESTONE_COUNT_OUTSIDE_HINT(count=3, hint=4..6)'],
     })
   })
 
-  it('targetMilestones（forced）优先于区间：区间内的数也要打回', () => {
-    const output4 = {
+  it('超过全局 8 阶段硬帽 → 通过但仍出 warning（结构问题交 path-reviewer，不硬拦）', () => {
+    const nine = {
       ...validOutput,
-      milestones: [
-        { stageNumber: 1, title: 't1', coreConcept: 'concept-1' },
-        { stageNumber: 2, title: 't2', coreConcept: 'concept-1' },
-        { stageNumber: 3, title: 't3', coreConcept: 'concept-1' },
-        { stageNumber: 4, title: 't4', coreConcept: 'concept-1' },
-      ],
+      milestones: Array.from({ length: 9 }, (_, i) => ({
+        stageNumber: i + 1, title: `t${i + 1}`, coreConcept: 'concept-1',
+      })),
     }
-    // 只看区间时 4 ∈ [4,6] 本就通过；forced=2 必须打回
-    expect(validatePathPlanningOutput(output4, 2, [4, 6])).toEqual({ valid: true })
-    expect(validatePathPlanningOutput(output4, 2, [4, 6], 2)).toEqual({
-      valid: false,
-      failureReason: 'PATH_PLANNING_MILESTONE_COUNT_MISMATCH(expected=2, got=4)',
-    })
+    const result = validatePathPlanningOutput(nine)
+    expect(result.valid).toBe(true)
+    expect(result.warnings).toContain('PATH_PLANNING_MILESTONE_COUNT_ABOVE_HARD_CAP(count=9, cap=8)')
   })
 
   it('reports insufficient hub reuse as warning (non-blocking audit)', () => {

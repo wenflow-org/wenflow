@@ -38,8 +38,10 @@
                现在压成一行 1px 分隔摘要条，只保留 5 个有决策意义的：
                本节额度（预算与承接合一）· 排队 · 检索成功率 · 今日限额 · 明日预计。
                「需回路径重学」不是常态读数，只在 >0 时作为告警补进来。
-               余下的换算口径全部留在 title。 -->
-          <div class="mr__strip"><MkStatStrip :items="planKpiItems" layout="inline" aria-label="课内温故计划指标" /></div>
+               余下的换算口径全部留在 title。
+               2026-12-09 排版修复：inline 档是 flex 自适应，5 个读数挤成左端 ~400px 一团、
+               右半张卡全空；改 grid 档——5 格等宽摊满卡宽，读数与下方表格、右侧卡缘对齐。 -->
+          <div class="mr__strip"><MkStatStrip :items="planKpiItems" layout="grid" aria-label="课内温故计划指标" /></div>
 
           <div v-if="detail.reviewPlan?.items.length" class="mk-table-scroll">
           <!-- 列宽契约（2026-12-05 Quiet UI）：此前概念列同样吃光剩余宽度，
@@ -228,7 +230,7 @@
           </div>
 
           <h4 class="mr__h4">
-            归并建议（将别名并入主概念）
+            归并建议
           </h4>
           <div v-if="detail.audit.proposals.length" class="mk-table-scroll">
           <table class="mk-table">
@@ -374,7 +376,7 @@
           <!-- 2026-11-02 冗余副文清理：撤掉副标「误提取的无用概念，确认后清理」——释义与上级
                标题括号逐字重复；「确认后」由本组表格的操作列（确认 / 驳回）自明 -->
           <h4 class="mr__h4">
-            未归类记忆清理（误提取的无用概念）
+            未归类记忆清理
           </h4>
           <!-- R7 任务书 B：dropCandidates 此前只在类型里声明计数、从不渲染（审计 CC-2）——补第三组建议列表 -->
           <div v-if="mrDropCount" class="mk-table-scroll">
@@ -461,7 +463,7 @@
           </p>
 
           <!-- alias 式归并（S3 非破坏策略，现行默认）：凭据同样按次留档；此前前端从未渲染（detail 里一直有） -->
-          <h4 class="mr__h4">别名归并（不删除记录：登记别名并改指向）</h4>
+          <h4 class="mr__h4">别名归并</h4>
           <div v-if="appliedAliasRollbackable.length" class="mk-table-scroll">
           <table class="mk-table">
             <thead><tr><th scope="col">归并目标</th><th scope="col">别名</th><th class="mk-num" scope="col">改指向记录数</th><th scope="col">执行时间</th><th scope="col"></th></tr></thead>
@@ -1250,14 +1252,15 @@ td.mr__sub { display: table-cell; }
 /* 明细容器：嵌入态不做内部滚动（列表态的 flex:1 + overflow-y:auto 随独立页退役） */
 .mr__detail { display: grid; gap: 12px; align-content: start; }
 .mr__detail--embed { flex: 0 0 auto; overflow: visible; }
-/* 温故计划指标条：grid 档（读数条）格自带 12px 16px 内边距、auto-fit 等宽摊满卡宽，
-   外层不再叠 padding（原 inline 档首格 padding-left:0 的 16px 补偿随之退役） */
+/* 温故计划指标条：5 格等宽（MkStatStrip grid 档），格内 12×16 内衬由原语给。
+   2026-12-09 排版修复：
+   ① inline 档（flex 自适应）在 1556px 卡宽下把 5 个读数压成左端 400px 一团，
+      右半张卡全空——改 grid 档后 5 格各约 305px 摊满，读数与表头/卡缘同一竖线。
+   ② 首格由原语给 16px 内衬（首格标签 x=255，与卡头标题同一条左基线）；
+      末格补 16px 右内衬，让最后一个读数的右缘与卡内边、表头右缘对齐。
+      条带自身不另加左右内衬——否则首格会变成 32px 缩进，三条基线又错开。 */
 .mr__strip { padding: 0; border-bottom: 1px solid var(--mk-line); }
-/* 2026-12-05 Quiet UI：8 项 4×2 压成单行 5 项摘要条（layout=inline）。
-   inline 档的格子是 flex 自适应，1.5k 宽下不会聚堆（有 1px 竖分隔与统一内衬）；
-   窄屏仍按 flex-wrap 自然折行，不再固定 4/2 列。 */
-.mr__strip :deep(.mk-stat-strip--inline) { gap: 0; align-items: center; }
-.mr__strip :deep(.mk-stat-strip--inline .mk-stat) { padding-block: 10px; }
+.mr__strip :deep(.mk-stat-strip--grid .mk-stat) { padding-block: 10px; }
 /* 明细区百分比列（批E）：数字+色阶条，与概览带/用户表同一语言 */
 /* 率值格（记忆强度 / 置信度 / 相似度 / 掌握度）已收进全站原语 .mk-meter：
    条子 + 数值同一行、数值固定槽右对齐。此前 .mr-pct 是「上数值 + 下短条」右对齐，
@@ -1275,11 +1278,14 @@ td.mr__sub { display: table-cell; }
 /* 低于 70%（优先安排）才点琥珀，其余保持中性，不再整列交通灯 */
 .mr-strength--low { color: var(--mk-amber); }
 
-/* 课内温故计划表：列宽契约（2026-12-05 Quiet UI）。
-   与上方「记忆与到期概念总表」同一条处理——概念列给上限，读数右贴齐，
-   多余宽度落在表格右侧而不是概念与读数之间。来源路径列给足宽（要放路径标题 + 跳转），
-   但它已是最右列，超出时由 mk-table-scroll 横向滚动兜住。 */
-.mr-plan { table-layout: fixed; width: 100%; max-width: 1120px; }
+/* 课内温故计划表：列宽契约（2026-12-09 修订）。
+   2026-12-05 曾给本表 1120px 上限，理由是「概念列别吃光宽度、读数右贴齐」。
+   但 4K / 宽屏实测：卡片 1556px、表格只占 1120px，右侧留 436px 死白；
+   而上方总表另有 920px 上限——同一屏三张表三个右缘（1120 / 920 / 卡缘），
+   整页读起来像「都往左上角缩」。现在两张表都铺满卡宽（width:100%），
+   列宽仍固定，多余宽度按比例摊给各列；表格右缘与卡内边、读数条同一条竖线。
+   来源路径列给足宽（要放路径标题 + 跳转），它已是最右列。 */
+.mr-plan { table-layout: fixed; width: 100%; }
 .mr-plan__col-concept { width: 260px; }
 .mr-plan__col-num { width: 92px; }
 .mr-plan__col-reason { width: 120px; }
@@ -1291,10 +1297,10 @@ td.mr__sub { display: table-cell; }
 /* 审计处理队列（批E）：复用概览带队列格语言 */
 /* auto-fit：窄屏不挤成 5 等份，宽屏不浪费（原固定 repeat(5) 在窄屏下每格 <100px） */
 .mr-audit-queue { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; padding: 10px 16px 4px; }
-.mr-audit-queue__item { display: grid; gap: 1px; padding: 8px 11px; border-radius: var(--mk-radius-lg); background: var(--mk-surface-2); }
+.mr-audit-queue__item { display: grid; gap: 1px; padding: 8px 11px; border-left: 1px solid var(--mk-line); }
+.mr-audit-queue__item:first-child { border-left: 0; }
 .mr-audit-queue__item--hot { background: color-mix(in srgb, var(--mk-amber) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-amber) 32%, transparent); }
 .mr-audit-queue__item--hot b { color: var(--mk-amber); }
-.mr-audit-queue__item--quiet { background: transparent; }
 .mr-audit-queue__item b { font-size: 18px; font-weight: 800; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .mr-audit-queue__item b i { font-style: normal; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-faint); }
 .mr-audit-queue__item span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -1309,12 +1315,9 @@ td.mr__sub { display: table-cell; }
   margin: 10px 16px 14px;
   padding: 8px 10px 8px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
-  background: var(--mk-surface-2);
 }
 .mr-bulk.is-active {
   border-color: color-mix(in srgb, var(--mk-blue) 38%, transparent);
-  background: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-surface-2));
 }
 .mr-bulk__status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .mr-bulk__count { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); font-variant-numeric: tabular-nums; }

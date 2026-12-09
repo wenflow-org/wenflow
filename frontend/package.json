@@ -19,15 +19,8 @@
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
-    "design:check": "node scripts/check-design-system.mjs",
-    "design:baseline": "node scripts/check-design-system.mjs --update",
     "design:tokens": "node scripts/wf-token-probe.mjs",
     "design:tokens:diff": "node scripts/wf-token-probe.mjs --diff",
-    "admin:ui:check": "node scripts/check-admin-ui-contract.mjs",
-    "admin:type:check": "node scripts/check-admin-typography.mjs",
-    "copy:check": "node scripts/check-ui-copy.mjs",
-    "copy:list": "node scripts/check-ui-copy.mjs --list",
-    "copy:baseline": "node scripts/check-ui-copy.mjs --update",
     "format": "prettier --write src/"
   },
   "dependencies": {

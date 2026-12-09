@@ -530,9 +530,18 @@ export async function validateExternalUrl(
   // 旧实现把这段放在 isAlwaysBlockedAddress / 私网校验之前，白名单域名解析到
   // 169.254.169.254、127.0.0.1 或 198.18/15 外的保留段都会直接放行（public-only 也不拦）。
   if (isTrustedHostname(hostname)) {
-    if (addresses.some(item => isLocalOrPrivateAddress(item.address))) {
+    // 受信域名仍要过「本机/局域网」闸门，但闸门口径取**全局**私网放行策略：
+    // SAFE_HTTP_TRUSTED_HOSTS 是运维显式写下的域名白名单，而 `public-only` 只是
+    // 各家 provider 自己保守的默认值（bge/tavily/tinyfish/exa 都硬写它）。
+    // 两者叠加时旧实现让 provider 的默认值一票否决，于是
+    // SAFE_HTTP_ALLOW_PRIVATE_NETWORK=true（开发默认）也放不进 fake-IP/TUN 环境。
+    // 2026-12-08 实测：Clash 把 newapi.wenflow.org 解析成 fc00::1c8 + 198.18.1.210，
+    // fc00::/7 属私网 → 被 public-only 拒 → embedding:check 报 EMBEDDING_UPSTREAM_UNAVAILABLE，
+    // 只能靠 hosts 钉 IP 绕过。这里改为受信域名只认全局策略。
+    if (addresses.some(item => isLocalOrPrivateAddress(item.address)
+      && !canAccessPrivateNetwork(hostname, item.address))) {
       throw new UnsafeUrlError(
-        '受信域名解析到了本机或局域网地址，拒绝放行；SAFE_HTTP_TRUSTED_HOSTS 仅用于 fake-IP/TUN 代理'
+        '受信域名解析到了未授权的本机或局域网地址；请开启 SAFE_HTTP_ALLOW_PRIVATE_NETWORK 或在平台的「连接与安全」里登记该主机'
       )
     }
     if (addresses.some(item => isAlwaysBlockedAddress(item.address) && !isFakeIpPlaceholderAddress(item.address))) {
@@ -540,10 +549,13 @@ export async function validateExternalUrl(
         '受信域名解析到了 Link-local、元数据或保留地址，拒绝放行；SAFE_HTTP_TRUSTED_HOSTS 仅用于 fake-IP/TUN 代理'
       )
     }
+    // fake-IP 场景优先连 198.18/15 的占位地址：该段一定被 TUN 接管；
+    // 同一批解析里的 fc00::/7 占位按数组顺序直连未必可达。
+    const chosen = addresses.find(item => isFakeIpPlaceholderAddress(item.address)) ?? addresses[0]
     return {
       url,
-      address: addresses[0].address,
-      family: addresses[0].family as 4 | 6
+      address: chosen.address,
+      family: chosen.family as 4 | 6
     }
   }
   if (addresses.some(item => isAlwaysBlockedAddress(item.address))) {
