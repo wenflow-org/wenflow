@@ -18,52 +18,69 @@
 
 | 字段 | 类型 | handoff |
 |---|---|---|
-| `understanding.surface_goal` | string | goal-agent |
-| `understanding.real_problem` | string | goal-agent |
-| `understanding.available_resources.time_budget` | string | goal-agent |
-| `understanding.success_criteria.observable_result` | string | goal-agent |
-| `understanding.available_resources.time_horizon` | string | goal-agent |
-| `understanding.current_baseline.level` | string | goal-agent |
-| `understanding.current_baseline.evidence` | string | goal-agent |
-| `understanding.success_criteria.acceptance_check` | string | goal-agent |
-| `understanding.available_resources.time_per_session` | string | goal-agent |
-| `understanding.constraints_and_boundaries` | array<string> | goal-agent |
-| `understanding.pain_points` | array<string> | goal-agent |
-| `understanding.scenario` | string | goal-agent |
-| `understanding.deadline_text` | string | goal-agent |
-| `understanding.background_experience` | string | goal-agent |
-| `understanding.targetDiscipline` | string | goal-agent, path |
-| `understanding.applicationContext` | string | goal-agent, path |
-| `clarification` | object | goal-agent |
-| `nextAction` | enum | goal-agent |
-| `proposalAction` | enum? | goal-agent |
-| `understanding.deadline_date` | string | goal-agent |
-| `understanding.time_dimensions` | object | goal-agent |
+| `state.stage` | string | goal-agent |
+| `state.confidence` | number | — |
+| `state.conversationId` | string | goal-agent |
+| `state.isCompleted` | boolean | goal-agent |
 | `understanding.primary_block_type` | string | goal-agent |
 | `understanding.recurrence` | string | goal-agent |
 | `understanding.block_type_evidence` | string | goal-agent |
-| `understanding.support_need` | string | goal-agent |
-| `understanding.school_anchor` | object | goal-agent |
 | `understanding.skill_nature` | string | goal-agent, path |
 | `understanding.platform_judgment` | string | goal-agent, path |
-| `understanding.needsMaterial` | object | path |
+| `understanding.targetDiscipline` | string | goal-agent, path |
+| `understanding.applicationContext` | string | goal-agent, path |
+| `understanding.suspected_prerequisites` | array<string> | goal-agent |
+| `understanding.learning_signal` | string | goal-agent |
+| `understanding.goal_orientation` | string | goal-agent |
+| `understanding.cognitive_profile` | object | goal-agent |
+| `understanding.emotional_profile` | object | goal-agent |
+| `understanding.school_anchor` | object | goal-agent |
+| `understanding.needsMaterial` | object | goal-agent, path |
+| `understanding.surface_goal` | string | goal-agent |
+| `understanding.real_problem` | string | goal-agent |
+| `understanding.background_experience` | string | goal-agent |
+| `understanding.constraints_and_boundaries` | array<string> | goal-agent |
+| `understanding.pain_points` | array<string> | goal-agent |
+| `understanding.scenario` | string | goal-agent |
+| `understanding.current_baseline.level` | string | goal-agent |
+| `understanding.current_baseline.evidence` | string | goal-agent |
+| `understanding.success_criteria.observable_result` | string | goal-agent |
+| `understanding.success_criteria.acceptance_check` | string | goal-agent |
+| `understanding.available_resources.time_budget` | string | goal-agent |
+| `understanding.available_resources.time_horizon` | string | goal-agent |
+| `understanding.available_resources.time_per_session` | string | goal-agent |
+| `understanding.deadline_text` | string | goal-agent |
+| `understanding.deadline_date` | string | goal-agent |
+| `understanding.time_dimensions` | object | goal-agent |
+| `understanding.support_need` | string | goal-agent |
+| `clarification.core` | object | goal-agent |
+| `clarification.baseline` | object | goal-agent |
+| `clarification.stopping` | object | goal-agent |
+| `clarification.constraints` | object | goal-agent |
+| `clarification.assumptions` | array<string> | goal-agent |
+| `clarification.blockingNeed` | string | goal-agent |
+| `clarification.unknowns` | array<object> | goal-agent |
+| `nextAction` | enum | goal-agent |
+| `proposalAction` | enum? | goal-agent |
 | `confirmedProposal.learning_direction` | string | goal-agent |
 | `confirmedProposal.first_deliverable` | string | goal-agent |
 | `confirmedProposal.key_stages` | array<string> | goal-agent |
 | `confirmedProposal.out_of_scope` | array<string> | goal-agent |
 | `confirmedProposal.scope_size` | string | goal-agent |
 | `userVisible` | string | — |
-| `goalConversation.nextQuestions` | array<string> | — |
 | `goalConversation.quickReplies` | array<string> | — |
-| `core.conversationId` | string | goal-agent |
-| `core.stage` | string | goal-agent |
-| `core.confidence` | number | — |
-| `core.isCompleted` | boolean | goal-agent |
+| `goalConversation.nextQuestions` | array<string> | — |
 
 ### 合法沙盘键（sandbox: 对账注册表）
 
 ```
-sandbox:goal-agent.clarification
+sandbox:goal-agent.clarification.assumptions
+sandbox:goal-agent.clarification.baseline
+sandbox:goal-agent.clarification.blockingNeed
+sandbox:goal-agent.clarification.constraints
+sandbox:goal-agent.clarification.core
+sandbox:goal-agent.clarification.stopping
+sandbox:goal-agent.clarification.unknowns
 sandbox:goal-agent.collectedData.confirmedProposal
 sandbox:goal-agent.collectedData.history
 sandbox:goal-agent.collectedData.latestMessage
@@ -74,6 +91,7 @@ sandbox:goal-agent.confirmedProposal.key_stages
 sandbox:goal-agent.confirmedProposal.learning_direction
 sandbox:goal-agent.confirmedProposal.out_of_scope
 sandbox:goal-agent.confirmedProposal.scope_size
+sandbox:goal-agent.understanding.applicationContext
 sandbox:goal-agent.understanding.available_resources.time_budget
 sandbox:goal-agent.understanding.available_resources.time_horizon
 sandbox:goal-agent.understanding.available_resources.time_per_session
@@ -83,15 +101,22 @@ sandbox:goal-agent.understanding.current_baseline.evidence
 sandbox:goal-agent.understanding.current_baseline.level
 sandbox:goal-agent.understanding.deadline_date
 sandbox:goal-agent.understanding.deadline_text
+sandbox:goal-agent.understanding.goal_orientation
+sandbox:goal-agent.understanding.learning_signal
+sandbox:goal-agent.understanding.needsMaterial
 sandbox:goal-agent.understanding.pain_points
+sandbox:goal-agent.understanding.platform_judgment
 sandbox:goal-agent.understanding.primary_block_type
 sandbox:goal-agent.understanding.real_problem
 sandbox:goal-agent.understanding.recurrence
 sandbox:goal-agent.understanding.scenario
 sandbox:goal-agent.understanding.school_anchor
+sandbox:goal-agent.understanding.skill_nature
 sandbox:goal-agent.understanding.success_criteria.acceptance_check
 sandbox:goal-agent.understanding.success_criteria.observable_result
 sandbox:goal-agent.understanding.surface_goal
+sandbox:goal-agent.understanding.suspected_prerequisites
+sandbox:goal-agent.understanding.targetDiscipline
 sandbox:goal-agent.understanding.time_dimensions
 ```
 
@@ -355,8 +380,14 @@ sandbox:teaching-agent.teachingState.teachingControlContext
 | `nextStep` | string | — |
 | `pathHint` | string | — |
 | `paceHint` | string | — |
-| `emptyStateCopy` | string | — |
 | `warningCopy` | string | — |
+| `rationale` | string | — |
+| `stallRisk` | number | — |
+| `predictedTone` | string | — |
+| `toneDetail` | string? | — |
+| `suggestedDepth` | string | — |
+| `depthDetail` | string? | — |
+| `focusConcepts` | string[] | — |
 
 ### 合法沙盘键（sandbox: 对账注册表）
 

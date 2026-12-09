@@ -636,6 +636,23 @@ export function getActiveSkillIds(book?: SkillsBook): Set<string> {
   return new Set(source.skills.map((entry) => entry.skillId));
 }
 
+/**
+ * alias → canonical skillId（F9 保证 alias 全表唯一）。
+ *
+ * 为什么对账需要它：2026-12 的「27 个 id 全量改名」把 stage-designer / kc-mapper /
+ * virtual-learner-* 等旧名留在 DB 里（agent_prompts 的 ACTIVE 行按「不动历史数据」口径
+ * 不迁移）。W1/W2 只看 skillId 集合做差集，于是这些**旧名延续**被当成"残留记录"报异常，
+ * 健康中心长期挂 27 项红点，真问题反而看不出差别——与 retiredExempt 同一个病灶。
+ */
+export function getSkillAliasMap(book?: SkillsBook): Map<string, string> {
+  const source = book || loadSkillsBookRaw();
+  const map = new Map<string, string>();
+  for (const entry of source.skills) {
+    for (const alias of entry.aliases || []) map.set(alias, entry.skillId);
+  }
+  return map;
+}
+
 /** parentAgent → skillIds（agentMembers 派生源，文件顺序即成员顺序） */
 export function getParentAgentMembers(book?: SkillsBook): Map<string, string[]> {
   const source = book || loadSkillsBookRaw();

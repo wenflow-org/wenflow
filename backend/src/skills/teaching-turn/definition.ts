@@ -61,7 +61,6 @@ export const teachingTurnRuntimeDefinition: RuntimeDefinitionRecord = {
       'analysis.engagement',
       'analysis.loadBand',
       'analysis.loadIndex',
-      'analysis.loadBasis',
       'knowledge.currentPoint',
       'knowledge.points[]',
       'pedagogy.strategies[]',

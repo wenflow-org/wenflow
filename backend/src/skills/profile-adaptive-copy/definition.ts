@@ -32,7 +32,6 @@ export const adaptiveGuidanceCopyRuntimeDefinition: RuntimeDefinitionRecord = {
       pathHint: { type: 'string', description: '当前路径提示' },
       nextStep: { type: 'string', description: '下一步建议' },
       paceHint: { type: 'string', description: '节奏提示' },
-      emptyStateCopy: { type: 'string', description: '空状态文案' },
       warningCopy: { type: 'string', description: '风险/提醒文案' },
     },
   },

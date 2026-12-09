@@ -298,7 +298,12 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
 
   // issue #196 守卫：写入快照台账（globalBackground，来源 learner_evidence 蒸馏）的每一项，
   // 都必须被至少一个消费侧投影承载——这正是原先 transferSignals 缺失的那一环。
-  it('globalBackground 台账项被消费侧投影逐一承载（防「产出后无人消费」）', () => {
+  //
+  // 2026-12-09 收窄：reusableFoundations 是**有意的例外**（产品决策 B）——它只供画像展示
+  // （admin LearnerDetail）与 profile-agent 投影，教学链的提示词一条都没读它，
+  // path-planning 白名单里也已有 masteredConcepts。从课堂投影摘除是省 token，不是断链；
+  // 台账本体仍留在 globalBackground，供 guidance/review 投影使用。
+  it('globalBackground 台账项被消费侧投影逐一承载（reusableFoundations 为有意例外）', () => {
     const withAll = {
       ...heavySnapshot(),
       knowledgeMemory: {
@@ -313,12 +318,15 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
       },
     } as any;
     const bk = learnerProjectionService.toTeachingProjection(withAll).backgroundKnowledge;
-    expect(bk.reusableFoundations.length).toBeGreaterThan(0);
+    // 课堂投影不再带 reusableFoundations（有意的省 token，不是漏接）
+    expect('reusableFoundations' in bk).toBe(false);
     expect(bk.blockedFoundations.length).toBeGreaterThan(0);
     expect(bk.recurringConfusions.length).toBeGreaterThan(0);
     expect(bk.transferSignals.length).toBeGreaterThan(0);
     // conceptLedger 在课堂投影里以 recentConceptLedger 承载
     expect(bk.recentConceptLedger.length).toBeGreaterThan(0);
+    // 台账本体仍在：画像展示侧投影照常读得到
+    expect(withAll.knowledgeMemory.globalBackground.reusableFoundations).toEqual(['R1']);
   });
 });
 

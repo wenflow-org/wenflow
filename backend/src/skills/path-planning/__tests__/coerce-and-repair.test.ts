@@ -103,6 +103,16 @@ describe('buildPathValidationRepairNotice', () => {
     expect(unbound).toContain('concept-1');
   });
 
+  it('阶段数越界不再走修复提示（2026-12-09 降级为 warning，不触发重试）；名称缺失仍有针对性提示', () => {
+    // 阶段数硬闸已撤：该码不会再作为失败原因出现，落到通用骨架即可（不会误导模型去硬压阶段数）
+    const range = buildPathValidationRepairNotice('PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE(expected=1..2, got=4)');
+    expect(range).toContain('请只输出一个学习路径 JSON 对象'); // 通用兜底
+
+    const name = buildPathValidationRepairNotice('PATH_PLANNING_NAME_MISSING');
+    expect(name).toContain('name');
+    expect(name).toContain('12-20');
+  });
+
   it('失败码被前缀包裹时仍能命中（真实 failureReason 形态）', () => {
     const notice = buildPathValidationRepairNotice('校验失败：PATH_PLANNING_HUB_CONCEPT_MULTIPLE（上次多个 hub）');
     expect(notice).toContain('多个 role="hub"');

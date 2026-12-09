@@ -34,6 +34,56 @@ export interface PredictionRecordInput {
   sessionId?: string;
   prediction: LearningPredictorOutput;
   summaryEcho?: string;
+  /** 冷启动预测（调用方按 isColdStartPrediction 判定）：不参与命中率分母 */
+  coldStart?: boolean;
+}
+
+/**
+ * 冷启动判据（与 prompts/core/profile-learning-predict.yaml 的「冷启动豁免」同源）：
+ * - 知识状态摘要为空 / 「无历史摘要」；
+ * - 四个硬证据键（contractGaps / checkpointEvidence / retentionHints / paceMode）全缺；
+ * - 疲劳信号缺失或 low。
+ *
+ * 三者同时成立才算冷启动——任何一条有实质内容，预测就有可校准的依据。
+ */
+export function isColdStartPrediction(input: {
+  knowledgeStateSummary?: string | null;
+  fatigueSignal?: string | null;
+  hardEvidence?: Record<string, unknown> | null;
+}): boolean {
+  const summary = String(input.knowledgeStateSummary ?? '').trim();
+  if (summary.length > 0 && summary !== '无历史摘要') return false;
+  const fatigue = String(input.fatigueSignal ?? '').trim().toLowerCase();
+  if (fatigue && fatigue !== 'low') return false;
+  const evidence = input.hardEvidence ?? {};
+  return !['contractGaps', 'checkpointEvidence', 'retentionHints', 'paceMode']
+    .some((key) => evidence[key] !== undefined && evidence[key] !== null);
+}
+
+/**
+ * 历史行的冷启动判定（回填用；新行直接用 `coldStart` 列）。
+ *
+ * 只用两条**显式**证据，不做「summaryEcho 为空 ⇒ 冷启动」的推断：
+ * - `summaryEcho` 以 `[cold-start]` 开头 ⇒ 写入侧已按精确判据打标（2026-12-09 起）；
+ * - `rationale` 命中冷启动措辞（「冷启动」「无历史摘要」「缺乏历史知识摘要」等）。
+ *
+ * 为什么不用空 echo：没有摘要 ≠ 没有可校准依据——预测器读了检查点正误/契约缺口等硬证据
+ * 时同样可能没有摘要，那些行是真判断，剔掉会把有效样本也砍掉。宁可少剔，不可多剔。
+ * 实测 92 行里 48 行的 rationale 明确写了冷启动/无历史摘要。
+ *
+ * 现在只用于 `backfillColdStartFlags()` 一次性回填：落库列就位后，统计侧直接读列，
+ * 不再逐行跑这条例规。
+ */
+export const COLD_START_ECHO_PREFIX = '[cold-start]';
+const COLD_START_RATIONALE_RE = /冷启动|无历史摘要|缺乏历史|没有历史|无历史(知识)?摘要/;
+
+export function isColdStartRow(row: {
+  summaryEcho?: string | null;
+  rationale?: string | null;
+}): boolean {
+  const echo = String(row.summaryEcho ?? '').trim();
+  if (echo.startsWith(COLD_START_ECHO_PREFIX)) return true;
+  return COLD_START_RATIONALE_RE.test(String(row.rationale ?? ''));
 }
 
 export type PredictionOutcome = 'smooth' | 'struggled' | 'failed';
@@ -76,12 +126,14 @@ interface StatsRow {
   outcome: string | null;
   suggestedDepth?: string | null;
   actualDepth?: string | null;
+  /** 冷启动预测（落库列）：不参与命中率分母 */
+  coldStart?: boolean | null;
 }
 
 export class PredictionCalibrationService {
   /** 记录一次任务前预测 */
   async recordPrediction(input: PredictionRecordInput): Promise<string> {
-    const { userId, pathId, taskId, milestoneId, sessionId, prediction, summaryEcho } = input;
+    const { userId, pathId, taskId, milestoneId, sessionId, prediction, summaryEcho, coldStart } = input;
     const id = `prd_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     await prisma.prediction_records.create({
       data: {
@@ -100,6 +152,7 @@ export class PredictionCalibrationService {
         toneDetail: prediction.toneDetail ?? null,
         depthDetail: prediction.depthDetail ?? null,
         summaryEcho: summaryEcho ? summaryEcho.slice(0, 500) : null,
+        coldStart: coldStart === true,
       },
     });
     return id;
@@ -184,17 +237,27 @@ export class PredictionCalibrationService {
   async empiricalStats(userId: string) {
     const rawRows = await prisma.prediction_records.findMany({
       where: { userId, outcome: { not: null } },
-      select: { stallRisk: true, predictedTone: true, outcome: true, suggestedDepth: true },
+      select: {
+        stallRisk: true, predictedTone: true, outcome: true, suggestedDepth: true,
+        coldStart: true,
+      },
     });
     // actualDepth 若将来落库（新列 / 既有 JSON 字段），只需在此 select 补上——读侧已优先取它。
-    const rows: StatsRow[] = rawRows.map((r) => ({
+    const allRows: StatsRow[] = rawRows.map((r) => ({
       ...r,
       actualDepth: readActualDepth(r),
     }));
+    // 2026-12-09：冷启动行单独剔除。模型在没有摘要、没有硬证据、疲劳=low 时给的是
+    // 0.45-0.55 的保守基线而非判断（实测 92 行里 64 行落在该区间），混进分母会把命中率
+    // 抹成随机水平。判据直接读落库列 coldStart（写入侧按精确判据打标；历史行由
+    // backfillColdStartFlags() 一次性回填）。
+    const coldStartTotal = allRows.filter((r) => r.coldStart === true).length;
+    const rows = allRows.filter((r) => r.coldStart !== true);
     const total = rows.length;
-    if (total === 0) {
+    if (rows.length === 0) {
       return {
         total,
+        coldStartTotal,
         stallHits: 0,
         toneHits: 0,
         stallHitRate: null,
@@ -259,6 +322,9 @@ export class PredictionCalibrationService {
 
     return {
       total,
+      /* 冷启动行数（不参与上面任何比率）：模型没有可校准依据时给的保守基线，
+         单列出来才能回答「这个预测器在真样本上到底准不准」。 */
+      coldStartTotal,
       /* 命中分子跟分母一起下发（2026-12-04）：前端只拿到比率时无法显示 9/12，
          只能拿 n 冒充分子，KPI 的账本读数对不上。 */
       stallHits,
@@ -274,6 +340,31 @@ export class PredictionCalibrationService {
       unclassifiedDepthCount,
     };
   }
+
+  /**
+   * 一次性回填历史行的 `coldStart`（2026-12-09 加列后跑一次）。
+   *
+   * 列默认 false，历史行的真实冷启动属性只能从已落库证据推断——用 `isColdStartRow`
+   * （`[cold-start]` 前缀 或 rationale 冷启动措辞）。只写 true，不写 false：
+   * 判不出来的行保持默认值，避免把「证据不足」误记成「确认不是冷启动」。
+   *
+   * 幂等：只处理 coldStart=false 的行，重复跑只会把同一批再刷一遍。
+   */
+  async backfillColdStartFlags(): Promise<{ scanned: number; marked: number }> {
+    const rows = await prisma.prediction_records.findMany({
+      where: { coldStart: false },
+      select: { id: true, summaryEcho: true, rationale: true },
+    });
+    const ids = rows.filter((row) => isColdStartRow(row)).map((row) => row.id);
+    if (ids.length > 0) {
+      await prisma.prediction_records.updateMany({
+        where: { id: { in: ids } },
+        data: { coldStart: true },
+      });
+    }
+    return { scanned: rows.length, marked: ids.length };
+  }
+
   /** 最近预测记录（含回写结果），供 profile-learner-models 前端展示「预测 vs 实际」 */
   async listRecentRecords(userId: string, take: number) {
     return prisma.prediction_records.findMany({

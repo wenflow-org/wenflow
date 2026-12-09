@@ -326,8 +326,11 @@ export async function collectHealthCenterScan(
         if (!db.prompt_call_logs?.findMany) {
           return { rows: [], note: 'prompt_call_logs 适配器未提供（运行时遥测不可用）' };
         }
+        // 时间窗（2026-12-09）：原先只按 createdAt desc 取 50 条、不设窗口，
+        // 于是「早就修好但历史行还留着」的漂移会永久占住卡片——改名前后的旧记录
+        // 一直顶在那里，新记录反而挤不进来。改为近 7 天，与「运行时降级事件」同窗口。
         const rows = await db.prompt_call_logs.findMany({
-          where: { promptDrift: true },
+          where: { promptDrift: true, createdAt: { gte: new Date(Date.now() - 7 * 86400000) } },
           select: { agentId: true, createdAt: true },
           orderBy: { createdAt: 'desc' },
           take: 50,
@@ -718,6 +721,8 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
     buildItem('runtime-prompt', {
       /* label 去掉「（遥测：代码侧 prompt vs DB ACTIVE）」：它和 cause 首句逐字同义，
          检查行渲染成「名字 + 解释」两行时会连着读两遍（2026-10-29 冗余副文审计）。 */
+      /* label 同样只留名字（2026-10-29 冗余副文审计 + 2026-12-09 复核）：
+         「近 7 天」这个窗口写在 cause 里，label 上再挂一遍会与 cause 首句同义复读。 */
       label: '运行时漂移',
       base: 'runtime',
       semantics: 'runtime-info',
@@ -727,7 +732,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
       detail: runtimeDriftRows.note
         ? [runtimeDriftRows.note]
         : groupRuntimeDriftRows(runtimeDriftRows.rows),
-      cause: '运行时遥测：每次 LLM 调用时比对"代码侧 prompt 与数据库 ACTIVE 版本"是否一致，记录异常',
+      cause: '运行时遥测：每次 LLM 调用时比对"代码侧 prompt 与数据库 ACTIVE 版本"是否一致，记录异常（近 7 天）',
       okNote: '近 7 天的调用里，代码侧 prompt 与数据库生效版本始终一致',
       action: 'none',
       fixHint: '只读观察项：出现漂移时，修复=重新同步数据库（w4 一键修复覆盖）',

@@ -65,7 +65,8 @@ rules:
     **不要为了让它"挂上"而硬造一条 taskKcLinks**（前置 KC 天然不会被任务直接关联，这是正常的）
   - 每个 subtask 关联到至少 1 个 KC（通过 taskKcLinks 里的 linkedKCs 字段，复数）
   - taskKcLinks 必须覆盖输入 subtasks 的**每一项**，且每项都要逐字回显该项的 taskKey 作为该条链接的
-    taskKey（稳定键，禁止改写、省略或自造）；taskTitle 照抄输入的 title 即可，仅供人读对照。
+    taskKey（稳定键，禁止改写、省略或自造）；taskTitle 照抄输入的 title——它既供人读对照，
+    也是 taskId 缺失时的回退匹配键（旧标注/未绑定链接靠它），不得改写或省略。
     同名任务靠 taskKey 区分，不得因为标题相同就合并成一条。
   - 如果提供 prerequisiteTree：unknownConcepts 里的每个前置概念都必须有一个完整 KC 对象（kcId/name/taxonomy），
     统一放进**首个需要它的 coreConcept** 的 kcs 数组里（不要新造 conceptId，也不要只写进 prerequisiteKCs 引用）；

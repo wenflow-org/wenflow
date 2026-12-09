@@ -54,7 +54,6 @@ export const adaptiveGuidanceCopyDefinition: SkillDefinition = {
       pathHint: { type: 'string', description: '当前路径提示' },
       nextStep: { type: 'string', description: '下一步建议' },
       paceHint: { type: 'string', description: '节奏提示' },
-      emptyStateCopy: { type: 'string', description: '空状态文案' },
       warningCopy: { type: 'string', description: '风险/提醒文案' }
     }
   },
@@ -85,6 +84,7 @@ export interface AdaptiveGuidanceCopyOutput {
   pathHint: string;
   nextStep: string;
   paceHint: string;
+  /** 始终由平台派生（2026-12-09 起模型不再输出）：空态有真文案，非空态为 ""。前端契约不变。 */
   emptyStateCopy: string;
   warningCopy: string;
 }
@@ -215,7 +215,10 @@ function normalizeAdaptiveOutput(parsed: any, input: AdaptiveGuidanceCopyInput):
     pathHint: safeText(obj.pathHint) || fallback.pathHint,
     nextStep: safeText(obj.nextStep) || fallback.nextStep,
     paceHint: safeText(obj.paceHint) || fallback.paceHint,
-    emptyStateCopy: typeof obj.emptyStateCopy === 'string' ? safeText(obj.emptyStateCopy) : fallback.emptyStateCopy,
+    // 2026-12-09：emptyStateCopy 退出模型输出（core v2）——空态在调模型前就短路成 buildFallback，
+    // 非空态它按规则只能是 ""，模型每轮硬吐一个必填空串纯属浪费。响应形状保持不变：
+    // 这里一律取 fallback（空态有真文案，非空态是 ""），前端类型无需改动。
+    emptyStateCopy: fallback.emptyStateCopy,
     warningCopy: typeof obj.warningCopy === 'string' ? safeText(obj.warningCopy) : fallback.warningCopy,
   };
 }

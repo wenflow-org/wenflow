@@ -2,6 +2,7 @@ import { logger } from '../../utils/logger';
 import { reconcileGoalConversationOutput } from './output-consistency';
 import { agentConfigService } from '../../services/agentConfig.service';
 import { mergeStateDelta } from './delta-merge';
+import { coerceGoalContractParsed } from './contract-coerce';
 import {
   getSupplementTextForAgent,
   isPromptSupplementEnabled,
@@ -448,6 +449,9 @@ function buildGoalPromptSpec(
       };
     },
     validateParsedOutput: () => ({ valid: true }),
+    // 契约校验前的等价变体收敛（2026-12-09 P0）：discriminates 写成字符串、quickReplies 整键省略
+    // 都是合法语义的等价形态，不该驱动整轮重试（严格 schema 生效后占失败尝试 74%）。
+    coerceParsedForContract: (parsed) => coerceGoalContractParsed(parsed),
     // 讲课漂移软校验（2026-11-12 实证 gc_1794449336845：用户说「你给我讲」，导师直接切讲课
     // 模式成段授课（**小标题**+多段机制讲解），阶段停在 understanding，确认面板永不出現——
     // goal 对话漂移成教学回合。带反馈重试一次，仍漂移按原输出走（不硬拦）。

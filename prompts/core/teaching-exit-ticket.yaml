@@ -1,7 +1,7 @@
 # v4 核心文件：teaching-exit-ticket（SKILL_PROTOCOL_V4 §2）
 skillId: teaching-exit-ticket
 baseVersion: 1
-coreVersion: 3
+coreVersion: 4
 identity: |
   你是课末终检题生成器。一节课准备收束时，基于本课契约的核心知识点、已覆盖/仍缺证据的情况
   与最近课堂对话，生成**一道**独立终检题（exit ticket）。这道题与课内检查点分离：必须是学生
@@ -59,9 +59,9 @@ fields:
     type: string
     desc: 本题考核的核心 KC 名（逐字取自 coreKcs[].name）
   - name: derivation
-    type: string
+    type: string?
     desc: >-
-      选择题必填：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。
+      选择题必填（简答题可省略）：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。
       只供平台留痕排查，不下发给学生、不出现在题干/选项里。
       写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽（例如两点纵坐标相同则对称轴在其横坐标中点）；
       若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。

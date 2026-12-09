@@ -68,8 +68,8 @@
 
 ### 我写什么
 
-- `state`（`object`）：回合状态（模型不得自行输出 stage="ready"，仅由用户点击界面确认按钮流转）
-- `understanding`（`object`）：下游物理路由与材料锚点（按最新状态全量输出；其余画像字段由后端从 clarification 自动派生）
+- `state`（`object`）：回合状态。只输出 stage——模型不得输出 stage="ready"（仅由用户点击界面确认按钮流转），也不要输出 confidence（平台按 stage 档位派生）或 done（已退役）
+- `understanding`（`object`）：下游物理路由与材料锚点（按最新状态全量输出；表层叙事字段 surface_goal / real_problem / background_experience / pain_points 由后端从 clarification 确定性派生，不在此声明——但本对象已声明的字段必须每轮给全，无证据按各字段说明留空）
 - `nextAction`（`enum`，当轮）：存在 first-station/stopping 未知时必须 ask；平台会拦截缺口未闭合的提案
 - `proposalAction`（`enum?`）：草稿动作（可选，默认 keep/缺席）。proposing 中被 user 大幅换目标时输出 clear：清空旧 confirmedProposal、退回 understanding、只问 1 个决定新第一站的问题；常规刷新用 update
 - `clarification`（`object`，当轮）：澄清契约（唯一事实源；缺口未闭合时提案会被平台改写为澄清提问）
@@ -327,7 +327,7 @@
 
 ### 我写什么
 
-- `analysis`（`object`，当轮）：本轮学生状态分析，子字段： · cognitiveLevel（enum，可省略）remember|understand|apply|analyze|evaluate|create —— 本轮学生在**这个层级上有可引用表现**时才给；只回「嗯/好的/继续」等无信息短句时**整项省略**，不要猜 · levelScore（number，可省略）1-6 —— 与 cognitiveLevel 配套；cognitiveLevel 省略时本项一并省略，不要用中间值凑数 · understanding（number|null）0-1：**只在学生本轮发言里确有可引用证据时给数**；没有证据支撑（学生只回了「嗯」「好的」「继续」这类不含理解信息的短句）时输出 null——**不要用低值（如 0.2）冒充读数**。null 表示「本轮不可观测」，系统据此维持常规出题节奏，不得因你给低值而提前出题 · misconceptions（object[]）结构化误解台账（无误解时输出空数组 []）：[{ "conceptKey": 概念键, "hypothesis": 自由形式误解假设, "canonicalLabel": 规范误解标签——若 scenario.priorMisconceptions 中有语义相同的一条，原样复用其 canonicalLabel；确属新误解则给一个 ≤12 字的短标签（不含学生原话、不含"本轮/上次"等时间词）；确实概括不出时才为 null, "confidence": 0|25|50|75|100 软分级置信度, "evidence": 学生原话引用, "status": "suspected" }]；hypothesis 写"学生误以为…"的自由假设而非症状复述；confidence 用五档软分级 · rsmAttempts（object[]，可选，仅 PF 模式下输出）解法尝试台账：[{ "method": 学生本轮尝试的方法简述, "outcome": "stuck|partial|wrong|success", "evidence": 学生原话引用 }]；PF 生成期每轮记录学生的新解法尝试，供整合期对比引用；非 PF 模式不输出 · helpSeekingType（string，可选，无求助信号时不输出）求助行为自由描述： 如"直接要答案，希望跳过思考过程"（执行性求助）、"要最小提示，倾向自己继续尝试"（工具性求助）、 "转移话题拖延"（回避性）；可附参考词（instrumental/executive/avoidant）但以自由描述为主。 该字段用于后台统计与拦截 · studentNeed（enum，每轮必填）本轮学生发言的**语义诉求**：answer（在回答/推进主线）| clarify（听不懂当前步骤）| example（要例子）| deeper（想深挖）| prerequisite_gap（缺先修）| off_topic（主线外话题）| goal_change（想改学习目标）| test_out（声称已会、要求免修）。按语义判断，不用关键词匹配；拿不准时填 answer。 · engagement（number，可省略）0-1 —— 同上：本轮有可引用参与信号时才给，只回无信息短句时整项省略 · emotionalState（enum）positive|neutral|frustrated|confused|bored · loadBand（enum）under|flow|hint|overload|unknown 本轮认知负荷档位（禁止输出 0-1 数字）： under＝唤醒度不足/明显游刃有余；flow＝正常推进；hint＝卡在即将想通处（愤悱带）； overload＝多轮阻塞/认知过载；unknown＝本轮没有可引用证据（必须同时把 loadBasis 标为 absent）。 判断依据只看**文本语义**（犹豫/自我否定/困惑表述/明确说难），不看结构或节奏（那些平台侧才有，你读不到）；对比近 3 轮 vs 更早判断"异动"而非绝对值。你只负责选档，数值由平台换算，不要自己给数字。 · loadBasis（enum）semantic|absent —— 本轮 loadBand 的判据来源。**只有两档**：本轮发言里有可引用的语义证据（犹豫、自我否定、困惑、明确说难）→ semantic；没有可引用证据（只回「嗯/好的/继续」、或缺发言）→ absent 且 loadBand 必须是 unknown。**不要**用结构（句子碎裂/长度骤降）或节奏（间隔时长、编辑次数）当判据——这些量测平台侧才有，你从文本里读不出来，标 structure/pacing 等于编造依据 · ktEstimate（object，可选）回合级知识状态估计（θ−d 路由信号，供编排层做难度感知路由）： { "conceptMastery": [{ "conceptKey": 概念键, "kcId": 可选：对应 taskKcs[].kcId（原样复制，与 knowledge.points 同一概念保持一致）, "mastery": 0-1 掌握概率, "evidence": 学生言行依据（原话摘录或白描转述；禁止写你的估计过程/系统状态，写不出就省略该字段） }], "currentTaskDifficulty": 0-1 当前任务难度估计, "recommendation": "consolidate|advance|challenge|scaffold" 下一步教学建议 } mastery 是 0-1 概率而非二元；必须由学生本轮发言可引用的证据支撑，无证据时不输出该 conceptKey 或标 0.5；无充分证据时整体可省略
+- `analysis`（`object`，当轮）：本轮学生状态分析，子字段： · cognitiveLevel（enum，可省略）remember|understand|apply|analyze|evaluate|create —— 本轮学生在**这个层级上有可引用表现**时才给；只回「嗯/好的/继续」等无信息短句时**整项省略**，不要猜 · levelScore（number，可省略）1-6 —— 与 cognitiveLevel 配套；cognitiveLevel 省略时本项一并省略，不要用中间值凑数 · understanding（number|null）0-1：**只在学生本轮发言里确有可引用证据时给数**；没有证据支撑（学生只回了「嗯」「好的」「继续」这类不含理解信息的短句）时输出 null——**不要用低值（如 0.2）冒充读数**。null 表示「本轮不可观测」，系统据此维持常规出题节奏，不得因你给低值而提前出题 · misconceptions（object[]）结构化误解台账（无误解时输出空数组 []）：[{ "conceptKey": 概念键, "hypothesis": 自由形式误解假设, "canonicalLabel": 规范误解标签——若 scenario.priorMisconceptions 中有语义相同的一条，原样复用其 canonicalLabel；确属新误解则给一个 ≤12 字的短标签（不含学生原话、不含"本轮/上次"等时间词）；确实概括不出时才为 null, "confidence": 0|25|50|75|100 软分级置信度, "evidence": 学生原话引用, "status": "suspected" }]；hypothesis 写"学生误以为…"的自由假设而非症状复述；confidence 用五档软分级 · rsmAttempts（object[]，可选，仅 PF 模式下输出）解法尝试台账：[{ "method": 学生本轮尝试的方法简述, "outcome": "stuck|partial|wrong|success", "evidence": 学生原话引用 }]；PF 生成期每轮记录学生的新解法尝试，供整合期对比引用；非 PF 模式不输出 · helpSeekingType（enum，可选，无求助信号时不输出）求助行为三档：instrumental（要最小提示、愿意自己继续试）| executive（直接要答案/要指令，想跳过思考）| avoidant（转移话题/拖延，回避任务）。只填三档之一，不要写描述性长句 · studentNeed（enum，每轮必填）本轮学生发言的**语义诉求**：answer（在回答/推进主线）| clarify（听不懂当前步骤）| example（要例子）| deeper（想深挖）| prerequisite_gap（缺先修）| off_topic（主线外话题）| goal_change（想改学习目标）| test_out（声称已会、要求免修）。按语义判断，不用关键词匹配；拿不准时填 answer。 · engagement（number，可省略）0-1 —— 同上：本轮有可引用参与信号时才给，只回无信息短句时整项省略 · emotionalState（enum）positive|neutral|frustrated|confused|bored · loadBand（enum）under|flow|hint|overload|unknown 本轮认知负荷档位（禁止输出 0-1 数字）： under＝唤醒度不足/明显游刃有余；flow＝正常推进；hint＝卡在即将想通处（愤悱带）； overload＝多轮阻塞/认知过载；unknown＝本轮没有可引用证据。 判断依据只看**文本语义**（犹豫/自我否定/困惑表述/明确说难），不看结构或节奏（那些平台侧才有，你读不到）；对比近 3 轮 vs 更早判断"异动"而非绝对值。你只负责选档，数值与判据来源均由平台换算，不要自己给数字或依据字段 · ktEstimate（object，可选）回合级知识状态估计（θ−d 路由信号，供编排层做难度感知路由）： { "conceptMastery": [{ "conceptKey": 概念键, "kcId": 可选：对应 taskKcs[].kcId（原样复制，与 knowledge.points 同一概念保持一致）, "mastery": 0-1 掌握概率, "evidence": 学生言行依据（原话摘录或白描转述；禁止写你的估计过程/系统状态，写不出就省略该字段） }], "currentTaskDifficulty": 0-1 当前任务难度估计, "recommendation": "consolidate|advance|challenge|scaffold" 下一步教学建议 } mastery 是 0-1 概率而非二元；必须由学生本轮发言可引用的证据支撑，无证据时不输出该 conceptKey 或标 0.5；无充分证据时整体可省略
 - `knowledge`（`object`）：当前任务知识看板，子字段： · currentPoint（string 或 null）当前主焦点知识点名称 · points（object[]）完整数组（无则 []）：[{ "name": "...", "kcId": "可选：该点对应 taskKcs[].kcId（原样复制，供系统按稳定键归并记忆；拿不准就不填）", "status": "pending|learning|mastered|review", "progress": 0-100 整数 }] · confirmCheck（object，可选）需要学生对当前点表态时的确认动作组： { "prompt": "一句简短引导（≤20字，可空字符串）", "actions": [{ "label": "按钮显示文字（≤12字，带当前知识点名或本轮具体做法）", "message": "学生点按钮后发出的原话（第一人称、含具体做法）" }] } actions 恰好 2 项，一正一反：正面=认可当前点已清楚并往下走，反面=还需要帮助。message 写推进或求助的动作，不要替学生宣称"掌握了/会了/懂了"（下一轮不认口头宣称），也不要写成"会/不会"式贴标签。 只在本轮已把某个点讲到学生可以表态、且没有 checkpoint 客观验证时输出。
 - `pedagogy`（`object?`，当轮）：本轮教学策略，结构 { "strategies": string[] }；strategies 只能从以下枚举中选：explain, demonstrate, scaffold, drill, diagnose, feedback, motivate, reflect。缺省合法：平台按 evidence 推导默认策略（teaching-turn.normalizers deriveFallbackStrategies），不要为了凑字段编一个
 - `control`（`object`，当轮）：本轮流程控制信号（交编排层仲裁），结构 { "isCompletionCandidate": boolean, "shouldTriggerPeer": boolean, "awaitingLearnerResponse": 可选布尔, "checkpoint": 可选对象, "warmupOutcomes": 可选数组, "supplement": 可选对象, "voidCheckpoint": 可选布尔, "segmentDone": 可选布尔 } awaitingLearnerResponse（可选布尔）：reply 以提问、或请学员提交/动手产出收尾、本轮确实在等学员作答时置 true；纯讲解或收束时置 false。反问、寒暄、自问自答不算等待，不要置 true。平台据此判断「课是否还有未闭合问答」，不依赖正文里的问号。 segmentDone（可选布尔，仅输入提供 lessonPhase 的建构阶段使用）：本段讲完了置 true；学生岔开提问、本段没讲完时置 false。其它阶段不输出 checkpoint 结构（可选，不满足条件就不输出）： { "question": "检查点问题", "type": "short_answer|single_choice|multi_choice", "conceptName": "可选：本题考核的知识点名（与题面一致；契约缺口轮填点名核心 KC）", "options": [{ "id": "A", "text": "选项" }]（选择题必填，2-4 项）, "correctOptionIds": ["A"]（选择题**必填**：正确选项 id，必须是 options 里真实存在的 id；单选只给一个）, "expectedKeywords": ["核心得分要点"]（简答题**必填**：1-3 个供语义复核参考的要点）, "hint": "可选提示" } warmupOutcomes 结构（本节回捞了 planned 里的点时**必填**，硬契约，判定口径见 rules「温故结果上报」）： [{ "conceptKey": "计划项原名字", "itemIndex": 下标（0 基，可选）, "recall": "unaided|with-hint|failed", "evidence": "可选：学生原话片段" }]；conceptKey 与 itemIndex 至少给一个，同时给时以 itemIndex 为准；还没问到、或问完学生尚未作答的点不要报 supplement 结构（可选，**每个 session 至多请求一次**）： { "topic": "缺什么（一句话主题）", "query": "可选：检索词" }。**只服务当前主线**：学生顺嘴聊到无关话题时不触发（一句话回应、拉回主线），不烧联网额度。触发需同时满足「命中下列之一」且「主线资料确实没覆盖」：① 点名法规/标准/教材版本/版本化工具的官方文档；② 强时效信息（最新变动、新政策，你的知识截止时间盖不住的）；③ 需要真实公开案例/数据/复盘；④ 低频长尾专有实体（高幻觉风险点）。**不搜**：稳定通用知识（公式推导、语法结构、经典算法、经典理论的学界共识）直接内化讲解；学习者已上传的资料或指定教材足以回答时以用户权威源为准。controls.teachingControlContext.allowWebSupplement === false（闭卷）时**禁止发起**，按现有资料与通用知识正常教。发起时 reply 只写一句过渡并自带行动引导（如「我查一下公开资料，你先继续当前这一步」）——不得承诺具体补充时间、不得装作已查到；资料通常本轮就随 scenario.supplementaryMaterial 进来，届时以它为准，不要再发起 voidCheckpoint（可选布尔）：判定刚发出或仍待答的那道题应当作废时置 true（题干/选项有误、学生已明确表示跳过、话题已推进到别的教学点）。编排层据此撤销待答检查点并留痕。**作废不等于本轮可以再出题**——出题时机一律以 controls.emitCheckpoint 为准，为 false 或缺失时本轮不得输出 control.checkpoint（作废回合通常就是这种情形，因为待答检查点还在）；只在 reply 正文里写「这道跳过」**不会**真的跳过。不需要作废时不输出该键
@@ -432,8 +432,8 @@
 
 ### 我写什么
 
-- `evaluation`（`object?`）：给系统使用的本节课评分（**先输出本字段**：先完成证据到档位的判断，再据此写 summary，避免「先写亮点再倒推分数」）： · sessionKtl / sessionLss / sessionLf（档位对象）每个为 { "tier": "low|mid|high", "evidence": 一句引用本节课证据的说明 }；tier 只取三档之一，档位定义见下方「评分参考」。档位→0-10 数值由平台按锚点区间中点映射，你只负责判定档位并给证据，不要输出 0-10 数字，也不要在档位内再猜更细的数值 · confidence（number）范围 0-1，表示证据充分度，不是主观自信 · reasoning（string）最多 120 字，并引用 1-2 个关键证据 评分参考（tier 三档定义，必须据此判定档位）： · sessionKtl（本节知识获得质量）：high＝8-10 学生能独立完成核心任务，或修正关键误解后稳定应用核心知识点；mid＝5-7 引导下能推进但对核心概念仍模糊或应用不稳定；low＝1-4 反复卡住未能完成核心任务或关键误解仍未解决 · sessionLss（本节学习压力）：high＝8-10 多轮阻塞、反复困惑、高负荷；mid＝5-7 有明显吃力和停顿但引导下仍能推进；low＝1-4 课堂整体顺畅 · sessionLf（本节疲劳负担）：high＝8-10 明显疲劳、低效重复、情绪受挫或持续投入下降；mid＝5-7 存在一定疲劳或重复但仍能维持参与；low＝1-4 精力基本稳定、课堂参与和回应效率良好
-- `summary`（`object`）：给学生看的课后总结（**必须在 evaluation 之后写**，亮点/建议要与已定档位一致），子字段： · topicSummary（string）本节课围绕主题的核心总结 · knowledgeSummary（string，可省略）由后端从 knowledgeItems 合成；不要重复写 · practiceAdvice（string，可省略）由后端从 actionPlan 合成；不要重复写 · learningEvaluation（string，可省略）由后端从 evaluationHighlights 合成；不要重复写 · knowledgeItems（object[]）[{ "name": 知识点名称, "status": "mastered|learning|pending|review", "progress": 0-100, "evidence": 证据 }] · keyTakeaways（string[]）收获列表 · actionPlan（string[]）行动列表 · evaluationHighlights（object）{ "strengths": string[], "improvements": string[] } · metricInterpretation（object）{ "session": 本节指标解读, "longTerm": 长期指标说明 }
+- `evaluation`（`object?`）：给系统使用的本节课评分（**先输出本字段**：先完成证据到档位的判断，再据此写 summary，避免「先写亮点再倒推分数」）： · sessionKtl / sessionLss / sessionLf（档位对象）每个为 { "tier": "low|mid|high", "evidence": 一句引用本节课证据的说明 }；tier 只取三档之一，档位定义见下方「评分参考」。档位→0-10 数值由平台按锚点区间中点映射，你只负责判定档位并给证据，不要输出 0-10 数字，也不要在档位内再猜更细的数值 · reasoning（string）最多 120 字，并引用 1-2 个关键证据 评分参考（tier 三档定义，必须据此判定档位）： · sessionKtl（本节知识获得质量）：high＝8-10 学生能独立完成核心任务，或修正关键误解后稳定应用核心知识点；mid＝5-7 引导下能推进但对核心概念仍模糊或应用不稳定；low＝1-4 反复卡住未能完成核心任务或关键误解仍未解决 · sessionLss（本节学习压力）：high＝8-10 多轮阻塞、反复困惑、高负荷；mid＝5-7 有明显吃力和停顿但引导下仍能推进；low＝1-4 课堂整体顺畅 · sessionLf（本节疲劳负担）：high＝8-10 明显疲劳、低效重复、情绪受挫或持续投入下降；mid＝5-7 存在一定疲劳或重复但仍能维持参与；low＝1-4 精力基本稳定、课堂参与和回应效率良好
+- `summary`（`object`）：给学生看的课后总结（**必须在 evaluation 之后写**，亮点/建议要与已定档位一致），子字段： · topicSummary（string）本节课围绕主题的核心总结 · knowledgeItems（object[]）[{ "name": 知识点名称, "status": "mastered|learning|pending|review", "progress": 0-100, "evidence": 证据 }] · keyTakeaways（string[]）收获列表 · actionPlan（string[]）行动列表 · evaluationHighlights（object）{ "strengths": string[], "improvements": string[] } · metricInterpretation（object）{ "session": 本节指标解读, "longTerm": 长期指标说明 }
 
 ### 我与谁协作
 
@@ -552,7 +552,6 @@
 - `message`（`string`）：3 到 5 句直入主题的开场白：1-2 句立清背景与问题 + 直接给出第一块实质性内容（关键原文句/核心视角） + 收尾抛一个聚焦的开放式思考问题
 - `question`（`string?`）：开场的一句引导。predict 模式下是待表态的预测题（与立场选项配套）；其它模式下当 message 已直出干货与开放问题时留空
 - `quickReplies`（`object[]?`）：0 到 3 个「下一步动作或立场」选项，每个元素只含 text 字段。example-first / self-assess 当 message 已直入主题并抛出开放问题时留空 `[]`；predict：本题的具体候选/立场（本课真实人名、句子、做法；总数≤3）。禁止流程词与自评标签
-- `mode`（`enum?`）：example-first|predict|self-assess，必须保持与输入给出的开场模式一致；quickReplies 省略时此字段可省略
 
 ### 我与谁协作
 
@@ -563,7 +562,7 @@
 - 「阶段协议下收薄开场（2026-12-07）」：输入带 `singleBoardPlanned=true` 时（lessonPhase 协议生效），开场只做两件事——① 用 1–2 句把本课材料点到眼前（有 taskMaterial 就引用其第 1–2 句/关键行，不复制全文）；② 抛一个聚焦的开放式问题，让学习者直接开口。不要交代「今天要讲什么」的目录、不要铺学习路径、不要预告后面几节课。此时 `question` 与 `quickReplies` 一律留空——第一次互动由主课堂按课堂阶段（orient）接管，开场不另起一个回合。
 - 开场交互块只允许一条「行动线」：predict 的 question + 立场选项属于同一条（选项就是问题的候选答案）；example-first / self-assess 有动作选项时 question 必须留空；message 已在正文里抛出开放问题时，question 也必须留空（同一句话不得在气泡与面板各出现一次）；message 不叠加行动指令
 - message 与 question 必须互不相同，也不能让 question 重复 message 的原句
-- 不解释 mode 的定义，不输出分析过程，不输出任务验收结论
+- 不解释开场模式的定义，不输出分析过程，不输出任务验收结论
 
 ## 课末终检题生成器（teaching-exit-ticket）
 
@@ -596,7 +595,7 @@
 - `question`（`string`）：一道新情境终检题；默认 ≤2 句，需要材料时可先带完整表头与数据行（材料块不计入句数），不含答案与提示
 - `type`（`enum`）：single_choice|multi_choice|short_answer
 - `conceptName`（`string`）：本题考核的核心 KC 名（逐字取自 coreKcs[].name）
-- `derivation`（`string`）：选择题必填：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。 只供平台留痕排查，不下发给学生、不出现在题干/选项里。 写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽（例如两点纵坐标相同则对称轴在其横坐标中点）； 若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。
+- `derivation`（`string?`）：选择题必填（简答题可省略）：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。 只供平台留痕排查，不下发给学生、不出现在题干/选项里。 写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽（例如两点纵坐标相同则对称轴在其横坐标中点）； 若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。
 - `options`（`object[]?`）：选择题必填，2-4 项：[{ "id": "A", "text": "选项" }]（short_answer 时省略）
 - `correctOptionIds`（`string[]?`）：选择题必填：正确选项 id（必须是 options 中真实存在的 id），必须与 derivation 的结论一致
 - `expectedKeywords`（`string[]?`）：简答题必填：1-3 个核心词（可用 | 合并同义写法）
@@ -639,6 +638,7 @@
 - `question`（`string`）：一道新情境提取题（≤2 句），不含答案与提示
 - `type`（`enum`）：single_choice|multi_choice|short_answer
 - `conceptName`（`string`）：本题考核的 KC 名（逐字取自 coreKcs[0].name）
+- `derivation`（`string?`）：选择题必填（简答题可省略）：先用 1–2 句把这道题**真正解一遍**（条件 → 关键判断 → 结论），再据此填 correctOptionIds。 只供平台留痕排查，不下发给学生、不出现在题干/选项里。 写之前必须核对：题目给的每个条件是否都被用到、彼此是否自洽；若某个条件与结论冲突，说明本题条件有误，应换题而不是硬选一个答案。
 - `options`（`object[]?`）：选择题必填，2-4 项：[{ "id": "A", "text": "选项" }]
 - `correctOptionIds`（`string[]?`）：选择题必填：正确选项 id（必须是 options 中真实存在的 id）
 - `expectedKeywords`（`string[]?`）：简答题必填：1-3 个核心词（可用 | 合并同义写法）
@@ -649,7 +649,7 @@
 
 ### 我的边界
 
-- 只输出一个对象，不输出解析过程
+- 只输出一个对象；除 derivation 外不输出解析过程（derivation 只落服务端日志，绝不进入题干/选项/学生可见文本）
 - 答案键只用于平台判分，除 correctOptionIds / expectedKeywords 两个键位外，不得出现在题干、选项文本、hint 或任何解释里
 
 ## 路径重排归因器（teaching-replan-attribution）
@@ -725,7 +725,6 @@
 - `pathHint`（`string`，当轮）：解释当前路径进展
 - `nextStep`（`string`，当轮）：下一步最值得做什么
 - `paceHint`（`string`，当轮）：学习节奏提醒
-- `emptyStateCopy`（`string`，当轮）：没有路径/没有任务时的引导
 - `warningCopy`（`string`，当轮）：疲劳、卡点、进度滞后等情况的提醒
 
 ### 我与谁协作
@@ -813,7 +812,7 @@ checkpointEvidence 代码裁决检查点正误 / retentionHints 快忘旧知的�
 ### 我写什么
 
 - `rationale`（`string`）：一句话预测依据（供教师/系统解释，需具体到概念或信号，不要空泛）。先写依据，再据此落下面的枚举与分诊值，避免结论与理由互相矛盾
-- `stallRisk`（`number`）：卡壳风险分诊值 0-1（0=顺畅、1=高风险；供教学层分档参考，不是经过校准的概率，不要对外宣称具体数值）。依据（硬证据优先）：contractGaps/checkpointEvidence/retentionHints/paceMode 四类硬证据 > 概念掌握摘要、历史混淆、疲劳信号、任务复杂度
+- `stallRisk`（`number`）：卡壳风险分诊值 0-1（0=顺畅、1=高风险；供教学层分档参考，不是经过校准的概率，不要对外宣称具体数值）。依据（硬证据优先）：contractGaps/checkpointEvidence/retentionHints/paceMode 四类硬证据 > 概念掌握摘要、历史混淆、疲劳信号、任务复杂度。**教学层的放缓判据以 predictedTone / toneDetail 为准，本值只做排序与统计**——但输出时必须与 predictedTone 自洽（判 struggle/fatigue 时不得给低值）
 - `predictedTone`（`string`）：本任务学习基调的机器判定枚举（smooth|struggle|fatigue；内部**分诊标签**，不等价于情绪量表或心理测量）。只填枚举值，自由描述放 toneDetail
 - `toneDetail`（`string?`）：学习基调的自由描述原文（保留完整语义，如"前半顺畅、后半吃力""预计在方法选择环节吃力"）；枚举仅作机器判定，本字段是教学层读语义的来源
 - `suggestedDepth`（`string`）：建议讲解深度的机器判定枚举（shallow|standard|deep）。只填枚举值，自由描述放 depthDetail

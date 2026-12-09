@@ -1,0 +1,11 @@
+-- 冷启动打标（2026-12-09）：prediction_records.coldStart。
+--
+-- 动机：profile-learning-predict 的提示词有「冷启动豁免」——无知识状态摘要、四个硬证据键
+-- 全缺、疲劳=low 时允许给 0.45-0.55 的保守基线。这类值不是判断，混进 empiricalStats 的
+-- 命中率分母会把指标抹成随机水平（实测 92 行里 64 行落在 0.45-0.55，0.5 独占 52 行）。
+--
+-- 写入侧按精确判据（isColdStartPrediction）打标；统计侧把 coldStart=true 的行从 stall/tone
+-- 命中率分母剔除，并单列 coldStartTotal。读侧同时兼容历史行（无该列时按 rationale/echo 近似）。
+--
+-- 默认 false：历史行保持原有统计口径，不静默重算。
+ALTER TABLE "prediction_records" ADD COLUMN "coldStart" BOOLEAN NOT NULL DEFAULT false;

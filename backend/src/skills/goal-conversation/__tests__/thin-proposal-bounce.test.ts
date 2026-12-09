@@ -133,7 +133,7 @@ describe('parseGoalConversationResponse：proposing 载荷过薄 → 压回 unde
     expect(result.internal.core.confidence).toBeLessThanOrEqual(0.78);
   });
 
-  it('载荷齐备 → 维持 proposing、confidence 不被钳', () => {
+  it('载荷齐备 → 维持 proposing、confidence 取 proposing 档代表值', () => {
     const result = parseGoalConversationResponse(buildModelOutput({
       surface_goal: '学会用函数把月度报表自动汇总',
       real_problem: '每次拼月报都要手工对数，费时还容易错',
@@ -141,6 +141,7 @@ describe('parseGoalConversationResponse：proposing 载荷过薄 → 压回 unde
       success_criteria: { observable_result: '打开模板即自动完成汇总与对数' },
     }));
     expect(result.internal.core.stage).toBe('proposing');
-    expect(result.internal.core.confidence).toBe(0.9);
+    // 2026-12-09 v22：confidence 改由 stage 派生（proposing 档代表值 0.85），不再透传模型自报值
+    expect(result.internal.core.confidence).toBe(0.85);
   });
 });

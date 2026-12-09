@@ -19,8 +19,8 @@
         "skill:goal-conversation",
         "goal-agent"
       ],
-      "fieldCount": 41,
-      "routingCount": 66,
+      "fieldCount": 52,
+      "routingCount": 91,
       "codeEntry": [
         {
           "label": "真实用户 Goal 对话（多轮状态机）",
@@ -480,14 +480,18 @@
               "step": 1,
               "agentId": "TeachingContextBuilder",
               "kind": "service",
+              "displayName": "装配课堂上下文",
+              "phase": "build",
               "impl": "services/ai-teaching/TeachingContextBuilder.ts buildTeachingScenarioContext",
               "role": "teaching-context-build",
-              "summary": "装配教学上下文：学习者快照、当前任务、画像信号与控制项"
+              "summary": "装配教学上下文：学习者快照、当前任务、画像信号与控制项",
+              "variableNode": "contextBuilder"
             },
             {
               "step": 2,
               "agentId": "skill:teaching-opening",
               "kind": "skill",
+              "phase": "open",
               "role": "opening-generation",
               "condition": "on session start"
             },
@@ -495,6 +499,7 @@
               "step": 3,
               "agentId": "skill:teaching-turn",
               "kind": "skill",
+              "phase": "loop",
               "role": "teaching-turn-generation",
               "loopOver": "messages"
             },
@@ -502,6 +507,7 @@
               "step": 4,
               "agentId": "skill:teaching-peer-reinforcement",
               "kind": "skill",
+              "phase": "loop",
               "role": "teaching-peer-reinforcement",
               "condition": "when control.shouldTriggerPeer = true"
             },
@@ -509,15 +515,19 @@
               "step": 5,
               "agentId": "AITeachingCoordinator.submitCheckpoint",
               "kind": "service",
+              "displayName": "提交检查点",
+              "phase": "loop",
               "impl": "services/ai-teaching/AITeachingCoordinator.ts submitCheckpoint（teaching-turn 可选输出 control.checkpoint 产生 pendingCheckpoint）",
               "role": "checkpoint-decision",
-              "summary": "提交并裁决检查点作答，推进教学会话状态机",
-              "condition": "when a pending checkpoint is returned"
+              "summary": "学生作答后裁决本轮检查点，结果重进下个教学回合",
+              "condition": "when a pending checkpoint is returned",
+              "variableNode": "checkpointEngine"
             },
             {
               "step": 6,
               "agentId": "skill:teaching-exit-ticket",
               "kind": "skill",
+              "phase": "loop",
               "role": "exit-ticket-generation",
               "condition": "when completion is ready and the end-of-lesson exit ticket has not passed"
             },
@@ -525,6 +535,7 @@
               "step": 7,
               "agentId": "skill:teaching-wrapup",
               "kind": "skill",
+              "phase": "close",
               "role": "teaching-wrapup",
               "condition": "when session ends"
             },
@@ -532,10 +543,13 @@
               "step": 8,
               "agentId": "ReplanAdvisoryService",
               "kind": "service",
+              "displayName": "生成重规划建议",
+              "phase": "close",
               "impl": "services/ai-teaching/ReplanAdvisoryService.ts build（endSession 流内调用）",
               "role": "replan-advisory",
               "summary": "课后生成重规划建议（保持、补强、放慢、重排、加速），只记录不执行",
-              "condition": "after wrapup and learner projection refresh"
+              "condition": "after wrapup and learner projection refresh",
+              "variableNode": "replanAdvisory"
             }
           ],
           "memberSkills": [
@@ -767,7 +781,7 @@
           ],
           "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
           "inputs": 12,
-          "outputs": 4,
+          "outputs": 3,
           "params": {
             "temperature": 0.4,
             "maxTokens": 64000,
@@ -839,8 +853,8 @@
         "skill:profile-adaptive-copy",
         "profile-agent"
       ],
-      "fieldCount": 21,
-      "routingCount": 33,
+      "fieldCount": 27,
+      "routingCount": 39,
       "codeEntry": [
         {
           "label": "outbox 事件消费注册",
@@ -1004,7 +1018,7 @@
           ],
           "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
           "inputs": 6,
-          "outputs": 8,
+          "outputs": 7,
           "params": {
             "temperature": 0.45,
             "maxTokens": 64000,
@@ -1014,7 +1028,7 @@
           "artifactKind": "copy",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 16,
+          "ruleCount": 15,
           "constraintCount": 2,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1192,30 +1206,35 @@
             {
               "step": 1,
               "agentId": "skill:simulation-goal-dialogue",
+              "phase": "claim",
               "role": "goal-stage-learner-turn-simulation",
               "loopOver": "goal-rounds"
             },
             {
               "step": 2,
               "agentId": "skill:goal-conversation",
+              "phase": "claim",
               "role": "goal-clarification-and-convergence",
               "loopOver": "goal-rounds"
             },
             {
               "step": 3,
               "agentId": "path-agent",
+              "phase": "plan",
               "role": "teaching-path-generation",
               "condition": "when goal stage converges"
             },
             {
               "step": 4,
               "agentId": "skill:simulation-path-evaluate",
+              "phase": "plan",
               "role": "legacy-assisted-path-review",
               "condition": "legacy assisted mode only"
             },
             {
               "step": 5,
               "agentId": "skill:simulation-learn-turn",
+              "phase": "teach",
               "role": "teaching-stage-learner-turn-simulation",
               "condition": "when teaching phase starts",
               "loopOver": "teaching-turns"
@@ -1223,6 +1242,7 @@
             {
               "step": 6,
               "agentId": "teaching-agent",
+              "phase": "teach",
               "role": "teaching-session-execution",
               "condition": "when teaching phase starts",
               "loopOver": "teaching-turns"
@@ -1230,18 +1250,21 @@
             {
               "step": 7,
               "agentId": "skill:simulation-referee",
+              "phase": "grade",
               "role": "platform-quality-referee",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
               "step": 8,
               "agentId": "skill:simulation-actor-audit",
+              "phase": "grade",
               "role": "synthetic-learner-fidelity-audit",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
               "step": 9,
               "agentId": "skill:simulation-memory-curate",
+              "phase": "grade",
               "role": "after-lesson-memory-curation",
               "condition": "after a lesson/task completes in any chain"
             }
@@ -2151,7 +2174,7 @@
       ],
       "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
       "inputs": 6,
-      "outputs": 8,
+      "outputs": 7,
       "params": {
         "temperature": 0.45,
         "maxTokens": 64000,
@@ -2161,7 +2184,7 @@
       "artifactKind": "copy",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 16,
+      "ruleCount": 15,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2953,7 +2976,7 @@
       ],
       "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
       "inputs": 12,
-      "outputs": 4,
+      "outputs": 3,
       "params": {
         "temperature": 0.4,
         "maxTokens": 64000,
@@ -3033,7 +3056,7 @@
       ],
       "identity": "延迟保持探针生成器。学生在 24–72 小时前的一节课里学过某个知识点；现在要检验他能否",
       "inputs": 5,
-      "outputs": 6,
+      "outputs": 7,
       "params": {
         "temperature": 0.5,
         "maxTokens": 64000,

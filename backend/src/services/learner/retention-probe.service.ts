@@ -25,6 +25,7 @@ import type { LessonReport } from '../ai-teaching/lesson-contract';
 import { parseExitTicketSubmission } from '../ai-teaching/lesson-contract';
 import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer, resolveCheckpointJudgement } from '../ai-teaching/teaching-checkpoint';
 import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewCompletedConsumer';
 import { resolveActorTypeForUser } from './evidence-provenance';
 import type { DurableDomainEvent } from '../../events/contracts';
@@ -669,6 +670,15 @@ export class RetentionProbeService {
     const judgement = ready.question.type === 'short_answer'
       ? (await (this.deps.judgeShortAnswer ?? resolveCheckpointJudgement)(ready.question, submission, baseJudgement)) ?? baseJudgement
       : baseJudgement;
+    // 2026-12-09：探针判分独立记遥测（门控目录 retention-probe-decision 此前 0 发射点）。
+    // 与课堂内检查点（checkpoint-short-answer-decision）分开计数：探针是跨天保持率的入口，
+    // 它的「复核缺席」比例直接决定保持率可信度，混进课堂判分会被稀释到看不见。
+    recordGateTelemetry(gateVerdict({
+      gate: 'retention-probe-decision',
+      action: judgement.passed ? 'pass' : 'drop',
+      confidence: 1,
+      reason: judgement.judgedBy === 'model-reference' ? 'review-absent' : judgement.judgedBy,
+    }), { log: 'anomaly' });
     const attempts = ready.attempts + 1;
     const answeredAt = now.toISOString();
     const answered: RetentionProbeRecord = {

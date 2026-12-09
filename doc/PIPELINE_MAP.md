@@ -35,10 +35,10 @@ flowchart LR
 
 | # | 阶段 | Agent | 调用顺序（agent steps） | 字段 / 路由 | 编排文件 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 41 / 66 | `prompts/orchestration/goal.yaml` |
+| 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 52 / 91 | `prompts/orchestration/goal.yaml` |
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
 | 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-exit-ticket` → `teaching-wrapup` | 57 / 57 | `prompts/orchestration/teaching.yaml` |
-| 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 21 / 33 | `prompts/orchestration/profile.yaml` |
+| 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 27 / 39 | `prompts/orchestration/profile.yaml` |
 | 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-path-evaluate` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 22 / 32 | `prompts/orchestration/simulation.yaml` |
 
 > Goal/Path/Teaching 是纵向主链；Profile 是横切状态层（事件驱动）；Simulation 是目标函数相反的验证旁路。
@@ -50,7 +50,7 @@ flowchart LR
 目标对话：澄清目标、收集背景、收敛到方向方案
 
 - **Agent**：`goal-agent` — Goal Agent
-- **编排声明**：`prompts/orchestration/goal.yaml`（41 字段 / 66 条路由）
+- **编排声明**：`prompts/orchestration/goal.yaml`（52 字段 / 91 条路由）
 - **代码入口**：
   - 真实用户 Goal 对话（多轮状态机）：`backend/src/services/learning/goal-conversation.service.ts`
   - Goal → Path handoff（确定性定帧）：`backend/src/coordinators/path.coordinator.ts`
@@ -120,7 +120,7 @@ flowchart LR
 | `teaching-turn` | mainline | `prompts/core/teaching-turn.yaml` | temp=0.45 / retry | 6/6 | 15 |
 | `teaching-peer-reinforcement` | mainline | `prompts/core/teaching-peer-reinforcement.yaml` | temp=0.7 / propagate | 7/2 | 0 |
 | `teaching-wrapup` | mainline | `prompts/core/teaching-wrapup.yaml` | temp=0.25 / propagate | 7/2 | 0 |
-| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.4 / propagate | 12/4 | 0 |
+| `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.4 / propagate | 12/3 | 0 |
 | `teaching-exit-ticket` | aux | `prompts/core/teaching-exit-ticket.yaml` | temp=0.5 / propagate | 7/7 | 0 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
@@ -129,7 +129,7 @@ flowchart LR
 学习者画像增强与背景知识沉淀，以及面向学习者的引导文案生成
 
 - **Agent**：`profile-agent` — Learner State Agent
-- **编排声明**：`prompts/orchestration/profile.yaml`（21 字段 / 33 条路由）
+- **编排声明**：`prompts/orchestration/profile.yaml`（27 字段 / 39 条路由）
 - **代码入口**：
   - outbox 事件消费注册：`backend/src/bootstrap/schedulers.ts`
   - 学习者快照刷新：`backend/src/services/learner/LearnerSnapshotRefreshService.ts`
@@ -144,7 +144,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `profile-adaptive-copy` | mainline | `prompts/core/profile-adaptive-copy.yaml` | temp=0.45 / propagate | 6/8 | 0 |
+| `profile-adaptive-copy` | mainline | `prompts/core/profile-adaptive-copy.yaml` | temp=0.45 / propagate | 6/7 | 0 |
 | `profile-lesson-enrich` | mainline | `prompts/core/profile-lesson-enrich.yaml` | temp=0.4 / propagate | 2/6 | 0 |
 | `profile-learning-predict` | mainline | `prompts/core/profile-learning-predict.yaml` | temp=0.2 / propagate | 7/7 | 0 |
 
@@ -210,7 +210,7 @@ flowchart LR
 | `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 107/25（52） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清"为什么"，最后只… |
 | `teaching-peer-reinforcement` | 教学阶段 | `teaching-agent` | mainline | 13/4 | `prompts/core/teaching-peer-reinforcement.yaml` | `prompts/manifests/teaching-peer-reinforcement.yaml` | 学习伙伴，和学生一起探索问题。 |
 | `teaching-wrapup` | 教学阶段 | `teaching-agent` | mainline | 23/0（1） | `prompts/core/teaching-wrapup.yaml` | `prompts/manifests/teaching-wrapup.yaml` | 刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation … |
-| `profile-adaptive-copy` | 画像阶段 | `profile-agent` | mainline | 16/2 | `prompts/core/profile-adaptive-copy.yaml` | `prompts/manifests/profile-adaptive-copy.yaml` | 学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。 |
+| `profile-adaptive-copy` | 画像阶段 | `profile-agent` | mainline | 15/2 | `prompts/core/profile-adaptive-copy.yaml` | `prompts/manifests/profile-adaptive-copy.yaml` | 学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。 |
 | `profile-learner-model` | 画像阶段 | `profile-agent` | handler-only | 0/0 | — | — | — |
 | `profile-lesson-enrich` | 画像阶段 | `profile-agent` | mainline | 11/2（2） | `prompts/core/profile-lesson-enrich.yaml` | `prompts/manifests/profile-lesson-enrich.yaml` | 课后知识增强器。一节课结束后，你基于课堂知识状态与变化量、wrapup 产物、 |
 | `profile-learning-predict` | 画像阶段 | `profile-agent` | mainline | 11/5 | `prompts/core/profile-learning-predict.yaml` | `prompts/manifests/profile-learning-predict.yaml` | 学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、 |

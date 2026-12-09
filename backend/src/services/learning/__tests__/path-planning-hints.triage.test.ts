@@ -76,13 +76,14 @@ describe('分流钳制（出口不变量 B）· Goal 层 triage 触发', () => {
 });
 
 describe('分流钳制（出口不变量 B）· 用户承受力锚触发', () => {
-  it('availableTime=minimal → 压到一节量级（实测：这类学习者曾被排 7.4 小时）', () => {
+  it('availableTime=minimal 但没有客观体量证据 → 只收紧单次分钟，不压阶段数（2026-12-09 修正）', () => {
     const h = hintsWith(null, { availableTime: 'minimal' });
-    expect(h.milestoneRange[1]).toBeLessThanOrEqual(2);
-    expect(h.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
-    expect(worstMinutes(h)).toBeLessThanOrEqual(60);
-    // 与 triage 触发共用同一份边界（单一口径）
-    expect(h.subtaskMinutesRange).toEqual(hintsWith({ transferable: false, recurrence: 'oneoff' }).subtaskMinutesRange);
+    // 未知体量 ≠ 一节课：结构保持中性；只有 oneoff / 客观体量 ≤1h 才收 [1,2]
+    expect(h.milestoneRange[1]).toBeGreaterThan(2);
+    expect(h.subtaskMinutesRange[1]).toBeLessThanOrEqual(25);
+    const oneoff = hintsWith({ transferable: false, recurrence: 'oneoff' });
+    expect(oneoff.milestoneRange[1]).toBeLessThanOrEqual(2);
+    expect(oneoff.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
   });
 
   it('完全没有时长信号（未知）→ **不再**塌成一节课（未知≠最小；收紧只能由证据驱动）', () => {
@@ -113,15 +114,16 @@ describe('clampHintsToOneSitting（Path 层自检 → path-task-design 的 hints
     expect(clamped.targetSubtasksPerStage ?? 0).toBeLessThanOrEqual(2);
   });
 
-  it('与"承受力锚 / triage"走同一份边界常量（单一口径）', () => {
+  it('clampHintsToOneSitting 与 triage / 正向体量走同一份边界（可用时间单独不触发）', () => {
     const byTriage = hintsWith({ transferable: false, recurrence: 'oneoff' });
-    const byAvailability = hintsWith(null, { availableTime: 'minimal' });
     const bySelfCheck = clampHintsToOneSitting(hintsWith(null));
     expect(bySelfCheck.milestoneRange).toEqual(byTriage.milestoneRange);
-    expect(bySelfCheck.milestoneRange).toEqual(byAvailability.milestoneRange);
     expect(bySelfCheck.subtaskMinutesRange).toEqual(byTriage.subtaskMinutesRange);
     // 两个入口都落在同一物理边界内；triage 路径会再经有效区间收束，允许下沿不同
     expect(bySelfCheck.subtasksPerStageRange[1]).toBe(byTriage.subtasksPerStageRange[1]);
+    // 2026-12-09：availableTime=minimal 不是一节课的充分条件，不再与 clamp 同界
+    const byAvailability = hintsWith(null, { availableTime: 'minimal' });
+    expect(byAvailability.milestoneRange[1]).toBeGreaterThan(2);
   });
 
   it('钳制仍只给边界：区间有宽度，数字由 LLM 在区间内定', () => {

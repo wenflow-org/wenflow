@@ -366,7 +366,7 @@ describe('每阶段任务数下限：micro 允许 1，无信号时仍取 pace �
 });
 
 describe('可选负荷画像 learnerLoadProfile（加性参数，不传零差异）', () => {
-  it('极低耐受 → 只收紧**资源**（单任务分钟/周期/任务密度）；里程碑数不受认知负荷影响', () => {
+  it('极低耐受 → 只收紧**资源**（单任务分钟/任务密度）；里程碑数与周期不受认知负荷影响', () => {
     const tightened = derivePlanningHints(
       '三个月', null, null, null, ['S1', 'S2', 'S3'], null, 'medium',
       { availableTime: null, loadTolerance: '信息一多就容易乱，三步以上就放弃' }
@@ -376,7 +376,10 @@ describe('可选负荷画像 learnerLoadProfile（加性参数，不传零差异
     expect(tightened.milestoneRange).toEqual([3, 5]); // scope=medium 内容边界
     expect(tightened.milestoneRange[0]).not.toBe(tightened.milestoneRange[1]);
     expect(tightened.subtaskMinutesRange).toEqual([30, 45]);
-    expect(tightened.maxWeeks).toBe(2);
+    // 2026-12-09：maxWeeks 的「≤2 周」收紧已撤（该键不进入提示词、全仓无读取方）
+    expect(tightened.maxWeeks).toBe(derivePlanningHints(
+      '三个月', null, null, null, ['S1', 'S2', 'S3'], null, 'medium', null
+    ).maxWeeks);
     // medium 下界本就是 3；低耐受把上界从 5 收到 3（任务密度属"强度"，仍由负荷管）
     expect(tightened.subtasksPerStageRange).toEqual([3, 3]);
     expect(tightened.targetSubtasksPerStage).toBe(3);
@@ -396,24 +399,56 @@ describe('可选负荷画像 learnerLoadProfile（加性参数，不传零差异
     expect(hints.subtaskMinutesRange[1]).toBeLessThanOrEqual(25);
   });
 
-  it('承受力锚（2026-09-21 数据定位 / 09-22 修正）：minimal ⇒ 结构收到一节课量级 [1,2]；仅低耐受不碰里程碑数', () => {
+  it('availableTime=minimal 但没有客观体量证据：只收紧单次分钟，不砍阶段数（2026-12-09 修正）', () => {
     const stages = ['S1', 'S2', 'S3', 'S4', 'S5'];
     const base = derivePlanningHints('三个月', null, null, null, stages, null, null, null);
     const minimal = derivePlanningHints('三个月', null, null, null, stages, null, null, { availableTime: 'minimal' });
-    // ONE_SITTING_BOUNDS：明确 minimal 的时间信号把结构收到一节课（区间非单点）
-    expect(minimal.milestoneRange).toEqual([1, 2]);
-    expect(minimal.milestoneRange[0]).not.toBe(minimal.milestoneRange[1]); // 单点 ⇒ 数量被代码拍死
-    expect(minimal.targetMilestones).toBeLessThanOrEqual(2);
-    // 资源同收（锚口径：≤15 分钟 / ≤1 周）
-    expect(minimal.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
-    expect(minimal.maxWeeks).toBeLessThanOrEqual(1);
+    // 未知体量 ≠ 一节课：结构保持中性，阶段数仍按内容/方向走
+    expect(minimal.milestoneRange).toEqual(base.milestoneRange);
+    expect(minimal.targetMilestones).toBe(base.targetMilestones);
+    // 时间紧只收紧单次分钟（≤25）；周期不再单独收紧（2026-12-09 撤掉 maxWeeks≤2）
+    expect(minimal.subtaskMinutesRange[1]).toBeLessThanOrEqual(25);
+    expect(minimal.maxWeeks).toBe(base.maxWeeks);
     // 认知负荷（低耐受）单独：里程碑数保持中性，结构归 LLM 与学习证据
     const toleranceOnly = derivePlanningHints('三个月', null, null, null, stages, null, null, { availableTime: null, loadTolerance: '信息一多就容易乱' });
     expect(toleranceOnly.milestoneRange).toEqual(base.milestoneRange);
     expect(toleranceOnly.targetMilestones).toBe(base.targetMilestones);
   });
 
-  it('碎片化节奏（per_day）在传入负荷画像时也触发收紧', () => {
+  it('minimal + 客观体量 ≤1h：仍收到一节课量级 [1,2]（正向证据驱动）', () => {
+    const hints = derivePlanningHints(
+      '自由学习', '15分钟', null, null, ['S1', 'S2', 'S3'],
+      { objectiveScopeHours: 0.8, sessionsLengthMin: 15, timeModelVersion: 2 },
+      '[技能模块] 一次坐下能收口的小任务',
+      { availableTime: 'minimal' },
+    );
+    expect(hints.milestoneRange).toEqual([1, 2]);
+    expect(hints.subtaskMinutesRange[1]).toBeLessThanOrEqual(15);
+  });
+
+  it('minimal + [技能模块] + 4 个 keyStages（objectiveScopeHours 未知）：不塌成一节课', () => {
+    // 复现 2026-12-09 的 6 次 PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE：
+    // 虚拟学习者 availableTime=minimal、goal 标 [技能模块]、4 个 keyStages、无客观体量。
+    const hints = derivePlanningHints(
+      null, null, null, null,
+      ['看懂查询骨架', '三表连接', '分组与聚合', '真实列名改写'],
+      null,
+      '[技能模块] 聚焦 SQL 查询的读懂与改写',
+      { availableTime: 'minimal' },
+    );
+    expect(hints.milestoneRange[1]).toBeGreaterThanOrEqual(4);
+    expect(hints.targetMilestones).toBe(4);
+
+    // 3 个 keyStages 走 [技能模块] 的硬上界 [2,3]（竞业/英语口语两例）
+    const three = derivePlanningHints(
+      null, null, null, null, ['条款边界', '违约金情形', '联动识别'], null,
+      '[技能模块] 聚焦离职环节的竞业限制与违约金', { availableTime: 'minimal' },
+    );
+    expect(three.milestoneRange).toEqual([2, 3]);
+    expect(three.targetMilestones).toBe(3);
+  });
+
+  it('碎片化节奏（per_day）在传入负荷画像时也收紧任务密度（周期不再收紧）', () => {
     const withoutCadence = derivePlanningHints(
       '三个月', null, null, null, ['S1', 'S2', 'S3'], null, 'medium',
       { availableTime: 'moderate' }
@@ -422,8 +457,9 @@ describe('可选负荷画像 learnerLoadProfile（加性参数，不传零差异
       '三个月', null, null, 'per_day', ['S1', 'S2', 'S3'], null, 'medium',
       { availableTime: 'moderate' }
     );
-    expect(withoutCadence.maxWeeks).toBe(16); // moderate + 无 cadence：仅按三个月推断（12.9×1.2→16），不收紧
-    expect(withCadence.maxWeeks).toBe(2);     // per_day + 负荷画像：触发收紧
+    expect(withoutCadence.maxWeeks).toBe(16); // moderate + 无 cadence：仅按三个月推断（12.9×1.2→16）
+    // 2026-12-09：maxWeeks≤2 已撤（该键不进提示词、无读取方），收紧只体现在资源侧
+    expect(withCadence.maxWeeks).toBe(16);
     expect(withCadence.subtaskMinutesRange[1]).toBeLessThanOrEqual(45);
   });
 

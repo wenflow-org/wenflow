@@ -1,0 +1,1385 @@
+{
+  "goal-conversation": {
+    "clarification": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.assumptions": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.baseline": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.baseline.evidence": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.baseline.known": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.baseline.misconceptions": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.baseline.unknown": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.blockingNeed": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "emotional",
+        "none",
+        "referral"
+      ]
+    },
+    "clarification.constraints": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.constraints.deadline": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.constraints.environment": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.constraints.timePerSessionMin": {
+      "type": "number",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.core": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.core.evidence": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.core.question": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.stopping": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.stopping.evidence": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "external",
+        "platform",
+        "self"
+      ]
+    },
+    "clarification.stopping.kind": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "decide",
+        "do",
+        "explain"
+      ]
+    },
+    "clarification.stopping.scope": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "class",
+        "instance"
+      ]
+    },
+    "clarification.stopping.statement": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "clarification.unknowns": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.unknowns[].discriminates": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "clarification.unknowns[].planImpact": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "first-station",
+        "later",
+        "scope",
+        "stopping"
+      ]
+    },
+    "clarification.unknowns[].question": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "confirmedProposal": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "confirmedProposal.first_deliverable": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "confirmedProposal.key_stages": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "confirmedProposal.learning_direction": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "confirmedProposal.out_of_scope": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "confirmedProposal.scope_size": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "nextAction": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "ask",
+        "close",
+        "propose"
+      ]
+    },
+    "proposalAction": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "clear",
+        "keep",
+        "update"
+      ]
+    },
+    "quickReplies": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "reply": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "state": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "state.stage": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "completed",
+        "proposing",
+        "understanding"
+      ]
+    },
+    "understanding": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "understanding.applicationContext": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.block_type_evidence": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.cognitive_profile": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.cognitive_profile.confusion_pattern": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "application-difficulty",
+        "concept-confusion",
+        "principle-misunderstanding",
+        "terminology-barrier"
+      ]
+    },
+    "understanding.cognitive_profile.prior_knowledge_structure": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "blank",
+        "scattered",
+        "systematic"
+      ]
+    },
+    "understanding.emotional_profile": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.emotional_profile.confidence_level": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "anxious",
+        "confident",
+        "moderate"
+      ]
+    },
+    "understanding.goal_orientation": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.learning_signal": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.needsMaterial": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.needsMaterial.kind": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.needsMaterial.origin": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "private",
+        "public"
+      ]
+    },
+    "understanding.needsMaterial.queries": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.needsMaterial.title": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.needsMaterial.why": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.platform_judgment": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "judgeable_output",
+        "judgeable_sensor",
+        "not_judgeable"
+      ]
+    },
+    "understanding.primary_block_type": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "capability",
+        "emotion_relationship",
+        "environment_tooling",
+        "oneoff_operation",
+        "permission_process"
+      ]
+    },
+    "understanding.recurrence": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "oneoff",
+        "recurring"
+      ]
+    },
+    "understanding.school_anchor": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.school_anchor.examScope": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.school_anchor.schoolPace": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.school_anchor.textbook": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.skill_nature": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "cognitive_internalized",
+        "knowledge_structure",
+        "physical_internalized",
+        "tool_operation"
+      ]
+    },
+    "understanding.suspected_prerequisites": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "understanding.targetDiscipline": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "path-kc-mapping": {
+    "conceptKcs": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "taskKcLinks": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "path-material-brief": {
+    "brief": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.audience": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.coreConcepts": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.docType": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.naturalDivisions": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.overview": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.subject": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.toc": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.toc[].gist": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.toc[].id": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "brief.toc[].title": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "notes": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "status": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "not_found",
+        "ok"
+      ]
+    }
+  },
+  "path-material-collect": {
+    "notes": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "pack": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.keyPoints": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.keyPoints[].cite": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pack.keyPoints[].text": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pack.license": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.publisher": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.sections": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.sections[].id": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pack.sections[].summary": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.sections[].title": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pack.title": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.tldr": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "pack.version": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "status": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "not_found",
+        "ok"
+      ]
+    }
+  },
+  "path-planning": {
+    "cognitiveCore": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "estimatedHours": {
+      "type": "number",
+      "optional": true,
+      "enumValues": null
+    },
+    "milestones": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "name": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pathDeliverable": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "summary": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "topology": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "builder",
+        "diagnostic",
+        "exam",
+        "exploratory",
+        "subject"
+      ]
+    },
+    "totalMilestones": {
+      "type": "number",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "path-reviewer": {
+    "dimensions": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "issues": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "replanInstructions": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "path-task-design": {
+    "subtasks": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtasks[].acceptanceHint": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtasks[].adjustability": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "core",
+        "flexible"
+      ]
+    },
+    "subtasks[].anticipatedMisconceptions": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].anticipatedMisconceptions[].conceptKey": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].anticipatedMisconceptions[].label": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].anticipatedMisconceptions[].why": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].cognitiveLevel": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "analyze",
+        "apply",
+        "create",
+        "evaluate",
+        "remember",
+        "understand"
+      ]
+    },
+    "subtasks[].covers": {
+      "type": "number[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].description": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtasks[].estimatedMinutes": {
+      "type": "number",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtasks[].knowledgeType": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": [
+        "conceptual",
+        "factual",
+        "metacognitive",
+        "procedural"
+      ]
+    },
+    "subtasks[].linkedConcept": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].materialPayload": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].materialRefs": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].materialRefs[].packIndex": {
+      "type": "number",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].materialRefs[].quote": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].materialRefs[].sectionId": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].title": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtasks[].transferable": {
+      "type": "boolean",
+      "optional": true,
+      "enumValues": null
+    },
+    "subtasks[].type": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "acquire",
+        "consolidate",
+        "deconstruct",
+        "diagnose",
+        "execute",
+        "model",
+        "refine"
+      ]
+    }
+  },
+  "profile-adaptive-copy": {
+    "headline": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "nextStep": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "paceHint": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "pathHint": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "subtitle": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "todayActions": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "warningCopy": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "profile-concept-consolidate": {
+    "ambiguous": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "dropCandidates": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "merges": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "profile-concept-load": {
+    "concepts": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "concepts[].conceptKey": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "concepts[].difficultyBand": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "high",
+        "low",
+        "medium",
+        "unknown"
+      ]
+    },
+    "concepts[].granularity": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "atomic",
+        "cluster"
+      ]
+    },
+    "concepts[].knowledgeType": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": [
+        "conceptual",
+        "factual",
+        "metacognitive",
+        "procedural"
+      ]
+    },
+    "concepts[].rationale": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "profile-learning-predict": {
+    "depthDetail": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "focusConcepts": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "predictedTone": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "rationale": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "stallRisk": {
+      "type": "number",
+      "optional": false,
+      "enumValues": null
+    },
+    "suggestedDepth": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "toneDetail": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "profile-lesson-enrich": {
+    "blockedFoundations": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "conceptLedger": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "knowledgeStateSummary": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "recurringConfusions": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "reusableFoundations": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "transferSignals": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "profile-state-review": {
+    "conceptAssessments": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "falsifiableClaims": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "insights": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "narrative": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "semantic-freeze-judge": {
+    "findings": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "rationale": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-actor-audit": {
+    "evidence": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "findings": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "recommendations": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "scores": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-epistemic-grounding": {
+    "epistemicGrounding": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-goal-dialogue": {
+    "debug": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "emotion": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    },
+    "endReason": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "learnerState": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "reply": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "shouldEnd": {
+      "type": "boolean",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-learn-turn": {
+    "checkpointAnswer": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "debug": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "emotion": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    },
+    "endReason": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    },
+    "learnerFeedback": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "learnerState": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "reply": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "shouldEnd": {
+      "type": "boolean",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-memory-curate": {
+    "masteredConcepts": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "memoryDelta": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "selfCalibration": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "selfCalibrationBias": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    },
+    "struggleConcepts": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "transferEvidence": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-path-evaluate": {
+    "debug": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "internalConfidence": {
+      "type": "number",
+      "optional": false,
+      "enumValues": null
+    },
+    "internalDecision": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    },
+    "reaction": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "visibleRequestedChanges": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-persona-designer": {
+    "personaSeed": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-referee": {
+    "evidence": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "findings": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "recommendations": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "scores": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "simulation-scenario-designer": {
+    "consistencyNotes": {
+      "type": "string[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "personaSeed": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "story": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-classroom-judge": {
+    "evidence": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "findings": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "recommendations": {
+      "type": "object[]",
+      "optional": false,
+      "enumValues": null
+    },
+    "scores": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "verdict": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-exit-ticket": {
+    "conceptName": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "correctOptionIds": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "derivation": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "expectedKeywords": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "options": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "question": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "type": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-observer": {
+    "rsmAttempts": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "selfAssessmentSignal": {
+      "type": "enum",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "teaching-opening": {
+    "message": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "question": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "quickReplies": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "teaching-peer-reinforcement": {
+    "followUpQuestions": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "message": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-replan-attribution": {
+    "checkOn": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "claim": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "evidenceRefs": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "expect": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "primaryReasonCode": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "reason": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "recommendation": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-retention-probe": {
+    "conceptName": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "correctOptionIds": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "derivation": {
+      "type": "string",
+      "optional": true,
+      "enumValues": null
+    },
+    "expectedKeywords": {
+      "type": "string[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "options": {
+      "type": "object[]",
+      "optional": true,
+      "enumValues": null
+    },
+    "question": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "type": {
+      "type": "enum",
+      "optional": false,
+      "enumValues": null
+    }
+  },
+  "teaching-turn": {
+    "analysis": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "control": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "knowledge": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    },
+    "pedagogy": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "reply": {
+      "type": "string",
+      "optional": false,
+      "enumValues": null
+    },
+    "visualIntent": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    }
+  },
+  "teaching-wrapup": {
+    "evaluation": {
+      "type": "object",
+      "optional": true,
+      "enumValues": null
+    },
+    "summary": {
+      "type": "object",
+      "optional": false,
+      "enumValues": null
+    }
+  }
+}

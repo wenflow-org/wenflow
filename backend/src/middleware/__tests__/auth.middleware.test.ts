@@ -19,6 +19,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { error: jest.fn(), warn: jest.fn() }
 }))
 
+import jwt from 'jsonwebtoken'
 import { adminAuthMiddleware, authMiddleware, authWithProjectionGrant } from '../auth.middleware'
 import { signSessionToken } from '../../utils/session-token'
 
@@ -141,5 +142,54 @@ describe('auth middleware session domains', () => {
     await authMiddleware(req, res as any, next)
 
     expect(next).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * 2026-12-09：`nbf` 位于未来的 Token 抛 NotBeforeError，其 name 不是 'JsonWebTokenError'，
+ * 旧实现按 name 判类漏掉，落到 500「认证失败」。令牌类失败必须一律 401。
+ */
+describe('令牌失败状态码（NotBeforeError 回归）', () => {
+  const secret = process.env.JWT_SECRET as string
+
+  async function callWithToken(token: string) {
+    const req = createRequest(token)
+    const res = createResponse()
+    const next = jest.fn()
+    await authMiddleware(req, res as any, next)
+    return { res, next }
+  }
+
+  it('nbf 在未来的用户 Token → 401，不是 500', async () => {
+    const token = jwt.sign(
+      { userId: 'user-1', type: 'user', nbf: Math.floor(Date.now() / 1000) + 600 },
+      secret,
+      { expiresIn: '10m', issuer: 'wenflow', audience: 'wenflow:user' }
+    )
+    const { res, next } = await callWithToken(token)
+    expect(res.statusCode).toBe(401)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('nbf 在未来的 Admin Token 走 adminAuthMiddleware → 401，不是 500', async () => {
+    const token = jwt.sign(
+      { userId: 'admin-1', type: 'admin', isAdmin: true, nbf: Math.floor(Date.now() / 1000) + 600 },
+      secret,
+      { expiresIn: '10m', issuer: 'wenflow', audience: 'wenflow:admin' }
+    )
+    const req = createRequest(token)
+    const res = createResponse()
+    const next = jest.fn()
+    await adminAuthMiddleware(req, res as any, next)
+    expect(res.statusCode).toBe(401)
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('过期 Token 仍是 401', async () => {
+    const token = jwt.sign({ userId: 'user-1', type: 'user' }, secret, {
+      expiresIn: -60, issuer: 'wenflow', audience: 'wenflow:user'
+    })
+    const { res } = await callWithToken(token)
+    expect(res.statusCode).toBe(401)
   })
 })

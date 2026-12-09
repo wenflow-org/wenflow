@@ -6,6 +6,15 @@ export type MessageRole = 'user' | 'assistant' | 'system';
 
 export const ALLOWED_STUDENT_NEEDS = ['answer', 'clarify', 'example', 'deeper', 'prerequisite_gap', 'off_topic', 'goal_change', 'test_out'] as const;
 
+/**
+ * 求助行为三档（2026-12-09：由自由文本收紧为强枚举）。
+ * 此前是自由描述，现代版本 359 轮只出现 19 次（5.3%），且写法五花八门，
+ * 统计与软拦截都不可用；precheck.answerSeeking 只覆盖「直接要答案」这一类。
+ * none 不存在——无求助信号时整键省略。
+ */
+export const ALLOWED_HELP_SEEKING_TYPES = ['instrumental', 'executive', 'avoidant'] as const;
+export type TeachingHelpSeekingType = typeof ALLOWED_HELP_SEEKING_TYPES[number];
+
 
 /** 教学配图的最小可送模型形态（#123）：url + 可选说明；日期/provider 等元数据不进提示词 */
 export interface TeachingTurnMessageImage {
@@ -498,8 +507,8 @@ export interface TeachingTurnOutput {
     }>;
     /** 隐藏自评信号（静默提取，供校准闭环；不改变教学行为） */
     selfAssessmentSignal?: 'high' | 'medium' | 'low';
-    /** 求助行为分流（自由描述，供后台统计与软拦截） */
-    helpSeekingType?: string;
+    /** 求助行为三档（强枚举，供后台统计与软拦截；无求助信号时省略） */
+    helpSeekingType?: TeachingHelpSeekingType;
     /** 本轮学生诉求分型（2026-11-19 课堂契约）：代码据此决定主线/支线，不用关键词。 */
     studentNeed?: typeof ALLOWED_STUDENT_NEEDS[number];
     engagement: number;

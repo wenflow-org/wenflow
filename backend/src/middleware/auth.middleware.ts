@@ -12,6 +12,7 @@ import {
   verifyRefreshToken,
   signAccessToken,
   signRefreshToken,
+  classifyTokenError,
 } from '../utils/session-token';
 import {
   resolveAuthToken,
@@ -338,14 +339,25 @@ const authenticate = async (
       });
     }
   } catch (error: any) {
-    if (error.name === 'TokenExpiredError') {
+    /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
+       JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」。
+       capability 那句保留：投影令牌的失败文案不进 jwt 错误类，靠文案兜。 */
+    const kind = classifyTokenError(error);
+    if (kind === 'expired') {
       return res.status(401).json({
         success: false,
         error: { message: 'Token已过期' }
       });
     }
 
-    if (error.name === 'JsonWebTokenError' || String(error.message || '').includes('token') || String(error.message || '').includes('capability')) {
+    if (kind === 'not_before') {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Token尚未生效' }
+      });
+    }
+
+    if (kind === 'invalid' || String(error.message || '').includes('capability')) {
       return res.status(401).json({
         success: false,
         error: { message: '无效的Token' }

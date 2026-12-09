@@ -73,6 +73,12 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             skill_nature_evidence: '需要自己组织汇报逻辑，AI 不能代跑',
             platform_judgment: 'judgeable_output',
             platform_judgment_evidence: '汇报稿与结构图可提交对照',
+            // 2026-12-09 core v21 对齐：学习支持信号 / 目标取向 / 疑似前置（hidden，被动捕获）
+            learning_signal: '先给完整示范再练，别急着考我',
+            goal_orientation: '偏掌握型：想自己判断汇报结构',
+            suspected_prerequisites: ['结构化表达', '论证链条'],
+            cognitive_profile: { prior_knowledge_structure: 'scattered', confusion_pattern: 'application-difficulty' },
+            emotional_profile: { confidence_level: 'moderate' },
             // core 规则要求每轮落库的分型字段（2026-11-19 补齐编排声明）
             intent_type: 'problem-fix',
             entry_state: 'focused',
@@ -95,6 +101,7 @@ function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
             core: { question: '汇报时缺的是结构还是表达', evidence: ['每次汇报被追问逻辑就乱'] },
             baseline: { known: ['做过几次汇报'], unknown: [], misconceptions: [], evidence: ['上次汇报被领导打断'] },
             stopping: { kind: 'do', scope: 'class', evidence: 'platform', statement: '独立完成一次 15 分钟汇报' },
+            constraints: { timePerSessionMin: 45, deadline: '2026-11-24', environment: ['纯文字', '不能占用工作时间'] },
             assumptions: [],
             blockingNeed: 'none',
             unknowns: [],
@@ -127,7 +134,11 @@ describe('assembleGoalHandoff（配置式 goal→path 值抽取）', () => {
     expect(fields['understanding.background_experience']).toBe(visible.backgroundExperience)
     // 2026-12-06：goal_orientation / learning_signal 已随澄清契约退场，改由 clarification 承载
     // （nextAction 只 handoff 到 goal-agent，不进 path 交接包）
-    expect(fields['clarification']).toEqual(ext.clarification)
+    // 2026-12-09 core v21 对齐：clarification 从单行 object 展开为 7 个顶层块，
+    // 抽取粒度随之变成 clarification.core / baseline / stopping / …（不再是整对象键）。
+    expect(fields['clarification.core']).toEqual(ext.clarification.core)
+    expect(fields['clarification.stopping']).toEqual(ext.clarification.stopping)
+    expect(fields['clarification.unknowns']).toEqual(ext.clarification.unknowns)
     expect(fields['confirmedProposal.key_stages']).toEqual(visible.confirmedProposal?.keyStages)
     expect(fields['understanding.success_criteria.observable_result']).toBe(visible.successCriteria?.observableResult)
     expect(fields['understanding.available_resources.time_budget']).toBe(visible.resources?.timeBudget)

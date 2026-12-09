@@ -9,7 +9,7 @@ import { recordDegradation } from '../degradation-telemetry';
 import { normalizeDiagram, normalizeFigureOrLog, normalizeSupplement, normalizeVisual, normalizeVisualIntent } from './figure-normalizer';
 import { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
-import { ALLOWED_STUDENT_NEEDS, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
+import { ALLOWED_HELP_SEEKING_TYPES, ALLOWED_STUDENT_NEEDS, type TeachingHelpSeekingType, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
 import { evaluateAcceptanceCriteriaEvidence, evaluateCompletionByTaskProfile } from './index';
 
 export const ALLOWED_COGNITIVE_LEVELS = ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'] as const;
@@ -883,11 +883,27 @@ export function normalizeRsmAttempts(value: any): { rsmAttempts?: NonNullable<Te
   return items.length > 0 ? { rsmAttempts: items } : {};
 }
 
-/** 归一化求助行为分流：自由描述（放宽枚举约束），截断限长；空值丢弃 */
-export function normalizeHelpSeekingType(value: any): { helpSeekingType?: string } {
+/**
+ * 归一化求助行为分流为三档强枚举（2026-12-09 起提示词已改为枚举输出）。
+ *
+ * 历史自由文本仍然兼容（存量会话/夹具），按中文标签优先、英文参考词兜底的顺序归类；
+ * 归不进去的一律丢弃——自由描述进不了统计也驱动不了软拦截，留着只会稀释信号。
+ */
+export function normalizeHelpSeekingType(value: any): { helpSeekingType?: TeachingHelpSeekingType } {
   if (typeof value !== 'string') return {};
-  const t = value.trim().slice(0, 120);
-  return t ? { helpSeekingType: t } : {};
+  const raw = value.trim();
+  if (!raw) return {};
+  const lower = raw.toLowerCase();
+  const exact = ALLOWED_HELP_SEEKING_TYPES.find((item) => item === lower);
+  if (exact) return { helpSeekingType: exact };
+  // 中文标签优先：「执行性求助（…avoidant…）」这类中英矛盾的旧写法按中文归类
+  if (/执行性|直接要答案|要答案|索要指令|跳过思考/.test(raw)) return { helpSeekingType: 'executive' };
+  if (/回避性|回避|拖延|转移话题/.test(raw)) return { helpSeekingType: 'avoidant' };
+  if (/工具性|最小提示|给点提示|自己继续/.test(raw)) return { helpSeekingType: 'instrumental' };
+  if (/executive/.test(lower)) return { helpSeekingType: 'executive' };
+  if (/avoidant/.test(lower)) return { helpSeekingType: 'avoidant' };
+  if (/instrumental/.test(lower)) return { helpSeekingType: 'instrumental' };
+  return {};
 }
 
 /**

@@ -18,11 +18,7 @@
           "label": "DeepSeek V4.1 Flash",
           "tier": "chat",
           "supportsThinking": true,
-          "reasoningEfforts": [
-            "low",
-            "high",
-            "max"
-          ],
+          "reasoningEfforts": ["low", "high", "max"],
           "vision": true,
           "maxOutputTokens": 131072,
           "defaultMaxTokens": 32768,
@@ -57,6 +53,10 @@
             "inputPer1M": 0.03,
             "outputPer1M": 0.15
           }
+        },
+        "muse-ember-1.1": {
+          "label": "muse-ember-1.1",
+          "tier": "chat"
         }
       },
       "enabled": true
@@ -72,11 +72,7 @@
           "label": "DeepSeek V4.1 Flash（示例）",
           "tier": "chat",
           "supportsThinking": true,
-          "reasoningEfforts": [
-            "low",
-            "high",
-            "max"
-          ],
+          "reasoningEfforts": ["low", "high", "max"],
           "maxOutputTokens": 131072,
           "defaultMaxTokens": 32768,
           "reasoningReserveTokens": 8192
@@ -92,16 +88,9 @@
     }
   },
   "aliases": {
-    "chat": [
-      "deepseek-v4.1-flash",
-      "agnes-3.0-flash"
-    ],
-    "reasoning": [
-      "deepseek-v4.1-flash"
-    ],
-    "light": [
-      "agnes-3.0-flash"
-    ]
+    "chat": ["deepseek-v4.1-flash", "agnes-3.0-flash"],
+    "reasoning": ["deepseek-v4.1-flash"],
+    "light": ["agnes-3.0-flash"]
   },
   "defaults": {
     "chat": "deepseek-v4.1-flash",

@@ -155,6 +155,35 @@ function hasStructuredDeclaration(fields: readonly CoreFieldDeclaration[]): bool
 }
 
 /**
+ * 严格校验激活态（纯函数，无 IO）：供运行时判定与「激活基线门禁」共用同一份判据。
+ *
+ * 2026-12-09 P0 归因：goal-conversation 的严格路径是**被一次提示词重构无意打开**的
+ * （v18 补全 enumValues/properties 后，阻塞性 limitation 从 6 降到 0），当天重试率从 13% 跳到 32%。
+ * 这个函数把「是否走严格路径 + 为什么不走」暴露成可断言的返回值，基线测试据此守住翻转。
+ */
+export function resolveStrictSchemaActivation(fields: CoreFieldDeclaration[]): {
+  active: boolean;
+  blocking: string[];
+} {
+  if (!hasStructuredDeclaration(fields)) {
+    return { active: false, blocking: ['no-structured-declaration'] };
+  }
+  try {
+    const limitations: SchemaCompilationLimitation[] = [];
+    compileStrictJsonSchema(fields, limitations);
+    const blocking = limitations
+      .filter((limitation) => STRICT_BLOCKING_LIMITATION_CODES.has(limitation.code))
+      .map((limitation) => `${limitation.code}:${limitation.field}`);
+    return { active: blocking.length === 0, blocking };
+  } catch (error) {
+    return {
+      active: false,
+      blocking: [`compile-error:${error instanceof Error ? error.message : String(error)}`],
+    };
+  }
+}
+
+/**
  * 判断 fields 是否具备严格编译条件：
  * - 先决：存在结构化声明（opt-in），否则返回 null（走宽容路径）；
  * - 再决：编译无 enum-values-unavailable / object-properties-unavailable 降级限制 → 返回严格 schema；
@@ -162,14 +191,9 @@ function hasStructuredDeclaration(fields: readonly CoreFieldDeclaration[]): bool
  * 纯函数、确定性、无 IO。
  */
 function tryCompileStrictSchema(fields: CoreFieldDeclaration[]): JsonSchemaObject | null {
-  if (!hasStructuredDeclaration(fields)) return null;
+  if (!resolveStrictSchemaActivation(fields).active) return null;
   try {
-    const limitations: SchemaCompilationLimitation[] = [];
-    const schema = compileStrictJsonSchema(fields, limitations);
-    if (limitations.some((limitation) => STRICT_BLOCKING_LIMITATION_CODES.has(limitation.code))) {
-      return null;
-    }
-    return schema;
+    return compileStrictJsonSchema(fields, []);
   } catch {
     return null;
   }

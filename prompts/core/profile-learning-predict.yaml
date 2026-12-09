@@ -1,7 +1,7 @@
 # v4 核心文件：profile-learning-predict（SKILL_PROTOCOL_V4 §2）
 skillId: profile-learning-predict
 baseVersion: 1
-coreVersion: 1
+coreVersion: 2
 identity: |
   你是学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、
   疲劳信号与目标任务描述，以及四类确定性硬证据（contractGaps 上一节契约缺口 /
@@ -63,7 +63,7 @@ fields:
     desc: 一句话预测依据（供教师/系统解释，需具体到概念或信号，不要空泛）。先写依据，再据此落下面的枚举与分诊值，避免结论与理由互相矛盾
   - name: stallRisk
     type: number
-    desc: 卡壳风险分诊值 0-1（0=顺畅、1=高风险；供教学层分档参考，不是经过校准的概率，不要对外宣称具体数值）。依据（硬证据优先）：contractGaps/checkpointEvidence/retentionHints/paceMode 四类硬证据 > 概念掌握摘要、历史混淆、疲劳信号、任务复杂度
+    desc: 卡壳风险分诊值 0-1（0=顺畅、1=高风险；供教学层分档参考，不是经过校准的概率，不要对外宣称具体数值）。依据（硬证据优先）：contractGaps/checkpointEvidence/retentionHints/paceMode 四类硬证据 > 概念掌握摘要、历史混淆、疲劳信号、任务复杂度。**教学层的放缓判据以 predictedTone / toneDetail 为准，本值只做排序与统计**——但输出时必须与 predictedTone 自洽（判 struggle/fatigue 时不得给低值）
   - name: predictedTone
     type: string
     desc: 本任务学习基调的机器判定枚举（smooth|struggle|fatigue；内部**分诊标签**，不等价于情绪量表或心理测量）。只填枚举值，自由描述放 toneDetail

@@ -572,6 +572,7 @@ model teaching_sessions {
   finalizationOperations  session_finalization_operations[]
   messageRows             teaching_session_messages[]
   turnObservations        turn_observations[]
+  precheckLogs            teaching_precheck_logs[]
   messageOperations       teaching_message_operations[]
   sessionEvents           session_events[]
 
@@ -616,6 +617,42 @@ model turn_observations {
 
   @@unique([sessionId, revision])
   @@index([sessionId, createdAt])
+}
+
+/// 课堂前置判定留痕（2026-12-09）：每回合至多一行，(sessionId, revision) 唯一。
+///
+/// 动机：`teaching-precheck` 默认 shadow 模式 → `resolveTeachingPrecheckForTurn` 直接返回 null，
+/// 判定结果此前只进**进程内计数 + 日志**（`recordGateTelemetry` 不落表），进程重启即归零。
+/// 于是 turn-move 的 8 个 precheck 分支（rescue / yield_check / yield_pace / answerSeeking /
+/// schemaChange / masteryClaim / visualIssue / perfunctory）到底有没有触发过、触发率多少，
+/// 没有任何可查证据——影子期等于没采数据，阈值无从校准。
+///
+/// 与 turn_observations 的分工：后者存「不参与当轮决策」的旁路观测（自制力/解题尝试）；
+/// 本表存**决策输入本身**（判定出的意图与各意图原始概率）+ 模式 + 影子期词面基线，
+/// 用于回答「这条规则该不该留、阈值该定多少」。同一 revision 幂等，随会话级联删除。
+model teaching_precheck_logs {
+  id        Int      @id @default(autoincrement())
+  sessionId String
+  revision  Int
+  /// off | shadow | on —— 决定这次判定是否真的注入了 controls.precheck
+  mode      String
+  /// 判定意图原文（TeachingPrecheck 的 JSON；null = 判定缺席/超时/预筛未命中）
+  precheck  String?
+  /// 影子期词面基线（patternStudentIntents 的结论），用于对照两种判法
+  baseline  String?
+  /// 本轮学生消息长度（不存原文，只存规模，用于定位「长消息判不出来」）
+  inputChars Int     @default(0)
+  /// 判定耗时；null = 未进入模型调用（预筛未命中 / 未配置 / off）
+  latencyMs Int?
+  /// 未判定原因：prefilter-miss / off / not-configured / timeout / error / empty-message
+  skipped   String?
+  createdAt DateTime @default(now())
+
+  teaching_sessions teaching_sessions @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, revision])
+  @@index([sessionId, createdAt])
+  @@index([mode, createdAt])
 }
 
 /// 教学写操作幂等账本（2026-10-20）：/messages、/continue、checkpoint 提交共用。
@@ -827,6 +864,11 @@ model prediction_records {
   outcomeAt     DateTime?
   // 预测来源快照（摘要片段），便于追溯
   summaryEcho   String?
+  /// 冷启动预测（2026-12-09）：输入无知识状态摘要、四个硬证据键全缺、疲劳=low 时，
+  /// 提示词的「冷启动豁免」允许给 0.45-0.55 的保守基线。这类值没有可校准的判断成分，
+  /// 混进命中率分母会把整个指标抹成 0.5（实测 92 行里 64 行落在 0.45-0.55）。
+  /// 统计侧据此剔除并单列 coldStartTotal；false 的历史行保持原口径不变。
+  coldStart     Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   @@index([userId, taskId])

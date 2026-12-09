@@ -160,6 +160,13 @@ export interface BudgetConservationReport {
 const RETIRED_CONSERVATION_FLOOR = 0.6;
 const RETIRED_CONSERVATION_CEILING = 1.8;
 
+/**
+ * 阶段数全局护栏（唯一硬边界）：1..8。
+ * 上游 planningHints.milestoneRange 只作软提示，超出只记 warning；
+ * 这里只防「0 阶段 / 失控几十阶段」这种结构性错误（2026-12-09 层权责收口）。
+ */
+export const MILESTONE_COUNT_HARD_CAP = 8;
+
 export function reportBudgetConservation(
   milestones: any,
   hints: any,
@@ -266,6 +273,10 @@ const PATH_VALIDATION_REPAIR_HINTS: Record<string, string> = {
   PATH_PLANNING_COGNITIVE_CORE_EMPTY:
     `上一次的 cognitiveCore.coreConcepts 是空的——没有核心概念，整条路径就无法落点（阶段概念会被塌缩成同一个）。`
     + `请在 coreConcepts 里至少声明 1 个 hub 与若干支撑概念（id 形如 "concept-1"，role 只能是 hub/supporting）：${PATH_OUTPUT_SKELETON}`,
+  PATH_PLANNING_NAME_MISSING:
+    `上一次缺少 name（路径名称）。请补上 12-20 字的课程名（主题/机制 + 体系能力，允许一个逗号或冒号），`
+    + `不得包含「入门/起步/基础/零基础/进阶/中级/高级/精通/实战」等水平词。`
+    + `请严格按这个骨架重出：${PATH_OUTPUT_SKELETON}`,
 };
 
 /** 按失败原因（含「fields contract violation: xxx」这类前缀包裹）取修复提示。 */
@@ -647,12 +658,18 @@ export interface PathOutput {
 
 export function validatePathPlanningOutput(
   parsed: any,
+  /**
+   * @deprecated 2026-12-09 层权责收口：阶段数不再按上游静态区间硬校验。
+   * 仍接收该参数只为产出软提示（warnings），不参与 valid 判定。
+   */
   expectedMilestones?: number | null,
+  /**
+   * @deprecated 同上：planningHints.milestoneRange 降级为给模型的软提示，
+   * 代码层只保留全局 1..8 护栏（见 MILESTONE_COUNT_GLOBAL_RANGE）。
+   */
   expectedMilestoneRange?: [number, number] | null,
   /**
-   * planningHints.targetMilestones 的强制值（2026-10-29 提示词口径对齐）：
-   * 存在时它优先于 milestoneRange——否则 prompt 说「强制」而 validator 按区间放行，
-   * 模型会稳定输出区间内的数（实测 target=2/range=[4,6] → 模型出 4，校验通过）。
+   * @deprecated 同上：targetMilestones 不再作为精确数量契约。
    */
   forcedMilestones?: number | null
 ) {
@@ -812,33 +829,33 @@ export function validatePathPlanningOutput(
     }
   }
 
-  // 里程碑数量：targetMilestones 是**强制值**（与 prompt 规则 46 同口径）；
-  // 它缺失时才用区间（数量由 LLM 在区间内决定），再无区间则退回精确校验。
+  // 里程碑数量（2026-12-09 层权责收口）：
+  // 「上游定范围、中游出首版、进课动态调」——阶段数由 cognitiveCore 与独立认知盲区自然收敛，
+  // 上游的 milestoneRange / targetMilestones 只作**软提示**（写进 warnings 供复盘），
+  // 不再触发整轮重试。代码层只保留全局 1..8 护栏防失控（空数组与 >8 已在上面拦过；
+  // 这里显式保留常量，避免以后有人把 8 当成上游区间的一部分）。
+  //
+  // 为什么降级（2026-12-09 实证）：v31 下 22 次调用里 7 次重试，其中 6 次全是
+  // PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE，而超限的 6 个 case 都是「[技能模块] +
+  // 3-4 个 keyStages」——路径内容本身正确，被上游静态区间硬截断。硬压阶段数会降重试，
+  // 但会把路径压扁失真；结构好坏交给 path-reviewer 审，不靠数量闸。
   const milestoneCount = parsed.milestones.length;
-  const forcedCount = typeof forcedMilestones === 'number' && Number.isInteger(forcedMilestones) && forcedMilestones >= 1
-    ? forcedMilestones
-    : null;
-  if (forcedCount !== null) {
-    if (milestoneCount !== forcedCount) {
-      return {
-        valid: false as const,
-        failureReason: `PATH_PLANNING_MILESTONE_COUNT_MISMATCH(expected=${forcedCount}, got=${milestoneCount})`,
-      };
-    }
-  } else if (Array.isArray(expectedMilestoneRange) && expectedMilestoneRange.length === 2) {
-    const [lo, hi] = expectedMilestoneRange;
-    if (Number.isInteger(lo) && Number.isInteger(hi) && (milestoneCount < lo || milestoneCount > hi)) {
-      return {
-        valid: false as const,
-        failureReason: `PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE(expected=${lo}..${hi}, got=${milestoneCount})`,
-      };
-    }
-  } else if (typeof expectedMilestones === 'number' && Number.isInteger(expectedMilestones) && expectedMilestones >= 1) {
-    if (milestoneCount !== expectedMilestones) {
-      return {
-        valid: false as const,
-        failureReason: `PATH_PLANNING_MILESTONE_COUNT_MISMATCH(expected=${expectedMilestones}, got=${milestoneCount})`,
-      };
+  if (milestoneCount > MILESTONE_COUNT_HARD_CAP) {
+    warnings.push(`PATH_PLANNING_MILESTONE_COUNT_ABOVE_HARD_CAP(count=${milestoneCount}, cap=${MILESTONE_COUNT_HARD_CAP})`);
+  }
+  const hintedCount: [number, number] | null = typeof forcedMilestones === 'number' && Number.isInteger(forcedMilestones) && forcedMilestones >= 1
+    ? [forcedMilestones, forcedMilestones]
+    : (Array.isArray(expectedMilestoneRange)
+      && expectedMilestoneRange.length === 2
+      && expectedMilestoneRange.every((n: any) => Number.isInteger(n))
+        ? [expectedMilestoneRange[0], expectedMilestoneRange[1]]
+        : (typeof expectedMilestones === 'number' && Number.isInteger(expectedMilestones) && expectedMilestones >= 1
+            ? [expectedMilestones, expectedMilestones]
+            : null));
+  if (hintedCount) {
+    const [lo, hi] = hintedCount;
+    if (milestoneCount < lo || milestoneCount > hi) {
+      warnings.push(`PATH_PLANNING_MILESTONE_COUNT_OUTSIDE_HINT(count=${milestoneCount}, hint=${lo}..${hi})`);
     }
   }
 

@@ -61,12 +61,12 @@ describe('normalizeLearnerLoadProfile / resolveLearnerLoadProfileFromCollectedDa
 
     const base = computeHints(null);
     const tightened = computeHints(profile);
-    // 2026-09-21：认知负荷不参与里程碑数；2026-09-21 数据定位 / 09-22 修正后，明确
-    // minimal（承受力锚）⇒ 结构收到一节课量级 [1,2]（ONE_SITTING_BOUNDS，区间非单点）。
-    expect(tightened.milestoneRange).toEqual([1, 2]);
-    expect(tightened.milestoneRange[0]).not.toBe(tightened.milestoneRange[1]); // 单点 ⇒ validator 退化为精确校验
-    expect(tightened.maxWeeks).toBeLessThanOrEqual(2);
+    // 2026-12-09 修正：availableTime=minimal 但无客观体量证据时，不再把结构压成一节课
+    // （未知体量 ≠ 小体量）。阶段数保持中性，只收紧单次分钟与任务密度。
+    expect(tightened.milestoneRange).toEqual(base.milestoneRange);
     expect(tightened.subtaskMinutesRange[1]).toBeLessThanOrEqual(45);
+    // maxWeeks 的「≤2 周」收紧已撤（该键不进提示词、全仓无读取方）
+    expect(tightened.maxWeeks).toBe(base.maxWeeks);
 
     // 认知负荷（低耐受）单独不碰里程碑数——结构归 LLM 与学习证据，只收紧资源
     const toleranceOnly = computeHints({ availableTime: null, loadTolerance: '信息一多就容易乱，三步以上就放弃' });
@@ -74,7 +74,6 @@ describe('normalizeLearnerLoadProfile / resolveLearnerLoadProfileFromCollectedDa
 
     // 收紧严格优于（或等于）未注入画像的基线
     expect(tightened.targetMilestones).toBeLessThanOrEqual(base.targetMilestones as number);
-    expect(tightened.maxWeeks).toBeLessThanOrEqual(base.maxWeeks);
     expect(tightened.subtaskMinutesRange[1]).toBeLessThanOrEqual(base.subtaskMinutesRange[1]);
   });
 

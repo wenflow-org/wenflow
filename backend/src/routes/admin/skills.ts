@@ -34,7 +34,7 @@ import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understand
 import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
 import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
 import { analyzeW2, isRetiredSkill } from '../../services/skills-readiness.service';
-import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
+import { getSkillAliasMap, loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
 import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
 import {
@@ -600,8 +600,19 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
       .map((row) => row.name)
       .filter((name) => !book.skills.some((entry) => entry.skillId === name))
       .sort();
+    // 2026-12-09：新增「旧名延续」档，与 readiness 的 aliasExempt 同口径。alias 目标必须仍活跃，
+    // 否则退役能力的旧名（learner-progress-report → profile-progress-report）会被洗白。
+    const aliasMap = getSkillAliasMap(book);
+    const bookSkillIdSet = new Set(book.skills.map((entry) => entry.skillId));
+    const isActiveAliasOrphan = (name: string): boolean => {
+      const canonical = aliasMap.get(name);
+      return canonical !== undefined && bookSkillIdSet.has(canonical);
+    };
     const orphanRetiredExempt = orphanAll.filter((name) => isRetiredSkill(name));
-    const orphanRegistrations = orphanAll.filter((name) => !isRetiredSkill(name));
+    const orphanAliasExempt = orphanAll
+      .filter((name) => !isRetiredSkill(name) && isActiveAliasOrphan(name));
+    const orphanRegistrations = orphanAll
+      .filter((name) => !isRetiredSkill(name) && !isActiveAliasOrphan(name));
 
     const orchestrationStages = loadOrchestrationFiles();
     const items: Array<Record<string, unknown>> = [];
@@ -660,10 +671,13 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
           activeMissing: items.filter((item) => item.diff === 'active-missing').length,
           orphanRegistrations: orphanRegistrations.length,
           orphanRetiredExempt: orphanRetiredExempt.length,
+          // 旧名延续（2026-12-09）：改名遗留的注册行，单列审计、不计异常
+          orphanAliasExempt: orphanAliasExempt.length,
         },
         items,
         orphanRegistrations: orphanRegistrations.map((name) => ({ name })),
         orphanRetiredExempt: orphanRetiredExempt.map((name) => ({ name })),
+        orphanAliasExempt: orphanAliasExempt.map((name) => ({ name })),
       },
     });
   } catch (error: any) {

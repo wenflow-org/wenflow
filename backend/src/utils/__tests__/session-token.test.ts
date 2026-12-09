@@ -8,6 +8,7 @@ import {
   ADMIN_TOKEN_AUDIENCE,
   SESSION_TOKEN_ISSUER,
   USER_TOKEN_AUDIENCE,
+  classifyTokenError,
   signRefreshToken,
   signSessionToken,
   verifyRefreshToken,
@@ -126,5 +127,60 @@ describe('session token domain isolation', () => {
 
     const immortalLegacyUser = jwt.sign({ userId: 'user-1' }, process.env.JWT_SECRET as string, { algorithm: 'HS256' })
     expect(() => verifySessionToken(immortalLegacyUser, 'user')).toThrow('exp')
+  })
+})
+
+/**
+ * 2026-12-09 用户报「管理员会话过期时 /api/admin/field-routings/stages 返回 500」：
+ * 真凶不是过期（过期是 401），而是 `nbf` 位于未来的 NotBeforeError——它的 name 是
+ * 'NotBeforeError'，旧代码用 `error.name === 'JsonWebTokenError'` 判类，漏掉后落到 500。
+ * 这里锁住分类器，避免再退回按 name 猜。
+ */
+describe('classifyTokenError', () => {
+  const secret = process.env.JWT_SECRET as string
+
+  it('TokenExpiredError → expired', () => {
+    const token = jwt.sign({ userId: 'admin-1' }, secret, { expiresIn: -60 })
+    try {
+      jwt.verify(token, secret)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(classifyTokenError(error)).toBe('expired')
+    }
+  })
+
+  it('NotBeforeError（nbf 在未来）→ not_before，不再被当成未知异常', () => {
+    const token = jwt.sign({ userId: 'admin-1', nbf: Math.floor(Date.now() / 1000) + 600 }, secret, { expiresIn: '10m' })
+    try {
+      jwt.verify(token, secret)
+      throw new Error('should have thrown')
+    } catch (error) {
+      // 前提断言：这个类的 name 确实不是 JsonWebTokenError，旧写法必漏
+      expect((error as Error).name).toBe('NotBeforeError')
+      expect(classifyTokenError(error)).toBe('not_before')
+    }
+  })
+
+  it('签名错误 / 格式错误 → invalid', () => {
+    const token = jwt.sign({ userId: 'admin-1' }, 'another-secret-with-thirty-two-chars!!', { expiresIn: '1h' })
+    try {
+      jwt.verify(token, secret)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(classifyTokenError(error)).toBe('invalid')
+    }
+
+    try {
+      jwt.verify('a.b.c', secret)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(classifyTokenError(error)).toBe('invalid')
+    }
+  })
+
+  it('非 JWT 异常 → other（这类才该报 500）', () => {
+    expect(classifyTokenError(new Error('JWT_SECRET 环境变量未配置'))).toBe('other')
+    expect(classifyTokenError(undefined)).toBe('other')
+    expect(classifyTokenError('some string')).toBe('other')
   })
 })

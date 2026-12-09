@@ -314,8 +314,9 @@ export function derivePlanningHints(
       //   且被拍的全部恰好 2 段）。边界仍由 scope/pace 给（见上），防膨胀不靠这一层。
       // 单任务分钟上界 ≤45
       subtaskMinutesRange = [Math.min(subtaskMinutesRange[0], 45), Math.min(subtaskMinutesRange[1], 45)];
-      // 周期上界 ≤2 周
-      maxWeeks = Math.min(maxWeeks, 2);
+      // 2026-12-09 撤除「周期上界 ≤2 周」：maxWeeks 既被 PLANNING_HINT_KEYS_HIDDEN_FROM_PROMPT
+      // 挡在提示词外，前端与排期链也没有任何读取方（全仓仅 hint 自身与测试引用）——
+      // 它是一根只写不读的时间杠杆，留着只会让人以为体量被时间卡住了。
       // 每阶段任务数上界：一般负荷收紧到 4，极低耐受再收到 3
       const loadSubtasksCap = isLowTolerance ? 3 : 4;
       subtasksPerStageRange = [
@@ -346,18 +347,14 @@ export function derivePlanningHints(
     if (targetMilestones !== null) targetMilestones = Math.min(targetMilestones, cap.milestoneRange[1]);
   }
 
-  // ---- 用户承受力锚（2026-09-21 **数据定位**）：体量上界锚在"用户一次能承受多少" ----
+  // ---- 用户承受力锚（2026-09-21 数据定位 / 2026-12-09 修正）----
   // 实测（本地重放复现生产）：学时 = 段数 × 每段任务数(4–6) × 单任务分钟(37–45)，
   // 与"这件事需要多久"无关 —— 一个 availableTime=minimal 的学习者被排了 **7.4 小时**。
-  // 因此：**时间极少（明确的 minimal 信号）** ⇒ 收到"一节课"（最坏 60 分钟）。
-  //
-  // 2026-09-22 修正：**删掉"完全没有时长信号 ⇒ 一节课"这一支**。三条理由：
-  // ① 真实用户大多不主动说时长 ⇒"未知"占多数，会把"没说时长但确实要学"的人全塌成
-  //    一次性操作卡 —— 正是"砍过头"，与消除教育通胀的目标相反；
-  // ② 与既有设计正面冲突（"认知负荷退出里程碑数 + 里程碑区间永不为单点"，d216bde0），
-  //    实测造成 11 个既有单测变红；
-  // ③ 体量的主锚已是"课次"（见下方 lessThanOneLesson）。**未知 ≠ 最小**：缺信号时结构
-  //    保持中性，收紧只能由证据（明确 minimal / 课次 < 1）驱动。
+  // 但 minimal 只说明「每次坐得短」，不是「这门课只有一小时」：
+  //   · minimal 只收紧单次分钟（≤25），阶段/任务/总学时仍按内容体量走；
+  //   · 一节课锁定必须有**正向体量证据**：课次 <1 或客观体量 ≤1h；
+  //   · triage 的 oneoff 分支仍可显式锁定。
+  // 2026-09-22 的「未知 ≠ 最小」原则保留：objectiveScopeHours 缺失时不再当成小体量。
   const availabilityText = normalizeString(learnerLoadProfile?.availableTime);
   const isTightAvailabilitySignal = availabilityText ? isMinimalAvailabilitySignal(availabilityText) : false;
   // 课次 < 1 ⇒ 这是一次操作（不是一门课）——最干净、且**代码可判**的判据，不需要类型分类
@@ -366,11 +363,15 @@ export function derivePlanningHints(
     || (objectiveScopeHoursNum !== null && objectiveScopeHoursNum <= ONE_SITTING_MAX_HOURS);
   // 2026-11-11 三组对照暴露的根因：minimal 时间 =「每次坐得短」，不是「这门课只有一小时」。
   // 旧逻辑把两者合并，导致 8 小时/4 个流派的心理学路径被压成 2 阶段/4 课/0.9 小时。
-  // 只有「客观体量 ≤2h」的窄任务才收到一节课；大体量只收紧单课分钟，
+  // 只有「客观体量 ≤1h」的窄任务才收到一节课；大体量只收紧单课分钟，
   // 结构（阶段数/任务数/总学时）仍按内容体量走——时间少应该拉长周期，不是砍内容。
-  const tightButLarge = isTightAvailabilitySignal
-    && objectiveScopeHoursNum !== null && objectiveScopeHoursNum > 2;
-  if (lessThanOneLesson || (isTightAvailabilitySignal && !tightButLarge)) {
+  //
+  // 2026-12-09 修正：`minimal && !tightButLarge` 把「objectiveScopeHours 未知」当成
+  // 「体量不大」，于是 [技能模块] + 3-4 个 keyStages 的路径仍被硬压成 [1,2] 阶段
+  // （实测 6/22 次 path-planning 重试 = PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE）。
+  // 一节课锁定必须有**正向体量证据**（课次 <1 或客观体量 ≤1h）；未知体量保持结构中性，
+  // 只走下面的 else if 收紧单次分钟。triage 的 oneoff 分支仍可显式锁定。
+  if (lessThanOneLesson) {
     oneSittingLocked = true;
     const cap = ONE_SITTING_BOUNDS;
     milestoneRange = [...cap.milestoneRange];

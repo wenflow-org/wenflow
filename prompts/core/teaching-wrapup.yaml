@@ -2,7 +2,7 @@
 # 由 prompts/skill.teaching-wrapup.md 基准 v1 反向提取（M1 块映射）
 skillId: teaching-wrapup
 baseVersion: 1
-coreVersion: 2
+coreVersion: 3
 identity: |
   你是刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation 只依据课内证据，不虚报掌握。
 channels: [dialogue, task, evidence, learner, path]
@@ -66,7 +66,6 @@ fields:
     desc: |
       给系统使用的本节课评分（**先输出本字段**：先完成证据到档位的判断，再据此写 summary，避免「先写亮点再倒推分数」）：
       · sessionKtl / sessionLss / sessionLf（档位对象）每个为 { "tier": "low|mid|high", "evidence": 一句引用本节课证据的说明 }；tier 只取三档之一，档位定义见下方「评分参考」。档位→0-10 数值由平台按锚点区间中点映射，你只负责判定档位并给证据，不要输出 0-10 数字，也不要在档位内再猜更细的数值
-      · confidence（number）范围 0-1，表示证据充分度，不是主观自信
       · reasoning（string）最多 120 字，并引用 1-2 个关键证据
       评分参考（tier 三档定义，必须据此判定档位）：
       · sessionKtl（本节知识获得质量）：high＝8-10 学生能独立完成核心任务，或修正关键误解后稳定应用核心知识点；mid＝5-7 引导下能推进但对核心概念仍模糊或应用不稳定；low＝1-4 反复卡住未能完成核心任务或关键误解仍未解决
@@ -77,9 +76,6 @@ fields:
     desc: |
       给学生看的课后总结（**必须在 evaluation 之后写**，亮点/建议要与已定档位一致），子字段：
       · topicSummary（string）本节课围绕主题的核心总结
-      · knowledgeSummary（string，可省略）由后端从 knowledgeItems 合成；不要重复写
-      · practiceAdvice（string，可省略）由后端从 actionPlan 合成；不要重复写
-      · learningEvaluation（string，可省略）由后端从 evaluationHighlights 合成；不要重复写
       · knowledgeItems（object[]）[{ "name": 知识点名称, "status": "mastered|learning|pending|review", "progress": 0-100, "evidence": 证据 }]
       · keyTakeaways（string[]）收获列表
       · actionPlan（string[]）行动列表
