@@ -213,7 +213,9 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.10 前端 / 设计系统
 
-`frontend/scripts/check-design-system.mjs`（设计系统守卫；`design:check`；`--update` 只允许下降，上涨需 `--force`）· `check-admin-ui-contract.mjs` · `check-admin-typography.mjs` · `check-ui-copy.mjs` · `wf-token-probe.mjs`（令牌别名解析快照/`--diff`；`design:tokens`）· `design-system-baseline.json` / `ui-copy-baseline.json`
+`frontend/scripts/wf-token-probe.mjs`（令牌别名解析快照 / `--diff`；`design:tokens`）。
+
+> 2026-12-09：源码文本扫描型守卫（`check-design-system.mjs` / `check-admin-ui-contract.mjs` / `check-admin-typography.mjs` / `check-ui-copy.mjs` 及其基线）已全部移除。它们靠正则匹配 `.vue` 源码字符串，只拦「改动本身」而不验证渲染行为，反而挡住了正常文案与结构改造。界面口径改由渲染层测试与人工走查负责。
 
 教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts --mode={review,pages,spotcheck,replay,replay-positionline}`（图库评审页 / 逐页截图 / 抽检 / 单图重放 / 位置线 SSR 重放）。六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）。
 
@@ -258,11 +260,12 @@ node scripts/<名字>.mjs [参数]
 | `npm --prefix backend run test:e2e:live` / `test:e2e:long` | 真实 HTTP 幂等 / 长课收束 E2E（需先启动后端） |
 | `npm run prompts:check` | = `prompts:check:all`（提示词门禁串） |
 | `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约 |
+| `npm run prompts:strict-activation:check` | 严格 schema 激活基线（防静默翻转重试率） |
+| `npm run prompts:core-schema:check` | 字段契约兼容性（防老日志/老消费者与新声明脱节） |
 | `npm run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |
 | `npm run prompts:snapshots` / `prompts:self-intro` | 重生成快照 / 自述手册 |
 | `npm run pipeline:map` / `pipeline:map:check` | 全管线索引 + 提示词汇编：生成 / 漂移校验 |
 | `npm run boundaries:check` | 路由层 DB 边界 |
-| `npm run design:check` | 前端设计系统守卫 |
 | `npm run verify:kv-prefix-cache` | KV 前缀缓存验证 |
 | `npm run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
 | `npm run material:semantic:eval` | 资料语义层真机评测 |

@@ -130,25 +130,17 @@
   - 可排序列使用 `th.mk-th--sortable` + `aria-sort` + 内层 `button.mk-th__btn` + 常驻淡指示器 `span.mk-th__caret`，点击按「升序 → 降序 → 复位」循环。
   - 表格置于 `.mk-table-scroll` 内，吸顶表头由 `.mk-page--fill` + `.mk-card--fill` 统一提供。
 
-## 5. 自动化守卫
-
-执行命令：
+## 5. 校验方式
 
 ```powershell
-npm --prefix frontend run design:check
+npm --prefix frontend run test      # 渲染层测试（mount 后断言 DOM / class / 文案）
+npm --prefix frontend run lint      # ESLint
+npm --prefix frontend run typecheck # vue-tsc
 ```
 
-由 `frontend/scripts/check-design-system.mjs` 执行，覆盖 Admin 侧与用户侧治理目录：
+**2026-12-09 起不再有源码文本扫描型守卫。** 原先的 `check-design-system.mjs`、`check-admin-ui-contract.mjs`、`check-admin-typography.mjs`、`check-ui-copy.mjs`（以及 `design-system-baseline.json` / `ui-copy-baseline.json`）都靠正则匹配 `.vue` 源码字符串，只拦「改动本身」而不验证渲染结果——它们挡不住任何真实缺陷，却会把正常的文案压缩与结构改造判成违规。这类门禁与依赖它们的白盒测试已一并移除。
 
-- **棘轮检查（只降不升）**：硬编码 hex 色值、死 CSS 类（排除 Vue `<Transition>` 运行时钩子）、白名单外圆角/阴影、小于 `12px` 字号。
-- **硬失败规则（恒为 0）**：
-  - 规则 17：禁止渐变主按钮。
-  - 规则 18：禁止 `backdrop-filter` 毛玻璃材质。
-  - 规则 19：圆角与阴影令牌定义值必须落在阶梯与中性色域内。
-  - 规则 20：Admin 页面每个 `<th>` 必须声明 `scope`。
-  - 规则 21：`th.mk-th--sortable` 必须带 `aria-sort`。
-  - 规则 22：`.mk-table--fixed` 必须配 `<colgroup>`，或所有 `<th>` 均带宽度类。
-- **配套单测**：`admin-status-semantics.test.ts`、`list-cell-dialect.test.ts`、`table-column-stability.test.ts`、`card-head-dialect.test.ts`、`host-kpi-band.test.ts`。
+本节列的口径（`<th scope>`、可排序表头三态、`.mk-table-scroll` 吸顶、禁止渐变主按钮 / `backdrop-filter`、圆角与阴影令牌阶梯、`.mk-table--fixed` 的列宽契约）仍然是规范，但由代码评审与渲染层测试负责，不再有自动扫描。
 
 ## 6. 已知局限
 
