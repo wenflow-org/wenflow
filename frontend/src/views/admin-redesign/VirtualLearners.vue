@@ -196,7 +196,7 @@
         <button type="button" class="mk-link" @click="batchSummary = null">关闭</button>
       </p>
 
-      <MockSkeletonTable v-if="liveLoading && !samples.length" :cols="6" />
+      <MockSkeletonTable v-if="liveLoading && !samples.length" :cols="6" flat />
       <div v-else-if="filtered.length" class="mk-table-scroll vl-table-scroll">
       <!-- 原型 .tbl 词汇：自动布局（无 colgroup），td 靠 nowrap 撑列、长内容列给 px 截断上限；
            超宽由 .mk-table-scroll 横向滚动兜底（此前 fixed+colgroup 是本页私造的另一种表格语言）。
@@ -1365,7 +1365,7 @@ function onBatchReclaim(ids: string[]) {
   margin: 0; padding: 8px 16px;
   border-bottom: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-blue);
-  background: var(--mk-surface-2); color: var(--mk-ink);
+  background: transparent; color: var(--mk-ink);
   font-size: var(--mk-fs-micro); line-height: 1.5;
 }
 .vl-batch-summary--ok { border-left-color: var(--mk-green); }

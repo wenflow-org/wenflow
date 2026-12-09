@@ -45,20 +45,38 @@
         >用平台默认模型</button>
       </div>
 
-      <div class="skc__apply">
-        <input v-model="bulk.endpoint" class="mk-input mono" placeholder="endpoint（必填，http://host:30001）" :class="{ 'is-err': bulkErr }" />
-        <input v-model="bulk.apiKey" class="mk-input mono" type="password" placeholder="apiKey（必填）" :class="{ 'is-err': bulkErr }" />
+      <!-- 两个独立动作（2026-12-10 走查后拆分）：此前「换模型」和「换通道」挤在同一行、
+           同一个按钮里，想换模型的用户必须先填 endpoint + apiKey，否则被 guard 拦下——
+           语义完全反着。模型选择器当时只是「换通道时顺带改模型」的附属品。
+           现在按用户实际想做的事分成三档：
+             ① 只换模型（不需要通道）：上面的「用平台默认模型」清空覆盖，下面的「设为指定模型」写死一个；
+             ② 换通道（必然要 endpoint + apiKey），模型可留空不动。
+           三个动作互不覆盖对方字段：只换模型的路径不碰通道，换通道的路径在 model 留空时不碰模型。 -->
+      <div class="skc__apply skc__apply--model">
         <MkModelPicker
           v-model="bulk.model"
           :options="pickerOptions"
           compact
           allow-custom
-          aria-label="批量套用的模型"
-          placeholder="model（留空则不覆盖）"
+          aria-label="要设为的模型"
+          placeholder="选或输入模型名"
         />
-        <button type="button" class="mk-btn mk-btn--primary" :disabled="bulkSaving || !selected.length" @click="applyBulk">
-          {{ bulkSaving ? '套用中…' : `套用到 ${selected.length} 个技能` }}
+        <button
+          type="button"
+          class="mk-btn mk-btn--primary"
+          :disabled="bulkSaving || !selected.length || !bulk.model.trim()"
+          title="把所选技能的模型设为这个值，不改动它们的通道与密钥"
+          @click="applyModelOnly"
+        >设为指定模型（{{ selected.length }}）</button>
+      </div>
+
+      <div class="skc__apply skc__apply--channel">
+        <input v-model="bulk.endpoint" class="mk-input mono" placeholder="endpoint（换通道必填，http://host:30001）" :class="{ 'is-err': bulkErr }" />
+        <input v-model="bulk.apiKey" class="mk-input mono" type="password" placeholder="apiKey（换通道必填）" :class="{ 'is-err': bulkErr }" />
+        <button type="button" class="mk-btn" :disabled="bulkSaving || !selected.length" @click="applyBulk">
+          {{ bulkSaving ? '处理中…' : `换通道（${selected.length}）` }}
         </button>
+        <span class="skc__hint">换通道只改 endpoint / apiKey；模型留空则模型不动</span>
         <button type="button" class="mk-link" :disabled="loading" @click="load"><MkLoading v-if="loading" inline min text="加载中…" /><template v-else>刷新</template></button>
       </div>
       <!-- 刷新失败但表内仍有上次数据时：顶部错误条（空表时由下方 tone=error 空态承载，不重复） -->
@@ -201,7 +219,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkModelPicker from '@/components/mk/MkModelPicker.vue'
-import { askConfirm } from './useConfirm'
+import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import { useTableSort } from './useTableSort'
 
 /** 套用成功 → 通知宿主 Skills.vue 重拉 coverageById（#93：否则页头四张 KPI
@@ -394,6 +412,10 @@ async function clearModelOverride() {
   bulkSaving.value = true
   bulkMsg.value = ''
   bulkErr.value = false
+  /* busy 模式契约：Confirmed 后由业务收尾关窗（success → doneConfirm / 失败 → failConfirm）。
+     此前这里两个都没调 → 弹窗永久停在「处理中…」；busy 态下取消/Esc/遮罩点击全被禁用，
+     用户只能刷新页面。后端其实已经写成功，所以表现为「看起来没生效」。 */
+  let settled = false
   try {
     const res = await adminSkillsApi.bulkApplySkillModelConfig({
       skillIds: selected.value,
@@ -406,13 +428,73 @@ async function clearModelOverride() {
     bulkMsg.value = failed.length
       ? `已改为用平台默认 ${applied} 个，失败 ${failed.length} 个：${failed.map((f) => `${f.skillId}（${f.error}）`).join('；')}`
       : `已改为用平台默认模型 ${applied} 个`
+    /* 部分失败也属「业务已结束」：关窗并让下方 bulkMsg 承担结果说明 */
+    doneConfirm()
+    settled = true
     await load()
     emit('applied')
   } catch (e) {
     bulkErr.value = true
     bulkMsg.value = `清空失败：${httpErrText(e)}`
+    failConfirm()
+    settled = true
   } finally {
     bulkSaving.value = false
+    /* 兜底：任何意外路径（如 load() 抛错）都必须关窗，否则同样死锁 */
+    if (!settled) failConfirm()
+  }
+}
+
+/** 只把模型设为指定值：不碰 endpoint / apiKey / 思考 / 参数。
+   后端 bulk-apply 在缺省字段时原样跳过（pickEditableConfig → undefined → Prisma 不改），
+    故这里只需提交 skillIds + model；不走通道校验（那是换通道才需要的）。 */
+async function applyModelOnly() {
+  if (bulkSaving.value || !selected.value.length) return
+  const model = bulk.value.model.trim()
+  if (!model) {
+    bulkErr.value = true
+    bulkMsg.value = '请先选择或输入要设为的模型。想改用平台默认，用上面的「用平台默认模型」。'
+    return
+  }
+  const count = selected.value.length
+  const ok = await askConfirm({
+    title: '设为指定模型',
+    message: `将把选中的 ${count} 个技能的模型设为 ${model}。它们的通道、密钥、思考与参数覆盖保持不变。`,
+    confirmText: '设为该模型',
+    busy: true,
+    /* 可随时改回：不是不可恢复操作 */
+    danger: false,
+  })
+  if (!ok) return
+  bulkSaving.value = true
+  bulkMsg.value = ''
+  bulkErr.value = false
+  let settled = false
+  try {
+    const res = await adminSkillsApi.bulkApplySkillModelConfig({
+      skillIds: selected.value,
+      model,
+      tier: 'chat',
+    })
+    const data = res.data?.data as { applied?: number; failed?: number; results?: Array<{ skillId: string; ok: boolean; error?: string }> } | undefined
+    const failed = (data?.results || []).filter((r) => !r.ok)
+    const applied = data?.applied ?? 0
+    bulkErr.value = failed.length > 0
+    bulkMsg.value = failed.length
+      ? `已把 ${applied} 个技能的模型设为 ${model}，失败 ${failed.length} 个：${failed.map((f) => `${f.skillId}（${f.error}）`).join('；')}`
+      : `已把 ${applied} 个技能的模型设为 ${model}`
+    doneConfirm()
+    settled = true
+    await load()
+    emit('applied')
+  } catch (e) {
+    bulkErr.value = true
+    bulkMsg.value = `设置失败：${httpErrText(e)}`
+    failConfirm()
+    settled = true
+  } finally {
+    bulkSaving.value = false
+    if (!settled) failConfirm()
   }
 }
 
@@ -423,7 +505,7 @@ async function applyBulk() {  if (bulkSaving.value || !selected.value.length) re
   const apiKey = bulk.value.apiKey.trim()
   if (!endpoint || !apiKey) {
     bulkErr.value = true
-    bulkMsg.value = `请先填写 ${!endpoint ? 'endpoint' : ''}${!endpoint && !apiKey ? ' 与 ' : ''}${!apiKey ? 'apiKey' : ''}：留空提交会把所选技能的通道/密钥清空。`
+    bulkMsg.value = `换通道需要 endpoint 与 apiKey：留空提交会把所选技能的通道/密钥清空。只想换模型的话，用上面的「设为指定模型」，它不需要填通道。`
     return
   }
   const ok = await askConfirm({
@@ -438,6 +520,8 @@ async function applyBulk() {  if (bulkSaving.value || !selected.value.length) re
   bulkSaving.value = true
   bulkMsg.value = ''
   bulkErr.value = false
+  /* busy 模式契约同 clearModelOverride：业务结束必须关窗，否则「处理中…」死锁 */
+  let settled = false
   try {
     const res = await adminSkillsApi.bulkApplySkillModelConfig({
       skillIds: selected.value,
@@ -454,14 +538,19 @@ async function applyBulk() {  if (bulkSaving.value || !selected.value.length) re
     bulkMsg.value = failed.length
       ? `已套用 ${applied} 个，失败 ${failed.length} 个：${failed.map(f => `${f.skillId}（${f.error}）`).join('；')}`
       : `已套用 ${applied} 个，全部成功`
+    doneConfirm()
+    settled = true
     await load()
     // 通知宿主重拉 coverage（#93）：页头四张 KPI 同屏跟随
     emit('applied')
   } catch (e) {
     bulkErr.value = true
     bulkMsg.value = `套用失败：${httpErrText(e)}`
+    failConfirm()
+    settled = true
   } finally {
     bulkSaving.value = false
+    if (!settled) failConfirm()
   }
 }
 
@@ -512,8 +601,28 @@ onMounted(load)
 .skc__table th:nth-child(6),
 .skc__table td:nth-child(6) { width: 84px; }
 .skc__apply { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* 两行动作分档（2026-12-10）：模型一行、通道一行，中间一条细分割线告诉眼睛「这是两件事」，
+   而不是一串同样样式的控件并排（此前用户会以为必须全填）。 */
+.skc__apply--channel {
+  padding-top: 10px;
+  border-top: 1px dashed var(--mk-line);
+}
+.skc__apply--model :deep(.mk-mp__control) { min-width: 240px; }
+.skc__hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .skc__apply .mk-input { max-width: 280px; }
 .skc__apply .is-err { border-color: var(--mk-red); }
+/* 控件同高（2026-12-09 用户「这个页面是不是就没检测到，输入框搜索框大小都不一样」）：
+   本弹窗同屏四种高度——搜索框 / 胶囊走 --mk-ctrl-h，输入框走 --mk-field-h，
+   按钮走 ctrl+2，模型选择器还写死过 32。弹层内部是表单语境（mk-select.css 已有
+   「弹层内一律 --mk-field-h」判例），这里把三行里的交互控件统一到表单档。 */
+.skc :deep(.mk-filter__input),
+.skc :deep(.mk-pill),
+.skc__filters .mk-btn,
+.skc__apply .mk-input,
+.skc__apply .mk-btn,
+.skc__apply :deep(.mk-mp__control) {
+  height: var(--mk-field-h);
+}
 /* 原型 .tbl td.wrap：长文本列（参数覆盖）换行不截断 */
 .skc__table td.skc__wrap { white-space: normal; overflow-wrap: anywhere; min-width: 140px; max-width: 240px; }
 </style>

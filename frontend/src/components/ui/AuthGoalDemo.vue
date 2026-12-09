@@ -67,7 +67,8 @@ const isDark = useIsDark();
   font-weight: 600;
   line-height: 1.7;
   color: var(--ink);
-  max-width: 30ch;
+  /* 30ch → 30em：ch 在中文下只有汉字的 0.58 倍，原值实际只放 17 字 */
+  max-width: 30em;
 }
 
 .demo__chat { display: grid; gap: 10px; }

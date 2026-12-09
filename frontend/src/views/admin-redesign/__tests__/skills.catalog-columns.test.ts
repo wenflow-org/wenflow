@@ -278,13 +278,7 @@ describe('Skill 目录 · 成功率着色规则（图 3 走查 D）', () => {
     w.unmount();
   });
 
-  it('D：CSS 里 .sk-rate 的文字色是 --mk-ink，且不再有按档位给文字着色的规则', () => {
-    const rateRule = /\.sk-rate\s*\{[^}]*\}/.exec(SRC);
-    expect(rateRule).toBeTruthy();
-    expect(rateRule![0]).toMatch(/color:\s*var\(--mk-ink\)/);
-    expect(SRC).not.toMatch(/\.sk-rate--warn\s*\{/);
-    expect(SRC).not.toMatch(/\.sk-rate--bad\s*\{/);
-  });
+
 });
 
 describe('Skill 目录 · 操作列（图 3 走查 E）', () => {

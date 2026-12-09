@@ -190,7 +190,7 @@
 
     <!-- 加载中骨架 -->
     <!-- 登录表 6 列（时间/用户名/IP/结果/原因/操作），骨架列数与真实表头对齐 -->
-    <MockSkeletonTable v-else-if="loading && !rows.length" :id="panelId" role="tabpanel" :aria-labelledby="tabId" :cols="tab === 'login' ? 6 : 7" :rows="6" />
+    <MockSkeletonTable v-else-if="loading && !rows.length" :id="panelId" role="tabpanel" :aria-labelledby="tabId" :cols="tab === 'login' ? 6 : 7" :rows="6" flat />
 
     <!-- 操作审计列表：<template> 使 .mk-table-scroll 与 <Pagination> 成为 .mk-card--fill 的直接
          子元素（不再被 .log-body 多包一层）——表格区 flex:1 接管纵向滚动、表头 sticky 锚在真正的
@@ -431,14 +431,31 @@
         <span>{{ fmtFull(activeLog.createdAt) }}</span>
       </template>
 
-      <dl class="al-drawer__facts">
+      <!-- 事实条：与执行抽屉共用 .mk-facts--wide（2026-12-09 抽屉审计）。
+           两处原先各写一套 repeat(auto-fit, minmax(Npx))，N 已经漂移（128 / 120），
+           同一个设计意图在两张抽屉里给出不同的列数。 -->
+      <dl class="mk-facts mk-facts--wide al-drawer__facts">
         <div>
           <dt>操作者</dt>
           <dd>{{ activeLog.adminName || (activeLog.adminId ? shortId(activeLog.adminId) : '—') }}</dd>
         </div>
         <div>
           <dt>目标</dt>
-          <dd class="mono-id">{{ activeLog.targetId ? shortId(activeLog.targetId) : '—' }}</dd>
+          <!-- 目标 ID 是这一条审计「动了谁」的唯一线索（2026-12-09 抽屉审计）：
+               原先短 ID + 截断且没有 title，长 ID 只剩前几位，页脚还挂着一枚「复制目标 ID」
+               ——复制入口和它要复制的值在两个位置。现在值本身带完整 title，
+               复制就挂在值旁边（与执行抽屉 Trace ID 同一形态）。 -->
+          <dd class="mono-id al-drawer__id" :title="activeLog.targetId || undefined">
+            <span>{{ activeLog.targetId ? shortId(activeLog.targetId) : '—' }}</span>
+            <button
+              v-if="activeLog.targetId"
+              type="button"
+              class="al-drawer__copy"
+              aria-label="复制目标 ID"
+              title="复制目标 ID"
+              @click="copyText(String(activeLog.targetId), '目标 ID')"
+            ><Copy :size="14" :stroke-width="1.75" /></button>
+          </dd>
         </div>
         <div>
           <dt>HTTP</dt>
@@ -454,7 +471,16 @@
         </div>
         <div v-if="activeLog.traceId">
           <dt>Trace</dt>
-          <dd class="mono-id">{{ activeLog.traceId }}</dd>
+          <dd class="mono-id al-drawer__id" :title="activeLog.traceId">
+            <span>{{ activeLog.traceId }}</span>
+            <button
+              type="button"
+              class="al-drawer__copy"
+              aria-label="复制 Trace ID"
+              title="复制 Trace ID"
+              @click="copyText(activeLog.traceId, 'Trace ID')"
+            ><Copy :size="14" :stroke-width="1.75" /></button>
+          </dd>
         </div>
       </dl>
 
@@ -499,13 +525,8 @@
           :title="activeLog.traceId ? '按同一次请求的 trace 跳到执行日志' : '按该虚拟会话跳到执行日志'"
           @click="router.push(execLogHref)"
         >查看关联执行日志 →</button>
-        <button
-          v-if="activeLog.targetId"
-          type="button"
-          class="mk-btn mk-btn--ghost mk-btn--sm"
-          @click="copyText(String(activeLog.targetId), '目标 ID')"
-        >复制目标 ID</button>
-        <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="openId = ''">关闭</button>
+        <!-- 2026-12-09 抽屉审计：底栏不再放「复制目标 ID」——它复制的值在事实条里，
+             复制入口已跟着值走（同执行抽屉的 Trace ID）。关闭也只留页头 ✕。 -->
       </template>
     </AdminDetailDrawer>
   </div>
@@ -513,7 +534,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { KeyRound, Lock } from 'lucide-vue-next'
+import { Copy, KeyRound, Lock } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { adminAuditApi, type AuditLogQuery } from '@/api/adminApi'
 import { errMsg, shortId, liveRefreshSeq } from './live'
@@ -1461,14 +1482,10 @@ function goExport() {
 /* 详情抽屉（2026-12-01）：事实网格 + 可折叠请求元数据 + 代码负载。
    表格主干不再出现 <pre>；原始 JSON 只在抽屉里读。 */
 .al-drawer__kind { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
-.al-drawer__facts {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 10px 14px;
-}
+/* 事实条：栅格由 .mk-facts--wide 提供（2026-12-09 抽屉审计），这里只复位 dt/dd 的语义样式 */
+.al-drawer__facts { margin: 0; }
 .al-drawer__facts div { display: grid; gap: 2px; min-width: 0; }
-.al-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.al-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
 .al-drawer__facts dd {
   margin: 0;
   font-size: var(--mk-fs-body);
@@ -1478,11 +1495,30 @@ function goExport() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.al-drawer__meta {
-  border: 1px solid var(--mk-line);
+/* 带复制入口的 ID 格（目标 / Trace）：值与按钮一行，值自己省略、按钮不被压 */
+.al-drawer__id { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.al-drawer__id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-drawer__copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
   border-radius: var(--mk-radius-sm);
-  padding: 8px 10px;
-  background: var(--mk-surface-2);
+  background: transparent;
+  color: var(--mk-muted);
+  cursor: pointer;
+}
+.al-drawer__copy:hover { background: var(--mk-surface-3); color: var(--mk-ink); }
+.al-drawer__meta {
+  border: 0;
+  border-top: 1px solid var(--mk-line);
+  border-radius: 0;
+  padding: 10px 0 0;
+  background: transparent;
 }
 .al-drawer__meta summary {
   cursor: pointer;

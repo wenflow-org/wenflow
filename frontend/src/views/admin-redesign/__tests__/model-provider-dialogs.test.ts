@@ -43,17 +43,24 @@ describe('ModelEditorDialog', () => {
     updateModelMock.mockReset()
   })
 
-  it('新建：标识 / 能力 / 调用限制 / 价格四段平铺，提交时清空的限额不发 0', async () => {
+  it('新建：标识 / 能力两段在前，限额与价格折起；提交时清空的限额不发 0', async () => {
     const w = mount(ModelEditorDialog, mountOptions)
     w.vm.openWith({ providerId: 'acme-gateway', model: null })
     await flushPromises()
     await w.find('.med-modal .med-two input').setValue('acme-chat')
-    // 2026-11-05：没有「高级设置」折叠了，限额就在同一屏
+    // 2026-11-05：没有「高级设置」折叠了——但那次折的是能力开关，这里折的是数值项
     expect(w.text()).not.toContain('高级设置')
+    /* 2026-12-09 用户「新增一个模型还是比较麻烦」：新建时 14 个字段、7 个空数字框铺满首屏，
+       而必填只有模型 ID。限额/价格收进默认收起的 details，摘要句说明留空即沿用上游。 */
+    const more = w.find('.med-more')
+    expect(more.exists()).toBe(true)
+    expect(more.attributes('open')).toBeUndefined()
+    expect(w.find('.med-more__sum').text()).toContain('调用限制与价格')
+    expect(w.find('.med-more__sum').text()).toContain('留空即沿用上游')
     // 2026-11-11 用户「这种文案不要有」：不要再有一整行参数释义，单位并回字段名
     expect(w.text()).not.toContain('推理预留 =')
     expect(w.text()).not.toContain('留空不限')
-    await fieldOf(w, '输出上限（tokens）').find('input').setValue('65536')
+    await fieldOf(w, '输出上限').find('input').setValue('65536')
 
     addModelMock.mockResolvedValue({ data: { success: true, warnings: ['保存时出现 2 条提示…'] } })
     await btn(w, '保存').trigger('click')
@@ -223,6 +230,9 @@ describe('ModelEditorDialog', () => {
     // 占位符随已下线模型归一（deepseek-v4-flash → v4.1-flash）；
     // 「创建后不改」提示已在本次 UI 改造中从对话框移除，断言同步删除
     expect(w.find('.med-modal .med-two input').attributes('disabled')).toBeDefined()
+    /* 2026-12-09：编辑态把限额/价格默认展开——来这儿多半就是改这两项，
+       再让人多点一次就与本意相反。 */
+    expect(w.find('.med-more').attributes('open')).toBeDefined()
     updateModelMock.mockResolvedValue({ data: { success: true, warnings: [] } })
     await btn(w, '保存').trigger('click')
     await flushPromises()
@@ -247,7 +257,7 @@ describe('ModelEditorDialog', () => {
     expect(mkSelectValue(w, '默认思考模式')).toBe('default')
     expect(mkSelectValue(w, '默认推理挡位')).toBe('default')
     // 一条挡位都没填时下拉只剩一项、整项禁用，且那唯一一项自己说明原因
-    expect(mkSelectLabels(w, '默认推理挡位')).toEqual(['这台模型没有声明挡位'])
+    expect(mkSelectLabels(w, '默认推理挡位')).toEqual(['无可用挡位'])
     expect(mkSelectBox(w, '默认推理挡位').find('button').attributes('disabled')).toBeDefined()
 
     // 填进 low / high / max 后，默认挡位的候选就是这三个词
@@ -284,10 +294,11 @@ describe('ModelEditorDialog', () => {
     w.vm.openWith({ providerId: 'platform', model: null, presetId: 'm-one' })
     await flushPromises()
     const id = w.find('.med-modal .med-two input')
-    const label = w.find('input[placeholder="默认跟随模型 ID"]')
+    /* 2026-12-09 文案降噪：占位符不再复述「默认跟随模型 ID」，跟随规则收进 title */
+    const label = w.find('input[title="留空则跟随模型 ID"]')
     expect((label.element as HTMLInputElement).value).toBe('m-one')
 
-    const labelValue = () => (w.find('input[placeholder="默认跟随模型 ID"]').element as HTMLInputElement).value
+    const labelValue = () => (w.find('input[title="留空则跟随模型 ID"]').element as HTMLInputElement).value
     await id.setValue('m-two')
     await nextTick()
     expect(labelValue()).toBe('m-two')

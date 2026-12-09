@@ -15,41 +15,37 @@
       >
         <div class="mk-card__head mpp-eng__head">
           <div class="mpp-eng__id">
-            <h3 class="mk-card__title">{{ g.label }}</h3>
+            <h3 class="mk-card__title" :title="purposeOf(g.kind)">{{ g.label }}</h3>
             <span class="mpp-type">{{ typeBadge(g.kind) }}</span>
             <!-- 「按需」是**用途**不是健康度（2026-12-08 外部走查 V-2）：此前它与「未配置」
                  同挂卡头、同走 mk-badge--muted，同为灰字无法区分「设计如此」与「真的没配」。
-                 现挪进下方用途句（purposeOf），卡头只留一枚状态徽标。 -->
+                 现并入标题的 title（purposeOf），卡头只留一枚状态徽标。 -->
           </div>
           <span class="mk-badge" :class="statusOf(g.entry).cls" :title="statusOf(g.entry).title">{{ statusOf(g.entry).label }}</span>
         </div>
 
         <div class="mpp-eng__face">
           <div class="mpp-eng__connline">
-            <span class="mpp-eng__dot" :class="`mpp-eng__dot--${statusOf(g.entry).tone}`" aria-hidden="true"></span>
             <span class="mono mpp-eng__host" :title="endpointOf(g.entry) || '未配置地址'">{{ hostOf(g.entry) }}</span>
             <span class="mpp-eng__mode">{{ connBadgeText(g.entry) }}</span>
           </div>
-
-          <p class="mpp-eng__purpose" :title="purposeOf(g.kind)">{{ purposeOf(g.kind) }}</p>
 
           <div class="mpp-eng__current">
             <!-- 标签随配置态切换（2026-12-08 外部走查 P2-2）：未配置地址时卡面仍列出模型名
                  （BAAI/bge-m3 等），原文叫「当前模型」，读者会当成「已经配好了，怎么又说未配置」。
                  没配地址时它只是**预置候选**，一个都不会被调用。 -->
             <span class="mpp-eng__current-label">{{ statusOf(g.entry).label === '未配置' ? '预置模型' : '当前模型' }}</span>
-            <select
-              v-if="g.entry.models.length > 1"
-              class="mpp-eng__select mono"
-              :value="g.entry.model"
-              :disabled="saving"
-              :aria-label="`切换${g.label}`"
-              @change="onInlineModelChange(g.kind, $event)"
-            >
-              <option v-for="m in g.entry.models" :key="m" :value="m">
-                {{ labelOf(g.kind, m) ? `${m} · ${labelOf(g.kind, m)}` : m }}
-              </option>
-            </select>
+            <span v-if="g.entry.models.length > 1" class="mpp-eng__select">
+              <MkSelect
+                :model-value="g.entry.model"
+                :options="modelOptionsOf(g.kind, g.entry.models)"
+                :disabled="saving"
+                mono
+                block
+                :aria-label="`切换${g.label}`"
+                @change="(next: string) => onInlineModelChange(g.kind, next)"
+              />
+            </span>
             <template v-else-if="g.entry.model">
               <span class="mono mpp-eng__model" :title="g.entry.model">{{ g.entry.model }}</span>
               <span
@@ -254,10 +250,7 @@
             <div class="infra-conn infra-conn--decision">
               <label class="mk-field">
                 <span class="mk-field__label">Provider</span>
-                <select v-model="addConn.provider" class="mk-field__input">
-                  <option value="startlux">StartLux Decision</option>
-                  <option value="custom">自建 SystemOne</option>
-                </select>
+                <MkSelect v-model="addConn.provider" :options="PROVIDER_OPTIONS" block />
               </label>
               <label class="mk-field">
                 <span class="mk-field__label">服务地址</span>
@@ -280,11 +273,7 @@
               </label>
               <label v-if="addConn.provider === 'custom'" class="mk-field">
                 <span class="mk-field__label">鉴权方式</span>
-                <select v-model="addConn.authStyle" class="mk-field__input">
-                  <option value="bearer">Bearer</option>
-                  <option value="raw">Authorization 原值</option>
-                  <option value="header">X-API-Key</option>
-                </select>
+                <MkSelect v-model="addConn.authStyle" :options="AUTH_STYLE_OPTIONS" block />
               </label>
               <label class="mk-field">
                 <span class="mk-field__label">API Key</span>
@@ -397,6 +386,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PullModelsDialog from './PullModelsDialog.vue'
+import MkSelect from '@/components/mk/MkSelect.vue'
 import {
   adminInfraModelsApi,
   type InfraModelEntryView,
@@ -621,9 +611,7 @@ async function activate(kind: InfraKind, model: string) {
   }
 }
 
-function onInlineModelChange(kind: InfraKind, event: Event) {
-  const target = event.target as HTMLSelectElement | null
-  const nextModel = target?.value
+function onInlineModelChange(kind: InfraKind, nextModel: string) {
   if (nextModel) void activate(kind, nextModel)
 }
 
@@ -667,6 +655,18 @@ const addError = ref('')
 const addEmpty = ref('')
 /** 清单是在哪条连接下拉的：勾选框改了就与它不符，清单随之过期 */
 const addFetchedSig = ref('')
+/* 下拉选项（2026-12-09 原生 <select> → MkSelect）：值与原 option 的 value 一致，
+   标签沿用原文，避免迁移顺带改文案。 */
+const PROVIDER_OPTIONS = [
+  { value: 'startlux' as InfraProviderView, label: 'StartLux Decision' },
+  { value: 'custom' as InfraProviderView, label: '自建 SystemOne' }
+]
+const AUTH_STYLE_OPTIONS: Array<{ value: DecisionAuthStyle; label: string }> = [
+  { value: 'bearer', label: 'Bearer' },
+  { value: 'raw', label: 'Authorization 原值' },
+  { value: 'header', label: 'X-API-Key' }
+]
+
 const addConn = ref({
   mode: 'inherit' as ConnectionMode,
   /** 独立服务的**根地址**（路径由 addResolvedEndpoint 拼；存库时写完整端点） */
@@ -791,9 +791,9 @@ function hostOf(entry: InfraModelEntryView | null | undefined): string {
 /** 一句用途：三张卡各说清楚「运行时拿它做什么」。决策模型叠一句「按需」——那是用法，
     不是健康度，放这里才不会和「未配置」抢同一个视觉位（2026-12-08 外部走查 V-2）。 */
 function purposeOf(kind: InfraKind): string {
-  if (kind === 'embedding') return '语义召回与相似度检索的向量化入口'
-  if (kind === 'rerank') return '召回结果的二次排序'
-  return '守门与判定类调用的轻量推理 · 按需启用，未配置不影响平台主链'
+  if (kind === 'embedding') return '语义召回与相似度检索的向量化入口。按需启用，未配置不影响平台主链'
+  if (kind === 'rerank') return '召回结果的二次排序。按需启用，未配置不影响平台主链'
+  return '守门与判定类调用的轻量推理。按需启用，未配置不影响平台主链'
 }
 /** 鉴权 / 配置状态：已就绪（地址 + 密钥齐）、缺密钥、未配置。 */
 function statusOf(entry: InfraModelEntryView | null | undefined): {
@@ -1116,6 +1116,14 @@ function labelOf(kind: InfraKind, model: string): string {
   return view.value?.[kind]?.labels?.[model] ?? ''
 }
 
+/** MkSelect 的选项：有别名时「id · 别名」，否则只显示 id（与原 `<option>` 一致）。 */
+function modelOptionsOf(kind: InfraKind, models: string[]): Array<{ value: string; label: string }> {
+  return models.map((m) => {
+    const label = labelOf(kind, m)
+    return { value: m, label: label ? `${m} · ${label}` : m }
+  })
+}
+
 /** 显示名称的写回值：清空即删掉这一条（不留一个空串键），其余行的名字原样带回 */
 function labelPatch(base: Record<string, string> | undefined, model: string, name: string): Record<string, string> {
   const out = { ...(base ?? {}) }
@@ -1220,16 +1228,9 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-eng__face { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
 .mpp-eng__acts--face { margin-top: auto; }
 .mpp-eng__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.mpp-eng__dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--mk-faint);
-}
-.mpp-eng__dot--ok { background: var(--mk-green); }
-.mpp-eng__dot--warn { background: var(--mk-amber); }
-.mpp-eng__dot--muted { background: var(--mk-faint); }
+/* 2026-12-09 降噪：host 行前面那颗状态点删了（用户「这个如果要降噪，会怎么设计」+ 采纳）。
+   卡头已经有一枚状态徽标，点只是同一件事的第二种画法；同一张卡里状态说两遍，
+   读者还要判断「点和徽章是不是两个指标」。 */
 .mpp-eng__host {
   flex: 1 1 100px;
   min-width: 0;
@@ -1248,15 +1249,6 @@ defineExpose({ load, openDrawer, testAllActive })
   font-size: var(--mk-fs-micro);
   font-weight: 500;
 }
-.mpp-eng__purpose {
-  margin: 0;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.45;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* 当前模型：用上下两道 1px 线把卡面分成「通道 / 当前模型 / 操作」三段。
    不再用灰底盒子——白卡里套灰块会形成第三层材质，视觉发闷。 */
 .mpp-eng__current {
@@ -1274,22 +1266,13 @@ defineExpose({ load, openDrawer, testAllActive })
 }
 .mpp-eng__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .mpp-eng__current .mpp-eng__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），这里只留 flex 尺寸。
+   28px 手写高度与描边已删——描边、圆角、focus-ring、等宽字号由 mk-select.css 的令牌统一给。 */
 .mpp-eng__select {
+  display: flex;
   flex: 1 1 120px;
   min-width: 0;
   max-width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
-  color: var(--mk-ink);
-  font-size: var(--mk-fs-micro);
-}
-.mpp-eng__select:focus-visible {
-  outline: none;
-  border-color: var(--mk-blue);
-  box-shadow: var(--mk-focus-ring);
 }
 .mpp-eng__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .mpp-eng__acts--face { margin: 0; margin-left: 0; justify-content: flex-start; gap: 12px; }

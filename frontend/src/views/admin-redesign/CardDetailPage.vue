@@ -131,9 +131,6 @@
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">概览</h3>
-        <div class="mk-card__head-right">
-          <span v-if="derivedCount > 0" class="mk-card__meta">已派生 {{ derivedCount }} 个</span>
-        </div>
       </div>
       <div class="cd-pad">
         <div class="mk-facts mk-facts--rows">
@@ -148,7 +145,7 @@
     <section class="mk-card">
       <div class="mk-card__head">
         <h3 class="mk-card__title">已派生实例</h3>
-        <span class="mk-card__meta">{{ derivedCount }} 个</span>
+        <span v-if="derivedCount" class="mk-card__meta">{{ derivedCount }} 个</span>
       </div>
       <div class="cd-pad cd-sec">
         <button
@@ -164,7 +161,7 @@
         </button>
         <!-- 空态文案（2026-12-05 走查）：原「还没有实例，派生会拿到身份卡，可以重新派生」
              把「派生会拿到身份卡」与「可以重新派生」两句叠在一起，读起来拗口且重复。 -->
-        <p v-if="!derivedCount" class="cd-story__hint">尚未派生虚拟学习者，同一张身份卡支持多次派生。</p>
+        <p v-if="!derivedCount" class="cd-story__hint">同一张身份卡支持多次派生。</p>
         <p v-else-if="derivedCount > derivedInstances.length" class="cd-story__hint">其余 {{ derivedCount - derivedInstances.length }} 个可在虚拟学习者列表查看。</p>
       </div>
     </section>
@@ -808,14 +805,13 @@ watch(liveRefreshSeq, () => { void load() })
      「可用时间」孤零零占半宽、右边整片空着。改为按可用宽度自适应，
      最少 2 列、每列下限 150px——5 个字段会排成 3+2 或 2+2+1，不再出现半行空洞。 */
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
+  gap: 1px;
+  background: var(--mk-line);
 }
 .cd-basic__cell {
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  background: var(--mk-surface);
   display: grid;
   gap: 2px;
 }
@@ -896,14 +892,14 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-fact--long { font-weight: 400; line-height: 1.65; }
 .cd-sec { display: grid; gap: 10px; }
 .cd-bg { margin: 0; font-size: var(--mk-fs-body); line-height: 1.6; color: var(--mk-ink); white-space: pre-wrap; }
-.cd-story { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-lg); background: var(--mk-surface-2); }
+.cd-story { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border-left: 2px solid var(--mk-line); }
 .cd-story__title { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .cd-story__opening { margin: 0; font-size: var(--mk-fs-body); line-height: 1.6; color: var(--mk-ink); }
 .cd-story__hooks { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .cd-story__hooks li { font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 /* 生成态 / 空态 / 失败态：同一个故事卡壳，虚线表示「还不是一条故事」 */
-.cd-story--state { border-style: dashed; background: var(--mk-surface); }
-.cd-story--failed { border-color: color-mix(in srgb, var(--mk-red) 34%, var(--mk-line)); }
+.cd-story--state { border-left-style: dashed; }
+.cd-story--failed { border-left-color: color-mix(in srgb, var(--mk-red) 34%, var(--mk-line)); }
 .cd-story__hint { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 .cd-story__acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .cd-story__add { justify-self: start; }

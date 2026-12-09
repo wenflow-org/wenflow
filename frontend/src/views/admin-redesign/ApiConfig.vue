@@ -183,7 +183,7 @@
         title="YAML 配置"
         aria-label="YAML 配置预览"
         close-label="关闭 YAML 配置"
-        width="min(720px, 100vw)"
+        width-size="wide"
         scrim
         @close="closeConfigText"
       >
@@ -194,7 +194,7 @@
           <span class="mono ac-yaml-path" :title="configTextPath || '注册表路径未读取到'">{{ configTextPath || '路径未读取到' }}</span>
         </template>
 
-        <p class="ac-yaml-hint">只读预览，含对话、向量、重排与决策配置，不含密钥。服务地址与密钥请在「连接与策略」修改，模型增删改请用模型行的「配置」。</p>
+        <p class="ac-yaml-hint" title="服务地址与密钥在「连接与策略」修改，模型增删改用模型行的「配置」">只读预览，不含密钥</p>
         <div v-if="configTextError" class="mk-alert" role="alert">
           <span class="mk-alert__msg">{{ configTextError }}</span>
         </div>
@@ -202,6 +202,7 @@
         <pre v-else class="ac-yaml-preview mono" aria-label="YAML 配置预览">{{ configTextDraft }}</pre>
 
         <template #footer>
+          <!-- 关闭只在页头 ✕（2026-12-09 抽屉审计）：底栏只留两枚复制（本抽屉的两个真动作）。 -->
           <button
             type="button"
             class="mk-link"
@@ -215,7 +216,6 @@
             :disabled="configTextLoading || !configTextDraft.trim()"
             @click="copyConfigText"
           >复制内容</button>
-          <button type="button" class="mk-btn" @click="closeConfigText">关闭</button>
         </template>
       </AdminDetailDrawer>
 
@@ -230,7 +230,7 @@
           <section class="mk-card ac-slot-card">
             <div class="mk-card__head ac-slot-card__head">
               <div class="ac-slot-card__id">
-                <h3 class="mk-card__title">对话模型</h3>
+                <h3 class="mk-card__title" title="目标澄清、路径规划与课堂教学的默认推理入口">对话模型</h3>
                 <span class="ac-slot-type">LLM</span>
               </div>
               <span
@@ -242,32 +242,24 @@
 
             <div class="ac-slot-card__face">
               <div class="ac-slot-card__connline">
-                <span
-                  class="ac-slot-card__dot"
-                  :class="connReady ? 'ac-slot-card__dot--ok' : configUnknown ? 'ac-slot-card__dot--muted' : 'ac-slot-card__dot--warn'"
-                  aria-hidden="true"
-                ></span>
                 <span class="mono ac-slot-card__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
                 <span class="ac-slot-card__mode">主通道</span>
               </div>
 
-              <p class="ac-slot-card__purpose" title="目标澄清、路径规划与课堂教学的默认推理入口">目标澄清、路径规划与课堂教学的默认推理入口</p>
-
               <div class="ac-slot-card__current">
                 <span class="ac-slot-card__current-label">当前模型</span>
-                <select
-                  v-if="llmModels.length"
-                  class="ac-slot-card__select mono"
-                  :value="defaultModel"
-                  :disabled="saving"
-                  aria-label="切换平台默认对话模型"
-                  @change="onDefaultSelectChange"
-                >
-                  <option v-if="!defaultModel" value="" disabled>选择默认模型</option>
-                  <option v-for="m in llmModels" :key="m.id" :value="m.id">
-                    {{ m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id }}
-                  </option>
-                </select>
+                <span v-if="llmModels.length" class="ac-slot-card__select">
+                  <MkSelect
+                    :model-value="defaultModel"
+                    :options="llmModelOptions"
+                    :disabled="saving"
+                    placeholder="选择默认模型"
+                    mono
+                    block
+                    aria-label="切换平台默认对话模型"
+                    @change="onDefaultSelectChange"
+                  />
+                </span>
                 <span v-else class="ac-slot-card__empty">未选择模型</span>
                 <span v-if="llmModels.length > 1" class="ac-slot-card__pool">池内 {{ llmModels.length }} 个</span>
               </div>
@@ -293,11 +285,8 @@
                   :disabled="selfChecking || testingDefaultLlm"
                   @click="testDefaultLlm"
                 >{{ testingDefaultLlm ? '测试中…' : '测试' }}</button>
-                <button
-                  type="button"
-                  class="mk-link"
-                  @click="providersRef?.openAdd?.()"
-                >添加模型</button>
+                <!-- 2026-12-09 降噪：卡内的「添加模型」删了——下面的对话模型库卡头就有一枚
+                     「添加对话模型」，同一动作同页两个入口。卡只负责「当前用哪个」，加模型归库。 -->
               </div>
             </div>
           </section>
@@ -367,6 +356,7 @@ import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
+import MkSelect from '@/components/mk/MkSelect.vue'
 import { copyText } from './clipboard'
 import { toast } from '@/utils/toast'
 
@@ -410,6 +400,13 @@ const infraRef = ref<{
 const searchRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 
 const llmModels = ref<Array<{ id: string; label?: string }>>([])
+/** 下拉选项：与原 `<option>` 的文案一致——有别名时「id · 别名」，否则只显示 id。 */
+const llmModelOptions = computed(() =>
+  llmModels.value.map((m) => ({
+    value: m.id,
+    label: m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id
+  }))
+)
 const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
 const infraSummaries = ref<InfraSlotSummary[]>([])
 const selfChecking = ref(false)
@@ -427,9 +424,7 @@ function onLlmTestChange(res: { modelId: string; ok: boolean; latency: string; r
 function onInfraSummary(list: InfraSlotSummary[]): void {
   infraSummaries.value = list
 }
-function onDefaultSelectChange(event: Event): void {
-  const target = event.target as HTMLSelectElement | null
-  const next = target?.value
+function onDefaultSelectChange(next: string): void {
   if (next && next !== defaultModel.value) void onSetDefault(next)
 }
 const defaultLlmTest = computed(() => (defaultModel.value ? llmTestResults.value[defaultModel.value] ?? null : null))
@@ -1496,16 +1491,6 @@ async function resetConfig() {
   flex: 1 1 auto;
 }
 .ac-slot-card__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.ac-slot-card__dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--mk-faint);
-}
-.ac-slot-card__dot--ok { background: var(--mk-green); }
-.ac-slot-card__dot--warn { background: var(--mk-amber); }
-.ac-slot-card__dot--muted { background: var(--mk-faint); }
 .ac-slot-card__host {
   flex: 1 1 100px;
   min-width: 0;
@@ -1524,15 +1509,6 @@ async function resetConfig() {
   font-size: var(--mk-fs-micro);
   font-weight: 500;
 }
-.ac-slot-card__purpose {
-  margin: 0;
-  color: var(--mk-muted);
-  font-size: var(--mk-fs-micro);
-  line-height: 1.45;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .ac-slot-card__current {
   display: flex;
   align-items: center;
@@ -1543,22 +1519,14 @@ async function resetConfig() {
   border-bottom: 1px solid var(--mk-line);
 }
 .ac-slot-card__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+/* 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），这里只留 flex 尺寸。
+   原先的 28px 高 + 手写描边/焦点环与 .mk-select__trigger 打架（同排输入框 34px、下拉 28px），
+   描边、圆角、focus-ring、等宽字号现在全由 mk-select.css 的令牌给。 */
 .ac-slot-card__select {
+  display: flex;
   flex: 1 1 120px;
   min-width: 0;
   max-width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
-  color: var(--mk-ink);
-  font-size: var(--mk-fs-micro);
-}
-.ac-slot-card__select:focus-visible {
-  outline: none;
-  border-color: var(--mk-blue);
-  box-shadow: var(--mk-focus-ring);
 }
 .ac-slot-card__empty { color: var(--mk-muted); font-size: var(--mk-fs-body); }
 .ac-slot-card__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
@@ -1626,10 +1594,14 @@ async function resetConfig() {
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
   line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: calc(100vh - 250px);
-  overflow: auto;
+  /* 2026-12-09 多分辨率走查：pre-wrap + anywhere 会在窄屏把 `deepseek-v4.1-flash`
+     这类值从中间折断（实测 390 下断成两行），YAML 的缩进结构与可复制性一起丢失。
+     改成 pre + 横向滚动：行不折，窄屏滚动看右侧。 */
+  white-space: pre;
+  /* 高度交给抽屉正文（2026-12-09 抽屉审计）：原先 max-height: calc(100vh - 250px)
+     是硬编码的视口扣减——250px 与页头实际高度没有耦合，大屏浪费、小屏又变成正文里
+     第二层滚动。这里只保留横向滚动，纵向由 .admin-drawer__body 单层承担。 */
+  overflow-x: auto;
 }
 .ac-yaml-preview--loading { color: var(--mk-muted); }
 

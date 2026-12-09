@@ -58,10 +58,18 @@
     <!-- 卡库构成读数并入工具栏分段筛选（2026-12-03 用户走查）：原先两张 KPI 卡在宽屏下
          只占左侧一小段、右侧整片空着；读数本就是「按来源切片」，直接做成可点的 Tab，
          既省出一整行首屏高度，又把 101 张合成卡的定位入口放在读数旁边。 -->
+    <!-- 视图切换（2026-12-09 降噪）：卡片墙 ↔ 表格是整张卡片的视图切换，属页面级，
+         按 SkillDetail 判例用 MkSubTabs 直接落页面底，不再在卡头里套一层带灰槽的分段控件。 -->
+    <MkSubTabs
+      :tabs="VIEW_TABS"
+      :model-value="view"
+      @update:model-value="onViewChange"
+    />
+
     <!-- 卡墙：全部卡的可视清单；点卡 = 卡详情二级页。
          2026-12-05 走查（P0）：卡头原本是一层只有「身份卡」一个页签的标签栏——
          顶着激活蓝线却没有任何其它页签，属无意义的孤立 Tab。这一层已撤，
-         卡头只保留视图切换 / 搜索 / 批量入口（标题信息由页头的「学习者卡库」承担）。 -->
+         卡头只保留搜索 / 批量入口（标题信息由页头的「学习者卡库」承担）。 -->
     <section class="mk-card">
       <div class="mk-card__head">
         <div>
@@ -69,28 +77,6 @@
           <span v-if="keyword" class="mk-card__meta">命中 {{ filtered.length }} / 共 {{ wallCards.length }} 张</span>
         </div>
         <div class="mk-card__head-right">
-          <!-- 视图切换（2026-12-03）：卡片墙适合认人，表格适合在 100+ 张里批量定位。 -->
-          <div class="mk-seg vlc-viewseg" role="tablist" aria-label="切换卡库视图" @keydown="onViewTabKeydown">
-            <!-- 键盘契约：roving tabindex（仅选中项可 Tab 进入）+ 左右方向键/Home/End 切换 -->
-            <button
-              type="button"
-              role="tab"
-              class="mk-seg__item"
-              :class="{ 'mk-seg__item--active': view === 'cards' }"
-              :aria-selected="view === 'cards'"
-              :tabindex="view === 'cards' ? 0 : -1"
-              @click="view = 'cards'"
-            >卡片</button>
-            <button
-              type="button"
-              role="tab"
-              class="mk-seg__item"
-              :class="{ 'mk-seg__item--active': view === 'table' }"
-              :aria-selected="view === 'table'"
-              :tabindex="view === 'table' ? 0 : -1"
-              @click="view = 'table'"
-            >表格</button>
-          </div>
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / 目标 / 场景" />
           <!-- 批量入口（2026-12-05 走查）：此前「全选本页」常驻卡头，而下方卡片默认不显示勾选框——
                悬空的勾选框指向一个看不见的批量态。现在改成显式「批量选择」开关：
@@ -115,14 +101,13 @@
            运营/开发者要能一眼按 A/B/C/F1–F5 抽 2–3 张同风格样本。此前档位藏在工具栏下拉里，
            平铺几页时找不到入口；这里把现成档位码直接浮到卡库顶部，带本档卡数。 -->
       <div v-if="tierOptions.length > 2" class="vlc-tierbar">
-        <div class="mk-seg vlc-tierbar__seg" role="tablist" aria-label="按题材档位筛选" @keydown="onTierTabKeydown">
+        <div class="tabs vlc-tierbar__tabs" role="tablist" aria-label="按题材档位筛选" @keydown="onTierTabKeydown">
           <button
             v-for="o in tierOptions"
             :key="o.value"
             type="button"
             role="tab"
-            class="mk-seg__item vlc-tierbar__item"
-            :class="{ 'mk-seg__item--active': tier === o.value }"
+            class="tab vlc-tierbar__item"
             :aria-selected="tier === o.value"
             :tabindex="tier === o.value ? 0 : -1"
             @click="tier = o.value"
@@ -136,14 +121,13 @@
            ② 「已派生」从互斥组拆出为独立开关，可与来源档组合；
            ③ 全部/合成/自建三格是单选，已派生是复选，用不同控件形态表达这个差别。 -->
       <div class="vlc-tabs">
-        <div class="mk-seg" role="tablist" aria-label="按来源筛选身份卡" @keydown="onSourceTabKeydown">
+        <div class="tabs vlc-tabs__tabs" role="tablist" aria-label="按来源筛选身份卡" @keydown="onSourceTabKeydown">
           <button
             v-for="t in sourceTabs"
             :key="t.key"
             type="button"
             role="tab"
-            class="mk-seg__item"
-            :class="{ 'mk-seg__item--active': tab === t.key }"
+            class="tab"
             :aria-selected="tab === t.key"
             :tabindex="tab === t.key ? 0 : -1"
             @click="tab = t.key"
@@ -431,6 +415,7 @@ import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
+import MkSubTabs from '@/components/mk/MkSubTabs.vue'
 import Pagination from './Pagination.vue'
 import VirtualLearnerCreate from './VirtualLearnerCreate.vue'
 import CardDeriveDialog from './CardDeriveDialog.vue'
@@ -501,8 +486,18 @@ type SourceTab = '' | 'synthetic' | 'custom'
 const tab = ref<SourceTab>('')
 /** 「只看已派生」独立开关（与来源档可组合） */
 const derivedOnly = ref(false)
-/** 视图：卡片墙认人、紧凑表格定位（100+ 张合成卡筛选时表格效率高一个量级）。 */
-const view = ref<'cards' | 'table'>('cards')
+/** 视图：卡片墙认人、紧凑表格定位（100+ 张合成卡筛选时表格效率高一个量级）。
+ *  2026-12-09：升为页面级页签（MkSubTabs），与 SkillDetail 同构。 */
+type CardView = 'cards' | 'table'
+const VIEW_TABS: Array<{ key: CardView; label: string }> = [
+  { key: 'cards', label: '卡片' },
+  { key: 'table', label: '表格' }
+]
+const view = ref<CardView>('cards')
+/** 视图页签切换（MkSubTabs 只回传 string，这里收窄回 CardView） */
+function onViewChange(key: string) {
+  view.value = key === 'table' ? 'table' : 'cards'
+}
 const tierOptions = computed(() => {
   const tiers = [...new Set(cards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
   return [{ value: '', label: '全部档位' }, ...tiers.map((t) => ({ value: t, label: tierLabel(t) }))]
@@ -531,10 +526,8 @@ function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'synthet
   if (c.sourceKind === 'synthetic') return 'synthetic'
   return 'custom'
 }
-/** 页签行键盘契约：方向键/Home/End 在 role=tab 之间循环，选中项跟随焦点。 */
-function onViewTabKeydown(e: KeyboardEvent) {
-  onTabRowKeydown(e, (i) => { view.value = i === 0 ? 'cards' : 'table' })
-}
+/** 页签行键盘契约：方向键/Home/End 在 role=tab 之间循环，选中项跟随焦点。
+ *  视图切换走 MkSubTabs（自带同一套键盘契约），故这里只剩档位与来源两组段落页签。 */
 function onSourceTabKeydown(e: KeyboardEvent) {
   onTabRowKeydown(e, (i) => { tab.value = (sourceTabs.value[i]?.key ?? '') as SourceTab })
 }
@@ -1036,26 +1029,29 @@ watch(liveRefreshSeq, () => {
    钉成窄列（1920 下只占内容区 44%，右侧空 904px），后者在 .mk-kpi-grid 的 flex 容器上
    本就不生效；KPI 带宽窄交给共享原语的 flex 铺满 + 180px 换行点。 */
 /* ===== 卡墙（2026-10-05 卡库改版；2026-12-03 四列收敛）：自适应卡网格 ===== */
-/* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。 */
+/* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。
+   2026-12-09 降噪：档位与来源两组是卡片内的段落级筛选，直接走 .tabs 原语
+   （下划线式：1px 底线 + 选中项下划线，无灰槽、无外框）。此前两者都是带
+   --mk-pills-bg 灰槽的 .mk-seg，在卡片里多出一层灰子块；撤掉后卡内只剩
+   页面→卡片一层反差，分区靠那条 1px 线与上下文分开。 */
 .vlc-tierbar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 16px 10px;
+  padding: 4px 16px 0;
 }
-.vlc-tierbar__seg {
-  max-width: 100%;
-}
-.vlc-tierbar__item {
-  /* 同上：档位横条与卡头共用 .mk-seg 的定高，不再私改上下内衬。 */
-  font-size: var(--mk-fs-micro);
+.vlc-tierbar__tabs,
+.vlc-tabs__tabs {
+  /* 页签行吃掉剩余宽度：1px 底线横穿整行，右侧「只看已派生」开关落在同一行的右端 */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .vlc-tabs {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 0 16px 12px;
+  padding: 8px 16px 0;
 }
 .vlc-tab__n {
   margin-left: 6px;
@@ -1063,11 +1059,9 @@ watch(liveRefreshSeq, () => {
   font-weight: 500;
   color: var(--mk-faint);
 }
-.mk-seg__item--active .vlc-tab__n { color: var(--mk-pill-count-active-fg); }
-/* 2026-12-06 全站视觉走查：这里原有一条 `padding: 4px 10px` 的私有覆盖，把 item 压成
-   4px 上下衬、总高 35px，而它左右两侧的搜索框是 32、按钮被拉成 35——
-   卡头一排三个控件三种高度。共享原语已锁 32/26 定高，覆盖撤销，只留紧凑档的字号。 */
-.vlc-viewseg .mk-seg__item { font-size: var(--mk-fs-micro); }
+.vlc-tierbar__item .vlc-tab__n,
+.vlc-tabs__tabs .vlc-tab__n { margin-left: 5px; }
+.tab[aria-selected='true'] .vlc-tab__n { color: inherit; opacity: 0.72; }
 
 .vlc-wall {
   display: grid;

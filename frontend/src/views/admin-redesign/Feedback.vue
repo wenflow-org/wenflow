@@ -6,7 +6,8 @@
       <strong class="mk-status__title">反馈中心</strong>
       <span class="mk-status__sep"></span>
       <template v-if="isLive">
-        <span class="mk-status__meta">总数 {{ total }}</span>
+        <!-- 2026-12-09 文案降噪：原首项「总数 N」与卡头「共 N 条」、分页器「共 N 条」同屏三处。
+             总数由分页器单源承担，状态条只留卡头没有的两项（待处理 / 近 30 天）。 -->
         <span class="mk-status__meta">待处理 {{ pendingCount }}</span>
         <span v-if="recent30 != null" class="mk-status__meta">近 30 天 {{ recent30 }}</span>
       </template>
@@ -148,14 +149,12 @@
         </table>
         </div>
         <!-- 加载态：与同单元另三张表同口径（骨架屏，非 spinner 文案）——审核 #170 -->
-        <MockSkeletonTable v-else-if="loading" :cols="8" />
+        <MockSkeletonTable v-else-if="loading" :cols="8" flat />
         <MkEmptyState
           v-else-if="!loadFailed"
           min
           :title="isFiltered ? '当前筛选无匹配' : '暂无反馈'"
-          :description="isFiltered
-            ? '当前状态 / 评分 / 关键词条件下没有反馈，可清除筛选查看全部。'
-            : '还没有学习者提交反馈。课后报告或消息点赞产生的反馈会出现在这里。'"
+          :description="isFiltered ? '' : '课后报告与消息点赞产生的反馈会出现在这里'"
           :action-text="isFiltered ? '清除筛选' : '刷新'"
           @action="isFiltered ? clearFilters() : load(true)"
         />
@@ -210,7 +209,7 @@
                  2026-11-29：有用度 / 清晰度 / 难度没填时整格不渲染——三个「-」会空占显眼位置，
                  把轻量反馈摊得更散（评分是必填项，始终保留）。 -->
             <div class="mk-facts fb-facts">
-              <div><span>评分</span><span class="mk-dots" :class="{ 'mk-dots--warn': detail.rating <= 2 }" role="img" :title="`评分 1-5，5 = 最好（≤2 标琥珀）`" :aria-label="`评分 ${detail.rating}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.rating }"></i></span><strong class="mono">{{ detail.rating }}/5</strong></div>
+              <div><span>评分</span><span class="mk-dots" :class="{ 'mk-dots--warn': detail.rating <= 2 }" role="img" :title="`评分 1-5，5 = 最好`" :aria-label="`评分 ${detail.rating}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.rating }"></i></span><strong class="mono">{{ detail.rating }}/5</strong></div>
               <div v-if="detail.helpfulness != null"><span>有用度</span><span class="mk-dots" role="img" :title="`有用度 1-5，5 = 最好`" :aria-label="`有用度 ${detail.helpfulness}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.helpfulness }"></i></span><strong class="mono">{{ detail.helpfulness }}/5</strong></div>
               <div v-if="detail.clarity != null"><span>清晰度</span><span class="mk-dots" role="img" :title="`清晰度 1-5，5 = 最好`" :aria-label="`清晰度 ${detail.clarity}/5（1-5，5 最好）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.clarity }"></i></span><strong class="mono">{{ detail.clarity }}/5</strong></div>
               <div v-if="detail.difficulty != null"><span>难度</span><span class="mk-dots" role="img" :title="`难度 1-5，5 = 最难（数值高不代表好评）`" :aria-label="`难度 ${detail.difficulty}/5（1-5，5 最难）`"><i v-for="d in 5" :key="d" :class="{ 'is-on': d <= detail.difficulty }"></i></span><strong class="mono">{{ detail.difficulty }}/5</strong></div>
@@ -281,7 +280,7 @@
             <section class="fb-section">
               <header class="mk-section__head"><h4>内部备注</h4></header>
               <!-- 备注随状态一起提交：规则收进输入框 title，屏上不再留说明段。 -->
-              <textarea v-model="noteDraft" class="fb-note" rows="3" placeholder="处理记录 / 归因 / 跟进结论" title="备注会随「标记已解决 / 标记已分流 / 忽略」一起保存，也可以点「仅保存备注」单独留存"></textarea>
+              <textarea v-model="noteDraft" class="fb-note" rows="3" placeholder="处理记录 / 归因 / 跟进结论" title="备注随处理动作保存，或点「仅保存备注」单独留存"></textarea>
             </section>
             <!-- 处理失败的原因留在弹窗里（2026-11-11 表单审计）：此前只有 4s toast，
                  消失后用户只看到按钮恢复、状态未变，不知道该改什么。 -->
@@ -300,14 +299,14 @@
               :disabled="saving || !noteDirty"
               @click="saveNoteOnly"
             >仅保存备注</button>
-            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已忽略 = 判定无需处理。只改运营侧状态，不影响评分与统计，学习者端不可见。" @click="save('dismissed')">忽略</button>
-            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已分流 = 已确认待跟进，离开待处理数。不转派给具体人，不影响评分与统计。" @click="save('triaged')">标记已分流</button>
+            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="判定无需处理，学习者端不可见" @click="save('dismissed')">忽略</button>
+            <button v-if="detail.status !== 'resolved'" type="button" class="mk-btn" :disabled="saving" title="已确认待跟进，离开待处理数" @click="save('triaged')">标记已分流</button>
             <button
               v-if="detail.status !== 'resolved'"
               type="button"
               class="mk-btn mk-btn--primary"
               :disabled="saving"
-              title="已解决 = 已按反馈处理完。不影响评分与统计，学习者端暂不可见。"
+              title="已按反馈处理完，学习者端不可见"
               @click="save('resolved')"
             >
               {{ saving ? '保存中…' : '标记已解决' }}
@@ -317,7 +316,7 @@
               type="button"
               class="mk-btn"
               :disabled="saving"
-              title="重新打开 = 退回待处理，重新进入待办计数。不影响评分与统计。"
+              title="退回待处理，重新进入待办计数"
               @click="save('new')"
             >重新打开</button>
           </div>

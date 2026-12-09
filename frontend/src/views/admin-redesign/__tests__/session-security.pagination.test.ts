@@ -136,7 +136,9 @@ describe('SessionSecurity 管理员会话扁平表', () => {
     const heads = w.findAll('.ss-table thead th').map((th) => th.text());
     expect(heads).toEqual(['账号', '设备 / 客户端', 'IP', '登录时间', '最后活跃', '过期时间', '状态', '操作']);
     expect(w.find('.ss-table tbody .ss-tr td').text()).toContain('admin');
-    expect(w.find('.ss-scope-hint').text()).toContain('仅管理员后台登录');
+    // 2026-12-09 文案降噪：搜索框后那枚「仅管理员后台登录」常驻提示已撤——页名 title
+    // 已写「管理员后台登录凭证，不含学习者账号」，同一句不重复上屏。
+    expect(w.find('.ss-scope-hint').exists()).toBe(false);
   });
 
   it('默认只看活跃；「已结束 / 全部」可切换，历史行不再折叠', async () => {

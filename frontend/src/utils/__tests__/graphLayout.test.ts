@@ -8,7 +8,7 @@
  *  ③ 没有前置关系（空图 / 只有「属于」/ 成环）时不会死循环，无法分层时返回 null。
  */
 import { describe, expect, it } from 'vitest';
-import { layeredGraphPositions, type LayeredLayoutEdge } from '../graphLayout';
+import { fitLayeredView, layeredGraphPositions, type LayeredLayoutEdge } from '../graphLayout';
 
 const node = (id: string) => ({ id });
 const prereq = (from: string, to: string): LayeredLayoutEdge => ({
@@ -96,5 +96,61 @@ describe('layeredGraphPositions', () => {
     expect(layeredGraphPositions([node('A'), node('B')], [prereq('A', 'B')], { width: 100, height: 100 })).toBeNull();
     // 课堂浮窗/手机单栏：320~400px 宽，扣掉右侧标签留白后不足 280 → 回退力导向
     expect(layeredGraphPositions([node('A'), node('B')], [prereq('A', 'B')], { width: 400, height: 400 })).toBeNull();
+  });
+});
+
+describe('fitLayeredView（取景盒等比收缩）', () => {
+  const BASE = { left: 96, top: 40, right: 112, bottom: 140 };
+  /* avail 是「扣掉基础留白后的可用区」，所以取景盒 = avail - 额外加上的居中留白 */
+  const viewOf = (insets: typeof BASE, avail: { width: number; height: number }) => ({
+    width: avail.width - (insets.left - BASE.left) - (insets.right - BASE.right),
+    height: avail.height - (insets.top - BASE.top) - (insets.bottom - BASE.bottom)
+  });
+
+  it('4K 宽画布 + 高度被压缩时仍保持数据宽高比（节点不再拉成椭圆）', () => {
+    // 23 节点 / 14 层 × 4 行：自然包围盒 3900 × 528；4K 下可用区 1492 × 290
+    const span = { width: 3900, height: 528 };
+    const avail = { width: 1492, height: 290 };
+    const insets = fitLayeredView(span, avail, BASE);
+    const view = viewOf(insets, avail);
+    expect(view.width / view.height).toBeCloseTo(span.width / span.height, 5);
+    // 等比 contain：装不下时至少有一轴用满可用区，且两轴都不溢出
+    expect(view.width).toBeLessThanOrEqual(avail.width + 1e-6);
+    expect(view.height).toBeLessThanOrEqual(avail.height + 1e-6);
+    expect(Math.max(view.width / avail.width, view.height / avail.height)).toBeCloseTo(1, 5);
+  });
+
+  it('自然尺寸装得下时保持 1:1，只居中、不放大', () => {
+    const span = { width: 600, height: 352 };
+    const avail = { width: 1500, height: 600 };
+    const insets = fitLayeredView(span, avail, BASE);
+    const view = viewOf(insets, avail);
+    expect(view.width).toBeCloseTo(span.width, 5);
+    expect(view.height).toBeCloseTo(span.height, 5);
+    const extraX = (avail.width - span.width) / 2;
+    const extraY = (avail.height - span.height) / 2;
+    expect(insets.left).toBeCloseTo(BASE.left + extraX, 5);
+    expect(insets.top).toBeCloseTo(BASE.top + extraY, 5);
+  });
+
+  it('单列（数据宽度为 0）按 ECharts 的 ±1 扩轴口径算：2 × 高度，仍等比', () => {
+    const span = { width: 0, height: 528 };
+    const avail = { width: 1492, height: 290 };
+    const insets = fitLayeredView(span, avail, BASE);
+    const view = viewOf(insets, avail);
+    expect(view.width / view.height).toBeCloseTo(2 / 528, 5);
+  });
+
+  it('单行（数据高度为 0）同理，不产生垂直方向的无穷缩放', () => {
+    const span = { width: 1200, height: 0 };
+    const avail = { width: 1492, height: 290 };
+    const insets = fitLayeredView(span, avail, BASE);
+    const view = viewOf(insets, avail);
+    expect(view.width / view.height).toBeCloseTo(1200 / 2, 5);
+  });
+
+  it('可用区为 0 时不产生 NaN', () => {
+    const insets = fitLayeredView({ width: 600, height: 300 }, { width: 0, height: 0 }, BASE);
+    for (const v of Object.values(insets)) expect(Number.isFinite(v)).toBe(true);
   });
 });

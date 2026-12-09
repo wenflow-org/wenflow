@@ -131,13 +131,15 @@ describe('CardDetailPage（卡详情二级页）', () => {
   });
 
   /** 2026-10-26：KPI 只说「已创建 2」，卡墙上任何一张卡都不显示是哪张建的——
-   *  实例数落到单卡粒度，入口就在概览卡头。 */
-  it('概览卡头给出「已创建 N 个实例」：按 derivedFrom.profileId 归到本卡', async () => {
+   *  实例数落到单卡粒度。2026-12-09：概览卡头那份与 facts 行、「已派生实例」卡头
+   *  三处同值，卡头一份已删，口径改由 facts 行单源承载。 */
+  it('概览 facts 行给出「已派生 N 个学习者」：按 derivedFrom.profileId 归到本卡', async () => {
     const w = mount(CardDetailPage);
     await flushPromises();
     expect(getVirtualsMock).toHaveBeenCalled();
     const head = w.findAll('.mk-card__head').find((h) => h.text().includes('概览'))!;
-    expect(head.text()).toContain('已派生 2 个');
+    expect(head.text()).not.toContain('已派生');
+    expect(w.find('.mk-facts--rows').text()).toContain('已派生 2 个学习者');
     w.unmount();
   });
 

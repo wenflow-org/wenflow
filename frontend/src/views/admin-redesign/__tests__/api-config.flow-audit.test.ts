@@ -465,9 +465,13 @@ describe('模型与接入 · UI 配置流程检查', () => {
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
 
-    const select = w.find('.ac-slot-card__select')
+    // 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），交互改为「开触发器 → 点选项」
+    const select = w.find('.ac-slot-card__select .mk-select')
     expect(select.exists()).toBe(true)
-    await select.setValue('agnes-3.0-flash')
+    await select.find('button.mk-select__trigger').trigger('click')
+    const target = select.findAll('.mk-listbox-opt').find((o) => o.text().includes('agnes-3.0-flash'))!
+    expect(target).toBeTruthy()
+    await target.trigger('click')
     await flushPromises()
 
     expect(liveSetDefaultModelMock).toHaveBeenCalledWith({ defaultModel: 'agnes-3.0-flash' })

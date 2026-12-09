@@ -7,7 +7,7 @@
     <div ref="maskRef" class="mk-drawer__mask"></div>
     <aside
       ref="panelRef"
-      class="mk-drawer__panel ld-sess-drawer"
+      class="mk-drawer__panel mk-drawer__panel--xl ld-sess-drawer"
       role="dialog"
       aria-modal="true"
       :aria-label="dialogLabel"
@@ -41,7 +41,10 @@
           @action="load"
         />
         <template v-else>
-          <section v-if="goalDescription" class="ld-sess-block">
+          <!-- 学习目标在 goal 会话里就是抽屉标题（2026-12-09 抽屉审计）：标题那时取
+               goalDescription，正文第一段又原样印一遍，同一屏三行同一句话。这里只在标题
+               没承担它的时候（课堂会话、或目标为空回落「目标对话记录」）才单独起一段。 -->
+          <section v-if="goalDescription && title !== goalDescription" class="ld-sess-block">
             <h4 class="ld-sess-block__h">学习目标</h4>
             <p class="ld-sess-block__text">{{ goalDescription }}</p>
           </section>
@@ -108,7 +111,7 @@
           <section class="ld-sess-block">
             <div class="ld-sess-block__head">
               <h4 class="ld-sess-block__h">对话记录</h4>
-              <span class="mk-card__meta">{{ messages.length }} 条</span>
+              <span v-if="messages.length" class="mk-card__meta">{{ messages.length }} 条</span>
             </div>
             <div v-if="messages.length" class="ld-sess-msgs">
               <div v-for="(m, i) in messages" :key="i" class="ld-sess-msg" :class="`is-${m.role}`">
@@ -117,10 +120,7 @@
                 <span v-if="m.time" class="ld-sess-msg__time">{{ fmtTime(m.time) }}</span>
               </div>
             </div>
-            <p v-else class="ld-sess-empty">
-              {{ '该课堂暂未记录可展示消息' }}
-              <span class="ld-sess-empty__hint">课堂消息会在教学回合结束后出现。</span>
-            </p>
+            <p v-else class="ld-sess-empty">{{ '该课堂暂未记录可展示消息' }}</p>
           </section>
         </template>
       </div>
@@ -261,7 +261,7 @@ const degradedLine = computed(() => {
     : rawStatus.value === 'failed' || rawStatus.value === 'finalization_failed'
       ? '课堂异常中断'
       : '课堂未跑完'
-  return `${status}：${why}，没有生成主题摘要与学习评价，下面是中断前已记录的内容。`
+  return `${status}：${why}。`
 })
 /** 降级时仍为真的数据：知识点认到哪一步（后端 knowledgeItems 有真实 progress） */
 const knowledgeRows = computed(() => {
@@ -274,10 +274,10 @@ const knowledgeRows = computed(() => {
 /* 非降级但缺总结：说清为什么没有，替掉原先同义复读的第二行 */
 const wrapupEmptyHint = computed(() =>
   degraded.value
-    ? '课堂未跑完，不会生成完整课后总结。'
+    ? '课堂未跑完'
     : rawStatus.value === 'completed'
-      ? '课堂已完成但收尾总结缺失，属于异常，建议核查该堂课的收尾流程。'
-      : '课堂未到终态，总结会在结束后生成。'
+      ? '课堂已完成，收尾总结缺失'
+      : '课堂未到终态'
 )
 const dialogLabel = computed(() => `${title.value} 只读预览`)
 
@@ -336,8 +336,9 @@ useMaskClose(maskRef, () => emit('close'))
 </script>
 
 <style scoped>
-/* 宽屏抽屉：占视口约 58%（1280 宽实测 ~742px），窄屏由 mk-drawer 的 ≤720px 规则接管满宽 */
-.ld-sess-drawer { width: clamp(560px, 58vw, 1040px); }
+/* 宽度走原语档位 `--xl`（2026-12-09 抽屉审计）：原先是自己一条
+   `clamp(560px, 58vw, 1040px)`，1280 屏只有 742px、4K 屏靠断点另抄一遍。
+   课堂记录是逐行对话，取「宽于常规」的 xl 档（880 / 4K 抬到 1040）即可。 */
 .ld-sess-drawer .mk-drawer__title { overflow-wrap: anywhere; }
 /* 课堂 ID 行：等宽小字 + 复制入口，安静地贴在状态/开始时间下面一行 */
 .ld-sess-drawer__id { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }

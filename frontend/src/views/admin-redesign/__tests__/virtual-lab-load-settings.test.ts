@@ -55,7 +55,8 @@ describe('VirtualLabLoadSettings（容量与实验环境）', () => {
     expect(w.text()).toContain('次 / 分 · 0 = 不限');
     // 2026-10-28 用户「rpm 全站共享，虚拟学习者单独设置最高 rpm 就行了」：
     // 这里是虚拟学习者自己的上限，与全站共享额度同时生效。
-    expect(w.text()).toContain('不是全站额度');
+    // 2026-12-09 文案降噪：这句口径从屏上收进链接 title（悬停/读屏可达），屏上只留出口
+    expect(w.find('.vl-settings__hint a').attributes('title')).toContain('全站 RPM 共享额度');
     expect(w.findAll('button')).toHaveLength(0);
   });
 

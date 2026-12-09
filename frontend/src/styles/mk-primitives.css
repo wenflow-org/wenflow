@@ -1550,7 +1550,9 @@ html[data-theme='dark'] .mk-link,
 .mk-empty strong { color: var(--mk-ink); font-size: var(--mk-admin-fs-body); font-weight: 600; }
 /* 说明行：排除图标盘（它也是 <span>，纯元素选择器会连图标一起改字号/颜色） */
 .mk-empty > span:not(.mk-empty__icon) {
-  max-width: 40ch;
+  /* 40ch → 40em：下文注释想约束的是「一行多少字」，而 ch 量的是数字「0」宽度，
+     中文下只有汉字的 0.58 倍——40ch 实际只放 23 字，于是末行常剩一个字。 */
+  max-width: 40em;
   font-size: var(--mk-admin-fs-body);
   line-height: 1.6;
   color: var(--mk-muted);
@@ -2096,8 +2098,15 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   min-width: 0;
   overflow: hidden;
 }
+/* 宽度档（2026-12-09 抽屉审计）：把阶梯补成 sm / base / md / wide(lg) 四档，
+   组件不再自己写 `width: min(480px, 92vw)` 这类字面量——4K 档的抬升也因此
+   自动跟上（见下方两个 @media），不必每加一个抽屉就抄一遍断点。 */
+.mk-drawer__panel--sm { width: var(--mk-drawer-w-sm, 480px); }
+.mk-drawer__panel--md { width: var(--mk-drawer-w-md, 640px); }
 /* 宽版抽屉（含表格/多列的详情）：统一比常规高一档 */
 .mk-drawer__panel--wide { width: var(--mk-drawer-w-lg, 700px); }
+/* 超宽档：整段 JSON / 变更前后对照这类要横向读的详情页 */
+.mk-drawer__panel--xl { width: var(--mk-drawer-w-xl, 880px); }
 @keyframes mk-drawer-in {
   from { transform: translateX(28px); opacity: 0; }
   to { transform: none; opacity: 1; }
@@ -2171,6 +2180,13 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+/* 长值档（2026-12-09 抽屉审计）：执行/审计抽屉的事实条里放的是模型 ID、Trace ID、
+   会话 ID——3 等分时每格 ~180px，长 ID 永远只剩半截。改用 --facts-min 控制
+   「一格至少多宽才不截」，靠 auto-fit 自动决定列数（放不下就落 2 列 / 1 列）。
+   与默认档的区别只在列宽策略，字号与省略行为同一份。 */
+.mk-facts--wide {
+  grid-template-columns: repeat(auto-fit, minmax(var(--mk-facts-min, 170px), 1fr));
 }
 .mk-facts > div { display: grid; gap: 2px; min-width: 0; }
 /* 子选择器而非后代：值里还会嵌自己的小结构（目标对话抽屉的置信度胶囊、
@@ -2320,8 +2336,11 @@ html[data-theme='dark'] {
   .mk-list-more { padding: 11px 16px 13px; }
   .mk-actions { min-width: 84px; }
   .mk-drawer { --mk-drawer-pad: 16px; }
+  .mk-drawer__panel--sm { width: var(--mk-drawer-w, 560px); }
   .mk-drawer__panel { width: var(--mk-drawer-w-lg, 700px); }
+  .mk-drawer__panel--md { width: var(--mk-drawer-w-xl, 880px); }
   .mk-drawer__panel--wide { width: var(--mk-drawer-w-xl, 880px); }
+  .mk-drawer__panel--xl { width: var(--mk-drawer-w-xxl, 1040px); }
   .mk-drawer__head { padding: 20px 24px 14px; }
   .mk-drawer__close { width: 32px; height: 32px; }
   .mk-drawer__body { padding: 18px 24px 26px; }
@@ -2372,8 +2391,11 @@ html[data-theme='dark'] {
   .mk-btn--sm { padding: 0 16px; }
   .mk-actions { min-width: 100px; }
   .mk-drawer { --mk-drawer-pad: 20px; }
+  .mk-drawer__panel--sm { width: var(--mk-drawer-w-md, 640px); }
   .mk-drawer__panel { width: var(--mk-drawer-w-xl, 880px); }
+  .mk-drawer__panel--md { width: var(--mk-drawer-w-xxl, 1040px); }
   .mk-drawer__panel--wide { width: var(--mk-drawer-w-xxl, 1040px); }
+  .mk-drawer__panel--xl { width: var(--mk-drawer-w-xxl, 1040px); }
   .mk-drawer__head { padding: 24px 28px 16px; }
   .mk-drawer__close { width: 38px; height: 38px; }
   .mk-drawer__body { padding: 22px 28px 30px; }

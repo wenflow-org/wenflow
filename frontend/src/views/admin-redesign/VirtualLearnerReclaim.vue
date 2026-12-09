@@ -8,8 +8,8 @@
         <button type="button" class="mk-modal__close" aria-label="关闭" @click="state.open = false">✕</button>
       </div>
       <div class="mk-modal__body">
-        <p class="mk-alert mk-alert--info">
-          将把{{ state.profileIds ? '选中虚拟人' : '全部' }}超过回收阈值（{{ reclaimThresholdLabel }}）无写入、且无活跃租约的会话标记为失败。只改状态，不删除任何数据。
+        <p class="mk-alert mk-alert--info" title="只改会话状态，不删除任何数据；管理员暂停的会话不计入无响应">
+          将把{{ state.profileIds ? '选中虚拟人' : '全部' }}超过回收阈值（{{ reclaimThresholdLabel }}）无写入、且无活跃租约的会话标记为失败。
         </p>
         <p v-if="state.loading" class="mk-alert mk-alert--info">正在扫描可回收会话…</p>
         <template v-else>
@@ -17,17 +17,16 @@
                可回收的列上面，被豁免的（hold/租约/在途/代际）逐条列下面并注明原因，
                不再出现「按钮 35 / 弹窗 0」两套数字 -->
           <p v-if="candidateCount > 0" class="vl-reclaim-summary">
-            扫描到 <b>{{ candidateCount }}</b> 个超过回收阈值的无响应候选会话{{ state.profileIds ? '（仅选中项）' : '（与「回收无响应」按钮同一统计方式）' }}：可回收 <b>{{ state.reclaimable.length }}</b> 个<template v-if="protectedSkipped.length">，豁免 <b>{{ protectedSkipped.length }}</b> 个（{{ skippedBreakdown }}）</template>。
+            扫描到 <b>{{ candidateCount }}</b> 个候选会话{{ state.profileIds ? '（仅选中项）' : '' }}：可回收 <b>{{ state.reclaimable.length }}</b> 个<template v-if="protectedSkipped.length">，豁免 <b>{{ protectedSkipped.length }}</b> 个（{{ skippedBreakdown }}）</template>。
           </p>
           <p v-if="scanTruncated" class="vl-reclaim-footnote">
-            单次扫描上限 {{ state.batchLimit }} 个，可能还有未列出的候选。回收后可再次扫描。
+            仅扫描前 {{ state.batchLimit }} 个，可能仍有未列出的候选。
           </p>
           <!-- 空态走共享 MkEmptyState（原型 .empty：图标/标题/下一步，index.html 287-289），带「关闭」CTA；
                原先的 mk-alert--ok 只有一句状态文案、没有下一步 -->
           <MkEmptyState
             v-if="!candidateCount"
             title="没有可回收的无响应会话"
-            description="当前没有超过回收阈值的无响应候选会话，无需清理。"
             action-text="关闭"
             compact
             @action="state.open = false"
@@ -40,13 +39,10 @@
             </div>
           </div>
           <p v-else-if="candidateCount > 0" class="mk-alert mk-alert--info">
-            本轮没有可回收的会话：{{ candidateCount }} 个候选全部处于豁免保护（{{ skippedBreakdown }}），无需清理。
-          </p>
-          <p v-if="pausedSkipped.length" class="vl-reclaim-footnote">
-            另有 {{ pausedSkipped.length }} 个管理员暂停会话不计入无响应。
+            候选全部豁免（{{ skippedBreakdown }}）。
           </p>
           <template v-if="protectedSkipped.length">
-            <p class="vl-reclaim-skipped-title">以下候选本轮不会回收（豁免保护）：</p>
+            <p class="vl-reclaim-skipped-title">以下候选本轮不回收：</p>
             <div class="vl-reclaim-list">
               <div v-for="r in protectedSkipped" :key="r.id" class="vl-reclaim-item vl-reclaim-item--skipped">
                 <code class="vl-reclaim-id" :title="r.id">{{ r.id.slice(0, 14) }}…</code>

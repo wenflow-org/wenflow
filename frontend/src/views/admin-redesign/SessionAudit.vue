@@ -439,7 +439,8 @@ watch(() => route.query.session, (val) => {
 .sa-integrity { margin-bottom: 10px; }
 
 .sa-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.sa-score { padding: 8px 10px; background: var(--mk-surface-3); border-radius: var(--mk-radius-sm); display: flex; flex-direction: column; gap: 2px; }
+.sa-score { padding: 8px 10px; border-left: 1px solid var(--mk-line); display: flex; flex-direction: column; gap: 2px; }
+.sa-score:first-child { border-left: 0; }
 .sa-score__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .sa-score__value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mk-ink); }
 .sa-score__value--none { color: var(--mk-faint); font-weight: 400; }
@@ -461,5 +462,5 @@ watch(() => route.query.session, (val) => {
 .sa-ev__loc { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sa-ev__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sa-ev__path { margin: 4px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); word-break: break-all; }
-.sa-ev__excerpt { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--mk-line); background: var(--mk-surface-3); border-radius: 0 var(--mk-radius-sm) var(--mk-radius-sm) 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; }
+.sa-ev__excerpt { margin: 6px 0 0; padding: 6px 10px; border-left: 2px solid var(--mk-line); font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; }
 </style>

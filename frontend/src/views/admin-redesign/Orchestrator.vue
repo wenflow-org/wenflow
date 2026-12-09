@@ -167,7 +167,7 @@
 
               <!-- 第一区：核心学习主干（01 目标澄清 -> 02 路径规划 -> 03 课堂教学） -->
               <section class="orch-zone orch-zone--core" aria-label="核心学习主干">
-                <span class="orch-zone__label">核心学习主干 · 01 → 02 → 03</span>
+                <span class="orch-zone__label">核心学习主干</span>
                 <div class="orch-tier orch-tier--trunk">
                   <div
                     data-flow-node="start"
@@ -259,7 +259,7 @@
                       近 {{ stagePulseDays }} 天 {{ pulseOf('profile').calls }} 次
                     </span>
                   </div>
-                  <p class="orch-node__duty">沉淀掌握度、错因与复习排期，反向校准路径规划与课堂引导</p>
+                  <p class="orch-node__duty">沉淀学情，反哺路径与课堂</p>
                   <div class="orch-node__parts">
                     <span v-for="p in stageParts('profile')" :key="p" class="orch-node__part mono" :title="stagePartFull('profile', p)">{{ p }}</span>
                   </div>
@@ -286,7 +286,7 @@
                       近 {{ stagePulseDays }} 天 {{ pulseOf('simulation').calls }} 次
                     </span>
                   </div>
-                  <p class="orch-node__duty">虚拟学习者注入主干流程并产出质量评审</p>
+                  <p class="orch-node__duty">注入仿真并产出评审</p>
                   <div class="orch-node__parts">
                     <span v-for="p in stageParts('simulation')" :key="p" class="orch-node__part mono" :title="stagePartFull('simulation', p)">{{ p }}</span>
                   </div>
@@ -811,8 +811,15 @@ async function loadStageFlows() {
     if (!meta.length && detail.promptRoleMeta?.length) {
       meta = detail.promptRoleMeta
     }
-    const def = defById.value.get(`${id}-agent`) as { steps?: unknown[] } | undefined
-    out[id] = buildStageFlow(id, detail, details, (def?.steps || []) as DefStepLike[], names)
+    const def = defById.value.get(`${id}-agent`) as { steps?: unknown[]; variableGraph?: Record<string, string[]> } | undefined
+    out[id] = buildStageFlow(
+      id,
+      detail,
+      details,
+      (def?.steps || []) as DefStepLike[],
+      names,
+      def?.variableGraph || {},
+    )
   }
   promptRoleMeta.value = meta
   stageFlowById.value = out
@@ -1047,9 +1054,9 @@ function stageOf(id: string) {
    这些文案是产品口径（每个阶段在业务上交付什么），不随编排文件变；
    数量类读数仍走实时数据（见 agentMetaOf）。 */
 const TRUNK_COPY: Record<string, { title: string; duty: string }> = {
-  goal: { title: '目标澄清', duty: '把模糊想法聊透，敲定学习范围与交付目标' },
-  path: { title: '路径规划', duty: '按目标与当前水平，拆解阶段里程碑与课次' },
-  teaching: { title: '课堂教学', duty: '一对一互动授课、板书推演与课后总结' },
+  goal: { title: '目标澄清', duty: '澄清学习范围与交付目标' },
+  path: { title: '路径规划', duty: '拆解阶段里程碑与课次' },
+  teaching: { title: '课堂教学', duty: '授课、板书推演与课后总结' },
 }
 /** 连线上的业务交付物：箭头先说的是「传过去是什么东西」，字段族留给下方的数据包 */
 const EDGE_COPY: Record<string, string> = {
@@ -1424,14 +1431,10 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
    （本阶段筛选 + 跨阶段命中同框），对应样式在 StageFlowBoard。 */
 .orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* 页级检视抽屉（2026-12-03）：字段路由行 / 全局检索也能打开它，因此不再作为总览卡内的
-   第三列，而是右侧浮层；高度铺满视口，样式由子组件提供（宽 360 + 左边线）。 */
-.orch-inspector-drawer {
-  position: fixed;
-  top: 52px;
-  right: 0;
-  bottom: 0;
-  z-index: var(--mk-z-drawer, 240);
-}
+   第三列，而是右侧浮层。
+   2026-12-09 抽屉审计：这里的定位（position/top/right/bottom/z-index）整块删掉——
+   子组件现在自带 `.orch-drawer-wrap`（fixed inset:0 + 遮罩），父级再写一份同优先级的
+   `top:52px` 就是两处抢同一条声明，谁赢取决于样式注入顺序。定位只留一处。 */
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
 /* 阶段内子视图的二级页签栏已撤除（2026-12-05 第二轮走查）：那条栏只剩「字段流转」一项，
@@ -1516,8 +1519,10 @@ html[data-theme='dark'] {
   display: flex;
   overflow: auto;
   padding: 28px 32px;
-  border-radius: var(--mk-radius-md);
-  background-color: var(--mk-surface-2);
+  /* 画布底（2026-12-09 框套框审计）：原先整块铺 --mk-surface-2 灰底 + 点阵，而它已经在
+     一张白 .mk-card 里——「白卡 → 大面积灰块」正是材质铁律第 2 条禁掉的形态，且灰底上
+     还要再放白节点卡，叠成四层。现在点阵直接印在卡面上（无底色）：节点卡是唯一一层
+     浮起物，"画布"只作为点阵所在的空间，不再是一块灰板。 */
   background-image: radial-gradient(color-mix(in srgb, var(--mk-line) 90%, transparent) 1px, transparent 1px);
   background-size: 20px 20px;
 }
@@ -1539,9 +1544,10 @@ html[data-theme='dark'] {
   z-index: 2;
   width: 100%;
   padding: 20px 20px 18px;
+  /* 分区框（2026-12-09 框套框审计）：画布不再是灰板，这一层也不再需要半透明白底——
+     它与节点卡同为白底时两层的边界靠虚线框表达即可，否则又变成「白框里套白卡」。 */
   border-radius: var(--mk-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 26%, var(--mk-line));
-  background: color-mix(in srgb, var(--mk-surface) 45%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--mk-role-trunk) 26%, var(--mk-line));
 }
 
 .orch-zone__label {

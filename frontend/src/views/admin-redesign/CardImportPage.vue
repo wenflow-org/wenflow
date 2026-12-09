@@ -40,7 +40,6 @@
           </div>
           <div class="ci-text-head">
             <span class="mk-field__label">卡文档内容</span>
-            <span class="ci-format">识别格式：{{ formatHint.toUpperCase() }}</span>
           </div>
           <textarea
             v-model="rawText"
@@ -546,7 +545,6 @@ async function doImport() {
    （2026-11-02 评审 R22） */
 .ci-text::placeholder { color: var(--mk-faint); opacity: 1; }
 .ci-text-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.ci-format { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 /* 示例：折起来，一眼能看出是「参考资料」而不是已填进框里的内容 */
 .ci-sample > summary { cursor: pointer; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); list-style: none; width: fit-content; }
 .ci-sample > summary::-webkit-details-marker { display: none; }

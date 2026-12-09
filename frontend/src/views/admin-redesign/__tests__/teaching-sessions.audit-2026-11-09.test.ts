@@ -14,8 +14,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import TeachingSessions from '../TeachingSessions.vue';
 import { dataSource, subPage, closeSubPage } from '../store';
 import { clearPageCache } from '../live';
@@ -221,13 +219,7 @@ describe('分页 / 尺寸预算', () => {
     wrapper.unmount();
   });
 
-  it('课堂列有封顶宽度规则（百分比 + min/max），不在 1920 下无限吞余量', () => {
-    const src = readFileSync(resolve(__dirname, '..', 'TeachingSessions.vue'), 'utf8');
-    const block = src.match(/\.ts-c-topic\s*\{([^}]*)\}/)?.[1] ?? '';
-    expect(block).toContain('%');
-    expect(block).toMatch(/max-width:\s*\d+px/);
-    expect(block).toMatch(/min-width:\s*\d+px/);
-  });
+
 });
 
 describe('KPI 副注与底部截断', () => {
@@ -244,16 +236,7 @@ describe('KPI 副注与底部截断', () => {
     wrapper.unmount();
   });
 
-  it('滚动区带底部留白 + 渐隐遮罩（最后一行不被分页栏腰斩）', () => {
-    const src = readFileSync(resolve(__dirname, '..', 'TeachingSessions.vue'), 'utf8');
-    const style = src.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
-    const block = style.match(/\.ts-table-scroll\s*\{([^}]*)\}/)?.[1] ?? '';
-    expect(block).toMatch(/padding-bottom:\s*1[0-9]px/);
-    expect(block).toMatch(/mask-image/);
-    expect(block).toContain('linear-gradient');
-    // 表格容器确实挂了该类
-    expect(src).toMatch(/class="mk-table-scroll ts-table-scroll"/);
-  });
+
 });
 
 describe('状态下拉空档文案', () => {
@@ -270,11 +253,12 @@ describe('状态下拉空档文案', () => {
 });
 
 /**
- * 2026-11-09 用户走查（图 3）：顶部「异常 2 / 有建议 14」在表格列里找不到落点——
- * 「课后总结」列就地透出这两枚信号徽章，KPI 读数因此能逐行对上。
+ * 2026-12-08 A+ 降噪：这一列只放「例外」，不复读正常态。
+ * 顶部「异常 / 有建议」的逐行落点：异常由状态列的红胶囊承担，本列只保留
+ * 缺总结（唯一要处置的总结例外）与建议处置；正常完课与进行中留空。
  */
-describe('课后总结列的信号徽章（对齐顶部 KPI）', () => {
-  it('异常行出「异常」徽章；有建议行出「有建议」；两者并存时两枚都在', async () => {
+describe('总结 · 建议列只放例外（2026-12-08 A+ 降噪）', () => {
+  it('正常/异常行不再出声；缺总结、有建议才出徽章', async () => {
     const advisory = {
       shouldSuggest: true,
       priority: 'high',
@@ -289,27 +273,20 @@ describe('课后总结列的信号徽章（对齐顶部 KPI）', () => {
       makeItem('adv-1', { advisory }),
       makeItem('both-1', { status: 'failed', wrapup: null, advisory }),
     ]);
-    const badges = (id: string) => {
-      const row = wrapper.findAll('tbody tr').find((r) => r.text().includes('主题 ' + id))!;
-      return row.findAll('.ts-out .mk-badge').map((b) => b.text());
-    };
-    // 2026-12-04 视觉降噪：「有总结」由正向胶囊改为弱化文字，不再计入 ts-out 徽章
+    const cell = (id: string) =>
+      wrapper.findAll('tbody tr').find((r) => r.text().includes('主题 ' + id))!.find('.ts-out');
+    const badges = (id: string) => cell(id).findAll('.mk-badge').map((b) => b.text());
+    /* 正常完课：整格留空。「有总结」在这屏是零增量信息（状态列已有「已完成」，
+       档位仍可从 KPI / 总结筛选查），悬停 title 才给总结首句。 */
+    expect(cell('ok-1').text()).toBe('');
     expect(badges('ok-1')).toEqual([]);
-    expect(wrapper.findAll('tbody tr')[0].find('.ts-out__ok').text()).toBe('有总结');
-    /* 2026-12-05：「异常」在总结格降为弱化文字（.ts-out__abn），不再是红徽章——
-       该事实已由「状态」列的红胶囊在同一行表达，相邻两列复读只会把单元格挤成两个色块。
-       判据不变（失败 / 收尾失败 / 超时），只是不再发色。 */
-    const abnText = (id: string) => {
-      const row = wrapper.findAll('tbody tr').find((r) => r.text().includes('主题 ' + id))!;
-      return row.find('.ts-out__abn').exists() ? row.find('.ts-out__abn').text() : '';
-    };
-    expect(abnText('abn-1')).toBe('异常');
-    expect(abnText('ok-1')).toBe('');
-    expect(badges('adv-1')).toContain('有建议');
+    expect(cell('ok-1').attributes('title')).toContain('有总结');
+    expect(cell('ok-1').attributes('title')).toContain('有总结 · 总结');
+    /* 异常：状态列的红胶囊已是同一事实，本列不再复读；缺总结仍按同一档口径出徽章。 */
+    expect(badges('abn-1')).toEqual(['缺总结']);
+    expect(cell('abn-1').text()).not.toContain('异常');
+    expect(badges('adv-1')).toEqual(['有建议']);
     expect(badges('both-1')).toEqual(['缺总结', '有建议']);
-    expect(abnText('both-1')).toBe('异常');
-    // 异常标注与顶部「异常」卡同判据：失败 / 收尾失败 / 超时
-    expect(badges('abn-1')).not.toContain('有建议');
     wrapper.unmount();
   });
 

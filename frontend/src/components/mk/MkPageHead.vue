@@ -55,7 +55,9 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
   margin: 4px 0 0;
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
-  max-width: 66ch;
+  /* 66ch → 66em：ch 量的是数字「0」宽度，中文下只有汉字的 0.58 倍，
+     原值 66ch 实际只放 38 字，比页头副标题的预期行宽窄了近一半 */
+  max-width: 66em;
 }
 .mk-pagehead__actions {
   display: flex;

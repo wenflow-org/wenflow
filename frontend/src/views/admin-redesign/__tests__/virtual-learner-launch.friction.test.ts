@@ -83,11 +83,11 @@ async function pickStory(w: ReturnType<typeof mount>, title: string) {
   if (!el) throw new Error(`故事卡不存在：${title}`);
   await el.trigger('click');
 }
-/** 页脚两个出口：顺序为 取消 / 后台自动运行 / 发起并进入座舱 */
-function footBtn(w: ReturnType<typeof mount>, which: 'cancel' | 'background' | 'cockpit') {
+/** 页脚两个出口：顺序为 后台自动运行 / 发起并进入座舱
+ *  （2026-12-09 抽屉审计：关闭只留页头 ✕，「取消」从页脚撤掉） */
+function footBtn(w: ReturnType<typeof mount>, which: 'background' | 'cockpit') {
   const btns = w.findAll('.mk-drawer__foot button');
-  const idx = which === 'cancel' ? 0 : which === 'background' ? 1 : 2;
-  return btns[idx];
+  return btns[which === 'background' ? 0 : 1];
 }
 
 describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更多设置', () => {
@@ -103,9 +103,10 @@ describe('发起实验弹窗：故事单选 + 双出口，低频调参折进更�
     expect(panel.querySelector('.vl-story-option.is-selected')).toBeNull();
 
     const foot = document.body.querySelector('.mk-drawer__foot')!;
-    expect(foot.textContent).toContain('取消');
     expect(foot.textContent).toContain('后台自动运行');
     expect(foot.textContent).toContain('发起并进入座舱');
+    // 2026-12-09 抽屉审计：关闭只留页头 ✕，页脚不再有「取消」
+    expect(foot.textContent).not.toContain('取消');
 
     const more = document.body.querySelector('.vl-launch-more')!;
     expect(more.querySelector('summary')!.textContent).toBe('更多设置');
@@ -161,10 +162,10 @@ describe('发起实验弹窗：两个出口与模式说明', () => {
 
   it.each([
     { autopilot: 'queued', channel: 'success', message: '并发已满，「函数补差」已排队，轮到即自动开跑' },
-    { autopilot: 'failed', channel: 'warning', message: '已创建「函数补差」的会话，但自动驾驶启动失败，可在画像页打开座舱重试' },
-    { autopilot: 'off', channel: 'info', message: '已创建「函数补差」的会话，尚未启动，可在画像页打开座舱开始' },
-    { autopilot: undefined, channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动，请在画像页打开座舱查看' },
-    { autopilot: 'unexpected', channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动，请在画像页打开座舱查看' },
+    { autopilot: 'failed', channel: 'warning', message: '已创建「函数补差」的会话，自动驾驶启动失败' },
+    { autopilot: 'off', channel: 'info', message: '已创建「函数补差」的会话，尚未启动' },
+    { autopilot: undefined, channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动' },
+    { autopilot: 'unexpected', channel: 'info', message: '已创建「函数补差」的会话，未确认自动驾驶启动' },
   ] as const)('$autopilot 不假报已开始，保留已创建会话供继续/查看', async ({ autopilot, channel, message }) => {
     vi.mocked(adminVirtualLearnersApi.startBlackboxVirtualSession).mockResolvedValueOnce({
       data: { data: { id: 'sess-1', status: 'created', ...(autopilot ? { autopilot } : {}) } },

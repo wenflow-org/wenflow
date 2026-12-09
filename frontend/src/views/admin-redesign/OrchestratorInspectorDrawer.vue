@@ -1,15 +1,28 @@
 <template>
-  <aside v-if="mode" class="orch-drawer" aria-label="结构与影响范围检视器">
-    <header class="orch-drawer__head">
-      <div class="orch-drawer__title-wrap">
-        <span class="orch-drawer__eyebrow">{{ eyebrowText }}</span>
-        <div class="orch-drawer__title-row">
-          <h4 class="orch-drawer__title" :class="{ mono: mode === 'field' }">{{ titleText }}</h4>
-          <span v-if="subtitleTag" class="orch-drawer__id mono">{{ subtitleTag }}</span>
+  <div v-if="mode" class="orch-drawer-wrap">
+    <!-- 遮罩（2026-12-09 抽屉审计）：本抽屉原先没有遮罩——点面板外既不关闭、
+         也看不出页面被这层占用。遮罩自己接管点击，下层按钮不会再被"无声"截走。 -->
+    <div ref="maskRef" class="orch-drawer__mask" aria-hidden="true"></div>
+    <aside
+      ref="panelRef"
+      class="orch-drawer"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      aria-label="结构与影响范围检视器"
+    >
+      <header class="orch-drawer__head">
+        <div class="orch-drawer__title-wrap">
+          <span class="orch-drawer__eyebrow">{{ eyebrowText }}</span>
+          <div class="orch-drawer__title-row">
+            <h4 class="orch-drawer__title" :class="{ mono: mode === 'field' }">{{ titleText }}</h4>
+            <span v-if="subtitleTag" class="orch-drawer__id mono">{{ subtitleTag }}</span>
+          </div>
         </div>
-      </div>
-      <button type="button" class="mk-btn mk-btn--sm" title="关闭检视" @click="emit('close')">✕</button>
-    </header>
+        <!-- 关闭钮换共享的 mk-drawer__close（2026-12-09 抽屉审计）：原先是 mk-btn--sm，
+             没有 aria-label，也是全站唯一不与其他抽屉同形的关闭钮。 -->
+        <button type="button" class="mk-drawer__close" aria-label="关闭检视" title="关闭检视" @click="emit('close')">✕</button>
+      </header>
 
     <div class="orch-drawer__body">
       <!-- 模式 1：阶段检视 -->
@@ -274,10 +287,7 @@
           <div v-else class="orch-edit-form">
             <label class="mk-field">
               <span class="mk-field__label">渲染策略</span>
-              <select v-model="editForm.render" class="mk-field__input">
-                <option value="visible">对学习者/提示词可见</option>
-                <option value="hidden">仅后台流转（隐藏）</option>
-              </select>
+              <MkSelect v-model="editForm.render" :options="RENDER_OPTIONS" block />
             </label>
             <div class="mk-field">
               <span class="mk-field__label">跨阶段移交目标</span>
@@ -352,16 +362,20 @@
         </button>
       </template>
     </footer>
-  </aside>
+    </aside>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type FlowChip, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
 import { cleanFieldDescription, edgeZh, extractFieldConstraints, familyZh, isUiCopyFamily, stageZh } from './orchestratorCopy'
 import { toast } from '@/utils/toast'
+import MkSelect from '@/components/mk/MkSelect.vue'
+import { useEscape } from './useEscape'
+import { useMaskClose, useOverlay } from './useOverlay'
 
 export interface FieldLineageEntry {
   skillId: string
@@ -553,11 +567,17 @@ const packetFields = computed(() => {
   return group?.chips || []
 })
 
-function onDrawerKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.mode) emit('close')
-}
-onMounted(() => window.addEventListener('keydown', onDrawerKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onDrawerKeydown))
+useEscape(() => !!props.mode, () => emit('close'))
+
+/* 覆盖层语义（2026-12-09 抽屉审计）：本抽屉是自写 aside，此前完全没有模态行为——
+   点面板外不关闭、背景能滚、焦点永远不进面板、关闭也不回焦。接 useOverlay 一次收口
+   （锁滚 + aria-modal + 聚焦面板 + Tab 陷阱 + 关闭回焦），与 DataFlowGraph 字段抽屉同款。
+   遮罩与遮罩关闭由 useMaskClose 提供（按下与松开都落在遮罩上才关）。 */
+const overlayOpen = computed(() => !!props.mode)
+const panelRef = ref<HTMLElement | null>(null)
+const maskRef = ref<HTMLElement | null>(null)
+useOverlay(overlayOpen, panelRef)
+useMaskClose(maskRef, () => emit('close'))
 
 function statusLabel(status: GateRuntimeStatus): string {
   switch (status) {
@@ -623,6 +643,12 @@ const HANDOFF_STAGE_OPTIONS = [
 ]
 
 const savingRouting = ref(false)
+/* 渲染策略下拉（2026-12-09 原生 <select> → MkSelect，与全站自绘下拉统一） */
+const RENDER_OPTIONS: Array<{ value: 'visible' | 'hidden'; label: string }> = [
+  { value: 'visible', label: '对学习者/提示词可见' },
+  { value: 'hidden', label: '仅后台流转（隐藏）' }
+]
+
 const editForm = reactive({
   render: 'visible' as 'visible' | 'hidden',
   handoff: [] as string[],
@@ -678,13 +704,19 @@ async function saveRouting() {
 </script>
 
 <style scoped>
+/* 容器只负责遮罩定位；抽屉本体仍是 fixed 靠右（2026-12-09 抽屉审计加了遮罩层）。
+   容器 pointer-events: none——否则那块不可见的 div 会盖住页面并截走点击；
+   遮罩与面板自己接管。 */
+.orch-drawer-wrap { position: fixed; inset: 0; z-index: var(--mk-z-drawer, 240); pointer-events: none; }
+.orch-drawer__mask { position: absolute; inset: 0; pointer-events: auto; background: var(--wf-overlay); }
 .orch-drawer {
   position: fixed;
   top: 52px;
   right: 0;
   bottom: 0;
   z-index: var(--mk-z-drawer, 240);
-  width: 480px;
+  pointer-events: auto;
+  width: var(--mk-drawer-w-sm, 480px);
   max-width: 92vw;
   border-left: 1px solid var(--mk-line);
   background: var(--mk-surface);
@@ -729,6 +761,10 @@ async function saveRouting() {
   display: grid;
   gap: 14px;
   align-content: start;
+  /* 2026-12-09 字段详情抽屉实测：正文总高 1700+ 超出抽屉时，隐式网格行会被压到
+     2px（筛选 chips 行只剩内边距），chips 溢出叠在「移交字段明细」标题上。
+     行高锚到内容高，压缩只发生在滚动容器内。 */
+  grid-auto-rows: max-content;
 }
 .orch-kpi-strip {
   display: grid;
@@ -738,11 +774,10 @@ async function saveRouting() {
 .orch-kpi-card {
   display: grid;
   gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--mk-radius-md);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
+  padding: 0 10px;
+  border-left: 1px solid var(--mk-line);
 }
+.orch-kpi-card:first-child { padding-left: 0; border-left: 0; }
 .orch-kpi-card__label { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .orch-kpi-card__val {
   font-size: var(--mk-fs-body);
@@ -785,10 +820,8 @@ async function saveRouting() {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: var(--mk-radius-md);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);
 }
 .orch-chain__step {
@@ -799,16 +832,16 @@ async function saveRouting() {
 .orch-chain__arrow { color: var(--mk-faint); }
 .orch-constraints {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-surface-2);
+  gap: 0;
 }
 .orch-constraints__row {
   display: grid;
   gap: 3px;
+  padding: 8px 0;
+  border-top: 1px solid var(--mk-line);
 }
+.orch-constraints__row:first-child { padding-top: 0; border-top: 0; }
+.orch-constraints__row:last-child { padding-bottom: 0; }
 .orch-constraints__k {
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);

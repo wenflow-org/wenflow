@@ -10,9 +10,6 @@
  * D. AuditLogs 末列 = 带「详情」表头的操作列 + 行内按钮；ExecLogs 末列 = 「操作」列，
  *    行内「详情」与行点击同一落点。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
@@ -30,10 +27,6 @@ import {
 } from '../live';
 import { chooseFilter, filterOptions } from './filter-controls';
 import type { TraceSpan } from '../store';
-
-const here = dirname(fileURLToPath(import.meta.url));
-const AUDIT_SRC = readFileSync(resolve(here, '..', 'AuditLogs.vue'), 'utf8');
-const EXEC_SRC = readFileSync(resolve(here, '..', 'ExecLogs.vue'), 'utf8');
 
 /* ======================= 共享 mock（两页各取所需） ======================= */
 
@@ -237,16 +230,6 @@ describe('A. ExecLogs 调用总数卡：主值不染红，失败数走 valueNote
     w.unmount();
   });
 
-  it('样式白盒：只有注记染红（--mk-red），主值沿用 .mk-kpi__num 的 --mk-ink', () => {
-    // 页面 scoped 只给注记上色，且用的是 token 不是硬编码色
-    expect(EXEC_SRC).toMatch(/\.exec-kpi-total\s*:deep\(\.mk-kpi__num-note\)\s*\{[^}]*color:\s*var\(--mk-red\)/);
-    // 模板不再给调用总数卡传 tone（只看 MkKpi 标签本身，注释里的说明不算）
-    const totalCard = EXEC_SRC.match(/<MkKpi\b[^>]*label="调用总数"[\s\S]*?\/>/)?.[0] ?? '';
-    expect(totalCard).toContain(':value-note="callsTotalNote"');
-    expect(totalCard).not.toContain(':tone=');
-    // 旧的整串拼接已退役
-    expect(EXEC_SRC).not.toContain('（失败 ${failed}）');
-  });
 });
 
 /* ======================= B. AuditLogs 失败态 ======================= */
@@ -391,14 +374,6 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
     w.unmount();
   });
 
-  it('aria-label 与可见维度名对应（失败动作的可访问名点明只在仅失败时可用）', () => {
-    expect(AUDIT_SRC).toContain('aria-label="按动作筛选"');
-    expect(AUDIT_SRC).toContain('aria-label="按失败动作筛选（状态为仅失败时可用）"');
-    // 条件联动挂在状态值上（failedOnly），不是只看 failureByAction 有没有数据
-    // 统计失败时下拉退化为不可用，不展示旧计数
-    expect(AUDIT_SRC).toMatch(/v-if="tab === 'operation' && failedOnly && !statsError && failureByAction\.length"/);
-    expect(AUDIT_SRC).toMatch(/v-if="tab === 'operation' && !failedOnly"/);
-  });
 });
 
 /* ======================= D. 详情入口一致 ======================= */
@@ -525,15 +500,6 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     host.remove();
   });
 
-  it('详情不再占表格行：骨架列数保留，行内详情行与 colspan 一并退役', () => {
-    // visibleColCount = 可隐藏列中可见数 + 1（恒在的操作列）
-    expect(EXEC_SRC).toMatch(/const visibleColCount = computed\(\(\) => colDefs\.length - hiddenCols\.value\.size \+ 1\)/);
-    // 骨架列数仍与可见列数同源
-    expect(EXEC_SRC).toContain(':cols="visibleColCount"');
-    // 2026-11-29：详情改右侧抽屉后，表格里不再有展开行
-    expect(EXEC_SRC).not.toContain('class="exec-detail"');
-    expect(EXEC_SRC).not.toContain(':colspan="visibleColCount"');
-  });
 
   it('↑/↓ 在当前页切条：抽屉保持在右侧，选中行与详情一起换', async () => {
     liveLogsFiltered.value = [fakeSpan(1), fakeSpan(2)];

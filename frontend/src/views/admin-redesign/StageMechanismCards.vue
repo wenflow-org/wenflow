@@ -190,7 +190,7 @@ const countHint = computed(() => {
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
-  background: var(--mk-surface);
+  background: transparent;
 }
 /* 三张卡的语义色（2026-12-05 第四轮）：与总览/连线图同一套 3+1 色板——
    主 LLM = 主干蓝，代码硬闸 = 底座青绿，可选决策门 = 旁路紫。

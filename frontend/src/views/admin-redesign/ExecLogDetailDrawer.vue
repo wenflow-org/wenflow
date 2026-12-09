@@ -19,8 +19,11 @@
       <span>{{ fmtMs(log.durationMs) }}</span>
     </template>
 
-    <!-- 事实条：先回答「这是哪次调用」，再进页签读详情 -->
-    <dl class="exec-drawer__facts">
+    <!-- 事实条：先回答「这是哪次调用」，再进页签读详情。
+         2026-12-09 抽屉审计：改用共享 .mk-facts--wide（与审计抽屉同一份），
+         不再各写一套 repeat(auto-fit, minmax(Npx)) —— 两处 N 已经漂移过（128/120）。
+         语义结构保留 dl/dt/dd（事实条本就是定义列表），只借栅格。 -->
+    <dl class="mk-facts mk-facts--wide exec-drawer__facts">
       <div>
         <dt>模型</dt>
         <dd class="mono" :title="modelText">{{ modelText }}</dd>
@@ -190,21 +193,12 @@
       </section>
     </div>
 
-    <template #footer>
-      <button
-        v-if="log.traceId && tab !== 'timeline'"
-        type="button"
-        class="mk-btn mk-btn--ghost mk-btn--sm"
-        @click="tab = 'timeline'"
-      >{{ chainSpanCount > 1 ? `调用时间线（${chainSpanCount} span）` : '调用时间线' }}</button>
-      <button
-        v-if="log.traceId"
-        type="button"
-        class="mk-btn mk-btn--ghost mk-btn--sm"
-        @click="copy(log.traceId, 'footer', 'Trace ID')"
-      >{{ copiedKey === 'footer' ? '已复制追踪标识' : '复制追踪标识' }}</button>
-      <button type="button" class="mk-btn mk-btn--ghost mk-btn--sm" @click="emit('close')">关闭</button>
-    </template>
+    <!-- 底栏整条撤掉（2026-12-09 抽屉审计，用户「把所有的抽屉都查一下」）：
+         原先这里是「调用时间线 / 复制追踪标识 / 关闭」三枚——前两枚都是**重复入口**：
+         「调用时间线」就在上方 200px 的页签行里（点一下就过去）；Trace ID 旁边那枚
+         复制图标已经能复制。同一动作在抽屉里摆两处，读者要先判断「点了会不会不一样」。
+         收完之后只剩「关闭」，而页头 ✕ 做的是同一件事——一条只剩重复动作的底栏就是
+         空条，整块删掉（上一版注释写了「只留页头 ✕」却仍渲染这枚，是本轮的实现缺口）。 -->
   </AdminDetailDrawer>
 </template>
 
@@ -303,7 +297,11 @@ const showErrorLine = computed(() => !!errorText.value && !showErrorStack.value 
 const tabs = computed(() => [
   { key: 'io', label: '输入与输出' },
   { key: 'prompt', label: 'Prompt / 消息' },
-  { key: 'timeline', label: '调用时间线', count: chainSpanCount.value || props.detail?.attempts.length || undefined }
+  /* 角标只给「同 Trace 的 span 数」（2026-12-09 抽屉审计）：原先写
+     `chainSpanCount || attempts.length`，两个数口径完全不同（链路 span vs 本次重试次数），
+     同一个角标位会在加载前显示重试数、加载后跳成 span 数——读者会以为数字变了。
+     链路还没读到时不出角标，比出一个错的数字好。 */
+  { key: 'timeline', label: '调用时间线', count: chainSpanCount.value || undefined }
 ])
 
 function fmtMs(ms: number): string {
@@ -341,14 +339,12 @@ async function copy(value: string | null | undefined, key: string, label: string
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface-3);
 }
-.exec-drawer__facts {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 10px 14px;
-}
+/* 事实条：栅格与省略行为全部由 .mk-facts--wide 提供（2026-12-09 抽屉审计）。
+   本文件只保留 dl/dt/dd 的语义复位——共享原语是按 div>span+strong 写的，
+   这里用 dt/dd，需要把 dd 的默认左缩进清掉。 */
+.exec-drawer__facts { margin: 0; }
 .exec-drawer__facts div { display: grid; gap: 2px; min-width: 0; }
-.exec-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.exec-drawer__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
 .exec-drawer__facts dd {
   margin: 0;
   font-size: var(--mk-fs-body);

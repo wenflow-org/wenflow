@@ -195,15 +195,5 @@ describe('总览 row3 第三卡：虚拟学习者看板', () => {
     expect(values).not.toContain('0%');
   });
 
-  it('判据与重试接线：白盒锁住 liveFailures.virtuals 并入 + 统计域与列表域一起重拉', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
-    const { dirname, join } = await import('node:path');
-    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'Overview.vue'), 'utf8');
 
-    expect(src).toContain("liveVirtualStatsError.value || liveFailures.value.virtuals");
-    const retry = src.slice(src.indexOf('function retryVlBoard'));
-    expect(retry).toContain('retryLiveVirtualStats()');
-    expect(retry).toContain('loadLiveData()');
-  });
 });

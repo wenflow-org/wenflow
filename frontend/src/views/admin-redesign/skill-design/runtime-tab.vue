@@ -58,7 +58,7 @@ ${orderTitle}`">{{ baseModel }}</span>
           <!-- 参数读数：只列**有值**的项（思考模式、显式设过的强度、四项生成参数中填过的、
                设过的超时与重试）。没填的项不占位、也不写「平台默认」——那一列要回答
                「现在是什么」，不是「哪几项没配」。 -->
-          <div v-if="runtimeFacts.length" class="mk-facts sdp-facts">
+          <div v-if="runtimeFacts.length" class="mk-facts mk-facts--wide sdp-facts">
             <div v-for="f in runtimeFacts" :key="f.label">
               <span>{{ f.label }}</span>
               <strong>{{ f.value }}</strong>
@@ -419,11 +419,10 @@ const capTags = computed(() => {
   return [
     /* 2026-11-11（困惑测试 #69）：模型能力标签「思考」与下方事实格的「思考模式」同词不同义，
        能力侧写成「支持思考」，配置侧写成「思考模式」。
-       2026-12-05 走查：能力侧还要说清「强度可调」——模型下拉里那条「强度」标签就是同一件事，
-       两处口径不一读者会以为是两个能力。合并为「思考（可调强度）」。 */
-    cap?.thinking
-      ? ((cap.efforts?.length ?? 0) > 0 ? '思考（可调强度）' : '支持思考')
-      : '',
+       2026-12-05 曾在这枚标签里补「（可调强度）」对齐下拉里的强度标签；
+       2026-12-09 用户「可调强度那是通过 UI 实现的，加这种说明文字，没必要」——
+       强度能不能调由挡位选择器自己说明，标签只留能力名。 */
+    cap?.thinking ? '支持思考' : '',
     opt?.vision ? '视觉' : ''
   ].filter(Boolean)
 })
@@ -768,9 +767,10 @@ watch(() => props.skillId, () => {
 .sdp-caps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .sdp-cap { font-weight: 600; }
 .sdp-meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-/* 参数读数：共享事实格（.mk-facts）三列；项数不固定（只列有值的项），
-   列宽自适应到内容不挤——六项以上自然换成四列。 */
-.sdp-facts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 16px; }
+/* 参数读数：共享事实格三列；项数不固定（只列有值的项），列宽自适应到内容不挤——
+   六项以上自然换成四列。栅格策略改用 .mk-facts--wide（2026-12-09 抽屉审计），
+   本档只要把「一格多窄才换行」的阈值改小：这些格是「12 / 0.7 / 30 秒」这类短值。 */
+.sdp-facts { --mk-facts-min: 120px; gap: 12px 16px; }
 
 /* 控件同高 32px：这一屏的下拉（.mk-select__trigger）与按钮（.mk-btn）都是 32px，
    只有模型选择器还是 40px 的默认档，实测同一行三个高度（40 / 31 / 32）。

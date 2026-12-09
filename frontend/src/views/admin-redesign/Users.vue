@@ -22,6 +22,53 @@
       </span>
     </div>
 
+    <!-- KPI 带（2026-12-09 用户「用户账户上方加一个 KPI 面板，按 admin 标准设计」）：
+         与执行日志 / 审计日志 / 健康中心同构（AdminKpiStrip + MkKpi 四卡）。
+         四卡 = 四个可点即筛的档位，与卡头「视图」下拉同谓词、同分母（liveUsers 加载窗口，
+         上限 1000）；账号总数取后端 total，被窗口截断时数值行注记「已载 N」。
+         口径（含测试 / 审计账号，不含虚拟学习者）随「账号总数」卡 title 提供，不占屏。
+         「已删除」是独立后端分页数据源，切过去时这四张卡描述的仍是活跃账号，口径会串——
+         故该视图下整条 KPI 带不渲染，已删除读数只留在下拉选项里。 -->
+    <AdminKpiStrip v-if="isLive && !isDeletedView" label="用户账号概览" :busy="liveLoading && !users.length">
+      <MkKpi
+        label="账号总数"
+        :value="kpiDisplay(liveUsersTotal || users.length)"
+        :value-note="totalTruncatedNote"
+        :title="totalKpiTitle"
+        :clickable="isFiltered"
+        @click="clearFilters"
+      />
+      <MkKpi
+        clickable
+        label="管理员"
+        :value="kpiDisplay(adminCount)"
+        :title="adminKpiTitle"
+        :tone="loadFailed ? 'muted' : ''"
+        :class="{ 'ul-kpi--on': pill === 'admin' }"
+        :aria-pressed="pill === 'admin'"
+        @click="togglePill('admin')"
+      />
+      <MkKpi
+        clickable
+        label="近 7 天活跃"
+        :value="kpiDisplay(activeToday)"
+        :title="activeKpiTitle"
+        :tone="loadFailed ? 'muted' : ''"
+        :class="{ 'ul-kpi--on': pill === 'online' }"
+        :aria-pressed="pill === 'online'"
+        @click="togglePill('online')"
+      />
+      <MkKpi
+        clickable
+        label="从未登录"
+        :value="kpiDisplay(neverLoginCount)"
+        :title="neverKpiTitle"
+        :tone="loadFailed ? 'muted' : neverLoginCount ? 'warn' : ''"
+        :class="{ 'ul-kpi--on': pill === 'never' }"
+        :aria-pressed="pill === 'never'"
+        @click="togglePill('never')"
+      />
+    </AdminKpiStrip>
 
     <div class="mk-card mk-card--fill">
       <div class="mk-card__head">
@@ -43,7 +90,23 @@
             :active="pill !== 'all'"
           />
         </div>
-        <div class="mk-card__head-right">
+        <!-- 批量条（2026-12-09 多分辨率走查）：原先固定在视口底部悬浮，1024/1440/1920 实测
+             与分页器重叠 ~15000px²（分页按钮被压住）。与虚拟学习者页同款改为内联档——
+             勾选 ≥1 行时在卡头原筛选栏位置原地展开，不再和分页器抢同一条水平线。 -->
+        <div v-if="isLive && selected.length" class="mk-batchbar mk-batchbar--inline">
+          <!-- 审核 #13（2026-10-06）：手动跨页勾选时批量条如实标注未显示页行数，
+               否则「已选 304 人」在只看得见 15 行的屏上会被读成「全在眼前」
+               （2026-10-11 起表头全选只管当前页，跨页集合只能来自手动逐个勾） -->
+          <span class="mk-batchbar__count">已选 {{ selected.length }} 项<template v-if="selectedOffPage">（含未显示页 {{ selectedOffPage }} 行）</template></span>
+          <button type="button" class="mk-link mk-batchbar__cancel" @click="selected = []">取消选择</button>
+          <span class="mk-batchbar__sep" aria-hidden="true"></span>
+          <button type="button" class="mk-batchbar__btn" :disabled="batchBusy || !selected.length" @click="exportSelected">导出 CSV</button>
+          <span class="mk-batchbar__sep" aria-hidden="true"></span>
+          <button type="button" class="mk-batchbar__danger" :disabled="batchBusy || !selected.length" @click="batchDelete">
+            {{ batchBusy ? '删除中…' : '删除' }}
+          </button>
+        </div>
+        <div v-else class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
           <MkFilterSearch v-model="keyword" placeholder="搜索昵称 / 邮箱 / ID" />
           <!-- 2026-11-08 用户走查（图1「已选 0 人 空弹条 / 操作列空白」）：
@@ -56,14 +119,9 @@
             :default-hidden="['created']"
             v-model:hidden="hiddenCols"
           />
-          <!-- 2026-12-07：近 7 天活跃原先只在「视图」下拉的选项里（下拉收起时看不见），
-               而总览的活跃读数提示语要引用它。这里补一枚同谓词读数（recentLogin(lastLoginAt)），
-               数与其选项计数同源，不新增第二个分母。 -->
-          <span
-            v-if="isLive && pill !== 'deleted'"
-            class="mk-card__meta"
-            :title="`按最后登录时间：近 7 天登录过即计入（含管理员 / 测试账号）。总览「近 7 天活跃学习者」按当日发起教学会话的真实账号去重，两数统计方式不同`"
-          >近 7 天活跃 {{ activeToday }}</span>
+          <!-- 卡头不再留「近 7 天活跃 N」读数（2026-12-09）：该读数原先挂在这里，只因它藏在
+               「视图」下拉选项里、收起时看不见；现在页级 KPI 带给出同一谓词的常驻读数（且可点即筛），
+               同屏两处同一数字属重复入口，撤掉卡头这枚。 -->
         </div>
       </div>
 
@@ -72,7 +130,7 @@
         <span class="mk-alert__msg">用户列表刷新失败，以下为上次结果</span>
         <button type="button" class="mk-alert__btn" :disabled="liveLoading" @click="retryLoad">{{ liveLoading ? '重试中…' : '重试' }}</button>
       </div>
-      <MockSkeletonTable v-if="(liveLoading && !users.length) || (deletedLoading && !users.length)" :cols="7" />
+      <MockSkeletonTable v-if="(liveLoading && !users.length) || (deletedLoading && !users.length)" :cols="7" flat />
       <MkEmptyState
         v-else-if="isDeletedView && deletedFailed"
         min
@@ -241,26 +299,10 @@
         :total="isDeletedView ? deletedTotal : filtered.length"
         :showTotal="true"
         unit="个账号"
-        note="含测试/审计账号（行内标「测试」），不含虚拟学习者"
       />
     </div>
 
-    <!-- 底部命令栏（全局 mk-batchbar）：仅在「已选 ≥ 1」时挂出（2026-11-08 用户：
-           已选 0 时不得弹出空条）；取消选择即收起。出口统一为「取消选择」，不再有冗余的
-           「退出批量」双入口。 -->
-    <div v-if="isLive && selected.length" class="mk-batchbar">
-      <!-- 审核 #13（2026-10-06）：手动跨页勾选时批量条如实标注未显示页行数，
-           否则「已选 304 人」在只看得见 15 行的屏上会被读成「全在眼前」
-           （2026-10-11 起表头全选只管当前页，跨页集合只能来自手动逐个勾） -->
-      <span class="mk-batchbar__count">已选 {{ selected.length }} 项<template v-if="selectedOffPage">（含未显示页 {{ selectedOffPage }} 行）</template></span>
-      <button type="button" class="mk-link mk-batchbar__cancel" @click="selected = []">取消选择</button>
-      <span class="mk-batchbar__sep" aria-hidden="true"></span>
-      <button type="button" class="mk-batchbar__btn" :disabled="batchBusy || !selected.length" @click="exportSelected">导出 CSV</button>
-      <span class="mk-batchbar__sep" aria-hidden="true"></span>
-      <button type="button" class="mk-batchbar__danger" :disabled="batchBusy || !selected.length" @click="batchDelete">
-        {{ batchBusy ? '删除中…' : '删除' }}
-      </button>
-    </div>
+    <!-- 底部命令栏已上移到卡头内联档（2026-12-09 多分辨率走查），此处不再渲染 -->
 
     <UserFormDialog v-model:open="dialogOpen" :user="dialogUser" @saved="onSaved" />
   </div>
@@ -273,6 +315,8 @@ import { liveUsers, liveDeleteUser, liveUsersTotal, refreshLiveUsers, timeAgo, e
 import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import MockSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
+import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
+import MkKpi from '@/components/mk/MkKpi.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import { useTableSort } from './useTableSort'
@@ -755,6 +799,50 @@ async function restoreUserRow(u: UserRow) {
 
 const adminCount = computed(() => users.value.filter((u) => u.admin).length)
 const activeToday = computed(() => users.value.filter((u) => u.online).length)
+/** 「从未登录」：active 域里 lastLoginAt 为空的账号（与下拉选项同一谓词；已删除视图另算，不进本带） */
+const neverLoginCount = computed(() => liveUsers.value.filter((u) => !u.lastLoginAt).length)
+
+/* ---- 页级 KPI 带（2026-12-09）----
+   形制与执行日志 / 审计日志同构（AdminKpiStrip + 四张 MkKpi），语言与本组其他页一致：
+   读数只放标签 + 数字，口径说明挂 title（2026-11-01 全站判例：卡内不许有解释文字）。 */
+/** 读数格式化：千分位；NaN / 空值显「—」（加载失败与「真的 0」必须分得开） */
+function kpiNum(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(Number(n))) return '—'
+  return Number(n).toLocaleString('zh-CN')
+}
+/** 卡面读数：加载失败 / 首载未完成显「—」而不是 0（学习状态页同一判例：
+    不让「没人」与「没读到」同版面）。已有的旧值在刷新失败时保留（行内告警另外提示是旧结果）。 */
+function kpiDisplay(n: number | null | undefined): string {
+  if (loadFailed.value || (liveLoading.value && !liveUsers.value.length)) return '—'
+  return kpiNum(n)
+}
+/** 账号总数被「全量加载上限」截断时的数值行注记（未截断时不给注记：多数页面没有副行） */
+const totalTruncatedNote = computed(() =>
+  liveUsersTotal.value > liveUsers.value.length ? `已载 ${liveUsers.value.length.toLocaleString('zh-CN')}` : ''
+)
+const totalKpiTitle = computed(() => {
+  const total = liveUsersTotal.value || users.value.length
+  const shown = liveUsers.value.length
+  const scope = '含测试 / 审计账号（行内标「测试」），不含虚拟学习者。平台总览的「总用户」只算真实账号'
+  return total > shown
+    ? `全部非虚拟账号 ${total} 个，已载 ${shown} 个（达全量加载上限，读数与下拉计数都基于已载窗口）。${scope}`
+    : `全部非虚拟账号 ${total} 个。${scope}`
+})
+const adminKpiTitle = computed(
+  () => `角色为管理员的账号 ${adminCount.value} 个（含测试 / 审计管理员）`
+)
+/** 近 7 天活跃：与下拉选项、学习者详情「活跃」同谓词（按最后登录时间，近 7 天登录过即计入，含管理员 / 测试账号）。
+ *  与平台总览「近 7 天活跃学习者」不是同一个数：那边按当日发起教学会话的真实账号去重。 */
+const activeKpiTitle = computed(
+  () => `按最后登录时间，近 7 天登录过即计入，共 ${activeToday.value} 个（含管理员 / 测试账号）。平台总览的「近 7 天活跃学习者」按当日发起教学会话的真实账号去重，两数统计方式不同`
+)
+const neverKpiTitle = computed(
+  () => `从未登录过的账号 ${neverLoginCount.value} 个（注册后一直没有登录，多为批量导入或测试残留）`
+)
+/** KPI 卡 = 筛选入口（与学习状态 / 教学会话 / 技能同一判例）：点开该档，再点同一张卡取消 */
+function togglePill(id: string) {
+  pill.value = pill.value === id ? 'all' : id
+}
 
 /* 客户端排序：数据全量在客户端（live 全量拉取）→ 排序诚实。
    默认保持服务端顺序（注册时间倒序）；点表头切换，状态 localStorage 记忆。 */
@@ -847,9 +935,11 @@ function clearFilters() {
 @media (max-width: 900px) {
   .u-embedded { flex: none; height: auto; overflow: visible; }
 }
+/* 可点 KPI 的选中态（2026-12-09）：只改描边，不做位移——与 .lc-kpi--on / .ts-kpi--on /
+   .al-kpi--on / .gc-kpi--on 同一判例（全站可点即筛的卡共用一个激活语言） */
+.ul-kpi--on { border-color: var(--mk-blue); }
 /* 路径/课堂数字列（原型列语言：mono 文本） */
-.ul-ps { font-variant-numeric: tabular-nums; }
-.ul-ps b { font-weight: 600; }
+.ul-ps { font-variant-numeric: tabular-nums; }.ul-ps b { font-weight: 600; }
 .ul-ps i { font-style: normal; color: var(--mk-faint); margin: 0 2px; }
 /* 量词（2026-11-11 困惑测试 #14）：比数字小一档，跟在读数后就地可读 */
 .ul-ps .ul-ps__unit { font-size: var(--mk-fs-micro); margin: 0 1px; }

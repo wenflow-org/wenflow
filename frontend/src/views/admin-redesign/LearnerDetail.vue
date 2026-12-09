@@ -630,8 +630,14 @@
                   <li v-for="(t, i) in g.items.slice(0, NARRATIVE_LIST_PREVIEW)" :key="i">{{ t }}</li>
                 </ol>
                 <details v-if="g.items.length > NARRATIVE_LIST_PREVIEW" class="ld-insights__more">
-                  <summary>展开其余 {{ g.items.length - NARRATIVE_LIST_PREVIEW }} 条</summary>
-                  <ol class="ld-insights__list">
+                  <!-- 2026-12-09 走查：summary 原先恒读「展开其余 N 条」，点开也不变，
+                       加上展开段另起一个 <ol> 又从 1 编号，读起来像「点了没反应 / 同样四条又来一遍」。
+                       现在 summary 随开合切换文案，展开段接续前 3 条的序号。 -->
+                  <summary>
+                    <span class="ld-more-closed">展开其余 {{ g.items.length - NARRATIVE_LIST_PREVIEW }} 条</span>
+                    <span class="ld-more-open">收起</span>
+                  </summary>
+                  <ol class="ld-insights__list" :start="NARRATIVE_LIST_PREVIEW + 1">
                     <li v-for="(t, i) in g.items.slice(NARRATIVE_LIST_PREVIEW)" :key="`m${i}`">{{ t }}</li>
                   </ol>
                 </details>
@@ -723,16 +729,18 @@
             >{{ conceptRowsExpanded ? '收起' : `展开全部 ${conceptEvidenceRows.length} 个概念` }}</button>
           </div>
 
-          <!-- 单列 Tab（2026-12-03）：三列窄栏平铺 → 一次只看一组，默认按排查优先级落位。 -->
+          <!-- 单列 Tab（2026-12-03）：三列窄栏平铺 → 一次只看一组，默认按排查优先级落位。
+               2026-12-09 降噪：本页签只管卡内这一组（概念表下方的基础/困惑清单），
+               原 .mk-seg 灰底胶囊槽在白卡里叠出第三层（灰页 → 白卡 → 灰子块）。
+               改为贴卡的下划线页签：一条 1px 底线即本分区唯一分隔线，选中项 2px 下划线。 -->
           <div v-if="foundations.reusable.length || foundations.blocked.length || recurringConfusions.length" class="ld-sig-block">
-            <div class="mk-seg ld-sig-tabs" role="tablist" aria-label="教学基础与反复出现" @keydown="onSigTabKeydown">
+            <div class="ld-sig-tabs" role="tablist" aria-label="教学基础与反复出现" @keydown="onSigTabKeydown">
               <button
                 v-for="t in sigTabItems"
                 :key="t.key"
                 type="button"
                 role="tab"
-                class="mk-seg__item"
-                :class="{ 'mk-seg__item--active': activeSigTab === t.key }"
+                class="ld-sig-tab"
                 :aria-selected="activeSigTab === t.key"
                 :tabindex="activeSigTab === t.key ? 0 : -1"
                 @click="selectSigTab(t.key)"
@@ -862,9 +870,14 @@
                       {{ b.n }}<em v-if="b.n > 0 && b.n < 3">低样本</em>
                     </span>
                   </div>
-                  <p class="ld-cal__note">
-                    仅统计已结课样本（n={{ predictionCalib?.stats.total ?? 0 }}，不含待观察）。灰带为期望卡壳区间。
-                    偏差 ±5pp 内按中性，样本 &lt; 3 不判色。
+                  <!-- 2026-12-09 文案降噪：原四句把绘图规则（灰带 = 期望卡壳区间、±5pp 按中性、
+                       n<3 不判色）整套摆在卡底。上屏只留「这批数从哪来、排除了谁」这一句事实；
+                       其余规则进 title（颜色与「低样本」字样本身已自证）。 -->
+                  <p
+                    class="ld-cal__note"
+                    title="灰带为期望卡壳区间。偏差 ±5pp 内按中性，样本少于 3 不判色"
+                  >
+                    仅统计已结课样本（n={{ predictionCalib?.stats.total ?? 0 }}，不含待观察）
                   </p>
                 </section>
                 <section class="ld-cal__panel" aria-label="最近预测与实际对照">
@@ -975,7 +988,7 @@
                 <span
                   class="ld-calib__head ld-ev-listhead"
                   :title="EVIDENCE_LIST_TITLE"
-                >事件时间线 · 最近 {{ evidenceFiltered.length }} 条<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线" /></span>
+                >事件时间线<MkHint :text="EVIDENCE_LIST_TITLE" label="事件时间线" /></span>
                 <div class="ld-evidence">
                 <div
                   v-for="(e, i) in evidenceFiltered"
@@ -5157,6 +5170,8 @@ const snapshotHint = computed(() => {
 /* 4 列等宽：单卡不再被 auto-fit 挤到 6 列（220px 下限 × 26 条 → 单卡过窄、标题折行）。
    默认只渲染前 4 张（PATH_CARD_ROW_LIMIT），正好一行；更多路径由卡头「展开全部」控制。 */
 .ld-pathcards__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+/* 2026-12-09 材质收口：卡内路径卡原为灰底 + 圆角的子块（白卡里的第三层材质），
+   改为白底 1px 细线框；hover 仍是唯一的即时底纹。 */
 .ld-pathcard {
   display: grid;
   gap: 6px;
@@ -5165,9 +5180,8 @@ const snapshotHint = computed(() => {
   text-align: left;
   font: inherit;
   color: var(--mk-ink);
-  background: var(--mk-surface-2);
+  background: transparent;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
   cursor: pointer;
 }
 .ld-pathcard:hover { background: var(--mk-hover-surface); }
@@ -5344,11 +5358,14 @@ const snapshotHint = computed(() => {
    ③ 状态列一列实心彩胶囊，色块面积压过读数本身。
    改后：知识点列留上限、读数右对齐等宽；掌握度只保一根 56px 单色微条当强弱锚点，
    记忆强度纯数字；状态退回圆点 + 文字。 */
-.ld-memtable { table-layout: fixed; width: 100%; max-width: 920px; }
+.ld-memtable { table-layout: fixed; width: 100%; }
 /* 概念列设一个实在的上限：table-layout:fixed 下 auto 会把剩余宽度全给这一列，
    1536 视口实测裂出 722px 而文字只有 117px——用户走查的「纯黑空洞」正是它。
    收窄到 300px（中文概念名 10-14 字，13px 下约 130-190px）后，
-   多余宽度落在表格右侧，而不再夹在概念与读数之间；超长名省略，悬停 title 看全名。 */
+   多余宽度落在表格右侧，而不再夹在概念与读数之间；超长名省略，悬停 title 看全名。
+   2026-12-09 宽屏复核：表格原先封顶 920px，而卡片有 1556px——右侧 636px 死白，
+   与下方「课内温故计划」（1120px）右缘也对不齐，整页像都缩在左上角。
+   现撤掉上限、铺满卡宽：列宽仍按契约（各列固定），余量按比例摊到各列。 */
 .ld-memtable__col-concept { width: 300px; }
 .ld-memtable__col-meter { width: 132px; }
 .ld-memtable__col-num { width: 76px; }
@@ -5418,17 +5435,21 @@ const snapshotHint = computed(() => {
 
 /* 学习状态汇总（2026-11-30 左分右总）：2×2 指标格。
    原「label / track / val」三列条形已撤——LSB 是差值，负数画成正向条会读反；
-   改为大数值 + 档位标签，四格同尺、同屏可扫读。 */
-.ld-lsm { padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+   改为大数值 + 档位标签，四格同尺、同屏可扫读。
+   2026-12-09 材质收口：四格原为灰底 + 圆角 + 四边框的子块（白卡里的第三层材质）。
+   改为矩阵内部 1px 分隔线：gap 归零、只画 border-top / border-left，首行去上边、
+   首列去左边，相邻单元不会叠成 2px；单元自身无底色、无圆角、无外框。 */
+.ld-lsm { padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
 .ld-lsm__cell {
   display: grid;
   gap: 6px;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  border-top: 1px solid var(--mk-line);
+  border-left: 1px solid var(--mk-line);
 }
+.ld-lsm__cell:nth-child(-n + 2) { border-top: 0; }
+.ld-lsm__cell:nth-child(odd) { border-left: 0; }
 .ld-lsm__cell-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .ld-lsm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-lsm__band { flex: none; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint); }
@@ -5637,6 +5658,10 @@ const snapshotHint = computed(() => {
 }
 .ld-insights__more > summary::-webkit-details-marker { display: none; }
 .ld-insights__more[open] > summary { margin-bottom: 4px; }
+/* 开合两态文案：默认只露「展开其余 N 条」，展开后换成「收起」 */
+.ld-insights__more .ld-more-open { display: none; }
+.ld-insights__more[open] .ld-more-closed { display: none; }
+.ld-insights__more[open] .ld-more-open { display: inline; }
 
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
@@ -5686,9 +5711,39 @@ const snapshotHint = computed(() => {
    现在与信号徽章同语言——圆点 + 文字，色只落在 6px 点上。 */
 .ld-cstatus.is-fragile { background: none; color: var(--mk-amber); padding: 0; gap: 5px; }
 .ld-cstatus.is-fragile::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-/* 单列诊断 Tab：一次只展开一组，默认前 5 条；展开后组内限高内滚。 */
-.ld-sig-block { display: grid; gap: 8px; border-top: 1px solid var(--mk-line); padding-top: 12px; }
-.ld-sig-tabs { justify-self: start; }
+/* 单列诊断 Tab：一次只展开一组，默认前 5 条；展开后组内限高内滚。
+   2026-12-09 降噪：这三组只在「概念信号与背景」卡内（概念表下方），原 .mk-seg 的
+   灰底胶囊槽在白卡里叠出「灰页 → 白卡 → 灰子块」第三层。改下划线式页签：
+   一条 1px 底线即本分区唯一分隔线（与卡头同一档发丝线），选中项 2px 下划线，
+   不再有外框、圆角块或第二层灰底。 */
+.ld-sig-block { display: grid; gap: 10px; }
+.ld-sig-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 18px;
+  border-bottom: 1px solid var(--mk-line);
+}
+.ld-sig-tab {
+  border: 0;
+  background: transparent;
+  margin-bottom: -1px;
+  padding: 6px 0 7px;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.ld-sig-tab:hover { color: var(--mk-ink); }
+.ld-sig-tab[aria-selected='true'] {
+  color: var(--mk-blue-text);
+  border-bottom-color: var(--mk-blue);
+}
+.ld-sig-tab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
 .ld-sig-list { max-height: none; overflow: visible; padding-right: 6px; }
 .ld-sig-list--expanded { max-height: 300px; overflow-y: auto; }
 .ld-sig-list__more { justify-self: start; font-size: var(--mk-fs-micro); }

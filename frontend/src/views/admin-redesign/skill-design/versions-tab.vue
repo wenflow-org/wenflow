@@ -453,9 +453,10 @@ watch(() => props.skillId, () => {
 .sdp-vers__body { display: grid; gap: 12px; align-content: start; padding: 12px 16px; }
 .sdp-versions-msg { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .sdp-versions-msg.is-err { color: var(--mk-red); }
+/* 表格不再自带边框（2026-12-09 用户「框框有点多」）：外层卡已经有 1px 描边，
+   表头自带底色与底线、行间有分隔线——再套一层圆角框就是卡中卡。
+   只留横向滚动。 */
 .sdp-table-wrap {
-  border: 1px solid var(--mk-line);
-  border-radius: 12px;
   overflow-x: auto;
   background: var(--mk-surface);
 }
@@ -480,8 +481,5 @@ watch(() => props.skillId, () => {
 @media (min-width: 3600px) {
   .sdp-versions-msg { font-size: var(--mk-fs-body); }
 }
-
-/* 暗色模式 */
-[data-theme='dark'] .sdp-table-wrap { background: var(--wf-bg-subtle); }
 
 </style>

@@ -51,6 +51,48 @@ export interface LayeredPoint {
 
 const DEFAULT_INSETS = { left: 88, right: 96, top: 40, bottom: 56 }
 
+export interface LayeredViewInsets {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * 分层布局的取景盒（等比 contain）。
+ *
+ * ECharts 的 View 坐标系把「节点坐标包围盒」按 x / y **各自独立**铺满取景盒
+ * （boundingRectCalculateTransform），只要盒的宽高比 ≠ 数据包围盒的宽高比，
+ * 整张图就会被非等比拉伸：层距失真、节点符号被压成椭圆（graph 的符号缩放补偿
+ * 只除以 scaleX，见 echarts/coord/View.js calcCompensationScaleToPreserveNodeSize）。
+ *
+ * 此前是两轴各自 `min(avail, natural)`：4K + 系统缩放时画布又宽又矮，宽度装不下
+ * 而高度够用时只缩小 x，比例立刻被打破——2026-12-08 实拍 23 节点图节点全部横向拉扁。
+ *
+ * 这里只算**一个**缩放系数：装得下就保持自然间距（上限 1），装不下就等比缩小；
+ * 再把取景盒居中放进可用区。这样 viewW / viewH === dataW / dataH，ECharts 的
+ * 两轴缩放恒等。单层 / 单行时数据跨度为 0（ECharts 会把该轴扩成 2），同口径处理。
+ */
+export function fitLayeredView(
+  span: { width: number; height: number },
+  avail: { width: number; height: number },
+  base: LayeredViewInsets
+): LayeredViewInsets {
+  const dataW = span.width > 0 ? span.width : 2
+  const dataH = span.height > 0 ? span.height : 2
+  const roomW = Math.max(0, avail.width)
+  const roomH = Math.max(0, avail.height)
+  const scale = Math.min(1, roomW / dataW, roomH / dataH)
+  const extraX = Math.max(0, roomW - dataW * scale) / 2
+  const extraY = Math.max(0, roomH - dataH * scale) / 2
+  return {
+    left: base.left + extraX,
+    top: base.top + extraY,
+    right: base.right + extraX,
+    bottom: base.bottom + extraY
+  }
+}
+
 /** 分层：Kahn 拓扑 + 断环（纯环里的节点按索引取一个当层 0，再向邻居传播） */
 function assignLayers(
   order: string[],

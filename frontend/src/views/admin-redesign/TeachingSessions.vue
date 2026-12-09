@@ -23,7 +23,7 @@
       v-if="!embedded && rows.length"
       class="mk-kpi-grid"
       aria-label="教学会话运维关注量"
-      :title="onlyAdvisory ? '当前 KPI 与列表只统计「有建议」的会话。点「有建议」卡取消筛选，回到全部。' : undefined"
+      :title="onlyAdvisory ? '当前只统计「有建议」的会话' : undefined"
     >
       <MkKpi
         clickable
@@ -159,7 +159,7 @@
         <button type="button" class="mk-alert__btn" :disabled="refreshing" @click="refreshNow">{{ refreshing ? '重试中…' : '重试' }}</button>
       </div>
 
-      <MockSkeletonTable v-if="refreshing && !rows.length && !loadFailed" :cols="tsVisibleColCount" />
+      <MockSkeletonTable v-if="refreshing && !rows.length && !loadFailed" :cols="tsVisibleColCount" flat />
       <!-- 0 行不渲染滚动容器（2026-10-24 全站空态收齐）：它带 flex:1 会吃满卡高，把空态顶到卡底
            （实测文案上方 603px 空白）；空态改挂卡级 + min，吃掉卡内剩余高度并居中 -->
       <div v-else-if="filtered.length" class="mk-table-scroll ts-table-scroll">
@@ -208,7 +208,7 @@
               ><button type="button" class="mk-th__btn" @click.stop="toggleTsSort('interact')">时长<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th v-if="!tsHiddenCols.has('messages')" scope="col" class="ts-c-msg">学习者发言</th>
               <th v-if="!tsHiddenCols.has('knowledge')" scope="col" class="ts-c-kp">知识点</th>
-              <th v-if="!tsHiddenCols.has('output')" scope="col" class="ts-c-out">课后总结</th>
+              <th v-if="!tsHiddenCols.has('output')" scope="col" class="ts-c-out">总结 · 建议</th>
               <th v-if="!tsHiddenCols.has('attention')" scope="col" class="ts-c-att">关注</th>
               <th
                 v-if="!isTableCompact && !tsHiddenCols.has('start')"
@@ -297,33 +297,16 @@
                 </div>
               </td>
               <td v-if="!tsHiddenCols.has('output')">
-                <!-- 2026-10-27 用户「还是太多数据了」：总结格只留结论词。
-                     降级总结与「待确认调整」不再各占一枚行内标记，全部并入 title：
-                     运营视角的处置状态 + 触发原因 + 影响范围仍可在悬停时读到（statusText.advisoryOps*）。 -->
+                <!-- 2026-12-08 降噪（A+）：这一列只放「例外」，不再复读正常态。
+                     · 正常完课/未到生成时机 → 空白。状态列已有「已完成」，
+                       「有总结」在这屏是零增量信息（总结档位仍可从 KPI 与筛选查）。
+                     · 缺总结 → 保留琥珀徽章，它是运营唯一要处置的总结异常。
+                     · 异常 → 不再出现：状态列的红胶囊已是同一事实，相邻两列复读。
+                     · 有建议 → 保留，它是 KPI「有建议」唯一的逐行落点。 -->
                 <div class="ts-out" :title="wrapupCellTitle(r)">
-                  <!-- 2026-10-27 用户「总结那边还有四类，简化一下」：行内只留两档——
-                       有总结（文字）/ 缺总结（徽章，含降级总结，与 KPI、筛选同一口径）；
-                       未生成是过程态，按空值占位；降级与建议细节留在 title。 -->
-                  <!-- 2026-12-04 视觉降噪：正向结论不再发绿胶囊——已完成行已有「已完成」状态胶囊，
-                       再叠一颗绿「有总结」是同一屏第二个正向色块。改为弱化文字，只有缺总结才用琥珀徽章发声。 -->
-                  <span v-if="wrapupTier(r) === 'complete'" class="ts-out__ok">有总结</span>
-                  <span v-else-if="wrapupTier(r) === 'missing'" class="mk-badge mk-badge--warn">缺总结</span>
-                  <span v-else class="mk-na">—</span>
-                  <!-- 2026-11-09 用户走查（图 3）：顶部「异常 2 / 有建议 14」在列里找不到落点——
-                       这两条信号就地透出（徽章，不再只住在 title 里），KPI 数字因此可以逐行对上。
-                       2026-12-05 降噪：异常不再重复出标。它已经由「状态」列的红胶囊
-                       （失败 / 超时 / 收尾失败）在同一行表达，再在总结格叠一枚红标，
-                       等于同一事实相邻两列复读，且把总结格挤成「缺总结 + 异常」两个色块。
-                       有建议保留——它只有这一处落点。 -->
-                  <span
-                    v-if="ABNORMAL_STATUSES.has(r.status)"
-                    class="ts-out__abn"
-                    title="失败 / 收尾失败 / 超时：与顶部「异常」卡是同一批课（状态列已标红）"
-                  >异常</span>
-                  <!-- 建议信号（2026-11-09 用户走查图 3）：顶部「有建议 14」原先在列里没有落点，
-                       只有 title 里半句话。这里按处置态出徽章：仍需人看 = 「有建议」（按优先级着色），
-                       学员已选择保持原计划 = 「已保持计划」（灰）。两态同属 KPI 的「有建议」计数，
-                       逐行徽章数因此能对上顶部读数；处置细节（原因/范围/建议动作）仍在 title。 -->
+                  <span v-if="wrapupTier(r) === 'missing'" class="mk-badge mk-badge--warn">缺总结</span>
+                  <!-- 建议信号按处置态出徽章：仍需人看 = 「有建议」，学员已保持原计划 = 「已保持计划」。
+                       只有高优先级上色，中/低走中性描边——否则一列暖色胶囊会压过左侧状态与右侧关注度。 -->
                   <span
                     v-if="r.hasAdvisory"
                     class="mk-badge mk-badge--sm"
@@ -388,7 +371,7 @@
         v-else-if="!loadFailed || isFiltered"
         min
         :title="isFiltered ? '当前筛选无课堂' : '暂无教学会话'"
-        :description="isFiltered ? '当前筛选条件下没有课堂，可清除筛选查看全部。' : '教学会话由学习者在端内发起；可从目标对话或学习者查看学习进程。'"
+        :description="isFiltered ? '' : '教学会话由学习者在端内发起'"
         :action-text="isFiltered ? '清除筛选' : '查看学习者'"
         @action="isFiltered ? clearFilters() : goLearners()"
       />
@@ -784,7 +767,7 @@ const tsColDefs = [
   { key: 'duration', label: '时长' },
   { key: 'messages', label: '学习者发言' },
   { key: 'knowledge', label: '知识点' },
-  { key: 'output', label: '课后总结' },
+  { key: 'output', label: '总结 · 建议' },
   { key: 'attention', label: '关注' },
   { key: 'start', label: '开始时间' },
 ] as const
@@ -886,7 +869,7 @@ const wrapSelectOptions = computed(() => {
     {
       value: 'degraded',
       label: '降级总结',
-      hint: '保底生成，内容不完整',
+      hint: '内容不完整',
       count: count(counts.degraded),
       tone: 'warn' as const,
       dividerBefore: true,
@@ -901,7 +884,6 @@ const wrapSelectOptions = computed(() => {
     {
       value: 'missing',
       label: '缺总结',
-      hint: '会话结束但未产出总结',
       count: count(counts.missing),
       tone: 'bad' as const,
     },
@@ -1086,12 +1068,26 @@ const wrapupMissingTitle = (r: Row): string =>
 /** ⋯ 菜单里「查看课后总结」为何不可点：与总结格同一套三档口径 */
 const wrapupMenuDisabledTitle = (r: Row): string =>
   wrapupTier(r) === 'missing' ? `${wrapupMissingTitle(r)}，没有可查看的课后总结` : '会话尚未结束，课后总结尚未生成'
-/* 总结格悬停：结论 + 降级/未生成说明 + 建议处置，行内只显示结论词。 */
+/* 总结格悬停：总结首句 + 档位说明 + 建议处置。行内只放例外（缺总结 / 有建议），
+   正常完课不再出声；「这节课学了什么」的入口退到悬停与 ⋯ 菜单（2026-12-08 A+ 降噪）。 */
 const wrapupCellTitle = (r: Row): string => {
   const tier = wrapupTier(r)
   const base =
     tier === 'complete' ? '有总结' : tier === 'missing' ? wrapupMissingTitle(r) : '未生成：会话尚未结束，总结尚未到生成时机'
-  return r.hasAdvisory ? `${base} · ${advisoryOpsTitle(r.advisory)}` : base
+  const parts = [base]
+  const lead = wrapupLead(r)
+  if (lead) parts.push(lead)
+  if (r.hasAdvisory) parts.push(advisoryOpsTitle(r.advisory))
+  return parts.join(' · ')
+}
+/** 总结首句（只进悬停）：topicSummary 是写给学习者的 ≤2 句长文，抽第一句并夹到 60 字，
+ *  避免悬停一屏。降级总结是固定兜底模板（「本次会话未正常结束…」），不当作内容预览。 */
+function wrapupLead(r: Row): string {
+  if (r.wrapupDegraded) return ''
+  const text = String(r.wrapup?.topicSummary || '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  const first = text.split(/(?<=[。！？!?])/)[0] || text
+  return first.length > 60 ? `${first.slice(0, 60)}…` : first
 }
 const isMissingWrapup = (r: Row) => wrapupTier(r) === 'missing'
 
@@ -1305,8 +1301,9 @@ defineExpose({ refreshNow })
 .ts-c-kp { width: 62px; }
 /* 课型去徽章后是纯文本（最长「复习课」3 字），宽度从 88 收到 72，让给时长列。 */
 .ts-c-mode { width: 72px; }
-/* 2026-11-09 走查（图 3）：课后总结列除「有总结/缺总结」外就地透出「异常」「有建议」两枚信号徽章，
-   三枚并排 150px 会换行成三行；放到 190px，两行内收敛（徽章 flex-wrap 仍在）。 */
+/* 2026-12-08 降噪（A+）：列内只留例外——缺总结琥珀徽章 + 建议处置徽章。
+   最宽组合「缺总结 + 已保持计划」约 140px，190px 单元格（内容区 158px）单行放得下，
+   不会把这一格折成两层、破坏纵向扫描线。 */
 .ts-c-out { width: 190px; }
 .ts-c-att { width: 50px; }
 /* 开始时间列（2026-12-05 走查修复二次）：relTime 超过 30 天退回绝对时间
@@ -1362,12 +1359,9 @@ defineExpose({ refreshNow })
 .ts-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }.ts-status .ts-status__main { min-width: 64px; justify-content: center; }/* 可点异常徽章已迁工具条右组「异常」chip（2026-10-04 分布卡退役后两度搬家，ts-badge-toggle 随撤） */
 /* 课型去胶囊（2026-10-27）：分类值直接用正文文本，不为「正课」这类常态值着色；默认收起，列菜单可开。 */
 .ts-mode { white-space: nowrap; }
-/* 产物格：有总结弱化文字、缺总结琥珀徽章；建议处置并入 title，不再占行内位置。 */
-.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.ts-out__ok { color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }
-/* 「异常」在总结格只作弱化标注（2026-12-05）：状态列已用红胶囊标出同一事实，
-   这里再叠一枚红徽章只是把单元格挤成两个色块。保留文字落点（KPI 能逐行对上），不发色。 */
-.ts-out__abn { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); white-space: nowrap; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
+/* 产物格：只渲染例外（缺总结 / 有建议），正常完课留空——避免一列都是低价值正向词。
+   2026-12-08 A+：删掉常驻的「有总结」弱化文字与重复的「异常」弱化文字（状态列已表达）。 */
+.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
 .ts-error { margin: 0 16px 10px; }
 .ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
    4K：抽屉加宽 + 字号跟随壳层放大（置于基础样式之后确保覆盖） */

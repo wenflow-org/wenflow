@@ -1,11 +1,11 @@
 <template>
   <div :class="embedded ? 'mk-page--fill oa-embedded' : 'mk-page'">
+    <!-- 2026-12-09 文案降噪：状态条原在域标题后再报一遍「成就定义 N / 解锁 M」，
+         与工具栏右侧的「N 个成就 · M 次解锁」同屏两处同数（独立页时还有分页器「共 N 条」）。
+         读数只留工具栏一处，状态条退回到只有域标题与状态点。 -->
     <div v-if="!embedded" class="mk-status mk-status--ok">
       <span class="mk-status__dot"></span>
       <strong class="mk-status__title">成就管理</strong>
-      <span class="mk-status__sep"></span>
-      <span class="mk-status__meta">成就定义 {{ defs.length }}</span>
-      <span class="mk-status__meta">解锁 {{ totalUnlocked }}</span>
     </div>
 
     <!-- 子视图切换 + 工具栏（2026-12-04 用户走查）：不再用第二条蓝下划线与宿主页签叠罗汉，
@@ -41,7 +41,7 @@
          但 /admin/achievements/definitions 只回 unlockCount（默认口径，已排除虚拟学习者），
          缺「总学习者」分母——按无数据不硬造，右侧改显真实奖励 +XP；「手动发放」能力保留。 -->
     <div v-if="achTab === 'defs'" id="oa-panel-defs" role="tabpanel" aria-labelledby="oa-tab-defs" class="mk-card">
-      <MockSkeletonTable v-if="defsLoading && !defs.length" :cols="6" />
+      <MockSkeletonTable v-if="defsLoading && !defs.length" :cols="6" flat />
       <div v-else-if="defs.length" class="oa-defs">
         <!-- 成就定义 = 配置表，不是 C 端徽章墙：单行表格、类别归组排序、中性标签，
              手动发放收进行尾 ⋯，低频动作不再铺满首屏。 -->
@@ -49,7 +49,6 @@
           v-if="!filteredDefs.length"
           min
           title="该类别下暂无成就"
-          description="当前类别没有配置成就定义，可切回全部类别查看。"
           action-text="查看全部类别"
           @action="defType = 'all'"
         />
@@ -114,7 +113,6 @@
       <MkEmptyState
         v-else
         title="暂无成就定义"
-        description="还没有配置任何成就。"
         action-text="刷新"
         @action="loadDefs"
       />
@@ -122,7 +120,7 @@
 
     <!-- 解锁记录 -->
     <div v-else id="oa-panel-records" role="tabpanel" aria-labelledby="oa-tab-records" class="mk-card mk-card--fill">
-      <MockSkeletonTable v-if="recordsLoading && !records.length" :cols="6" />
+      <MockSkeletonTable v-if="recordsLoading && !records.length" :cols="6" flat />
       <!-- 失败优先于旧数据：刷新失败时不能继续把上一页的行当成本次结果 -->
       <MkEmptyState
         v-else-if="recordsFailed"
@@ -203,9 +201,6 @@
       <MkEmptyState
         v-else
         :title="isRecordsFiltered ? '没有符合筛选条件的解锁记录' : '还没有解锁记录'"
-        :description="isRecordsFiltered
-          ? '当前搜索/筛选条件下无匹配记录，可清除筛选查看全部。'
-          : '还没有学习者解锁成就。达成条件后系统会自动发放，也可以在「成就定义」里手动发放。'"
         min
         :action-text="isRecordsFiltered ? '清除筛选' : ''"
         @action="clearRecordsFilters"
@@ -245,7 +240,7 @@
                 </div>
                 <!-- XP 标签与成就定义卡的 .oa-xp 同款（2026-11-02 评审：同一枚奖励标签
                      在定义页是蓝、在发放弹窗是绿） -->
-                <span class="oa-xp" :title="`解锁可得 ${grantTarget?.xpReward} XP`">+{{ grantTarget?.xpReward }} XP</span>
+                <span class="oa-xp" :title="`奖励经验值 ${grantTarget?.xpReward} XP`">+{{ grantTarget?.xpReward }} XP</span>
               </div>
               <!-- 2026-11-02 评审曾补一句「由发起入口确定，不可更换」防误读；2026-11-29 走查删除：
                    从成就卡点进来就是发这一枚，身份卡不挂单选控件，不需要额外说明。 -->

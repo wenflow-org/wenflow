@@ -19,6 +19,9 @@
       :style="{ '--hz': g.hue }"
     >
       <div class="dfg-group__row">
+        <!-- 2026-12-09 回到图内展开（用户）：不弹抽屉，点组行就把字段铺在本卡里。
+             行首 ▸/▾ 是真实的可展开标志；展开后仍然是「一行一个字段」的清单，
+             不是流式胶囊，所以卡片只会变高、不会横向炸开。 -->
         <button
           type="button"
           class="dfg-group__head"
@@ -26,29 +29,32 @@
           :data-group-family="g.family"
           :data-group-role="role"
           :aria-expanded="isOpen(g.family) ? 'true' : 'false'"
-          :title="`${g.family} · ${g.count} 个字段，点击${isOpen(g.family) ? '收起' : '展开'}叶子字段`"
+          :title="groupTitle(g)"
           @click="toggle(g.family)"
           @mouseenter="$emit('hover-family', g.family)"
           @mouseleave="$emit('hover-family', '')"
         >
+          <span class="dfg-group__chev" aria-hidden="true">{{ isOpen(g.family) ? '▾' : '▸' }}</span>
           <i class="dfg-group__dot" :style="{ background: g.hue }"></i>
           <span class="dfg-group__name" :title="g.family">{{ familyZh(g.family) }}</span>
-          <span class="dfg-group__count">{{ g.count }} 字段</span>
+          <span class="dfg-group__count">{{ g.count }}</span>
+          <!-- 组头只留两枚标记（2026-12-09 用户走查）：移交（数据真的往下走）与不一致（异常）。
+               派生 / 累积 / 内部是字段的次要属性，五枚并排会把族名挤窄；它们退进 title
+               与右侧详情抽屉，仍在 hover 时逐项可读（见 groupTitle）。 -->
           <span v-if="g.hasHandoff" class="dfg-group__flag" title="组内字段有跨 Skill / 阶段移交">移交</span>
-          <span v-if="g.hasAccumulate" class="dfg-group__flag dfg-group__flag--accum" title="组内有累积进学习者状态的字段">累积</span>
-          <span v-if="g.hasInternal" class="dfg-group__flag" title="组内含内部字段">内部</span>
           <span v-if="groupHasDrift(g)" class="dfg-group__flag dfg-group__flag--drift" title="组内字段存在声明不一致（编排文件 / 契约声明与数据库登记不一致）">不一致</span>
-          <span class="dfg-group__chev" aria-hidden="true">{{ isOpen(g.family) ? '▾' : '▸' }}</span>
         </button>
+        <!-- 2026-12-09：↗ 换成 ⇢。这颗不是跳转，是在本页按链路跟下去
+             （traceFamily → traceTarget 覆盖层）；外链箭头会让人以为要点开新页面。 -->
         <button
           type="button"
           class="dfg-group__trace"
           data-group-trace
           :data-group-trace-family="g.family"
-          :title="`展开「${familyZh(g.family)}」跨阶段流转链路`"
+          :title="`追踪「${familyZh(g.family)}」跨阶段流转链路`"
           aria-label="展开该数据族跨阶段流转链路"
           @click.stop="$emit('trace', g.family)"
-        >看链路</button>
+        >⇢</button>
       </div>
       <div v-if="isOpen(g.family)" class="dfg-group__leaves">
         <button
@@ -68,9 +74,12 @@
           <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
           <span class="dfg-chip__name">{{ cleanFieldDescription(c.description, c.short) }}</span>
           <span v-if="(role === 'entry' || role === 'exit') && c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
-          <span v-if="c.internal" class="dfg-chip__flag" title="内部字段">内部</span>
-          <span v-if="c.accumulate" class="dfg-chip__flag dfg-chip__flag--accum" title="累积进学习者状态">累积</span>
-          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明不一致：编排文件 / 契约声明与数据库登记不一致">不一致</span>
+          <!-- 行内只留「异常」这一枚标记（2026-12-09 用户走查）：
+               「内部 / 派生 / 累积」是字段的次要属性，三枚一起挤在同一行时，
+               把字段名压成了 `previou...`——读者最先要看的正是那个名字。
+               这三项仍在 title（chipTitle 的「类型: …」）与右侧详情抽屉里完整给出，
+               芯片行只负责「这是哪个字段」和「它有没有声明问题」。 -->
+          <span v-if="driftFieldIds.has(c.fieldId)" class="dfg-chip__flag dfg-chip__flag--drift" title="声明不一致">不一致</span>
         </button>
       </div>
     </div>
@@ -100,6 +109,7 @@ const props = defineProps<{
 }>()
 
 defineEmits<{
+  /** 点叶子字段：打开字段详情（只读检视 + 复制字段定位） */
   open: [chip: FlowChip]
   'hover-chip': [id: string]
   'hover-family': [family: string]
@@ -108,8 +118,10 @@ defineEmits<{
 }>()
 
 const groups = computed(() => groupChips(props.chips))
-const openFamilies = ref<Set<string>>(new Set())
 
+/* 图内展开：每张卡独立维护展开的族。展开不改变卡片宽度，只让卡片变高，
+   同排卡片按最高者对齐（grid 行高），连线锚点仍取卡片外框。 */
+const openFamilies = ref<Set<string>>(new Set())
 function isOpen(family: string) {
   return openFamilies.value.has(family)
 }
@@ -120,7 +132,7 @@ function toggle(family: string) {
   openFamilies.value = next
 }
 
-/* 搜索命中叶子字段时自动展开它所在的分组（父组件把命中 id 放在 focusId） */
+/* 搜索命中字段时自动展开它所在的族（父组件把命中 id 放在 focusId） */
 watch(() => props.focusId, (id) => {
   if (!id) return
   const hit = groups.value.find((g) => g.chips.some((c) => c.id === id))
@@ -131,7 +143,7 @@ watch(() => props.focusId, (id) => {
   }
 })
 
-/* 切换阶段 / 显隐内部字段后重新收起，避免上一个阶段的展开状态串到新画面 */
+/* 换阶段 / 改显隐后收起，避免上一阶段的展开状态串到新画面 */
 watch(() => props.chips, () => { openFamilies.value = new Set() })
 
 function chipClass(c: FlowChip) {
@@ -162,6 +174,19 @@ function groupHasDrift(g: ReturnType<typeof groupChips>[number]) {
   return g.chips.some((c) => props.driftFieldIds.has(c.fieldId))
 }
 
+/** 组头悬停全文（2026-12-09）：行内只留「移交 / 不一致」两枚标记，
+   派生 / 累积 / 内部挪到这里，保证「收进 hover 就不再可读」不发生。 */
+function groupTitle(g: ReturnType<typeof groupChips>[number]) {
+  const bits = [`${g.family} · ${g.count} 个字段`]
+  const attrs: string[] = []
+  if (g.hasDerived) attrs.push('含派生字段')
+  if (g.hasAccumulate) attrs.push('含跨轮累积')
+  if (g.hasInternal) attrs.push('含内部字段')
+  if (attrs.length) bits.push(attrs.join(' / '))
+  bits.push(`点击${isOpen(g.family) ? '收起' : '展开'}`)
+  return bits.join(' · ')
+}
+
 function groupClass(g: ReturnType<typeof groupChips>[number]) {
   const famHit = (!!props.familyFocus && props.familyFocus === g.family)
     || (!!props.hoverFamily && props.hoverFamily === g.family)
@@ -180,10 +205,13 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 </script>
 
 <style scoped>
-.dfg-groups { display: grid; gap: 5px; min-width: 0; width: 100%; flex: 1; }
+.dfg-groups { display: grid; gap: 0; min-width: 0; width: 100%; flex: 1; }
 .dfg-group { min-width: 0; transition: opacity 0.12s ease, filter 0.12s ease; }
+.dfg-group + .dfg-group { border-top: 1px solid color-mix(in srgb, var(--mk-line) 70%, transparent); }
 .dfg-group.is-dimmed { opacity: 0.28; filter: saturate(0.35); }
-.dfg-group__row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.dfg-group__row { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
+/* 组行不再是一枚带边框的胶囊（2026-12-09 图谱化）：它现在只是卡片里的一行清单，
+   靠 30px 行高与细分隔线分块，避免「卡套组、组套字段」四五层边框叠成一团。 */
 .dfg-group__head {
   display: flex;
   align-items: center;
@@ -192,21 +220,27 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   min-width: 0;
   height: 30px;
   max-width: 100%;
-  padding: 0 10px;
+  padding: 0 4px;
   box-sizing: border-box;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
   font: inherit;
   color: var(--mk-ink);
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease;
 }
-.dfg-group__head:hover { border-color: var(--mk-blue); background: var(--mk-surface); }
-.dfg-group.is-on .dfg-group__head {
-  border-color: var(--hz);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hz) 20%, transparent);
+/* 整行柔和高亮：悬停/选中都只给一层淡底 + 1px 内描边，
+   不再用实心大色块把一整行涂成按钮。 */
+.dfg-group__head:hover {
+  background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-blue) 26%, transparent);
+}
+.dfg-group.is-on .dfg-group__head,
+.dfg-group.is-on .dfg-group__head:hover {
+  background: color-mix(in srgb, var(--mk-blue) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-blue) 40%, transparent);
 }
 .dfg-group__dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .dfg-group__name {
@@ -222,92 +256,124 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--mk-faint);
-  background: var(--mk-graph-tag-bg);
+  background: transparent;
   border-radius: var(--mk-radius-sm);
-  padding: 0 5px;
+  padding: 0 4px;
   line-height: 1.7;
 }
-/* 组级标记（2026-12-05 第四轮）：「累积」上一轮被压成中性灰，与组头的计数混在一起，
-   看不出「这组字段会写回学习者状态」。现在给它柔琥珀软标——与「触发/循环」同一支，
-   全页琥珀只用于这类机制注释，不用于告警。漂移是真异常，走更饱和的琥珀档区分。 */
+/* 组级标记（2026-12-09）：累积不再是第二枚高饱和黄色胶囊，只留一层极轻的弱描边；
+   组头已是唯一标记点（叶子不再原地展开），色块留给「选中链路」时的连线与节点。 */
 .dfg-group__flag--accum {
-  color: var(--mk-role-trigger-ink);
-  background: var(--mk-role-trigger-bg);
-  border: 1px solid var(--mk-role-trigger-line);
+  color: var(--mk-faint);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--mk-role-trigger-ink) 18%, transparent);
+}
+/* 派生标记（2026-12-09 core v21 对齐）：虚线弱描边，和模型真实产出（实线/无色）区分开。
+   后端从 clarification 派生的 understanding 兼容字段挂这一枚，不再冒充模型输出。 */
+.dfg-group__flag--derived {
+  color: var(--mk-faint);
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, #4f46e5 34%, transparent);
 }
 .dfg-group__flag--drift { color: var(--mk-amber); background: var(--mk-amber-bg); }
-.dfg-group__chev { margin-left: auto; flex-shrink: 0; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+/* 「看链路」从每行常驻的带框按钮降为悬停时才出现的轻量图标：
+   收起态一列五六个按钮会把整张卡切成表格栅格。 */
 .dfg-group__trace {
   flex: none;
-  padding: 0 9px;
-  white-space: nowrap;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
-  color: var(--mk-muted);
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-faint);
   font: inherit;
   font-size: var(--mk-fs-micro);
   cursor: pointer;
-  transition: border-color 0.12s ease, color 0.12s ease;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
-.dfg-group__trace:hover {
-  border-color: var(--mk-blue);
-  color: var(--mk-blue-text);
-}
-.dfg-group__leaves {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  margin: 4px 0 2px;
-  padding-left: 8px;
-  border-left: 2px solid color-mix(in srgb, var(--hz) 22%, transparent);
-}
+.dfg-group__row:hover .dfg-group__trace,
+.dfg-group__trace:focus-visible { opacity: 1; }
+.dfg-group__trace:hover { color: var(--mk-blue-text); background: color-mix(in srgb, var(--mk-blue) 10%, transparent); }
 
-/* 叶子芯片（原 DataFlowGraph scoped 规则原样迁入；芯片内去掉了重复的 → 去向文字） */
-.dfg-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; max-width: 100%;
-  padding: 0 9px;
-  box-sizing: border-box;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
-  font: inherit; color: var(--mk-ink); text-align: left;
-  cursor: pointer;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease, filter 0.12s ease;
+/* 声明不一致：组行左缘一道细琥珀，提醒这一族里有字段对不上（不是整行告警） */
+/* 行首展开箭头：▸/▾ 是真实状态（点行 = 展开字段），不是选中态 */
+.dfg-group__chev {
+  flex-shrink: 0;
+  width: 10px;
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  line-height: 1;
+  transition: color 0.12s ease;
 }
-.dfg-chip:hover { border-color: var(--mk-blue); }
+.dfg-group.is-open .dfg-group__chev { color: var(--mk-muted); }
+
+/* 展开后的字段清单（2026-12-09 图内展开）：
+   单列、每行一个字段，缩进 + 一条族色细导轨。不再用流式胶囊——宽卡里胶囊会乱折行，
+   把整张卡的高度和连线锚点一起搅乱。 */
+.dfg-group__leaves {
+  display: grid;
+  /* minmax(0,1fr)：auto 轨道会按最长的字段名撑到 max-content，
+     一张卡里的长字段能把 300px 的卡撑到 1200px，整块画布横向溢出。 */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  margin: 2px 0 6px;
+  padding-left: 12px;
+  border-left: 1px solid color-mix(in srgb, var(--hz) 30%, transparent);
+}
+.dfg-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.dfg-chip:hover { background: color-mix(in srgb, var(--mk-blue) 8%, transparent); color: var(--mk-ink); }
 .dfg-chip.is-dimmed { opacity: 0.3; filter: saturate(0.35); }
 .dfg-chip.is-related { opacity: 1; filter: none; }
 .dfg-chip.is-focused {
-  border-color: var(--hz);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hz) 24%, transparent);
-  z-index: 4;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--hz) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hz) 45%, transparent);
 }
 .dfg-chip__dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .dfg-chip__name {
-  font-size: var(--mk-fs-micro); font-weight: 700;
+  flex: 1; min-width: 0;
+  font-size: var(--mk-fs-micro); font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dfg-chip__type {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint);
-  background: var(--mk-graph-tag-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; line-height: 1.7;
-}
+.dfg-chip__type { flex-shrink: 0; font-size: 10px; color: var(--mk-faint); }
 .dfg-chip__flag {
-  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--fam-classroom);
-  background: var(--mk-graph-flag-purple-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; line-height: 1.8;
+  flex-shrink: 0; font-size: 10px; font-weight: 700;
+  color: var(--mk-faint);
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xs);
+  padding: 0 4px; line-height: 1.6;
 }
-.dfg-chip__flag--accum { color: var(--fam-knowledge); background: var(--mk-amber-bg); }
-.dfg-chip__flag--drift { color: var(--mk-amber); background: var(--mk-amber-bg); }
-.dfg-chip.is-drift { border-color: var(--mk-amber); }
-.dfg-group.has-drift .dfg-group__head { border-color: color-mix(in srgb, var(--mk-amber) 55%, var(--mk-line)); }
+.dfg-chip__flag--accum { border-color: color-mix(in srgb, var(--mk-role-trigger-ink) 18%, transparent); }
+.dfg-chip__flag--derived { border-style: dashed; border-color: color-mix(in srgb, #4f46e5 38%, transparent); }
+.dfg-chip__flag--drift { color: var(--mk-amber); border-color: color-mix(in srgb, var(--mk-amber) 45%, transparent); }
+.dfg-chip.is-drift { box-shadow: inset 2px 0 0 var(--mk-amber); }
 
-/* 暗色档：faint/muted 对照度由 token 承担，保持与总览一致的沉稳炭灰底 */
-html[data-theme='dark'] .dfg-group__head { background: var(--mk-surface-2); }
-html[data-theme='dark'] .dfg-chip { background: var(--mk-surface-2); color: var(--mk-graph-node-ink); }
-html[data-theme='dark'] .dfg-chip__dot,
+.dfg-group.has-drift .dfg-group__head { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--mk-amber) 55%, transparent); }
+
+/* 暗色档：组行保持透明（2026-12-09 去框），只有悬停/选中才落底色 */
 html[data-theme='dark'] .dfg-group__dot { filter: brightness(1.3); }
-html[data-theme='dark'] .dfg-chip__flag { background: var(--mk-graph-flag-purple-bg); color: var(--mk-graph-flag-purple-ink); }
-html[data-theme='dark'] .dfg-chip__flag--accum { background: var(--mk-amber-bg); color: var(--mk-graph-warn-ink); }
 </style>

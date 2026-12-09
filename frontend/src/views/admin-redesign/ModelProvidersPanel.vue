@@ -30,9 +30,20 @@
       <div class="mk-card__head-right mpp-head__conn">
         <span v-if="registry?.readOnly" class="mk-badge mk-badge--warn" title="当前为只读状态，无法在本页修改，请让部署人员开放写权限">只读</span>
         <!-- 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
-             卡头右组只剩这一颗按钮。连接（地址 / 密钥 / 重试 / RPM / 重置此通道）
+             卡头右组只剩添加动作。连接（地址 / 密钥 / 重试 / RPM / 重置此通道）
              与上游模型清单一并收进弹窗——此前是「连接设置」与「添加模型」两个入口，
-             填地址、拉清单、挑模型本来是同一件事，却要分三处点。 -->
+             填地址、拉清单、挑模型本来是同一件事，却要分三处点。
+             2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入原先藏在清单弹窗的
+             底栏角落（＝先开列表、再点「找不到需要的模型？」），两步才到表单。
+             现在与清单入口并列——上游没有这个模型时，直接进手填。 -->
+        <button
+          v-if="selected"
+          type="button"
+          class="mk-btn mk-btn--sm mpp-manual"
+          :disabled="busy || registry?.readOnly"
+          title="不经上游清单，直接填模型 ID 与参数"
+          @click="openManualAdd"
+        >手动录入</button>
         <button
           v-if="selected"
           type="button"
@@ -79,7 +90,7 @@
           <div v-if="selected.enabled && !selected.models.length && !pullError" class="mpp-setup">
             <div class="mpp-setup__text">
               <strong>还没有挂载模型</strong>
-              <span>点「＋ 添加对话模型」向上游拉取清单，勾选要挂的模型。手动录入在弹窗底部。</span>
+              <span>手动录入在弹窗底部</span>
             </div>
             <button
               type="button"
@@ -101,13 +112,36 @@
               <span>模型 ID</span>
               <span>能力标签</span>
               <span>路由使用</span>
-              <span>状态</span>
               <span class="mpp-models__head-act">操作</span>
             </div>
             <div v-for="m in selected.models" :key="m.id" class="mpp-model-row">
               <div class="mpp-model-row__main">
                 <div class="mpp-model-row__idline">
                   <span class="mono mpp-model-row__id" :title="m.id">{{ m.id }}</span>
+                  <!-- 例外徽标跟名字同一行（2026-12-09 用户「没有对齐，对齐一下」）：
+                       停用 / 默认 / 告警都是「这条模型本身的例外」。原先它们独占一列，
+                       「默认」改由路由列表达后整列经常是空的——表头「状态」悬在空白上，
+                       中间竖着一条空带，右侧操作列被推得很远。现在列从 5 列收到 4 列。 -->
+                  <span class="mpp-model-row__status">
+                    <span v-if="!selected.enabled" class="mk-badge mk-badge--muted">已停用</span>
+                    <!-- 「默认」只说一次：路由列已经在写「默认 26」时不再挂徽章；
+                         只有路由列表达不了（未读到覆盖表 / 没有 Skill 继承）时才兜底。 -->
+                    <span
+                      v-if="isDefaultModel(m) && !(usageState === 'ready' && usageOf(m).inherited > 0)"
+                      class="mk-badge mk-badge--default-soft"
+                      title="平台当前默认，未单独配模型的 Skill 都继承它"
+                    >默认</span>
+                    <MkHint
+                      v-if="modelWarnings(m).length"
+                      :text="modelWarnings(m).join('\n')"
+                      label="模型告警"
+                    >
+                      <span
+                        class="mk-badge mk-badge--warn mpp-label"
+                        :title="modelWarnings(m).join('\n')"
+                      >⚠ {{ warningLabel(m) }}</span>
+                    </MkHint>
+                  </span>
                 </div>
                 <!-- 显示名称改完要能在主表看到反馈（2026-11-30）：2026-11-30 二次走查改为
                      ID 下方浅灰副标题——同行右推会在无表头的列里悬空，像多出一列。 -->
@@ -132,7 +166,7 @@
                 >· {{ testResults[m.id].reason }}</span></span>
               </div>
               <div class="mpp-model-row__caps">
-                <span v-for="tag in functionTags(m)" :key="tag" class="mk-badge mk-badge--muted mpp-fn__chip" :title="functionTagTitle(tag)">{{ tag }}</span>
+                <span v-for="tag in functionTags(m)" :key="tag" class="mk-badge mk-badge--muted mpp-fn__chip" :title="functionTagTitle(tag, m)">{{ tag }}</span>
                 <span v-if="!functionTags(m).length" class="mpp-cell-empty">—</span>
               </div>
               <!-- 路由使用（2026-12-03）：覆盖表口径，默认与指定分开数；点击带 ?model= 下钻。 -->
@@ -154,24 +188,6 @@
                 <span v-else-if="usageState === 'loading'" class="mpp-cell-empty" title="路由覆盖读取中">…</span>
                 <span v-else-if="usageState === 'failed'" class="mpp-cell-empty" title="路由覆盖读取失败">—</span>
                 <span v-else class="mpp-cell-empty" title="没有 Skill 使用这个模型">未使用</span>
-              </div>
-              <div class="mpp-model-row__status">
-                <span v-if="!selected.enabled" class="mk-badge mk-badge--muted">已停用</span>
-                <span
-                  v-if="isDefaultModel(m)"
-                  class="mk-badge mk-badge--default-soft"
-                  title="平台当前默认，未单独配模型的 Skill 都继承它"
-                >默认</span>
-                <MkHint
-                  v-if="modelWarnings(m).length"
-                  :text="modelWarnings(m).join('\n')"
-                  label="模型告警"
-                >
-                  <span
-                    class="mk-badge mk-badge--warn mpp-label"
-                    :title="modelWarnings(m).join('\n')"
-                  >⚠ {{ warningLabel(m) }}</span>
-                </MkHint>
               </div>
               <div class="mpp-rowacts">
                 <!-- 设为默认（2026-11-07 从 ⋯ 里提出来）：已停用的供应商不渲染——
@@ -224,9 +240,6 @@
               </div>
             </div>
           </div>
-          <p v-if="!selected.enabled" class="mpp-empty">
-            这条通道已停用，其中的模型不会被调用。
-          </p>
         </section>
       </template>
       <MkEmptyState v-else compact title="还没有接入通道" />
@@ -517,19 +530,22 @@ function warningLabel(m: ModelLike): string {
 }
 /** 未配单价 = 成本分析页这个模型的金额会显示「—」，是可在模型编辑高级设置里补的配置缺口 */
 /** 模型能力标签：能力列只列「有没有」，类型不在这张表里猜。
- *  推理强度带档位读数（2026-11-05）：一台模型认哪几档是它自己的事，
- *  只写「推理强度」看不出这台模型到底能发 low 还是 max。
- *  2026-11-30：标签压成「推理挡位 low / high / max」——「支持」是默认态说明词，删掉。 */
+ *  2026-11-30：标签压成「推理挡位 low / high / max」——「支持」是默认态说明词，删掉。
+ *  2026-12-09 降噪（用户「这个如果要降噪，会怎么设计」+ 采纳）：挡位从标签里摘出去，
+ *  并回「思考」的 title。能力列回答的是「这台模型会不会做这件事」，
+ *  「能调到哪几档」是它的规格，和 ID、单价一样属于配置抽屉。
+ *  此前一格塞四个词（思考 / 推理挡位 low / high / max / 视觉），把视觉推到列尾。 */
 function functionTags(m: ModelLike): string[] {
   const tags: string[] = []
   if (m.supportsThinking) tags.push('思考')
-  if (m.reasoningEfforts.length) tags.push(`推理挡位 ${m.reasoningEfforts.join(' / ')}`)
   if (m.vision) tags.push('视觉')
   return tags
 }
-function functionTagTitle(tag: string): string {
-  if (tag.startsWith('推理挡位')) return '这台模型声明支持哪些推理挡位（请求里原样发出这些词，可在「配置」弹层增删）。当前默认挡位在「配置 → 默认推理挡位」里选'
-  if (tag === '思考') return '这台模型支持开思考（reasoning）'
+function functionTagTitle(tag: string, m?: ModelLike): string {
+  if (tag === '思考') {
+    const gears = m?.reasoningEfforts?.length ? `；可调挡位 ${m.reasoningEfforts.join(' / ')}` : ''
+    return `这台模型支持开思考（reasoning）${gears}`
+  }
   if (tag === '视觉') return '这台模型支持图片输入'
   return tag
 }
@@ -806,7 +822,10 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 .mpp-models__list { display: grid; margin: 0 -16px; }
 .mpp-models__head {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1.1fr) 136px minmax(96px, 0.6fr) 188px;
+  /* 4 列（2026-12-09）：原 5 列里第 4 列「状态」只放例外徽标，默认改由路由列表达后
+     整列经常是空的——表头悬在空白上，右侧操作被推到很远。徽标并进「模型 ID」行后，
+     宽度还给前三列。两处模板必须同参，否则表头与行错位。 */
+  grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   gap: 16px;
   align-items: center;
   padding: 0 16px 6px;
@@ -818,7 +837,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 .mpp-models__head-act { text-align: right; }
 .mpp-model-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1.1fr) 136px minmax(96px, 0.6fr) 188px;
+  grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   align-items: center;
   gap: 16px;
   min-height: 52px;
@@ -867,10 +886,8 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 12px 14px;
-  border: 1px dashed var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: var(--mk-surface-2);
+  padding: 12px 0 0;
+  border-top: 1px solid var(--mk-line);
 }
 .mpp-setup__text { display: grid; gap: 4px; min-width: 0; }
 .mpp-setup__text strong { font-size: var(--mk-fs-body); color: var(--mk-ink); }
@@ -887,7 +904,6 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 .mpp-rowacts { display: flex; align-items: center; gap: 8px; white-space: nowrap; justify-self: end; }
 /* ⋯ 与左侧高频动作留一点距离：菜单里的删除不可撤销（准则 2 防误触）。 */
 .mpp-rowacts__menu { margin-left: 4px; }
-.mpp-empty { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 
 /* 窄屏（≤1023）两行重排（2026-11-26 管理端手机走查 AM-02）：
    三列栅格 minmax(0,1fr) 96px auto 在 390 宽放不下——动作列 4 枚链接 + 状态列把
@@ -903,7 +919,6 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   .mpp-model-row__main,
   .mpp-model-row__caps,
   .mpp-model-row__usage,
-  .mpp-model-row__status,
   .mpp-rowacts { grid-column: 1; }
   .mpp-model-row__id { width: auto; }
   .mpp-rowacts {

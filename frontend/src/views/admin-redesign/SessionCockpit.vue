@@ -98,10 +98,10 @@
           <button
             type="button"
             class="mk-btn"
-            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）、白板快照、路径与证据事件"
+            title="逐轮课堂事件、白板快照、路径与证据事件"
             @click="openLogsDrawer('logs')"
           >课堂记录</button>
-          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
+          <button type="button" class="mk-btn" title="这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
         </template>
         <template v-if="isRealMode">
           <!-- 会话日志改为默认收起的右侧抽屉（2026-11-30）：原 340px 常驻右栏在「学习」
@@ -111,20 +111,24 @@
                「执行日志」直接换页（openSession 改场景）。两个问题各自修：
                ① 「会话日志」实际装的是逐轮课堂事件 + 白板快照，叫「日志」会让人先找调用/错误日志
                   → 改名「课堂记录」并保留"日志"作为副说法，title 写明内容；
-               ② 「执行日志」会离开本页 → 加 ↗ 与 title，不再和原页动作长得一样。 -->
+               ② 「执行日志」会离开本页 → 曾加 ↗ 与 title 以区别于原页动作。
+               2026-12-09 用户「执行日志还带个箭头干嘛」：↗ 在这个位置是错的语义——
+               它约定俗成表示「新标签页 / 站外」，而这里是同一窗口内的场景切换，
+               点下去并不会开新页签，箭头等于给了个空承诺。箭头撤掉，
+               「会离开本页」由 title 说明（悬停才需要知道的细节，不占版面）。 -->
           <button
             type="button"
             class="mk-btn"
-            title="本页抽屉：逐轮课堂事件（师生消息折叠成一行）、白板快照、路径与证据事件。要看模型调用和错误请用「执行日志 ↗」"
+            title="逐轮课堂事件、白板快照、路径与证据事件。模型调用与错误见「执行日志」"
             @click="openLogsDrawer('logs')"
           >课堂记录</button>
-          <button type="button" class="mk-btn" title="本页弹层：这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
+          <button type="button" class="mk-btn" title="这条会话的完整数据 JSON" @click="rawOpen = true">原始数据</button>
           <button
             type="button"
             class="mk-btn"
-            title="离开本页：跳到执行日志页，按这条会话筛选模型调用、错误与耗时"
+            title="跳到执行日志，按这条会话筛选"
             @click="goExecLogs"
-          >执行日志 ↗</button>
+          >执行日志</button>
           <!-- 返回钮撤（2026-11-09 头部降噪）：壳层面包屑左侧那颗「‹」与它同目标同语义，
                右上角再来一枚大按钮是同一动作的第二处摆法；返回目标与 tip 由面包屑承载。 -->
         </template>
@@ -137,7 +141,7 @@
           v-if="!isRealMode && isBlackbox && isTerminal"
           type="button"
           class="mk-btn"
-          title="生成或查看这次运行的双评估报告：裁判终局评审与角色保真审计"
+          title="裁判终局评审 + 角色保真审计"
           @click="goSessionAudit"
         >评审报告</button>
         <button
@@ -211,7 +215,7 @@
             <button v-if="!autopilotStopping" type="button" class="cp-btn cp-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">自动驾驶</button>
             <button v-else type="button" class="cp-btn" disabled title="已请求停止自动驾驶：后台已停止推进" @click="act('autopilotStart')">已请求停止</button>
           </template>
-          <button v-else type="button" class="cp-btn" :disabled="busy" title="停止自动驾驶：当前课推进完本轮后停止后台自动运行（学习进度与对话保留，可随时再次启动）" @click="act('autopilotStop')">停止自动驾驶</button>
+          <button v-else type="button" class="cp-btn" :disabled="busy" title="本轮结束后停止，进度与对话保留" @click="act('autopilotStop')">停止自动驾驶</button>
           <span class="cp-console__sep"></span>
         </template>
 
@@ -263,10 +267,10 @@
               <button type="button" class="cp-btn" :disabled="busy" title="运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
             </template>
             <template v-else-if="autopilotStopping">
-              <button type="button" class="cp-btn" disabled title="已请求暂停：当前回合结束后停住，不会丢半截数据">正在暂停（等待当前轮返回）…</button>
+              <button type="button" class="cp-btn" disabled title="当前回合结束后停住，数据完整">正在暂停（等待当前轮返回）…</button>
             </template>
             <template v-else-if="autopilotRunning">
-              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" title="协作式暂停：当前回合结束后停住，本轮数据完整保留，可随时继续" @click="act('autopilotStop')">暂停</button>
+              <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" title="当前回合结束后暂停，可随时继续" @click="act('autopilotStop')">暂停</button>
             </template>
             <template v-else>
               <button type="button" class="cp-btn cp-btn--primary" :disabled="busy" :title="blackboxStartTitle" @click="act('autopilotStart')">{{ blackboxStartLabel }}</button>
@@ -283,7 +287,7 @@
              顶栏模式 chip（modeText 单源），此处不再对真实会话重复一遍。
              2026-12-04：措辞限定在「对话内容」，避免被读成「连进程都不能控制」。 -->
         <span v-if="isBlackbox" class="cp-console__note">
-          黑盒模式：不代写学习者回复，但可暂停 / 继续 / 终止进程
+          黑盒模式：不代写回复，可暂停 / 继续 / 终止
         </span>
       </div>
     </div>
@@ -311,7 +315,7 @@
       class="cp-steptabs"
       role="tablist"
       aria-label="阶段推进"
-      title="阶段完成＝全部课程学完（课堂已收尾或已出总结）。未学完时保持进行态"
+      title="阶段完成＝全部课程学完"
       @keydown="onStepKeydown"
     >
       <button
@@ -416,7 +420,7 @@
                 class="mk-btn"
                 title="离开本页：跳到执行日志页并按这条会话筛选（模型调用、错误、耗时）"
                 @click="goExecLogs"
-              >执行日志 ↗</button>
+              >执行日志</button>
             </div>
           </div>
         </section>
@@ -525,7 +529,7 @@
                     v-if="!goalConversationMessages.length"
                     compact
                     title="尚未产生目标对话"
-                    description="目标澄清尚未开始。"
+                    
                   />
                 </template>
               </div>
@@ -636,7 +640,7 @@
                2026-12-05 用户走查：一块居中轻空态说清事实即可。 -->
           <div v-if="stepState('learning') === 'idle'" class="cp-stage-empty">
             <p class="cp-stage-empty__title">学习者尚未开始首节课</p>
-            <p class="cp-stage-empty__desc">开课后可在此查看课堂实录、检查点与作答回放。</p>
+            <p class="cp-stage-empty__desc">开课后显示课堂实录与作答回放</p>
           </div>
           <!-- 无课程且无课堂数据时整卡收敛为单一空态（2026-10-31 三轮评审 P1：原左右两栏各渲染
                各的空态文字，左右错位并列读作两句话打架）。真实会话可能只有课堂转录/检查点而没有
@@ -744,7 +748,6 @@
                            运营在座舱里能直接看到老师当时摆的图，而不是只看到「见图」二字。 -->
                       <div v-if="entry.message.figures?.length" class="cp-board-update">
                         <span class="cp-board-update__label">白板更新</span>
-                        <span class="cp-board-update__hint">课堂里这一轮摆出的图</span>
                       </div>
                       <TeachingDiagram
                         v-for="(diagram, di) in entry.message.diagrams"
@@ -825,7 +828,7 @@
           <!-- 未进入：同 Learn 页，不给灰课表树 + 死黑空栏 -->
           <div v-if="stepState('wrapup') === 'idle'" class="cp-stage-empty">
             <p class="cp-stage-empty__title">还没有课后总结</p>
-            <p class="cp-stage-empty__desc">第一节课堂收尾后，这里会生成评估与学习总结。</p>
+            <p class="cp-stage-empty__desc">课堂收尾后生成评估与总结</p>
           </div>
           <template v-else>
 
@@ -1041,23 +1044,20 @@
             <template v-if="hasPath">
               <div class="cp-aside-state cp-aside-state--ok">
                 <strong>路径方案已生成</strong>
-                <p>包含 {{ pathMilestonesView.length }} 个里程碑 · {{ learnLessons.length || '—' }} 节课。</p>
               </div>
             </template>
             <template v-else-if="pathGenerationInProgress">
               <div class="cp-aside-state cp-aside-state--busy">
                 <span class="cp-aside-state__spin" aria-hidden="true"></span>
                 <strong>正在生成路径方案…</strong>
-                <p>里程碑与课程树生成中，稍后自动刷新。</p>
+                <p>稍后自动刷新</p>
               </div>
             </template>
             <template v-else>
               <div class="cp-aside-state" :class="goalConverged ? 'cp-aside-state--warn' : 'cp-aside-state--empty'">
                 <span class="cp-aside-state__icon" aria-hidden="true">{{ goalConverged ? '◎' : '◌' }}</span>
                 <strong>{{ goalConverged ? '路径尚未生成' : '目标尚未确认' }}</strong>
-                <p>{{ goalConverged
-                  ? '目标澄清已完成，可生成学习路径方案。'
-                  : '继续「推进一步」或「自动推进目标」，澄清完成后自动进入路径生成。' }}</p>
+                <p>{{ goalConverged ? '' : '点「推进一步」或「自动推进目标」' }}</p>
               </div>
             </template>
           </div>
@@ -1189,25 +1189,30 @@
     <!-- 会话日志 / 诊断轨迹抽屉（2026-11-30）：原 340px 常驻右栏在「学习」页签把
          课表 + 课堂正文 + 日志挤成三栏；改为默认收起的右侧抽屉，展开宽度足够读日志原文 JSON。 -->
     <Teleport to="body">
-      <div v-if="logsDrawerOpen" ref="logsMaskRef" class="mk-modal cp-logdrawer-mask">
+      <div v-if="logsDrawerOpen" class="mk-drawer cp-logdrawer">
+        <div ref="logsMaskRef" class="mk-drawer__mask" aria-hidden="true"></div>
         <div
           ref="logsPanelRef"
-          class="cp-logdrawer"
+          class="mk-drawer__panel mk-drawer__panel--md cp-logdrawer__panel"
           role="dialog"
           aria-modal="true"
-          :aria-label="logsDrawerTab === 'logs' ? '课堂记录' : '诊断轨迹'"
+          aria-label="排障记录"
+          tabindex="-1"
         >
-          <div class="cp-logdrawer__head">
-            <div class="cp-logdrawer__title">
-              <h2>{{ logsDrawerTab === 'logs' ? '课堂记录' : '诊断轨迹' }}</h2>
-              <span class="cp-logdrawer__hint">
+          <header class="mk-drawer__head">
+            <div class="mk-drawer__heading">
+              <!-- 标题用上位词（2026-12-09 抽屉审计）：原先 h2 直接复读当前页签名
+                   （「课堂记录」/「诊断轨迹」），而页签行就在它下面 8px，同屏两行同样的字。
+                   抽屉装的是这两类排障材料，标题说这件事，具体看哪一类交给页签。 -->
+              <h2 class="mk-drawer__title">排障记录</h2>
+              <span class="mk-drawer__sub">
                 {{ logsDrawerTab === 'logs'
                   ? `${isRealMode ? '最近' : isTerminal ? '已结束 · 最近' : '每 5 秒刷新 · 最近'} ${LOG_WINDOW} 条`
                   : `${refereeTraceCount + privateStateTraceCount} 条` }}
               </span>
             </div>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeLogsDrawer">✕</button>
-          </div>
+            <button type="button" class="mk-drawer__close" aria-label="关闭" @click="closeLogsDrawer">✕</button>
+          </header>
           <div v-if="hasTraceFlows" class="cp-logdrawer__tabs" role="tablist" aria-label="排障视图" @keydown="onDrawerTabKeydown">
             <button
               type="button"
@@ -1228,7 +1233,7 @@
               @click="logsDrawerTab = 'trace'"
             >诊断轨迹</button>
           </div>
-          <div class="cp-logdrawer__body" :class="{ 'cp-logdrawer__body--logs': logsDrawerTab === 'logs' }">
+          <div class="mk-drawer__body cp-logdrawer__body" :class="{ 'cp-logdrawer__body--logs': logsDrawerTab === 'logs' }">
             <template v-if="logsDrawerTab === 'logs'">
               <div v-if="session && logPhases.length > 1" class="cp-logs__filter">
                 <!-- 常驻「全部」项：没有它时三个类型 chip 在未筛选态长得一模一样，
@@ -1334,9 +1339,8 @@
               <p v-if="materialView.truncated" class="cp-matview__trunc">{{ MATERIAL_TRUNC_NOTE }}</p>
             </template>
           </div>
-          <div class="mk-modal__foot">
-            <button type="button" class="mk-btn" @click="closeMaterialView">关闭</button>
-          </div>
+          <!-- 页脚关闭撤掉（2026-12-09 抽屉审计）：页头 ✕ 已经在，底栏再来一枚是
+               同一动作的第二处摆法（本例页脚只有这一枚，等于一条空条）。 -->
         </div>
       </div>
     </Teleport>
@@ -1356,7 +1360,7 @@
             <pre class="cp-rawview__pre">{{ rawJsonFull }}</pre>
           </div>
           <div class="mk-modal__foot">
-            <button type="button" class="mk-btn" @click="closeRaw">关闭</button>
+            <!-- 关闭只在页头 ✕（2026-12-09 抽屉审计）：底栏只留这层唯一的主操作。 -->
             <button type="button" class="mk-btn mk-btn--primary" @click="copyRawJson">复制完整 JSON</button>
           </div>
         </div>
@@ -4705,10 +4709,12 @@ async function copyRawJson() {
 
 /* ===== 资料全文弹层：宽面板读长文（共享 .mk-modal 外壳，只调宽度变量与正文排版） ===== */
 .cp-matview { --mk-modal-w: min(880px, 94vw); }
-/* 路径页资料预览走右侧抽屉：不打断阶段树/引用列表的上下文 */
+/* 路径页资料预览走右侧抽屉：不打断阶段树/引用列表的上下文。
+   宽度取抽屉阶梯的 md 档（2026-12-09 抽屉审计），不再在本处写 620 字面量。 */
 .cp-matview-mask--drawer { place-items: stretch end; padding: 0; }
 .cp-matview--drawer {
-  width: min(620px, 94vw);
+  width: var(--mk-drawer-w-md, 640px);
+  max-width: 100vw;
   height: 100vh;
   height: 100dvh;
   max-height: none;
@@ -4827,30 +4833,17 @@ async function copyRawJson() {
 
 
 /* ----- 排障抽屉（2026-11-30）：右侧滑出，默认收起 ----- */
-/* 遮罩仍用 .mk-modal，但内容贴右并占满屏高，而不是居中卡片。 */
-.cp-logdrawer-mask { align-items: stretch; justify-content: flex-end; padding: 0; }
-.cp-logdrawer {
-  width: min(640px, 100vw);
-  height: 100%;
+/* 骨架走共享 .mk-drawer（2026-12-09 抽屉审计）：原先借 .mk-modal 的类名当抽屉用
+   （遮罩 z=300、内容靠 flex 贴右），语义错位——Esc/焦点/锁滚要靠调用方另接一遍，
+   宽度也只能自己写 min(640px,100vw)。换成抽屉原语后开合四件套有统一入口，宽度取
+   --mk-drawer-w-md 档，4K 抬升自动跟上。本块只留「页签行」这一处私有布局。 */
+.cp-logdrawer__panel {
+  /* 面板是三段：页头 / 页签 / 正文。原语默认 `auto 1fr` 两行栅格，第三条会被
+     塞进同一行；而页签在无轨迹时整行不渲染，写死 `auto auto 1fr` 又会让正文落进
+     第二行、第三行空着。用 flex 让正文自己吃掉剩余高度，与页签有无无关。 */
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  background: var(--mk-surface);
-  border-left: 1px solid var(--mk-line);
-  box-shadow: var(--mk-shadow-drawer);
 }
-.cp-logdrawer__head {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 20px 12px;
-  border-bottom: 1px solid var(--mk-line);
-}
-.cp-logdrawer__title { display: grid; gap: 2px; min-width: 0; }
-.cp-logdrawer__title h2 { margin: 0; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
-.cp-logdrawer__hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-logdrawer__tabs {
   flex: none;
   display: flex;
@@ -4871,19 +4864,18 @@ async function copyRawJson() {
 }
 .cp-logdrawer__tab:hover { color: var(--mk-ink); }
 .cp-logdrawer__tab.is-active { color: var(--mk-blue-text); border-bottom-color: var(--mk-blue); }
-.cp-logdrawer__body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 20px 20px;
-}
+/* 正文一边一行不用原语的内边距：日志/轨迹是逐行表，左右 20px 与原栏一致即可 */
+.cp-logdrawer__body { flex: 1 1 auto; min-height: 0; padding: 12px 20px 20px; }
 .cp-logdrawer__body--logs { display: flex; flex-direction: column; overflow: hidden; }
 .cp-logdrawer__body--logs .cp-logs-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cp-logdrawer__body--logs .cp-logs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
 .cp-logdrawer__body--logs .cp-logs__filter { flex: none; }
 /* 抽屉里日志行放宽：正文与原文 JSON 不再被 300px 窄栏挤成细条。 */
 .cp-logdrawer .cp-log { gap: 8px; }
-.cp-logdrawer .cp-log__raw pre { max-height: 42vh; }
+/* 原文 JSON 展开后不再自己限高（2026-12-09 抽屉审计）：原先 max-height:42vh + 内滚，
+   而 .cp-logs 已是滚动容器、.cp-logdrawer__body 又是一层——三层套娃，滚轮到底滚哪个
+   全靠运气。纵向交给 .cp-logs 单一滚动；限高只留在不需要它的窄栏档（下面那条）。 */
+.cp-logdrawer .cp-log__raw pre { max-height: none; }
 
 /* ----- Logs in sidebar ----- */
 /* 跟随钮的定位容器（滚动容器之外）：按钮 absolute 常驻右上，上翻日志也始终可见（#52） */
@@ -5026,7 +5018,9 @@ async function copyRawJson() {
 @media (min-width: 2560px) {
   .cp-goal-convo .cp-transcripts--free { max-width: 1200px; }
 }
-/* 右栏与「路径概览」同材质：铺满列高、只留左侧 1px 分界线，不再套第二层卡片框 */
+/* 右栏（2026-12-09 框套框审计）：原先整栏铺 --mk-surface-2 灰底 + 左侧 1px 线，
+   是「白卡内大面积灰底铺块」（材质铁律第 2 条）。改为白底 + 左线分区——
+   与「路径」页右栏同一处理，两栏的边界靠线而不是靠色块。 */
 .cp-goal-panel {
   display: grid;
   align-content: start;
@@ -5036,7 +5030,6 @@ async function copyRawJson() {
   border: 0;
   border-left: 1px solid var(--mk-line);
   border-radius: 0;
-  background: var(--mk-surface-2);
   position: static;
   max-height: none;
   overflow: visible;
@@ -5337,8 +5330,9 @@ async function copyRawJson() {
   font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted);
 }
 
-/* Review */
-.cp-review { display: grid; gap: 8px; padding: 8px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); }
+/* Review（2026-12-09 框套框审计）：原先正文整体铺 --mk-surface-2 灰底，
+   是「白卡内大面积灰底铺块」。改为无底色、只留上下细线分段。 */
+.cp-review { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--mk-line); }
 .cp-review__badges { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .cp-review__badge { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-review__badge[data-decision='accept'] { background: var(--mk-green-bg); color: var(--mk-green); }
@@ -5402,10 +5396,13 @@ async function copyRawJson() {
   .cp-stp { flex: 1 1 calc(50% - 4px); }
 }
 
-/* Lesson head */
+/* Lesson head
+   2026-12-09 框套框审计：本块与下面的状态横条原先各是一只「描边 + 圆角 + 灰底」盒，
+   上下叠在「学习」页签那张 .mk-card 里——白卡里两层灰子块。现在两者都只靠 1px 线
+   分段：标题区用下边线收尾，状态条自带上下细线，不再各自画框。 */
 .cp-lesson-head {
   display: grid; gap: 2px;
-  padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); background: var(--mk-surface-2);
+  padding: 0 0 10px; border-bottom: 1px solid var(--mk-line);
   margin-bottom: 10px;
 }
 /* 本课状态横条（2026-12-03）：原第 3 栏压成标题下一行；状态胶囊与总结页「知识点掌握」
@@ -5415,10 +5412,8 @@ async function copyRawJson() {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface-2);
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--mk-line);
   margin-bottom: 10px;
 }
 .cp-lesson-bar__label {
@@ -5481,12 +5476,13 @@ async function copyRawJson() {
 }
 .cp-know-state[data-tone='warn'] { color: var(--mk-amber); }
 
-/* ===== 课时总结卡片 ===== */
+/* ===== 课时总结 =====
+   2026-12-09 框套框审计：原先整块是一张完整卡片（描边 + 圆角 + 白底 + overflow:hidden），
+   嵌在「总结」页签那张 .mk-card 里——卡中卡。现在它只是卡内的一段：顶部 1px 线起头，
+   段内的头/体/读数用既有细线分区，边界交给宿主卡。 */
 .cp-lesson-wrapup {
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
-  background: var(--mk-surface);
-  overflow: hidden;
+  border-top: 1px solid var(--mk-line);
+  padding-top: 10px;
   margin-bottom: 10px;
 }
 .cp-lesson-wrapup__head {
@@ -5495,7 +5491,7 @@ async function copyRawJson() {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: 0 0 8px;
   background: transparent;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -6026,6 +6022,9 @@ async function copyRawJson() {
 .cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--mk-radius-sm); }
 .cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: 4px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
+/* 抽屉内的诊断轨迹（2026-12-09 抽屉审计）：外层 .cp-logdrawer__body 已经是滚动容器，
+   每条轨迹再限高 160px + 内滚就是第二层套娃。抽屉里取消内滚，限高只留给右栏窄档。 */
+.cp-logdrawer .cp-trace-list__body { max-height: none; overflow-y: visible; }
 
 /* Timeline */
 .cp-timeline__kind {

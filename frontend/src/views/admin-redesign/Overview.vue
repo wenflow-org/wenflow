@@ -23,17 +23,19 @@
       </template>
     </MkPageHead>
 
-    <!-- 首次无 Key / 未选默认模型时的引导卡：仅在 apiConfig 已成功加载且主通道未就绪时出现，配好后自动退场 -->
+    <!-- 首次无 Key / 未选默认模型时的引导卡：仅在 apiConfig 已成功加载且主通道未就绪时出现，配好后自动退场。
+         2026-12-09 文案降噪：卡标题原是一整句 E 型说明（「欢迎使用问流后台，完成模型接入后即可开启完整教学体验」），
+         下面再压一段纯解释（「当前已允许无密钥浏览界面。按以下步骤接好对话模型，…」）。
+         标题改为命令式短句、副句整段删除——三步列表本身就是操作路径，不需要先解说一遍。 -->
     <section v-if="showOnboarding" class="mk-card ov-onboard" aria-label="首次使用引导">
       <div class="mk-card__head">
         <div class="ov-onboard__head-id">
           <span class="mk-badge mk-badge--warn">首次初始化</span>
-          <span class="mk-card__title">欢迎使用问流后台，完成模型接入后即可开启完整教学体验</span>
+          <span class="mk-card__title">接入对话模型</span>
         </div>
         <button type="button" class="mk-link ov-onboard__dismiss" @click="dismissOnboarding">暂先收起</button>
       </div>
       <div class="ov-onboard__body">
-        <p class="ov-onboard__sub">当前已允许无密钥浏览界面。按以下步骤接好对话模型，目标澄清、路径生成与课堂教学即可正常运转。</p>
         <div class="ov-onboard__steps">
           <div class="ov-onboard__step" :class="{ 'ov-onboard__step--done': onboardConnReady }">
             <div class="ov-onboard__step-top">
@@ -72,7 +74,7 @@
               <strong class="ov-onboard__step-title">3. 外部接入与检索</strong>
               <span class="mk-badge mk-badge--muted">按需启用</span>
             </div>
-            <p class="ov-onboard__step-desc">向量、重排模型与联网搜索等能力按需启用，未配也会平稳降级</p>
+            <p class="ov-onboard__step-desc">向量、重排模型与联网搜索</p>
             <div class="ov-onboard__step-acts">
               <button type="button" class="mk-btn mk-btn--sm" @click="openSceneWith('system-settings', { tab: 'api' })">外部接入</button>
               <button type="button" class="mk-link" @click="openLearnerHome">打开学习端</button>
@@ -203,7 +205,7 @@
           <span
             class="mk-card__meta"
             title="按发起账号统计：虚拟学习者账号发起的调用不计入。Skill 名里带 virtual-learner 的调用若由普通 / 演示账号发起，照常计入。"
-          >{{ RECENT_WINDOW_LABEL }} · 按发起账号计，不含虚拟学习者</span>
+          >{{ RECENT_WINDOW_LABEL }}</span>
         </div>
         <div class="ov-card__body">
           <div class="ranklist">
@@ -272,7 +274,7 @@
           </div>
           <!-- 0 行空态（2026-10-24 用户「最近事件设计有问题」同页同律）：不落在卡底，
                改为在卡内剩余高度居中，与同页另两张卡的 0 行态同一形态 -->
-          <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无调用`" description="窗口内没有任何 Skill 调用记录。" />
+          <MkEmptyState v-if="!data.topSkills.length" class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无调用`" />
         </div>
       </div>
 
@@ -306,7 +308,7 @@
               <button type="button" class="todo-act" @click="t.action()">{{ t.actLabel }} →</button>
             </div>
           </div>
-          <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" description="当前没有需要处理的事项。" />
+          <MkEmptyState v-if="!todoItems.length" class="ov-card__empty" title="没有待处理的事项" />
         </div>
       </div>
 
@@ -344,7 +346,7 @@
                2026-12-05 口径走查：本卡数据源已随总览 excludeTest 切到「真实账号」口径
                （backend activeUsers7d ← bizUserSet），副文不能再说「不含虚拟学习者」——
                那只描述了旧口径的一半。 -->
-          <span class="mk-card__meta" title="按当日发起教学会话的真实账号去重（仅登录不算。虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">单位：人 · 按教学会话去重 · 不含虚拟与测试账号</span>
+          <span class="mk-card__meta" title="单位：人。按当日发起教学会话的真实账号去重（仅登录不算，虚拟学习者与测试/审计账号均不计入）。用户账号页的「近 7 天活跃」按最后登录时间统计（含管理员 / 测试账号），两数统计方式不同">人</span>
           <span class="mk-card__head-right">
             <button type="button" class="mk-btn mk-btn--sm" @click="jump('people')">用户账号 →</button>
           </span>
@@ -378,7 +380,7 @@
             :min-bars-height="120"
             :gridlines="3"
           />
-          <MkEmptyState v-else class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无活跃数据`" description="窗口内没有活跃学习者记录。" />
+          <MkEmptyState v-else class="ov-card__empty" :title="`${RECENT_WINDOW_LABEL}暂无活跃数据`" />
         </div>
       </div>
       <div class="mk-card ov-card--feed">
@@ -434,9 +436,7 @@
             v-else
             class="ov-card__empty"
             :title="data.feed.length ? '动态均来自测试 / 模拟账号' : '近 24h 暂无动态'"
-            :description="data.feed.length
-              ? '按真实视角已隐藏这些动态。'
-              : '近 24 小时没有执行失败、新用户注册、教学会话或任务完成记录。'"
+            :description="data.feed.length ? '按真实视角已隐藏' : ''"
           >
             <template #icon><Inbox :size="22" :stroke-width="1.7" aria-hidden="true" /></template>
           </MkEmptyState>
@@ -1563,7 +1563,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-onboard__head-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ov-onboard__dismiss { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ov-onboard__body { padding: 14px; display: grid; gap: 12px; }
-.ov-onboard__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* .ov-onboard__sub 已随引导卡副句删除（2026-12-09 文案降噪） */
 .ov-onboard__steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1575,8 +1575,6 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   align-content: start;
   padding: 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
-  background: color-mix(in srgb, var(--mk-surface-2) 50%, var(--mk-surface));
 }
 .ov-onboard__step--done {
   border-color: color-mix(in srgb, var(--mk-green) 35%, var(--mk-line));
@@ -1662,10 +1660,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   overflow: hidden;
   flex: 1 1 0; min-width: 138px; display: grid; gap: 4px;
   padding: 7px 12px; border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
-  /* 完整细框 + 极淡底：只靠左描边会把圆角切成两道「半括号」；
-     正常阶段不再用绿色左条，异常阶段才由 --alert 单独亮琥珀细条。 */
-  background: color-mix(in srgb, var(--mk-surface-2) 55%, var(--mk-surface));
+  /* 白底细线框定界；正常阶段不再用绿色左条，异常阶段才由 --alert 单独亮琥珀细条。 */
   /* P2：五环可点穿（携 intent 深链跳目标页），交互 affordance 与 .card--kpi 同语言 */
   cursor: pointer;
   transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
@@ -1675,18 +1670,15 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .loop__step:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); background: var(--mk-btn-hover-bg); }
 .loop__step:active { transform: scale(0.98); }
 .loop__step:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
-/* 异常左条（2026-12-03 用户「圆角两端残留弯钩」）：不再用 inset box-shadow
-   （阴影会沿圆角内弯），改为容器 overflow:hidden + 左侧 3px 伪元素；
-   竖条在圆角处被直接裁掉，两端保持平直。 */
+/* 异常左条：容器 overflow:hidden + 左侧 3px 伪元素，两端保持平直。 */
 .loop__step--alert {
   border-color: var(--mk-line);
 }
 .loop__step--alert::before {
   content: '';
   position: absolute;
-  /* 上下各让出圆角半径，竖条只落在左边直段：不会被圆角裁出弧形端头。 */
-  top: var(--mk-radius-lg);
-  bottom: var(--mk-radius-lg);
+  top: 0;
+  bottom: 0;
   left: 0;
   width: 3px;
   background: var(--mk-amber);
@@ -1793,7 +1785,9 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    卡体转 flex 列，读数条 flex:1 吃满剩余高度（另两卡同款的「差值给内容消化」做法）。 */
 .mk-card.ov-card--vl { display: flex; flex-direction: column; }
 .ov-card--vl .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.ov-vl__strip {
+/* 容器规则同样带 `.mk-card.ov-card--vl` 前缀：MkStatStrip 的 `.mk-stat-strip--grid`
+   与本类同特异性（0,1,0），谁后注入谁生效；提权后列数/行高/零间隙不受组件文件顺序影响。 */
+.mk-card.ov-card--vl .ov-vl__strip {
   flex: 1; min-height: 0;
   /* 2026-10-22 用户「布局重新设计」：六格 3×2 大字块在同排三卡里显得空，改为两列。
      2026-11-29 走查：键值行（标签左 / 数值右）在 509px 卡内把数值顶到格右，
@@ -1801,25 +1795,34 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
      行列分隔沿用本卡自己的线，3 列媒体查询保留。 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(44px, 1fr);
-  gap: 6px;
+  gap: 0;
 }
-/* 六格读数各铺一块极浅灰底格：右侧卡不再像一张空表；格与格之间留 6px，
-   不再用贯穿全宽的细线切分（线越多，卡面越像未完成的表格）。 */
-.ov-vl__strip :deep(.mk-stat) {
+/* 六格读数按 1px 线分区：列间一条竖线、行间一条横线，首列/首行去线，不再铺灰底子块。
+   前缀带上 `.mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid`，特异性高于
+   MkStatStrip 自带的 `.mk-stat-strip--grid .mk-stat` 与它的
+   `:first-child / :last-child` 变体——否则首格左内衬仍是 16px、末格右缘会多出一条竖线。 */
+.mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat) {
   display: grid;
   gap: 2px;
   align-content: center;
   justify-items: start;
   padding: 6px 10px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--mk-surface-2) 55%, var(--mk-surface));
+  border-left: 1px solid var(--mk-line);
+  border-top: 1px solid var(--mk-line);
 }
+/* 两列：奇数为首列，前两项为首行 */
+.mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 0; }
+.mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(-n+2)) { border-top: 0; }
 .ov-vl__strip :deep(.mk-stat__label) { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ov-vl__strip :deep(.mk-stat__value) { font-size: 16px; white-space: nowrap; }
 /* 4K：卡宽 ≈1100，两列会让标签与数值隔 500px；改三列两行，仍保持键值行形态 */
 @media (min-width: 3300px) {
-  .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mk-card.ov-card--vl .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* 三列：3n+1 为首列，前三项为首行 */
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 1px solid var(--mk-line); }
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(3n+1)) { border-left: 0; }
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(-n+3)) { border-top: 0; }
 }
 /* 卡底一行状态：加载中/失败/当日读数三态同占位，不因状态不同让卡高抖动 */
 .ov-vl__state {

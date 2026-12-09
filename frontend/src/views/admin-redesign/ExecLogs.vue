@@ -149,7 +149,7 @@
       <!-- 三态均在卡片内（对齐 Users.vue）：首载骨架 / 加载失败 / 表格；筛选头常驻不随数据空否消失。
            骨架撑满卡片剩余高度（行高均分），分页位同时占位，避免卡底一大片空白 -->
       <div v-if="skeletonVisible" class="exec-skel">
-        <MockSkeletonTable class="exec-skel__table" :cols="visibleColCount" :rows="6" />
+        <MockSkeletonTable class="exec-skel__table" :cols="visibleColCount" :rows="6" flat />
         <div class="exec-skel__foot" aria-hidden="true"></div>
       </div>
       <MkEmptyState
@@ -699,18 +699,23 @@ function hasCellSub(log: MsgRow): boolean {
 /**
  * 搜索框回车（2026-11-07）：placeholder 写的是「内容、错误、Trace 或会话 ID」，
  * 那就得真的认 ID——后端 keyword 只搜 input/output/error，搜不到 trace/session。
- * 形如 ID 的长串（带 tr:/se: 前缀，或 16 位以上的十六进制/短横线）时自动补 trace 检索参数。
+ * 形如 ID 的长串自动转成对应检索参数。
+ *
+ * 2026-12-09 走查修正：`se:` 是**会话**前缀，原先也被剥掉塞进 traceId，
+ * 而后端 traceId 查的是 traceId 列、会话只在 metadata 里——粘会话 ID 回车必然是 0 行，
+ * 与「精确 ID」弹层里同名输入框的结果对不上。现在按前缀分流：
+ * `se:` → sessionId（查 metadata），`tr:` / `log:` → traceId（`log:` 后端按主键查）。
  */
 function onSearchEnter() {
   const q = keyword.value.trim()
-  /* 前缀白名单与 shortTrace 同源：链路 ID 在库里是 `tr:` / `se:` / `log:` 三种写法 */
   const looksLikeId = /^(?:tr|se|log):[\w-]{8,}$/.test(q) || /^[\w-]{16,}$/.test(q)
   if (looksLikeId && !traceId.value.trim() && !sessionId.value.trim()) {
     /* 只走精确 ID 一路：同时带 q= 会让后端再按 input/output/error 做一次 contains，
        两边 AND 后必然 0 行（实测：粘 trace ID 回车得到「暂无日志」）。
-       前缀处理与后端同源：库里 traceId 不带 tr:/se: 前缀（剥掉），
+       前缀处理与后端同源：库里 traceId 不带 tr: 前缀（剥掉）、会话 ID 不带 se: 前缀（剥掉），
        而没有 traceId 的记录在表格里显示为 `log:<记录 id>`（保留，后端按主键查）。 */
-    traceId.value = q.startsWith('log:') ? q : q.replace(/^(?:tr|se):/, '')
+    if (q.startsWith('se:')) sessionId.value = q.slice(3)
+    else traceId.value = q.startsWith('log:') ? q : q.replace(/^tr:/, '')
     keyword.value = ''
   }
   applyServerQuery()
@@ -1137,8 +1142,8 @@ const emptyTitle = computed(() =>
     ? `未找到「${shortTrace(traceMiss.value)}」的日志`
     : isFiltered.value ? '当前筛选无日志' : '暂无日志'
 )
-/** 空态说明（2026-11-11）：筛选组合为空时不能拿「近 7 天没有执行记录」冒充全局结论——
-    必须说清是哪些条件把结果筛空了，并给出下一步（放宽时间 / 清筛选）。 */
+/** 空态说明（2026-11-11）：筛选组合为空时不能拿「近 7 天没有执行记录」冒充全局结论，
+    只说清是哪些条件把结果筛空了；下一步由空态的出口按钮承担，不在这里复述。 */
 const emptyDesc = computed(() => {
   if (traceMiss.value) return `完整值为 ${traceMiss.value}`
   if (isFiltered.value) {
@@ -1153,13 +1158,13 @@ const emptyDesc = computed(() => {
     if (errorCategory.value) bits.push(`类别「${errorCategory.value}」`)
     if (timeRangeActive.value) bits.push(`时间范围「${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}」`)
     return bits.length
-      ? `当前筛选（${bits.join(' · ')}）没有匹配的执行记录。可先放宽时间范围。仍为空时清除筛选。`
-      : '当前筛选条件下没有匹配的执行记录。可放宽时间范围，或清除筛选。'
+      ? `当前筛选（${bits.join(' · ')}）没有匹配的执行记录。`
+      : '当前筛选条件下没有匹配的执行记录。'
   }
-  if (timeRange.value === 'today') return '今天没有执行记录。有调用发生后刷新即可看到。'
-  if (timeRange.value === 'week') return '近 7 天没有执行记录。更早的调用可在「全部」时间范围查看。'
-  if (timeRange.value === 'all') return '当前时间范围内没有执行记录。确认应用已接入网关后，调用会实时出现在这里。'
-  return `当前时间范围（${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}）内没有执行记录。可放宽时间范围。`
+  if (timeRange.value === 'today') return '今天没有执行记录。'
+  if (timeRange.value === 'week') return '近 7 天没有执行记录。'
+  if (timeRange.value === 'all') return '当前时间范围内没有执行记录。'
+  return `当前时间范围（${timeRangeOptions.find((o) => o.value === timeRange.value)?.label || timeRange.value}）内没有执行记录。`
 })
 const emptyActionText = computed(() =>
   timeRange.value !== 'all' ? '查看全部时间' : isFiltered.value ? '清除筛选' : ''

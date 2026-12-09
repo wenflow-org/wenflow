@@ -3,6 +3,29 @@ import { resolveZoomScale, visualViewportHeight } from '@/utils/zoom'
 
 let seq = 0
 
+/**
+ * 触发器是否落在「覆盖层」里（弹窗 / 抽屉 / 自写浮层）。
+ *
+ * 为什么不再按类名判断（2026-12-09 抽屉审计）：原先只认 `.mk-modal, .mk-drawer`，
+ * 于是 `.admin-drawer`（母版抽屉）、`.orch-drawer`（编排检视器）、`.cp-logdrawer`
+ * 这些后来的容器全部漏判，里面的下拉弹层取 z=60，被 z=240 的抽屉整块盖住——
+ * 看着触发器在、点开却什么都看不见。容器以后还可能改名，所以判据改成
+ * 「沿祖先链找到第一个 position:fixed 且 z-index ≥ 抽屉层的元素」，
+ * 这样任何新建的抽屉只要用了 `--mk-z-drawer` 就自动被识别。
+ */
+function isInsideOverlay(el: HTMLElement): boolean {
+  let node: HTMLElement | null = el
+  while (node && node !== document.body) {
+    const cs = getComputedStyle(node)
+    if (cs.position === 'fixed') {
+      const z = Number.parseInt(cs.zIndex, 10)
+      if (Number.isFinite(z) && z >= 200) return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
+
 /** MkSelect 的可选值域：原生 select 能承载的标量（含三态筛选里的 undefined） */
 export type SelectValue = string | number | boolean | null | undefined
 
@@ -80,8 +103,13 @@ export function useListbox<O>(
     const up = below < measured + 8 && rect.top / scale > below
     openUp.value = up
     /* 在弹窗/抽屉里时抬到覆盖层之上（--mk-z-modal + 10）；普通页面用卡片菜单层。
-       与 MkModelPicker 同一套 fixed 定位思路：祖先 overflow 不会裁掉浮层。 */
-    const inOverlay = !!el.closest('.mk-modal, .mk-drawer')
+       与 MkModelPicker 同一套 fixed 定位思路：祖先 overflow 不会裁掉浮层。
+       判据按**实际计算层级**而非类名（2026-12-09 抽屉审计）：原先只认
+       `.mk-modal, .mk-drawer` 两个类，于是 `.admin-drawer`（母版抽屉）、
+       `.orch-drawer`（编排检视器）、`.cp-logdrawer` 这类自写/改名容器里的下拉
+       会拿到 z=60，被 z=240 的抽屉整块盖住——看得见触发器、点不到弹层。
+       现在沿祖先链找第一个「position:fixed 且 z-index ≥ 抽屉层」的容器。 */
+    const inOverlay = isInsideOverlay(el)
     popStyle.value = {
       left: `${Math.round(rect.left / scale)}px`,
       top: up ? 'auto' : `${Math.round(rect.bottom / scale + 4)}px`,

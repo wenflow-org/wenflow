@@ -54,10 +54,14 @@
      菜单若嵌在抽屉内，120 在该抽屉的层叠上下文里依然够用。 */
   --mk-z-popover: 120;
 
-  /* 抽屉宽度档 token：所有右侧详情抽屉统一走此阶梯（base 560 → lg 700 → xl 880 → xxl 1040）。
-     `.mk-drawer__panel` 用 base，`.mk-drawer__panel--wide` 用 lg；4K 各升一档。
-     不再允许组件各自定义抽屉宽度（唯一来源）。 */
+  /* 抽屉宽度档 token：所有右侧详情抽屉统一走此阶梯
+     （sm 480 → base 560 → md 640 → lg 700 → xl 880 → xxl 1040），4K 各升一档。
+     不再允许组件各自定义抽屉宽度（唯一来源）。
+     2026-12-09 抽屉审计补了两档：此前「编排检视器 480」「座舱排障 640」写成字面量，
+     与 base/lg 并列时看不出是同一阶梯上的近邻档，改宽度时只能逐个 file 找。 */
+  --mk-drawer-w-sm: 480px;
   --mk-drawer-w: 560px;
+  --mk-drawer-w-md: 640px;
   --mk-drawer-w-lg: 700px;
   --mk-drawer-w-xl: 880px;
   --mk-drawer-w-xxl: 1040px;

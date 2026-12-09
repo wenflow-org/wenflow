@@ -1,8 +1,7 @@
 <template>
   <!-- ===== 加载完成：原型 renderSkillDetail 的完整版式 =====
        hero（头像「S」+ 技能名 + 归属 Agent · 类别副文 + 健康/类别/模型/版本 pills + 动作）
-       → 单张卡承载 MkSubTabs（6 页签：协议/试跑/版本/运行时/工程/字段路由，原型 dtab 组 skill）
-       → 各页签内容卡（原型卡片/表格/代码块词汇）。
+       → 页签栏 → 各页签内容卡（原型卡片/表格/代码块词汇）。
        Prompt 编辑是弹层（原型 openPromptModal：modal modal--wide），不是页签。 -->
   <div v-if="view" class="mk-page skd">
     <!-- 身份以**英文 canonical id** 为主（用户拍板 2026-10-14：中文名只是别名，且代码注册表与声明源
@@ -24,13 +23,15 @@
       <!-- 2026-10-23：详情各域跟随顶栏刷新广播（liveRefreshSeq → load(true)），hero 不再出刷新钮 -->
     </MkDetailHero>
 
-    <!-- 页签卡（原型：单张卡内 subtabs + subpane）。
-         2026-10-15 设计页平铺：每个页签 = 上方「只读概览（本页原有区块）」+ 下方「设计页可编辑区块」
-         （skill-design/*-tab 子组件）。重复先留着（用户拍板「先平铺」）。
+    <!-- 页签栏 + 页签内容（2026-12-09 用户「框框有点多」）。
+         原先整块装在一张 .mk-card 里：外层一张卡、每段再各一张卡、表格与协议条目
+         还各带一层圆角边框——三层套娃，正是 mk-primitives 里写明的禁用形态
+         （「白卡内禁止大面积灰底铺块」「不再出现灰页 → 白卡 → 灰子块」）。
+         现在页签栏直接落页面底（与 LearnerDetail / VirtualProfile 同构），
+         各段本身就是顶层卡，不再有「卡中卡」。
          visited + v-show 惰性挂载（原设计页 #128 判例）：首次激活才挂载、之后保状态。 -->
-    <section class="mk-card skd-body">
-      <MkSubTabs :tabs="TABS" v-model="tab" />
-      <div class="skd-pane">
+    <MkSubTabs :tabs="TABS" v-model="tab" />
+    <div class="skd-pane">
         <!-- ========== 协议（查看 / 编辑两态：契约 · 流程 · 生效 Prompt ↔ 核心文件编辑） ========== -->
         <div v-if="designTabShown('protocol')" v-show="tab === 'protocol'" class="skd-bloc">
           <!-- 2026-11-06 整合：这里原本平铺着 5 张只读卡（输入契约 / 输出契约 / 回合状态机 /
@@ -94,7 +95,7 @@
                 label="失败"
                 :value="stat.calls ? stat.errors : '—'"
                 :tone="stat.calls > 0 && stat.errors > 0 ? 'bad' : ''"
-                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次。最近调用只展示最新 5 条，最近几次成功不代表窗口内没有失败`"
+                :hint="`${statsRangeLabel}窗口内失败 ${stat.errors} 次。${recentCountHint}；下方最近几次成功不代表窗口内没有失败`"
               />
               <MkKpi label="成功率" :value="successRate" :tone="rateTone" />
               <MkKpi label="平均耗时" :value="stat.calls ? fmtMs(stat.avgMs) : '—'" />
@@ -120,14 +121,11 @@
             <div class="mk-card__head">
               <h3 class="mk-card__title">最近调用</h3>
               <div class="mk-card__head-right">
-                <!-- 口径说明前置（2026-12-05 走查）：读者看到顶栏「失败 46/67」而下面 11 条全绿，
-                     第一反应是「列表把失败过滤了」。事实是列表按时间倒序取最新若干条（含网关行配对），
-                     恰巧最近几次都成功；窗口内的失败在顶栏「失败」读数里。这句必须常驻，
-                     不能只放 title——它解释的正是同屏两个读数的关系。 -->
-                <span class="mk-card__meta skd-recent-note">
-                  {{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }}
-                  <em>按时间倒序采样，不是窗口内全量——失败总数看「失败」这一格读数</em>
-                </span>
+                <!-- 条数（S 状态型，2026-12-09 收口）：只说「这里有几条」。
+                     原先这里还挂一句「按时间倒序采样，不是窗口内全量——失败总数看「失败」这一格读数」，
+                     是解释取数机制 + 指着同屏另一个元素说话，属解释/注释型，正文已删；
+                     那句唯一有用的信息（失败以 KPI 为准）收进「失败」格的 title。 -->
+                <span class="mk-card__meta">{{ recent.length ? `最近 ${recent.length} 条` : '近 7 天记录' }}</span>
                 <!-- 排查最常用的一跳（2026-11-11 第二轮）：列表只到单条 Trace，看「全部调用 / 为什么失败」
                      需要按该 Skill 过滤的执行日志。复用 ExecLogs 的 URL 契约（?agent=&range=，AdminConsole
                      由 intent 落 URL），不改后端；单条「看 Trace」仍保留在行上。 -->
@@ -322,18 +320,17 @@
           </section>
         </div>
       </div>
-    </section>
 
     <!-- ===== Prompt 弹层（只读查看；修改走仓库 / AI 工作流） ===== -->
     <Teleport to="body">
       <div v-if="pmOpen" ref="pmMaskRef" class="mk-modal">
-        <div ref="pmPanelRef" class="mk-modal__panel mk-modal__panel--wide skd-pm" role="dialog" aria-modal="true" aria-label="查看 Prompt">
+        <div ref="pmPanelRef" class="mk-modal__panel mk-modal__panel--wide skd-pm" role="dialog" aria-modal="true" aria-label="查看 Prompt（只读）">
           <div class="mk-modal__head">
             <h2 class="mk-modal__title">查看 Prompt · {{ view?.name }}</h2>
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closePromptModal">✕</button>
           </div>
           <div class="mk-modal__body skd-pm__body">
-            <p class="skd-pm__region">只读检视。修改请落到核心文件 / AI 工作流，本页不写回。</p>
+            
             <label class="skd-field">
               <span>system</span>
               <textarea ref="pmTextRef" :value="pmText" class="mk-input mono skd-ta" rows="12" spellcheck="false" readonly></textarea>
@@ -348,6 +345,9 @@
     </Teleport>
 
     <!-- 最近调用 → 执行详情抽屉（不离开本页，保留 Skill 上下文） -->
+    <!-- 2026-12-09 抽屉审计：删掉 @trace="openDrawerTrace" —— ExecLogDetailDrawer 的
+         emits 只有 close / retry，从不发 trace，这个监听与它背后的函数都是死的。
+         抽屉底栏已收敛成单枚关闭，跨页排查走卡头「查看执行日志」那条既有出口。 -->
     <ExecLogDetailDrawer
       v-if="recentDrawer"
       :log="recentDrawer"
@@ -356,7 +356,6 @@
       :failed="!!recentDetailFailed[recentDrawer.id]"
       @close="recentDrawer = null"
       @retry="retryRecentDetail"
-      @trace="openDrawerTrace"
     />
   </div>
 
@@ -408,7 +407,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { subPage, closeSubPage, setSubPageLabel, skillStatOf, recentSpansOf, openTrace, investigateAgent, intent, type TraceSpan } from './store'
+import { subPage, closeSubPage, setSubPageLabel, skillStatOf, recentSpansOf, investigateAgent, intent, type TraceSpan } from './store'
 import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, fetchLogDetail, errMsg, type RawLog, type LogDetail } from './live'
 /* P2-15（设计评审）：版本状态走共享字典（与设计页 versions-tab 同域同词：ARCHIVED→已归档），
    删本页本地 versionStatusText（只映射 ACTIVE/DRAFT，ARCHIVED 直出英文） */
@@ -1095,10 +1094,6 @@ async function load(force = false) {
    immediate 回调在 setup 期同步执行，必须排在全部状态声明之后（const 无提升）。 ===== */
 
 /* ===== 最近调用 → 执行日志 */
-function goTrace(traceId: string) {
-  closeSubPage()
-  openTrace(traceId)
-}
 /** 最近调用卡头 → 执行日志（按该 Skill 过滤的全部调用）。
  *  复用 investigateAgent 的 intent 落位（AdminConsole 转成 /admin/execution-logs?agent=&range=week），
  *  只清掉它默认带的 status=err——这个入口看「全部调用」；失败筛选入口仍是 hero 健康徽标。
@@ -1165,6 +1160,11 @@ const recent = computed(() => {
     实测同一 Skill 会混着两类行：经 skill executor 进来的带会话，平台/仿真直连网关的
     （context.sessionId 为空）没有——所以按「本批里有没有任何一条带会话」决定显示，
     而不是按 Skill 一刀切。 */
+/** 「失败」KPI 的 title 里那条条数口径（2026-12-09）：必须和卡头读同一个数——
+    此前这里硬编码「最新 5 条」，而列表因合并网关行可达 15 条，同屏卡头写 10、悬停写 5。 */
+const recentCountHint = computed(() =>
+  recent.value.length ? `下方列表只列最近 ${recent.value.length} 条，不是窗口内全量` : '下方列表暂无记录'
+)
 const recentHasSession = computed(() => recent.value.some((s) => !!s.sessionId))
 const statusDotLabel = (s: string) => (s === 'ok' ? '成功' : s === 'err' ? '失败' : '超时')
 /** 来源入口人话（platform / system-canary / simulation / admin / user） */
@@ -1247,10 +1247,6 @@ function retryRecentDetail() {
   if (!span) return
   recentDetailFailed.value = { ...recentDetailFailed.value, [span.id]: false }
   void loadRecentDetail(span)
-}
-function openDrawerTrace(traceId: string) {
-  recentDrawer.value = null
-  goTrace(traceId)
 }
 useEscape(() => !!recentDrawer.value, () => { recentDrawer.value = null })
 /** F7-4：失败行的行标题此前直出 span.title（live.ts:193 把引擎异常原文 slice(0,40) 塞进标题），
@@ -1365,14 +1361,17 @@ useEscape(
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
 .skd-skel { display: grid; gap: 14px; padding-top: 8px; }
 
-/* ===== 页签卡（原型：单张卡 subtabs + subpane） ===== */
-.skd-body { overflow: clip; }
-/* hero 健康徽标可点（button 复用 .mk-badge 皮）：只重置按钮默认 chrome，视觉与相邻 badge 同语言 */
-.skd-badge-btn { border: 0; cursor: pointer; font: inherit; }
-.skd-pane { display: grid; gap: 12px; padding: 16px; border-top: 1px solid var(--mk-line); }
+/* ===== 页签栏与页签内容（2026-12-09 去嵌套） =====
+   原先这一块整张 .mk-card 包住页签与所有段落，段内再各套一张卡。
+   现在页签栏直接落页面底（MkSubTabs 自带底边线，与 LearnerDetail 同款），
+   内容区去掉卡的内衬与上边线——页面 padding 已经在做同一件事，
+   再给 16px 内衬就是同一段留白叠加两次。 */
+.skd-pane { display: grid; gap: 12px; }
 /* 2026-10-15 设计页平铺：每个页签一个 .skd-bloc（只读概览 + 设计页可编辑区块纵向堆叠）。
    块内用同款纵向 gap，块与块之间由 .skd-pane 的 gap 统一。 */
 .skd-bloc { display: grid; gap: 16px; align-content: start; }
+/* hero 健康徽标可点（button 复用 .mk-badge 皮）：只重置按钮默认 chrome，视觉与相邻 badge 同语言 */
+.skd-badge-btn { border: 0; cursor: pointer; font: inherit; }
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
 .skd-metric-band { display: grid; gap: 8px; }
@@ -1394,12 +1393,26 @@ useEscape(
 .skd-tablewrap .mk-table th.skd-th-wrap { white-space: normal; }
 
 /* 字段路由页签内视图切换（2026-10-31 外部评审）：与协议页 sdp-pw__viewswitch 同语汇 */
-/* 角色筛选条（2026-11-08；2026-11-12 改全站筛选胶囊）：贴在字段流向表上方，窄屏可换行 */
-.skd-rolefilter { max-width: 100%; margin: 0 16px 12px; }
+/* 角色筛选条（2026-11-08；2026-11-12 改全站筛选胶囊）：贴在字段流向表上方，窄屏可换行。
+   2026-12-09 修贴边（用户「字段角色那里，是不是排版有问题」）：这一行的横向内衬此前谁都没给——
+   .skd-rolefilter 上的 `margin: 0 16px 12px` 被下面那条 `margin: 0` 清零，而 .skd-segrow
+   自己是裸 flex，结果「字段角色」贴着卡片左边框（截图实测比卡头标题与表头各左移 16px），
+   同时纵向只剩 6px 上衬 / 2px 下衬，像被挤在卡头与表头之间。现在内衬与呼吸都交给行本身：
+   横向跟 .mk-table 同源（令牌 + 同档 1599 收窄），纵向对齐卡头 12px 与表头 10px。 */
+.skd-rolefilter { max-width: 100%; }
 /* 分段控件的可见对象名（2026-11-11 困惑测试 #79） */
-.skd-segrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.skd-segrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px var(--mk-list-cell-x) 10px;
+}
+/* 与 .mk-table 的 ≤1599 档同步收内衬，否则窄屏下这一行又比表头多缩 4px */
+@media (max-width: 1599px) {
+  .skd-segrow { padding-inline: 12px; }
+}
 .skd-seglabel { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); white-space: nowrap; }
-.skd-segrow .skd-rolefilter { margin: 0; }
 
 /* ===== 运行时：指标卡（原型 metricCard 四张独立卡）走共享 MkKpi + .mk-kpi-grid（审核 #146），
    本文件的 .skd-metric* 私有实现已删（含值档与 4K 档覆写，原语自带全档位） ===== */
@@ -1410,10 +1423,6 @@ useEscape(
 .skd-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 5px; }
 
 /* ===== 运行时：最近调用行（2026-12-02 改成紧凑表格行：状态点 + 标题 + 来源 + 会话 + 模型 + token + 时间 + 耗时） ===== */
-/* 卡头口径说明（2026-12-05 走查）：同屏顶栏「失败 46/67」与列表全绿看起来打架，
-   这句就地解释两者的关系——列表是按时间倒序的采样，不是窗口内全量。 */
-.skd-recent-note { display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.45; }
-.skd-recent-note em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .skd-call {
   display: grid;
   /* 列宽（2026-12-05 走查）：原先第 2 列「调用结果」吃到 1.2fr（最宽），而右侧
@@ -1488,7 +1497,6 @@ useEscape(
 
 /* ===== Prompt 弹层（宽版；面板宽走 .mk-modal__panel--wide 原语） ===== */
 .skd-pm__body { display: grid; gap: 14px; }
-.skd-pm__region { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.6; }
 
 /* ===== 大屏/4K 适配（全站 mk 体系档位） ===== */
 @media (min-width: 2000px) {

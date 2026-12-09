@@ -121,7 +121,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="loading && !rows.length" :cols="6" />
+      <MockSkeletonTable v-if="loading && !rows.length" :cols="6" flat />
       <!-- P0 修复：加载失败行内错误 + 重试（此前失败伪装成「暂无会话」）。
            形态收敛共享 MkEmptyState tone="error"（2026-10-06 审核 #48）：私有 .gc-error
            与同页 stats 失败条两套错误形态并存的局面收敛，role=alert + 重试由原语承担 -->

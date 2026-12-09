@@ -27,7 +27,7 @@
       </div>
       <div class="mk-table-scroll">
       <!-- 首载骨架屏（对齐全站「骨架替代空白」约定；此前整表无占位） -->
-      <MockSkeletonTable v-if="loading && !cores.length" :cols="6" :rows="8" />
+      <MockSkeletonTable v-if="loading && !cores.length" :cols="6" :rows="8" flat />
       <!-- 原型 .tbl 口径：自动布局 + 单元格 nowrap（不用 fixed+colgroup 定宽），
            宽度随内容自适应、横向滚动由 .mk-table-scroll 兜底 -->
       <table v-else-if="cores.length" class="mk-table mk-table--click mk-table--nowrap pw-table">

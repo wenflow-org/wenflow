@@ -10,7 +10,6 @@
       <header class="mk-drawer__head">
         <div class="mk-drawer__heading">
           <h3 class="mk-drawer__title">发起实验 · {{ launchTarget.name }}</h3>
-          <p class="mk-drawer__sub">只定初始条件，运行中的控制交给座舱。</p>
         </div>
         <button type="button" class="mk-drawer__close" aria-label="关闭" @click="launchTarget = null">✕</button>
       </header>
@@ -82,7 +81,8 @@
         </details>
       </div>
       <footer class="mk-drawer__foot">
-        <button type="button" class="mk-btn" :disabled="launchBusy" @click="launchTarget = null">取消</button>
+        <!-- 「取消」撤掉（2026-12-09 抽屉审计）：页头 ✕、Esc、点遮罩三条关闭路径已经在，
+             底栏再来一枚取消是第四处，还把两个主操作往右挤成换行。 -->
         <button
           type="button"
           class="mk-btn"
@@ -243,18 +243,18 @@ async function startLaunch(action: LaunchAction) {
     launchTarget.value = null
     if (action === 'cockpit') {
       if (autopilotState === 'queued') toast.success(`已发起「${storyTitle}」，并发已满已排队，进入座舱可看排队位次`)
-      else if (autopilotState === 'failed') toast.warning(`已创建「${storyTitle}」，但后台启动失败，可在座舱点「开始运行」重试`)
+      else if (autopilotState === 'failed') toast.warning(`已创建「${storyTitle}」，后台启动失败`)
       else toast.success(`已发起「${storyTitle}」，已开始运行，正在进入座舱`)
     } else if (autopilotState === 'started') {
       toast.success(`已开始运行「${storyTitle}」`)
     } else if (autopilotState === 'queued') {
       toast.success(`并发已满，「${storyTitle}」已排队，轮到即自动开跑`)
     } else if (autopilotState === 'failed') {
-      toast.warning(`已创建「${storyTitle}」的会话，但自动驾驶启动失败，可在画像页打开座舱重试`)
+      toast.warning(`已创建「${storyTitle}」的会话，自动驾驶启动失败`)
     } else if (autopilotState === 'off') {
-      toast.info(`已创建「${storyTitle}」的会话，尚未启动，可在画像页打开座舱开始`)
+      toast.info(`已创建「${storyTitle}」的会话，尚未启动`)
     } else {
-      toast.info(`已创建「${storyTitle}」的会话，未确认自动驾驶启动，请在画像页打开座舱查看`)
+      toast.info(`已创建「${storyTitle}」的会话，未确认自动驾驶启动`)
     }
     emit('started', session, action)
     void refreshLiveVirtuals()
@@ -307,7 +307,9 @@ defineExpose({ open })
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.vl-launch-more { margin-top: 16px; }
+/* 间距由抽屉正文的 gap 统一给（2026-12-09 抽屉审计）：原先这里再挂 16px margin-top，
+   叠在 body 的 gap:16 上成了 32px，同屏其他块间隔都是 16——节拍断在这里。 */
+.vl-launch-more { margin-top: 0; }
 .vl-launch-more > summary { cursor: pointer; font-size: var(--mk-fs-micro); color: var(--mk-muted); list-style: none; }
 .vl-launch-more > summary::-webkit-details-marker { display: none; }
 .vl-launch-more > summary::before { content: '▸'; margin-right: 6px; color: var(--mk-faint); }

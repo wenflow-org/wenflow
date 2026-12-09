@@ -85,9 +85,15 @@ function fmtMs(ms: number): string {
 function barLeft(span: TraceSpan): string {
   return `${Math.min(100, (span.startMs / maxEnd.value) * 100)}%`
 }
+/** 条形宽度（2026-12-09 抽屉审计）：原先 left 与 width 各自 min(100, …)，
+ *  末端 span 的 left 已接近 100%，再叠一个百分比宽度就越过右边界，被 overflow:hidden
+ *  裁掉——链路最后一跳几乎看不见。宽度改为「余下可用比例」封顶。 */
 function barWidth(span: TraceSpan): string {
-  const pct = (Math.max(1, span.durationMs) / maxEnd.value) * 100
-  return `${Math.min(100, Math.max(0.6, pct))}%`
+  const total = maxEnd.value || 1
+  const leftPct = Math.min(100, (span.startMs / total) * 100)
+  const pct = (Math.max(1, span.durationMs) / total) * 100
+  const room = Math.max(0.6, 100 - leftPct)
+  return `${Math.min(room, Math.max(0.6, pct))}%`
 }
 
 /** 合成 traceId（没有链路 ID 的日志在表格里显示 log:<id>）：没有可聚合链路，只展示当前行 */

@@ -191,10 +191,12 @@ describe('ModelProvidersPanel', () => {
     expect(w.find('.mpp-toolbar').exists()).toBe(false)
     expect(w.find('.mpp-models__count').exists()).toBe(false)
     expect(w.findAll('.mpp-model-row')).toHaveLength(2)
-    // 添加入口只有这一颗主按钮（手动录入在弹窗底栏）
+    /* 2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入从清单弹窗底栏提到了卡头，
+       与「添加对话模型」并列——上游没这个模型时不再需要「先开列表再找出口」两步。
+       两个入口职责不同：主按钮 = 拉清单勾选，次按钮 = 直接填 ID。 */
     expect(w.findAll('.mpp-add')).toHaveLength(1)
     expect(w.find('.mpp-add').text()).toBe('＋ 添加对话模型')
-    expect(w.text()).not.toContain('手动录入')
+    expect(w.find('.mpp-manual').text()).toBe('手动录入')
   })
 
   it('「＋ 添加模型」是唯一入口：开弹窗并请宿主向上游重拉', async () => {
@@ -213,7 +215,9 @@ describe('ModelProvidersPanel', () => {
     const setup = w.find('.mpp-setup')
     expect(setup.exists()).toBe(true)
     expect(setup.text()).toContain('还没有挂载模型')
-    expect(setup.text()).toContain('向上游拉取清单')
+    // 2026-12-09 文案降噪：不再复述「点这里向上游拉取清单」的交互说明，
+    // 只留弹窗底部手动录入这一条按钮说不出的信息
+    expect(setup.text()).toContain('手动录入在弹窗底部')
     // 2026-10-28 对话模型为空时不铺空列表；向量 / 重排已拆成宿主的独立能力卡
     expect(w.find('.mpp-models__list').exists()).toBe(false)
     expect(w.findAll('.mpp-model-row')).toHaveLength(0)
@@ -260,10 +264,10 @@ describe('ModelProvidersPanel', () => {
     const caps = (i: number) => rows[i].findAll('.mpp-fn__chip').map((c) => c.text())
     expect(caps(0)).toEqual([])
     expect(caps(1)).toEqual(['视觉'])
-    // 强度标签带档位读数（2026-11-05）：只写「推理强度」看不出这台模型认哪几档
-    // 2026-11-30：去掉「支持」默认态说明词，压成「推理挡位 low / high」
-    expect(caps(2)).toEqual(['思考', '推理挡位 low / high'])
-    expect(rows[2].findAll('.mpp-fn__chip')[1].attributes('title')).toContain('声明支持')
+    // 强度挡位不再占一格标签（2026-12-09 降噪）：能力列回答「会不会」，挡位是规格，
+    // 并回「思考」的 title，槽位与旁边的视觉对齐。
+    expect(caps(2)).toEqual(['思考'])
+    expect(rows[2].findAll('.mpp-fn__chip')[0].attributes('title')).toContain('可调挡位 low / high')
     // 能力标签有可读文本，不只靠颜色
     expect(rows[1].findAll('.mpp-fn__chip').map((c) => c.text())).toEqual(['视觉'])
   })
@@ -358,7 +362,9 @@ describe('ModelProvidersPanel', () => {
     expect(addModelsMock).toHaveBeenCalledTimes(1)
     expect(w.find('.pmd').exists()).toBe(false)
     expect(w.find('.med-modal').exists()).toBe(true)
-    expect(w.find('.med-modal .mk-modal__title').text()).toContain('gpt-4o')
+    /* 2026-12-09 文案降噪：标题固定为「模型设置」，具体模型改由表单字段承载 */
+    expect(w.find('.med-modal .mk-modal__title').text()).toBe('模型设置')
+    expect((w.find('.med-modal .med-two input').element as HTMLInputElement).value).toBe('gpt-4o')
   })
 
   it('单模型测试走真实调用，结果回显在该模型行内', async () => {
@@ -385,8 +391,13 @@ describe('ModelProvidersPanel', () => {
 
   it('状态列只标例外：无告警的模型不再写「已挂载」', async () => {
     const w = await mountPanel()
-    // 全宽五列表：ID / 能力 / 路由使用 / 状态 / 操作 各占一列
-    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用', '状态', '操作'])
+    /* 全宽四列表：ID / 能力 / 路由使用 / 操作。
+       2026-12-09 用户「没有对齐，对齐一下」：原第 4 列「状态」只装例外徽标，
+       默认改由路由列表达后整列经常空着（表头悬在空白上、操作被推远），
+       徽标并进模型 ID 行，列数从 5 收到 4。 */
+    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用', '操作'])
+    // 例外徽标仍在，只是换了位置（跟着模型 ID）
+    expect(w.find('.mpp-model-row__idline .mpp-model-row__status').exists()).toBe(true)
     const rows = modelRows(w)
     /* 2026-11-02：「可用」被读成「连通过了」，改成直说行为的「可调用」；
        2026-11-04 弱化成一枚小圆点；

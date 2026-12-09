@@ -224,8 +224,11 @@ describe('MemoryReview 面板（学习者详情页签内）', () => {
     const filled = await mountPanels(makeDetail());
     const ft = filled.find('.mr__detail').text();
     expect(ft).toContain('已执行归并（可回滚 · 按次留档）');
-    // 别名族空但主族有记录：别名标题与其空态保留（对照语义）
-    expect(ft).toContain('别名归并（不删除记录：登记别名并改指向）');
+    /* 别名族空但主族有记录：别名标题与其空态保留（对照语义）。
+       2026-12-09 文案降噪：标题括号里的机制说明「不删除记录：登记别名并改指向」撤除
+       —— 那一层由空态与行内证据承担，标题只留族名。 */
+    expect(ft).toContain('别名归并');
+    expect(ft).not.toContain('登记别名并改指向');
     expect(ft).toContain('没有可回滚的别名归并。');
     filled.unmount();
   });

@@ -153,7 +153,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useIsDark } from '@/composables/useIsDark'
 import { conceptBandOf, hasMasterySignal } from '@/utils/graphSemantics'
 import { wrapGraphLabel } from '@/utils/graphLabel'
-import { layeredGraphPositions } from '@/utils/graphLayout'
+import { fitLayeredView, layeredGraphPositions } from '@/utils/graphLayout'
 import * as echarts from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
 import { TooltipComponent } from 'echarts/components'
@@ -682,20 +682,15 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
       if (p.y < minY) minY = p.y
       if (p.y > maxY) maxY = p.y
     }
-    /* 单层/单行时包围盒宽高为 0：给一个最小取景尺寸，避免 ECharts 把 0 宽高
-       归一化成一点；节点仍落在该取景盒中心。 */
-    const naturalW = Math.max(120, maxX - minX)
-    const naturalH = Math.max(80, maxY - minY)
-    const viewW = Math.min(availW, naturalW)
-    const viewH = Math.min(availH, naturalH)
-    const extraX = Math.max(0, availW - viewW) / 2
-    const extraY = Math.max(0, availH - viewH) / 2
-    layeredInsets = {
-      left: baseInsets.left + extraX,
-      right: baseInsets.right + extraX,
-      top: baseInsets.top + extraY,
-      bottom: baseInsets.bottom + extraY
-    }
+    /* 取景盒必须等比（2026-12-08 4K 走查：节点被横向拉成椭圆、层距失真）。
+       不能两轴各自 min(avail, natural)——宽度装不下、高度够用时只缩 x，
+       盒宽高比就与数据包围盒脱钩，ECharts 会把整张图非等比铺进去。
+       统一缩放系数 + 居中见 fitLayeredView（含单层/单行跨度为 0 的口径）。 */
+    layeredInsets = fitLayeredView(
+      { width: maxX - minX, height: maxY - minY },
+      { width: availW, height: availH },
+      baseInsets
+    )
   }
   const layered = !!layeredPositions
   lastLayeredLayout = layered
@@ -754,8 +749,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
            那一档下 ECharts 会把节点包围盒非等比铺满取景盒，2:1 的宽画布上就会被横向拉长
            （2026-11-09 4K 走查实测：横向被拉 ≈2.4 倍，节点间距失真、连线被扯平）。
            宽画布两侧留白是等比取景的必然代价，靠 fitGraphView 的留白与节点尺寸控制观感。
-           2026-11-29：分层布局（layered）下改用 layout:'none' + 自算像素坐标；坐标的
-           包围盒本身就是画布宽高比，不存在上面的拉伸问题。 */
+           2026-11-29：分层布局（layered）下改用 layout:'none' + 自算像素坐标；
+           坐标包围盒与取景盒的宽高比必须一致，否则同样会被非等比拉伸——
+           取景盒的等比收缩见 buildOption 里的 fitLayeredView（2026-12-08 4K 走查：
+           此前两轴各自 min，节点被横向拉成椭圆）。 */
         layout: layered ? 'none' : 'force',
         roam: true,
         draggable: true,

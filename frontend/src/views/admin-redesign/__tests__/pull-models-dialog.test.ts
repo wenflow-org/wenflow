@@ -196,8 +196,8 @@ describe('PullModelsDialog', () => {
     await open(w)
     // 默认 8 个上游模型里 1 个已添加 → 可添加 7 个
     expect(w.find('.pmd-cols__pick input').attributes('aria-label')).toBe('全选当前可添加的 7 个模型')
-    // 能力在哪里改：引入后点「配置」（清单本身不猜；不再有逐项确认层）
-    expect(w.text()).toContain('引入后可点该行的「配置」调整')
+    // 2026-12-09 文案降噪：默认不再常驻「引入后点该行配置」的交互说明（步骤在引入后的模型行里）
+    expect(w.text()).not.toContain('引入后可点该行')
 
     await w.find('.pmd-cols__pick input').setValue(true)
     await nextTick()
@@ -311,7 +311,7 @@ describe('PullModelsDialog', () => {
     expect(w.emitted('refetch')).toHaveLength(1)
 
     await w.setProps({ loading: true })
-    expect(w.find('.pmd-list').text()).toContain('正在向上游拉取模型清单')
+    expect(w.find('.pmd-list').text()).toContain('正在拉取模型清单')
     // 拉取中不摆出旧行，确认按钮也点不动
     expect(w.findAll('.pmd-row')).toHaveLength(0)
     expect(w.findAll('.pmd-foot button').find((b) => b.text() === '确认引入')!.attributes('disabled')).toBeDefined()
@@ -320,18 +320,18 @@ describe('PullModelsDialog', () => {
     expect(w.find('.pmd-empty--bad').text()).toBe('连接被拒绝')
 
     await w.setProps({ error: '', models: ['m-1', 'm-2'], stale: true })
-    expect(w.find('.pmd-list--stale').text()).toContain('先「重新获取」')
+    expect(w.find('.pmd-list--stale').text()).toContain('清单已过期')
     expect(w.findAll('.pmd-foot button').find((b) => b.text() === '确认引入')!.attributes('disabled')).toBeDefined()
   })
 
-  it('全部已添加时空态说明「都已添加」，表头全选点不动', async () => {
+  it('全部已添加时空态只说「暂无模型」，表头全选点不动', async () => {
     const all = mount(PullModelsDialog, {
       props: { models: ['BAAI/bge-m3'], registered: ['BAAI/bge-m3'] },
       global: { stubs: { teleport: true } },
     })
     await open(all)
     expect(all.findAll('.pmd-row')).toHaveLength(0)
-    expect(all.find('.pmd-empty').text()).toBe('上游模型都已添加')
+    expect(all.find('.pmd-empty').text()).toBe('暂无模型')
     expect(all.find('.pmd-cols__pick input').attributes('disabled')).toBeDefined()
 
     await switchView(all, '已添加')

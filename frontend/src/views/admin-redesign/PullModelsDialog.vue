@@ -69,29 +69,36 @@
             >{{ loading ? '拉取中…' : models.length ? '重新获取' : '获取模型' }}</button>
           </div>
 
-          <div class="pmd-cols">
-            <!-- 全选移到表头（2026-11-09 用户「把右下角那句全选移回表头第一列」）：
-                 点表头勾即全选当前列表里**可添加**的行 -->
-            <label class="pmd-cols__pick" :title="allPickTitle">
-              <input
-                type="checkbox"
-                :checked="allVisibleSelected"
-                :indeterminate="someVisibleSelected && !allVisibleSelected"
-                :disabled="!selectableVisibleRows.length"
-                :aria-label="allPickTitle"
-                @change="toggleAll"
-              />
-            </label>
-            <span>模型标识</span>
-            <span>连通状态</span>
-            <span class="pmd-cols__act">操作</span>
-          </div>
           <!-- 失败事实始终上屏：旧清单非空或连接已改动时，stale 文案不能顶替这次失败 -->
           <p v-if="error" class="pmd-empty pmd-empty--bad pmd-error-banner" role="alert">{{ error }}</p>
           <div class="pmd-list" :class="{ 'pmd-list--stale': stale && !loading }">
-            <p v-if="loading" class="pmd-empty">正在向上游拉取模型清单…</p>
-            <p v-else-if="stale" class="pmd-empty">清单已过期，先「重新获取」。</p>
-            <p v-else-if="!models.length" class="pmd-empty">没有拉取到模型。</p>
+            <!-- 表头搬进滚动容器做 sticky（2026-12-09 走查「加载不全，测试结构」）：
+                 原先表头在 .pmd-list 之外，而列表自带 1px 边框 + 纵向滚动条，
+                 两边的可用宽度差 5px，栅格起点因此对不齐；更麻烦的是 .pmd-list 自己
+                 max-height:44vh 内滚、.mk-modal__body 又一层 overflow-y:auto——
+                 双层滚动，滚到哪儿由指针落点决定，首行被切掉半截、末行也被切掉半截，
+                 看着像「只加载了一部分」。放进同一个滚动容器后，表头与行的内容宽度
+                 必然一致（同一个 padding box），表头用 sticky 常驻。 -->
+            <div class="pmd-cols">
+              <!-- 全选移到表头（2026-11-09 用户「把右下角那句全选移回表头第一列」）：
+                   点表头勾即全选当前列表里**可添加**的行 -->
+              <label class="pmd-cols__pick" :title="allPickTitle">
+                <input
+                  type="checkbox"
+                  :checked="allVisibleSelected"
+                  :indeterminate="someVisibleSelected && !allVisibleSelected"
+                  :disabled="!selectableVisibleRows.length"
+                  :aria-label="allPickTitle"
+                  @change="toggleAll"
+                />
+              </label>
+              <span>模型标识</span>
+              <span>连通状态</span>
+              <span class="pmd-cols__act">操作</span>
+            </div>
+            <p v-if="loading" class="pmd-empty">正在拉取模型清单…</p>
+            <p v-else-if="stale" class="pmd-empty">清单已过期</p>
+            <p v-else-if="!models.length" class="pmd-empty">没有拉取到模型</p>
             <template v-else>
               <div
                 v-for="row in visibleRows"
@@ -238,7 +245,7 @@ const props = withDefaults(defineProps<{
   stale: false,
   allowManual: true,
   allowConfigure: false,
-  hint: '引入后可点该行的「配置」调整思考 / 推理强度 / 视觉。',
+  hint: '',
   hiddenCount: 0,
   labels: () => ({}),
   types: () => ({}),
@@ -345,13 +352,13 @@ const selectableVisibleRows = computed(() => visibleRows.value.filter((row) => r
     宿主自己筛过清单时，它给的那句更准（是筛空了还是本来就没有）。 */
 const emptyMessage = computed(() => {
   if (query.value.trim()) return '没有匹配的模型'
-  if (!props.models.length) return props.emptyText || '这次没有拉取到模型'
+  if (!props.models.length) return props.emptyText || '没有拉取到模型'
   if (kindView.value === 'recommended' && kindFilteredRows.value.length < rows.value.length) {
-    return '推荐视图里没有可添加的对话模型，「全部模型」里仍可选'
+    return '推荐视图下没有可添加的对话模型'
   }
-  if (view.value === 'missing') return '上游模型都已添加'
-  if (view.value === 'added') return '还没有已添加的模型'
-  return props.emptyText || '这次没有拉取到模型'
+  if (view.value === 'missing') return '暂无模型'
+  if (view.value === 'added') return '暂无模型'
+  return props.emptyText || '没有拉取到模型'
 })
 const allVisibleSelected = computed(() =>
   selectableVisibleRows.value.length > 0
@@ -499,11 +506,18 @@ defineExpose({ openWith, isOpen: () => open.value })
 
 <style scoped>
 .pmd.mk-modal__panel { width: min(1040px, 96vw); max-width: none; }
+/* 面板内只有列表滚（2026-12-09）：body 改 flex 列，把剩余高度交给 .pmd-list，
+   自己不再产生第二层滚动。 */
+.pmd .mk-modal__body { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.pmd .pmd-hint { flex: none; }
 .pmd-toolbar {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  /* 不参与高度分配（2026-12-09）：body 改成 flex 列后，默认 flex-shrink:1 会在
+     清单长时把工具栏压扁、输入框被裁。工具栏恒为内容高。 */
+  flex: none;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -532,14 +546,29 @@ defineExpose({ openWith, isOpen: () => open.value })
   padding: 10px 12px 6px;
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
+  /* 表头与行同一套栅格 + 同一内衬，且在同一个滚动容器里（2026-12-09）：
+     表头 sticky 常驻，滚动时不跟着走。底色必须与面板同面，否则行会从字下透出来。 */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mk-surface);
+  border-bottom: 1px solid var(--mk-line);
 }
 .pmd-cols__pick { display: inline-flex; align-items: center; cursor: pointer; }
 .pmd-cols__pick input { cursor: pointer; }
 .pmd-cols__pick input:disabled { cursor: default; }
 .pmd-cols__act { text-align: right; }
+/* 列表是**唯一**滚动容器（2026-12-09 走查「加载不全」）：原先 .pmd-list 自己
+   max-height:44vh 内滚，而外层 .mk-modal__body 也是 overflow-y:auto——两层都能滚，
+   指针落在列表里滚列表、落在外层滚外层，于是首行/末行常被切一半，看着像没加载完。
+   现在列表吃掉面板剩余高度（min-height:0 是 flex 子项能缩的前提），body 不再滚。
+   scrollbar-gutter:stable 让有/无滚动条时行宽不跳，表头与行始终对齐。 */
 .pmd-list {
-  max-height: 44vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
 }

@@ -10,10 +10,12 @@
       </template>
     </MkPageHead>
     <!-- 后端学习者域窗口截断口径（2026-10-04 解锁 50→500；2026-10-10 窗口 500→2000，
-         有多少加载多少）：只在真截断（total > 已载）时出现并给真实数字，全量加载后整条消失 -->
+         有多少加载多少）：只在真截断（total > 已载）时出现并给真实数字，全量加载后整条消失。
+         2026-12-09 文案降噪：原句「共 N 位学习者，当前显示前 M 位」把总数说了两遍
+         （分页器已有「共 N 条」），此处只报窗口这一件分页器没有的事实。 -->
     <div v-if="learnerTotal != null && learnerTotal > liveLearners.length" class="mk-status mk-status--muted">
       <span class="mk-status__dot"></span>
-      <span class="mk-status__meta">共 {{ learnerTotal }} 位学习者，当前显示前 {{ liveLearners.length }} 位</span>
+      <span class="mk-status__meta">仅显示前 {{ liveLearners.length }} 位</span>
     </div>
     <!-- 审核 #17（2026-10-06）：已有旧行时刷新失败此前无任何呈现（loadFailed 要求列表为空），
          页面继续把上次结果当当前值——补一条行内告警 + 重试出口（对照 Feedback.vue 行内告警判例） -->
@@ -138,7 +140,7 @@
         </div>
       </div>
 
-      <MockSkeletonTable v-if="liveLoading && !rows.length" :cols="7" />
+      <MockSkeletonTable v-if="liveLoading && !rows.length" :cols="7" flat />
       <!-- 审核 #17（2026-10-06）：加载失败走原语错误档（红系图标 + role=alert + 重试中反馈），
            不再与中性空态同款 -->
       <div v-else-if="loadFailed" class="lc-fail" :title="liveFailureRaw.learners || undefined">
@@ -329,7 +331,7 @@
           v-else
           min
           :title="isFiltered ? '没有匹配的学习者' : '暂无学习者快照'"
-          :description="isFiltered ? '当前风险档或搜索条件下没有匹配学习者，可清除筛选查看全部。' : '学习者快照来自学习活动；账号已建立但还没产生学习证据时这里为空。'"
+          :description="isFiltered ? '' : '账号已建立但尚无学习证据时这里为空'"
           :action-text="isFiltered ? '清除筛选' : '查看用户账号'"
           @action="isFiltered ? clearFilters() : goPeople()"
         />
@@ -348,9 +350,9 @@
     <!-- C2 干预动线：风险学习者 → 查看会话 / 发送站内提醒（对标英跃"过程管理"） -->
     <Teleport to="body">
       <div v-if="intervene" ref="interveneMaskRef" class="mk-modal">
-        <div ref="intervenePanelRef" class="mk-modal__panel" role="dialog" aria-label="发送站内提醒">
+        <div ref="intervenePanelRef" class="mk-modal__panel" role="dialog" :aria-label="interveneIsInvite ? '发送学习邀请' : '发送站内提醒'">
           <div class="mk-modal__head">
-            <h3 class="mk-modal__title">站内提醒 · {{ intervene.name }}</h3>
+            <h3 class="mk-modal__title">{{ interveneIsInvite ? '学习邀请' : '站内提醒' }} · {{ intervene.name }}</h3>
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="intervene = null">✕</button>
           </div>
           <div class="mk-modal__body">
@@ -364,18 +366,18 @@
             <!-- 2026-10-31 二轮评审 P2：第一格是标题不是动作复述——Label 改「提醒标题 *」；
                  内容本就选填（COPY 约定 R7：非必填不标注），不再加误导性必填星号 -->
             <label class="mk-field">
-              <span class="mk-field__label">提醒标题 <em class="mk-field__req">*</em></span>
+              <span class="mk-field__label">{{ interveneIsInvite ? '邀请标题' : '提醒标题' }} <em class="mk-field__req">*</em></span>
               <input v-model="interveneTitle" class="mk-field__input" placeholder="例如：学习状态提醒" />
             </label>
             <label class="mk-field">
-              <span class="mk-field__label">提醒内容</span>
+              <span class="mk-field__label">{{ interveneIsInvite ? '邀请内容' : '提醒内容' }}</span>
               <textarea v-model="interveneBody" class="mk-field__textarea" rows="3" placeholder="例如：检测到学习疲劳偏高，建议休息后继续学习"></textarea>
             </label>
           </div>
           <div class="mk-modal__foot">
             <button type="button" class="mk-btn" @click="intervene = null">取消</button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="interveneSending || !interveneTitle.trim()" @click="sendIntervene">
-              {{ interveneSending ? '发送中…' : '发送提醒' }}
+              {{ interveneSending ? '发送中…' : (interveneIsInvite ? '发送邀请' : '发送提醒') }}
             </button>
           </div>
         </div>
@@ -491,6 +493,8 @@ function openDetail(r: Row) {
 
 /* —— C2 干预动线：风险学习者 → 查看会话 / 发送站内提醒 —— */
 const intervene = ref<Row | null>(null)
+/** 「发邀请」与「发提醒」是同一张弹窗的两个分支：未开始的学习者走邀请支线，命名跟着分支走 */
+const interveneIsInvite = computed(() => !!intervene.value && notStarted(intervene.value))
 const interveneTitle = ref('')
 const interveneBody = ref('')
 const interveneSending = ref(false)
@@ -731,9 +735,11 @@ const coverageFractionText = computed(() =>
   loadFailed.value || !rows.value.length ? '' : `${confRows.value.length}/${rows.value.length} 位`
 )
 /** 覆盖率口径（2026-11-11 困惑测试 #32）：分子是「有学习任务且测得置信度」，不是「有快照」
-    （已加载学习者人人有快照）；未开始学习的用户计入分母。 */
+    （已加载学习者人人有快照）；未开始学习的用户计入分母。
+    2026-12-09：分子/分母已由数值行注记（coverageFractionText）就地给出，title 只补
+    注记说不出的那件事——未开始学习的账号也在分母里。 */
 const coverageTitle = computed(
-  () => `有学习任务且测得置信度的学习者 ${confRows.value.length} / 已加载 ${rows.value.length} 位。未开始学习的学习者计入分母`
+  () => `分子是有学习任务且测得置信度的学习者，未开始学习的学习者计入分母`
 )
 /** 平均值必须带基数：n= 之外的行（无任务/无快照）不进均值，读数才知道它代表谁。
     2026-11-11（困惑测试 #31/#32）：有数据时也要给口径——此前有样本即返回空串，

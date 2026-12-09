@@ -873,7 +873,9 @@ export function advisoryOpsText(a: OpsAdvisoryLike | null | undefined): string {
 
 export function advisoryOpsBadgeCls(a: OpsAdvisoryLike | null | undefined): string {
   if (a?.learnerResponse?.action === 'keep') return 'mk-badge--muted'
-  return a?.priority === 'high' ? 'mk-badge--bad' : a?.priority === 'medium' ? 'mk-badge--warn' : 'mk-badge--info'
+  /* 2026-12-08 视觉降噪：只有高优先级上色。中/低优先级此前分别发琥珀/蓝实心胶囊，
+     在「总结·建议」列里两枚暖色块会压过左侧状态与右侧关注度——处置信息在悬停里一样读得到。 */
+  return a?.priority === 'high' ? 'mk-badge--bad' : 'mk-badge--muted'
 }
 
 /** 悬停：优先级 · 影响范围 · 触发原因 · 建议动作 · 处置 —— 学员端长句退到末尾当证据 */

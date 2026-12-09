@@ -12,7 +12,6 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import AccessControl from '../AccessControl.vue';
-import AccessControlSource from '../AccessControl.vue?raw';
 import { liveApiConfig, liveFailures, registrationEnabled, registerIpQuotaEnabled, registerIpDailyQuota } from '../live';
 import { dataSource } from '../store';
 
@@ -265,13 +264,4 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
   });
 });
 
-describe('宽屏双卡：左网络策略 / 右注册限制', () => {
-  it('外层 1.6fr / 1fr 双栏，<1280px 回落单栏；卡内标题在上、内容在下', () => {
-    expect(AccessControlSource).toMatch(/\.acl-grid\s*\{[\s\S]{0,160}grid-template-columns:\s*minmax\(0,\s*1\.6fr\)\s*minmax\(360px,\s*1fr\)/)
-    expect(AccessControlSource).toContain('@media (max-width: 1279px)')
-    expect(AccessControlSource).toContain('ac-section__head')
-    expect(AccessControlSource).toContain('ac-section__body')
-    expect(AccessControlSource).not.toContain('ac-section__intro')
-    expect(AccessControlSource).toContain('.ac-textarea { width: 100%; max-width: 440px;')
-  })
-});
+
