@@ -56,7 +56,13 @@
         },
         "muse-ember-1.1": {
           "label": "muse-ember-1.1",
-          "tier": "chat"
+          "tier": "chat",
+          "supportsThinking": true,
+          "reasoningEfforts": ["low", "medium", "high"],
+          "maxOutputTokens": 131072,
+          "defaultMaxTokens": 32768,
+          "reasoningReserveTokens": 8192,
+          "description": "2026-12-10 补全能力声明：此前只写 tier，导致平台按「未声明=不思考」处理，不发 thinking/reasoning_effort、也不做推理预算预留。实测它默认就思考（一句话判分也烧 366–398 reasoning token）且与正文共享 max_tokens——简答判分器把 400 预算写死时 reasoning 吃满、正文为空（finish_reason=length → TRUNCATED_EMPTY_OUTPUT）。声明 supportsThinking 后，thinking-policy 会按 reasoningReserveTokens 为推理额外预留，从机制上避免同类空输出。reasoningEfforts 三档均实测被上游接受。vision 未声明（探针未拿到可确认的正向结果，不猜）。"
         }
       },
       "enabled": true
