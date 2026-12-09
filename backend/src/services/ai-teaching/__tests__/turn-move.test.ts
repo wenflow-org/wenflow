@@ -107,6 +107,32 @@ describe('turn-move 仲裁', () => {
       expect(decision.checkpointDivergence).toBe(true);
     });
 
+    it('rescue 回合不再发检查点（硬闸接上 move：情绪急救轮不推进新知识点）', () => {
+      const distressed = resolveTurnMove({
+        precheck: makePrecheck({ emotionalDistress: true }),
+        emitCheckpoint: true,
+      });
+      expect(distressed.move).toBe('rescue');
+      expect(distressed.expectsCheckpoint).toBe(false);
+      expect(distressed.hardGates.emitCheckpoint).toBe(false);
+      expect(distressed.checkpointDivergence).toBe(true);
+
+      const frustrated = resolveTurnMove({ frustratedStreak: 2, emitCheckpoint: true });
+      expect(frustrated.move).toBe('rescue');
+      expect(frustrated.hardGates.emitCheckpoint).toBe(false);
+    });
+
+    it('只有 rescue / yield_check 压检查点，demonstrate 与 yield_pace 不误伤', () => {
+      const demonstrated = resolveTurnMove({ confusedStreak: 2, emitCheckpoint: true });
+      expect(demonstrated.move).toBe('demonstrate');
+      expect(demonstrated.hardGates.emitCheckpoint).toBe(true);
+      expect(demonstrated.checkpointState).toBe('emit');
+
+      const paced = resolveTurnMove({ precheck: makePrecheck({ paceRequest: true }), emitCheckpoint: true });
+      expect(paced.move).toBe('yield_pace');
+      expect(paced.hardGates.emitCheckpoint).toBe(true);
+    });
+
     it('要求换节奏 → yield_pace，但仍按计划出题', () => {
       const decision = resolveTurnMove({
         precheck: makePrecheck({ paceRequest: true }),
