@@ -90,16 +90,17 @@ export function userDirectory(userId: string): string {
 }
 
 /**
- * 历史无前缀目录（读路径兼容，2026-09-24 发现）：加 `user_` 前缀的目录约定上线之前，
- * 旧上传直接落在 `<root>/<sanitized-userId>/`。这些资料对当前管线（清单/brief/附件打包）
- * 全部不可见——读路径对旧目录做回退兼容，写路径仍只写新前缀目录。
+ * 历史目录兼容（2026-09-24 发现）：曾计划给目录加 `user_` 前缀，但落地后 current/legacy
+ * 两套路径实际相同（都是 `<root>/<sanitized-userId>/`）；保留该函数与 userDirectories 的
+ * 去重逻辑，是为了兼容部署里可能存在的旧目录。**不要在这里重新引入前缀**——一旦写入
+ * 新目录，已有上传会立刻从清单/brief/附件打包里消失。
  */
 function legacyUserDirectory(userId: string): string {
   const safe = String(userId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
   return path.join(resolveMaterialsRoot(), safe || 'anonymous');
 }
 
-/** 该用户的所有候选目录：新前缀目录优先，旧无前缀目录兜底（去重）。 */
+/** 该用户的所有候选目录（去重；当前约定下只有同一个目录）。 */
 function userDirectories(userId: string): string[] {
   const current = userDirectory(userId);
   const legacy = legacyUserDirectory(userId);

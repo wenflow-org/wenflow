@@ -23,6 +23,7 @@ import { applyMaterialRerankGate } from '../services/materials/material-rerank.s
 import { applyMaterialFitGate } from '../services/materials/material-fit.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
+import { isPluginEnabledSync } from '../services/plugin-states.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
 import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
 import {
@@ -68,7 +69,7 @@ export function isSemanticMaterialPackEnabled(): boolean {
 }
 
 /**
- * 总超时上限（毫秒）：到点即 fail-open 跳过，避免 path 生成被检索拖死。env 可覆盖，封顶 120s。
+ * 总超时上限（毫秒）：到点即 fail-open 跳过，避免 path 生成被检索拖死。env 可覆盖，封顶 180s。
  * 默认 90s（2026-09-26 多案例实测对齐 async）：阶段实测 = 搜索 ~4s + 抓取 ~8s（4/5 成功）
  * + 抽取 22-30s/**条候选串行**——60s 只够"第一条抽取一次成功"，第一条 not_found 再试
  * 第二条必爆（五案例 E2E 中 3/5 超时即此因）。90s 容纳"抓取顺利 + 两条候选"；
@@ -177,6 +178,16 @@ export async function resolveMaterialPacksImpl(this: any,
   ): Promise<MaterialPackResult[] | null> {
     if (!needsMaterial) return null;
     if (!isMaterialCollectionEnabled()) return null;
+
+    // 联网插件停用 = 外部检索一律不发（与 executeSkill 的 plugin-gate 同口径）。
+    // path 侧是直接 import 调用的内部入口，不经过 executeSkill，必须在入口自检；
+    // 否则管理员关掉「联网」后，goal→path 仍会把查询与用户上下文发到第三方搜索。
+    if (!isPluginEnabledSync('web')) {
+      logger.info('[path-coordinator] 联网插件已停用，跳过资料采集（管理员开关）', {
+        userId: typeof userId === 'string' ? userId.trim() : null,
+      });
+      return null;
+    }
 
     const collectorUserId = typeof userId === 'string' ? userId.trim() : '';
 

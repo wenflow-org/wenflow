@@ -1,10 +1,11 @@
 /**
  * 网页搜索编排服务（外挂能力 web-search 的运行时入口）。
  *
- * 职责：校验入参 → 按 SEARCH_PROVIDER 顺序逐个 provider 尝试 → 失败自动降级 →
- * 返回统一结构（含实际命中的 provider 与尝试链）。
+ * 职责：校验入参 → 按 SEARCH_PROVIDER 顺序尝试 provider → 返回统一结构（含实际命中的
+ * provider 与尝试链）。
  *
- * 阶段 1 只绑定 TinyFish；Tavily / Exa 通过 providers/index.ts 注册即可接入，本文件无需改动。
+ * 注意：搜索通道在平台配置里是 `single: true`（2026-11-10）——运行时顺序恒为 1 个 provider，
+ * **不做链式降级**（失败即报错）；循环保留是为了测试/内部编排显式传入多 provider 时仍可用。
  */
 
 import { logger } from '../../utils/logger';
@@ -46,7 +47,7 @@ export async function searchWeb(input: SearchQuery, options: SearchWebOptions = 
 
   for (const id of order) {
     const provider = providers[id];
-    // 未在当前构建中实现的 provider（如阶段 3 之前的 tavily）直接跳过，不产生噪声
+    // 未在当前构建中实现的 provider（防御：注册表与实现不同步）直接跳过，不产生噪声
     if (!provider) continue;
     if (!provider.isConfigured()) continue;
 

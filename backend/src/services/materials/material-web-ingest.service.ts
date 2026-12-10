@@ -58,7 +58,22 @@ export interface IngestWebMaterialResult {
   deduped: boolean;
 }
 
-/** URL 规范化：小写 host、去 hash、去尾斜杠——同一页面的琐碎变体归一。 */
+/**
+ * 渠道跟踪参数（utm_* / 广告点击 id）：不影响页面内容，只制造同一页面的重复记录。
+ * 白名单式剔除——业务查询参数（如 ?id=、?page=）必须保留，否则会误伤详情页。
+ */
+const TRACKING_QUERY_PARAM_RE = /^(utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|yclid|_hsenc|_hsmi|ref_src|ref_url)$/i;
+
+function stripTrackingQueryParams(params: URLSearchParams): string {
+  const kept = new URLSearchParams();
+  for (const [key, value] of params) {
+    if (!TRACKING_QUERY_PARAM_RE.test(key)) kept.append(key, value);
+  }
+  const text = kept.toString();
+  return text ? `?${text}` : '';
+}
+
+/** URL 规范化：小写 host、去 hash、去尾斜杠、去渠道跟踪参数——同一页面的琐碎变体归一。 */
 export function normalizeSourceUrl(url: string): string {
   const raw = String(url || '').trim();
   if (!raw) return '';
@@ -66,7 +81,7 @@ export function normalizeSourceUrl(url: string): string {
     const parsed = new URL(raw);
     parsed.hash = '';
     const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : parsed.pathname;
-    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`;
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${stripTrackingQueryParams(parsed.searchParams)}`;
   } catch {
     return raw;
   }

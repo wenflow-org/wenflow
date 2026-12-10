@@ -15,6 +15,7 @@ import { findWebRecordByTitle, ingestWebMaterial } from '../materials/material-w
 import { extractSectionWindow } from '../materials/material-sections';
 import { readMaterial } from '../materials/material-store';
 import { rankSources, selectDiversifiedSources } from '../../skills/path-material-collect';
+import { isPluginEnabledSync } from '../plugin-states.service';
 
 /** 补充窗口上限（课堂上下文预算紧，正文截 1200 字）。 */
 export const SUPPLEMENT_EXCERPT_CHARS = 1200;
@@ -62,6 +63,8 @@ export async function fetchSupplementMaterial(
 ): Promise<SupplementFetchOutcome> {
   const trimmedQuery = String(query || topic || '').trim();
   if (!userId || !trimmedQuery) return { ok: false, error: 'empty-input' };
+  // 管理员停用「联网」后不再发起外部检索（同 plugin-gate 口径；本链是内部直调，不走 executeSkill）。
+  if (!isPluginEnabledSync('web')) return { ok: false, error: 'web-disabled' };
   try {
     // ① 库里已有同题资料（重复请求/备课补采过）→ 直接复用
     const existing = deps.findWebRecordByTitle(userId, trimmedQuery);
@@ -215,7 +218,7 @@ import { extractHttpUrls, isSafePublicHttpUrl } from '../../utils/url-safety';
 /** 每节课最多读几条学生链接（独立于 supplement 的每课 1 次）。 */
 export const STUDENT_LINK_MAX_PER_LESSON = 3;
 
-export type StudentLinkSkipReason = 'no-url' | 'closed-book' | 'unsafe-url' | 'quota-exhausted';
+export type StudentLinkSkipReason = 'no-url' | 'closed-book' | 'web-disabled' | 'unsafe-url' | 'quota-exhausted';
 
 export type StudentLinkPlan =
   | { action: 'read'; url: string }
@@ -224,17 +227,20 @@ export type StudentLinkPlan =
 /**
  * 回合前判定：这条学生消息要不要预读链接（纯函数，单测锚点）。
  * 规则：抽第一条 http(s) URL；闭卷模式不下发抓取（status 提示走 closed-mode，让学生贴正文）；
+ * 管理员停用联网插件（`webEnabled=false`）不下发（status 走 web-disabled）；
  * 每课独立配额 STUDENT_LINK_MAX_PER_LESSON；SSRF 闸不过的 URL 不抓（status=unsafe 提示贴正文）。
  */
 export function planStudentLinkRead(
   message: string,
   sessionArtifacts: Record<string, unknown> | undefined,
-  linkReadCount: number
+  linkReadCount: number,
+  webEnabled = true
 ): StudentLinkPlan {
   const urls = extractHttpUrls(message, 1);
   if (urls.length === 0) return { action: 'skip', reason: 'no-url' };
   const url = urls[0];
   if (sessionArtifacts?.allowWebSupplement === false) return { action: 'skip', reason: 'closed-book', url };
+  if (!webEnabled) return { action: 'skip', reason: 'web-disabled', url };
   if (linkReadCount >= STUDENT_LINK_MAX_PER_LESSON) return { action: 'skip', reason: 'quota-exhausted', url };
   const safety = isSafePublicHttpUrl(url);
   if (!safety.ok) return { action: 'skip', reason: 'unsafe-url', url };
@@ -262,6 +268,8 @@ export async function readStudentLink(
   deps: { fetchWeb: typeof fetchWeb } = { fetchWeb }
 ): Promise<StudentLinkOutcome> {
   const startedAt = Date.now();
+  // 防御性同口径闸：plan 已按 plugin 状态跳过；这里再挡一次，避免其他调用点绕过判定。
+  if (!isPluginEnabledSync('web')) return { ok: false, url, code: 'blocked', durationMs: 0 };
   try {
     const outcome = await Promise.race([
       deps.fetchWeb({
@@ -334,12 +342,15 @@ export interface SupplementSyncRequestLike {
 export function supplementSyncPlan(
   request: SupplementSyncRequestLike | null | undefined,
   existingSlot: SupplementSlot | undefined,
-  sessionArtifacts: Record<string, unknown> | undefined
+  sessionArtifacts: Record<string, unknown> | undefined,
+  webEnabled = true
 ): boolean {
   const topic = String(request?.topic || '').trim();
   if (!topic) return false;
   if (existingSlot) return false;
   if (sessionArtifacts?.allowWebSupplement === false) return false;
+  // 联网插件停用：不做同步采集，也不在此处起后台（后台入口 fetchSupplementMaterial 同样自检）。
+  if (!webEnabled) return false;
   return true;
 }
 

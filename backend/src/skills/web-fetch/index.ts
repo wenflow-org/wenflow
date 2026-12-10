@@ -14,6 +14,7 @@
 import { fetchWeb } from '../../services/fetch';
 import { FetchError } from '../../services/fetch/types';
 import type { FetchFormat, FetchContentItem, FetchItemError } from '../../services/fetch/types';
+import { isSafePublicHttpUrl } from '../../utils/url-safety';
 import { SkillDefinition, SkillExecutionResult } from '../protocol';
 
 export interface WebFetchInput {
@@ -91,6 +92,7 @@ const WEB_FETCH_ERROR_MESSAGES: Record<string, string> = {
   FETCH_UPSTREAM_TIMEOUT: '抓取上游响应超时',
   FETCH_ALL_PROVIDERS_FAILED: '所有抓取 provider 均调用失败',
   FETCH_ALL_URLS_FAILED: '所有 URL 均抓取失败',
+  WEB_FETCH_UNSAFE_URL: '抓取地址不允许指向本机、内网或携带凭据的地址',
 };
 
 export async function executeWebFetch(
@@ -112,10 +114,33 @@ export async function executeWebFetch(
     };
   }
 
+  // Capability Runtime 入口的 URL 来自模型/工具调用（不可信输入）：先按与「学生贴链接」
+  // 同一套字面量闸拒掉 localhost / 内网 / 带凭据地址，避免把探测请求交给抓取 provider。
+  // 内部链路（搜索→抓取）不经过这里，保留既有「搜索来源已过搜索引擎筛查」的约定。
+  const safeUrls: string[] = [];
+  const unsafeErrors: FetchItemError[] = [];
+  for (const url of urls) {
+    if (isSafePublicHttpUrl(url).ok) {
+      safeUrls.push(url);
+    } else {
+      unsafeErrors.push({ url, code: 'unsafe_url', message: '地址指向本机/内网或带凭据，已拒绝抓取' });
+    }
+  }
+  if (safeUrls.length === 0) {
+    return {
+      success: false,
+      error: {
+        code: 'WEB_FETCH_UNSAFE_URL',
+        message: WEB_FETCH_ERROR_MESSAGES.WEB_FETCH_UNSAFE_URL,
+      },
+      duration: Date.now() - startedAt,
+    };
+  }
+
   try {
     const response = await fetchWeb(
       {
-        urls,
+        urls: safeUrls,
         format: input.format,
         includeSelectors: input.includeSelectors,
         excludeSelectors: input.excludeSelectors,
@@ -138,7 +163,8 @@ export async function executeWebFetch(
         attempts: response.attempts,
         latencyMs: response.latencyMs,
         results: response.results,
-        errors: response.errors,
+        // 不安全 URL 与上游部分失败同构：不清空其余成功结果，但必须让调用方看见被拒地址。
+        errors: [...response.errors, ...unsafeErrors],
       },
       duration: Date.now() - startedAt,
     };

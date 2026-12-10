@@ -45,6 +45,33 @@ describe('web-fetch skill', () => {
     expect(fetchWebMock).not.toHaveBeenCalled();
   });
 
+  it('全部是内网/本机地址 → 直接拒绝，不把探测请求交给抓取 provider', async () => {
+    const result = await executeWebFetch({
+      urls: ['http://127.0.0.1:3001/api', 'http://169.254.169.254/latest/meta-data', 'http://[::ffff:127.0.0.1]/admin'],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('WEB_FETCH_UNSAFE_URL');
+    expect(fetchWebMock).not.toHaveBeenCalled();
+  });
+
+  it('公私混排 → 只抓公网地址，内网地址作为逐条错误返回', async () => {
+    fetchWebMock.mockResolvedValue(providerResponse());
+
+    const result = await executeWebFetch({
+      urls: ['https://example.com/a', 'http://192.168.1.10/admin'],
+    });
+
+    expect(result.success).toBe(true);
+    expect(fetchWebMock).toHaveBeenCalledWith(
+      expect.objectContaining({ urls: ['https://example.com/a'] }),
+      expect.anything()
+    );
+    expect(result.output?.errors).toEqual([
+      expect.objectContaining({ url: 'http://192.168.1.10/admin', code: 'unsafe_url' }),
+    ]);
+  });
+
   it('成功时透传统一结果结构（含 errors）', async () => {
     fetchWebMock.mockResolvedValue(providerResponse());
 

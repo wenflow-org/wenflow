@@ -42,11 +42,18 @@ jest.mock('../../skills/path-material-collect', () => ({
   collectMaterialForGoal: jest.fn(),
 }))
 
+// 联网插件开关（2026-12-10）：path 侧直调采集，不经 executeSkill 的 plugin-gate，必须自检。
+jest.mock('../../services/plugin-states.service', () => ({
+  isPluginEnabledSync: jest.fn(() => true),
+}))
+
 import pathOrchestrator from '../path.coordinator'
 import { collectMaterialForGoal } from '../../skills/path-material-collect'
+import { isPluginEnabledSync } from '../../services/plugin-states.service'
 import { logger } from '../../utils/logger'
 
 const collectMock = collectMaterialForGoal as jest.Mock
+const pluginEnabledMock = isPluginEnabledSync as jest.Mock
 const warnMock = logger.warn as jest.Mock
 const infoMock = logger.info as jest.Mock
 
@@ -91,6 +98,7 @@ const FAKE_PACK_RESULT = {
 
 afterEach(() => {
   collectMock.mockReset()
+  pluginEnabledMock.mockReturnValue(true)
   warnMock.mockReset()
   infoMock.mockReset()
   delete process.env.MATERIAL_COLLECTION_DISABLED
@@ -205,8 +213,21 @@ describe('path.coordinator 资料采集接线', () => {
     expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
   })
 
-  it('有需求 → 调用采集并写入 resources.materials（含 sections[].id / keyPoints）', async () => {
-    collectMock.mockResolvedValue([FAKE_PACK_RESULT])
+  it('联网插件停用 → 不调用采集、不写 materials（管理员开关对内部入口同样生效）', async () => {
+    pluginEnabledMock.mockReturnValue(false)
+
+    const result = await pathOrchestrator.previewNormalizedGoalInput({
+      userId: 'u1',
+      rawGoal: '按指南设计活动',
+      visibleSummary: VISIBLE_WITH_NEED,
+    } as any)
+
+    expect(collectMock).not.toHaveBeenCalled()
+    expect(result.userProfile.normalizedInput.resources.materials).toBeUndefined()
+    expect(infoMock.mock.calls.some(([message]) => String(message).includes('联网插件已停用'))).toBe(true)
+  })
+
+  it('有需求 → 调用采集并写入 resources.materials（含 sections[].id / keyPoints）', async () => {    collectMock.mockResolvedValue([FAKE_PACK_RESULT])
 
     const result = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'u1',
