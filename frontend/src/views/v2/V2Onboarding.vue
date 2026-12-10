@@ -468,14 +468,14 @@ async function goDashboard() {
   display: flex;
   gap: 8px;
   padding: 9px 12px;
-  border-radius: 12px 12px 12px 4px; /* 圆角阶梯：面板 + 内芯尾角 */
+  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs); /* 圆角阶梯：面板 + 内芯尾角 */
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.55;
   max-width: 86%;
 }
 .ob__bubble--user {
   justify-self: end;
-  border-radius: 12px 12px 4px 12px;
+  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs) var(--mk-radius-lg);
   color: var(--ink);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, transparent);

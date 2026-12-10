@@ -2052,12 +2052,12 @@ onUnmounted(() => {
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
 
 .evaluation-transcript-item--user .evaluation-transcript-item__main {
-  border-radius: 16px 4px 16px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl);
   border-color: color-mix(in srgb, var(--blue) 22%, transparent);
   background: color-mix(in srgb, var(--blue) 7%, var(--surface));
 }

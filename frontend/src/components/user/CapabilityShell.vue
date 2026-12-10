@@ -247,7 +247,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
 .uc__body :deep(.btn),
 .uc__body :deep(.btn--primary),
 .uc__body :deep(.btn--ghost) {
-  border-radius: 12px !important;
+  border-radius: var(--mk-radius-lg) !important;
 }
 
 @media (max-width: 1100px) {

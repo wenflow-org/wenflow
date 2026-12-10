@@ -2459,7 +2459,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   /* 原型 .wf-msg--me p：右上 4px 圆角 + 实色蓝底（蓝渐变与 24% 蓝色投影已退役） */
   background: var(--blue);
   color: var(--text-on-primary);
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   white-space: pre-wrap;
 }
 /* 用户消息编辑按钮（hover 显示；触屏常显） */

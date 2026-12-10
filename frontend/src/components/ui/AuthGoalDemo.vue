@@ -81,14 +81,14 @@ const isDark = useIsDark();
   background: var(--blue);
   color: var(--wf-text-on-primary);
   padding: 9px 13px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   max-width: 88%;
 }
 .demo__msg--ai { display: flex; gap: 9px; align-items: flex-start; }
 .demo__msg--ai > div {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   padding: 9px 12px;
 }
 .demo__msg--ai p { margin: 0; color: var(--ink); }

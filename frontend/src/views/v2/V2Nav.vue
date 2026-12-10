@@ -552,7 +552,7 @@ onUnmounted(() => {
   color: var(--red-ink) !important;
   border-top: 1px solid var(--line) !important;
   margin-top: 2px;
-  border-radius: 0 0 8px 8px !important;
+  border-radius: 0 0 var(--mk-radius-md) var(--mk-radius-md) !important;
 }
 /* 窄屏顶栏：头像 44px 触控（已由基线保证），图标微缩 */
 @media (max-width: 1023.98px) {

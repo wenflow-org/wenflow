@@ -560,7 +560,7 @@ main {
      420px 上限只在宽卡时生效，桌面 420 卡和手机 362 卡都保持原宽度。 */
   max-width: min(92%, 420px);
   padding: 10px 13px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   color: var(--text-on-primary);
   /* 用户气泡同样退掉渐变，改实心品牌蓝（主色实心化是全站口径） */
   background: var(--blue);
@@ -581,7 +581,7 @@ main {
   position: relative;
   background: var(--soft);
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   padding: 10px 13px;
   color: var(--ink);
 }

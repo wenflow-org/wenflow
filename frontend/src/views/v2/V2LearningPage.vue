@@ -5057,7 +5057,7 @@ onBeforeUnmount(() => {
      白字在 #2f6ae0 上对比度约 4.9:1，仍过 AA。 */
   background: var(--blue);
   color: var(--text-on-primary);
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   white-space: pre-wrap;
 }
 /* 用户消息编辑按钮（hover 显示；触屏常显） */
@@ -5146,7 +5146,7 @@ onBeforeUnmount(() => {
   /* 2026-11-25 阅读版式：14→14.5、行高 1.65→1.75，段落间距 8→10；
      720px 列宽下中文约 45 字/行，读起来不再像运维日志。 */
   font-size: calc(14.5px * var(--mk-fs-scale)); line-height: 1.75;
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%); color: var(--ink);
 }
 .msg--ai .msg__bubble { border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
@@ -5428,12 +5428,12 @@ onBeforeUnmount(() => {
 .peerdock__bubble {
   max-width: 100%; padding: 9px 12px;
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6;
-  border-radius: 4px 16px 16px 16px; /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
   background: color-mix(in srgb, var(--blue) 6%, var(--surface)); color: var(--ink);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
 }
 .peerdock__msg--me .peerdock__bubble {
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   /* 实色 --blue（原 var(--blue,·)→var(--blue-deep,·) 渐变退役；--blue 挂在 :root，无需 fallback） */
   background: var(--blue);
   color: var(--text-on-primary); border: 0;
