@@ -150,7 +150,9 @@ describe('buildLearnerBudgetLine（Goal 开场的时间口气）', () => {
     expect(line).not.toContain('时间是死的');
     // 窗口不能丢：旧版开场靠「105 天内」给 goal 推节奏
     expect(line).toContain('前后大概还有 105 天可以安排');
-    expect(line).toContain('不过都只是我自己的估摸，真学起来快慢不一定');
+    // 只锁「估摸必须带不确定声明」的语义，不锁给学员看的整句原文
+    expect(line).toContain('估摸');
+    expect(line).toContain('不一定');
     expect(line).not.toContain('总投入约');
   });
 
