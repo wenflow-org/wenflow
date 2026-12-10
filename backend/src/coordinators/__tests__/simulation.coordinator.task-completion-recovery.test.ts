@@ -886,6 +886,43 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     expect(mockCompleteTask).toHaveBeenCalledTimes(1)
   })
 
+  /* 2026-12-10 跑课实证（线代案例 47d98576）：结算把 currentMilestone 写成里程碑总数（越界），
+     后台设计好的下一阶段任务落地后，下一次 learning step 命中 !currentMilestone 分支，
+     旧实现直接 finalize → 会话在只学完 1/3 里程碑时被写成 completed，ms2 的 4 个任务再无人推进。
+     指针越界 ≠ 路径走完：有待办任务就必须恢复开课。 */
+  it('指针越界但下一阶段已有任务 → 恢复开课，不判路径完成（2026-12-10 实证）', async () => {
+    learningPath = {
+      id: 'path-1',
+      milestones: [
+        { id: 'milestone-1', stageNumber: 1, title: '里程碑一', status: 'completed', subtasks: [task('task-1', '任务一', 'completed')] },
+        { id: 'milestone-2', stageNumber: 2, title: '里程碑二', status: 'active', subtasks: [task('task-2', '任务二', 'todo'), task('task-3', '任务三', 'todo')] }
+      ]
+    }
+    setLearningState({
+      ...buildLearningState({ status: 'idle', taskId: 'task-1', taskTitle: '任务一' }),
+      currentMilestone: 2, // 结算时写入的越界指针（= milestones.length）
+      currentMilestoneTitle: null,
+      currentTaskIdx: 0,
+      currentTaskId: null,
+      currentTaskTitle: null,
+      totalMilestones: 2
+    })
+    sessionRecord.currentTaskId = null
+    mockStartSession.mockResolvedValue({ sessionId: 'teaching-2', revision: 1, welcomeMessage: '任务二课堂已启动' })
+
+    const result = await coordinator.executeLearningStep('simulation-1')
+
+    expect(result).toEqual(expect.objectContaining({
+      success: true,
+      isPathCompleted: false,
+      taskCompleted: false,
+      currentTaskStopped: false
+    }))
+    expect(mockStartSession).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'task-2' }))
+    expect(sessionRecord.status).toBe('running')
+    expect(mockVirtualSessionUpdate.mock.calls.some(([input]) => input.data.status === 'completed')).toBe(false)
+  })
+
   it('全部阶段任务完成 → 正常判完成并写 completedAt（终态时间与状态同写）', async () => {
     learningPath = {
       id: 'path-1',
