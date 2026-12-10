@@ -227,7 +227,7 @@ node scripts/<名字>.mjs [参数]
 
 - **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景。
 - **一个页面一个 contract 套件**：同一页面的断言合并进 `<page>.contract.test.ts`，每个场景用独立函数作用域包住，避免 helper/常量重名。
-- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。
 - **覆盖率跑分片**：本地使用 `npm --prefix backend run test:coverage:sharded`（默认 3 片串行并合并校验阈值）；单进程 `test:coverage` 供 CI 单分片 job 使用。
 
 ---
