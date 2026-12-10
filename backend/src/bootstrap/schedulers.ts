@@ -11,6 +11,7 @@ import { logger } from '../utils/logger';
 import learningService from '../services/learning/learning.service';
 import { reconcileTaskCompletionMetric } from '../services/metrics/LearningMetricService';
 import { startRpmLimitSync } from '../services/rpm-limit-config.service';
+import { failOrphanedProcessingReceipts } from '../services/virtual-lab/operation-receipt.service';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { DurableEventConsumerRegistry } from '../events/consumer-registry';
 import { DurableOutboxWorker } from '../events/outbox.worker';
@@ -59,6 +60,13 @@ export async function runVirtualLabStartupRecovery(): Promise<void> {
   // 「重新拉起 autopilot」直接 409（2026-12-01 实证）。随后再对账僵尸自动驾驶状态。
   await autopilotService.clearOrphanedLeases().catch((err) => {
     logger.warn('[startup] 清理残留虚拟会话租约失败（不阻断启动）', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+  // 同型问题、另一张表（2026-12-10 实证）：幂等收据停在 processing 时，同 key 请求会被
+  // 409 挡住直到 15 分钟 TTL 过期——重启后虚拟学习者干等约 8 分钟。租约清了，收据也得清。
+  await failOrphanedProcessingReceipts().catch((err) => {
+    logger.warn('[startup] 释放重启遗留的在途收据失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),
     });
   });
