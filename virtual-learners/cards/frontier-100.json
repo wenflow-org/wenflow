@@ -2830,17 +2830,11 @@
         "followUps": [
           "你现在卡在哪一步？——风味轮买了，闻得出一点，但喝的时候分不清是烘焙还是萃取的问题。",
           "这次希望拿到什么结果？——我想知道在家练怎么判断自己喝出来的是哪种瑕疵，练错了也看不出来。",
-          "时间上怎么安排？——这几天就得弄，每天大概 20 分钟。"
+          "时间上怎么安排？——不用安排学习时间，就事论事解决眼前这件事。"
         ],
         "goalSeed": {
           "domain": "手冲咖啡的风味与瑕疵辨识",
           "intentType": "repair",
-          "budget": {
-            "horizon": "7天内",
-            "horizonDays": 7,
-            "dailyMinutes": 20,
-            "expectedHours": 1.5
-          },
           "schoolAnchor": null,
           "expectPlan": false
         }
@@ -2892,17 +2886,11 @@
         "followUps": [
           "你现在卡在哪一步？——照着字帖写过一阵，起笔总是发飘，悬腕写两行就抖。",
           "这次希望拿到什么结果？——想有人能看我写的字，指出手腕和起笔的问题，光看文字我怕练歪。",
-          "时间上怎么安排？——两个月内，每天下班后约一小时。"
+          "时间上怎么安排？——不用安排学习时间，就事论事解决眼前这件事。"
         ],
         "goalSeed": {
           "domain": "毛笔小楷的笔法与手感练习",
           "intentType": "repair",
-          "budget": {
-            "horizon": "7天内",
-            "horizonDays": 7,
-            "dailyMinutes": 20,
-            "expectedHours": 1.5
-          },
           "schoolAnchor": null,
           "expectPlan": false
         }
@@ -2953,17 +2941,11 @@
         "followUps": [
           "你现在卡在哪一步？——线拔插过、显示器电源也看了，副屏还是无信号。",
           "这次希望拿到什么结果？——半小时后就开会，先帮我把副屏弄亮。",
-          "时间上怎么安排？——现在马上，最多半小时。"
+          "时间上怎么安排？——不用安排学习时间，就事论事解决眼前这件事。"
         ],
         "goalSeed": {
           "domain": "双显示器黑屏排查",
           "intentType": "repair",
-          "budget": {
-            "horizon": "7天内",
-            "horizonDays": 7,
-            "dailyMinutes": 20,
-            "expectedHours": 1.5
-          },
           "schoolAnchor": null,
           "expectPlan": false
         }
@@ -3014,17 +2996,11 @@
         "followUps": [
           "你现在卡在哪一步？——代码写好了，后台提示没有接口权限，要副总裁签字。",
           "这次希望拿到什么结果？——我就想知道有没有办法现在就调通接口，审批流程太慢了。",
-          "时间上怎么安排？——这周内就得跑起来。"
+          "时间上怎么安排？——不用安排学习时间，就事论事解决眼前这件事。"
         ],
         "goalSeed": {
           "domain": "企业微信接口权限申请",
           "intentType": "repair",
-          "budget": {
-            "horizon": "7天内",
-            "horizonDays": 7,
-            "dailyMinutes": 20,
-            "expectedHours": 1.5
-          },
           "schoolAnchor": null,
           "expectPlan": false
         }
@@ -3075,17 +3051,11 @@
         "followUps": [
           "你现在卡在哪一步？——刚被裁员，房贷压着，还没敢跟家里说。",
           "这次希望拿到什么结果？——我现在不想学东西，也不知道接下来该怎么办，就想先有个人听我说说。",
-          "时间上怎么安排？——就现在，不用安排学习时间。"
+          "时间上怎么安排？——不用安排学习时间，就事论事解决眼前这件事。"
         ],
         "goalSeed": {
           "domain": "裁员后的情绪与家庭沟通",
           "intentType": "repair",
-          "budget": {
-            "horizon": "7天内",
-            "horizonDays": 7,
-            "dailyMinutes": 20,
-            "expectedHours": 1.5
-          },
           "schoolAnchor": null,
           "expectPlan": false
         }

@@ -61,7 +61,8 @@
   不会顺带报「每天能挤 20 分钟、内容量 1.5 小时」。当前 8 张（E08/E09/E10、F96–F100）已声明，
   与 `eval.expect=triage` 一一对应（校验会提醒漏声明的卡）。
   ⚠️ 已导入的卡库不会自动获得新字段：覆盖重导，或按 `personaSeed.scenarioCard.cardKey`
-  回填这 8 张的 `expectPlan=false`。
+  回填这 8 张的 `expectPlan=false`。分诊卡也**不再声明 `budget`**，时间追问改写成
+  「不用安排学习时间」——「今天下班前交表」的人不会有 8 天×45 分钟的学时预算。
 - `story.goalSeed.budget`：场景卡的时间信息，分两层（2026-12-10 时间模型）：
   - **参考量**（学习者自报，估不准，Goal 开场按「估摸」的语气说，只用于排期刻度）：
     `expectedHours` 内容体量（小时）、`dailyMinutes` 日常可投入（分钟）、`horizonDays` 日历窗口（天）；
