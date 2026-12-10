@@ -22,7 +22,9 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue';
 import { useUserStore } from './stores/user';
+import { USER_SESSION_KEY } from './utils/api';
 import ToastHost from './components/ui/ToastHost.vue';
 import OfflineBanner from './components/ui/OfflineBanner.vue';
 import AnnouncementBanner from './components/AnnouncementBanner.vue';
@@ -32,6 +34,30 @@ import { readTheme, applyDocumentTheme } from './utils/theme';
 const userStore = useUserStore();
 // 同步恢复登录态，避免子组件 onMounted/watch 时 isLoggedIn 仍为 false
 userStore.initFromStorage();
+
+/* 跨标签页登录态同步（2026-12-10）：A 标签页停在登录门禁、B 标签页登录后，
+   A 页正文不会自己醒过来（顶栏却已按 cookie 拉到通知）。storage 事件只在其他
+   标签页触发，正好用来把本页 store 的 hasSession/user 拉到最新。 */
+function syncUserSession(e: StorageEvent) {
+  if (e.key === USER_SESSION_KEY || e.key === 'user' || e.key === null) {
+    userStore.syncSessionFromStorage();
+  }
+}
+/* 标签页被冻结 / 进入 bfcache 时 storage 事件可能漏收：回到前台或从往返缓存
+   恢复时再对一次标记（只读 localStorage，不额外打接口）。 */
+function syncUserSessionOnShow() {
+  if (document.visibilityState === 'visible') userStore.syncSessionFromStorage();
+}
+onMounted(() => {
+  window.addEventListener('storage', syncUserSession);
+  window.addEventListener('pageshow', syncUserSessionOnShow);
+  document.addEventListener('visibilitychange', syncUserSessionOnShow);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('storage', syncUserSession);
+  window.removeEventListener('pageshow', syncUserSessionOnShow);
+  document.removeEventListener('visibilitychange', syncUserSessionOnShow);
+});
 
 // 主题初始化：从 localStorage 或系统偏好读取，防止首屏闪烁。
 // 与 router beforeEach / ThemeToggle / index.html 首屏脚本同源（utils/theme.ts SSOT），

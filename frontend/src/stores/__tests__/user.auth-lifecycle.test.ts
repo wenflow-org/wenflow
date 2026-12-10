@@ -177,6 +177,22 @@ describe('user store：auth lifecycle', () => {
     expect(toastError).toHaveBeenCalledWith('登出失败，请检查网络后重试');
   });
 
+  it('syncSessionFromStorage 跟随另一个标签页的登录/退出标记', () => {
+    const store = useUserStore();
+    expect(store.hasSession).toBe(false);
+
+    hasUserSessionMock.mockReturnValue(true);
+    localStorage.setItem('user', JSON.stringify(FULL_PROFILE));
+    store.syncSessionFromStorage();
+    expect(store.hasSession).toBe(true);
+    expect(store.user?.name).toBe('alice');
+
+    hasUserSessionMock.mockReturnValue(false);
+    store.syncSessionFromStorage();
+    expect(store.hasSession).toBe(false);
+    expect(store.user).toBeNull();
+  });
+
   it('initFromStorage recovers cleanly from corrupt JSON in localStorage', () => {
     hasUserSessionMock.mockReturnValue(true);
     localStorage.setItem('user', '{corrupt-json');

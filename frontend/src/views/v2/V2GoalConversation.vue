@@ -657,7 +657,6 @@ import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
-import { hasUserSession } from '@/utils/api';
 import { useUserStore } from '@/stores/user';
 import { currentUserId, dropLegacyRecentGoalsStorage, getGoalConversationCid, clearGoalGenTracking, getGoalGenTracking, setGoalGenTracking } from '@/utils/sessionCleanup';
 import { cachedMessageHtml, plainMessageHtml } from '@/utils/messageMarkdown';
@@ -672,7 +671,10 @@ const route = useRoute();
 const router = useRouter();
 const live = useGoalLive();
 const userStore = useUserStore();
-const loggedIn = hasUserSession();
+/* 2026-12-10「有登录没登录」走查：此前是一枚 setup 时求值的 const（读 localStorage 标记）。
+   另一个标签页完成登录后，本页不会重新求值：正文继续让你登录，顶栏却已按 cookie
+   显示通知。改读 store 的响应式 hasSession，由 App.vue 的 storage 监听跨标签页同步。 */
+const loggedIn = computed(() => userStore.hasSession);
 const recentGoalsUserId = computed(() => userStore.user?.id || currentUserId());
 let recentGoalsLoadGeneration = 0;
 
@@ -1386,7 +1388,7 @@ const showProposal = computed(
  *  2026-11-18 用户复选：确认条保持在输入框上方（贴底坞内），不随消息流滚动。
  *  它出现/消失会改变滚动视口高度；用户本就在贴底时重新贴底，避免最后一行被挤出视野。 */
 const proposalInviteVisible = computed(
-  () => loggedIn && live.started && !live.sending
+  () => loggedIn.value && live.started && !live.sending
     && live.stage === 'proposing'
     && !!live.proposal && !showProposal.value
 );

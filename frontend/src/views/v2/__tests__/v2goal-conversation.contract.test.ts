@@ -1116,7 +1116,14 @@ describe('入口态落地页：页脚 / 芯片材质 / 最近会话对齐', () =
     expect(tag![0], '页脚条件读错：应为「未登录 或 尚未开始对话」').toContain('!live.started');
   });
 
-  it('①b 入口态不再锁 100dvh（锁了页脚会被 overflow:hidden 整条裁掉）', () => {
+  it('①b 登录门禁跟随响应式 store（另一个标签页登录后本页要自愈）', () => {
+    expect(source, '登录门禁仍是一次性读取：跨标签页登录后正文会停在「去登录」').toContain(
+      'const loggedIn = computed(() => userStore.hasSession)'
+    )
+    expect(source).not.toContain('const loggedIn = hasUserSession()')
+  })
+
+  it('①c 入口态不再锁 100dvh（锁了页脚会被 overflow:hidden 整条裁掉）', () => {
     expect(source, '缺 .goal--entry 标记：入口态与会话态就没法分开锁高').toContain("'goal--entry': !loggedIn || !live.started");
     const locks = allStyles.match(/\.goal \{ height: calc\(\(var\(--vvh/g) ?? [];
     expect(locks.length, '仍有未排除入口态的锁高规则：入口态页脚会被裁掉').toBe(0);
