@@ -112,11 +112,6 @@
       "literal": "哪一句是在给另一句撑腰"
     },
     {
-      "key": "src/services/ai-teaching/__tests__/mastery-arbitration.test.ts::bac361faa7d82830f602d6779a10032855261550",
-      "file": "src/services/ai-teaching/__tests__/mastery-arbitration.test.ts",
-      "literal": "表头行与金额列对齐校验"
-    },
-    {
       "key": "src/services/ai-teaching/__tests__/opening-action-line.test.ts::2a20f0bfc84cf2a661557624e9fdf560b4ce67f6",
       "file": "src/services/ai-teaching/__tests__/opening-action-line.test.ts",
       "literal": "同一问题下两套回答的分歧根源"
@@ -145,11 +140,6 @@
       "key": "src/services/field-routing/__tests__/routing-reachability.test.ts::a948af1846fddc1ca40ac3bb3579d680ae7121df",
       "file": "src/services/field-routing/__tests__/routing-reachability.test.ts",
       "literal": "阶段未登记可达性口径"
-    },
-    {
-      "key": "src/services/learner/__tests__/concept-consolidator.test.ts::b22b7466b08910f2e026481a904d5e311d471f56",
-      "file": "src/services/learner/__tests__/concept-consolidator.test.ts",
-      "literal": "回来后第一手落到哪里"
     },
     {
       "key": "src/services/learner/__tests__/concept-consolidator.test.ts::12fb15a67355400b10d6465c06cd9c3133e33906",

@@ -6,6 +6,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { buildPipelineMap, renderPipelineMarkdown, renderPromptsMarkdown } from '../services/prompt-manifest/pipeline-map';
 
+/**
+ * 生成物不写代码行号（2026-12-10）。
+ *
+ * 定义源里的 `file.ts:136` 指针由 `learner.definition.chain.test.ts` 校验真实性，保留精度；
+ * 但把它原样写进 doc/ 生成物后，任何人在该文件靠前位置加几行都会让 `pipeline:map:check` 变红
+ * （2026-12-10 实际发生过：schedulers.ts 注册点 128→136）。生成物只需要「指到哪个文件」，
+ * 行号留在定义源与链测试里查。
+ */
+function withoutLinePointers(content: string): string {
+  return content.replace(/([\w./-]+\.(?:ts|tsx|mts|cts|vue|mjs|js)):\d+(?:-\d+)?/g, '$1');
+}
+
 function main(): void {
   const check = process.argv.includes('--check');
   const root = path.resolve(__dirname, '..', '..', '..');
@@ -14,9 +26,9 @@ function main(): void {
   const promptsPath = path.join(root, 'doc', 'PIPELINE_PROMPTS.md');
 
   const map = buildPipelineMap();
-  const markdown = renderPipelineMarkdown(map);
-  const json = JSON.stringify(map, null, 2) + '\n';
-  const prompts = renderPromptsMarkdown(map);
+  const markdown = withoutLinePointers(renderPipelineMarkdown(map));
+  const json = withoutLinePointers(JSON.stringify(map, null, 2) + '\n');
+  const prompts = withoutLinePointers(renderPromptsMarkdown(map));
 
   const artifacts: Array<[string, string]> = [
     ['doc/PIPELINE_MAP.md', markdown],

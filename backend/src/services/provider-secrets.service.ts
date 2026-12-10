@@ -92,7 +92,9 @@ export async function providerSecretSources(): Promise<Record<string, 'db'>> {
   try {
     const rows = await systemPrisma.provider_secrets.findMany({ select: { providerId: true } });
     return Object.fromEntries(rows.map((r) => [r.providerId, 'db' as const]));
-  } catch {
+  } catch (error) {
+    // 读不到与「没有配置」在 GET 视图里必须可区分：失败留痕，回退空表但不静默
+    logger.error('[provider-secrets] 密钥来源读取失败，已回退空表', error);
     return {};
   }
 }
