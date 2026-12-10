@@ -49,6 +49,7 @@
           "label": "Agnes 2.5 Flash",
           "tier": "chat",
           "supportsThinking": false,
+          "vision": false,
           "pricing": {
             "inputPer1M": 0.03,
             "outputPer1M": 0.15
