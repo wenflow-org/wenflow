@@ -1359,7 +1359,7 @@ useEscape(
 <style scoped>
 .skd { gap: var(--wf-space-4); }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
-.skd-skel { display: grid; gap: 14px; padding-top: 8px; }
+.skd-skel { display: grid; gap: var(--wf-space-4); padding-top: 8px; }
 
 /* ===== 页签栏与页签内容（2026-12-09 去嵌套） =====
    原先这一块整张 .mk-card 包住页签与所有段落，段内再各套一张卡。
@@ -1496,7 +1496,7 @@ useEscape(
 
 
 /* ===== Prompt 弹层（宽版；面板宽走 .mk-modal__panel--wide 原语） ===== */
-.skd-pm__body { display: grid; gap: 14px; }
+.skd-pm__body { display: grid; gap: var(--wf-space-4); }
 
 /* ===== 大屏/4K 适配（全站 mk 体系档位） ===== */
 @media (min-width: 2000px) {

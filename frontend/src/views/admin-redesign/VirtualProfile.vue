@@ -3453,7 +3453,7 @@ async function quietReload(id: string) {
   gap: var(--wf-space-4);
 }
 /* 首次加载骨架（列表缓存尚未给出 d）：与 LearnerDetail 的 .ld-skel 同构 */
-.vp-skel { display: grid; gap: 14px; }
+.vp-skel { display: grid; gap: var(--wf-space-4); }
 /* 页头身份区走共享 MkDetailHero（与 LearnerDetail 同源）：52px 圆形头像，tone=learner
    紫色与列表 MkCellAvatar tone=virtual 同一语义色（2026-11-12 由页私有 .mk-entity 切换）。 */
 .vp-top__level { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 700; }
@@ -3498,12 +3498,12 @@ async function quietReload(id: string) {
 
 /* tabs 行右端常驻账号级 ⋯ 操作（页签本体是共享 MkSubTabs 下划线式）。
    与 LearnerDetail 的 .ld-tabbar 同构：页签吃掉剩余宽度，右组不换行挤压页签。 */
-.vp-tabsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.vp-tabsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--wf-space-3); }
 .vp-tabsrow :deep(.mk-subtabs) { flex: 1 1 auto; min-width: 0; }
 /* 2026-12-06：右端 ⋯ 已撤（跨页动作归头卡），__actions/__ops 两条选择器随之删除 */
 /* 内联空态已改用共享 .mk-empty--line（审核 2026-10-06 低 [97]）：原 .vp-none 私有基类删除 */
 
-.vp-body { display: grid; gap: 14px; }
+.vp-body { display: grid; gap: var(--wf-space-4); }
 
 /* ===== 概览 pane（原型 renderVLearnerDetail index.html:2403-2482）=====
    版式对齐 LearnerDetail：左 2fr 主内容（闭环 + 读数），右 1fr 侧栏（下一步 + 最近运行）。
@@ -3513,13 +3513,13 @@ async function quietReload(id: string) {
 .vp-overview {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
 .vp-overview__main,
-.vp-overview__side { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.vp-overview__side { display: grid; gap: var(--wf-space-4); align-content: start; min-width: 0; }
 /* 画像页：人物背景通栏，画像字段与能力维度并排（同 LearnerDetail 的多列参数卡） */
-.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); align-items: stretch; }
 /* 拉伸到同高后，卡内内容区也吃掉剩余高度：否则等高只体现在边框上，
    内容仍贴顶，短卡内部一大片空白、长卡把卡撑高——视觉上还是「长短腿」。 */
 .vp-profile-grid > .mk-card { display: flex; flex-direction: column; }
@@ -3636,7 +3636,7 @@ async function quietReload(id: string) {
 .vp-hero__body {
   padding: 18px 20px 20px;
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
 }
 .vp-hero__story {
   margin: 0;
@@ -3681,7 +3681,7 @@ async function quietReload(id: string) {
   --kv-label: 96px;
   display: grid;
   grid-template-columns: var(--kv-label) minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 8px var(--wf-space-3);
   align-items: baseline;
   padding: 14px 16px;
 }
@@ -3703,7 +3703,7 @@ async function quietReload(id: string) {
 .vp-budget {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 18px;
+  gap: var(--wf-space-4) 18px;
   padding: 16px 18px;
 }
 /* 四个控件统一完整矩形框（2026-12-06：输入框与 block 下拉都走 --mk-field-h + 1px 描边，
@@ -3867,7 +3867,7 @@ async function quietReload(id: string) {
 .vp-story__stats {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -3901,7 +3901,7 @@ async function quietReload(id: string) {
 /* V3 质量徽章样式已随裁判独立面移除（2026-09-27） */
 
 /* 运行 tab：会话流水（按时间倒序 + 日期分组；轴与故事池互补） */
-.vp-run-flow { display: grid; gap: 14px; padding: 12px; }
+.vp-run-flow { display: grid; gap: var(--wf-space-4); padding: 12px; }
 .vp-run-day { display: grid; gap: 0; }
 .vp-run-day__label {
   font-size: var(--mk-fs-micro);

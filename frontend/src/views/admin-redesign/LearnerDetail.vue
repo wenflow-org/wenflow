@@ -5075,7 +5075,7 @@ const snapshotHint = computed(() => {
 
 /* 页头身份区走 .mk-entity（shared.css） */
 
-.ld-tabpage { display: grid; gap: 14px; align-content: start; }
+.ld-tabpage { display: grid; gap: var(--wf-space-4); align-content: start; }
 .ld-none { margin: 0; padding: 18px 16px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .ld-none__hint { display: block; margin-top: 4px; font-size: var(--mk-fs-micro); opacity: 0.9; }
 /* 最近会话行已统一为全局原语 MkRowList/MkRow（components/mk），本页不再私有行样式 */
@@ -5084,10 +5084,10 @@ const snapshotHint = computed(() => {
 .ld-grid {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
-.ld-col { display: grid; gap: 14px; align-content: start; }
+.ld-col { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* 2026-12-02：右栏是「用户全局（总）」区，左栏再长也要跟着视线走——桌面双栏时吸顶。
    单栏堆叠（≤1100）不启用，否则右侧会钉在视口里压住左栏内容。 */
 @media (min-width: 1101px) {
@@ -5103,7 +5103,7 @@ const snapshotHint = computed(() => {
    解法：布局改成两列，让两张体量相近的卡（13 / 14 行）并排，短的那张独占一行通栏并在卡内
    恢复双子栏（7 行铺成 4 行高）。
    断点：≤1100 落单列（见下方媒体块）。 */
-.ld-pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ld-pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); }
 /* 行为基线通栏 + 卡内双子栏。选择器带 .ld-pf-grid 前缀（0,3,0）才压得过下方
    通用的 `.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr }` 单栏规则。 */
 .ld-pf-grid .ld-pf-behavior { grid-column: 1 / -1; }
@@ -5336,7 +5336,7 @@ const snapshotHint = computed(() => {
   --kv-label: 96px;
   display: grid;
   grid-template-columns: var(--kv-label) minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 8px var(--wf-space-3);
   align-items: baseline;
   padding: 14px 16px;
 }
@@ -5563,7 +5563,7 @@ const snapshotHint = computed(() => {
 /* 页签 + 路径作用域同一行（2026-10-24 用户「这个切换位置换一下」）。
    页签 flex 撑满，下划线从页签一直画到作用域左侧；作用域靠右、与页签垂直居中。
    窄屏放不下时作用域整组换行并右对齐（不压缩 select 到不可读）。 */
-.ld-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ld-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--wf-space-3); }
 .ld-tabbar :deep(.mk-subtabs) { flex: 1 1 auto; min-width: 0; }
 .ld-scope {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
@@ -5685,7 +5685,7 @@ const snapshotHint = computed(() => {
 .ld-insights__more[open] .ld-more-open { display: inline; }
 
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
-.ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
+.ld-sigbody { padding: 14px 16px 16px; display: grid; gap: var(--wf-space-4); }
 /* 三组常驻（2026-10-11 用户走查：撤堆条与折叠）——组标题沿用分区头语法（细线衬底） */
 .ld-sig-sec { display: grid; gap: var(--wf-space-2); }
 /* 概念与证据轻表格（2026-12-03）：四列一行读完，取代顶部四色胶囊墙；
@@ -5955,12 +5955,12 @@ const snapshotHint = computed(() => {
    上半屏只放当前路径切片：概念与证据表 → 预测校准 → 全宽证据时间线。
    学习压力与趋势建议是跨路径的「总」，移到页面最底部独立分组，不再夹在中间；
    切换路径时上半屏整块联动刷新，中段不会出现「毫无反应」的黑洞。 */
-.ld-ev-calib { display: grid; gap: 14px; }
+.ld-ev-calib { display: grid; gap: var(--wf-space-4); }
 /* 时间线独占全宽（2026-12-03 撤右下角密度孤岛） */
 .ld-ev-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: stretch;
 }
 .ld-ev-calib + .ld-ev-grid { margin-top: 14px; }
@@ -6056,7 +6056,7 @@ const snapshotHint = computed(() => {
 .ld-load__dot.is-lf { background: var(--mk-red); }
 .ld-load__dot.is-lsb { background: linear-gradient(90deg, var(--mk-green) 50%, var(--mk-red) 50%); }
 .ld-load__chip { margin-left: auto; font-size: var(--mk-fs-micro); font-weight: 800; padding: 2px 9px; border-radius: var(--mk-radius-sm); }
-.ld-load__zones { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.ld-load__zones { display: flex; flex-wrap: wrap; gap: 8px var(--wf-space-3); font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* ---------- 预测校准（实证命中率 + 校准分布 + 最近预测） ---------- */
 .ld-cal { padding: 12px 14px 14px; display: grid; gap: var(--wf-space-3); }
@@ -6198,7 +6198,7 @@ const snapshotHint = computed(() => {
   .ld-ev-main .ld-ev-scroll { max-height: none; overflow: visible; }
   .ld-pathcards__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 4:6 双栏在窄屏落单列，避免右侧单列对账表被压成两三个字一行 */
-  .ld-cal__grid { grid-template-columns: 1fr; gap: 14px; }
+  .ld-cal__grid { grid-template-columns: 1fr; gap: var(--wf-space-4); }
 }
 /* 手机宽度下两列 kv 仍会压邮箱，落单列 */
 /* 窄屏落单列后左右两栏是上下关系，竖分隔线要跟着撤掉，否则会变成一道孤立竖线 */
@@ -6257,11 +6257,11 @@ const snapshotHint = computed(() => {
   .ld-none { padding: 21px 19px; }
   .ld-none__hint { font-size: var(--mk-fs-micro); }
   .ld-progress { padding: 18px; gap: 9px; }
-  .ld-session { padding: 13px 18px; gap: 14px; }
+  .ld-session { padding: 13px 18px; gap: var(--wf-space-3); }
   .ld-session__dot { width: 9px; height: 9px; }
   .ld-kv { --kv-label: 112px; padding: 16px 18px; }
   .ld-insights { padding: 14px 18px; }
-  .ld-ev { padding: 12px 18px; gap: 14px; }
+  .ld-ev { padding: 12px 18px; gap: var(--wf-space-3); }
   .ld-ev__dot { width: 9px; height: 9px; }
 }
 @media (min-width: 2800px) {

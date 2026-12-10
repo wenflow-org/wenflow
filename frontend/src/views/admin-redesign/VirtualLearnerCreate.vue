@@ -258,7 +258,7 @@ defineExpose({ open })
   .vl-advanced[open] summary { margin-bottom: 9px; }
 }
 @media (min-width: 2800px) {
-  .vl-ai-row { gap: 14px; }
+  .vl-ai-row { gap: var(--wf-space-4); }
   .vl-advanced { padding: 12px 17px; }
   .vl-advanced[open] summary { margin-bottom: 11px; }
 }

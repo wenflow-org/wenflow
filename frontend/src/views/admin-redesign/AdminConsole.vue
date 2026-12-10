@@ -821,7 +821,7 @@ onMounted(() => {
   color: var(--mk-faint);
   letter-spacing: 0.08em;
 }
-.ac-error__head { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.ac-error__head { display: flex; align-items: flex-start; gap: var(--wf-space-3); min-width: 0; }
 .ac-error__iconwrap {
   display: grid;
   place-items: center;
@@ -895,7 +895,7 @@ onMounted(() => {
 }
 @media (max-width: 640px) {
   .ac-error { padding: 16px; }
-  .ac-error__card { gap: 14px; padding: 20px 18px 16px; }
+  .ac-error__card { gap: var(--wf-space-3); padding: 20px 18px 16px; }
   .ac-error__iconwrap { width: 36px; height: 36px; }
 }
 

@@ -368,7 +368,7 @@ onMounted(() => {
 
 .form {
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-3);
 }
 
 .field {
@@ -540,7 +540,7 @@ onMounted(() => {
 /* ---------- 控制台导览（右侧）：管理端设计语言的大写小字分组标签 + 线性图标条目 ---------- */
 .cpreview {
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-3);
 }
 .cpreview__cap {
   margin: 0;

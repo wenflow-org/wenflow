@@ -761,7 +761,7 @@ async function retryGeneration() {
 <style scoped>
 .pjp { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
-.pd-skel { display: grid; gap: 14px; }
+.pd-skel { display: grid; gap: var(--wf-space-4); }
 /* 宽屏：左阶段树独立滚动 / 右资料与概览独立滚动；<1280 右栏折到顶部。
    2026-12-06 宽屏复查（用户「里程碑说明在卡片刚过 55% 就折行、右栏被挤出屏幕」）：
    右栏 1280 档仍是 320；≥1440 起放宽到 minmax(360, 420)，与目标页右栏同宽同线，

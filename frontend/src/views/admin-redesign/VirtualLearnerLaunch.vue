@@ -315,6 +315,6 @@ defineExpose({ open })
 .vl-launch-more > summary::before { content: '▸'; margin-right: 6px; color: var(--mk-faint); }
 .vl-launch-more[open] > summary::before { content: '▾'; }
 /* 单列上下排：左列说明再长也不会把右列下拉顶到半空（2026-12-05 走查）。 */
-.vl-launch-more__body { display: grid; gap: 14px; margin-top: 10px; align-items: start; }
+.vl-launch-more__body { display: grid; gap: var(--wf-space-4); margin-top: 10px; align-items: start; }
 .vl-launch-mode-hint { display: block; margin-top: 5px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 </style>

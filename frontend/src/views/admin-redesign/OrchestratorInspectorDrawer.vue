@@ -759,7 +759,7 @@ async function saveRouting() {
   overflow-y: auto;
   padding: 14px 16px 18px;
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-content: start;
   /* 2026-12-09 字段详情抽屉实测：正文总高 1700+ 超出抽屉时，隐式网格行会被压到
      2px（筛选 chips 行只剩内边距），chips 溢出叠在「移交字段明细」标题上。
@@ -968,7 +968,7 @@ async function saveRouting() {
 }
 .orch-edit-form { display: grid; gap: var(--wf-space-2); }
 .orch-edit-targets { display: flex; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-3); padding-top: 2px; }
-.orch-edit-flags { display: flex; flex-wrap: wrap; gap: 14px; }
+.orch-edit-flags { display: flex; flex-wrap: wrap; gap: var(--wf-space-3); }
 .orch-edit-check {
   display: inline-flex;
   align-items: center;

@@ -1555,7 +1555,7 @@ async function resetConfig() {
 .ac-conn__danger { margin-right: auto; white-space: nowrap; }
 .ac-conn-dlg { width: min(580px, 96vw); }
 .ac-conn-dlg__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
-.ac-conn-dlg__body { display: grid; gap: 14px; }
+.ac-conn-dlg__body { display: grid; gap: var(--wf-space-3); }
 
 /* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
    页面只补内容节奏。 */

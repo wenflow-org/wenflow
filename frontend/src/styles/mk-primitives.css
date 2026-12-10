@@ -342,7 +342,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 /* 无卡片形态：头部与页面同平面（用于本身已有页面留白的详情页） */
 .mk-entity--flat { gap: 4px; padding: 0; border: 0; background: none; }
 
-.mk-entity__main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.mk-entity__main { display: flex; align-items: center; gap: var(--wf-space-3); min-width: 0; }
 .mk-entity__avatar {
   width: 46px;
   height: 46px;
@@ -1814,7 +1814,7 @@ html[data-theme='dark'] .mk-link,
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
 }
 .mk-modal__close:hover { background: var(--mk-modal-close-hover-bg); color: var(--mk-ink); }
-.mk-modal__body { padding: 16px 18px; display: grid; gap: 14px; overflow-y: auto; min-height: 0; }
+.mk-modal__body { padding: 16px 18px; display: grid; gap: var(--wf-space-4); overflow-y: auto; min-height: 0; }
 .mk-modal__foot {
   display: flex;
   justify-content: flex-end;
@@ -2207,10 +2207,10 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
 }
 /* 横排 kv variant（原型 dl.kv：96px 标签列、单列行、标签不描字重，值可嵌徽标/色块；
    编排图字段抽屉判例）。结构同 .mk-facts（div > span + strong），只是行内横向铺开 */
-.mk-facts--rows { grid-template-columns: none; gap: 8px 14px; }
+.mk-facts--rows { grid-template-columns: none; gap: 8px var(--wf-space-3); }
 .mk-facts--rows > div {
   grid-template-columns: 96px minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 8px var(--wf-space-3);
   align-items: baseline;
 }
 .mk-facts--rows > div > span { color: var(--mk-muted); font-weight: 400; }

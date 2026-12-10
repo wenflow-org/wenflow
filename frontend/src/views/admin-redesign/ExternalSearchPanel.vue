@@ -511,7 +511,7 @@ defineExpose({ refresh })
 
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
 .xsp-sec { display: flex; flex-direction: column; gap: var(--wf-space-3); }
-.xsp-row { display: flex; align-items: center; gap: 14px; }
+.xsp-row { display: flex; align-items: center; gap: var(--wf-space-3); }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp-row__ctrl { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; flex: 1 1 auto; }
 .xsp-row__state { flex: none; }

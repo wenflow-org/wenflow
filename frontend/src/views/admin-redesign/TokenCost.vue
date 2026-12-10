@@ -1078,7 +1078,7 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-head-links {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   margin-left: auto;
 }
 .tc-head-links .mk-card__meta { margin-left: 0; }
@@ -1093,7 +1093,7 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-toprow {
   display: grid;
   grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: stretch;
 }
 @media (max-width: 1100px) {

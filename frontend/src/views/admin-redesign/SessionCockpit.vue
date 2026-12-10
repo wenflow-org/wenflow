@@ -4737,7 +4737,7 @@ async function copyRawJson() {
 .cp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: start;
   margin-top: 14px;
 }
@@ -4745,7 +4745,7 @@ async function copyRawJson() {
 .cp-body--solo { grid-template-columns: minmax(0, 1fr); }
 .cp-main {
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-content: start;
   align-self: start;
   min-width: 0;
@@ -5024,7 +5024,7 @@ async function copyRawJson() {
 .cp-goal-panel {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: var(--wf-space-4);
   min-width: 0;
   padding: 14px 16px 16px;
   border: 0;
@@ -5537,7 +5537,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__body {
   padding: 14px;
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
 }
 /* 桌面双栏：左读长文本（1.35fr），右放知识点 + 练习建议（至少 380px）。
    两栏都吃满卡宽，不再用 max-width 锁阅读区而在右缘留白。 */
@@ -5547,7 +5547,7 @@ async function copyRawJson() {
   gap: var(--wf-space-8);
   align-items: stretch;
 }
-.cp-lesson-wrapup__col { display: grid; gap: 14px; min-width: 0; }
+.cp-lesson-wrapup__col { display: grid; gap: var(--wf-space-4); min-width: 0; }
 .cp-lesson-wrapup__col--side {
   padding-left: 24px;
   border-left: 1px solid var(--mk-line);
@@ -5906,7 +5906,7 @@ async function copyRawJson() {
 }
 .cp-wrapup-card {
   display: flex;
-  gap: 14px;
+  gap: var(--wf-space-3);
   padding: 14px 16px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -6229,7 +6229,7 @@ html[data-theme='dark'] {
 .cp.mk-page--fill .cp-main {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--wf-space-4);
   min-height: 0;
 }
 .cp.mk-page--fill .cp-main > .mk-card {

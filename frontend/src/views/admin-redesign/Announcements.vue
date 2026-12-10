@@ -838,7 +838,7 @@ function expiresLabel(iso: string): string {
 /* 破坏性动作统一走全局 .mk-link--danger（红字）：2026-11-02 评审指出「下线」
    在此是琥珀色，而同一后台的「撤回」「删除」是红色，危险动作在同屏有两种颜色。 */
 /* 过期时间快捷档：与字段同宽左对齐，一颗颗小链接，不抢主操作 */
-.an-exp-quick { display: flex; gap: 14px; margin-top: 2px; align-items: center; }
+.an-exp-quick { display: flex; gap: var(--wf-space-3); margin-top: 2px; align-items: center; }
 .an-exp-quick .mk-link { font-size: var(--mk-fs-micro); }
 /* 「清空」不是快捷档（2026-12-05 走查）：中性弱化文字 + 与两枚预设之间隔一段距离，
    避免被当成第三个时间选项误点。悬停才加深并转成下划线，仍是个可点的次操作。 */

@@ -1496,7 +1496,7 @@ html[data-theme='dark'] {
 .orch-legend {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   margin-right: 12px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);

@@ -1470,7 +1470,7 @@ const groupedScenes = computed(() => {
    56px 高与 200~256px 轨宽，在 3840 宽画布上显得过细。 */
 @media (min-width: 3400px) {
   .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); }
-  .mshell__side { padding: 20px 18px 16px; gap: 14px; }
+  .mshell__side { padding: 20px 18px 16px; gap: var(--wf-space-4); }
   .mshell__logo-full { height: 48px; }
   .mshell__item { padding: 12px 16px; gap: var(--wf-space-3); }
   .mshell__item-badge { padding: 3px 10px; }

@@ -69,7 +69,7 @@ function agentLabel(agentId: string) {
 .flb__track {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 22px;
+  gap: var(--wf-space-3) 22px;
   margin: 0;
   padding: 0;
   list-style: none;

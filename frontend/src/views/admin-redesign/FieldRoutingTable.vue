@@ -677,7 +677,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__orch-quick { margin: 0; padding: 8px 12px; color: var(--mk-muted); }
 .frt__orch-quick > summary { cursor: pointer; font-weight: 800; color: var(--mk-blue-text); }
 .frt__orch-quick > summary::marker { color: var(--mk-blue-text); }
-.frt__orch-quick-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; }
+.frt__orch-quick-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--wf-space-3); margin-top: 6px; }
 .frt__orch-quick-item b { margin-right: 4px; color: var(--mk-ink); }
 /* 编排弹窗：YAML 是主体，给足宽高；body 纵向 flex 让代码区吃掉剩余高度 */
 .frt__orch-panel { width: min(1100px, 96vw); height: min(90vh, 960px); }
