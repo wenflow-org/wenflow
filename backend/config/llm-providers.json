@@ -62,7 +62,7 @@
           "maxOutputTokens": 131072,
           "defaultMaxTokens": 32768,
           "reasoningReserveTokens": 8192,
-          "description": "2026-12-10 补全能力声明：此前只写 tier，导致平台按「未声明=不思考」处理，不发 thinking/reasoning_effort、也不做推理预算预留。实测它默认就思考（一句话判分也烧 366–398 reasoning token）且与正文共享 max_tokens——简答判分器把 400 预算写死时 reasoning 吃满、正文为空（finish_reason=length → TRUNCATED_EMPTY_OUTPUT）。声明 supportsThinking 后，thinking-policy 会按 reasoningReserveTokens 为推理额外预留，从机制上避免同类空输出。reasoningEfforts 三档均实测被上游接受。vision 未声明（探针未拿到可确认的正向结果，不猜）。"
+          "description": "2026-12-10 补全能力声明：此前只写 tier，导致平台按「未声明=不思考」处理，不发 thinking/reasoning_effort、也不做推理预算预留。实测它默认就思考（一句话判分也烧 366–398 reasoning token）且与正文共享 max_tokens——简答判分器把 400 预算写死时 reasoning 吃满、正文为空（finish_reason=length → TRUNCATED_EMPTY_OUTPUT）。声明 supportsThinking 后，thinking-policy 会按 reasoningReserveTokens 为推理额外预留，从机制上避免同类空输出。reasoningEfforts 三档均实测被上游接受。vision 未声明（探针未拿到可确认的正向结果，不猜）。⚠️ 并发：免费档上游硬限 1 requests in flight（实测 2 并发两个都 429）。**故不要给本模型声明 maxParallelRequests**——试过填 1，本地闸门会立即拒绝，而教学回合内部本就有合法并行（teaching-turn + observer + 画像预测），重试预算瞬间打空变成硬 500，比让上游 429 后按退避重试更差。结论：本模型只适合串行负载；教学主链停在 muse 上时平台实际并发上限为 1。"
         }
       },
       "enabled": true
