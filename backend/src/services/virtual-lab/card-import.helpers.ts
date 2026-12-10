@@ -305,6 +305,8 @@ export function writeCardMaterials(cardKey: string, ownerKey: string, materials:
     try {
       const markdown = renderMaterialMarkdown({ cardKey } as LearnerCard, m);
       const headingCount = (markdown.match(/^#{1,3}\s+/gm) || []).length;
+      // chunkCount 与上传解析口径一致 = 锚点数（此前硬编码 0，资料画像里和真实锚点数对不上）
+      const anchors = markdownAnchors(markdown);
       const record: MaterialRecord = {
         id: materialId(cardKey, title),
         userId: ownerKey,
@@ -321,9 +323,9 @@ export function writeCardMaterials(cardKey: string, ownerKey: string, materials:
           tableCount: 0,
           listCount: 0,
           paragraphCount: markdown.split(/\n{2,}/).filter((s) => s.trim()).length,
-          chunkCount: 0,
+          chunkCount: anchors.length,
         },
-        anchors: markdownAnchors(markdown),
+        anchors,
         warnings: [],
         createdAt: new Date().toISOString(),
         origin: 'upload',
