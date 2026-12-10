@@ -595,6 +595,7 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import { localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { computeStreakDays } from './streak';
+import { longTermStateBandOf } from '@/utils/learnerMetrics';
 import { LEARNING_SESSION_LIMIT, calendarSessionParams } from './sessionWindow';
 import { unwrap, unwrapArray } from './unwrap';
 
@@ -828,10 +829,19 @@ interface TrendPoint {
 const dailyLoad = ref<Array<{ date: string; minutes: number }>>([]);
 const stateTrends = ref<Array<{ date: string; ktl: number | null; lf: number | null; lsb: number | null; mature?: boolean }>>([]);
 
-/** 单日分区：与指标卡/结论行同一判据（相对量 acwr）；基座未成熟显示「积累中」 */
+/** 单日分区：与指标卡/结论行同一判据（绝对疲劳安全阀 + 相对量 acwr）。
+ *  此前只调 stateBandOf（纯比值），负荷/疲劳都 100 时会给出「最优训练区」，
+ *  与同屏「疲劳过高、今天优先休息」正面打架；改用完结卡同源的 longTermStateBandOf，
+ *  先把 lf>85 / >60 的绝对疲劳档判掉，再看比值。 */
 function zoneOfDay(ktl: number | null, lf: number | null, lsb: number | null, mature?: boolean): Zone | null {
   if (lsb === null) return null;
-  return stateBandOf(ktl, lf, mature).zone;
+  const band = longTermStateBandOf(ktl, lf, mature);
+  const cls: Zone['cls'] = band.key === 'fresh'
+    ? 'fresh'
+    : band.key === 'overloaded' || band.key === 'draining'
+      ? 'risk'
+      : 'optimal';
+  return { cls, label: band.level };
 }
 
 /* 窗口自适应：左侧从最早数据日 -2 天开始；右侧裁到本地今天（state/iphone/5）——

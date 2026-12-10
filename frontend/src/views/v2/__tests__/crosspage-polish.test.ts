@@ -101,20 +101,20 @@ describe('下拉弹层：祖先 zoom 不再把菜单推离触发框', () => {
 });
 
 describe('知识图谱：聚拢、取景与选中态', () => {
-  it('向心引力抬一倍（分离子图不再隔出大空洞）', () => {
-    expect(graph).toMatch(/gravity: narrow \? 0\.2 : sparseGraph \? 0\.1 : \(denseGraph \? 0\.12 : 0\.16\)/);
+  it('向心引力抬一倍（分离子图不再隔出大空洞）；分层被拒的松散回退再压低引力', () => {
+    expect(graph).toMatch(/gravity: looseFallback\s*\?\s*\(narrow \? 0\.16 : 0\.07\)\s*:\s*narrow \? 0\.2 : sparseGraph \? 0\.1 : \(denseGraph \? 0\.12 : 0\.16\)/);
   });
 
-  it('布局稳定后 fitGraphView 自适应取景（48px 安全边距），只在换数据时触发', () => {
+  it('布局稳定后 fitGraphView 自适应取景（48px 安全边距，松散回退 96），只在换数据时触发', () => {
     expect(strip(graph)).toContain('function fitGraphView(');
     /* 2026-11-09：换数据时先复位「用户动过视角」标记再取景；纯 resize 走 RO 那条分支。
        2026-11-29：分层布局坐标已按画布算好，不再 fit（否则右侧标签区会被缩进包围盒）。
        2026-12-05：小图（≤8 节点）把缩放上限从 1.5 放宽到 2.4——4 个点会被 1.5 档压成
        画布正中一小团，暗色下 12px 标签读不动。 */
-    expect(strip(graph)).toMatch(/if \(dataChanged\) \{\s*userRoamed = false[\s\S]*?if \(!lastLayeredLayout\) fitGraphView\(48, lastGraphNodeCount > 0 && lastGraphNodeCount <= 8 \? 2\.4 : 1\.5\)/);
+    expect(strip(graph)).toMatch(/if \(dataChanged\) \{\s*userRoamed = false[\s\S]*?if \(!lastLayeredLayout\) fitGraphView\(lastLooseFallback \? 96 : 48, lastGraphNodeCount > 0 && lastGraphNodeCount <= 8 \? 2\.4 : 1\.5\)/);
     expect(graph).toContain('function fitGraphView(padding = 48, maxZoom = 1.5)');
     /* 有可点的缩放控件（+/−/⟲）；⟲ 在分层布局下回 zoom=1，力导向回 fitView 初始档 */
-    expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false[\s\S]*?fitGraphView\(48\)/);
+    expect(strip(graph)).toMatch(/resetView: \(\) => \{\s*userRoamed = false[\s\S]*?fitGraphView\(lastLooseFallback \? 96 : 48\)/);
   });
 
   it('选中态：非关联节点 0.42、连线 0.55，选中节点只亮蓝描边', () => {

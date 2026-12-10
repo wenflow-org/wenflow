@@ -42,6 +42,12 @@ export interface LayeredLayoutOptions {
    *  桌面 280/160 的保守阈值更窄，否则手机永远走不到分层布局、力导向会把节点团成一团。 */
   minInnerWidth?: number
   minInnerHeight?: number
+  /** 等比压缩后，相邻层/同层相邻节点在屏幕上仍要留出的像素。
+   *  标签是屏幕像素、不随图缩放：13 个节点里 7 个没有前置边时会挤在同一层，
+   *  取景盒把行距压到 60px 以下，两行标签就叠在一起。低于该像素值直接回退力导向。
+   *  默认按桌面 12 字标签估：列距 ≥150、行距 ≥46。 */
+  minColumnGap?: number
+  minRowGap?: number
 }
 
 export interface LayeredPoint {
@@ -226,6 +232,20 @@ export function layeredGraphPositions(
   const layerGap = options.layerGap ?? 260
   const rowGap = options.rowGap ?? 150
   const totalW = layerCount > 1 ? (layerCount - 1) * layerGap : 0
+  /* 取景盒等比压缩后，标签不会跟着缩：先按 fitLayeredView 的同一公式估缩放，
+     若层距/行距已经压到标签以下，分层图必然叠字，直接回退力导向。
+     典型：单条路径 13 个节点里 7 个没有前置边 → 同一层 7 行、自然高 1056，
+     375px 可用高把行距压到 62px、列距压到 106px；12 字标签约 144px 宽，横竖都压。
+     这不是靠放大能救的（放大只是把同一列拉长），必须在布局选择阶段回退。 */
+  const maxGroup = Math.max(...groups.map((group) => group.length))
+  const naturalH = maxGroup > 1 ? (maxGroup - 1) * rowGap : 0
+  const scale = Math.min(
+    1,
+    totalW > 0 ? innerW / totalW : 1,
+    naturalH > 0 ? innerH / naturalH : 1
+  )
+  if (totalW > 0 && layerGap * scale < (options.minColumnGap ?? 150)) return null
+  if (naturalH > 0 && rowGap * scale < (options.minRowGap ?? 46)) return null
 
   const out = new Map<string, LayeredPoint>()
   groups.forEach((group, li) => {

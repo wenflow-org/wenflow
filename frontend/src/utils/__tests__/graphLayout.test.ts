@@ -97,6 +97,15 @@ describe('layeredGraphPositions', () => {
     // 课堂浮窗/手机单栏：320~400px 宽，扣掉右侧标签留白后不足 280 → 回退力导向
     expect(layeredGraphPositions([node('A'), node('B')], [prereq('A', 'B')], { width: 400, height: 400 })).toBeNull();
   });
+
+  it('同一层节点过多、压缩后行距/列距低于标签尺寸 → 回退力导向', () => {
+    // 8 个根概念 + 1 个共同后继：单路径里大量概念没有前置边时的典型形状。
+    // 自然高 7×150=1050，被 424px 可用高压缩后行距只剩 ~60px、列距 ~105px，
+    // 12 字标签（约 144px）必然互相压住；此时分层图不可读，应交给力导向。
+    const roots = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const edges = roots.map((id) => prereq(id, 'Z'));
+    expect(layeredGraphPositions([...roots.map(node), node('Z')], edges, BOX)).toBeNull();
+  });
 });
 
 describe('fitLayeredView（取景盒等比收缩）', () => {

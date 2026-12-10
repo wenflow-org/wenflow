@@ -431,7 +431,10 @@ const NODE_EXTENT_Y = 24 + 56
 /** 画布四边留白：统一一处，力导向的收边范围与标签外扩用同一组数 */
 function graphInsets() {
   const narrow = isNarrow.value
-  return { top: narrow ? 44 : 40, bottom: narrow ? 46 : 48, left: narrow ? 44 : 48, right: narrow ? 56 : 96 }
+  /* 松散力导向的节点没有分层坐标托底，最下一行标签容易贴到画布底缘被裁；
+     底部多留一行标签的高度（桌面上到 80，窄屏 66）。 */
+  const bottom = lastLooseFallback ? (narrow ? 66 : 80) : (narrow ? 46 : 48)
+  return { top: narrow ? 44 : 40, bottom, left: narrow ? 44 : 48, right: narrow ? 56 : 96 }
 }
 
 function fitGraphView(padding = 48, maxZoom = 1.5) {
@@ -663,6 +666,10 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
              不必再套用桌面的 280px 保守阈值（否则手机永远回退力导向）。 */
           minInnerWidth: narrow ? 190 : 280,
           minInnerHeight: narrow ? 140 : 160,
+          /* 压缩后仍要留出的标签像素：窄屏 6 字×12px≈72、四行标签≈69；
+             桌面 12 字≈144、两行≈37（默认 150/46）。低于它就回退力导向，
+             否则同一层节点会被压成一根叠字的竖列。 */
+          ...(narrow ? { minColumnGap: 88, minRowGap: 72 } : {}),
           /* 间距放宽（2026-12-05 图谱走查）：23 节点 / 51 关系时，260×150 的层间距下
              标签与邻层文字只隔十几像素，连线也从字中间穿过。桌面放到 300×176，
              窄屏仍走 260×150（画布本身就窄，再放宽只会把图压小）。 */
@@ -693,10 +700,17 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
     )
   }
   const layered = !!layeredPositions
+  /* 分层布局因「同层过挤」被拒（多概念没有前置边）时，力导向需要更松的骨架：
+     默认 240/80-160 会把这些点收成中间一小团，标签照样叠。这里只放大
+     斥力与边长、降低向心引力，让 13–24 个松散概念铺开再由取景盒收。 */
+  const looseFallback = props.layout === 'layered' && !layeredPositions && nodes.length > 1
   lastLayeredLayout = layered
+  lastLooseFallback = looseFallback
   /* ≤20 个节点时强制常显所有标签：分层布局已经把节点拉开，hideOverlap 再吞掉
-     「会重叠」的那几个，用户就会看到 10 个方块只有 6 个名字（2026-11-29 实拍）。 */
-  const keepAllLabels = nodes.length <= 20 && !narrow
+     「会重叠」的那几个，用户就会看到 10 个方块只有 6 个名字（2026-11-29 实拍）。
+     松散回退（looseFallback）例外：这些节点没有前置边、铺得再开也会相交，
+     强制全显只会叠成一团字；交给 hideOverlap 收掉相交的标签，悬停/放大可看全名。 */
+  const keepAllLabels = nodes.length <= 20 && !narrow && !looseFallback
   // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
   const shrink = Math.sqrt(40 / Math.max(1, nodes.length))
   /* 每行字数与字号配套：字号 12 后单字更宽。分层布局横向有充足间距，放宽到 12 字，
@@ -832,16 +846,23 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
           // 2026-11-20 移动端走查：390px 画布 fit 已顶到 1.5 上限，布局本身仍缩在中间
           // （15 节点只占 ~150px 宽），标签互相叠；窄屏斥力 110→160、边长 36~80→48~96，
           // 先把布局铺开再由 fitGraphView 取景，标签间才有可读间距。
-          repulsion: narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
-          edgeLength: narrow
-            ? [48, 96]
-            : sparseGraph
-              ? [110, 200]
-              : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
+          repulsion: looseFallback
+            ? (narrow ? 420 : 900)
+            : narrow ? 160 : sparseGraph ? 520 : (denseGraph ? Math.min(520, Math.round(480 * shrink * shrink)) : 240),
+          edgeLength: looseFallback
+            ? (narrow ? [72, 150] : [160, 300])
+            : narrow
+              ? [48, 96]
+              : sparseGraph
+                ? [110, 200]
+                : (denseGraph ? [Math.round(90 * shrink), Math.round(170 * shrink)] : [80, 160]),
           /* 向心引力（2026-11-06 走查）：旧值（0.06~0.13）下两个互不相连的知识簇各自往外跑，
              中间隔出 ~220px 的空洞、下一簇撞上画布底缘把图例文字切掉一半。
-             引力抬一倍让子图聚向中心；腾出的画布由 fitGraphView 再摊开（见 render）。 */
-          gravity: narrow ? 0.2 : sparseGraph ? 0.1 : (denseGraph ? 0.12 : 0.16),
+             引力抬一倍让子图聚向中心；腾出的画布由 fitGraphView 再摊开（见 render）。
+             松散回退（looseFallback）相反：引力再压低，让独立概念散开而不是抱团。 */
+          gravity: looseFallback
+            ? (narrow ? 0.16 : 0.07)
+            : narrow ? 0.2 : sparseGraph ? 0.1 : (denseGraph ? 0.12 : 0.16),
           friction: 0.82,
           // 2026-11-04：关掉力导向动画。开动画时 ECharts 只在初始（节点尚未散开、大量重叠）
           // 的位置跑一次 labelLayout.hideOverlap，节点随后动画收敛到新位置却不再重算标签 →
@@ -1034,7 +1055,7 @@ function render() {
        力导向才需要按包围盒重新取景。
        2026-12-05：小图（≤8 节点）放宽取景上限——4 个点被 1.5 档压在正中一小团，
        暗色下 12px 标签读不动。 */
-    if (!lastLayeredLayout) fitGraphView(48, lastGraphNodeCount > 0 && lastGraphNodeCount <= 8 ? 2.4 : 1.5)
+    if (!lastLayeredLayout) fitGraphView(lastLooseFallback ? 96 : 48, lastGraphNodeCount > 0 && lastGraphNodeCount <= 8 ? 2.4 : 1.5)
   }
 }
 
@@ -1042,6 +1063,8 @@ function render() {
 let lastGraphSig = ''
 /** 上次 buildOption 是否走了分层布局：决定数据变化后要不要 fitGraphView */
 let lastLayeredLayout = false
+/** 上次 buildOption 是否因「分层太挤」回退到松散力导向：取景要给底部标签多留些空间 */
+let lastLooseFallback = false
 
 /**
  * 「这份数据变了没有」的判据：只认**规模**（可见节点数 + 边数）。
@@ -1301,7 +1324,7 @@ onMounted(() => {
       /* 画布尺寸变了：沿用旧 center/zoom 会让图漂出画布
          （实测 3840→1920 后节点包围盒变成 [-374,-560,359,342]），重新等比取景。
          分层布局的坐标按旧画布算，但 view 映射会等比缩放整张图，不需要重新取景。 */
-      fitGraphView()
+      fitGraphView(lastLooseFallback ? 96 : 48)
     }
   })
   if (el.value) ro.observe(el.value)
@@ -1345,7 +1368,7 @@ defineExpose({
       chart?.setOption({ series: [{ zoom: 1, center: ['50%', '50%'] }] })
       return
     }
-    fitGraphView(48)
+    fitGraphView(lastLooseFallback ? 96 : 48)
   }
 })
 </script>

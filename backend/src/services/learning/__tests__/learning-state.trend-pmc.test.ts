@@ -81,4 +81,13 @@ describe('buildDisplaySuggestion：冷启动不误报严重疲劳', () => {
     expect(suggestion.categories.growth.message).toContain('学习负荷');
     expect(suggestion.categories.growth.message).not.toContain('掌握');
   });
+
+  it('负荷与疲劳都 100（ACWR=1.0）时仍按绝对疲劳报「过高」，不落到「正常学习状态」', () => {
+    const suggestion = buildDisplaySuggestion({ lss: 25, ktl: 100, lf: 100, lsb: 0 });
+
+    expect(suggestion.level).toBe('critical');
+    expect(suggestion.message).toContain('疲劳过高');
+    expect(suggestion.categories.state.message).toContain('过高');
+    expect(suggestion.categories.duration.message).not.toContain('时长合理');
+  });
 });
