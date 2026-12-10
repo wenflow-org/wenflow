@@ -37,6 +37,28 @@ describe('classifySessionRunPhase', () => {
     expect(classifySessionRunPhase({ status: 'abandoned', stageResults: state('running'), updatedAt: fresh }, THRESHOLD)).toBe('idle')
   })
 
+  /* 2026-12-10 走查：点「暂停」后要等循环走到安全点才写 stopped，中间最长一个 pause 间隔
+     仍报 running——「已暂停」提示与「运行中」徽标同屏打架。stopRequested 一置位就算 paused。 */
+  it('已请求停止（stopRequested）但循环尚未收口 → paused，不是 running', () => {
+    const stopRequested = JSON.stringify({ autopilot: { status: 'running', stopRequested: true } })
+    expect(classifySessionRunPhase({ status: 'running', stageResults: stopRequested, updatedAt: fresh }, THRESHOLD)).toBe('paused')
+    expect(classifySessionRunPhase({ status: 'created', stageResults: stopRequested, updatedAt: fresh }, THRESHOLD)).toBe('paused')
+  })
+
+  /* 死胡同防护：已经跑完/失败的会话上 stopRequested 是历史残留（运营在它收尾前点过暂停）。
+     先判 stopRequested 会把 failed 说成「已暂停」，点继续又被告知「已经结束」。 */
+  it('已收口的会话残留 stopRequested 不算 paused（不能把 failed 说成可继续）', () => {
+    const failedWithStop = JSON.stringify({ autopilot: { status: 'failed', stopRequested: true } })
+    expect(classifySessionRunPhase({ status: 'created', stageResults: failedWithStop, updatedAt: fresh }, THRESHOLD)).toBe('idle')
+    const completedWithStop = JSON.stringify({ autopilot: { status: 'completed', stopRequested: true } })
+    expect(classifySessionRunPhase({ status: 'created', stageResults: completedWithStop, updatedAt: fresh }, THRESHOLD)).toBe('idle')
+  })
+
+  it('stopRequested=false（继续后复位）不影响 running 判定', () => {
+    const resumed = JSON.stringify({ autopilot: { status: 'running', stopRequested: false } })
+    expect(classifySessionRunPhase({ status: 'running', stageResults: resumed, updatedAt: fresh }, THRESHOLD)).toBe('running')
+  })
+
   it('坏 JSON 不抛错，按 idle 处理', () => {
     expect(classifySessionRunPhase({ status: 'running', stageResults: '{oops', updatedAt: fresh }, THRESHOLD)).toBe('idle')
     expect(classifySessionRunPhase({ status: 'running', stageResults: null, updatedAt: null as never }, THRESHOLD)).toBe('idle')

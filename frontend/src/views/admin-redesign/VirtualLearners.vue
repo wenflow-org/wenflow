@@ -554,6 +554,7 @@ async function onRowAction(s: Sample) {
   busyId.value = s.id
   try {
     const result = action.key === 'pause' ? await pauseAutopilotOf(s.id) : await resumeAutopilotOf(s.id)
+    const verb = action.key === 'pause' ? '暂停' : '继续'
     if (result.done) {
       toast.success(
         action.key === 'pause'
@@ -561,17 +562,37 @@ async function onRowAction(s: Sample) {
           : `已继续「${s.name}」的 ${result.done} 个会话`
       )
     } else if (result.failed) {
-      toast.error(`${action.key === 'pause' ? '暂停' : '继续'}失败，请稍后重试`)
+      toast.error(`${verb}失败，请稍后重试`)
+    } else if (result.skipped > 0) {
+      /* 2026-12-10 走查：此前一律说「没有可暂停的会话」，而实际最常见的原因是
+         **这场运行已经自己结束了**（Goal 分诊不排课 → answer_only 正常终局，整场只跑
+         10–20 秒）。用户读到「没有可暂停的」会以为按钮坏了。按真实原因说清楚。 */
+      toast.info(`「${s.name}」的运行已经结束，无需${verb}`)
     } else {
-      toast.info(action.key === 'pause' ? '没有可暂停的会话' : '没有可继续的会话')
+      toast.info(`「${s.name}」当前没有可${verb}的运行`)
     }
-    if (result.done || result.failed) void refreshLiveVirtuals()
+    if (result.done || result.failed) {
+      void refreshLiveVirtuals()
+      /* 相位刷新要等自动驾驶自己写回 stopped（循环下一轮才检查 stopRequested），
+         立刻拉一次拿到的仍是旧相位。补两次延迟刷新，避免「已暂停」提示与
+         「运行中」徽标同屏打架；页面 30s 轮询只在 running>0 时跑，指望不上它。 */
+      schedulePhaseResync()
+    }
   } catch (e) {
     /* 2026-11-22 审计 P2：故事/会话接口失败曾静默复位 busy——按钮弹回但没有任何反馈，
        读成「点了没反应」。就地给错误 toast，不吞。 */
     toast.error(`${action.key === 'pause' ? '暂停' : '继续'}失败：${errMsg(e)}`)
   } finally {
     busyId.value = null
+  }
+}
+
+/** 暂停/继续后补拉几次相位：等自动驾驶把 autopilot=stopped/running 写回库 */
+const phaseResyncTimers: ReturnType<typeof setTimeout>[] = []
+function schedulePhaseResync() {
+  for (const t of phaseResyncTimers.splice(0)) clearTimeout(t)
+  for (const delay of [1200, 4000, 9000]) {
+    phaseResyncTimers.push(setTimeout(() => { void refreshLiveVirtuals() }, delay))
   }
 }
 
@@ -1059,6 +1080,8 @@ vlRpmPolling.start()
 // 离开页面必须停：轮询是组件级副作用，卸载后继续打接口会打到已卸载页（泄漏到下一个页面）
 onUnmounted(() => vlRpmPolling.stop())
 onUnmounted(() => runPollPolling.stop())
+// 暂停/继续后的补拉定时器同理：卸载后不能再打接口
+onUnmounted(() => { for (const t of phaseResyncTimers.splice(0)) clearTimeout(t) })
 
 /** 容量与实验环境：抽屉承载（保存与脏态都在抽屉里，页面只负责打开） */
 const settingsDrawerRef = ref<InstanceType<typeof VirtualLearnerSettingsDrawer> | null>(null)
