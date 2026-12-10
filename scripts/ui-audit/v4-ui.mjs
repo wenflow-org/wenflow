@@ -274,6 +274,7 @@ const MEASURE = String.raw`(() => {
   }
   const fs = {};
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (!t) continue;
@@ -291,6 +292,7 @@ const MEASURE = String.raw`(() => {
     offScale[k] = c;
   }
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (!t) continue;
@@ -356,6 +358,7 @@ const MEASURE = String.raw`(() => {
   const contrastBad = [];
   let contrastChecked = 0;
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (t.length < 2) continue;

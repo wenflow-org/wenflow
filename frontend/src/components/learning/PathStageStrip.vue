@@ -181,7 +181,7 @@ watch(
 }
 
 .path-strip__item--current .path-strip__state {
-  color: var(--blue, #2563eb);
+  color: var(--blue-deep, #2563eb);
   font-weight: 600;
 }
 
