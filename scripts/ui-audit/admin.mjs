@@ -19,9 +19,11 @@
  *   node scripts/ui-audit.mjs --mode=admin                 # 全量（默认宽度集）
  *   node scripts/ui-audit.mjs --mode=admin --only overview,audit-logs
  *   node scripts/ui-audit.mjs --mode=admin --no-shots      # 不截图（快）
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=2         # HiDPI：DPR 2x（布局不变，栅格化按 2x）
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=1.5 --shots-all  # 每个档位都截图（看 2560/3400）
  * 产出：
- *   scripts/admin-audit-results/audit-<date>.json   原始数据 + 派生结论
- *   .ui-audit/admin-audit-<date>/*.jpg              页面截图（1440 全量、3840 档位子集）
+ *   scripts/admin-audit-results/audit-<date>@<dpr>x.json   原始数据 + 派生结论
+ *   .ui-audit/admin-audit-<date>@<dpr>x/*.jpg              页面截图（1440 全量、3840 档位子集）
  */
 
 import { chromium } from 'playwright';
@@ -34,7 +36,27 @@ const CREDS = {
   password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
 };
 const DATE = new Date().toISOString().slice(0, 10);
-const SHOT_DIR = `.ui-audit/admin-audit-${DATE}`;
+/**
+ * 设备像素比：DPR 只影响栅格化（1px 发丝线、小数像素取整、文字抗锯齿），
+ * 不改变 CSS 视口宽度决定的布局断点。审查 HiDPI / 系统缩放时必须显式跑多档：
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=2
+ */
+const DPR = (() => {
+  const args = process.argv.slice(2);
+  const inline = args.find((a) => a.startsWith('--dpr='));
+  const separate = args.indexOf('--dpr');
+  const raw = inline
+    ? Number(inline.slice('--dpr='.length))
+    : separate >= 0
+      ? Number(args[separate + 1])
+      : 1;
+  if (!Number.isFinite(raw) || raw < 1 || raw > 4) {
+    console.error('--dpr 需要 1–4 之间的数字，例如 --dpr=1.5');
+    process.exit(1);
+  }
+  return raw;
+})();
+const SHOT_DIR = `.ui-audit/admin-audit-${DATE}@${DPR}x`;
 const RESULT_DIR = 'scripts/admin-audit-results';
 
 /** 全部场景 × 页签：scripts/audit-route-matrix.json（重定向别名不再入表；无详情节 ID 时自动跳过详情页） */
@@ -42,7 +64,7 @@ const PAGES = auditPages('admin', {}).map(([name, url, , tier]) => ({ name, url,
 
 /** 宽度集：1440/3840 覆盖两端（窄屏溢出 + 4K 过宽），档位子集跑全部五档 */
 const WIDTHS = [1440, 3840];
-const TIER_WIDTHS = [1440, 1920, 2000, 2560, 3840];
+const TIER_WIDTHS = [1440, 1920, 2000, 2560, 2800, 3400, 3840];
 
 /** 跨档单调性要盯的选择器（mk 原语 + 壳层 + 状态条） */
 const TIER_SELECTORS = [
@@ -61,6 +83,8 @@ const ONLY = (() => {
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
 })();
 const NO_SHOTS = args.includes('--no-shots');
+/** 档位子集每档都截图：审查 HiDPI / 4K 缩放时需要 2560/3400 的实际渲染，而不只是 1440/3840 两端 */
+const SHOTS_ALL = args.includes('--shots-all');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,7 +94,7 @@ const MEASURE = `(() => {
   const txt = (el) => (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24);
   const cls = (el) => (el.className || '').toString().slice(0, 40);
   const rect = (el) => el.getBoundingClientRect();
-  const out = { vw: innerWidth, vh: innerHeight };
+  const out = { vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio };
 
   // 1) 横向溢出
   out.doc = { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth };
@@ -249,8 +273,19 @@ async function login(page) {
   if (inputs.length < 2) throw new Error('登录页输入框不足 2 个');
   await inputs[0].fill(CREDS.name);
   await inputs[1].fill(CREDS.password);
-  await page.click('button:has-text("登录后台")');
-  await page.waitForURL('**/admin/**', { timeout: 15000 });
+  // `**/admin/**` 连 /admin/login 自己都匹配，登录失败时 waitForURL 会立刻通过，
+  // 后面所有页面都在未登录壳上量出「0 违规」。必须验登录响应 + 真正离开登录页。
+  const [resp] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/admin-auth/login') && r.request().method() === 'POST',
+      { timeout: 15000 },
+    ),
+    page.click('button:has-text("登录后台")'),
+  ]);
+  if (!resp.ok()) {
+    throw new Error(`管理员登录失败：HTTP ${resp.status()}（检查 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD，或用 E2E_ADMIN_* 覆盖）`);
+  }
+  await page.waitForURL((url) => url.pathname.startsWith('/admin') && !url.pathname.endsWith('/login'), { timeout: 15000 });
   await sleep(600);
 }
 
@@ -314,7 +349,7 @@ async function run() {
   mkdirSync(RESULT_DIR, { recursive: true });
 
   const browser = await chromium.launch({ headless: true });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
   const page = await ctx.newPage();
 
   const consoleErrors = [];
@@ -356,7 +391,7 @@ async function run() {
         const { stuck } = await gotoReady(page, p.url, w);
         const m = await page.evaluate(MEASURE);
         results.push({ name: p.name, url: p.url, width: w, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS && (w === 1440 || (p.tier && w === 3840))) {
+        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || (p.tier && w === 3840))) {
           await page.screenshot({ path: `${SHOT_DIR}/${p.name}-${w}.jpg`, type: 'jpeg', quality: 70 });
         }
       } catch (e) {
@@ -434,9 +469,10 @@ async function run() {
 
   const report = {
     date: DATE,
+    dpr: DPR,
     widths: { all: WIDTHS, tier: TIER_WIDTHS },
     pages: results.map((r) => ({
-      name: r.name, url: r.url, width: r.width, error: r.error || null,
+      name: r.name, url: r.url, width: r.width, dpr: r.measure ? r.measure.dpr : null, error: r.error || null,
       stuckSkeleton: r.stuckSkeleton || false,
       docOver: r.measure ? r.measure.doc.over : null,
       overflowCount: r.measure ? r.measure.overflowCount : null,
@@ -468,11 +504,13 @@ async function run() {
     failedRequests: failedRequests.slice(0, 60),
     details,
   };
-  const file = `${RESULT_DIR}/audit-${DATE}.json`;
+  const file = `${RESULT_DIR}/audit-${DATE}@${DPR}x.json`;
   writeFileSync(file, JSON.stringify(report, null, 2), 'utf8');
 
   /* ── 控制台摘要 ── */
   console.log(`\n结果写入 ${file}`);
+  const actualDpr = results.find((r) => r.measure?.dpr)?.measure.dpr;
+  console.log(`DPR：${DPR}x（页面实际 ${actualDpr ?? '未知'}）`);
   const over = report.pages.filter((p) => p.docOver > 0);
   console.log(`横向溢出页：${over.length ? over.map((p) => `${p.name}@${p.width}(+${p.docOver})`).join(', ') : '无'}`);
   const clip = report.pages.filter((p) => p.clippedCount > 0);
