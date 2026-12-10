@@ -87,7 +87,7 @@ function total(map) {
 const args = process.argv.slice(2)
 const update = args.includes('--update')
 const force = args.includes('--force')
-// PR 阶段视觉体系可能还在调整：只警告不阻断；合并到主线必须严格
+// 迁移工具不是门禁；--warn 只用于批处理时先看清单，不表示主线会阻断
 const warnOnly = args.includes('--warn') || process.env.TOKEN_GATE_MODE === 'warn'
 const current = scan()
 const baseline = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {}
@@ -120,7 +120,7 @@ if (shrunk.length) {
 }
 if (grown.length) {
   if (warnOnly) {
-    console.warn('[token-literals] PR 模式：检测到新增 token 字面量，但不阻断合并（主线会严格校验）：')
+    console.warn('[token-literals] 检测到新增 token 字面量（迁移工具，不是门禁）：')
     for (const line of grown) console.warn(`  ${line}`)
     if (process.env.GITHUB_ACTIONS === 'true') {
       console.log(`::warning title=token-literals::新增 ${grown.length} 个文件的 token 字面量，合并前建议改用 var(--mk-*)`)
