@@ -941,7 +941,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   vertical-align: -1px;
 }
 .mk-ge__shape--round { border-radius: 50%; }
-.mk-ge__shape--square { border-radius: 2px; }
+.mk-ge__shape--square { border-radius: var(--mk-radius-xs); }
 .mk-ge__legend-item {
   display: inline-flex;
   align-items: center;

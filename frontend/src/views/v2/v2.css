@@ -525,14 +525,14 @@ html, body {
 /* 进度条原语（原型 .wf-bar：6px 轨 / 蓝→青渐变填充 / --lg 8px）——页面共用 */
 .v2-bar {
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--mk-radius-pill);
   background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent));
   overflow: hidden;
 }
 .v2-bar > i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--mk-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
   transition: width var(--wf-duration-slow) var(--mk-ease-out);
 }

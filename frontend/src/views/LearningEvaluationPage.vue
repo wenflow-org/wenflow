@@ -2018,7 +2018,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   margin-top: 17px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-md);
   display: grid;
   place-items: center;
   font-size: calc(12px * var(--mk-fs-scale));
@@ -2073,7 +2073,7 @@ onUnmounted(() => {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line));
   border-left: 3px solid var(--blue);
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
 
@@ -2711,7 +2711,7 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-item {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
 }

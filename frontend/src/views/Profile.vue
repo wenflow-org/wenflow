@@ -471,7 +471,7 @@ async function handleSaveName() {
   min-height: 52px;
   padding: 4px 2px;
   border-top: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);

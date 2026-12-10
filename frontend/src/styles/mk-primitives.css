@@ -1030,14 +1030,14 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
      6px 高的条上 99px 与 999px 都被 clamp 到 3px，**渲染零差别**，改的是记法不是观感。
      此处此前在守卫规则 14 的视野外——规则 14 只扫 .vue 的 scoped 块，
      src/styles/*.css 整片没进过圆角检查（见 ADMIN_VISUAL_LAYER_SPEC §7.5.6）。 */
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-minibar-bg);
   overflow: hidden;
 }
 .mk-minibar__fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-blue);
   transition: width 0.15s ease;
 }
@@ -1048,7 +1048,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* ---- 状态分布条（newui 原型 stageband/sbl；此前 TS/OC/MR 三页逐字 scoped 拷贝，
    2026-10-03 收敛为全局原语。段条 = 胶囊分色带 + 左聚图例（色块+名+计数）；
    可点档 .sbl--link / 选中档 .sbl--on 由列表页按需挂。 ---- */
-.stageband { display: flex; gap: 2px; height: 12px; border-radius: 999px; overflow: hidden; background: var(--mk-surface-3); }
+.stageband { display: flex; gap: 2px; height: 12px; border-radius: var(--mk-radius-pill); overflow: hidden; background: var(--mk-surface-3); }
 .stageband > span { display: block; height: 100%; transition: width var(--mk-dur) var(--mk-ease-out); }
 /* 紧凑档：卡内构成条（8px）。两档 = md 12 / sm 8，**只此两档**——
    自搓高度是 OpsHub .ow-state__seg 与原型分叉的四项之一，收编后不要再在页面上发明新高度。 */
@@ -1667,7 +1667,7 @@ html[data-theme='dark'] .mk-link,
   padding: 2px;
   box-sizing: border-box;
   border: 1px solid var(--mk-scope-track-line);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   background: var(--mk-scope-track-bg);
   flex: none;
   vertical-align: middle;
@@ -1677,7 +1677,7 @@ html[data-theme='dark'] .mk-link,
   height: calc(var(--mk-ctrl-h) - 6px);
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: transparent;
   font: inherit;
   font-size: 12px;
