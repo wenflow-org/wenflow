@@ -343,6 +343,21 @@ const CRUMB_MAX_DEPTH = 3
 function crumbPart(label?: string, id?: string): string {
   return label || id || ''
 }
+/** 面包屑链去重：同一实体名在历史链里出现两次时只保留最近一次。
+ *  2026-12-10 实测：画像 → 会话的一条链是「目标名 / 学习者 / 目标名」——
+ *  from.parent 记下了更早的同名页，顶栏于是把当前页名印了两遍。 */
+function dedupeCrumbChain(parts: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i]
+    if (!part || seen.has(part)) continue
+    seen.add(part)
+    out.unshift(part)
+  }
+  return out
+}
+
 /** 从当前 subPage 往上取完整链路（最外层在前） */
 function crumbChain(): string[] {
   const sp = subPage.value
@@ -353,6 +368,9 @@ function crumbChain(): string[] {
     chain.unshift(crumbPart(from.label, from.id))
     from = from.parent
   }
+  /* 同一名称重复出现（历史链绕回当前页）只留最近一次 */
+  const deduped = dedupeCrumbChain(chain)
+  chain.splice(0, chain.length, ...deduped)
   /* 2026-11-09 走查（面包屑与左侧菜单对不上）：链根若不是当前栏目，就把当前栏目接到最前。
      典型是「会话监控」——它是一个下钻页，左侧菜单里根本没有这一栏，于是顶栏副行写着
      「会话监控」而菜单高亮「目标对话」，读者不知道自己在哪一节。顶栏副行读的就是链首，
@@ -382,7 +400,7 @@ const crumbTitle = computed(() => {
     chain.unshift(from.label || from.id)
     from = from.parent
   }
-  return chain.join(' / ')
+  return dedupeCrumbChain(chain).join(' / ')
 })
 
 /* —— 真路由化：scene ↔ URL /admin/:page 双向同步 —— */

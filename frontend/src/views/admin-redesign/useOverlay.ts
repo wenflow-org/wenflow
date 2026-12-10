@@ -74,7 +74,10 @@ export function useOverlay(open: Ref<boolean>, panel: Ref<HTMLElement | null>, l
         const input = el.querySelector<HTMLElement>('input, textarea, select')
         const focusable = el.querySelector<HTMLElement>('button, [tabindex]:not([tabindex="-1"])')
         const target = input || focusable || el
-        target?.focus()
+        /* preventScroll（2026-12-10 新人走查）：字段抽屉的第一个 input 在页面底部（路由编排表单），
+           默认 focus 会把抽屉正文直接滚到底——打开任何字段都先看到「保存路由」，看不到字段名与链路。
+           聚焦只负责键盘可达，不应该改变读者的阅读位置。 */
+        target?.focus({ preventScroll: true })
       }
       keydownHandler = onPanelKeydown(el)
       el.addEventListener('keydown', keydownHandler)
