@@ -18,6 +18,7 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
+    "lint:prune-suppressions": "eslint src --prune-suppressions",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "design:tokens": "node scripts/wf-token-probe.mjs",
     "design:tokens:diff": "node scripts/wf-token-probe.mjs --diff",

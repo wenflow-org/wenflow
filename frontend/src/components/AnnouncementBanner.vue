@@ -22,6 +22,7 @@ import { useRoute } from 'vue-router'
 import api from '@/utils/api'
 import { resolveVisualScale } from '@/utils/zoom'
 import { useUserStore } from '@/stores/user'
+import { usePageData } from '@/composables/usePageData'
 
 /* 吸顶叠层协调（2026-11-21 公告遮住导航修复）：
    本横幅与 V2Nav 顶栏都是 sticky top:0——横幅展示期两者同点吸顶，z-index 200 的横幅
@@ -77,9 +78,16 @@ const DISMISS_KEY = 'wenflow_announcement_dismissed'
 
 const route = useRoute()
 const userStore = useUserStore()
-const items = ref<ActiveAnnouncement[]>([])
+/**
+ * 公告是辅助信息：加载失败不展示横幅（不渲染错误条），但失败不再伪装成「没有公告」——
+ * 三态由 usePageData 记录，组件只消费成功结果。
+ */
+const {
+  data: items,
+  run: runAnnouncementLoad,
+  reset: resetAnnouncements,
+} = usePageData<ActiveAnnouncement[]>({ initial: [] })
 const dismissedIds = ref<string[]>(loadDismissed())
-const loading = ref(false)
 
 function loadDismissed(): string[] {
   try {
@@ -114,14 +122,13 @@ function dismiss() {
 
 async function fetchActive() {
   if (!userStore.isLoggedIn) {
-    items.value = []
+    resetAnnouncements()
     return
   }
-  loading.value = true
-  try {
+  const loaded = await runAnnouncementLoad(async () => {
     const res = await api.get('/announcements/active', { timeout: 10000 })
     const list = res.data?.data?.items || res.data?.items || []
-    items.value = Array.isArray(list)
+    return Array.isArray(list)
       ? list.map((a: Record<string, unknown>) => ({
           id: String(a.id || ''),
           title: String(a.title || ''),
@@ -129,12 +136,9 @@ async function fetchActive() {
           severity: (a.severity as ActiveAnnouncement['severity']) || 'info'
         })).filter((a) => a.id && a.title)
       : []
-  } catch {
-    // 公告为辅助信息：加载失败静默（不显示横幅 > 错误条打扰），区别于面板类（如通知）需可见错误
-    items.value = []
-  } finally {
-    loading.value = false
-  }
+  })
+  // 失败时清掉上一份成功数据：横幅不是缓存区，不能把旧公告继续挂在新会话上
+  if (loaded === null) resetAnnouncements()
 }
 
 // 登录态恢复 / 路由进入学习应用后拉取（避免 onMounted 时 isLoggedIn 仍为 false）
@@ -142,7 +146,7 @@ watch(
   () => [userStore.isLoggedIn, isUserAppPage.value] as const,
   ([loggedIn, onApp]) => {
     if (loggedIn && onApp) void fetchActive()
-    if (!loggedIn) items.value = []
+    if (!loggedIn) resetAnnouncements()
   },
   { immediate: true }
 )

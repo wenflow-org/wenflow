@@ -11,6 +11,7 @@ const vueParser = require('vue-eslint-parser');
 const tseslint = require('@typescript-eslint/eslint-plugin');
 const tsparser = require('@typescript-eslint/parser');
 const globals = require('globals');
+const noSilentEmptyCatch = require('./eslint-rules/no-silent-empty-catch.cjs');
 
 // 存量 any 冻结点（2026-09 审计）：清理后请同步删除对应条目。
 const ANY_FROZEN = [
@@ -66,7 +67,7 @@ module.exports = [
 
   {
     files: ['**/*.{ts,vue,js,cjs,mjs}'],
-    plugins: { '@typescript-eslint': tseslint },
+    plugins: { '@typescript-eslint': tseslint, local: { rules: { 'no-silent-empty-catch': noSilentEmptyCatch } } },
     languageOptions: {
       ecmaVersion: 2021,
       sourceType: 'module',
@@ -88,6 +89,12 @@ module.exports = [
         // vue-router 全局注册的两个组件不在文件内定义，非幽灵组件
         ignorePatterns: ['^Mk[A-Z]', '^router-link$', '^RouterLink$', '^router-view$', '^RouterView$'],
       }],
+      /* 假空态门禁：catch 里把 []/{} 写回状态、又没有任何 error 通道时，失败会被读成「没有数据」。
+         这类坑在 2026-08~12 反复复发（每个新列表页都可能重新引入一次）。
+         新代码用 usePageData 或显式 error 状态；确属可忽略的辅助数据，写 disable 并说明原因。
+         存量熔断在 ./eslint-suppressions.json（按文件计数）：只许 `npm run lint:prune-suppressions`
+         收缩，新文件/新增违规照样红。 */
+      'local/no-silent-empty-catch': 'error',
     },
   },
 
