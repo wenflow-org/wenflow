@@ -101,7 +101,7 @@
   "src/views/admin-redesign/VirtualLearnerLaunch.vue": 2,
   "src/views/admin-redesign/VirtualLearnerReclaim.vue": 2,
   "src/views/admin-redesign/VirtualLearnerRunningBar.vue": 4,
-  "src/views/admin-redesign/VirtualProfile.vue": 33,
+  "src/views/admin-redesign/VirtualProfile.vue": 27,
   "src/views/HomeNext.vue": 23,
   "src/views/LearningEvaluationPage.vue": 29,
   "src/views/Profile.vue": 9,

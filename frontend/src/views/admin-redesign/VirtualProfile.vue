@@ -3437,7 +3437,7 @@ async function quietReload(id: string) {
 /* 故事编辑弹窗：宽面板 + 问题知识分区（P2-2）；宽度随全站 .mk-modal__panel--wide token */
 .vp-pk {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -3463,7 +3463,7 @@ async function quietReload(id: string) {
 .vp-life {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 2px 9px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid transparent;
@@ -3525,10 +3525,10 @@ async function quietReload(id: string) {
 .vp-profile-grid > .mk-card { display: flex; flex-direction: column; }
 .vp-profile-grid > .mk-card > :last-child { flex: 1 1 auto; }
 /* 概览「下一步」：一句话 + 一颗动作，替掉原先只复读画像类型的空卡 */
-.vp-next__body { display: grid; gap: 10px; justify-items: start; }
+.vp-next__body { display: grid; gap: var(--wf-space-2); justify-items: start; }
 .vp-next__hint { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); line-height: 1.55; }
 /* 画像页人物背景：先给「主测场景」这个可核对的事实，再读故事与倾向 */
-.vp-profile-scene { display: flex; gap: 10px; align-items: baseline; }
+.vp-profile-scene { display: flex; gap: var(--wf-space-2); align-items: baseline; }
 .vp-profile-scene span { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .vp-profile-scene strong { color: var(--mk-ink); font-size: var(--mk-fs-body); font-weight: 600; }
 
@@ -3553,7 +3553,7 @@ async function quietReload(id: string) {
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
 
 /* 概览「最近运行」：故事 + 终态徽章一行，读数第二行（文案与运行页签同源） */
-.vp-lastrun { display: grid; gap: 6px; min-width: 0; }
+.vp-lastrun { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .vp-lastrun__row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .vp-lastrun__story {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -3582,7 +3582,7 @@ async function quietReload(id: string) {
 /* 学习状态读数：4 列紧凑指标格（2026-12-01 走查）。
    原先每条一行超宽轨，4 条横条在宽屏拉成 4 条长线；收成与「学习总结」同档的 4 格，
    数值、参考带与细轨同格读完。 */
-.lsm { display: grid; gap: 10px; }
+.lsm { display: grid; gap: var(--wf-space-2); }
 .lsm--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .lsm__cell {
   display: grid;
