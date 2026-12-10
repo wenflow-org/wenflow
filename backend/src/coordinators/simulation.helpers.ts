@@ -437,6 +437,22 @@ export interface ScenarioBudgetShape {
 }
 
 /**
+ * 时间口径（2026-12-10 用户确认，写在这里防止后来者"修"错方向）：
+ *
+ * 这些时间字段都是**参考量**，不是契约。学习者对自己要投入多少时间的估计天然不确定，
+ * 平台提供的是学习支持，"什么时候学、学多久"由学习者的实际行为决定。真正硬的只有
+ * **物理约束**（ddl / 考试日期 / 截止日期），它决定 horizon。
+ *
+ * 由此推出的三条，都不要当成数据缺陷去"订正"：
+ *   1. `expectedHours` 与 `learning_paths.estimatedHours`、各里程碑学时合计三者不必相等，
+ *      也不做对表校验——它们分别是学习者自报参考、规划器整体估计、分阶段估计；
+ *   2. 路径学时超过卡上 expectedHours 不算 bug（105 天×45 分钟是可用时间，6h 是自报投入，
+ *      两者本来就不是一个维度）；
+ *   3. 唯一例外是**评测链路**（mergeScenarioBudgetIntoTimeDimensions）仍按 expectedHours
+ *      锚定体量——那是为了让不同场景卡的评测结果横向可比，不是给产品链路定契约。
+ */
+
+/**
  * 学习者场景卡的预算锚（2026-10-02 小陈案例 P0-2）。
  * budget 只存在于 profile JSON（personaSeed.scenarioCard.budget / 顶层 scenarioCard.budget），
  * 此前从不进 path 生成链 ⇒ 锚链塌光、path 学时自由发挥（60h 预算排出 101h 且无声明）。
@@ -494,6 +510,7 @@ export function buildTimeDimensionsFromBudget(budget: ScenarioBudgetShape): {
  * （expectedHours=3.5），goal 却按 5 个阶段估成 32h，路径合法地排到 27.5h；
  * F71 反过来从 9.5h 塌到 1.5h。场景卡预算是虚拟学习者的 ground truth，评测链路
  * 以它为准才能让体量指标可比。真实用户链路不调用本函数。
+ * （口径边界见 ScenarioBudgetShape：时间字段在产品链路上只是参考量，此处锚定仅为评测可比。）
  */
 export function mergeScenarioBudgetIntoTimeDimensions(
   existing: Record<string, unknown> | null | undefined,
