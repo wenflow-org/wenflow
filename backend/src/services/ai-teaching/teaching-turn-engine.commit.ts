@@ -18,10 +18,8 @@ import {
   type LessonContract,
   type LessonReport,
 } from './lesson-contract';
+import { buildTeachingClosureProposal, type TeachingClosureProposal } from './teaching-closure-proposal';
 import { fenceLearnerMessagesForModel } from './input-fence';
-// 收束门禁同源判据（#164）：本文件里判断「回复是否还在向学员要东西」时只认这一个实现，
-// 不另写正文正则——两个门禁各写一套正是「引擎说收口、入口却 409」的旧病根。
-import { resolveAwaitingLearnerResponse } from './teaching-closure';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
@@ -71,7 +69,6 @@ import {
   buildLearnerStateContext,
   buildPathBackgroundContext,
   buildTeachingControlContext,
-  detectEndIntent,
   determineNextStage,
   extractTeachingStateMetrics,
   withTimeoutSignal,
@@ -107,9 +104,7 @@ import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
-import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
 import {
-  isLearnerConfusionSignal,
   lessonPhaseSummary,
   normalizeLessonPhaseState,
   settleLessonPhase,
@@ -402,16 +397,12 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     teachingState.closureRepeatStreak = closureRepeatStreak;
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
-    // 结构化状态，不再扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
+    // 结构化状态，不扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
     //
-    // 2026-12-08 互斥：模型会「嘴上采纳、状态却仍说在等」——本轮提交的检查点已被裁决判过、
-    // 正文也写了「答对了」，awaiting 仍为 true，收束入口据此 409 而此刻无题可答。判据抽到
-    // teaching-closure.resolveAwaitingLearnerResponse（与收束门禁同源，单测直接覆盖）。
-    teachingState.awaitingLearnerResponse = resolveAwaitingLearnerResponse({
-      declaredAwaiting: teachingOutput.control?.awaitingLearnerResponse === true,
-      acceptedAnswerThisTurn: !!submittedCheckpoint && options.checkpointJudgement?.passed === true,
-      reply: String(effectiveTeachingOutput?.reply || ''),
-    });
+    // 2026-12-10：模型声明就是唯一裁决——代码不再用正文二次纠正它（旧实现「采纳了作答且正文
+    // 没有新请求就清掉」本身又是一道关键词门）。模型侧的一致性由提示词硬约束承担：
+    // 已采纳作答且不再索取新产出时必须置 false，仍在等作答时必须置 true。
+    teachingState.awaitingLearnerResponse = teachingOutput.control?.awaitingLearnerResponse === true;
 
     // #48 P-22：掌握下降计数跨回合累加（本轮 0 次也保留上一轮计数，不清零）
     if (masteryDegrade.count > 0) {
@@ -846,6 +837,17 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
     // 假设推演态（2026-12-04 路线 A）：读写规则收在 teaching-schema-hypothesis.ts ——
     // 本文件已到分层硬顶（>1000 行基线），不再往这里堆判定细节。
     const hypothesisActive = applySchemaHypothesisState(teachingState, schemaHypothesis, !!checkpointCandidate, updatedMessages.length);
+    // 收束卡随课堂状态持久化（2026-12-10 真人走查）：此前只放在回合响应里，
+    // 学员在卡片出现时刷新/重进，/detail 读不到这张卡，会走「旧载荷自动结算」把确认面板吞掉。
+    const closureProposalForTurn: TeachingClosureProposal | null = completionReady && session.mode !== 'extension'
+      ? buildTeachingClosureProposal({
+          revision: session.revision + 1,
+          lessonReport,
+          exitTicket: exitTicketState,
+          coveredKcs: mergedKnowledge.filter((point) => point.status === 'mastered').map((point) => point.name),
+        })
+      : null;
+    teachingState.closureProposal = closureProposalForTurn;
     const baseResult = {
     analysis: teachingOutput.analysis,
     aiResponse: teachingOutput.reply,
@@ -900,6 +902,9 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       parkingLot: branchDecision.state.parkingLot,
     },
     isCompletion: completionReady,
+    // 结构化收束卡（2026-12-10）：模型给出完成信号且契约达标时，平台不再替学员自动结算，
+    // 而是下发这张卡让学员自己判断「符不符合我的需要」。延伸课不产生结算卡（#124）。
+    closureProposal: closureProposalForTurn,
     currentState,
     peerTriggered,
     peerMessage,

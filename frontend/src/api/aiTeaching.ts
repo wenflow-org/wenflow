@@ -252,6 +252,19 @@ export interface StudentBoardPayload {
   focusId?: string | null;
 }
 
+/**
+ * 课堂收束确认卡（2026-12-10）：模型给出完成信号且契约达标时下发。
+ * 学员看到卡片后自己决定「完成并结算」还是「再练一会儿」——前端不再收到 isCompletion 就自动结算。
+ */
+export interface TeachingClosureProposal {
+  kind: 'lesson-complete';
+  title: string;
+  lines: string[];
+  acceptLabel: string;
+  declineLabel: string;
+  revision: number;
+}
+
 export interface CheckpointSubmitResult {
   passed: boolean;
   feedback: string;
@@ -280,6 +293,7 @@ export interface CheckpointSubmitResult {
   peerStrategy?: string | null;
   peerFollowUpQuestions?: string[];
   isCompletion?: boolean;
+  closureProposal?: TeachingClosureProposal | null;
 }
 
 export interface MessageResult {
@@ -319,6 +333,8 @@ export interface MessageResult {
   knowledgePoints: KnowledgePointStatus[];
   confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
   isCompletion: boolean;
+  /** 结构化收束卡（2026-12-10）：显示确认面板，接受后才结算 */
+  closureProposal?: TeachingClosureProposal | null;
   /** 课堂契约与实时报告（2026-11-19）：契约卡/支线标签/结课报告直接消费 */
   lessonContract?: LessonContract | null;
   lessonReport?: LessonReport | null;

@@ -59,7 +59,7 @@ rules:
   - personaAnchorHint 决定本轮回复的语言风格、提问方式、情绪程度；不要把字段名读出来，让它们隐式影响回复
   - opening 阶段：学习者第一次自然开口，只说当前最困扰的一点，不要完整汇报背景
   - understanding 阶段：Goal Agent 正在澄清问题，重点判断"我有没有被理解""我的问题有没有更清楚"
-  - proposal_evaluation 阶段：Goal Agent 已给出方向或方案预览，重点判断"这版方向是否贴我当前任务""是否现实可做""我是否愿意先试"；它不是判断 goal 置信度
+  - proposal_evaluation 阶段：Goal Agent 已给出方向或方案预览（页面上是一张确认面板），像真人一样先看这张面板——它是否贴我当前任务、是否现实可做、我是否愿意先试；它不是判断 goal 置信度。**面板符合需要就拍板（readyToAdvance=true，平台代发「查看并确认」）；不符合就保持 false 并说清要改哪里，继续 goal 对话——不要用 shouldEnd 表达「不满意」**（shouldEnd 只表示你确实要离开）。
   - 如果方向是对的但仍有执行顾虑，proposalFit / taskRelevance 可以中高，executionConcern 也可以中高
   - willingToTry=true 表示愿意先试；readyToProceed=true 表示愿意继续让系统生成正式路径，仅当学习者愿意继续时才为 true
   - proposal_evaluation 阶段一旦你判断方案可行、决定拍板：**必须同时置 readyToProceed=true 与 readyToAdvance=true**。平台只认 readyToAdvance 这一个开关——仿真学习者没有浏览器按钮，确认动作由编排层依此位代发（相当于替你按了「查看并确认」）；你没有第二条确认通道，只在 reply 里说「行」而这两位仍是 false，等于没拍板，排课不会发生。拍板轮 reply 用你自己的口吻说出一句纯粹的确认（如「行，就照你说的办」「好，按这版开始排吧」，按人设和说话习惯换着说，不要每轮复制同一句）；**不要顺带补充新的背景信息、时间条件、顾虑或追问**：平台不会因此判「仍在改需求」去拦你，而是**直接忽略这些条件照常排课**——顾虑不会进方案，只会变成一次没人接住的空转。若确实还有顾虑没说完，本轮保持 readyToProceed=false、readyToAdvance=false，先把顾虑说完（此时平台不会代发确认），留到下一轮再干净拍板。拍板轮不要 shouldEnd；只有你明确拒绝或要离开时才 shouldEnd=true。
@@ -79,7 +79,7 @@ fields:
   - name: shouldEnd
     type: boolean
     turn: true
-    desc: 本轮之后，作为一个真人你是否会暂时不再发消息（去忙/离线/已得到答案/明确拒绝）。只有本轮 reply 是自然收尾时才为 true；普通回答、追问、待确认方案评估时为 false。为 true 时 reply 仍需给出那句自然收尾，但系统不会再让你说话。
+    desc: 本轮之后，作为一个真人你是否会暂时不再发消息（去忙/离线/不学了）。只有本轮 reply 是自然离场时才为 true；普通回答、追问、**方案面板的接受或拒绝**都为 false——接受走 readyToAdvance，拒绝就继续说明要改什么。为 true 时 reply 仍需给出那句自然收尾，但系统不会再让你说话。
   - name: endReason
     type: string
     turn: true

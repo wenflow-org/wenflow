@@ -213,6 +213,8 @@ export interface NormalizedTeachingTurn {
   revision: number;
   knowledgePoints: any[];
   isCompletion: boolean;
+  /** 结构化收束卡（2026-12-10）：虚拟学习者据此判断“面板符不符合我的需要” */
+  closureProposal?: import('../services/ai-teaching/teaching-closure-proposal').TeachingClosureProposal | null;
   autoEnded: boolean;
   cognitiveLevel: unknown;
   knowledgePoint: unknown;
@@ -268,6 +270,7 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
     revision: result.revision,
     knowledgePoints: result.knowledgePoints || [],
     isCompletion: result.isCompletion,
+    closureProposal: result.closureProposal ?? null,
     autoEnded: result.autoEnded || false,
     cognitiveLevel: result.analysis?.cognitiveLevel,
     knowledgePoint: result.knowledgePoint || null,
@@ -355,6 +358,7 @@ export function normalizeCheckpointSubmitTurn(
     ...(result.lessonPhase ? { lessonPhase: result.lessonPhase } : {}),
     ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
     isCompletion: result.isCompletion === true,
+    closureProposal: result.closureProposal ?? null,
     autoEnded: false,
     cognitiveLevel: undefined,
     knowledgePoint: null,

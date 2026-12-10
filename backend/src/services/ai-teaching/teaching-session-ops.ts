@@ -70,6 +70,7 @@ export function buildCheckpointSubmitResult(turn: {
   peerStrategy?: string | null;
   peerFollowUpQuestions?: string[];
   isCompletion?: boolean;
+  closureProposal?: import('./teaching-closure-proposal').TeachingClosureProposal | null;
 }): CheckpointSubmitResult {
   const passed = turn.checkpointResolution?.passed === true;
   const hint = !passed && turn.analysis?.confusionPoints?.length
@@ -109,6 +110,7 @@ export function buildCheckpointSubmitResult(turn: {
         : {}),
     } : {}),
     ...(turn.isCompletion === true ? { isCompletion: true } : {}),
+    ...(turn.closureProposal ? { closureProposal: turn.closureProposal } : {}),
   };
 }
 

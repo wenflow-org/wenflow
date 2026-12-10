@@ -55,6 +55,8 @@ export function useCheckpointFlow(
     peerStrategy?: string | null;
     peerFollowUpQuestions?: string[];
     isCompletion?: boolean;
+    /** 结构化收束卡（2026-12-10）：完课回合下发 */
+    closureProposal?: MessageResult['closureProposal'];
     reArmed?: boolean;
     /** 假设推演态（后端回合后异步判定，2026-12-04） */
     activeHypothetical?: boolean;
@@ -385,6 +387,7 @@ export function useCheckpointFlow(
           peerStrategy: r.peerStrategy ?? null,
           peerFollowUpQuestions: Array.isArray(r.peerFollowUpQuestions) ? r.peerFollowUpQuestions : undefined,
           isCompletion: r.isCompletion === true,
+          closureProposal: r.closureProposal ?? null,
           reArmed: Boolean(reArmed),
         });
       }

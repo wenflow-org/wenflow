@@ -456,6 +456,82 @@ describe('V2LearningPage 挂载回归', () => {
     w.unmount();
   });
 
+  it('收束卡：完课信号不再自动结算，学员点「完成并结算」才 finalize', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_close',
+      revision: 2,
+      mode: 'new',
+      opening: { message: '我们开始吧。', question: '准备好了吗？' },
+    });
+    api.streamSendMessage.mockResolvedValue({
+      revision: 3,
+      aiResponse: '这一节可以结了。',
+      isCompletion: true,
+      closureProposal: {
+        kind: 'lesson-complete',
+        title: '这一节可以结了',
+        lines: ['本课覆盖：函数作用域', '确认后会结算本节；如果还想再练，可以继续。'],
+        acceptLabel: '完成并结算',
+        declineLabel: '再练一会儿',
+        revision: 3,
+      },
+    });
+    api.finalizeSessionReliably.mockResolvedValue({ wrapup: { summary: { topicSummary: '收官' } } });
+
+    const w = await mountPage();
+    await w.find('textarea').setValue('我明白了');
+    await w.find('[aria-label="发送"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    // 卡片出现、没有自动结算
+    expect(w.find('.closure').exists()).toBe(true);
+    expect(w.find('.closure').text()).toContain('这一节可以结了');
+    expect(api.finalizeSessionReliably).not.toHaveBeenCalled();
+
+    await w.find('.closure .btn-primary').trigger('click');
+    await flushPromises();
+    expect(api.finalizeSessionReliably).toHaveBeenCalled();
+
+    w.unmount();
+  });
+
+  it('收束卡：点「再练一会儿」关闭卡片并继续上课，不结算', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_more',
+      revision: 2,
+      mode: 'new',
+      opening: { message: '我们开始吧。', question: '准备好了吗？' },
+    });
+    api.streamSendMessage.mockResolvedValue({
+      revision: 3,
+      aiResponse: '这一节可以结了。',
+      isCompletion: true,
+      closureProposal: {
+        kind: 'lesson-complete',
+        title: '这一节可以结了',
+        lines: ['本课覆盖：函数作用域'],
+        acceptLabel: '完成并结算',
+        declineLabel: '再练一会儿',
+        revision: 3,
+      },
+    });
+
+    const w = await mountPage();
+    await w.find('textarea').setValue('我明白了');
+    await w.find('[aria-label="发送"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    expect(w.find('.closure').exists()).toBe(true);
+    await w.find('.closure .btn-ghost').trigger('click');
+    await flushPromises();
+    expect(w.find('.closure').exists()).toBe(false);
+    expect(api.finalizeSessionReliably).not.toHaveBeenCalled();
+
+    w.unmount();
+  });
+
   it('陈旧 revision 重试：用户气泡只推一次（skipUserPush 修复双渲染）', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_stale',

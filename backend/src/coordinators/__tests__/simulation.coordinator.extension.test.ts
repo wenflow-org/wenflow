@@ -261,6 +261,45 @@ describe('#124 assisted 延伸学：正课收束 → 延伸课堂 → 结算', (
     expect(learning.taskRuntime.status).toBe('extension_running')
   })
 
+  it('教师给完成信号 + 面板表态 false → 不结算任务（收束卡必须真正拦结算）', async () => {
+    mockExecuteSkill.mockResolvedValue({
+      reply: '行，那这节就先这样。',
+      learnerState: { phaseFocus: 'ready_to_close' },
+      learnerFeedback: {
+        selfReportedTaskDone: true,
+        wantsMoreHelp: false,
+        stopAsking: true,
+        remainingBlockers: [],
+        wantsExtension: false
+      },
+      acceptClosure: false,
+      debug: { stateChangeReason: '面板还差一处，先不结' }
+    })
+    mockProcessStudentMessage.mockResolvedValue({
+      revision: 2,
+      aiResponse: '这节就到这儿，你看一眼面板再定。',
+      isCompletion: true,
+      autoEnded: false,
+      analysis: {},
+      knowledgePoints: [],
+      strategies: [],
+      closureProposal: {
+        kind: 'lesson-complete',
+        title: '这一节可以结了',
+        lines: ['本课覆盖：示例知识点'],
+        acceptLabel: '完成并结算',
+        declineLabel: '再练一会儿',
+        revision: 2
+      }
+    })
+
+    const result = await coordinator.executeLearningStep('simulation-1')
+
+    expect(result).toEqual(expect.objectContaining({ success: true, taskCompleted: false }))
+    expect(mockCompleteTask).not.toHaveBeenCalled()
+    expect(mockEndSession).not.toHaveBeenCalled()
+  })
+
   it('延伸回合未到上限 → 继续陪学，不结算任务', async () => {
     setLearningState(extensionState(2))
     mockExecuteSkill.mockResolvedValue({
@@ -541,7 +580,7 @@ describe('#124 assisted 延伸学：正课收束 → 延伸课堂 → 结算', (
 
     it('教师已给结课信号 → 按正常完成链路结算（离场不得压过教学权威）', async () => {
       mockExecuteSkill.mockResolvedValue({
-        ...exitOutput('task-done'),
+        ...exitOutput('time-up'),
         learnerFeedback: {
           selfReportedTaskDone: true,
           wantsMoreHelp: false,

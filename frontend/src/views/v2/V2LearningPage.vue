@@ -729,6 +729,28 @@
           </div>
         </div>
 
+        <!-- 收束确认卡（2026-12-10）：模型给出完成信号后不再自动结算，先让学员判断
+             「这节覆盖的东西符不符合我的需要」——接受才结算，拒绝就继续练。 -->
+        <Transition name="cp">
+          <div v-if="closureVisible && closureProposal" class="closure" role="region" aria-label="本节收束确认">
+            <div class="closure__head">
+              <span class="closure__badge">收束确认</span>
+              <strong>{{ closureProposal.title }}</strong>
+            </div>
+            <ul class="closure__facts">
+              <li v-for="(line, i) in closureProposal.lines" :key="i">{{ line }}</li>
+            </ul>
+            <div class="closure__actions">
+              <button type="button" class="btn-primary" :disabled="finalizing" @click="acceptClosure">
+                {{ closureProposal.acceptLabel }}
+              </button>
+              <button type="button" class="btn-ghost" :disabled="finalizing" @click="declineClosure">
+                {{ closureProposal.declineLabel }}
+              </button>
+            </div>
+          </div>
+        </Transition>
+
         <!-- 检查点 -->
         <Transition name="cp">
           <div v-if="checkpoint && !completed" ref="checkpointEl" class="checkpoint" :class="{ 'checkpoint--attention': checkpointAttention }">
@@ -1316,7 +1338,7 @@ import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBa
 import * as VueRouter from 'vue-router';
 import { useOnline } from '@/composables/useOnline';
 import request, { API_BASE_URL } from '@/utils/api';
-import { aiTeachingAPI, createTeachingIdempotencyKey, type TeachingMessageImage, type ExitTicket, type LessonContract, type LessonReport, type LessonPhaseSummary, type LessonPhaseName, type LessonPhaseStatePayload, type TeachingFigurePayload } from '@/api/aiTeaching';
+import { aiTeachingAPI, createTeachingIdempotencyKey, type TeachingMessageImage, type ExitTicket, type LessonContract, type LessonReport, type LessonPhaseSummary, type LessonPhaseName, type LessonPhaseStatePayload, type TeachingFigurePayload, type TeachingClosureProposal } from '@/api/aiTeaching';
 import { readMaterialSection } from '@/api/materials';
 import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
 import AiContentNote from '@/components/AiContentNote.vue';
@@ -2092,6 +2114,24 @@ const shouldAskSelfAssess = computed(() => {
 });
 
 const completed = ref(false);
+/**
+ * 结构化收束卡（2026-12-10）：模型给出完成信号后**不再自动结算**，先把卡挂出来让学员判断。
+ * 接受才走 finish；拒绝只关卡片继续上课。
+ */
+const closureProposal = ref<TeachingClosureProposal | null>(null);
+/** 学员已经点过「再练一会儿」的回合 revision：同一张卡不再弹回（下一回合模型仍可重新提议） */
+const closureDeclinedRevision = ref<number | null>(null);
+const closureVisible = computed(() => !!closureProposal.value && !completed.value);
+function acceptClosure() {
+  if (!closureProposal.value) return;
+  const action = isReviewMode.value ? 'complete_review' : 'complete_task';
+  closureProposal.value = null;
+  void finish(action);
+}
+function declineClosure() {
+  if (closureProposal.value) closureDeclinedRevision.value = closureProposal.value.revision;
+  closureProposal.value = null;
+}
 /** 本次收尾走的动作：end_only 不计入完成，完成浮层不能再说「本节完成」 */
 const finishAction = ref<'complete_task' | 'end_only' | 'complete_review' | null>(null);
 const finishHeading = computed(() => {
@@ -2188,7 +2228,17 @@ const {
     postQuizReplies.value = buildPostQuizReplies();
   }
   if (state.isCompletion && !extensionMode.value) {
-    void finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+    // 2026-12-10：完成信号不再自动结算——挂结构化收束卡，由学员自己判断。
+    const proposal = state.closureProposal || null;
+    if (proposal) {
+      if (proposal.revision !== closureDeclinedRevision.value) {
+        closureProposal.value = proposal;
+        void scrollDown();
+      }
+    } else {
+      // 旧载荷（无收束卡字段）保持原行为，避免灰度期卡住
+      void finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+    }
   }
 })
 /* checkpoint 由上面的 useCheckpointFlow 解构注入；监听必须放在解构之后，否则 setup 期
@@ -3230,6 +3280,17 @@ async function boot(opts?: { auto?: boolean }) {
           }
           // 课堂阶段（课堂阶段协议）：阶段状态持久化在 teachingState.lessonPhase，刷新后据此还原顶部阶段条
           lessonPhase.value = phaseFromTeachingState(detail.state?.lessonPhase);
+          /* 收束卡恢复（2026-12-10 真人走查）：卡片出现时刷新，回合响应丢了但
+             teachingState.closureProposal 已持久化——不还原就会既不显示卡、又无法确认结算。 */
+          const restoredClosure = (detail.state as Record<string, any> | undefined)?.closureProposal as TeachingClosureProposal | null | undefined;
+          if (
+            restoredClosure
+            && (detail.state as Record<string, any> | undefined)?.completionCandidate === true
+            && !completed.value
+            && restoredClosure.revision !== closureDeclinedRevision.value
+          ) {
+            closureProposal.value = restoredClosure;
+          }
           if (detail.board !== undefined) currentBoardState.value = boardPayloadToFigure(detail.board);
           session.value.revision = typeof detail.revision === 'number' ? detail.revision : session.value.revision;
         }
@@ -3762,7 +3823,16 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
     // 延伸课不自动结算（#124）：服务端延伸会话已抑制完成信号，这里再兜一层旧载荷——
     // 延伸段由学习者主动「结束学习」（end_only）收尾。
     if (!extensionMode.value) {
-      await finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+      // 2026-12-10：完成信号 → 结构化收束卡，学员接受才结算。
+      const proposal = r.closureProposal || null;
+      if (proposal) {
+        if (proposal.revision !== closureDeclinedRevision.value) {
+          closureProposal.value = proposal;
+          void scrollDown();
+        }
+      } else {
+        await finish(isReviewMode.value ? 'complete_review' : 'complete_task');
+      }
     }
   }
 }
@@ -5754,6 +5824,37 @@ onBeforeUnmount(() => {
   animation: cp-attention 1.6s ease;
   border-color: color-mix(in srgb, var(--wf-color-warning) 60%, transparent);
 }
+/* 收束确认卡（2026-12-10）：与小测卡同槽位、同边距；语气是「提议」不是「判定」，
+   用品牌蓝细边 + 中性底，让两颗动作（结算/继续）等权，不替学员做决定。 */
+.closure {
+  margin: 8px 14px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  background: var(--surface);
+  border-radius: var(--mk-radius-modal);
+  display: grid;
+  gap: 8px;
+}
+.closure__head { display: grid; gap: 4px; }
+.closure__head strong { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; }
+.closure__badge {
+  justify-self: start;
+  font-size: calc(11.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.closure__facts {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  color: var(--muted);
+}
+.closure__actions { display: flex; gap: 8px; align-items: center; }
 @keyframes cp-attention {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wf-color-warning) 0%, transparent); }
   35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--wf-color-warning) 28%, transparent); }
@@ -6898,6 +6999,7 @@ onBeforeUnmount(() => {
   .tutor > .replies,
   .tutor > .gate,
   .tutor > .ready,
+  .tutor > .closure,
   .tutor > .checkpoint {
     width: calc(100% - 28px);
     max-width: 720px;
@@ -6939,6 +7041,7 @@ onBeforeUnmount(() => {
   .tutor > .replies,
   .tutor > .gate,
   .tutor > .ready,
+  .tutor > .closure,
   .tutor > .checkpoint {
     max-width: 720px;
   }

@@ -709,7 +709,10 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             epistemicGrounding,
             frictionBudget: snapshot.frictionBudget,
             // 有待答检查点时把题目交给模拟器（不含答案键），让它按人设作答
-            pendingCheckpoint: latest.visibleCheckpoint || null
+            pendingCheckpoint: latest.visibleCheckpoint || null,
+            // 收束确认面板（2026-12-10）：平台给出完成信号时，虚拟学习者和真人一样
+            // 先看这张卡再表态；acceptClosure 是后续结算动作的唯一凭据。
+            ...(latest.visibleClosurePanel ? { closurePanel: latest.visibleClosurePanel } : {})
           },
           snapshot,
           'teaching'
@@ -729,38 +732,27 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         const wantsExtension = latest.availableActions.includes('request_extension')
           && output.learnerFeedback?.wantsExtension === true
           && priorExtensionRequests < MAX_EXTENSION_REQUESTS
-        /**
-         * 自述做完 ≠ 平台已收口（2026-11-30 实测）：老师只是点评上一题、还没发终检/
-         * 进入总结时，页面并没有「完成本节」，此时按 task-done 离场会把课留成 abandoned。
-         * 真人会追问一句「还有要补的吗」，老师据此收尾；追问有上限，避免卡死。
-         */
-        const priorTaskDoneNudges = Number(
-          (state.blackbox?.learnerPrivateState?.teaching as Record<string, unknown> | undefined)?.taskDoneNudges
-        ) || 0
-        const nudgePrematureTaskDone = output.shouldEnd === true
-          && output.endReason === 'task-done'
-          && output.learnerFeedback?.selfReportedTaskDone === true
-          && !latest.availableActions.includes('confirm_complete')
-          && priorTaskDoneNudges < MAX_TASK_DONE_NUDGES
         // harness 计数用：本回合若因待答检查点而提交，记录草案如何落地
         //（兜底作答不是模拟器的判断，会系统性制造答错样本，必须可计数——见 blackbox-checkpoint）
         const checkpointDraftResolution = latest.visibleCheckpoint
           ? resolveCheckpointDraft(latest.visibleCheckpoint, output.checkpointAnswer)
           : null
+        // 结算只认收束面板表态（acceptClosure），不再保留「没看到卡也能靠自评做完 +
+        // 别问了结算」的兜底——那正是 2026-12-10 走查里绕过面板的路径：面板没下发，
+        // 学习者凭一句自评就被扣成完成。没看到卡就不结算，继续走教学回合。
+        const closurePanelVisible = latest.visibleClosurePanel?.visible === true
+        const closureAccepted = output.acceptClosure === true
         action = latest.visibleCheckpoint
           ? buildCheckpointAction(latest.visibleCheckpoint, output.checkpointAnswer)
           : wantsExtension
             ? { type: 'request_extension', text: output.reply }
             : latest.availableActions.includes('confirm_complete')
-              && output.learnerFeedback?.selfReportedTaskDone === true
-              && output.learnerFeedback?.stopAsking === true
+              && closurePanelVisible
+              && closureAccepted
               ? { type: 'confirm_complete' }
-              : nudgePrematureTaskDone
-                ? {
-                    type: 'chat',
-                    text: '我这边觉得这节课的内容都理清了；你看还有要补的吗？没有的话我就点完成本节了。'
-                  }
-              : output.shouldEnd === true && latest.availableActions.includes('abandon')
+              : output.shouldEnd === true
+                && output.endReason !== 'task-done'
+                && latest.availableActions.includes('abandon')
                 ? {
                     type: 'abandon',
                     reason: `learner-exited:${output.endReason || 'other'}:${String(output.reply || '').slice(0, 80)}`
@@ -777,7 +769,6 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
           // 课后记忆提炼器从私有轨迹的 state.reply 取学习者原话（外部审计 P1-6）：
           // 旧实现只存 learnerState，trace 里 reply 恒空，curator 只能对数值自评做断言。
           reply: output.reply,
-          taskDoneNudges: priorTaskDoneNudges + (nudgePrematureTaskDone ? 1 : 0),
           extensionRequests: priorExtensionRequests + (action.type === 'request_extension' ? 1 : 0)
         }, {
           emotion: output.emotion,

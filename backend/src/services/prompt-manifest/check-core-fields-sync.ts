@@ -191,6 +191,11 @@ export const ORPHAN_EXEMPT_FIELDS: ReadonlyArray<{ skillId: string; field: strin
     evidence: '2026-11-19 D1 离场语义：与 shouldEnd 同轮输出，仅用于停课原因留痕（taskRuntime.reason / abandon reason），不进编排数据面路由',
   },
   {
+    skillId: 'simulation-learn-turn',
+    field: 'acceptClosure',
+    evidence: '2026-12-10 收束面板表态：simulation.learn-phase.turn.ts 在教师给出完成信号后单独调用并读取，决定代发 complete_task 还是继续上课；与 shouldEnd 同口径，不进编排数据面路由',
+  },
+  {
     skillId: 'simulation-goal-dialogue',
     field: 'shouldEnd',
     evidence: '2026-11-11 离场语义：协调器 executeSingleStep 直接读取以提前收尾 Goal 回合（learner-ended），不进入编排数据面路由',

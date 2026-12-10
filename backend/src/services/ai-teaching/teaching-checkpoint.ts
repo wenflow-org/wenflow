@@ -133,6 +133,8 @@ export interface CheckpointSubmitResult {
   peerStrategy?: string | null;
   peerFollowUpQuestions?: string[];
   isCompletion?: boolean;
+  /** 结构化收束卡（2026-12-10）：完课回合下发，前端渲染确认面板而不是自动结算 */
+  closureProposal?: import('./teaching-closure-proposal').TeachingClosureProposal | null;
 }
 
 export function shouldEmitCheckpoint(  session: {

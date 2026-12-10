@@ -71,11 +71,27 @@ describe('buildCheckpointAction（黑盒检查点作答动作）', () => {
 describe('兜底作答可计数（resolveCheckpointDraft / accumulateCheckpointAnswerStats）', () => {
   const noSkip: VisibleCheckpoint = { ...CHECKPOINT, allowSkip: false }
 
+  it('选择题草案只给了文本 → 不当作作答（平台会判「提交的选项无效」）', () => {
+    // 2026-12-10 实跑：single_choice 只收到 answerText，提交后平台 400「提交的选项无效」。
+    // allowSkip=true → 走 skip；不允许跳过 → 首选项兜底。绝不能把文本塞给选择题接口。
+    expect(resolveCheckpointDraft(CHECKPOINT, { answerText: ' 选 A，因为主元列 ' })).toBe('skip')
+    expect(buildCheckpointAction(CHECKPOINT, { answerText: ' 选 A，因为主元列 ' })).toMatchObject({
+      type: 'submit_answer',
+      checkpointId: 'cp1',
+      skip: true,
+    })
+    expect(resolveCheckpointDraft(noSkip, { answerText: ' 选 A ' })).toBe('fallback-first-option')
+    expect(buildCheckpointAction(noSkip, { answerText: ' 选 A ' })).toMatchObject({
+      checkpointId: 'cp1',
+      selectedOptionIds: ['A'],
+    })
+  })
+
   it('resolveCheckpointDraft 与 buildCheckpointAction 同口径：三类模拟器作答 + 两类兜底', () => {
     expect(resolveCheckpointDraft(CHECKPOINT, { selectedOptionIds: ['B'] })).toBe('picked')
-    expect(resolveCheckpointDraft(CHECKPOINT, { answerText: ' 因为 ' })).toBe('text')
     expect(resolveCheckpointDraft(CHECKPOINT, null)).toBe('skip')
     expect(resolveCheckpointDraft(noSkip, undefined)).toBe('fallback-first-option')
+    expect(resolveCheckpointDraft({ id: 'cp3', type: 'short_answer', question: '说说为什么' }, { answerText: ' 因为 ' })).toBe('text')
     expect(resolveCheckpointDraft({ id: 'cp3', type: 'short_answer', question: '说说为什么' }, undefined)).toBe('fallback-no-draft')
     expect(isCheckpointFallback('fallback-first-option')).toBe(true)
     expect(isCheckpointFallback('fallback-no-draft')).toBe(true)

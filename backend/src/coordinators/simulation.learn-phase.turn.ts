@@ -67,6 +67,8 @@ import { isTeachingTurnHiccupError } from './simulation.learn-phase';
 export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, state: Record<string, any>): Promise<{ earlyReturn?: any }> {
   const { taskRuntime, sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, nextMilestoneIdx, nextTaskIdx, teachingSessionId, learningState, stageResults, profile, virtualReplyResult, virtualReplyOutput, pendingCheckpoint, experimentArm, learnTurnBudget, startTime, extensionProbe, advisoryResponse, mergedLearnerState, clampedLearnState, groundingCompliance, controlledError, heldMisconception, overloadSignal, epistemicGrounding, memoryRecall, temporalContext } = state;
   let { teachingRevision, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask } = state;
+  /** 学员在收束面板上选了「再练一会儿」：本轮不结算、也不按教师收束信号停课 */
+  let closurePanelDeclined = false;
     if (teachingSessionId) {
       try {
         const aiResponseStart = Date.now();
@@ -458,7 +460,116 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
           } };
         }
 
-        if (closureDecision.canCompleteTask) {
+        // 收束确认面板（2026-12-10）：教师给出完成信号后，不再由代码直接结算。
+        // 面板出现的那一轮**单独问一次学习者模型**：这张面板符不符合你当前的学习需要？
+        // 符合 → 平台代发接受（等于真人点了「完成并结算」）；不符合 → 不结算、继续上课。
+        // 以前用「上一轮 learnerFeedback」推断，但那是在看面板之前说的，不算“看了面板再决定”。
+        const closurePanel = aiResult.closureProposal ?? null;
+        if (closurePanel && closureDecision.canCompleteTask && learningState.classroomMode !== 'review') {
+          const fallbackFeedback = (currentLearnerFeedback || {}) as {
+            selfReportedTaskDone?: unknown;
+            wantsMoreHelp?: unknown;
+            wantsExtension?: unknown;
+            remainingBlockers?: unknown;
+          };
+          const blockerCount = Array.isArray(fallbackFeedback.remainingBlockers)
+            ? fallbackFeedback.remainingBlockers.length
+            : 0;
+          const fallbackAccepted = fallbackFeedback.selfReportedTaskDone === true
+            && fallbackFeedback.wantsMoreHelp !== true
+            && fallbackFeedback.wantsExtension !== true
+            && blockerCount === 0
+            && !pendingCheckpoint;
+          let accepted = fallbackAccepted;
+          try {
+            const historySource = Array.isArray(learningState.conversationHistory)
+              ? learningState.conversationHistory
+              : [];
+            const panelDecision = await ctx.retryLearnUpstream(
+              sessionId,
+              'simulate-closure-panel',
+              () => executeSkill(virtualLearnerLearnTurnSimulatorDefinition, {
+                ...(profile?.userId ? { routingUserId: profile.userId } : {}),
+                learner: {
+                  profile: profile?.profile || {},
+                  learningGoal: profile?.learningGoal,
+                  knownConcepts: profile?.knownConcepts || [],
+                  struggleConcepts: profile?.struggleConcepts || [],
+                  personalityTraits: profile?.personalityTraits || {},
+                },
+                visibleContext: {
+                  history: [
+                    ...historySource.slice(-6).map((item: any) => ({
+                      role: item.role === 'assistant' ? 'teacher' : 'learner',
+                      content: String(item.content || ''),
+                    })),
+                    { role: 'teacher', content: String(aiResult.aiResponse || '') },
+                  ],
+                  lastTeacherMessage: String(aiResult.aiResponse || ''),
+                },
+                currentPhase: 'ready_to_close',
+                previousLearnerState: virtualReplyOutput?.learnerState || mergedLearnerState || null,
+                currentTask: {
+                  title: currentTask.title,
+                  milestoneTitle: currentMilestone.title,
+                  acceptanceCriteria: currentTask.acceptanceCriteria || null,
+                  description: currentTask.description || null,
+                },
+                knowledgeSnapshot: Array.isArray(lessonKnowledgePoints) ? lessonKnowledgePoints : [],
+                ...(epistemicGrounding ? { epistemicGrounding } : {}),
+                ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
+                closurePanel: {
+                  visible: true,
+                  title: closurePanel.title,
+                  lines: closurePanel.lines,
+                  revision: closurePanel.revision,
+                },
+              })
+            );
+            accepted = panelDecision?.acceptClosure === true;
+            // 走查留痕（2026-12-10）：面板表态是结算的唯一依据，但模型可能给出
+            // 「debug 说接受、acceptClosure 却是 false」的自相矛盾输出——把两者都记下来，
+            // 避免事后只能从结算时间反推学员到底看没看过面板。
+            logger.info('[simulation-coordinator] 收束面板表态', {
+              sessionId,
+              panelRevision: closurePanel.revision,
+              acceptClosure: panelDecision?.acceptClosure === true,
+              fallbackAccepted,
+              accepted,
+              stateChangeReason: (panelDecision as { debug?: { stateChangeReason?: unknown } } | undefined)?.debug?.stateChangeReason ?? null,
+            });
+          } catch (panelError: unknown) {
+            // 面板决策调用失败：退回上一轮结构化自评，保持与原行为一致的 fail-open。
+            logger.warn('[simulation-coordinator] 收束面板表态失败，退回学习者自评', {
+              sessionId,
+              error: asErrorLike(panelError).message || String(panelError),
+            });
+          }
+          if (!accepted) {
+            closurePanelDeclined = true;
+            closureDecision = {
+              ...closureDecision,
+              canCompleteTask: false,
+              reason: '学员看过收束面板后选择再练一会儿（面板未满足当前需要）',
+            };
+            logs.push({
+              timestamp: new Date().toISOString(),
+              phase: 'stage-transition',
+              details: {
+                output: {
+                  action: 'closure-panel-declined',
+                  currentTask: currentTask.title,
+                  panelRevision: closurePanel.revision,
+                  learnerFeedback: fallbackFeedback,
+                },
+              },
+            });
+          }
+        }
+
+        // 面板拒绝是硬闸：即使后面有别的路径把 canCompleteTask 重新置真（熔断/恢复/重试），
+        // 本轮也不能结算——否则「学员看过卡说再练一会儿」仍会被扣成完成。
+        if (closureDecision.canCompleteTask && !closurePanelDeclined) {
           await ctx.assertCurrentSessionLeaseOwned(sessionId);
           // 复习课（#104 校准取样）：收束走 complete_review（wrapup + 复习结果回写记忆引擎），
           // **不结算任务**——复习不是任务完成课。一课一停，下一次复习由调用方重新 start-learning。
@@ -866,7 +977,7 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
             aiResponse,
             logs
           } };
-        } else if (closureDecision.teacherReady) {
+        } else if (closureDecision.teacherReady && !closurePanelDeclined) {
           shouldStopCurrentTask = true;
         }
       } catch (err: unknown) {

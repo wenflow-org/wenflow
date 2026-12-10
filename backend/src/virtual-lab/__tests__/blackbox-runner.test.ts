@@ -2704,7 +2704,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
     expect(result.action).toEqual(expect.objectContaining({ type: 'abandon' }))
   })
 
-  it('自述做完但平台没给完成入口：先追问收尾，不直接 abandon', async () => {
+  it('task-done 不再触发离场：学完由收束面板代发接受，学习者只说正常一句', async () => {
     const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({
       conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
@@ -2737,25 +2737,20 @@ describe('BlackboxVirtualLearnerRunner', () => {
 
     const result = await runner.autoStep('vs1', 'admin1')
 
+    // 旧实现会追问「还有要补的吗」并累计 taskDoneNudges；现在 task-done 直接视为不离场，
+    // 正常把学习者这句话发出去。
     expect(runner.act).toHaveBeenCalledWith('vs1', 'admin1', expect.objectContaining({
       type: 'chat',
-      text: expect.stringContaining('还有要补的')
+      text: '行，那这块我理顺了。'
     }))
     expect(result.action).toEqual(expect.objectContaining({ type: 'chat' }))
-    expect(runner.persistPrivateState).toHaveBeenCalledWith(
-      session,
-      state,
-      'teaching',
-      expect.objectContaining({ taskDoneNudges: 1 }),
-      expect.anything()
-    )
   })
 
-  it('追问收尾达到上限后仍按 learner-exited 离场（不无限拖住课堂）', async () => {
+  it('真正的离场（受挫/时间到）仍按 learner-exited 停课', async () => {
     const runner = new BlackboxVirtualLearnerRunner() as any
     const session = sessionWith({
       conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 3
-    }, { teaching: { taskDoneNudges: 2 } })
+    }, { teaching: {} })
     const state = JSON.parse(session.stageResults)
     state.experimentSnapshot = {
       actorProfile: { learningGoal: '测试目标' },
@@ -2775,18 +2770,18 @@ describe('BlackboxVirtualLearnerRunner', () => {
     runner.persistPrivateState = jest.fn()
     runner.act = jest.fn().mockResolvedValue({ observation: { stage: 'completed' }, control: {} })
     ;(executeSkill as jest.Mock).mockResolvedValue({
-      reply: '行，那这块我理顺了。',
+      reply: '我跟不动了，今天先到这。',
       learnerState: { wantsHint: false, wantsWorkedExample: false },
-      learnerFeedback: { selfReportedTaskDone: true, stopAsking: true, wantsMoreHelp: false, remainingBlockers: [] },
+      learnerFeedback: { selfReportedTaskDone: false, stopAsking: false, wantsMoreHelp: false, remainingBlockers: [] },
       shouldEnd: true,
-      endReason: 'task-done'
+      endReason: 'frustrated'
     })
 
     const result = await runner.autoStep('vs1', 'admin1')
 
     expect(runner.act).toHaveBeenCalledWith('vs1', 'admin1', expect.objectContaining({
       type: 'abandon',
-      reason: expect.stringContaining('learner-exited:task-done:')
+      reason: expect.stringContaining('learner-exited:frustrated:')
     }))
     expect(result.action).toEqual(expect.objectContaining({ type: 'abandon' }))
   })
@@ -3477,10 +3472,59 @@ describe('黑盒视觉通道：配图随可见消息落库（2026-11-30）', () 
       availableActions: ['chat'],
     })
     expect(plain.visibleMessages[0]).not.toHaveProperty('images')
+
+    // 收束卡必须穿过清洗：下一步 autoStep 从 publicTrace 末条读它做结算判断
+    const withPanel = runner.sanitizeObservation({
+      stage: 'teaching',
+      visibleMessages: [{ role: 'platform', content: '这一节可以结了' }],
+      availableActions: ['chat', 'confirm_complete'],
+      visibleClosurePanel: {
+        visible: true,
+        title: '这一节可以结了',
+        lines: ['本课覆盖：示例知识点'],
+        revision: 7
+      }
+    })
+    expect(withPanel.visibleClosurePanel).toEqual({
+      visible: true,
+      title: '这一节可以结了',
+      lines: ['本课覆盖：示例知识点'],
+      revision: 7
+    })
   })
 })
 
 describe('路径生成失败自动重试（2026-11-30，与真人「重试」同端点）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.virtual_sessions.update as jest.Mock).mockReset().mockResolvedValue({})
+    ;(prisma.virtual_experiment_commands.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({
+      id: 'vp1', learningGoal: '测试目标', profile: '{}', knownConcepts: '[]', struggleConcepts: '[]', personalityTraits: '{}'
+    })
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) => ({
+      version: 1,
+      systemPrompt: agentId.includes('goal') ? 'goal prompt' : 'learn prompt',
+      temperature: 0.7,
+      maxTokens: 800
+    }))
+    ;(getAPIGateway as jest.Mock).mockReturnValue({
+      resolveRoute: jest.fn(async ({ skillId }: any, userId: string) => ({
+        providerType: 'openai-compatible',
+        providerId: `skill:${skillId}`,
+        source: 'platform',
+        endpoint: 'https://example.test/v1',
+        apiKey: `secret-${userId}`,
+        model: `${skillId}-model`,
+        thinkingMode: 'disabled',
+        reasoningEffort: 'default',
+        temperature: 0.2,
+        maxTokens: 999,
+        timeoutMs: 60000
+      }))
+    })
+  })
+
   const retryablePath = {
     observation: {
       stage: 'path',
@@ -3533,5 +3577,195 @@ describe('路径生成失败自动重试（2026-11-30，与真人「重试」同
     await expect(runner.autoStep('vs1', 'admin1'))
       .rejects.toMatchObject({ code: 'BLACKBOX_PATH_GENERATION_BLOCKED' })
     expect(adapter.retryPath).not.toHaveBeenCalled()
+  })
+
+  it('收束面板在场且学员拒绝 → 不结算，继续 chat（面板是结算硬闸）', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith(
+      { conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 7 },
+      { teaching: { phaseFocus: 'ready_to_close' } }
+    )
+    addObservation(session, {
+      stage: 'teaching',
+      visibleMessages: [{ role: 'platform', content: '这一节可以结了' }],
+      visibleTask: { id: 't1', title: '任务一' },
+      availableActions: ['chat', 'confirm_complete', 'abandon'],
+      visibleClosurePanel: {
+        visible: true,
+        title: '这一节可以结了',
+        lines: ['本课覆盖：示例知识点'],
+        revision: 7
+      }
+    })
+    ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({
+      id: 'vp1', learningGoal: '测试目标', profile: '{}', knownConcepts: '[]', struggleConcepts: '[]', personalityTraits: '{}'
+    })
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) => ({
+      version: 1,
+      systemPrompt: agentId.includes('goal') ? 'goal prompt' : 'learn prompt',
+      temperature: 0.7,
+      maxTokens: 800
+    }))
+    ;(executeSkill as jest.Mock).mockImplementation(async (definition: any) => {
+      if (definition?.name === 'simulation-epistemic-grounding') {
+        return { epistemicGrounding: { sampledCorrectness: true, masteryProb: 0.9 } }
+      }
+      return {
+        reply: '我还想再练一会儿。',
+        learnerState: { phaseFocus: 'ready_to_close' },
+        learnerFeedback: {
+          selfReportedTaskDone: true,
+          wantsMoreHelp: false,
+          stopAsking: true,
+          remainingBlockers: [],
+          wantsExtension: false
+        },
+        // 看过面板后选择「再练一会儿」
+        acceptClosure: false
+      }
+    })
+    const adapter = {
+      sendTeachingMessage: jest.fn().mockResolvedValue({
+        observation: { stage: 'teaching', visibleMessages: [], availableActions: ['chat'] },
+        control: { teachingSessionId: 'teach1', teachingRevision: 8, platformStage: 'teaching' }
+      }),
+      finalizeTask: jest.fn(),
+      endTeaching: jest.fn()
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(result.action).toEqual({ type: 'chat', text: '我还想再练一会儿。' })
+    expect(adapter.finalizeTask).not.toHaveBeenCalled()
+    expect(adapter.endTeaching).not.toHaveBeenCalled()
+    const persisted = JSON.parse(currentSession().stageResults)
+    expect(persisted.blackbox.control.taskCompletionCheckpoint).toBeFalsy()
+  })
+
+  it('完成信号存在但没收到收束面板 → 不结算，继续 chat（不允许自评兜底）', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith(
+      { conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 7 },
+      { teaching: { phaseFocus: 'ready_to_close' } }
+    )
+    // 平台已经给出 confirm_complete，但观察里没有可见面板（例如载荷漏字段）
+    addObservation(session, {
+      stage: 'teaching',
+      visibleMessages: [{ role: 'platform', content: '这一节可以结了' }],
+      visibleTask: { id: 't1', title: '任务一' },
+      availableActions: ['chat', 'confirm_complete', 'abandon']
+    })
+    ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({
+      id: 'vp1', learningGoal: '测试目标', profile: '{}', knownConcepts: '[]', struggleConcepts: '[]', personalityTraits: '{}'
+    })
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) => ({
+      version: 1,
+      systemPrompt: agentId.includes('goal') ? 'goal prompt' : 'learn prompt',
+      temperature: 0.7,
+      maxTokens: 800
+    }))
+    ;(executeSkill as jest.Mock).mockImplementation(async (definition: any) => {
+      if (definition?.name === 'simulation-epistemic-grounding') {
+        return { epistemicGrounding: { sampledCorrectness: true, masteryProb: 0.9 } }
+      }
+      // 模型自认为做完且不想再被问；但它没看过面板，不能据此结算
+      return {
+        reply: '我都做完了，别问了。',
+        learnerState: { phaseFocus: 'ready_to_close' },
+        learnerFeedback: {
+          selfReportedTaskDone: true,
+          wantsMoreHelp: false,
+          stopAsking: true,
+          remainingBlockers: [],
+          wantsExtension: false
+        },
+        acceptClosure: true
+      }
+    })
+    const adapter = {
+      sendTeachingMessage: jest.fn().mockResolvedValue({
+        observation: { stage: 'teaching', visibleMessages: [], availableActions: ['chat'] },
+        control: { teachingSessionId: 'teach1', teachingRevision: 8, platformStage: 'teaching' }
+      }),
+      finalizeTask: jest.fn(),
+      endTeaching: jest.fn()
+    }
+    const currentSession = installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(result.action).toEqual({ type: 'chat', text: '我都做完了，别问了。' })
+    expect(adapter.finalizeTask).not.toHaveBeenCalled()
+    const persisted = JSON.parse(currentSession().stageResults)
+    expect(persisted.blackbox.control.taskCompletionCheckpoint).toBeFalsy()
+  })
+
+  it('收束面板在场且学员接受 → confirm_complete 并原子结算', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith(
+      { conversationId: 'g1', learningPathId: 'p1', taskId: 't1', teachingSessionId: 'teach1', teachingRevision: 7 },
+      { teaching: { phaseFocus: 'ready_to_close' } }
+    )
+    addObservation(session, {
+      stage: 'teaching',
+      visibleMessages: [{ role: 'platform', content: '这一节可以结了' }],
+      visibleTask: { id: 't1', title: '任务一' },
+      availableActions: ['chat', 'confirm_complete', 'abandon'],
+      visibleClosurePanel: {
+        visible: true,
+        title: '这一节可以结了',
+        lines: ['本课覆盖：示例知识点'],
+        revision: 7
+      }
+    })
+    ;(prisma.virtual_learner_profiles.findUnique as jest.Mock).mockResolvedValue({
+      id: 'vp1', learningGoal: '测试目标', profile: '{}', knownConcepts: '[]', struggleConcepts: '[]', personalityTraits: '{}'
+    })
+    ;(agentConfigService.getActivePrompt as jest.Mock).mockImplementation(async (agentId: string) => ({
+      version: 1,
+      systemPrompt: agentId.includes('goal') ? 'goal prompt' : 'learn prompt',
+      temperature: 0.7,
+      maxTokens: 800
+    }))
+    ;(executeSkill as jest.Mock).mockImplementation(async (definition: any) => {
+      if (definition?.name === 'simulation-epistemic-grounding') {
+        return { epistemicGrounding: { sampledCorrectness: true, masteryProb: 0.9 } }
+      }
+      return {
+        reply: '行，那这节就这样。',
+        learnerState: { phaseFocus: 'ready_to_close' },
+        learnerFeedback: {
+          selfReportedTaskDone: true,
+          wantsMoreHelp: false,
+          stopAsking: true,
+          remainingBlockers: [],
+          wantsExtension: false
+        },
+        acceptClosure: true
+      }
+    })
+    const adapter = {
+      finalizeTask: jest.fn().mockResolvedValue({
+        observation: { stage: 'path', visibleMessages: [], availableActions: [] },
+        control: { teachingSessionId: 'teach1', teachingRevision: 8, platformStage: 'task-completed', taskCompleted: true },
+        diagnostic: { finalization: { taskCompletion: 'completed' } }
+      }),
+      endTeaching: jest.fn(),
+      completeTask: jest.fn(),
+      getPath: jest.fn().mockResolvedValue({
+        observation: { stage: 'completed', visibleMessages: [], availableActions: [] },
+        control: { learningPathId: 'p1', taskId: null, teachingSessionId: null, platformStage: 'completed', runCompleted: true },
+        diagnostic: {}
+      })
+    }
+    installMutableActionSession(runner, session, adapter)
+
+    const result = await runner.autoStep('vs1', 'admin1')
+
+    expect(result.action).toEqual({ type: 'confirm_complete' })
+    expect(adapter.finalizeTask).toHaveBeenCalledWith('teach1', 7)
+    expect(adapter.endTeaching).not.toHaveBeenCalled()
+    expect(adapter.completeTask).not.toHaveBeenCalled()
   })
 })

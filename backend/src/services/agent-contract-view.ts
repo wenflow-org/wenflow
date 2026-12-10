@@ -236,6 +236,10 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     'recentScenarioHints',
     'existingStoryPool',
     'learnerMemory',
+    // 2026-12-10：收束确认面板（teaching-closure-proposal 产出，simulation-learn-turn
+    // 的 learner 用它决定 acceptClosure / 继续 chat）。面板由编排层直接注入，无路由行，
+    // 不登记会让 contract-closure 判 sandbox-ref-unregistered。
+    'closurePanel',
     // 判决器/模拟器的概念先验：原先只塞在 learner 对象里，提示词契约无法显式声明；
     // payload 实际在顶层/尾部下发，必须登记，否则 prompts:check-handoff:strict 恒红。
     'knownConcepts',

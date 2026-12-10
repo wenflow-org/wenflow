@@ -47,7 +47,11 @@ export function resolveCheckpointDraft(
     : []
   if (picked.length > 0) return 'picked'
   const text = typeof draft?.answerText === 'string' ? draft.answerText.trim() : ''
-  if (text) return 'text'
+  /* 选择题只能交选项 id：模拟器偶尔把选择题当简答，只给 answerText；
+     直接提交文本会被平台判「提交的选项无效」（2026-12-10 黑盒实跑 autopilot-49 实锤）。
+     选择题的文本草案一律视为「没作答」，继续走 skip / 首选项兜底。 */
+  const isChoice = checkpoint.type === 'single_choice' || checkpoint.type === 'multi_choice'
+  if (!isChoice && text) return 'text'
   if (checkpoint.allowSkip === true) return 'skip'
   if (checkpoint.options?.[0]) return 'fallback-first-option'
   return 'fallback-no-draft'

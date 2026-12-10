@@ -1008,6 +1008,11 @@
     }
   },
   "simulation-learn-turn": {
+    "acceptClosure": {
+      "type": "boolean",
+      "optional": true,
+      "enumValues": null
+    },
     "checkpointAnswer": {
       "type": "object",
       "optional": false,

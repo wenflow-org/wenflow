@@ -308,6 +308,7 @@ describe('ai-teaching routes', () => {
         knowledgePoint: { id: 'kp-1', name: '条件类型' },
         knowledgePoints: [{ id: 'kp-1', name: '条件类型' }],
         isCompletion: true,
+        closureProposal: null,
         shouldConfirmEnd: true,
         endReason: 'completion-candidate',
         recovered: true,
@@ -355,6 +356,12 @@ describe('ai-teaching routes', () => {
       endReason: null,
       recovered: false,
       advisory: { nextStep: '复习 infer' },
+      closureProposal: {
+        kind: 'lesson-complete',
+        title: '这一节可以结了',
+        lines: ['本课覆盖：条件类型', '其中 1 个核心点由你自己独立答对'],
+        revision: 9,
+      },
       peerTriggered: true,
       peerMessage: '我也刚理解这一点。',
       peerStrategy: 'feynman',
@@ -400,6 +407,13 @@ describe('ai-teaching routes', () => {
       supplementaryMaterial: { materialId: 'm1', title: 'TS 手册', topic: '条件类型', excerpt: 'extends 分发' },
       peerMessage: '我也刚理解这一点。',
       advisory: { nextStep: '复习 infer' },
+      // 收束面板必须随合成载荷下发：虚拟学习者和真人看同一张卡，结算才有依据
+      closureProposal: {
+        kind: 'lesson-complete',
+        title: '这一节可以结了',
+        lines: ['本课覆盖：条件类型', '其中 1 个核心点由你自己独立答对'],
+        revision: 9,
+      },
       revision: 9,
       schemaVersion: 'synthetic-user-v1',
     });

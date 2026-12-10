@@ -71,6 +71,16 @@ export type LearnerObservation = {
     allowSkip?: boolean
   }
   availableActions: LearnerAction['type'][]
+  /**
+   * 平台收束确认面板（2026-12-10）：教师判定可以结课时下发，虚拟学习者和真人一样
+   * 看完卡再在 `acceptClosure` 里表态；有面板时 `confirm_complete` 只认这个表态。
+   */
+  visibleClosurePanel?: {
+    visible: boolean
+    title?: string
+    lines?: string[]
+    revision?: number
+  } | null
   lastActionResult?: {
     status: 'success' | 'error'
     visibleMessage: string
