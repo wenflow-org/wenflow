@@ -154,8 +154,12 @@ const MEASURE = `(() => {
     clickables.push({ tag: el.tagName, type: el.tagName === 'INPUT' ? el.type : null, cls: cls(el), text: txt(el), w: Math.round(r.width), h: Math.round(r.height), via: label ? 'label' : 'self' });
   });
   out.clickTotal = clickables.length;
-  out.under24 = clickables.filter((c) => c.h < 24 || c.w < 24).slice(0, 30);
-  out.under24Count = clickables.filter((c) => c.h < 24 || c.w < 24).length;
+  /* 原生 checkbox/radio 的 16px 盒子是 mk-primitives 已登记的平台惯例例外
+     （13–16px，四周留白充足，不适用 24px 鼠标下限）；不并入可点热区告警。 */
+  const smallTarget = (c) => (c.h < 24 || c.w < 24)
+    && !(c.tag === 'INPUT' && (c.type === 'checkbox' || c.type === 'radio'));
+  out.under24 = clickables.filter(smallTarget).slice(0, 30);
+  out.under24Count = clickables.filter(smallTarget).length;
 
   // 4) 仅 hover 才出现的交互：静态扫规则 + 运行时确认元素当前是隐藏的
   //    注意先判 selectorText 再递归：Chrome 的 CSSStyleRule 也有 cssRules（空数组是 truthy），
