@@ -200,8 +200,11 @@ describe('发起实验弹窗：两个出口与模式说明', () => {
     // 2026-12-05：说明压成一句，只在展开「更多设置」后可见
     await w.get('.vl-launch-more summary').trigger('click');
     expect(w.get('.vl-launch-mode-hint').text()).toContain('含学习状态与复习');
+    // 2026-12-10 起跑走查：评审报告只对全流程（blackbox-api）生成，选档处先说明可用性
+    expect(w.get('.vl-launch-mode-hint').text()).toContain('跑完可生成评审报告');
     await chooseMkSelect(w, '运行模式', 'assisted');
     expect(w.get('.vl-launch-mode-hint').text()).toContain('只跑目标 → 路径 → 课堂');
+    expect(w.get('.vl-launch-mode-hint').text()).toContain('不生成评审报告');
     w.unmount();
   });
 });

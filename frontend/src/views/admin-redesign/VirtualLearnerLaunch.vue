@@ -64,9 +64,12 @@
                 aria-label="运行模式"
                 block
               />
+              <!-- 2026-12-10 起跑走查：评审报告只对全流程（blackbox-api）生成；
+                   快速模拟跑完去报告页会 409「当前会话不是 blackbox-api 实验」。
+                   在选档处直接写明报告可用性，避免跑完才发现入口是死的。 -->
               <span class="vl-launch-mode-hint">{{ launchForm.mode === 'assisted'
-                ? '只跑目标 → 路径 → 课堂'
-                : '含学习状态与复习' }}</span>
+                ? '只跑目标 → 路径 → 课堂，不生成评审报告'
+                : '含学习状态与复习；跑完可生成评审报告' }}</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">对抗度</span>
