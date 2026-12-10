@@ -99,7 +99,9 @@ const fullTitle = computed(() => {
 .mk-learner-cell__name--link {
   border: 0;
   background: transparent;
-  padding: 0;
+  /* 桌面命中区：21px 文本行补 4px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding: 2px 0;
+  margin-block: -2px;
   font: inherit;
   font-weight: inherit;
   color: var(--mk-muted);
