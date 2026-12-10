@@ -26,7 +26,9 @@
  *   node scripts/ui-audit.mjs --mode=v4-ui --theme dark
  *   node scripts/ui-audit.mjs --mode=v4-ui --side admin|user
  *   node scripts/ui-audit.mjs --mode=v4-ui --only overview,users
- * 产出：scripts/v4-ui-audit-results/<theme>-<ts>.json（原始数据）
+ *   node scripts/ui-audit.mjs --mode=v4-ui --side=user --dpr=1.5 --shots  # HiDPI 截图
+ * 产出：scripts/v4-ui-audit-results/<theme>-<side>-<w>x<h>@<dpr>x-<ts>.json（原始数据）
+ *       .ui-audit/v4-ui-<theme>-<side>-<w>x<h>@<dpr>x/*.jpg（--shots）
  */
 
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -61,10 +63,11 @@ if (!JWT_SECRET) throw new Error('JWT_SECRET 未找到（backend/.env）');
 
 const ADMIN_USER = { userId: 'admin_1784375139263_fxejavj', email: 'admin@wenflow.local' };
 const RICH_USER = {
-  id: 'b88f4354-8a90-4d77-aa56-1d6d9718fe30',
-  name: '123',
-  pathId: 'lp_1784533296082_tbhbyoc',
-  taskId: 'st_1784533523708_05o27xb_1_0',
+  // 默认样本会随 dev DB 重置而失效；用 AUDIT_USER_ID / AUDIT_PATH_ID / AUDIT_TASK_ID 覆盖。
+  id: process.env.AUDIT_USER_ID || 'b88f4354-8a90-4d77-aa56-1d6d9718fe30',
+  name: process.env.AUDIT_USER_NAME || '123',
+  pathId: process.env.AUDIT_PATH_ID || 'lp_1784533296082_tbhbyoc',
+  taskId: process.env.AUDIT_TASK_ID || 'st_1784533523708_05o27xb_1_0',
 };
 
 const sign = (payload, aud) =>
@@ -76,8 +79,11 @@ const sign = (payload, aud) =>
   });
 
 const ADMIN_TOKEN = sign({ ...ADMIN_USER, isAdmin: true, type: 'admin' }, 'wenflow:admin');
+// tokenVersion 必须与库内 users.tokenVersion 一致（安全审计后禁止 legacy 无版本 token）；
+// dev 样本通常是 0，换库/换用户时用 AUDIT_USER_TOKEN_VERSION 覆盖。
+const USER_TOKEN_VERSION = Number(process.env.AUDIT_USER_TOKEN_VERSION || '0');
 const USER_TOKEN = sign(
-  { userId: RICH_USER.id, name: RICH_USER.name, purpose: 'access', type: 'user' },
+  { userId: RICH_USER.id, name: RICH_USER.name, purpose: 'access', type: 'user', tokenVersion: USER_TOKEN_VERSION },
   'wenflow:user'
 );
 
@@ -93,6 +99,8 @@ const USER_PAGES = auditPages('user', AUDIT_CONTEXT);
 // ── 参数 ──
 const args = process.argv.slice(2);
 const arg = (name, def) => {
+  const inline = args.find((a) => a.startsWith(name + '='));
+  if (inline) return inline.slice(name.length + 1);
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : def;
 };
@@ -103,6 +111,17 @@ const SIDE = arg('--side', 'both');
 // 于是大屏专属缺陷（zoom 档、2000/2800/3600 镜像档）在量测里全部隐形。
 const WIDTH = Number(arg('--width', '1920'));
 const HEIGHT = Number(arg('--height', '1080'));
+const DPR = (() => {
+  const inline = args.find((a) => a.startsWith('--dpr='));
+  const i = args.indexOf('--dpr');
+  const raw = inline ? Number(inline.slice('--dpr='.length)) : i >= 0 ? Number(args[i + 1]) : 1;
+  if (!Number.isFinite(raw) || raw < 1 || raw > 4) {
+    console.error('--dpr 需要 1–4 之间的数字，例如 --dpr=1.5');
+    process.exit(1);
+  }
+  return raw;
+})();
+const SHOTS = args.includes('--shots');
 const ONLY = (() => {
   const i = args.indexOf('--only');
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
@@ -371,8 +390,10 @@ async function run() {
   ].filter((p) => !ONLY || ONLY.has(p[0]));
 
   const results = [];
+  const shotDir = join(REPO, '.ui-audit', `v4-ui-${THEME}-${SIDE}-${WIDTH}x${HEIGHT}@${DPR}x`);
+  if (SHOTS) mkdirSync(shotDir, { recursive: true });
   for (const [name, url, side] of pages.map((p) => [p[0], p[1], p.side])) {
-    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
+    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: DPR });
     await ctx.addCookies([
       { name: 'wenflow_admin_token', value: ADMIN_TOKEN, domain: 'localhost', path: '/' },
       { name: 'wenflow_token', value: USER_TOKEN, domain: 'localhost', path: '/' },
@@ -380,8 +401,9 @@ async function run() {
     await ctx.addInitScript((th) => {
       try {
         localStorage.setItem('v2_theme', th); localStorage.setItem('wenflow-theme', th); localStorage.setItem('wf_admin_theme', th);
-        // 管理端路由守卫判据 = localStorage 标记（hasAdminSession），非 cookie 本身
+        // 两端路由守卫判据都是 localStorage 标记，不是 cookie 本身
         localStorage.setItem('wenflow_admin_session', '1');
+        localStorage.setItem('wenflow_session', '1');
       } catch {}
     }, THEME);
     const page = await ctx.newPage();
@@ -426,13 +448,20 @@ async function run() {
       data.offScaleFontKinds ? 'F' + data.offScaleFontKinds : '',
     ].filter(Boolean).join(' ');
     console.log(`  ${name.padEnd(22)} ${String(data.finalUrl || '').slice(0, 46).padEnd(48)} ${flag || 'ok'}${data.bodyLen ? '' : ' [EMPTY]'}`);
+    if (SHOTS) {
+      await page.screenshot({
+        path: join(shotDir, `${side}-${name}-${WIDTH}x${HEIGHT}@${DPR}x.jpg`),
+        type: 'jpeg',
+        quality: 70,
+      });
+    }
     await ctx.close();
   }
   await browser.close();
 
   const dir = join(HERE, '..', 'v4-ui-audit-results');
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${THEME}-${SIDE}-${WIDTH}x${HEIGHT}-${Date.now()}.json`);
+  const file = join(dir, `${THEME}-${SIDE}-${WIDTH}x${HEIGHT}@${DPR}x-${Date.now()}.json`);
   writeFileSync(file, JSON.stringify(results, null, 2));
   console.log(`\n→ ${file}`);
 }
