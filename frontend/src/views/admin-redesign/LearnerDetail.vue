@@ -4348,6 +4348,11 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
   const ktl = loadSeries.value.map((p) => p.ktl)
   const lf = loadSeries.value.map((p) => p.lf)
   const lsb = loadSeries.value.map((p) => p.lsb)
+  /* 单点窗口没有“折线段”：ECharts 的 pieces visualMap 会在 getVisualGradient 里
+     读不到 coord 并抛错（2026-12-10 审计：7 个宽度档均复现）。只有该序列至少 2 个
+     有限点时才挂 visualMap；单点继续用 lineStyle/itemStyle 的兜底色。 */
+  const hasSegment = (series: Array<number | null>) =>
+    series.filter((v) => v != null && Number.isFinite(v)).length >= 2
   return {
     animationDuration: 400,
     grid: { left: 34, right: 16, top: 18, bottom: 26 },
@@ -4400,18 +4405,18 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
       }
     })(),
     visualMap: [
-      { show: false, seriesIndex: 0, dimension: 1, pieces: [
+      ...(hasSegment(lss) ? [{ show: false, seriesIndex: 0, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
-      ] },
-      { show: false, seriesIndex: 1, dimension: 1, pieces: [
+      ] }] : []),
+      ...(hasSegment(ktl) ? [{ show: false, seriesIndex: 1, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lte: 70, color: pal.warn }, { gt: 70, color: pal.danger },
-      ] },
-      { show: false, seriesIndex: 2, dimension: 1, pieces: [
+      ] }] : []),
+      ...(hasSegment(lf) ? [{ show: false, seriesIndex: 2, dimension: 1, pieces: [
         { lte: 40, color: pal.success }, { gt: 40, lt: 60, color: pal.warn }, { gte: 60, color: pal.danger },
-      ] },
-      { show: false, seriesIndex: 3, dimension: 1, pieces: [
+      ] }] : []),
+      ...(hasSegment(lsb) ? [{ show: false, seriesIndex: 3, dimension: 1, pieces: [
         { gte: 0, color: pal.success }, { lt: 0, color: pal.danger },
-      ] },
+      ] }] : []),
     ],
     series: [
       {
