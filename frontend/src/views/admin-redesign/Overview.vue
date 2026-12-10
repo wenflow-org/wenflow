@@ -1560,7 +1560,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 /* 2026-12-03：总览要锁进一屏。底部 48px 是长页滚动到底的呼吸位，本页内容已满高，
    留 20px 即可（与 fill 页同一 token）；卡片体同步 18 → 14，三行各收 12px。 */
 .ov-page { padding-bottom: var(--mk-page-pad-b-fill); }
-.ov-onboard__head-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ov-onboard__head-id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .ov-onboard__dismiss { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ov-onboard__body { padding: 14px; display: grid; gap: var(--wf-space-3); }
 /* .ov-onboard__sub 已随引导卡副句删除（2026-12-09 文案降噪） */
@@ -1582,7 +1582,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-onboard__step-top { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .ov-onboard__step-title { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
 .ov-onboard__step-desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
-.ov-onboard__step-acts { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.ov-onboard__step-acts { display: flex; align-items: center; gap: var(--wf-space-2); margin-top: 2px; }
 @media (max-width: 960px) {
   .ov-onboard__steps { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1637,6 +1637,8 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 }
 
 /* ---- 闭环条（原型 .loop）---- */
+/* 10px 与 22px 箭头元件的线段/三角几何绑定：这里只改 gap 会让连接线两端脱开，
+   要收敛需连同 .loop__arrow 一起重画，暂保留。 */
 .loop { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 0; }
 /* 流程指向增强（评审 2026-10-10「箭头微弱」）：文字箭头 → 线段 + 实心三角，
    线贯通两卡间隙、颜色提到 muted 级，指向性一眼可读 */
@@ -1688,7 +1690,9 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
 .loop__name { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
-/* 指标行 = 数值 + 失败徽章（错误内联，2026-10-03）：徽章可点，需手型与文字对齐 */
+/* 指标行 = 数值 + 失败徽章（错误内联，2026-10-03）：徽章可点，需手型与文字对齐。
+   6px 是「读数 + 失败徽章」的粘连档：改 8 会把徽章从读数上拆开，改 4 又会让徽章贴字，
+   与 4/8 阶梯的页级收敛分开处理。 */
 .loop__valrow { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .loop__fail { cursor: pointer; font-family: inherit; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：失败 / 重试徽章是跳转入口，手机上只有 21px 高。
@@ -1746,7 +1750,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   -webkit-mask-image: linear-gradient(180deg, black calc(100% - 22px), transparent);
   mask-image: linear-gradient(180deg, black calc(100% - 22px), transparent);
 }
-.feedrow { display: flex; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--mk-line); }
+.feedrow { display: flex; gap: var(--wf-space-2); padding: 11px 0; border-bottom: 1px solid var(--mk-line); }
 .feedrow:last-child { border-bottom: 0; }
 .feedrow--bad .t { color: var(--mk-red); }
 .feedrow--link { cursor: pointer; border-radius: var(--mk-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
@@ -1843,7 +1847,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    行本身仍按内容高（约 38px），只把剩余空间摊到行间。 */
 /* 2026-12-03：行高收到 38px。三列单行后内容更矮，min-height 保住清单节奏；
    5 行清单不再把整页顶出首屏。 */
-.rankrow { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--mk-line); box-sizing: border-box; }
+.rankrow { display: flex; align-items: center; gap: var(--wf-space-2); min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--mk-line); box-sizing: border-box; }
 .rankrow:last-child { border-bottom: 0; }
 /* 列头行（评审 2026-10-10）：调用/失败拆列后补表头，列语义一眼可读。
    列头复用数据列的定宽类（calls/failed）保证像素级对齐，仅覆字色 */

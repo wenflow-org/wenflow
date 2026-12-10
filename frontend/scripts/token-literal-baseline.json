@@ -62,7 +62,7 @@
   "src/views/admin-redesign/Orchestrator.vue": 11,
   "src/views/admin-redesign/OrchestratorInspectorDrawer.vue": 16,
   "src/views/admin-redesign/OvBars.vue": 1,
-  "src/views/admin-redesign/Overview.vue": 15,
+  "src/views/admin-redesign/Overview.vue": 11,
   "src/views/admin-redesign/Pagination.vue": 1,
   "src/views/admin-redesign/PathJourneyPanel.vue": 6,
   "src/views/admin-redesign/PayloadBlock.vue": 1,
