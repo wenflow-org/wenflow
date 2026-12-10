@@ -511,7 +511,9 @@ onMounted(() => {
 .mg__docpath {
   border: 0;
   background: none;
-  padding: 0;
+  /* 桌面命中区：15px 路径文本补 5px 透明内衬到 25px，负外边距抵消，基线不动 */
+  padding: 5px 0;
+  margin-block: -5px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-accent-deep);
   font-weight: 600;

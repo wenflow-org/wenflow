@@ -761,7 +761,17 @@ onMounted(() => {
 }
 /* 条件格内可点术语：静默时可读作正文，只留虚线下划线提示可点；悬停才转链接色。
    2026-12-05 验收：整列三行蓝字在单色表格里过于抢眼，蓝色留给真正的交互态。 */
-.ac-card__term { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--mk-line); cursor: pointer; }
+.ac-card__term {
+  display: inline-block;
+  /* 桌面命中区：17px 术语补 4px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding-block: 4px;
+  margin-block: -4px;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--mk-line);
+  cursor: pointer;
+}
 .ac-card__term:hover { color: var(--mk-blue-text); text-decoration-color: currentColor; }
 
 /* ================= 视图切换（原型 .tabs 下划线页签） =================

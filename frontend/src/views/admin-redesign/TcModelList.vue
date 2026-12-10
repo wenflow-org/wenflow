@@ -184,6 +184,10 @@ function rowTitle(r: RankRow): string {
 }
 .tc-models__split { color: var(--mk-faint); }
 .tc-models__price {
+  display: inline-block;
+  /* 桌面命中区：20px 单价补 2px 透明内衬到 24px，负外边距抵消，行高不变 */
+  padding-block: 2px;
+  margin-block: -2px;
   font-style: normal;
   color: var(--mk-faint);
   cursor: pointer;
