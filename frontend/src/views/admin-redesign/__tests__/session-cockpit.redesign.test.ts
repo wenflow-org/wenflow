@@ -253,7 +253,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 「正课」这类默认课堂类型也不再挂标签。剩下的 pill 只报状态与只读声明。
     const pills = w.findAll('.mk-hero__pills .mk-badge').map((b) => b.text());
     expect(pills[0]).toBe('进行中');
-    // 只读声明（原顶栏 meta 迁入，2026-10-11 走查：真实会话不再渲染 .cp-topbar）
+    // 只读声明（原顶栏 meta 迁入；2026-12-10 起第二条头整体撤掉，真实会话更不会出现）
     expect(pills[1]).toBe('真实课堂');
     expect(pills).toHaveLength(2);
 
@@ -371,19 +371,22 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     w.unmount();
   });
 
-  it('顶栏 AI 调用预算：不限时不画空进度条，有上限才画', async () => {
+  it('hero 运行上下文：模式/预算折进 pills，不再有第二条头', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('completed'));
     const unlimited = await mountCockpit('session', 'vs_bb_unlimited');
-    expect(unlimited.find('.cp-budget__num').text()).toBe('0/不限');
-    expect(unlimited.find('.cp-budget .mk-minibar').exists()).toBe(false);
+    // 顶栏整条撤掉后，页面只剩壳层一条头 + hero
+    expect(unlimited.find('.cp-topbar').exists()).toBe(false);
+    expect(unlimited.find('.mk-hero__pills').text()).toContain('黑盒模式');
+    expect(unlimited.find('.cp-budget-badge').text()).toBe('AI 调用 0/不限');
+    expect(unlimited.find('.cp-budget-badge').classes()).toContain('mk-badge--muted');
+    expect(unlimited.find('.mk-minibar').exists()).toBe(false);
     unlimited.unmount();
 
     stableVirtualApi.getVirtualSession.mockResolvedValue(
       blackboxPayload('running', { budget: { costCeiling: 10 } })
     );
     const limited = await mountCockpit('session', 'vs_bb_limited');
-    expect(limited.find('.cp-budget__num').text()).toBe('0/10');
-    expect(limited.find('.cp-budget .mk-minibar').exists()).toBe(true);
+    expect(limited.find('.cp-budget-badge').text()).toBe('AI 调用 0/10');
     limited.unmount();
   });
 

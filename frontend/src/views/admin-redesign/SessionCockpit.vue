@@ -1,59 +1,5 @@
 <template>
   <div class="mk-page mk-page--fill cp">
-    <!-- ===== 顶部栏（sticky 寻路 + 刷新级必须项；身份详情在 hero，阶段轴收敛进「阶段推进」卡）。
-         虚拟/黑盒会话保留：日期模拟进度、AI 调用预算护栏、自动驾驶指示只在这里有落点。
-         真实会话不渲染（2026-10-11 走查「这俩是不是重叠了」）：条内会话 ID 与壳层面包屑 + hero 徽标
-         三处重复（且两处截断方向不同，看着像两个 ID），只读声明与出口已迁进 hero。 ===== -->
-    <header v-if="!isRealMode" class="cp-topbar">
-      <div class="mk-status" :class="`mk-status--${headerHealth}`">
-        <span class="mk-status__dot" aria-hidden="true"></span>
-        <button type="button" class="mk-back" @click="goBack">← {{ backLabel }}</button>
-        <!-- 2026-10-31 四轮评审 R5：本顶栏只渲染虚拟会话（真实会话不进此分支），
-             而下方就是继续/暂停/终止/自动驾驶等全套操控——「只读监控」与实际能力相反，
-             改「仿真操控台」；真实会话的只读声明在 hero chip（真实目标对话 · 只读监控） -->
-        <strong class="mk-status__title">仿真操控台 <span class="cp-title__id mono">{{ shortId }}</span></strong>
-        <!-- 自动驾驶进行中的状态指示（停止按钮在控制台） -->
-        <span v-if="autopilotRunning" class="mk-status__meta cp-topbar__autopilot">▶ 自动驾驶 · {{ Number(autopilot.steps || 0) }} 步</span>
-        <span class="mk-status__sep"></span>
-        <!-- 双轴状态（生命周期徽章 + 阶段条）按原型收敛：生命周期 → hero 状态 pill，阶段 → 「阶段推进」stepper -->
-        <span class="mk-status__meta">{{ modeText }}</span>
-        <!-- 日期模拟推进进度（虚拟会话；未开启则显示"未开启"） -->
-        <span
-          v-if="simClock"
-          class="mk-status__meta cp-simday"
-          :title="simClock.enabled
-            ? `日期模拟：起点 ${simClock.baseDate}。已推进 ${simClock.dayIndex}/${simClock.maxSimulatedDays} 天。课表 ${simClock.courseWeekdays.join('/')} · 每天 ${simClock.lessonsPerDay} 节${simClock.autoAdvance ? ' · 自动推进已开' : ''}`
-            : '日期模拟未开启'"
-        >
-          模拟 {{ simClock.enabled ? `第 ${simClock.dayIndex} 天` : '未开启' }}
-        </span>
-        <!-- 预算消耗预警条（累积 AI 调用）：成本护栏。无配置时显示「不限」，不猜默认值；
-             真实会话没有这套 AI 调用预算模型，恒显「0/不限」是噪音，故隐藏 -->
-        <span
-          v-if="!isRealMode"
-          class="cp-budget"
-          :class="`is-${budgetTone}`"
-          :title="budgetUsage.unlimited
-            ? `本会话累计 AI 调用 ${budgetUsage.used}（含重试）。当前未设置成本上限（不限）`
-            : `本会话累计 AI 调用 ${budgetUsage.used}/${budgetUsage.limit}（含重试）`"
-        >
-          <span class="cp-budget__label">AI 调用</span>
-          <!-- 进度量化统一走 .mk-minibar：预算三档（默认 / warn / full）与 ok/warn/bad 语义一一对应 -->
-          <!-- 不限预算没有分母，进度条永远 0%：一条空槽会被读成「用量 0 或坏了」。
-               有上限才画条，不限时只留读数。 -->
-          <span v-if="!budgetUsage.unlimited" class="mk-minibar cp-budget__track">
-            <i
-              class="mk-minibar__fill"
-              :data-tone="budgetTone === 'full' ? 'bad' : budgetTone === 'warn' ? 'warn' : 'ok'"
-              :style="{ width: `${budgetPct}%` }"
-            ></i>
-          </span>
-          <span class="cp-budget__num">{{ budgetUsage.used }}/{{ budgetUsage.unlimited ? '不限' : budgetUsage.limit }}</span>
-        </span>
-        <!-- 2026-10-23：刷新统一跟顶栏（本页 watch(liveRefreshSeq) → refresh），状态条不再出第二颗 -->
-      </div>
-    </header>
-
     <!-- ===== hero（原型 renderSessionDetail）：会话身份 + 状态/阶段 pills + 真实能力动作 =====
          主标题传会话主题（2026-10-04 全站评审 P2-7：截断裸会话 ID 做 24px/700 主标题不可读，
          人类可读主题此前缩在 12.5px 副行）；无主题回退 shortId。会话 ID 降为 pills 行 meta。 -->
@@ -68,6 +14,33 @@
           class="mk-badge mk-badge--muted"
           :title="`路径进度按子任务统计（与「阶段推进」步点同源）：${pathProgressText}`"
         >路径 {{ pathProgressText }}</span>
+        <!-- 运行上下文（2026-12-10 用户「这不重复吗」）：原先单独一条 cp-topbar 承载
+             模式 / 自动驾驶 / 模拟日 / AI 预算，与壳层面包屑、hero 标题和状态条同屏重复。
+             现在折成 pills：页面只保留壳层一条头，唯一读数不丢，身份类重复项（仿真操控台
+             标题、截断 ID、返回钮）撤掉——返回由壳层面包屑/返回箭头承担。 -->
+        <span v-if="!isRealMode" class="mk-badge mk-badge--muted" :title="`仿真操控台 · 会话 ${sessionId}`">{{ modeText }}</span>
+        <span
+          v-if="!isRealMode && autopilotRunning"
+          class="mk-badge mk-badge--info"
+          :title="`自动驾驶进行中：已推进 ${Number(autopilot.steps || 0)} 步（暂停入口在下方控制台）`"
+        >自动驾驶 · {{ Number(autopilot.steps || 0) }} 步</span>
+        <span
+          v-if="!isRealMode && simClock"
+          class="mk-badge mk-badge--muted cp-simday"
+          :title="simClock.enabled
+            ? `日期模拟：起点 ${simClock.baseDate}。已推进 ${simClock.dayIndex}/${simClock.maxSimulatedDays} 天。课表 ${simClock.courseWeekdays.join('/')} · 每天 ${simClock.lessonsPerDay} 节${simClock.autoAdvance ? ' · 自动推进已开' : ''}`
+            : '日期模拟未开启'"
+        >
+          模拟 {{ simClock.enabled ? `第 ${simClock.dayIndex} 天` : '未开启' }}
+        </span>
+        <span
+          v-if="!isRealMode"
+          class="mk-badge cp-budget-badge"
+          :class="budgetBadgeCls"
+          :title="budgetUsage.unlimited
+            ? `本会话累计 AI 调用 ${budgetUsage.used}（含重试）。当前未设置成本上限（不限）`
+            : `本会话累计 AI 调用 ${budgetUsage.used}/${budgetUsage.limit}（含重试）`"
+        >AI 调用 {{ budgetUsage.used }}/{{ budgetUsage.unlimited ? '不限' : budgetUsage.limit }}</span>
         <!-- 阶段 pill：归一后的当前阶段（原型 pill--info 位）。
              当前阶段是「路径」且上一枚已经在写「路径 任务 x/y」时不再重复一枚只写「路径」的
              蓝底徽章——同一行两个「路径」，后一个没有值（2026-11-02 评审 R60）。 -->
@@ -1425,7 +1398,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 // 课堂转录里的视觉产物：与学习者侧同一套确定性渲染组件（同一份 spec → 同一张图）
 import TeachingDiagram from '@/components/TeachingDiagram.vue'
 import TeachingFigure from '@/components/TeachingFigure.vue'
-import { runHealthTone, statusText, sessionStatusBadgeCls } from './statusText'
+import { statusText, sessionStatusBadgeCls } from './statusText'
 import { personaDisplayName } from './cardDisplay'
 import { AUTOPILOT_STALE_MS } from './cockpitAutopilot'
 // 路径域状态文案/徽章的唯一映射在 opsShared（active 在路径域是「学习中」，与会话域的「进行中」不同）
@@ -1482,28 +1455,8 @@ const sessionProfileId = computed(() => {
   const p = (session.value?.virtual_learner_profiles || {}) as Record<string, unknown>
   return String(p.id || '')
 })
-/** 来源页（subPage.from）→ 返回钮文案：按真实返回目标命名，不再一律「画像」
-    （2026-10-06 审核 #69：from.view 可为 virtual/learner/user，座舱此前忽略 view 恒显「画像」）
-    无 from 的真实控制台（2026-10-12 起路径也从列表进座舱）：按当前场景命名返回目标——
-    学习路径列表进来显「← 路径列表」、目标对话进来显「← 目标对话」，不再一律「会话列表」。 */
-const FROM_BACK_LABEL: Record<string, string> = { virtual: '画像', learner: '学习者', user: '用户' }
-const SCENE_BACK_LABEL: Record<string, string> = {
-  'learning-paths': '路径列表',
-  'goal-conversations': '目标对话',
-  'teaching-sessions': '教学会话列表'
-}
 const route = useRoute()
 const router = useRouter()
-const backLabel = computed(() => {
-  const from = subPage.value?.from
-  if (from) return FROM_BACK_LABEL[from.view] || from.label || '返回'
-  if (sessionProfileId.value) return '画像' // 从一级进三级 → 也回该会话所属画像
-  if (isRealMode.value) {
-    const page = typeof route?.params?.page === 'string' ? route.params.page : ''
-    return SCENE_BACK_LABEL[page] || '教学会话列表'
-  }
-  return '虚拟学习者'
-})
 /** 返回：有来源 → 回来源页；否则回该会话所属画像（二级）；都没有 → 回一级 */
 function goBack() {
   const from = subPage.value?.from
@@ -1592,6 +1545,9 @@ const budgetTone = computed(() => {
   if (pct >= 70) return 'warn'
   return 'ok'
 })
+const budgetBadgeCls = computed(() => (budgetTone.value === 'full'
+  ? 'mk-badge--bad'
+  : budgetTone.value === 'warn' ? 'mk-badge--warn' : 'mk-badge--muted'))
 
 const isBlackbox = computed(() => !!(stageResults.value.blackbox || stageResults.value.experiment))
 const blackboxTraceCount = computed(() => {
@@ -1826,7 +1782,6 @@ const runLifecycleState = computed(() =>
  * 状态点健康档（R2，与 RunStateBadge 同源：runHealthTone → runStateTone）。
  * 页头：会话未加载 → muted（「暂无数据」），不猜成「需关注」。
  */
-const headerHealth = computed(() => runHealthTone(session.value ? runLifecycleState.value : null))
 
 /**
  * 「运行状态」卡状态点：自动驾驶终态优先，无自动驾驶状态时回到会话生命周期。
@@ -4512,53 +4467,6 @@ async function copyRawJson() {
   overflow-y: auto;
   overflow-x: hidden;
 }
-.cp-topbar {
-  /* 状态条外观（表面/描边/间距/内容协议）由 .mk-status 提供，本类只负责"粘性放置" */
-  background: var(--mk-bg);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  /* 下边距 12＝与 hero 的气（2026-12-06）：本页 gap 为 0，这口气原先写在 .cp-hero 的
-     margin-top 上，把无顶栏的真实会话也一起往下推了 12px。挂在顶栏上后，
-     只有顶栏存在时才留气，真实会话的页名回到与其他详情页同一 y。 */
-  margin: -8px -8px 12px;
-  padding: 8px 8px 0;
-}
-.cp-topbar__autopilot {
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-amber);
-  padding: 2px 9px;
-  border-radius: var(--mk-radius-xs);
-  background: var(--mk-amber-bg);
-  white-space: nowrap;
-}
-/* 顶栏标题内的会话 ID（2026-10-06 审核 #67）：模板引用了 .cp-title__id 但全仓零定义，
-   此前 ID 继承父级 .mk-status__title 的 15px/700 与标题同档抢眼；hero 里同一 ID 按
-   micro/muted/400 弱化处理，两处对齐 */
-.cp-title__id { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
-
-/* 预算消耗预警条（顶栏：累积 AI 调用 used/limit，分档变色） */
-/* 预算消耗预警条（顶栏：累积 AI 调用 used/limit，分档变色）
-   进度量化走 .mk-minibar（track/fill 形状与三段 tone 由原语提供），本类只保留胶囊外观与分档底色 */
-.cp-budget {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wf-space-1);
-  padding: 3px 10px;
-  border-radius: var(--mk-radius-xs);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-card-foot-bg);
-  font-size: var(--mk-fs-micro);
-  white-space: nowrap;
-  cursor: help;
-}
-.cp-budget__label { font-weight: 700; color: var(--mk-muted); }
-.cp-budget__track { width: 56px; }
-.cp-budget__num { font-weight: 800; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
-.cp-budget.is-warn { border-color: rgba(245, 158, 11, 0.45); background: var(--mk-amber-bg); }
-.cp-budget.is-full { border-color: rgba(239, 68, 68, 0.5); background: var(--mk-red-bg); }
-.cp-budget.is-full .cp-budget__num { color: var(--mk-red); }
 /* 危险动作前的分区线：只做视觉缓冲，不给红色块加粗——删除仍是按钮尺寸，不能变成主按钮 */
 .cp-hero__danger-sep {
   width: 1px;
@@ -4641,10 +4549,8 @@ async function copyRawJson() {
 .cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); margin-top: 2px; }
 
 /* ===== 原型 renderSessionDetail 骨架：hero / 教学闭环 .loop / 阶段推进 .stepper / 双栏 ===== */
-/* hero 不再自加上边距（2026-12-06 全站走查）：本页 gap 为 0，原写法用 12px margin 给顶栏
-   下面留气，代价是**真实会话（无顶栏）**时页名比所有其他详情页低 12px——
-   学习者 / 虚拟 / 账号 / Skill / 导入卡五个详情页的页名都在 82，只有这里在 94。
-   间距改由顶栏自己的下边距提供（见 .cp-topbar），hero 与其余详情页对齐。 */
+/* hero 不自加上边距（2026-12-06 全站走查）：页面 gap 为 0，页名与其余详情页同一 y。
+   2026-12-10：本页第二条头（cp-topbar）撤掉后，这里不再需要为它留气。 */
 .cp-hero { margin: 0 2px; }
 /* 会话 ID meta（pills 行内 mono 小字，2026-10-04 P2-7）：主标题已让位给会话主题，
    ID 不再以 24px/700 出现；meta 弱化为 muted 微字号，全量 ID 走 title */
@@ -6336,7 +6242,6 @@ html[data-theme='dark'] {
    页面一条、正文一条，鼠标停进正文后滚到底不再把滚动交给页面（课堂最后一屏被视口底边硬切）。
    改为：目标 / 路径维持原样（这两页本来就跑得顺），学习 / 总结改走整页单层滚动。 */
 .cp.mk-page--fill { gap: 0; padding-bottom: 16px; }
-.cp.mk-page--fill > .cp-topbar,
 .cp.mk-page--fill > .cp-hero,
 .cp.mk-page--fill > .cp-advisory,
 .cp.mk-page--fill > .cp-console,
