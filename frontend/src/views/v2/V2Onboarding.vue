@@ -437,7 +437,7 @@ async function goDashboard() {
 .ob__demo-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
@@ -466,7 +466,7 @@ async function goDashboard() {
 /* 聊天演示（第 2 步） */
 .ob__bubble {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 9px 12px;
   border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs); /* 圆角阶梯：面板 + 内芯尾角 */
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -514,7 +514,7 @@ async function goDashboard() {
 }
 
 /* 路径演示（第 3 步） */
-.ob__demo-stages { display: flex; gap: 8px; }
+.ob__demo-stages { display: flex; gap: var(--wf-space-2); }
 .ob__stage {
   flex: 1;
   display: grid;
@@ -614,7 +614,7 @@ async function goDashboard() {
 /* 学习状态指标（第 4 步） */
 .ob__demo-metrics {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .ob__demo-metrics span {
   flex: 1;
@@ -759,7 +759,7 @@ async function goDashboard() {
   .ob__logo img { height: 56px; }
   /* 主容器留白：实测 390 下 .ob__main 上下 40px + 模块间距 22px，比卡片自己的
      22/16/18/16（≤640 块已收）还大——容器留白比内容卡还厚，收到 28/16 + 间距 16 */
-  .ob__main { gap: 16px; padding: 28px 16px; }
+  .ob__main { gap: var(--wf-space-4); padding: 28px 16px; }
 }
 @media (max-width: 640px) {
   /* 主 CTA 收一档：原 14.5px / 11×26 内边距在 390 宽下是 132×44 的实心蓝块，

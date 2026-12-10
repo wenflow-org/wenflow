@@ -1164,11 +1164,11 @@ onMounted(() => {
 .probe__item + .probe__item { border-top: 1px solid var(--line, #e5e7eb); }
 .probe__q { margin: 0 0 8px; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; }
 .probe__q b { font-weight: 600; }
-.probe__options { display: flex; flex-wrap: wrap; gap: 8px; }
+.probe__options { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 .probe__opt { padding: 6px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--mk-radius-md); background: transparent; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer; }
 .probe__opt:hover:not(:disabled) { border-color: var(--blue, #2563eb); color: var(--blue, #2563eb); }
 .probe__opt:disabled { opacity: .6; cursor: default; }
-.probe__answer { display: flex; gap: 8px; }
+.probe__answer { display: flex; gap: var(--wf-space-2); }
 .probe__input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--mk-radius-md); font-size: calc(13px * var(--mk-fs-scale)); }
 .probe__meta { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint, #6b7280); }
 .probe__verdict { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
@@ -1179,7 +1179,7 @@ onMounted(() => {
 .dash__main {
   max-width: 1140px; margin: 0 auto;
   padding: 22px 28px 40px;
-  display: grid; gap: 16px;
+  display: grid; gap: var(--wf-space-4);
 }
 @media (min-width: 1440px) {
   .dash__main { max-width: 1260px; }
@@ -1188,7 +1188,7 @@ onMounted(() => {
    2026-11-24 全站对齐：去掉左右 2px 内衬，标题与下方卡片同一条左轨（390 实测 16 vs 14）。 */
 .greet { display: grid; gap: 3px; padding: 2px 0 0; }
 /* 眉题行：2026-11-29 起只放日期（状态与连续天数已收进「近 7 天节奏」卡） */
-.greet__eyebrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.greet__eyebrow { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .greet__main { display: grid; gap: 3px; min-width: 0; }
 /* 页面主标题（P3-39 升 h1）：h1 默认 margin 清零，字号字重沿用原 21px/800。
    2026-11-29 起标题固定为「学习台」，不再随服务端 headline 变化。 */
@@ -1205,7 +1205,7 @@ onMounted(() => {
 /* 2026-11-04 走查：flex-start 是给两行文本钉首行用的，但关闭钮 44px 热区只收了上边距，
    把行高撑到 36px——单行文本被钉在顶上（上留白 11px / 下留白 27px）。改垂直居中。 */
 .tip {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   /* 11/12 → 8/12（2026-11-05 屏效比）：单行小字横幅，AI 声明行高度对齐 */
   padding: 8px 12px;
   border-radius: var(--mk-radius-lg);
@@ -1260,7 +1260,7 @@ onMounted(() => {
 .pathrail__list {
   display: grid;
   grid-template-columns: repeat(var(--rail-cols, 3), minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .pathrail__item {
   display: grid;
@@ -1327,7 +1327,7 @@ onMounted(() => {
    窄屏退化为单列：行动 → 周节奏 → 路径条。 */
 .dash__left { display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
 .action {
@@ -1346,8 +1346,8 @@ onMounted(() => {
    卡片顶部 64px 只有一块灰方块。收到 40px 与标题并排。
    圆角用 12px 而不是 10px：本仓圆角阶梯只有 4/6/8/12/16/999（规则 14 棘轮），10px 会当场
    记一枚档外值。 */
-.action__head { display: flex; align-items: center; gap: 12px; }
-.action__head-text { display: grid; gap: 4px; min-width: 0; }
+.action__head { display: flex; align-items: center; gap: var(--wf-space-3); }
+.action__head-text { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .action__art {
   width: 40px; height: 40px;
   flex: none;
@@ -1425,13 +1425,13 @@ onMounted(() => {
   white-space: nowrap; flex-shrink: 0;
 }
 .tag--blue { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); }
-.action__footer { display: flex; align-items: center; gap: 12px; margin-top: auto; flex-wrap: wrap; }
+.action__footer { display: flex; align-items: center; gap: var(--wf-space-3); margin-top: auto; flex-wrap: wrap; }
 /* 行动卡 foot（原型 wf-action__foot 345-349）：grid，今日进度行在按钮行**上方**。
    P1-6（2026-10-04）：轨道必须显式 minmax(0,1fr)——隐式 auto 轨道按子项 max-content
    定尺，今日进度行的 nowrap 文案会把轨道撑到 465px 溢出 390 视口（「去处理」随之
    落到屏外不可点），子项的收缩/省略在无约束轨道下永远不触发。 */
-.action__foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: auto; }
-.action__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.action__foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); margin-top: auto; }
+.action__actions { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; }
 /* 行动卡底栏「所属路径 … 路径详情 ›」（2026-11-05 屏效比：原独立路径卡并入） */
 .action__path {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -1494,7 +1494,7 @@ onMounted(() => {
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
 .action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
 .action__today-bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
-.action__examples { display: flex; gap: 8px; flex-wrap: wrap; }
+.action__examples { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 快捷示例（空态卡的点击建议）：2026-11-07 用户走查两处——
    ① 虚线边框（dashed）在 UI 语言里是「未添加 / 拖拽上传占位」，不是「可点的快捷入口」，
       改实线细边 + 淡蓝底；
@@ -1534,7 +1534,7 @@ onMounted(() => {
 /* 页脚吸底：.path 已用 align-self:start 按内容定高（走查 2026-10-08 #73），正常情况下
    margin-top:auto 无余量可吸；保留它作为「若哪天去掉 align-self、卡片又被拉伸」时的兜底，
    避免分隔线+进度条重新悬在半空。 */
-.path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; margin-top: auto; }
+.path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: var(--wf-space-2); margin-top: auto; }
 .path__progress { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
 .path__progress i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
 .path__nums { display: flex; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
@@ -1544,7 +1544,7 @@ onMounted(() => {
 /* ---------- 近 7 天节奏 ---------- */
 /* 基础卡样式必须在 ≥1024 的等高规则之前声明：媒体块里同优先级的 align-content
    若被后面的基础规则覆盖，周节奏会贴顶、卡底留一大块空白。 */
-.week { padding: 16px 20px; display: grid; gap: 12px; align-content: start; }
+.week { padding: 16px 20px; display: grid; gap: var(--wf-space-3); align-content: start; }
 /* PC 双栏一屏（2026-11-29 定稿）：≥1024 左 61% = 今日行动，右 39% = 近 7 天节奏，
    两卡拉伸到同高——行动卡靠 foot 的 margin-top:auto 把动作区沉底，周节奏用
    space-between 把成就提示压到卡底，中段不再出现某一列提前结束的空白。
@@ -1553,7 +1553,7 @@ onMounted(() => {
   .dash__main {
     display: grid;
     grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
-    gap: 16px;
+    gap: var(--wf-space-4);
     align-items: start;
   }
   /* 兜底：页头/提示条等直接子块仍满宽 */
@@ -1621,7 +1621,7 @@ onMounted(() => {
 /* 激励行（批17）：原 side-stack 两张 mini 卡压平为周节奏卡内的两行提示 */
 .week__notes { display: grid; gap: 6px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .week__note {
-  margin: 0; display: flex; align-items: center; gap: 8px;
+  margin: 0; display: flex; align-items: center; gap: var(--wf-space-2);
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
 }
 .week__note svg { flex-shrink: 0; color: var(--amber); }
@@ -1689,7 +1689,7 @@ a.btn-primary { text-decoration: none; }
 /* 2026-11-30 大屏验收：常规档仍只露 6 条；≥1800×1150 放出第 7–15 条。 */
 @media (min-width: 1800px) and (min-height: 1150px) {
   .pathrail__item--extra { display: grid; }
-  .dash__main { row-gap: 20px; padding-top: 28px; }
+  .dash__main { row-gap: var(--wf-space-5); padding-top: 28px; }
   .pathrail { padding: 16px 20px; }
 }
 
@@ -1737,7 +1737,7 @@ a.btn-primary { text-decoration: none; }
 
 <style scoped>
 /* 移动端防横向溢出 */
-.action__eyebrow { flex-wrap: wrap; row-gap: 4px; }
+.action__eyebrow { flex-wrap: wrap; row-gap: var(--wf-space-1); }
 .action__from { min-width: 0; overflow-wrap: anywhere; }
 /* 2026-11-24：390 实测眉标排不下，出处会被挤到第二行独占一排（阶段标签再行）。
    窄屏收起行动卡的次要出处（卡底已有「路径详情」），只留「今日行动 + 阶段标签」一行；
@@ -1782,12 +1782,12 @@ a.btn-primary { text-decoration: none; }
 @media (max-width: 1100px) {
   /* 卡内节奏同步收：内边距基座已是 16（横向再由下面的「归一」规则锁 16），移动端
      余下的开销只有 gap（行动卡 10 / 路径卡 14）与页脚按钮行的 12 */
-  .action { gap: 8px; }
+  .action { gap: var(--wf-space-2); }
   .action--empty { padding: 14px 16px; }
-  .action__footer { gap: 8px; }
+  .action__footer { gap: var(--wf-space-2); }
   /* 调控提醒行是触屏上的跳转入口，抬到 44 触控带（mobile:spec lt44 口径） */
   .action__control { min-height: 44px; }
-  .path { padding: 14px 16px; gap: 12px; }
+  .path { padding: 14px 16px; gap: var(--wf-space-3); }
   .path__title strong { font-size: calc(14px * var(--mk-fs-scale)); }
   .dash__loading { padding: 32px 0; }
   /* 列间距 5→3：375 下七列每格从 40.6 放到 42.3，格内文字多留 2px。

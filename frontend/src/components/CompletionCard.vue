@@ -420,7 +420,7 @@ const tagClass = (type: string) => ({
 .summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: var(--mk-radius-md); }
 .completion-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
 .completion-title { margin: 0; font-size: calc(16px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
-.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
+.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--wf-space-3); margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
 .summary-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 主题独占整行：任务标题是一整句话，塞进与「31 分钟」同宽的格子里会被压成 3 行，
    同排其余格子又空出大片（2026-11-03 排版优化，评估页报告模式同样按这条走）。 */
@@ -440,7 +440,7 @@ const tagClass = (type: string) => ({
 .completion-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .completion-duo > .completion-section { margin-bottom: 16px; }
 @media (min-width: 1024px) {
-  .completion-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .completion-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); }
   .completion-duo > .completion-section { margin-bottom: 16px; }
 }
 .advisory-section { border: 1px solid var(--line); }
@@ -467,7 +467,7 @@ const tagClass = (type: string) => ({
 /* 并进上一段时的行内形态：跟随正文的流，不再自带换行与下边距 */
 .section-hint--inline { display: inline; margin: 0 0 0 4px; }
 .section-content { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
-.advisory-options { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.advisory-options { margin-top: 12px; display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 /* 指标网格（2026-11-06 屏效比）：
    本节表现 3 项 = 一行 3 列（任何宽度都不拆行）；长期状态 4 项 = PC 一行 4 列、窄屏 2×2。
    此前窄屏把 7 个指标排成 7 行单列，光数字就吃掉近 2 个手机屏（实测 850px）。 */
@@ -529,7 +529,7 @@ const tagClass = (type: string) => ({
 .metric-card--warn .metric-badge { background: color-mix(in srgb, var(--red, #dc2626) 12%, var(--surface)); color: var(--red, #dc2626); }
 .knowledge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: var(--mk-radius-md); background: var(--surface); }
-.knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: var(--wf-space-2); }
 .knowledge-name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
 .knowledge-evidence { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
 /* 有序列表（关键收获 = 纯文本；下一步建议 = MarkdownRenderer 包装）
@@ -543,7 +543,7 @@ const tagClass = (type: string) => ({
 .ordered-list li :deep(.markdown-renderer p),
 .ordered-list li :deep(.markdown-renderer li) { font-size: inherit; line-height: inherit; color: inherit; }
 .ordered-list li:last-child { margin-bottom: 0; }
-.evaluation-block { display: grid; gap: 8px; }
+.evaluation-block { display: grid; gap: var(--wf-space-2); }
 .evaluation-line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
 
 /* 状态标签：以 .status-tag 原语为基，尺寸对齐旧 el-tag small（色 token 不变）。
@@ -583,7 +583,7 @@ const tagClass = (type: string) => ({
 
   /* 3 列窄卡：内边距与读数各收一档，6 字标签 + ⓘ 才不折成三行 */
   .metric-card { padding: 8px 8px 7px; }
-  .metric-value { font-size: calc(18px * var(--mk-fs-scale)); gap: 4px; }
+  .metric-value { font-size: calc(18px * var(--mk-fs-scale)); gap: var(--wf-space-1); }
   .metric-label { padding-right: 14px; }
 
   /* 卡尾动作区已整块撤除（动作在页面顶部操作栏 / 窄屏吸底条）；

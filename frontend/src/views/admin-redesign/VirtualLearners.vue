@@ -1312,14 +1312,14 @@ function onBatchReclaim(ids: string[]) {
    1080 档内容区 794px，860 会多出一条 66px 的横滚。 */
 .mk-table-scroll .mk-table { min-width: 720px; }
 /* 名称格 flex 基座：头像 + mk-cell-main（强/副行截断由原语承担，2026-10-03 方言收敛） */
-.vl-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vl-cell { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 /* 运行状态列（2026-10-21 晚，用户「只反映是运行，还是停滞，还是停止，不显示阶段」）：
    一格里只有一个点 + 一个词，回答「这个人在跑还是不在跑」；阶段/路径/任务/终态一律进画像页。 */
 .vl-state-cell { display: flex; align-items: center; min-height: 26px; }
 .vl-runstate {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-admin-fs-body);
   font-weight: 600;
   white-space: nowrap;
@@ -1367,7 +1367,7 @@ function onBatchReclaim(ids: string[]) {
    全部交回 .mk-kpi-grid / .mk-kpi。 */
 .vl-kpi {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex: none;
 }
 /* 页头两枚下拉（维护 / 新建）：触发钮 + 与工具条同一套弹层。
@@ -1384,7 +1384,7 @@ function onBatchReclaim(ids: string[]) {
 
 /* 批量结果常驻摘要（命令栏执行完即收起，toast 也消失；这里留下人级读数） */
 .vl-batch-summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3);
   margin: 0; padding: 8px 16px;
   border-bottom: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-blue);

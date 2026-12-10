@@ -1093,7 +1093,7 @@ defineExpose({ progressMainTitle, progressNote })
    动作本身没有第二种语义——已撤 .lc-intervene--hot，所有行动作统一 .mk-link 蓝。 */
 .lc-iv__risk {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 10px 12px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-amber-bg);
@@ -1103,7 +1103,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-iv__risk--hot { background: var(--mk-red-bg); border-color: color-mix(in srgb, var(--mk-red) 30%, var(--mk-line)); color: var(--mk-red); }
 .lc-iv__risk strong { font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: 0.04em; }
 .lc-iv__risk span { font-size: var(--mk-fs-micro); line-height: 1.6; }
-.lc-iv__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.lc-iv__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 可点 KPI 的选中态：蓝只给可交互与选中（2026-10-26：KPI 即筛选入口） */
 .lc-kpi--on { border-color: var(--mk-blue); }
 /* 本页是 6 张卡的 KPI 带，共享原语的 180px 换行基准下，1280 与 1440 两档都只排得下 5 张，

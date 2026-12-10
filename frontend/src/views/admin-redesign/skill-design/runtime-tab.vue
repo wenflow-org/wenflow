@@ -754,13 +754,13 @@ watch(() => props.skillId, () => {
 <style scoped>
 .sdp-pane { display: grid; gap: 14px; align-content: start; container-type: inline-size; }
 /* 卡体：与「模型与接入」的 .ac-body 同解剖（16px 内衬 + 14px 栅格），段与段之间靠发丝线分开 */
-.sdp-body { display: grid; gap: 16px; padding: 4px 16px 16px; }
+.sdp-body { display: grid; gap: var(--wf-space-4); padding: 4px 16px 16px; }
 /* 取值顺序：一行说清「谁压谁」。原来这块是「生效值」只读摘要，把下面各分节的
    当前值又抄一遍（导航副文、分节页头、表单各一份），已删（2026-10-24 用户判定无意义）。 */
 /* 模型行（2026-11-06 用户「按照系统设置的展开页面，进行新的设计」）：
    与「系统设置 → 模型与接入」的模型行同构——mono id 打头、能力胶囊跟后；
    2026-11-10 用户「模型与路由也重新设计一下」：动作收进卡头，参数改成事实格。 */
-.sdp-live { display: grid; gap: 12px; }
+.sdp-live { display: grid; gap: var(--wf-space-3); }
 .sdp-modelrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 /* 模型 id：卡面第一眼要读到的那个值 */
 .sdp-model { color: var(--mk-ink); font-weight: 700; font-size: var(--mk-fs-emphasis); overflow-wrap: anywhere; }
@@ -770,7 +770,7 @@ watch(() => props.skillId, () => {
 /* 参数读数：共享事实格三列；项数不固定（只列有值的项），列宽自适应到内容不挤——
    六项以上自然换成四列。栅格策略改用 .mk-facts--wide（2026-12-09 抽屉审计），
    本档只要把「一格多窄才换行」的阈值改小：这些格是「12 / 0.7 / 30 秒」这类短值。 */
-.sdp-facts { --mk-facts-min: 120px; gap: 12px 16px; }
+.sdp-facts { --mk-facts-min: 120px; gap: var(--wf-space-3) var(--wf-space-4); }
 
 /* 控件同高 32px：这一屏的下拉（.mk-select__trigger）与按钮（.mk-btn）都是 32px，
    只有模型选择器还是 40px 的默认档，实测同一行三个高度（40 / 31 / 32）。
@@ -778,7 +778,7 @@ watch(() => props.skillId, () => {
    连带降到 micro（12.5px），高度齐了字号又跳一档。 */
 .sdp-config-modal :deep(.mk-mp__control) { min-height: 32px; padding-top: 5px; padding-bottom: 5px; }
 .sdp-config-modal { width: min(720px, 96vw); }
-.sdp-config-modal__foot { display: flex; align-items: center; gap: 8px; }
+.sdp-config-modal__foot { display: flex; align-items: center; gap: var(--wf-space-2); }
 .sdp-config-modal__spacer { flex: 1 1 auto; }
 
 /* 一页纵向铺开（2026-10-25）：四段按「模型 → 生成参数 → 请求与容错 → 模型测试」顺序排列，
@@ -791,7 +791,7 @@ watch(() => props.skillId, () => {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
 }
 .sdp-panel__head h4 { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
@@ -803,7 +803,7 @@ watch(() => props.skillId, () => {
 .sdp-form__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 /* 数值字段的取值范围：跟标签同一行、同一档灰字（原 .sdp-param__range 的语义，
    随顶标签网格收进字段自己的标签里）。留空即取 Prompt 声明 / 平台默认值。 */
@@ -835,7 +835,7 @@ watch(() => props.skillId, () => {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 0 16px 16px;
 }
 .sdp-form__msg { margin: 0 auto 0 0; font-size: var(--mk-fs-micro); color: var(--mk-green); font-weight: 600; }

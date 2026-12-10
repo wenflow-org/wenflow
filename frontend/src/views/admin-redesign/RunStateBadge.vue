@@ -64,7 +64,7 @@ function onActivate(e: KeyboardEvent) {
 .rs-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 2px 8px;
   border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);

@@ -253,7 +253,7 @@ onMounted(() => {
 .btn-primary--block:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
 .switch {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
+  display: flex; align-items: center; justify-content: center; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
 .switch button {
@@ -293,7 +293,7 @@ onMounted(() => {
 .remember-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
   cursor: pointer;

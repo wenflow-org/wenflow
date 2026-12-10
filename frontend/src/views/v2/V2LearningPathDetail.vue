@@ -2520,9 +2520,9 @@ function onWindowResize() {
   /* 2026-12-09 多分辨率走查：隐式列按内容 min-content 撑宽，阶段列表里一行长串把这一列
      顶到 1843px，max-width 形同虚设——1440 视口实测横向溢出 561px、1920 溢出 179px，
      而 390 下只是被外壳 overflow:hidden 裁掉。显式 minmax(0,1fr) 让列宽跟随容器。 */
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4);
 }
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
+.crumbs { display: flex; align-items: center; gap: var(--wf-space-2); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
 /* 电脑档热区 36px（2026-10-08 走查 #64）：padding 5px 0 实测 61×30，低于仓库 36px 硬线；
    手机档已由文末媒体查询抬到 44px，两档不一致。补 min-height，配色/字号不动。 */
 .crumbs__back { font-weight: 600; color: var(--muted); cursor: pointer; padding: 5px 0; display: inline-flex; align-items: center; min-height: 36px; }
@@ -2550,7 +2550,7 @@ function onWindowResize() {
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .badge--muted { color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 26px 28px; align-items: center; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--wf-space-6); padding: 26px 28px; align-items: center; }
 .hero__tags { display: flex; align-items: center; gap: 10px; }
 .hero h1 { margin: 8px 0 6px; font-size: calc(20px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
 /* 描述性正文（2026-11-06 §4）：常规字重 400（未声明即默认）+ 行高 1.5 */
@@ -2584,7 +2584,7 @@ function onWindowResize() {
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint);
 }
 .metric b { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); font-variant-numeric: tabular-nums; }
-.hero__actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+.hero__actions { display: flex; gap: var(--wf-space-3); margin-top: 18px; flex-wrap: wrap; align-items: center; }
 /* 已完成说明（2026-11-11 走查）：状态不再是按钮；说明与「查看学习记录」文字链同排，
    窄屏整体换行，不挤压「调整路径」。 */
 .hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); }
@@ -2612,7 +2612,7 @@ function onWindowResize() {
 
 /* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
 .detail__grid { display: block; }
-.stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 76px; }
+.stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); scroll-margin-top: 76px; }
 
 .stages__empty {
   padding: 28px 24px;
@@ -2629,7 +2629,7 @@ function onWindowResize() {
 .stage { overflow: hidden; }
 .stage__head {
   display: grid; grid-template-columns: 34px 1fr auto 24px;
-  align-items: center; gap: 12px;
+  align-items: center; gap: var(--wf-space-3);
   width: 100%;
   padding: 15px 18px;
   background: transparent; border: 0;
@@ -2672,7 +2672,7 @@ function onWindowResize() {
 .stage__body-inner {
   overflow: hidden; min-height: 0;
   padding: 0 12px;
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   opacity: 0;
   transition: opacity 0.22s ease, padding 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
 }
@@ -2691,7 +2691,7 @@ function onWindowResize() {
 .task__line {
   grid-column: 2;
   display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; flex-wrap: wrap;
+  gap: var(--wf-space-2); flex-wrap: wrap;
   margin-top: 2px;
 }
 /* 时长属性（左）：类型标签 + 时长，与右侧操作按钮同基线 */
@@ -2709,7 +2709,7 @@ function onWindowResize() {
 }
 .material-ref--inline { margin: 0; padding: 0; }
 .task__ops {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2);
   margin-left: auto;
 }
 /* #64 P-39：任务微调入口（只在校验通过的任务上出现）
@@ -2732,12 +2732,12 @@ function onWindowResize() {
    是一条看不见的白线，暗色才对。 */
 .task-edit {
   grid-column: 1 / -1;
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
   margin-top: 8px; padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
 }
-.task-edit__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-edit__row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .task-edit__row--split { justify-content: space-between; }
 /* 删除是这条抽屉里唯一的破坏性动作：独立在右端，与下面的「插入」上下错开 */
 .task-edit__danger {
@@ -2799,7 +2799,7 @@ function onWindowResize() {
 .task__kc--more { cursor: default; color: var(--faint); background: transparent; border-style: dashed; }
 /* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
 .hero__deliverable {
-  margin-top: 12px; display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  margin-top: 12px; display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0;
 }
 .hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
 .hero__deliverable-line {
@@ -2825,7 +2825,7 @@ function onWindowResize() {
 /* 手动微调模式的顶部条：明确「这不是常规学习态」，并给唯一出口 */
 .structural-edit-bar {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap;
+  gap: var(--wf-space-3); flex-wrap: wrap;
   margin-bottom: 10px; padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 20%, transparent);
   border-radius: var(--mk-radius-lg);
@@ -2843,7 +2843,7 @@ function onWindowResize() {
 /* 阶段末尾「插入任务」（2026-12-05）：逐条微调必须有常驻加号，不能只藏在某条任务的
    「微调」面板里（那条只挂在未锁的 todo 上，阶段里全锁住或还没生成课表时就彻底没入口）。 */
 .stage-insert {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   margin-top: 8px; padding: 7px 10px;
   border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
   border-radius: var(--mk-radius-lg);
@@ -2895,7 +2895,7 @@ function onWindowResize() {
   padding: 0 2px 10px;
 }
 .stages__toolbar-title {
-  display: inline-flex; align-items: baseline; gap: 8px;
+  display: inline-flex; align-items: baseline; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
 }
 .stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
@@ -2957,18 +2957,18 @@ function onWindowResize() {
   padding: 20px 22px 22px; display: grid; gap: 14px;
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
-.side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3); }
 .side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
-.side-modal__body { display: grid; gap: 12px; }
+.side-modal__body { display: grid; gap: var(--wf-space-3); }
 .side-modal .side { position: static; }
 .side-modal .sidecard { background: var(--canvas); }
-.side { display: grid; gap: 12px; position: sticky; top: 16px; }
+.side { display: grid; gap: var(--wf-space-3); position: sticky; top: 16px; }
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
 .sidecard strong { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.5; }
 .sidecard p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 /* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
 .sidecard__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   min-height: 44px;
   border: 0; background: transparent; padding: 0; margin: 0; font: inherit;
   color: inherit; cursor: pointer; text-align: left;
@@ -2993,7 +2993,7 @@ function onWindowResize() {
 .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
 .sidecard__sub-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .materials-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.materials-list > li { display: flex; flex-direction: column; gap: 4px; }
+.materials-list > li { display: flex; flex-direction: column; gap: var(--wf-space-1); }
 .materials-list strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
 .materials-list small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .materials-sections { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); }
@@ -3006,7 +3006,7 @@ function onWindowResize() {
    辅助资料和知识点、行动按钮都穿同款蓝胶囊，主次分不清。现在只保留文档小图标 +
    灰字，hover 才给蓝字下划线；蓝色让给「开始学习」。 */
 .material-ref {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   margin: 2px 8px 2px 0; padding: 0;
   border: 0;
   background: transparent;
@@ -3064,7 +3064,7 @@ function onWindowResize() {
   overflow: hidden;
 }
 .sidecard__intent-title--expanded { display: block; overflow: visible; }
-.sidecard__rows { margin: 0; display: grid; gap: 8px; }
+.sidecard__rows { margin: 0; display: grid; gap: var(--wf-space-2); }
 .sidecard__row { display: grid; gap: 2px; }
 .sidecard__row dt { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
 .sidecard__row dd { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
@@ -3116,7 +3116,7 @@ function onWindowResize() {
 </style>
 
 <style scoped>
-.detail__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.detail__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--wf-color-success) 12%, transparent); }
 .badge--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
 .badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--wf-color-danger) 12%, transparent); }
@@ -3132,7 +3132,7 @@ function onWindowResize() {
 .objectives {
   margin: 0 0 8px; padding: 10px 12px 10px 28px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
 }
 .objectives li { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 .task--current .task__todo-label { color: var(--blue-deep); font-weight: 700; }
@@ -3210,9 +3210,9 @@ function onWindowResize() {
 }
 .adjust-dialog__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 /* 三场景卡片选择 */
-.adjust-modes { display: grid; gap: 8px; margin-top: 4px; }
+.adjust-modes { display: grid; gap: var(--wf-space-2); margin-top: 4px; }
 .adjust-mode {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: var(--wf-space-3);
   width: 100%;
   padding: 12px 14px;
   /* 同心圆角（2026-11-06 §1）：外层弹窗 16px → 内层选项 12px，不再与弹窗同档 */
@@ -3266,7 +3266,7 @@ function onWindowResize() {
    与文字分离。
    圆角（2026-11-06 §1）：整条通栏提示条不用胶囊，收敛为 8px 控件档。 */
 .adjust-form__mode-hint {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   flex-wrap: wrap;
   margin-bottom: 10px;
   padding: 7px 12px;
@@ -3301,7 +3301,7 @@ function onWindowResize() {
 /* 挡路课堂清场视图 */
 .clear-sessions {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .clear-sessions__head {
   display: grid;
@@ -3325,7 +3325,7 @@ function onWindowResize() {
   list-style: none;
   margin: 0; padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .clear-sessions__item {
   display: flex;
@@ -3339,7 +3339,7 @@ function onWindowResize() {
 }
 .clear-sessions__item-main {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 .clear-sessions__item-main strong {
@@ -3439,7 +3439,7 @@ function onWindowResize() {
 /* AI 建议卡的嵌套面板（2026-11-06 §1）：与弹窗内层同档 12px，不同档于外层弹窗 */
 .ai-advice {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent), color-mix(in srgb, var(--blue) 4%, transparent));
@@ -3448,7 +3448,7 @@ function onWindowResize() {
 .ai-advice__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 /* 「AI 诊断」标签 + 诊断依据/卡点小签（2026-11-06 §1）：一律紧凑小方签 */
 .ai-advice__tag {
@@ -3652,7 +3652,7 @@ function onWindowResize() {
 .reader__card:focus { outline: none; }
 .reader__head {
   flex: none;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
   padding: 16px 20px 12px;
   border-bottom: 1px solid var(--line);
 }

@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
 .mk-mp { position: relative; min-width: 0; }
 .mk-mp__control {  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   /* 表单档（2026-12-09）：此前写死 40——同排的 .mk-input / .mk-field__input 是
      --mk-field-h（38 / 2560 档 46 / 4K 档 52），基准差 2px，到 4K 差出 12px。
@@ -427,7 +427,7 @@ onBeforeUnmount(() => {
   z-index: 1200;
   /* 宽度由 place() 按控件宽度与视口计算（最小 430：候选行要放 ID + 徽标 + 单价） */
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 /* 单价单位：比分组名再轻一档、不加大写间距——它是量纲注脚，不是第二个分组名 */
 .mk-mp__group-unit {
@@ -483,12 +483,12 @@ onBeforeUnmount(() => {
 }
 .mk-mp__opt.is-active { background: var(--mk-surface-2); }
 .mk-mp__opt.is-selected { box-shadow: inset 2px 0 0 var(--mk-blue); }
-.mk-mp__opt-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.mk-mp__opt-main { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; flex-wrap: wrap; }
 .mk-mp__id { font-size: var(--mk-fs-body); overflow-wrap: anywhere; }
 .mk-mp__opt-label { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .mk-mp__opt-note { color: var(--mk-amber); font-size: var(--mk-fs-micro); }
 .mk-mp__meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.mk-mp__tags { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.mk-mp__tags { display: inline-flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .mk-mp__price { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .mk-mp__empty { padding: 14px 8px; color: var(--mk-faint); font-size: var(--mk-fs-micro); text-align: center; }
 @media (max-width: 720px) {

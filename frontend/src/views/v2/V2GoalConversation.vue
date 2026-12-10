@@ -1872,7 +1872,7 @@ function shuffleScenes() {
 .entry__hero {
   max-width: 640px; width: 100%; margin: 0 auto 10px;
   display: flex; flex-direction: column; align-items: center;
-  gap: 16px; text-align: center;
+  gap: var(--wf-space-4); text-align: center;
 }
 .entry__hero-text { display: grid; gap: 10px; justify-items: center; }
 /* 主标题抬到 24px（2026-11-07 用户走查要求 26~28px）：24 是全站桌面比例档的上限
@@ -1885,7 +1885,7 @@ function shuffleScenes() {
 .entry__hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 640px; line-height: 1.7; }
 
 .errorbar {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 10px 14px;
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
@@ -1911,7 +1911,7 @@ function shuffleScenes() {
    胶囊 32px 高、透明底、只有一圈细描边，体量差约 3:1。标签与「换一批」同在行内居中。 */
 .entry__cards {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   max-width: 640px; width: 100%; margin: 2px auto 0;
 }
 .entry__cards-title { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint); }
@@ -2086,7 +2086,7 @@ function shuffleScenes() {
   /* 居中（2026-11-07 用户走查 图2：与「Enter 发送 · Shift+Enter 换行」合并为同一行居中浅灰小字）；
      与会话态 .chat__under-hint 的居中口径一致，两个态之间切换不再一左一右。 */
   display: flex; align-items: center; justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   flex-wrap: wrap;
 }
@@ -2135,7 +2135,7 @@ function shuffleScenes() {
   display: grid;
   grid-template-columns: 292px minmax(0, 1fr);  /* 左栏 292：280–300 档内，值可两行折行 */
   grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: stretch;
   align-items: stretch;
   box-sizing: border-box;
@@ -2152,12 +2152,12 @@ function shuffleScenes() {
   border-radius: var(--mk-radius-modal);
   box-shadow: var(--shadow-sm);
   padding: 14px 16px;
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; flex-direction: column; gap: var(--wf-space-3);
   min-height: 0;
   overflow: auto;
 }
 .panel__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   border: 0; background: transparent; padding: 0; margin: 0;
   font: inherit; color: inherit; text-align: left;
   cursor: default;
@@ -2170,7 +2170,7 @@ function shuffleScenes() {
 .panel__body { display: flex; flex-direction: column; min-height: 0; }
 /* 面板内容滚动层（2026-11-05）：面板壳（描边/圆角/投影）与内容滚动分离——
    底缘渐隐 mask 只作用于内容层，不会把壳一起淡掉。桌面不滚动，mask 不生效 */
-.panel__scroll { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.panel__scroll { display: flex; flex-direction: column; gap: var(--wf-space-3); min-height: 0; }
 .panel__bar {
   display: flex;
   /* 面板内容溢出时 flex 子项默认会被压扁：进度条必须锁死 6px，否则整条高度塌成 0 */
@@ -2188,7 +2188,7 @@ function shuffleScenes() {
 /* 目标信息字段：独立圆角浅灰块（2026-11-06 走查「斑马纹」改造）——
    已收集项各成 8px 圆角小卡（墨 4% 浅底），块间距 8px，不再直角色块上下连排；
    待补充项收拢到底部 todo__tags 两列小标签。发丝线平铺行判例（2026-11-05）随之退役 */
-.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .field {
   position: relative;
   display: grid; grid-template-columns: 16px 1fr; gap: 9px;
@@ -2239,7 +2239,7 @@ function shuffleScenes() {
 }
 /* 待补充组：标题 + 两列紧凑小标签（○ 维度名），不再每项占两行高 */
 .todo__head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); margin-bottom: 8px; }
-.todo__tags { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.todo__tags { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
 .todo__tag {
   display: flex; align-items: center; gap: 6px;
   padding: 8px 10px;
@@ -2313,7 +2313,7 @@ function shuffleScenes() {
 /* 原型 .wf-chathead：直接坐在画布上，无分隔线、无底色（分区靠留白）。
    内边距 10/16 保留：移动端 .panel 的零占位锚点带高 47px，正是按这条头部带对齐的 */
 .chat__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3);
   /* 上下 10→6（2026-11-05 屏效比）：步条带 60→52；移动端「目标信息」药丸锚点带
      （.panel 的 padding）与本值保持同一条上下 padding，两条带中线才重合（pill-align 门禁） */
   padding: 6px 16px;
@@ -2517,7 +2517,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   border-color: var(--blue);
   box-shadow: var(--mk-focus-ring);
 }
-.msg__edit-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.msg__edit-actions { display: flex; gap: var(--wf-space-2); justify-content: flex-end; }
 .msg__edit-save, .msg__edit-cancel {
   display: inline-flex; align-items: center;
   min-height: 30px; padding: 0 12px;
@@ -2594,12 +2594,12 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    不套 .msg__bubble——那张白底卡正是「首轮横跨整栏的空黑框」的来源。 */
 .msg--typing { width: auto; }
 .msg__typing {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-2);
   padding: 6px 2px;
   color: var(--faint);
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
 }
-.msg__typing-dots { display: inline-flex; gap: 4px; align-items: center; }
+.msg__typing-dots { display: inline-flex; gap: var(--wf-space-1); align-items: center; }
 .msg__typing-dots i {
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--faint);
@@ -2619,7 +2619,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* ---------- 快捷补充（skill 每轮返回）：原型 .wf-replies / .wf-reply ----------
    胶囊按钮组：1px 蓝 28% 描边 + 蓝 5% 底 + blue-deep 文字；选中加 ✓（前置蓝点已撤） */
 .replies {
-  display: flex; flex-wrap: wrap; gap: 8px;
+  display: flex; flex-wrap: wrap; gap: var(--wf-space-2);
   /* 快选行仍是整行容器；只有消息气泡改为内容宽（见 .chat__scroll 的 align-items） */
   align-self: stretch;
 }
@@ -2770,7 +2770,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */
 .proposal__head {
   flex: none;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
   padding: 24px 28px 0;
 }
 .proposal__head-text { display: grid; gap: 6px; min-width: 0; }
@@ -2792,7 +2792,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   flex: 1 1 auto; min-height: 0;
   overflow-y: auto;
   padding: 18px 28px 4px;
-  display: grid; gap: 16px; align-content: start;
+  display: grid; gap: var(--wf-space-4); align-content: start;
 }
 .proposal__foot {
   flex: none;
@@ -2823,7 +2823,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   width: min(620px, 100%);
   max-height: 100%;
   padding: 34px 28px;
@@ -2855,7 +2855,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .proposal__generating-note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
 .proposal__rows { display: grid; gap: 10px; width: 100%; }
 .proposal__row {
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   padding: 12px 14px;
   border-radius: var(--mk-radius-lg);
   /* 原型 .wf-proposal__row：软底无边（去掉原硬编码 #e8eefb 边框） */
@@ -2869,7 +2869,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* 路径大纲：原型 .wf-pstages —— 纵向列表行（24px 序号 + 标题），非四列网格 */
 .proposal__stages ol {
   list-style: none; margin: 0; padding: 0;
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
 }
 .pstep {
   display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start;
@@ -2889,7 +2889,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    改成「短标签重 + 描述常规」——strong 是冒号前的标签，其余是描述 */
 .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--ink) 84%, transparent); }
 .pstep strong { font-weight: 700; color: var(--ink); }
-.proposal__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.proposal__actions { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; }
 .proposal__actions--center { justify-content: center; }
 /* 完成态动作行：主按钮吃剩余宽（flex-basis auto），次按钮按内容宽——原等分
    （flex:1 1 0）把「查看我的路径」压到 99px 折成「查看我的路/径」两行（双机实测），
@@ -2923,7 +2923,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .btn-primary--lg { padding: 13px 26px; font-size: calc(15px * var(--mk-fs-scale)); }
 /* 原型 .wf-proposal__note：竖排四号字说明，不是「两端对齐的一行」 */
 .proposal__note {
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--faint);
 }
 .proposal__note :deep(.ai-note) {
@@ -2939,7 +2939,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   animation: spin 0.9s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.skeleton { display: grid; gap: 8px; width: 100%; }
+.skeleton { display: grid; gap: var(--wf-space-2); width: 100%; }
 .skeleton i {
   height: 12px; border-radius: var(--mk-radius-sm);
   /* 骨架 shimmer：规范的豁免渐变（加载动效）；底色走令牌派生 */
@@ -2986,7 +2986,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
     grid-template-rows: minmax(0, 1fr);
     /* 上内边距 8→4（2026-11-05 屏效比）：导航栏与步骤条带之间不再多留一道缝 */
     padding: 4px 10px;
-    gap: 8px;
+    gap: var(--wf-space-2);
     overflow: hidden;
     min-height: 0;
   }
@@ -3143,7 +3143,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   }
   /* 面板紧凑化（.field 已是圆角浅灰块）：块内边距 10→7、gap 9→8、值 13→12.5；
      待补充已收拢为底部两列小标签（todo__tags），行内并排判例随之退役 */
-  .field { padding: 7px 10px; grid-template-columns: 16px 1fr; gap: 8px; }
+  .field { padding: 7px 10px; grid-template-columns: 16px 1fr; gap: var(--wf-space-2); }
   .field__value { margin-top: 2px; font-size: calc(12.5px * var(--mk-fs-scale)); }
   .todo__tags { gap: 6px; }
   .todo__tag { padding: 6px 8px; }
@@ -3157,7 +3157,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   /* overscroll-behavior:contain 隔断滚动链——列表滚到边缘时不再触发整页橡皮筋
      （本页 height:100dvh 不随文档滚动，iOS 上链式滚动会把底部导航一起拽动）。
      padding 16/20→10/16、消息间距 18→16（2026-11-05 屏效比）：对话区首屏多装半轮问答 */
-  .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: 16px; }
+  .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: var(--wf-space-4); }
   /* 移动档输入坞更矮（under-hint 隐藏、控件 36），浮标随之上移；触控抬到 44 */
   .chat__jump { bottom: 84px; min-height: 44px; }
   /* AI 头像左列撤除（2026-11-05 屏效比）：30px 圆 + 10px gap 把整段回复推开 40px 宽，
@@ -3190,7 +3190,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      盒内继续收紧：外内边距左 12→8、gap 10→8、textarea 上下 10→8、发送键 40→36，盒高 62→54。
      左右内边距都收到 6：回形针/发送键的图标视觉内缩 ≈14.5 / 16.5px，两侧基本对称且贴边。
      回形针不再写 margin-top：按钮与内容区等高时 flex-start 的中心本就落在首行中线上。 */
-  .composer__box { padding: 6px; gap: 8px; }
+  .composer__box { padding: 6px; gap: var(--wf-space-2); }
   .composer__textarea { font-size: calc(16px * var(--mk-fs-scale)); padding: 8px 0; }
   .composer__textarea::placeholder { font-size: calc(15px * var(--mk-fs-scale)); }
   .composer__attach svg { width: 14px; height: 14px; }
@@ -3234,7 +3234,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   .stage-nav { gap: 2px; }
   /* 40→36（2026-11-05 去肥胖化）：36 是 mobile:spec 的硬触控下沿，顶栏得以收 4px；
      与 .panel__head 同高（pill-align 门禁等式）；左右 padding 去掉（无胶囊底） */
-  .stage-nav__item { padding: 4px 2px; font-size: calc(12px * var(--mk-fs-scale)); gap: 4px; min-height: 36px; }
+  .stage-nav__item { padding: 4px 2px; font-size: calc(12px * var(--mk-fs-scale)); gap: var(--wf-space-1); min-height: 36px; }
   /* 窄屏「查看方案」与阶段导航同抬到 36（触控下沿 + 头部带等高，2026-11-06 复核）：
      基础档两者都是 30，这里必须同步改，否则按钮一出现仍会把这一条顶高 6px */
   .chat__show-proposal { min-height: 36px; }

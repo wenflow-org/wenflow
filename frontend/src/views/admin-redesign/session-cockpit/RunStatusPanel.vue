@@ -191,7 +191,7 @@ const advValue = computed<SelectValue>({
 /* 阶段进度指示 */
 .cp-run__stages {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 8px 10px;
   background: var(--mk-surface-2);
   border-radius: var(--mk-radius-sm);
@@ -199,7 +199,7 @@ const advValue = computed<SelectValue>({
 .cp-run__stage-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-fs-micro);
 }
 .cp-run__stage-dot {

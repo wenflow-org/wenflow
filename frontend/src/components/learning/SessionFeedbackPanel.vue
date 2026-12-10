@@ -253,7 +253,7 @@ onMounted(load)
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .session-feedback__kicker {
@@ -362,7 +362,7 @@ onMounted(load)
 .reason-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 
 .fit-option {
@@ -423,7 +423,7 @@ onMounted(load)
 .session-feedback__error {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin-top: 18px;
   padding: 10px 12px;
   border-left: 3px solid var(--color-danger);
@@ -565,7 +565,7 @@ onMounted(load)
     display: grid;
     grid-template-columns: minmax(0, auto) minmax(0, auto) minmax(160px, 1fr);
     align-items: end;
-    gap: 8px 24px;
+    gap: var(--wf-space-2) var(--wf-space-6);
     margin-top: 16px;
   }
 

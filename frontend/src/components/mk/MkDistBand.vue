@@ -102,8 +102,8 @@ function segTitle(b: MkDistBin): string {
 </script>
 
 <style scoped>
-.mk-distband { display: grid; gap: 8px; }
-.mk-distband__head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mk-distband { display: grid; gap: var(--wf-space-2); }
+.mk-distband__head { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 .mk-distband__title { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
 .mk-distband__sub { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .mk-distband__band { height: 16px; }
@@ -123,7 +123,7 @@ function segTitle(b: MkDistBin): string {
    档位保持「色点+标签+计数」小图例——KPI 级数值归各页 MkKpi 面板（学习路径统一面板设计），
    分布条只承载状态比例，不因页面缺 KPI 而改版（2026-10-05 撤销当日的卡内大值档试验） */
 .mk-distband--card { gap: 0; }
-.mk-distband--card .mk-distband__cardbody { display: grid; gap: 8px; padding: 16px; }
+.mk-distband--card .mk-distband__cardbody { display: grid; gap: var(--wf-space-2); padding: 16px; }
 /* 折叠档（collapsible，2026-10-14 用户：学习状态页置信度分布默认折叠）：
    根是 <details>、头是 <summary>（同用 .mk-card__head，排版归后者），收起时卡体由原生行为隐藏。
    收起态要去掉头的分隔线——否则卡片底边悬着一条没有下文的横线。 */

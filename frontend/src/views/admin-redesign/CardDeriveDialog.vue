@@ -419,7 +419,7 @@ defineExpose({ openWith, openPicker })
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-bottom: 8px;
 }
 .cdd-picker-bar > .mk-search { flex: 1 1 240px; min-width: 0; }
@@ -433,10 +433,10 @@ defineExpose({ openWith, openPicker })
   border-radius: var(--mk-radius-lg);
   background: var(--mk-surface-2);
 }
-.cdd-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cdd-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .cdd-group__name { font-size: var(--mk-fs-body); color: var(--mk-ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cdd-group__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); flex: none; }
-.cdd-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cdd-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .cdd-task { display: grid; gap: 2px; min-width: 0; }
 .cdd-task__pick { align-items: flex-start; }
 .cdd-task__pick input[type='checkbox'] { accent-color: var(--mk-blue, #2f6ae0); cursor: pointer; margin-top: 2px; flex: none; }
@@ -466,7 +466,7 @@ defineExpose({ openWith, openPicker })
 .cdd-card__row {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 10px 12px;
   cursor: pointer;
   border-radius: var(--mk-radius-sm);
@@ -502,7 +502,7 @@ defineExpose({ openWith, openPicker })
 .cdd-card__meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex: 0 0 auto;
   white-space: nowrap;
 }

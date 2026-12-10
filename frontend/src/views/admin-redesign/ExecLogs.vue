@@ -1517,8 +1517,8 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 
 /* 时间范围 / 节点两个维度下拉（2026-10-26）：形态统一走共享 MkPillSelect
    （原 .logs-range / .logs-agent 两份逐字重复的私有 CSS 已删） */
-.logs-window { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.logs-window__custom { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.logs-window { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
+.logs-window__custom { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .logs-window__field { display: inline-flex; align-items: center; gap: 6px; }
 /* 列表可见加载态（EG7：「更新中」角标 + 表格降透明）——排序/筛选/翻页重查时该查询
    实测可达 30s，无反馈时用户误判「箭头变了、数据没变」。仅在有数据时出现（首载走骨架）。 */
@@ -1625,7 +1625,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 .tline__session--lead { font-size: var(--mk-admin-fs-body); color: var(--mk-blue, #2f6ae0); }
 /* 搜索 + 精确 ID 入口（2026-11-07 工具栏收口）：浮层锚在搜索框这一组里，不再单独占一枚触发钮 */
 .exec-search { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.exec-search__adv { display: inline-flex; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); white-space: nowrap; }
+.exec-search__adv { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .exec-search__pop { right: 0; left: auto; }
 /* 节点列：等宽短名，长名 ellipsis（title 全值，点击开 Skill 抽屉）。
    display:inline-block 必须显式声明——span 为 inline 元素时 max-width/overflow/ellipsis 全部失效；

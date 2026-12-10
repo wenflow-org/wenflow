@@ -139,7 +139,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 24px 28px 0;
 }
 .proposal--embedded .proposal__head { padding: 0 0 10px; }
@@ -166,7 +166,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   overflow-y: auto;
   padding: 18px 28px 4px;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: start;
 }
 .proposal--embedded .proposal__body { padding: 0; gap: 14px; overflow: visible; }
@@ -206,7 +206,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .proposal__rows { display: grid; gap: 10px; width: 100%; }
 .proposal__row {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--mk-surface) 92%, var(--mk-ink));
@@ -216,7 +216,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .proposal__row p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--mk-ink); }
 .proposal__stages { display: grid; gap: 10px; width: 100%; text-align: left; }
 .proposal__stages-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--mk-muted); }
-.proposal__stages ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.proposal__stages ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .pstep {
   display: grid;
   grid-template-columns: 24px 1fr;
@@ -246,7 +246,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .errorbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-red-bg);
   border-radius: var(--mk-radius-sm);

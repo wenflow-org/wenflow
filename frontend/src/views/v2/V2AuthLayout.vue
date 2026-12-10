@@ -149,7 +149,7 @@ const isDark = useIsDark();
    该取舍已解除：各认证页在 .field__input:focus 里聚焦瞬间升 16px（静止排版不动），
    iOS 以聚焦时字号判定缩放，>=16 即不放大。见 uc.css .uc-field__input:focus 注释。 */
 @media (max-width: 640px) {
-  .auth__main { gap: 20px; padding: 28px 16px 24px; }
+  .auth__main { gap: var(--wf-space-5); padding: 28px 16px 24px; }
   .auth__logo img { height: 60px; }
   .auth__card { border-radius: var(--mk-radius-modal); }
   .auth__form-side :deep(.field__input) { font-size: calc(14px * var(--mk-fs-scale)); }

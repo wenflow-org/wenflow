@@ -76,7 +76,7 @@ const version = appVersion;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   line-height: 1.3;
 }
-.v2footer__links { display: inline-flex; align-items: center; gap: 12px; }
+.v2footer__links { display: inline-flex; align-items: center; gap: var(--wf-space-3); }
 .v2footer__link {
   position: relative;
   /* 触控热区 ≥36×36（2026-10-08 走查）：原 padding 8px 3px 实测「愿景」31×35，
@@ -100,7 +100,7 @@ const version = appVersion;
 .v2footer__link:hover { color: var(--blue-deep); }
 .v2footer__link:hover::after { right: 0; }
 .v2footer__meta {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   font-variant-numeric: tabular-nums;
 }

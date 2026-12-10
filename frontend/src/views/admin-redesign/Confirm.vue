@@ -119,7 +119,7 @@ function confirm() {
 .mk-confirm__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 16px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -130,7 +130,7 @@ function confirm() {
 .mk-confirm__body {
   padding: 16px;
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .mk-confirm__msg {
   margin: 0;
@@ -146,7 +146,7 @@ function confirm() {
 .mk-confirm__actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 12px 16px;
   border-top: 1px solid var(--mk-line);
 }

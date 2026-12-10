@@ -60,7 +60,7 @@ const isDark = useIsDark();
 </script>
 
 <style scoped>
-.demo { display: grid; gap: 16px; }
+.demo { display: grid; gap: var(--wf-space-4); }
 .demo__tagline {
   margin: 0;
   font-size: calc(14.5px * var(--mk-fs-scale));
@@ -122,7 +122,7 @@ const isDark = useIsDark();
 .demo__panel-bar { height: 5px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
 .demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: var(--mk-radius-pill); background: var(--blue); }
 .demo__panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-.demo__field { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
+.demo__field { display: grid; grid-template-columns: 16px 1fr; gap: var(--wf-space-2); align-items: start; }
 .demo__field small { display: block; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-weight: 700; }
 .demo__field strong { display: block; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; }
 .demo__field strong.dim { color: var(--faint); font-weight: 500; }

@@ -355,9 +355,9 @@ onMounted(() => {
 .ov-line__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }
 
 /* 筛选（原型 wf-filters / wf-filter 840-846）：状态 chip 与类型 chip 同一套胶囊语言 */
-.filters { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+.filters { display: flex; gap: var(--wf-space-2) var(--wf-space-4); align-items: center; flex-wrap: wrap; }
 /* 两组筛选各成一体：组内 8px、组间 16px，配 12px 小标签（仓库字号下限）区分维度 */
-.filter-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.filter-group { display: flex; gap: var(--wf-space-2); align-items: center; flex-wrap: wrap; }
 .filter-group__label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); flex: none; }
 .filter {
   /* P3-47（设计评审）：筛选 chips 是本页唯一筛选交互，36px 低于 44px 移动触控地板——
@@ -410,7 +410,7 @@ onMounted(() => {
   position: relative;
   padding: 10px 12px;
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: start;
   transition: none;
 }
@@ -580,14 +580,14 @@ onMounted(() => {
 /* ≥1024 放 4 列（2026-11-06 走查）：水平紧凑卡比竖排卡矮 ~35%，4 列让 14 个成就
    一屏装下。放在 max-width:1100 之后：1024–1100 两组同时命中，后声明者胜 → 4 列。 */
 @media (min-width: 1024px) {
-  .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+  .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--wf-space-3); }
 }
 </style>
 
 <style scoped>
-.ach__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.ach__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .errorbar {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 12px 16px;
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
@@ -600,7 +600,7 @@ onMounted(() => {
    --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
-.empty { display: grid; justify-items: center; gap: 12px; padding: 48px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.empty { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 48px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 
 /* ── Toast ── */
 .ach-toast {

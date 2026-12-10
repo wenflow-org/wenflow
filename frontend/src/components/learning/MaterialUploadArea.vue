@@ -440,7 +440,7 @@ defineExpose({ refresh, openPicker, addFiles });
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 8px;
   border-radius: var(--mk-radius-sm);
   cursor: pointer;

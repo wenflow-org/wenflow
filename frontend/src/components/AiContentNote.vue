@@ -21,7 +21,7 @@ withDefaults(defineProps<{ text?: string }>(), {
 .ai-note {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--faint);

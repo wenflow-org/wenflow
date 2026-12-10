@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding-bottom: 2px;
 }
 .paths__head h1 { margin: 0; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); }
@@ -726,11 +726,11 @@ onBeforeUnmount(() => {
 /* 工具栏（2026-11-06 §2 一行化）：左「状态切换芯片」、右「搜索 + 排序 + 新目标主按钮」
    同一条基准线（≥1024 基准成立，≤1023 由文件末尾媒体块改纵向 + 收弹层）。
    「共 X 条路径」独立占行已删——左芯片「全部 N」写着同一个数字。 */
-.paths__toolbar { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.paths__toolbar { display: flex; align-items: center; gap: var(--wf-space-4); min-width: 0; }
 .paths__tools { display: flex; align-items: center; gap: 10px; margin-left: auto; min-width: 0; }
 .paths__search {
   flex: 1 1 220px; max-width: 420px;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 0 12px; min-height: 36px;
   /* 胶囊 → 8px 控件圆角、描边弱化（2026-11-05 去肥胖化）：成熟 UI 的输入框是小圆角矩形，
      全圆胶囊把搜索框读成"按钮"；描边降为发丝（--line 本色已是低对比，这里不再加粗） */
@@ -775,7 +775,7 @@ onBeforeUnmount(() => {
 
 /* 状态筛选 chip 行（Vue 侧新增功能）：视觉压到原型 chip 语言——
    1px line 描边 + surface 底 + muted 字；选中态 border 透明 + blue 12% 底 + blue-deep 字 */
-.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 .filter {
   min-height: 36px; padding: 7px 14px;
   border: 1px solid var(--line); background: var(--surface);
@@ -798,7 +798,7 @@ onBeforeUnmount(() => {
    「乡土社会结构：概念界定与篇目共读」在 1477/1920/2363 都是一行，到 2954/3840
    被迫折成「乡土社会结构：概 / 念界定与篇目共读」（8 + 10 字），首行断在词中间。
    乘上 --mk-fs-scale 后：2954 落 4 列 454px、3840 同档 4 列 454px，上述标题恢复单行。 */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--mk-fs-scale, 1)), 1fr)); gap: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320px * var(--mk-fs-scale, 1)), 1fr)); gap: var(--wf-space-4); }
 /* 卡片＝原型两段式窄列表卡（wf-pathcard / wf-pathitem）：16px 内边距、16 圆角、无缩略图方块、
    无描述段落、无 hover 抬升（原型 wf-card 只靠光标示意可点，状态由常驻徽章承担） */
 .pcard {
@@ -809,7 +809,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--wf-card-border-soft);
   border-radius: var(--mk-radius-xl);
   padding: 16px;
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; flex-direction: column; gap: var(--wf-space-3);
   box-shadow: var(--wf-shadow-learn);
   cursor: pointer;
   transition: border-color var(--mk-dur-fast, 120ms) ease, box-shadow var(--mk-dur-fast, 120ms) ease;
@@ -823,7 +823,7 @@ onBeforeUnmount(() => {
 .pcard--generating { background: linear-gradient(180deg, color-mix(in srgb, var(--cyan) 4%, transparent), var(--surface) 55%); }
 .pcard--failed { border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 /* head 顶对齐：标题+副行在左，状态徽章与「⋯」在右（原型 wf-pathcard__head / wf-pathitem__row） */
-.pcard__head { display: flex; align-items: flex-start; gap: 12px; }
+.pcard__head { display: flex; align-items: flex-start; gap: var(--wf-space-3); }
 .pcard__head-main { flex: 1; min-width: 0; }
 .pcard__head-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 /* 状态徽章＝原型 wf-badge（216-238 / 301-304）：4×10 内边距、999 圆角、12px/800 */
@@ -986,7 +986,7 @@ onBeforeUnmount(() => {
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; white-space: nowrap;
   text-align: left;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   transition: background 0.15s ease, color 0.15s ease;
 }
 .pcard__menu-sep { height: 1px; background: var(--line); margin: 5px 4px; }
@@ -994,7 +994,7 @@ onBeforeUnmount(() => {
 .pcard__menu-item--danger { color: var(--red); }
 .pcard__menu-item--danger:hover { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
 .pcard__confirm {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--canvas); border: 1px dashed var(--line);
   border-radius: var(--mk-radius-lg); padding: 9px 11px;
@@ -1021,7 +1021,7 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 .pcard__confirm-no:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
-.paths__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.paths__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .paths__main { width: 100%; }
 </style>
 
@@ -1135,7 +1135,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border-radius: var(--mk-radius-modal) var(--mk-radius-modal) 0 0;
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
   box-shadow: var(--mk-shadow-pop); /* 弹层档（上抛第四档已并入 pop，规范 §0.5） */
 }
 @media (prefers-reduced-motion: no-preference) {

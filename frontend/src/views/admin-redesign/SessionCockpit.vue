@@ -4470,7 +4470,7 @@ async function copyRawJson() {
 /* ===== 统一控制台（阶段 tab + 该阶段操作，置顶汇聚） ===== */
 /* 教学建议条（原型 .note--warn 词表：琥珀软底 + amber 字，micro 级）；位于 hero 之下、控制台之上 */
 .cp-advisory {
-  display: flex; align-items: baseline; gap: 8px;
+  display: flex; align-items: baseline; gap: var(--wf-space-2);
   margin: 12px 0 0; padding: 10px 12px;
   border-radius: var(--mk-radius-md);
   background: var(--mk-amber-bg); color: var(--mk-amber);
@@ -4485,7 +4485,7 @@ async function copyRawJson() {
 .cp-console {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding: 8px 12px;
   border: 1px solid var(--mk-line);
@@ -4494,7 +4494,7 @@ async function copyRawJson() {
   box-shadow: none;
   margin-top: 12px;
 }
-.cp-console__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-console__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-console__sep { width: 1px; height: 18px; background: var(--mk-line); flex-shrink: 0; }
 
 .cp-console__note { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -4507,7 +4507,7 @@ async function copyRawJson() {
 .cp-bbstate__alert {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--mk-radius-sm);
@@ -4522,7 +4522,7 @@ async function copyRawJson() {
 .cp-bbstate__value { color: var(--mk-ink); }
 .cp-bbstate__stalled { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-amber, #b87612); }
 .cp-bbstate__idle { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
-.cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); margin-top: 2px; }
 
 /* ===== 原型 renderSessionDetail 骨架：hero / 教学闭环 .loop / 阶段推进 .stepper / 双栏 ===== */
 /* hero 不再自加上边距（2026-12-06 全站走查）：本页 gap 为 0，原写法用 12px margin 给顶栏
@@ -4537,7 +4537,7 @@ async function copyRawJson() {
 /* 卡体（mk-card 头下内容衬距；mk 原语无 .mk-card__body，用本页局部类） */
 .cp-cardbody { padding: 12px 14px 16px; }
 /* 路径卡头右组：meta 与面板治理动作同排；面板 Teleport 进来的 ⋯ 就落在这里 */
-.cp-path-head-right { display: inline-flex; align-items: center; gap: 8px; }
+.cp-path-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
 .cp-path-acts { display: inline-flex; align-items: center; }
 
 /* .cp-loop 一族 2026-10-19 随「教学闭环定位」卡下线（用户走查「这不重复吗」→ 拍板删卡）：
@@ -4559,7 +4559,7 @@ async function copyRawJson() {
    现改为与 .mk-subtab 同一配方：9px 上下衬 + micro 字级，高度随字号同比抬，
    四个详情页的页签条在同一 y、同一高。 */
 .cp-steptabs {
-  display: flex; align-items: stretch; gap: 4px;
+  display: flex; align-items: stretch; gap: var(--wf-space-1);
   margin-top: 10px; padding: 0 2px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -4622,7 +4622,7 @@ async function copyRawJson() {
 /* 阶段正文的轻量口径行（2026-12-05）：替代原来的整块 mk-card__head。
    它只报「这一阶段有几条东西」和右缘治理动作，不再复读阶段名。 */
 .cp-stage-meta {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 10px 16px 0;
   font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
@@ -4652,14 +4652,14 @@ async function copyRawJson() {
 
 /* 右栏容器（2026-12-05）：目标确认方案与学习者资料两块各自独立堆叠。
    此前资料挂在方案 aside 内部，没生成方案时资料会跟着一起消失——那是错耦合。 */
-.cp-goal-side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.cp-goal-side { display: grid; gap: var(--wf-space-3); align-content: start; min-width: 0; }
 /* 资料折叠项在「没有目标方案」时独占本栏：这时的顶部边线没有意义，去掉 */
 .cp-goal-mats--solo { margin-top: 0; border-top: 0; padding-top: 0; }
 
 /* 学习者资料折叠项（右栏，2026-12-05）：默认收起，summary 只报份数。 */
 .cp-goal-mats { margin-top: 0; border-top: 1px solid var(--mk-line); padding-top: 10px; }
 .cp-goal-mats__summary {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   cursor: pointer; list-style: none;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   user-select: none;
@@ -4690,7 +4690,7 @@ async function copyRawJson() {
 .cp-mat { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
 .cp-mat:first-child { padding-top: 0; }
 .cp-mat:last-child { padding-bottom: 0; border-bottom: 0; }
-.cp-mat__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cp-mat__head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .cp-mat__name { flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-mat__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-mat__subject { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); line-height: 1.6; overflow-wrap: anywhere; }
@@ -4791,7 +4791,7 @@ async function copyRawJson() {
 /* ===== Sidebar ===== */
 .cp-sidebar {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-content: start;
   position: sticky;
   top: 84px;
@@ -4825,7 +4825,7 @@ async function copyRawJson() {
 .cp-sidebar__toggle.is-open { border-bottom: 1px solid var(--mk-line); }
 .cp-sidebar__toggle-icon { font-size: var(--mk-fs-micro); color: var(--mk-faint); width: 14px; flex-shrink: 0; }
 .cp-sidebar__toggle-hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
-.cp-sidebar__body { padding: 10px 14px 14px; display: grid; gap: 8px; }
+.cp-sidebar__body { padding: 10px 14px 14px; display: grid; gap: var(--wf-space-2); }
 
 /* ----- Run in sidebar：.cp-run* 内芯样式已随审核 #73 抽取迁至
    session-cockpit/RunStatusPanel.vue（Learn 卡与折叠面板两宿主共用），此处不再保留副本。 */
@@ -4847,7 +4847,7 @@ async function copyRawJson() {
 .cp-logdrawer__tabs {
   flex: none;
   display: flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 10px 20px 0;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -4871,7 +4871,7 @@ async function copyRawJson() {
 .cp-logdrawer__body--logs .cp-logs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
 .cp-logdrawer__body--logs .cp-logs__filter { flex: none; }
 /* 抽屉里日志行放宽：正文与原文 JSON 不再被 300px 窄栏挤成细条。 */
-.cp-logdrawer .cp-log { gap: 8px; }
+.cp-logdrawer .cp-log { gap: var(--wf-space-2); }
 /* 原文 JSON 展开后不再自己限高（2026-12-09 抽屉审计）：原先 max-height:42vh + 内滚，
    而 .cp-logs 已是滚动容器、.cp-logdrawer__body 又是一层——三层套娃，滚轮到底滚哪个
    全靠运气。纵向交给 .cp-logs 单一滚动；限高只留在不需要它的窄栏档（下面那条）。 */
@@ -4885,7 +4885,7 @@ async function copyRawJson() {
      下沿半行）——解除定高让日志自然生长（同目标对话 R10 判例）；
      「最近 60 条」窗口口径与跟随逻辑保持不变（无内滚后恒为跟随态） */
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 2px 0 8px;
 }
 .cp-logs-bar { display: flex; justify-content: flex-end; padding-bottom: 4px; }
@@ -4896,7 +4896,7 @@ async function copyRawJson() {
   padding: 2px 9px; border-radius: var(--mk-radius-xs); background: rgba(217, 119, 6, 0.08);
 }
 .cp-logs__follow:hover { background: rgba(217, 119, 6, 0.15); }
-.cp-logs__filter { display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--mk-line); margin-bottom: 4px; }
+.cp-logs__filter { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--mk-line); margin-bottom: 4px; }
 .cp-logs__filter-chip {
   padding: 2px 8px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); font: inherit; font-size: var(--mk-fs-micro); font-weight: 600;
@@ -4989,7 +4989,7 @@ async function copyRawJson() {
 
 /* Degrade */
 .cp-degrade {
-  margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro);
+  margin: 0; display: flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro);
   font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg);
 }
 .cp-degrade .mk-link { font-size: var(--mk-fs-micro); }
@@ -5103,7 +5103,7 @@ async function copyRawJson() {
 .cp-goal-panel__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--wf-space-1) var(--wf-space-3);
   margin: 0;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -5111,7 +5111,7 @@ async function copyRawJson() {
 }
 .cp-goal-panel__block {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);
 }
@@ -5165,11 +5165,11 @@ async function copyRawJson() {
   flex-direction: row;
 }
 .cp-transcript {
-  display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
+  display: grid; gap: var(--wf-space-2); padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
 }
 .cp-transcript summary { cursor: pointer; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted); }
 .cp-transcript__message {
-  display: flex; align-items: flex-start; gap: 8px;
+  display: flex; align-items: flex-start; gap: var(--wf-space-2);
   padding: 8px 10px; border-left: 3px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
 }
 .cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }
@@ -5223,7 +5223,7 @@ async function copyRawJson() {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .cp-transcript__message.is-learner.is-real-learner .cp-msg__head { flex-direction: row-reverse; }
 /* 目标页元数据不走课堂气泡的「角色左 / 时间右」两端分布：轮次 · 角色 · 时间整体贴左。 */
@@ -5268,20 +5268,20 @@ async function copyRawJson() {
 
 /* 检查点（题目不走聊天逐字稿，单独渲染；2026-10-13 走查 lesson 13） */
 .cp-checkpoints {
-  display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px;
+  display: grid; gap: var(--wf-space-2); margin-top: 10px; padding: 10px 12px;
   border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
 }
-.cp-checkpoints__head { display: flex; align-items: baseline; gap: 8px; }
+.cp-checkpoints__head { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .cp-checkpoints__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-ink); }
 .cp-checkpoints__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-checkpoint { display: grid; gap: 5px; padding-top: 8px; border-top: 1px solid var(--mk-line); }
 .cp-checkpoint:first-of-type { padding-top: 0; border-top: none; }
 .cp-checkpoint__q { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; line-height: 1.65; color: var(--mk-ink); word-break: break-word; }
-.cp-checkpoint__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-checkpoint__meta { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-checkpoint__tag { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-checkpoint__concept { font-size: var(--mk-fs-micro); color: var(--mk-accent-deep); }
 /* 检查点选项（2026-11-11）：只读回放，不参与作答；学员选中的一项淡蓝底 + 行尾「学员选择」 */
-.cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--wf-space-1); }
 .cp-checkpoint__opt {
   display: flex; align-items: baseline; gap: 6px;
   padding: 4px 8px; border-radius: var(--mk-radius-xs);
@@ -5315,7 +5315,7 @@ async function copyRawJson() {
    不是告警——现在退回全站统一的 1px 中性细框 + 透明底，靠卡片边界本身分组。
    紫色只留在「检查点」这枚小标签上（见 .cp-checkpoint__kind），当身份色不当底色。 */
 .cp-checkpoint--inline {
-  gap: 8px; padding: 10px 12px;
+  gap: var(--wf-space-2); padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   background: transparent;
@@ -5332,8 +5332,8 @@ async function copyRawJson() {
 
 /* Review（2026-12-09 框套框审计）：原先正文整体铺 --mk-surface-2 灰底，
    是「白卡内大面积灰底铺块」。改为无底色、只留上下细线分段。 */
-.cp-review { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--mk-line); }
-.cp-review__badges { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cp-review { display: grid; gap: var(--wf-space-2); padding: 8px 0; border-top: 1px solid var(--mk-line); }
+.cp-review__badges { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-review__badge { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-review__badge[data-decision='accept'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-review__badge[data-decision='modify'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
@@ -5516,7 +5516,7 @@ async function copyRawJson() {
 }
 .cp-lesson-wrapup__scores {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 .cp-lesson-wrapup__score {
@@ -5543,7 +5543,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr);
-  gap: 32px;
+  gap: var(--wf-space-8);
   align-items: stretch;
 }
 .cp-lesson-wrapup__col { display: grid; gap: 14px; min-width: 0; }
@@ -5556,7 +5556,7 @@ async function copyRawJson() {
   gap: 6px;
 }
 @media (max-width: 1180px) {
-  .cp-lesson-wrapup__grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .cp-lesson-wrapup__grid { grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); }
   .cp-lesson-wrapup__col--side { padding-left: 0; border-left: 0; padding-top: 14px; border-top: 1px solid var(--mk-line); }
 }
 .cp-lesson-wrapup__section-title {
@@ -5641,7 +5641,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__eval-block {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-items: start;
   padding: 2px 0;
   background: transparent;
@@ -5671,14 +5671,14 @@ async function copyRawJson() {
 /* 底部元信息 */
 .cp-lesson-wrapup__meta-row {
   display: flex;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
   padding-top: 4px;
   border-top: 1px solid var(--mk-line);
 }
-.cp-lesson-head__main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cp-lesson-head__main { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .cp-lesson-head__main strong { font-size: var(--mk-fs-body); }
 /* 里程碑副标题独立一行（2026-10-31 外部评审）：不再与标题抢同一行 */
 .cp-lesson-head__ms { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -5767,7 +5767,7 @@ async function copyRawJson() {
   gap: 6px;
 }
 .cp-advcard__head {
-  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap;
 }
 /* 出处是本卡的身份：比正文略重，但不抢标题 */
 .cp-advcard__origin {
@@ -5809,7 +5809,7 @@ async function copyRawJson() {
    主值放大加粗做视觉锚点；统计/偏差降为浅灰副行，不再把三个数写成一条长句。 */
 .cp-state {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 16px 20px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -5837,7 +5837,7 @@ async function copyRawJson() {
   background: transparent;
 }
 .cp-metric:first-child { border-left: 0; }
-.cp-metric__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cp-metric__head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .cp-metric__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .cp-metric__tier {
   flex: none;
@@ -5926,7 +5926,7 @@ async function copyRawJson() {
   background: var(--mk-blue-bg);
   flex-shrink: 0;
 }
-.cp-wrapup-card__body { display: grid; gap: 4px; min-width: 0; }
+.cp-wrapup-card__body { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .cp-wrapup-card__label { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
 .cp-wrapup-card__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
@@ -5937,7 +5937,7 @@ async function copyRawJson() {
 }
 .cp-wrapup-section {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -5950,7 +5950,7 @@ async function copyRawJson() {
 .cp-wrapup-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 20px 16px;
   border-top: 1px solid var(--mk-line);
   margin: 0 20px;
@@ -5987,14 +5987,14 @@ async function copyRawJson() {
 }
 .cp-trace-panel > summary {
   list-style: none; cursor: pointer; padding: 8px 12px; display: flex; align-items: center;
-  justify-content: space-between; gap: 8px; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); user-select: none;
+  justify-content: space-between; gap: var(--wf-space-2); font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); user-select: none;
 }
 .cp-trace-panel > summary::-webkit-details-marker { display: none; }
 .cp-trace-panel > summary::before { content: '▸'; font-size: var(--mk-fs-micro); color: var(--mk-faint); margin-right: 4px; }
 .cp-trace-panel[open] > summary::before { content: '▾'; }
 .cp-trace-panel > summary code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 6px; }
-.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: 4px; }
+.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: var(--wf-space-1); }
 .cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); }
 .cp-trace-list__seq { font-variant-numeric: tabular-nums; color: var(--mk-faint); font-weight: 700; }
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
@@ -6005,21 +6005,21 @@ async function copyRawJson() {
 .cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
 .cp-trace-list__focus, .cp-trace-list__reason { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__signal { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-style: italic; }
-.cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .cp-trace-list__metrics > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; background: var(--mk-surface-2); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
 .cp-trace-list__metrics code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__metrics strong { font-variant-numeric: tabular-nums; color: var(--mk-ink); }
-.cp-trace-list__kv { display: flex; flex-wrap: wrap; gap: 4px; }
-.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
+.cp-trace-list__kv { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
+.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
 .cp-trace-list__kv code { flex: 0 0 auto; color: var(--mk-faint); }
 .cp-trace-list__kv strong { color: var(--mk-ink); font-weight: 600; word-break: break-all; }
 .cp-trace-list__raw { font-size: var(--mk-fs-micro); }
 .cp-trace-list__raw summary { cursor: pointer; color: var(--mk-faint); font-weight: 600; user-select: none; }
 .cp-trace-list__raw .cp-trace-list__body { margin-top: 4px; }
-.cp-trace-list__flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-trace-list__flags { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .cp-trace-list__flags > span { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-faint); border: 1px solid transparent; }
 .cp-trace-list__flags > span.active { background: var(--mk-blue-bg); color: #0958d9; border-color: #91caff; }
-.cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--mk-radius-sm); }
 .cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
 /* 抽屉内的诊断轨迹（2026-12-09 抽屉审计）：外层 .cp-logdrawer__body 已经是滚动容器，

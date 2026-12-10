@@ -729,7 +729,7 @@ async function saveRouting() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 14px 16px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -738,7 +738,7 @@ async function saveRouting() {
 .orch-drawer__title-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   margin-top: 2px;
 }
@@ -769,7 +769,7 @@ async function saveRouting() {
 .orch-kpi-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .orch-kpi-card {
   display: grid;
@@ -867,8 +867,8 @@ async function saveRouting() {
   color: var(--mk-ink);
 }
 .orch-drawer__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
-.orch-drawer__sec { display: grid; gap: 8px; }
-.orch-drawer__sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.orch-drawer__sec { display: grid; gap: var(--wf-space-2); }
+.orch-drawer__sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .orch-drawer__sec-title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .orch-drawer__sec-meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .orch-layer-badge {
@@ -921,7 +921,7 @@ async function saveRouting() {
 }
 .orch-drawer__telemetry { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .orch-drawer__empty { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.orch-drawer__gate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.orch-drawer__gate-row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); min-width: 0; }
 .orch-gate-status {
   flex: none;
   font-size: var(--mk-fs-micro);
@@ -953,7 +953,7 @@ async function saveRouting() {
 .orch-drawer__foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 16px;
   border-top: 1px solid var(--mk-line);
   background: var(--mk-surface);

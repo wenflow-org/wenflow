@@ -291,7 +291,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   top: 16px;
   right: 20px;
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .diagram-zoom__btn {
   padding: 6px 14px;

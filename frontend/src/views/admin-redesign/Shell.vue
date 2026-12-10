@@ -856,7 +856,7 @@ const groupedScenes = computed(() => {
   /* 内边距/间距对齐原型 .side（12px 12px 8px，gap 8px）：导航项自带左右 10px，
      与外沿 12px 只差 2px，选中胶囊看上去近乎贴边——这是原型的读法。 */
   padding: 12px 12px 8px;
-  gap: 8px;
+  gap: var(--wf-space-2);
   /* 高于抽屉遮罩(200)：抽屉打开时侧栏仍可点击，
      点击导航由 AdminConsole watch(scene) 联动关闭抽屉 */
   position: relative;
@@ -869,7 +869,7 @@ const groupedScenes = computed(() => {
   /* 左对齐（原型 .brand 口径）：折叠按钮靠 margin-left:auto 顶到右端，
      收紧到 34px 的字标不再居中悬浮 */
   justify-content: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-height: 44px;
   padding: 0 4px;
 }
@@ -890,7 +890,7 @@ const groupedScenes = computed(() => {
   flex: 1;
   overflow-y: auto;
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: start;
   padding-bottom: 8px;
   /* 徽章计数晚到会让导航从「不溢出」变「溢出」，滚动条出现时整列文字横向跳 10px。
@@ -1161,7 +1161,7 @@ const groupedScenes = computed(() => {
 }
 .mshell__square-btn:hover { border-color: color-mix(in srgb, var(--mk-blue, #2f6ae0) 40%, transparent); color: var(--mk-blue, #2f6ae0); }
 .mshell__square-btn:active:not(:disabled) { transform: scale(0.98); }
-.mshell__top-crumb { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; }
+.mshell__top-crumb { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; overflow: hidden; }
 .mshell__top-title {
   font-size: var(--mk-fs-emphasis, 15px);
   font-weight: 800;
@@ -1276,7 +1276,7 @@ const groupedScenes = computed(() => {
 .mshell__search-hit {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -1322,7 +1322,7 @@ const groupedScenes = computed(() => {
 .mshell__userchip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   border: 0;
   background: transparent;
   font: inherit;
@@ -1401,7 +1401,7 @@ const groupedScenes = computed(() => {
 .mshell__user-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 9px 12px;
   border: 0;
@@ -1472,7 +1472,7 @@ const groupedScenes = computed(() => {
   .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); }
   .mshell__side { padding: 20px 18px 16px; gap: 14px; }
   .mshell__logo-full { height: 48px; }
-  .mshell__item { padding: 12px 16px; gap: 12px; }
+  .mshell__item { padding: 12px 16px; gap: var(--wf-space-3); }
   .mshell__item-badge { padding: 3px 10px; }
   .mshell__user-avatar { width: 34px; height: 34px; }
   .mshell__top { height: 68px; padding: 0 26px; }

@@ -1412,7 +1412,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 .orch-drift-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line));
   border-radius: var(--mk-radius-pill);
@@ -1427,7 +1427,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 
 /* 一级页签（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局
    .tabs/.tab（mk-primitives.css），本页只留容器间距修饰。 */
-.orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); flex-wrap: wrap; }
 .orch-top-tabs { margin-bottom: 2px; flex: 1 1 auto; min-width: 0; }
 /* 页头行的全局搜索已撤（2026-12-05 收尾第 3 轮）：页头、页签行、数据工具栏各有一个
    搜索框，读者得先分辨「这个框搜什么、那个框搜什么」。现在只留数据工具栏那一个
@@ -1447,7 +1447,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 .orch-top-tabs .tab__count { font-variant-numeric: tabular-nums; }
 /* 阶段视图容器：一级页签的 aria-controls 指向它，内部再分二级页签 + 内容。
    与 .orch-pane 同构（flex 列 + 弹性填满），保证套一层后各面板几何不变。 */
-.orch-stage-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.orch-stage-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--wf-space-3); }
 /* ===== 阶段工作区（fill 布局：占满剩余视高，底部不再留空白；面板各自内滚，页面不滚） ===== */
 .orch-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .orch-pane--center { justify-content: center; }
@@ -1456,7 +1456,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 /* 2026-12-05：总览页自己滚。撤掉画布后卡片按内容高度走，窄视口下会高出页面容器；
    原先靠画布内滚消化，现在必须由面板承担，否则最后一行的说明被裁掉半截。 */
 .orch-overview {
-  gap: 12px;
+  gap: var(--wf-space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1635,7 +1635,7 @@ html[data-theme='dark'] {
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--wf-space-6);
 }
 
 .orch-corridor {
@@ -1722,7 +1722,7 @@ html[data-theme='dark'] {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -1755,7 +1755,7 @@ html[data-theme='dark'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: nowrap;
   margin-top: auto;
   padding-top: 7px;
@@ -1844,7 +1844,7 @@ html[data-theme='dark'] {
   .orch-tier--support { gap: 18px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   /* 卡片变窄后底栏的「N Skill · N 硬闸 · N 决策门」会顶到按钮被截成省略号；
      折行比截断好读，按钮仍靠右。 */
-  .orch-node__foot { flex-wrap: wrap; row-gap: 4px; }
+  .orch-node__foot { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .orch-node__foot > span { white-space: normal; overflow: visible; }
   .orch-node__enter { margin-left: auto; }
 }

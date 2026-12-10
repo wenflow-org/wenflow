@@ -471,7 +471,7 @@ onMounted(() => {
 .remember {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 3px 0;
   min-height: 24px;
   font-size: var(--mk-fs-micro);
@@ -515,7 +515,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-body);
   color: var(--muted);
@@ -561,7 +561,7 @@ onMounted(() => {
 .cpreview__row {
   display: grid;
   grid-template-columns: 28px 1fr;
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-items: start;
 }
 .cpreview__ico {
@@ -610,7 +610,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 14px 20px 18px;
   border-top: 1px solid var(--line);
   color: var(--faint);

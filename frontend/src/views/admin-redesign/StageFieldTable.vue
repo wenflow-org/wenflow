@@ -599,7 +599,7 @@ function marksOf(r: MergedRow): string[] {
    于是「流向」和「标记」两个 td 变成普通 flex 兄弟挤在一起——
    实测两列同起点 x=1451，「标记」看起来整列空着而内容(平台锁定/内部字段)错挤进流向格。
    列宽百分比一度被误当成元凶，其实它是受害的第二个症状。 */
-.ft__chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ft__chips { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 /* 流向标签降噪（2026-12-05 收尾）：原先是彩色描边胶囊，一屏几十个彩框抢注意力。
    改成 Quiet UI 的软底——中性与蓝色同族，只有「交给下一阶段」用一点蓝提示它是跨阶段动作。
    2026-12-05 第三轮补一条硬约束：`阶段内 → teaching-peer-reinforcement` 实测 253px，

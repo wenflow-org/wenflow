@@ -541,7 +541,7 @@ watch(
 </script>
 
 <style scoped>
-.cp-day-timeline { display: flex; flex-direction: column; gap: 12px; }
+.cp-day-timeline { display: flex; flex-direction: column; gap: var(--wf-space-3); }
 
 /* 加载骨架格：原型 .skelrow（539）+ .skel（537）语义；视觉走全局 .mk-skeleton，
    本页只给形状（高度 + mk-skeleton-cards 的自适应列） */
@@ -569,8 +569,8 @@ watch(
 .dt-status__act { margin-left: auto; }
 
 /* 控件行：次级按钮 + 主按钮（原型 .btn 191-206）的层级落在这里 */
-.dt-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--mk-fs-micro); }
-.dt-auto { display: flex; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); cursor: pointer; }
+.dt-controls { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); align-items: center; font-size: var(--mk-fs-micro); }
+.dt-auto { display: flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); cursor: pointer; }
 
 /* 负荷走势：跨日趋势替代 30 张未来空卡；轴线/图例只做读图辅助，不抢日程格 */
 .dt-forecast {
@@ -581,7 +581,7 @@ watch(
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface);
 }
-.dt-forecast__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dt-forecast__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); flex-wrap: wrap; }
 .dt-forecast__title { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 .dt-forecast__legend {
   display: inline-flex;
@@ -614,7 +614,7 @@ watch(
 .schgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .schcell {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: start;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
@@ -643,11 +643,11 @@ watch(
 .schcell__state--skip { color: var(--mk-muted); }
 .schcell__day { font-weight: 700; font-size: var(--mk-fs-micro); color: var(--mk-ink); }
 .schcell__slot { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.schcell__scene { display: flex; flex-wrap: wrap; gap: 4px; font-size: var(--mk-fs-micro); }
+.schcell__scene { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); }
 .schcell__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .schcell--active .schcell__meta { color: var(--mk-blue-text); font-weight: 600; }
 
-.dt-cell__head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dt-cell__head { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .dt-cell__detail { display: grid; gap: 6px; margin-top: 4px; min-width: 0; }
 
 /* 状态 chip（节奏/信号）：胶囊词汇，同原型 .pill（238-244） */
@@ -657,21 +657,21 @@ watch(
 .dt-chip--pace-fast { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 
 /* 读数行：等宽数字（原型 .meterrow / .kpi__value 的 tabular-nums 口径） */
-.dt-metrics { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; }
+.dt-metrics { display: flex; flex-wrap: wrap; gap: var(--wf-space-3); font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; min-width: 0; max-width: 100%; }
 .dt-metric b { color: var(--mk-ink); }
 
-.dt-tasks { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.dt-task { display: flex; justify-content: space-between; gap: 12px; font-size: var(--mk-fs-micro); min-width: 0; }
+.dt-tasks { display: flex; flex-direction: column; gap: var(--wf-space-1); min-width: 0; }
+.dt-task { display: flex; justify-content: space-between; gap: var(--wf-space-3); font-size: var(--mk-fs-micro); min-width: 0; }
 .dt-task__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dt-task__meta { color: var(--mk-faint); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 
-.dt-adjust { font-size: var(--mk-fs-micro); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dt-adjust { font-size: var(--mk-fs-micro); display: flex; flex-wrap: wrap; gap: var(--wf-space-2); align-items: center; }
 .dt-adjust__label { color: var(--mk-faint); }
 .dt-adjust__item { background: var(--mk-surface-3); padding: 1px 6px; border-radius: var(--mk-radius-xs); }
 .dt-adjust__item em { font-style: normal; margin-left: 4px; color: var(--mk-faint); }
 
-.dt-paths { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.dt-paths { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 .dt-foldnote { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); text-align: center; }
-.dt-pager { display: flex; justify-content: center; gap: 12px; font-size: var(--mk-fs-micro); }
+.dt-pager { display: flex; justify-content: center; gap: var(--wf-space-3); font-size: var(--mk-fs-micro); }
 </style>

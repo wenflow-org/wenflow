@@ -862,7 +862,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .ac-error__diagtoggle {
   display: inline-flex;
@@ -899,7 +899,7 @@ onMounted(() => {
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15） ========== */
 @media (min-width: 2000px) {
-  .ac-error__card { gap: 20px; padding: 32px 36px 26px; }
+  .ac-error__card { gap: var(--wf-space-5); padding: 32px 36px 26px; }
   .ac-error__title { font-size: var(--mk-fs-20); }
 }
 @media (min-width: 2800px) {

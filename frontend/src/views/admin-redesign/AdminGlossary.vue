@@ -492,7 +492,7 @@ onMounted(() => {
 .mg__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .mg__term {
   display: grid;
@@ -502,7 +502,7 @@ onMounted(() => {
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface-2);
 }
-.mg__term-name { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mg__term-name { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 标题里包一层：命中高亮把文字切成多段时，各段仍是同一个 flex 项，不会被父级 gap 拉开 */
 .mg__term-text { min-width: 0; }
 .mg__term-en { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -532,7 +532,7 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-top: 4px;
 }
 

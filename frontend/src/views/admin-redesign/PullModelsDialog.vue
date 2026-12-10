@@ -508,12 +508,12 @@ defineExpose({ openWith, isOpen: () => open.value })
 .pmd.mk-modal__panel { width: min(1040px, 96vw); max-width: none; }
 /* 面板内只有列表滚（2026-12-09）：body 改 flex 列，把剩余高度交给 .pmd-list，
    自己不再产生第二层滚动。 */
-.pmd .mk-modal__body { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.pmd .mk-modal__body { display: flex; flex-direction: column; gap: var(--wf-space-3); overflow: hidden; }
 .pmd .pmd-hint { flex: none; }
 .pmd-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   /* 不参与高度分配（2026-12-09）：body 改成 flex 列后，默认 flex-shrink:1 会在
      清单长时把工具栏压扁、输入框被裁。工具栏恒为内容高。 */
@@ -541,7 +541,7 @@ defineExpose({ openWith, isOpen: () => open.value })
 .pmd-cols {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 104px 64px;
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-items: center;
   padding: 10px 12px 6px;
   color: var(--mk-faint);
@@ -576,7 +576,7 @@ defineExpose({ openWith, isOpen: () => open.value })
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 104px 64px;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-height: 46px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--mk-line);
@@ -630,14 +630,14 @@ defineExpose({ openWith, isOpen: () => open.value })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding-top: 10px;
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }
 /* 说明与「显示全部」并排：两者之间要有缝，否则读成一句「…显示全部…」 */
-.pmd-hint__left { display: inline-flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; min-width: 0; }
+.pmd-hint__left { display: inline-flex; align-items: center; gap: var(--wf-space-1) var(--wf-space-3); flex-wrap: wrap; min-width: 0; }
 .pmd-foot { align-items: center; gap: 10px; }
 .pmd-manual { margin-right: auto; font-size: var(--mk-fs-micro); }
 .pmd-foot__count { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
@@ -645,7 +645,7 @@ defineExpose({ openWith, isOpen: () => open.value })
 /* ≤640：底栏四项在手机宽度放不下一行，flex 会把按钮压到竖排换字。
    手动录入独占一行，已选数靠左、两个按钮靠右，按钮不收缩。 */
 @media (max-width: 640px) {
-  .pmd-foot { flex-wrap: wrap; row-gap: 8px; }
+  .pmd-foot { flex-wrap: wrap; row-gap: var(--wf-space-2); }
   .pmd-manual { width: 100%; margin-right: 0; }
   .pmd-foot__count { margin-right: auto; }
   .pmd-foot .mk-btn { flex: none; white-space: nowrap; }

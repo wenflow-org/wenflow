@@ -1035,12 +1035,12 @@ const copyText = async (text: string, successMessage: string) => {
   max-width: 100%;
   min-width: 0;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -1054,7 +1054,7 @@ const copyText = async (text: string, successMessage: string) => {
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 16px;
+  gap: var(--wf-space-3) var(--wf-space-4);
   align-items: flex-end;
 }
 
@@ -1077,7 +1077,7 @@ const copyText = async (text: string, successMessage: string) => {
 .filter-dates {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 
 .filter-dates input {
@@ -1110,7 +1110,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 .filter-item--switch {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   /* 「隐藏底层调用」这行是 label + 开关：点 label 任意处都能切换，手势目标就是 label 本身，
      原来只有 28px 高（mobile:spec 按 label 量，lt36 门禁）。 */
   min-height: 36px;
@@ -1125,7 +1125,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .filter-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-items: center;
   padding-bottom: 2px;
 }
@@ -1135,7 +1135,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 .stat-card {
@@ -1216,7 +1216,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   border-top: 1px solid var(--line, #e3e9f4);
 }

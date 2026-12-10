@@ -141,7 +141,7 @@ function handleFeedback(thumbsUp: boolean) {
   display: flex;
   justify-content: flex-end;
   /* 36px 方盒之间留一点缝，避免相邻图标误点（原 2px 过挤） */
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 2px 0;
   margin-top: -2px;
 }
@@ -161,7 +161,7 @@ function handleFeedback(thumbsUp: boolean) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 4px 8px;
   /* 桌面 hover 档也抬到 36×36 点击盒（图标仍 13px，视觉不变）：
      原 4px 8px + 12px 微字实测只有 29×21px，是屏幕上最小的可点元素，

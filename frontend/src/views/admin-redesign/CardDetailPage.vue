@@ -785,16 +785,16 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-pad { padding: 16px; }
 /* 派生结果条：标题与画像入口同排，窄屏换行；颜色走 mk-alert--ok 的 token */
 .cd-derived {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--wf-space-2) var(--wf-space-4);
   margin: 12px 0 0; font-size: var(--mk-fs-micro);
 }
-.cd-derived__acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.cd-derived__acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-3); min-width: 0; }
 .cd-derived__more { color: var(--mk-muted); }
 /* 双栏（2026-12-03 用户走查）：人设是主体 → 左主栏 62%，右辅栏 38% 放故事池 /
    已派生实例 / 技术标识。原先左 38% 把 20+ 行键值叠成超长条、右 62% 只有一条故事，
    两栏高度差出一整屏的空白。窄屏回单列，顺序不变。 */
-.cd-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.cd-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.cd-grid { display: grid; gap: var(--wf-space-4); grid-template-columns: minmax(0, 1fr); }
+.cd-col { display: grid; gap: var(--wf-space-4); align-content: start; min-width: 0; }
 @media (min-width: 1024px) {
   .cd-grid { grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); align-items: start; }
 }
@@ -830,16 +830,16 @@ watch(liveRefreshSeq, () => { void load() })
   .cd-basic { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* 叙事背景：通栏整段，标签在上、正文不加粗 */
-.cd-narr { display: grid; gap: 12px; }
-.cd-narr__item { display: grid; gap: 4px; min-width: 0; }
+.cd-narr { display: grid; gap: var(--wf-space-3); }
+.cd-narr__item { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .cd-narr__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .cd-narr__text { margin: 0; font-size: var(--mk-fs-body); line-height: 1.65; color: var(--mk-ink); white-space: pre-wrap; }
 /* 双栏特质区：心理与表达 / 学习机制 */
-.cd-traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cd-traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); }
 @media (max-width: 900px) {
   .cd-traits { grid-template-columns: minmax(0, 1fr); }
 }
-.cd-traits__block { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.cd-traits__block { min-width: 0; display: grid; gap: var(--wf-space-2); align-content: start; }
 .cd-traits__title {
   margin: 0;
   font-size: var(--mk-fs-micro);
@@ -851,7 +851,7 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-trait { min-width: 0; display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px dashed var(--mk-line); }
 .cd-trait span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cd-trait strong { font-size: var(--mk-fs-body); color: var(--mk-ink); overflow-wrap: anywhere; }
-.cd-other { display: grid; gap: 8px; }
+.cd-other { display: grid; gap: var(--wf-space-2); }
 /* 已派生实例：一行一个可点条目 */
 .cd-inst {
   display: flex;
@@ -902,12 +902,12 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-story--state { border-left-style: dashed; }
 .cd-story--failed { border-left-color: color-mix(in srgb, var(--mk-red) 34%, var(--mk-line)); }
 .cd-story__hint { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
-.cd-story__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cd-story__acts { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 .cd-story__add { justify-self: start; }
 /* min-width:0 让 flex/grid 子项可收缩；徽章全局 nowrap 且无上限，长 domain 会在 349px 容器里撑到 483px 溢出。 */
-.cd-story__meta { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.cd-story__meta { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); min-width: 0; }
 .cd-story__meta :deep(.mk-badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cd-mats { display: flex; flex-wrap: wrap; gap: 4px; }
+.cd-mats { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 /* 标识行：hash 是 64 位十六进制长串，预设卡还会追加 `preset:…`。
    2026-12-01 用户走查：`white-space:nowrap + overflow-x:auto` 在详情双栏里仍把卡片顶出边界
    （mk-facts 的 strong 是 grid 子项，min-width:auto 不会让内部滚动条生效）。

@@ -905,7 +905,7 @@ onBeforeUnmount(() => {
 .nc__task-bar--ok { background: var(--green); }
 .nc__task-bar--err { background: var(--red); }
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
-.nc__task-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nc__task-row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .nc__task-row strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .nc__task-label {
   flex: none;
@@ -984,7 +984,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 4px 6px 0;
 }
 .nc__all-logs {
@@ -1004,7 +1004,7 @@ onBeforeUnmount(() => {
 .nc__empty {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 34px 16px;
   color: var(--faint);
   font-size: calc(13px * var(--mk-fs-scale));
@@ -1013,7 +1013,7 @@ onBeforeUnmount(() => {
 .nc__empty p { margin: 0; font-weight: 700; color: var(--muted); }
 .nc__empty-icon { font-size: calc(22px * var(--mk-fs-scale)); }
 /* 空态次级出口：纯文字链，热区用 padding 撑到触控带 */
-.nc__empty-links { display: flex; gap: 16px; margin-top: 2px; }
+.nc__empty-links { display: flex; gap: var(--wf-space-4); margin-top: 2px; }
 .nc__empty-links a {
   display: inline-flex; align-items: center; min-height: 36px;
   padding: 0 2px;
@@ -1029,7 +1029,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 14px;
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);

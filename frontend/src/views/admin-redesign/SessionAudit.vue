@@ -426,7 +426,7 @@ watch(() => route.query.session, (val) => {
 
 <style scoped>
 .sa-query { margin-bottom: 12px; }
-.sa-query__row { display: flex; gap: 8px; align-items: center; }
+.sa-query__row { display: flex; gap: var(--wf-space-2); align-items: center; }
 .sa-query__input { flex: 1; min-width: 0; }
 .sa-query__sid { display: inline-block; margin-top: 4px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
@@ -438,7 +438,7 @@ watch(() => route.query.session, (val) => {
 
 .sa-integrity { margin-bottom: 10px; }
 
-.sa-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.sa-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--wf-space-2); margin-bottom: 12px; }
 .sa-score { padding: 8px 10px; border-left: 1px solid var(--mk-line); display: flex; flex-direction: column; gap: 2px; }
 .sa-score:first-child { border-left: 0; }
 .sa-score__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }

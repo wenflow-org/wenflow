@@ -4326,7 +4326,7 @@ onBeforeUnmount(() => {
 
 /* ---------- 头部 ---------- */
 .learn__head {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--wf-space-3);
   padding: 12px 24px;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   border-bottom: 1px solid var(--line);
@@ -4386,7 +4386,7 @@ onBeforeUnmount(() => {
 .learn__kpbtn b { font-weight: 800; font-variant-numeric: tabular-nums; }
 /* 假设推演态：确定性状态回执，不抢主按钮权重；小屏只留「假设版」 */
 .learn__hypo {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
@@ -4451,7 +4451,7 @@ onBeforeUnmount(() => {
     display: grid;
     grid-template-columns: 440px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    column-gap: 20px;
+    column-gap: var(--wf-space-5);
     align-items: stretch;
   }
   /* 宽屏板书已常驻在左栏：阶段条右侧的「板书」弹层入口是重复动作，
@@ -4483,7 +4483,7 @@ onBeforeUnmount(() => {
   .learn__body--with-board .boardrail {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--wf-space-2);
     /* 视觉顺序：板书在左、对话在右（DOM 仍保持对话在前，窄屏单列不受影响）。 */
     order: -1;
     position: sticky;
@@ -4507,7 +4507,7 @@ onBeforeUnmount(() => {
   .learn__body--with-board .msg__material,
   .learn__body--with-board .msg__material-toggle { display: none; }
 }
-.boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(12px * var(--mk-fs-scale)); }
+.boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); font-size: calc(12px * var(--mk-fs-scale)); }
 .boardrail__head-right { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
 .boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 顶栏「材料」开合（2026-12-05 走查）：与「放大」同为一行的小控件，靠 --on 表示展开态。
@@ -4567,7 +4567,7 @@ onBeforeUnmount(() => {
 .boardrail__body :deep(svg) { max-width: 100%; height: auto; display: block; }
 /* 材料容器也是左栏的 flex 子项（2026-12-05 课堂走查）：要能收缩，否则内容一长就顶住
    板书区，把板面挤成一条缝；min-height: 0 是 flex 里允许子项缩到内容以下的前提。 */
-.boardrail__material { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); min-height: 0; flex: 0 1 auto; }
+.boardrail__material { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); min-height: 0; flex: 0 1 auto; }
 /* 有板书时材料退成左栏里的裸滚动区（2026-12-05 走查）：一块板已经是张卡，
    材料再套一层描边就成了「卡里的卡」，还把可用高度吃掉两圈内衬。 */
 .boardrail__material--compact {
@@ -4605,7 +4605,7 @@ onBeforeUnmount(() => {
   max-height: min(72dvh, 620px);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 14px 16px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -4628,7 +4628,7 @@ onBeforeUnmount(() => {
   transition: opacity .16s ease, transform .16s ease, visibility 0s;
 }
 .kp__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   /* font 简写必须写在 font-size 之前：它会把字体重置为继承值，写在后面就把字号一起
      打回 16px。这个顺序错误让「本节知识点」按 16px 渲染，需要 80px 而卡头只给 67px，
      折成两行把卡头从 20px 撑到 48px（2026-09-26 用户侧对齐走查）。 */
@@ -4640,7 +4640,7 @@ onBeforeUnmount(() => {
 /* 头部信息组（2026-09-26 用户「0/2已掌握进行中1 太丑，数据平摊着」）：
    左 = 掌握度小圆环 + 标题，右 = 语义色胶囊（掌握绿 / 进行中蓝，全空灰显），
    数据不再是裸文字平铺。 */
-.kp__head-main { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.kp__head-main { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .kp__head-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 /* 读数纯文字（2026-11-06 走查）：胶囊底 + ▾ 在「本体按钮已写 0/2」的前提下是第三遍复读 */
 .kp__chip {
@@ -4660,7 +4660,7 @@ onBeforeUnmount(() => {
     background: var(--wf-overlay);
   }
 }
-.kp__body { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.kp__body { display: flex; flex-direction: column; gap: var(--wf-space-3); min-height: 0; }
 .kp__anchor {
   display: flex;
   flex-direction: column;
@@ -4672,7 +4672,7 @@ onBeforeUnmount(() => {
 }
 .kp__anchor-label { font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); letter-spacing: .02em; }
 .kp__anchor-q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.45; color: var(--ink); }
-.kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
+.kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: var(--wf-space-1); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
 .kp__bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
 .kp__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 /* 视图切换（列表/图谱）：轻量分段控件，走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复） */
@@ -4689,7 +4689,7 @@ onBeforeUnmount(() => {
 /* 通向「知识图谱」聚合页的桥：学习页这里只画当前路径，想看全部路径要去聚合页 */
 .kp__more { margin-left: 6px; color: var(--mk-blue-text); text-decoration: none; white-space: nowrap; }
 .kp__more:hover { text-decoration: underline; }
-.kp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.kp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-1); }
 /* 图谱视图的紧凑前置关系列表（2026-12-05 走查）：面板只有 ~280px 宽，
    自由力导图在这个宽度里必然压字、词中折行、还把底部读数挤出可视区。
    一行一条「A → B（关系）」，本节相关的行加底色。 */
@@ -4792,7 +4792,7 @@ onBeforeUnmount(() => {
 .tutor__scroll--intro .replies { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
 .tutor__scroll--intro .msg--ai .msg__content { width: 100%; }
 .tutor__scroll--intro .msg--ai .msg__bubble { width: 100%; max-width: none; }
-.msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .msg__material-collapse { border: 0; background: transparent; color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer; padding: 0; }
 .msg__material-collapse:hover { color: var(--blue-deep); }
 .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-pill); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }
@@ -4802,7 +4802,7 @@ onBeforeUnmount(() => {
 .tutor__offline {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 10px 14px 0;
   padding: 8px 14px;
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, transparent);
@@ -4820,7 +4820,7 @@ onBeforeUnmount(() => {
 .tutor__resume {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 10px 14px 0;
   padding: 8px 10px 8px 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
@@ -4891,7 +4891,7 @@ onBeforeUnmount(() => {
 .oscene--review { border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
 /* 学员已开始互动/进入小测：开场卡折叠为一行摘要，不再挤压对话流 */
 .oscene--compact {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   min-height: 40px;
   padding: 6px 12px;
   margin: 8px 14px 0;
@@ -4968,7 +4968,7 @@ onBeforeUnmount(() => {
 .resume-line__restart:active:not(:disabled) { transform: scale(0.98); }
 .resume-line__restart:disabled { opacity: 0.6; cursor: default; }
 .oscene__head {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-2);
   min-width: 0;
 }
 .oscene__tag {
@@ -5112,7 +5112,7 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
   box-shadow: var(--mk-focus-ring);
 }
-.msg__edit-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.msg__edit-actions { display: flex; gap: var(--wf-space-2); justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 /* 追加语义说明（2026-11-21）：让「修正后重发」不再被读成改写历史 */
 .msg__edit-hint { margin-right: auto; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .msg__edit-save, .msg__edit-cancel {
@@ -5156,10 +5156,10 @@ onBeforeUnmount(() => {
 /* 气泡与紧随其后的「发现卡点」chip 之间 8px（2026-12-05 课堂走查）：chip 是对这一轮的注解，
    不是下一轮，所以要贴得比轮次间距更近——原来 5px 偏挤，chip 像被粘在气泡上，
    看不出它属于哪一轮。 */
-.msg--ai .msg__content { display: grid; gap: 8px; min-width: 0; }
+.msg--ai .msg__content { display: grid; gap: var(--wf-space-2); min-width: 0; }
 /* 教学配图（owner 口径 2026-09-23：图片是一种特殊的文字）——内联在老师回复里的图；
    图只是辅助：文本仍自洽，不看图也能继续。 */
-.msg__visuals { display: grid; gap: 8px; }
+.msg__visuals { display: grid; gap: var(--wf-space-2); }
 /* 教师补充材料卡片（批次 E）：轻量、可点、不抢正文视觉 */
 .msg__supplement {
   display: grid; gap: 2px; width: 100%; margin-top: 8px; padding: 8px 10px;
@@ -5180,7 +5180,7 @@ onBeforeUnmount(() => {
 /* 补充材料弹层 */
 .supmodal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--wf-overlay); animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out); }
 .supmodal__card { width: min(640px, 100%); max-height: calc(80vh / var(--vp-zoom, 1)); display: flex; flex-direction: column; background: var(--surface); border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */ box-shadow: var(--wf-shadow-modal); animation: v2-modal-in var(--mk-dur) var(--mk-ease-out); }
-.supmodal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.supmodal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .supmodal__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
 .supmodal__close { border: 0; border-radius: var(--mk-radius-sm); background: transparent; font-size: calc(14px * var(--mk-fs-scale)); cursor: pointer; color: var(--muted); transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out); }
 .supmodal__body { padding: 12px 16px 16px; overflow-y: auto; }
@@ -5188,7 +5188,7 @@ onBeforeUnmount(() => {
 /* 补充资料弹窗已全部令牌化（--surface/--line/--muted/--ink），投影走 --wf-shadow-modal 自动翻转，
    原暗色逐条覆写块退役；仅保留关闭钮 hover 的暗色轻底 */
 [data-theme='dark'] .supmodal__close:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.msg__visual { margin: 0; display: grid; gap: 4px; }
+.msg__visual { margin: 0; display: grid; gap: var(--wf-space-1); }
 .msg__visual-btn {
   display: block; width: 100%; padding: 0; border: 0; background: none;
   cursor: zoom-in; border-radius: var(--mk-radius-md);
@@ -5440,7 +5440,7 @@ onBeforeUnmount(() => {
 }
 .peerdock__bubble :deep(p) { margin: 0 0 6px; }
 .peerdock__bubble :deep(p:last-child) { margin-bottom: 0; }
-.peerdock__bubble--typing { display: inline-flex; gap: 4px; align-items: center; }
+.peerdock__bubble--typing { display: inline-flex; gap: var(--wf-space-1); align-items: center; }
 .peerdock__bubble--typing i {
   width: 6px; height: 6px; border-radius: 50%; background: var(--faint);
   animation: learn-typing 1.2s ease-in-out infinite;
@@ -5575,12 +5575,12 @@ onBeforeUnmount(() => {
   /* 移动端伴学面板收密度（2026-11-20 用户反馈「UI 太大」）：
      页头和气泡不再按桌面/平板尺寸铺满，头像缩一档、标题与状态并成一行；
      角色标签由悬浮球和标题「问流伴学」承担，窄屏不再重复。 */
-  .peerdock__head { padding: 8px 12px; gap: 8px; }
+  .peerdock__head { padding: 8px 12px; gap: var(--wf-space-2); }
   .peerdock__avatar { width: 28px; height: 28px; }
   .peerdock__title { display: flex; align-items: center; gap: 6px; }
   .peerdock__name strong { font-size: calc(13px * var(--mk-fs-scale)); }
   .peerdock__status { flex: 1 1 auto; min-width: 0; }
-  .peerdock__scroll { padding: 10px 10px 8px; gap: 8px; }
+  .peerdock__scroll { padding: 10px 10px 8px; gap: var(--wf-space-2); }
   .peerdock__bubble { padding: 7px 10px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; }
   .peerdock__follow { padding: 3px 8px; }
   .peerdock__input { padding: 6px 8px; }
@@ -5610,7 +5610,7 @@ onBeforeUnmount(() => {
      2026-12-05 视觉复核：这条与 ≤900 档的 `.tutor__scroll { padding: 14px … }` 同权重、
      且被后者（文件位置更靠后）整条覆盖，78px 预留实际从没生效——最后一条消息的
      「复制」键一直压在伴学球下面。两处都按 78px 收口。 */
-  .tutor__scroll { padding-bottom: 78px; gap: 12px; }
+  .tutor__scroll { padding-bottom: 78px; gap: var(--wf-space-3); }
   /* 触屏操作条常显，40px 点击盒在消息流里会撑出一段空白（2026-11-20 用户反馈「消息间隔太大」）：
      点击盒尺寸不动，用上下负边距把占位收回到 ~28px，图标仍落在气泡下沿外侧。
      选择器带 .tutor 前缀，压过后面基础档的 margin-top: 0。 */
@@ -5690,7 +5690,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 96%, transparent);
 }
-.kp-actions__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 9px; }
+.kp-actions__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); padding: 0 2px 9px; }
 .kp-actions__kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.04em; color: var(--blue-deep); }
 .kp-actions__row--stack { display: grid; grid-template-columns: 1fr; gap: 7px; }
 .kp-act {
@@ -5837,7 +5837,7 @@ onBeforeUnmount(() => {
 .composer__yield-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer__yield-cta { flex: none; font-weight: 700; color: var(--blue); }
 .composer__box {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   width: 100%;
   max-width: 760px;
   min-height: 54px;
@@ -5900,7 +5900,7 @@ onBeforeUnmount(() => {
 .composer__send--stop:active:not(:disabled) { transform: scale(0.98); }
 .composer__hint {
   display: flex; align-items: center; justify-content: center;
-  gap: 12px; flex-wrap: wrap;
+  gap: var(--wf-space-3); flex-wrap: wrap;
   width: min(100%, 760px);
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint);
 }
@@ -5992,10 +5992,10 @@ onBeforeUnmount(() => {
 .finish__card p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; }
 .finish__stats { display: flex; gap: 18px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .finish__stats b { color: var(--ink); font-size: calc(15px * var(--mk-fs-scale)); margin-right: 3px; font-variant-numeric: tabular-nums; }
-.finish__actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.finish__actions { display: flex; gap: var(--wf-space-3); flex-wrap: wrap; justify-content: center; }
 /* 结算成功后自动进入反馈：倒计时常驻可见，且给「留在此页」这个明确出口 */
 .finish__auto {
-  margin: 0; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 0; display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
   justify-content: center; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -6128,7 +6128,7 @@ onBeforeUnmount(() => {
 .ready {
   margin: 8px 14px 0;
   padding: 9px 12px;
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: var(--wf-space-3);
   border: 1px solid color-mix(in srgb, var(--green) 32%, var(--line));
   border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--green) 7%, var(--surface));
@@ -6196,7 +6196,7 @@ onBeforeUnmount(() => {
   .learn__head {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto;
-    gap: 0 8px;
+    gap: 0 var(--wf-space-2);
     padding: 8px 10px;
   }
   /* 窄屏不画竖线（2026-11-06）：一行里已有「返回钮 36 + 标题 + 三颗控件」，
@@ -6246,7 +6246,7 @@ onBeforeUnmount(() => {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
-    gap: 0 8px;
+    gap: 0 var(--wf-space-2);
   }
   .learn__back { order: 0; }
   .learn__title {
@@ -6259,7 +6259,7 @@ onBeforeUnmount(() => {
     flex: 0 0 auto;
     flex-wrap: nowrap;
     margin-left: 0;
-    gap: 4px;
+    gap: var(--wf-space-1);
     justify-content: flex-end;
   }
   /* 三颗动作与标题同排（2026-11-20 二次走查）：窄屏放不下完整标签，
@@ -6332,20 +6332,20 @@ onBeforeUnmount(() => {
   color: var(--faint);
 }
 .learn__menu-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-4);
   padding: 6px 12px; border-radius: var(--mk-radius-md);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 500; line-height: 1.4; color: var(--ink);
   cursor: pointer; white-space: nowrap;
   text-align: left;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.learn__menu-lead { display: inline-flex; align-items: center; gap: 8px; }
+.learn__menu-lead { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
 .learn__menu-icon { flex: none; color: var(--faint); transition: color 0.15s ease; }
 .learn__menu-meta { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 400; color: var(--faint); }
 /* 标准 Toggle（2026-12-05 课堂走查）：原来是「已开启」蓝底胶囊，读起来像只读状态标。
    现在形状本身承担状态：滑块靠右 = 开。轨道 34×18、滑块 14 圆，落在控件档半径内。
    状态文字仍保留在左侧（右侧紧跟开关），色块退成中性，避免又被读成强调标签。 */
-.learn__menu-switch-wrap { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.learn__menu-switch-wrap { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex: 0 0 auto; }
 .learn__menu-switch-state { font-size: var(--mk-fs-micro); font-weight: 500; color: var(--faint); }
 .learn__menu-switch {
   position: relative;
@@ -6615,7 +6615,7 @@ onBeforeUnmount(() => {
 }
 .msg__bubble--html :deep(.codeblock pre) { margin: 0; border-radius: 0; border: 0; }
 .msg__bubble--html :deep(.codeblock__head) {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   padding: 4px 6px 4px 11px;
   background: var(--code-head);
   /* font 简写：与原型 .wf-code__head 同款 600/12px 头条字（含语言名与复制键；11px 已收口到 12 下限） */
@@ -6691,7 +6691,7 @@ onBeforeUnmount(() => {
 
 /* ---------- 快捷回复（原型 .wf-replies：裸按钮列表，无白面板、无面板头） ---------- */
 .replies {
-  display: flex; flex-direction: column; gap: 8px;
+  display: flex; flex-direction: column; gap: var(--wf-space-2);
   margin: 8px 14px 0;
   padding: 0;
   border: 0;
@@ -6700,7 +6700,7 @@ onBeforeUnmount(() => {
 }
 /* 开场行动线（2026-11-26）：question 与快选紧贴开场气泡，跟着消息流走；
    不再挂在输入框上方（那里看起来像格式说明，且和开场白隔了半屏）。 */
-.opening-line { display: grid; gap: 8px; margin-top: -6px; }
+.opening-line { display: grid; gap: var(--wf-space-2); margin-top: -6px; }
 .opening-line__question {
   margin: 0;
   padding: 2px 0 2px 10px;
@@ -6708,12 +6708,12 @@ onBeforeUnmount(() => {
   color: var(--muted);
   border-left: 2px solid color-mix(in srgb, var(--blue) 30%, transparent);
 }
-.opening-line__row { display: flex; flex-wrap: wrap; gap: 8px; }
+.opening-line__row { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 /* 暗色：底/字已令牌化自动翻转，原字面量覆写退役 */
 /* 快捷选项回归横向紧凑排（2026-11-06 走查）：此前是 width:100% 的竖排长条——
    3 个 8 字选项各占一条近 1000px 的整行，右侧 85% 全是空，光这一块就吃掉 ~160px 高度。
    现在与「目标规划」页同一套写法：flex-wrap 的短签，一行排得下就一行。 */
-.replies__row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.replies__row { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--wf-space-2); }
 .reply {
   display: inline-flex; align-items: center;
   width: fit-content; max-width: 100%;
@@ -6768,7 +6768,7 @@ onBeforeUnmount(() => {
   display: grid; place-items: center;
   border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
 }
-.stage-card__skeleton { display: grid; gap: 8px; width: 100%; margin-top: 6px; }
+.stage-card__skeleton { display: grid; gap: var(--wf-space-2); width: 100%; margin-top: 6px; }
 .stage-card__skeleton i {
   height: 12px; border-radius: var(--mk-radius-sm);
   /* mk token 双主题自动跟随（旧字面量 #edf1f8/#f7faff 在深色下是一块刺眼的亮条） */
@@ -6874,7 +6874,7 @@ onBeforeUnmount(() => {
    （2026-10-08 起连进度卡也去掉，正文唯一内容就是对话）。 */
 @media (max-width: 900px) {
   /* 知识点浮窗绝对定位，不占用头部/消息区布局高度；对话卡无需预留单独头部带。 */
-  .composer { gap: 4px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .composer { gap: var(--wf-space-1); padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); }
   /* 窄屏头部不再藏状态字（2026-11-06 走查）：「学习中」常驻绿字已整条撤除，
      顶栏只剩异常态（开课失败 / 锁课）才渲染它——那种话是用户必须看到的，
      再塞进 ⋯ 菜单等于把报错藏起来。2026-10-08 那条「收进菜单」的规则随之退役。 */
@@ -7007,7 +7007,7 @@ onBeforeUnmount(() => {
 .lessonbar__step {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 3px 6px;
   border-radius: var(--mk-radius-pill);
   color: var(--faint);
@@ -7047,7 +7047,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-height: 28px;
   padding: 3px 10px;
   border: 1px solid var(--line);
@@ -7107,7 +7107,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 10px 12px 10px 16px;
   border-bottom: 1px solid var(--line);
 }
@@ -7174,7 +7174,7 @@ onBeforeUnmount(() => {
 .board-inline-card {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   margin-top: 8px;
   padding: 9px 12px;
@@ -7276,7 +7276,7 @@ onBeforeUnmount(() => {
 .gaps-drawer__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-top: 8px;
 }
 .gaps-drawer__btn {
@@ -7334,7 +7334,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .mistakes-drawer__item {
   padding: 8px 10px;
@@ -7389,7 +7389,7 @@ onBeforeUnmount(() => {
   .learn__body { padding-top: 6px; }
   .tutor .oscene { margin-top: 4px; padding-top: 8px; padding-bottom: 8px; }
   .tutor__scroll { padding-top: 10px; padding-bottom: 10px; }
-  .composer { gap: 4px; padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .composer { gap: var(--wf-space-1); padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
   .composer__box { min-height: 48px; }
 }
 </style>

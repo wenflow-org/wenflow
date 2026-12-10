@@ -1562,16 +1562,16 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-page { padding-bottom: var(--mk-page-pad-b-fill); }
 .ov-onboard__head-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ov-onboard__dismiss { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ov-onboard__body { padding: 14px; display: grid; gap: 12px; }
+.ov-onboard__body { padding: 14px; display: grid; gap: var(--wf-space-3); }
 /* .ov-onboard__sub 已随引导卡副句删除（2026-12-09 文案降噪） */
 .ov-onboard__steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .ov-onboard__step {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-content: start;
   padding: 12px;
   border: 1px solid var(--mk-line);
@@ -1579,7 +1579,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .ov-onboard__step--done {
   border-color: color-mix(in srgb, var(--mk-green) 35%, var(--mk-line));
 }
-.ov-onboard__step-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-onboard__step-top { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .ov-onboard__step-title { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
 .ov-onboard__step-desc { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 .ov-onboard__step-acts { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
@@ -1617,7 +1617,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .ov-active-line__num {
   font-size: var(--mk-fs-metric);
@@ -1658,7 +1658,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .loop__step {
   position: relative;
   overflow: hidden;
-  flex: 1 1 0; min-width: 138px; display: grid; gap: 4px;
+  flex: 1 1 0; min-width: 138px; display: grid; gap: var(--wf-space-1);
   padding: 7px 12px; border: 1px solid var(--mk-line);
   /* 白底细线框定界；正常阶段不再用绿色左条，异常阶段才由 --alert 单独亮琥珀细条。 */
   /* P2：五环可点穿（携 intent 深链跳目标页），交互 affordance 与 .card--kpi 同语言 */
@@ -1784,7 +1784,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    本卡内容天然比另两卡矮（它们各是 5 行清单），三卡等高下会漏出半张卡的空底——
    卡体转 flex 列，读数条 flex:1 吃满剩余高度（另两卡同款的「差值给内容消化」做法）。 */
 .mk-card.ov-card--vl { display: flex; flex-direction: column; }
-.ov-card--vl .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.ov-card--vl .ov-card__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--wf-space-3); }
 /* 容器规则同样带 `.mk-card.ov-card--vl` 前缀：MkStatStrip 的 `.mk-stat-strip--grid`
    与本类同特异性（0,1,0），谁后注入谁生效；提权后列数/行高/零间隙不受组件文件顺序影响。 */
 .mk-card.ov-card--vl .ov-vl__strip {
@@ -1826,7 +1826,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 }
 /* 卡底一行状态：加载中/失败/当日读数三态同占位，不因状态不同让卡高抖动 */
 .ov-vl__state {
-  margin: 0; display: flex; gap: 8px; align-items: baseline;
+  margin: 0; display: flex; gap: var(--wf-space-2); align-items: baseline;
   font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
 .ov-vl__state--bad { color: var(--mk-red); }
@@ -1909,14 +1909,14 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0 12px;
+  gap: 0 var(--wf-space-3);
   border-left: 3px solid transparent;
   padding-left: 10px;
 }
 .rankrow--todo--bad { border-left-color: var(--mk-red); }
 .rankrow--todo--warn { border-left-color: var(--mk-amber); }
 .rankrow--todo--muted { border-left-color: var(--mk-line); }
-.todo-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.todo-main { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .todo-text {
   min-width: 0;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);

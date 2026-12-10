@@ -119,7 +119,7 @@ function openRunningSession(s: Sample) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  row-gap: 4px;
+  row-gap: var(--wf-space-1);
   min-width: 0;
 }
 /* 阶段分布条：吃条内剩余宽度（band+图例两行由 MkDistBand 自带栅格承载） */

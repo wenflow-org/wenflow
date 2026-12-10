@@ -181,13 +181,13 @@ onMounted(() => { void loadRegistrationStatus() })
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24px;
+  gap: var(--wf-space-6);
   padding: 12px 0;
 }
 .rs-row + .rs-row { border-top: 1px solid var(--mk-line); }
-.rs-row__text { display: grid; gap: 4px; min-width: 0; }
+.rs-row__text { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .rs-row__text b { font-size: var(--mk-fs-body); color: var(--mk-ink); }
-.rs-quota { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
+.rs-quota { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-top: 4px; }
 .rs-quota .mk-field__input { width: 88px; }
 .rs-quota em { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .rs-quota__off { font-size: var(--mk-fs-micro); color: var(--mk-muted); }

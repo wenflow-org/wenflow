@@ -1211,7 +1211,7 @@ async function recompute() {
 
 <style scoped>
 /* 面板容器：住学习者详情页签里，不自带滚动（页面级滚动） */
-.mr-panels { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.mr-panels { display: grid; gap: var(--wf-space-3); align-content: start; min-width: 0; }
 /* 窄屏（2026-10-19 修复 390 被外壳裁掉）：本组件是详情页签 grid 的直接子项，
    默认 min-width:auto 会被三张审计表的 min-content 撑到 551px，外层 overflow:hidden
    直接把右半截裁掉。逐层给 0，让宽度回到页签列，横向溢出由 .mk-table-scroll 自己滚。 */
@@ -1250,7 +1250,7 @@ td.mr__sub { display: table-cell; }
 .mr__warn { margin: 8px 16px 14px; padding: 8px 10px; border-radius: var(--mk-radius-xl); border: 1px solid color-mix(in srgb, var(--mk-amber) 30%, transparent); background: color-mix(in srgb, var(--mk-amber) 6%, transparent); font-size: var(--mk-fs-micro); }
 .mr__chip { display: inline-block; margin-left: 8px; }
 /* 明细容器：嵌入态不做内部滚动（列表态的 flex:1 + overflow-y:auto 随独立页退役） */
-.mr__detail { display: grid; gap: 12px; align-content: start; }
+.mr__detail { display: grid; gap: var(--wf-space-3); align-content: start; }
 .mr__detail--embed { flex: 0 0 auto; overflow: visible; }
 /* 温故计划指标条：5 格等宽（MkStatStrip grid 档），格内 12×16 内衬由原语给。
    2026-12-09 排版修复：
@@ -1296,7 +1296,7 @@ td.mr__sub { display: table-cell; }
 
 /* 审计处理队列（批E）：复用概览带队列格语言 */
 /* auto-fit：窄屏不挤成 5 等份，宽屏不浪费（原固定 repeat(5) 在窄屏下每格 <100px） */
-.mr-audit-queue { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; padding: 10px 16px 4px; }
+.mr-audit-queue { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--wf-space-2); padding: 10px 16px 4px; }
 .mr-audit-queue__item { display: grid; gap: 1px; padding: 8px 11px; border-left: 1px solid var(--mk-line); }
 .mr-audit-queue__item:first-child { border-left: 0; }
 .mr-audit-queue__item--hot { background: color-mix(in srgb, var(--mk-amber) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-amber) 32%, transparent); }
@@ -1311,7 +1311,7 @@ td.mr__sub { display: table-cell; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--wf-space-1) var(--wf-space-3);
   margin: 10px 16px 14px;
   padding: 8px 10px 8px 12px;
   border: 1px solid var(--mk-line);
@@ -1322,7 +1322,7 @@ td.mr__sub { display: table-cell; }
 .mr-bulk__status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .mr-bulk__count { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .mr-bulk__parts { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.mr-bulk__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.mr-bulk__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wf-space-2); }
 .mr-bulk__warn { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
 .mr-bulk__warn::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 @media (max-width: 900px) {

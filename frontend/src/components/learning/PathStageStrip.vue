@@ -84,7 +84,7 @@ watch(
 .path-strip__list {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--wf-space-2);
   list-style: none;
   margin: 0;
   padding: 2px 0 6px;
@@ -124,7 +124,7 @@ watch(
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 11px;
   border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line, rgba(15, 23, 42, 0.1));

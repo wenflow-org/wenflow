@@ -951,7 +951,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 /* 缩放控件（+ / - / ⟲）：画布右下角工具条内（2026-11-29） */
 .mk-ge__zoombar {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
 }
 .mk-ge__zoom-btn {
   width: 32px; height: 32px;
@@ -988,7 +988,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-bottom: var(--mk-space-2);
 }
 .mk-ge__side-title {

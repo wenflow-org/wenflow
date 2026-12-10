@@ -270,17 +270,17 @@ defineExpose({ open })
 
 <style scoped>
 /* 抽屉正文：故事卡与更多设置在一列里自上而下读 */
-.vl-launch :deep(.mk-drawer__body) { display: grid; gap: 16px; align-content: start; }
+.vl-launch :deep(.mk-drawer__body) { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* 必填标记走全局 .mk-field__req（原页内 .vl-req 蓝色是另一套「必填」语言） */
 .vl-launch-story { min-width: 0; }
 /* 故事标题是这条下拉的决策依据：弹层里允许折行读全，不做省略号截断 */
 .vl-launch-story :deep(.mk-listbox-opt) { white-space: normal; }
 .vl-launch-story :deep(.mk-listbox-opt__label) { overflow: visible; text-overflow: clip; }
 /* 平铺故事单选（≤5 个）：一张卡只回答「哪个故事、跑过几次、讲什么」。 */
-.vl-story-picker { display: grid; gap: 8px; }
+.vl-story-picker { display: grid; gap: var(--wf-space-2); }
 .vl-story-option {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   width: 100%;
   padding: 10px 12px;
   text-align: left;

@@ -999,7 +999,7 @@ const handleDeactivate = async () => {
 <style scoped>
 .user-settings-page {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   min-width: 0;
 }
 
@@ -1025,7 +1025,7 @@ const handleDeactivate = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 14px 18px;
   border: 1px solid var(--line, #e3e9f4);
   border-radius: var(--mk-radius-xl);
@@ -1037,7 +1037,7 @@ const handleDeactivate = async () => {
 .settings-status__left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-width: 0;
 }
 
@@ -1057,7 +1057,7 @@ const handleDeactivate = async () => {
 .settings-cols {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
 /* 关闭态只留一张说明卡，不再保留空着的右栏和帮助长文 */
@@ -1083,7 +1083,7 @@ const handleDeactivate = async () => {
   }
 
   .danger-form {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 }
 
@@ -1130,7 +1130,7 @@ const handleDeactivate = async () => {
 .pwd-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 .pwd-field--wide {
@@ -1162,7 +1162,7 @@ const handleDeactivate = async () => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 
 .danger-tag {
@@ -1192,7 +1192,7 @@ const handleDeactivate = async () => {
 .danger-form {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
 }
 
@@ -1202,7 +1202,7 @@ const handleDeactivate = async () => {
 
 .settings-side {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .help-list {
@@ -1242,16 +1242,16 @@ const handleDeactivate = async () => {
 
 .api-form {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   max-width: 640px;
 }
 
 /* 移动端表单密度：字段间距 16 → 12（同一张卡内 8~12px 是规范区间）。
    输入框/按钮的**尺寸不动**——见 uc.css 里 16px 字号与 ≥40px 高度的注释，那是 iOS/规范下限。 */
 @media (max-width: 1100px) {
-  .api-form { gap: 12px; }
+  .api-form { gap: var(--wf-space-3); }
   .api-form__grid { gap: 10px; }
-  .action-buttons { gap: 8px; margin-top: 4px; }
+  .action-buttons { gap: var(--wf-space-2); margin-top: 4px; }
   /* 移动端单列堆叠时，同宽卡片要共用一条内容轨道：状态条原来横向 18px、下面的
      .uc-card 是 14px，内容左缘落在 33/29 两条线上（2026-09-26 对齐走查）。
      只动横向，竖向内边距是它自己的节奏。 */
@@ -1261,7 +1261,7 @@ const handleDeactivate = async () => {
 .api-form__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 @media (max-width: 640px) {
@@ -1419,7 +1419,7 @@ const handleDeactivate = async () => {
 
 .mcp-item__actions {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-left: auto;
 }
 

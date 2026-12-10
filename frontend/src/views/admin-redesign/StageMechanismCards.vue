@@ -169,7 +169,7 @@ const countHint = computed(() => {
 /* 宽度交给页面容器（2026-12-05 收尾第 3 轮）：原先这里与 StageFieldTable 各挂一份
    max-width: 2000px + margin: auto，超宽屏下两块的收窄点不同，页面出现两条右缘基准线。
    全页宽度上限现在只在 Orchestrator 定义一次（--orch-max），组件内不自钉宽度。 */
-.smc { display: grid; gap: 8px; min-width: 0; }
+.smc { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .smc__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .smc__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .smc__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -209,7 +209,7 @@ const countHint = computed(() => {
 /* 三层不再各挂一条彩边（2026-12-05 第二轮走查）：蓝 / 青 / 紫三色描边与全站
    1px 中性细线不一致，三张卡放在一起像三块不同来源的插件。现在统一中性细框，
    层次只靠标题文字与序号表达——颜色在这页不承担信息量。 */
-.smc__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.smc__card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .smc__card-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 /* 问号：极轻的圆形描边，悬停才显形（Quiet UI 的惯例——不抢注意力，但一直都在）。
    字号用 micro 而非更小的字：14px 圆里 12px 的「?」仍居中可读，且守住 <12px 的基线。
@@ -244,7 +244,7 @@ const countHint = computed(() => {
 }
 .smc__card-count { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 
-.smc__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.smc__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-1); }
 .smc__item {
   display: grid;
   gap: 1px;

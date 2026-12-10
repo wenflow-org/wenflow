@@ -1382,14 +1382,14 @@ onUnmounted(() => {
   /* minmax(0,1fr)：与下方 transcript-list 同因——auto 轨道会被宽表格的 max-content
      撑破（P0 修复的双保险层，根因注释见 .evaluation-transcript-list） */
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--wf-space-5);
 }
 
 /* 宽屏（≥1500px）：报告已在 1360 封顶，只把块间距松一档
    （原 1080→1240 的加宽由上面的弹性档接管）。 */
 @media (min-width: 1500px) {
   .evaluation-shell {
-    gap: 24px;
+    gap: var(--wf-space-6);
   }
 }
 
@@ -1501,7 +1501,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 20px 28px;
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-xl);
@@ -1512,7 +1512,7 @@ onUnmounted(() => {
   display: flex;
   /* 5 颗键（导出图片 / 打印 / 继续练习 / 完成任务 / 返回）在 641–900 会换行，允许折行而不是横向溢出 */
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-shrink: 0;
 }
 /* ⋮ 子菜单容器/触发器由 ImmersiveMenu 提供（≤640 才显示，见下方媒体块）；
@@ -1571,7 +1571,7 @@ onUnmounted(() => {
   background: var(--surface);
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   font-size: calc(15px * var(--mk-fs-scale));
   color: var(--muted);
 }
@@ -1596,7 +1596,7 @@ onUnmounted(() => {
 }
 .settle-block strong { display: block; font-size: calc(14px * var(--mk-fs-scale)); color: var(--ink); }
 .settle-block p { margin: 4px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; color: var(--muted); }
-.settle-block__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.settle-block__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 
 .spin {
   animation: spin 1s linear infinite;
@@ -1607,9 +1607,9 @@ onUnmounted(() => {
 /* 加载骨架：仿报告版式（头部 + 指标卡 + 内容卡），避免加载期白板 */
 .evaluation-loading__inner { width: 100%; display: grid; gap: 14px; justify-items: stretch; }
 .evaluation-loading__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.evaluation-loading__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.evaluation-loading__card { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--mk-radius-lg); background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
-.evaluation-loading__text { display: inline-flex; align-items: center; gap: 8px; justify-content: center; margin: 4px 0 0; }
+.evaluation-loading__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--wf-space-3); }
+.evaluation-loading__card { display: grid; gap: var(--wf-space-2); padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--mk-radius-lg); background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
+.evaluation-loading__text { display: inline-flex; align-items: center; gap: var(--wf-space-2); justify-content: center; margin: 4px 0 0; }
 /* 加载 spinner（替代 el-icon Loading，统一 v2 风格） */
 .evaluation-spinner {
   width: 14px; height: 14px;
@@ -1684,7 +1684,7 @@ onUnmounted(() => {
      「主题」改为独占整行（组件里的 .summary-item--topic），余下三个读数三等分。 */
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 16px 20px;
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
   border-radius: var(--mk-radius-lg);
@@ -1733,7 +1733,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.metrics-grid) {
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 .evaluation-shell :deep(.metrics-grid--three) {
@@ -1845,7 +1845,7 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .evaluation-transcript-card__kicker {
@@ -1909,7 +1909,7 @@ onUnmounted(() => {
 .evaluation-transcript-stage {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 8px 0 -2px 42px;
   font-size: var(--mk-fs-micro);
   color: var(--muted);
@@ -2105,7 +2105,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-width: 0; /* article 单轨 grid：子项 min-width:auto 会让表格 max-content 顶破轨道（走查 2026-11-05） */
 }
 
@@ -2170,7 +2170,7 @@ onUnmounted(() => {
 .evaluation-transcript-checkpoint__opt {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: var(--mk-radius-md);
@@ -2447,7 +2447,7 @@ onUnmounted(() => {
      光看数字就要滑近两个手机屏。说明已收进卡片右上角 ⓘ，框内不再留常驻长句。 */
   .evaluation-shell :deep(.metrics-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-shell :deep(.metrics-grid--three) {
@@ -2463,7 +2463,7 @@ onUnmounted(() => {
     margin-top: 2px;
     font-size: calc(18px * var(--mk-fs-scale));
     line-height: 1.15;
-    gap: 4px;
+    gap: var(--wf-space-1);
   }
 
   .evaluation-shell :deep(.metric-label) {
@@ -2475,7 +2475,7 @@ onUnmounted(() => {
   }
 
   .evaluation-shell :deep(.knowledge-list) {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-shell :deep(.knowledge-item) {
@@ -2503,7 +2503,7 @@ onUnmounted(() => {
   .evaluation-shell :deep(.advisory-options) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--wf-space-2);
     margin-top: 8px;
   }
 
@@ -2523,13 +2523,13 @@ onUnmounted(() => {
   }
 
   .evaluation-shell :deep(.completion-actions) {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   /* ---- 当堂对话：长文正文 14px/1.8 是这一块的主要开销，行高压到 1.65 ---- */
   .evaluation-transcript-card {
     padding: 14px 12px;
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   .evaluation-transcript-card__kicker {
@@ -2547,7 +2547,7 @@ onUnmounted(() => {
   .evaluation-transcript-item {
     max-width: 100%;
     padding: 0;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-transcript-item__main {
@@ -2567,7 +2567,7 @@ onUnmounted(() => {
     flex-direction: row;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-transcript-item__meta strong {
@@ -2751,7 +2751,7 @@ onUnmounted(() => {
 .evaluation-review-plan__list li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   font-size: 13px;
   color: var(--ink);
 }

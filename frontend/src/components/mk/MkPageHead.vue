@@ -31,7 +31,7 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
      换页时页名上下跳。改为顶部对齐后页名在所有页面同一 y，动作区也贴在页名基线上方。 */
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding: 2px 2px 0;
 }
@@ -62,7 +62,7 @@ defineProps<{ title: string; sub?: string; hint?: string }>();
 .mk-pagehead__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 /* ===== 页头动作区等高（2026-12-05 用户「右上角的头部，都统一了吧」）=====

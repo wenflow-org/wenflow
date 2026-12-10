@@ -34,7 +34,7 @@ watch(online, (val, old) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-height: 34px;
   padding: 6px 16px;
   background: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-surface));

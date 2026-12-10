@@ -108,7 +108,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
      此前只有宽度相同、没有内衬，个人中心四页的卡比其余页面宽 28px/侧。 */
   padding: 22px 28px 40px;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: start;
 }
 
@@ -123,7 +123,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 16px;
+  gap: var(--wf-space-4);
   flex-wrap: wrap;
 }
 .uc__segrow:has(.uc__seg-right) { justify-content: space-between; }
@@ -171,7 +171,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px 16px;
+  gap: var(--wf-space-3) var(--wf-space-4);
   flex-wrap: wrap;
 }
 .uc__deeptitle-main {
@@ -208,7 +208,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
 
 .uc__body {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   min-width: 0;
 }
 
@@ -259,13 +259,13 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
     /* 底部留白 84→12：v2.css 的 .v2-page 已在根部预留 tabbar 高 + safe-area，
        这里再垫 84px 会叠出 ~156px 空白（2026-09-25 移动端框架审查） */
     padding: 14px 14px 12px;
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   .uc__head-actions {
     width: 100%;
     justify-content: stretch;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   /* 页头动作（调用日志的「导出 JSON / 导出 CSV / 复制排查信息」）：390 下原本

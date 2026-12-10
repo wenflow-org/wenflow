@@ -1536,7 +1536,7 @@ function goExport() {
 .al-drawer__meta dt { color: var(--mk-faint); }
 .al-drawer__meta dd { margin: 0; color: var(--mk-ink); overflow-wrap: anywhere; }
 .al-drawer__section { display: grid; gap: 5px; }
-.al-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.al-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .al-drawer__label { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-faint); }
 .al-drawer__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 

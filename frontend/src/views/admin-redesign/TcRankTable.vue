@@ -328,7 +328,7 @@ function rowTitle(r: RankRow): string {
 .tc-c--share {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: center;  gap: 8px;
+  align-items: center;  gap: var(--wf-space-2);
   /* 与左侧金额列的分隔 = 列间距 10 + 14 = 24px（2026-10-14 用户实测：金额文字右缘
      与占比条左缘只隔 10px，读成「贴在一起」） */
   padding-left: 14px;

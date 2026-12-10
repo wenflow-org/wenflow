@@ -341,7 +341,7 @@ useMaskClose(maskRef, () => emit('close'))
    课堂记录是逐行对话，取「宽于常规」的 xl 档（880 / 4K 抬到 1040）即可。 */
 .ld-sess-drawer .mk-drawer__title { overflow-wrap: anywhere; }
 /* 课堂 ID 行：等宽小字 + 复制入口，安静地贴在状态/开始时间下面一行 */
-.ld-sess-drawer__id { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
+.ld-sess-drawer__id { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; margin-top: 2px; }
 .ld-sess-drawer__id code {
   min-width: 0;
   overflow: hidden;
@@ -352,7 +352,7 @@ useMaskClose(maskRef, () => emit('close'))
   color: var(--mk-faint);
 }
 .ld-sess-drawer__copy { flex: none; font-size: var(--mk-fs-micro); }
-.ld-sess-drawer__actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.ld-sess-drawer__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex: none; }
 .ld-sess-drawer__body { display: grid; gap: 18px; align-content: start; }
 /* 中断课堂的单行说明：静音一档——它不是告警，只是「这堂课没内容」的理由 */
 .ld-sess-stalled {
@@ -365,13 +365,13 @@ useMaskClose(maskRef, () => emit('close'))
   color: var(--mk-muted);
 }
 /* 降级总结里仍真实的字段：知识点进度（后端中断时也会落 progress） */
-.ld-sess-kps { display: grid; gap: 8px; }
-.ld-sess-kp { display: grid; grid-template-columns: minmax(0, 1fr) 88px 40px; align-items: center; gap: 12px; }
+.ld-sess-kps { display: grid; gap: var(--wf-space-2); }
+.ld-sess-kp { display: grid; grid-template-columns: minmax(0, 1fr) 88px 40px; align-items: center; gap: var(--wf-space-3); }
 .ld-sess-kp__name { min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .ld-sess-kp__bar { width: 88px; }
 .ld-sess-kp__pct { text-align: right; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
-.ld-sess-block { display: grid; gap: 8px; min-width: 0; }
+.ld-sess-block { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .ld-sess-block__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ld-sess-block__h {
   margin: 0;
@@ -401,7 +401,7 @@ useMaskClose(maskRef, () => emit('close'))
 .ld-sess-sum__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ld-sess-empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-sess-empty__hint { display: block; margin-top: 2px; color: var(--mk-faint); line-height: 1.6; }
-.ld-sess-takeaways { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
+.ld-sess-takeaways { margin: 0; padding-left: 18px; display: grid; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 
 .ld-sess-msgs { display: grid; gap: 10px; }
 .ld-sess-msg {

@@ -137,7 +137,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 <style scoped>
 .trace-chain {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -146,7 +146,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -236,7 +236,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
   grid-column: 1 / -1;
   margin: 0 0 2px 12px;
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);

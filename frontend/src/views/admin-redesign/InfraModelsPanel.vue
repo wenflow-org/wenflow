@@ -1215,7 +1215,7 @@ defineExpose({ load, openDrawer, testAllActive })
    2026-11-29 晚些恢复全宽后再次左右并排（用户明确要求），窄屏才退回单列。 */
 /* 2026-12-03：主推理引擎 + 3 列辅助运行时。三张卡等宽，窄屏单列；
    决策模型不再是「2+1」里的那一行，和两张必需卡同级。 */
-.mpp-infra { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.mpp-infra { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: stretch; }
 @media (max-width: 1279.98px) {
   .mpp-infra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -1225,9 +1225,9 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .mpp-eng { display: flex; flex-direction: column; flex: none; height: 100%; }
 .mpp-eng__head { align-items: center; }
-.mpp-eng__face { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
+.mpp-eng__face { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 14px 12px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
 .mpp-eng__acts--face { margin-top: auto; }
-.mpp-eng__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.mpp-eng__connline { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; flex-wrap: wrap; }
 /* 2026-12-09 降噪：host 行前面那颗状态点删了（用户「这个如果要降噪，会怎么设计」+ 采纳）。
    卡头已经有一枚状态徽标，点只是同一件事的第二种画法；同一张卡里状态说两遍，
    读者还要判断「点和徽章是不是两个指标」。 */
@@ -1254,7 +1254,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-eng__current {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   margin: 0 -14px;
   padding: 7px 14px;
@@ -1275,13 +1275,13 @@ defineExpose({ load, openDrawer, testAllActive })
   max-width: 100%;
 }
 .mpp-eng__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.mpp-eng__acts--face { margin: 0; margin-left: 0; justify-content: flex-start; gap: 12px; }
-.mpp-eng__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 0 0 auto; }
-.mpp-eng__acts { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-.mpp-conn-body { display: grid; gap: 12px; }
+.mpp-eng__acts--face { margin: 0; margin-left: 0; justify-content: flex-start; gap: var(--wf-space-3); }
+.mpp-eng__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; flex: 0 0 auto; }
+.mpp-eng__acts { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.mpp-conn-body { display: grid; gap: var(--wf-space-3); }
 .mpp-drawer-tabs {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 3px;
   margin-bottom: 14px;
   border: 1px solid var(--mk-line);
@@ -1306,7 +1306,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-pool__row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding: 10px 8px;
   margin: 0 -8px;
@@ -1319,8 +1319,8 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-pool__row:last-child { border-bottom: 0; }
 .mpp-pool__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
 .mpp-pool__idline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.mpp-pool__acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-.mpp-pool__empty { display: grid; gap: 4px; padding: 12px 0; }
+.mpp-pool__acts { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.mpp-pool__empty { display: grid; gap: var(--wf-space-1); padding: 12px 0; }
 .mpp-pool__empty-hint { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 /* 类型标识（Embedding / Reranker）：与对话卡那枚 LLM 徽标同一套蓝调（2026-11-05 用户
    「不喜欢这个灰色」）——三张卡同处一层，一个是蓝底、两个是灰底，读起来像两种来历。
@@ -1349,7 +1349,7 @@ defineExpose({ load, openDrawer, testAllActive })
 /* 弹层分区（2026-11-05）：与模型设置弹层同一套「分区标题 + 两列栅格」解剖。 */
 .infra-sec { display: grid; gap: 10px; align-content: start; }
 .infra-sec + .infra-sec { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--mk-line); }
-.infra-sec__head { display: flex; align-items: baseline; gap: 8px; }
+.infra-sec__head { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .infra-sec__title {
   margin: 0;
   color: var(--mk-ink);
@@ -1367,7 +1367,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .infra-conn {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-items: end;
 }
 .infra-conn--rerank { grid-template-columns: minmax(0, 1.4fr) 140px minmax(0, 1fr); }
@@ -1397,14 +1397,14 @@ defineExpose({ load, openDrawer, testAllActive })
 .infra-own {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
   cursor: pointer;
 }
 .infra-own input { margin: 0; flex: none; }
 .infra-cfg-modal { width: min(640px, 96vw); }
-.infra-cfg-modal__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.infra-cfg-modal__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .infra-cfg-modal__add { margin-right: auto; }
 .mk-field__input.infra-id--locked {
   color: var(--mk-ink);
@@ -1412,6 +1412,6 @@ defineExpose({ load, openDrawer, testAllActive })
   background: var(--mk-surface-2);
   opacity: 1;
 }
-.infra-formrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.infra-formrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); }
 
 </style>

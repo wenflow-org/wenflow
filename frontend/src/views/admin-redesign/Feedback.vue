@@ -839,7 +839,7 @@ onMounted(() => {
    fb- 仅保留内容区布局与覆盖层内细节样式）。
    轻量反馈不用全高抽屉：内容高度自适应，底栏紧贴备注框，不再把按钮推到屏幕底端。 */
 /* 内容区：mk-modal__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
-.fb-body { display: grid; gap: 16px; align-content: start; }
+.fb-body { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* 窄屏四枚按钮换行而不是挤出面板 */
 .fb-foot { flex-wrap: wrap; }
 /* 事实格列宽：会话格还挂着复制钮和「查看会话」，等宽三列会把 87 字符的会话 ID
@@ -852,7 +852,7 @@ onMounted(() => {
 
 /* 事实栅格走共享原语 .mk-facts（原 .fb-facts 私有三列栅格 + 4K 阶梯已并进原语层） */
 
-.fb-section { display: grid; gap: 8px; }
+.fb-section { display: grid; gap: var(--wf-space-2); }
 .fb-text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; }
 /* 原因标签：胶囊走共享 mk-badge--muted（原自搓 .fb-code 已并入原语） */
 .fb-codes { display: flex; gap: 6px; flex-wrap: wrap; }

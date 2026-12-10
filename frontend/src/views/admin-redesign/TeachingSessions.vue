@@ -1356,12 +1356,12 @@ defineExpose({ refreshNow })
    该类挂在 td 内层 div 上（display:flex 不能挂 td，见上方 .ts-track 注释）。
    68px = 4 字 × micro 档 + 徽章内边距，容得下最长档。
    2026-10-27 用户「还是太多数据了」：格内只留这一枚徽章，进度 / 结束方式全部进 title。 */
-.ts-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }.ts-status .ts-status__main { min-width: 64px; justify-content: center; }/* 可点异常徽章已迁工具条右组「异常」chip（2026-10-04 分布卡退役后两度搬家，ts-badge-toggle 随撤） */
+.ts-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); max-width: 100%; }.ts-status .ts-status__main { min-width: 64px; justify-content: center; }/* 可点异常徽章已迁工具条右组「异常」chip（2026-10-04 分布卡退役后两度搬家，ts-badge-toggle 随撤） */
 /* 课型去胶囊（2026-10-27）：分类值直接用正文文本，不为「正课」这类常态值着色；默认收起，列菜单可开。 */
 .ts-mode { white-space: nowrap; }
 /* 产物格：只渲染例外（缺总结 / 有建议），正常完课留空——避免一列都是低价值正向词。
    2026-12-08 A+：删掉常驻的「有总结」弱化文字与重复的「异常」弱化文字（状态列已表达）。 */
-.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
+.ts-out { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); }/* 加载失败错误条：形态回归共享 .mk-alert--row（红底/字号/按钮形态），页私有只留外边距 */
 .ts-error { margin: 0 16px 10px; }
 .ts-stale-note { margin: 0 16px 6px; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }/* 状态分布卡已退役改 buckets 构成带（2026-10-04；原语 MkBuckets 已随无引用下线）。
    4K：抽屉加宽 + 字号跟随壳层放大（置于基础样式之后确保覆盖） */

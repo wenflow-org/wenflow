@@ -331,7 +331,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 /* 单条工具栏（2026-12-05 收尾第 3 轮）：视图切换 + 搜索 + 两枚筛选 + 清除 + 读数，全在一行。
    读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
    只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
-.sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
+.sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2); flex: none; }
 .sfb__mech-btn {
   display: inline-flex;
   align-items: center;
@@ -435,7 +435,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 6px 10px;
   border: 0;
   border-bottom: 1px solid var(--mk-line);

@@ -800,7 +800,7 @@ function expiresLabel(iso: string): string {
    弹窗同时加宽到 560px：受众三颗（「全部用户 / 仅学习者 / 仅管理员」）在 480px 的两等分里
    会折成两行，反而比原单列更高——双列要成立，得先给出足够宽度。 */
 .an-modal { --mk-modal-w: 560px; }
-.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: start; }
 @media (max-width: 560px) {
   .an-pair { grid-template-columns: minmax(0, 1fr); }
 }
@@ -816,7 +816,7 @@ function expiresLabel(iso: string): string {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .an-severity { display: flex; gap: 6px; flex-wrap: wrap; }
 .an-sev {
@@ -858,7 +858,7 @@ function expiresLabel(iso: string): string {
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
   .an-body { max-width: 480px; }
-  .an-severity { gap: 8px; }
+  .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 8px 16px; font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 2800px) {
@@ -869,7 +869,7 @@ function expiresLabel(iso: string): string {
 @media (min-width: 3600px) {
   /* 4K（zoom 1.3 档）：字号继续放大 */
   .an-body { max-width: 720px; }
-  .an-severity { gap: 12px; }
+  .an-severity { gap: var(--wf-space-3); }
   .an-sev { padding: 11px 22px; font-size: var(--mk-fs-body); }
 }
 /* 过期列 tone（批A）：24h 内即将过期琥珀、已过期弱化 */

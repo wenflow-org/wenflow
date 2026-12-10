@@ -218,7 +218,7 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
 .anb__main {
   flex: 1;
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   align-items: baseline;
   min-width: 0;

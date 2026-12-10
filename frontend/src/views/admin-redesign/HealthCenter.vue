@@ -1023,7 +1023,7 @@ defineExpose({ refresh })
 .hc-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mk-stack-gap); align-content: start; min-width: 0; }
 /* .hc-refresh-note 已删（2026-12-05 页头统一）：新鲜度改走页头副文，不再需要自定义注记样式 */
 /* 首载骨架（R3）：形状由 MkSkeleton 提供，本类只补占位布局与间距 */
-.hc-skel__kpi { display: grid; gap: 8px; align-content: start; }
+.hc-skel__kpi { display: grid; gap: var(--wf-space-2); align-content: start; }
 .hc-skel__rows { padding: 12px 16px 14px; }
 /* 滚动锚点（技能对账外层：组件自身即卡，这里只留定位不留卡盒） */
 /* 四域页签（2026-10-04 平铺改页签）：样式 2026-10-05 CM1 收敛到全局
@@ -1037,7 +1037,7 @@ defineExpose({ refresh })
 .hc-group__summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 11px 16px;
   cursor: pointer;
   user-select: none;
@@ -1054,7 +1054,7 @@ defineExpose({ refresh })
 .hc-group[open] > .hc-group__summary::before { transform: rotate(90deg); }
 .hc-group__name { min-width: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
 .hc-group__sep { color: var(--mk-faint); }
-.hc-group__stats { display: flex; flex-wrap: wrap; gap: 4px 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.hc-group__stats { display: flex; flex-wrap: wrap; gap: var(--wf-space-1) 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .hc-group__stats > span + span::before { content: "/"; margin: 0 10px; color: var(--mk-faint); }
 .hc-group__stats b { color: var(--mk-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* 异常/需关注两桶按 tone 着色，与检查行圆点同色词汇；正常/观测保持中性 */
@@ -1095,7 +1095,7 @@ defineExpose({ refresh })
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
   /* 与标题行首行同一基线（见 .hc-check 的 align-items: start 注释） */
   padding-top: 10px;
@@ -1123,25 +1123,25 @@ defineExpose({ refresh })
 .hc-check__sem--neutral { color: var(--mk-faint); }
 .hc-check__caret { color: var(--mk-faint); font-size: var(--mk-fs-micro); flex: none; }
 /* 动作列与标题行首行对齐（同 .hc-check__metrics 的 padding-top，理由见 .hc-check） */
-.hc-check__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; padding-top: 10px; }
+.hc-check__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wf-space-1) var(--wf-space-2); min-width: 0; padding-top: 10px; }
 
 /* 最近修复：卡头下方一行，修复后只增一行 */
 .hc-fixlog {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: var(--wf-space-1) var(--wf-space-3);
   padding: 8px 16px;
   border-bottom: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);
 }
 .hc-fixlog__label { font-weight: 700; color: var(--mk-ink); }
-.hc-fixlog__row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.hc-fixlog__row { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .hc-fixlog__time { flex: none; color: var(--mk-faint); font-family: var(--mk-mono); font-variant-numeric: tabular-nums; }
 .hc-fixlog__item { flex: none; color: var(--mk-ink); }
 .hc-fixlog__path { min-width: 0; overflow-wrap: anywhere; color: var(--mk-muted); font-family: var(--mk-mono); }
 .hc-fixlog__path--none { color: var(--mk-faint); font-family: inherit; }
-.hc-check__detail { grid-column: 1 / -1; padding: 0 0 10px 18px; display: grid; gap: 4px; }
+.hc-check__detail { grid-column: 1 / -1; padding: 0 0 10px 18px; display: grid; gap: var(--wf-space-1); }
 /* 检查明细是中文说明 + 数值混排，走正文无衬线（等宽只给 id/代码类机器串） */
 .hc-check__detail p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); overflow-wrap: anywhere; }
 .hc-check__detail p.hc-check__detail-more { color: var(--mk-amber); }

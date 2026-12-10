@@ -54,7 +54,7 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
    旧版数值 13px 与标签几乎同大,主次颠倒且拥挤 */
 .mk-stat {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: center;
   min-width: 0;
   padding: 4px 16px;

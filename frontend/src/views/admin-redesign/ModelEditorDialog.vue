@@ -486,7 +486,7 @@ defineExpose({ openWith, close })
   background: var(--mk-surface-2);
   opacity: 1;
 }
-.med-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.med-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); }
 .med-price { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 /* 生效范围说明：极轻灰字，贴着价格输入框下沿——它回答的是「按保存之后会发生什么」 */
 .med-price__scope {
@@ -495,7 +495,7 @@ defineExpose({ openWith, close })
   line-height: 1.55;
   color: var(--mk-faint);
 }
-.med-subrow { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
+.med-subrow { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-2); margin-bottom: 8px; }
 .med-sub {
   margin: 0;
   color: var(--mk-muted);
@@ -525,15 +525,15 @@ defineExpose({ openWith, close })
 .med-more__sum:hover { color: var(--mk-ink); }
 .med-more__sum:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); border-radius: var(--mk-radius-sm); }
 .med-more__hint { color: var(--mk-faint); font-weight: 400; letter-spacing: 0; }
-.med-more__body { display: grid; gap: 4px; margin-top: 12px; }
+.med-more__body { display: grid; gap: var(--wf-space-1); margin-top: 12px; }
 .med-more__sub2 { margin-top: 14px; }
 
 /* 能力：两枚紧凑勾选标签（思考 / 视觉），名称与模型表的功能列一致 */
-.med-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.med-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
 .med-cap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0;
   padding: 7px 10px;
   border: 1px solid var(--mk-line);
@@ -556,7 +556,7 @@ defineExpose({ openWith, close })
    关掉思考这一块直接不渲染，不留下一组会被后端裁掉的死值。 */
 .med-reasoning {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin-top: 10px;
   padding: 12px;
   border-radius: var(--mk-radius-md);

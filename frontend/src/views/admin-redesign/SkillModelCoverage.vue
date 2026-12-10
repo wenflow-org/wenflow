@@ -581,7 +581,7 @@ onMounted(load)
 .note b { color: var(--mk-ink); }
 .note--bad { background: var(--mk-red-bg); color: var(--mk-red); }
 /* 筛选行：pills 与动作同一节奏 */
-.skc__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.skc__filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-2) var(--wf-space-3); }
 /* 右端常驻的批量动作：与左侧筛选分开，避免被误读成一种筛选 */
 .skc__inherit { margin-left: auto; }
 .skc__name { font-family: var(--mk-mono); text-align: left; }
@@ -589,7 +589,7 @@ onMounted(load)
 .skc__alias { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.4; }
 /* 归属 Agent：Skill 名下副行（原只读路由表的列，合并后不另占一列） */
 .skc__agent { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.4; }
-.skc__model { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.skc__model { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .skc__model-id { overflow-wrap: break-word; }
 /* 继承值：弱化色，和「技能覆盖」的实值区分开（值是真的，来源不是本行） */
 .skc__model-id--inherit { color: var(--mk-muted); }
@@ -600,7 +600,7 @@ onMounted(load)
 /* 完成度列（2026-11-04 备用模型列下线后由第 7 列前移为第 6 列）：徽章宽度固定，不需要参与伸展 */
 .skc__table th:nth-child(6),
 .skc__table td:nth-child(6) { width: 84px; }
-.skc__apply { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.skc__apply { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); align-items: center; }
 /* 两行动作分档（2026-12-10）：模型一行、通道一行，中间一条细分割线告诉眼睛「这是两件事」，
    而不是一串同样样式的控件并排（此前用户会以为必须全填）。 */
 .skc__apply--channel {

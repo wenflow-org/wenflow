@@ -1109,7 +1109,7 @@ const primaryCoverageText = computed(() =>
    导致本表单行行高 60px、与其余列表页差 4px，切页时行基线肉眼可见地跳。
    现统一由 .mk-table tbody td 的 --mk-list-row-h 兜底，单行也保持 64px。 */
 /* Skill 信息格：健康点 + 主副行 */
-.sk-info { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.sk-info { display: flex; align-items: flex-start; gap: var(--wf-space-2); min-width: 0; }
 .sk-info .mk-cell-main { min-width: 0; }
 .sk-info .sk-dot { margin-top: 6px; }
 .sk-alias {

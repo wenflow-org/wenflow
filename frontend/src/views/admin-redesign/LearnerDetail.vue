@@ -4996,13 +4996,13 @@ const snapshotHint = computed(() => {
 </script>
 
 <style scoped>
-.ld { gap: 16px; }
+.ld { gap: var(--wf-space-4); }
 /* 校准明细（2026-10-21）：证据页里的一小块「预测 vs 实际 / 复习 rating / 难度调整」 */
 /* 校准记录（2026-12-06 用户走查改表）：原先一行一坨纯文本 + 悬在 1200px 外的时间。
    现在标准表：类型筛选条 + 6 列（类型 / 预测·调整 / 实测·状态 / 偏差判定 / 依据 / 时间），
    行分割线与悬停底由 .mk-table 提供，数字列表头右对齐、tabular-nums。 */
-.ld-calib { display: grid; gap: 8px; margin: 10px 0 14px; }
-.ld-calib__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 16px; }
+.ld-calib { display: grid; gap: var(--wf-space-2); margin: 10px 0 14px; }
+.ld-calib__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); flex-wrap: wrap; padding: 0 16px; }
 .ld-calib__seg { justify-self: start; }
 .ld-calib__head { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
 .ld-calib__scope {
@@ -5063,7 +5063,7 @@ const snapshotHint = computed(() => {
    配合 .ld-ev-grid 的 align-items: start 取消无意义拉伸。 */
 .ld-ev-scroll { max-height: min(80vh, 900px); overflow-y: auto; }
 /* 整页骨架（审核 #25）：段间距与真实 hero/statstrip/页签内容一致，避免加载完跳一次 */
-.ld-skel { display: grid; gap: 16px; }
+.ld-skel { display: grid; gap: var(--wf-space-4); }
 
 /* 状态条已在 2026-10-05（批次五 CM2）收敛为共享 MkStatStrip 的 grid 变体：
    原本地 .statstrip 复刻（18px 数值档/两行换行）整块退役，样式归组件。 */
@@ -5102,7 +5102,7 @@ const snapshotHint = computed(() => {
 /* 行为基线通栏 + 卡内双子栏。选择器带 .ld-pf-grid 前缀（0,3,0）才压得过下方
    通用的 `.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr }` 单栏规则。 */
 .ld-pf-grid .ld-pf-behavior { grid-column: 1 / -1; }
-.ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr 1fr; gap: 12px 0; }
+.ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr 1fr; gap: var(--wf-space-3) 0; }
 .ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
 .ld-pf-narr { grid-column: 1 / -1; }
 /* 合并卡内双子组（2026-10-11 走查：六散卡并三卡后的卡内左右分栏）。
@@ -5110,11 +5110,11 @@ const snapshotHint = computed(() => {
    字色回前景（此前 0.72 透明度与字段标签混同层）；两子组间加竖分隔线；
    kv 在子组内去自带内边距（左缘与分区头对齐）并放开标签列宽（max-content），
    「平均会话时长（分）」这类带单位标签不再折行 */
-.ld-pf-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 0; align-content: start; padding: 12px 16px 14px; }
+.ld-pf-sub { display: grid; grid-template-columns: 1fr 1fr; gap: var(--wf-space-3) 0; align-content: start; padding: 12px 16px 14px; }
 .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
 /* 1080~2K 三列档：参数卡约 535px 放不下卡内双子栏——纵向堆叠并撤销竖分隔线；
    ≥2000px 宽卡恢复双子栏（见 4K 媒体块） */
-.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
+.ld-pf-grid .ld-pf-sub { grid-template-columns: 1fr; gap: var(--wf-space-3); }
 .ld-pf-grid .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
 .ld-pf-sub__h {
   margin: 0 0 9px;
@@ -5135,7 +5135,7 @@ const snapshotHint = computed(() => {
 }
 .ld-pf-sub .ld-kv { padding: 0; --kv-label: max-content; }
 
-.ld-progress { padding: 16px; display: grid; gap: 8px; }
+.ld-progress { padding: 16px; display: grid; gap: var(--wf-space-2); }
 .ld-progress strong { font-size: var(--mk-fs-emphasis); }
 
 /* 进度条统一走 .mk-minibar（shared.css）；本类只保留外边距。
@@ -5152,7 +5152,7 @@ const snapshotHint = computed(() => {
    点击即切页级路径范围；2-3 列自动换行，窄屏回落单列。 */
 .ld-pathcards {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-top: 2px;
   padding: 12px 16px 16px;
   border-top: 1px solid var(--mk-line);
@@ -5204,7 +5204,7 @@ const snapshotHint = computed(() => {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-pill);
 }
-.ld-pathcard__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.ld-pathcard__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-2); min-width: 0; }
 .ld-pathcard__title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -5218,7 +5218,7 @@ const snapshotHint = computed(() => {
 }
 .ld-pathcard__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ld-pathcard__on { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text); }
-.ld-pathcard__stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.ld-pathcard__stats { display: flex; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-3); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-pathcard__stats b { color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .ld-pathcard__activity { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
@@ -5250,13 +5250,13 @@ const snapshotHint = computed(() => {
 /* 目标对话小节（2026-12-05 合卡）：与下方事件时间线之间一道细分隔，标题跟卡内小节同档。
    单独成小节而不是混进事件流——目标对话行要保留自己的状态徽章与点击入口。 */
 .ld-goalsub { border-bottom: 1px solid var(--mk-line); }
-.ld-goalsub__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px 2px; }
+.ld-goalsub__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); padding: 10px 16px 2px; }
 .ld-goalsub__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-muted); }
 .ld-goalsub__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .ld-session {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 11px 16px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -5290,7 +5290,7 @@ const snapshotHint = computed(() => {
    卡里的六项都是账号级静态属性，不随页签/路径范围变；hero 的 #facts 槽承接一排内联 kv。 */
 .ld-hero-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
 .ld-hero-fact dt { flex: none; color: var(--mk-faint); }
-.ld-hero-fact dd { margin: 0; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.ld-hero-fact dd { margin: 0; display: inline-flex; align-items: baseline; gap: var(--wf-space-1); min-width: 0; }
 .ld-hero-fact dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-muted); }
 .ld-hero-fact__mono { font-family: var(--mk-mono); }
 /* 值 + 复制按钮同一行：值自己省略，按钮不参与压缩（只有邮箱 / 用户 ID 有按钮） */
@@ -5311,7 +5311,7 @@ const snapshotHint = computed(() => {
 .ld-copy:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
 
 /* 概念 chip（会话/证据行内；原型 .chip 词汇：胶囊描边、surface 底、muted 字） */
-.ld-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.ld-chips { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; margin-top: 2px; }
 .ld-chip {
   font-size: var(--mk-fs-micro);
   font-weight: 600;
@@ -5379,7 +5379,7 @@ const snapshotHint = computed(() => {
 .ld-memtable__mastery > .ld-metric { width: 100%; }
 
 /* 单色微条 + 右对齐数值（掌握度列；记忆强度列只用 __val 段） */
-.ld-metric { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ld-metric { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-2); }
 .ld-metric__bar {
   flex: 0 0 56px;
   width: 56px;
@@ -5628,7 +5628,7 @@ const snapshotHint = computed(() => {
 .ld-load__hit strong { font-size: var(--mk-fs-emphasis); font-variant-numeric: tabular-nums; color: var(--mk-ink); }
 .ld-load__hit span { display: inline-flex; align-items: center; }
 
-.ld-insights { padding: 12px 16px; display: grid; gap: 8px; }
+.ld-insights { padding: 12px 16px; display: grid; gap: var(--wf-space-2); }
 /* 路径作用域说明（2026-11-11）：该路径没有目标对话叙述时的可见说明。
    用行内提示条而不是空态卡：同一张卡里还有该路径的探索主题/挣扎概念。 */
 .ld-narr-scope {
@@ -5641,8 +5641,8 @@ const snapshotHint = computed(() => {
 .ld-insights p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; }
 /* 通栏叙述卡：语义分区 + 多栏文本流（栏内行长维持可扫读宽度）；分区不跨栏断开；
    ≤1100px 回退单栏（见窄屏媒体块），≥2000px 升三栏（见 4K 媒体块） */
-.ld-insights--cols { display: block; columns: 2; column-gap: 32px; padding-top: 14px; }
-.ld-insights__sec { break-inside: avoid; display: grid; gap: 8px; margin-bottom: 14px; }
+.ld-insights--cols { display: block; columns: 2; column-gap: var(--wf-space-8); padding-top: 14px; }
+.ld-insights__sec { break-inside: avoid; display: grid; gap: var(--wf-space-2); margin-bottom: 14px; }
 .ld-insights__sec:last-child { margin-bottom: 0; }
 .ld-insights__h { margin: 0 0 2px; font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); opacity: 0.88; }
 /* 历史主题 / 挣扎概念逐条列（2026-12-05 折叠）：清单要能逐条扫，顿号连排成一段时
@@ -5666,11 +5666,11 @@ const snapshotHint = computed(() => {
 /* 概念信号与背景（证据页签）：三档分段占比条 + 基础清单（清单式降噪，外部评审采纳项） */
 .ld-sigbody { padding: 14px 16px 16px; display: grid; gap: 14px; }
 /* 三组常驻（2026-10-11 用户走查：撤堆条与折叠）——组标题沿用分区头语法（细线衬底） */
-.ld-sig-sec { display: grid; gap: 8px; }
+.ld-sig-sec { display: grid; gap: var(--wf-space-2); }
 /* 概念与证据轻表格（2026-12-03）：四列一行读完，取代顶部四色胶囊墙；
    默认 6 条、按风险排序，证据数可点下钻。 */
-.ld-ce { display: grid; gap: 8px; }
-.ld-ce__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ld-ce { display: grid; gap: var(--wf-space-2); }
+.ld-ce__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); }
 .ld-ce__title { font-size: var(--mk-fs-micro); font-weight: 700; letter-spacing: 0.06em; color: var(--mk-ink); }
 .ld-ce__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 表格与容器同宽（2026-12-05 走查）：此前锁 1120px 上限，宽屏下表头只铺到容器
@@ -5801,7 +5801,7 @@ const snapshotHint = computed(() => {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 12px 16px 12px 22px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -5839,7 +5839,7 @@ const snapshotHint = computed(() => {
 .ld-ev__dot.is-bad { background: var(--mk-red); }
 .ld-ev__dot.is-muted { background: var(--mk-muted); }
 .ld-ev__main { flex: 1; display: grid; gap: 3px; min-width: 0; }
-.ld-ev__top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ld-ev__top { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .ld-ev__main strong { font-size: var(--mk-fs-micro); }
 .ld-ev__detail { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* 信号徽章（2026-12-06 降噪）：原先是高饱和实心块（记忆脆弱 / 证据不足 / 挣扎 各一大片
@@ -5954,8 +5954,8 @@ const snapshotHint = computed(() => {
    保留 `flex-direction: column` 让卡头/工具栏/列表纵向排布，但不再吸收高度。 */
 .ld-ev-main { min-width: 0; display: flex; flex-direction: column; }
 .ld-ev-main .ld-ev-scroll { flex: 0 0 auto; max-height: none; overflow: visible; }
-.ld-ev-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ld-ev-filterempty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ld-ev-tools { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
+.ld-ev-filterempty { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 
 /* 图谱画布高度（2026-10-11 走查：固定 560px 在 4K 下卡下方留大块空 → 视口锚定；
    zoom 档 ÷zoom 换算：壳内 100vh 会被 zoom 等比放大，且页头/hero/
@@ -6038,7 +6038,7 @@ const snapshotHint = computed(() => {
 .ld-load__zones { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 /* ---------- 预测校准（实证命中率 + 校准分布 + 最近预测） ---------- */
-.ld-cal { padding: 12px 14px 14px; display: grid; gap: 12px; }
+.ld-cal { padding: 12px 14px 14px; display: grid; gap: var(--wf-space-3); }
 /* 3 张命中率卡等宽横排（2026-12-01）：原先 2 列，右下必然空一格 */
 .ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .ld-cal__hit { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); background: var(--mk-surface); }
@@ -6069,7 +6069,7 @@ const snapshotHint = computed(() => {
 .ld-cal__table-head {
   display: grid;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding-bottom: 4px;
   border-bottom: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);
@@ -6088,13 +6088,13 @@ const snapshotHint = computed(() => {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr) 72px;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 3px 0;
   font-size: var(--mk-fs-micro);
 }
 .ld-cal__bucket.is-low-sample { opacity: 0.55; }
 .ld-cal__range { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.ld-cal__measure { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ld-cal__measure { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .ld-cal__track {
   position: relative;
   display: block;
@@ -6130,7 +6130,7 @@ const snapshotHint = computed(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 150px 62px 42px;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 5px 0;
   font-size: var(--mk-fs-micro);
   border-bottom: 1px solid var(--mk-line);
@@ -6164,11 +6164,11 @@ const snapshotHint = computed(() => {
 @media (max-width: 1100px) {
   .ld-grid { grid-template-columns: 1fr; }
   .ld-pf-grid { grid-template-columns: 1fr; }
-  .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
+  .ld-pf-sub { grid-template-columns: 1fr; gap: var(--wf-space-3); }
   .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
   /* 窄屏回落单栏：行为基线卡的通栏 + 卡内双子栏也要一起撤（同特异性、后者生效） */
   .ld-pf-grid .ld-pf-behavior { grid-column: auto; }
-  .ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr; gap: 12px; }
+  .ld-pf-grid .ld-pf-behavior .ld-pf-sub { grid-template-columns: 1fr; gap: var(--wf-space-3); }
   .ld-pf-grid .ld-pf-behavior .ld-pf-sub > div + div { border-left: 0; padding-left: 0; }
   .ld-insights--cols { columns: 1; }
   .ld-ev-grid { grid-template-columns: 1fr; }
@@ -6199,7 +6199,7 @@ const snapshotHint = computed(() => {
   .ld-cal__row {
     grid-template-columns: minmax(0, 1fr) auto auto;
     row-gap: 2px;
-    column-gap: 8px;
+    column-gap: var(--wf-space-2);
     padding: 7px 0;
   }
   .ld-cal__task { grid-column: 1 / -1; white-space: normal; overflow: visible; }
@@ -6262,11 +6262,11 @@ const snapshotHint = computed(() => {
   .ld-none { padding: 25px 22px; }
   .ld-none__hint { font-size: var(--mk-fs-micro); }
   .ld-progress { padding: 21px; gap: 10px; }
-  .ld-session { padding: 15px 21px; gap: 16px; }
+  .ld-session { padding: 15px 21px; gap: var(--wf-space-4); }
   .ld-session__dot { width: 11px; height: 11px; }
   .ld-kv { --kv-label: 128px; padding: 18px 21px; }
   .ld-insights { padding: 16px 21px; }
-  .ld-ev { padding: 14px 21px; gap: 16px; }
+  .ld-ev { padding: 14px 21px; gap: var(--wf-space-4); }
   .ld-ev__dot { width: 11px; height: 11px; }
 }
 @media (min-width: 3600px) {
@@ -6287,7 +6287,7 @@ const snapshotHint = computed(() => {
   .ld-ev__src { font-size: var(--mk-fs-body); }
   .ld-none { padding: 29px 26px; }
   .ld-none__hint { font-size: var(--mk-fs-emphasis); }
-  .ld-progress { padding: 25px; gap: 12px; }
+  .ld-progress { padding: 25px; gap: var(--wf-space-3); }
   .ld-session { padding: 17px 25px; gap: 19px; }
   .ld-session__dot { width: 13px; height: 13px; }
   .ld-kv { --kv-label: 152px; padding: 21px 25px; }

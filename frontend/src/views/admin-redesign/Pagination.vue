@@ -242,7 +242,7 @@ watch(
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 16px;
   border-top: 1px solid var(--mk-line);
   font-size: var(--mk-admin-fs-aux);
@@ -270,7 +270,7 @@ watch(
 .mk-pagination__right {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
   /* 2026-11-04：窄屏（≤390）页码多时（如卡库 7 页 = 上一页+7 页码+下一页）整组 386px，
      父级 .mk-pagination 只到 333px，flex-nowrap 下「下一页」被推出视口不可点。
@@ -280,7 +280,7 @@ watch(
 .mk-pagination__nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -342,7 +342,7 @@ watch(
 
 /* 大屏/4K 适配（全站 mk 体系档位） */
 @media (min-width: 2000px) {
-  .mk-pagination { font-size: var(--mk-admin-fs-aux); gap: 12px; padding: 10px 18px; }
+  .mk-pagination { font-size: var(--mk-admin-fs-aux); gap: var(--wf-space-3); padding: 10px 18px; }
   .mk-pagination__total { font-size: var(--mk-admin-fs-aux); }
   .mk-pagination__btn, .mk-pagination__num { font-size: var(--mk-admin-fs-aux); min-width: calc(var(--mk-ctrl-h) - 2px); padding: 0 10px; }
 }

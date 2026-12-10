@@ -192,22 +192,22 @@ onMounted(() => {
    容器查询而不是媒体查询：抽屉宽 560px，与视口宽无关。 */
 .vl-settings {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   container-type: inline-size;
 }
 .vl-settings__limits {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
+  gap: var(--wf-space-3) var(--wf-space-4);
 }
 @container (max-width: 380px) {
   .vl-settings__limits { grid-template-columns: minmax(0, 1fr); }
 }
-.vl-settings__block { display: grid; gap: 8px; min-width: 0; }
+.vl-settings__block { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .vl-settings__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 /* 可折叠的日期模拟：summary 承担段标题，右侧给一个展开提示 */
 .vl-settings__date { gap: 10px; }
-.vl-settings__summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.vl-settings__summary { display: flex; align-items: center; gap: var(--wf-space-2); cursor: pointer; list-style: none; }
 .vl-settings__summary::-webkit-details-marker { display: none; }
 .vl-settings__summary::before { content: '▸'; color: var(--mk-faint); }
 .vl-settings__date[open] .vl-settings__summary::before { content: '▾'; }

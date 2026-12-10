@@ -514,7 +514,7 @@ defineExpose({ refresh, recReport, recDiff });
 .sk-rec-yn--na { color: var(--mk-faint); font-weight: 400; }
 /* 免注册 / 豁免 / 纯函数：语气归 mk-badge--muted，本类只留与 ✓/✗ 的间距 */
 .sk-rec-tag { margin-left: 4px; vertical-align: 1px; }
-.sk-rec-orphans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px dashed var(--mk-line); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.sk-rec-orphans { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; padding: 10px 14px; border-top: 1px dashed var(--mk-line); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .sk-rec-orphans .mk-badge { margin-left: 0; }
 /* 分组行不覆写内边距：单行小字单元格曾因 6px 纵向内边距落到 37px，低于 SPEC §3 的 40px 行高下限。
    跟随 .mk-table td 的档位节奏（9px 起，≥2800 档 14px）后为 43px 且随档位增长。 */
@@ -524,7 +524,7 @@ defineExpose({ refresh, recReport, recDiff });
 .sk-rec-group__name { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-accent-deep); }
 .sk-rec-group__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); margin-left: 10px; }
 .sk-rec-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--mk-line); font-size: var(--mk-fs-micro); }
-.sk-rec-legend__item { display: inline-flex; align-items: center; gap: 4px; }
+.sk-rec-legend__item { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
 .sk-rec-legend .mk-card__meta { margin-left: auto; }
 
 /* ===== 目录行基础样式（复制自宿主 Skills.vue 的 scoped CSS） =====

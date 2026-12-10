@@ -1050,7 +1050,7 @@ watch(liveRefreshSeq, () => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 8px 16px 0;
 }
 .vlc-tab__n {
@@ -1068,7 +1068,7 @@ watch(liveRefreshSeq, () => {
   /* 2026-12-03：宽屏锁 4 列。此前 minmax(320px) 在 1920 落到 4–5 列、2560 落到 5–6 列，
      `PID 控制参数整定与积分饱和` 这类标题被截成碎片。4 列下每卡≈390–430px，标题能完整读。 */
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 16px;
 }
 @media (min-width: 680px) {
@@ -1133,7 +1133,7 @@ watch(liveRefreshSeq, () => {
    标题折成两行时，右侧「已派生 N」徽章跟着沉到两行中线（57px 卡头里居中 → 比单行卡低 12px），
    一排卡扫过去徽章高低错落。改 flex-start：徽章与勾选框都钉在标题首行，行与行之间才对得齐。
    （标题行高 24.75 / 徽章 23.34，首行内垂直差 <1px，肉眼不可见） */
-.vlc-card__head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.vlc-card__head { display: flex; align-items: flex-start; gap: var(--wf-space-2); min-width: 0; }
 .vlc-card__name {
   font-size: var(--mk-fs-body);
   color: var(--mk-ink);
@@ -1213,7 +1213,7 @@ watch(liveRefreshSeq, () => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 /* 单个 chip 可能就是一整串 preset:…+hash:…，必须能在卡宽内收缩并省略，
@@ -1249,7 +1249,7 @@ watch(liveRefreshSeq, () => {
   align-items: center;
   /* 左读数、右动作：标签 / 卡号 / 任务数 / 难度全在左，按钮吃掉剩余宽度靠右 */
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   /* 钉底（2026-10-27）：卡被同行拉高时，按钮落到卡底同一基线，不再随内容行数浮动 */
   margin-top: auto;
   padding-top: 4px;
@@ -1339,7 +1339,7 @@ watch(liveRefreshSeq, () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin: 0 16px 12px;
 }
 /* 空态的「或导入自己的卡」次入口：与主按钮上下排开，不与主操作抢视觉重量 */

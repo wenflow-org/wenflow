@@ -146,7 +146,7 @@ const colsSummary = computed(() => {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(var(--ovbars-cols), minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-items: stretch;
   /* 顶部数值带（只有 showNums 时生效）：24 ≥ 数值 18 + 与柱顶 4px 间隙 + 2px 余量 */
   --ovbars-num-band: 24px;
@@ -177,7 +177,7 @@ const colsSummary = computed(() => {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
   border-radius: var(--mk-radius-sm);
   border: 0;
@@ -274,7 +274,7 @@ const colsSummary = computed(() => {
 .ovbars__sparse {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 0;
   border: 0;

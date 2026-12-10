@@ -726,7 +726,7 @@ void reload()
 .nt-read--no { color: var(--mk-blue-text); font-weight: 700; }
 .nt-read--no .nt-read__dot { background: var(--mk-blue); }
 
-.nt-scope { display: flex; gap: 8px; }
+.nt-scope { display: flex; gap: var(--wf-space-2); }
 .nt-candidates { display: grid; gap: 6px; max-height: 200px; overflow-y: auto; margin-top: 8px; }
 .nt-candidate {
   display: grid;

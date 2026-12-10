@@ -255,13 +255,13 @@ defineExpose({ open, state })
 .vl-cleanup-criteria {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin: 10px 0 0;
 }
 .vl-cleanup-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted, #5b6577);
 }

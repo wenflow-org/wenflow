@@ -3450,7 +3450,7 @@ async function quietReload(id: string) {
    紧凑 16/16/32、≥2000px 26/32/56）——此前写死 18/22/28 与 1100px 档 16px，
    逐档偏离 token，左右与顶栏 20px 竖线差 2px（审核 2026-10-06 低 [93]） */
 .vp {
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 /* 首次加载骨架（列表缓存尚未给出 d）：与 LearnerDetail 的 .ld-skel 同构 */
 .vp-skel { display: grid; gap: 14px; }
@@ -3538,7 +3538,7 @@ async function quietReload(id: string) {
 .loop { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding: 4px 0; min-width: 0; }
 .loop__arrow { display: grid; place-items: center; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-emphasis); }
 .loop__step {
-  flex: 1 1 0; min-width: 0; display: grid; gap: 4px;
+  flex: 1 1 0; min-width: 0; display: grid; gap: var(--wf-space-1);
   padding: 10px 11px; border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl); background: var(--mk-surface);
 }
@@ -3554,7 +3554,7 @@ async function quietReload(id: string) {
 
 /* 概览「最近运行」：故事 + 终态徽章一行，读数第二行（文案与运行页签同源） */
 .vp-lastrun { display: grid; gap: 6px; min-width: 0; }
-.vp-lastrun__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vp-lastrun__row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .vp-lastrun__story {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-weight: 600; color: var(--mk-ink);
@@ -3588,7 +3588,7 @@ async function quietReload(id: string) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: var(--wf-space-1) var(--wf-space-2);
   padding: 9px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
@@ -3620,7 +3620,7 @@ async function quietReload(id: string) {
 .vp-tbl td, .vp-tbl th { vertical-align: middle; }
 .vp-td--strong { font-weight: 700; color: var(--mk-ink); }
 .vp-td--sub { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.vp-meterrow { display: inline-flex; align-items: center; gap: 8px; min-width: 132px; }
+.vp-meterrow { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 132px; }
 .vp-meterrow .mk-minibar { width: 96px; flex: none; }
 .vp-meterrow__val { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
@@ -3652,7 +3652,7 @@ async function quietReload(id: string) {
   line-height: 1.6;
 }
 .vp-hero__notes-k { margin-right: 6px; color: var(--mk-muted); }
-.vp-traits { display: flex; gap: 8px; flex-wrap: wrap; }
+.vp-traits { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 特征标签（原型 .chip 词汇：胶囊描边 + surface 底 + muted 字） */
 .vp-trait {
   padding: 4px 11px;
@@ -3665,7 +3665,7 @@ async function quietReload(id: string) {
 }
 .vp-goal {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-blue-bg);
@@ -3745,7 +3745,7 @@ async function quietReload(id: string) {
   padding: 0 16px 10px;
 }
 /* 筛选 0 行：一行内联提示 + 复位链接 */
-.vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2); }
 /* ===== 故事池：列表（选中 → 运行目标；展开 → 详情区） ===== */
 .vp-stories { display: grid; gap: 0; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
@@ -3765,7 +3765,7 @@ async function quietReload(id: string) {
 .vp-story__row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 12px 14px;
   min-width: 0;
   transition: background 0.12s ease;}
@@ -3814,14 +3814,14 @@ async function quietReload(id: string) {
 /* 主区：标题行 + 简述 + 统计行 */
 .vp-story__main {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
   flex: 1 1 auto;
 }
 .vp-story__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .vp-story__title {
@@ -3939,7 +3939,7 @@ async function quietReload(id: string) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vp-run-row__ops { display: flex; align-items: center; gap: 12px; }
+.vp-run-row__ops { display: flex; align-items: center; gap: var(--wf-space-3); }
 .vp-run-row__ops .mk-link { font-size: var(--mk-fs-micro); }
 /* 行尾 ⋯：删除不再裸露 */
 .vp-run-more { position: relative; }
@@ -3982,15 +3982,15 @@ async function quietReload(id: string) {
   color: var(--mk-muted);
   line-height: 1.6;
 }
-.vp-gen__group { display: grid; gap: 8px; }
+.vp-gen__group { display: grid; gap: var(--wf-space-2); }
 .vp-gen__cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .vp-gen__card {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   text-align: left;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
@@ -4020,7 +4020,7 @@ async function quietReload(id: string) {
 /* ===== 场景诊断弹窗（原故事行内折叠区迁出） ===== */
 .vp-diag {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   line-height: 1.6;
@@ -4064,7 +4064,7 @@ async function quietReload(id: string) {
   .vp-profile { --kv-label: 112px; padding: 16px 18px; }
   .vp-budget { gap: 16px 21px; padding: 19px 21px; }
   .mk-card__foot { padding: 12px 21px; }
-  .vp-stories { gap: 8px; padding: 14px; }
+  .vp-stories { gap: var(--wf-space-2); padding: 14px; }
   .vp-story__row { padding: 10px 16px; }
   .vp-run-row { padding: 11px 14px; }
   .vp-run-flow { padding: 14px; }
@@ -4106,7 +4106,7 @@ async function quietReload(id: string) {
   .vp-profile__row strong { font-size: var(--mk-fs-emphasis); }
   .vp-budget { gap: 22px 28px; padding: 26px 28px; }
   .mk-card__foot { padding: 16px 28px; }
-  .vp-stories { gap: 12px; padding: 19px; }
+  .vp-stories { gap: var(--wf-space-3); padding: 19px; }
   .vp-story__row { padding: 15px 24px; }
   .vp-run-row { padding: 15px 19px; }
 }
@@ -4130,7 +4130,7 @@ async function quietReload(id: string) {
 .vp-memory__curve-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--wf-space-2) var(--wf-space-4);
   margin-bottom: 10px;
 }
 .vp-memory__curve-legend-item {
@@ -4171,7 +4171,7 @@ async function quietReload(id: string) {
 .vp-memory__completed {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 @media (max-width: 1100px) {
   .vp-memory__completed { grid-template-columns: 1fr; }

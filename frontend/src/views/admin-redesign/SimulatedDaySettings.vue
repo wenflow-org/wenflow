@@ -169,10 +169,10 @@ onMounted(load)
 .sd-settings__enable { font-size: var(--mk-fs-body); }
 .sd-settings__enable span { font-weight: 700; }
 /* 设置格：auto-fit 四格并排（1106px 卡宽下 4 列），窄档自动降列 */
-.sd-settings__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 12px; }
-.sd-weekdays { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--mk-fs-micro); }
-.sd-weekday { display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.sd-settings__foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.sd-settings__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--wf-space-2) var(--wf-space-3); }
+.sd-weekdays { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-2) var(--wf-space-3); font-size: var(--mk-fs-micro); }
+.sd-weekday { display: flex; align-items: center; gap: var(--wf-space-1); cursor: pointer; }
+.sd-settings__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); }
 .sd-settings__hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sd-settings__hint--bad { color: var(--mk-red, #dc2626); }
 .sd-switch { display: flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); cursor: pointer; }

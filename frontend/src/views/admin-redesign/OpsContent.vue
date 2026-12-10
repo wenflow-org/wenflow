@@ -798,8 +798,8 @@ defineExpose({ reload: () => void reload(true) })
    本页私有 .oc-list td 拷贝随撤 */
 /* 两行进度（2026-11-30）：上行条 + 右侧百分比，下行「N/M 课 · 阶段 X/Y」。
    主读数（百分比）保持等宽，分母读数降为弱化副行。 */
-.oc-progress { display: grid; gap: 4px; min-width: 0; }
-.oc-progress__top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.oc-progress { display: grid; gap: var(--wf-space-1); min-width: 0; }
+.oc-progress__top { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .oc-progress__top .mk-minibar { flex: 1; min-width: 0; }
 .oc-progress__num { flex: none; min-width: 34px; text-align: right; font-family: var(--mk-mono); font-size: var(--mk-admin-fs-body); color: var(--mk-muted); }
 /* 课程 / 阶段读数直出（#54）：等宽数字、不抢主值 */

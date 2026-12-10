@@ -706,9 +706,9 @@ onMounted(() => {
 }
 
 /* 工具栏：子视图分段 + 真实读数 + 右侧筛选/搜索 */
-.oa-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 2px; min-width: 0; }
+.oa-toolbar { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; padding: 0 2px; min-width: 0; }
 .oa-toolbar__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
-.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .oa-toolbar__right :deep(.mk-filter__input) { min-width: 240px; max-width: 100%; }
 
 /* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
@@ -740,7 +740,7 @@ onMounted(() => {
 .oa-def {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .oa-def strong {

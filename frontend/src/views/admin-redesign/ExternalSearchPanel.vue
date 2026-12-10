@@ -477,7 +477,7 @@ defineExpose({ refresh })
 
 <style scoped>
 .xsp { padding: 16px 18px 14px; }
-.xsp__head { align-items: flex-start; gap: 12px; }
+.xsp__head { align-items: flex-start; gap: var(--wf-space-3); }
 .xsp__id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .xsp__glyph {
   display: inline-flex;
@@ -494,7 +494,7 @@ defineExpose({ refresh })
 .xsp__error { margin-top: 10px; }
 .xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
 .xsp__facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 0; }
-.xsp__facts > div { display: flex; align-items: baseline; gap: 8px; }
+.xsp__facts > div { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .xsp__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp__facts dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; }
 .xsp__empty, .xsp__members { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -503,7 +503,7 @@ defineExpose({ refresh })
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
+  gap: var(--wf-space-4);
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);
@@ -513,7 +513,7 @@ defineExpose({ refresh })
 .xsp-sec { display: flex; flex-direction: column; gap: 10px; }
 .xsp-row { display: flex; align-items: center; gap: 14px; }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.xsp-row__ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; }
+.xsp-row__ctrl { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; flex: 1 1 auto; }
 .xsp-row__state { flex: none; }
 .xsp-prio {
   display: inline-flex;
@@ -535,7 +535,7 @@ defineExpose({ refresh })
   cursor: pointer;
 }
 .xsp-prio__op:disabled { opacity: 0.4; cursor: not-allowed; }
-.xsp-provider { display: flex; flex-direction: column; gap: 8px; }
+.xsp-provider { display: flex; flex-direction: column; gap: var(--wf-space-2); }
 .xsp-provider + .xsp-provider { padding-top: 14px; border-top: 1px solid var(--mk-line); }
 .xsp-provider__head { display: flex; align-items: center; gap: 10px; }
 .xsp-provider__name { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }

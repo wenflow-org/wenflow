@@ -240,7 +240,7 @@ function goLogin() {
 .errorbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
@@ -254,7 +254,7 @@ function goLogin() {
 .noticebar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
@@ -265,7 +265,7 @@ function goLogin() {
 }
 
 .switch {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
+  display: flex; align-items: center; justify-content: center; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted);
 }
 .switch button {

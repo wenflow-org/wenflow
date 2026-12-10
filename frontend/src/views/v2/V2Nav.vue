@@ -339,7 +339,7 @@ onUnmounted(() => {
   margin: 0 auto;
   padding: 0 28px;
   min-height: 60px;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
 }
 /* 与各页主列同一档内衬：1024–1100 页面收到 14px；901–1023 共享 720 列；≤900 满宽 */
 @media (max-width: 1100px) {
@@ -351,7 +351,7 @@ onUnmounted(() => {
 @media (max-width: 900px) {
   .v2nav-inner { max-width: none; }
 }
-.v2nav-bar__left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v2nav-bar__left { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 /* 返回钮：44px 圆形触控（HIG 下限），仅非 tab 屏渲染 */
 .v2nav-back {
   display: grid; place-items: center;
@@ -512,7 +512,7 @@ onUnmounted(() => {
 .v2nav__menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   text-align: left;
   padding: 10px 12px;
@@ -556,7 +556,7 @@ onUnmounted(() => {
 }
 /* 窄屏顶栏：头像 44px 触控（已由基线保证），图标微缩 */
 @media (max-width: 1023.98px) {
-  .v2nav-bar__right { gap: 4px; }
+  .v2nav-bar__right { gap: var(--wf-space-1); }
   .v2nav-bar__right :deep(.nc__bell) { width: 44px; height: 44px; }
   .v2nav-bar__right :deep(.nc__bell svg) { width: 19px; height: 19px; }
   /* 内圆与桌面同一档 32（2026-11-06 走查 图3）：28 只差 4px 却让同一头像在两档两种大小 */

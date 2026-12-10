@@ -224,7 +224,7 @@ function onClearKeydown(e: KeyboardEvent) {
    行与行之间用 8px 内衬拉开，hover 铺浅底圆角块。 */
 .afs__opt {
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 8px 10px;
   white-space: normal;
   border-radius: var(--mk-radius-sm);
@@ -236,7 +236,7 @@ function onClearKeydown(e: KeyboardEvent) {
 .afs__opt-main {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .afs__opt .mk-listbox-opt__text {

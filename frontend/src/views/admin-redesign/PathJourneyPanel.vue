@@ -783,7 +783,7 @@ async function retryGeneration() {
   padding: 14px 16px 16px;
   border-left: 1px solid var(--mk-line);
 }
-.pjp-side__block { display: grid; gap: 8px; }
+.pjp-side__block { display: grid; gap: var(--wf-space-2); }
 .pjp-side__block + .pjp-side__block { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
 .pjp-side__title {
   margin: 0;
@@ -792,11 +792,11 @@ async function retryGeneration() {
   color: var(--mk-faint);
   letter-spacing: 0.04em;
 }
-.pjp-mats { display: grid; gap: 8px; }
+.pjp-mats { display: grid; gap: var(--wf-space-2); }
 /* 资料按钮：右栏已是白底，按钮保留描边框（它可点，需要边界），底走白面而不是灰面 */
 .pjp-mat {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   width: 100%;
   padding: 9px 10px;
   border: 1px solid var(--mk-line);
@@ -809,7 +809,7 @@ async function retryGeneration() {
 }
 .pjp-mat:hover { border-color: rgba(47, 106, 224, 0.3); background: var(--mk-hover-surface); }
 .pjp-mat:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
-.pjp-mat__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pjp-mat__row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .pjp-mat__name {
   flex: 1;
   min-width: 0;
@@ -821,8 +821,8 @@ async function retryGeneration() {
 }
 .pjp-mat__meta { min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .pjp-side__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.pjp-overview { margin: 0; display: grid; gap: 8px; }
-.pjp-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pjp-overview { margin: 0; display: grid; gap: var(--wf-space-2); }
+.pjp-overview > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); }
 .pjp-overview dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); flex: none; }
 /* 2026-12-06：原 dd 不收缩，「6 个里程碑 · 5 节课」在窄右栏里把卡片顶出屏幕右缘
    （右边框消失、末尾被裁）。允许收缩 + 任意断行，值仍右对齐。 */
@@ -835,7 +835,7 @@ async function retryGeneration() {
 }
 
 /* 动作行（原 hero actions 收敛成一行；弱化不与页签头抢层级） */
-.pjp-acts { display: inline-flex; align-items: center; gap: 8px; }
+.pjp-acts { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
 /* 治理菜单遮罩：菜单开着时吃掉「点空白关菜单」的那一下，不落到下层任务行 */
 .pjp-menu__scrim { position: fixed; inset: 0; z-index: var(--mk-z-menu); }
 
@@ -881,7 +881,7 @@ async function retryGeneration() {
 }
 .pd-stage__meta { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .pd-stage__body {
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
   padding: 0 0 12px;
   border-top: 1px solid var(--mk-line);
   padding-top: 12px;
@@ -894,7 +894,7 @@ async function retryGeneration() {
 .pd-stage__desc { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); }
 .pd-stage__goal { margin: 0; color: var(--mk-ink); font-size: var(--mk-fs-body); }
 .pd-stage__brief-label { margin-right: 6px; color: var(--mk-faint); font-size: var(--mk-fs-micro); font-weight: 600; }
-.pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pd-stage__brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-2); }
 .pd-stage__hours { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-family: var(--mk-mono); }
 
 /* taskrow（原型 .taskrow：左子序号 + 任务名/副行 + 行尾静默状态；--done/--active 修饰）。

@@ -628,13 +628,13 @@ onMounted(async () => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   border-radius: var(--mk-radius-xl);
   font-size: var(--mk-fs-micro);
 }
 /* 标题一句、说明一句，各自成行（原先四处内容挤在一行里连读） */
-.ss-deeplink__text { display: grid; gap: 4px; min-width: 0; }
+.ss-deeplink__text { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .ss-deeplink strong { font-weight: 700; color: var(--mk-ink); }
 .ss-deeplink__clear { color: var(--mk-muted); }
 /* 加载失败错误态走 MkEmptyState（模板内），此处不再自建错误卡 */

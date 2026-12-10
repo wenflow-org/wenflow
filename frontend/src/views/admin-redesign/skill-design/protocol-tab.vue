@@ -568,7 +568,7 @@ watch(
 .sdp-io__head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding-bottom: 6px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -676,7 +676,7 @@ watch(
 .sdp-enum-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--wf-space-1);
   margin-top: 6px;
 }
 .sdp-enum-chip {
@@ -693,16 +693,16 @@ watch(
 .sdp-flow {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
-  gap: 4px 12px;
+  gap: var(--wf-space-1) var(--wf-space-3);
   align-items: baseline;
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);
 }
 .sdp-flow__label { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
-.sdp-flow__body { display: grid; gap: 8px; }
+.sdp-flow__body { display: grid; gap: var(--wf-space-2); }
 .sdp-flow__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.sdp-flowrow { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
+.sdp-flowrow { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--wf-space-1) var(--wf-space-3); align-items: baseline; }
 .sdp-flowrow__label { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted); }
 .sdp-flowrow__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 /* 源码卡工具行：只读路径 + 复制（原先在页签最顶部单独占一行） */
@@ -728,7 +728,7 @@ watch(
 .sdp-src__actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 /* 编译后 Prompt：容器内滚动展示全文 */
 .sdp-pw__pre { margin: 0; }

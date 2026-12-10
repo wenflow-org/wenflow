@@ -302,7 +302,7 @@ async function handleSaveName() {
 <style scoped>
 .profile-page {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   min-width: 0;
   /* 2026-12-05 走查：个人信息卡横跨 1000px+，内容全挤在左侧不到 1/5，右边一整条空带。
      账户页是「读自己资料」的窄内容页，收到 820px 后头卡、KPI、菜单三块自然同宽对齐。 */
@@ -536,7 +536,7 @@ async function handleSaveName() {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   /* 头像 56 → 48：56px 在 390 下比昵称行还高一头，hero 卡的主要开销 */
@@ -561,7 +561,7 @@ async function handleSaveName() {
   }
 
   .profile-kpis {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .profile-kpi {

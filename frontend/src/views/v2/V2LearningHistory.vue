@@ -784,7 +784,7 @@ onMounted(async () => {
 /* 内容容器：宽度/内边距交给 CapabilityShell 的 .uc__main，这里只管卡间距 */
 .history__body {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: start;
 }
 /* PC 双栏（2026-11-06 走查）：单列时日历被拉到 1100px 宽，日期格子成了 140px 宽的
@@ -859,7 +859,7 @@ onMounted(async () => {
 .history__day-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-bottom: 10px;
 }
 
@@ -1033,7 +1033,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex: none;
   margin-left: auto;
 }
@@ -1087,19 +1087,19 @@ onMounted(async () => {
 .history__month {
   padding: 14px 18px;
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .month__head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
 }
 .month__title { font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .month__nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-left: auto;
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
@@ -1262,7 +1262,7 @@ onMounted(async () => {
   }
 
   .history__body {
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   /* 统计卡与日分组再收一档（2026-09-24 反馈「内容都偏大」）。
@@ -1288,7 +1288,7 @@ onMounted(async () => {
      从 104px 提到 ~160px（比例问题：标题才是这一行里最该看清的东西） */
   .history__item {
     padding: 9px 0;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .history__item-main strong {
