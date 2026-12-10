@@ -267,11 +267,13 @@ const MEASURE = String.raw`(() => {
   const numv = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
   const role = { micro: numv(rootCs.getPropertyValue('--mk-fs-micro')), body: numv(rootCs.getPropertyValue('--mk-fs-body')), emphasis: numv(rootCs.getPropertyValue('--mk-fs-emphasis')) };
   const roleVals = Object.values(role).filter((v) => v !== null);
-  // 管理台字号是四档（aux/body 随断点抬），aux 属于 ADMIN_VISUAL_LAYER_SPEC §2.5 的规范档；
-  // 仅管理壳下豁免，避免把 12px 辅助字误报成“档外”。
+  // 管理台字号是四档（body/aux 随断点抬），均属 ADMIN_VISUAL_LAYER_SPEC §2.5 的规范档；
+  // 仅管理壳下豁免，避免把 13px 主行 / 12px 辅助字误报成“档外”。
   if (document.querySelector('.mshell')) {
-    const aux = numv(rootCs.getPropertyValue('--mk-admin-fs-aux'));
-    if (aux !== null) roleVals.push(aux);
+    for (const token of ['--mk-admin-fs-body', '--mk-admin-fs-aux']) {
+      const value = numv(rootCs.getPropertyValue(token));
+      if (value !== null) roleVals.push(value);
+    }
   }
   const fs = {};
   for (const el of all()) {
@@ -365,6 +367,8 @@ const MEASURE = String.raw`(() => {
     if (t.length < 2) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+    // WCAG 1.4.3 不要求禁用控件满足 4.5:1：置灰主按钮是禁用态，不是可读性缺陷。
+    if (el.closest('button:disabled, input:disabled, textarea:disabled, select:disabled, [aria-disabled="true"]')) continue;
     const fg = parseColor(cs.color);
     if (!fg) continue;
     const bg = effBg(el);

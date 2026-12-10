@@ -46,7 +46,12 @@ import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'fs';
 
 const BASE = 'http://localhost:5173';
-const CREDS = { name: 'logocheck2', password: 'Abc123456' };
+const CREDS = {
+  name: process.env.SPEC_USER || 'logocheck2',
+  password: process.env.SPEC_PASS || 'Abc123456',
+};
+/** 优先用进程环境注入的登录 cookie；dev 库重置/改密后账号口令不可依赖，但 token 仍可复现。 */
+const USER_TOKEN = process.env.AUDIT_USER_TOKEN || '';
 const FLOOR = 12; // 移动端最小可读字号
 
 const argv = process.argv.slice(2);
@@ -244,16 +249,20 @@ const run = async () => {
     const results = [];
     const size = { width: vp.w, height: vp.h };
 
-    // 登录态
+    // 登录态：有注入 token 就直接带 cookie，省掉易受限流/改密影响的表单登录
     const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
-    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1200);
-    const ins = await page.locator('input').all();
-    await ins[0].fill(CREDS.name);
-    await ins[1].fill(CREDS.password);
-    await page.click('button:has-text("登录")');
-    await page.waitForTimeout(2500);
+    if (USER_TOKEN) {
+      await ctx.addCookies([{ name: 'wenflow_token', value: USER_TOKEN, domain: 'localhost', path: '/' }]);
+    } else {
+      await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1200);
+      const ins = await page.locator('input').all();
+      await ins[0].fill(CREDS.name);
+      await ins[1].fill(CREDS.password);
+      await page.click('button:has-text("登录")');
+      await page.waitForTimeout(2500);
+    }
 
     for (const route of STATIC_ROUTES) {
       if (!want(route)) continue;
