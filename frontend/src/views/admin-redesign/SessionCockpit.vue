@@ -4451,7 +4451,7 @@ async function copyRawJson() {
 .cp-budget {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 10px;
   border-radius: var(--mk-radius-xs);
   border: 1px solid var(--mk-line);
@@ -4565,7 +4565,7 @@ async function copyRawJson() {
 }
 .cp-steptab {
   position: relative; flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   padding: 9px 12px;
   border: 0; background: transparent;
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 500;
@@ -4605,11 +4605,11 @@ async function copyRawJson() {
 /* 右侧就地操作：贴右缘，与 Tab 同一条基线 */
 .cp-steptabs__aside {
   margin-left: auto; flex: none;
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding-right: 4px;
 }
 .cp-steptabs__check {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   cursor: pointer; user-select: none;
 }
@@ -4644,7 +4644,7 @@ async function copyRawJson() {
 .cp-adv-ptr__status { color: var(--mk-amber); }
 /* 未进入阶段的居中轻空态：不给灰课表树，也不给死黑空栏 */
 .cp-stage-empty {
-  display: grid; gap: 6px; place-items: center; text-align: center;
+  display: grid; gap: var(--wf-space-2); place-items: center; text-align: center;
   padding: 56px 24px;
 }
 .cp-stage-empty__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-muted); }
@@ -4808,7 +4808,7 @@ async function copyRawJson() {
 .cp-sidebar__toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   width: 100%;
   padding: 10px 14px;
   border: none;
@@ -4941,7 +4941,7 @@ async function copyRawJson() {
    （2026-10-06 审核 #70）：空态语言全站唯一，T2 硬约束「空态用 MkEmptyState」落位 */
 
 /* Log line */
-.cp-log { display: flex; align-items: baseline; gap: 6px; font-size: var(--mk-fs-micro); flex-wrap: wrap; }
+.cp-log { display: flex; align-items: baseline; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); flex-wrap: wrap; }
 /* 条目分割（2026-10-31 四轮评审 R6）：自动跟随滚到中部时，上一条的尾巴（39.9s / ▸ 原文）
    紧贴下一条的头部（18:31:20 学习者回复），人眼会把耗时读成时间戳——给一条分隔线 */
 .cp-log + .cp-log { border-top: 1px solid var(--mk-line); padding-top: 6px; }
@@ -5036,7 +5036,7 @@ async function copyRawJson() {
 }
 /* 目标对话可扫读（2026-12-05）：正文锁 720px / 1.65 行高；时间回到说话人身边；
    学习者左侧蓝竖条，目标助手去掉暗框改柔和灰字 + 细分隔线。 */
-.cp-goal-head-right { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.cp-goal-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-left: auto; }
 .cp-goal-filter {
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-pill);
@@ -5050,7 +5050,7 @@ async function copyRawJson() {
 }
 .cp-goal-filter:hover { color: var(--mk-ink); border-color: var(--mk-line); }
 .cp-goal-filter.is-on { color: var(--mk-blue-text); border-color: color-mix(in srgb, var(--mk-blue) 35%, var(--mk-line)); background: var(--mk-blue-bg); }
-.cp-goal-msg__meta { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cp-goal-msg__meta { display: flex; justify-content: flex-start; align-items: baseline; gap: var(--wf-space-1); flex-wrap: wrap; }
 .cp-goal-msg__meta span { font-weight: 700; color: var(--mk-faint); }
 .cp-goal-msg__meta span:first-child { font-variant-numeric: tabular-nums; color: var(--mk-muted); }
 .cp-goal-msg__meta i { font-style: normal; color: var(--mk-line); }
@@ -5063,7 +5063,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 .cp-goal-panel__title {
@@ -5075,7 +5075,7 @@ async function copyRawJson() {
 .cp-goal-panel__stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-2);
 }
 /* 时间指标与「路径概览」同语法：无框键值行，不再给单次时长套一层内框 */
 .cp-goal-panel__stat {
@@ -5144,7 +5144,7 @@ async function copyRawJson() {
    换口径，别再退回写死值）。
    嵌套滚动隔离（#72）：滚到底不把滚动链传给外层侧栏/页面 */
 .cp-transcripts {
-  display: grid; gap: 10px; padding: 12px 16px 16px;
+  display: grid; gap: var(--wf-space-3); padding: 12px 16px 16px;
   overflow-y: auto;
   max-height: var(--cp-class-h);
   overscroll-behavior: contain;
@@ -5199,7 +5199,7 @@ async function copyRawJson() {
 }
 .cp-stage__label { font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: 0.04em; color: var(--mk-blue-text); }
 /* 白板更新提示：图本身由 TeachingFigure 渲染，这里只标出“这一轮摆板了” */
-.cp-board-update { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.cp-board-update { display: flex; align-items: baseline; gap: var(--wf-space-1); margin-top: 2px; }
 .cp-transcript__message .cp-board-update__label { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-teal); }
 .cp-transcript__message .cp-board-update__hint { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
 /* 2026-11-09 微调（图4 学习阶段课堂对话流）：真实模式（session-real）学习者消息卡向右缩进
@@ -5227,7 +5227,7 @@ async function copyRawJson() {
 }
 .cp-transcript__message.is-learner.is-real-learner .cp-msg__head { flex-direction: row-reverse; }
 /* 目标页元数据不走课堂气泡的「角色左 / 时间右」两端分布：轮次 · 角色 · 时间整体贴左。 */
-.cp-goal-msg .cp-goal-msg__meta { justify-content: flex-start; flex-direction: row; gap: 6px; }
+.cp-goal-msg .cp-goal-msg__meta { justify-content: flex-start; flex-direction: row; gap: var(--wf-space-1); }
 /* 真实课堂复盘与目标对话同一套左对齐时间线：学习者不再右对齐/反排，
    角色差异只留在左边框色条（教师蓝 / 学习者青）。 */
 .cp-learn-chat--review .cp-transcript__message.is-learner.is-real-learner {
@@ -5283,7 +5283,7 @@ async function copyRawJson() {
 /* 检查点选项（2026-11-11）：只读回放，不参与作答；学员选中的一项淡蓝底 + 行尾「学员选择」 */
 .cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--wf-space-1); }
 .cp-checkpoint__opt {
-  display: flex; align-items: baseline; gap: 6px;
+  display: flex; align-items: baseline; gap: var(--wf-space-1);
   padding: 4px 8px; border-radius: var(--mk-radius-xs);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-muted);
@@ -5384,6 +5384,7 @@ async function copyRawJson() {
      最小尺寸为 0）整行被压到 2px——「查看总结」后只见对话不见总结（2026-10-12 真机实测：
      默认 2px ↔ max-content 679px；判例同编排图 578aaff1 一族） */
   grid-auto-rows: max-content;
+  /* 本轮样本只有 1 条消息，轮次间距无法目检；保留 10px，等有多轮会话再按 8/12 收敛 */
   gap: 10px;
   align-content: start;
 }
@@ -5442,11 +5443,11 @@ async function copyRawJson() {
 /* 口径短注（2026-12-08）：「已掌握 0/2」紧挨 90% 时补一句「按状态计」，不与失败态混色 */
 .cp-lesson-bar__note--hint { color: var(--mk-muted); }
 .cp-lesson-bar__link { flex: none; font-size: var(--mk-fs-micro); }
-.cp-know-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.cp-know-list { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); min-width: 0; }
 .cp-know-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   max-width: 360px;
   padding: 2px 8px;
@@ -5764,7 +5765,7 @@ async function copyRawJson() {
   border-radius: var(--mk-radius-md);
   background: transparent;
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-2);
 }
 .cp-advcard__head {
   display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap;
@@ -5813,7 +5814,7 @@ async function copyRawJson() {
   padding: 16px 20px;
   border-bottom: 1px solid var(--mk-line);
 }
-.cp-state__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cp-state__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-state__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
 /* 四格指标收成一条白底读数带：外框 1px，内部仅用 3 条竖线均分。
    单格不再各自套灰底小卡（2026-12-03 材质收口：白卡内不铺大面积灰块）。 */
@@ -5828,7 +5829,7 @@ async function copyRawJson() {
 }
 .cp-metric {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   padding: 12px 16px;
   border: 0;
@@ -5877,7 +5878,7 @@ async function copyRawJson() {
   border-radius: 0;
   background: transparent;
 }
-.cp-state__kv { display: inline-flex; align-items: baseline; gap: 6px; flex: 1 1 0; min-width: 96px; padding: 0 16px; }
+.cp-state__kv { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); flex: 1 1 0; min-width: 96px; padding: 0 16px; }
 .cp-state__kv:first-child { padding-left: 0; }
 .cp-state__kv + .cp-state__kv { border-left: 1px solid var(--mk-line); }
 .cp-state__k { font-size: var(--mk-fs-micro); color: var(--mk-faint); }

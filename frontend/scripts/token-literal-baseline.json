@@ -71,7 +71,7 @@
   "src/views/admin-redesign/ServerToolsPanel.vue": 1,
   "src/views/admin-redesign/session-cockpit/RunStatusPanel.vue": 3,
   "src/views/admin-redesign/SessionAudit.vue": 4,
-  "src/views/admin-redesign/SessionCockpit.vue": 60,
+  "src/views/admin-redesign/SessionCockpit.vue": 39,
   "src/views/admin-redesign/SessionSecurity.vue": 3,
   "src/views/admin-redesign/Shell.vue": 29,
   "src/views/admin-redesign/SimulatedDaySettings.vue": 2,
