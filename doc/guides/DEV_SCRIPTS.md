@@ -215,6 +215,8 @@ node scripts/<名字>.mjs [参数]
 
 `frontend/scripts/wf-token-probe.mjs`（令牌别名解析快照 / `--diff`；`design:tokens`）。
 
+`frontend/scripts/check-token-literals.mjs`（`border-radius` / `gap` / `font-size` 等 token 属性的 px 字面量，按文件只降不升；`tokens:literals:check`，收缩用 `tokens:literals:baseline`）。与 2026-12-09 移除的整页源码守卫不同：它只数数值、不匹配文案与结构，且支持声明行 `/* token-literal-ok */` 单行豁免。
+
 > 2026-12-09：源码文本扫描型守卫（`check-design-system.mjs` / `check-admin-ui-contract.mjs` / `check-admin-typography.mjs` / `check-ui-copy.mjs` 及其基线）已全部移除。它们靠正则匹配 `.vue` 源码字符串，只拦「改动本身」而不验证渲染行为，反而挡住了正常文案与结构改造。界面口径改由渲染层测试与人工走查负责。
 
 教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts --mode={review,pages,spotcheck,replay,replay-positionline}`（图库评审页 / 逐页截图 / 抽检 / 单图重放 / 位置线 SSR 重放）。六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）。

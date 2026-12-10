@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+/**
+ * 视觉 token 字面量棘轮（2026-12-10）。
+ *
+ * 只盯「本该走 token」的四个属性：border-radius / gap / row-gap / column-gap / font-size。
+ * 这些属性在 tokens.css 里有明确档位（--mk-radius-* / --mk-fs-* / --mk-ctrl-h 等），
+ * 但页面里仍散落大量 `13px`、`17px` 这类阶梯外的字面量。全量迁移是另一件事；
+ * 本脚本先保证**只降不升**：任何文件的新增字面量都会让 check 变红。
+ *
+ * 用法：
+ *   node scripts/check-token-literals.mjs            # 校验（CI）
+ *   node scripts/check-token-literals.mjs --update   # 收缩基线（只许降，不许升）
+ *   node scripts/check-token-literals.mjs --force    # 显式放宽（需在 commit message 说明原因）
+ *
+ * 确属必要的单行例外：在声明所在行写 `/* token-literal-ok *\/`。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const FRONTEND = path.resolve(HERE, '..')
+const SRC = path.join(FRONTEND, 'src')
+const BASELINE = path.join(HERE, 'token-literal-baseline.json')
+const PROPS = ['border-radius', 'gap', 'row-gap', 'column-gap', 'font-size']
+const DECL_RE = new RegExp(`\\b(${PROPS.join('|')})\\s*:\\s*([^;{}]+);`, 'g')
+
+function walk(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', 'dist', 'coverage', '__tests__', 'styles'].includes(entry.name)) continue
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) walk(full, out)
+    else if (entry.name.endsWith('.vue')) out.push(full)
+  }
+  return out
+}
+
+function rel(file) {
+  return path.relative(FRONTEND, file).replace(/\\/g, '/')
+}
+
+/** 只保留换行、抹掉注释，保证行号不漂 */
+function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, (m) => '\n'.repeat((m.match(/\n/g) || []).length))
+}
+
+function countFile(file) {
+  const src = fs.readFileSync(file, 'utf8')
+  const lines = src.split('\n')
+  let count = 0
+  for (const block of src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+    const body = stripComments(block[1])
+    const baseLine = (src.slice(0, block.index).match(/\n/g) || []).length
+    for (const match of body.matchAll(DECL_RE)) {
+      const value = match[2].trim()
+      const line = lines[baseLine + (body.slice(0, match.index).match(/\n/g) || []).length] || ''
+      if (/token-literal-ok/.test(line)) continue
+      if (/(^|\s)0(px)?(\s|$)/.test(value)) continue
+      if (/\d+(?:\.\d+)?px/.test(value)) count += 1
+    }
+  }
+  return count
+}
+
+function scan() {
+  const out = {}
+  for (const file of walk(SRC)) {
+    const count = countFile(file)
+    if (count > 0) out[rel(file)] = count
+  }
+  return out
+}
+
+function total(map) {
+  return Object.values(map).reduce((sum, n) => sum + n, 0)
+}
+
+const args = process.argv.slice(2)
+const update = args.includes('--update')
+const force = args.includes('--force')
+const current = scan()
+const baseline = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {}
+
+if (update) {
+  const grown = Object.keys(current).filter((file) => (current[file] || 0) > (baseline[file] || 0))
+  if (grown.length && !force) {
+    console.error('[token-literals] 以下文件字面量增加了，基线只许降不许升：')
+    for (const file of grown) console.error(`  ${file}: ${baseline[file] || 0} → ${current[file]}`)
+    console.error('[token-literals] 先把新增改成 token，或显式 --force 并在 commit message 说明原因。')
+    process.exit(1)
+  }
+  fs.writeFileSync(BASELINE, JSON.stringify(current, null, 2) + '\n')
+  console.log(`[token-literals] 基线已更新：${Object.keys(current).length} 个文件 / ${total(current)} 处`)
+  process.exit(0)
+}
+
+const grown = []
+const shrunk = []
+for (const file of new Set([...Object.keys(current), ...Object.keys(baseline)])) {
+  const now = current[file] || 0
+  const was = baseline[file] || 0
+  if (now > was) grown.push(`${file}: ${was} → ${now}`)
+  else if (now < was) shrunk.push(`${file}: ${was} → ${now}`)
+}
+
+if (shrunk.length) {
+  console.warn(`[token-literals] 有 ${shrunk.length} 个文件已低于基线，可运行 --update 收缩：`)
+  for (const line of shrunk.slice(0, 8)) console.warn(`  ${line}`)
+}
+if (grown.length) {
+  console.error('[token-literals] 检测到新增的 token 字面量（border-radius/gap/font-size 等）：')
+  for (const line of grown) console.error(`  ${line}`)
+  console.error('[token-literals] 请改用 var(--mk-*) token；确属必要单行，在声明行写 /* token-literal-ok */。')
+  process.exit(1)
+}
+console.log(`[token-literals] OK：${Object.keys(current).length} 个文件 / ${total(current)} 处，未超过基线。`)

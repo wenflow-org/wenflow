@@ -21,6 +21,8 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "design:tokens": "node scripts/wf-token-probe.mjs",
     "design:tokens:diff": "node scripts/wf-token-probe.mjs --diff",
+    "tokens:literals:check": "node scripts/check-token-literals.mjs",
+    "tokens:literals:baseline": "node scripts/check-token-literals.mjs --update",
     "format": "prettier --write src/"
   },
   "dependencies": {
