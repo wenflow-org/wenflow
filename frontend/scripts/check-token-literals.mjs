@@ -8,6 +8,8 @@
  * 作为迁移辅助；执行口径由渲染层测试与评审负责。
  *
  * 统计范围：border-radius / gap / row-gap / column-gap / font-size 里的 px 字面量。
+ * 例外：font-size 的 `calc(Npx * var(--mk-fs-scale))` 已按断点缩放（基准 1，1440+ 逐档放大），
+ * 与管理台 `--mk-fs-*` 角色 token 同义，**不计入迁移债务**。
  * `--update` 只许收缩基线（只降不升），用于每批迁移后同步进度。
  *
  * 用法：
@@ -55,9 +57,13 @@ function countFile(file) {
     const body = stripComments(block[1])
     const baseLine = (src.slice(0, block.index).match(/\n/g) || []).length
     for (const match of body.matchAll(DECL_RE)) {
+      const property = match[1]
       const value = match[2].trim()
       const line = lines[baseLine + (body.slice(0, match.index).match(/\n/g) || []).length] || ''
       if (/token-literal-ok/.test(line)) continue
+      // font-size 的 calc(Npx * var(--mk-fs-scale)) 已按断点缩放（基准 1，1440+ 逐档放大），
+      // 与管理台 --mk-fs-* 角色 token 同义，不是迁移债务。
+      if (property === 'font-size' && /var\(--mk-fs-scale\)/.test(value)) continue
       if (/(^|\s)0(px)?(\s|$)/.test(value)) continue
       if (/\d+(?:\.\d+)?px/.test(value)) count += 1
     }
