@@ -263,6 +263,7 @@
                 <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
               </button>
             </div>
+            <p v-else-if="grantSearchFailed" class="ac-none ac-none--error">搜索失败，请稍后重试</p>
             <p v-else-if="grantSearched" class="ac-none">没有匹配学习者</p>
             <div v-if="grantError" class="mk-alert" role="alert">{{ grantError }}</div>
           </div>
@@ -602,6 +603,7 @@ const grantTarget = ref<AchievementDef | null>(null)
 const grantSearch = ref('')
 const grantResults = ref<Array<{ id: string; name: string; email: string }>>([])
 const grantSearched = ref(false)
+const grantSearchFailed = ref(false)
 const grantUserId = ref('')
 const granting = ref(false)
 const grantError = ref('')
@@ -612,6 +614,7 @@ function openGrant(d: AchievementDef) {
   grantSearch.value = ''
   grantResults.value = []
   grantSearched.value = false
+  grantSearchFailed.value = false
   grantUserId.value = ''
   grantError.value = ''
   errors.value = {}
@@ -625,10 +628,12 @@ function searchGrantUser() {
   if (q.length < 2) {
     grantResults.value = []
     grantSearched.value = false
+    grantSearchFailed.value = false
     return
   }
   grantTimer = setTimeout(async () => {
     try {
+      grantSearchFailed.value = false
       const res = await adminUsersApi.getUsers({ page: 1, limit: 8, search: q })
       const body = res.data?.data ?? res.data ?? {}
       const users = body.users || body.items || []
@@ -639,8 +644,10 @@ function searchGrantUser() {
       }))
       grantSearched.value = true
     } catch {
+      // 搜索失败不能显示成「没有匹配学习者」：那是把失败读成空结果
       grantResults.value = []
-      grantSearched.value = true
+      grantSearched.value = false
+      grantSearchFailed.value = true
     }
   }, 300)
 }
@@ -796,6 +803,7 @@ onMounted(() => {
 .ac-candidate--on { border-color: var(--mk-blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-blue) 12%, transparent); }
 .ac-candidate strong { font-size: var(--mk-fs-micro); }
 .ac-none { color: var(--mk-faint); font-size: var(--mk-fs-micro); text-align: center; padding: 10px 0; }
+.ac-none--error { color: var(--mk-red); }
 
 /* 4K：弹窗内容跟随全站节奏 */
 @media (min-width: 2000px) {

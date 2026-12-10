@@ -587,7 +587,7 @@ async function loadRuntime() {
     customLogicalRetries.value = raw?.maxLogicalRetries && raw.maxLogicalRetries > 0 ? Math.min(raw.maxLogicalRetries, platformLogicalRetries.value || 1) : 1
     // 参数覆盖：JSON 原文 → 每字段 mode/value；缺字段=继承
     let po: Record<string, number> = {}
-    if (raw?.paramOverrides) { try { po = JSON.parse(raw.paramOverrides) || {} } catch { po = {} } }
+    if (raw?.paramOverrides) { try { po = JSON.parse(raw.paramOverrides) || {} } catch { po = {} } } /* eslint-disable-line local/no-silent-empty-catch -- 参数覆盖 JSON 解析兜底，不是取数失败 */
     hadParamOverrides.value = Object.keys(po).length > 0
     paramT.value = po.temperature != null ? { mode: 'override', value: po.temperature } : { mode: 'inherit', value: null }
     paramTopP.value = po.topP != null ? { mode: 'override', value: po.topP } : { mode: 'inherit', value: null }

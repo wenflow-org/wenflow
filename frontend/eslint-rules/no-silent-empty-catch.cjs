@@ -75,8 +75,16 @@ module.exports = {
       if (!value) return ''
       if (value.type === 'Identifier') return value.name
       if (value.type === 'MemberExpression') {
-        if (!value.computed && value.property && value.property.type === 'Identifier') return value.property.name
-        if (value.computed && value.property && value.property.type === 'Literal') return String(value.property.value)
+        const objectName = targetName(value.object)
+        let propertyName = ''
+        if (!value.computed && value.property && value.property.type === 'Identifier') {
+          propertyName = value.property.name
+        } else if (value.computed && value.property && value.property.type === 'Literal') {
+          propertyName = String(value.property.value)
+        }
+        // 关键：Vue 的 ref 状态是 `monthFailed.value = true`，错误信号在对象名上而不是 value 属性上
+        if (!propertyName) return objectName
+        return objectName ? `${objectName}.${propertyName}` : propertyName
       }
       return ''
     }
@@ -98,10 +106,26 @@ module.exports = {
       walk(block, (node) => {
         if (found) return
         if (node.type === 'ThrowStatement') found = true
-        else if (node.type === 'AssignmentExpression' && isErrorTarget(node.left)) found = true
-        else if (node.type === 'VariableDeclarator' && isErrorTarget(node.id)) found = true
-        else if (node.type === 'CallExpression' && /setError|markError|reportError|reportFailure/i.test(calleeName(node.callee))) {
-          found = true
+        else if (node.type === 'AssignmentExpression') {
+          if (isErrorTarget(node.left)) found = true
+          else if (
+            node.right &&
+            node.right.type === 'Literal' &&
+            typeof node.right.value === 'string' &&
+            /error|failed|failure/i.test(node.right.value)
+          ) {
+            // `usageState.value = 'failed'` 这类字符串状态同样是失败通道
+            found = true
+          }
+        } else if (node.type === 'VariableDeclarator' && isErrorTarget(node.id)) found = true
+        else if (node.type === 'CallExpression') {
+          const name = calleeName(node.callee)
+          if (
+            /setError|markError|reportError|reportFailure/i.test(name) ||
+            /^(toast|notify|message|elMessage|ElMessage)\.error$/.test(name)
+          ) {
+            found = true
+          }
         }
       })
       return found

@@ -722,6 +722,7 @@ async function loadStages() {
         active.value = stages[0].id
       }
     }
+  // eslint-disable-next-line local/no-silent-empty-catch -- 端点不可用时由拓扑 Agent 节点派生，仍为真实数据
   } catch {
     // 端点不可用：stageList 置空（由拓扑 Agent 节点派生，仍为真实数据）
     stageList.value = []
@@ -789,6 +790,7 @@ async function loadLineage() {
     const res = await adminFieldRoutingsApi.getLineage()
     const entries = res.data?.data?.entries
     lineageEntries.value = Array.isArray(entries) ? (entries as FieldLineageEntry[]) : []
+  // eslint-disable-next-line local/no-silent-empty-catch -- lineage 是增强信息，失败由空关系图表达，不影响主链
   } catch {
     lineageEntries.value = []
   }
@@ -857,6 +859,7 @@ async function loadStagePulse() {
     const data = res.data?.data as { days?: number; stages?: Record<string, StagePulse> } | undefined
     stagePulse.value = data?.stages || {}
     if (data?.days) stagePulseDays.value = data.days
+  // eslint-disable-next-line local/no-silent-empty-catch -- 脉搏是增强信息，取不到就不显示，不影响整页
   } catch {
     // 脉搏是增强信息：取不到就不显示，不让它影响整页
     stagePulse.value = {}

@@ -1892,7 +1892,7 @@ function parseAdvisory(raw: unknown): {
   learnerAt: string
 } | null {
   let a: Record<string, unknown> = {}
-  if (typeof raw === 'string') { try { a = asRecord(JSON.parse(raw)) } catch { a = {} } } else a = asRecord(raw)
+  if (typeof raw === 'string') { try { a = asRecord(JSON.parse(raw)) } catch { a = {} } } else a = asRecord(raw) /* eslint-disable-line local/no-silent-empty-catch -- JSON 解析兜底，不是取数失败 */
   const ui = asRecord(a.ui)
   const priority = String(a.priority || '')
   const title = String(a.title || ui.title || '')
@@ -1989,7 +1989,7 @@ const extensionObservability = computed(() => {
   for (const raw of candidates) {
     if (!raw) continue
     let obj: Record<string, unknown> = {}
-    if (typeof raw === 'string') { try { obj = asRecord(JSON.parse(raw)) } catch { obj = {} } } else obj = asRecord(raw)
+    if (typeof raw === 'string') { try { obj = asRecord(JSON.parse(raw)) } catch { obj = {} } } else obj = asRecord(raw) /* eslint-disable-line local/no-silent-empty-catch -- JSON 解析兜底，不是取数失败 */
     const obs = asRecord(obj.extensionObservability)
     if (!obs.kind) continue
     return {

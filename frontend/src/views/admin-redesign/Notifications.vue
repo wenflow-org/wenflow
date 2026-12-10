@@ -268,6 +268,7 @@
                   <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
                 </button>
               </div>
+              <p v-else-if="targetSearchFailed" class="nt-none nt-none--error">搜索失败，请稍后重试</p>
               <p v-else-if="targetSearched" class="nt-none">没有匹配学习者</p>
             </div>
             <div v-if="sendError" class="mk-alert" role="alert">{{ sendError }}</div>
@@ -582,6 +583,7 @@ const sendError = ref('')
 const targetSearch = ref('')
 const targetResults = ref<Array<{ id: string; name: string; email: string }>>([])
 const targetSearched = ref(false)
+const targetSearchFailed = ref(false)
 const targetId = ref('')
 const sendDirty = computed(() =>
   JSON.stringify({ ...form.value, targetId: targetId.value }) !== JSON.stringify(initialSend.value)
@@ -598,6 +600,7 @@ function openSend() {
   targetSearch.value = ''
   targetResults.value = []
   targetSearched.value = false
+  targetSearchFailed.value = false
   targetId.value = ''
   initialSend.value = { ...form.value, targetId: '' }
   sendOpen.value = true
@@ -610,10 +613,12 @@ function searchTarget() {
   if (q.length < 2) {
     targetResults.value = []
     targetSearched.value = false
+    targetSearchFailed.value = false
     return
   }
   targetTimer = setTimeout(async () => {
     try {
+      targetSearchFailed.value = false
       const res = await adminUsersApi.getUsers({ page: 1, limit: 8, search: q })
       const body = res.data?.data ?? res.data ?? {}
       const users = body.users || body.items || []
@@ -624,8 +629,10 @@ function searchTarget() {
       }))
       targetSearched.value = true
     } catch {
+      // 搜索失败不能显示成「没有匹配学习者」：那是把失败读成空结果
       targetResults.value = []
-      targetSearched.value = true
+      targetSearched.value = false
+      targetSearchFailed.value = true
     }
   }, 300)
 }
@@ -737,6 +744,7 @@ void reload()
 .nt-candidate--on { border-color: var(--mk-blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-blue) 12%, transparent); }
 .nt-candidate strong { font-size: var(--mk-admin-fs-body); }
 .nt-none { color: var(--mk-faint); font-size: var(--mk-admin-fs-body); text-align: center; padding: 10px 0; }
+.nt-none--error { color: var(--mk-red); }
 
 /* 4K：弹窗内候选列表跟随全站节奏 */
 @media (min-width: 2000px) {

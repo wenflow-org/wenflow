@@ -405,6 +405,7 @@ async function loadDerivedInstances(pid: string) {
       )
       return { profileId: String(it.id || ''), name: personaDisplayName(rawName) }
     }).filter((it: DerivedInstance) => it.profileId)
+  // eslint-disable-next-line local/no-silent-empty-catch -- 读数为空不是错误态：由拓扑派生，页面其余部分照常可用
   } catch {
     /* 读数为空不是错误态：保持 0，页面其余部分照常可用 */
     derivedInstances.value = []

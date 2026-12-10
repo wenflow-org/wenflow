@@ -513,6 +513,7 @@ async function collectOpenSessions(): Promise<void> {
   try {
     const active = await aiTeachingAPI.getActiveSessions();
     openSessions.value = Array.isArray(active) ? active : [];
+  // eslint-disable-next-line local/no-silent-empty-catch -- 活跃课堂为辅：主 feed 失败已由 feedError 呈现，这里不重复打扰
   } catch {
     openSessions.value = [];
   }

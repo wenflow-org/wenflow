@@ -939,6 +939,7 @@ async function refreshSkillMeta(): Promise<void> {
       })
     }
     skillMetaById.value = m
+  // eslint-disable-next-line local/no-silent-empty-catch -- 元数据拉取失败：版本列回退「—」，不影响表格其余列
   } catch {
     // 元数据拉取失败：版本列回退「—」，不影响表格其余列
     skillMetaById.value = new Map()
@@ -962,6 +963,7 @@ async function refreshCoverage(): Promise<void> {
     }
     coverageById.value = m
     coverageReady.value = true
+  // eslint-disable-next-line local/no-silent-empty-catch -- 覆盖率拉取失败回退空表，列显示「未就绪」而不是假数据
   } catch {
     coverageById.value = new Map()
     coverageReady.value = false
