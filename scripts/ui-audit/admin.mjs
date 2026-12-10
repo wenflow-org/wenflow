@@ -472,14 +472,35 @@ async function run() {
         results.push({ name: d.name, url: d.url, width: 1440, error: String(e).slice(0, 160) });
       }
     }
-    // Skill 设计页：从 Skill 列表拿一个 agentId
+    // Skill 详情：旧 /admin/skills/:id 已重定向到 ?view=skill&id=，列表入口是按钮而非 <a>。
+    // 点一次名称入口拿到真实 URL，再按档位量（避免巡检漏掉详情页）。
+    // 首屏偶发 500 会让列表空掉，重载一次再试；仍失败才记错误。
     try {
       curTag = 'skill-design';
-      await gotoReady(page, '/admin/skills?tab=run', 1440);
-      const href = await page.evaluate(() => {
-        const a = document.querySelector('a[href*="/admin/skills/"]');
-        return a ? a.getAttribute('href') : null;
-      });
+      let href = null;
+      for (let attempt = 0; attempt < 2 && !href; attempt += 1) {
+        await gotoReady(page, '/admin/skills?tab=run', 1440);
+        href = await page.evaluate(() => {
+          const a = document.querySelector('a[href*="/admin/skills?"]');
+          return a ? a.getAttribute('href') : null;
+        });
+        if (!href) {
+          const nameLink = page.locator('.sk-name-link').first();
+          if (await nameLink.count()) {
+            try {
+              await nameLink.click();
+              await page.waitForFunction(() => {
+                const u = new URL(location.href);
+                return u.pathname === '/admin/skills' && u.searchParams.get('view') === 'skill' && !!u.searchParams.get('id');
+              }, null, { timeout: 8000 });
+              href = await page.evaluate(() => location.pathname + location.search);
+            } catch {
+              href = null;
+            }
+          }
+        }
+        if (!href && attempt === 0) await sleep(1500);
+      }
       if (href) {
         const { stuck } = await gotoReady(page, href, 1440);
         const m = await page.evaluate(MEASURE);
@@ -487,10 +508,10 @@ async function run() {
         if (!NO_SHOTS) await page.screenshot({ path: `${SHOT_DIR}/skill-design-1440.jpg`, type: 'jpeg', quality: 70 });
         details.push({ name: 'skill-design', url: href });
       } else {
-        results.push({ name: 'skill-design', url: '/admin/skills/<id>', width: 1440, error: '未找到 Skill 设计页入口链接' });
+        results.push({ name: 'skill-design', url: '/admin/skills?view=skill&id=', width: 1440, error: '未找到 Skill 详情入口' });
       }
     } catch (e) {
-      results.push({ name: 'skill-design', url: '/admin/skills/<id>', width: 1440, error: String(e).slice(0, 160) });
+      results.push({ name: 'skill-design', url: '/admin/skills?view=skill&id=', width: 1440, error: String(e).slice(0, 160) });
     }
   }
 

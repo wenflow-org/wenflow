@@ -868,7 +868,9 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0;
+  /* 桌面命中区：16px 诊断文本补 4px 透明内衬到 24px，负外边距抵消，行高不变 */
+  padding: 4px 0;
+  margin-block: -4px;
   border: 0;
   background: none;
   color: var(--mk-faint);

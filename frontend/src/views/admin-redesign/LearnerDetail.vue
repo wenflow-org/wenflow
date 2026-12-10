@@ -5301,7 +5301,9 @@ const snapshotHint = computed(() => {
 /* 值 + 复制按钮同一行：值自己省略，按钮不参与压缩（只有邮箱 / 用户 ID 有按钮） */
 .ld-copy {
   flex: none;
-  padding: 0 2px;
+  /* 桌面命中区：21px 复制文本补 2px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding: 2px;
+  margin-block: -2px;
   border: 0;
   background: none;
   color: var(--mk-blue-text);
@@ -5475,20 +5477,34 @@ const snapshotHint = computed(() => {
 .ld-lsm__help-btn {
   cursor: pointer;
   list-style: none;
+  position: relative;
   display: inline-grid;
   place-items: center;
+  /* 桌面命中区：18px 圆圈补 3px 内衬到 24px，负外边距抵消布局；
+     边框挪到 ::before，视觉圆圈仍是 18px */
   width: 18px;
   height: 18px;
-  border: 1px solid var(--mk-line);
-  border-radius: 50%;
+  padding: 3px;
+  margin: -3px;
+  box-sizing: content-box;
+  border: 0;
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   line-height: 1;
 }
+.ld-lsm__help-btn::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--mk-line);
+  border-radius: 50%;
+}
 .ld-lsm__help-btn::-webkit-details-marker { display: none; }
-.ld-lsm__help-btn:hover { color: var(--mk-blue-text); border-color: var(--mk-blue-text); }
-.ld-lsm__help[open] .ld-lsm__help-btn { color: var(--mk-blue-text); border-color: var(--mk-blue-text); }
+.ld-lsm__help-btn:hover { color: var(--mk-blue-text); }
+.ld-lsm__help-btn:hover::before { border-color: var(--mk-blue-text); }
+.ld-lsm__help[open] .ld-lsm__help-btn { color: var(--mk-blue-text); }
+.ld-lsm__help[open] .ld-lsm__help-btn::before { border-color: var(--mk-blue-text); }
 .ld-lsm__help-pop {
   position: absolute;
   right: 0;
