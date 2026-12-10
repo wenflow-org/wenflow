@@ -455,7 +455,15 @@ watch(
       // 已自行清空 subPage 并 push 新路径）不抢动作，判据与下方 subPage→URL watch 同款。
       const curPage = typeof route.params.page === 'string' ? route.params.page : ''
       if (subPage.value && curPage === scene.value) {
-        closeSubPage()
+        /* 评审报告深链（/admin/session-audit?session=…）是场景级目标，不是「从二级页退回来源」：
+           操控台/画像开着时点「评审报告」会 push 这份 query，若按 from 回退，页面会被带回
+           来源画像、报告被藏在后面。这里直接收掉二级页，让报告场景按 session 生成报告。
+           其余场景仍走 closeSubPage()，保留「返回上一级」回来源页的语义。 */
+        const reportDeepLink = curPage === 'session-audit'
+          && typeof route.query.session === 'string'
+          && !!route.query.session.trim()
+        if (reportDeepLink) subPage.value = null
+        else closeSubPage()
       }
     }
   },
