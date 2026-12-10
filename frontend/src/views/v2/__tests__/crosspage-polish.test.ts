@@ -19,6 +19,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import MkSelect from '../../../components/mk/MkSelect.vue';
+import { cssPx } from '../../../test-utils/cssPx';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
@@ -50,6 +51,15 @@ function ruleOf(src: string, selector: string): string {
   throw new Error(`${selector} 声明块不配平`);
 }
 const has = (rule: string, re: RegExp) => re.test(rule);
+const declOf = (rule: string, prop: string): string | null => {
+  const body = rule.slice(rule.indexOf('{') + 1, rule.lastIndexOf('}'));
+  for (const chunk of body.split(';')) {
+    const at = chunk.indexOf(':');
+    if (at < 0) continue;
+    if (chunk.slice(0, at).trim() === prop) return chunk.slice(at + 1).trim();
+  }
+  return null;
+};
 
 describe('下拉弹层：祖先 zoom 不再把菜单推离触发框', () => {
   it('placeMenu 按累计缩放系数换算坐标（视觉坐标 ÷ scale）', async () => {
@@ -190,7 +200,7 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(has(head, /display:\s*flex/)).toBe(true);
     expect(has(head, /align-items:\s*flex-start/)).toBe(true);
     expect(has(head, /justify-content:\s*space-between/)).toBe(true);
-    expect(has(head, /gap:\s*8px/)).toBe(true);
+    expect(cssPx(declOf(head, 'gap'))).toBe(8);
     const title = ruleOf(explorer, '.mk-ge__side-title');
     expect(has(title, /flex:\s*1/)).toBe(true);
     expect(has(title, /min-width:\s*0/)).toBe(true);
@@ -253,7 +263,7 @@ describe('学习状态：单日折线图与卡头紧凑化', () => {
   it('窗口切换器是 26px 紧凑分段控件（不再换行独占一行）', () => {
     const item = ruleOf(state, '.seg__item');
     expect(has(item, /min-height:\s*26px/)).toBe(true);
-    expect(has(item, /border-radius:\s*6px/)).toBe(true);
+    expect(cssPx(declOf(item, 'border-radius'))).toBe(6);
     expect(has(item, /font-size:\s*calc\(12px \* var\(--mk-fs-scale\)\)/)).toBe(true);
   });
 
@@ -288,7 +298,7 @@ describe('学习历史：Tab 栏、双栏与格子', () => {
   it('分段器 fit-content 左对齐（8px 圆角 / 36 高档），右侧有页面级插槽', () => {
     const seg = ruleOf(shell, '.uc__seg');
     expect(has(seg, /display:\s*inline-grid/)).toBe(true);
-    expect(has(seg, /border-radius:\s*8px/)).toBe(true);
+    expect(cssPx(declOf(seg, 'border-radius'))).toBe(8);
     expect(strip(shell)).toContain('<slot name="seg-right" />');
   });
 

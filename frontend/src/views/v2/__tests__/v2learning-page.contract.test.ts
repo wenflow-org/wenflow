@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
 
 import { parse } from 'vue/compiler-sfc';
 
+import { cssPx } from '../../../test-utils/cssPx';
+
 function suite_kp_floating_test(): void {
 /**
  * 课堂页知识点浮窗护栏（2026-10-08 用户侧走查：「不要抽屉页面，改成悬浮窗，像 goal 阶段那样」）
@@ -264,7 +266,9 @@ describe('课堂页移动端 AI 消息页脚', () => {
     expect(rule).toContain('margin-bottom: -8px');
     /* 窄屏轮次间距跟着桌面一起收紧（2026-12-05 课堂走查）：18/14 都太松，
        单屏只装得下一两轮。断言只锁「比桌面更紧或同级」，不锁死具体数字。 */
-    expect(flat, '窄屏底部留白没了，最后一条会被伴学球压住').toContain('.tutor__scroll { padding-bottom: 78px; gap: 12px; }');
+    expect(flat, '窄屏底部留白没了，最后一条会被伴学球压住').toMatch(
+      /\.tutor__scroll \{ padding-bottom: 78px; gap: (?:12px|var\(--wf-space-3\)); \}/,
+    );
   });
 });
 }
@@ -479,7 +483,7 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(has(follows, /flex-wrap:\s*wrap/)).toBe(true);
     expect(has(follows, /flex-direction:\s*column/), '又变回竖排长条了').toBe(false);
     const follow = ruleOf('.peerdock__follow');
-    expect(has(follow, /border-radius:\s*8px/)).toBe(true);
+    expect(has(follow, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     expect(has(follow, /padding:\s*4px 10px/)).toBe(true);
     expect(source, '缺 ↳ 前缀，追问又读成消息气泡').toContain(".peerdock__follow::before { content: '↳'");
   });
@@ -664,7 +668,7 @@ describe('顶栏：四种长相收成一套 32/8 控件', () => {
     expect(texts.map((c) => (c as unknown as { content?: string }).content).join('').trim()).toBe('');
     const rule = ruleOf('.learn__back');
     expect(has(rule, /width:\s*32px/)).toBe(true);
-    expect(has(rule, /border-radius:\s*8px/)).toBe(true);
+    expect(has(rule, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
   });
 
   it('标题左侧有细竖线（与返回钮分开）', () => {
@@ -676,7 +680,7 @@ describe('顶栏：四种长相收成一套 32/8 控件', () => {
     for (const sel of ['.learn__kpbtn', '.learn__finishbtn']) {
       const rule = ruleOf(sel);
       expect(has(rule, /height:\s*32px/), `${sel} 没收到 32 高`).toBe(true);
-      expect(has(rule, /border-radius:\s*8px/), `${sel} 还是圆胶囊`).toBe(true);
+      expect(has(rule, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/), `${sel} 还是圆胶囊`).toBe(true);
     }
     const menu = source.slice(source.indexOf('.learn__head-right :deep(.imm-menu__btn) {'));
     expect(has(menu.slice(0, menu.indexOf('}')), /width:\s*32px/)).toBe(true);
@@ -700,7 +704,7 @@ describe('快捷选项：横排短签，不再是满宽长条', () => {
     const reply = ruleOf('.reply');
     expect(has(reply, /width:\s*fit-content/)).toBe(true);
     expect(has(reply, /min-height:\s*32px/)).toBe(true);
-    expect(has(reply, /border-radius:\s*8px/)).toBe(true);
+    expect(has(reply, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     expect(stripComments(source), '蓝点前缀已撤').not.toContain('.reply::before');
   });
 });
@@ -726,7 +730,7 @@ describe('对话流：用户气泡保持品牌蓝、左缘只有一条线', () =
 
   it('卡点签是 6px 小方签并带图标', () => {
     const chip = ruleOf('.msg__chip--confuse');
-    expect(has(chip, /border-radius:\s*6px/)).toBe(true);
+    expect(has(chip, /border-radius:\s*(?:6px|var\(--mk-radius-sm\))/)).toBe(true);
     const chipNodes = all(root as TplNode, (n) => hasClass(n, 'msg__chip--confuse'));
     expect(chipNodes.length).toBe(1);
     expect(all(chipNodes[0], (n) => n.tag === 'svg').length, '卡点签缺前置图标').toBe(1);
@@ -744,7 +748,7 @@ describe('小测卡：蓝色系 + 紧凑', () => {
   it('选项压到 36 高 / 8px 圆角', () => {
     const option = ruleOf('.checkpoint__option');
     expect(has(option, /min-height:\s*36px/)).toBe(true);
-    expect(has(option, /border-radius:\s*8px/)).toBe(true);
+    expect(has(option, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
   });
 
   it('「跳过」收进头部（不再与提交并排占一行）', () => {
@@ -843,7 +847,7 @@ describe('课堂页头部触控热区（#17/#21/#22/#62/#70）', () => {
   it('「知识点 0/2」在桌面收进 32 档（2026-11-06 走查：头部三件套统一 32/8px）', () => {
     const kpbtn = ruleHaving('.learn__kpbtn', 'height');
     expect(decl(kpbtn, 'height')).toBe('32px');
-    expect(decl(kpbtn, 'border-radius')).toBe('8px');
+    expect(cssPx(decl(kpbtn, 'border-radius'))).toBe(8);
   });
 
   it('窄屏抬回 36px 命中区（触控下沿；桌面是 32 档）', () => {
@@ -857,7 +861,7 @@ describe('课堂页头部触控热区（#17/#21/#22/#62/#70）', () => {
     const back = ruleHaving('.learn__back', 'height');
     expect(decl(back, 'height')).toBe('32px');
     expect(decl(back, 'width')).toBe('32px');
-    expect(decl(back, 'border-radius')).toBe('8px');
+    expect(cssPx(decl(back, 'border-radius'))).toBe(8);
     /* 图标靠 grid 居中，不再靠 align-items 给文字居中 */
     expect(decl(back, 'place-items')).toBe('center');
   });

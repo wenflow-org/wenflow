@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 
 import { parse } from 'vue/compiler-sfc';
 
+import { cssPx } from '../../../test-utils/cssPx';
+
 function suite_chat_dock_test(): void {
 /**
  * 「目标规划」底部三段布局与冗余元素退役的护栏（2026-11-06 走查·四项定稿）
@@ -953,7 +955,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     const box = ruleOf(allStyles, '.entry .composer--entry .composer__box');
     expect(decl(box, 'min-height'), '输入框还是 54px 扁条，与胶囊同高').toBe('110px');
     expect(decl(box, 'padding'), '内衬被窄屏档顶掉，卡片又瘪回去').toBe('14px 16px');
-    expect(decl(box, 'border-radius'), '输入大卡圆角没到 16px').toBe('16px');
+    expect(cssPx(decl(box, 'border-radius')), '输入大卡圆角没到 16px').toBe(16);
     expect(decl(box, 'flex-wrap'), '不换行就无法把 textarea 顶成独立一行').toBe('wrap');
     const ta = ruleOf(allStyles, '.entry .composer--entry .composer__textarea');
     expect(decl(ta, 'flex'), 'textarea 没占满首行').toBe('1 0 100%');
@@ -987,7 +989,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(row, 'justify-content'), '胶囊行没居中').toBe('center');
     const card = ruleOf(allStyles, '.scene-card');
     expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
-    expect(decl(card, 'border-radius'), '没做成胶囊（999）').toBe('999px');
+    expect(cssPx(decl(card, 'border-radius')), '没做成胶囊（999）').toBe(999);
     expect(decl(card, 'background'), '胶囊不该有实底：会和输入框抢材质').toBe('transparent');
     expect(decl(card, 'font-size')).toBe('calc(13px * var(--mk-fs-scale))');
     // 池子里的图标是 18px 的 svg，字号必须落在 svg 上
