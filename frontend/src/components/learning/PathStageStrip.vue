@@ -10,6 +10,7 @@
         <button
           type="button"
           class="path-strip__btn"
+          :title="item.title"
           :aria-current="item.status === 'current' ? 'step' : undefined"
           @click="emit('select', item.index)"
         >
