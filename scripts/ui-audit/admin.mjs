@@ -21,6 +21,7 @@
  *   node scripts/ui-audit.mjs --mode=admin --no-shots      # 不截图（快）
  *   node scripts/ui-audit.mjs --mode=admin --dpr=2         # HiDPI：DPR 2x（布局不变，栅格化按 2x）
  *   node scripts/ui-audit.mjs --mode=admin --dpr=1.5 --shots-all  # 每个档位都截图（看 2560/3400）
+ *   node scripts/ui-audit.mjs --mode=admin --detail=session --stage=learning --dpr=1.5 --shots-all  # 详情页矩阵
  * 产出：
  *   scripts/admin-audit-results/audit-<date>@<dpr>x.json   原始数据 + 派生结论
  *   .ui-audit/admin-audit-<date>@<dpr>x/*.jpg              页面截图（1440 全量、3840 档位子集）
@@ -78,7 +79,26 @@ const TIER_SELECTORS = [
 const MUTATING = /重算|重建|重置|删除|清空|应用|执行|导出|生成|发送|保存|提交|注销|下线|上线|发布/;
 
 const args = process.argv.slice(2);
-const ONLY = (() => {
+/** 详情页矩阵：先从列表页点进 ?view=… 深链，再按档位跑；不传则保持原全量列表巡检 */
+const DETAIL = (() => {
+  const inline = args.find((a) => a.startsWith('--detail='));
+  if (inline) return inline.slice('--detail='.length);
+  const i = args.indexOf('--detail');
+  return i >= 0 ? args[i + 1] : null;
+})();
+const DETAIL_LISTS = {
+  session: ['/admin/teaching-sessions', 'detail-session'],
+  learner: ['/admin/people', 'detail-learner'],
+  virtual: ['/admin/virtual-learners', 'detail-virtual'],
+};
+/** 座舱页签：goal|path|learning|wrapup；默认沿用列表点进去时的 stage */
+const STAGE = (() => {
+  const inline = args.find((a) => a.startsWith('--stage='));
+  if (inline) return inline.slice('--stage='.length);
+  const i = args.indexOf('--stage');
+  return i >= 0 ? args[i + 1] : null;
+})();
+const ONLY = DETAIL ? new Set() : (() => {
   const i = args.indexOf('--only');
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
 })();
@@ -380,6 +400,32 @@ async function run() {
   // 冷启动预热：先把总览页跑热，后续每页的模块请求都命中 Vite 缓存
   await gotoReady(page, '/admin/overview', 1440);
   console.log('预热完成\n');
+
+  // 详情页矩阵（--detail=session|learner|virtual）：先从列表页点进深链，再按档位量/截图
+  if (DETAIL) {
+    const spec = DETAIL_LISTS[DETAIL];
+    if (!spec) throw new Error(`未知 --detail=${DETAIL}，可选：${Object.keys(DETAIL_LISTS).join(' / ')}`);
+    const found = await discoverDetail(page, spec[0], spec[1]);
+    if (!found) throw new Error(`没有从 ${spec[0]} 找到 ${spec[1]} 的详情入口`);
+    const target = new URL(found.url, BASE);
+    if (STAGE) target.searchParams.set('stage', STAGE);
+    const detailUrl = target.pathname + target.search;
+    const label = found.name + (STAGE ? `:${STAGE}` : '');
+    for (const w of TIER_WIDTHS) {
+      curTag = `${label}@${w}`;
+      try {
+        const { stuck } = await gotoReady(page, detailUrl, w);
+        const m = await page.evaluate(MEASURE);
+        results.push({ name: label, url: detailUrl, width: w, stuckSkeleton: stuck, measure: m });
+        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || w === 3840)) {
+          await page.screenshot({ path: `${SHOT_DIR}/${found.name}${STAGE ? '-' + STAGE : ''}-${w}.jpg`, type: 'jpeg', quality: 70 });
+        }
+      } catch (e) {
+        results.push({ name: label, url: detailUrl, width: w, error: String(e).slice(0, 160) });
+      }
+    }
+    process.stdout.write(`  ✓ ${label} (${TIER_WIDTHS.length} 档)\n`);
+  }
 
   // 侧栏场景 × tab
   for (const p of PAGES) {
