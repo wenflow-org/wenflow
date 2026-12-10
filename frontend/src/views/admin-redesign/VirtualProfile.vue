@@ -2666,13 +2666,18 @@ async function resumeSession() {
 }
 async function stopSession() {
   if (!activeSessionId.value) return
-  // 确认由统一模型执行（vlab-controls stop.confirm），此处只执行动作
+  /* 确认由统一模型执行（vlab-controls stop.confirm）。2026-12-10 启停走查：
+     与座舱同步改走会话级终止（dryRun=false 落地）——stop-learning 只对教学阶段生效，
+     在目标/路径阶段会留下「manualStop 已置、会话仍 running」的半终止态。 */
   sessionBusy.value = true
   try {
-    await adminVirtualLearnersApi.stopVirtualLearning(activeSessionId.value)
-    toast.success('学习已停止')
+    await adminVirtualLearnersApi.terminateVirtualSessions({
+      sessionIds: [activeSessionId.value],
+      dryRun: false
+    })
+    toast.success('会话已终止')
     void loadDetail(subPage.value?.id, true)
-  } catch (e) { toast.error(`停止失败：${errMsg(e)}`) }
+  } catch (e) { toast.error(`终止失败：${errMsg(e)}`) }
   finally { sessionBusy.value = false }
 }
 async function retrySession() {
@@ -3910,14 +3915,26 @@ async function quietReload(id: string) {
   color: var(--mk-faint);
   padding: 2px 2px 6px;
 }
+/* 行内五列（时间 / 故事 / 状态 / 阶段 / 操作）只让「故事」吃余量。
+   2026-12-10 对齐修复：原状态列与阶段列都写 auto、两条弹性列按行分摊，
+   而行尾按钮数各不同（有/无「评审报告」），于是每行重新分配余量——
+   状态徽章与阶段条逐行左右漂移。现在右侧三列宽度与单行内容脱钩：
+   状态/操作按 micro 字级给下限，阶段条内容恒定，三个锚点每行同 x。 */
 .vp-run-row {
   display: grid;
-  grid-template-columns: 52px minmax(96px, 0.9fr) auto minmax(0, 1fr) auto;
+  grid-template-columns:
+    52px minmax(0, 1fr)
+    minmax(calc(5 * var(--mk-fs-micro) + 24px), max-content)
+    max-content
+    minmax(calc(8 * var(--mk-fs-micro) + 84px), max-content);
   align-items: center;
   gap: var(--wf-space-2);
   padding: 8px 10px;
   transition: background 0.12s ease;
 }
+/* 状态徽章是行网格的直接子项：列从 auto 改为定宽后，默认 stretch 会把色底拉满整格，
+   这里显式贴左，徽章仍按内容收边。 */
+.vp-run-row > .rs-badge { justify-self: start; }
 .vp-run-row + .vp-run-row { border-top: 1px solid var(--mk-line); }
 .vp-run-row:hover { background: var(--mk-hover-surface); }
 .vp-run-row__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
@@ -3939,7 +3956,9 @@ async function quietReload(id: string) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vp-run-row__ops { display: flex; align-items: center; gap: var(--wf-space-3); }
+/* 操作组跟设计系统的操作列同口径右对齐（`.mk-actions`）：⋯ 恒在列尾，
+   「评审报告」缺失时只让首按钮右移，不在两个按钮之间留空槽。 */
+.vp-run-row__ops { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); }
 .vp-run-row__ops .mk-link { font-size: var(--mk-fs-micro); }
 /* 行尾 ⋯：删除不再裸露 */
 .vp-run-more { position: relative; }

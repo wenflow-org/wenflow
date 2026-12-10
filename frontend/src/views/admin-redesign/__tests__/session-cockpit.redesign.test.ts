@@ -52,6 +52,7 @@ const { stableVirtualApi, apiObject } = vi.hoisted(() => {
     virtualSessionAutoLearning: vi.fn(),
     virtualSessionWrapup: vi.fn(),
     stopVirtualLearning: vi.fn(),
+    terminateVirtualSessions: vi.fn(),
     restartVirtualSessionPath: vi.fn(),
     restartVirtualLearning: vi.fn(),
     executeBlackboxVirtualAction: vi.fn(),
@@ -307,10 +308,92 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     expect(card.text()).toContain('运行中');
     expect(card.text()).toContain('已推进 6 步');
     expect(card.text()).toContain('心跳');
+    // 运行中仍锁页签：黑盒不渲染阶段正文，切了只会看到同一张卡
+    expect(w.findAll('.cp-steptab').every((t) => t.attributes('disabled') !== undefined)).toBe(true);
     // 运行中主操作是「暂停」；终止仍在，重跑禁用
     const btns = w.findAll('.cp-console__actions button').map((b) => b.text());
     expect(btns).toContain('暂停');
     expect(btns).toContain('终止实验');
+    w.unmount();
+  });
+
+  /* 2026-12-10 用户走查「已完成但整页只剩状态」：终态还讲运行中的语言（心跳、
+     可暂停/继续/终止），「仅看学习者」是死控件，主区没有结论。终态分叉后只留结果。 */
+  it('黑盒终态：不放心跳/暂停文案与死控件，给结束时间、阶段结论和内容计数', async () => {
+    const payload = blackboxPayload('completed', {
+      stageResults: {
+        autopilot: {
+          status: 'completed',
+          steps: 1,
+          startedAt: '2026-12-10T02:44:00.000Z',
+          completedAt: '2026-12-10T02:44:16.000Z'
+        },
+        blackbox: { publicTrace: [], control: { platformStage: 'goal' } },
+        goal: {}, path: {}, teaching: {}
+      },
+      conversations: {
+        goal: { messages: [{ role: 'user', content: '帮我把两张表拼起来', at: '2026-12-10T02:44:10.000Z' }] },
+        learning: { messages: [] }
+      },
+      runtime: {
+        status: 'completed',
+        currentStage: 'goal',
+        stageStatus: {},
+        bindings: { goalConversationId: 'gc_bb_1' }
+      }
+    });
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_bb_done');
+
+    const card = w.find('.cp-bbstate');
+    expect(card.text()).not.toContain('心跳');
+    expect(card.text()).toContain('结束于');
+    expect(card.text()).toContain('停在目标阶段；路径、学习、总结未进入。');
+    expect(card.text()).toContain('学习者发言 1');
+    expect(card.text()).toContain('公开轨迹 0 条');
+    // 终态没有进程控制：「按原输入重跑」并入 hero，整条控制台不再渲染
+    expect(w.find('.cp-console').exists()).toBe(false);
+    expect(w.findAll('.mk-hero__actions button').map((b) => b.text())).toContain('按原输入重跑');
+    // 终态解开盲盒：目标页签能看到学习者发言，页签可切
+    expect(w.text()).toContain('帮我把两张表拼起来');
+    // 仅看学习者恢复为有效筛选（终态黑盒渲染对话后才有意义）
+    expect(w.find('.cp-steptabs__check').exists()).toBe(true);
+    const tabs = w.findAll('.cp-steptab');
+    expect(tabs.map((t) => t.attributes('disabled'))).toEqual([undefined, undefined, undefined, undefined]);
+    const pathTab = tabs.find((t) => t.text().includes('路径'))!;
+    await pathTab.trigger('click');
+    expect(pathTab.attributes('aria-selected')).toBe('true');
+    expect(w.find('.cp-bbstate').exists()).toBe(true);
+    // 不再把「未生成路径」说成「目标未确认」——与阶段条 ✓ / 右栏结论保持一致
+    expect(w.text()).toContain('本次黑盒运行在目标阶段结束，未生成路径。');
+    // 卡头不再与 hero 复读「已完成」
+    expect(card.find('.mk-card__meta').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('顶栏 AI 调用预算：不限时不画空进度条，有上限才画', async () => {
+    stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('completed'));
+    const unlimited = await mountCockpit('session', 'vs_bb_unlimited');
+    expect(unlimited.find('.cp-budget__num').text()).toBe('0/不限');
+    expect(unlimited.find('.cp-budget .mk-minibar').exists()).toBe(false);
+    unlimited.unmount();
+
+    stableVirtualApi.getVirtualSession.mockResolvedValue(
+      blackboxPayload('running', { budget: { costCeiling: 10 } })
+    );
+    const limited = await mountCockpit('session', 'vs_bb_limited');
+    expect(limited.find('.cp-budget__num').text()).toBe('0/10');
+    expect(limited.find('.cp-budget .mk-minibar').exists()).toBe(true);
+    limited.unmount();
+  });
+
+  it('hero 危险动作：删除单独成组，与只读出口之间有分隔线', async () => {
+    stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('completed'));
+    const w = await mountCockpit('session', 'vs_bb_danger');
+    expect(w.find('.cp-hero__danger-sep').exists()).toBe(true);
+    const acts = w.findAll('.mk-hero__actions button').map((b) => b.text());
+    expect(acts[acts.length - 1]).toBe('删除');
+    expect(w.find('.mk-hero__actions .mk-btn--danger').text()).toBe('删除');
     w.unmount();
   });
 
@@ -348,7 +431,7 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     stableVirtualApi.getVirtualSession.mockResolvedValue(blackboxPayload('completed'));
     stableVirtualApi.rerunBlackboxVirtualSession.mockResolvedValue({ data: { data: { id: 'vs_bb_new' } } });
     const done = await mountCockpit('session', 'vs_bb_1');
-    const doneRerun = done.findAll('.cp-console__actions button').find((b) => b.text() === '按原输入重跑')!;
+    const doneRerun = done.findAll('.mk-hero__actions button').find((b) => b.text() === '按原输入重跑')!;
     expect(doneRerun.attributes('disabled')).toBeUndefined();
     await doneRerun.trigger('click');
     await settle();
@@ -479,6 +562,73 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 「自动驾驶」同义——hero 只留 终止，恢复推进统一走操作栏「自动驾驶」
     expect(heroBtns).not.toContain('继续');
     expect(heroBtns).not.toContain('暂停');
+    w.unmount();
+  });
+
+  it('启动窗口：会话 status 仍是 created、autopilot 已在跑时，徽章读「进行中」', async () => {
+    const payload = virtualLearningPayload();
+    payload.data.status = 'created';
+    payload.data.runtime.status = 'created';
+    payload.data.stageResults.autopilot = { status: 'running', steps: 0 };
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_1');
+    expect(w.find('.mk-hero__pills .mk-badge').text()).toBe('进行中');
+    w.unmount();
+  });
+
+  it('辅助模式暂停：徽章与运行状态卡同读「已暂停」，主操作改「继续运行」', async () => {
+    // 2026-12-10 启停走查：会话 status 仍是 running、autopilot.status=stopped 时，
+    // 修前 hero 写「进行中」、卡 meta 也写「进行中」，与右栏「已停止自动驾驶」互相打架。
+    const payload = virtualLearningPayload();
+    payload.data.status = 'running';
+    payload.data.runtime.status = 'running';
+    payload.data.stageResults.autopilot = { status: 'stopped', steps: 4 };
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_1');
+    expect(w.find('.mk-hero__pills .mk-badge').text()).toBe('已暂停');
+    const cardMeta = w.findAll('.mk-card__meta').map((n) => n.text());
+    expect(cardMeta).toContain('已暂停');
+    const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
+    expect(actionTexts).toContain('继续运行');
+    expect(actionTexts).not.toContain('自动驾驶');
+    w.unmount();
+  });
+
+  it('辅助模式运行中：主操作写「暂停」而不是「停止自动驾驶」', async () => {
+    const payload = virtualLearningPayload();
+    payload.data.status = 'running';
+    payload.data.runtime.status = 'running';
+    payload.data.stageResults.autopilot = { status: 'running', steps: 2 };
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_1');
+    const actionTexts = w.findAll('.cp-console__actions button').map((b) => b.text());
+    expect(actionTexts).toContain('暂停');
+    expect(actionTexts).not.toContain('停止自动驾驶');
+    w.unmount();
+  });
+
+  it('终止走会话级终止（dryRun=false），不再只停教学循环', async () => {
+    // 2026-12-10 启停走查：goal/path 阶段点「终止」原先调 stop-learning，只落 manualStop，
+    // 会话仍 running，顶栏却同时出现「重试/终止/删除」与「自动驾驶」。
+    const payload = virtualLearningPayload();
+    payload.data.status = 'running';
+    payload.data.currentStage = 'goal';
+    payload.data.runtime.status = 'running';
+    payload.data.runtime.currentStage = 'goal';
+    stableVirtualApi.getVirtualSession.mockResolvedValue(payload);
+    const w = await mountCockpit('session', 'vs_1');
+    const stop = w.find('.mk-hero__actions').findAll('button').find((b) => b.text() === '终止')!;
+    expect(stop).toBeTruthy();
+    await stop.trigger('click');
+    await settle();
+    expect(confirmState.title).toBe('终止会话');
+    settleConfirm(true);
+    await settle();
+    expect(stableVirtualApi.terminateVirtualSessions).toHaveBeenCalledWith({
+      sessionIds: ['vs_1'],
+      dryRun: false
+    });
+    expect(stableVirtualApi.stopVirtualLearning).not.toHaveBeenCalled();
     w.unmount();
   });
 
