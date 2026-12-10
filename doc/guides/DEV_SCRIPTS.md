@@ -111,6 +111,8 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 门禁 / 校验（已挂 `npm run`，进 CI）
 
+> 每条门禁替哪个决定站岗、PR/主线的执行强度与复审条件，见 [GATE_REGISTRY.md](./GATE_REGISTRY.md)。
+
 | 脚本 | 用途 | 入口 |
 |---|---|---|
 | `check-core-hash-parity.ts` | core ↔ 内存编译 ↔ DB 的 hash 对账 | `npm run prompts:core:check` |

@@ -8,7 +8,8 @@
  * 本脚本先保证**只降不升**：任何文件的新增字面量都会让 check 变红。
  *
  * 用法：
- *   node scripts/check-token-literals.mjs            # 校验（CI）
+ *   node scripts/check-token-literals.mjs            # 校验（主线严格）
+ *   node scripts/check-token-literals.mjs --warn     # PR 模式：只警告、不阻断
  *   node scripts/check-token-literals.mjs --update   # 收缩基线（只许降，不许升）
  *   node scripts/check-token-literals.mjs --force    # 显式放宽（需在 commit message 说明原因）
  *
@@ -78,6 +79,8 @@ function total(map) {
 const args = process.argv.slice(2)
 const update = args.includes('--update')
 const force = args.includes('--force')
+// PR 阶段视觉体系可能还在调整：只警告不阻断；合并到主线必须严格
+const warnOnly = args.includes('--warn') || process.env.TOKEN_GATE_MODE === 'warn'
 const current = scan()
 const baseline = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {}
 
@@ -108,6 +111,14 @@ if (shrunk.length) {
   for (const line of shrunk.slice(0, 8)) console.warn(`  ${line}`)
 }
 if (grown.length) {
+  if (warnOnly) {
+    console.warn('[token-literals] PR 模式：检测到新增 token 字面量，但不阻断合并（主线会严格校验）：')
+    for (const line of grown) console.warn(`  ${line}`)
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::warning title=token-literals::新增 ${grown.length} 个文件的 token 字面量，合并前建议改用 var(--mk-*)`)
+    }
+    process.exit(0)
+  }
   console.error('[token-literals] 检测到新增的 token 字面量（border-radius/gap/font-size 等）：')
   for (const line of grown) console.error(`  ${line}`)
   console.error('[token-literals] 请改用 var(--mk-*) token；确属必要单行，在声明行写 /* token-literal-ok */。')

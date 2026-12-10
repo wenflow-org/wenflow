@@ -14,6 +14,7 @@
  *   node scripts/check-test-prompt-literals.mjs
  *   node scripts/check-test-prompt-literals.mjs --update            # 只许收缩
  *   node scripts/check-test-prompt-literals.mjs --update --force    # 显式放宽棘轮
+ *   node scripts/check-test-prompt-literals.mjs --warn              # PR 模式：只警告、不阻断
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,6 +90,8 @@ function readBaseline() {
 }
 
 const update = process.argv.includes('--update');
+// PR 阶段测试口径可能还在调整：只警告不阻断；合并到主线必须严格
+const warnOnly = process.argv.includes('--warn') || process.env.PROMPT_LITERALS_MODE === 'warn';
 const texts = corpus();
 const violations = scan(texts);
 
@@ -131,10 +134,16 @@ if (added.length > 0) {
     console.error(`  ${entry.file}:${entry.line} (${entry.cjk} 汉字) ${JSON.stringify(entry.literal.slice(0, 80))}`);
   }
   console.error('改为断言状态机字段（status/phase/emitCheckpoint/枚举/数组长度），或把措辞交给离线 Judge。');
+  if (warnOnly) {
+    console.warn('[test-prompt-literals] PR 模式：以上新增不阻断合并（主线会严格校验）。');
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::warning title=test-prompt-literals::新增 ${added.length} 条锁提示词原句的断言`);
+    }
+  }
 }
 if (stale.length > 0) {
   console.warn(`[test-prompt-literals] baseline 有 ${stale.length} 条已消失，建议运行 --update 收缩基线（只降不升）：`);
   for (const entry of stale.slice(0, 20)) console.warn(`  ${entry.file} ${JSON.stringify(String(entry.literal).slice(0, 60))}`);
 }
-if (added.length > 0) process.exit(1);
-console.log(`[test-prompt-literals] OK：${violations.length} 条 baseline 内，无新增。`);
+if (added.length > 0 && !warnOnly) process.exit(1);
+if (added.length === 0) console.log(`[test-prompt-literals] OK：${violations.length} 条 baseline 内，无新增。`);
