@@ -1429,7 +1429,9 @@ html[data-theme='dark'] .mk-link,
   max-width: 100%;
   border: 0;
   background: transparent;
-  padding: 0;
+  /* 桌面命中区：21px 文本行补 4px 透明内衬到 25px，负外边距抵消，不改行高 */
+  padding: 2px 0;
+  margin-block: -2px;
   font: inherit;
   font-weight: 600;
   color: inherit;

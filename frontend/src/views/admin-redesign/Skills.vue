@@ -1158,14 +1158,14 @@ const primaryCoverageText = computed(() =>
 .sk-name-main--id { font-family: var(--mk-mono); }
 /* 主行是可点的入口（蓝 = 可交互）；按钮复位成文本排版，行高与纯文本行一致 */
 .sk-name-link {
-  padding: 0; border: 0; background: none; text-align: left;
+  padding: 4px 0; margin-block: -4px; border: 0; background: none; text-align: left;
   color: var(--mk-blue-text); cursor: pointer; font-size: inherit;
 }
 .sk-name-link:hover { text-decoration: underline; }
 /* 版本 → 详情「版本」页签（回滚入口与读数同格） */
 .sk-version-link {
   flex: none;
-  padding: 0; border: 0; background: none; cursor: pointer;
+  padding: 5px; margin-block: -5px; margin-inline: -5px; border: 0; background: none; cursor: pointer;
   color: var(--mk-blue-text); font-family: var(--mk-mono);
   font-size: var(--mk-admin-fs-body);
 }
@@ -1173,8 +1173,8 @@ const primaryCoverageText = computed(() =>
 /* 无线上生效 Prompt 时的版本占位（「—」不是可点入口，走 .mk-na 弱化） */
 .sk-ver-na { font-family: var(--mk-mono); font-size: var(--mk-admin-fs-body); }
 /* 操作列里的失败入口（E 项：从 Skill 信息副行提到操作列，与「详情」同级） */
-.sk-fail-link { padding: 0; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
-.sk-detail-link { padding: 0; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
+.sk-fail-link { padding: 2px 0; margin-block: -2px; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
+.sk-detail-link { padding: 2px 0; margin-block: -2px; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：名称 / 版本号 / 操作列两枚文字链在手机上只有
    14–19px 高，手指点不中。触控档把盒子纵向撑到 ≥36px（仓库触控地板），负外边距抵消增量，
    行高不变。内边距与负外边距必须成对写在各条基础规则旁边——基础规则里的 padding: 0

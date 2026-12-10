@@ -1644,7 +1644,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   text-overflow: ellipsis;
   max-width: 260px;
 }
-.exec-stage--link { cursor: pointer; }
+.exec-stage--link { cursor: pointer; padding-block: 4px; margin-block: -4px; }
 .exec-stage--link:hover { color: var(--mk-blue-text); text-decoration: underline; }
 /* 模型 / Tokens 独立列：单行截断（同为 inline span，需 inline-block 让截断生效；
    自动布局下同样给固定上限，模型名过长不撑列） */
@@ -1697,6 +1697,8 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
+  padding-block: 4px;
+  margin-block: -4px;
 }
 .exec-trace:hover { text-decoration: underline; }
 /* Trace 独立列（原型 renderObserve 列位）：短 ID（点击看链路）+ 复制钮同格 */
@@ -1747,7 +1749,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   color: var(--mk-amber);
   white-space: nowrap;
 }
-.tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); cursor: pointer; }
+.tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); cursor: pointer; padding-block: 4px; margin-block: -4px; }
 .tline__session:hover { text-decoration: underline; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：Skill 名 / Trace / 会话号入口在手机上只有 14–20px 高，
    手指点不中。触控档把盒子纵向撑到 ≥36px（仓库触控地板），负外边距抵消增量，行高不变。 */

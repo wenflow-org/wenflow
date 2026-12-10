@@ -1018,7 +1018,7 @@ function clearFilters() {
 .ul-nameline { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ul-nameline strong { min-width: 0; }
 /* 姓名入口（2026-11-11 困惑测试 #13）：常态正文加粗，悬停才上蓝——不整列染蓝 */
-.ul-nameline__link { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; min-width: 0; }
+.ul-nameline__link { padding: 2px 0; margin-block: -2px; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; min-width: 0; }
 .ul-nameline__link:hover { color: var(--mk-blue-text); text-decoration: underline; }
 .ul-nameline .mk-badge { flex: none; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：姓名入口在手机 / 平板上只有 23px 高，手指点不中。
