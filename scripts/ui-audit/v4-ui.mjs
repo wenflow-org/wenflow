@@ -19,7 +19,7 @@
  *   §2/§7 横向溢出
  *
  * 认证：管理台改成真实登录一次（admin API 现在要求 jti 命中 admin_sessions，
- *       离线 JWT 会 403；凭据取 INIT_ADMIN_* / E2E_ADMIN_* / backend/.env）；
+ *       离线 JWT 会 403；凭据由进程环境注入 INIT_ADMIN_* / E2E_ADMIN_*，脚本不读 .env）；
  *       user 域仍离线签 JWT，用真实 userId（validateUserRecord 只查存在性）。
  *
  * 用法：
@@ -63,10 +63,11 @@ const JWT_SECRET = process.env.JWT_SECRET || readEnv('JWT_SECRET');
 if (!JWT_SECRET) throw new Error('JWT_SECRET 未找到（backend/.env）');
 
 const ADMIN_USER = { userId: 'admin_1784375139263_fxejavj', email: 'admin@wenflow.local' };
-/** Admin API 现在要求 jti 命中 admin_sessions（离线 JWT 会 403），巡检改为真实登录一次。 */
+/** Admin API 现在要求 jti 命中 admin_sessions（离线 JWT 会 403），巡检改为真实登录一次。
+    凭据只从进程环境注入，脚本不读取 backend/.env 的账号口令。 */
 const ADMIN_CREDS = {
-  name: process.env.INIT_ADMIN_NAME || process.env.E2E_ADMIN_NAME || readEnv('INIT_ADMIN_NAME'),
-  password: process.env.INIT_ADMIN_PASSWORD || process.env.E2E_ADMIN_PASSWORD || readEnv('INIT_ADMIN_PASSWORD'),
+  name: process.env.INIT_ADMIN_NAME || process.env.E2E_ADMIN_NAME || '',
+  password: process.env.INIT_ADMIN_PASSWORD || process.env.E2E_ADMIN_PASSWORD || '',
 };
 const RICH_USER = {
   // 默认样本会随 dev DB 重置而失效；用 AUDIT_USER_ID / AUDIT_PATH_ID / AUDIT_TASK_ID 覆盖。
@@ -401,7 +402,7 @@ const MEASURE = String.raw`(() => {
 
 async function loginAdminState(browser) {
   if (!ADMIN_CREDS.name || !ADMIN_CREDS.password) {
-    throw new Error('v4-ui 管理台巡检需要 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD（或 E2E_ADMIN_*）');
+    throw new Error('v4-ui 管理台巡检需要进程环境注入 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD（或 E2E_ADMIN_*）');
   }
   const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: DPR });
   const page = await ctx.newPage();
