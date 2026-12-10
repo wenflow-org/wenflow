@@ -211,7 +211,7 @@ onMounted(() => {
 .vl-settings__summary::-webkit-details-marker { display: none; }
 .vl-settings__summary::before { content: '▸'; color: var(--mk-faint); }
 .vl-settings__date[open] .vl-settings__summary::before { content: '▾'; }
-.vl-settings__row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.vl-settings__row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .vl-rpm__input { width: 84px; }
 .vl-rpm__unit {
   font-size: var(--mk-fs-micro);

@@ -176,7 +176,7 @@ function rowTitle(r: RankRow): string {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 4px var(--wf-space-2);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-faint);
   font-variant-numeric: tabular-nums;

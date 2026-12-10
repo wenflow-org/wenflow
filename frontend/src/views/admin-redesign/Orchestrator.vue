@@ -1738,7 +1738,7 @@ html[data-theme='dark'] {
   animation: orch-pulse-blink 2.4s ease-in-out infinite;
 }
 .orch-node__duty { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.45; color: var(--mk-muted); }
-.orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
 .orch-node__part {
   padding: 1px 6px;
   border-radius: var(--mk-radius-sm);

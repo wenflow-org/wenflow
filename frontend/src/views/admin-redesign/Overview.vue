@@ -1601,7 +1601,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 4px var(--wf-space-2);
   padding: 0 0 8px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);

@@ -1530,7 +1530,7 @@ function goExport() {
   margin: 8px 0 0;
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr);
-  gap: 4px 10px;
+  gap: 4px var(--wf-space-2);
   font-size: var(--mk-fs-micro);
 }
 .al-drawer__meta dt { color: var(--mk-faint); }

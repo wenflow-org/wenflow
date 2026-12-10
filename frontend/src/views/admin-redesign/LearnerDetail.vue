@@ -5145,7 +5145,7 @@ const snapshotHint = computed(() => {
 
 /* 进度条统一走 .mk-minibar（shared.css）；本类只保留外边距。
    条子与百分比同一行：数字槽用等宽 + 固定最小宽度，两条路径切换时条子右端不抖。 */
-.ld-progress__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ld-progress__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--wf-space-2); }
 .ld-progress__bar { flex: 1 1 120px; margin: 4px 0; }
 .ld-progress__pct { flex: none; min-width: 44px; text-align: right; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 100% 的口径注脚：不抢百分比，贴着数字排在条子右侧；窄屏自然换到下一行 */
@@ -5566,7 +5566,7 @@ const snapshotHint = computed(() => {
 .ld-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--wf-space-3); }
 .ld-tabbar :deep(.mk-subtabs) { flex: 1 1 auto; min-width: 0; }
 .ld-scope {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   margin-left: auto;
 }
 .ld-scope__label { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); }

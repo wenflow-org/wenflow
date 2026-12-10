@@ -4700,8 +4700,8 @@ async function copyRawJson() {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cp-mat__none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.cp-mat__chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.cp-mat__foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.cp-mat__chips { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
+.cp-mat__foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--wf-space-2); font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-mat__fact { overflow-wrap: anywhere; }
 .cp-mat__src { color: var(--mk-blue-text); text-decoration: none; }
 .cp-mat__src:hover { text-decoration: underline; }

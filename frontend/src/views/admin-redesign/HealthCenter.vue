@@ -1079,7 +1079,7 @@ defineExpose({ refresh })
      展开的明细仍占整行宽（grid-column: 1 / -1），不受影响。 */
   align-items: start;
   grid-template-columns: minmax(0, 1fr) calc(128px * var(--mk-fs-scale)) calc(172px * var(--mk-fs-scale));
-  gap: 0 10px;
+  gap: 0 var(--wf-space-2);
   padding: 0 16px;
   border-bottom: 1px solid var(--mk-line);
 }

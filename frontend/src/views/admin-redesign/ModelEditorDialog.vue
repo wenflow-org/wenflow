@@ -511,7 +511,7 @@ defineExpose({ openWith, close })
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px var(--wf-space-2);
   cursor: pointer;
   list-style: none;
   color: var(--mk-muted);
