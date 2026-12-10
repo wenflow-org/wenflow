@@ -1449,7 +1449,7 @@ async function resetConfig() {
 .ac-topbar__pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -1564,7 +1564,7 @@ async function resetConfig() {
   font-weight: 600;
   color: var(--mk-muted);
 }
-.ac-drawer-sec { display: grid; gap: 10px; }
+.ac-drawer-sec { display: grid; gap: var(--wf-space-2); }
 .ac-drawer-sec__title {
   margin: 0;
   font-size: var(--mk-fs-micro);
@@ -1606,7 +1606,7 @@ async function resetConfig() {
 .ac-yaml-preview--loading { color: var(--mk-muted); }
 
 .ac-key-wrap { display: grid; gap: var(--wf-space-1); min-width: 0; }
-.ac-key-input-row { display: flex; align-items: center; gap: 6px; }
+.ac-key-input-row { display: flex; align-items: center; gap: var(--wf-space-1); }
 .ac-key-input-row .mk-field__input { flex: 1; min-width: 0; }
 .ac-key-toggle {
   flex-shrink: 0;

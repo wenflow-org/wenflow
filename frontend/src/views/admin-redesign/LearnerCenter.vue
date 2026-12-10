@@ -1063,7 +1063,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
 .lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-admin-fs-body); }
 /* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
-.conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
+.conf { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
 /* 「证据不足」（2026-12-05 降噪）：原是琥珀实心底 + 700 字重，与「异常」同级，
    一屏几十行连排成一条黄色带。它是次级说明（这个数别太当真），不是待处理异常——
    退成极浅灰软标：仍在，但不抢「需关注 / 异常」的注意力。 */

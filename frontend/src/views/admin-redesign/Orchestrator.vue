@@ -1504,7 +1504,7 @@ html[data-theme='dark'] {
 .orch-legend__item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
 }
 .orch-legend__line {
   width: 18px;
@@ -1802,7 +1802,7 @@ html[data-theme='dark'] {
 .orch-edge-pill__meta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;

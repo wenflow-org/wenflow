@@ -646,19 +646,19 @@ onMounted(async () => {
 /* 不把卡片强行拉满可视高度：行少时按内容收口，行多时才在表体内滚动。
    保留 mk-card--fill 是为了让它对直接子级 .mk-table-scroll 的 flex 规则继续生效。 */
 .ss-card { flex: 0 1 auto; max-height: 100%; min-height: 0; }
-.ss-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ss-toolbar { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .ss-search { width: 180px; }
 .ss-search :deep(.mk-filter__input) { width: 100%; font-size: var(--mk-fs-micro); }
 
 /* 卡头右组：两枚批量动作（清理全站历史 / 只下线当前账号的其他设备） */
-.ss-head-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.ss-head-acts { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; }
 
 /* 表格内自定义单元格 */
 .ss-tr--current td { background: var(--mk-blue-bg); }
 .ss-tr--current:hover td { background: color-mix(in srgb, var(--mk-blue-bg) 75%, var(--mk-line)); }
 /* 当前行次要文字用 muted 而非 faint：暗色下 faint 叠 16% 蓝行底仅 4.22:1（<4.5 AA） */
 .ss-tr--current .mk-cell-sub { color: var(--mk-muted); }
-.ss-device { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ss-device { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .ss-browser {
   white-space: nowrap;
   overflow: hidden;

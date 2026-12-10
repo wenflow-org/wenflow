@@ -1272,7 +1272,7 @@ defineExpose({ refreshNow })
 .ts-summary { cursor: help; }
 /* 标题 + 尝试次数角标同一行（2026-12-08）：mk-cell-main 是单列 grid，
    直接塞角标会掉到第三行；这里用 flex 让角标紧贴标题右侧，标题仍可省略号截断。 */
-.ts-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ts-title-row { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .ts-title-row strong { min-width: 0; }
 .ts-attempt { flex: none; }
 /* 行首关注度色条已撤（2026-10-03 用户拍板：与「关注」列同源冗余、语义不可发现）；

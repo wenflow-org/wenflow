@@ -372,7 +372,7 @@ useMaskClose(maskRef, () => emit('close'))
 .ld-sess-kp__pct { text-align: right; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
 .ld-sess-block { display: grid; gap: var(--wf-space-2); min-width: 0; }
-.ld-sess-block__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ld-sess-block__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .ld-sess-block__h {
   margin: 0;
   padding-bottom: 6px;
@@ -384,8 +384,8 @@ useMaskClose(maskRef, () => emit('close'))
   opacity: 0.88;
 }
 .ld-sess-block__head .ld-sess-block__h { flex: 1 1 auto; }
-.ld-sess-phase__badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ld-sess-advances { display: flex; flex-wrap: wrap; gap: 6px; }
+.ld-sess-phase__badges { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); align-items: center; }
+.ld-sess-advances { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .ld-sess-advance {
   padding: 2px 8px;
   border: 1px solid var(--mk-line);
@@ -403,7 +403,7 @@ useMaskClose(maskRef, () => emit('close'))
 .ld-sess-empty__hint { display: block; margin-top: 2px; color: var(--mk-faint); line-height: 1.6; }
 .ld-sess-takeaways { margin: 0; padding-left: 18px; display: grid; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 
-.ld-sess-msgs { display: grid; gap: 10px; }
+.ld-sess-msgs { display: grid; gap: var(--wf-space-3); }
 .ld-sess-msg {
   display: grid;
   gap: 3px;

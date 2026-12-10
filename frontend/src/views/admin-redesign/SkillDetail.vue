@@ -1380,7 +1380,7 @@ useEscape(
    .skd-tablewrap 的 overflow-x:auto 拿不到滚动条（右侧「属性/脱敏」列不可达）。
    与 mk-primitives 的 `.mk-page > * { min-width: 0 }` 同款修法，让子项可收缩、横滚真正接管。 */
 .skd-pane > * { min-width: 0; }
-.skd-pad { padding: 12px 16px; display: grid; gap: 10px; align-content: start; }
+.skd-pad { padding: 12px 16px; display: grid; gap: var(--wf-space-2); align-content: start; }
 
 /* ===== 工程：依赖 chips（原型 .chips，index.html 2368） ===== */
 
@@ -1404,7 +1404,7 @@ useEscape(
 .skd-segrow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 12px var(--mk-list-cell-x) 10px;
 }
@@ -1434,7 +1434,7 @@ useEscape(
   grid-template-columns:
     8px minmax(0, 1fr) minmax(64px, 0.3fr) minmax(96px, 0.4fr)
     minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
-  gap: 10px 14px;
+  gap: var(--wf-space-2) 14px;
   align-items: center;
   padding: 8px 4px;
   border: 0;

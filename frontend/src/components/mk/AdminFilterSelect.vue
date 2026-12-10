@@ -289,7 +289,7 @@ function onClearKeydown(e: KeyboardEvent) {
 .afs__opt-tail {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   flex: none;
   padding-top: 1px;
 }

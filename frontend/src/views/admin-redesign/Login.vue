@@ -373,7 +373,7 @@ onMounted(() => {
 
 .field {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
 }
 
 .field__label {

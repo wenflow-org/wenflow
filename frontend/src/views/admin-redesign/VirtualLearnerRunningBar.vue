@@ -118,7 +118,7 @@ function openRunningSession(s: Sample) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   row-gap: var(--wf-space-1);
   min-width: 0;
 }
@@ -148,7 +148,7 @@ function openRunningSession(s: Sample) {
 .vl-running__chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 2px 10px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid color-mix(in srgb, var(--mk-green) 35%, transparent);

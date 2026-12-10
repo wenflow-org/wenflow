@@ -818,7 +818,7 @@ function expiresLabel(iso: string): string {
   justify-content: space-between;
   gap: var(--wf-space-3);
 }
-.an-severity { display: flex; gap: 6px; flex-wrap: wrap; }
+.an-severity { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
 .an-sev {
   padding: 6px 14px;
   border-radius: var(--mk-radius-sm);
@@ -863,7 +863,7 @@ function expiresLabel(iso: string): string {
 }
 @media (min-width: 2800px) {
   .an-body { max-width: 600px; }
-  .an-severity { gap: 10px; }
+  .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 9px 18px; font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 3600px) {

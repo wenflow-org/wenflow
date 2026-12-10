@@ -258,7 +258,7 @@ watch(
 .pagination-left {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
   flex-wrap: wrap;
 }

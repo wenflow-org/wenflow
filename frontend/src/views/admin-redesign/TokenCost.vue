@@ -1192,7 +1192,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   grid-template-columns: minmax(200px, 1fr) 88px 100px 78px 108px 78px 84px 130px 226px;
   justify-content: stretch;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
 }
 

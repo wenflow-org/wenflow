@@ -280,7 +280,7 @@ defineExpose({ open, state })
 .vl-cleanup-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--wf-space-2);
   max-height: 220px;
   overflow-y: auto;
   margin-top: 8px;
@@ -288,7 +288,7 @@ defineExpose({ open, state })
 .vl-cleanup-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 6px 10px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface-2);

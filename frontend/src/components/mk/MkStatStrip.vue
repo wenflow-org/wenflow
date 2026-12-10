@@ -91,7 +91,7 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
 }
 .mk-stat-strip--grid .mk-stat {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   align-content: start;
   padding: 12px 16px;
   border-left: 0;

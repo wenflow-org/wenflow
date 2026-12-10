@@ -1318,7 +1318,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-pool__row--active { background: color-mix(in srgb, var(--mk-blue) 6%, transparent); }
 .mpp-pool__row:last-child { border-bottom: 0; }
 .mpp-pool__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
-.mpp-pool__idline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-pool__idline { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 .mpp-pool__acts { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .mpp-pool__empty { display: grid; gap: var(--wf-space-1); padding: 12px 0; }
 .mpp-pool__empty-hint { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
@@ -1347,7 +1347,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .mpp-eng__model--none { color: var(--mk-muted); }
 
 /* 弹层分区（2026-11-05）：与模型设置弹层同一套「分区标题 + 两列栅格」解剖。 */
-.infra-sec { display: grid; gap: 10px; align-content: start; }
+.infra-sec { display: grid; gap: var(--wf-space-2); align-content: start; }
 .infra-sec + .infra-sec { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--mk-line); }
 .infra-sec__head { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .infra-sec__title {

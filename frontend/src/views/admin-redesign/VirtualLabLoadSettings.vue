@@ -206,7 +206,7 @@ onMounted(() => {
 .vl-settings__block { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .vl-settings__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 /* 可折叠的日期模拟：summary 承担段标题，右侧给一个展开提示 */
-.vl-settings__date { gap: 10px; }
+.vl-settings__date { gap: var(--wf-space-2); }
 .vl-settings__summary { display: flex; align-items: center; gap: var(--wf-space-2); cursor: pointer; list-style: none; }
 .vl-settings__summary::-webkit-details-marker { display: none; }
 .vl-settings__summary::before { content: '▸'; color: var(--mk-faint); }

@@ -164,7 +164,7 @@ onMounted(load)
 <style scoped>
 /* 页签体布局（2026-10-05 tab 化）：披露职责归 .tabs 页签，本体纵向栅格一屏排开；
    flex:1 吃满页签行（否则 flex 子项收 max-content，四格设置不并排、卡右侧留白） */
-.sd-settings { display: grid; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.sd-settings { display: grid; gap: var(--wf-space-2); flex: 1 1 auto; min-width: 0; }
 /* 「启用日期模拟」开关行（原折叠头迁位）：开关+状态文字自成一行 */
 .sd-settings__enable { font-size: var(--mk-fs-body); }
 .sd-settings__enable span { font-weight: 700; }
@@ -175,5 +175,5 @@ onMounted(load)
 .sd-settings__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); }
 .sd-settings__hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sd-settings__hint--bad { color: var(--mk-red, #dc2626); }
-.sd-switch { display: flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); cursor: pointer; }
+.sd-switch { display: flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); cursor: pointer; }
 </style>

@@ -779,7 +779,7 @@ defineExpose({ reload: () => void reload(true) })
 .oc-stats-error {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border-radius: var(--mk-radius-xl);
   border: 1px solid color-mix(in srgb, var(--mk-red) 35%, var(--mk-line));

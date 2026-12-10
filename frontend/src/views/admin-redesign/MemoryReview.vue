@@ -1323,7 +1323,7 @@ td.mr__sub { display: table-cell; }
 .mr-bulk__count { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .mr-bulk__parts { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .mr-bulk__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wf-space-2); }
-.mr-bulk__warn { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
+.mr-bulk__warn { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--wf-space-1); margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-amber); }
 .mr-bulk__warn::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 @media (max-width: 900px) {
   .mr-bulk { grid-template-columns: minmax(0, 1fr); }

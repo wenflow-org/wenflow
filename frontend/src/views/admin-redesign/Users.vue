@@ -1012,10 +1012,10 @@ function clearFilters() {
 .u-c-lastlogin { width: 100px; }
 .ul-user { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .ul-user .mk-cell-main { min-width: 0; flex: 1; }
-/* 姓名行（2026-11-09 审计 A）：姓名 + 身份徽章同行，徽章紧跟文字右侧 6px。
+/* 姓名行（2026-11-09 审计 A）：姓名 + 身份徽章同行，徽章紧跟文字右侧 4px。
    此前徽章在 .ul-tags（margin-left:auto）被推到列右缘，与姓名之间空出整段间隙。
    strong 的 max-width 截断（.mk-cell-main strong）不变，徽章 flex:none 不被压扁。 */
-.ul-nameline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ul-nameline { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .ul-nameline strong { min-width: 0; }
 /* 姓名入口（2026-11-11 困惑测试 #13）：常态正文加粗，悬停才上蓝——不整列染蓝 */
 .ul-nameline__link { padding: 2px 0; margin-block: -2px; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; min-width: 0; }
@@ -1050,7 +1050,7 @@ function clearFilters() {
    2026-10-05 CM6：收敛为全局修饰类 .mk-table--nowrap（表元素已挂该 class）。 */
 
 @media (min-width: 2000px) {
-  .ul-nameline { gap: 6px; }
+  .ul-nameline { gap: var(--wf-space-1); }
 }
 @media (min-width: 2800px) {
   .ul-nameline { gap: 7px; }

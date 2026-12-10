@@ -795,7 +795,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
    连接整段搬进了那张弹窗，右组只负责不被压扁、窄屏可折行。 */
 .mpp-head__conn { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
-.mpp-models { display: grid; gap: 10px; min-width: 0; }
+.mpp-models { display: grid; gap: var(--wf-space-3); min-width: 0; }
 /* 卡头左组：通道名 + 类型 + 连接状态（2026-10-27 由详情头并入卡头） */
 .mpp-head__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 /* 通道类型：平台内置 / 自建通道 */
@@ -863,7 +863,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   font-size: var(--mk-fs-micro);
   line-height: 1.35;
 }
-.mpp-model-row__caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__caps { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 /* 路由使用：单行读数（默认 29 · 指定 4），不把行高撑成两行。 */
 .mpp-model-row__usage { min-width: 0; }
 .mpp-usage {
@@ -877,7 +877,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 }
 .mpp-usage__line { color: var(--mk-muted); }
 .mpp-usage:hover .mpp-usage__line { color: var(--mk-blue-text); }
-.mpp-model-row__status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__status { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 .mpp-cell-empty { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 空模型时的下一步：一句话 + 一个动作，不丢一张只有表头的空表 */
 .mpp-setup {

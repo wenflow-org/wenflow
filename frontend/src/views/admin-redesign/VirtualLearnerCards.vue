@@ -1037,7 +1037,7 @@ watch(liveRefreshSeq, () => {
 .vlc-tierbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 4px 16px 0;
 }
 .vlc-tierbar__tabs,
@@ -1112,7 +1112,7 @@ watch(liveRefreshSeq, () => {
 .vlc-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--wf-space-2);
   padding: 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -1321,7 +1321,7 @@ watch(liveRefreshSeq, () => {
 .vlc-derivedonly {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   margin-left: 10px;
   padding: 0 10px;
   height: 30px;

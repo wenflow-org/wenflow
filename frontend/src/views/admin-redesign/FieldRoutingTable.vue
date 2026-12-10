@@ -591,7 +591,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 0 0 8px;
   border: 0;
@@ -630,7 +630,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
    卡体走全局 .mk-card（描边/圆角/底/阴影统一），本类只留堆叠与表格圆角裁切 */
 .frt__agent { flex-shrink: 0; margin-bottom: 18px; overflow: hidden; }
 /* 卡头走全局 .mk-card__head（title + sub）；本类不再覆写底色/描边/内边距 */
-.frt__agenthead { gap: 10px; }
+.frt__agenthead { gap: var(--wf-space-2); }
 .frt__agentname { font-weight: 700; }
 /* 描述作为 sub：单行截断，不与右侧行数徽章抢位 */
 .frt__agentdesc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -649,7 +649,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.frt__flowwrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.frt__flowwrap { display: inline-flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 .frt__meaningcell {
   max-width: 520px;
   color: var(--mk-muted);
@@ -681,7 +681,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__orch-quick-item b { margin-right: 4px; color: var(--mk-ink); }
 /* 编排弹窗：YAML 是主体，给足宽高；body 纵向 flex 让代码区吃掉剩余高度 */
 .frt__orch-panel { width: min(1100px, 96vw); height: min(90vh, 960px); }
-.frt__orch-panel .mk-modal__body { display: flex; flex-direction: column; gap: 10px; }
+.frt__orch-panel .mk-modal__body { display: flex; flex-direction: column; gap: var(--wf-space-2); }
 
 @media (min-width: 2000px) {
   .frt__filter-count { font-size: var(--mk-fs-micro); }

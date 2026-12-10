@@ -433,7 +433,7 @@ watch(() => route.query.session, (val) => {
 .sa-pending { padding: 32px 16px; }
 
 .sa-report { margin-bottom: 12px; }
-.sa-verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 2px 10px; }
+.sa-verdict { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; padding: 0 2px 10px; }
 .sa-verdict__overall { font-size: var(--mk-fs-emphasis); font-weight: 700; color: var(--mk-ink); }
 
 .sa-integrity { margin-bottom: 10px; }
@@ -453,7 +453,7 @@ watch(() => route.query.session, (val) => {
 
 .sa-finding, .sa-rec, .sa-ev { padding: 10px 2px; border-bottom: 1px dashed var(--mk-line); }
 .sa-finding:last-child, .sa-rec:last-child, .sa-ev:last-child { border-bottom: 0; }
-.sa-finding__head, .sa-rec__head, .sa-ev__head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sa-finding__head, .sa-rec__head, .sa-ev__head { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .sa-finding__title, .sa-rec__action { font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .sa-finding__detail, .sa-rec__why, .sa-ev__reading { margin: 6px 0 0; font-size: var(--mk-fs-body); color: var(--mk-muted); line-height: 1.55; }
 .sa-finding__refs, .sa-rec__refs { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }

@@ -170,14 +170,14 @@ const countHint = computed(() => {
    max-width: 2000px + margin: auto，超宽屏下两块的收窄点不同，页面出现两条右缘基准线。
    全页宽度上限现在只在 Orchestrator 定义一次（--orch-max），组件内不自钉宽度。 */
 .smc { display: grid; gap: var(--wf-space-2); min-width: 0; }
-.smc__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.smc__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .smc__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .smc__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 .smc__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-3);
 }
 /* 机制卡压缩（2026-12-05 收尾第 3 轮）：原先每张卡 padding 12/14 + 条目 5px 竖距，
    goal 这种只有 1 项的阶段也要占 136px 高，把头部长到 4 层。现在：
@@ -186,7 +186,7 @@ const countHint = computed(() => {
 .smc__card {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);

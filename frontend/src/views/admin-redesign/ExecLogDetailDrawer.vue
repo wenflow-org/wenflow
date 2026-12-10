@@ -377,7 +377,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 .exec-drawer__state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);
@@ -403,7 +403,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 .exec-drawer__prompt-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: var(--wf-space-1) 14px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
 }
@@ -432,7 +432,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 .exec-attempt__retry { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); }
 .exec-attempt__cache { font-weight: 700; color: var(--mk-green); }
 .exec-attempt__dur { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.exec-attempt__meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.exec-attempt__meta { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .exec-attempt__err { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-red); word-break: break-all; }
 .exec-drawer__gateway { display: grid; gap: var(--wf-space-1); }
 .exec-drawer__gateway > span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }

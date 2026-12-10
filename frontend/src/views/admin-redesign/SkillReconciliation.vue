@@ -474,7 +474,7 @@ defineExpose({ refresh, recReport, recDiff });
 </script>
 <style scoped>
 .sk-rec { margin-top: 0; }
-.sk-rec-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px 4px; }
+.sk-rec-tools { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; padding: 10px 14px 4px; }
 .sk-rec__title { display: flex; flex-direction: column; gap: 2px; }
 .sk-rec__clear { width: fit-content; }
 .sk-rec-flash { animation: sk-rec-flash 1.4s ease 2; }
@@ -486,7 +486,7 @@ defineExpose({ refresh, recReport, recDiff });
    tr:hover 覆盖在上；不额外加左色条（判例 47c66bc2「色条撤销」）。 */
 .sk-rec-row--flagged { background: color-mix(in srgb, var(--mk-red) 6%, transparent); }
 
-.sk-rec__pills { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; align-items: center; }
+.sk-rec__pills { display: inline-flex; gap: var(--wf-space-1); margin-left: auto; flex-wrap: wrap; align-items: center; }
 /* 登记册口径说明（2026-12-01）：Skill 目录徽标少于这里的登记总数，差值来自外部能力与 handler-only，
    把差值原因放在同一行，避免运营把两边当成同一集合。 */
 .sk-rec__scope { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -523,7 +523,7 @@ defineExpose({ refresh, recReport, recDiff });
    换同色系深档 --mk-accent-deep（亮 5.68:1 / 暗 5.92:1），字号档位不动 */
 .sk-rec-group__name { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-accent-deep); }
 .sk-rec-group__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); margin-left: 10px; }
-.sk-rec-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--mk-line); font-size: var(--mk-fs-micro); }
+.sk-rec-legend { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--mk-line); font-size: var(--mk-fs-micro); }
 .sk-rec-legend__item { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
 .sk-rec-legend .mk-card__meta { margin-left: auto; }
 
@@ -532,7 +532,7 @@ defineExpose({ refresh, recReport, recDiff });
    scoped style，跨组件不生效 → 对账行健康点不可见、样式全丢。scoped 隔离机制
    不动，改为本组件自带同款声明（保持与宿主目录表视觉一致）。 */
 /* 行可点由表级 .mk-table--click 承担（cursor + 键盘焦点描边），本组件不再私持 cursor */
-.sk-cell { display: flex; align-items: center; gap: 10px; }
+.sk-cell { display: flex; align-items: center; gap: var(--wf-space-2); }
 .sk-id-main {
   font-family: var(--mk-mono);
   font-weight: 700;

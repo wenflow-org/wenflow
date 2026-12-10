@@ -65,7 +65,7 @@ function toggle(e: MouseEvent, on: boolean) {
 .mk-switch {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 2px 0;
   border: 0;
   background: none;

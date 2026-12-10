@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
 .mk-mp__id { font-size: var(--mk-fs-body); overflow-wrap: anywhere; }
 .mk-mp__opt-label { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .mk-mp__opt-note { color: var(--mk-amber); font-size: var(--mk-fs-micro); }
-.mk-mp__meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mk-mp__meta { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .mk-mp__tags { display: inline-flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .mk-mp__price { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .mk-mp__empty { padding: 14px 8px; color: var(--mk-faint); font-size: var(--mk-fs-micro); text-align: center; }

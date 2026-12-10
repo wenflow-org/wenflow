@@ -323,7 +323,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
   flex: 1 1 auto;
   min-height: 0;
@@ -335,7 +335,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb__mech-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--mk-line);

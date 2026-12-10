@@ -638,7 +638,7 @@ defineExpose({ openWith, isOpen: () => open.value })
 }
 /* 说明与「显示全部」并排：两者之间要有缝，否则读成一句「…显示全部…」 */
 .pmd-hint__left { display: inline-flex; align-items: center; gap: var(--wf-space-1) var(--wf-space-3); flex-wrap: wrap; min-width: 0; }
-.pmd-foot { align-items: center; gap: 10px; }
+.pmd-foot { align-items: center; gap: var(--wf-space-2); }
 .pmd-manual { margin-right: auto; font-size: var(--mk-fs-micro); }
 .pmd-foot__count { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .pmd-foot__count b { color: var(--mk-ink); }

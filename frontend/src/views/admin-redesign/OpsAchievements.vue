@@ -787,7 +787,7 @@ onMounted(() => {
 .ac-grant-target {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -796,7 +796,7 @@ onMounted(() => {
 .ac-grant-target > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
 .ac-grant-target strong { font-size: var(--mk-fs-body); }
 
-.ac-candidates { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.ac-candidates { display: grid; gap: var(--wf-space-2); max-height: 220px; overflow-y: auto; }
 .ac-candidate {
   display: grid;
   gap: 1px;

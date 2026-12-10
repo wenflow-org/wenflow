@@ -178,7 +178,7 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
   .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 2800px) {
-  .mk-kpi { padding: 15px 19px; gap: 6px; }
+  .mk-kpi { padding: 15px 19px; gap: var(--wf-space-2); }
   .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 3600px) {

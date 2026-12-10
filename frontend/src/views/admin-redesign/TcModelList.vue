@@ -123,7 +123,7 @@ function rowTitle(r: RankRow): string {
 .tc-models {
   display: grid;
   align-content: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex: 1 1 auto;
   padding: 4px 14px 12px;
 }
@@ -146,7 +146,7 @@ function rowTitle(r: RankRow): string {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tc-models__cost { flex: 0 0 auto; display: flex; align-items: baseline; gap: 6px; }
+.tc-models__cost { flex: 0 0 auto; display: flex; align-items: baseline; gap: var(--wf-space-1); }
 .tc-models__usd {
   font-family: var(--mk-mono);
   font-variant-numeric: tabular-nums;

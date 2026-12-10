@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.payload-block { display: grid; gap: 6px; min-width: 0; }
+.payload-block { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .payload-block__head {
   display: flex;
   align-items: center;

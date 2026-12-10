@@ -260,7 +260,7 @@ function rowTitle(r: RankRow): string {
 .tc-table__row {
   display: grid;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   /* 2026-11-04：行不得压到七列最小内容宽以下（否则数字列互相挤字），
      窄屏溢出交由 .tc-table 的横滚接管；宽屏 min-content 仍低于可用宽，行为不变。 */
   min-width: min-content;

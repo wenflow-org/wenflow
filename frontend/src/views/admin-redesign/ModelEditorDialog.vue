@@ -487,7 +487,7 @@ defineExpose({ openWith, close })
   opacity: 1;
 }
 .med-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); }
-.med-price { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.med-price { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-2); }
 /* 生效范围说明：极轻灰字，贴着价格输入框下沿——它回答的是「按保存之后会发生什么」 */
 .med-price__scope {
   margin: 8px 0 0;
@@ -563,7 +563,7 @@ defineExpose({ openWith, close })
   background: var(--mk-surface-2);
 }
 /* 推理强度挡位：一排「词 + 删除」，末尾一个输入框（填的就是请求里发的那个值） */
-.med-efforts__list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.med-efforts__list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); }
 .med-effort {
   display: inline-flex;
   align-items: center;

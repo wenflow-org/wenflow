@@ -445,7 +445,7 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin: 0 0 14px;
   padding: 10px 0;
   background: var(--mk-bg);
@@ -458,11 +458,11 @@ onMounted(() => {
 .mg__error-text { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; }
 
 /* 分组目录：七个分组平铺时给入口，每条带该组条数 */
-.mg__toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.mg__toc { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); margin: 0 0 18px; }
 .mg__toc-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 4px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);

@@ -5559,7 +5559,7 @@ const snapshotHint = computed(() => {
    两组 chips 同排、以竖分隔线分域；默认档（有效 / 全部）把噪声挡在默认视野外。
    下内边距不可省：实测 0 间距时胶囊底边与表头上边线贴合（用户走查「和下面重叠了」），
    给 12px 与区块节奏一致 */
-.ld-filtbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px 16px; }
+.ld-filtbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1) 14px; padding: 12px 16px; }
 /* 页签 + 路径作用域同一行（2026-10-24 用户「这个切换位置换一下」）。
    页签 flex 撑满，下划线从页签一直画到作用域左侧；作用域靠右、与页签垂直居中。
    窄屏放不下时作用域整组换行并右对齐（不压缩 select 到不可读）。 */

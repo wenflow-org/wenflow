@@ -1022,7 +1022,7 @@ onMounted(() => {
   font-weight: 400;
   color: var(--mk-ink);
 }
-.gc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.gc-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 /* 澄清轮次（2026-12-05 五页统一）：改回右对齐 + tabular-nums。
    2026-11-09 曾因「表头在左、数据在右各站一边」改为左对齐，但那个问题来自**表头没有一起右对齐**
    ——全站原语 `.mk-table th.mk-num { text-align: right }` 就是为这件事存在，表头挂上 mk-num

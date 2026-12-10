@@ -225,7 +225,7 @@ defineExpose({ open })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin: 2px 0 4px;
 }
 .vl-sample-pills {

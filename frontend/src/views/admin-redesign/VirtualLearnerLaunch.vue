@@ -294,7 +294,7 @@ defineExpose({ open })
 .vl-story-option:hover { background: var(--mk-hover-surface); }
 .vl-story-option:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .vl-story-option.is-selected { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
-.vl-story-option__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.vl-story-option__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .vl-story-option__top strong { min-width: 0; font-size: var(--mk-fs-body); }
 .vl-story-option__top span,
 .vl-story-option__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }

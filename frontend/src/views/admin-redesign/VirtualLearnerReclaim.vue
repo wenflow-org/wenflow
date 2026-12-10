@@ -204,7 +204,7 @@ defineExpose({ open, state })
 .vl-reclaim-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--wf-space-2);
   max-height: 240px;
   overflow-y: auto;
   margin-top: 8px;
@@ -212,7 +212,7 @@ defineExpose({ open, state })
 .vl-reclaim-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 7px 10px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface-2);

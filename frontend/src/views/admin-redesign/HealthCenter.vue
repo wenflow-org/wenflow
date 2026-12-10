@@ -1087,7 +1087,7 @@ defineExpose({ refresh })
 /* 32→48：32 时子行标题与父组名几乎同 x（实测 331 vs 332），层级读不出来 */
 .hc-group > .hc-checks > .hc-check { padding-left: 48px; }
 .hc-check:last-child { border-bottom: none; }
-.hc-check__row { display: flex; align-items: center; gap: 10px; padding: 10px 0; min-width: 0; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.hc-check__row { display: flex; align-items: center; gap: var(--wf-space-2); padding: 10px 0; min-width: 0; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
 /* 计数 + 语义两格定宽：语义词长短不一（正常 / 基准不一致 / 运行时观测），
    用 flex 右对齐会让数字随语义词宽度左右漂移；改成「34px 数字槽 + 剩余语义槽」，
    13 行检查的数字落在同一条竖线上（三态对齐）。 */
@@ -1110,7 +1110,7 @@ defineExpose({ refresh })
 .hc-check__main strong { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .hc-check__main span { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* 展开箭头贴标题尾（2026-10-31 外部评审）：不跨到行右缘 */
-.hc-check__titleline { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.hc-check__titleline { display: flex; align-items: baseline; gap: var(--wf-space-1); min-width: 0; }
 .hc-check__num { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
 /* 语义标签（2026-12-09 暗色走查）：此前底衬用 `var(--mk-line)`——那是**边框**色，
    浅色档 #e6ebf4 尚可读作淡灰块，暗色档是 #303846 的中灰，压在近黑的卡面上
@@ -1151,7 +1151,7 @@ defineExpose({ refresh })
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-2);
 }
 .hc-raw-list li {
   padding: 6px 8px;

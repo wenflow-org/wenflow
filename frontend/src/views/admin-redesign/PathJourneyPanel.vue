@@ -852,7 +852,7 @@ async function retryGeneration() {
 .pd-stage__head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 12px 0;
   border: 0;
@@ -887,7 +887,7 @@ async function retryGeneration() {
   padding-top: 12px;
 }
 /* 阶段内容层（#54）：描述/目标/核心概念/预计学时；与任务行同栏，底部分隔开 */
-.pd-stage__brief { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--mk-line); }
+.pd-stage__brief { display: grid; gap: var(--wf-space-2); padding-bottom: 8px; border-bottom: 1px solid var(--mk-line); }
 /* 宽屏阅读区：阶段说明/目标限 64em，右栏 320px 之外再多出来的宽度也不把正文拉成百字长行 */
 /* 里程碑说明与目标（2026-12-06 宽屏复查）：原锁 64em，高分屏上在卡片刚过 55% 就折行、
    与下方满宽的任务行列节奏脱节。现在随左栏满宽；状态标在阶段头独立一行，不需要右侧让位。 */
@@ -903,7 +903,7 @@ async function retryGeneration() {
 .pd-task {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -938,7 +938,7 @@ async function retryGeneration() {
 .pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .pd-task__main { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .pd-task__title { font-size: var(--mk-fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-task__subline { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.pd-task__subline { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; flex-wrap: wrap; }
 .pd-task__sub { color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 /* 任务级资料引用：浅灰胶囊跟在「拆解 · 25 分钟」后，点开直接看命中资料 */
 .pd-task__cite {

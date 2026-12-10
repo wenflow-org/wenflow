@@ -164,7 +164,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);
@@ -175,7 +175,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
   display: grid;
   grid-template-columns: minmax(180px, 250px) minmax(120px, 1fr) 68px;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .trace-chain__ruler { padding-bottom: 2px; border-bottom: 1px dashed var(--mk-line); }
@@ -190,7 +190,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 .trace-chain__dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--mk-muted); }

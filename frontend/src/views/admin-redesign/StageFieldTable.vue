@@ -460,7 +460,7 @@ function marksOf(r: MergedRow): string[] {
 <style scoped>
 /* 单列显式 minmax(0,1fr)（2026-12-05 1280 走查）：grid 的隐式 track 是 auto，
    下限是 max-content——子项的 min-width:0 也压不住它，表格的最小宽度会顶穿容器。 */
-.ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2); min-width: 0; }
 /* 宽度完全交给页面容器（2026-12-05 收尾第 3 轮）：这里原先自己挂着 max-width: 2000px
    + margin: 0 auto，与「本阶段三层机制」各挂一份，超宽屏下两块的收窄点不同，页面出现
    两条右缘基准线。全页宽度上限现在只由 Orchestrator 的 --orch-max 一处定义

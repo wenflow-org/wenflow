@@ -427,7 +427,7 @@ defineExpose({ openWith, openPicker })
 .cdd-picker__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 .cdd-group {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
@@ -486,7 +486,7 @@ defineExpose({ openWith, openPicker })
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .cdd-card__title {
