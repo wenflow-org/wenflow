@@ -18,8 +18,9 @@
  *   §7.5.2 / §7.5.7 对比度：正文 4.5:1、大字 3:1
  *   §2/§7 横向溢出
  *
- * 认证：离线签 JWT（JWT_SECRET 取 backend/.env）——admin 域无 DB 校验；
- *       user 域用真实 userId（validateUserRecord 只查存在性）。
+ * 认证：管理台改成真实登录一次（admin API 现在要求 jti 命中 admin_sessions，
+ *       离线 JWT 会 403；凭据取 INIT_ADMIN_* / E2E_ADMIN_* / backend/.env）；
+ *       user 域仍离线签 JWT，用真实 userId（validateUserRecord 只查存在性）。
  *
  * 用法：
  *   node scripts/ui-audit.mjs --mode=v4-ui                      # 全站亮色
@@ -62,6 +63,11 @@ const JWT_SECRET = process.env.JWT_SECRET || readEnv('JWT_SECRET');
 if (!JWT_SECRET) throw new Error('JWT_SECRET 未找到（backend/.env）');
 
 const ADMIN_USER = { userId: 'admin_1784375139263_fxejavj', email: 'admin@wenflow.local' };
+/** Admin API 现在要求 jti 命中 admin_sessions（离线 JWT 会 403），巡检改为真实登录一次。 */
+const ADMIN_CREDS = {
+  name: process.env.INIT_ADMIN_NAME || process.env.E2E_ADMIN_NAME || readEnv('INIT_ADMIN_NAME'),
+  password: process.env.INIT_ADMIN_PASSWORD || process.env.E2E_ADMIN_PASSWORD || readEnv('INIT_ADMIN_PASSWORD'),
+};
 const RICH_USER = {
   // 默认样本会随 dev DB 重置而失效；用 AUDIT_USER_ID / AUDIT_PATH_ID / AUDIT_TASK_ID 覆盖。
   id: process.env.AUDIT_USER_ID || 'b88f4354-8a90-4d77-aa56-1d6d9718fe30',
@@ -123,6 +129,8 @@ const DPR = (() => {
 })();
 const SHOTS = args.includes('--shots');
 const ONLY = (() => {
+  const inline = args.find((a) => a.startsWith('--only='));
+  if (inline) return new Set(inline.slice('--only='.length).split(',').map((s) => s.trim()));
   const i = args.indexOf('--only');
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
 })();
@@ -258,6 +266,12 @@ const MEASURE = String.raw`(() => {
   const numv = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
   const role = { micro: numv(rootCs.getPropertyValue('--mk-fs-micro')), body: numv(rootCs.getPropertyValue('--mk-fs-body')), emphasis: numv(rootCs.getPropertyValue('--mk-fs-emphasis')) };
   const roleVals = Object.values(role).filter((v) => v !== null);
+  // 管理台字号是四档（aux/body 随断点抬），aux 属于 ADMIN_VISUAL_LAYER_SPEC §2.5 的规范档；
+  // 仅管理壳下豁免，避免把 12px 辅助字误报成“档外”。
+  if (document.querySelector('.mshell')) {
+    const aux = numv(rootCs.getPropertyValue('--mk-admin-fs-aux'));
+    if (aux !== null) roleVals.push(aux);
+  }
   const fs = {};
   for (const el of all()) {
     if (el.children.length) continue;
@@ -272,7 +286,7 @@ const MEASURE = String.raw`(() => {
   const offScaleSamples = {};
   for (const [k, c] of Object.entries(fs)) {
     const v = parseFloat(k);
-    if (roleVals.length === 3 && v > role.emphasis + 0.01) { display[k] = c; continue; }
+    if (role.micro !== null && role.body !== null && role.emphasis !== null && v > role.emphasis + 0.01) { display[k] = c; continue; }
     if (roleVals.some((rv) => Math.abs(rv - v) < 0.01)) continue;
     offScale[k] = c;
   }
@@ -382,8 +396,40 @@ const MEASURE = String.raw`(() => {
   return out;
 })()`;
 
+async function loginAdminState(browser) {
+  if (!ADMIN_CREDS.name || !ADMIN_CREDS.password) {
+    throw new Error('v4-ui 管理台巡检需要 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD（或 E2E_ADMIN_*）');
+  }
+  const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: DPR });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '/admin/login', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const inputs = await page.locator('input').all();
+  if (inputs.length < 2) throw new Error('管理员登录页输入框不足 2 个');
+  await inputs[0].fill(ADMIN_CREDS.name);
+  await inputs[1].fill(ADMIN_CREDS.password);
+  const [resp] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/admin-auth/login') && r.request().method() === 'POST',
+      { timeout: 15000 },
+    ),
+    page.click('button:has-text("登录后台")'),
+  ]);
+  if (!resp.ok()) throw new Error(`管理员登录失败：HTTP ${resp.status()}`);
+  await page.waitForURL(
+    (u) => u.pathname.startsWith('/admin') && !u.pathname.endsWith('/login'),
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(400);
+  const state = await ctx.storageState();
+  await ctx.close();
+  return state;
+}
+
 async function run() {
   const browser = await chromium.launch({ headless: true });
+  const needsAdmin = SIDE !== 'user';
+  const adminState = needsAdmin ? await loginAdminState(browser) : null;
   const pages = [
     ...(SIDE === 'user' ? [] : ADMIN_PAGES.map((p) => ({ ...p, side: 'admin' }))),
     ...(SIDE === 'admin' ? [] : USER_PAGES.map((p) => ({ ...p, side: 'user' }))),
@@ -393,11 +439,17 @@ async function run() {
   const shotDir = join(REPO, '.ui-audit', `v4-ui-${THEME}-${SIDE}-${WIDTH}x${HEIGHT}@${DPR}x`);
   if (SHOTS) mkdirSync(shotDir, { recursive: true });
   for (const [name, url, side] of pages.map((p) => [p[0], p[1], p.side])) {
-    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: DPR });
-    await ctx.addCookies([
-      { name: 'wenflow_admin_token', value: ADMIN_TOKEN, domain: 'localhost', path: '/' },
+    const usingAdminState = side === 'admin' && !!adminState;
+    const ctx = await browser.newContext({
+      viewport: { width: WIDTH, height: HEIGHT },
+      deviceScaleFactor: DPR,
+      ...(usingAdminState ? { storageState: adminState } : {}),
+    });
+    const cookies = [
       { name: 'wenflow_token', value: USER_TOKEN, domain: 'localhost', path: '/' },
-    ]);
+    ];
+    if (!usingAdminState) cookies.push({ name: 'wenflow_admin_token', value: ADMIN_TOKEN, domain: 'localhost', path: '/' });
+    await ctx.addCookies(cookies);
     await ctx.addInitScript((th) => {
       try {
         localStorage.setItem('v2_theme', th); localStorage.setItem('wenflow-theme', th); localStorage.setItem('wf_admin_theme', th);

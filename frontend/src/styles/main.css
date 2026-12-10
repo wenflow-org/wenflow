@@ -860,13 +860,13 @@ html[data-theme='dark'] {
   /* 数据范围分段器暗色档（2026-12-05 用户定稿）：靠明度差，不用亮色。
      槽 #121418 比页面底(#141415)再深半级 → 读作「嵌进去的一条槽」；
      滑块 #27272a 只比槽亮一档 + 10% 白描边 → 激活项被读出来但不发光。
-     未激活文字 #71717a 对槽底 ≈4.6:1，过 AA。 */
+     未激活文字 #8a8a93 对槽底 ≈5.39:1，过 AA。 */
   --mk-scope-track-bg: #121418;
   --mk-scope-track-line: rgba(255, 255, 255, 0.08);
   --mk-scope-thumb-bg: #27272a;
   --mk-scope-thumb-line: rgba(255, 255, 255, 0.10);
   --mk-scope-thumb-ink: #f4f4f5;
-  --mk-scope-idle-ink: #71717a;
+  --mk-scope-idle-ink: #8a8a93;
   --mk-scope-idle-ink-hover: #d4d4d8;
   --mk-graph-clear-bg: #313235;
   --mk-graph-clear-bg-hover: #434447;

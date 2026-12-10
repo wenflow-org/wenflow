@@ -1622,7 +1622,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
 /* 无主行的成功行：副行升为主行——会话 ID 用主行字号与字重，普通行仍是副行小字 */
 .exec-cell--bare { display: flex; align-items: center; }
 .exec-cell--bare .exec-cell__sub { margin-top: 0; }
-.tline__session--lead { font-size: var(--mk-admin-fs-body); color: var(--mk-blue, #2f6ae0); }
+.tline__session--lead { font-size: var(--mk-admin-fs-body); color: var(--mk-blue-text, #2f6ae0); }
 /* 搜索 + 精确 ID 入口（2026-11-07 工具栏收口）：浮层锚在搜索框这一组里，不再单独占一枚触发钮 */
 .exec-search { position: relative; display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .exec-search__adv { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); white-space: nowrap; }
@@ -1749,7 +1749,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   color: var(--mk-amber);
   white-space: nowrap;
 }
-.tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue, #2f6ae0); cursor: pointer; padding-block: 4px; margin-block: -4px; }
+.tline__session { font-size: var(--mk-fs-micro); color: var(--mk-blue-text, #2f6ae0); cursor: pointer; padding-block: 4px; margin-block: -4px; }
 .tline__session:hover { text-decoration: underline; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：Skill 名 / Trace / 会话号入口在手机上只有 14–20px 高，
    手指点不中。触控档把盒子纵向撑到 ≥36px（仓库触控地板），负外边距抵消增量，行高不变。 */
