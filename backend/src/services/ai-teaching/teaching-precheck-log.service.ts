@@ -25,6 +25,7 @@ import type { TeachingPrecheck, TeachingPrecheckMode } from './teaching-precheck
 export type PrecheckSkipReason =
   | 'off'
   | 'not-configured'
+  /** 历史值：本地关键词预筛已于 2026-12-10 删除，新行不会再出现；存量行仍可读。 */
   | 'prefilter-miss'
   | 'empty-message'
   | 'timeout'
@@ -37,7 +38,7 @@ export interface PrecheckLogInput {
   mode: TeachingPrecheckMode;
   /** 判定结果；null 表示这次没拿到判定 */
   precheck: TeachingPrecheck | null;
-  /** 影子期词面基线（patternStudentIntents 的结论），仅 shadow 模式有 */
+  /** 历史字段：影子期词面基线已随关键词拦截一并删除，现恒为 null */
   baseline?: Record<string, unknown> | null;
   /** 本轮学生消息长度 */
   inputChars?: number;
@@ -127,6 +128,8 @@ export function summarizePrecheckHits(precheck: TeachingPrecheck | null): Preche
     ['skipExplanationRequest', precheck.skipExplanationRequest === true, precheck.skipExplanationConfidence ?? 0],
     ['endLessonRequest', precheck.endLessonRequest === true, precheck.endLessonConfidence ?? 0],
     ['helpRequest', precheck.helpRequest === true, precheck.helpConfidence ?? 0],
+    ['reclaimExplanationRequest', precheck.reclaimExplanationRequest === true, precheck.reclaimExplanationConfidence ?? 0],
+    ['contentConfusion', precheck.contentConfusion === true, precheck.contentConfusionConfidence ?? 0],
   ];
   return {
     studentNeed: precheck.studentNeed,

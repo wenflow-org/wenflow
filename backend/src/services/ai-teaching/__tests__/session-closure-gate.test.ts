@@ -119,15 +119,18 @@ describe('evaluateSessionClosable', () => {
     expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
   })
 
-  it('放行不影响留痕：审计与 409 门禁不同源，未答末问一定写进待验证', () => {
-    // 诚实记录是放行的前提：buildClosureAudit 故意不共享 409 门禁的「只认结构化状态」口径，
-    // 而是继续用末句文本兜底，所以「学员确认放行」的课照样被审计判为 openQuestion，再由
-    // appendClosureFollowUp 把「待验证：<末问>」确定性置顶进总结的 actionPlan（不依赖 LLM 是否诚实）。
+  it('放行不影响留痕：模型声明仍在等作答时，未答末问一定写进待验证', () => {
+    // 诚实记录是放行的前提：409 门禁可被学员确认/backstop 放行，但审计照样记 openQuestion，
+    // 再由 appendClosureFollowUp 把「待验证：<末问>」确定性置顶进总结的 actionPlan。
     const messages = [
       { role: 'user', content: '我做完了' },
       { role: 'assistant', content: '那这一步为什么要先乘？' },
     ]
-    const audit = buildClosureAudit({ messages, teachingState: {}, endReason: 'manual-end' })
+    const audit = buildClosureAudit({
+      messages,
+      teachingState: { awaitingLearnerResponse: true },
+      endReason: 'manual-end',
+    })
     expect(audit.openQuestion).toBe(true)
     expect(audit.question).toContain('为什么要先乘')
     const summary = appendClosureFollowUp({ actionPlan: ['继续练下一组'] }, audit)
@@ -237,20 +240,23 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
   ]
 
   it('末问未答 → openQuestion=true，记录原因码与原问题', () => {
-    const audit = buildClosureAudit({ messages: openMessages, teachingState: { completionDeferrals: 2 } })
+    const audit = buildClosureAudit({
+      messages: openMessages,
+      teachingState: { awaitingLearnerResponse: true, completionDeferrals: 2 },
+    })
     expect(audit.openQuestion).toBe(true)
     expect(audit.code).toBe('FINALIZATION_OPEN_QUESTION')
     expect(audit.question).toContain('为什么要先乘')
     expect(audit.deferredTimes).toBe(2)
   })
 
-  it('学生已答 → openQuestion=false', () => {
+  it('模型声明不在等作答 → openQuestion=false（不按正文问号猜）', () => {
     const audit = buildClosureAudit({
       messages: [
         { role: 'assistant', content: '那这一步为什么要先乘？' },
         { role: 'user', content: '因为有括号' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: false },
     })
     expect(audit.openQuestion).toBe(false)
     expect(audit.question).toBeNull()
@@ -275,7 +281,7 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
   })
 
   it('appendClosureFollowUp 把待验证置顶且可重复调用不重复', () => {
-    const audit = buildClosureAudit({ messages: openMessages, teachingState: {} })
+    const audit = buildClosureAudit({ messages: openMessages, teachingState: { awaitingLearnerResponse: true } })
     const summary = { actionPlan: ['继续练习', '待验证：旧项'], topicSummary: 'x' }
     const once = appendClosureFollowUp(summary, audit)
     const twice = appendClosureFollowUp(once, audit)
@@ -285,13 +291,13 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
     expect(twice.actionPlan).toEqual(once.actionPlan)
   })
 
-  it('无问号但要求提交/回答 → 仍判未闭合（离线评审实测漏网）', () => {
+  it('无问号但模型声明在等交付 → 仍判未闭合', () => {
     const submit = buildClosureAudit({
       messages: [
         { role: 'user', content: '标签都填好了' },
         { role: 'assistant', content: '核对完成。请更新后的 8 行标签发给我做最后确认。' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
     })
     expect(submit.openQuestion).toBe(true)
     expect(submit.code).toBe('FINALIZATION_OPEN_QUESTION')
@@ -302,19 +308,19 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
         { role: 'user', content: '上午4周，下午2周，晚上3周' },
         { role: 'assistant', content: '数据很清晰。现在请回答下面的快速题，确认我们对忙闲倾向的判断：' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: true },
     })
     expect(answer.openQuestion).toBe(true)
     expect(answer.question).toContain('请回答')
   })
 
-  it('课后建议/下一节预告不算未闭合请求', () => {
+  it('课后建议/下一节预告且模型声明不在等 → 不算未闭合', () => {
     const audit = buildClosureAudit({
       messages: [
         { role: 'user', content: '好，我记下了' },
         { role: 'assistant', content: '课内诊断闭环已完成，可以收尾了。课后建议：把这套排查逻辑整理成简短记录，下次遇到类似情况直接对照检查。' },
       ],
-      teachingState: {},
+      teachingState: { awaitingLearnerResponse: false },
     })
     expect(audit.openQuestion).toBe(false)
     expect(audit.question).toBeNull()
@@ -324,8 +330,11 @@ describe('buildClosureAudit / appendClosureFollowUp', () => {
 /**
  * #164：回合门禁（引擎：本回合要不要宣布完成）与收束入口（complete_task 能不能结算）
  * 必须同源。旧实现的僵局：末句「今天就到这里，有问题随时告诉我」不含问号 → 引擎判完成、
- * 前端展示完成入口 → 用户点「完成任务」→ 收束入口的 detectOpenRequest 命中「告诉我」→ 409，
+ * 前端展示完成入口 → 用户点「完成任务」→ 收束入口按同一判据 409，
  * 而产品内没有第二个出口，任务结算被卡死。
+ *
+ * 2026-12-10：两侧都只认结构化状态（pendingCheckpoint / control.awaitingLearnerResponse），
+ * 不再扫正文问号或「告诉我/发给我」类措辞。
  */
 describe('#164 收束入口与回合门禁同源', () => {
   const courtesy = '今天就到这里，有问题随时告诉我。'

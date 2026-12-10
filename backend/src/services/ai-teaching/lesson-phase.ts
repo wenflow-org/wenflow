@@ -294,17 +294,9 @@ function normalizeLastAdvance(raw: unknown): LessonPhaseAdvance | null {
 }
 
 /**
- * 学生对「材料/任务本身」发懵的信号（2026-11-27 真课：开场说「用的是两小段示意转述」
- * 却一句都没摆出来，学生回「我都不知道是什么事情啊」，阶段机照样推进到建构）。
- * 只用于点名阶段：那里的「不知道」只可能是听不懂课，不可能是答不出题。
+ * 学生对「材料/任务本身」发懵的信号：由决策模型判定（`precheck.contentConfusion`），
+ * 本模块不再做词面匹配。只用于点名阶段：那里的「不知道」只可能是听不懂课，不可能是答不出题。
  */
-export function isLearnerConfusionSignal(text: string): boolean {
-  const value = String(text || '').trim();
-  if (!value || value.length > 40) return false;
-  if (/(我知道|明白了|懂了|知道了)/.test(value)) return false;
-  return /(不知道|不明白|不懂|没懂|没看懂|没听明白|啥意思|什么意思|看不明白|一头雾水|好懵|懵了|晕)/.test(value);
-}
-
 export interface LessonPhaseTurnContext {
   /** 本回合之前已有的教师教学回复数（不含开场欢迎语） */
   teachingTurns: number;
@@ -319,6 +311,8 @@ export interface LessonPhaseTurnContext {
   /** 学生明确要求跳过讲解直接练/考 */
   learnerSkipRequested: boolean;
   studentMessage: string;
+  /** 决策模型判定学生对当前讲解/材料本身发懵（precheck.contentConfusion）；没有判定即 false */
+  learnerConfused?: boolean;
   contract: LessonContract | null;
   /** 本回合之前的证据（作答回合已并入本次作答） */
   evidence: LessonEvidence[];
@@ -433,32 +427,6 @@ function nextPhaseOf(state: LessonPhaseState, phase: LessonPhase): LessonPhase {
   return sequence[Math.min(sequence.length - 1, at + 1)];
 }
 
-/**
- * 「别讲了直接练/考」的显式请求形态。
- *
- * 2026-12-06 收窄。旧判据把「先/就 + 8 字内出现 考/练/测」和一切「我(会|懂|掌握|学过)了」都算跳过：
- * 回放 25,587 条仿真学习者发言命中 384 条，逐条看过只有 1 条真是在要求跳过——其余是
- * 「我懂了，就是…」「下个月就考了」「我先选 B」「测得准不准」这类正常答题/确认，却会让整段建构被跳过、
- * 直接落到末段的检查题上。学生的话里「考试/练习/测」和「我懂了」太常见，宽判据的假阳性压不下去
- * （只留显式动词的中间版仍有 41/43 是在说别的事），所以只认明确冲着老师说的那几种请求。
- * 没被认出的节奏请求不硬跳：点名最多两轮、每段最多三回合，老师自己也能顺着学生的话收短。
- */
-const SKIP_REQUEST_PATTERN =
-  /跳过(讲解|这一?[节段]|导入)|直接(考|练|测|出题|做题|检验)(我|吧)|(?<![更也那])别(再|给我|跟我)?(讲了|讲这个)|(?<![更也那])不用(再)?(讲了|讲这个|解释了)|我(已经|都)?(会|懂|掌握)了[^。！？\n]{0,4}(不用|别)(再)?(讲|说)/;
-
-/** 学生明确要求「别讲了直接练/考」：尊重节奏请求，跳到检查阶段。 */
-export function detectLearnerSkipRequest(message: string): boolean {
-  return SKIP_REQUEST_PATTERN.test(String(message || ''));
-}
-
-const RECLAIM_REQUEST_PATTERN =
-  /(带我|一步步|从头|重新)(讲|理|走|梳理)|先别(考|测|出题)[^。！？\n]{0,8}(讲|理|带)|有点乱[^。！？\n]{0,10}(带我|讲|理)|先给我讲讲|还是先讲讲/;
-
-/** 学生在检验阶段明确要求「有点乱/带我一步步理一下」：临时回收支架回建构微补。 */
-export function detectLearnerReclaimRequest(message: string): boolean {
-  return RECLAIM_REQUEST_PATTERN.test(String(message || ''));
-}
-
 function isSubstantiveSummary(message: string): boolean {
   const text = String(message || '').replace(/[^\p{L}\p{N}]/gu, '');
   return text.length >= 12;
@@ -554,7 +522,7 @@ export function resolveLessonPhaseTurn(
         if (!ctx.isResume
           && (skip
             || state.phaseTurns >= 2
-            || (state.phaseTurns >= 1 && !isLearnerConfusionSignal(ctx.studentMessage)))) {
+            || (state.phaseTurns >= 1 && ctx.learnerConfused !== true))) {
           // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
           advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
           state = skip
@@ -698,7 +666,7 @@ function buildDirective(
       : '板上是一整块图（不按段露出）：指板只指本段对应的部位，其它部位不要展开。';
 
   if (state.phase === 'orient') {
-    if (isLearnerConfusionSignal(ctx.studentMessage)) {
+    if (ctx.learnerConfused === true) {
       // 困惑回退（2026-11-27 真课）：学生说「我都不知道是什么事情啊」，老师给完背景仍在问
       // 「没有连接词还有没有结论」这种抽象题——他连要拆的句子都没见过。本轮不考预测，
       // 先把材料里第一组逐字摆出来，再用大白话给一个不需要术语的判断动作。

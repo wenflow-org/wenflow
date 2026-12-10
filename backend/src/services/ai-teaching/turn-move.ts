@@ -25,7 +25,6 @@
  */
 import { logger } from '../../utils/logger';
 import type { TeachingPrecheck } from '../../skills/teaching-turn/types';
-import { detectLearnerReclaimRequest } from './lesson-phase';
 import type { LoadBand } from '../learning/load-band';
 
 /** 主指令来源（`lessonPhase` 之外都由本模块的仲裁规则产生）。 */
@@ -162,8 +161,7 @@ export function detectLearnerRequest(
   options: { helpSeekingCount?: number; previousStudentNeed?: string | null; reclaimRequested?: boolean } = {},
 ): LearnerRequest {
   if (options.previousStudentNeed === 'example') return 'worked_example';
-  // 「带我一步步理/从头讲/先别考先讲」——复用阶段机已有的确定性判定
-  // （`lesson-phase.detectLearnerReclaimRequest`），不新增第二套正则。
+  // 「带我一步步理/从头讲/先别考先讲」：只认决策模型的 reclaimExplanationRequest 判定。
   if (options.reclaimRequested === true) return 'worked_example';
   if (precheck?.answerSeeking === true) return 'direct_answer';
   if (precheck?.paceRequest === true) return 'pace';
@@ -193,7 +191,7 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
   const learnerRequest = detectLearnerRequest(precheck, {
     helpSeekingCount: signals.helpSeekingCount,
     previousStudentNeed: signals.previousStudentNeed,
-    reclaimRequested: detectLearnerReclaimRequest(String(signals.learnerMessage || '')),
+    reclaimRequested: precheck?.reclaimExplanationRequest === true,
   });
   const skipAssessmentRequested = precheck?.skipAssessmentRequest === true;
   // 硬闸第一层：学生明确要求先别考（2026-12-08 起就生效，语义不变）

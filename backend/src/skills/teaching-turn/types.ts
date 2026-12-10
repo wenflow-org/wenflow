@@ -77,6 +77,20 @@ export interface TeachingPrecheck {
   endLessonConfidence?: number;
   helpRequest?: boolean;
   helpConfidence?: number;
+  /**
+   * 学生要求**把支架收回来**（2026-12-10）：表示当前跳讲直测有点乱、希望先带他一步步理一遍再考。
+   * 阶段机据此把检验阶段退回建构做一次精准微补；语义比 `skipExplanationRequest` 更窄——
+   * 后者是「别讲了直接考」，本字段是「先讲清楚再考」，两者可同时为 false。
+   */
+  reclaimExplanationRequest?: boolean;
+  reclaimExplanationConfidence?: number;
+  /**
+   * 学生对**当前讲解/材料本身**发懵（2026-12-10）：表示没听懂刚讲的东西，而不是答不出某道题。
+   * 点名阶段据此多留一轮、把材料摆出来；与 `helpRequest`（不会/需要帮助）区分：
+   * 本字段只判「讲解没接住」，不判「题目不会」。
+   */
+  contentConfusion?: boolean;
+  contentConfusionConfidence?: number;
 }
 
 /**
@@ -704,7 +718,8 @@ export type TeachingFigureKind =
   | 'cartesian-plot'
   | 'concept-map'
   | 'split-compare'
-  | 'state-strip';
+  | 'state-strip'
+  | 'visual-canvas';
 
 export interface TeachingFigure {
   /** 渲染引擎；归一化后恒为 'svg'（其他值整块丢弃，见 normalizeFigure） */

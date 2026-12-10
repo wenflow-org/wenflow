@@ -91,6 +91,12 @@ export async function buildTeachingTurnInput(
     lessonPhase?: LessonPhaseTurnView | null;
     /** 决策模型前置信号（功能关闭/失败时为 null，不注入任何字段） */
     precheck?: TeachingPrecheck | null;
+    /**
+     * 行为仲裁用的前置判定（2026-12-10）：turn-move 的硬闸（不出题 / 材料可见性 / 掌握锁）
+     * 只认模型产出的确定值。与 `precheck` 分开：后者是提示词注入，shadow 模式不注入；
+     * 行为仲裁即使 shadow 也应按判定生效（判定本身就是模型给的值，不是词面猜测）。
+     */
+    behaviorPrecheck?: TeachingPrecheck | null;
     /** 跨轮假设推演态（上一回合异步判定命中、且状态仍有效时置 true） */
     activeHypothetical?: boolean;
   } = {},
@@ -142,12 +148,11 @@ export async function buildTeachingTurnInput(
       }
     : undefined;
 
-  // 2026-11-24「空气读数课」：学生当轮说看不到数据/表/图上的数时，代码显式置位，
-  // 教学规则据此解除图文互锁、直接在 reply 正文补全 taskMaterial。只在有 taskMaterial
-  // 时才有意义；没有材料时不误触发「我也没有」式退回。
-  const lastUserMessage = [...session.messages].reverse().find((item) => item.role === 'user')?.content;
-  const baseMaterialVisibilityIssue = Boolean(context.taskMaterialPayload)
-    && /(看不到|没看到|看不见|没有数|没给.*(表|数据)|表呢|数据呢|图上没有|板上没有|哪来的数)/.test(String(lastUserMessage || ''));
+  // 2026-11-24「空气读数课」：学生当轮说看不到数据/表/图上的数时，解除图文互锁、正文补全 taskMaterial。
+  // 2026-12-10：判定来源改为决策模型的 `visualIssue`（turn-move 里与 hasTaskMaterial 合取），
+  // 不再扫学生原话里的「看不到/表呢/数据呢」——那是关键词拦截。`baseMaterialVisibilityIssue`
+  // 字段保留给仲裁器单测直接注入，生产路径恒为 false。
+  const baseMaterialVisibilityIssue = false;
   const baseEmitCheckpoint = typeof options.emitCheckpoint === 'boolean'
     ? options.emitCheckpoint
     : shouldEmitCheckpoint(session, teachingState) || options.forceCheckpoint === true;
@@ -156,7 +161,7 @@ export async function buildTeachingTurnInput(
   // 等价性由 __tests__/arbiter-equivalence.test.ts 穷举对照钉住。
   const derived = deriveTurnMoveSignals(session.messages);
   const turnDecision = resolveTurnMove({
-    precheck: options.precheck,
+    precheck: options.behaviorPrecheck ?? options.precheck,
     // 基准值：硬闸在 turn-move 内部压平（skipAssessmentRequest → false）
     emitCheckpoint: baseEmitCheckpoint,
     hasTaskMaterial: Boolean(context.taskMaterialPayload),

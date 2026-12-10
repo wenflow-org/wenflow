@@ -36,24 +36,23 @@ const SUCCESS_RESULT = {
 
 describe('伴学策略：独立作业进行中不得给解题钥匙（P1-14 修复③）', () => {
   it('实录同型样本：apply + 老师布置独立作业 → encourage（不再盲选 counterexample）', () => {
-    expect(pickPeerStrategy('apply', { tutorLatestReply: PCL_TUTOR_REPLY })).toBe('encourage');
+    expect(pickPeerStrategy('apply', { awaitingLearnerResponse: true })).toBe('encourage');
   });
 
   it('analyze/understand 在等待作答时同样降级', () => {
-    expect(pickPeerStrategy('analyze', { tutorLatestReply: '先自己写一遍，写完整理好发给我。' })).toBe('encourage');
-    expect(pickPeerStrategy('understand', { tutorLatestReply: '你自己从头推一遍看看。' })).toBe('encourage');
+    expect(pickPeerStrategy('analyze', { awaitingLearnerResponse: true })).toBe('encourage');
+    expect(pickPeerStrategy('understand', { awaitingLearnerResponse: true })).toBe('encourage');
   });
 
   it('老师已给反馈（不在等作答）时按层级正常派策略', () => {
-    const reply = '对，这一栏填的是具体的几何量。';
-    expect(pickPeerStrategy('apply', { tutorLatestReply: reply })).toBe('counterexample');
-    expect(pickPeerStrategy('analyze', { tutorLatestReply: reply })).toBe('debate');
+    expect(pickPeerStrategy('apply', { awaitingLearnerResponse: false })).toBe('counterexample');
+    expect(pickPeerStrategy('analyze', { awaitingLearnerResponse: false })).toBe('debate');
   });
 
-  it('未提供 tutorLatestReply 时保持既有行为（向后兼容两个调用方）', () => {
+  it('未提供等作答信号时保持既有行为（向后兼容两个调用方）', () => {
     expect(pickPeerStrategy('apply')).toBe('counterexample');
     expect(pickPeerStrategy('analyze', {})).toBe('debate');
-    expect(pickPeerStrategy('understand', { tutorLatestReply: null })).toBe('analogy');
+    expect(pickPeerStrategy('understand', { awaitingLearnerResponse: false })).toBe('analogy');
   });
 });
 
@@ -69,6 +68,7 @@ describe('伴学载荷：独立作业进行中【策略要求】降级为鼓励�
       strategy: 'counterexample' as const,
       studentMessage: '你看我会不会又把三行挤成一行',
       tutorLatestReply: PCL_TUTOR_REPLY,
+      awaitingLearnerResponse: true,
       tutorContext: [],
       cognitiveLevel: 'apply',
       understanding: 0.85,
@@ -96,6 +96,7 @@ describe('伴学载荷：独立作业进行中【策略要求】降级为鼓励�
       topic: '闭包',
       strategy: 'counterexample' as const,
       tutorLatestReply: '对，这一栏填的是具体的几何量。',
+      awaitingLearnerResponse: false,
       tutorContext: [],
     };
     await executePeerDiscussion(input as any);
