@@ -13,6 +13,26 @@ export function findSessionById(sessionId: string) {
   return prisma.virtual_sessions.findUnique({ where: { id: sessionId } });
 }
 
+/**
+ * 最近可评审的会话（管理台「会话评审报告」页的空态入口）：
+ * 已终止（completed/abandoned/failed）+ stageResults 文本含 blackbox-api 粗筛。
+ * 精确判定（experiment.mode==='blackbox-api'）在调用方解析 stageResults 后做——
+ * 这里只负责把候选行连同画像取出来。
+ */
+export function findRecentAuditableSessions(take: number) {
+  return prisma.virtual_sessions.findMany({
+    where: {
+      status: { in: ['completed', 'abandoned', 'failed'] },
+      stageResults: { contains: 'blackbox-api' }
+    },
+    orderBy: { updatedAt: 'desc' },
+    take,
+    include: {
+      virtual_learner_profiles: { select: { id: true, profile: true } }
+    }
+  })
+}
+
 /** 会话详情视图：带画像与用户信息 */
 export function findSessionWithProfileAndUser(sessionId: string) {
   return prisma.virtual_sessions.findUnique({

@@ -52,86 +52,183 @@
     <!-- 空态紧跟表单（2026-11-26 管理端手机走查 AM-08）：此前带 min，
          空态按 --mk-empty-min-h 铺满视口并垂直居中——桌面与手机都在表单下方留出近 930px 空白，
          首屏看不到任何结果反馈。这一页不需要「垫满一屏」，内容跟着表单走。 -->
-    <MkEmptyState
-      v-else-if="!hasReport && !generating"
-      title="还没有评审报告"
-      description="把一次已结束的黑盒运行会话 ID 粘贴进来，生成两份报告：裁判终局评审与角色保真审计。"
-    />
+    <!-- 空态改成「最近可评审的会话」入口（2026-12-10）：此前只有粘贴框，没有会话 ID 的人
+         打开这页无从下手。列表 = 已终止的黑盒运行（裁判硬性要求），带报告去重标记。 -->
+    <div v-else-if="!hasReport && !generating" class="mk-card sa-recent">
+      <div class="mk-card__head">
+        <h3 class="mk-card__title">最近可评审的会话</h3>
+        <span class="mk-card__meta">已结束的虚拟学习者黑盒运行 · 点一条直接生成/打开报告</span>
+        <button type="button" class="mk-link sa-recent__refresh" :disabled="recentLoading" @click="loadRecent">
+          {{ recentLoading ? '加载中…' : '刷新' }}
+        </button>
+      </div>
+      <!-- 中断续跑（2026-12-10）：批量进行中切走/刷新页面，前端进度会丢；队列落在
+           localStorage，回来给一条「已跑 x/N、还剩 y」的续跑入口。 -->
+      <div v-if="storedBatch && pendingResume > 0 && !batchRunning" class="sa-recent__resume" role="status">
+        <span>
+          上次批量生成未完成：已完成 {{ storedBatch.done.length }}/{{ storedBatch.ids.length }}<template v-if="storedBatch.failed.length"> · 失败 {{ storedBatch.failed.length }}</template>，还剩 {{ pendingResume }} 条。
+        </span>
+        <button type="button" class="mk-btn mk-btn--sm" @click="resumeBatch">继续未完成</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="dismissResume">忽略</button>
+      </div>
+      <!-- 批量入口（2026-12-10 用户批准）：只批量「未生成」的条目，且先确认再跑——
+           单条是 1–4 分钟的模型调用，不能点一下就全跑。串行执行，可停止后续。 -->
+      <div v-if="selectableRows.length || batchRunning" class="sa-recent__tools">
+        <label class="sa-recent__all">
+          <input type="checkbox" :checked="allSelected" :disabled="batchRunning" @change="toggleAll" />
+          全选未生成（{{ selectableRows.length }}）
+        </label>
+        <button
+          type="button"
+          class="mk-btn mk-btn--sm"
+          :disabled="!selected.size || batchRunning"
+          @click="confirmBatch = true"
+        >生成选中 ({{ selected.size }})</button>
+        <span v-if="batchRunning" class="sa-recent__progress">
+          已完成 {{ batchDone }}/{{ batchIds.length }}<template v-if="batchFailed"> · 失败 {{ batchFailed }}</template>
+        </span>
+        <button v-if="batchRunning" type="button" class="mk-btn mk-btn--sm" :disabled="stopRequested" @click="stopRequested = true">
+          {{ stopRequested ? '将在当前条后停止…' : '停止后续' }}
+        </button>
+      </div>
+      <div v-if="confirmBatch && !batchRunning" class="sa-recent__confirm" role="alertdialog" aria-label="确认批量生成">
+        <span>将依次生成 {{ selected.size }} 条报告：单条约 1–4 分钟，期间请保持页面打开；已有报告的会话不会被重跑。</span>
+        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="runBatch">开始生成</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="confirmBatch = false">取消</button>
+      </div>
+      <MkLoading v-if="recentLoading && !recent.length" text="加载最近会话…" />
+      <ul v-else-if="recent.length" class="sa-recent__list">
+        <li v-for="s in recent" :key="s.id" class="sa-recent__item">
+          <input
+            v-if="canPick(s)"
+            type="checkbox"
+            class="sa-recent__check"
+            :checked="selected.has(s.id)"
+            :disabled="batchRunning"
+            :aria-label="`选择 ${s.profileName} 的会话`"
+            @change="toggleSelect(s.id)"
+          />
+          <span v-else class="sa-recent__check-gap" aria-hidden="true"></span>
+          <button type="button" class="sa-recent__row" :title="`${s.id} · 打开评审报告`" :disabled="batchRunning" @click="openRecent(s)">
+            <span class="sa-recent__name">{{ s.profileName }}</span>
+            <span class="sa-recent__sid mono">{{ shortId(s.id) }}</span>
+            <span class="sa-recent__time">{{ timeAgo(s.completedAt || s.createdAt) }}</span>
+            <span class="mk-badge mk-badge--sm" :class="badgeTone(s)">{{ badgeText(s) }}</span>
+          </button>
+        </li>
+      </ul>
+      <div v-else class="sa-recent__empty">
+        <p>还没有可评审的会话。</p>
+        <p class="sa-recent__hint">
+          {{ recentError || '可评审 = 已结束的虚拟学习者黑盒运行（assisted 运行不支持裁判）。也可以直接粘贴会话 ID。' }}
+        </p>
+      </div>
+    </div>
 
     <!-- 双报告：platform=裁判终局评审，actor=角色保真审计。两份报告同一渲染模型，逐卡输出 -->
     <template v-else>
       <section v-for="view in reportViews" :key="view.key" class="mk-card sa-report">
         <div class="mk-card__head">
           <h3 class="mk-card__title">{{ view.title }}</h3>
-          <span v-if="view.meta" class="mk-card__meta">{{ view.meta }}</span>
+          <span v-if="view.meta" class="mk-card__meta sa-report__meta" :title="view.meta">{{ view.meta }}</span>
         </div>
 
-        <div class="sa-verdict">
-          <span class="mk-badge mk-badge--sm" :class="view.verdictTone">{{ view.verdictLabel }}</span>
-          <span class="sa-verdict__overall mono">{{ view.overallText }}</span>
+        <!-- 结论区：左边裁决 + 总分（总分只此一处），右边各维度读数与 0-100 刻度条。
+             2026-12-10：原「总分」同时出现在结论行和第一格读数里，两块并排复读；
+             读数条也贴着卡片左缘，整卡内容没有内衬。现在统一收进 16px 内衬的结论区。 -->
+        <div class="sa-summary">
+          <div class="sa-summary__lead">
+            <span class="mk-badge mk-badge--sm" :class="view.verdictTone">{{ view.verdictLabel }}</span>
+            <div class="sa-total">
+              <span class="sa-total__label">总分</span> <span class="sa-total__value" :class="{ 'sa-total__value--none': view.overall == null }">{{ view.overall ?? '—' }}</span>
+              <span v-if="view.overall != null" class="sa-total__scale">/ 100</span>
+            </div>
+          </div>
+          <div v-if="view.scoreRows.length" class="sa-scores">
+            <div v-for="row in view.scoreRows" :key="row.key" class="sa-score">
+              <span class="sa-score__label" :title="row.label">{{ row.label }}</span>
+              <span class="sa-score__value" :class="{ 'sa-score__value--none': row.value == null }" :title="row.value == null ? '该维度未在报告中给出评分' : undefined">{{ row.value == null ? '—' : row.value }}</span>
+              <!-- 缺分维度不画刻度：整条灰轨会被读成 0 分，只保留「—」与 title 说明 -->
+              <span v-if="row.value != null" class="sa-score__track" aria-hidden="true">
+                <i :style="{ width: scoreWidth(row.value) + '%' }"></i>
+              </span>
+            </div>
+          </div>
+          <p v-else class="sa-section-empty">{{ view.emptyNote }}</p>
         </div>
 
         <!-- 完整性诊断：证据不足时如实列出原因（缺证据 / 缺分 / 悬空引用 / 维度缺实质证据），
              不把 inconclusive 藏成普通低分 -->
-        <div v-if="view.integrityReasons.length" class="mk-alert mk-alert--row sa-integrity" role="alert">
-          <span class="mk-alert__msg">这份报告证据不完整：{{ view.integrityReasons.join('；') }}</span>
-        </div>
-
-        <div v-if="view.scoreRows.length" class="sa-scores">
-          <div v-for="row in view.scoreRows" :key="row.key" class="sa-score">
-            <span class="sa-score__label">{{ row.label }}</span>
-            <span class="sa-score__value" :class="{ 'sa-score__value--none': row.value == null }">{{ row.value == null ? '—' : row.value }}</span>
+        <div v-if="view.integrityReasons.length" class="sa-integrity">
+          <div class="mk-alert mk-alert--row" role="alert">
+            <span class="mk-alert__msg">这份报告证据不完整：{{ view.integrityReasons.join('；') }}</span>
           </div>
         </div>
-        <p v-else class="sa-section-empty">{{ view.emptyNote }}</p>
 
+        <!-- 折叠区统一用「▸ + 标题 + 数量」的行头：整行可点、有 hover 反馈，
+             数量独立成弱描边计数，收起时也能判断有没有内容。 -->
         <details class="sa-block" :open="view.findings.length > 0">
-          <summary class="sa-block__summary">发现的问题 · {{ view.findings.length }}</summary>
-          <MkEmptyState v-if="!view.findings.length" title="没有记录到问题" />
-          <template v-else>
-            <div v-for="f in view.findings" :key="f.code" class="sa-finding" :class="`sa-finding--${f.severityKey}`">
-              <div class="sa-finding__head">
-                <span class="mk-badge mk-badge--sm" :class="f.severityTone">{{ f.severityLabel }}</span>
-                <span class="mk-badge mk-badge--sm mk-badge--muted">{{ f.categoryLabel }}</span>
-                <strong class="sa-finding__title">{{ f.title }}</strong>
+          <summary class="sa-block__summary">
+            <span class="sa-block__title">发现的问题</span>
+            <span class="sa-block__count">{{ view.findings.length }}</span>
+          </summary>
+          <div class="sa-block__body">
+            <p v-if="!view.findings.length" class="sa-section-empty">没有记录到问题</p>
+            <div v-else class="sa-finding-list">
+              <div v-for="f in view.findings" :key="f.code" class="sa-finding" :class="`sa-finding--${f.severityKey}`">
+                <div class="sa-finding__head">
+                  <span class="mk-badge mk-badge--sm" :class="f.severityTone">{{ f.severityLabel }}</span>
+                  <span class="sa-finding__cat">{{ f.categoryLabel }}</span>
+                  <strong class="sa-finding__title">{{ f.title }}</strong>
+                  <span v-if="f.evidenceText" class="sa-finding__refs mono">{{ f.evidenceText }}</span>
+                </div>
+                <p class="sa-finding__detail">{{ f.detail }}</p>
               </div>
-              <p class="sa-finding__detail">{{ f.detail }}</p>
-              <p v-if="f.evidenceText" class="sa-finding__refs mono">{{ f.evidenceText }}</p>
             </div>
-          </template>
+          </div>
         </details>
 
         <details class="sa-block" :open="view.recommendations.length > 0">
-          <summary class="sa-block__summary">改进建议 · {{ view.recommendations.length }}</summary>
-          <MkEmptyState v-if="!view.recommendations.length" title="没有改进建议" />
-          <template v-else>
-            <div v-for="r in view.recommendations" :key="r.action" class="sa-rec">
-              <div class="sa-rec__head">
-                <span class="mk-badge mk-badge--sm mk-badge--info">{{ r.priority }}</span>
-                <strong class="sa-rec__action">{{ r.action }}</strong>
+          <summary class="sa-block__summary">
+            <span class="sa-block__title">改进建议</span>
+            <span class="sa-block__count">{{ view.recommendations.length }}</span>
+          </summary>
+          <div class="sa-block__body">
+            <p v-if="!view.recommendations.length" class="sa-section-empty">没有改进建议</p>
+            <div v-else class="sa-rec-list">
+              <div v-for="r in view.recommendations" :key="r.action" class="sa-rec">
+                <div class="sa-rec__head">
+                  <span class="mk-badge mk-badge--sm mk-badge--info">{{ r.priority }}</span>
+                  <strong class="sa-rec__action">{{ r.action }}</strong>
+                  <span v-if="r.findingText" class="sa-rec__refs mono">{{ r.findingText }}</span>
+                </div>
+                <p class="sa-rec__why">{{ r.rationale }}</p>
               </div>
-              <p class="sa-rec__why">{{ r.rationale }}</p>
-              <p v-if="r.findingText" class="sa-rec__refs mono">{{ r.findingText }}</p>
             </div>
-          </template>
+          </div>
         </details>
 
         <details class="sa-block">
-          <summary class="sa-block__summary">证据明细 · {{ view.evidence.length }}</summary>
-          <MkEmptyState v-if="!view.evidence.length" title="这份报告没有附证据" />
-          <template v-else>
-            <div v-for="ev in view.evidence" :key="ev.id" class="sa-ev">
-              <div class="sa-ev__head">
-                <span class="sa-ev__id mono">{{ ev.id }}</span>
-                <span class="mk-badge mk-badge--sm mk-badge--muted">{{ ev.sourceLabel }}</span>
-                <span v-if="ev.indexText" class="sa-ev__loc mono">{{ ev.indexText }}</span>
-                <span v-if="ev.whenText" class="sa-ev__time">{{ ev.whenText }}</span>
+          <summary class="sa-block__summary">
+            <span class="sa-block__title">证据明细</span>
+            <span class="sa-block__count">{{ view.evidence.length }}</span>
+          </summary>
+          <div class="sa-block__body">
+            <p v-if="!view.evidence.length" class="sa-section-empty">这份报告没有附证据</p>
+            <div v-else class="sa-ev-list">
+              <div v-for="ev in view.evidence" :key="ev.id" class="sa-ev">
+                <div class="sa-ev__head">
+                  <span class="sa-ev__id mono">{{ ev.id }}</span>
+                  <span class="mk-badge mk-badge--sm mk-badge--muted">{{ ev.sourceLabel }}</span>
+                  <span v-if="ev.indexText" class="sa-ev__loc mono">{{ ev.indexText }}</span>
+                  <span v-if="ev.whenText" class="sa-ev__time">{{ ev.whenText }}</span>
+                </div>
+                <p v-if="ev.path" class="sa-ev__path mono">{{ ev.path }}</p>
+                <p class="sa-ev__reading">{{ ev.interpretation }}</p>
+                <blockquote v-if="ev.excerpt" class="sa-ev__excerpt">{{ ev.excerpt }}</blockquote>
               </div>
-              <p v-if="ev.path" class="sa-ev__path mono">{{ ev.path }}</p>
-              <p class="sa-ev__reading">{{ ev.interpretation }}</p>
-              <blockquote v-if="ev.excerpt" class="sa-ev__excerpt">{{ ev.excerpt }}</blockquote>
             </div>
-          </template>
+          </div>
         </details>
       </section>
     </template>
@@ -139,13 +236,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminSessionAuditsApi } from '@/api/adminApi'
-import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import { errMsg, shortId } from './live'
+import { errMsg, shortId, timeAgo } from './live'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
 interface ReportIntegrity {
@@ -201,6 +297,176 @@ const fromProfileId = computed(() => (typeof route.query.fromProfile === 'string
 function goBackToProfile(): void {
   void router.push({ path: '/admin/virtual-learners', query: { view: 'virtual', id: fromProfileId.value } })
 }
+/** 最近可评审的会话（空态列表）：失败不阻断页面，粘贴框仍可用 */
+interface AuditSession {
+  id: string
+  profileId: string
+  profileName: string
+  status: string
+  createdAt: string
+  completedAt: string | null
+  hasReferee: boolean
+  hasActor: boolean
+}
+const recent = ref<AuditSession[]>([])
+const recentLoading = ref(false)
+/* ===== 批量生成（只对「未生成」条目；串行 + 先确认） ===== */
+const selected = ref<Set<string>>(new Set())
+const confirmBatch = ref(false)
+const batchRunning = ref(false)
+const batchIds = ref<string[]>([])
+const batchDone = ref(0)
+const batchFailed = ref(0)
+const batchStatus = ref<Record<string, 'queued' | 'running' | 'done' | 'failed'>>({})
+const stopRequested = ref(false)
+
+/* ===== 中断续跑（2026-12-10）：队列落 localStorage =====
+   批量是分钟级串行任务，切走页面/刷新时 Vue 状态会没；把「队列 + 已完成 + 失败」存下来，
+   回来就能只跑剩下的，而不是从头挑一遍。存储失败（隐私模式）不影响正常批量。 */
+const BATCH_STORAGE_KEY = 'wf.audit.batch.v1'
+interface StoredBatch {
+  ids: string[]
+  done: string[]
+  failed: string[]
+  startedAt: number
+}
+const storedBatch = ref<StoredBatch | null>(null)
+function persistBatch(state: StoredBatch | null): void {
+  storedBatch.value = state
+  try {
+    if (state) localStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(state))
+    else localStorage.removeItem(BATCH_STORAGE_KEY)
+  } catch {
+    /* 存不下不影响本次跑 */
+  }
+}
+function readStoredBatch(): StoredBatch | null {
+  try {
+    const raw = localStorage.getItem(BATCH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredBatch
+    if (!Array.isArray(parsed.ids) || !parsed.ids.length) return null
+    return {
+      ids: parsed.ids,
+      done: Array.isArray(parsed.done) ? parsed.done : [],
+      failed: Array.isArray(parsed.failed) ? parsed.failed : [],
+      startedAt: Number(parsed.startedAt) || 0
+    }
+  } catch {
+    return null
+  }
+}
+const pendingResume = computed(() => {
+  const s = storedBatch.value
+  if (!s) return 0
+  return s.ids.filter((id) => !s.done.includes(id) && !s.failed.includes(id)).length
+})
+/** 续跑 = 把剩余项放回选择集，仍走一次确认（不隐式开跑） */
+function resumeBatch(): void {
+  const s = storedBatch.value
+  if (!s) return
+  selected.value = new Set(s.ids.filter((id) => !s.done.includes(id) && !s.failed.includes(id)))
+  confirmBatch.value = true
+}
+function dismissResume(): void {
+  persistBatch(null)
+}
+/** 可勾选 = 还没有报告（已有报告的会话点开就走复用，不需要批量重跑） */
+function canPick(s: AuditSession): boolean {
+  return !s.hasReferee && !s.hasActor && batchStatus.value[s.id] !== 'done'
+}
+const selectableRows = computed(() => recent.value.filter((s) => canPick(s)))
+const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((s) => selected.value.has(s.id)))
+function toggleSelect(id: string): void {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+function toggleAll(): void {
+  if (allSelected.value) {
+    selected.value = new Set()
+    return
+  }
+  selected.value = new Set(selectableRows.value.map((s) => s.id))
+}
+function badgeText(s: AuditSession): string {
+  const st = batchStatus.value[s.id]
+  if (st === 'running') return '生成中…'
+  if (st === 'queued') return '排队中'
+  if (st === 'failed') return '失败'
+  if (st === 'done') return '已完成'
+  return s.hasReferee || s.hasActor ? '已有报告' : '未生成'
+}
+function badgeTone(s: AuditSession): string {
+  const st = batchStatus.value[s.id]
+  if (st === 'failed') return 'mk-badge--bad'
+  if (st === 'running' || st === 'queued') return 'mk-badge--warn'
+  if (st === 'done' || s.hasReferee || s.hasActor) return 'mk-badge--ok'
+  return 'mk-badge--muted'
+}
+/** 串行跑：共享租约下并行会互相排队，串行还能让「停止后续」有确定边界。 */
+async function runBatch(): Promise<void> {
+  const ids = [...selected.value]
+  if (!ids.length || batchRunning.value) return
+  confirmBatch.value = false
+  batchRunning.value = true
+  stopRequested.value = false
+  batchIds.value = ids
+  batchDone.value = 0
+  batchFailed.value = 0
+  const status: Record<string, 'queued' | 'running' | 'done' | 'failed'> = {}
+  for (const id of ids) status[id] = 'queued'
+  batchStatus.value = { ...status }
+  const stored: StoredBatch = { ids, done: [], failed: [], startedAt: Date.now() }
+  persistBatch(stored)
+  for (const id of ids) {
+    if (stopRequested.value) break
+    status[id] = 'running'
+    batchStatus.value = { ...status }
+    try {
+      await adminSessionAuditsApi.generateEvaluations(id)
+      status[id] = 'done'
+      stored.done.push(id)
+      const row = recent.value.find((x) => x.id === id)
+      if (row) row.hasReferee = true
+    } catch {
+      status[id] = 'failed'
+      stored.failed.push(id)
+      batchFailed.value += 1
+    }
+    persistBatch({ ...stored, done: [...stored.done], failed: [...stored.failed] })
+    batchStatus.value = { ...status }
+    batchDone.value += 1
+    selected.value = new Set([...selected.value].filter((x) => x !== id))
+  }
+  batchRunning.value = false
+  selected.value = new Set()
+  /* 全部跑完（无中断）→ 清掉队列；被「停止后续」打断 → 留队列给续跑条 */
+  if (stored.done.length + stored.failed.length >= ids.length) persistBatch(null)
+  await loadRecent()
+}
+const recentError = ref('')
+async function loadRecent(): Promise<void> {
+  recentLoading.value = true
+  recentError.value = ''
+  try {
+    const res = await adminSessionAuditsApi.listAuditableSessions(20)
+    const body = (res.data?.data ?? res.data ?? {}) as { sessions?: AuditSession[] }
+    recent.value = Array.isArray(body.sessions) ? body.sessions : []
+  } catch (e) {
+    recent.value = []
+    recentError.value = `最近会话加载失败：${errMsg(e)}`
+  } finally {
+    recentLoading.value = false
+  }
+}
+/** 点列表行：预填 + 生成。已有报告时后端按指纹复用，不会重复调用模型。 */
+function openRecent(s: AuditSession): void {
+  sessionInput.value = s.id
+  void generate()
+}
+
 const sessionInput = ref('')
 const generating = ref(false)
 const error = ref('')
@@ -315,7 +581,8 @@ interface ReportView {
   meta: string
   verdictLabel: string
   verdictTone: string
-  overallText: string
+  /** 总分单独成块展示（不再在读数条里复读同值） */
+  overall: number | null
   integrityReasons: string[]
   scoreRows: ScoreRow[]
   emptyNote: string
@@ -341,7 +608,7 @@ function buildView(
     tone: 'mk-badge--muted'
   }
   const scoreRows: ScoreRow[] = Object.keys(scoreLabels)
-    .filter((k) => k in scores)
+    .filter((k) => k !== 'overall' && k in scores)
     .map((k) => ({ key: k, label: scoreLabels[k], value: scores[k] ?? null }))
   return {
     key,
@@ -349,7 +616,7 @@ function buildView(
     meta: recordMeta(record),
     verdictLabel: verdict.label,
     verdictTone: verdict.tone,
-    overallText: scores.overall == null ? '' : `总分 ${scores.overall}`,
+    overall: scores.overall ?? null,
     integrityReasons: integrityReasonsOf(payload, scoreLabels),
     scoreRows,
     emptyNote,
@@ -379,6 +646,12 @@ function buildView(
       excerpt: ev.excerpt || ''
     }))
   }
+}
+
+/** 0-100 分数 → 刻度条宽度；缺失值不画长度，越界值收束在 0-100 内 */
+function scoreWidth(value: number | null): number {
+  if (value == null || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, value))
 }
 
 /** 评分缺失时的卡内说明（两份报告同一句，常量单点避免文案复读） */
@@ -411,10 +684,27 @@ async function generate(): Promise<void> {
 
 /* 深链 ?session= 预填并自动生成；会话变化（画像页换运行点进来）跟着重查 */
 onMounted(() => {
+  storedBatch.value = readStoredBatch()
+  if (storedBatch.value) {
+    const seed: Record<string, 'done' | 'failed'> = {}
+    for (const id of storedBatch.value.done) seed[id] = 'done'
+    for (const id of storedBatch.value.failed) seed[id] = 'failed'
+    batchStatus.value = { ...batchStatus.value, ...seed }
+  }
+  document.addEventListener('visibilitychange', onPageVisible)
+  void loadRecent()
   const sid = typeof route.query.session === 'string' ? route.query.session.trim() : ''
   if (!sid) return
   sessionInput.value = sid
   void generate()
+})
+/** 回到前台时刷新列表：离开期间后端可能已把上一条跑完（报告落库），徽章要跟上 */
+function onPageVisible(): void {
+  if (document.visibilityState !== 'visible' || batchRunning.value) return
+  void loadRecent()
+}
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onPageVisible)
 })
 watch(() => route.query.session, (val) => {
   const sid = typeof val === 'string' ? val.trim() : ''
@@ -425,42 +715,233 @@ watch(() => route.query.session, (val) => {
 </script>
 
 <style scoped>
-.sa-query { margin-bottom: 12px; }
+/* ===== 查询卡：输入 + 动作收进卡片内衬，不再贴边 ===== */
+.sa-query { padding: 12px 16px 10px; }
 .sa-query__row { display: flex; gap: var(--wf-space-2); align-items: center; }
 .sa-query__input { flex: 1; min-width: 0; }
-.sa-query__sid { display: inline-block; margin-top: 4px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-query__sid { display: block; margin-top: 6px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 .sa-pending { padding: 32px 16px; }
 
-.sa-report { margin-bottom: 12px; }
-.sa-verdict { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; padding: 0 2px 10px; }
-.sa-verdict__overall { font-size: var(--mk-fs-emphasis); font-weight: 700; color: var(--mk-ink); }
+/* ===== 最近可评审会话（空态列表）：一行一条，名称占主位，会话短 ID 与时间退为次行 ===== */
+.sa-recent { padding-bottom: 6px; }
+.sa-recent__refresh { margin-left: auto; font-size: var(--mk-fs-micro); }
+.sa-recent__resume {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin: 0 12px 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--mk-blue) 32%, var(--mk-line));
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-blue) 7%, transparent);
+  font-size: var(--mk-fs-micro); color: var(--mk-ink);
+}
+.sa-recent__resume span { flex: 1 1 260px; }
+.sa-recent__tools {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-3);
+  padding: 2px 16px 10px;
+  font-size: var(--mk-fs-micro); color: var(--mk-muted);
+}
+.sa-recent__all { display: inline-flex; align-items: center; gap: var(--wf-space-1); cursor: pointer; }
+.sa-recent__all input, .sa-recent__check { accent-color: var(--mk-blue); }
+.sa-recent__progress { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+.sa-recent__confirm {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-3);
+  margin: 0 12px 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--mk-amber) 40%, var(--mk-line));
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-amber) 8%, transparent);
+  font-size: var(--mk-fs-micro); color: var(--mk-ink);
+}
+.sa-recent__confirm span { flex: 1 1 260px; }
+.sa-recent__list { list-style: none; margin: 0; padding: 4px 8px 8px; display: grid; gap: var(--wf-space-1); }
+.sa-recent__item { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: var(--wf-space-2); padding-left: 8px; }
+.sa-recent__check { margin: 0; }
+/* 2026-12-10 用户报「对齐」：每行自己是一张 grid，`auto` 轨道按本行内容算宽，
+   于是 sid / 时间的左缘每行差几像素（实测 583 / 596 / 603），徽章又因文案长短不同而错位。
+   后三列改成固定轨道：同一份宽度在每行都成立，三列边缘才对得齐。 */
+.sa-recent__row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 134px 60px 68px;
+  align-items: center;
+  gap: var(--wf-space-3);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sa-recent__row:hover { background: color-mix(in srgb, var(--mk-blue) 6%, transparent); }
+.sa-recent__name { font-weight: 600; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-recent__sid { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-recent__time {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 徽章也吃同一份 68px 轨道：两种文案（未生成 / 已有报告）左右缘都对齐，
+   不再出现「时间右端齐、徽章左端差 12px」的半对齐。文案更长时 min-width 不裁剪。 */
+.sa-recent__row .mk-badge { justify-self: end; min-width: 68px; justify-content: center; }
+.sa-recent__empty { padding: 18px 16px 22px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.sa-recent__empty p { margin: 0; }
+.sa-recent__hint { margin-top: 4px !important; color: var(--mk-faint); }
 
-.sa-integrity { margin-bottom: 10px; }
+/* 卡头 meta 是「评估时间 · 模型」的长机器串：窄屏由省略号兜住，完整值走 title。
+   2026-12-10：此前无截断，窄窗口下把整张卡撑出横向滚动。 */
+.sa-report__meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.sa-scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--wf-space-2); margin-bottom: 12px; }
-.sa-score { padding: 8px 10px; border-left: 1px solid var(--mk-line); display: flex; flex-direction: column; gap: 2px; }
-.sa-score:first-child { border-left: 0; }
-.sa-score__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.sa-score__value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--mk-ink); }
+/* ===== 结论区：裁决 + 总分 + 维度读数 =====
+   2026-12-10 重排：总分从读数条里抽出来做唯一的大数字，维度只留 7 格；
+   每格补一条 0-100 刻度条，缺分维度不画长度（不把「—」冒充 0 分）。 */
+.sa-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--wf-space-3) var(--wf-space-5);
+  padding: 14px 16px 16px;
+}
+.sa-summary__lead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--wf-space-2);
+  flex: none;
+  min-width: 150px;
+  padding-right: 20px;
+  border-right: 1px solid var(--mk-line);
+}
+.sa-total { display: flex; align-items: baseline; gap: var(--wf-space-1); }
+.sa-total__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.sa-total__value {
+  font-size: var(--mk-fs-metric);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--mk-ink);
+  font-variant-numeric: tabular-nums;
+}
+.sa-total__value--none { color: var(--mk-faint); font-weight: 400; }
+.sa-total__scale { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+
+.sa-scores {
+  flex: 1 1 560px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--wf-space-3) var(--wf-space-6);
+  min-width: 0;
+}
+.sa-score { display: flex; flex-direction: column; gap: var(--wf-space-1); min-width: 0; }
+.sa-score__label {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sa-score__value { font-size: calc(var(--mk-fs-title) * 1.125); font-weight: 700; line-height: 1.2; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .sa-score__value--none { color: var(--mk-faint); font-weight: 400; }
+.sa-score__track { height: 3px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-3); overflow: hidden; }
+.sa-score__track i { display: block; height: 100%; border-radius: inherit; background: var(--mk-blue); }
 
-.sa-section-empty { margin: 4px 2px 12px; font-size: var(--mk-fs-body); color: var(--mk-muted); }
+.sa-section-empty { margin: 0; flex: 1 1 560px; font-size: var(--mk-fs-body); color: var(--mk-muted); }
 
-.sa-block { border-top: 1px solid var(--mk-line); padding-top: 8px; margin-top: 4px; }
-.sa-block__summary { cursor: pointer; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); user-select: none; }
-.sa-block > .mk-empty { margin-top: 8px; }
+/* 完整性告警：从通栏红带收成卡内 banner（保留自己的圆角与内衬） */
+.sa-integrity { padding: 0 16px 14px; }
+.sa-integrity .mk-alert { margin: 0; }
 
-.sa-finding, .sa-rec, .sa-ev { padding: 10px 2px; border-bottom: 1px dashed var(--mk-line); }
-.sa-finding:last-child, .sa-rec:last-child, .sa-ev:last-child { border-bottom: 0; }
-.sa-finding__head, .sa-rec__head, .sa-ev__head { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
+/* ===== 折叠区：▸ + 标题 + 数量，整行可点 ===== */
+.sa-block { border-top: 1px solid var(--mk-line); }
+.sa-block__summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  padding: 10px 16px;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--mk-fs-body);
+  font-weight: 600;
+  color: var(--mk-ink);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.sa-block__summary::-webkit-details-marker { display: none; }
+.sa-block__summary::before {
+  content: '▸';
+  display: inline-block;
+  flex: none;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-blue-text);
+  transition: transform 0.16s ease;
+}
+details[open] > .sa-block__summary::before { transform: rotate(90deg); }
+.sa-block__summary:hover { background: var(--mk-hover-surface); }
+.sa-block__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-pill);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  color: var(--mk-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sa-block__body { padding: 2px 16px 16px; }
+/* 折叠区展开后为空：一行左对齐说明即可，不再用居中大空态占掉半屏 */
+.sa-block__body > .sa-section-empty { padding: 4px 0 2px; }
+
+/* 发现 / 建议：两列自适应（≥520px 一列放两条），把宽屏余量用起来，
+   同时把正文行宽收在可读区间；每个条目用左侧竖轨标严重度 / 优先级。 */
+.sa-finding-list, .sa-rec-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); column-gap: var(--wf-space-8); }
+.sa-finding, .sa-rec { padding: 12px 0 12px 12px; border-top: 1px solid var(--mk-line); border-left: 2px solid var(--mk-line); }
+.sa-finding--major { border-left-color: var(--mk-amber); }
+.sa-finding--critical { border-left-color: var(--mk-red); }
+.sa-rec { border-left-color: var(--mk-blue); }
+.sa-finding__head, .sa-rec__head { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
+.sa-finding__cat { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sa-finding__title, .sa-rec__action { font-size: var(--mk-fs-body); color: var(--mk-ink); }
-.sa-finding__detail, .sa-rec__why, .sa-ev__reading { margin: 6px 0 0; font-size: var(--mk-fs-body); color: var(--mk-muted); line-height: 1.55; }
-.sa-finding__refs, .sa-rec__refs { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-finding__refs, .sa-rec__refs { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-finding__detail, .sa-rec__why {
+  margin: 6px 0 0;
+  font-size: var(--mk-fs-body);
+  color: var(--mk-muted);
+  line-height: 1.6;
+  max-width: 74em;
+}
 
-.sa-ev__id { font-size: var(--mk-fs-micro); color: var(--mk-blue-text); }
-.sa-ev__loc { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.sa-ev__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.sa-ev__path { margin: 4px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); word-break: break-all; }
-.sa-ev__excerpt { margin: 6px 0 0; padding: 6px 10px; border-left: 2px solid var(--mk-line); font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; }
+/* 证据：宽屏两列，读数与摘录仍按块内宽度换行 */
+.sa-ev-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); column-gap: var(--wf-space-8); }
+.sa-ev { padding: 12px 0 14px; border-top: 1px solid var(--mk-line); min-width: 0; }
+.sa-ev__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
+.sa-ev__id { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text); }
+.sa-ev__loc, .sa-ev__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-ev__time { margin-left: auto; }
+.sa-ev__path { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); word-break: break-all; }
+.sa-ev__reading { margin: 6px 0 0; font-size: var(--mk-fs-body); color: var(--mk-muted); line-height: 1.6; max-width: 70em; }
+.sa-ev__excerpt {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--mk-line);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 窄屏：结论区竖排时去掉竖分隔，两个读数列表回到单列 */
+@media (max-width: 760px) {
+  .sa-summary__lead { border-right: 0; padding-right: 0; }
+  .sa-finding-list, .sa-rec-list { grid-template-columns: minmax(0, 1fr); }
+  /* 会话行：固定轨道在窄屏会把名字挤成 0 宽，sid 让位（title 里仍有完整 ID） */
+  .sa-recent__row { grid-template-columns: minmax(0, 1fr) 60px 68px; }
+  .sa-recent__sid { display: none; }
+}
 </style>

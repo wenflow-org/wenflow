@@ -9,14 +9,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
-const { generateEvaluationsMock } = vi.hoisted(() => ({ generateEvaluationsMock: vi.fn() }));
+const { generateEvaluationsMock, listAuditableSessionsMock } = vi.hoisted(() => ({
+  generateEvaluationsMock: vi.fn(),
+  listAuditableSessionsMock: vi.fn()
+}));
 
 vi.mock('@/api/adminApi', () => ({
-  adminSessionAuditsApi: { generateEvaluations: generateEvaluationsMock }
+  adminSessionAuditsApi: {
+    generateEvaluations: generateEvaluationsMock,
+    listAuditableSessions: listAuditableSessionsMock
+  }
 }));
 vi.mock('../live', () => ({
   errMsg: (e: unknown) => (e instanceof Error ? e.message : String(e)),
-  shortId: (s: string) => (s.length > 18 ? `${s.slice(0, 12)}…${s.slice(-6)}` : s)
+  shortId: (s: string) => (s.length > 18 ? `${s.slice(0, 12)}…${s.slice(-6)}` : s),
+  timeAgo: (iso: string) => iso
 }));
 
 import SessionAudit from '../SessionAudit.vue';
@@ -93,22 +100,115 @@ async function mountPage(query: Record<string, string> = {}) {
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  localStorage.clear();
   vi.clearAllMocks();
+  listAuditableSessionsMock.mockResolvedValue({ data: { sessions: [] } });
   generateEvaluationsMock.mockResolvedValue({
     data: { success: true, data: { platform: refereeRecord, actor: actorRecord } }
   });
 });
 
 describe('会话评审报告页', () => {
-  it('初始态：输入卡 + 空态，不自动发请求，空输入时按钮禁用', async () => {
+  it('初始态：输入卡 + 最近可评审会话空态，不自动发请求，空输入时按钮禁用', async () => {
     const w = await mountPage();
     expect(w.find('input[aria-label="会话 ID"]').exists()).toBe(true);
-    expect(w.text()).toContain('还没有评审报告');
-    expect(w.text()).toContain('裁判终局评审与角色保真审计');
+    expect(w.text()).toContain('最近可评审的会话');
+    expect(w.text()).toContain('还没有可评审的会话');
     expect(generateEvaluationsMock).not.toHaveBeenCalled();
     const btn = w.findAll('button').find((b) => b.text().includes('生成评审报告'))!;
     expect(btn.attributes('disabled')).toBeDefined();
     w.unmount();
+  });
+
+  it('最近可评审会话：点一行直接生成该会话报告', async () => {
+    listAuditableSessionsMock.mockResolvedValueOnce({
+      data: {
+        sessions: [{
+          id: 'recent-sess-1', profileId: 'prof-1', profileName: '最近学习者',
+          status: 'completed', createdAt: '2026-12-10T10:00:00.000Z',
+          completedAt: '2026-12-10T10:05:00.000Z', hasReferee: false, hasActor: false
+        }]
+      }
+    });
+    const w = await mountPage();
+    await flushPromises();
+    expect(w.text()).toContain('最近学习者');
+    const row = w.findAll('button').find((b) => b.text().includes('最近学习者'))!;
+    await row.trigger('click');
+    await flushPromises();
+    expect(generateEvaluationsMock).toHaveBeenCalledWith('recent-sess-1');
+    w.unmount();
+  });
+
+  it('批量生成：只勾未生成、先确认再串行执行', async () => {
+    const row = (id: string, hasReport: boolean) => ({
+      id, profileId: 'p-' + id, profileName: '学习者 ' + id,
+      status: 'completed', createdAt: '2026-12-10T10:00:00.000Z',
+      completedAt: '2026-12-10T10:05:00.000Z', hasReferee: hasReport, hasActor: hasReport
+    })
+    listAuditableSessionsMock.mockResolvedValueOnce({
+      data: { sessions: [row('s1', false), row('s2', false), row('s3', true)] }
+    })
+    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: {} } })
+
+    const w = await mountPage()
+    await flushPromises()
+
+    // 已有报告的那条不可勾选
+    const checks = w.findAll('input.sa-recent__check')
+    expect(checks).toHaveLength(2)
+    await checks[0].setValue(true)
+    await checks[1].setValue(true)
+
+    const batchBtn = w.findAll('button').find((b) => b.text().includes('生成选中'))!
+    expect(batchBtn.text()).toContain('(2)')
+    await batchBtn.trigger('click')
+    // 先确认，不直接跑
+    expect(w.text()).toContain('将依次生成 2 条报告')
+    expect(generateEvaluationsMock).not.toHaveBeenCalled()
+
+    const start = w.findAll('button').find((b) => b.text() === '开始生成')!
+    await start.trigger('click')
+    await flushPromises()
+    expect(generateEvaluationsMock.mock.calls.map((c) => c[0])).toEqual(['s1', 's2'])
+    w.unmount()
+  });
+
+  /* 2026-12-10 用户批准：批量是分钟级串行任务，切走页面/刷新会丢前端状态，
+     但后端可能已跑完前几条。队列落 localStorage，回来只续跑剩下的。 */
+  it('中断续跑：回来只跑未完成项，跑完清掉队列', async () => {
+    const row = (id: string, hasReport: boolean) => ({
+      id, profileId: 'p-' + id, profileName: '学习者 ' + id,
+      status: 'completed', createdAt: '2026-12-10T10:00:00.000Z',
+      completedAt: '2026-12-10T10:05:00.000Z', hasReferee: hasReport, hasActor: hasReport
+    })
+    listAuditableSessionsMock.mockResolvedValueOnce({
+      data: { sessions: [row('a', true), row('b', false), row('c', false)] }
+    })
+    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: {} } })
+    localStorage.setItem('wf.audit.batch.v1', JSON.stringify({
+      ids: ['a', 'b', 'c'], done: ['a'], failed: [], startedAt: Date.now()
+    }))
+
+    const w = await mountPage()
+    await flushPromises()
+
+    expect(w.text()).toContain('上次批量生成未完成：已完成 1/3')
+    expect(w.text()).toContain('还剩 2 条')
+
+    const resume = w.findAll('button').find((b) => b.text() === '继续未完成')!
+    await resume.trigger('click')
+    expect(w.text()).toContain('将依次生成 2 条报告')
+    expect(generateEvaluationsMock).not.toHaveBeenCalled()
+
+    const start = w.findAll('button').find((b) => b.text() === '开始生成')!
+    await start.trigger('click')
+    await flushPromises()
+    expect(generateEvaluationsMock.mock.calls.map((c) => c[0])).toEqual(['b', 'c'])
+    // 全部跑完 → 队列清空，不再提示续跑
+    expect(localStorage.getItem('wf.audit.batch.v1')).toBeNull()
+    expect(w.text()).not.toContain('上次批量生成未完成')
+    w.unmount()
   });
 
   it('深链 ?session= 预填并自动生成，双报告完整渲染', async () => {
