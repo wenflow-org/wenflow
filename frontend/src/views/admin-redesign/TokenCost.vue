@@ -1112,7 +1112,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--mk-blue-text);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   cursor: pointer;
   transition: background 0.12s;
 }

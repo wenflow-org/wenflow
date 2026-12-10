@@ -1609,7 +1609,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   height: 28px;
   flex-shrink: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   background: transparent;
   color: var(--mk-faint);
   cursor: pointer;

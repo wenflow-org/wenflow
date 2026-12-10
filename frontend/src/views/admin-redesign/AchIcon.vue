@@ -31,7 +31,7 @@ const meta = computed(() => achIconMeta(props.type))
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   flex: none;
   color: var(--mk-on-fill);
   line-height: 1;

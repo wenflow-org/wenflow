@@ -1074,7 +1074,7 @@ defineExpose({ progressMainTitle, progressNote })
   color: var(--mk-muted);
   background: var(--mk-surface-3);
   border: 1px solid var(--mk-line);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   padding: 1px 6px;
   margin-left: 6px;
 }

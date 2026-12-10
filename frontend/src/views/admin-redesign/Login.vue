@@ -621,7 +621,7 @@ onMounted(() => {
 .auth__footer-logo {
   height: 14px;
   width: 14px;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   opacity: 0.8;
 }
 
