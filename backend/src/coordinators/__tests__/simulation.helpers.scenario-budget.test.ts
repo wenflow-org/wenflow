@@ -1,4 +1,4 @@
-import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions } from '../simulation.helpers';
+import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions, buildLearnerBudgetLine, parseScenarioDeadline } from '../simulation.helpers';
 
 /**
  * 场景卡预算锚（XIAOCHEN-REVIEW-20261002 P0-2）：
@@ -14,12 +14,12 @@ describe('resolveScenarioBudget（场景卡预算解析，层级容错）', () =
         },
       },
     };
-    expect(resolveScenarioBudget(profile)).toEqual({ dailyMinutes: 60, horizonDays: 60, expectedHours: 60 });
+    expect(resolveScenarioBudget(profile)).toEqual({ dailyMinutes: 60, horizonDays: 60, expectedHours: 60, deadline: null });
   });
 
   it('顶层 scenarioCard.budget 兜底', () => {
     const profile = { scenarioCard: { budget: { dailyMinutes: 45, horizonDays: 30, expectedHours: 22 } } };
-    expect(resolveScenarioBudget(profile)).toEqual({ dailyMinutes: 45, horizonDays: 30, expectedHours: 22 });
+    expect(resolveScenarioBudget(profile)).toEqual({ dailyMinutes: 45, horizonDays: 30, expectedHours: 22, deadline: null });
   });
 
   it('无 budget / 字段全非法时返回 null', () => {
@@ -34,7 +34,7 @@ describe('resolveScenarioBudget（场景卡预算解析，层级容错）', () =
     const result = resolveScenarioBudget({
       personaSeed: { scenarioCard: { budget: { dailyMinutes: 60, horizonDays: 'x', expectedHours: 60 } } },
     });
-    expect(result).toEqual({ dailyMinutes: 60, horizonDays: null, expectedHours: 60 });
+    expect(result).toEqual({ dailyMinutes: 60, horizonDays: null, expectedHours: 60, deadline: null });
   });
 });
 
@@ -88,5 +88,87 @@ describe('mergeScenarioBudgetIntoTimeDimensions（R4 体量漂移修复）', () 
       { dailyMinutes: 30, horizonDays: 7, expectedHours: null },
     );
     expect(merged?.objectiveScopeHours).toBe(3.5);
+  });
+});
+
+/**
+ * 时间模型（2026-12-10 用户口径）：硬截止是事实，投入与节奏是估摸。
+ * 这些用例钉住「卡上的 deadline 被正确读进来」与「开场自述的语气分层」——
+ * 前者决定排期用哪个窗口，后者决定 Goal 把哪些数字当确定约束。
+ */
+describe('parseScenarioDeadline（硬截止解析）', () => {
+  it('kind=none 或没有信息量 → null（等于没声明硬截止）', () => {
+    expect(parseScenarioDeadline({ kind: 'none', text: '随便' })).toBeNull();
+    expect(parseScenarioDeadline({})).toBeNull();
+    expect(parseScenarioDeadline(null)).toBeNull();
+    expect(parseScenarioDeadline('exam')).toBeNull();
+  });
+
+  it('完整声明：kind / text / date / daysLeft 归一', () => {
+    expect(parseScenarioDeadline({ kind: 'exam', text: '期末全校统考', date: '2027-01-15', daysLeft: 36 }))
+      .toEqual({ kind: 'exam', text: '期末全校统考', date: '2027-01-15', daysLeft: 36 });
+  });
+
+  it('kind 不认识按 deadline 处理；非法日期/天数丢弃但不丢整条', () => {
+    expect(parseScenarioDeadline({ kind: '考试', text: '周五交稿', date: '1/15', daysLeft: -3 }))
+      .toEqual({ kind: 'deadline', text: '周五交稿', date: null, daysLeft: null });
+  });
+});
+
+describe('buildTimeDimensionsFromBudget：窗口优先用硬截止', () => {
+  it('deadline.daysLeft 存在时压过 horizonDays（窗口可以宽，死线不能挪）', () => {
+    const result = buildTimeDimensionsFromBudget({
+      dailyMinutes: 45, horizonDays: 105, expectedHours: 6,
+      deadline: { kind: 'exam', text: '期末', date: null, daysLeft: 14 },
+    });
+    expect(result?.totalWeeks).toBe(2);
+  });
+
+  it('没声明 deadline 时沿用 horizonDays', () => {
+    const result = buildTimeDimensionsFromBudget({
+      dailyMinutes: 45, horizonDays: 105, expectedHours: 6, deadline: null,
+    });
+    expect(result?.totalWeeks).toBe(15);
+  });
+});
+
+describe('buildLearnerBudgetLine（Goal 开场的时间口气）', () => {
+  it('有硬截止：当事实说（时间是死的），带日期与剩余天数', () => {
+    const line = buildLearnerBudgetLine({
+      dailyMinutes: 45, horizonDays: 105, expectedHours: 6,
+      deadline: { kind: 'exam', text: '期末全校统考', date: '2027-01-15', daysLeft: 36 },
+    });
+    expect(line).toContain('时间是死的：期末全校统考定在 2027-01-15（只剩 36 天）');
+    expect(line).toContain('平时大概能挤出 45 分钟');
+    expect(line).toContain('内容量我估摸着 6 小时左右');
+    // 估摸必须带不确定声明，不能把自报数字说成承诺
+    expect(line).toContain('都只是我自己的估摸');
+  });
+
+  it('没硬截止：只说参考量，且明说估不准（不再写「总投入约 X 小时」这种断言）', () => {
+    const line = buildLearnerBudgetLine({ dailyMinutes: 45, horizonDays: 105, expectedHours: 6, deadline: null });
+    expect(line).not.toContain('时间是死的');
+    // 窗口不能丢：旧版开场靠「105 天内」给 goal 推节奏
+    expect(line).toContain('前后大概还有 105 天可以安排');
+    expect(line).toContain('不过都只是我自己的估摸，真学起来快慢不一定');
+    expect(line).not.toContain('总投入约');
+  });
+
+  it('有死线日期时不再叠窗口句（避免「36 天后」与「105 天」同屏）', () => {
+    const line = buildLearnerBudgetLine({
+      dailyMinutes: 45, horizonDays: 105, expectedHours: 6,
+      deadline: { kind: 'exam', text: '期末', date: '2027-01-15', daysLeft: 36 },
+    });
+    expect(line).not.toContain('105 天');
+  });
+
+  it('只有硬截止没有参考量：只交代死线；全空返回空串（不追加空行）', () => {
+    const onlyDeadline = buildLearnerBudgetLine({
+      dailyMinutes: null, horizonDays: null, expectedHours: null,
+      deadline: { kind: 'usage', text: '下个月上线要用', date: null, daysLeft: 30 },
+    });
+    expect(onlyDeadline).toContain('下个月上线要用就在 30 天后');
+    expect(onlyDeadline).not.toContain('估摸');
+    expect(buildLearnerBudgetLine(null)).toBe('');
   });
 });

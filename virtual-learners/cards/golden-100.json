@@ -186,7 +186,11 @@
             "horizon": "105天内",
             "horizonDays": 105,
             "dailyMinutes": 45,
-            "expectedHours": 6
+            "expectedHours": 6,
+            "deadline": {
+              "kind": "exam",
+              "text": "期末全校统考"
+            }
           },
           "schoolAnchor": null
         }

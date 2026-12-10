@@ -37,6 +37,13 @@ export interface LearnerCard {
   story?: {
     visibleOpening?: string;
     followUps?: string[];
+    /**
+     * 场景锚。`goalSeed.budget` 的时间字段分两层（2026-12-10 时间模型）：
+     *   - 参考量（学习者自报，估不准，只喂 Goal 开场当估摸说）：
+     *     `expectedHours` 内容体量、`dailyMinutes` 日常可用、`horizonDays` 日历窗口；
+     *   - 硬约束（可选，确定且拖不得）：`deadline { kind: exam|deadline|usage|none, text, date, daysLeft }`。
+     * 参考量与窗口容量不必相等；只有「内容体量 > 窗口容量」才算排不进的告警。
+     */
     goalSeed?: Record<string, unknown>;
     title?: string;
   };
@@ -100,12 +107,43 @@ export function validateCard(card: LearnerCard, existing: { byKey: Map<string, s
   const daily = Number(budget.dailyMinutes);
   const days = Number(budget.horizonDays);
   const hours = Number(budget.expectedHours);
+  /* 时间模型（2026-12-10 用户口径）：expectedHours 是**内容体量参考**（学习者自报，估不准），
+     daily×days 是**窗口可用容量**（日历），两者按设计就不相等，不能再按「不平衡」报警
+     ——旧规则让 100 张卡里 12 张带着一条"看到即可忽略"的告警，反而训练运营忽略告警。
+     唯一真正该报的跨字段冲突是「内容量 > 容量」：这不是估计误差，是物理上排不进去。 */
   if (daily > 0 && days > 0 && hours > 0) {
-    const expected = (daily * days) / 60;
-    const drift = Math.abs(hours - expected) / Math.max(hours, expected);
-    if (drift > 0.5) warnings.push(`预算不自洽：expectedHours=${hours} 与 daily×days=${expected.toFixed(1)} 偏差 ${(drift * 100).toFixed(0)}%`);
+    const capacityHours = (daily * days) / 60;
+    if (hours > capacityHours + 0.5) {
+      warnings.push(`内容体量 ${hours}h 超过窗口可用容量 ${capacityHours.toFixed(1)}h（${days} 天 × ${daily} 分钟）：按物理时间排不进，缩内容或放宽窗口`);
+    }
   } else if (daily || days || hours) {
     warnings.push('预算字段不完整（dailyMinutes/horizonDays/expectedHours 建议同时给）');
+  }
+
+  // 硬截止（可选）：只有它才是「确定」的时间约束；声明了就要能读出「什么时候」。
+  const deadline = budget.deadline;
+  if (deadline !== undefined && deadline !== null) {
+    if (typeof deadline !== 'object') {
+      errors.push('budget.deadline 必须是对象（{ kind, text, date, daysLeft }）');
+    } else {
+      const d = deadline as Record<string, unknown>;
+      const kind = String(d.kind || 'deadline');
+      if (!['exam', 'deadline', 'usage', 'none'].includes(kind)) {
+        warnings.push(`budget.deadline.kind 非法：${kind}（exam | deadline | usage | none）`);
+      }
+      const hasWhen = (typeof d.text === 'string' && d.text.trim().length > 0)
+        || (typeof d.date === 'string' && d.date.trim().length > 0)
+        || Number(d.daysLeft) > 0;
+      if (kind !== 'none' && !hasWhen) {
+        warnings.push('budget.deadline 缺内容：text / date / daysLeft 至少给一个（否则等于没声明硬截止）');
+      }
+      if (d.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.date))) {
+        warnings.push('budget.deadline.date 建议 YYYY-MM-DD（否则无法参与排期）');
+      }
+      if (d.daysLeft !== undefined && !(Number(d.daysLeft) > 0)) {
+        warnings.push('budget.deadline.daysLeft 应为正数（天）');
+      }
+    }
   }
 
   const src = card.source || {};

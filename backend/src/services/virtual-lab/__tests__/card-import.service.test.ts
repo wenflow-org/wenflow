@@ -99,12 +99,13 @@ describe('card-import：validateCard', () => {
     expect(r.warnings.join()).toContain('w5-cook-03');
   });
 
-  it('预算不自洽（expectedHours 与 daily×days 偏差 >50%）→ 告警', () => {
+  it('内容体量远超窗口容量 → 告警（物理排不进；不再按「与容量不相等」报警）', () => {
     const r = validateCard(
       card({ story: { ...card().story, goalSeed: { budget: { dailyMinutes: 60, horizonDays: 30, expectedHours: 200 } } } }),
       emptyIndex()
     );
-    expect(r.warnings.join()).toContain('预算不自洽');
+    expect(r.warnings.join()).toContain('超过窗口可用容量');
+    expect(r.warnings.join()).not.toContain('预算不自洽');
   });
 
   it('预算自洽 → 无预算告警', () => {
@@ -465,5 +466,60 @@ describe('card-import：buildCardTaskGroups / storyIdOf（派生前勾任务的�
   it('任务 id 口径与克隆挑选同源：无 id / 空白 id 的故事两边算出同一个键', () => {
     const stories = [{ title: 'a' }, { id: 'story_ok', title: 'b' }, { id: '  ', title: 'c' }];
     expect(stories.map((s, i) => storyIdOf(s, i))).toEqual(['story-1', 'story_ok', 'story-3']);
+  });
+});
+
+/**
+ * 场景卡时间模型（2026-12-10 用户口径）：expectedHours 是内容体量参考，daily×days 是窗口容量，
+ * 两者不必相等；只有「内容量 > 容量」才是物理上排不进的告警。硬截止（deadline）可选，
+ * 声明了就要能读出「什么时候」，否则等于没声明。
+ */
+describe('card-import：validateCard 的时间口径', () => {
+  const withBudget = (budget: Record<string, unknown>) => card({
+    story: {
+      visibleOpening: '我下周就要交初稿了，但文献综述这章完全不知道怎么组织，想请你帮我理一条能自己写下去的路子。',
+      followUps: ['卡在哪', '想拿到什么', '时间怎么安排'],
+      goalSeed: { budget },
+    },
+  });
+
+  it('内容体量远小于窗口容量（6h vs 105 天×45 分钟）→ 不告警', () => {
+    const r = validateCard(withBudget({ dailyMinutes: 45, horizonDays: 105, expectedHours: 6 }), emptyIndex());
+    expect(r.warnings.join()).not.toContain('不自洽');
+    expect(r.warnings.join()).not.toContain('超过窗口可用容量');
+  });
+
+  it('内容体量超过窗口容量 → 告警（物理排不进，不是估计误差）', () => {
+    const r = validateCard(withBudget({ dailyMinutes: 30, horizonDays: 7, expectedHours: 20 }), emptyIndex());
+    expect(r.warnings.join()).toContain('超过窗口可用容量');
+  });
+
+  it('硬截止声明完整 → 不产生 deadline 相关告警', () => {
+    const r = validateCard(withBudget({
+      dailyMinutes: 45, horizonDays: 105, expectedHours: 6,
+      deadline: { kind: 'exam', text: '期末全校统考', date: '2027-01-15', daysLeft: 36 },
+    }), emptyIndex());
+    expect(r.warnings.join()).not.toContain('deadline');
+  });
+
+  it('deadline 只有 kind 没有「什么时候」→ 告警缺内容', () => {
+    const r = validateCard(withBudget({ dailyMinutes: 45, horizonDays: 30, expectedHours: 12, deadline: { kind: 'exam' } }), emptyIndex());
+    expect(r.warnings.join()).toContain('budget.deadline 缺内容');
+  });
+
+  it('deadline.kind 非法 / date 非 ISO / daysLeft 非正 → 各自告警', () => {
+    const r = validateCard(withBudget({
+      dailyMinutes: 45, horizonDays: 30, expectedHours: 12,
+      deadline: { kind: '考试', text: '期末', date: '1/15', daysLeft: -3 },
+    }), emptyIndex());
+    const w = r.warnings.join();
+    expect(w).toContain('budget.deadline.kind 非法');
+    expect(w).toContain('budget.deadline.date 建议 YYYY-MM-DD');
+    expect(w).toContain('budget.deadline.daysLeft 应为正数');
+  });
+
+  it('deadline 不是对象 → error（整卡不能导入）', () => {
+    const r = validateCard(withBudget({ dailyMinutes: 45, horizonDays: 30, expectedHours: 12, deadline: 'exam' }), emptyIndex());
+    expect(r.errors.join()).toContain('budget.deadline 必须是对象');
   });
 });
