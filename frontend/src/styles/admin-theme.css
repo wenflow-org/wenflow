@@ -54,7 +54,7 @@ body.admin-session-concealed > #admin-session-validation-shell {
 .admin-session-validation-eyebrow {
   margin: 0 0 12px;
   color: var(--mk-blue, #2f6ae0);
-  font-size: 12px;
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -71,7 +71,7 @@ body.admin-session-concealed > #admin-session-validation-shell {
   min-height: 48px;
   margin: 14px 0 24px;
   color: var(--mk-overlay-sub);
-  font-size: 14px;
+  font-size: var(--mk-fs-body);
   line-height: 1.7;
 }
 
@@ -90,7 +90,7 @@ body.admin-session-concealed > #admin-session-validation-shell {
   background: var(--mk-overlay-btn-bg);
   color: var(--mk-overlay-btn-fg);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--mk-fs-body);
   font-weight: 600;
   cursor: pointer;
 }

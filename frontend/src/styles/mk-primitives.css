@@ -1680,7 +1680,7 @@ html[data-theme='dark'] .mk-link,
   border-radius: var(--mk-radius-xs);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--mk-admin-fs-aux);
   font-weight: 400;
   line-height: 1;
   color: var(--mk-scope-idle-ink);
