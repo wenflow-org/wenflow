@@ -10,7 +10,8 @@ import { nextTick } from 'vue'
 import ModelProvidersPanel from '../ModelProvidersPanel.vue'
 
 const {
-  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock, getCoverageMock, getSkillsMock
+  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock, getCoverageMock, getSkillsMock,
+  toastSuccessMock
 } = vi.hoisted(() => ({
   getMock: vi.fn(),
   addModelMock: vi.fn(),
@@ -19,7 +20,12 @@ const {
   testMock: vi.fn(),
   getModelRegistryMock: vi.fn(),
   getCoverageMock: vi.fn(),
-  getSkillsMock: vi.fn()
+  getSkillsMock: vi.fn(),
+  toastSuccessMock: vi.fn()
+}))
+
+vi.mock('@/utils/toast', () => ({
+  toast: { success: toastSuccessMock, error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 }))
 
 vi.mock('@/api/adminApi', () => ({
@@ -133,6 +139,7 @@ describe('ModelProvidersPanel', () => {
     addModelsMock.mockReset()
     updateModelMock.mockReset()
     testMock.mockReset()
+    toastSuccessMock.mockReset()
     getModelRegistryMock.mockReset()
     getModelRegistryMock.mockResolvedValue({ data: { data: { models: [], warnings: [] } } })
     getCoverageMock.mockReset()
@@ -365,6 +372,20 @@ describe('ModelProvidersPanel', () => {
     /* 2026-12-09 文案降噪：标题固定为「模型设置」，具体模型改由表单字段承载 */
     expect(w.find('.med-modal .mk-modal__title').text()).toBe('模型设置')
     expect((w.find('.med-modal .med-two input').element as HTMLInputElement).value).toBe('gpt-4o')
+  })
+
+  it('模型配置保存后给成功回执（温度/价格等改动不会反映在行文案上）', async () => {
+    updateModelMock.mockResolvedValue({ data: { success: true, warnings: [] } })
+    const w = await mountPanel()
+    const row = modelRows(w)[0]
+    await row.findAll('.mpp-rowacts .mk-link').find((b) => b.text() === '配置')!.trigger('click')
+    await nextTick()
+    const labelField = w.findAll('.med-modal label').find((l) => l.text().includes('显示名称'))!
+    await labelField.find('input').setValue('平台模型 · 保存回执')
+    await w.findAll('.med-modal button').find((b) => b.text() === '保存')!.trigger('click')
+    await flushPromises()
+    expect(updateModelMock).toHaveBeenCalled()
+    expect(toastSuccessMock).toHaveBeenCalledWith(expect.stringContaining('配置已保存'))
   })
 
   it('单模型测试走真实调用，结果回显在该模型行内', async () => {

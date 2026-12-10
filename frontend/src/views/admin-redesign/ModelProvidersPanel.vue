@@ -617,6 +617,9 @@ async function removeModel(m: ModelLike): Promise<void> {
 
 async function onModelSaved(payload: { modelId: string; warnings: string[] }): Promise<void> {
   await reloadAfterDialog(payload.warnings)
+  /* 2026-12-10 模型配置走查：弹层保存后只重拉视图；改显示名还能在行内看到变化，
+     改温度/价格/限额却没有可见回执。这里补一条成功回执，避免「点了保存但不知道成没成」。 */
+  toast.success(`模型 ${payload.modelId} 配置已保存`)
 }
 
 /**

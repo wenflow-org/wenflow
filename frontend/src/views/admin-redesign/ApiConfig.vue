@@ -159,6 +159,15 @@
                 title="只清本条通道的地址、密钥与模型清单"
                 @click="resetConfig"
               >{{ resetting ? '重置中…' : '重置此通道' }}</button>
+              <!-- 2026-12-10 走查：填完地址/密钥后要关弹窗、到页头点「测试连通」才知道能不能用。
+                   这里直接用弹窗里的当前值探活；不保存、不写库，失败时可继续改。 -->
+              <button
+                type="button"
+                class="mk-btn ac-conn__test"
+                :disabled="testing || !form.apiUrl.trim() || keyHintNeeded"
+                :title="keyHintNeeded ? '更换服务地址后要先填新的 API Key 才能测试' : '只探活一次：使用当前填写的地址与密钥，不保存、不写库'"
+                @click="testConn"
+              >{{ testing ? '测试中…' : '测试当前配置' }}</button>
               <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
               <button
                 type="button"
@@ -248,7 +257,13 @@
 
               <div class="ac-slot-card__current">
                 <span class="ac-slot-card__current-label">当前模型</span>
-                <span v-if="llmModels.length" class="ac-slot-card__select">
+                <!-- 2026-12-10 模型配置走查：切默认会连带改掉所有「未单独配置」的 Skill，
+                     下拉本身只说「当前模型」，切之前至少把影响面放在悬停里。 -->
+                <span
+                  v-if="llmModels.length"
+                  class="ac-slot-card__select"
+                  title="切换后立即生效：未单独指定模型的 Skill 全部跟随此模型（已单独配置的不受影响）"
+                >
                   <MkSelect
                     :model-value="defaultModel"
                     :options="llmModelOptions"
