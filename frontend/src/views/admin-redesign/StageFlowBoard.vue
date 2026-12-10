@@ -70,6 +70,15 @@
       <template v-if="view === 'table'">
         <!-- 2026-12-09：两处原生 <select> 换 MkSelect——原生控件在 Windows 上弹的是
              系统蓝底菜单，与本页其余控件两套观感（共享原语 MkSelect 就是为此存在的）。 -->
+        <!-- 数据族筛选（2026-12-10 各司其职）：连线图退成「形状」视图后，族的视角必须在这张表里补齐，
+             否则「只看某一个族」这件唯一按族聚合的事就没人做了。 -->
+        <MkSelect
+          v-model="familyFilter"
+          class="sfb__select"
+          size="sm"
+          :options="familySelectOptions"
+          aria-label="按数据族筛选"
+        />
         <MkSelect
           v-model="roleFilter"
           class="sfb__select"
@@ -88,37 +97,63 @@
         <span v-if="filterActive" class="sfb__hit">{{ filteredChips.length }} / {{ chipCount }} 条</span>
       </template>
 
-      <button
-        v-if="mechanismSummary"
-        type="button"
-        class="sfb__mech-btn"
-        :class="{ 'is-on': showMechanisms }"
-        :aria-expanded="showMechanisms"
-        title="本阶段三层机制：主 LLM / 代码硬闸 / 可选决策门"
-        @click="showMechanisms = !showMechanisms"
-      >
-        <span>{{ mechanismSummary }}</span>
-        <span aria-hidden="true">{{ showMechanisms ? '▴' : '▾' }}</span>
-      </button>
-
       <!-- 读数靠右但不居中漂浮：它是这组控件的注脚，不是标题 -->
-      <span class="sfb__count" :title="countHint">{{ chipCount }} 条字段路由 · {{ familyCount }} 个数据族</span>
+      <span class="sfb__count" :title="countHint">
+        <template v-if="filterActive">{{ filteredChips.length }} / {{ chipCount }} 条字段路由</template>
+        <template v-else>{{ chipCount }} 条字段路由</template>
+        <!-- 连线图工具栏自带「数据族 N」筛选（画布自己的读数），这里再报一次就是同一个数字出现两遍。
+             表格视图没有那个控件，族数留在这里。 -->
+        <template v-if="view === 'table'"> · {{ familyCount }} 个数据族</template>
+      </span>
+      <!-- 术语出口（2026-12-10 新人走查）：首屏四五个词（字段路由 / 数据族 / 硬闸 / 决策门）
+           对不了解系统的人是门槛，而顶栏「术语表」不在这一页的视线里。就地给三条一句话解释。 -->
+      <button
+        type="button"
+        class="sfb__gloss-btn"
+        :class="{ 'is-on': showGlossary }"
+        :aria-expanded="showGlossary"
+        aria-label="这些词是什么意思"
+        title="字段路由 / 数据族 / 硬闸 / 决策门 分别指什么"
+        @click="showGlossary = !showGlossary"
+      >?</button>
     </div>
 
-    <div v-if="showMechanisms" class="sfb__mech-panel">
-      <slot name="mechanisms" />
+    <div v-if="showGlossary" class="sfb__gloss" role="note">
+      <div class="sfb__gloss-head">
+        <span class="sfb__gloss-title">这几个词是什么意思</span>
+        <button type="button" class="sfb__gloss-close" aria-label="收起术语解释" @click="showGlossary = false">✕</button>
+      </div>
+      <dl class="sfb__gloss-list">
+        <div class="sfb__gloss-row">
+          <dt>字段路由</dt>
+          <dd>「产出方 × 字段」的一行声明：谁产了它、交给谁、是否累积。角标「N 条」= 本阶段有几行。</dd>
+        </div>
+        <div class="sfb__gloss-row">
+          <dt>数据族</dt>
+          <dd>按含义给字段分的组（如「课堂诊断」），只用于分组与筛选，<em>不是</em>数据库表。</dd>
+        </div>
+        <div class="sfb__gloss-row">
+          <dt>硬闸 / 决策门</dt>
+          <dd>编排里不调模型的确定性判断（硬闸），与需要模型裁决的关卡（决策门）。</dd>
+        </div>
+      </dl>
+      <RouterLink to="/admin/glossary" class="sfb__gloss-link">完整术语表 →</RouterLink>
     </div>
 
     <StageFieldTable
       v-if="view === 'table'"
       :chips="filteredChips"
+      :focus-field-id="tableFocusField"
+      :filter-active="filterActive"
       :drift-field-ids="driftFieldIds"
       :prompt-role-meta="promptRoleMeta"
       :lineage-entries="lineageEntries"
       @open="emit('open-field', $event)"
+      @clear-filters="resetFilters"
     />
 
-    <!-- 连线图沿用原组件：它是「看形状」的视图，功能（缩放 / 追踪 / 字段抽屉）原样保留 -->
+    <!-- 连线图 = 「形状 / 交接」视图（2026-12-10 各司其职）：字段级属性不在画布上展开，
+         点芯片只做「高亮这条路线 + 给出定位条」，字段详情与字段清单都回到分组表。 -->
     <DataFlowGraph
       v-else
       :key="`${stage}-${reloadTick}`"
@@ -127,16 +162,18 @@
       :drift-fields="[...driftFieldIds]"
       @changed="emit('changed')"
       @stage="emit('stage', $event)"
+      @open-in-table="onOpenInTable"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import StageFieldTable from './StageFieldTable.vue'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
 import type { FlowChip } from './dataFlow'
+import { familyZh } from './orchestratorCopy'
 
 interface RoleMeta { id: string; label: string; hint: string }
 
@@ -166,7 +203,6 @@ const props = defineProps<{
   reloadTick: number
   /** 跨阶段字段索引（Orchestrator 的 globalFieldIndex）：同一框里给出「别的阶段也用到」 */
   globalIndex?: Array<{ stageId: string; stageName: string; fieldId: string }>
-  mechanismSummary?: string
 }>()
 
 const emit = defineEmits<{
@@ -190,7 +226,8 @@ function readPref(): View {
   }
 }
 const view = ref<View>(readPref())
-const showMechanisms = ref(false)
+/* 术语解释就地展开（默认收起）：只解释首屏出现的四个词，完整词条在 /admin/glossary */
+const showGlossary = ref(false)
 
 function setView(next: View) {
   view.value = next
@@ -215,14 +252,15 @@ function onViewKeydown(e: KeyboardEvent) {
   root?.querySelector<HTMLElement>(`[data-view-idx="${VIEWS.indexOf(next)}"]`)?.focus()
 }
 
-/* 切阶段时回到读者偏好的视图（不清空偏好）并收起三层机制 */
+/* 切阶段时回到读者偏好的视图（不清空偏好） */
 watch(() => props.stage, () => {
   view.value = readPref()
-  showMechanisms.value = false
 })
 
 const chipCount = computed(() => props.chips.length)
-const familyCount = computed(() => new Set(props.chips.map((c) => c.family)).size)
+/* 族数按**当前筛选结果**算：带筛选时还报全量族数，读者会拿它跟表里的组数对不上
+   （Skill 详情跳进来时最明显：表里 1 个产出方，角标却写 14 个族）。 */
+const familyCount = computed(() => new Set(filteredChips.value.map((c) => c.family)).size)
 
 /* ===== 筛选（2026-12-05 收尾：从撤掉的「字段路由」页签搬来） =====
    搜索覆盖三样东西：字段 id、业务描述、产出方 id。读者手上的线索通常就是其中之一
@@ -230,12 +268,20 @@ const familyCount = computed(() => new Set(props.chips.map((c) => c.family)).siz
 const keyword = ref('')
 const roleFilter = ref('')
 const producerFilter = ref('')
+/* 数据族筛选（2026-12-10）：连线图退成形状视图后，按族收窄这件事只在这张表里做 */
+const familyFilter = ref('')
+/** 从连线图「在分组表查看」带过来的字段：表格滚到该行并闪一下 */
+const tableFocusField = ref('')
 
+/* 从 Skill 详情「查看全部 N 项」进来（2026-12-10）：必须**同时切到分组表**。
+   筛选只作用在表上——停在连线图时读者看到的是一张没变化的画布，会以为跳转没生效。
+   这里直接改 view，不走 setView：跳转是一次性语境，不该覆盖读者记住的视图偏好。 */
 watch(
   () => props.focusSkill,
   (sk) => {
     if (sk && sk.trim()) {
       keyword.value = sk.trim()
+      view.value = 'table'
     }
   },
   { immediate: true }
@@ -260,12 +306,18 @@ const producerSelectOptions = computed(() => [
   { value: '', label: '全部产出方' },
   ...producerOptions.value.map((p) => ({ value: p, label: p }))
 ])
+/* 族名显示中文（familyZh），原值进 title 备查——与画布上的族名同一套口径 */
+const familySelectOptions = computed(() => [
+  { value: '', label: '全部数据族' },
+  ...[...new Set(props.chips.map((c) => c.family))].sort().map((f) => ({ value: f, label: familyZh(f) })),
+])
 
-const filterActive = computed(() => !!(keyword.value.trim() || roleFilter.value || producerFilter.value))
+const filterActive = computed(() => !!(keyword.value.trim() || roleFilter.value || producerFilter.value || familyFilter.value))
 
 const filteredChips = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   return props.chips.filter((c) => {
+    if (familyFilter.value && c.family !== familyFilter.value) return false
     if (roleFilter.value && c.role !== roleFilter.value) return false
     if (producerFilter.value && c.agentId !== producerFilter.value) return false
     if (!kw) return true
@@ -280,6 +332,7 @@ function resetFilters() {
   keyword.value = ''
   roleFilter.value = ''
   producerFilter.value = ''
+  familyFilter.value = ''
 }
 
 /* 跨阶段命中（2026-12-05 收尾第 3 轮）：同一框里补上「别的阶段也用到这些字段」。
@@ -304,6 +357,18 @@ function openCrossHit(hit: { stageId: string; fieldId: string }) {
   emit('open-global-field', hit)
 }
 
+/** 连线图「在分组表查看」：切回表格并把筛选清掉（被筛掉的字段滚不过去也看不到），
+    再把这个字段交给表格做定位高亮。 */
+function onOpenInTable(chip: FlowChip, stageId?: string) {
+  setView('table')
+  resetFilters()
+  /* 上游桥接字段不在本阶段的表里（连线图会把它展示成参考卡）：
+     先去产出方阶段，再定位——直接设焦点会在旧表里查无此行，点击看起来像没反应。 */
+  if (stageId && stageId !== props.stage) emit('stage', stageId)
+  tableFocusField.value = ''
+  nextTick(() => { tableFocusField.value = chip.fieldId })
+}
+
 /* 切阶段时清空筛选：上一阶段的筛选条件在新阶段多半一条也命中不了，
    留着会让读者看到一张空表却不知道是「真没有」还是「筛掉了」。 */
 watch(() => props.stage, () => {
@@ -311,7 +376,7 @@ watch(() => props.stage, () => {
 })
 
 /* 本表口径写清楚（Request D 病根 5：同一概念三套数字）。 */
-const countHint = computed(() => `本页签：${chipCount.value} 条字段路由行（一条 = 产出方 × 字段）。
+const countHint = computed(() => `本页签：${chipCount.value} 条字段路由行（一条 = 产出方 × 字段）${filterActive.value ? `，当前筛选命中 ${filteredChips.value.length} 条` : ''}。
 这与页签上的「N 个」名册 Skill 数不同源——名册数是编排名录条目，
 路由行是编排文件里逐字段的声明。栅栏遥测的硬闸/决策门计数又是第三套数。
 注意「条字段路由」与连线图里的「N 字段」也不同源：前者按产出方展开、同一字段可多行，
@@ -319,8 +384,57 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 </script>
 
 <style scoped>
+/* 术语 ⓘ：贴统计读数右侧，小圆钮；展开后是一条三行的解释卡 */
+.sfb__gloss-btn {
+  flex: none;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--mk-line);
+  background: transparent; color: var(--mk-muted);
+  font-size: 11px; line-height: 1; cursor: pointer;
+}
+.sfb__gloss-btn:hover, .sfb__gloss-btn.is-on {
+  color: var(--mk-blue);
+  border-color: color-mix(in srgb, var(--mk-blue) 45%, var(--mk-line));
+}
+.sfb__gloss {
+  display: grid; gap: 6px;
+  max-width: 720px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md, 8px);
+  background: var(--mk-surface);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.55;
+}
+.sfb__gloss-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sfb__gloss-title { color: var(--mk-faint); font-weight: 600; }
+.sfb__gloss-close {
+  width: 20px; height: 20px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--mk-faint); font-size: 11px; cursor: pointer;
+}
+.sfb__gloss-close:hover { background: color-mix(in srgb, var(--mk-line) 45%, transparent); color: var(--mk-ink); }
+/* 词 + 一句话：左侧词条定宽，右侧解释换行；比三段流水文字好扫读 */
+.sfb__gloss-list { display: grid; gap: 4px; margin: 0; }
+.sfb__gloss-row {
+  display: grid;
+  grid-template-columns: 7.2em minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--mk-line) 55%, transparent);
+}
+.sfb__gloss-row:first-child { border-top: 0; padding-top: 0; }
+.sfb__gloss-row dt { color: var(--mk-ink); font-weight: 700; }
+.sfb__gloss-row dd { margin: 0; }
+.sfb__gloss-row em { color: var(--mk-amber); font-style: normal; font-weight: 600; }
+.sfb__gloss-link { color: var(--mk-blue); text-decoration: none; width: max-content; }
+.sfb__gloss-link:hover { text-decoration: underline; }
 /* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
 .sfb {
+  /* 工具条控件统一高度：桌面 30 与连线图工具栏（--dfg-ctl-h）同档；
+     ≤900 跟 MkSelect 的窄屏触控下限（36）一起抬，避免同一行两三种盒高。 */
+  --sfb-ctl-h: 30px;
   display: flex;
   flex-direction: column;
   gap: var(--wf-space-2);
@@ -332,34 +446,16 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
    读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
    只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
 .sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2); flex: none; }
-.sfb__mech-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--wf-space-1);
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface);
-  color: var(--mk-muted);
-  font: inherit;
-  font-size: var(--mk-fs-micro);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.sfb__mech-btn:hover,
-.sfb__mech-btn.is-on {
-  border-color: var(--mk-blue);
-  color: var(--mk-ink);
-}
-.sfb__mech-panel {
-  flex: none;
-  padding: 10px 0 0;
-  border-top: 1px solid var(--mk-line);
-}
 .sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {
-  padding: 4px 12px;
+  /* 行内控件同高（2026-12-10 用户「大大小小 UI 都不一致」）：同一行的视图切换 / 搜索框 /
+     筛选下拉 / 清除按钮全部取 --sfb-ctl-h。此前 28 / 32 / 36 三种高度混排，
+     900px 窗口下最明显（下拉被窄屏触控规则抬到 36，搜索仍是 28）。 */
+  /* 胶囊容器本身留 2px 内衬：按钮取 --sfb-ctl-h - 4，容器总高才与同行控件一致 */
+  height: calc(var(--sfb-ctl-h) - 4px);
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
   border: none;
   border-radius: var(--mk-radius-sm);
   background: transparent;
@@ -388,7 +484,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 }
 .sfb__search-input {
   width: 100%;
-  height: 28px;
+  height: var(--sfb-ctl-h);
   padding: 0 26px 0 9px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -457,4 +553,8 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb__select :deep(.mk-select__trigger),
 :deep(.sfb__select) { min-width: 96px; }
 .sfb__hit { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-variant-numeric: tabular-nums; }
+/* 工具栏内的 .mk-btn--sm 也取同一高度：它在 ≤900 时仍是 32，而下拉已被触控规则抬到 36 */
+.sfb__bar .mk-btn--sm { height: var(--sfb-ctl-h); }
+/* 放在基础规则之后：同特异度下后写的赢，窄屏触控档才能真正覆盖 30 → 36 */
+@media (max-width: 900px) { .sfb { --sfb-ctl-h: 36px; } }
 </style>

@@ -189,6 +189,8 @@ export async function ensureStageFieldRoutings(
         systemLocked: f.systemLocked ?? false,
         structureLocked: f.structureLocked ?? false,
         bindings: f.bindings ? JSON.stringify(f.bindings) : null,
+        /* 数据族（2026-12-10）：展示口径，落 metadata 不新增列（field_definitions.metadata 此前无人写） */
+        metadata: f.family ? JSON.stringify({ family: f.family }) : null,
       },
     });
     if (exists) {
@@ -443,6 +445,7 @@ export async function syncStageFieldRoutingsFromFile(
           systemLocked: f.systemLocked ?? false,
           structureLocked: f.structureLocked ?? false,
           bindings: f.bindings ? JSON.stringify(f.bindings) : null,
+          ...(f.family ? { metadata: JSON.stringify({ family: f.family }) } : {}),
           updatedAt: new Date(),
         },
       });
@@ -464,6 +467,7 @@ export async function syncStageFieldRoutingsFromFile(
           systemLocked: f.systemLocked ?? false,
           structureLocked: f.structureLocked ?? false,
           bindings: f.bindings ? JSON.stringify(f.bindings) : null,
+          metadata: f.family ? JSON.stringify({ family: f.family }) : null,
           schemaVersion: 'v3',
           source: 'code',
           managedByCode: true,
@@ -698,6 +702,17 @@ type SystemDbLike = {
   };
 };
 
+/** field_definitions.metadata 里的展示口径（目前只有 family） */
+function metadataFamily(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as { family?: unknown };
+    return typeof parsed?.family === 'string' && parsed.family.trim() ? parsed.family : null;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeDriftValue(value: unknown): unknown {
   if (Array.isArray(value)) return JSON.stringify([...value].sort());
   if (value === null || value === undefined) return null;
@@ -753,6 +768,8 @@ export async function detectFieldRoutingDrift(systemDb: SystemDbLike): Promise<F
       ['persistKey', declared.persistKey ?? null, db.persistKey ?? null],
       ['description', declared.description ?? null, db.description ?? null],
       ['bindings', declared.bindings ? JSON.stringify(declared.bindings) : null, db.bindings ?? null],
+      // 数据族（2026-12-10）：展示口径，但声明改了 DB 没同步会让画布继续按旧族聚合，纳入漂移
+      ['family', declared.family ?? null, metadataFamily(db.metadata)],
     ];
     for (const [field, seedValue, dbValue] of pairs) {
       if (JSON.stringify(seedValue ?? null) !== JSON.stringify(dbValue ?? null)) {

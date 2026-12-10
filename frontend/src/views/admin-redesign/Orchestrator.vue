@@ -328,16 +328,12 @@
         :lineage-entries="lineageEntries"
         :reload-tick="flowKey"
         :global-index="globalFieldIndex"
-        :mechanism-summary="stageMechanismSummary"
         @changed="onRoutingChanged"
         @stage="onStageChange"
         @open-field="(c) => inspectField(c.fieldId)"
         @open-global-field="onOpenGlobalField"
-      >
-        <template #mechanisms>
-          <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
-        </template>
-      </StageFlowBoard>
+      />
+
     </div>
     </div><!-- /orch-stage-view -->
 
@@ -415,7 +411,6 @@ import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFa
 import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
-import StageMechanismCards from './StageMechanismCards.vue'
 import OrchestratorInspectorDrawer, { type FieldLineageEntry, type GateTelemetryOverview, type EditableRouting } from './OrchestratorInspectorDrawer.vue'
 import { buildFieldBlastRadius, buildGlobalFieldIndex } from './orchestratorSearch'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -839,13 +834,6 @@ async function loadGateTelemetry() {
 function gateSummaryOf(stageId: string) {
   return gateOverview.value?.byStage?.[stageId] || null
 }
-const stageMechanismSummary = computed(() => {
-  const s = current.value
-  if (!s) return ''
-  const g = gateSummaryOf(s.id)
-  return `主 LLM ${s.skills.length} · 硬闸 ${g?.codeGates ?? 0} · 决策门 ${g?.decisionGates ?? 0}`
-})
-
 /* ===== 阶段运行脉搏（近 7 天真实调用量） =====
    数据源是 agent_call_logs 的时间窗口聚合，**不是** gateOverview.byStage.calls：
    后者来自 services/gates/telemetry.ts 的进程内 Map，重启清零、且没有时间窗口。
@@ -991,11 +979,16 @@ function copyFieldLocator() {
   const br = inspectedBlastRadius.value
   if (!br) return
   const stageId = br.stages[0]?.stageId || active.value
+  const chip = inspectedChip.value
   const text = [
     `# 文件：prompts/orchestration/${stageId}.yaml`,
     `# 字段声明：fields[fieldId=${br.fieldId}]`,
+    chip ? `# 路由声明：routings[${chip.agentId} → ${br.fieldId}]` : '',
     `# 字段说明：${br.description || '—'}`,
     `# 数据族：${br.family} · 类型：${br.valueType || '未声明'}`,
+    chip ? `# 抽取路径：${chip.pathInRawOutput || '（未单独声明）'}` : '',
+    chip ? `# 落库键：${chip.persistKey || '未声明'}` : '',
+    chip ? `# 可见层：${chip.render === 'hidden' ? '后台隐藏' : '学习者可见'}${chip.internal ? ' · 内部字段' : ''}${chip.accumulate ? ' · 跨轮累积' : ''}` : '',
     `# 写入方：${br.writers.map((w) => `${w.stageId}/${w.stepName}`).join('、') || '（无显式写入方）'}`,
     `# 跨阶段移交：${br.handoffs.map((h) => `${h.fromStage} → ${h.toStage}`).join(', ') || '（仅阶段内）'}`,
     `# 消费方：${br.readers.map((r) => `${r.stageId}/${r.stepName}`).join('、') || '（无显式消费方）'}`,

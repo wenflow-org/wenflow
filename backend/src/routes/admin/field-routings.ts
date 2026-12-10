@@ -122,6 +122,9 @@ function serializeField(row: any) {
     structureLocked: row.structureLocked,
     bindings: parseJson(row.bindings),
     metadata: parseJson(row.metadata),
+    /* 数据族（2026-12-10）：编排文件 fields[].family → field_definitions.metadata.family。
+       画布按它聚合；缺省时前端退回 fieldId 首段（扁平键各成一族）。 */
+    family: (parseJson(row.metadata) as { family?: string } | null)?.family || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -18,8 +18,12 @@
   4. P1 高饱和实心彩标降噪——必要性列与流向列统一走 Quiet UI 软标。
 -->
 <template>
-  <div class="ft">
-    <div class="ft__scroll">
+  <div ref="rootEl" class="ft">
+    <!-- 横向可达（2026-12-10 新人走查）：表宽 980 在 900px 窗口里溢出 188px，
+         而横向滚动条挂在整表底部——要滚几十屏才看得到。这里给一个常驻提示，
+         并在滚动时给首列加投影，让「右边还有东西」这件事不再靠猜。 -->
+    <div class="ft__scroll-shell" :class="{ 'is-scrolled': scrolled }">
+    <div ref="scrollEl" class="ft__scroll" @scroll.passive="onScroll" @wheel.passive="onWheel">
       <table class="ft__table">
         <colgroup>
           <col class="ft__c-idx" />
@@ -54,7 +58,13 @@
               <span v-for="flag in groupFlags(g)" :key="flag" class="mk-badge mk-badge--muted ft__group-flag">{{ flag }}</span>
             </th>
           </tr>
-          <tr v-for="(r, i) in g.rows" :key="r.fieldId" class="ft__row" :class="{ 'is-drift': r.drift }">
+          <tr
+            v-for="(r, i) in g.rows"
+            :key="r.fieldId"
+            class="ft__row"
+            :class="{ 'is-drift': r.drift, 'is-flash': flashField === r.fieldId }"
+            :data-field-row="r.fieldId"
+          >
             <td class="ft__num">{{ g.offset + i + 1 }}</td>
             <td class="ft__field">
               <button
@@ -109,16 +119,11 @@
                 >{{ t.label }}</span>
                 <span v-if="!r.flows.length && !r.consumers.length" class="ft__to ft__to--none">留在本阶段</span>
                 <span
-                  v-for="c in r.consumers.slice(0, 2)"
+                  v-for="c in r.consumers"
                   :key="c"
                   class="ft__to ft__to--consumer"
                   :title="r.consumers.join('\n')"
                 >{{ shortConsumer(c) }}</span>
-                <span
-                  v-if="r.consumers.length > 2"
-                  class="ft__to ft__to--none"
-                  :title="r.consumers.join('\n')"
-                >+{{ r.consumers.length - 2 }}</span>
               </div>
             </td>
             <td class="ft__marks">
@@ -134,13 +139,30 @@
         </tbody>
       </table>
     </div>
+    <button
+      v-if="overflowing && !atEnd"
+      type="button"
+      class="ft__more"
+      title="表格右侧还有列（标记 / 数据族等），点击向右滚动"
+      @click="scrollMore"
+    >还有列 →</button>
+    </div>
 
-    <p v-if="!groups.length" class="ft__empty">本阶段编排文件未声明字段路由。</p>
+    <!-- 空态分两种（2026-12-10 用户走查）：搜「掌握度」得 0 行时，原话是
+         「本阶段编排文件未声明字段路由」——那是在撒谎（本阶段有 39 条，只是没命中筛选）。
+         读者会据此以为这个阶段压根没字段。带筛选时给「无命中 + 清除」出口。 -->
+    <div v-if="!groups.length" class="ft__empty">
+      <template v-if="filterActive">
+        <p>没有字段命中当前筛选条件。</p>
+        <button type="button" class="mk-btn mk-btn--sm" @click="emit('clear-filters')">清除筛选</button>
+      </template>
+      <p v-else>本阶段编排文件未声明字段路由。</p>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { groupChips, type FlowChip, type FlowChipGroup } from './dataFlow'
 import { extractFieldConstraints, familyZh } from './orchestratorCopy'
 
@@ -151,9 +173,81 @@ const props = defineProps<{
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
   lineageEntries?: Array<{ skillId: string; field: string; consumers: string[]; note?: string }>
+  /** 从连线图「在分组表查看」带过来的字段 id：滚到那一行并闪一下（2026-12-10 各司其职） */
+  focusFieldId?: string
+  /** 是否有筛选生效：只用于空态文案——「筛掉了」与「真的没声明」必须分开说 */
+  filterActive?: boolean
 }>()
 
-const emit = defineEmits<{ open: [chip: FlowChip] }>()
+const emit = defineEmits<{ open: [chip: FlowChip]; 'clear-filters': [] }>()
+
+/* ---- 定位（2026-12-10）：连线图点「在分组表查看」时，表格负责把人送到那一行 ----
+   只做滚动 + 1.6s 高亮；不改筛选（调用方已经把筛选清空了，否则这一行可能根本不在表里）。 */
+const rootEl = ref<HTMLElement | null>(null)
+const flashField = ref('')
+/* 横向溢出探测：只控制「还有列 →」提示与首列投影，不影响布局 */
+const scrollEl = ref<HTMLElement | null>(null)
+const overflowing = ref(false)
+const atEnd = ref(false)
+const scrolled = ref(false)
+let ro: ResizeObserver | null = null
+function measureOverflow() {
+  const el = scrollEl.value
+  if (!el) return
+  overflowing.value = el.scrollWidth > el.clientWidth + 2
+  atEnd.value = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2
+  scrolled.value = el.scrollLeft > 2
+}
+function onScroll() { measureOverflow() }
+/** 滚动状态补测：程序化改 scrollLeft 不一定派发 scroll（实测本环境 events=[]），
+    requestAnimationFrame 循环也不可靠，所以用两次 setTimeout 补测——滚轮动作在
+    默认行为之后 0/120ms 各测一次，点击「还有列」在同步改位后同样补一次。 */
+function onWheel() {
+  window.setTimeout(measureOverflow, 0)
+  window.setTimeout(measureOverflow, 120)
+}
+function scrollMore() {
+  const el = scrollEl.value
+  if (!el) return
+  /* 用瞬时定位而不是 scrollBy({behavior:'smooth'})：实测该环境里平滑滚动被忽略，
+     点击后画布纹丝不动（提示也不会消失）。瞬时滚动在任何渲染环境下都确定生效。 */
+  const step = Math.max(160, el.clientWidth * 0.5)
+  el.scrollLeft = Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + step)
+  measureOverflow()
+  window.setTimeout(measureOverflow, 120)
+}
+onMounted(() => {
+  measureOverflow()
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(() => measureOverflow())
+    if (scrollEl.value) ro.observe(scrollEl.value)
+  }
+  /* 窗口变宽/收窄（含分屏、侧栏展开）时溢出状态会翻转：宽屏要收起「还有列」提示，
+     窄屏要重新出现。ResizeObserver 在本环境偶尔漏拍，再挂一个 resize 兜底。 */
+  window.addEventListener('resize', measureOverflow)
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  window.removeEventListener('resize', measureOverflow)
+})
+/* 待定位字段：来自别的阶段时，行要等 chips 换过一轮才出现——
+   命中一次就清掉，之后用户改筛选/搜索不会再把人拽回那一行。 */
+const pendingFocus = ref('')
+async function moveToPending() {
+  const id = pendingFocus.value
+  if (!id) return
+  await nextTick()
+  const row = rootEl.value?.querySelector<HTMLElement>(`[data-field-row="${CSS.escape(id)}"]`)
+  if (!row) return
+  pendingFocus.value = ''
+  /* 瞬时定位而不是 smooth：跨阶段跳一次要滚 3000+ px，平滑动画期间 tbody 会被下一轮
+     渲染换掉，浏览器直接取消滚动——实测点完停在原处。瞬时定位没有这个窗口。 */
+  row.scrollIntoView({ block: 'center' })
+  flashField.value = id
+  window.setTimeout(() => { if (flashField.value === id) flashField.value = '' }, 1600)
+}
+watch(() => props.focusFieldId, (id) => { pendingFocus.value = id || ''; void moveToPending() }, { immediate: true })
+watch(() => props.chips, () => { if (pendingFocus.value) void moveToPending() })
 
 /* ============ 主名清洗 ============
 
@@ -281,7 +375,23 @@ function matchConsumers(producers: Array<{ agentId: string }>, fieldId: string):
       }
     }
   }
-  return out
+  /* 展示口径去重（2026-12-10 全量展开后暴露）：原始串里同一个消费方常有两种写法——
+     `backend: x（备注）` 与 `backend: x`（shortConsumer 会剥掉括号注记），
+     或 `A` 与 `A / B`（后者是同一调用点的完整文件列表）。按展示标签去掉重复与子集，
+     否则「全部展开」会读出两条一模一样的去向。 */
+  const uniq: string[] = []
+  for (const raw of out) {
+    const lab = shortConsumer(raw)
+    if (uniq.some((u) => {
+      const ul = shortConsumer(u)
+      return ul === lab || ul.startsWith(`${lab} / `)
+    })) continue
+    for (let i = uniq.length - 1; i >= 0; i--) {
+      if (lab.startsWith(`${shortConsumer(uniq[i])} / `)) uniq.splice(i, 1)
+    }
+    uniq.push(raw)
+  }
+  return uniq
 }
 
 function shortConsumer(raw: string): string {
@@ -458,6 +568,29 @@ function marksOf(r: MergedRow): string[] {
 </script>
 
 <style scoped>
+/* 定位高亮：琥珀底 + 左侧 2px 竖条，1.6s 后自动退场（不改变行高） */
+.ft__row.is-flash td {
+  background: color-mix(in srgb, var(--mk-amber) 14%, transparent);
+  box-shadow: inset 0 0 0 0 transparent;
+}
+.ft__row.is-flash td:first-child {
+  box-shadow: inset 2px 0 0 var(--mk-amber);
+}
+/* 横向滚动时固定「字段」列（第 2 列；第 1 列是序号，随内容滚走即可）：
+   窄窗读一行时字段名是唯一不能丢的锚点。只有溢出时才会产生横向滚动，
+   所以 left:0 不会与其它列错位。 */
+.ft__table thead th:nth-child(2),
+.ft__table tbody .ft__row td:nth-child(2) {
+  position: sticky;
+  left: 0;
+  background: var(--ft-row-bg, var(--mk-surface));
+}
+.ft__table thead th:nth-child(2) { z-index: 3; }
+.ft__table tbody .ft__row td:nth-child(2) { z-index: 1; }
+.ft__scroll-shell.is-scrolled .ft__table thead th:nth-child(2),
+.ft__scroll-shell.is-scrolled .ft__table tbody .ft__row td:nth-child(2) {
+  box-shadow: 8px 0 10px -10px color-mix(in srgb, var(--mk-ink) 55%, transparent);
+}
 /* 单列显式 minmax(0,1fr)（2026-12-05 1280 走查）：grid 的隐式 track 是 auto，
    下限是 max-content——子项的 min-width:0 也压不住它，表格的最小宽度会顶穿容器。 */
 .ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2); min-width: 0; }
@@ -465,6 +598,10 @@ function marksOf(r: MergedRow): string[] {
    + margin: 0 auto，与「本阶段三层机制」各挂一份，超宽屏下两块的收窄点不同，页面出现
    两条右缘基准线。全页宽度上限现在只由 Orchestrator 的 --orch-max 一处定义
    （页头 / 页签 / 机制卡 / 工具栏 / 表格 / 连线图共用），组件内不再自钉宽度。 */
+.ft__scroll-shell {
+  position: relative;
+  min-width: 0;
+}
 .ft__scroll {
   overflow-x: auto;
   min-width: 0;
@@ -472,6 +609,27 @@ function marksOf(r: MergedRow): string[] {
      外面再套一圈 border + 圆角等于同一份边界画两遍。全站其他表格滚动壳
      （.mk-table-scroll / .frt__scroll / .tc-table）都只有 overflow-x，这里是唯一例外。 */
 }
+/* 右侧「还有列 →」提示：贴在表格滚动视口的右上角，只在溢出且未滚到底时出现 */
+.ft__more {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mk-blue) 35%, var(--mk-line));
+  background: var(--mk-surface);
+  color: var(--mk-blue);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--mk-ink) 18%, transparent);
+}
+.ft__more:hover { background: color-mix(in srgb, var(--mk-blue) 10%, var(--mk-surface)); }
+/* 空态里的「清除筛选」与工具栏同高（变量从 .sfb 继承下来；不在 sfb 内时退回 32） */
+.ft__empty .mk-btn--sm { height: var(--sfb-ctl-h, 32px); }
+
 /* table-layout: fixed 让 colgroup 的百分比真正生效（不设时列宽全由内容决定）。
    窄屏下限：固定布局下百分比列会被压到装不下一个键名，整表给最小宽度改为横向滚动。 */
 .ft__table {
@@ -482,18 +640,17 @@ function marksOf(r: MergedRow): string[] {
   font-size: var(--mk-fs-micro);
 }
 
-/* 列宽（2026-12-05 收尾第 3 轮）：这张表用 table-layout: fixed，colgroup 的宽度必须
-   恰好铺满 100%。此前序号列写 40px 固定、其余六列合计正好 100%，总宽就超了 40px，
-   浏览器把最后一列压成 0 宽叠在倒数第二列上——实测「标记」与「流向」同起点。
-
-   产出方压成单行后不再需要 18%：让出 3% 给「字段」主列（主名 + 机器标识原本最容易折行）。
-   现在合计严格 = 100：3 + 31 + 15 + 11 + 11 + 15 + 14 = 100。 */
+/* 列宽（2026-12-10 全量展示后重排）：这张表用 table-layout: fixed，colgroup 必须
+   恰好铺满 100%。去向不再折叠成「+N」以后，15% 的流向列会把
+   「后端 simulation.coordinator / quick-learn.service」切成三四行；
+   字段主列让 3%、产出方让 1%，流向从 15% 提到 19%（主名列仍放得下中文名 + 机器标识）。
+   合计严格 = 100：3 + 28 + 14 + 11 + 11 + 19 + 14 = 100。 */
 .ft__c-idx { width: 3%; }
-.ft__c-field { width: 31%; }
-.ft__c-producer { width: 15%; }
+.ft__c-field { width: 28%; }
+.ft__c-producer { width: 14%; }
 .ft__c-role { width: 11%; }
 .ft__c-type { width: 11%; }
-.ft__c-flow { width: 15%; }
+.ft__c-flow { width: 19%; }
 .ft__c-marks { width: 14%; }
 
 .ft__table thead th {
@@ -535,16 +692,22 @@ function marksOf(r: MergedRow): string[] {
 
 .ft__row td {
   padding: 7px 10px;
-  /* 垂直居中（2026-12-05 收尾第 3 轮）：原先 top 对齐，配上四行产出方，
-     右半边单行单元格（必填性 / 类型 / 标记）在底部留一大片空白，整行读起来是「左重右空」。
-     行内最多两行字时，居中比顶端对齐更稳。 */
-  vertical-align: middle;
+  /* 顶端对齐（2026-12-10 用户「对齐」）：去向不再折叠成「+N」后，一行里常有三四枚胶囊，
+     行高由它们决定；再把「类型 / 标记」垂直居中，就会落在第一枚胶囊和最后一枚之间，
+     与左侧字段名、右侧去向都不成线。统一顶对齐后，四列的起始行在同一条水平线上。 */
+  vertical-align: top;
   border-bottom: 1px solid color-mix(in srgb, var(--mk-line) 60%, transparent);
   /* table-layout: fixed 下单元格必须能换行，否则长 id 会顶破列宽 */
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
 .ft__row:last-child td { border-bottom: none; }
+/* 行状态色写成变量：sticky 首列必须有不透明底色，否则横向滚动时内容从底下穿过。
+   把「hover / 漂移 / 定位闪烁」统一到 --ft-row-bg，首列与其他列同色，不各写一遍。 */
+.ft__row { --ft-row-bg: var(--mk-surface); }
+.ft__row:hover { --ft-row-bg: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-surface)); }
+.ft__row.is-drift { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-surface)); }
+.ft__row.is-flash { --ft-row-bg: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-surface)); }
 .ft__row:hover td { background: color-mix(in srgb, var(--mk-blue) 5%, var(--mk-surface)); }
 .ft__row.is-drift td { background: color-mix(in srgb, var(--mk-amber) 7%, var(--mk-surface)); }
 
@@ -570,9 +733,10 @@ function marksOf(r: MergedRow): string[] {
   display: block;
   color: var(--mk-ink);
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* 2026-12-10 新人走查：固定列宽 + nowrap 把「Skill · profile-learner-model」截成
+     「Skill · profile-learner…」，人话名恰好被切掉。允许折行（20 字符的机器 id 折两行即可）。 */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .ft__producer-name.is-mono { color: var(--mk-faint); }
 /* 机器标识退为次行小字：读者先读人话名，需要排障时按 id 搜 */

@@ -25,7 +25,7 @@ flowchart LR
   T -.->|"lesson 事件"| F["画像阶段<br/>profile-agent<br/>profile-lesson-enrich"]
   F -.->|"LearnerSnapshot / hints"| P
   F -.->|"LearnerSnapshot / hints"| T
-  S["仿真阶段<br/>simulation-agent<br/>simulation-goal-dialogue → goal-conversation → simulation-path-evaluate → simulation-learn-turn"] --> G
+  S["仿真阶段<br/>simulation-agent<br/>simulation-goal-dialogue → goal-conversation → simulation-path-evaluate → simulation-epistemic-grounding"] --> G
   S --> P
   S --> T
   S -.->|"旁路：只读审计"| R["referee / actor-auditor"]
@@ -39,7 +39,7 @@ flowchart LR
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
 | 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-exit-ticket` → `teaching-wrapup` | 57 / 57 | `prompts/orchestration/teaching.yaml` |
 | 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 27 / 39 | `prompts/orchestration/profile.yaml` |
-| 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-path-evaluate` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 22 / 32 | `prompts/orchestration/simulation.yaml` |
+| 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-path-evaluate` → `simulation-epistemic-grounding` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 22 / 32 | `prompts/orchestration/simulation.yaml` |
 
 > Goal/Path/Teaching 是纵向主链；Profile 是横切状态层（事件驱动）；Simulation 是目标函数相反的验证旁路。
 
@@ -171,11 +171,12 @@ flowchart LR
 | 2 | `skill:goal-conversation` | skill | goal-clarification-and-convergence | — | goal-rounds |
 | 3 | `path-agent` | service | teaching-path-generation | when goal stage converges | — |
 | 4 | `skill:simulation-path-evaluate` | skill | legacy-assisted-path-review | legacy assisted mode only | — |
-| 5 | `skill:simulation-learn-turn` | skill | teaching-stage-learner-turn-simulation | when teaching phase starts | teaching-turns |
-| 6 | `teaching-agent` | service | teaching-session-execution | when teaching phase starts | teaching-turns |
-| 7 | `skill:simulation-referee` | skill | platform-quality-referee | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
-| 8 | `skill:simulation-actor-audit` | skill | synthetic-learner-fidelity-audit | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
-| 9 | `skill:simulation-memory-curate` | skill | after-lesson-memory-curation | after a lesson/task completes in any chain | — |
+| 5 | `skill:simulation-epistemic-grounding` | skill | epistemic-correctness-grounding | before every simulated learner turn | teaching-turns |
+| 6 | `skill:simulation-learn-turn` | skill | teaching-stage-learner-turn-simulation | when teaching phase starts | teaching-turns |
+| 7 | `teaching-agent` | service | teaching-session-execution | when teaching phase starts | teaching-turns |
+| 8 | `skill:simulation-referee` | skill | platform-quality-referee | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
+| 9 | `skill:simulation-actor-audit` | skill | synthetic-learner-fidelity-audit | external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only） | — |
+| 10 | `skill:simulation-memory-curate` | skill | after-lesson-memory-curation | after a lesson/task completes in any chain | — |
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
@@ -194,7 +195,6 @@ flowchart LR
 **不在 Agent steps 内、但登记在本阶段的 Skill**：
 - `simulation-persona-designer`（mainline）— coordinator 登记（simulation-agent）：为虚拟学习者生成稳定人格设定
 - `simulation-scenario-designer`（mainline）— coordinator 登记（simulation-agent）：设计虚拟学习者的学习目标场景
-- `simulation-epistemic-grounding`（mainline）— coordinator 登记（simulation-agent）：基于画像掌握度对当前步骤能否做对做离散认知判决（BEAGLE 物理两阶段第一段）
 
 ## 3. Prompt 全量清单
 

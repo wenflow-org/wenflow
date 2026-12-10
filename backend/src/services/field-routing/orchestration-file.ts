@@ -46,6 +46,13 @@ export interface OrchestrationField {
   fieldId: string;
   promptRole: PromptRole;
   valueType: string;
+  /**
+   * 数据族（2026-12-10）：管理端画布按族聚合字段。缺省时前端按 fieldId 首段（`.` 之前）推——
+   * 对 `snapshot.dynamicState` 这类带命名空间的键成立，对 `headline` / `paceHint` /
+   * `depthDetail` 这类扁平键不成立（每个字段各成一族，一屏 7 行裸字段）。
+   * 纯展示口径，不参与装配；落库进 field_definitions.metadata（不新增列）。
+   */
+  family?: string;
   snakeName?: string;
   camelName?: string;
   pathInRawOutput?: string;
@@ -132,6 +139,7 @@ function parseField(raw: unknown, index: number): OrchestrationField {
     fieldId,
     promptRole: promptRole as PromptRole,
     valueType,
+    family: asOptionalString(raw.family),
     snakeName: asOptionalString(raw.snakeName),
     camelName: asOptionalString(raw.camelName),
     pathInRawOutput: asOptionalString(raw.pathInRawOutput),

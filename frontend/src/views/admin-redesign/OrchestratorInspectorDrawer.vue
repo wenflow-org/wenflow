@@ -15,7 +15,7 @@
         <div class="orch-drawer__title-wrap">
           <span class="orch-drawer__eyebrow">{{ eyebrowText }}</span>
           <div class="orch-drawer__title-row">
-            <h4 class="orch-drawer__title" :class="{ mono: mode === 'field' }">{{ titleText }}</h4>
+            <h4 class="orch-drawer__title">{{ titleText }}</h4>
             <span v-if="subtitleTag" class="orch-drawer__id mono">{{ subtitleTag }}</span>
           </div>
         </div>
@@ -24,7 +24,7 @@
         <button type="button" class="mk-drawer__close" aria-label="关闭检视" title="关闭检视" @click="emit('close')">✕</button>
       </header>
 
-    <div class="orch-drawer__body">
+    <div ref="bodyEl" class="orch-drawer__body">
       <!-- 模式 1：阶段检视 -->
       <template v-if="mode === 'stage' && stage">
         <!-- 阶段近 N 天运行读数 KPI 带 -->
@@ -180,6 +180,15 @@
           <span class="orch-chain__step">跨阶段移交 {{ blastRadius.handoffs.length }}</span>
           <span class="orch-chain__arrow" aria-hidden="true">→</span>
           <span class="orch-chain__step">下游消费 {{ blastRadius.readers.length + realConsumers.length }}</span>
+          <!-- 编辑入口前置（2026-12-10 新人走查）：可改的部分原先只在抽屉最底部，
+               陌生人读完 6 段只读信息才知道这里能编辑，或干脆以为整页只读。 -->
+          <button
+            v-if="activeRouting && !activeRouting.locked && stageWritable"
+            type="button"
+            class="mk-btn mk-btn--sm orch-chain__edit"
+            title="跳到本页底部的「低代码路由编排」：改渲染策略、移交目标、内部/累积"
+            @click="scrollToRouting"
+          >编辑路由 ↓</button>
         </div>
 
         <div class="orch-drawer__badges">
@@ -193,7 +202,11 @@
           </span>
           <span v-if="blastRadius.isDrift" class="orch-gate-status orch-gate-status--disabled">声明不一致</span>
         </div>
-        <p v-if="blastRadius.description" class="orch-drawer__sub">{{ cleanFieldDescription(blastRadius.description) }}</p>
+        <p v-if="fieldBody" class="orch-drawer__sub">{{ fieldBody }}</p>
+        <div v-if="fieldStructure.fields.length" class="orch-drawer__struct">
+          <span class="orch-drawer__struct-k">包含字段</span>
+          <span v-for="f in fieldStructure.fields" :key="f" class="orch-enum-pill mono">{{ f }}</span>
+        </div>
 
         <section class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">字段约束与定义</h5>
@@ -233,6 +246,35 @@
             <div v-if="activeChip?.notes" class="orch-constraints__row">
               <span class="orch-constraints__k">业务备注</span>
               <span class="orch-constraints__v">{{ activeChip.notes }}</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 字段管理口径（2026-12-10 用户「看不到具体字段怎么管理的，只知道 yaml 里有这些字段」）：
+             这几个属性只存在于路由声明里，画布和表格都没有位置展示——抽屉是唯一能一次看全的地方。
+             顺序按「值从哪来 → 落在哪 → 给谁看」排，与 yaml 里 fields / routings 的键一一对应。 -->
+        <section class="orch-drawer__sec">
+          <h5 class="orch-drawer__sec-title">字段管理口径</h5>
+          <div class="orch-constraints">
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">抽取路径</span>
+              <span class="orch-constraints__v mono">{{ activeChip?.pathInRawOutput || '（未单独声明，按字段名从原始输出取）' }}</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">落库键</span>
+              <span class="orch-constraints__v mono">{{ activeChip?.persistKey || '未声明落库键（由写入方代码决定）' }}</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">可见层</span>
+              <span class="orch-constraints__v">{{ renderText }}</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">累积与归属</span>
+              <span class="orch-constraints__v">{{ accumulateText }}</span>
+            </div>
+            <div class="orch-constraints__row">
+              <span class="orch-constraints__k">声明位置</span>
+              <span class="orch-constraints__v mono">{{ declarationPath }}</span>
             </div>
           </div>
         </section>
@@ -279,7 +321,7 @@
           </ul>
         </section>
 
-        <section v-if="activeRouting" class="orch-drawer__sec">
+        <section v-if="activeRouting" ref="routingSecEl" class="orch-drawer__sec">
           <h5 class="orch-drawer__sec-title">低代码路由编排</h5>
           <p v-if="activeRouting.locked || !stageWritable" class="orch-edit-lock">
             {{ activeRouting.locked ? '该字段为平台锁定项，仅支持只读检视' : '当前编排文件为只读状态' }}
@@ -371,7 +413,9 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { adminFieldRoutingsApi } from '@/api/adminApi'
 import { groupChips, type FlowChip, type StageFlow } from './dataFlow'
 import type { FieldBlastRadius, OrphanKind } from './orchestratorSearch'
-import { cleanFieldDescription, edgeZh, extractFieldConstraints, familyZh, isUiCopyFamily, stageZh } from './orchestratorCopy'
+import {
+  cleanFieldDescription, edgeZh, extractFieldConstraints, familyZh, fieldTitle, isUiCopyFamily, splitFieldStructure, stageZh,
+} from './orchestratorCopy'
 import { toast } from '@/utils/toast'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import { useEscape } from './useEscape'
@@ -441,6 +485,17 @@ const emit = defineEmits<{
   'routing-saved': []
 }>()
 
+/* 「编辑路由 ↓」：滚到抽屉内的编排段，不动整页滚动 */
+const bodyEl = ref<HTMLElement | null>(null)
+const routingSecEl = ref<HTMLElement | null>(null)
+function scrollToRouting() {
+  const el = routingSecEl.value
+  const body = bodyEl.value
+  if (!el || !body) return
+  const top = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 10
+  body.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+}
+
 const eyebrowText = computed(() => {
   if (props.mode === 'stage') return '阶段运行读数与出口'
   if (props.mode === 'packet') return '跨阶段移交数据包'
@@ -453,13 +508,50 @@ const titleText = computed(() => {
   if (props.mode === 'packet' && props.packet) {
     return edgeZh(props.packet.fromId, props.packet.toId)
   }
-  if (props.mode === 'field') return props.blastRadius?.fieldId || ''
+  /* 字段模式：H1 用中文短名（描述首句），机器码下沉为副标题。
+     此前直接拿 `control.checkpoint` 当标题——契约里的中文名根本没露出来。 */
+  if (props.mode === 'field') return fieldTitle(props.blastRadius?.description, props.activeChip?.short) || props.blastRadius?.fieldId || ''
   return ''
 })
 
 const subtitleTag = computed(() => {
   if (props.mode === 'stage') return props.stage?.agentId || ''
+  if (props.mode === 'field') return props.blastRadius?.fieldId || ''
   return ''
+})
+
+/** 可见层：路由声明的 render + internal 两个键合成一句人话 */
+const renderText = computed(() => {
+  const c = props.activeChip
+  if (!c) return '—'
+  const layer = c.render === 'hidden' ? '后台隐藏（学习者界面不展示）' : '学习者可见'
+  return c.internal ? `${layer} · 内部字段（仅编排内部消费）` : layer
+})
+/** 累积与归属：是否并入学习者状态 */
+const accumulateText = computed(() => {
+  const c = props.activeChip
+  if (!c) return '—'
+  if (c.accumulate) return '跨轮累积进学习者状态'
+  return '单轮字段，不累积'
+})
+/** 声明位置：编排文件的唯一真源坐标（文件名 + 两个键），复制给 AI 时同一口径 */
+const declarationPath = computed(() => {
+  const stageId = props.blastRadius?.stages[0]?.stageId || props.stage?.id || ''
+  const c = props.activeChip
+  if (!stageId || !c) return '—'
+  return `prompts/orchestration/${stageId}.yaml · fields[${c.fieldId}] + routings[${c.agentId}]`
+})
+
+/** 字段描述拆成「人话正文 + 结构清单」：括号里纯 ASCII 字段名排成胶囊，正文去掉标题那句避免复读 */
+const fieldStructure = computed(() => splitFieldStructure(props.blastRadius?.description))
+const fieldBody = computed(() => {
+  const text = fieldStructure.value.text
+  if (!text) return ''
+  const title = fieldTitle(props.blastRadius?.description, props.activeChip?.short)
+  const body = title && text.startsWith(title)
+    ? text.slice(title.length).replace(/^[\s，,；;：:。·—]+/, '')
+    : text
+  return cleanFieldDescription(body) || cleanFieldDescription(text)
 })
 
 const pulseSuccessRate = computed(() => {
@@ -867,6 +959,8 @@ async function saveRouting() {
   color: var(--mk-ink);
 }
 .orch-drawer__sub { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
+.orch-drawer__struct { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: -2px; }
+.orch-drawer__struct-k { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .orch-drawer__sec { display: grid; gap: var(--wf-space-2); }
 .orch-drawer__sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .orch-drawer__sec-title { margin: 0; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }

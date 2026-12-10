@@ -85,30 +85,37 @@ fields:
   - fieldId: headline
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 引导文案主标题
   - fieldId: subtitle
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 引导文案副标题
   - fieldId: todayActions
     promptRole: public-reply
     valueType: array<object>
+    family: adaptive
     description: 今日行动列表（label/to）
   - fieldId: nextStep
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 下一步建议
   - fieldId: pathHint
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 路径相关提示
   - fieldId: paceHint
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 节奏相关提示
   - fieldId: warningCopy
     promptRole: public-reply
     valueType: string
+    family: adaptive
     description: 预警文案
 
   # === skill:profile-learning-predict 产出（2026-12-09 补齐声明） ===
@@ -122,30 +129,37 @@ fields:
   - fieldId: rationale
     promptRole: hidden-inference
     valueType: string
+    family: prediction
     description: 一句话预测依据（需具体到概念或信号）；teaching 侧用于解释预测来源
   - fieldId: stallRisk
     promptRole: hidden-inference
     valueType: number
+    family: prediction
     description: 卡壳风险分诊值 0-1（不是校准概率）；教学层只做排序与统计，放缓判据看 predictedTone / toneDetail
   - fieldId: predictedTone
     promptRole: hidden-inference
     valueType: string
+    family: prediction
     description: 学习基调机器判定枚举（smooth / struggle / fatigue）；内部标签，不等价情绪量表
   - fieldId: toneDetail
     promptRole: hidden-inference
     valueType: string
+    family: prediction
     description: 学习基调自由描述原文（如「前半顺畅、后半吃力」）；教学层读语义的来源
   - fieldId: suggestedDepth
     promptRole: hidden-inference
     valueType: string
+    family: prediction
     description: 建议讲解深度枚举（shallow / standard / deep）
   - fieldId: depthDetail
     promptRole: hidden-inference
     valueType: string
+    family: prediction
     description: 建议深度自由描述原文（如「轻量带过即可」「需要深挖原理并配对比练习」）
   - fieldId: focusConcepts
     promptRole: hidden-inference
     valueType: array<string>
+    family: prediction
     description: 建议优先聚焦 / 复习的概念（最多 3 个，必须来自输入）
 
 routings:

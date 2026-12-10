@@ -485,7 +485,14 @@
               "impl": "services/ai-teaching/TeachingContextBuilder.ts buildTeachingScenarioContext",
               "role": "teaching-context-build",
               "summary": "装配教学上下文：学习者快照、当前任务、画像信号与控制项",
-              "variableNode": "contextBuilder"
+              "variableNode": "contextBuilder",
+              "callsSkills": [
+                "skill:profile-learning-predict"
+              ],
+              "feeds": [
+                "skill:teaching-opening",
+                "skill:teaching-turn"
+              ]
             },
             {
               "step": 2,
@@ -545,11 +552,14 @@
               "kind": "service",
               "displayName": "生成重规划建议",
               "phase": "close",
-              "impl": "services/ai-teaching/ReplanAdvisoryService.ts build（endSession 流内调用）",
+              "impl": "services/ai-teaching/ReplanAdvisoryService.ts build + ReplanAttributionService.ts attribute（teaching-session-end.ts/675/706）",
               "role": "replan-advisory",
               "summary": "课后生成重规划建议（保持、补强、放慢、重排、加速），只记录不执行",
               "condition": "after wrapup and learner projection refresh",
-              "variableNode": "replanAdvisory"
+              "variableNode": "replanAdvisory",
+              "callsSkills": [
+                "skill:teaching-replan-attribution"
+              ]
             }
           ],
           "memberSkills": [
@@ -895,6 +905,9 @@
             {
               "step": 1,
               "agentId": "LearnerEvidenceProjector",
+              "collapseGroup": "learner-event-chain",
+              "collapseLabel": "事件投影与快照刷新",
+              "displayName": "投影学习者证据",
               "kind": "service",
               "impl": "services/learner/LearnerEvidenceProjector.ts handle（事件 → 学习者证据投影；events/learner-event-consumer.ts）",
               "role": "learner-evidence-projection",
@@ -904,6 +917,8 @@
             {
               "step": 2,
               "agentId": "LearnerProfileService",
+              "collapseGroup": "learner-event-chain",
+              "displayName": "清画像与快照缓存",
               "kind": "service",
               "impl": "services/learner/LearnerProfileService.ts clear + services/learner/LearnerSnapshotRefreshService.ts invalidate（清画像缓存并同源失效快照缓存，读路径超 TTL 自愈重建；events/learner-event-consumer.ts）",
               "role": "learner-profile-cache-clear",
@@ -913,6 +928,8 @@
             {
               "step": 3,
               "agentId": "LearnerSnapshotRefreshService",
+              "collapseGroup": "learner-event-chain",
+              "displayName": "重算学习者快照",
               "kind": "service",
               "impl": "services/learner/LearnerSnapshotRefreshService.ts refresh（events/learner-event-consumer.ts；教学 task:completed 与 goal:understanding:updated 不刷新）",
               "role": "learner-snapshot-refresh",
@@ -1233,6 +1250,14 @@
             },
             {
               "step": 5,
+              "agentId": "skill:simulation-epistemic-grounding",
+              "phase": "teach",
+              "role": "epistemic-correctness-grounding",
+              "condition": "before every simulated learner turn",
+              "loopOver": "teaching-turns"
+            },
+            {
+              "step": 6,
               "agentId": "skill:simulation-learn-turn",
               "phase": "teach",
               "role": "teaching-stage-learner-turn-simulation",
@@ -1240,7 +1265,7 @@
               "loopOver": "teaching-turns"
             },
             {
-              "step": 6,
+              "step": 7,
               "agentId": "teaching-agent",
               "phase": "teach",
               "role": "teaching-session-execution",
@@ -1248,21 +1273,21 @@
               "loopOver": "teaching-turns"
             },
             {
-              "step": 7,
+              "step": 8,
               "agentId": "skill:simulation-referee",
               "phase": "grade",
               "role": "platform-quality-referee",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
-              "step": 8,
+              "step": 9,
               "agentId": "skill:simulation-actor-audit",
               "phase": "grade",
               "role": "synthetic-learner-fidelity-audit",
               "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）"
             },
             {
-              "step": 9,
+              "step": 10,
               "agentId": "skill:simulation-memory-curate",
               "phase": "grade",
               "role": "after-lesson-memory-curation",
@@ -1361,7 +1386,7 @@
           "description": "模拟虚拟学习者在 Learn 阶段的单轮回复",
           "coreFile": "prompts/core/simulation-learn-turn.yaml",
           "inAgentSteps": true,
-          "step": 5,
+          "step": 6,
           "role": "teaching-stage-learner-turn-simulation",
           "condition": "when teaching phase starts",
           "loopOver": "teaching-turns",
@@ -1375,7 +1400,7 @@
           "description": "基于 Blackbox 公开轨迹、旁路诊断和控制回执生成独立实验裁判报告",
           "coreFile": "prompts/core/simulation-referee.yaml",
           "inAgentSteps": true,
-          "step": 7,
+          "step": 8,
           "role": "platform-quality-referee",
           "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）",
           "loopOver": null,
@@ -1389,7 +1414,7 @@
           "description": "以虚拟学习者本人视角，从课堂回合中提炼\"自己觉得学会了什么、卡在哪\"，产出可沉淀的记忆增量",
           "coreFile": "prompts/core/simulation-memory-curate.yaml",
           "inAgentSteps": true,
-          "step": 9,
+          "step": 10,
           "role": "after-lesson-memory-curation",
           "condition": "after a lesson/task completes in any chain",
           "loopOver": null,
@@ -1403,7 +1428,7 @@
           "description": "基于画像、故事、摩擦预算、私有状态和公开行为评估合成学习者可信度",
           "coreFile": "prompts/core/simulation-actor-audit.yaml",
           "inAgentSteps": true,
-          "step": 8,
+          "step": 9,
           "role": "synthetic-learner-fidelity-audit",
           "condition": "external: /api/admin/session-audits（裁判独立面，blackbox-api sessions only）",
           "loopOver": null,
@@ -1416,12 +1441,12 @@
           "displayName": "认知判决 Skill",
           "description": "基于画像掌握度对当前步骤能否做对做离散认知判决（BEAGLE 物理两阶段第一段）",
           "coreFile": "prompts/core/simulation-epistemic-grounding.yaml",
-          "inAgentSteps": false,
-          "step": null,
-          "role": null,
-          "condition": null,
-          "loopOver": null,
-          "callSite": "coordinator 登记（simulation-agent）"
+          "inAgentSteps": true,
+          "step": 5,
+          "role": "epistemic-correctness-grounding",
+          "condition": "before every simulated learner turn",
+          "loopOver": "teaching-turns",
+          "callSite": "agent steps"
         }
       ],
       "prompts": [
