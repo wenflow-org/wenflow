@@ -21,8 +21,7 @@ env:
   SECRET_ENCRYPTION_KEYS: ci:AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
   NODE_ENV: test
   # 策略型门禁：PR 只警告，合并到主线严格。
-  # token 字面量 / 测试锁提示词原句都属于「方向已定、细节未定」的规则，不该在 PR 阶段卡死探索。
-  TOKEN_GATE_MODE: ${{ github.event_name == 'pull_request' && 'warn' || 'strict' }}
+  # 测试锁提示词原句属于「方向已定、细节未定」的规则，不该在 PR 阶段卡死探索。
   PROMPT_LITERALS_MODE: ${{ github.event_name == 'pull_request' && 'warn' || 'strict' }}
 
 # 三个阶段可以在本地用 `npm run check:quality` / `check:test` / `check:build`

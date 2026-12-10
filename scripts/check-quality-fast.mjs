@@ -17,7 +17,7 @@
  *   backend/prisma/**     → + prisma:migrate:verify-clean、prisma:migrate:deploy:all、prompts:seed-routings
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
  *                            prompts:runtime-contract:check、constants:check
- *   frontend/**           → check:frontend-types、lint(frontend)、tokens:literals:check
+ *   frontend/**           → check:frontend-types、lint(frontend)
  *   任意层级的 .md 与 doc 目录      → check-doc-dead-links
  *   其余 / 无法分类       → 完整 check:quality
  * 恒跑（便宜且与变更面无关）：security:scan:current、prisma:validate。
@@ -111,7 +111,7 @@ if (prompts || backendPromptSurface) {
   steps.push('prompts:check', 'prompts:core:check', 'prompts:runtime-contract:check');
 }
 if (frontend) {
-  steps.push('check:frontend-types', '--prefix frontend run lint', '--prefix frontend run tokens:literals:check');
+  steps.push('check:frontend-types', '--prefix frontend run lint');
 }
 if (backendSrc) {
   steps.push('--prefix backend run boundaries:check', '--prefix backend run layering:check',

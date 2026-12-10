@@ -17,12 +17,19 @@
 
 | 门禁 | 替哪个决定站岗 | 状态 | PR | 主线 | 复审条件 | 豁免方式 |
 |---|---|---|---|---|---|---|
-| `local/no-silent-empty-catch` | 失败必须可表达：失败 ≠ 空结果 | settled | 阻断 | 阻断 | `usePageData` 覆盖全部取数页后复审 | 内联 `eslint-disable-line` + 原因 |
-| `tokens:literals:check` | 视觉尺寸走 token 的方向（不锁具体阶梯） | **provisional** | 警告 | 阻断 | 视觉 token 体系冻结（radius / 间距 / 字号定稿） | 基线只降；单行 `/* token-literal-ok */` |
+| `local/no-silent-empty-catch` | 失败必须可表达：失败 ≠ 空结果（`ADMIN_VISUAL_LAYER_SPEC` §2.2） | settled | 阻断 | 阻断 | `usePageData` 覆盖全部取数页后复审 | 内联 `eslint-disable-line` + 原因 |
 | `tests:prompt-literals:check` | 测试锁状态机/结构，不锁给模型看的原文 | settled（2026-12-08） | 警告 | 阻断 | 离线 Judge 覆盖措辞评估后 | 改结构断言；baseline 仅收缩 |
 | `test:integration` | 真实 DB 契约（Prisma 校验 / 事务 / 唯一约束 / outbox） | settled | 阻断 | 阻断 | — | 门控套件自身维护 |
 | `pipeline:map:check` | 生成物与源一致，且不依赖代码行号 | settled | 阻断 | 阻断 | — | 运行 `npm --prefix backend run pipeline:map` |
 | `agent-catalog` 读取 | 配置必须可解析；读/解析失败留痕，不静默重置 | settled | 阻断 | 阻断 | — | 修 BOM / 修解析 |
+
+## 迁移工具（不是门禁）
+
+| 工具 | 用途 | 为什么不在 CI |
+|---|---|---|
+| `tokens:literals:check` | 批量盘点 / 收缩 `border-radius`、`gap`、`font-size` 的 px 字面量，辅助 token 迁移 | `ADMIN_VISUAL_LAYER_SPEC` §5 已明确 2026-12-09 移除源码文本扫描型设计守卫：它只拦改动本身、不验证渲染结果，挡不住真实缺陷却会误伤正常改造。执行口径由渲染层测试与评审负责。 |
+
+默认严格模式仅用于本地批处理；`--update` 只许收缩基线。视觉尺寸是否该 token 化、用哪一档，仍由设计规范（§2.3 圆角 / §2.5 字号与节奏）和评审决定。
 
 ## 新增一条门禁的三步
 

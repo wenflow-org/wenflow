@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * 视觉 token 字面量棘轮（2026-12-10）。
+ * 视觉 token 字面量迁移工具（2026-12-10）—— **不是 CI 门禁**。
  *
- * 只盯「本该走 token」的四个属性：border-radius / gap / row-gap / column-gap / font-size。
- * 这些属性在 tokens.css 里有明确档位（--mk-radius-* / --mk-fs-* / --mk-ctrl-h 等），
- * 但页面里仍散落大量 `13px`、`17px` 这类阶梯外的字面量。全量迁移是另一件事；
- * 本脚本先保证**只降不升**：任何文件的新增字面量都会让 check 变红。
+ * `ADMIN_VISUAL_LAYER_SPEC` §5 已明确：2026-12-09 起不再有源码文本扫描型设计守卫
+ * （check-design-system / admin-ui-contract / admin-typography / ui-copy 均已移除），
+ * 因为这类扫描只拦改动本身、不验证渲染结果。本脚本因此只用于**批量盘点与收缩基线**，
+ * 作为迁移辅助；执行口径由渲染层测试与评审负责。
+ *
+ * 统计范围：border-radius / gap / row-gap / column-gap / font-size 里的 px 字面量。
+ * `--update` 只许收缩基线（只降不升），用于每批迁移后同步进度。
  *
  * 用法：
- *   node scripts/check-token-literals.mjs            # 校验（主线严格）
- *   node scripts/check-token-literals.mjs --warn     # PR 模式：只警告、不阻断
+ *   node scripts/check-token-literals.mjs            # 报告当前是否超过基线
  *   node scripts/check-token-literals.mjs --update   # 收缩基线（只许降，不许升）
  *   node scripts/check-token-literals.mjs --force    # 显式放宽（需在 commit message 说明原因）
  *

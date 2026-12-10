@@ -217,7 +217,7 @@ node scripts/<名字>.mjs [参数]
 
 `frontend/scripts/wf-token-probe.mjs`（令牌别名解析快照 / `--diff`；`design:tokens`）。
 
-`frontend/scripts/check-token-literals.mjs`（`border-radius` / `gap` / `font-size` 等 token 属性的 px 字面量，按文件只降不升；`tokens:literals:check`，收缩用 `tokens:literals:baseline`）。与 2026-12-09 移除的整页源码守卫不同：它只数数值、不匹配文案与结构，且支持声明行 `/* token-literal-ok */` 单行豁免。
+`frontend/scripts/check-token-literals.mjs`（**迁移工具，不进 CI**：统计 `border-radius` / `gap` / `font-size` 等 token 属性的 px 字面量，`--update` 只许收缩基线）。执行口径按 `ADMIN_VISUAL_LAYER_SPEC` §5，由渲染层测试与评审负责，不再设源码文本扫描门禁。
 
 > 2026-12-09：源码文本扫描型守卫（`check-design-system.mjs` / `check-admin-ui-contract.mjs` / `check-admin-typography.mjs` / `check-ui-copy.mjs` 及其基线）已全部移除。它们靠正则匹配 `.vue` 源码字符串，只拦「改动本身」而不验证渲染行为，反而挡住了正常文案与结构改造。界面口径改由渲染层测试与人工走查负责。
 
