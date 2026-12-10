@@ -1,4 +1,4 @@
-import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions, buildLearnerBudgetLine, parseScenarioDeadline } from '../simulation.helpers';
+import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions, buildLearnerBudgetLine, parseScenarioDeadline, resolveExpectPlan } from '../simulation.helpers';
 
 /**
  * 场景卡预算锚（XIAOCHEN-REVIEW-20261002 P0-2）：
@@ -172,5 +172,27 @@ describe('buildLearnerBudgetLine（Goal 开场的时间口气）', () => {
     expect(onlyDeadline).toContain('下个月上线要用就在 30 天后');
     expect(onlyDeadline).not.toContain('估摸');
     expect(buildLearnerBudgetLine(null)).toBe('');
+  });
+});
+
+/**
+ * 是否期待学习计划（2026-12-10 跑课暴露）：F100（裁员危机）开场被追加了
+ * 「每天 20 分钟、内容量 1.5 小时」——危机里的人不会这么说话，也会把 goal 往
+ * 制定计划上带。分诊负样本声明 expectPlan=false 后不再注入。
+ */
+describe('resolveExpectPlan（分诊负样本不注入时间自述）', () => {
+  it('未声明 → true（默认按学习计划处理，存量卡不受影响）', () => {
+    expect(resolveExpectPlan({})).toBe(true);
+    expect(resolveExpectPlan({ personaSeed: { scenarioCard: { budget: { dailyMinutes: 45 } } } })).toBe(true);
+  });
+
+  it('expectPlan=false → false（顶层与 personaSeed 两处都认）', () => {
+    expect(resolveExpectPlan({ scenarioCard: { expectPlan: false } })).toBe(false);
+    expect(resolveExpectPlan({ personaSeed: { scenarioCard: { expectPlan: false } } })).toBe(false);
+  });
+
+  it('只认严格 false：字符串 "false" / 0 不生效（避免脏数据意外关掉注入）', () => {
+    expect(resolveExpectPlan({ scenarioCard: { expectPlan: 'false' } })).toBe(true);
+    expect(resolveExpectPlan({ scenarioCard: { expectPlan: 0 } })).toBe(true);
   });
 });

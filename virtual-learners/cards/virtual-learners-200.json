@@ -2636,7 +2636,8 @@
             "dailyMinutes": 45,
             "expectedHours": 6
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -2689,7 +2690,8 @@
             "dailyMinutes": 45,
             "expectedHours": 6
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -2742,7 +2744,8 @@
             "dailyMinutes": 45,
             "expectedHours": 6
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -5604,7 +5607,8 @@
             "dailyMinutes": 20,
             "expectedHours": 1.5
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -5665,7 +5669,8 @@
             "dailyMinutes": 20,
             "expectedHours": 1.5
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -5725,7 +5730,8 @@
             "dailyMinutes": 20,
             "expectedHours": 1.5
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -5785,7 +5791,8 @@
             "dailyMinutes": 20,
             "expectedHours": 1.5
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {
@@ -5845,7 +5852,8 @@
             "dailyMinutes": 20,
             "expectedHours": 1.5
           },
-          "schoolAnchor": null
+          "schoolAnchor": null,
+          "expectPlan": false
         }
       },
       "source": {

@@ -488,6 +488,20 @@ export function parseScenarioDeadline(raw: unknown): ScenarioDeadline | null {
 }
 
 /**
+ * 这张卡是否期待学习计划（默认 true）。分诊负样本（情绪危机 / 不可判定 / 一次性操作）声明
+ * `goalSeed.expectPlan: false`：它们本来就不该排课，开场再补一句「每天能挤出 20 分钟、
+ * 内容量 1.5 小时」既不真实（危机里的人不会这么说话），也会把 goal 往「制定计划」上带。
+ * 只影响开场是否注入时间自述，不进入任何 persona 提示词。
+ */
+export function resolveExpectPlan(profileData: Record<string, unknown> | null | undefined): boolean {
+  const top = profileData && typeof profileData === 'object' ? profileData : {};
+  const nested = (top.personaSeed && typeof top.personaSeed === 'object' ? top.personaSeed : {}) as Record<string, unknown>;
+  const card = ((top.scenarioCard && typeof top.scenarioCard === 'object' ? top.scenarioCard : null)
+    || (nested.scenarioCard && typeof nested.scenarioCard === 'object' ? nested.scenarioCard : null)) as Record<string, unknown> | null;
+  return card?.expectPlan !== false;
+}
+
+/**
  * 学习者场景卡的预算锚（2026-10-02 小陈案例 P0-2）。
  * budget 只存在于 profile JSON（personaSeed.scenarioCard.budget / 顶层 scenarioCard.budget），
  * 此前从不进 path 生成链 ⇒ 锚链塌光、path 学时自由发挥（60h 预算排出 101h 且无声明）。

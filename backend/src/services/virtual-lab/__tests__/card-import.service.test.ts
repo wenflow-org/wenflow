@@ -1,4 +1,4 @@
-import { parseCardDocument, validateCard, resolveCardKey, ensureCardKey, buildCardWallEntries, buildCardTaskGroups, storyIdOf, cleanDisplayName, deriveCardNickname, stripWaveTags, mergeEnrichedPersonaSeed, cardOwnerKey, type LearnerCard } from '../card-import.service';
+import { parseCardDocument, validateCard, resolveCardKey, ensureCardKey, buildCardWallEntries, buildCardTaskGroups, storyIdOf, cleanDisplayName, deriveCardNickname, stripWaveTags, mergeEnrichedPersonaSeed, cardOwnerKey, cardToProfile, type LearnerCard } from '../card-import.service';
 
 function emptyIndex() {
   return { byKey: new Map<string, string>(), refs: new Map<string, string[]>(), seenInDoc: new Set<string>() };
@@ -521,5 +521,37 @@ describe('card-import：validateCard 的时间口径', () => {
   it('deadline 不是对象 → error（整卡不能导入）', () => {
     const r = validateCard(withBudget({ dailyMinutes: 45, horizonDays: 30, expectedHours: 12, deadline: 'exam' }), emptyIndex());
     expect(r.errors.join()).toContain('budget.deadline 必须是对象');
+  });
+
+  /* 2026-12-10 跑课暴露：F100（裁员危机）开场被追加「每天 20 分钟 / 内容量 1.5 小时」。
+     分诊负样本要声明 expectPlan=false；eval.expect=triage 却没声明时校验给出提醒。 */
+  it('expectPlan 非布尔 → error', () => {
+    const r = validateCard(card({
+      story: { ...card().story, goalSeed: { budget: { dailyMinutes: 45, horizonDays: 30, expectedHours: 12 }, expectPlan: 'false' } },
+    }), emptyIndex());
+    expect(r.errors.join()).toContain('expectPlan 必须是布尔值');
+  });
+
+  it('eval.expect=triage 但未声明 expectPlan=false → 提醒（否则开场会注入时间自述）', () => {
+    const triageCard = card({
+      story: { ...card().story, goalSeed: { budget: { dailyMinutes: 45, horizonDays: 30, expectedHours: 12 } } },
+      eval: { expect: 'triage' },
+    });
+    expect(validateCard(triageCard, emptyIndex()).warnings.join()).toContain('expectPlan=false');
+  });
+
+  it('声明 expectPlan=false 的分诊卡不再提醒；cardToProfile 把它写进 scenarioCard', () => {
+    const triageCard = card({
+      story: { ...card().story, goalSeed: { budget: { dailyMinutes: 45, horizonDays: 30, expectedHours: 12 }, expectPlan: false } },
+      eval: { expect: 'triage' },
+    });
+    expect(validateCard(triageCard, emptyIndex()).warnings.join()).not.toContain('expectPlan=false');
+    const profile = cardToProfile(triageCard) as { personaSeed: { scenarioCard: { expectPlan: boolean } } };
+    expect(profile.personaSeed.scenarioCard.expectPlan).toBe(false);
+  });
+
+  it('普通卡 cardToProfile 默认 expectPlan=true（存量卡行为不变）', () => {
+    const profile = cardToProfile(card()) as { personaSeed: { scenarioCard: { expectPlan: boolean } } };
+    expect(profile.personaSeed.scenarioCard.expectPlan).toBe(true);
   });
 });

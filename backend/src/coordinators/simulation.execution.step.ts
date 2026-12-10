@@ -35,6 +35,7 @@ import {
   parseStageResultsPayload,
   resolveScenarioBudget,
   buildLearnerBudgetLine,
+  resolveExpectPlan,
   willEmitLessonCompletedOnEnd,
   isAbortLikeLearnError,
 } from './simulation.helpers';
@@ -109,8 +110,11 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       // goal 只能按内容估（F88 估到 16-32h，spec 只有 3.5h）。把卡上的时间信息作为
       // 学习者开场自述注入，goal v73 的容量收窄规则才有输入；真实用户链路不经过这里。
       // 语气分层（2026-12-10）：硬截止说成事实、投入与节奏说成估摸——见 buildLearnerBudgetLine。
+      // 分诊负样本（危机/不可判定/一次性）不注入：它们不该排课，硬塞一句学时反而失真。
       const scenarioBudget = resolveScenarioBudget(profile.profile as Record<string, unknown>);
-      const budgetLine = buildLearnerBudgetLine(scenarioBudget);
+      const budgetLine = resolveExpectPlan(profile.profile as Record<string, unknown>)
+        ? buildLearnerBudgetLine(scenarioBudget)
+        : '';
       const openingReply = `${storyDemand.text}${budgetLine}`;
       if (!openingReply) {
         throw new Error('缺少 Goal 开场诉求：请绑定故事（visibleOpening / goalSeed）或填写画像长期倾向');

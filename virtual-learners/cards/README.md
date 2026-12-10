@@ -56,6 +56,10 @@
 
 - `cardKey`：稳定 ID（`golden-*` / `frontier-F*`），也是重复导入的幂等键。
 - `story.visibleOpening`：Goal 对话开场原话；`story.followUps`：后续三轮自动应答（不足 3 条的已按预算补一条时间安排追问）。
+- `story.goalSeed.expectPlan`：**是否期待学习计划**（布尔，默认 true）。分诊负样本（情绪危机、
+  不可判定、一次性操作）写 `false`：它们本来就不该排课，开场也不再注入时间自述——危机里的人
+  不会顺带报「每天能挤 20 分钟、内容量 1.5 小时」。当前 8 张（E08/E09/E10、F96–F100）已声明，
+  与 `eval.expect=triage` 一一对应（校验会提醒漏声明的卡）。
 - `story.goalSeed.budget`：场景卡的时间信息，分两层（2026-12-10 时间模型）：
   - **参考量**（学习者自报，估不准，Goal 开场按「估摸」的语气说，只用于排期刻度）：
     `expectedHours` 内容体量（小时）、`dailyMinutes` 日常可投入（分钟）、`horizonDays` 日历窗口（天）；

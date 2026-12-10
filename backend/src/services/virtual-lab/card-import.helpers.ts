@@ -57,6 +57,11 @@ export interface LearnerCard {
    * 再搬到新账号目录；路径生成的「附件主线」、库优先跳采集、材料 brief 零改造复用现网管线。
    */
   materials?: LearnerCardMaterial[];
+  /**
+   * 评测标注（只在文件里供跑批脚本使用，不进入运行时上下文）。
+   * `expect='triage'` 的分诊负样本应同时声明 `story.goalSeed.expectPlan=false`（校验会提醒）。
+   */
+  eval?: { expect?: string; group?: string; focus?: string; label?: string; webSource?: unknown };
 }
 
 export interface CardReport {
@@ -146,6 +151,16 @@ export function validateCard(card: LearnerCard, existing: { byKey: Map<string, s
     }
   }
 
+  /* 是否期待学习计划（2026-12-10 跑课暴露）：分诊负样本（危机 / 不可判定 / 一次性）
+     声明 expectPlan=false 后开场不注入时间自述——危机里的人不会顺带报「每天 20 分钟、
+     内容量 1.5 小时」，硬塞既失真也会把 goal 往制定计划上带。eval.expect=triage 是
+     文件内的评测标注，二者应一致；缺声明时给出提醒（不报错，因为自建卡没有 eval）。 */
+  if (story.goalSeed?.expectPlan !== undefined && typeof story.goalSeed.expectPlan !== 'boolean') {
+    errors.push('story.goalSeed.expectPlan 必须是布尔值（false = 该卡不期待学习计划）');
+  } else if (card.eval?.expect === 'triage' && story.goalSeed?.expectPlan !== false) {
+    warnings.push('eval.expect=triage 但未声明 story.goalSeed.expectPlan=false：分诊负样本的开场会注入时间自述');
+  }
+
   const src = card.source || {};
   if (!src.kind) errors.push('source.kind 必填（web | synthetic）');
   else if (src.kind === 'web') {
@@ -205,6 +220,8 @@ export function cardToProfile(card: LearnerCard): Record<string, unknown> {
     budget,
     schoolAnchor: goalSeed.schoolAnchor || null,
     intentType: goalSeed.intentType || null,
+    // 是否期待学习计划（2026-12-10）：分诊负样本声明 false，开场不注入时间自述。
+    expectPlan: goalSeed.expectPlan !== false,
     sourceRef: card.source?.ref || null,
     sourceKind: card.source?.kind || null,
     // 自带资料（2026-10-02）：goal 对话/教师据此知道「学习者在学这本书/这门课」
