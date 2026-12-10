@@ -5157,8 +5157,8 @@ const snapshotHint = computed(() => {
   padding: 12px 16px 16px;
   border-top: 1px solid var(--mk-line);
 }
-.ld-pathcards__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.ld-pathcards__actions { display: inline-flex; align-items: baseline; gap: 10px; }
+.ld-pathcards__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
+.ld-pathcards__actions { display: inline-flex; align-items: baseline; gap: var(--wf-space-2); }
 .ld-pathcards__title {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -5169,12 +5169,12 @@ const snapshotHint = computed(() => {
 .ld-pathcards__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 4 列等宽：单卡不再被 auto-fit 挤到 6 列（220px 下限 × 26 条 → 单卡过窄、标题折行）。
    默认只渲染前 4 张（PATH_CARD_ROW_LIMIT），正好一行；更多路径由卡头「展开全部」控制。 */
-.ld-pathcards__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ld-pathcards__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--wf-space-3); }
 /* 2026-12-09 材质收口：卡内路径卡原为灰底 + 圆角的子块（白卡里的第三层材质），
    改为白底 1px 细线框；hover 仍是唯一的即时底纹。 */
 .ld-pathcard {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   padding: 10px 12px;
   text-align: left;
@@ -5216,7 +5216,7 @@ const snapshotHint = computed(() => {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.ld-pathcard__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ld-pathcard__badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); }
 .ld-pathcard__on { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text); }
 .ld-pathcard__stats { display: flex; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-3); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-pathcard__stats b { color: var(--mk-ink); font-variant-numeric: tabular-nums; }
@@ -5288,7 +5288,7 @@ const snapshotHint = computed(() => {
 
 /* 账号事实行（2026-12-05 六页签去重）：原概览右栏「账号信息」卡搬进页头 hero。
    卡里的六项都是账号级静态属性，不随页签/路径范围变；hero 的 #facts 槽承接一排内联 kv。 */
-.ld-hero-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ld-hero-fact { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); min-width: 0; }
 .ld-hero-fact dt { flex: none; color: var(--mk-faint); }
 .ld-hero-fact dd { margin: 0; display: inline-flex; align-items: baseline; gap: var(--wf-space-1); min-width: 0; }
 .ld-hero-fact dd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-muted); }
@@ -5413,7 +5413,7 @@ const snapshotHint = computed(() => {
 .ld-state {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-admin-fs-body);
   color: var(--mk-ink-soft);
   white-space: nowrap;
@@ -5442,7 +5442,7 @@ const snapshotHint = computed(() => {
 .ld-lsm { padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
 .ld-lsm__cell {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   padding: 10px 12px;
   border-top: 1px solid var(--mk-line);
@@ -5450,7 +5450,7 @@ const snapshotHint = computed(() => {
 }
 .ld-lsm__cell:nth-child(-n + 2) { border-top: 0; }
 .ld-lsm__cell:nth-child(odd) { border-left: 0; }
-.ld-lsm__cell-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.ld-lsm__cell-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-1); min-width: 0; }
 .ld-lsm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-lsm__band { flex: none; font-size: var(--mk-fs-micro); line-height: 1; color: var(--mk-faint); }
 .ld-lsm__val { font-size: var(--mk-fs-display); line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -5462,7 +5462,7 @@ const snapshotHint = computed(() => {
 .ld-lsm__empty { grid-column: 1 / -1; margin: 2px 0 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
 /* 四线趋势（2026-12-05 从证据页底部迁入）：独立成卡后只是一层内衬 + 图例间距。
    卡头右组已由 .mk-card__head 的 flex 排布承接区间胶囊与区间状态标。 */
-.ld-lsm__trend-body { display: grid; gap: 10px; padding: 4px 16px 14px; }
+.ld-lsm__trend-body { display: grid; gap: var(--wf-space-2); padding: 4px 16px 14px; }
 /* 卡头小问号：18px 圆圈，默认只是一颗灰点，点开后列出四行参考带。
    ⚠ 卡是 overflow:clip（粘性表头需要），弹层必须落在卡内：右贴齐、宽 360 时
    四行各单行、总高低卡高，1280 实测不裁。 */
@@ -5494,7 +5494,7 @@ const snapshotHint = computed(() => {
   padding: 10px 12px;
   list-style: none;
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
@@ -5560,14 +5560,14 @@ const snapshotHint = computed(() => {
 }
 /* 路径清单取数失败（2026-11-22 审计）：就地报错 + 重试，不复用「暂无」占位 */
 .ld-scope__error {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro); color: var(--mk-red); white-space: nowrap;
 }
 .ld-scope__error .mk-link { font-size: var(--mk-fs-micro); }
 /* 表格不做全出血：末行底边此前贴死卡底（实测仅剩 1px 边框），补 12px 收尾（同卡头下节奏） */
 #ld-panel-sessions .mk-table-scroll,
 #ld-panel-memory .mk-table-scroll { padding-bottom: 12px; }
-.ld-filtbar__grp { display: flex; flex-wrap: wrap; gap: 6px; }
+.ld-filtbar__grp { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .ld-filtbar__grp + .ld-filtbar__grp { padding-left: 14px; border-left: 1px solid var(--mk-line); }
 /* 会话身份真按钮（审核 #20 键盘可达）：mk-cell-main strong 的截断对 inline-block 按钮不生效，
    故按钮自带 block + 省略号，hover 用链接蓝（同 mk-link 语义，但不吃全局下划线） */
@@ -5592,7 +5592,7 @@ const snapshotHint = computed(() => {
 .ld-ia__dur { font-size: var(--mk-fs-micro); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ld-ia__dur--long { color: var(--mk-amber); }
 /* 进度列：任务 x/y + minibar（口径与平台页共享 statusText.sessionProgress*） */
-.ld-prog { display: inline-flex; align-items: center; gap: 6px; }
+.ld-prog { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
 .ld-prog__num { font-size: var(--mk-fs-micro); white-space: nowrap; }
 .ld-prog__bar { width: 56px; }
 /* 产物列的建议徽章：截断必须落在**内层 span**（平台页 .ts-adv-badge__txt 同法）——
@@ -5620,7 +5620,7 @@ const snapshotHint = computed(() => {
 .ld-load__hits {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 12px 14px 0;
 }
 .ld-load__hit { display: grid; gap: 2px; min-width: 0; }
@@ -5716,7 +5716,7 @@ const snapshotHint = computed(() => {
    灰底胶囊槽在白卡里叠出「灰页 → 白卡 → 灰子块」第三层。改下划线式页签：
    一条 1px 底线即本分区唯一分隔线（与卡头同一档发丝线），选中项 2px 下划线，
    不再有外框、圆角块或第二层灰底。 */
-.ld-sig-block { display: grid; gap: 10px; }
+.ld-sig-block { display: grid; gap: var(--wf-space-2); }
 .ld-sig-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -5760,7 +5760,7 @@ const snapshotHint = computed(() => {
 .ld-sig-sec__foot { margin: 6px 0 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .ld-sig-empty { margin: 4px 16px 16px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 反复困惑行（2026-10-11 外部评审二轮）：概念加粗句首、说明降一档灰、频次改右侧轻徽标 */
-.ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: 10px; }
+.ld-fnd--rc .ld-fnd__item { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .ld-fnd__item--warn::before { content: '↻'; color: var(--mk-amber); }
 .ld-rc__main { flex: 1; min-width: 0; }
 .ld-rc__label { font-weight: 600; color: var(--mk-ink); opacity: 0.9; margin-right: 8px; }
@@ -6040,7 +6040,7 @@ const snapshotHint = computed(() => {
 /* ---------- 预测校准（实证命中率 + 校准分布 + 最近预测） ---------- */
 .ld-cal { padding: 12px 14px 14px; display: grid; gap: var(--wf-space-3); }
 /* 3 张命中率卡等宽横排（2026-12-01）：原先 2 列，右下必然空一格 */
-.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-3); }
 .ld-cal__hit { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); background: var(--mk-surface); }
 .ld-cal__hit span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .ld-cal__hit strong { font-size: var(--mk-fs-20); font-variant-numeric: tabular-nums; }
@@ -6057,7 +6057,7 @@ const snapshotHint = computed(() => {
   padding-top: 10px;
   border-top: 1px dashed var(--mk-line);
 }
-.ld-cal__panel { min-width: 0; display: grid; align-content: start; gap: 6px; }
+.ld-cal__panel { min-width: 0; display: grid; align-content: start; gap: var(--wf-space-1); }
 /* 两栏是两个独立小表（左：分桶校准，右：逐条预测对账），但表头处在同一基线上、
    中间只有 18px 空隙，读起来像一张 8 列的宽表——左栏的「样本」紧贴右栏的「任务」，
    右栏的「…深度」紧贴「实测」（2026-12-05 走查截图逐字读成「深度实测」）。
@@ -6187,7 +6187,7 @@ const snapshotHint = computed(() => {
 @media (max-width: 560px) {
   .ld-pathcards__grid { grid-template-columns: 1fr; }
   .ld-cal__table-head--left,
-  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 40px; gap: 6px; }
+  .ld-cal__bucket { grid-template-columns: 78px minmax(0, 1fr) 40px; gap: var(--wf-space-1); }
   /* 375 下「样本」列已落 40px、放不下「1 · 低样本」：允许它折回两行（窄屏是必要取舍） */
   .ld-cal__n em::before { content: ''; }
   .ld-cal__n em { display: block; }
@@ -6261,7 +6261,7 @@ const snapshotHint = computed(() => {
   .ld-ev__src { font-size: var(--mk-fs-micro); }
   .ld-none { padding: 25px 22px; }
   .ld-none__hint { font-size: var(--mk-fs-micro); }
-  .ld-progress { padding: 21px; gap: 10px; }
+  .ld-progress { padding: 21px; gap: var(--wf-space-2); }
   .ld-session { padding: 15px 21px; gap: var(--wf-space-4); }
   .ld-session__dot { width: 11px; height: 11px; }
   .ld-kv { --kv-label: 128px; padding: 18px 21px; }

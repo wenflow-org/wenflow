@@ -48,7 +48,7 @@
   "src/views/admin-redesign/HealthCenter.vue": 4,
   "src/views/admin-redesign/InfraModelsPanel.vue": 4,
   "src/views/admin-redesign/LearnerCenter.vue": 1,
-  "src/views/admin-redesign/LearnerDetail.vue": 53,
+  "src/views/admin-redesign/LearnerDetail.vue": 32,
   "src/views/admin-redesign/LearnerSessionPreviewDrawer.vue": 7,
   "src/views/admin-redesign/Login.vue": 10,
   "src/views/admin-redesign/MemoryReview.vue": 4,
