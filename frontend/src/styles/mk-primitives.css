@@ -117,7 +117,7 @@
 .mk-status {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 9px 14px;
   /* 高度统一：至少容纳 28px 的 .mk-status__action 按钮（控件 sm 档）。
      此前 min-height:44 只能压住「纯文字」状态条，带按钮的条自然高 46/48，
@@ -231,7 +231,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 .mk-status__filter {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 8px;
   border-radius: var(--mk-radius-sm);
   background: var(--mk-red-bg);
@@ -253,7 +253,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 .mk-status__scope {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 4px 6px;
   border-radius: var(--mk-radius-sm);
   color: var(--mk-muted);
@@ -277,7 +277,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
      基准 180px 只决定换行点（5 卡带在 1280 内容宽 ~996 仍单行）；宽屏由 flex-grow 均摊。 */
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--wf-space-3);
   flex: none;
 }
 .mk-kpi-grid > * { flex: 1 1 180px; min-width: 0; }
@@ -371,7 +371,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 .mk-entity__avatar--round { border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
 
 .mk-entity__id { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.mk-entity__name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.mk-entity__name-row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; flex: 1; }
 .mk-entity__name { margin: 0; font-size: var(--mk-fs-18); line-height: 1.4; }
 .mk-entity__name--lg { font-size: var(--mk-fs-20); letter-spacing: -0.02em; line-height: 1.25; }
 .mk-entity__badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -403,7 +403,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
    四份各自实现「隐藏默认三角 + ▸/▾ 指示 + pointer/hover」，以及 `msk__sec-head` / `sdp-sec-head`
    两族同形的区块头。**区块正文不在此列**：正文各页结构不同（引导段落 / 图例分组 / 子组件），
    属于页面内容，保持页面私有。 */
-.mk-section__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mk-section__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 /* 区块头标题：类形式给新代码用；元素选择器让既有 <h4> 标记不必改动即可收敛 */
 .mk-section__head h4,
 .mk-section__title {
@@ -498,7 +498,7 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
 /* 卡内小字注解（图表/排行无数据时的说明行）。
    此前 TokenCost.vue 4 处使用但全局零定义，渲染成无样式裸 <p>（视觉审计 附 A #7）。 */
 .mk-card__note { margin: 0; padding: 8px 2px; color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); }
-.mk-card__head-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-left: auto; }
+.mk-card__head-right { display: flex; align-items: center; gap: var(--wf-space-2); flex-shrink: 0; margin-left: auto; }
 /* 2026-11-04 390 宽走查：右组 flex-shrink:0 且自身不折行，控件多的页（Skill 目录的
    归属/窗口/排序/方向）整组宽于卡头，溢出卡右缘后被 .mk-card 的 overflow:clip 裁掉——
    移动端那几个筛选点不到。窄屏放开收缩 + 组内折行（右对齐），宽屏仍是同一行恒贴右；
@@ -765,7 +765,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   min-width: 280px;
   padding: 12px;
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-2);
   justify-items: start;
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
@@ -870,7 +870,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 副行 = 次级标识（邮箱 / 短 id）+ 行内备注（如「测试」）。
    备注放副行而不放姓名行：窄身份列里它会吃掉 50px 姓名宽度（2026-10-24 用户走查
    「几个页面的 pill 都把字体压住了」的修法）。 */
-.mk-cell-subline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mk-cell-subline { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .mk-cell-subline > .mk-cell-sub { min-width: 0; }
 .mk-cell-subline > .mk-badge { flex: none; }
 /* 数字列：不换行、右对齐、不被挤压（固定列宽规范）。
@@ -1053,7 +1053,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
 /* 紧凑档：卡内构成条（8px）。两档 = md 12 / sm 8，**只此两档**——
    自搓高度是 OpsHub .ow-state__seg 与原型分叉的四项之一，收编后不要再在页面上发明新高度。 */
 .stageband--sm { height: 8px; }
-.stageband__legend { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 14px; }
+.stageband__legend { display: flex; flex-wrap: wrap; gap: var(--wf-space-2) 28px; margin-top: 14px; }
 .sbl { display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro); }
 .sbl__sw { width: 10px; height: 10px; border-radius: var(--mk-radius-xs); flex: none; }
 .sbl__name { color: var(--mk-muted); }
@@ -1261,7 +1261,7 @@ html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
      高度/行盒继承 .mk-pill（32px），只覆盖左右内衬 */
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 0 8px 0 11px;
   /* 整枚上限：长节点名/长动作名不许把胶囊撑成一条长条（值层另有 180px 截断，
      但 flex 容器会按内容 max-content 撑开，上限必须落在胶囊本身上） */
@@ -1792,7 +1792,7 @@ html[data-theme='dark'] .mk-link,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 16px 18px 12px;
   border-bottom: 1px solid var(--mk-line, #e1e8f2);
   flex-shrink: 0;
@@ -1825,19 +1825,19 @@ html[data-theme='dark'] .mk-link,
 }
 
 /* 表单字段 */
-.mk-field { display: grid; gap: 6px; }
+.mk-field { display: grid; gap: var(--wf-space-1); }
 /* 横向布局：标签与控件同行（紧凑行，原 ApiConfig ac-field--row） */
 .mk-field--row {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
 }
 .mk-field--row > .mk-field__label { white-space: nowrap; }
 .vp-budget-row { display: flex; gap: 12px; }
 .vp-budget-row .mk-field--row { flex: 0 0 auto; }
 /* 开关布局：label + 控件在同一行，左对齐 */
-.mk-field--switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mk-field--switch { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .mk-field__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted, #5b6577); }
 /* 字段标签内的次级提示（「（可选）」「（进阶）」等）：原 PromptEval 页内私有，收敛为全局 */
 .mk-field__opt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 500; }
@@ -2181,7 +2181,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
 .mk-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-2);
 }
 /* 长值档（2026-12-09 抽屉审计）：执行/审计抽屉的事实条里放的是模型 ID、Trace ID、
    会话 ID——3 等分时每格 ~180px，长 ID 永远只剩半截。改用 --facts-min 控制
@@ -2221,7 +2221,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   text-overflow: clip;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   flex-wrap: wrap;
 }
 
@@ -2539,7 +2539,7 @@ body.admin-route pre { border: 0; }
   box-shadow: none;
   animation: none;
   flex-wrap: wrap;
-  row-gap: 6px;
+  row-gap: var(--wf-space-1);
 }
 @keyframes mk-fade-in {
   from { opacity: 0; }
@@ -2653,10 +2653,10 @@ body.admin-route pre { border: 0; }
 .mk-batchbar__progress { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; flex-shrink: 0; }
 /* 窄屏：命令栏允许换行，按钮组不折字（准则 3 防竖排） */
 @media (max-width: 720px) {
-  .mk-batchbar { flex-wrap: wrap; justify-content: center; row-gap: 6px; bottom: 12px; max-width: calc(100vw - 24px); }
+  .mk-batchbar { flex-wrap: wrap; justify-content: center; row-gap: var(--wf-space-1); bottom: 12px; max-width: calc(100vw - 24px); }
 }
 @media (min-width: 2000px) {
-  .mk-batchbar { gap: 10px; padding: 10px 16px; }
+  .mk-batchbar { gap: var(--wf-space-2); padding: 10px 16px; }
   .mk-batchbar__btn, .mk-batchbar__primary, .mk-batchbar__danger-ghost, .mk-batchbar__danger { height: 34px; padding: 0 15px; }
 }
 @media (min-width: 2800px) {
@@ -2669,7 +2669,7 @@ body.admin-route pre { border: 0; }
 /* .mk-fresh 新鲜度点：时间列统一「点+相对时间，绝对时间入 title」。
    修饰档：--fresh 24h 内（绿点+主文字色）/ 默认（灰点，天级）/ --never 从未（弱化）。
    用法：<span class="mk-fresh mk-fresh--fresh" title="2026-09-26 18:00">5 分钟前</span> */
-.mk-fresh { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
+.mk-fresh { display: inline-flex; align-items: center; gap: var(--wf-space-1); white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .mk-fresh::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mk-faint); flex: none; }
 .mk-fresh--fresh { color: var(--mk-ink); }
 .mk-fresh--fresh::before { background: var(--mk-green); }
@@ -2715,7 +2715,7 @@ body.admin-route pre { border: 0; }
 
 /* 行式错误横幅（消息 + 重试位）：从 Addons/.ac-error、ApiConfig/.ac-config-error、
    ExecLogs/.exec-error 三份各自实现收敛而来（原差异只在 padding/radius/按钮样式）。 */
-.mk-alert--row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mk-alert--row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .mk-alert__msg { min-width: 0; }
 .mk-alert__act { flex-shrink: 0; }
 /* 横幅内的重试按钮：取多数形态（红字下划线链接），不额外描边 */

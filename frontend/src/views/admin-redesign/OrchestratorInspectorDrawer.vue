@@ -789,7 +789,7 @@ async function saveRouting() {
 .orch-drawer__tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: var(--wf-space-2);
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -818,7 +818,7 @@ async function saveRouting() {
 .orch-chain {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   flex-wrap: wrap;
   padding: 0 0 10px;
   border-bottom: 1px solid var(--mk-line);
@@ -880,7 +880,7 @@ async function saveRouting() {
   border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
 }
-.orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .orch-drawer__item {
   display: grid;
   gap: 3px;
@@ -894,7 +894,7 @@ async function saveRouting() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
 }
 .orch-drawer__item-name { font-weight: 600; color: var(--mk-ink); white-space: nowrap; }
 .orch-drawer__item-code {
@@ -935,7 +935,7 @@ async function saveRouting() {
 .orch-gate-status--not-configured { color: var(--mk-amber); border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
 .orch-gate-status--disabled { color: var(--mk-red); border-color: color-mix(in srgb, var(--mk-red) 45%, var(--mk-line)); }
 .orch-drawer__chips,
-.orch-drawer__badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.orch-drawer__badges { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .orch-drawer-chip {
   display: inline-flex;
   align-items: center;
@@ -966,8 +966,8 @@ async function saveRouting() {
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }
-.orch-edit-form { display: grid; gap: 10px; }
-.orch-edit-targets { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 2px; }
+.orch-edit-form { display: grid; gap: var(--wf-space-2); }
+.orch-edit-targets { display: flex; flex-wrap: wrap; gap: var(--wf-space-1) var(--wf-space-3); padding-top: 2px; }
 .orch-edit-flags { display: flex; flex-wrap: wrap; gap: 14px; }
 .orch-edit-check {
   display: inline-flex;

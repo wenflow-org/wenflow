@@ -847,7 +847,7 @@ watch(liveRefreshSeq, () => { void load() })
   letter-spacing: 0.04em;
   color: var(--mk-faint);
 }
-.cd-traits__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.cd-traits__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2) var(--wf-space-3); }
 .cd-trait { min-width: 0; display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px dashed var(--mk-line); }
 .cd-trait span { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cd-trait strong { font-size: var(--mk-fs-body); color: var(--mk-ink); overflow-wrap: anywhere; }
@@ -857,7 +857,7 @@ watch(liveRefreshSeq, () => { void load() })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 7px 2px;
   border: 0;
@@ -877,7 +877,7 @@ watch(liveRefreshSeq, () => { void load() })
 .cd-tech__summary {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 12px 16px;
   cursor: pointer;
   list-style: none;
@@ -891,9 +891,9 @@ watch(liveRefreshSeq, () => { void load() })
 /* 长文本字段（背景这类整段说明）恢复常规字重：mk-facts 的值默认 <strong> 加粗，
    一行 60 字全加粗读完眼睛发累（2026-11-07 用户「大段正文全加粗」）。 */
 .cd-fact--long { font-weight: 400; line-height: 1.65; }
-.cd-sec { display: grid; gap: 10px; }
+.cd-sec { display: grid; gap: var(--wf-space-3); }
 .cd-bg { margin: 0; font-size: var(--mk-fs-body); line-height: 1.6; color: var(--mk-ink); white-space: pre-wrap; }
-.cd-story { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border-left: 2px solid var(--mk-line); }
+.cd-story { display: grid; gap: var(--wf-space-1); min-width: 0; padding: 12px 14px; border-left: 2px solid var(--mk-line); }
 .cd-story__title { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .cd-story__opening { margin: 0; font-size: var(--mk-fs-body); line-height: 1.6; color: var(--mk-ink); }
 .cd-story__hooks { margin: 0; padding-left: 18px; display: grid; gap: 2px; }

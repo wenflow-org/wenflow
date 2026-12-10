@@ -752,7 +752,7 @@ function onPractice() {
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-admin-fs-body);
   line-height: 1.6;
 }
@@ -880,7 +880,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-2);
 }
 /* 图例「?」：默认收起，点开才显示连线/形状说明；弹层向左侧展开，
    底边与按钮对齐，完整落在画布底部留白里，不覆盖节点。 */
@@ -915,7 +915,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   max-width: calc(100vw - 32px);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -1065,7 +1065,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__suggest {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   /* 建议条让位给右侧统计：不再整块折行，人多时在条内横向滚动 */
   flex: 0 1 auto;
@@ -1284,7 +1284,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
      概念名多为 6~9 字，两列并排高度直接减半；触控盒不变（item 仍 padding 10/7） */
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 6px;
+  column-gap: var(--wf-space-2);
 }
 .mk-ge__rel-item {
   display: block;

@@ -553,7 +553,7 @@ watch(
 .dt-status {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 9px 0;
   min-height: 48px;
@@ -575,7 +575,7 @@ watch(
 /* 负荷走势：跨日趋势替代 30 张未来空卡；轴线/图例只做读图辅助，不抢日程格 */
 .dt-forecast {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-2);
   padding: 10px 14px 8px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -586,7 +586,7 @@ watch(
 .dt-forecast__legend {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -611,7 +611,7 @@ watch(
    边界仍清晰，但不再复刻一层卡片材质。 */
 /* auto-fill 而非 auto-fit（2026-10-31 四轮评审 R9）：auto-fit 会折叠空轨道，
    折叠空日后仅剩的「第 1 天」单卡被拉满整行 1500px；auto-fill 保持每卡 ~240px 栏宽 */
-.schgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.schgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--wf-space-3); }
 .schcell {
   display: grid;
   gap: var(--wf-space-1);
@@ -648,7 +648,7 @@ watch(
 .schcell--active .schcell__meta { color: var(--mk-blue-text); font-weight: 600; }
 
 .dt-cell__head { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
-.dt-cell__detail { display: grid; gap: 6px; margin-top: 4px; min-width: 0; }
+.dt-cell__detail { display: grid; gap: var(--wf-space-1); margin-top: 4px; min-width: 0; }
 
 /* 状态 chip（节奏/信号）：胶囊词汇，同原型 .pill（238-244） */
 .dt-chip { font-size: var(--mk-fs-micro); padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-3); color: var(--mk-muted); }

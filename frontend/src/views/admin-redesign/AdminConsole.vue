@@ -811,7 +811,7 @@ onMounted(() => {
 .ac-error__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding-bottom: 14px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -834,7 +834,7 @@ onMounted(() => {
 }
 /* 会话过期不是系统故障：降成琥珀，避免把「重新登录即可」读成事故 */
 .ac-error__iconwrap--auth { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.ac-error__headtext { display: grid; gap: 6px; min-width: 0; }
+.ac-error__headtext { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .ac-error__title {
   margin: 0;
   font-size: var(--mk-fs-20);
@@ -849,11 +849,11 @@ onMounted(() => {
   line-height: 1.65;
   color: var(--mk-muted);
 }
-.ac-error__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ac-error__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 诊断信息：卡内独立区块，与动作之间一条发丝线隔开；默认折叠成一行，点开才占高 */
 .ac-error__diag {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin-top: 2px;
   padding-top: 14px;
   border-top: 1px solid var(--mk-line);
@@ -867,7 +867,7 @@ onMounted(() => {
 .ac-error__diagtoggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   /* 桌面命中区：16px 诊断文本补 4px 透明内衬到 24px，负外边距抵消，行高不变 */
   padding: 4px 0;
   margin-block: -4px;

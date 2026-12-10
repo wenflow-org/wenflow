@@ -682,12 +682,12 @@ void reload()
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
    原实现用 .mk-field--switch + 内联 style="margin:0" 压掉字段标签的上下距——内联样式换成这里一行。 */
-.nt-unread { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.nt-unread { display: inline-flex; align-items: center; gap: var(--wf-space-1); cursor: pointer; }
 /* 定向用户筛选：筛选行里显式写出当前只看哪个账号，可一键清除 */
 .nt-user-filter {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
@@ -710,7 +710,7 @@ void reload()
 .nt-stats {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -721,13 +721,13 @@ void reload()
    原实现给每条未读行铺 --mk-blue-bg，而这批通知 90% 未读 → 整张表读成一块浅蓝、
    像全选态；规范里蓝只给交互与选中。未读现在只由「状态」列的蓝点 + 蓝字表达，
    行样式不再随已读态变化（批C 注释本就写着「行底色冗余信号降为一枚点」，此处补齐实现）。 */
-.nt-read { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); white-space: nowrap; }
+.nt-read { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); white-space: nowrap; }
 .nt-read__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mk-surface-3); flex: none; }
 .nt-read--no { color: var(--mk-blue-text); font-weight: 700; }
 .nt-read--no .nt-read__dot { background: var(--mk-blue); }
 
 .nt-scope { display: flex; gap: var(--wf-space-2); }
-.nt-candidates { display: grid; gap: 6px; max-height: 200px; overflow-y: auto; margin-top: 8px; }
+.nt-candidates { display: grid; gap: var(--wf-space-2); max-height: 200px; overflow-y: auto; margin-top: 8px; }
 .nt-candidate {
   display: grid;
   gap: 1px;

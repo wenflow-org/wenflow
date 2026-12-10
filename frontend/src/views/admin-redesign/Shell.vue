@@ -941,7 +941,7 @@ const groupedScenes = computed(() => {
 .mshell__item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   /* 宽度交给 grid 拉伸（保持整行可点）。
      内缩 8px 与 3px 左条已撤：原型选中态是整行浅蓝胶囊（--brand-bg）+ 主色字 + 加粗，
      不再用「左条 + 内缩胶囊」双重标注（原写法在扁平导航里会读成缩进层级）。 */
@@ -1055,7 +1055,7 @@ const groupedScenes = computed(() => {
 .mshell__collapse {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -1122,7 +1122,7 @@ const groupedScenes = computed(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   height: 56px;
   /* 左右 20px = 原型 .top（--sp-5），与页面容器的 20px 内边距对齐成同一条竖线 */
   padding: 0 20px;
@@ -1205,7 +1205,7 @@ const groupedScenes = computed(() => {
 /* 带文字的顶栏按钮（术语表）：同一套观感，宽度交给内容（#109） */
 .mshell__top-btn--text {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--wf-space-1);
   width: auto;
   padding: 0 10px;
   font-size: var(--mk-fs-micro);
@@ -1456,10 +1456,10 @@ const groupedScenes = computed(() => {
   .mshell__logo-full { height: 38px; }
 }
 @media (min-width: 2560px) {
-  .mshell__side { padding: 16px 14px 12px; gap: 10px; }
+  .mshell__side { padding: 16px 14px 12px; gap: var(--wf-space-2); }
   .mshell__logo-full { height: 42px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
-  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: 10px; }
+  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: var(--wf-space-2); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); padding: 2px 8px; }
   .mshell__foot { font-size: var(--mk-fs-micro); }
   .mshell__user-avatar { width: 28px; height: 28px; }
@@ -1604,7 +1604,7 @@ html[data-theme='dark'] {
    横向间距收到 4px（6 个 34px 方钮 + 菜单钮 + 账户，320 宽也放得进首行），
    两行内容 34 + 24 + 行距 6 + 上下各 4 = 顶栏高 72px（Feedback.vue 的抽屉让位量按此同步）。 */
 @media (max-width: 560px) {
-  .mshell__top { flex-wrap: wrap; height: auto; min-height: 56px; padding: 4px 20px; gap: 6px 4px; }
+  .mshell__top { flex-wrap: wrap; height: auto; min-height: 56px; padding: 4px 20px; gap: var(--wf-space-1) 4px; }
   .mshell__top-crumb { order: 10; flex: 1 1 100%; }
 }
 

@@ -478,7 +478,7 @@ defineExpose({ refresh })
 <style scoped>
 .xsp { padding: 16px 18px 14px; }
 .xsp__head { align-items: flex-start; gap: var(--wf-space-3); }
-.xsp__id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.xsp__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .xsp__glyph {
   display: inline-flex;
   align-items: center;
@@ -490,7 +490,7 @@ defineExpose({ refresh })
   background: var(--mk-surface-3);
   color: var(--mk-muted);
 }
-.xsp__title-wrap { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.xsp__title-wrap { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 .xsp__error { margin-top: 10px; }
 .xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
 .xsp__facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 0; }
@@ -510,7 +510,7 @@ defineExpose({ refresh })
 }
 
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
-.xsp-sec { display: flex; flex-direction: column; gap: 10px; }
+.xsp-sec { display: flex; flex-direction: column; gap: var(--wf-space-3); }
 .xsp-row { display: flex; align-items: center; gap: 14px; }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp-row__ctrl { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; flex: 1 1 auto; }
@@ -518,7 +518,7 @@ defineExpose({ refresh })
 .xsp-prio {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 8px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -537,10 +537,10 @@ defineExpose({ refresh })
 .xsp-prio__op:disabled { opacity: 0.4; cursor: not-allowed; }
 .xsp-provider { display: flex; flex-direction: column; gap: var(--wf-space-2); }
 .xsp-provider + .xsp-provider { padding-top: 14px; border-top: 1px solid var(--mk-line); }
-.xsp-provider__head { display: flex; align-items: center; gap: 10px; }
+.xsp-provider__head { display: flex; align-items: center; gap: var(--wf-space-2); }
 .xsp-provider__name { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
 .xsp-provider__spacer { flex: 1 1 auto; }
-.xsp-provider__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.xsp-provider__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
 .xsp-provider__probe { margin: 0; font-size: var(--mk-fs-micro); }
 .xsp-provider__probe.is-ok { color: var(--mk-green); }
 .xsp-provider__probe.is-bad { color: var(--mk-red); }
