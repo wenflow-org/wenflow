@@ -142,10 +142,24 @@ const COLLECT = () => {
     if (!vis(el)) continue;
     const st = getComputedStyle(el);
     const b = el.getBoundingClientRect();
+    let w = Math.round(b.width);
+    let h = Math.round(b.height);
+    // 原生/自绘 checkbox/radio 的本体可以只有 24px，只要它包在可点 label 里，
+    // 实际触控目标就是整行；按 label 的高度记账，别把 44px 标签行误报成小控件。
+    if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
+      const lab = el.closest('label');
+      if (lab) {
+        const lb = lab.getBoundingClientRect();
+        if (lb.height >= 32) {
+          w = Math.max(w, Math.round(lb.width));
+          h = Math.round(lb.height);
+        }
+      }
+    }
     ctrls.push({
       sel: sel(el),
-      w: Math.round(b.width),
-      h: Math.round(b.height),
+      w,
+      h,
       fs: num(st.fontSize),
       tag: el.tagName.toLowerCase(),
     });
