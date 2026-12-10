@@ -295,7 +295,7 @@ async function goDashboard() {
   width: min(520px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
   padding: 26px 30px 24px;
   text-align: center;
@@ -405,7 +405,7 @@ async function goDashboard() {
   padding: 12px 10px 10px;
   flex: 1;
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 96%, var(--canvas));
 }
 .ob__flow-item i {
@@ -427,7 +427,7 @@ async function goDashboard() {
 .ob__demo {
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 97%, var(--canvas));
   padding: 14px;
   display: grid;
@@ -492,7 +492,7 @@ async function goDashboard() {
   height: 24px;
   flex: none;
   margin-top: 1px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   object-fit: cover;

@@ -1252,7 +1252,7 @@ const groupedScenes = computed(() => {
   font-size: var(--mk-fs-micro, 12px);
   color: var(--mk-faint);
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   padding: 0 5px;
   background: var(--mk-surface-2, #eef2fa);
   pointer-events: none;

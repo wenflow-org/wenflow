@@ -4922,7 +4922,7 @@ async function copyRawJson() {
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: 6px; }
+.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--mk-radius-sm); }
 .cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
 .cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，
@@ -4932,7 +4932,7 @@ async function copyRawJson() {
 .cp-btn--primary:hover:not(:disabled) { color: var(--mk-on-fill); opacity: 0.9; }
 /* 危险动作按钮改用 mk 原语 .mk-btn--danger（hero 动作区）；原 .cp-danger-btn 已删 */
 .cp-turn-cap {
-  width: 56px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--mk-line);
+  width: 56px; padding: 5px 6px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
 }
 .cp-turn-cap-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -4945,7 +4945,7 @@ async function copyRawJson() {
 /* 条目分割（2026-10-31 四轮评审 R6）：自动跟随滚到中部时，上一条的尾巴（39.9s / ▸ 原文）
    紧贴下一条的头部（18:31:20 学习者回复），人眼会把耗时读成时间戳——给一条分隔线 */
 .cp-log + .cp-log { border-top: 1px solid var(--mk-line); padding-top: 6px; }
-.cp-log--error { padding: 4px 8px; border-radius: 6px; background: var(--mk-red-bg); }
+.cp-log--error { padding: 4px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg); }
 .cp-log__time { color: var(--mk-faint); font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: nowrap; padding-top: 1px; font-variant-numeric: tabular-nums; }
 .cp-log__phase {
   padding: 0 5px; border-radius: var(--mk-radius-pill); font-size: var(--mk-fs-micro); font-weight: 700;
@@ -4981,7 +4981,7 @@ async function copyRawJson() {
 .cp-log__raw summary::before { content: '▸'; display: inline-block; margin-right: 5px; transition: transform 0.12s ease; }
 .cp-log__raw[open] summary::before { transform: rotate(90deg); }
 .cp-log__raw pre {
-  margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--mk-code-bg);
+  margin: 4px 0 0; padding: 6px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg);
   color: var(--mk-code-fg); font: var(--mk-fs-micro)/1.5 var(--mk-mono); white-space: pre-wrap;
   word-break: break-all; max-height: 120px; overflow: auto;
 }
@@ -5183,7 +5183,7 @@ async function copyRawJson() {
 
 /* 头像 + 气泡正文：头像固定在说话人一侧，正文列独立成网格，长文/表格不再顶破整行 */
 .cp-transcript__message .cp-msg__avatar {
-  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: 8px;
+  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: var(--mk-radius-md);
   display: grid; place-items: center; font-size: var(--mk-fs-micro); font-weight: 800; line-height: 1;
   color: var(--mk-blue-text); background: var(--mk-blue-bg-strong); border: 1px solid var(--mk-line);
 }
@@ -5994,7 +5994,7 @@ async function copyRawJson() {
 .cp-trace-panel[open] > summary::before { content: '▾'; }
 .cp-trace-panel > summary code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 6px; }
-.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: 6px; background: var(--mk-surface); display: grid; gap: 4px; }
+.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: 4px; }
 .cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); }
 .cp-trace-list__seq { font-variant-numeric: tabular-nums; color: var(--mk-faint); font-weight: 700; }
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
@@ -6021,7 +6021,7 @@ async function copyRawJson() {
 .cp-trace-list__flags > span.active { background: var(--mk-blue-bg); color: #0958d9; border-color: #91caff; }
 .cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--mk-radius-sm); }
-.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: 4px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
+.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
 /* 抽屉内的诊断轨迹（2026-12-09 抽屉审计）：外层 .cp-logdrawer__body 已经是滚动容器，
    每条轨迹再限高 160px + 内滚就是第二层套娃。抽屉里取消内滚，限高只留给右栏窄档。 */
 .cp-logdrawer .cp-trace-list__body { max-height: none; overflow-y: visible; }

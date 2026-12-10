@@ -1302,7 +1302,7 @@ const handleDeactivate = async () => {
   display: inline-flex;
   align-items: center;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 
@@ -1369,7 +1369,7 @@ const handleDeactivate = async () => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: var(--surface, #fff);
 }
 
@@ -1456,7 +1456,7 @@ const handleDeactivate = async () => {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
 }
 .settings-off__hint {
   margin: 0;

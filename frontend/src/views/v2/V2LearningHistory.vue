@@ -961,7 +961,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 12px 14px;
   border: 1px dashed var(--line);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
 }

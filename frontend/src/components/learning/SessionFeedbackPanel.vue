@@ -602,7 +602,7 @@ onMounted(load)
     height: 36px;
     padding: 0 16px;
     font-size: calc(13px * var(--mk-fs-scale));
-    border-radius: 8px;
+    border-radius: var(--mk-radius-md);
   }
 }
 
@@ -661,7 +661,7 @@ onMounted(load)
   .session-feedback__actions .feedback-btn {
     width: 100%;
     height: 38px;
-    border-radius: 8px;
+    border-radius: var(--mk-radius-md);
     font-size: calc(13px * var(--mk-fs-scale));
   }
 }

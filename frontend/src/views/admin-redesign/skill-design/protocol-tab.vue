@@ -638,7 +638,7 @@ watch(
   margin-right: 4px;
   padding: 0;
   border: 1px solid var(--mk-line);
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -669,7 +669,7 @@ watch(
   margin-left: 6px;
   padding: 1px 5px;
   border: 1px solid var(--mk-line);
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
@@ -683,7 +683,7 @@ watch(
   display: inline-block;
   padding: 1px 6px;
   border: 1px solid var(--mk-line);
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: color-mix(in srgb, var(--mk-line) 20%, var(--mk-surface));
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);

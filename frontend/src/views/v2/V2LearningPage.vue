@@ -4341,7 +4341,7 @@ onBeforeUnmount(() => {
   width: 32px; height: 32px; flex: 0 0 auto;
   display: inline-grid; place-items: center;
   padding: 0;
-  border: 1px solid var(--line); border-radius: 8px;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   background: var(--surface); color: var(--muted);
   cursor: pointer;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -4372,7 +4372,7 @@ onBeforeUnmount(() => {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
-  padding: 0 11px; border-radius: 8px;
+  padding: 0 11px; border-radius: var(--mk-radius-md);
   height: 32px;
   cursor: pointer; white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -4400,7 +4400,7 @@ onBeforeUnmount(() => {
 .learn__finishbtn {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4;
   color: var(--ink); background: var(--surface);
-  border: 1px solid var(--line); border-radius: 8px;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   padding: 0 12px; height: 32px; cursor: pointer; white-space: nowrap;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -4414,7 +4414,7 @@ onBeforeUnmount(() => {
 }
 .learn__head-right :deep(.imm-menu__btn) {
   /* 与左右两颗按钮同档（组件默认 44 是给无标题页面的触控档；本页头部已有 32 档基准线） */
-  width: 32px; height: 32px; border-radius: 8px; font-size: calc(15px * var(--mk-fs-scale)); padding: 0 0 1px;
+  width: 32px; height: 32px; border-radius: var(--mk-radius-md); font-size: calc(15px * var(--mk-fs-scale)); padding: 0 0 1px;
 }
 .learn__head-right :deep(.imm-menu__btn:active) { background: color-mix(in srgb, var(--blue) 10%, var(--surface)); transform: scale(.97); }
 /* boot 失败态 (P2-25 核查 2026-10-04)：红字显式失败——正文已显「本节暂时开不了课」，
@@ -4515,7 +4515,7 @@ onBeforeUnmount(() => {
 .boardrail__tab {
   flex: none;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -4534,7 +4534,7 @@ onBeforeUnmount(() => {
 .boardrail__expand-btn {
   flex: none;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--blue-deep);
@@ -5164,7 +5164,7 @@ onBeforeUnmount(() => {
 .msg__supplement {
   display: grid; gap: 2px; width: 100%; margin-top: 8px; padding: 8px 10px;
   text-align: left; cursor: pointer;
-  border: 1px solid var(--line); border-radius: 8px; /* 圆角阶梯：控件 */
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   background: var(--surface); color: inherit;
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -5179,7 +5179,7 @@ onBeforeUnmount(() => {
 .msg__supplement-topic { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 /* 补充材料弹层 */
 .supmodal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--wf-overlay); animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out); }
-.supmodal__card { width: min(640px, 100%); max-height: calc(80vh / var(--vp-zoom, 1)); display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; /* 圆角阶梯：弹层 */ box-shadow: var(--wf-shadow-modal); animation: v2-modal-in var(--mk-dur) var(--mk-ease-out); }
+.supmodal__card { width: min(640px, 100%); max-height: calc(80vh / var(--vp-zoom, 1)); display: flex; flex-direction: column; background: var(--surface); border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */ box-shadow: var(--wf-shadow-modal); animation: v2-modal-in var(--mk-dur) var(--mk-ease-out); }
 .supmodal__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .supmodal__head strong { font-size: calc(14px * var(--mk-fs-scale)); }
 .supmodal__close { border: 0; border-radius: var(--mk-radius-sm); background: transparent; font-size: calc(14px * var(--mk-fs-scale)); cursor: pointer; color: var(--muted); transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out); }
@@ -5328,7 +5328,7 @@ onBeforeUnmount(() => {
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--wf-color-warning) 20%, transparent);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   margin-top: 6px; margin-bottom: 8px;
 }
 .msg__chip--confuse svg { flex: none; }
@@ -5354,7 +5354,7 @@ onBeforeUnmount(() => {
   max-height: 440px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
-  border-radius: 16px; /* 圆角阶梯：弹层 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
   /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay
      （悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
   box-shadow: var(--wf-shadow-overlay);
@@ -5463,7 +5463,7 @@ onBeforeUnmount(() => {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; color: var(--blue-deep);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -5484,7 +5484,7 @@ onBeforeUnmount(() => {
 .peerdock__input input {
   flex: 1; min-width: 0; height: 38px; padding: 0 12px;
   font: inherit; font-size: calc(13px * var(--mk-fs-scale));
-  border: 1px solid var(--line); border-radius: 8px;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
   outline: none;
   background: var(--surface);
   color: var(--ink);
@@ -5698,7 +5698,7 @@ onBeforeUnmount(() => {
   width: 100%;
   text-align: left;
   padding: 9px 12px;
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -5843,7 +5843,7 @@ onBeforeUnmount(() => {
   min-height: 54px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   padding: 6px 6px 6px 16px;
   /* 原 0 6px 20px color-mix(in srgb, var(--ink) 6%, transparent) 是墨色染色投影
      （暗色下会翻成发光），按三档中性档改用 raised 档。 */
@@ -5976,7 +5976,7 @@ onBeforeUnmount(() => {
   width: min(480px, 100%);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--wf-color-success) 30%, transparent);
-  border-radius: 16px; /* 圆角阶梯：弹层 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
   box-shadow: var(--mk-shadow-modal); /* 模态档 */
   padding: 28px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
@@ -6019,7 +6019,7 @@ onBeforeUnmount(() => {
   width: min(440px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   box-shadow: var(--mk-shadow-modal);
   padding: 26px 26px 24px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
@@ -6042,7 +6042,7 @@ onBeforeUnmount(() => {
 .settle__steps {
   width: 100%; margin: 2px 0 0; padding: 12px 14px;
   list-style: none; display: grid; gap: 10px;
-  border: 1px solid var(--line); border-radius: 12px;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
   text-align: left;
 }
@@ -6072,7 +6072,7 @@ onBeforeUnmount(() => {
   margin: 8px 14px 0; padding: 11px 12px;
   border: 1px solid var(--wf-color-warning-border);
   background: var(--wf-color-warning-bg);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
 }
 .gate__icon {
   width: 20px; height: 20px; flex: none; margin-top: 1px;
@@ -6172,7 +6172,7 @@ onBeforeUnmount(() => {
      不再单独换成圆形（同一颗按钮在两档两种长相，正是本次走查要收的问题） */
   .learn__back {
     width: 36px; height: 36px; padding: 0; flex: 0 0 auto;
-    border-radius: 8px;
+    border-radius: var(--mk-radius-md);
   }
   .learn__back:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
   /* 移动端 tutor 撑满可用高度：聊天区内部滚动、composer 吸底，消除滚动到底的底部空白 */
@@ -6382,7 +6382,7 @@ onBeforeUnmount(() => {
   /* 44 → 36（2026-11-06 走查）：选项是最重复的一块，四个选项就是 176px 直接砍到 144 */
   min-height: 36px; padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink);
   background: var(--surface);
   cursor: pointer;
@@ -6401,7 +6401,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   display: grid; place-items: center;
   width: 22px; height: 22px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1;
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 12%, transparent);
@@ -6596,7 +6596,7 @@ onBeforeUnmount(() => {
   margin: 0;
   background: var(--code-bg);
   color: var(--code-fg);
-  border-radius: 4px; padding: 10px 12px; /* 圆角阶梯：代码块 = 内芯档 */
+  border-radius: var(--mk-radius-xs); padding: 10px 12px; /* 圆角阶梯：代码块 = 内芯档 */
   font-family: var(--mk-mono);
   font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.7;
   overflow-x: auto; white-space: pre; tab-size: 2;
@@ -6607,7 +6607,7 @@ onBeforeUnmount(() => {
 /* 装饰壳：语言头 + 复制键（由 decorateCodeBlocks 包出来，见 <script>） */
 .msg__bubble--html :deep(.codeblock) {
   margin: 10px 0 0;
-  border-radius: 4px; /* 圆角阶梯：代码块 = 内芯档 */
+  border-radius: var(--mk-radius-xs); /* 圆角阶梯：代码块 = 内芯档 */
   overflow: hidden;
   background: var(--code-bg);
   color: var(--code-fg);
@@ -6627,7 +6627,7 @@ onBeforeUnmount(() => {
 .msg__bubble--html :deep(.codeblock__copy) {
   border: 0; background: none; cursor: pointer; color: inherit;
   font: 600 calc(12px * var(--mk-fs-scale))/1 "PingFang SC", "Microsoft YaHei", Inter, system-ui, sans-serif;
-  padding: 5px 8px; border-radius: 6px; min-height: 26px;
+  padding: 5px 8px; border-radius: var(--mk-radius-sm); min-height: 26px;
   transition: background .14s ease, color .14s ease;
 }
 .msg__bubble--html :deep(.codeblock__copy:hover) { background: color-mix(in srgb, #ffffff 12%, transparent); color: var(--mk-on-fill); }
@@ -6720,7 +6720,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   text-align: left;
   padding: 0 14px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
   background: color-mix(in srgb, var(--blue) 5%, transparent);
   color: var(--blue-deep);
@@ -6750,7 +6750,7 @@ onBeforeUnmount(() => {
   width: min(560px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   box-shadow: var(--wf-shadow-raised); /* 悬浮档（原双层自写投影换档） */
   padding: 36px 32px;
   display: grid;
@@ -7299,7 +7299,7 @@ onBeforeUnmount(() => {
   height: 26px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 40%, var(--line));
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
   color: var(--amber, #b45309);
   font: inherit;
@@ -7338,7 +7338,7 @@ onBeforeUnmount(() => {
 }
 .mistakes-drawer__item {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -7366,7 +7366,7 @@ onBeforeUnmount(() => {
 }
 .boardrail__quiz-btn {
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--blue-deep);

@@ -5771,7 +5771,7 @@ const snapshotHint = computed(() => {
   font-weight: 700;
   color: var(--mk-muted);
   background: var(--mk-surface-2);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   padding: 1px 7px;
   font-variant-numeric: tabular-nums;
 }

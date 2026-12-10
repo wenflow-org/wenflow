@@ -501,7 +501,7 @@ onUnmounted(() => {
 .v2nav__menu-role {
   flex: none;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   /* 12px 而不是 11px：仓库字号硬下沿 = 12（design:check 规则 16 / mobile:spec fonts），
      11px 会直接破门禁；紧凑感由 1px/6px 内衬与 4px 小圆角承担，不靠压字号 */

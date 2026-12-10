@@ -1049,7 +1049,7 @@ const copyText = async (text: string, successMessage: string) => {
   margin: 0;
   padding: 14px 16px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   background: var(--surface, #fff);
   min-width: 0;
   display: flex;
@@ -1249,7 +1249,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .detail-collapse {
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: var(--surface, #fff);
   overflow: hidden;
 }
@@ -1358,7 +1358,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   background: var(--canvas, #f3f6fb);
   border: 1px solid var(--line, #e3e9f4);
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
@@ -1406,7 +1406,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
   .logs-scroll::-webkit-scrollbar-thumb {
     background: var(--line, #cbd5e1);
-    border-radius: 4px;
+    border-radius: var(--mk-radius-xs);
   }
 
   .stats {

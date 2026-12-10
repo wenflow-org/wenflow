@@ -417,10 +417,10 @@ const tagClass = (type: string) => ({
    描边的 30% 绿边是状态识别的主要载体，保留不动。 */
 .completion-card { margin-top: 16px; padding: 20px; background: color-mix(in srgb, var(--green) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--green) 30%, var(--line)); border-radius: var(--mk-radius-xl); }
 /* summary-only 降级档提示：琥珀色系 = 「降级但可用」，与卡内 attribution-tag 同一套 amber token 口径 */
-.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: 8px; }
+.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: var(--mk-radius-md); }
 .completion-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
 .completion-title { margin: 0; font-size: calc(16px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
-.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
+.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
 .summary-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 主题独占整行：任务标题是一整句话，塞进与「31 分钟」同宽的格子里会被压成 3 行，
    同排其余格子又空出大片（2026-11-03 排版优化，评估页报告模式同样按这条走）。 */
@@ -434,7 +434,7 @@ const tagClass = (type: string) => ({
   border-top: 1px solid color-mix(in srgb, var(--green) 18%, var(--line));
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
 }
-.completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
+.completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
 /* 关键收获 / 下一步建议 左右双栏（≥1024）：两张卡各只有 3 条短列表，单列满宽时右半边全空。
    两栏等高（stretch），语义上「收获 → 怎么练」正好对照。窄屏自动回落单列。 */
 .completion-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -479,12 +479,12 @@ const tagClass = (type: string) => ({
    于是出现「标题居中、下面那颗 flex 读数却在左下角」的错位。 */
 .metric-card {
   position: relative; padding: 10px; text-align: left;
-  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--green) 20%, var(--line));
+  border-radius: var(--mk-radius-md); border: 1px solid color-mix(in srgb, var(--green) 20%, var(--line));
   background: var(--surface);
 }
 /* 标签给 ⓘ 让出右上角；读数与档位同一基线（此前档位在标签行，读数是孤立大数字） */
 .metric-label { display: block; padding-right: 18px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--muted); }
-.metric-badge { flex: none; font-size: calc(12px * var(--mk-fs-scale)); padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
+.metric-badge { flex: none; font-size: calc(12px * var(--mk-fs-scale)); padding: 2px 6px; border-radius: var(--mk-radius-xs); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
 .metric-value { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 700; color: var(--green); }
 /* 指标说明 ⓘ：绝对定位在卡片右上角，不占行高；点开是浮层，不是常驻长句 */
 .metric-help { position: absolute; top: 4px; right: 4px; }
@@ -503,7 +503,7 @@ const tagClass = (type: string) => ({
   width: min(240px, 55vw); margin: 0; padding: 8px 10px;
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 8px; box-shadow: var(--mk-shadow-modal);
+  border-radius: var(--mk-radius-md); box-shadow: var(--mk-shadow-modal);
 }
 /* 首列卡片的 ⓘ 靠近屏幕左边，浮层再右对齐会整块跑到负坐标（真课 390/320 实测）；
    首列改为从图标左缘向右展开，其余列保持右对齐。
@@ -528,7 +528,7 @@ const tagClass = (type: string) => ({
 .metric-card--warn .metric-value { color: var(--amber, #b45309); }
 .metric-card--warn .metric-badge { background: color-mix(in srgb, var(--red, #dc2626) 12%, var(--surface)); color: var(--red, #dc2626); }
 .knowledge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: 8px; background: var(--surface); }
+.knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: var(--mk-radius-md); background: var(--surface); }
 .knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .knowledge-name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
 .knowledge-evidence { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }

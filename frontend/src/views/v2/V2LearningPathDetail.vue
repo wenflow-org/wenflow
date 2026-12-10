@@ -2683,7 +2683,7 @@ function onWindowResize() {
   display: grid; grid-template-columns: 24px minmax(0, 1fr);
   align-items: start; gap: 4px 11px;
   padding: 9px 10px;
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   border: 1px solid transparent;
 }
 .task__body { grid-column: 2; min-width: 0; }
@@ -2717,7 +2717,7 @@ function onWindowResize() {
 .task__edit {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 8px; padding: 0 11px; height: 32px;
+  border-radius: var(--mk-radius-md); padding: 0 11px; height: 32px;
   display: inline-flex; align-items: center;
   cursor: pointer;
 }
@@ -2909,16 +2909,16 @@ function onWindowResize() {
   /* 主区 hero 已有唯一实心 CTA；任务行这颗降为描边，和相邻「微调」同高同圆角 */
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
-  padding: 0 12px; border-radius: 8px; /* 圆角阶梯：控件 */
+  padding: 0 12px; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   cursor: pointer;
   transition: transform 0.16s ease, background 0.16s ease;
 }
 .task__cta:not(:disabled):active { transform: scale(0.98); }
-.task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
+.task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: var(--mk-radius-md); }
 .task__lock-label, .task__todo-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .task__goal-preview { margin: 4px 0 2px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted); }
 .task__goal-toggle {
-  margin-left: 8px; padding: 2px 8px; border-radius: 6px;
+  margin-left: 8px; padding: 2px 8px; border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line); background: transparent;
   color: var(--blue-deep); font: inherit; font-size: calc(11.5px * var(--mk-fs-scale)); cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
@@ -2929,7 +2929,7 @@ function onWindowResize() {
 .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .task__goal-detail {
   grid-column: 2; margin-top: 8px; padding: 10px 12px;
-  border-radius: 8px; border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md); border: 1px solid var(--line);
   background: color-mix(in srgb, var(--ink) 2.5%, transparent);
   font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; color: var(--mk-muted);
 }

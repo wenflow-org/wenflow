@@ -118,7 +118,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   overflow: hidden;
   background: var(--mk-surface);
   border: 1px solid color-mix(in srgb, var(--mk-blue) 22%, transparent);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   display: flex;
   flex-direction: column;
@@ -149,7 +149,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--mk-ink) 8%, var(--mk-surface));
   color: var(--mk-muted);
   font: inherit;
@@ -208,7 +208,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   display: grid;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--mk-surface) 92%, var(--mk-ink));
   text-align: left;
 }
@@ -224,14 +224,14 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   align-items: start;
   padding: 11px 13px;
   border: 1px solid var(--mk-line);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: var(--mk-surface);
 }
 .proposal--embedded .pstep { padding: 9px 10px; }
 .pstep i {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
   color: var(--mk-accent-deep);
   font-size: calc(12px * var(--mk-fs-scale));

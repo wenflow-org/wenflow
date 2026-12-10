@@ -1065,7 +1065,7 @@ html[data-theme='dark'] {
     width: 14px;
     height: 14px;
     border: 1.5px solid var(--mk-card-line);
-    border-radius: 4px;
+    border-radius: var(--mk-radius-xs);
     background: transparent;
     cursor: pointer;
     vertical-align: middle;

@@ -182,7 +182,7 @@ const advValue = computed<SelectValue>({
 <style scoped>
 /* ----- Run in sidebar（自 SessionCockpit.vue 随 #73 抽取随迁，两宿主共用） ----- */
 .cp-run { display: grid; gap: 10px; }
-.cp-run__autopilot-result { font-size: var(--mk-fs-micro); font-weight: 700; padding: 6px 10px; border-radius: 6px; background: var(--mk-surface-2); }
+.cp-run__autopilot-result { font-size: var(--mk-fs-micro); font-weight: 700; padding: 6px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); }
 .cp-run__autopilot-result--ok { color: var(--mk-green, var(--mk-green-fill)); }
 .cp-run__autopilot-result--warn { color: var(--mk-amber, var(--mk-amber-fill)); }
 .cp-run__autopilot-result--bad { color: var(--mk-red, var(--mk-red-strong)); }

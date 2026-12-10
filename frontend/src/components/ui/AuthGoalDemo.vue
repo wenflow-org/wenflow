@@ -113,7 +113,7 @@ const isDark = useIsDark();
 .demo__panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   padding: 13px 15px;
   display: grid; gap: 9px;
 }

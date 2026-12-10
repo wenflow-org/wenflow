@@ -2114,7 +2114,7 @@ function loadGuidance() {
   min-height: 26px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
@@ -2134,10 +2134,10 @@ function loadGuidance() {
   align-items: center; gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.sug__icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; }
+.sug__icon { width: 38px; height: 38px; border-radius: var(--mk-radius-lg); display: grid; place-items: center; }
 .sug__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); }
 .sug__body p { margin: 3px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 建议动作单独一行（不再塞进括号）：状态一行、动作一行，布局自己说明先后 */
@@ -2344,7 +2344,7 @@ function loadGuidance() {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
   padding: 13px 15px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  border-radius: 12px; /* 圆角阶梯：次级面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：次级面板 */
   background: color-mix(in srgb, var(--blue) 4%, var(--surface));
 }
 .ctl-card__head { display: flex; align-items: center; gap: 8px; }
@@ -2403,7 +2403,7 @@ function loadGuidance() {
   cursor: pointer;
 }
 .ctl__more:hover { text-decoration: underline; }
-.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
 /* 状态小方签（2026-11-06 审计 §1）：12px 字 + 16px 行高 + 2px 上下内衬 = 20px 高，
    4px 圆角、半透明底、无描边（6px 内衬只影响左右，不撑高） */
 .dec__tag { font-size: var(--mk-fs-12); font-weight: 800; line-height: 16px; padding: 2px 6px; border-radius: var(--mk-radius-xs); white-space: nowrap; }

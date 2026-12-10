@@ -572,7 +572,7 @@ main {
 .hn-bubble--ai img {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   flex: 0 0 auto;

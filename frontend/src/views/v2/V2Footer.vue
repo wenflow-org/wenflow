@@ -68,7 +68,7 @@ const version = appVersion;
 .v2footer__logo {
   /* 与右侧两行品牌文字齐高：name 13×1.2 + tag 11×1.3 ≈ 30px */
   width: 30px; height: 30px; object-fit: contain;
-  border-radius: 8px; flex-shrink: 0; /* 圆角阶梯：控件档 8 */
+  border-radius: var(--mk-radius-md); flex-shrink: 0; /* 圆角阶梯：控件档 8 */
 }
 .v2footer__brand-text { display: grid; gap: 0; min-width: 0; }
 .v2footer__name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); line-height: 1.2; }
@@ -93,7 +93,7 @@ const version = appVersion;
 }
 .v2footer__link::after {
   content: ''; position: absolute; left: 0; right: 100%; bottom: 4px;
-  height: 2px; border-radius: 4px; /* 圆角阶梯下限：内芯 4 */
+  height: 2px; border-radius: var(--mk-radius-xs); /* 圆角阶梯下限：内芯 4 */
   background: var(--blue-deep);
   transition: right 0.18s ease;
 }

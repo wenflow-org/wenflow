@@ -1753,7 +1753,7 @@ function shuffleScenes() {
 .login-gate {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   padding: 48px 32px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
@@ -1976,7 +1976,7 @@ function shuffleScenes() {
   border: 1px solid var(--line);
   /* 16 → 12（2026-11-05 去肥胖化）：现代 AI 工具（Claude/Cursor）的输入框是 12px
      圆角矩形而非全圆胶囊；与上方方案卡同档圆角，底部两块不再「圆角打架」 */
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   /* 四边等距：原为 8px 8px 8px 16px（左 16 是给回形针单独留的），桌面档实测左右不对称
      ——回形针一侧比发送键一侧多缩进 8px，整条控件视觉重心偏左（2026-10-08 用户侧视觉检查）。
      移动档早就是四边 6px，这里对齐同一取法。 */
@@ -2002,7 +2002,7 @@ function shuffleScenes() {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px;
-  border: 0; border-radius: 8px; /* 圆角阶梯：控件 */
+  border: 0; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   background: transparent;
   color: var(--faint);
   cursor: pointer;
@@ -2113,7 +2113,7 @@ function shuffleScenes() {
       两个测试）会先命中我这里，把它们测的基础规则挤掉。 */
 .entry .composer--entry .composer__box {
   flex-wrap: wrap; justify-content: space-between; align-content: space-between;
-  min-height: 110px; padding: 14px 16px; border-radius: 16px;
+  min-height: 110px; padding: 14px 16px; border-radius: var(--mk-radius-xl);
 }
 .entry .composer--entry .composer__textarea { order: 0; flex: 1 0 100%; align-self: stretch; min-height: 52px; padding: 0; }
 .entry .composer--entry .composer__attach { order: 1; }
@@ -2547,7 +2547,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      2026-11-18：行高回到 1.68（用户走查 1.6–1.75 档），长回复不再压成字墙 */
   padding: 12px 14px;
   font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.68;
-  border-radius: 16px; /* 圆角阶梯：卡片/弹层 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 */
   background: var(--surface); color: var(--ink);
 }
 /* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px + shadow-sm，
@@ -2681,7 +2681,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   align-items: center;
   gap: 10px;
   border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -2700,7 +2700,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: grid; place-items: center;
   width: 32px; height: 32px;
   /* 同心圆角：外卡 12 内芯 8（2026-11-05 去肥胖化） */
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--blue) 14%, transparent);
   color: var(--blue-deep);
 }
@@ -2720,7 +2720,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .proposal-invite__btn {
   flex: 0 0 auto;
   min-height: 36px; height: 36px; padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(12px * var(--mk-fs-scale));
 }
 
@@ -2777,7 +2777,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* 关闭 ×（原型 .wf-dialog__x）：36px 而非原型 32px —— 本仓触屏门禁「任何可点元素 ≥36px」 */
 .proposal__x {
   flex: none; width: 36px; height: 36px;
-  border: 0; border-radius: 8px; /* 圆角阶梯：控件 */
+  border: 0; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   background: color-mix(in srgb, var(--ink) 8%, var(--surface));
   color: var(--muted);
   font: inherit; font-size: calc(17px * var(--mk-fs-scale)); line-height: 1;
@@ -2830,7 +2830,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
@@ -2857,7 +2857,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .proposal__row {
   display: grid; gap: 4px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   /* 原型 .wf-proposal__row：软底无边（去掉原硬编码 #e8eefb 边框） */
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
   text-align: left;
@@ -2875,11 +2875,11 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start;
   padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   background: var(--surface);
 }
 .pstep i {
-  width: 24px; height: 24px; border-radius: 8px;
+  width: 24px; height: 24px; border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; font-style: normal;
@@ -2912,7 +2912,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .proposal__final .btn-ghost {
   width: 100%; height: 40px; min-height: 40px; padding: 0 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   white-space: nowrap;
 }

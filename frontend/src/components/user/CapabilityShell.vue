@@ -133,7 +133,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   gap: 3px;
   padding: 3px;
   background: color-mix(in srgb, var(--line) 45%, transparent);
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
 }
 
 .uc__seg__btn {
@@ -142,7 +142,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
