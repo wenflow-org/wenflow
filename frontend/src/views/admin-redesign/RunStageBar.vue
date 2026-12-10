@@ -87,7 +87,7 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
   width: 14px;
   height: 12px;
   background: var(--mk-surface-3);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   flex-shrink: 0;
 }
 

@@ -398,7 +398,7 @@ onUnmounted(() => {
   .v2nav-topnav__link {
     display: flex; align-items: center; gap: 7px;
     min-height: 40px; padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--mk-radius-pill);
     color: var(--muted);
     font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; text-decoration: none;
     white-space: nowrap;

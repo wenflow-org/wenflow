@@ -39,7 +39,7 @@ const toneClass = computed(() => ({
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   font-weight: 600;
   white-space: nowrap;
 }

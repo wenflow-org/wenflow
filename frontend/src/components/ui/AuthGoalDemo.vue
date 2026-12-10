@@ -119,8 +119,8 @@ const isDark = useIsDark();
 }
 .demo__panel-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); }
 .demo__panel-head span { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
-.demo__panel-bar { height: 5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
-.demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: 999px; background: var(--blue); }
+.demo__panel-bar { height: 5px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
+.demo__panel-bar i { display: block; width: 50%; height: 100%; border-radius: var(--mk-radius-pill); background: var(--blue); }
 .demo__panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .demo__field { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; }
 .demo__field small { display: block; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-weight: 700; }

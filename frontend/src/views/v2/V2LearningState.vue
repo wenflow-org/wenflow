@@ -2222,8 +2222,8 @@ function loadGuidance() {
   text-align: right; color: var(--faint); font-size: calc(12px * var(--mk-fs-scale)); font-variant-numeric: tabular-nums;
 }
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
-.wf-bar { height: 6px; border-radius: 999px; background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
-.wf-bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
+.wf-bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
+.wf-bar > i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
 /* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar）。
    2026-12-05 走查修复：待学习不再渲染前景段，剩余量由 .mbar 的空轨道承担——
    此前 .mbar__seg--pending 用 --muted 实色铺满 100%，0/4 时整条读成「全部学完」。
@@ -2511,7 +2511,7 @@ function loadGuidance() {
 }
 /* 掌握分布三色分段条 */
 .mbar {
-  display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+  display: flex; height: 8px; border-radius: var(--mk-radius-pill); overflow: hidden;
   background: color-mix(in srgb, var(--line) 55%, transparent);
 }
 .mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }

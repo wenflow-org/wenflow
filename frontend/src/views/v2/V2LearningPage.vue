@@ -4390,7 +4390,7 @@ onBeforeUnmount(() => {
   font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
-  border-radius: 999px; padding: 0 10px; height: 26px; white-space: nowrap;
+  border-radius: var(--mk-radius-pill); padding: 0 10px; height: 26px; white-space: nowrap;
 }
 .learn__hypo::before {
   content: ''; width: 6px; height: 6px; border-radius: 50%;
@@ -4673,12 +4673,12 @@ onBeforeUnmount(() => {
 .kp__anchor-label { font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); letter-spacing: .02em; }
 .kp__anchor-q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.45; color: var(--ink); }
 .kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
-.kp__bar { height: 6px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
-.kp__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.kp__bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
+.kp__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 /* 视图切换（列表/图谱）：轻量分段控件，走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复） */
-.kp__views { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--mk-surface-2); align-self: flex-start; }
+.kp__views { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-2); align-self: flex-start; }
 .kp__view {
-  border: 0; background: transparent; cursor: pointer; padding: 3px 10px; border-radius: 999px; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
+  border: 0; background: transparent; cursor: pointer; padding: 3px 10px; border-radius: var(--mk-radius-pill); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .kp__view:hover:not(.kp__view--on) { color: var(--ink); }
@@ -5172,7 +5172,7 @@ onBeforeUnmount(() => {
 .msg__supplement:active:not(:disabled) { transform: scale(0.98); }
 .msg__supplement:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .msg__supplement-tag {
-  justify-self: start; padding: 1px 6px; border-radius: 999px;
+  justify-self: start; padding: 1px 6px; border-radius: var(--mk-radius-pill);
   background: var(--blue); color: var(--text-on-primary); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
 }
 .msg__supplement-title { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5516,7 +5516,7 @@ onBeforeUnmount(() => {
 .peerfab {
   position: fixed; right: 22px; bottom: 22px; z-index: 59;
   min-width: 52px; height: 52px; padding: 0 14px 0 12px;
-  border: 0; border-radius: 999px;
+  border: 0; border-radius: var(--mk-radius-pill);
   background: var(--blue);
   /* 原 0 14px 32px rgba(239,125,31,.4) 橙色发光改为 overlay 中性档：
      FAB 常驻压在滚动内容之上，确实需要抬升才能读出来，这是规范允许的例外；
@@ -6087,7 +6087,7 @@ onBeforeUnmount(() => {
 .gate__guide { color: var(--ink); }
 .gate__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .gate__go {
-  border: 0; border-radius: 999px; padding: 7px 12px;
+  border: 0; border-radius: var(--mk-radius-pill); padding: 7px 12px;
   background: var(--mk-amber-fill); color: var(--mk-on-fill);
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -6098,7 +6098,7 @@ onBeforeUnmount(() => {
    主路径仍是先回答。与「返回」类次级动作同口径，不用第二颗实心块抢注意力。 */
 .gate__still {
   border: 1px solid var(--wf-color-warning-border);
-  border-radius: 999px; padding: 6px 11px;
+  border-radius: var(--mk-radius-pill); padding: 6px 11px;
   background: transparent;
   color: var(--ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -6108,7 +6108,7 @@ onBeforeUnmount(() => {
 /* 持久出口「结束学习（不计入完成）」：所有门禁同一颗，描边中性色，低于「去回答」主路径。 */
 .gate__end {
   border: 1px solid var(--line);
-  border-radius: 999px; padding: 6px 11px;
+  border-radius: var(--mk-radius-pill); padding: 6px 11px;
   background: transparent;
   color: var(--muted); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);

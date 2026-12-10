@@ -803,7 +803,7 @@ async function saveRouting() {
   gap: 5px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font: inherit;
@@ -877,7 +877,7 @@ async function saveRouting() {
   padding: 1px 7px;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
 }
 .orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -926,7 +926,7 @@ async function saveRouting() {
   flex: none;
   font-size: var(--mk-fs-micro);
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
   white-space: nowrap;
 }

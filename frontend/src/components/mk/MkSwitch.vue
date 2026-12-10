@@ -89,7 +89,7 @@ function toggle(e: MouseEvent, on: boolean) {
   flex: none;
   width: 36px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-3);
   transition: background 0.15s var(--mk-ease-out), border-color 0.15s var(--mk-ease-out);
@@ -100,7 +100,7 @@ function toggle(e: MouseEvent, on: boolean) {
   left: 2px;
   width: 14px;
   height: 14px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-switch-knob);
   border: 1px solid color-mix(in srgb, var(--mk-ink) 12%, transparent);
   box-sizing: border-box;

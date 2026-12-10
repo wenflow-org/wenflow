@@ -338,7 +338,7 @@ async function goDashboard() {
 }
 .ob__progress span {
   width: 34px; height: 4px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
   transition: background-color 0.28s ease, width 0.28s var(--mk-ease-out);
 }
@@ -558,7 +558,7 @@ async function goDashboard() {
 }
 .ob__demo-prog {
   height: 5px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
   overflow: hidden;
 }
@@ -567,7 +567,7 @@ async function goDashboard() {
   height: 100%;
   width: var(--w);
   background: linear-gradient(90deg, var(--blue), var(--blue-deep));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ob__demo-prog i {

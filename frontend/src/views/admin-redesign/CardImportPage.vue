@@ -603,7 +603,7 @@ async function doImport() {
   gap: 6px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font: inherit;

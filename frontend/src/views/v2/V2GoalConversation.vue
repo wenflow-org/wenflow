@@ -1936,7 +1936,7 @@ function shuffleScenes() {
   height: 36px; padding: 0 12px;
   background: transparent;
   border: 1px solid var(--line);
-  border-radius: 999px; /* 胶囊档 */
+  border-radius: var(--mk-radius-pill); /* 胶囊档 */
   /* 2026-12-05 走查：芯片文字与图标统一用 --muted，不再逐条继承场景色（c.ink）。
      此前同一行里抽到 amber 的那颗是暖黄、另两颗是冷色，看着像「一颗被选中了」；
      场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
@@ -2012,7 +2012,7 @@ function shuffleScenes() {
 .composer__attach-count {
   position: absolute; top: -1px; right: -3px;
   min-width: 14px; height: 14px; padding: 0 3px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--blue); color: var(--text-on-primary);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 14px;
   pointer-events: none;
@@ -2175,7 +2175,7 @@ function shuffleScenes() {
   display: flex;
   /* 面板内容溢出时 flex 子项默认会被压扁：进度条必须锁死 6px，否则整条高度塌成 0 */
   flex: 0 0 6px;
-  height: 6px; border-radius: 999px;
+  height: 6px; border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 55%, transparent);
   overflow: hidden;
 }
@@ -2417,7 +2417,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 36px; padding: 0 13px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--muted);

@@ -1332,7 +1332,7 @@ const handleDeactivate = async () => {
 
 .model-chip {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   font-family: var(--mk-mono);
@@ -1378,7 +1378,7 @@ const handleDeactivate = async () => {
   place-items: center;
   min-width: 46px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.03em;

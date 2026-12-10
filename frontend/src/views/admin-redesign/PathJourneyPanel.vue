@@ -947,7 +947,7 @@ async function retryGeneration() {
   max-width: 100%;
   padding: 1px 7px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font: inherit;

@@ -727,7 +727,7 @@ main {
 }
 .hn-stage__prog {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
   margin-bottom: 12px;
@@ -736,7 +736,7 @@ main {
   display: block;
   height: 100%;
   width: var(--w, 0);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
 }
 /* hero 进度条随入场充能；desk 卡片的进度条随 v-reveal 充能 */

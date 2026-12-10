@@ -144,7 +144,7 @@ watch(
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;

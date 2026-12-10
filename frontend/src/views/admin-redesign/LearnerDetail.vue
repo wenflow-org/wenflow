@@ -5202,7 +5202,7 @@ const snapshotHint = computed(() => {
   color: var(--mk-muted);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 .ld-pathcard__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
 .ld-pathcard__title {
@@ -5229,7 +5229,7 @@ const snapshotHint = computed(() => {
   height: 8px;
   margin: 2px 14px 12px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
 }
 .ld-conceptbar__seg { min-width: 6px; }
@@ -5384,14 +5384,14 @@ const snapshotHint = computed(() => {
   flex: 0 0 56px;
   width: 56px;
   height: 4px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-minibar-bg);
   overflow: hidden;
 }
 .ld-metric__bar > i {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   /* 微条不再跟着状态上色：低掌握度用红、其余统一中性蓝（单色锚点，不做三色交通灯） */
   background: var(--mk-blue);
   transition: width 0.15s ease;
@@ -5697,7 +5697,7 @@ const snapshotHint = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -5752,7 +5752,7 @@ const snapshotHint = computed(() => {
 .ld-sig-list::-webkit-scrollbar-track { background: transparent; }
 .ld-sig-list::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--mk-muted) 45%, transparent);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 .ld-sig-list::-webkit-scrollbar-thumb:hover { background: var(--mk-muted); }
 /* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。

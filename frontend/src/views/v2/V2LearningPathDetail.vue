@@ -2787,7 +2787,7 @@ function onWindowResize() {
 .task--locked .task__icon { color: var(--faint); background: var(--canvas); opacity: .62; }
 .task__kcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .task__kc {
-  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: 999px;
+  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: var(--mk-radius-pill);
   /* 2026-11-25 走查：KC 是任务的二级属性，不再用高饱和蓝底抢「任务标题/开始学习」的焦点 */
   color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
   border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);

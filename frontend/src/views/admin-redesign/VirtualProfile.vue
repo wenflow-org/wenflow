@@ -3600,10 +3600,10 @@ async function quietReload(id: string) {
 .lsm__cell .mk-badge { grid-row: 1; justify-self: end; font-size: var(--mk-fs-micro); }
 .lsm__track {
   grid-column: 1 / -1;
-  display: block; height: 4px; border-radius: 999px;
+  display: block; height: 4px; border-radius: var(--mk-radius-pill);
   background: var(--mk-minibar-bg); overflow: hidden;
 }
-.lsm__track i { display: block; height: 100%; border-radius: 999px; background: var(--mk-blue); }
+.lsm__track i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: var(--mk-blue); }
 .lsm__track i[data-tone='ok'] { background: var(--mk-green); }
 .lsm__track i[data-tone='warn'] { background: var(--mk-amber); }
 .lsm__track i[data-tone='bad'] { background: var(--mk-red); }

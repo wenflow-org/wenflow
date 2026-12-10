@@ -1415,7 +1415,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
   gap: 4px;
   padding: 3px 9px;
   border: 1px solid color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-amber-bg);
   color: var(--mk-amber);
   font: inherit;
@@ -1558,7 +1558,7 @@ html[data-theme='dark'] {
   top: -10px;
   left: 16px;
   padding: 1px 10px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 35%, var(--mk-line));
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1603,7 +1603,7 @@ html[data-theme='dark'] {
   z-index: 3;
   pointer-events: none;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1678,7 +1678,7 @@ html[data-theme='dark'] {
   align-items: center;
   justify-content: center;
   padding: 10px 14px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   text-align: center;
   cursor: default;
 }

@@ -1757,7 +1757,7 @@ onUnmounted(() => {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 
 .evaluation-shell :deep(.metric-card--good .metric-badge) {
@@ -1888,7 +1888,7 @@ onUnmounted(() => {
   min-height: 24px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   color: var(--blue-deep);
   font-size: var(--mk-fs-micro);
@@ -1942,7 +1942,7 @@ onUnmounted(() => {
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12.5px * var(--mk-fs-scale));

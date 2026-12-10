@@ -907,8 +907,8 @@ onBeforeUnmount(() => {
   padding-top: 11px;
   display: grid; gap: 7px;
 }
-.pcard__bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
-.pcard__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.pcard__bar { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
+.pcard__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 .pcard__nums {
   display: flex; justify-content: space-between; gap: 10px;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);

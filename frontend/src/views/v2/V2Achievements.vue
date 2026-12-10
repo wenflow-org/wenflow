@@ -350,9 +350,9 @@ onMounted(() => {
 .ov-line__top strong { font-size: calc(20px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .ov-line__xp { font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); }
 .ov-line__xp span { font-weight: 500; color: var(--faint); }
-.ov-line__bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
+.ov-line__bar { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
 /* 原为纯紫 --accent（旧强调色语言）→ 原型 wf-bar 填充：蓝→青 */
-.ov-line__bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }
+.ov-line__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }
 
 /* 筛选（原型 wf-filters / wf-filter 840-846）：状态 chip 与类型 chip 同一套胶囊语言 */
 .filters { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
@@ -431,14 +431,14 @@ onMounted(() => {
 /* 未解锁卡底部极细进度条：1/3 的比例感由条补，数字仍在状态行 */
 .ach-card__progress {
   height: 3px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
 }
 .ach-card__progress i {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--blue);
   transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease);
 }

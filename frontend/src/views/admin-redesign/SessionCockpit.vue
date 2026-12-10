@@ -5039,7 +5039,7 @@ async function copyRawJson() {
 .cp-goal-head-right { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
 .cp-goal-filter {
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
@@ -5451,7 +5451,7 @@ async function copyRawJson() {
   max-width: 360px;
   padding: 2px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
@@ -5683,7 +5683,7 @@ async function copyRawJson() {
 /* 里程碑副标题独立一行（2026-10-31 外部评审）：不再与标题抢同一行 */
 .cp-lesson-head__ms { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-lesson-head__count {
-  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: 999px;
+  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line); background: var(--mk-surface);
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
 }
