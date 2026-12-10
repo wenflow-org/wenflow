@@ -1,0 +1,256 @@
+<template>
+  <div class="wf-sandbox" :class="{ 'wf-sandbox--dark': dark }">
+    <header v-if="title || showExpand" class="wf-sandbox__head">
+      <div class="wf-sandbox__title-wrap">
+        <span v-if="title" class="wf-sandbox__title">{{ title }}</span>
+        <span v-if="interactive" class="wf-sandbox__badge">可交互</span>
+      </div>
+      <button
+        v-if="showExpand"
+        type="button"
+        class="wf-sandbox__expand"
+        aria-label="放大查看知识图示"
+        @click="$emit('expand')"
+      >
+        放大
+      </button>
+    </header>
+    <iframe
+      class="wf-sandbox__frame"
+      sandbox="allow-scripts"
+      :title="title || '知识可视化白板'"
+      :srcdoc="srcdoc"
+      :style="{ height: `${frameHeight}px` }"
+      scrolling="no"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+
+const props = withDefaults(
+  defineProps<{
+    html: string;
+    title?: string;
+    dark?: boolean;
+    interactive?: boolean;
+    showExpand?: boolean;
+  }>(),
+  { title: '', dark: false, interactive: false, showExpand: false },
+);
+
+defineEmits<{
+  (e: 'expand'): void;
+}>();
+
+const frameId = `wfvc_${Math.random().toString(36).slice(2, 10)}`;
+const frameHeight = ref(320);
+
+const themeVars = computed(() =>
+  props.dark
+    ? `
+      --wf-bg: #161b22;
+      --wf-surface: #1f2631;
+      --wf-surface-2: #273040;
+      --wf-border: rgba(148, 163, 184, 0.24);
+      --wf-ink: #e6edf3;
+      --wf-muted: #94a3b8;
+      --wf-accent: #60a5fa;
+      --wf-accent-soft: rgba(96, 165, 250, 0.16);
+      --wf-warm: #f59e0b;
+      --wf-warm-soft: rgba(245, 158, 11, 0.16);
+      --wf-ok: #34d399;
+    `
+    : `
+      --wf-bg: #ffffff;
+      --wf-surface: #f8fafc;
+      --wf-surface-2: #f1f5f9;
+      --wf-border: rgba(15, 23, 42, 0.14);
+      --wf-ink: #0f172a;
+      --wf-muted: #64748b;
+      --wf-accent: #2563eb;
+      --wf-accent-soft: rgba(37, 99, 235, 0.1);
+      --wf-warm: #d97706;
+      --wf-warm-soft: rgba(217, 119, 6, 0.12);
+      --wf-ok: #059669;
+    `,
+);
+
+const srcdoc = computed(() => {
+  const safeHtml = String(props.html || '');
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<style>
+  :root { ${themeVars.value} }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--wf-bg);
+    color: var(--wf-ink);
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  #wf-root {
+    padding: 12px 14px 14px;
+    width: 100%;
+  }
+  svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+  button {
+    font: inherit;
+    color: var(--wf-ink);
+    background: var(--wf-surface-2);
+    border: 1px solid var(--wf-border);
+    border-radius: 8px;
+    padding: 5px 11px;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  button:hover {
+    border-color: var(--wf-accent);
+  }
+  button[aria-pressed="true"], button.active {
+    background: var(--wf-accent-soft);
+    border-color: var(--wf-accent);
+    color: var(--wf-accent);
+  }
+  input[type="range"] {
+    accent-color: var(--wf-accent);
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="wf-root">${safeHtml}</div>
+<script>
+(function() {
+  var id = ${JSON.stringify(frameId)};
+  var root = document.getElementById('wf-root');
+  var last = 0;
+  function report() {
+    if (!root) return;
+    var h = Math.ceil(root.getBoundingClientRect().height);
+    if (h > 0 && Math.abs(h - last) >= 2) {
+      last = h;
+      try { window.parent.postMessage({ type: 'wf-canvas-height', id: id, height: h }, '*'); } catch (e) {}
+    }
+  }
+  if (typeof ResizeObserver !== 'undefined' && root) {
+    new ResizeObserver(report).observe(root);
+  }
+  window.addEventListener('load', report);
+  setTimeout(report, 60);
+  setTimeout(report, 260);
+})();
+<\/script>
+</body>
+</html>`;
+});
+
+function onMessage(event: MessageEvent) {
+  const data = event.data as { type?: unknown; id?: unknown; height?: unknown } | null;
+  if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
+  const h = Number(data.height);
+  if (Number.isFinite(h) && h > 0) {
+    frameHeight.value = Math.max(160, Math.min(920, Math.ceil(h)));
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('message', onMessage);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onMessage);
+});
+</script>
+
+<style scoped>
+.wf-sandbox {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.wf-sandbox--dark {
+  background: #161b22;
+}
+
+.wf-sandbox__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+
+.wf-sandbox__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-sandbox__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.wf-sandbox--dark .wf-sandbox__title {
+  color: #e6edf3;
+}
+
+.wf-sandbox__badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.wf-sandbox--dark .wf-sandbox__badge {
+  background: rgba(96, 165, 250, 0.16);
+  color: #60a5fa;
+}
+
+.wf-sandbox__expand {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.wf-sandbox--dark .wf-sandbox__expand {
+  color: #94a3b8;
+}
+
+.wf-sandbox__expand:hover {
+  border-color: #60a5fa;
+  color: #60a5fa;
+}
+
+.wf-sandbox__frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: height 140ms ease;
+}
+</style>

@@ -66,7 +66,6 @@ import {
   buildLearnerStateContext,
   buildPathBackgroundContext,
   buildTeachingControlContext,
-  detectEndIntent,
   determineNextStage,
   extractTeachingStateMetrics,
   withTimeoutSignal,
@@ -99,12 +98,11 @@ import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching
 import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
 import { applyBoardOp } from './board-controller';
 import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
-import { designBoard } from './teaching-board-design.service';
+import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
-import { applyBoardPresenceGate, type TeachingPrecheck } from './teaching-precheck.service';
+import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
-  isLearnerConfusionSignal,
   lessonPhaseSummary,
   normalizeLessonPhaseState,
   settleLessonPhase,
@@ -182,7 +180,12 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   let boardDesignFailures = board ? 0 : boardDesignAttempts;
   // 文字优先开关（2026-11-26）：显式关闭整课板书，用于纯文字课或对照实验；
   // 关闭后课堂仍可经视觉节点按需插单图（visualIntent 路径不受影响）。
-  if (!board && !answerBoardTask && process.env.BOARD_DESIGN_DISABLED !== '1' && (isFirstTurnOfTask || boardRetryDue)) {
+  // 2026-12-10 生成式知识可视化模式（visual-canvas）：不再在老师说话前阻塞建「大纲板」，
+  // 改为老师先说话并早发 delta 后，在 applyTurnVisualsPipeline 里紧跟本轮讲解按需生成/生长。
+  const visualCanvasEnabled = typeof isVisualCanvasBoardEnabled === 'function'
+    && typeof designVisualCanvasBoard === 'function'
+    && isVisualCanvasBoardEnabled();
+  if (!visualCanvasEnabled && !board && !answerBoardTask && process.env.BOARD_DESIGN_DISABLED !== '1' && (isFirstTurnOfTask || boardRetryDue)) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: visualOpportunity?.kindHint ?? null,
@@ -257,10 +260,12 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   await predictionReady;
 
   // 学生意图（结束本课 / 跳过讲解）要在算阶段视图之前定下来。前置判定在进板书准备前就起跑了，
-  // 板书设计、学习预测这段时间它一直在并行跑，这里等到它为止；off/shadow 模式下它立即得 null，
-  // 两道门退回词面匹配（student-intent.ts）。
+  // 板书设计、学习预测这段时间它一直在并行跑，这里等到它为止。意图门现在只认模型判定
+  //（student-intent.ts 已删除全部词面兜底）；shadow 模式也会返回判定供意图门使用。
   const precheck: TeachingPrecheck | null = await (precheckPending ?? Promise.resolve(null));
-  const endIntent = resolveEndIntent(message, precheck);
+  // 提示词控制仍按模式注入：shadow 只借判定做意图门，不改变老师本轮拿到的 control。
+  const promptPrecheck = resolveTeachingPrecheckMode() === 'on' ? precheck : null;
+  const endIntent = resolveEndIntent(precheck);
 
   // 课堂阶段协议（2026-11-26）：本轮所处阶段、能否出题、板书露到哪一段。必须在调老师之前算好——
   // 老师要看着「本轮屏幕上真实露出的板」说话，出题时机也要先在载荷里定下来。
@@ -282,7 +287,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
     previousTeachingState,
     previousCheckpointRows,
     endIntentIsEnd: endIntent.isEndIntent,
-    learnerSkipRequested: resolveSkipExplanationRequest(message, precheck).requested,
+    learnerSkipRequested: resolveSkipExplanationRequest(precheck).requested,
     message,
     exitTicketState,
     precheck,
@@ -310,7 +315,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
   boardForTurn = boardViewForTurn(board);
   // 本轮才现画的板：请求判定时板书在场性还不知道，板书定下来后补一次结构门控
   applyBoardPresenceGate(precheck, !!boardForTurn?.figure);
-  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, endIntent });
+  Object.assign(ctx, { board, boardDesignFailures, boardDesignAttempts, phaseView, boardForTurn, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, lessonPhaseEnabled, predictionReady, isFirstTurnOfTask, boardViewForTurn, precheck, promptPrecheck, endIntent });
 }
 
 export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promise<void> {
@@ -342,7 +347,10 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     ? teachingOutput.visualIntent
     : intentFromOpportunity(opportunityForTurn);
   const synthesizedIntent = !teachingOutput.visualIntent?.need && Boolean(visualIntent);
-  if (!board && visualIntent && !teachingOutput.figure) {
+  const visualCanvasEnabled = typeof isVisualCanvasBoardEnabled === 'function'
+    && typeof designVisualCanvasBoard === 'function'
+    && isVisualCanvasBoardEnabled();
+  if (!visualCanvasEnabled && !board && visualIntent && !teachingOutput.figure) {
     if (detectArgumentClassificationAsk(teachingOutput.reply)) {
       logger.info('[AITeaching] 本轮让学生判断句子归属（前提/结论），跳过视觉节点（图即答案）', {
         sessionId,
@@ -553,9 +561,72 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     }
     return applyBoardOp(source, { type: 'update', reason }, merged) ?? source;
   };
+  // 2026-12-10 生成式知识可视化白板（visual-canvas）：
+  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生，白板紧跟本轮讲解按需生成或增量生长。
+  if (visualCanvasEnabled && process.env.BOARD_DESIGN_DISABLED !== '1' && !isResumeContinue && teachingOutput.reply) {
+    const prevSpec = board?.figure?.kind === 'visual-canvas'
+      ? (board.figure.maskedSpec as Record<string, unknown>)
+      : null;
+    const designed = await designVisualCanvasBoard({
+      task: {
+        title: context.taskTitle,
+        description: context.taskDescription,
+        taskType: context.taskType,
+        material: resolveBoardMaterial({
+          taskMaterialPayload: context.taskMaterialPayload,
+          excerpts: context.activeTaskMaterialExcerpts,
+          materials: context.materials,
+        }),
+      },
+      scenario: {
+        subject: session.subject,
+        topic: session.topic,
+        learnerLevel: lessonContract.anchor?.learnerBaseline || 'beginner',
+      },
+      studentSays: message,
+      teacherReply: teachingOutput.reply,
+      previousBoard: prevSpec
+        ? {
+            title: String(prevSpec.title ?? ''),
+            visualSummary: String(prevSpec.visualSummary ?? ''),
+            html: typeof prevSpec.html === 'string' ? prevSpec.html : undefined,
+          }
+        : null,
+      lessonAnchor: lessonContract.anchor
+        ? { mainQuestion: lessonContract.anchor.mainQuestion, criteria: lessonContract.anchor.criteria.map((c) => c.text) }
+        : null,
+      turnIndex: Math.max(1, session.messages.filter((m: any) => m.role === 'assistant').length + 1),
+    }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+
+    if (designed.outcome === 'figure') {
+      board = board
+        ? applyBoardOp(board, { type: 'update', reason: 'new-example' }, designed.figure) ?? board
+        : openBoard(String(session.taskId), designed.figure, { conceal: 'none' });
+      logger.info('[AITeaching] 生成式知识可视化白板已更新', {
+        sessionId,
+        taskId: session.taskId,
+        action: designed.action,
+        revision: board.revision,
+        interactive: Boolean((designed.figure.spec as Record<string, unknown> | undefined)?.interactive),
+      });
+    } else if (designed.outcome === 'keep') {
+      logger.info('[AITeaching] 生成式白板本轮保持不变', {
+        sessionId,
+        taskId: session.taskId,
+        reason: designed.reason,
+      });
+    } else {
+      logger.warn('[AITeaching] 生成式白板未产出（fail-open，保持原状）', {
+        sessionId,
+        taskId: session.taskId,
+        reason: designed.reason,
+      });
+    }
+  }
+
   // 阶段协议下板书只设计一次（一块板管一节课）：逐轮重画——换例也好、纠正也好——都会把学生正在对照的
   // 参照物换掉；而且矩阵板换例必然换行列名，画完也会被轴冻结退回，白等一次绘图。新例子、新数值写进正文。
-  if (board && !isFirstTurnOfTask && !phaseView) {
+  if (!visualCanvasEnabled && board && !isFirstTurnOfTask && !phaseView) {
     const intent = decideBoardIntent({
       taskType: context.taskType,
       kind: board.figure?.kind ?? null,

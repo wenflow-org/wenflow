@@ -205,13 +205,16 @@ export function deriveBoardFigure(
     } = figure as Record<string, unknown>;
     Object.assign(rawSpec, topLevel);
   }
-  const fullSpec = guardTitleAgainstContent(rawSpec);
-  const hiddenTakeaway = extractHiddenConclusion({ kind: deReviewed.kind, spec: fullSpec });
+  const isVisualCanvas = String(deReviewed.kind ?? '') === 'visual-canvas';
+  const fullSpec = isVisualCanvas ? rawSpec : guardTitleAgainstContent(rawSpec);
+  const hiddenTakeaway = isVisualCanvas ? null : extractHiddenConclusion({ kind: deReviewed.kind, spec: fullSpec });
 
   // 减负模式（none / takeaway）：材料、步骤、副标注一律照发——它们正是替学生省力的部分
   // 旧口径（full）：挖答案位 + 撤副标注 + 藏结论，供「检索练习」用
   let maskedSpec: Record<string, unknown>;
-  if (conceal === 'none' || conceal === 'takeaway') {
+  if (isVisualCanvas) {
+    maskedSpec = { ...fullSpec };
+  } else if (conceal === 'none' || conceal === 'takeaway') {
     maskedSpec = prunePlaceholderRows({ ...fullSpec });
   } else {
     const maskedFigure = maskFigureAnswers({ kind: deReviewed.kind, spec: fullSpec });
@@ -345,7 +348,7 @@ export function getLastSentBoardRevision(
 /** 随消息下发的白板附件（挂到 assistantMessage 的两个字段） */
 export interface BoardFigureAttachment {
   figures: Array<{
-    engine: 'svg';
+    engine: 'svg' | 'visual-canvas';
     kind: string;
     palette: string;
     spec: Record<string, unknown>;
@@ -398,7 +401,7 @@ export function buildBoardFigureAttachment(
   if (!rendered) return null;
   return {
     figures: [{
-      engine: 'svg',
+      engine: rendered.kind === 'visual-canvas' ? 'visual-canvas' : 'svg',
       kind: rendered.kind,
       palette,
       spec: rendered.spec,
@@ -546,6 +549,11 @@ export function describeBoardSchemaForTicket(
     if (!ticks.length) return null;
     return `本课板书是时间轴${head}：刻度（逐字）= ${ticks.join(' / ')}`;
   }
+  if (figure?.kind === 'visual-canvas') {
+    const summary = String(spec.visualSummary ?? '').trim();
+    if (!summary && !title) return null;
+    return `本课白板是知识可视化图示${head}${summary ? `：${summary}` : ''}`;
+  }
   return null;
 }
 
@@ -618,6 +626,12 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
 function describeByKind(kind: string, spec: Record<string, unknown>): string[] {
   const out: string[] = [];
   const show = (v: unknown) => (isBlankSlot(String(v ?? '')) ? '（空槽）' : String(v ?? ''));
+  if (kind === 'visual-canvas') {
+    const summary = String(spec.visualSummary ?? '').trim();
+    if (summary) out.push(`画面结构：${summary}`);
+    if (spec.interactive === true) out.push('交互说明：白板包含轻量探索交互控件（滑块/视角切换/点击显隐），仅供学生直观感受关系，不是答题区。');
+    return out;
+  }
   const joinItems = (items: unknown) =>
     Array.isArray(items) ? items.map((x) => show(x)).join(' / ') : '';
 

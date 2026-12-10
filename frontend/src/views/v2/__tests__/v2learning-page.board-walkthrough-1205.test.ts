@@ -70,7 +70,7 @@ describe('课堂板书 / 交互走查（2026-12-05）', () => {
 
   it('① TeachingFigure 的 noZoom 真的撤掉「点击放大」与可点性', () => {
     expect(figure, '缺 noZoom 开关').toContain('noZoom');
-    expect(figure, '「点击放大」角标没跟 noZoom 联动').toMatch(/v-if="!noZoom"[^>]*>点击放大</);
+    expect(figure, '「点击放大」角标没跟 noZoom 联动').toMatch(/v-if="!noZoom[^>]*>点击放大</);
     // 两份画布（位置线 / 渲染器 SVG）都要禁用
     const canvases = figure.match(/:disabled="noZoom"/g) ?? [];
     expect(canvases.length, '两份画布都要在 noZoom 时禁用点击').toBe(2);

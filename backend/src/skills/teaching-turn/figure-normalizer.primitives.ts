@@ -50,6 +50,9 @@ export const FIGURE_KINDS: ReadonlySet<string> = new Set([
   // 每帧一个时刻/阶段，帧内几条要点，帧间箭头表示推进；
   // cycle 是回到原点的环，state-strip 是不回头的进程（握手、编译、消化、翻案）。
   'state-strip',
+  // 2026-12-10：生成式知识可视化画布（visual-canvas）。由模型直接生成语义化 SVG / 克制微交互 HTML，
+  // 经后端静态安全守卫 + 前端沙箱 iframe 隔离渲染，替代呆板的「大纲填空」式板书。
+  'visual-canvas',
 ]);
 
 /**

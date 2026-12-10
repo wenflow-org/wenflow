@@ -39,6 +39,7 @@ import {
   normalizeTreeSpec,
   normalizeVennSpec,
 } from './figure-spec-normalizers';
+import { normalizeVisualCanvasSpec } from './visual-canvas-guard';
 export { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 
 
@@ -105,6 +106,23 @@ function normalizeFigure(raw: unknown): { figure: NonNullable<TeachingTurnOutput
     return figure ? { figure: { ...figure, caption, ...(why ? { why } : {}), ...(palette ? { palette } : {}) } } : null;
   }
   const specRaw = record.spec && typeof record.spec === 'object' ? (record.spec as Record<string, unknown>) : record;
+  if (kind === 'visual-canvas') {
+    const normalizedCanvas = normalizeVisualCanvasSpec(specRaw);
+    if (!normalizedCanvas.spec) {
+      lastRejectionReason = `visual-canvas-invalid: ${normalizedCanvas.reason}`;
+      return null;
+    }
+    return {
+      figure: {
+        engine: 'visual-canvas',
+        kind: 'visual-canvas',
+        caption,
+        ...(why ? { why } : {}),
+        spec: normalizedCanvas.spec as unknown as Record<string, unknown>,
+        ...(palette ? { palette } : {}),
+      },
+    };
+  }
   const spec = normalizeFigureSpec(kind as TeachingFigureKind, specRaw);
   if (!spec) {
     lastRejectionReason = `spec-invalid: ${kind}`;

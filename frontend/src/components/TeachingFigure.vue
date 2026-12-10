@@ -69,6 +69,16 @@
         </g>
       </svg>
     </button>
+    <!-- 生成式知识可视化画布（2026-12-10）：隔离沙箱 iframe 渲染，支持语义 SVG 与克制微交互。 -->
+    <VisualCanvasSandbox
+      v-else-if="isVisualCanvas && visualCanvasSpec"
+      :html="visualCanvasSpec.html"
+      :title="visualCanvasSpec.title"
+      :interactive="visualCanvasSpec.interactive"
+      :dark="isDark"
+      :show-expand="!noZoom"
+      @expand="zoomed = true"
+    />
     <!-- 二维图型（grid/matrix/compare/quadrant/bipartite/board）：确定性渲染器直接产出 SVG 字符串。
          所有文字都已转义、颜色/虚线都过白名单（后端 + 渲染器两道），可以安全内联。 -->
     <button
@@ -82,13 +92,21 @@
       v-html="specRendered.svg"
     />
     <figcaption v-if="caption">{{ caption }}</figcaption>
-    <span v-if="!noZoom" class="teaching-figure__hint" aria-hidden="true">点击放大</span>
+    <span v-if="!noZoom && !isVisualCanvas" class="teaching-figure__hint" aria-hidden="true">点击放大</span>
     <!-- 放大层：窄卡里位置线按比例缩小后标签会挤，点开满屏按 1:1 看。
          全站只有这一层是「板书/教图的放大镜」——宿主页不得再包一层自己的弹窗，
          否则会出现「弹窗里还写着点击放大」的套娃（2026-12-05 课堂走查）。 -->
     <Teleport to="body">
       <div v-if="zoomed" class="figure-zoom" :class="{ 'figure-zoom--dark': isDark }" role="dialog" aria-modal="true" aria-label="教学图放大" @click="zoomed = false">
-        <div v-if="!isPositionLine && zoomRendered" class="figure-zoom__canvas" @click.stop v-html="zoomRendered.svg" />
+        <div v-if="isVisualCanvas && visualCanvasSpec" class="figure-zoom__canvas figure-zoom__canvas--visual" @click.stop>
+          <VisualCanvasSandbox
+            :html="visualCanvasSpec.html"
+            :title="visualCanvasSpec.title"
+            :interactive="visualCanvasSpec.interactive"
+            :dark="isDark"
+          />
+        </div>
+        <div v-else-if="!isPositionLine && zoomRendered" class="figure-zoom__canvas" @click.stop v-html="zoomRendered.svg" />
         <div v-else class="figure-zoom__canvas" @click.stop>
           <svg :viewBox="`0 0 ${W} ${height}`" :width="W" :height="height" role="img" :aria-label="ariaLabel" :style="tfVars">
             <text v-if="unit" class="tf-unit" x="10" :y="20">{{ `单位：${unit}` }}</text>
@@ -158,6 +176,7 @@ import type { TeachingFigure } from '@/views/v2/learningChat';
 import { useIsDark } from '@/composables/useIsDark';
 import { renderSpecFigure } from './teaching-figure/render';
 import { materialForPalette, resolveTheme } from './teaching-figure/style';
+import VisualCanvasSandbox from './VisualCanvasSandbox.vue';
 
 /**
  * 放大层宽度：宿主开灯箱时（`zoomWidth`）按它出图，让「卡内竖排」的对照表在放大后
@@ -202,8 +221,20 @@ const renderSpec = computed<Record<string, unknown> | null | undefined>(() => {
  * 旧消息没有 kind/spec → 一律按位置线处理（向后兼容）。
  */
 const isPositionLine = computed(() => (props.figure?.kind || 'position-line') === 'position-line');
+const isVisualCanvas = computed(() => props.figure?.kind === 'visual-canvas');
+const visualCanvasSpec = computed(() => {
+  if (!isVisualCanvas.value) return null;
+  const spec = (props.figure?.spec ?? {}) as Record<string, unknown>;
+  const html = typeof spec.html === 'string' ? spec.html : '';
+  if (!html) return null;
+  return {
+    title: typeof spec.title === 'string' ? spec.title : '',
+    html,
+    interactive: spec.interactive === true,
+  };
+});
 const specRendered = computed(() => {
-  if (isPositionLine.value) return null;
+  if (isPositionLine.value || isVisualCanvas.value) return null;
   return renderSpecFigure(props.figure?.kind || '', renderSpec.value, {
     palette: props.figure?.palette as never,
     // 宿主卡片实测宽度（2026-11-08 外评 #2）：写死 620 的看板在宽卡里右侧留白、
@@ -577,6 +608,11 @@ const ariaLabel = computed(() => {
   background: #ffffff;
   border-radius: var(--mk-radius-xl);
   cursor: default;
+}
+.figure-zoom__canvas--visual {
+  width: min(920px, 92vw);
+  padding: 0;
+  background: transparent;
 }
 .figure-zoom__canvas svg {
   display: block;

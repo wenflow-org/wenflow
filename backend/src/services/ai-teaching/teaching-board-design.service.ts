@@ -15,12 +15,23 @@ import { BOARD_LESSON_KIND_GUIDE, isDegenerateMatrixFigure } from './board-lesso
 import { logger } from '../../utils/logger';
 
 const rawBoardPrompt = loadPromptFile('skill:teaching-board-design')?.systemPrompt || '';
+const visualCanvasMatch = rawBoardPrompt.match(/<!--\s*mode:visual-canvas\s*-->([\s\S]*?)<!--\s*\/mode:visual-canvas\s*-->/);
+const VISUAL_CANVAS_SYSTEM = (visualCanvasMatch?.[1] || '').trim();
 const BOARD_DESIGNER_PROMPT = rawBoardPrompt
   ? rawBoardPrompt
+      .replace(/<!--\s*mode:visual-canvas\s*-->[\s\S]*?<!--\s*\/mode:visual-canvas\s*-->\s*/g, '')
       .replace(/<!--\s*mode:full\s*-->[\s\S]*?<!--\s*\/mode:full\s*-->\s*/g, '')
       .replace(/<!--\s*\/?mode:load\s*-->\s*/g, '')
       .trim()
   : '';
+
+/**
+ * 生成式知识可视化白板开关（2026-12-10）：默认开启，BOARD_VISUAL_CANVAS=0 可一键回退到旧固定模板白板。
+ */
+export function isVisualCanvasBoardEnabled(raw?: string | null): boolean {
+  const value = String(raw ?? process.env.BOARD_VISUAL_CANVAS ?? '1').trim().toLowerCase();
+  return !(value === '0' || value === 'false' || value === 'off' || value === 'no');
+}
 // 图型契约（每种 kind 的 spec 字段）原本只在 teaching-turn 的 system prompt 里；teaching-board-design
 // 自己那份只讲「画到哪为止」。不拼进来，模型会照着脑补的 `states` 画 state-strip，归一化直接拒绝。
 const BOARD_DESIGNER_SYSTEM = BOARD_DESIGNER_PROMPT
@@ -235,4 +246,111 @@ export async function designBoard(
     }
   }
   return { figure: null, reason: lastReason };
+}
+
+export interface VisualCanvasBoardRequest {
+  task: { title: string; description: string; taskType: string; material?: string | null };
+  scenario: { subject: string; topic: string; learnerLevel: string };
+  studentSays: string;
+  teacherReply: string;
+  previousBoard?: { title: string; visualSummary: string; html?: string } | null;
+  lessonAnchor?: { mainQuestion: string; criteria: string[] } | null;
+  turnIndex?: number;
+}
+
+export type VisualCanvasDesignResult =
+  | { outcome: 'figure'; action: 'grow' | 'replace'; figure: TeachingFigure; summary: string; reason: 'ok' }
+  | { outcome: 'keep'; reason: string }
+  | { outcome: 'failed'; reason: string };
+
+/**
+ * 生成式知识可视化白板（2026-12-10）：
+ * 在老师本轮正文定稿并早发（emitEarlyReplyDelta）之后运行，把抽象讲解直接翻译为
+ * 语义化 SVG 或带克制微交互的沙箱画布（kind: 'visual-canvas'）。
+ */
+export async function designVisualCanvasBoard(
+  request: VisualCanvasBoardRequest,
+  context: { userId?: string; sessionId?: string; taskId?: string },
+): Promise<VisualCanvasDesignResult> {
+  if (!VISUAL_CANVAS_SYSTEM) {
+    return { outcome: 'failed', reason: 'visual-canvas prompt missing' };
+  }
+  const previousHtmlClip = request.previousBoard?.html
+    ? request.previousBoard.html.slice(0, 8000)
+    : undefined;
+  const payload = {
+    task: request.task,
+    scenario: request.scenario,
+    studentSays: request.studentSays,
+    teacherReply: request.teacherReply,
+    previousBoard: request.previousBoard
+      ? {
+          title: request.previousBoard.title,
+          visualSummary: request.previousBoard.visualSummary,
+          ...(previousHtmlClip ? { html: previousHtmlClip } : {}),
+        }
+      : null,
+    lessonAnchor: request.lessonAnchor ?? null,
+    turnIndex: request.turnIndex ?? 1,
+  };
+
+  let lastReason = 'visual-canvas call failed';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const result = await callPrompt<typeof payload, { action?: unknown; reason?: unknown; figure?: unknown }>({
+        agentId: 'skill:teaching-board-design',
+        defaultSystemPrompt: VISUAL_CANVAS_SYSTEM,
+        requireActivePrompt: false,
+        caller: { skillId: 'teaching-board-design' },
+        buildUserPayload: (p) => (attempt === 0
+          ? p
+          : {
+              ...p,
+              retryCorrection: `上一次输出未通过校验（${lastReason}）。请严格输出 JSON，且 html 必须包含有效 <svg> 或可视化 <div>，严禁外链 URL、fetch、parent/top 访问、文本输入框或空壳大纲。`,
+            }),
+        normalizeOutput: (parsed) => parsed,
+      }, payload, {
+        ...context,
+        systemPromptOverride: VISUAL_CANVAS_SYSTEM,
+        generationOverride: {
+          model: BOARD_DESIGNER_MODEL,
+          temperature: attempt === 0 ? 0.35 : 0.5,
+          maxTokens: 16_000,
+        },
+      });
+      if (!result.success || !result.output) {
+        lastReason = result.error?.message || 'visual-canvas call failed';
+        continue;
+      }
+      const out = result.output as Record<string, unknown>;
+      const actionRaw = String(out.action ?? '').trim().toLowerCase();
+      if (actionRaw === 'keep' || out.figure === null) {
+        return {
+          outcome: 'keep',
+          reason: typeof out.reason === 'string' && out.reason.trim() ? out.reason.trim() : 'visual-canvas keep',
+        };
+      }
+      const rawFigure = (out.figure && typeof out.figure === 'object' ? out.figure : out) as Record<string, unknown>;
+      const specRaw = (rawFigure.spec && typeof rawFigure.spec === 'object' ? rawFigure.spec : rawFigure) as Record<string, unknown>;
+      const action: 'grow' | 'replace' = actionRaw === 'grow' ? 'grow' : 'replace';
+      const normalized = normalizeTeachingFigureForProbe({
+        kind: 'visual-canvas',
+        spec: { ...specRaw, mode: action },
+      });
+      if (normalized.figure) {
+        const spec = (normalized.figure.spec ?? {}) as Record<string, unknown>;
+        return {
+          outcome: 'figure',
+          action,
+          figure: normalized.figure,
+          summary: String(spec.visualSummary ?? spec.title ?? '白板已更新'),
+          reason: 'ok',
+        };
+      }
+      lastReason = normalized.reason || 'visual-canvas-rejected';
+    } catch (error) {
+      lastReason = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return { outcome: 'failed', reason: lastReason };
 }
