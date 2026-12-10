@@ -75,9 +75,6 @@ const TIER_SELECTORS = [
   '.mk-filter__input', '.mk-empty strong', '.mshell__item', '.mshell__brand',
 ];
 
-/** 行内文本含这些词就不点（避免触发写操作） */
-const MUTATING = /重算|重建|重置|删除|清空|应用|执行|导出|生成|发送|保存|提交|注销|下线|上线|发布/;
-
 const args = process.argv.slice(2);
 /** 详情页矩阵：先从列表页点进 ?view=… 深链，再按档位跑；不传则保持原全量列表巡检 */
 const DETAIL = (() => {
@@ -350,8 +347,14 @@ async function discoverDetail(page, listUrl, name) {
     await gotoReady(page, listUrl, 1440);
     const row = page.locator('table.mk-table tbody tr').first();
     if ((await row.count()) > 0) {
-      const rowText = (await row.innerText()).slice(0, 60);
-      if (!MUTATING.test(rowText) && (await clickIfFound(row))) return { name, url: page.url().replace(BASE, '') };
+      // 先用行内显式「详情」入口（内容里的「提交」「导出」等词不是动作信号，
+      // 曾把标题含「提交」的教学会话整行误判为写操作而漏掉详情页）。
+      const rowDetail = row.locator('button', { hasText: '详情' }).first();
+      if ((await rowDetail.count()) > 0 && (await clickIfFound(rowDetail))) {
+        return { name, url: page.url().replace(BASE, '') };
+      }
+      // 行点击仍是导航（mk-table--click），不按单元格文案拦截
+      if (await clickIfFound(row)) return { name, url: page.url().replace(BASE, '') };
     }
     for (const sel of ['.vl-cell--click', '.mk-icon-btn[title="详情"]', '.mk-icon-btn[title="控制台"]']) {
       if (await clickIfFound(page.locator(sel).first())) return { name, url: page.url().replace(BASE, '') };

@@ -4503,7 +4503,7 @@ async function copyRawJson() {
 .cp-bbstate--ok { border-left-color: var(--mk-green, #2f9e63); }
 .cp-bbstate--warn { border-left-color: var(--mk-amber, #b87612); }
 .cp-bbstate--bad { border-left-color: var(--mk-red, #cf3b3b); }
-.cp-bbstate__body { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.cp-bbstate__body { display: grid; gap: var(--wf-space-2); padding: 14px 16px 16px; }
 .cp-bbstate__alert {
   display: flex;
   align-items: flex-start;
@@ -4517,7 +4517,7 @@ async function copyRawJson() {
   color: var(--mk-ink);
 }
 .cp-bbstate__alert-text { min-width: 0; overflow-wrap: anywhere; }
-.cp-bbstate__row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; font-size: var(--mk-fs-micro); line-height: 1.6; }
+.cp-bbstate__row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--wf-space-2); font-size: var(--mk-fs-micro); line-height: 1.6; }
 .cp-bbstate__label { color: var(--mk-faint); }
 .cp-bbstate__value { color: var(--mk-ink); }
 .cp-bbstate__stalled { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-amber, #b87612); }
@@ -4677,7 +4677,7 @@ async function copyRawJson() {
   font-family: var(--mk-mono); font-variant-numeric: tabular-nums;
   color: var(--mk-faint);
 }
-.cp-goal-mats__body { display: grid; gap: 10px; margin-top: 10px; }
+.cp-goal-mats__body { display: grid; gap: var(--wf-space-2); margin-top: 10px; }
 
 /* 会话级卡片已归位各阶段页（2026-10-12 四页拆分），原 .cp-detail-grid 双栏栅格退役 */
 .cp-turns td { vertical-align: top; }
@@ -4687,7 +4687,7 @@ async function copyRawJson() {
 .cp-turns-empty { padding: 14px 16px; }
 
 /* ===== 学习者资料（上传 / 联网采集）：一行一资料，理解摘要为主体 ===== */
-.cp-mat { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
+.cp-mat { display: grid; gap: var(--wf-space-1); padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
 .cp-mat:first-child { padding-top: 0; }
 .cp-mat:last-child { padding-bottom: 0; border-bottom: 0; }
 .cp-mat__head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
@@ -4721,7 +4721,7 @@ async function copyRawJson() {
   border-radius: 0;
   animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
 }
-.cp-matview__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.cp-matview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-matview__head .mk-modal__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-matview__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-matview__text {
@@ -5384,8 +5384,8 @@ async function copyRawJson() {
      最小尺寸为 0）整行被压到 2px——「查看总结」后只见对话不见总结（2026-10-12 真机实测：
      默认 2px ↔ max-content 679px；判例同编排图 578aaff1 一族） */
   grid-auto-rows: max-content;
-  /* 本轮样本只有 1 条消息，轮次间距无法目检；保留 10px，等有多轮会话再按 8/12 收敛 */
-  gap: 10px;
+  /* 对话轮次是分开的块，按 8px 基线取 12px（2026-12-10 6/10 收敛） */
+  gap: var(--wf-space-3);
   align-content: start;
 }
 @media (max-width: 900px) {
@@ -5412,7 +5412,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: var(--wf-space-1) var(--wf-space-2);
   padding: 0 0 10px;
   border-bottom: 1px solid var(--mk-line);
   margin-bottom: 10px;
@@ -5490,7 +5490,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 0 0 8px;
   background: transparent;
@@ -5554,7 +5554,7 @@ async function copyRawJson() {
 }
 .cp-lesson-wrapup__section {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
 }
 @media (max-width: 1180px) {
   .cp-lesson-wrapup__grid { grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); }
@@ -5590,7 +5590,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__kp {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
   padding: 9px 0;
 }
@@ -5598,7 +5598,7 @@ async function copyRawJson() {
 /* 带「证据未核实」的行比常规行多一枚 79px 徽标：宽屏（右栏 ≥446px）仍单行；
    1536 等窄桌面若继续挤一行会把概念名压成 4 行，改概念名独占首行、徽标与读数排第二行。 */
 @media (max-width: 1700px) {
-  .cp-lesson-wrapup__kp.is-unverified { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp.is-unverified { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .cp-lesson-wrapup__kp.is-unverified > .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
 }
 .cp-lesson-wrapup__kp-name {
@@ -5901,7 +5901,7 @@ async function copyRawJson() {
 
 .cp-wrapup-cards {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-3);
   padding: 16px 20px;
 }
 .cp-wrapup-card {
@@ -5933,7 +5933,7 @@ async function copyRawJson() {
 
 .cp-wrapup-sections {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-3);
   padding: 0 20px 16px;
 }
 .cp-wrapup-section {
@@ -5963,7 +5963,7 @@ async function copyRawJson() {
    15,000+ 字符的整包 JSON 在旧 900px / 33 行窗口里只能看几行。 */
 .cp-rawview.mk-modal__panel { width: min(1120px, 96vw); max-width: none; }
 .cp-rawview .mk-modal__body { min-height: 0; display: flex; }
-.cp-rawview__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.cp-rawview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-rawview__meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .cp-rawview__pre {
   margin: 0; padding: 12px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg); color: var(--mk-code-fg);
@@ -5994,9 +5994,9 @@ async function copyRawJson() {
 .cp-trace-panel > summary::before { content: '▸'; font-size: var(--mk-fs-micro); color: var(--mk-faint); margin-right: 4px; }
 .cp-trace-panel[open] > summary::before { content: '▾'; }
 .cp-trace-panel > summary code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 6px; }
+.cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--wf-space-2); }
 .cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: var(--wf-space-1); }
-.cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); }
+.cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); }
 .cp-trace-list__seq { font-variant-numeric: tabular-nums; color: var(--mk-faint); font-weight: 700; }
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .cp-trace-list__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -6280,7 +6280,7 @@ html[data-theme='dark'] {
 /* 本课总结正文左对齐：原 margin-inline:auto 在宽屏把正文整体右推（顶栏徽标贴左、正文缩进 180px） */
 .cp-lesson-wrapup__grid { margin-inline: 0; }
 /* 控制态键值左对齐紧凑排布：flex:1 曾把 5 个短词甩开上千像素 */
-.cp-state__control { gap: 10px 28px; }
+.cp-state__control { gap: var(--wf-space-2) 28px; }
 .cp-state__kv { flex: 0 0 auto; min-width: 0; }
 
 @media (max-width: 900px) {
@@ -6296,7 +6296,7 @@ html[data-theme='dark'] {
 
 @media (max-width: 640px) {
   /* 手机上单行横排会把概念名压成 3 行：概念名独占首行，状态/条/百分比右排第二行 */
-  .cp-lesson-wrapup__kp { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
   .cp-lesson-wrapup__kp-status { margin-left: auto; }
   .cp-lesson-wrapup__kp-bar { flex: 0 0 96px; width: 96px; }

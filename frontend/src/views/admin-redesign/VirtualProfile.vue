@@ -3728,7 +3728,7 @@ async function quietReload(id: string) {
 .vp-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 8px 14px;
   background: var(--mk-surface);
@@ -3741,7 +3741,7 @@ async function quietReload(id: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 0 16px 10px;
 }
 /* 筛选 0 行：一行内联提示 + 复位链接 */
@@ -3749,7 +3749,7 @@ async function quietReload(id: string) {
 /* ===== 故事池：列表（选中 → 运行目标；展开 → 详情区） ===== */
 .vp-stories { display: grid; gap: 0; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
-.vp-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vp-filters { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .vp-filter-count { font-weight: 800; margin-left: 2px; opacity: 0.75; }
 
 .vp-story {
@@ -3893,7 +3893,7 @@ async function quietReload(id: string) {
 .vp-story__ops {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-shrink: 0;
 }
 .vp-story__ops .mk-link { font-size: var(--mk-fs-micro); }
@@ -3914,7 +3914,7 @@ async function quietReload(id: string) {
   display: grid;
   grid-template-columns: 52px minmax(96px, 0.9fr) auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   transition: background 0.12s ease;
 }
@@ -4085,7 +4085,7 @@ async function quietReload(id: string) {
   .vp-profile { --kv-label: 128px; padding: 18px 21px; }
   .vp-budget { gap: 19px 24px; padding: 22px 24px; }
   .mk-card__foot { padding: 14px 24px; }
-  .vp-stories { gap: 10px; padding: 16px; }
+  .vp-stories { gap: var(--wf-space-3); padding: 16px; }
   .vp-story__row { padding: 12px 20px; }
   .vp-run-row { padding: 13px 16px; }
 }
@@ -4118,7 +4118,7 @@ async function quietReload(id: string) {
 .vp-memory__group-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin-bottom: 10px;
 }
 .vp-memory__group-title {
@@ -4136,7 +4136,7 @@ async function quietReload(id: string) {
 .vp-memory__curve-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   min-width: 0;
 }
@@ -4179,7 +4179,7 @@ async function quietReload(id: string) {
 .vp-memory__completed-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
