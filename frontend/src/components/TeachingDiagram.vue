@@ -226,7 +226,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   padding: 8px 10px;
   background: var(--mk-surface-2);
   border-radius: var(--mk-radius-md);
-  font-size: 12px;
+  font-size: var(--mk-fs-micro);
   line-height: 1.5;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -234,7 +234,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 }
 .teaching-diagram figcaption {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--mk-fs-micro);
   color: var(--text-secondary);
   text-align: center;
 }
@@ -299,7 +299,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
   border-radius: var(--mk-radius-pill);
   background: rgba(15, 23, 42, 0.6);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   cursor: pointer;
 }
 </style>

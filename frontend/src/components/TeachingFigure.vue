@@ -591,7 +591,8 @@ const ariaLabel = computed(() => {
   border-radius: var(--mk-radius-pill);
   background: rgba(15, 23, 42, 0.6);
   color: #fff;
-  font-size: 13px;
+  /* 放大层按钮是 UI 文本（不在 SVG 坐标内），随用户侧字级倍率放大 */
+  font-size: calc(13px * var(--mk-fs-scale));
   cursor: pointer;
 }
 </style>

@@ -123,7 +123,9 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
   .mk-stat__value,
   .mk-stat-strip--grid .mk-stat__value { font-size: 20px; }
 }
-@media (min-width: 2800px) {
+/* 4K 轴按 main.css 的 3400 档对齐（2800 档的 --mk-fs-emphasis 仍是 17.5px，
+   若在 2800 套用会让读数从 2000 档的 20px 反而缩小）。 */
+@media (min-width: 3400px) {
   .mk-stat__label { font-size: var(--mk-fs-micro); }
   .mk-stat__value,
   .mk-stat-strip--grid .mk-stat__value { font-size: var(--mk-fs-emphasis); }

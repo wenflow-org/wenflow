@@ -145,5 +145,7 @@ npm --prefix frontend run typecheck # vue-tsc
 
 ## 6. 已知局限
 
+- 教学图（`TeachingFigure`）内 SVG 标注字号（12.5–15px）按图形坐标固定，不随断点缩放；只有放大层按钮走用户侧 `--mk-fs-scale`。CSS 字号放大只改变字宽高、不改变图元坐标，套用文本档会让标注与刻线/括号错位。
+- 卡片内读数（`.mk-stat__value`，18px）是页内读数档，不属于三级文本角色；其 2000px / 3400px / 3600px 覆写由 `MkStatStrip` 自己维护。套用 `--mk-fs-emphasis` 前必须确认该断点档的 emphasis 不小于上一档字面量（2800px 档仍是 17.5px，套用会缩小）；若要扩大阶梯，应补独立读数档 token。
 - 暗色主题下主按钮白字（`#fff` on `#5b8def`，3.23:1）与次要文字（3.95:1）低于 WCAG AA 4.5:1，待上游 `WenFlow-Design-System` 补充暗色色阶后统一更新。
 - 实心语义按钮当前在 `tokens.css` 中使用 `#15803d`（绿）与 `#d97706`（琥珀）满足 4.5:1 白字对比度，待上游体系包补充 `--wf-color-*-fill` 令牌后替换。

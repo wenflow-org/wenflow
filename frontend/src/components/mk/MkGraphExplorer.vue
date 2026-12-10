@@ -753,10 +753,10 @@ function onPractice() {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--mk-admin-fs-body);
   line-height: 1.6;
 }
-.mk-ge__pathonly-label { flex: 0 0 auto; color: var(--faint); font-size: 12px; }
+.mk-ge__pathonly-label { flex: 0 0 auto; color: var(--faint); font-size: var(--mk-admin-fs-aux); }
 .mk-ge__pathonly strong {
   min-width: 0;
   overflow: hidden;
@@ -898,7 +898,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
-  font-size: 13px;
+  font-size: var(--mk-admin-fs-body);
   font-weight: 700;
   cursor: pointer;
   box-shadow: none;
@@ -1009,7 +1009,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
-  font-size: 13px; line-height: 1;
+  font-size: var(--mk-admin-fs-body); line-height: 1;
 }
 .mk-ge__side-toggle:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-ge__side {

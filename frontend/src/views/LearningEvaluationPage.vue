@@ -2699,7 +2699,7 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-card__head h2 {
   margin: 0 0 12px;
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   color: var(--ink);
 }
 .evaluation-mistakes-list {
@@ -2715,18 +2715,18 @@ onUnmounted(() => {
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
 }
-.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: 12.5px; color: var(--red, #dc2626); }
+.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
+.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--red, #dc2626); }
 /* 推断来源标注（2026-12-08 外部走查 P0-2）：比正文弱一档、不与作答同色，
    让读者一眼分清「这是学员的原话」与「这是从对话里推的」。 */
-.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: 11.5px; }
+.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: calc(11.5px * var(--mk-fs-scale)); }
 .evaluation-mistakes-item__jump {
   border: none;
   background: transparent;
   padding: 0;
   color: var(--blue-deep);
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
 }
@@ -2737,7 +2737,7 @@ onUnmounted(() => {
 }
 .evaluation-review-plan__title {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
 }
@@ -2752,11 +2752,11 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   gap: var(--wf-space-3);
-  font-size: 13px;
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--ink);
 }
 .evaluation-review-plan__date {
   color: var(--blue-deep);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
 }
 </style>

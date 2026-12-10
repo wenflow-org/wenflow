@@ -160,7 +160,7 @@ onMounted(() => { void resolve() })
 .pdx { align-content: start; }
 /* 空态里的第二出口：主按钮已是「返回列表」，这条是并列的文字出口 */
 .pdx-alt { margin-top: 2px; }
-.pdx-orphan__note { padding: 12px 16px 0; color: var(--mk-muted); font-size: 12.5px; }
+.pdx-orphan__note { padding: 12px 16px 0; color: var(--mk-muted); font-size: var(--mk-admin-fs-aux); }
 .pdx-orphan__acts { display: flex; align-items: center; gap: var(--wf-space-3); padding: 12px 16px 16px; }
 /* 路径 ID 次级信息区（2026-11-01 外部评审 P2）：等宽 + 弱色，避免与业务字段抢视线 */
 .pdx-id { font-family: var(--mk-mono); color: var(--mk-muted); }

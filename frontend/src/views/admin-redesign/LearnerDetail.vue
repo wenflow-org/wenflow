@@ -5548,7 +5548,7 @@ const snapshotHint = computed(() => {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
   margin-left: auto;
 }
-.ld-scope__label { font-size: 12px; color: var(--mk-faint); }
+.ld-scope__label { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); }
 /* 路径名 +「（学习中）· 当前」经常超过 340px；原生 select 不会自动省略，
    340 封顶会把末字和箭头一起切掉（Windows 显示缩放不改变 CSS 布局，不是成因）。
    与页签同排后收紧到 360，给 8 个页签留出不下折的宽度；窄屏回落整行。

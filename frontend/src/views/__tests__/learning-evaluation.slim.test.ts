@@ -176,7 +176,8 @@ describe('按钮层级：吸底条有主操作，PC 卡尾不重复离开', () =
   it('吸底条两键 40 高 / 8px 圆角 / 10px 间距', () => {
     const btn = ruleOf(page, '.evaluation-ctabar__btn');
     expect(has(btn, /min-height:\s*40px/)).toBe(true);
-    expect(has(btn, /border-radius:\s*8px/)).toBe(true);
+    // 控件档圆角：字面量 8px 已收敛到 --mk-radius-md（同为 8px），断言锁档位语义
+    expect(has(btn, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     expect(ruleWith(page, '.evaluation-ctabar', 'position: fixed'), '吸底条间距没收到 10px').toMatch(/gap:\s*10px/);
   });
 
@@ -203,7 +204,7 @@ describe('「你的感受」压缩：PC 三列一行，移动端 38px 方角提�
   it('移动端提交键 38px / 8px（不再是全圆大胶囊）', () => {
     const css = strip(feedback);
     const mobile = css.slice(css.indexOf('@media (max-width: 640px)'));
-    expect(mobile).toMatch(/\.session-feedback__actions \.feedback-btn\s*\{[\s\S]*?height:\s*38px;[\s\S]*?border-radius:\s*8px;/);
+    expect(mobile).toMatch(/\.session-feedback__actions \.feedback-btn\s*\{[\s\S]*?height:\s*38px;[\s\S]*?border-radius:\s*(?:8px|var\(--mk-radius-md\));/);
   });
 });
 
