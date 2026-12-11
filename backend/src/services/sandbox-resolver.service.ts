@@ -275,6 +275,7 @@ export const PATH_STAGE_SANDBOX_KEYS = [
   'subtasks',
   'cognitiveCore',
   'prerequisiteTree',
+  'existingKcs',
   'materials',
   'repairHints',
   'supplementRequest',

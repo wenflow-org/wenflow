@@ -710,6 +710,9 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
      「会重叠」的那几个，用户就会看到 10 个方块只有 6 个名字（2026-11-29 实拍）。
      松散回退（looseFallback）例外：这些节点没有前置边、铺得再开也会相交，
      强制全显只会叠成一团字；交给 hideOverlap 收掉相交的标签，悬停/放大可看全名。 */
+  /* 小图常显标签；窄屏仍交给 hideOverlap 收重叠——2026-12-11 移动走查实测
+     4 个节点的长中文标签在 341×360 画布上全显会叠成一团，反而读不出名字。
+     节点少时宁可收掉部分标签，点节点/看详情补全。 */
   const keepAllLabels = nodes.length <= 20 && !narrow && !looseFallback
   // 力导向总跨度 ≈ 边长·√n；斥力/边长的原值按 ~40 节点校准，故以 40 为基准反比收缩
   const shrink = Math.sqrt(40 / Math.max(1, nodes.length))

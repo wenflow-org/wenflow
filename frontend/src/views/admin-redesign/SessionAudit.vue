@@ -8,15 +8,18 @@
     <MkPageHead title="会话评审报告">
       <!-- 画像运行行带来的深链（?fromProfile=<id>）补返回入口：本页是一级场景，
            画像页跳来后 subPage 已被场景切换清掉，壳层面包屑回不去——没有这个按钮
-           「画像 → 评审报告」只能靠浏览器后退（2026-11-22 审计 P2） -->
-      <template v-if="fromProfileId" #actions>
-        <button type="button" class="mk-btn mk-btn--sm" @click="goBackToProfile">返回画像</button>
+           「画像 → 评审报告」只能靠浏览器后退（2026-11-22 审计 P2）。
+           2026-12-11：报告打开后补「返回最近会话」；点列表进入的会话会写进 URL，
+           浏览器后退也能回到列表，而不是跳出本页。 -->
+      <template #actions>
+        <button v-if="hasReport" type="button" class="mk-btn mk-btn--sm" @click="backToRecent">返回最近会话</button>
+        <button v-if="fromProfileId" type="button" class="mk-btn mk-btn--sm" @click="goBackToProfile">返回画像</button>
       </template>
     </MkPageHead>
 
-    <!-- 查询卡：会话 ID 输入 + 生成按钮。深链 ?session= 自动预填并生成（画像页运行记录
-         「评审报告」入口落点）。同一会话重复生成由后端按报告指纹复用（不重复调用模型），
-         页面只如实展示「复用已有报告」。 -->
+    <!-- 查询卡：会话 ID 输入 + 生成按钮。深链 ?session= 预填并先给生成确认（画像页运行记录
+         「评审报告」入口落点）——评审是 1–4 分钟的模型调用，不能点进来就静默开跑。
+         同一会话重复生成由后端按报告指纹复用（不重复调用模型）。 -->
     <div class="mk-card sa-query">
       <div class="sa-query__row">
         <input
@@ -25,6 +28,7 @@
           placeholder="粘贴虚拟学习者会话 ID"
           aria-label="会话 ID"
           :disabled="generating"
+          @input="pendingAudit = null"
           @keydown.enter="generate"
         />
         <button
@@ -36,6 +40,21 @@
         >{{ generating ? '生成中…' : (hasReport ? '重新生成' : '生成评审报告') }}</button>
       </div>
       <span v-if="reportedSessionId" class="sa-query__sid mono" :title="reportedSessionId">会话 {{ shortId(reportedSessionId) }}</span>
+    </div>
+
+    <!-- 生成确认（2026-12-11 用户走查「点进去就生成，没有提示」）：
+         从最近会话或画像深链进来只预填，先说明耗时与复用规则，等用户按「开始生成」。 -->
+    <div v-if="pendingAudit && !generating && !checkingExisting" class="mk-card sa-confirm" role="status">
+      <div class="sa-confirm__body">
+        <strong>准备生成评审报告</strong>
+        <p>
+          会话 {{ shortId(pendingAudit.id) }}<template v-if="pendingAudit.profileName"> · {{ pendingAudit.profileName }}</template>。裁判终局评审与角色保真审计通常需要 1–4 分钟；同一会话已有报告时会直接复用，不重复调用模型。
+        </p>
+      </div>
+      <div class="sa-confirm__actions">
+        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="confirmPendingAudit">开始生成</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="dismissPendingAudit">取消</button>
+      </div>
     </div>
 
     <!-- 失败条（R2：有输入保留输入，重试就地发起，不清空；已有报告时与报告并存，不藏内容） -->
@@ -54,10 +73,10 @@
          首屏看不到任何结果反馈。这一页不需要「垫满一屏」，内容跟着表单走。 -->
     <!-- 空态改成「最近可评审的会话」入口（2026-12-10）：此前只有粘贴框，没有会话 ID 的人
          打开这页无从下手。列表 = 已终止的黑盒运行（裁判硬性要求），带报告去重标记。 -->
-    <div v-else-if="!hasReport && !generating" class="mk-card sa-recent">
+    <div v-else-if="!hasReport && !generating && !pendingAudit" class="mk-card sa-recent">
       <div class="mk-card__head">
         <h3 class="mk-card__title">最近可评审的会话</h3>
-        <span class="mk-card__meta">已结束的虚拟学习者黑盒运行 · 点一条直接生成/打开报告</span>
+        <span class="mk-card__meta">已结束的虚拟学习者黑盒运行 · 点一条确认后生成/打开报告</span>
         <button type="button" class="mk-link sa-recent__refresh" :disabled="recentLoading" @click="loadRecent">
           {{ recentLoading ? '加载中…' : '刷新' }}
         </button>
@@ -109,10 +128,15 @@
             @change="toggleSelect(s.id)"
           />
           <span v-else class="sa-recent__check-gap" aria-hidden="true"></span>
-          <button type="button" class="sa-recent__row" :title="`${s.id} · 打开评审报告`" :disabled="batchRunning" @click="openRecent(s)">
-            <span class="sa-recent__name">{{ s.profileName }}</span>
-            <span class="sa-recent__sid mono">{{ shortId(s.id) }}</span>
-            <span class="sa-recent__time">{{ timeAgo(s.completedAt || s.createdAt) }}</span>
+          <button type="button" class="sa-recent__row" :title="`${s.id} · 生成或打开评审报告`" :disabled="batchRunning" @click="openRecent(s)">
+            <span class="sa-recent__identity">
+              <span class="sa-recent__name">{{ s.profileName }}</span>
+              <span class="sa-recent__meta">
+                <span class="sa-recent__sid mono">{{ shortId(s.id) }}</span>
+                <span class="sa-recent__dot" aria-hidden="true">·</span>
+                <span class="sa-recent__time">{{ timeAgo(s.completedAt || s.createdAt) }}</span>
+              </span>
+            </span>
             <span class="mk-badge mk-badge--sm" :class="badgeTone(s)">{{ badgeText(s) }}</span>
           </button>
         </li>
@@ -125,8 +149,11 @@
       </div>
     </div>
 
-    <!-- 双报告：platform=裁判终局评审，actor=角色保真审计。两份报告同一渲染模型，逐卡输出 -->
-    <template v-else>
+    <!-- 双报告：platform=裁判终局评审，actor=角色保真审计。两份报告同一渲染模型，逐卡输出。
+         2026-12-11 重设计：报告列限宽 1120px，宽屏不再把 8 个维度拉成一整行；
+         维度读数改成 4 列，发现/建议/证据改成互相留白的卡片。 -->
+    <template v-else-if="hasReport">
+      <div class="sa-report-stack">
       <section v-for="view in reportViews" :key="view.key" class="mk-card sa-report">
         <div class="mk-card__head">
           <h3 class="mk-card__title">{{ view.title }}</h3>
@@ -231,6 +258,7 @@
           </div>
         </details>
       </section>
+      </div>
     </template>
   </div>
 </template>
@@ -310,6 +338,98 @@ interface AuditSession {
 }
 const recent = ref<AuditSession[]>([])
 const recentLoading = ref(false)
+/** 待确认的评审对象（2026-12-11）：从列表/深链进来只预填，不静默发起分钟级模型调用 */
+interface PendingAudit {
+  id: string
+  profileName?: string
+}
+const pendingAudit = ref<PendingAudit | null>(null)
+/** 正在查已落库报告：查到就直接进报告，查不到才挂确认卡（避免确认卡闪一下又消失） */
+const checkingExisting = ref(false)
+
+/**
+ * 已有报告直接打开（2026-12-11 用户走查）：列表徽章/深链只带存在性，报告正文要读一次。
+ * 读到就填报告并跳过确认；读不到或接口失败返回 false，由调用方决定是否挂确认卡。
+ * 输入在请求期间被改掉时不覆盖当前视图。
+ */
+async function loadStoredReports(sid: string): Promise<boolean> {
+  checkingExisting.value = true
+  try {
+    const res = await adminSessionAuditsApi.getStoredReports(sid)
+    const body = (res.data?.data ?? res.data ?? {}) as { platform?: ReportRecord | null; actor?: ReportRecord | null }
+    if (!body.platform && !body.actor) return false
+    if (sessionIdTrimmed.value !== sid) return false
+    platform.value = body.platform || null
+    actor.value = body.actor || null
+    reportedSessionId.value = sid
+    pendingAudit.value = null
+    return true
+  } catch {
+    return false
+  } finally {
+    checkingExisting.value = false
+  }
+}
+
+/** 把选中会话写进 URL（push）：浏览器后退才有「报告 → 列表」这一层，而不是直接跳出本页。 */
+function pushSessionQuery(id: string): void {
+  const current = typeof route.query.session === 'string' ? route.query.session.trim() : ''
+  if (current === id) return
+  void router.push({ query: { ...route.query, session: id } })
+}
+/** 回到列表形 URL：用 replace，避免「列表 → 报告 → 列表」多压一层历史。 */
+function removeSessionQuery(): void {
+  if (typeof route.query.session !== 'string') return
+  const query = { ...route.query }
+  delete query.session
+  void router.replace({ query })
+}
+/** 清空当前报告/确认，回到最近会话列表（URL 由调用方决定 push/replace） */
+function resetAuditView(): void {
+  platform.value = null
+  actor.value = null
+  reportedSessionId.value = ''
+  pendingAudit.value = null
+  error.value = ''
+  sessionInput.value = ''
+  void loadRecent()
+}
+function backToRecent(): void {
+  resetAuditView()
+  removeSessionQuery()
+}
+
+function requestAudit(
+  target: { id: string; profileName?: string },
+  options: { checkStored?: boolean; syncUrl?: boolean } = {}
+): void {
+  const id = String(target.id || '').trim()
+  if (!id) return
+  // 换了一条会话：先把上一条的报告撤掉，避免确认卡下面还挂着旧报告
+  if (reportedSessionId.value && reportedSessionId.value !== id) {
+    platform.value = null
+    actor.value = null
+    reportedSessionId.value = ''
+  }
+  sessionInput.value = id
+  pendingAudit.value = {
+    id,
+    profileName: target.profileName
+  }
+  if (options.syncUrl) pushSessionQuery(id)
+  // 深链不知道报告存在性：先查一次，有报告就直接进报告
+  if (options.checkStored !== false) void loadStoredReports(id)
+}
+function confirmPendingAudit(): void {
+  const pending = pendingAudit.value
+  if (!pending) return
+  pendingAudit.value = null
+  sessionInput.value = pending.id
+  void generate()
+}
+function dismissPendingAudit(): void {
+  pendingAudit.value = null
+}
 /* ===== 批量生成（只对「未生成」条目；串行 + 先确认） ===== */
 const selected = ref<Set<string>>(new Set())
 const confirmBatch = ref(false)
@@ -410,6 +530,7 @@ async function runBatch(): Promise<void> {
   const ids = [...selected.value]
   if (!ids.length || batchRunning.value) return
   confirmBatch.value = false
+  pendingAudit.value = null
   batchRunning.value = true
   stopRequested.value = false
   batchIds.value = ids
@@ -461,10 +582,27 @@ async function loadRecent(): Promise<void> {
     recentLoading.value = false
   }
 }
-/** 点列表行：预填 + 生成。已有报告时后端按指纹复用，不会重复调用模型。 */
+/**
+ * 点列表行（2026-12-11 用户走查）：
+ * - 已有报告 → 直接读报告进入，不再让用户确认“打开一份已经存在的报告”；
+ * - 未生成 → 只预填 + 出确认卡，用户按「开始生成」才发起分钟级模型调用。
+ */
 function openRecent(s: AuditSession): void {
-  sessionInput.value = s.id
-  void generate()
+  const hasReport = s.hasReferee && s.hasActor
+  if (hasReport) {
+    sessionInput.value = s.id
+    pendingAudit.value = null
+    pushSessionQuery(s.id)
+    void loadStoredReports(s.id).then((loaded) => {
+      if (loaded || sessionIdTrimmed.value !== s.id) return
+      /* 只读接口暂不可用（旧后端未重启 / 报告读取失败）：列表已明确标了双报告，
+         直接走幂等 POST 打开——已有报告后端按 fingerprint 复用，不会再跑模型；
+         不让用户对“打开一份已存在的报告”再做一次生成确认。 */
+      void generate()
+    })
+    return
+  }
+  requestAudit({ id: s.id, profileName: s.profileName }, { checkStored: false, syncUrl: true })
 }
 
 const sessionInput = ref('')
@@ -666,6 +804,7 @@ const reportViews = computed<ReportView[]>(() => [
 async function generate(): Promise<void> {
   const sid = sessionIdTrimmed.value
   if (!sid || generating.value) return
+  pendingAudit.value = null
   generating.value = true
   error.value = ''
   try {
@@ -674,6 +813,8 @@ async function generate(): Promise<void> {
     platform.value = body.platform || null
     actor.value = body.actor || null
     reportedSessionId.value = sid
+    // 手动输入/确认生成的会话也写进 URL：刷新可恢复，浏览器后退回到列表
+    pushSessionQuery(sid)
   } catch (e) {
     // 保留旧报告：重生成失败不清空已读内容（错误条就地给重试）
     error.value = `生成评审报告失败：${errMsg(e)}`
@@ -682,7 +823,7 @@ async function generate(): Promise<void> {
   }
 }
 
-/* 深链 ?session= 预填并自动生成；会话变化（画像页换运行点进来）跟着重查 */
+/* 深链 ?session= 预填并出确认卡；会话变化（画像页换运行点进来）跟着换确认对象 */
 onMounted(() => {
   storedBatch.value = readStoredBatch()
   if (storedBatch.value) {
@@ -695,8 +836,7 @@ onMounted(() => {
   void loadRecent()
   const sid = typeof route.query.session === 'string' ? route.query.session.trim() : ''
   if (!sid) return
-  sessionInput.value = sid
-  void generate()
+  requestAudit({ id: sid })
 })
 /** 回到前台时刷新列表：离开期间后端可能已把上一条跑完（报告落库），徽章要跟上 */
 function onPageVisible(): void {
@@ -708,18 +848,56 @@ onBeforeUnmount(() => {
 })
 watch(() => route.query.session, (val) => {
   const sid = typeof val === 'string' ? val.trim() : ''
-  if (!sid || sid === reportedSessionId.value) return
-  sessionInput.value = sid
-  void generate()
+  if (!sid) {
+    /* 浏览器后退回到列表形 URL：内容也得退回列表，否则 URL 已无 session、屏幕还挂着报告 */
+    if (pendingAudit.value || reportedSessionId.value) resetAuditView()
+    return
+  }
+  // 当前报告/确认已经是这条会话（自身写 URL 的回声）→ 不重复请求
+  if (sid === reportedSessionId.value || sid === pendingAudit.value?.id) return
+  // 正在查同一条会话的已落库报告（列表点击后自己 push 的 URL），等这次查询给结果
+  if (checkingExisting.value && sessionIdTrimmed.value === sid) return
+  requestAudit({ id: sid })
 })
 </script>
 
 <style scoped>
+/* 页面内容限宽（2026-12-11 重设计）：1900px 宽屏下报告、表单、列表都不再通栏拉伸；
+   报告正文行宽与卡片列数固定在可读区间，宽屏余量留白而不是把 8 个维度摊成一整行。 */
+.sa-query,
+.sa-confirm,
+.sa-pending,
+.sa-recent,
+.sa-report-stack,
+.sa > .mk-alert {
+  width: 100%;
+  max-width: 1120px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
 /* ===== 查询卡：输入 + 动作收进卡片内衬，不再贴边 ===== */
 .sa-query { padding: 12px 16px 10px; }
 .sa-query__row { display: flex; gap: var(--wf-space-2); align-items: center; }
 .sa-query__input { flex: 1; min-width: 0; }
 .sa-query__sid { display: block; margin-top: 6px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+
+/* 生成确认：蓝边提示条 + 明确的两颗动作，不让分钟级模型调用由“点一行”隐式发起 */
+.sa-confirm {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 16px;
+  border-color: color-mix(in srgb, var(--mk-blue) 28%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-blue) 4%, transparent);
+  box-shadow: inset 3px 0 0 var(--mk-blue);
+}
+.sa-confirm__body { display: grid; gap: 4px; min-width: 0; }
+.sa-confirm__body strong { font-size: var(--mk-fs-body); color: var(--mk-ink); }
+.sa-confirm__body p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
+.sa-confirm__actions { display: flex; flex-shrink: 0; gap: var(--wf-space-2); }
+@media (max-width: 640px) {
+  .sa-confirm { align-items: stretch; flex-direction: column; gap: 10px; }
+  .sa-confirm__actions { justify-content: flex-end; }
+}
 
 .sa-pending { padding: 32px 16px; }
 
@@ -757,16 +935,18 @@ watch(() => route.query.session, (val) => {
 .sa-recent__list { list-style: none; margin: 0; padding: 4px 8px 8px; display: grid; gap: var(--wf-space-1); }
 .sa-recent__item { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: var(--wf-space-2); padding-left: 8px; }
 .sa-recent__check { margin: 0; }
-/* 2026-12-10 用户报「对齐」：每行自己是一张 grid，`auto` 轨道按本行内容算宽，
-   于是 sid / 时间的左缘每行差几像素（实测 583 / 596 / 603），徽章又因文案长短不同而错位。
-   后三列改成固定轨道：同一份宽度在每行都成立，三列边缘才对得齐。 */
+/* 2026-12-11 用户走查：单行四列把 sid/时间推到屏幕最右侧，1900px 下名称与元数据隔着
+   一整屏空白，像两段不相干的内容。改成「名称 + 次行元数据」两行组，徽章留在行尾——
+   阅读顺序先是谁，再看哪次运行，最后看报告状态。 */
 .sa-recent__row {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 134px 60px 68px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--wf-space-3);
   padding: 8px 10px;
+  /* button 默认 13.333px（UA 字号）会掉出 v4 文本三档；显式继承 body 档 */
+  font-size: var(--mk-fs-body);
   border: 0;
   border-radius: var(--mk-radius-sm);
   background: transparent;
@@ -775,17 +955,20 @@ watch(() => route.query.session, (val) => {
   cursor: pointer;
 }
 .sa-recent__row:hover { background: color-mix(in srgb, var(--mk-blue) 6%, transparent); }
+.sa-recent__identity { display: grid; gap: 1px; min-width: 0; }
 .sa-recent__name { font-weight: 600; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sa-recent__sid { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-recent__meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sa-recent__sid {
+  font-size: var(--mk-fs-micro); color: var(--mk-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sa-recent__dot { color: var(--mk-faint); }
 .sa-recent__time {
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   white-space: nowrap;
-  text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* 徽章也吃同一份 68px 轨道：两种文案（未生成 / 已有报告）左右缘都对齐，
-   不再出现「时间右端齐、徽章左端差 12px」的半对齐。文案更长时 min-width 不裁剪。 */
 .sa-recent__row .mk-badge { justify-self: end; min-width: 68px; justify-content: center; }
 .sa-recent__empty { padding: 18px 16px 22px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .sa-recent__empty p { margin: 0; }
@@ -795,23 +978,25 @@ watch(() => route.query.session, (val) => {
    2026-12-10：此前无截断，窄窗口下把整张卡撑出横向滚动。 */
 .sa-report__meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.sa-report-stack { display: grid; gap: 16px; }
+.sa-report { overflow: hidden; }
+
 /* ===== 结论区：裁决 + 总分 + 维度读数 =====
-   2026-12-10 重排：总分从读数条里抽出来做唯一的大数字，维度只留 7 格；
-   每格补一条 0-100 刻度条，缺分维度不画长度（不把「—」冒充 0 分）。 */
+   2026-12-11 重设计：结论区固定「裁决/总分 | 维度」两栏，维度 4 列；
+   1900px 屏不再把 8 个维度拉成一整行，读数改成「标签 + 分数同排、刻度在下」。 */
 .sa-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--wf-space-3) var(--wf-space-5);
-  padding: 14px 16px 16px;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px 28px;
+  padding: 18px 20px;
 }
 .sa-summary__lead {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--wf-space-2);
-  flex: none;
-  min-width: 150px;
+  min-width: 0;
   padding-right: 20px;
   border-right: 1px solid var(--mk-line);
 }
@@ -829,29 +1014,35 @@ watch(() => route.query.session, (val) => {
 .sa-total__scale { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 
 .sa-scores {
-  flex: 1 1 560px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: var(--wf-space-3) var(--wf-space-6);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 22px;
   min-width: 0;
 }
-.sa-score { display: flex; flex-direction: column; gap: var(--wf-space-1); min-width: 0; }
+.sa-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
 .sa-score__label {
+  grid-column: 1;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sa-score__value { font-size: calc(var(--mk-fs-title) * 1.125); font-weight: 700; line-height: 1.2; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
+.sa-score__value { grid-column: 2; grid-row: 1; font-size: calc(var(--mk-fs-title) * 1.05); font-weight: 700; line-height: 1.2; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .sa-score__value--none { color: var(--mk-faint); font-weight: 400; }
-.sa-score__track { height: 3px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-3); overflow: hidden; }
+.sa-score__track { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-3); overflow: hidden; }
 .sa-score__track i { display: block; height: 100%; border-radius: inherit; background: var(--mk-blue); }
 
 .sa-section-empty { margin: 0; flex: 1 1 560px; font-size: var(--mk-fs-body); color: var(--mk-muted); }
 
 /* 完整性告警：从通栏红带收成卡内 banner（保留自己的圆角与内衬） */
-.sa-integrity { padding: 0 16px 14px; }
+.sa-integrity { padding: 0 20px 16px; }
 .sa-integrity .mk-alert { margin: 0; }
 
 /* ===== 折叠区：▸ + 标题 + 数量，整行可点 ===== */
@@ -861,7 +1052,7 @@ watch(() => route.query.session, (val) => {
   display: flex;
   align-items: center;
   gap: var(--wf-space-2);
-  padding: 10px 16px;
+  padding: 12px 20px;
   cursor: pointer;
   user-select: none;
   font-size: var(--mk-fs-body);
@@ -894,20 +1085,30 @@ details[open] > .sa-block__summary::before { transform: rotate(90deg); }
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
 }
-.sa-block__body { padding: 2px 16px 16px; }
+.sa-block__body { padding: 4px 20px 18px; }
 /* 折叠区展开后为空：一行左对齐说明即可，不再用居中大空态占掉半屏 */
 .sa-block__body > .sa-section-empty { padding: 4px 0 2px; }
 
-/* 发现 / 建议：两列自适应（≥520px 一列放两条），把宽屏余量用起来，
-   同时把正文行宽收在可读区间；每个条目用左侧竖轨标严重度 / 优先级。 */
-.sa-finding-list, .sa-rec-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); column-gap: var(--wf-space-8); }
-.sa-finding, .sa-rec { padding: 12px 0 12px 12px; border-top: 1px solid var(--mk-line); border-left: 2px solid var(--mk-line); }
+/* 发现 / 建议：两列卡片（1120px 下每列约 510px），条目之间留白；
+   左侧 3px 竖轨继续标严重度 / 优先级，但不再用通栏分隔线切成表格。 */
+.sa-finding-list, .sa-rec-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  gap: 12px;
+}
+.sa-finding, .sa-rec {
+  padding: 12px 14px;
+  border: 1px solid var(--mk-line);
+  border-left-width: 3px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-ink) 2%, transparent);
+}
 .sa-finding--major { border-left-color: var(--mk-amber); }
 .sa-finding--critical { border-left-color: var(--mk-red); }
 .sa-rec { border-left-color: var(--mk-blue); }
 .sa-finding__head, .sa-rec__head { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .sa-finding__cat { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.sa-finding__title, .sa-rec__action { font-size: var(--mk-fs-body); color: var(--mk-ink); }
+.sa-finding__title, .sa-rec__action { flex: 1 1 220px; font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .sa-finding__refs, .sa-rec__refs { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .sa-finding__detail, .sa-rec__why {
   margin: 6px 0 0;
@@ -917,9 +1118,15 @@ details[open] > .sa-block__summary::before { transform: rotate(90deg); }
   max-width: 74em;
 }
 
-/* 证据：宽屏两列，读数与摘录仍按块内宽度换行 */
-.sa-ev-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); column-gap: var(--wf-space-8); }
-.sa-ev { padding: 12px 0 14px; border-top: 1px solid var(--mk-line); min-width: 0; }
+/* 证据：与发现/建议同一套卡片节奏；摘录仍在卡内按宽度换行 */
+.sa-ev-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+.sa-ev {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-ink) 2%, transparent);
+}
 .sa-ev__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .sa-ev__id { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-blue-text); }
 .sa-ev__loc, .sa-ev__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -936,12 +1143,24 @@ details[open] > .sa-block__summary::before { transform: rotate(90deg); }
   word-break: break-word;
 }
 
-/* 窄屏：结论区竖排时去掉竖分隔，两个读数列表回到单列 */
+/* 中等屏：结论区单栏、维度 2 列；窄屏再把发现/建议/证据收回单列 */
+@media (max-width: 900px) {
+  .sa-summary { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .sa-summary__lead {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    border-right: 0;
+    padding-right: 0;
+  }
+  .sa-scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
-  .sa-summary__lead { border-right: 0; padding-right: 0; }
   .sa-finding-list, .sa-rec-list { grid-template-columns: minmax(0, 1fr); }
-  /* 会话行：固定轨道在窄屏会把名字挤成 0 宽，sid 让位（title 里仍有完整 ID） */
-  .sa-recent__row { grid-template-columns: minmax(0, 1fr) 60px 68px; }
-  .sa-recent__sid { display: none; }
+  .sa-ev-list { grid-template-columns: minmax(0, 1fr); }
+  /* 会话行：窄屏保持「名称 + 次行元数据」，元数据可换行，不再为了塞三列把名字挤没 */
+  .sa-recent__row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--wf-space-2); }
+  .sa-recent__meta { flex-wrap: wrap; row-gap: 0; }
 }
 </style>

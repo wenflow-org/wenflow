@@ -22,6 +22,14 @@ describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
     expect(source).toContain(": '待解锁'");
   });
 
+  it('空课表占位用图标槽 + 两级文案，文字起点与任务标题对齐', () => {
+    expect(source).toContain('class="stage__pending-icon"');
+    expect(source).toContain('class="stage__pending-copy"');
+    expect(source).toContain('学完上一阶段后自动生成');
+    // 图标槽 24px + 间距 11px，和任务行「24px 图标 + 11px 间距」同一栅格
+    expect(source).toMatch(/grid-template-columns: 24px minmax\(0, 1fr\); align-items: center; gap: 11px/);
+  });
+
   it('任务行渲染 KC 胶囊（kcs[].name），超过 3 个折叠成 +N', () => {
     expect(source).toContain('class="task__kcs"');
     expect(source).toContain('v-for="kc in task.kcs.slice(0, 3)"');

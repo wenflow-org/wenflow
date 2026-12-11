@@ -87,10 +87,14 @@ function collectSpecTexts(spec: any, limit = 24, itemClip = 60): string | null {
 }
 
 /** 图文载荷 → 评审可读的紧凑文本（保留行列标签/图例/高亮格，裁剪字节） */
-function digestFigures(figures: any): string | null {
+function digestFigures(figures: any, latestBoardRevision: number | null = null): string | null {
   if (!Array.isArray(figures) || !figures.length) return null;
   const parts = figures.slice(0, 3).map((fig: any, i: number) => {
     const spec = fig?.spec || {};
+    const superseded = fig?.board === true
+      && typeof fig.boardRevision === 'number'
+      && latestBoardRevision !== null
+      && fig.boardRevision < latestBoardRevision;
     const rows = Array.isArray(spec.rowLabels) ? spec.rowLabels.map((r: any) => String(r)) : [];
     const cols = Array.isArray(spec.colLabels) ? spec.colLabels.map((c: any) => String(c)) : [];
     const cells = Array.isArray(spec.cells)
@@ -115,7 +119,7 @@ function digestFigures(figures: any): string | null {
       : '';
     const generic = collectSpecTexts(spec);
     return [
-      `图${i + 1}[${fig?.engine || '?'}/${fig?.kind || '?'}]`,
+      `图${i + 1}[${fig?.engine || '?'}/${fig?.kind || '?'}]${superseded ? `（已被 v${latestBoardRevision} 替代，历史快照）` : ''}`,
       typeof spec.title === 'string' && spec.title ? `标题:${spec.title}` : '',
       rows.length ? `行:${rows.join('｜')}` : '',
       cols.length ? `列:${cols.join('｜')}` : '',
@@ -212,6 +216,22 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
   const board = { present: boardDigestParts.length > 0, digest: boardDigest };
 
   const transcript: ClassroomJudgeTranscriptTurn[] = [];
+  // 旧板作废标记（2026-12-11 SSOT 事故）：评审必须看到当时真实渲染的快照，
+  // 但要明确知道这版已被后续 revision 替代，不能拿旧错误当课堂结论。
+  let latestBoardRevision: number | null = Number.isFinite(Number(boardState?.revision))
+    ? Number(boardState.revision)
+    : null;
+  for (const m of messages) {
+    let payload: any = {};
+    try { payload = JSON.parse(m.payload || '{}'); } catch { payload = {}; }
+    for (const fig of payload.figures || []) {
+      if (fig?.board === true && typeof fig.boardRevision === 'number') {
+        latestBoardRevision = latestBoardRevision === null
+          ? fig.boardRevision
+          : Math.max(latestBoardRevision, fig.boardRevision);
+      }
+    }
+  }
   let seq = 0;
   for (const m of messages) {
     let payload: any = {};
@@ -230,7 +250,7 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
       role,
       content,
       board: digestBoard(payload.analysis?.board) ?? (historyDigest ? `白板@rev${boardRevision} ${historyDigest}` : null),
-      figure: digestFigures(payload.figures),
+      figure: digestFigures(payload.figures, latestBoardRevision),
       checkpoint: payload.checkpoint?.question ? clip(payload.checkpoint.question, 400) : null,
     });
   }

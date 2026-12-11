@@ -26,6 +26,7 @@ import { normalizeConceptKey } from '../../memory/concept-key';
 import type { PathCognitiveDesign } from '../learning.types';
 import {
   bindKcLinksToSubtaskIds,
+  extractExistingKcsFromTemplate,
   mergeKcStageAnnotation,
   type KcAnnotation,
 } from '../generation/kc-annotation';
@@ -80,8 +81,13 @@ export async function prepareReplanKcSync(input: {
   stageNumber: number;
   newTasks: ReplanNewTaskInput[];
   pathCognitiveDesign: PathCognitiveDesign | null;
-  /** aiPromptTemplate 解析值（只读 cognitiveCore/cognitiveDesign 两个键） */
-  parsedTemplate: { cognitiveCore?: CognitiveCoreLike | null; cognitiveDesign?: CognitiveCoreLike | null } | null;
+  /** aiPromptTemplate 解析值（只读 cognitiveCore/cognitiveDesign；kcAnnotation 供跨阶段复用既有 KC） */
+  parsedTemplate: {
+    cognitiveCore?: CognitiveCoreLike | null;
+    cognitiveDesign?: CognitiveCoreLike | null;
+    kcAnnotation?: KcAnnotation | null;
+    [key: string]: unknown;
+  } | null;
   sortedMilestones: Array<{
     stageNumber?: unknown;
     title?: unknown;
@@ -129,9 +135,13 @@ export async function prepareReplanKcSync(input: {
   const replanCognitiveCore = input.parsedTemplate?.cognitiveCore
     || input.parsedTemplate?.cognitiveDesign
     || null;
+  // 与渐进生成链同口径（2026-12-11）：前序阶段已建好的 KC 清单随输入下发，
+  // 让模型直接复用既有 kcId，避免重排新任务再造成近义新 KC。
+  const existingKcs = extractExistingKcsFromTemplate(input.parsedTemplate);
   let stageKcAnnotation: KcAnnotation | null = null;
   const kcMapperInput = {
     cognitiveCore: replanCognitiveCore,
+    ...(existingKcs.length > 0 ? { existingKcs } : {}),
     milestones: input.sortedMilestones.map((m) => ({
       stageNumber: m.stageNumber,
       title: m.title,

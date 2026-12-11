@@ -40,3 +40,19 @@ describe('TeachingContextCompressionService（压缩窗口 40k + 可见对话修
     expect(result.recap).toContain('此前课堂已进行');
   });
 });
+
+describe('教师上下文不携带旧白板正文（SSOT 污染防线）', () => {
+  it('figures（含旧板 html/spec）在进入教师消息快照时被剥离', () => {
+    const messages = [
+      {
+        ...makeMessage('assistant', '第一版白板', 0),
+        figures: [{ board: true, boardRevision: 1, kind: 'visual-canvas', spec: { html: '<div>错误结论</div>' } }],
+      },
+      makeMessage('user', '嗯', 1),
+    ];
+    const result = teachingContextCompressionService.compress(messages as any);
+    expect(result.messages).toHaveLength(2);
+    expect((result.messages[0] as any).figures).toBeUndefined();
+    expect(JSON.stringify(result.messages)).not.toContain('错误结论');
+  });
+});

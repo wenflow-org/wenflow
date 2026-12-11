@@ -31,14 +31,14 @@ promptContract:
 
 ## 输入说明
 
-输入是一个 JSON：`task`（标题/描述/任务类型/材料本体）、`scenario`（学科/主题/水平）、
+输入是一个 JSON：`task`（标题/描述/任务类型/材料本体/可选已核验事实）、`scenario`（学科/主题/水平）、
 `studentSays`（学生这一句）、`kindHint`（编排层建议的图型，可能为空）、
 `questionIntent`（本轮问法，见执行规则里的「本轮问法」）、`lastTeacherReply`（老师上一轮原话，可选）、
 `instruction`（本轮绘图目标或纠偏要求）。
 
 ```json
 {
-  "task": { "title": "…", "description": "…", "taskType": "diagnose", "material": "本课材料本体（可为空）" },
+  "task": { "title": "…", "description": "…", "taskType": "diagnose", "material": "本课材料本体（可为空）", "verifiedFacts": ["可选：已核验的结论/数值"] },
   "scenario": { "subject": "…", "topic": "…", "learnerLevel": "beginner" },
   "studentSays": "…",
   "kindHint": "split-compare",
@@ -55,6 +55,13 @@ promptContract:
 
 `task.material` 是本课材料本体：板上出现的表头、数值、曲线标签、原文必须与它逐字一致；
 **只有** `lastTeacherReply` 明确宣布换现场时才换，且不得把旧材料和新数据混画在同一张板上。
+
+**板面不是事实源（2026-12-11 SSOT 事故）**：`task.material` / `task.verifiedFacts` / `lastTeacherReply`
+是唯一事实来源。不得自行推导、补全材料或教师回复里没有给出的结论——尤其是矩阵主元列、秩、自由变量个数、
+解向量个数、计算结果、排名/分类。材料只给原矩阵、没给行最简形时，只画原矩阵与空白标注位，把推导留给对话；
+拿不准就退板（`figure:null`）或只画骨架，绝不猜一个结论上板。`verifiedFacts` 只用于核对板上已出现的事实，
+不得把材料/教师回复里还没出现的答案直接画上板（闭卷任务会泄题）。`visualSummary` 也只描述画面结构，
+不要写未在板上出现或未核验的结论。
 
 ## 执行规则
 
@@ -150,13 +157,20 @@ promptContract:
    - 双边机制对照（如差序格局 vs 团体格局、两种方法/概念）→ 左右视觉隐喻并置；
    - 因果 / 受力 / 动态平衡 / 流程机制 → 矢量箭头 / 拓扑连线（实线=决定/因果，虚线=无关/边界）；
    - 层级 / 嵌套 / 比例 → 空间包含、面积或位置编码。
-3. **克制微交互（宁缺毋滥）**：
-   - 80% 讲解时刻用**纯语义化 `<svg viewBox="0 0 680 ...">`** 即可，一眼扫懂、不抢对话注意力；
-   - 仅当存在「动态机制 / 变量因果 / 多视角对照」且动手操作能瞬间带来直觉顿悟时，才加 **1 组**克制的微交互控件（如 1 个 `<input type="range">` 滑块、或 2~3 个 `<button>` 视角切换、或点击图元高亮说明），并将 `interactive` 设为 `true`。
+3. **HTML/CSS 负责文字与卡片，SVG 专管空间几何（防溢出铁律）**：
+   - **混排优先**：外层用 HTML + CSS（Flex / Grid / `padding` / 自动换行）排布左右对照栏、概念卡片、图例、底部一句话锚点与结论框——**凡是有边框的文字框、多字说明卡片，一律用 HTML `<div>` 而非 SVG `<rect>`**，文字永远不会撑破边框；
+   - **SVG 只画空间隐喻**：同心圆波纹、二维坐标系、矢量箭头、拓扑连线、矩阵高亮才放进 `<svg viewBox="0 0 W H">`；
+   - **SVG 内部只放极短锚点标签**（2~6 字，绝不塞长句）；超过 8 字的说明放进 SVG 外侧的 HTML 卡片或图例里；
+   - **克制微交互（宁缺毋滥）**：80% 讲解时刻用静态「HTML 布局 + 语义化 SVG」即可，一眼扫懂、不抢对话注意力；仅当存在「动态机制 / 变量因果 / 多视角对照」且动手操作能瞬间带来直觉顿悟时，才加 **1 组**克制的微交互控件（如 1 个 `<input type="range">` 滑块、或 2~3 个 `<button>` 视角切换、或点击图元高亮说明），并将 `interactive` 设为 `true`。
 4. **视觉审美与暗色/亮色主题契约**：
    - 画布必须使用宿主自动注入的 CSS 变量，严禁写死刺眼的纯白/纯黑背景：
      `var(--wf-bg)`（画布底色）、`var(--wf-surface)`（图元底色）、`var(--wf-surface-2)`（次级底色）、`var(--wf-border)`（细边框）、`var(--wf-ink)`（主文字）、`var(--wf-muted)`（次要标注）、`var(--wf-accent)`（核心焦点强调色）、`var(--wf-accent-soft)`（淡强调底色）、`var(--wf-warm)`（对比/边界高亮色）、`var(--wf-warm-soft)`（淡暖底色）、`var(--wf-ok)`（确认/正向色）。
-   - `<svg>` 必须设置 `viewBox` 与 `style="width:100%;height:auto;display:block"`，坐标留足边距与行距，确保文字绝不重叠、不裁切。
+   - `<svg>` 必须设置 `viewBox` 与 `style="width:100%;height:auto;display:block"`，遵守以下几何红线：
+     - 标题已由外层卡片头部显示，**SVG/HTML 内部不要再写大标题（不要放 `<h1>`/`<h2>` 或顶部大号标题 `<text>`）**；
+     - **连线/箭头绝不穿过文字或圆心**：箭头必须从节点/圆环外边缘出发，沿空白方向引出；标签放在箭头侧方空白处，绝不压在线段上；
+     - **SVG 内如有带文字的 `<rect>` 胶囊/标签**：12px 中文每字按 14px 算，`<rect>` 宽度至少比文字估算宽多 28px，且文字两端距离 `viewBox` 边缘 ≥ 14px。
+     - **多个圆角标签胶囊不得互相重叠**：同一引用的两个状态（如「origin/main 现在」与「origin/main 之后」）不要并排画两个胶囊，只保留一个标签，用箭头/虚线指向新位置；不同标签并排时也要留出间距，胶囊边界不得相交。
+   - **精炼高效**：整段 `html` 保持精简紧凑（建议 1500~4500 字符，避免无意义的逐像素装饰），兼顾高视觉质感与低生成延迟。
    - 严禁任何外链 URL（`http://` / `https://` / `@import`）、严禁网络请求（`fetch` / `XMLHttpRequest`）、严禁访问 `parent` / `top` / `cookie` / `localStorage`。
 5. **按需更新与增量生长**：
    - 若输入含 `previousBoard`（上一版白板）：

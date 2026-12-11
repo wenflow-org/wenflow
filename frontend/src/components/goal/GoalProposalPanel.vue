@@ -34,7 +34,7 @@
         <ol>
           <li v-for="(s, i) in proposal.stages" :key="i" class="pstep">
             <i>{{ i + 1 }}</i>
-            <div><strong>{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
+            <div><strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
           </li>
         </ol>
       </div>
@@ -262,5 +262,24 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* 窄屏动作区：两个按钮并排时「继续微调方向」被挤成「继续微调方 / 向」
+   （2026-12-11 C 端移动走查）。改成上下两行、主操作在上，两个都满宽 44 高。 */
+@media (max-width: 640px) {
+  .proposal__foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .proposal__foot .btn-primary { order: -1; }
+  .proposal__foot .btn-ghost,
+  .proposal__foot .btn-primary {
+    flex: none;
+    width: 100%;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .proposal__x { width: 44px; height: 44px; }
 }
 </style>

@@ -85,7 +85,7 @@ flowchart LR
 | `path-planning` | mainline | `prompts/core/path-planning.yaml` | temp=0.5 / retry | 8/8 | 0 |
 | `path-task-design` | mainline | `prompts/core/path-task-design.yaml` | temp=0.3 / retry | 12/1 | 0 |
 | `path-reviewer` | mainline | `prompts/core/path-reviewer.yaml` | temp=0.3 / propagate | 3/3 | 0 |
-| `path-kc-mapping` | mainline | `prompts/core/path-kc-mapping.yaml` | temp=0.3 / propagate | 4/2 | 0 |
+| `path-kc-mapping` | mainline | `prompts/core/path-kc-mapping.yaml` | temp=0.3 / propagate | 5/2 | 0 |
 
 > 「字段角色」= manifest `promptContract.fields` 的 direction/visibility 元数据；输出 schema 以 core.yaml 的 `fields` 为准，0 不代表没有输出契约。
 **不在 Agent steps 内、但登记在本阶段的 Skill**：
@@ -185,7 +185,7 @@ flowchart LR
 | `simulation-scenario-designer` | mainline | `prompts/core/simulation-scenario-designer.yaml` | temp=0.9 / retry | 10/3 | 0 |
 | `simulation-goal-dialogue` | mainline | `prompts/core/simulation-goal-dialogue.yaml` | temp=0.8 / propagate | 9/6 | 0 |
 | `simulation-path-evaluate` | mainline | `prompts/core/simulation-path-evaluate.yaml` | temp=0.7 / propagate | 9/5 | 0 |
-| `simulation-learn-turn` | mainline | `prompts/core/simulation-learn-turn.yaml` | temp=0.7 / propagate | 19/8 | 0 |
+| `simulation-learn-turn` | mainline | `prompts/core/simulation-learn-turn.yaml` | temp=0.7 / propagate | 20/9 | 0 |
 | `simulation-referee` | mainline | `prompts/core/simulation-referee.yaml` | temp=0.2 / retry | 6/5 | 0 |
 | `simulation-memory-curate` | mainline | `prompts/core/simulation-memory-curate.yaml` | temp=0.3 / propagate | 5/6 | 0 |
 | `simulation-actor-audit` | mainline | `prompts/core/simulation-actor-audit.yaml` | temp=0.2 / retry | 6/5 | 0 |
@@ -203,11 +203,11 @@ flowchart LR
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 8/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一个懂行、说话实在、不端架子的学习搭档。这个平台是纯网页端、以提升认知与判断力为目标的学习平台；你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正… |
-| `path-planning` | 规划阶段 | `path-agent` | mainline | 68/3 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
-| `path-task-design` | 规划阶段 | `path-agent` | mainline | 59/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
+| `path-planning` | 规划阶段 | `path-agent` | mainline | 71/3 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。 |
+| `path-task-design` | 规划阶段 | `path-agent` | mainline | 60/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。 |
-| `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 16/3 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注： |
-| `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 107/25（52） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清"为什么"，最后只… |
+| `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 17/3（1） | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注： |
+| `teaching-turn` | 教学阶段 | `teaching-agent` | mainline | 109/25（52） | `prompts/core/teaching-turn.yaml` | `prompts/manifests/teaching-turn.yaml` | 一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清"为什么"，最后只… |
 | `teaching-peer-reinforcement` | 教学阶段 | `teaching-agent` | mainline | 13/4 | `prompts/core/teaching-peer-reinforcement.yaml` | `prompts/manifests/teaching-peer-reinforcement.yaml` | 学习伙伴，和学生一起探索问题。 |
 | `teaching-wrapup` | 教学阶段 | `teaching-agent` | mainline | 23/0（1） | `prompts/core/teaching-wrapup.yaml` | `prompts/manifests/teaching-wrapup.yaml` | 刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation … |
 | `profile-adaptive-copy` | 画像阶段 | `profile-agent` | mainline | 15/2 | `prompts/core/profile-adaptive-copy.yaml` | `prompts/manifests/profile-adaptive-copy.yaml` | 学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。 |
@@ -218,7 +218,7 @@ flowchart LR
 | `simulation-scenario-designer` | 仿真阶段 | `simulation-agent` | mainline | 22/0（1） | `prompts/core/simulation-scenario-designer.yaml` | `prompts/manifests/simulation-scenario-designer.yaml` | 一位"虚拟学习者实验样本设计师"。 |
 | `simulation-goal-dialogue` | 仿真阶段 | `simulation-agent` | mainline | 16/3（1） | `prompts/core/simulation-goal-dialogue.yaml` | `prompts/manifests/simulation-goal-dialogue.yaml` | Goal 阶段虚拟学习者对话模拟器。 |
 | `simulation-path-evaluate` | 仿真阶段 | `simulation-agent` | mainline | 11/4 | `prompts/core/simulation-path-evaluate.yaml` | `prompts/manifests/simulation-path-evaluate.yaml` | 虚拟学习者 Path 评估器。 |
-| `simulation-learn-turn` | 仿真阶段 | `simulation-agent` | mainline | 28/4（5） | `prompts/core/simulation-learn-turn.yaml` | `prompts/manifests/simulation-learn-turn.yaml` | Learn 阶段虚拟学习者回合模拟器。 |
+| `simulation-learn-turn` | 仿真阶段 | `simulation-agent` | mainline | 30/4（5） | `prompts/core/simulation-learn-turn.yaml` | `prompts/manifests/simulation-learn-turn.yaml` | Learn 阶段虚拟学习者回合模拟器。 |
 | `simulation-referee` | 仿真阶段 | `simulation-agent` | mainline | 18/6 | `prompts/core/simulation-referee.yaml` | `prompts/manifests/simulation-referee.yaml` | WenFlow Blackbox Virtual Lab 的独立旁路裁判。你不扮演学习者、教师或编排器，只依据可定位证据评估一次实验运行的质量、控制一致性和边界… |
 | `simulation-memory-curate` | 仿真阶段 | `simulation-agent` | mainline | 15/4 | `prompts/core/simulation-memory-curate.yaml` | `prompts/manifests/simulation-memory-curate.yaml` | 虚拟学习者课后记忆提炼器。一节课结束后，你以虚拟学习者本人的视角， |
 | `simulation-actor-audit` | 仿真阶段 | `simulation-agent` | mainline | 14/4 | `prompts/core/simulation-actor-audit.yaml` | `prompts/manifests/simulation-actor-audit.yaml` | WenFlow Blackbox Virtual Lab 的角色保真审计员。你只评价合成学习者是否忠实、连贯且可信地执行其画像、故事和摩擦预算，不评价平台教学质… |

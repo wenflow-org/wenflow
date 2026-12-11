@@ -750,6 +750,9 @@ onBeforeUnmount(() => {
 .paths__search-clear { border: 0; background: none; padding: 4px; font-size: calc(15px * var(--mk-fs-scale)); color: var(--faint); cursor: pointer; line-height: 1; }
 .paths__search-clear:hover { color: var(--ink); }
 .paths__sort { display: flex; align-items: center; gap: 6px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
+/* 排序与「全部状态」同为轻量下拉：把 MkSelect 的 12px 淡箭头抬到 14px/--muted，
+   避免手机档只剩「默认」两个字、看不出可展开（2026-12-11 C 端移动走查）。 */
+.paths__sort :deep(.mk-select__trigger > svg) { width: 14px; height: 14px; color: var(--muted); }
 /* 包裹层只定位，按钮视觉由 MkSelect 承担（2026-10-27 自绘下拉） */
 .paths__sort-select { flex: 0 0 auto; }
 /* wrapper 沉底：AI 提示与页脚一起贴近底部 */
@@ -850,6 +853,12 @@ onBeforeUnmount(() => {
    不动 v2.css 的 --cyan-ink 本体：它另有 5 处消费（V2Dashboard/V2LearningPathDetail/
    V2Achievements），那是各自屏幕的走查项，避免一次改动波及无关页面。 */
 .pcard__badge--cyan { color: color-mix(in srgb, var(--cyan) 42%, var(--ink)); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
+/* 暗色下「生成中」的 14% cyan 底几乎融进卡面，12px 字只剩一团浅色：
+   前景再向 ink 提亮、底色加到 22%（2026-12-11 C 端移动走查）。 */
+[data-theme='dark'] .pcard__badge--cyan {
+  color: color-mix(in srgb, var(--cyan) 55%, var(--ink));
+  background: color-mix(in srgb, var(--cyan) 22%, transparent);
+}
 .pcard__badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--red) 12%, transparent); }
 /* 2026-09-27 防误触：⋯ 从裸文本字形升级成实体幽灵按钮——有边界、有 hover/open 态。
    2026-10-08 走查 #59/#71：原来桌面档 32×32，低于仓库自设的 36px 触控硬线

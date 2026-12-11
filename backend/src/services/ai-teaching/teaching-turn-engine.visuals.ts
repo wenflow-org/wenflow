@@ -205,6 +205,7 @@ export async function prepareTurnBoardContext(ctx: Record<string, any>): Promise
           excerpts: context.activeTaskMaterialExcerpts,
           materials: context.materials,
         }),
+        verifiedFacts: context.verifiedFacts ?? null,
       },
       scenario: {
         subject: session.subject,
@@ -577,6 +578,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
           excerpts: context.activeTaskMaterialExcerpts,
           materials: context.materials,
         }),
+        verifiedFacts: context.verifiedFacts ?? null,
       },
       scenario: {
         subject: session.subject,
@@ -663,7 +665,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         });
       } else {
         const designed = await designBoard({
-          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null },
+          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null, verifiedFacts: context.verifiedFacts ?? null },
           scenario: {
             subject: session.subject,
             topic: session.topic,
@@ -715,7 +717,7 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         //（实证 badf3f77 turn4：教师纠正试用期档位，rev 停在 2，错版后被后续盲重建沿袭到课终）。
         // 带清除指令强制重绘一次；4b 换例守门不适用——纠正不是换数，信号更强更明确。
         const designed = await designBoard({
-          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null },
+          task: { title: context.taskTitle, description: context.taskDescription, taskType: context.taskType, material: context.taskMaterialPayload || null, verifiedFacts: context.verifiedFacts ?? null },
           scenario: {
             subject: session.subject,
             topic: session.topic,

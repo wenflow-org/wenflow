@@ -59,6 +59,7 @@
             @click="uploadRef?.openPicker()"
           >
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V6a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v10.5a2.5 2.5 0 0 0 5 0V6a4 4 0 0 0-8 0v11.5a5.5 5.5 0 0 0 11 0V6z"/></svg>
+            <span class="composer__attach-label">资料</span>
             <span v-if="materialCount" class="composer__attach-count">{{ materialCount }}</span>
           </button>
           <textarea
@@ -113,6 +114,7 @@
         </button>
         <button type="button" class="cards-nav__btn" title="换一批" aria-label="换一批" :disabled="live.sending" @click="shuffleScenes">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span class="cards-nav__label">换一批</span>
         </button>
       </div>
 
@@ -536,6 +538,7 @@
            结构、字段映射与后台右栏同源，避免两端各维护一套。 -->
       <GoalProposalPanel
         v-if="reviewVisible && reviewProposal"
+        class="proposal--confirm"
         :proposal="reviewProposal"
         :readonly-review="readOnlyReview"
         :confirming="confirming"
@@ -1930,6 +1933,8 @@ function shuffleScenes() {
 }
 .cards-nav__btn:active:not(:disabled) { transform: scale(0.98); }
 .cards-nav__btn:disabled { opacity: .4; cursor: default; }
+/* 桌面只留图标；手机档补文字（下方 ≤1100 覆盖），与「资料」同一口径 */
+.cards-nav__label { display: none; white-space: nowrap; }
 .scene-card {
   display: inline-flex; align-items: center; gap: 6px;
   /* 36 而不是 32：check-mobile-spec 的 lt36 预算恒为 0（「任何可点元素都不许低于 36px」），
@@ -2011,6 +2016,9 @@ function shuffleScenes() {
   transition: background 0.15s ease, color 0.15s ease;
 }
 .composer__attach:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+/* 纯图标入口在窄屏补一枚文字签（2026-12-11 C 端移动走查）：回形针单独一个图标
+   既不像上传、也没有可读标签；入口态空间足够，直接写「资料」。会话态底条仍只留图标。 */
+.composer__attach-label { display: none; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; }
 .composer__attach-count {
   position: absolute; top: -1px; right: -3px;
   min-width: 14px; height: 14px; padding: 0 3px;
@@ -2677,7 +2685,12 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    左提示（回复可继续调整）+ 右按钮（打开方案卡审阅）。宽度同对话列，贴输入区上方。 */
 .proposal-invite {
   flex: 0 0 auto;
-  margin: 0 16px;
+  /* 与输入框同宽：父级 .chat__dock 在 1440 档比 760 输入列宽，
+     原先只留左右 16px 会让这条待确认条比输入框宽出约 100px（2026-12-11 用户指认）。
+     现在按输入框同一组上限居中，≤760 时仍吃满对话列。 */
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
   padding: 6px 10px 6px 12px;
   display: flex;
   align-items: center;
@@ -2686,6 +2699,9 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
 }
+@media (min-width: 1800px) { .proposal-invite { max-width: 900px; } }
+@media (min-width: 2200px) { .proposal-invite { max-width: 960px; } }
+@media (min-width: 2800px) { .proposal-invite { max-width: 1040px; } }
 @media (prefers-reduced-motion: no-preference) {
   .proposal-invite { animation: invite-in var(--mk-dur) var(--mk-ease-out) both; }
 }
@@ -3055,7 +3071,8 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      右上角读作一块「压上去的蓝色补丁」——它和药丸描边互相切角，比药丸本身还抢眼，
      而它承载的只是一个次要计数。改成柔和的蓝底蓝字，并加一圈 surface 描边（用
      box-shadow 而非 border，不占布局尺寸），让角标与药丸之间有一道干净的呼吸缝。 */
-  .panel__count-k { display: none; }
+  /* 计数分子与分母必须同时可见：只留「/7」会让「已了解」读成一句没有主语的残句
+     （2026-12-11 C 端移动走查）。药丸已在右上角独立成行，放得下 3/7。 */
   /* 「已了解 3/7 ▸」（2026-11-05 极简进度条 / 2026-12-05 C 端文案）：
      窄屏只留「已了解」三字（桌面是「已了解的情况」）；
      三字与阶段导航共享一行，仍留得下计数。 */
@@ -3198,12 +3215,41 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   .composer__attach svg { width: 14px; height: 14px; }
   .composer__send { width: 44px; height: 44px; }
   .composer__send:not(.composer__send--stop) svg { width: 15px; height: 15px; }
+  /* 入口态纯图标入口补文字与 44 触控高：回形针和「换一批」不再靠猜。 */
+  .entry .composer--entry .composer__attach {
+    width: auto;
+    min-width: 44px;
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .entry .composer--entry .composer__attach-label { display: inline; }
+  /* 灵感胶囊 36 → 44（HIG 触控下限）；「换一批」同时显示文字。 */
+  .scene-card { height: 44px; padding: 0 14px; }
+  .cards-nav__btn {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: calc(12px * var(--mk-fs-scale));
+  }
+  .cards-nav__label { display: inline; }
   /* 会话态底条比入口态更紧凑：入口态是首屏 hero 输入，保留 44 触控档（它也是 mobile:spec
      的量测态，改动会动到门禁口径）；会话态是常驻底条，控件收到 36 后输入盒由 61 收到 ≈49，
      盒子贴着单行文字，不再被回形针撑出一圈死白，红色停止键也不再是整条最重的一块。 */
   .chat__dock > .composer .composer__box { min-height: 48px; }
   .chat__dock > .composer .composer__attach { width: 36px; height: 36px; }
   .chat__dock > .composer .composer__send { width: 36px; height: 36px; }
+  /* 会话底条保持 36 的视觉盒（输入盒才收得住），热区外扩到 44：
+     回形针/发送是常驻高频入口，不能因为是图标就低于触控下限。 */
+  .chat__dock > .composer .composer__attach,
+  .chat__dock > .composer .composer__send { position: relative; }
+  .chat__dock > .composer .composer__attach::before,
+  .chat__dock > .composer .composer__send::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
   .chat__dock > .composer .composer__textarea { padding: 6px 0; }
   /* 图标随按钮同档放大到 16：14px 图标落在 36 的键里会显得更小、与发送键不同权重 */
   .chat__dock > .composer .composer__attach svg,
@@ -3223,8 +3269,19 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   .resume__go { margin-left: auto; }
   /* 灵感胶囊在窄屏自然换行（.entry__cards 是 flex + wrap）。手机档把「试试这些」标签
      顶到自己一行：与胶囊同处一行时它会占掉首个位置，3 枚胶囊被挤成「1+2」，
-     行尾的「换一批」还会单独掉到第三行。 */
-  @media (max-width: 640px) { .entry__cards-title { flex-basis: 100%; text-align: center; } }
+     行尾的「换一批」还会单独掉到第三行。
+     2026-12-11 C 端移动走查：换一批补文字后更宽，第三颗胶囊和它同排时会被推离中轴
+     （与前两颗不在一条竖线）。手机档改成单列网格，标签、三颗胶囊、换一批各自居中。 */
+  @media (max-width: 640px) {
+    .entry__cards {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      row-gap: 8px;
+    }
+    .entry__cards-title { flex-basis: 100%; text-align: center; }
+    .cards-nav__btn { justify-self: center; }
+  }
   /* 初始态窄屏：基线 justify-content:center 会留下上下两块对称死白——旧结构
      （标题左对齐 + 单行输入）内容本来就矮，靠 space-evenly 才把两块留白摊开。
      2026-11-07 重排后内容变成「居中标题 → 大输入卡 → 胶囊」的紧凑单列，space-evenly
@@ -3357,12 +3414,60 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    铃铛/头像菜单（含主题切换）在「学习台」tab 与设置页仍可达，本页为纯沉浸对话。
    平板竖屏 769-1100 保留导航（该档是移动布局但已接近桌面导航尺寸）。 */
 @media (max-width: 768px) {
-  .goal :deep(.v2nav-bar) { display: none; }
+  /* 只在真正进入会话后撤品牌栏：入口态没有步骤条带，撤掉顶栏会让空态顶部
+     只剩一块无标识的空白（2026-12-11 C 端移动走查）。 */
+  .goal:not(.goal--entry) :deep(.v2nav-bar) { display: none; }
   /* 步条带成为吸顶：不透明画布底 + 发丝线下缘，气泡从下方穿过时边界不生硬 */
   .chat__head {
     background: var(--canvas);
     border-bottom: 1px solid var(--line);
   }
+}
+
+/* PC 入口态（2026-12-11 用户走查）：textarea 独占首行、回形针/发送落到底部，
+   三者不在一条中线上——占位文字在上沿、图标在下沿，读作一张空壳大卡。
+   桌面空间足够，改回单行：附件在左、文字居中、发送在右，盒子高度收到 ~68。
+   移动档继续保留下半行动作区（拇指可达），不受这条影响。 */
+@media (min-width: 1101px) {
+  .entry .composer--entry .composer__box {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 68px;
+    padding: 10px 14px;
+  }
+  .entry .composer--entry .composer__textarea {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 0;
+    align-self: center;
+  }
+  .entry .composer--entry .composer__attach { order: 0; align-self: center; }
+  .entry .composer--entry .composer__send { order: 2; align-self: center; }
+}
+
+/* PC 方案确认（2026-12-11 用户走查）：确认面板 620px 居中在视口，
+   而输入框 760px 居中在右侧聊天列，左右各差 154px。把确认面板对齐到聊天列，
+   并同宽到 760——「下方确认」与输入框现在共用同一条左右边界。 */
+@media (min-width: 1101px) {
+  .overlay .proposal.proposal--confirm {
+    /* 预览卡只跟输入框同宽，仍在视口居中；不要再按左栏宽度右移。
+       1101–1799 760 / 1800+ 900 / 2200+ 960 / 2800+ 1040，与 .composer__box 同档。
+       2026-12-11 复查：上一版加了 left:154px 对齐聊天列，结果在 1920/4K 下整张预览
+       明显偏右；用户要的是「同宽」，不是「贴到输入框左缘」。 */
+    --gc-proposal-w: 760px;
+    width: min(var(--gc-proposal-w), calc(100vw - 48px));
+  }
+}
+@media (min-width: 1800px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 900px; }
+}
+@media (min-width: 2200px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 960px; }
+}
+@media (min-width: 2800px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 1040px; }
 }
 
 /* 内部滚动层统一隐去原生滚动槽（2026-11-05 去肥胖化补 / 2026-11-06 审计 §6）：

@@ -46,6 +46,8 @@ export interface TeachingFigurePayload {
   /** 共享板书（任务级持久板）：一块板管一节课，随教学段逐段露出 */
   board?: boolean;
   boardRevision?: number;
+  /** 读侧标记：这版白板已被更高 revision 替代（快照保留，仅用于历史/审计） */
+  supersededBy?: number;
 }
 
 /** 课堂阶段（课堂阶段协议，2026-11-26）：点名 → 分段建构 → 整合 → 迁移 → 审错 → 收束 */

@@ -39,6 +39,19 @@ router.post('/sessions/:sessionId/evaluations', async (req: Request, res: Respon
   }
 });
 
+// GET /api/admin/session-audits/sessions/:sessionId/reports
+// 只读已落库的最新双报告（2026-12-11）：列表里标「已有报告」的会话点开直接进报告，
+// 不再为了读一份已经存在的报告走 POST 的幂等检查。
+router.get('/sessions/:sessionId/reports', async (req: Request, res: Response) => {
+  try {
+    const data = await blackboxVirtualLearnerRunner.getStoredReports(req.params.sessionId)
+    res.json({ success: true, data })
+  } catch (error) {
+    logger.error('读取会话评审报告失败:', error)
+    sendVirtualSessionError(res, error, '读取会话评审报告失败', 502)
+  }
+})
+
 /**
  * GET /api/admin/session-audits/sessions?limit=20
  *
@@ -47,7 +60,8 @@ router.post('/sessions/:sessionId/evaluations', async (req: Request, res: Respon
  * 为 blackbox-api（裁判硬性要求；assisted 运行调评估必 502）。
  *
  * 报告存在性从 stageResults.blackbox.refereeReports / actorAuditReports 读出，用于列表上
- * 标「已有报告 / 未生成」——点开时会走同一份幂等逻辑，已有报告直接复用、不重复计费。
+ * 标「已有报告 / 未生成」——已有报告点开走 GET /sessions/:id/reports 直接读，
+ * 未生成才走 POST 的幂等生成（不重复计费）。
  */
 router.get('/sessions', async (req: Request, res: Response) => {
   try {

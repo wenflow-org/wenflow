@@ -33,7 +33,7 @@ import {
 } from './checkpoint-shared';
 // 判分上下文的板面描述复用老师看到的那一份（describeBoardForTeacher），避免两套说法。
 // board-state 不 import 本模块，无循环依赖。
-import { describeBoardForTeacher } from './board-state';
+import { describeBoardForTeacher, markSupersededBoardFigures } from './board-state';
 
 /**
  * 教学检查点纯函数域（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
@@ -1067,7 +1067,8 @@ export function projectMessagesForClient<T extends Record<string, any>>(messages
     void peerDebug;
     return rest as T;
   });
-  return stripCheckpointAnswerKeys({ messages: withoutDebug }).messages;
+  // 旧板版本只加 supersededBy 标记，不删 spec：前端据此折叠，离线审计仍拿到当时的真实快照。
+  return stripCheckpointAnswerKeys({ messages: markSupersededBoardFigures(withoutDebug) }).messages;
 }
 
 /**

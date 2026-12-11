@@ -345,6 +345,48 @@ export function getLastSentBoardRevision(
   return null;
 }
 
+/**
+ * 给消息里的旧白板图打 `supersededBy`（只改客户端投影，不改库里的不可变快照）。
+ *
+ * 事故背景（2026-12-11）：rev1/2/3 把矩阵主元列算错，rev7 才改对；旧版仍挂在历史消息里。
+ * 学习者回看/评估回放必须知道「这版已被替代」，但不能删除快照——离线审计要保留现场。
+ * 运行时的教师上下文本来就不读 figures（压缩只保留 role/content），这里主要服务 C 端与审计。
+ */
+export function markSupersededBoardFigures<T extends { figures?: Array<Record<string, unknown>> | undefined }>(
+  messages: readonly T[],
+): T[] {
+  let latest: number | null = null;
+  for (const message of messages) {
+    for (const figure of message?.figures || []) {
+      if (figure?.board === true && typeof figure.boardRevision === 'number') {
+        latest = latest === null ? figure.boardRevision : Math.max(latest, figure.boardRevision);
+      }
+    }
+  }
+  if (latest === null) return messages as T[];
+  let changed = false;
+  const out = messages.map((message) => {
+    if (!Array.isArray(message?.figures) || message.figures.length === 0) return message;
+    let messageChanged = false;
+    const figures = message.figures.map((figure) => {
+      if (
+        figure?.board === true
+        && typeof figure.boardRevision === 'number'
+        && figure.boardRevision < latest!
+        && figure.supersededBy !== latest
+      ) {
+        messageChanged = true;
+        return { ...figure, supersededBy: latest };
+      }
+      return figure;
+    });
+    if (!messageChanged) return message;
+    changed = true;
+    return { ...message, figures };
+  });
+  return (changed ? out : messages) as T[];
+}
+
 /** 随消息下发的白板附件（挂到 assistantMessage 的两个字段） */
 export interface BoardFigureAttachment {
   figures: Array<{
@@ -558,6 +600,20 @@ export function describeBoardSchemaForTicket(
 }
 
 /**
+ * 教师可见 boardContext 的权威边界声明（2026-12-11 SSOT 事故）。
+ *
+ * 导出为常量供测试引用：测试只断言「这一行确实随描述下发」，不逐字锁中文文案——
+ * 措辞调整（离线 Judge 评审）不应让单测变红；文案被整行删掉才应该变红。
+ */
+export const BOARD_CONTEXT_AUTHORITY_BOUNDARY =
+  '【权威边界】本段只描述板面视觉与编号口径（画了什么、行列名/帧名、露出状态、焦点），不是学科事实源。'
+  + '学科事实、数值、公式与推导结论以 taskMaterial / verifiedFacts / 本轮独立分步推导为准；'
+  + '板面与推导冲突时以推导为准，先把板面标成「待修订」再继续教学，不得用板面否定学生的正确推理。';
+
+/** visual-canvas 的画面描述标签：与事实源声明分开，避免教师把视图描述当结论 */
+export const BOARD_VISUAL_SUMMARY_LABEL = '画面结构（视图描述，不是事实源）';
+
+/**
  * 给老师的白板描述。`board` 为 null（本任务从未生成过板书）时返回那句正向的
  * 「本任务暂无板书」——这句原先就写好了，却因调用点的 `if (board)` 守卫成了不可达分支
  * （2026-11-03 心理学走查 S3-3：无板回合模型自己假设有一块板并描述它的排布，
@@ -579,6 +635,7 @@ export function describeBoardForTeacher(board: BoardState | null | undefined): s
           : '提问态';
   const lines: string[] = [
     `【白板｜${stageCN}】图型 ${f.kind}${title ? `，标题「${title}」` : ''}`,
+    BOARD_CONTEXT_AUTHORITY_BOUNDARY,
   ];
 
   const perKind = describeByKind(f.kind, spec);
@@ -628,7 +685,7 @@ function describeByKind(kind: string, spec: Record<string, unknown>): string[] {
   const show = (v: unknown) => (isBlankSlot(String(v ?? '')) ? '（空槽）' : String(v ?? ''));
   if (kind === 'visual-canvas') {
     const summary = String(spec.visualSummary ?? '').trim();
-    if (summary) out.push(`画面结构：${summary}`);
+    if (summary) out.push(`${BOARD_VISUAL_SUMMARY_LABEL}：${summary}`);
     if (spec.interactive === true) out.push('交互说明：白板包含轻量探索交互控件（滑块/视角切换/点击显隐），仅供学生直观感受关系，不是答题区。');
     return out;
   }

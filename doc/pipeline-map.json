@@ -279,7 +279,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 68,
+          "ruleCount": 71,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -318,7 +318,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 59,
+          "ruleCount": 60,
           "constraintCount": 1,
           "conditionalRuleCount": 10,
           "phases": [
@@ -383,7 +383,7 @@
             "task"
           ],
           "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
-          "inputs": 4,
+          "inputs": 5,
           "outputs": 2,
           "params": {
             "temperature": 0.3,
@@ -394,9 +394,9 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 16,
+          "ruleCount": 17,
           "constraintCount": 3,
-          "conditionalRuleCount": 0,
+          "conditionalRuleCount": 1,
           "phases": [
             "kc-mapped"
           ],
@@ -679,7 +679,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 107,
+          "ruleCount": 109,
           "constraintCount": 25,
           "conditionalRuleCount": 52,
           "phases": [
@@ -1665,8 +1665,8 @@
             "evidence"
           ],
           "identity": "Learn 阶段虚拟学习者回合模拟器。",
-          "inputs": 19,
-          "outputs": 8,
+          "inputs": 20,
+          "outputs": 9,
           "params": {
             "temperature": 0.7,
             "maxTokens": 64000,
@@ -1676,7 +1676,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 28,
+          "ruleCount": 30,
           "constraintCount": 4,
           "conditionalRuleCount": 5,
           "phases": [
@@ -1918,7 +1918,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 68,
+      "ruleCount": 71,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1959,7 +1959,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 59,
+      "ruleCount": 60,
       "constraintCount": 1,
       "conditionalRuleCount": 10,
       "phases": [
@@ -2028,7 +2028,7 @@
         "task"
       ],
       "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
-      "inputs": 4,
+      "inputs": 5,
       "outputs": 2,
       "params": {
         "temperature": 0.3,
@@ -2039,9 +2039,9 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 16,
+      "ruleCount": 17,
       "constraintCount": 3,
-      "conditionalRuleCount": 0,
+      "conditionalRuleCount": 1,
       "phases": [
         "kc-mapped"
       ],
@@ -2081,7 +2081,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 107,
+      "ruleCount": 109,
       "constraintCount": 25,
       "conditionalRuleCount": 52,
       "phases": [
@@ -2510,8 +2510,8 @@
         "evidence"
       ],
       "identity": "Learn 阶段虚拟学习者回合模拟器。",
-      "inputs": 19,
-      "outputs": 8,
+      "inputs": 20,
+      "outputs": 9,
       "params": {
         "temperature": 0.7,
         "maxTokens": 64000,
@@ -2521,7 +2521,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 28,
+      "ruleCount": 30,
       "constraintCount": 4,
       "conditionalRuleCount": 5,
       "phases": [

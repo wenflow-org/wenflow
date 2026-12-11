@@ -485,7 +485,9 @@ async function run(
       return;
     }
     failed.value = action;
-    if (action !== 'start' && action !== 'supplement') {
+    if (action !== 'start' && action !== 'supplement' && action !== 'confirm') {
+      // 确认失败由方案面板内的错误条 + 重试承接：这里再落一条失败气泡，同屏会出现
+      // 两个「重试」（2026-12-11 C 端移动走查）。
       // 服务端业务错误（SSE 带内 error，serverError=true）优先展示真实原因
       // （如「有进行中的课堂」），而不是笼统的"这次没有成功处理"；恢复信封场景已在上方 return。
       const business = e as { serverError?: boolean; message?: string };

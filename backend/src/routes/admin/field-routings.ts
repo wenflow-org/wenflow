@@ -199,19 +199,6 @@ router.get('/stages', async (_req: Request, res: Response) => {
 });
 
 // ============================================================
-// GET /api/admin/field-routings/lineage
-// 返回全量字段血缘（prompts/field-lineage.yaml ∪ 全仓 core inputs 声明推导）
-// ============================================================
-router.get('/lineage', (_req: Request, res: Response) => {
-  try {
-    return res.json({ success: true, data: { entries: getAllFieldLineage() } });
-  } catch (error) {
-    logger.error('获取字段血缘注册表失败', { error });
-    return res.status(500).json({ success: false, error: { message: '获取字段血缘失败' } });
-  }
-});
-
-// ============================================================
 // GET /api/admin/field-routings/stages/:stage
 // 返回某阶段的「字段路由中心」全量数据：
 //   - fields: 该阶段所有字段定义

@@ -1,0 +1,130 @@
+/**
+ * C 端移动走查回归（2026-12-11，390×844）。
+ *
+ * 这一批修的是窄屏挤压、重复错误、小触控目标与信息密度：
+ *  - 路径详情交付物不再把「展开全文」压成竖排；
+ *  - 方案确认双按钮在手机上上下排，不再把「继续微调方向」折行；
+ *  - 「已了解 3/7」分子不再被窄屏隐藏；
+ *  - 确认失败只在方案面板里给一次重试；
+ *  - 主入口触控目标抬到 44；
+ *  - 引导切换与首页演示不再有可感知的长空窗。
+ *
+ * 采用源码断言：这些规则全部是响应式 CSS / 模板分支，组件快照看不到媒体查询。
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (path: string) => readFileSync(resolve(here, path), 'utf8');
+
+const pathDetail = read('../V2LearningPathDetail.vue');
+const goal = read('../V2GoalConversation.vue');
+const goalLive = read('../useGoalLive.ts');
+const proposal = read('../../../components/goal/GoalProposalPanel.vue');
+const learningPage = read('../V2LearningPage.vue');
+const onboarding = read('../V2Onboarding.vue');
+const paths = read('../V2LearningPaths.vue');
+const home = read('../../HomeNext.vue');
+const graphExplorer = read('../../../components/mk/MkGraphExplorer.vue');
+
+describe('路径详情：窄屏交付物与阶段密度', () => {
+  it('交付物改为两列网格，展开键独占一行且 44 高', () => {
+    expect(pathDetail).toContain('.hero__deliverable > .hero__desc-toggle');
+    expect(pathDetail).toContain('grid-column: 1 / -1;');
+    expect(pathDetail).toMatch(/\.hero__deliverable > \.hero__desc-toggle \{[^}]*min-height: 44px/);
+  });
+
+  it('阶段标题在手机档省掉「阶段 N ·」前缀，给长标题让出整行', () => {
+    expect(pathDetail).toContain('class="stage__title-prefix"');
+    expect(pathDetail).toMatch(/\.stage__title-prefix \{ display: none; \}/);
+  });
+
+  it('「本课要解决」预览压到 2 行，看本课目标视觉盒 40、热区 44', () => {
+    expect(pathDetail).toMatch(/\.task__goal-preview \{[^}]*-webkit-line-clamp: 2/);
+    expect(pathDetail).toMatch(/\.task__goal-toggle \{ position: relative; min-height: 40px; \}/);
+    expect(pathDetail).toMatch(/\.task__goal-toggle::before \{[^}]*inset: -2px/);
+  });
+
+  it('展开的本课目标不再是灰底大盒子，改为标签/正文的扁平结构', () => {
+    expect(pathDetail).toMatch(/\.task__goal-detail \{[\s\S]*?background: none/);
+    expect(pathDetail).toContain('class="task__goal-label"');
+    expect(pathDetail).toContain('class="task__goal-value"');
+  });
+});
+
+describe('目标规划：计数、入口顶栏与触控', () => {
+  it('「已了解」不再只剩分母', () => {
+    expect(goal).not.toMatch(/\.panel__count-k \{ display: none; \}/);
+  });
+
+  it('入口态保留品牌顶栏，只有进入会话后才撤', () => {
+    expect(goal).toContain('.goal:not(.goal--entry) :deep(.v2nav-bar)');
+  });
+
+  it('灵感胶囊与换一批抬到 44，并补文字标签', () => {
+    expect(goal).toMatch(/\.scene-card \{ height: 44px/);
+    expect(goal).toMatch(/\.cards-nav__btn \{[^}]*height: 44px/);
+    expect(goal).toContain('cards-nav__label');
+    expect(goal).toContain('composer__attach-label');
+  });
+
+  it('手机档「换一批」脱离胶囊行，标签/三颗胶囊/换一批同一中轴', () => {
+    expect(goal).toMatch(/@media \(max-width: 640px\) \{[\s\S]*?\.entry__cards \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\);[\s\S]*?justify-items: center/);
+  });
+
+  it('确认失败不再往聊天流里再塞一条带重试的失败气泡', () => {
+    expect(goalLive).toContain("action !== 'start' && action !== 'supplement' && action !== 'confirm'");
+  });
+});
+
+describe('方案确认：窄屏按钮与空标题', () => {
+  it('手机档双按钮上下排，主操作在上', () => {
+    expect(proposal).toMatch(/@media \(max-width: 640px\)/);
+    expect(proposal).toMatch(/\.proposal__foot \.btn-primary \{ order: -1; \}/);
+    expect(proposal).toMatch(/\.proposal__foot \.btn-ghost,[\s\S]*?min-height: 44px/);
+  });
+
+  it('没有冒号标题时不再渲染空的 strong', () => {
+    expect(proposal).toContain('<strong v-if="stageHead(s)">');
+  });
+});
+
+describe('课堂与引导：密度、热区与时序', () => {
+  it('手机档阶段条只留已完成与当前，隐藏不可点的未来项', () => {
+    expect(learningPage).toContain('.lessonbar__step:not(.is-done):not(.is-current) { display: none; }');
+  });
+
+  it('课堂发送键与入口顶栏热区到 44', () => {
+    expect(learningPage).toMatch(/\.composer__send \{ width: 44px; height: 44px; \}/);
+    expect(learningPage).toContain('.learn__back::before');
+  });
+
+  it('引导切换压缩到 80/160ms，并在过渡期挡住旧页点击', () => {
+    expect(onboarding).toMatch(/\.ob-swap-enter-active \{[\s\S]*?0\.16s[\s\S]*?pointer-events: none/);
+    expect(onboarding).toMatch(/\.ob-swap-leave-active \{[\s\S]*?0\.08s[\s\S]*?pointer-events: none/);
+    expect(onboarding).toMatch(/\.ob__back \{[\s\S]*?min-height: 44px/);
+  });
+});
+
+describe('列表与首页：可读性与演示节奏', () => {
+  it('暗色「生成中」徽章提高对比，排序箭头抬到 14px', () => {
+    expect(paths).toContain("[data-theme='dark'] .pcard__badge--cyan");
+    expect(paths).toMatch(/\.paths__sort :deep\(\.mk-select__trigger > svg\) \{ width: 14px/);
+  });
+
+  it('首页演示的输入中阶段不再停半秒以上', () => {
+    expect(home).toContain('[2, 320]');
+    expect(home).not.toContain('[2, 550]');
+  });
+});
+
+describe('知识图谱：窄屏建议区', () => {
+  it('「建议先看」独占一行，三颗建议同宽左对齐并带行尾箭头', () => {
+    expect(graphExplorer).toMatch(/@media \(max-width: 900px\)[\s\S]*?\.mk-ge__summary-label \{ flex: 0 0 100%/);
+    expect(graphExplorer).toMatch(/\.mk-ge__suggest-chip \{[\s\S]*?width: 100%;[\s\S]*?border-radius: var\(--mk-radius-md\)/);
+    expect(graphExplorer).toMatch(/\.mk-ge__suggest-chip::after \{/);
+  });
+});

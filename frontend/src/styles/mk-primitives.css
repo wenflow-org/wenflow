@@ -1609,6 +1609,11 @@ html[data-theme='dark'] .mk-link,
 .mk-empty__action:active:not(:disabled) { transform: scale(0.98); }
 .mk-empty__action:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
 .mk-empty__action:disabled { cursor: default; opacity: 0.6; }
+/* 手机档空态 CTA 抬到 44 触控下限（2026-12-11 C 端移动走查）：原 32 + 内边距
+   实测约 40，是空态页唯一出口，不该比页头按钮更小。 */
+@media (max-width: 767px) {
+  .mk-empty__action { min-height: 44px; padding: 8px 18px; }
+}
 
 /* 错误态空态（R3 的第三种状态）：标题用正文色、图标底色换成红系，
    与「为什么这里是空的」（中性空态）在语义上区分开，而不是各页自己写 --error。 */

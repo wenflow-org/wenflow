@@ -126,6 +126,20 @@ function buildFocusPoints(
   ].filter(Boolean);
 }
 
+/**
+ * 本节课自己的困惑点（2026-12-11 走查）：`wrapup.evidence.topConfusionPoints` 由这节课的
+ * 对话证据生成，天然属于本条路径，**不参与**跨路径收窄。此前文案只从全局投影的
+ * struggling/movedToReview 点名，二者与路径 KC 标签是两套词汇；当路径收窄把全局卡点
+ * 全滤掉时，正文只剩「风险偏高」的通用句——证据明明在库里，却对学习者不可见。
+ * 只展示短语级证据（过长句不进卡片），最多 2 条，避免建议卡变成课堂复盘全文。
+ */
+function buildLessonConfusionPoints(points: readonly unknown[]): string[] {
+  return points
+    .map((point) => String(point ?? '').trim())
+    .filter((point) => point.length >= 2 && point.length <= 48)
+    .slice(0, 2);
+}
+
 /** 「无建议」单例：延伸课一期只观测（#124），与其它不满足建议条件的场景共用。 */
 export const NO_ADVISORY: ReplanAdvisory = {
   shouldSuggest: false,
@@ -302,6 +316,7 @@ export class ReplanAdvisoryService {
     const currentMilestoneComplete = !!currentMilestone && currentMilestone.totalTasks > 0 && currentMilestone.completedTasks >= currentMilestone.totalTasks;
 
     const repeatedConfusion = wrapup.evidence.topConfusionPoints.length >= 2;
+    const lessonConfusionPoints = buildLessonConfusionPoints(wrapup.evidence.topConfusionPoints || []);
     const learnerSignal = learnerReplanProjection.signal;
     // 2026-09-22：档位化后 mid 的中点=6，会让整个 mid 档（"有明显吃力但能推进"）压到 >=6 被算作高风险。
     // 改为按档位判定（只有 high 才算高风险）；legacy 数值（无档位）仍走数值阈值。
@@ -346,9 +361,10 @@ export class ReplanAdvisoryService {
       const priority = contractNeedsReinforcement && rawPriority === 'low' ? 'medium' : rawPriority;
       // 点名只列真卡点与真实复习项：fragile 是饱和通道（会挤掉真名字），movedToReview 过兜底词/占位 id；
       // 投影来源的卡点再按本条路径收窄（见 BuildInput.pathConceptNames 注释）。
-      // 契约缺口优先点名（本节课事实，比快照更近）。
+      // 契约缺口/本课困惑点优先点名（本节课事实，比快照更近，且不受跨路径收窄影响）。
       const focusPoints = Array.from(new Set([
         ...contractGaps,
+        ...lessonConfusionPoints,
         ...buildFocusPoints(strugglingConcepts, wrapup.progress.movedToReview, input.pathConceptNames),
       ])).slice(0, 4);
       if (contractGaps.length > 0) reasonCodes.push('contract_unmet');
@@ -433,9 +449,10 @@ export class ReplanAdvisoryService {
       if (exitTicketFailed) reasonCodes.push('exit_ticket_failed');
 
       // 与信号分支同口径：点名只列真卡点与真实复习项（fragile 饱和会挤掉真名字），
-      // 投影来源的卡点同样按本条路径收窄；契约缺口优先。
+      // 投影来源的卡点同样按本条路径收窄；契约缺口/本课困惑点优先。
       const focusPoints = Array.from(new Set([
         ...contractGaps,
+        ...lessonConfusionPoints,
         ...buildFocusPoints(strugglingConcepts, wrapup.progress.movedToReview, input.pathConceptNames),
       ])).slice(0, 4);
 

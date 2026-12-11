@@ -61,7 +61,14 @@ for (const file of scan.files.filter((item) => /^skill\..*\.md$/.test(path.basen
     // v4：frontmatter 携带 coreHash → 五块结构 + 字段冻结，不走 v2 八块校验
     issues = lintV4CompiledPrompt(file)
   } else {
-    const schema = parsePromptSchema(file.systemPrompt)
+    // 多模式 prompt（当前仅 teaching-board-design）：`<!-- mode:visual-canvas -->…<!-- /mode:visual-canvas -->`
+    // 是运行时另行抽取的**独立** system prompt（见 teaching-board-design.service.ts），不属于默认文档。
+    // 不剥离会把两份文档的 H2 拉平，误报「执行规则排在输出规格之后」。这里与运行时同口径：默认文档不含该段。
+    const defaultDocument = file.systemPrompt.replace(
+      /<!--\s*mode:visual-canvas\s*-->[\s\S]*?<!--\s*\/mode:visual-canvas\s*-->\s*/g,
+      ''
+    )
+    const schema = parsePromptSchema(defaultDocument)
     const runtimeContract = file.runtimeContract === undefined
       ? undefined
       : normalizeRuntimeContract(file.runtimeContract, {

@@ -511,6 +511,22 @@ export class BlackboxVirtualLearnerRunner {
     })
   }
 
+  /**
+   * 只读已落库的最新双评估（2026-12-11）：评审页打开已有报告时不再走 POST 的幂等检查，
+   * 直接读 blackbox JSON 里的 refereeReports / actorAuditReports。
+   */
+  async getStoredReports(sessionId: string) {
+    const session = await this.getSession(sessionId)
+    const state = parseStageResults(session.stageResults)
+    assertBlackboxSessionMode(state)
+    const platform = this.latestRefereeReport(state)
+    const actor = this.latestActorAuditReport(state)
+    return {
+      platform: platform ? { ...platform, reused: true } : null,
+      actor: actor ? { ...actor, reused: true } : null
+    }
+  }
+
   async getSnapshot(sessionId: string) {
     const session = await this.getSession(sessionId)
     const state = parseStageResults(session.stageResults)

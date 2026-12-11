@@ -83,7 +83,8 @@ describe('结构消肿：重复的「本节进展」撤除，知识点掌握上�
   it('主题总结并入概览卡，知识点掌握紧随其后（不再有独立主题卡）', () => {
     const live = strip(card);
     const summary = live.indexOf('class="completion-summary"');
-    const summaryTopic = live.indexOf('class="summary-topic"');
+    /* 2026-12-11 起 summary-topic 与 summary-richtext 共用 class，按前缀匹配，别再钉死单个类名 */
+    const summaryTopic = live.search(/class="[^"]*summary-topic/);
     const knowledge = live.indexOf('id="sec-knowledge"');
     const perf = live.indexOf('id="sec-perf"');
     expect(live, '独立主题卡又回来了').not.toContain('id="sec-topic"');

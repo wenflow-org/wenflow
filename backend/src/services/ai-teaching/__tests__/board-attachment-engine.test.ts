@@ -18,6 +18,7 @@ const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
 const mockTurnSkill = jest.fn()
 const mockDesignBoard = jest.fn()
+const mockDesignVisualCanvasBoard = jest.fn()
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -35,11 +36,15 @@ jest.mock('../../../skills', () => ({
 jest.mock('../../../skills/teaching-turn', () => ({ teachingTurnAgentDefinition: {} }))
 jest.mock('../teaching-board-design.service', () => ({
   designBoard: (...args: unknown[]) => mockDesignBoard(...args),
+  designVisualCanvasBoard: (...args: unknown[]) => mockDesignVisualCanvasBoard(...args),
+  // 默认关闭；仅在 visual-canvas 接线用例里显式打开，避免既有用例改走生成式白板。
+  isVisualCanvasBoardEnabled: () => process.env.BOARD_VISUAL_CANVAS === '1',
 }))
 jest.mock('../TeachingContextBuilder', () => ({
   buildTeachingScenarioContext: jest.fn(async () => ({
     subject: '生物', topic: '光合作用的两阶段', taskTitle: '说出两阶段各自的作用',
     taskDescription: '读懂材料后复述', taskType: 'acquire',
+    verifiedFacts: ['光反应给暗反应提供 ATP 与 NADPH'],
     taskProfile: { knowledgeType: 'conceptual', cognitiveLevel: 'understand' },
     currentTaskContext: { description: '复述材料', acceptanceCriteria: '能说出两阶段关系' },
     cognitiveFrame: { targetRelation: '结构与功能', transferGoal: null, cognitiveLevel: 'understand' },
@@ -217,6 +222,7 @@ beforeEach(() => {
   mockReleaseOperation.mockResolvedValue(undefined)
   mockTurnSkill.mockResolvedValue(turnSkillResult())
   mockDesignBoard.mockResolvedValue({ figure: null, reason: 'not-needed' })
+  mockDesignVisualCanvasBoard.mockReset()
 })
 
 describe('#243 白板防复读：引擎真实入参下守卫必须生效', () => {
@@ -380,5 +386,42 @@ describe('#244 看板指代守卫：引擎真实入参', () => {
     const verdict = realValidator(artifactWith(DEIXIS_REPLY), input)
     expect(verdict.valid).toBe(false)
     expect(verdict.failureReason).toBe('TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD')
+  })
+})
+
+describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
+  const original = process.env.BOARD_VISUAL_CANVAS
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.BOARD_VISUAL_CANVAS
+    else process.env.BOARD_VISUAL_CANVAS = original
+  })
+
+  it('设计结果 figure → 本轮 assistant 挂上 visual-canvas 板，task 带 verifiedFacts', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    mockDesignVisualCanvasBoard.mockResolvedValue({
+      outcome: 'figure',
+      action: 'replace',
+      figure: {
+        engine: 'visual-canvas',
+        kind: 'visual-canvas',
+        caption: null,
+        spec: { title: '两阶段', visualSummary: '左右两栏对照', html: '<div>ok</div>' },
+      },
+      summary: '白板已更新',
+      reason: 'ok',
+    })
+    const session = sessionRecord(boardAt(1), [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    // 本用例验证「无旧板 → 生成式白板新建」，清掉 sessionArtifacts.board
+    ;(session.teachingState as any).sessionArtifacts = {}
+
+    const { assistant } = await runTurn(session, '光反应给暗反应送什么？')
+
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
+    expect(mockDesignVisualCanvasBoard.mock.calls[0][0].task.verifiedFacts)
+      .toEqual(['光反应给暗反应提供 ATP 与 NADPH'])
+    expect(assistant.figures?.some((f: any) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
   })
 })

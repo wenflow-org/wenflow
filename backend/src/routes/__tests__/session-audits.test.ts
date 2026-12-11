@@ -9,13 +9,15 @@ const mockFindMany = jest.fn()
 const mockRunLeasedExclusive = jest.fn()
 const mockReferee = jest.fn()
 const mockActorAudit = jest.fn()
+const mockGetStoredReports = jest.fn()
 
 jest.mock('../../virtual-lab/blackbox-runner', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: mockRunLeasedExclusive,
     referee: mockReferee,
-    actorAudit: mockActorAudit
+    actorAudit: mockActorAudit,
+    getStoredReports: mockGetStoredReports
   }
 }))
 
@@ -91,6 +93,41 @@ describe('session-audits 独立评审面', () => {
       code: 'DB_BUSY',
       retryable: true
     })
+  })
+
+  it('GET /sessions/:id/reports：直接读已落库报告，不触发 POST 生成', async () => {
+    mockGetStoredReports.mockResolvedValue({
+      platform: { id: 'report-1', reused: true },
+      actor: null
+    })
+
+    const handler = getGetHandler('/sessions/:sessionId/reports')
+    const res = createResponse()
+    await handler({ params: { sessionId: 'session-1' } }, res)
+
+    expect(mockGetStoredReports).toHaveBeenCalledWith('session-1')
+    expect(mockRunLeasedExclusive).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { platform: { id: 'report-1', reused: true }, actor: null }
+    })
+  })
+
+  it('GET /sessions/:id/reports：读取失败走共享类型化响应', async () => {
+    mockGetStoredReports.mockRejectedValue(Object.assign(
+      new Error('模拟会话不存在'),
+      { code: 'NOT_FOUND', statusCode: 404, retryable: false }
+    ))
+
+    const handler = getGetHandler('/sessions/:sessionId/reports')
+    const res = createResponse()
+    await handler({ params: { sessionId: 'missing' } }, res)
+
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: false,
+      code: 'NOT_FOUND'
+    }))
   })
 
   it('GET /sessions：只列已终止的黑盒会话，并带报告存在性', async () => {

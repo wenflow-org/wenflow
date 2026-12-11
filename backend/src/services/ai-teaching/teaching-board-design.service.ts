@@ -9,6 +9,7 @@
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { normalizeTeachingFigureForProbe, type TeachingFigure } from '../../skills/teaching-turn';
+import { auditVisualCanvasGeometry } from '../../skills/teaching-turn/visual-canvas-guard';
 import { FIGURE_KIND_GUIDE } from './teaching-visual.service';
 import type { BoardIntent } from './board-intent';
 import { BOARD_LESSON_KIND_GUIDE, isDegenerateMatrixFigure } from './board-lesson';
@@ -57,7 +58,7 @@ const LESSON_BOARD_DESIGNER_SYSTEM = BOARD_DESIGNER_PROMPT
 const BOARD_DESIGNER_MODEL = process.env.BOARD_DESIGNER_MODEL?.trim() || undefined;
 
 export interface BoardDesignRequest {
-  task: { title: string; description: string; taskType: string; material?: string | null };
+  task: { title: string; description: string; taskType: string; material?: string | null; verifiedFacts?: string[] | null };
   scenario: { subject: string; topic: string; learnerLevel: string };
   studentSays: string;
   kindHint?: string | null;
@@ -209,7 +210,8 @@ export async function designBoard(
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
           temperature: attempt === 0 ? 0.2 : 0.45,
-          maxTokens: 16_000,
+          // 2026-12-11 实跑：16k 仍会被推理吃满，统一给到 64k，避免板图在正文前被截断。
+          maxTokens: 64_000,
         },
       });
       if (!result.success || !result.output) {
@@ -249,7 +251,7 @@ export async function designBoard(
 }
 
 export interface VisualCanvasBoardRequest {
-  task: { title: string; description: string; taskType: string; material?: string | null };
+  task: { title: string; description: string; taskType: string; material?: string | null; verifiedFacts?: string[] | null };
   scenario: { subject: string; topic: string; learnerLevel: string };
   studentSays: string;
   teacherReply: string;
@@ -315,7 +317,9 @@ export async function designVisualCanvasBoard(
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
           temperature: attempt === 0 ? 0.35 : 0.5,
-          maxTokens: 16_000,
+          // 2026-12-11 实跑：8192 在“先想几千 token 再写 html”时直接 finish_reason=length，
+          // 重试也只是再赌一次；visual-canvas 同样统一给到 64k。
+          maxTokens: 64_000,
         },
       });
       if (!result.success || !result.output) {
@@ -339,6 +343,17 @@ export async function designVisualCanvasBoard(
       });
       if (normalized.figure) {
         const spec = (normalized.figure.spec ?? {}) as Record<string, unknown>;
+        const htmlStr = typeof spec.html === 'string' ? spec.html : '';
+        const geoIssues = auditVisualCanvasGeometry(htmlStr);
+        if (geoIssues.length > 0 && attempt === 0) {
+          lastReason = `几何排版缺陷：${geoIssues.map((i) => i.message).join('；')}`;
+          logger.info('[AITeaching] visual-canvas 检测到 SVG 溢出，触发一次定向修复', {
+            sessionId: context.sessionId,
+            taskId: context.taskId,
+            issues: geoIssues.map((i) => i.code),
+          });
+          continue;
+        }
         return {
           outcome: 'figure',
           action,

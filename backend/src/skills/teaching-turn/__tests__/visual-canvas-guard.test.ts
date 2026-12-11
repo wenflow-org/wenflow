@@ -1,4 +1,4 @@
-import { normalizeVisualCanvasSpec, validateVisualCanvasHtml } from '../visual-canvas-guard';
+import { auditVisualCanvasGeometry, normalizeVisualCanvasSpec, validateVisualCanvasHtml } from '../visual-canvas-guard';
 import { normalizeTeachingFigureForProbe } from '../index';
 import { openBoard, boardPromptInputForTeacher, buildBoardFigureAttachment } from '../../../services/ai-teaching/board-state';
 
@@ -55,5 +55,57 @@ describe('visual-canvas-guard & board-state integration', () => {
       expect(check.ok).toBe(false);
       if (!check.ok) expect(check.reason).toBe(expected);
     }
+  });
+
+  it('detects SVG text overflowing its enclosing rect or clipping viewBox', () => {
+    const overflowHtml = `<div><svg viewBox="0 0 680 320">
+      <rect x="460" y="210" width="160" height="56" rx="8" />
+      <text x="540" y="242" text-anchor="middle" font-size="14">边界靠什么定·秩序靠什么维持</text>
+    </svg></div>`;
+    const issues = auditVisualCanvasGeometry(overflowHtml);
+    expect(issues.some((i) => i.code === 'svg-text-overflow-rect')).toBe(true);
+
+    const cleanHtml = `<div><svg viewBox="0 0 680 320">
+      <rect x="440" y="210" width="200" height="56" rx="8" />
+      <text x="540" y="242" text-anchor="middle" font-size="13">明确边界</text>
+    </svg></div>`;
+    expect(auditVisualCanvasGeometry(cleanHtml)).toEqual([]);
+  });
+
+  it('detects annotation path crossing label text, but not a label sitting above a line', () => {
+    // 2026-12-11 实跑 rev1：虚线括号 M110 178 Q300 195 450 178 正好从 y=192 的标签中间穿过。
+    const crossingHtml = `<div><svg viewBox="0 0 680 220">
+      <text x="280" y="192" font-size="11" text-anchor="middle">第2列与第1列成比例：不是主元列</text>
+      <path d="M110 178 Q 300 195 450 178" fill="none" stroke="var(--wf-warm)" stroke-dasharray="4 4" />
+    </svg></div>`;
+    const issues = auditVisualCanvasGeometry(crossingHtml);
+    expect(issues.some((i) => i.code === 'svg-path-overlaps-text')).toBe(true);
+
+    // 正常做法：箭头线在 y=49，标签在 y=42（字底约 44.75），不应误报。
+    const cleanHtml = `<div><svg viewBox="0 0 680 220">
+      <line x1="150" y1="49" x2="520" y2="49" stroke="var(--wf-accent)" />
+      <text x="335" y="42" font-size="11" text-anchor="middle">x₂=1</text>
+    </svg></div>`;
+    expect(auditVisualCanvasGeometry(cleanHtml)).toEqual([]);
+  });
+
+  it('detects overlapping text pills, but not two separated pills', () => {
+    // 2026-12-11 Git 实跑 rev2：两个 origin/main 标签胶囊 x=515..645 与 x=605..735 压叠 40px。
+    const overlapHtml = `<div><svg viewBox="0 0 760 400">
+      <rect x="515" y="38" width="130" height="24" rx="12" />
+      <text x="580" y="54" text-anchor="middle" font-size="12">origin/main</text>
+      <rect x="605" y="38" width="130" height="24" rx="12" />
+      <text x="670" y="54" text-anchor="middle" font-size="12">origin/main?</text>
+    </svg></div>`;
+    const issues = auditVisualCanvasGeometry(overlapHtml);
+    expect(issues.some((i) => i.code === 'svg-label-overlap')).toBe(true);
+
+    const cleanHtml = `<div><svg viewBox="0 0 760 400">
+      <rect x="515" y="38" width="130" height="24" rx="12" />
+      <text x="580" y="54" text-anchor="middle" font-size="12">origin/main</text>
+      <rect x="650" y="38" width="100" height="24" rx="12" />
+      <text x="700" y="54" text-anchor="middle" font-size="12">origin/main?</text>
+    </svg></div>`;
+    expect(auditVisualCanvasGeometry(cleanHtml)).toEqual([]);
   });
 });

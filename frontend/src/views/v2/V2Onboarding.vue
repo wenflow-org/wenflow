@@ -340,17 +340,21 @@ async function goDashboard() {
   width: 34px; height: 4px;
   border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
-  transition: background-color 0.28s ease, width 0.28s var(--mk-ease-out);
+  transition: background-color 0.18s ease, width 0.18s var(--mk-ease-out);
 }
 .ob__progress span.is-on { background: var(--blue); }
 .ob__progress span[aria-current="step"] { width: 44px; }
 
-/* 步骤切换动画：原型 wf-screen-in = 纵向 8px 上浮（原 translateX(±14px) 是横向推移） */
+/* 步骤切换动画：原型 wf-screen-in = 纵向 8px 上浮（原 translateX(±14px) 是横向推移）。
+   2026-12-11 C 端移动走查：out-in 的 140+220ms 加进度条 280ms，快速连点会像卡了半秒；
+   进出各自压到 80/160ms，并在过渡期禁掉旧页点击，避免连点跨两步。 */
 .ob-swap-enter-active {
-  transition: opacity 0.22s var(--mk-ease-out), transform 0.22s var(--mk-ease-out);
+  transition: opacity 0.16s var(--mk-ease-out), transform 0.16s var(--mk-ease-out);
+  pointer-events: none;
 }
 .ob-swap-leave-active {
-  transition: opacity 0.14s ease-in, transform 0.14s ease-in;
+  transition: opacity 0.08s ease-in, transform 0.08s ease-in;
+  pointer-events: none;
 }
 .ob-swap-enter-from {
   opacity: 0;
@@ -663,7 +667,7 @@ async function goDashboard() {
 .ob__back {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--muted);
   background: none; border: 0;
@@ -679,6 +683,7 @@ async function goDashboard() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
   padding: 11px 26px;
   font-size: calc(14.5px * var(--mk-fs-scale));
   font-weight: 700;
@@ -728,8 +733,8 @@ async function goDashboard() {
      保持 display:block + margin auto 的居中方式，靠 line-height 把文字居中，
      换成 flex 会让它撑满整行、丢掉「一枚小字按钮」的样子。 */
   padding: 4px 8px;
-  min-height: 36px;
-  line-height: 28px;
+  min-height: 44px;
+  line-height: 36px;
   cursor: pointer;
   border-radius: var(--mk-radius-md);
   transition: color 0.15s, background 0.15s;

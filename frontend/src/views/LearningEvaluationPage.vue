@@ -123,6 +123,7 @@
           :busy="completeTaskBusy"
           :blocked="!!settleBlocked"
           :knowledge-points="knowledgePoints"
+          :final-board="finalBoardFigure"
           @advisory-action="handleAdvisoryAction"
         />
 
@@ -273,12 +274,17 @@
                     />
                     <div v-if="entry.message.figures?.length" class="evaluation-transcript-board-label">
                       <span>白板更新</span>
+                      <span v-if="entry.message.figures.some((f) => f.supersededBy)">含已作废版本</span>
                     </div>
-                    <TeachingFigure
+                    <template
                       v-for="(f, fi) in (entry.message.figures || [])"
                       :key="'f' + index + '-' + fi"
-                      :figure="f"
-                    />
+                    >
+                      <div v-if="f.supersededBy" class="evaluation-transcript-superseded">
+                        白板 v{{ f.boardRevision ?? '?' }} 已被 v{{ f.supersededBy }} 替代；旧版仅作历史快照，不参与课后结论。
+                      </div>
+                      <TeachingFigure v-else :figure="f" />
+                    </template>
                   </div>
                   <!-- 伴学插话（2026-11-20 走查）：课堂里伴学会在老师回合旁插一句，
                        存成 assistant.peerMessage；当堂对话此前只回放老师主文，回看时这段互动直接消失。 -->
@@ -759,9 +765,29 @@ const transcriptTotalCount = computed(() => transcriptEntries.value.length);
     小测按时间线里的回放卡计。不用消息总数去凑。 */
 const transcriptBoardCount = computed(() => transcriptEntries.value.filter((entry) => (
   entry.kind === 'message'
-  && ((entry.message.figures?.length || 0) > 0 || (entry.message.diagrams?.length || 0) > 0)
+  && (
+    (entry.message.figures?.some((f) => !f.supersededBy) || false)
+    || (entry.message.diagrams?.length || 0) > 0
+  )
 )).length);
 const transcriptCheckpointCount = computed(() => transcriptEntries.value.filter((entry) => entry.kind === 'checkpoint').length);
+/** 本节终版知识白板：倒序取最后一次更新的板书/视觉画布，置顶到课后总结卡里帮助 1 秒回忆整课结构 */
+const finalBoardFigure = computed(() => {
+  const entries = transcriptEntries.value;
+  let fallback: any = null;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    if (entry.kind !== 'message') continue;
+    const figs = entry.message.figures || [];
+    for (let j = figs.length - 1; j >= 0; j -= 1) {
+      const f = figs[j];
+      if (!f) continue;
+      if (f.kind === 'visual-canvas' || f.board) return f;
+      if (!fallback) fallback = f;
+    }
+  }
+  return fallback;
+});
 const visibleTranscriptEntries = computed(() => (
   transcriptExpanded.value ? transcriptEntries.value : []
 ));
@@ -2128,6 +2154,34 @@ onUnmounted(() => {
 }
 
 /* 白板更新提示：图和正文同列，先给一个小标签再落图，和座舱/课堂页同一读法 */
+.evaluation-transcript-item__body :deep(strong),
+.evaluation-transcript-item__body :deep(b) {
+  font-weight: 600;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+[data-theme='dark'] .evaluation-transcript-item__body :deep(strong),
+[data-theme='dark'] .evaluation-transcript-item__body :deep(b) {
+  color: #f8fafc;
+  background: rgba(96, 165, 250, 0.16);
+}
+.evaluation-transcript-item__body :deep(blockquote) {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 2.5px solid color-mix(in srgb, var(--blue, #3b82f6) 55%, var(--line));
+  background: color-mix(in srgb, var(--line) 24%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.evaluation-transcript-item__body :deep(ul),
+.evaluation-transcript-item__body :deep(ol) {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+.evaluation-transcript-item__body :deep(li) {
+  margin: 0 0 6px;
+}
 .evaluation-transcript-board-label {
   display: flex;
   align-items: baseline;
@@ -2144,6 +2198,18 @@ onUnmounted(() => {
 
 .evaluation-transcript-board-label span:last-child {
   color: var(--faint);
+}
+
+/* 旧版白板只留作审计快照：默认不重画错误画面，明确告知已被后续版本替代 */
+.evaluation-transcript-superseded {
+  margin: 4px 0 8px;
+  padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 /* 小测回放卡（只读）：高亮学生所选 + 通过/未通过判定；正确答案服务端不下发，不展示 */

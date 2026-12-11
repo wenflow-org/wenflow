@@ -39,6 +39,10 @@ inputs:
     # sandbox:path.normalizedInput.prerequisiteTree ⇒ 对账永远取不到值。
     ref: sandbox:path.prerequisiteTree
     desc: RPKT 前提知识缺口链（可选，用于校验 KC 依赖是否覆盖已知缺口）
+  - name: existingKcs
+    type: object[]?
+    ref: sandbox:path.existingKcs
+    desc: 本路径前序阶段已生成的 KC 清单（[{ kcId, name, taxonomy }]，可选；渐进展开 Stage 2+ 时由编排层注入，用于跨阶段语义复用已有 kcId）
 rules:
   - 只做 KC 标注，不评价路径质量
   - 每个 coreConcept 原则上按真实可独立复习的学科能力点自然收敛为 1-3 个 KC（多阶段路径通常合计 8-14 个；单点/少阶段的路径按概念数自然给——1 个概念 1-3 个 KC 就是完整产出，不设全路径下限。不为了凑数把同一能力拆成多个近义词；若按 prerequisiteTree 将 unknownConcepts 归入首个需要它的 coreConcept 下，允许顺延）；当核心概念本身是法条清单、多流派/多命题并列等**确实需要逐项列举**的内容时，允许到 4 个（上限 4，不要超过）；每个 KC 是一个可独立习得、可单独评估的能力单元
@@ -54,7 +58,8 @@ rules:
     正例（带学科锚点 + 可测判断）：「经典条件化反驳本能反应」（14 字，长例可缩）「区分华生行为主义与托尔曼认知地图」「皮亚杰守恒任务揭示的儿童认知结构」「识别手动挡半联动临界点」
   - KC 命名：动词或学科锚定短语 + 单一可观测对象，控制在 16 字以内；不含从句、不引用规则原文或口诀。
   - KC 应是可复用能力，不是任务步骤：遇到「选定例子/画对比图/检查连线/回头补漏」等纯脚手架或作业整理任务时，**不要为它新造 procedural KC**，直接把它关联到它所服务的实质学科 KC 上（`linkedKCs` 指向该学科 KC 即可）。
-  - KC 名字在同一条路径内保持稳定：同一个能力不要造两个名字；被多个任务用到时引用同一个 kcId
+  - KC 名字在同一条路径内保持稳定：同一个能力不要造两个名字或两个 kcId；跨阶段复用旧能力时直接引用同一个 kcId，不要另起近义新名（如把「行变换保持列向量线性关系」换个说法再造「行变换保持列间线性关系」）
+  - 若输入提供 existingKcs（本路径前序阶段已建好的 KC 清单）：当本阶段任务涉及的能力与 existingKcs 中某条语义等价时，**必须直接复用其原有的 kcId**（可直接写进 taskKcLinks.linkedKCs 或 prerequisiteKCs，无需换种说法再造新 kcId）；只有真正新增的能力单元才新建 kcId
   - KC 标注 taxonomy（factual|conceptual|procedural|metacognitive）
   - KC 之间标注 prerequisiteKCs（前置依赖：要理解 KC-B 必须先掌握 KC-A）；prerequisiteKCs 是 kcId 字符串数组（如 ["kc-1a"]），不要写成对象
   - prerequisite 是知识依赖，不是讲授顺序：只有当「没掌握 A 就不可能掌握 B」时才标 A→B；
@@ -63,7 +68,7 @@ rules:
     要么是某个**已被关联** KC 的前置（prerequisite 边的上游）。两样都不占的 KC 是孤岛——
     先自问它是不是某条任务的执行步骤：是则删掉，不是则并入语义最近的 KC；
     **不要为了让它"挂上"而硬造一条 taskKcLinks**（前置 KC 天然不会被任务直接关联，这是正常的）
-  - 每个 subtask 关联到至少 1 个 KC（通过 taskKcLinks 里的 linkedKCs 字段，复数）
+  - 每个 subtask 关联到 **1–3 个本课直接主测的核心 KC**（通过 taskKcLinks 里的 linkedKCs 字段，复数）；综合/汇总类任务优先关联本课真正主测的综合 KC（如「政策新闻三派立场坐标系定位」），上游前置依赖已通过 prerequisiteKCs 表达，**不要把整条前置链的所有旧 KC 全堆进同一节综合课的 linkedKCs**（否则会稀释单课焦点与覆盖率）
   - taskKcLinks 必须覆盖输入 subtasks 的**每一项**，且每项都要逐字回显该项的 taskKey 作为该条链接的
     taskKey（稳定键，禁止改写、省略或自造）；taskTitle 照抄输入的 title——它既供人读对照，
     也是 taskId 缺失时的回退匹配键（旧标注/未绑定链接靠它），不得改写或省略。

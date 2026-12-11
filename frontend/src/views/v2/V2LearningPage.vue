@@ -6287,8 +6287,22 @@ onBeforeUnmount(() => {
      留 16px 防 iOS 聚焦缩放，只能压 placeholder——与目标对话页同款口径。 */
   .composer__textarea::placeholder { font-size: calc(15px * var(--mk-fs-scale)); }
   .composer__attach { margin-top: 4px; }
-  .composer__send { width: 40px; height: 40px; } /* 触屏 hit area 40（桌面 32 圆形） */
-  .composer__img-btn { width: 40px; height: 40px; } /* 同上：图片入口触屏 hit area 40 */
+  .composer__send { width: 44px; height: 44px; } /* 触屏 hit area 44（桌面 32 圆形） */
+  .composer__img-btn { width: 44px; height: 44px; } /* 同上：图片入口触屏 hit area 44 */
+  /* 顶栏三颗控件视觉仍保持 32/36 的紧凑档，热区外扩到 44：390 下同时放返回、
+     标题、完成、知识点、菜单，直接放大盒子会把标题挤没（2026-12-11 C 端移动走查）。 */
+  .learn__back,
+  .learn__finishbtn,
+  .learn__kpbtn,
+  .learn__head-right :deep(.imm-menu__btn) { position: relative; }
+  .learn__back::before,
+  .learn__finishbtn::before,
+  .learn__kpbtn::before,
+  .learn__head-right :deep(.imm-menu__btn)::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
   /* 触屏没有键盘快捷键提示：这行是「Enter 发送 · Shift+Enter 换行」+ AI 声明，不隐藏的话两者
      在 340px 里折成两行（hint 行 17→33px）。隐藏后只剩声明，居中与入口页 .goal__ai-note 一致。 */
   .composer__hint > .composer__hint-note { display: none; }
@@ -6586,26 +6600,30 @@ onBeforeUnmount(() => {
   padding-right: 4px;
 }
 .msg__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.msg__bubble--html :deep(p) { margin: 0 0 11px; }
+.msg__bubble--html {
+  line-height: 1.75;
+}
+.msg__bubble--html :deep(p) { margin: 0 0 14px; }
 .msg__bubble--html :deep(p:last-child) { margin-bottom: 0; }
-/* 气泡内的排版层级（2026-12-05 走查：Quiet UI 拆掉了框和彩标，正文内部的字重/留白/轻引用
-   就必须自己立起来——此前只有 p / ul / code / pre 四条，strong、em、blockquote、li 全走
-   UA 默认值，三四段等灰等细的文字糊成一片，看不出哪句是结论、哪条是原句、最后要回答什么）。
-   原则：只靠字重与亮度差，不加颜色、不加框、不加底——保持 Quiet，不变成「AI 报告」。 */
+/* 气泡内的排版层级（2026-12-11 升级：兼顾 Quiet 温度与 3 秒扫读层次——
+   核心词轻底纹提亮、短列表与轻引用拉开呼吸感、末尾提问句自动锚定）。 */
 
-/* 结论 / 关键词：提亮到正文之上，字重 600。暗色下正文是 #efeff0 一档的浅灰，
-   强调必须再白一档才看得出来；亮色下正文已是近黑，强调交给字重（加深会糊成一团黑）。 */
+/* 结论 / 关键词：字重 600 + 极淡局部强调底纹，0.5 秒跳出视线 */
 .msg__bubble--html :deep(strong),
 .msg__bubble--html :deep(b) {
   font-weight: 600;
   color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
 }
 /* 暗色的强调规则必须走 :deep()：v-html 注入的 <strong> 不带 scopeId，
    普通写法编译成 `strong[data-v-x]` 永远匹配不上（这条以前就是这么失效的）。 */
 [data-theme='dark'] .msg__bubble--html :deep(strong),
 [data-theme='dark'] .msg__bubble--html :deep(b) {
-  color: var(--wf-text-primary);
+  color: #f8fafc;
   font-weight: 600;
+  background: rgba(96, 165, 250, 0.16);
 }
 
 /* 斜体：中文没有真斜体，靠字重与色阶表达，不硬用 oblique（会把汉字挤成歪的） */
@@ -6616,29 +6634,49 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-/* 短列表（2–3 条并列对比）：项间距 4px、段前后 10px，比段落紧一档——
-   列表是「一眼看完的一组」，不该占掉和段落一样的高度。 */
+/* 短列表（2–3 条并列对比）：项间距 6px、段前后 12px，清晰分点扫读 */
 .msg__bubble--html :deep(ul),
 .msg__bubble--html :deep(ol) {
-  margin: 10px 0;
+  margin: 12px 0;
   padding-left: 20px;
 }
-.msg__bubble--html :deep(li) { margin: 0 0 4px; }
+.msg__bubble--html :deep(li) { margin: 0 0 6px; }
 .msg__bubble--html :deep(li:last-child) { margin-bottom: 0; }
 .msg__bubble--html :deep(ul > li) { list-style: disc outside; }
 .msg__bubble--html :deep(ol > li) { list-style: decimal outside; }
-.msg__bubble--html :deep(li::marker) { color: var(--faint); }
+.msg__bubble--html :deep(li::marker) { color: color-mix(in srgb, var(--blue, #3b82f6) 65%, var(--faint)); }
 
-/* 轻引用：引用材料原句 / 类比落点。2px 中性左线 + 缩进，不加底色不加引号——
-   底一加就变成「引用块」，而这里要的只是「这句话是素材，不是我的话」。 */
+/* 轻引用：引用材料原句 / 学生原话。强调左线 + 极淡底色，一眼区隔素材与老师讲解 */
 .msg__bubble--html :deep(blockquote) {
-  margin: 10px 0;
-  padding: 2px 0 2px 12px;
-  border-left: 2px solid color-mix(in srgb, var(--line) 90%, var(--ink));
+  margin: 12px 0;
+  padding: 6px 12px;
+  border-left: 2.5px solid color-mix(in srgb, var(--blue, #3b82f6) 55%, var(--line));
+  background: color-mix(in srgb, var(--line) 24%, transparent);
+  border-radius: 0 6px 6px 0;
   color: var(--muted);
+}
+[data-theme='dark'] .msg__bubble--html :deep(blockquote) {
+  background: rgba(148, 163, 184, 0.08);
+  border-left-color: rgba(96, 165, 250, 0.55);
 }
 .msg__bubble--html :deep(blockquote p) { margin: 0 0 6px; }
 .msg__bubble--html :deep(blockquote p:last-child) { margin-bottom: 0; }
+
+/* 末尾「轮到你了」提问/行动收束段：轻分隔线 + 左侧强调竖线，让学生 0.5 秒锁定作答目标 */
+.msg__bubble--html :deep(p.wf-turn-ask) {
+  margin-top: 16px;
+  padding: 8px 12px;
+  border-left: 2.5px solid var(--blue, #3b82f6);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 7%, transparent);
+  border-radius: 0 8px 8px 0;
+  color: var(--mk-ink);
+  font-weight: 500;
+}
+[data-theme='dark'] .msg__bubble--html :deep(p.wf-turn-ask) {
+  border-left-color: #60a5fa;
+  background: rgba(96, 165, 250, 0.11);
+  color: #f1f5f9;
+}
 
 /* 分隔线：提示词里禁用了，这里兜住存量历史消息——细且淡，不抢视线 */
 .msg__bubble--html :deep(hr) {
@@ -7177,6 +7215,9 @@ onBeforeUnmount(() => {
     gap: 3px;
     padding: 3px 4px;
   }
+  /* 未来阶段不可点，也不再占一行小字：手机档只留「已完成 + 当前」，
+     把 7 个 12px 标签的密度降下来（2026-12-11 C 端移动走查）。 */
+  .lessonbar__step:not(.is-done):not(.is-current) { display: none; }
 }
 
 /* 板书放大层：教具纸同 TeachingFigure（浅色纸面，暗色主题下不翻转） */

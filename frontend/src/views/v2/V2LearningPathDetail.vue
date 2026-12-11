@@ -236,8 +236,8 @@
                   <template v-else>{{ stageNo(stage, si) }}</template>
                 </span>
                 <span class="stage__title">
-                  <strong>阶段 {{ stageNo(stage, si) }} · {{ stage.title }}</strong>
-                  <small>{{ stage.goal || stage.description }}</small>
+                  <strong><span class="stage__title-prefix">阶段 {{ stageNo(stage, si) }} · </span>{{ stage.title }}</strong>
+                  <small>{{ stageSubtitle(stage) }}</small>
                 </span>
                 <span class="stage__prog">{{ stageTasks(stage).length ? `${stageDoneCount(stage)} / ${stageTasks(stage).length}` : '待解锁' }}</span>
                 <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }">⌄</span>
@@ -253,11 +253,16 @@
                        同屏读作上下复读机；引用已经挂在任务行上，阶段头再报一遍没有新增信息。 -->
                   <!-- 渐进式课表（2026-11-18 方向三）：未来阶段只出骨架，课表等上一阶段学完再生成。
                        第 1 阶段没有「上一阶段」（单阶段路径更是如此，2026-12-05 起合法）：空课表只说正在准备。 -->
-                  <p v-if="!stageTasks(stage).length" class="stage__pending">
-                    {{ si === 0
-                      ? '课表正在准备 · 稍后回来即可开始'
-                      : '课表待解锁 · 学完上一阶段后开放' }}
-                  </p>
+                  <div v-if="!stageTasks(stage).length" class="stage__pending" :class="{ 'stage__pending--preparing': si === 0 }">
+                    <span class="stage__pending-icon" aria-hidden="true">
+                      <svg v-if="si === 0" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.6V6h-2v7.4l5.2 3.1 1-1.7-4.2-2.2z"/></svg>
+                      <svg v-else viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V9a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM9 9a3 3 0 0 1 6 0v2H9V9z"/></svg>
+                    </span>
+                    <span class="stage__pending-copy">
+                      <strong>{{ si === 0 ? '课表正在准备' : '课表待解锁' }}</strong>
+                      <small>{{ si === 0 ? '稍后回来即可开始' : '学完上一阶段后自动生成' }}</small>
+                    </span>
+                  </div>
                   <template v-for="task in stageTasks(stage)" :key="task.id">
                   <div
                     class="task"
@@ -360,18 +365,27 @@
                   </div>
                   </div>
                   <div v-if="expandedTaskGoalIds.has(task.id) && hasTaskGoalDetail(task)" class="task__goal-detail">
-                    <p v-if="task.coreConcept" class="task__goal-row"><b>核心概念：</b>{{ task.coreConcept }}</p>
+                    <div v-if="task.coreConcept" class="task__goal-row">
+                      <span class="task__goal-label">核心概念</span>
+                      <p class="task__goal-value">{{ task.coreConcept }}</p>
+                    </div>
                     <!-- 本课说明（2026-12-05 走查）：上方「本课要解决」是这句话的前 72 字预览，
                          展开后再原样重打一遍整段等于同一段话读两次。改为「原地续读」——
                          展开时预览行隐去，这里给出完整正文；收起时反之。既不复读也不丢尾段。 -->
-                    <p v-if="task.description" class="task__goal-row"><b>本课说明：</b>{{ task.description }}</p>
+                    <div v-if="task.description" class="task__goal-row">
+                      <span class="task__goal-label">本课说明</span>
+                      <p class="task__goal-value">{{ task.description }}</p>
+                    </div>
                     <div v-if="taskObjectivesOf(task).length" class="task__goal-row">
-                      <b>学习目标：</b>
-                      <ul>
+                      <span class="task__goal-label">学习目标</span>
+                      <ul class="task__goal-list">
                         <li v-for="(obj, oi) in taskObjectivesOf(task)" :key="oi">{{ obj }}</li>
                       </ul>
                     </div>
-                    <p v-if="task.acceptanceCriteria" class="task__goal-row"><b>学完能做到：</b>{{ task.acceptanceCriteria }}</p>
+                    <div v-if="task.acceptanceCriteria" class="task__goal-row">
+                      <span class="task__goal-label">学完能做到</span>
+                      <p class="task__goal-value">{{ task.acceptanceCriteria }}</p>
+                    </div>
                   </div>
                   <!-- #64 P-39：手动结构编辑（时长步进 / 插 / 删）。顺序权威=subtasks.order，保存后静默刷新。
                        2026-11-06 二次走查：面板从「卡片外的虚线框」收进任务卡内部
@@ -2444,20 +2458,35 @@ const TASK_TYPE_LABELS: Record<string, string> = {
   practice: '动手练习',
   project: '项目实践',
   quiz: '小测验',
-  acquire: '理解核心原理',
-  deconstruct: '拆解示范',
+  acquire: '理清核心',
+  deconstruct: '拆解案例',
   model: '模仿练习',
   execute: '动手实操',
   diagnose: '诊断纠错',
   refine: '精进训练',
-  consolidate: '巩固复习',
+  consolidate: '综合巩固',
 };
+
+/** 历史存量任务里按布鲁姆层级直译的教材腔标签，统一柔化为通用动作词（2026-12-11） */
+const LEGACY_DISPLAY_LABEL_MAP: Record<string, string> = {
+  理解核心原理: '理清核心',
+  深入分析原理: '深入拆解',
+  评估概念适用性: '边界判断',
+  记忆与回顾: '要点回顾',
+};
+
+/** 阶段副标题：优先展示面向学习者的人话 description，不把后台验收 Rubric（goal）直接糊在卡片头 */
+function stageSubtitle(stage: Record<string, any>): string {
+  const desc = typeof stage?.description === 'string' ? stage.description.trim() : '';
+  const goal = typeof stage?.goal === 'string' ? stage.goal.trim() : '';
+  return desc || goal;
+}
 
 function taskKindText(task: Record<string, any>) {
   const raw = task.displayLabel || task.taskType || task.knowledgeType;
   if (!raw) return '任务';
   const text = String(raw).trim();
-  return TASK_TYPE_LABELS[text] || text;
+  return LEGACY_DISPLAY_LABEL_MAP[text] || TASK_TYPE_LABELS[text] || text;
 }
 
 function goLearn(taskId: string) {
@@ -2899,7 +2928,28 @@ function onWindowResize() {
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
 }
 .stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
-.stage__pending { margin: 6px 2px 2px; padding: 10px 12px; border-radius: var(--mk-radius-md); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+/* 空课表占位（2026-12-11 走查）：原先一行灰字从卡片左缘 26px 起排，比任务标题还靠左，
+   读起来像掉出内容区。现在给图标槽 + 两级文案，文字起点与任务标题对齐（约 57px），
+   锁 / 准备中的语义也由图标先承接。 */
+.stage__pending {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px;
+  margin: 6px 2px 2px; padding: 11px 12px;
+  border: 1px dashed color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: var(--mk-radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.stage__pending-icon {
+  display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--faint);
+}
+.stage__pending-icon svg { display: block; }
+.stage__pending-copy { display: grid; gap: 1px; min-width: 0; }
+.stage__pending-copy strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
+.stage__pending-copy small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.stage__pending--preparing .stage__pending-icon {
+  background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep);
+}
 .task__body strong { display: block; font-size: calc(13.5px * var(--mk-fs-scale)); }
 .task__body small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .task__cta {
@@ -2920,22 +2970,46 @@ function onWindowResize() {
 .task__goal-toggle {
   margin-left: 8px; padding: 2px 8px; border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line); background: transparent;
-  color: var(--blue-deep); font: inherit; font-size: calc(11.5px * var(--mk-fs-scale)); cursor: pointer;
+  color: var(--blue-deep); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
      它是任务行里唯一的「展开/收起目标」入口，抬 min-height 不改视觉密度。 */
   min-height: 36px;
   display: inline-flex; align-items: center;
 }
 .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+/* 展开的本课目标（2026-12-11 C 端移动走查）：原先是一整块 280×246 的灰底圆角盒子，
+   四段长文糊在一起，像在任务卡里又塞了一张卡。现在去掉盒底，改为左侧细引线 +
+   标签/正文两列：手机档标签在上、正文吃满宽，方块感消失，扫读顺序仍是「概念 → 说明 → 目标 → 验收」。 */
 .task__goal-detail {
-  grid-column: 2; margin-top: 8px; padding: 10px 12px;
-  border-radius: var(--mk-radius-md); border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
-  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; color: var(--mk-muted);
+  grid-column: 2;
+  margin-top: 8px;
+  padding: 10px 0 2px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  background: none;
+  border-radius: 0;
+  display: grid;
+  gap: 9px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--mk-muted);
 }
-.task__goal-row { margin: 0 0 6px; }
-.task__goal-row:last-child { margin-bottom: 0; }
-.task__goal-row ul { margin: 4px 0 0 18px; padding: 0; }
+.task__goal-row {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.task__goal-label {
+  font-size: calc(11px * var(--mk-fs-scale));
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1.8;
+  color: var(--faint);
+}
+.task__goal-value { margin: 0; }
+.task__goal-list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 2px; }
 
 /* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭。
    2026-12-05 走查：此前 align-items: flex-start + padding-top 56 把它顶贴在顶部导航附近，
@@ -3593,6 +3667,50 @@ function onWindowResize() {
   .hero__deliverable,
   .hero__metrics,
   .hero__actions { grid-column: 1 / -1; }
+  /* 交付物在 390 下会被 flex 压成「标签 + 234px 正文 + 13px 竖排展开键」：
+     改为两列网格，展开键独占第二行，正文拿到整行剩余宽；按钮保持 44 触控高。 */
+  .hero__deliverable {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 2px var(--wf-space-2);
+  }
+  .hero__deliverable-line { grid-column: 2; }
+  .hero__deliverable > .hero__desc-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+    padding: 8px 0 0;
+  }
+  /* 阶段头：状态数字与进度不再和长标题抢同一行——标题独占主列，进度落到第二行。
+     卡片左列已用编号表达「阶段 N」，标题前缀在手机档省掉，避免同屏报两次数。 */
+  .stage__head {
+    grid-template-columns: 30px minmax(0, 1fr) 20px;
+    grid-template-rows: auto auto;
+    gap: 2px 10px;
+    padding: 13px 14px;
+  }
+  .stage__no { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 28px; height: 28px; }
+  .stage__title { grid-column: 2; grid-row: 1; }
+  .stage__title-prefix { display: none; }
+  .stage__prog { grid-column: 2; grid-row: 2; justify-self: start; }
+  .stage__chev { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  /* 任务卡里的「本课要解决」最长实测 5 行，首屏看不到任务主体；预览压 2 行，
+     完整说明仍由「看本课目标」展开承接。 */
+  .task__goal-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* 「看本课目标」与同排任务 CTA / 微调保持 40 的视觉盒，热区再外扩 2px 到 44：
+     之前直接把盒子抬到 44，反而成了任务行里最突兀的一枚大方块（2026-12-11 复查）。 */
+  .task__goal-toggle { position: relative; min-height: 40px; }
+  .task__goal-toggle::before { content: ''; position: absolute; inset: -2px; }
+  @media (max-width: 640px) {
+    .task__goal-row { grid-template-columns: 1fr; gap: 2px; }
+    .task__goal-label { line-height: 1.4; }
+  }
   .stages__empty { padding: 20px 16px; }
   .sidecard { padding: 12px 14px; }
   .sidecard strong { font-size: calc(14px * var(--mk-fs-scale)); }

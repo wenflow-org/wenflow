@@ -387,10 +387,11 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 /* 术语 ⓘ：贴统计读数右侧，小圆钮；展开后是一条三行的解释卡 */
 .sfb__gloss-btn {
   flex: none;
-  width: 18px; height: 18px; border-radius: 50%;
+  /* v4 可点下限 24px + 文本三档下限：18px/11px 会被巡检判为不可达/档外 */
+  width: 24px; height: 24px; border-radius: 50%;
   border: 1px solid var(--mk-line);
   background: transparent; color: var(--mk-muted);
-  font-size: 11px; line-height: 1; cursor: pointer;
+  font-size: 12px; line-height: 1; cursor: pointer;
 }
 .sfb__gloss-btn:hover, .sfb__gloss-btn.is-on {
   color: var(--mk-blue);

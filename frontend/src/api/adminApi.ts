@@ -2214,9 +2214,14 @@ export const restoreUser = async (userId: string) => {
  */
 export const adminSessionAuditsApi = {
   /** 最近可评审的会话（已终止 + blackbox-api）：评审页空态的入口列表。
-   *  报告存在性随行下发（hasReferee/hasActor），点开走同一份幂等逻辑，不重复计费。 */
+   *  报告存在性随行下发（hasReferee/hasActor）：已有报告直接走 getStoredReports 打开；
+   *  未生成才走 generateEvaluations（同一份幂等逻辑，不重复计费）。 */
   listAuditableSessions: async (limit = 20) => {
     return adminAxios.get('/admin/session-audits/sessions', { params: { limit } })
+  },
+  /** 只读已落库的最新双报告：已有报告的会话点开/深链进来直接进报告，不再走生成。 */
+  getStoredReports: async (sessionId: string) => {
+    return adminAxios.get(`/admin/session-audits/sessions/${sessionId}/reports`)
   },
   /** 双评估：referee 终局评审 + actor 角色保真审计（报告按 fingerprint 幂等复用）。
    *  2026-11-22 审计：后端同步跑两次 LLM 评估，30s 默认超时会让首跑前端必断、后端却继续

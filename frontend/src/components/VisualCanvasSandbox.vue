@@ -137,6 +137,70 @@ const srcdoc = computed(() => {
   var id = ${JSON.stringify(frameId)};
   var root = document.getElementById('wf-root');
   var last = 0;
+  function fitSvgText() {
+    if (!root) return;
+    var svgs = root.querySelectorAll('svg');
+    for (var s = 0; s < svgs.length; s++) {
+      var svg = svgs[s];
+      var vb = svg.viewBox && svg.viewBox.baseVal;
+      if (!vb || !vb.width || !vb.height) continue;
+      var rects = [];
+      var rectNodes = svg.querySelectorAll('rect');
+      for (var r = 0; r < rectNodes.length; r++) {
+        try {
+          var rb = rectNodes[r].getBBox();
+          if (rb.width > 20 && rb.height > 14 && rb.width < vb.width * 0.88) {
+            rects.push({ el: rectNodes[r], box: rb });
+          }
+        } catch (e) {}
+      }
+      var texts = svg.querySelectorAll('text');
+      for (var t = 0; t < texts.length; t++) {
+        var el = texts[t];
+        try {
+          var tb = el.getBBox();
+          if (!tb || tb.width <= 0) continue;
+          var cx = tb.x + tb.width / 2;
+          var cy = tb.y + tb.height / 2;
+          // 1) If text sits inside a rect and overflows it, shrink font or apply textLength
+          for (var k = 0; k < rects.length; k++) {
+            var rbox = rects[k].box;
+            if (cx >= rbox.x - 4 && cx <= rbox.x + rbox.width + 4 && cy >= rbox.y - 2 && cy <= rbox.y + rbox.height + 2) {
+              var maxW = Math.max(24, rbox.width - 14);
+              if (tb.width > maxW) {
+                var ratio = maxW / tb.width;
+                var cs = parseFloat(window.getComputedStyle(el).fontSize || '13');
+                if (ratio >= 0.72 && cs > 10) {
+                  el.style.fontSize = Math.max(10, Math.floor(cs * ratio * 10) / 10) + 'px';
+                } else {
+                  el.setAttribute('textLength', String(Math.floor(maxW)));
+                  el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+                }
+                tb = el.getBBox();
+              }
+              break;
+            }
+          }
+          // 2) Keep text inside viewBox horizontal bounds
+          var pad = 8;
+          if (tb.width > vb.width - pad * 2) {
+            el.setAttribute('textLength', String(Math.floor(vb.width - pad * 2)));
+            el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+            tb = el.getBBox();
+          }
+          if (tb.x < vb.x + pad) {
+            var dxL = (vb.x + pad) - tb.x;
+            var curX = parseFloat(el.getAttribute('x'));
+            if (!isNaN(curX)) el.setAttribute('x', String(Math.round((curX + dxL) * 10) / 10));
+          } else if (tb.x + tb.width > vb.x + vb.width - pad) {
+            var dxR = (tb.x + tb.width) - (vb.x + vb.width - pad);
+            var curXR = parseFloat(el.getAttribute('x'));
+            if (!isNaN(curXR)) el.setAttribute('x', String(Math.round((curXR - dxR) * 10) / 10));
+          }
+        } catch (e) {}
+      }
+    }
+  }
   function report() {
     if (!root) return;
     var h = Math.ceil(root.getBoundingClientRect().height);
@@ -145,14 +209,18 @@ const srcdoc = computed(() => {
       try { window.parent.postMessage({ type: 'wf-canvas-height', id: id, height: h }, '*'); } catch (e) {}
     }
   }
+  function init() {
+    fitSvgText();
+    report();
+  }
   if (typeof ResizeObserver !== 'undefined' && root) {
     new ResizeObserver(report).observe(root);
   }
-  window.addEventListener('load', report);
-  setTimeout(report, 60);
+  window.addEventListener('load', init);
+  setTimeout(init, 40);
   setTimeout(report, 260);
 })();
-<\/script>
+${'</'}script>
 </body>
 </html>`;
 });
@@ -178,7 +246,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .wf-sandbox {
   width: 100%;
-  border-radius: 10px;
+  /* 10px 不在圆角阶梯（4/6/8/12/16/999）上，对齐 md 档 */
+  border-radius: 12px;
   overflow: hidden;
   background: #ffffff;
 }

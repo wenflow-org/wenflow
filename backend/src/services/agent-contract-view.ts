@@ -101,6 +101,10 @@ export const SANDBOX_EXTRA_KEYS: Record<string, string[]> = {
     // 否则 strict 对账判失败（sandbox-path-unregistered / sandbox-ref-unregistered）。
     'pathTopology',
     'normalizedInput.pathTopologyHint',
+    // 跨阶段 KC 复用（2026-12-11）：path-kc-mapping 声明 ref: sandbox:path.existingKcs
+    // （前序阶段已建好的 KC 清单，渐进展开 Stage 2+ 时由编排层注入）；未登记会让
+    // contract-closure / 沙盘 ref 对账判「声明与装配脱节」。
+    'existingKcs',
   ],
   'teaching-agent': [
     'session.messages',

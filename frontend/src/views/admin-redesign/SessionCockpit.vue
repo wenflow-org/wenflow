@@ -752,6 +752,10 @@
                            运营在座舱里能直接看到老师当时摆的图，而不是只看到「见图」二字。 -->
                       <div v-if="entry.message.figures?.length" class="cp-board-update">
                         <span class="cp-board-update__label">白板更新</span>
+                        <span
+                          v-if="entry.message.figures.some((f) => f.supersededBy)"
+                          class="cp-board-update__label"
+                        >已被后续版替代（审计快照）</span>
                       </div>
                       <TeachingDiagram
                         v-for="(diagram, di) in entry.message.diagrams"

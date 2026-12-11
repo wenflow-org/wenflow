@@ -196,6 +196,7 @@ export async function buildTeachingTurnInput(
     // 本课材料本体（2026-11-18 materialPayload；2026-11-19 审计补装配）：此前只送给白板设计器，
     // 教师 LLM 拿不到题面/日志/样本，条件规则 `scenario.taskMaterial` 也因此恒被剥离。
     taskMaterial: context.taskMaterialPayload ?? null,
+    ...(context.verifiedFacts?.length ? { verifiedFacts: context.verifiedFacts } : {}),
     ...(hardGates.materialVisibilityIssue ? { materialVisibilityIssue: true } : {}),
     // 课堂契约（2026-11-19）：最低必须完成集 + 当前支线预算/指令。契约稳定，支线逐回合变化。
     lessonContract: context.lessonContract ?? null,

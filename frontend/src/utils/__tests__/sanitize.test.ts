@@ -109,4 +109,18 @@ describe('renderAiMessageHtml 功能存活', () => {
     expect(placeholder?.textContent).toContain('B["pd.read_excel(路径)"]');
     expect(doc(out).querySelector('pre code.language-mermaid')).toBeNull();
   });
+
+  it('课堂专用渲染自动为多段回复末尾的提问/行动段标记 .wf-turn-ask', () => {
+    const out = renderAiMessageHtmlWithMermaid('这一步抓得准，**第一问才是分歧的根**。\n\n用一句话说清：三派最根本的分歧卡在哪一问上？');
+    const ask = doc(out).querySelector('p.wf-turn-ask');
+    expect(ask).not.toBeNull();
+    expect(ask?.textContent).toContain('哪一问上');
+
+    // 单段短问不加框，纯陈述结尾也不加框
+    const single = renderAiMessageHtmlWithMermaid('你觉得这一步对吗？');
+    expect(doc(single).querySelector('p.wf-turn-ask')).toBeNull();
+
+    const plainEnd = renderAiMessageHtmlWithMermaid('第一段解释。\n\n今天先收在这里，下节课继续。');
+    expect(doc(plainEnd).querySelector('p.wf-turn-ask')).toBeNull();
+  });
 });

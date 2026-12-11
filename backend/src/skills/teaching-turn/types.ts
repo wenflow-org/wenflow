@@ -127,6 +127,11 @@ export interface TeachingTurnInput {
      * description 只是简介；核心 yaml 规则「以材料为准组织课堂」按此键判定与消费。
      */
     taskMaterial?: string | null;
+    /**
+     * 已核验学科事实（可选槽位，2026-12-11 SSOT 事故）：出题期确定性脚本/人工核验写入。
+     * 与 taskMaterial 一起构成学科事实真源；boardContext 只负责视觉与编号，不得覆盖这里。
+     */
+    verifiedFacts?: string[] | null;
     /** 学生当轮明确说「看不到数/表/图上的数据」：代码检出后置真，reply 必须直接补全文本材料，图文互锁让位。 */
     materialVisibilityIssue?: boolean;
     /** 课堂契约（2026-11-19）：最低必须完成集；由 lifecycle 建课冻结，模型只读。 */
