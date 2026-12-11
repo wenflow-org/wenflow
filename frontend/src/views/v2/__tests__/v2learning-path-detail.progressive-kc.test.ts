@@ -57,7 +57,7 @@ describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
   it('终局交付物卡与拓扑徽标使用后端字段', () => {
     expect(source).toContain('class="hero__deliverable"');
     expect(source).toContain('finalDeliverable');
-    expect(source).toContain('走完会拿到');
+    expect(source).toContain('完成本路径后');
     expect(source).toContain('TOPOLOGY_LABELS');
     expect(source).toContain('topologyLabel');
   });

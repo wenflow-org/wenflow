@@ -128,6 +128,13 @@ const srcdoc = computed(() => {
     accent-color: var(--wf-accent);
     cursor: pointer;
   }
+  @media (max-width: 480px) {
+    #wf-root { padding: 10px 10px 12px; }
+    #wf-root table { width: 100%; }
+    /* 720px 宽的流程 SVG 压到 280px 后 12.5px 字只剩 ~5px。宽扁流程图在手机档
+       把字号抬到 20px（视口内 ~8px），再由 fitSvgText 按矩形收口。 */
+    #wf-root svg[data-wf-wide-svg] text { font-size: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -209,10 +216,70 @@ const srcdoc = computed(() => {
       try { window.parent.postMessage({ type: 'wf-canvas-height', id: id, height: h }, '*'); } catch (e) {}
     }
   }
+  /**
+   * 窄屏（≤480px）修正模型生成的固定多列网格。
+   * 2026-12-11 课后总结实测：模型常写 grid-template-columns: 96px 1fr 108px
+   * 这类三列，宿主把 720px 画布压到 280px 后，中间列只剩 30px，中文逐字竖排。
+   * 这里把「三列及以上且某列被挤到 64px 以下」的网格改成两行：
+   * 首列独占一行，后两列左右分布；宽屏恢复原样。
+   */
+  function normalizeNarrowGrids() {
+    if (!root) return;
+    var narrow = window.innerWidth <= 480;
+    var svgs = root.querySelectorAll('svg');
+    for (var s = 0; s < svgs.length; s++) {
+      var vb = (svgs[s].getAttribute('viewBox') || '').split(/\\s+/).map(parseFloat);
+      var wide = vb.length === 4 && vb[2] >= 600 && vb[3] > 0 && vb[3] <= 200;
+      if (narrow && wide) svgs[s].setAttribute('data-wf-wide-svg', '1');
+      else svgs[s].removeAttribute('data-wf-wide-svg');
+    }
+    var nodes = root.querySelectorAll('*');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (narrow) {
+        if (el.getAttribute('data-wf-narrow')) continue;
+        var cs = window.getComputedStyle(el);
+        if (cs.display !== 'grid' && cs.display !== 'inline-grid') continue;
+        var tracks = (cs.gridTemplateColumns || '').split(/\\s+/).filter(function (v) { return v && v !== 'none'; });
+        var box = el.getBoundingClientRect();
+        if (tracks.length === 2 && box.width < 360 && (el.textContent || '').trim().length >= 18) {
+          // 两栏对照卡在 280px 下也会把副标题挤成竖排，直接上下堆叠
+          el.setAttribute('data-wf-narrow', 'stack');
+          el.style.setProperty('grid-template-columns', 'minmax(0, 1fr)', 'important');
+          continue;
+        }
+        if (tracks.length < 3) continue;
+        var minTrack = Infinity;
+        for (var t = 0; t < tracks.length; t++) {
+          var px = parseFloat(tracks[t]);
+          if (isFinite(px)) minTrack = Math.min(minTrack, px);
+        }
+        if (box.width >= 340 && minTrack >= 64 && el.scrollWidth <= el.clientWidth + 1) continue;
+        el.setAttribute('data-wf-narrow', '1');
+        el.style.setProperty('grid-template-columns', 'minmax(0, 1fr) auto', 'important');
+        el.style.setProperty('column-gap', '8px', 'important');
+        el.style.setProperty('row-gap', '2px', 'important');
+        if (el.firstElementChild) el.firstElementChild.style.setProperty('grid-column', '1 / -1', 'important');
+      } else if (el.getAttribute('data-wf-narrow')) {
+        el.removeAttribute('data-wf-narrow');
+        el.style.removeProperty('grid-template-columns');
+        el.style.removeProperty('column-gap');
+        el.style.removeProperty('row-gap');
+        if (el.firstElementChild) el.firstElementChild.style.removeProperty('grid-column');
+      }
+    }
+  }
   function init() {
-    fitSvgText();
+    try {
+      normalizeNarrowGrids();
+      fitSvgText();
+    } catch (e) {}
     report();
   }
+  window.addEventListener('resize', function () {
+    normalizeNarrowGrids();
+    setTimeout(report, 40);
+  });
   if (typeof ResizeObserver !== 'undefined' && root) {
     new ResizeObserver(report).observe(root);
   }
@@ -230,7 +297,9 @@ function onMessage(event: MessageEvent) {
   if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
   const h = Number(data.height);
   if (Number.isFinite(h) && h > 0) {
-    frameHeight.value = Math.max(160, Math.min(920, Math.ceil(h)));
+    // 上限从 920 抬到 2400：窄屏把多列网格折成两行后画布会明显变高，
+    // 920 会直接裁掉「按方向归堆」等下半段内容（2026-12-11 课后总结走查）。
+    frameHeight.value = Math.max(160, Math.min(2400, Math.ceil(h)));
   }
 }
 
@@ -297,6 +366,7 @@ onBeforeUnmount(() => {
 }
 
 .wf-sandbox__expand {
+  flex: 0 0 auto;
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 6px;
@@ -304,6 +374,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: #64748b;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .wf-sandbox--dark .wf-sandbox__expand {
@@ -321,5 +392,18 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   transition: height 140ms ease;
+}
+
+@media (max-width: 640px) {
+  .wf-sandbox__head {
+    padding: 8px 10px 4px;
+  }
+
+  /* 放大是画布唯一入口，手机档抬到 44px 触控下限 */
+  .wf-sandbox__expand {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: calc(12.5px * var(--mk-fs-scale, 1));
+  }
 }
 </style>

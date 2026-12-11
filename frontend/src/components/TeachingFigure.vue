@@ -631,4 +631,13 @@ const ariaLabel = computed(() => {
   font-size: calc(13px * var(--mk-fs-scale));
   cursor: pointer;
 }
+
+@media (max-width: 640px) {
+  /* 2026-12-11 课后走查：关闭键 31px 高，低于 44 触控下限 */
+  .figure-zoom__btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
 </style>

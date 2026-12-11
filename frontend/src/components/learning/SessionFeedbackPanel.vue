@@ -656,11 +656,11 @@ onMounted(load)
     margin-top: 14px;
   }
 
-  /* 移动端提交键（2026-11-06 走查）：48px 全圆大胶囊在一张 90px 高的卡里像另一个页面的按钮；
-     收成 38px / 8px 方角，与报告页其余按钮同档 */
+  /* 移动端提交键（2026-12-11 课后总结走查）：38px 低于 44 触控下限，
+     改成 44px 全宽方角按钮；仍与报告页其余按钮同档圆角。 */
   .session-feedback__actions .feedback-btn {
     width: 100%;
-    height: 38px;
+    height: 44px;
     border-radius: var(--mk-radius-md);
     font-size: calc(13px * var(--mk-fs-scale));
   }

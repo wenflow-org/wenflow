@@ -113,7 +113,7 @@
             <!-- 交付物收紧成一行（2026-11-25 走查）：原大框 + 「N 个阶段都朝这份成果收口」
                  与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
             <div v-if="finalDeliverable" class="hero__deliverable">
-              <span class="hero__deliverable-tag">走完会拿到</span>
+              <span class="hero__deliverable-tag">完成本路径后</span>
               <p
                 ref="deliverableRef"
                 class="hero__deliverable-line"
@@ -383,7 +383,7 @@
                       </ul>
                     </div>
                     <div v-if="task.acceptanceCriteria" class="task__goal-row">
-                      <span class="task__goal-label">学完能做到</span>
+                      <span class="task__goal-label">完成本路径后</span>
                       <p class="task__goal-value">{{ task.acceptanceCriteria }}</p>
                     </div>
                   </div>
@@ -458,7 +458,7 @@
           </div><!-- /stages-col -->
 
           <!-- 2026-11-25 单栏化：右栏不再常驻（300px 常驻列把首屏切成两半，且「设计意图」
-               与 hero 的「走完会拿到」重复）。依据型信息整体收进「路径说明」弹层，默认关闭；
+               与 hero 的「完成本路径后」重复）。依据型信息整体收进「路径说明」弹层，默认关闭；
                主列吃满 1080px，阶段与任务优先。 -->
           <Teleport to="body">
             <!-- v-show 而不是 v-if：弹层内容常驻 DOM（关闭时 display:none），
@@ -2239,7 +2239,7 @@ function taskLockReason(task: Record<string, any>): string {
 /* ---------- 进度 ---------- */
 const allTasks = computed(() => stages.value.flatMap((s) => stageTasks(s)));
 const finalDeliverable = computed(() => {
-  // 2026-11-20：顶栏「走完会拿到」要读末阶段 goal，而不是 goal 层最初确认的
+  // 2026-11-20：顶栏「完成本路径后」要读末阶段 goal，而不是 goal 层最初确认的
   // firstDeliverable——后者是路径级最早可见成果，路径生成后可能与末阶段验收脱节
   // （语法路径：顶部写 5 个句子，末阶段已是 10 个含从句与非谓语的长句）。
   // 2026-11-25：改由后端拓扑策略下发 deliverableFromLastStage（builder=true，教材/多单元=false），
@@ -2354,7 +2354,7 @@ const sceneRows = computed(() => {
   const s = sceneSummary.value;
   if (!s || typeof s === 'string') return [];
   const rows: Array<{ label: string; value: string }> = [];
-  // 2026-11-25 走查：删掉「预计产出」（与 hero「走完会拿到」同源）和「目标状态」
+  // 2026-11-25 走查：删掉「预计产出」（与 hero「完成本路径后」同源）和「目标状态」
   // （同一件事的第三种说法）——首屏不再复读三遍；设计意图只保留原始问题与背景约束。
   // 规划焦点（confirmedProposal.keyStages）与阶段列表重复，也不再展示。
   if (s.timeBudget) rows.push({ label: '时间预算', value: String(s.timeBudget) });

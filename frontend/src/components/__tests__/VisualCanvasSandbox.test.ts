@@ -27,6 +27,12 @@ describe('TeachingFigure visual-canvas sandbox', () => {
     const srcdoc = iframe.attributes('srcdoc') || '';
     expect(srcdoc).toContain("default-src 'none'");
     expect(srcdoc).toContain('viewBox="0 0 600 260"');
+    // 2026-12-11 课后总结走查：模型固定三列网格在 280px 画布里逐字竖排。
+    // 沙箱在窄屏把被挤扁的多列网格折成「首列独占 + 后两列左右」。
+    expect(srcdoc).toContain('normalizeNarrowGrids');
+    expect(srcdoc).toContain("data-wf-narrow");
+    expect(srcdoc).toContain("grid-template-columns', 'minmax(0, 1fr) auto'");
+    expect(srcdoc).toContain('@media (max-width: 480px)');
     expect(wrapper.find('.wf-sandbox__title').text()).toBe('《差序格局》水波纹同心圆');
     expect(wrapper.find('.wf-sandbox__badge').text()).toBe('可交互');
   });

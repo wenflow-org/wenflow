@@ -33,7 +33,7 @@
              开课 0/4 就摆「完成」会读成催进度或可随时结课；提前离开用 ⋯ 菜单的
              「结束学习（不计入完成）」，两者语义分开。 -->
         <button
-          v-if="canCompleteLesson && !showReadyBanner"
+          v-if="!initing && canCompleteLesson && !showReadyBanner"
           type="button"
           class="learn__finishbtn"
           aria-label="完成本节"
@@ -122,7 +122,8 @@
                  菜单里改对下一节课生效，不骗「本节立即」。
                  2026-12-05 课堂走查：原来右侧是「已开启 / 已关闭」蓝底胶囊，读起来像只读状态标，
                  不像能点。改成标准 Toggle：轨道 + 滑块 + role="switch"，位置本身就是状态。
-                 文字标签仍保留（「已开启」紧贴开关右侧），状态既能看形状也能读字。 -->
+                 2026-12-11 走查：状态字并排挤在标题右边，把菜单撑宽到开关溢出弹层；
+                 改为标题下第二行「下节生效 · 已开启」，开关独占右侧，状态仍可读字。 -->
             <button
               type="button"
               class="learn__menu-item"
@@ -130,16 +131,15 @@
               :aria-checked="webSupplementAllowed"
               @click="toggleWebSupplement"
             >
-              <span class="learn__menu-lead">
+              <span class="learn__menu-lead learn__menu-lead--switch">
                 <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-                <span>联网查资料</span>
-                <span class="learn__menu-meta">下节生效</span>
-              </span>
-              <span class="learn__menu-switch-wrap">
-                <span class="learn__menu-switch-state">{{ webSupplementAllowed ? '已开启' : '已关闭' }}</span>
-                <span class="learn__menu-switch" :class="{ 'learn__menu-switch--on': webSupplementAllowed }" aria-hidden="true">
-                  <i class="learn__menu-switch-knob"></i>
+                <span class="learn__menu-copy">
+                  <span>联网查资料</span>
+                  <span class="learn__menu-meta">下节生效 · {{ webSupplementAllowed ? '已开启' : '已关闭' }}</span>
                 </span>
+              </span>
+              <span class="learn__menu-switch" :class="{ 'learn__menu-switch--on': webSupplementAllowed }" aria-hidden="true">
+                <i class="learn__menu-switch-knob"></i>
               </span>
             </button>
           </div>
@@ -235,24 +235,42 @@
          要求旧分支走完才挂新分支 —— 结果是正文永不挂载，页面永久停在「正在准备本节内容…」。
          改用 CSS 关键帧做淡入（见 .learn__stage/.learn__body 的 animation）：CSS 动画即使不执行，
          元素也停在默认的可见状态，不会把关键内容藏起来。 -->
-    <div v-if="initing" class="learn__stage">
-      <div class="stage-card">
-        <span class="spinner"></span>
-        <h2>正在准备本节内容…</h2>
-        <!-- 2026-11-24：标题已在顶栏（任务名 + 第 N / M 节），加载态不再复读一遍。 -->
-        <p v-if="initRetrying">正在重试，请稍候。</p>
-        <div class="stage-card__skeleton"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
-        <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
-        <div class="stage-card__actions">
-          <button v-if="initStuck" type="button" class="btn-primary" @click="boot()">重新尝试</button>
-          <button type="button" class="btn-ghost" @click="goBack">‹ 返回路径详情</button>
+    <div v-if="initing" class="learn__stage learn__stage--loading">
+      <div class="stage-card stage-card--loading" role="status" aria-live="polite">
+        <!-- 2026-12-11 加载态走查：右侧状态、左侧板书骨架。整屏只放一张小卡仍像弹窗，
+             补一块与真实课堂同构的板书占位，等待期间就能读出「课正在搭起来」。 -->
+        <aside class="stage-board" aria-hidden="true">
+          <span class="stage-board__eyebrow"></span>
+          <span class="stage-board__title"></span>
+          <div class="stage-board__canvas">
+            <i></i><i></i><i></i>
+          </div>
+          <div class="stage-board__rows"><i></i><i></i><i></i></div>
+        </aside>
+        <div class="stage-status">
+          <span class="spinner"></span>
+          <h2>正在准备本节内容…</h2>
+          <!-- 开场生成实测可到 50s+，先把预期时长说清，用户不会把正常等待读成卡死。 -->
+          <p class="stage-card__hint">
+            {{ initStuck
+              ? '加载时间比预期长，可以重新尝试，或先返回路径详情。'
+              : (initRetrying
+                ? '正在重试，请稍候。'
+                : '正在准备学习材料与本节开场，通常需要几十秒；请保持页面打开。') }}
+          </p>
+          <div class="stage-card__skeleton" aria-hidden="true"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
+          <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
+          <div class="stage-card__actions">
+            <button v-if="initStuck" type="button" class="btn-primary" @click="boot()">重新尝试</button>
+            <button type="button" class="btn-ghost" @click="goBack">‹ 返回路径详情</button>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- 初始化失败 -->
-    <div v-else-if="initError" class="learn__stage">
-      <div class="stage-card">
+    <div v-else-if="initError" class="learn__stage learn__stage--terminal">
+      <div class="stage-card stage-card--terminal">
         <span class="stage-card__warn">!</span>
         <h2>本节暂时开不了课</h2>
         <p>{{ friendlyError }}</p>
@@ -1407,11 +1425,20 @@ const isReviewMode = computed(() => route.query.mode === 'review');
 /** 延伸学（#124）：从完成浮层进入，基于已完成的本课做额外学习；不结算任务。用 ref 而非 computed——
  *  进入延伸课时只改 URL 不触发路由重载，刷新后靠 ?mode=extension 恢复。 */
 const extensionMode = ref(route.query.mode === 'extension');
+/** 开课请求按「当前 URL + 显式延伸意图」判模式，不只读 ref（2026-12-11 结算后继续练习竞态）：
+ *  从总结页 router.push 进来时若组件实例/初始化时序让 ref 落后一帧，会误走常规开课，
+ *  服务端把已完成任务回成 completed，又静默退回总结页——用户看到的就是「第一次点了没反应」。
+ *  ref 仍保留：课堂内 startExtension() 用 history.replaceState 同步 URL，不一定触发 route 更新。 */
+const wantsExtension = () => extensionMode.value || route.query.mode === 'extension';
+watch(
+  () => route.query.mode,
+  (mode) => { extensionMode.value = mode === 'extension'; },
+);
 
 /** 按模式开课：常规 / 复习 / 延伸（三处调用点共用，避免各写一份三元）。 */
 function startSessionByMode() {
   if (isReviewMode.value) return aiTeachingAPI.startReviewSession(taskId.value);
-  if (extensionMode.value) return aiTeachingAPI.startExtensionSession(taskId.value);
+  if (wantsExtension()) return aiTeachingAPI.startExtensionSession(taskId.value);
   // 闭卷模式（2026-11-23 同轮复调配套）：用户级偏好存 localStorage，开课时随创建参数下发
   return aiTeachingAPI.startSession(taskId.value, undefined, { allowWebSupplement: webSupplementAllowed.value });
 }
@@ -1544,6 +1571,12 @@ let bootRetryCount = 0;
     「返回」入口常驻——移动端头部返回键 display:none，挂起时页面原本没有任何出口 */
 const initStuck = ref(false);
 let initStuckTimer = 0;
+/** boot 单飞（2026-12-11 结算后继续练习竞态）：延伸课开场 LLM 实测可跑 50s+，
+ *  20s 就亮出的「重新尝试」很容易被点第二下；两次 boot 并发时，先返回的旧请求会把
+ *  页面 replace 回总结页，后到的正确结果无处落地。这里保证同一时刻只有一个 boot 生效；
+ *  到 initStuck 后允许用户重试，旧请求的迟到结果用 runId 丢弃。 */
+let bootInFlight = false;
+let bootRunId = 0;
 /** initing 收尾统一出口：清挂起计时器（try 正常完成与 catch 失败两条路都要走） */
 function finishInit() {
   window.clearTimeout(initStuckTimer);
@@ -2986,15 +3019,20 @@ function readInflight(sessionId: string): InflightMarker | null {
 
 /* ---------- 启动 ---------- */
 async function boot(opts?: { auto?: boolean }) {
+  // 单飞：健康请求进行中忽略重复点击；已到 60s 卡死出口时允许重试，旧请求迟到结果由 runId 丢弃。
+  if (bootInFlight && !initStuck.value) return;
+  const runId = ++bootRunId;
+  bootInFlight = true;
   if (!opts?.auto) bootRetryCount = 0;
   initRetrying.value = opts?.auto === true;
   cancelEvaluationRedirect();
   initing.value = true;
   initError.value = '';
-  // 开课挂起计时：20s 无响应亮出「重新尝试」（见 initStuck 注释）
+  // 开课挂起计时：开场/上下文 LLM 实测可跑 50s+，20s 亮重试会被误点成并发 boot；
+  // 放到 60s 再给「重新尝试」，弱网挂起仍有出口。
   initStuck.value = false;
   window.clearTimeout(initStuckTimer);
-  initStuckTimer = window.setTimeout(() => { if (initing.value) initStuck.value = true; }, 20000);
+  initStuckTimer = window.setTimeout(() => { if (initing.value) initStuck.value = true; }, 60000);
   resumedNotice.value = false;
   assessTarget.value = null;
   confirmCheck.value = null;
@@ -3031,6 +3069,8 @@ async function boot(opts?: { auto?: boolean }) {
   checkpointPending.value = false;
   checkpointSubmitting.value = false;
   completed.value = false;
+  // 重开/重试期间不能继续拿上一局的 session 驱动头部「完成本节」和 ⋯ 菜单
+  session.value = null;
   finalizing.value = false;
   /* pathId 先用 query 兜底落一次（2026-11-03 锁课走查根因修复）：原先只在 startSessionByMode()
      之后才赋值，而「本节暂时开不了课」这条失败路径根本走不到那一行 —— 锁页的「返回路径详情」
@@ -3055,6 +3095,8 @@ async function boot(opts?: { auto?: boolean }) {
     });
 
     const s = (await startSessionByMode()) as unknown as Record<string, any>;
+    // 60s 后用户点了「重新尝试」：旧请求迟到返回时不能再改 UI / 再触发 completed 跳转
+    if (runId !== bootRunId) return;
 
     const task = await taskPromise;
     if (task) {
@@ -3066,6 +3108,11 @@ async function boot(opts?: { auto?: boolean }) {
        此时入口若带 ?pathId= （学习台 CTA）就靠它把「评估页 → 返回学习路径」接回详情页 */
     pathId.value = (route.query.pathId as string) || task?.learningPathId || task?.pathId || task?.learningPath?.id || '';
     if (s.mode === 'completed') {
+      /* 延伸课明确请求了 extension，却回成 completed：不能静默 replace 回总结页
+         （用户看到「继续练习点了没反应」）。给错误态 + 重新尝试，服务端下一轮会恢复已建会话。 */
+      if (wantsExtension()) {
+        throw new Error('延伸课还在准备中，请稍后重新尝试');
+      }
       // P3：服务端已把上次「完成并结算」补结算完成（该任务已完成），直接进入学习反馈，不再新建课堂
       // pathId 透传不断：少了它，评估页的「返回学习路径」只能退回列表页（2026-09-25）
       router.replace({
@@ -3304,6 +3351,7 @@ async function boot(opts?: { auto?: boolean }) {
     }
     finishInit();
   } catch (e: any) {
+    if (runId !== bootRunId) return;
     const code = String(e?.response?.data?.error?.code || e?.response?.data?.error || e?.code || '');
     const busy = e?.response?.status === 409 || code.includes('TEACHING_SESSION_BUSY');
     // 409 BUSY 是可续跑的内部冲突：后台正在启动/结束上一轮，退避后自动重开，不把用户丢到错误页。
@@ -3318,6 +3366,9 @@ async function boot(opts?: { auto?: boolean }) {
     initRetrying.value = false;
     initError.value = e?.message || e?.response?.data?.error?.message || '开课失败，请重试';
     finishInit();
+  } finally {
+    // 只有最新一次 boot 有权释放单飞锁；旧请求迟到时不能把新请求的锁清掉
+    if (runId === bootRunId) bootInFlight = false;
   }
 }
 
@@ -6454,15 +6505,20 @@ onBeforeUnmount(() => {
   text-align: left;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.learn__menu-lead { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
+.learn__menu-lead { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
+.learn__menu-lead--switch { align-items: flex-start; }
+.learn__menu-lead--switch .learn__menu-icon { margin-top: 2px; }
+.learn__menu-copy { display: grid; gap: 1px; min-width: 0; }
+.learn__menu-copy .learn__menu-meta { line-height: 1.35; }
+.learn__menu-item[role='switch'] { gap: var(--wf-space-3); white-space: normal; }
 .learn__menu-icon { flex: none; color: var(--faint); transition: color 0.15s ease; }
 .learn__menu-meta { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 400; color: var(--faint); }
 /* 标准 Toggle（2026-12-05 课堂走查）：原来是「已开启」蓝底胶囊，读起来像只读状态标。
    现在形状本身承担状态：滑块靠右 = 开。轨道 34×18、滑块 14 圆，落在控件档半径内。
-   状态文字仍保留在左侧（右侧紧跟开关），色块退成中性，避免又被读成强调标签。 */
-.learn__menu-switch-wrap { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex: 0 0 auto; }
-.learn__menu-switch-state { font-size: var(--mk-fs-micro); font-weight: 500; color: var(--faint); }
+   2026-12-11 走查：状态字与「下节生效」并排塞在标题右侧，把菜单撑到开关溢出弹层；
+   改为标题下第二行「下节生效 · 已开启」，开关独占右侧。 */
 .learn__menu-switch {
+  flex: 0 0 auto;
   position: relative;
   display: inline-block;
   width: 34px; height: 18px;
@@ -6483,8 +6539,6 @@ onBeforeUnmount(() => {
 }
 .learn__menu-switch--on { background: var(--blue); }
 .learn__menu-switch--on .learn__menu-switch-knob { transform: translateX(16px); }
-.learn__menu-switch--on ~ .learn__menu-switch-state,
-.learn__menu-item[aria-checked='true'] .learn__menu-switch-state { color: var(--blue-deep); }
 .learn__menu-item:hover { background: color-mix(in srgb, var(--surface) 95%, var(--ink)); color: var(--ink); }
 .learn__menu-item:hover .learn__menu-icon { color: var(--ink); }
 .learn__menu-item--danger { color: var(--red-ink); }
@@ -6878,27 +6932,113 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-/* 开课准备/失败：整页居中大卡片，避免窄条感 */
+/* 开课准备/失败：与正文同列的全高状态页（2026-12-11 走查）
+   原来是一张 560px 小卡飘在整屏空灰里，1920 下像弹窗没关干净。现在状态页吃满
+   与课堂正文相同的 880/960 列宽和高度，视觉上就是「课堂正在打开」，不是浮层。 */
 .learn__stage {
   flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 40px 24px;
+  min-height: 0;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  padding: 14px 16px 0;
+}
+@media (min-width: 1024px) {
+  .learn__stage { padding: 22px 30px 0; }
+}
+@media (min-width: 1280px) {
+  .learn__stage { max-width: 960px; }
 }
 .stage-card {
-  width: min(560px, 100%);
+  flex: 1;
+  width: 100%;
+  min-height: 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
-  box-shadow: var(--wf-shadow-raised); /* 悬浮档（原双层自写投影换档） */
-  padding: 36px 32px;
+  border-bottom: 0;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) 0 0; /* 圆角阶梯：卡片 */
+  box-shadow: none;
+  padding: 44px 40px;
   display: grid;
+  align-content: center;
   justify-items: center;
   gap: 14px;
   text-align: center;
+  overflow: auto;
+}
+/* 加载态：左板书骨架 + 右状态，整屏读成一间正在搭起来的课堂 */
+.stage-card--loading {
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  align-items: center;
+  justify-items: stretch;
+  gap: 28px;
+  text-align: left;
+}
+.stage-status {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  min-width: 0;
+  text-align: center;
+}
+.stage-board {
+  align-self: stretch;
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-lg);
+  background: var(--canvas);
+}
+.stage-board__eyebrow,
+.stage-board__title,
+.stage-board__rows i {
+  border-radius: var(--mk-radius-sm);
+  background: linear-gradient(90deg, var(--mk-surface-2) 25%, var(--surface) 50%, var(--mk-surface-2) 75%);
+  background-size: 200% 100%;
+  animation: stage-shimmer 1.4s ease infinite;
+}
+.stage-board__eyebrow { width: 44px; height: 8px; }
+.stage-board__title { width: 72%; height: 14px; }
+.stage-board__canvas {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px dashed color-mix(in srgb, var(--line) 82%, var(--blue) 18%);
+  border-radius: var(--mk-radius-lg);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+.stage-board__canvas i {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--blue) 30%);
+  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
+}
+.stage-board__canvas i:nth-child(2) { width: 56px; height: 56px; }
+.stage-board__rows { display: grid; gap: 8px; }
+.stage-board__rows i { height: 8px; }
+.stage-board__rows i:nth-child(2) { width: 78%; }
+.stage-board__rows i:nth-child(3) { width: 56%; }
+/* 终态（失败/锁课）：回到一张完整四边描边的居中卡，不假装课堂已经搭好 */
+.learn__stage--terminal { justify-content: center; align-items: center; padding-bottom: 22px; }
+.stage-card--terminal {
+  flex: 0 1 auto;
+  width: min(640px, 100%);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--mk-radius-xl);
+  box-shadow: var(--wf-shadow-raised);
+  padding: 32px 28px;
 }
 .stage-card h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
 .stage-card p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
+.stage-card__hint { max-width: 36em; }
 .stage-card__warn {
   width: 44px; height: 44px; border-radius: 50%;
   background: color-mix(in srgb, var(--amber) 14%, transparent);
@@ -6907,7 +7047,7 @@ onBeforeUnmount(() => {
   display: grid; place-items: center;
   border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
 }
-.stage-card__skeleton { display: grid; gap: var(--wf-space-2); width: 100%; margin-top: 6px; }
+.stage-card__skeleton { display: grid; gap: var(--wf-space-2); width: min(420px, 100%); margin-top: 6px; }
 .stage-card__skeleton i {
   height: 12px; border-radius: var(--mk-radius-sm);
   /* mk token 双主题自动跟随（旧字面量 #edf1f8/#f7faff 在深色下是一块刺眼的亮条） */
@@ -6976,7 +7116,19 @@ onBeforeUnmount(() => {
    初始化 .learn__init 80×20），登录态巡检量不到，按基线推导。
    放在文件末尾：同权重下后出现者胜。 */
 @media (max-width: 900px) {
-  .stage-card { padding: 24px 18px; border-radius: var(--mk-radius-modal); }
+  /* 手机档状态卡回到卡片的四边完整描边；桌面才是贴底的工作台面板 */
+  .stage-card {
+    padding: 24px 18px;
+    border-radius: var(--mk-radius-modal);
+    border-bottom: 1px solid var(--line);
+    box-shadow: var(--wf-shadow-raised);
+  }
+  .stage-card--loading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    text-align: center;
+  }
+  .stage-board { display: none; }
   /* 状态卡标题收档：占位卡/完成卡是页级标题 → 18px 档；续读卡是卡内标题 → 14px 档
      （2026-09-24 课堂移动端走查；.stage-card__warn 的「!」是装饰字形不动） */
   .stage-card h2 { font-size: calc(18px * var(--mk-fs-scale)); }

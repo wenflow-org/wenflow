@@ -2714,11 +2714,11 @@ onUnmounted(() => {
 }
 
 /* 按钮档位（2026-11-06 走查）：原来三颗全是 surface 底 + muted 字，一眼看过去像三颗禁用键，
-   手机上尤其分不清该点哪个。现在统一 40 高 / 8px 圆角 / 10px 间距，主操作实心品牌蓝。 */
+   手机上尤其分不清该点哪个。现在统一 44 高 / 8px 圆角 / 10px 间距，主操作实心品牌蓝。 */
 .evaluation-ctabar__btn {
   flex: 1 1 0;
-  min-height: 40px;
-  height: 40px;
+  min-height: 44px;
+  height: 44px;
   padding: 0 10px;
   display: inline-flex;
   align-items: center;

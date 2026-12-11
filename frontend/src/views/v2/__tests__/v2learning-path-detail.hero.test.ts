@@ -121,7 +121,7 @@ describe('V2LearningPathDetail Hero', () => {
     await flushPromises();
     expect(w.find('.sidecard__intent-title').text()).toBe('二战在家备考不崩');
     expect(w.find('.sidecard__rows').text()).not.toContain('规划焦点');
-    // 2026-11-25 去重：预计产出/目标状态与 hero「走完会拿到」重复，不再在设计意图里复读
+    // 2026-11-25 去重：预计产出/目标状态与 hero「完成本路径后」重复，不再在设计意图里复读
     expect(w.find('.sidecard__rows').text()).not.toContain('预计产出');
     expect(w.find('.sidecard__rows').text()).not.toContain('目标状态');
     expect(w.find('.sidecard__rows').text()).toContain('时间预算');
