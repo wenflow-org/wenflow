@@ -24,7 +24,7 @@ AI has made retrieving information and generating answers practically free. What
 WenFlow focuses on **complex goals that cannot simply be outsourced to an AI agent**—things where you need your own judgment and mental models (business decisions, parenting communication, entering a new field). Three deliberate design choices shape the system:
 
 1. **Clarify the problem before building a path**: instead of handing out a fixed curriculum, multi-turn questioning pins down your context, boundaries, acceptance criteria, and daily time before generating staged tasks.
-2. **Round-based teaching instead of free-form chat**: each lesson advances through structured rounds (*explain → ask → check*) with a synchronized whiteboard. When you get stuck, the system switches explanations or fills prerequisite gaps rather than blindly moving on.
+2. **Round-based teaching instead of free-form chat**: each lesson moves through phased rounds (*enter → learn → consolidate → apply → check → complete*) with a synchronized whiteboard. When you get stuck, the system switches explanations or fills prerequisite gaps rather than blindly moving on.
 3. **Review and fatigue in the same loop**: mastery evidence writes back into your learner model so weak points return on an **FSRS-6** spaced-repetition schedule, while daily load and fatigue tracking nudge you to slow down before burning out.
 
 | Dimension | General AI assistant | WenFlow |
@@ -41,11 +41,11 @@ WenFlow focuses on **complex goals that cannot simply be outsourced to an AI age
 
 ### 1. From one sentence to a closed learning loop
 
-Taking *"I want to map out behavioral economics before deciding where to go deep"* as an example:
+Taking *"I want to understand why users make choices that look irrational, starting with a map of the mechanisms"* as an example:
 
 | ① Goal clarification & confirmation | ② Dynamic staged path |
 |---|---|
-| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification.png) | ![Learning path with three stages and five ready lessons in stage one](doc/images/learning-path.png) |
+| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification.png) | ![Learning path with six stages and two ready lessons in stage one](doc/images/learning-path.png) |
 | ③ Round-based classroom & whiteboard | ④ Load, fatigue & review pacing |
 | ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state.png) |
 
@@ -55,22 +55,22 @@ Taking *"I want to map out behavioral economics before deciding where to go deep
 4. **State assessment & feedback**: finishing a lesson produces structured feedback and a path-adjustment advisory (accelerate or slow down), updates FSRS-6 scheduling, and recommends either new material or light consolidation.
 
 <details>
-<summary>Screenshot: Post-lesson feedback and replanning advisory</summary>
+<summary>Screenshot: Post-lesson feedback and next-step advice</summary>
 
-![Post-lesson feedback showing concept mastery, summary, and replanning advisory](doc/images/learning-loop-overview.png)
+![Post-lesson feedback showing concept mastery, summary, and next-step advice](doc/images/learning-loop-overview.png)
 
 </details>
 
 ### 2. Personal library, multi-model routing, and admin observability
 
 - **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
-- **Multi-model gateway & plugins**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, single platform default + user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control, plus plugins for web search, web fetch, decision routing, text-to-image, and MCP tools.
-- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, orchestration & field lineage, Prompt A/B experiments, and the **Virtual Learner Lab** (200 on-demand golden persona cards, cross-day simulation, and an independent LLM judge).
+- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, a single platform default plus user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations include web search and web fetch (System settings → Models & integrations).
+- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, field flow & lineage, Prompt / Skill version A/B experiments, and the **Virtual Learner Lab** (100 on-demand golden learner cards, cross-day simulation, and an independent LLM judge).
 
 <details>
 <summary>Screenshot: Admin console (/admin) platform overview</summary>
 
-![Admin platform overview showing teaching loop funnel, Skill usage, and alerts](doc/images/admin-overview.png)
+![Admin platform overview showing the teaching loop, top Skill calls, and pending alerts](doc/images/admin-overview.png)
 
 </details>
 

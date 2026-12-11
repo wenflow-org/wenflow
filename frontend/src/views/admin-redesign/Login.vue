@@ -135,7 +135,7 @@ const DOMAINS: { label: string; sub: string; icon: Component }[] = [
   { label: '运营', sub: '运营待办、反馈、成就与公告，以及系统设置、用户账号', icon: Megaphone },
   { label: '学习', sub: '目标对话、学习路径、教学会话、学习状态与复习积压', icon: Users },
   { label: '仿真', sub: '虚拟学习者运行、会话评审报告与学习者卡库', icon: FlaskConical },
-  { label: 'Skill', sub: '字段流转、Skill 目录与插件', icon: Sparkles },
+  { label: 'Skill', sub: '字段流转与 Skill 目录', icon: Sparkles },
   { label: '观测与排查', sub: '执行日志、审计日志、成本分析与健康中心', icon: ScrollText }
 ]
 import { useRoute, useRouter } from 'vue-router'
