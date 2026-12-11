@@ -45,9 +45,9 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 
 | ① 目标澄清与方案确认（目标规划） | ② 动态阶段路径（学习路径） |
 |---|---|
-| ![目标澄清与方案确认：学情画像与方向大纲确认弹窗](doc/images/goal-clarification.png) | ![学习路径：6 个阶段，首阶段 2 节课已备好](doc/images/learning-path.png) |
+| ![目标澄清与方案确认：学情画像与方向大纲确认弹窗](doc/images/goal-clarification-2026-12.png) | ![学习路径：6 个阶段，首阶段 2 节课已备好](doc/images/learning-path-2026-12.png) |
 | ③ 回合式课堂与白板（学习台） | ④ 负荷、疲劳与复习调控（学习状态） |
-| ![课堂白板：随讲解展开的结构化对照](doc/images/round-based-learning.png) | ![学习状态：学习负荷、学习疲劳与整体状态趋势](doc/images/learning-state.png) |
+| ![课堂白板：随讲解展开的结构化对照](doc/images/round-based-learning-2026-12.png) | ![学习状态：学习负荷、学习疲劳与整体状态趋势](doc/images/learning-state-2026-12.png) |
 
 1. **目标澄清**：不急着开讲，先通过对话把动机、已有基础和每天能抽出的时间对齐，形成左侧学情画像；大纲成形后在弹窗核对预计产出与方向拆分，确认后才触发路径生成。
 2. **阶段路径**：首阶段直接生成可执行课节（支持开课前微调任务），后续阶段保留骨架并在前序完成后结合实际掌握情况动态解锁或重排。
@@ -57,7 +57,7 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 <details>
 <summary>查看截图：课后学习反馈与下一步建议</summary>
 
-![课后学习反馈：汇总知识点掌握、主题总结与下一步建议](doc/images/learning-loop-overview.png)
+![课后学习反馈：汇总知识点掌握、主题总结与下一步建议](doc/images/learning-loop-overview-2026-12.png)
 
 </details>
 
@@ -70,7 +70,7 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 <details>
 <summary>查看截图：管理后台（/admin）平台总览</summary>
 
-![管理后台平台总览：教学闭环、Skill 调用量与待处理告警](doc/images/admin-overview.png)
+![管理后台平台总览：教学闭环、Skill 调用量与待处理告警](doc/images/admin-overview-2026-12.png)
 
 </details>
 

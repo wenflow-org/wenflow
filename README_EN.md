@@ -45,9 +45,9 @@ Taking *"I want to understand why users make choices that look irrational, start
 
 | ① Goal clarification & confirmation | ② Dynamic staged path |
 |---|---|
-| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification.png) | ![Learning path with six stages and two ready lessons in stage one](doc/images/learning-path.png) |
+| ![Goal clarification and plan confirmation dialog](doc/images/goal-clarification-2026-12.png) | ![Learning path with six stages and two ready lessons in stage one](doc/images/learning-path-2026-12.png) |
 | ③ Round-based classroom & whiteboard | ④ Load, fatigue & review pacing |
-| ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state.png) |
+| ![Classroom whiteboard laying out structured comparisons](doc/images/round-based-learning-2026-12.png) | ![Learning state tracking load, fatigue, and overall readiness](doc/images/learning-state-2026-12.png) |
 
 1. **Goal clarification**: dialogue confirms motivation, baseline, and daily time into a live learner profile; a confirmation dialog lets you review expected outcomes and direction outlines before generating the path.
 2. **Staged path**: stage one's lessons are generated upfront (and can be tweaked before starting), while later stages remain outlined and unlock or replan dynamically based on performance.
@@ -57,7 +57,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 <details>
 <summary>Screenshot: Post-lesson feedback and next-step advice</summary>
 
-![Post-lesson feedback showing concept mastery, summary, and next-step advice](doc/images/learning-loop-overview.png)
+![Post-lesson feedback showing concept mastery, summary, and next-step advice](doc/images/learning-loop-overview-2026-12.png)
 
 </details>
 
@@ -70,7 +70,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 <details>
 <summary>Screenshot: Admin console (/admin) platform overview</summary>
 
-![Admin platform overview showing the teaching loop, top Skill calls, and pending alerts](doc/images/admin-overview.png)
+![Admin platform overview showing the teaching loop, top Skill calls, and pending alerts](doc/images/admin-overview-2026-12.png)
 
 </details>
 
