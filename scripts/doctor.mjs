@@ -192,10 +192,13 @@ async function main() {
   const warns = results.filter(r => r.status === 'warn').length;
   console.log('='.repeat(56));
   console.log(`结果：${results.filter(r => r.status === 'pass').length} 项通过，${warns} 项警告，${fails} 项失败\n`);
-  process.exit(fails > 0 ? 1 : 0);
+  // 用 exitCode 而不是 process.exit()：Node 24 / Windows 上，先 fetch 探活再强退
+  // 会触发 libuv `UV_HANDLE_CLOSING` 断言（打印完结果后 exit 127）。让事件循环
+  // 自然排空，退出码语义不变。
+  process.exitCode = fails > 0 ? 1 : 0;
 }
 
 main().catch((e) => {
   console.error('doctor 执行失败:', e?.message || e);
-  process.exit(1);
+  process.exitCode = 1;
 });
