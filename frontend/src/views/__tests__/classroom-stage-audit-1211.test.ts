@@ -2,8 +2,8 @@
  * 课堂开课准备态回归（2026-12-11，1920×1080 走查）。
  *
  * 实测问题：加载卡只有 560px，飘在整屏空灰中央；页头内容 900px、正文列 900px，
- * 状态卡却像一张没关干净的弹窗。加载态现在吃满正文同列、贴底成全高工作台，
- * 并明确写出「通常需要几十秒」的等待预期。
+ * 状态卡却像一张没关干净的弹窗。加载态现在吃满正文同列、贴底成全高工作台。
+ * 2026-12-12 铁律：页面不写解释说明文案，加载态只报状态。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -34,10 +34,12 @@ describe('课堂准备态：与正文同列的全高工作台', () => {
     expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-board \{ display: none; \}/);
   });
 
-  it('加载态始终给出等待预期，不再只有标题和骨架', () => {
+  it('加载态只报状态，不写等待说明', () => {
     expect(page).toContain('class="stage-card__hint"');
-    expect(page).toContain('正在准备学习材料与本节开场，通常需要几十秒；请保持页面打开。');
-    expect(page).toContain('加载时间比预期长，可以重新尝试，或先返回路径详情。');
+    expect(page).toContain('加载时间超出预期');
+    expect(page).not.toContain('通常需要几十秒');
+    expect(page).not.toContain('请保持页面打开');
+    expect(page).not.toContain('可以重新尝试，或先返回路径详情');
   });
 
   it('⋯ 菜单的联网开关收成两行，开关独占右侧不溢出弹层', () => {

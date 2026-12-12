@@ -284,7 +284,7 @@ export async function assertLessonContractMetForTaskCompletion(input: {
   const gate = evaluateLessonContractGate(session.teachingState as Record<string, any> | null);
   if (!gate.enforced || gate.met) return;
   const error = new Error(
-    `本课还有契约目标未达成：${gate.reasons.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`
+    `本课还有目标没完成：${gate.reasons.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`
   );
   (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
   (error as { status?: number }).status = 409;

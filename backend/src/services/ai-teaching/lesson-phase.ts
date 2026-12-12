@@ -112,6 +112,11 @@ export interface LessonPhaseState {
   challengesUpheld: number;
   /** 本课各道检查已经考核过的核心知识点（按考核先后）：新检查优先考还没考过的 */
   targetedKcs: string[];
+  /**
+   * 最近一回合算出的「尚无独立证据的核心知识点」。派生值，但随阶段状态一起落库：
+   * 只放在回合响应里的话，刷新后阶段条能还原、「待验证 N 个」却消失（2026-12-12 走查）。
+   */
+  gapKcs?: string[];
   /** 本课各原因推进的累计次数 */
   advanceCounts: Partial<Record<LessonAdvanceReason, number>>;
   /** 最近一次推进；没推进过为 null */
@@ -252,6 +257,14 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     targetedKcs: Array.isArray(record.targetedKcs)
       ? record.targetedKcs.filter((item): item is string => typeof item === 'string' && !!item.trim())
       : [],
+    // 随状态持久化的派生缺口（旧课堂没有该字段：读成空数组，下一回合会重新算出）
+    ...(Array.isArray(record.gapKcs)
+      ? {
+          gapKcs: record.gapKcs
+            .filter((item): item is string => typeof item === 'string' && !!item.trim())
+            .map((item) => item.trim()),
+        }
+      : {}),
     // 存量课堂没有这几项：按「没推进过」读回，不因缺字段判整份状态失效
     advanceCounts: normalizeAdvanceCounts(record.advanceCounts),
     lastAdvance: normalizeLastAdvance(record.lastAdvance),
@@ -438,6 +451,22 @@ function isSubstantiveSummary(message: string): boolean {
  * 同样没考过的里面，**这节课讲到过的优先**——没讲过的点出题就是考没教过的东西；
  * 缺口全都考过了（都在补测）→ 回到第一个缺口。
  */
+/**
+ * 缺口 = 契约核心 KC 里没有独立证据的那些。
+ * 单列成函数，是因为提交小测的那一回合：阶段视图在看到判分之前算过一次 gapKcs，
+ * 落库时若照抄，学生刚答对的点仍会挂在「待自测」上（2026-12-12 实测：最后一题答对，
+ * 反馈写「已学会」、阶段条仍写「待自测 1 个」）。落库要用判分后的 contractEvaluation 重算。
+ */
+export function gapKcsFromEvaluation(
+  contract: { coreKcs?: Array<{ name: string }> } | null | undefined,
+  evaluation: { independentKcs?: string[] } | null | undefined,
+): string[] {
+  const independent = new Set((evaluation?.independentKcs ?? []).map((name) => name.trim()));
+  return (contract?.coreKcs ?? [])
+    .map((kc) => kc.name)
+    .filter((name) => !independent.has(name.trim()));
+}
+
 function pickTargetKc(gapKcs: string[], targetedKcs: string[], taughtText: string): string | null {
   if (gapKcs.length === 0) return null;
   const fresh = gapKcs.filter((name) => !targetedKcs.includes(name));
@@ -584,9 +613,8 @@ export function resolveLessonPhaseTurn(
   const evaluation = ctx.contract
     ? evaluateLessonContract({ contract: ctx.contract, evidence: ctx.evidence, teachingTurns: ctx.teachingTurns })
     : null;
-  const independent = new Set((evaluation?.independentKcs ?? []).map((name) => name.trim()));
   const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
-  const gapKcs = coreKcs.filter((name) => !independent.has(name.trim()));
+  const gapKcs = gapKcsFromEvaluation(ctx.contract, evaluation);
   const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
   const emitCheckpoint = inCheck !== null
     && state.checksInPhase === 0

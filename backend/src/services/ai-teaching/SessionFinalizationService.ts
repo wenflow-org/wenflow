@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import prisma from '../../config/database';
 import learningService from '../learning/learning.service';
 import aiTeachingCoordinator from './AITeachingCoordinator';
 import { classifyFinalizationError } from './FinalizationErrors';
@@ -24,6 +25,34 @@ import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-sess
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { validateTaskTerminalConsistency } from './terminal-consistency';
+
+/** 开放课堂状态（与 open-session-clearance 同口径）：还有这些会话时任务不能复位。 */
+const OPEN_TEACHING_STATUSES = ['initializing', 'active', 'paused', 'timeout', 'finalizing'] as const;
+
+/**
+ * end_only 收尾后把「化石 in_progress」复位为 todo（2026-12-12 破坏性流程走查）。
+ *
+ * 提前结束（不计完成）与超时收尾都会让会话终态化，但任务仍停在 in_progress：
+ * 路径页继续显示「继续学习」，整条重建把它当「当前任务尚未结束」永久拦截，
+ * 而界面上又没有「暂停/放弃当前任务」入口——学员被卡死在无法完成、无法重排的死路里。
+ * 复位只动 in_progress，不碰 completed；会话与学习痕迹全部保留。
+ */
+async function resetTaskAfterEndOnly(taskId?: string | null, userId?: string | null): Promise<void> {
+  if (!taskId || !userId) return;
+  try {
+    const openLeft = await prisma.teaching_sessions.count({
+      where: { taskId, userId, status: { in: [...OPEN_TEACHING_STATUSES] } }
+    });
+    if (openLeft > 0) return;
+    await prisma.subtasks.updateMany({
+      where: { id: taskId, userId, status: 'in_progress' },
+      data: { status: 'todo', updatedAt: new Date() }
+    });
+  } catch (error) {
+    // 复位失败不影响课堂结算本身；下一次进入/重排仍会暴露缺口
+    logger.warn('[SessionFinalization] end_only 后复位任务失败（不影响结算）', { taskId, error });
+  }
+}
 
 export interface FinalizeSessionInput {
   sessionId: string;
@@ -170,7 +199,7 @@ export class SessionFinalizationService {
       const report = contractArtifacts.lessonReport as { met?: boolean; reasons?: string[] } | undefined;
       if (!report || report.met !== true) {
         const error = new Error(
-          `本课还有契约目标未达成：${report?.reasons?.join('；') || '尚无课堂证据'}。可以继续作答/检查点，或选择「结束学习（不计入完成）」。`,
+          `本课还有目标没完成：${report?.reasons?.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`,
         );
         (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
         (error as { status?: number }).status = 409;
@@ -276,6 +305,7 @@ export class SessionFinalizationService {
           input.sessionId,
           input.endReason || 'learner-abandoned',
         );
+        await resetTaskAfterEndOnly(abandonedSession?.taskId || session.taskId, abandonedSession?.userId || session.userId);
         return this.completedResponse(abandonedSession, operationId, {
           // taskCompletion='skipped'（批 21，CRIT_METRICS_MISMATCH u04 reeval22 critical）：结算确实被
           // 跳过，对 abandon 课声称 completed 会让 runner trace 与 control 台账（taskCompleted=false）
@@ -302,6 +332,7 @@ export class SessionFinalizationService {
       }
       const completedSession = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
       await this.applyWarmupExtractionGuarded(completedSession, input.endReason);
+      await resetTaskAfterEndOnly(completedSession.taskId, completedSession.userId);
       return this.completedResponse(completedSession, result.operationId, {
         status: 'skipped',
         alreadyCompleted: false

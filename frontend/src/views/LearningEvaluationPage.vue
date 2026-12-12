@@ -30,14 +30,14 @@
             class="btn-primary evaluation-head__complete"
             :disabled="completeTaskBusy"
             @click="handleAction('complete-task')"
-          >{{ completeTaskBusy ? '提交中…' : '完成任务' }}</button>
+          >{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
           <button type="button" class="btn-ghost" @click="() => goBackToPath()">返回学习路径</button>
         </div>
         <ImmersiveMenu v-if="!error">
           <button type="button" class="evaluation-head__pop-item" :disabled="exportingImage" @click="pickHeadMenu('image')">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('pdf')">{{ EXPORT_PDF_LABEL }}</button>
           <button type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('continue')">继续练习</button>
-          <button v-if="!taskCompleted" type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('complete')">{{ completeTaskBusy ? '提交中…' : '完成任务' }}</button>
+          <button v-if="!taskCompleted" type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('complete')">{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('back')">返回学习路径</button>
         </ImmersiveMenu>
       </header>
@@ -95,11 +95,6 @@
           <strong v-else-if="isTimeoutFallback">本次会话未正常结束，已为你保留基础学习记录</strong>
           <strong v-else-if="wrapupSummaryDegraded">本次课堂总结为简化版本，可重新生成完整版</strong>
           <strong v-else>课堂总结已生成，详细表现分析暂不可用</strong>
-          <!-- 课堂未正常完成（未完结、无总结产物）：「重试」只会重拉同一份空态、拉不出
-               新产物（实测仅重发一次 detail 请求）。明说事实并给退路，不再让用户在
-               同一空态里反复点重试（2026-11-05 UX 审计） -->
-          <p v-if="incompleteSession">对话记录和已保存进度均可继续查看。</p>
-          <p v-else>不影响你保存进度、完成任务或查看本次对话。</p>
           <!-- 降级 ≠ 终点（2026-10-12）：重试守卫与管理端同源（完结+退化+冷却），后台执行立即返回，
                前端按 regeneratedAt 变化轮询收结果，不挂长请求 -->
           <div v-if="canRetryWrapup" class="evaluation-degraded__actions">
@@ -163,7 +158,7 @@
           <button type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--link" aria-label="返回学习路径" :disabled="completeTaskBusy" @click="handleAction('end')">返回</button>
           <!-- 已结算的任务不再给「完成任务」（2026-11-04 移动吸底条与桌面卡对齐）：桌面卡已在 taskCompleted 时
                收起该按钮，此处若常驻会与「下面两项不会重复推进」提示矛盾并允许重复提交结算 -->
-          <button v-if="!taskCompleted" type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--primary" :disabled="completeTaskBusy" @click="handleAction('complete-task')">{{ completeTaskBusy ? '提交中…' : '完成任务' }}</button>
+          <button v-if="!taskCompleted" type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--primary" :disabled="completeTaskBusy" @click="handleAction('complete-task')">{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
         </div>
 
         <!-- 你的感受移到课堂回看之后（2026-11-28 用户反馈）：评价动作放在页面最末——
@@ -482,11 +477,6 @@ const canRetryWrapup = computed(() => {
   const detail = sessionDetail.value;
   if (!detail?.wrapup) return false;
   return detail.status === 'completed' && (wrapupSummaryDegraded.value || evaluationDegraded.value);
-});
-/** 课堂未正常完成（未完结、无总结产物）：无可重试产物，评估页据此明示事实与退路 */
-const incompleteSession = computed(() => {
-  const detail = sessionDetail.value;
-  return !!detail && !detail.wrapup && detail.status !== 'completed';
 });
 /** 终态未完成（failed/discarded/superseded，2026-11-05 UX 审计）：这类错误态走 error
     分支渲染（shouldContinuePolling 置 error），降级横幅整块被 v-else-if 遮住——「重试」
@@ -1540,8 +1530,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: var(--wf-space-2);
   flex-shrink: 0;
-}
-/* ⋮ 子菜单容器/触发器由 ImmersiveMenu 提供（≤640 才显示，见下方媒体块）；
+}/* ⋮ 子菜单容器/触发器由 ImmersiveMenu 提供（≤640 才显示，见下方媒体块）；
    这里只保留菜单项样式（插槽内容编译在本组件作用域） */
 .evaluation-head :deep(.imm-menu) { display: none; flex-shrink: 0; }
 .evaluation-head__pop-item {

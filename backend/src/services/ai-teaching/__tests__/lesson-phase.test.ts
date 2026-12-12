@@ -11,6 +11,7 @@
  *  6) 存量课堂（协议上线前已上过若干轮）不半路换课型。
  */
 import {
+  gapKcsFromEvaluation,
   isLessonPhase,
   lessonPhaseSummary,
   normalizeLessonPhaseState,
@@ -409,9 +410,30 @@ describe('lesson-phase：教学段派生与状态归一', () => {
     expect(state.phase).toBe('integrate');
     expect(state.challengesUpheld).toBe(2);
     expect(state.targetedKcs).toEqual([]);
+    // 派生缺口随状态往返：刷新后「待验证 N 个」靠它还原，空白项要清掉
+    const withGaps = normalizeLessonPhaseState({
+      version: 1, phase: 'integrate', phaseTurns: 0, totalTurns: 5, segment: 3, segments: SEGMENTS,
+      checksInPhase: 0, segmentDone: false, challengesUpheld: 0,
+      gapKcs: [' 甲 ', '', '乙'],
+    })!;
+    expect(withGaps.gapKcs).toEqual(['甲', '乙']);
     const summary = lessonPhaseSummary(resolveLessonPhaseTurn(state, baseContext({ teachingTurns: 5 })))!;
     expect(summary!.phase).toBe('integrate');
     expect(summary!.emitCheckpoint).toBe(true);
+  });
+});
+
+describe('缺口重算：判分后的证据决定「待自测」', () => {
+  const contract = { coreKcs: [{ name: '甲' }, { name: '乙' }, { name: '丙' }] };
+
+  it('判分前 3 个缺口；判分后答对的点立刻移出，不再挂着', () => {
+    expect(gapKcsFromEvaluation(contract, null)).toEqual(['甲', '乙', '丙']);
+    expect(gapKcsFromEvaluation(contract, { independentKcs: ['甲', ' 乙 '] })).toEqual(['丙']);
+  });
+
+  it('没有契约时不臆造缺口', () => {
+    expect(gapKcsFromEvaluation(null, { independentKcs: ['甲'] })).toEqual([]);
+    expect(gapKcsFromEvaluation(undefined, null)).toEqual([]);
   });
 });
 

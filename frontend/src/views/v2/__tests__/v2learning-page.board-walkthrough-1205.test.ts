@@ -109,8 +109,12 @@ describe('课堂板书 / 交互走查（2026-12-05）', () => {
   it('④ 停止按钮不再是危险红', () => {
     const stop = ruleOf(bareStyles, '.composer__send--stop');
     expect(decl(stop, 'background'), '停止按钮又变回珊瑚红').not.toContain('danger');
-    expect(decl(stop, 'background')).toBe('var(--mk-ink)');
-    expect(decl(stop, 'color')).toBe('var(--mk-on-fill)');
+    /* 2026-12-12 暗色走查：底色不能再写 var(--mk-ink)——暗色主题里它近白，
+       白方块落在近白圆上看不见；改用 ink 26% 混 surface 的中性灰。 */
+    expect(decl(stop, 'background'), '停止按钮底色又回到会随主题翻白的 --mk-ink').toBe(
+      'color-mix(in srgb, var(--ink) 26%, var(--surface))',
+    );
+    expect(decl(stop, 'color')).toBe('var(--text-on-primary)');
   });
 
   /* ---------- ⑤ 本节要点浮层改关系列表 ---------- */

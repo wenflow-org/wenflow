@@ -68,4 +68,20 @@ describe('CompletionCard 知识点状态口径', () => {
     const tags = wrapper.findAll('.status-tag').map((tag) => tag.text());
     expect(tags).toEqual(['继续练习', '已学会']);
   });
+
+  it('平台已记进「本节新收获」的点，模型写成 learning 也按已学会显示', () => {
+    const wrapup = wrapupWithLearningItem();
+    wrapup.progress.newlyMastered = ['识别列名错位现象'];
+    const wrapper = mount(CompletionCard, {
+      props: { topic: '测试主题', totalCount: 2, masteredCount: 2, duration: '25 分钟', wrapup, advisory: null },
+      global: {
+        stubs: {
+          RouterLink: { template: '<a><slot /></a>' },
+          MarkdownRenderer: { template: '<div><slot /></div>' },
+        },
+      },
+    });
+    const tags = wrapper.findAll('.status-tag').map((tag) => tag.text());
+    expect(tags).toEqual(['已学会', '已学会']);
+  });
 });

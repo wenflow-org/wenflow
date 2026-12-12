@@ -85,6 +85,8 @@ export interface LessonPhaseStatePayload {
   segment?: number;
   segments?: Array<{ index: number; title: string }>;
   passedPhases?: string[];
+  /** 尚无独立证据的核心知识点：随阶段状态落库，刷新后仍能显示「待验证」 */
+  gapKcs?: string[];
   challengesUpheld?: number;
   overloadDowngraded?: boolean;
   scaffoldFaded?: boolean;

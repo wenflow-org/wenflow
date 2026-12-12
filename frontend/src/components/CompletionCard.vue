@@ -364,9 +364,13 @@ const longTermMetricCards = computed(() => {
   const { ktl, lsb, lf, lss, mature } = stateUpdate.value;
   // 长期态内部刻度为 0-10（PMC），展示统一到 0-100——与学习状态页的 KTL/LF/LSS/LSB 同刻度，
   // 避免同一用户在两页看到 10 倍差（2026-10-23 走查：反馈 0.1 vs 状态页 1.2）。
+  /** PMC 内部刻度 0-10 → 展示 0-100；与 /state/current 一样封顶。
+      PMC 的日负荷是各节 LSS 之和，重日可以让 ktl/lf 超过 10（实测 12.95）；
+      不封顶就会在完课卡读出 129.5，而学习状态页显示的是 100——同一户两页两个数。 */
   const display = (v: unknown) => {
     const parsed = readFiniteMetric(v);
-    return parsed == null ? null : parsed * 10;
+    if (parsed == null) return null;
+    return Number(Math.min(100, Math.max(-100, parsed * 10)).toFixed(1));
   };
   const ktlD = display(ktl);
   const lsbD = display(lsb);
@@ -400,8 +404,16 @@ const sanitizeKnowledgeEvidence = (text: string) => text
      只翻「字段名姿态」的 status（后接冒号），SQL 比较/列引用保持原样。 */
   .replace(/\bstatus\b(?=\s*[:：])/gi, '当前表现');
 
+/* 平台已经记进「本节新收获」的点，是契约账本认过的独立证据；模型总结仍可能把它写成
+   learning（2026-12-12 全程实录：三个检查点都首次答对，卡头 2/2，列表里却有一条「建议巩固」）。
+   以平台进度为准，避免同一屏出现两套掌握口径。 */
+const platformMastered = computed(() => new Set(
+  [...(props.wrapup.progress?.newlyMastered || []), ...(props.wrapup.progress?.unchangedMastered || [])]
+    .map((name) => String(name).trim()),
+));
 const knowledgeItems = computed(() => (summary.value?.knowledgeItems || []).map((item) => ({
   ...item,
+  status: platformMastered.value.has(String(item.name || '').trim()) ? 'mastered' : item.status,
   evidence: sanitizeKnowledgeEvidence(item.evidence),
 })));
 const keyTakeaways = computed(() => summary.value?.keyTakeaways || []);

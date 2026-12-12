@@ -60,7 +60,12 @@ export function useCheckpointFlow(
     reArmed?: boolean;
     /** 假设推演态（后端回合后异步判定，2026-12-04） */
     activeHypothetical?: boolean;
-  }) => void
+  }) => void,
+  /**
+   * 提交流在中止/失败且**判定从未到达**时的对账钩子：服务端可能已经判完并落库，
+   * 只是 SSE 没把 final 送回来。返回 true 表示已从数据库同步到结果（页面会重建消息区）。
+   */
+  onStallReconcile?: () => Promise<boolean>
 ) {
   const checkpoint = ref<Record<string, any> | null>(null);
   const selectedOptions = ref<string[]>([]);
@@ -426,7 +431,18 @@ export function useCheckpointFlow(
           }
           toast.info('导师讲解没能送达，对错判定不受影响，可继续。');
         } else {
-          checkpointFeedback.value = '提交失败，再试一次';
+          /* 看门狗/传输中断且一条判定都没到：先按数据库对账——判分回合可能已经完成，
+             只是最后一段流丢了。对上了就直接展示已落库的答案与判词，不再让用户
+             「刷新一下才看得到」；没对上才落回可重试的失败态。 */
+          checkpointFeedback.value = '正在同步判分结果…';
+          const recovered = await onStallReconcile?.();
+          if (recovered) {
+            checkpointFeedback.value = '';
+            clearDraft();
+            toast.info('已同步判分结果');
+          } else {
+            checkpointFeedback.value = '提交失败，再试一次';
+          }
         }
       }
     } finally {

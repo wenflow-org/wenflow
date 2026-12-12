@@ -1,5 +1,7 @@
 <template>
-  <div class="mat-upload" :class="{ 'mat-upload--empty': !attached.length && !error && !libraryHasUploads }">
+  <div class="mat-upload" :class="{ 'mat-upload--empty': !attached.length && !error && !libraryHasUploads && !pickerOpen }">
+    <!-- 空态退场只在**弹层关闭**时生效：挂载选择弹层是本组件的 position:fixed 子节点，
+         祖先 display:none 会把它一起藏掉——空库/未挂载时点「资料」曾经完全没反应（2026-12-12 走查）。 -->
     <input
       ref="inputRef"
       type="file"

@@ -255,7 +255,7 @@
             </ul>
           </div>
           <div v-if="todoFields.length && live.entryState !== 'exploratory'" class="todo">
-            <div class="todo__head">待补充（{{ todoFields.length }}）</div>
+            <div class="todo__head">{{ todoHeadLabel }}（{{ todoFields.length }}）</div>
             <ul class="todo__tags">
               <li v-for="f in todoFields" :key="f.key" class="todo__tag"><span class="todo__o">○</span>{{ f.label }}</li>
             </ul>
@@ -460,6 +460,7 @@
             <button
               type="button"
               class="composer__attach"
+              :disabled="terminalLocked"
               aria-label="添加资料"
               :title="ATTACH_HINT"
               @click="uploadRef?.openPicker()"
@@ -472,10 +473,11 @@
               ref="chatInputEl"
               v-model="input"
               class="composer__textarea"
+              :class="{ 'composer__textarea--terminal': terminalLocked }"
               rows="1"
               :maxlength="INPUT_MAX"
               :placeholder="chatPlaceholder"
-              :disabled="startFailed || showProposal || !!live.stopped"
+              :disabled="startFailed || showProposal || !!live.stopped || terminalLocked"
               @keydown.enter.exact.prevent="doSend"
             ></textarea>
             <span v-if="boxDropping" class="composer__drop-hint">松开上传到资料</span>
@@ -486,8 +488,8 @@
               v-if="!live.sending"
               type="button"
               class="composer__send"
-              :class="{ 'composer__send--off': startFailed || showProposal || !!live.stopped || !input.trim() }"
-              :disabled="startFailed || showProposal || !!live.stopped || !input.trim()"
+              :class="{ 'composer__send--off': startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim() }"
+              :disabled="startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim()"
               aria-label="发送"
               @click="doSend"
             >
@@ -714,6 +716,8 @@ const stoppedWaitText = computed(() =>
 const stoppedRetryLabel = computed(() => (live.hasSession() ? '查看最新进展' : '重新开始'));
 /* 移动端输入框 placeholder 缩短（长文案换行后被裁，占两行以上无法完整显示） */
 const entryPlaceholder = computed(() => isNarrow.value ? '先说说你想解决什么…' : '先说说你最近想解决什么，或现在卡在哪里…');
+/** 已生成路径 = 对话终局（后端 /reply 只回终局快照，不再产生回合）；输入区锁定。 */
+const terminalLocked = computed(() => (live.stage === 'completed' || live.isCompleted) && !!live.learningPath);
 const chatPlaceholder = computed(() => {
   // 浮层打开期间输入区随遮罩锁定（P21 走查）：占位符改为交代「为什么发不了、出路在哪」。
   // 三个分支各说各的事实：Esc 只在审阅/完成态能关浮层，generating 态只能等或停止；
@@ -732,6 +736,17 @@ const chatPlaceholder = computed(() => {
     return '先处理方案确认弹窗，Esc 可回到对话';
   }
   // 不写「上方」：输入框与重试按钮同屏，点哪儿由位置自明（文案门禁 R2）
+  if (live.stage === 'completed' || live.isCompleted) {
+    // 2026-12-12 操作流走查：已生成路径的会话在后端是终局——/reply 直接回快照，
+    // 用户发出的追问不会落库也没有回复。输入框此前却写着「可继续追问」，
+    // 实际发出去石沉大海。这里锁住并指路；无路径的 answer-only 终局仍可重开，保持可输入。
+    if (!live.learningPath) return '本次对话已结束，可补充目标继续';
+    /* 移动端输入框只有一行高（36px），长句会折行后被裁掉一半——手机上看不到「开始新规划」。
+       窄屏只说最短的下一步；完整说法留给宽屏。 */
+    return isNarrow.value
+      ? '路径已创建；去「学习路径」继续'
+      : '路径已创建，本会话已结束；去「学习路径」继续，或点「开始新规划」';
+  }
   if (startFailed.value) return '首轮对话失败，请先重试';
   if (live.stopped) return '已停止等待，可先查看进展或重新开始';
   // 方案已成形（2026-11-18）：输入框的职责从「回答澄清问题」变成「说调整 or 去确认」，
@@ -793,6 +808,9 @@ onMounted(() => {
   }
   if (cid && cid !== live.conversationId) {
     resumeFromRoute(cid);
+  } else if (cid) {
+    // 组件复用且 URL 仍指向当前旧会话：同样是「打开旧会话」，不自动弹完成面板
+    autoOpenDone.value = false;
   } else if (!cid && live.started) {
     // SPA 内从旧会话切回无参路由（点底部「目标规划」tab、路径页「新目标」、知识图谱
     // 「开始学习」都会走到这里）：清掉模块级残留的上一轮对话回到初始态；
@@ -830,6 +848,8 @@ onBeforeUnmount(() => {
 function resetToEntry() {
   live.resetView();
   phase.value = 'preview';
+  /* 新开一条规划：确认后应该弹「路径已创建」结果面板。 */
+  autoOpenDone.value = true;
   proposalDismissed.value = false;
   proposalReviewRequested.value = false;
   proposalSnapshot.value = null;
@@ -844,8 +864,14 @@ function resetToEntry() {
     只见全新初始页，用户以为内容丢了（P2）；本地有会话时初始页已有
     「恢复失败，点这里重试」按钮承接，不重复弹 */
 function resumeFromRoute(cid: string) {
+  /* 从最近会话/深链打开旧会话：即使它已经是「路径已创建」终态，也不该再弹一次成功面板
+     ——那是上一次生成的回执，不是这次操作的结果。只有本页内新确认/新完成才自动弹。 */
+  autoOpenDone.value = false;
   void live.resumeById(cid).then((ok) => {
-    if (!ok && !live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始新规划');
+    if (!ok) {
+      autoOpenDone.value = true;
+      if (!live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始新规划');
+    }
   });
 }
 
@@ -1068,6 +1094,9 @@ const availableReplies = computed(() => currentQuickReplies.value);
 const pickedReplySet = computed(() => new Set(input.value.split('\n').map((s) => s.trim()).filter(Boolean)));
 const scrollEl = ref<HTMLElement | null>(null);
 const phase = ref<'preview' | 'generating' | 'done'>('preview');
+/* 本页内新完成的路径才自动弹「路径已创建」；从最近会话/深链打开旧的已完成会话时，
+   默认收起结果面板，先让用户看到对话与方案（2026-12-11 走查：每次重进都弹一次成功框）。 */
+const autoOpenDone = ref(true);
 /** 确认提交中（2026-12-05）：弹窗不卸载，主按钮原位变加载态。 */
 const confirming = ref(false);
 /* 只读回看（2026-11-05 UX 审计）：确认进入生成期后，方案卡的两个重开入口都以
@@ -1151,6 +1180,7 @@ async function doConfirm() {
   if (live.sending || confirming.value) return;
   confirmError.value = false;
   // 生成/完成面板取代审阅卡（浮层从审阅态切到进度态，不被 dismissed 拦住）
+  autoOpenDone.value = true;
   proposalDismissed.value = false;
   phase.value = 'preview';
   confirming.value = true;
@@ -1243,11 +1273,23 @@ function messageHtml(m: LiveMessage): string {
 const doneFields = computed(() => live.fields.filter((f) => f.status === 'done'));
 const defaultFields = computed(() => live.fields.filter((f) => f.status === 'default'));
 const todoFields = computed(() => live.fields.filter((f) => f.status === 'todo'));
+/* 终态下这些字段不会再补进已生成的路径，继续叫「待补充」会让用户以为还要回来填。
+   方案已成/已可生成时它们也不是阻塞项，改叫「可选补充」，与「可生成路径」不打架。 */
+const todoHeadLabel = computed(() => {
+  if (live.stage === 'completed' || live.isCompleted) return '当时未收集'
+  if (live.stageIndex >= 2) return '可选补充'
+  return '待补充'
+});
 const stageLabel = computed(() => {
   /* generating 与 stageIndex 无关：stageIndex 只在 stage 落库时翻转（proposing→ready），
      而「确认，生成我的路径」按下时 stageIndex 仍是 3 —— 此时面板顶还写「可生成路径」，
      与屏幕上正在转的生成浮层互相矛盾，读起来像还停在「等你点确认」。 */
   if (phase.value === 'generating') return '生成中…';
+  /* 终态优先：stageIndex 在 completed 时也返回 3，旧口径会让已创建路径的会话
+     永远挂着「可生成路径」，像还在等用户点确认（2026-12-11 走查）。 */
+  if (live.stage === 'completed' || live.isCompleted) {
+    return live.learningPath ? '路径已创建' : '本次未生成路径';
+  }
   if (live.stageIndex === 3) return '可生成路径';
   if (live.stageIndex === 2) return '方案确认中';
   /* 澄清期状态字由三态清单推导（2026-11-17）：
@@ -1447,7 +1489,14 @@ function openProposalReview() {
 
 /** 面包屑步标（2026-11-05 极简进度条）：已完成=✓（文字压暗不抢焦点）、
     进行中=空串（CSS 渲染呼吸蓝点）、未开始=序号（暗灰不催促） */
+/** 终态（completed）在 stageIndex 里仍算第 3 步，于是「已生成路径」的会话
+   第 3 步一直显示进行中的呼吸点，与侧栏「路径已创建」互相打架（2026-12-12 复查）。
+   有路径 = 三步全部走完；确认后被拒（硬阻断）= 第 3 步打叉，不再伪装进行中。 */
+const flowDone = computed(() => live.stage === 'completed' && !!live.learningPath);
+const flowRejected = computed(() => live.stage === 'completed' && !live.learningPath);
 function stageMark(i: number) {
+  if (flowDone.value) return '✓';
+  if (flowRejected.value && i === 3) return '×';
   if (live.stageIndex > i) return '✓';
   if (live.stageIndex === i) return '';
   return String(i);
@@ -1457,6 +1506,8 @@ function stageMark(i: number) {
     「拆题：把题目场景翻译成…」里冒号前是短标签（重）、冒号后是描述（常规）。
     没有冒号时整句按描述走，不再整句加粗。 */
 function stageCls(i: number) {
+  if (flowDone.value) return { 'stage-nav__item--done': true };
+  if (flowRejected.value && i === 3) return { 'stage-nav__item--failed': true };
   return {
     'stage-nav__item--current': live.stageIndex === i,
     'stage-nav__item--done': live.stageIndex > i
@@ -1519,6 +1570,7 @@ watch(
 );
 
 async function doSend(e?: unknown) {
+  if (terminalLocked.value) return;
   // IME 组合期守卫：中文拼音选词按回车（isComposing/keyCode 229）不应触发发送；
   // 点击调用无事件载荷，自然跳过守卫
   const ke = e as KeyboardEvent | undefined;
@@ -1528,6 +1580,8 @@ async function doSend(e?: unknown) {
   if (!t || live.sending) return;
   input.value = '';
   clearDraft();
+  /* 本页内继续对话并走到完成 → 应弹结果面板；若只是打开旧会话，autoOpenDone 已置 false。 */
+  autoOpenDone.value = true;
   /* 历史回合的快捷胶囊随用户回复立即退场（2026-11-06 审计 §4）：本轮快选的使命是「点选填入」，
      用户既然已经发出回复，上一轮选项就与用户自己的话重复、只占空间。这里同步清空面板数据，
      不等下一轮 AI 回合的快选到达——避免同一份选项在后端回同样的值时被 deep watch 漏掉而不刷新。 */
@@ -1552,8 +1606,9 @@ watch(
       phase.value = 'done';
       // 用户先关闭方案弹窗、随后用自然语言确认（「就按这个来」）时，proposalDismissed 仍为 true；
       // 首次进入终态时清掉该标记，让 done 面板立即弹出，避免页面静默卡死。
+      // 但「打开旧会话时它已经是终态」不是本次完成，不弹成功面板（autoOpenDone=false）。
       if (!wasDone) {
-        proposalDismissed.value = false;
+        proposalDismissed.value = !autoOpenDone.value;
         proposalReviewRequested.value = false;
       }
       return;
@@ -2377,6 +2432,9 @@ function shuffleScenes() {
 }
 .stage-nav__item--done { color: var(--muted); }
 .stage-nav__item--done i { color: var(--green-ink); }
+/* 确认后被拒（硬阻断）：第 3 步打叉，停止呼吸——终局不是「还在生成」 */
+.stage-nav__item--failed { color: var(--muted); }
+.stage-nav__item--failed i { color: var(--red-ink); }
 .stage-nav__item--current { color: var(--ink); font-weight: 800; }
 .stage-nav__item--current i {
   width: 8px; height: 8px; border-radius: 50%;
@@ -3306,6 +3364,10 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
        字号不能再降（mobile:spec 的 fonts 门禁），故此处让位的是计数——
        textarea 有 maxlength 强约束，超限本身不可能发生，计数只是提示。 */
     .composer__count { display: none; }
+    /* 320 档输入框只剩 ~143px：终态占位「路径已创建；去「学习路径」继续」14 字折成两行，
+       而锁定态输入框只有一行高（36px），第二行被裁掉。锁定态放到两行（2×24 行高 + 上下 6 内边距），
+       文案完整可见。 */
+    .composer__textarea--terminal { min-height: 60px; }
   }
   .chat__clear { display: none; }
   /* 开始新规划移动端入口的样式在上方 .panel:not(--collapsed) 区块（钉在面板底部，

@@ -23,6 +23,7 @@ const mockRunAsync = jest.fn();
 const mockRunRebuildFromGoalAsync = jest.fn();
 const mockFindGoalConversation = jest.fn();
 const mockRunCount = jest.fn();
+const mockListBlocking = jest.fn();
 
 jest.mock('../../config/database', () => ({
   __esModule: true,
@@ -82,6 +83,12 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
   isPathMutationConflictError: jest.fn(() => false),
 }));
 
+jest.mock('../../services/learning/open-session-clearance.service', () => ({
+  openSessionClearanceService: {
+    listBlocking: (...args: unknown[]) => mockListBlocking(...args),
+  },
+}));
+
 import router from '../learning';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from '../../services/learning/path-generation-gate';
 
@@ -123,6 +130,16 @@ const COMPLETED_TASKS = [
     stageNumber: 1,
     status: 'active',
     subtasks: [{ id: 't-1', status: 'completed' }, { id: 't-2', status: 'todo' }],
+  },
+];
+
+/** 有 in_progress 任务（提前结束/超时收尾后常见的化石标记） */
+const IN_PROGRESS_TASKS = [
+  {
+    id: 'm-1',
+    stageNumber: 1,
+    status: 'active',
+    subtasks: [{ id: 't-1', status: 'in_progress' }, { id: 't-2', status: 'todo' }],
   },
 ];
 
@@ -175,6 +192,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
     jest.clearAllMocks();
     mockFindGoalConversation.mockResolvedValue(null);
     mockRunCount.mockResolvedValue(0);
+    mockListBlocking.mockResolvedValue([]);
     mockClaimPathCoreGeneration.mockResolvedValue('run-1');
     mockRunRebuildFromGoalAsync.mockImplementation(() => {});
     mockRunAsync.mockImplementation(() => {});
@@ -246,6 +264,23 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
       data: expect.objectContaining({ mode: 'rebuild-all' }),
     }));
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('in_progress 但已无开放课堂（提前结束的化石任务）→ 允许整条重建', async () => {
+    mockFindUnique.mockResolvedValue({ ...goalGeneratedPath(), milestones: IN_PROGRESS_TASKS });
+    mockListBlocking.mockResolvedValue([]);
+    const handler = getRouteHandler('post', '/paths/:pathId/regenerate');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { pathId: 'lp_goal' },
+      body: { mode: 'rebuild-all' },
+    }, res, jest.fn());
+
+    expect(res.status).not.toHaveBeenCalledWith(409);
+    expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp_goal', null, { allowCompleted: true });
+    expect(mockRunRebuildFromGoalAsync).toHaveBeenCalledTimes(1);
   });
 
   it('空壳路径 + 本次请求补服务端凭证（与路径目标一致）→ 放行进入生成', async () => {
