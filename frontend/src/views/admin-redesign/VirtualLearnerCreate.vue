@@ -14,7 +14,7 @@
         <p v-if="creating" class="mk-alert mk-alert--info" role="status">正在建卡入库…</p>
         <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
           <span class="mk-field__label">称呼 <em class="mk-field__req">必填</em></span>
-          <input v-model="form.name" class="mk-field__input" placeholder="例如：焦虑的转行者 / 自由职业写作者" />
+          <input v-model="form.name" class="mk-field__input" placeholder="例如：焦虑的转行者 / 自由职业写作者" @input="errors.name = ''" />
           <span v-if="errors.name" class="mk-field__err">{{ errors.name }}</span>
         </label>
         <label class="mk-field" :class="{ 'mk-field--error': errors.story }">
@@ -24,6 +24,7 @@
             class="mk-field__textarea"
             placeholder="职业处境、性格与长期底色"
             title="写职业处境与长期底色，不写某一次学习事件"
+            @input="errors.story = ''"
           ></textarea>
           <span class="mk-field__hint">{{ form.story.length }} 字</span>
           <span v-if="errors.story" class="mk-field__err">{{ errors.story }}</span>

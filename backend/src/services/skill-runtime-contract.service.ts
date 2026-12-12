@@ -693,12 +693,15 @@ export function toLegacySkillRuntimeStats(stats: UnifiedSkillStats): {
   successRate: number;
   avgLatency: number;
   lastCalledAt: Date | null;
+  /** 统计来源：agent_call_logs=有执行行；prompt_call_logs=只有提示词层调用（执行日志看不到） */
+  source: UnifiedSkillStats['source'];
 } {
   return {
     callCount: stats.callCount,
     successRate: stats.callCount > 0 ? (stats.successCount / stats.callCount) : 1,
     avgLatency: stats.avgDurationMs,
     lastCalledAt: stats.lastCalledAt,
+    source: stats.source,
   };
 }
 

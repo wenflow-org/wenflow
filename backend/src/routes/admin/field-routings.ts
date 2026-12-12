@@ -179,6 +179,16 @@ router.get('/lineage', (_req: Request, res: Response) => {
 });
 
 // ============================================================
+// GET /api/admin/field-routings/role-meta
+// promptRole 词表（与 /stages/:stage 顶层 promptRoleMeta 同源）。
+// 编排文件弹窗只当宿主、不拉阶段数据，但要给「值域速查」列字段角色，
+// 单独下发一次，免得为了两行词表去跑三张表的阶段查询。
+// ============================================================
+router.get('/role-meta', (_req: Request, res: Response) => {
+  return res.json({ success: true, data: { promptRoleMeta: PROMPT_ROLE_META } });
+});
+
+// ============================================================
 // GET /api/admin/field-routings/stages
 // 返回支持的 stage 清单 + 元信息（派生自 prompts/orchestration/*.yaml）
 // ============================================================

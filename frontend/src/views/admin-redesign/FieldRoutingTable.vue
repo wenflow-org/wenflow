@@ -166,7 +166,18 @@
           <details class="note note--info frt__orch-quick">
             <summary class="frt__orch-quick-title">值域速查</summary>
             <div class="frt__orch-quick-grid">
-              <span class="frt__orch-quick-item"><b>字段角色</b>{{ roleNames }}</span>
+              <span class="frt__orch-quick-item frt__orch-quick-item--roles">
+                <b>字段角色</b>
+                <template v-if="roleMeta.length">
+                  <span
+                    v-for="m in roleMeta"
+                    :key="m.id"
+                    class="frt__orch-role"
+                    :title="m.hint"
+                  >{{ m.id }}（{{ m.label }}）</span>
+                </template>
+                <template v-else>{{ roleNames }}</template>
+              </span>
               <span class="frt__orch-quick-item"><b>对外可见性</b>可见 / 隐藏</span>
               <span class="frt__orch-quick-item"><b>流转去向</b>阶段名 / agent / skill:&lt;id&gt;</span>
               
@@ -251,6 +262,8 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'inspect', fieldId: string): void }>();
 
 const roleMeta = ref<RoleMeta[]>([]);
+const roleMetaLoading = ref(false);
+const roleMetaError = ref('');
 
 const fields = ref<FieldItem[]>([]);
 const agents = ref<AgentItem[]>([]);
@@ -315,11 +328,27 @@ function clearFilter() {
 }
 const filteredTotal = computed(() => routings.value.filter(matches).length);
 
-/** 弹窗速查条：promptRole 取值清单（后端词表下发；未加载时显示占位） */
+/** 弹窗速查条：promptRole 词表未加载时的占位（加载中 / 失败原因 / 无数据）。
+    词表加载成功后按项渲染成不可断行的角色片，避免长 id 在连字符处被拆成两行。 */
 const roleNames = computed(() => {
-  const names = roleMeta.value.map((m) => `${m.id}(${m.label})`).join(' · ');
-  return names ? `：${names}` : '：加载中…';
+  if (roleMetaLoading.value) return '加载中…';
+  if (roleMetaError.value) return `加载失败（${roleMetaError.value}）`;
+  return '—';
 });
+
+async function ensureRoleMeta() {
+  if (roleMeta.value.length || roleMetaLoading.value) return;
+  roleMetaLoading.value = true;
+  roleMetaError.value = '';
+  try {
+    const res = await adminFieldRoutingsApi.getRoleMeta();
+    roleMeta.value = res.data?.data?.promptRoleMeta || [];
+  } catch (e: any) {
+    roleMetaError.value = errMsg(e);
+  } finally {
+    roleMetaLoading.value = false;
+  }
+}
 
 function matches(r: RoutingItem) {
   if (roleFilter.value && roleOf(r.fieldId) !== roleFilter.value) return false;
@@ -530,6 +559,7 @@ function copyOrchContract() {
 }
 
 async function openOrchestration() {
+  void ensureRoleMeta();
   try {
     const res = await adminFieldRoutingsApi.getOrchestrationFile(props.stage);
     const data = res.data?.data || {};
@@ -679,6 +709,9 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
 .frt__orch-quick > summary::marker { color: var(--mk-blue-text); }
 .frt__orch-quick-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--wf-space-3); margin-top: 6px; }
 .frt__orch-quick-item b { margin-right: 4px; color: var(--mk-ink); }
+/* 字段角色一长串：按角色项换行，项内 nowrap（2026-12-12 走查：control-signal 曾在连字符处断开） */
+.frt__orch-quick-item--roles { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.frt__orch-role { white-space: nowrap; }
 /* 编排弹窗：YAML 是主体，给足宽高；body 纵向 flex 让代码区吃掉剩余高度 */
 .frt__orch-panel { width: min(1100px, 96vw); height: min(90vh, 960px); }
 .frt__orch-panel .mk-modal__body { display: flex; flex-direction: column; gap: var(--wf-space-2); }

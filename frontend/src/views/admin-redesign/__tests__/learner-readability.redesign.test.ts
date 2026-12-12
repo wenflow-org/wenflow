@@ -170,8 +170,37 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     send.click();
     await settle();
     const bar = w.find('.mk-alert--row');
+    expect(bar.classes()).toContain('mk-alert--ok');
     expect(bar.text()).toContain('提醒已发送给「乙」');
     expect(bar.findAll('button').some((b) => b.text() === '查看通知')).toBe(true);
+    w.unmount();
+    document.body.innerHTML = '';
+  });
+
+  /* 未开始的学习者走「发邀请」支线（2026-12-12 走查）：发送成功后结果条仍写
+     「提醒已发送」——动作名和弹窗标题（学习邀请）对不上，用户会以为发错了东西。 */
+  it('邀请分支成功 → 结果条写「邀请已发送」', async () => {
+    liveLearners.value = [learner({ userId: 'wu', name: '戊' })];
+    subPage.value = null;
+    const w = mount(LearnerCenter);
+    await settle();
+    const row = w.find('tbody tr');
+    await row.find('.mk-actions .mk-menu__btn').trigger('click');
+    await nextTick();
+    const invite = row.findAll('.mk-menu__pop .mk-menu__item').find((b) => b.text() === '发邀请')!;
+    expect(invite.exists()).toBe(true);
+    await invite.trigger('click');
+    await settle();
+    const modal = document.body.querySelector<HTMLElement>('.mk-modal')!;
+    expect(modal.textContent).toContain('学习邀请 · 戊');
+    const send = Array.from(modal.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent?.trim() === '发送邀请')!;
+    send.click();
+    await settle();
+    const bar = w.find('.mk-alert--row');
+    expect(bar.classes()).toContain('mk-alert--ok');
+    expect(bar.text()).toContain('邀请已发送给「戊」');
+    expect(bar.text()).not.toContain('提醒已发送');
     w.unmount();
     document.body.innerHTML = '';
   });
@@ -281,7 +310,7 @@ describe('LearnerCenter 告警拆档与口径（P1#16/17 + P2）', () => {
     await settle();
     expect(w.findAll('.lc-table thead th').map((th) => th.text().trim())).toEqual([
       '学习者',
-      '当前进度',
+      '当前学习内容',
       '趋势',
       '疲劳',
       '风险摘要',

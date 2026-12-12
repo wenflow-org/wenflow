@@ -106,3 +106,87 @@ describe('buildLearnLessons：当前课的结课终态判定', () => {
     }
   });
 });
+
+/* 2026-12-12 教学会话「总结」页走查：步点写「总结 1 篇」，正文却是
+   「该课暂无可显示的总结」。真实数据：同一节课有多条 completed 会话，最后一条是重开后
+   立即收尾的空会话（0 消息、wrapup 为空）。终态推断把空会话当成「有总结的那条」。
+   现在清单带 hasWrapup，总结与转录分开记：转录可以跟随当前课堂，总结必须指回真落了
+   wrapup 的那节课。 */
+describe('buildLearnLessons：总结以真实 wrapup 为准', () => {
+  const completedMilestones: PathMilestoneView[] = [
+    {
+      stageNumber: 1,
+      title: 'M1',
+      description: '',
+      estimatedHours: null,
+      tasks: [{ id: 'task_1', title: '第1课', completed: true, current: false }]
+    }
+  ];
+
+  it('最新 completed 空会话不冒充总结；summarySessionId 指回有 wrapup 的旧课堂', () => {
+    const result = buildLearnLessons(
+      completedMilestones,
+      [
+        { id: 'ts_empty', taskId: 'task_1', taskTitle: '', status: 'completed', hasWrapup: false },
+        { id: 'ts_old', taskId: 'task_1', taskTitle: '', status: 'completed', hasWrapup: true, startTime: '2026-12-12T08:15:33.409Z' }
+      ],
+      { currentTaskId: 'task_1', currentTeachingId: 'ts_empty', runtimeStatus: 'completed' }
+    )[0];
+    expect(result.hasSummary).toBe(true);
+    expect(result.summarySessionId).toBe('ts_old');
+    expect(result.summaryAt).toBe('2026-12-12T08:15:33.409Z');
+    // 「学习」页签仍打开当前课堂转录，不被总结来源改写
+    expect(result.teachingSessionId).toBe('ts_empty');
+  });
+
+  it('所选会话明确没有 wrapup → 不再凭 completed 终态报有总结', () => {
+    const result = lessons([
+      { id: 'ts_empty', taskId: 'task_1', taskTitle: '', status: 'completed', hasWrapup: false }
+    ])[0];
+    expect(result.hasSummary).toBe(false);
+    expect(result.summarySessionId).toBe('');
+  });
+
+  it('有 wrapup 的 timeout 胜过更新的 completed 空会话', () => {
+    const result = lessons([
+      { id: 'ts_new_empty', taskId: 'task_1', taskTitle: '', status: 'completed', hasWrapup: false },
+      { id: 'ts_tmo_wrapup', taskId: 'task_1', taskTitle: '', status: 'timeout', hasWrapup: true }
+    ])[0];
+    expect(result.summarySessionId).toBe('ts_tmo_wrapup');
+    expect(result.hasSummary).toBe(true);
+  });
+});
+
+/* 2026-12-12 走查：从「教学会话」打开一节较早任务的课堂时，路径里正在进行中的
+   下一节课（已有活跃课堂）此前落到 pending + 空 id——课表把它写成「未开始」且点不开。 */
+describe('buildLearnLessons：路径进行中的课不因打开旧会话而变未开始', () => {
+  const milestones: PathMilestoneView[] = [
+    {
+      stageNumber: 1,
+      title: 'M1',
+      description: '',
+      estimatedHours: null,
+      tasks: [
+        { id: 'task_1', title: '第1课', completed: true, current: false, status: 'completed' },
+        { id: 'task_2', title: '第2课', completed: false, current: false, status: 'in_progress' },
+        { id: 'task_3', title: '第3课', completed: false, current: false, status: 'todo' }
+      ]
+    }
+  ];
+
+  it('进行中的下一课标 active 并挂到最近课堂；未开始的课仍 pending', () => {
+    const result = buildLearnLessons(
+      milestones,
+      [
+        { id: 'ts_2_new', taskId: 'task_2', taskTitle: '', status: 'active' },
+        { id: 'ts_2_old', taskId: 'task_2', taskTitle: '', status: 'completed' },
+        { id: 'ts_1', taskId: 'task_1', taskTitle: '', status: 'completed' }
+      ],
+      { currentTaskId: 'task_1', currentTeachingId: 'ts_1', runtimeStatus: 'completed' }
+    );
+    expect(result[1].state).toBe('active');
+    expect(result[1].teachingSessionId).toBe('ts_2_new');
+    expect(result[2].state).toBe('pending');
+    expect(result[2].teachingSessionId).toBe('');
+  });
+});

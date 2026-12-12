@@ -56,12 +56,14 @@
         label="失败率"
         :value="statsLoading || statsError ? '—' : failedRate"
         :tone="failedCount && !statsError ? 'bad' : ''"
+        :title="`失败记录 ÷ 记录总数（当前时间范围与筛选）。失败含 HTTP 非 2xx 与业务失败；不是登录失败率，也不按人去重`"
       />
       <MkKpi
         v-if="tab === 'operation'"
         label="失败动作"
         :value="statsLoading || statsError ? '—' : failureByAction.length"
         :tone="failureByAction.length && !statsError ? 'bad' : ''"
+        :title="`失败记录里出现过的不同动作种类数，不是失败次数；按动作拆的明细在「失败动作」下拉里`"
       />
     </AdminKpiStrip>
 
@@ -695,6 +697,8 @@ interface ActionOption {
   /** 写入 keyword 的下钻词：语义键或 /尾段（uuid 结尾取前一段） */
   keyword: string
   count: number
+  /** HTTP 方法：仅用于同语义名（如三个「管理操作」）时消歧 */
+  method?: string
 }
 function pathDrillKeyword(path: string): string {
   const segs = path.split('?')[0].split('/').filter(Boolean)
@@ -717,10 +721,17 @@ const actionOptions = computed<ActionOption[]>(() => {
         : String(log.action || label)
       // label 兜底截断：语义映射未覆盖的原始 path 长达 60+ 字符，select option 撑爆卡头
       const shown = label.length > 26 ? `${label.slice(0, 26)}…` : label
-      opt = { value: key, label: shown, keyword: kw, count: 0 }
+      opt = { value: key, label: shown, keyword: kw, count: 0, method }
       map.set(key, opt)
     }
     opt.count++
+  }
+  /* 同一语义动作可能由多个 HTTP 方法触发（实测「管理操作」拆成 25 / 8 / 4 三项，
+     下拉里三行同名，选哪个全靠猜）。只在重名时补方法后缀，不干扰唯一动作。 */
+  const labelCount = new Map<string, number>()
+  for (const opt of map.values()) labelCount.set(opt.label, (labelCount.get(opt.label) || 0) + 1)
+  for (const opt of map.values()) {
+    if (opt.method && (labelCount.get(opt.label) || 0) > 1) opt.label = `${opt.label}（${opt.method}）`
   }
   return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
 })
@@ -729,9 +740,10 @@ const actionOptions = computed<ActionOption[]>(() => {
 const activeActionValue = computed(
   () => actionOptions.value.find((a) => a.keyword && keyword.value.trim() === a.keyword)?.value ?? ''
 )
-/** 胶囊下拉的选项：计数是当前页 30 行的聚合口径（非全量 TOP），随 label 一起显示 */
+/** 胶囊下拉的选项：计数是当前页 30 行的聚合口径（非全量 TOP），随 label 一起显示。
+    2026-12-11 字体/文案走查：前缀已写「动作」，默认值不再复读「全部动作」。 */
 const actionSelectOptions = computed(() => [
-  { value: '', label: '全部动作' },
+  { value: '', label: '全部' },
   ...actionOptions.value.map((a) => ({ value: a.value, label: `${a.label} ${a.count}` })),
 ])
 function applyActionFilter(value: string) {
@@ -782,7 +794,7 @@ function applyStatusFilter(v: string) {
 /** 动作大类：系统/安全变更与仿真操控分开（后端 category 过滤 path 前缀） */
 const categoryFilter = ref<'' | 'system' | 'simulation'>('')
 const categoryOptions = [
-  { value: '', label: '全部类别' },
+  { value: '', label: '全部' },
   { value: 'system', label: '系统与安全' },
   { value: 'simulation', label: '仿真操控' },
 ] as const
@@ -804,10 +816,11 @@ const failedRate = computed(() =>
   total.value > 0 ? formatPct((failedCount.value / total.value) * 100) : '—'
 )
 /** 失败动作下拉：空值 = 不按动作下钻。状态档已由「状态」下拉表达，这里只说动作维度。
-    2026-11-09 审计（图 6）：空值文案改「全部失败动作」——它只在状态 = 仅失败时出现，
-    与「动作」下拉的「全部动作」区分开，不再两枚下拉默认值同名。 */
+    2026-11-09 审计（图 6）：空值文案曾改「全部失败动作」以与「动作」下拉区分；
+    2026-12-11 字体/文案走查：两枚下拉都已带可见前缀（动作 / 失败动作），
+    默认值统一回「全部」，不再读成「失败动作 全部失败动作」。 */
 const failureSelectOptions = computed(() => [
-  { value: '', label: '全部失败动作' },
+  { value: '', label: '全部' },
   ...failureByAction.value.map((f) => ({
     value: f.action,
     label: `${failureLabel(f.action)} ${f.count}`,
@@ -904,6 +917,8 @@ function buildParams(nextPage: number, scopeOverride?: typeof tab.value): AuditL
     /* 状态筛选（全部 / 仅成功 / 仅失败）：后端 parseSuccess 白名单 true/false */
     success: statusFilter.value === 'err' ? false : statusFilter.value === 'ok' ? true : undefined,
     category: categoryFilter.value || undefined,
+    /* 失败动作下钻：服务端按归一化动作匹配（动态 id 折叠成 :id，前后缀匹配原始行） */
+    action: failedAction.value || undefined,
   }
 }
 
@@ -991,13 +1006,6 @@ function failureLabel(action: string): string {
   return /\/api\//.test(path) || path.startsWith('/') ? RAW_ACTION_FALLBACK : action
 }
 
-/** 下钻关键词：老数据 action 是 `METHOD /path`（含真实 id，统计侧已归一化为 :id），
-    精确 action 过滤命中不了 → 取 path 首段做 contains（path 列在 keyword 搜索白名单内）；
-    语义键（非 API 动作）原样搜 action 列 */
-function failureKeyword(action: string): string {
-  const m = action.match(/^[A-Z]+\s+(\/[^/]+)/)
-  return m ? m[1] : action
-}
 
 /** KPI「失败记录」卡：一键进入/退出失败域。若当前正按某动作下钻，先回到「全部失败」。 */
 function toggleFailureOnly() {
@@ -1011,16 +1019,12 @@ function toggleFailureOnly() {
   void applyFilters()
 }
 
-/** 失败动作下拉：选动作 = 只看失败 + 该动作关键词；选空值 = 退出动作下钻。
-    空值在失败域里保留「只看失败」（读作「全部失败」），不悄悄把失败域一起关掉。 */
+/** 失败动作下拉：选动作 = 只看失败 + 精确动作筛选；选空值 = 退出动作下钻。
+    此前把动作折成 keyword=/api，选「恢复虚拟会话 4」却列出 30 行（2026-12-12 走查）。 */
 function applyFailureFilter(action: string) {
   failedAction.value = action
-  if (action) {
-    statusFilter.value = 'err'
-    keyword.value = failureKeyword(action)
-  } else {
-    keyword.value = ''
-  }
+  if (action) statusFilter.value = 'err'
+  keyword.value = ''
   void applyFilters()
 }
 
@@ -1331,17 +1335,20 @@ function goExport() {
    宽度按 1280 现值校准并留余量，1200 档无横滚。 */
 /* 时间列宽按 YYYY-MM-DD HH:mm:ss 校准（原 MM-DD 口径的 105px 会折行） */
 .al-c-time { width: 150px; }
-.al-c-admin { width: 170px; }
+/* 2026-12-11 走查：1280 档侧栏 260px 后内容区只剩 ~960px，原 8 列合计 1070px，
+   最右「详情」被裁掉半颗按钮（.mk-table-scroll 横滚条又落在卡片可视区外）。
+   逐列收紧到合计 957px，保住 1280 无横滚；长邮箱/目标仍由既有 ellipsis 承担。 */
+.al-c-admin { width: 145px; }
 /* 动作列按「动作名 + 方法徽章」单行校准；HTTP 状态/耗时移到结果列，动作格不再叠第二行 */
-.al-c-action { width: 205px; }
-.al-c-tt { width: 90px; }
-.al-c-target { width: 95px; }
+.al-c-action { width: 180px; }
+.al-c-tt { width: 80px; }
+.al-c-target { width: 90px; }
 /* 结果列从纯徽章升级为「结果 + HTTP 状态 + 耗时」单行，宽度相应让出 */
-.al-c-result { width: 130px; }
-.al-c-ip { width: 134px; }
-/* 详情列（2026-11-09 审计，图 6）：原为 34px 的 aria-hidden 空表头 + 缩小深灰 ▸，
+.al-c-result { width: 120px; }
+.al-c-ip { width: 108px; }
+/* 详情列（2026-11-09 审计，图 6）：原为 34px 的 aria-hidden 空表头 + 一枚缩小深灰 ▸，
    现在是一枚真按钮（详情 / 收起），宽度按按钮文案给足 */
-.al-c-expand { width: 96px; }
+.al-c-expand { width: 84px; }
 .al-c-reason { width: 280px; }
 /* 登录审计：操作列在 fixed 布局里被挤到 67px，95px 的「查看会话 →」会顶出表格右缘 23px。
    锁定最小宽后由固定布局从其他列回收空间，1920 下不再横向溢出。

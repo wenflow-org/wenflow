@@ -235,7 +235,9 @@
               <!-- 操作（E 项：查看失败记录 提到操作列，无失败显示弱化占位；详情与行点击同源） -->
               <td class="sk-c-act">
                 <div class="mk-actions">
-                  <button v-if="s.errors > 0" type="button" class="mk-link sk-fail-link" :title="failLinkTitle(s)" @click.stop="investigateAgent(s.id)">查看失败记录</button>
+                  <button v-if="s.errors > 0 && !isPromptOnly(s)" type="button" class="mk-link sk-fail-link" :title="failLinkTitle(s)" @click.stop="investigateAgent(s.id)">查看失败记录</button>
+                  <!-- 失败只来自提示词层时，执行日志没有对应行：不给会落空的链接，直接说明来源 -->
+                  <span v-else-if="s.errors > 0" class="sk-fail-note" :title="promptOnlyTitle(s)">提示词层失败</span>
                   <!-- 无失败时不给「—」占位：操作列只有一枚「详情」时左对齐即可，
                        破折号会被读成第三枚不可点动作（2026-11-29 用户走查）。 -->
                   <button type="button" class="mk-link sk-detail-link" :title="`打开 ${s.id} 详情`" @click.stop="openDesign(s.id)">详情</button>
@@ -518,6 +520,15 @@ function recentTitleOf(s: { calls: number; lastAt: string; lastCalledAt?: string
  *  2026-11-02 评审：三个字的「查失败」看不出是标记还是可点操作，标签本身也说不出跳去哪。 */
 function failLinkTitle(s: { id: string; errors: number }): string {
   return `在执行日志里查看 ${s.id} 的 ${s.errors} 条失败调用（${rangeLabel.value}）`
+}
+
+/** 统计只落在 prompt_call_logs（该 Skill 没有任何执行层行）：
+    执行日志按 agentId 查不到，链接会稳定落空（2026-12-12 实测 teaching-observer）。 */
+function isPromptOnly(s: { id: string }): boolean {
+  return skillStatOf(s.id)?.source === 'prompt_call_logs'
+}
+function promptOnlyTitle(s: { id: string; errors: number }): string {
+  return `${s.id} 的 ${s.errors} 次失败来自提示词层调用（prompt_call_logs）；执行日志只收录执行层记录，没有对应行。统计口径见详情页「运行概览」。`
 }
 
 // 时间窗口切换 → 按新窗口重新拉取统计；期间状态条展示局部 loading，摘掉旧窗口数字
@@ -1173,6 +1184,7 @@ const primaryCoverageText = computed(() =>
 /* 无线上生效 Prompt 时的版本占位（「—」不是可点入口，走 .mk-na 弱化） */
 .sk-ver-na { font-family: var(--mk-mono); font-size: var(--mk-admin-fs-body); }
 /* 操作列里的失败入口（E 项：从 Skill 信息副行提到操作列，与「详情」同级） */
+.sk-fail-note { color: var(--mk-muted); font-size: var(--mk-fs-micro); white-space: nowrap; }
 .sk-fail-link { padding: 2px 0; margin-block: -2px; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
 .sk-detail-link { padding: 2px 0; margin-block: -2px; font-size: var(--mk-admin-fs-body); line-height: 1.5; white-space: nowrap; }
 /* 触控热区（2026-12-03 多分辨率走查 P2-3）：名称 / 版本号 / 操作列两枚文字链在手机上只有

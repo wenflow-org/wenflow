@@ -168,6 +168,29 @@ export function useCockpitStages(deps: {
     ).length
     return { done, total: list.length }
   })
+/** 阶段读数的「异常前缀 + 数字」两段（2026-12-11 浅色走查）。
+ *
+ * 原先 `stageProgress` 把「已暂停 · 3 轮」压成一个字符串，统一吃 `.cp-steptab__num`
+ * 的 faint 弱化色 + 等宽字体；12px 的中文细笔画在白底上几乎看不见，而「已暂停」恰好
+ * 是这一行里最该被看见的信息。拆开后由调用方分别着色：前缀用语义色 600，数字保持弱化。
+ */
+function stageProgressParts(st: string): { status: '' | '已暂停' | '中断'; metric: string } {
+  const key = st as StageKey
+  const metric = stageMetric(key)
+  /* 中断 / 暂停是阶段级的**真异常**，与具体读数无关：
+     任何阶段只要它是「当前停在这里的阶段」且会话已中断或被按停，就在读数前挂标记。
+     2026-12-05：状态胶囊撤掉后，这是唯一的文字异常信号（符号只有 ✓/●/○ 三档，表达不了中断）。 */
+  const reached = stageActive(key) || stageDone(key)
+  if (reached && isPaused?.value) return { status: '已暂停', metric }
+  /* 两种中断都要算：会话级终态（isInterruptedTerminal）与课堂级中断（lessonInterrupted）。
+     后者是 2026-11-30 的 SQL 案例——页面会话是 completed，课堂本身 timeout，
+     只看会话终态会把它读成正常收尾。 */
+  if (reached && (isInterruptedTerminal.value || lessonInterrupted?.value)) {
+    return { status: '中断', metric }
+  }
+  return { status: '', metric }
+}
+
 /** 阶段 Tab 的单一读数（2026-12-05 一体式步进 Tab 重构）。
  *
  * 口径：**每个阶段只报一个数字，且四个数字互不重影**。
@@ -179,21 +202,12 @@ export function useCockpitStages(deps: {
  * - 路径 → `6 阶段`（里程碑数；旧的「全路径任务 4/21」与学习页的课数撞车）
  * - 学习 → `4/7 课`（唯一保留分数的格：它才是「推进到第几节」）
  * - 总结 → `4 篇`（已生成篇数；一篇都没有时留空，不写 `0/5`）
+ *
+ * 字符串版本供 title / 测试使用；界面按 `stageProgressParts` 分段着色。
  */
 function stageProgress(st: string) {
-  const key = st as StageKey
-  const metric = stageMetric(key)
-  /* 中断 / 暂停是阶段级的**真异常**，与具体读数无关：
-     任何阶段只要它是「当前停在这里的阶段」且会话已中断或被按停，就在读数前挂标记。
-     2026-12-05：状态胶囊撤掉后，这是唯一的文字异常信号（符号只有 ✓/●/○ 三档，表达不了中断）。 */
-  const reached = stageActive(key) || stageDone(key)
-  if (reached && isPaused?.value) return metric ? `已暂停 · ${metric}` : '已暂停'
-  /* 两种中断都要算：会话级终态（isInterruptedTerminal）与课堂级中断（lessonInterrupted）。
-     后者是 2026-11-30 的 SQL 案例——页面会话是 completed，课堂本身 timeout，
-     只看会话终态会把它读成正常收尾。 */
-  if (reached && (isInterruptedTerminal.value || lessonInterrupted?.value)) {
-    return metric ? `中断 · ${metric}` : '中断'
-  }
+  const { status, metric } = stageProgressParts(st)
+  if (status) return metric ? `${status} · ${metric}` : status
   return metric
 }
 
@@ -263,7 +277,7 @@ function stageMark(st: string) {
 
   return {
     effectiveStageIndex, stageDone, stageActive, stageCls, stageMark,
-    stageProgress, stageMiniStatus, goalRoundText, pathProgressText, learnProgressText,
+    stageProgress, stageProgressParts, stageMiniStatus, goalRoundText, pathProgressText, learnProgressText,
     /* 2026-11-01 外部评审 P0：学习总结卡头要与第 4 步同源报「已出总结 d/t 课」，
        而卡头在 SFC 里、这个计数在 composable 里——导出后两处共用一份判定，不再各算一遍。 */
     wrapupLessonStat

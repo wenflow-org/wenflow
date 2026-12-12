@@ -516,9 +516,11 @@ watch(listNodes, (rows) => {
   if (cur && !rows.some((n) => n.id === cur.id)) selected.value = null
 })
 
-/** 掌握度读屏文案与侧栏同口径（百分比）：raw 0-1 小数直接念出来很难懂 */
+/** 掌握度读屏文案与侧栏同口径（百分比）：raw 0-1 小数直接念出来很难懂。
+    没有作答信号时说「未评估」而不是「未知」——统计口径里同样这批节点叫「待学习」，
+    「未知」会被读成数据缺失（2026-12-12 复查）。 */
 function masteryText(n: MkGraphNode): string {
-  return hasMasterySignal(n) ? `${Math.round((n.masteryScore ?? 0) * 100)}%` : '未知'
+  return hasMasterySignal(n) ? `${Math.round((n.masteryScore ?? 0) * 100)}%` : '未评估'
 }
 
 /* ---------- 掌握状态四档（统计 / 徽章 / 图例共用一个口径） ---------- */

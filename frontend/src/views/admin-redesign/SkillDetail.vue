@@ -1469,7 +1469,7 @@ useEscape(
 .skd-dot.is-ok { background: var(--mk-green); }
 .skd-dot.is-warn { background: var(--mk-amber); }
 .skd-dot.is-err { background: var(--mk-red); }
-.skd-call__title { font-weight: 500; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skd-call__title { font-weight: 600; color: var(--mk-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__src { color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__session,
 .skd-call__model,

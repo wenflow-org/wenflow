@@ -410,7 +410,11 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
   margin: 0;
   font-size: var(--mk-fs-micro);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  /* 2026-12-13 字体复核：原 0.06em 是英文小标题（eyebrow）的跟踪值，本站这几处
+     （「服务 / 密钥与地址 / 运行指标 / 依赖与发布」）全是中文，0.06em 把汉字拉散、
+     与同屏其它 13px 文字对不齐。收到 0.02em（与表头同档），中文不再「飘」，
+     以后真出现英文小标题也仍有轻微 tracking。uppercase 对中文无影响，保留。 */
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--mk-faint);
 }
@@ -552,8 +556,12 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
   font-size: var(--mk-admin-fs-aux);
   /* 原型 .tbl thead th：白面（surface）、faint 灰、700、.02em——表头只靠底线分层，
      不自带底色（原 #fafbfc 近白底 + muted 600 是中间态，2026-10-01 代码审计对齐）。
-     2026-12-03 四档排版：表头回落到 12px / 500 / 深灰，不再比行内读数更黑更粗。 */
-  font-weight: 500;
+     2026-12-03 四档排版：表头回落到 12px / 500 / 深灰，不再比行内读数更黑更粗。
+     2026-12-13 字体复核：500 在本站 CJK 字体栈里并不存在——Windows 落到微软雅黑
+     （只有 400 / 700 两面），500 被解析成 400，12px 表头于是和行内读数一样细，
+     用户反复反馈「字体很细不好分辨」。改回 600（雅黑上即 700），表头重新成为
+     扫描锚点；字号与颜色不动，仍不比行内读数更黑。 */
+  font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--mk-muted);
   background: var(--mk-table-head-bg);
@@ -991,6 +999,31 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   max-width: 320px;
 }
 
+/* 高分辨率（2026-12-12 走查）：截断上限原先写死 320/340px，而 1920 起首列已宽到 550px+、
+   2560 下 735px，正文仍只占旧宽度——长标题被无谓截断、右侧半格空白。这里按视口放宽上限
+   （仍远低于整列宽，保证单行可读），列宽本身由各页 `width: min(%, max)` 收口。 */
+@media (min-width: 1920px) {
+  :root { --mk-cell-main-max: 420px; }
+  .mk-cell-text { max-width: min(100%, 420px); }
+  .mk-cell-text--lg { max-width: min(100%, 620px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 480px); }
+}
+@media (min-width: 2000px) {
+  .mk-cell-text { max-width: min(100%, 520px); }
+  .mk-cell-text--lg { max-width: min(100%, 720px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 560px); }
+}
+@media (min-width: 3400px) {
+  /* 4K 档字号 18px：上限按字宽同比放大（40 字 ≈ 720px），否则列宽 1000+ 时又只剩半格 */
+  :root { --mk-cell-main-max: 620px; }
+  .mk-cell-text { max-width: min(100%, 720px); }
+  .mk-cell-text--lg { max-width: min(100%, 920px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 720px); }
+}
+
 /* ----- 徽标 -----
    基类与跨端语义色（ok/warn/bad/muted/info/sm/test/deleted）已移入
    styles/mk-shared-primitives.css：用户端图谱状态徽章与模型强度标记同用。
@@ -1269,15 +1302,20 @@ html[data-theme='dark'] .mk-pill__count { background: var(--mk-surface-3); }
 }
 /* button 复位：.mk-pill 已给 border/background/font，这里只清掉 UA 的居中与最小宽 */
 .mk-pillselect { text-align: left; }
-/* 维度名：浅灰、常规字重——它是标签不是值，不能与右侧当前值抢层级 */
-.mk-pillselect__k { color: var(--mk-faint); flex: none; }
+/* 维度名：浅灰、常规字重——它是标签不是值，不能与右侧当前值抢层级。
+   2026-12-11 全站字体巡检：此前只写了颜色，字重继承 .mk-pill 的 600；右侧值又是 700，
+   两段都重、只差一档，12px 中文在白底上读成一整块「节点全部」的黑体，
+   和表格头 / 正文的层级完全不对。标签落回 400。 */
+.mk-pillselect__k { color: var(--mk-faint); font-weight: 400; flex: none; }
 /* 值盒：定位锚点，箭头绝对定位到右缘 */
 .mk-pillselect__pick { position: relative; display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto; }
 /* 可见文本层：宽度只由当前值决定，超长值 ellipsis + title 全值。
-   右内衬 16px 给 ▾ 让位。 */
+   右内衬 16px 给 ▾ 让位。
+   2026-12-11 字体巡检：值从 700 落到 600——它与维度名是同一行同一字号（12px），
+   700 让「全部 / goal-agent」比工具栏其他文字都重，读起来像标题而不是当前值。 */
 .mk-pillselect__txt {
   font-size: var(--mk-admin-fs-aux);
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--mk-ink);
   padding-right: 16px;
@@ -1698,12 +1736,14 @@ html[data-theme='dark'] .mk-link,
 .mk-scope__item:hover:not(:disabled):not(.mk-scope__item--on) { color: var(--mk-scope-idle-ink-hover); }
 .mk-scope__item:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .mk-scope__item:disabled { cursor: not-allowed; opacity: 0.55; }
-/* 激活：只比槽亮一档 + 10% 白描边，不发光 */
+/* 激活：只比槽亮一档 + 10% 白描边，不发光
+   2026-12-13 字体复核：字重 500 在雅黑上落到 400，选中项与未选中项只剩底色差异；
+   提到 600，选中态在缩略图/灰色底上也有字形差。 */
 .mk-scope__item--on {
   background: var(--mk-scope-thumb-bg);
   border-color: var(--mk-scope-thumb-line);
   color: var(--mk-scope-thumb-ink);
-  font-weight: 500;
+  font-weight: 600;
 }
 /* 大屏只调内衬与字级；高度交给 --mk-ctrl-h 的档位，避免同页两个分段控件一大一小。
    档位内的间距走 token（design:check 规则 9：媒体查询内的硬编码间距只降不升）。 */
@@ -1828,6 +1868,18 @@ html[data-theme='dark'] .mk-link,
   border-top: 1px solid var(--mk-line, #e1e8f2);
   flex-shrink: 0;
 }
+/* 置灰主按钮的缺项提示（2026-12-12 走查）：靠 margin-right:auto 贴左，动作仍右对齐。
+   只在必填未齐时渲染，可提交/提交中时页脚与原来完全一样。 */
+.mk-modal__need {
+  margin-right: auto;
+  align-self: center;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* 表单字段 */
 .mk-field { display: grid; gap: var(--wf-space-1); }
@@ -1844,8 +1896,9 @@ html[data-theme='dark'] .mk-link,
 /* 开关布局：label + 控件在同一行，左对齐 */
 .mk-field--switch { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .mk-field__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted, #5b6577); }
-/* 字段标签内的次级提示（「（可选）」「（进阶）」等）：原 PromptEval 页内私有，收敛为全局 */
-.mk-field__opt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 500; }
+/* 字段标签内的次级提示（「（可选）」「（进阶）」等）：原 PromptEval 页内私有，收敛为全局。
+   2026-12-13 字体复核：500 在雅黑栈里等于 400，直接写 400，语义与渲染一致。 */
+.mk-field__opt { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; }
 .mk-field__req { color: var(--mk-red, #dc2626); font-style: normal; font-weight: 700; margin-left: 2px; }
 .mk-field__hint { font-size: var(--mk-fs-micro); color: var(--mk-faint, #8492ab); margin-top: 2px; }
 .mk-field__input,
@@ -2325,7 +2378,8 @@ html[data-theme='dark'] {
     --mk-col-actions-wide: 140px;
     --mk-col-flex-min: 220px;
     --mk-col-flex-max: 840px;
-    --mk-cell-main-max: 340px;
+    /* 2026-12-12：2560 档首列已 640–735px，340 的截断上限会在列中留半格空白 */
+    --mk-cell-main-max: 480px;
   }
   .mk-menu__btn { width: 30px; height: 30px; }
   .mk-filter__input,

@@ -93,7 +93,8 @@
         <div class="sdp-trial__col">
           <div class="sdp-trial__colhead">
             <h4>运行结果</h4>
-            <span class="mk-card__meta">{{ trialResult ? (trialResult.success ? '成功' : '失败') : '尚未运行' }}</span>
+            <!-- 成功/失败由下方 badge 承担：此前标题右侧再写一遍「成功」，同一屏两个成功 -->
+            <span v-if="!trialResult" class="mk-card__meta">尚未运行</span>
           </div>
           <div v-if="trialResult" class="sdp-trial__meta">
             <span class="mk-badge" :class="trialResult.success ? 'mk-badge--ok' : 'mk-badge--bad'">
@@ -425,7 +426,7 @@ watch(() => props.seed?.token, () => {
   background: var(--mk-surface-2);
 }
 .sdp-trial__ovtitle { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }
-.sdp-trial__ovtitle em { margin-left: 6px; font-style: normal; font-weight: 500; color: var(--mk-faint); }
+.sdp-trial__ovtitle em { margin-left: 6px; font-style: normal; font-weight: 400; color: var(--mk-faint); }
 .sdp-trial__ovbase { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .sdp-trial__ovmodel { width: 260px; max-width: 100%; }
 .sdp-trial__ovfield {

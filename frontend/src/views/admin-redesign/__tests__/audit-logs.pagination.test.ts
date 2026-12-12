@@ -243,13 +243,13 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     await card('失败记录').trigger('click');
     await flushPromises();
     await nextTick();
-    // 进入失败域后：动作下拉让位给失败动作下拉，默认读「全部失败动作」
+    // 进入失败域后：动作下拉让位给失败动作下拉，默认读「全部」（前缀已写「失败动作」）
     expect(w.findAll('.mk-pillselect-wrap').map((wrap) => {
       const k = wrap.find('.mk-pillselect__k');
       return k.exists() ? k.text() : wrap.find('button.mk-pillselect').attributes('aria-label');
     })).toEqual(['时间范围', '状态', '类别', '失败动作']);
     expect(filterValue(w, '失败动作')).toBe('');
-    expect(filterOptions(w, '失败动作')).toEqual(['全部失败动作', 'user.delete 5']);
+    expect(filterOptions(w, '失败动作')).toEqual(['全部', 'user.delete 5']);
   });
 
   it('失败动作下拉：按动作下钻；清空只退动作维度，仍留在失败域', async () => {
@@ -263,15 +263,18 @@ describe('AuditLogs 传统分页（方案 A）', () => {
        失败动作下拉在状态切到「仅失败」后才出现。 */
     await chooseFilter(w, '状态', '仅失败');
     await flushPromises();
-    expect(filterOptions(w, '失败动作')).toEqual(['全部失败动作', 'user.delete 5']);
+    expect(filterOptions(w, '失败动作')).toEqual(['全部', 'user.delete 5']);
     await chooseFilter(w, '失败动作', 'user.delete');
     await flushPromises();
-    expect(h.getLogs.mock.calls.at(-1)![0]).toMatchObject({ success: false, keyword: 'user.delete' });
-    await chooseFilter(w, '失败动作', '全部失败动作');
+    // 2026-12-12：动作走服务端精确匹配（归一化 :id 前后缀），不再把动作塞进 keyword=/api
+    expect(h.getLogs.mock.calls.at(-1)![0]).toMatchObject({ success: false, action: 'user.delete' });
+    expect((h.getLogs.mock.calls.at(-1)![0] as Record<string, unknown>).keyword).toBeUndefined();
+    await chooseFilter(w, '失败动作', '全部');
     await flushPromises();
     const last = h.getLogs.mock.calls.at(-1)![0] as Record<string, unknown>;
     expect(last).toMatchObject({ success: false });
     expect(last.keyword).toBeUndefined();
+    expect(last.action).toBeUndefined();
   });
 
   it('登录审计同样有 KPI 带，但不渲染操作审计专属的「失败动作」卡', async () => {
@@ -427,7 +430,7 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     expect(trigger.element.closest('.mk-filter')).not.toBeNull();
     expect(w.find('.mk-adv').exists()).toBe(false);
     const options = filterOptions(w as never, '动作');
-    expect(options).toHaveLength(4); // 全部动作 + 3 个聚合动作
+    expect(options).toHaveLength(4); // 全部 + 3 个聚合动作
     expect(options[1]).toContain('21'); // 按计数倒序：推进（21）第一
     expect(options[2]).toContain('3');
     expect(options[3]).toContain('2');
@@ -439,7 +442,7 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     expect(w.find('.mk-pillselect[aria-label="按动作筛选"]').exists()).toBe(false);
   });
 
-  it('选中动作 → keyword=路径稳定尾段（/teaching-step）回第 1 页重查；手动改搜索框后下拉回落「全部动作」', async () => {
+  it('选中动作 → keyword=路径稳定尾段（/teaching-step）回第 1 页重查；手动改搜索框后下拉回落「全部」', async () => {
     mockMixedActions();
     const w = await mountAudit();
     await nextTick();
@@ -452,7 +455,7 @@ describe('AuditLogs 动作快筛 + 负载美化（2026-10-05 重设计）', () =
     expect(last).toMatchObject({ page: 1, keyword: '/restart-learning' });
     // keyword 单源推导：下拉保持选中态
     expect(filterValue(w as never, '动作')).toBe(restartValue);
-    // 手动改搜索框（非任何动作的下钻词）→ 下拉回落「全部动作」
+    // 手动改搜索框（非任何动作的下钻词）→ 下拉回落「全部」
     const input = w.find<HTMLInputElement>('.mk-filter__input');
     await input.setValue('admin');
     await input.trigger('keydown.enter');

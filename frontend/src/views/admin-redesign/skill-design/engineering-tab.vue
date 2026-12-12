@@ -34,10 +34,11 @@
               <strong class="mono" title="发布时记录下来的模型，运行时实际用哪个由「模型与路由」决定">{{ overview.db.model }}</strong>
             </div>
             <div v-if="overview.db?.publishedAt"><span>发布时间</span><strong>{{ fmtTime(String(overview.db.publishedAt)) }}</strong></div>
-            <!-- 2026-11-11（困惑测试 #87）：标签「不一致状态」不说是谁和谁不一致，值「已同步」也不说比的是什么。
+            <!-- 2026-11-11（困惑测试 #87）：标签曾写「不一致状态」——不说是谁和谁不一致，
+                 值「已同步」也不说比的是什么。2026-12-12 走查改为「同步状态」：
                  后端比的是磁盘 prompt 文件正文哈希 vs agent_prompts 生效记录正文哈希（prompt-ops-overviews.ts）。 -->
             <div v-if="overview.drift">
-              <span title="磁盘 Prompt 文件正文与数据库生效记录正文的内容哈希是否一致。已同步 = 两边正文相同">不一致状态</span>
+              <span title="磁盘 Prompt 文件正文与数据库生效记录正文的内容哈希是否一致。已同步 = 两边正文相同">同步状态</span>
               <strong class="mono" :class="overview.drift === 'in-sync' ? 'sdp-ok' : 'sdp-warn'">{{ driftLabel(overview.drift) }}</strong>
             </div>
           </div>

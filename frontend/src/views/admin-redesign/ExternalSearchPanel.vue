@@ -5,13 +5,13 @@
   <section class="mk-card xsp" aria-label="联网搜索">
     <div class="mk-card__head xsp__head">
       <div class="xsp__id">
-        <span class="xsp__glyph" aria-hidden="true">
-          <Globe :size="15" :stroke-width="1.8" />
-        </span>
         <div class="xsp__title-wrap">
           <!-- 2026-12-09 降噪：卡头那句说明（「在目标对话与资料采集时检索、抓取外部网页。」）
                原本是标题右边一行灰字。它回答的是「这个开关管什么」，属于口径，按全站纪律
-               进 title——卡头只留名字、状态徽章与开关。 -->
+               进 title——卡头只留名字、状态徽章与开关。
+               2026-12-12 对齐走查：撤掉标题前那枚 26px 地球图标——它是全页唯一带图标
+               的卡头，把「联网搜索」推到 x=153（其它卡标题在 x=101），卡高也多出 4px；
+               同页的「对话模型 / 对话模型库」都没有图标，这里也不该有。 -->
           <h3 class="mk-card__title" :title="group.description">联网搜索</h3>
         </div>
         <span v-if="stateFailed" class="mk-badge mk-badge--warn">启停状态未读取</span>
@@ -163,7 +163,6 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Globe } from 'lucide-vue-next'
 import { adminPluginsApi } from '@/api/adminApi'
 import { errMsg } from './live'
 import { PLUGIN_GROUPS } from './capabilityCatalog'
@@ -476,23 +475,16 @@ defineExpose({ refresh })
 </script>
 
 <style scoped>
-.xsp { padding: 16px 18px 14px; }
-.xsp__head { align-items: flex-start; gap: var(--wf-space-3); }
+/* 内衬归 .mk-card__head（2026-12-12 对齐走查）：
+   本卡原来自带 16px 18px 左右内衬，叠加卡头的 12px 16px 后，标题落在 x=34、
+   正文落在 x=18——同页「对话模型」等卡标题与正文同在 x=16，只有这张卡缩进不一致。
+   卡片自身只留下内衬，左右交给卡头/正文各自的 16px，三者才对齐。 */
+.xsp { padding: 0 0 14px; }
+.xsp__head { align-items: center; gap: var(--wf-space-3); }
 .xsp__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
-.xsp__glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: var(--mk-radius-sm);
-  background: var(--mk-surface-3);
-  color: var(--mk-muted);
-}
 .xsp__title-wrap { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
-.xsp__error { margin-top: 10px; }
-.xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+.xsp__error { margin: 10px 16px 0; }
+.xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; padding: 0 16px; }
 .xsp__facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 0; }
 .xsp__facts > div { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .xsp__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -505,7 +497,7 @@ defineExpose({ refresh })
   justify-content: flex-end;
   gap: var(--wf-space-4);
   margin-top: 12px;
-  padding-top: 12px;
+  padding: 12px 16px 0;
   border-top: 1px solid var(--mk-line);
 }
 

@@ -67,13 +67,36 @@
     />
 
     <!-- 卡墙：全部卡的可视清单；点卡 = 卡详情二级页。
-         2026-12-05 走查（P0）：卡头原本是一层只有「身份卡」一个页签的标签栏——
-         顶着激活蓝线却没有任何其它页签，属无意义的孤立 Tab。这一层已撤，
-         卡头只保留搜索 / 批量入口（标题信息由页头的「学习者卡库」承担）。 -->
+         2026-12-12 用户「三层 tab 真是天才」：此前页面有「卡片/表格」页签、档位页签、
+         来源页签三排并列，其中档位 13 项、来源 3 项（读数）各占一行，同一块内容被
+         三层 tab 包围。现在只保留页面级的「卡片/表格」；档位与来源改成同一行里的
+         两个筛选胶囊（带命中数），「只看已派生」与搜索、批量入口也收在这一行。
+         落选方案：把档位继续平铺（2026-12-04 的定位修正）——13 个 tab 在 1280 下换行，
+         层级比下拉更难扫；计数仍在下拉选项里逐档可见，没有丢。 -->
     <section class="mk-card">
-      <div class="mk-card__head">
-        <div>
-          <h3 class="mk-card__title">身份卡</h3>
+      <div class="mk-card__head vlc-head">
+        <div class="vlc-filters">
+          <MkPillSelect
+            :model-value="tier"
+            label="档位"
+            :options="tierFilterOptions"
+            aria-label="按题材档位筛选"
+            :active="!!tier"
+            @update:model-value="onTierChange"
+          />
+          <MkPillSelect
+            :model-value="tab"
+            label="来源"
+            :options="sourceFilterOptions"
+            aria-label="按来源筛选身份卡"
+            :active="!!tab"
+            @update:model-value="onSourceChange"
+          />
+          <label class="vlc-derivedonly" :class="{ 'vlc-derivedonly--on': derivedOnly }">
+            <input v-model="derivedOnly" type="checkbox" class="vlc-derivedonly__box" />
+            <span>只看已派生</span>
+            <span class="vlc-derivedonly__n">{{ derivedOnlyCount }}</span>
+          </label>
           <span v-if="keyword" class="mk-card__meta">命中 {{ filtered.length }} / 共 {{ wallCards.length }} 张</span>
         </div>
         <div class="mk-card__head-right">
@@ -95,49 +118,6 @@
             @click="pickMode ? exitPickMode() : (pickMode = true)"
           >{{ pickMode ? '退出批量' : '批量选择' }}</button>
         </div>
-      </div>
-
-      <!-- 题材档位横条（2026-12-04 定位修正）：100 张卡是提示词效果的广度观察窗，
-           运营/开发者要能一眼按 A/B/C/F1–F5 抽 2–3 张同风格样本。此前档位藏在工具栏下拉里，
-           平铺几页时找不到入口；这里把现成档位码直接浮到卡库顶部，带本档卡数。 -->
-      <div v-if="tierOptions.length > 2" class="vlc-tierbar">
-        <div class="tabs vlc-tierbar__tabs" role="tablist" aria-label="按题材档位筛选" @keydown="onTierTabKeydown">
-          <button
-            v-for="o in tierOptions"
-            :key="o.value"
-            type="button"
-            role="tab"
-            class="tab vlc-tierbar__item"
-            :aria-selected="tier === o.value"
-            :tabindex="tier === o.value ? 0 : -1"
-            @click="tier = o.value"
-          >{{ o.label }}<span v-if="o.value" class="vlc-tab__n">{{ tierCounts[o.value] || 0 }}</span></button>
-        </div>
-      </div>
-
-      <!-- 来源分段（读数即筛选入口）：全部 / 合成 / 自建，另加「只看已派生」独立开关。
-           2026-12-05 走查（P0）三处修正：
-           ① 计数随当前档位联动（此前一律取卡墙全量，选完 A 档后仍挂全局 101，像筛选没生效）；
-           ② 「已派生」从互斥组拆出为独立开关，可与来源档组合；
-           ③ 全部/合成/自建三格是单选，已派生是复选，用不同控件形态表达这个差别。 -->
-      <div class="vlc-tabs">
-        <div class="tabs vlc-tabs__tabs" role="tablist" aria-label="按来源筛选身份卡" @keydown="onSourceTabKeydown">
-          <button
-            v-for="t in sourceTabs"
-            :key="t.key"
-            type="button"
-            role="tab"
-            class="tab"
-            :aria-selected="tab === t.key"
-            :tabindex="tab === t.key ? 0 : -1"
-            @click="tab = t.key"
-          >{{ t.label }}<span class="vlc-tab__n">{{ t.count }}</span></button>
-        </div>
-        <label class="vlc-derivedonly" :class="{ 'vlc-derivedonly--on': derivedOnly }">
-          <input v-model="derivedOnly" type="checkbox" class="vlc-derivedonly__box" />
-          <span>只看已派生</span>
-          <span class="vlc-tab__n">{{ derivedOnlyCount }}</span>
-        </label>
       </div>
 
       <!-- 创建成功后的持久结果条（toast 3 秒消失，而实例不在这面墙上）：一句结果 + 一个出口 -->
@@ -196,11 +176,19 @@
           @click="openImport"
         >或导入自己的卡文档 →</button>
       </MkEmptyState>
-      <!-- 筛选后 0 行是「卡内列表」场景，按规范用一行式内联空态（MkEmptyState + --line 修饰）。 -->
+      <!-- 筛选后 0 行是「卡内列表」场景，按规范用一行式内联空态（MkEmptyState + --line 修饰）。
+           2026-12-12：档位/来源/关键词三个条件现在都收在卡头，组合筛空更容易发生；
+           空态从「只有一句没有命中的卡」补成「一句现状 + 清空筛选」，不用逐个去点胶囊上的 ×。
+           compact 让组件不再画图标盘（--line 口径本来就不塞图标）。 -->
       <MkEmptyState
         v-else-if="!filtered.length"
+        compact
         :class="LINE_EMPTY"
         title="没有命中的卡"
+        description="当前档位、来源与关键词的组合没有匹配的卡。"
+        action-text="清空筛选"
+        action-tone="quiet"
+        @action="clearFilters"
       />
       <!-- 表格视图（2026-12-03 百卡检索）：卡墙负责认人，表格负责在一百多张里按来源 /
            档位 / 任务数 / 派生数定位；行点击与卡墙同一条二级页契约。 -->
@@ -407,11 +395,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onTabRowKeydown } from '@/utils/rovingTablist'
 import { RouterLink, useRouter } from 'vue-router'
 import { Plus } from 'lucide-vue-next'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
+import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import type { FilterOption } from '@/components/mk/adminFilterSelect'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
@@ -498,9 +487,14 @@ const view = ref<CardView>('cards')
 function onViewChange(key: string) {
   view.value = key === 'table' ? 'table' : 'cards'
 }
-const tierOptions = computed(() => {
+/** 档位筛选胶囊（2026-12-12 三层 tab 收口）：从「一排 13 个 tab」改成带计数的下拉。
+ *  选项仍从墙上真实存在的标签里算，不维护固定词表；「全部」的计数是卡墙底册张数。 */
+const tierFilterOptions = computed<FilterOption[]>(() => {
   const tiers = [...new Set(cards.value.map((c) => cardTier(c.tags || [])).filter(Boolean))].sort(compareTier)
-  return [{ value: '', label: '全部档位' }, ...tiers.map((t) => ({ value: t, label: tierLabel(t) }))]
+  return [
+    { value: '', label: '全部', count: wallCards.value.length },
+    ...tiers.map((t) => ({ value: t, label: tierLabel(t), count: tierCounts.value[t] || 0 }))
+  ]
 })
 /** 顶部档位横条的本档卡数：取卡墙底册，不随搜索/来源筛选变化（回答「这类有多少张可抽」） */
 const tierCounts = computed<Record<string, number>>(() => {
@@ -526,13 +520,20 @@ function cardCategory(c: Pick<CardWallEntry, 'preset' | 'sourceKind'>): 'synthet
   if (c.sourceKind === 'synthetic') return 'synthetic'
   return 'custom'
 }
-/** 页签行键盘契约：方向键/Home/End 在 role=tab 之间循环，选中项跟随焦点。
- *  视图切换走 MkSubTabs（自带同一套键盘契约），故这里只剩档位与来源两组段落页签。 */
-function onSourceTabKeydown(e: KeyboardEvent) {
-  onTabRowKeydown(e, (i) => { tab.value = (sourceTabs.value[i]?.key ?? '') as SourceTab })
+/** 筛选胶囊的取值回调：下拉只回传 string，这里收窄回各自的联合类型。
+ *  键盘契约由 AdminFilterSelect（useListbox）自带，不再需要页面级 roving tablist。 */
+function onTierChange(v: string) {
+  tier.value = v
 }
-function onTierTabKeydown(e: KeyboardEvent) {
-  onTabRowKeydown(e, (i) => { tier.value = tierOptions.value[i]?.value ?? '' })
+function onSourceChange(v: string) {
+  tab.value = v === 'synthetic' || v === 'custom' ? v : ''
+}
+/** 空态里的「清空筛选」：四个条件一起复位（档位 / 来源 / 关键词 / 只看已派生）。 */
+function clearFilters() {
+  tier.value = ''
+  tab.value = ''
+  keyword.value = ''
+  derivedOnly.value = false
 }
 /** 来源分段（读数即筛选入口）：全部 / 合成 / 自建 + 「只看已派生」独立开关。
  *  2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：卡库只有加载进来的卡（合成=synthetic）
@@ -566,6 +567,10 @@ const sourceTabs = computed(() => {
     { key: 'custom' as SourceTab, label: '自建', count: count((c) => cardCategory(c) === 'custom') }
   ]
 })
+/** 来源筛选胶囊的选项：读数即筛选入口（原「一排来源 tab」的同一份计数）。 */
+const sourceFilterOptions = computed<FilterOption[]>(() =>
+  sourceTabs.value.map((t) => ({ value: t.key, label: t.label, count: t.count }))
+)
 /** 「只看已派生」开关的计数：同样以当前档位为分母。 */
 const derivedOnlyCount = computed(() =>
   sourcedCardsOfTier.value.filter((c) => (c.derivedCount || 0) > 0).length
@@ -627,7 +632,7 @@ watch(cards, () => {
   if (next.length !== selected.value.length) selected.value = next
 }, { deep: true })
 /* 档位下拉随数据变化消失时，把已失效的 tier 复位——否则页面停在「筛空」且没有可复位控件 */
-watch(tierOptions, (opts) => {
+watch(tierFilterOptions, (opts) => {
   if (tier.value && !opts.some((o) => o.value === tier.value)) tier.value = ''
 })
 /* 页码收敛：改大 pageSize 或数据缩减后 current page 超界时回落（单页时页码器不渲染，
@@ -1029,39 +1034,21 @@ watch(liveRefreshSeq, () => {
    钉成窄列（1920 下只占内容区 44%，右侧空 904px），后者在 .mk-kpi-grid 的 flex 容器上
    本就不生效；KPI 带宽窄交给共享原语的 flex 铺满 + 180px 换行点。 */
 /* ===== 卡墙（2026-10-05 卡库改版；2026-12-03 四列收敛）：自适应卡网格 ===== */
-/* 工具栏分段：读数本身就是筛选入口（取代顶部两张 KPI 卡，2026-12-03 用户走查）。
-   2026-12-09 降噪：档位与来源两组是卡片内的段落级筛选，直接走 .tabs 原语
-   （下划线式：1px 底线 + 选中项下划线，无灰槽、无外框）。此前两者都是带
-   --mk-pills-bg 灰槽的 .mk-seg，在卡片里多出一层灰子块；撤掉后卡内只剩
-   页面→卡片一层反差，分区靠那条 1px 线与上下文分开。 */
-.vlc-tierbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--wf-space-1);
-  padding: 4px 16px 0;
+/* 工具栏（2026-12-12 三层 tab 收口）：页面只剩「卡片 / 表格」一排页签；
+   档位、来源、只看已派生、搜索、批量入口全部收进卡头这一行。
+   原先档位 13 项、来源 3 项各占一排下划线页签，同一块内容被三层 tab 包围。
+   筛选胶囊走全站统一 AdminFilterSelect（本档/本来源计数在选项里），左组内部允许折行。 */
+.vlc-head { gap: var(--wf-space-2); }
+.vlc-filters {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--wf-space-2); min-width: 0; flex: 1 1 auto;
 }
-.vlc-tierbar__tabs,
-.vlc-tabs__tabs {
-  /* 页签行吃掉剩余宽度：1px 底线横穿整行，右侧「只看已派生」开关落在同一行的右端 */
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.vlc-tabs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--wf-space-3);
-  padding: 8px 16px 0;
-}
-.vlc-tab__n {
+.vlc-derivedonly__n {
   margin-left: 6px;
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--mk-faint);
 }
-.vlc-tierbar__item .vlc-tab__n,
-.vlc-tabs__tabs .vlc-tab__n { margin-left: 5px; }
-.tab[aria-selected='true'] .vlc-tab__n { color: inherit; opacity: 0.72; }
 
 .vlc-wall {
   display: grid;
@@ -1267,7 +1254,7 @@ watch(liveRefreshSeq, () => {
   background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
   border-color: transparent;
   color: var(--mk-muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 .vlc-chip--synthetic { background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
 .vlc-chip--custom { background: color-mix(in srgb, var(--mk-violet-fill) 10%, transparent); color: var(--mk-muted); }

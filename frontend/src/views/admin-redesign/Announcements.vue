@@ -70,37 +70,37 @@
            其余列 nowrap，长内容由全局 mk-cell-main max-width / an-body 截断兜底。
            列向原型对齐（1895-1898）：标题/状态/时间/创建人为原型列；级别/过期为现状真实
            能力保留；渠道/受众后端无对应字段，按纪律不硬造。 -->
-      <table class="mk-table mk-table--nowrap">
+      <table class="mk-table mk-table--nowrap ann-table">
         <thead>
           <tr>
-            <th scope="col">公告</th>
+            <th scope="col" class="ann-c-title">公告</th>
             <!-- 受众（2026-11-26）：运维巡检公告此前与用户公告同列，学习者横幅里会看到「夜间体检」 -->
-            <th scope="col">受众</th>
+            <th scope="col" class="ann-c-audience">受众</th>
             <th
               scope="col"
-              class="mk-th--sortable"
+              class="mk-th--sortable ann-c-severity"
               :aria-sort="anSortState('severity')"
               @click="toggleAnSort('severity')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('severity')">级别<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th
               scope="col"
-              class="mk-th--sortable"
+              class="mk-th--sortable ann-c-status"
               :aria-sort="anSortState('status')"
               @click="toggleAnSort('status')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('status')">状态<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th
               scope="col"
-              class="mk-th--sortable"
+              class="mk-th--sortable ann-c-published"
               :aria-sort="anSortState('published')"
               @click="toggleAnSort('published')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('published')">发布<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th
               scope="col"
-              class="mk-th--sortable"
+              class="mk-th--sortable ann-c-expires"
               :aria-sort="anSortState('expires')"
               @click="toggleAnSort('expires')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('expires')">过期<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-            <th scope="col">创建人</th>
+            <th scope="col" class="ann-c-author">创建人</th>
             <th class="mk-th--right mk-c-act" scope="col">操作</th>
           </tr>
         </thead>
@@ -260,6 +260,9 @@
                2026-11-29 走查：原「提交前发布语义」一行复述按钮字面意思，已删。 -->
         </div>
         <div class="mk-modal__foot">
+          <!-- 必填未齐时主按钮置灰（与站内通知弹窗一致），但把「还缺什么」写在动作左侧：
+               只填标题、看着灰按钮猜缺哪一项是这轮走查最容易卡住的地方（2026-12-12）。 -->
+          <span v-if="!formComplete" class="mk-modal__need" role="status">还缺：{{ missingFieldText }}</span>
           <!-- 统一关闭路径：提交中禁关（此前绕过 closeCreate，与 Esc/遮罩/✕ 的守卫不一致） -->
           <button type="button" class="mk-btn" @click="closeCreate">取消</button>
           <template v-if="editingId">
@@ -607,6 +610,13 @@ const errors = ref<{ title?: string; body?: string }>({})
 /** 两个必填项都填了才允许提交（2026-11-02 评审）：标题/正文为空时主按钮原本仍是实心可点，
    与发送通知弹窗「标题为空即置灰」的处理相反；提交时的校验保留作兜底。 */
 const formComplete = computed(() => !!form.value.title.trim() && !!form.value.body.trim())
+/** 页脚「还缺：…」——与两个必填 * 同名，指到具体字段，不写解释句 */
+const missingFieldText = computed(() => {
+  const missing: string[] = []
+  if (!form.value.title.trim()) missing.push('标题')
+  if (!form.value.body.trim()) missing.push('正文')
+  return missing.join('、')
+})
 
 const severities = [
   { id: 'info' as const, label: '通知' },
@@ -785,6 +795,9 @@ function expiresLabel(iso: string): string {
 /* 单元格 nowrap 走表级 .mk-table--nowrap（表元素已挂）；
    标题列例外（原型 td.wrap）：双行 cell-main + 正文两行预览需要换行 */
 .an-list .mk-table td:first-child { white-space: normal; }
+/* 2026-12-12 1280 走查：公告标题是主列，自动布局却把它压到 98px，而日期列各占 ~190px
+   （单行日期只需要 ~130）。给标题列下限，日期列由自动布局回落到内容宽。 */
+.ann-table .ann-c-title { min-width: 220px; }
 .an-body {
   max-width: 380px;
   display: -webkit-box;
@@ -857,6 +870,16 @@ function expiresLabel(iso: string): string {
 /* 提交前可见的发布语义：低调说明，不抢两个出口按钮 */
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
+  /* 2026-12-12 大屏走查：自动布局把「发布 / 过期」两列各拉到 ~600px，而公告正文明明只有
+     两行预览，标题列反而比日期列还窄。按比例定宽：标题吃掉剩余空间，日期/徽章列收到内容宽。 */
+  .ann-table .ann-c-title { width: 36%; }
+  .ann-table .ann-c-audience { width: 9%; }
+  .ann-table .ann-c-severity { width: 9%; }
+  .ann-table .ann-c-status { width: 10%; }
+  .ann-table .ann-c-published { width: 11%; }
+  .ann-table .ann-c-expires { width: 11%; }
+  .ann-table .ann-c-author { width: 6%; }
+  .ann-table .mk-c-act { width: 7%; }
   .an-body { max-width: 480px; }
   .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 8px 16px; font-size: var(--mk-fs-micro); }

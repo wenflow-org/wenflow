@@ -543,7 +543,7 @@
       </div><!-- /.dfg-body -->
 
       <!-- 字段定位条（2026-12-10 各司其职）：点芯片不再开字段抽屉——画布只负责「这是哪条路线」，
-           高亮连线 + 打开跨阶段血缘条；字段的定义/清单回分组表，Skill 契约回 Skill 详情。
+           高亮连线 + 打开跨阶段血缘条；字段的定义/清单回字段表，Skill 契约回 Skill 详情。
            放在缩放层之外：定位条是**动作入口**，不能跟着画布缩到 55%。 -->
       <div v-if="peek" class="dfg-peek" role="status">
         <span class="dfg-peek__dot" :style="{ background: peek.hue }"></span>
@@ -555,10 +555,10 @@
           type="button"
           class="mk-btn mk-btn--sm"
           :title="peekInStage
-            ? '切到分组表并定位到这一行（字段定义 / 约束 / 写入方都在那边）'
-            : `这个字段由「${stageZh(peekOwnerStage)}」产出，本阶段表里没有它——切到产出方阶段的分组表定位`"
+            ? '切到字段表并定位到这一行（字段定义 / 约束 / 写入方都在那边）'
+            : `这个字段由「${stageZh(peekOwnerStage)}」产出，本阶段表里没有它——切到产出方阶段的字段表定位`"
           @click="emitOpenInTable"
-        >{{ peekInStage ? '在分组表查看' : `去「${stageZh(peekTableStage)}」分组表` }}</button>
+        >{{ peekInStage ? '在字段表查看' : `去「${stageZh(peekTableStage)}」字段表` }}</button>
         <button v-if="peekProducerIsSkill" type="button" class="mk-btn mk-btn--sm" title="打开产出方 Skill 的契约页（收发清单 / Prompt / 运行时）" @click="emitOpenSkill">打开产出方 Skill</button>
         <button type="button" class="dfg-peek__close" aria-label="收起定位条" @click="peek = null">✕</button>
       </div>
@@ -671,7 +671,7 @@ const driftFieldSet = computed(() => new Set(props.driftFields || []))
 const emit = defineEmits<{
   changed: []
   stage: [string]
-  /** stageId：该字段所在的分组表（本阶段没有就是产出方阶段）——上游桥接字段不在本阶段表内 */
+  /** stageId：该字段所在的字段表（本阶段没有就是产出方阶段）——上游桥接字段不在本阶段表内 */
   'open-in-table': [chip: FlowChip, stageId: string]
 }>()
 
@@ -1702,14 +1702,15 @@ function renderEdges() {
        不参与 far 降级——那段 spanY 天然就大，降成徽标等于把线全藏了。 */
     const toSink = sinkBand.value && dstRole === 'exit'
     const mode: EdgeMode = !toSink && sameCol && spanY > FAR_SPAN ? 'far' : 'near'
-    /* 默认 35% 透明度（2026-12-05 第四轮）：族色藏在半透明后面——
+    /* 默认 55% 透明度（2026-12-05 第四轮）：族色藏在半透明后面——
        一屏十几条线时能看出「这一束是同一族」，又不至于抢过卡片本身。
        悬停 / 聚焦那条链路时提到 100%，其余压到 12%：交互反馈才是「给满颜色」的时刻。
-       组级（折叠态）连线也用族色，只是再淡一档（0.28）：它代表一束字段而非单条，
-       灰化会让整块画布重新变回黑白线框——那正是这一轮要修掉的问题。 */
-    const baseOp = edgeFaded.value ? (quiet ? 0.45 : 0.55) : 0
+       组级（折叠态）连线也用族色，只是再淡一档——但 2026-12-11 浅色走查发现：
+       quiet 色本身是发丝线色 + 0.45 透明度，白底上整段消失。现在 quiet 用 muted 墨色、
+       默认 0.8：它讲的是结构（哪组字段去哪），默认就该读得见，不能靠悬停才出现。 */
+    const baseOp = edgeFaded.value ? (quiet ? 0.8 : 0.55) : 0
     const op = highlight ? 1 : dimmed ? 0.12 : baseOp
-    const dotOp = highlight ? 1 : dimmed ? 0.15 : edgeFaded.value ? (quiet ? 0.75 : 0.7) : 0.3
+    const dotOp = highlight ? 1 : dimmed ? 0.15 : edgeFaded.value ? (quiet ? 0.9 : 0.7) : 0.3
     if (mode === 'far') {
       // 不画线：登记端口徽标（双向：源卡「下游」，目标卡「上游」）
       if (!farAgg.has(srcCardKey)) farAgg.set(srcCardKey, new Map())
@@ -1953,7 +1954,9 @@ function renderEdges() {
       outs.push({
         d: od, hue: 'var(--mk-muted)', x1: ox1, y1: oy1, x2: ox2, y2: oy2,
         arrow: oArrow,
-        op: 0.45, dotOp: 0.45, highlight: false, dimmed: false, quiet: true,
+        /* 2026-12-11 浅色走查：对象/分组边原来 0.45 透明度 + muted，虚线在白底上断成
+           「看不见」；这类线讲的是「这组字段去了哪」，属于结构信息，默认要读得见。 */
+        op: 0.8, dotOp: 0.9, highlight: false, dimmed: false, quiet: true,
         mode: 'near', fieldId: '', from: st.agentId, to: target, object: true,
       })
     }
@@ -1969,8 +1972,8 @@ function renderEdges() {
   if (passiveHoverOnly && !anyHighlight) {
     for (const o of outs) {
       o.dimmed = false
-      o.op = edgeFaded.value ? (o.quiet ? 0.45 : 0.55) : 0
-      o.dotOp = edgeFaded.value ? (o.quiet ? 0.75 : 0.7) : 0.3
+      o.op = edgeFaded.value ? (o.quiet ? 0.8 : 0.55) : 0
+      o.dotOp = edgeFaded.value ? (o.quiet ? 0.9 : 0.7) : 0.3
     }
   }
   // far 徽标聚合（同 peer 多字段计一次）
@@ -2143,7 +2146,7 @@ function chipTitle(c: FlowChip) {
 
 /** 点芯片（2026-12-10 各司其职）：画布只回答「这是哪条路线」——
     高亮该字段的连线 + 拉起跨阶段血缘条 + 给一条定位条；
-    字段的定义与清单回分组表（页级字段抽屉），Skill 契约回 Skill 详情。 */
+    字段的定义与清单回字段表（页级字段抽屉），Skill 契约回 Skill 详情。 */
 /* 点芯片 = 点亮这条路线 + 底部一行定位条（2026-12-10 各司其职）。
    这里**不再**打开跨阶段追踪条：那是族级血缘的入口（组头「踪」），一次点击同时弹两条
    横幅会把画布压掉三分之一，而点芯片想知道的只是「这个字段走哪条线、去哪儿看详情」。 */
@@ -2151,7 +2154,7 @@ function openField(c: FlowChip) {
   peek.value = c
   focusId.value = c.id
 }
-/** 定位条标题用中文短名（描述首句），机器码留作副标题：与分组表、抽屉同一口径 */
+/** 定位条标题用中文短名（描述首句），机器码留作副标题：与字段表、抽屉同一口径 */
 const peekName = computed(() => (peek.value ? fieldTitle(peek.value.description, peek.value.short) || peek.value.fieldId : ''))
 /** 产出方阶段：桥接芯片的 agentId 就是 `<stage>-agent`；skill / 服务则从各阶段成员的 agents 反查 */
 const peekOwnerStage = computed(() => {
@@ -2164,7 +2167,7 @@ const peekOwnerStage = computed(() => {
   }
   return flow.value?.stageId || ''
 })
-/** 该字段在**本阶段**的分组表里有没有一行：没有就不能装作能定位（实测桥接字段点了没反应） */
+/** 该字段在**本阶段**的字段表里有没有一行：没有就不能装作能定位（实测桥接字段点了没反应） */
 const peekInStage = computed(() => {
   const c = peek.value
   if (!c) return false
@@ -2212,8 +2215,10 @@ function stepHue(step: FlowStep): string {
   --dfg-hue-teaching: var(--mk-role-trunk);
   --dfg-hue-profile: var(--mk-role-base);
   --dfg-hue-simulation: var(--mk-role-bypass);
-  /* 折叠分组的静默底线：浅灰轨道色（走 --mk-line，暗色档自动提亮） */
-  --dfg-edge-quiet: var(--mk-line);
+  /* 折叠分组的静默底线：2026-12-11 浅色走查——原来直接用 --mk-line（发丝线色）
+     再叠 0.45 透明度，白底上等于消失；分组连线和普通连线一样是「结构证据」，
+     不能只在悬停时才看得见。改用 muted 墨色（暗色档自动翻成亮灰）。 */
+  --dfg-edge-quiet: var(--mk-muted);
 }
 /* 数据族的族色恢复（2026-12-05 第四轮）：上一轮用 !important 把 --hz 压成 muted，
    连小圆点都涂灰了。现在族色回归——它是「这个字段属于哪一族」的唯一视觉线索，
@@ -3382,7 +3387,7 @@ html[data-theme='dark'] {
   .dfg-step__rowlabel { min-width: 28px; }
 }
 /* 窄屏跟 MkSelect 的触控档一起抬到 36（2026-12-10 大小不一致走查）：
-   否则切到分组表时工具条整行高度会跳 6px，同一个位置上两次看到的控件不一样高。 */
+   否则切到字段表时工具条整行高度会跳 6px，同一个位置上两次看到的控件不一样高。 */
 @media (max-width: 900px) {
   .dfg-toolbar__controls { --dfg-ctl-h: 36px; }
 }

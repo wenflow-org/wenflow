@@ -58,7 +58,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadLiveData, liveFailures, errMsg, liveRefreshSeq, setLiveOpsPendingCounts } from './live'
 import { intent } from './store'
-import { adminFeedbackApi, adminLearningContentApi, adminDevtoolsApi } from '@/api/adminApi'
+import { adminFeedbackApi, adminLearningContentApi } from '@/api/adminApi'
 import { announcementCounts } from './opsShared'
 import Feedback from './Feedback.vue'
 import OpsAchievements from './OpsAchievements.vue'
@@ -68,8 +68,8 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 
 /* ===== 宿主：反馈 · 成就 · 公告 · 站内通知 =====
    低频页折入 tab 宿主；?tab= 双向同步，深链/刷新/前进后退可寻址（对齐消息/用户宿主约定）。
-   2026-10-16 用户拍板：「系统工具」（ops-center）场景解散并入本页——它是「发现→去处理」的
-   动作枢纽（事件投递失败已作为运营待办项挂在这里），而健康中心是只读报表，落这边更顺。
+   2026-10-16 用户拍板：「系统工具」（ops-center）场景解散并入本页。死信处置卡后来
+   归入健康中心（运营中心不再承载），侧栏角标也随之一并归健康中心。
    原三页签整体迁入为 tools/export/security，旧深链 /admin/devtools|export-data|session-security
    在 router 重定向到对应 tab。
    2026-10-27 用户「这个页面转移到运营中心，作为一个 tab 页面」：访问与注册（原独立场景
@@ -207,12 +207,14 @@ watch(
   { immediate: true }
 )
 
-/* ===== 运营 KPI 读数带：反馈待处理 / 失败路径 / 死信 / 草稿公告 ===== */
+/* ===== 运营待办读数：反馈待处理 / 失败路径 ===== */
 /* 口径开关已退役（2026-10-21 用户拍板「没有测试，测试只是备注」）：
-   反馈与失败路径按全部非虚拟账号计数；事件投递（outbox 死信）与草稿公告是系统全域。 */
+   反馈与失败路径按全部非虚拟账号计数。
+   2026-12-11 走查：死信不属于本页——处置卡在健康中心，侧栏角标也由健康中心承载
+   （health.abnormal 的 runtime-outbox-dead 项）。这里不再拉 outbox 死信，
+   避免运营中心角标出现一个点进来找不到对应的「1」。 */
 const wbPendingFeedback = ref(0)
 const wbFailedPaths = ref(0)
-const wbDeadLetters = ref(0)
 const wbLoading = ref(false)
 
 /**
@@ -227,7 +229,7 @@ function onFeedbackCount(total: number) {
   setLiveOpsPendingCounts({ feedback: n })
 }
 /**
- * 三个待办域各自的加载失败原因（键存在 = 该域失败）。
+ * 两个待办域各自的加载失败原因（键存在 = 该域失败）。
  * 失败必须显式暴露：原先 .catch 一律把计数写成 0，后端故障时本页会伪装成
  * 「全部已清零」——这是驾驶舱最不可接受的一种假信号（审计 §附 A #2）。
  */
@@ -237,13 +239,11 @@ async function loadWorkbench() {
   if (wbLoading.value) return
   wbLoading.value = true
   const errors: Record<string, string> = {}
-  const [feedbackR, statsR, deadR] = await Promise.allSettled([
+  const [feedbackR, statsR] = await Promise.allSettled([
     // 待处理反馈：后端 status=new 计数（与 Feedback 页口径一致）
     adminFeedbackApi.list({ limit: 1, status: 'new' }),
     // 失败路径：学习内容 stats（与内容管理页口径一致）
     adminLearningContentApi.getStats(),
-    // outbox 死信：系统工具页同源（返回 {deadCount, items}）；系统全域，无视角
-    adminDevtoolsApi.getOutboxDead(),
   ])
 
   if (feedbackR.status === 'fulfilled') {
@@ -263,14 +263,6 @@ async function loadWorkbench() {
     setLiveOpsPendingCounts({ paths: wbFailedPaths.value })
   } else {
     errors.paths = errMsg(statsR.reason)
-  }
-
-  if (deadR.status === 'fulfilled') {
-    const d = deadR.value.data?.data as { deadCount?: number } | null | undefined
-    wbDeadLetters.value = Number(d?.deadCount ?? 0)
-    setLiveOpsPendingCounts({ dead: wbDeadLetters.value })
-  } else {
-    errors.dead = errMsg(deadR.reason)
   }
 
   wbErrors.value = errors

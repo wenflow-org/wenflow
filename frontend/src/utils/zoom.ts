@@ -47,3 +47,9 @@ export function visualViewportHeight(): number {
   if (typeof window === 'undefined') return 0
   return window.visualViewport?.height ?? window.innerHeight
 }
+
+/** 当前可见视口宽度（与高度同口径）：弹层贴右边缘时用来夹住 left，避免被裁掉。 */
+export function visualViewportWidth(): number {
+  if (typeof window === 'undefined') return 0
+  return window.visualViewport?.width ?? window.innerWidth
+}

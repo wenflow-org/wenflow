@@ -153,6 +153,19 @@ describe('总览 row3 第三卡：虚拟学习者看板', () => {
     expect(text).not.toContain('排队 1');
   });
 
+  /* 2026-12-12 走查：六格里「完成率」原先没有 title，屏上只有 38%，读不出分母；
+     系统失败率也只写「人为终止不计入」。两格都要把分母和口径写到悬停里。 */
+  it('六格读数都有悬停口径：完成率 / 系统失败率写明分母', async () => {
+    readyStats();
+    const wrapper = await mountOverview();
+
+    const stats = wrapper.findAll('.ov-vl__strip .mk-stat');
+    expect(stats).toHaveLength(6);
+    for (const s of stats) expect(s.attributes('title')).toBeTruthy();
+    expect(stats[4].attributes('title')).toContain('已完成 117 条 ÷ 全部 128 条');
+    expect(stats[5].attributes('title')).toContain('人为终止（6 条）不计入');
+  });
+
   it('加载中不给数字：六格显「…」，不把未加载渲染成 0', async () => {
     const wrapper = await mountOverview();
 

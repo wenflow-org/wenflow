@@ -58,12 +58,13 @@
         :current="scene"
         :crumb="crumbLabel"
         :crumb-title="crumbTitle"
-        :crumb-clickable="!!subPage"
+        :crumb-clickable="!!subPage || scene === 'glossary'"
+        :back-label="scene === 'glossary' ? '返回上一页' : undefined"
         :inert="bootError ? '' : undefined"
         release
         @navigate="navigate"
         @glossary="navigate('glossary')"
-        @crumb-click="closeSubPage"
+        @crumb-click="crumbBack"
       >
       <!-- 骨架补 .mk-page 容器（2026-10-06 审核）：骨架卡本身无 margin/padding，
            直接贴在内容区左上角；正式页面走 .mk-page 的 20/20 留白 —— 从加载态切到
@@ -734,6 +735,19 @@ function navigate(id: string, query?: Record<string, string>) {
   }
   pendingSceneQuery = query || null
   scene.value = id;
+}
+
+/** 面包屑返回（2026-12-12 走查）：子页回上级列表；术语表是帮助页、没有「上一级」，
+    按浏览器历史回退——从执行日志等深页点进术语表，原来的筛选与位置能原样回去。
+    直接打开/刷新在术语表（history.state.back 为空或不在管理端）时回总览，不留死路。 */
+function crumbBack() {
+  if (subPage.value) { closeSubPage(); return }
+  const back = window.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/admin') && !back.startsWith('/admin/glossary')) {
+    router.back();
+    return;
+  }
+  navigate('overview')
 }
 
 /* 多标签页已删除（2026-09-19）：实测切标签不保状态（无 keep-alive，滚动/筛选被重置）、切走丢 URL 查询，

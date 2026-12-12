@@ -20,7 +20,17 @@ export interface LearnLesson {
   milestone: string
   state: LessonState
   teachingSessionId: string
-  /** 这节课是否已有总结（由所选课堂会话终态推断，判据见 sessionHasSummary） */
+  /**
+   * 本节总结所属的课堂会话（2026-12-12 走查）。
+   * teachingSessionId 会跟随当前课堂（「学习」页签要打开最新转录），但总结不一定在最新
+   * 那条会话里：完成后再起一条 0 消息的空会话，wrapup 是空的。总结页要指回真正落了
+   * wrapup 的那节课，否则步点数得到「1 篇」，正文却是「该课暂无可显示的总结」。
+   * 空串 = 本节没有总结。
+   */
+  summarySessionId?: string
+  /** 产生总结的课堂开始时间（历史里那节课的 startTime），供总结正文标注出处。 */
+  summaryAt?: string
+  /** 这节课是否已有总结（离开旧载荷时由所选课堂会话终态推断，见 sessionHasSummary） */
   hasSummary: boolean
   /**
    * 这节课后是否产出过路径调整建议（2026-12-05 教学建议归位）。
@@ -41,15 +51,21 @@ export interface TeachHistoryItem {
   taskTitle: string
   /** 会话终态（completed/discarded/...）：同课多会话时用于挑选有总结的那条 */
   status?: string
+  /** 该课次库里是否真的落了 wrapup（2026-12-12）。有它就不再拿终态猜总结。 */
+  hasWrapup?: boolean
+  /** 课堂开始时刻（总结出处行用） */
+  startTime?: string
   /** 该课次是否产出过路径调整建议（2026-12-05；见 LearnLesson.hasAdvisory） */
   hasAdvisory?: boolean
   advisoryAt?: string | null
   advisoryStatus?: 'pending' | 'adopted' | 'adopt_pending' | 'dismissed'
 }
 
-/** 课堂会话终态 → 是否已有总结：completed 是全量总结，timeout / finalization_failed
- *  是课堂发生过、常带 summary-only 降级总结；其余（discarded=中断重试）没有总结 */
-export function sessionHasSummary(status?: string) {
+/** 课堂会话 → 是否已有总结。后端下发 hasWrapup 时以库为准（`status === completed`
+ *  不代表真有 wrapup：实测同一节课可留下 0 消息、无总结的 completed 空会话）；
+ *  旧载荷没有该字段时才回落到终态推断。 */
+export function sessionHasSummary(status?: string, hasWrapup?: boolean) {
+  if (typeof hasWrapup === 'boolean') return hasWrapup
   return status === 'completed' || status === 'timeout' || status === 'finalization_failed'
 }
 
@@ -59,16 +75,25 @@ export function buildLearnLessons(
   current: { currentTaskId: string; currentTeachingId: string; runtimeStatus: string }
 ): LearnLesson[] {
   /* 同课多会话（2026-10-12 真机：一节课 10 条历史，9 条 discarded + 1 条 timeout）：
-     last-write-wins 会把课映射到无总结的废弃会话。分级取优——completed（全量总结）>
+     last-write-wins 会把课映射到无总结的废弃会话。分级取优——
+     真落了 wrapup（hasWrapup=true，无论终态是什么）> completed（全量总结）>
      timeout / finalization_failed（课堂发生过，常有 summary-only 降级总结）> 其余
      （discarded=中断重试，无总结）；同分保持先到（后端历史新→旧，先到=最新）。 */
-  const rankOf = (status: string) =>
-    status === 'completed' ? 0 : status === 'timeout' || status === 'finalization_failed' ? 1 : 2
+  const rankOf = (item: TeachHistoryItem) => {
+    if (item.hasWrapup === true) return 0
+    const status = item.status || ''
+    if (status === 'completed') return 1
+    if (status === 'timeout' || status === 'finalization_failed') return 2
+    return 3
+  }
   const historyByTask = new Map<string, TeachHistoryItem>()
   const rankByTask = new Map<string, number>()
+  /** 每个任务的最新一条课堂（历史新→旧）：非完成任务的课表映射用。 */
+  const latestByTask = new Map<string, TeachHistoryItem>()
   for (const item of history) {
     if (!item.taskId || !item.id) continue
-    const rank = rankOf(item.status || '')
+    if (!latestByTask.has(item.taskId)) latestByTask.set(item.taskId, item)
+    const rank = rankOf(item)
     const prevRank = rankByTask.get(item.taskId)
     if (prevRank === undefined || rank < prevRank) {
       historyByTask.set(item.taskId, item)
@@ -81,6 +106,8 @@ export function buildLearnLessons(
       if (!t.id) continue
       let state: LessonState = 'pending'
       let teachingSessionId = ''
+      let summarySessionId = ''
+      let summaryAt = ''
       let hasSummary = false
       let hasAdvisory = false
       let advisoryAt = ''
@@ -89,7 +116,12 @@ export function buildLearnLessons(
         state = 'done'
         const picked = historyByTask.get(t.id)
         teachingSessionId = picked?.id || ''
-        hasSummary = sessionHasSummary(picked?.status)
+        hasSummary = sessionHasSummary(picked?.status, picked?.hasWrapup)
+        // 总结出自被选中的那节课；teachingSessionId 随后可能被当前课堂覆盖（只影响转录）
+        if (hasSummary) {
+          summarySessionId = picked?.id || ''
+          summaryAt = picked?.startTime || ''
+        }
         /* 建议归位（2026-12-05）：建议是按课次存的，所以课表树可以逐课标出。
            注意**不跟随分级取优**——那套规则是给「有总结的那条会话」挑代表，
            而建议可能落在同课的另一条会话上；这里按 taskId 汇总整组历史，
@@ -120,8 +152,16 @@ export function buildLearnLessons(
           teachingSessionId = current.currentTeachingId
         }
       }
+      /* 2026-12-12 走查：路径里正在进行中的课，即便本次打开的是另一节课的会话，
+         课表也要如实标「进行中」并挂到它自己的最近课堂。此前这类课落到 pending +
+         空课堂 id——同一张课表里第 2 课明明有活跃课堂，却被写成「未开始」且点不开。 */
+      if (!t.completed && state === 'pending' && String(t.status || '').toLowerCase() === 'in_progress') {
+        state = 'active'
+        teachingSessionId = latestByTask.get(t.id)?.id || ''
+      }
       lessons.push({
-        taskId: t.id, title: t.title, milestone: m.title, state, teachingSessionId, hasSummary,
+        taskId: t.id, title: t.title, milestone: m.title, state, teachingSessionId,
+        summarySessionId, summaryAt, hasSummary,
         hasAdvisory, advisoryAt, advisoryStatus,
       })
     }

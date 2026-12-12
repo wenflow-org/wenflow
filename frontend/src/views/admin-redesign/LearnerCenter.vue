@@ -86,9 +86,10 @@
          实际只有 2 位有任务的学习者分坐两端，图上只剩两段；「低置信」chip 与可排序的
          「置信」列已覆盖定位需求，平均/低置信口径留在 KPI 卡。 -->
 
-    <!-- 发送成功的结果条：给这一趟一个可核对的落点（toast 一闪而过，通知页可按该学习者筛） -->
-    <div v-if="sentTo" class="mk-alert mk-alert--row" role="status">
-      <span class="mk-alert__msg">提醒已发送给「{{ sentTo.name }}」</span>
+    <!-- 发送成功的结果条：给这一趟一个可核对的落点（toast 一闪而过，通知页可按该学习者筛）。
+         2026-12-12 视觉走查：补 mk-alert--ok——此前落默认错误色，成功提示被画成红条。 -->
+    <div v-if="sentTo" class="mk-alert mk-alert--row mk-alert--ok" role="status">
+      <span class="mk-alert__msg">{{ sentTo.kind === 'invite' ? '邀请已发送' : '提醒已发送' }}给「{{ sentTo.name }}」</span>
       <button type="button" class="mk-alert__btn" @click="goNotifications(sentTo.id)">查看通知</button>
     </div>
 
@@ -169,7 +170,7 @@
         <thead>
           <tr>
             <th v-if="!lcHiddenCols.has('learner')" scope="col" class="lc-c-learner">学习者</th>
-            <th v-if="!lcHiddenCols.has('progress')" scope="col" class="lc-c-progress">当前进度</th>
+            <th v-if="!lcHiddenCols.has('progress')" scope="col" class="lc-c-progress">当前学习内容</th>
             <!-- 2026-11-30：趋势与疲劳拆回两列。二者是独立维度（趋势看方向、疲劳看负担），
                  合并后「稳定 低」既挤又读不出哪个是哪个；正常态不再上色/上徽章。 -->
             <th v-if="!lcHiddenCols.has('trend')" scope="col" class="lc-c-trend">趋势</th>
@@ -464,7 +465,7 @@ const keyword = ref('')
    2026-11-30：趋势与疲劳拆回两列（独立维度，各自可排序阅读；正常态不抢颜色）。 */
 const lcColDefs = [
   { key: 'learner', label: '学习者' },
-  { key: 'progress', label: '当前进度' },
+  { key: 'progress', label: '当前学习内容' },
   { key: 'trend', label: '趋势' },
   { key: 'fatigue', label: '疲劳' },
   { key: 'risk', label: '风险摘要' },
@@ -499,7 +500,7 @@ const interveneTitle = ref('')
 const interveneBody = ref('')
 const interveneSending = ref(false)
 /** 发送成功后的落点（页内结果条 + 去通知页核对，不靠一闪而过的 toast） */
-const sentTo = ref<{ id: string; name: string } | null>(null)
+const sentTo = ref<{ id: string; name: string; kind: 'invite' | 'remind' } | null>(null)
 /* 干预弹窗行为四件套（2026-09-26 弹层对齐）：此前全目录唯一一个零钩子弹窗 */
 const interveneMaskRef = ref<HTMLElement | null>(null)
 const intervenePanelRef = ref<HTMLElement | null>(null)
@@ -586,6 +587,7 @@ function goPeople() {
 async function sendIntervene() {
   const r = intervene.value
   if (!r || !interveneTitle.value.trim()) return
+  const kind = notStarted(r) ? 'invite' : 'remind'
   interveneSending.value = true
   try {
     await adminNotificationsApi.send({
@@ -598,7 +600,7 @@ async function sendIntervene() {
       scope: 'user',
       userId: r.id
     })
-    sentTo.value = { id: r.id, name: r.name }
+    sentTo.value = { id: r.id, name: r.name, kind }
     intervene.value = null
   } catch (e) {
     toast.error(errMsg(e))
@@ -851,7 +853,16 @@ useListQueryState({
   page,
   pageSize,
   allowedPills: ['all', 'risk', 'watch', 'lowconf'],
-  pillAliases: { stale: 'lowconf' }
+  pillAliases: { stale: 'lowconf' },
+  extra: [{
+    /* 数据范围进 URL（2026-12-12 点击走查）：学习状态此前刷新即回「真实」，
+       与同组其它页一样改由 ?scope= 承载（默认 real 不写）。setLiveLearnersScope
+       内部会重拉列表，URL 回写由本 helper 的 scope watcher 负责。 */
+    key: 'scope',
+    get: () => (liveLearnersScope.value === 'real' ? '' : liveLearnersScope.value),
+    set: (v) => { void setLiveLearnersScope(v === 'test' || v === 'all' ? v : 'real') },
+    allowed: ['test', 'all'],
+  }],
 })
 
 const paged = computed(() => {
@@ -1070,7 +1081,7 @@ defineExpose({ progressMainTitle, progressNote })
 .conf__lack {
   font-style: normal;
   font-size: var(--mk-admin-fs-aux);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--mk-muted);
   background: var(--mk-surface-3);
   border: 1px solid var(--mk-line);

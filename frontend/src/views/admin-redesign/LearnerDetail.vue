@@ -684,6 +684,9 @@
               <span class="ld-ce__title" :title="SIG_TIER_NOTE">概念与证据</span>
               <span class="ld-ce__note">按风险排序 · 点证据条数筛时间线</span>
             </div>
+            <!-- 2026-12-12 窄屏走查：五列最小宽约 377px，390 屏上表格右溢被裁且没有滚动条。
+                 与列表页同原语：窄屏横向滚动 + 右缘渐隐提示，桌面无变化。 -->
+            <div class="mk-table-scroll">
             <table class="mk-table mk-table--dense ld-ce__table">
               <thead>
                 <tr>
@@ -721,6 +724,7 @@
                 </tr>
               </tbody>
             </table>
+            </div>
             <button
               v-if="conceptEvidenceRows.length > CONCEPT_ROW_PREVIEW"
               type="button"
@@ -4916,7 +4920,7 @@ const memoryEmptyDesc = computed(() => {
   if (!scoped) return '该学习者还没有记忆记录，完成教学回合后自动生成。'
   const otherCount = Math.max(0, memoryTraces.value.length - memoryPaneRows.value.length)
   if (otherCount > 0) {
-    return `当前路径暂无记忆记录。该学习者在其他路径还有 ${otherCount} 条记忆记录，切「路径范围」为「全部路径」即可查看。`
+    return `当前路径暂无记忆记录。该学习者在其他路径还有 ${otherCount} 条记忆记录，切「路径范围」为「全部路径汇总」即可查看。`
   }
   return '当前路径还没有记忆记录，完成该路径的教学回合后自动生成。'
 })
@@ -5075,7 +5079,10 @@ const snapshotHint = computed(() => {
 
 /* 页头身份区走 .mk-entity（shared.css） */
 
-.ld-tabpage { display: grid; gap: var(--wf-space-4); align-content: start; }
+/* 2026-12-12 窄屏走查：tab 页里放的是宽表（记忆总表 872px）。单列 grid 的隐式轨道
+   按 min-content 撑开，卡片跟着长到 873px、被 .mk-page 裁掉，而 .mk-table-scroll
+   自身宽度也是 872——横向滚动条永远不出现，右侧列直接消失。轨道必须可收缩。 */
+.ld-tabpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-content: start; }
 .ld-none { margin: 0; padding: 18px 16px; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .ld-none__hint { display: block; margin-top: 4px; font-size: var(--mk-fs-micro); opacity: 0.9; }
 /* 最近会话行已统一为全局原语 MkRowList/MkRow（components/mk），本页不再私有行样式 */
@@ -5197,7 +5204,7 @@ const snapshotHint = computed(() => {
 .ld-pathcard:not(.ld-pathcard--selected) .mk-badge--ok {
   background: transparent;
   padding-inline: 0;
-  font-weight: 500;
+  font-weight: 400;
 }
 .ld-pathcard__recent {
   flex: none;
@@ -5568,6 +5575,9 @@ const snapshotHint = computed(() => {
 .ld-scope {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   margin-left: auto;
+  /* 2026-12-12 窄屏走查：默认 min-width:auto 让「路径范围 + 长路径名」按 min-content
+     撑到 411px，390 屏上整块右溢被裁（选择器右半边点不到）。允许收缩后内部自动换行。 */
+  min-width: 0; max-width: 100%;
 }
 .ld-scope__label { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); }
 /* 路径名 +「（学习中）· 当前」经常超过 340px；原生 select 不会自动省略，
@@ -5578,6 +5588,11 @@ const snapshotHint = computed(() => {
 .ld-scope__select {
   /* 只定宽：触发器视觉由 MkSelect 承担；360 上限避免长路径名把页签行挤折 */
   max-width: min(360px, 100%);
+}
+/* 2026-12-12 高分辨率走查：2560 下页签行右侧空着，路径名却仍在 360px 里被切
+   （实测文字 426 > 可视 320）；宽屏把选择器放宽到 480。 */
+@media (min-width: 1920px) {
+  .ld-scope__select { max-width: min(480px, 100%); }
 }
 /* 路径清单取数失败（2026-11-22 审计）：就地报错 + 重试，不复用「暂无」占位 */
 .ld-scope__error {

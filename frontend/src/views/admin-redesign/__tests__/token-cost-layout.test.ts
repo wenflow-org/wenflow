@@ -361,7 +361,7 @@ describe('成本页 · 与模型设置的四处对齐（2026-12-05）', () => {
     w.unmount()
   })
 
-  it('模型行给出当前生效单价；未定价写「未定价 · 去配置」而不是静默 0', () => {
+  it('模型行给出当前生效单价；未定价写「未定价 + 去配置」而不是静默 0', () => {
     const priced = mount(TcRankTable, {
       props: { variant: 'model', totalTokens: 100, items: [pricedRow] }
     })
@@ -380,7 +380,9 @@ describe('成本页 · 与模型设置的四处对齐（2026-12-05）', () => {
       }
     })
     const miss = unpriced.find('.tc-c__price')
-    expect(miss.text()).toBe('未定价 · 去配置')
+    // 2026-12-12：状态「未定价」与动作「去配置」拆成两段，不再粘成一句
+    expect(miss.text()).toContain('未定价')
+    expect(miss.find('.tc-c__price-act').text()).toBe('去配置')
     expect(miss.classes()).toContain('tc-c__price--missing')
     unpriced.unmount()
   })

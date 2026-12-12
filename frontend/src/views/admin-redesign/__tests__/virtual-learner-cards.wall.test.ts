@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import MkPillSelect from '@/components/mk/MkPillSelect.vue';
 
 // 轮询测试用假定时器；失败中断时也要还原
 afterEach(() => { vi.useRealTimers(); });
@@ -131,16 +132,21 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     (toast.error as unknown as ReturnType<typeof vi.fn>).mockClear();
   });
 
-  it('来源分段承接原 KPI 读数 + 卡墙渲染身份卡与来源徽章', async () => {
+  it('来源读数改筛选胶囊（不再独占一排 tab）+ 卡墙渲染身份卡与来源徽章', async () => {
     const w = await mountPage();
-    // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏分段 Tab
+    // 2026-12-03：两张 KPI 卡撤掉，读数与筛选合并为工具栏筛选
     expect(w.findAll('.mk-kpi')).toHaveLength(0);
-    const tabs = w.findAll('.vlc-tabs .tab').map((x) => x.text().replace(/\s+/g, ''));
-    /* 2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建）。
-       2026-12-05 走查 P0：「已派生」从这组互斥单选里拆出，改为独立复选开关
-       （否则「自建的已派生卡」两个条件无法同时表达），故这里只剩三档。 */
-    expect(tabs).toEqual(['全部2', '合成0', '自建2']);
-    // 「只看已派生」是独立开关，与来源档可组合
+    /* 2026-12-12 用户「三层 tab 真是天才」：档位、来源两排 tab 收进卡头，
+       只剩「档位 / 来源」两个带计数的筛选胶囊（AdminFilterSelect）。
+       来源计数仍在选项里（全部 / 合成 / 自建），只是展开下拉才看到。
+       2026-12-04：预置档随平台预置 VL 退役（卡库只剩合成 / 自建）。
+       2026-12-05 走查 P0：「已派生」从互斥单选里拆出，改为独立复选开关。 */
+    const selects = w.findAllComponents(MkPillSelect);
+    expect(selects).toHaveLength(2);
+    expect(selects[0].text()).toContain('档位');
+    expect(selects[1].text()).toContain('来源');
+    const srcOpts = selects[1].props('options') as Array<{ label: string; count?: number; value: string }>;
+    expect(srcOpts.map((o) => `${o.label}${o.count}`)).toEqual(['全部2', '合成0', '自建2']);
     expect(w.find('.vlc-derivedonly').exists()).toBe(true);
     const wall = w.findAll('.vlc-card');
     expect(wall).toHaveLength(2);
@@ -452,7 +458,8 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
 
   it('搜索过滤（名称/Key/目标/标签任一命中）', async () => {
     const w = await mountPage();
-    await w.find('input').setValue('函数');
+    // 卡头的第一个 input 现在是「只看已派生」复选（2026-12-12 筛选收进卡头），搜索按类名定位
+    await w.find('.mk-filter__input').setValue('函数');
     expect(w.findAll('.vlc-card')).toHaveLength(1);
   });
 

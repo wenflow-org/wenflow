@@ -220,7 +220,7 @@
            Token 三列把横向空间填成数据（用户的「要么补列填满、要么别让列间空 500px」）。 -->
       <section class="mk-card tc-card tc-card--skill">
         <div class="mk-card__head">
-          <h3 class="mk-card__title">{{ SKILL_COST_TITLE }}</h3>
+          <h3 class="mk-card__title">{{ skillTableTitle }}</h3>
           <div class="mk-card__head-right">
             <span class="mk-card__meta">{{ bySkill.length }} 个 Skill</span>
             <!-- 未配置单价是可执行的配置缺口：与「调用成本」卡同落点，直接去补单价 -->
@@ -237,7 +237,7 @@
             </button>
           </div>
         </div>
-        <div v-if="skillRows.length" class="tc-skilltable" :class="{ 'tc-skilltable--cost': shareBy === 'cost' }" role="table" :aria-label="SKILL_COST_TITLE">
+        <div v-if="skillRows.length" class="tc-skilltable" :class="{ 'tc-skilltable--cost': shareBy === 'cost' }" role="table" :aria-label="skillTableTitle">
           <div class="tc-skilltable__head" role="row">
             <span role="columnheader">Skill</span>
             <span role="columnheader" class="tc-th--sortable" :aria-sort="skillAria('calls')" @click="toggleSkillSort('calls')">调用次数<i class="tc-th__caret" :class="skillCaret('calls')"></i></span>
@@ -363,8 +363,6 @@ import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import { toast } from '@/utils/toast'
 import { formatUsd, formatTokens as fmtTokens, formatPct } from './costFormat'
 
-/* 文案单源（R6 复读单源化）：卡标题与成本表的 aria-label 共用一份 */
-const SKILL_COST_TITLE = '按 Skill 成本明细'
 /* 成本与占比的算法只在悬停里说一次（2026-10-19 用户走查：不要注释型文案，卡面不摆公式） */
 
 interface Summary {
@@ -563,6 +561,8 @@ const shareByOptions = [
   { value: 'cost', label: '按成本 ($)' },
   { value: 'tokens', label: '按 Token' },
 ]
+/* 文案单源：卡标题与成本表的 aria-label 共用一份；统计方式切到「按 Token」时标题跟着变。 */
+const skillTableTitle = computed(() => (shareBy.value === 'cost' ? '按 Skill 成本明细' : '按 Skill Token 明细'))
 const shareLabel = computed(() => (shareBy.value === 'cost' ? '成本占比' : 'Token 占比'))
 /* 空窗口判据：后端 getSummary 恒返回对象（totals 全 0），「!summary」整页空态不可达；
    以 calls === 0 判空，筛选项（时间窗/测试流量）切换后用户仍可换窗自救 */
@@ -577,10 +577,10 @@ const scopeLabel = computed(() =>
    两处标签同为「真实」，含义按域而异，所以这句必须写全，且只在这里写一份。 */
 const scopeHint = computed(() =>
   scope.value === 'real'
-    ? '真实 = 非虚拟账号的调用，含测试 / 审计账号（它们跑真网关、真扣费）。仿真 = 虚拟学习者账号发起的调用。全部 = 两者合计。三档同时作用于 KPI、趋势图与三张明细表'
+    ? '真实 = 非虚拟账号的调用，含测试 / 审计账号（它们跑真网关、真扣费）。仿真 = 虚拟学习者账号发起的调用。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）。三档同时作用于 KPI、趋势图与三张明细表'
     : scope.value === 'virtual'
-      ? '仿真 = 虚拟学习者账号发起的调用。真实 = 非虚拟账号（含测试 / 审计账号）。全部 = 两者合计'
-      : '全部 = 真实与仿真合计。真实 = 非虚拟账号（含测试 / 审计账号）'
+      ? '仿真 = 虚拟学习者账号发起的调用。真实 = 非虚拟账号（含测试 / 审计账号）。全部 = 不按账号过滤（还含系统 / 未归属账号的调用）'
+      : '全部 = 不按账号过滤，除真实 + 仿真外还含系统 / 未归属账号的调用。真实 = 非虚拟账号（含测试 / 审计账号）'
 )
 /* ⚠ 本页三档的判据与业务页**不同**（2026-12-05 核实后端）：成本域是系统观测，
    `real` = 非虚拟账号（含测试/审计——它们也真花了钱），`virtual` = 虚拟学习者。
@@ -755,7 +755,7 @@ function exportCsv() {
   const lines: string[] = [
     `成本分析 · 近 ${days.value} 天 · ${scopeLabel.value} · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
     '',
-    '[按 Skill 成本明细]',
+    `[${skillTableTitle.value}]`,
     'Skill,调用,Token,输入,输出,成本USD,Token占比%,成本占比%',
     ...bySkill.value.map((r) =>
       [esc(r.key), r.calls, r.tokens, r.promptTokens ?? '', r.completionTokens ?? '',

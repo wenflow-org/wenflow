@@ -4231,7 +4231,6 @@ async function quietReload(id: string) {
 .vp-memory__delta {
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
-  font-style: italic;
 }
 
 /* ================= 暗色模式（D1 补完）：虚拟画像页 ================= */

@@ -102,6 +102,12 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
 @keyframes admin-drawer-fade { from { opacity: 0; } to { opacity: 1; } }
 .admin-drawer__panel {
   pointer-events: auto;
+  /* 遮罩是 position:absolute，面板是 flex item（static）——不抬层级时，
+     绝对定位的遮罩会画在面板**上面**，连抽屉一起压灰（2026-12-12 用户
+     「点击 YAML 配置，全屏幕灰色遮罩」：整张截图连面板都是 overlay 色）。
+     面板显式定位并高于遮罩，遮罩才只作用于下层页面。 */
+  position: relative;
+  z-index: 1;
   max-width: 100%;
   height: 100%;
   display: flex;

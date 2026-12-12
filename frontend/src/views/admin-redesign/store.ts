@@ -77,6 +77,8 @@ export interface SkillStat {
   lastAt: string
   /** 原始调用时间（排序用：相对时间串不可比较大小） */
   lastCalledAt?: string
+  /** 统计来源：prompt_call_logs = 只有提示词层调用，执行日志无对应行 */
+  source?: 'prompt_call_logs' | 'agent_call_logs' | 'none'
 }
 
 export function skillStatOf(skillId: string): SkillStat {

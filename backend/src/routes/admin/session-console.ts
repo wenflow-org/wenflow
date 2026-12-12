@@ -224,16 +224,24 @@ async function buildTeachingConsole(session: any) {
  *  - advisoryAt：触发时刻（取 endTime 优先，其次 updatedAt），供「第 X 课后 · 时间」出处行
  *  - advisoryStatus：处理状态，由 learnerResponse.action 与路径 replanReason 联合推导
  *  正文（ui.title / ui.body）不在清单里下发——它只属于触发它的那节课，点开该课再取。
+ *
+ *  2026-12-12 走查（总结页「1 篇」却空白）：补 hasWrapup / startTime。`status === completed`
+ *  不等于有总结——真实数据里同课可以有多条 completed 会话，其中一条 0 消息、wrapup 为空
+ *  （重开又立即收尾），前端按终态推断会把空会话当成「有总结的那条」。是否真有总结只有
+ *  库里的 wrapup 列说得准，这里直接投影布尔值；startTime 供总结正文标注出处课堂。
  */
 export function teachingSessionHistoryOf(sessions: any[], pathHasReplan = false) {
   return (sessions || []).map((s: any) => {
     const advisory = parseJsonSafe<any>(s.advisory, null)
     const hasAdvisory = !!(advisory && advisory.shouldSuggest === true)
+    const wrapup = parseJsonSafe<any>(s.wrapup, null)
     return {
       teachingSessionId: s.id,
       taskId: s.taskId,
       taskTitle: null,
       status: s.status,
+      hasWrapup: !!wrapup && typeof wrapup === 'object' && Object.keys(wrapup).length > 0,
+      startTime: s.startTime || null,
       hasAdvisory,
       ...(hasAdvisory
         ? {

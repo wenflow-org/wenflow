@@ -6,6 +6,8 @@
  * 4. 生图与本机文件读取不再出现
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ExternalSearchPanel from '../ExternalSearchPanel.vue'
@@ -181,5 +183,41 @@ describe('外部检索面板', () => {
     expect(wrapper.text()).toContain('backend down')
     expect(wrapper.find('.xsp__error').exists()).toBe(true)
     wrapper.unmount()
+  })
+})
+
+/**
+ * 2026-12-12 用户「这个页面对齐的问题，右下角启用为什么有个灰色」：
+ * 1. 联网搜索是系统设置页唯一带图标的卡头——标题被推到 x=153（其它卡在 101），
+ *    卡头也高 4px；对齐靠「卡头/正文/foot 同一 16px 内衬」，不靠图标占位。
+ * 2. 开态轨道 28% 混色算出来是 #b3d2c1 的灰绿，肉眼读成「浅灰」；至少一半绿才认得出开。
+ */
+describe('系统设置对齐与开关开态辨识度', () => {
+  const xspSource = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/ExternalSearchPanel.vue'), 'utf8')
+  const switchSource = readFileSync(resolve(process.cwd(), 'src/components/mk/MkSwitch.vue'), 'utf8')
+
+  it('联网搜索卡头不挂独立图标，卡片左右内衬归卡头', () => {
+    expect(xspSource).not.toContain('xsp__glyph')
+    expect(xspSource).not.toContain('lucide-vue-next')
+    expect(xspSource).toContain('.xsp { padding: 0 0 14px; }')
+    expect(xspSource).toContain('padding: 0 16px;')
+    expect(xspSource).toContain('padding: 12px 16px 0;')
+  })
+
+  it('开态轨道绿色占比不低于 50%，不再读成浅灰', () => {
+    const track = switchSource.match(/--mk-switch-track-on: color-mix\(in srgb, var\(--mk-green\) (\d+)%/)
+    expect(track).not.toBeNull()
+    expect(Number(track![1])).toBeGreaterThanOrEqual(50)
+    const warn = switchSource.match(/--mk-switch-track-warn: color-mix\(in srgb, var\(--mk-amber\) (\d+)%/)
+    expect(Number(warn![1])).toBeGreaterThanOrEqual(50)
+  })
+})
+
+describe('模型槽位卡内衬与卡头同宽', () => {
+  const apiSource = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/ApiConfig.vue'), 'utf8')
+  it('槽位卡正文左右 16px，与卡头标题/状态徽标同一左缘', () => {
+    const face = apiSource.match(/\.ac-slot-card__face \{[\s\S]*?\}/)
+    expect(face).not.toBeNull()
+    expect(face![0]).toContain('padding: 10px 16px 12px;')
   })
 })

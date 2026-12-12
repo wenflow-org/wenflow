@@ -1,0 +1,69 @@
+/**
+ * 顶栏页面搜索 · 关键词落页签（2026-12-12 点击走查）。
+ *
+ * 实测缺陷：搜「公告」命中的是运营中心 keywords（manifest），但落地只按 scene.id 跳
+ * /admin/ops-hub，永远停在默认「反馈」页签——搜到了却看不到搜的那一栏。
+ * 现在页签名命中时带 ?tab= 直达：公告 → announce、成就 → achievements、站内通知 → inapp。
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { ref } from 'vue';
+import { createRouter, createMemoryHistory } from 'vue-router';
+import Shell from '../Shell.vue';
+
+vi.mock('@/api/adminApi', () => ({
+  adminAuthApi: { logout: vi.fn(async () => ({ data: {} })) },
+  clearAdminSession: vi.fn()
+}));
+
+vi.mock('../live', () => ({
+  loadLiveData: vi.fn(async () => undefined),
+  liveLoading: ref(false),
+  liveNavBadges: ref<Record<string, string>>({}),
+  liveNavDots: ref<Record<string, string>>({}),
+  alarmNavBadges: new Set<string>([]),
+  exceptionNavBadges: new Set<string>([])
+}));
+
+async function mountShell() {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/:page?', component: { template: '<div />' } }] });
+  await router.push('/admin/overview');
+  await router.isReady();
+  const wrapper = mount(Shell, { props: { current: 'overview', release: true }, global: { plugins: [router] } });
+  return wrapper;
+}
+
+async function searchAndClick(wrapper: ReturnType<typeof mount>, query: string, hitLabel = '') {
+  await wrapper.find('.mshell__search-input').setValue(query);
+  await flushPromises();
+  const hits = wrapper.findAll('.mshell__search-hit');
+  expect(hits.length, `「${query}」应有页面命中`).toBeGreaterThan(0);
+  const hit = hitLabel ? hits.find((h) => h.text().includes(hitLabel)) : hits[0];
+  expect(hit, `「${query}」应命中「${hitLabel}」`).toBeTruthy();
+  await hit!.trigger('click');
+  await flushPromises();
+  const events = wrapper.emitted('navigate') || [];
+  return events[events.length - 1] as [string, Record<string, string>?];
+}
+
+describe('顶栏搜索 · 页签关键词直达', () => {
+  it.each([
+    ['公告', 'announce'],
+    ['成就', 'achievements'],
+    ['站内通知', 'inapp'],
+    ['反馈', 'feedback']
+  ])('搜「%s」→ 运营中心 ?tab=%s', async (query, tab) => {
+    const wrapper = await mountShell();
+    const last = await searchAndClick(wrapper, query);
+    expect(last[0]).toBe('ops-hub');
+    expect(last[1]).toEqual({ tab });
+    wrapper.unmount();
+  });
+
+  it('只登记了「待办」这类非页签名时仍落默认页签（不乱猜 tab）', async () => {
+    const wrapper = await mountShell();
+    const last = await searchAndClick(wrapper, '待办', '运营中心');
+    expect(last).toEqual(['ops-hub']);
+    wrapper.unmount();
+  });
+});

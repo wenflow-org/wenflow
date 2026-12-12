@@ -125,6 +125,20 @@ describe('useCockpitStages 终态语义', () => {
     expect(s.stageProgress('learning')).not.toContain('课堂已收尾');
   });
 
+  /* 2026-12-11 浅色走查：「已暂停 · 3 轮」整段吃 faint + 等宽，12px 中文在白底几乎看不见。
+     前缀与数字必须能分开渲染（前缀语义色 600，数字等宽弱化），字符串口径保持不变。 */
+  it('暂停态读数拆分：前缀「已暂停」与数字分段返回，整串仍保持原格式', () => {
+    const s = build({
+      currentStage: computed(() => 'learning'),
+      isPaused: computed(() => true),
+      bindings: computed(() => ({ learningPathId: 'lp_t' })),
+      learnLessons: computed(() => untouchedLessons(3))
+    });
+
+    expect(s.stageProgressParts('learning')).toEqual({ status: '已暂停', metric: '0/3 课' });
+    expect(s.stageProgress('learning')).toBe('已暂停 · 0/3 课');
+  });
+
   it('课堂正常收尾：Learn 读数只报分数，收尾由 ✓ 符号承担（2026-12-05）', () => {
     const s = build({
       currentStage: computed(() => 'learning'),

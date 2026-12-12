@@ -11,6 +11,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { nextTick } from 'vue';
 import HealthCenter from '../HealthCenter.vue';
+import HealthCenterSource from '../HealthCenter.vue?raw';
 import { filterValue } from './filter-controls';
 import { dataSource } from '../store';
 import type {
@@ -461,6 +462,13 @@ describe('健康中心（G1）', () => {
     expect(rows.some((t) => t.includes('live-a'))).toBe(false);
     expect(rows.some((t) => t.includes('draft-b'))).toBe(true);
     wrapper.unmount();
+  });
+
+  /* 2026-12-12 走查：页首 KPI 的 0 值卡（契约与哈希 / 完成度）会带 ?check=<正常项>，
+     但「只看异常」把目标行滤掉了，点击后页面毫无反应。深链必须先退出异常过滤。 */
+  it('?check= 深链指向正常项时先退出「只看异常」', () => {
+    expect(HealthCenterSource).toMatch(/const target = displayReport\.value\?\.health\.items\.find\(\(i\) => i\.id === id\)/)
+    expect(HealthCenterSource).toMatch(/if \(target && !isHealthAbnormal\(target\) && onlyAbnormal\.value\) \{\s*onlyAbnormal\.value = false/)
   });
 
   it('行内明细展开：异常项默认展开，点击收起；明细截断提示', async () => {

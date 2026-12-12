@@ -6,7 +6,7 @@
       <template #actions>
         <!-- 2026-12-05：范围切换必须同时重拉列表与统计——只 reload 会让 KPI 卡停在上一个
              范围的数（实测切到「测试」列表 29 条、卡仍写 25）。 -->
-        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="onScopeChange" />
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" />
       </template>
     </MkPageHead>
     <!-- 路径读数带（2026-10-26 用户走查「kpi 就一个，不太好看」）：
@@ -27,7 +27,12 @@
       <template v-else-if="!statsFailed">
         <!-- 口径标注（2026-10-28 数据审计）：本页含测试账号（列表能看到 e2e 行），
              平台总览的路径读数是仅真实用户口径——两页数字差 1 时给出解释，不让人猜 -->
-        <MkKpi label="路径总数" :value="stats?.total ?? '—'" title="全部状态的学习路径（含已下线），与列表同源。总览「路径规划 N 进行中」= 有未完成子任务的路径且不过滤路径状态（已下线也算），所以可能更多" />
+        <MkKpi
+          label="路径总数"
+          :value="stats?.total ?? '—'"
+          :value-note="stats && byStatus('abandoned') ? `含已放弃 ${byStatus('abandoned')}` : ''"
+          title="全部状态的学习路径（含已下线），与列表同源。总览「路径规划 N 进行中」= 有未完成子任务的路径且不过滤路径状态（已下线也算），所以可能更多"
+        />
         <MkKpi
           label="学习中"
           :value="stats ? byStatus('active') : '—'"
@@ -387,10 +392,23 @@ const pathBand = computed<PathBandEntry[]>(() => {
     tone
   }))
   let other = 0
+  /* 枚举外的状态（例如真实数据里的已放弃）：聚合档仍用一个 'other' 过滤键，
+     但标签把本地化后的状态名带上——列表行写着「已放弃」，筛选里只有「其它」时
+     运营只能靠猜。未收录进字典的裸状态名不加（避免把英文枚举漏到界面）。 */
+  const extraNames: string[] = []
   for (const [k, n] of Object.entries(stats.value?.byStatus || {})) {
-    if (!(k in PATH_BAND_TONE)) other += Number(n) || 0
+    if (k in PATH_BAND_TONE) continue
+    const count = Number(n) || 0
+    other += count
+    if (count > 0) {
+      const name = statusText(k)
+      if (name && name !== k && !extraNames.includes(name)) extraNames.push(name)
+    }
   }
-  if (other > 0) entries.push({ key: 'other', name: '其它', n: other, tone: 'var(--mk-faint)' })
+  if (other > 0) {
+    const suffix = extraNames.length && extraNames.length <= 2 ? `（${extraNames.join('、')}）` : ''
+    entries.push({ key: 'other', name: `其它${suffix}`, n: other, tone: 'var(--mk-faint)' })
+  }
   return entries
 })
 const pathBandTotal = computed(() => pathBand.value.reduce((a, e) => a + e.n, 0))
@@ -500,10 +518,20 @@ function clearFilters() {
 useListQueryState(
   {
     pill: statusFilter, keyword, page, pageSize,
-    allowedPills: ['all', 'active', 'completed', 'failed', 'archived', 'other']
+    allowedPills: ['all', 'active', 'completed', 'failed', 'archived', 'other'],
+    extra: [{
+      /* 数据范围进 URL（2026-12-12 点击走查）：真实/测试/全部此前只在组件内，
+         刷新或从详情返回都回到「真实」，KPI 与列表同时换一批数。默认 real 不写地址。 */
+      key: 'scope',
+      get: () => (scope.value === 'real' ? '' : scope.value),
+      set: (v) => { scope.value = v === 'test' || v === 'all' ? v : 'real' },
+      allowed: ['test', 'all'],
+    }],
   },
   { pill: 'status' }
 )
+/* 范围变更统一走 watch：UI 点击与浏览器前进/后退（URL 回写 scope）都会重拉列表与统计。 */
+watch(scope, () => { onScopeChange() })
 /* 回第 1 页只监听筛选输入与排序（TeachingSessions 判例）：监听 filtered 会让数据回填
    （重挂载恢复列表态后的装载）也把页码打回第 1 页。越界收敛由 Pagination 自带 watcher 兜底。 */
 watch([keyword, statusFilter, ocSortKey, ocSortDir], () => {
@@ -812,7 +840,12 @@ defineExpose({ reload: () => void reload(true) })
 /* 2026-11-09 用户走查（图 2）：1920 下首列占 31%（512px），用户列被推到右侧留白。
    主标识列改百分比 + 上限封顶（28–32% 且 ≤440px），判例与教学会话 .ts-c-topic、
    目标对话 .gc-c-summary 一致；其余列保持像素宽度，整表在 1280 仍不横滚。 */
-.oc-table .oc-c-path { width: 30%; min-width: 260px; max-width: 440px; }
+.oc-table .oc-c-path { width: 30%; min-width: 260px; }
+/* 2026-12-12 高分辨率走查：fixed 布局不认上面的 max-width（2560 下列宽 735px），
+   而首列标题仍被 .mk-cell-text 的 320px 上限切掉（实测 370 > 320，右侧半格空着）。
+   列宽保持 30%（min() 百分比会被 fixed 表格当成 auto），标题与副行上限改 40em（≈40 字，随字号档放大）。 */
+.oc-table td:first-child .mk-cell-text,
+.oc-table td:first-child .mk-cell-sub { max-width: min(100%, 40em); }
 .oc-table .oc-c-user { width: 150px; }
 .oc-table .oc-c-status { width: 72px; }
 .oc-table .oc-c-hours { width: 78px; }

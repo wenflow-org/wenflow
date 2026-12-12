@@ -55,7 +55,12 @@
               @click="emit('config-pricing')"
               @keydown.enter.prevent="emit('config-pricing')"
               @keydown.space.prevent="emit('config-pricing')"
-            >{{ pricingText(r) }}</em>
+            >
+              <template v-if="pricingMissing(r)">
+                <span>未定价</span><span class="tc-c__price-act">去配置</span>
+              </template>
+              <template v-else>{{ pricingText(r) }}</template>
+            </em>
           </span>
         </template>
       </div>
@@ -158,6 +163,12 @@ function pricingText(r: RankRow): string {
   if (p.cachedInputPer1M != null) parts.push(`缓存 ${p.cachedInputPer1M}`)
   if (p.outputPer1M != null) parts.push(`输出 ${p.outputPer1M}`)
   return parts.length ? `单价 ${parts.join(' / ')}` : '未定价 · 去配置'
+}
+function pricingMissing(r: RankRow): boolean {
+  if (props.variant !== 'model') return false
+  const p = r.pricing
+  if (!p) return true
+  return p.inputPer1M == null && p.cachedInputPer1M == null && p.outputPer1M == null
 }
 function pricingTitle(r: RankRow): string {
   if (props.variant !== 'model') return ''
@@ -323,6 +334,8 @@ function rowTitle(r: RankRow): string {
   text-underline-offset: 2px;
 }
 .tc-c__price:hover { color: var(--mk-muted); }
+/* 未定价行：「未定价」是状态，「去配置」是动作，分开排，不粘成一句「未定价·去配置」 */
+.tc-c__price-act { margin-left: 6px; color: var(--mk-amber); }
 .tc-c__price--missing { color: var(--mk-amber); }
 .tc-c__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--mk-radius-xs); }
 .tc-c--share {

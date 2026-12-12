@@ -202,6 +202,22 @@ describe('SessionSecurity 管理员会话扁平表', () => {
     expect(w.text()).toContain('当前筛选无会话');
   });
 
+  it('按屏幕显示的 IP 搜索：::1 与 127.0.0.1 两行都命中（2026-12-12）', async () => {
+    const sessions = [
+      fakeSession(1, { ip: '::1' }),
+      fakeSession(2, { adminId: 'admin-2', ip: '127.0.0.1' })
+    ];
+    const w = await mountSS(sessions, { counts: countsOf(2) });
+    const input = w.find('.ss-search input');
+    await input.setValue('127.0.0.1');
+    await flushPromises();
+    expect(w.findAll('.ss-tr').length).toBe(2);
+    // 中文注记也能搜
+    await input.setValue('本机');
+    await flushPromises();
+    expect(w.findAll('.ss-tr').length).toBe(2);
+  });
+
   it('首屏按每页 15 行分页，当前会话置顶后仍覆盖全部行', async () => {
     const sessions = Array.from({ length: 30 }, (_, i) => fakeSession(i + 1));
     const w = await mountSS(sessions, { counts: countsOf(30) });
