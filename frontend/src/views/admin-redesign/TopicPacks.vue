@@ -282,6 +282,7 @@
             </tbody>
           </table>
         </div>
+        <p v-else-if="materialsError" class="tp-sec__empty tp-sec__empty--error">资料加载失败，请刷新重试（不要据此判断包里没有资料）。</p>
         <p v-else class="tp-sec__empty">还没有资料。上传文件、挂载目录或从 MCP 同步都可以。</p>
       </section>
 
@@ -476,6 +477,8 @@ const capabilities = reactive({ upload: true, localDir: false, localRoots: [] as
 
 const detail = ref<PackDetail | null>(null)
 const materials = ref<PackMaterial[]>([])
+/** 资料池加载失败：不能把失败伪装成「还没有资料」，运营会据此重复上传。 */
+const materialsError = ref(false)
 const sessionStats = reactive({ total: 0, withPath: 0 })
 const localDirPath = ref('')
 const mcpToolId = ref('')
@@ -795,6 +798,7 @@ function closeDetail() {
   stopValidationPolling()
   detail.value = null
   materials.value = []
+  materialsError.value = false
   validationRun.value = null
 }
 
@@ -804,8 +808,11 @@ async function loadMaterials() {
     const res = await adminTopicPacksApi.materials(detail.value.id)
     const data = res?.data?.data || res?.data || {}
     materials.value = Array.isArray(data.items) ? data.items : []
+    materialsError.value = false
   } catch {
+    // 失败要如实说，别清成空列表——那会让人以为包里没资料而去重复上传。
     materials.value = []
+    materialsError.value = true
   }
 }
 
@@ -1162,6 +1169,10 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   margin: 6px 0 0;
   font-size: var(--mk-admin-fs-aux, 12px);
   color: var(--mk-muted);
+}
+/* 加载失败要看得出来是失败，不是「空」——用危险色，不与普通空态同外观。 */
+.tp-sec__empty--error {
+  color: var(--mk-danger, #b42318);
 }
 .tp-drawer__eyebrow {
   font-family: var(--mk-mono);

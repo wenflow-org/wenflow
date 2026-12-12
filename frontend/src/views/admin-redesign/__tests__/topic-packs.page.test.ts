@@ -260,6 +260,18 @@ describe('资料面板', () => {
     expect(text).toContain('讲义.md')
     w.unmount()
   })
+
+  it('资料接口失败如实说失败，不伪装成「还没有资料」', async () => {
+    // 静默清空会让人以为包里没资料而去重复上传（local/no-silent-empty-catch 同一类问题）。
+    mocks.materials.mockRejectedValue(new Error('boom'))
+    const w = await mountPage()
+    await w.find('.tp-row').trigger('click')
+    await flushPromises()
+    const text = document.body.textContent || ''
+    expect(text).toContain('资料加载失败')
+    expect(text).not.toContain('还没有资料')
+    w.unmount()
+  })
 })
 
 describe('验课', () => {
