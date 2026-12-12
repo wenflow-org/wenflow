@@ -16,6 +16,7 @@ import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../..
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
 import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../../services/virtual-lab/card-import.service';
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../services/virtual-lab/card-library-load.service';
+import { cardLibraryAdminService, CardDeleteError } from '../../services/virtual-lab/card-library-admin.service';
 import { sendVirtualSessionError } from './virtual-session-http';
 import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
 import { createSessionForProfile, parseJson } from '../../virtual-lab/session-factory';
@@ -640,6 +641,27 @@ router.get('/cards/:profileId/detail', async (req: Request, res) => {
   } catch (error) {
     logger.error('卡详情失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '卡详情失败' });
+  }
+});
+
+/**
+ * 删除自建/导入卡（2026-12-12 走查）：卡库此前没有删除入口，导入错的卡只能走接口/DB。
+ * 只允许删除无账号的模板卡；系统预置、已派生、派生实例一律 409 并说明下一步。
+ * DELETE /api/admin/virtual-learners/cards/:profileId
+ */
+router.delete('/cards/:profileId', async (req: Request, res) => {
+  try {
+    const manifest = await cardLibraryAdminService.deleteCustomCard(
+      String(req.params.profileId || ''),
+      { adminId: req.user?.userId ?? null },
+    );
+    res.json({ success: true, data: manifest });
+  } catch (error) {
+    if (error instanceof CardDeleteError) {
+      return res.status(error.statusCode).json({ success: false, error: error.message });
+    }
+    logger.error('学习者卡删除失败:', error);
+    res.status(500).json({ success: false, error: (error as Error).message || '学习者卡删除失败' });
   }
 });
 

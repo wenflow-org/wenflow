@@ -836,6 +836,30 @@ describe('BlackboxVirtualLearnerRunner', () => {
     expect(prisma.virtual_experiment_commands.create).not.toHaveBeenCalled()
   })
 
+  it('运营终止（abandon）允许轨迹前移：不被 409 挡掉', async () => {
+    const runner = new BlackboxVirtualLearnerRunner() as any
+    const session = sessionWith({})
+    addObservation(session, { stage: 'goal', visibleMessages: [], availableActions: ['chat', 'abandon'] })
+    ;(prisma.virtual_sessions.findUnique as jest.Mock).mockResolvedValue(session)
+    ;(prisma.virtual_experiment_commands.findUnique as jest.Mock).mockResolvedValue(null)
+    ;(prisma.virtual_experiment_commands.create as jest.Mock).mockResolvedValue({ id: 'cmd-abandon' })
+    ;(prisma.virtual_experiment_commands.update as jest.Mock).mockResolvedValue({})
+    ;(prisma.virtual_experiment_leases.updateMany as jest.Mock).mockImplementation(async ({ where }: any) => ({
+      count: where.ownerId ? 1 : 0
+    }))
+    ;(prisma.virtual_experiment_leases.create as jest.Mock).mockResolvedValue({})
+    ;(prisma.virtual_experiment_leases.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
+
+    const work = jest.fn().mockResolvedValue('abandoned')
+    const result = await runner.runCommand({
+      sessionId: 'vs1', operatorId: 'admin1', commandId: 'abandon-command', kind: 'action',
+      request: { type: 'abandon', reason: 'operator_abandon' }, expectedTraceCount: 0,
+      allowTraceDrift: true
+    }, work)
+    expect(work).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({ result: 'abandoned', reused: false })
+  })
+
   it('长任务每两分钟按 owner 续租且工作完成前不释放 lease', async () => {
     jest.useFakeTimers()
     try {

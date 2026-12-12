@@ -65,6 +65,32 @@ describe('simulation-referee normalization', () => {
     expect(output.verdict).toBe('inconclusive')
   })
 
+  it('引用写成 publicTrace[index] 前缀时仍按该行解析，不误判悬空', () => {
+    const output = normalizeRefereeOutput({
+      scores: {
+        goalExperience: 90,
+        controlConsistency: 90,
+        boundaryIntegrity: 90,
+        evidenceSufficiency: 90
+      },
+      evidence: [{
+        id: 'E7', source: 'publicTrace', index: 0,
+        path: 'publicTrace[0].observation.visibleMessages[0].content',
+        excerpt: '你想解决什么？', interpretation: 'Goal 开场对话'
+      }],
+      findings: [{
+        code: 'OK', severity: 'minor', category: 'goal',
+        title: '有据可依', detail: '引用正确', evidenceIds: ['E7']
+      }],
+      recommendations: []
+    }, input)
+
+    expect(output.evidence.map((item) => item.id)).toEqual(['E7'])
+    expect(output.findings.map((item) => item.code)).toEqual(['OK'])
+    expect(output.integrity?.danglingEvidenceRefs).toEqual([])
+    expect(output.integrity?.valid).toBe(true)
+  })
+
   it('无故事基准时 goalUnderstanding 输出 null，有 realProblem 时参与总分', () => {
     const withoutStory = normalizeRefereeOutput({
       scores: { goalExperience: 90, controlConsistency: 90, boundaryIntegrity: 90, evidenceSufficiency: 90 },

@@ -987,7 +987,7 @@ describe('卡死收课遇契约未达成：停课不结算（不回落到补结�
     teachingState: {
       sessionArtifacts: {
         lessonContract: { coreKcs: [{ name: '写出可核对判断' }] },
-        lessonReport: { met: false, reasons: ['缺少独立证据', '独立证据不足：0/1'] },
+        lessonReport: { met: false, reasons: ['还没有独立作答', '还要 1 次独立作答（提示和支线不算，当前 0/1）'] },
       },
     },
   }

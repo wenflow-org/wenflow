@@ -114,7 +114,9 @@ router.post('/sessions/:sessionId/blackbox-action', async (req: Request, res) =>
       commandId: getBlackboxCommandId(req),
       kind: 'action',
       request: action,
-      expectedTraceCount: getExpectedBlackboxTraceCount(req)
+      expectedTraceCount: getExpectedBlackboxTraceCount(req),
+      // 运营终止实验不依赖客户端见过的轨迹；自动驾驶推进中轨迹必然前移，不能因此拒掉终止
+      ...(action.type === 'abandon' ? { allowTraceDrift: true } : {})
     }, () => blackboxVirtualLearnerRunner.act(req.params.sessionId, requireUser(req).userId, action));
     res.json({ success: true, data: command.result, reused: command.reused });
   } catch (error) {

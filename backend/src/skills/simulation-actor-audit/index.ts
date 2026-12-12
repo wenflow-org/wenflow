@@ -2,7 +2,7 @@ import { callPrompt } from '../../composers/prompt-composer'
 import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter'
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
-import { hasAuditEvidenceValue } from '../virtual-learner-shared/audit-evidence'
+import { hasAuditEvidenceValue, normalizeAuditEvidencePath } from '../virtual-learner-shared/audit-evidence'
 import type {
   ActorAuditEvidenceSource,
   VirtualLearnerActorAuditInput,
@@ -46,7 +46,7 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput)
     const index = item?.index ?? null
     if (source === 'publicTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.publicTrace.length)) return []
     if (source !== 'publicTrace' && index !== null) return []
-    const path = text(item?.path, 180)
+    const path = normalizeAuditEvidencePath(source, text(item?.path, 180))
     const root = source === 'publicTrace' ? input.publicTrace[index!] : input[source]
     if (!path || !hasAuditEvidenceValue(source, root, path)) return []
     const id = text(item?.id, 40) || `AE${position + 1}`

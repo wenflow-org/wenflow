@@ -175,6 +175,11 @@ export class BlackboxVirtualLearnerRunner {
     kind: 'action' | 'step' | 'observe'
     request: unknown
     expectedTraceCount: number
+    /* abandon（运营终止实验）是终局动作，不依赖客户端见过的轨迹内容。
+       2026-12-12 走查：自动驾驶每步跑 2–5 分钟、轨迹持续前移，运营点「终止实验」
+       排队到当前步结束后必然撞上 TRACE_SEQUENCE_MISMATCH，终止永远失败且要重试。
+       只对 abandon 放行轨迹前移：动作语义仍是「以最新状态立即终止」。 */
+    allowTraceDrift?: boolean
   }, work: () => Promise<T>): Promise<{ result: T; reused: boolean }> {
     const commandId = String(options.commandId || '').trim()
     if (!commandId || commandId.length > 128) {
@@ -356,7 +361,7 @@ export class BlackboxVirtualLearnerRunner {
         } else {
           const currentTraceCount = Array.isArray(freshState.blackbox?.publicTrace)
             ? freshState.blackbox.publicTrace.length : 0
-          if (currentTraceCount !== options.expectedTraceCount) {
+          if (!options.allowTraceDrift && currentTraceCount !== options.expectedTraceCount) {
             throw new BlackboxRunStateError(
               `实验轨迹已更新，当前序号为 ${currentTraceCount}`,
               'BLACKBOX_TRACE_SEQUENCE_MISMATCH'

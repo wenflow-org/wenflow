@@ -54,23 +54,35 @@ export function runBackgroundTask<T>(
    *  让出站 LLM 调用计入 VL RPM 通道）。覆盖优先于继承。 */
   contextOverride: Record<string, unknown> = {}
 ): void {
+  void startBackgroundTask(name, task, context, contextOverride).catch(error => {
+    if (error instanceof BackgroundTaskRejectedError) {
+      logger.info('[background-task] rejected while draining', { name, ...context });
+      return;
+    }
+    logger.warn('[background-task] failed', {
+      name,
+      ...context,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}
+
+/**
+ * 需要自己观察结果的启动入口（2026-12-12 会话评审后台化）：
+ * 与 runBackgroundTask 同样脱离请求 abortSignal，但不吞异常——调用方负责把
+ * 成功/失败写进任务状态（如轮询接口）。
+ */
+export function startBackgroundTask<T>(
+  name: string,
+  task: () => Promise<T>,
+  context: Record<string, unknown> = {},
+  contextOverride: Record<string, unknown> = {}
+): Promise<T> {
   // 后台任务脱离请求级 abortSignal：acp-context 中间件会在 HTTP 连接关闭时
   // abort 请求上下文，若后台任务继承该信号，连接一关（响应结束、页面跳转）
   // 进行中的 LLM 调用就会被取消（"API request canceled"）。
   // 保留 traceId/userId 等溯源字段，仅移除 abortSignal。
   const { abortSignal: _detachedAbortSignal, ...detachedContext } = getRequestContext();
   const mergedContext = { ...detachedContext, ...contextOverride };
-  void backgroundTaskTracker
-    .track(name, () => requestContextStorage.run(mergedContext, task))
-    .catch(error => {
-      if (error instanceof BackgroundTaskRejectedError) {
-        logger.info('[background-task] rejected while draining', { name, ...context });
-        return;
-      }
-      logger.warn('[background-task] failed', {
-        name,
-        ...context,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    });
+  return backgroundTaskTracker.track(name, () => requestContextStorage.run(mergedContext, task));
 }
