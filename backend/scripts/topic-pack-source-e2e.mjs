@@ -38,8 +38,11 @@ const ORIGIN = 'http://localhost:5173';
 
 const args = new Map();
 for (const raw of process.argv.slice(2)) {
-  const [k, v] = raw.replace(/^--/, '').split('=');
-  args.set(k, v ?? '');
+  const trimmed = raw.replace(/^--/, '');
+  // 只用第一个 `=` 分割：`--mcp-params={"repoName":"a=b"}` 里的等号属于值。
+  const eq = trimmed.indexOf('=');
+  if (eq < 0) args.set(trimmed, '');
+  else args.set(trimmed.slice(0, eq), trimmed.slice(eq + 1));
 }
 const ONLY = (args.get('only') || 'upload,local,mcp,code').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -299,9 +302,16 @@ async function runMcp() {
   ok(tools.some((t) => t.name === mcpTool), `发现 ${mcpTool}（${tools.map((t) => t.name).join(',')}）`);
 
   const { packId } = await createPack('e2e-mcp');
+  // 命令行优先（--mcp-params），其次环境变量。此前只认环境变量，传了 --mcp-params
+  // 会被静默丢弃 → 实际以空参数调工具 → 服务器 isError，看起来像功能坏了。
+  const rawParams = args.get('mcp-params') || process.env.TOPIC_E2E_MCP_PARAMS;
   let mcpParams = {};
-  if (process.env.TOPIC_E2E_MCP_PARAMS) {
-    try { mcpParams = JSON.parse(process.env.TOPIC_E2E_MCP_PARAMS); } catch { /* 保持空对象 */ }
+  if (rawParams) {
+    try {
+      mcpParams = JSON.parse(rawParams);
+    } catch {
+      console.log(`  · --mcp-params 不是合法 JSON，已按空对象处理：${rawParams}`);
+    }
   }
   const sync = await api('POST', `/api/admin/topic-packs/${packId}/materials/sync-mcp`, {
     toolId: `${serverId}:${mcpTool}`,
