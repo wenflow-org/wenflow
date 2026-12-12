@@ -554,6 +554,7 @@ async function onRowAction(s: Sample) {
   busyId.value = s.id
   try {
     const result = action.key === 'pause' ? await pauseAutopilotOf(s.id) : await resumeAutopilotOf(s.id)
+    const verb = action.key === 'pause' ? '暂停' : '继续'
     if (result.done) {
       toast.success(
         action.key === 'pause'
@@ -561,17 +562,37 @@ async function onRowAction(s: Sample) {
           : `已继续「${s.name}」的 ${result.done} 个会话`
       )
     } else if (result.failed) {
-      toast.error(`${action.key === 'pause' ? '暂停' : '继续'}失败，请稍后重试`)
+      toast.error(`${verb}失败，请稍后重试`)
+    } else if (result.skipped > 0) {
+      /* 2026-12-10 走查：此前一律说「没有可暂停的会话」，而实际最常见的原因是
+         **这场运行已经自己结束了**（Goal 分诊不排课 → answer_only 正常终局，整场只跑
+         10–20 秒）。用户读到「没有可暂停的」会以为按钮坏了。按真实原因说清楚。 */
+      toast.info(`「${s.name}」的运行已经结束，无需${verb}`)
     } else {
-      toast.info(action.key === 'pause' ? '没有可暂停的会话' : '没有可继续的会话')
+      toast.info(`「${s.name}」当前没有可${verb}的运行`)
     }
-    if (result.done || result.failed) void refreshLiveVirtuals()
+    if (result.done || result.failed) {
+      void refreshLiveVirtuals()
+      /* 相位刷新要等自动驾驶自己写回 stopped（循环下一轮才检查 stopRequested），
+         立刻拉一次拿到的仍是旧相位。补两次延迟刷新，避免「已暂停」提示与
+         「运行中」徽标同屏打架；页面 30s 轮询只在 running>0 时跑，指望不上它。 */
+      schedulePhaseResync()
+    }
   } catch (e) {
     /* 2026-11-22 审计 P2：故事/会话接口失败曾静默复位 busy——按钮弹回但没有任何反馈，
        读成「点了没反应」。就地给错误 toast，不吞。 */
     toast.error(`${action.key === 'pause' ? '暂停' : '继续'}失败：${errMsg(e)}`)
   } finally {
     busyId.value = null
+  }
+}
+
+/** 暂停/继续后补拉几次相位：等自动驾驶把 autopilot=stopped/running 写回库 */
+const phaseResyncTimers: ReturnType<typeof setTimeout>[] = []
+function schedulePhaseResync() {
+  for (const t of phaseResyncTimers.splice(0)) clearTimeout(t)
+  for (const delay of [1200, 4000, 9000]) {
+    phaseResyncTimers.push(setTimeout(() => { void refreshLiveVirtuals() }, delay))
   }
 }
 
@@ -1059,6 +1080,8 @@ vlRpmPolling.start()
 // 离开页面必须停：轮询是组件级副作用，卸载后继续打接口会打到已卸载页（泄漏到下一个页面）
 onUnmounted(() => vlRpmPolling.stop())
 onUnmounted(() => runPollPolling.stop())
+// 暂停/继续后的补拉定时器同理：卸载后不能再打接口
+onUnmounted(() => { for (const t of phaseResyncTimers.splice(0)) clearTimeout(t) })
 
 /** 容量与实验环境：抽屉承载（保存与脏态都在抽屉里，页面只负责打开） */
 const settingsDrawerRef = ref<InstanceType<typeof VirtualLearnerSettingsDrawer> | null>(null)
@@ -1289,14 +1312,14 @@ function onBatchReclaim(ids: string[]) {
    1080 档内容区 794px，860 会多出一条 66px 的横滚。 */
 .mk-table-scroll .mk-table { min-width: 720px; }
 /* 名称格 flex 基座：头像 + mk-cell-main（强/副行截断由原语承担，2026-10-03 方言收敛） */
-.vl-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vl-cell { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 /* 运行状态列（2026-10-21 晚，用户「只反映是运行，还是停滞，还是停止，不显示阶段」）：
    一格里只有一个点 + 一个词，回答「这个人在跑还是不在跑」；阶段/路径/任务/终态一律进画像页。 */
 .vl-state-cell { display: flex; align-items: center; min-height: 26px; }
 .vl-runstate {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-admin-fs-body);
   font-weight: 600;
   white-space: nowrap;
@@ -1344,7 +1367,7 @@ function onBatchReclaim(ids: string[]) {
    全部交回 .mk-kpi-grid / .mk-kpi。 */
 .vl-kpi {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex: none;
 }
 /* 页头两枚下拉（维护 / 新建）：触发钮 + 与工具条同一套弹层。
@@ -1361,7 +1384,7 @@ function onBatchReclaim(ids: string[]) {
 
 /* 批量结果常驻摘要（命令栏执行完即收起，toast 也消失；这里留下人级读数） */
 .vl-batch-summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3);
   margin: 0; padding: 8px 16px;
   border-bottom: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-blue);
@@ -1380,7 +1403,14 @@ function onBatchReclaim(ids: string[]) {
 /* 名称列头像已撤（2026-11-08 用户走查：卡库派生的名字多以「想解决…」开头，首字头像恒为「想」，
    一排重复方块无辨识度）。mk/vlAvatar.ts 与 --mk-vl-avatar-* 仍由学习者卡库消费，保留 */
 /* 名称列可点击进二级（整行不再监听点击，避免多选勾选时误触） */
-.vl-cell--click { cursor: pointer; border-radius: 6px; transition: background 0.12s ease; }
+.vl-cell--click {
+  cursor: pointer;
+  border-radius: var(--mk-radius-sm);
+  transition: background 0.12s ease;
+  /* 桌面命中区：21px 名称格补 2px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding-block: 2px;
+  margin-block: -2px;
+}
 .vl-cell--click:hover { background: color-mix(in srgb, var(--mk-blue) 6%, transparent); }
 .vl-cell--click:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 

@@ -68,7 +68,7 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
 .rs-bar__node {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 1px 4px;
   border-radius: var(--mk-radius-xs);
   cursor: default;
@@ -87,7 +87,7 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
   width: 14px;
   height: 12px;
   background: var(--mk-surface-3);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   flex-shrink: 0;
 }
 

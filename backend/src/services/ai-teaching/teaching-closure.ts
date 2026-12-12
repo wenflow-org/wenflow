@@ -21,86 +21,33 @@
 export const COMPLETION_DEFERRAL_CAP = 2;
 
 /**
- * 末问检测：回复文本里是否新抛了等学员作答的问题。
- * 口径与 H3 回测的机械判据一致（含任意问号即计，不要求句尾）——
- * 「三国之后紧接着的是哪一段？A.晋 B.南北朝 C.秦汉」问号在句中。
- * 代码课堂里的 `obj?.method` 会误计一回合，由延迟上限兜住，可接受。
+ * 把回复切成句子（只做标点切分，不看内容）。
+ * 用途仅限「延迟题面去重键」与「审计留痕取末句原文」——**不参与任何行为判定**。
  */
-export function detectTrailingQuestion(reply: string): boolean {
-  return /[？?]/.test(String(reply || ''));
-}
-
-/**
- * 「请提交/请回答」类未闭合请求：没有问号，但老师在等学员交付。
- * 离线评审实测的漏网形态：「请更新后的 8 行标签发给我做最后确认。」
- * 「现在请回答下面的快速题，确认……」——旧判据只认问号，收口审计判成已闭合。
- *
- * 只扫末两句，并排除课后建议/下一节预告，避免把「课后建议：整理成记录」
- * 这类正常收尾误判为未闭合。
- */
-const OPEN_REQUEST_PATTERNS: RegExp[] = [
-  /(发给我|发我|告诉我|回复我|回答我|提交给我|贴给我|念给我|说给我)/,
-  /(把|将)[^。！？!?\n]{0,60}(写出来|写下来|列出来|算出来|填好|更新|发给我|发我|告诉我|提交)/,
-  /(请|现在|接下来|然后)[^。！？!?\n]{0,30}(回答|复述|写出|写下|列出|说出|算出|填好|更新|修改|重做|完成)[^。！？!?\n]{0,40}(发|告诉|给我看|确认|检查|核对)/,
-];
-const CLOSING_ADVICE_PATTERN = /(课后建议|课后作业|课后可以|下课后|下一节|下次课|下次遇到|有余力|建议你课后)/;
-
-function tailSentences(reply: string, count = 2): string[] {
+function splitSentences(reply: string): string[] {
   return String(reply || '')
     .split(/(?<=[。！？!?\n])/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(-count);
-}
-
-/**
- * 「有问题随时问我」这类**条件式客套**：老师在告知「接下来遇到困难可以找我」，
- * 不是在等学员本轮交付东西。它落在 OPEN_REQUEST_PATTERNS 的「告诉我」上，
- * 却与「把你改好的句子告诉我」是两回事——前者不构成未闭合请求。
- *
- * 判别靠条件前缀（有问题/不懂/不清楚/不明白/遇到问题/卡住），而不是「随时」，
- * 这样「随时告诉我你的答案」这类真请求不会被误豁免。
- *
- * #164：这一条同时是两个门禁的公共判据——回合门禁（shouldDeferCompletionForClosure）
- * 与收束入口门禁（evaluateSessionClosable）共用 detectOpenRequest，不再各写一套。
- */
-const COURTESY_OFFER_PATTERN = /(?:有问题|有不懂|有不清楚|有疑问|不明白|遇到问题|遇到卡点|卡住了?)[^。！？!?\n]{0,12}(?:问我|告诉(?:一声)?我|找我|喊我|发给我|来问)/;
-
-/** 该句是否属于「课后建议 / 条件式客套」——不参与未闭合请求判定 */
-function isNonRequestSentence(sentence: string): boolean {
-  return CLOSING_ADVICE_PATTERN.test(sentence) || COURTESY_OFFER_PATTERN.test(sentence);
-}
-
-export function detectOpenRequest(reply: string): boolean {
-  // 逐句判定：一句「课后建议/客套」不能把同段里真正的请求一起豁免
-  //（旧实现把末两句拼起来整体匹配 CLOSING_ADVICE，一句话就吞掉整段）。
-  const tail = tailSentences(reply);
-  if (!tail.length) return false;
-  return tail.some((sentence) => !isNonRequestSentence(sentence)
-    && OPEN_REQUEST_PATTERNS.some((pattern) => pattern.test(sentence)));
-}
-
-function lastOpenRequestSentence(reply: string): string | null {
-  const sentences = String(reply || '')
-    .split(/(?<=[。！？!?\n])/)
-    .map((s) => s.trim())
+    .map((sentence) => sentence.trim())
     .filter(Boolean);
-  for (let i = sentences.length - 1; i >= 0; i -= 1) {
-    const sentence = sentences[i];
-    if (CLOSING_ADVICE_PATTERN.test(sentence)) return null;
-    if (COURTESY_OFFER_PATTERN.test(sentence)) continue;
-    if (OPEN_REQUEST_PATTERNS.some((pattern) => pattern.test(sentence))) return sentence;
-  }
-  return null;
+}
+
+function tailSentences(reply: string, count = 2): string[] {
+  return splitSentences(reply).slice(-count);
 }
 
 export interface ClosureGateInput {
-  /** 本回合老师的回复文本（teachingOutput.reply） */
-  reply: string;
+  /** 本回合老师的回复文本（只用于延迟题面去重键，不参与判定） */
+  reply?: string;
   /** 上一回合遗留、尚未作答的检查点（previousTeachingState.pendingCheckpoint） */
   pendingCheckpoint: unknown;
   /** 本回合模型是否又输出了新检查题（control.checkpoint） */
   checkpointEmittedThisTurn: boolean;
+  /**
+   * 模型本轮声明的 `control.awaitingLearnerResponse`（2026-12-10）：
+   * 「reply 是否以提问/请学员产出收尾、本轮确实在等作答」的权威信号。
+   * 收口门禁不再扫正文问号或祈使句——那是关键词拦截，反问与寒暄都会误触。
+   */
+  awaitingLearnerResponse: boolean;
   /** 本回合新检查题题面（用于识别"是不是同一道题"） */
   emittedCheckpointQuestion?: string | null;
   /** 此前已被延迟过几次（teachingState.completionDeferrals，全会话累计） */
@@ -117,7 +64,7 @@ export interface ClosureGateDecision {
   /** true = 本回合压住完成信号，延迟一轮 */
   defer: boolean;
   /** 压住原因（日志/观测用），defer=false 时为 null */
-  reason: 'pending-checkpoint-unanswered' | 'checkpoint-emitted-this-turn' | 'trailing-question' | 'open-request' | null;
+  reason: 'pending-checkpoint-unanswered' | 'checkpoint-emitted-this-turn' | 'awaiting-learner-response' | null;
   /** 本回合被压住的题面归一化键（用于同一题识别；无题面时为 null） */
   questionKey: string | null;
   /** true = 这是绝对上限后的最后一次宽限延迟（只发生一次） */
@@ -131,7 +78,7 @@ function normalizeQuestionKey(text: string): string {
   return String(text || '').toLowerCase().replace(/\s+/g, '').trim();
 }
 
-function resolveClosureQuestionKey(reply: string, pendingCheckpoint: unknown, emittedQuestion?: string | null): string | null {
+function resolveClosureQuestionKey(reply: string | undefined, pendingCheckpoint: unknown, emittedQuestion?: string | null): string | null {
   if (emittedQuestion && String(emittedQuestion).trim()) {
     return normalizeQuestionKey(String(emittedQuestion));
   }
@@ -139,7 +86,7 @@ function resolveClosureQuestionKey(reply: string, pendingCheckpoint: unknown, em
     const question = (pendingCheckpoint as { question?: unknown }).question;
     if (typeof question === 'string' && question.trim()) return normalizeQuestionKey(question);
   }
-  const lastSentence = tailSentences(reply, 1).join('');
+  const lastSentence = tailSentences(reply || '', 1).join('');
   return lastSentence ? normalizeQuestionKey(lastSentence) : null;
 }
 
@@ -147,18 +94,16 @@ export function shouldDeferCompletionForClosure(input: ClosureGateInput): Closur
   const priorDeferrals = Number(input.priorDeferrals) || 0;
   const questionKey = resolveClosureQuestionKey(input.reply, input.pendingCheckpoint, input.emittedCheckpointQuestion);
   // #164：判据与收束入口（evaluateSessionClosable）同源——两处都在问同一个问题
-  // 「老师的末句是否还在等学员交付」。旧实现这里只认问号，收束入口还认「请提交/发给我」类祈使句，
-  // 于是「今天就到这里，有问题随时告诉我」会被引擎判完成、前端展示完成入口，用户点下去却在
-  // complete_task 收 409（FINALIZATION_OPEN_QUESTION）——产品内没有出口。
+  // 「老师的末句是否还在等学员交付」。2026-12-10 起只认结构化信号：
+  // 待答检查点 / 本轮新出题 / 模型声明 control.awaitingLearnerResponse。
+  // 不再扫正文问号或「请提交/发给我」类祈使句——那是关键词拦截，反问与寒暄都会误触。
   const gateReason: ClosureGateDecision['reason'] = input.pendingCheckpoint
     ? 'pending-checkpoint-unanswered'
     : input.checkpointEmittedThisTurn
       ? 'checkpoint-emitted-this-turn'
-      : detectTrailingQuestion(input.reply)
-        ? 'trailing-question'
-        : detectOpenRequest(input.reply)
-          ? 'open-request'
-          : null;
+      : input.awaitingLearnerResponse
+        ? 'awaiting-learner-response'
+        : null;
   // 活力兜底：全会话延迟总上限到顶即放行（旧实现按"全会话累计 2 次"封顶，
   // 前两轮的旧题把预算耗尽后，后面新抛出的、从未作答的末问也会被直接收掉——
   // 实测 22 分钟课在老师刚问完最后一道时结束，学员永远没机会答。外部审计 P0-2。）
@@ -206,40 +151,6 @@ export interface SessionClosableDecision {
   closable: boolean;
   code?: SessionClosableCode;
   message?: string;
-}
-
-/**
- * 解析「本轮是否仍在等学员作答」并落进状态（2026-12-08）。
- *
- * 病根：模型会「嘴上采纳、状态却仍说在等」——检查点已被代码/复核判过、正文也写了
- * 「对，这道答对了」，`control.awaitingLearnerResponse` 却仍为 true。收束入口据此 409
- * （FINALIZATION_OPEN_QUESTION），而此刻**没有任何题可答**（pendingCheckpoint 已消费），
- * 学员点「完成任务」只能吃拒绝，且产品内没有第二个出口。
- *
- * 判据取两件客观事实的合取，二者同时成立才清掉等待态：
- * ① 本轮确实采纳了作答（提交的检查点判过）；② 回复里没有新的开放请求。
- * 用 detectOpenRequest（收束门禁同源判据，#164）而不是另写一套正文正则——
- * 老师答对后接着问新问题时②不成立，等待态照常保留，不会把正常追问一起抹掉。
- *
- * 纯函数（不读环境、不写状态），调用方与单测共用同一份判据。
- */
-export function resolveAwaitingLearnerResponse(input: {
-  /** 模型本轮声明的 control.awaitingLearnerResponse === true */
-  declaredAwaiting: boolean;
-  /** 本轮提交的检查点是否被判过（= 采纳了作答） */
-  acceptedAnswerThisTurn: boolean;
-  /** 老师本轮回复正文（用于判断是否还在向学员要东西） */
-  reply: string;
-}): boolean {
-  if (!input.declaredAwaiting) return false;
-  const reply = String(input.reply || '');
-  // 「还在要东西」有两种形态，必须都算：① 末句抛了问句；② 没问号但要求交付（「把结论发给我」）。
-  // 两个判据都偏向**保留**等待态：多判只是退回旧行为，不会制造新的死锁。
-  // 问号只看末两句：整段落里引用题目原文（「这句里的 which 指什么？」）不算老师在本轮提问。
-  const tailHasQuestion = /[？?]/.test(tailSentences(reply).join(''));
-  const replyStillAsks = tailHasQuestion || detectOpenRequest(reply);
-  if (input.acceptedAnswerThisTurn && !replyStillAsks) return false;
-  return true;
 }
 
 const ABNORMAL_END_REASONS = new Set([
@@ -387,28 +298,30 @@ export interface ClosureAudit {
   deferredTimes: number;
 }
 
-/** 最后一条教师问题/提交请求：从末尾向前找 assistant 消息；遇到 user 消息即停。 */
-export function lastTeacherQuestion(messages: Array<{ role?: string; content?: string }> | null | undefined): string | null {
+/**
+ * 末条教师消息的收尾句（只做标点切分，**不判是否提问**）。
+ * 用途仅限收口审计的「待验证」留痕文案；是否还有未闭合问答由结构化状态决定。
+ */
+export function lastTeacherUtterance(messages: Array<{ role?: string; content?: string }> | null | undefined): string | null {
   const list = Array.isArray(messages) ? messages : [];
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const message = list[i];
     if (message?.role === 'user') break;
     if (message?.role !== 'assistant') continue;
     const text = String(message.content || '').trim();
-    if (!detectTrailingQuestion(text) && !detectOpenRequest(text)) continue;
-    const sentences = text.split(/(?<=[。！？!?])/).map((s) => s.trim()).filter(Boolean);
-    const hit = detectTrailingQuestion(text)
-      ? [...sentences].reverse().find((sentence) => detectTrailingQuestion(sentence))
-      : lastOpenRequestSentence(text);
-    const question = (hit || text).replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const sentences = splitSentences(text);
+    const last = sentences[sentences.length - 1] || text;
+    const question = last.replace(/\s+/g, ' ').trim();
     return question.length > 240 ? question.slice(0, 240) + '…' : question;
   }
   return null;
 }
 
 /**
- * 生成收口审计。判定口径与结算门禁**同源**（allowOpenQuestion=false）：
- * 若门禁认为尚有未闭合问答，则记录 openQuestion；异常终态（放弃/超时）不算缺陷。
+ * 生成收口审计。**只认结构化状态**（2026-12-10）：待答检查点未结清，或模型声明
+ * `awaitingLearnerResponse === true`，才记 openQuestion；不再扫正文问号/祈使句猜。
+ * 异常终态（放弃/超时）不算缺陷。
  */
 export function buildClosureAudit(input: {
   messages: Array<{ role?: string; content?: string }> | null | undefined;
@@ -419,15 +332,16 @@ export function buildClosureAudit(input: {
   if (input.endReason && ABNORMAL_END_REASONS.has(input.endReason)) {
     return { openQuestion: false, code: null, question: null, deferredTimes };
   }
-  // 审计与 409 门禁**故意不同源**：门禁只认结构化状态（避免误触死锁），审计必须诚实留痕——
-  // 即使模型漏声明 awaitingLearnerResponse，只要末条 assistant 还在提问/要交付，也写进「待验证」。
   const state = input.teachingState || {};
-  const hasPendingCheckpoint = !!state.pendingCheckpoint;
+  const pending = state.pendingCheckpoint as { question?: unknown } | null | undefined;
+  const hasPendingCheckpoint = !!pending;
   const declaredAwaiting = state.awaitingLearnerResponse === true;
-  const question = lastTeacherQuestion(input.messages);
-  if (!hasPendingCheckpoint && !declaredAwaiting && !question) {
+  if (!hasPendingCheckpoint && !declaredAwaiting) {
     return { openQuestion: false, code: null, question: null, deferredTimes };
   }
+  const question = (hasPendingCheckpoint && typeof pending?.question === 'string' && pending.question.trim())
+    ? pending.question.trim()
+    : lastTeacherUtterance(input.messages);
   return {
     openQuestion: true,
     code: hasPendingCheckpoint ? 'FINALIZATION_PENDING_CHECKPOINT' : 'FINALIZATION_OPEN_QUESTION',

@@ -1,0 +1,409 @@
+<template>
+  <div class="wf-sandbox" :class="{ 'wf-sandbox--dark': dark }">
+    <header v-if="title || showExpand" class="wf-sandbox__head">
+      <div class="wf-sandbox__title-wrap">
+        <span v-if="title" class="wf-sandbox__title">{{ title }}</span>
+        <span v-if="interactive" class="wf-sandbox__badge">可交互</span>
+      </div>
+      <button
+        v-if="showExpand"
+        type="button"
+        class="wf-sandbox__expand"
+        aria-label="放大查看知识图示"
+        @click="$emit('expand')"
+      >
+        放大
+      </button>
+    </header>
+    <iframe
+      class="wf-sandbox__frame"
+      sandbox="allow-scripts"
+      :title="title || '知识可视化白板'"
+      :srcdoc="srcdoc"
+      :style="{ height: `${frameHeight}px` }"
+      scrolling="no"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+
+const props = withDefaults(
+  defineProps<{
+    html: string;
+    title?: string;
+    dark?: boolean;
+    interactive?: boolean;
+    showExpand?: boolean;
+  }>(),
+  { title: '', dark: false, interactive: false, showExpand: false },
+);
+
+defineEmits<{
+  (e: 'expand'): void;
+}>();
+
+const frameId = `wfvc_${Math.random().toString(36).slice(2, 10)}`;
+const frameHeight = ref(320);
+
+const themeVars = computed(() =>
+  props.dark
+    ? `
+      --wf-bg: #161b22;
+      --wf-surface: #1f2631;
+      --wf-surface-2: #273040;
+      --wf-border: rgba(148, 163, 184, 0.24);
+      --wf-ink: #e6edf3;
+      --wf-muted: #94a3b8;
+      --wf-accent: #60a5fa;
+      --wf-accent-soft: rgba(96, 165, 250, 0.16);
+      --wf-warm: #f59e0b;
+      --wf-warm-soft: rgba(245, 158, 11, 0.16);
+      --wf-ok: #34d399;
+    `
+    : `
+      --wf-bg: #ffffff;
+      --wf-surface: #f8fafc;
+      --wf-surface-2: #f1f5f9;
+      --wf-border: rgba(15, 23, 42, 0.14);
+      --wf-ink: #0f172a;
+      --wf-muted: #64748b;
+      --wf-accent: #2563eb;
+      --wf-accent-soft: rgba(37, 99, 235, 0.1);
+      --wf-warm: #d97706;
+      --wf-warm-soft: rgba(217, 119, 6, 0.12);
+      --wf-ok: #059669;
+    `,
+);
+
+const srcdoc = computed(() => {
+  const safeHtml = String(props.html || '');
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<style>
+  :root { ${themeVars.value} }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--wf-bg);
+    color: var(--wf-ink);
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  #wf-root {
+    padding: 12px 14px 14px;
+    width: 100%;
+  }
+  svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+  button {
+    font: inherit;
+    color: var(--wf-ink);
+    background: var(--wf-surface-2);
+    border: 1px solid var(--wf-border);
+    border-radius: 8px;
+    padding: 5px 11px;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  button:hover {
+    border-color: var(--wf-accent);
+  }
+  button[aria-pressed="true"], button.active {
+    background: var(--wf-accent-soft);
+    border-color: var(--wf-accent);
+    color: var(--wf-accent);
+  }
+  input[type="range"] {
+    accent-color: var(--wf-accent);
+    cursor: pointer;
+  }
+  @media (max-width: 480px) {
+    #wf-root { padding: 10px 10px 12px; }
+    #wf-root table { width: 100%; }
+    /* 720px 宽的流程 SVG 压到 280px 后 12.5px 字只剩 ~5px。宽扁流程图在手机档
+       把字号抬到 20px（视口内 ~8px），再由 fitSvgText 按矩形收口。 */
+    #wf-root svg[data-wf-wide-svg] text { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div id="wf-root">${safeHtml}</div>
+<script>
+(function() {
+  var id = ${JSON.stringify(frameId)};
+  var root = document.getElementById('wf-root');
+  var last = 0;
+  function fitSvgText() {
+    if (!root) return;
+    var svgs = root.querySelectorAll('svg');
+    for (var s = 0; s < svgs.length; s++) {
+      var svg = svgs[s];
+      var vb = svg.viewBox && svg.viewBox.baseVal;
+      if (!vb || !vb.width || !vb.height) continue;
+      var rects = [];
+      var rectNodes = svg.querySelectorAll('rect');
+      for (var r = 0; r < rectNodes.length; r++) {
+        try {
+          var rb = rectNodes[r].getBBox();
+          if (rb.width > 20 && rb.height > 14 && rb.width < vb.width * 0.88) {
+            rects.push({ el: rectNodes[r], box: rb });
+          }
+        } catch (e) {}
+      }
+      var texts = svg.querySelectorAll('text');
+      for (var t = 0; t < texts.length; t++) {
+        var el = texts[t];
+        try {
+          var tb = el.getBBox();
+          if (!tb || tb.width <= 0) continue;
+          var cx = tb.x + tb.width / 2;
+          var cy = tb.y + tb.height / 2;
+          // 1) If text sits inside a rect and overflows it, shrink font or apply textLength
+          for (var k = 0; k < rects.length; k++) {
+            var rbox = rects[k].box;
+            if (cx >= rbox.x - 4 && cx <= rbox.x + rbox.width + 4 && cy >= rbox.y - 2 && cy <= rbox.y + rbox.height + 2) {
+              var maxW = Math.max(24, rbox.width - 14);
+              if (tb.width > maxW) {
+                var ratio = maxW / tb.width;
+                var cs = parseFloat(window.getComputedStyle(el).fontSize || '13');
+                if (ratio >= 0.72 && cs > 10) {
+                  el.style.fontSize = Math.max(10, Math.floor(cs * ratio * 10) / 10) + 'px';
+                } else {
+                  el.setAttribute('textLength', String(Math.floor(maxW)));
+                  el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+                }
+                tb = el.getBBox();
+              }
+              break;
+            }
+          }
+          // 2) Keep text inside viewBox horizontal bounds
+          var pad = 8;
+          if (tb.width > vb.width - pad * 2) {
+            el.setAttribute('textLength', String(Math.floor(vb.width - pad * 2)));
+            el.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+            tb = el.getBBox();
+          }
+          if (tb.x < vb.x + pad) {
+            var dxL = (vb.x + pad) - tb.x;
+            var curX = parseFloat(el.getAttribute('x'));
+            if (!isNaN(curX)) el.setAttribute('x', String(Math.round((curX + dxL) * 10) / 10));
+          } else if (tb.x + tb.width > vb.x + vb.width - pad) {
+            var dxR = (tb.x + tb.width) - (vb.x + vb.width - pad);
+            var curXR = parseFloat(el.getAttribute('x'));
+            if (!isNaN(curXR)) el.setAttribute('x', String(Math.round((curXR - dxR) * 10) / 10));
+          }
+        } catch (e) {}
+      }
+    }
+  }
+  function report() {
+    if (!root) return;
+    var h = Math.ceil(root.getBoundingClientRect().height);
+    if (h > 0 && Math.abs(h - last) >= 2) {
+      last = h;
+      try { window.parent.postMessage({ type: 'wf-canvas-height', id: id, height: h }, '*'); } catch (e) {}
+    }
+  }
+  /**
+   * 窄屏（≤480px）修正模型生成的固定多列网格。
+   * 2026-12-11 课后总结实测：模型常写 grid-template-columns: 96px 1fr 108px
+   * 这类三列，宿主把 720px 画布压到 280px 后，中间列只剩 30px，中文逐字竖排。
+   * 这里把「三列及以上且某列被挤到 64px 以下」的网格改成两行：
+   * 首列独占一行，后两列左右分布；宽屏恢复原样。
+   */
+  function normalizeNarrowGrids() {
+    if (!root) return;
+    var narrow = window.innerWidth <= 480;
+    var svgs = root.querySelectorAll('svg');
+    for (var s = 0; s < svgs.length; s++) {
+      var vb = (svgs[s].getAttribute('viewBox') || '').split(/\\s+/).map(parseFloat);
+      var wide = vb.length === 4 && vb[2] >= 600 && vb[3] > 0 && vb[3] <= 200;
+      if (narrow && wide) svgs[s].setAttribute('data-wf-wide-svg', '1');
+      else svgs[s].removeAttribute('data-wf-wide-svg');
+    }
+    var nodes = root.querySelectorAll('*');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (narrow) {
+        if (el.getAttribute('data-wf-narrow')) continue;
+        var cs = window.getComputedStyle(el);
+        if (cs.display !== 'grid' && cs.display !== 'inline-grid') continue;
+        var tracks = (cs.gridTemplateColumns || '').split(/\\s+/).filter(function (v) { return v && v !== 'none'; });
+        var box = el.getBoundingClientRect();
+        if (tracks.length === 2 && box.width < 360 && (el.textContent || '').trim().length >= 18) {
+          // 两栏对照卡在 280px 下也会把副标题挤成竖排，直接上下堆叠
+          el.setAttribute('data-wf-narrow', 'stack');
+          el.style.setProperty('grid-template-columns', 'minmax(0, 1fr)', 'important');
+          continue;
+        }
+        if (tracks.length < 3) continue;
+        var minTrack = Infinity;
+        for (var t = 0; t < tracks.length; t++) {
+          var px = parseFloat(tracks[t]);
+          if (isFinite(px)) minTrack = Math.min(minTrack, px);
+        }
+        if (box.width >= 340 && minTrack >= 64 && el.scrollWidth <= el.clientWidth + 1) continue;
+        el.setAttribute('data-wf-narrow', '1');
+        el.style.setProperty('grid-template-columns', 'minmax(0, 1fr) auto', 'important');
+        el.style.setProperty('column-gap', '8px', 'important');
+        el.style.setProperty('row-gap', '2px', 'important');
+        if (el.firstElementChild) el.firstElementChild.style.setProperty('grid-column', '1 / -1', 'important');
+      } else if (el.getAttribute('data-wf-narrow')) {
+        el.removeAttribute('data-wf-narrow');
+        el.style.removeProperty('grid-template-columns');
+        el.style.removeProperty('column-gap');
+        el.style.removeProperty('row-gap');
+        if (el.firstElementChild) el.firstElementChild.style.removeProperty('grid-column');
+      }
+    }
+  }
+  function init() {
+    try {
+      normalizeNarrowGrids();
+      fitSvgText();
+    } catch (e) {}
+    report();
+  }
+  window.addEventListener('resize', function () {
+    normalizeNarrowGrids();
+    setTimeout(report, 40);
+  });
+  if (typeof ResizeObserver !== 'undefined' && root) {
+    new ResizeObserver(report).observe(root);
+  }
+  window.addEventListener('load', init);
+  setTimeout(init, 40);
+  setTimeout(report, 260);
+})();
+${'</'}script>
+</body>
+</html>`;
+});
+
+function onMessage(event: MessageEvent) {
+  const data = event.data as { type?: unknown; id?: unknown; height?: unknown } | null;
+  if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
+  const h = Number(data.height);
+  if (Number.isFinite(h) && h > 0) {
+    // 上限从 920 抬到 2400：窄屏把多列网格折成两行后画布会明显变高，
+    // 920 会直接裁掉「按方向归堆」等下半段内容（2026-12-11 课后总结走查）。
+    frameHeight.value = Math.max(160, Math.min(2400, Math.ceil(h)));
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('message', onMessage);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onMessage);
+});
+</script>
+
+<style scoped>
+.wf-sandbox {
+  width: 100%;
+  /* 10px 不在圆角阶梯（4/6/8/12/16/999）上，对齐 md 档 */
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.wf-sandbox--dark {
+  background: #161b22;
+}
+
+.wf-sandbox__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 6px;
+}
+
+.wf-sandbox__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-sandbox__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.wf-sandbox--dark .wf-sandbox__title {
+  color: #e6edf3;
+}
+
+.wf-sandbox__badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.wf-sandbox--dark .wf-sandbox__badge {
+  background: rgba(96, 165, 250, 0.16);
+  color: #60a5fa;
+}
+
+.wf-sandbox__expand {
+  flex: 0 0 auto;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wf-sandbox--dark .wf-sandbox__expand {
+  color: #94a3b8;
+}
+
+.wf-sandbox__expand:hover {
+  border-color: #60a5fa;
+  color: #60a5fa;
+}
+
+.wf-sandbox__frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: height 140ms ease;
+}
+
+@media (max-width: 640px) {
+  .wf-sandbox__head {
+    padding: 8px 10px 4px;
+  }
+
+  /* 放大是画布唯一入口，手机档抬到 44px 触控下限 */
+  .wf-sandbox__expand {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: calc(12.5px * var(--mk-fs-scale, 1));
+  }
+}
+</style>

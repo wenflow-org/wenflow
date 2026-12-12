@@ -324,7 +324,7 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   gap: 0;
   padding: 6px 0 12px;
 }
-.sdp-eng__col { min-width: 0; display: grid; gap: 8px; align-content: start; padding: 0 16px; }
+.sdp-eng__col { min-width: 0; display: grid; gap: var(--wf-space-2); align-content: start; padding: 0 16px; }
 .sdp-eng__col + .sdp-eng__col { border-left: 1px solid var(--mk-line); }
 .sdp-eng__col .mk-facts--rows > div { gap: 6px; }
 /* 标签列放宽 20px（96 → 116）：「上下文更新模式」在 96px 下会被挤成「上下文更新模 / 式」 */
@@ -333,7 +333,7 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
    「上下文更新模式 116px + state-refresh」放得下，没必要提前落到两列——那样第三列
    会单独占一整行、右侧留半屏空白（原断点 1280 正是这个形态）。 */
 @media (max-width: 1100px) {
-  .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  .sdp-eng__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--wf-space-4); }
   .sdp-eng__col:nth-child(3) {
     grid-column: 1 / -1;
     border-left: 0;
@@ -377,16 +377,16 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   border-top: 1px solid var(--mk-line);
   padding: 10px 0 0;
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
 }
 .sdp-protocol:first-child { border-top: 0; padding-top: 0; }
-.sdp-protocol header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sdp-protocol header { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .sdp-protocol strong { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
 .sdp-protocol p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 .sdp-protocol__sites { font-size: var(--mk-fs-micro); color: var(--mk-faint); overflow-wrap: break-word; word-break: normal; }
 .sdp-conflict {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 9px 12px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-amber-bg);
@@ -394,7 +394,7 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   color: var(--mk-amber);
   font-size: var(--mk-fs-micro);
 }
-.sdp-rules { display: grid; gap: 8px; padding-left: 2px; }
+.sdp-rules { display: grid; gap: var(--wf-space-2); padding-left: 2px; }
 /* 规则条目：只留左侧 2px 色条作为「这是一条规则」的记号，去掉浅底（2026-12-09）——
    白卡内的灰底子块正是 mk-primitives 判例里禁掉的那一层。 */
 .sdp-rule {

@@ -118,6 +118,41 @@ describe('buildTaskKnowledgeSeeds（本课知识组件种子）', () => {
       .toEqual(['被积函数中的复合结构']);
   });
 
+  it('综合课挂满 >3 个 KC 且存在同课内部前置边时，自动聚焦到汇点主测 KC', () => {
+    const synthesisPath = {
+      aiPromptTemplate: JSON.stringify({
+        kcAnnotation: {
+          taskKcLinks: [{
+            taskId: 'st_syn',
+            taskTitle: '把三个问题合成一张坐标系，再把三派放进去',
+            linkedKCs: ['kc-1e', 'kc-1a', 'kc-1b', 'kc-1c', 'kc-1d'],
+          }],
+          kcGraph: {
+            nodes: [
+              { kcId: 'kc-1a', name: '凯恩斯与货币主义干预共识', taxonomy: 'conceptual' },
+              { kcId: 'kc-1b', name: '凯恩斯降息的投资传导', taxonomy: 'conceptual' },
+              { kcId: 'kc-1c', name: '货币主义货币数量传导', taxonomy: 'conceptual' },
+              { kcId: 'kc-1d', name: '奥地利学派利率扭曲资本结构', taxonomy: 'conceptual' },
+              { kcId: 'kc-1e', name: '政策新闻三派立场坐标系定位', taxonomy: 'conceptual' },
+            ],
+            edges: [
+              { from: 'kc-1a', to: 'kc-1e', type: 'prerequisite' },
+              { from: 'kc-1b', to: 'kc-1e', type: 'prerequisite' },
+              { from: 'kc-1c', to: 'kc-1e', type: 'prerequisite' },
+              { from: 'kc-1d', to: 'kc-1e', type: 'prerequisite' },
+            ],
+          },
+        },
+      }),
+    };
+    const seeds = buildTaskKnowledgeSeeds({
+      task: { id: 'st_syn', title: '把三个问题合成一张坐标系，再把三派放进去' },
+      path: synthesisPath,
+      resolvedConcept: resolved,
+    });
+    expect(seeds.map((s) => s.name)).toEqual(['政策新闻三派立场坐标系定位']);
+  });
+
   it('两处都没有 → 空数组（不编造）', () => {
     const noAnn = { aiPromptTemplate: JSON.stringify({}) };
     expect(buildTaskKnowledgeSeeds({ task: { title: 'T' }, path: noAnn, resolvedConcept: { id: null, name: null, description: null } }))

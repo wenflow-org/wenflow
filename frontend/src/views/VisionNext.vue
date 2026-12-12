@@ -299,8 +299,8 @@ main {
      320px 参考栏从问题区才开始真正承载左栏标题 */
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  column-gap: 64px;
-  row-gap: 32px;
+  column-gap: var(--wf-space-16);
+  row-gap: var(--wf-space-8);
   align-items: start;
   padding: 72px 0 64px;
 }
@@ -343,7 +343,7 @@ main {
   margin: 0;
   padding: 28px 32px;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-xl);
@@ -352,7 +352,7 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
   flex-wrap: wrap;
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
@@ -425,13 +425,13 @@ main {
 .vn-problem {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  column-gap: 64px;
+  column-gap: var(--wf-space-16);
   align-items: start;
   padding: 64px 0;
 }
 .vn-problem__head {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .vn-kicker {
   font-size: calc(12px * var(--mk-fs-scale));
@@ -459,7 +459,7 @@ main {
 .vn-problem__compare {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 32px;
+  gap: var(--wf-space-8);
 }
 .vn-problem__compare article {
   padding-top: 16px;
@@ -483,7 +483,7 @@ main {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .vn-problem__compare li {
   position: relative;
@@ -521,14 +521,14 @@ main {
   /* 与首屏/问题/初心共用 320px 左栏 + 64px 栏间距 */
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  column-gap: 64px;
+  column-gap: var(--wf-space-16);
   align-items: start;
   padding: 48px 0 64px;
   border-top: 1px solid var(--line);
 }
 .vn-cap__head {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .vn-cap__head h2 {
   margin: 0;
@@ -589,14 +589,14 @@ main {
   /* 与「三个判断」同一条 320px 左栏 + 右正文左轴 */
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  column-gap: 64px;
+  column-gap: var(--wf-space-16);
   align-items: start;
   padding: 48px 0 64px;
   border-top: 1px solid var(--line);
 }
 .vn-status__head {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .vn-status h2 {
   margin: 0;
@@ -624,7 +624,7 @@ main {
 }
 .vn-status__tags {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 .vn-status__tag {
@@ -637,7 +637,7 @@ main {
 }
 .vn-status__links {
   display: flex;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 .vn-status__links a {
   display: inline-flex;
@@ -707,7 +707,7 @@ main {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .vn-end h2 {
   margin: 0;
@@ -752,7 +752,7 @@ main {
 .vn-foot__brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
@@ -796,7 +796,7 @@ main {
   /* 窄屏收成单栏：首屏标题在上，说明/引用卡片在下；问题/判断/初心同序 */
   .vn-hero {
     grid-template-columns: 1fr;
-    row-gap: 24px;
+    row-gap: var(--wf-space-6);
     padding: 52px 0 48px;
   }
   .vn-hero__body {
@@ -805,7 +805,7 @@ main {
   }
   .vn-problem {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: var(--wf-space-5);
     padding: 48px 0;
   }
   .vn-problem__body {
@@ -813,12 +813,12 @@ main {
   }
   .vn-cap {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: var(--wf-space-5);
     padding: 28px 0 48px;
   }
   .vn-status {
     grid-template-columns: 1fr;
-    gap: 20px;
+    gap: var(--wf-space-5);
     padding: 40px 0 48px;
   }
   /* 单栏时补回标题与第一条之间的分隔线，并给第一条留出上呼吸 */
@@ -834,9 +834,9 @@ main {
      （2026-10-08 用户侧走查：只在 ≤900 档生效会留下 1440 档 20–21px 的洞）。
      页脚链接的窄屏覆写已删（2026-10-08 走查）：它在基础档之上又把横向内边距压回 0，
      两字链接宽度掉到 26px；高度与宽度现在都由基础档的 min-height + 左右内边距保证。 */
-  .vn-status__links { gap: 12px; }
+  .vn-status__links { gap: var(--wf-space-3); }
   .vn-foot__in { padding: 14px 0; }
-  .vn-foot__links { display: flex; gap: 16px; flex-wrap: wrap; }
+  .vn-foot__links { display: flex; gap: var(--wf-space-4); flex-wrap: wrap; }
 }
 
 @media (max-width: 640px) {
@@ -851,7 +851,7 @@ main {
   }
   .vn-problem__compare {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: var(--wf-space-6);
   }
 }
 

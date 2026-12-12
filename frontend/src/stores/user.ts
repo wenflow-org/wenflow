@@ -217,6 +217,27 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  /**
+   * 跨标签页同步登录态（2026-12-10 有登录没登录走查）：
+   * 登录/退出只写 localStorage 时，另一个已打开的标签页 store 不会自动更新——
+   * 目标规划页会停在旧的登录门禁上，而顶栏通知中心已按 cookie 拉到数据，出现
+   * 「顶栏像登录了、正文让你登录」。storage 事件只在“其他标签页”触发，正好由这里消费。
+   */
+  function syncSessionFromStorage() {
+    hasSession.value = hasUserSession();
+    if (!hasSession.value) {
+      user.value = null;
+      return;
+    }
+    const storedUser = localStorage.getItem('user');
+    if (!storedUser) return;
+    try {
+      user.value = JSON.parse(storedUser);
+    } catch {
+      // 坏缓存留给下一次 ensureProfile 自愈，不在同步路径里删用户数据
+    }
+  }
+
   function initFromStorage() {
     // 旧版最近会话键没有账号归属：无论当前是否登录，都只能丢弃，不能迁移。
     dropLegacyRecentGoalsStorage();
@@ -255,6 +276,7 @@ export const useUserStore = defineStore('user', () => {
     markOnboardingCompleted,
     updateProfile,
     logout,
-    initFromStorage
+    initFromStorage,
+    syncSessionFromStorage
   };
 });

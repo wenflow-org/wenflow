@@ -118,14 +118,14 @@ function openRunningSession(s: Sample) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  row-gap: 4px;
+  gap: var(--wf-space-1);
+  row-gap: var(--wf-space-1);
   min-width: 0;
 }
 /* 阶段分布条：吃条内剩余宽度（band+图例两行由 MkDistBand 自带栅格承载） */
 .vl-running__band { flex: 1 1 260px; min-width: 0; }
 /* 实例 chip 行（少量全量 / 选中阶段展开）：折行铺开，永不横滚 */
-.vl-running__chips { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.vl-running__chips { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--wf-space-2); }
 .vl-running__label {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -148,7 +148,7 @@ function openRunningSession(s: Sample) {
 .vl-running__chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 2px 10px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid color-mix(in srgb, var(--mk-green) 35%, transparent);

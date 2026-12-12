@@ -34,7 +34,7 @@
         <ol>
           <li v-for="(s, i) in proposal.stages" :key="i" class="pstep">
             <i>{{ i + 1 }}</i>
-            <div><strong>{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
+            <div><strong v-if="stageHead(s)">{{ stageHead(s) }}</strong>{{ stageTail(s) }}</div>
           </li>
         </ol>
       </div>
@@ -118,7 +118,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   overflow: hidden;
   background: var(--mk-surface);
   border: 1px solid color-mix(in srgb, var(--mk-blue) 22%, transparent);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   display: flex;
   flex-direction: column;
@@ -139,7 +139,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 24px 28px 0;
 }
 .proposal--embedded .proposal__head { padding: 0 0 10px; }
@@ -149,7 +149,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--mk-ink) 8%, var(--mk-surface));
   color: var(--mk-muted);
   font: inherit;
@@ -166,7 +166,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   overflow-y: auto;
   padding: 18px 28px 4px;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: start;
 }
 .proposal--embedded .proposal__body { padding: 0; gap: 14px; overflow: visible; }
@@ -206,9 +206,9 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .proposal__rows { display: grid; gap: 10px; width: 100%; }
 .proposal__row {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--mk-surface) 92%, var(--mk-ink));
   text-align: left;
 }
@@ -216,7 +216,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .proposal__row p { margin: 0; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--mk-ink); }
 .proposal__stages { display: grid; gap: 10px; width: 100%; text-align: left; }
 .proposal__stages-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--mk-muted); }
-.proposal__stages ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.proposal__stages ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .pstep {
   display: grid;
   grid-template-columns: 24px 1fr;
@@ -224,14 +224,14 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   align-items: start;
   padding: 11px 13px;
   border: 1px solid var(--mk-line);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: var(--mk-surface);
 }
 .proposal--embedded .pstep { padding: 9px 10px; }
 .pstep i {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
   color: var(--mk-accent-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -246,7 +246,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
 .errorbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-red-bg);
   border-radius: var(--mk-radius-sm);
@@ -262,5 +262,24 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   font-weight: 700;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* 窄屏动作区：两个按钮并排时「继续微调方向」被挤成「继续微调方 / 向」
+   （2026-12-11 C 端移动走查）。改成上下两行、主操作在上，两个都满宽 44 高。 */
+@media (max-width: 640px) {
+  .proposal__foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .proposal__foot .btn-primary { order: -1; }
+  .proposal__foot .btn-ghost,
+  .proposal__foot .btn-primary {
+    flex: none;
+    width: 100%;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .proposal__x { width: 44px; height: 44px; }
 }
 </style>

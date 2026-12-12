@@ -108,7 +108,8 @@ export function isTeachingTurnHiccupError(error: unknown): boolean {
 import { waitForPendingStageTasks } from './simulation.learn-lifecycle';
 export * from './simulation.learn-lifecycle';
 
-export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId: string, options: { turnBudget?: number } = {}): Promise<{
+/** executeLearningStep 的返回形状（阶段边界恢复分支复用） */
+type LearningStepResult = {
   success: boolean;
   userMessage?: string;
   aiResponse?: string;
@@ -118,7 +119,59 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
   currentTaskStopped?: boolean;
   logs?: SimulationLogEntry[];
   error?: string;
-}> {
+};
+
+/**
+ * 阶段边界恢复（2026-12-10 实证）：指针越界（currentMilestone = 里程碑总数）或为空，
+ * 但路径里仍有未完成里程碑时，不能直接 finalizePathCompletion——那会把只学完 1/3
+ * 里程碑的会话写成 completed（实测：线代 3 个里程碑，ms1 学完即被收尾，ms2 的 4 个
+ * 任务刚由后台设计落地却再无人推进）。
+ *
+ * 与「任务已完成但指针为空」分支（!currentTaskId）同口径：有待办任务就开下一课，
+ * 下一阶段还在设计就等它落地；返回 null 表示**确实没有待办**，调用方才可以判完成。
+ */
+async function resumePendingMilestone(
+  ctx: SimulationOrchestrator,
+  sessionId: string,
+  learningPathId: string,
+  milestones: SimulationMilestone[],
+  options: { turnBudget?: number },
+  logs: SimulationLogEntry[]
+): Promise<LearningStepResult | null> {
+  const pending = findNextPendingMilestone(milestones);
+  if (!pending) return null;
+  if (pending.reason === 'design') {
+    const wait = await waitForPendingStageTasks(learningPathId, sessionId);
+    if (!wait.ready) {
+      return { success: false, currentTaskStopped: true, logs, error: wait.error || '阶段任务设计未就绪' };
+    }
+    return ctx.executeLearningStep(sessionId, options);
+  }
+  const nextTask = (pending.milestone.subtasks || []).find((task) => task.status !== 'completed');
+  if (!nextTask) return null;
+  const started = await ctx.startLearningPhase(sessionId, { taskId: nextTask.id });
+  if (!started.success) {
+    return { success: false, currentTaskStopped: true, logs, error: started.error || '恢复下一学习任务失败' };
+  }
+  return {
+    success: true,
+    isPathCompleted: false,
+    taskCompleted: false,
+    currentTaskStopped: false,
+    milestoneProgress: {
+      currentMilestone: milestones.findIndex((m) => m.id === pending.milestone.id) + 1,
+      totalMilestones: milestones.length,
+      currentTask: nextTask.title || null
+    },
+    logs
+  };
+}
+
+export async function executeLearningStep(
+  ctx: SimulationOrchestrator,
+  sessionId: string,
+  options: { turnBudget?: number } = {}
+): Promise<LearningStepResult> {
   const startTime = Date.now();
   const logs: SimulationLogEntry[] = [];
 
@@ -441,6 +494,10 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
     const { currentMilestoneIdx, currentTaskIdx, currentMilestone, currentTask } = locateLearningTask(milestones, learningState);
     
     if (!currentMilestone) {
+      /* 指针已越界（结算时 currentMilestone 被写成里程碑总数）不代表路径走完了：
+         下一阶段的骨架/任务可能已经落地却没人推进。先恢复待办，确认无待办才收尾。 */
+      const resumed = await resumePendingMilestone(ctx, sessionId, String(session.learningPathId), milestones, options, logs);
+      if (resumed) return resumed;
       await ctx.finalizePathCompletion(sessionId, logs);
       await ctx.addSessionLogs(sessionId, logs).catch((logError: unknown) => {
         logger.warn('[simulation-coordinator] 记录学习完成日志失败', {
@@ -464,14 +521,8 @@ export async function executeLearningStep(ctx: SimulationOrchestrator, sessionId
       if (nextMilestoneIdx >= milestones.length) {
         // 最后一个里程碑的当前任务为空：可能是任务全做完，也可能是下一阶段任务还在后台设计。
         // 未落地的阶段不能判完成（2026-12-01 实证：提前 completed 后阶段任务再也无人上）。
-        const pending = findNextPendingMilestone(milestones);
-        if (pending?.reason === 'design') {
-          const wait = await waitForPendingStageTasks(String(session.learningPathId), sessionId);
-          if (!wait.ready) {
-            return { success: false, logs, error: wait.error || '阶段任务设计未就绪' };
-          }
-          return await ctx.executeLearningStep(sessionId, options);
-        }
+        const resumed = await resumePendingMilestone(ctx, sessionId, String(session.learningPathId), milestones, options, logs);
+        if (resumed) return resumed;
         await ctx.finalizePathCompletion(sessionId, logs);
         await ctx.addSessionLogs(sessionId, logs).catch((logError: unknown) => {
           logger.warn('[simulation-coordinator] 记录学习完成日志失败', {

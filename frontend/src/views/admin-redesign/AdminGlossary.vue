@@ -445,7 +445,7 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin: 0 0 14px;
   padding: 10px 0;
   background: var(--mk-bg);
@@ -458,11 +458,11 @@ onMounted(() => {
 .mg__error-text { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; }
 
 /* 分组目录：七个分组平铺时给入口，每条带该组条数 */
-.mg__toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.mg__toc { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); margin: 0 0 18px; }
 .mg__toc-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 4px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -492,7 +492,7 @@ onMounted(() => {
 .mg__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .mg__term {
   display: grid;
@@ -502,7 +502,7 @@ onMounted(() => {
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface-2);
 }
-.mg__term-name { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mg__term-name { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 标题里包一层：命中高亮把文字切成多段时，各段仍是同一个 flex 项，不会被父级 gap 拉开 */
 .mg__term-text { min-width: 0; }
 .mg__term-en { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -511,7 +511,9 @@ onMounted(() => {
 .mg__docpath {
   border: 0;
   background: none;
-  padding: 0;
+  /* 桌面命中区：15px 路径文本补 5px 透明内衬到 25px，负外边距抵消，基线不动 */
+  padding: 5px 0;
+  margin-block: -5px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-accent-deep);
   font-weight: 600;
@@ -532,7 +534,7 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-top: 4px;
 }
 

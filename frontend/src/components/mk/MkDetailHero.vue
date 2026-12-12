@@ -43,7 +43,7 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
 .mk-hero {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--wf-space-4);
   flex-wrap: wrap;
   padding: 2px 2px 0;
 }
@@ -64,7 +64,7 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
 .mk-hero__avatar--learner { background: var(--mk-violet-fill); }
 .mk-hero__meta {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 .mk-hero__title {
@@ -97,7 +97,7 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
 .mk-hero__pills {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   margin-top: 4px;
 }
@@ -116,7 +116,7 @@ defineProps<{ avatar?: string; title: string; sub?: string; desc?: string; tone?
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 </style>

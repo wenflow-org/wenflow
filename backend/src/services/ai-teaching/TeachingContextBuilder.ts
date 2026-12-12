@@ -59,6 +59,7 @@ import {
   resolveSchoolAnchorForTeaching,
   resolveTaskMaterialPayloadForTeaching,
   resolveTaskMisconceptionHints,
+  resolveVerifiedFactsForTeaching,
 } from './teaching-context-materials';
 import type {
   InteractionMetaRecord,
@@ -449,6 +450,7 @@ async function buildTeachingScenarioContextImpl(
     // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
     // 课堂材料本体（2026-11-18）：与 description 分离；缺失时退回旧行为（按 description 组织）
     taskMaterialPayload: resolveTaskMaterialPayloadForTeaching(path.aiPromptTemplate, task.id),
+    verifiedFacts: resolveVerifiedFactsForTeaching(path.aiPromptTemplate, task.id),
     teachingStrategyGuidance: buildTeachingStrategyGuidance(taskProfile),
     cognitiveFrame,
     canStartLearning,

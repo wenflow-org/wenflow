@@ -123,12 +123,12 @@ function rowTitle(r: RankRow): string {
 .tc-models {
   display: grid;
   align-content: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex: 1 1 auto;
   padding: 4px 14px 12px;
 }
-.tc-models__item { display: grid; gap: 4px; min-width: 0; }
-.tc-models__line1 { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tc-models__item { display: grid; gap: var(--wf-space-1); min-width: 0; }
+.tc-models__line1 { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .tc-models__rank {
   flex: 0 0 auto;
   font-style: normal;
@@ -146,7 +146,7 @@ function rowTitle(r: RankRow): string {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tc-models__cost { flex: 0 0 auto; display: flex; align-items: baseline; gap: 6px; }
+.tc-models__cost { flex: 0 0 auto; display: flex; align-items: baseline; gap: var(--wf-space-1); }
 .tc-models__usd {
   font-family: var(--mk-mono);
   font-variant-numeric: tabular-nums;
@@ -176,7 +176,7 @@ function rowTitle(r: RankRow): string {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 4px var(--wf-space-2);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-faint);
   font-variant-numeric: tabular-nums;
@@ -184,6 +184,10 @@ function rowTitle(r: RankRow): string {
 }
 .tc-models__split { color: var(--mk-faint); }
 .tc-models__price {
+  display: inline-block;
+  /* 桌面命中区：20px 单价补 2px 透明内衬到 24px，负外边距抵消，行高不变 */
+  padding-block: 2px;
+  margin-block: -2px;
   font-style: normal;
   color: var(--mk-faint);
   cursor: pointer;
@@ -195,6 +199,6 @@ function rowTitle(r: RankRow): string {
 .tc-models__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--mk-radius-xs); }
 
 @media (min-width: 2000px) {
-  .tc-models { gap: 12px; padding: 4px 16px 14px; }
+  .tc-models { gap: var(--wf-space-3); padding: 4px 16px 14px; }
 }
 </style>

@@ -461,6 +461,26 @@ describe('模型与接入 · UI 配置流程检查', () => {
     w.unmount()
   })
 
+  it('连接弹窗内「测试当前配置」用表单值探活，不保存、不写库', async () => {
+    liveFetchModelsMock.mockResolvedValue({ models: ['a', 'b'], types: {} })
+    const w = mountPage({ embedded: true, active: true })
+    await flushPromises()
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click')
+    await flushPromises()
+
+    const testBtn = w.find('.ac-conn-dlg').findAll('button').find((b) => b.text() === '测试当前配置')!
+    expect(testBtn).toBeTruthy()
+    await testBtn.trigger('click')
+    await flushPromises()
+
+    expect(liveFetchModelsMock).toHaveBeenCalledWith('https://newapi.wenflow.org/v1', '')
+    expect(toastSuccessMock).toHaveBeenCalledWith('连接成功，上游返回 2 个模型')
+    expect(liveSaveApiConfigMock).not.toHaveBeenCalled()
+    expect(updateReliabilityMock).not.toHaveBeenCalled()
+    expect(w.find('.ac-conn-dlg').exists()).toBe(true)
+    w.unmount()
+  })
+
   it('对话槽位卡内联下拉切换默认模型', async () => {
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()

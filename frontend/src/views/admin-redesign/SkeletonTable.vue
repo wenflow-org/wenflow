@@ -79,7 +79,7 @@ function barWidth(i: number, j: number) {
 .skl {
   display: grid;
   grid-template-columns: repeat(var(--skl-cols, 5), 1fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: center;
   padding: 13px 14px;
   border-bottom: 1px solid var(--mk-line, #e6ebf4);

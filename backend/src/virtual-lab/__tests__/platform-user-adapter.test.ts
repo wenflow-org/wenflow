@@ -276,6 +276,43 @@ describe('PlatformUserAdapter', () => {
     expect(JSON.stringify(result.observation)).not.toContain('isCompletion')
   })
 
+  it('收束提案下发为 visibleClosurePanel（虚拟学习者看面板再决定）', async () => {
+    const transport: PlatformHttpTransport = {
+      request: jest.fn().mockResolvedValue({
+        data: {
+          success: true,
+          data: {
+            aiResponse: '这一节可以结了。',
+            isCompletion: true,
+            shouldConfirmEnd: true,
+            revision: 7,
+            closureProposal: {
+              kind: 'lesson-complete',
+              title: '这一节可以结了',
+              lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
+              acceptLabel: '完成并结算',
+              declineLabel: '再练一会儿',
+              revision: 7
+            }
+          }
+        }
+      })
+    }
+    const adapter = new PlatformUserAdapter({
+      credentialProvider: async () => ({ kind: 'bearer', token: 'user-token' }),
+      transport
+    })
+
+    const result = await adapter.sendTeachingMessage('teach-1', 6, { type: 'chat', text: '学完了' })
+
+    expect(result.observation.visibleClosurePanel).toEqual({
+      visible: true,
+      title: '这一节可以结了',
+      lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
+      revision: 7
+    })
+  })
+
   it('Teaching 写响应缺少 revision 时拒绝猜测下一版本', async () => {
     const request = jest.fn()
       .mockResolvedValueOnce({

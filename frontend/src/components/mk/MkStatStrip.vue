@@ -54,7 +54,7 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
    旧版数值 13px 与标签几乎同大,主次颠倒且拥挤 */
 .mk-stat {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: center;
   min-width: 0;
   padding: 4px 16px;
@@ -91,7 +91,7 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
 }
 .mk-stat-strip--grid .mk-stat {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   align-content: start;
   padding: 12px 16px;
   border-left: 0;
@@ -123,7 +123,9 @@ withDefaults(defineProps<{ items: MkStatItem[]; layout?: 'inline' | 'grid'; aria
   .mk-stat__value,
   .mk-stat-strip--grid .mk-stat__value { font-size: 20px; }
 }
-@media (min-width: 2800px) {
+/* 4K 轴按 main.css 的 3400 档对齐（2800 档的 --mk-fs-emphasis 仍是 17.5px，
+   若在 2800 套用会让读数从 2000 档的 20px 反而缩小）。 */
+@media (min-width: 3400px) {
   .mk-stat__label { font-size: var(--mk-fs-micro); }
   .mk-stat__value,
   .mk-stat-strip--grid .mk-stat__value { font-size: var(--mk-fs-emphasis); }

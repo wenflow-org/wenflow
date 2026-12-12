@@ -1,3 +1,4 @@
+import type { TeachingClosureProposal } from './teaching-closure-proposal';
 import { boardPresenceBeforeTurn, prepareTurnBoardContext, applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
 import { commitTeachingTurn } from './teaching-turn-engine.commit';
 /**
@@ -46,6 +47,7 @@ import {
   type SupplementSlot,
   type SupplementSyncOutcome,
 } from './teaching-supplement.service';
+import { isPluginEnabledSync } from '../plugin-states.service';
 import { getRequestContext } from '../../gateway/api-gateway/context';
 import { CHECKPOINT_MAX_ATTEMPTS, normalizeForKeywordMatch } from './checkpoint-shared';
 import {
@@ -114,7 +116,6 @@ import { enqueueTurnObservation } from './teaching-observer.service';
 import { startTurnPrecheck } from './student-intent';
 import { resolveSchemaHypothesisState } from './teaching-schema-hypothesis';
 import {
-  isLearnerConfusionSignal,
   lessonPhaseSummary,
   normalizeLessonPhaseState,
   settleLessonPhase,
@@ -181,6 +182,11 @@ export async function processStudentMessage(
   knowledgePoint: string | null;
   knowledgePoints: KnowledgePointStatus[];
   isCompletion: boolean;
+  /**
+   * 结构化收束卡（2026-12-10）：模型给出完成信号且契约达标时下发。
+   * 前端据此渲染确认面板（完成并结算 / 再练一会儿），不再收到 isCompletion 就自动结算。
+   */
+  closureProposal?: TeachingClosureProposal | null;
   currentState: LearningStateMetrics;
   peerTriggered: boolean;
   peerMessage?: string;
@@ -354,7 +360,7 @@ export async function processStudentMessage(
 
   const boardCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending };
   await prepareTurnBoardContext(boardCtx);
-  const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck } = boardCtx;
+  const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck } = boardCtx;
   let { board, boardForTurn } = boardCtx;
   // 阶段协议下不再逐轮注入「本轮必须出一次独立检查点」——出题时机由阶段机定，这句指令会和
   // 「本轮 emitCheckpoint=false」正面打架；要补哪个 KC 改在检查阶段的指令里点名。
@@ -365,7 +371,7 @@ export async function processStudentMessage(
   }
 
   const previousLinkReadCount = Number(sessionArtifacts.linkReadCount || 0);
-  const linkPlan = planStudentLinkRead(message, sessionArtifacts, previousLinkReadCount);
+  const linkPlan = planStudentLinkRead(message, sessionArtifacts, previousLinkReadCount, isPluginEnabledSync('web'));
   if (linkPlan.action === 'read') {
     emitSupplementProgress('reading-link', linkPlan.url);
   }
@@ -393,7 +399,7 @@ export async function processStudentMessage(
   ]);
   const resumedEvent = isResumeContinue
     ? buildClassroomEvent('session-resumed', '学生刚刚恢复本课堂会话，无新输入', {
-        instruction: '自然地接续上一轮的教学推进：先一句话承接上次进度，再继续当前焦点知识点。不要询问"你想做什么/从哪继续"，不要重新自我介绍或重复开场。',
+        instruction: '自然地接续上一轮的教学推进：先一句话承接上次进度，再继续当前焦点知识点。不要询问"你想做什么/从哪继续"，不要重新自我介绍或重复开场。上一轮教师回复已经评价过学生最近一次作答（尤其是刚提交的小测/终检），本轮不要再复述、重评或换句话夸同一份答案；直接进入下一步教学动作。',
       })
     : null;
 
@@ -479,7 +485,9 @@ export async function processStudentMessage(
     // 契约缺证据时必须给一次落证据的机会：常规节奏闸门按「当前焦点已考过/已收口」关闭，
     // 真课里就出现「核心 KC 缺独立证据、老师只能在正文里口头提问、证据永不落账」的死结。
     // 阶段协议下出题时机只有阶段机一个权威：forceCheckpoint 旁路不参与（它正是「小测跑步机」的发动机）。
-    precheck,
+    precheck: promptPrecheck,
+    // 行为仲裁（不出题 / 材料可见性 / 掌握锁）用原始判定：模型给的确定值，shadow 也生效。
+    behaviorPrecheck: precheck,
     activeHypothetical: schemaHypothesis.active,
     forceCheckpoint: !phaseView
       && previousLessonReport?.met === false
@@ -568,8 +576,11 @@ export async function processStudentMessage(
         durationMs: studentLinkOutcome.durationMs,
       });
     }
-  } else if (linkPlan.action === 'skip' && (linkPlan.reason === 'closed-book' || linkPlan.reason === 'unsafe-url') && linkPlan.url) {
-    studentLinkStatus = { status: linkPlan.reason === 'closed-book' ? 'closed-mode' : 'unsafe', url: linkPlan.url };
+  } else if (linkPlan.action === 'skip' && (linkPlan.reason === 'closed-book' || linkPlan.reason === 'web-disabled' || linkPlan.reason === 'unsafe-url') && linkPlan.url) {
+    studentLinkStatus = {
+      status: linkPlan.reason === 'closed-book' ? 'closed-mode' : linkPlan.reason === 'web-disabled' ? 'web-disabled' : 'unsafe',
+      url: linkPlan.url,
+    };
   }
   if (studentLinkPayload) {
     (turnInput.scenario as Record<string, unknown>).studentLinkMaterial = studentLinkPayload;
@@ -620,7 +631,7 @@ export async function processStudentMessage(
   {
     const firstRequest = rawTeachingOutput?.control?.supplement;
     // supplementSyncPlan 对空请求恒为 false；先判非空只为把 firstRequest 收窄成可用请求
-    if (firstRequest && supplementSyncPlan(firstRequest, sessionArtifacts.supplement as SupplementSlot | undefined, sessionArtifacts)) {
+    if (firstRequest && supplementSyncPlan(firstRequest, sessionArtifacts.supplement as SupplementSlot | undefined, sessionArtifacts, isPluginEnabledSync('web'))) {
       const syncStartedAt = Date.now();
       const topic = String(firstRequest.topic);
       emitSupplementProgress('searching', topic);
@@ -738,7 +749,7 @@ export async function processStudentMessage(
     boardForTurn,
     taughtSoFar,
     turnRuntimeEnvelope,
-    precheck,
+    precheck: promptPrecheck,
   });
   let { teachingOutput, effectiveTeachingOutput } = evaluation;
   const {
@@ -776,7 +787,7 @@ export async function processStudentMessage(
       // 此前硬编码 'feynman'，使「understand→类比 / apply→反例 / analyze+→辩论」永不触发（§3.19 P0②）。
       // P1-14 修复③：同时读老师本轮回复——老师布置独立作业/等作答时降级为鼓励式，不给解题钥匙。
       strategy: pickPeerStrategy(teachingOutput.analysis.cognitiveLevel, {
-        tutorLatestReply: teachingOutput.reply,
+        awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
       }),
       studentMessage: message,
       // 老师本轮回复原文（2026-09-25 对齐调整）：让伴学看见老师刚说了什么——
@@ -933,7 +944,7 @@ export async function processStudentMessage(
   // 仍没摆出可判断的材料时，代码把第一组材料插到最后一个问句之前——先有句子，再有判断。
   // 指令层已让模型自己摆；这里只兜住「材料在上下文里、模型却没贴」的那一种。
   if (phaseView?.state.phase === 'orient'
-    && isLearnerConfusionSignal(message)
+    && precheck?.contentConfusion === true
     && context.taskMaterialPayload) {
     const grounded = ensureConfusionMaterialOnScreen(teachingOutput.reply, context.taskMaterialPayload);
     if (grounded !== teachingOutput.reply) {

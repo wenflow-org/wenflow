@@ -14,7 +14,13 @@
  */
 import { describe, expect, it } from 'vitest'
 import { buildStageFlow, type DefStepLike } from '../dataFlow'
-import { auxProductNote, AUX_PRODUCT_NOTE, AUX_PRODUCT_NOTE_FALLBACK } from '../orchestratorCopy'
+import {
+  auxConsumeNote,
+  auxProductNote,
+  AUX_CONSUME_NOTE,
+  AUX_PRODUCT_NOTE,
+  AUX_PRODUCT_NOTE_FALLBACK,
+} from '../orchestratorCopy'
 
 function detail(agents: string[], routings: Array<{ agentId: string; fieldId: string; handoff?: string[] }> = []) {
   return {
@@ -90,5 +96,27 @@ describe('aux skill 的展示口径', () => {
     for (const [agentId, note] of Object.entries({ ...AUX_PRODUCT_NOTE, __fallback: AUX_PRODUCT_NOTE_FALLBACK })) {
       expect(note.length, `${agentId} 的说明过长：${note}`).toBeLessThanOrEqual(40)
     }
+    for (const [agentId, note] of Object.entries(AUX_CONSUME_NOTE)) {
+      expect(note.length, `${agentId} 的输入说明过长：${note}`).toBeLessThanOrEqual(40)
+    }
+  })
+
+  /* 2026-12-10 走查：卡上只写「不登记为路由字段」= 自我否定，读者会以为输入也没了。
+     第二行补上 YAML 里真实声明的输入来源（aux 的 inputs[].ref，由编排层注入）。 */
+  it('输入来源：写明 YAML 声明的 ref，且不编造未收录的 aux', () => {
+    expect(auxConsumeNote('skill:teaching-opening')).toContain('scenario')
+    expect(auxConsumeNote('skill:teaching-exit-ticket')).toMatch(/taskMaterial|板面/)
+    // 未收录 → 空串（宁可少一行，也不编造输入来源）
+    expect(auxConsumeNote('skill:brand-new-aux')).toBe('')
+  })
+
+  it('aux 卡同时带产物去向与输入来源两行', () => {
+    const flow = steps([
+      { step: 1, agentId: 'skill:teaching-opening', resolved: { displayName: '课堂开场交互生成器 Skill', kind: 'skill' } },
+      { step: 2, agentId: 'skill:teaching-turn', resolved: { displayName: '教学回合 Skill', kind: 'skill' } },
+    ])
+    const card = flow.steps.find((s) => s.agentId === 'skill:teaching-opening')!
+    expect(card.auxNote).toBeTruthy()
+    expect(card.auxConsume).toBeTruthy()
   })
 })

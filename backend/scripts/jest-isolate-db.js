@@ -213,3 +213,9 @@ module.exports = {
 // 作为 setupFiles 被 require 时即生效；地址已被调用方指定时是空操作。
 applyDatabaseEnv();
 applyLogDirEnv();
+
+// 单测不触网（2026-12-11）：生成式白板默认开启，引擎链路上「顺带跑到」的用例会真的走
+// callPrompt → 网关（本地 .env 有真实渠道时表现为 10s 测试超时 / 60s+ 挂起；无网 CI 才
+// 恰好快速失败）。单测里默认关掉，白板自身由专用用例直接调函数 + mock 覆盖；
+// 需要验证引擎接线的用例可显式设置 BOARD_VISUAL_CANVAS=1。
+if (process.env.BOARD_VISUAL_CANVAS === undefined) process.env.BOARD_VISUAL_CANVAS = '0';

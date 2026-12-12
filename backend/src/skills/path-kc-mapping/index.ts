@@ -44,7 +44,7 @@ export const kcMapperDefinition: SkillDefinition = {
   description: '将认知概念和子任务分解为细粒度 KC，标注前置依赖',
   inputSchema: {
     type: 'object',
-    properties: { cognitiveCore: { type: 'object' }, milestones: { type: 'array' }, subtasks: { type: 'array' }, prerequisiteTree: { type: 'object' } },
+    properties: { cognitiveCore: { type: 'object' }, milestones: { type: 'array' }, subtasks: { type: 'array' }, prerequisiteTree: { type: 'object' }, existingKcs: { type: 'array' } },
   },
   outputSchema: { type: 'object', properties: { conceptKcs: { type: 'array' }, taskKcLinks: { type: 'array' }, kcGraph: { type: 'object' } } },
   capabilities: ['kc-mapping', 'knowledge-graph'],
@@ -64,7 +64,10 @@ export function validateKcMapperOutput(parsed: any) {
  * kcGraph **不再由模型输出**（2026-11-18）：统一从 conceptKcs 的 prerequisiteKCs 派生，
  * 避免同一个 JSON 里手抄两份边、方向写反或漏节点。
  */
-export function coerceKcMapperParsed(parsed: any): any {
+export function coerceKcMapperParsed(
+  parsed: any,
+  existingKcs?: Array<{ kcId?: unknown; name?: unknown; taxonomy?: unknown }> | null,
+): any {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
 
   const out: any = { ...parsed };
@@ -114,9 +117,22 @@ export function coerceKcMapperParsed(parsed: any): any {
   }
 
   // 2026-12-02 双向引用收口：
-  // 1) 过滤 taskKcLinks[].linkedKCs 里未在 conceptKcs 定义的悬空 kcId；
+  // 1) 过滤 taskKcLinks[].linkedKCs 里未在 conceptKcs（及前序阶段 existingKcs）定义的悬空 kcId；
   // 2) 当 taskKcLinks 存在有效链接时，按「linkedKCs + 上游 prerequisiteKCs 闭包」裁剪孤岛 KC，
   //    避免未关联任务的节点流入知识图谱造成“图谱与路径两张皮”。
+  const existingKcMap = new Map<string, { kcId: string; name: string; taxonomy: string }>();
+  for (const ek of Array.isArray(existingKcs) ? existingKcs : []) {
+    if (!ek || typeof ek !== 'object' || typeof ek.kcId !== 'string') continue;
+    const id = ek.kcId.trim();
+    if (!id) continue;
+    existingKcMap.set(id, {
+      kcId: id,
+      name: typeof ek.name === 'string' && ek.name.trim() ? ek.name.trim() : id,
+      taxonomy: typeof ek.taxonomy === 'string' && ek.taxonomy.trim() ? ek.taxonomy.trim() : 'conceptual',
+    });
+  }
+
+  const reusedExistingIds = new Set<string>();
   if (Array.isArray(out.conceptKcs) && Array.isArray(out.taskKcLinks)) {
     const definedKcs = new Map<string, string[]>();
     for (const item of out.conceptKcs) {
@@ -126,17 +142,23 @@ export function coerceKcMapperParsed(parsed: any): any {
         if (!id) continue;
         const prereqs = normalizePrereqIds(kc.prerequisiteKCs).ids;
         definedKcs.set(id, prereqs);
+        for (const pre of prereqs) {
+          if (existingKcMap.has(pre)) reusedExistingIds.add(pre);
+        }
       }
     }
 
     const activeSeeds = new Set<string>();
-    if (definedKcs.size > 0) {
+    if (definedKcs.size > 0 || existingKcMap.size > 0) {
       out.taskKcLinks = out.taskKcLinks.map((link: any) => {
         if (!link || typeof link !== 'object' || !Array.isArray(link.linkedKCs)) return link;
         const validIds = link.linkedKCs
-          .filter((id: unknown): id is string => typeof id === 'string' && definedKcs.has(id.trim()))
+          .filter((id: unknown): id is string => typeof id === 'string' && (definedKcs.has(id.trim()) || existingKcMap.has(id.trim())))
           .map((id: string) => id.trim());
-        for (const id of validIds) activeSeeds.add(id);
+        for (const id of validIds) {
+          activeSeeds.add(id);
+          if (existingKcMap.has(id)) reusedExistingIds.add(id);
+        }
         return { ...link, linkedKCs: validIds };
       });
     }
@@ -162,7 +184,16 @@ export function coerceKcMapperParsed(parsed: any): any {
     }
   }
 
-  const derived = deriveKcGraph(out.conceptKcs, parsed?.kcGraph);
+  const reusedNodes = [...reusedExistingIds]
+    .map((id) => existingKcMap.get(id))
+    .filter((n): n is { kcId: string; name: string; taxonomy: string } => Boolean(n));
+  const mergedLegacyGraph = reusedNodes.length > 0
+    ? {
+        nodes: [...(Array.isArray(parsed?.kcGraph?.nodes) ? parsed.kcGraph.nodes : []), ...reusedNodes],
+        edges: Array.isArray(parsed?.kcGraph?.edges) ? parsed.kcGraph.edges : [],
+      }
+    : parsed?.kcGraph;
+  const derived = deriveKcGraph(out.conceptKcs, mergedLegacyGraph);
   out.kcGraph = { nodes: derived.nodes, edges: derived.edges };
   return out;
 }
@@ -344,11 +375,14 @@ export async function kcMapper(input: any): Promise<SkillExecutionResult<any>> {
         milestones: payload.milestones || [],
         subtasks: payload.subtasks || [],
         prerequisiteTree: payload.prerequisiteTree || null,
+        ...(Array.isArray(payload.existingKcs) && payload.existingKcs.length > 0
+          ? { existingKcs: payload.existingKcs }
+          : {}),
       }),
       normalizeOutput: (parsed) => {
         // 落库前同样走契约归一：否则校验通过、落库的却仍是别名字段（kcIds / type 形态），
         // 下游按 linkedKCs / relation 读取会静默读空（2026-09-22 实测）。
-        const normalized = coerceKcMapperParsed(parsed);
+        const normalized = coerceKcMapperParsed(parsed, input?.existingKcs);
         const conceptKcs = Array.isArray(normalized?.conceptKcs) ? normalized.conceptKcs : [];
         const taskKcLinks = Array.isArray(normalized?.taskKcLinks) ? normalized.taskKcLinks : [];
         // KC 粒度审计（警告级）：每概念原则 1-3、法条/多流派并列允许到 4，每任务 ≥1 关联 KC。此前作为 audit 字段随产物落库、
@@ -365,7 +399,7 @@ export async function kcMapper(input: any): Promise<SkillExecutionResult<any>> {
       },
       validateParsedOutput: (parsed) => validateKcMapperOutput(parsed),
       // 契约校验前的等价变体归一（见 coerceKcMapperParsed 头注：kcIds 别名 / kcGraph 补全）
-      coerceParsedForContract: (parsed) => coerceKcMapperParsed(parsed),
+      coerceParsedForContract: (parsed) => coerceKcMapperParsed(parsed, input?.existingKcs),
       mapEnvelope: (output, _input, runtimeContract) => adaptToRuntimeEnvelope({
         contract: runtimeContract,
         artifact: output,

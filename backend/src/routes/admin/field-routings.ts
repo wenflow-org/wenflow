@@ -122,6 +122,9 @@ function serializeField(row: any) {
     structureLocked: row.structureLocked,
     bindings: parseJson(row.bindings),
     metadata: parseJson(row.metadata),
+    /* 数据族（2026-12-10）：编排文件 fields[].family → field_definitions.metadata.family。
+       画布按它聚合；缺省时前端退回 fieldId 首段（扁平键各成一族）。 */
+    family: (parseJson(row.metadata) as { family?: string } | null)?.family || null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -193,19 +196,6 @@ router.get('/stages', async (_req: Request, res: Response) => {
       renderValues: RENDER_VALUES,
     },
   });
-});
-
-// ============================================================
-// GET /api/admin/field-routings/lineage
-// 返回全量字段血缘（prompts/field-lineage.yaml ∪ 全仓 core inputs 声明推导）
-// ============================================================
-router.get('/lineage', (_req: Request, res: Response) => {
-  try {
-    return res.json({ success: true, data: { entries: getAllFieldLineage() } });
-  } catch (error) {
-    logger.error('获取字段血缘注册表失败', { error });
-    return res.status(500).json({ success: false, error: { message: '获取字段血缘失败' } });
-  }
 });
 
 // ============================================================

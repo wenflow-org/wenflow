@@ -83,7 +83,8 @@ describe('结构消肿：重复的「本节进展」撤除，知识点掌握上�
   it('主题总结并入概览卡，知识点掌握紧随其后（不再有独立主题卡）', () => {
     const live = strip(card);
     const summary = live.indexOf('class="completion-summary"');
-    const summaryTopic = live.indexOf('class="summary-topic"');
+    /* 2026-12-11 起 summary-topic 与 summary-richtext 共用 class，按前缀匹配，别再钉死单个类名 */
+    const summaryTopic = live.search(/class="[^"]*summary-topic/);
     const knowledge = live.indexOf('id="sec-knowledge"');
     const perf = live.indexOf('id="sec-perf"');
     expect(live, '独立主题卡又回来了').not.toContain('id="sec-topic"');
@@ -173,10 +174,11 @@ describe('字号穿帮：下一步建议与关键收获同级', () => {
 });
 
 describe('按钮层级：吸底条有主操作，PC 卡尾不重复离开', () => {
-  it('吸底条两键 40 高 / 8px 圆角 / 10px 间距', () => {
+  it('吸底条两键 44 高 / 8px 圆角 / 10px 间距', () => {
     const btn = ruleOf(page, '.evaluation-ctabar__btn');
-    expect(has(btn, /min-height:\s*40px/)).toBe(true);
-    expect(has(btn, /border-radius:\s*8px/)).toBe(true);
+    expect(has(btn, /min-height:\s*44px/)).toBe(true);
+    // 控件档圆角：字面量 8px 已收敛到 --mk-radius-md（同为 8px），断言锁档位语义
+    expect(has(btn, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
     expect(ruleWith(page, '.evaluation-ctabar', 'position: fixed'), '吸底条间距没收到 10px').toMatch(/gap:\s*10px/);
   });
 
@@ -193,17 +195,17 @@ describe('按钮层级：吸底条有主操作，PC 卡尾不重复离开', () =
   });
 });
 
-describe('「你的感受」压缩：PC 三列一行，移动端 38px 方角提交键', () => {
+describe('「你的感受」压缩：PC 三列一行，移动端 44px 方角提交键', () => {
   it('PC ≥901 三列并排', () => {
     const css = strip(feedback);
     const desktop = css.slice(css.indexOf('@media (min-width: 901px)'));
     expect(desktop.slice(0, desktop.indexOf('\n}\n')), '桌面没有把评分/难度/提交并到一行').toMatch(/\.session-feedback__main\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, auto\) minmax\(0, auto\)/);
   });
 
-  it('移动端提交键 38px / 8px（不再是全圆大胶囊）', () => {
+  it('移动端提交键 44px / 8px（不再是全圆大胶囊）', () => {
     const css = strip(feedback);
     const mobile = css.slice(css.indexOf('@media (max-width: 640px)'));
-    expect(mobile).toMatch(/\.session-feedback__actions \.feedback-btn\s*\{[\s\S]*?height:\s*38px;[\s\S]*?border-radius:\s*8px;/);
+    expect(mobile).toMatch(/\.session-feedback__actions \.feedback-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border-radius:\s*(?:8px|var\(--mk-radius-md\));/);
   });
 });
 

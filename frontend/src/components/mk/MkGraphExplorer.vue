@@ -752,11 +752,11 @@ function onPractice() {
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: 13px;
+  gap: var(--wf-space-1);
+  font-size: var(--mk-admin-fs-body);
   line-height: 1.6;
 }
-.mk-ge__pathonly-label { flex: 0 0 auto; color: var(--faint); font-size: 12px; }
+.mk-ge__pathonly-label { flex: 0 0 auto; color: var(--faint); font-size: var(--mk-admin-fs-aux); }
 .mk-ge__pathonly strong {
   min-width: 0;
   overflow: hidden;
@@ -880,7 +880,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-2);
 }
 /* 图例「?」：默认收起，点开才显示连线/形状说明；弹层向左侧展开，
    底边与按钮对齐，完整落在画布底部留白里，不覆盖节点。 */
@@ -898,7 +898,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   border-radius: var(--mk-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
-  font-size: 13px;
+  font-size: var(--mk-admin-fs-body);
   font-weight: 700;
   cursor: pointer;
   box-shadow: none;
@@ -915,7 +915,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   max-width: calc(100vw - 32px);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -941,7 +941,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   vertical-align: -1px;
 }
 .mk-ge__shape--round { border-radius: 50%; }
-.mk-ge__shape--square { border-radius: 2px; }
+.mk-ge__shape--square { border-radius: var(--mk-radius-xs); }
 .mk-ge__legend-item {
   display: inline-flex;
   align-items: center;
@@ -951,7 +951,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 /* 缩放控件（+ / - / ⟲）：画布右下角工具条内（2026-11-29） */
 .mk-ge__zoombar {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
 }
 .mk-ge__zoom-btn {
   width: 32px; height: 32px;
@@ -988,7 +988,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-bottom: var(--mk-space-2);
 }
 .mk-ge__side-title {
@@ -1009,7 +1009,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
-  font-size: 13px; line-height: 1;
+  font-size: var(--mk-admin-fs-body); line-height: 1;
 }
 .mk-ge__side-toggle:hover { color: var(--mk-ink); border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-ge__side {
@@ -1065,7 +1065,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
 .mk-ge__suggest {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   /* 建议条让位给右侧统计：不再整块折行，人多时在条内横向滚动 */
   flex: 0 1 auto;
@@ -1113,7 +1113,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
    触控地板。芯片是带底/边的胶囊，补纵向内边距把盒子抬到 38；图例钮是方形图标钮，
    直接放到 36×36（同一行控件本就按 36 排）。 */
 @media (hover: none), (pointer: coarse), (max-width: 1024px) {
-  .mk-ge__suggest-chip { padding-block: var(--mk-space-2); }
+  .mk-ge__suggest-chip { padding-block: var(--mk-space-2); min-height: 44px; }
   .mk-ge__legend-btn { width: 36px; height: 36px; }
 }
 .mk-ge__summary-hint {
@@ -1284,7 +1284,7 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
      概念名多为 6~9 字，两列并排高度直接减半；触控盒不变（item 仍 padding 10/7） */
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 6px;
+  column-gap: var(--wf-space-2);
 }
 .mk-ge__rel-item {
   display: block;
@@ -1315,8 +1315,37 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--blue); }
      390 档第二个 chip 右缘到 446px、被卡片 overflow:hidden 裁掉，统计的「待学习 2」
      也整段消失。窄屏改为纵向堆叠 + chip 换行，统计单独一行，全部内容都留在视口内。 */
   .mk-ge__summary { flex-direction: column; align-items: stretch; }
-  .mk-ge__suggest { flex-wrap: wrap; overflow-x: visible; width: 100%; }
-  .mk-ge__suggest-chip { max-width: 100%; white-space: normal; }
+  .mk-ge__suggest { flex-wrap: wrap; overflow-x: visible; width: 100%; row-gap: 8px; column-gap: 8px; }
+  /* 2026-12-11 C 端移动走查：原先「建议先看」与第一颗 chip 同行，后两颗换行后回到容器左缘，
+     三颗 chip 的左边界一条是 76、一条是 20，读作错位。窄屏让标签独占一行，
+     三颗建议从同一条左边界往下排。 */
+  .mk-ge__summary-label { flex: 0 0 100%; margin-bottom: 1px; }
+  /* 三颗建议在窄屏统一吃满一行：长短不一的胶囊右缘参差，像三块没排齐的砖；
+     同宽后读作「一组可选方向」，左边界和行宽都稳定。全宽后再退回方角 +
+     行尾小箭头，避免 44px 高的大胶囊读成三个空输入框。 */
+  .mk-ge__suggest-chip {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--mk-radius-md);
+    white-space: normal;
+    -webkit-line-clamp: unset;
+  }
+  .mk-ge__suggest-chip::after {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border-top: 1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    opacity: .38;
+  }
   .mk-ge__summary .mk-ge__stats { margin-left: 0; }
   /* 窄屏画布底部留 32px，避免详情卡/下一张卡贴死画布底边。 */
   .mk-ge__canvas { padding-bottom: calc(var(--mk-space-2) + 24px); }

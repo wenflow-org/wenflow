@@ -262,8 +262,8 @@ async function run() {
 </script>
 
 <style scoped>
-.spt { display: grid; gap: 12px; padding: 14px 16px; }
-.spt__form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.spt { display: grid; gap: var(--wf-space-3); padding: 14px 16px; }
+.spt__form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--wf-space-3); }
 .spt__form .mk-field { margin: 0; flex: 1 1 200px; min-width: 170px; max-width: 300px; }
 .spt__form .spt__field--num { flex: 0 0 110px; min-width: 0; }
 .spt__run { margin-left: auto; }
@@ -295,12 +295,12 @@ async function run() {
 .spt__check { font-size: var(--mk-fs-micro); padding: 1px 8px; border-radius: var(--mk-radius-pill); font-weight: 600; }
 .spt__check--ok { background: var(--mk-green-bg); color: var(--mk-green); }
 .spt__check--bad { background: var(--mk-red-bg); color: var(--mk-red); }
-.spt__transcript { display: grid; gap: 8px; border-top: 1px dashed var(--mk-line); padding-top: 10px; }
-.spt__row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; }
+.spt__transcript { display: grid; gap: var(--wf-space-2); border-top: 1px dashed var(--mk-line); padding-top: 10px; }
+.spt__row { display: grid; grid-template-columns: 92px 1fr; gap: var(--wf-space-2); align-items: start; }
 .spt__role { font-size: var(--mk-fs-micro); font-weight: 700; padding-top: 3px; }
 .spt__role--agent { color: var(--mk-purple); }
 .spt__role--learner { color: var(--mk-green); }
-.spt__bubble { display: grid; gap: 4px; }
+.spt__bubble { display: grid; gap: var(--wf-space-1); }
 .spt__content { font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .spt__state { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .spt__out {

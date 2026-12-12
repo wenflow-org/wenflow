@@ -50,13 +50,29 @@
 用后端 `validateCard` 逐张校验：**100 张全部可导入，0 错误**。两类告警是预期的，不影响导入：
 
 1. **「合成来源将标记 isSynthetic」**：所有卡都是设计情景，`source.kind=synthetic` 是诚实标注。
-2. **「预算不自洽」（12 张）**：这些卡把 `expectedHours` 当作**内容体量锚**，而 `horizonDays × dailyMinutes` 是**日历容量**；两者按新时间模型本就相互独立（例如 6 小时的内容，分散在 105 天、每天 45 分钟的空闲里）。导入页的这条校验是 2026-10 初的旧口径，看到即可忽略。
+2. **时间字段**：`expectedHours`（内容体量参考）与 `horizonDays × dailyMinutes`（日历窗口容量）**按设计就不相等**，校验不再按「不平衡」报警；只报真正排不进的组合——`expectedHours` 超过窗口容量（内容多到窗口装不下）。当前 100 张无此告警。
 
 ## 字段约定
 
 - `cardKey`：稳定 ID（`golden-*` / `frontier-F*`），也是重复导入的幂等键。
 - `story.visibleOpening`：Goal 对话开场原话；`story.followUps`：后续三轮自动应答（不足 3 条的已按预算补一条时间安排追问）。
-- `story.goalSeed.budget`：场景卡预算 `{ horizonDays, dailyMinutes, expectedHours }`，虚拟学习者链路会把它注入 Goal 开场并锚定 `objectiveScopeHours`。
+- `story.goalSeed.expectPlan`：**是否期待学习计划**（布尔，默认 true）。分诊负样本（情绪危机、
+  不可判定、一次性操作）写 `false`：它们本来就不该排课，开场也不再注入时间自述——危机里的人
+  不会顺带报「每天能挤 20 分钟、内容量 1.5 小时」。当前 8 张（E08/E09/E10、F96–F100）已声明，
+  与 `eval.expect=triage` 一一对应（校验会提醒漏声明的卡）。
+  ⚠️ 已导入的卡库不会自动获得新字段：覆盖重导，或按 `personaSeed.scenarioCard.cardKey`
+  回填这 8 张的 `expectPlan=false`。分诊卡也**不再声明 `budget`**，时间追问改写成
+  「不用安排学习时间」——「今天下班前交表」的人不会有 8 天×45 分钟的学时预算。
+- `story.goalSeed.budget`：场景卡的时间信息，分两层（2026-12-10 时间模型）：
+  - **参考量**（学习者自报，估不准，Goal 开场按「估摸」的语气说，只用于排期刻度）：
+    `expectedHours` 内容体量（小时）、`dailyMinutes` 日常可投入（分钟）、`horizonDays` 日历窗口（天）；
+  - **硬约束**（可选，确定且拖不得）：`deadline: { kind: 'exam' | 'deadline' | 'usage' | 'none', text, date, daysLeft }`。
+    `kind='exam'` 考试、`'deadline'` 交稿/截止、`'usage'` 什么时候必须用上；`date` 用 `YYYY-MM-DD`，
+    `daysLeft` 是相对本次模拟开始的天数（不写则按 `horizonDays` 排——卡是模板，绝对日期/天数都会过期，
+    只有 kind+text 永不过期）。**声明后排期窗口以 `daysLeft` 为准**（窗口可以宽，死线不能挪）；
+    不声明（或 `kind:'none'`）表示没有死线，时间安排交给学习者的实际行动。
+  例：`{"dailyMinutes":45,"horizonDays":105,"expectedHours":6,"deadline":{"kind":"exam","text":"期末全校统考"}}`
+
 - `eval`：评测标注（`group` / `expect` / `focus` / `webSource` / `label`），**不在 `story` 里**，不会进入模拟学习者上下文；跑批脚本读这一层。`expect=path` 表示应产出学习路径，`triage` 表示应走分诊负向出口、不生成路径。
 - `story.title` / `persona.background`：运行时可见；F86–F100 已去掉「纠偏 / 反模式 / 不可判定 / 非学习诉求」这类评测结论，避免扮演者提前知道正解。
 - `materials[].content`：随卡资料正文，导入时写入卡归属目录（`card-<profileId>`）；派生实例时搬入实例资料库。

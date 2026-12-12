@@ -102,6 +102,7 @@
             @click="uploadRef?.openPicker()"
           >
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V6a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v10.5a2.5 2.5 0 0 0 5 0V6a4 4 0 0 0-8 0v11.5a5.5 5.5 0 0 0 11 0V6z"/></svg>
+            <span class="composer__attach-label">资料</span>
             <span v-if="materialCount" class="composer__attach-count">{{ materialCount }}</span>
           </button>
           <textarea
@@ -156,6 +157,7 @@
         </button>
         <button type="button" class="cards-nav__btn" title="换一批" aria-label="换一批" :disabled="live.sending" @click="shuffleScenes">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span class="cards-nav__label">换一批</span>
         </button>
       </div>
 
@@ -579,6 +581,7 @@
            结构、字段映射与后台右栏同源，避免两端各维护一套。 -->
       <GoalProposalPanel
         v-if="reviewVisible && reviewProposal"
+        class="proposal--confirm"
         :proposal="reviewProposal"
         :readonly-review="readOnlyReview"
         :confirming="confirming"
@@ -700,8 +703,9 @@ import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
+// 专题入口条（?topic=<slug>）：只取公开安全子集，不拉后台详情。
+// 登录判据已随上游改走 userStore.hasSession（2026-12-12 登录态跨标签页同步）。
 import { getPublicTopicPack } from '@/api/topicPacks';
-import { hasUserSession } from '@/utils/api';
 import { useUserStore } from '@/stores/user';
 import { currentUserId, dropLegacyRecentGoalsStorage, getGoalConversationCid, clearGoalGenTracking, getGoalGenTracking, setGoalGenTracking } from '@/utils/sessionCleanup';
 import { cachedMessageHtml, plainMessageHtml } from '@/utils/messageMarkdown';
@@ -716,7 +720,10 @@ const route = useRoute();
 const router = useRouter();
 const live = useGoalLive();
 const userStore = useUserStore();
-const loggedIn = hasUserSession();
+/* 2026-12-10「有登录没登录」走查：此前是一枚 setup 时求值的 const（读 localStorage 标记）。
+   另一个标签页完成登录后，本页不会重新求值：正文继续让你登录，顶栏却已按 cookie
+   显示通知。改读 store 的响应式 hasSession，由 App.vue 的 storage 监听跨标签页同步。 */
+const loggedIn = computed(() => userStore.hasSession);
 const recentGoalsUserId = computed(() => userStore.user?.id || currentUserId());
 let recentGoalsLoadGeneration = 0;
 
@@ -1515,7 +1522,7 @@ const showProposal = computed(
  *  2026-11-18 用户复选：确认条保持在输入框上方（贴底坞内），不随消息流滚动。
  *  它出现/消失会改变滚动视口高度；用户本就在贴底时重新贴底，避免最后一行被挤出视野。 */
 const proposalInviteVisible = computed(
-  () => loggedIn && live.started && !live.sending
+  () => loggedIn.value && live.started && !live.sending
     && live.stage === 'proposing'
     && !!live.proposal && !showProposal.value
 );
@@ -1882,7 +1889,7 @@ function shuffleScenes() {
 .login-gate {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   padding: 48px 32px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
@@ -2001,7 +2008,7 @@ function shuffleScenes() {
 .entry__hero {
   max-width: 640px; width: 100%; margin: 0 auto 10px;
   display: flex; flex-direction: column; align-items: center;
-  gap: 16px; text-align: center;
+  gap: var(--wf-space-4); text-align: center;
 }
 .entry__hero-text { display: grid; gap: 10px; justify-items: center; }
 /* 主标题抬到 24px（2026-11-07 用户走查要求 26~28px）：24 是全站桌面比例档的上限
@@ -2065,7 +2072,7 @@ function shuffleScenes() {
 .topic-entry__code button:disabled { opacity: 0.5; cursor: default; }
 
 .errorbar {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 10px 14px;
   border-radius: var(--mk-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
@@ -2091,7 +2098,7 @@ function shuffleScenes() {
    胶囊 32px 高、透明底、只有一圈细描边，体量差约 3:1。标签与「换一批」同在行内居中。 */
 .entry__cards {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   max-width: 640px; width: 100%; margin: 2px auto 0;
 }
 .entry__cards-title { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint); }
@@ -2108,6 +2115,8 @@ function shuffleScenes() {
 }
 .cards-nav__btn:active:not(:disabled) { transform: scale(0.98); }
 .cards-nav__btn:disabled { opacity: .4; cursor: default; }
+/* 桌面只留图标；手机档补文字（下方 ≤1100 覆盖），与「资料」同一口径 */
+.cards-nav__label { display: none; white-space: nowrap; }
 .scene-card {
   display: inline-flex; align-items: center; gap: 6px;
   /* 36 而不是 32：check-mobile-spec 的 lt36 预算恒为 0（「任何可点元素都不许低于 36px」），
@@ -2116,7 +2125,7 @@ function shuffleScenes() {
   height: 36px; padding: 0 12px;
   background: transparent;
   border: 1px solid var(--line);
-  border-radius: 999px; /* 胶囊档 */
+  border-radius: var(--mk-radius-pill); /* 胶囊档 */
   /* 2026-12-05 走查：芯片文字与图标统一用 --muted，不再逐条继承场景色（c.ink）。
      此前同一行里抽到 amber 的那颗是暖黄、另两颗是冷色，看着像「一颗被选中了」；
      场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
@@ -2156,7 +2165,7 @@ function shuffleScenes() {
   border: 1px solid var(--line);
   /* 16 → 12（2026-11-05 去肥胖化）：现代 AI 工具（Claude/Cursor）的输入框是 12px
      圆角矩形而非全圆胶囊；与上方方案卡同档圆角，底部两块不再「圆角打架」 */
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   /* 四边等距：原为 8px 8px 8px 16px（左 16 是给回形针单独留的），桌面档实测左右不对称
      ——回形针一侧比发送键一侧多缩进 8px，整条控件视觉重心偏左（2026-10-08 用户侧视觉检查）。
      移动档早就是四边 6px，这里对齐同一取法。 */
@@ -2182,17 +2191,20 @@ function shuffleScenes() {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px;
-  border: 0; border-radius: 8px; /* 圆角阶梯：控件 */
+  border: 0; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   background: transparent;
   color: var(--faint);
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
 .composer__attach:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+/* 纯图标入口在窄屏补一枚文字签（2026-12-11 C 端移动走查）：回形针单独一个图标
+   既不像上传、也没有可读标签；入口态空间足够，直接写「资料」。会话态底条仍只留图标。 */
+.composer__attach-label { display: none; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; }
 .composer__attach-count {
   position: absolute; top: -1px; right: -3px;
   min-width: 14px; height: 14px; padding: 0 3px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--blue); color: var(--text-on-primary);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 14px;
   pointer-events: none;
@@ -2266,7 +2278,7 @@ function shuffleScenes() {
   /* 居中（2026-11-07 用户走查 图2：与「Enter 发送 · Shift+Enter 换行」合并为同一行居中浅灰小字）；
      与会话态 .chat__under-hint 的居中口径一致，两个态之间切换不再一左一右。 */
   display: flex; align-items: center; justify-content: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   flex-wrap: wrap;
 }
@@ -2293,7 +2305,7 @@ function shuffleScenes() {
       两个测试）会先命中我这里，把它们测的基础规则挤掉。 */
 .entry .composer--entry .composer__box {
   flex-wrap: wrap; justify-content: space-between; align-content: space-between;
-  min-height: 110px; padding: 14px 16px; border-radius: 16px;
+  min-height: 110px; padding: 14px 16px; border-radius: var(--mk-radius-xl);
 }
 .entry .composer--entry .composer__textarea { order: 0; flex: 1 0 100%; align-self: stretch; min-height: 52px; padding: 0; }
 .entry .composer--entry .composer__attach { order: 1; }
@@ -2315,7 +2327,7 @@ function shuffleScenes() {
   display: grid;
   grid-template-columns: 292px minmax(0, 1fr);  /* 左栏 292：280–300 档内，值可两行折行 */
   grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: stretch;
   align-items: stretch;
   box-sizing: border-box;
@@ -2332,12 +2344,12 @@ function shuffleScenes() {
   border-radius: var(--mk-radius-modal);
   box-shadow: var(--shadow-sm);
   padding: 14px 16px;
-  display: flex; flex-direction: column; gap: 12px;
+  display: flex; flex-direction: column; gap: var(--wf-space-3);
   min-height: 0;
   overflow: auto;
 }
 .panel__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   border: 0; background: transparent; padding: 0; margin: 0;
   font: inherit; color: inherit; text-align: left;
   cursor: default;
@@ -2350,12 +2362,12 @@ function shuffleScenes() {
 .panel__body { display: flex; flex-direction: column; min-height: 0; }
 /* 面板内容滚动层（2026-11-05）：面板壳（描边/圆角/投影）与内容滚动分离——
    底缘渐隐 mask 只作用于内容层，不会把壳一起淡掉。桌面不滚动，mask 不生效 */
-.panel__scroll { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.panel__scroll { display: flex; flex-direction: column; gap: var(--wf-space-3); min-height: 0; }
 .panel__bar {
   display: flex;
   /* 面板内容溢出时 flex 子项默认会被压扁：进度条必须锁死 6px，否则整条高度塌成 0 */
   flex: 0 0 6px;
-  height: 6px; border-radius: 999px;
+  height: 6px; border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 55%, transparent);
   overflow: hidden;
 }
@@ -2368,7 +2380,7 @@ function shuffleScenes() {
 /* 目标信息字段：独立圆角浅灰块（2026-11-06 走查「斑马纹」改造）——
    已收集项各成 8px 圆角小卡（墨 4% 浅底），块间距 8px，不再直角色块上下连排；
    待补充项收拢到底部 todo__tags 两列小标签。发丝线平铺行判例（2026-11-05）随之退役 */
-.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
 .field {
   position: relative;
   display: grid; grid-template-columns: 16px 1fr; gap: 9px;
@@ -2419,7 +2431,7 @@ function shuffleScenes() {
 }
 /* 待补充组：标题 + 两列紧凑小标签（○ 维度名），不再每项占两行高 */
 .todo__head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); margin-bottom: 8px; }
-.todo__tags { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.todo__tags { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
 .todo__tag {
   display: flex; align-items: center; gap: 6px;
   padding: 8px 10px;
@@ -2493,7 +2505,7 @@ function shuffleScenes() {
 /* 原型 .wf-chathead：直接坐在画布上，无分隔线、无底色（分区靠留白）。
    内边距 10/16 保留：移动端 .panel 的零占位锚点带高 47px，正是按这条头部带对齐的 */
 .chat__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3);
   /* 上下 10→6（2026-11-05 屏效比）：步条带 60→52；移动端「目标信息」药丸锚点带
      （.panel 的 padding）与本值保持同一条上下 padding，两条带中线才重合（pill-align 门禁） */
   padding: 6px 16px;
@@ -2597,7 +2609,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 36px; padding: 0 13px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--muted);
@@ -2639,7 +2651,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   /* 原型 .wf-msg--me p：右上 4px 圆角 + 实色蓝底（蓝渐变与 24% 蓝色投影已退役） */
   background: var(--blue);
   color: var(--text-on-primary);
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   white-space: pre-wrap;
 }
 /* 用户消息编辑按钮（hover 显示；触屏常显） */
@@ -2697,7 +2709,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   border-color: var(--blue);
   box-shadow: var(--mk-focus-ring);
 }
-.msg__edit-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.msg__edit-actions { display: flex; gap: var(--wf-space-2); justify-content: flex-end; }
 .msg__edit-save, .msg__edit-cancel {
   display: inline-flex; align-items: center;
   min-height: 30px; padding: 0 12px;
@@ -2727,7 +2739,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      2026-11-18：行高回到 1.68（用户走查 1.6–1.75 档），长回复不再压成字墙 */
   padding: 12px 14px;
   font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.68;
-  border-radius: 16px; /* 圆角阶梯：卡片/弹层 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 */
   background: var(--surface); color: var(--ink);
 }
 /* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px + shadow-sm，
@@ -2774,12 +2786,12 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    不套 .msg__bubble——那张白底卡正是「首轮横跨整栏的空黑框」的来源。 */
 .msg--typing { width: auto; }
 .msg__typing {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-2);
   padding: 6px 2px;
   color: var(--faint);
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5;
 }
-.msg__typing-dots { display: inline-flex; gap: 4px; align-items: center; }
+.msg__typing-dots { display: inline-flex; gap: var(--wf-space-1); align-items: center; }
 .msg__typing-dots i {
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--faint);
@@ -2799,7 +2811,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* ---------- 快捷补充（skill 每轮返回）：原型 .wf-replies / .wf-reply ----------
    胶囊按钮组：1px 蓝 28% 描边 + 蓝 5% 底 + blue-deep 文字；选中加 ✓（前置蓝点已撤） */
 .replies {
-  display: flex; flex-wrap: wrap; gap: 8px;
+  display: flex; flex-wrap: wrap; gap: var(--wf-space-2);
   /* 快选行仍是整行容器；只有消息气泡改为内容宽（见 .chat__scroll 的 align-items） */
   align-self: stretch;
 }
@@ -2855,15 +2867,23 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    左提示（回复可继续调整）+ 右按钮（打开方案卡审阅）。宽度同对话列，贴输入区上方。 */
 .proposal-invite {
   flex: 0 0 auto;
-  margin: 0 16px;
+  /* 与输入框同宽：父级 .chat__dock 在 1440 档比 760 输入列宽，
+     原先只留左右 16px 会让这条待确认条比输入框宽出约 100px（2026-12-11 用户指认）。
+     现在按输入框同一组上限居中，≤760 时仍吃满对话列。 */
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
   padding: 6px 10px 6px 12px;
   display: flex;
   align-items: center;
   gap: 10px;
   border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
 }
+@media (min-width: 1800px) { .proposal-invite { max-width: 900px; } }
+@media (min-width: 2200px) { .proposal-invite { max-width: 960px; } }
+@media (min-width: 2800px) { .proposal-invite { max-width: 1040px; } }
 @media (prefers-reduced-motion: no-preference) {
   .proposal-invite { animation: invite-in var(--mk-dur) var(--mk-ease-out) both; }
 }
@@ -2880,7 +2900,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: grid; place-items: center;
   width: 32px; height: 32px;
   /* 同心圆角：外卡 12 内芯 8（2026-11-05 去肥胖化） */
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--blue) 14%, transparent);
   color: var(--blue-deep);
 }
@@ -2900,7 +2920,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .proposal-invite__btn {
   flex: 0 0 auto;
   min-height: 36px; height: 36px; padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(12px * var(--mk-fs-scale));
 }
 
@@ -2950,14 +2970,14 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */
 .proposal__head {
   flex: none;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
   padding: 24px 28px 0;
 }
 .proposal__head-text { display: grid; gap: 6px; min-width: 0; }
 /* 关闭 ×（原型 .wf-dialog__x）：36px 而非原型 32px —— 本仓触屏门禁「任何可点元素 ≥36px」 */
 .proposal__x {
   flex: none; width: 36px; height: 36px;
-  border: 0; border-radius: 8px; /* 圆角阶梯：控件 */
+  border: 0; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   background: color-mix(in srgb, var(--ink) 8%, var(--surface));
   color: var(--muted);
   font: inherit; font-size: calc(17px * var(--mk-fs-scale)); line-height: 1;
@@ -2972,7 +2992,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   flex: 1 1 auto; min-height: 0;
   overflow-y: auto;
   padding: 18px 28px 4px;
-  display: grid; gap: 16px; align-content: start;
+  display: grid; gap: var(--wf-space-4); align-content: start;
 }
 .proposal__foot {
   flex: none;
@@ -3003,14 +3023,14 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   display: grid;
   justify-items: center;
   text-align: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   width: min(620px, 100%);
   max-height: 100%;
   padding: 34px 28px;
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
@@ -3035,9 +3055,9 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .proposal__generating-note { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.7; max-width: 44em; }
 .proposal__rows { display: grid; gap: 10px; width: 100%; }
 .proposal__row {
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   /* 原型 .wf-proposal__row：软底无边（去掉原硬编码 #e8eefb 边框） */
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
   text-align: left;
@@ -3049,17 +3069,17 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 /* 路径大纲：原型 .wf-pstages —— 纵向列表行（24px 序号 + 标题），非四列网格 */
 .proposal__stages ol {
   list-style: none; margin: 0; padding: 0;
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
 }
 .pstep {
   display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start;
   padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   background: var(--surface);
 }
 .pstep i {
-  width: 24px; height: 24px; border-radius: 8px;
+  width: 24px; height: 24px; border-radius: var(--mk-radius-md);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; font-style: normal;
@@ -3069,7 +3089,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    改成「短标签重 + 描述常规」——strong 是冒号前的标签，其余是描述 */
 .pstep > div { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; color: color-mix(in srgb, var(--ink) 84%, transparent); }
 .pstep strong { font-weight: 700; color: var(--ink); }
-.proposal__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.proposal__actions { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; }
 .proposal__actions--center { justify-content: center; }
 /* 完成态动作行：主按钮吃剩余宽（flex-basis auto），次按钮按内容宽——原等分
    （flex:1 1 0）把「查看我的路径」压到 99px 折成「查看我的路/径」两行（双机实测），
@@ -3092,7 +3112,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .proposal__final .btn-ghost {
   width: 100%; height: 40px; min-height: 40px; padding: 0 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   white-space: nowrap;
 }
@@ -3103,7 +3123,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
 .v2-page .btn-primary--lg { padding: 13px 26px; font-size: calc(15px * var(--mk-fs-scale)); }
 /* 原型 .wf-proposal__note：竖排四号字说明，不是「两端对齐的一行」 */
 .proposal__note {
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--faint);
 }
 .proposal__note :deep(.ai-note) {
@@ -3119,7 +3139,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   animation: spin 0.9s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.skeleton { display: grid; gap: 8px; width: 100%; }
+.skeleton { display: grid; gap: var(--wf-space-2); width: 100%; }
 .skeleton i {
   height: 12px; border-radius: var(--mk-radius-sm);
   /* 骨架 shimmer：规范的豁免渐变（加载动效）；底色走令牌派生 */
@@ -3166,7 +3186,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
     grid-template-rows: minmax(0, 1fr);
     /* 上内边距 8→4（2026-11-05 屏效比）：导航栏与步骤条带之间不再多留一道缝 */
     padding: 4px 10px;
-    gap: 8px;
+    gap: var(--wf-space-2);
     overflow: hidden;
     min-height: 0;
   }
@@ -3233,7 +3253,8 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      右上角读作一块「压上去的蓝色补丁」——它和药丸描边互相切角，比药丸本身还抢眼，
      而它承载的只是一个次要计数。改成柔和的蓝底蓝字，并加一圈 surface 描边（用
      box-shadow 而非 border，不占布局尺寸），让角标与药丸之间有一道干净的呼吸缝。 */
-  .panel__count-k { display: none; }
+  /* 计数分子与分母必须同时可见：只留「/7」会让「已了解」读成一句没有主语的残句
+     （2026-12-11 C 端移动走查）。药丸已在右上角独立成行，放得下 3/7。 */
   /* 「已了解 3/7 ▸」（2026-11-05 极简进度条 / 2026-12-05 C 端文案）：
      窄屏只留「已了解」三字（桌面是「已了解的情况」）；
      三字与阶段导航共享一行，仍留得下计数。 */
@@ -3323,7 +3344,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   }
   /* 面板紧凑化（.field 已是圆角浅灰块）：块内边距 10→7、gap 9→8、值 13→12.5；
      待补充已收拢为底部两列小标签（todo__tags），行内并排判例随之退役 */
-  .field { padding: 7px 10px; grid-template-columns: 16px 1fr; gap: 8px; }
+  .field { padding: 7px 10px; grid-template-columns: 16px 1fr; gap: var(--wf-space-2); }
   .field__value { margin-top: 2px; font-size: calc(12.5px * var(--mk-fs-scale)); }
   .todo__tags { gap: 6px; }
   .todo__tag { padding: 6px 8px; }
@@ -3337,7 +3358,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   /* overscroll-behavior:contain 隔断滚动链——列表滚到边缘时不再触发整页橡皮筋
      （本页 height:100dvh 不随文档滚动，iOS 上链式滚动会把底部导航一起拽动）。
      padding 16/20→10/16、消息间距 18→16（2026-11-05 屏效比）：对话区首屏多装半轮问答 */
-  .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: 16px; }
+  .chat__scroll { min-height: 0; overscroll-behavior: contain; padding: 16px 16px 16px; gap: var(--wf-space-4); }
   /* 移动档输入坞更矮（under-hint 隐藏、控件 36），浮标随之上移；触控抬到 44 */
   .chat__jump { bottom: 84px; min-height: 44px; }
   /* AI 头像左列撤除（2026-11-05 屏效比）：30px 圆 + 10px gap 把整段回复推开 40px 宽，
@@ -3370,18 +3391,47 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
      盒内继续收紧：外内边距左 12→8、gap 10→8、textarea 上下 10→8、发送键 40→36，盒高 62→54。
      左右内边距都收到 6：回形针/发送键的图标视觉内缩 ≈14.5 / 16.5px，两侧基本对称且贴边。
      回形针不再写 margin-top：按钮与内容区等高时 flex-start 的中心本就落在首行中线上。 */
-  .composer__box { padding: 6px; gap: 8px; }
+  .composer__box { padding: 6px; gap: var(--wf-space-2); }
   .composer__textarea { font-size: calc(16px * var(--mk-fs-scale)); padding: 8px 0; }
   .composer__textarea::placeholder { font-size: calc(15px * var(--mk-fs-scale)); }
   .composer__attach svg { width: 14px; height: 14px; }
   .composer__send { width: 44px; height: 44px; }
   .composer__send:not(.composer__send--stop) svg { width: 15px; height: 15px; }
+  /* 入口态纯图标入口补文字与 44 触控高：回形针和「换一批」不再靠猜。 */
+  .entry .composer--entry .composer__attach {
+    width: auto;
+    min-width: 44px;
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .entry .composer--entry .composer__attach-label { display: inline; }
+  /* 灵感胶囊 36 → 44（HIG 触控下限）；「换一批」同时显示文字。 */
+  .scene-card { height: 44px; padding: 0 14px; }
+  .cards-nav__btn {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: calc(12px * var(--mk-fs-scale));
+  }
+  .cards-nav__label { display: inline; }
   /* 会话态底条比入口态更紧凑：入口态是首屏 hero 输入，保留 44 触控档（它也是 mobile:spec
      的量测态，改动会动到门禁口径）；会话态是常驻底条，控件收到 36 后输入盒由 61 收到 ≈49，
      盒子贴着单行文字，不再被回形针撑出一圈死白，红色停止键也不再是整条最重的一块。 */
   .chat__dock > .composer .composer__box { min-height: 48px; }
   .chat__dock > .composer .composer__attach { width: 36px; height: 36px; }
   .chat__dock > .composer .composer__send { width: 36px; height: 36px; }
+  /* 会话底条保持 36 的视觉盒（输入盒才收得住），热区外扩到 44：
+     回形针/发送是常驻高频入口，不能因为是图标就低于触控下限。 */
+  .chat__dock > .composer .composer__attach,
+  .chat__dock > .composer .composer__send { position: relative; }
+  .chat__dock > .composer .composer__attach::before,
+  .chat__dock > .composer .composer__send::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
   .chat__dock > .composer .composer__textarea { padding: 6px 0; }
   /* 图标随按钮同档放大到 16：14px 图标落在 36 的键里会显得更小、与发送键不同权重 */
   .chat__dock > .composer .composer__attach svg,
@@ -3401,8 +3451,19 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   .resume__go { margin-left: auto; }
   /* 灵感胶囊在窄屏自然换行（.entry__cards 是 flex + wrap）。手机档把「试试这些」标签
      顶到自己一行：与胶囊同处一行时它会占掉首个位置，3 枚胶囊被挤成「1+2」，
-     行尾的「换一批」还会单独掉到第三行。 */
-  @media (max-width: 640px) { .entry__cards-title { flex-basis: 100%; text-align: center; } }
+     行尾的「换一批」还会单独掉到第三行。
+     2026-12-11 C 端移动走查：换一批补文字后更宽，第三颗胶囊和它同排时会被推离中轴
+     （与前两颗不在一条竖线）。手机档改成单列网格，标签、三颗胶囊、换一批各自居中。 */
+  @media (max-width: 640px) {
+    .entry__cards {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      row-gap: 8px;
+    }
+    .entry__cards-title { flex-basis: 100%; text-align: center; }
+    .cards-nav__btn { justify-self: center; }
+  }
   /* 初始态窄屏：基线 justify-content:center 会留下上下两块对称死白——旧结构
      （标题左对齐 + 单行输入）内容本来就矮，靠 space-evenly 才把两块留白摊开。
      2026-11-07 重排后内容变成「居中标题 → 大输入卡 → 胶囊」的紧凑单列，space-evenly
@@ -3414,7 +3475,7 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
   .stage-nav { gap: 2px; }
   /* 40→36（2026-11-05 去肥胖化）：36 是 mobile:spec 的硬触控下沿，顶栏得以收 4px；
      与 .panel__head 同高（pill-align 门禁等式）；左右 padding 去掉（无胶囊底） */
-  .stage-nav__item { padding: 4px 2px; font-size: calc(12px * var(--mk-fs-scale)); gap: 4px; min-height: 36px; }
+  .stage-nav__item { padding: 4px 2px; font-size: calc(12px * var(--mk-fs-scale)); gap: var(--wf-space-1); min-height: 36px; }
   /* 窄屏「查看方案」与阶段导航同抬到 36（触控下沿 + 头部带等高，2026-11-06 复核）：
      基础档两者都是 30，这里必须同步改，否则按钮一出现仍会把这一条顶高 6px */
   .chat__show-proposal { min-height: 36px; }
@@ -3535,12 +3596,60 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
    铃铛/头像菜单（含主题切换）在「学习台」tab 与设置页仍可达，本页为纯沉浸对话。
    平板竖屏 769-1100 保留导航（该档是移动布局但已接近桌面导航尺寸）。 */
 @media (max-width: 768px) {
-  .goal :deep(.v2nav-bar) { display: none; }
+  /* 只在真正进入会话后撤品牌栏：入口态没有步骤条带，撤掉顶栏会让空态顶部
+     只剩一块无标识的空白（2026-12-11 C 端移动走查）。 */
+  .goal:not(.goal--entry) :deep(.v2nav-bar) { display: none; }
   /* 步条带成为吸顶：不透明画布底 + 发丝线下缘，气泡从下方穿过时边界不生硬 */
   .chat__head {
     background: var(--canvas);
     border-bottom: 1px solid var(--line);
   }
+}
+
+/* PC 入口态（2026-12-11 用户走查）：textarea 独占首行、回形针/发送落到底部，
+   三者不在一条中线上——占位文字在上沿、图标在下沿，读作一张空壳大卡。
+   桌面空间足够，改回单行：附件在左、文字居中、发送在右，盒子高度收到 ~68。
+   移动档继续保留下半行动作区（拇指可达），不受这条影响。 */
+@media (min-width: 1101px) {
+  .entry .composer--entry .composer__box {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 68px;
+    padding: 10px 14px;
+  }
+  .entry .composer--entry .composer__textarea {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 0;
+    align-self: center;
+  }
+  .entry .composer--entry .composer__attach { order: 0; align-self: center; }
+  .entry .composer--entry .composer__send { order: 2; align-self: center; }
+}
+
+/* PC 方案确认（2026-12-11 用户走查）：确认面板 620px 居中在视口，
+   而输入框 760px 居中在右侧聊天列，左右各差 154px。把确认面板对齐到聊天列，
+   并同宽到 760——「下方确认」与输入框现在共用同一条左右边界。 */
+@media (min-width: 1101px) {
+  .overlay .proposal.proposal--confirm {
+    /* 预览卡只跟输入框同宽，仍在视口居中；不要再按左栏宽度右移。
+       1101–1799 760 / 1800+ 900 / 2200+ 960 / 2800+ 1040，与 .composer__box 同档。
+       2026-12-11 复查：上一版加了 left:154px 对齐聊天列，结果在 1920/4K 下整张预览
+       明显偏右；用户要的是「同宽」，不是「贴到输入框左缘」。 */
+    --gc-proposal-w: 760px;
+    width: min(var(--gc-proposal-w), calc(100vw - 48px));
+  }
+}
+@media (min-width: 1800px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 900px; }
+}
+@media (min-width: 2200px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 960px; }
+}
+@media (min-width: 2800px) {
+  .overlay .proposal.proposal--confirm { --gc-proposal-w: 1040px; }
 }
 
 /* 内部滚动层统一隐去原生滚动槽（2026-11-05 去肥胖化补 / 2026-11-06 审计 §6）：

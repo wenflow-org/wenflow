@@ -123,6 +123,7 @@
           :busy="completeTaskBusy"
           :blocked="!!settleBlocked"
           :knowledge-points="knowledgePoints"
+          :final-board="finalBoardFigure"
           @advisory-action="handleAdvisoryAction"
         />
 
@@ -273,12 +274,17 @@
                     />
                     <div v-if="entry.message.figures?.length" class="evaluation-transcript-board-label">
                       <span>白板更新</span>
+                      <span v-if="entry.message.figures.some((f) => f.supersededBy)">含已作废版本</span>
                     </div>
-                    <TeachingFigure
+                    <template
                       v-for="(f, fi) in (entry.message.figures || [])"
                       :key="'f' + index + '-' + fi"
-                      :figure="f"
-                    />
+                    >
+                      <div v-if="f.supersededBy" class="evaluation-transcript-superseded">
+                        白板 v{{ f.boardRevision ?? '?' }} 已被 v{{ f.supersededBy }} 替代；旧版仅作历史快照，不参与课后结论。
+                      </div>
+                      <TeachingFigure v-else :figure="f" />
+                    </template>
                   </div>
                   <!-- 伴学插话（2026-11-20 走查）：课堂里伴学会在老师回合旁插一句，
                        存成 assistant.peerMessage；当堂对话此前只回放老师主文，回看时这段互动直接消失。 -->
@@ -759,9 +765,29 @@ const transcriptTotalCount = computed(() => transcriptEntries.value.length);
     小测按时间线里的回放卡计。不用消息总数去凑。 */
 const transcriptBoardCount = computed(() => transcriptEntries.value.filter((entry) => (
   entry.kind === 'message'
-  && ((entry.message.figures?.length || 0) > 0 || (entry.message.diagrams?.length || 0) > 0)
+  && (
+    (entry.message.figures?.some((f) => !f.supersededBy) || false)
+    || (entry.message.diagrams?.length || 0) > 0
+  )
 )).length);
 const transcriptCheckpointCount = computed(() => transcriptEntries.value.filter((entry) => entry.kind === 'checkpoint').length);
+/** 本节终版知识白板：倒序取最后一次更新的板书/视觉画布，置顶到课后总结卡里帮助 1 秒回忆整课结构 */
+const finalBoardFigure = computed(() => {
+  const entries = transcriptEntries.value;
+  let fallback: any = null;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    if (entry.kind !== 'message') continue;
+    const figs = entry.message.figures || [];
+    for (let j = figs.length - 1; j >= 0; j -= 1) {
+      const f = figs[j];
+      if (!f) continue;
+      if (f.kind === 'visual-canvas' || f.board) return f;
+      if (!fallback) fallback = f;
+    }
+  }
+  return fallback;
+});
 const visibleTranscriptEntries = computed(() => (
   transcriptExpanded.value ? transcriptEntries.value : []
 ));
@@ -1382,14 +1408,14 @@ onUnmounted(() => {
   /* minmax(0,1fr)：与下方 transcript-list 同因——auto 轨道会被宽表格的 max-content
      撑破（P0 修复的双保险层，根因注释见 .evaluation-transcript-list） */
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: var(--wf-space-5);
 }
 
 /* 宽屏（≥1500px）：报告已在 1360 封顶，只把块间距松一档
    （原 1080→1240 的加宽由上面的弹性档接管）。 */
 @media (min-width: 1500px) {
   .evaluation-shell {
-    gap: 24px;
+    gap: var(--wf-space-6);
   }
 }
 
@@ -1432,7 +1458,7 @@ onUnmounted(() => {
   /* ≤1100 密度在下方媒体块覆写 */
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
   border-left: 4px solid var(--amber);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   color: var(--ink);
 }
@@ -1465,7 +1491,7 @@ onUnmounted(() => {
   color: var(--amber-ink);
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -1501,10 +1527,10 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 20px 28px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   background: var(--surface);
 }
 
@@ -1512,7 +1538,7 @@ onUnmounted(() => {
   display: flex;
   /* 5 颗键（导出图片 / 打印 / 继续练习 / 完成任务 / 返回）在 641–900 会换行，允许折行而不是横向溢出 */
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-shrink: 0;
 }
 /* ⋮ 子菜单容器/触发器由 ImmersiveMenu 提供（≤640 才显示，见下方媒体块）；
@@ -1528,7 +1554,7 @@ onUnmounted(() => {
   color: var(--ink);
   background: none;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   cursor: pointer;
   font-family: inherit;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
@@ -1567,11 +1593,11 @@ onUnmounted(() => {
 .evaluation-error {
   padding: 60px 24px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   background: var(--surface);
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   font-size: calc(15px * var(--mk-fs-scale));
   color: var(--muted);
 }
@@ -1586,7 +1612,7 @@ onUnmounted(() => {
   margin: 14px 0 0;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   display: flex;
   align-items: center;
@@ -1596,7 +1622,7 @@ onUnmounted(() => {
 }
 .settle-block strong { display: block; font-size: calc(14px * var(--mk-fs-scale)); color: var(--ink); }
 .settle-block p { margin: 4px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; color: var(--muted); }
-.settle-block__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.settle-block__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 
 .spin {
   animation: spin 1s linear infinite;
@@ -1607,9 +1633,9 @@ onUnmounted(() => {
 /* 加载骨架：仿报告版式（头部 + 指标卡 + 内容卡），避免加载期白板 */
 .evaluation-loading__inner { width: 100%; display: grid; gap: 14px; justify-items: stretch; }
 .evaluation-loading__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.evaluation-loading__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.evaluation-loading__card { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
-.evaluation-loading__text { display: inline-flex; align-items: center; gap: 8px; justify-content: center; margin: 4px 0 0; }
+.evaluation-loading__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--wf-space-3); }
+.evaluation-loading__card { display: grid; gap: var(--wf-space-2); padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--mk-radius-lg); background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
+.evaluation-loading__text { display: inline-flex; align-items: center; gap: var(--wf-space-2); justify-content: center; margin: 4px 0 0; }
 /* 加载 spinner（替代 el-icon Loading，统一 v2 风格） */
 .evaluation-spinner {
   width: 14px; height: 14px;
@@ -1626,14 +1652,14 @@ onUnmounted(() => {
 .evaluation-loading__summary i,
 .evaluation-loading__card i {
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 60%, var(--canvas)) 25%, var(--surface) 50%, color-mix(in srgb, var(--surface) 60%, var(--canvas)) 75%);
   background-size: 200% 100%;
   animation: eval-shimmer 1.4s ease infinite;
 }
 .evaluation-loading .sk-bar { display: block; height: 14px; }
-.evaluation-loading__head .sk-bar--btn { width: 84px; height: 34px; border-radius: 8px; }
-.evaluation-loading__summary i { height: 64px; border-radius: 12px; }
+.evaluation-loading__head .sk-bar--btn { width: 84px; height: 34px; border-radius: var(--mk-radius-md); }
+.evaluation-loading__summary i { height: 64px; border-radius: var(--mk-radius-lg); }
 @keyframes eval-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
@@ -1662,7 +1688,7 @@ onUnmounted(() => {
   padding: 28px 32px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   background-image: none;
 }
 
@@ -1684,10 +1710,10 @@ onUnmounted(() => {
      「主题」改为独占整行（组件里的 .summary-item--topic），余下三个读数三等分。 */
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 16px 20px;
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   margin-bottom: 20px;
 }
 
@@ -1710,7 +1736,7 @@ onUnmounted(() => {
   padding: 18px 20px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   margin-bottom: 14px;
 }
 
@@ -1733,7 +1759,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.metrics-grid) {
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 .evaluation-shell :deep(.metrics-grid--three) {
@@ -1742,7 +1768,7 @@ onUnmounted(() => {
 
 .evaluation-shell :deep(.metric-card) {
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
@@ -1757,7 +1783,7 @@ onUnmounted(() => {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 
 .evaluation-shell :deep(.metric-card--good .metric-badge) {
@@ -1790,7 +1816,7 @@ onUnmounted(() => {
 
 .evaluation-shell :deep(.knowledge-item) {
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
@@ -1820,7 +1846,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.advisory-section) {
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
 }
 
 .evaluation-shell :deep(.completion-actions) {
@@ -1833,7 +1859,7 @@ onUnmounted(() => {
 .evaluation-transcript-card {
   padding: 24px 28px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   background: var(--surface);
   display: grid;
   /* minmax(0,1fr)：宽表格 max-content 撑破链的中间层（P0，根因注释见 .evaluation-transcript-list） */
@@ -1845,7 +1871,7 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .evaluation-transcript-card__kicker {
@@ -1888,7 +1914,7 @@ onUnmounted(() => {
   min-height: 24px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   color: var(--blue-deep);
   font-size: var(--mk-fs-micro);
@@ -1909,7 +1935,7 @@ onUnmounted(() => {
 .evaluation-transcript-stage {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 8px 0 -2px 42px;
   font-size: var(--mk-fs-micro);
   color: var(--muted);
@@ -1942,7 +1968,7 @@ onUnmounted(() => {
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -2018,7 +2044,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   margin-top: 17px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-md);
   display: grid;
   place-items: center;
   font-size: calc(12px * var(--mk-fs-scale));
@@ -2052,18 +2078,18 @@ onUnmounted(() => {
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
 
 .evaluation-transcript-item--user .evaluation-transcript-item__main {
-  border-radius: 16px 4px 16px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl);
   border-color: color-mix(in srgb, var(--blue) 22%, transparent);
   background: color-mix(in srgb, var(--blue) 7%, var(--surface));
 }
 
 .evaluation-transcript-item--checkpoint .evaluation-transcript-item__main {
-  border-radius: 16px;
+  border-radius: var(--mk-radius-xl);
   border-color: color-mix(in srgb, var(--green) 22%, var(--line));
 }
 
@@ -2073,7 +2099,7 @@ onUnmounted(() => {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line));
   border-left: 3px solid var(--blue);
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
 
@@ -2105,7 +2131,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-width: 0; /* article 单轨 grid：子项 min-width:auto 会让表格 max-content 顶破轨道（走查 2026-11-05） */
 }
 
@@ -2128,6 +2154,34 @@ onUnmounted(() => {
 }
 
 /* 白板更新提示：图和正文同列，先给一个小标签再落图，和座舱/课堂页同一读法 */
+.evaluation-transcript-item__body :deep(strong),
+.evaluation-transcript-item__body :deep(b) {
+  font-weight: 600;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+[data-theme='dark'] .evaluation-transcript-item__body :deep(strong),
+[data-theme='dark'] .evaluation-transcript-item__body :deep(b) {
+  color: #f8fafc;
+  background: rgba(96, 165, 250, 0.16);
+}
+.evaluation-transcript-item__body :deep(blockquote) {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 2.5px solid color-mix(in srgb, var(--blue, #3b82f6) 55%, var(--line));
+  background: color-mix(in srgb, var(--line) 24%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.evaluation-transcript-item__body :deep(ul),
+.evaluation-transcript-item__body :deep(ol) {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+.evaluation-transcript-item__body :deep(li) {
+  margin: 0 0 6px;
+}
 .evaluation-transcript-board-label {
   display: flex;
   align-items: baseline;
@@ -2144,6 +2198,18 @@ onUnmounted(() => {
 
 .evaluation-transcript-board-label span:last-child {
   color: var(--faint);
+}
+
+/* 旧版白板只留作审计快照：默认不重画错误画面，明确告知已被后续版本替代 */
+.evaluation-transcript-superseded {
+  margin: 4px 0 8px;
+  padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 /* 小测回放卡（只读）：高亮学生所选 + 通过/未通过判定；正确答案服务端不下发，不展示 */
@@ -2170,10 +2236,10 @@ onUnmounted(() => {
 .evaluation-transcript-checkpoint__opt {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
 }
@@ -2201,7 +2267,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-empty {
   padding: 20px;
-  border-radius: 12px;
+  border-radius: var(--mk-radius-lg);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
   color: var(--muted);
   font-size: calc(14px * var(--mk-fs-scale));
@@ -2244,7 +2310,7 @@ onUnmounted(() => {
   .evaluation-head {
     padding: 12px 16px;
     gap: 10px;
-    border-radius: 16px;
+    border-radius: var(--mk-radius-xl);
   }
 
   .evaluation-head h1 {
@@ -2447,7 +2513,7 @@ onUnmounted(() => {
      光看数字就要滑近两个手机屏。说明已收进卡片右上角 ⓘ，框内不再留常驻长句。 */
   .evaluation-shell :deep(.metrics-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-shell :deep(.metrics-grid--three) {
@@ -2463,7 +2529,7 @@ onUnmounted(() => {
     margin-top: 2px;
     font-size: calc(18px * var(--mk-fs-scale));
     line-height: 1.15;
-    gap: 4px;
+    gap: var(--wf-space-1);
   }
 
   .evaluation-shell :deep(.metric-label) {
@@ -2475,7 +2541,7 @@ onUnmounted(() => {
   }
 
   .evaluation-shell :deep(.knowledge-list) {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-shell :deep(.knowledge-item) {
@@ -2503,7 +2569,7 @@ onUnmounted(() => {
   .evaluation-shell :deep(.advisory-options) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--wf-space-2);
     margin-top: 8px;
   }
 
@@ -2523,13 +2589,13 @@ onUnmounted(() => {
   }
 
   .evaluation-shell :deep(.completion-actions) {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   /* ---- 当堂对话：长文正文 14px/1.8 是这一块的主要开销，行高压到 1.65 ---- */
   .evaluation-transcript-card {
     padding: 14px 12px;
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   .evaluation-transcript-card__kicker {
@@ -2547,12 +2613,12 @@ onUnmounted(() => {
   .evaluation-transcript-item {
     max-width: 100%;
     padding: 0;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-transcript-item__main {
     padding: 10px 12px;
-    border-radius: 12px;
+    border-radius: var(--mk-radius-lg);
   }
 
   .evaluation-transcript-avatar {
@@ -2567,7 +2633,7 @@ onUnmounted(() => {
     flex-direction: row;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
 
   .evaluation-transcript-item__meta strong {
@@ -2642,23 +2708,23 @@ onUnmounted(() => {
        靠 overlay 档中性投影 + 1px 描边表达「浮在正文之上」，不再依赖模糊。 */
     background: var(--wf-bg-elevated);
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: var(--mk-radius-xl);
     box-shadow: var(--wf-shadow-overlay);
   }
 }
 
 /* 按钮档位（2026-11-06 走查）：原来三颗全是 surface 底 + muted 字，一眼看过去像三颗禁用键，
-   手机上尤其分不清该点哪个。现在统一 40 高 / 8px 圆角 / 10px 间距，主操作实心品牌蓝。 */
+   手机上尤其分不清该点哪个。现在统一 44 高 / 8px 圆角 / 10px 间距，主操作实心品牌蓝。 */
 .evaluation-ctabar__btn {
   flex: 1 1 0;
-  min-height: 40px;
-  height: 40px;
+  min-height: 44px;
+  height: 44px;
   padding: 0 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(13px * var(--mk-fs-scale));
@@ -2699,7 +2765,7 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-card__head h2 {
   margin: 0 0 12px;
-  font-size: 17px;
+  font-size: calc(17px * var(--mk-fs-scale));
   color: var(--ink);
 }
 .evaluation-mistakes-list {
@@ -2711,22 +2777,22 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-item {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
 }
-.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: 12.5px; color: var(--red, #dc2626); }
+.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
+.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--red, #dc2626); }
 /* 推断来源标注（2026-12-08 外部走查 P0-2）：比正文弱一档、不与作答同色，
    让读者一眼分清「这是学员的原话」与「这是从对话里推的」。 */
-.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: 11.5px; }
+.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: calc(11.5px * var(--mk-fs-scale)); }
 .evaluation-mistakes-item__jump {
   border: none;
   background: transparent;
   padding: 0;
   color: var(--blue-deep);
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
 }
@@ -2737,7 +2803,7 @@ onUnmounted(() => {
 }
 .evaluation-review-plan__title {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--muted);
 }
@@ -2751,12 +2817,12 @@ onUnmounted(() => {
 .evaluation-review-plan__list li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
+  gap: var(--wf-space-3);
+  font-size: calc(13px * var(--mk-fs-scale));
   color: var(--ink);
 }
 .evaluation-review-plan__date {
   color: var(--blue-deep);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
 }
 </style>

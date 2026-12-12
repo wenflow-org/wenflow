@@ -267,7 +267,7 @@ async function runExport() {
    卡片比同页其它页签窄 32px、整体右下错 16px。 */
 .exp-body {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-content: start;
 }
 /* 卡片头：标题 + 一句口径说明（不再用一个大号「导出范围」标签占一整行） */
@@ -285,7 +285,7 @@ async function runExport() {
 .exp-group__head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-height: 24px;
   margin-bottom: 8px;
 }
@@ -299,15 +299,15 @@ async function runExport() {
 .exp-limit {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-right: 4px;
 }
 .exp-limit__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.exp-grid { display: grid; gap: 8px; }
+.exp-grid { display: grid; gap: var(--wf-space-2); }
 .exp-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--wf-space-2);
   /* 两行描述与一行描述同高：三列并排时，组内第二张卡不会被左列的换行顶下去，
      两行卡片在各组之间保持同一基线（2026-11-11 视觉复核）。 */
   min-height: 86px;
@@ -339,7 +339,7 @@ async function runExport() {
 .exp-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin: 12px 16px 16px;
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);

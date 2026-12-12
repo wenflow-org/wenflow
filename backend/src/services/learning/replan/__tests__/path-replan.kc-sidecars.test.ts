@@ -110,7 +110,7 @@ const OLD_TEMPLATE = {
   kcAnnotation: {
     conceptKcs: [{ kcId: 'kc_old', name: '旧概念' }],
     taskKcLinks: [{ taskId: 'old_task', taskTitle: '旧任务', linkedKCs: ['kc_old'] }],
-    kcGraph: { nodes: [{ kcId: 'kc_old' }], edges: [] },
+    kcGraph: { nodes: [{ kcId: 'kc_old', name: '旧概念', taxonomy: 'conceptual' }], edges: [] },
   },
   // 其他阶段的 sidecar：不得被本阶段重排抹掉
   stageDesigns: { 'stage-2': { normalizedOutput: { subtasks: [] } } },
@@ -219,6 +219,11 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     ]);
     expect(template.kcAnnotation.conceptKcs.some((kc: any) => kc.kcId === 'kc_photo')).toBe(true);
     expect(template.kcAnnotation.taskKcLinks.some((link: any) => link.taskId === 'old_task')).toBe(false);
+
+    // ③b 跨阶段复用：前序阶段既有 KC 随 path-kc-mapping 输入下发（2026-12-11）
+    expect(mockExecuteSkillWithResult.mock.calls[0][1].existingKcs).toEqual([
+      { kcId: 'kc_old', name: '旧概念', taxonomy: 'conceptual' },
+    ]);
 
     // 消费侧：教学链按新任务读 KC 不再为空
     const kcs = resolveTaskKcsFromPath({ id: newId, title: '新任务一' }, { aiPromptTemplate: JSON.stringify(template) });

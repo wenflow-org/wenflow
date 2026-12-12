@@ -11,7 +11,6 @@ import {
   runTeachingPrecheck,
   shouldRunTeachingPrecheck,
   resolveTeachingPrecheckMode,
-  resolveTeachingPrecheckPrefilterMode,
   resolveTeachingPrecheckForTurn,
 } from '../teaching-precheck.service';
 import { logger } from '../../../utils/logger';
@@ -320,90 +319,25 @@ describe('runTeachingPrecheck', () => {
   });
 });
 
-describe('本地预筛 / 模式', () => {
+describe('判定入口 / 模式', () => {
   afterEach(() => {
     delete process.env.TEACHING_PRECHECK_MODE;
     delete process.env.TEACHING_PRECHECK_DECISION;
-    delete process.env.TEACHING_PRECHECK_PREFILTER_DISABLED;
-    delete process.env.TEACHING_PRECHECK_PREFILTER;
   });
 
-  it('默认每轮都判（含普通答题，白名单实测漏掉 84.7%）', () => {
-    // 2026-12-09 反转：原实现只认「求救话术」，953 条真实消息里命中 15.3%，
-    // 漏掉的 574 条「陈述/作答」恰是 answerSeeking/perfunctory/masteryClaim 的判据来源。
-    expect(resolveTeachingPrecheckPrefilterMode()).toBe('always');
+  it('每条非空消息都交给判定模型（没有关键词白名单）', () => {
+    // 2026-12-10：旧 hints 白名单（到这儿/下课/别考我…）已删除——任何一句都要让模型看，
+    // 由模型给出确定值，代码不再先按词面筛一遍。
     expect(shouldRunTeachingPrecheck('今天讲一下 HTTP 缓存')).toBe(true);
     expect(shouldRunTeachingPrecheck('我试着说一遍：Pick 是从对象类型里挑几个键')).toBe(true);
     expect(shouldRunTeachingPrecheck('我的答案：42')).toBe(true);
+    expect(shouldRunTeachingPrecheck('老师我下课了，再见')).toBe(true);
     expect(shouldRunTeachingPrecheck('Partial 能让所有属性可选，因为……')).toBe(true);
   });
 
-  it('空消息仍然不判（没有可判内容）', () => {
+  it('空消息不判（没有可判内容）', () => {
     expect(shouldRunTeachingPrecheck('')).toBe(false);
     expect(shouldRunTeachingPrecheck('   ')).toBe(false);
-  });
-
-  it('hints 模式可显式恢复旧白名单（成本敏感 / 对照实验）', () => {
-    process.env.TEACHING_PRECHECK_PREFILTER = 'hints';
-    expect(resolveTeachingPrecheckPrefilterMode()).toBe('hints');
-    expect(shouldRunTeachingPrecheck('今天讲一下 HTTP 缓存')).toBe(false);
-    expect(shouldRunTeachingPrecheck('我懂了，继续吧')).toBe(true);
-    expect(shouldRunTeachingPrecheck('先别考我，先讲一下')).toBe(true);
-    expect(shouldRunTeachingPrecheck('我看不到这张图')).toBe(true);
-    expect(shouldRunTeachingPrecheck('直接告诉我答案')).toBe(true);
-    // 学员交答案不是求答案（旧白名单的既有口径，保留）
-    expect(shouldRunTeachingPrecheck('我的答案：42')).toBe(false);
-    expect(shouldRunTeachingPrecheck('我觉得答案是 B')).toBe(false);
-  });
-
-  it('旧开关 PREFILTER_DISABLED=1 等价于 always', () => {
-    process.env.TEACHING_PRECHECK_PREFILTER_DISABLED = '1';
-    expect(resolveTeachingPrecheckPrefilterMode()).toBe('always');
-    expect(shouldRunTeachingPrecheck('随便一句普通发言')).toBe(true);
-  });
-
-  // 下面三组验证的是**正则本身**是否覆盖各类信号；默认 always 下它们恒真，
-  // 所以在 hints 模式下跑才有检验力（正则漏词会被这里抓到）。
-  describe('旧白名单正则的覆盖（hints 模式）', () => {
-    beforeEach(() => { process.env.TEACHING_PRECHECK_PREFILTER = 'hints'; });
-
-    it('认知负荷类说法也进判定（yield_pace 最该看懂的口语信号）', () => {
-      expect(shouldRunTeachingPrecheck('脑子跟不上了')).toBe(true);
-      expect(shouldRunTeachingPrecheck('这块又糊了')).toBe(true);
-      expect(shouldRunTeachingPrecheck('信息太多了，来不及')).toBe(true);
-      expect(shouldRunTeachingPrecheck('你慢点')).toBe(true);
-    });
-
-    it('「直接告诉我…」不限定接「答案」（回归 2026-12-09）', () => {
-      // 去掉裸「答案」时把旧正则的 `直接告诉` 一起丢了：下面几句在重构前都能命中，
-      // 重构后全部静默跳过判定。求答案不一定要说出「答案」二字。
-      for (const message of [
-        '直接告诉我答案',
-        '直接告诉我步骤',
-        '直接告诉我思路',
-        '直接告诉我怎么做',
-        '别绕了，直接告诉我',
-      ]) {
-        expect(shouldRunTeachingPrecheck(message)).toBe(true);
-      }
-    });
-
-    it('结束语 / 求助 / 跳过讲解的信号也进判定', () => {
-      for (const message of [
-        '今天就到这儿吧，谢谢老师',
-        '老师我下课了，再见',
-        '这题我不会，卡住了',
-        '能不能给点帮助',
-        '别讲了，直接考我',
-      ]) {
-        expect(shouldRunTeachingPrecheck(message)).toBe(true);
-      }
-    });
-  });
-
-  it('可用环境变量强制关闭预筛', () => {
-    process.env.TEACHING_PRECHECK_PREFILTER_DISABLED = '1';
-    expect(shouldRunTeachingPrecheck('今天讲一下 HTTP 缓存')).toBe(true);
   });
 
   it('模式优先级：MODE 显式值 > DECISION 兼容开关', () => {
@@ -442,7 +376,7 @@ describe('本地预筛 / 模式', () => {
     expect(decideImpl).toHaveBeenCalledTimes(1);
   });
 
-  it('shadow 把判定概率和词面基线一起记日志（影子期对照两种判法）', async () => {
+  it('shadow 默认返回 null 但记判定；exposeInShadow 时把判定交给意图门', async () => {
     process.env.TEACHING_PRECHECK_MODE = 'shadow';
     (logger.info as jest.Mock).mockClear();
     const decideImpl = jest.fn(async () => ({
@@ -457,7 +391,6 @@ describe('本地预筛 / 模式', () => {
     const value = await resolveTeachingPrecheckForTurn({
       messages: [{ role: 'user', content: '今天就到这儿吧' }],
       options: { decideImpl },
-      shadowBaseline: (message) => ({ endLesson: message.includes('下课') }),
     });
     expect(value).toBeNull();
     await new Promise((resolve) => setImmediate(resolve));
@@ -466,9 +399,16 @@ describe('本地预筛 / 模式', () => {
       .find(([message]) => message === '[teaching-precheck][shadow]');
     expect(shadowCall?.[1]).toMatchObject({
       intents: { endLesson: 0.62, help: 0.9 },
-      baseline: { endLesson: false },
       hits: ['help'],
     });
+
+    process.env.TEACHING_PRECHECK_MODE = 'shadow';
+    const exposed = await resolveTeachingPrecheckForTurn({
+      messages: [{ role: 'user', content: '今天就到这儿吧' }],
+      options: { decideImpl },
+      exposeInShadow: true,
+    });
+    expect(exposed).toMatchObject({ endLessonRequest: false, helpRequest: true });
   });
 
   it('on 返回判定结果；off 不调用', async () => {

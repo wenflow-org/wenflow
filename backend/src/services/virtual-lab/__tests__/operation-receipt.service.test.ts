@@ -77,6 +77,7 @@ jest.mock('../../../config/database', () => ({
 import {
   completeOperationReceipt,
   failOperationReceipt,
+  failOrphanedProcessingReceipts,
   operationReceiptRequestHash,
   OperationReceiptInFlightError,
   OperationReceiptKeyInvalidError,
@@ -192,5 +193,57 @@ describe('operation receipt：stale 对账与接管', () => {
       previousStatus: stale.previousStatus,
       expectedUpdatedAt: stale.updatedAt,
     })).toBe(false);
+  });
+});
+
+/**
+ * 启动清理（2026-12-10）：进程被 kill 时收据停在 processing，同 key 请求会被 409
+ * 挡住直到 15 分钟 TTL 过期（实测重启后虚拟学习者干等约 8 分钟）。启动时统一释放。
+ */
+describe('启动清理：进程重启遗留的在途收据', () => {
+  const ORIGINAL_FLAG = process.env.WENFLOW_ALLOW_MULTI_INSTANCE;
+
+  afterEach(() => {
+    if (ORIGINAL_FLAG === undefined) delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE;
+    else process.env.WENFLOW_ALLOW_MULTI_INSTANCE = ORIGINAL_FLAG;
+  });
+
+  it('把遗留 processing 收据置为 failed，随后同 key 可直接重试（不再 409）', async () => {
+    // 上一进程占位后被杀：收据停在 processing，没有 complete/fail
+    await reserveOperationReceipt({ ...KEY, request: { days: 1 } });
+    const stored = rows.get(composite(KEY.scope, KEY.scopeId, KEY.kind, KEY.requestKey))!;
+    expect(stored.status).toBe('processing');
+
+    // 重启后清理前：同 key 仍是 in_flight（这就是用户看到的「会话忙」）
+    const before = await reserveOperationReceipt({ ...KEY, request: { days: 1 } });
+    expect(before.kind).toBe('in_flight');
+
+    delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE;
+    const cleared = await failOrphanedProcessingReceipts();
+    expect(cleared).toBe(1);
+    expect(stored.status).toBe('failed');
+
+    // 清理后：同 key 走 stale 恢复路径（允许对账后接管），不再是 in_flight
+    const after = await reserveOperationReceipt({ ...KEY, request: { days: 1 } });
+    expect(after.kind).toBe('stale');
+  });
+
+  it('不误伤已完成的收据', async () => {
+    await reserveOperationReceipt({ ...KEY, request: { days: 1 } });
+    await completeOperationReceipt({ ...KEY, result: { ok: true } });
+    delete process.env.WENFLOW_ALLOW_MULTI_INSTANCE;
+
+    expect(await failOrphanedProcessingReceipts()).toBe(0);
+    const stored = rows.get(composite(KEY.scope, KEY.scopeId, KEY.kind, KEY.requestKey))!;
+    expect(stored.status).toBe('completed');
+  });
+
+  it('多实例调试模式下跳过清理（别的实例可能合法持有）', async () => {
+    await reserveOperationReceipt({ ...KEY, request: { days: 1 } });
+    process.env.WENFLOW_ALLOW_MULTI_INSTANCE = '1';
+
+    expect(await failOrphanedProcessingReceipts()).toBe(0);
+    const stored = rows.get(composite(KEY.scope, KEY.scopeId, KEY.kind, KEY.requestKey))!;
+    expect(stored.status).toBe('processing');
   });
 });

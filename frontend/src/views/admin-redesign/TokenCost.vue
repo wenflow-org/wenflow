@@ -1078,7 +1078,7 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-head-links {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   margin-left: auto;
 }
 .tc-head-links .mk-card__meta { margin-left: 0; }
@@ -1093,7 +1093,7 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-toprow {
   display: grid;
   grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: stretch;
 }
 @media (max-width: 1100px) {
@@ -1112,7 +1112,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--mk-blue-text);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   cursor: pointer;
   transition: background 0.12s;
 }
@@ -1135,7 +1135,7 @@ const trendCols = computed(() => trend.value.map((d) => {
 .tc-card-head__main {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
   /* 2026-12-04：单位副题（「单位：USD · 按模型单价估算（含今天）」）在 375 宽会把
      标题挤成两行（实测「近 7 天用量趋 / 势」）。窄屏把它折到标题下一行，标题保持整行。 */
@@ -1192,7 +1192,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   grid-template-columns: minmax(200px, 1fr) 88px 100px 78px 108px 78px 84px 130px 226px;
   justify-content: stretch;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
 }
 
@@ -1290,7 +1290,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   grid-template-columns: minmax(0, 160px) 44px;
   justify-content: end;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   /* 与左侧金额列的分隔 = 列间距 10 + 14 = 24px（同一诉求：金额文字不要贴着占比条） */
   padding-left: 14px;
 }
@@ -1305,7 +1305,7 @@ html[data-theme='dark'] {
 }
 
 /* 首载骨架：KPI 卡 / 趋势图 / 排行行 占位（skeleton shimmer 对齐 SkillReconciliation sk-rec__skeleton 手法） */
-.tc-skel-kpi { display: grid; gap: 8px; }
+.tc-skel-kpi { display: grid; gap: var(--wf-space-2); }
 /* 刷新失败但保留上次结果时的提示条（#72）：与教学会话页同一形态 */
 .tc-error { margin: 0 0 12px; }
 /* 骨架内边距（形状由 MkSkeleton 提供） */

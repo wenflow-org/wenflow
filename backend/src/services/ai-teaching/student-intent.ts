@@ -1,35 +1,16 @@
 /**
  * 学生话术的三道流程门：跳过讲解直接练/考、结束本次课、表示不会需要帮助。
  *
- * 裁决来源是决策模型的前置判定（teaching-precheck，一次调用同时判多项意图）。
- * 拿不到判定时——未启用、本地预筛没命中、超时或异常——才退回词面匹配：
- * 那三条正则从此只负责「没有判定时怎么办」，不再单独下结论。
+ * 裁决来源只有决策模型的前置判定（teaching-precheck）。**不做任何词面匹配**：
+ * 学情语义（「具体请求」「开始和结束」里的请/结束）与词表天然冲突，关键词拦截会
+ * 把教学内容误判成结束课堂。判定拿不到（off / 超时 / 异常）时按「本轮没有该意图」处理。
+ *
  * 本模块只有纯函数；起跑本轮判定的入口是 startTurnPrecheck。
  */
 import type { TeachingPrecheck } from './teaching-precheck.service';
 import { resolveTeachingPrecheckForTurn } from './teaching-precheck.service';
-import { detectEndIntent } from './teaching-classroom-flow';
-import { detectLearnerSkipRequest } from './lesson-phase';
-import { findHelpSignalKeyword } from '../../config/pedagogy.config';
 
-export type StudentIntentSource = 'decision' | 'pattern';
-
-/** 词面匹配对这句话的结论：没有判定时的兜底，也是影子期对照判定的基线 */
-export function patternStudentIntents(message: string): {
-  endLesson: boolean;
-  skipExplanation: boolean;
-  helpKeyword: string | null;
-} {
-  const text = String(message ?? '');
-  return {
-    endLesson: detectEndIntent(text).isEndIntent,
-    skipExplanation: detectLearnerSkipRequest(text),
-    helpKeyword: findHelpSignalKeyword(text),
-  };
-}
-
-// 判定对象在、但没带这个字段（旧夹具 / 只判了部分问题的调用方）= 这次没有判定
-const hasVerdict = (value: boolean | undefined): value is boolean => typeof value === 'boolean';
+export type StudentIntentSource = 'decision';
 
 export interface EndIntentVerdict {
   isEndIntent: boolean;
@@ -37,47 +18,76 @@ export interface EndIntentVerdict {
   source: StudentIntentSource;
 }
 
-/** 结束本课：阶段机进收束段，并落 end-intent 课堂事件 */
-export function resolveEndIntent(message: string, precheck: TeachingPrecheck | null | undefined): EndIntentVerdict {
-  if (!hasVerdict(precheck?.endLessonRequest)) return { ...detectEndIntent(message), source: 'pattern' };
-  return precheck.endLessonRequest
-    ? {
-      isEndIntent: true,
-      reason: `决策模型判定学生意图为结束本次课堂（p=${precheck.endLessonConfidence}）`,
-      source: 'decision',
-    }
-    : { isEndIntent: false, reason: '', source: 'decision' };
+// 判定对象在、但没带这个字段（旧夹具 / 只判了部分问题的调用方）= 这次没有判定
+const hasVerdict = (value: boolean | undefined): value is boolean => typeof value === 'boolean';
+
+/** 结束本课：阶段机进收束段，并落 end-intent 课堂事件。没有判定就是不结束。 */
+export function resolveEndIntent(precheck: TeachingPrecheck | null | undefined): EndIntentVerdict {
+  if (precheck?.endLessonRequest !== true) {
+    return { isEndIntent: false, reason: '', source: 'decision' };
+  }
+  return {
+    isEndIntent: true,
+    reason: `决策模型判定学生意图为结束本次课堂（p=${precheck.endLessonConfidence}）`,
+    source: 'decision',
+  };
 }
 
-/** 跳过讲解直接练/考：阶段机据此从点名/建构跳到整合（或迁移）段 */
+/** 跳过讲解直接练/考：阶段机据此从点名/建构跳到整合（或迁移）段。没有判定就是不跳。 */
 export function resolveSkipExplanationRequest(
-  message: string,
   precheck: TeachingPrecheck | null | undefined,
 ): { requested: boolean; source: StudentIntentSource } {
-  if (!hasVerdict(precheck?.skipExplanationRequest)) {
-    return { requested: detectLearnerSkipRequest(message), source: 'pattern' };
-  }
-  return { requested: precheck.skipExplanationRequest, source: 'decision' };
+  return {
+    requested: hasVerdict(precheck?.skipExplanationRequest) && precheck.skipExplanationRequest === true,
+    source: 'decision',
+  };
 }
 
-/** 需要帮助：伴学触发据此插话。keyword 只在词面路径上有 */
+/** 需要帮助：伴学触发据此插话。没有判定就是不求助。 */
 export function resolveHelpRequest(
-  message: string,
   precheck: TeachingPrecheck | null | undefined,
-): { requested: boolean; keyword: string | null; source: StudentIntentSource } {
-  if (!hasVerdict(precheck?.helpRequest)) {
-    const keyword = findHelpSignalKeyword(message);
-    return { requested: keyword !== null, keyword, source: 'pattern' };
-  }
-  return { requested: precheck.helpRequest, keyword: null, source: 'decision' };
+): { requested: boolean; source: StudentIntentSource } {
+  return {
+    requested: hasVerdict(precheck?.helpRequest) && precheck.helpRequest === true,
+    source: 'decision',
+  };
 }
 
 /**
- * 回合入口：起跑本轮的前置判定。影子模式下把词面匹配的基线一并记进日志，
- * 正式启用前直接对照两种判法的分歧。
+ * 要求把支架收回来（「有点乱，带我一步步理一遍再考」）：阶段机据此从检验阶段退回建构微补。
+ * 没有判定就是不回收。
+ */
+export function resolveReclaimExplanationRequest(
+  precheck: TeachingPrecheck | null | undefined,
+): { requested: boolean; source: StudentIntentSource } {
+  return {
+    requested: hasVerdict(precheck?.reclaimExplanationRequest) && precheck.reclaimExplanationRequest === true,
+    source: 'decision',
+  };
+}
+
+/**
+ * 对当前讲解/材料本身发懵：点名阶段据此多留一轮、把材料摆出来。
+ * 没有判定就是没有困惑信号（不猜）。
+ */
+export function resolveContentConfusion(
+  precheck: TeachingPrecheck | null | undefined,
+): { confused: boolean; source: StudentIntentSource } {
+  return {
+    confused: hasVerdict(precheck?.contentConfusion) && precheck.contentConfusion === true,
+    source: 'decision',
+  };
+}
+
+/**
+ * 回合入口：起跑本轮的前置判定。
+ *
+ * `exposeInShadow`：shadow 模式原本只记日志、返回 null。但意图门（结束/跳过/求助）
+ * 已经没有词面兜底了，必须拿到模型判定才能工作；所以这里要求 shadow 也返回判定。
+ * 提示词控制是否注入仍由调用方按模式决定（见 teaching-turn-engine 的 promptPrecheck）。
  */
 export function startTurnPrecheck(
   input: Parameters<typeof resolveTeachingPrecheckForTurn>[0],
 ): Promise<TeachingPrecheck | null> {
-  return resolveTeachingPrecheckForTurn({ ...input, shadowBaseline: patternStudentIntents });
+  return resolveTeachingPrecheckForTurn({ ...input, exposeInShadow: true });
 }

@@ -26,7 +26,6 @@ export function buildTurnAnalysisView(analysis: Record<string, any>) {
  * 自 coordinator re-export 维持既有 import 路径。
  */
 import prisma from '../../config/database';
-import { detectAwaitingLearnerWork } from '../../config/pedagogy.config';
 import { countEvidencedConfusions, resolveUnderstandingReading } from './checkpoint-shared';
 import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
 import { cloneKnowledgePoints } from './teaching-knowledge-state';
@@ -356,18 +355,18 @@ export function collectPeerHistory(
  * 分工与全仓一致：代码给档位/枚举，prompt 负责"怎么说"。
  *
  * P1-14 修复③（2026-10-07）：加「独立作业进行中不得给解题钥匙」代码门——
- * 老师本轮在布置独立作业/等学生作答时（判据见 config/pedagogy.config.ts
- * detectAwaitingLearnerWork），策略一律降级为 'encourage'（纯鼓励式），
+ * 老师本轮在布置独立作业/等学生作答时（判据只认 teaching-turn 的
+ * control.awaitingLearnerResponse），策略一律降级为 'encourage'（纯鼓励式），
  * 不再按 cognitiveLevel 派 counterexample/debate（那正是生产实证里被递出去的解题钥匙：
  * 学生独立证明题上伴学输出「AD⊥BC→直角→与全等判定的关系」+去条件追问）。
  */
 export function pickPeerStrategy(
   cognitiveLevel: unknown,
-  options?: { tutorLatestReply?: string | null },
+  options?: { awaitingLearnerResponse?: boolean },
 ): PeerStrategy {
   // 独立作业进行中：不给解题钥匙——类比是"搭桥"、反例是"边界提示"、辩论是"高阶追问"，
   // 三者都在替学生思考；只有鼓励式不触碰解法。
-  if (detectAwaitingLearnerWork(options?.tutorLatestReply).awaiting) return 'encourage';
+  if (options?.awaitingLearnerResponse === true) return 'encourage';
   const level = String(cognitiveLevel || '').trim().toLowerCase();
   if (level === 'analyze' || level === 'evaluate' || level === 'create') return 'debate';
   if (level === 'apply') return 'counterexample';

@@ -200,6 +200,7 @@ sandbox:goal-agent.understanding.time_dimensions
 ```
 sandbox:path-agent.allPreviousStageTasks
 sandbox:path-agent.cognitiveCore
+sandbox:path-agent.existingKcs
 sandbox:path-agent.materials
 sandbox:path-agent.milestones
 sandbox:path-agent.milestones.goal
@@ -419,6 +420,7 @@ sandbox:simulation-agent.actorProfile
 sandbox:simulation-agent.avoidDomains
 sandbox:simulation-agent.candidateDomains
 sandbox:simulation-agent.candidatePersonas
+sandbox:simulation-agent.closurePanel
 sandbox:simulation-agent.conceptProgress
 sandbox:simulation-agent.control
 sandbox:simulation-agent.currentPhase

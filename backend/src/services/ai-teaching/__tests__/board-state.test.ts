@@ -20,7 +20,11 @@ import {
   countBoardSlots,
   isDegenerateFirstBoard,
   studentVisibleBoard,
+  markSupersededBoardFigures,
+  BOARD_CONTEXT_AUTHORITY_BOUNDARY,
+  BOARD_VISUAL_SUMMARY_LABEL,
 } from '../board-state';
+import { projectMessagesForClient } from '../teaching-checkpoint';
 
 const splitCompare = {
   kind: 'split-compare',
@@ -394,5 +398,76 @@ describe('studentVisibleBoard（全流程 VL）', () => {
       revealAnswers: true,
     });
     expect((revealed!.spec as any).nodes[0].label).toBe('光反应');
+  });
+});
+
+describe('markSupersededBoardFigures（旧板作废只加标记，不删快照）', () => {
+  const boardFigure = (revision: number) => ({
+    kind: 'visual-canvas',
+    board: true,
+    boardRevision: revision,
+    spec: { title: `v${revision}` },
+  });
+
+  it('给低于最新 revision 的板加 supersededBy，最新版不动', () => {
+    const messages = [
+      { role: 'assistant', content: '第一版', figures: [boardFigure(1)] },
+      { role: 'user', content: '嗯' },
+      { role: 'assistant', content: '第二版', figures: [boardFigure(2)] },
+      { role: 'assistant', content: '第七版', figures: [boardFigure(7)] },
+    ];
+    const out = markSupersededBoardFigures(messages);
+    expect((out[0].figures as any[])[0].supersededBy).toBe(7);
+    expect((out[2].figures as any[])[0].supersededBy).toBe(7);
+    expect((out[3].figures as any[])[0].supersededBy).toBeUndefined();
+    // 快照正文不能丢：审计要看到当时真实渲染的内容
+    expect((out[0].figures as any[])[0].spec.title).toBe('v1');
+    // 入参不被原地修改
+    expect((messages[0].figures as any[])[0].supersededBy).toBeUndefined();
+  });
+
+  it('一次性配图（无 board 标记）不参与作废', () => {
+    const messages = [
+      { role: 'assistant', content: '补充图', figures: [{ kind: 'split-compare', spec: {} }] },
+      { role: 'assistant', content: '板', figures: [boardFigure(3)] },
+    ];
+    const out = markSupersededBoardFigures(messages);
+    expect((out[0].figures as any[])[0].supersededBy).toBeUndefined();
+  });
+
+  it('没有 boardRevision 时保持原样', () => {
+    const messages = [{ role: 'assistant', content: 'x', figures: [{ kind: 'matrix', board: true, spec: {} }] }];
+    expect(markSupersededBoardFigures(messages)[0].figures).toEqual(messages[0].figures);
+  });
+});
+
+describe('boardContext 权威边界（2026-12-11 SSOT 事故）', () => {
+  it('描述里明确写：只负责视觉/编号，学科事实以 material/verifiedFacts/推导为准', () => {
+    const board = openBoard('t1', {
+      kind: 'visual-canvas',
+      spec: { title: '主元列', visualSummary: '五列角色条，第1、3列标主元', html: '<div></div>' },
+    });
+    const text = describeBoardForTeacher(board);
+    // 引用生产常量：锁「这一行确实被下发」，不逐字锁中文文案（措辞评审交给离线 Judge）。
+    expect(BOARD_CONTEXT_AUTHORITY_BOUNDARY.length).toBeGreaterThan(40);
+    expect(text).toContain(BOARD_CONTEXT_AUTHORITY_BOUNDARY);
+    expect(text).toContain(BOARD_VISUAL_SUMMARY_LABEL);
+    // 真源字段名属于接口契约（改名必须同步），不是可自由润色的提示词文案。
+    expect(text).toContain('taskMaterial');
+    expect(text).toContain('verifiedFacts');
+  });
+});
+
+describe('projectMessagesForClient：客户端出口带 supersededBy', () => {
+  it('旧板标记透传到客户端投影，且剥离调试信封', () => {
+    const messages = [
+      { role: 'assistant', content: 'v1', promptDebug: { secret: true }, figures: [{ board: true, boardRevision: 1, spec: { title: 'v1' } }] },
+      { role: 'assistant', content: 'v4', figures: [{ board: true, boardRevision: 4, spec: { title: 'v4' } }] },
+    ];
+    const out = projectMessagesForClient(messages);
+    expect(out[0].promptDebug).toBeUndefined();
+    expect(out[0].figures?.[0].supersededBy).toBe(4);
+    expect(out[0].figures?.[0].spec.title).toBe('v1');
+    expect(out[1].figures?.[0].supersededBy).toBeUndefined();
   });
 });

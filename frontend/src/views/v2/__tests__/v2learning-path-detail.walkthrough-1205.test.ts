@@ -168,7 +168,8 @@ describe('路径详情页走查（2026-12-05）', () => {
     const preview = page.slice(page.indexOf('class="task__goal-preview"') - 400, page.indexOf('class="task__goal-preview"') + 200);
     expect(preview, '预览行没跟展开态联动：同一段话会读两遍').toContain('!expandedTaskGoalIds.has(task.id)');
     // 展开区仍保留完整本课说明（复读去掉、信息不丢）
-    expect(page).toContain('<b>本课说明：</b>{{ task.description }}');
+    expect(page).toContain('<span class="task__goal-label">本课说明</span>');
+    expect(page).toContain('<p class="task__goal-value">{{ task.description }}</p>');
   });
 
   /* ---------- ⑥ 主按钮圆角统一 ---------- */

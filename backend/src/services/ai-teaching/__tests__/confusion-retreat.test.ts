@@ -12,7 +12,8 @@
 import {
   ensureConfusionMaterialOnScreen,
 } from '../teaching-session-views';
-import { isLearnerConfusionSignal, resolveLessonPhaseTurn, settleLessonPhase, type LessonPhaseState, type LessonPhaseTurnContext } from '../lesson-phase';
+import { resolveLessonPhaseTurn, settleLessonPhase, type LessonPhaseState, type LessonPhaseTurnContext } from '../lesson-phase';
+import { resolveContentConfusion } from '../student-intent';
 
 const MATERIAL = [
   '（以下按《申辩篇》受审段大意改写的示意性转述，非译本原文）',
@@ -39,6 +40,7 @@ function ctx(overrides: Partial<LessonPhaseTurnContext> = {}): LessonPhaseTurnCo
     endIntent: false,
     learnerSkipRequested: false,
     studentMessage: '我都不知道是什么事情啊',
+    learnerConfused: true,
     contract: null,
     evidence: [],
     segments: SEGMENTS,
@@ -57,41 +59,49 @@ const settle = (state: LessonPhaseState) => settleLessonPhase(state, {
   checkpointVoided: false,
 });
 
-describe('isLearnerConfusionSignal', () => {
-  it('认出「不知道是什么事情 / 啥意思 / 没看懂」', () => {
-    expect(isLearnerConfusionSignal('我都不知道是什么事情啊')).toBe(true);
-    expect(isLearnerConfusionSignal('啥意思啊，不明白')).toBe(true);
-    expect(isLearnerConfusionSignal('没看懂这段')).toBe(true);
+describe('内容困惑只认决策模型判定', () => {
+  const precheck = (contentConfusion: boolean) => ({
+    studentNeed: 'other',
+    studentNeedConfidence: 0.9,
+    contentConfusion,
+    contentConfusionConfidence: contentConfusion ? 0.9 : 0.1,
+  }) as Parameters<typeof resolveContentConfusion>[0];
+
+  it('模型判定为内容困惑 → 采纳', () => {
+    expect(resolveContentConfusion(precheck(true)).confused).toBe(true);
   });
 
-  it('「不明白」出现在正常答题/已知声明里不误判', () => {
-    expect(isLearnerConfusionSignal('这题我明白，选 B')).toBe(false);
-    expect(isLearnerConfusionSignal('我知道了')).toBe(false);
-    expect(isLearnerConfusionSignal('我觉得结论是第三句，因为前两句在撑它')).toBe(false);
+  it('模型判定不是内容困惑 → 不采纳（句子里有「不明白」也不算）', () => {
+    expect(resolveContentConfusion(precheck(false)).confused).toBe(false);
+  });
+
+  it('没有判定（未启用/超时/旧夹具）→ 不猜', () => {
+    expect(resolveContentConfusion(null).confused).toBe(false);
+    expect(resolveContentConfusion({} as Parameters<typeof resolveContentConfusion>[0]).confused).toBe(false);
   });
 });
 
 describe('点名阶段：困惑不推进', () => {
   it('第一次点名后学生仍发懵 → 留在 orient，指令要求先摆材料、问看得见的判断', () => {
-    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, studentMessage: '开始了' }))!;
+    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, learnerConfused: false }))!;
     expect(first.state.phase).toBe('orient');
-    const view = resolveLessonPhaseTurn(settle(first.state), ctx())!;
+    const view = resolveLessonPhaseTurn(settle(first.state), ctx({ learnerConfused: true }))!;
     expect(view.state.phase).toBe('orient');
     expect(view.directive).toContain('不推进到建构');
     expect(view.directive).toContain('逐字');
     expect(view.directive).toContain('哪一句是在给另一句撑腰');
   });
 
-  it('最多多留一轮：第二轮仍说「不明白」也进入建构，不卡在点名', () => {
-    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, studentMessage: '开始了' }))!;
-    const second = resolveLessonPhaseTurn(settle(first.state), ctx())!;
-    const third = resolveLessonPhaseTurn(settle(second.state), ctx({ teachingTurns: 2, studentMessage: '还是不明白' }))!;
+  it('最多多留一轮：第二轮仍判定困惑也进入建构，不卡在点名', () => {
+    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, learnerConfused: false }))!;
+    const second = resolveLessonPhaseTurn(settle(first.state), ctx({ learnerConfused: true }))!;
+    const third = resolveLessonPhaseTurn(settle(second.state), ctx({ teachingTurns: 2, learnerConfused: true }))!;
     expect(third.state.phase).toBe('build');
   });
 
-  it('学生正常回应 → 照常进入建构', () => {
-    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, studentMessage: '开始了' }))!;
-    const view = resolveLessonPhaseTurn(settle(first.state), ctx({ studentMessage: '先猜一个：有结论。' }))!;
+  it('学生正常回应（无困惑判定）→ 照常进入建构', () => {
+    const first = resolveLessonPhaseTurn(null, ctx({ teachingTurns: 0, learnerConfused: false }))!;
+    const view = resolveLessonPhaseTurn(settle(first.state), ctx({ studentMessage: '先猜一个：有结论。', learnerConfused: false }))!;
     expect(view.state.phase).toBe('build');
   });
 });

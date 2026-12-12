@@ -9,6 +9,7 @@
  *   queued / running + 心跳新     → running
  *   queued / running + 超阈值无写入 → stalled（无响应）
  *   stopped                      → paused（用户暂停，进度保留）
+ *   stopRequested                → paused（已请求停止、循环尚未走到安全点；2026-12-10）
  *   teaching.paused              → paused（管理员在课堂里暂停，不是无响应）
  *   其余（idle / completed / failed / incomplete，或已是终态） → idle（没在跑）
  */
@@ -27,7 +28,10 @@ const LIVE_AUTOPILOT = new Set(['queued', 'running'])
 
 export function classifySessionRunPhase(session: SessionRunInput, staleBefore: Date): SessionRunPhase {
   if (TERMINAL_SESSION_STATUS.has(String(session.status || ''))) return 'idle'
-  const parsed = safeJsonParse<{ autopilot?: { status?: string }; teaching?: { paused?: boolean } }>(
+  const parsed = safeJsonParse<{
+    autopilot?: { status?: string; stopRequested?: boolean }
+    teaching?: { paused?: boolean }
+  }>(
     String(session.stageResults || ''),
     {}
   )
@@ -35,6 +39,13 @@ export function classifySessionRunPhase(session: SessionRunInput, staleBefore: D
   if (autopilot === 'stopped') return 'paused'
   if (parsed?.teaching?.paused === true) return 'paused'
   if (!LIVE_AUTOPILOT.has(autopilot)) return 'idle'
+  /* 2026-12-10：已请求停止但循环还没走到安全点（最长一个 pause 间隔）时，仍报 running
+     会让「已暂停」提示与「运行中」徽标同屏打架——运营点了暂停，行上还是运行中。
+     **必须放在 LIVE_AUTOPILOT 之后**：已经跑完/失败的会话上 stopRequested 是历史残留
+     （运营在它收尾前点过暂停），先判 stopRequested 会把 failed 会话说成「已暂停」，
+     点「继续」又被告知「已经结束」——一个死胡同。只在循环仍活着时它才表示「正在停」。
+     autopilotStart 会把 stopRequested 清回 false，继续后不会误判。 */
+  if (parsed?.autopilot?.stopRequested === true) return 'paused'
   const updated = new Date(String(session.updatedAt || 0)).getTime()
   if (!Number.isFinite(updated)) return 'running'
   return updated < staleBefore.getTime() ? 'stalled' : 'running'

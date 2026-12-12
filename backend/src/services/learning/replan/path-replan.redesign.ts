@@ -7,6 +7,7 @@ import { stageDesignerDefinition } from '../../../skills/path-task-design';
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
+import { buildPreviousStageOutcome } from '../generation/progressive-design';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS } from '../../materials/material-prompt-projection';
 import { summarizeSectionRefPositions } from '../../materials/material-refs';
 import {
@@ -240,6 +241,15 @@ export async function redesignMilestoneTasks(
     stageCount: (path.milestones || []).length || 1,
   });
 
+  // 重排与渐进生成同口径：把上一阶段的真实学习结果交给任务设计器。
+  // 2026-12-10 实测：重排只传 repairHints（比例 + 保留清单）时，提示词里
+  // 「学习信号驱动」的整块规则（strugglingConcepts 安排补强任务、accelerate 压缩）
+  // 因 previousStageOutcome 为空而永不注入；slow_down 被模型当成等量重排，
+  // 3 节任务几乎原样换皮（63→67 分钟），建议语义没有落到路径上。
+  const previousStageOutcome = milestone.stageNumber > 1
+    ? await buildPreviousStageOutcome(path.id, path.userId, milestone.stageNumber - 1)
+    : null;
+
   const stageDesignerInput = {
     milestone: {
       stageNumber: milestone.stageNumber,
@@ -256,6 +266,7 @@ export async function redesignMilestoneTasks(
         coreConcept: previousMilestone.coreConceptId || null,
       },
     } : {}),
+    ...(previousStageOutcome ? { previousStageOutcome } : {}),
     cognitiveCore: pathCognitiveDesign,
     ...(stageMaterials ? { materials: stageMaterials } : {}),
     // 与生成链同一份「去配额」清单：学时 / 课数配额键不进提示词，模型只看体量档与单次坐姿上限

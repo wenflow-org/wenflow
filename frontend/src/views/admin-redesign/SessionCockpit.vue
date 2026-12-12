@@ -1,57 +1,5 @@
 <template>
   <div class="mk-page mk-page--fill cp">
-    <!-- ===== 顶部栏（sticky 寻路 + 刷新级必须项；身份详情在 hero，阶段轴收敛进「阶段推进」卡）。
-         虚拟/黑盒会话保留：日期模拟进度、AI 调用预算护栏、自动驾驶指示只在这里有落点。
-         真实会话不渲染（2026-10-11 走查「这俩是不是重叠了」）：条内会话 ID 与壳层面包屑 + hero 徽标
-         三处重复（且两处截断方向不同，看着像两个 ID），只读声明与出口已迁进 hero。 ===== -->
-    <header v-if="!isRealMode" class="cp-topbar">
-      <div class="mk-status" :class="`mk-status--${headerHealth}`">
-        <span class="mk-status__dot" aria-hidden="true"></span>
-        <button type="button" class="mk-back" @click="goBack">← {{ backLabel }}</button>
-        <!-- 2026-10-31 四轮评审 R5：本顶栏只渲染虚拟会话（真实会话不进此分支），
-             而下方就是继续/暂停/终止/自动驾驶等全套操控——「只读监控」与实际能力相反，
-             改「仿真操控台」；真实会话的只读声明在 hero chip（真实目标对话 · 只读监控） -->
-        <strong class="mk-status__title">仿真操控台 <span class="cp-title__id mono">{{ shortId }}</span></strong>
-        <!-- 自动驾驶进行中的状态指示（停止按钮在控制台） -->
-        <span v-if="autopilotRunning" class="mk-status__meta cp-topbar__autopilot">▶ 自动驾驶 · {{ Number(autopilot.steps || 0) }} 步</span>
-        <span class="mk-status__sep"></span>
-        <!-- 双轴状态（生命周期徽章 + 阶段条）按原型收敛：生命周期 → hero 状态 pill，阶段 → 「阶段推进」stepper -->
-        <span class="mk-status__meta">{{ modeText }}</span>
-        <!-- 日期模拟推进进度（虚拟会话；未开启则显示"未开启"） -->
-        <span
-          v-if="simClock"
-          class="mk-status__meta cp-simday"
-          :title="simClock.enabled
-            ? `日期模拟：起点 ${simClock.baseDate}。已推进 ${simClock.dayIndex}/${simClock.maxSimulatedDays} 天。课表 ${simClock.courseWeekdays.join('/')} · 每天 ${simClock.lessonsPerDay} 节${simClock.autoAdvance ? ' · 自动推进已开' : ''}`
-            : '日期模拟未开启'"
-        >
-          模拟 {{ simClock.enabled ? `第 ${simClock.dayIndex} 天` : '未开启' }}
-        </span>
-        <!-- 预算消耗预警条（累积 AI 调用）：成本护栏。无配置时显示「不限」，不猜默认值；
-             真实会话没有这套 AI 调用预算模型，恒显「0/不限」是噪音，故隐藏 -->
-        <span
-          v-if="!isRealMode"
-          class="cp-budget"
-          :class="`is-${budgetTone}`"
-          :title="budgetUsage.unlimited
-            ? `本会话累计 AI 调用 ${budgetUsage.used}（含重试）。当前未设置成本上限（不限）`
-            : `本会话累计 AI 调用 ${budgetUsage.used}/${budgetUsage.limit}（含重试）`"
-        >
-          <span class="cp-budget__label">AI 调用</span>
-          <!-- 进度量化统一走 .mk-minibar：预算三档（默认 / warn / full）与 ok/warn/bad 语义一一对应 -->
-          <span class="mk-minibar cp-budget__track">
-            <i
-              class="mk-minibar__fill"
-              :data-tone="budgetTone === 'full' ? 'bad' : budgetTone === 'warn' ? 'warn' : 'ok'"
-              :style="{ width: `${budgetPct}%` }"
-            ></i>
-          </span>
-          <span class="cp-budget__num">{{ budgetUsage.used }}/{{ budgetUsage.unlimited ? '不限' : budgetUsage.limit }}</span>
-        </span>
-        <!-- 2026-10-23：刷新统一跟顶栏（本页 watch(liveRefreshSeq) → refresh），状态条不再出第二颗 -->
-      </div>
-    </header>
-
     <!-- ===== hero（原型 renderSessionDetail）：会话身份 + 状态/阶段 pills + 真实能力动作 =====
          主标题传会话主题（2026-10-04 全站评审 P2-7：截断裸会话 ID 做 24px/700 主标题不可读，
          人类可读主题此前缩在 12.5px 副行）；无主题回退 shortId。会话 ID 降为 pills 行 meta。 -->
@@ -66,6 +14,33 @@
           class="mk-badge mk-badge--muted"
           :title="`路径进度按子任务统计（与「阶段推进」步点同源）：${pathProgressText}`"
         >路径 {{ pathProgressText }}</span>
+        <!-- 运行上下文（2026-12-10 用户「这不重复吗」）：原先单独一条 cp-topbar 承载
+             模式 / 自动驾驶 / 模拟日 / AI 预算，与壳层面包屑、hero 标题和状态条同屏重复。
+             现在折成 pills：页面只保留壳层一条头，唯一读数不丢，身份类重复项（仿真操控台
+             标题、截断 ID、返回钮）撤掉——返回由壳层面包屑/返回箭头承担。 -->
+        <span v-if="!isRealMode" class="mk-badge mk-badge--muted" :title="`仿真操控台 · 会话 ${sessionId}`">{{ modeText }}</span>
+        <span
+          v-if="!isRealMode && autopilotRunning"
+          class="mk-badge mk-badge--info"
+          :title="`自动驾驶进行中：已推进 ${Number(autopilot.steps || 0)} 步（暂停入口在下方控制台）`"
+        >自动驾驶 · {{ Number(autopilot.steps || 0) }} 步</span>
+        <span
+          v-if="!isRealMode && simClock"
+          class="mk-badge mk-badge--muted cp-simday"
+          :title="simClock.enabled
+            ? `日期模拟：起点 ${simClock.baseDate}。已推进 ${simClock.dayIndex}/${simClock.maxSimulatedDays} 天。课表 ${simClock.courseWeekdays.join('/')} · 每天 ${simClock.lessonsPerDay} 节${simClock.autoAdvance ? ' · 自动推进已开' : ''}`
+            : '日期模拟未开启'"
+        >
+          模拟 {{ simClock.enabled ? `第 ${simClock.dayIndex} 天` : '未开启' }}
+        </span>
+        <span
+          v-if="!isRealMode"
+          class="mk-badge cp-budget-badge"
+          :class="budgetBadgeCls"
+          :title="budgetUsage.unlimited
+            ? `本会话累计 AI 调用 ${budgetUsage.used}（含重试）。当前未设置成本上限（不限）`
+            : `本会话累计 AI 调用 ${budgetUsage.used}/${budgetUsage.limit}（含重试）`"
+        >AI 调用 {{ budgetUsage.used }}/{{ budgetUsage.unlimited ? '不限' : budgetUsage.limit }}</span>
         <!-- 阶段 pill：归一后的当前阶段（原型 pill--info 位）。
              当前阶段是「路径」且上一枚已经在写「路径 任务 x/y」时不再重复一枚只写「路径」的
              蓝底徽章——同一行两个「路径」，后一个没有值（2026-11-02 评审 R60）。 -->
@@ -144,12 +119,33 @@
           title="裁判终局评审 + 角色保真审计"
           @click="goSessionAudit"
         >评审报告</button>
+        <!-- 黑盒终态唯一的进程动作（2026-12-10）：重跑会新建会话，属于会话生命周期，
+             与删除同区；不再单占一条全宽控制台（那条在终态只剩一颗按钮 + 一句说明）。 -->
         <button
-          v-for="c in lifeControlsCockpit"
+          v-if="!isRealMode && isBlackbox && isTerminal"
+          type="button"
+          class="mk-btn"
+          :disabled="busy"
+          :title="blackboxRerunTitle"
+          @click="act('rerun')"
+        >按原输入重跑</button>
+        <!-- 危险动作与只读出口分区（2026-12-10）：此前「删除」与「评审报告」同排同尺寸，
+             中间没有任何缓冲，误点代价却被差着一整个量级。 -->
+        <button
+          v-for="c in lifeControlsNormal"
           :key="c.key"
           type="button"
           class="mk-btn"
-          :class="{ 'mk-btn--danger': c.tone === 'danger' }"
+          :disabled="busy"
+          :title="c.hint"
+          @click="runCockpitAction(c)"
+        >{{ c.label }}</button>
+        <span v-if="lifeControlsDanger.length" class="cp-hero__danger-sep" aria-hidden="true"></span>
+        <button
+          v-for="c in lifeControlsDanger"
+          :key="c.key"
+          type="button"
+          class="mk-btn mk-btn--danger"
           :disabled="busy"
           :title="c.hint"
           @click="runCockpitAction(c)"
@@ -204,7 +200,7 @@
          v-if="!isRealMode"（2026-10-11 走查）：条内每个分支都以 !isRealMode 为前提
          （① 自动驾驶 / ② 阶段操作 / ③′ 黑盒入口），真实会话下恒无内容 → 此前只剩一条
          18px 空带带 1px 下边框，像一条无来由的分隔线；无内容就不渲染。 -->
-    <div v-if="!isRealMode" class="cp-console">
+    <div v-if="!isRealMode && !(isBlackbox && isTerminal)" class="cp-console">
       <div class="cp-console__actions">
         <!-- ① 执行推进（跨阶段：自动驾驶（全流程后台）/ 停止自动驾驶；黑盒与真实会话不提供） -->
         <template v-if="!isRealMode && !isBlackbox">
@@ -212,10 +208,10 @@
             <button type="button" class="cp-btn" :disabled="busy" title="自动驾驶运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
           </template>
           <template v-else-if="!autopilotRunning">
-            <button v-if="!autopilotStopping" type="button" class="cp-btn cp-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">自动驾驶</button>
-            <button v-else type="button" class="cp-btn" disabled title="已请求停止自动驾驶：后台已停止推进" @click="act('autopilotStart')">已请求停止</button>
+            <button v-if="!autopilotStopping" type="button" class="cp-btn cp-btn--primary" :disabled="autopilotStartDisabled" :title="autopilotStartTitle" @click="act('autopilotStart')">{{ assistedAutopilotLabel }}</button>
+            <button v-else type="button" class="cp-btn" disabled title="已请求暂停：等当前回合返回后停住，进度与对话保留" @click="act('autopilotStart')">正在暂停（等待当前轮返回）…</button>
           </template>
-          <button v-else type="button" class="cp-btn" :disabled="busy" title="本轮结束后停止，进度与对话保留" @click="act('autopilotStop')">停止自动驾驶</button>
+          <button v-else type="button" class="cp-btn" :disabled="busy" title="当前回合结束后暂停，进度与对话保留；点「继续运行」从断点续跑" @click="act('autopilotStop')">暂停</button>
           <span class="cp-console__sep"></span>
         </template>
 
@@ -259,10 +255,7 @@
              会话停在 created、日志空白、主区全黑，运营只能干等（吴之遥 2026-12-04 实证）。
              暂停/继续复用自动驾驶的协作式语义：暂停=当前回合结束即停，继续=从断点续跑。 -->
         <template v-if="!isRealMode && isBlackbox">
-          <template v-if="isTerminal">
-            <button type="button" class="cp-btn" :disabled="busy" :title="blackboxRerunTitle" @click="act('rerun')">按原输入重跑</button>
-          </template>
-          <template v-else>
+          <template v-if="!isTerminal">
             <template v-if="autopilotQueued">
               <button type="button" class="cp-btn" :disabled="busy" title="运行名额已满，正在排队等待" @click="act('autopilotStop')">取消排队（第 {{ autopilot.queuePosition || 1 }} 位）</button>
             </template>
@@ -330,7 +323,7 @@
         :aria-controls="`cp-tabpanel-${st}`"
         :tabindex="activeTab === st ? 0 : -1"
         :title="stepTileTitle(st)"
-        :disabled="isBlackbox"
+        :disabled="isBlackbox && !isTerminal"
         @click="selectStageTab(st)"
       >
         <!-- 生命周期符号：只表达「走到哪一步」，不再是一枚彩色胶囊 -->
@@ -343,7 +336,7 @@
            路径的「全部折叠」由 PathJourneyPanel 经 data-stage-tools 挂到这里（2026-12-06），
            与目标页的「仅看学习者」同一条右缘；不再挂在路径卡头顶、悬在右栏上方。 -->
       <div class="cp-steptabs__aside">
-        <label v-if="activeTab === 'goal' && goalConversationMessages.length" class="cp-steptabs__check">
+        <label v-if="activeTab === 'goal' && goalConversationMessages.length && (!isBlackbox || isTerminal)" class="cp-steptabs__check">
           <input
             type="checkbox"
             :checked="learnerOnly"
@@ -376,14 +369,14 @@
         >
           <div class="mk-card__head">
             <h3 class="mk-card__title">黑盒运行</h3>
-            <span class="mk-card__meta">{{ blackboxRunStageText }}</span>
+            <span v-if="!isTerminal" class="mk-card__meta">{{ blackboxRunStageText }}</span>
           </div>
           <div class="cp-bbstate__body">
             <p v-if="blackboxFailureText" class="cp-bbstate__alert" role="alert">
               <span class="mk-badge mk-badge--bad">已中断</span>
               <span class="cp-bbstate__alert-text">{{ blackboxFailureText }}</span>
             </p>
-            <div class="cp-bbstate__row">
+            <div v-if="!isTerminal" class="cp-bbstate__row">
               <span class="cp-bbstate__label">当前步骤</span>
               <span class="cp-bbstate__value">{{ blackboxStepText }}</span>
             </div>
@@ -392,8 +385,19 @@
               <span class="cp-bbstate__value mono">{{ blackboxElapsedText }}</span>
             </div>
             <div class="cp-bbstate__row">
-              <span class="cp-bbstate__label">心跳</span>
-              <span class="cp-bbstate__value">{{ blackboxHeartbeatText }}</span>
+              <span class="cp-bbstate__label">{{ isTerminal ? '结束于' : '心跳' }}</span>
+              <span class="cp-bbstate__value">{{ isTerminal ? blackboxEndedText : blackboxHeartbeatText }}</span>
+            </div>
+            <!-- 终态摘要（2026-12-10 终态分叉）：结束后只剩「跑出了什么」这个问题，
+                 心跳/当前步骤都是运行中的语言。这里给一句阶段结论 + 两条内容计数。 -->
+            <div v-if="isTerminal" class="cp-bbstate__summary">
+              <p class="cp-bbstate__outcome">{{ blackboxOutcomeText }}</p>
+              <p class="cp-bbstate__facts">
+                <span>{{ goalRoundText || '目标对话暂无记录' }}</span>
+                <!-- 计数读的是 blackbox.publicTrace，不是抽屉里的日志条数（两者实测 1 vs 2）：
+                     标签必须写「公开轨迹」，否则与「课堂记录 2 条」当场打架。 -->
+                <span>公开轨迹 {{ blackboxTraceCount }} 条</span>
+              </p>
             </div>
             <p v-if="blackboxStalled" class="cp-bbstate__stalled" role="status">
               长时间无响应，可能队列阻塞或上游模型超时。
@@ -429,7 +433,7 @@
              路径内容（阶段折叠/任务行/资料引用/治理动作）长在座舱这一页（PathJourneyPanel）。
              2026-12-05：卡头标题「关联学习路径」撤掉（Tab 栏已写「路径」），
              只留右缘的治理动作条，做成贴合内容顶部的细行而不是整块卡头。 -->
-        <section v-if="!isBlackbox && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
+        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'path'" role="tabpanel" :id="`cp-tabpanel-path`" :aria-labelledby="`cp-tab-path`" class="mk-card">
           <div class="cp-stage-meta cp-stage-meta--tools">
             <!-- 右组只留面板治理动作（⋯）。路径难度/体量/截止已收敛到「目标」页：
                  难度 unknown 对运营没有信息量，体量与截止在目标确认方案里已有同源读数。
@@ -473,7 +477,7 @@
         <!-- Goal 对话（2026-12-05：卡头标题撤掉——上方 Tab 栏已经写着「目标」，
              这里再复读一遍「目标对话」纯属套壳。只留一条紧贴内容的轻量口径行，
              「仅看学习者」已上移到 Tab 栏右端，不再在同一屏出现第二个同义开关。） -->
-        <section v-if="!isBlackbox && activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
+        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'goal'" role="tabpanel" :id="`cp-tabpanel-goal`" :aria-labelledby="`cp-tab-goal`" class="mk-card">
           <div v-if="session" class="cp-stage-meta">
             <span>{{ goalConversationMessages.length ? `${goalConversationMessages.length} 条对话` : '暂无记录' }}</span>
             <template v-if="goalConverged"> · 已确认</template>
@@ -634,7 +638,7 @@
 
 
         <!-- Learn 课堂（2026-12-05：卡头标题「教学课堂」撤掉，Tab 栏已写「学习」） -->
-        <section v-if="!isBlackbox && activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
+        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'learning'" role="tabpanel" :id="`cp-tabpanel-learning`" :aria-labelledby="`cp-tab-learning`" class="mk-card">
           <!-- 未进入（○ 阶段还没走到）：不给灰掉不可点的课表树 + 右侧死黑空栏。
                那两样并排只会读成「这里有课但你打不开」，而实际是「还没开课」。
                2026-12-05 用户走查：一块居中轻空态说清事实即可。 -->
@@ -748,6 +752,10 @@
                            运营在座舱里能直接看到老师当时摆的图，而不是只看到「见图」二字。 -->
                       <div v-if="entry.message.figures?.length" class="cp-board-update">
                         <span class="cp-board-update__label">白板更新</span>
+                        <span
+                          v-if="entry.message.figures.some((f) => f.supersededBy)"
+                          class="cp-board-update__label"
+                        >已被后续版替代（审计快照）</span>
                       </div>
                       <TeachingDiagram
                         v-for="(diagram, di) in entry.message.diagrams"
@@ -824,7 +832,7 @@
         <!-- 总结（2026-12-05：卡头整块撤掉——标题「学习总结」与 Tab 栏的「总结」重复，
              那句「学习者资料在目标页」也一并删：资料已收进目标页右侧折叠项，
              不再需要跨页指路；指向一个「本来就在同屏」的东西只会让读者多跳一次）。 -->
-        <section v-if="!isBlackbox && activeTab === 'wrapup'" role="tabpanel" :id="`cp-tabpanel-wrapup`" :aria-labelledby="`cp-tab-wrapup`" class="mk-card">
+        <section v-if="(!isBlackbox || isTerminal) && activeTab === 'wrapup'" role="tabpanel" :id="`cp-tabpanel-wrapup`" :aria-labelledby="`cp-tab-wrapup`" class="mk-card">
           <!-- 未进入：同 Learn 页，不给灰课表树 + 死黑空栏 -->
           <div v-if="stepState('wrapup') === 'idle'" class="cp-stage-empty">
             <p class="cp-stage-empty__title">还没有课后总结</p>
@@ -1149,7 +1157,7 @@
           <button type="button" class="cp-sidebar__toggle" :class="{ 'is-open': sidebarOpen.run }" @click="sidebarOpen.run = !sidebarOpen.run">
             <span class="cp-sidebar__toggle-icon">{{ sidebarOpen.run ? '▾' : '▸' }}</span>
             <span>运行状态</span>
-            <span class="cp-sidebar__toggle-hint">{{ sessionStatusLabel }}</span>
+            <span v-if="!isTerminal" class="cp-sidebar__toggle-hint">{{ sessionStatusLabel }}</span>
           </button>
           <div v-if="sidebarOpen.run" class="cp-sidebar__body">
             <!-- 同一份内芯（审核 #73 去重）；阶段行恒渲染——本宿主外层已排除 real 模式，
@@ -1394,7 +1402,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 // 课堂转录里的视觉产物：与学习者侧同一套确定性渲染组件（同一份 spec → 同一张图）
 import TeachingDiagram from '@/components/TeachingDiagram.vue'
 import TeachingFigure from '@/components/TeachingFigure.vue'
-import { runHealthTone, statusText, sessionStatusBadgeCls } from './statusText'
+import { statusText, sessionStatusBadgeCls } from './statusText'
 import { personaDisplayName } from './cardDisplay'
 import { AUTOPILOT_STALE_MS } from './cockpitAutopilot'
 // 路径域状态文案/徽章的唯一映射在 opsShared（active 在路径域是「学习中」，与会话域的「进行中」不同）
@@ -1451,28 +1459,8 @@ const sessionProfileId = computed(() => {
   const p = (session.value?.virtual_learner_profiles || {}) as Record<string, unknown>
   return String(p.id || '')
 })
-/** 来源页（subPage.from）→ 返回钮文案：按真实返回目标命名，不再一律「画像」
-    （2026-10-06 审核 #69：from.view 可为 virtual/learner/user，座舱此前忽略 view 恒显「画像」）
-    无 from 的真实控制台（2026-10-12 起路径也从列表进座舱）：按当前场景命名返回目标——
-    学习路径列表进来显「← 路径列表」、目标对话进来显「← 目标对话」，不再一律「会话列表」。 */
-const FROM_BACK_LABEL: Record<string, string> = { virtual: '画像', learner: '学习者', user: '用户' }
-const SCENE_BACK_LABEL: Record<string, string> = {
-  'learning-paths': '路径列表',
-  'goal-conversations': '目标对话',
-  'teaching-sessions': '教学会话列表'
-}
 const route = useRoute()
 const router = useRouter()
-const backLabel = computed(() => {
-  const from = subPage.value?.from
-  if (from) return FROM_BACK_LABEL[from.view] || from.label || '返回'
-  if (sessionProfileId.value) return '画像' // 从一级进三级 → 也回该会话所属画像
-  if (isRealMode.value) {
-    const page = typeof route?.params?.page === 'string' ? route.params.page : ''
-    return SCENE_BACK_LABEL[page] || '教学会话列表'
-  }
-  return '虚拟学习者'
-})
 /** 返回：有来源 → 回来源页；否则回该会话所属画像（二级）；都没有 → 回一级 */
 function goBack() {
   const from = subPage.value?.from
@@ -1561,6 +1549,9 @@ const budgetTone = computed(() => {
   if (pct >= 70) return 'warn'
   return 'ok'
 })
+const budgetBadgeCls = computed(() => (budgetTone.value === 'full'
+  ? 'mk-badge--bad'
+  : budgetTone.value === 'warn' ? 'mk-badge--warn' : 'mk-badge--muted'))
 
 const isBlackbox = computed(() => !!(stageResults.value.blackbox || stageResults.value.experiment))
 const blackboxTraceCount = computed(() => {
@@ -1667,6 +1658,28 @@ const blackboxHeartbeatText = computed(() => {
   return `${durationText(age)}前`
 })
 
+/** 终态「结束于」：心跳在结束后没有意义，改用完成时间（缺失时回退会话更新时间） */
+const blackboxEndedText = computed(() => {
+  const raw = firstText(
+    autopilot.value.completedAt,
+    session.value?.completedAt,
+    session.value?.updatedAt
+  )
+  return raw ? formatTime(raw) : '时间未记录'
+})
+
+/** 终态结论：已完成哪些阶段、哪些没进入。失败原因由卡内告警条单独承载，不在这里复读。 */
+const blackboxOutcomeText = computed(() => {
+  if (!isTerminal.value || blackboxFailureText.value) return ''
+  const done = stageFlow.filter((st) => stageDone(st)).map((st) => stageLabel(st))
+  const rest = stageFlow.filter((st) => !stageDone(st)).map((st) => stageLabel(st))
+  /* 用「停在」而不是「已完成」：stageDone 在终态按生命周期推进判定（走到 goal 即算 done），
+     并不等于目标真的确认了；这条会话正是 goal 未确认、在目标阶段结束。 */
+  if (done.length && rest.length) return `停在${done[done.length - 1]}阶段；${rest.join('、')}未进入。`
+  if (done.length === stageFlow.length) return '四个阶段都已完成。'
+  return '实验已结束，没有阶段产出。'
+})
+
 /** 超时判定：运行中且最近活动超过与后端同值的僵尸阈值 */
 const blackboxStalled = computed(() =>
   autopilotRunning.value && blackboxAgeMs.value > AUTOPILOT_STALE_MS
@@ -1752,8 +1765,8 @@ const statusTitle = computed(() => {
         ? '课堂中断'
         : TERMINAL_STATUSES.includes(state)
           ? '课堂已完成'
-          : isPaused.value
-            ? '已暂停 · 自动推进已冻结（可继续或终止）'
+          : isPaused.value || (!isTerminal.value && autopilot.value.status === 'stopped')
+            ? '已暂停 · 自动推进已停止（可继续或终止）'
             : '课堂进行中'
 })
 
@@ -1773,7 +1786,6 @@ const runLifecycleState = computed(() =>
  * 状态点健康档（R2，与 RunStateBadge 同源：runHealthTone → runStateTone）。
  * 页头：会话未加载 → muted（「暂无数据」），不猜成「需关注」。
  */
-const headerHealth = computed(() => runHealthTone(session.value ? runLifecycleState.value : null))
 
 /**
  * 「运行状态」卡状态点：自动驾驶终态优先，无自动驾驶状态时回到会话生命周期。
@@ -1787,6 +1799,13 @@ const {
   stageResults, session, busy, isTerminal, isPaused, runLifecycleState,
   // 惰性读取：hasPath 在本文件后半段才定义（computed 求值发生在渲染时，不会踩 TDZ）
   computed(() => hasPath.value)
+)
+
+/** 辅助模式启动/恢复按钮（2026-12-10 启停走查）：暂停后同一颗按钮写「继续运行」。
+    此前写死「自动驾驶」，读者得自己把「刚停过一次」和「可以续跑」拼起来；
+    黑盒档已有同义标签，两档在这里对齐。 */
+const assistedAutopilotLabel = computed(() =>
+  !isTerminal.value && autopilot.value.status === 'stopped' ? '继续运行' : '自动驾驶'
 )
 
 /** 驱动器行（2026-10-19 运营走查）：排队位置与心跳年龄——「在跑」与「在跑但不动」的唯一区分证据。
@@ -1850,10 +1869,20 @@ function goExecLogs() {
   openSession(sessionId.value)
 }
 
-/** 会话评审报告（2026-11-22 审计）：黑盒终态会话直达双评估报告页，自动生成 */
+/** 会话评审报告（2026-11-22 审计）：黑盒终态会话直达双评估报告页，自动生成。
+ *  2026-12-10：把操控台的来源画像带成 fromProfile——否则从「画像 → 座舱 → 评审报告」
+ *  进来后报告页没有「返回画像」入口；报告深链本身由 AdminConsole 按场景级目标处理，
+ *  不再被 subPage.from 的「返回来源页」逻辑带回画像。 */
 function goSessionAudit() {
   if (!sessionId.value) return
-  void router.push({ path: '/admin/session-audit', query: { session: sessionId.value } })
+  const from = subPage.value?.from
+  const fromProfile = from?.view === 'virtual' ? from.id : ''
+  void router.push({
+    path: '/admin/session-audit',
+    query: fromProfile
+      ? { session: sessionId.value, fromProfile }
+      : { session: sessionId.value }
+  })
 }
 
 /**
@@ -1892,7 +1921,7 @@ function parseAdvisory(raw: unknown): {
   learnerAt: string
 } | null {
   let a: Record<string, unknown> = {}
-  if (typeof raw === 'string') { try { a = asRecord(JSON.parse(raw)) } catch { a = {} } } else a = asRecord(raw)
+  if (typeof raw === 'string') { try { a = asRecord(JSON.parse(raw)) } catch { a = {} } } else a = asRecord(raw) /* eslint-disable-line local/no-silent-empty-catch -- JSON 解析兜底，不是取数失败 */
   const ui = asRecord(a.ui)
   const priority = String(a.priority || '')
   const title = String(a.title || ui.title || '')
@@ -1989,7 +2018,7 @@ const extensionObservability = computed(() => {
   for (const raw of candidates) {
     if (!raw) continue
     let obj: Record<string, unknown> = {}
-    if (typeof raw === 'string') { try { obj = asRecord(JSON.parse(raw)) } catch { obj = {} } } else obj = asRecord(raw)
+    if (typeof raw === 'string') { try { obj = asRecord(JSON.parse(raw)) } catch { obj = {} } } else obj = asRecord(raw) /* eslint-disable-line local/no-silent-empty-catch -- JSON 解析兜底，不是取数失败 */
     const obs = asRecord(obj.extensionObservability)
     if (!obs.kind) continue
     return {
@@ -2072,7 +2101,9 @@ function syncStageQuery(st: StageKey) {
   }
 }
 function selectStageTab(st: StageKey) {
-  if (isBlackbox.value) return
+  /* 黑盒运行中锁页签：阶段正文不渲染，切了只会看到同一张盲盒卡；
+     终态放开，读者要复盘目标对话 / 路径 / 课程时不再被锁死（2026-12-10）。 */
+  if (isBlackbox.value && !isTerminal.value) return
   activeTab.value = st
   /* 同步内存落点：从座舱进学习者详情再返回时（subPage.from.stage）仍落同一阶段 */
   if (subPage.value && subPage.value.stage !== st) {
@@ -2520,6 +2551,9 @@ const pathReviewReplan = computed(() => {
 /* Path 空态同样只反映状态，不写跨阶段操作引导；真实模式明示数据边界 */
 const pathEmptyHint = computed(() => {
   if (isRealMode.value) return '该真实会话尚未生成路径（无关联学习路径）。'
+  /* 终态黑盒：运行已经在目标阶段结束，再说「目标未确认」会和阶段条 ✓ / 右栏
+     「目标澄清已结束」打架——只陈述事实：这次没有生成路径。 */
+  if (isBlackbox.value && isTerminal.value) return '本次黑盒运行在目标阶段结束，未生成路径。'
   return goalConverged.value ? '尚无路径。' : '尚无路径：目标未确认。'
 })
 
@@ -2882,7 +2916,7 @@ const {
 
 const {
   effectiveStageIndex, stageDone, stageActive,
-  stageProgress, stageMiniStatus, pathProgressText, wrapupLessonStat
+  stageProgress, stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat
 } = useCockpitStages({
   currentStage, bindings, stageStatus, stageResults,
   isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
@@ -3039,6 +3073,13 @@ watch([classroomCrumbTitle, subPage], ([title, sp]) => {
 const heroLifecycleState = computed(() => {
   if (!session.value) return ''
   if (isPaused.value) return 'paused'
+  /* 2026-12-10 启停走查：辅助模式没有 teaching.paused，暂停落在 autopilot.status=stopped。
+     此前这里让顶层 status=running 抢先生效，hero 写「进行中」、右栏写「已停止自动驾驶」，
+     同一屏两种状态。终态优先，未终态且驱动已停才判暂停。 */
+  if (!isTerminal.value && autopilot.value.status === 'stopped') return 'paused'
+  /* 启动窗口（2026-12-10 启停走查）：start 只写 autopilot=running，会话 status 要等首轮
+     写回才变 running；在此之前 hero 若照读 created，顶栏「自动驾驶 · 0 步」旁就挂着「已创建」。 */
+  if (!isTerminal.value && autopilotRunning.value && normalized(session.value?.status) === 'created') return 'running'
   return normalized(session.value?.status) || terminalStatus.value || runLifecycleState.value
 })
 /* 状态 pill 的主语必须与 H1 同一个对象（2026-11-02 P0-3）：真实控制台里 H1 已换成路径名
@@ -3160,9 +3201,8 @@ function stepTileTitle(st: StageKey) {
   const status = stepStatusLabel(st)
   const metric = stepMeta(st)
   const body = `${stageLabel(st)} · ${status}${metric ? ` · ${metric}` : ''}`
-  return isBlackbox.value
-    ? `黑盒模式下阶段不可手动切换（${body}）`
-    : `查看「${stageLabel(st)}」阶段 · ${body}。阶段完成＝全部课程学完（课堂已收尾或已出总结）`
+  if (isBlackbox.value && !isTerminal.value) return `黑盒模式下阶段不可手动切换（${body}）`
+  return `查看「${stageLabel(st)}」阶段 · ${body}。阶段完成＝全部课程学完（课堂已收尾或已出总结）`
 }
 /* 2026-11-04：页头「路径 任务 x/y」徽章与「阶段推进」Path 瓦片副标同源同串，
    同屏出现两次（评审「同屏重复」）。Path 瓦片已常驻该串时页头不再复述一遍。 */
@@ -3600,7 +3640,9 @@ const blackboxStatusWord = computed(() => {
 const sessionStatusLabel = computed(() => {
   if (isRealMode.value) return '只读'
   if (isBlackbox.value) return blackboxStatusWord.value
-  if (isPaused.value) return '已暂停 · 自动推进已冻结'
+  /* 与 hero 徽章、右栏状态卡同源（2026-12-10 启停走查）：暂停/终止后不再回读原始 status；
+     否则「已暂停」的运行状态卡旁边还写「进行中」。 */
+  if (runLifecycleState.value === 'paused') return '已暂停'
   if (autopilotRunning.value) return '自动驾驶'
   // 状态词一律走全局字典（单源）：running → 进行中，不再在页内另写一套同义词
   return statusText(String(session.value?.status ?? ''))
@@ -4027,16 +4069,22 @@ async function resumeSession() {
     toast.error(`恢复失败：${errMsg(e)}`)
   } finally { busy.value = false }
 }
-async function stopLearning() {
-  if (busy.value) return
-  // 语义与文案由统一模型提供（vlab-controls stop），此处只执行动作
+async function terminateSession() {
+  if (busy.value || !sessionId.value) return
+  /* 会话级终止（2026-12-10 启停走查）：此前调 stop-learning，那是「教学阶段紧急停止」，
+     在 goal/path 阶段只写 manualStop、会话仍是 running；顶栏于是同时出现
+     「重试/终止/删除」与「自动驾驶」。改用批量终止同一端点（dryRun=false 落地），
+     标记 abandoned 并撤销租约，与确认文案「终止后不可恢复」一致。 */
   busy.value = true
   try {
-    await adminVirtualLearnersApi.stopVirtualLearning(sessionId.value)
-    toast.success('已终止学习会话')
+    await adminVirtualLearnersApi.terminateVirtualSessions({
+      sessionIds: [sessionId.value],
+      dryRun: false
+    })
+    toast.success('已终止会话')
     void refresh()
   } catch (e) {
-    toast.error(`停止失败：${errMsg(e)}`)
+    toast.error(`终止失败：${errMsg(e)}`)
   } finally { busy.value = false }
 }
 async function restartLearning() {
@@ -4066,7 +4114,7 @@ const lifeStateCockpit = computed<VsLifecycleState>(() => {
 const lifeHandlersCockpit: Partial<Record<VsControlKey, () => void>> = {
   pause: pauseSession,
   resume: resumeSession,
-  stop: stopLearning,
+  stop: terminateSession,
   retry: restartLearning,
   delete: () => { void removeSession() }
 }
@@ -4081,6 +4129,10 @@ const lifeControlsCockpit = computed(() =>
        「自动驾驶」是同一件事的两个入口——只留操作栏那个；teaching 冻结暂停不受影响 */
     .filter((c) => !(c.key === 'resume' && (autopilot.value.status || '') === 'stopped' && !isPaused.value))
 )
+/** hero 动作分区：危险动作（删除/终止）单独成组，和只读出口之间加一条分隔线 */
+const lifeControlsNormal = computed(() => lifeControlsCockpit.value.filter((c) => c.tone !== 'danger'))
+const lifeControlsDanger = computed(() => lifeControlsCockpit.value.filter((c) => c.tone === 'danger'))
+
 /** 统一操作入口：需确认的操作（stop/retry）先过模型文案确认，再执行 */
 function runCockpitAction(c: VsControlDef) {
   const fn = lifeHandlersCockpit[c.key]
@@ -4419,58 +4471,18 @@ async function copyRawJson() {
   overflow-y: auto;
   overflow-x: hidden;
 }
-.cp-topbar {
-  /* 状态条外观（表面/描边/间距/内容协议）由 .mk-status 提供，本类只负责"粘性放置" */
-  background: var(--mk-bg);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  /* 下边距 12＝与 hero 的气（2026-12-06）：本页 gap 为 0，这口气原先写在 .cp-hero 的
-     margin-top 上，把无顶栏的真实会话也一起往下推了 12px。挂在顶栏上后，
-     只有顶栏存在时才留气，真实会话的页名回到与其他详情页同一 y。 */
-  margin: -8px -8px 12px;
-  padding: 8px 8px 0;
+/* 危险动作前的分区线：只做视觉缓冲，不给红色块加粗——删除仍是按钮尺寸，不能变成主按钮 */
+.cp-hero__danger-sep {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  background: var(--mk-line);
 }
-.cp-topbar__autopilot {
-  font-size: var(--mk-fs-micro);
-  font-weight: 700;
-  color: var(--mk-amber);
-  padding: 2px 9px;
-  border-radius: var(--mk-radius-xs);
-  background: var(--mk-amber-bg);
-  white-space: nowrap;
-}
-/* 顶栏标题内的会话 ID（2026-10-06 审核 #67）：模板引用了 .cp-title__id 但全仓零定义，
-   此前 ID 继承父级 .mk-status__title 的 15px/700 与标题同档抢眼；hero 里同一 ID 按
-   micro/muted/400 弱化处理，两处对齐 */
-.cp-title__id { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
-
-/* 预算消耗预警条（顶栏：累积 AI 调用 used/limit，分档变色） */
-/* 预算消耗预警条（顶栏：累积 AI 调用 used/limit，分档变色）
-   进度量化走 .mk-minibar（track/fill 形状与三段 tone 由原语提供），本类只保留胶囊外观与分档底色 */
-.cp-budget {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--mk-radius-xs);
-  border: 1px solid var(--mk-line);
-  background: var(--mk-card-foot-bg);
-  font-size: var(--mk-fs-micro);
-  white-space: nowrap;
-  cursor: help;
-}
-.cp-budget__label { font-weight: 700; color: var(--mk-muted); }
-.cp-budget__track { width: 56px; }
-.cp-budget__num { font-weight: 800; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
-.cp-budget.is-warn { border-color: rgba(245, 158, 11, 0.45); background: var(--mk-amber-bg); }
-.cp-budget.is-full { border-color: rgba(239, 68, 68, 0.5); background: var(--mk-red-bg); }
-.cp-budget.is-full .cp-budget__num { color: var(--mk-red); }
 
 /* ===== 统一控制台（阶段 tab + 该阶段操作，置顶汇聚） ===== */
 /* 教学建议条（原型 .note--warn 词表：琥珀软底 + amber 字，micro 级）；位于 hero 之下、控制台之上 */
 .cp-advisory {
-  display: flex; align-items: baseline; gap: 8px;
+  display: flex; align-items: baseline; gap: var(--wf-space-2);
   margin: 12px 0 0; padding: 10px 12px;
   border-radius: var(--mk-radius-md);
   background: var(--mk-amber-bg); color: var(--mk-amber);
@@ -4485,7 +4497,7 @@ async function copyRawJson() {
 .cp-console {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding: 8px 12px;
   border: 1px solid var(--mk-line);
@@ -4494,7 +4506,7 @@ async function copyRawJson() {
   box-shadow: none;
   margin-top: 12px;
 }
-.cp-console__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-console__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-console__sep { width: 1px; height: 18px; background: var(--mk-line); flex-shrink: 0; }
 
 .cp-console__note { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -4503,11 +4515,11 @@ async function copyRawJson() {
 .cp-bbstate--ok { border-left-color: var(--mk-green, #2f9e63); }
 .cp-bbstate--warn { border-left-color: var(--mk-amber, #b87612); }
 .cp-bbstate--bad { border-left-color: var(--mk-red, #cf3b3b); }
-.cp-bbstate__body { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.cp-bbstate__body { display: grid; gap: var(--wf-space-2); padding: 14px 16px 16px; }
 .cp-bbstate__alert {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--mk-radius-sm);
@@ -4517,18 +4529,32 @@ async function copyRawJson() {
   color: var(--mk-ink);
 }
 .cp-bbstate__alert-text { min-width: 0; overflow-wrap: anywhere; }
-.cp-bbstate__row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; font-size: var(--mk-fs-micro); line-height: 1.6; }
+.cp-bbstate__row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--wf-space-2); font-size: var(--mk-fs-micro); line-height: 1.6; }
 .cp-bbstate__label { color: var(--mk-faint); }
 .cp-bbstate__value { color: var(--mk-ink); }
 .cp-bbstate__stalled { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-amber, #b87612); }
 .cp-bbstate__idle { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-muted); }
-.cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+/* 终态摘要：一行阶段结论 + 两条内容计数，替代运行中的「当前步骤/心跳」 */
+.cp-bbstate__summary {
+  display: grid;
+  gap: var(--wf-space-1);
+  padding-top: var(--wf-space-3);
+  border-top: 1px solid var(--mk-line);
+}
+.cp-bbstate__outcome { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-ink); }
+.cp-bbstate__facts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wf-space-3);
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+.cp-bbstate__actions { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); margin-top: 2px; }
 
 /* ===== 原型 renderSessionDetail 骨架：hero / 教学闭环 .loop / 阶段推进 .stepper / 双栏 ===== */
-/* hero 不再自加上边距（2026-12-06 全站走查）：本页 gap 为 0，原写法用 12px margin 给顶栏
-   下面留气，代价是**真实会话（无顶栏）**时页名比所有其他详情页低 12px——
-   学习者 / 虚拟 / 账号 / Skill / 导入卡五个详情页的页名都在 82，只有这里在 94。
-   间距改由顶栏自己的下边距提供（见 .cp-topbar），hero 与其余详情页对齐。 */
+/* hero 不自加上边距（2026-12-06 全站走查）：页面 gap 为 0，页名与其余详情页同一 y。
+   2026-12-10：本页第二条头（cp-topbar）撤掉后，这里不再需要为它留气。 */
 .cp-hero { margin: 0 2px; }
 /* 会话 ID meta（pills 行内 mono 小字，2026-10-04 P2-7）：主标题已让位给会话主题，
    ID 不再以 24px/700 出现；meta 弱化为 muted 微字号，全量 ID 走 title */
@@ -4537,7 +4563,7 @@ async function copyRawJson() {
 /* 卡体（mk-card 头下内容衬距；mk 原语无 .mk-card__body，用本页局部类） */
 .cp-cardbody { padding: 12px 14px 16px; }
 /* 路径卡头右组：meta 与面板治理动作同排；面板 Teleport 进来的 ⋯ 就落在这里 */
-.cp-path-head-right { display: inline-flex; align-items: center; gap: 8px; }
+.cp-path-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); }
 .cp-path-acts { display: inline-flex; align-items: center; }
 
 /* .cp-loop 一族 2026-10-19 随「教学闭环定位」卡下线（用户走查「这不重复吗」→ 拍板删卡）：
@@ -4559,13 +4585,13 @@ async function copyRawJson() {
    现改为与 .mk-subtab 同一配方：9px 上下衬 + micro 字级，高度随字号同比抬，
    四个详情页的页签条在同一 y、同一高。 */
 .cp-steptabs {
-  display: flex; align-items: stretch; gap: 4px;
+  display: flex; align-items: stretch; gap: var(--wf-space-1);
   margin-top: 10px; padding: 0 2px;
   border-bottom: 1px solid var(--mk-line);
 }
 .cp-steptab {
   position: relative; flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   padding: 9px 12px;
   border: 0; background: transparent;
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 500;
@@ -4605,11 +4631,11 @@ async function copyRawJson() {
 /* 右侧就地操作：贴右缘，与 Tab 同一条基线 */
 .cp-steptabs__aside {
   margin-left: auto; flex: none;
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding-right: 4px;
 }
 .cp-steptabs__check {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   cursor: pointer; user-select: none;
 }
@@ -4622,7 +4648,7 @@ async function copyRawJson() {
 /* 阶段正文的轻量口径行（2026-12-05）：替代原来的整块 mk-card__head。
    它只报「这一阶段有几条东西」和右缘治理动作，不再复读阶段名。 */
 .cp-stage-meta {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 10px 16px 0;
   font-size: var(--mk-fs-micro); color: var(--mk-faint);
 }
@@ -4644,7 +4670,7 @@ async function copyRawJson() {
 .cp-adv-ptr__status { color: var(--mk-amber); }
 /* 未进入阶段的居中轻空态：不给灰课表树，也不给死黑空栏 */
 .cp-stage-empty {
-  display: grid; gap: 6px; place-items: center; text-align: center;
+  display: grid; gap: var(--wf-space-2); place-items: center; text-align: center;
   padding: 56px 24px;
 }
 .cp-stage-empty__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-muted); }
@@ -4652,14 +4678,14 @@ async function copyRawJson() {
 
 /* 右栏容器（2026-12-05）：目标确认方案与学习者资料两块各自独立堆叠。
    此前资料挂在方案 aside 内部，没生成方案时资料会跟着一起消失——那是错耦合。 */
-.cp-goal-side { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.cp-goal-side { display: grid; gap: var(--wf-space-3); align-content: start; min-width: 0; }
 /* 资料折叠项在「没有目标方案」时独占本栏：这时的顶部边线没有意义，去掉 */
 .cp-goal-mats--solo { margin-top: 0; border-top: 0; padding-top: 0; }
 
 /* 学习者资料折叠项（右栏，2026-12-05）：默认收起，summary 只报份数。 */
 .cp-goal-mats { margin-top: 0; border-top: 1px solid var(--mk-line); padding-top: 10px; }
 .cp-goal-mats__summary {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   cursor: pointer; list-style: none;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
   user-select: none;
@@ -4677,7 +4703,7 @@ async function copyRawJson() {
   font-family: var(--mk-mono); font-variant-numeric: tabular-nums;
   color: var(--mk-faint);
 }
-.cp-goal-mats__body { display: grid; gap: 10px; margin-top: 10px; }
+.cp-goal-mats__body { display: grid; gap: var(--wf-space-2); margin-top: 10px; }
 
 /* 会话级卡片已归位各阶段页（2026-10-12 四页拆分），原 .cp-detail-grid 双栏栅格退役 */
 .cp-turns td { vertical-align: top; }
@@ -4687,10 +4713,10 @@ async function copyRawJson() {
 .cp-turns-empty { padding: 14px 16px; }
 
 /* ===== 学习者资料（上传 / 联网采集）：一行一资料，理解摘要为主体 ===== */
-.cp-mat { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
+.cp-mat { display: grid; gap: var(--wf-space-1); padding: 12px 0; border-bottom: 1px solid var(--mk-line); }
 .cp-mat:first-child { padding-top: 0; }
 .cp-mat:last-child { padding-bottom: 0; border-bottom: 0; }
-.cp-mat__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cp-mat__head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .cp-mat__name { flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-mat__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-mat__subject { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); line-height: 1.6; overflow-wrap: anywhere; }
@@ -4700,8 +4726,8 @@ async function copyRawJson() {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cp-mat__none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.cp-mat__chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.cp-mat__foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.cp-mat__chips { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
+.cp-mat__foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--wf-space-2); font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-mat__fact { overflow-wrap: anywhere; }
 .cp-mat__src { color: var(--mk-blue-text); text-decoration: none; }
 .cp-mat__src:hover { text-decoration: underline; }
@@ -4721,7 +4747,7 @@ async function copyRawJson() {
   border-radius: 0;
   animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
 }
-.cp-matview__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.cp-matview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-matview__head .mk-modal__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-matview__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-matview__text {
@@ -4737,7 +4763,7 @@ async function copyRawJson() {
 .cp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: start;
   margin-top: 14px;
 }
@@ -4745,7 +4771,7 @@ async function copyRawJson() {
 .cp-body--solo { grid-template-columns: minmax(0, 1fr); }
 .cp-main {
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-content: start;
   align-self: start;
   min-width: 0;
@@ -4791,7 +4817,7 @@ async function copyRawJson() {
 /* ===== Sidebar ===== */
 .cp-sidebar {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-content: start;
   position: sticky;
   top: 84px;
@@ -4808,7 +4834,7 @@ async function copyRawJson() {
 .cp-sidebar__toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   width: 100%;
   padding: 10px 14px;
   border: none;
@@ -4825,7 +4851,7 @@ async function copyRawJson() {
 .cp-sidebar__toggle.is-open { border-bottom: 1px solid var(--mk-line); }
 .cp-sidebar__toggle-icon { font-size: var(--mk-fs-micro); color: var(--mk-faint); width: 14px; flex-shrink: 0; }
 .cp-sidebar__toggle-hint { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
-.cp-sidebar__body { padding: 10px 14px 14px; display: grid; gap: 8px; }
+.cp-sidebar__body { padding: 10px 14px 14px; display: grid; gap: var(--wf-space-2); }
 
 /* ----- Run in sidebar：.cp-run* 内芯样式已随审核 #73 抽取迁至
    session-cockpit/RunStatusPanel.vue（Learn 卡与折叠面板两宿主共用），此处不再保留副本。 */
@@ -4847,7 +4873,7 @@ async function copyRawJson() {
 .cp-logdrawer__tabs {
   flex: none;
   display: flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 10px 20px 0;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -4871,7 +4897,7 @@ async function copyRawJson() {
 .cp-logdrawer__body--logs .cp-logs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
 .cp-logdrawer__body--logs .cp-logs__filter { flex: none; }
 /* 抽屉里日志行放宽：正文与原文 JSON 不再被 300px 窄栏挤成细条。 */
-.cp-logdrawer .cp-log { gap: 8px; }
+.cp-logdrawer .cp-log { gap: var(--wf-space-2); }
 /* 原文 JSON 展开后不再自己限高（2026-12-09 抽屉审计）：原先 max-height:42vh + 内滚，
    而 .cp-logs 已是滚动容器、.cp-logdrawer__body 又是一层——三层套娃，滚轮到底滚哪个
    全靠运气。纵向交给 .cp-logs 单一滚动；限高只留在不需要它的窄栏档（下面那条）。 */
@@ -4885,7 +4911,7 @@ async function copyRawJson() {
      下沿半行）——解除定高让日志自然生长（同目标对话 R10 判例）；
      「最近 60 条」窗口口径与跟随逻辑保持不变（无内滚后恒为跟随态） */
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 2px 0 8px;
 }
 .cp-logs-bar { display: flex; justify-content: flex-end; padding-bottom: 4px; }
@@ -4896,7 +4922,7 @@ async function copyRawJson() {
   padding: 2px 9px; border-radius: var(--mk-radius-xs); background: rgba(217, 119, 6, 0.08);
 }
 .cp-logs__follow:hover { background: rgba(217, 119, 6, 0.15); }
-.cp-logs__filter { display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--mk-line); margin-bottom: 4px; }
+.cp-logs__filter { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--mk-line); margin-bottom: 4px; }
 .cp-logs__filter-chip {
   padding: 2px 8px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); font: inherit; font-size: var(--mk-fs-micro); font-weight: 600;
@@ -4922,7 +4948,7 @@ async function copyRawJson() {
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: 6px; }
+.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--mk-radius-sm); }
 .cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
 .cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，
@@ -4932,7 +4958,7 @@ async function copyRawJson() {
 .cp-btn--primary:hover:not(:disabled) { color: var(--mk-on-fill); opacity: 0.9; }
 /* 危险动作按钮改用 mk 原语 .mk-btn--danger（hero 动作区）；原 .cp-danger-btn 已删 */
 .cp-turn-cap {
-  width: 56px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--mk-line);
+  width: 56px; padding: 5px 6px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
 }
 .cp-turn-cap-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -4941,11 +4967,11 @@ async function copyRawJson() {
    （2026-10-06 审核 #70）：空态语言全站唯一，T2 硬约束「空态用 MkEmptyState」落位 */
 
 /* Log line */
-.cp-log { display: flex; align-items: baseline; gap: 6px; font-size: var(--mk-fs-micro); flex-wrap: wrap; }
+.cp-log { display: flex; align-items: baseline; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); flex-wrap: wrap; }
 /* 条目分割（2026-10-31 四轮评审 R6）：自动跟随滚到中部时，上一条的尾巴（39.9s / ▸ 原文）
    紧贴下一条的头部（18:31:20 学习者回复），人眼会把耗时读成时间戳——给一条分隔线 */
 .cp-log + .cp-log { border-top: 1px solid var(--mk-line); padding-top: 6px; }
-.cp-log--error { padding: 4px 8px; border-radius: 6px; background: var(--mk-red-bg); }
+.cp-log--error { padding: 4px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg); }
 .cp-log__time { color: var(--mk-faint); font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: nowrap; padding-top: 1px; font-variant-numeric: tabular-nums; }
 .cp-log__phase {
   padding: 0 5px; border-radius: var(--mk-radius-pill); font-size: var(--mk-fs-micro); font-weight: 700;
@@ -4981,7 +5007,7 @@ async function copyRawJson() {
 .cp-log__raw summary::before { content: '▸'; display: inline-block; margin-right: 5px; transition: transform 0.12s ease; }
 .cp-log__raw[open] summary::before { transform: rotate(90deg); }
 .cp-log__raw pre {
-  margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--mk-code-bg);
+  margin: 4px 0 0; padding: 6px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg);
   color: var(--mk-code-fg); font: var(--mk-fs-micro)/1.5 var(--mk-mono); white-space: pre-wrap;
   word-break: break-all; max-height: 120px; overflow: auto;
 }
@@ -4989,7 +5015,7 @@ async function copyRawJson() {
 
 /* Degrade */
 .cp-degrade {
-  margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro);
+  margin: 0; display: flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro);
   font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg);
 }
 .cp-degrade .mk-link { font-size: var(--mk-fs-micro); }
@@ -5024,7 +5050,7 @@ async function copyRawJson() {
 .cp-goal-panel {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: var(--wf-space-4);
   min-width: 0;
   padding: 14px 16px 16px;
   border: 0;
@@ -5036,10 +5062,10 @@ async function copyRawJson() {
 }
 /* 目标对话可扫读（2026-12-05）：正文锁 720px / 1.65 行高；时间回到说话人身边；
    学习者左侧蓝竖条，目标助手去掉暗框改柔和灰字 + 细分隔线。 */
-.cp-goal-head-right { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.cp-goal-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-left: auto; }
 .cp-goal-filter {
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
@@ -5050,7 +5076,7 @@ async function copyRawJson() {
 }
 .cp-goal-filter:hover { color: var(--mk-ink); border-color: var(--mk-line); }
 .cp-goal-filter.is-on { color: var(--mk-blue-text); border-color: color-mix(in srgb, var(--mk-blue) 35%, var(--mk-line)); background: var(--mk-blue-bg); }
-.cp-goal-msg__meta { display: flex; justify-content: flex-start; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.cp-goal-msg__meta { display: flex; justify-content: flex-start; align-items: baseline; gap: var(--wf-space-1); flex-wrap: wrap; }
 .cp-goal-msg__meta span { font-weight: 700; color: var(--mk-faint); }
 .cp-goal-msg__meta span:first-child { font-variant-numeric: tabular-nums; color: var(--mk-muted); }
 .cp-goal-msg__meta i { font-style: normal; color: var(--mk-line); }
@@ -5063,7 +5089,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 .cp-goal-panel__title {
@@ -5075,7 +5101,7 @@ async function copyRawJson() {
 .cp-goal-panel__stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-2);
 }
 /* 时间指标与「路径概览」同语法：无框键值行，不再给单次时长套一层内框 */
 .cp-goal-panel__stat {
@@ -5103,7 +5129,7 @@ async function copyRawJson() {
 .cp-goal-panel__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--wf-space-1) var(--wf-space-3);
   margin: 0;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -5111,7 +5137,7 @@ async function copyRawJson() {
 }
 .cp-goal-panel__block {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding-top: 12px;
   border-top: 1px solid var(--mk-line);
 }
@@ -5144,7 +5170,7 @@ async function copyRawJson() {
    换口径，别再退回写死值）。
    嵌套滚动隔离（#72）：滚到底不把滚动链传给外层侧栏/页面 */
 .cp-transcripts {
-  display: grid; gap: 10px; padding: 12px 16px 16px;
+  display: grid; gap: var(--wf-space-3); padding: 12px 16px 16px;
   overflow-y: auto;
   max-height: var(--cp-class-h);
   overscroll-behavior: contain;
@@ -5165,11 +5191,11 @@ async function copyRawJson() {
   flex-direction: row;
 }
 .cp-transcript {
-  display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
+  display: grid; gap: var(--wf-space-2); padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
 }
 .cp-transcript summary { cursor: pointer; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted); }
 .cp-transcript__message {
-  display: flex; align-items: flex-start; gap: 8px;
+  display: flex; align-items: flex-start; gap: var(--wf-space-2);
   padding: 8px 10px; border-left: 3px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
 }
 .cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }
@@ -5183,7 +5209,7 @@ async function copyRawJson() {
 
 /* 头像 + 气泡正文：头像固定在说话人一侧，正文列独立成网格，长文/表格不再顶破整行 */
 .cp-transcript__message .cp-msg__avatar {
-  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: 8px;
+  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: var(--mk-radius-md);
   display: grid; place-items: center; font-size: var(--mk-fs-micro); font-weight: 800; line-height: 1;
   color: var(--mk-blue-text); background: var(--mk-blue-bg-strong); border: 1px solid var(--mk-line);
 }
@@ -5199,7 +5225,7 @@ async function copyRawJson() {
 }
 .cp-stage__label { font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: 0.04em; color: var(--mk-blue-text); }
 /* 白板更新提示：图本身由 TeachingFigure 渲染，这里只标出“这一轮摆板了” */
-.cp-board-update { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.cp-board-update { display: flex; align-items: baseline; gap: var(--wf-space-1); margin-top: 2px; }
 .cp-transcript__message .cp-board-update__label { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-teal); }
 .cp-transcript__message .cp-board-update__hint { font-size: var(--mk-fs-micro); font-weight: 400; color: var(--mk-muted); }
 /* 2026-11-09 微调（图4 学习阶段课堂对话流）：真实模式（session-real）学习者消息卡向右缩进
@@ -5223,11 +5249,11 @@ async function copyRawJson() {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .cp-transcript__message.is-learner.is-real-learner .cp-msg__head { flex-direction: row-reverse; }
 /* 目标页元数据不走课堂气泡的「角色左 / 时间右」两端分布：轮次 · 角色 · 时间整体贴左。 */
-.cp-goal-msg .cp-goal-msg__meta { justify-content: flex-start; flex-direction: row; gap: 6px; }
+.cp-goal-msg .cp-goal-msg__meta { justify-content: flex-start; flex-direction: row; gap: var(--wf-space-1); }
 /* 真实课堂复盘与目标对话同一套左对齐时间线：学习者不再右对齐/反排，
    角色差异只留在左边框色条（教师蓝 / 学习者青）。 */
 .cp-learn-chat--review .cp-transcript__message.is-learner.is-real-learner {
@@ -5268,22 +5294,22 @@ async function copyRawJson() {
 
 /* 检查点（题目不走聊天逐字稿，单独渲染；2026-10-13 走查 lesson 13） */
 .cp-checkpoints {
-  display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px;
+  display: grid; gap: var(--wf-space-2); margin-top: 10px; padding: 10px 12px;
   border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
 }
-.cp-checkpoints__head { display: flex; align-items: baseline; gap: 8px; }
+.cp-checkpoints__head { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .cp-checkpoints__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-ink); }
 .cp-checkpoints__meta { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-checkpoint { display: grid; gap: 5px; padding-top: 8px; border-top: 1px solid var(--mk-line); }
 .cp-checkpoint:first-of-type { padding-top: 0; border-top: none; }
 .cp-checkpoint__q { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; line-height: 1.65; color: var(--mk-ink); word-break: break-word; }
-.cp-checkpoint__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-checkpoint__meta { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-checkpoint__tag { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-checkpoint__concept { font-size: var(--mk-fs-micro); color: var(--mk-accent-deep); }
 /* 检查点选项（2026-11-11）：只读回放，不参与作答；学员选中的一项淡蓝底 + 行尾「学员选择」 */
-.cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--wf-space-1); }
 .cp-checkpoint__opt {
-  display: flex; align-items: baseline; gap: 6px;
+  display: flex; align-items: baseline; gap: var(--wf-space-1);
   padding: 4px 8px; border-radius: var(--mk-radius-xs);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-muted);
@@ -5315,7 +5341,7 @@ async function copyRawJson() {
    不是告警——现在退回全站统一的 1px 中性细框 + 透明底，靠卡片边界本身分组。
    紫色只留在「检查点」这枚小标签上（见 .cp-checkpoint__kind），当身份色不当底色。 */
 .cp-checkpoint--inline {
-  gap: 8px; padding: 10px 12px;
+  gap: var(--wf-space-2); padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   background: transparent;
@@ -5332,8 +5358,8 @@ async function copyRawJson() {
 
 /* Review（2026-12-09 框套框审计）：原先正文整体铺 --mk-surface-2 灰底，
    是「白卡内大面积灰底铺块」。改为无底色、只留上下细线分段。 */
-.cp-review { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--mk-line); }
-.cp-review__badges { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cp-review { display: grid; gap: var(--wf-space-2); padding: 8px 0; border-top: 1px solid var(--mk-line); }
+.cp-review__badges { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-review__badge { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-review__badge[data-decision='accept'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-review__badge[data-decision='modify'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
@@ -5384,7 +5410,8 @@ async function copyRawJson() {
      最小尺寸为 0）整行被压到 2px——「查看总结」后只见对话不见总结（2026-10-12 真机实测：
      默认 2px ↔ max-content 679px；判例同编排图 578aaff1 一族） */
   grid-auto-rows: max-content;
-  gap: 10px;
+  /* 对话轮次是分开的块，按 8px 基线取 12px（2026-12-10 6/10 收敛） */
+  gap: var(--wf-space-3);
   align-content: start;
 }
 @media (max-width: 900px) {
@@ -5411,7 +5438,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: var(--wf-space-1) var(--wf-space-2);
   padding: 0 0 10px;
   border-bottom: 1px solid var(--mk-line);
   margin-bottom: 10px;
@@ -5442,16 +5469,16 @@ async function copyRawJson() {
 /* 口径短注（2026-12-08）：「已掌握 0/2」紧挨 90% 时补一句「按状态计」，不与失败态混色 */
 .cp-lesson-bar__note--hint { color: var(--mk-muted); }
 .cp-lesson-bar__link { flex: none; font-size: var(--mk-fs-micro); }
-.cp-know-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.cp-know-list { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); min-width: 0; }
 .cp-know-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   max-width: 360px;
   padding: 2px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
@@ -5489,7 +5516,7 @@ async function copyRawJson() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 0 0 8px;
   background: transparent;
@@ -5516,7 +5543,7 @@ async function copyRawJson() {
 }
 .cp-lesson-wrapup__scores {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
 }
 .cp-lesson-wrapup__score {
@@ -5536,27 +5563,27 @@ async function copyRawJson() {
 .cp-lesson-wrapup__body {
   padding: 14px;
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
 }
 /* 桌面双栏：左读长文本（1.35fr），右放知识点 + 练习建议（至少 380px）。
    两栏都吃满卡宽，不再用 max-width 锁阅读区而在右缘留白。 */
 .cp-lesson-wrapup__grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr);
-  gap: 32px;
+  gap: var(--wf-space-8);
   align-items: stretch;
 }
-.cp-lesson-wrapup__col { display: grid; gap: 14px; min-width: 0; }
+.cp-lesson-wrapup__col { display: grid; gap: var(--wf-space-4); min-width: 0; }
 .cp-lesson-wrapup__col--side {
   padding-left: 24px;
   border-left: 1px solid var(--mk-line);
 }
 .cp-lesson-wrapup__section {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
 }
 @media (max-width: 1180px) {
-  .cp-lesson-wrapup__grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .cp-lesson-wrapup__grid { grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); }
   .cp-lesson-wrapup__col--side { padding-left: 0; border-left: 0; padding-top: 14px; border-top: 1px solid var(--mk-line); }
 }
 .cp-lesson-wrapup__section-title {
@@ -5589,7 +5616,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__kp {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
   padding: 9px 0;
 }
@@ -5597,7 +5624,7 @@ async function copyRawJson() {
 /* 带「证据未核实」的行比常规行多一枚 79px 徽标：宽屏（右栏 ≥446px）仍单行；
    1536 等窄桌面若继续挤一行会把概念名压成 4 行，改概念名独占首行、徽标与读数排第二行。 */
 @media (max-width: 1700px) {
-  .cp-lesson-wrapup__kp.is-unverified { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp.is-unverified { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .cp-lesson-wrapup__kp.is-unverified > .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
 }
 .cp-lesson-wrapup__kp-name {
@@ -5641,7 +5668,7 @@ async function copyRawJson() {
 .cp-lesson-wrapup__eval-block {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--wf-space-2);
   align-items: start;
   padding: 2px 0;
   background: transparent;
@@ -5671,19 +5698,19 @@ async function copyRawJson() {
 /* 底部元信息 */
 .cp-lesson-wrapup__meta-row {
   display: flex;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
   padding-top: 4px;
   border-top: 1px solid var(--mk-line);
 }
-.cp-lesson-head__main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cp-lesson-head__main { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .cp-lesson-head__main strong { font-size: var(--mk-fs-body); }
 /* 里程碑副标题独立一行（2026-10-31 外部评审）：不再与标题抢同一行 */
 .cp-lesson-head__ms { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-lesson-head__count {
-  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: 999px;
+  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line); background: var(--mk-surface);
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
 }
@@ -5764,10 +5791,10 @@ async function copyRawJson() {
   border-radius: var(--mk-radius-md);
   background: transparent;
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-2);
 }
 .cp-advcard__head {
-  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap;
 }
 /* 出处是本卡的身份：比正文略重，但不抢标题 */
 .cp-advcard__origin {
@@ -5809,11 +5836,11 @@ async function copyRawJson() {
    主值放大加粗做视觉锚点；统计/偏差降为浅灰副行，不再把三个数写成一条长句。 */
 .cp-state {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 16px 20px;
   border-bottom: 1px solid var(--mk-line);
 }
-.cp-state__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cp-state__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); flex-wrap: wrap; }
 .cp-state__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
 /* 四格指标收成一条白底读数带：外框 1px，内部仅用 3 条竖线均分。
    单格不再各自套灰底小卡（2026-12-03 材质收口：白卡内不铺大面积灰块）。 */
@@ -5828,7 +5855,7 @@ async function copyRawJson() {
 }
 .cp-metric {
   display: grid;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
   padding: 12px 16px;
   border: 0;
@@ -5837,7 +5864,7 @@ async function copyRawJson() {
   background: transparent;
 }
 .cp-metric:first-child { border-left: 0; }
-.cp-metric__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cp-metric__head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .cp-metric__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .cp-metric__tier {
   flex: none;
@@ -5877,7 +5904,7 @@ async function copyRawJson() {
   border-radius: 0;
   background: transparent;
 }
-.cp-state__kv { display: inline-flex; align-items: baseline; gap: 6px; flex: 1 1 0; min-width: 96px; padding: 0 16px; }
+.cp-state__kv { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); flex: 1 1 0; min-width: 96px; padding: 0 16px; }
 .cp-state__kv:first-child { padding-left: 0; }
 .cp-state__kv + .cp-state__kv { border-left: 1px solid var(--mk-line); }
 .cp-state__k { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -5900,12 +5927,12 @@ async function copyRawJson() {
 
 .cp-wrapup-cards {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-3);
   padding: 16px 20px;
 }
 .cp-wrapup-card {
   display: flex;
-  gap: 14px;
+  gap: var(--wf-space-3);
   padding: 14px 16px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -5926,18 +5953,18 @@ async function copyRawJson() {
   background: var(--mk-blue-bg);
   flex-shrink: 0;
 }
-.cp-wrapup-card__body { display: grid; gap: 4px; min-width: 0; }
+.cp-wrapup-card__body { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .cp-wrapup-card__label { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
 .cp-wrapup-card__text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
 .cp-wrapup-sections {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-3);
   padding: 0 20px 16px;
 }
 .cp-wrapup-section {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -5950,7 +5977,7 @@ async function copyRawJson() {
 .cp-wrapup-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 20px 16px;
   border-top: 1px solid var(--mk-line);
   margin: 0 20px;
@@ -5962,7 +5989,7 @@ async function copyRawJson() {
    15,000+ 字符的整包 JSON 在旧 900px / 33 行窗口里只能看几行。 */
 .cp-rawview.mk-modal__panel { width: min(1120px, 96vw); max-width: none; }
 .cp-rawview .mk-modal__body { min-height: 0; display: flex; }
-.cp-rawview__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.cp-rawview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-rawview__meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .cp-rawview__pre {
   margin: 0; padding: 12px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg); color: var(--mk-code-fg);
@@ -5987,15 +6014,15 @@ async function copyRawJson() {
 }
 .cp-trace-panel > summary {
   list-style: none; cursor: pointer; padding: 8px 12px; display: flex; align-items: center;
-  justify-content: space-between; gap: 8px; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); user-select: none;
+  justify-content: space-between; gap: var(--wf-space-2); font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); user-select: none;
 }
 .cp-trace-panel > summary::-webkit-details-marker { display: none; }
 .cp-trace-panel > summary::before { content: '▸'; font-size: var(--mk-fs-micro); color: var(--mk-faint); margin-right: 4px; }
 .cp-trace-panel[open] > summary::before { content: '▾'; }
 .cp-trace-panel > summary code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 6px; }
-.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: 6px; background: var(--mk-surface); display: grid; gap: 4px; }
-.cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); }
+.cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--wf-space-2); }
+.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: var(--wf-space-1); }
+.cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); }
 .cp-trace-list__seq { font-variant-numeric: tabular-nums; color: var(--mk-faint); font-weight: 700; }
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .cp-trace-list__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -6005,23 +6032,23 @@ async function copyRawJson() {
 .cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
 .cp-trace-list__focus, .cp-trace-list__reason { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__signal { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-style: italic; }
-.cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .cp-trace-list__metrics > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; background: var(--mk-surface-2); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
 .cp-trace-list__metrics code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__metrics strong { font-variant-numeric: tabular-nums; color: var(--mk-ink); }
-.cp-trace-list__kv { display: flex; flex-wrap: wrap; gap: 4px; }
-.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
+.cp-trace-list__kv { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
+.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
 .cp-trace-list__kv code { flex: 0 0 auto; color: var(--mk-faint); }
 .cp-trace-list__kv strong { color: var(--mk-ink); font-weight: 600; word-break: break-all; }
 .cp-trace-list__raw { font-size: var(--mk-fs-micro); }
 .cp-trace-list__raw summary { cursor: pointer; color: var(--mk-faint); font-weight: 600; user-select: none; }
 .cp-trace-list__raw .cp-trace-list__body { margin-top: 4px; }
-.cp-trace-list__flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.cp-trace-list__flags { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .cp-trace-list__flags > span { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-faint); border: 1px solid transparent; }
 .cp-trace-list__flags > span.active { background: var(--mk-blue-bg); color: #0958d9; border-color: #91caff; }
-.cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--mk-radius-sm); }
-.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: 4px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
+.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
 /* 抽屉内的诊断轨迹（2026-12-09 抽屉审计）：外层 .cp-logdrawer__body 已经是滚动容器，
    每条轨迹再限高 160px + 内滚就是第二层套娃。抽屉里取消内滚，限高只留给右栏窄档。 */
 .cp-logdrawer .cp-trace-list__body { max-height: none; overflow-y: visible; }
@@ -6046,8 +6073,13 @@ async function copyRawJson() {
 
 /* ===== Responsive ===== */
 @media (max-width: 1100px) {
-  .cp-body { grid-template-columns: 1fr; }
+  /* 单列时两行都是隐式行：不写 max-content 会被 .cp-body 的确定高度均分成两半，
+     主区一超长就把侧栏顶到主区内部（2026-12-10 终态路径页实测：主区 337–640，
+     侧栏从 578 开始，路径卡被盖住）。 */
+  .cp-body { grid-template-columns: 1fr; grid-auto-rows: max-content; align-content: start; }
   .cp-sidebar { position: static; max-height: none; }
+  /* fill 模式的 sticky 规则在文件后面、特异性更高，会压过上一行；窄屏同样退回文档流 */
+  .cp.mk-page--fill .cp-sidebar { position: static; max-height: none; }
 }
 @media (min-width: 2000px) {
   /* 2026-12-06：右栏随高分屏放宽（原 380 固定）；上界 420 收住，不把正文左栏压窄 */
@@ -6214,7 +6246,6 @@ html[data-theme='dark'] {
    页面一条、正文一条，鼠标停进正文后滚到底不再把滚动交给页面（课堂最后一屏被视口底边硬切）。
    改为：目标 / 路径维持原样（这两页本来就跑得顺），学习 / 总结改走整页单层滚动。 */
 .cp.mk-page--fill { gap: 0; padding-bottom: 16px; }
-.cp.mk-page--fill > .cp-topbar,
 .cp.mk-page--fill > .cp-hero,
 .cp.mk-page--fill > .cp-advisory,
 .cp.mk-page--fill > .cp-console,
@@ -6228,7 +6259,7 @@ html[data-theme='dark'] {
 .cp.mk-page--fill .cp-main {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--wf-space-4);
   min-height: 0;
 }
 .cp.mk-page--fill .cp-main > .mk-card {
@@ -6279,7 +6310,7 @@ html[data-theme='dark'] {
 /* 本课总结正文左对齐：原 margin-inline:auto 在宽屏把正文整体右推（顶栏徽标贴左、正文缩进 180px） */
 .cp-lesson-wrapup__grid { margin-inline: 0; }
 /* 控制态键值左对齐紧凑排布：flex:1 曾把 5 个短词甩开上千像素 */
-.cp-state__control { gap: 10px 28px; }
+.cp-state__control { gap: var(--wf-space-2) 28px; }
 .cp-state__kv { flex: 0 0 auto; min-width: 0; }
 
 @media (max-width: 900px) {
@@ -6295,7 +6326,7 @@ html[data-theme='dark'] {
 
 @media (max-width: 640px) {
   /* 手机上单行横排会把概念名压成 3 行：概念名独占首行，状态/条/百分比右排第二行 */
-  .cp-lesson-wrapup__kp { flex-wrap: wrap; row-gap: 6px; }
+  .cp-lesson-wrapup__kp { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .cp-lesson-wrapup__kp-name { flex: 1 1 100%; }
   .cp-lesson-wrapup__kp-status { margin-left: auto; }
   .cp-lesson-wrapup__kp-bar { flex: 0 0 96px; width: 96px; }

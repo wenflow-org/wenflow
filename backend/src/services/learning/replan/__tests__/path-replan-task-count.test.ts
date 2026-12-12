@@ -72,6 +72,13 @@ describe('重排课数不再由学时反推（源码守卫）', () => {
     expect(redesign).toContain('resolveReplanTaskRatio(data.mode, resolveAdvisoryAction(data.evidence))');
   });
 
+  it('重排也注入上一阶段学习结果（否则提示词的信号驱动规则永不生效）', () => {
+    // 只带 repairHints 时模型把 slow_down 当等量重排；previousStageOutcome 才让
+    // 提示词拿到 strugglingConcepts / recommendation，安排针对性补强任务。
+    expect(redesign).toContain('buildPreviousStageOutcome(path.id, path.userId, milestone.stageNumber - 1)');
+    expect(redesign).toContain('...(previousStageOutcome ? { previousStageOutcome } : {})');
+  });
+
   it('「学时×系数 → 目标课数」及其注入键已退役', () => {
     for (const gone of ['buildReplanTaskCount', 'REPLAN_TASK_COUNT_MIN', 'REPLAN_TASK_COUNT_CAP',
       'REPLAN_ANCHOR_MINUTES_FALLBACK', 'replanTargetTaskCount', 'targetSubtasksForStage']) {

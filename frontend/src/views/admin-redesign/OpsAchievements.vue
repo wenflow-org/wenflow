@@ -263,6 +263,7 @@
                 <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
               </button>
             </div>
+            <p v-else-if="grantSearchFailed" class="ac-none ac-none--error">搜索失败，请稍后重试</p>
             <p v-else-if="grantSearched" class="ac-none">没有匹配学习者</p>
             <div v-if="grantError" class="mk-alert" role="alert">{{ grantError }}</div>
           </div>
@@ -602,6 +603,7 @@ const grantTarget = ref<AchievementDef | null>(null)
 const grantSearch = ref('')
 const grantResults = ref<Array<{ id: string; name: string; email: string }>>([])
 const grantSearched = ref(false)
+const grantSearchFailed = ref(false)
 const grantUserId = ref('')
 const granting = ref(false)
 const grantError = ref('')
@@ -612,6 +614,7 @@ function openGrant(d: AchievementDef) {
   grantSearch.value = ''
   grantResults.value = []
   grantSearched.value = false
+  grantSearchFailed.value = false
   grantUserId.value = ''
   grantError.value = ''
   errors.value = {}
@@ -625,10 +628,12 @@ function searchGrantUser() {
   if (q.length < 2) {
     grantResults.value = []
     grantSearched.value = false
+    grantSearchFailed.value = false
     return
   }
   grantTimer = setTimeout(async () => {
     try {
+      grantSearchFailed.value = false
       const res = await adminUsersApi.getUsers({ page: 1, limit: 8, search: q })
       const body = res.data?.data ?? res.data ?? {}
       const users = body.users || body.items || []
@@ -639,8 +644,10 @@ function searchGrantUser() {
       }))
       grantSearched.value = true
     } catch {
+      // 搜索失败不能显示成「没有匹配学习者」：那是把失败读成空结果
       grantResults.value = []
-      grantSearched.value = true
+      grantSearched.value = false
+      grantSearchFailed.value = true
     }
   }, 300)
 }
@@ -699,9 +706,9 @@ onMounted(() => {
 }
 
 /* 工具栏：子视图分段 + 真实读数 + 右侧筛选/搜索 */
-.oa-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 2px; min-width: 0; }
+.oa-toolbar { display: flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; padding: 0 2px; min-width: 0; }
 .oa-toolbar__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
-.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.oa-toolbar__right { margin-left: auto; display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .oa-toolbar__right :deep(.mk-filter__input) { min-width: 240px; max-width: 100%; }
 
 /* 成就定义：单行配置表（2026-12-04 撤卡片墙） */
@@ -733,7 +740,7 @@ onMounted(() => {
 .oa-def {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .oa-def strong {
@@ -754,7 +761,17 @@ onMounted(() => {
 }
 /* 条件格内可点术语：静默时可读作正文，只留虚线下划线提示可点；悬停才转链接色。
    2026-12-05 验收：整列三行蓝字在单色表格里过于抢眼，蓝色留给真正的交互态。 */
-.ac-card__term { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--mk-line); cursor: pointer; }
+.ac-card__term {
+  display: inline-block;
+  /* 桌面命中区：17px 术语补 4px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding-block: 4px;
+  margin-block: -4px;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--mk-line);
+  cursor: pointer;
+}
 .ac-card__term:hover { color: var(--mk-blue-text); text-decoration-color: currentColor; }
 
 /* ================= 视图切换（原型 .tabs 下划线页签） =================
@@ -770,7 +787,7 @@ onMounted(() => {
 .ac-grant-target {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -779,7 +796,7 @@ onMounted(() => {
 .ac-grant-target > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
 .ac-grant-target strong { font-size: var(--mk-fs-body); }
 
-.ac-candidates { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.ac-candidates { display: grid; gap: var(--wf-space-2); max-height: 220px; overflow-y: auto; }
 .ac-candidate {
   display: grid;
   gap: 1px;
@@ -796,6 +813,7 @@ onMounted(() => {
 .ac-candidate--on { border-color: var(--mk-blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-blue) 12%, transparent); }
 .ac-candidate strong { font-size: var(--mk-fs-micro); }
 .ac-none { color: var(--mk-faint); font-size: var(--mk-fs-micro); text-align: center; padding: 10px 0; }
+.ac-none--error { color: var(--mk-red); }
 
 /* 4K：弹窗内容跟随全站节奏 */
 @media (min-width: 2000px) {

@@ -295,7 +295,7 @@ async function goDashboard() {
   width: min(520px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
   padding: 26px 30px 24px;
   text-align: center;
@@ -338,19 +338,23 @@ async function goDashboard() {
 }
 .ob__progress span {
   width: 34px; height: 4px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
-  transition: background-color 0.28s ease, width 0.28s var(--mk-ease-out);
+  transition: background-color 0.18s ease, width 0.18s var(--mk-ease-out);
 }
 .ob__progress span.is-on { background: var(--blue); }
 .ob__progress span[aria-current="step"] { width: 44px; }
 
-/* 步骤切换动画：原型 wf-screen-in = 纵向 8px 上浮（原 translateX(±14px) 是横向推移） */
+/* 步骤切换动画：原型 wf-screen-in = 纵向 8px 上浮（原 translateX(±14px) 是横向推移）。
+   2026-12-11 C 端移动走查：out-in 的 140+220ms 加进度条 280ms，快速连点会像卡了半秒；
+   进出各自压到 80/160ms，并在过渡期禁掉旧页点击，避免连点跨两步。 */
 .ob-swap-enter-active {
-  transition: opacity 0.22s var(--mk-ease-out), transform 0.22s var(--mk-ease-out);
+  transition: opacity 0.16s var(--mk-ease-out), transform 0.16s var(--mk-ease-out);
+  pointer-events: none;
 }
 .ob-swap-leave-active {
-  transition: opacity 0.14s ease-in, transform 0.14s ease-in;
+  transition: opacity 0.08s ease-in, transform 0.08s ease-in;
+  pointer-events: none;
 }
 .ob-swap-enter-from {
   opacity: 0;
@@ -405,7 +409,7 @@ async function goDashboard() {
   padding: 12px 10px 10px;
   flex: 1;
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 96%, var(--canvas));
 }
 .ob__flow-item i {
@@ -427,7 +431,7 @@ async function goDashboard() {
 .ob__demo {
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 16px; /* 圆角阶梯：卡片 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 97%, var(--canvas));
   padding: 14px;
   display: grid;
@@ -437,7 +441,7 @@ async function goDashboard() {
 .ob__demo-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   color: var(--ink);
@@ -466,16 +470,16 @@ async function goDashboard() {
 /* 聊天演示（第 2 步） */
 .ob__bubble {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 9px 12px;
-  border-radius: 12px 12px 12px 4px; /* 圆角阶梯：面板 + 内芯尾角 */
+  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs); /* 圆角阶梯：面板 + 内芯尾角 */
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.55;
   max-width: 86%;
 }
 .ob__bubble--user {
   justify-self: end;
-  border-radius: 12px 12px 4px 12px;
+  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs) var(--mk-radius-lg);
   color: var(--ink);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, transparent);
@@ -492,7 +496,7 @@ async function goDashboard() {
   height: 24px;
   flex: none;
   margin-top: 1px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   object-fit: cover;
@@ -514,7 +518,7 @@ async function goDashboard() {
 }
 
 /* 路径演示（第 3 步） */
-.ob__demo-stages { display: flex; gap: 8px; }
+.ob__demo-stages { display: flex; gap: var(--wf-space-2); }
 .ob__stage {
   flex: 1;
   display: grid;
@@ -558,7 +562,7 @@ async function goDashboard() {
 }
 .ob__demo-prog {
   height: 5px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
   overflow: hidden;
 }
@@ -567,7 +571,7 @@ async function goDashboard() {
   height: 100%;
   width: var(--w);
   background: linear-gradient(90deg, var(--blue), var(--blue-deep));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ob__demo-prog i {
@@ -614,7 +618,7 @@ async function goDashboard() {
 /* 学习状态指标（第 4 步） */
 .ob__demo-metrics {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .ob__demo-metrics span {
   flex: 1;
@@ -663,7 +667,7 @@ async function goDashboard() {
 .ob__back {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   color: var(--muted);
   background: none; border: 0;
@@ -679,6 +683,7 @@ async function goDashboard() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
   padding: 11px 26px;
   font-size: calc(14.5px * var(--mk-fs-scale));
   font-weight: 700;
@@ -728,8 +733,8 @@ async function goDashboard() {
      保持 display:block + margin auto 的居中方式，靠 line-height 把文字居中，
      换成 flex 会让它撑满整行、丢掉「一枚小字按钮」的样子。 */
   padding: 4px 8px;
-  min-height: 36px;
-  line-height: 28px;
+  min-height: 44px;
+  line-height: 36px;
   cursor: pointer;
   border-radius: var(--mk-radius-md);
   transition: color 0.15s, background 0.15s;
@@ -759,7 +764,7 @@ async function goDashboard() {
   .ob__logo img { height: 56px; }
   /* 主容器留白：实测 390 下 .ob__main 上下 40px + 模块间距 22px，比卡片自己的
      22/16/18/16（≤640 块已收）还大——容器留白比内容卡还厚，收到 28/16 + 间距 16 */
-  .ob__main { gap: 16px; padding: 28px 16px; }
+  .ob__main { gap: var(--wf-space-4); padding: 28px 16px; }
 }
 @media (max-width: 640px) {
   /* 主 CTA 收一档：原 14.5px / 11×26 内边距在 390 宽下是 132×44 的实心蓝块，

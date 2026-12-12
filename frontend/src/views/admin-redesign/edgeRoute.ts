@@ -42,23 +42,30 @@ export function isSingleColumn(cards: Iterable<CardBox>): boolean {
 }
 
 /**
- * 某列右侧的走廊 x。
- * 末列（没有下一列）与单列堆叠都退化为「卡片右缘外 12px」——
- * 早期版本写 `left + CELL_W + 30`，在单列时算到画布外，竖线直接跑出可视区。
+ * 某列右侧的走廊 x：**卡片实际右缘**与下一列左缘的中点。
+ *
+ * 2026-12-10 修正：旧实现用 `left + CELL_W` 推定右缘，只对 300 宽的步骤卡成立。
+ * 闸口胶囊 156、编排层回传汇总卡 168，推定值会越过下一列左缘（实测路径页：
+ * `(434+300+654)/2 = 694`，而下一列从 654 起——走廊落进了那张卡里，竖线从中穿过 54px）。
+ * 末列与单列堆叠仍退化为「卡片右缘外 12px」。
  */
-export function gutterRight(lefts: number[], left: number): number {
-  const i = lefts.indexOf(Math.round(left))
-  const next = lefts[i + 1]
-  if (lefts.length < 2 || next === undefined) return left + CELL_W + 12
-  return (left + CELL_W + next) / 2
+export function gutterRight(cards: Iterable<CardBox>, card: CardBox): number {
+  let next: CardBox | null = null
+  for (const r of cards) {
+    if (r.left <= card.left + 2) continue
+    if (!next || r.left < next.left) next = r
+  }
+  return next ? (card.right + next.left) / 2 : card.right + 12
 }
 
-/** 某列左侧的走廊 x（首列与单列同理退化） */
-export function gutterLeft(lefts: number[], left: number): number {
-  const i = lefts.indexOf(Math.round(left))
-  const prev = lefts[i - 1]
-  if (lefts.length < 2 || prev === undefined) return left - 12
-  return (prev + CELL_W + left) / 2
+/** 某列左侧的走廊 x：前一列右缘与**本卡实际左缘**的中点（首列同理退化） */
+export function gutterLeft(cards: Iterable<CardBox>, card: CardBox): number {
+  let prev: CardBox | null = null
+  for (const r of cards) {
+    if (r.left >= card.left - 2) continue
+    if (!prev || r.right > prev.right) prev = r
+  }
+  return prev ? (prev.right + card.left) / 2 : card.left - 12
 }
 
 /** 两卡纵向区间是否有重叠 */
@@ -99,7 +106,6 @@ export function hBlocked(
  * （贝塞尔的 x 全程在两卡之间的缝里，y 差多大都不会压卡），已删。
  */
 export function needsLaneRoute(params: {
-  phaseRows: boolean
   singleColumn: boolean
   srcCard: CardBox
   dstCard: CardBox
@@ -110,72 +116,118 @@ export function needsLaneRoute(params: {
   /** 目标侧锚点 x（向左进 / 向右进都已按方向算好） */
   dstAnchorX: number
 }): boolean {
-  const { phaseRows, singleColumn, srcCard, dstCard, others, y1, y2, x1, dstAnchorX } = params
-  if (!phaseRows) return false
+  const { singleColumn, srcCard, dstCard, others, y1, y2, x1, dstAnchorX } = params
   if (singleColumn) return false
   if (!verticalOverlap(srcCard, dstCard)) return true
   return hBlocked(others, y1, x1, dstAnchorX) || hBlocked(others, y2, x1, dstAnchorX)
 }
 
 /**
- * 行缝 y：源卡与目标卡之间**没有任何卡片横穿**的那条水平空档。
+ * 行缝 y：那条横穿用的水平空档。
  *
- * 不能用「目标卡上沿 −12」凑数——跨两行以上时那条线会从中间那一行卡片身上压过去
- * （实测：收尾行的产出要回写到出口，横线直接穿过回合循环整排卡）。
- * 这里自上而下（或自下而上）找第一处 ≥18px 的空档；找不到就退到目标卡外侧。
+ * 2026-12-10 重写（用户第二次报「线还是没接好」）。旧实现是「按 below 往上/往下走，遇到挡路卡
+ * 就跳过它」，两个致命点：
+ *   ① `below` 由卡片上沿决定方向，经常选错方向（胶囊和回合卡同顶 → 判定往上，整条线绕到画布顶外）；
+ *   ② 跨列时在目标列里撞上密集卡片就没有跳板，只能一路跳过所有卡，横线落在某张卡的纵向区间里
+ *      （实测仿真第四列：learn-turn→出口的横线压过 referee 294px）。
+ *
+ * 现在的做法是**扫候选**：每张卡的上沿、下沿各外移 14px 都是一个候选行缝（多一条整体外扩的
+ * 兜底），取「不被任何卡挡住 → 离两端锚点最近」的那条。方向不再需要猜：
+ *   · 两端之间有空档 → 距离最短，自然是中间那条；
+ *   · 中间全被堵死 → 候选中总有一条在整排卡之外，被挡住的那几条自动落选。
+ *   落在 [y1,y2] 之内给一点折扣，避免舍近求远绕出画布。
  */
 export function pickRowGutter(params: {
-  below: boolean
   srcCard: CardBox
   dstCard: CardBox
   /** 源/目标之外的所有卡 */
   others: CardBox[]
   /** 多条边错开，避免叠成一根 */
   shift: number
+  /** 两端锚点 y：用于「离两端多近」的打分 */
+  y1: number
+  y2: number
+  /** 横线的两个端点 x（两条列缝）：只统计真正会被这条横线穿过的卡 */
+  x1: number
+  x2: number
 }): number {
-  const { below, srcCard, dstCard, others, shift } = params
-  const between = others
-    .filter((r) => (below
-      ? (r.bottom > srcCard.top && r.top < dstCard.top)
-      : (r.bottom > dstCard.top && r.top < srcCard.bottom)))
-    .sort((a, b) => a.top - b.top)
-  const GAP = 18
+  const { srcCard, dstCard, others, shift, y1, y2, x1, x2 } = params
+  const all = [srcCard, dstCard, ...others]
   const PAD = 14
-  if (!between.length) {
-    return (below ? dstCard.top - 12 : dstCard.bottom + 12) + shift
+  const lo = Math.min(y1, y2)
+  const hi = Math.max(y1, y2)
+  const cands = new Set<number>()
+  for (const r of all) {
+    cands.add(r.top - PAD)
+    cands.add(r.bottom + PAD)
   }
-  if (below) {
-    let candidate = srcCard.bottom + PAD
-    for (const r of between) {
-      if (r.top - candidate >= GAP) break
-      candidate = Math.max(candidate, r.bottom + PAD)
+  /* 兜底：整排卡之外的两条（永远有一条是空的） */
+  cands.add(Math.min(...all.map((r) => r.top)) - PAD)
+  cands.add(Math.max(...all.map((r) => r.bottom)) + PAD)
+
+  let best: { y: number; blocked: boolean; score: number } | null = null
+  for (const c of cands) {
+    const y = c + shift
+    const blocked = hBlocked(all, y, x1, x2)
+    const inside = y >= lo && y <= hi
+    const score = Math.abs(y - y1) + Math.abs(y - y2) - (inside ? 40 : 0)
+    if (best === null
+      || (best.blocked && !blocked)
+      || (best.blocked === blocked && score < best.score)) {
+      best = { y, blocked, score }
     }
-    return candidate + shift
   }
-  let candidate = srcCard.top - PAD
-  for (const r of [...between].reverse()) {
-    if (candidate - r.bottom >= GAP) break
-    candidate = Math.min(candidate, r.top - PAD)
-  }
-  return candidate + shift
+  return best!.y
 }
 
 /**
- * 同列判定：left 相同 **且**（同一网格行 或 单列堆叠）。
+ * 同列上下相邻 → 直接「底边落、顶边进」。
  *
- * 只看 left 会把「相位分行后上一行第 1 列 → 下一行第 1 列」误判成同列
- * （那会把跨行流转画成 Bus 折线而非水平贝塞尔）；
- * 但单列堆叠时所有卡 left 都相同、纵向不重叠，那时「同列」语义仍然成立
- * （本来就是一列往下排），必须继续走 Bus 走廊——否则窄档卡片会被线横穿。
+ * 同列两张卡纵向相邻（车道上 14px 的间距）时，旧走法是「出右缘 → 右缝竖走 → 回来横穿目标右缘」：
+ * 2026-12-10 实测教学页 turn→peer 那条线长 483px，而两卡实际只隔 14px——线在卡片右侧贴边
+ * 垂直跑 129px 再横切入卡，读起来像「这根线没接到卡上」。车道的语义本来就是「往下流」，
+ * 直接竖下来最短也最不歧义。中间夹着别的卡时不适用（那才需要绕列缝）。
+ */
+export function stackedDrop(params: {
+  srcCard: CardBox
+  dstCard: CardBox
+  /** 源/目标之外的所有卡 */
+  others: CardBox[]
+}): { x: number; y1: number; y2: number } | null {
+  const { srcCard, dstCard, others } = params
+  if (Math.abs(srcCard.left - dstCard.left) >= 2) return null
+  const gap = dstCard.top - srcCard.bottom
+  /* 只接「紧邻」这一段：间距超过一个车道缝（60px）时中间已经有了别的东西，
+     硬连成一条竖线会让读者以为跳过了中间那几步。 */
+  if (gap < -2 || gap > 60) return null
+  const lo = Math.max(srcCard.left, dstCard.left)
+  const hi = Math.min(srcCard.right, dstCard.right)
+  if (hi - lo < 24) return null
+  for (const r of others) {
+    if (r.bottom <= srcCard.bottom + 1 || r.top >= dstCard.top - 1) continue
+    if (r.right <= lo + 1 || r.left >= hi - 1) continue
+    return null
+  }
+  return { x: (lo + hi) / 2, y1: srcCard.bottom + 2, y2: dstCard.top - 2 }
+}
+
+/**
+ * 同列判定：left 相同即同列。
+ *
+ * 历史：相位曾按**行**排（2026-12-09），那时「上一行第 1 列 → 下一行第 1 列」left 也相同，
+ * 却属于不同相位，必须靠 sameRow 排除，否则跨行流转会被画成 Bus 折线。
+ * 2026-12-10 相位改为按**列**排（一个相位一列、列内卡片纵向叠），left 相同就真的在同一列，
+ * 纵向相邻卡必须走 Bus 走廊——sameRow 条件会把它们误判成跨列、从右缘横着穿出去。
+ *
+ * `singleColumn` 参数保留（窄档单列堆叠时语义同样成立），调用方不必分支。
  */
 export function isSameColumn(params: {
   srcCard: CardBox
   dstCard: CardBox
-  singleColumn: boolean
+  singleColumn?: boolean
 }): boolean {
-  const { srcCard, dstCard, singleColumn } = params
-  const sameRow = Math.abs(srcCard.top - dstCard.top) < 24
-  return Math.abs(srcCard.left - dstCard.left) < 2 && (sameRow || singleColumn)
+  const { srcCard, dstCard } = params
+  return Math.abs(srcCard.left - dstCard.left) < 2
 }
 
 /**

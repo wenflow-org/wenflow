@@ -45,6 +45,14 @@ export const FAMILY_ZH: Record<string, string> = {
   profile: '学情画像',
   learner: '学习者模型',
   adaptive: '自适应引导',
+  prediction: '学习表现预测',
+  /* 2026-12-10：学情与记忆出口里剩下的几个扁平键——它们各自成族（没有命名空间可切），
+     但不该在中文族名里裸着。加中文标签即可，不必给 yaml 补 family。 */
+  blockedFoundations: '阻碍基础',
+  recurringConfusions: '反复卡点',
+  reusableFoundations: '可复用基础',
+  transferSignals: '可迁移信号',
+  knowledgeStateSummary: '本课知识状态',
   persona: '学习者画像',
   scenario: '评测场景',
   diagnostics: '学情诊断',
@@ -102,11 +110,14 @@ export function familyZh(name: string): string {
  * 文案口径：卡片只有 300px 宽（缩放到 26% 时更窄），说明必须**一行说得完**。
  * 所以这里只写「产物是什么 → 去了哪」，细节（文件/字段/判分入口）留给 title 与代码。
  */
+/* 2026-12-10 用户走查：「不登记为路由字段」写在卡上像在自我否定——YAML 里这两条
+   inputs 明明白白声明了消费（opening: sandbox:teaching.scenario + taskMaterial；
+   exit-ticket: taskMaterial + sandbox:teaching.board.schema），只是 aux 按设计
+   不进路由表（stateAdvance: false），所以图上不画线。产物去向与输入来源拆成两行：
+   单行仍受 40 字约束（见 aux-step-display.test.ts），两行都读得完。 */
 export const AUX_PRODUCT_NOTE: Record<string, string> = {
-  'skill:teaching-opening':
-    '产物直接进课堂首屏消息（开场白 + 引导问），不登记为路由字段',
-  'skill:teaching-exit-ticket':
-    '产物写入 session 产物（终检题），不登记为路由字段',
+  'skill:teaching-opening': '产物直进课堂首屏消息（开场白 + 引导问）',
+  'skill:teaching-exit-ticket': '终检题写入 session 产物，经课堂消息下发',
 }
 
 /** 未收录的 aux 给一句通用说明（不编造具体去向） */
@@ -115,6 +126,24 @@ export const AUX_PRODUCT_NOTE_FALLBACK =
 
 export function auxProductNote(agentId: string): string {
   return AUX_PRODUCT_NOTE[agentId] || AUX_PRODUCT_NOTE_FALLBACK
+}
+
+/**
+ * 第二行：aux 卡声明的输入来源（2026-12-10）。
+ *
+ * 这些引用抄自 skill YAML 的 `inputs[].ref`（teaching-opening: sandbox:teaching.scenario /
+ * taskMaterial；teaching-exit-ticket: taskMaterial / sandbox:teaching.board.schema），
+ * 由编排层直接注入、没有路由行 —— 所以图上没有入边是如实的，但**没有入边不等于没有输入**。
+ *
+ * 未收录的 aux 返回空串（宁可不显示，也不编造输入来源）。
+ */
+export const AUX_CONSUME_NOTE: Record<string, string> = {
+  'skill:teaching-opening': '输入由编排层注入：scenario / 画像 / 任务目标',
+  'skill:teaching-exit-ticket': '输入由编排层注入：taskMaterial / 板面口径',
+}
+
+export function auxConsumeNote(agentId: string): string {
+  return AUX_CONSUME_NOTE[agentId] || ''
 }
 
 /**
@@ -177,6 +206,41 @@ export function phaseMeta(phase?: string): { label: string; repeat: string; hint
   return PHASE_META[phase] || { label: phase, repeat: '', hint: '' }
 }
 
+/**
+ * 相位行的**展示分组**（2026-12-10 用户走查：「纵向泳道切出大片死黑」）。
+ *
+ * build 与 open 各自只有 1 张卡，分行时每行右边空掉三分之二的画布。两者都发生在
+ * 「进入课堂」这一刻（装配上下文 → 生成开场白），合成一行后是 3 张卡并排、总行数
+ * 4→3，而节奏差异（装配每回合 / 开场一次）仍写在行头的 repeat 里——**合的是行，
+ * 不是语义**：卡片自身的 phase 不变，dataFlow 里的相位判定照旧。
+ *
+ * 只并相邻的同组行：build 若被别的相位隔开，不会跨过去并（那样卡片顺序会失真）。
+ */
+export const PHASE_LANE_GROUP: Record<string, string> = {
+  build: 'enter',
+  open: 'enter',
+}
+
+const LANE_META: Record<string, { label: string; repeat: string; hint: string }> = {
+  enter: {
+    label: '进入课堂',
+    repeat: '装配每回合 · 开场一次',
+    hint: '进入回合前先装配上下文（学习者快照 / 当前任务 / 画像信号 / 控制项），会话开始时生成开场白与引导问；两者都落在「进入课堂」这一刻，并作一行展示',
+  },
+}
+
+/** 相位 → 展示分组（未登记的原样返回，等于不分组） */
+export function laneGroupOf(phase?: string): string {
+  if (!phase) return ''
+  return PHASE_LANE_GROUP[phase] || phase
+}
+
+/** 行头文案：优先取分组口径，未登记的退回 phaseMeta（不编造） */
+export function laneMeta(group?: string): { label: string; repeat: string; hint: string } {
+  if (!group) return { label: '', repeat: '', hint: '' }
+  return LANE_META[group] || phaseMeta(group)
+}
+
 const UI_COPY_FAMILY_EXACT = new Set([
   'headline',
   'subtitle',
@@ -213,6 +277,9 @@ export function cleanFieldDescription(desc?: string, fallback?: string): string 
   if (!raw) return fallback || ''
 
   const cleaned = raw
+    /* 契约里偶尔留了 markdown 强调（`**代码确定性合成**`）：那是写给编辑器的，
+       渲染到卡片/抽屉里就变成两个星号夹着中文。先剥掉。 */
+    .replace(/\*\*/g, '')
     // 剔除包含内部/前端/prompt/契约/enum/默认/兜底等研发注释的括号内容
     .replace(/[（(][^）)]*(?:prompt|前端|后端|内部|enum|契约|不展示|默认|兜底|字段名|兼容)[^）)]*[）)]/gi, '')
     // 剔除尾部或独立的 enum / 契约值 / 默认值说明
@@ -224,6 +291,44 @@ export function cleanFieldDescription(desc?: string, fallback?: string): string 
 
   if (!cleaned) return fallback || raw
   return cleaned
+}
+
+/**
+ * 字段的中文短名：取描述的第一句（到括号/花括号/方括号/逗号/冒号为止）。
+ *
+ * 抽屉曾用机器码当 H1（`control.checkpoint`），描述里的中文名根本没露出来；
+ * 而描述本身是契约原文，动辄带结构清单和日期注记，不能整句当标题。
+ * 例：「检查点（question/type/…），间隔满足时可选输出」→「检查点」。
+ */
+export function fieldTitle(desc?: string, fallback?: string): string {
+  const raw = (desc || '').replace(/\*\*/g, '').trim()
+  const head = raw.split(/[（([{，,；;：:]/)[0].trim()
+  const title = head || (fallback || '').trim()
+  if (!title) return ''
+  return title.length > 24 ? `${title.slice(0, 24)}…` : title
+}
+
+/**
+ * 把描述里「纯英文字段名用 / 或 | 连起来」的括号抽出来 → 结构清单。
+ *
+ * `检查点（question/type/options/hint/correctOptionIds/expectedKeywords）` 里那串括号
+ * 对读契约的人有用，对读业务的人是噪声：抽屉里单独排成「包含字段」胶囊，正文只留人话。
+ * 只认**全 ASCII 字段名**的括号——含中文说明的括号是注记，不能当结构拆掉。
+ */
+export function splitFieldStructure(desc?: string): { text: string; fields: string[] } {
+  const raw = (desc || '').trim()
+  if (!raw) return { text: '', fields: [] }
+  let fields: string[] = []
+  const text = raw.replace(/[（(]([^）)]+)[）)]/g, (whole, inner: string) => {
+    const token = String(inner).trim()
+    if (!/^[A-Za-z_][\w.]*(\s*[/|]\s*[A-Za-z_][\w.]*)+$/.test(token)) return whole
+    fields = token.split(/[/|]/).map((t) => t.trim()).filter(Boolean)
+    return ''
+  })
+  return {
+    text: text.replace(/\s{2,}/g, ' ').replace(/^[，,；;。\s]+|[，,；;。\s]+$/g, '').trim(),
+    fields,
+  }
 }
 
 export interface FieldConstraintInfo {

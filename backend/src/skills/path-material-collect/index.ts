@@ -89,7 +89,7 @@ export interface MaterialCollectorOptions {
   /** 覆盖检索词（缺省取 need.queries，否则由 need.title/kind/publisher 生成） */
   queries?: string[];
   maxResultsPerQuery?: number;
-  /** 单次最多抓取几条候选（默认 3） */
+  /** 单次最多抓取几条候选（默认 5） */
   maxSources?: number;
   /** 抓取缓存新鲜度容忍（秒，默认 24h；0 = 强制实时） */
   ttlSeconds?: number;
@@ -923,17 +923,13 @@ export async function executeMaterialCollector(
 /**
  * 读取 goal 层的可见输出，批量采集资料包。
  *
- * 期望调用位置（**尚未接线**，最小侵入优先）：
- *   - 数据来源：goal-conversation 新增 hidden 字段 `needsMaterial`
- *     （prompts/core/goal-conversation.yaml），随 goalFinalPayload 落到
- *     goal_conversations.collectedData（现有 JSON 列，**无需数据库迁移**）；
- *   - 采集时机：goal 确认（stage=ready）之后、path-planning 之前；
- *   - 建议调用点：coordinators/path.coordinator.ts `normalizeGoalRequest` 内，
- *     读 `goalFinalPayload.visibleSummary.needsMaterial`（或 collectedData.understanding.needsMaterial）
- *     → `await collectMaterialForGoal(...)`；
- *   - 结果落盘（复用现有 JSON 槽位，不新增列）：把 packs 写回
- *     `normalizedInput.resources.materials`（path.coordinator buildNormalizedInputV1 的 resources 段），
- *     供 path-planning 读大纲、teaching 按需引用选段。
+ * 调用位置（已接线，2026-10）：`coordinators/path.coordinator.materials.ts` 的
+ * `resolveMaterialPacksImpl`——从 goal 的 `needsMaterial` 读取需求（goal-conversation 的
+ * hidden 字段，落 goal_conversations.collectedData），在 goal 确认后、path-planning 前采集：
+ *   - 库优先：need 标题命中用户库里的联网资料 → 直接打包，跳过联网（path 重建零重采）；
+ *   - 模式：sync 等采集完成 / async 先占位后台回填（生产默认），超时与失败 fail-open；
+ *   - 开关：`MATERIAL_COLLECTION_DISABLED=1` 或联网插件被管理员停用 → 零调用；
+ *   - 结果写 `normalizedInput.resources.materials`，供 path-planning 读大纲、teaching 按需引用选段。
  *   - learn 侧只留接口：由教学层在需要选段时按 sourceUrl+quote 引用即可，不在此实现。
  */
 export async function collectMaterialForGoal(
@@ -979,7 +975,7 @@ export const materialCollectorDefinition: SkillDefinition = {
     properties: {
       need: { type: 'object', description: '外部资料需求 { kind, title, why, queries[] }', required: true },
       queries: { type: 'array', description: '覆盖检索词（缺省取 need.queries）' },
-      maxSources: { type: 'number', description: '单次最多抓取候选数（默认 3）' },
+      maxSources: { type: 'number', description: '单次最多抓取候选数（默认 5）' },
       ttlSeconds: { type: 'number', description: '抓取缓存新鲜度容忍（秒，默认 86400）' },
       domainWhitelist: { type: 'array', description: '域白名单（排序优先）' },
       domainBlocklist: { type: 'array', description: '追加域黑名单' },

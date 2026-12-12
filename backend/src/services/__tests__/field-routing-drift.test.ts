@@ -35,7 +35,7 @@ describe('detectFieldRoutingDrift', () => {
     const contracts = CONTRACTS
       .map((c) => ({ agentId: c.agentId, displayName: c.displayName, description: c.description, stage: 'goal', managedByCode: true }))
     const fields = FIELDS
-      .map((f) => ({ stage: f.stage, fieldId: f.fieldId, promptRole: f.promptRole, valueType: f.valueType, snakeName: f.snakeName ?? null, camelName: f.camelName ?? null, systemLocked: f.systemLocked ?? false, structureLocked: f.structureLocked ?? false, pathInRawOutput: f.pathInRawOutput ?? null, persistKey: f.persistKey ?? null, description: f.description ?? null, bindings: f.bindings ? JSON.stringify(f.bindings) : null, managedByCode: true }))
+      .map((f) => ({ stage: f.stage, fieldId: f.fieldId, promptRole: f.promptRole, valueType: f.valueType, snakeName: f.snakeName ?? null, camelName: f.camelName ?? null, systemLocked: f.systemLocked ?? false, structureLocked: f.structureLocked ?? false, pathInRawOutput: f.pathInRawOutput ?? null, persistKey: f.persistKey ?? null, description: f.description ?? null, bindings: f.bindings ? JSON.stringify(f.bindings) : null, metadata: f.family ? JSON.stringify({ family: f.family }) : null, managedByCode: true }))
     const routings = ROUTINGS
       .map((r) => ({ agentId: r.agentId, fieldId: r.fieldId, render: r.render, handoff: r.handoff.length ? JSON.stringify(r.handoff) : null, internalFlag: r.internal, accumulate: r.accumulate, visibilityPreset: r.visibilityPreset ?? null, managedByCode: true }))
 

@@ -7,7 +7,6 @@ import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import { PromptCallSpec } from '../../composers/types';
 import { logger } from '../../utils/logger';
-import { detectAwaitingLearnerWork } from '../../config/pedagogy.config';
 import type { AgentDefinition } from '../../agents/protocol';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { buildSkillOutcome, noneTransition, type SkillOutcome } from '../outcome';
@@ -207,15 +206,14 @@ function getStrategyInstruction(strategy: PeerDiscussionInput['strategy']): stri
  * 是否该降级为鼓励式一律由这里裁决；若不在此统一，会出现"载荷按鼓励式生成、回显却写着反例挑战"的口径分裂。
  */
 /**
- * 等作答判定的唯一入口：优先认 teaching-turn 的 control 信号，缺省才回退回复文本正则。
- * 2026-12-07：此前触发层、载荷层、策略层各自正则重推一遍，三处口径可能漂移；
- * 现在结构化信号优先，正则只做兼容旧调用方（聊天路径/旧载荷）的兜底。
+ * 等作答判定的唯一入口（2026-12-10）：只认 teaching-turn 的 `control.awaitingLearnerResponse`。
+ * 此前还回退到回复文本正则（「你自己写/不给提示/发给我」）——那是关键词拦截，已删除。
  */
 function isAwaitingLearnerWork(input: PeerDiscussionInput | null | undefined): { awaiting: boolean; reason: string | null } {
   if (input?.awaitingLearnerResponse === true) {
     return { awaiting: true, reason: 'control.awaitingLearnerResponse' };
   }
-  return detectAwaitingLearnerWork(input?.tutorLatestReply);
+  return { awaiting: false, reason: null };
 }
 
 export function resolveEffectivePeerStrategy(input: PeerDiscussionInput): PeerDiscussionInput['strategy'] {

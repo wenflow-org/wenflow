@@ -198,11 +198,12 @@ function onClearKeydown(e: KeyboardEvent) {
 }
 .afs__clear {
   position: absolute;
-  right: 8px;
+  /* 桌面命中区：16px 清除按钮补到 24px；right 同比收 4px，圆心不动 */
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -211,8 +212,18 @@ function onClearKeydown(e: KeyboardEvent) {
   background: transparent;
   color: var(--mk-pill-active-fg);
   cursor: pointer;
+  isolation: isolate;
 }
-.afs__clear:hover {
+/* 悬停底色仍只铺原来的 16px 方块，避免命中区扩大后视觉块变重 */
+.afs__clear::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: var(--mk-radius-xs);
+  background: transparent;
+}
+.afs__clear:hover::before {
   background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
 }
 .afs__clear:focus-visible {
@@ -224,7 +235,7 @@ function onClearKeydown(e: KeyboardEvent) {
    行与行之间用 8px 内衬拉开，hover 铺浅底圆角块。 */
 .afs__opt {
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 8px 10px;
   white-space: normal;
   border-radius: var(--mk-radius-sm);
@@ -236,7 +247,7 @@ function onClearKeydown(e: KeyboardEvent) {
 .afs__opt-main {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .afs__opt .mk-listbox-opt__text {
@@ -278,7 +289,7 @@ function onClearKeydown(e: KeyboardEvent) {
 .afs__opt-tail {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   flex: none;
   padding-top: 1px;
 }

@@ -14,6 +14,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 const mockGet = vi.hoisted(() => vi.fn());
 const mockPost = vi.hoisted(() => vi.fn());
 const mockStartSession = vi.hoisted(() => vi.fn());
+const mockStartExtensionSession = vi.hoisted(() => vi.fn());
+const mockReplace = vi.hoisted(() => vi.fn());
 const mockGetSessionDetail = vi.hoisted(() => vi.fn());
 const mockResetSession = vi.hoisted(() => vi.fn());
 const mockFinalizeSessionReliably = vi.hoisted(() => vi.fn());
@@ -30,7 +32,7 @@ vi.mock('@/api/aiTeaching', () => ({
   aiTeachingAPI: {
     startSession: mockStartSession,
     startReviewSession: vi.fn(),
-    startExtensionSession: vi.fn(),
+    startExtensionSession: mockStartExtensionSession,
     getSessionDetail: mockGetSessionDetail,
     getLatestTaskEvaluation: vi.fn().mockResolvedValue(null),
     resetSession: mockResetSession,
@@ -51,7 +53,7 @@ vi.mock('@/api/learning', () => ({ learningAPI: { getConceptGraph: vi.fn() } }))
 vi.mock('@/views/admin-redesign/useConfirm', () => ({ askConfirm: mockAskConfirm }));
 vi.mock('vue-router', () => ({
   useRoute: () => mockRoute,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: mockReplace }),
 }));
 vi.mock('@/components/TeachingDiagram.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('@/components/TeachingFigure.vue', () => ({ default: { template: '<div />' } }));
@@ -92,6 +94,8 @@ describe('V2LearningPage 课堂生命周期状态回归', () => {
     mockGet.mockReset();
     mockPost.mockReset();
     mockStartSession.mockReset();
+    mockStartExtensionSession.mockReset();
+    mockReplace.mockReset();
     mockGetSessionDetail.mockReset();
     mockResetSession.mockReset();
     mockFinalizeSessionReliably.mockReset();
@@ -262,5 +266,24 @@ describe('V2LearningPage 课堂生命周期状态回归', () => {
     expect(mockStartSession).toHaveBeenCalledWith('task-b', undefined, { allowWebSupplement: true });
     expect(w.text()).toContain('课程 B');
     expect(w.text()).not.toContain('课程 A');
+  });
+
+  it('6. ?mode=extension 首次进入就按延伸课开课；服务端回 completed 也不静默退回总结页', async () => {
+    mockRoute.query = { mode: 'extension', pathId: 'lp-1' };
+    mockStartExtensionSession.mockResolvedValue({
+      sessionId: 's-ext',
+      revision: 1,
+      mode: 'completed',
+      knowledgePoints: [],
+    });
+
+    const w = mountPage();
+    await flushPromises();
+
+    expect(mockStartExtensionSession).toHaveBeenCalledWith('task-a');
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(w.text()).toContain('延伸课还在准备中');
+    expect(w.text()).toContain('重新尝试');
   });
 });

@@ -48,6 +48,12 @@ export interface TeachingScenarioContext {
    * description 是给人看的 1-2 句简介；题面/日志/样本值/原文放这里，课堂优先用它。
    */
   taskMaterialPayload?: string | null;
+  /**
+   * 已核验的学科事实（可选槽位，2026-12-11 SSOT 事故）：
+   * 出题期确定性脚本或人工核验写入 `taskMaterials.verifiedFactsByTask[taskId]`；
+   * 白板与老师只能引用这里/材料/独立推导，不得让板面自行推导并反过来当权威。
+   */
+  verifiedFacts?: string[] | null;
   teachingStrategyGuidance: {
     knowledgeType: 'factual' | 'conceptual' | 'procedural' | 'metacognitive' | null;
     cognitiveLevel: 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create' | null;

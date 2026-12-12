@@ -617,6 +617,9 @@ async function removeModel(m: ModelLike): Promise<void> {
 
 async function onModelSaved(payload: { modelId: string; warnings: string[] }): Promise<void> {
   await reloadAfterDialog(payload.warnings)
+  /* 2026-12-10 模型配置走查：弹层保存后只重拉视图；改显示名还能在行内看到变化，
+     改温度/价格/限额却没有可见回执。这里补一条成功回执，避免「点了保存但不知道成没成」。 */
+  toast.success(`模型 ${payload.modelId} 配置已保存`)
 }
 
 /**
@@ -784,7 +787,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 .mpp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--wf-space-3);
   border-top: 1px solid var(--mk-line);
   padding: 14px 16px 18px;
   flex: 1 1 auto;
@@ -795,9 +798,9 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
    连接整段搬进了那张弹窗，右组只负责不被压扁、窄屏可折行。 */
 .mpp-head__conn { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 
-.mpp-models { display: grid; gap: 10px; min-width: 0; }
+.mpp-models { display: grid; gap: var(--wf-space-3); min-width: 0; }
 /* 卡头左组：通道名 + 类型 + 连接状态（2026-10-27 由详情头并入卡头） */
-.mpp-head__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mpp-head__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 /* 通道类型：平台内置 / 自建通道 */
 .mpp-type {
   padding: 1px 7px;
@@ -826,7 +829,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
      整列经常是空的——表头悬在空白上，右侧操作被推到很远。徽标并进「模型 ID」行后，
      宽度还给前三列。两处模板必须同参，否则表头与行错位。 */
   grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-items: center;
   padding: 0 16px 6px;
   border-bottom: 1px solid var(--mk-line);
@@ -839,7 +842,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   display: grid;
   grid-template-columns: minmax(260px, 1.6fr) minmax(170px, 1.1fr) minmax(150px, 0.8fr) 188px;
   align-items: center;
-  gap: 16px;
+  gap: var(--wf-space-4);
   min-height: 52px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--mk-line);
@@ -851,7 +854,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 /* 菜单打开时给所属行留底（2026-11-02 评审）：菜单浮在行与行之间，
    没有行高亮就分不清它是从哪一行的 ⋯ 打开的 */
 .mpp-model-row__main { display: grid; gap: 3px; min-width: 0; }
-.mpp-model-row__idline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__idline { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 /* 模型 ID 独占首行；显示名称作为同左缘的浅灰副标题，不再被 ID 的 flex 剩余宽度推到半空。 */
 .mpp-model-row__id { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mpp-model-row__label {
@@ -863,7 +866,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   font-size: var(--mk-fs-micro);
   line-height: 1.35;
 }
-.mpp-model-row__caps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__caps { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 /* 路由使用：单行读数（默认 29 · 指定 4），不把行高撑成两行。 */
 .mpp-model-row__usage { min-width: 0; }
 .mpp-usage {
@@ -877,19 +880,19 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 }
 .mpp-usage__line { color: var(--mk-muted); }
 .mpp-usage:hover .mpp-usage__line { color: var(--mk-blue-text); }
-.mpp-model-row__status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mpp-model-row__status { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 .mpp-cell-empty { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 空模型时的下一步：一句话 + 一个动作，不丢一张只有表头的空表 */
 .mpp-setup {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
   flex-wrap: wrap;
   padding: 12px 0 0;
   border-top: 1px solid var(--mk-line);
 }
-.mpp-setup__text { display: grid; gap: 4px; min-width: 0; }
+.mpp-setup__text { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .mpp-setup__text strong { font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .mpp-setup__text span { font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 /* 能力标签：跟在模型 ID 后面；没有额外能力时留空，不写占位文案 */
@@ -901,7 +904,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 /* 默认徽章：实心主色 + 白字，全行唯一高亮。
    不用 --mk-blue 当底：它在暗色档被有意提亮成 #5b8def，白字只有 3.23:1
    （与 .mk-btn--primary 同款坑，见 mk-primitives.css:1631）。 */
-.mpp-rowacts { display: flex; align-items: center; gap: 8px; white-space: nowrap; justify-self: end; }
+.mpp-rowacts { display: flex; align-items: center; gap: var(--wf-space-2); white-space: nowrap; justify-self: end; }
 /* ⋯ 与左侧高频动作留一点距离：菜单里的删除不可撤销（准则 2 防误触）。 */
 .mpp-rowacts__menu { margin-left: 4px; }
 
@@ -913,7 +916,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   .mpp-models__head { display: none; }
   .mpp-model-row {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 8px;
+    row-gap: var(--wf-space-2);
     align-items: start;
   }
   .mpp-model-row__main,
@@ -924,7 +927,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   .mpp-rowacts {
     flex-wrap: wrap;
     justify-content: flex-start;
-    row-gap: 4px;
+    row-gap: var(--wf-space-1);
   }
 }
 </style>

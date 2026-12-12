@@ -429,11 +429,76 @@ export function resolveLearnerLoadProfile(profileData: Record<string, unknown> |
   return { availableTime, loadTolerance };
 }
 
-/** 场景卡预算（数值型，非法/缺失字段为 null） */
+/**
+ * 时间口径（2026-12-10 用户确认，写在这里防止后来者"修"错方向）：
+ *
+ * 这些时间字段都是**参考量**，不是契约。学习者对自己要投入多少时间的估计天然不确定，
+ * 平台提供的是学习支持，"什么时候学、学多久"由学习者的实际行为决定。真正硬的只有
+ * **物理约束**（ddl / 考试日期 / 截止日期），它决定 horizon。
+ *
+ * 由此推出的三条，都不要当成数据缺陷去"订正"：
+ *   1. `expectedHours` 与 `learning_paths.estimatedHours`、各里程碑学时合计三者不必相等，
+ *      也不做对表校验——它们分别是学习者自报参考、规划器整体估计、分阶段估计；
+ *   2. 路径学时超过卡上 expectedHours 不算 bug（105 天×45 分钟是可用时间，6h 是自报投入，
+ *      两者本来就不是一个维度）；
+ *   3. 唯一例外是**评测链路**（mergeScenarioBudgetIntoTimeDimensions）仍按 expectedHours
+ *      锚定体量——那是为了让不同场景卡的评测结果横向可比，不是给产品链路定契约。
+ * 反之，唯一值得报警的跨字段冲突是「内容体量 > 窗口可用容量」——那不是估计误差，
+ * 是物理上排不进去（见 card-import 的校验）。
+ */
+
+/**
+ * 硬截止（可选）：场景里唯一「确定」的时间约束——考试日 / 交稿日 / 什么时候必须用上。
+ * 卡上没写（或 kind='none'）就表示没有硬截止，只有日历窗口，时间安排由学习者行为决定。
+ */
+export interface ScenarioDeadline {
+  kind: 'exam' | 'deadline' | 'usage' | 'none';
+  /** 人话标签（「期末全校统考」「周五交稿」），喂给 Goal 开场用 */
+  text: string | null;
+  /** ISO 日期（YYYY-MM-DD），卡片知道具体哪天时给 */
+  date: string | null;
+  /** 相对本次模拟开始的天数（卡是模板，绝对日期会过期；不写则按 horizonDays 排期） */
+  daysLeft: number | null;
+}
+
+/** 场景卡预算（数值型，非法/缺失字段为 null；deadline 缺省为 null） */
 export interface ScenarioBudgetShape {
   dailyMinutes: number | null;
   horizonDays: number | null;
   expectedHours: number | null;
+  /** 硬截止；null/缺省 = 卡片没声明（只有窗口，无死线）。resolveScenarioBudget 总会显式给 null */
+  deadline?: ScenarioDeadline | null;
+}
+
+const SCENARIO_DEADLINE_KINDS = new Set(['exam', 'deadline', 'usage', 'none']);
+
+/** 解析卡上的 `budget.deadline`：宽容归一，kind 不认识按 deadline 处理；没信息量返回 null。 */
+export function parseScenarioDeadline(raw: unknown): ScenarioDeadline | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const kindRaw = typeof obj.kind === 'string' ? obj.kind.trim().toLowerCase() : '';
+  const kind = (SCENARIO_DEADLINE_KINDS.has(kindRaw) ? kindRaw : 'deadline') as ScenarioDeadline['kind'];
+  if (kind === 'none') return null;
+  const text = typeof obj.text === 'string' && obj.text.trim() ? obj.text.trim() : null;
+  const date = typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date.trim()) ? obj.date.trim() : null;
+  const days = Number(obj.daysLeft);
+  const daysLeft = Number.isFinite(days) && days > 0 ? Math.round(days) : null;
+  if (!text && !date && daysLeft === null) return null;
+  return { kind, text, date, daysLeft };
+}
+
+/**
+ * 这张卡是否期待学习计划（默认 true）。分诊负样本（情绪危机 / 不可判定 / 一次性操作）声明
+ * `goalSeed.expectPlan: false`：它们本来就不该排课，开场再补一句「每天能挤出 20 分钟、
+ * 内容量 1.5 小时」既不真实（危机里的人不会这么说话），也会把 goal 往「制定计划」上带。
+ * 只影响开场是否注入时间自述，不进入任何 persona 提示词。
+ */
+export function resolveExpectPlan(profileData: Record<string, unknown> | null | undefined): boolean {
+  const top = profileData && typeof profileData === 'object' ? profileData : {};
+  const nested = (top.personaSeed && typeof top.personaSeed === 'object' ? top.personaSeed : {}) as Record<string, unknown>;
+  const card = ((top.scenarioCard && typeof top.scenarioCard === 'object' ? top.scenarioCard : null)
+    || (nested.scenarioCard && typeof nested.scenarioCard === 'object' ? nested.scenarioCard : null)) as Record<string, unknown> | null;
+  return card?.expectPlan !== false;
 }
 
 /**
@@ -456,8 +521,9 @@ export function resolveScenarioBudget(profileData: Record<string, unknown> | nul
   const dailyMinutes = num(raw.dailyMinutes);
   const horizonDays = num(raw.horizonDays);
   const expectedHours = num(raw.expectedHours);
-  if (dailyMinutes === null && horizonDays === null && expectedHours === null) return null;
-  return { dailyMinutes, horizonDays, expectedHours };
+  const deadline = parseScenarioDeadline(raw.deadline);
+  if (dailyMinutes === null && horizonDays === null && expectedHours === null && !deadline) return null;
+  return { dailyMinutes, horizonDays, expectedHours, deadline };
 }
 
 /**
@@ -477,13 +543,54 @@ export function buildTimeDimensionsFromBudget(budget: ScenarioBudgetShape): {
     ? Math.max(1, Math.ceil((budget.expectedHours * 60) / dailyMinutes))
     : null;
   if (dailyMinutes === null || sessionsFromHours === null) return null;
+  /* 排期窗口优先用硬截止的天数（= 真正不能拖的那段），卡上没声明 deadline 才退回日历窗口。
+     两者通常相等（考试就在窗口末尾）；不等时以硬截止为准——窗口可以宽，死线不能挪。 */
+  const windowDays = budget.deadline?.daysLeft ?? budget.horizonDays;
   return {
     totalSessions: sessionsFromHours,
     sessionsLengthMin: dailyMinutes,
     sessionsLengthSource: 'explicit',
-    totalWeeks: budget.horizonDays !== null ? Math.max(1, Math.ceil(budget.horizonDays / 7)) : null,
+    totalWeeks: windowDays !== null ? Math.max(1, Math.ceil(windowDays / 7)) : null,
     estimatedHours: budget.expectedHours,
   };
+}
+
+/**
+ * 生成虚拟学习者在 Goal 开场里「自己说」的时间交代（2026-12-10 时间模型）。
+ *
+ * 两段语气必须不同，这是整个卡时间设计的落点：
+ *   - **硬截止当事实说**：考试/交稿/能用上的日子是确定的物理约束，「时间是死的」；
+ *   - **投入与节奏当估摸说**：每天能挤多久、内容量多少都是学习者的主观估计，
+ *     明说「估摸」「不一定」——平台据此刻度排课，但真学起来由行动决定。
+ * 缺哪段就只说另一段；两段都没有返回空串（调用方不追加空行）。
+ */
+export function buildLearnerBudgetLine(budget: ScenarioBudgetShape | null | undefined): string {
+  if (!budget) return '';
+  const parts: string[] = [];
+  const deadline = budget.deadline;
+  if (deadline) {
+    const label = deadline.text
+      || (deadline.kind === 'exam' ? '考试' : deadline.kind === 'usage' ? '要用上' : '截止');
+    if (deadline.date) {
+      parts.push(`时间是死的：${label}定在 ${deadline.date}${deadline.daysLeft !== null ? `（只剩 ${deadline.daysLeft} 天）` : ''}，这个拖不得。`);
+    } else if (deadline.daysLeft !== null) {
+      parts.push(`时间是死的：${label}就在 ${deadline.daysLeft} 天后，这个拖不得。`);
+    } else {
+      parts.push(`时间是死的：${label}，这个拖不得。`);
+    }
+  }
+  const reference: string[] = [];
+  /* 窗口只在「没有具体死线日期」时进估摸段：有 date/daysLeft 时死线本身已经交代了时间，
+     再叠一句窗口读起来自相矛盾。没有 deadline 的卡也不能把窗口弄丢——旧版开场里
+     「105 天内」是 goal 推断节奏的唯一数字，丢了会让容量收窄没有输入。 */
+  const hasDeadlineWhen = !!deadline && (deadline.date !== null || deadline.daysLeft !== null);
+  if (!hasDeadlineWhen && budget.horizonDays !== null) reference.push(`前后大概还有 ${budget.horizonDays} 天可以安排`);
+  if (budget.dailyMinutes !== null) reference.push(`平时大概能挤出 ${budget.dailyMinutes} 分钟`);
+  if (budget.expectedHours !== null) reference.push(`内容量我估摸着 ${budget.expectedHours} 小时左右`);
+  if (reference.length) {
+    parts.push(`${reference.join('，')}——不过都只是我自己的估摸，真学起来快慢不一定。`);
+  }
+  return parts.length ? `\n\n${parts.join('')}` : '';
 }
 
 /**
@@ -494,6 +601,7 @@ export function buildTimeDimensionsFromBudget(budget: ScenarioBudgetShape): {
  * （expectedHours=3.5），goal 却按 5 个阶段估成 32h，路径合法地排到 27.5h；
  * F71 反过来从 9.5h 塌到 1.5h。场景卡预算是虚拟学习者的 ground truth，评测链路
  * 以它为准才能让体量指标可比。真实用户链路不调用本函数。
+ * （口径边界见 ScenarioBudgetShape：时间字段在产品链路上只是参考量，此处锚定仅为评测可比。）
  */
 export function mergeScenarioBudgetIntoTimeDimensions(
   existing: Record<string, unknown> | null | undefined,

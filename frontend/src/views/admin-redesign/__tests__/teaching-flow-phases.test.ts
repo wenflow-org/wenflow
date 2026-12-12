@@ -12,7 +12,8 @@
  *   ③ 代码服务的产物（variableGraph，非路由字段）要透出，避免 0 产出被读成「什么都没做」。
  */
 import { describe, expect, it } from 'vitest'
-import { buildStageFlow, buildPhaseLanes, type DefStepLike } from '../dataFlow'
+import { buildStageFlow, buildPhaseLanes, mergeLanesByGroup, type DefStepLike } from '../dataFlow'
+import { laneMeta, phaseMeta } from '../orchestratorCopy'
 
 function detail(agents: string[], routings: Array<{ agentId: string; fieldId: string; handoff?: string[] }> = []) {
   return {
@@ -162,5 +163,91 @@ describe('相位分行 buildPhaseLanes（2026-12-09 布局优化）', () => {
     const input = [s(undefined, 'a'), s('loop', 'b'), s(undefined, 'c'), s('loop', 'd'), s(undefined, 'e')]
     const out = buildPhaseLanes(input).flatMap((l) => l.steps.map((x) => x.agentId))
     expect(out.sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+})
+
+describe('展示分组合行：装配 + 开场 → 进入课堂（2026-12-10 死黑走查）', () => {
+  const groupOf = (phase?: string) => (phase === 'build' || phase === 'open' ? 'enter' : phase || '')
+  const s = (phase?: string, id = '') => ({ phase, agentId: id || phase || 'x' })
+
+  it('相邻的 build + open 并成一行，行 id 换成组 id', () => {
+    const lanes = mergeLanesByGroup(buildPhaseLanes([s('build', 'ctx'), s('open', 'op'), s('loop', 't1'), s('close', 'w')]), groupOf)
+    expect(lanes.map((l) => [l.phase, l.steps.map((x) => x.agentId)])).toEqual([
+      ['enter', ['ctx', 'op']],
+      ['loop', ['t1']],
+      ['close', ['w']],
+    ])
+  })
+
+  it('同组相位被别的相位隔开时不跨行合并（卡片顺序不能失真）', () => {
+    const lanes = mergeLanesByGroup(buildPhaseLanes([s('build', 'a'), s('loop', 'b'), s('open', 'c')]), groupOf)
+    expect(lanes.map((l) => l.phase)).toEqual(['enter', 'loop', 'enter'])
+  })
+
+  it('合行不丢卡、不改卡片自身的 phase（语义仍按原相位）', () => {
+    const input = [s(undefined, 'gate'), s('build', 'ctx'), s('open', 'op'), s('loop', 't'), s('loop', 'peer'), s('close', 'w'), s('close', 'adv')]
+    const lanes = mergeLanesByGroup(buildPhaseLanes(input), groupOf)
+    expect(lanes.flatMap((l) => l.steps.map((x) => x.agentId))).toEqual(input.map((x) => x.agentId))
+    expect(lanes.find((l) => l.phase === 'enter')!.steps.find((x) => x.agentId === 'op')!.phase).toBe('open')
+  })
+
+  it('不改变行数判断：没有 phase 的链仍然不分行', () => {
+    expect(mergeLanesByGroup(buildPhaseLanes([s(undefined, 'a')]), groupOf)).toEqual([])
+  })
+
+  it('行头文案按分组取（进入课堂），未登记相位退回原相位文案', () => {
+    expect(laneMeta('enter').label).toBe('进入课堂')
+    expect(laneMeta('enter').repeat).toContain('开场')
+    expect(laneMeta('loop')).toEqual(phaseMeta('loop'))
+    expect(laneMeta('')).toEqual({ label: '', repeat: '', hint: '' })
+  })
+})
+
+describe('运行时对象流向 step.feeds（2026-12-10 用户：装配看不出交给了谁）', () => {
+  it('feeds 原样透传到步骤上（画布据此画虚线对象边）', () => {
+    const defs: DefStepLike[] = [
+      {
+        step: 1,
+        agentId: 'TeachingContextBuilder',
+        kind: 'service',
+        variableNode: 'contextBuilder',
+        feeds: ['skill:teaching-opening', 'skill:teaching-turn'],
+        resolved: { kind: 'service' },
+      },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'TeachingContextBuilder')!.feeds)
+      .toEqual(['skill:teaching-opening', 'skill:teaching-turn'])
+  })
+
+  it('callsSkills 透传：代码服务内部的 LLM 调用要能在卡上标出来', () => {
+    const defs: DefStepLike[] = [
+      {
+        step: 1,
+        agentId: 'TeachingContextBuilder',
+        kind: 'service',
+        callsSkills: ['skill:profile-learning-predict'],
+        resolved: { kind: 'service' },
+      },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'TeachingContextBuilder')!.callsSkills)
+      .toEqual(['skill:profile-learning-predict'])
+  })
+
+  it('没声明 callsSkills 的服务保持「纯代码」语义（不默认假设有模型调用）', () => {
+    const defs: DefStepLike[] = [
+      { step: 1, agentId: 'LearnerEvidenceProjector', kind: 'service', resolved: { kind: 'service' } },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'LearnerEvidenceProjector')!.callsSkills).toBeUndefined()
+  })
+
+  it('没声明 feeds 的步骤不产生对象边（不编造流向）', () => {
+    const defs: DefStepLike[] = [
+      { step: 1, agentId: 'TeachingContextBuilder', kind: 'service', resolved: { kind: 'service' } },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'TeachingContextBuilder')!.feeds).toBeUndefined()
   })
 })

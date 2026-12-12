@@ -132,6 +132,17 @@ export interface LearnLearnerSimulationInput {
     status: 'CLEAR' | 'VAGUE' | 'CONFUSED' | 'FAILED';
     outputConceptKey?: string;
   }> | null;
+  /**
+   * 平台给出的收束确认面板（2026-12-10）：只有教师回合判定“可以结了”时才注入。
+   * 模拟学习者像真人一样看这张面板，在 `acceptClosure` 里表态：
+   * 符合需要 → true（编排层代发结算）；不符合 → false 并说出还想练什么。
+   */
+  closurePanel?: {
+    visible: boolean;
+    title?: string;
+    lines?: string[];
+    revision?: number;
+  } | null;
 }
 
 export interface LearnLearnerSimulationOutput {
@@ -166,11 +177,18 @@ export interface LearnLearnerSimulationOutput {
     reason: string;
   };
   /**
-   * 学习者主动下课（D1 补口）：只表示「这个人要离开本次课堂」，不是平台结课裁决。
+   * 学习者真的要离开（D1 补口）：时间到/连续受挫/觉得没用，不是「学完了」。
+   * 「学完了」由收束面板的接受动作表达（编排层代发结算），绝不再用「说下课」。
    * 编排层按此停课/暂停，不计失败、不标 task 完成。
    */
   shouldEnd: boolean;
+  /** task-done 仅为兼容旧载荷保留：归一化时一律视为不离场 */
   endReason: 'task-done' | 'time-up' | 'frustrated' | 'not-helpful' | 'other' | null;
+  /**
+   * 收束面板表态（2026-12-10）：面板存在且学习目标已满足、无卡点、不想再深入时为 true。
+   * 没有任何面板时恒 false（不代表“不想学”，只代表这次没有面板可决定）。
+   */
+  acceptClosure: boolean;
   debug?: {
     visibleSignal?: string;
     stateChangeReason?: string;
@@ -381,6 +399,8 @@ function buildFallback(input: LearnLearnerSimulationInput): LearnLearnerSimulati
     // 兜底不主动离场：模型不可用不能替学习者做下课决定。
     shouldEnd: false,
     endReason: null,
+    // 模型不可用时不替学习者拍板；编排层会退回上一轮结构化自评。
+    acceptClosure: false,
     debug: {
       visibleSignal: 'fallback',
       stateChangeReason: '模型输出不可用时的保守兜底'
@@ -489,19 +509,23 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
     && selfReportedTaskDone;
   const checkpointAnswer = normalizeCheckpointAnswer(parsed?.checkpointAnswer, input.pendingCheckpoint);
 
-  // 离场语义（2026-11-19）：模型可表达「本轮结束就下课」，但代码守住三条硬边界——
-  // ① 有待答检查点不许走；② 延伸意愿成立时不许走；③ task-done 必须自评已达成，
-  // time-up/frustrated 必须真的到了软预算/连续受挫门槛，防止模型用离场逃避作答。
-  const exitReasons = ['task-done', 'time-up', 'frustrated', 'not-helpful', 'other'] as const;
+  // 离场语义（2026-12-10 改）：**不再用「说下课」表达学完**。
+  // 教师给出完成信号时，平台会下发结构化收束面板，虚拟学习者像真人一样看面板决定接受/再练；
+  // 接受动作由编排层代发（相当于点了「完成并结算」），不写在对话里。
+  // 因此 task-done 不再是一个离场理由——学生说「老师我下课了」这种话术不该再出现。
+  // shouldEnd 只保留真正的离场：时间到 / 连续受挫 / 觉得没用 / 其他明确离开。
+  // 硬边界：① 有待答检查点不许走；② 延伸意愿成立时不许走；③ 时间/挫败必须真的到门槛。
+  const exitReasons = ['time-up', 'frustrated', 'not-helpful', 'other'] as const;
   type ExitReason = typeof exitReasons[number];
   let shouldEnd = safeBool(parsed?.shouldEnd, false);
   const rawEndReason = safeText(parsed?.endReason);
+  // 旧载荷/旧提示词可能仍输出 task-done：一律视为「不离开」，交给收束面板。
+  if (rawEndReason === 'task-done') shouldEnd = false;
   let endReason: ExitReason | null = shouldEnd
     ? (exitReasons.includes(rawEndReason as ExitReason) ? rawEndReason as ExitReason : 'other')
     : null;
   if (shouldEnd && input.pendingCheckpoint) shouldEnd = false;
   if (shouldEnd && wantsExtension) shouldEnd = false;
-  if (shouldEnd && endReason === 'task-done' && !selfReportedTaskDone) shouldEnd = false;
   const turnIndex = Number(input.turnIndex);
   const turnBudget = Number(input.turnBudget);
   if (shouldEnd && endReason === 'time-up' && Number.isFinite(turnIndex)
@@ -513,6 +537,14 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
     shouldEnd = false;
   }
   if (!shouldEnd) endReason = null;
+  // 收束面板表态（2026-12-10）：只有平台真的给了面板、且这次没有待答检查点/延伸意愿时才算数。
+  // 它回答的是「这张面板符不符合我的需要」，不是「我要不要离开」——所以 acceptClosure=true 时
+  // 不允许再附带 shouldEnd（真要离开是另一回事，下一轮再说）。
+  const acceptClosure = input.closurePanel?.visible === true
+    && safeBool(parsed?.acceptClosure, false)
+    && !input.pendingCheckpoint
+    && !wantsExtension;
+  if (acceptClosure) shouldEnd = false;
 
   return {
     // 「理解检查：」模板前缀剥离（2026-10-10 逐字稿评审）：作答检查点时模型会整段回显题面
@@ -536,6 +568,7 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
     },
     shouldEnd,
     endReason,
+    acceptClosure,
     debug: {
       visibleSignal: sanitizeVisibleContent(parsed?.debug?.visibleSignal || ''),
       stateChangeReason: sanitizeVisibleContent(parsed?.debug?.stateChangeReason || ''),
@@ -622,6 +655,20 @@ function buildUserPayload(input: LearnLearnerSimulationInput) {
   const friction = decideFrictionTrigger(input.frictionBudget);
   const temporalContext = input.temporalContext || null;
   const pendingCheckpoint = projectPendingCheckpoint(input.pendingCheckpoint);
+  // 收束面板必须真的进载荷：此前只做了 schema/normalize，提示词规则拿不到 closurePanel，
+  // 模型只能靠老师最后一句话猜要不要接受（2026-12-10 LLM 实测：接受场景也返回 false）。
+  const closurePanel = input.closurePanel?.visible === true
+    ? {
+        visible: true,
+        ...(input.closurePanel.title ? { title: sanitizeVisibleContent(input.closurePanel.title).slice(0, 200) } : {}),
+        ...(Array.isArray(input.closurePanel.lines)
+          ? { lines: input.closurePanel.lines.map((line) => sanitizeVisibleContent(line).slice(0, 300)).filter(Boolean).slice(0, 6) }
+          : {}),
+        ...(typeof input.closurePanel.revision === 'number' && Number.isFinite(input.closurePanel.revision)
+          ? { revision: Math.max(0, Math.floor(input.closurePanel.revision)) }
+          : {}),
+      }
+    : null;
   const memoryRecall = Array.isArray(input.memoryRecall)
     ? input.memoryRecall
         .filter((item) => item && typeof item.conceptKey === 'string' && ['CLEAR', 'VAGUE', 'CONFUSED', 'FAILED'].includes(String(item.status)))
@@ -713,7 +760,8 @@ function buildUserPayload(input: LearnLearnerSimulationInput) {
     //   "you may naturally reference your learnerMemory ..."   → 规则 16
     //   "when pendingCheckpoint is present, answer it via ..." → 规则 23
     // 本键也不在提示词的 12 项输入契约声明内。
-    ...(pendingCheckpoint ? { pendingCheckpoint } : {})
+    ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
+    ...(closurePanel ? { closurePanel } : {})
   };
 
   // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：常量/慢变块（personaAnchorHint/story/learner 去易变概念数组）前置，
@@ -739,6 +787,7 @@ function buildUserPayload(input: LearnLearnerSimulationInput) {
       friction: body.friction,
       visibleContext: body.visibleContext,
       ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
+      ...(closurePanel ? { closurePanel } : {}),
     };
   }
   return body;
@@ -767,6 +816,7 @@ export const virtualLearnerLearnTurnSimulatorDefinition: SkillDefinition = {
       memoryRecall: { type: 'array', description: '代码裁决的到期点概率化提取结果（Q4）' },
       epistemicGrounding: { type: 'object', description: '本轮认知判决（硬约束）' },
       pendingCheckpoint: { type: 'object', description: '当前待作答的理解检查点（不含答案键）' },
+      closurePanel: { type: 'object', description: '平台收束确认面板（title/lines）：看着它判断是否符合自己的需要，输出 acceptClosure' },
     },
   },
   outputSchema: {
@@ -776,8 +826,9 @@ export const virtualLearnerLearnTurnSimulatorDefinition: SkillDefinition = {
       emotion: { type: 'string', description: '当前情绪' },
       learnerState: { type: 'object', description: 'Learn 阶段学习者主观状态' },
       learnerFeedback: { type: 'object', description: '学习者对当前 task 是否学完的自我反馈' },
-      shouldEnd: { type: 'boolean', description: '本轮结束是否离开课堂（学习者主动下课，非平台结课裁决）' },
-      endReason: { type: 'string', description: 'task-done|time-up|frustrated|not-helpful|other' },
+      shouldEnd: { type: 'boolean', description: '本轮结束是否真的要离开课堂（时间到/受挫/不想继续）；学完不由它表达——收束面板会代发结算' },
+      endReason: { type: 'string', description: 'time-up|frustrated|not-helpful|other（task-done 已废弃：学完走收束面板）' },
+      acceptClosure: { type: 'boolean', description: '仅当输入给了 closurePanel 时填写：面板内容符合你的学习需要、无卡点、不想再深入 → true；否则 false' },
       checkpointAnswer: { type: 'object', description: '对 pendingCheckpoint 的作答草案' },
       debug: { type: 'object', description: '调试信息' },
     },

@@ -392,7 +392,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-content: start;
 }
 @media (max-width: 900px) {
@@ -403,7 +403,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 .acl-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr);
-  gap: 16px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
 @media (max-width: 1279px) {
@@ -415,17 +415,17 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 .ac-body--registration { gap: 0; padding-top: 0; }
 
 /* 卡内统一「上标题 + 下内容」：标题占整行，配置紧贴其下；不再留 30% 空标题列。 */
-.ac-section { display: grid; gap: 10px; min-width: 0; }
+.ac-section { display: grid; gap: var(--wf-space-2); min-width: 0; }
 /* 两块策略之间用一条分隔线：同一张卡里是入站 / 出站两个独立决定。 */
 .ac-section + .ac-section { border-top: 1px solid var(--mk-line); padding-top: 18px; }
 .ac-section__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
 }
-.ac-section__body { display: grid; gap: 10px; min-width: 0; }
+.ac-section__body { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .ac-section__title { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
 .ac-current {
   font-size: var(--mk-fs-micro);
@@ -438,12 +438,12 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 .ac-opts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--wf-space-3);
 }
 .ac-opt {
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -478,7 +478,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 .ac-risk {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--wf-space-1);
   margin: 0;
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);
@@ -488,7 +488,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 .ac-foot {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 0 16px 16px;
 }
 </style>

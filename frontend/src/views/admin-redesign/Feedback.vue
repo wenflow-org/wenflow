@@ -768,7 +768,7 @@ onMounted(() => {
 .fb-modal { width: min(560px, 100%); }
 .fb-modal__heading { display: grid; gap: 3px; min-width: 0; }
 .fb-modal__sub { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.fb-idrow { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.fb-idrow { display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .fb-idrow .fb-modal__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 事实格里的 ID 行：值包进 .fb-idrow 后不再是 .mk-facts 的直接子 strong，全局
    `.mk-facts > div > strong` 的单行省略契约落不到它身上——87 字符的会话 ID 会按连字符/
@@ -839,7 +839,7 @@ onMounted(() => {
    fb- 仅保留内容区布局与覆盖层内细节样式）。
    轻量反馈不用全高抽屉：内容高度自适应，底栏紧贴备注框，不再把按钮推到屏幕底端。 */
 /* 内容区：mk-modal__body 提供滚动/内边距，此处补纵向排布（原型 .ovl__body grid gap16） */
-.fb-body { display: grid; gap: 16px; align-content: start; }
+.fb-body { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* 窄屏四枚按钮换行而不是挤出面板 */
 .fb-foot { flex-wrap: wrap; }
 /* 事实格列宽：会话格还挂着复制钮和「查看会话」，等宽三列会把 87 字符的会话 ID
@@ -848,14 +848,14 @@ onMounted(() => {
   .fb-facts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr) minmax(0, 0.85fr); }
 }
 /* 首段徽章行（原型 .ovl__body 首段 pills）：状态 / 难度适配 / UI 类型 / 轮次 */
-.fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.fb-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-1); }
 
 /* 事实栅格走共享原语 .mk-facts（原 .fb-facts 私有三列栅格 + 4K 阶梯已并进原语层） */
 
-.fb-section { display: grid; gap: 8px; }
+.fb-section { display: grid; gap: var(--wf-space-2); }
 .fb-text { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.7; white-space: pre-wrap; }
 /* 原因标签：胶囊走共享 mk-badge--muted（原自搓 .fb-code 已并入原语） */
-.fb-codes { display: flex; gap: 6px; flex-wrap: wrap; }
+.fb-codes { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
 .fb-note {
   width: 100%;
   padding: 8px 10px;

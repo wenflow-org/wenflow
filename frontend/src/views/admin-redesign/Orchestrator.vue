@@ -328,16 +328,12 @@
         :lineage-entries="lineageEntries"
         :reload-tick="flowKey"
         :global-index="globalFieldIndex"
-        :mechanism-summary="stageMechanismSummary"
         @changed="onRoutingChanged"
         @stage="onStageChange"
         @open-field="(c) => inspectField(c.fieldId)"
         @open-global-field="onOpenGlobalField"
-      >
-        <template #mechanisms>
-          <StageMechanismCards :stage="current || null" :gate-overview="gateOverview" />
-        </template>
-      </StageFlowBoard>
+      />
+
     </div>
     </div><!-- /orch-stage-view -->
 
@@ -415,7 +411,6 @@ import { liveTopoNodes, liveSkillCatalog, liveSkillProfiles, liveLoading, liveFa
 import { adminRuntimeDefinitionsApi, adminFieldRoutingsApi } from '@/api/adminApi'
 import FieldRoutingTable from './FieldRoutingTable.vue'
 import StageFlowBoard from './StageFlowBoard.vue'
-import StageMechanismCards from './StageMechanismCards.vue'
 import OrchestratorInspectorDrawer, { type FieldLineageEntry, type GateTelemetryOverview, type EditableRouting } from './OrchestratorInspectorDrawer.vue'
 import { buildFieldBlastRadius, buildGlobalFieldIndex } from './orchestratorSearch'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -722,6 +717,7 @@ async function loadStages() {
         active.value = stages[0].id
       }
     }
+  // eslint-disable-next-line local/no-silent-empty-catch -- 端点不可用时由拓扑 Agent 节点派生，仍为真实数据
   } catch {
     // 端点不可用：stageList 置空（由拓扑 Agent 节点派生，仍为真实数据）
     stageList.value = []
@@ -789,6 +785,7 @@ async function loadLineage() {
     const res = await adminFieldRoutingsApi.getLineage()
     const entries = res.data?.data?.entries
     lineageEntries.value = Array.isArray(entries) ? (entries as FieldLineageEntry[]) : []
+  // eslint-disable-next-line local/no-silent-empty-catch -- lineage 是增强信息，失败由空关系图表达，不影响主链
   } catch {
     lineageEntries.value = []
   }
@@ -837,13 +834,6 @@ async function loadGateTelemetry() {
 function gateSummaryOf(stageId: string) {
   return gateOverview.value?.byStage?.[stageId] || null
 }
-const stageMechanismSummary = computed(() => {
-  const s = current.value
-  if (!s) return ''
-  const g = gateSummaryOf(s.id)
-  return `主 LLM ${s.skills.length} · 硬闸 ${g?.codeGates ?? 0} · 决策门 ${g?.decisionGates ?? 0}`
-})
-
 /* ===== 阶段运行脉搏（近 7 天真实调用量） =====
    数据源是 agent_call_logs 的时间窗口聚合，**不是** gateOverview.byStage.calls：
    后者来自 services/gates/telemetry.ts 的进程内 Map，重启清零、且没有时间窗口。
@@ -857,6 +847,7 @@ async function loadStagePulse() {
     const data = res.data?.data as { days?: number; stages?: Record<string, StagePulse> } | undefined
     stagePulse.value = data?.stages || {}
     if (data?.days) stagePulseDays.value = data.days
+  // eslint-disable-next-line local/no-silent-empty-catch -- 脉搏是增强信息，取不到就不显示，不影响整页
   } catch {
     // 脉搏是增强信息：取不到就不显示，不让它影响整页
     stagePulse.value = {}
@@ -988,11 +979,16 @@ function copyFieldLocator() {
   const br = inspectedBlastRadius.value
   if (!br) return
   const stageId = br.stages[0]?.stageId || active.value
+  const chip = inspectedChip.value
   const text = [
     `# 文件：prompts/orchestration/${stageId}.yaml`,
     `# 字段声明：fields[fieldId=${br.fieldId}]`,
+    chip ? `# 路由声明：routings[${chip.agentId} → ${br.fieldId}]` : '',
     `# 字段说明：${br.description || '—'}`,
     `# 数据族：${br.family} · 类型：${br.valueType || '未声明'}`,
+    chip ? `# 抽取路径：${chip.pathInRawOutput || '（未单独声明）'}` : '',
+    chip ? `# 落库键：${chip.persistKey || '未声明'}` : '',
+    chip ? `# 可见层：${chip.render === 'hidden' ? '后台隐藏' : '学习者可见'}${chip.internal ? ' · 内部字段' : ''}${chip.accumulate ? ' · 跨轮累积' : ''}` : '',
     `# 写入方：${br.writers.map((w) => `${w.stageId}/${w.stepName}`).join('、') || '（无显式写入方）'}`,
     `# 跨阶段移交：${br.handoffs.map((h) => `${h.fromStage} → ${h.toStage}`).join(', ') || '（仅阶段内）'}`,
     `# 消费方：${br.readers.map((r) => `${r.stageId}/${r.stepName}`).join('、') || '（无显式消费方）'}`,
@@ -1409,10 +1405,10 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 .orch-drift-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line));
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-amber-bg);
   color: var(--mk-amber);
   font: inherit;
@@ -1424,7 +1420,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 
 /* 一级页签（原型 .tabs 下划线页签）：样式 2026-10-05 CM1 收敛到全局
    .tabs/.tab（mk-primitives.css），本页只留容器间距修饰。 */
-.orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.orch-top-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); flex-wrap: wrap; }
 .orch-top-tabs { margin-bottom: 2px; flex: 1 1 auto; min-width: 0; }
 /* 页头行的全局搜索已撤（2026-12-05 收尾第 3 轮）：页头、页签行、数据工具栏各有一个
    搜索框，读者得先分辨「这个框搜什么、那个框搜什么」。现在只留数据工具栏那一个
@@ -1444,7 +1440,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 .orch-top-tabs .tab__count { font-variant-numeric: tabular-nums; }
 /* 阶段视图容器：一级页签的 aria-controls 指向它，内部再分二级页签 + 内容。
    与 .orch-pane 同构（flex 列 + 弹性填满），保证套一层后各面板几何不变。 */
-.orch-stage-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.orch-stage-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--wf-space-3); }
 /* ===== 阶段工作区（fill 布局：占满剩余视高，底部不再留空白；面板各自内滚，页面不滚） ===== */
 .orch-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .orch-pane--center { justify-content: center; }
@@ -1453,7 +1449,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 /* 2026-12-05：总览页自己滚。撤掉画布后卡片按内容高度走，窄视口下会高出页面容器；
    原先靠画布内滚消化，现在必须由面板承担，否则最后一行的说明被裁掉半截。 */
 .orch-overview {
-  gap: 12px;
+  gap: var(--wf-space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1493,7 +1489,7 @@ html[data-theme='dark'] {
 .orch-legend {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   margin-right: 12px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -1501,7 +1497,7 @@ html[data-theme='dark'] {
 .orch-legend__item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
 }
 .orch-legend__line {
   width: 18px;
@@ -1555,7 +1551,7 @@ html[data-theme='dark'] {
   top: -10px;
   left: 16px;
   padding: 1px 10px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 35%, var(--mk-line));
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1600,7 +1596,7 @@ html[data-theme='dark'] {
   z-index: 3;
   pointer-events: none;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1632,7 +1628,7 @@ html[data-theme='dark'] {
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--wf-space-6);
 }
 
 .orch-corridor {
@@ -1675,7 +1671,7 @@ html[data-theme='dark'] {
   align-items: center;
   justify-content: center;
   padding: 10px 14px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   text-align: center;
   cursor: default;
 }
@@ -1719,7 +1715,7 @@ html[data-theme='dark'] {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -1735,7 +1731,7 @@ html[data-theme='dark'] {
   animation: orch-pulse-blink 2.4s ease-in-out infinite;
 }
 .orch-node__duty { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.45; color: var(--mk-muted); }
-.orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
 .orch-node__part {
   padding: 1px 6px;
   border-radius: var(--mk-radius-sm);
@@ -1752,7 +1748,7 @@ html[data-theme='dark'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: nowrap;
   margin-top: auto;
   padding-top: 7px;
@@ -1799,7 +1795,7 @@ html[data-theme='dark'] {
 .orch-edge-pill__meta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
@@ -1841,7 +1837,7 @@ html[data-theme='dark'] {
   .orch-tier--support { gap: 18px; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   /* 卡片变窄后底栏的「N Skill · N 硬闸 · N 决策门」会顶到按钮被截成省略号；
      折行比截断好读，按钮仍靠右。 */
-  .orch-node__foot { flex-wrap: wrap; row-gap: 4px; }
+  .orch-node__foot { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .orch-node__foot > span { white-space: normal; overflow: visible; }
   .orch-node__enter { margin-left: auto; }
 }

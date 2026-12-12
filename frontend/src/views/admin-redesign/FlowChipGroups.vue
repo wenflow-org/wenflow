@@ -18,7 +18,7 @@
       :class="groupClass(g)"
       :style="{ '--hz': g.hue }"
     >
-      <div class="dfg-group__row">
+      <div v-if="!(flat && g.count === 1)" class="dfg-group__row">
         <!-- 2026-12-09 回到图内展开（用户）：不弹抽屉，点组行就把字段铺在本卡里。
              行首 ▸/▾ 是真实的可展开标志；展开后仍然是「一行一个字段」的清单，
              不是流式胶囊，所以卡片只会变高、不会横向炸开。 -->
@@ -56,7 +56,7 @@
           @click.stop="$emit('trace', g.family)"
         >⇢</button>
       </div>
-      <div v-if="isOpen(g.family)" class="dfg-group__leaves">
+      <div v-if="isOpen(g.family) || (flat && g.count === 1)" class="dfg-group__leaves">
         <button
           v-for="c in g.chips"
           :key="`${role}-${c.id}`"
@@ -72,7 +72,10 @@
           @mouseleave="$emit('hover-chip', '')"
         >
           <i class="dfg-chip__dot" :style="{ background: c.hue }"></i>
-          <span class="dfg-chip__name">{{ cleanFieldDescription(c.description, c.short) }}</span>
+          <!-- 只显示中文短名（2026-12-10）：整句契约当标签时，芯片行是
+               「检查点（question/type/options/hint/correctOptionIds/expectedKeywords）…」，
+               300px 卡里被截成两行还读不完。完整描述仍在 title（chipTitle 首行）与抽屉里。 -->
+          <span class="dfg-chip__name">{{ fieldTitle(c.description, c.short) }}</span>
           <span v-if="(role === 'entry' || role === 'exit') && c.valueType" class="dfg-chip__type">{{ c.valueType }}</span>
           <!-- 行内只留「异常」这一枚标记（2026-12-09 用户走查）：
                「内部 / 派生 / 累积」是字段的次要属性，三枚一起挤在同一行时，
@@ -89,7 +92,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { groupChips, type FlowChip } from './dataFlow'
-import { cleanFieldDescription, familyZh } from './orchestratorCopy'
+import { familyZh, fieldTitle } from './orchestratorCopy'
 
 const props = defineProps<{
   chips: FlowChip[]
@@ -106,6 +109,12 @@ const props = defineProps<{
   hoverCard: string
   /** 声明不一致的字段 id（编排文件 ↔ DB 不一致）：芯片/分组挂琥珀「漂」标记 */
   driftFieldIds: Set<string>
+  /** 挂载/换数据时默认展开全部数据族（2026-12-10 分发清单抽屉：这一层的内容就是字段清单，
+      折着只剩四行「课堂上下文 1 移交」，抽屉等于没给东西） */
+  defaultOpen?: boolean
+  /** 清单模式（2026-12-10）：只有 1 个字段的数据族不画组头，直接列字段。
+      抽屉里「课堂上下文 1 移交」+「课堂上下文」是同一行写两遍，画布上组头还带追踪按钮，不能删。 */
+  flat?: boolean
 }>()
 
 defineEmits<{
@@ -143,8 +152,13 @@ watch(() => props.focusId, (id) => {
   }
 })
 
-/* 换阶段 / 改显隐后收起，避免上一阶段的展开状态串到新画面 */
-watch(() => props.chips, () => { openFamilies.value = new Set() })
+/* 换阶段 / 改显隐后收起，避免上一阶段的展开状态串到新画面；
+   分发清单抽屉要求「一进来就是清单」，所以那里默认全展开 */
+watch(() => props.chips, () => {
+  openFamilies.value = props.defaultOpen
+    ? new Set(groupChips(props.chips).map((g) => g.family))
+    : new Set()
+}, { immediate: true })
 
 function chipClass(c: FlowChip) {
   const focused = !!props.focusId && props.focusId === c.id

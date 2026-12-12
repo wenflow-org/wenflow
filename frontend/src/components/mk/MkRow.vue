@@ -48,7 +48,7 @@ defineEmits<{ (e: 'click', ev: MouseEvent): void }>()
 .mk-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 10px 16px;
   border: none;
   border-bottom: 1px solid var(--mk-line);

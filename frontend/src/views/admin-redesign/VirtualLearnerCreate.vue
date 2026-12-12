@@ -225,12 +225,12 @@ defineExpose({ open })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin: 2px 0 4px;
 }
 .vl-sample-pills {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
   flex: 0 0 auto;
 }
 .vl-ai { flex: 0 0 auto; }
@@ -253,17 +253,17 @@ defineExpose({ open })
 .vl-advanced[open] summary { margin-bottom: 8px; }
 
 @media (min-width: 2000px) {
-  .vl-ai-row { gap: 12px; }
+  .vl-ai-row { gap: var(--wf-space-3); }
   .vl-advanced { padding: 10px 14px; }
   .vl-advanced[open] summary { margin-bottom: 9px; }
 }
 @media (min-width: 2800px) {
-  .vl-ai-row { gap: 14px; }
+  .vl-ai-row { gap: var(--wf-space-4); }
   .vl-advanced { padding: 12px 17px; }
   .vl-advanced[open] summary { margin-bottom: 11px; }
 }
 @media (min-width: 3600px) {
-  .vl-ai-row { gap: 16px; }
+  .vl-ai-row { gap: var(--wf-space-4); }
   .vl-advanced { padding: 14px 20px; }
   .vl-advanced summary { font-size: var(--mk-fs-body); }
   .vl-advanced[open] summary { margin-bottom: 13px; }

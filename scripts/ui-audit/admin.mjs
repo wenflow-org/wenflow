@@ -19,9 +19,12 @@
  *   node scripts/ui-audit.mjs --mode=admin                 # 全量（默认宽度集）
  *   node scripts/ui-audit.mjs --mode=admin --only overview,audit-logs
  *   node scripts/ui-audit.mjs --mode=admin --no-shots      # 不截图（快）
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=2         # HiDPI：DPR 2x（布局不变，栅格化按 2x）
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=1.5 --shots-all  # 每个档位都截图（看 2560/3400）
+ *   node scripts/ui-audit.mjs --mode=admin --detail=session --stage=learning --dpr=1.5 --shots-all  # 详情页矩阵
  * 产出：
- *   scripts/admin-audit-results/audit-<date>.json   原始数据 + 派生结论
- *   .ui-audit/admin-audit-<date>/*.jpg              页面截图（1440 全量、3840 档位子集）
+ *   scripts/admin-audit-results/audit-<date>@<dpr>x.json   原始数据 + 派生结论
+ *   .ui-audit/admin-audit-<date>@<dpr>x/*.jpg              页面截图（1440 全量、3840 档位子集）
  */
 
 import { chromium } from 'playwright';
@@ -34,7 +37,27 @@ const CREDS = {
   password: process.env.E2E_ADMIN_PASSWORD || process.env.INIT_ADMIN_PASSWORD || 'ChangeMe_2026_Admin',
 };
 const DATE = new Date().toISOString().slice(0, 10);
-const SHOT_DIR = `.ui-audit/admin-audit-${DATE}`;
+/**
+ * 设备像素比：DPR 只影响栅格化（1px 发丝线、小数像素取整、文字抗锯齿），
+ * 不改变 CSS 视口宽度决定的布局断点。审查 HiDPI / 系统缩放时必须显式跑多档：
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=2
+ */
+const DPR = (() => {
+  const args = process.argv.slice(2);
+  const inline = args.find((a) => a.startsWith('--dpr='));
+  const separate = args.indexOf('--dpr');
+  const raw = inline
+    ? Number(inline.slice('--dpr='.length))
+    : separate >= 0
+      ? Number(args[separate + 1])
+      : 1;
+  if (!Number.isFinite(raw) || raw < 1 || raw > 4) {
+    console.error('--dpr 需要 1–4 之间的数字，例如 --dpr=1.5');
+    process.exit(1);
+  }
+  return raw;
+})();
+const SHOT_DIR = `.ui-audit/admin-audit-${DATE}@${DPR}x`;
 const RESULT_DIR = 'scripts/admin-audit-results';
 
 /** 全部场景 × 页签：scripts/audit-route-matrix.json（重定向别名不再入表；无详情节 ID 时自动跳过详情页） */
@@ -42,7 +65,7 @@ const PAGES = auditPages('admin', {}).map(([name, url, , tier]) => ({ name, url,
 
 /** 宽度集：1440/3840 覆盖两端（窄屏溢出 + 4K 过宽），档位子集跑全部五档 */
 const WIDTHS = [1440, 3840];
-const TIER_WIDTHS = [1440, 1920, 2000, 2560, 3840];
+const TIER_WIDTHS = [1440, 1920, 2000, 2560, 2800, 3400, 3840];
 
 /** 跨档单调性要盯的选择器（mk 原语 + 壳层 + 状态条） */
 const TIER_SELECTORS = [
@@ -52,15 +75,33 @@ const TIER_SELECTORS = [
   '.mk-filter__input', '.mk-empty strong', '.mshell__item', '.mshell__brand',
 ];
 
-/** 行内文本含这些词就不点（避免触发写操作） */
-const MUTATING = /重算|重建|重置|删除|清空|应用|执行|导出|生成|发送|保存|提交|注销|下线|上线|发布/;
-
 const args = process.argv.slice(2);
-const ONLY = (() => {
+/** 详情页矩阵：先从列表页点进 ?view=… 深链，再按档位跑；不传则保持原全量列表巡检 */
+const DETAIL = (() => {
+  const inline = args.find((a) => a.startsWith('--detail='));
+  if (inline) return inline.slice('--detail='.length);
+  const i = args.indexOf('--detail');
+  return i >= 0 ? args[i + 1] : null;
+})();
+const DETAIL_LISTS = {
+  session: ['/admin/teaching-sessions', 'detail-session'],
+  learner: ['/admin/people', 'detail-learner'],
+  virtual: ['/admin/virtual-learners', 'detail-virtual'],
+};
+/** 座舱页签：goal|path|learning|wrapup；默认沿用列表点进去时的 stage */
+const STAGE = (() => {
+  const inline = args.find((a) => a.startsWith('--stage='));
+  if (inline) return inline.slice('--stage='.length);
+  const i = args.indexOf('--stage');
+  return i >= 0 ? args[i + 1] : null;
+})();
+const ONLY = DETAIL ? new Set() : (() => {
   const i = args.indexOf('--only');
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
 })();
 const NO_SHOTS = args.includes('--no-shots');
+/** 档位子集每档都截图：审查 HiDPI / 4K 缩放时需要 2560/3400 的实际渲染，而不只是 1440/3840 两端 */
+const SHOTS_ALL = args.includes('--shots-all');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,7 +111,7 @@ const MEASURE = `(() => {
   const txt = (el) => (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24);
   const cls = (el) => (el.className || '').toString().slice(0, 40);
   const rect = (el) => el.getBoundingClientRect();
-  const out = { vw: innerWidth, vh: innerHeight };
+  const out = { vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio };
 
   // 1) 横向溢出
   out.doc = { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth };
@@ -110,8 +151,12 @@ const MEASURE = `(() => {
     clickables.push({ tag: el.tagName, type: el.tagName === 'INPUT' ? el.type : null, cls: cls(el), text: txt(el), w: Math.round(r.width), h: Math.round(r.height), via: label ? 'label' : 'self' });
   });
   out.clickTotal = clickables.length;
-  out.under24 = clickables.filter((c) => c.h < 24 || c.w < 24).slice(0, 30);
-  out.under24Count = clickables.filter((c) => c.h < 24 || c.w < 24).length;
+  /* 原生 checkbox/radio 的 16px 盒子是 mk-primitives 已登记的平台惯例例外
+     （13–16px，四周留白充足，不适用 24px 鼠标下限）；不并入可点热区告警。 */
+  const smallTarget = (c) => (c.h < 24 || c.w < 24)
+    && !(c.tag === 'INPUT' && (c.type === 'checkbox' || c.type === 'radio'));
+  out.under24 = clickables.filter(smallTarget).slice(0, 30);
+  out.under24Count = clickables.filter(smallTarget).length;
 
   // 4) 仅 hover 才出现的交互：静态扫规则 + 运行时确认元素当前是隐藏的
   //    注意先判 selectorText 再递归：Chrome 的 CSSStyleRule 也有 cssRules（空数组是 truthy），
@@ -249,8 +294,19 @@ async function login(page) {
   if (inputs.length < 2) throw new Error('登录页输入框不足 2 个');
   await inputs[0].fill(CREDS.name);
   await inputs[1].fill(CREDS.password);
-  await page.click('button:has-text("登录后台")');
-  await page.waitForURL('**/admin/**', { timeout: 15000 });
+  // `**/admin/**` 连 /admin/login 自己都匹配，登录失败时 waitForURL 会立刻通过，
+  // 后面所有页面都在未登录壳上量出「0 违规」。必须验登录响应 + 真正离开登录页。
+  const [resp] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/admin-auth/login') && r.request().method() === 'POST',
+      { timeout: 15000 },
+    ),
+    page.click('button:has-text("登录后台")'),
+  ]);
+  if (!resp.ok()) {
+    throw new Error(`管理员登录失败：HTTP ${resp.status()}（检查 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD，或用 E2E_ADMIN_* 覆盖）`);
+  }
+  await page.waitForURL((url) => url.pathname.startsWith('/admin') && !url.pathname.endsWith('/login'), { timeout: 15000 });
   await sleep(600);
 }
 
@@ -291,8 +347,14 @@ async function discoverDetail(page, listUrl, name) {
     await gotoReady(page, listUrl, 1440);
     const row = page.locator('table.mk-table tbody tr').first();
     if ((await row.count()) > 0) {
-      const rowText = (await row.innerText()).slice(0, 60);
-      if (!MUTATING.test(rowText) && (await clickIfFound(row))) return { name, url: page.url().replace(BASE, '') };
+      // 先用行内显式「详情」入口（内容里的「提交」「导出」等词不是动作信号，
+      // 曾把标题含「提交」的教学会话整行误判为写操作而漏掉详情页）。
+      const rowDetail = row.locator('button', { hasText: '详情' }).first();
+      if ((await rowDetail.count()) > 0 && (await clickIfFound(rowDetail))) {
+        return { name, url: page.url().replace(BASE, '') };
+      }
+      // 行点击仍是导航（mk-table--click），不按单元格文案拦截
+      if (await clickIfFound(row)) return { name, url: page.url().replace(BASE, '') };
     }
     for (const sel of ['.vl-cell--click', '.mk-icon-btn[title="详情"]', '.mk-icon-btn[title="控制台"]']) {
       if (await clickIfFound(page.locator(sel).first())) return { name, url: page.url().replace(BASE, '') };
@@ -314,7 +376,7 @@ async function run() {
   mkdirSync(RESULT_DIR, { recursive: true });
 
   const browser = await chromium.launch({ headless: true });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
   const page = await ctx.newPage();
 
   const consoleErrors = [];
@@ -346,6 +408,32 @@ async function run() {
   await gotoReady(page, '/admin/overview', 1440);
   console.log('预热完成\n');
 
+  // 详情页矩阵（--detail=session|learner|virtual）：先从列表页点进深链，再按档位量/截图
+  if (DETAIL) {
+    const spec = DETAIL_LISTS[DETAIL];
+    if (!spec) throw new Error(`未知 --detail=${DETAIL}，可选：${Object.keys(DETAIL_LISTS).join(' / ')}`);
+    const found = await discoverDetail(page, spec[0], spec[1]);
+    if (!found) throw new Error(`没有从 ${spec[0]} 找到 ${spec[1]} 的详情入口`);
+    const target = new URL(found.url, BASE);
+    if (STAGE) target.searchParams.set('stage', STAGE);
+    const detailUrl = target.pathname + target.search;
+    const label = found.name + (STAGE ? `:${STAGE}` : '');
+    for (const w of TIER_WIDTHS) {
+      curTag = `${label}@${w}`;
+      try {
+        const { stuck } = await gotoReady(page, detailUrl, w);
+        const m = await page.evaluate(MEASURE);
+        results.push({ name: label, url: detailUrl, width: w, stuckSkeleton: stuck, measure: m });
+        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || w === 3840)) {
+          await page.screenshot({ path: `${SHOT_DIR}/${found.name}${STAGE ? '-' + STAGE : ''}-${w}.jpg`, type: 'jpeg', quality: 70 });
+        }
+      } catch (e) {
+        results.push({ name: label, url: detailUrl, width: w, error: String(e).slice(0, 160) });
+      }
+    }
+    process.stdout.write(`  ✓ ${label} (${TIER_WIDTHS.length} 档)\n`);
+  }
+
   // 侧栏场景 × tab
   for (const p of PAGES) {
     if (!target(p)) continue;
@@ -356,7 +444,7 @@ async function run() {
         const { stuck } = await gotoReady(page, p.url, w);
         const m = await page.evaluate(MEASURE);
         results.push({ name: p.name, url: p.url, width: w, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS && (w === 1440 || (p.tier && w === 3840))) {
+        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || (p.tier && w === 3840))) {
           await page.screenshot({ path: `${SHOT_DIR}/${p.name}-${w}.jpg`, type: 'jpeg', quality: 70 });
         }
       } catch (e) {
@@ -387,14 +475,35 @@ async function run() {
         results.push({ name: d.name, url: d.url, width: 1440, error: String(e).slice(0, 160) });
       }
     }
-    // Skill 设计页：从 Skill 列表拿一个 agentId
+    // Skill 详情：旧 /admin/skills/:id 已重定向到 ?view=skill&id=，列表入口是按钮而非 <a>。
+    // 点一次名称入口拿到真实 URL，再按档位量（避免巡检漏掉详情页）。
+    // 首屏偶发 500 会让列表空掉，重载一次再试；仍失败才记错误。
     try {
       curTag = 'skill-design';
-      await gotoReady(page, '/admin/skills?tab=run', 1440);
-      const href = await page.evaluate(() => {
-        const a = document.querySelector('a[href*="/admin/skills/"]');
-        return a ? a.getAttribute('href') : null;
-      });
+      let href = null;
+      for (let attempt = 0; attempt < 2 && !href; attempt += 1) {
+        await gotoReady(page, '/admin/skills?tab=run', 1440);
+        href = await page.evaluate(() => {
+          const a = document.querySelector('a[href*="/admin/skills?"]');
+          return a ? a.getAttribute('href') : null;
+        });
+        if (!href) {
+          const nameLink = page.locator('.sk-name-link').first();
+          if (await nameLink.count()) {
+            try {
+              await nameLink.click();
+              await page.waitForFunction(() => {
+                const u = new URL(location.href);
+                return u.pathname === '/admin/skills' && u.searchParams.get('view') === 'skill' && !!u.searchParams.get('id');
+              }, null, { timeout: 8000 });
+              href = await page.evaluate(() => location.pathname + location.search);
+            } catch {
+              href = null;
+            }
+          }
+        }
+        if (!href && attempt === 0) await sleep(1500);
+      }
       if (href) {
         const { stuck } = await gotoReady(page, href, 1440);
         const m = await page.evaluate(MEASURE);
@@ -402,10 +511,10 @@ async function run() {
         if (!NO_SHOTS) await page.screenshot({ path: `${SHOT_DIR}/skill-design-1440.jpg`, type: 'jpeg', quality: 70 });
         details.push({ name: 'skill-design', url: href });
       } else {
-        results.push({ name: 'skill-design', url: '/admin/skills/<id>', width: 1440, error: '未找到 Skill 设计页入口链接' });
+        results.push({ name: 'skill-design', url: '/admin/skills?view=skill&id=', width: 1440, error: '未找到 Skill 详情入口' });
       }
     } catch (e) {
-      results.push({ name: 'skill-design', url: '/admin/skills/<id>', width: 1440, error: String(e).slice(0, 160) });
+      results.push({ name: 'skill-design', url: '/admin/skills?view=skill&id=', width: 1440, error: String(e).slice(0, 160) });
     }
   }
 
@@ -434,9 +543,10 @@ async function run() {
 
   const report = {
     date: DATE,
+    dpr: DPR,
     widths: { all: WIDTHS, tier: TIER_WIDTHS },
     pages: results.map((r) => ({
-      name: r.name, url: r.url, width: r.width, error: r.error || null,
+      name: r.name, url: r.url, width: r.width, dpr: r.measure ? r.measure.dpr : null, error: r.error || null,
       stuckSkeleton: r.stuckSkeleton || false,
       docOver: r.measure ? r.measure.doc.over : null,
       overflowCount: r.measure ? r.measure.overflowCount : null,
@@ -468,11 +578,13 @@ async function run() {
     failedRequests: failedRequests.slice(0, 60),
     details,
   };
-  const file = `${RESULT_DIR}/audit-${DATE}.json`;
+  const file = `${RESULT_DIR}/audit-${DATE}@${DPR}x.json`;
   writeFileSync(file, JSON.stringify(report, null, 2), 'utf8');
 
   /* ── 控制台摘要 ── */
   console.log(`\n结果写入 ${file}`);
+  const actualDpr = results.find((r) => r.measure?.dpr)?.measure.dpr;
+  console.log(`DPR：${DPR}x（页面实际 ${actualDpr ?? '未知'}）`);
   const over = report.pages.filter((p) => p.docOver > 0);
   console.log(`横向溢出页：${over.length ? over.map((p) => `${p.name}@${p.width}(+${p.docOver})`).join(', ') : '无'}`);
   const clip = report.pages.filter((p) => p.clippedCount > 0);

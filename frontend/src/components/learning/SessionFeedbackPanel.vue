@@ -253,7 +253,7 @@ onMounted(load)
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .session-feedback__kicker {
@@ -362,7 +362,7 @@ onMounted(load)
 .reason-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 
 .fit-option {
@@ -423,7 +423,7 @@ onMounted(load)
 .session-feedback__error {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin-top: 18px;
   padding: 10px 12px;
   border-left: 3px solid var(--color-danger);
@@ -565,7 +565,7 @@ onMounted(load)
     display: grid;
     grid-template-columns: minmax(0, auto) minmax(0, auto) minmax(160px, 1fr);
     align-items: end;
-    gap: 8px 24px;
+    gap: var(--wf-space-2) var(--wf-space-6);
     margin-top: 16px;
   }
 
@@ -602,7 +602,7 @@ onMounted(load)
     height: 36px;
     padding: 0 16px;
     font-size: calc(13px * var(--mk-fs-scale));
-    border-radius: 8px;
+    border-radius: var(--mk-radius-md);
   }
 }
 
@@ -656,12 +656,12 @@ onMounted(load)
     margin-top: 14px;
   }
 
-  /* 移动端提交键（2026-11-06 走查）：48px 全圆大胶囊在一张 90px 高的卡里像另一个页面的按钮；
-     收成 38px / 8px 方角，与报告页其余按钮同档 */
+  /* 移动端提交键（2026-12-11 课后总结走查）：38px 低于 44 触控下限，
+     改成 44px 全宽方角按钮；仍与报告页其余按钮同档圆角。 */
   .session-feedback__actions .feedback-btn {
     width: 100%;
-    height: 38px;
-    border-radius: 8px;
+    height: 44px;
+    border-radius: var(--mk-radius-md);
     font-size: calc(13px * var(--mk-fs-scale));
   }
 }

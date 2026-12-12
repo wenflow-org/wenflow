@@ -2,8 +2,8 @@
  * 搜索 provider 注册表。
  *
  * - KNOWN_PROVIDERS：协议已定义的全部 provider（SEARCH_PROVIDER 取值白名单）
- * - IMPLEMENTED_PROVIDERS：当前代码里真正可用的 provider（默认降级链）
- * 阶段 3 接入 Tavily / Exa 时，只需新增 adapter 并加入 IMPLEMENTED_PROVIDERS。
+ * - IMPLEMENTED_PROVIDERS：当前代码里真正可用的 provider（TinyFish / Tavily / Exa 均已接入）
+ * 注意：搜索通道 `single: true`，运行时只取顺序里的第一个；多 provider 顺序仅测试/内部编排可用。
  */
 
 import { SearchError } from '../types';

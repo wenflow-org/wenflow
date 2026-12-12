@@ -89,15 +89,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.payload-block { display: grid; gap: 6px; min-width: 0; }
+.payload-block { display: grid; gap: var(--wf-space-2); min-width: 0; }
 .payload-block__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: var(--wf-space-2) var(--wf-space-3);
   flex-wrap: wrap;
 }
-.payload-block__title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.payload-block__title { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .payload-block__label {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
   color: var(--mk-amber);
   white-space: nowrap;
 }
-.payload-block__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.payload-block__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .payload-block__copy { font-size: var(--mk-fs-micro); white-space: nowrap; }
 .payload-block__toggle {
   display: inline-flex;

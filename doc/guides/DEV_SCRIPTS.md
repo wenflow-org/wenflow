@@ -24,7 +24,7 @@
 | 目录 | 定位 |
 |---|---|
 | `backend/src/scripts/` | **正式工具**：门禁 / 只读审计 / E2E 探针 / 评测 / 运维（历史一次性回填已于 2026-12-08 退役） |
-| `scripts/`（仓库根） | **虚拟学习者 / 跑批 / 巡检 / 开发入口**；渲染层巡检统一走 `ui-audit.mjs --mode={admin,v4-ui,mobile-density,learner-align}`（实现放 `scripts/ui-audit/`） |
+| `scripts/`（仓库根） | **虚拟学习者 / 跑批 / 巡检 / 开发入口**；渲染层巡检统一走 `ui-audit.mjs --mode={admin,v4-ui,mobile-density,learner-align}`（实现放 `scripts/ui-audit/`）。`admin` 模式支持 `--dpr=<1–4>`，用 Playwright `deviceScaleFactor` 模拟 HiDPI / 系统缩放；布局仍由 CSS 视口宽度决定，DPR 只影响发丝线与取整。 |
 | `backend/scripts/` | **开发与工程辅助**：`scaffold-skill.ts`、`sync-one-prompt.ts`、`check-route-db-boundary.mjs`、`run-jest-with-env.mjs` 等 |
 | `frontend/scripts/` | 前端设计系统守卫 |
 
@@ -110,6 +110,8 @@ node scripts/<名字>.mjs [参数]
 ## 3. 可复用工具索引（`backend/src/scripts/` 为主）
 
 ### 3.1 门禁 / 校验（已挂 `npm run`，进 CI）
+
+> 每条门禁替哪个决定站岗、PR/主线的执行强度与复审条件，见 [GATE_REGISTRY.md](./GATE_REGISTRY.md)。
 
 | 脚本 | 用途 | 入口 |
 |---|---|---|
@@ -215,6 +217,8 @@ node scripts/<名字>.mjs [参数]
 
 `frontend/scripts/wf-token-probe.mjs`（令牌别名解析快照 / `--diff`；`design:tokens`）。
 
+`frontend/scripts/check-token-literals.mjs`（**迁移工具，不进 CI**：统计 `border-radius` / `gap` / `font-size` 等 token 属性的 px 字面量，`--update` 只许收缩基线）。执行口径按 `ADMIN_VISUAL_LAYER_SPEC` §5，由渲染层测试与评审负责，不再设源码文本扫描门禁。
+
 > 2026-12-09：源码文本扫描型守卫（`check-design-system.mjs` / `check-admin-ui-contract.mjs` / `check-admin-typography.mjs` / `check-ui-copy.mjs` 及其基线）已全部移除。它们靠正则匹配 `.vue` 源码字符串，只拦「改动本身」而不验证渲染行为，反而挡住了正常文案与结构改造。界面口径改由渲染层测试与人工走查负责。
 
 教学图审计/评审（产物写 `frontend/figure-out/`，已 gitignore）：`figure-contrast-audit.ts`（调色板 WCAG 对比度）· `figure-geometry-audit.ts`（真实浏览器文字越界/交叠）· `figure-review-html.ts --mode={review,pages,spotcheck,replay,replay-positionline}`（图库评审页 / 逐页截图 / 抽检 / 单图重放 / 位置线 SSR 重放）。六种基础图型的几何/文本基线已收进 `render.test.ts`（CI 守，不再需要手工落 JSON）。
@@ -227,7 +231,7 @@ node scripts/<名字>.mjs [参数]
 
 - **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景。
 - **一个页面一个 contract 套件**：同一页面的断言合并进 `<page>.contract.test.ts`，每个场景用独立函数作用域包住，避免 helper/常量重名。
-- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。
 - **覆盖率跑分片**：本地使用 `npm --prefix backend run test:coverage:sharded`（默认 3 片串行并合并校验阈值）；单进程 `test:coverage` 供 CI 单分片 job 使用。
 
 ---

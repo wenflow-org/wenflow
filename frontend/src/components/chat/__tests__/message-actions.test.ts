@@ -77,15 +77,15 @@ describe('MessageActions 位置口径', () => {
     w.unmount();
   });
 
-  it('触屏档按钮仍走 36px 触控下限，行内不再留按钮间隙（一行放得下的前提）', () => {
+  it('触屏档按钮走 44px 触控下限，行内不再留按钮间隙（一行放得下的前提）', () => {
     const touchBlock = styleSource.slice(styleSource.indexOf('@media (hover: none)'));
     const actionsRule = touchBlock.slice(touchBlock.indexOf('.msg-actions {'), touchBlock.indexOf('}', touchBlock.indexOf('.msg-actions {')));
     expect(actionsRule, '触屏行又留了按钮间隙').toContain('gap: 0');
     const btnRule = touchBlock.slice(touchBlock.indexOf('.msg-actions__btn {'), touchBlock.indexOf('}', touchBlock.indexOf('.msg-actions__btn {')));
     const minWidth = Number(/min-width:\s*(\d+)px/.exec(btnRule)?.[1]);
     const minHeight = Number(/min-height:\s*(\d+)px/.exec(btnRule)?.[1]);
-    expect(minWidth, '触屏按钮宽度低于 36px 触控下限').toBeGreaterThanOrEqual(36);
-    expect(minHeight, '触屏按钮高度低于 36px 触控下限').toBeGreaterThanOrEqual(36);
+    expect(minWidth, '触屏按钮宽度低于 44px 触控下限').toBeGreaterThanOrEqual(44);
+    expect(minHeight, '触屏按钮高度低于 44px 触控下限').toBeGreaterThanOrEqual(44);
   });
 
   it('桌面 base 档也把点击盒抬到 36px（走查 #63：原 4px 8px + 12px 字实测仅 29×21）', () => {

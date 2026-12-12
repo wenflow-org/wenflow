@@ -255,13 +255,13 @@ defineExpose({ open, state })
 .vl-cleanup-criteria {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin: 10px 0 0;
 }
 .vl-cleanup-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted, #5b6577);
 }
@@ -280,7 +280,7 @@ defineExpose({ open, state })
 .vl-cleanup-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--wf-space-2);
   max-height: 220px;
   overflow-y: auto;
   margin-top: 8px;
@@ -288,7 +288,7 @@ defineExpose({ open, state })
 .vl-cleanup-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 6px 10px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-surface-2);

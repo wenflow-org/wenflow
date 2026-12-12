@@ -79,7 +79,7 @@ function close() {
 </script>
 
 <style scoped>
-.mk-hint { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.mk-hint { display: inline-flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 /* 桌面已有原生 title；只在触屏/窄屏补可见入口 */
 .mk-hint__btn {
   display: none;

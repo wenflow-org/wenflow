@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'vue/compiler-sfc';
 
+import { cssPx } from '../../../test-utils/cssPx';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
@@ -64,18 +66,18 @@ describe('课堂页 UI 走查（2026-12-05 第二批）', () => {
 
   it('① 轮次间距收紧到 12–14px 档', () => {
     const scroll = ruleOf(bareStyles, '.tutor__scroll');
-    const gap = Number((decl(scroll, 'gap') || '').replace('px', ''));
-    expect(Number.isFinite(gap), '间距不是具体 px，无法校验').toBe(true);
+    const gap = cssPx(decl(scroll, 'gap')) ?? Number.NaN;
+    expect(Number.isFinite(gap), '间距不是具体 px/token，无法校验').toBe(true);
     expect(gap, '轮次间距又放回 18px 以上了').toBeGreaterThanOrEqual(12);
     expect(gap, '轮次间距超出手感上限 14px').toBeLessThanOrEqual(14);
     // 窄屏那档也不能再放宽
     const mobile = bareStyles.slice(bareStyles.indexOf('padding-bottom: 78px'));
-    expect(mobile.slice(0, 40)).toMatch(/gap:\s*1[0-4]px/);
+    expect(mobile.slice(0, 80)).toMatch(/gap:\s*(?:1[0-4]px|var\(--wf-space-3\))/);
   });
 
   it('① 紧随消息的「发现卡点」条比轮次更近（6–8px）', () => {
     const content = ruleOf(bareStyles, '.msg--ai .msg__content');
-    const gap = Number((decl(content, 'gap') || '').replace('px', ''));
+    const gap = cssPx(decl(content, 'gap')) ?? Number.NaN;
     expect(gap, '卡点条与气泡的间距超出 6–8px').toBeGreaterThanOrEqual(6);
     expect(gap).toBeLessThanOrEqual(8);
   });

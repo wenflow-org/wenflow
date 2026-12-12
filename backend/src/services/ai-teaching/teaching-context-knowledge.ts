@@ -108,7 +108,7 @@ export function resolveTaskKcsFromPath(task: any, path: any): Array<{ kcId: stri
     }
     if (linkedKcIds.length === 0) return [];
     const kcGraphNodes = Array.isArray(kcAnnotation.kcGraph?.nodes) ? kcAnnotation.kcGraph.nodes : [];
-    return linkedKcIds.map((kcId: any) => {
+    const resolved = linkedKcIds.map((kcId: any) => {
       const node = kcGraphNodes.find((n: any) => normalizeConcept(n?.kcId) === normalizeConcept(kcId));
       return {
         kcId: normalizeConcept(kcId) || String(kcId || ''),
@@ -116,6 +116,27 @@ export function resolveTaskKcsFromPath(task: any, path: any): Array<{ kcId: stri
         taxonomy: normalizeConcept(node?.taxonomy) || '',
       };
     }).filter((item: any) => item.kcId);
+
+    // 2026-12-11 审计修复：综合课有时把整条前置链（4~5 个 KC）都挂进了 linkedKCs，
+    // 稀释单课焦点并压低结课覆盖率。当单课 KC > 3 且 kcGraph.edges 中存在同课内部前置边
+    // （from → to 均在本课内）时，优先只保留汇点主测 KC（非同课内其他 KC 的纯前置）。
+    if (resolved.length > 3) {
+      const edges = Array.isArray(kcAnnotation.kcGraph?.edges) ? kcAnnotation.kcGraph.edges : [];
+      const localSet = new Set(resolved.map((r) => r.kcId));
+      const internalPrereqs = new Set<string>();
+      for (const e of edges) {
+        const from = normalizeConcept(e?.from);
+        const to = normalizeConcept(e?.to);
+        if (from && to && from !== to && localSet.has(from) && localSet.has(to)) {
+          internalPrereqs.add(from);
+        }
+      }
+      if (internalPrereqs.size > 0) {
+        const primary = resolved.filter((r) => !internalPrereqs.has(r.kcId));
+        if (primary.length > 0) return primary;
+      }
+    }
+    return resolved;
   } catch {
     return [];
   }

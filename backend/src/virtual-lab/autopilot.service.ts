@@ -186,7 +186,7 @@ export class AutopilotService {
   async start(
     sessionId: string,
     options: { target?: AutopilotTarget; maxTurns?: number } = {}
-  ): Promise<{ runId: string; mode: AutopilotMode; target: AutopilotTarget; queued?: boolean; position?: number }> {
+  ): Promise<{ runId: string; mode: AutopilotMode; target: AutopilotTarget; queued?: boolean; position?: number; resumed?: boolean }> {
     const target = options.target === 'stage' ? 'stage' : 'final'
     const session = await prisma.virtual_sessions.findUnique({
       where: { id: sessionId },
@@ -197,6 +197,24 @@ export class AutopilotService {
 
     const mode = this.resolveMode(session)
     const current = AutopilotService.readState(session)
+    /* 2026-12-10 走查：暂停后马上点「继续」不该报冲突。
+       stop() 只是置 stopRequested，循环要到下一个安全点才 markStopped；这段窗口里
+       runningSessions 仍持有会话，旧逻辑会抛 AUTOPILOT_ALREADY_RUNNING（409）——
+       运营看到的是「暂停成功、继续失败」，只能等十几秒再点。
+       此时正确的语义是**取消待停止标志**，让现有循环接着跑；不能另起一条循环
+       （两条循环会同时推同一个会话）。只在循环确实归本进程持有时这么做，
+       跨进程的 running 依旧按冲突处理（心跳由持有进程收口）。 */
+    if (current.status === 'running' && current.stopRequested === true && this.runningSessions.has(sessionId)) {
+      await this.writeState(sessionId, { stopRequested: false }, current)
+      logger.info('[autopilot] 取消待停止标志，沿用当前运行继续', { sessionId, stage: session.currentStage })
+      await this.logLifecycle(sessionId, 'autopilot-resume-cancelled-stop', { stage: session.currentStage })
+      return {
+        runId: `resume_${sessionId.slice(0, 8)}_${Date.now()}`,
+        mode: current.mode || mode,
+        target: current.target || target,
+        resumed: true
+      }
+    }
     if (this.runningSessions.has(sessionId) || current.status === 'running' || this.isQueued(sessionId)) {
       throw new AutopilotConflictError(sessionId)
     }

@@ -1063,7 +1063,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-updated { white-space: nowrap; color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
 .lc-fresh { white-space: nowrap; color: var(--mk-muted); font-size: var(--mk-admin-fs-body); }
 /* 测试账号的 disabled 占位：只占宽保证「详情」竖线对齐，不再像一个可点动作 */
-.conf { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
+.conf { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-variant-numeric: tabular-nums; font-weight: 400; color: var(--mk-muted); cursor: help; }
 /* 「证据不足」（2026-12-05 降噪）：原是琥珀实心底 + 700 字重，与「异常」同级，
    一屏几十行连排成一条黄色带。它是次级说明（这个数别太当真），不是待处理异常——
    退成极浅灰软标：仍在，但不抢「需关注 / 异常」的注意力。 */
@@ -1074,7 +1074,7 @@ defineExpose({ progressMainTitle, progressNote })
   color: var(--mk-muted);
   background: var(--mk-surface-3);
   border: 1px solid var(--mk-line);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   padding: 1px 6px;
   margin-left: 6px;
 }
@@ -1093,7 +1093,7 @@ defineExpose({ progressMainTitle, progressNote })
    动作本身没有第二种语义——已撤 .lc-intervene--hot，所有行动作统一 .mk-link 蓝。 */
 .lc-iv__risk {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 10px 12px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-amber-bg);
@@ -1103,7 +1103,7 @@ defineExpose({ progressMainTitle, progressNote })
 .lc-iv__risk--hot { background: var(--mk-red-bg); border-color: color-mix(in srgb, var(--mk-red) 30%, var(--mk-line)); color: var(--mk-red); }
 .lc-iv__risk strong { font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: 0.04em; }
 .lc-iv__risk span { font-size: var(--mk-fs-micro); line-height: 1.6; }
-.lc-iv__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.lc-iv__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 可点 KPI 的选中态：蓝只给可交互与选中（2026-10-26：KPI 即筛选入口） */
 .lc-kpi--on { border-color: var(--mk-blue); }
 /* 本页是 6 张卡的 KPI 带，共享原语的 180px 换行基准下，1280 与 1440 两档都只排得下 5 张，

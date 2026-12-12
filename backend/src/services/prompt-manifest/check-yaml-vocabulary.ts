@@ -29,9 +29,8 @@ import {
   manifestFailurePolicyOf,
   valueTypeToCoreType,
 } from '../../services/yaml-vocabulary';
-
-// __dirname 锚定（收尾批 C8）：原 cwd 相对路径隐含 cwd=backend/，换 cwd 启动即断
-const MANIFESTS_DIR = path.resolve(__dirname, '../../../../prompts/manifests');
+// 路径解析统一走 prompt-paths：容器内 backend 摊平到 /app，不能写死四级相对路径
+import { MANIFESTS_DIR } from '../../services/prompt-lab/prompt-paths';
 
 interface RawManifest {
   skillId?: unknown;

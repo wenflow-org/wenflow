@@ -396,3 +396,24 @@ export function resolveTaskMaterialPayloadForTeaching(
   const payload = parsed?.taskMaterials?.byTask?.[taskId];
   return typeof payload === 'string' && payload.trim() ? payload.trim().slice(0, 6000) : null;
 }
+
+/**
+ * 已核验学科事实（可选槽位，2026-12-11）：`taskMaterials.verifiedFactsByTask[taskId]`。
+ *
+ * 只作为教师/白板的**引用源**，不替代材料，也不强制所有学科都产出；缺失时返回 null，
+ * 课堂行为与旧版一致。写入方可以是出题期的确定性脚本、人工核验，或未来的解题器。
+ */
+export function resolveVerifiedFactsForTeaching(
+  aiPromptTemplate: string | null | undefined,
+  taskId: string | null | undefined,
+): string[] | null {
+  if (!taskId) return null;
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null) as any;
+  const raw = parsed?.taskMaterials?.verifiedFactsByTask?.[taskId];
+  if (!Array.isArray(raw)) return null;
+  const facts = raw
+    .map((item: unknown) => String(item ?? '').trim())
+    .filter((item: string) => item.length > 0)
+    .slice(0, 12);
+  return facts.length ? facts : null;
+}

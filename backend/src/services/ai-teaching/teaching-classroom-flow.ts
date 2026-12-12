@@ -1,10 +1,9 @@
 /**
  * 课堂教学阶段状态机与上下文构建（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
  *
- * 职责：LearnStage 阶段集合与初值、端到端意图检测（detectEndIntent）、下一阶段决策
- * （determineNextStage）、课堂上下文组装（buildClassroomContext：路径背景/学习者状态/控制
- * 信号三路输入）、课堂事件与教学状态落库件（buildTeachingStateWithArtifacts）。
- * 自 AITeachingCoordinator 头部迁出，行为保持不变。
+ * 职责：LearnStage 阶段集合与初值、下一阶段决策（determineNextStage）、课堂上下文组装
+ * （buildClassroomContext：路径背景/学习者状态/控制信号三路输入）、课堂事件与教学状态落库件
+ * （buildTeachingStateWithArtifacts）。
  */
 import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
@@ -196,53 +195,6 @@ export function buildClassroomEvent(
     occurredAt: simulatedNowOr().toISOString(),
     payload,
   };
-}
-
-export function detectEndIntent(message: string) {
-  // 防御：非字符串入参（如 123 / {} / [] / true）不得让 `.trim` 抛 TypeError 升级成 500；
-  // 统一归一为字符串后再判空。
-  const text = String(message ?? '').trim();
-  if (!text) return { isEndIntent: false, reason: '' };
-
-  const patterns = [
-    /结束(本节|这节|课程|课堂|学习)/,
-    /(这节|本节|这堂|这一节|今天|这次|这)课(就)?结束了/,
-    /到此结束/,
-    /现在结束/,
-    /请.*结束/,
-    /标记.*结束/,
-    /本节课结束/,
-    /停止学习/,
-    /不学了/,
-    // 「不能只看前二十分钟就结束吧」「是在 confidence 那里结束吧？」是在聊内容，不是下课
-    /(?<![不没]能.{0,12})结束吧(?![？?])/,
-    // 2026-11-26 真课实录（Case A3 第 12 回合）：学生说「今天就到这里，谢谢。」
-    // ——旧词表不认识这种最自然的结束语，阶段机停在审错、待答检查点也一直挂着。
-    //
-    // 2026-12-06 按语料重整：仿真学习者语料里人工标注了 273 条（179 条真结束语），旧判据只认出
-    // 71 条（查全 40%）——「这节课就到这儿」「今晚就到这儿」「那就到这儿」「收工」「下课」「再见」
-    // 「先撤了」全都漏掉，漏掉的那一半课堂收不了口；同时把「这题/这一步/这条 先到这儿」这种
-    // 只说一个局部对象的说法误判成下课（查准 90%）。新判据同一条标注集查准 99%、查全 97%。
-    //   - 带课级主语（今天/今晚/这次/这节…）的「到这儿」；
-    //   - 小句开头的「那就到这儿 / 先到这儿」——前面挂了别的对象（这题、这条、那部分）的不算；
-    //   - 收工 / 下课 / 再见 / 先撤了 / 先去忙 / 先下了。
-    /(今天|今晚|今儿|这次|这回|这[节堂]课?|这一节|这课)[^。！？\n，,]{0,6}?(就|先|又)?(到|学到|说到|讲到|聊到|教到|收到|忙到)(这里|这儿|这)(了|吧|，|。|；|—|$)/,
-    /任务(就)?(到这里|到这儿|到这)(就)?(收束|结束|完成|收)/,
-    /(^|[，,。；])(那|嗯)?(我)?(就)?(先)?(到|学到|说到|讲到|聊到|教到|收到|忙到)(这里|这儿|这)(了|吧|，|。|；|—|$)/,
-    /下次(再|接着)(继续|学|聊)/,
-    /^谢谢(您|你|老师)?[。！!]?$|[,，]\s*谢谢(您|你|老师)?[。！!]?$/,
-    /(^|[，,。；！!])下课(了|吧)?([。！!；，,]|$)/,
-    /再见|拜拜/,
-    /(^|[，,。；])(那|嗯|好|行)?(我)?先(撤了|去忙|下了|走了|失陪)/,
-    /(^|[，,。；])(那)?(我)?(今晚|今天|这节|这课|任务|筛选任务|这)?(就)?(先)?收工(了|吧|收得|[。，！!；]|$)/,
-    /(^|[，,。；])到这儿就收/,
-  ];
-
-  if (patterns.some((pattern) => pattern.test(text))) {
-    return { isEndIntent: true, reason: '检测到显式结束课堂意图' };
-  }
-
-  return { isEndIntent: false, reason: '' };
 }
 
 /**

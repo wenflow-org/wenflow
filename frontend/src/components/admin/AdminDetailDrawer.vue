@@ -121,12 +121,12 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 16px 18px 12px;
   border-bottom: 1px solid var(--mk-line);
 }
-.admin-drawer__heading { min-width: 0; display: grid; gap: 4px; }
-.admin-drawer__eyebrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin-drawer__heading { min-width: 0; display: grid; gap: var(--wf-space-1); }
+.admin-drawer__eyebrow { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .admin-drawer__title {
   margin: 0;
   font-size: var(--mk-fs-emphasis);
@@ -175,7 +175,7 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
      （2026-12-09 抽屉审计）——允许换行，且不参与 body 的高度分配。 */
   flex-wrap: wrap;
   flex: none;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 18px;
   border-top: 1px solid var(--mk-line);
   background: var(--mk-surface);

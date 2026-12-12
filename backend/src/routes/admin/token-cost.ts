@@ -43,7 +43,7 @@ import {
   type CostScope,
 } from '../../services/cost/token-cost.service';
 import { logger } from '../../utils/logger';
-import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, startOfDay } from '../../services/time/day-boundary';
+import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart } from '../../services/time/day-boundary';
 import { getLlmRegistryStatus } from '../../config/models.config';
 
 const router = express.Router();
@@ -214,9 +214,8 @@ export function warmTokenCostCache(): Promise<TokenDataResult> {
 async function loadTokenData(days: number, scope: CostScope) {
   /* 2026-12-02：窗口改为**恰好 days 个本地日**（含今天），修复「近 7 天」画 8 个刻度
      （原 = 今日 00:00 − days×24h，起点那天整日也进窗口，故 days+1 个标签）。
-     起点 = 今天 00:00 − (days − 1)×24h；7 天 = 今天 + 前 6 天，柱数 = 天数。 */
-  const todayStart = startOfDay(new Date());
-  const sinceMs = todayStart.getTime() - (days - 1) * 86400000;
+     起点统一走 day-boundary.recentDaysStart（DST/时区一处收口），不再本地手算毫秒。 */
+  const sinceMs = recentDaysStart(days).getTime();
   // 主库解析口径 → 遥测查询只按 userId 过滤（兼容遥测分库，不做跨库 users 子查询）
   const scopedUserIds = await listUserIdsByScope(scope);
 

@@ -34,6 +34,8 @@ import {
   findNextPendingMilestone,
   parseStageResultsPayload,
   resolveScenarioBudget,
+  buildLearnerBudgetLine,
+  resolveExpectPlan,
   willEmitLessonCompletedOnEnd,
   isAbortLikeLearnError,
 } from './simulation.helpers';
@@ -105,12 +107,13 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
         profileLearningGoal: profile.learningGoal,
       });
       // 场景卡预算必须在 Goal 开场就出现：R4/R5 实证虚拟学习者不会主动说时间，
-      // goal 只能按内容估（F88 估到 16-32h，spec 只有 3.5h）。把卡上的
-      // 「几天 × 每天多少分钟 × 总小时」作为学习者开场自述注入，goal v73 的
-      // 容量收窄规则才有输入；真实用户链路不经过这里。
+      // goal 只能按内容估（F88 估到 16-32h，spec 只有 3.5h）。把卡上的时间信息作为
+      // 学习者开场自述注入，goal v73 的容量收窄规则才有输入；真实用户链路不经过这里。
+      // 语气分层（2026-12-10）：硬截止说成事实、投入与节奏说成估摸——见 buildLearnerBudgetLine。
+      // 分诊负样本（危机/不可判定/一次性）不注入：它们不该排课，硬塞一句学时反而失真。
       const scenarioBudget = resolveScenarioBudget(profile.profile as Record<string, unknown>);
-      const budgetLine = scenarioBudget?.dailyMinutes && scenarioBudget?.horizonDays && scenarioBudget?.expectedHours
-        ? `\n\n时间上我这边是 ${scenarioBudget.horizonDays} 天内，每天大约 ${scenarioBudget.dailyMinutes} 分钟，总投入约 ${scenarioBudget.expectedHours} 小时。`
+      const budgetLine = resolveExpectPlan(profile.profile as Record<string, unknown>)
+        ? buildLearnerBudgetLine(scenarioBudget)
         : '';
       const openingReply = `${storyDemand.text}${budgetLine}`;
       if (!openingReply) {

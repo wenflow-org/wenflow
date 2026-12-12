@@ -140,6 +140,32 @@ describe('AutopilotService 全自动模式', () => {
     await expect(service.start('s1')).rejects.toBeInstanceOf(AutopilotConflictError)
   })
 
+  /* 2026-12-10 走查：点「暂停」后马上点「继续」。
+     stop() 只置 stopRequested，循环要到下一个安全点才 markStopped（实测最长十几秒）；
+     这段窗口里 runningSessions 仍持有会话，旧逻辑抛 409「已有全自动运行在进行中」——
+     运营看到的是「暂停成功、继续失败」，只能等。正确语义是取消待停止标志、沿用现有循环，
+     绝不能另起一条（两条循环会同时推同一会话）。 */
+  it('暂停后立即继续：取消待停止标志并复用现有运行，不报冲突', async () => {
+    sessionRecord = buildSession('teaching', 'running', {
+      autopilot: { status: 'running', stopRequested: true, target: 'stage', mode: 'assisted' }
+    })
+    ;(service as any).runningSessions.add('s1')
+    const result = await service.start('s1', { target: 'final' })
+    // 沿用原运行的目标：继续不能改已开跑循环的 target
+    expect(result).toMatchObject({ resumed: true, target: 'stage', mode: 'assisted' })
+    expect(autopilotOf()).toMatchObject({ status: 'running', stopRequested: false })
+    expect(autopilotOf().heartbeatAt).toBeTruthy()
+    // 复用而不是重启：没有重新写 startedAt/steps 这类启动字段
+    expect(mockSessionUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('继续只取消「本进程持有」的待停止：跨进程运行中仍按冲突处理', async () => {
+    sessionRecord = buildSession('teaching', 'running', {
+      autopilot: { status: 'running', stopRequested: true }
+    })
+    await expect(service.start('s1')).rejects.toBeInstanceOf(AutopilotConflictError)
+  })
+
   /**
    * #171 实例 2 回归：`writeState` 必须走事务，且只替换 `autopilot` 顶层键。
    *

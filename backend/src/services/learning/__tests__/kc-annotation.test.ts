@@ -256,3 +256,62 @@ describe('bindKcLinksToSubtaskIds（issue #179：稳定键 taskKey 绑真实任�
     expect(bindKcLinksToSubtaskIds(null, new Map())).toBeNull();
   });
 });
+
+describe('跨阶段 existingKcs 语义复用透传（2026-12-11）', () => {
+  it('template 含前序阶段 kcAnnotation 时，自动提取并透传 existingKcs 给 skill', async () => {
+    let capturedInput: any = null;
+    await mapAndPersistKcAnnotation({
+      pathId: 'lp_stage2',
+      userId: 'u_1',
+      template: {
+        cognitiveCore: { coreConcepts: [] },
+        kcAnnotation: {
+          kcGraph: {
+            nodes: [
+              { kcId: 'kc-1a', name: '识别RREF主元列位置', taxonomy: 'conceptual' },
+              { kcId: 'kc-1b', name: '按列号回原矩阵取极大无关组', taxonomy: 'procedural' },
+            ],
+            edges: [],
+          },
+        },
+      },
+      milestones: [{ stageNumber: 2, title: '基础解系' }],
+      subtasks: [{ taskKey: 'task-2-0', title: '闭卷写极大无关组与基础解系' }],
+      callSkill: async (_def, input) => {
+        capturedInput = input;
+        return { success: true, output: { conceptKcs: [], taskKcLinks: [] } };
+      },
+      persist: async () => {},
+      materialize: async () => ({ prerequisite: 0, partOf: 0, skipped: 0 }),
+    });
+    expect(capturedInput?.existingKcs).toEqual([
+      { kcId: 'kc-1a', name: '识别RREF主元列位置', taxonomy: 'conceptual' },
+      { kcId: 'kc-1b', name: '按列号回原矩阵取极大无关组', taxonomy: 'procedural' },
+    ]);
+  });
+
+  it('coerceKcMapperParsed 放行模型直接复用的 existingKcs，并自动补节点与前置边', () => {
+    const coerced = coerceKcMapperParsed(
+      {
+        conceptKcs: [
+          {
+            conceptId: 'concept-2',
+            kcs: [
+              { kcId: 'kc-2a', name: '自由变量赋值回代构造基础解系', taxonomy: 'procedural', prerequisiteKCs: ['kc-1b'] },
+            ],
+          },
+        ],
+        taskKcLinks: [
+          { taskKey: 'task-2-0', taskTitle: '综合题', linkedKCs: ['kc-1b', 'kc-2a'] },
+        ],
+      },
+      [
+        { kcId: 'kc-1a', name: '未被本阶段引用的旧KC', taxonomy: 'conceptual' },
+        { kcId: 'kc-1b', name: '按列号回原矩阵取极大无关组', taxonomy: 'procedural' },
+      ],
+    );
+    expect(coerced.taskKcLinks[0].linkedKCs).toEqual(['kc-1b', 'kc-2a']);
+    expect(coerced.kcGraph.nodes.map((n: any) => n.kcId).sort()).toEqual(['kc-1b', 'kc-2a']);
+    expect(coerced.kcGraph.edges).toEqual([{ from: 'kc-1b', to: 'kc-2a', relation: 'prerequisite' }]);
+  });
+});

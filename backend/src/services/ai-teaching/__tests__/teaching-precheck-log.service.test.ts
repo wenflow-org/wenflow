@@ -152,8 +152,8 @@ describe('summarizePrecheckHits', () => {
     expect(summarizePrecheckHits(null)).toBeNull();
   });
 
-  it('12 个布尔意图全部纳入统计（少一个就永远算不出那个分支的触发率）', () => {
+  it('14 个布尔意图全部纳入统计（少一个就永远算不出那个分支的触发率）', () => {
     const summary = summarizePrecheckHits(makePrecheck());
-    expect(Object.keys(summary!.confidences)).toHaveLength(12);
+    expect(Object.keys(summary!.confidences)).toHaveLength(14);
   });
 });

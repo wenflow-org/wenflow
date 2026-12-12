@@ -133,4 +133,40 @@ describe('mergeKcStageAnnotation 增量合并契约（批次 D3）', () => {
     const stage2Link = (b.taskKcLinks || []).find((l) => l.taskKey === 'task-2-0');
     expect(stage2Link?.linkedKCs).toEqual(['s2-kc-1a']);
   });
+
+  it('跨阶段不同 kcId 但语义高度同义：自动复用既有 kcId 并去重/去自环', () => {
+    const a = mergeKcStageAnnotation(null, 1, {
+      conceptKcs: [{
+        conceptId: 'c-1',
+        kcs: [{ kcId: 'kc-1a', name: '行变换保持列向量线性关系', taxonomy: 'conceptual', prerequisiteKCs: [] }],
+      }],
+      taskKcLinks: [{ taskKey: 'task-1-0', taskTitle: '对照行最简形', linkedKCs: ['kc-1a'] }],
+      kcGraph: {
+        nodes: [{ kcId: 'kc-1a', name: '行变换保持列向量线性关系', taxonomy: 'conceptual' }],
+        edges: [],
+      },
+    });
+    const b = mergeKcStageAnnotation(a, 2, {
+      conceptKcs: [{
+        conceptId: 'c-2',
+        kcs: [
+          { kcId: 'kc-2a', name: '行变换保持列间线性关系', taxonomy: 'conceptual', prerequisiteKCs: [] },
+          { kcId: 'kc-2b', name: '由自由变量回代构造基础解系', taxonomy: 'procedural', prerequisiteKCs: ['kc-2a'] },
+        ],
+      }],
+      taskKcLinks: [{ taskKey: 'task-2-0', taskTitle: '核对剩余列可表出', linkedKCs: ['kc-2a', 'kc-2b'] }],
+      kcGraph: {
+        nodes: [
+          { kcId: 'kc-2a', name: '行变换保持列间线性关系', taxonomy: 'conceptual' },
+          { kcId: 'kc-2b', name: '由自由变量回代构造基础解系', taxonomy: 'procedural' },
+        ],
+        edges: [{ from: 'kc-2a', to: 'kc-2b', type: 'prerequisite' }],
+      },
+    });
+    const nodeIds = nodesOf(b).map((n) => String((n as Record<string, unknown>).kcId ?? ''));
+    expect(nodeIds).toEqual(['kc-1a', 'kc-2b']);
+    const stage2Link = (b.taskKcLinks || []).find((l) => l.taskKey === 'task-2-0');
+    expect(stage2Link?.linkedKCs).toEqual(['kc-1a', 'kc-2b']);
+    expect(edgesOf(b)).toEqual([{ from: 'kc-1a', to: 'kc-2b', type: 'prerequisite' }]);
+  });
 });

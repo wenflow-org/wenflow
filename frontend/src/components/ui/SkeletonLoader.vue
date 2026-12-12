@@ -67,7 +67,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 /* ---- 容器 ---- */
 .skeleton-loader {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 
 /* ---- 基础 shimmer（原型 .wf-skel__bar：100deg / 1.4s linear / 220% 位移） ---- */
@@ -168,7 +168,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 .skel-list-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 12px 0;
 }
 .skel-list-item + .skel-list-item {
@@ -183,7 +183,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 /* ---- dashboard 变体 ---- */
 .skel-dash {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 .skel-dash-header {
   display: flex;
@@ -193,7 +193,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 .skel-dash-grid {
   display: grid;
   grid-template-columns: 1.5fr 1fr;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 .skel-dash-grid--2 {
   grid-template-columns: 1fr 1fr;

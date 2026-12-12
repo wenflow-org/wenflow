@@ -568,14 +568,14 @@ onMounted(load);
   margin: 0 auto;
   padding: 24px 28px 48px;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .library__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 
 .library__head h1 {
@@ -663,7 +663,7 @@ onMounted(load);
   max-width: 420px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
@@ -733,7 +733,7 @@ onMounted(load);
 .library__error {
   margin: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   color: var(--red);
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.5;
@@ -767,7 +767,7 @@ onMounted(load);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--wf-space-4);
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--mk-radius-xl);
@@ -779,7 +779,7 @@ onMounted(load);
   /* flex-start 不能省（2026-11-06 走查）：默认 stretch 会把左边那枚格式签拉成
      与卡片等高的「长 pill」——一列 200px 高的窄条只顶上写着 MD，读作破版 */
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex: 1;
   min-width: 0;
 }
@@ -875,7 +875,7 @@ onMounted(load);
 .lib-card__usage {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 0 var(--wf-space-1);
   margin: 6px 0 0;
   color: var(--muted);
   font-size: var(--mk-fs-micro);
@@ -900,14 +900,14 @@ onMounted(load);
 .lib-card__actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   flex: 0 0 auto;
 }
 
 .lib-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-height: 32px;
   padding: 0 8px;
   border: 1px solid transparent;
@@ -992,7 +992,7 @@ onMounted(load);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -1098,7 +1098,7 @@ onMounted(load);
 .lib-modal__actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin-top: 8px;
 }
 
@@ -1119,7 +1119,7 @@ onMounted(load);
 @media (max-width: 720px) {
   .library__main {
     padding: 16px 14px 32px;
-    gap: 12px;
+    gap: var(--wf-space-3);
   }
 
   .library__head {
@@ -1137,7 +1137,7 @@ onMounted(load);
 
   .lib-card {
     flex-direction: column;
-    gap: 8px;
+    gap: var(--wf-space-2);
     padding: 12px;
   }
 

@@ -7,9 +7,9 @@ import {
   type SkillPromptContract,
 } from '../skill-prompt-contract';
 import type { RuntimeContract } from './runtime-contract';
+// 路径解析统一走 prompt-paths：容器内 backend 摊平到 /app，不能写死四级相对路径
+import { MANIFESTS_DIR } from './prompt-paths';
 
-// __dirname 锚定（收尾批 C8）：原 cwd 相对路径隐含 cwd=backend/，换 cwd 启动即断
-const MANIFESTS_DIR = path.resolve(__dirname, '../../../../prompts/manifests');
 const promptManifestParsedCache = new Map<string, Record<string, unknown> | null>();
 
 export function resetPromptContractCache(): void {

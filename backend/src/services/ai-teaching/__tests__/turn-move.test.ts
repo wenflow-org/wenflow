@@ -76,13 +76,22 @@ describe('turn-move 仲裁', () => {
       expect(decision.checkpointDivergence).toBe(true);
     });
 
-    it('学生说「先别考，带我一步步理」在 precheck=null 时也能走示范', () => {
+    it('学生要求先讲再考（模型判定 reclaimExplanationRequest）→ 走示范', () => {
       const decision = resolveTurnMove({
-        precheck: null,
+        precheck: { reclaimExplanationRequest: true } as never,
         learnerMessage: '先别考我，这步有点乱，你带我一步步理一下',
       });
       expect(decision.move).toBe('demonstrate');
       expect(decision.learnerRequest).toBe('worked_example');
+    });
+
+    it('没有判定时不再按学生原话猜「带我理一下」', () => {
+      const decision = resolveTurnMove({
+        precheck: null,
+        learnerMessage: '先别考我，这步有点乱，你带我一步步理一下',
+      });
+      expect(decision.move).not.toBe('demonstrate');
+      expect(decision.learnerRequest).toBe('none');
     });
 
     it('本课首个教学回合走示范（新概念起点）', () => {

@@ -87,9 +87,12 @@ function scanCurrent() {
 }
 
 function scanHistory() {
+  // `--no-textconv`：Git for Windows 会按 .gitattributes 调用 astextplain/docx2txt 渲染二进制 diff，
+  // 本机未装 docx2txt 时 execFileSync 直接抛错；历史扫描只看文本行，不需要 textconv。
+  // 全仓历史 patch 实测已超过 256MB，maxBuffer 必须是有限但足够的上限，否则 ENOBUFS 冒充扫描失败。
   const history = execFileSync('git', [
-    'log', '--all', '--full-history', '--no-ext-diff', '--format=commit:%H', '-p', '--binary'
-  ], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+    'log', '--all', '--full-history', '--no-ext-diff', '--no-textconv', '--format=commit:%H', '-p', '--binary'
+  ], { cwd: root, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 })
 
   const findings = []
   let commit = 'unknown'

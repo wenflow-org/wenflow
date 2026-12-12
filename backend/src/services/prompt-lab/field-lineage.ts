@@ -10,6 +10,7 @@ import { scanCoreFiles } from './core-file-loader';
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
+import { PROMPTS_ROOT } from './prompt-paths';
 
 export interface FieldLineageEntry {
   skillId: string;
@@ -119,9 +120,8 @@ export function getAllFieldLineage(): FieldLineageEntry[] {
   return Array.from(merged.values());
 }
 
-// __dirname 锚定（收尾批 C8）：原 process.cwd()+'../prompts/…' 隐含 cwd=backend/，
-// 测试/服务从其他 cwd 启动即断；仓库根 = 本文件上溯 4 级（与 composers/prompt-files/loader 同法）
-const LINEAGE_FILE = path.resolve(__dirname, '../../../../prompts/field-lineage.yaml');
+// 路径解析统一走 prompt-paths：容器内 backend 摊平到 /app，不能写死四级相对路径
+const LINEAGE_FILE = path.join(PROMPTS_ROOT, 'field-lineage.yaml');
 let lineageCache: { mtimeMs: number; entries: FieldLineageEntry[] } | null = null;
 
 function isValidEntry(value: unknown): value is FieldLineageEntry {

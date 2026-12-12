@@ -70,6 +70,16 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
     };
     mainMessage = '状态正在建立';
     mainAction = '保持稳定节奏，完成更多课程后再评估';
+  } else if (lf > 85) {
+    /* 绝对疲劳安全阀（2026-12-10 C 端走查）：负荷/疲劳都 100 时 ACWR 恰好 1.0，
+       纯比值会给出「正常学习状态」，与同屏「疲劳过高」正面打架。绝对疲劳先于比值。 */
+    level = 'critical';
+    stateAdvice = {
+      status: 'danger',
+      message: '疲劳已到「过高」档，今天优先休息或只做轻量复习'
+    };
+    mainMessage = '疲劳过高，今天先休息';
+    mainAction = '停止新任务，只做轻量复习或休息';
   } else if (verdict.fatigueRisk === 'high') {
     level = 'critical';
     stateAdvice = {
@@ -78,6 +88,14 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
     };
     mainMessage = '过度疲劳，建议强制休息';
     mainAction = '停止所有新任务，复习旧知识或休息1-2天';
+  } else if (lf > 60) {
+    level = 'warning';
+    stateAdvice = {
+      status: 'warning',
+      message: '近期疲劳已累积，建议降低强度、多做巩固'
+    };
+    mainMessage = '疲劳累积，建议减量';
+    mainAction = '降低难度，减少新内容，优先巩固已学';
   } else if (verdict.fatigueRisk === 'medium' || verdict.imbalanced) {
     level = 'warning';
     stateAdvice = {
@@ -144,6 +162,16 @@ export function buildDisplaySuggestion(metrics: LearningStateDisplayMetrics): Le
     durationAdvice = {
       status: 'warning',
       message: '近期急性负荷明显高于适应基座，注意劳逸结合'
+    };
+  } else if (lf > 85) {
+    durationAdvice = {
+      status: 'warning',
+      message: '疲劳已到「过高」档，今天优先休息，别再加时长'
+    };
+  } else if (lf > 60) {
+    durationAdvice = {
+      status: 'warning',
+      message: '疲劳已累积，学习时长先减量'
     };
   } else if (verdict.recovered) {
     durationAdvice = {

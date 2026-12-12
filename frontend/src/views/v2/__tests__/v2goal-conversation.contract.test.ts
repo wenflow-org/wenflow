@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 
 import { parse } from 'vue/compiler-sfc';
 
+import { cssPx } from '../../../test-utils/cssPx';
+
 function suite_chat_dock_test(): void {
 /**
  * 「目标规划」底部三段布局与冗余元素退役的护栏（2026-11-06 走查·四项定稿）
@@ -953,7 +955,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     const box = ruleOf(allStyles, '.entry .composer--entry .composer__box');
     expect(decl(box, 'min-height'), '输入框还是 54px 扁条，与胶囊同高').toBe('110px');
     expect(decl(box, 'padding'), '内衬被窄屏档顶掉，卡片又瘪回去').toBe('14px 16px');
-    expect(decl(box, 'border-radius'), '输入大卡圆角没到 16px').toBe('16px');
+    expect(cssPx(decl(box, 'border-radius')), '输入大卡圆角没到 16px').toBe(16);
     expect(decl(box, 'flex-wrap'), '不换行就无法把 textarea 顶成独立一行').toBe('wrap');
     const ta = ruleOf(allStyles, '.entry .composer--entry .composer__textarea');
     expect(decl(ta, 'flex'), 'textarea 没占满首行').toBe('1 0 100%');
@@ -987,7 +989,7 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(row, 'justify-content'), '胶囊行没居中').toBe('center');
     const card = ruleOf(allStyles, '.scene-card');
     expect(decl(card, 'height'), 'lt36 预算恒为 0：胶囊盒子不许低于 36px').toBe('36px');
-    expect(decl(card, 'border-radius'), '没做成胶囊（999）').toBe('999px');
+    expect(cssPx(decl(card, 'border-radius')), '没做成胶囊（999）').toBe(999);
     expect(decl(card, 'background'), '胶囊不该有实底：会和输入框抢材质').toBe('transparent');
     expect(decl(card, 'font-size')).toBe('calc(13px * var(--mk-fs-scale))');
     // 池子里的图标是 18px 的 svg，字号必须落在 svg 上
@@ -1114,7 +1116,14 @@ describe('入口态落地页：页脚 / 芯片材质 / 最近会话对齐', () =
     expect(tag![0], '页脚条件读错：应为「未登录 或 尚未开始对话」').toContain('!live.started');
   });
 
-  it('①b 入口态不再锁 100dvh（锁了页脚会被 overflow:hidden 整条裁掉）', () => {
+  it('①b 登录门禁跟随响应式 store（另一个标签页登录后本页要自愈）', () => {
+    expect(source, '登录门禁仍是一次性读取：跨标签页登录后正文会停在「去登录」').toContain(
+      'const loggedIn = computed(() => userStore.hasSession)'
+    )
+    expect(source).not.toContain('const loggedIn = hasUserSession()')
+  })
+
+  it('①c 入口态不再锁 100dvh（锁了页脚会被 overflow:hidden 整条裁掉）', () => {
     expect(source, '缺 .goal--entry 标记：入口态与会话态就没法分开锁高').toContain("'goal--entry': !loggedIn || !live.started");
     const locks = allStyles.match(/\.goal \{ height: calc\(\(var\(--vvh/g) ?? [];
     expect(locks.length, '仍有未排除入口态的锁高规则：入口态页脚会被裁掉').toBe(0);

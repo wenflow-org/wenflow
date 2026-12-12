@@ -914,7 +914,7 @@ onMounted(async () => {
 .mr__num { font-variant-numeric: tabular-nums; font-weight: 400; }
 
 /* 需关注：薄弱徽章 + 待确认入口（后者可点直达「记忆调度」）；无事项出一行「无」，不留空列 */
-.mr__focus { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mr__focus { display: inline-flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .mr__none { color: var(--mk-faint); font-size: var(--mk-admin-fs-body); }
 /* 行内数字按钮：读数是可点的入口，样式仍按数字（tabular-nums），只借 .mk-link 的交互语义 */
 .mr__act { padding: 0; font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; }

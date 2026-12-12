@@ -46,7 +46,8 @@ export function useCockpitAutopilot(
     if (!session.value) return '会话仍在加载'
     if (isTerminal.value) return '会话已结束，无需启动全自动'
     if (autopilotRunning.value) return '全自动正在进行中'
-    return '持续跑到全部任务完成，可随时停止，进度保留'
+    if (autopilot.value.status === 'stopped') return '从当前断点继续推进（已完成的目标 / 路径 / 课程不会重跑）'
+    return '持续跑到全部任务完成，可随时暂停，进度保留'
   })
   /* 状态前缀已撤（2026-10-14 与教学会话/虚拟画像/Prompt 评估同批）：原先每条前缀一个 emoji
      （完成/失败/未完成/已停止/已排队各一个），而句子本身就写着状态、行级 tone
@@ -65,7 +66,13 @@ export function useCockpitAutopilot(
     }
     if (st === 'failed') return `运行失败：${firstText(autopilot.value.lastError) || '未知原因'}`
     if (st === 'incomplete') return `未完成：${firstText(autopilot.value.lastError) || '无进展'}`
-    if (st === 'stopped') return '已停止自动驾驶'
+    /* 2026-12-10 启停走查：辅助模式与黑盒同口径——「停止」容易被读成终态，
+       而这里会话还在、进度保留，写「已暂停」并给出续跑入口；会话真结束时不冒充暂停。 */
+    if (st === 'stopped') {
+      return isTerminal.value
+        ? '会话已结束'
+        : '已暂停：进度与对话保留，点「继续运行」从断点续跑'
+    }
     if (st === 'queued') return `已排队（第 ${autopilot.value.queuePosition || 1} 位），有空位自动启动`
     if (st === 'running' && autopilot.value.stopRequested === true) return '已请求停止自动驾驶（等待确认）'
     return ''

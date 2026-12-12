@@ -24,15 +24,44 @@ export function renderAiMessageHtml(text: string | null | undefined): string {
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG) as unknown as string;
 }
 
+const TRAILING_ASK_RE = /[?？]|(?:你来|请你|试着|答一句|说一句|写一句|写两条|挑出|压成一句|选一个|先说说|判断一下|说说看|回想一下)/;
+
 /**
- * 课堂气泡专用：把 ```mermaid 转成 .mermaid 占位，交给宿主异步 run。
- * 其他消息面（通用聊天、目标对话、后台会话舱）没有 Mermaid 运行器，继续走普通
- * renderAiMessageHtml，保持可读的代码块而不是无样式裸文本。
+ * 课堂气泡阅读锚点：若多段回复的最后一个块级元素是简短的提问/行动收束段，
+ * 标记为 `.wf-turn-ask`，让学习者 0.5 秒锁定「这一轮我要回答什么」。
+ * 仅在 DOMPurify 清洗后的安全 HTML 上给末尾 `<p>` 追加固定 class，不引入任何未清洗内容。
+ */
+export function highlightTrailingPromptParagraph(safeHtml: string): string {
+  const trimmed = safeHtml.trim();
+  if (!trimmed) return safeHtml;
+  // 必须至少有 2 个块级段落/列表/引用，单段短句不额外加框
+  const blockStarts = trimmed.match(/<(?:p|ul|ol|blockquote|pre|table|div)\b/gi);
+  if (!blockStarts || blockStarts.length < 2) return safeHtml;
+
+  const lastPStart = trimmed.toLowerCase().lastIndexOf('<p>');
+  if (lastPStart < 0) return safeHtml;
+  const tail = trimmed.slice(lastPStart);
+  const lastPMatch = tail.match(/^<p>([\s\S]*?)<\/p>\s*$/i);
+  if (!lastPMatch) return safeHtml;
+  const inner = lastPMatch[1];
+  // 排除嵌套其他段落的异常情况
+  if (/<\/p>/i.test(inner)) return safeHtml;
+  const plainText = inner.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  if (plainText.length < 6 || plainText.length > 150) return safeHtml;
+  if (!TRAILING_ASK_RE.test(plainText)) return safeHtml;
+
+  return `${trimmed.slice(0, lastPStart)}<p class="wf-turn-ask">${inner}</p>`;
+}
+
+/**
+ * 课堂气泡专用：把 ```mermaid 转成 .mermaid 占位，交给宿主异步 run；
+ * 同时为多段回复末尾的提问/行动收束段打上 `.wf-turn-ask` 视觉锚点。
  */
 export function renderAiMessageHtmlWithMermaid(text: string | null | undefined): string {
   const rendered = md.render(normalizePipeTables(text || ''));
   const withMermaid = rendered
     .replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`)
     .replace(/<pre><code class="hljs language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_m, code: string) => `<div class="mermaid">${normalizeMermaidLabels(code)}</div>`);
-  return DOMPurify.sanitize(withMermaid, SANITIZE_CONFIG) as unknown as string;
+  const sanitized = DOMPurify.sanitize(withMermaid, SANITIZE_CONFIG) as unknown as string;
+  return highlightTrailingPromptParagraph(sanitized);
 }

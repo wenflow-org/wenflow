@@ -68,7 +68,7 @@ const version = appVersion;
 .v2footer__logo {
   /* 与右侧两行品牌文字齐高：name 13×1.2 + tag 11×1.3 ≈ 30px */
   width: 30px; height: 30px; object-fit: contain;
-  border-radius: 8px; flex-shrink: 0; /* 圆角阶梯：控件档 8 */
+  border-radius: var(--mk-radius-md); flex-shrink: 0; /* 圆角阶梯：控件档 8 */
 }
 .v2footer__brand-text { display: grid; gap: 0; min-width: 0; }
 .v2footer__name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); line-height: 1.2; }
@@ -76,7 +76,7 @@ const version = appVersion;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   line-height: 1.3;
 }
-.v2footer__links { display: inline-flex; align-items: center; gap: 12px; }
+.v2footer__links { display: inline-flex; align-items: center; gap: var(--wf-space-3); }
 .v2footer__link {
   position: relative;
   /* 触控热区 ≥36×36（2026-10-08 走查）：原 padding 8px 3px 实测「愿景」31×35，
@@ -93,14 +93,14 @@ const version = appVersion;
 }
 .v2footer__link::after {
   content: ''; position: absolute; left: 0; right: 100%; bottom: 4px;
-  height: 2px; border-radius: 4px; /* 圆角阶梯下限：内芯 4 */
+  height: 2px; border-radius: var(--mk-radius-xs); /* 圆角阶梯下限：内芯 4 */
   background: var(--blue-deep);
   transition: right 0.18s ease;
 }
 .v2footer__link:hover { color: var(--blue-deep); }
 .v2footer__link:hover::after { right: 0; }
 .v2footer__meta {
-  display: inline-flex; align-items: center; gap: 8px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-2);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
   font-variant-numeric: tabular-nums;
 }

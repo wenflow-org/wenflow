@@ -38,8 +38,8 @@ const toneClass = computed(() => ({
 .admin-status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border-radius: 999px;
+  gap: var(--wf-space-1);
+  border-radius: var(--mk-radius-pill);
   font-weight: 600;
   white-space: nowrap;
 }

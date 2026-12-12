@@ -203,24 +203,26 @@ describe('sandbox-resolver', () => {
       const withoutOptional = await extractSandboxRefsFromCore('path-kc-mapping');
       expect(withoutOptional).not.toContainEqual({ agentAlias: 'path', path: 'prerequisiteTree' });
 
-      // ③ 真实载荷（subtasks + prerequisiteTree）进池 → 两条 sandbox 声明都可解析
+      // ③ 真实载荷（subtasks + prerequisiteTree + existingKcs）进池 → 三条 sandbox 声明都可解析
       const payload = {
         subtasks: [{ taskKey: 'task-1-0', title: '任务' }],
         milestones: [{ stageNumber: 1, title: '阶段' }],
         prerequisiteTree: { rootConcept: '汇报表达', unknownConcepts: [{ concept: '问题结构' }] },
+        existingKcs: [{ kcId: 'kc-1', name: '汇报表达', taxonomy: 'conceptual' }],
       };
       const loggerSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
       const ok = await checkAgentSandboxRefs('path-kc-mapping', 'path', buildPathSandboxPool({}, payload), {
         includeOptional: true,
       });
       expect(ok!.missingCount).toBe(0);
-      expect(ok!.resolvedCount).toBe(2);
+      expect(ok!.resolvedCount).toBe(3);
       expect(loggerSpy).not.toHaveBeenCalled();
       loggerSpy.mockRestore();
 
       // ④ 通道登记：本次未注入时也必须登记为显式 null（「没注入」≠「声明缺失」），
-      //    否则只有带 prerequisiteTree 的路径对得上，其余路径刷假告警。
+      //    否则只有带 prerequisiteTree / existingKcs 的路径对得上，其余路径刷假告警。
       expect(buildPathSandboxPool({}, {}).path).toHaveProperty('prerequisiteTree', null);
+      expect(buildPathSandboxPool({}, {}).path).toHaveProperty('existingKcs', null);
 
       // ⑤ 反证：原声明落点（normalizedInput.prerequisiteTree）在真实池里解析不到
       const legacyRef = checkSandboxRefs('path', ['normalizedInput.prerequisiteTree'], buildPathSandboxPool({}, payload));

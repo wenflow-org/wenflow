@@ -595,6 +595,7 @@ import V2ResultState from '@/components/ui/V2ResultState.vue';
 import { localDateKeyFromIso } from '@/utils/date';
 import { RECENT_WINDOW_DAYS, RECENT_WINDOW_LABEL, recentDays } from '@/utils/recentWindow';
 import { computeStreakDays } from './streak';
+import { longTermStateBandOf } from '@/utils/learnerMetrics';
 import { LEARNING_SESSION_LIMIT, calendarSessionParams } from './sessionWindow';
 import { unwrap, unwrapArray } from './unwrap';
 
@@ -828,10 +829,19 @@ interface TrendPoint {
 const dailyLoad = ref<Array<{ date: string; minutes: number }>>([]);
 const stateTrends = ref<Array<{ date: string; ktl: number | null; lf: number | null; lsb: number | null; mature?: boolean }>>([]);
 
-/** 单日分区：与指标卡/结论行同一判据（相对量 acwr）；基座未成熟显示「积累中」 */
+/** 单日分区：与指标卡/结论行同一判据（绝对疲劳安全阀 + 相对量 acwr）。
+ *  此前只调 stateBandOf（纯比值），负荷/疲劳都 100 时会给出「最优训练区」，
+ *  与同屏「疲劳过高、今天优先休息」正面打架；改用完结卡同源的 longTermStateBandOf，
+ *  先把 lf>85 / >60 的绝对疲劳档判掉，再看比值。 */
 function zoneOfDay(ktl: number | null, lf: number | null, lsb: number | null, mature?: boolean): Zone | null {
   if (lsb === null) return null;
-  return stateBandOf(ktl, lf, mature).zone;
+  const band = longTermStateBandOf(ktl, lf, mature);
+  const cls: Zone['cls'] = band.key === 'fresh'
+    ? 'fresh'
+    : band.key === 'overloaded' || band.key === 'draining'
+      ? 'risk'
+      : 'optimal';
+  return { cls, label: band.level };
 }
 
 /* 窗口自适应：左侧从最早数据日 -2 天开始；右侧裁到本地今天（state/iphone/5）——
@@ -1949,11 +1959,11 @@ function loadGuidance() {
   max-width: 880px; margin: 0 auto;
   padding: 24px 28px 48px;
   /* 显式单列轨道：隐式 auto 轨按 min-content 解算，窄屏内容一宽就把容器撑破（#118 同因） */
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4);
 }
 /* 页头：PC 补齐 H1，右侧动作与内容列同宽 */
 .state__head {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: var(--wf-space-3);
   padding-bottom: 2px;
 }
 .state__head h1 { margin: 0; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); }
@@ -1984,7 +1994,7 @@ function loadGuidance() {
    圆点即折线图图例（.ff-dot 色与曲线同源），下方不再另起一行重复指标名。 */
 .vitals--meta {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 0 0 12px; margin-bottom: 12px;
   border-bottom: 1px dashed var(--line);
 }
@@ -1998,7 +2008,7 @@ function loadGuidance() {
   background: var(--canvas);
 }
 .vitals--meta .vitals__head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.vitals--meta .vitals__foot { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.vitals--meta .vitals__foot { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 /* 未画线的学习压力给中性点（不与三条曲线的颜色混同） */
 .ff-dot--plain { background: var(--faint); }
 .vitals--meta small { font-size: var(--mk-fs-12); color: var(--faint); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2035,7 +2045,7 @@ function loadGuidance() {
   .vitals--meta .vitals__foot {
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: var(--wf-space-1);
   }
 }
 /* 胶囊底色用「前景 ink × 表面」混色：暗色主题自动降饱和（外部评审：原 rgba 撞色在暗底上刺眼） */
@@ -2070,10 +2080,10 @@ function loadGuidance() {
 }
 
 /* ---------- 单列流（原型 924 + wf-screen）：主列 880px 居中，原 1fr + 300px 侧栏栅格撤掉 ---------- */
-.state__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.state__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); align-items: start; }
 /* #118：隐式 auto 轨按 min-content 解算（390 宽实测 387.9px，容器仅 354px），
    卡片被撑到 388px 导致整页横向溢出；显式 minmax(0,1fr) 让子项可收缩 */
-.state__col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.state__col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4); }
 /* 全空态容器（2026-11-06 走查）：视觉形态统一交给 V2ResultState（66px 图标盘那套），
    本层只做栅格占位——移动端单列自然满宽；有数据时本节点不渲染，原布局不受影响 */
 /* PC 双栏看板（2026-11-05 用户定稿「拒绝 1100px 拉面条」）：
@@ -2109,12 +2119,12 @@ function loadGuidance() {
 /* 窗口切换器（2026-11-06 走查）：36px 大胶囊在移动端换行独占一行。收成 26px 紧凑分段
    控件（用户给档：26 高 / 6px 圆角 / 12px 字号），与卡片标题同一行右侧，省一整行高度。
    （标题行 band__head 是 flex-wrap，同一行放得下就不再折行。） */
-.seg { display: inline-flex; gap: 4px; }
+.seg { display: inline-flex; gap: var(--wf-space-1); }
 .seg__item {
   min-height: 26px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: 6px;
+  border-radius: var(--mk-radius-sm);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
@@ -2131,13 +2141,13 @@ function loadGuidance() {
 .suggest__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sug {
   display: grid; grid-template-columns: 38px 1fr auto;
-  align-items: center; gap: 12px;
+  align-items: center; gap: var(--wf-space-3);
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.sug__icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; }
+.sug__icon { width: 38px; height: 38px; border-radius: var(--mk-radius-lg); display: grid; place-items: center; }
 .sug__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); }
 .sug__body p { margin: 3px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 建议动作单独一行（不再塞进括号）：状态一行、动作一行，布局自己说明先后 */
@@ -2183,7 +2193,7 @@ function loadGuidance() {
 .advisory__done { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--green-ink); }
 /* 次级区块（学习调控）：与正文之间用分隔线分层，卡内再分一层，避免与建议正文糊在一起 */
 .advisory__sub {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3);
   margin-top: 2px; padding-top: 14px;
   border-top: 1px solid var(--line);
 }
@@ -2215,15 +2225,15 @@ function loadGuidance() {
 }
 
 /* ---------- 两行清单卡（原型 wf-reviewlist，794-799）：名称 + 84px 进度条 + 右对齐数值 ---------- */
-.rlist__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.rlist__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-3); }
 .rlist__row { display: grid; grid-template-columns: 1fr 84px 40px; align-items: center; gap: 10px; font-size: calc(13px * var(--mk-fs-scale)); }
 .rlist__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .rlist__pct {
   text-align: right; color: var(--faint); font-size: calc(12px * var(--mk-fs-scale)); font-variant-numeric: tabular-nums;
 }
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
-.wf-bar { height: 6px; border-radius: 999px; background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
-.wf-bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
+.wf-bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
+.wf-bar > i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
 /* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar）。
    2026-12-05 走查修复：待学习不再渲染前景段，剩余量由 .mbar 的空轨道承担——
    此前 .mbar__seg--pending 用 --muted 实色铺满 100%，0/4 时整条读成「全部学完」。
@@ -2231,13 +2241,13 @@ function loadGuidance() {
 
 /* ---------- 原侧栏（原型该屏单列流，无 300px 侧栏）：并入主列后不再吸顶——
    单列里 sticky 只会在滚动时把两张说明卡悬在内容上，压住下方的复习/掌握卡 ---------- */
-.side { display: grid; gap: 12px; }
+.side { display: grid; gap: var(--wf-space-3); }
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; }
 .pref, .legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .pref li { display: grid; gap: 2px; }
 .pref strong { font-size: calc(13px * var(--mk-fs-scale)); }
 .pref span { font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
-.legend li { display: flex; align-items: baseline; gap: 8px; font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.65; }
+.legend li { display: flex; align-items: baseline; gap: var(--wf-space-2); font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.65; }
 /* 无色点的口径行（2026-12-09）：缩进对齐到色点行正文，不借用「蓝 = 学习负荷」的索引语义 */
 .legend__plain { padding-left: 17px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
@@ -2301,7 +2311,7 @@ function loadGuidance() {
    2026-11-06 审计 §3：诊断行（.guide__diag）与无动作时的标题（.guide__title）随
    「首页破冰引导」一起删除——它们的文案来自 headline/subtitle/warningCopy。现役只有
    建议行（真实动作深链）+ 依据行 + 紧凑提示行，.guide 容器保留（单列显式轨道，#122）。 */
-.guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2); }
 .guide__plan {
   margin: 0;
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--muted);
@@ -2322,7 +2332,7 @@ function loadGuidance() {
   width: 100%; min-height: 36px;
   /* font: inherit：h3 包 button 后，标题字号/字重由 h3 提供（button 默认不吃继承字体） */
   font: inherit;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
 }
 .review__toggle .band__chev { margin-left: auto; }
@@ -2330,24 +2340,24 @@ function loadGuidance() {
 .review__title { margin: 0; font-size: calc(15px * var(--mk-fs-scale)); }
 .review__src { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .review__narrative { margin: 8px 0 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
-.review__list { margin: 10px 0 0; padding-left: 16px; display: grid; gap: 8px; }
+.review__list { margin: 10px 0 0; padding-left: 16px; display: grid; gap: var(--wf-space-2); }
 .review__item strong { display: block; font-size: calc(13px * var(--mk-fs-scale)); }
 .review__action { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 /* ---------- 学习调控（2026-09-27）：待确认 / 已自动处理 / 已执行的调整 ---------- */
-.ctl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ctl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2); }
 .ctl + .ctl { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ctl__label { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; color: var(--faint); letter-spacing: 0.04em; }
 .ctl__label b { margin-left: 6px; color: var(--blue); }
 /* .ctl__empty 已删（2026-11-05）：空态段落在「无待确认整块隐藏」那一刀移除后，
    这条样式靠模板注释里的类名残留存活；本轮注释重写后规则 7 正确判死，随之删除 */
 .ctl-card {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2);
   padding: 13px 15px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  border-radius: 12px; /* 圆角阶梯：次级面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：次级面板 */
   background: color-mix(in srgb, var(--blue) 4%, var(--surface));
 }
-.ctl-card__head { display: flex; align-items: center; gap: 8px; }
+.ctl-card__head { display: flex; align-items: center; gap: var(--wf-space-2); }
 /* 路径名药丸（390 实测 249px nowrap）是整页横向溢出的 min-content 源头：
    药丸必须可收缩并省略，卡头行才允许比内容窄（配合各层 minmax(0,1fr) 轨道，#122）。 */
 .ctl-card__head .dec__tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2357,9 +2367,9 @@ function loadGuidance() {
 .ctl-card__evidence { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 调整策略禁用该卡确认入口的原因行 */
 .ctl-card__blocked { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--amber-ink, #b45309); line-height: 1.6; }
-.ctl-card__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ctl-card__actions { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .ctl-card__confirm {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   padding: 9px 11px;
   border: 1px dashed var(--line); border-radius: var(--mk-radius-lg);
@@ -2386,7 +2396,7 @@ function loadGuidance() {
 .ctl-btn--primary:not(:disabled):active { transform: scale(0.98); }
 .ctl-btn--primary:disabled { filter: saturate(0.4); cursor: default; }
 .ctl-btn--ghost { border-color: transparent; background: transparent; }
-.ctl__rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.ctl__rows { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--wf-space-2); }
 .ctl__rows li { display: flex; align-items: baseline; gap: 10px; }
 .ctl__row-text { flex: 1; min-width: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: color-mix(in srgb, var(--ink) 72%, var(--muted)); line-height: 1.6; }
 .ctl__row-time { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; }
@@ -2403,7 +2413,7 @@ function loadGuidance() {
   cursor: pointer;
 }
 .ctl__more:hover { text-decoration: underline; }
-.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
 /* 状态小方签（2026-11-06 审计 §1）：12px 字 + 16px 行高 + 2px 上下内衬 = 20px 高，
    4px 圆角、半透明底、无描边（6px 内衬只影响左右，不撑高） */
 .dec__tag { font-size: var(--mk-fs-12); font-weight: 800; line-height: 16px; padding: 2px 6px; border-radius: var(--mk-radius-xs); white-space: nowrap; }
@@ -2422,7 +2432,7 @@ function loadGuidance() {
   /* 卡头（2026-11-25 走查）：路径名药丸 + 「近 N 次课反复提示」+ 时间三者同排，
      390 下药丸被截成「每周 Excel 报表合并…」——专有名词不该省略。允许换行后：
      第一行药丸 + 时间（贴右），「近 N 次」自然落到第二行，药丸在 390/320 都能读全。 */
-  .ctl-card__head { flex-wrap: wrap; row-gap: 4px; }
+  .ctl-card__head { flex-wrap: wrap; row-gap: var(--wf-space-1); }
   .ctl-card__head time { order: 2; }
   .ctl-card__merged { order: 3; }
 }
@@ -2511,7 +2521,7 @@ function loadGuidance() {
 }
 /* 掌握分布三色分段条 */
 .mbar {
-  display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+  display: flex; height: 8px; border-radius: var(--mk-radius-pill); overflow: hidden;
   background: color-mix(in srgb, var(--line) 55%, transparent);
 }
 .mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
@@ -2551,7 +2561,7 @@ function loadGuidance() {
 .pref-fold[open] .band__chev { transform: rotate(180deg); }
 .pref-fold .band__chev { transition: transform 0.16s ease; }
 /* 无调整时的紧凑引导行 */
-.guide--compact { display: grid; gap: 4px; }
+.guide--compact { display: grid; gap: var(--wf-space-1); }
 .guide--compact .guide__evidence { margin: 0; }
 .ff-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 5px; }
 .ff-dot--fitness { background: var(--blue); }

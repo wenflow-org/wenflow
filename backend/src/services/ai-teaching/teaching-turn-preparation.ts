@@ -181,14 +181,6 @@ export function resolveCompletionScope<T extends { name: string; status?: string
   );
   return { inScope, outOfScopeNames };
 }
-/** 老师"今天就到这儿 / 这一节就齐了"式收课话术（reply 里出现即视为收课信号） */
-export const CLOSING_REPLY_PATTERNS: RegExp[] = [
-  /今天(就)?(到这儿|到这里|收到这儿|就到这)/,
-  /这节课?(就)?(到这儿|到这里|结束了)/,
-  /这一?节(就)?齐了/,
-  /(我们)?(先|就)(到这|到这里)/,
-];
-
 /**
  * 开场「上一课经历」接地守卫（修复批 8，OPENING_ASSUME_EXPERIENCE 课堂聚类 4/5；批 12 扩
  * 反向断言，批 L 聚类 5/5 触发 §18.3-3 tripwire）：开场文本断言存在上一课/上次经历（病历单

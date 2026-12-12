@@ -2666,13 +2666,18 @@ async function resumeSession() {
 }
 async function stopSession() {
   if (!activeSessionId.value) return
-  // 确认由统一模型执行（vlab-controls stop.confirm），此处只执行动作
+  /* 确认由统一模型执行（vlab-controls stop.confirm）。2026-12-10 启停走查：
+     与座舱同步改走会话级终止（dryRun=false 落地）——stop-learning 只对教学阶段生效，
+     在目标/路径阶段会留下「manualStop 已置、会话仍 running」的半终止态。 */
   sessionBusy.value = true
   try {
-    await adminVirtualLearnersApi.stopVirtualLearning(activeSessionId.value)
-    toast.success('学习已停止')
+    await adminVirtualLearnersApi.terminateVirtualSessions({
+      sessionIds: [activeSessionId.value],
+      dryRun: false
+    })
+    toast.success('会话已终止')
     void loadDetail(subPage.value?.id, true)
-  } catch (e) { toast.error(`停止失败：${errMsg(e)}`) }
+  } catch (e) { toast.error(`终止失败：${errMsg(e)}`) }
   finally { sessionBusy.value = false }
 }
 async function retrySession() {
@@ -3437,7 +3442,7 @@ async function quietReload(id: string) {
 /* 故事编辑弹窗：宽面板 + 问题知识分区（P2-2）；宽度随全站 .mk-modal__panel--wide token */
 .vp-pk {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);
@@ -3450,10 +3455,10 @@ async function quietReload(id: string) {
    紧凑 16/16/32、≥2000px 26/32/56）——此前写死 18/22/28 与 1100px 档 16px，
    逐档偏离 token，左右与顶栏 20px 竖线差 2px（审核 2026-10-06 低 [93]） */
 .vp {
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 /* 首次加载骨架（列表缓存尚未给出 d）：与 LearnerDetail 的 .ld-skel 同构 */
-.vp-skel { display: grid; gap: 14px; }
+.vp-skel { display: grid; gap: var(--wf-space-4); }
 /* 页头身份区走共享 MkDetailHero（与 LearnerDetail 同源）：52px 圆形头像，tone=learner
    紫色与列表 MkCellAvatar tone=virtual 同一语义色（2026-11-12 由页私有 .mk-entity 切换）。 */
 .vp-top__level { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 700; }
@@ -3463,7 +3468,7 @@ async function quietReload(id: string) {
 .vp-life {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 2px 9px;
   border-radius: var(--mk-radius-sm);
   border: 1px solid transparent;
@@ -3498,12 +3503,12 @@ async function quietReload(id: string) {
 
 /* tabs 行右端常驻账号级 ⋯ 操作（页签本体是共享 MkSubTabs 下划线式）。
    与 LearnerDetail 的 .ld-tabbar 同构：页签吃掉剩余宽度，右组不换行挤压页签。 */
-.vp-tabsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.vp-tabsrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--wf-space-3); }
 .vp-tabsrow :deep(.mk-subtabs) { flex: 1 1 auto; min-width: 0; }
 /* 2026-12-06：右端 ⋯ 已撤（跨页动作归头卡），__actions/__ops 两条选择器随之删除 */
 /* 内联空态已改用共享 .mk-empty--line（审核 2026-10-06 低 [97]）：原 .vp-none 私有基类删除 */
 
-.vp-body { display: grid; gap: 14px; }
+.vp-body { display: grid; gap: var(--wf-space-4); }
 
 /* ===== 概览 pane（原型 renderVLearnerDetail index.html:2403-2482）=====
    版式对齐 LearnerDetail：左 2fr 主内容（闭环 + 读数），右 1fr 侧栏（下一步 + 最近运行）。
@@ -3513,22 +3518,22 @@ async function quietReload(id: string) {
 .vp-overview {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--wf-space-4);
   align-items: start;
 }
 .vp-overview__main,
-.vp-overview__side { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.vp-overview__side { display: grid; gap: var(--wf-space-4); align-content: start; min-width: 0; }
 /* 画像页：人物背景通栏，画像字段与能力维度并排（同 LearnerDetail 的多列参数卡） */
-.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.vp-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); align-items: stretch; }
 /* 拉伸到同高后，卡内内容区也吃掉剩余高度：否则等高只体现在边框上，
    内容仍贴顶，短卡内部一大片空白、长卡把卡撑高——视觉上还是「长短腿」。 */
 .vp-profile-grid > .mk-card { display: flex; flex-direction: column; }
 .vp-profile-grid > .mk-card > :last-child { flex: 1 1 auto; }
 /* 概览「下一步」：一句话 + 一颗动作，替掉原先只复读画像类型的空卡 */
-.vp-next__body { display: grid; gap: 10px; justify-items: start; }
+.vp-next__body { display: grid; gap: var(--wf-space-2); justify-items: start; }
 .vp-next__hint { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-body); line-height: 1.55; }
 /* 画像页人物背景：先给「主测场景」这个可核对的事实，再读故事与倾向 */
-.vp-profile-scene { display: flex; gap: 10px; align-items: baseline; }
+.vp-profile-scene { display: flex; gap: var(--wf-space-2); align-items: baseline; }
 .vp-profile-scene span { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .vp-profile-scene strong { color: var(--mk-ink); font-size: var(--mk-fs-body); font-weight: 600; }
 
@@ -3538,7 +3543,7 @@ async function quietReload(id: string) {
 .loop { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding: 4px 0; min-width: 0; }
 .loop__arrow { display: grid; place-items: center; flex: none; color: var(--mk-faint); font-size: var(--mk-fs-emphasis); }
 .loop__step {
-  flex: 1 1 0; min-width: 0; display: grid; gap: 4px;
+  flex: 1 1 0; min-width: 0; display: grid; gap: var(--wf-space-1);
   padding: 10px 11px; border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl); background: var(--mk-surface);
 }
@@ -3553,8 +3558,8 @@ async function quietReload(id: string) {
 .loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
 
 /* 概览「最近运行」：故事 + 终态徽章一行，读数第二行（文案与运行页签同源） */
-.vp-lastrun { display: grid; gap: 6px; min-width: 0; }
-.vp-lastrun__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vp-lastrun { display: grid; gap: var(--wf-space-2); min-width: 0; }
+.vp-lastrun__row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .vp-lastrun__story {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-weight: 600; color: var(--mk-ink);
@@ -3582,13 +3587,13 @@ async function quietReload(id: string) {
 /* 学习状态读数：4 列紧凑指标格（2026-12-01 走查）。
    原先每条一行超宽轨，4 条横条在宽屏拉成 4 条长线；收成与「学习总结」同档的 4 格，
    数值、参考带与细轨同格读完。 */
-.lsm { display: grid; gap: 10px; }
+.lsm { display: grid; gap: var(--wf-space-2); }
 .lsm--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .lsm__cell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: var(--wf-space-1) var(--wf-space-2);
   padding: 9px 10px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-lg);
@@ -3600,10 +3605,10 @@ async function quietReload(id: string) {
 .lsm__cell .mk-badge { grid-row: 1; justify-self: end; font-size: var(--mk-fs-micro); }
 .lsm__track {
   grid-column: 1 / -1;
-  display: block; height: 4px; border-radius: 999px;
+  display: block; height: 4px; border-radius: var(--mk-radius-pill);
   background: var(--mk-minibar-bg); overflow: hidden;
 }
-.lsm__track i { display: block; height: 100%; border-radius: 999px; background: var(--mk-blue); }
+.lsm__track i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: var(--mk-blue); }
 .lsm__track i[data-tone='ok'] { background: var(--mk-green); }
 .lsm__track i[data-tone='warn'] { background: var(--mk-amber); }
 .lsm__track i[data-tone='bad'] { background: var(--mk-red); }
@@ -3620,7 +3625,7 @@ async function quietReload(id: string) {
 .vp-tbl td, .vp-tbl th { vertical-align: middle; }
 .vp-td--strong { font-weight: 700; color: var(--mk-ink); }
 .vp-td--sub { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.vp-meterrow { display: inline-flex; align-items: center; gap: 8px; min-width: 132px; }
+.vp-meterrow { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 132px; }
 .vp-meterrow .mk-minibar { width: 96px; flex: none; }
 .vp-meterrow__val { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 
@@ -3636,7 +3641,7 @@ async function quietReload(id: string) {
 .vp-hero__body {
   padding: 18px 20px 20px;
   display: grid;
-  gap: 14px;
+  gap: var(--wf-space-4);
 }
 .vp-hero__story {
   margin: 0;
@@ -3652,7 +3657,7 @@ async function quietReload(id: string) {
   line-height: 1.6;
 }
 .vp-hero__notes-k { margin-right: 6px; color: var(--mk-muted); }
-.vp-traits { display: flex; gap: 8px; flex-wrap: wrap; }
+.vp-traits { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 特征标签（原型 .chip 词汇：胶囊描边 + surface 底 + muted 字） */
 .vp-trait {
   padding: 4px 11px;
@@ -3665,7 +3670,7 @@ async function quietReload(id: string) {
 }
 .vp-goal {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 12px 14px;
   border-radius: var(--mk-radius-xl);
   background: var(--mk-blue-bg);
@@ -3681,7 +3686,7 @@ async function quietReload(id: string) {
   --kv-label: 96px;
   display: grid;
   grid-template-columns: var(--kv-label) minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 8px var(--wf-space-3);
   align-items: baseline;
   padding: 14px 16px;
 }
@@ -3703,7 +3708,7 @@ async function quietReload(id: string) {
 .vp-budget {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 18px;
+  gap: var(--wf-space-4) 18px;
   padding: 16px 18px;
 }
 /* 四个控件统一完整矩形框（2026-12-06：输入框与 block 下拉都走 --mk-field-h + 1px 描边，
@@ -3728,7 +3733,7 @@ async function quietReload(id: string) {
 .vp-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 8px 14px;
   background: var(--mk-surface);
@@ -3741,15 +3746,15 @@ async function quietReload(id: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 0 16px 10px;
 }
 /* 筛选 0 行：一行内联提示 + 复位链接 */
-.vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.vp-filter-empty { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2); }
 /* ===== 故事池：列表（选中 → 运行目标；展开 → 详情区） ===== */
 .vp-stories { display: grid; gap: 0; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
-.vp-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vp-filters { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
 .vp-filter-count { font-weight: 800; margin-left: 2px; opacity: 0.75; }
 
 .vp-story {
@@ -3765,7 +3770,7 @@ async function quietReload(id: string) {
 .vp-story__row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   padding: 12px 14px;
   min-width: 0;
   transition: background 0.12s ease;}
@@ -3814,14 +3819,14 @@ async function quietReload(id: string) {
 /* 主区：标题行 + 简述 + 统计行 */
 .vp-story__main {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
   flex: 1 1 auto;
 }
 .vp-story__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .vp-story__title {
@@ -3867,7 +3872,7 @@ async function quietReload(id: string) {
 .vp-story__stats {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -3893,7 +3898,7 @@ async function quietReload(id: string) {
 .vp-story__ops {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-shrink: 0;
 }
 .vp-story__ops .mk-link { font-size: var(--mk-fs-micro); }
@@ -3901,7 +3906,7 @@ async function quietReload(id: string) {
 /* V3 质量徽章样式已随裁判独立面移除（2026-09-27） */
 
 /* 运行 tab：会话流水（按时间倒序 + 日期分组；轴与故事池互补） */
-.vp-run-flow { display: grid; gap: 14px; padding: 12px; }
+.vp-run-flow { display: grid; gap: var(--wf-space-4); padding: 12px; }
 .vp-run-day { display: grid; gap: 0; }
 .vp-run-day__label {
   font-size: var(--mk-fs-micro);
@@ -3910,14 +3915,26 @@ async function quietReload(id: string) {
   color: var(--mk-faint);
   padding: 2px 2px 6px;
 }
+/* 行内五列（时间 / 故事 / 状态 / 阶段 / 操作）只让「故事」吃余量。
+   2026-12-10 对齐修复：原状态列与阶段列都写 auto、两条弹性列按行分摊，
+   而行尾按钮数各不同（有/无「评审报告」），于是每行重新分配余量——
+   状态徽章与阶段条逐行左右漂移。现在右侧三列宽度与单行内容脱钩：
+   状态/操作按 micro 字级给下限，阶段条内容恒定，三个锚点每行同 x。 */
 .vp-run-row {
   display: grid;
-  grid-template-columns: 52px minmax(96px, 0.9fr) auto minmax(0, 1fr) auto;
+  grid-template-columns:
+    52px minmax(0, 1fr)
+    minmax(calc(5 * var(--mk-fs-micro) + 24px), max-content)
+    max-content
+    minmax(calc(8 * var(--mk-fs-micro) + 84px), max-content);
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 8px 10px;
   transition: background 0.12s ease;
 }
+/* 状态徽章是行网格的直接子项：列从 auto 改为定宽后，默认 stretch 会把色底拉满整格，
+   这里显式贴左，徽章仍按内容收边。 */
+.vp-run-row > .rs-badge { justify-self: start; }
 .vp-run-row + .vp-run-row { border-top: 1px solid var(--mk-line); }
 .vp-run-row:hover { background: var(--mk-hover-surface); }
 .vp-run-row__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
@@ -3939,7 +3956,9 @@ async function quietReload(id: string) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vp-run-row__ops { display: flex; align-items: center; gap: 12px; }
+/* 操作组跟设计系统的操作列同口径右对齐（`.mk-actions`）：⋯ 恒在列尾，
+   「评审报告」缺失时只让首按钮右移，不在两个按钮之间留空槽。 */
+.vp-run-row__ops { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); }
 .vp-run-row__ops .mk-link { font-size: var(--mk-fs-micro); }
 /* 行尾 ⋯：删除不再裸露 */
 .vp-run-more { position: relative; }
@@ -3982,15 +4001,15 @@ async function quietReload(id: string) {
   color: var(--mk-muted);
   line-height: 1.6;
 }
-.vp-gen__group { display: grid; gap: 8px; }
+.vp-gen__group { display: grid; gap: var(--wf-space-2); }
 .vp-gen__cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .vp-gen__card {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   text-align: left;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
@@ -4020,7 +4039,7 @@ async function quietReload(id: string) {
 /* ===== 场景诊断弹窗（原故事行内折叠区迁出） ===== */
 .vp-diag {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   line-height: 1.6;
@@ -4064,7 +4083,7 @@ async function quietReload(id: string) {
   .vp-profile { --kv-label: 112px; padding: 16px 18px; }
   .vp-budget { gap: 16px 21px; padding: 19px 21px; }
   .mk-card__foot { padding: 12px 21px; }
-  .vp-stories { gap: 8px; padding: 14px; }
+  .vp-stories { gap: var(--wf-space-2); padding: 14px; }
   .vp-story__row { padding: 10px 16px; }
   .vp-run-row { padding: 11px 14px; }
   .vp-run-flow { padding: 14px; }
@@ -4085,7 +4104,7 @@ async function quietReload(id: string) {
   .vp-profile { --kv-label: 128px; padding: 18px 21px; }
   .vp-budget { gap: 19px 24px; padding: 22px 24px; }
   .mk-card__foot { padding: 14px 24px; }
-  .vp-stories { gap: 10px; padding: 16px; }
+  .vp-stories { gap: var(--wf-space-3); padding: 16px; }
   .vp-story__row { padding: 12px 20px; }
   .vp-run-row { padding: 13px 16px; }
 }
@@ -4106,7 +4125,7 @@ async function quietReload(id: string) {
   .vp-profile__row strong { font-size: var(--mk-fs-emphasis); }
   .vp-budget { gap: 22px 28px; padding: 26px 28px; }
   .mk-card__foot { padding: 16px 28px; }
-  .vp-stories { gap: 12px; padding: 19px; }
+  .vp-stories { gap: var(--wf-space-3); padding: 19px; }
   .vp-story__row { padding: 15px 24px; }
   .vp-run-row { padding: 15px 19px; }
 }
@@ -4118,7 +4137,7 @@ async function quietReload(id: string) {
 .vp-memory__group-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin-bottom: 10px;
 }
 .vp-memory__group-title {
@@ -4130,13 +4149,13 @@ async function quietReload(id: string) {
 .vp-memory__curve-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--wf-space-2) var(--wf-space-4);
   margin-bottom: 10px;
 }
 .vp-memory__curve-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   font-size: var(--mk-fs-micro);
   min-width: 0;
 }
@@ -4171,7 +4190,7 @@ async function quietReload(id: string) {
 .vp-memory__completed {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 @media (max-width: 1100px) {
   .vp-memory__completed { grid-template-columns: 1fr; }
@@ -4179,7 +4198,7 @@ async function quietReload(id: string) {
 .vp-memory__completed-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-xl);

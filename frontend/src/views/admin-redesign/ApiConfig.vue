@@ -159,6 +159,15 @@
                 title="只清本条通道的地址、密钥与模型清单"
                 @click="resetConfig"
               >{{ resetting ? '重置中…' : '重置此通道' }}</button>
+              <!-- 2026-12-10 走查：填完地址/密钥后要关弹窗、到页头点「测试连通」才知道能不能用。
+                   这里直接用弹窗里的当前值探活；不保存、不写库，失败时可继续改。 -->
+              <button
+                type="button"
+                class="mk-btn ac-conn__test"
+                :disabled="testing || !form.apiUrl.trim() || keyHintNeeded"
+                :title="keyHintNeeded ? '更换服务地址后要先填新的 API Key 才能测试' : '只探活一次：使用当前填写的地址与密钥，不保存、不写库'"
+                @click="testConn"
+              >{{ testing ? '测试中…' : '测试当前配置' }}</button>
               <button type="button" class="mk-btn" @click="closeConnDialog">取消</button>
               <button
                 type="button"
@@ -248,7 +257,13 @@
 
               <div class="ac-slot-card__current">
                 <span class="ac-slot-card__current-label">当前模型</span>
-                <span v-if="llmModels.length" class="ac-slot-card__select">
+                <!-- 2026-12-10 模型配置走查：切默认会连带改掉所有「未单独配置」的 Skill，
+                     下拉本身只说「当前模型」，切之前至少把影响面放在悬停里。 -->
+                <span
+                  v-if="llmModels.length"
+                  class="ac-slot-card__select"
+                  title="切换后立即生效：未单独指定模型的 Skill 全部跟随此模型（已单独配置的不受影响）"
+                >
                   <MkSelect
                     :model-value="defaultModel"
                     :options="llmModelOptions"
@@ -1352,7 +1367,7 @@ async function resetConfig() {
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-content: start;
 }
 /* 子组件根节点（.mk-page--fill + 父级 scope 属性）：占满剩余高度 */
@@ -1378,7 +1393,7 @@ async function resetConfig() {
 .ac-conn-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--wf-space-3);
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -1390,14 +1405,14 @@ async function resetConfig() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   padding: 10px 16px;
 }
 .ac-topbar__main {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   min-width: 0;
   flex: 1 1 auto;
@@ -1405,7 +1420,7 @@ async function resetConfig() {
 .ac-topbar__channel {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -1449,7 +1464,7 @@ async function resetConfig() {
 .ac-topbar__pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -1465,14 +1480,14 @@ async function resetConfig() {
 .ac-topbar__acts {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex: none;
 }
 
 /* 第二层：默认对话模型槽位卡（与 InfraModelsPanel 4 列槽位卡同形） */
 .ac-slot-card { display: flex; flex-direction: column; flex: none; height: 100%; }
 .ac-slot-card__head { align-items: center; }
-.ac-slot-card__id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ac-slot-card__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .ac-slot-type {
   padding: 1px 7px;
   border-radius: var(--mk-radius-sm);
@@ -1485,12 +1500,12 @@ async function resetConfig() {
 .ac-slot-card__face {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 14px 12px;
   border-top: 1px solid var(--mk-line);
   flex: 1 1 auto;
 }
-.ac-slot-card__connline { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.ac-slot-card__connline { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; flex-wrap: wrap; }
 .ac-slot-card__host {
   flex: 1 1 100px;
   min-width: 0;
@@ -1512,7 +1527,7 @@ async function resetConfig() {
 .ac-slot-card__current {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0 -14px;
   padding: 7px 14px;
   border-top: 1px solid var(--mk-line);
@@ -1530,15 +1545,15 @@ async function resetConfig() {
 }
 .ac-slot-card__empty { color: var(--mk-muted); font-size: var(--mk-fs-body); }
 .ac-slot-card__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin-top: auto; }
+.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-start; gap: var(--wf-space-3); margin-top: auto; }
 
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
    三个数字策略仍一行三列（短值，并排可读）。 */
-.ac-conn-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ac-conn-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); }
 .ac-conn-policy {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 /* 三列等宽时两个错位同源于 .mk-field（display:grid 未写 align-content，默认 stretch
    会把自动行拉高填满容器）：
@@ -1554,8 +1569,8 @@ async function resetConfig() {
    重置与取消/保存紧挨着）；右侧留给取消 + 保存。 */
 .ac-conn__danger { margin-right: auto; white-space: nowrap; }
 .ac-conn-dlg { width: min(580px, 96vw); }
-.ac-conn-dlg__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.ac-conn-dlg__body { display: grid; gap: 14px; }
+.ac-conn-dlg__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
+.ac-conn-dlg__body { display: grid; gap: var(--wf-space-3); }
 
 /* 右侧抽屉（2026-12-03）：连接与 YAML 共用 AdminDetailDrawer 的头部/底栏，
    页面只补内容节奏。 */
@@ -1564,7 +1579,7 @@ async function resetConfig() {
   font-weight: 600;
   color: var(--mk-muted);
 }
-.ac-drawer-sec { display: grid; gap: 10px; }
+.ac-drawer-sec { display: grid; gap: var(--wf-space-2); }
 .ac-drawer-sec__title {
   margin: 0;
   font-size: var(--mk-fs-micro);
@@ -1605,8 +1620,8 @@ async function resetConfig() {
 }
 .ac-yaml-preview--loading { color: var(--mk-muted); }
 
-.ac-key-wrap { display: grid; gap: 4px; min-width: 0; }
-.ac-key-input-row { display: flex; align-items: center; gap: 6px; }
+.ac-key-wrap { display: grid; gap: var(--wf-space-1); min-width: 0; }
+.ac-key-input-row { display: flex; align-items: center; gap: var(--wf-space-1); }
 .ac-key-input-row .mk-field__input { flex: 1; min-width: 0; }
 .ac-key-toggle {
   flex-shrink: 0;
@@ -1640,7 +1655,7 @@ async function resetConfig() {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0;
 }
 

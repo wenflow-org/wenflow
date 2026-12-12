@@ -339,7 +339,7 @@ onUnmounted(() => {
   margin: 0 auto;
   padding: 0 28px;
   min-height: 60px;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
 }
 /* 与各页主列同一档内衬：1024–1100 页面收到 14px；901–1023 共享 720 列；≤900 满宽 */
 @media (max-width: 1100px) {
@@ -351,7 +351,7 @@ onUnmounted(() => {
 @media (max-width: 900px) {
   .v2nav-inner { max-width: none; }
 }
-.v2nav-bar__left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v2nav-bar__left { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 /* 返回钮：44px 圆形触控（HIG 下限），仅非 tab 屏渲染 */
 .v2nav-back {
   display: grid; place-items: center;
@@ -398,7 +398,7 @@ onUnmounted(() => {
   .v2nav-topnav__link {
     display: flex; align-items: center; gap: 7px;
     min-height: 40px; padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--mk-radius-pill);
     color: var(--muted);
     font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; text-decoration: none;
     white-space: nowrap;
@@ -501,7 +501,7 @@ onUnmounted(() => {
 .v2nav__menu-role {
   flex: none;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   /* 12px 而不是 11px：仓库字号硬下沿 = 12（design:check 规则 16 / mobile:spec fonts），
      11px 会直接破门禁；紧凑感由 1px/6px 内衬与 4px 小圆角承担，不靠压字号 */
@@ -512,7 +512,7 @@ onUnmounted(() => {
 .v2nav__menu button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   text-align: left;
   padding: 10px 12px;
@@ -552,11 +552,11 @@ onUnmounted(() => {
   color: var(--red-ink) !important;
   border-top: 1px solid var(--line) !important;
   margin-top: 2px;
-  border-radius: 0 0 8px 8px !important;
+  border-radius: 0 0 var(--mk-radius-md) var(--mk-radius-md) !important;
 }
 /* 窄屏顶栏：头像 44px 触控（已由基线保证），图标微缩 */
 @media (max-width: 1023.98px) {
-  .v2nav-bar__right { gap: 4px; }
+  .v2nav-bar__right { gap: var(--wf-space-1); }
   .v2nav-bar__right :deep(.nc__bell) { width: 44px; height: 44px; }
   .v2nav-bar__right :deep(.nc__bell svg) { width: 19px; height: 19px; }
   /* 内圆与桌面同一档 32（2026-11-06 走查 图3）：28 只差 4px 却让同一头像在两档两种大小 */

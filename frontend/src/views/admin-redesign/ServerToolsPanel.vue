@@ -263,19 +263,19 @@ defineExpose({ refresh, reload: loadDead })
    整体右下各错 16px，与页头也对不齐。 */
 .stp-body {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
   align-content: start;
 }
 /* 工具卡的用途说明（2026-10-28 用户「写法理解成本比较高」）：
    用运营能看懂的话讲清「这些记录从哪来、点按钮会发生什么」。 */
 /* 卡头左组：标题 + 状态徽标同一行 */
-.stp-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.stp-head { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; flex-wrap: wrap; }
 
 /* 有积压时的副作用提醒：重发会产生真实业务动作，提醒必须成条出现 */
 .stp-warn {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--wf-space-2);
   margin: 0 16px 12px;
   padding: 8px 12px;
   border-radius: var(--mk-radius-md);
@@ -290,7 +290,7 @@ defineExpose({ refresh, reload: loadDead })
 .stp-ok {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin: 0 16px 16px;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--mk-green) 22%, var(--mk-line));

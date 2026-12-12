@@ -40,7 +40,29 @@
              统计 Pill（「N 条对话」）里出现，一页两处一义两措。消息数的归属地在回看卡。 -->
         <!-- 主题总结并入概览卡（2026-11-06 走查）：它原本是紧挨着概览卡的另一张满宽卡，只有两行字，
              却要再套一层边框 + 卡间距。现在作为概览卡的正文直接跟在读数下面，少一层套娃。 -->
-        <p class="summary-topic">{{ summary.topicSummary }}</p>
+        <div class="summary-topic summary-richtext" v-html="renderMd(summary.topicSummary)"></div>
+      </div>
+
+      <!-- 本节终版知识图谱（2026-12-11）：把课堂长出来的终版白板置顶到总结卡首屏，1 秒唤起整课空间记忆 -->
+      <div v-if="finalBoard" id="sec-board" class="completion-section completion-board">
+        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>本节知识图谱</h4>
+        <div class="completion-board__canvas">
+          <TeachingFigure :figure="finalBoard" />
+        </div>
+      </div>
+
+      <!-- 关键收获 / 下一步建议提前到首屏（2026-12-11）：先看「带走什么 & 下次练什么」，量化仪表盘退后折叠 -->
+      <div class="completion-duo">
+        <div v-if="keyTakeaways.length" id="sec-takeaways" class="completion-section">
+          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>关键收获</h4>
+          <ol class="ordered-list"><li v-for="(item, idx) in keyTakeaways" :key="`${idx}-${item}`"><span class="inline-md" v-html="renderMd(item)"></span></li></ol>
+        </div>
+
+        <div id="sec-next" class="completion-section">
+          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Compass /></span>下一步建议</h4>
+          <ol v-if="actionPlan.length" class="ordered-list"><li v-for="(item, idx) in actionPlan" :key="`${idx}-${item}`"><MarkdownRenderer :content="item" /></li></ol>
+          <div v-else class="section-content"><MarkdownRenderer :content="summary.practiceAdvice" /></div>
+        </div>
       </div>
 
       <div id="sec-knowledge" class="completion-section">
@@ -51,69 +73,74 @@
               <span class="knowledge-name">{{ item.name }}</span>
               <span class="status-tag" :class="tagClass(getKnowledgeTagType(item.status))">{{ getKnowledgeStatusLabel(item.status) }}</span>
             </div>
-            <p class="knowledge-evidence">{{ item.evidence }}</p>
+            <div class="knowledge-evidence summary-richtext" v-html="renderMd(item.evidence)"></div>
           </li>
         </ul>
-        <p v-else class="section-content">{{ summary.knowledgeSummary }}</p>
-      </div>
-
-      <div v-if="evaluation" id="sec-perf" class="completion-section">
-        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><DataAnalysis /></span>本节表现</h4>
-        <p class="section-hint">{{ sessionInterpretation }}</p>
-        <div class="metrics-grid metrics-grid--three">
-          <div v-for="item in sessionMetricCards" :key="item.key" class="metric-card" :class="`metric-card--${item.tone}`">
-            <!-- 每个数字底下那行固定名词解释（「即时学习产出，越高说明本节吸收越充分。」）2026-11-06 撤除：
-                 它不随数据变化、7 张卡各印一行，把 3+4 个读数撑成 1.5 屏。解释改挂标题右上 ⓘ，
-                 点开才看（与学习状态页「指标说明」同一套 details 交互）。 -->
-            <details class="metric-help">
-              <summary class="metric-help__btn" :aria-label="`${item.label}说明`" title="指标说明">ⓘ</summary>
-              <p class="metric-help__body">{{ item.desc }}</p>
-            </details>
-            <span class="metric-label">{{ item.label }}</span>
-            <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (sessionCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="evaluation" id="sec-longterm" class="completion-section">
-        <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><TrendCharts /></span>长期学习状态</h4>
-        <p class="section-hint">{{ longTermInterpretation }}</p>
-        <div class="metrics-grid">
-          <div v-for="item in longTermMetricCards" :key="item.key" class="metric-card" :class="`metric-card--${item.tone}`">
-            <details class="metric-help">
-              <summary class="metric-help__btn" :aria-label="`${item.label}说明`" title="指标说明">ⓘ</summary>
-              <p class="metric-help__body">{{ item.desc }}</p>
-            </details>
-            <span class="metric-label">{{ item.label }}</span>
-            <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (longTermCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 关键收获 / 下一步建议（2026-11-06 走查）：两张卡各只有 3 条三十几字的列表，
-           单列满宽时每条只占左半边、右侧 45% 全空。PC ≥1024 并成左右双栏等高卡：
-           左边「这节课收获了什么」、右边「下一步怎么练」，语义对照，纵向省掉约 180px。 -->
-      <div class="completion-duo">
-        <div v-if="keyTakeaways.length" id="sec-takeaways" class="completion-section">
-          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Collection /></span>关键收获</h4>
-          <ol class="ordered-list"><li v-for="(item, idx) in keyTakeaways" :key="`${idx}-${item}`">{{ item }}</li></ol>
-        </div>
-
-        <div id="sec-next" class="completion-section">
-          <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><Compass /></span>下一步建议</h4>
-          <ol v-if="actionPlan.length" class="ordered-list"><li v-for="(item, idx) in actionPlan" :key="`${idx}-${item}`"><MarkdownRenderer :content="item" /></li></ol>
-          <div v-else class="section-content"><MarkdownRenderer :content="summary.practiceAdvice" /></div>
-        </div>
+        <div v-else class="section-content summary-richtext" v-html="renderMd(summary.knowledgeSummary)"></div>
       </div>
 
       <div id="sec-evaluation" class="completion-section">
         <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><TrendCharts /></span>学习评价</h4>
-        <div v-if="hasHighlights" class="evaluation-block">
-          <p v-if="formattedStrengths" class="evaluation-line"><strong>亮点：</strong>{{ formattedStrengths }}</p>
-          <p v-if="formattedImprovements" class="evaluation-line"><strong>改进：</strong>{{ formattedImprovements }}</p>
+        <div v-if="hasHighlights" class="evaluation-split">
+          <div v-if="strengthsList.length" class="eval-pane eval-pane--good">
+            <p class="eval-pane__head">亮点</p>
+            <ul class="eval-pane__list">
+              <li v-for="(s, si) in strengthsList" :key="`s-${si}`" class="summary-richtext" v-html="renderMd(s)"></li>
+            </ul>
+          </div>
+          <div v-if="improvementsList.length" class="eval-pane eval-pane--warn">
+            <p class="eval-pane__head">改进</p>
+            <ul class="eval-pane__list">
+              <li v-for="(im, ii) in improvementsList" :key="`i-${ii}`" class="summary-richtext" v-html="renderMd(im)"></li>
+            </ul>
+          </div>
         </div>
-        <p v-else class="section-content">{{ summary.learningEvaluation }}</p>
+        <div v-else class="section-content summary-richtext" v-html="renderMd(summary.learningEvaluation)"></div>
       </div>
+
+      <!-- 学习数据指标退后并支持按需展开（2026-12-11）：保留全部 3+4 指标卡与 ⓘ 说明，首屏不再被 7 个抽象数字截断阅读流 -->
+      <details v-if="evaluation" class="metrics-fold">
+        <summary class="metrics-fold__summary">
+          <span class="metrics-fold__title"><span class="completion-icon" aria-hidden="true"><DataAnalysis /></span>学习数据指标</span>
+          <span class="metrics-fold__pills">
+            <span v-for="pill in metricHeadlinePills" :key="pill.label" class="metrics-fold__pill">
+              {{ pill.label }} <b>{{ pill.value }}</b><em>{{ pill.level }}</em>
+            </span>
+          </span>
+          <span class="metrics-fold__hint">展开详情</span>
+        </summary>
+        <div class="metrics-fold__body">
+          <div id="sec-perf" class="completion-section completion-section--nested">
+            <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><DataAnalysis /></span>本节表现</h4>
+            <p class="section-hint">{{ sessionInterpretation }}</p>
+            <div class="metrics-grid metrics-grid--three">
+              <div v-for="item in sessionMetricCards" :key="item.key" class="metric-card" :class="`metric-card--${item.tone}`">
+                <details class="metric-help">
+                  <summary class="metric-help__btn" :aria-label="`${item.label}说明`" title="指标说明">ⓘ</summary>
+                  <p class="metric-help__body">{{ item.desc }}</p>
+                </details>
+                <span class="metric-label">{{ item.label }}</span>
+                <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (sessionCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div id="sec-longterm" class="completion-section completion-section--nested">
+            <h4 class="section-title"><span class="completion-icon" aria-hidden="true"><TrendCharts /></span>长期学习状态</h4>
+            <p class="section-hint">{{ longTermInterpretation }}</p>
+            <div class="metrics-grid">
+              <div v-for="item in longTermMetricCards" :key="item.key" class="metric-card" :class="`metric-card--${item.tone}`">
+                <details class="metric-help">
+                  <summary class="metric-help__btn" :aria-label="`${item.label}说明`" title="指标说明">ⓘ</summary>
+                  <p class="metric-help__body">{{ item.desc }}</p>
+                </details>
+                <span class="metric-label">{{ item.label }}</span>
+                <span class="metric-value"><span class="metric-number">{{ item.missing ? item.value : (longTermCounters.display[item.key] ?? item.value) }}</span><span class="metric-badge">{{ item.level }}</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- 卡尾动作区（提示 + 继续练习/完成任务）2026-11-06 整块撤除：
@@ -147,7 +174,9 @@ const TrendCharts = icon('TrendCharts');
 const Collection = icon('Collection');
 const Compass = icon('Compass');
 import MarkdownRenderer from './MarkdownRenderer.vue';
-import type { ReplanAdvisory, WrapupArtifact } from '@/api/aiTeaching';
+import TeachingFigure from './TeachingFigure.vue';
+import { plainMessageHtml } from '@/utils/messageMarkdown';
+import type { ReplanAdvisory, TeachingFigurePayload, WrapupArtifact } from '@/api/aiTeaching';
 import { learnerMetric, longTermMetricLevelOf, longTermStateBandOf } from '@/utils/learnerMetrics';
 
 const props = defineProps<{
@@ -164,7 +193,11 @@ const props = defineProps<{
   blocked?: boolean;
   /** 与 masteredCount/totalCount 同源的课次知识点（含进行中进度）；只用于把「0/2 已学会」补成完整读数 */
   knowledgePoints?: Array<{ status?: string; progress?: number }>;
+  /** 本节终版知识白板（有图时置顶在概览卡下方，帮助 1 秒回忆整课空间结构） */
+  finalBoard?: TeachingFigurePayload | null;
 }>();
+
+const renderMd = (text?: string | null) => plainMessageHtml(text || '');
 
 /* 「继续练习 / 返回 / 完成任务」的 action 事件随卡尾动作区一起撤除：
    推进与离开现在都在页面的固定操作栏（PC）与吸底条（≤640）里，共用同一套 handler。
@@ -385,9 +418,19 @@ const longTermInterpretation = computed(() => summary.value?.metricInterpretatio
    「知识点掌握」逐条重复——同一批知识点、同一组标签，只是换了措辞和顺序，读者要在两屏之间
    对照才发现「说的是同一件事」。知识点掌握卡已上提到主题总结正下方，成为唯一的掌握度视图。 */
 
-const formatSentenceList = (items: string[] = []) => items.map((i) => i.replace(/[；;。]+$/g, '').trim()).filter(Boolean).join('；');
-const formattedStrengths = computed(() => (evaluationHighlights.value ? formatSentenceList(evaluationHighlights.value.strengths) : ''));
-const formattedImprovements = computed(() => (evaluationHighlights.value ? formatSentenceList(evaluationHighlights.value.improvements) : ''));
+const normalizeHighlightItems = (items: string[] = []) => items.map((i) => i.replace(/[；;。]+$/g, '').trim()).filter(Boolean);
+const strengthsList = computed(() => (evaluationHighlights.value ? normalizeHighlightItems(evaluationHighlights.value.strengths) : []));
+const improvementsList = computed(() => (evaluationHighlights.value ? normalizeHighlightItems(evaluationHighlights.value.improvements) : []));
+const metricHeadlinePills = computed(() => {
+  const pills: Array<{ label: string; value: string; level: string }> = [];
+  const kCard = sessionMetricCards.value.find((c) => c.key === 'k');
+  if (kCard && !kCard.missing) pills.push({ label: '掌握增量', value: kCard.value, level: kCard.level });
+  const sCard = sessionMetricCards.value.find((c) => c.key === 's');
+  if (sCard && !sCard.missing) pills.push({ label: '本节压力', value: sCard.value, level: sCard.level });
+  const lsbCard = longTermMetricCards.value.find((c) => c.key === 'lsb');
+  if (lsbCard && !lsbCard.missing) pills.push({ label: '整体状态', value: lsbCard.value, level: lsbCard.level });
+  return pills;
+});
 
 const getKnowledgeTagType = (s: string) => (s === 'mastered' ? 'success' : s === 'learning' ? 'warning' : s === 'review' ? 'danger' : 'info');
 /* 课已结算且知识点全掌握时，AI 仍可能把某个点标成 learning（「会了但还不稳」）。
@@ -417,10 +460,10 @@ const tagClass = (type: string) => ({
    描边的 30% 绿边是状态识别的主要载体，保留不动。 */
 .completion-card { margin-top: 16px; padding: 20px; background: color-mix(in srgb, var(--green) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--green) 30%, var(--line)); border-radius: var(--mk-radius-xl); }
 /* summary-only 降级档提示：琥珀色系 = 「降级但可用」，与卡内 attribution-tag 同一套 amber token 口径 */
-.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: 8px; }
+.summary-only-notice { margin: 0 0 12px; padding: 8px 12px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-deep, var(--mk-amber)); background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--amber, #d97706) 30%, var(--line)); border-radius: var(--mk-radius-md); }
 .completion-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
 .completion-title { margin: 0; font-size: calc(16px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); }
-.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
+.completion-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--wf-space-3); margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
 .summary-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 主题独占整行：任务标题是一整句话，塞进与「31 分钟」同宽的格子里会被压成 3 行，
    同排其余格子又空出大片（2026-11-03 排版优化，评估页报告模式同样按这条走）。 */
@@ -434,13 +477,13 @@ const tagClass = (type: string) => ({
   border-top: 1px solid color-mix(in srgb, var(--green) 18%, var(--line));
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
 }
-.completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 8px; }
+.completion-section { margin-bottom: 16px; padding: 12px; background-color: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: var(--mk-radius-md); }
 /* 关键收获 / 下一步建议 左右双栏（≥1024）：两张卡各只有 3 条短列表，单列满宽时右半边全空。
    两栏等高（stretch），语义上「收获 → 怎么练」正好对照。窄屏自动回落单列。 */
 .completion-duo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .completion-duo > .completion-section { margin-bottom: 16px; }
 @media (min-width: 1024px) {
-  .completion-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .completion-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-4); }
   .completion-duo > .completion-section { margin-bottom: 16px; }
 }
 .advisory-section { border: 1px solid var(--line); }
@@ -467,7 +510,7 @@ const tagClass = (type: string) => ({
 /* 并进上一段时的行内形态：跟随正文的流，不再自带换行与下边距 */
 .section-hint--inline { display: inline; margin: 0 0 0 4px; }
 .section-content { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
-.advisory-options { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.advisory-options { margin-top: 12px; display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 /* 指标网格（2026-11-06 屏效比）：
    本节表现 3 项 = 一行 3 列（任何宽度都不拆行）；长期状态 4 项 = PC 一行 4 列、窄屏 2×2。
    此前窄屏把 7 个指标排成 7 行单列，光数字就吃掉近 2 个手机屏（实测 850px）。 */
@@ -479,12 +522,12 @@ const tagClass = (type: string) => ({
    于是出现「标题居中、下面那颗 flex 读数却在左下角」的错位。 */
 .metric-card {
   position: relative; padding: 10px; text-align: left;
-  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--green) 20%, var(--line));
+  border-radius: var(--mk-radius-md); border: 1px solid color-mix(in srgb, var(--green) 20%, var(--line));
   background: var(--surface);
 }
 /* 标签给 ⓘ 让出右上角；读数与档位同一基线（此前档位在标签行，读数是孤立大数字） */
 .metric-label { display: block; padding-right: 18px; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.35; color: var(--muted); }
-.metric-badge { flex: none; font-size: calc(12px * var(--mk-fs-scale)); padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
+.metric-badge { flex: none; font-size: calc(12px * var(--mk-fs-scale)); padding: 2px 6px; border-radius: var(--mk-radius-xs); background: color-mix(in srgb, var(--green) 10%, var(--surface)); color: var(--green); }
 .metric-value { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; font-size: calc(22px * var(--mk-fs-scale)); font-weight: 700; color: var(--green); }
 /* 指标说明 ⓘ：绝对定位在卡片右上角，不占行高；点开是浮层，不是常驻长句 */
 .metric-help { position: absolute; top: 4px; right: 4px; }
@@ -503,7 +546,7 @@ const tagClass = (type: string) => ({
   width: min(240px, 55vw); margin: 0; padding: 8px 10px;
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 8px; box-shadow: var(--mk-shadow-modal);
+  border-radius: var(--mk-radius-md); box-shadow: var(--mk-shadow-modal);
 }
 /* 首列卡片的 ⓘ 靠近屏幕左边，浮层再右对齐会整块跑到负坐标（真课 390/320 实测）；
    首列改为从图标左缘向右展开，其余列保持右对齐。
@@ -528,8 +571,8 @@ const tagClass = (type: string) => ({
 .metric-card--warn .metric-value { color: var(--amber, #b45309); }
 .metric-card--warn .metric-badge { background: color-mix(in srgb, var(--red, #dc2626) 12%, var(--surface)); color: var(--red, #dc2626); }
 .knowledge-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: 8px; background: var(--surface); }
-.knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.knowledge-item { padding: 10px; border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line)); border-radius: var(--mk-radius-md); background: var(--surface); }
+.knowledge-head { display: flex; justify-content: space-between; align-items: center; gap: var(--wf-space-2); }
 .knowledge-name { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
 .knowledge-evidence { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
 /* 有序列表（关键收获 = 纯文本；下一步建议 = MarkdownRenderer 包装）
@@ -543,8 +586,123 @@ const tagClass = (type: string) => ({
 .ordered-list li :deep(.markdown-renderer p),
 .ordered-list li :deep(.markdown-renderer li) { font-size: inherit; line-height: inherit; color: inherit; }
 .ordered-list li:last-child { margin-bottom: 0; }
-.evaluation-block { display: grid; gap: 8px; }
+.evaluation-block { display: grid; gap: var(--wf-space-2); }
 .evaluation-line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink); }
+
+/* 2026-12-11 课后总结页阅读升级：终版知识图、富文本高亮、亮点/改进双栏微卡、指标折叠区 */
+.completion-board__canvas {
+  margin-top: 6px;
+}
+.summary-richtext :deep(p) { margin: 0 0 8px; }
+.summary-richtext :deep(p:last-child) { margin-bottom: 0; }
+.summary-richtext :deep(strong),
+.summary-richtext :deep(b),
+.inline-md :deep(strong),
+.inline-md :deep(b) {
+  font-weight: 600;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+[data-theme='dark'] .summary-richtext :deep(strong),
+[data-theme='dark'] .summary-richtext :deep(b),
+[data-theme='dark'] .inline-md :deep(strong),
+[data-theme='dark'] .inline-md :deep(b) {
+  color: #f8fafc;
+  background: rgba(96, 165, 250, 0.16);
+}
+.inline-md :deep(p) { display: inline; margin: 0; }
+
+.evaluation-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@media (min-width: 768px) {
+  .evaluation-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.eval-pane {
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+}
+.eval-pane--good { border-left-color: var(--green); }
+.eval-pane--warn { border-left-color: var(--amber, #d97706); }
+.eval-pane__head {
+  margin: 0 0 6px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+}
+.eval-pane--good .eval-pane__head { color: var(--green); }
+.eval-pane--warn .eval-pane__head { color: var(--amber-deep, var(--amber, #d97706)); }
+.eval-pane__list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.65;
+  color: var(--ink);
+}
+.eval-pane__list li { margin: 0 0 5px; }
+.eval-pane__list li:last-child { margin-bottom: 0; }
+
+.metrics-fold {
+  margin-top: 4px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--green) 18%, var(--line));
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+.metrics-fold__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.metrics-fold__summary::-webkit-details-marker { display: none; }
+.metrics-fold__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--green);
+}
+.metrics-fold__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+.metrics-fold__pill {
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  padding: 2px 8px;
+}
+.metrics-fold__pill b { color: var(--ink); margin: 0 3px; }
+.metrics-fold__pill em { font-style: normal; color: var(--green); }
+.metrics-fold__hint {
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--muted);
+  margin-left: auto;
+}
+.metrics-fold[open] .metrics-fold__hint { opacity: 0.6; }
+.metrics-fold__body {
+  padding: 0 12px 12px;
+}
+.completion-section--nested {
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.completion-section--nested:last-child { margin-bottom: 0; }
 
 /* 状态标签：以 .status-tag 原语为基，尺寸对齐旧 el-tag small（色 token 不变）。
    flex/nowrap 是必需的：标签挂在 .knowledge-head（space-between）里，默认可收缩，
@@ -583,7 +741,7 @@ const tagClass = (type: string) => ({
 
   /* 3 列窄卡：内边距与读数各收一档，6 字标签 + ⓘ 才不折成三行 */
   .metric-card { padding: 8px 8px 7px; }
-  .metric-value { font-size: calc(18px * var(--mk-fs-scale)); gap: 4px; }
+  .metric-value { font-size: calc(18px * var(--mk-fs-scale)); gap: var(--wf-space-1); }
   .metric-label { padding-right: 14px; }
 
   /* 卡尾动作区已整块撤除（动作在页面顶部操作栏 / 窄屏吸底条）；

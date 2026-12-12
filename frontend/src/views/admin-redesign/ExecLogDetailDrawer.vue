@@ -372,18 +372,18 @@ async function copy(value: string | null | undefined, key: string, label: string
 }
 .exec-drawer__copy:hover { background: var(--mk-surface-3); color: var(--mk-ink); }
 .exec-drawer__tabs { padding: 0; }
-.exec-drawer__body { display: grid; gap: 12px; align-content: start; }
-.exec-drawer__section { display: grid; gap: 12px; align-content: start; }
+.exec-drawer__body { display: grid; gap: var(--wf-space-3); align-content: start; }
+.exec-drawer__section { display: grid; gap: var(--wf-space-3); align-content: start; }
 .exec-drawer__state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);
 }
 .exec-drawer__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.exec-drawer__error { display: grid; gap: 4px; }
+.exec-drawer__error { display: grid; gap: var(--wf-space-1); }
 .exec-drawer__error > span {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -403,12 +403,12 @@ async function copy(value: string | null | undefined, key: string, label: string
 .exec-drawer__prompt-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: var(--wf-space-1) 14px;
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
 }
 .exec-drawer__drift { color: var(--mk-amber); font-weight: 700; }
-.exec-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exec-drawer__label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .exec-drawer__label {
   font-size: var(--mk-fs-micro);
   font-weight: 700;
@@ -418,7 +418,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 
 .exec-attempt {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-green);
@@ -427,14 +427,14 @@ async function copy(value: string | null | undefined, key: string, label: string
 }
 .exec-attempt--fail { border-left-color: var(--mk-red); }
 .exec-attempt--retry { border-left-color: var(--mk-amber); }
-.exec-attempt__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exec-attempt__head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .exec-attempt__no { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted); }
 .exec-attempt__retry { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); }
 .exec-attempt__cache { font-weight: 700; color: var(--mk-green); }
 .exec-attempt__dur { margin-left: auto; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.exec-attempt__meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.exec-attempt__meta { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .exec-attempt__err { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-red); word-break: break-all; }
-.exec-drawer__gateway { display: grid; gap: 4px; }
+.exec-drawer__gateway { display: grid; gap: var(--wf-space-1); }
 .exec-drawer__gateway > span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-faint); }
 .exec-drawer__gateway p { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 </style>

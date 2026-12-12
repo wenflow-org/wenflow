@@ -19,6 +19,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import prisma from '../../config/database';
+import { logger } from '../../utils/logger';
 
 const DEFAULT_INFLIGHT_TTL_MS = 15 * 60 * 1000;
 const MAX_REQUEST_KEY_LENGTH = 128;
@@ -310,6 +311,47 @@ export async function failOperationReceipt(
       updatedAt: new Date(),
     },
   });
+}
+
+/**
+ * 启动清理：把上一进程遗留的 `processing` 收据置为 `failed`（= 同 key 可重试）。
+ *
+ * 为什么需要它（2026-12-10 实证）：`processing` 的唯一出口是调用方收尾（complete/fail），
+ * 而进程被 kill 时收尾不会发生，这条收据就永久停在 `processing`。此后同 key 请求在
+ * `inflightTtl`（默认 15 分钟）内一律 409 `VIRTUAL_OPERATION_IN_FLIGHT`——用户看到的是
+ * 「会话忙」，且没有任何东西会主动清它，只能干等 TTL 过期。实测重启后虚拟学习者
+ * 卡了约 8 分钟才被 TTL 放行。
+ *
+ * 判据：能走到这里说明本进程拿到了单实例锁（`startup-sequence` 里 acquireLock 在连库之前），
+ * 因此**不存在另一个实例仍持有这些收据**；本进程刚启动，也没有任何在途操作。
+ * 于是全部 `processing` 都是上一进程的尸体。
+ *
+ * 多实例调试（`WENFLOW_ALLOW_MULTI_INSTANCE=1`）时直接跳过：别的实例可能合法持有。
+ *
+ * 有意选 `failed` 而不是假的 `stale`：`classify` 里 `failed` 与「processing 超过 TTL」
+ * 走同一条恢复路径（先按阶段产物对账、再决定是否接管），语义完全一致，且不引入
+ * 数据库里不存在的枚举值。
+ *
+ * @returns 被清理的收据条数
+ */
+export async function failOrphanedProcessingReceipts(): Promise<number> {
+  if (process.env.WENFLOW_ALLOW_MULTI_INSTANCE === '1') return 0;
+  const result = await prisma.virtual_operation_receipts.updateMany({
+    where: { status: 'processing' },
+    data: {
+      status: 'failed',
+      errorJson: JSON.stringify({
+        message: '进程重启：上一进程遗留的在途操作已释放，可重试',
+        reason: 'orphaned-by-restart',
+      }),
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  if (result.count > 0) {
+    logger.info('[operation-receipt] 释放进程重启遗留的在途收据', { cleared: result.count });
+  }
+  return result.count;
 }
 
 /** 测试/诊断：读取回执（只读，不改变语义）。 */

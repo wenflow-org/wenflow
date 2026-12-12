@@ -11,7 +11,7 @@ import { ReplanAdvisoryService } from '../ReplanAdvisoryService';
 
 const service = new ReplanAdvisoryService();
 
-function wrapupWith(input: { movedToReview?: string[] }) {
+function wrapupWith(input: { movedToReview?: string[]; topConfusionPoints?: string[] }) {
   return {
     evaluation: {
       sessionKtl: 4,
@@ -24,7 +24,7 @@ function wrapupWith(input: { movedToReview?: string[] }) {
       movedToReview: input.movedToReview || [],
       stillLearning: [],
     },
-    evidence: { topConfusionPoints: [] },
+    evidence: { topConfusionPoints: input.topConfusionPoints || [] },
   } as never;
 }
 
@@ -59,6 +59,23 @@ describe('重排建议点名按本条路径收窄', () => {
     expect(advisory.shouldSuggest).toBe(true);
     expect(advisory.ui.body).not.toContain('区分分数与能力推断');
     expect(advisory.ui.body).not.toContain('识别字段的变量角色');
+  });
+
+  it('本课自己的困惑点照常点名——路径收窄只作用于跨路径投影，不吞掉本课证据', () => {
+    // 2026-12-11 走查：全局 struggling 名与路径 KC 标签是两套词汇，收窄后常被全滤掉；
+    // wrapup.evidence.topConfusionPoints 是本节对话证据，必须仍出现在正文里。
+    const advisory = service.build({
+      wrapup: wrapupWith({
+        topConfusionPoints: ['少一条为什么不再极大', '少一条等于线性相关'],
+      }),
+      learnerReplanProjection: projectionWith(['区分主元列原列与化简列']),
+      nextMilestone,
+      pathConceptNames: ['主元列位置与原矩阵列组的对应识别'],
+    });
+    expect(advisory.shouldSuggest).toBe(true);
+    expect(advisory.ui.body).toContain('少一条为什么不再极大');
+    expect(advisory.ui.body).toContain('少一条等于线性相关');
+    expect(advisory.ui.body).not.toContain('区分主元列原列与化简列');
   });
 
   it('属于本条路径的卡点照常点名', () => {

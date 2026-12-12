@@ -15,7 +15,6 @@ import type { BoardState } from './board-state';
 import { describeBoardSchemaForTicket } from './board-state';
 import type { ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
 import {
-  CLOSING_REPLY_PATTERNS,
   SOFT_COMPLETION_PROGRESS_FLOOR,
   appendExitTicketToReply,
   computeLearnerShortAckStreak,
@@ -220,11 +219,13 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 此前这里用 completionReady 无条件覆盖模型请求，轻量任务（单知识点、进度停在 70%）的课
   // 永远弹不出完成面板，任务悬挂 active 只能手动收尾（真课实测：路径2 两节共 24 轮无一触发）。
   const modelRequestedCompletion = teachingOutput.control?.isCompletionCandidate === true;
-  const replySignalsClosing = CLOSING_REPLY_PATTERNS.some((pattern) => pattern.test(teachingOutput.reply || ''));
+  // 2026-12-10：收课信号只认模型的结构化完成候选，不再扫回复正文里的「今天就到这儿/这一节就齐了」。
+  // 软收口的本意是「尊重老师的判断」，而老师的判断已经由 control.isCompletionCandidate 表达；
+  // 正文正则只会把引用/转述同样话术的回合误算成收课。
   const softCompletionReady = targetsFrozenBefore
     && noPendingPoints
     && avgTargetProgress >= SOFT_COMPLETION_PROGRESS_FLOOR
-    && (modelRequestedCompletion || replySignalsClosing);
+    && modelRequestedCompletion;
   // 延伸学（#124）：延伸课不产生「完成」终态——它不是任务结算课，教师可一直陪学到学员主动结束
   // （finalize 仅允许 end_only）。任务完成判据仍照常计算并留痕，只是不把完成信号发出去。
   const extensionMode = session.mode === 'extension';
@@ -375,6 +376,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         reply: teachingOutput.reply || '',
         pendingCheckpoint: previousTeachingState.pendingCheckpoint,
         checkpointEmittedThisTurn: !!teachingOutput.control?.checkpoint,
+        awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
         emittedCheckpointQuestion: typeof teachingOutput.control?.checkpoint?.question === 'string'
           ? teachingOutput.control.checkpoint.question
           : null,
@@ -403,7 +405,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     || teachingOutput.analysis?.studentNeed === 'deeper'
     || teachingOutput.analysis?.studentNeed === 'prerequisite_gap'
     || (Array.isArray(teachingOutput.analysis?.confusionPoints) && teachingOutput.analysis.confusionPoints.length > 0);
-  // 循环信号：显式收尾话术 / 模型自报完成候选。低增量重复只打遥测，不再驱动强制完成
+  // 循环信号：只认模型自报完成候选（结构化）。低增量重复只打遥测，不再驱动强制完成
   // （2026-12-07：它曾与 streak 相乘，把「老师换着说法重讲同一处」误判成收尾循环）。
   const adjacentRepetition = assessAdjacentRepetition(
     findPreviousAssistantReply(updatedMessages),
@@ -415,7 +417,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       taskId: session.taskId,
     });
   }
-  const closureRepeatStreak = (replySignalsClosing || modelRequestedCompletion) && !learnerNeedsTeacherResponse
+  const closureRepeatStreak = modelRequestedCompletion && !learnerNeedsTeacherResponse
     ? priorClosureRepeatStreak + 1
     : 0;
   // 学员短确认收口（修复批 13-②）：任务宣布结束后教师反复重发同一作业指令、学员只会

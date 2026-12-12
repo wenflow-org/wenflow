@@ -519,14 +519,14 @@ async function doImport() {
 <style scoped>
 /* 输入与预览并排：100 张卡时，「贴完再往下滚一屏看结果」会把文档和结论拆在两端。
    窄屏回落单列，输入在前、预览在后。 */
-.ci-workspace { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: 16px; align-items: start; }
+.ci-workspace { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: var(--wf-space-4); align-items: start; }
 @media (max-width: 1100px) { .ci-workspace { grid-template-columns: minmax(0, 1fr); } }
 .ci-pane { min-width: 0; }
-.ci-body { display: grid; gap: 12px; padding: 16px; }
+.ci-body { display: grid; gap: var(--wf-space-3); padding: 16px; }
 .ci-file { display: none; }
 .ci-drop {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   justify-items: center;
   padding: 24px 16px;
   border: 1px dashed var(--mk-line);
@@ -544,7 +544,7 @@ async function doImport() {
 /* 占位提示走弱化色令牌：浏览器默认灰在深底上只有约 3.5:1，读起来像禁用态
    （2026-11-02 评审 R22） */
 .ci-text::placeholder { color: var(--mk-faint); opacity: 1; }
-.ci-text-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ci-text-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 /* 示例：折起来，一眼能看出是「参考资料」而不是已填进框里的内容 */
 .ci-sample > summary { cursor: pointer; font-size: var(--mk-fs-micro); color: var(--mk-blue-text); list-style: none; width: fit-content; }
 .ci-sample > summary::-webkit-details-marker { display: none; }
@@ -563,9 +563,9 @@ async function doImport() {
   color: var(--mk-ink);
   overflow-x: auto;
 }
-.ci-opts { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.ci-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer; }
-.ci-actions { display: flex; align-items: center; gap: 10px; }
+.ci-opts { display: flex; flex-wrap: wrap; gap: var(--wf-space-2) var(--wf-space-5); }
+.ci-check { display: inline-flex; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); cursor: pointer; }
+.ci-actions { display: flex; align-items: center; gap: var(--wf-space-2); }
 /* 底部操作条：长文档要滚很久，校验/导入不能只在表单末尾出现一次 */
 .ci-actionbar {
   position: sticky;
@@ -574,7 +574,7 @@ async function doImport() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   flex-wrap: wrap;
   margin-top: 16px;
   padding: 12px 16px;
@@ -588,22 +588,22 @@ async function doImport() {
 /* ---- 导入前预览 ---- */
 .ci-preview__score { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 .ci-preview__score b { color: var(--mk-ink); font-variant-numeric: tabular-nums; }
-.ci-preview__state { display: grid; gap: 4px; padding: 28px 20px 32px; text-align: center; }
+.ci-preview__state { display: grid; gap: var(--wf-space-1); padding: 28px 20px 32px; text-align: center; }
 .ci-preview__state--err { border-bottom: 1px solid var(--mk-line); }
 .ci-preview__state-title { margin: 0; font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
 .ci-preview__state-body { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); overflow-wrap: anywhere; }
 .ci-preview__state--err .ci-preview__state-title { color: var(--mk-red); }
 .ci-preview__state-hint { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.ci-preview__bar { display: grid; gap: 8px; padding: 0 16px 10px; }
+.ci-preview__bar { display: grid; gap: var(--wf-space-2); padding: 0 16px 10px; }
 .ci-preview__search { width: 100%; }
-.ci-preview__filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.ci-preview__filters { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .ci-filter {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font: inherit;
@@ -613,7 +613,7 @@ async function doImport() {
 .ci-filter span { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .ci-filter.is-active { border-color: var(--mk-blue); background: var(--mk-blue-bg); color: var(--mk-blue-text); }
 .ci-filter.is-active span { color: inherit; }
-.ci-preview__list { display: grid; gap: 8px; max-height: min(560px, calc(100vh - 400px)); min-height: 200px; overflow: auto; padding: 0 16px 16px; }
+.ci-preview__list { display: grid; gap: var(--wf-space-2); max-height: min(560px, calc(100vh - 400px)); min-height: 200px; overflow: auto; padding: 0 16px 16px; }
 .ci-pcard {
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
@@ -622,7 +622,7 @@ async function doImport() {
 }
 .ci-pcard.is-error { border-color: color-mix(in srgb, var(--mk-red) 45%, var(--mk-line)); }
 .ci-pcard.is-warn { border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
-.ci-pcard__top { display: flex; align-items: center; gap: 8px; }
+.ci-pcard__top { display: flex; align-items: center; gap: var(--wf-space-2); }
 .ci-pcard__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); }
 .ci-pcard__tier { flex: none; }
 .ci-pcard__key { margin: 2px 0 0; font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

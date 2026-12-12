@@ -10,6 +10,7 @@
         <button
           type="button"
           class="path-strip__btn"
+          :title="item.title"
           :aria-current="item.status === 'current' ? 'step' : undefined"
           @click="emit('select', item.index)"
         >
@@ -84,7 +85,7 @@ watch(
 .path-strip__list {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--wf-space-2);
   list-style: none;
   margin: 0;
   padding: 2px 0 6px;
@@ -124,7 +125,7 @@ watch(
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 11px;
   border-radius: var(--mk-radius-lg);
   border: 1px solid var(--line, rgba(15, 23, 42, 0.1));
@@ -144,7 +145,7 @@ watch(
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -181,7 +182,7 @@ watch(
 }
 
 .path-strip__item--current .path-strip__state {
-  color: var(--blue, #2563eb);
+  color: var(--blue-deep, #2563eb);
   font-weight: 600;
 }
 

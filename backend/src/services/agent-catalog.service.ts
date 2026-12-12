@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { getCanonicalAgentId, getOfficialAgentDefinitionsForUsers } from './agent-manifest.service';
+import { logger } from '../utils/logger';
 
 export type AgentLifecycleStatus = 'draft' | 'staging' | 'published';
 
@@ -36,11 +37,21 @@ function buildDefaultCatalog(): AgentCatalog {
 }
 
 async function readRawCatalog(): Promise<AgentCatalog> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(catalogPath, 'utf-8');
-    const parsed = JSON.parse(raw) as AgentCatalog;
-    return parsed || {};
-  } catch {
+    raw = await fs.readFile(catalogPath, 'utf-8');
+  } catch (error) {
+    // 首次启动没有该文件属于正常；其余读取失败必须留痕，不能伪装成「目录为空」
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      logger.error('[agent-catalog] 读取目录文件失败，已回退默认目录', error);
+    }
+    return {};
+  }
+  try {
+    // 历史文件可能带 BOM（Windows 编辑器写入），JSON.parse 会直接失败
+    return (JSON.parse(raw.replace(/^\uFEFF/, '')) as AgentCatalog) || {};
+  } catch (error) {
+    logger.error(`[agent-catalog] 目录文件解析失败（${catalogPath}），已回退默认目录`, error);
     return {};
   }
 }

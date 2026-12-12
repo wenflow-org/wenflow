@@ -369,6 +369,17 @@ export class PlatformUserAdapter {
         ],
         // 有题意在必答的检查点：暴露题目（不含答案键），供虚拟学习者作答
         ...(visibleCheckpoint ? { visibleCheckpoint } : {}),
+        // 收束确认面板（2026-12-10）：和真人屏幕上的卡同形；有卡时结算只认 acceptClosure
+        ...(result?.closureProposal
+          ? {
+              visibleClosurePanel: {
+                visible: true,
+                title: result.closureProposal.title,
+                lines: result.closureProposal.lines,
+                revision: result.closureProposal.revision
+              }
+            }
+          : {}),
         availableActions: result?.autoEnded
           ? []
           : [
@@ -489,6 +500,17 @@ export class PlatformUserAdapter {
             : [])
         ],
         ...(visibleCheckpoint ? { visibleCheckpoint } : {}),
+        // 检查点提交回合也可能带出收束面板（答对最后一题时），同口径暴露
+        ...(result?.closureProposal
+          ? {
+              visibleClosurePanel: {
+                visible: true,
+                title: result.closureProposal.title,
+                lines: result.closureProposal.lines,
+                revision: result.closureProposal.revision
+              }
+            }
+          : {}),
         availableActions: [
           'chat',
           'request_hint',

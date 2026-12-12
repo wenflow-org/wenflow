@@ -113,7 +113,7 @@
             <!-- 交付物收紧成一行（2026-11-25 走查）：原大框 + 「N 个阶段都朝这份成果收口」
                  与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
             <div v-if="finalDeliverable" class="hero__deliverable">
-              <span class="hero__deliverable-tag">走完会拿到</span>
+              <span class="hero__deliverable-tag">完成本路径后</span>
               <p
                 ref="deliverableRef"
                 class="hero__deliverable-line"
@@ -236,8 +236,8 @@
                   <template v-else>{{ stageNo(stage, si) }}</template>
                 </span>
                 <span class="stage__title">
-                  <strong>阶段 {{ stageNo(stage, si) }} · {{ stage.title }}</strong>
-                  <small>{{ stage.goal || stage.description }}</small>
+                  <strong><span class="stage__title-prefix">阶段 {{ stageNo(stage, si) }} · </span>{{ stage.title }}</strong>
+                  <small>{{ stageSubtitle(stage) }}</small>
                 </span>
                 <span class="stage__prog">{{ stageTasks(stage).length ? `${stageDoneCount(stage)} / ${stageTasks(stage).length}` : '待解锁' }}</span>
                 <span class="stage__chev" :class="{ 'stage__chev--open': openStages.includes(si) }">⌄</span>
@@ -253,11 +253,16 @@
                        同屏读作上下复读机；引用已经挂在任务行上，阶段头再报一遍没有新增信息。 -->
                   <!-- 渐进式课表（2026-11-18 方向三）：未来阶段只出骨架，课表等上一阶段学完再生成。
                        第 1 阶段没有「上一阶段」（单阶段路径更是如此，2026-12-05 起合法）：空课表只说正在准备。 -->
-                  <p v-if="!stageTasks(stage).length" class="stage__pending">
-                    {{ si === 0
-                      ? '课表正在准备 · 稍后回来即可开始'
-                      : '课表待解锁 · 学完上一阶段后开放' }}
-                  </p>
+                  <div v-if="!stageTasks(stage).length" class="stage__pending" :class="{ 'stage__pending--preparing': si === 0 }">
+                    <span class="stage__pending-icon" aria-hidden="true">
+                      <svg v-if="si === 0" viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.6V6h-2v7.4l5.2 3.1 1-1.7-4.2-2.2z"/></svg>
+                      <svg v-else viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V9a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM9 9a3 3 0 0 1 6 0v2H9V9z"/></svg>
+                    </span>
+                    <span class="stage__pending-copy">
+                      <strong>{{ si === 0 ? '课表正在准备' : '课表待解锁' }}</strong>
+                      <small>{{ si === 0 ? '稍后回来即可开始' : '学完上一阶段后自动生成' }}</small>
+                    </span>
+                  </div>
                   <template v-for="task in stageTasks(stage)" :key="task.id">
                   <div
                     class="task"
@@ -360,18 +365,27 @@
                   </div>
                   </div>
                   <div v-if="expandedTaskGoalIds.has(task.id) && hasTaskGoalDetail(task)" class="task__goal-detail">
-                    <p v-if="task.coreConcept" class="task__goal-row"><b>核心概念：</b>{{ task.coreConcept }}</p>
+                    <div v-if="task.coreConcept" class="task__goal-row">
+                      <span class="task__goal-label">核心概念</span>
+                      <p class="task__goal-value">{{ task.coreConcept }}</p>
+                    </div>
                     <!-- 本课说明（2026-12-05 走查）：上方「本课要解决」是这句话的前 72 字预览，
                          展开后再原样重打一遍整段等于同一段话读两次。改为「原地续读」——
                          展开时预览行隐去，这里给出完整正文；收起时反之。既不复读也不丢尾段。 -->
-                    <p v-if="task.description" class="task__goal-row"><b>本课说明：</b>{{ task.description }}</p>
+                    <div v-if="task.description" class="task__goal-row">
+                      <span class="task__goal-label">本课说明</span>
+                      <p class="task__goal-value">{{ task.description }}</p>
+                    </div>
                     <div v-if="taskObjectivesOf(task).length" class="task__goal-row">
-                      <b>学习目标：</b>
-                      <ul>
+                      <span class="task__goal-label">学习目标</span>
+                      <ul class="task__goal-list">
                         <li v-for="(obj, oi) in taskObjectivesOf(task)" :key="oi">{{ obj }}</li>
                       </ul>
                     </div>
-                    <p v-if="task.acceptanceCriteria" class="task__goal-row"><b>学完能做到：</b>{{ task.acceptanceCriteria }}</p>
+                    <div v-if="task.acceptanceCriteria" class="task__goal-row">
+                      <span class="task__goal-label">完成本路径后</span>
+                      <p class="task__goal-value">{{ task.acceptanceCriteria }}</p>
+                    </div>
                   </div>
                   <!-- #64 P-39：手动结构编辑（时长步进 / 插 / 删）。顺序权威=subtasks.order，保存后静默刷新。
                        2026-11-06 二次走查：面板从「卡片外的虚线框」收进任务卡内部
@@ -444,7 +458,7 @@
           </div><!-- /stages-col -->
 
           <!-- 2026-11-25 单栏化：右栏不再常驻（300px 常驻列把首屏切成两半，且「设计意图」
-               与 hero 的「走完会拿到」重复）。依据型信息整体收进「路径说明」弹层，默认关闭；
+               与 hero 的「完成本路径后」重复）。依据型信息整体收进「路径说明」弹层，默认关闭；
                主列吃满 1080px，阶段与任务优先。 -->
           <Teleport to="body">
             <!-- v-show 而不是 v-if：弹层内容常驻 DOM（关闭时 display:none），
@@ -2225,7 +2239,7 @@ function taskLockReason(task: Record<string, any>): string {
 /* ---------- 进度 ---------- */
 const allTasks = computed(() => stages.value.flatMap((s) => stageTasks(s)));
 const finalDeliverable = computed(() => {
-  // 2026-11-20：顶栏「走完会拿到」要读末阶段 goal，而不是 goal 层最初确认的
+  // 2026-11-20：顶栏「完成本路径后」要读末阶段 goal，而不是 goal 层最初确认的
   // firstDeliverable——后者是路径级最早可见成果，路径生成后可能与末阶段验收脱节
   // （语法路径：顶部写 5 个句子，末阶段已是 10 个含从句与非谓语的长句）。
   // 2026-11-25：改由后端拓扑策略下发 deliverableFromLastStage（builder=true，教材/多单元=false），
@@ -2340,7 +2354,7 @@ const sceneRows = computed(() => {
   const s = sceneSummary.value;
   if (!s || typeof s === 'string') return [];
   const rows: Array<{ label: string; value: string }> = [];
-  // 2026-11-25 走查：删掉「预计产出」（与 hero「走完会拿到」同源）和「目标状态」
+  // 2026-11-25 走查：删掉「预计产出」（与 hero「完成本路径后」同源）和「目标状态」
   // （同一件事的第三种说法）——首屏不再复读三遍；设计意图只保留原始问题与背景约束。
   // 规划焦点（confirmedProposal.keyStages）与阶段列表重复，也不再展示。
   if (s.timeBudget) rows.push({ label: '时间预算', value: String(s.timeBudget) });
@@ -2444,20 +2458,35 @@ const TASK_TYPE_LABELS: Record<string, string> = {
   practice: '动手练习',
   project: '项目实践',
   quiz: '小测验',
-  acquire: '理解核心原理',
-  deconstruct: '拆解示范',
+  acquire: '理清核心',
+  deconstruct: '拆解案例',
   model: '模仿练习',
   execute: '动手实操',
   diagnose: '诊断纠错',
   refine: '精进训练',
-  consolidate: '巩固复习',
+  consolidate: '综合巩固',
 };
+
+/** 历史存量任务里按布鲁姆层级直译的教材腔标签，统一柔化为通用动作词（2026-12-11） */
+const LEGACY_DISPLAY_LABEL_MAP: Record<string, string> = {
+  理解核心原理: '理清核心',
+  深入分析原理: '深入拆解',
+  评估概念适用性: '边界判断',
+  记忆与回顾: '要点回顾',
+};
+
+/** 阶段副标题：优先展示面向学习者的人话 description，不把后台验收 Rubric（goal）直接糊在卡片头 */
+function stageSubtitle(stage: Record<string, any>): string {
+  const desc = typeof stage?.description === 'string' ? stage.description.trim() : '';
+  const goal = typeof stage?.goal === 'string' ? stage.goal.trim() : '';
+  return desc || goal;
+}
 
 function taskKindText(task: Record<string, any>) {
   const raw = task.displayLabel || task.taskType || task.knowledgeType;
   if (!raw) return '任务';
   const text = String(raw).trim();
-  return TASK_TYPE_LABELS[text] || text;
+  return LEGACY_DISPLAY_LABEL_MAP[text] || TASK_TYPE_LABELS[text] || text;
 }
 
 function goLearn(taskId: string) {
@@ -2520,9 +2549,9 @@ function onWindowResize() {
   /* 2026-12-09 多分辨率走查：隐式列按内容 min-content 撑宽，阶段列表里一行长串把这一列
      顶到 1843px，max-width 形同虚设——1440 视口实测横向溢出 561px、1920 溢出 179px，
      而 390 下只是被外壳 overflow:hidden 裁掉。显式 minmax(0,1fr) 让列宽跟随容器。 */
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-4);
 }
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
+.crumbs { display: flex; align-items: center; gap: var(--wf-space-2); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); min-width: 0; }
 /* 电脑档热区 36px（2026-10-08 走查 #64）：padding 5px 0 实测 61×30，低于仓库 36px 硬线；
    手机档已由文末媒体查询抬到 44px，两档不一致。补 min-height，配色/字号不动。 */
 .crumbs__back { font-weight: 600; color: var(--muted); cursor: pointer; padding: 5px 0; display: inline-flex; align-items: center; min-height: 36px; }
@@ -2550,7 +2579,7 @@ function onWindowResize() {
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .badge--muted { color: var(--muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; padding: 26px 28px; align-items: center; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--wf-space-6); padding: 26px 28px; align-items: center; }
 .hero__tags { display: flex; align-items: center; gap: 10px; }
 .hero h1 { margin: 8px 0 6px; font-size: calc(20px * var(--mk-fs-scale)); letter-spacing: -0.01em; }
 /* 描述性正文（2026-11-06 §4）：常规字重 400（未声明即默认）+ 行高 1.5 */
@@ -2584,7 +2613,7 @@ function onWindowResize() {
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint);
 }
 .metric b { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); font-variant-numeric: tabular-nums; }
-.hero__actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+.hero__actions { display: flex; gap: var(--wf-space-3); margin-top: 18px; flex-wrap: wrap; align-items: center; }
 /* 已完成说明（2026-11-11 走查）：状态不再是按钮；说明与「查看学习记录」文字链同排，
    窄屏整体换行，不挤压「调整路径」。 */
 .hero__done { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); }
@@ -2612,7 +2641,7 @@ function onWindowResize() {
 
 /* 2026-11-25 单栏化：右栏依据型信息收进「路径说明」弹层，主列吃满 1080px */
 .detail__grid { display: block; }
-.stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 76px; }
+.stages { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); scroll-margin-top: 76px; }
 
 .stages__empty {
   padding: 28px 24px;
@@ -2629,7 +2658,7 @@ function onWindowResize() {
 .stage { overflow: hidden; }
 .stage__head {
   display: grid; grid-template-columns: 34px 1fr auto 24px;
-  align-items: center; gap: 12px;
+  align-items: center; gap: var(--wf-space-3);
   width: 100%;
   padding: 15px 18px;
   background: transparent; border: 0;
@@ -2672,7 +2701,7 @@ function onWindowResize() {
 .stage__body-inner {
   overflow: hidden; min-height: 0;
   padding: 0 12px;
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
   opacity: 0;
   transition: opacity 0.22s ease, padding 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
 }
@@ -2683,7 +2712,7 @@ function onWindowResize() {
   display: grid; grid-template-columns: 24px minmax(0, 1fr);
   align-items: start; gap: 4px 11px;
   padding: 9px 10px;
-  border-radius: 12px; /* 圆角阶梯：面板 */
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
   border: 1px solid transparent;
 }
 .task__body { grid-column: 2; min-width: 0; }
@@ -2691,7 +2720,7 @@ function onWindowResize() {
 .task__line {
   grid-column: 2;
   display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; flex-wrap: wrap;
+  gap: var(--wf-space-2); flex-wrap: wrap;
   margin-top: 2px;
 }
 /* 时长属性（左）：类型标签 + 时长，与右侧操作按钮同基线 */
@@ -2709,7 +2738,7 @@ function onWindowResize() {
 }
 .material-ref--inline { margin: 0; padding: 0; }
 .task__ops {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2);
   margin-left: auto;
 }
 /* #64 P-39：任务微调入口（只在校验通过的任务上出现）
@@ -2717,7 +2746,7 @@ function onWindowResize() {
 .task__edit {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 8px; padding: 0 11px; height: 32px;
+  border-radius: var(--mk-radius-md); padding: 0 11px; height: 32px;
   display: inline-flex; align-items: center;
   cursor: pointer;
 }
@@ -2732,12 +2761,12 @@ function onWindowResize() {
    是一条看不见的白线，暗色才对。 */
 .task-edit {
   grid-column: 1 / -1;
-  display: grid; gap: 8px;
+  display: grid; gap: var(--wf-space-2);
   margin-top: 8px; padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
 }
-.task-edit__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-edit__row { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .task-edit__row--split { justify-content: space-between; }
 /* 删除是这条抽屉里唯一的破坏性动作：独立在右端，与下面的「插入」上下错开 */
 .task-edit__danger {
@@ -2787,7 +2816,7 @@ function onWindowResize() {
 .task--locked .task__icon { color: var(--faint); background: var(--canvas); opacity: .62; }
 .task__kcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .task__kc {
-  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: 999px;
+  font-size: var(--mk-fs-micro); line-height: 1; padding: 4px 7px; border-radius: var(--mk-radius-pill);
   /* 2026-11-25 走查：KC 是任务的二级属性，不再用高饱和蓝底抢「任务标题/开始学习」的焦点 */
   color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
   border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
@@ -2799,7 +2828,7 @@ function onWindowResize() {
 .task__kc--more { cursor: default; color: var(--faint); background: transparent; border-style: dashed; }
 /* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
 .hero__deliverable {
-  margin-top: 12px; display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  margin-top: 12px; display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0;
 }
 .hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
 .hero__deliverable-line {
@@ -2825,7 +2854,7 @@ function onWindowResize() {
 /* 手动微调模式的顶部条：明确「这不是常规学习态」，并给唯一出口 */
 .structural-edit-bar {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap;
+  gap: var(--wf-space-3); flex-wrap: wrap;
   margin-bottom: 10px; padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 20%, transparent);
   border-radius: var(--mk-radius-lg);
@@ -2843,7 +2872,7 @@ function onWindowResize() {
 /* 阶段末尾「插入任务」（2026-12-05）：逐条微调必须有常驻加号，不能只藏在某条任务的
    「微调」面板里（那条只挂在未锁的 todo 上，阶段里全锁住或还没生成课表时就彻底没入口）。 */
 .stage-insert {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: var(--wf-space-2);
   margin-top: 8px; padding: 7px 10px;
   border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
   border-radius: var(--mk-radius-lg);
@@ -2895,11 +2924,32 @@ function onWindowResize() {
   padding: 0 2px 10px;
 }
 .stages__toolbar-title {
-  display: inline-flex; align-items: baseline; gap: 8px;
+  display: inline-flex; align-items: baseline; gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink);
 }
 .stages__toolbar-title small { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 500; color: var(--faint); }
-.stage__pending { margin: 6px 2px 2px; padding: 10px 12px; border-radius: var(--mk-radius-md); font-size: calc(13px * var(--mk-fs-scale)); color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+/* 空课表占位（2026-12-11 走查）：原先一行灰字从卡片左缘 26px 起排，比任务标题还靠左，
+   读起来像掉出内容区。现在给图标槽 + 两级文案，文字起点与任务标题对齐（约 57px），
+   锁 / 准备中的语义也由图标先承接。 */
+.stage__pending {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px;
+  margin: 6px 2px 2px; padding: 11px 12px;
+  border: 1px dashed color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: var(--mk-radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.stage__pending-icon {
+  display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--faint);
+}
+.stage__pending-icon svg { display: block; }
+.stage__pending-copy { display: grid; gap: 1px; min-width: 0; }
+.stage__pending-copy strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
+.stage__pending-copy small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.stage__pending--preparing .stage__pending-icon {
+  background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep);
+}
 .task__body strong { display: block; font-size: calc(13.5px * var(--mk-fs-scale)); }
 .task__body small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .task__cta {
@@ -2909,33 +2959,57 @@ function onWindowResize() {
   /* 主区 hero 已有唯一实心 CTA；任务行这颗降为描边，和相邻「微调」同高同圆角 */
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
-  padding: 0 12px; border-radius: 8px; /* 圆角阶梯：控件 */
+  padding: 0 12px; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
   cursor: pointer;
   transition: transform 0.16s ease, background 0.16s ease;
 }
 .task__cta:not(:disabled):active { transform: scale(0.98); }
-.task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: 8px; }
+.task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: var(--mk-radius-md); }
 .task__lock-label, .task__todo-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 .task__goal-preview { margin: 4px 0 2px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted); }
 .task__goal-toggle {
-  margin-left: 8px; padding: 2px 8px; border-radius: 6px;
+  margin-left: 8px; padding: 2px 8px; border-radius: var(--mk-radius-sm);
   border: 1px solid var(--line); background: transparent;
-  color: var(--blue-deep); font: inherit; font-size: calc(11.5px * var(--mk-fs-scale)); cursor: pointer;
+  color: var(--blue-deep); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
      它是任务行里唯一的「展开/收起目标」入口，抬 min-height 不改视觉密度。 */
   min-height: 36px;
   display: inline-flex; align-items: center;
 }
 .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+/* 展开的本课目标（2026-12-11 C 端移动走查）：原先是一整块 280×246 的灰底圆角盒子，
+   四段长文糊在一起，像在任务卡里又塞了一张卡。现在去掉盒底，改为左侧细引线 +
+   标签/正文两列：手机档标签在上、正文吃满宽，方块感消失，扫读顺序仍是「概念 → 说明 → 目标 → 验收」。 */
 .task__goal-detail {
-  grid-column: 2; margin-top: 8px; padding: 10px 12px;
-  border-radius: 8px; border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
-  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; color: var(--mk-muted);
+  grid-column: 2;
+  margin-top: 8px;
+  padding: 10px 0 2px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  background: none;
+  border-radius: 0;
+  display: grid;
+  gap: 9px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--mk-muted);
 }
-.task__goal-row { margin: 0 0 6px; }
-.task__goal-row:last-child { margin-bottom: 0; }
-.task__goal-row ul { margin: 4px 0 0 18px; padding: 0; }
+.task__goal-row {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.task__goal-label {
+  font-size: calc(11px * var(--mk-fs-scale));
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1.8;
+  color: var(--faint);
+}
+.task__goal-value { margin: 0; }
+.task__goal-list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 2px; }
 
 /* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭。
    2026-12-05 走查：此前 align-items: flex-start + padding-top 56 把它顶贴在顶部导航附近，
@@ -2957,18 +3031,18 @@ function onWindowResize() {
   padding: 20px 22px 22px; display: grid; gap: 14px;
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
-.side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3); }
 .side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
-.side-modal__body { display: grid; gap: 12px; }
+.side-modal__body { display: grid; gap: var(--wf-space-3); }
 .side-modal .side { position: static; }
 .side-modal .sidecard { background: var(--canvas); }
-.side { display: grid; gap: 12px; position: sticky; top: 16px; }
+.side { display: grid; gap: var(--wf-space-3); position: sticky; top: 16px; }
 .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
 .sidecard strong { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.5; }
 .sidecard p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 /* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
 .sidecard__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   min-height: 44px;
   border: 0; background: transparent; padding: 0; margin: 0; font: inherit;
   color: inherit; cursor: pointer; text-align: left;
@@ -2993,7 +3067,7 @@ function onWindowResize() {
 .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
 .sidecard__sub-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
 .materials-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.materials-list > li { display: flex; flex-direction: column; gap: 4px; }
+.materials-list > li { display: flex; flex-direction: column; gap: var(--wf-space-1); }
 .materials-list strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
 .materials-list small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .materials-sections { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); }
@@ -3006,7 +3080,7 @@ function onWindowResize() {
    辅助资料和知识点、行动按钮都穿同款蓝胶囊，主次分不清。现在只保留文档小图标 +
    灰字，hover 才给蓝字下划线；蓝色让给「开始学习」。 */
 .material-ref {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
   margin: 2px 8px 2px 0; padding: 0;
   border: 0;
   background: transparent;
@@ -3064,7 +3138,7 @@ function onWindowResize() {
   overflow: hidden;
 }
 .sidecard__intent-title--expanded { display: block; overflow: visible; }
-.sidecard__rows { margin: 0; display: grid; gap: 8px; }
+.sidecard__rows { margin: 0; display: grid; gap: var(--wf-space-2); }
 .sidecard__row { display: grid; gap: 2px; }
 .sidecard__row dt { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
 .sidecard__row dd { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
@@ -3116,7 +3190,7 @@ function onWindowResize() {
 </style>
 
 <style scoped>
-.detail__loading { display: grid; justify-items: center; gap: 12px; padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.detail__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
 .badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--wf-color-success) 12%, transparent); }
 .badge--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
 .badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--wf-color-danger) 12%, transparent); }
@@ -3132,7 +3206,7 @@ function onWindowResize() {
 .objectives {
   margin: 0 0 8px; padding: 10px 12px 10px 28px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
-  display: grid; gap: 4px;
+  display: grid; gap: var(--wf-space-1);
 }
 .objectives li { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
 .task--current .task__todo-label { color: var(--blue-deep); font-weight: 700; }
@@ -3210,9 +3284,9 @@ function onWindowResize() {
 }
 .adjust-dialog__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 /* 三场景卡片选择 */
-.adjust-modes { display: grid; gap: 8px; margin-top: 4px; }
+.adjust-modes { display: grid; gap: var(--wf-space-2); margin-top: 4px; }
 .adjust-mode {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: var(--wf-space-3);
   width: 100%;
   padding: 12px 14px;
   /* 同心圆角（2026-11-06 §1）：外层弹窗 16px → 内层选项 12px，不再与弹窗同档 */
@@ -3266,7 +3340,7 @@ function onWindowResize() {
    与文字分离。
    圆角（2026-11-06 §1）：整条通栏提示条不用胶囊，收敛为 8px 控件档。 */
 .adjust-form__mode-hint {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
   flex-wrap: wrap;
   margin-bottom: 10px;
   padding: 7px 12px;
@@ -3301,7 +3375,7 @@ function onWindowResize() {
 /* 挡路课堂清场视图 */
 .clear-sessions {
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .clear-sessions__head {
   display: grid;
@@ -3325,7 +3399,7 @@ function onWindowResize() {
   list-style: none;
   margin: 0; padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .clear-sessions__item {
   display: flex;
@@ -3339,7 +3413,7 @@ function onWindowResize() {
 }
 .clear-sessions__item-main {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 .clear-sessions__item-main strong {
@@ -3439,7 +3513,7 @@ function onWindowResize() {
 /* AI 建议卡的嵌套面板（2026-11-06 §1）：与弹窗内层同档 12px，不同档于外层弹窗 */
 .ai-advice {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent), color-mix(in srgb, var(--blue) 4%, transparent));
@@ -3448,7 +3522,7 @@ function onWindowResize() {
 .ai-advice__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 /* 「AI 诊断」标签 + 诊断依据/卡点小签（2026-11-06 §1）：一律紧凑小方签 */
 .ai-advice__tag {
@@ -3593,6 +3667,50 @@ function onWindowResize() {
   .hero__deliverable,
   .hero__metrics,
   .hero__actions { grid-column: 1 / -1; }
+  /* 交付物在 390 下会被 flex 压成「标签 + 234px 正文 + 13px 竖排展开键」：
+     改为两列网格，展开键独占第二行，正文拿到整行剩余宽；按钮保持 44 触控高。 */
+  .hero__deliverable {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 2px var(--wf-space-2);
+  }
+  .hero__deliverable-line { grid-column: 2; }
+  .hero__deliverable > .hero__desc-toggle {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+    padding: 8px 0 0;
+  }
+  /* 阶段头：状态数字与进度不再和长标题抢同一行——标题独占主列，进度落到第二行。
+     卡片左列已用编号表达「阶段 N」，标题前缀在手机档省掉，避免同屏报两次数。 */
+  .stage__head {
+    grid-template-columns: 30px minmax(0, 1fr) 20px;
+    grid-template-rows: auto auto;
+    gap: 2px 10px;
+    padding: 13px 14px;
+  }
+  .stage__no { grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 28px; height: 28px; }
+  .stage__title { grid-column: 2; grid-row: 1; }
+  .stage__title-prefix { display: none; }
+  .stage__prog { grid-column: 2; grid-row: 2; justify-self: start; }
+  .stage__chev { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  /* 任务卡里的「本课要解决」最长实测 5 行，首屏看不到任务主体；预览压 2 行，
+     完整说明仍由「看本课目标」展开承接。 */
+  .task__goal-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* 「看本课目标」与同排任务 CTA / 微调保持 40 的视觉盒，热区再外扩 2px 到 44：
+     之前直接把盒子抬到 44，反而成了任务行里最突兀的一枚大方块（2026-12-11 复查）。 */
+  .task__goal-toggle { position: relative; min-height: 40px; }
+  .task__goal-toggle::before { content: ''; position: absolute; inset: -2px; }
+  @media (max-width: 640px) {
+    .task__goal-row { grid-template-columns: 1fr; gap: 2px; }
+    .task__goal-label { line-height: 1.4; }
+  }
   .stages__empty { padding: 20px 16px; }
   .sidecard { padding: 12px 14px; }
   .sidecard strong { font-size: calc(14px * var(--mk-fs-scale)); }
@@ -3652,7 +3770,7 @@ function onWindowResize() {
 .reader__card:focus { outline: none; }
 .reader__head {
   flex: none;
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3);
   padding: 16px 20px 12px;
   border-bottom: 1px solid var(--line);
 }

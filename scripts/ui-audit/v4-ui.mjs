@@ -18,15 +18,18 @@
  *   §7.5.2 / §7.5.7 对比度：正文 4.5:1、大字 3:1
  *   §2/§7 横向溢出
  *
- * 认证：离线签 JWT（JWT_SECRET 取 backend/.env）——admin 域无 DB 校验；
- *       user 域用真实 userId（validateUserRecord 只查存在性）。
+ * 认证：管理台改成真实登录一次（admin API 现在要求 jti 命中 admin_sessions，
+ *       离线 JWT 会 403；凭据由进程环境注入 INIT_ADMIN_* / E2E_ADMIN_*，脚本不读 .env）；
+ *       user 域仍离线签 JWT，用真实 userId（validateUserRecord 只查存在性）。
  *
  * 用法：
  *   node scripts/ui-audit.mjs --mode=v4-ui                      # 全站亮色
  *   node scripts/ui-audit.mjs --mode=v4-ui --theme dark
  *   node scripts/ui-audit.mjs --mode=v4-ui --side admin|user
  *   node scripts/ui-audit.mjs --mode=v4-ui --only overview,users
- * 产出：scripts/v4-ui-audit-results/<theme>-<ts>.json（原始数据）
+ *   node scripts/ui-audit.mjs --mode=v4-ui --side=user --dpr=1.5 --shots  # HiDPI 截图
+ * 产出：scripts/v4-ui-audit-results/<theme>-<side>-<w>x<h>@<dpr>x-<ts>.json（原始数据）
+ *       .ui-audit/v4-ui-<theme>-<side>-<w>x<h>@<dpr>x/*.jpg（--shots）
  */
 
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -60,11 +63,18 @@ const JWT_SECRET = process.env.JWT_SECRET || readEnv('JWT_SECRET');
 if (!JWT_SECRET) throw new Error('JWT_SECRET 未找到（backend/.env）');
 
 const ADMIN_USER = { userId: 'admin_1784375139263_fxejavj', email: 'admin@wenflow.local' };
+/** Admin API 现在要求 jti 命中 admin_sessions（离线 JWT 会 403），巡检改为真实登录一次。
+    凭据只从进程环境注入，脚本不读取 backend/.env 的账号口令。 */
+const ADMIN_CREDS = {
+  name: process.env.INIT_ADMIN_NAME || process.env.E2E_ADMIN_NAME || '',
+  password: process.env.INIT_ADMIN_PASSWORD || process.env.E2E_ADMIN_PASSWORD || '',
+};
 const RICH_USER = {
-  id: 'b88f4354-8a90-4d77-aa56-1d6d9718fe30',
-  name: '123',
-  pathId: 'lp_1784533296082_tbhbyoc',
-  taskId: 'st_1784533523708_05o27xb_1_0',
+  // 默认样本会随 dev DB 重置而失效；用 AUDIT_USER_ID / AUDIT_PATH_ID / AUDIT_TASK_ID 覆盖。
+  id: process.env.AUDIT_USER_ID || 'b88f4354-8a90-4d77-aa56-1d6d9718fe30',
+  name: process.env.AUDIT_USER_NAME || '123',
+  pathId: process.env.AUDIT_PATH_ID || 'lp_1784533296082_tbhbyoc',
+  taskId: process.env.AUDIT_TASK_ID || 'st_1784533523708_05o27xb_1_0',
 };
 
 const sign = (payload, aud) =>
@@ -76,8 +86,11 @@ const sign = (payload, aud) =>
   });
 
 const ADMIN_TOKEN = sign({ ...ADMIN_USER, isAdmin: true, type: 'admin' }, 'wenflow:admin');
+// tokenVersion 必须与库内 users.tokenVersion 一致（安全审计后禁止 legacy 无版本 token）；
+// dev 样本通常是 0，换库/换用户时用 AUDIT_USER_TOKEN_VERSION 覆盖。
+const USER_TOKEN_VERSION = Number(process.env.AUDIT_USER_TOKEN_VERSION || '0');
 const USER_TOKEN = sign(
-  { userId: RICH_USER.id, name: RICH_USER.name, purpose: 'access', type: 'user' },
+  { userId: RICH_USER.id, name: RICH_USER.name, purpose: 'access', type: 'user', tokenVersion: USER_TOKEN_VERSION },
   'wenflow:user'
 );
 
@@ -93,6 +106,8 @@ const USER_PAGES = auditPages('user', AUDIT_CONTEXT);
 // ── 参数 ──
 const args = process.argv.slice(2);
 const arg = (name, def) => {
+  const inline = args.find((a) => a.startsWith(name + '='));
+  if (inline) return inline.slice(name.length + 1);
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : def;
 };
@@ -103,7 +118,20 @@ const SIDE = arg('--side', 'both');
 // 于是大屏专属缺陷（zoom 档、2000/2800/3600 镜像档）在量测里全部隐形。
 const WIDTH = Number(arg('--width', '1920'));
 const HEIGHT = Number(arg('--height', '1080'));
+const DPR = (() => {
+  const inline = args.find((a) => a.startsWith('--dpr='));
+  const i = args.indexOf('--dpr');
+  const raw = inline ? Number(inline.slice('--dpr='.length)) : i >= 0 ? Number(args[i + 1]) : 1;
+  if (!Number.isFinite(raw) || raw < 1 || raw > 4) {
+    console.error('--dpr 需要 1–4 之间的数字，例如 --dpr=1.5');
+    process.exit(1);
+  }
+  return raw;
+})();
+const SHOTS = args.includes('--shots');
 const ONLY = (() => {
+  const inline = args.find((a) => a.startsWith('--only='));
+  if (inline) return new Set(inline.slice('--only='.length).split(',').map((s) => s.trim()));
   const i = args.indexOf('--only');
   return i >= 0 ? new Set(args[i + 1].split(',').map((s) => s.trim())) : null;
 })();
@@ -239,8 +267,17 @@ const MEASURE = String.raw`(() => {
   const numv = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
   const role = { micro: numv(rootCs.getPropertyValue('--mk-fs-micro')), body: numv(rootCs.getPropertyValue('--mk-fs-body')), emphasis: numv(rootCs.getPropertyValue('--mk-fs-emphasis')) };
   const roleVals = Object.values(role).filter((v) => v !== null);
+  // 管理台字号是四档（body/aux 随断点抬），均属 ADMIN_VISUAL_LAYER_SPEC §2.5 的规范档；
+  // 仅管理壳下豁免，避免把 13px 主行 / 12px 辅助字误报成“档外”。
+  if (document.querySelector('.mshell')) {
+    for (const token of ['--mk-admin-fs-body', '--mk-admin-fs-aux']) {
+      const value = numv(rootCs.getPropertyValue(token));
+      if (value !== null) roleVals.push(value);
+    }
+  }
   const fs = {};
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (!t) continue;
@@ -253,11 +290,12 @@ const MEASURE = String.raw`(() => {
   const offScaleSamples = {};
   for (const [k, c] of Object.entries(fs)) {
     const v = parseFloat(k);
-    if (roleVals.length === 3 && v > role.emphasis + 0.01) { display[k] = c; continue; }
+    if (role.micro !== null && role.body !== null && role.emphasis !== null && v > role.emphasis + 0.01) { display[k] = c; continue; }
     if (roleVals.some((rv) => Math.abs(rv - v) < 0.01)) continue;
     offScale[k] = c;
   }
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (!t) continue;
@@ -323,11 +361,14 @@ const MEASURE = String.raw`(() => {
   const contrastBad = [];
   let contrastChecked = 0;
   for (const el of all()) {
+    if (!seen(el)) continue;
     if (el.children.length) continue;
     const t = (el.textContent || '').trim();
     if (t.length < 2) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+    // WCAG 1.4.3 不要求禁用控件满足 4.5:1：置灰主按钮是禁用态，不是可读性缺陷。
+    if (el.closest('button:disabled, input:disabled, textarea:disabled, select:disabled, [aria-disabled="true"]')) continue;
     const fg = parseColor(cs.color);
     if (!fg) continue;
     const bg = effBg(el);
@@ -363,25 +404,66 @@ const MEASURE = String.raw`(() => {
   return out;
 })()`;
 
+async function loginAdminState(browser) {
+  if (!ADMIN_CREDS.name || !ADMIN_CREDS.password) {
+    throw new Error('v4-ui 管理台巡检需要进程环境注入 INIT_ADMIN_NAME / INIT_ADMIN_PASSWORD（或 E2E_ADMIN_*）');
+  }
+  const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: DPR });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '/admin/login', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
+  const inputs = await page.locator('input').all();
+  if (inputs.length < 2) throw new Error('管理员登录页输入框不足 2 个');
+  await inputs[0].fill(ADMIN_CREDS.name);
+  await inputs[1].fill(ADMIN_CREDS.password);
+  const [resp] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/admin-auth/login') && r.request().method() === 'POST',
+      { timeout: 15000 },
+    ),
+    page.click('button:has-text("登录后台")'),
+  ]);
+  if (!resp.ok()) throw new Error(`管理员登录失败：HTTP ${resp.status()}`);
+  await page.waitForURL(
+    (u) => u.pathname.startsWith('/admin') && !u.pathname.endsWith('/login'),
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(400);
+  const state = await ctx.storageState();
+  await ctx.close();
+  return state;
+}
+
 async function run() {
   const browser = await chromium.launch({ headless: true });
+  const needsAdmin = SIDE !== 'user';
+  const adminState = needsAdmin ? await loginAdminState(browser) : null;
   const pages = [
     ...(SIDE === 'user' ? [] : ADMIN_PAGES.map((p) => ({ ...p, side: 'admin' }))),
     ...(SIDE === 'admin' ? [] : USER_PAGES.map((p) => ({ ...p, side: 'user' }))),
   ].filter((p) => !ONLY || ONLY.has(p[0]));
 
   const results = [];
+  const shotDir = join(REPO, '.ui-audit', `v4-ui-${THEME}-${SIDE}-${WIDTH}x${HEIGHT}@${DPR}x`);
+  if (SHOTS) mkdirSync(shotDir, { recursive: true });
   for (const [name, url, side] of pages.map((p) => [p[0], p[1], p.side])) {
-    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 });
-    await ctx.addCookies([
-      { name: 'wenflow_admin_token', value: ADMIN_TOKEN, domain: 'localhost', path: '/' },
+    const usingAdminState = side === 'admin' && !!adminState;
+    const ctx = await browser.newContext({
+      viewport: { width: WIDTH, height: HEIGHT },
+      deviceScaleFactor: DPR,
+      ...(usingAdminState ? { storageState: adminState } : {}),
+    });
+    const cookies = [
       { name: 'wenflow_token', value: USER_TOKEN, domain: 'localhost', path: '/' },
-    ]);
+    ];
+    if (!usingAdminState) cookies.push({ name: 'wenflow_admin_token', value: ADMIN_TOKEN, domain: 'localhost', path: '/' });
+    await ctx.addCookies(cookies);
     await ctx.addInitScript((th) => {
       try {
         localStorage.setItem('v2_theme', th); localStorage.setItem('wenflow-theme', th); localStorage.setItem('wf_admin_theme', th);
-        // 管理端路由守卫判据 = localStorage 标记（hasAdminSession），非 cookie 本身
+        // 两端路由守卫判据都是 localStorage 标记，不是 cookie 本身
         localStorage.setItem('wenflow_admin_session', '1');
+        localStorage.setItem('wenflow_session', '1');
       } catch {}
     }, THEME);
     const page = await ctx.newPage();
@@ -426,13 +508,20 @@ async function run() {
       data.offScaleFontKinds ? 'F' + data.offScaleFontKinds : '',
     ].filter(Boolean).join(' ');
     console.log(`  ${name.padEnd(22)} ${String(data.finalUrl || '').slice(0, 46).padEnd(48)} ${flag || 'ok'}${data.bodyLen ? '' : ' [EMPTY]'}`);
+    if (SHOTS) {
+      await page.screenshot({
+        path: join(shotDir, `${side}-${name}-${WIDTH}x${HEIGHT}@${DPR}x.jpg`),
+        type: 'jpeg',
+        quality: 70,
+      });
+    }
     await ctx.close();
   }
   await browser.close();
 
   const dir = join(HERE, '..', 'v4-ui-audit-results');
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${THEME}-${SIDE}-${WIDTH}x${HEIGHT}-${Date.now()}.json`);
+  const file = join(dir, `${THEME}-${SIDE}-${WIDTH}x${HEIGHT}@${DPR}x-${Date.now()}.json`);
   writeFileSync(file, JSON.stringify(results, null, 2));
   console.log(`\n→ ${file}`);
 }

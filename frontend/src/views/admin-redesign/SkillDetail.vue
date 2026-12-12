@@ -1357,30 +1357,30 @@ useEscape(
 </script>
 
 <style scoped>
-.skd { gap: 16px; }
+.skd { gap: var(--wf-space-4); }
 /* 骨架版式（形状）走 MkSkeleton；本类只管外层堆叠 */
-.skd-skel { display: grid; gap: 14px; padding-top: 8px; }
+.skd-skel { display: grid; gap: var(--wf-space-4); padding-top: 8px; }
 
 /* ===== 页签栏与页签内容（2026-12-09 去嵌套） =====
    原先这一块整张 .mk-card 包住页签与所有段落，段内再各套一张卡。
    现在页签栏直接落页面底（MkSubTabs 自带底边线，与 LearnerDetail 同款），
    内容区去掉卡的内衬与上边线——页面 padding 已经在做同一件事，
    再给 16px 内衬就是同一段留白叠加两次。 */
-.skd-pane { display: grid; gap: 12px; }
+.skd-pane { display: grid; gap: var(--wf-space-3); }
 /* 2026-10-15 设计页平铺：每个页签一个 .skd-bloc（只读概览 + 设计页可编辑区块纵向堆叠）。
    块内用同款纵向 gap，块与块之间由 .skd-pane 的 gap 统一。 */
-.skd-bloc { display: grid; gap: 16px; align-content: start; }
+.skd-bloc { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* hero 健康徽标可点（button 复用 .mk-badge 皮）：只重置按钮默认 chrome，视觉与相邻 badge 同语言 */
 .skd-badge-btn { border: 0; cursor: pointer; font: inherit; }
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
-.skd-metric-band { display: grid; gap: 8px; }
+.skd-metric-band { display: grid; gap: var(--wf-space-2); }
 .skd-bloc > * { min-width: 0; }
 /* #134：grid 子项默认 min-width:auto 会被内容撑开，窄屏（1366/1280）下字段路由表被容器裁掉、
    .skd-tablewrap 的 overflow-x:auto 拿不到滚动条（右侧「属性/脱敏」列不可达）。
    与 mk-primitives 的 `.mk-page > * { min-width: 0 }` 同款修法，让子项可收缩、横滚真正接管。 */
 .skd-pane > * { min-width: 0; }
-.skd-pad { padding: 12px 16px; display: grid; gap: 10px; align-content: start; }
+.skd-pad { padding: 12px 16px; display: grid; gap: var(--wf-space-2); align-content: start; }
 
 /* ===== 工程：依赖 chips（原型 .chips，index.html 2368） ===== */
 
@@ -1404,7 +1404,7 @@ useEscape(
 .skd-segrow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   padding: 12px var(--mk-list-cell-x) 10px;
 }
@@ -1418,7 +1418,7 @@ useEscape(
    本文件的 .skd-metric* 私有实现已删（含值档与 4K 档覆写，原语自带全档位） ===== */
 
 /* ===== 试跑表单字段（标签 + 控件） ===== */
-.skd-field { display: grid; gap: 4px; min-width: 0; }
+.skd-field { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .skd-field > span { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
 .skd-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 5px; }
 
@@ -1434,7 +1434,7 @@ useEscape(
   grid-template-columns:
     8px minmax(0, 1fr) minmax(64px, 0.3fr) minmax(96px, 0.4fr)
     minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
-  gap: 10px 14px;
+  gap: var(--wf-space-2) 14px;
   align-items: center;
   padding: 8px 4px;
   border: 0;
@@ -1496,7 +1496,7 @@ useEscape(
 
 
 /* ===== Prompt 弹层（宽版；面板宽走 .mk-modal__panel--wide 原语） ===== */
-.skd-pm__body { display: grid; gap: 14px; }
+.skd-pm__body { display: grid; gap: var(--wf-space-4); }
 
 /* ===== 大屏/4K 适配（全站 mk 体系档位） ===== */
 @media (min-width: 2000px) {

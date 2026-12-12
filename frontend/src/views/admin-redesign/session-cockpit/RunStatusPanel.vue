@@ -182,7 +182,7 @@ const advValue = computed<SelectValue>({
 <style scoped>
 /* ----- Run in sidebar（自 SessionCockpit.vue 随 #73 抽取随迁，两宿主共用） ----- */
 .cp-run { display: grid; gap: 10px; }
-.cp-run__autopilot-result { font-size: var(--mk-fs-micro); font-weight: 700; padding: 6px 10px; border-radius: 6px; background: var(--mk-surface-2); }
+.cp-run__autopilot-result { font-size: var(--mk-fs-micro); font-weight: 700; padding: 6px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); }
 .cp-run__autopilot-result--ok { color: var(--mk-green, var(--mk-green-fill)); }
 .cp-run__autopilot-result--warn { color: var(--mk-amber, var(--mk-amber-fill)); }
 .cp-run__autopilot-result--bad { color: var(--mk-red, var(--mk-red-strong)); }
@@ -191,7 +191,7 @@ const advValue = computed<SelectValue>({
 /* 阶段进度指示 */
 .cp-run__stages {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   padding: 8px 10px;
   background: var(--mk-surface-2);
   border-radius: var(--mk-radius-sm);
@@ -199,7 +199,7 @@ const advValue = computed<SelectValue>({
 .cp-run__stage-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: var(--mk-fs-micro);
 }
 .cp-run__stage-dot {

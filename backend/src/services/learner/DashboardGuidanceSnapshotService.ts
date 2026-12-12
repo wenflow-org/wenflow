@@ -9,6 +9,7 @@ import { learnerProjectionService } from './LearnerProjectionService';
 import { learnerStateReviewService, type LearnerStateReviewPayload } from './LearnerStateReviewService';
 import stateTrackingService from '../learning/learning-state.service';
 import { logger } from '../../utils/logger';
+import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { runBackgroundTask } from '../background-task-tracker.service';
 
@@ -222,6 +223,15 @@ class DashboardGuidanceSnapshotService {
 
       return payload;
     } catch (error: any) {
+      // 写快照失败不是「没有引导」：进降级遥测，避免下一次读快照把旧值当成新结论
+      recordDegradation({
+        source: 'learner/dashboard-guidance-snapshot',
+        faultCategory: 'DB_WRITE_FAILED',
+        severity: 'P3_NOTICE',
+        impactedDimensions: ['dashboard.guidance'],
+        mitigationApplied: 'skip-dashboard-guidance-snapshot',
+        rootCauseMessage: degradationCause(error),
+      });
       logger.warn('[dashboard-guidance-snapshot] refresh failed', {
         userId,
         trigger,

@@ -457,6 +457,7 @@ export function sanitizeObservation(runner: BlackboxRunnerHost, value: unknown):
       visiblePath?: LearnerObservation['visiblePath']
       visibleTask?: LearnerObservation['visibleTask']
       visibleCheckpoint?: LearnerObservation['visibleCheckpoint']
+      visibleClosurePanel?: LearnerObservation['visibleClosurePanel']
       availableActions?: string[]
       lastActionResult?: LearnerObservation['lastActionResult']
     }
@@ -464,6 +465,7 @@ export function sanitizeObservation(runner: BlackboxRunnerHost, value: unknown):
     const path = v?.visiblePath
     const task = v?.visibleTask
     const checkpoint = v?.visibleCheckpoint
+    const closurePanel = v?.visibleClosurePanel
     const lastAction = v?.lastActionResult
     return {
       stage: stage as LearnerObservation['stage'],
@@ -510,6 +512,20 @@ export function sanitizeObservation(runner: BlackboxRunnerHost, value: unknown):
                 }))
               : undefined,
             allowSkip: checkpoint.allowSkip === true
+          }
+        : undefined,
+      // 收束卡随观察面落库：下一步 autoStep 从 publicTrace 末条读取，清洗时丢了卡
+      // 就等于虚拟学习者从没看见过面板，结算又会退回自评旁路。
+      visibleClosurePanel: closurePanel
+        ? {
+            visible: closurePanel.visible === true,
+            ...(closurePanel.title ? { title: String(closurePanel.title).slice(0, 200) } : {}),
+            ...(Array.isArray(closurePanel.lines)
+              ? { lines: closurePanel.lines.map((line) => String(line).slice(0, 300)).slice(0, 6) }
+              : {}),
+            ...(Number.isFinite(Number(closurePanel.revision))
+              ? { revision: Math.max(0, Math.floor(Number(closurePanel.revision))) }
+              : {})
           }
         : undefined,
       availableActions: (Array.isArray(v?.availableActions) ? v.availableActions : [])

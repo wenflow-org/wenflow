@@ -205,12 +205,12 @@ const phase = ref(
 )
 
 const demoTimeline: Array<[number, number]> = [
-  [1, 450],   // 用户气泡出现
-  [2, 550],   // 输入中
-  [3, 600],   // AI 回复
-  [4, 550],   // 选中标签
-  [5, 450],   // 高亮结果
-  [6, 1300]   // 停留（终态，不再淡出/重播）
+  [1, 220],   // 用户气泡出现
+  [2, 320],   // 输入中
+  [3, 420],   // AI 回复
+  [4, 420],   // 选中标签
+  [5, 360],   // 高亮结果
+  [6, 1200]   // 停留（终态，不再淡出/重播）
 ]
 
 const stageEl = ref<HTMLElement | null>(null)
@@ -372,7 +372,7 @@ main {
 }
 .hn-hero__copy {
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 .hn-pill {
   width: fit-content;
@@ -404,7 +404,7 @@ main {
 .hn-hero__cta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin-top: 4px;
 }
 /* 首屏 CTA：两个按钮统一宽度（原型 .wf-phero__cta .wf-pbtn） */
@@ -560,19 +560,19 @@ main {
      420px 上限只在宽卡时生效，桌面 420 卡和手机 362 卡都保持原宽度。 */
   max-width: min(92%, 420px);
   padding: 10px 13px;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
   color: var(--text-on-primary);
   /* 用户气泡同样退掉渐变，改实心品牌蓝（主色实心化是全站口径） */
   background: var(--blue);
 }
 .hn-bubble--ai {
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .hn-bubble--ai img {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--mk-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   flex: 0 0 auto;
@@ -581,7 +581,7 @@ main {
   position: relative;
   background: var(--soft);
   border: 1px solid var(--line);
-  border-radius: 4px 16px 16px 16px;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
   padding: 10px 13px;
   color: var(--ink);
 }
@@ -616,7 +616,7 @@ main {
 /* 下一步结果条（原型外有意增强）：配色跟 --on 卡同语言 —— 蓝 5% 实底 + 蓝 18% 描边 */
 .hn-stage__result {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   margin-top: 8px;
   padding: 14px;
   border-radius: var(--mk-radius-lg);
@@ -665,7 +665,7 @@ main {
   top: 50%;
   transform: translate(-50%, -50%);
   display: inline-flex;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-items: center;
   min-height: 20px;
   min-width: 44px;
@@ -727,7 +727,7 @@ main {
 }
 .hn-stage__prog {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
   margin-bottom: 12px;
@@ -736,7 +736,7 @@ main {
   display: block;
   height: 100%;
   width: var(--w, 0);
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
 }
 /* hero 进度条随入场充能；desk 卡片的进度条随 v-reveal 充能 */
@@ -783,7 +783,7 @@ main {
 }
 .hn-band__side {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 22px;
   border-radius: var(--mk-radius-xl);   /* 批次 D：22px（档外）→ 16px */
   background: var(--surface);
@@ -849,7 +849,7 @@ main {
   max-width: 44em;
   margin-bottom: 28px;
   display: grid;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
 .hn-section h2 {
   margin: 0;
@@ -876,7 +876,7 @@ main {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 /* 步骤卡：四列左对齐，内容吃满卡宽，不再把中文挤成居中的窄行 */
 .hn-flow__grid li {
@@ -932,7 +932,7 @@ main {
 .hn-desk {
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
-  gap: 48px;
+  gap: var(--wf-space-12);
   align-items: center;
   padding: 64px 0 88px;
 }
@@ -1028,7 +1028,7 @@ main {
   width: min(640px, calc(100% - 48px));
   margin: 0 auto;
   display: grid;
-  gap: 16px;
+  gap: var(--wf-space-4);
   justify-items: center;
 }
 .hn-end h2 {
@@ -1050,7 +1050,7 @@ main {
 .hn-end__acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--wf-space-3);
   justify-content: center;
   margin-top: 8px;
 }
@@ -1082,7 +1082,7 @@ main {
 .hn-foot__brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   font-size: calc(13px * var(--mk-fs-scale));
   font-weight: 700;
 }
@@ -1100,7 +1100,7 @@ main {
 }
 .hn-foot__links {
   display: flex;
-  gap: 16px;
+  gap: var(--wf-space-4);
 }
 .hn-foot__links a {
   font-size: calc(13px * var(--mk-fs-scale));
@@ -1154,7 +1154,7 @@ main {
     justify-items: start;
     text-align: left;
     grid-template-columns: 40px 1fr;
-    column-gap: 12px;
+    column-gap: var(--wf-space-3);
   }
   .hn-flow__grid span {
     grid-row: span 3;
@@ -1179,7 +1179,7 @@ main {
     line-height: 1.08;
   }
   .hn-state__metrics {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
   .hn-state__metrics > div {
     padding: 10px 8px;
@@ -1281,7 +1281,7 @@ main {
   }
   /* .hn-flow__grid strong / p 同样继承基础档 token（17.25 / 14.95） */
   .hn-desk {
-    gap: 64px;
+    gap: var(--wf-space-16);
   }
   .hn-desk__copy h2 {
     font-size: clamp(40px, 2.8vw, 60px);

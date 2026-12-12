@@ -199,7 +199,7 @@ function resetToDefault() {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
   margin-bottom: 2px;
   padding: 4px 8px 6px;
   border-bottom: 1px solid var(--mk-line);
@@ -209,7 +209,7 @@ function resetToDefault() {
 .mk-cols__item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 6px 8px;
   border-radius: var(--mk-radius-sm);
   font-size: var(--mk-fs-micro);

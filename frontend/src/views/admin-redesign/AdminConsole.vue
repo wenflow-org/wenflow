@@ -343,6 +343,21 @@ const CRUMB_MAX_DEPTH = 3
 function crumbPart(label?: string, id?: string): string {
   return label || id || ''
 }
+/** 面包屑链去重：同一实体名在历史链里出现两次时只保留最近一次。
+ *  2026-12-10 实测：画像 → 会话的一条链是「目标名 / 学习者 / 目标名」——
+ *  from.parent 记下了更早的同名页，顶栏于是把当前页名印了两遍。 */
+function dedupeCrumbChain(parts: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i]
+    if (!part || seen.has(part)) continue
+    seen.add(part)
+    out.unshift(part)
+  }
+  return out
+}
+
 /** 从当前 subPage 往上取完整链路（最外层在前） */
 function crumbChain(): string[] {
   const sp = subPage.value
@@ -353,6 +368,9 @@ function crumbChain(): string[] {
     chain.unshift(crumbPart(from.label, from.id))
     from = from.parent
   }
+  /* 同一名称重复出现（历史链绕回当前页）只留最近一次 */
+  const deduped = dedupeCrumbChain(chain)
+  chain.splice(0, chain.length, ...deduped)
   /* 2026-11-09 走查（面包屑与左侧菜单对不上）：链根若不是当前栏目，就把当前栏目接到最前。
      典型是「会话监控」——它是一个下钻页，左侧菜单里根本没有这一栏，于是顶栏副行写着
      「会话监控」而菜单高亮「目标对话」，读者不知道自己在哪一节。顶栏副行读的就是链首，
@@ -382,7 +400,7 @@ const crumbTitle = computed(() => {
     chain.unshift(from.label || from.id)
     from = from.parent
   }
-  return chain.join(' / ')
+  return dedupeCrumbChain(chain).join(' / ')
 })
 
 /* —— 真路由化：scene ↔ URL /admin/:page 双向同步 —— */
@@ -455,7 +473,15 @@ watch(
       // 已自行清空 subPage 并 push 新路径）不抢动作，判据与下方 subPage→URL watch 同款。
       const curPage = typeof route.params.page === 'string' ? route.params.page : ''
       if (subPage.value && curPage === scene.value) {
-        closeSubPage()
+        /* 评审报告深链（/admin/session-audit?session=…）是场景级目标，不是「从二级页退回来源」：
+           操控台/画像开着时点「评审报告」会 push 这份 query，若按 from 回退，页面会被带回
+           来源画像、报告被藏在后面。这里直接收掉二级页，让报告场景按 session 生成报告。
+           其余场景仍走 closeSubPage()，保留「返回上一级」回来源页的语义。 */
+        const reportDeepLink = curPage === 'session-audit'
+          && typeof route.query.session === 'string'
+          && !!route.query.session.trim()
+        if (reportDeepLink) subPage.value = null
+        else closeSubPage()
       }
     }
   },
@@ -811,7 +837,7 @@ onMounted(() => {
 .ac-error__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   padding-bottom: 14px;
   border-bottom: 1px solid var(--mk-line);
 }
@@ -821,7 +847,7 @@ onMounted(() => {
   color: var(--mk-faint);
   letter-spacing: 0.08em;
 }
-.ac-error__head { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.ac-error__head { display: flex; align-items: flex-start; gap: var(--wf-space-3); min-width: 0; }
 .ac-error__iconwrap {
   display: grid;
   place-items: center;
@@ -834,7 +860,7 @@ onMounted(() => {
 }
 /* 会话过期不是系统故障：降成琥珀，避免把「重新登录即可」读成事故 */
 .ac-error__iconwrap--auth { background: var(--mk-amber-bg); color: var(--mk-amber); }
-.ac-error__headtext { display: grid; gap: 6px; min-width: 0; }
+.ac-error__headtext { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .ac-error__title {
   margin: 0;
   font-size: var(--mk-fs-20);
@@ -849,11 +875,11 @@ onMounted(() => {
   line-height: 1.65;
   color: var(--mk-muted);
 }
-.ac-error__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ac-error__actions { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 诊断信息：卡内独立区块，与动作之间一条发丝线隔开；默认折叠成一行，点开才占高 */
 .ac-error__diag {
   display: grid;
-  gap: 10px;
+  gap: var(--wf-space-2);
   margin-top: 2px;
   padding-top: 14px;
   border-top: 1px solid var(--mk-line);
@@ -862,13 +888,15 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
 }
 .ac-error__diagtoggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0;
+  gap: var(--wf-space-1);
+  /* 桌面命中区：16px 诊断文本补 4px 透明内衬到 24px，负外边距抵消，行高不变 */
+  padding: 4px 0;
+  margin-block: -4px;
   border: 0;
   background: none;
   color: var(--mk-faint);
@@ -893,13 +921,13 @@ onMounted(() => {
 }
 @media (max-width: 640px) {
   .ac-error { padding: 16px; }
-  .ac-error__card { gap: 14px; padding: 20px 18px 16px; }
+  .ac-error__card { gap: var(--wf-space-3); padding: 20px 18px 16px; }
   .ac-error__iconwrap { width: 36px; height: 36px; }
 }
 
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15） ========== */
 @media (min-width: 2000px) {
-  .ac-error__card { gap: 20px; padding: 32px 36px 26px; }
+  .ac-error__card { gap: var(--wf-space-5); padding: 32px 36px 26px; }
   .ac-error__title { font-size: var(--mk-fs-20); }
 }
 @media (min-width: 2800px) {

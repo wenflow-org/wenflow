@@ -1,0 +1,50 @@
+/**
+ * 课堂开课准备态回归（2026-12-11，1920×1080 走查）。
+ *
+ * 实测问题：加载卡只有 560px，飘在整屏空灰中央；页头内容 900px、正文列 900px，
+ * 状态卡却像一张没关干净的弹窗。加载态现在吃满正文同列、贴底成全高工作台，
+ * 并明确写出「通常需要几十秒」的等待预期。
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const page = readFileSync(resolve(here, '../v2/V2LearningPage.vue'), 'utf8');
+
+describe('课堂准备态：与正文同列的全高工作台', () => {
+  it('状态页不再用 560px 居中卡片，宽度与正文列一致', () => {
+    expect(page).not.toContain('width: min(560px, 100%)');
+    expect(page).toMatch(/\.learn__stage \{[\s\S]*?max-width: 880px;[\s\S]*?display: flex;[\s\S]*?padding: 14px 16px 0;/);
+    expect(page).toMatch(/@media \(min-width: 1280px\) \{\s*\.learn__stage \{ max-width: 960px; \}/);
+  });
+
+  it('状态卡吃满剩余高度，桌面贴底，手机恢复完整四边框', () => {
+    expect(page).toMatch(/\.stage-card \{[\s\S]*?flex: 1;[\s\S]*?width: 100%;[\s\S]*?align-content: center;/);
+    expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-card \{[\s\S]*?border-bottom: 1px solid var\(--line\);[\s\S]*?box-shadow: var\(--wf-shadow-raised\)/);
+    expect(page).toContain('.learn__stage--terminal { justify-content: center; align-items: center;');
+  });
+
+  it('加载态左侧有板书骨架，手机档隐藏骨架只留状态卡', () => {
+    expect(page).toContain('.stage-card--loading');
+    expect(page).toContain('grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);');
+    expect(page).toMatch(/\.stage-board \{[\s\S]*?border: 1px solid var\(--line\)/);
+    expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-board \{ display: none; \}/);
+  });
+
+  it('加载态始终给出等待预期，不再只有标题和骨架', () => {
+    expect(page).toContain('class="stage-card__hint"');
+    expect(page).toContain('正在准备学习材料与本节开场，通常需要几十秒；请保持页面打开。');
+    expect(page).toContain('加载时间比预期长，可以重新尝试，或先返回路径详情。');
+  });
+
+  it('⋯ 菜单的联网开关收成两行，开关独占右侧不溢出弹层', () => {
+    expect(page).toContain('class="learn__menu-copy"');
+    expect(page).toContain("下节生效 · {{ webSupplementAllowed ? '已开启' : '已关闭' }}");
+    expect(page).not.toContain('learn__menu-switch-wrap');
+    expect(page).toMatch(/\.learn__menu-item\[role='switch'\] \{[\s\S]*?white-space: normal;/);
+    expect(page).toMatch(/\.learn__menu-switch \{[\s\S]*?flex: 0 0 auto;/);
+  });
+});

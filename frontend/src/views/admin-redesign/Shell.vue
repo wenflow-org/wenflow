@@ -856,7 +856,7 @@ const groupedScenes = computed(() => {
   /* 内边距/间距对齐原型 .side（12px 12px 8px，gap 8px）：导航项自带左右 10px，
      与外沿 12px 只差 2px，选中胶囊看上去近乎贴边——这是原型的读法。 */
   padding: 12px 12px 8px;
-  gap: 8px;
+  gap: var(--wf-space-2);
   /* 高于抽屉遮罩(200)：抽屉打开时侧栏仍可点击，
      点击导航由 AdminConsole watch(scene) 联动关闭抽屉 */
   position: relative;
@@ -869,7 +869,7 @@ const groupedScenes = computed(() => {
   /* 左对齐（原型 .brand 口径）：折叠按钮靠 margin-left:auto 顶到右端，
      收紧到 34px 的字标不再居中悬浮 */
   justify-content: flex-start;
-  gap: 12px;
+  gap: var(--wf-space-3);
   min-height: 44px;
   padding: 0 4px;
 }
@@ -890,7 +890,7 @@ const groupedScenes = computed(() => {
   flex: 1;
   overflow-y: auto;
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   align-content: start;
   padding-bottom: 8px;
   /* 徽章计数晚到会让导航从「不溢出」变「溢出」，滚动条出现时整列文字横向跳 10px。
@@ -941,7 +941,7 @@ const groupedScenes = computed(() => {
 .mshell__item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   /* 宽度交给 grid 拉伸（保持整行可点）。
      内缩 8px 与 3px 左条已撤：原型选中态是整行浅蓝胶囊（--brand-bg）+ 主色字 + 加粗，
      不再用「左条 + 内缩胶囊」双重标注（原写法在扁平导航里会读成缩进层级）。 */
@@ -1055,7 +1055,7 @@ const groupedScenes = computed(() => {
 .mshell__collapse {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -1122,7 +1122,7 @@ const groupedScenes = computed(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   height: 56px;
   /* 左右 20px = 原型 .top（--sp-5），与页面容器的 20px 内边距对齐成同一条竖线 */
   padding: 0 20px;
@@ -1161,7 +1161,7 @@ const groupedScenes = computed(() => {
 }
 .mshell__square-btn:hover { border-color: color-mix(in srgb, var(--mk-blue, #2f6ae0) 40%, transparent); color: var(--mk-blue, #2f6ae0); }
 .mshell__square-btn:active:not(:disabled) { transform: scale(0.98); }
-.mshell__top-crumb { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; }
+.mshell__top-crumb { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; overflow: hidden; }
 .mshell__top-title {
   font-size: var(--mk-fs-emphasis, 15px);
   font-weight: 800;
@@ -1205,7 +1205,7 @@ const groupedScenes = computed(() => {
 /* 带文字的顶栏按钮（术语表）：同一套观感，宽度交给内容（#109） */
 .mshell__top-btn--text {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--wf-space-1);
   width: auto;
   padding: 0 10px;
   font-size: var(--mk-fs-micro);
@@ -1252,7 +1252,7 @@ const groupedScenes = computed(() => {
   font-size: var(--mk-fs-micro, 12px);
   color: var(--mk-faint);
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   padding: 0 5px;
   background: var(--mk-surface-2, #eef2fa);
   pointer-events: none;
@@ -1276,7 +1276,7 @@ const groupedScenes = computed(() => {
 .mshell__search-hit {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -1322,7 +1322,7 @@ const groupedScenes = computed(() => {
 .mshell__userchip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   border: 0;
   background: transparent;
   font: inherit;
@@ -1401,7 +1401,7 @@ const groupedScenes = computed(() => {
 .mshell__user-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 9px 12px;
   border: 0;
@@ -1456,10 +1456,10 @@ const groupedScenes = computed(() => {
   .mshell__logo-full { height: 38px; }
 }
 @media (min-width: 2560px) {
-  .mshell__side { padding: 16px 14px 12px; gap: 10px; }
+  .mshell__side { padding: 16px 14px 12px; gap: var(--wf-space-2); }
   .mshell__logo-full { height: 42px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
-  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: 10px; }
+  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: var(--wf-space-2); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); padding: 2px 8px; }
   .mshell__foot { font-size: var(--mk-fs-micro); }
   .mshell__user-avatar { width: 28px; height: 28px; }
@@ -1470,9 +1470,9 @@ const groupedScenes = computed(() => {
    56px 高与 200~256px 轨宽，在 3840 宽画布上显得过细。 */
 @media (min-width: 3400px) {
   .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); }
-  .mshell__side { padding: 20px 18px 16px; gap: 14px; }
+  .mshell__side { padding: 20px 18px 16px; gap: var(--wf-space-4); }
   .mshell__logo-full { height: 48px; }
-  .mshell__item { padding: 12px 16px; gap: 12px; }
+  .mshell__item { padding: 12px 16px; gap: var(--wf-space-3); }
   .mshell__item-badge { padding: 3px 10px; }
   .mshell__user-avatar { width: 34px; height: 34px; }
   .mshell__top { height: 68px; padding: 0 26px; }
@@ -1604,7 +1604,7 @@ html[data-theme='dark'] {
    横向间距收到 4px（6 个 34px 方钮 + 菜单钮 + 账户，320 宽也放得进首行），
    两行内容 34 + 24 + 行距 6 + 上下各 4 = 顶栏高 72px（Feedback.vue 的抽屉让位量按此同步）。 */
 @media (max-width: 560px) {
-  .mshell__top { flex-wrap: wrap; height: auto; min-height: 56px; padding: 4px 20px; gap: 6px 4px; }
+  .mshell__top { flex-wrap: wrap; height: auto; min-height: 56px; padding: 4px 20px; gap: var(--wf-space-1) 4px; }
   .mshell__top-crumb { order: 10; flex: 1 1 100%; }
 }
 

@@ -136,7 +136,7 @@ function advisoryTitleOf(l: LearnLesson): string {
 .cp-learn-tree__lesson {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   width: 100%;
   padding: 7px 12px;
   border: none;
@@ -179,7 +179,7 @@ function advisoryTitleOf(l: LearnLesson): string {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--wf-space-1);
   margin-left: auto;
   padding-left: 6px;
   font-size: var(--mk-fs-micro);

@@ -18,8 +18,6 @@ import {
   type LessonContract,
 } from './lesson-contract';
 import {
-  detectLearnerReclaimRequest,
-  isLearnerConfusionSignal,
   resolveLessonPhaseTurn,
   segmentsFromBoard,
   segmentsFromKcs,
@@ -142,10 +140,10 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     lessonContract,
     inSessionOverload,
   });
-  const learnerReclaimRequested = (
-    precheck?.skipAssessmentRequest === true
-    && (precheck?.paceRequest === true || isLearnerConfusionSignal(message))
-  ) || detectLearnerReclaimRequest(message);
+  // 回收支架：只认决策模型判定（reclaimExplanationRequest），不再扫学生原话里的
+  // 「带我理一下/有点乱」——那套词表会把复述材料原句误判成要求重讲。
+  const learnerReclaimRequested = precheck?.reclaimExplanationRequest === true;
+  const learnerConfused = precheck?.contentConfusion === true;
   const phaseView: LessonPhaseTurnView | null = !lessonPhaseEnabled ? null : resolveLessonPhaseTurn(phaseStateForTurn, {
     teachingTurns: previousTeachingAssistantCount,
     isResume: isResumeContinue,
@@ -155,6 +153,7 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     endIntent: endIntentIsEnd,
     learnerSkipRequested,
     studentMessage: message,
+    learnerConfused,
     contract: lessonContract,
     evidence: collectLessonEvidence({
       contract: lessonContract,

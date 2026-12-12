@@ -366,6 +366,19 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
     const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null
     const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null
     const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch) : null
+    /**
+     * 收束确认面板（2026-12-10）：合成用户和真人看到的是同一张卡。
+     * 此前白名单漏了这一项，虚拟学习者整局都收不到面板，runner 只能退回
+     * 「自评做完 + 别问了」结算——等于没看卡就被扣成完成（走查实锤）。
+     */
+    const syntheticClosureProposal = result.closureProposal
+      ? {
+          kind: result.closureProposal.kind,
+          title: result.closureProposal.title,
+          lines: Array.isArray(result.closureProposal.lines) ? result.closureProposal.lines : [],
+          revision: result.closureProposal.revision,
+        }
+      : null
     return {
       aiResponse: result.aiResponse,
       shouldConfirmEnd: result.shouldConfirmEnd === true,
@@ -404,6 +417,7 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
       supplementaryMaterial: result.supplementaryMaterial || null,
       advisory: result.advisory || null,
       checkpoint: syntheticCheckpoint,
+      closureProposal: syntheticClosureProposal,
       isCompletion: result.isCompletion === true,
       autoEnded: result.autoEnded === true,
       revision: result.revision,
@@ -424,6 +438,7 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
     knowledgePoint: result.knowledgePoint ?? null,
     knowledgePoints: Array.isArray(result.knowledgePoints) ? result.knowledgePoints : [],
     isCompletion: result.isCompletion,
+    closureProposal: result.closureProposal ?? null,
     shouldConfirmEnd: result.shouldConfirmEnd === true,
     endReason: result.endReason || null,
     recovered: result.recovered === true,

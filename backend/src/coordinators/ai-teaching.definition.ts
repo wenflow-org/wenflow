@@ -30,7 +30,19 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       impl: 'services/ai-teaching/TeachingContextBuilder.ts buildTeachingScenarioContext',
       role: 'teaching-context-build',
       summary: '装配教学上下文：学习者快照、当前任务、画像信号与控制项',
-      variableNode: 'contextBuilder'
+      variableNode: 'contextBuilder',
+      /* 这一步是代码服务，但**不是零模型调用**（2026-12-10 用户：「代码服务」不能读成纯代码）：
+         buildTeachingScenarioContext 内部 executeSkill(learningPredictorDefinition) 发起一次
+         学习表现预测（TeachingContextBuilder.ts:675，deferPrediction 并行，失败不阻断装配）。
+         声明出来，卡上才能标「内部 LLM → 学习表现预测」。 */
+      callsSkills: ['skill:profile-learning-predict'],
+      /* 运行时对象的流向（2026-12-10 用户：图上「装配课堂上下文」看起来是个孤岛，
+         好像教学入口把上下文直接给了回合）。它不是路由链的一环——DB 直读装配，
+         产物是一个对象，被两处**直接传入**：
+           · teaching-session-lifecycle.ts:309 装配 → :482 generateOpening(context)（开场）
+           · teaching-turn-engine.ts:260 装配 → 同一函数内交给教学回合
+         这里显式声明「这个对象喂给谁」，画布据此画虚线对象边（与字段路由边分线型）。 */
+      feeds: ['skill:teaching-opening', 'skill:teaching-turn'],
     },
     {
       step: 2,
@@ -92,11 +104,14 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       kind: 'service',
       displayName: '生成重规划建议',
       phase: 'close',
-      impl: 'services/ai-teaching/ReplanAdvisoryService.ts build（endSession 流内调用）',
+      impl: 'services/ai-teaching/ReplanAdvisoryService.ts build + ReplanAttributionService.ts attribute（teaching-session-end.ts:649/675/706）',
       role: 'replan-advisory',
       summary: '课后生成重规划建议（保持、补强、放慢、重排、加速），只记录不执行',
       condition: 'after wrapup and learner projection refresh',
-      variableNode: 'replanAdvisory'
+      variableNode: 'replanAdvisory',
+      /* 同一步里另有一次 LLM 归因（不是 build 内部）：阈值建议成立时才调，
+         90s 硬超时、失败降级为阈值版——所以它不会拖垮收束。 */
+      callsSkills: ['skill:teaching-replan-attribution']
     },
   ],
   variableGraph: {

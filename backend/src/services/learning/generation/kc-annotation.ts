@@ -128,7 +128,32 @@ function mergeConceptKcs(
  * 合并是纯函数：幂等（同输入重复合并结果不变）、不丢其他阶段的条目。
  */
 function normKcLabel(name: unknown): string {
-  return typeof name === 'string' ? name.trim().replace(/\s+/g, '').toLowerCase() : '';
+  return typeof name === 'string'
+    ? name.trim().replace(/[\s·、，。：:()（）「」『』《》\-—_]+/g, '').toLowerCase()
+    : '';
+}
+
+function bigramJaccard(a: string, b: string): number {
+  if (a.length < 4 || b.length < 4) return 0;
+  const setA = new Set<string>();
+  const setB = new Set<string>();
+  for (let i = 0; i < a.length - 1; i += 1) setA.add(a.slice(i, i + 2));
+  for (let i = 0; i < b.length - 1; i += 1) setB.add(b.slice(i, i + 2));
+  let inter = 0;
+  for (const bg of setA) if (setB.has(bg)) inter += 1;
+  const union = setA.size + setB.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function isEquivalentKcLabel(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const shorter = Math.min(a.length, b.length);
+  const longer = Math.max(a.length, b.length);
+  if (shorter >= 4 && (a.includes(b) || b.includes(a)) && shorter / longer >= 0.7) {
+    return true;
+  }
+  return bigramJaccard(a, b) >= 0.58;
 }
 
 function remapCollidingStageKcs(
@@ -155,11 +180,22 @@ function remapCollidingStageKcs(
   const checkCandidate = (idRaw: unknown, nameRaw: unknown) => {
     const id = typeof idRaw === 'string' ? idRaw.trim() : '';
     const norm = normKcLabel(nameRaw);
-    if (!id || !norm) return;
+    if (!id || !norm || remap.has(id)) return;
     const prevNorm = prevNames.get(id);
-    if (!prevNorm) return;
-    if (prevNorm === norm || prevNorm.includes(norm) || norm.includes(prevNorm)) return;
-    remap.set(id, `s${stageNumber}-${id}`);
+    if (prevNorm) {
+      // 同 ID：语义等价直接复用，语义完全不同则加阶段前缀防覆盖
+      if (prevNorm === norm || prevNorm.includes(norm) || norm.includes(prevNorm)) return;
+      remap.set(id, `s${stageNumber}-${id}`);
+      return;
+    }
+    // 2026-12-11 审计修复：不同 ID 但与前序阶段某个已有 KC 高度同义（如「行变换保持列向量线性关系」
+    // vs「行变换保持列间线性关系」），自动重映射到既有 kcId，避免跨阶段语义分裂。
+    for (const [existingId, existingNorm] of prevNames.entries()) {
+      if (isEquivalentKcLabel(existingNorm, norm)) {
+        remap.set(id, existingId);
+        return;
+      }
+    }
   };
 
   for (const item of Array.isArray(stageOutput.conceptKcs) ? stageOutput.conceptKcs : []) {
@@ -184,11 +220,16 @@ function remapCollidingStageKcs(
           kcs: rawKcs.map((kc) => {
             if (!kc || typeof kc !== 'object') return kc;
             const rec = kc as Record<string, unknown>;
+            const mappedId = mapId(rec.kcId);
             return {
               ...rec,
-              kcId: mapId(rec.kcId),
+              kcId: mappedId,
               ...(Array.isArray(rec.prerequisiteKCs)
-                ? { prerequisiteKCs: rec.prerequisiteKCs.map(mapId) }
+                ? {
+                    prerequisiteKCs: Array.from(
+                      new Set(rec.prerequisiteKCs.map(mapId).filter((pid) => pid !== mappedId)),
+                    ),
+                  }
                 : {}),
             };
           }),
@@ -199,7 +240,9 @@ function remapCollidingStageKcs(
     ? stageOutput.taskKcLinks.map((link) => {
         if (!link || typeof link !== 'object') return link;
         const linkedKCs = (link as { linkedKCs?: unknown[] }).linkedKCs;
-        return Array.isArray(linkedKCs) ? { ...link, linkedKCs: linkedKCs.map(mapId) } : link;
+        return Array.isArray(linkedKCs)
+          ? { ...link, linkedKCs: Array.from(new Set(linkedKCs.map(mapId))) }
+          : link;
       })
     : stageOutput.taskKcLinks;
   const incGraph = stageOutput.kcGraph && typeof stageOutput.kcGraph === 'object'
@@ -217,15 +260,17 @@ function remapCollidingStageKcs(
           : {}),
         ...(Array.isArray(incGraph.edges)
           ? {
-              edges: incGraph.edges.map((e) =>
-                e && typeof e === 'object'
-                  ? {
-                      ...(e as Record<string, unknown>),
-                      from: mapId((e as Record<string, unknown>).from),
-                      to: mapId((e as Record<string, unknown>).to),
-                    }
-                  : e,
-              ),
+              edges: incGraph.edges
+                .map((e) =>
+                  e && typeof e === 'object'
+                    ? {
+                        ...(e as Record<string, unknown>),
+                        from: mapId((e as Record<string, unknown>).from),
+                        to: mapId((e as Record<string, unknown>).to),
+                      }
+                    : e,
+                )
+                .filter((e) => !(e && typeof e === 'object' && (e as Record<string, unknown>).from === (e as Record<string, unknown>).to)),
             }
           : {}),
       }
@@ -364,12 +409,39 @@ export async function persistKcAnnotationToPath(pathId: string, kcAnnotation: Kc
   });
 }
 
+/** 从已解析的 aiPromptTemplate.kcAnnotation 提取前序阶段已建好的 KC 清单（供 Stage 2+ 语义复用） */
+export function extractExistingKcsFromTemplate(
+  template: KcAnnotationTemplate | null | undefined,
+): Array<{ kcId: string; name: string; taxonomy: string }> {
+  const kcAnn = template && typeof template === 'object' ? (template as { kcAnnotation?: KcAnnotation }).kcAnnotation : null;
+  if (!kcAnn || typeof kcAnn !== 'object') return [];
+  const byId = new Map<string, { kcId: string; name: string; taxonomy: string }>();
+  const graphNodes = (kcAnn.kcGraph as { nodes?: Array<Record<string, unknown>> } | undefined)?.nodes;
+  for (const node of Array.isArray(graphNodes) ? graphNodes : []) {
+    const kcId = typeof node?.kcId === 'string' ? node.kcId.trim() : '';
+    const name = typeof node?.name === 'string' ? node.name.trim() : '';
+    const taxonomy = typeof node?.taxonomy === 'string' && node.taxonomy.trim() ? node.taxonomy.trim() : 'conceptual';
+    if (kcId && name && !byId.has(kcId)) byId.set(kcId, { kcId, name, taxonomy });
+  }
+  for (const group of Array.isArray(kcAnn.conceptKcs) ? kcAnn.conceptKcs : []) {
+    const kcs = Array.isArray((group as { kcs?: unknown[] })?.kcs) ? (group as { kcs: Array<Record<string, unknown>> }).kcs : [];
+    for (const kc of kcs) {
+      const kcId = typeof kc?.kcId === 'string' ? kc.kcId.trim() : '';
+      const name = typeof kc?.name === 'string' ? kc.name.trim() : '';
+      const taxonomy = typeof kc?.taxonomy === 'string' && kc.taxonomy.trim() ? kc.taxonomy.trim() : 'conceptual';
+      if (kcId && name && !byId.has(kcId)) byId.set(kcId, { kcId, name, taxonomy });
+    }
+  }
+  return Array.from(byId.values());
+}
+
 /**
  * 执行 KC 映射并持久化。返回落库的标注（失败/无输出返回 null，调用方无需判空分支）。
  */
 export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Promise<KcAnnotation | null> {
   const { pathId, userId, template, milestones, subtasks, callSkill, persist, materialize } = params;
   const cognitiveCore: KcCognitiveCoreLike | null = template?.cognitiveCore || template?.cognitiveDesign || null;
+  const existingKcs = extractExistingKcsFromTemplate(template);
 
   let kcAnnotation: KcAnnotation | null = null;
   try {
@@ -396,6 +468,7 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
         ...(clipKcText(t.acceptanceHint, 120) ? { acceptanceHint: clipKcText(t.acceptanceHint, 120) } : {}),
       })),
       prerequisiteTree: cognitiveCore?.prerequisiteTree || null,
+      ...(existingKcs.length > 0 ? { existingKcs } : {}),
     });
 
     if (kcResult?.success && kcResult?.output) {

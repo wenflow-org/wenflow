@@ -64,9 +64,12 @@
                 aria-label="运行模式"
                 block
               />
+              <!-- 2026-12-10 起跑走查：评审报告只对全流程（blackbox-api）生成；
+                   快速模拟跑完去报告页会 409「当前会话不是 blackbox-api 实验」。
+                   在选档处直接写明报告可用性，避免跑完才发现入口是死的。 -->
               <span class="vl-launch-mode-hint">{{ launchForm.mode === 'assisted'
-                ? '只跑目标 → 路径 → 课堂'
-                : '含学习状态与复习' }}</span>
+                ? '只跑目标 → 路径 → 课堂，不生成评审报告'
+                : '含学习状态与复习；跑完可生成评审报告' }}</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">对抗度</span>
@@ -270,17 +273,17 @@ defineExpose({ open })
 
 <style scoped>
 /* 抽屉正文：故事卡与更多设置在一列里自上而下读 */
-.vl-launch :deep(.mk-drawer__body) { display: grid; gap: 16px; align-content: start; }
+.vl-launch :deep(.mk-drawer__body) { display: grid; gap: var(--wf-space-4); align-content: start; }
 /* 必填标记走全局 .mk-field__req（原页内 .vl-req 蓝色是另一套「必填」语言） */
 .vl-launch-story { min-width: 0; }
 /* 故事标题是这条下拉的决策依据：弹层里允许折行读全，不做省略号截断 */
 .vl-launch-story :deep(.mk-listbox-opt) { white-space: normal; }
 .vl-launch-story :deep(.mk-listbox-opt__label) { overflow: visible; text-overflow: clip; }
 /* 平铺故事单选（≤5 个）：一张卡只回答「哪个故事、跑过几次、讲什么」。 */
-.vl-story-picker { display: grid; gap: 8px; }
+.vl-story-picker { display: grid; gap: var(--wf-space-2); }
 .vl-story-option {
   display: grid;
-  gap: 4px;
+  gap: var(--wf-space-1);
   width: 100%;
   padding: 10px 12px;
   text-align: left;
@@ -294,7 +297,7 @@ defineExpose({ open })
 .vl-story-option:hover { background: var(--mk-hover-surface); }
 .vl-story-option:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
 .vl-story-option.is-selected { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
-.vl-story-option__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.vl-story-option__top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
 .vl-story-option__top strong { min-width: 0; font-size: var(--mk-fs-body); }
 .vl-story-option__top span,
 .vl-story-option__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
@@ -315,6 +318,6 @@ defineExpose({ open })
 .vl-launch-more > summary::before { content: '▸'; margin-right: 6px; color: var(--mk-faint); }
 .vl-launch-more[open] > summary::before { content: '▾'; }
 /* 单列上下排：左列说明再长也不会把右列下拉顶到半空（2026-12-05 走查）。 */
-.vl-launch-more__body { display: grid; gap: 14px; margin-top: 10px; align-items: start; }
+.vl-launch-more__body { display: grid; gap: var(--wf-space-4); margin-top: 10px; align-items: start; }
 .vl-launch-mode-hint { display: block; margin-top: 5px; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); }
 </style>

@@ -146,6 +146,19 @@ describe('normalizeSourceUrl', () => {
     expect(normalizeSourceUrl('https://www.example.com/a?x=1')).toBe('https://www.example.com/a?x=1');
     expect(normalizeSourceUrl('not a url')).toBe('not a url');
   });
+
+  it('剔除渠道跟踪参数，保留业务查询参数（同一篇文章的 utm 变体归一）', () => {
+    expect(normalizeSourceUrl('https://example.com/a?utm_source=wx&utm_medium=social&id=42'))
+      .toBe('https://example.com/a?id=42');
+    expect(normalizeSourceUrl('https://example.com/a?gclid=abc&fbclid=def&page=2'))
+      .toBe('https://example.com/a?page=2');
+    // 纯跟踪参数 → 不留下孤立的 ?
+    expect(normalizeSourceUrl('https://example.com/a?utm_source=x&utm_campaign=y'))
+      .toBe('https://example.com/a');
+    // 大小写不敏感，但不误伤普通参数
+    expect(normalizeSourceUrl('https://example.com/a?UTM_Source=x&utm=keep'))
+      .toBe('https://example.com/a?utm=keep');
+  });
 });
 
 describe('findWebRecordByTitle 库优先查找', () => {

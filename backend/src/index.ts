@@ -39,6 +39,7 @@ import {
   runSkillModelConfigSeed,
 } from './bootstrap/seeds';
 import { auditSensitiveStoragePermissions, refreshNetworkPolicyBootstrap } from './bootstrap/runtime-policy';
+import { warmPluginStates } from './services/plugin-states.service';
 import {
   startMaintenanceSchedulers,
   runVirtualLabStartupRecovery,
@@ -126,6 +127,10 @@ export async function startServer() {
       runAdminPageColdWarmup,
       markReady: () => lifecycle.markReady(),
     }, handles);
+    // 插件启停缓存预热（2026-12-10）：path/教学内部入口用 isPluginEnabledSync 自检，
+    // 冷缓存默认「启用」——重启后必须先水合，否则管理员已停用的「联网」会被当成启用。
+    // warmPluginStates 内部 catch，失败按默认启用处理，不阻塞启动。
+    await warmPluginStates();
     promptHotReloadService.start();
     logger.info(`🚀 Server is running on port ${PORT}`);
     logger.info(`📚 API Documentation: http://localhost:${PORT}/api`);

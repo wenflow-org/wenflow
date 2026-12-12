@@ -513,6 +513,7 @@ async function collectOpenSessions(): Promise<void> {
   try {
     const active = await aiTeachingAPI.getActiveSessions();
     openSessions.value = Array.isArray(active) ? active : [];
+  // eslint-disable-next-line local/no-silent-empty-catch -- 活跃课堂为辅：主 feed 失败已由 feedError 呈现，这里不重复打扰
   } catch {
     openSessions.value = [];
   }
@@ -728,7 +729,7 @@ onBeforeUnmount(() => {
   max-height: calc((100dvh - var(--nc-panel-top, 64px) - 20px) / var(--vp-zoom, 1));
   display: flex;
   flex-direction: column;
-  border-radius: 16px; /* 圆角阶梯：弹层 */
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--mk-shadow-pop); /* 弹层档 */
@@ -764,7 +765,7 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 20%; right: 20%; bottom: 0;
   height: 2px;
-  border-radius: 4px; /* 阶梯下限内芯 4 */
+  border-radius: var(--mk-radius-xs); /* 阶梯下限内芯 4 */
   background: var(--blue);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -899,12 +900,12 @@ onBeforeUnmount(() => {
 .nc__task-content { position: relative; flex: 1; min-width: 0; display: grid; gap: 2px; }
 .nc__task-content--link { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--mk-radius-sm); }
 .nc__task-content--link:hover .nc__task-label { color: var(--blue-deep); text-decoration: underline; }
-.nc__task-bar { width: 3px; align-self: stretch; border-radius: 4px; background: var(--blue); }
+.nc__task-bar { width: 3px; align-self: stretch; border-radius: var(--mk-radius-xs); background: var(--blue); }
 .nc__task-bar--done { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-bar--ok { background: var(--green); }
 .nc__task-bar--err { background: var(--red); }
 .nc__task-bar--muted { background: color-mix(in srgb, var(--ink) 22%, transparent); }
-.nc__task-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nc__task-row { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .nc__task-row strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
 .nc__task-label {
   flex: none;
@@ -944,13 +945,13 @@ onBeforeUnmount(() => {
 .nc__task-detail { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .nc__task-progress {
   height: 3px;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   background: color-mix(in srgb, var(--blue) 14%, transparent);
   overflow: hidden;
 }
 .nc__task-progress i {
   display: block; height: 100%; width: 38%;
-  border-radius: 4px;
+  border-radius: var(--mk-radius-xs);
   /* 原「蓝→#8d6bff 紫」为旧强调色残余 → 收敛到全站进度条同款蓝→青 */
   background: linear-gradient(90deg, var(--blue), var(--cyan));
   animation: nc-slide 1.3s ease-in-out infinite;
@@ -983,7 +984,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 4px 6px 0;
 }
 .nc__all-logs {
@@ -1003,7 +1004,7 @@ onBeforeUnmount(() => {
 .nc__empty {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 34px 16px;
   color: var(--faint);
   font-size: calc(13px * var(--mk-fs-scale));
@@ -1012,7 +1013,7 @@ onBeforeUnmount(() => {
 .nc__empty p { margin: 0; font-weight: 700; color: var(--muted); }
 .nc__empty-icon { font-size: calc(22px * var(--mk-fs-scale)); }
 /* 空态次级出口：纯文字链，热区用 padding 撑到触控带 */
-.nc__empty-links { display: flex; gap: 16px; margin-top: 2px; }
+.nc__empty-links { display: flex; gap: var(--wf-space-4); margin-top: 2px; }
 .nc__empty-links a {
   display: inline-flex; align-items: center; min-height: 36px;
   padding: 0 2px;
@@ -1028,7 +1029,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 8px 14px;
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);

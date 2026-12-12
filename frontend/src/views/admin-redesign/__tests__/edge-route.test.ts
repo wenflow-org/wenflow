@@ -18,6 +18,7 @@ import {
   needsLaneRoute,
   pickRowGutter,
   singleColumnBusX,
+  stackedDrop,
   verticalOverlap,
   type CardBox,
 } from '../edgeRoute'
@@ -26,25 +27,37 @@ const box = (left: number, top: number, w = CELL_W, h = 160): CardBox => ({
   left, top, right: left + w, bottom: top + h,
 })
 
-describe('列缝：只在卡片列之间', () => {
-  it('两列时间隙在两列中间，单列/末列退到卡片外侧', () => {
-    const lefts = columnLefts([box(0, 0), box(364, 0)])
-    expect(lefts).toEqual([0, 364])
-    expect(gutterRight(lefts, 0)).toBe((0 + CELL_W + 364) / 2) // 332，落在 300..364 的空档里
-    expect(gutterRight(lefts, 364)).toBe(364 + CELL_W + 12) // 末列：卡片外侧
-    expect(gutterLeft(lefts, 0)).toBe(-12)
-    expect(gutterLeft(lefts, 364)).toBe((0 + CELL_W + 364) / 2)
+describe('列缝：只在卡片列之间（按实际右缘算）', () => {
+  it('两列时间隙在两卡之间，末列/首列退到卡片外侧', () => {
+    const a = box(0, 0)
+    const b = box(364, 0)
+    const cards = [a, b]
+    expect(columnLefts(cards)).toEqual([0, 364])
+    expect(gutterRight(cards, a)).toBe((CELL_W + 364) / 2) // 332，落在 300..364 的空档里
+    expect(gutterRight(cards, b)).toBe(364 + CELL_W + 12)   // 末列：卡片外侧
+    expect(gutterLeft(cards, a)).toBe(-12)
+    expect(gutterLeft(cards, b)).toBe((CELL_W + 364) / 2)
+  })
+
+  /* 2026-12-10 实测：旧实现用 `left + CELL_W` 推定右缘，闸口胶囊只有 156 宽，
+     `(434+300+654)/2 = 694` 而下一列从 654 起 —— 走廊整段落进下一张卡，竖线穿卡 54px。 */
+  it('窄胶囊（156）与窄出口卡（168）落缝时都不越过下一列左缘', () => {
+    const pill = box(434, 58, 156, 59)
+    const next = box(654, 58)
+    expect(gutterRight([pill, next], pill)).toBe((590 + 654) / 2)
+    const sink = box(1572, 455, 168, 142)
+    const prev = box(1162, 99)
+    expect(gutterLeft([prev, sink], sink)).toBe((1462 + 1572) / 2)
   })
 
   it('单列堆叠：两侧缝都在卡片外侧，绝不落回卡片内部', () => {
     // 2026-12-09 实测：原实现 `left + CELL_W + 30` 在单列时算到画布外，竖线跑出可视区
-    const lefts = columnLefts([box(14, 0), box(14, 300), box(14, 600)])
-    expect(lefts).toEqual([14])
-    expect(isSingleColumn([box(14, 0), box(14, 300)])).toBe(true)
-    const gr = gutterRight(lefts, 14)
-    const gl = gutterLeft(lefts, 14)
-    expect(gr).toBeGreaterThan(14 + CELL_W)
-    expect(gl).toBeLessThan(14)
+    const cards = [box(14, 0), box(14, 300), box(14, 600)]
+    expect(columnLefts(cards)).toEqual([14])
+    expect(isSingleColumn(cards)).toBe(true)
+    const first = cards[0]
+    expect(gutterRight(cards, first)).toBeGreaterThan(14 + CELL_W)
+    expect(gutterLeft(cards, first)).toBeLessThan(14)
   })
 })
 
@@ -52,7 +65,7 @@ describe('needsLaneRoute：什么时候必须绕行', () => {
   const src = box(464, 100)
   const dst = box(828, 100)
   const base = {
-    phaseRows: true, singleColumn: false, srcCard: src, dstCard: dst, others: [] as CardBox[],
+    singleColumn: false, srcCard: src, dstCard: dst, others: [] as CardBox[],
     y1: 130, y2: 130, x1: src.right + 6, dstAnchorX: dst.left - 6,
   }
 
@@ -74,64 +87,115 @@ describe('needsLaneRoute：什么时候必须绕行', () => {
     expect(needsLaneRoute({ ...base, singleColumn: true })).toBe(false)
   })
 
-  it('没有相位分行（01/02 线性链）→ 不启用新路由，保持原行为', () => {
-    expect(needsLaneRoute({ ...base, phaseRows: false, dstCard: box(828, 700) })).toBe(false)
+  it('无相位布局（学情主链行 + 旁路行）同样启用：跨行时贝塞尔会横穿中间那排', () => {
+    // 2026-12-10 实测学情页：旁路卡→出口的横线整段压过「学习表现预测」292px。
+    // 原先靠 phaseRows 挡掉了非相位布局，正好把这类图漏在旧兜底走法里；现在两种布局同一套判据。
+    expect(needsLaneRoute({ ...base, dstCard: box(828, 700) })).toBe(true)
   })
 })
 
-describe('行缝：跨行横线必须走在行与行之间', () => {
-  /** 该 y 是否被任何一张卡在纵向覆盖（即这条横线会压到卡上） */
-  const coveredAt = (y: number, cards: CardBox[]) =>
-    cards.some((r) => y > r.top + 3 && y < r.bottom - 3)
+describe('行缝：横穿必须走在空档里，且不绕远', () => {
+  const blockedAt = (y: number, cards: CardBox[], x1: number, x2: number) => hBlocked(cards, y, x1, x2)
 
-  it('中间隔着一行卡时，行缝必须避开那一行（取最短的合法空档即可，不必绕到最下面）', () => {
-    const src = box(464, 100, CELL_W, 160)   // 底 260
-    const dst = box(464, 900, CELL_W, 160)   // 顶 900
-    const middleRow = [box(464, 400, CELL_W, 400), box(828, 400, CELL_W, 400)] // 400..800
-    const gy = pickRowGutter({ below: true, srcCard: src, dstCard: dst, others: middleRow, shift: 0 })
-    // 核心不变量：横线所在高度不被中间那排卡覆盖
-    expect(coveredAt(gy, middleRow)).toBe(false)
-    // 且落在源卡与目标卡之间（不越过目标）
-    expect(gy).toBeGreaterThan(src.bottom)
-    expect(gy).toBeLessThan(dst.top)
+  it('中间一排卡挡着时，横线落在源/目标之间的空档里（不压卡）', () => {
+    const src = box(464, 100, CELL_W, 160)   // 100..260
+    const dst = box(464, 900, CELL_W, 160)   // 900..1060
+    const middleRow = [box(600, 400, 600, 400)] // 400..800，横跨走廊
+    const gy = pickRowGutter({
+      srcCard: src, dstCard: dst, others: middleRow, shift: 0,
+      y1: 130, y2: 930, x1: 770, x2: 940,
+    })
+    expect(blockedAt(gy, [src, dst, ...middleRow], 770, 940)).toBe(false)
+    expect(gy).toBeGreaterThan(src.bottom - 20)
+    expect(gy).toBeLessThan(dst.top + 20)
   })
 
-  it('中间行与源卡重叠时，行缝被推到该行下方（不能停在重叠带里）', () => {
-    const src = box(464, 100, CELL_W, 300)  // 底 400
-    const dst = box(464, 900, CELL_W, 160)
-    const middleRow = [box(464, 350, CELL_W, 400)] // 350..750，与源卡重叠
-    const gy = pickRowGutter({ below: true, srcCard: src, dstCard: dst, others: middleRow, shift: 0 })
-    expect(coveredAt(gy, middleRow)).toBe(false)
-    expect(gy).toBeGreaterThan(middleRow[0].bottom)
+  /* 2026-12-10 实测：仿真「评测」列三张高卡首尾相接（379 / 673 / 999），
+     learn-turn→出口 的横线原来停在 y=290，正好压在 referee 的纵向区间里（294px 穿卡）。 */
+  it('目标列被三张高卡填满时，横线钻进 14px 的行缝而不是压在卡上', () => {
+    const src = box(752, 292, CELL_W, 369)    // 292..661
+    const dst = box(1526, 455, 168, 142)      // 出口卡 455..597
+    const col = [box(1116, 99, CELL_W, 280), box(1116, 393, CELL_W, 280), box(1116, 687, CELL_W, 312)]
+    const gy = pickRowGutter({
+      srcCard: src, dstCard: dst, others: col, shift: 0,
+      y1: 604, y2: 512, x1: 1096, x2: 1483,
+    })
+    expect(blockedAt(gy, [src, dst, ...col], 1096, 1483)).toBe(false)
   })
 
-  it('没有中间卡时贴近目标卡外侧 12px', () => {
-    const src = box(0, 0, CELL_W, 160)
-    const dst = box(0, 700, CELL_W, 160)
-    expect(pickRowGutter({ below: true, srcCard: src, dstCard: dst, others: [], shift: 0 })).toBe(dst.top - 12)
+  it('整排都被堵死时退到所有卡之外（兜底候选永远存在）', () => {
+    const wall = [box(-500, -500, 3000, 4000)]
+    const src = box(0, 0, CELL_W, 100)
+    const dst = box(0, 200, CELL_W, 100)
+    const gy = pickRowGutter({
+      srcCard: src, dstCard: dst, others: wall, shift: 0,
+      y1: 50, y2: 250, x1: 306, x2: 400,
+    })
+    expect(gy < wall[0].top || gy > wall[0].bottom).toBe(true)
+  })
+
+  /* 2026-12-10 回钩：胶囊与回合卡同顶（都从 y=99 起），旧实现按卡片上沿判方向 → 往上找，
+     行缝跑到入口卡上方 39，整条线绕出画布顶再折回来。距离折扣把行缝压回两端之间。 */
+  it('两端之间有可用空档时不会绕到锚点之外（不画回钩）', () => {
+    const src = box(0, 0, 156, 100)
+    const dst = box(364, 0, CELL_W, 400)
+    const gy = pickRowGutter({
+      srcCard: src, dstCard: dst, others: [], shift: 0,
+      y1: 50, y2: 300, x1: 162, x2: 358,
+    })
+    expect(gy).toBeGreaterThanOrEqual(50)
+    expect(gy).toBeLessThanOrEqual(300)
   })
 
   it('多条边按 shift 错开，不叠成一根', () => {
-    const src = box(0, 0, CELL_W, 160)
-    const dst = box(0, 700, CELL_W, 160)
-    const a = pickRowGutter({ below: true, srcCard: src, dstCard: dst, others: [], shift: -6 })
-    const b = pickRowGutter({ below: true, srcCard: src, dstCard: dst, others: [], shift: 6 })
-    expect(b - a).toBe(12)
-  })
-
-  it('向上回写（目标在上方）时行缝在目标卡下沿之外，且避开中间行', () => {
-    const src = box(0, 900, CELL_W, 160)
-    const dst = box(0, 100, CELL_W, 160)
-    expect(pickRowGutter({ below: false, srcCard: src, dstCard: dst, others: [], shift: 0 })).toBe(dst.bottom + 12)
-    const middleRow = [box(0, 400, CELL_W, 300)] // 400..700
-    const gy = pickRowGutter({ below: false, srcCard: src, dstCard: dst, others: middleRow, shift: 0 })
-    expect(coveredAt(gy, middleRow)).toBe(false)
+    const src = box(464, 100, CELL_W, 160)
+    const dst = box(464, 900, CELL_W, 160)
+    const middleRow = [box(600, 400, 600, 400)]
+    const a = pickRowGutter({ srcCard: src, dstCard: dst, others: middleRow, shift: -10, y1: 130, y2: 930, x1: 770, x2: 940 })
+    const b = pickRowGutter({ srcCard: src, dstCard: dst, others: middleRow, shift: 10, y1: 130, y2: 930, x1: 770, x2: 940 })
+    expect(a).not.toBe(b)
   })
 })
 
-describe('同列判定：分行后不能只看 left', () => {
-  it('相位分行：上一行第 1 列 → 下一行第 1 列 不算同列（否则跨行流转会画成 Bus 折线）', () => {
-    expect(isSameColumn({ srcCard: box(464, 100), dstCard: box(464, 700), singleColumn: false })).toBe(false)
+describe('stackedDrop：同列紧邻直接底→顶', () => {
+  it('同列、只隔一个车道缝 → 垂直直落，落在两卡重叠区的中点', () => {
+    const src = box(0, 0, CELL_W, 440)
+    const dst = box(0, 456, CELL_W, 280) // 车道缝 16px
+    const drop = stackedDrop({ srcCard: src, dstCard: dst, others: [] })
+    expect(drop).not.toBeNull()
+    expect(drop!.x).toBe(150)
+    expect(drop!.y1).toBe(442)
+    expect(drop!.y2).toBe(454)
+  })
+
+  it('窄胶囊落向宽卡时取重叠区中点（不在胶囊右角上）', () => {
+    const src = box(0, 0, 156, 59)
+    const dst = box(0, 73, CELL_W, 200)
+    const drop = stackedDrop({ srcCard: src, dstCard: dst, others: [] })
+    expect(drop!.x).toBe(78)
+  })
+
+  it('中间夹着别的卡 / 跨列 / 间距过大 → 不直落（交给列缝绕行）', () => {
+    const src = box(0, 0, CELL_W, 160)
+    const dst = box(0, 400, CELL_W, 160)
+    expect(stackedDrop({ srcCard: src, dstCard: dst, others: [box(0, 200, CELL_W, 160)] })).toBeNull()
+    expect(stackedDrop({ srcCard: src, dstCard: box(364, 176, CELL_W, 160), others: [] })).toBeNull()
+    // 隔了 240px：中间本该有东西，硬连成一条竖线会读成「跳过了一步」
+    expect(stackedDrop({ srcCard: src, dstCard: dst, others: [] })).toBeNull()
+  })
+
+  it('目标在上方（反向）不直落', () => {
+    const src = box(0, 456, CELL_W, 280)
+    const dst = box(0, 0, CELL_W, 440)
+    expect(stackedDrop({ srcCard: src, dstCard: dst, others: [] })).toBeNull()
+  })
+})
+
+describe('同列判定：转置成相位列后，同 left 就是同列', () => {
+  it('同一相位列内上下相邻 → 同列（走 Bus 走廊，不能从右缘横着穿出去）', () => {
+    // 2026-12-10 相位由「行」改为「列」：同一个 left 的上下两张卡属于同一相位，必须竖着连。
+    // 旧实现要求 sameRow，会把它们判成跨列 → 线从右缘横切整排。
+    expect(isSameColumn({ srcCard: box(464, 100), dstCard: box(464, 700), singleColumn: false })).toBe(true)
   })
 
   it('同一网格行的两张同 left 卡算同列', () => {

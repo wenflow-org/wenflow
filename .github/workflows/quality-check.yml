@@ -100,6 +100,32 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  test-integration:
+    name: Tests backend (real DB integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+      - name: Generate Prisma clients
+        run: npm run prisma:generate
+        working-directory: backend
+      - name: Deploy database migrations
+        run: npm --prefix backend run prisma:migrate:deploy:all
+      - name: Run real-DB integration tests
+        # 门控套件默认 describe.skip；这里显式打开，覆盖 mock 单测测不出的
+        # Prisma 校验 / 事务 / 唯一约束 / outbox 调度（2026-10-29 durationMs: not:null 事故同类）。
+        run: npm --prefix backend run test:integration
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
   test-frontend:
     name: Tests frontend (coverage)
     runs-on: ubuntu-latest

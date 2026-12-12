@@ -677,6 +677,17 @@ router.get('/:id/stories', async (req: Request, res) => {
                   return null;
                 }
               })(),
+              /* 2026-12-10：已请求停止但循环还没走到安全点（最长一个 pause 间隔）时，
+                 autopilot.status 仍是 running。故事池的「进行中」计数若只看 status，
+                 运营点完暂停会看到「已暂停」提示 + 仍是「进行中」的计数，两处打架。 */
+              autopilotStopRequested: (() => {
+                try {
+                  const sr = JSON.parse(session.stageResults || '{}');
+                  return sr?.autopilot?.stopRequested === true;
+                } catch {
+                  return false;
+                }
+              })(),
             }))
         : [];
 
@@ -701,7 +712,10 @@ router.get('/:id/stories', async (req: Request, res) => {
           runningCount: runs.filter((item) => {
             const st = String(item.status || '').toLowerCase();
             if (!['running', 'created', 'queued'].includes(st)) return false;
-            return String(item.autopilotStatus || '') !== 'stopped';
+            if (String(item.autopilotStatus || '') === 'stopped') return false;
+            // 已请求停止：与 classifySessionRunPhase 同口径，立刻不算「进行中」
+            if (item.autopilotStopRequested === true) return false;
+            return true;
           }).length,
         },
         latestRun,

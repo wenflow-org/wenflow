@@ -62,7 +62,7 @@ const adminSession = hasAdminSession();
 
 .not-found-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--wf-space-3);
   justify-content: center;
   flex-wrap: wrap;
 }

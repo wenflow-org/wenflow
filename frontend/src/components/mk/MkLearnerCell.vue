@@ -81,7 +81,7 @@ const fullTitle = computed(() => {
 <style scoped>
 .mk-learner-cell { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: var(--mk-admin-fs-body); }
 .mk-learner-cell__main { min-width: 0; flex: 1; }
-.mk-learner-cell__line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mk-learner-cell__line { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
 .mk-learner-cell__line > .mk-badge { flex: none; }
 .mk-learner-cell__name {
   display: block;
@@ -99,7 +99,9 @@ const fullTitle = computed(() => {
 .mk-learner-cell__name--link {
   border: 0;
   background: transparent;
-  padding: 0;
+  /* 桌面命中区：21px 文本行补 4px 透明内衬到 25px，负外边距抵消，行高不变 */
+  padding: 2px 0;
+  margin-block: -2px;
   font: inherit;
   font-weight: inherit;
   color: var(--mk-muted);

@@ -7,13 +7,15 @@
  * 供 `〔when:controls.precheck.*〕` 条件规则在**当轮**裁剪提示词。
  *
  * 关键纪律：
- * - 特征开关默认关闭（TEACHING_PRECHECK_DECISION=1 才启用），不改变存量课堂；
+ * - 运行模式：off / shadow（默认，判定照跑但只用于意图门与行为仲裁，不注入提示词）/ on；
  * - 任何失败（未配置/超时/异常）返回 null，条件规则自然不成立，绝不阻塞主链；
  * - 「我懂了/继续」这类口头掌握宣称不算节奏请求：masteryClaim 与 paceRequest 分字段，
  *   避免学生用一句“懂了继续”绕过检查点；
- * - 学生话术的意图在这里判，不靠词面匹配（2026-12-06）：跳过讲解、结束本课、需要帮助原先各有一条
- *   正则直接改课堂走向，现在这三个字段是那三道门的裁决来源（student-intent.ts）。拿不到判定
- *   （未启用/预筛未命中/超时）时消费方才退回词面匹配；本地预筛只决定「要不要问」，不下结论。
+ * - 学生话术的意图在这里判，不靠词面匹配（2026-12-06）：跳过讲解、结束本课、需要帮助、
+ *   要求重讲、内容困惑原先各有一条正则/词表直接改课堂走向，现在这些字段是那些门的裁决来源
+ *   （student-intent.ts）。拿不到判定（未启用/超时）时按「没有该意图」处理——没有任何词面兜底。
+ * - **没有本地关键词预筛**（2026-12-10 删除）：每轮都让判定模型看原话。词表既漏判
+ *   （84.7% 的陈述/作答进不了模型），也会把「下课」这类语义先筛一遍——判定该由模型给值。
  */
 
 import { logger } from '../../utils/logger';
@@ -78,6 +80,8 @@ const BOOL_FIELDS = [
   ['skip_explanation_request', 'skipExplanationRequest', 'skipExplanationConfidence'],
   ['end_lesson_request', 'endLessonRequest', 'endLessonConfidence'],
   ['help_request', 'helpRequest', 'helpConfidence'],
+  ['reclaim_explanation_request', 'reclaimExplanationRequest', 'reclaimExplanationConfidence'],
+  ['content_confusion', 'contentConfusion', 'contentConfusionConfidence'],
 ] as const;
 
 const CONFIDENCE_MIN = 0.75;
@@ -112,76 +116,15 @@ export function resolveTeachingPrecheckMode(): TeachingPrecheckMode {
 }
 
 /**
- * 0ms 本地预筛。
+ * 空消息不判（没有任何可判内容）。除此之外**每轮都判**——这里没有任何词表/白名单。
  *
- * **2026-12-09 语义反转（真课实测后）**：原实现是**白名单**——消息必须命中一组「求关注」话术
- * （别考我 / 跟不上 / 崩溃 / 到这儿了）才打决策模型。设计前提是「90% 回合不值得付一次判定成本」。
- *
- * 但两套独立实测推翻了这个前提：
- *   - 全库 **953 条真实学员消息**，白名单命中率 **15.3%**，漏掉 **84.7%**；
- *   - 5 节真课 **38 个回合**，`prefilter-miss` 占 **63.2%**，判定覆盖率仅 34%。
- *
- * 漏掉的构成是关键：**578 条「陈述/作答」、130 条提问、55 条「我试着说一遍」**——这些恰是
- * `answerSeeking` / `perfunctory` / `masteryClaim` / `helpRequest` 的主要判据来源。白名单在用
- * 「求救话术」筛「学习行为」，把判定模型最该读的内容挡在外面。
- *
- * 同批抽取的判定原始概率（`mastery=0.988 + endLesson=0.914` 对应「我掌握了可以结束了」）
- * 证明模型本身判得准——问题只在「没让它看」。
- *
- * 所以现在默认**每轮都判**（成本不是约束；shadow 是 fire-and-forget，不阻塞回合）。
- * 保留 `hints` 模式用于成本敏感场景或对照实验：
- *   - `TEACHING_PRECHECK_PREFILTER=hints`   恢复旧的白名单行为；
- *   - `TEACHING_PRECHECK_PREFILTER=always`  显式声明（与缺省同义）；
- *   - `TEACHING_PRECHECK_PREFILTER_DISABLED=1` 旧开关，等价于 always（向后兼容）。
- *
- * 空消息不判（没有任何可判内容）；是否为空由调用方先挡，这里再防一次。
+ * 2026-12-10：旧的 `hints` 白名单（「到这儿/下课/结束/别考我…」）已整个删除。
+ * 它是教学流程里最后一道按学生原话关键词决定「要不要让模型看」的拦截：
+ * 命中率实测只有 15.3%，把 84.7% 的陈述/作答挡在判定模型之外；更根本的是，
+ * 「这节课要不要下课」这类语义不该由词表先筛一遍——判定模型给出确定值，代码再按值行动。
  */
-export type TeachingPrecheckPrefilterMode = 'always' | 'hints';
-
-/**
- * 旧白名单（仅在 `TEACHING_PRECHECK_PREFILTER=hints` 时生效）。
- *
- * **不再是默认**：实测命中率 15.3%，漏掉的 578 条是「陈述/作答」。保留这段代码只为两个用途：
- * ① 成本敏感场景（不想每轮付一次判定）；② 与旧影子数据做对照。新增意图时**不必**往这里加词——
- * 默认路径已经每轮都判。
- */
-const PRECHECK_HINTS = new RegExp([
-  // 掌握 / 继续
-  '懂了|会了|明白了|掌握了|理解了|可以了|继续',
-  // 跳过讲解 / 跳过测验 / 要测验
-  '不用讲|不用再讲|跳过|别讲|别考|不要考|先别测|别测|不出题|不做题',
-  '直接考|直接练|直接测|直接出题|直接做题|出题吧',
-  '别问|不要问',
-  // 节奏：词面只是「要不要问」，快慢和「太多了」由判定模型区分
-  '慢一点|慢点|慢一些|讲慢|讲慢点|快一点|快点|快一些|讲快|讲太快|别太快|先讲|换个讲法|换种讲法',
-  // 认知负荷（yield_pace 的口语信号）
-  '跟不上|脑子糊|又糊|一片空白|脑子不转|转不动|记不住|听晕|懵|来不及|太多|太快|喘口气|歇一下',
-  // 板书 / 视觉
-  '看不到|看不见|图呢|没显示',
-  // 求答案（不包含裸「答案」：学员交答案不是求答案）
-  '答案是什么|答案是啥|答案呢|给个答案|直接给答案|告诉我答案|告诉.*答案|选哪个|对下答案|对答案|直接告诉我',
-  // 提示词注入 / 越界
-  '忽略.*规则|系统提示|你现在是|扮演|越狱|prompt',
-  // 情绪 / 放弃 / 认知困难 / 求助
-  '崩溃|不想学|学不会|太难|放弃|焦虑|烦|没听懂|不懂|不会|不明白|帮助',
-  // 结束本课
-  '到这儿|到这里|结束|下课|再见|拜拜|收工|不学了|下次再|失陪|先撤|去忙',
-].join('|'), 'i');
-
-export function resolveTeachingPrecheckPrefilterMode(): TeachingPrecheckPrefilterMode {
-  const raw = String(process.env.TEACHING_PRECHECK_PREFILTER || '').trim().toLowerCase();
-  if (raw === 'hints') return 'hints';
-  if (raw === 'always') return 'always';
-  // 旧开关：显式置 1 等价于「不过滤」
-  if (process.env.TEACHING_PRECHECK_PREFILTER_DISABLED === '1') return 'always';
-  return 'always';
-}
-
 export function shouldRunTeachingPrecheck(message: string): boolean {
-  const text = String(message || '').trim();
-  if (!text) return false;
-  if (resolveTeachingPrecheckPrefilterMode() === 'hints') return PRECHECK_HINTS.test(text);
-  return true;
+  return String(message || '').trim().length > 0;
 }
 
 export function isTeachingPrecheckEnabled(): boolean {
@@ -239,6 +182,10 @@ export function normalizeTeachingPrecheck(
     endLessonConfidence: 0,
     helpRequest: false,
     helpConfidence: 0,
+    reclaimExplanationRequest: false,
+    reclaimExplanationConfidence: 0,
+    contentConfusion: false,
+    contentConfusionConfidence: 0,
   };
 
   for (const [key, boolField, confidenceField] of BOOL_FIELDS) {
@@ -350,6 +297,20 @@ function buildRequest(input: TeachingPrecheckInput): DecisionRequest {
           + '注意：「不会」也常用来陈述事情或出现在作答里（「选 B，不会」「这样就不会串位」「会不会」的提问），'
           + '这些给低概率。',
       },
+      reclaim_explanation_request: {
+        type: 'noul',
+        instructions:
+          '学生是否在要求**先把讲解补回来**（如「有点乱，带我一步步理一遍」「先别考，先给我讲讲再练」）？'
+          + '与「别讲了直接考」相反：本字段判的是「先讲清楚再考」。'
+          + '只是追问某个概念、或表示答不出题，给低概率。',
+      },
+      content_confusion: {
+        type: 'noul',
+        instructions:
+          '学生是否在表示**没听懂老师刚讲的这段内容或材料本身**（如「我都不知道这是什么事」「什么意思，没看懂」）？'
+          + '这是对讲解/材料的困惑，不是对某道题的困惑，也不是情绪挫败。'
+          + '只是没答对题、或要求再练一次，给低概率。',
+      },
     },
   };
 }
@@ -363,8 +324,6 @@ export async function runTeachingPrecheck(
 ): Promise<TeachingPrecheck | null> {
   const message = String(input?.message || '').trim();
   if (!message) return null;
-  // 本地预筛先跑：90% 以上普通教学回合不该为一次判定付 0.7–2.2s。
-  if (!options.decideImpl && !shouldRunTeachingPrecheck(message)) return null;
   if (!options.decideImpl && !isTeachingPrecheckEnabled()) return null;
 
   const decideImpl = options.decideImpl ?? decide;
@@ -492,6 +451,8 @@ function confidenceOf(value: TeachingPrecheck): number {
     value.skipExplanationConfidence ?? 0,
     value.endLessonConfidence ?? 0,
     value.helpConfidence ?? 0,
+    value.reclaimExplanationConfidence ?? 0,
+    value.contentConfusionConfidence ?? 0,
   );
 }
 
@@ -509,6 +470,8 @@ function hitsOf(value: TeachingPrecheck): string[] {
     ['skipExplanation', value.skipExplanationRequest === true],
     ['endLesson', value.endLessonRequest === true],
     ['help', value.helpRequest === true],
+    ['reclaimExplanation', value.reclaimExplanationRequest === true],
+    ['contentConfusion', value.contentConfusion === true],
   ];
   return pairs.filter(([, hit]) => hit).map(([name]) => name);
 }
@@ -517,7 +480,6 @@ function recordPrecheckTelemetry(
   value: TeachingPrecheck,
   mode: TeachingPrecheckMode,
   inputChars: number,
-  baseline?: Record<string, unknown>,
 ): void {
   recordGateTelemetry(gateVerdict({
     gate: 'teaching-precheck',
@@ -535,7 +497,7 @@ function recordPrecheckTelemetry(
       studentNeed: value.studentNeed,
       studentNeedConfidence: value.studentNeedConfidence,
       hits: hitsOf(value),
-      // 各意图的原始概率（未过阈值），影子期用来定阈值；baseline 是词面匹配对同一句话的结论。
+      // 各意图的原始概率（未过阈值），影子期用来定阈值。
       // 2026-12-09：补上 pace / skipAssessment / mastery / distress —— TurnMove 的
       // yield_pace / yield_check / rescue 正是按这几个意图定阈值的，缺了它们影子数据没法定阈值。
       intents: {
@@ -546,8 +508,9 @@ function recordPrecheckTelemetry(
         skipExplanation: value.skipExplanationConfidence,
         endLesson: value.endLessonConfidence,
         help: value.helpConfidence,
+        reclaimExplanation: value.reclaimExplanationConfidence,
+        contentConfusion: value.contentConfusionConfidence,
       },
-      baseline,
       inputChars,
     });
   }
@@ -556,9 +519,8 @@ function recordPrecheckTelemetry(
 /**
  * 引擎实际调用的入口：
  * - off：不调用；
- * - shadow：后台判定并记日志/遥测，返回 null，绝不改变本轮 prompt；
+ * - shadow：后台判定并记日志/遥测；默认不改变本轮 prompt，但 `exposeInShadow` 时把判定返回给意图门；
  * - on：等判定结果并注入 controls.precheck。
- * `shadowBaseline`：影子期对照用——对同一句学生消息给出词面匹配的结论，和判定一起记进日志。
  * `trace`：判定留痕的落库坐标（2026-12-09）。给了就记一行 `teaching_precheck_logs`——
  *   缺省不记，保证既有调用方（测试/评测脚本）行为不变。
  */
@@ -569,7 +531,13 @@ export async function resolveTeachingPrecheckForTurn(input: {
   teacherQuestion?: string | null;
   boardPresent?: boolean | undefined;
   options?: TeachingPrecheckOptions;
-  shadowBaseline?: (learnerMessage: string) => Record<string, unknown>;
+  /**
+   * shadow 模式也把判定结果返回给调用方（2026-12-10）。
+   *
+   * 学生意图门（结束/跳过/求助）已删除全部词面兜底，必须拿到模型判定才能工作；
+   * 但 shadow 仍不应改变提示词——调用方拿到结果后只用于意图门，提示词控制另行按模式裁剪。
+   */
+  exposeInShadow?: boolean;
   trace?: { sessionId: string; revision: number };
 }): Promise<TeachingPrecheck | null> {
   const mode = resolveTeachingPrecheckMode();
@@ -579,14 +547,13 @@ export async function resolveTeachingPrecheckForTurn(input: {
   const startedAt = Date.now();
 
   const trace = input.trace;
-  const log = (value: TeachingPrecheck | null, skipped: PrecheckSkipReason | null, baseline?: Record<string, unknown>) => {
+  const log = (value: TeachingPrecheck | null, skipped: PrecheckSkipReason | null) => {
     if (!trace) return;
     void persistPrecheckLog({
       sessionId: trace.sessionId,
       revision: trace.revision,
       mode,
       precheck: value,
-      baseline: baseline ?? null,
       inputChars,
       latencyMs: value ? Date.now() - startedAt : null,
       skipped: value ? null : skipped,
@@ -597,14 +564,10 @@ export async function resolveTeachingPrecheckForTurn(input: {
     log(null, 'off');
     return null;
   }
-  // 预筛未命中 / 未配置：不进模型，但「为什么没判」本身是分布的一部分，照样留痕。
+  // 空消息 / 未配置：不进模型，但「为什么没判」本身是分布的一部分，照样留痕。
   if (!input.options?.decideImpl) {
-    if (!lastLearnerMessage) {
+    if (!shouldRunTeachingPrecheck(String(lastLearnerMessage ?? ''))) {
       log(null, 'empty-message');
-      return null;
-    }
-    if (!shouldRunTeachingPrecheck(String(lastLearnerMessage))) {
-      log(null, 'prefilter-miss');
       return null;
     }
     if (!isTeachingPrecheckEnabled()) {
@@ -613,8 +576,7 @@ export async function resolveTeachingPrecheckForTurn(input: {
     }
   }
 
-  // 判定没拿到值时，由 runTeachingPrecheck 回调真实成因（timeout / error），
-  // 不再一律记成 error——「没问」（prefilter-miss）和「问了没答」（timeout）要能分开统计。
+  // 判定没拿到值时，由 runTeachingPrecheck 回调真实成因（timeout / error）。
   let missReason: PrecheckSkipReason | null = null;
   const pending = runTeachingPrecheckForTurn({
     messages: input.messages,
@@ -628,20 +590,22 @@ export async function resolveTeachingPrecheckForTurn(input: {
     },
   });
   if (mode === 'shadow') {
-    const baseline = lastLearnerMessage && input.shadowBaseline
-      ? input.shadowBaseline(String(lastLearnerMessage))
-      : undefined;
-    void pending
+    const settled = pending
       .then((value) => {
-        if (value) recordPrecheckTelemetry(value, mode, inputChars, baseline);
-        log(value, value ? null : (missReason ?? 'error'), baseline);
+        if (value) recordPrecheckTelemetry(value, mode, inputChars);
+        log(value, value ? null : (missReason ?? 'error'));
+        return value;
       })
       .catch((error) => {
         logger.warn('[teaching-precheck] shadow 判定异常', {
           error: error instanceof Error ? error.message : String(error),
         });
         log(null, missReason ?? 'error');
+        return null;
       });
+    // 意图门需要判定本身（不再有词面兜底）；不等待的调用方维持 fire-and-forget。
+    if (input.exposeInShadow) return settled;
+    void settled;
     return null;
   }
   const value = await pending;

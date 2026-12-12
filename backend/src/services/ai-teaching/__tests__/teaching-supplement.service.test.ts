@@ -10,12 +10,14 @@ import {
   promoteSupplementSlot,
   supplementStatusForScenario,
   supplementSyncPlan,
+  fetchSupplementMaterial,
   fetchSupplementMaterialSync,
   planStudentLinkRead,
   readStudentLink,
   STUDENT_LINK_MAX_PER_LESSON,
   type SupplementSlot,
 } from '../teaching-supplement.service';
+import * as pluginStates from '../../plugin-states.service';
 
 let root = '';
 
@@ -192,6 +194,10 @@ describe('supplementSyncPlan · 同轮复调触发判定（2026-11-23）', () =>
     expect(supplementSyncPlan(request, undefined, { allowWebSupplement: true })).toBe(true);
     expect(supplementSyncPlan(request, undefined, undefined)).toBe(true);
   });
+
+  it('联网插件停用（webEnabled=false）→ 不试（管理员开关同 plugin-gate 口径）', () => {
+    expect(supplementSyncPlan(request, undefined, {}, false)).toBe(false);
+  });
 });
 
 describe('fetchSupplementMaterialSync · 带硬预算同步采集（2026-11-23）', () => {
@@ -260,6 +266,11 @@ describe('planStudentLinkRead · 学生贴链接回合前判定（2026-11-23）'
       0
     );
     expect(plan).toEqual({ action: 'skip', reason: 'closed-book', url: 'https://mp.weixin.qq.com/s/abc' });
+  });
+
+  it('联网插件停用 → skip web-disabled（不发外部抓取，老师据状态让学生贴正文）', () => {
+    const plan = planStudentLinkRead('看这个 https://example.com/doc', {}, 0, false);
+    expect(plan).toEqual({ action: 'skip', reason: 'web-disabled', url: 'https://example.com/doc' });
   });
 
   it('SSRF 闸：localhost/内网地址 → skip unsafe-url（不抓）', () => {
@@ -375,5 +386,27 @@ describe('fetchSupplementMaterial 选源（2026-09-26 与备课采集同源）',
     // 同 host cap：blog.example.com 只尝试 2 条，第 3 条被挤掉
     expect(attempted.filter((url) => url.startsWith('https://blog.example.com'))).toHaveLength(2);
     expect(attempted).toHaveLength(3);
+  });
+});
+
+describe('联网插件停用 · 外部检索入口自检（2026-12-10）', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('fetchSupplementMaterial → web-disabled，不调用 search/fetch/入库', async () => {
+    jest.spyOn(pluginStates, 'isPluginEnabledSync').mockReturnValue(false);
+    const searchWeb = jest.fn();
+    const fetchWeb = jest.fn();
+    const ingestWebMaterial = jest.fn();
+    const findWebRecordByTitle = jest.fn();
+    const outcome = await fetchSupplementMaterial('u1', '话题', '查询', {
+      searchWeb,
+      fetchWeb,
+      ingestWebMaterial,
+      findWebRecordByTitle,
+    } as never);
+    expect(outcome).toEqual({ ok: false, error: 'web-disabled' });
+    expect(searchWeb).not.toHaveBeenCalled();
+    expect(fetchWeb).not.toHaveBeenCalled();
+    expect(ingestWebMaterial).not.toHaveBeenCalled();
   });
 });

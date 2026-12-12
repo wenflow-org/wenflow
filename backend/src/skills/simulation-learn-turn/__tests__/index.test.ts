@@ -115,24 +115,69 @@ describe('simulation-learn-turn normalize', () => {
     expect(due.endReason).toBe('time-up')
   })
 
-  it('task-done 必须自评达成；未达成时不得离场', () => {
-    const out = normalizeOutput(
-      { reply: '那我先走了。', shouldEnd: true, endReason: 'task-done', learnerFeedback: { selfReportedTaskDone: false } },
-      { ...input, turnIndex: 30, turnBudget: 18 },
-    )
-    expect(out.shouldEnd).toBe(false)
+  it('task-done 不再作为离场理由（学完走收束面板，不说下课）', () => {
+    for (const selfReportedTaskDone of [false, true]) {
+      const out = normalizeOutput(
+        {
+          reply: '那我先走了。',
+          shouldEnd: true,
+          endReason: 'task-done',
+          learnerFeedback: { selfReportedTaskDone, remainingBlockers: [], wantsMoreHelp: false },
+        },
+        { ...input, turnIndex: 30, turnBudget: 18 },
+      )
+      expect(out.shouldEnd).toBe(false)
+      expect(out.endReason).toBeNull()
+    }
+  })
 
-    const done = normalizeOutput(
-      {
-        reply: '那我先走了。',
-        shouldEnd: true,
-        endReason: 'task-done',
-        learnerFeedback: { selfReportedTaskDone: true, remainingBlockers: [], wantsMoreHelp: false },
-      },
-      { ...input, turnIndex: 12, turnBudget: 18 },
-    )
-    expect(done.shouldEnd).toBe(true)
-    expect(done.endReason).toBe('task-done')
+  describe('收束面板表态 acceptClosure', () => {
+    const panel = { visible: true, title: '这一节可以结了', lines: ['本课覆盖：表格布局'], revision: 3 }
+
+    it('面板可见 + 模型表态接受 → true，且不再离场', () => {
+      const out = normalizeOutput(
+        {
+          reply: '行，这节可以了。',
+          acceptClosure: true,
+          shouldEnd: true,
+          endReason: 'time-up',
+          learnerFeedback: { selfReportedTaskDone: true, remainingBlockers: [] },
+        },
+        { ...input, turnIndex: 18, turnBudget: 18, closurePanel: panel },
+      )
+      expect(out.acceptClosure).toBe(true)
+      expect(out.shouldEnd).toBe(false)
+    })
+
+    it('没有面板 → 一律 false（不能凭字段自己宣布接受）', () => {
+      const out = normalizeOutput(
+        { reply: '好。', acceptClosure: true },
+        { ...input, turnIndex: 18, turnBudget: 18 },
+      )
+      expect(out.acceptClosure).toBe(false)
+    })
+
+    it('有待答检查点 / 想延伸 → 不算接受', () => {
+      const withCp = normalizeOutput(
+        { reply: '好。', acceptClosure: true },
+        {
+          ...input,
+          closurePanel: panel,
+          pendingCheckpoint: { id: 'cp1', type: 'short_answer', question: '题面' },
+        },
+      )
+      expect(withCp.acceptClosure).toBe(false)
+
+      const wantsExtension = normalizeOutput(
+        {
+          reply: '我还想再看看真实数据。',
+          acceptClosure: true,
+          learnerFeedback: { selfReportedTaskDone: true, remainingBlockers: [], wantsExtension: true },
+        },
+        { ...input, closurePanel: panel },
+      )
+      expect(wantsExtension.acceptClosure).toBe(false)
+    })
   })
 
   it('有待答检查点 / 想延伸 / 未到挫败门槛 → 不得离场', () => {
@@ -151,7 +196,7 @@ describe('simulation-learn-turn normalize', () => {
       {
         reply: '今天先到这。',
         shouldEnd: true,
-        endReason: 'task-done',
+        endReason: 'time-up',
         learnerFeedback: { selfReportedTaskDone: true, wantsExtension: true },
       },
       { ...input, turnIndex: 20, turnBudget: 18 },
@@ -253,6 +298,39 @@ describe('simulation-learn-turn payload 透传（检查点 / 时间上下文）'
       { id: 'B', text: 'O(log n)' },
     ])
     expect(JSON.stringify(payload)).not.toMatch(/correctOptionIds|expectedKeywords|answerKey|correctAnswer/i)
+  })
+
+  it('closurePanel 真进 payload（否则模型看不到卡，只能靠老师最后一句话猜）', async () => {
+    const payload = await capturedPayload({
+      ...input,
+      closurePanel: {
+        visible: true,
+        title: '这一节可以结了',
+        lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
+        revision: 7,
+      },
+    }) as Record<string, any>
+    expect(payload.closurePanel).toEqual({
+      visible: true,
+      title: '这一节可以结了',
+      lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
+      revision: 7,
+    })
+    const withoutPanel = await capturedPayload(input) as Record<string, any>
+    expect(withoutPanel).not.toHaveProperty('closurePanel')
+
+    const previousStablePrefix = process.env.PAYLOAD_STABLE_PREFIX
+    try {
+      process.env.PAYLOAD_STABLE_PREFIX = '0'
+      const oldOrder = await capturedPayload({
+        ...input,
+        closurePanel: { visible: true, title: '这一节可以结了', lines: ['覆盖示例点'], revision: 3 },
+      }) as Record<string, any>
+      expect(oldOrder.closurePanel).toEqual({ visible: true, title: '这一节可以结了', lines: ['覆盖示例点'], revision: 3 })
+    } finally {
+      if (previousStablePrefix === undefined) delete process.env.PAYLOAD_STABLE_PREFIX
+      else process.env.PAYLOAD_STABLE_PREFIX = previousStablePrefix
+    }
   })
 
   it('temporalContext 真进 payload', async () => {

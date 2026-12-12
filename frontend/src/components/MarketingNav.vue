@@ -187,7 +187,7 @@ onUnmounted(() => {
   grid-template-columns: 1fr auto 1fr;
   grid-template-areas: 'brand links acts';
   align-items: center;
-  column-gap: 20px;
+  column-gap: var(--wf-space-5);
 }
 .mknav__logo {
   grid-area: brand;
@@ -399,7 +399,7 @@ onUnmounted(() => {
     right: 0;
     z-index: 31;
     display: grid;
-    gap: 8px;
+    gap: var(--wf-space-2);
     margin: 0 auto;
     padding: 16px;
     border-radius: var(--mk-radius-xl);
@@ -424,7 +424,7 @@ onUnmounted(() => {
   .mknav__cta-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
   .mknav__cta-row .mknav__btn {
     width: 100%;
@@ -439,7 +439,7 @@ onUnmounted(() => {
     width: min(100% - 48px, 1180px);
   }
   .mknav__acts {
-    gap: 8px;
+    gap: var(--wf-space-2);
   }
   .mknav__btn {
     min-height: 40px;
@@ -458,7 +458,7 @@ onUnmounted(() => {
 /* 原型 wf-pnav ≤600：操作区只留主题图标（两个文字钮移入页面/抽屉），logo 放大到 40px */
 @media (max-width: 600px) {
   .mknav__in {
-    column-gap: 12px;
+    column-gap: var(--wf-space-3);
   }
   .mknav__logo img {
     height: 40px;

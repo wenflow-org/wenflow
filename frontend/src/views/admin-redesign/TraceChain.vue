@@ -137,7 +137,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 <style scoped>
 .trace-chain {
   display: grid;
-  gap: 8px;
+  gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
@@ -146,7 +146,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -164,7 +164,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__state {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);
@@ -175,7 +175,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
   display: grid;
   grid-template-columns: minmax(180px, 250px) minmax(120px, 1fr) 68px;
   align-items: center;
-  gap: 10px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 .trace-chain__ruler { padding-bottom: 2px; border-bottom: 1px dashed var(--mk-line); }
@@ -190,7 +190,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--wf-space-1);
   min-width: 0;
 }
 .trace-chain__dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--mk-muted); }
@@ -207,7 +207,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__start { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
 .trace-chain__current {
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-3);
   font-size: var(--mk-fs-micro);
   font-weight: 600;
@@ -217,7 +217,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
 .trace-chain__track {
   position: relative;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-3);
   overflow: hidden;
 }
@@ -226,7 +226,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
   top: 0;
   bottom: 0;
   min-width: 3px;
-  border-radius: 999px;
+  border-radius: var(--mk-radius-pill);
   background: var(--mk-green);
 }
 .trace-chain__bar--warn { background: var(--mk-amber); }
@@ -236,7 +236,7 @@ watch(() => [props.traceId, props.currentLog?.id], () => { void load() }, { imme
   grid-column: 1 / -1;
   margin: 0 0 2px 12px;
   display: flex;
-  gap: 8px;
+  gap: var(--wf-space-2);
   flex-wrap: wrap;
   font-size: var(--mk-fs-micro);
   color: var(--mk-red);

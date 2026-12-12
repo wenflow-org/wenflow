@@ -800,7 +800,7 @@ function expiresLabel(iso: string): string {
    弹窗同时加宽到 560px：受众三颗（「全部用户 / 仅学习者 / 仅管理员」）在 480px 的两等分里
    会折成两行，反而比原单列更高——双列要成立，得先给出足够宽度。 */
 .an-modal { --mk-modal-w: 560px; }
-.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: start; }
 @media (max-width: 560px) {
   .an-pair { grid-template-columns: minmax(0, 1fr); }
 }
@@ -816,9 +816,9 @@ function expiresLabel(iso: string): string {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--wf-space-3);
 }
-.an-severity { display: flex; gap: 6px; flex-wrap: wrap; }
+.an-severity { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
 .an-sev {
   padding: 6px 14px;
   border-radius: var(--mk-radius-sm);
@@ -838,7 +838,7 @@ function expiresLabel(iso: string): string {
 /* 破坏性动作统一走全局 .mk-link--danger（红字）：2026-11-02 评审指出「下线」
    在此是琥珀色，而同一后台的「撤回」「删除」是红色，危险动作在同屏有两种颜色。 */
 /* 过期时间快捷档：与字段同宽左对齐，一颗颗小链接，不抢主操作 */
-.an-exp-quick { display: flex; gap: 14px; margin-top: 2px; align-items: center; }
+.an-exp-quick { display: flex; gap: var(--wf-space-3); margin-top: 2px; align-items: center; }
 .an-exp-quick .mk-link { font-size: var(--mk-fs-micro); }
 /* 「清空」不是快捷档（2026-12-05 走查）：中性弱化文字 + 与两枚预设之间隔一段距离，
    避免被当成第三个时间选项误点。悬停才加深并转成下划线，仍是个可点的次操作。 */
@@ -858,18 +858,18 @@ function expiresLabel(iso: string): string {
 /* ========== 大屏/4K 适配（全站 mk 体系档位：≥2000px 字号放大；zoom 档 ≥2800px→1.15、≥3600px→1.3） ========== */
 @media (min-width: 2000px) {
   .an-body { max-width: 480px; }
-  .an-severity { gap: 8px; }
+  .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 8px 16px; font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 2800px) {
   .an-body { max-width: 600px; }
-  .an-severity { gap: 10px; }
+  .an-severity { gap: var(--wf-space-2); }
   .an-sev { padding: 9px 18px; font-size: var(--mk-fs-micro); }
 }
 @media (min-width: 3600px) {
   /* 4K（zoom 1.3 档）：字号继续放大 */
   .an-body { max-width: 720px; }
-  .an-severity { gap: 12px; }
+  .an-severity { gap: var(--wf-space-3); }
   .an-sev { padding: 11px 22px; font-size: var(--mk-fs-body); }
 }
 /* 过期列 tone（批A）：24h 内即将过期琥珀、已过期弱化 */

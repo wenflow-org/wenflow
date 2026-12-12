@@ -66,11 +66,12 @@ describe('课堂气泡排版层级：前端', () => {
     expect(errors).toEqual([]);
   });
 
-  it('加粗只提字重与亮度，不加颜色不加底（保持 Quiet，不做成 AI 报告）', () => {
+  it('加粗提字重并用极淡强调底纹（2026-12-11 升级，仍不引入具体彩色色值）', () => {
     const strong = ruleOf('.msg__bubble--html :deep(strong)');
     expect(decl(strong, 'font-weight'), '强调字重不是 600：400 与 700 之间这一档才立得住').toBe('600');
     // 允许用 ink token，但禁止出现具体色值（彩色强调是 Quiet UI 明确不要的）
     expect(decl(strong, 'color')).toContain('var(--');
+    expect(decl(strong, 'background'), '强调底纹应是低比例混合色，不是实色块').toContain('color-mix');
   });
 
   it('暗色强调必须走 :deep()，否则 v-html 注入的 strong 永远匹配不上', () => {
@@ -90,11 +91,12 @@ describe('课堂气泡排版层级：前端', () => {
     expect(scope('.x :deep(strong) { color: red; }')).not.toContain('strong[data-v-proof]');
   });
 
-  it('短列表紧凑：项间距 4px、外层 10px，marker 用弱化色', () => {
-    expect(decl(ruleOf('.msg__bubble--html :deep(li)'), 'margin')).toContain('4px');
-    expect(decl(ruleOf('.msg__bubble--html :deep(ul)'), 'margin')).toContain('10px');
+  it('短列表疏朗：项间距 6px、外层 12px，marker 用弱化色', () => {
+    expect(decl(ruleOf('.msg__bubble--html :deep(li)'), 'margin')).toContain('6px');
+    expect(decl(ruleOf('.msg__bubble--html :deep(ul)'), 'margin')).toContain('12px');
     expect(decl(ruleOf('.msg__bubble--html :deep(ul)'), 'padding-left')).toBe('20px');
-    expect(decl(ruleOf('.msg__bubble--html :deep(li::marker)'), 'color')).toBe('var(--faint)');
+    // marker 可在 faint 上叠一层低比例强调色，但必须仍含弱化 token
+    expect(decl(ruleOf('.msg__bubble--html :deep(li::marker)'), 'color')).toContain('var(--faint');
   });
 
   it('列表符号显式声明（防任何全局 reset 把它洗掉）', () => {
@@ -102,18 +104,19 @@ describe('课堂气泡排版层级：前端', () => {
     expect(decl(ruleOf('.msg__bubble--html :deep(ol > li)'), 'list-style')).toContain('decimal');
   });
 
-  it('引用块是 2px 中性左线 + 缩进，不加底色', () => {
+  it('引用块是 2.5px 强调左线 + 缩进 + 极淡底色（2026-12-11 升级）', () => {
     const bq = ruleOf('.msg__bubble--html :deep(blockquote)');
-    expect(decl(bq, 'border-left')).toContain('2px');
+    expect(decl(bq, 'border-left')).toContain('2.5px');
     expect(decl(bq, 'padding'), '缩进没了，引用和正文分不开').toContain('12px');
-    expect(decl(bq, 'background'), '引用块加了底色：会变成第二层卡，Quiet UI 不要').toBeNull();
+    // 底色必须是低比例混合，不能变成第二层实色卡
+    expect(decl(bq, 'background'), '引用块底色应是低比例混合色').toContain('color-mix');
   });
 
-  it('段落间距落在 10–12px', () => {
+  it('段落间距落在 12–16px（2026-12-11 升级为 14px）', () => {
     const p = decl(ruleOf('.msg__bubble--html :deep(p)'), 'margin') || '';
     const px = Number((p.match(/(\d+)px/) || [])[1]);
-    expect(px).toBeGreaterThanOrEqual(10);
-    expect(px).toBeLessThanOrEqual(12);
+    expect(px).toBeGreaterThanOrEqual(12);
+    expect(px).toBeLessThanOrEqual(16);
   });
 
   it('历史消息里的 ### 标题被压回正文字号（存量兜底，不是鼓励用标题）', () => {
