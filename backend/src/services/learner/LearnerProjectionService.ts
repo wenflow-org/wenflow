@@ -36,9 +36,11 @@ export interface ReviewProjection {
   };
 }
 
+// 2026-12-13 前缀缓存优化：剔除逐次变动的 updatedAt（prompts/core/profile-adaptive-copy.yaml 零引用），
+// 防止稳定前缀里的 path 键因路径时间戳刷新而击穿前缀缓存。
 const GUIDANCE_PATH_FIELDS = [
   'id', 'title', 'name', 'description', 'subject', 'status', 'difficulty',
-  'estimatedHours', 'totalMilestones', 'completedMilestones', 'updatedAt',
+  'estimatedHours', 'totalMilestones', 'completedMilestones',
   'deadlineText', 'replanMode', 'replanReason',
 ] as const;
 

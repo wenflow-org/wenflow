@@ -364,6 +364,21 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
         return {};
       })(),
       pathBackgroundContext: sessionArtifacts.pathBackgroundContext || buildPathBackgroundContext(context),
+      // 2026-12-13 前缀缓存冻结：首轮将稳定画像/洞察/预测按 taskId 冻结落库，
+      // 同课后续轮次直接复用，消除 60s 快照刷新与检查点 evidence 变动引起的 system 前缀漂移。
+      frozenTeachingPrefix: (() => {
+        const existing = (sessionArtifacts as { frozenTeachingPrefix?: { taskId?: string } }).frozenTeachingPrefix;
+        if (existing && String(existing.taskId || '') === String(session.taskId)) return existing;
+        const proj = context.learnerProjection;
+        if (!proj || typeof proj !== 'object') return existing ?? null;
+        const { liveState: _live, taskDifficulty: _diff, ...learnerProjectionStable } = proj as Record<string, unknown>;
+        return {
+          taskId: String(session.taskId),
+          learnerProjectionStable,
+          learnerInsights: context.learnerInsights ?? null,
+          learnerPrediction: context.learnerPrediction ?? null,
+        };
+      })(),
       endReason: endIntent.isEndIntent
         ? 'learner-requested-end'
         : completionReady

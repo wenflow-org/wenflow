@@ -606,4 +606,51 @@ describe('simulation-learn-turn · 判决完成门（P1-5 / VL-1）', () => {
     )
     expect(output.learnerState.heldMisconception).toMatchObject({ concept: '转场', statement: '转场越花越好' })
   })
+
+  it('载荷前缀键序与 wire 分流（2026-12-13）：课内恒定块前移并在 wire 层并入 system', async () => {
+    mockCallPrompt.mockReset()
+    let capturedPayload: Record<string, unknown> | null = null
+    let capturedSpec: any = null
+    let capturedInput: any = null
+    mockCallPrompt.mockImplementation(async (spec: any, payloadInput: any) => {
+      capturedSpec = spec
+      capturedInput = payloadInput
+      capturedPayload = spec.buildUserPayload(payloadInput, {})
+      return {
+        success: true,
+        output: normalizeOutput({ reply: '我试试看。' }, payloadInput),
+        debug: { durationMs: 10 },
+      }
+    })
+    await virtualLearnerLearnTurnSimulator({
+      ...input,
+      currentTask: { title: '练习 1', description: '做一遍' },
+      turnBudget: 16,
+      turnIndex: 3,
+      learnerMemory: { mastered: ['基础'], recentCompleted: ['上一节'] },
+      previousLearnerState: { taskUnderstanding: 0.5 },
+    })
+    expect(capturedPayload).not.toBeNull()
+    const keys = Object.keys(capturedPayload!)
+    expect(keys.slice(0, 4)).toEqual(['personaAnchorHint', 'story', 'learner', 'currentTask'])
+    expect(keys.indexOf('turnBudget')).toBeLessThan(keys.indexOf('currentPhase'))
+    expect(keys.indexOf('learnerMemory')).toBeLessThan(keys.indexOf('currentPhase'))
+    expect(keys.indexOf('currentPhase')).toBeLessThan(keys.indexOf('turnIndex'))
+
+    // wire 分流：稳定块进 system，动态块留 user
+    const wireMessages = capturedSpec.buildMessages({
+      input: capturedInput,
+      systemPrompt: 'SIM-SYS',
+      userPayload: JSON.stringify(capturedPayload),
+      retryMessage: null,
+    })
+    expect(String(wireMessages[0].content)).toContain('【学习者与任务稳定上下文】')
+    expect(String(wireMessages[0].content)).toContain('"currentTask"')
+    expect(String(wireMessages[0].content)).toContain('"learnerMemory"')
+    const userJson = JSON.parse(String(wireMessages[1].content))
+    expect(userJson.currentTask).toBeUndefined()
+    expect(userJson.learnerMemory).toBeUndefined()
+    expect(userJson.currentPhase).toBe('trying')
+    expect(userJson.turnIndex).toBe(3)
+  })
 })

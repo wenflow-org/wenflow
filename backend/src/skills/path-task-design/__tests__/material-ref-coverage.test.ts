@@ -190,4 +190,32 @@ describe('path-task-design 材料语义判定（生成流程里的模型判定 +
     expect(result.success).toBe(true);
     expect(mockCallPrompt).toHaveBeenCalledTimes(1);
   });
+
+  it('wire 分流（2026-12-13）：路径常量与路径级条件规则进 system，阶段动态块留 user', async () => {
+    const input = stageInput({
+      previousMilestone: { title: '上一阶段' },
+      pathStageMap: [{ stageNumber: 1, title: '阶段1' }],
+    });
+    const spec = await capturedSpec(input);
+    const payload = spec.buildUserPayload(input);
+    const messages = spec.buildMessages({
+      input,
+      systemPrompt: 'PATH-SYS',
+      userPayload: JSON.stringify(payload),
+      retryMessage: null,
+    });
+    const sys = String(messages[0].content);
+    const userJson = JSON.parse(String(messages[1].content));
+
+    expect(sys).toContain('【路径稳定上下文】');
+    expect(sys).toContain('"cognitiveCore"');
+    expect(sys).toContain('"materials"');
+    expect(sys).toContain('【本路径常驻适用规则】');
+    expect(sys).toContain('materialRefs');
+
+    expect(userJson.cognitiveCore).toBeUndefined();
+    expect(userJson.materials).toBeUndefined();
+    expect(userJson.milestone).toBeDefined();
+    expect(String(userJson.conditionalRules || '')).toContain('跨阶段去重');
+  });
 });

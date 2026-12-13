@@ -40,6 +40,8 @@ export {
   splitConditionalRules,
   selectApplicableItems,
   selectApplicableRules,
+  extractRuleConditionPaths,
+  partitionConditionalItems,
 } from './conditional-rules';
 
 import {
@@ -63,6 +65,7 @@ import {
   splitConditionalRules,
   selectApplicableItems,
   selectApplicableRules,
+  partitionConditionalItems,
 } from './conditional-rules';
 
 import {
@@ -261,6 +264,9 @@ function buildPromptInput(input: TeachingTurnInput) {
     // 课堂契约支线（2026-11-19）：预算/指令逐回合变化，放载荷尾部，避免打断稳定前缀缓存。
     branchState: scenarioBranchState,
     branchDirective: scenarioBranchDirective,
+    // 空气读数课视觉求助标志（2026-12-13 前缀缓存审计）：逐回合由 precheck.visualIssue 驱动，
+    // 留在 scenario（并入 system）会在触发与消退两轮各击穿一次完整 KV 缓存 → 提取到尾部。
+    materialVisibilityIssue: scenarioMaterialVisibilityIssue,
     ...stableScenario
   } = input.scenario;
   // learner 唯一的动态子键：编排层逐回合改写的难度档位（baseline/adjusted/reasons/evidence）
@@ -335,6 +341,7 @@ function buildPromptInput(input: TeachingTurnInput) {
       // 课堂契约支线（逐回合变化 → 载荷尾部）：预算、停车区、本轮指令
       ...(scenarioBranchState ? { branchState: scenarioBranchState } : {}),
       ...(scenarioBranchDirective ? { branchDirective: scenarioBranchDirective } : {}),
+      ...(scenarioMaterialVisibilityIssue ? { materialVisibilityIssue: scenarioMaterialVisibilityIssue } : {}),
       // 课堂阶段协议（2026-11-26）：本轮阶段与指令，逐回合变化 → 载荷尾部（离输出最近，最不会被忽略）
       ...(input.lessonPhase ? { lessonPhase: input.lessonPhase } : {}),
     };
@@ -562,6 +569,48 @@ const OUTPUT_CONTRACT_TAIL =
 /** 会话内恒定、可安全并入 system 尾部的载荷键（buildPromptInput 已把动态子键从这两块里抽出）。 */
 const STABLE_CONTEXT_KEYS = new Set(['scenario', 'learner']);
 
+/**
+ * 整节课恒定不变的条件路径白名单（2026-12-13 前缀缓存优化）：
+ * 仅当一条条件规则引用的全部路径都在此集合内时，wire 组装阶段才把该条款从尾部动态 `user`
+ * 提升到 `systemContent`（第 2 回合起全额复用 KV 缓存）。
+ *
+ * 注意：`lessonPhase` 仅精确匹配裸路径（表示阶段协议开关本身，整课恒定），
+ * 其子路径（如 `lessonPhase.phase`/`lessonPhase.directive`）逐回合变化，不在白名单内。
+ */
+const SESSION_STABLE_RULE_EXACT_PATHS = new Set(['lessonPhase']);
+const SESSION_STABLE_RULE_PREFIXES = [
+  'scenario.pathBackgroundContext',
+  'scenario.lastLessonRecap',
+  'scenario.materials',
+  'scenario.priorLearningContext',
+  'scenario.taskKcs',
+  'scenario.currentTaskContext',
+  'scenario.taskMaterial',
+  'scenario.teachingStrategyGuidance',
+  'scenario.lessonContract',
+  'scenario.taskMode',
+  'scenario.cognitiveFrame',
+  'scenario.taskProfile',
+  'scenario.activeTaskMaterialExcerpts',
+  'scenario.verifiedFacts',
+  'controls.temporalGap',
+  'learner.stableProfile',
+  'learner.pathContext',
+  'learner.teachingHints',
+  'learner.backgroundKnowledge',
+];
+
+export function isTeachingTurnSessionStableRulePath(path: string): boolean {
+  if (SESSION_STABLE_RULE_EXACT_PATHS.has(path)) return true;
+  return SESSION_STABLE_RULE_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}.`)
+  );
+}
+
+function formatConditionalRuleLines(items: readonly { kind: string; text: string }[]): string[] {
+  return items.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text);
+}
+
 function buildTeachingTurnMessages(args: {
   input: TeachingTurnInput;
   systemPrompt: string;
@@ -603,7 +652,44 @@ function buildTeachingTurnMessages(args: {
       }
       // 两个稳定块齐备才分流；否则维持整体载荷在 user（旧形状/异常输入的兜底）
       if (stable.scenario && stable.learner && Object.keys(stable).length === STABLE_CONTEXT_KEYS.size) {
-        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stable)}`;
+        // 2026-12-13 前缀缓存深化 ①：learner.liveState（lss/ktl/lf/lsb/trend/pacing/fatigueRisk）
+        // 随课中状态与快照刷新变化，不该留在 system 体内打断整段缓存 → wire 层剥到 dynamic 尾部。
+        let stableLearnerForWire = stable.learner;
+        if (stableLearnerForWire && typeof stableLearnerForWire === 'object' && !Array.isArray(stableLearnerForWire)) {
+          const learnerRecord = stableLearnerForWire as Record<string, unknown>;
+          if ('liveState' in learnerRecord && learnerRecord.liveState !== undefined) {
+            const { liveState, ...restLearner } = learnerRecord;
+            stableLearnerForWire = restLearner;
+            dynamic.learnerLiveState = liveState;
+          }
+        }
+        const stableForWire = { ...stable, learner: stableLearnerForWire };
+
+        // 2026-12-13 前缀缓存深化 ②：将「整课恒定」的条件条款（如 lessonContract/lessonPhase开关/
+        // taskMaterial/materials/taskKcs/teachingStrategyGuidance 等，约 3K+ tok）从尾部 user
+        // 提升至 system 尾部，第 2 轮起全额进入 KV 缓存；仅把逐回合动态条件条款留在 user 载荷。
+        let sessionStableRulesBlock = '';
+        if (typeof dynamic.conditionalRules === 'string' && args.input) {
+          const applicable = selectApplicableItems(CONDITIONAL_RULES, args.input);
+          const { stable: stableRules, dynamic: dynamicRules } = partitionConditionalItems(
+            applicable,
+            isTeachingTurnSessionStableRulePath
+          );
+          if (stableRules.length > 0) {
+            sessionStableRulesBlock =
+              '\n\n【本课常驻适用规则】以下条款由本课固定上下文确定，整节课持续有效（承接常驻的执行规则与边界约束，同等生效）：\n'
+              + formatConditionalRuleLines(stableRules).join('\n');
+            if (dynamicRules.length > 0) {
+              dynamic.conditionalRules =
+                '【本轮适用规则】以下条款按本轮输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
+                + formatConditionalRuleLines(dynamicRules).join('\n');
+            } else {
+              delete dynamic.conditionalRules;
+            }
+          }
+        }
+
+        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stableForWire)}${sessionStableRulesBlock}`;
         userContent = `${JSON.stringify(dynamic)}${suffix}`;
       }
     } catch {

@@ -186,7 +186,20 @@ async function buildTeachingScenarioContextImpl(
   const successBand: SuccessBandVerdict = await resolveSuccessBandVerdict(userId, { pathId: path.id }).catch(
     (): SuccessBandVerdict => ({ action: 'hold', rate: null, sample: 0, reason: '带读取失败 → 不动（fail-closed）' }),
   );
-  const learnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
+  const frozenTeachingPrefix = (() => {
+    if (options?.forceLearnerSnapshotRefresh || previousSession?.status !== 'active') return null;
+    const raw = (previousSession.teachingState as { sessionArtifacts?: { frozenTeachingPrefix?: any } } | null | undefined)
+      ?.sessionArtifacts?.frozenTeachingPrefix;
+    if (!raw || typeof raw !== 'object' || String(raw.taskId || '') !== String(task.id)) return null;
+    return raw as {
+      taskId: string;
+      learnerProjectionStable?: Record<string, unknown>;
+      learnerInsights?: TeachingScenarioContext['learnerInsights'];
+      learnerPrediction?: LearnerPredictionContext | null;
+    };
+  })();
+
+  const rawLearnerProjection = learnerProjectionService.toTeachingProjection(learnerSnapshot, {
     // 任务级难度：由学习者状态（课内=本路径、全局=总负担）确定档位，代码判定、可审计（不用 LLM）
     taskDifficulty: decideTaskDifficulty({
       baselineLevel: resolveBaselineLevel({
@@ -211,6 +224,17 @@ async function buildTeachingScenarioContextImpl(
       successBand,
     }),
   });
+  // 2026-12-13 前缀缓存冻结：同一活跃课内（Turn 2+），复用开课首轮冻结的稳定画像块，
+  // 避免 60s 快照过期重算导致 systemContent 字节漂移并击穿整段 KV 缓存；
+  // liveState 与 taskDifficulty 保持每轮新鲜（二者均在 wire 层进入动态尾部，不污染前缀）。
+  const learnerProjection: TeachingLearnerProjection = frozenTeachingPrefix?.learnerProjectionStable
+    ? {
+        ...rawLearnerProjection,
+        ...(frozenTeachingPrefix.learnerProjectionStable as Partial<TeachingLearnerProjection>),
+        liveState: rawLearnerProjection.liveState,
+        ...(rawLearnerProjection.taskDifficulty ? { taskDifficulty: rawLearnerProjection.taskDifficulty } : {}),
+      }
+    : rawLearnerProjection;
   // Q8 延迟锚题数据供给修复：从**未截断**的权威来源为所有已掌握概念派生 lastSeenAt。
   // 优先 currentPath.conceptStates（**本路径全量**，正是 masteredConcepts 的出处）；再并入全局账本
   // ——但注意 globalBackground.conceptLedger 是**已按 lastSeenAt 排序并截断到 60 条**的产物
@@ -404,24 +428,29 @@ async function buildTeachingScenarioContextImpl(
 
   // 诊断洞察回注（设计 §4：top-N active insights）：只读投影、不调 LLM；失败即视为无洞察。
   // 动态 import 避免与 LearnerStateReviewService 形成静态循环依赖（同 sandbox-resolver 的既有写法）。
+  // 同一活跃课 Turn 2+ 直接复用首轮冻结的洞察，防止后台评审中途落库打断 system 前缀缓存。
   let learnerInsights: TeachingScenarioContext['learnerInsights'] = null;
-  try {
-    const { learnerStateReviewService } = await import('../learner/LearnerStateReviewService');
-    const insights = await learnerStateReviewService.getActiveInsights(userId, path.id, { limit: 3 });
-    if (insights.length > 0) {
-      learnerInsights = insights;
-      logger.info('[teaching-context] 注入活跃诊断洞察', {
+  if (frozenTeachingPrefix && 'learnerInsights' in frozenTeachingPrefix) {
+    learnerInsights = frozenTeachingPrefix.learnerInsights ?? null;
+  } else {
+    try {
+      const { learnerStateReviewService } = await import('../learner/LearnerStateReviewService');
+      const insights = await learnerStateReviewService.getActiveInsights(userId, path.id, { limit: 3 });
+      if (insights.length > 0) {
+        learnerInsights = insights;
+        logger.info('[teaching-context] 注入活跃诊断洞察', {
+          userId,
+          pathId: path.id,
+          count: insights.length,
+          types: insights.map((item) => item.type),
+        });
+      }
+    } catch (error) {
+      logger.warn('[teaching-context] 诊断洞察注入失败（教学照常）', {
         userId,
-        pathId: path.id,
-        count: insights.length,
-        types: insights.map((item) => item.type),
+        error: error instanceof Error ? error.message : String(error),
       });
     }
-  } catch (error) {
-    logger.warn('[teaching-context] 诊断洞察注入失败（教学照常）', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
   }
 
   const context = {
@@ -538,7 +567,13 @@ async function buildTeachingScenarioContextImpl(
     },
     hardEvidence,
   });
-  if (options?.deferPrediction) {
+  if (frozenTeachingPrefix && 'learnerPrediction' in frozenTeachingPrefix) {
+    context.learnerPrediction = frozenTeachingPrefix.learnerPrediction ?? null;
+    if (options?.deferPrediction) {
+      (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =
+        Promise.resolve();
+    }
+  } else if (options?.deferPrediction) {
     // 并行模式：先把上下文交回去，预测结果由调用方在合适的时点 await（引擎与板书设计并行）。
     // buildLearnerPrediction 内部吞掉全部异常、只会 resolve，这里不会产生无人接住的 rejection。
     (context as typeof context & { pendingLearnerPrediction?: Promise<void> }).pendingLearnerPrediction =

@@ -359,3 +359,40 @@ export function selectApplicableItems(rules: ConditionalRule[], input: unknown):
 export function selectApplicableRules(rules: ConditionalRule[], input: unknown): string[] {
   return selectApplicableItems(rules, input).map((rule) => rule.text);
 }
+
+/**
+ * 提取条件条款引用的全部输入路径（用于前缀缓存分层：区分「整课恒定条款」与「逐回合变化条款」）。
+ * 显式标记按词法器抽取（不把引号字面量或 true/false/null 误当路径）；语法非法时返回空数组（保守判为动态）。
+ */
+export function extractRuleConditionPaths(rule: Pick<ConditionalRule, 'when' | 'key'>): string[] {
+  if (rule.when != null) {
+    const tokens = tokenizeCondition(rule.when);
+    if (!tokens || !compileCondition(rule.when)) return [];
+    return tokens
+      .filter((token): token is { type: 'path'; value: string } => token.type === 'path')
+      .map((token) => token.value);
+  }
+  return rule.key ? [rule.key] : [];
+}
+
+/**
+ * 将已命中的条件条款按「会话内恒定 / 逐回合可变」拆分为两桶（2026-12-13 前缀缓存优化）。
+ * 只有当一条条款引用的**全部**路径都满足 `isStablePath` 时才归入 `stable`（可并入 system 参与 KV 复用）；
+ * 任一路径可变或无法确定时一律留在 `dynamic`（保守兜底，绝不污染 system 前缀）。
+ */
+export function partitionConditionalItems(
+  items: readonly ConditionalRule[],
+  isStablePath: (path: string) => boolean
+): { stable: ConditionalRule[]; dynamic: ConditionalRule[] } {
+  const stable: ConditionalRule[] = [];
+  const dynamic: ConditionalRule[] = [];
+  for (const item of items) {
+    const paths = extractRuleConditionPaths(item);
+    if (paths.length > 0 && paths.every(isStablePath)) {
+      stable.push(item);
+    } else {
+      dynamic.push(item);
+    }
+  }
+  return { stable, dynamic };
+}

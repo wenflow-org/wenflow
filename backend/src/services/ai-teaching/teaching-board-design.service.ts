@@ -77,7 +77,17 @@ export interface BoardDesignRequest {
  */
 function toBoardDesignPayload(request: BoardDesignRequest): Record<string, unknown> {
   const { reason: _reason, ...intent } = (request.questionIntent || {}) as BoardIntent & { reason?: string };
-  return { ...request, questionIntent: intent };
+  // 2026-12-13 前缀缓存优化：整课恒定的 task/scenario/lessonAnchor 前置，逐回合变化的交互与指令后置。
+  return {
+    task: request.task,
+    scenario: request.scenario,
+    ...(request.lessonAnchor !== undefined ? { lessonAnchor: request.lessonAnchor } : {}),
+    studentSays: request.studentSays,
+    ...(request.kindHint !== undefined ? { kindHint: request.kindHint } : {}),
+    questionIntent: intent,
+    ...(request.lastTeacherReply !== undefined ? { lastTeacherReply: request.lastTeacherReply } : {}),
+    instruction: request.instruction,
+  };
 }
 
 /**
@@ -203,6 +213,7 @@ export async function designBoard(
         normalizeOutput: (parsed) => parsed,
       }, requestForAttempt, {
         ...context,
+        ...(context.sessionId ? { conversationId: context.sessionId } : {}),
         // 拼上图型契约后必须走 override：DB ACTIVE prompt 只存绘图员正文，不含 guide。
         systemPromptOverride: systemPrompt,
         // 板图 spec 本身只有一两千字，但该模型会先花几千 reasoning token；ACTIVE prompt 的
@@ -280,9 +291,12 @@ export async function designVisualCanvasBoard(
   const previousHtmlClip = request.previousBoard?.html
     ? request.previousBoard.html.slice(0, 8000)
     : undefined;
+  // 2026-12-13 前缀缓存优化：整课恒定的 task/scenario/lessonAnchor 前置，
+  // 逐回合变化的 studentSays/teacherReply/previousBoard(最高8KB)/turnIndex 后置。
   const payload = {
     task: request.task,
     scenario: request.scenario,
+    lessonAnchor: request.lessonAnchor ?? null,
     studentSays: request.studentSays,
     teacherReply: request.teacherReply,
     previousBoard: request.previousBoard
@@ -292,7 +306,6 @@ export async function designVisualCanvasBoard(
           ...(previousHtmlClip ? { html: previousHtmlClip } : {}),
         }
       : null,
-    lessonAnchor: request.lessonAnchor ?? null,
     turnIndex: request.turnIndex ?? 1,
   };
 
@@ -313,6 +326,7 @@ export async function designVisualCanvasBoard(
         normalizeOutput: (parsed) => parsed,
       }, payload, {
         ...context,
+        ...(context.sessionId ? { conversationId: context.sessionId } : {}),
         systemPromptOverride: VISUAL_CANVAS_SYSTEM,
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
