@@ -6,11 +6,9 @@
          三张纯读数卡撤（阶段/Skill 进总览卡头 meta），无警时页头直接接页签（详见下方告警条注释） -->
     <!-- 2026-11-12 用户走查：页名下方不允许出现解释文案。2026-11-11 加的那行自述已删，
          页面信息只由页签与卡头承担（阶段分工在总览、逐字段契约在阶段内「字段路由」）。 -->
-    <!-- 页头（2026-12-05 统一）：份数/条数这类事实读数归 sub，动作区只留能点的东西。
-         此前「编排 N 份 · 定义 M 条」是一枚 12px 灰字挂在动作区里，与总览把「数据截至」
-         放 sub、健康中心把「更新于」放 sub 是同一条判例的反面；且它和漂移胶囊互斥，
-         有漂移时读数直接消失——事实不该随告警状态蒸发。 -->
-    <MkPageHead title="字段流转" :sub="defsNote" :hint="defsNoteTitle">
+    <!-- 页头（2026-12-13 用户：「下面的小字不要」）：份数/条数这行 sub 已撤，
+         页名下方不再挂任何读数；编排文件份数仍可从总览卡头与阶段页签查看。 -->
+    <MkPageHead title="字段流转">
       <!-- 正常态安静：真检测到文件 ↔ 线上漂移时才亮琥珀胶囊，一跳进健康中心对应检查项。 -->
       <template #actions>
         <button
@@ -321,6 +319,7 @@
       <StageFlowBoard
         :stage="active"
         :chips="stageFlowById[active]?.routings || []"
+        :loading="stageFlowsLoading"
         :drift-field-ids="new Set(driftFieldIds)"
         :prompt-role-meta="promptRoleMeta"
         :focus-family="pendingFocusFamily"
@@ -553,10 +552,6 @@ function applyStageQuery() {
 
 
 const defsLoaded = ref(false)
-/** 定义清单取数失败：页头 quiet 读数不再把 0 当真实条数（2026-11-22 审计） */
-const defsFailed = ref(false)
-const orchCount = ref(0)
-const skillDefCount = ref(0)
 const orchDefs = ref<Array<Record<string, any>>>([])
 
 /* ================= 声明漂移哨兵（正常安静，异常亮胶囊） =================
@@ -583,18 +578,6 @@ async function loadDrift() {
 }
 
 const driftCount = computed(() => driftReport.value.totalDriftCount ?? driftReport.value.items.length)
-/** 页头副文：编排文件份数 · 运行时定义条数（读不到显「—」，不冒充 0） */
-const defsNote = computed(() => {
-  if (topoFailure.value && !stages.value.length) return '编排数据未加载'
-  if (!defsLoaded.value && !defsFailed.value) return ''
-  if (!orchCount.value && !skillDefCount.value && !defsFailed.value) return ''
-  return `编排 ${orchCount.value} 份 · 定义 ${defsFailed.value ? '—' : skillDefCount.value} 条`
-})
-const defsNoteTitle = computed(() =>
-  defsFailed.value
-    ? '运行时定义读取失败，读数不可用'
-    : '编排文件份数 · 运行时定义条数（与总览的编排节点数不同源）'
-)
 /** drift 条目 → 画布字段 id（field: stage/fieldId；routing: agentId\0fieldId） */
 const driftFieldIds = computed(() => driftFieldIdsOf(driftReport.value.items))
 function goHealthDrift() {
@@ -607,25 +590,13 @@ function goHealthDrift() {
 
 async function loadDefinitions() {
   try {
-    const [orchRes, agentRes] = await Promise.all([
-      adminRuntimeDefinitionsApi.getOrchestratorDefinitions(),
-      adminRuntimeDefinitionsApi.getAgentDefinitions()
-    ])
+    const orchRes = await adminRuntimeDefinitionsApi.getOrchestratorDefinitions()
     const orchBody = orchRes.data?.data ?? orchRes.data ?? []
-    const agentBody = agentRes.data?.data ?? agentRes.data ?? []
-    const orchItems = Array.isArray(orchBody) ? orchBody : orchBody.items || orchBody.orchestrators || []
-    // 后端 getAgentDefinitions 返回的是 skill 条目（含 agent 归属），计数口径为 Skill 定义数
-    const skillItems = Array.isArray(agentBody) ? agentBody : agentBody.items || agentBody.agents || []
-    orchCount.value = orchItems.length
-    skillDefCount.value = skillItems.length
-    orchDefs.value = orchItems
-    defsFailed.value = false
+    orchDefs.value = Array.isArray(orchBody) ? orchBody : orchBody.items || orchBody.orchestrators || []
     defsLoaded.value = true
-  } catch (e) {
-    /* 2026-11-22 审计 P2：原来只有 try/finally——接口失败未捕获 rejection，计数保持 0，
-       卡头把「编排定义 0 · Skill 定义 0」当真实读数展示（失败渲染成 0）。置失败位后
-       卡头改显「定义加载失败」，不再冒充读数。 */
-    defsFailed.value = true
+  } catch {
+    /* 运行时定义加载失败时保留 defsLoaded=false，数据源切换 / 顶栏刷新会重试；
+       页头已不展示份数读数，不需要失败占位文案。 */
   }
 }
 
@@ -775,6 +746,9 @@ const stages = computed<Stage[]>(() => {
    只拉主干三阶段（goal/path/teaching）；profile 是共享状态层、simulation 是外围驱动层，
    不在这条主干上，不需要逐字段契约。接口失败时退化为只有箭头、不造包。 */
 const stageFlowById = ref<Record<string, StageFlow>>({})
+/** 五个阶段的字段路由是否还在路上：加载中不能让「本阶段未声明字段路由」先上屏，
+    否则慢网用户会先看到一句假空态（实测 0.8s 空、2s 后 44 行）。 */
+const stageFlowsLoading = ref(true)
 const stageDetailsById = ref<Record<string, (StageDetailLike & { writable?: boolean }) | null>>({})
 const lineageEntries = ref<FieldLineageEntry[]>([])
 /** promptRole 人话表（后端 yaml-vocabulary 单源，随 getStageDetail 下发一次）：
@@ -791,35 +765,40 @@ async function loadLineage() {
   }
 }
 async function loadStageFlows() {
-  const ids = ['goal', 'path', 'teaching', 'profile', 'simulation']
-  const details: Record<string, (StageDetailLike & { writable?: boolean }) | null> = {}
-  await Promise.allSettled(ids.map(async (id) => {
-    const res = await adminFieldRoutingsApi.getStageDetail(id)
-    details[id] = (res.data?.data as (StageDetailLike & { writable?: boolean })) || null
-  }))
-  stageDetailsById.value = details
-  const names = Object.fromEntries(stages.value.map((s) => [s.id, s.name]))
-  const out: Record<string, StageFlow> = {}
-  let meta: Array<{ id: string; label: string; hint: string }> = []
-  for (const id of ids) {
-    const detail = details[id]
-    if (!detail) continue
-    // 任取一份非空 meta：五个阶段下发的是同一份词表
-    if (!meta.length && detail.promptRoleMeta?.length) {
-      meta = detail.promptRoleMeta
+  stageFlowsLoading.value = true
+  try {
+    const ids = ['goal', 'path', 'teaching', 'profile', 'simulation']
+    const details: Record<string, (StageDetailLike & { writable?: boolean }) | null> = {}
+    await Promise.allSettled(ids.map(async (id) => {
+      const res = await adminFieldRoutingsApi.getStageDetail(id)
+      details[id] = (res.data?.data as (StageDetailLike & { writable?: boolean })) || null
+    }))
+    stageDetailsById.value = details
+    const names = Object.fromEntries(stages.value.map((s) => [s.id, s.name]))
+    const out: Record<string, StageFlow> = {}
+    let meta: Array<{ id: string; label: string; hint: string }> = []
+    for (const id of ids) {
+      const detail = details[id]
+      if (!detail) continue
+      // 任取一份非空 meta：五个阶段下发的是同一份词表
+      if (!meta.length && detail.promptRoleMeta?.length) {
+        meta = detail.promptRoleMeta
+      }
+      const def = defById.value.get(`${id}-agent`) as { steps?: unknown[]; variableGraph?: Record<string, string[]> } | undefined
+      out[id] = buildStageFlow(
+        id,
+        detail,
+        details,
+        (def?.steps || []) as DefStepLike[],
+        names,
+        def?.variableGraph || {},
+      )
     }
-    const def = defById.value.get(`${id}-agent`) as { steps?: unknown[]; variableGraph?: Record<string, string[]> } | undefined
-    out[id] = buildStageFlow(
-      id,
-      detail,
-      details,
-      (def?.steps || []) as DefStepLike[],
-      names,
-      def?.variableGraph || {},
-    )
+    promptRoleMeta.value = meta
+    stageFlowById.value = out
+  } finally {
+    stageFlowsLoading.value = false
   }
-  promptRoleMeta.value = meta
-  stageFlowById.value = out
 }
 
 const gateOverview = ref<GateTelemetryOverview | null>(null)
@@ -1533,6 +1512,18 @@ html[data-theme='dark'] {
   flex-direction: column;
   align-items: stretch;
   gap: 96px;
+}
+/* 宽屏放宽（2026-12-13 全量审计）：1380 固定宽在 2560/3072/4K 只占 58/48/50%，
+   两侧各空 560–690px。这里只放宽容器、不缩放内容——zoom 会把画布 scrollWidth
+   一起翻倍（4K 实测 2755→4725），右侧阶段卡被裁；放宽后阶段卡间距变大但无裁切。 */
+@media (min-width: 2200px) {
+  .orch-diagram { max-width: 1800px; }
+}
+@media (min-width: 3000px) {
+  .orch-diagram { max-width: 2100px; }
+}
+@media (min-width: 3400px) {
+  .orch-diagram { max-width: 2200px; }
 }
 
 .orch-zone {

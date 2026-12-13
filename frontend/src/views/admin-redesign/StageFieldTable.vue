@@ -23,7 +23,7 @@
        页面内容只剩一屏，滚动位置被浏览器夹回 0，再切回来又从头开始——所以像在跳。
        表里有行时给根节点挂 is-filled，让表格在阶段面板内部滚动、页面本身不滚。
        空态不撑满（否则「没有命中」的提示会被推到面板底部看不见）。 -->
-  <div ref="rootEl" class="ft" :class="{ 'is-filled': !!groups.length }">
+  <div ref="rootEl" class="ft" :class="{ 'is-filled': !!groups.length }" :aria-busy="loading || undefined">
     <!-- 横向可达（2026-12-10 新人走查）：表宽 980 在 900px 窗口里溢出 188px，
          而横向滚动条挂在整表底部——要滚几十屏才看得到。这里给一个常驻提示，
          并在滚动时给首列加投影，让「右边还有东西」这件事不再靠猜。 -->
@@ -156,7 +156,10 @@
     <!-- 空态分两种（2026-12-10 用户走查）：搜「掌握度」得 0 行时，原话是
          「本阶段编排文件未声明字段路由」——那是在撒谎（本阶段有 39 条，只是没命中筛选）。
          读者会据此以为这个阶段压根没字段。带筛选时给「无命中 + 清除」出口。 -->
-    <div v-if="!groups.length" class="ft__empty">
+    <div v-if="loading" class="ft__empty ft__empty--loading" role="status">
+      <p>正在加载本阶段字段路由…</p>
+    </div>
+    <div v-else-if="!groups.length" class="ft__empty">
       <template v-if="filterActive">
         <p>没有字段命中当前筛选条件。</p>
         <button type="button" class="mk-btn mk-btn--sm" @click="emit('clear-filters')">清除筛选</button>
@@ -175,6 +178,8 @@ interface RoleMeta { id: string; label: string; hint: string }
 
 const props = defineProps<{
   chips: FlowChip[]
+  /** 阶段详情仍在加载：空态先不要下结论，避免把「路上」说成「未声明」 */
+  loading?: boolean
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
   lineageEntries?: Array<{ skillId: string; field: string; consumers: string[]; note?: string }>
@@ -649,7 +654,8 @@ defineExpose({ getScrollTop, setScrollTop })
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--mk-blue) 35%, var(--mk-line));
   background: var(--mk-surface);
-  color: var(--mk-blue);
+  /* 文字/链接用 blue-text：暗色 --mk-blue 只有 3.5:1（2026-12-13 对比度复核）。 */
+  color: var(--mk-blue-text);
   font-size: var(--mk-fs-micro);
   line-height: 1.5;
   white-space: nowrap;
@@ -746,6 +752,9 @@ defineExpose({ getScrollTop, setScrollTop })
 /* 可点的主名：样式像正文（不是蓝色链接），悬停才给出可点的信号——表格里几十行全涂蓝
    会把「哪列是主信息」这件事彻底打散。 */
 .ft__name--link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -824,4 +833,5 @@ defineExpose({ getScrollTop, setScrollTop })
 .ft__to--none { color: var(--mk-faint); background: none; border-style: dashed; }
 
 .ft__empty { margin: 0; padding: 14px; font-size: var(--mk-fs-micro); color: var(--mk-faint); text-align: center; }
+.ft__empty--loading { color: var(--mk-muted); }
 </style>

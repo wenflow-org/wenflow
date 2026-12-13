@@ -494,12 +494,29 @@ export async function runDayLearning(
     const maxTurns = Math.max(1, budget.turnChunkPerLesson);
     const lessons = Math.max(1, Math.min(10, input.lessonsPerDay));
     const attempts: Array<{ success?: boolean; error?: string }> = [];
+    // 教学回合不可恢复失败会把会话写成 failed（closure.ts），旧实现只能人工 restart-learning：
+    // advance-day 每天看到「学习已停止（failed）」，无限空转。与解绑课堂同一口径自动重开续跑；
+    // 每天上限 2 次，避免确定性错误变成无界重启。
+    let failedRecoveries = 0;
+    const FAILED_RECOVERY_LIMIT = 2;
     for (let i = 0; i < lessons; i += 1) {
-      let r = await simulationCoordinator.executeAutoLearning(sessionId, { maxMilestones: 1, maxTurns });
+      let r: Awaited<ReturnType<typeof simulationCoordinator.executeAutoLearning>>;
+      try {
+        r = await simulationCoordinator.executeAutoLearning(sessionId, { maxMilestones: 1, maxTurns });
+      } catch (stepError: unknown) {
+        // 不可恢复类错误：closure 已把会话置 failed 再抛，这里同样接管恢复。
+        r = { success: false, error: asErrorLike(stepError).message };
+      }
       // #154：课堂被解绑（卡死收课残留 / 并发收课）不是「当天没课」，而是「这门课需要重开」。
       // 旧实现见 !success 直接 break → summarizeDayLearning started:false → 时钟回滚、逐日空转。
       // 与 batch 驱动（batch-experiment.service）统一：识别 LEARN_CLASSROOM_UNBOUND 后重开本课再试一次。
-      if (r && r.success !== true && /learn_classroom_unbound/i.test(String(r.error || ''))) {
+      const unbound = /learn_classroom_unbound/i.test(String(r.error || ''));
+      const sessionFailed = r.success !== true && !unbound
+        && await findSessionStatus(sessionId)
+          .then((s) => s?.status === 'failed')
+          .catch(() => false);
+      if (r.success !== true && (unbound || (sessionFailed && failedRecoveries < FAILED_RECOVERY_LIMIT))) {
+        if (!unbound) failedRecoveries += 1;
         try {
           // 调用方已持有会话租约（runAssistedSessionMutation），此处直接重开，不再包 runLeasedExclusive（会自锁）。
           const resumed = await simulationCoordinator.restartLearningPhase(sessionId);
@@ -507,7 +524,7 @@ export async function runDayLearning(
             r = await simulationCoordinator.executeAutoLearning(sessionId, { maxMilestones: 1, maxTurns });
           }
         } catch (recoverError: unknown) {
-          logger.warn('[assisted] 解绑课堂自动续课失败，回滚当天（不白烧一天）', {
+          logger.warn('[assisted] 课堂失败自动续课失败，回滚当天（不白烧一天）', {
             sessionId,
             error: asErrorLike(recoverError).message
           });

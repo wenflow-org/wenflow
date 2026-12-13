@@ -1044,6 +1044,11 @@ function clearFilters() {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--mk-fs-micro); color: var(--mk-muted);
 }
+/* 4K 档（2026-12-13 Batch 3）：字号抬到 17px 后 320px 上限装不下 36 字邮箱，
+   整列 15 行里 14 行出省略号；列实际宽 780，上限同步放到 440。 */
+@media (min-width: 3400px) {
+  .ul-email { max-width: 440px; }
+}
 .ul-user .mk-cell-main strong {
   display: block; max-width: var(--mk-cell-main-max);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -5374,6 +5374,9 @@ async function copyRawJson() {
   white-space: nowrap;
 }
 .cp-transcript__message span { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); }
+/* 2026-12-13 对比度复核：真实学习者蓝气泡内，角色词 faint on #dbeafe 只有 4.16:1；
+   只把标题行那枚角色词抬到 muted（4.82:1），正文里的 markdown span 不动。 */
+.cp-transcript__message.is-learner.is-real-learner .cp-msg__head > span { color: var(--mk-muted); }
 /* 消息正文按 markdown 渲染（2026-10-22 用户「md没渲染」）：产品同一套 markdown-it + DOMPurify，
    这里只补紧凑排版（控制台字号小、气泡内高度有限），不引入产品端的 16px github 版式。 */
 .cp-transcript__content { font-size: var(--mk-fs-micro); line-height: 1.6; color: inherit; word-break: break-word; min-width: 0; }
@@ -6136,7 +6139,7 @@ async function copyRawJson() {
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .cp-trace-list__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__stage { padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); }
-.cp-trace-list__stage[data-stage='learning'] { background: var(--mk-green-bg); color: #0a8551; }
+.cp-trace-list__stage[data-stage='learning'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-trace-list__emotion, .cp-trace-list__transition { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
 .cp-trace-list__focus, .cp-trace-list__reason { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -6173,10 +6176,10 @@ async function copyRawJson() {
 .cp-timeline__kind[data-kind='log'] { background: var(--mk-blue-bg); color: var(--mk-accent-deep); }
 .cp-timeline__kind[data-kind='goal'] { background: #faf5ff; color: #7c3aed; }
 .cp-timeline__kind[data-kind='path'] { background: var(--mk-amber-bg); color: #c2410c; }
-.cp-timeline__kind[data-kind='teaching'] { background: var(--mk-green-bg); color: #0a8551; }
+.cp-timeline__kind[data-kind='teaching'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-timeline__kind[data-kind='evidence'] { background: #ecfeff; color: #0e7490; }
 .cp-timeline__stage { padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); white-space: nowrap; }
-.cp-timeline__stage[data-stage='learning'], .cp-timeline__stage[data-stage='teaching'] { background: var(--mk-green-bg); color: #0a8551; }
+.cp-timeline__stage[data-stage='learning'], .cp-timeline__stage[data-stage='teaching'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-timeline__stage[data-stage='goal'] { background: #faf5ff; color: #7c3aed; }
 .cp-timeline__stage[data-stage='path'] { background: var(--mk-amber-bg); color: #c2410c; }
 .cp-timeline__title { color: var(--mk-ink); font-weight: 600; word-break: break-word; }

@@ -57,7 +57,13 @@ describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
   it('终局交付物卡与拓扑徽标使用后端字段', () => {
     expect(source).toContain('class="hero__deliverable"');
     expect(source).toContain('finalDeliverable');
-    expect(source).toContain('完成本路径后');
+    expect(source).toContain('学完这条路径');
+    // 任务级验收标签是本节口径，不能再复用「完成本路径」；4 字也刚好放进标签列
+    expect(source).toContain('>学完本节<');
+    expect(source, '「完成本路径后」的可见标签又回来了').not.toContain('>完成本路径后<');
+    // 标签列随字号档放大，否则 4K 档 4 个字仍会折成 2+2
+    expect(source).toContain('calc(62px * var(--mk-fs-scale))');
+    expect(source).toMatch(/\.task__goal-label \{[^}]*white-space: nowrap/);
     expect(source).toContain('TOPOLOGY_LABELS');
     expect(source).toContain('topologyLabel');
   });

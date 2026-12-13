@@ -150,7 +150,8 @@ function advisoryTitleOf(l: LearnLesson): string {
   border-left: 2px solid transparent;
 }
 .cp-learn-tree__lesson:hover:not(:disabled) { background: var(--mk-hover-surface); color: var(--mk-ink); }
-.cp-learn-tree__lesson:disabled { opacity: 0.45; cursor: default; }
+/* 禁用课次仍要能读出课名：不压 opacity（.45 → 1.95:1），降到 faint（5.07:1）。 */
+.cp-learn-tree__lesson:disabled { color: var(--mk-faint); cursor: default; }
 .cp-learn-tree__lesson.is-active {
   background: var(--mk-blue-bg);
   color: var(--mk-blue-text);
@@ -199,8 +200,8 @@ function advisoryTitleOf(l: LearnLesson): string {
 .cp-learn-tree__adv--adopted .cp-learn-tree__adv-dot,
 .cp-learn-tree__adv--dismissed .cp-learn-tree__adv-dot { background: var(--mk-faint); }
 
-/* 总结页变体：可选课与不可选课的差别只留透明度，不再另起一套颜色 */
-.cp-wrapup-tree .cp-learn-tree__lesson.is-unavailable { opacity: 0.42; cursor: default; }
+/* 总结页变体：可选课与不可选课的差别只留字色档（faint），不再用 opacity 压暗课名 */
+.cp-wrapup-tree .cp-learn-tree__lesson.is-unavailable { color: var(--mk-faint); cursor: default; }
 .cp-wrapup-tree .cp-learn-tree__lesson.is-summary:not(.is-active) { color: var(--mk-muted); }
 
 /* 座舱填充模式：目录吃掉列高，自己滚 */

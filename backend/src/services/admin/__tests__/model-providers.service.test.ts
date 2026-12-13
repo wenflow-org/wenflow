@@ -300,8 +300,13 @@ describe('模型', () => {
   it('新增模型的拒绝面：重复 id / id 非法 / 勾强度没勾思考', async () => {
     await addModel('custom', { id: 'cm-1', tier: 'chat' });
     await expectEditError(() => addModel('custom', { id: 'cm-1', tier: 'chat' }), 409, '已有模型');
-    await expectEditError(() => addModel('custom', { id: 'cm/1', tier: 'chat' }), 400, '只能用字母');
+    await expectEditError(() => addModel('custom', { id: 'cm 1', tier: 'chat' }), 400, '只能用字母');
     await expectEditError(() => addModel('custom', { id: 'cm-3', tier: 'chat', supportsReasoningEffort: true }), 400, '必须同时支持思考模式');
+  });
+
+  it('上游原样模型 ID：允许 / 与 :（OpenRouter 式 ID 可直接登记）', async () => {
+    await addModel('custom', { id: 'meta/muse-ember-1.1:free', tier: 'chat' });
+    expect(readFile().providers.custom.models['meta/muse-ember-1.1:free']).toBeTruthy();
   });
 
   it('批量引入：一次写入多个模型并带上推断出的能力标签', async () => {

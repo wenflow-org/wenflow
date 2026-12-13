@@ -390,4 +390,11 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
 
 /* 暗色档：组行保持透明（2026-12-09 去框），只有悬停/选中才落底色 */
 html[data-theme='dark'] .dfg-group__dot { filter: brightness(1.3); }
+
+/* 4K 档（2026-12-13 Batch 3）：类型/标记两枚 10px 小签随主字号并到 micro 17；
+   芯片 min-height 26 会被 17×1.6+2px 衬自然撑高，不会裁字。 */
+@media (min-width: 3400px) {
+  .dfg-chip__type,
+  .dfg-chip__flag { font-size: 17px; }
+}
 </style>

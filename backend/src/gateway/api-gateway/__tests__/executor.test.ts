@@ -208,6 +208,50 @@ describe('APIExecutor retry attempts', () => {
     }))
   })
 
+  it('403 上游临时访问限制会重试', async () => {
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(403, {
+        error: {
+          message: "We've detected unusual activity on your account. Access has been temporarily restricted.",
+          type: 'AgnesAI_error'
+        }
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-after-transient-403',
+        model: 'test-model',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+
+    const response = await new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-transient-403' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('403 永久认证失败不重试', async () => {
+    safeHttpRequestMock.mockResolvedValue(jsonResponse(403, { error: 'invalid api key' }))
+    const delay = jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+
+    await expect(new APIExecutor().execute(
+      route,
+      { messages: [{ role: 'user', content: 'hello' }] },
+      { traceId: 'trace-permanent-403' }
+    )).rejects.toThrow('status 403')
+
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(1)
+    expect(delay).not.toHaveBeenCalled()
+    expect(attemptCreate.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      retryable: false,
+      errorCategory: 'authentication',
+      errorCode: 'AUTH_INVALID'
+    }))
+  })
+
   it('阻止数据库密文进入 Authorization', async () => {
     const encryptedRoute = { ...route, apiKey: 'wfsec:v1:v1:iv:cipher:tag' }
     jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)

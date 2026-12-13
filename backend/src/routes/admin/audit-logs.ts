@@ -160,9 +160,9 @@ function buildFilter(query: Record<string, unknown>): AuditFilter {
     if (parts.length > 1) {
       const prefix = parts[0];
       const suffix = parts[parts.length - 1];
-      const and = (Array.isArray((where as any).AND) ? (where as any).AND : []) as unknown[];
+      const and = (Array.isArray(where.AND) ? where.AND : []) as unknown[];
       and.push({ action: { startsWith: prefix, endsWith: suffix } });
-      (where as any).AND = and;
+      where.AND = and;
     } else {
       where.action = action;
     }

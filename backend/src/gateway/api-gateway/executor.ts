@@ -160,6 +160,27 @@ export class APIExecutor {
     return false;
   }
 
+  /**
+   * 403 也可能是上游的**临时访问限制**（AgnesAI 等中转在并发/长会话下会回
+   * `unusual activity` / `temporarily restricted`）。这类 403 与真正的 key 失效
+   * 语义相反：key 仍有效，稍后重试即可。若按 authentication 处理，会跳过 composer
+   * 重试并直接把课堂打进 failed（2026-12-13 长测 paper 实测）。
+   */
+  private isTransientProviderRestriction(status: number, body: string): boolean {
+    if (status !== 403) return false;
+    const normalized = String(body || '').toLowerCase();
+    return normalized.includes('unusual activity')
+      || normalized.includes('temporarily restricted')
+      || normalized.includes('temporarily blocked')
+      || normalized.includes('temporarily unavailable')
+      || normalized.includes('try again later')
+      || normalized.includes('rate limit')
+      || normalized.includes('too many requests')
+      || normalized.includes('请求过于频繁')
+      || normalized.includes('访问受限')
+      || normalized.includes('临时限制');
+  }
+
   async execute(
     route: ResolvedRoute,
     request: ChatRequest,
@@ -478,7 +499,8 @@ export class APIExecutor {
 
       if (response.status < 200 || response.status >= 300) {
         const quota = this.isQuotaOrBalanceError(response.status, responseText);
-        const authentication = response.status === 401 || (response.status === 403 && !quota);
+        const transientForbidden = this.isTransientProviderRestriction(response.status, responseText);
+        const authentication = response.status === 401 || (response.status === 403 && !quota && !transientForbidden);
         // 410 归瞬态（修复批 11-①，u04 批 J critical 实证）：中转网关（newapi）回 410
         // "openai_error" 是上游渠道池路由抖动——同一分钟内同 skill 其他调用全部成功、
         // 数分钟后同调用也成功。按「4xx=永久」的旧分类它会跳过 composer 重试，
@@ -488,12 +510,12 @@ export class APIExecutor {
         // 处理，composer 在 maxAttempts 内立即重试一次。
         const contentScreeningFlake = /content safety screening/i.test(String(responseText ?? ''));
         const retryable = !quota && !authentication
-          && (response.status >= 500 || response.status === 429 || response.status === 408 || response.status === 425 || response.status === 410 || contentScreeningFlake);
+          && (response.status >= 500 || response.status === 429 || response.status === 408 || response.status === 425 || response.status === 410 || contentScreeningFlake || transientForbidden);
         throw new GatewayExecutionError(
           `API request failed with status ${response.status}: ${this.truncate(responseText, 500)}`,
           {
-            category: quota ? 'quota' : authentication ? 'authentication' : response.status === 429 ? 'rate_limit' : 'provider_http',
-            code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : response.status === 429 ? 'RATE_LIMITED' : `UPSTREAM_${response.status}`,
+            category: quota ? 'quota' : authentication ? 'authentication' : (response.status === 429 || transientForbidden) ? 'rate_limit' : 'provider_http',
+            code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : (response.status === 429 || transientForbidden) ? 'RATE_LIMITED' : `UPSTREAM_${response.status}`,
             statusCode: response.status,
             requestUrl,
             contentType,
@@ -661,16 +683,17 @@ export class APIExecutor {
 
         if (statusCode < 200 || statusCode >= 300) {
           const quota = this.isQuotaOrBalanceError(statusCode, fullText);
-          const authentication = statusCode === 401 || (statusCode === 403 && !quota);
+          const transientForbidden = this.isTransientProviderRestriction(statusCode, fullText);
+          const authentication = statusCode === 401 || (statusCode === 403 && !quota && !transientForbidden);
           // 410 / 422 内容筛查抖动归瞬态（修复批 11-①）——与上方缓冲路径同款分类，见其注释
           const contentScreeningFlake = /content safety screening/i.test(String(fullText ?? ''));
           const retryable = !quota && !authentication
-            && (statusCode >= 500 || statusCode === 429 || statusCode === 408 || statusCode === 425 || statusCode === 410 || contentScreeningFlake);
+            && (statusCode >= 500 || statusCode === 429 || statusCode === 408 || statusCode === 425 || statusCode === 410 || contentScreeningFlake || transientForbidden);
           throw new GatewayExecutionError(
             `API request failed with status ${statusCode}: ${this.truncate(fullText, 500)}`,
             {
-              category: quota ? 'quota' : authentication ? 'authentication' : statusCode === 429 ? 'rate_limit' : 'provider_http',
-              code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : statusCode === 429 ? 'RATE_LIMITED' : `UPSTREAM_${statusCode}`,
+              category: quota ? 'quota' : authentication ? 'authentication' : (statusCode === 429 || transientForbidden) ? 'rate_limit' : 'provider_http',
+              code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : (statusCode === 429 || transientForbidden) ? 'RATE_LIMITED' : `UPSTREAM_${statusCode}`,
               statusCode,
               requestUrl,
               contentType,

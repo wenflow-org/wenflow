@@ -37,6 +37,17 @@
   min-width: 0;
 }
 
+/* 4K 可读栏宽（2026-12-13 真机复核）：3840 下页面通栏 3776px，固定列/四列模型行被余量
+   均摊后，时间与耗时之间隔出一整屏空白。≥3000 时整页收在 2800px 并居中——卡片、工具栏、
+   表格与模型行同一左缘，不再只收表格导致「表头通栏、表身缩在中间」。 */
+@media (min-width: 3000px) {
+  .mk-page {
+    width: 100%;
+    max-width: 2800px;
+    margin-inline: auto;
+  }
+}
+
 /* 键盘焦点可见环（无障碍底线）：覆盖按钮/输入/选择/链接；:root 级使 Teleport 到 body 的抽屉/弹窗同样生效。
    勿在此声明 border-radius（2026-10-06 审核 §主题 6）：特异度 (0,2,0) 高于 .mk-pill/.mk-btn/.mk-input，
    会把元素自身圆角抢写成 4px——胶囊 999→4、按钮 8→4、输入框 6→4，每次 Tab 聚焦形状都跳一下。
@@ -162,8 +173,10 @@
   transform: translateX(-50%) translateY(2px);
   padding: 3px 8px;
   border-radius: var(--mk-radius-sm);
-  background: var(--mk-ink, #1a2a44);
-  color: var(--mk-on-fill);
+  /* 2026-12-13 对比度复核：原先用 --mk-ink 当底，暗色下 ink 翻成浅色、白字变成 1.11:1。
+     tooltip 在两种主题下都应是深色气泡，走与 toast 同一对「固定深底 + 浅字」token。 */
+  background: var(--mk-toast-bg, #1a2a44);
+  color: var(--mk-toast-fg, #ffffff);
   font-size: var(--mk-fs-micro);
   font-weight: 600;
   line-height: 1.4;
@@ -619,10 +632,12 @@ details[open] > .mk-section__summary::before { transform: rotate(90deg); }
   /* 可排序列常驻淡箭头（2026-10-27 表头复核）：原为 opacity: 0、只悬停可见 0.35——
      用户在表头扫一眼看不出哪列能排，只能靠一个个点过去试。成熟体系（Carbon / Ant）
      都常驻排序指示器：静止即淡显，悬停加重，激活转主色。 */
-  opacity: 0.28;
+  /* 2026-12-13 对比度复核：28% 的淡箭头实测 1.56:1，低于非文本 3:1。
+     80% 时约 3.4:1，静止仍比表头文字轻，但「这列可排」一眼可见；悬停回满。 */
+  opacity: 0.8;
   transition: opacity 0.12s;
 }
-.mk-table th.mk-th--sortable:hover .mk-th__caret { opacity: 0.6; }
+.mk-table th.mk-th--sortable:hover .mk-th__caret { opacity: 1; }
 /* 非激活态给「双向」指示器（2026-12-05 走查）：单向下箭头在静止时读起来就是「该列已降序」。
    站内通知的「状态」「发送时间」两列同时挂着淡下箭头，看起来像两列同时在降序，实际只有
    最后一列生效。未排序时改成上下两枚三角（↕ 语义），方向不再暗示；激活后才收成单向箭头。
@@ -1561,7 +1576,10 @@ html[data-theme='dark'] .mk-link,
 .tab:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
 .tab[aria-selected='true'] { color: var(--mk-blue-text); border-bottom-color: var(--mk-blue-text); }
 .tab__count { margin-left: 5px; color: var(--mk-faint); font-weight: 600; }
-.tab[aria-selected='true'] .tab__count { color: inherit; opacity: 0.72; }
+.tab[aria-selected='true'] .tab__count {
+  /* 2026-12-13 对比度复核：继承蓝字再压 72% 只有 2.89:1；选中态计数直接用品蓝字（6.95:1）。 */
+  color: inherit;
+}
 
 /* ----- 空态 -----
    2026-11-06 用户「有的空态是这样有的空态又是图二这样，全站的空态都要检查」：
@@ -1969,7 +1987,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
 /* 按钮 */
 .mk-btn {
   /* 高度显式声明（2026-12-06 全站走查）：此前只有 padding + 行高，高度是「算出来的」——
-     基准 34px 看着没问题，但行高随 --mk-fs-body 抬档（2560 → 16px、3400 → 18px）时
+     基准 34px 看着没问题，但行高随 --mk-fs-body 抬档（2560 → 16px、3400 → 20px）时
      自己长到 55px，而同排 .mk-btn--sm / .mk-pill 是 40/46：同一条 hero 动作区里
      差出 9px，且这 9px 是算出来的、没人能预期。
      改取令牌 +2（34 / 42 / 48），与 .mk-btn--sm（令牌 0）、页头动作区（令牌 -4）
@@ -2044,7 +2062,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
 }
 .mk-btn--ok:hover { background: var(--mk-btn-ok-bg-hover); border-color: var(--mk-btn-ok-line-hover); }
 /* --sm 显式定高（2026-12-06 走查）：原靠 `padding: 3px 10px` + 行高自然撑，
-   2560/3400 档字号抬到 14/16px 后行盒比外框高 → 页头/卡头按钮文字被裁。
+   2560/3400 档字号抬到 14/17px 后行盒比外框高 → 页头/卡头按钮文字被裁。
    现在高度与下拉、胶囊同源（--mk-ctrl-h），只留左右内衬；垂直居中交给按钮默认行为。 */
 .mk-btn--sm {
   height: var(--mk-ctrl-h);

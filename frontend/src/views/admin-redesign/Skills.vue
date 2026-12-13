@@ -297,15 +297,15 @@
             <!-- 读数带（原「模型路由」页签的页面级读数槽位）：前 3 张从 skills 列表 +
                  coverage 派生（去重模型数 / 已路由 Skill 数 / 主模型覆盖占比）。 -->
             <section class="mk-kpi-grid" aria-label="Skill 模型路由统计">
-              <MkKpi label="承载模型" :value="routeModelCount" />
+              <MkKpi label="在用模型" :value="routeModelCount" hint="覆盖表里出现的不同模型数" />
               <!-- 2026-10-31 三轮评审：本卡 29 与下方覆盖表「共 31 个技能」上下相距 20px，
                    两个裸数并排读作口径打架。2026-11-02 起本卡与覆盖表同源计数（分母就是覆盖表），
                    两个数字天然一致，悬停只留一句「这一行数的是什么」。 -->
               <MkKpi label="已路由 Skill" :value="routedSkillCount" :hint="coverageReady ? '覆盖表已登记的路由行数' : ''" />
               <MkKpi
-                label="主模型覆盖"
+                label="最大模型占比"
                 :value="primaryCoverageText"
-                :hint="coverageReady ? '使用最多的模型占比，未配置的按平台默认计入（本表含平台内部 / 工具 Skill）' : ''"
+                :hint="coverageReady ? '使用最多的那个模型占全部已路由 Skill 的比例；给技能挂指定模型后，这个数会变化' : ''"
               />
             </section>
             <SkillModelCoverage

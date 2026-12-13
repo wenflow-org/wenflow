@@ -3684,7 +3684,10 @@ html[data-theme='dark'] .stage-nav__item--current i { background: var(--mk-blue-
     order: 1;
     flex: 1 1 auto;
     min-height: 44px;
-    padding: 0;
+    /* 单行档必须把行盒垂直居中：textarea 的文字默认贴顶，height 44 + line-height 24 时
+       占位符比左右 44px 图标高约 10px（2026-12-13 用户实拍「基本的输入框都没对齐」）。
+       上下各 9px 内衬 + 24px 行盒 < 44px，既居中又不会因 0.4px 溢出冒出滚动条。 */
+    padding: 9px 0;
     align-self: center;
   }
   .entry .composer--entry .composer__attach { order: 0; align-self: center; }

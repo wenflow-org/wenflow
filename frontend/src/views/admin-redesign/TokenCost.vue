@@ -305,12 +305,12 @@
             <span class="mk-card__meta" :title="scopeHint">{{ scopeMeta }}</span>
             <!-- 2026-11-22 审计 P3：服务端 100 条封顶，命中满额时「匹配 100」会被读成
                  精确总数，改「匹配 100+」 -->
-            <span class="mk-card__meta">{{ byUserStale ? `上次结果 ${byUser.length}` : userQuery ? (byUser.length >= userFetchLimit ? `匹配 ${byUser.length}+` : `匹配 ${byUser.length}`) : `Top ${byUser.length}` }}</span>
+            <span class="mk-card__meta">{{ userMeta }}</span>
             <!-- G8（2026-10-10）：搜索失败静默保留旧列表时的行内 stale 提示——此前失败无任何反馈，
                  meta「匹配 N」仍按输入框实时读数，与表格脱源（N 是旧结果的行数）。对齐 Skills.vue
                  liveSkillsError 行内告警判例：辅助数据失败不弹遮主表的 toast，但必须指认数据来源 -->
             <span v-if="byUserStale" class="mk-card__meta tc-user-stale">
-              上次搜索失败，显示的是{{ byUserSource ? `「${byUserSource}」` : '默认 Top 榜' }}的结果
+              上次搜索失败，显示的是{{ byUserSource ? `「${byUserSource}」` : '默认用量排行' }}的结果
             </span>
             <!-- 搜索进卡头（2026-12-04）：原先独占卡内次行，与「范围 / 计数 / 查看全部」
                  挤在同一视觉带里各说一句；收进右组后卡头仍是一行，表格直接贴卡头。 -->
@@ -593,6 +593,15 @@ const scopeMeta = computed(() =>
       ? '仿真 · 虚拟学习者账号'
       : '全部 · 含虚拟学习者'
 )
+/* 计数口径（2026-12-13 用户：「Top 71 是什么玩意」）：默认列表按用量倒序取前 100 位，
+   N=71 就是全部 71 位，不是「第 71 名」，写「Top 71」语义不通；只有满 100 才可能截断。
+   搜索态继续用「匹配」，失败保留旧表时明确写「上次结果」。 */
+const userMeta = computed(() => {
+  const n = byUser.value.length
+  if (byUserStale.value) return `上次结果 ${n} 位`
+  if (userQuery.value) return n >= userFetchLimit ? `匹配 ${n}+` : `匹配 ${n} 位`
+  return n >= userFetchLimit ? `前 ${n} 位` : `共 ${n} 位`
+})
 /* 2026-11-09 走查：表名叫「按 Skill 成本明细」，行序却是按调用次数——第 5 行金额高于第 4 行、
    却排在后面，且表头无任何排序指示。改为默认按成本降序，三个数值列表头可点切换（aria-sort 同步）。 */
 type SkillSortKey = 'calls' | 'tokens' | 'usd'
@@ -763,10 +772,10 @@ function exportCsv() {
     '',
     '[用户用量排行]',
     /* 表头已改「Token 占比」（成本另列），导出同步写全口径，避免同名列跨表不同义。
-       2026-11-22 审计 P3：搜索失败时本段是默认 Top 榜而非搜索结果——CSV 自带数据来源
+       2026-11-22 审计 P3：搜索失败时本段是默认用量排行而非搜索结果——CSV 自带数据来源
        标注，防止「旧结果」被当目标数据带进决策。 */
     ...(byUserStale.value
-      ? [`# 注：用户搜索失败，本段为默认 Top ${byUser.value.length} 榜（非搜索结果）`]
+      ? [`# 注：用户搜索失败，本段为默认用量排行（前 ${byUser.value.length} 位，非搜索结果）`]
       : []),
     '用户,邮箱,调用,Token,成本USD,Token占比%',
     ...byUser.value.map((r) =>
@@ -1225,7 +1234,7 @@ const trendCols = computed(() => trend.value.map((d) => {
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
 }
-.tc-th__caret--off { border-bottom: 5px solid var(--mk-faint); opacity: 0.35; }
+.tc-th__caret--off { border-bottom: 5px solid var(--mk-faint); opacity: 0.85; }
 .tc-th__caret--desc { border-bottom: 5px solid var(--mk-blue); }
 .tc-th__caret--asc { border-top: 5px solid var(--mk-blue); }
 /* 占比口径上屏（2026-10-24）：表头 DOM 文案因测试契约保持「占比」，

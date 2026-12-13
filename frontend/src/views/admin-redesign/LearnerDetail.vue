@@ -522,6 +522,49 @@
             </div>
           </div>
         </section>
+        <section v-if="curriculumRows.length || liveControlRows.length" class="mk-card">
+          <div class="mk-card__head">
+            <h3 class="mk-card__title">课程控制</h3>
+            <span v-if="anyPrior(curriculumRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
+            <!-- 8 项来自同一份快照推导：后缀挂一次在卡头，不再每行重复「规则推导」 -->
+            <span v-if="dynamicRows.length" class="mk-card__meta" :title="metricsObserved ? DERIVED_FIELD_TITLE : PRIOR_FIELD_TITLE">
+              {{ metricsObserved ? DERIVED_FIELD_LABEL : '初始默认值' }}
+            </span>
+          </div>
+          <div class="ld-pf-sub">
+            <div v-if="curriculumRows.length || liveControlRows.length">
+              <!-- 子组标题原与卡题同名（「课程控制」套「课程控制」），删掉让第一组直接起表 -->
+              <div class="ld-kv">
+                <div v-for="kv in curriculumRows" :key="kv.label" class="ld-kv__row">
+                  <span>{{ kv.label }}</span>
+                  <!-- 2026-11-09 走查：原来每一格后面缀一枚「初始默认值」胶囊，实测同屏 11 枚，
+                     把真正要看的数值淹掉。改为「默认值用灰字」+ 卡头一句说明（见各卡 mk-card__meta），
+                     一格一个字都不多写。行内「规则推导」后缀同理——卡头已经挂了一枚。 -->
+                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
+                </div>
+                <!-- 当前生效调控（2026-11-23 控制面投影）：原先是三列栅格里的第四张孤卡；
+                     2026-11-29 并入「课程控制」同一组，卡高不再参差，也不再多出一张只有三行的卡。 -->
+                <div v-for="kv in liveControlRows" :key="`live-${kv.label}`" class="ld-kv__row">
+                  <span>{{ kv.label }}</span>
+                  <strong :title="kv.hint">{{ kv.value }}</strong>
+                </div>
+              </div>
+            </div>
+            <!-- 调控参数与节奏建议（2026-12-05 六页签去重）：原在证据页底部「趋势与建议」卡，
+                 与本卡是同一份快照推导出的同一批调控参数——画像写「推进策略 / 节奏模式」，
+                 证据页底又写「近期趋势 / 建议节奏 / 提示时机」，两处同屏不同组。
+                 合并到本卡右列：左列是课程侧控制，右列是节奏与建议。 -->
+            <div v-if="dynamicRows.length">
+              <h4 class="ld-pf-sub__h">节奏与建议</h4>
+              <div class="ld-kv">
+                <div v-for="kv in dynamicRows" :key="kv.label" class="ld-kv__row">
+                  <span>{{ kv.label }}</span>
+                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
         <section v-if="behaviorRows.length || historyRows.length || derivedRows.length" class="mk-card ld-pf-behavior">
           <div class="mk-card__head">
             <h3 class="mk-card__title">行为基线与派生洞察</h3>
@@ -561,49 +604,6 @@
                 <div v-for="kv in derivedRows" :key="kv.label" class="ld-kv__row">
                   <span>{{ kv.label }}</span>
                   <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}<em v-if="kv.derived" class="ld-kv__derived" :title="DERIVED_FIELD_TITLE">{{ DERIVED_FIELD_LABEL }}</em></strong>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-        <section v-if="curriculumRows.length || liveControlRows.length" class="mk-card">
-          <div class="mk-card__head">
-            <h3 class="mk-card__title">课程控制</h3>
-            <span v-if="anyPrior(curriculumRows)" class="mk-card__meta" :title="PRIOR_FIELD_TITLE">{{ PRIOR_LEGEND }}</span>
-            <!-- 8 项来自同一份快照推导：后缀挂一次在卡头，不再每行重复「规则推导」 -->
-            <span v-if="dynamicRows.length" class="mk-card__meta" :title="metricsObserved ? DERIVED_FIELD_TITLE : PRIOR_FIELD_TITLE">
-              {{ metricsObserved ? DERIVED_FIELD_LABEL : '初始默认值' }}
-            </span>
-          </div>
-          <div class="ld-pf-sub">
-            <div v-if="curriculumRows.length || liveControlRows.length">
-              <!-- 子组标题原与卡题同名（「课程控制」套「课程控制」），删掉让第一组直接起表 -->
-              <div class="ld-kv">
-                <div v-for="kv in curriculumRows" :key="kv.label" class="ld-kv__row">
-                  <span>{{ kv.label }}</span>
-                  <!-- 2026-11-09 走查：原来每一格后面缀一枚「初始默认值」胶囊，实测同屏 11 枚，
-                     把真正要看的数值淹掉。改为「默认值用灰字」+ 卡头一句说明（见各卡 mk-card__meta），
-                     一格一个字都不多写。行内「规则推导」后缀同理——卡头已经挂了一枚。 -->
-                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
-                </div>
-                <!-- 当前生效调控（2026-11-23 控制面投影）：原先是三列栅格里的第四张孤卡；
-                     2026-11-29 并入「课程控制」同一组，卡高不再参差，也不再多出一张只有三行的卡。 -->
-                <div v-for="kv in liveControlRows" :key="`live-${kv.label}`" class="ld-kv__row">
-                  <span>{{ kv.label }}</span>
-                  <strong :title="kv.hint">{{ kv.value }}</strong>
-                </div>
-              </div>
-            </div>
-            <!-- 调控参数与节奏建议（2026-12-05 六页签去重）：原在证据页底部「趋势与建议」卡，
-                 与本卡是同一份快照推导出的同一批调控参数——画像写「推进策略 / 节奏模式」，
-                 证据页底又写「近期趋势 / 建议节奏 / 提示时机」，两处同屏不同组。
-                 合并到本卡右列：左列是课程侧控制，右列是节奏与建议。 -->
-            <div v-if="dynamicRows.length">
-              <h4 class="ld-pf-sub__h">节奏与建议</h4>
-              <div class="ld-kv">
-                <div v-for="kv in dynamicRows" :key="kv.label" class="ld-kv__row">
-                  <span>{{ kv.label }}</span>
-                  <strong :class="{ 'ld-kv__val--prior': kv.prior }" :title="kv.hint || (kv.prior ? PRIOR_FIELD_TITLE : undefined)">{{ kv.value }}</strong>
                 </div>
               </div>
             </div>
@@ -4470,14 +4470,16 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         lineStyle: { width: 2, color: pal.danger },
         itemStyle: { color: pal.danger },
       },
-      /* 参考线：LSB=0 平衡线（灰虚）与 LF=6 疲劳警戒线（红虚） */
+      /* 参考线：LSB=0 平衡线（灰虚）与 LF=60 疲劳警戒线（红虚）。
+         2026-12-13 对比度复核：原先两条 rgba 写死亮色，暗色卡面上只有约 1.1:1；
+         按主题取「亮底深灰 / 暗底浅灰」与深浅两档红。 */
       {
         name: '平衡线',
         type: 'line',
         data: Array(labels.length).fill(0),
         silent: true,
         symbol: 'none',
-        lineStyle: { type: 'dashed', width: 1, color: 'rgba(23,32,51,0.18)' },
+        lineStyle: { type: 'dashed', width: 1, color: isDark.value ? 'rgba(230,237,247,0.45)' : 'rgba(23,32,51,0.55)' },
         tooltip: { show: false },
       },
       {
@@ -4487,7 +4489,7 @@ const loadChartOption = computed<EChartsCoreOption>(() => {
         data: Array(labels.length).fill(60),
         silent: true,
         symbol: 'none',
-        lineStyle: { type: 'dashed', width: 1, color: 'rgba(220,38,38,0.35)' },
+        lineStyle: { type: 'dashed', width: 1, color: isDark.value ? '#f87171' : '#b91c1c' },
         tooltip: { show: false },
       },
     ],
@@ -5361,8 +5363,9 @@ const snapshotHint = computed(() => {
 
 /* 记忆强度 / 掌握度的率值格已收进全站原语 .mk-meter（2026-11-09 收敛）：
    同页「课内温故计划」的记忆强度此前是另一种画法，现两表同一渲染，本地不再自造 meter。 */
-/* FSRS 表：未初始化行整行降噪（状态列徽章已说明原因）；逾期到期日琥珀色呼应「待复习」pill */
-.ld-memrow--uninit > td { opacity: 0.55; }
+/* FSRS 表：未初始化行整行降噪（状态列徽章已说明原因）；逾期到期日琥珀色呼应「待复习」pill。
+   2026-12-13 对比度复核：整行 opacity .55 把单元格文字压到 2.3:1，改为文字转 faint（5.07:1）。 */
+.ld-memrow--uninit > td { color: var(--mk-faint); }
 .ld-due--overdue { color: var(--mk-amber); font-weight: 600; }
 
 /* ---------------- 记忆与调度总表：Quiet UI 收敛（2026-12-05 用户走查 P1） ----------------

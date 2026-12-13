@@ -99,11 +99,12 @@
 
       <!-- 读数靠右但不居中漂浮：它是这组控件的注脚，不是标题 -->
       <span class="sfb__count" :title="countHint">
-        <template v-if="filterActive">{{ filteredChips.length }} / {{ chipCount }} 条字段路由</template>
+        <template v-if="loading">正在加载字段路由…</template>
+        <template v-else-if="filterActive">{{ filteredChips.length }} / {{ chipCount }} 条字段路由</template>
         <template v-else>{{ chipCount }} 条字段路由</template>
         <!-- 连线图工具栏自带「数据族 N」筛选（画布自己的读数），这里再报一次就是同一个数字出现两遍。
              表格视图没有那个控件，族数留在这里。 -->
-        <template v-if="view === 'table'"> · {{ familyCount }} 个数据族</template>
+        <template v-if="!loading && view === 'table'"> · {{ familyCount }} 个数据族</template>
       </span>
       <!-- 术语出口（2026-12-10 新人走查）：首屏四五个词（字段路由 / 数据族 / 硬闸 / 决策门）
            对不了解系统的人是门槛，而顶栏「术语表」不在这一页的视线里。就地给三条一句话解释。 -->
@@ -148,6 +149,7 @@
       v-if="view === 'table'"
       ref="tableRef"
       :chips="filteredChips"
+      :loading="loading"
       :focus-field-id="tableFocusField"
       :filter-active="filterActive"
       :drift-field-ids="driftFieldIds"
@@ -200,6 +202,8 @@ const VIEWS: Array<{ id: View; label: string; hint: string }> = [
 const props = defineProps<{
   stage: string
   chips: FlowChip[]
+  /** 阶段字段路由仍在加载：让字段表显示加载态，而不是先报「未声明字段路由」 */
+  loading?: boolean
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
   focusFamily: string
@@ -414,8 +418,13 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   font-size: 12px; line-height: 1; cursor: pointer;
 }
 .sfb__gloss-btn:hover, .sfb__gloss-btn.is-on {
-  color: var(--mk-blue);
+  color: var(--mk-blue-text);
   border-color: color-mix(in srgb, var(--mk-blue) 45%, var(--mk-line));
+}
+/* 4K 档（2026-12-13 Batch 3）：正文 20px 时 12px 的圆钮字成了同屏最小字，
+   热区也偏小；圆钮与字号一起抬到 32 / 17，并入 micro 档。 */
+@media (min-width: 3400px) {
+  .sfb__gloss-btn { width: 32px; height: 32px; font-size: 17px; }
 }
 .sfb__gloss {
   display: grid; gap: 6px;
@@ -449,7 +458,8 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
 .sfb__gloss-row dt { color: var(--mk-ink); font-weight: 700; }
 .sfb__gloss-row dd { margin: 0; }
 .sfb__gloss-row em { color: var(--mk-amber); font-style: normal; font-weight: 600; }
-.sfb__gloss-link { color: var(--mk-blue); text-decoration: none; width: max-content; }
+/* 文字链接走 blue-text：暗色下 --mk-blue 对卡面只有 3.5:1（2026-12-13 对比度复核）。 */
+.sfb__gloss-link { color: var(--mk-blue-text); text-decoration: none; width: max-content; }
 .sfb__gloss-link:hover { text-decoration: underline; }
 /* 单列显式 minmax(0,1fr)：隐式 auto 轨道的下限是 max-content，表格的最小宽度会顶穿容器。 */
 .sfb {

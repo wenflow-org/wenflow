@@ -31,6 +31,10 @@
             <!-- 类型视图（2026-11-11 用户评审）：上游清单是混合的，对话弹窗默认只推荐对话模型；
                  向量 / 重排 / 其它不隐藏，切「全部模型」就能选，误判时也有出口。
                  规则在后端（inferModelType），前端不维护模型名单。 -->
+            <!-- 两组筛选各带一枚小标签（2026-12-13 用户「接入不顺手」）：
+                 原先五枚胶囊并排、只靠一条竖线分隔，「推荐对话」与「未添加」看起来像
+                 同一组互斥页签，要读完才知道一个筛类型、一个筛添加状态。 -->
+            <span v-if="showKinds" class="pmd-group-label" aria-hidden="true">类型</span>
             <div v-if="showKinds" class="mk-seg pmd-kind" role="group" aria-label="按模型类型筛选">
               <button
                 v-for="k in kindOptions"
@@ -45,6 +49,7 @@
             <!-- 添加状态（2026-11-09）：默认只看未添加——省掉整列同值的绿标签，
                  也免得已挂上的模型在「全部」里被再勾一次。计数是清单规模，不随搜索变。
                  键盘契约同 MkSubTabs：方向键在页签间移动并切换、roving tabindex、Home/End。 -->
+            <span class="pmd-group-label" aria-hidden="true">状态</span>
             <div class="mk-seg pmd-view" role="tablist" aria-label="按添加状态筛选" @keydown="onViewKeydown">
               <button
                 v-for="(v, i) in viewOptions"
@@ -117,6 +122,7 @@
                   <span class="pmd-row__name">
                     <span class="mono pmd-row__id" :title="row.id">{{ row.id }}</span>
                     <span v-if="row.display" class="pmd-row__alias" :title="row.display">{{ row.display }}</span>
+                    <span v-if="aliasHintOf(row.id)" class="pmd-row__alias-hint" :title="`上游同一个模型的不同别名：${aliasHintOf(row.id)}`">{{ aliasHintOf(row.id) }}</span>
                     <!-- 已添加只在「已添加 / 全部」两个视图里出现：未添加视图里本行不存在 -->
                     <span v-if="row.added" class="mk-badge mk-badge--muted mk-badge--sm">已添加</span>
                     <!-- 「全部模型」里给非对话行一枚类型标，避免再次混选；推荐视图不印 -->
@@ -285,6 +291,14 @@ const maskRef = ref<HTMLElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 
 const registeredSet = computed(() => new Set(props.registered))
+
+/** 同一个上游模型常以「裸 id / org/id / org/id:free」多行出现（如 muse-ember-1.1）。
+ *  给非裸 id 标一行「同一上游：裸 id」，运营挂模型时不会把免费别名当成另一个模型。 */
+function aliasHintOf(id: string): string {
+  const m = /^[^/]+\/(.+?)(?::[a-z0-9._-]+)?$/i.exec(id)
+  const bare = m?.[1] || ''
+  return bare && props.models.includes(bare) ? `同一上游：${bare}` : ''
+}
 
 /** 预判标签（只服务「这行是什么模型」，不是落库事实）：
     非对话模型给用途，对话模型给能力；两者都判不出时给「对话」，免得单元格空着像没数据。 */
@@ -527,14 +541,10 @@ defineExpose({ openWith, isOpen: () => open.value })
 /* 搜索框：撤掉浏览器原生那圈粗蓝 outline（与外层输入框边框叠成双层框），
    焦点改用本站口径——描边变蓝（2026-11-07 用户「把搜索框那圈粗大的原生蓝色 outline 焦点框去掉」） */
 .pmd-filter:focus-visible { outline: none; border-color: var(--mk-blue); }
-.pmd-view {
-  flex: none;
-  /* 与「推荐对话 / 全部模型」之间加一道竖分隔：两组是不同类型×状态的筛选，
-     不加分隔时五枚胶囊并排，容易被读成一组互斥页签。 */
-  padding-left: 10px;
-  margin-left: -2px;
-  border-left: 1px solid var(--mk-line);
-}
+/* 两组筛选的组名（类型 / 状态）：替代原先的竖分隔线——
+   标签直接说明这一组在筛什么，不必靠猜。 */
+.pmd-group-label { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.pmd-view { flex: none; }
 .pmd-kind { flex: none; }
 /* 拉取按钮靠右（分段与搜索留在左半：它们是同一次挑选的两步） */
 .pmd-refetch { margin-left: auto; flex: none; }
@@ -598,6 +608,7 @@ defineExpose({ openWith, isOpen: () => open.value })
 .pmd-row--off .pmd-row__pick { cursor: default; }
 .pmd-row__name { display: grid; gap: 1px; min-width: 0; }
 .pmd-row__alias { color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmd-row__alias-hint { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 预判标签：可能 2~3 枚（思考 / 视觉 / 代码），允许折行但行高仍受 46px 约束 */
 .pmd-row__probe { display: inline-flex; align-items: center; justify-content: flex-end; }
 .pmd-row__test { flex: none; font-size: var(--mk-fs-micro); }

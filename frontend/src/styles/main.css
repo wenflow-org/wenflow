@@ -468,20 +468,25 @@
 /* 3400px+（4K@100%）：再抬一档。退除 zoom 后 4K 只落到 2560 档，
    14/16px 在 3840 宽画布上明显偏小；这里用同一套单轴 token 放大，
    不重新引入 zoom（避免坐标漂移与 1.2dppx 断崖）。 */
+/* 2026-12-13 全量审计 Batch 3：只看字号不够，4K@100% 的表格主行仍走
+   --mk-admin-fs-body 16px，比同屏角色正文 18px 还小一档，页面里同时出现
+   14 / 16 / 18 / 20 四个文本档。这里把 admin 两档并回角色档：
+   body 20 = 角色正文，aux 17 = 角色 micro；表格主行、表头、副文同一把尺。
+   控件高 46 / 表单高 52 已按 20px 行盒（30px）留足上下衬，无需再抬。 */
 @media (min-width: 3400px) {
   :root {
     --mk-ctrl-h: 46px;
     --mk-field-h: 52px;
-    --mk-fs-micro: 16px;
-    --mk-fs-body: 18px;
-    --mk-fs-emphasis: 20px;
-    --mk-fs-display: 30px;
-    --mk-fs-metric: 35px;
-    --mk-fs-scale: calc(16 / 12);
-    --mk-admin-fs-kpi: 34px;
-    --mk-admin-fs-page: 28px;
-    --mk-admin-fs-body: 16px;
-    --mk-admin-fs-aux: 14px;
+    --mk-fs-micro: 17px;
+    --mk-fs-body: 20px;
+    --mk-fs-emphasis: 22px;
+    --mk-fs-display: 32px;
+    --mk-fs-metric: 38px;
+    --mk-fs-scale: calc(17 / 12);
+    --mk-admin-fs-kpi: 38px;
+    --mk-admin-fs-page: 30px;
+    --mk-admin-fs-body: 20px;
+    --mk-admin-fs-aux: 17px;
   }
 }
 

@@ -59,7 +59,7 @@
             type="button"
             class="mk-link"
             :disabled="testing || connectionState === 'unknown' || connectionState === 'missing'"
-            :title="connectionState === 'missing' ? '先补服务地址与密钥' : '探活一次，不写库'"
+            :title="connectionState === 'missing' ? '先补服务地址与密钥' : '只拉一次上游模型清单（不调用模型）；要测默认模型实际出话，用对话卡里的「测试」'"
             @click="testConn"
           >{{ testing ? '测试中…' : '测试连通' }}</button>
           <button type="button" class="mk-link" @click="openConnDialog">连接与策略</button>
@@ -67,6 +67,7 @@
             type="button"
             class="mk-btn mk-btn--sm"
             :disabled="selfChecking || configUnknown"
+            title="逐个实测四项能力（对话 / 向量 / 重排 / 决策），会消耗少量 tokens"
             @click="runFullSelfCheck"
           >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
           <button
@@ -298,8 +299,18 @@
                   type="button"
                   class="mk-link"
                   :disabled="selfChecking || testingDefaultLlm"
+                  title="用当前默认模型实际回答一句；会消耗少量 tokens"
                   @click="testDefaultLlm"
                 >{{ testingDefaultLlm ? '测试中…' : '测试' }}</button>
+                <!-- 2026-12-13 走查：另外三张能力卡都有「配置」，只有对话卡把连接设置藏在
+                     页头「连接与策略」里——想改对话地址/密钥的人会先在这张卡上找。
+                     这里补同一入口（同一个弹窗），不再让人跨半页去找。 -->
+                <button
+                  type="button"
+                  class="mk-link"
+                  title="修改对话主通道的服务地址、API Key 与重试策略"
+                  @click="openConnDialog"
+                >配置</button>
                 <!-- 2026-12-09 降噪：卡内的「添加模型」删了——下面的对话模型库卡头就有一枚
                      「添加对话模型」，同一动作同页两个入口。卡只负责「当前用哪个」，加模型归库。 -->
                 <!-- 2026-12-12 走查：只剩一枚「测试」时，运营想换/删模型在卡上找不到入口

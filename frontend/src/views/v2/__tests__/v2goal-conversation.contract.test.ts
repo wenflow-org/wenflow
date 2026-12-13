@@ -999,8 +999,20 @@ describe('入口态：居中标题 → 大输入卡 → 轻量胶囊（2026-11-0
     expect(decl(ruleOf(allStyles, '.entry .composer--entry .composer__send'), 'order')).toBe('2');
   });
 
-  it('③b 焦点环画在外层大卡上，textarea 自己不再套直角蓝框', () => {
-    /* mk-primitives 的 `:root :focus-visible`（0,2,0）会盖住 `.composer__textarea`（0,1,0）
+  it('③a 桌面单行入口：占位文字与两侧 44px 图标同高', () => {
+    /* 2026-12-13 用户实拍：textarea 高 44 但文字贴顶，占位符比回形针/发送键高约 10px。
+       单行档必须给它上下 10px 内衬，24px 行盒才落在盒子的中线上。 */
+    const at = source.indexOf('PC 入口态');
+    expect(at, '找不到桌面单行入口的覆盖块').toBeGreaterThan(-1);
+    const block = source.slice(at, source.indexOf('PC 方案确认', at));
+    const start = block.indexOf('.entry .composer--entry .composer__textarea');
+    expect(start).toBeGreaterThan(-1);
+    const rule = block.slice(start, block.indexOf('}', start) + 1);
+    expect(rule, 'textarea 又贴顶了：占位符会比图标高一截').toContain('padding: 9px 0;');
+    expect(rule, 'padding: 0 会撤掉行盒的垂直居中').not.toContain('padding: 0;');
+  });
+
+  it('③b 焦点环画在外层大卡上，textarea 自己不再套直角蓝框', () => {    /* mk-primitives 的 `:root :focus-visible`（0,2,0）会盖住 `.composer__textarea`（0,1,0）
        的 outline: none，在圆角卡里套出一个直角蓝框（用户 图1）。必须用 :focus-visible 变体
        把特异度提到 0,3,0 才压得住。 */
     expect(allStyles, 'textarea 又会被 :root :focus-visible 套上直角蓝框').toContain('.composer__textarea:focus-visible');

@@ -36,7 +36,7 @@
              页内门禁卡随即说明「先完成这道小测」——这是 2026-11-01 走查定下的反馈链，
              不能把按钮藏掉让用户猜为什么结不了课。 -->
         <button
-          v-if="!initing && canCompleteLesson && !showReadyBanner"
+          v-if="!initing && canCompleteLesson && !showReadyBanner && !closureVisible && !finalizing"
           type="button"
           class="learn__finishbtn"
           aria-label="完成本节"
@@ -768,7 +768,7 @@
               <strong>{{ closureProposal.title }}</strong>
             </div>
             <ul class="closure__facts">
-              <li v-for="(line, i) in closureProposal.lines" :key="i">{{ line }}</li>
+              <li v-for="(line, i) in closureFacts" :key="i">{{ line }}</li>
             </ul>
             <div class="closure__actions">
               <button type="button" class="btn-primary" :disabled="finalizing" @click="acceptClosure">
@@ -977,23 +977,10 @@
         </Transition>
 
         <!-- 输入区 -->
-        <!-- 小测在场时把常规输入栏收成一条窄带（2026-12-05 课堂走查）：
-             小测卡自带多行作答框，底下再压一条被禁用的聊天框（占位「小测请在题目卡作答…」）
-             就是两个输入框叠罗汉——视觉沉重，而且那个框点了没反应。这里只留一行
-             「直接提问」，点了才展开完整输入栏（学生想绕开小测聊别的仍然可以，
-             展开后发消息照旧记 checkpointWalkedPast）。 -->
-        <div v-if="checkpointTakesComposer" class="composer composer--yield">
-          <button
-            v-if="!composerForcedOpen"
-            type="button"
-            class="composer__yield"
-            @click="composerForcedOpen = true"
-          >
-            <span class="composer__yield-text">本节的题还在等你</span>
-            <span class="composer__yield-cta">直接提问 ›</span>
-          </button>
-        </div>
-        <div v-else class="composer">
+        <!-- 小测在场时只保留小测卡自己的作答框（2026-12-13 用户走查：底部再挂一条
+             「本节的题还在等你 / 直接提问」仍是第二个输入入口，且是解释文案）。
+             判定中/提交中也一并收起，避免判分时同屏出现两个输入框。 -->
+        <div v-if="!checkpointTakesComposer" class="composer">
           <!-- 待发图片预览（发送前 chips）：小图 + 删除按钮；send() 即把图片移交 doSend 并清空，
                气泡侧用同一份数据乐观渲染。上限 4 张（视觉通道契约）。 -->
           <div v-if="pendingImages.length" class="composer__pending" role="list" aria-label="待发送图片">
@@ -1604,8 +1591,13 @@ const session = ref<{ sessionId: string; revision: number } | null>(null);
 const initing = ref(true);
 const initError = ref('');
 /** 409 TEACHING_SESSION_BUSY 的自动续试（2026-12-01）：后台还在启动/结束上一轮，
-    不再直接把用户丢进错误页；短暂退避后自动重开，最多 3 次。 */
+    不再直接把用户丢进错误页；退避后自动重开。
+    2026-12-13 真 C 端走查：一轮教学回合实测 20s+，旧的上限 3 次（约 9s）会在回合结束前
+    就放弃，用户只看到「本节暂时开不了课」。放宽到 8 次、单次最长 5s（约 34s 窗口）。 */
 const initRetrying = ref(false);
+const BUSY_RETRY_LIMIT = 8;
+const BUSY_RETRY_BASE_MS = 1500;
+const BUSY_RETRY_MAX_MS = 5000;
 let bootRetryCount = 0;
 /** initing 卡死出口：开课请求可能长时间无响应（弱网/代理挂起），20s 后亮出「重新尝试」；
     「返回」入口常驻——移动端头部返回键 display:none，挂起时页面原本没有任何出口 */
@@ -2223,6 +2215,10 @@ const closureProposal = ref<TeachingClosureProposal | null>(null);
 /** 学员已经点过「再练一会儿」的回合 revision：同一张卡不再弹回（下一回合模型仍可重新提议） */
 const closureDeclinedRevision = ref<number | null>(null);
 const closureVisible = computed(() => !!closureProposal.value && !completed.value);
+/** 收束卡只列事实；「确认后会结算…」是在解释两颗按钮，按页面铁律不进卡片 */
+const closureFacts = computed(() =>
+  (closureProposal.value?.lines || []).filter((line) => !String(line).startsWith('确认后会结算本节'))
+);
 function acceptClosure() {
   if (!closureProposal.value) return;
   const action = isReviewMode.value ? 'complete_review' : 'complete_task';
@@ -2482,9 +2478,11 @@ const lessonReadyToFinish = computed(() =>
   && !checkpoint.value
   && (knowledgePoints.value.length > 0 || lessonReport.value?.met === true)
 )
-/** 底部绿色收束条实际在场时，顶栏不再重复摆第二颗「完成本节」 */
+/** 底部绿色收束条实际在场时，顶栏不再重复摆第二颗「完成本节」。
+    2026-12-13 生命周期走查：收束确认卡在场时，底部绿条与页头按钮又各给一颗
+    「完成本节」——同一决策三处入口。统一由收束卡承载。 */
 const showReadyBanner = computed(() =>
-  lessonReadyToFinish.value && !settleBlock.value && !finalizing.value
+  lessonReadyToFinish.value && !settleBlock.value && !finalizing.value && !closureVisible.value
 )
 
 /* 课堂契约卡（2026-11-19）：主线覆盖/独立证据/支线/停车区。契约是“最低必须完成集”，
@@ -2601,21 +2599,11 @@ function checkpointTitlePair(): { heading: string; detail: string } {
 const checkpointHeading = computed(() => checkpointTitlePair().heading);
 const checkpointDetail = computed(() => checkpointTitlePair().detail);
 /**
- * 小测在场时交出输入区（2026-12-05 课堂走查）：卡片自带作答框，底部再挂一条被禁用的聊天框
- * 就是双输入框叠罗汉。`composerForcedOpen` 是学生的逃生口——点一次「直接提问」就把完整
- * 输入栏还回来（比如想问一个与小测无关的卡点）。提交中/判定中不交：那时作答已经发出去了，
- * 收起输入栏能避免在等判定时又打出一条消息。
+ * 小测在场时输入区完全由小测卡接管（2026-12-13 用户走查：底部那条「直接提问」窄带
+ * 仍算第二个输入入口，且是解释文案）。判定中/提交中也不恢复常规输入栏，
+ * 直到卡片收起（答对/跳过/换回合清空）。
  */
-const composerForcedOpen = ref(false);
-const checkpointTakesComposer = computed(() => {
-  if (!checkpoint.value || completed.value) return false;
-  if (checkpointSubmitting.value || checkpointPending.value) return false;
-  return !composerForcedOpen.value;
-});
-/** 卡收起/换题时复位逃生口：下一道小测默认还是「请在卡片里作答」 */
-watch(checkpoint, (cp, prev) => {
-  if (!cp || (prev && prev.id !== cp.id)) composerForcedOpen.value = false;
-});
+const checkpointTakesComposer = computed(() => !!checkpoint.value && !completed.value);
 /**
  * 不可作答的检查点（2026-12-04 外部深测 P0-2）：没有题干也没有选项时不再渲染输入框，
  * 给一句「已作废，可跳过」的说明。正常出题已被服务端两道闸门拦住，这里只兜底存量。
@@ -3440,12 +3428,13 @@ async function boot(opts?: { auto?: boolean }) {
     const code = String(e?.response?.data?.error?.code || e?.response?.data?.error || e?.code || '');
     const busy = e?.response?.status === 409 || code.includes('TEACHING_SESSION_BUSY');
     // 409 BUSY 是可续跑的内部冲突：后台正在启动/结束上一轮，退避后自动重开，不把用户丢到错误页。
-    if (busy && bootRetryCount < 3) {
+    if (busy && bootRetryCount < BUSY_RETRY_LIMIT) {
       bootRetryCount += 1;
       initRetrying.value = true;
       initError.value = '';
       window.clearTimeout(initStuckTimer);
-      window.setTimeout(() => { void boot({ auto: true }); }, 1500 * bootRetryCount);
+      const delay = Math.min(BUSY_RETRY_MAX_MS, BUSY_RETRY_BASE_MS * bootRetryCount);
+      window.setTimeout(() => { void boot({ auto: true }); }, delay);
       return;
     }
     initRetrying.value = false;
@@ -4773,6 +4762,8 @@ onBeforeUnmount(() => {
    被截的位置，横着切掉半截而且没有任何滚动提示。现在两者都 `flex: 0 1 auto` /
    `flex: 1 1 auto` + `min-height: 0`，由外壳按剩余空间统一分配，只有一个滚动区在长。 */
 .boardrail__body {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   flex: 1 1 auto;
   overflow-y: auto;
@@ -5287,6 +5278,13 @@ onBeforeUnmount(() => {
 }
 /* hover 只变色（不再有居中位移，也就不需要保留 transform） */
 .tutor__jump-bottom:hover { color: var(--blue); }
+/* 2026-12-13 分辨率走查（768 实拍）：浮标与右下角「伴学」球在窄屏重叠，
+   回到底部被压住半截。窄屏把浮标左移，让出悬浮球的位置。 */
+@media (max-width: 900px) {
+  /* 浮动球固定在视口右下，浮标只改 right 会在 390/768 仍与球体交叠；
+     统一抬高到球体上方，横向保持贴右。 */
+  .tutor__jump-bottom { bottom: 170px; }
+}
 /* 结束提示条占住输入区上方：回到底部浮标同步抬高，避免压在提示文案上 */
 .tutor:has(> .ready) .tutor__jump-bottom { bottom: 214px; }
 .msg { display: flex; flex-direction: column; gap: 5px; max-width: 76%; } /* 85→76：与 goal 页同口径收窄对话行（2026-09-27 用户反馈） */
@@ -6083,24 +6081,6 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 96%, transparent);
 }
-/* 小测在场时输入区让位（2026-12-05 课堂走查）：只留一条 ~36px 的窄带，
-   不再摆一个点不动的输入框骗人。 */
-.composer--yield { padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
-.composer__yield {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  width: 100%; max-width: 760px;
-  padding: 7px 12px;
-  border: 1px dashed color-mix(in srgb, var(--line) 80%, transparent);
-  border-radius: var(--mk-radius-md);
-  background: transparent;
-  color: var(--muted);
-  font: inherit; font-size: calc(12.5px * var(--mk-fs-scale));
-  cursor: pointer;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
-}
-.composer__yield:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); color: var(--blue-deep); }
-.composer__yield-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer__yield-cta { flex: none; font-weight: 700; color: var(--blue); }
 .composer__box {
   display: flex; align-items: center; gap: var(--wf-space-2);
   width: 100%;
@@ -7546,6 +7526,10 @@ onBeforeUnmount(() => {
    却只显示「进入 + 学习」，后面 4 个阶段全被藏掉，阶段条看起来像缺了一半。
    6 个短标签 + 待验证 + 板书在 ~470px 内能放下，收窄到 ≤520 才让位。 */
 @media (max-width: 520px) {
+  /* 2026-12-13 视觉回顾：390 宽时阶段步、待自测、要点、板书挤在同一行，
+     最后一步「梳理」被截成半个字。让阶段步独占一行、状态胶囊换到下一行。 */
+  .lessonbar { flex-wrap: wrap; row-gap: 4px; }
+  .lessonbar__steps { flex: 1 1 100%; }
   /* 未来阶段不可点，也不再占一行小字：手机档只留「已完成 + 当前」，
      把 7 个 12px 标签的密度降下来（2026-12-11 C 端移动走查）。 */
   .lessonbar__step:not(.is-done):not(.is-current) { display: none; }
@@ -7845,7 +7829,15 @@ onBeforeUnmount(() => {
   margin: 0;
   box-shadow: var(--mk-shadow-modal);
 }
+/* 小测作答期间板书暂收：占位块撑满左栏并垂直居中（2026-12-13 视觉回顾：
+   旧实现贴顶 20px 内边距，440px 宽左栏下方整片空白，像渲染失败）。 */
 .boardrail__quiz-pause {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
   padding: 20px 14px;
   text-align: center;
   border: 1px dashed var(--line);

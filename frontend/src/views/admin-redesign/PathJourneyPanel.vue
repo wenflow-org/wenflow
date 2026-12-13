@@ -930,9 +930,11 @@ async function retryGeneration() {
   font-size: var(--mk-fs-micro); font-weight: 400; white-space: nowrap;
 }
 .pd-task--done .pd-task__title { color: var(--mk-muted); font-weight: 400; }
-/* 未解锁阶段的任务行：没有状态徽章，整行压到次级色，读作「还不能动手」 */
-.pd-task--locked { opacity: 0.55; }
+/* 未解锁阶段的任务行：没有状态徽章，读作「还不能动手」。
+   不压整行 opacity（2026-12-13 对比度复核：.55 会把课名与副行压到 2.3:1、2.2:1），
+   标题留 muted、副行降 faint，两级都仍在 AA 以上。 */
 .pd-task--locked .pd-task__title { font-weight: 400; color: var(--mk-muted); }
+.pd-task--locked .pd-task__sub { color: var(--mk-faint); }
 /* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
 .pd-task--clickable { cursor: pointer; }
 .pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }

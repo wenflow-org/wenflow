@@ -230,7 +230,10 @@ router.post('/:id/test', async (req, res) => {
       body: {
         model: modelId,
         temperature: 0.2,
-        max_tokens: 64,
+        /* 2026-12-13 实测：64 对思考型模型是假阳性——muse-ember-1.1 用 62–74 个推理 token
+           就把预算吃满，HTTP 200、content 为空，界面却显示「调用通过」。
+           提到 512：简单确认句的推理 + 正文都装得下，费用仍可忽略。 */
+        max_tokens: 512,
         messages: [
           { role: 'system', content: '你是 API 模型连通性测试助手。请简洁返回。' },
           { role: 'user', content: prompt }

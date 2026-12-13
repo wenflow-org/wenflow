@@ -89,9 +89,13 @@ describe('布局方式：力导向等比取景，不许铺满（铺满会横向�
     expect(source).not.toContain('pinnedBase');
   });
 
-  it('取景按包围盒等比缩放（宽高取小，四周留 padding）', () => {
+  it('取景按包围盒等比缩放（宽高取小；取景盒已含留白，不再二次减 padding）', () => {
     const fit = bodyOf('function fitGraphView(padding = 48, maxZoom = 1.5) {');
-    expect(fit).toContain('Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)');
+    expect(fit).toContain('Math.min(viewW / boxW, viewH / boxH)');
+    expect(fit, '读不到取景盒时才退回整张画布补 padding').toContain(
+      'Math.min((viewW - pad * 2) / boxW, (viewH - pad * 2) / boxH)',
+    );
+    expect(fit, '窄画布上 loose 档的 96 会把图压到 0.33').toContain('Math.min(padding, 48)');
   });
 
   it('宽高任一变化都要 resize（宿主把高度交给 flex，只盯宽度会留旧画布）', () => {
@@ -101,8 +105,16 @@ describe('布局方式：力导向等比取景，不许铺满（铺满会横向�
   })
 
   it('画布尺寸变化：分层布局按新尺寸重算，力导向才重新取景', () => {
-    expect(source).toContain('userRoamed');
+    expect(source).toContain('userRoamed')
     expect(source, '分层布局尺寸变化后没重算坐标').toMatch(/else if \(lastLayeredLayout\) \{[\s\S]*?render\(\)/);
     expect(source, '力导向用户没动过视角时没重新取景').toMatch(/else if \(!userRoamed\) \{[\s\S]*?fitGraphView\(/);
+  });
+
+  it('换数据后按最终包围盒取景（取景盒已扣过留白，padding 不能扣两遍）', () => {
+    const dataChanged = bodyOf('if (dataChanged) {');
+    expect(dataChanged, '换数据后没有重新取景').toContain('fitGraphView(');
+    expect(source, '取景盒存在时不得再减 padding').toContain(
+      '? Math.min(viewW / boxW, viewH / boxH)',
+    );
   });
 });

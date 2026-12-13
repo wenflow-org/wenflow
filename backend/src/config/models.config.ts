@@ -232,7 +232,9 @@ export function resolveConfigPath(): string {
     || path.resolve(__dirname, '../../config/llm-providers.json');
 }
 
-const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+/* 与 model-providers.service 同一口径：上游原样 ID（含 /、:）可直接登记；
+   限定引用按整串查表，不靠 split，模型 id 里的 / 不会和 providerId/modelId 分隔符冲突。 */
+const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/;
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
 /** 限定式引用 `providerId/modelId` → 定义（仅命中已注册供应商+其目录内模型时才有值）。 */
@@ -350,7 +352,7 @@ function asPricing(value: unknown, where: string): ModelPricing {
 function parseModelEntry(providerId: string, providerName: string, endpoint: { baseUrl: string; apiKeyEnv: string } | null, modelId: string, raw: unknown): ModelDefinition {
   const where = `provider「${providerId}」模型「${modelId}」`;
   if (!MODEL_ID_PATTERN.test(modelId)) {
-    throw new Error(`llm-providers.json：${where} 的 id 非法（允许 [a-zA-Z0-9._-]，不能带 /）`);
+    throw new Error(`llm-providers.json：${where} 的 id 非法（允许 [a-zA-Z0-9._:/-]，且以字母或数字开头）`);
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`llm-providers.json：${where} 必须是对象`);

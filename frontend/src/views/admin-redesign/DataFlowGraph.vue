@@ -1282,6 +1282,9 @@ function dfgFitZoom(): number {
      所以比值就是目标 zoom。页面整体缩放由 .ac 承担，这里不用再除。
      取 floor 不取 round：四舍五入会把 0.3292 抬成 0.333，画布反而溢出几个像素。 */
   const ratio = avail / content
+  /* 只缩不放（2026-12-13 审计复核）：内容层在 4K 被汇总条撑到视口宽（2755），
+     zoom 放大到 149% 会把内容层一起放大到 4108，右侧卡片与汇总条被裁掉——
+     「适配宽度」只做缩小，宽屏余量留给画布居中。 */
   if (ratio >= 0.995) return 1
   return Math.max(DFG_FIT_MIN, Math.floor(ratio * 1000) / 1000)
 }
@@ -2383,6 +2386,11 @@ function stepHue(step: FlowStep): string {
   /* flex:none 必给：视口已是 flex，默认 flex-shrink:1 会为塞进视口而压缩内容层，
      放大（zoom>1）就压不出滚动条、缩没 */
   flex: none;
+  /* 内容层不能被视口「拉伸到等高」：默认 align-items:stretch 会把 .dfg-pipe 的高度
+     钉在视口高，而卡片/汇总条可以比视口高——连线层 SVG 是 inset:0 的绝对定位，
+     于是跟着只有视口高，超出部分整段被裁掉（2026-12-13 实测仿真页汇总条在 1110px，
+     SVG 只有 768px，所有回传线在页底断掉，看起来「没连上」）。贴顶后高度由内容决定。 */
+  align-self: flex-start;
   /* 横向流水线：内容宽于视口时由 .dfg-view 横向滚动；width 由缩放脚本写基准宽 */
   min-width: max-content;
   margin: 0 auto;
@@ -2742,7 +2750,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   border: 0; background: transparent; padding: 0; font: inherit; color: inherit;
   cursor: pointer; text-align: left;
 }
-.dfg-extra__name--link:hover { color: var(--mk-blue); text-decoration: underline; text-underline-offset: 2px; }
+.dfg-extra__name--link:hover { color: var(--mk-blue-text); text-decoration: underline; text-underline-offset: 2px; }
 .dfg-extra__tag {
   flex: none; margin-left: auto; padding: 0 5px; border-radius: 999px;
   font-size: 10px; line-height: 15px; white-space: nowrap;
@@ -3299,8 +3307,9 @@ html[data-theme='dark'] {
   .dfg-search__clear:hover { background: var(--mk-graph-clear-bg-hover); color: var(--mk-ink); }
   .dfg-gate { background: color-mix(in srgb, var(--hz) 7%, var(--mk-graph-gate)); border-color: color-mix(in srgb, var(--hz) 40%, var(--mk-line)); }
   .dfg-gate--exit { background: color-mix(in srgb, var(--hz) 8%, var(--mk-graph-journey-a)); }
-  /* 暗色下 --mk-ink 翻转为浅色，上面的加深混色会反向；回退实心 --hz 维持走查前表现（本次走查范围为浅色卡面） */
-  .dfg-gate__icon { background: var(--hz); }
+  /* 暗色下白字压亮色 --hz 只有 1.9–2.7:1（2026-12-13 对比度复核）：
+     改为「深底 + 角色色薄染 + 浅字」，与暗色卡面语言一致；亮色仍走上面的 70% 混墨深底 + 白字。 */
+  .dfg-gate__icon { background: color-mix(in srgb, var(--hz) 30%, var(--mk-graph-gate)); color: var(--mk-graph-node-ink); }
   .dfg-gate__title strong { color: var(--mk-graph-node-ink); }
   .dfg-gate__src { color: var(--mk-graph-node-ink); }
   .dfg-gate__count { background: var(--mk-graph-badge-bg); color: var(--mk-muted); }
@@ -3390,5 +3399,14 @@ html[data-theme='dark'] {
    否则切到字段表时工具条整行高度会跳 6px，同一个位置上两次看到的控件不一样高。 */
 @media (max-width: 900px) {
   .dfg-toolbar__controls { --dfg-ctl-h: 36px; }
+}
+/* 4K 档（2026-12-13 Batch 3）：图上还有四类 10px 微标注，正文抬到 20 后它们
+   在 3840 画布上只剩一半大。统一并到 micro 档 17，不另造第四档；
+   只抬字号，不动卡片宽度与连线几何。 */
+@media (min-width: 3400px) {
+  .dfg-extra__tag { font-size: 17px; line-height: 25px; }
+  .dfg-pill__idx { width: 24px; height: 24px; font-size: 17px; }
+  .dfg-step__var { font-size: 17px; }
+  .dfg-step__rowlabel { font-size: 17px; }
 }
 </style>

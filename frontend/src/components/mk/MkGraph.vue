@@ -471,12 +471,23 @@ function fitGraphView(padding = 48, maxZoom = 1.5) {
     const chartLike = chart as unknown as { getWidth?: () => number; getHeight?: () => number }
     const viewW = rect?.width || chartLike.getWidth?.() || 0
     const viewH = rect?.height || chartLike.getHeight?.() || 0
-    /* 有取景盒就按「盒内四周留 padding」算缩放；读不到时退化为 1（力导向本身在盒内收敛，
+    /* 有取景盒就按盒内铺满算缩放；读不到时退化为 1（力导向本身在盒内收敛，
        只居中、不缩放，也远好于缩在角落）。
+       ⚠ 取景盒已经是 series 扣掉 graphInsets（top/bottom/left/right）后的可画区域，
+       节点包围盒也已外扩 NODE_EXTENT 给标签留位；这里再减 padding 等于把留白扣两遍。
+       2026-12-13 390 宽首屏实测：rect 241×270，再减 96 后 zoom 只剩 0.334，
+       节点缩成画布中间一小团、标签也全在阈值下不显示。取景盒存在时直接按盒宽高比取小；
+       只有退回整张画布（无 rect）时才需要自己补 padding。
        2026-12-05 走查：小图（≤8 节点）只有 4 个点时，1.5 上限仍把它压成画布正中一小团、
        标签 12px 在暗色下读不动；小图放宽上限到 2.4，节点与标签一起放大。 */
+    /* 没有取景盒时退回整张画布，只能自己补留白；但留白上限 48：
+       松散回退档传 96 是为宽屏两侧长标签留的，341px 窄画布上 96×2 会吃掉 56% 宽度，
+       把 9 个节点压成 0.334 档（2026-12-13 手机首屏实测）。 */
+    const pad = rect ? 0 : Math.min(padding, 48)
     const zoom = viewW && viewH
-      ? Math.max(0.3, Math.min(maxZoom, Math.min((viewW - padding * 2) / boxW, (viewH - padding * 2) / boxH)))
+      ? Math.max(0.3, Math.min(maxZoom, rect
+        ? Math.min(viewW / boxW, viewH / boxH)
+        : Math.min((viewW - pad * 2) / boxW, (viewH - pad * 2) / boxH)))
       : 1
     chart.setOption({
       series: [

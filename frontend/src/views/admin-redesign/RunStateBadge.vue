@@ -81,15 +81,18 @@ function onActivate(e: KeyboardEvent) {
 .rs-badge__icon { font-size: var(--mk-fs-micro); line-height: 1; flex-shrink: 0; }
 .rs-badge--compact { padding: 2px 6px; }
 
-/* 色板：Prefect 风格（颜色 + 形状双通道） */
-.rs-badge--ok { background: rgba(42, 199, 105, 0.14); color: #0e8a4d; border-color: rgba(42, 199, 105, 0.35); }
-.rs-badge--bad { background: rgba(251, 78, 78, 0.12); color: #d92d20; border-color: rgba(251, 78, 78, 0.35); }
+/* 色板：Prefect 风格（颜色 + 形状双通道）
+   2026-12-13 对比度复核：亮色前景对 tint 底只有 ok 3.93 / bad 4.19 / muted 4.09，
+   三个状态在 11–12px 下都不到 4.5；分别加深到 #0f7a45（4.81）、#b42318（5.70）、
+   #4b5563（6.50）。暗色档原本就达标，不动。 */
+.rs-badge--ok { background: rgba(42, 199, 105, 0.14); color: #0f7a45; border-color: rgba(42, 199, 105, 0.35); }
+.rs-badge--bad { background: rgba(251, 78, 78, 0.12); color: #b42318; border-color: rgba(251, 78, 78, 0.35); }
 .rs-badge--warn { background: rgba(252, 209, 78, 0.18); color: #8a6d00; border-color: rgba(252, 209, 78, 0.45); }
 .rs-badge--info { background: rgba(24, 96, 242, 0.1); color: #1d4ed8; border-color: rgba(24, 96, 242, 0.3); }
-.rs-badge--muted { background: rgba(100, 116, 139, 0.12); color: #64748b; border-color: rgba(100, 116, 139, 0.3); }
+.rs-badge--muted { background: rgba(100, 116, 139, 0.12); color: #4b5563; border-color: rgba(100, 116, 139, 0.3); }
 .rs-badge--running { background: rgba(24, 96, 242, 0.12); color: var(--mk-accent-deep); border-color: rgba(24, 96, 242, 0.4); }
 .rs-badge--queued { background: #ede7f6; color: #4527a0; border-color: #b39ddb; }
-.rs-badge--paused { background: rgba(100, 116, 139, 0.14); color: #64748b; border-color: rgba(100, 116, 139, 0.4); }
+.rs-badge--paused { background: rgba(100, 116, 139, 0.14); color: #4b5563; border-color: rgba(100, 116, 139, 0.4); }
 
 /* 脉冲动画：running/queued 常态可用 */
 @keyframes rs-pulse {

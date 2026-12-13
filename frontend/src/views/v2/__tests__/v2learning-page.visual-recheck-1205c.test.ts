@@ -59,8 +59,12 @@ describe('课堂页视觉复核（2026-12-05 第三批）', () => {
   });
 
   it('≤900 档锁 ─ 视口高度时要扣掉公告条高度（否则输入区被推出屏幕）', () => {
-    const block = mediaBlock('@media (max-width: 900px)');
-    const learnRule = /\.learn \{([^}]*)\}/.exec(block);
+    /* 2026-12-13 起 ≤900 有两个块（靠前的只抬回到底部浮标），锁高规则在后面的块里；
+       逐个块找 .learn，而不是假定第一个块就带着它。 */
+    const blocks = allMediaBlocks('@media (max-width: 900px)');
+    const learnRule = blocks
+      .map((block) => /\.learn \{([^}]*)\}/.exec(block))
+      .find((hit) => hit !== null);
     expect(learnRule, '≤900 档没有 .learn 锁高规则').toBeTruthy();
     const body = learnRule![1].replace(/\s+/g, ' ');
     expect(body, '≤900 档的 .learn 只减了 --vvh，没扣 --wf-anb-h：公告条一出现整页就超高').toContain(

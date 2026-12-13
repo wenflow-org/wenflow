@@ -167,7 +167,8 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
   it('完成入口不提前摆出：知识点未全掌握且契约未达标时不显示', () => {
     expect(source).toContain('const canCompleteLesson = computed');
     // 前置条件可以增加（如 !initing），但「可完课且未弹完成提示」这一核心组合不能丢
-    expect(source).toMatch(/v-if="[^"]*canCompleteLesson && !showReadyBanner"/);
+    // 收束卡/结算中还要继续收口额外入口，但「可完课且未弹完成提示」仍是核心组合
+    expect(source).toMatch(/v-if="[^"]*canCompleteLesson && !showReadyBanner[^"]*"/);
     expect(source).toMatch(/allKpMastered[\s\S]{0,800}canCompleteLesson/);
     // 提前离开只走 ⋯ 菜单的「结束学习（不计入完成）」；文案与反馈页共用同一常量
     expect(source).toContain('END_WITHOUT_FINISH_LABEL');
@@ -1090,8 +1091,18 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
   it('手机档阶段条不再五件并排：段号让位、板书只剩图标', () => {
     const small = [...bare.matchAll(/@media \(max-width: 520px\) \{/g)].map((m) => blockAt(m.index!));
     expect(small.some((b) => b.includes('.lessonbar__detail { display: none; }')), '≤520 仍把「2/3 段」挤在阶段条里').toBe(true);
+    expect(small.some((b) => b.includes('.lessonbar { flex-wrap: wrap;')), '390 宽阶段步与状态胶囊仍挤一行，末尾阶段被截字').toBe(true);
+    expect(small.some((b) => b.includes('.lessonbar__steps { flex: 1 1 100%; }')), '阶段步没有独占一行').toBe(true);
     const tiny = [...bare.matchAll(/@media \(max-width: 360px\) \{/g)].map((m) => blockAt(m.index!));
     expect(tiny.some((b) => b.includes('.lessonbar__board-text { display: none; }')), '320 档「板书」二字没有让位').toBe(true);
+  });
+
+  it('作答中板书暂收的占位块撑满左栏并垂直居中，不再贴顶留大片空白', () => {
+    const at = bare.indexOf('.boardrail__quiz-pause {');
+    expect(at, '缺少板书暂收占位样式').toBeGreaterThan(-1);
+    const block = blockAt(at);
+    expect(block).toContain('justify-content: center;');
+    expect(block).toContain('flex: 1 1 auto;');
   });
 
   it('「待自测」只留标签，不挂解释文案（2026-12-12 铁律）', () => {
@@ -1100,5 +1111,22 @@ describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () =>
     expect(bare).not.toContain('还没有你独立答过的记录');
     expect(bare).not.toContain('kp__gapnote');
     expect(bare).not.toContain('gaps-drawer__hint');
+  });
+
+  it('窄屏「回到底部」浮标抬到伴学球上方，不再重叠', () => {
+    expect(bare).toContain('@media (max-width: 900px)');
+    expect(bare).toContain('.tutor__jump-bottom { bottom: 170px; }');
+  });
+
+  it('收束确认卡在场时只有一套结算入口（页头/底部绿条不重复）', () => {
+    expect(bare).toContain('&& !closureVisible.value');
+    expect(bare).toContain('canCompleteLesson && !showReadyBanner && !closureVisible && !finalizing');
+    expect(bare, '收束卡里仍在解释两颗按钮').toContain("startsWith('确认后会结算本节')");
+  });
+
+  it('刷新撞上 409 课堂忙时自动续试覆盖一整轮教学回合，不提前丢到错误页', () => {
+    expect(bare).toContain('const BUSY_RETRY_LIMIT = 8');
+    expect(bare).toContain('Math.min(BUSY_RETRY_MAX_MS, BUSY_RETRY_BASE_MS * bootRetryCount)');
+    expect(bare, '旧的 3 次上限约 9s，撑不过一轮 20s 的教学回合').not.toContain('bootRetryCount < 3');
   });
 });

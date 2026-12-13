@@ -1851,7 +1851,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 0; }
 .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(-n+2)) { border-top: 0; }
 .ov-vl__strip :deep(.mk-stat__label) { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.ov-vl__strip :deep(.mk-stat__value) { font-size: 16px; white-space: nowrap; }
+.ov-vl__strip :deep(.mk-stat__value) { font-size: max(16px, var(--mk-fs-body)); white-space: nowrap; }
 /* 4K：卡宽 ≈1100，两列会让标签与数值隔 500px；改三列两行，仍保持键值行形态 */
 @media (min-width: 3300px) {
   .mk-card.ov-card--vl .ov-vl__strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -45,8 +45,11 @@ const initial = computed(() => avatarInitial(props.name))
   background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
   color: var(--mk-accent-deep);
 }
-.mk-ava--virtual { background: color-mix(in srgb, var(--mk-purple) 14%, transparent); color: var(--mk-purple); }
-.mk-ava--test { background: color-mix(in srgb, var(--mk-amber) 14%, transparent); color: var(--mk-amber); }
+/* 亮色首字母要过 4.5:1（2026-12-13 对比度复核）：虚拟原 3.15、测试原 4.14。
+   虚拟改用角色文字档（6.05:1）；测试没有更深的琥珀文字 token，统一用墨色（11.9:1），
+   与暗色档的处理一致，身份仍由 tint 底区分。 */
+.mk-ava--virtual { background: color-mix(in srgb, var(--mk-purple) 14%, transparent); color: var(--mk-role-bypass-ink); }
+.mk-ava--test { background: color-mix(in srgb, var(--mk-amber) 14%, transparent); color: var(--mk-ink); }
 .mk-ava--muted { background: var(--mk-surface-2); color: var(--mk-faint); }
 html[data-theme='dark'] .mk-ava { color: var(--mk-ink); }
 html[data-theme='dark'] .mk-ava--muted { color: var(--mk-faint); }
