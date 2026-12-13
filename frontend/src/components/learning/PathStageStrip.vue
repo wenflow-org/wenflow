@@ -160,9 +160,16 @@ watch(
   min-width: 0;
   font-size: var(--mk-fs-body);
   font-weight: 600;
-  white-space: nowrap;
+  /* 2026-12-13 视觉回顾：1280 宽四阶段等分时，单行省略让四个阶段名都只剩半句
+     （「拆出邮件句子的主干成…」），生命周期结构无法扫读。允许两行，仍超再省略。 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  line-height: 1.35;
+  /* 两行时避免「整段邮件逐句判断并修掉错 / 误」这种末行单字：优先均分两行 */
+  text-wrap: balance;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .path-strip__state {

@@ -115,7 +115,7 @@
             <!-- 交付物收紧成一行（2026-11-25 走查）：原大框 + 「N 个阶段都朝这份成果收口」
                  与右栏「设计意图 · 预计产出」重复；现在只留标题行，完整值进 title。 -->
             <div v-if="finalDeliverable" class="hero__deliverable">
-              <span class="hero__deliverable-tag">完成本路径后</span>
+              <span class="hero__deliverable-tag">学完这条路径</span>
               <p
                 ref="deliverableRef"
                 class="hero__deliverable-line"
@@ -385,7 +385,7 @@
                       </ul>
                     </div>
                     <div v-if="task.acceptanceCriteria" class="task__goal-row">
-                      <span class="task__goal-label">完成本路径后</span>
+                      <span class="task__goal-label">学完本节</span>
                       <p class="task__goal-value">{{ task.acceptanceCriteria }}</p>
                     </div>
                   </div>
@@ -3008,7 +3008,9 @@ function onWindowResize() {
 .task__goal-row {
   margin: 0;
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr);
+  /* 标签列随字号档一起长：固定 62px 在 4K（16px 档）会把 4 字标签折成 2+2。
+     62 × --mk-fs-scale 与 11px 标签同倍率，所有行仍共用同一条正文起始线。 */
+  grid-template-columns: calc(62px * var(--mk-fs-scale)) minmax(0, 1fr);
   gap: 8px;
   align-items: start;
 }
@@ -3018,6 +3020,7 @@ function onWindowResize() {
   letter-spacing: .04em;
   line-height: 1.8;
   color: var(--faint);
+  white-space: nowrap;
 }
 .task__goal-value { margin: 0; }
 .task__goal-list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 2px; }

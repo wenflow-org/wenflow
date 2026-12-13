@@ -98,14 +98,16 @@ describe('课堂页 UI 走查（2026-12-05 第二批）', () => {
 
   /* ---------- ③ 双输入框叠罗汉 ---------- */
 
-  it('③ 小测在场时输入区让位，不再摆一个点不动的框', () => {
+  it('③ 小测在场时只保留小测卡作答框，不再出现第二个输入入口', () => {
     expect(page, '缺「小测占用输入区」判定').toContain('const checkpointTakesComposer = computed');
-    expect(bare, '缺让位窄带').toContain('class="composer composer--yield"');
-    // 逃生口：点一下能拿回完整输入栏
-    expect(bare, '没有「直接提问」的逃生口，学生想问别的就无路可走').toContain('composer__yield');
-    expect(page, '逃生口没有复位逻辑：下一道题会一直展开').toMatch(
-      /watch\(checkpoint,[\s\S]{0,160}composerForcedOpen\.value = false/,
-    );
+    expect(bare, '常规输入栏必须在小测在场时整体不渲染').toContain('v-if="!checkpointTakesComposer" class="composer"');
+    expect(bare, '「直接提问」窄带仍是第二个输入入口，必须移除').not.toContain('composer__yield');
+    expect(bare, '旧的让位窄带样式应一并移除').not.toContain('composer--yield');
+    // 判定中/提交中同样由小测卡接管，不能因为 submitting/pending 把常规输入栏放回来
+    const at = page.indexOf('const checkpointTakesComposer = computed');
+    const block = page.slice(at, page.indexOf('});', at) + 3);
+    expect(block, '判定中/提交中不得恢复常规输入栏').not.toContain('checkpointSubmitting');
+    expect(block).not.toContain('checkpointPending');
   });
 
   /* ---------- ④ 小测卡两种形态 ---------- */

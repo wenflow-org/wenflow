@@ -427,6 +427,7 @@ onBeforeUnmount(() => {
 
 .wf-sandbox__expand {
   flex: 0 0 auto;
+  min-height: 24px;
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 6px;
