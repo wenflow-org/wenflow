@@ -1,7 +1,7 @@
 /**
  * 目标确认方案：C 端确认弹窗与管理台右栏共用的数据结构与归一化。
  *
- * 2026-12-05 抽取：此前这套映射写在 `views/v2/useGoalLive.ts` 的 proposal computed 里，
+ * 2026-12-05 抽取：此前这套映射写在 `views/learner/useGoalLive.ts` 的 proposal computed 里，
  * 管理台右栏又手写了一份「单次时长 / 材料 / 可交付 / 边界」的扁平字段。两端各读一份
  * 同名字段，结构一旦变化就开始漂移。这里只保留一份「原始 confirmedProposal → 展示结构」
  * 的映射，C 端与后台都从这里取。

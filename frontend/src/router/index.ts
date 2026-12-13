@@ -4,16 +4,10 @@ import { useUserStore } from '../stores/user';
 import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } from '../api/adminApi';
 import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
+import { legacyRedirects } from './legacyRedirects';
 
 function syncThemeForRoute(_path: string) {
   applyDocumentTheme(readTheme());
-}
-
-/** 拆页重定向用：去掉 query 里的 tab 键（tab 已映射为目标页面路径） */
-function stripTab(to: { query: Record<string, unknown> }): Record<string, unknown> {
-  const q: Record<string, unknown> = { ...to.query }
-  delete q.tab
-  return q
 }
 
 const routes: RouteRecordRaw[] = [
@@ -29,74 +23,65 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/VisionNext.vue'),
     meta: { title: '愿景' }
   },
-  // 新稿预览地址 → 正式路径
-  {
-    path: '/next',
-    redirect: '/'
-  },
-  {
-    path: '/next/vision',
-    redirect: '/vision'
-  },
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/v2/V2Login.vue'),
+    component: () => import('@/views/learner/V2Login.vue'),
     meta: { title: '登录' }
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/v2/V2Register.vue'),
+    component: () => import('@/views/learner/V2Register.vue'),
     meta: { title: '注册' }
   },
   {
     path: '/reset-password',
     name: 'ResetPassword',
-    component: () => import('@/views/v2/V2ResetPassword.vue'),
+    component: () => import('@/views/learner/V2ResetPassword.vue'),
     meta: { title: '找回密码' }
   },
   {
     path: '/onboarding',
     name: 'V2Onboarding',
-    component: () => import('@/views/v2/V2Onboarding.vue'),
+    component: () => import('@/views/learner/V2Onboarding.vue'),
     meta: { title: '开始使用', requiresAuth: true }
   },
   {
     path: '/dashboard',
     name: 'V2Dashboard',
-    component: () => import('@/views/v2/V2Dashboard.vue'),
+    component: () => import('@/views/learner/V2Dashboard.vue'),
     meta: { title: '学习台', requiresAuth: true }
   },
   {
     path: '/learning-paths',
     name: 'V2LearningPaths',
-    component: () => import('@/views/v2/V2LearningPaths.vue'),
+    component: () => import('@/views/learner/V2LearningPaths.vue'),
     meta: { title: '学习路径', requiresAuth: true }
   },
   {
     path: '/learning-state',
     name: 'V2LearningState',
-    component: () => import('@/views/v2/V2LearningState.vue'),
+    component: () => import('@/views/learner/V2LearningState.vue'),
     meta: { title: '学习状态', requiresAuth: true }
   },
   {
     // 用户侧知识图谱**聚合页**（全部路径；学习页里的图谱只看当前路径）
     path: '/knowledge-map',
     name: 'V2KnowledgeMap',
-    component: () => import('@/views/v2/V2KnowledgeMap.vue'),
+    component: () => import('@/views/learner/V2KnowledgeMap.vue'),
     meta: { title: '知识图谱', requiresAuth: true }
   },
   {
     path: '/learning-path/:id',
     name: 'V2LearningPathDetail',
-    component: () => import('@/views/v2/V2LearningPathDetail.vue'),
+    component: () => import('@/views/learner/V2LearningPathDetail.vue'),
     meta: { title: '学习路径详情', requiresAuth: true }
   },
   {
     path: '/learn/:taskId',
     name: 'V2LearningPage',
-    component: () => import('@/views/v2/V2LearningPage.vue'),
+    component: () => import('@/views/learner/V2LearningPage.vue'),
     meta: { title: '学习中', requiresAuth: true }
   },
   {
@@ -134,276 +119,47 @@ const routes: RouteRecordRaw[] = [
     // 成就 / 学习历史收在个人中心（走 CapabilityShell 分段导航）
     path: '/user/achievements',
     name: 'UserAchievements',
-    component: () => import('@/views/v2/V2Achievements.vue'),
+    component: () => import('@/views/learner/V2Achievements.vue'),
     meta: { title: '成就', requiresAuth: true }
   },
   {
     path: '/user/learning-history',
     name: 'UserLearningHistory',
-    component: () => import('@/views/v2/V2LearningHistory.vue'),
+    component: () => import('@/views/learner/V2LearningHistory.vue'),
     meta: { title: '学习历史', requiresAuth: true }
   },
-  // 旧个人中心路径 → 正式 /user/* 路径（书签/外链兼容）
-  { path: '/profile', redirect: '/user/account' },
-  { path: '/settings', redirect: '/user/settings' },
-  { path: '/agent-logs', redirect: '/user/agent-logs' },
-  // 旧顶层路径 → 个人中心（书签/外链兼容）
-  { path: '/achievements', redirect: '/user/achievements' },
-  { path: '/learning-history', redirect: '/user/learning-history' },
   {
     path: '/goal-conversation/:conversationId?',
     name: 'V2GoalConversation',
-    component: () => import('@/views/v2/V2GoalConversation.vue'),
+    component: () => import('@/views/learner/V2GoalConversation.vue'),
     meta: { title: '目标规划', requiresAuth: true }
   },
   {
     path: '/library',
     name: 'V2Library',
-    component: () => import('@/views/v2/V2Library.vue'),
+    component: () => import('@/views/learner/V2Library.vue'),
     meta: { title: '资料库', requiresAuth: true }
   },
   // ===== 旧 /v2/* 预览地址已于 2026-11-01 移除（用户拍板）=====
   // 新 UI 上线后这些地址只是重定向，长期无人引用；连带清理见：巡检脚本
   // scripts/ui-audit.mjs --mode=v4-ui 的 v2-* 条目、README 的 /v2 说明。
-  // 另注意：组件名与目录仍沿用 views/v2/ + V2* 前缀（只改了 URL，没改命名）。
+  // 另注意：组件名与目录仍沿用 views/learner/ + V2* 前缀（只改了 URL，没改命名）。
   {
     path: '/admin/login',
     name: 'AdminLogin',
-    component: () => import('@/views/admin-redesign/Login.vue'),
+    component: () => import('@/views/admin/Login.vue'),
     meta: { title: '管理员登录' }
   },
   {
     path: '/admin',
     redirect: '/admin/overview'
   },
-  // 旧版 /admin/console/:page → 新平级 URL（书签/外链兼容）
-  {
-    path: '/admin/console/:page?',
-    redirect: (to) => ({ path: `/admin/${(to.params.page as string) || 'overview'}` })
-  },
-  {
-    // Skill 详情深链兼容（2026-10-15 设计页平铺后收敛）：原独立整页 /admin/skills/:agentId
-    // 与独立设计页 /admin/skills?view=skill-design&id= 均退役，能力已平铺进 Skill 详情页
-    // /admin/skills?view=skill&id=。旧 ?tab=（protocol/trial/versions/runtime/engineering/routing
-    // + 历史别名）映射进详情页独立键 ?skdTab=。
-    path: '/admin/skills/:agentId+',
-    redirect: (to) => {
-      const rawId = to.params.agentId
-      const id = Array.isArray(rawId) ? String(rawId[0] ?? '') : String(rawId ?? '')
-      const q: Record<string, string> = { view: 'skill', id }
-      const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
-      if (tab) q.skdTab = tab
-      return { path: '/admin/skills', query: q }
-    }
-  },
-  // ===== 旧 URL 别名区 =====
-  // 这里只为书签/外链兼容保留重定向：每条一行「旧 → 新」，不写日期与原因；
-  // 页面新增、下线、改名的历史统一记在 CHANGELOG.md。
-  // 旧版带参数路由 → 新平级页面（参数型无法被 /admin/:page 吸收）
-  // 旧深链：people?tab=state → /admin/learner-state
-  {
-    path: '/admin/profile-learner-models/:userId?',
-    redirect: '/admin/learner-state'
-  },
-  {
-    // 旧路径：/admin/users → /admin/people
-    path: '/admin/users',
-    redirect: '/admin/people'
-  },
-  {
-    // /admin/prompt-eval → /admin/skills
-    path: '/admin/prompt-eval',
-    redirect: (to) => ({ path: '/admin/skills', query: stripTab(to) })
-  },
-  {
-    path: '/admin/learner-center',
-    redirect: '/admin/learner-state'
-  },
-  {
-    // 旧合并宿主：/admin/sessions（tab 映射到对应独立页）
-    path: '/admin/sessions',
-    redirect: (to) => {
-      const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
-      if (tab === 'conversations') return { path: '/admin/goal-conversations', query: stripTab(to) }
-      if (tab === 'paths') return { path: '/admin/learning-paths', query: stripTab(to) }
-      return { path: '/admin/teaching-sessions', query: stripTab(to) }
-    }
-  },
-  {
-    // 旧注册表：/admin/agent-registry → 字段流转（总览，不带页签）
-    path: '/admin/agent-registry/:agentId?',
-    redirect: () => ({ path: '/admin/orchestrator' })
-  },
-  {
-    // 旧工作台详情深链：改投 Skill 详情二级页（2026-10-15；与上面 /admin/skills/:agentId 同源）。
-    // 原设计页独立形态退役，落点统一为 view=skill（设计能力已平铺进该页）。
-    path: '/admin/skill-workbench/:agentId',
-    redirect: (to) => ({
-      path: '/admin/skills',
-      query: { view: 'skill', id: to.params.agentId as string }
-    })
-  },
-  {
-    // 旧拓扑页：/admin/topology → 字段流转（总览，不带页签）
-    path: '/admin/topology',
-    redirect: () => ({ path: '/admin/orchestrator' })
-  },
-  {
-    // 旧命名：/admin/prompt-workbench → /admin/skill-workbench
-    path: '/admin/prompt-workbench',
-    redirect: '/admin/skill-workbench'
-  },
-  {
-    // 会话座舱是二级页（非 URL 页面）：旧深链落到虚拟学习者宿主 + sub-page query，
-    // 由 AdminConsole 的 ?view=&id= 契约恢复座舱（view=session = 虚拟会话控制台）
-    path: '/admin/virtual-session/:sessionId',
-    redirect: (to) => ({ path: '/admin/virtual-learners', query: { view: 'session', id: String(to.params.sessionId) } })
-  },
-  {
-    // 旧深链兜底：虚拟学习者子页（原 :pathMatch 捕获，至少一段避免空匹配自循环）→ 列表页
-    path: '/admin/virtual-learners/:pathMatch(.*)+',
-    redirect: '/admin/virtual-learners'
-  },
-  {
-    // Prompt 调用已并入执行日志（同 traceId 关联契约维度）
-    path: '/admin/prompt-call-logs',
-    redirect: '/admin/execution-logs'
-  },
-  {
-    // 旧事件中心：/admin/event-center → 执行日志
-    path: '/admin/event-center',
-    redirect: '/admin/execution-logs'
-  },
-  {
-    // 直觉 URL → 实际 scene ID（query 透传，如 ?refresh=1 强制刷新）
-    path: '/admin/health',
-    redirect: (to) => ({ path: '/admin/health-center', query: to.query })
-  },
-  {
-    path: '/admin/traces',
-    redirect: '/admin/execution-logs'
-  },
-  {
-    // 旧 Trace 页：/admin/trace-waterfall → 执行日志
-    path: '/admin/trace-waterfall',
-    redirect: '/admin/execution-logs'
-  },
-  // 旧批量实验页：/admin/batch-experiments → 虚拟学习者列表
-  {
-    path: '/admin/batch-experiments',
-    redirect: (to) => ({ path: '/admin/virtual-learners', query: to.query })
-  },
-  {
-    // /admin/models → /admin/system-settings（落到首页签「模型与接入」）
-    path: '/admin/models',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'api' } })
-  },
-  {
-    // 旧的模型与接入独立页：2026-11-01 起它是「系统设置」的首屏页签。
-    // 旧键的改投全部收在这一处（原先 ApiConfig.vue 里还有一份，两处各写一遍）：
-    //   addons      → 首页签「模型与外部接入」（2026-12-06 插件页签下线，联网搜索并入本页）
-    //   virtual     → 虚拟学习者（旧实现还会经 components 层再兜一次）
-    //   security    → 本页「访问与注册」页签（2026-10-27 的落点，保持不变）
-    //   其余旧键     → 首页签「模型与外部接入」（model/registry/connection/overview/runtime/routing 等）
-    path: '/admin/api-config',
-    redirect: (to) => {
-      const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
-      const rest = { ...to.query }
-      delete rest.tab
-      if (tab === 'addons') return { path: '/admin/system-settings', query: { ...rest, tab: 'api' } }
-      if (tab === 'virtual') return { path: '/admin/virtual-learners', query: rest }
-      if (tab === 'security') return { path: '/admin/system-settings', query: { ...rest, tab: 'access' } }
-      return { path: '/admin/system-settings', query: { ...rest, tab: 'api' } }
-    }
-  },
-  {
-    // 插件独立页 / 旧外部能力别名（2026-12-06 下线）：
-    // 联网搜索已并入「模型与外部接入」，旧深链统一落到首页签，其余参数原样带走。
-    path: '/admin/addons',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'api' } })
-  },
-  {
-    path: '/admin/external-capabilities',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'api' } })
-  },
-  {
-    path: '/admin/orchestration',
-    redirect: '/admin/orchestrator'
-  },
-  {
-    /* 旧「系统工具」路径（2026-11-01 四页签迁入系统设置）。
-       2026-11-11：运维工具页签下线、事件投递并回健康中心——不带 tab 或 tab=tools 的旧链接
-       改投健康中心；其余三个仍落系统设置对应页签。?user= 等定位参数原样带走。 */
-    path: '/admin/ops-center',
-    redirect: (to) => {
-      const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
-      const rest = { ...to.query }
-      delete rest.tab
-      if (tab === 'export' || tab === 'security' || tab === 'access') {
-        return { path: '/admin/system-settings', query: { ...rest, tab } }
-      }
-      return { path: '/admin/health-center', query: rest }
-    }
-  },
-  {
-    path: '/admin/devtools',
-    redirect: (to) => ({ path: '/admin/health-center', query: to.query })
-  },
-  {
-    path: '/admin/export-data',
-    redirect: () => ({ path: '/admin/system-settings', query: { tab: 'export' } })
-  },
-  {
-    // 旧内容管理 URL → /admin/learning-paths
-    path: '/admin/content',
-    redirect: '/admin/learning-paths'
-  },
-  {
-    path: '/admin/ops-content',
-    redirect: '/admin/learning-paths'
-  },
-  {
-    // 旧公告 / 站内通知 URL → 运营中心宿主 tab
-    path: '/admin/announcements',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'announce' } })
-  },
-  {
-    path: '/admin/notifications',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'inapp' } })
-  },
-  {
-    path: '/admin/messages',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'announce' } })
-  },
-  {
-    // 反馈中心折入「运营中心」宿主 tab
-    path: '/admin/feedback',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'feedback' } })
-  },
-  {
-    // 成就管理折入「运营中心」宿主 tab
-    path: '/admin/ops-achievements',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'achievements' } })
-  },
-  {
-    path: '/admin/achievements',
-    redirect: (to) => ({ path: '/admin/ops-hub', query: { ...to.query, tab: 'achievements' } })
-  },
-  {
-    // 会话安全并入「系统设置」页签（保留 ?user= 深链筛选）
-    path: '/admin/session-security',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'security' } })
-  },
-  {
-    // 访问与注册并入「系统设置」页签（2026-10-27 曾并入运营中心，2026-11-01 随系统组迁入）
-    path: '/admin/access-control',
-    redirect: (to) => ({ path: '/admin/system-settings', query: { ...to.query, tab: 'access' } })
-  },
+  ...legacyRedirects,
   {
     // 管理控制台：/admin/:page 反映当前页面（深链/前进后退），动态段置于静态路由之后
     path: '/admin/:page?',
     name: 'AdminConsole',
-    component: () => import('@/views/admin-redesign/AdminConsole.vue'),
+    component: () => import('@/views/admin/AdminConsole.vue'),
     meta: { title: '管理控制台', requiresAdminAuth: true }
   },
   {

@@ -39,7 +39,7 @@ vi.mock('@/utils/api', () => ({
 }));
 
 vi.mock('@/utils/projection', () => ({ isProjectionMode: vi.fn(() => false) }));
-vi.mock('@/views/admin-redesign/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
+vi.mock('@/views/admin/useConfirm', () => ({ askConfirm: vi.fn(async () => true) }));
 vi.mock('@/components/MarkdownRenderer.vue', () => ({ default: { template: '<div class="stub-md" />' } }));
 vi.mock('@/components/learning/SessionFeedbackPanel.vue', () => ({ default: { template: '<div class="stub-feedback" />' } }));
 

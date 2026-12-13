@@ -23,8 +23,8 @@ vi.mock('vue-router', () => ({
 vi.mock('@/components/user/CapabilityShell.vue', () => ({
   default: { template: '<div class="stub-shell"><slot name="actions" /><slot /></div>' }
 }));
-vi.mock('@/views/admin-redesign/useEscape', () => ({ useEscape: () => {} }));
-vi.mock('@/views/admin-redesign/useOverlay', () => ({ useOverlay: () => {} }));
+vi.mock('@/views/admin/useEscape', () => ({ useEscape: () => {} }));
+vi.mock('@/views/admin/useOverlay', () => ({ useOverlay: () => {} }));
 
 const getAgentLogs = vi.fn();
 vi.mock('@/api/userCustom', () => ({

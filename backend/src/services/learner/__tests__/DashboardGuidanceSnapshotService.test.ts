@@ -80,11 +80,31 @@ describe('DashboardGuidanceSnapshotService', () => {
     expect(saved.source).toBe('model')
     expect(saved.trigger).toBe('task-completed')
     expect(saved.debug.durationMs).toBe(12)
+    expect(saved.inputFingerprint).toBeTruthy()
 
-    // 传给 skill 的必须是「投影」：不含 path.aiPromptTemplate，knowledgeMemory 明细已裁剪
+    // 传给 skill 的必须是「投影」：不含 path.aiPromptTemplate 与 updatedAt，knowledgeMemory 明细已裁剪
     const skillInput = (executeSkillWithResult as jest.Mock).mock.calls.at(-1)![1]
     expect(skillInput.path).not.toHaveProperty('aiPromptTemplate')
+    expect(skillInput.path).not.toHaveProperty('updatedAt')
     expect(skillInput.learnerSnapshot.knowledgeMemory.currentPath.taskMastery).toEqual([])
+  })
+
+  it('应用层指纹去重（2026-12-13）：非手动触发且投影输入未变时复用已有文案，跳过重复 LLM 调用', async () => {
+    const first = await dashboardGuidanceSnapshotService.refresh('u-dedupe', 'lesson-wrapup')
+    expect(executeSkillWithResult).toHaveBeenCalledTimes(1)
+    const persistedJson = update.mock.calls.at(-1)![0].data.dashboardGuidanceSnapshot
+
+    // 模拟数据库已保存首次快照，紧接着触发 task-completed 且输入完全一致
+    findUnique.mockResolvedValueOnce({ dashboardGuidanceSnapshot: persistedJson })
+    const second = await dashboardGuidanceSnapshotService.refresh('u-dedupe', 'task-completed')
+    expect(executeSkillWithResult).toHaveBeenCalledTimes(1) // 未再次调模型
+    expect(second?.copy).toEqual(first?.copy)
+    expect(second?.debug?.cached).toBe(true)
+
+    // 手动刷新必须强制重调模型
+    findUnique.mockResolvedValueOnce({ dashboardGuidanceSnapshot: persistedJson })
+    await dashboardGuidanceSnapshotService.refresh('u-dedupe', 'manual')
+    expect(executeSkillWithResult).toHaveBeenCalledTimes(2)
   })
 
   it('附带最近一次状态评审 review（诊断层闭环）', async () => {

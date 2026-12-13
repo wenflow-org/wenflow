@@ -75,8 +75,15 @@ describe('账户页：空值与入口', () => {
     expect(source).toContain('title="修改显示名称"');
   });
 
-  it('两行快捷入口的箭头与整行一起响应悬停', () => {
+  it('两行快捷入口的箭头与整行一起响应悬停，且调用日志入口默认受开关收起', async () => {
     expect(css).toMatch(/\.profile-menu__item:hover \{[^}]*background:/);
     expect(css).toMatch(/\.profile-menu__item:hover \.profile-menu__chev \{[^}]*transform:\s*translateX/);
+    const w = mount(Profile, {
+      global: { stubs: { 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } } }
+    });
+    await flushPromises();
+    expect(w.find('a[href="/library"]').exists()).toBe(true);
+    expect(w.find('a[href="/user/agent-logs"]').exists()).toBe(false);
+    w.unmount();
   });
 });

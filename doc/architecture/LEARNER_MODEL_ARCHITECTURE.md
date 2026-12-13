@@ -495,7 +495,7 @@ admin v1 优先做：
 
 #### 1. Learner Models 列表页
 
-实现于 `frontend/src/views/admin-redesign/LearnerCenter.vue`。
+实现于 `frontend/src/views/admin/LearnerCenter.vue`。
 
 展示：
 
@@ -512,7 +512,7 @@ admin v1 优先做：
 
 #### 2. Learner Model 详情页
 
-实现于 `frontend/src/views/admin-redesign/LearnerDetail.vue`。
+实现于 `frontend/src/views/admin/LearnerDetail.vue`。
 
 tab：
 
@@ -634,8 +634,8 @@ query：
 
 ### Admin 前端
 
-- `frontend/src/views/admin-redesign/LearnerCenter.vue`
-- `frontend/src/views/admin-redesign/LearnerDetail.vue`
+- `frontend/src/views/admin/LearnerCenter.vue`
+- `frontend/src/views/admin/LearnerDetail.vue`
 - `frontend/src/api/adminApi.ts`
 - `frontend/src/router/index.ts`
 

@@ -40,7 +40,7 @@ vi.mock('@/api/userCustom', () => ({
 
 vi.mock('@/utils/toast', () => ({ toast: toastMock }));
 
-vi.mock('@/views/admin-redesign/useConfirm', () => ({
+vi.mock('@/views/admin/useConfirm', () => ({
   askConfirm: askConfirmMock,
   doneConfirm: vi.fn(),
   failConfirm: vi.fn()

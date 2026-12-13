@@ -764,24 +764,27 @@ function buildUserPayload(input: LearnLearnerSimulationInput) {
     ...(closurePanel ? { closurePanel } : {})
   };
 
-  // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：常量/慢变块（personaAnchorHint/story/learner 去易变概念数组）前置，
-  // 逐回合变化块后置。knownConcepts/struggleConcepts 每回合被画像回写，从 learner 剥离到尾部 conceptProgress
+  // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：常量/课内稳定块（personaAnchorHint/story/
+  // learner 去易变概念数组/currentTask/turnBudget/learnerMemory）前置，逐回合变化块统一后置。
+  // 2026-12-13 前缀缓存优化：此前 currentTask/turnBudget/learnerMemory 排在逐回合变化的
+  // currentPhase/previousLearnerState/turnIndex 之后，整段任务与记忆前缀全部无法复用。
   if (process.env.PAYLOAD_STABLE_PREFIX !== '0') {
     return {
       personaAnchorHint: body.personaAnchorHint,
       story: body.story,
       learner: stableLearner,
+      currentTask: body.currentTask,
+      ...(typeof input.turnBudget === 'number' ? { turnBudget: input.turnBudget } : {}),
+      learnerMemory: body.learnerMemory,
+      // —— 以下为逐回合变化项，统一后置 ——
       currentPhase: body.currentPhase,
       previousLearnerState: body.previousLearnerState,
-      currentTask: body.currentTask,
       knowledgeSnapshot: body.knowledgeSnapshot,
       ...(body.overloadSignal ? { overloadSignal: body.overloadSignal } : {}),
       ...(body.heldMisconception ? { heldMisconception: body.heldMisconception } : {}),
       conceptProgress,
       ...(temporalContext ? { temporalContext } : {}),
-    ...(typeof input.turnIndex === 'number' ? { turnIndex: input.turnIndex } : {}),
-    ...(typeof input.turnBudget === 'number' ? { turnBudget: input.turnBudget } : {}),
-      learnerMemory: body.learnerMemory,
+      ...(typeof input.turnIndex === 'number' ? { turnIndex: input.turnIndex } : {}),
       ...(memoryRecall.length ? { memoryRecall } : {}),
       epistemicGrounding: body.epistemicGrounding,
       friction: body.friction,
@@ -850,22 +853,53 @@ export async function virtualLearnerLearnTurnSimulator(input: any): Promise<Skil
       caller: { skillId: 'simulation-learn-turn' },
             buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
       /**
-       * 消息形态（2026-10-18 #123）：payload 仍是既有 JSON 文本（prompt/缓存形态不变）；
-       * 可见历史里的**课堂配图**作为 image_url 内容块附在 user 消息尾部——
-       * 模拟学习者于是和真实学生一样"看得见"教师板书图，能引用只有图里才有的信息。
-       * 生效模型未声明 vision 时，prompt-composer 会摘掉图片块并告警（纯文本回退）。
+       * 消息形态（2026-10-18 #123 + 2026-12-13 前缀缓存深化）：
+       * - PAYLOAD_STABLE_PREFIX!=0 且载荷具备稳定核心键（personaAnchorHint + learner）时，
+       *   将任务/会话内恒定的大块（personaAnchorHint/story/learner/currentTask/turnBudget/learnerMemory）
+       *   并入 system 尾部，user 只留逐回合变化块与配图——即便配图进出或跨消息边界缓存仍能完整命中；
+       * - 可见历史里的课堂配图作为 image_url 内容块附在 user 消息尾部；
+       * - 生效模型未声明 vision 时，prompt-composer 会摘掉图片块并告警（纯文本回退）。
        */
-      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }: any) => [
-        { role: 'system' as const, content: systemPrompt },
-        {
-          role: 'user' as const,
-          content: buildVisionContent(
-            retryMessage ? `${userPayload}\n\n${retryMessage}` : userPayload,
-            collectVisibleHistoryImages(value?.visibleContext?.history),
-            { label: '课堂配图', context: 'vl-learn-turn-simulator' }
-          ),
-        },
-      ],
+      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }: any) => {
+        let systemContent = systemPrompt;
+        let userText = userPayload;
+        if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
+          try {
+            const parsed = JSON.parse(userPayload) as Record<string, unknown>;
+            const STABLE_KEYS = new Set([
+              'personaAnchorHint',
+              'story',
+              'learner',
+              'currentTask',
+              'turnBudget',
+              'learnerMemory',
+            ]);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+              && 'personaAnchorHint' in parsed && 'learner' in parsed) {
+              const stable: Record<string, unknown> = {};
+              const dynamic: Record<string, unknown> = {};
+              for (const [key, val] of Object.entries(parsed)) {
+                (STABLE_KEYS.has(key) ? stable : dynamic)[key] = val;
+              }
+              systemContent = `${systemPrompt}\n\n【学习者与任务稳定上下文】以下是本任务内保持不变的人设、背景与记忆数据，全程有效、与动态状态配合使用：\n${JSON.stringify(stable)}`;
+              userText = JSON.stringify(dynamic);
+            }
+          } catch {
+            // 非法/非完整 JSON 载荷回退原样发送
+          }
+        }
+        return [
+          { role: 'system' as const, content: systemContent },
+          {
+            role: 'user' as const,
+            content: buildVisionContent(
+              retryMessage ? `${userText}\n\n${retryMessage}` : userText,
+              collectVisibleHistoryImages(value?.visibleContext?.history),
+              { label: '课堂配图', context: 'vl-learn-turn-simulator' }
+            ),
+          },
+        ];
+      },
       validateParsedOutput: (parsed: any) => {
         const replyOk = typeof parsed?.reply === 'string' && parsed.reply.trim().length > 0
         const stateOk = parsed?.learnerState && typeof parsed.learnerState === 'object'

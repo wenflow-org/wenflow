@@ -382,7 +382,36 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
     requireActivePrompt: true,
     caller: { skillId: 'profile-lesson-enrich' },
     retryStrategy: JSON_OUTPUT_RETRY_STRATEGY,
-    buildUserPayload: (payload) => payload,
+    // 2026-12-13 前缀缓存键序归一：路径/任务稳定上下文前置，结构化状态居中，长文本对话/事件后置。
+    buildUserPayload: (payload) => {
+      if (!payload || typeof payload !== 'object' || process.env.PAYLOAD_STABLE_PREFIX === '0') {
+        return payload;
+      }
+      const {
+        taskContext,
+        transferGoal,
+        knowledgeState,
+        knowledgeDelta,
+        lessonReport,
+        sessionEvidence,
+        wrapup,
+        classroomEventHistory,
+        visibleDialogueContext,
+        ...rest
+      } = payload as unknown as Record<string, unknown>;
+      return {
+        ...(taskContext !== undefined ? { taskContext } : {}),
+        ...(transferGoal !== undefined ? { transferGoal } : {}),
+        ...(knowledgeState !== undefined ? { knowledgeState } : {}),
+        ...(knowledgeDelta !== undefined ? { knowledgeDelta } : {}),
+        ...(lessonReport !== undefined ? { lessonReport } : {}),
+        ...(sessionEvidence !== undefined ? { sessionEvidence } : {}),
+        ...(wrapup !== undefined ? { wrapup } : {}),
+        ...(classroomEventHistory !== undefined ? { classroomEventHistory } : {}),
+        ...(visibleDialogueContext !== undefined ? { visibleDialogueContext } : {}),
+        ...rest,
+      };
+    },
     normalizeOutput: (parsed, payload) => {
       const obj = parsed && typeof parsed === 'object' ? parsed : {};
       const resolver = buildConceptKeyResolver(payload?.knowledgeState);
@@ -422,7 +451,10 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
       parsed && typeof parsed === 'object'
         ? { valid: true }
         : { valid: false, failureReason: 'LESSON_KNOWLEDGE_ENRICHER_OUTPUT_NOT_OBJECT' },
-  }, input);
+  }, input, {
+    ...(input?.taskContext?.learningPathId ? { pathId: input.taskContext.learningPathId } : {}),
+    ...(input?.taskContext?.taskId ? { taskId: input.taskContext.taskId } : {}),
+  });
 
   if (!result.success || !result.output) {
     throw new Error(result.error?.message || 'LESSON_KNOWLEDGE_ENRICHER_FAILED');

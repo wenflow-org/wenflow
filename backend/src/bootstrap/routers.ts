@@ -93,19 +93,15 @@ export function registerRoutes(app: express.Express): void {
         auth: '/api/auth',
         users: '/api/users',
         learning: '/api/learning',
+        aiTeaching: '/api/ai-teaching',
         goalConversation: '/api/goal-conversation',
+        materials: '/api/materials',
         state: '/api/state',
         achievements: '/api/achievements',
         metrics: '/api/metrics',
-        agents: '/api/agents',
-        feedback: '/api/feedback',
-        userCustom: {
-          agents: '/api/user/agents',
-          skills: '/api/user/skills',
-          apiConfig: '/api/user/api-config',
-          mcp: '/api/user/mcp',
-          developer: '/api/user/developer'
-        }
+        announcements: '/api/announcements',
+        notifications: '/api/notifications',
+        feedback: '/api/feedback'
       },
       agents: {
         'skill:path-planning': '学习路径规划',

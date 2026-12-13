@@ -169,6 +169,34 @@ export async function virtualLearnerEpistemicGrounding(input: any): Promise<Skil
       requireActivePrompt: true,
       caller: { skillId: 'simulation-epistemic-grounding' },
       buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
+      // 2026-12-13 前缀缓存深化：将本任务恒定的 learner(洁)/currentTask 并入 system 尾部，
+      // 逐回合变化的 knowledgeSnapshot/previousLearnerState/概念数组/visibleContext 留在 user。
+      buildMessages: ({ systemPrompt, userPayload, retryMessage }: any) => {
+        let systemContent = systemPrompt;
+        let userText = userPayload;
+        if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
+          try {
+            const parsed = JSON.parse(userPayload) as Record<string, unknown>;
+            const STABLE_KEYS = new Set(['learner', 'currentTask']);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+              && 'learner' in parsed && 'currentTask' in parsed) {
+              const stable: Record<string, unknown> = {};
+              const dynamic: Record<string, unknown> = {};
+              for (const [key, val] of Object.entries(parsed)) {
+                (STABLE_KEYS.has(key) ? stable : dynamic)[key] = val;
+              }
+              systemContent = `${systemPrompt}\n\n【学习者与任务稳定上下文】以下是本任务内保持不变的学习者画像与任务说明，全程有效：\n${JSON.stringify(stable)}`;
+              userText = JSON.stringify(dynamic);
+            }
+          } catch {
+            // 非法 JSON 回退整体载荷
+          }
+        }
+        return [
+          { role: 'system' as const, content: systemContent },
+          { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
+        ];
+      },
       validateParsedOutput: (parsed: any) => {
         const g = parsed?.epistemicGrounding;
         const ok = g && typeof g === 'object' && typeof g.sampledCorrectness === 'boolean';

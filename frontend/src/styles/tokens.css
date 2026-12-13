@@ -11,7 +11,7 @@
      ① styles/design-system.css  --color-* / --neutral-* / --radius-* / --shadow-*（Fluent 2.0 亚克力系）
      ② styles/main.css           --mk-*（admin-redesign 唯一 token 源，约 300 个）
      ③ styles/admin-surface.css  --bg-* / --text-* / --border-*（兼容映射层）
-     ④ views/v2/v2.css           --ink / --muted / --blue（用户侧别名）
+     ④ views/learner/v2.css           --ink / --muted / --blue（用户侧别名）
    四套语言各自演进，导致同一个"次级表面"在四处有四个值。本层把**设计语言本身**
    （色 / 圆角 / 阴影 / 字体 / 间距 / 控件高度 / 动效 / 层级）收敛成一套 --wf-* 令牌，
    ①②③④ 全部降级为指向 --wf-* 的别名——别名不是第二套语言，只是历史调用名的转接。

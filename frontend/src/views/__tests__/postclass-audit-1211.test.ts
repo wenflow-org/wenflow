@@ -20,7 +20,7 @@ const sandbox = read('../../components/VisualCanvasSandbox.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
 const evaluation = read('../LearningEvaluationPage.vue');
 const teachingFigure = read('../../components/TeachingFigure.vue');
-const learningPage = read('../v2/V2LearningPage.vue');
+const learningPage = read('../learner/V2LearningPage.vue');
 
 describe('课后总结：知识图谱窄屏重排', () => {
   it('窄屏把被挤扁的三列网格折成「首列独占 + 后两列左右」', () => {

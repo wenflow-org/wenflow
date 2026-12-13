@@ -1,10 +1,10 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { logger } from '../../utils/logger';
 import { redactLogValue } from '../../utils/secret-redaction';
 import { ResolvedRoute, ChatRequest, ChatResponse, ExecutionContext, ChatMessageContent, messagesHaveImages } from './types';
 import { getDefaultAIRequestTimeoutMs } from '../../services/agentRequestTimeout.service';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from './thinking-policy';
-import { getModelDefinition, providerSupportsSystemRole, resolveModelRef, supportsVision } from '../../config/models.config';
+import { getModelDefinition, providerSupportsSystemRole, resolveModelRef, resolvePromptCacheMode, supportsVision } from '../../config/models.config';
 import { getModelMaxParallelRequests, releaseSlot, tryAcquireSlot } from './model-concurrency';
 import { safeHttpRequest, safeHttpStreamRequest, SafeHttpBodyLimitError, UnsafeUrlError } from '../../utils/safe-http';
 import { isEncryptedSecret } from '../../utils/secret-crypto';
@@ -13,7 +13,7 @@ import { GatewayExecutionError, parseRetryAfterMs } from './failure-classificati
 import { consumeUpstreamAttempt, createRetryBudget, RETRY_BUDGET_HARD_LIMITS } from './retry-budget';
 import { hoistLlmParamsFromContext } from '../../services/resolve-llm-call-params';
 import { SseParser } from '../../utils/sse-parser';
-import { renderWireMessages, resolveSystemPromptFoldPolicy } from './wire-format';
+import { applyAnthropicCacheBreakpoints, renderWireMessages, resolveSystemPromptFoldPolicy } from './wire-format';
 import { applyThinkingPolicyToBody, resolveChatCompletionsUrl } from './chat-protocol-adapter';
 export { foldSystemMessagesIntoUser, resolveSystemPromptFoldPolicy } from './wire-format';
 
@@ -67,18 +67,85 @@ const RETRY_DISABLE_THINKING_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 前缀缓存会话亲和键（与 executeRequest 注入的 AI_CACHE_SESSION_HEADER 头一致）。
- * 虚拟学习者（simulation）用虚拟会话 id（跨任务稳定）——2026-10-02 起；其余形态
- * conversationId → agentId → 'wenflow-global'。遥测 metadata 落 cacheAffinityKey，
- * 供「会话首轮 vs 后续轮」命中率分析（此前均值口径把结构性冷启动误读成缓存缺陷）。
+ * 计算会话亲和键值（不依赖 env 开关，供 header 亲和与可选 prompt_cache_key 共用）。
+ * 优先级：simulation 虚拟会话 `vlsess:<sessionId>` → conversationId → sessionId → path:<pathId> → agentId → 'wenflow-global'。
  */
-export function resolveCacheSessionKey(context: ExecutionContext): string {
-  if (!process.env.AI_CACHE_SESSION_HEADER) return '';
-  let key = context.conversationId || (context.pathId ? `path:${context.pathId}` : '') || context.agentId || '';
+export function resolveSessionAffinityValue(context: ExecutionContext): string {
+  let key = context.conversationId
+    || context.sessionId
+    || (context.pathId ? `path:${context.pathId}` : '')
+    || context.agentId
+    || '';
   if (context.sourceEntry === 'simulation' && context.sessionId) {
     key = `vlsess:${context.sessionId}`;
   }
   return key || 'wenflow-global';
+}
+
+/**
+ * 前缀缓存会话亲和键（与 executeRequest 注入的 AI_CACHE_SESSION_HEADER 头一致）。
+ * 虚拟学习者（simulation）用虚拟会话 id（跨任务稳定）——2026-10-02 起；其余形态
+ * conversationId → sessionId → pathId → agentId → 'wenflow-global'。遥测 metadata 落 cacheAffinityKey，
+ * 供「会话首轮 vs 后续轮」命中率分析（此前均值口径把结构性冷启动误读成缓存缺陷）。
+ */
+export function resolveCacheSessionKey(context: ExecutionContext): string {
+  if (!process.env.AI_CACHE_SESSION_HEADER) return '';
+  return resolveSessionAffinityValue(context);
+}
+
+export interface WirePrefixFingerprint {
+  /** 折叠前全部 role='system' 消息拼接内容的 sha256 前 16 位；无 system 时为 null */
+  wireSystemHash: string | null;
+  /** 实际发给上游的首条消息（role + 内容）sha256 前 16 位；用于观测同会话首条消息是否发生漂移 */
+  wireHeadHash: string | null;
+  /** 实际发给上游的首条消息角色（折叠时若 assistant 排在前面会暴露跨会话共享受阻） */
+  wireHeadRole: string | null;
+  /** 本次请求是否将 system 折叠进了 user */
+  wireFolded: boolean;
+}
+
+function serializeMessageContentForHash(content: ChatMessageContent | undefined): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) => {
+      if (part?.type === 'text') return `t:${part.text || ''}`;
+      if (part?.type === 'image_url') {
+        const url = String(part.image_url?.url || '');
+        const imgHash = createHash('sha256').update(url).digest('hex').slice(0, 12);
+        return `img:${imgHash}:${url.length}`;
+      }
+      return 'other';
+    })
+    .join('\n');
+}
+
+function shortSha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex').slice(0, 16);
+}
+
+/**
+ * 计算本次实际发出（wire 形态）的前缀指纹：
+ * - 不落明文，只落 16 位 hex hash，零存储膨胀；
+ * - 可在离线遥测中直接区分「同会话 system/首条消息发生漂移」与「上游多节点/逐出导致全 miss」。
+ */
+export function computeWirePrefixFingerprint(
+  preFoldMessages: ChatRequest['messages'] | undefined,
+  wireMessages: ChatRequest['messages'] | undefined,
+  wireFolded: boolean
+): WirePrefixFingerprint {
+  const preList = Array.isArray(preFoldMessages) ? preFoldMessages : [];
+  const wireList = Array.isArray(wireMessages) ? wireMessages : [];
+  const sysParts = preList
+    .filter((m) => m?.role === 'system')
+    .map((m) => serializeMessageContentForHash(m.content));
+  const wireSystemHash = sysParts.length > 0 ? shortSha256(sysParts.join('\n\n')) : null;
+  const head = wireList[0];
+  const wireHeadRole = head?.role ?? null;
+  const wireHeadHash = head
+    ? shortSha256(`${head.role}\0${serializeMessageContentForHash(head.content)}`)
+    : null;
+  return { wireSystemHash, wireHeadHash, wireHeadRole, wireFolded };
 }
 
 export function resolveConcurrencyKey(
@@ -117,6 +184,7 @@ interface RequestResult {
   providerRequestId?: string;
   responseBytes: number;
   resolvedModel: string;
+  wirePrefix?: WirePrefixFingerprint;
 }
 
 interface AttemptRecord {
@@ -139,6 +207,8 @@ interface AttemptRecord {
   retryAfterMs?: number;
   /** 本次尝试的传输模式：流式（上游 SSE）或缓冲（完整 JSON） */
   executionMode: 'stream' | 'buffered';
+  /** 实际发出请求的 wire 前缀指纹（用于前缀漂移追踪） */
+  wirePrefix?: WirePrefixFingerprint;
 }
 
 export class APIExecutor {
@@ -290,7 +360,8 @@ export class APIExecutor {
           providerRequestId: result.providerRequestId,
           responseBytes: result.responseBytes,
           resolvedModel: result.resolvedModel,
-          executionMode: streamRequested ? 'stream' : 'buffered'
+          executionMode: streamRequested ? 'stream' : 'buffered',
+          wirePrefix: result.wirePrefix
         };
         attempts.push(record);
         attemptTelemetryComplete = await this.persistAttempt(
@@ -458,7 +529,9 @@ export class APIExecutor {
     const effectiveTimeoutMs = Math.min(configuredTimeoutMs, MAX_SINGLE_ATTEMPT_TIMEOUT_MS);
     const requestUrl = this.resolveChatCompletionsUrl(route.endpoint);
     // 兼容历史误把 temperature/maxTokens/model 放进 ExecutionContext 的调用点
+    const foldSystem = shouldFoldSystemPromptForRoute(route);
     const requestBody = this.buildRequestBody(route, request, context);
+    const wirePrefix = computeWirePrefixFingerprint(request.messages, requestBody.messages, foldSystem);
     // 非流式路径不得携带流式参数（部分 provider 收到 stream:true 会返回 SSE 而破坏缓冲解析）
     if (requestBody.stream === true || requestBody.stream_options) {
       delete requestBody.stream;
@@ -543,7 +616,8 @@ export class APIExecutor {
         statusCode: response.status,
         providerRequestId: this.resolveProviderRequestId(response.headers),
         responseBytes: Buffer.byteLength(responseText || '', 'utf8'),
-        resolvedModel: String(requestBody.model || route.model)
+        resolvedModel: String(requestBody.model || route.model),
+        wirePrefix
       };
     } catch (error: any) {
       throw this.classifyTransportError(error, requestUrl, effectiveTimeoutMs, {
@@ -569,7 +643,9 @@ export class APIExecutor {
       : route.timeoutMs ?? this.defaultTimeoutMs;
     const effectiveTimeoutMs = Math.min(configuredTimeoutMs, MAX_SINGLE_ATTEMPT_TIMEOUT_MS);
     const requestUrl = this.resolveChatCompletionsUrl(route.endpoint);
+    const foldSystem = shouldFoldSystemPromptForRoute(route);
     const baseBody = this.buildRequestBody(route, request, context);
+    const wirePrefix = computeWirePrefixFingerprint(request.messages, baseBody.messages, foldSystem);
     logger.info('[api-gateway] streaming request started', {
       traceId: context.traceId,
       providerId: route.providerId,
@@ -775,7 +851,8 @@ export class APIExecutor {
           statusCode,
           providerRequestId: this.resolveProviderRequestId(responseHeaders),
           responseBytes: state.responseBytes,
-          resolvedModel: String(requestBody.model || route.model)
+          resolvedModel: String(requestBody.model || route.model),
+          wirePrefix
         };
       } catch (error: any) {
         const mapped = this.classifyTransportError(error, requestUrl, effectiveTimeoutMs, {
@@ -819,6 +896,17 @@ export class APIExecutor {
     // 紧急开关：LLM_SYSTEM_PROMPT_FOLD=0 全局禁用折叠 / =1 全局强制折叠（排查用）。
     if (shouldFoldSystemPromptForRoute(route)) {
       requestBody.messages = renderWireMessages(requestBody.messages, { foldSystem: true });
+    }
+    const promptCacheMode = typeof resolvePromptCacheMode === 'function'
+      ? resolvePromptCacheMode(String(requestBody.model || route.model || ''), route.providerId)
+      : 'implicit';
+    // OpenAI 标准 prompt_cache_key（通道声明 promptCacheMode='openai_key' 或全局开关 AI_CACHE_PROMPT_CACHE_KEY=1）
+    if ((promptCacheMode === 'openai_key' || process.env.AI_CACHE_PROMPT_CACHE_KEY === '1') && !requestBody.prompt_cache_key) {
+      requestBody.prompt_cache_key = resolveSessionAffinityValue(context);
+    }
+    // Anthropic/Claude 显式缓存断点（通道/模型声明 promptCacheMode='anthropic_breakpoints' 时注入）
+    if (promptCacheMode === 'anthropic_breakpoints') {
+      requestBody.messages = applyAnthropicCacheBreakpoints(requestBody.messages);
     }
     // 视觉把关（2026-10-18 #123）：请求里含图片内容块时，**最终生效模型**必须声明 vision，
     // 否则明确拒绝（而不是把图发给不认识图的模型：上游要么 400，要么当没看见，两种都难排查）。
@@ -1110,6 +1198,11 @@ export class APIExecutor {
         // 缓存亲和键（2026-10-02）：与 AI_CACHE_SESSION_HEADER 头一致；
         // 按 key+createdAt 分组即可离线区分「会话首轮冷启动」与「轮间前缀质量」
         cacheAffinityKey: resolveCacheSessionKey(context) || null,
+        // Wire 前缀指纹（2026-12-13）：同会话比对 wireSystemHash/wireHeadHash 即可直接定位前缀漂移
+        wireSystemHash: attempt.wirePrefix?.wireSystemHash ?? null,
+        wireHeadHash: attempt.wirePrefix?.wireHeadHash ?? null,
+        wireHeadRole: attempt.wirePrefix?.wireHeadRole ?? null,
+        wireFolded: attempt.wirePrefix?.wireFolded ?? null,
         // 可观测增量（2026-08）：TTFT 与缓存命中（列已落、此处保留 JSON 冗余）
         ttftMs: (response as any)?.ttftMs ?? null,
         // 思考 token（2026-12-01）：与 TTFT 并排落 metadata，排查慢调用时可直接区分

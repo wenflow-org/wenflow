@@ -26,7 +26,7 @@
 - **交互蓝**：亮色 `--mk-blue = #2f6ae0`（hover/pressed `#1f57cc`），暗色 `#5b8def`。
 - **暗色表面阶梯**：页面底 `#141415` < 侧栏 `#1b1c1f` < 卡片面 `#202124` < 表头条带 `#282a2e`（KPI 卡与普通卡同面）。
 - **焦点环**：全站统一 `--mk-focus-ring`（`0 0 0 3px`，亮色 `rgba(47,106,224,.18)` / 暗色 `rgba(91,141,239,.32)`）；输入类控件使用蓝边 + 焦点环，按钮类使用纯焦点环。
-- **状态语义色**（由 `frontend/src/views/admin-redesign/statusText.ts` 统一映射）：
+- **状态语义色**（由 `frontend/src/views/admin/statusText.ts` 统一映射）：
 
 | 档位 | Token | 判定条件 |
 |---|---|---|

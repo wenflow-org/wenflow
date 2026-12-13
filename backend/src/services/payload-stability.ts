@@ -50,11 +50,12 @@ export const PAYLOAD_STABILITY: Readonly<Record<string, PayloadStabilitySpec>> =
     note: '视图名与路径投影逐次稳定；learner/learningState/wrapup/advisory 后置',
   },
   'simulation-learn-turn': {
-    // 2026-11-08 全 skill 载荷审计：删掉零引用键 task（只装 task.requirements，5 条硬指令
-    // 提示词里都有对应规则），稳定前缀由四键收窄为三键。
-    stable: ['personaAnchorHint', 'story', 'learner'],
-    retiredStable: ['task', 'personaAnchorHint', 'story', 'learner'],
-    note: '人设锚点/故事/画像为常量或慢变；回合状态后置',
+    // 2026-11-08 全 skill 载荷审计：删掉零引用键 task；
+    // 2026-12-13 前缀缓存优化：currentTask/turnBudget/learnerMemory 前移到 currentPhase/previousLearnerState 之前，
+    // 必选稳定前缀由三键扩到四键（retiredStable 兼容旧遥测窗口）。
+    stable: ['personaAnchorHint', 'story', 'learner', 'currentTask'],
+    retiredStable: ['personaAnchorHint', 'story', 'learner'],
+    note: '人设锚点/故事/画像/当前任务及记忆在任务内恒定前置；回合状态后置',
   },
   'simulation-goal-dialogue': {
     // 2026-11-22 字段联动审查：删掉零数据键 task（只装 legacy task.requirements，其中
@@ -86,6 +87,14 @@ export const PAYLOAD_STABILITY: Readonly<Record<string, PayloadStabilitySpec>> =
   'profile-learning-predict': {
     stable: ['fatigueSignal', 'knowledgeStateSummary'],
     note: '疲劳信号与历史摘要稳定；taskContext 与硬证据键（contractGaps/checkpointEvidence/retentionHints/paceMode，声明序）后置',
+  },
+  'simulation-epistemic-grounding': {
+    stable: ['learner', 'currentTask'],
+    note: '去易变概念数组后的学习者画像与当前任务恒定前置；知识看板/概念数组/可见对话后置',
+  },
+  'teaching-board-design': {
+    stable: ['task', 'scenario'],
+    note: '任务与场景恒定前置（lessonAnchor 紧随其后）；学生发言/教师回复/旧板面后置',
   },
 };
 

@@ -13,7 +13,11 @@ import {
 import { assessStageMetaLessons, assessStageNarration } from '../../services/learning/generation/stage-subtask-quality';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
-import { splitConditionalRules, selectApplicableItems } from '../../services/prompt-lab/conditional-rules';
+import {
+  splitConditionalRules,
+  selectApplicableItems,
+  partitionConditionalItems,
+} from '../../services/prompt-lab/conditional-rules';
 import { logger } from '../../utils/logger';
 import { recordDegradation } from '../degradation-telemetry';
 
@@ -35,6 +39,35 @@ export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.s
  * system 前缀只留常驻规则，保证可缓存。
  */
 const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PROMPT).rules;
+
+/** 整条路径级恒定的条件路径（跨里程碑共享 system 前缀缓存，2026-12-13） */
+const PATH_STABLE_RULE_PREFIXES = [
+  'materials',
+  'normalizedInput',
+  'pathStageMap',
+  'schoolAnchor',
+  'firstDeliverable',
+  'successCriteria',
+  'pathTopology',
+  'cognitiveCore',
+];
+
+function isPathTaskDesignStableRulePath(path: string): boolean {
+  return PATH_STABLE_RULE_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}.`)
+  );
+}
+
+const PATH_STABLE_PAYLOAD_KEYS = new Set([
+  'cognitiveCore',
+  'normalizedInput',
+  'materials',
+  'pathStageMap',
+  'schoolAnchor',
+  'firstDeliverable',
+  'successCriteria',
+  'pathTopology',
+]);
 
 export const stageDesignerDefinition: SkillDefinition = {
   name: 'path-task-design',
@@ -407,6 +440,52 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             conditionalRules,
           };
         return base;
+      },
+      // 2026-12-13 前缀缓存深化：整条路径级常量（8 键 + 路径级条件条款）并入 system 尾部，
+      // 跨里程碑（M1→M2→M3→M4）与软校验/语义重试全额复用 KV 前缀缓存；user 只留本阶段动态块。
+      buildMessages: ({ input: stagePayload, systemPrompt, userPayload, retryMessage }) => {
+        let systemContent = systemPrompt;
+        let userText = userPayload;
+        if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
+          try {
+            const parsed = JSON.parse(userPayload) as Record<string, unknown>;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'cognitiveCore' in parsed) {
+              const stable: Record<string, unknown> = {};
+              const dynamic: Record<string, unknown> = {};
+              for (const [key, val] of Object.entries(parsed)) {
+                (PATH_STABLE_PAYLOAD_KEYS.has(key) ? stable : dynamic)[key] = val;
+              }
+              let pathStableRulesBlock = '';
+              if (typeof dynamic.conditionalRules === 'string' && stagePayload) {
+                const applicable = selectApplicableItems(STAGE_DESIGNER_CONDITIONAL_RULES, {
+                  ...stagePayload,
+                  hasStageChecklist: extractStageChecklist(stagePayload?.milestone).length > 0,
+                });
+                const { stable: stableRules, dynamic: dynamicRules } = partitionConditionalItems(
+                  applicable,
+                  isPathTaskDesignStableRulePath
+                );
+                if (stableRules.length > 0) {
+                  pathStableRulesBlock =
+                    '\n\n【本路径常驻适用规则】以下条款由整条路径固定上下文确定，各阶段持续有效（承接常驻的执行规则与边界约束，同等生效）：\n'
+                    + stableRules.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text).join('\n');
+                  dynamic.conditionalRules = dynamicRules.length > 0
+                    ? '【本轮适用规则】以下条款按本阶段输入按需下发（承接常驻的执行规则与边界约束，同等生效）：\n'
+                      + dynamicRules.map((item) => (item.kind === 'constraint' ? '- 【边界约束】' : '- ') + item.text).join('\n')
+                    : null;
+                }
+              }
+              systemContent = `${systemPrompt}\n\n【路径稳定上下文】以下是整条学习路径各阶段共享的固定上下文，全程有效：\n${JSON.stringify(stable)}${pathStableRulesBlock}`;
+              userText = JSON.stringify(dynamic);
+            }
+          } catch {
+            // 非法 JSON 回退整体载荷
+          }
+        }
+        return [
+          { role: 'system' as const, content: systemContent },
+          { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
+        ];
       },
       normalizeOutput: (parsed, payload) => {
         const subtasks = withMaterialRefs(

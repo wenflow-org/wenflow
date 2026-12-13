@@ -12,22 +12,35 @@ const PROMPT_CALL_SLIM_HEAD_CHARS = 400;
 
 /**
  * 成功行写前瘦身：userPayload/rawModelOutput/extractedJson 超 4K 即替换为
- * `{__slim,bytes,sha256,head}` 标记（normalizedOutput 保留但上限 256K 防离群）。
- * 失败行原样保留。纯函数，便于单测。
+ * `{__slim,bytes,sha256,topKeys?,head}` 标记（normalizedOutput 保留但上限 256K 防离群）。
+ * 2026-12-13：对 JSON 对象载荷保留顶层键序 `topKeys`（约百字节），补齐前缀稳定性门禁在瘦身行上
+ * 只能还原首键的盲区。失败行原样保留。纯函数，便于单测。
  */
 export function slimPromptCallRow(data: any): any {
   if (!data || data.success !== true) return data;
-  const slim = (value: unknown): unknown => {
+  const slim = (value: unknown, captureTopKeys = false): unknown => {
     if (typeof value !== 'string' || value.length <= PROMPT_CALL_SLIM_THRESHOLD_CHARS) return value;
+    let topKeys: string[] | undefined;
+    if (captureTopKeys && value.trimStart().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          topKeys = Object.keys(parsed as Record<string, unknown>);
+        }
+      } catch {
+        // 非法或带非 JSON 前缀（如 supplementText）时安全跳过，门禁回落 head 首键还原
+      }
+    }
     return JSON.stringify({
       __slim: true,
       bytes: Buffer.byteLength(value),
       sha256: createHash('sha256').update(value).digest('hex').slice(0, 16),
+      ...(topKeys && topKeys.length > 0 ? { topKeys } : {}),
       head: value.slice(0, PROMPT_CALL_SLIM_HEAD_CHARS)
     });
   };
   const next: any = { ...data };
-  next.userPayload = slim(data.userPayload);
+  next.userPayload = slim(data.userPayload, true);
   next.rawModelOutput = slim(data.rawModelOutput) ?? null;
   next.extractedJson = slim(data.extractedJson) ?? null;
   const normalized = data.normalizedOutput;

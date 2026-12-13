@@ -27,7 +27,7 @@ const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8').replace(/
 const card = read('../../components/CompletionCard.vue');
 const page = read('../LearningEvaluationPage.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
-const learn = read('../v2/V2LearningPage.vue');
+const learn = read('../learner/V2LearningPage.vue');
 
 /** 注释里会复述被删掉的旧实现，断言前一律剥注释 */
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');

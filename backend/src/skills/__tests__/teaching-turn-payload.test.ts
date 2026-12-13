@@ -251,6 +251,49 @@ describe('teaching-turn payload snapshot parity', () => {
     expect(messages.slice(1, -1).every((m: any) => m.role === 'user' || m.role === 'assistant')).toBe(true)
   })
 
+  it('buildMessages 分流深化（2026-12-13）：会话级条件规则进 system，动态条件规则、learner.liveState 与 materialVisibilityIssue 留 user', async () => {
+    const richInput = {
+      ...MINIMAL_INPUT,
+      learner: {
+        ...MINIMAL_INPUT.learner,
+        liveState: { lss: 0.4, ktl: 0.6, lf: 0.2, lsb: 0.5, recentTrend: 'stable', recommendedPacing: 'moderate', fatigueRisk: 'low' },
+      },
+      scenario: {
+        ...MINIMAL_INPUT.scenario,
+        materials: [{ title: '资料.pdf' }],
+        materialVisibilityIssue: true,
+      },
+      controls: {
+        mode: 'tutor' as const,
+        emitCheckpoint: true,
+      },
+    }
+    await teachingTurnAgentHandler(richInput as any)
+
+    const [spec, input] = mockCallPrompt.mock.calls[0]
+    const payload = spec.buildUserPayload(input, {})
+    // materialVisibilityIssue 已从 scenario 剥离到动态尾，不污染稳定 scenario
+    expect(payload.scenario).not.toHaveProperty('materialVisibilityIssue')
+    expect(payload.materialVisibilityIssue).toBe(true)
+
+    const messages = spec.buildMessages({ input, systemPrompt: 'SYSTEM', userPayload: JSON.stringify(payload) })
+    const systemContent = String(messages[0].content)
+    const userRaw = String(messages[messages.length - 1].content)
+    const userParsed = JSON.parse(userRaw.replace(/【输出契约】[\s\S]*$/, ''))
+
+    // 会话级条件规则（scenario.materials / !lessonPhase）进入 system 缓存前缀
+    expect(systemContent).toContain('【本课常驻适用规则】')
+    expect(systemContent).toContain('scenario.materials')
+    // learner.liveState 与 materialVisibilityIssue 不进 system，落在动态 user 尾
+    expect(systemContent).not.toContain('"liveState"')
+    expect(systemContent).not.toContain('"materialVisibilityIssue"')
+    expect(userParsed.learnerLiveState).toEqual(richInput.learner.liveState)
+    expect(userParsed.materialVisibilityIssue).toBe(true)
+    // 回合级动态条件规则（controls.emitCheckpoint === true）留在 user 载荷
+    expect(String(userParsed.conditionalRules || '')).toContain('出题内容与答案键')
+    expect(systemContent).not.toContain('出题内容与答案键')
+  })
+
   it('buildMessages 分流可用 PAYLOAD_STABLE_PREFIX=0 关闭（回退整体载荷形态）', async () => {
     const prev = process.env.PAYLOAD_STABLE_PREFIX
     process.env.PAYLOAD_STABLE_PREFIX = '0'

@@ -60,13 +60,16 @@ export function foldSystemMessagesIntoUser(messages: WireMessage[]): WireMessage
   const systemText = systems.map((m) => String(m.content)).join('\n\n');
   const rest = messages.filter((m) => m?.role !== 'system');
   const firstUserIndex = rest.findIndex((m) => m?.role === 'user');
-  if (firstUserIndex === -1) {
+  // 仅当首条非 system 消息本身就是 user（firstUserIndex === 0）时折叠进该消息；
+  // 若无 user 或首条是 assistant（如教学会话开场白 a0），必须将 system 置于索引 0，
+  // 否则唯一开场白排在静态 system 前面会彻底打断跨会话 KV 前缀缓存共享（2026-12-13）。
+  if (firstUserIndex !== 0) {
     return [{ role: 'user', content: systemText }, ...rest];
   }
   const merged = [...rest];
-  merged[firstUserIndex] = {
-    ...merged[firstUserIndex],
-    content: mergeSystemTextIntoContent(systemText, merged[firstUserIndex].content),
+  merged[0] = {
+    ...merged[0],
+    content: mergeSystemTextIntoContent(systemText, merged[0].content),
   };
   return merged;
 }
@@ -93,4 +96,40 @@ export function mergeSystemTextIntoContent(
   if (firstTextIndex === -1) return [prefix, ...parts];
   parts.splice(firstTextIndex, 0, prefix);
   return parts;
+}
+
+function attachEphemeralCacheControl(content: ChatMessageContent): ChatMessageContent {
+  if (typeof content === 'string') {
+    if (!content) return content;
+    return [{ type: 'text', text: content, cache_control: { type: 'ephemeral' } }];
+  }
+  if (!Array.isArray(content) || content.length === 0) return content;
+  const parts = content.map((part) => ({ ...part }));
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i];
+    if (part?.type === 'text' && part.text) {
+      parts[i] = { ...part, cache_control: { type: 'ephemeral' } };
+      return parts;
+    }
+  }
+  return content;
+}
+
+/**
+ * 为 Anthropic/Claude（及兼容中转，如 New API / OpenRouter）显式注入前缀缓存断点（2026-12-13）：
+ * - 断点 1：索引 0（system 消息，或折叠后的首条稳定上下文 user 消息）；
+ * - 断点 2：多轮对话（messages.length >= 3）的倒数第二条消息（共享历史尾边界，紧邻末条动态 user 之前）。
+ * 仅在通道/模型声明 `promptCacheMode: 'anthropic_breakpoints'` 时调用，默认隐式通道零变化。
+ */
+export function applyAnthropicCacheBreakpoints(messages: WireMessage[]): WireMessage[] {
+  if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const targets = new Set<number>([0]);
+  if (messages.length >= 3) {
+    targets.add(messages.length - 2);
+  }
+  return messages.map((message, index) => (
+    targets.has(index)
+      ? { ...message, content: attachEphemeralCacheControl(message.content) }
+      : message
+  ));
 }

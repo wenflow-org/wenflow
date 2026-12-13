@@ -57,7 +57,7 @@ export interface LearningEvidenceSession {
 }
 
 /**
- * 连续学习天数——与学习台/学习状态页 `views/v2/streak.ts` 同一口径（2026-12-01 统一）：
+ * 连续学习天数——与学习台/学习状态页 `views/learner/streak.ts` 同一口径（2026-12-01 统一）：
  * 从今天（今天没学则从昨天）往前数「当日学习时长 > 0」的连续天数。
  *
  * 旧成就在这里只认 `status='completed' && wrapup != null`，于是同账号会出现

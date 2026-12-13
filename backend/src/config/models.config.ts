@@ -79,6 +79,19 @@ export function normalizeEffortToken(raw: unknown, where: string): string {
   return token.toLowerCase();
 }
 
+/**
+ * 模型/通道前缀缓存协议模式（2026-12-13）：
+ * - 'implicit'（默认）：隐式前缀缓存（DeepSeek / Agnes / Gemini 隐式缓存，零额外字段）；
+ * - 'openai_key'：请求体自动注入 OpenAI 标准 `prompt_cache_key`；
+ * - 'anthropic_breakpoints'：在 system 与多轮历史边界自动标注 `cache_control: { type: 'ephemeral' }`（Claude / 兼容中转）。
+ */
+export type PromptCacheMode = 'implicit' | 'openai_key' | 'anthropic_breakpoints';
+const VALID_PROMPT_CACHE_MODES: ReadonlySet<string> = new Set([
+  'implicit',
+  'openai_key',
+  'anthropic_breakpoints',
+]);
+
 export interface ModelDefinition {
   id: string;
   label: string;
@@ -156,6 +169,8 @@ export interface ModelDefinition {
   /** 模型级默认挡位；'default' = 跟随平台默认。取值必须在本模型 reasoningEfforts 里 */
   defaultReasoningEffort?: string;
   defaultResponseFormat?: 'default' | 'none' | 'json_object';
+  /** 模型级前缀缓存协议声明（覆盖所属 provider 的 promptCacheMode；缺省回落 provider / 'implicit'） */
+  promptCacheMode?: PromptCacheMode;
 }
 
 /** llm-providers.json 的 provider 条目（含未 enabled 的示例条目，供总览/前端展示全貌）。 */
@@ -176,6 +191,8 @@ export interface ProviderDefinition {
    * 这是**通道能力**，不是全局开关：同一平台可能同时接标准上游与会静默丢弃 system 的聚合网关。
    */
   supportsSystemRole?: boolean;
+  /** 通道级前缀缓存协议声明（缺省 'implicit'；模型级同名字段优先） */
+  promptCacheMode?: PromptCacheMode;
   models: ModelDefinition[];
 }
 
@@ -380,6 +397,11 @@ function parseModelEntry(providerId: string, providerName: string, endpoint: { b
   const defaultReasoningEffort = rawDefaultEffort && rawDefaultEffort.toLowerCase() !== 'default'
     ? rawDefaultEffort
     : undefined;
+  const rawPromptCacheMode = typeof b.promptCacheMode === 'string' ? b.promptCacheMode.trim() : '';
+  if (rawPromptCacheMode && !VALID_PROMPT_CACHE_MODES.has(rawPromptCacheMode)) {
+    throw new Error(`llm-providers.json：${where} 的 promptCacheMode 非法（允许 implicit | openai_key | anthropic_breakpoints）`);
+  }
+  const promptCacheMode = rawPromptCacheMode ? (rawPromptCacheMode as PromptCacheMode) : undefined;
   const def: ModelDefinition = {
     id: modelId,
     label: typeof b.label === 'string' && b.label.trim() ? b.label.trim() : modelId,
@@ -399,7 +421,8 @@ function parseModelEntry(providerId: string, providerName: string, endpoint: { b
     ...(typeof b.description === 'string' && b.description.trim() ? { description: b.description.trim() } : {}),
     ...(defaultThinkingMode ? { defaultThinkingMode } : {}),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
-    ...(defaultResponseFormat ? { defaultResponseFormat } : {})
+    ...(defaultResponseFormat ? { defaultResponseFormat } : {}),
+    ...(promptCacheMode ? { promptCacheMode } : {})
   };
   if (def.reasoningEfforts?.length && def.supportsThinking !== true) {
     throw new Error(`llm-providers.json：${where} 声明了 reasoningEfforts 但未开 supportsThinking（矛盾）`);
@@ -484,6 +507,11 @@ export function parseLlmProvidersConfig(raw: string): RegistrySnapshot {
     const models = Object.entries(p.models as Record<string, unknown>).map(([modelId, m]) =>
       parseModelEntry(providerId, String(p.name || providerId), endpoint, modelId, m)
     );
+    const rawProviderCacheMode = typeof p.promptCacheMode === 'string' ? p.promptCacheMode.trim() : '';
+    if (rawProviderCacheMode && !VALID_PROMPT_CACHE_MODES.has(rawProviderCacheMode)) {
+      throw new Error(`llm-providers.json：provider「${providerId}」的 promptCacheMode 非法（允许 implicit | openai_key | anthropic_breakpoints）`);
+    }
+    const providerPromptCacheMode = rawProviderCacheMode ? (rawProviderCacheMode as PromptCacheMode) : undefined;
     // 跨 provider 重名合法（裸 id first-wins + 总览告警，见 applySnapshot）；provider 内 JSON 键天然唯一
     providers.push({
       id: providerId,
@@ -495,6 +523,7 @@ export function parseLlmProvidersConfig(raw: string): RegistrySnapshot {
       ...(baseUrl ? { baseUrl } : {}),
       ...(apiKeyEnv ? { apiKeyEnv } : {}),
       ...(typeof p.supportsSystemRole === 'boolean' ? { supportsSystemRole: p.supportsSystemRole } : {}),
+      ...(providerPromptCacheMode ? { promptCacheMode: providerPromptCacheMode } : {}),
       models
     });
   }
@@ -818,4 +847,18 @@ export function isValidModel(modelId: string): boolean {
  */
 export function getAllModelIds(): string[] {
   return AVAILABLE_MODELS.map((m) => m.id);
+}
+
+/**
+ * 解析模型/通道生效的前缀缓存协议模式（模型级声明 > 模型所属 provider 声明 > route provider 声明 > 'implicit'）。
+ */
+export function resolvePromptCacheMode(modelId: string, providerId?: string): PromptCacheMode {
+  const modelRef = modelId ? resolveModelRef(modelId) : undefined;
+  if (modelRef?.definition.promptCacheMode) return modelRef.definition.promptCacheMode;
+  const targetProviderId = modelRef?.providerId || providerId;
+  if (targetProviderId) {
+    const provider = activeProviders.find((p) => p.id === targetProviderId);
+    if (provider?.promptCacheMode) return provider.promptCacheMode;
+  }
+  return 'implicit';
 }

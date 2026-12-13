@@ -33,13 +33,13 @@ LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节
 
 要点：
 
-- **稳定上下文前置**：会话内恒定的大块（scenario、learner 主体、任务定义，约 5K
-  tokens）解析后并入 system 尾部；逐回合必变的动态块（recentEvents、latestLearnerMessage、
-  state 等）只留在最后一条 user 消息（约 6K 字节）。
+- **稳定上下文前置**：会话/任务/路径内恒定的大块（`teaching-turn` 的 `scenario`/`learner` 主体与课内恒定条件条款、`simulation-learn-turn` 的人设/故事/任务/记忆、`simulation-epistemic-grounding` 的画像/任务、`path-task-design` 的 8 个路径常量与路径级条件条款）在 wire 层并入 `system` 尾部；逐回合/逐阶段必变的动态块（`learnerLiveState`、`materialVisibilityIssue`、`recentEvents`、`latestLearnerMessage`、动态条件条款、单阶段 `milestone` 等）只留在最后一条 `user` 消息。
+- **课内前缀冻结**：`teaching-turn` 首轮将稳定画像、诊断洞察与学习预测按 `taskId` 冻结至 `sessionArtifacts.frozenTeachingPrefix`，同课 Turn 2+ 直接复用（`liveState`/`taskDifficulty` 仍每轮新鲜并走动态尾），消除 60s 快照刷新打穿 `system` 缓存。
+- **折叠通道 `system` 置顶**：`supportsSystemRole: false` 时，若首条历史是 `assistant`（如课堂开场白），`foldSystemMessagesIntoUser` 将 `system` 置顶为独立首条 `user`，保证跨会话共享静态系统前缀。
+- **应用层去重与瘦身门禁闭环**：`DashboardGuidanceSnapshotService` 按投影输入指纹跳过非手动背靠背重复刷新（剔除易变 `path.updatedAt`）；`slimPromptCallRow` 保留 `topKeys` 供 `prompts:payload-prefix:check --strict` 校验完整键序；`executor` 在 `llm_execution_attempts.metadata` 记录 `wireSystemHash`/`wireHeadHash`/`wireHeadRole` 便于单渠道下直查前缀漂移。
 - **历史是真 message、追加式**：每回合只在序列尾部追加 assistant/user 两条消息，
   不重排、不改写历史——保证上回合的前缀是本回合前缀的严格前缀。
-- **churn 键不进 system**：会随时变的配置键（如 promptDirectives）进入 system 会把
-  当回合缓存全部打穿，收益为负，固定放载荷尾部。
+- **churn 键不进 system**：会随时变的配置键进入 system 会把当回合缓存全部打穿，收益为负，固定放载荷尾部。
 - `goal-conversation` 的 `userPayload` 键序为恒定 `scaffold → task → conversationContext`
   （追加式）`→ userInput → state`（易变块全在尾部），已按上述约束字节级优化到位。
 
@@ -113,7 +113,9 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 
 | 配置 | 位置 | 说明 |
 |---|---|---|
-| `AI_CACHE_SESSION_HEADER` | `backend/.env` | 设为通道要求的会话头名即启用亲和注入；删除或留空即关闭，无其他行为变化 |
+| `AI_CACHE_SESSION_HEADER` | `backend/.env` | 设为通道要求的会话头名即启用亲和注入；删除或留空即关闭，无其他行为变化（亲和键按 `vlsess:<sessionId>` / `conversationId` / `sessionId` / `path:<pathId>` / `agentId` 解析） |
+| `AI_CACHE_PROMPT_CACHE_KEY` | `backend/.env` | 设为 `1` 时向请求体注入 OpenAI 标准 `prompt_cache_key`（默认关闭） |
+| `promptCacheMode` | `backend/config/llm-providers.json`（provider/model 级） | 可选 `implicit`（默认）\| `openai_key`（自动注入 `prompt_cache_key`）\| `anthropic_breakpoints`（为 `system` 与多轮历史尾边界标注 `cache_control: { type: 'ephemeral' }`） |
 | skill 级路由（key/endpoint/model/参数/兜底） | admin → Skill 目录 → 页头「批量模型配置」（单技能在详情「运行时」） | 链路技能统一配置；覆盖率矩阵高亮「未配置=平台默认」，批量套用带审计 |
 
 `skill_model_configs` 是运行时绑定层：路由（endpoint/key）、模型（tier/model/thinking/effort）、

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, '../v2/V2LearningPage.vue'), 'utf8');
+const page = readFileSync(resolve(here, '../learner/V2LearningPage.vue'), 'utf8');
 
 describe('课堂准备态：与正文同列的全高工作台', () => {
   it('状态页不再用 560px 居中卡片，宽度与正文列一致', () => {

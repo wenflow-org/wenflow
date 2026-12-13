@@ -1,4 +1,5 @@
-import { resolveCacheSessionKey } from '../executor';
+import { computeWirePrefixFingerprint, resolveCacheSessionKey } from '../executor';
+import { renderWireMessages } from '../wire-format';
 import type { ExecutionContext } from '../types';
 
 function ctx(over: Partial<ExecutionContext> = {}): ExecutionContext {
@@ -58,5 +59,47 @@ describe('resolveCacheSessionKey（前缀缓存会话亲和键）', () => {
     expect(
       resolveCacheSessionKey(ctx({ sourceEntry: 'simulation', sessionId: 'vs_1', conversationId: 'vs_1', agentId: 'a1' }))
     ).toBe('vlsess:vs_1');
+  });
+
+  it('无 conversationId 但有 sessionId（如板书/课后总结等会话内辅助技能）按 sessionId 亲和', () => {
+    process.env.AI_CACHE_SESSION_HEADER = 'x-opencode-session';
+    expect(
+      resolveCacheSessionKey(ctx({ sessionId: 'tsess_board_1', pathId: 'path_1', agentId: 'teaching-agent' }))
+    ).toBe('tsess_board_1');
+  });
+});
+
+describe('computeWirePrefixFingerprint（前缀漂移可观测指纹）', () => {
+  it('同 system 跨回合产出相同 wireSystemHash；system 变动则 hash 变化', () => {
+    const t1 = [
+      { role: 'system' as const, content: 'STATIC_SYS+STABLE_CTX' },
+      { role: 'assistant' as const, content: 'OPENING' },
+      { role: 'user' as const, content: 'U1' },
+    ];
+    const t2 = [
+      { role: 'system' as const, content: 'STATIC_SYS+STABLE_CTX' },
+      { role: 'assistant' as const, content: 'OPENING' },
+      { role: 'user' as const, content: 'U1' },
+      { role: 'assistant' as const, content: 'A1' },
+      { role: 'user' as const, content: 'U2' },
+    ];
+    const drifted = [
+      { role: 'system' as const, content: 'STATIC_SYS+CHANGED_CTX' },
+      { role: 'assistant' as const, content: 'OPENING' },
+      { role: 'user' as const, content: 'U1' },
+    ];
+
+    const fp1 = computeWirePrefixFingerprint(t1, renderWireMessages(t1, { foldSystem: true }), true);
+    const fp2 = computeWirePrefixFingerprint(t2, renderWireMessages(t2, { foldSystem: true }), true);
+    const fpDrifted = computeWirePrefixFingerprint(drifted, renderWireMessages(drifted, { foldSystem: true }), true);
+
+    expect(fp1.wireSystemHash).toBeTruthy();
+    expect(fp1.wireSystemHash).toBe(fp2.wireSystemHash);
+    expect(fp1.wireHeadHash).toBe(fp2.wireHeadHash);
+    // 折叠后 system 置顶为 user，首条角色不再是 assistant
+    expect(fp1.wireHeadRole).toBe('user');
+    expect(fp1.wireFolded).toBe(true);
+    expect(fpDrifted.wireSystemHash).not.toBe(fp1.wireSystemHash);
+    expect(fpDrifted.wireHeadHash).not.toBe(fp1.wireHeadHash);
   });
 });

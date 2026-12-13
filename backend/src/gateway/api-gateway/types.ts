@@ -21,7 +21,7 @@ export type RouteSource =
  * 文本与图片可混排；纯文本调用仍用 string，避免全链大改。
  */
 export type ChatContentPart =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
   | { type: 'image_url'; image_url: { url: string; detail?: string } };
 
 export type ChatMessageContent = string | ChatContentPart[];

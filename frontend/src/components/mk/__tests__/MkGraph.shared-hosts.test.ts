@@ -2,8 +2,8 @@
  * 知识图谱组件是 C 端与 B 端共用的（2026-12-05 走查，用户点名「要联合 b 端看一下」）。
  *
  * 宿主只有两个：
- *   - C 端：views/v2/V2KnowledgeMap.vue（知识图谱页）
- *   - B 端：views/admin-redesign/LearnerDetail.vue（学习者详情 · 图谱页签）
+ *   - C 端：views/learner/V2KnowledgeMap.vue（知识图谱页）
+ *   - B 端：views/admin/LearnerDetail.vue（学习者详情 · 图谱页签）
  *
  * 2026-12-05 那批可读性修复（小图放大到 2.4 档、小图行宽 14 字、概念芯片允许折行两行）
  * 全部落在组件内部，所以两端同时生效——这正是本套护栏要钉住的性质：
@@ -20,8 +20,8 @@ const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
 const GRAPH = read('../MkGraph.vue');
 const EXPLORER = read('../MkGraphExplorer.vue');
-const C_HOST = read('../../../views/v2/V2KnowledgeMap.vue');
-const B_HOST = read('../../../views/admin-redesign/LearnerDetail.vue');
+const C_HOST = read('../../../views/learner/V2KnowledgeMap.vue');
+const B_HOST = read('../../../views/admin/LearnerDetail.vue');
 
 /** 剥掉注释：宿主注释里会复述组件内部值（如「与 MkGraph 的 perLine 一致」），
     不剥会把说明文字当成真在写 override。 */

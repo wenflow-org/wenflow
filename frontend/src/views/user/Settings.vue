@@ -427,7 +427,7 @@ import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
 import MkModelPicker from '@/components/mk/MkModelPicker.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
-import { askConfirm, doneConfirm, failConfirm } from '@/views/admin-redesign/useConfirm';
+import { askConfirm, doneConfirm, failConfirm } from '@/views/admin/useConfirm';
 import { toast } from '../../utils/toast';
 import request from '@/utils/api';
 import { useUserStore } from '@/stores/user';
