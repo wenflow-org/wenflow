@@ -132,11 +132,11 @@ const isDark = useIsDark();
    2026-10-27 用户「账号与接入组不要了，组内页面移到运营」：侧栏收成 5 组，
    本清单同步；2026-11-01 模型与接入与系统运维四页签合并为「系统设置」，仍在运营组。 */
 const DOMAINS: { label: string; sub: string; icon: Component }[] = [
-  { label: '运营', sub: '运营待办、反馈、成就与公告，以及系统设置、用户账号', icon: Megaphone },
-  { label: '学习', sub: '目标对话、学习路径、教学会话、学习状态与复习积压', icon: Users },
-  { label: '仿真', sub: '虚拟学习者运行、会话评审报告与学习者卡库', icon: FlaskConical },
-  { label: 'Skill', sub: '字段流转、Skill 目录与插件', icon: Sparkles },
-  { label: '观测与排查', sub: '执行日志、审计日志、成本分析与健康中心', icon: ScrollText }
+  { label: '总览与运营', sub: '平台总览、运营中心（反馈、成就、公告与站内通知）', icon: Megaphone },
+  { label: '学习业务', sub: '目标对话、学习路径、教学会话、学习状态与复习积压', icon: Users },
+  { label: '仿真评测', sub: '学习者卡库、虚拟学习者运行与会话评审报告', icon: FlaskConical },
+  { label: '引擎编排', sub: '字段流转与 Skill 目录', icon: Sparkles },
+  { label: '观测与系统', sub: '健康中心、执行日志、成本分析、用户账号、审计日志与系统设置', icon: ScrollText }
 ]
 import { useRoute, useRouter } from 'vue-router'
 import { adminAuthApi, markAdminSession } from '@/api/adminApi'

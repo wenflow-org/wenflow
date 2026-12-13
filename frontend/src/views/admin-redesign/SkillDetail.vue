@@ -1179,7 +1179,7 @@ function sourceEntryLabel(source?: string): string {
 function shortId(id?: string): string {
   const v = String(id || '')
   if (!v) return ''
-  return v.length <= 10 ? v : `${v.slice(0, 8)}…`
+  return v.length <= 16 ? v : `${v.slice(0, 8)}…${v.slice(-5)}`
 }
 /** 最近调用 token 列：两端都缺时给「—」，不把未知写成 0。
     千分位（2026-12-05 走查）：`↑16773 ↓1630` 四位数连读要数位，改 `↑16,773`。 */

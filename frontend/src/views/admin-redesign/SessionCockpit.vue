@@ -3420,8 +3420,13 @@ const lessonEvaluationParts = computed(() => {
     improve = improveMatch?.[1]?.trim() || ''
     if (!good && !improve) unlabeled = raw
   }
-  if (!good && w.strengths.length) good = w.strengths.join('；')
-  if (!improve && w.improvements.length) improve = w.improvements.join('；')
+  const joinEvalItems = (items: string[]) =>
+    items
+      .map((s) => String(s || '').trim().replace(/[。；;]+$/, ''))
+      .filter(Boolean)
+      .join('；')
+  if (!good && w.strengths.length) good = joinEvalItems(w.strengths)
+  if (!improve && w.improvements.length) improve = joinEvalItems(w.improvements)
   // 结构化亮点/改进已能分段时，不再额外渲染未分段的原文，避免同一评价出现两遍。
   if (good || improve) unlabeled = ''
   return { good, improve, unlabeled }

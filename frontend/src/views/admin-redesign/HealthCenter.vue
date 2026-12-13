@@ -1086,7 +1086,7 @@ defineExpose({ refresh })
      同一行的三列基线错开。改 start + 各自补 10px 上内衬，与标题行首行对齐；
      展开的明细仍占整行宽（grid-column: 1 / -1），不受影响。 */
   align-items: start;
-  grid-template-columns: minmax(0, 1fr) calc(128px * var(--mk-fs-scale)) calc(172px * var(--mk-fs-scale));
+  grid-template-columns: minmax(0, 1fr) calc(140px * var(--mk-fs-scale)) calc(172px * var(--mk-fs-scale));
   gap: 0 var(--wf-space-2);
   padding: 0 16px;
   border-bottom: 1px solid var(--mk-line);
@@ -1101,7 +1101,7 @@ defineExpose({ refresh })
    13 行检查的数字落在同一条竖线上（三态对齐）。 */
 .hc-check__metrics {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: calc(44px * var(--mk-fs-scale)) minmax(0, 1fr);
   align-items: center;
   gap: var(--wf-space-2);
   min-width: 0;
@@ -1119,7 +1119,7 @@ defineExpose({ refresh })
 .hc-check__main span { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 /* 展开箭头贴标题尾（2026-10-31 外部评审）：不跨到行右缘 */
 .hc-check__titleline { display: flex; align-items: baseline; gap: var(--wf-space-1); min-width: 0; }
-.hc-check__num { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.hc-check__num { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); min-width: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 语义标签（2026-12-09 暗色走查）：此前底衬用 `var(--mk-line)`——那是**边框**色，
    浅色档 #e6ebf4 尚可读作淡灰块，暗色档是 #303846 的中灰，压在近黑的卡面上
    就是一块突兀的亮灰斑（用户截图里的「色块」）。语义标签是文字注脚，不是可点控件，

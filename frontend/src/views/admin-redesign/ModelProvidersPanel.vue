@@ -20,7 +20,7 @@
          与「向量模型 / 重排模型」同一套角色命名；「推理」不再是一类模型。 -->
     <div class="mk-card__head">
       <div class="mpp-head__id">
-        <h3 class="mk-card__title">对话模型库</h3>
+        <h3 class="mk-card__title" title="用于目标澄清、路径规划与课堂教学的对话模型清单">教学对话模型</h3>
         <MkHint :text="registryPathTitle" label="模型注册表文件">
           <span class="mpp-type mpp-type--platform" :title="registryPathTitle">LLM</span>
         </MkHint>
@@ -29,21 +29,15 @@
       </div>
       <div class="mk-card__head-right mpp-head__conn">
         <span v-if="registry?.readOnly" class="mk-badge mk-badge--warn" title="当前为只读状态，无法在本页修改，请让部署人员开放写权限">只读</span>
-        <!-- 2026-11-05 用户「连接设置和添加模型合并到一起吧，只保留添加模型」：
-             卡头右组只剩添加动作。连接（地址 / 密钥 / 重试 / RPM / 重置此通道）
-             与上游模型清单一并收进弹窗——此前是「连接设置」与「添加模型」两个入口，
-             填地址、拉清单、挑模型本来是同一件事，却要分三处点。
-             2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入原先藏在清单弹窗的
-             底栏角落（＝先开列表、再点「找不到需要的模型？」），两步才到表单。
-             现在与清单入口并列——上游没有这个模型时，直接进手填。 -->
+        <slot v-if="selected" name="head-actions" />
         <button
           v-if="selected"
           type="button"
           class="mk-btn mk-btn--sm mpp-manual"
           :disabled="busy || registry?.readOnly"
-          title="不经上游清单，直接填模型 ID 与参数"
+          title="上游列表查不到时，手动填入模型 ID 与参数"
           @click="openManualAdd"
-        >手动录入</button>
+        >手动添加</button>
         <button
           v-if="selected"
           type="button"
@@ -51,7 +45,7 @@
           :disabled="busy || registry?.readOnly"
           :title="pullAddTitle"
           @click="onPullAdd"
-        >＋ 添加对话模型</button>
+        >＋ 从接口拉取模型</button>
       </div>
     </div>
 
@@ -109,11 +103,9 @@
                  模型 ID / 能力标签 / 状态 / 操作各占一列，比例固定，
                  不再把能力与状态全塞进名称列、动作甩到最右端。 -->
             <div class="mpp-models__head">
-              <span>模型 ID</span>
-              <span>能力标签</span>
-              <!-- 2026-12-13 走查：格子里的「默认 21 / 指定 9」是 Skill 数，列头不带单位时
-                   读起来像模型序号；单位放在列头，行内保持单行读数。 -->
-              <span>路由使用（Skill）</span>
+              <span>模型名称</span>
+              <span>支持能力</span>
+              <span>使用范围</span>
               <span class="mpp-models__head-act">操作</span>
             </div>
             <div v-for="m in selected.models" :key="m.id" class="mpp-model-row">

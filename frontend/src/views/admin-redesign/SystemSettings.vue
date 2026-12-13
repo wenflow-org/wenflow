@@ -10,8 +10,15 @@
         <button
           type="button"
           class="mk-btn mk-btn--sm"
+          title="逐项实测已配置的对话、向量、重排与决策模型，确认平台可正常开课"
+          @click="apiRef?.runFullSelfCheck?.()"
+        >全链路自检</button>
+        <button
+          type="button"
+          class="mk-btn mk-btn--sm"
+          title="通过纯文本 YAML 批量导入、导出或修改整套模型配置"
           @click="apiRef?.openConfigText?.()"
-        >YAML 配置</button>
+        >YAML 快配</button>
       </template>
     </MkPageHead>
 
@@ -119,7 +126,7 @@ const route = useRoute()
 const router = useRouter()
 const tab = ref<SsTab>(DEFAULT_TAB)
 
-const apiRef = ref<{ refresh?: () => void; openConfigText?: () => void } | null>(null)
+const apiRef = ref<{ refresh?: () => void; openConfigText?: () => void; runFullSelfCheck?: () => void } | null>(null)
 const securityRef = ref<{ refresh?: () => void } | null>(null)
 const accessRef = ref<{ reload?: () => void } | null>(null)
 /* 模型与接入懒挂载：首次进入才挂载，之后常驻（v-show）以保留未保存的接入配置编辑 */

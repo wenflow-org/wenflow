@@ -12,7 +12,7 @@
                2026-12-12 对齐走查：撤掉标题前那枚 26px 地球图标——它是全页唯一带图标
                的卡头，把「联网搜索」推到 x=153（其它卡标题在 x=101），卡高也多出 4px；
                同页的「对话模型 / 对话模型库」都没有图标，这里也不该有。 -->
-          <h3 class="mk-card__title" :title="group.description">联网搜索</h3>
+          <h3 class="mk-card__title" :title="group.description">联网搜索与网页抓取</h3>
         </div>
         <span v-if="stateFailed" class="mk-badge mk-badge--warn">启停状态未读取</span>
         <span v-else-if="health.bad" class="mk-badge mk-badge--sm mk-badge--warn">{{ health.label }} 缺少密钥</span>
@@ -34,28 +34,31 @@
     </div>
 
     <div class="xsp__body">
-      <dl v-if="summary.length" class="xsp__facts">
-        <div v-for="line in summary" :key="line.k">
-          <dt>{{ line.k }}</dt>
-          <dd :title="line.v">{{ line.v }}</dd>
-        </div>
-      </dl>
-      <p v-else class="xsp__empty">{{ configFailed ? '服务配置未读取' : loading ? '服务配置读取中…' : '尚未配置搜索服务' }}</p>
-      <p class="xsp__members">{{ group.members.map((m) => m.name).join(' · ') }}</p>
+      <div class="xsp__meta">
+        <dl v-if="summary.length" class="xsp__facts">
+          <div v-for="line in summary" :key="line.k">
+            <dt>{{ line.k }}</dt>
+            <dd :title="line.v">{{ line.v }}</dd>
+          </div>
+        </dl>
+        <p v-else class="xsp__empty">{{ configFailed ? '服务配置未读取' : loading ? '服务配置读取中…' : '尚未配置搜索服务' }}</p>
+        <span class="xsp__sep" aria-hidden="true"></span>
+        <p class="xsp__members">{{ group.members.map((m) => m.name).join(' · ') }}</p>
+      </div>
+
+      <div class="xsp__foot">
+        <button
+          type="button"
+          class="mk-link"
+          :disabled="cardTesting || loading || !primaryProbeTargets.length"
+          title="用已保存的密钥与地址，实测当前主用的搜索 / 抓取服务；不写库"
+          @click="testPrimaryProviders"
+        >{{ cardTesting ? '测试中…' : '测试' }}</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
+      </div>
     </div>
 
     <p v-if="cardProbe" class="xsp__probe" :class="cardProbe.ok ? 'is-ok' : 'is-bad'" role="status">{{ cardProbe.text }}</p>
-
-    <div class="xsp__foot">
-      <button
-        type="button"
-        class="mk-link"
-        :disabled="cardTesting || loading || !primaryProbeTargets.length"
-        title="用已保存的密钥与地址，实测当前主用的搜索 / 抓取服务；不写库"
-        @click="testPrimaryProviders"
-      >{{ cardTesting ? '测试中…' : '测试' }}</button>
-      <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
-    </div>
 
     <Teleport to="body">
       <div v-if="configOpen" ref="maskRef" class="mk-modal">
@@ -122,7 +125,8 @@
               <div v-for="provider in chainProviders" :key="provider.id" class="xsp-provider">
                 <header class="xsp-provider__head">
                   <strong class="xsp-provider__name">{{ provider.label }}</strong>
-                  <span v-if="!provider.configured" class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
+                  <span v-if="provider.configured" class="mk-badge mk-badge--sm mk-badge--ok">已配置</span>
+                  <span v-else class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                   <span class="xsp-provider__spacer"></span>
                   <button
                     v-if="hasChainChannel && inFetchChain(provider.id) && !isPrimaryOf(provider.id)"
@@ -139,11 +143,17 @@
                   >{{ probeBusy === provider.id ? '测试中…' : '测试' }}</button>
                 </header>
                 <div class="xsp-provider__fields">
-                  <label class="mk-field" v-for="field in orderedFields(provider)" :key="field.key">
+                  <label
+                    v-for="field in orderedFields(provider)"
+                    :key="field.key"
+                    class="mk-field"
+                    :class="{ 'xsp-field--full': field.secret }"
+                  >
                     <span class="mk-field__label">{{ field.label }}</span>
                     <input
                       v-model="draft[provider.id][field.key]"
                       class="mk-field__input"
+                      :class="{ mono: !field.secret }"
                       :type="field.type"
                       :placeholder="fieldPlaceholder(field)"
                       :autocomplete="field.secret ? 'new-password' : 'off'"
@@ -541,30 +551,45 @@ defineExpose({ refresh })
    本卡原来自带 16px 18px 左右内衬，叠加卡头的 12px 16px 后，标题落在 x=34、
    正文落在 x=18——同页「对话模型」等卡标题与正文同在 x=16，只有这张卡缩进不一致。
    卡片自身只留下内衬，左右交给卡头/正文各自的 16px，三者才对齐。 */
-.xsp { padding: 0 0 14px; }
+.xsp { padding: 0; }
 .xsp__head { align-items: center; gap: var(--wf-space-3); }
 .xsp__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; }
 .xsp__title-wrap { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
 .xsp__error { margin: 10px 16px 0; }
-.xsp__body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 10px; padding: 0 16px; }
-.xsp__facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 0; }
+.xsp__body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-top: 1px solid var(--mk-line);
+}
+.xsp__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.xsp__facts { display: flex; gap: 18px; flex-wrap: wrap; margin: 0; }
 .xsp__facts > div { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .xsp__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp__facts dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; }
+.xsp__sep { width: 1px; height: 12px; background: var(--mk-line); flex: none; }
 .xsp__empty, .xsp__members { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.xsp__members { margin-left: auto; }
 .xsp__foot {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--wf-space-4);
-  margin-top: 12px;
-  padding: 12px 16px 0;
-  border-top: 1px solid var(--mk-line);
+  gap: var(--wf-space-3);
+  margin-left: auto;
+  flex: none;
 }
 /* 卡面直测结果：与卡片正文同左缘，成功绿 / 失败红；长错误在 60em 内折行 */
 .xsp__probe {
-  margin: 8px 16px 0;
+  margin: 0;
+  padding: 0 16px 12px;
   max-width: 60em;
   font-size: var(--mk-fs-micro);
   line-height: 1.5;
@@ -575,6 +600,7 @@ defineExpose({ refresh })
 
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
 .xsp-sec { display: flex; flex-direction: column; gap: var(--wf-space-3); }
+.xsp-sec + .xsp-sec { padding-top: 18px; border-top: 1px solid var(--mk-line); }
 .xsp-sec__hint { margin: calc(-1 * var(--wf-space-1)) 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .xsp-row { display: flex; align-items: center; gap: var(--wf-space-3); }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -583,37 +609,50 @@ defineExpose({ refresh })
 .xsp-prio {
   display: inline-flex;
   align-items: center;
-  gap: var(--wf-space-1);
-  padding: 3px 8px;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
 }
 .xsp-prio__rank { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.xsp-prio__name { font-size: var(--mk-fs-micro); color: var(--mk-ink); }
-.xsp-prio__ops { display: inline-flex; gap: 2px; }
+.xsp-prio__name { font-size: var(--mk-fs-micro); color: var(--mk-ink); font-weight: 600; }
+.xsp-prio__ops { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; }
 .xsp-prio__op {
   border: 0;
   background: none;
-  padding: 0 2px;
+  padding: 2px 3px;
+  border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   cursor: pointer;
 }
-.xsp-prio__op:disabled { opacity: 0.4; cursor: not-allowed; }
-.xsp-provider { display: flex; flex-direction: column; gap: var(--wf-space-2); }
-.xsp-provider + .xsp-provider { padding-top: 14px; border-top: 1px solid var(--mk-line); }
+.xsp-prio__op:hover:not(:disabled) { background: var(--mk-hover-surface); color: var(--mk-ink); }
+.xsp-prio__op:disabled { opacity: 0.35; cursor: not-allowed; }
+.xsp-provider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-3);
+  padding: 14px 16px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
 .xsp-provider__head { display: flex; align-items: center; gap: var(--wf-space-2); }
 .xsp-provider__name { font-size: var(--mk-fs-body); font-weight: 600; color: var(--mk-ink); }
 .xsp-provider__spacer { flex: 1 1 auto; }
-.xsp-provider__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }
+.xsp-provider__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); }
+.xsp-field--full { grid-column: 1 / -1; }
+.xsp-provider__fields .mk-field { margin: 0; min-width: 0; }
 .xsp-provider__probe { margin: 0; font-size: var(--mk-fs-micro); }
 .xsp-provider__probe.is-ok { color: var(--mk-green); }
 .xsp-provider__probe.is-bad { color: var(--mk-red); }
 .xsp-provider__foot { display: flex; justify-content: flex-end; }
 
 @media (max-width: 720px) {
-  .xsp__members { margin-left: 0; }
-  .xsp__foot { align-items: flex-start; flex-direction: column; }
+  .xsp__sep { display: none; }
+  .xsp__foot { margin-left: 0; }
   .xsp-provider__fields { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

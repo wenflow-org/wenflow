@@ -29,53 +29,64 @@
         <button type="button" class="mk-alert__btn" @click="retryAll">重试</button>
       </div>
 
-      <!-- 顶部：紧凑通道与自检栏 -->
-      <section class="mk-card ac-topbar" aria-label="服务通道与全链路自检">
-        <div class="ac-topbar__main">
-          <div class="ac-topbar__channel" :class="`ac-topbar__channel--${connectionState}`">
-            <span class="ac-topbar__dot" aria-hidden="true"></span>
-            <span class="mk-badge mk-badge--default-soft">主通道</span>
-            <span class="mono ac-topbar__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
-            <span class="ac-topbar__state">{{ connectionStateLabel }}</span>
-            <span v-if="reliabilitySummary" class="ac-topbar__policy">{{ reliabilitySummary }}</span>
-          </div>
-
-          <button
-            v-for="ch in independentHostPills"
-            :key="ch.host"
-            type="button"
-            class="ac-topbar__pill"
-            :title="`点击配置 ${ch.labels.join('、')} 的独立连接`"
-            @click="infraRef?.openDrawer?.(ch.firstKind, 'connection')"
-          >
-            <span class="ac-topbar__dot" :class="`ac-topbar__dot--${ch.tone}`" aria-hidden="true"></span>
-            <span class="mono ac-topbar__pill-host">{{ ch.host }}</span>
-            <span class="ac-topbar__pill-cap">{{ ch.labels.join(' · ') }}</span>
-          </button>
+      <!-- 01 接入 AI 服务接口：第一步先打通平台默认 API 地址与密钥 -->
+      <section class="ac-stage" aria-label="第一步：接入 AI 服务接口">
+        <div class="ac-stage__head">
+          <span class="ac-stage__num mono">01</span>
+          <h3 class="ac-stage__title">接入 AI 服务接口</h3>
+          <span class="ac-stage__tag ac-stage__tag--req">必配</span>
+          <span class="ac-stage__desc">填入模型服务商的 API 地址与密钥，打通平台调用 AI 的基础连接</span>
         </div>
 
-        <div class="ac-topbar__acts">
-          <button
-            type="button"
-            class="mk-link"
-            :disabled="testing || connectionState === 'unknown' || connectionState === 'missing'"
-            :title="connectionState === 'missing' ? '先补服务地址与密钥' : '只拉一次上游模型清单（不调用模型）；要测默认模型实际出话，用对话卡里的「测试」'"
-            @click="testConn"
-          >{{ testing ? '测试中…' : '测试连通' }}</button>
-          <button type="button" class="mk-link" @click="openConnDialog">连接与策略</button>
-          <button
-            type="button"
-            class="mk-btn mk-btn--sm"
-            :disabled="selfChecking || configUnknown"
-            title="逐个实测四项能力（对话 / 向量 / 重排 / 决策），会消耗少量 tokens"
-            @click="runFullSelfCheck"
-          >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
-          <button
-            v-if="!embedded"
-            type="button"
-            class="mk-btn mk-btn--sm"
-            @click="openConfigText"
-          >YAML 配置</button>
+        <div class="mk-card ac-topbar" aria-label="默认 AI 接口状态与连接设置">
+          <div class="ac-topbar__main">
+            <div class="ac-topbar__channel" :class="`ac-topbar__channel--${connectionState}`">
+              <span class="ac-topbar__dot" aria-hidden="true"></span>
+              <span class="mk-badge mk-badge--default-soft">默认接口</span>
+              <span class="mono ac-topbar__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
+              <span class="ac-topbar__state">{{ connectionStateLabel }}</span>
+              <span v-if="reliabilitySummary" class="ac-topbar__policy">{{ reliabilitySummary }}</span>
+            </div>
+
+            <button
+              v-for="ch in independentHostPills"
+              :key="ch.host"
+              type="button"
+              class="ac-topbar__pill"
+              :title="`点击修改 ${ch.labels.join('、')} 的独立接口设置`"
+              @click="infraRef?.openDrawer?.(ch.firstKind, 'connection')"
+            >
+              <span class="ac-topbar__dot" :class="`ac-topbar__dot--${ch.tone}`" aria-hidden="true"></span>
+              <span class="ac-topbar__pill-cap">独立接口</span>
+              <span class="mono ac-topbar__pill-host">{{ ch.host }}</span>
+              <span class="ac-topbar__pill-cap">({{ ch.labels.join(' · ') }})</span>
+            </button>
+          </div>
+
+          <div class="ac-topbar__acts">
+            <button
+              type="button"
+              class="mk-link"
+              :disabled="testing || connectionState === 'unknown' || connectionState === 'missing'"
+              :title="connectionState === 'missing' ? '请先配置接口地址与密钥' : '检测接口地址与密钥能否连通，不消耗模型额度'"
+              @click="testConn"
+            >{{ testing ? '检测中…' : '测试连接' }}</button>
+            <button type="button" class="mk-btn mk-btn--sm" @click="openConnDialog">配置接口与密钥</button>
+            <button
+              v-if="!embedded"
+              type="button"
+              class="mk-btn mk-btn--sm"
+              :disabled="selfChecking || configUnknown"
+              title="逐项实测已配置的对话、向量、重排与决策模型，确认平台可正常开课"
+              @click="runFullSelfCheck"
+            >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
+            <button
+              v-if="!embedded"
+              type="button"
+              class="mk-btn mk-btn--sm"
+              @click="openConfigText"
+            >YAML 快配</button>
+          </div>
         </div>
       </section>
 
@@ -85,9 +96,9 @@
           <div ref="connPanelRef" class="mk-modal__panel ac-conn-dlg" role="dialog" aria-label="配置服务连接">
             <div class="mk-modal__head">
               <div class="ac-conn-dlg__head">
-                <h3 class="mk-modal__title">连接与策略</h3>
+                <h3 class="mk-modal__title">配置接口与密钥</h3>
                 <span v-if="configUnknown" class="mk-badge mk-badge--warn">读取失败</span>
-                <span v-else-if="connReady" class="mk-badge mk-badge--ok">已就绪</span>
+                <span v-else-if="connReady" class="mk-badge mk-badge--ok">已连接</span>
                 <span v-else class="mk-badge mk-badge--warn" :title="connMissingText">待配置</span>
               </div>
               <button type="button" class="mk-modal__close" aria-label="关闭连接配置" @click="closeConnDialog">✕</button>
@@ -182,185 +193,182 @@
         </div>
       </Teleport>
 
-      <!-- YAML 配置（2026-12-03）：只读预览。模型增删改仍走模型编辑器，
-           这里只回显当前生效配置并允许复制注册表路径，不再承担保存入口。
-           2026-12-08（外部走查）：加 scrim——无遮罩时右侧全高面板会盖住页头右上的
-           「测试连通 / 连接与策略 / 全链路自检」，点击被面板截走且没有任何提示。 -->
+      <!-- YAML 快速配置（2026-12-13 升级）：纯文本编辑 + 实时校验 + 一键应用。
+           回显与复制一律不含明文密钥；粘贴时支持可选写入 apiKey，留空则沿用已保存密钥。 -->
       <AdminDetailDrawer
         v-if="configTextOpen"
         ref="configTextDrawerRef"
         class="ac-text-dlg"
-        title="YAML 配置"
-        aria-label="YAML 配置预览"
+        title="YAML 快速配置"
+        aria-label="YAML 快速配置"
         close-label="关闭 YAML 配置"
         width-size="wide"
         scrim
         @close="closeConfigText"
       >
         <template #eyebrow>
-          <span class="ac-drawer-eyebrow">模型注册表文件</span>
+          <span class="ac-drawer-eyebrow">纯文本配置</span>
         </template>
         <template #subtitle>
-          <span class="mono ac-yaml-path" :title="configTextPath || '注册表路径未读取到'">{{ configTextPath || '路径未读取到' }}</span>
+          <span class="ac-yaml-sub">编辑或粘贴整套模型与连接配置，校验通过后一键生效</span>
         </template>
 
-        <p class="ac-yaml-hint" title="服务地址与密钥在「连接与策略」修改，模型增删改用模型行的「配置」">只读预览，不含密钥</p>
-        <div v-if="configTextError" class="mk-alert" role="alert">
-          <span class="mk-alert__msg">{{ configTextError }}</span>
+        <div class="ac-yaml-wrap">
+          <div class="ac-yaml-bar">
+            <span
+              class="ac-yaml-status"
+              :class="yamlStatusClass"
+              role="status"
+            >
+              <span class="ac-yaml-status__dot" aria-hidden="true"></span>
+              <span>{{ yamlStatusText }}</span>
+            </span>
+            <span class="ac-yaml-bar__hint">回显与复制不含密钥</span>
+          </div>
+
+          <div v-if="configTextError" class="mk-alert" role="alert">
+            <span class="mk-alert__msg">{{ configTextError }}</span>
+          </div>
+
+          <div v-if="configTextLoading" class="ac-yaml-preview ac-yaml-preview--loading">读取当前配置…</div>
+          <textarea
+            v-else
+            v-model="configTextDraft"
+            class="ac-text-area mono"
+            aria-label="YAML 配置编辑器"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            :disabled="configTextSaving"
+            @keydown.tab.prevent="onYamlTab"
+          ></textarea>
         </div>
-        <pre v-if="configTextLoading" class="ac-yaml-preview ac-yaml-preview--loading">读取当前配置…</pre>
-        <pre v-else class="ac-yaml-preview mono" aria-label="YAML 配置预览">{{ configTextDraft }}</pre>
 
         <template #footer>
-          <!-- 关闭只在页头 ✕（2026-12-09 抽屉审计）：底栏只留两枚复制（本抽屉的两个真动作）。 -->
           <button
             type="button"
-            class="mk-link"
-            :disabled="!configTextPath"
-            title="复制注册表文件路径"
-            @click="copyConfigPath"
-          >复制路径</button>
+            class="mk-link ac-yaml-reset"
+            :disabled="!configTextDirty || configTextLoading || configTextSaving"
+            @click="resetConfigText"
+          >还原</button>
           <button
             type="button"
-            class="mk-link"
+            class="mk-btn mk-btn--sm"
             :disabled="configTextLoading || !configTextDraft.trim()"
             @click="copyConfigText"
-          >复制内容</button>
+          >复制 YAML</button>
+          <button
+            type="button"
+            class="mk-btn mk-btn--sm mk-btn--primary"
+            :disabled="!canApplyConfigText"
+            @click="applyConfigText"
+          >{{ configTextSaving ? '应用中…' : '应用配置' }}</button>
         </template>
       </AdminDetailDrawer>
 
-      <!-- 第二层：2×2 能力槽位矩阵（默认对话 + 向量 + 重排 + 决策） -->
-      <InfraModelsPanel
-        ref="infraRef"
-        :suppress-error="panelFailure"
-        @error-change="infraFailed = $event"
-        @summary-change="onInfraSummary"
-      >
-        <template #primary-slot>
-          <section class="mk-card ac-slot-card">
-            <div class="mk-card__head ac-slot-card__head">
-              <div class="ac-slot-card__id">
-                <h3 class="mk-card__title" title="目标澄清、路径规划与课堂教学的默认推理入口">对话模型</h3>
-                <span class="ac-slot-type">LLM</span>
-              </div>
-              <span
-                class="mk-badge"
-                :class="configUnknown ? 'mk-badge--warn' : connReady ? 'mk-badge--ok' : 'mk-badge--warn'"
-                :title="connMissingText"
-              >{{ configUnknown ? '读取失败' : connReady ? '已就绪' : '待配置' }}</span>
-            </div>
+      <!-- 02 选择教学对话模型：给 AI 老师选定主用默认模型与备选池 -->
+      <section class="ac-stage" aria-label="第二步：选择教学对话模型">
+        <div class="ac-stage__head">
+          <span class="ac-stage__num mono">02</span>
+          <h3 class="ac-stage__title">选择教学对话模型</h3>
+          <span class="ac-stage__tag ac-stage__tag--req">必配</span>
+          <span class="ac-stage__desc">添加可用对话模型并指定默认主用模型，用于目标澄清、路径规划与课堂教学</span>
+        </div>
 
-            <div class="ac-slot-card__face">
-              <div class="ac-slot-card__connline">
-                <span class="mono ac-slot-card__host" :title="form.apiUrl || summaryHost">{{ configUnknown ? '配置读取失败' : summaryHost }}</span>
-                <span class="ac-slot-card__mode">主通道</span>
-              </div>
+        <ModelProvidersPanel
+          id="ac-llm-library"
+          ref="providersRef"
+          :upstream="models"
+          :upstream-types="fetchedModelTypes"
+          :default-model="defaultModel"
+          :pull-loading="fetching"
+          :pull-error="fetchError"
+          :pull-stale="pullStale"
+          :suppress-error="panelFailure"
+          @open-skills="openSkillsForModel"
+          @error-change="providersFailed = $event"
+          @registered="onProvidersRegistered"
+          @default-candidates="onDefaultCandidates"
+          @models-change="onLlmModelsChange"
+          @test-change="onLlmTestChange"
+          @fetch-upstream="onFetchClick"
+          @set-default="onSetDefault"
+          @remove-model="onModelRemoved"
+          @changed="persistCatalogSilently"
+        >
+          <template #head-status>
+            <span
+              class="mk-badge"
+              :class="configUnknown ? 'mk-badge--warn' : connReady ? 'mk-badge--ok' : 'mk-badge--warn'"
+              :title="connMissingText"
+            >{{ configUnknown ? '读取失败' : connReady ? '已就绪' : '待配置' }}</span>
+            <span
+              v-if="defaultModel"
+              class="ac-llm-default"
+              :title="`默认主用模型：${defaultModelLabel || defaultModel}（所有未单独指定模型的教学环节都默认使用它）`"
+            >
+              <span class="ac-llm-default__k">默认主用</span>
+              <span class="mono ac-llm-default__v">{{ defaultModel }}</span>
+            </span>
+            <span
+              v-if="defaultModel && defaultLlmTest"
+              class="mk-rowres ac-llm-probe"
+              :class="{ 'mk-rowres--bad': !defaultLlmTest.ok }"
+              :title="defaultLlmTest.text"
+            ><span class="mk-rowres__verdict">{{ defaultLlmTest.ok ? '调用通过' : '调用失败' }}</span><span
+              v-if="defaultLlmTest.ok && defaultLlmTest.latency"
+              class="mk-rowres__meta"
+            >· {{ defaultLlmTest.latency }}</span><span
+              v-else-if="!defaultLlmTest.ok && defaultLlmTest.reason"
+              class="mk-rowres__meta"
+            >· {{ defaultLlmTest.reason }}</span></span>
+          </template>
+          <template #head-actions>
+            <button
+              v-if="defaultModel && connReady"
+              type="button"
+              class="mk-link"
+              :disabled="selfChecking || testingDefaultLlm"
+              title="用当前默认模型实际试跑一句回复，确认能正常对话"
+              @click="testDefaultLlm"
+            >{{ testingDefaultLlm ? '试跑中…' : '试跑默认' }}</button>
+          </template>
+          <template #models-meta>
+            <p v-if="fetchError && !models.length" class="ac-models-meta ac-models__line">
+              <span :title="`错误原文：${fetchError}`">获取失败，请检查接口地址与密钥</span>
+            </p>
+          </template>
+        </ModelProvidersPanel>
+      </section>
 
-              <div class="ac-slot-card__current">
-                <span class="ac-slot-card__current-label">当前模型</span>
-                <!-- 2026-12-10 模型配置走查：切默认会连带改掉所有「未单独配置」的 Skill，
-                     下拉本身只说「当前模型」，切之前至少把影响面放在悬停里。 -->
-                <span
-                  v-if="llmModels.length"
-                  class="ac-slot-card__select"
-                  :title="`当前：${defaultModelLabel || '未选择'}。切换后立即生效：未单独指定模型的 Skill 全部跟随此模型（已单独配置的不受影响）`"
-                >
-                  <MkSelect
-                    :model-value="defaultModel"
-                    :options="llmModelOptions"
-                    :disabled="saving"
-                    placeholder="选择默认模型"
-                    mono
-                    block
-                    aria-label="切换平台默认对话模型"
-                    @change="onDefaultSelectChange"
-                  />
-                </span>
-                <span v-else class="ac-slot-card__empty">未选择模型</span>
-                <span v-if="llmModels.length > 1" class="ac-slot-card__pool">池内 {{ llmModels.length }} 个</span>
-              </div>
+      <!-- 03 配置知识检索与辅助模型：记忆检索、资料精排与节奏决策 -->
+      <section class="ac-stage" aria-label="第三步：配置知识检索与辅助模型">
+        <div class="ac-stage__head">
+          <span class="ac-stage__num mono">03</span>
+          <h3 class="ac-stage__title">配置知识检索与辅助模型</h3>
+          <span class="ac-stage__tag">2 项必配 · 1 项可选</span>
+          <span class="ac-stage__desc">支撑知识点记忆检索、资料精准排序与课堂节奏判断；默认可直接复用第 1 步接口</span>
+        </div>
 
-              <span
-                v-if="defaultModel && defaultLlmTest"
-                class="mk-rowres"
-                :class="{ 'mk-rowres--bad': !defaultLlmTest.ok }"
-                :title="defaultLlmTest.text"
-              ><span class="mk-rowres__verdict">{{ defaultLlmTest.ok ? '调用通过' : '调用失败' }}</span><span
-                v-if="defaultLlmTest.ok && defaultLlmTest.latency"
-                class="mk-rowres__meta"
-              >· {{ defaultLlmTest.latency }}</span><span
-                v-else-if="!defaultLlmTest.ok && defaultLlmTest.reason"
-                class="mk-rowres__meta"
-              >· {{ defaultLlmTest.reason }}</span></span>
+        <InfraModelsPanel
+          ref="infraRef"
+          :suppress-error="panelFailure"
+          @error-change="infraFailed = $event"
+          @summary-change="onInfraSummary"
+        />
+      </section>
 
-              <div class="ac-slot-card__acts">
-                <button
-                  v-if="defaultModel && connReady"
-                  type="button"
-                  class="mk-link"
-                  :disabled="selfChecking || testingDefaultLlm"
-                  title="用当前默认模型实际回答一句；会消耗少量 tokens"
-                  @click="testDefaultLlm"
-                >{{ testingDefaultLlm ? '测试中…' : '测试' }}</button>
-                <!-- 2026-12-13 走查：另外三张能力卡都有「配置」，只有对话卡把连接设置藏在
-                     页头「连接与策略」里——想改对话地址/密钥的人会先在这张卡上找。
-                     这里补同一入口（同一个弹窗），不再让人跨半页去找。 -->
-                <button
-                  type="button"
-                  class="mk-link"
-                  title="修改对话主通道的服务地址、API Key 与重试策略"
-                  @click="openConnDialog"
-                >配置</button>
-                <!-- 2026-12-09 降噪：卡内的「添加模型」删了——下面的对话模型库卡头就有一枚
-                     「添加对话模型」，同一动作同页两个入口。卡只负责「当前用哪个」，加模型归库。 -->
-                <!-- 2026-12-12 走查：只剩一枚「测试」时，运营想换/删模型在卡上找不到入口
-                     （另外三张能力卡都有「配置」）。这里补一条锚点，指向下方模型库，
-                     不复制「添加模型」动作本身。 -->
-                <button
-                  type="button"
-                  class="mk-link"
-                  title="前往下方对话模型库：增删模型、设默认、查看调用记录"
-                  @click="focusLlmLibrary"
-                >查看模型库</button>
-              </div>
-            </div>
-          </section>
-        </template>
-      </InfraModelsPanel>
+      <!-- 04 开启联网查资料：让 AI 实时搜索与读取外部网页 -->
+      <section class="ac-stage" aria-label="第四步：开启联网查资料">
+        <div class="ac-stage__head">
+          <span class="ac-stage__num mono">04</span>
+          <h3 class="ac-stage__title">开启联网查资料</h3>
+          <span class="ac-stage__tag">可选</span>
+          <span class="ac-stage__desc">开启后，AI 可在澄清目标和备课时实时上网搜索、读取最新网页资料</span>
+        </div>
 
-      <!-- 第三层：对话模型库 -->
-      <ModelProvidersPanel
-        id="ac-llm-library"
-        ref="providersRef"
-        :upstream="models"
-        :upstream-types="fetchedModelTypes"
-        :default-model="defaultModel"
-        :pull-loading="fetching"
-        :pull-error="fetchError"
-        :pull-stale="pullStale"
-        :suppress-error="panelFailure"
-        @open-skills="openSkillsForModel"
-        @error-change="providersFailed = $event"
-        @registered="onProvidersRegistered"
-        @default-candidates="onDefaultCandidates"
-        @models-change="onLlmModelsChange"
-        @test-change="onLlmTestChange"
-        @fetch-upstream="onFetchClick"
-        @set-default="onSetDefault"
-        @remove-model="onModelRemoved"
-        @changed="persistCatalogSilently"
-      >
-        <template #head-status />
-        <template #models-meta>
-          <p v-if="fetchError && !models.length" class="ac-models-meta ac-models__line">
-            <span :title="`错误原文：${fetchError}`">获取失败，请检查服务地址与密钥</span>
-          </p>
-        </template>
-      </ModelProvidersPanel>
-
-      <!-- 外部检索：插件页签下线后，联网搜索并入本页（2026-12-06）。
-           放在模型之后：先回答「模型怎么接」，再回答「外部网页怎么取」。 -->
-      <ExternalSearchPanel ref="searchRef" />
+        <ExternalSearchPanel ref="searchRef" />
+      </section>
 
     </div>
   </div>
@@ -371,7 +379,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 /* Eye 与 EyeOff 成对使用（密钥显隐两态）：此前只导入了 EyeOff，
    点「显示密钥」后切到 <Eye> 是空白图标（f66cd78d 漏了孪生图标，2026-09-29 补） */
 import { Eye, EyeOff } from 'lucide-vue-next'
-import { dump as dumpYaml } from 'js-yaml'
+import { dump as dumpYaml, load as loadYaml } from 'js-yaml'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { dataSource, isLive } from './store'
 import ModelProvidersPanel from './ModelProvidersPanel.vue'
@@ -392,7 +400,6 @@ import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import MkSelect from '@/components/mk/MkSelect.vue'
 import { copyText } from './clipboard'
 import { toast } from '@/utils/toast'
 
@@ -436,13 +443,6 @@ const infraRef = ref<{
 const searchRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 
 const llmModels = ref<Array<{ id: string; label?: string }>>([])
-/** 下拉选项：与原 `<option>` 的文案一致——有别名时「id · 别名」，否则只显示 id。 */
-const llmModelOptions = computed(() =>
-  llmModels.value.map((m) => ({
-    value: m.id,
-    label: m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id
-  }))
-)
 const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
 const infraSummaries = ref<InfraSlotSummary[]>([])
 const selfChecking = ref(false)
@@ -459,13 +459,6 @@ function onLlmTestChange(res: { modelId: string; ok: boolean; latency: string; r
 }
 function onInfraSummary(list: InfraSlotSummary[]): void {
   infraSummaries.value = list
-}
-/** 对话卡「查看模型库」的落点：库就在下一屏头，滚动过去即可（按钮只说结果，不伪装成弹窗）。 */
-function focusLlmLibrary(): void {
-  document.getElementById('ac-llm-library')?.scrollIntoView({ block: 'start' })
-}
-function onDefaultSelectChange(next: string): void {
-  if (next && next !== defaultModel.value) void onSetDefault(next)
 }
 const defaultLlmTest = computed(() => (defaultModel.value ? llmTestResults.value[defaultModel.value] ?? null : null))
 async function testDefaultLlm(): Promise<void> {
@@ -623,7 +616,7 @@ const pullStale = computed(
 )
 
 /** 宿主（系统设置）的页头「刷新注册表」/「YAML 配置」经此转发，不必去摸供应商面板的子 ref */
-defineExpose({ refresh: () => retryAll(), openConfigText })
+defineExpose({ refresh: () => retryAll(), openConfigText, runFullSelfCheck })
 
 /** 注册表读数（只读总览回传）：上游清单与「已添加」的对照只用 models 这一段。
     与生成参数页签的别名映射是同一份接口，不重复请求。
@@ -905,12 +898,13 @@ const connectionStateLabel = computed(() => {
   if (connectionState.value === 'missing') {
     return form.apiUrl.trim() ? '缺密钥' : '待配置'
   }
-  return '已就绪'
+  return '已连接'
 })
 const reliabilitySummary = computed(() => {
   if (!reliability.value) return ''
-  const rpm = reliability.value.platformRpmLimit > 0 ? `RPM ${reliability.value.platformRpmLimit}` : '不限 RPM'
-  return `最大重试 ${reliability.value.maxUpstreamAttempts} 次 · 间隔 ${reliability.value.retryBaseDelayMs}ms · ${rpm}`
+  const parts = [`失败重试 ${reliability.value.maxUpstreamAttempts} 次`]
+  if (reliability.value.platformRpmLimit > 0) parts.push(`限速 ${reliability.value.platformRpmLimit} 次/分`)
+  return parts.join(' · ')
 })
 
 const independentHostPills = computed(() => {
@@ -1032,10 +1026,9 @@ function closeConnDialog(): void {
   })()
 }
 
-/* ---------- YAML 配置（回显即编辑，2026-11-30） ----------
-   打开时把当前生效配置（平台连接 / 默认模型 / 对话模型完整参数 / 向量 / 重排）
-   序列化成 YAML 回填；保存时按文本框为准同步模型，再写连接与基础设施配置。
-   密钥不在 YAML 里出现——它只走「连接配置」弹窗，避免复制配置时把 Key 带出去。 */
+/* ---------- YAML 快速配置（可编辑 + 实时校验 + 一键应用，2026-12-13） ----------
+   打开时把当前生效配置（主通道地址/重试策略、默认模型、对话模型、向量/重排/决策模型）
+   序列化成精简干净的 YAML；回显与复制均不含密钥，粘贴时支持可选写入 apiKey 留空沿用原密钥。 */
 const CONFIG_TEXT_EMPTY = ''
 
 interface YamlModel extends Record<string, unknown> {
@@ -1046,7 +1039,7 @@ interface YamlInfra {
   endpoint?: string
   model: string
   models: string[]
-  labels: Record<string, string>
+  labels?: Record<string, string>
   timeoutMs?: number
   batchSize?: number | null
   dimensions?: number | null
@@ -1058,6 +1051,7 @@ interface ProviderModelView extends Record<string, unknown> {
   supportsThinking?: boolean
   vision?: boolean
   reasoningEfforts?: string[]
+  description?: string | null
 }
 interface ProviderView extends Record<string, unknown> {
   id: string
@@ -1075,12 +1069,40 @@ interface InfraEntryView extends Record<string, unknown> {
   dimensions?: number | null
   authStyle?: string
 }
+interface YamlSnapshot {
+  text: string
+  apiUrl: string
+  maxUpstreamAttempts: number | null
+  retryBaseDelayMs: number | null
+  platformRpmLimit: number | null
+  defaultModel: string
+  defaultEvaluationModel: string
+  platformModels: ProviderModelView[]
+  infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }
+}
+interface ParsedYamlDoc {
+  connection?: {
+    baseUrl?: string
+    apiKey?: string
+    maxUpstreamAttempts?: number
+    retryBaseDelayMs?: number
+    platformRpmLimit?: number
+  }
+  defaultModel?: string
+  defaultEvaluationModel?: string
+  models?: YamlModel[]
+  embedding?: Record<string, unknown>
+  rerank?: Record<string, unknown>
+  decision?: Record<string, unknown>
+}
 
 const configTextOpen = ref(false)
 const configTextDraft = ref('')
+const configTextOriginal = ref('')
+const configTextSnapshot = ref<YamlSnapshot | null>(null)
 const configTextError = ref('')
 const configTextLoading = ref(false)
-const configTextPath = ref('')
+const configTextSaving = ref(false)
 
 function responseBody(res: { data?: unknown }): Record<string, unknown> {
   const outer = (res.data ?? {}) as Record<string, unknown>
@@ -1102,15 +1124,16 @@ function yamlModelFromView(m: ProviderModelView): YamlModel {
     tier: m.tier ?? 'chat',
     supportsThinking: Boolean(m.supportsThinking),
     vision: Boolean(m.vision),
-    reasoningEfforts: Array.isArray(m.reasoningEfforts) ? [...m.reasoningEfforts] : [],
   }
-  if (m.label) out.label = m.label
+  if (Array.isArray(m.reasoningEfforts) && m.reasoningEfforts.length) {
+    out.reasoningEfforts = [...m.reasoningEfforts]
+  }
+  if (m.label && m.label !== m.id) out.label = m.label
   for (const key of ['defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat', 'maxOutputTokens', 'defaultMaxTokens', 'reasoningReserveTokens', 'maxParallelRequests'] as const) {
     const value = m[key]
     if (value !== null && value !== undefined) out[key] = value
   }
   if (m.pricing && typeof m.pricing === 'object') out.pricing = { ...(m.pricing as Record<string, unknown>) }
-  if (m.description) out.description = m.description
   return out
 }
 function yamlInfraFromView(e: InfraEntryView | undefined): YamlInfra {
@@ -1119,8 +1142,8 @@ function yamlInfraFromView(e: InfraEntryView | undefined): YamlInfra {
     mode,
     model: e?.model ?? '',
     models: Array.isArray(e?.models) ? [...e.models] : [],
-    labels: { ...(e?.labels ?? {}) },
   }
+  if (e?.labels && Object.keys(e.labels).length) out.labels = { ...e.labels }
   if (mode === 'own') out.endpoint = e?.endpoint ?? ''
   if (e?.timeoutMs != null) out.timeoutMs = e.timeoutMs
   if (e?.batchSize != null) out.batchSize = e.batchSize
@@ -1141,16 +1164,186 @@ function yamlDecisionFromView(e: InfraEntryView | undefined): Record<string, unk
 
 function serializeConfigText(platform: ProviderView | undefined, infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }): string {
   const current = cfg.value
-  const body = dumpYaml({
+  const rel = reliability.value
+  const connDoc: Record<string, unknown> = {
+    baseUrl: current?.apiUrl ?? form.apiUrl ?? '',
+  }
+  if (rel) {
+    connDoc.maxUpstreamAttempts = rel.maxUpstreamAttempts
+    connDoc.retryBaseDelayMs = rel.retryBaseDelayMs
+    connDoc.platformRpmLimit = rel.platformRpmLimit
+  }
+  const doc: Record<string, unknown> = {
+    connection: connDoc,
     defaultModel: current?.defaultModel ?? '',
-    defaultEvaluationModel: current?.defaultEvaluationModel ?? '',
+    ...(current?.defaultEvaluationModel && current.defaultEvaluationModel !== current.defaultModel
+      ? { defaultEvaluationModel: current.defaultEvaluationModel }
+      : {}),
     models: (platform?.models ?? []).map(yamlModelFromView),
     embedding: yamlInfraFromView(infra.embedding),
     rerank: yamlInfraFromView(infra.rerank),
     decision: yamlDecisionFromView(infra.decision),
-  }, { lineWidth: 72, noRefs: true })
-  // 服务地址与密钥不写进正文：框里出现的每个字段都必须是保存后立即生效的字段。
-  return `# 服务地址与密钥请在「连接与策略」修改。本配置只同步对话、向量、重排与决策模型参数。\n${body}`
+  }
+  const body = dumpYaml(doc, { lineWidth: 88, noRefs: true })
+  return `# 纯文本快速配置：修改后点击「应用配置」即时生效。\n# 回显默认不含密钥；如需更新密钥，可在对应段内补充 apiKey 字段（留空沿用原密钥）。\n${body}`
+}
+
+function validateYamlText(text: string): { ok: true; doc: ParsedYamlDoc } | { ok: false; error: string } {
+  const trimmed = text.trim()
+  if (!trimmed) return { ok: false, error: '配置内容不能为空' }
+  let parsed: unknown
+  try {
+    parsed = loadYaml(trimmed)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return { ok: false, error: `YAML 语法错误：${msg.split('\n')[0]}` }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: '根节点必须是 YAML 对象（键值对）' }
+  }
+  const doc = parsed as ParsedYamlDoc
+  if (doc.connection !== undefined && (!doc.connection || typeof doc.connection !== 'object' || Array.isArray(doc.connection))) {
+    return { ok: false, error: 'connection 必须是对象' }
+  }
+  if (doc.models !== undefined) {
+    if (!Array.isArray(doc.models) || !doc.models.length) {
+      return { ok: false, error: 'models 必须是非空数组' }
+    }
+    const seen = new Set<string>()
+    for (let i = 0; i < doc.models.length; i++) {
+      const m = doc.models[i]
+      if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.id !== 'string' || !m.id.trim()) {
+        return { ok: false, error: `models[${i}] 必须包含非空字符串 id` }
+      }
+      const id = m.id.trim()
+      if (seen.has(id)) return { ok: false, error: `models 中存在重复模型 ID：${id}` }
+      seen.add(id)
+      const pricing = m.pricing
+      if (pricing !== undefined && pricing !== null) {
+        if (typeof pricing !== 'object' || Array.isArray(pricing)) {
+          return { ok: false, error: `模型 ${id} 的 pricing 必须是对象` }
+        }
+        for (const k of ['inputPer1M', 'cachedInputPer1M', 'outputPer1M'] as const) {
+          const v = (pricing as Record<string, unknown>)[k]
+          if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0)) {
+            return { ok: false, error: `模型 ${id} 的 pricing.${k} 必须是正数` }
+          }
+        }
+      }
+    }
+    if (typeof doc.defaultModel === 'string' && doc.defaultModel.trim() && !seen.has(doc.defaultModel.trim())) {
+      return { ok: false, error: `defaultModel「${doc.defaultModel}」不在 models 清单内` }
+    }
+  }
+  for (const k of ['embedding', 'rerank', 'decision'] as const) {
+    const sec = doc[k]
+    if (sec !== undefined && (!sec || typeof sec !== 'object' || Array.isArray(sec))) {
+      return { ok: false, error: `${k} 必须是对象` }
+    }
+  }
+  return { ok: true, doc }
+}
+
+const configTextDirty = computed(() => configTextDraft.value !== configTextOriginal.value)
+const yamlValidation = computed(() => (configTextLoading.value ? null : validateYamlText(configTextDraft.value)))
+const yamlStatusClass = computed(() => {
+  if (configTextLoading.value) return 'ac-yaml-status--muted'
+  if (yamlValidation.value && !yamlValidation.value.ok) return 'ac-yaml-status--bad'
+  return configTextDirty.value ? 'ac-yaml-status--dirty' : 'ac-yaml-status--ok'
+})
+const yamlStatusText = computed(() => {
+  if (configTextLoading.value) return '读取中…'
+  if (yamlValidation.value && !yamlValidation.value.ok) return yamlValidation.value.error
+  return configTextDirty.value ? '已修改 · 语法校验通过' : '语法校验通过 · 未修改'
+})
+const canApplyConfigText = computed(
+  () => !configTextLoading.value && !configTextSaving.value && configTextDirty.value && Boolean(yamlValidation.value?.ok),
+)
+
+function onYamlTab(e: KeyboardEvent): void {
+  const el = e.target as HTMLTextAreaElement | null
+  if (!el) return
+  const start = el.selectionStart
+  const end = el.selectionEnd
+  configTextDraft.value = `${configTextDraft.value.slice(0, start)}  ${configTextDraft.value.slice(end)}`
+  void nextTick(() => {
+    el.selectionStart = el.selectionEnd = start + 2
+  })
+}
+
+function resetConfigText(): void {
+  configTextDraft.value = configTextOriginal.value
+  configTextError.value = ''
+}
+
+function normalizeModelPayload(m: YamlModel, existing?: ProviderModelView): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: String(m.id).trim(),
+    label: typeof m.label === 'string' && m.label.trim() ? m.label.trim() : String(m.id).trim(),
+    tier: m.tier === 'reasoning' ? 'reasoning' : 'chat',
+    supportsThinking: Boolean(m.supportsThinking),
+    vision: Boolean(m.vision),
+    reasoningEfforts: Array.isArray(m.reasoningEfforts) ? m.reasoningEfforts.map(String) : [],
+  }
+  for (const key of ['defaultThinkingMode', 'defaultReasoningEffort', 'defaultResponseFormat', 'maxOutputTokens', 'defaultMaxTokens', 'reasoningReserveTokens', 'maxParallelRequests'] as const) {
+    if (m[key] !== undefined) payload[key] = m[key]
+  }
+  if (m.pricing && typeof m.pricing === 'object') payload.pricing = m.pricing
+  if (typeof m.description === 'string') payload.description = m.description
+  else if (existing?.description) payload.description = existing.description
+  return payload
+}
+
+function normalizeInfraPatch(kind: 'embedding' | 'rerank' | 'decision', raw: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {}
+  if (kind === 'decision') {
+    if (typeof raw.provider === 'string') patch.provider = raw.provider
+    patch.connectionMode = 'own'
+    if (typeof raw.endpoint === 'string') patch.endpoint = raw.endpoint.trim()
+    if (typeof raw.model === 'string') {
+      const model = raw.model.trim()
+      patch.model = model
+      patch.models = model ? [model] : []
+    }
+    if (typeof raw.authStyle === 'string') patch.authStyle = raw.authStyle
+    if (typeof raw.timeoutMs === 'number') patch.timeoutMs = raw.timeoutMs
+  } else {
+    const mode = raw.mode === 'own' ? 'own' : 'inherit'
+    patch.connectionMode = mode
+    if (mode === 'own' && typeof raw.endpoint === 'string') patch.endpoint = raw.endpoint.trim()
+    if (typeof raw.model === 'string') patch.model = raw.model.trim()
+    if (Array.isArray(raw.models)) patch.models = raw.models.map((x) => String(x).trim()).filter(Boolean)
+    if (raw.labels && typeof raw.labels === 'object' && !Array.isArray(raw.labels)) patch.labels = raw.labels
+    if (typeof raw.timeoutMs === 'number') patch.timeoutMs = raw.timeoutMs
+    if (raw.batchSize !== undefined) patch.batchSize = raw.batchSize
+    if (raw.dimensions !== undefined) patch.dimensions = raw.dimensions
+  }
+  if (typeof raw.apiKey === 'string' && raw.apiKey.trim()) patch.apiKey = raw.apiKey.trim()
+  return patch
+}
+
+async function loadConfigTextSnapshot(): Promise<void> {
+  const [providersRes, infraRes] = await Promise.all([
+    adminModelProvidersApi.get(),
+    adminInfraModelsApi.get(),
+  ])
+  const platform = parseProviderRows(providersRes).find((p) => p.id === 'platform')
+  if (!platform) throw new Error('模型注册表缺少平台通道')
+  const infra = parseInfraView(infraRes)
+  const text = serializeConfigText(platform, infra)
+  configTextDraft.value = text
+  configTextOriginal.value = text
+  configTextSnapshot.value = {
+    text,
+    apiUrl: cfg.value?.apiUrl ?? form.apiUrl ?? '',
+    maxUpstreamAttempts: reliability.value?.maxUpstreamAttempts ?? null,
+    retryBaseDelayMs: reliability.value?.retryBaseDelayMs ?? null,
+    platformRpmLimit: reliability.value?.platformRpmLimit ?? null,
+    defaultModel: cfg.value?.defaultModel ?? '',
+    defaultEvaluationModel: cfg.value?.defaultEvaluationModel ?? '',
+    platformModels: [...(platform.models ?? [])],
+    infra,
+  }
 }
 
 async function openConfigText(): Promise<void> {
@@ -1162,25 +1355,143 @@ async function openConfigText(): Promise<void> {
   configTextOpen.value = true
   configTextError.value = ''
   configTextDraft.value = CONFIG_TEXT_EMPTY
+  configTextOriginal.value = CONFIG_TEXT_EMPTY
   configTextLoading.value = true
   try {
-    const [providersRes, infraRes] = await Promise.all([
-      adminModelProvidersApi.get(),
-      adminInfraModelsApi.get(),
-    ])
-    const body = responseBody(providersRes)
-    const registry = body.registry as { path?: string } | undefined
-    configTextPath.value = String(registry?.path ?? '')
-    const platform = parseProviderRows(providersRes).find((p) => p.id === 'platform')
-    if (!platform) throw new Error('模型注册表缺少平台通道')
-    configTextDraft.value = serializeConfigText(platform, parseInfraView(infraRes))
+    await loadConfigTextSnapshot()
   } catch (e) {
     configTextError.value = `读取当前配置失败：${errMsg(e)}`
   } finally {
     configTextLoading.value = false
   }
 }
+
+async function applyConfigText(): Promise<void> {
+  if (!canApplyConfigText.value || !configTextSnapshot.value) return
+  const check = validateYamlText(configTextDraft.value)
+  if (!check.ok) {
+    configTextError.value = check.error
+    return
+  }
+  const doc = check.doc
+  const snap = configTextSnapshot.value
+  configTextSaving.value = true
+  configTextError.value = ''
+  const applied: string[] = []
+  try {
+    // 1. 平台对话模型增删改（先写模型库，再设默认模型，避免默认模型指向尚未登记的新 ID）
+    if (Array.isArray(doc.models)) {
+      const prevById = new Map(snap.platformModels.map((m) => [m.id, m]))
+      const nextById = new Map(doc.models.map((m) => [String(m.id).trim(), m]))
+      const toAdd: Array<Record<string, unknown>> = []
+      const toUpdate: Array<{ id: string; payload: Record<string, unknown> }> = []
+      const toRemove: string[] = []
+      for (const [id, nextModel] of nextById.entries()) {
+        const prev = prevById.get(id)
+        if (!prev) {
+          toAdd.push(normalizeModelPayload(nextModel))
+        } else {
+          const prevCanon = JSON.stringify(yamlModelFromView(prev))
+          const nextCanon = JSON.stringify(nextModel)
+          if (prevCanon !== nextCanon) {
+            toUpdate.push({ id, payload: normalizeModelPayload(nextModel, prev) })
+          }
+        }
+      }
+      for (const id of prevById.keys()) {
+        if (!nextById.has(id)) toRemove.push(id)
+      }
+      if (toAdd.length) await adminModelProvidersApi.addModels('platform', toAdd)
+      for (const item of toUpdate) {
+        const rest = { ...item.payload }
+        delete rest.id
+        await adminModelProvidersApi.updateModel('platform', item.id, rest)
+      }
+      for (const id of toRemove) {
+        await adminModelProvidersApi.removeModel('platform', id)
+      }
+      const totalModelChanges = toAdd.length + toUpdate.length + toRemove.length
+      if (totalModelChanges > 0) applied.push(`对话模型 ${totalModelChanges} 项`)
+    }
+
+    // 2. 主通道连接（地址 / 可选密钥）与默认模型
+    const conn = doc.connection ?? {}
+    const nextUrl = typeof conn.baseUrl === 'string' ? conn.baseUrl.trim() : snap.apiUrl
+    const nextKey = typeof conn.apiKey === 'string' ? conn.apiKey.trim() : ''
+    const nextDefault = typeof doc.defaultModel === 'string' && doc.defaultModel.trim() ? doc.defaultModel.trim() : snap.defaultModel
+    const nextEval = typeof doc.defaultEvaluationModel === 'string' && doc.defaultEvaluationModel.trim()
+      ? doc.defaultEvaluationModel.trim()
+      : nextDefault
+    const connChanged = nextUrl !== snap.apiUrl || Boolean(nextKey)
+    const defaultChanged = nextDefault !== snap.defaultModel || nextEval !== snap.defaultEvaluationModel
+    if (connChanged) {
+      await liveSaveApiConfig({
+        apiUrl: nextUrl,
+        apiKey: nextKey,
+        defaultModel: nextDefault,
+        defaultEvaluationModel: nextEval,
+      } as Parameters<typeof liveSaveApiConfig>[0])
+      applied.push('主通道连接')
+    } else if (defaultChanged) {
+      await liveSetDefaultModel({ defaultModel: nextDefault })
+      applied.push('默认模型')
+    }
+
+    // 3. 调用策略（重试 / 间隔 / RPM）
+    const rel = reliability.value
+    const nextAttempts = typeof conn.maxUpstreamAttempts === 'number' ? conn.maxUpstreamAttempts : snap.maxUpstreamAttempts
+    const nextDelay = typeof conn.retryBaseDelayMs === 'number' ? conn.retryBaseDelayMs : snap.retryBaseDelayMs
+    const nextRpm = typeof conn.platformRpmLimit === 'number' ? conn.platformRpmLimit : snap.platformRpmLimit
+    if (
+      rel
+      && nextAttempts !== null
+      && nextDelay !== null
+      && nextRpm !== null
+      && (nextAttempts !== snap.maxUpstreamAttempts || nextDelay !== snap.retryBaseDelayMs || nextRpm !== snap.platformRpmLimit)
+    ) {
+      const nextRel = {
+        ...rel,
+        maxUpstreamAttempts: nextAttempts,
+        retryBaseDelayMs: nextDelay,
+        platformRpmLimit: nextRpm,
+      }
+      await adminPlatformSettingsApi.updateReliabilitySettings(nextRel)
+      applied.push('调用策略')
+    }
+
+    // 4. 基础设施模型（embedding / rerank / decision）
+    const infraPatch: Record<string, unknown> = {}
+    for (const kind of ['embedding', 'rerank', 'decision'] as const) {
+      const nextSec = doc[kind]
+      if (!nextSec) continue
+      const prevSec = kind === 'decision' ? yamlDecisionFromView(snap.infra.decision) : yamlInfraFromView(snap.infra[kind])
+      if (JSON.stringify(nextSec) !== JSON.stringify(prevSec)) {
+        infraPatch[kind] = normalizeInfraPatch(kind, nextSec)
+      }
+    }
+    if (Object.keys(infraPatch).length) {
+      await adminInfraModelsApi.update(infraPatch)
+      applied.push('向量/重排/决策配置')
+    }
+
+    await Promise.all([
+      loadLiveData(),
+      loadReliability(),
+      providersRef.value?.refresh?.(true),
+      infraRef.value?.load?.(),
+    ])
+    await loadConfigTextSnapshot()
+    toast.success(applied.length ? `YAML 配置已应用（${applied.join('、')}）` : '配置已是最新，无需更新')
+  } catch (e) {
+    configTextError.value = `应用失败：${errMsg(e)}`
+    toast.error(`YAML 应用失败：${errMsg(e)}`)
+  } finally {
+    configTextSaving.value = false
+  }
+}
+
 function closeConfigText(): void {
+  if (configTextSaving.value) return
   configTextOpen.value = false
   configTextError.value = ''
 }
@@ -1191,22 +1502,11 @@ const configTextDrawerRef = ref<{ panelEl?: HTMLElement | null } | null>(null)
 const configTextPanelEl = computed<HTMLElement | null>(() => configTextDrawerRef.value?.panelEl ?? null)
 useOverlay(configTextOpen, configTextPanelEl)
 
-async function copyConfigPath(): Promise<void> {
-  if (!configTextPath.value) return
-  const ok = await copyText(configTextPath.value)
-  if (ok) toast.success('注册表路径已复制')
-  else toast.error('复制失败，请手动选中路径')
-}
-
-
 async function copyConfigText(): Promise<void> {
   if (!configTextDraft.value.trim()) return
-  try {
-    await navigator.clipboard.writeText(configTextDraft.value)
-    toast.success('YAML 已复制')
-  } catch {
-    toast.error('复制失败，请手动选中文本复制')
-  }
+  const ok = await copyText(configTextDraft.value)
+  if (ok) toast.success('YAML 已复制')
+  else toast.error('复制失败，请手动选中文本复制')
 }
 
 /** 测试连接：只探活，不落盘、不改「上次获取模型」读数 */
@@ -1431,6 +1731,73 @@ async function resetConfig() {
 /* 置顶告警（接入域读取失败）横跨全部列，不占卡位把卡片挤换行 */
 .ac-conn-body > .mk-alert { grid-column: 1 / -1; }
 
+/* 01 → 02 → 03 流程分节：每一步有清晰步骤号、标题与一句职责说明 */
+.ac-stage {
+  display: grid;
+  gap: var(--wf-space-3);
+  align-content: start;
+  min-width: 0;
+}
+.ac-stage + .ac-stage { margin-top: 6px; }
+.ac-stage__head {
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+.ac-stage__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--mk-radius-sm);
+  background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
+  color: var(--mk-blue-text);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+}
+.ac-stage__title {
+  margin: 0;
+  font-size: var(--mk-fs-body);
+  font-weight: 700;
+  color: var(--mk-ink);
+}
+.ac-stage__tag {
+  padding: 1px 7px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xs);
+  background: var(--mk-surface-2);
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+}
+.ac-stage__tag--req {
+  border-color: color-mix(in srgb, var(--mk-blue) 28%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-blue) 8%, transparent);
+  color: var(--mk-blue-text);
+}
+.ac-stage__desc {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+/* 对话模型卡头里的当前默认提示胶囊 */
+.ac-llm-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface-2);
+  font-size: var(--mk-fs-micro);
+}
+.ac-llm-default__k { color: var(--mk-faint); }
+.ac-llm-default__v { color: var(--mk-ink); font-weight: 600; }
+.ac-llm-probe { margin-left: 2px; }
+
 /* 顶部：紧凑通道与自检栏 */
 .ac-topbar {
   display: flex;
@@ -1495,7 +1862,7 @@ async function resetConfig() {
 .ac-topbar__pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--wf-space-1);
+  gap: 6px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-sm);
@@ -1564,25 +1931,22 @@ async function resetConfig() {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  gap: 4px var(--wf-space-2);
-  margin: 0 -14px;
-  padding: 7px 14px;
+  gap: 6px var(--wf-space-2);
+  margin: 0 -16px;
+  padding: 8px 16px;
   border-top: 1px solid var(--mk-line);
   border-bottom: 1px solid var(--mk-line);
 }
 .ac-slot-card__current-label { grid-column: 1; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-/* 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），这里只留 flex 尺寸。
-   原先的 28px 高 + 手写描边/焦点环与 .mk-select__trigger 打架（同排输入框 34px、下拉 28px），
-   描边、圆角、focus-ring、等宽字号现在全由 mk-select.css 的令牌给。 */
 .ac-slot-card__select {
   display: flex;
   grid-column: 1 / -1;
   min-width: 0;
   max-width: 100%;
 }
-.ac-slot-card__empty { grid-column: 1 / -1; color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.ac-slot-card__empty { grid-column: 1 / -1; min-height: 34px; display: flex; align-items: center; color: var(--mk-muted); font-size: var(--mk-fs-body); }
 .ac-slot-card__pool { grid-column: 2; grid-row: 1; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); margin-top: auto; }
+.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); margin-top: auto; padding-top: 4px; }
 
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
    三个数字策略仍一行三列（短值，并排可读）。 */
@@ -1623,20 +1987,80 @@ async function resetConfig() {
   font-weight: 600;
   color: var(--mk-muted);
 }
-.ac-yaml-path {
-  display: block;
-  max-width: 100%;
+.ac-text-dlg :deep(.admin-drawer__body) {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--mk-fs-micro);
 }
-.ac-yaml-hint {
-  margin: 0;
+.ac-yaml-sub {
+  display: block;
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
-  line-height: 1.5;
 }
+.ac-yaml-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ac-yaml-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-2);
+  flex-wrap: wrap;
+}
+.ac-yaml-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  min-width: 0;
+}
+.ac-yaml-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mk-faint);
+}
+.ac-yaml-status--ok { color: var(--mk-muted); }
+.ac-yaml-status--ok .ac-yaml-status__dot { background: var(--mk-green); }
+.ac-yaml-status--dirty { color: var(--mk-blue-text); }
+.ac-yaml-status--dirty .ac-yaml-status__dot { background: var(--mk-blue); }
+.ac-yaml-status--bad { color: var(--mk-red); }
+.ac-yaml-status--bad .ac-yaml-status__dot { background: var(--mk-red); }
+.ac-yaml-status--muted { color: var(--mk-muted); }
+.ac-yaml-bar__hint {
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+  white-space: nowrap;
+}
+.ac-text-area {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 440px;
+  padding: 12px 14px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+  color: var(--mk-ink);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  resize: none;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ac-text-area:focus {
+  border-color: var(--mk-blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.ac-yaml-reset { margin-right: auto; }
 .ac-yaml-preview {
   margin: 0;
   padding: 12px;
@@ -1646,13 +2070,7 @@ async function resetConfig() {
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
   line-height: 1.55;
-  /* 2026-12-09 多分辨率走查：pre-wrap + anywhere 会在窄屏把 `deepseek-v4.1-flash`
-     这类值从中间折断（实测 390 下断成两行），YAML 的缩进结构与可复制性一起丢失。
-     改成 pre + 横向滚动：行不折，窄屏滚动看右侧。 */
   white-space: pre;
-  /* 高度交给抽屉正文（2026-12-09 抽屉审计）：原先 max-height: calc(100vh - 250px)
-     是硬编码的视口扣减——250px 与页头实际高度没有耦合，大屏浪费、小屏又变成正文里
-     第二层滚动。这里只保留横向滚动，纵向由 .admin-drawer__body 单层承担。 */
   overflow-x: auto;
 }
 .ac-yaml-preview--loading { color: var(--mk-muted); }

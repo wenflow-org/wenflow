@@ -174,8 +174,8 @@ describe('ModelProvidersPanel', () => {
     // 也不再有一行「地址与密钥沿用…」的补丁式说明（连接只在页顶服务连接卡）
     expect(w.find('.mpp-provmeta').exists()).toBe(false)
     expect(w.text()).not.toContain('沿用「服务连接」')
-    // 卡头是能力卡身份：对话模型库 + LLM + 挂载数量，连接状态已上提至宿主服务通道区
-    expect(w.find('.mk-card__head').text()).toContain('对话模型库')
+    // 卡头是能力卡身份：对话模型 + LLM + 挂载数量，连接状态已上提至宿主服务通道区
+    expect(w.find('.mk-card__head').text()).toContain('对话模型')
     expect(w.find('.mk-card__head').find('.mpp-type').text()).toBe('LLM')
     expect(w.find('.mk-card__head').text()).not.toContain('一条通道 =')
     expect(w.find('.mk-card__head').find('.mk-badge').text()).toBe('2 个')
@@ -202,8 +202,8 @@ describe('ModelProvidersPanel', () => {
        与「添加对话模型」并列——上游没这个模型时不再需要「先开列表再找出口」两步。
        两个入口职责不同：主按钮 = 拉清单勾选，次按钮 = 直接填 ID。 */
     expect(w.findAll('.mpp-add')).toHaveLength(1)
-    expect(w.find('.mpp-add').text()).toBe('＋ 添加对话模型')
-    expect(w.find('.mpp-manual').text()).toBe('手动录入')
+    expect(w.find('.mpp-add').text()).toBe('＋ 从接口拉取模型')
+    expect(w.find('.mpp-manual').text()).toBe('手动添加')
   })
 
   it('「＋ 添加模型」是唯一入口：开弹窗并请宿主向上游重拉', async () => {
@@ -417,7 +417,7 @@ describe('ModelProvidersPanel', () => {
        默认改由路由列表达后整列经常空着（表头悬在空白上、操作被推远），
        徽标并进模型 ID 行，列数从 5 收到 4。
        2026-12-13：路由使用补单位（Skill），行内仍保持「默认 21 / 指定 9」单行。 */
-    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用（Skill）', '操作'])
+    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型名称', '支持能力', '使用范围', '操作'])
     // 例外徽标仍在，只是换了位置（跟着模型 ID）
     expect(w.find('.mpp-model-row__idline .mpp-model-row__status').exists()).toBe(true)
     const rows = modelRows(w)

@@ -27,7 +27,10 @@
           <section class="med-sec">
             <div class="med-two">
               <label class="mk-field">
-                <span class="mk-field__label">模型 ID</span>
+                <span class="mk-field__label med-label-row">
+                  <span>模型 ID</span>
+                  <em v-if="!isCreate" class="med-label-tag">只读</em>
+                </span>
                 <input
                   v-model="form.id"
                   class="mk-field__input mono"
@@ -526,8 +529,11 @@ defineExpose({ openWith, close })
 .med-more__sum:hover { color: var(--mk-ink); }
 .med-more__sum:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); border-radius: var(--mk-radius-sm); }
 .med-more__hint { color: var(--mk-faint); font-weight: 400; letter-spacing: 0; }
-.med-more__body { display: grid; gap: var(--wf-space-1); margin-top: 12px; }
-.med-more__sub2 { margin-top: 14px; }
+.med-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
+.med-label-tag { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; }
+.med-id--locked { opacity: 0.72; cursor: not-allowed; }
+.med-more__body { display: grid; gap: var(--wf-space-2); margin-top: 12px; }
+.med-more__sub2 { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
 
 /* 能力：两枚紧凑勾选标签（思考 / 视觉），名称与模型表的功能列一致 */
 .med-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-2); }

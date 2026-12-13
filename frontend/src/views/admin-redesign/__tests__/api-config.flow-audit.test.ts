@@ -388,14 +388,11 @@ describe('模型与接入 · 空态检查', () => {
     // 顶部通道栏诚实显示未配置地址与待配置（不误报缺密钥）
     expect(w.find('.ac-topbar__host').text()).toBe('未配置服务地址')
     expect(w.find('.ac-topbar__state').text()).toBe('待配置')
-    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连通')
+    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连接')
     expect(testConnBtn?.attributes('disabled')).toBeDefined()
 
-    // 对话槽位卡显示待配置 & 未选择模型
-    expect(w.find('.ac-slot-card').text()).toContain('待配置')
-    expect(w.find('.ac-slot-card').text()).toContain('未选择模型')
-
-    // 对话模型库渲染引导卡，不铺空表头
+    // 对话模型主卡显示待配置，并渲染引导卡、不铺空表头
+    expect(w.find('#ac-llm-library').text()).toContain('待配置')
     expect(w.find('.mpp-setup').exists()).toBe(true)
     expect(w.find('.mpp-models__head').exists()).toBe(false)
 
@@ -417,7 +414,7 @@ describe('模型与接入 · 空态检查', () => {
 
     expect(w.find('.ac-topbar__host').text()).toBe('newapi.wenflow.org')
     expect(w.find('.ac-topbar__state').text()).toBe('缺密钥')
-    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连通')
+    const testConnBtn = w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '测试连接')
     expect(testConnBtn?.attributes('disabled')).toBeDefined()
     w.unmount()
   })
@@ -440,7 +437,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
 
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口与密钥')!.trigger('click')
     await flushPromises()
     expect(w.find('.ac-conn-dlg').exists()).toBe(true)
 
@@ -465,7 +462,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     liveFetchModelsMock.mockResolvedValue({ models: ['a', 'b'], types: {} })
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口与密钥')!.trigger('click')
     await flushPromises()
 
     const testBtn = w.find('.ac-conn-dlg').findAll('button').find((b) => b.text() === '测试当前配置')!
@@ -481,17 +478,13 @@ describe('模型与接入 · UI 配置流程检查', () => {
     w.unmount()
   })
 
-  it('对话槽位卡内联下拉切换默认模型', async () => {
+  it('对话模型列表内「设为默认」直接切换默认模型', async () => {
     const w = mountPage({ embedded: true, active: true })
     await flushPromises()
 
-    // 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），交互改为「开触发器 → 点选项」
-    const select = w.find('.ac-slot-card__select .mk-select')
-    expect(select.exists()).toBe(true)
-    await select.find('button.mk-select__trigger').trigger('click')
-    const target = select.findAll('.mk-listbox-opt').find((o) => o.text().includes('agnes-3.0-flash'))!
-    expect(target).toBeTruthy()
-    await target.trigger('click')
+    const setDefaultBtn = w.find('#ac-llm-library').findAll('button').find((b) => b.text() === '设为默认')!
+    expect(setDefaultBtn).toBeTruthy()
+    await setDefaultBtn.trigger('click')
     await flushPromises()
 
     expect(liveSetDefaultModelMock).toHaveBeenCalledWith({ defaultModel: 'agnes-3.0-flash' })
@@ -517,7 +510,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
   })
 
   it('全链路自检：并发探测 4 类模型并回显通过汇总', async () => {
-    const w = mountPage({ embedded: true, active: true })
+    const w = mountPage({ embedded: false, active: true })
     await flushPromises()
 
     await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '全链路自检')!.trigger('click')
@@ -528,7 +521,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
     /* 2026-12-08 外部走查 P1-1：文案不再只报「N 项」，而是点名通过了哪几项——
        运维看完要能知道到底验了什么（此前向量/重排未配置被跳过时，只看到「4 项」无从判断）。 */
     expect(toastSuccessMock).toHaveBeenCalledWith('全链路自检通过：通过 4 项（对话模型、向量模型、重排模型、决策模型）')
-    expect(w.find('.ac-slot-card').text()).toContain('调用通过')
+    expect(w.find('#ac-llm-library').text()).toContain('调用通过')
     w.unmount()
   })
 
@@ -537,7 +530,7 @@ describe('模型与接入 · UI 配置流程检查', () => {
        这里让对话模型测试 throw——testModelById 内部 catch 成 {ok:false}（所以不抛到外层），
        走的正是「部分失败」分支，也就是实际最常见的那条路径。 */
     providerTestMock.mockRejectedValueOnce(new Error('网络中断'))
-    const w = mountPage({ embedded: true, active: true })
+    const w = mountPage({ embedded: false, active: true })
     await flushPromises()
 
     await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '全链路自检')!.trigger('click')
@@ -552,28 +545,29 @@ describe('模型与接入 · UI 配置流程检查', () => {
 })
 
 describe('模型与接入 · YAML 配置检查', () => {
-  it('YAML 预览包含对话/向量/重排/决策配置且严格不含密钥', async () => {
+  it('YAML 编辑器包含连接/对话/向量/重排/决策配置且严格不含密钥，支持复制与一键应用', async () => {
     const w = mountPage({ embedded: false, active: true })
     await flushPromises()
 
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === 'YAML 配置')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === 'YAML 快配')!.trigger('click')
     await flushPromises()
 
     const drawer = w.find('.ac-text-dlg')
     expect(drawer.exists()).toBe(true)
-    expect(drawer.find('.ac-yaml-path').text()).toBe('/app/backend/config/llm-providers.json')
-    const yamlText = drawer.find('.ac-yaml-preview').text()
+    const area = drawer.find<HTMLTextAreaElement>('.ac-text-area')
+    expect(area.exists()).toBe(true)
+    const yamlText = area.element.value
+    expect(yamlText).toContain('baseUrl: https://newapi.wenflow.org/v1')
     expect(yamlText).toContain('defaultModel: deepseek-v4.1-flash')
     expect(yamlText).toContain('deepseek-v4.1-flash')
     expect(yamlText).toContain('embedding:')
     expect(yamlText).toContain('rerank:')
     expect(yamlText).toContain('decision:')
     expect(yamlText).toContain('startlux-decision-27b-autothink')
-    expect(yamlText).not.toContain('apiKey')
     expect(yamlText).not.toContain('sk99')
 
-    await drawer.findAll('button').find((b) => b.text() === '复制路径')!.trigger('click')
-    expect(copyTextMock).toHaveBeenCalledWith('/app/backend/config/llm-providers.json')
+    await drawer.findAll('button').find((b) => b.text() === '复制 YAML')!.trigger('click')
+    expect(copyTextMock).toHaveBeenCalledWith(yamlText)
     w.unmount()
   })
 
@@ -581,7 +575,7 @@ describe('模型与接入 · YAML 配置检查', () => {
     const w = mountPage({ embedded: false, active: true })
     await flushPromises()
 
-    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click')
+    await w.find('.ac-topbar__acts').findAll('button').find((b) => b.text() === '配置接口与密钥')!.trigger('click')
     await flushPromises()
     await w.find('.ac-conn-dlg input').setValue('https://dirty.example/v1')
     await flushPromises()

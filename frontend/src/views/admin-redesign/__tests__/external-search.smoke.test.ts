@@ -103,7 +103,7 @@ describe('外部检索面板', () => {
   it('单列一张卡：卡面有搜索 / 抓取服务与启停，不再出现生图或 MCP', async () => {
     const wrapper = await mountPanel()
     expect(wrapper.findAll('.xsp.mk-card')).toHaveLength(1)
-    expect(wrapper.find('.xsp__head .mk-card__title').text()).toBe('联网搜索')
+    expect(wrapper.find('.xsp__head .mk-card__title').text()).toBe('联网搜索与网页抓取')
     // 2026-12-09 降噪：卡头那句能力说明不再占一行正文，收进标题 title（口径只说一次）
     expect(wrapper.find('.xsp__head .mk-card__title').attributes('title'))
       .toContain('在目标对话与资料采集时检索、抓取外部网页')
@@ -229,9 +229,8 @@ describe('系统设置对齐与开关开态辨识度', () => {
   it('联网搜索卡头不挂独立图标，卡片左右内衬归卡头', () => {
     expect(xspSource).not.toContain('xsp__glyph')
     expect(xspSource).not.toContain('lucide-vue-next')
-    expect(xspSource).toContain('.xsp { padding: 0 0 14px; }')
-    expect(xspSource).toContain('padding: 0 16px;')
-    expect(xspSource).toContain('padding: 12px 16px 0;')
+    expect(xspSource).toContain('.xsp { padding: 0; }')
+    expect(xspSource).toContain('padding: 12px 16px;')
   })
 
   it('开态轨道绿色占比不低于 50%，不再读成浅灰', () => {
@@ -244,9 +243,9 @@ describe('系统设置对齐与开关开态辨识度', () => {
 })
 
 describe('模型槽位卡内衬与卡头同宽', () => {
-  const apiSource = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/ApiConfig.vue'), 'utf8')
+  const infraSource = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/InfraModelsPanel.vue'), 'utf8')
   it('槽位卡正文左右 16px，与卡头标题/状态徽标同一左缘', () => {
-    const face = apiSource.match(/\.ac-slot-card__face \{[\s\S]*?\}/)
+    const face = infraSource.match(/\.mpp-eng__face \{[\s\S]*?\}/)
     expect(face).not.toBeNull()
     expect(face![0]).toContain('padding: 10px 16px 12px;')
   })

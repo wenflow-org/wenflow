@@ -128,8 +128,8 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
 
     expect(w.findAll('.mk-card__title').map((n) => n.text())).toEqual(['网络访问策略', '用户注册限制']);
     expect(w.findAll('.acl-grid > .mk-card')).toHaveLength(2);
-    expect(w.text()).toContain('管理后台访问范围（入站）')
-    expect(w.text()).toContain('服务端出站访问（模型 / MCP / 外部工具）');
+    expect(w.text()).toContain('谁可以打开管理后台')
+    expect(w.text()).toContain('平台可以连接哪些外部服务');
     // 当前来源挂在入站标题右侧，不再用补丁小字说明生效方式
     expect(w.find('.ac-current').text()).toContain('当前来源');
     expect(w.text()).not.toContain('保存后立即生效');

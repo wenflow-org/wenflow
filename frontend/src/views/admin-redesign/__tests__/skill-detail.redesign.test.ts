@@ -665,7 +665,7 @@ describe('SkillDetail 详情页（renderSkillDetail 落点）', () => {
     expect(row.exists()).toBe(true)
     expect(row.find('.skd-call__act').text()).toContain('载入试跑')
     expect(row.find('.skd-call__src').text()).toBe('用户端')
-    expect(row.find('.skd-call__session').text()).toBe('会话 se:2026_…')
+    expect(row.find('.skd-call__session').text()).toBe('会话 se:2026_abcdef')
     expect(row.find('.skd-call__model').text()).toBe('deepseek-v4.1-flash')
     expect(row.find('.skd-call__tokens').text()).toBe('↑620 ↓80')
     expect(row.find('.skd-call__time').text()).toBeTruthy()

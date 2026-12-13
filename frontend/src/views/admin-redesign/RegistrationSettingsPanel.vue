@@ -176,15 +176,27 @@ onMounted(() => { void loadRegistrationStatus() })
 </script>
 
 <style scoped>
-.rs-panel { display: grid; }
+.rs-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rs-panel > .mk-alert {
+  grid-column: 1 / -1;
+  margin: 12px 20px 0;
+}
 .rs-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--wf-space-6);
-  padding: 12px 0;
+  padding: 14px 20px;
 }
-.rs-row + .rs-row { border-top: 1px solid var(--mk-line); }
+.rs-row + .rs-row { border-left: 1px solid var(--mk-line); }
+@media (max-width: 959.98px) {
+  .rs-panel { grid-template-columns: minmax(0, 1fr); }
+  .rs-row { padding: 12px 16px; }
+  .rs-row + .rs-row { border-left: 0; border-top: 1px solid var(--mk-line); }
+}
 .rs-row__text { display: grid; gap: var(--wf-space-1); min-width: 0; }
 .rs-row__text b { font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .rs-quota { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-top: 4px; }

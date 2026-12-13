@@ -19,11 +19,11 @@
             <span v-if="policyDirty" class="mk-badge mk-badge--warn">未保存</span>
           </div>
         </div>
-        <div class="ac-body">
+        <div class="ac-body ac-body--network">
           <!-- 入站：谁能打开管理后台。当前来源挂在标题右侧，切档时不必再往下找。 -->
           <section class="ac-section">
             <div class="ac-section__head">
-              <h4 class="ac-section__title">管理后台访问范围（入站）</h4>
+              <h4 class="ac-section__title">谁可以打开管理后台</h4>
               <span class="ac-current" :title="`当前请求来源 ${adminClientIp || '未知'}`">当前来源 {{ adminClientIpText }}</span>
             </div>
             <div class="ac-section__body">
@@ -48,8 +48,16 @@
                   <span class="ac-opt__radio" aria-hidden="true"></span>
                 </button>
               </div>
-              <label class="mk-field ac-subfield">
-                <span class="mk-field__label">额外放行 IP</span>
+              <label v-if="showAdminIpsField" class="mk-field ac-subfield">
+                <span class="ac-subfield__head">
+                  <span class="mk-field__label">额外放行 IP</span>
+                  <button
+                    v-if="!adminIpsDraft.trim()"
+                    type="button"
+                    class="mk-link ac-ip-collapse"
+                    @click="adminIpsExpanded = false"
+                  >收起</button>
+                </span>
                 <textarea
                   class="mk-field__textarea ac-textarea"
                   rows="2"
@@ -58,6 +66,12 @@
                   @input="adminIpsDraft = ($event.target as HTMLTextAreaElement).value"
                 ></textarea>
               </label>
+              <button
+                v-else
+                type="button"
+                class="mk-link ac-ip-toggle"
+                @click="adminIpsExpanded = true"
+              >+ 添加额外放行 IP</button>
               <p v-if="adminLockoutRisk" class="mk-alert ac-risk" role="alert">
                 <TriangleAlert :size="15" :stroke-width="2" aria-hidden="true" />
                 当前来源 {{ adminClientIp }} 不在所选范围内，保存会立即失去管理端访问。请先把该 IP 加进白名单，或从服务器本机修改。
@@ -67,7 +81,7 @@
 
           <section class="ac-section">
             <div class="ac-section__head">
-              <h4 class="ac-section__title">服务端出站访问（模型 / MCP / 外部工具）</h4>
+              <h4 class="ac-section__title">平台可以连接哪些外部服务</h4>
             </div>
             <div class="ac-section__body">
               <div class="ac-opts" role="radiogroup" aria-label="本地与内网资源访问范围" @keydown="onOutboundKeydown">
@@ -155,6 +169,8 @@ const ADMIN_OPTIONS: ReadonlyArray<{ id: AdminMode; label: string; icon: typeof 
 ]
 const adminModeDraft = ref<AdminMode>('private')
 const adminIpsDraft = ref('')
+const adminIpsExpanded = ref(false)
+const showAdminIpsField = computed(() => adminIpsExpanded.value || adminIpsDraft.value.trim().length > 0)
 const adminEls = ref<(HTMLElement | null)[]>([])
 function setAdminRef(el: unknown, i: number): void {
   adminEls.value[i] = (el as HTMLElement) || null
@@ -398,26 +414,35 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 @media (max-width: 900px) {
   .acl-host--embedded { flex: none; overflow: visible; }
 }
-/* 宽屏双卡（2026-11-30 用户走查 4K 表单）：左网络策略 / 右注册限制。
-   两张卡按生效机制分开——左卡整域保存，右卡开关即时生效。 */
+/* 上对称双栏（入站 / 出站）+ 下横向注册卡（2026-12-13 多分辨率收口）：
+   此前 1.6fr / 1fr 宽屏双栏在 1440~4K 下右侧「用户注册限制」底下空出半屏黑洞，
+   且三选一横排在小屏挤出孤字、440px 文本框在 4K 缩在角落。改为上下两张通栏卡，
+   上卡内部左右等分入站/出站（各 3 行纵向单选，天然等高、文案不折孤字、文本框满宽）。 */
 .acl-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--wf-space-4);
   align-items: start;
 }
-@media (max-width: 1279px) {
-  .acl-grid { grid-template-columns: minmax(0, 1fr); }
-}
 .ac-card { width: 100%; }
 .ac-body { display: grid; gap: 18px; padding: 4px 16px 16px; }
+.ac-body--network {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+  border-top: 1px solid var(--mk-line);
+}
 .ac-body .mk-field { margin: 0; min-width: 0; }
-.ac-body--registration { gap: 0; padding-top: 0; }
+.ac-body--registration { gap: 0; padding: 0; border-top: 1px solid var(--mk-line); }
 
-/* 卡内统一「上标题 + 下内容」：标题占整行，配置紧贴其下；不再留 30% 空标题列。 */
-.ac-section { display: grid; gap: var(--wf-space-2); min-width: 0; }
-/* 两块策略之间用一条分隔线：同一张卡里是入站 / 出站两个独立决定。 */
-.ac-section + .ac-section { border-top: 1px solid var(--mk-line); padding-top: 18px; }
+.ac-section { display: grid; align-content: start; gap: var(--wf-space-3); min-width: 0; padding: 16px 20px 18px; }
+.ac-section + .ac-section { border-left: 1px solid var(--mk-line); }
+@media (max-width: 959.98px) {
+  .ac-body--network { grid-template-columns: minmax(0, 1fr); }
+  .ac-section { padding: 14px 16px 16px; }
+  .ac-section + .ac-section { border-left: 0; border-top: 1px solid var(--mk-line); }
+}
 .ac-section__head {
   display: flex;
   align-items: baseline;
@@ -434,17 +459,17 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   white-space: nowrap;
 }
 
-/* 互斥枚举 = 等宽选项卡片：每张卡自带「这一档意味着什么」。 */
+/* 互斥枚举 = 纵向等宽选项行：各分辨率下每行都有充裕横宽，不挤孤字，左右两栏天然等高 */
 .ac-opts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--wf-space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wf-space-2);
 }
 .ac-opt {
   display: grid;
   align-content: start;
-  gap: var(--wf-space-1);
-  padding: 12px 14px;
+  gap: 3px;
+  padding: 11px 36px 11px 14px;
   border: 1px solid var(--mk-line);
   border-radius: var(--mk-radius-md);
   color: var(--mk-muted);
@@ -463,18 +488,21 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
 /* 右上角 ○/● 选中指示：卡片整体可点，这个点只负责说「这里能点、当前选的是它」 */
 .ac-opt__radio {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 13px;
-  height: 13px;
+  top: 13px;
+  right: 13px;
+  width: 14px;
+  height: 14px;
   border: 1px solid var(--mk-line);
   border-radius: 50%;
   background: var(--mk-surface);
 }
 .ac-opt.mk-choice--on .ac-opt__radio { border-color: var(--mk-blue); background: var(--mk-blue); box-shadow: inset 0 0 0 3px var(--mk-surface); }
-.ac-subfield { margin-top: 2px; }
-/* IP / Host 清单只填短值：宽高都收住，不再拉成富文本区 */
-.ac-textarea { width: 100%; max-width: 440px; resize: vertical; }
+.ac-subfield { margin-top: 4px; }
+.ac-subfield__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
+.ac-ip-toggle { justify-self: start; margin-top: 2px; font-size: var(--mk-fs-micro); }
+.ac-ip-collapse { font-size: var(--mk-fs-micro); }
+/* 与所在栏等宽，和上方单选行、下方警示条严丝合缝 */
+.ac-textarea { width: 100%; resize: vertical; }
 .ac-risk {
   display: flex;
   align-items: flex-start;
@@ -489,6 +517,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   display: flex;
   justify-content: flex-end;
   gap: var(--wf-space-2);
-  padding: 0 16px 16px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--mk-line);
 }
 </style>

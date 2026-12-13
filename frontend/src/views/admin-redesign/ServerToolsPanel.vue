@@ -325,9 +325,9 @@ defineExpose({ refresh, reload: loadDead })
      2026-12-12 走查：原先 nowrap + 省略号把
      「DURABLE_EVENT_CONSUMER_FAILED: path:created (1/1 consumers failed)」
      切到只剩错误码前缀（2560/3840 下仍切）；改为在 260px 内折行，完整错误可见（title 仍保留全值）。 */
-  max-width: 260px;
+  max-width: calc(340px * var(--mk-fs-scale, 1));
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   vertical-align: bottom;
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);

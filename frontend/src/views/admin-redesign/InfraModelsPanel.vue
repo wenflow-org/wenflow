@@ -15,16 +15,15 @@
       >
         <div class="mk-card__head mpp-eng__head">
           <div class="mpp-eng__id">
-            <h3 class="mk-card__title" :title="purposeOf(g.kind)">{{ g.label }}</h3>
+            <h3 class="mk-card__title" :title="purposeOf(g.kind)">{{ cardTitleOf(g.kind) }}</h3>
             <span class="mpp-type">{{ typeBadge(g.kind) }}</span>
-            <!-- 「按需」是**用途**不是健康度（2026-12-08 外部走查 V-2）：此前它与「未配置」
-                 同挂卡头、同走 mk-badge--muted，同为灰字无法区分「设计如此」与「真的没配」。
-                 现并入标题的 title（purposeOf），卡头只留一枚状态徽标。 -->
+            <span class="mpp-eng__req" :class="g.kind === 'decision' ? 'mpp-eng__req--opt' : ''">{{ g.kind === 'decision' ? '可选' : '必配' }}</span>
           </div>
           <span class="mk-badge" :class="statusOf(g.entry).cls" :title="statusOf(g.entry).title">{{ statusOf(g.entry).label }}</span>
         </div>
 
         <div class="mpp-eng__face">
+          <p class="mpp-eng__role">{{ cardDescOf(g.kind) }}</p>
           <div class="mpp-eng__connline">
             <span class="mono mpp-eng__host" :title="endpointOf(g.entry) || '未配置地址'">{{ hostOf(g.entry) }}</span>
             <span class="mpp-eng__mode">{{ connBadgeText(g.entry) }}</span>
@@ -35,6 +34,12 @@
                  （BAAI/bge-m3 等），原文叫「当前模型」，读者会当成「已经配好了，怎么又说未配置」。
                  没配地址时它只是**预置候选**，一个都不会被调用。 -->
             <span class="mpp-eng__current-label">{{ statusOf(g.entry).label === '未配置' ? '预置模型' : '当前模型' }}</span>
+            <span v-if="g.entry.models.length > 1" class="mpp-eng__pool">池内 {{ g.entry.models.length }} 个</span>
+            <span
+              v-else-if="g.entry.model"
+              class="mk-badge mk-badge--default-soft mpp-eng__default-tag"
+              :title="`${g.label}当前启用模型`"
+            >默认</span>
             <span v-if="g.entry.models.length > 1" class="mpp-eng__select">
               <MkSelect
                 :model-value="g.entry.model"
@@ -46,15 +51,8 @@
                 @change="(next: string) => onInlineModelChange(g.kind, next)"
               />
             </span>
-            <template v-else-if="g.entry.model">
-              <span class="mono mpp-eng__model" :title="g.entry.model">{{ g.entry.model }}</span>
-              <span
-                class="mk-badge mk-badge--default-soft"
-                :title="`${g.label}当前启用模型`"
-              >默认</span>
-            </template>
-            <span v-else class="mpp-eng__model mpp-eng__model--none">未选择模型</span>
-            <span v-if="g.entry.models.length > 1" class="mpp-eng__pool">池内 {{ g.entry.models.length }} 个</span>
+            <span v-else-if="g.entry.model" class="mono mpp-eng__model mpp-eng__model-box" :title="g.entry.model">{{ g.entry.model }}</span>
+            <span v-else class="mpp-eng__model mpp-eng__model--none mpp-eng__model-box">未选择模型</span>
           </div>
 
           <span
@@ -220,28 +218,26 @@
                 <input v-model="form.label" class="mk-field__input" placeholder="默认跟随模型 ID" />
               </label>
             </div>
-            <div class="infra-formrow">
+            <div v-if="drawerEntry.kind === 'embedding'" class="infra-formrow infra-formrow--triple">
               <label class="mk-field">
                 <span class="mk-field__label">超时（毫秒）</span>
                 <input v-model.number="form.timeoutMs" class="mk-field__input mono" type="number" min="1000" max="120000" step="1000" />
               </label>
               <label class="mk-field">
                 <span class="mk-field__label">批量大小</span>
-                <input
-                  v-if="drawerEntry.kind === 'embedding'"
-                  v-model.number="form.batchSize"
-                  class="mk-field__input mono"
-                  type="number"
-                  min="1"
-                  max="128"
-                />
-                <input v-else class="mk-field__input" value="不适用" disabled />
+                <input v-model.number="form.batchSize" class="mk-field__input mono" type="number" min="1" max="128" />
+              </label>
+              <label class="mk-field">
+                <span class="mk-field__label">向量维度</span>
+                <input v-model.number="form.dimensions" class="mk-field__input mono" type="number" min="1" max="16384" placeholder="留空由上游返回" />
               </label>
             </div>
-            <label v-if="drawerEntry.kind === 'embedding'" class="mk-field">
-              <span class="mk-field__label">向量维度</span>
-              <input v-model.number="form.dimensions" class="mk-field__input mono" type="number" min="1" max="16384" placeholder="留空由上游返回" />
-            </label>
+            <div v-else class="infra-formrow">
+              <label class="mk-field">
+                <span class="mk-field__label">超时（毫秒）</span>
+                <input v-model.number="form.timeoutMs" class="mk-field__input mono" type="number" min="1000" max="120000" step="1000" />
+              </label>
+            </div>
           </section>
         </template>
 
@@ -249,7 +245,7 @@
           <template v-if="drawerEntry.kind === 'decision'">
             <div class="infra-conn infra-conn--decision">
               <label class="mk-field">
-                <span class="mk-field__label">Provider</span>
+                <span class="mk-field__label">服务类型</span>
                 <MkSelect v-model="addConn.provider" :options="PROVIDER_OPTIONS" block />
               </label>
               <label class="mk-field">
@@ -788,12 +784,22 @@ function hostOf(entry: InfraModelEntryView | null | undefined): string {
     return raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
   }
 }
+function cardTitleOf(kind: InfraKind): string {
+  if (kind === 'embedding') return '知识向量'
+  if (kind === 'rerank') return '检索重排'
+  return '教学决策'
+}
+function cardDescOf(kind: InfraKind): string {
+  if (kind === 'embedding') return '把知识点与学习记录转为向量，用于记忆检索'
+  if (kind === 'rerank') return '对召回的参考资料按相关度精排，减少答非所问'
+  return '辅助判断课堂节奏与教学策略，不配置也可正常上课'
+}
 /** 一句用途：三张卡各说清楚「运行时拿它做什么」。决策模型叠一句「按需」——那是用法，
     不是健康度，放这里才不会和「未配置」抢同一个视觉位（2026-12-08 外部走查 V-2）。 */
 function purposeOf(kind: InfraKind): string {
-  if (kind === 'embedding') return '语义召回与相似度检索的向量化入口。按需启用，未配置不影响平台主链'
-  if (kind === 'rerank') return '召回结果的二次排序。按需启用，未配置不影响平台主链'
-  return '守门与判定类调用的轻量推理。按需启用，未配置不影响平台主链'
+  if (kind === 'embedding') return '把知识点与学习记录转为向量，用于记忆检索。未配置会让语义检索退化'
+  if (kind === 'rerank') return '对召回的参考资料按相关度精排，减少答非所问。未配置会影响检索精度'
+  return '辅助判断课堂节奏与教学策略。按需启用，未配置不影响平台主链'
 }
 /** 鉴权 / 配置状态：已就绪（地址 + 密钥齐）、缺密钥、未配置。 */
 function statusOf(entry: InfraModelEntryView | null | undefined): {
@@ -833,8 +839,8 @@ function statusOf(entry: InfraModelEntryView | null | undefined): {
 /** 连接标签：这条能力接在哪（弹窗里改，卡面只留这一枚轻量标签） */
 function connBadgeText(entry: InfraModelEntryView | null | undefined): string {
   if (!entry) return ''
-  if (entry.kind === 'decision') return '独立通道'
-  return entry.connectionMode === 'own' ? '独立通道' : '跟随主通道'
+  if (entry.kind === 'decision') return '独立接口'
+  return entry.connectionMode === 'own' ? '独立接口' : '复用默认接口'
 }
 
 function seedConnDraft(entry: InfraModelEntryView): void {
@@ -1215,19 +1221,33 @@ defineExpose({ load, openDrawer, testAllActive })
    2026-11-29 晚些恢复全宽后再次左右并排（用户明确要求），窄屏才退回单列。 */
 /* 2026-12-03：主推理引擎 + 3 列辅助运行时。三张卡等宽，窄屏单列；
    决策模型不再是「2+1」里的那一行，和两张必需卡同级。 */
-.mpp-infra { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: stretch; }
-@media (max-width: 1279.98px) {
-  .mpp-infra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 767.98px) {
+/* 专项辅助引擎（向量 / 重排 / 决策）：固定 3 列齐整，所有桌面分辨率（1440 / 1920 / 2560 / 3840）结构一致 */
+.mpp-infra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: stretch; }
+@media (max-width: 959.98px) {
   .mpp-infra { grid-template-columns: minmax(0, 1fr); }
 }
 .mpp-infra__state { margin: 0; color: var(--mk-muted); font-size: var(--mk-fs-micro); }
 .mpp-eng { display: flex; flex-direction: column; flex: none; height: 100%; }
 .mpp-eng__head { align-items: center; }
-.mpp-eng__face { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 14px 12px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
-.mpp-eng__acts--face { margin-top: auto; }
-.mpp-eng__connline { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; flex-wrap: wrap; }
+.mpp-eng__face { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 16px 12px; border-top: 1px solid var(--mk-line); flex: 1 1 auto; }
+.mpp-eng__req {
+  padding: 1px 6px;
+  border-radius: var(--mk-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--mk-blue) 24%, var(--mk-line));
+  color: var(--mk-blue-text);
+  font-size: var(--mk-fs-micro);
+}
+.mpp-eng__req--opt {
+  border-color: var(--mk-line);
+  color: var(--mk-faint);
+}
+.mpp-eng__role {
+  margin: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+  line-height: 1.45;
+}
+.mpp-eng__connline { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; flex-wrap: nowrap; }
 /* 2026-12-09 降噪：host 行前面那颗状态点删了（用户「这个如果要降噪，会怎么设计」+ 采纳）。
    卡头已经有一枚状态徽标，点只是同一件事的第二种画法；同一张卡里状态说两遍，
    读者还要判断「点和徽章是不是两个指标」。 */
@@ -1252,35 +1272,47 @@ defineExpose({ load, openDrawer, testAllActive })
 /* 当前模型：用上下两道 1px 线把卡面分成「通道 / 当前模型 / 操作」三段。
    不再用灰底盒子——白卡里套灰块会形成第三层材质，视觉发闷。 */
 .mpp-eng__current {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: var(--wf-space-2);
-  flex-wrap: wrap;
-  margin: 0 -14px;
-  padding: 7px 14px;
+  gap: 6px var(--wf-space-2);
+  margin: 0 -16px;
+  padding: 8px 16px;
   border: 0;
   border-top: 1px solid var(--mk-line);
   border-bottom: 1px solid var(--mk-line);
   border-radius: 0;
   background: transparent;
 }
-.mpp-eng__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
-.mpp-eng__current .mpp-eng__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），这里只留 flex 尺寸。
-   28px 手写高度与描边已删——描边、圆角、focus-ring、等宽字号由 mk-select.css 的令牌统一给。 */
+.mpp-eng__current-label { grid-column: 1; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mpp-eng__default-tag,
+.mpp-eng__pool { grid-column: 2; justify-self: end; white-space: nowrap; }
+.mpp-eng__pool { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.mpp-eng__model-box {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mpp-eng__select {
   display: flex;
-  flex: 1 1 120px;
+  grid-column: 1 / -1;
   min-width: 0;
   max-width: 100%;
 }
-.mpp-eng__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.mpp-eng__acts--face { margin: 0; margin-left: 0; justify-content: flex-start; gap: var(--wf-space-3); }
+.mpp-eng__acts--face { margin: auto 0 0 auto; padding-top: 4px; justify-content: flex-end; gap: var(--wf-space-3); }
 .mpp-eng__id { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; min-width: 0; flex: 0 0 auto; }
 .mpp-eng__acts { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .mpp-conn-body { display: grid; gap: var(--wf-space-3); }
 .mpp-drawer-tabs {
   display: inline-flex;
+  align-self: flex-start;
+  justify-self: start;
+  width: fit-content;
   gap: var(--wf-space-1);
   padding: 3px;
   margin-bottom: 14px;
@@ -1289,7 +1321,7 @@ defineExpose({ load, openDrawer, testAllActive })
   background: var(--mk-surface-2);
 }
 .mpp-drawer-tab {
-  padding: 5px 12px;
+  padding: 5px 14px;
   border: 0;
   border-radius: var(--mk-radius-sm);
   background: transparent;
@@ -1302,21 +1334,25 @@ defineExpose({ load, openDrawer, testAllActive })
   background: var(--mk-surface);
   color: var(--mk-ink);
 }
-.mpp-pool { display: grid; }
+.mpp-pool { display: grid; gap: var(--wf-space-2); }
 .mpp-pool__row {
   display: flex;
   align-items: center;
   gap: var(--wf-space-3);
   flex-wrap: wrap;
-  padding: 10px 8px;
-  margin: 0 -8px;
-  border-bottom: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  padding: 10px 14px;
+  margin: 0;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
   cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
-.mpp-pool__row:hover { background: var(--mk-table-row-hover-bg); }
-.mpp-pool__row--active { background: color-mix(in srgb, var(--mk-blue) 6%, transparent); }
-.mpp-pool__row:last-child { border-bottom: 0; }
+.mpp-pool__row:hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
+.mpp-pool__row--active {
+  border-color: color-mix(in srgb, var(--mk-blue) 45%, var(--mk-line));
+  background: color-mix(in srgb, var(--mk-blue) 7%, var(--mk-surface-2));
+}
 .mpp-pool__main { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
 .mpp-pool__idline { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; min-width: 0; }
 .mpp-pool__acts { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
@@ -1413,5 +1449,9 @@ defineExpose({ load, openDrawer, testAllActive })
   opacity: 1;
 }
 .infra-formrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); }
+.infra-formrow--triple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+  .infra-formrow, .infra-formrow--triple { grid-template-columns: minmax(0, 1fr); }
+}
 
 </style>

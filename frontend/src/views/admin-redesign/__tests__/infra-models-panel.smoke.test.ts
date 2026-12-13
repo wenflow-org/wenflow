@@ -150,18 +150,15 @@ describe('InfraModelsPanel · 2×2 能力槽位与单层抽屉', () => {
     expect(wrapper.find('.test-primary-slot').exists()).toBe(true)
     const list = cards(wrapper)
     expect(list).toHaveLength(3)
-    expect(list.map((c) => c.find('.mk-card__title').text())).toEqual(['向量模型', '重排模型', '决策模型'])
+    expect(list.map((c) => c.find('.mk-card__title').text())).toEqual(['知识向量', '检索重排', '教学决策'])
     expect(list[0].text()).toContain('Embedding')
     expect(list[1].text()).toContain('Reranker')
     expect(list[2].text()).toContain('Decision')
-    // 「按需」是用法不是健康度：卡头只挂健康度徽标（2026-12-08 外部走查 V-2）；
-    // 2026-12-09 文案降噪：用法句不再占卡面一行，改挂标题 title（悬停/读屏可达）
     expect(list[2].find('.mk-card__title').attributes('title')).toContain('按需启用')
-    expect(list[2].find('.mpp-eng__id').text()).not.toContain('按需')
 
     expect(list[0].find('.mk-card__head .mk-badge').text()).toBe('已就绪')
-    expect(list[0].find('.mpp-eng__mode').text()).toBe('独立通道')
-    expect(list[1].find('.mpp-eng__mode').text()).toBe('跟随主通道')
+    expect(list[0].find('.mpp-eng__mode').text()).toBe('独立接口')
+    expect(list[1].find('.mpp-eng__mode').text()).toBe('复用默认接口')
     expect(list[0].find('.mpp-eng__host').text()).toBe('gw.example')
     expect(list[1].find('.mpp-eng__host').text()).toBe('newapi.wenflow.org')
     expect(list[2].find('.mpp-eng__host').text()).toBe('decision.startlux.com')

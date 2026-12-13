@@ -218,7 +218,7 @@ async function openPlatformSettings(wrapper: Awaited<ReturnType<typeof mountApiC
  */
 async function openConnSettings(wrapper: Awaited<ReturnType<typeof mountApiConfig>>) {
   if (!wrapper.find('.ac-conn-dlg').exists()) {
-    await wrapper.findAll('button').find((b) => b.text() === '连接与策略')!.trigger('click');
+    await wrapper.findAll('button').find((b) => b.text() === '配置接口与密钥')!.trigger('click');
     await nextTick();
     await flushPromises();
   }
@@ -375,11 +375,11 @@ describe('ApiConfig P1 修复批', () => {
     expect(strip.exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(strip.text()).toContain('api.example.com');
-    expect(strip.text()).toContain('已就绪');
+    expect(strip.text()).toContain('已连接');
     // 完整地址进 title；策略只给一句摘要，改参数仍要进弹窗
     expect(strip.find('.ac-topbar__host').attributes('title')).toContain('api.example.com');
     expect(strip.text()).not.toContain('/v1');
-    expect(strip.text()).toContain('最大重试');
+    expect(strip.text()).toContain('失败重试');
     expect(wrapper.find('.ac-conn-dlg').exists()).toBe(false);
     // 危险动作（重置此通道）只在抽屉里出现
     expect(wrapper.findAll('button').some((b) => b.text().includes('重置此通道'))).toBe(false);
@@ -486,9 +486,8 @@ describe('ApiConfig P1 修复批', () => {
     /* 2026-12-09 降噪（用户「这个如果要降噪，会怎么设计」，采纳全量）：
        ① host 行前面那颗状态点退役——卡头徽标说的是同一件事，一张卡里状态只说一次；
        ② 主卡里不再有「添加模型」——下面「对话模型库」的卡头就是同一个动作。 */
-    expect(wrapper.findAll('.mpp-eng__dot, .ac-slot-card__dot')).toHaveLength(0);
-    expect(wrapper.find('.ac-slot-card').findAll('button').map((b) => b.text()))
-      .not.toContain('添加模型');
+    expect(wrapper.findAll('.mpp-eng__dot')).toHaveLength(0);
+    expect(wrapper.find('.ac-slot-card').exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -502,8 +501,8 @@ describe('ApiConfig P1 修复批', () => {
     expect(getModelProvidersMock).toHaveBeenCalled();
     const panel = wrapper.find('.mpp');
     expect(panel.exists()).toBe(true);
-    // 2026-10-28 三卡重构：本卡标题是能力角色，不再是通道名
-    expect(panel.find('.mk-card__head .mk-card__title').text()).toBe('对话模型库');
+    // 2026-12-13 一二三主线：对话模型主卡与模型池合二为一，标题统一为「对话模型」
+    expect(panel.find('.mk-card__head .mk-card__title').text()).toBe('教学对话模型');
     // 2026-11-11 路径 A：供应商条整段撤掉，这页只有平台通道；自建通道仍可由注册表文件配置
     expect(wrapper.find('.mpp-list').exists()).toBe(false);
     expect(wrapper.findAll('.mpp-item')).toHaveLength(0);
@@ -532,10 +531,10 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.mpp-models__count').exists()).toBe(false);
     expect(wrapper.find('.mpp-models').text()).not.toContain('已挂载模型');
     expect(wrapper.find('.mpp-models').text()).not.toContain('默认：');
-    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 添加对话模型']);
+    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 从接口拉取模型']);
     /* 2026-12-09 用户「新增一个模型还是比较麻烦」：手动录入从清单弹窗底栏提到卡头，
        与主按钮并列——两个入口职责不同（拉清单勾选 / 直接填 ID）。 */
-    expect(wrapper.find('.mpp-manual').text()).toBe('手动录入');
+    expect(wrapper.find('.mpp-manual').text()).toBe('手动添加');
     // 上游读数与「重新获取」不再常驻：拉清单并入「＋ 添加模型」（2026-11-04 用户「多此一举」）
     expect(wrapper.find('.mpp-toolbar__meta').exists()).toBe(false);
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false);
@@ -559,9 +558,8 @@ describe('ApiConfig P1 修复批', () => {
     wrapper.unmount();
   });
 
-  /* 2026-10-27 用户「把 tab 解散了」：平台详情不再分二级页签，按接入顺序平铺；
-     2026-12-06：页面固定为「通道条 + 对话模型库 + 2×2 能力槽位（默认/向量/重排/决策）」。 */
-  it('单页：通道条 + 对话模型库 + 2×2 能力槽位常驻', async () => {
+  /* 2026-12-13：按「01 主通道连接 → 02 模型能力（对话模型主卡 + 向量/重排/决策三列引擎）→ 03 外部增强」排列。 */
+  it('单页：01 主通道 + 02 对话模型主卡与三列专项引擎 + 03 外部增强常驻', async () => {
     const wrapper = await mountApiConfig();
     await flushPromises();
     // 一级页签已撤；供应商面板与调用策略同屏
@@ -573,9 +571,9 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.find('.ac-topbar').exists()).toBe(true);
     expect(wrapper.find('.ac-conn').exists()).toBe(false);
     expect(wrapper.find('#mpp-platform-panel-conn').exists()).toBe(false);
-    // 2026-12-06 结构：顶部通道条 + 对话模型卡 + 向量 / 重排 / 决策三张能力卡 + 对话模型库。
-    expect(wrapper.find('.ac-slot-card').exists()).toBe(true);
-    expect(wrapper.findAll('.ac-slot-card .mk-card__title').map((t) => t.text())).toContain('对话模型');
+    // 2026-12-13 结构：01 顶部通道条 + 02 对话模型合二为一主卡 + 向量 / 重排 / 决策三列专项引擎 + 03 外部增强。
+    expect(wrapper.findAll('.ac-stage')).toHaveLength(4);
+    expect(wrapper.find('.ac-slot-card').exists()).toBe(false);
     expect(wrapper.findAll('.mpp-eng')).toHaveLength(3);
     expect(wrapper.find('.mpp #mpp-platform-panel-models').exists()).toBe(true);
     expect(wrapper.find('.mpp-config').exists()).toBe(false);
@@ -588,7 +586,7 @@ describe('ApiConfig P1 修复批', () => {
     // 不再有流程按钮、刷新图标或第三颗入口
     // （2026-11-04 用户「不要有刷新」；2026-11-05「只保留添加模型」；2026-12-09 补手动录入）
     const head = wrapper.find('.mpp > .mk-card__head');
-    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['手动录入', '＋ 添加对话模型']);
+    expect(head.findAll('.mk-btn').map((b) => b.text())).toEqual(['手动添加', '＋ 从接口拉取模型']);
     expect(head.find('.mpp-regreload').exists()).toBe(false);
     // 二级页签也撤了：没有 tab 控件，内容常驻
     expect(wrapper.findAll('.mpp-subtabs').length).toBe(0);
@@ -599,10 +597,10 @@ describe('ApiConfig P1 修复批', () => {
     for (const id of ['models', 'infra']) {
       expect((wrapper.find(`#mpp-platform-panel-${id}`).attributes('style') || '')).not.toContain('display: none');
     }
-    // 三张卡各有能力角色标签（卡题，不是列表标题）
-    expect(wrapper.text()).toContain('对话模型');
-    expect(wrapper.text()).toContain('向量模型');
-    expect(wrapper.text()).toContain('重排模型');
+    // 四步主线卡各有业务角色标签
+    expect(wrapper.text()).toContain('教学对话模型');
+    expect(wrapper.text()).toContain('知识向量');
+    expect(wrapper.text()).toContain('检索重排');
     expect(wrapper.text()).not.toContain('基础设施');
     const listText = wrapper.find('.mpp-models__list').text();
     expect(listText).toContain('deepseek-v4-flash');
@@ -670,7 +668,7 @@ describe('ApiConfig P1 修复批', () => {
 
     const wrapper = await mountApiConfig();
     await openPlatformSettings(wrapper);
-    const fetchBtn = wrapper.findAll('.mk-btn').find((b) => b.text().includes('添加对话模型'))!;
+    const fetchBtn = wrapper.findAll('.mk-btn').find((b) => b.text().includes('从接口拉取模型'))!;
     expect(fetchBtn).toBeTruthy();
     await fetchBtn.trigger('click');
     await flushPromises();
@@ -830,7 +828,7 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.text()).not.toContain('测试连通性');
     expect(wrapper.find('.ac-conn-modal__test').exists()).toBe(false);
     // 卡头动作区的「测试连接」在，且只读（不落盘）
-    const testBtn = wrapper.findAll('.ac-topbar__acts button').find((b) => b.text() === '测试连通')!;
+    const testBtn = wrapper.findAll('.ac-topbar__acts button').find((b) => b.text() === '测试连接')!;
     expect(testBtn).toBeTruthy();
     testConnectionMock.mockResolvedValue({ data: { data: { connected: true, modelsCount: 2, models: ['m-1', 'm-2'] } } });
     await testBtn.trigger('click');
@@ -874,7 +872,7 @@ describe('ApiConfig P1 修复批', () => {
     expect(wrapper.text()).not.toContain('连接并拉取')
     // 独立的「重新获取 / 上游清单」出口已撤；上游拉取只在「＋ 添加模型」里发生
     expect(wrapper.find('.mpp-upstream').exists()).toBe(false)
-    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 添加对话模型'])
+    expect(wrapper.findAll('.mpp-add').map((b) => b.text())).toEqual(['＋ 从接口拉取模型'])
     // 重读本机注册表（读盘）的图标钮已撤（2026-11-04 用户「不要有刷新」）
     expect(wrapper.find('.mpp > .mk-card__head .mpp-regreload').exists()).toBe(false)
     // 模型区没有第二颗保存 / 重置，避免「先点哪个」的分裂
@@ -1103,8 +1101,8 @@ describe('ApiConfig P1 修复批', () => {
 });
 
 
-/* 2026-12-03：YAML 改为只读预览——模型增删改走模型编辑器，这里只回显 + 复制路径。 */
-describe('YAML 配置（只读预览）', () => {
+/* 2026-12-13：YAML 快速配置恢复可编辑 + 实时校验 + 一键应用；回显与复制仍严格不含密钥。 */
+describe('YAML 快速配置（可编辑 + 校验 + 应用）', () => {
   function seedLive() {
     liveApiConfig.value = {
       apiUrl: 'https://api.example.com/v1',
@@ -1129,7 +1127,7 @@ describe('YAML 配置（只读预览）', () => {
   }
   async function openYaml() {
     const wrapper = await mountApiConfig()
-    await wrapper.findAll('button').find((b) => b.text() === 'YAML 配置')!.trigger('click')
+    await wrapper.findAll('button').find((b) => b.text() === 'YAML 快配')!.trigger('click')
     await settle()
     return wrapper
   }
@@ -1140,7 +1138,7 @@ describe('YAML 配置（只读预览）', () => {
     getInfraModelsMock.mockResolvedValue({ data: { data: infraView() } })
   })
 
-  it('只读回显当前生效配置：无 textarea、无保存按钮、不带密钥', async () => {
+  it('回显完整可编辑 YAML（含 connection / models / embedding / rerank）且严格不含密钥', async () => {
     const view = providersView()
     const platformModels = (view.providers as Array<{ models: YamlModel[] }>)[0].models
     platformModels[0].pricing = { inputPer1M: 0.5, outputPer1M: 1.2 }
@@ -1148,30 +1146,47 @@ describe('YAML 配置（只读预览）', () => {
 
     const w = await openYaml()
     expect(w.find('.ac-text-dlg').exists()).toBe(true)
-    expect(w.find('.ac-text-area').exists()).toBe(false)
-    expect(w.findAll('button').some((b) => b.text() === '保存配置')).toBe(false)
-    const text = w.find('.ac-yaml-preview').text()
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    expect(area.exists()).toBe(true)
+    const applyBtn = w.findAll('button').find((b) => b.text() === '应用配置')
+    expect(applyBtn?.exists()).toBe(true)
+    expect(applyBtn?.attributes('disabled')).toBeDefined()
+
+    const text = area.element.value
     const parsed = loadYaml(text) as YamlDoc
-    expect(parsed.connection).toBeUndefined()
+    expect(parsed.connection).toMatchObject({ baseUrl: 'https://api.example.com/v1' })
     expect(parsed.defaultModel).toBe('deepseek-v4-flash')
     expect(parsed.models.map((m) => m.id)).toEqual(['deepseek-v4-flash', 'agnes-3.0-flash'])
     expect(parsed.embedding).toMatchObject({ mode: 'own', model: 'BAAI/bge-m3' })
     expect(parsed.rerank).toMatchObject({ mode: 'inherit', model: 'BAAI/bge-reranker-v2-m3' })
-    expect(text).not.toMatch(/apiKey/i)
     expect(text).not.toContain('sk-')
     expect(text).not.toContain('····')
-    // 注册表路径进副标题
-    expect(w.find('.ac-yaml-path').text()).toBe('backend/config/llm-providers.json')
     w.unmount()
   })
 
-  it('复制路径：写剪贴板并提示成功', async () => {
-    const writeText = vi.fn(async () => {})
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  it('编辑非法 YAML 时实时报错并禁用应用；修改合法内容后可一键应用', async () => {
     const w = await openYaml()
-    await w.findAll('button').find((b) => b.text() === '复制路径')!.trigger('click')
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    await area.setValue('models: [unclosed')
+    await nextTick()
+    expect(w.find('.ac-yaml-status--bad').exists()).toBe(true)
+    expect(w.findAll('button').find((b) => b.text() === '应用配置')?.attributes('disabled')).toBeDefined()
+
+    await w.findAll('button').find((b) => b.text() === '还原')!.trigger('click')
+    await nextTick()
+    expect(w.find('.ac-yaml-status--ok').exists()).toBe(true)
+
+    const nextYaml = area.element.value.replace('batchSize: 32', 'batchSize: 64')
+    await area.setValue(nextYaml)
+    await nextTick()
+    expect(w.find('.ac-yaml-status--dirty').exists()).toBe(true)
+    const applyBtn = w.findAll('button').find((b) => b.text() === '应用配置')!
+    expect(applyBtn.attributes('disabled')).toBeUndefined()
+    await applyBtn.trigger('click')
     await settle()
-    expect(writeText).toHaveBeenCalledWith('backend/config/llm-providers.json')
+    expect(updateInfraModelsMock).toHaveBeenCalledWith(expect.objectContaining({
+      embedding: expect.objectContaining({ batchSize: 64 }),
+    }))
     w.unmount()
   })
 })
