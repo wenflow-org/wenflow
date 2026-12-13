@@ -35,6 +35,8 @@ dist-ssr
 *.db.*
 *.db-wal
 *.db-shm
+# 空库健康自检的临时现场（scripts/check-fresh-health.mjs --keep）
+backend/prisma/.fresh-health-*/
 *.sqlite
 *.sqlite.*
 *.sqlite3
