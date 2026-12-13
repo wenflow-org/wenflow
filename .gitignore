@@ -340,6 +340,7 @@ walkthrough/
 gui-test-screenshots/
 # 本机运行时产物（走查截图 / 登录态 token）；含凭据，禁止入库
 .runtime/
+backend/.longrun/
 
 # 过程材料目录（审计 / 战役报告 / 调研快照 / 设计过程稿 / 课堂实录）：结论沉淀进 doc/，过程只留本机
 docs/
