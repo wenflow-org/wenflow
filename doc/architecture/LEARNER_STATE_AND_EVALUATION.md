@@ -627,7 +627,7 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 | 主题 | 文件与关键符号 |
 |---|---|
 | 字段命中率 / 逻辑图贴标 / 交接边用量 | `backend/src/services/topology/field-hit-rates.ts`、`handoff-edge-usage.ts` |
-| 前端逻辑图 | `frontend/src/views/admin-redesign/DataFlowGraph.vue`、`Orchestrator.vue` |
+| 前端逻辑图 | `frontend/src/views/admin/DataFlowGraph.vue`、`Orchestrator.vue` |
 
 ### 9.2 学术参考
 

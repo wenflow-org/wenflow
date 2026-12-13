@@ -17,7 +17,7 @@
       </RouterView>
     </div>
     <ToastHost />
-    <MockConfirm />
+    <AdminConfirm />
   </div>
 </template>
 
@@ -28,7 +28,7 @@ import { USER_SESSION_KEY } from './utils/api';
 import ToastHost from './components/ui/ToastHost.vue';
 import OfflineBanner from './components/ui/OfflineBanner.vue';
 import AnnouncementBanner from './components/AnnouncementBanner.vue';
-import MockConfirm from './views/admin-redesign/Confirm.vue';
+import AdminConfirm from './views/admin/Confirm.vue';
 import { readTheme, applyDocumentTheme } from './utils/theme';
 
 const userStore = useUserStore();

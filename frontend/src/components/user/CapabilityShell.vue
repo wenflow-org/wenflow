@@ -52,8 +52,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import V2Nav from '@/views/v2/V2Nav.vue'
-import V2Footer from '@/views/v2/V2Footer.vue'
+import V2Nav from '@/views/learner/V2Nav.vue'
+import V2Footer from '@/views/learner/V2Footer.vue'
 
 defineProps<{ title: string; description?: string }>()
 

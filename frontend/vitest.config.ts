@@ -24,7 +24,7 @@ export default defineConfig({
       // 纳入 include 范围内未被测试触达的文件（按 0% 计入），阈值才有防劣化意义
       all: true,
       include: [
-        'src/views/admin-redesign/**/*.{ts,vue}',
+        'src/views/admin/**/*.{ts,vue}',
         'src/router/index.ts',
         // 安全核心（sanitize/projection/sse/toast）必须纳入覆盖率度量，
         // 防止「零测试」被报告口径系统性掩盖

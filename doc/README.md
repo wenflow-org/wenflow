@@ -75,8 +75,8 @@ backend/            Node.js + Express + TypeScript 后端
   prisma/           主库 schema 与 migrations；system/ 为 System DB
 frontend/           Vue 3 + TypeScript + Vite 前端
   src/
-    views/v2/             学习者端页面
-    views/admin-redesign/ 管理端页面与场景清单 manifest.ts
+    views/learner/             学习者端页面
+    views/admin/ 管理端页面与场景清单 manifest.ts
     components/mk/        管理端共享原语（MkKpi / MkRowList / MkDistBand …）
     api/ · stores/ · router/ · composables/
 prompts/            File-as-Truth 提示词：core/*.yaml 真源 → 内存编译 → DB
@@ -116,4 +116,4 @@ doc/                设计文档索引（本目录）
 - **观测排查**：健康中心、执行日志、成本分析
 - **系统与安全**：用户账号、审计日志、系统设置（含模型与外部接入、联网搜索、数据导出、会话安全、访问与注册）
 
-页面清单以 [`manifest.ts`](../frontend/src/views/admin-redesign/manifest.ts) 为准；页面新增、下线与旧链接重定向的历史见 [`CHANGELOG.md`](../CHANGELOG.md)。
+页面清单以 [`manifest.ts`](../frontend/src/views/admin/manifest.ts) 为准；页面新增、下线与旧链接重定向的历史见 [`CHANGELOG.md`](../CHANGELOG.md)。

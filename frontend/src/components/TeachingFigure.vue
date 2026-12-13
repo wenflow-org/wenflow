@@ -172,7 +172,7 @@
  * 数值域由后端归一化保证覆盖所有取值（见 skill normalizeFigure），前端不裁剪、不改数。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { TeachingFigure } from '@/views/v2/learningChat';
+import type { TeachingFigure } from '@/views/learner/learningChat';
 import { useIsDark } from '@/composables/useIsDark';
 import { renderSpecFigure } from './teaching-figure/render';
 import { materialForPalette, resolveTheme } from './teaching-figure/style';

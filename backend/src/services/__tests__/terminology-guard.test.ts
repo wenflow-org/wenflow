@@ -15,7 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-const ADMIN_REDESIGN_DIR = path.resolve(__dirname, '../../../../frontend/src/views/admin-redesign');
+const ADMIN_REDESIGN_DIR = path.resolve(__dirname, '../../../../frontend/src/views/admin');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 /** 读取 admin-redesign 下相对路径文件（正斜杠） */

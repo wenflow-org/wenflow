@@ -357,7 +357,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { askConfirm } from '@/views/admin-redesign/useConfirm';
+import { askConfirm } from '@/views/admin/useConfirm';
 // html2canvas 体积大，仅导出图片时动态加载
 import CompletionCard from '@/components/CompletionCard.vue';
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue';
@@ -369,8 +369,8 @@ import ImmersiveMenu from '@/components/ImmersiveMenu.vue';
 import { aiTeachingAPI, type SessionDetail, type WrapupArtifact } from '@/api/aiTeaching';
 import { toast } from '@/utils/toast';
 import api from '@/utils/api';
-import { unwrap } from '@/views/v2/unwrap';
-import { END_WITHOUT_FINISH_LABEL, isClosureGateCode, resolveClosureGateCopy, resolveClosureGateMessage } from '@/views/v2/closureGate';
+import { unwrap } from '@/views/learner/unwrap';
+import { END_WITHOUT_FINISH_LABEL, isClosureGateCode, resolveClosureGateCopy, resolveClosureGateMessage } from '@/views/learner/closureGate';
 import { isProjectionMode } from '@/utils/projection';
 import { replanModeForRecommendation } from '@/utils/replanSignal';
 
@@ -404,7 +404,7 @@ const reportRef = ref<HTMLElement | null>(null);
 const exportingImage = ref(false);
 const completeTaskBusy = ref(false);
 /** 结算门禁（末问未答/小测未闭合/契约未达）时的可执行提示；null 表示无阻断。
- *  与课堂页共用同一份 code → 文案映射（见 views/v2/closureGate.ts）。 */
+ *  与课堂页共用同一份 code → 文案映射（见 views/learner/closureGate.ts）。 */
 const settleBlocked = ref<{ code: string; title: string; message: string } | null>(null);
 const settleBlockedCopy = computed(() => (settleBlocked.value ? resolveClosureGateCopy(settleBlocked.value.code) : null));
 const subjectiveDifficulty = ref<number | undefined>(undefined);

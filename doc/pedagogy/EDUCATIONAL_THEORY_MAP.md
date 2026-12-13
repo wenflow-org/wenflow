@@ -97,7 +97,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### ⑬ 元认知训练（Metacognition）
 - **文献**：Flavell (1979) *Metacognition and cognitive monitoring*（[DOI 10.1037/0003-066X.34.10.906](https://doi.org/10.1037/0003-066X.34.10.906)）。✅ 公认文献
 - **核心观点**：对自身认知过程的计划、监控、评估；元认知监控可被刻意训练。
-- **Wenflow 落点**：**部分**——① metacognitive 链路完整；`teaching-turn.yaml`"理解/负荷须可引用证据"（自检五件事）即元认知证据纪律。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate，并并入最近 10 次完结会话的隐藏自评信号）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/profile-learner-model-agent/profile-aggregator.ts`）→ 教学链消费（`services/ai-teaching/teaching-session-lifecycle.ts` 取偏置 → `services/memory/memory-trace.service.ts`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin-redesign/LearnerDetail.vue`「自评准确度」）。
+- **Wenflow 落点**：**部分**——① metacognitive 链路完整；`teaching-turn.yaml`"理解/负荷须可引用证据"（自检五件事）即元认知证据纪律。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate，并并入最近 10 次完结会话的隐藏自评信号）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/profile-learner-model-agent/profile-aggregator.ts`）→ 教学链消费（`services/ai-teaching/teaching-session-lifecycle.ts` 取偏置 → `services/memory/memory-trace.service.ts`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin/LearnerDetail.vue`「自评准确度」）。
 - **缺口**：**无面向学习者的"自评→对照→校准"训练环节**——`selfAssessmentSignal` 仍是隐藏信号（prompt 明示不主动询问、不在 reply 提及），学习者看不到自己的校准结论与偏置。
 
 ### ⑭ 记忆巩固与睡眠（Memory Consolidation / Sleep）

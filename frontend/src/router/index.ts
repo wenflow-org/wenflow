@@ -26,62 +26,62 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/v2/V2Login.vue'),
+    component: () => import('@/views/learner/V2Login.vue'),
     meta: { title: '登录' }
   },
   {
     path: '/register',
     name: 'Register',
-    component: () => import('@/views/v2/V2Register.vue'),
+    component: () => import('@/views/learner/V2Register.vue'),
     meta: { title: '注册' }
   },
   {
     path: '/reset-password',
     name: 'ResetPassword',
-    component: () => import('@/views/v2/V2ResetPassword.vue'),
+    component: () => import('@/views/learner/V2ResetPassword.vue'),
     meta: { title: '找回密码' }
   },
   {
     path: '/onboarding',
     name: 'V2Onboarding',
-    component: () => import('@/views/v2/V2Onboarding.vue'),
+    component: () => import('@/views/learner/V2Onboarding.vue'),
     meta: { title: '开始使用', requiresAuth: true }
   },
   {
     path: '/dashboard',
     name: 'V2Dashboard',
-    component: () => import('@/views/v2/V2Dashboard.vue'),
+    component: () => import('@/views/learner/V2Dashboard.vue'),
     meta: { title: '学习台', requiresAuth: true }
   },
   {
     path: '/learning-paths',
     name: 'V2LearningPaths',
-    component: () => import('@/views/v2/V2LearningPaths.vue'),
+    component: () => import('@/views/learner/V2LearningPaths.vue'),
     meta: { title: '学习路径', requiresAuth: true }
   },
   {
     path: '/learning-state',
     name: 'V2LearningState',
-    component: () => import('@/views/v2/V2LearningState.vue'),
+    component: () => import('@/views/learner/V2LearningState.vue'),
     meta: { title: '学习状态', requiresAuth: true }
   },
   {
     // 用户侧知识图谱**聚合页**（全部路径；学习页里的图谱只看当前路径）
     path: '/knowledge-map',
     name: 'V2KnowledgeMap',
-    component: () => import('@/views/v2/V2KnowledgeMap.vue'),
+    component: () => import('@/views/learner/V2KnowledgeMap.vue'),
     meta: { title: '知识图谱', requiresAuth: true }
   },
   {
     path: '/learning-path/:id',
     name: 'V2LearningPathDetail',
-    component: () => import('@/views/v2/V2LearningPathDetail.vue'),
+    component: () => import('@/views/learner/V2LearningPathDetail.vue'),
     meta: { title: '学习路径详情', requiresAuth: true }
   },
   {
     path: '/learn/:taskId',
     name: 'V2LearningPage',
-    component: () => import('@/views/v2/V2LearningPage.vue'),
+    component: () => import('@/views/learner/V2LearningPage.vue'),
     meta: { title: '学习中', requiresAuth: true }
   },
   {
@@ -119,35 +119,35 @@ const routes: RouteRecordRaw[] = [
     // 成就 / 学习历史收在个人中心（走 CapabilityShell 分段导航）
     path: '/user/achievements',
     name: 'UserAchievements',
-    component: () => import('@/views/v2/V2Achievements.vue'),
+    component: () => import('@/views/learner/V2Achievements.vue'),
     meta: { title: '成就', requiresAuth: true }
   },
   {
     path: '/user/learning-history',
     name: 'UserLearningHistory',
-    component: () => import('@/views/v2/V2LearningHistory.vue'),
+    component: () => import('@/views/learner/V2LearningHistory.vue'),
     meta: { title: '学习历史', requiresAuth: true }
   },
   {
     path: '/goal-conversation/:conversationId?',
     name: 'V2GoalConversation',
-    component: () => import('@/views/v2/V2GoalConversation.vue'),
+    component: () => import('@/views/learner/V2GoalConversation.vue'),
     meta: { title: '目标规划', requiresAuth: true }
   },
   {
     path: '/library',
     name: 'V2Library',
-    component: () => import('@/views/v2/V2Library.vue'),
+    component: () => import('@/views/learner/V2Library.vue'),
     meta: { title: '资料库', requiresAuth: true }
   },
   // ===== 旧 /v2/* 预览地址已于 2026-11-01 移除（用户拍板）=====
   // 新 UI 上线后这些地址只是重定向，长期无人引用；连带清理见：巡检脚本
   // scripts/ui-audit.mjs --mode=v4-ui 的 v2-* 条目、README 的 /v2 说明。
-  // 另注意：组件名与目录仍沿用 views/v2/ + V2* 前缀（只改了 URL，没改命名）。
+  // 另注意：组件名与目录仍沿用 views/learner/ + V2* 前缀（只改了 URL，没改命名）。
   {
     path: '/admin/login',
     name: 'AdminLogin',
-    component: () => import('@/views/admin-redesign/Login.vue'),
+    component: () => import('@/views/admin/Login.vue'),
     meta: { title: '管理员登录' }
   },
   {
@@ -159,7 +159,7 @@ const routes: RouteRecordRaw[] = [
     // 管理控制台：/admin/:page 反映当前页面（深链/前进后退），动态段置于静态路由之后
     path: '/admin/:page?',
     name: 'AdminConsole',
-    component: () => import('@/views/admin-redesign/AdminConsole.vue'),
+    component: () => import('@/views/admin/AdminConsole.vue'),
     meta: { title: '管理控制台', requiresAdminAuth: true }
   },
   {

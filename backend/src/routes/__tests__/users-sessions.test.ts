@@ -325,11 +325,11 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     const res = await callSessions({});
     const row = (res.body as any).data[0];
     expect(row.durationMinutes).toBe(42);
-    // 学习历史页用它拼摘要（frontend/src/views/v2/V2LearningHistory.vue:301）
+    // 学习历史页用它拼摘要（frontend/src/views/learner/V2LearningHistory.vue:301）
     const parsedMessages = JSON.parse(row.messages);
     expect(parsedMessages).toHaveLength(2);
     expect(parsedMessages[1].content).toBe('B');
-    // 仪表盘用它画课堂时间线（frontend/src/views/v2/V2Dashboard.vue:1138）
+    // 仪表盘用它画课堂时间线（frontend/src/views/learner/V2Dashboard.vue:1138）
     expect(row.parsedState.classroomContext.risk.confusionPoints).toEqual(['类型判断']);
     expect(row.parsedState.pendingCheckpoint.question).toBe(checkpoint.question);
     expect(row.parsedState.pendingCheckpoint.options).toEqual(checkpoint.options);

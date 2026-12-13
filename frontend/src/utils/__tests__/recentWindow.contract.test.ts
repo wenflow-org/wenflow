@@ -12,9 +12,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, '../../../..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 
-const dashboard = read('frontend/src/views/v2/V2Dashboard.vue');
-const state = read('frontend/src/views/v2/V2LearningState.vue');
-const overview = read('frontend/src/views/admin-redesign/Overview.vue');
+const dashboard = read('frontend/src/views/learner/V2Dashboard.vue');
+const state = read('frontend/src/views/learner/V2LearningState.vue');
+const overview = read('frontend/src/views/admin/Overview.vue');
 const backend = read('backend/src/services/admin/platform-overview.service.ts');
 
 describe('近 7 天窗口契约', () => {

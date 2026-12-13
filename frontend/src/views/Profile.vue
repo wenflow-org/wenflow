@@ -129,10 +129,10 @@ import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
 import { toast } from '@/utils/toast'
 import request from '@/utils/api'
 import { learningAPI } from '@/api/learning'
-import { unwrapArray } from '@/views/v2/unwrap'
+import { unwrapArray } from '@/views/learner/unwrap'
 import { conceptBandOf } from '@/utils/graphSemantics'
-import { computeStreakDays } from '@/views/v2/streak'
-import { calendarSessionParams } from '@/views/v2/sessionWindow'
+import { computeStreakDays } from '@/views/learner/streak'
+import { calendarSessionParams } from '@/views/learner/sessionWindow'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
 import { SHOW_USER_AGENT_LOGS } from './user/settings-features'
@@ -141,7 +141,7 @@ import '@/components/user/uc.css'
 const userStore = useUserStore()
 
 /* ---------- 学习概览 KPI（原型 wf-kpis 三卡） ----------
-   连续天数走全站唯一口径 computeStreakDays（views/v2/streak.ts，P1-1 2026-10-04）：
+   连续天数走全站唯一口径 computeStreakDays（views/learner/streak.ts，P1-1 2026-10-04）：
    原先直读 users.streakDays 库字段快照（无实时刷新机制），与学习状态页的实时推算
    跨页打架（同账号同天 1 vs 0），现拉会话按同一算法推算；成就与概念掌握各发一个
    轻请求，失败静默显示「—」，不阻塞资料卡渲染。 */

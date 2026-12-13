@@ -13,7 +13,7 @@
 
 ### 1.2 页面地图（2 置顶 + 5 业务分组）
 
-侧栏导航由 `frontend/src/views/admin-redesign/manifest.ts`（`MOCK_SCENES`）单源定义，统一挂在宿主路由 `/admin/:page?` 下（组件注册见 `AdminConsole.vue`）：
+侧栏导航由 `frontend/src/views/admin/manifest.ts`（`ADMIN_SCENES`）单源定义，统一挂在宿主路由 `/admin/:page?` 下（组件注册见 `AdminConsole.vue`）：
 
 | 分组 | 路由 | 页面名称 | 核心职责 | 组件 |
 |---|---|---|---|---|
