@@ -56,7 +56,7 @@
  * 并可按路径筛选。接口是 self-scoped：只读自己的数据，不接 userId 参数（防越权）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import V2Nav from './V2Nav.vue'
 import MkGraphExplorer from '@/components/mk/MkGraphExplorer.vue'
 import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue'
@@ -64,6 +64,7 @@ import { learningAPI } from '@/api/learning'
 import { useIsDark } from '@/composables/useIsDark'
 import { hasMasterySignal } from '@/utils/graphSemantics'
 
+const route = useRoute()
 const router = useRouter()
 const isDark = useIsDark()
 const theme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light'))
@@ -125,6 +126,16 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
   }
 }
 
+function syncPathQuery(value: string | null) {
+  const cur = typeof route.query.pathId === 'string' ? route.query.pathId : ''
+  const nextVal = value || ''
+  if (cur === nextVal) return
+  const q = { ...route.query }
+  if (nextVal) q.pathId = nextVal
+  else delete q.pathId
+  void router.replace({ query: q })
+}
+
 /** 程序化换路径 */
 async function applyPath(value: string | null) {
   pathId.value = value
@@ -133,6 +144,7 @@ async function applyPath(value: string | null) {
 
 /** 用户主动换路径：切回「全部路径」也走这里 */
 function onPathChange(value: string | null) {
+  syncPathQuery(value)
   void applyPath(value)
 }
 
@@ -162,6 +174,13 @@ function onPractice(node?: MkGraphNode | null) {
 }
 
 onMounted(async () => {
+  const initialPathId = typeof route.query.pathId === 'string' ? route.query.pathId.trim() : ''
+  if (initialPathId) {
+    pathId.value = initialPathId
+    await load(initialPathId, true)
+    loading.value = false
+    return
+  }
   await load(null, true)
   if (error.value) return
   // 首次进来若「全部路径」过大，先落到最近一条路径；用户可切回全部。

@@ -121,7 +121,7 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(plain.find('.nc__item-go').exists()).toBe(false);
   });
 
-  it('AI 任务行有 pathId 时可点进路径，并保留段末「全部调用日志」出口', async () => {
+  it('AI 任务行有 pathId 时可点进路径，且默认收起面向开发者的「全部调用日志」出口', async () => {
     const w = await mountCenter();
     await w.find('.nc__bell').trigger('click');
     await flushPromises();
@@ -131,8 +131,7 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     const link = w.find('.nc__task-content--link');
     expect(link.exists()).toBe(true);
     expect(link.attributes('href')).toContain('/learning-path/p1');
-    expect(w.find('.nc__all-logs').exists()).toBe(true);
-    expect(w.find('.nc__all-logs').attributes('href')).toBe('/user/agent-logs');
+    expect(w.find('.nc__all-logs').exists()).toBe(false);
   });
 
   it('× 同级的操作有明确文本（title/aria-label 说「移除」）', async () => {

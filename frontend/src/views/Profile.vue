@@ -104,7 +104,7 @@
                 <span class="profile-menu__chev" aria-hidden="true">›</span>
               </router-link>
             </li>
-            <li>
+            <li v-if="SHOW_USER_AGENT_LOGS">
               <router-link to="/user/agent-logs" class="profile-menu__item">
                 <ScrollText :size="18" :stroke-width="1.75" aria-hidden="true" />
                 <span>调用日志</span>
@@ -135,6 +135,7 @@ import { computeStreakDays } from '@/views/v2/streak'
 import { calendarSessionParams } from '@/views/v2/sessionWindow'
 import { localDateKeyFromIso } from '@/utils/date'
 import { useUserStore } from '../stores/user'
+import { SHOW_USER_AGENT_LOGS } from './user/settings-features'
 import '@/components/user/uc.css'
 
 const userStore = useUserStore()

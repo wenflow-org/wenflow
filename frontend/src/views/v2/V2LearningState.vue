@@ -278,7 +278,10 @@
               <template v-else-if="!warningRows.length">
                 <!-- 只剩「建议」行：诊断行整段取自 warningCopy/headline（= 首页破冰话术），已删；
                      建议也只在有真实动作时才出——nextStep 同样属首页引导句，不再回落复读 -->
-                <div v-if="advicePlan" class="guide">
+                <!-- 有待处理调整时不再在卡头复读「查看当前路径」类建议：
+                     同一件事的具体实例（路径名 / 判断 / 依据 / 按钮）紧随其下，
+                     两条都在反而出现两组「保持原计划」（2026-12-13 高数据账号走查）。 -->
+                <div v-if="advicePlan && !pendingAdjust.length" class="guide">
                   <p class="guide__plan">
                     <span>{{ advicePlan }}</span>
                   </p>
@@ -336,21 +339,13 @@
               </article>
             </div>
 
-            <div v-if="hasKpiData && hasAdvisoryAction && pendingAdjust.length === 1" class="advisory__actions">
-              <button
-                type="button"
-                class="adv-btn adv-btn--primary"
-                :disabled="replanBusy || !!adoptBlockReason || !pendingAdjust[0]?.pathId"
-                :title="adoptBlockReason || undefined"
-                :aria-expanded="confirmingId === pendingAdjust[0]?.id"
-                @click="openAdjustConfirmation(pendingAdjust[0])"
-              >查看并确认调整</button>
-              <button type="button" class="adv-btn adv-btn--ghost" :disabled="replanBusy" @click="keepSuggestion()">保持原计划</button>
-            </div>
-            <p v-else-if="hasKpiData && hasAdvisoryAction && pendingAdjust.length > 1" class="advisory__multi">
+            <!-- 单条待确认时动作只在下方卡片里出现一次（2026-12-13）：此前卡头另有一组
+                 「查看并确认调整 / 保持原计划」，与卡片里的「查看影响范围 / 保持原计划」
+                 是同一动作的两套文案，同一屏出现两组确认入口。 -->
+            <p v-if="hasKpiData && hasAdvisoryAction && pendingAdjust.length > 1" class="advisory__multi">
               有 {{ pendingAdjust.length }} 条待确认调整，请逐条查看。
             </p>
-            <div v-else-if="hasKpiData && hasAdvisoryAction && guideActions[0]" class="advisory__actions">
+            <div v-else-if="hasKpiData && hasAdvisoryAction && !pendingAdjust.length && guideActions[0]" class="advisory__actions">
               <router-link class="adv-btn adv-btn--primary" :to="guideActions[0].resolved">{{ guideActions[0].action }}</router-link>
             </div>
             <!-- 回执行（原型 wf-advisory__done）：采用 / 保持成功后就地播报，不靠 toast 一次性带过 -->
@@ -502,6 +497,11 @@
                 <strong>掌握分布</strong>
                 <span class="band__meta">{{ masteryMeta }}</span>
               </div>
+              <router-link
+                v-if="masteryLoaded && masteryOk && masteryBuckets.total"
+                to="/knowledge-map"
+                class="band__link"
+              >查看图谱 ›</router-link>
             </div>
             <div class="band__body">
               <div v-if="!masteryLoaded" class="chart__loading"><SkeletonLoader variant="lines" :count="3" /></div>
@@ -1584,11 +1584,6 @@ function cardAdjustBlockReason(card: DecisionCard): string {
   const policy = card.pathId ? pathPolicies.value[card.pathId] : undefined;
   return adjustmentModeBlockReason(policy ?? null, 'replan');
 }
-/** 建议卡主按钮「采用建议」的禁用原因（落在第一条待确认调整上） */
-const adoptBlockReason = computed(() => {
-  const card = pendingAdjust.value[0];
-  return card ? cardAdjustBlockReason(card) : '';
-});
 const autoHandled = computed(() =>
   decisions.value.filter((d) => d.kind === 'kp-carryover' || d.kind === 'concept-watch' || d.kind === 'pace')
 );
@@ -2694,6 +2689,22 @@ function loadGuidance() {
 .band__chev { flex: 0 0 auto; color: var(--faint); transition: transform 0.2s ease; }
 .band__chev--open { transform: rotate(180deg); }
 .band__extra { padding-right: 12px; }
+.band__link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px 0 8px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.band__link:hover { color: var(--blue-deep); }
+.state__mastery .band__head { flex-wrap: nowrap; }
+.state__mastery .band__title { flex: 1 1 auto; }
 .band__body { padding: 0 16px 16px; }
 .band.sidecard .band__title { padding: 12px 16px; }
 .band.sidecard .band__body { padding: 0 16px 14px; }

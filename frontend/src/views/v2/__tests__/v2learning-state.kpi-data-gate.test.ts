@@ -60,7 +60,13 @@ function trendsWithLsB() {
   return out;
 }
 
-function mockApi(opts: { sessions?: unknown[]; nodes?: unknown[]; warnings?: unknown[] }) {
+function mockApi(opts: {
+  sessions?: unknown[];
+  nodes?: unknown[];
+  warnings?: unknown[];
+  decisions?: unknown[];
+  todayActions?: unknown[];
+}) {
   getMock.mockImplementation((url: string) => {
     const u = String(url);
     if (u.includes('/users/me/sessions')) return Promise.resolve({ success: true, data: opts.sessions ?? [] });
@@ -73,8 +79,8 @@ function mockApi(opts: { sessions?: unknown[]; nodes?: unknown[]; warnings?: unk
       return Promise.resolve({
         success: true,
         data: {
-          copy: FATIGUE_COPY,
-          decisions: [
+          copy: { ...FATIGUE_COPY, todayActions: opts.todayActions ?? [] },
+          decisions: opts.decisions ?? [
             {
               id: 'pace',
               kind: 'pace',
@@ -181,6 +187,43 @@ describe('学习状态页数据门（#41）', () => {
     expect(w.text()).toContain('当前无需调整，有需要时会在这里提醒。');
     expect(w.find('.advisory__sub').exists()).toBe(true);
     expect(w.text()).toContain('近期自动调控记录');
+  });
+
+  /* 2026-12-13 高数据账号走查：单条路径调整在卡头出现一次（查看并确认调整 / 保持原计划），
+     下方「待我处理」卡片里又出现一次（查看影响范围 / 保持原计划），同屏两组确认入口。 */
+  it('单条待确认调整：动作只在卡片里出现一次，不在卡头复读', async () => {
+    mockApi({
+      sessions: [{ startTime: new Date().toISOString(), durationMinutes: 30 }],
+      nodes: [],
+      todayActions: [{ title: '查看当前路径', desc: '回到当前任务确认状态影响', action: '查看当前路径', to: 'path-detail' }],
+      decisions: [
+        {
+          id: 'adj-1',
+          kind: 'path-adjust',
+          pathId: 'lp-1',
+          pathTitle: '乡土社会结构：概念界定与题目审读',
+          captured: '「区分公德与私德标准」仍不稳定',
+          judgment: '之后的推进方式需要重新确认',
+          body: '系统判断当前学习者状态与知识背景提示，之后的推进方式需要重新确认。',
+          at: '2026-12-10T10:19:00.000Z',
+          priority: 'warning'
+        }
+      ]
+    });
+    const w = mount(V2LearningState);
+    await flushPromises();
+
+    expect(w.findAll('.ctl-card')).toHaveLength(1);
+    expect(w.find('.ctl-card').text()).toContain('系统判断当前学习者状态与知识背景提示');
+    // 卡头不再有第二组确认入口，也不再复读「查看当前路径」类建议
+    expect(w.find('.advisory__actions').exists()).toBe(false);
+    expect(w.find('.guide__plan').exists()).toBe(false);
+    expect(w.text()).not.toContain('查看并确认调整');
+    expect(w.text()).not.toContain('回到当前任务确认状态影响');
+    // 「保持原计划」全页只剩卡片里那一颗
+    expect(w.text().match(/保持原计划/g)).toHaveLength(1);
+    expect(w.findAll('.ctl-card__actions button').map((b) => b.text()))
+      .toEqual(['查看影响范围', '查看路径', '保持原计划']);
   });
 
   it('同时有真预警时：诊断/建议破冰话术退场，预警接管（2026-11-05 PC 自查矛盾修复）', async () => {

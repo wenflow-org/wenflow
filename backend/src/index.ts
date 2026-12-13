@@ -134,7 +134,7 @@ export async function startServer() {
     promptHotReloadService.start();
     logger.info(`🚀 Server is running on port ${PORT}`);
     logger.info(`📚 API Documentation: http://localhost:${PORT}/api`);
-    logger.info(`🤖 EduClaw Gateway: Agent-Driven Architecture`);
+    logger.info(`🤖 WenFlow Gateway: Agent-Driven Architecture`);
   } catch (error) {
     if (error instanceof InstanceConflictError) {
       // 单实例冲突：直接失败退出，不走 shutdown（未持有任何运行时资源；锁也不在本进程手里）

@@ -406,7 +406,7 @@
                   </ul>
                   <p v-if="graphMeta" class="kp__hint">
                     {{ graphMeta.nodeCount }} 个概念 · {{ graphMeta.edgeCount }} 条关系
-                    <router-link to="/knowledge-map" class="kp__more">查看完整图谱 →</router-link>
+                    <router-link :to="pathId ? { path: '/knowledge-map', query: { pathId } } : '/knowledge-map'" class="kp__more">查看完整图谱 →</router-link>
                   </p>
                 </template>
                 <ol v-else class="kp__list">

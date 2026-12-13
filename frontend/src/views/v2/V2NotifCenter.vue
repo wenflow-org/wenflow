@@ -214,10 +214,10 @@
                   </li>
                 </ul>
               </div>
-              <!-- 记录段末出口：查看更早（截断时）+ 全部调用日志（始终） -->
-              <div class="nc__feed-foot">
+              <!-- 记录段末出口：查看更早（截断时）+ 全部调用日志（仅在开放调用日志入口时展示） -->
+              <div v-if="feedTruncated || SHOW_USER_AGENT_LOGS" class="nc__feed-foot">
                 <button v-if="feedTruncated" type="button" class="nc__more" @click="feedLoadMore">查看更早 ›</button>
-                <router-link to="/user/agent-logs" class="nc__all-logs">查看全部调用日志 ›</router-link>
+                <router-link v-if="SHOW_USER_AGENT_LOGS" to="/user/agent-logs" class="nc__all-logs">查看全部调用日志 ›</router-link>
               </div>
             </div>
 
@@ -256,6 +256,7 @@ import { aiTeachingAPI, type ActiveSessionInfo } from '@/api/aiTeaching';
 import { getAgentLogs } from '@/api/userCustom';
 import { agentLabelOf } from './agent-labels';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
+import { SHOW_USER_AGENT_LOGS } from '@/views/user/settings-features';
 
 const router = useRouter();
 
