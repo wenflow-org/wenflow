@@ -81,6 +81,9 @@ function toggle(e: MouseEvent, on: boolean) {
      暗色主题下同理（#305f4e → #388a5f），同时仍不是荧光色。 */
   --mk-switch-track-on: color-mix(in srgb, var(--mk-green) 52%, var(--mk-surface-3));
   --mk-switch-track-warn: color-mix(in srgb, var(--mk-amber) 52%, var(--mk-surface-3));
+  /* 轨道描边（2026-12-13 对比度复核）：原先只剩 --mk-line，对白卡 1.21:1，关态开关
+     几乎读成空白。50% 墨混线约 #808b9c，对白卡 3.45:1，两种状态共用一道清晰边界。 */
+  --mk-switch-track-line: color-mix(in srgb, var(--mk-ink) 50%, var(--mk-line));
   /* 旋钮恒为亮面：用「实心底上的白色」（--mk-on-fill，明暗同值）兑一点墨，两个主题都近似白。
      不能拿 --mk-ink 与 --mk-surface 混色——暗色下两者都是深色，会混出一颗黑芯（2026-12-06 走查实测 #353638）。 */
   --mk-switch-knob: color-mix(in srgb, var(--mk-on-fill) 90%, var(--mk-ink));
@@ -94,7 +97,7 @@ function toggle(e: MouseEvent, on: boolean) {
   width: 36px;
   height: 20px;
   border-radius: var(--mk-radius-pill);
-  border: 1px solid var(--mk-line);
+  border: 1px solid var(--mk-switch-track-line);
   background: var(--mk-surface-3);
   transition: background 0.15s var(--mk-ease-out), border-color 0.15s var(--mk-ease-out);
 }
@@ -106,13 +109,13 @@ function toggle(e: MouseEvent, on: boolean) {
   height: 14px;
   border-radius: var(--mk-radius-pill);
   background: var(--mk-switch-knob);
-  border: 1px solid color-mix(in srgb, var(--mk-ink) 12%, transparent);
+  /* 旋钮边界同样要能看见：12% 只有 1.07:1，55% 墨在轨道上约 3.2:1。 */
+  border: 1px solid color-mix(in srgb, var(--mk-ink) 55%, transparent);
   box-sizing: border-box;
   transition: transform 0.15s var(--mk-ease-out);
 }
 .mk-switch--on .mk-switch__track {
   background: var(--mk-switch-track-on);
-  border-color: color-mix(in srgb, var(--mk-green) 58%, var(--mk-line));
 }
 .mk-switch--on .mk-switch__knob { transform: translateX(16px); }
 /* 2026-12-11 用户走查「启用颜色不对」：轨道是绿的，状态词却还是 muted 灰——
@@ -122,7 +125,6 @@ function toggle(e: MouseEvent, on: boolean) {
 /* 已开启但未就绪：仍是「开」，颜色改琥珀——绿色只留给「开了且能跑」 */
 .mk-switch--warn.mk-switch--on .mk-switch__track {
   background: var(--mk-switch-track-warn);
-  border-color: color-mix(in srgb, var(--mk-amber) 58%, var(--mk-line));
 }
 .mk-switch--warn .mk-switch__state { color: var(--mk-amber); font-weight: 700; }
 .mk-switch__label { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-ink); }

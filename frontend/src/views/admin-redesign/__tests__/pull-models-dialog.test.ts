@@ -369,4 +369,11 @@ describe('PullModelsDialog', () => {
     await open(w)
     expect(w.find('.pmd-row__test').exists()).toBe(false)
   })
+
+  it('同一上游多别名：非裸 id 标注「同一上游：裸 id」', async () => {
+    const w = mountDialog([], '', ['muse-ember-1.1', 'meta/muse-ember-1.1:free', 'BAAI/bge-m3'])
+    await open(w)
+    expect(rowOf(w, 'meta/muse-ember-1.1:free').find('.pmd-row__alias-hint').text()).toBe('同一上游：muse-ember-1.1')
+    expect(rowOf(w, 'BAAI/bge-m3').find('.pmd-row__alias-hint').exists()).toBe(false)
+  })
 })

@@ -732,6 +732,11 @@ onMounted(async () => {
   .ss-col--status { width: 80px; }
   .ss-col--act { width: 96px; }
 }
+/* 1920 档：默认 token 的 IP 列放不下「127.0.0.1（本机）」，9/11 行折成两行并把行高撑到 66px。
+   150px 可单行；4K 若 token 本身更宽则继续用 token。 */
+@media (min-width: 1600px) {
+  .ss-col--ip { width: max(var(--mk-col-id), 150px); }
+}
 /* 状态列要容得下「已过期 / 已撤销」3 字徽章：max(token, 88px = 54 + 32 内衬 + 2px 余量)。 */
 .ss-col--status { width: max(var(--mk-col-badge), 88px); }
 @media (max-width: 1599px) {

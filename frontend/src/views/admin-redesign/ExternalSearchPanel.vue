@@ -44,7 +44,16 @@
       <p class="xsp__members">{{ group.members.map((m) => m.name).join(' · ') }}</p>
     </div>
 
+    <p v-if="cardProbe" class="xsp__probe" :class="cardProbe.ok ? 'is-ok' : 'is-bad'" role="status">{{ cardProbe.text }}</p>
+
     <div class="xsp__foot">
+      <button
+        type="button"
+        class="mk-link"
+        :disabled="cardTesting || loading || !primaryProbeTargets.length"
+        title="用已保存的密钥与地址，实测当前主用的搜索 / 抓取服务；不写库"
+        @click="testPrimaryProviders"
+      >{{ cardTesting ? '测试中…' : '测试' }}</button>
       <button type="button" class="mk-btn mk-btn--sm" @click="openConfig">配置</button>
     </div>
 
@@ -58,6 +67,7 @@
           <div class="mk-modal__body xsp-config">
             <section class="xsp-sec">
               <h4 class="mk-section__title">服务</h4>
+              <p class="xsp-sec__hint">搜索只选一家；抓取按顺序回退——主用失败时自动试下一家。</p>
               <div v-for="channel in configTarget?.channels ?? []" :key="channel.id" class="xsp-row">
                 <span class="xsp-row__k">{{ channel.label }}</span>
                 <div class="xsp-row__ctrl">
@@ -106,15 +116,19 @@
 
             <section class="xsp-sec">
               <h4 class="mk-section__title">密钥与地址</h4>
+              <!-- 测试语义（2026-12-13 用户「联网这块不顺手」）：探测走的是**已保存**的
+                   provider 配置；刚改完密钥就点「测试」测到的仍是旧值，必须先保存。 -->
+              <p class="xsp-sec__hint">测试使用已保存的密钥与地址；改完请先保存再测试。</p>
               <div v-for="provider in chainProviders" :key="provider.id" class="xsp-provider">
                 <header class="xsp-provider__head">
                   <strong class="xsp-provider__name">{{ provider.label }}</strong>
                   <span v-if="!provider.configured" class="mk-badge mk-badge--sm mk-badge--warn">缺少密钥</span>
                   <span class="xsp-provider__spacer"></span>
                   <button
-                    v-if="hasChainChannel && !isPrimaryOf(provider.id)"
+                    v-if="hasChainChannel && inFetchChain(provider.id) && !isPrimaryOf(provider.id)"
                     type="button"
                     class="mk-link"
+                    title="把这个服务提到抓取链首位（搜索主用在上面单独选）；密钥可以保存时一起补"
                     @click="setPrimaryOf(provider.id)"
                   >设为主用</button>
                   <button
@@ -203,9 +217,15 @@ const configErrorText = ref('')
 const enabled = ref(true)
 const stateFailed = ref(false)
 const toggling = ref(false)
+/* 卡面直测（2026-12-13）：此前只有打开配置弹窗才能知道服务通不通，
+   而弹窗里的「测试」读的是已保存配置，与卡面看到的是同一份。
+   卡面给一条测试入口，用已保存的主用服务实测搜索 + 抓取，结果就地显示。 */
+const cardProbe = ref<{ ok: boolean; text: string } | null>(null)
+const cardTesting = ref(false)
 
 function applyConfig(cfg: PluginConfig | null) {
   config.value = cfg
+  cardProbe.value = null
 }
 
 function summaryOf(cfg: PluginConfig): Array<{ k: string; v: string }> {
@@ -236,6 +256,42 @@ const health = computed<{ bad: boolean; label: string }>(() => {
     .filter((p): p is Provider => !!p && !p.configured)
   return { bad: missing.length > 0, label: missing.map((p) => p.label).join(' / ') }
 })
+
+/** 卡面测试只测两条链的链首（搜索单档 / 抓取主用），去重后逐个实测 */
+const primaryProbeTargets = computed<Array<{ id: string; label: string }>>(() => {
+  const cfg = config.value
+  if (!cfg) return []
+  const ids = [...new Set(cfg.channels.map((ch) => ch.order[0]).filter((id): id is string => !!id))]
+  return ids.map((id) => ({ id, label: cfg.providers.find((p) => p.id === id)?.label || id }))
+})
+
+async function testPrimaryProviders() {
+  if (cardTesting.value) return
+  const targets = primaryProbeTargets.value
+  if (!targets.length) {
+    toast.error('还没有配置搜索服务')
+    return
+  }
+  cardTesting.value = true
+  cardProbe.value = null
+  try {
+    const parts: string[] = []
+    for (const target of targets) {
+      const res = await adminPluginsApi.testProvider('web', target.id)
+      const data = res.data?.data ?? {}
+      if (!data.ok) {
+        cardProbe.value = { ok: false, text: `${target.label}：${String(data.detail || '测试失败')}` }
+        return
+      }
+      parts.push(`${target.label} ${String(data.detail || '可达')}（${Number(data.latencyMs || 0)}ms）`)
+    }
+    cardProbe.value = { ok: true, text: parts.join('；') }
+  } catch (e) {
+    cardProbe.value = { ok: false, text: errMsg(e) }
+  } finally {
+    cardTesting.value = false
+  }
+}
 
 async function loadConfig() {
   loading.value = true
@@ -380,6 +436,12 @@ function isPrimaryOf(providerId: string): boolean {
     .filter((ch) => !ch.single && orderOf(ch.id).includes(providerId))
   return chains.length > 0 && chains.every((ch) => orderOf(ch.id)[0] === providerId)
 }
+/** 「设为主用」只作用于抓取链：搜索是单档选择，不该出现一枚点了没反应的按钮 */
+function inFetchChain(providerId: string): boolean {
+  return (configTarget.value?.channels ?? []).some(
+    (ch) => !ch.single && orderOf(ch.id).includes(providerId),
+  )
+}
 function setPrimaryOf(providerId: string) {
   const next: Record<string, string[]> = { ...orderDraft.value }
   for (const channel of configTarget.value?.channels ?? []) {
@@ -500,9 +562,20 @@ defineExpose({ refresh })
   padding: 12px 16px 0;
   border-top: 1px solid var(--mk-line);
 }
+/* 卡面直测结果：与卡片正文同左缘，成功绿 / 失败红；长错误在 60em 内折行 */
+.xsp__probe {
+  margin: 8px 16px 0;
+  max-width: 60em;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.xsp__probe.is-ok { color: var(--mk-green); }
+.xsp__probe.is-bad { color: var(--mk-red); }
 
 .xsp-config { display: flex; flex-direction: column; gap: 18px; }
 .xsp-sec { display: flex; flex-direction: column; gap: var(--wf-space-3); }
+.xsp-sec__hint { margin: calc(-1 * var(--wf-space-1)) 0 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.5; }
 .xsp-row { display: flex; align-items: center; gap: var(--wf-space-3); }
 .xsp-row__k { flex: none; width: 42px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .xsp-row__ctrl { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; flex: 1 1 auto; }

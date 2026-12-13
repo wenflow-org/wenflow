@@ -263,7 +263,9 @@ const colsSummary = computed(() => {
   position: relative;
   z-index: 1;
   border-radius: var(--mk-radius-xs) var(--mk-radius-xs) 0 0;
-  background: var(--ovbars-bar-bg, color-mix(in srgb, var(--mk-blue) 55%, var(--mk-surface-3)));
+  /* 历史日原 55% 蓝对白卡只有 2.41:1（2026-12-13 对比度复核），抬到 75%（3.30:1）；
+     今日柱仍是 full 蓝 4.93:1，靠明度差继续突出。 */
+  background: var(--ovbars-bar-bg, color-mix(in srgb, var(--mk-blue) 75%, var(--mk-surface-3)));
 }
 .ovbars__bar--green { background: linear-gradient(180deg, color-mix(in srgb, var(--mk-green) 72%, white), var(--mk-green)); opacity: 1; }
 .ovbars__bar--amber { background: linear-gradient(180deg, color-mix(in srgb, var(--mk-amber) 72%, white), var(--mk-amber)); }

@@ -866,6 +866,9 @@ const groupedScenes = computed(() => {
      无关。200 = 图标列 + 标签 + 计数徽标（Skill 目录 29）刚好排下，右侧留 ~30 兜底。
      标签是 nowrap：再往下收（<190）「学习者卡库」会被裁。 */
   --mshell-side-w: clamp(200px, 12vw, 256px);
+  /* 折叠轨宽度：64px 时图标与可点区只有 20×28，4K 下尤其像一排小点（2026-12-13 用户反馈）。
+     基础档 72，随 2560 / 4K 字级递增；折叠态的所有尺寸都从这里派生。 */
+  --mshell-collapsed-w: 72px;
   grid-template-columns: var(--mshell-side-w) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   /* 悬浮批量命令栏的左侧偏移与侧栏同源，宽屏下自动保持内容区居中 */
@@ -1501,6 +1504,7 @@ const groupedScenes = computed(() => {
   .mshell__logo-full { height: 38px; }
 }
 @media (min-width: 2560px) {
+  .mshell { --mshell-collapsed-w: 80px; }
   .mshell__side { padding: 16px 14px 12px; gap: var(--wf-space-2); }
   .mshell__logo-full { height: 42px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
@@ -1514,7 +1518,7 @@ const groupedScenes = computed(() => {
    退除 CSS zoom 后，.ac 内只剩 token 放大；导航/顶栏仍是 2560 档的
    56px 高与 200~256px 轨宽，在 3840 宽画布上显得过细。 */
 @media (min-width: 3400px) {
-  .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); }
+  .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); --mshell-collapsed-w: 96px; }
   .mshell__side { padding: 20px 18px 16px; gap: var(--wf-space-4); }
   .mshell__logo-full { height: 48px; }
   .mshell__item { padding: 12px 16px; gap: var(--wf-space-3); }
@@ -1526,24 +1530,43 @@ const groupedScenes = computed(() => {
   .mshell__search { flex: 0 1 440px; max-width: 440px; }
 }
 
+/* ≥3000 时内容收在 2800px 并居中（mk-primitives.css）。顶栏若继续通栏，
+   面包屑停在 x≈326、H1 从 x≈693 起（4K@100% 实测错位 367px），页头被读成两截。
+   这里把顶栏左右内衬算成与页内容同一列：main 宽 3540 → 内衬 392，
+   面包屑与 H1 都落在 x≈692；折叠/展开侧栏都成立。 */
+@media (min-width: 3000px) {
+  .mshell__top {
+    padding-inline: max(22px, calc((100% - 2800px) / 2 + 22px));
+  }
+}
+
 /* 侧栏折叠（D5）：用户切换 data-collapsed 驱动 icon-only 模式；
    与 <860px 媒体查询兜底共用同一套隐藏规则 */
-.mshell[data-collapsed='true'] { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
+.mshell[data-collapsed='true'] { grid-template-columns: var(--mshell-collapsed-w) minmax(0, 1fr); --mk-batchbar-inset: var(--mshell-collapsed-w); }
 .mshell[data-collapsed='true'] .mshell__item-label,
 .mshell[data-collapsed='true'] .mshell__item-badge,
 .mshell[data-collapsed='true'] .mshell__item-dot,
 .mshell[data-collapsed='true'] .mshell__caption { display: none; }
 /* 折叠轨里「收起导航」只剩图标（文字会撑破 64px 轨道） */
 .mshell[data-collapsed='true'] .mshell__foot { padding: 8px 0 0; }
-.mshell[data-collapsed='true'] .mshell__collapse { justify-content: center; padding: 8px 0; }
+.mshell[data-collapsed='true'] .mshell__collapse { justify-content: center; padding: 9px 0; }
 .mshell[data-collapsed='true'] .mshell__collapse-label { display: none; }
-.mshell[data-collapsed='true'] .mshell__item { justify-content: center; padding: 4px 0; }
+.mshell[data-collapsed='true'] .mshell__collapse-icon svg { width: 20px; height: 20px; }
+/* 折叠轨的画布只有 72px：图标 17→20、行高 28→38，可点区不再比鼠标指针还窄。
+   展开态图标仍是 17，折叠态的放大只在这里生效，不影响列表密度。 */
+/* width:100% 是必要的：button 作为 grid 子项时 auto 宽按内容收缩，实测只拿到图标那 20px，
+   折叠轨里整条 48px 只有中间一小块可点。撑满后选中胶囊也才是一整条。 */
+.mshell[data-collapsed='true'] .mshell__item { width: 100%; justify-content: center; padding: 9px 0; }
 .mshell[data-collapsed='true'] .mshell__group-body .mshell__item { padding-left: 0; }
-.mshell[data-collapsed='true'] .mshell__item-glyph { display: inline-flex; }
+.mshell[data-collapsed='true'] .mshell__item-glyph,
+.mshell[data-collapsed='true'] .mshell__item-glyph svg { display: inline-flex; width: 20px; height: 20px; }
 .mshell[data-collapsed='true'] .mshell__logo-full { display: none; }
 .mshell[data-collapsed='true'] .mshell__logo-mark { display: block; }
 .mshell[data-collapsed='true'] .mshell__brand { justify-content: center; padding: 2px 0 0; }
-.mshell[data-collapsed='true'] .mshell__pinned { justify-content: center; padding-bottom: 8px; border-bottom: 0; }
+/* 不要在这里写 justify-content:center：置顶区是 grid，center 会把自动列收到图标的 24px，
+   按钮跟着只剩 24 宽（组内区没有这条，所以一直是整条可点）。居中交给按钮自己的
+   justify-content，列宽保持撑满。 */
+.mshell[data-collapsed='true'] .mshell__pinned { padding-bottom: 8px; border-bottom: 0; }
 .mshell[data-collapsed='true'] .mshell__group { margin-top: 10px; }
 /* 折叠态组间分隔线:单字按钮平铺无分组上下文,用细线+留白恢复结构 */
 .mshell[data-collapsed='true'] .mshell__group + .mshell__group {
@@ -1551,9 +1574,28 @@ const groupedScenes = computed(() => {
   padding-top: 10px;
   border-top: 1px solid var(--mk-line, #2f3239);
 }
+/* 大屏折叠轨随字级再抬一档：2560 图标 22 / 行高 42，4K 图标 24 / 行高 48。
+   放在折叠规则之后，避免被上面的 4px/9px 内边距覆盖。 */
+@media (min-width: 2560px) {
+  .mshell[data-collapsed='true'] .mshell__item { padding: 10px 0; }
+  .mshell[data-collapsed='true'] .mshell__item-glyph,
+  .mshell[data-collapsed='true'] .mshell__item-glyph svg { width: 22px; height: 22px; }
+  .mshell[data-collapsed='true'] .mshell__collapse { padding: 9px 0; }
+  .mshell[data-collapsed='true'] .mshell__collapse-icon,
+  .mshell[data-collapsed='true'] .mshell__collapse-icon svg { width: 22px; height: 22px; }
+}
+@media (min-width: 3400px) {
+  .mshell[data-collapsed='true'] .mshell__item { padding: 12px 0; }
+  .mshell[data-collapsed='true'] .mshell__item-glyph,
+  .mshell[data-collapsed='true'] .mshell__item-glyph svg { width: 24px; height: 24px; }
+  .mshell[data-collapsed='true'] .mshell__collapse { padding: 10px 0; }
+  .mshell[data-collapsed='true'] .mshell__collapse-icon,
+  .mshell[data-collapsed='true'] .mshell__collapse-icon svg { width: 24px; height: 24px; }
+  .mshell[data-collapsed='true'] .mshell__logo-mark { width: 40px; height: 40px; }
+}
 
 @media (max-width: 860px) {
-  .mshell { grid-template-columns: 64px minmax(0, 1fr); --mk-batchbar-inset: 64px; }
+  .mshell { grid-template-columns: var(--mshell-collapsed-w) minmax(0, 1fr); --mk-batchbar-inset: var(--mshell-collapsed-w); }
   .mshell__item-label,
   .mshell__item-badge,
   .mshell__item-dot,
@@ -1664,6 +1706,8 @@ html[data-theme='dark'] {
   .mshell__group { margin-top: 6px; }
   .mshell__pinned { padding-bottom: 6px; }
   .mshell__caption { margin-bottom: 0; }
+  /* 折叠轨的行高也随视口收：1080 档 38→36，仍比原来的 28 大，同时保住一屏放得下 */
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 8px; padding-bottom: 8px; }
 }
 
 /* ≤900px 高（1280×720 / 1536×864 / 1024×768）：1100 档收完仍放不下 1–4 项（2026-12-03
@@ -1676,7 +1720,10 @@ html[data-theme='dark'] {
   .mshell__group { margin-top: 4px; }
   .mshell__pinned { padding-bottom: 4px; }
   .mshell__caption { line-height: 1.25; }
-  /* 图标轨（≤1024 宽强制折叠）：组分隔线的留白也收一档，否则 1024×768 下「健康中心」差 30px */
+  /* 图标轨（≤1024 宽强制折叠）：组分隔线与行高一起收一档，否则 1024×768 下「健康中心」差 30px。
+     分组 margin 必须带折叠前缀：基础行与短视口行的选择器权重相同，不带会被 10px 反压。 */
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 5px; padding-bottom: 5px; }
+  .mshell[data-collapsed='true'] .mshell__group { margin-top: 6px; }
   .mshell[data-collapsed='true'] .mshell__group + .mshell__group { margin-top: 8px; padding-top: 6px; }
 }
 /* ≤740px 高（1280×720）：再收最后 50px 让 19 项一屏放下；行高 24px 仍够鼠标点选 */
@@ -1684,5 +1731,7 @@ html[data-theme='dark'] {
   .mshell__item { padding-top: 2px; padding-bottom: 2px; }
   .mshell__group { margin-top: 2px; }
   .mshell__brand { min-height: 38px; }
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 3px; padding-bottom: 3px; }
+  .mshell[data-collapsed='true'] .mshell__group { margin-top: 2px; }
 }
 </style>

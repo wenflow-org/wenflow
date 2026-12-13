@@ -77,11 +77,12 @@
     <div v-else-if="!hasReport && !generating && !pendingAudit" class="mk-card sa-recent">
       <div class="mk-card__head sa-recent__head">
         <h3 class="mk-card__title">最近可评审的会话</h3>
-        <span class="mk-card__meta">已结束的虚拟学习者黑盒运行 · 点一条确认后生成/打开报告</span>
         <div class="sa-recent__head-actions">
           <!-- 2026-12-12 用户「全选、筛选，设计的太独特了」：原先卡头只有「刷新」，
                批量入口是一条悬浮的 checkbox + 按钮，列表里「已有报告 / 未生成」混排却没法筛。
-               现在筛选回到卡头（按报告状态，带计数），批量动作收进全站统一的底部批量条。 -->
+               现在筛选回到卡头（按报告状态，带计数），批量动作收进全站统一的底部批量条。
+               2026-12-13 用户「顶部都又刷新了，这里刷新干嘛」：卡内刷新钮撤除，
+               列表改由顶栏固定刷新广播（watch liveRefreshSeq）与回到前台时重拉。 -->
           <MkPillSelect
             :model-value="recentFilter"
             label="状态"
@@ -90,9 +91,6 @@
             :active="recentFilter !== 'all'"
             @update:model-value="onRecentFilter"
           />
-          <button type="button" class="mk-link" :disabled="recentLoading" @click="loadRecent">
-            {{ recentLoading ? '加载中…' : '刷新' }}
-          </button>
         </div>
       </div>
       <!-- 中断续跑（2026-12-10）：批量进行中切走/刷新页面，前端进度会丢；队列落在
@@ -312,7 +310,7 @@ import MkLoading from '@/components/mk/MkLoading.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import type { FilterOption } from '@/components/mk/adminFilterSelect'
-import { errMsg, shortId, timeAgo } from './live'
+import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
 interface ReportIntegrity {
@@ -957,6 +955,11 @@ function onPageVisible(): void {
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onPageVisible)
 })
+/* 顶栏固定刷新（2026-12-13）：本页只有「最近可评审的会话」这一份自有列表，
+   原先靠卡头那颗「刷新」手动重拉；按钮撤除后改由顶栏广播驱动，生成中 / 批量中不打断。 */
+watch(liveRefreshSeq, () => {
+  if (!generating.value && !batchRunning.value) void loadRecent()
+})
 watch(() => route.query.session, (val) => {
   const sid = typeof val === 'string' ? val.trim() : ''
   if (!sid) {
@@ -1020,12 +1023,12 @@ watch(() => route.query.session, (val) => {
 @media (max-width: 640px) {
   .sa--batch-open { padding-bottom: 128px; }
 }
-/* 卡头右侧：报告状态筛选 + 刷新，成组贴右（2026-12-12：筛选从「不可筛」补进卡头） */
+/* 卡头右侧：报告状态筛选，贴右（2026-12-12：筛选从「不可筛」补进卡头；
+   2026-12-13：卡内刷新钮撤除，右侧只剩筛选） */
 .sa-recent__head-actions {
   display: flex; align-items: center; gap: var(--wf-space-2);
   margin-left: auto; flex: none;
 }
-.sa-recent__head-actions .mk-link { font-size: var(--mk-fs-micro); }
 .sa-recent__resume {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   margin: 0 12px 8px;
@@ -1154,7 +1157,8 @@ watch(() => route.query.session, (val) => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sa-score__value { grid-column: 2; grid-row: 1; font-size: calc(var(--mk-fs-title) * 1.05); font-weight: 700; line-height: 1.2; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
+/* 2026-12-13：--mk-fs-title 全仓未定义，calc 失效后字号回落继承；改用已定义的 emphasis 档。 */
+.sa-score__value { grid-column: 2; grid-row: 1; font-size: var(--mk-fs-emphasis); font-weight: 700; line-height: 1.2; color: var(--mk-ink); font-variant-numeric: tabular-nums; }
 .sa-score__value--none { color: var(--mk-faint); font-weight: 400; }
 .sa-score__track { grid-column: 1 / -1; grid-row: 2; height: 3px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-3); overflow: hidden; }
 .sa-score__track i { display: block; height: 100%; border-radius: inherit; background: var(--mk-blue); }

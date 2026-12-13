@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { ref } from 'vue';
 
 const { generateEvaluationsMock, listAuditableSessionsMock, getStoredReportsMock, getEvaluationStatusMock } = vi.hoisted(() => ({
   generateEvaluationsMock: vi.fn(),
@@ -28,7 +29,8 @@ vi.mock('@/api/adminApi', () => ({
 vi.mock('../live', () => ({
   errMsg: (e: unknown) => (e instanceof Error ? e.message : String(e)),
   shortId: (s: string) => (s.length > 18 ? `${s.slice(0, 12)}…${s.slice(-6)}` : s),
-  timeAgo: (iso: string) => iso
+  timeAgo: (iso: string) => iso,
+  liveRefreshSeq: ref(0)
 }));
 
 import SessionAudit from '../SessionAudit.vue';

@@ -78,7 +78,7 @@
         <table class="mk-table mk-table--nowrap">
           <thead>
             <tr>
-              <th scope="col">通知</th>
+              <th scope="col" class="nt-c-msg">通知</th>
               <th scope="col" class="nt-c-learner">学习者</th>
               <th scope="col">类型</th>
               <th
@@ -694,6 +694,11 @@ void reload()
    头像 28 + 间距后名字只剩 46px，`wfprobe1` 被截成 `wfpr…`（悬停 title 才能读全）。
    给 150px 下限；通知正文仍有 690px，截断策略不变。 */
 .nt-c-learner { min-width: 150px; }
+/* 通知列在 2560 自动布局下吃到 65%，右侧学习者/类型/状态/时间挤成一排；
+   1600+ 收到 55%，把余量还给元数据列（4K 同理）。 */
+@media (min-width: 1600px) {
+  .nt-c-msg { width: 55%; }
+}
 /* 嵌入模式（宿主运营中心的 flex 列内）：**按内容增高，由宿主整页滚动**（2026-12-05 走查）。
    此前是 flex:1 + overflow:hidden（表格内滚 + 分页器吸底），1280×720 实测：滚动区仅 409px，
    14 条只露出 11 条，第 12 条被分页栏拦腰截断 19px；滚动条按站规压到 4px，看起来就是

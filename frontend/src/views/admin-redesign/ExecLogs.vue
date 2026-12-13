@@ -161,7 +161,7 @@
         action-text="重试"
         @action="retryLiveLogs"
       />
-      <div v-else-if="logs.length" class="mk-table-scroll" :class="{ 'exec-table-refreshing': listRefreshing }">
+      <div v-else-if="logs.length" class="mk-table-scroll" :aria-busy="listRefreshing">
         <!-- 固定列宽（2026-10-22 与教学组三表同判例）：Skill / Trace / 消息三列在 auto 布局下
              按当页最长内容分宽（消息列 348→437px），翻页整表跳动；改 fixed + 逐列表头宽度，
              余量按权重摊开。长内容列仍由 max-width 截断兜底；列全开时容器横向滚动，见 .mk-table-scroll -->
@@ -1522,10 +1522,11 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 .logs-window { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .logs-window__custom { display: inline-flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
 .logs-window__field { display: inline-flex; align-items: center; gap: var(--wf-space-1); }
-/* 列表可见加载态（EG7：「更新中」角标 + 表格降透明）——排序/筛选/翻页重查时该查询
-   实测可达 30s，无反馈时用户误判「箭头变了、数据没变」。仅在有数据时出现（首载走骨架）。 */
+/* 列表可见加载态（EG7）——排序/筛选/翻页重查时该查询实测可达 30s，无反馈时用户误判
+   「箭头变了、数据没变」。仅在有数据时出现（首载走骨架）。
+   2026-12-13 对比度复核：原先整表 opacity .55 让正文跌到 2.3:1，而「更新中…」角标已经
+   承担了反馈；改为 aria-busy + 角标，表格本身不再降透明。 */
 .exec-updating { color: var(--mk-blue-text); font-weight: 600; white-space: nowrap; }
-.exec-table-refreshing { opacity: 0.55; transition: opacity 0.15s ease; }
 
 /* 加载失败横幅：外形走 .mk-alert--row（shared.css），已不再需要本页私有样式 */
 

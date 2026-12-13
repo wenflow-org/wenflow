@@ -111,7 +111,9 @@
             <div class="mpp-models__head">
               <span>模型 ID</span>
               <span>能力标签</span>
-              <span>路由使用</span>
+              <!-- 2026-12-13 走查：格子里的「默认 21 / 指定 9」是 Skill 数，列头不带单位时
+                   读起来像模型序号；单位放在列头，行内保持单行读数。 -->
+              <span>路由使用（Skill）</span>
               <span class="mpp-models__head-act">操作</span>
             </div>
             <div v-for="m in selected.models" :key="m.id" class="mpp-model-row">
@@ -156,12 +158,15 @@
                   v-if="testResults[m.id]"
                   class="mk-rowres"
                   :class="{ 'mk-rowres--bad': !testResults[m.id].ok }"
-                  :title="testResults[m.id].text"
+                  :title="testResults[m.id].text || testResults[m.id].reason || ''"
                 ><span class="mk-rowres__verdict">{{ testResults[m.id].ok ? '调用通过' : '调用失败' }}</span><span
                   v-if="testResults[m.id].ok && testResults[m.id].latency"
                   class="mk-rowres__meta"
                 >· {{ testResults[m.id].latency }}</span><span
-                  v-else-if="!testResults[m.id].ok && testResults[m.id].reason"
+                  v-if="testResults[m.id].ok && !testResults[m.id].text && testResults[m.id].reason"
+                  class="mk-rowres__meta"
+                >· {{ testResults[m.id].reason }}</span><span
+                  v-if="!testResults[m.id].ok && testResults[m.id].reason"
                   class="mk-rowres__meta"
                 >· {{ testResults[m.id].reason }}</span></span>
               </div>
@@ -641,7 +646,15 @@ async function testModelById(modelId: string): Promise<{ ok: boolean; latency: s
   actionError.value = ''
   try {
     const res = await adminModelProvidersApi.test(p.id, { modelId })
-    const entry = { ok: true, latency: `${res?.data?.data?.durationMs ?? 0}ms`, text: res?.data?.data?.content ?? '' }
+    const content = String(res?.data?.data?.content ?? '')
+    /* 连通通过但正文为空：思考型模型在测试预算很小时会把 token 全花在 reasoning 上。
+       后端已把测试预算提到 512，这里再兜一层——不能让「调用通过」掩盖一次空回答。 */
+    const entry = {
+      ok: true,
+      latency: `${res?.data?.data?.durationMs ?? 0}ms`,
+      text: content,
+      reason: content.trim() ? undefined : '未返回正文（可能是推理占满输出）',
+    }
     testResults.value = { ...testResults.value, [modelId]: entry }
     emit('test-change', { modelId, ...entry })
     return entry

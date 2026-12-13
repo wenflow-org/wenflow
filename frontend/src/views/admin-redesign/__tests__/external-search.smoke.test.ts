@@ -137,6 +137,31 @@ describe('外部检索面板', () => {
     wrapper.unmount()
   })
 
+  it('卡面直接测主用服务：按链首去重、成功给绿色读数', async () => {
+    const wrapper = await mountPanel()
+    const testBtn = wrapper.findAll('.xsp__foot button').find((b) => b.text() === '测试')!
+    await testBtn.trigger('click')
+    await flushPromises()
+    expect(probeMock).toHaveBeenCalledTimes(1)
+    expect(probeMock).toHaveBeenCalledWith('web', 'tinyfish')
+    const result = wrapper.find('.xsp__probe')
+    expect(result.classes()).toContain('is-ok')
+    expect(result.text()).toContain('TinyFish')
+    expect(result.text()).toContain('320ms')
+    wrapper.unmount()
+  })
+
+  it('卡面测试失败时原样回显上游错误', async () => {
+    probeMock.mockResolvedValue({ data: { data: { ok: false, detail: '401 invalid api key', latencyMs: 12 } } })
+    const wrapper = await mountPanel()
+    await wrapper.findAll('.xsp__foot button').find((b) => b.text() === '测试')!.trigger('click')
+    await flushPromises()
+    const result = wrapper.find('.xsp__probe')
+    expect(result.classes()).toContain('is-bad')
+    expect(result.text()).toContain('401 invalid api key')
+    wrapper.unmount()
+  })
+
   it('配置弹窗：搜索单档、抓取可排主备，密钥排第一列', async () => {
     const wrapper = await mountPanel()
     await wrapper.find('.xsp__foot .mk-btn').trigger('click')
@@ -154,6 +179,11 @@ describe('外部检索面板', () => {
     expect(cards[0].findAll('input')[0].attributes('type')).toBe('password')
     expect((cards[1].findAll('input')[1].element as HTMLInputElement).value).toBe('https://api.tavily.com/search')
     expect(cards[0].find('.mk-link').exists()).toBe(true) // 测试按钮
+    /* 2026-12-13：探测读的是已保存配置，弹窗里必须说清；「设为主用」只出现在抓取链成员上
+       （搜索是单档选择，链首不该出现一枚点了没反应的按钮）。 */
+    expect(dialog.text()).toContain('测试使用已保存的密钥与地址')
+    const setPrimary = cards.map((c) => c.findAll('button').some((b) => b.text() === '设为主用'))
+    expect(setPrimary).toEqual([false, true, true])
     wrapper.unmount()
   })
 

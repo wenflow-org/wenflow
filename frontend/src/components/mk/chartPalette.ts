@@ -31,7 +31,9 @@ export const MK_CHART_PALETTES: Record<'light' | 'dark', MkChartPalette> = {
   light: {
     primary: '#2f6ae0',
     primaryBright: '#3d7cff',
-    neutral: '#8492ab',
+    /* 2026-12-13 对比度复核：原 #8492ab 对白底只有 3.14:1，11px 坐标轴字不达 AA；
+       换为表格副文字同档 #5b6577（5.88:1）。暗色档原本 6.06:1，不动。 */
+    neutral: '#5b6577',
     axisLine: 'rgba(23, 32, 51, 0.15)',
     splitLine: 'rgba(23, 32, 51, 0.06)',
     danger: '#f87171',

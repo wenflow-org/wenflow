@@ -3755,7 +3755,8 @@ async function quietReload(id: string) {
 .vp-stories { display: grid; gap: 0; padding: 12px; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
 .vp-filters { display: flex; align-items: center; gap: var(--wf-space-1); flex-wrap: wrap; }
-.vp-filter-count { font-weight: 800; margin-left: 2px; opacity: 0.75; }
+/* 计数继承胶囊文字色即可：原 opacity .75 在激活蓝底上只有 2.96:1，取消透明。 */
+.vp-filter-count { font-weight: 700; margin-left: 2px; }
 
 .vp-story {
   position: relative;

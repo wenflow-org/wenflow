@@ -21,6 +21,7 @@
  *   node scripts/ui-audit.mjs --mode=admin --no-shots      # 不截图（快）
  *   node scripts/ui-audit.mjs --mode=admin --dpr=2         # HiDPI：DPR 2x（布局不变，栅格化按 2x）
  *   node scripts/ui-audit.mjs --mode=admin --dpr=1.5 --shots-all  # 每个档位都截图（看 2560/3400）
+ *   node scripts/ui-audit.mjs --mode=admin --dpr=1.5 --viewports=2560x1440,3072x1728  # 系统缩放口径：CSS 视口 + DPR
  *   node scripts/ui-audit.mjs --mode=admin --detail=session --stage=learning --dpr=1.5 --shots-all  # 详情页矩阵
  * 产出：
  *   scripts/admin-audit-results/audit-<date>@<dpr>x.json   原始数据 + 派生结论
@@ -57,6 +58,28 @@ const DPR = (() => {
   }
   return raw;
 })();
+/**
+ * 自定义 CSS 视口（可带高度）：--viewports=2560x1440,3072x1728,3840x2160,1920x1080
+ * 用于「系统缩放」口径：4K@150% 是 2560×1440 的 CSS 视口，而不是 3840 宽。
+ * 设置后所有页面（含详情页）都跑这一组视口，忽略 tier / 非 tier 的宽度差异。
+ */
+const CUSTOM_VPS = (() => {
+  const argv = process.argv.slice(2);
+  const inline = argv.find((a) => a.startsWith('--viewports='));
+  const separate = argv.indexOf('--viewports');
+  const raw = inline ? inline.slice('--viewports='.length) : separate >= 0 ? argv[separate + 1] : '';
+  if (!raw) return null;
+  const list = String(raw).split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const m = /^(\d+)x(\d+)$/.exec(s);
+    if (!m) {
+      console.error(`--viewports 项需要 WIDTHxHEIGHT，例如 2560x1440；收到 ${s}`);
+      process.exit(1);
+    }
+    return { w: Number(m[1]), h: Number(m[2]) };
+  });
+  return list.length ? list : null;
+})();
+const vpsFor = (widths) => CUSTOM_VPS ?? widths.map((w) => ({ w, h: w >= 2560 ? 1440 : 900 }));
 const SHOT_DIR = `.ui-audit/admin-audit-${DATE}@${DPR}x`;
 const RESULT_DIR = 'scripts/admin-audit-results';
 
@@ -315,8 +338,15 @@ async function login(page) {
  * 管理端首屏模块多（冷启动 4–5s），只等固定毫秒会量到骨架态——第一版就踩了这个坑。
  * 超时不算失败：记 stuckSkeleton，量到的就是当时的真实状态（这本身就是一条结论）。
  */
-async function gotoReady(page, url, w) {
-  await page.setViewportSize({ width: w, height: w >= 2560 ? 1440 : 900 });
+async function gotoReady(page, url, w, h, flowView) {
+  await page.setViewportSize({ width: w, height: h ?? (w >= 2560 ? 1440 : 900) });
+  /* 字段流转的「字段表 / 连线图」是 localStorage 偏好（wf.orch.flowView），不是 URL 参数。
+     巡检若不带偏好，`tab=journey` 也会落到默认字段表；必须按页面写入后再导航。 */
+  if (flowView) {
+    await page.evaluate((v) => {
+      try { localStorage.setItem('wf.orch.flowView', v) } catch {}
+    }, flowView).catch(() => {});
+  }
   await page.goto(`${BASE}${url}`, { waitUntil: 'domcontentloaded' });
   let stuck = false;
   try {
@@ -330,6 +360,25 @@ async function gotoReady(page, url, w) {
     stuck = true;
   }
   await sleep(400); // 图表/异步小块的收尾
+  /* 字段流转的字段表/连线图要等阶段详情回来：骨架消失时 chips 仍可能是空数组，
+     过早截图会把「加载中」拍成「本阶段未声明字段路由」（实测仿真页 32 条被拍成 0 条）。 */
+  if (url.startsWith('/admin/orchestrator')) {
+    await sleep(1500);
+    if (flowView === 'graph') {
+      await page.waitForFunction(
+        () => document.querySelectorAll('.dfg-edges path').length > 0,
+        null,
+        { timeout: 8000 },
+      ).catch(() => {});
+    } else {
+      await page.waitForFunction(
+        () => document.querySelectorAll('.sfb table tbody tr').length > 0
+          || document.querySelector('.mk-empty, .sfb__empty') !== null,
+        null,
+        { timeout: 8000 },
+      ).catch(() => {});
+    }
+  }
   return { stuck };
 }
 
@@ -418,40 +467,46 @@ async function run() {
     if (STAGE) target.searchParams.set('stage', STAGE);
     const detailUrl = target.pathname + target.search;
     const label = found.name + (STAGE ? `:${STAGE}` : '');
-    for (const w of TIER_WIDTHS) {
+    const vps = vpsFor(TIER_WIDTHS);
+    for (const { w, h } of vps) {
       curTag = `${label}@${w}`;
       try {
-        const { stuck } = await gotoReady(page, detailUrl, w);
+        const { stuck } = await gotoReady(page, detailUrl, w, h);
         const m = await page.evaluate(MEASURE);
-        results.push({ name: label, url: detailUrl, width: w, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || w === 3840)) {
+        results.push({ name: label, url: detailUrl, width: w, height: h, stuckSkeleton: stuck, measure: m });
+        if (!NO_SHOTS && (CUSTOM_VPS || SHOTS_ALL || w === 1440 || w === 3840)) {
           await page.screenshot({ path: `${SHOT_DIR}/${found.name}${STAGE ? '-' + STAGE : ''}-${w}.jpg`, type: 'jpeg', quality: 70 });
         }
       } catch (e) {
-        results.push({ name: label, url: detailUrl, width: w, error: String(e).slice(0, 160) });
+        results.push({ name: label, url: detailUrl, width: w, height: h, error: String(e).slice(0, 160) });
       }
     }
-    process.stdout.write(`  ✓ ${label} (${TIER_WIDTHS.length} 档)\n`);
+    process.stdout.write(`  ✓ ${label} (${vps.length} 档)\n`);
   }
 
   // 侧栏场景 × tab
   for (const p of PAGES) {
     if (!target(p)) continue;
     const widths = p.tier ? TIER_WIDTHS : WIDTHS;
-    for (const w of widths) {
+    const vps = vpsFor(widths);
+    /* journey = 连线图，routing / governance / 默认 = 字段表；靠 localStorage 偏好驱动 */
+    const flowView = p.url.startsWith('/admin/orchestrator')
+      ? (p.name.includes('journey') ? 'graph' : 'table')
+      : undefined;
+    for (const { w, h } of vps) {
       curTag = `${p.name}@${w}`;
       try {
-        const { stuck } = await gotoReady(page, p.url, w);
+        const { stuck } = await gotoReady(page, p.url, w, h, flowView);
         const m = await page.evaluate(MEASURE);
-        results.push({ name: p.name, url: p.url, width: w, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS && (SHOTS_ALL || w === 1440 || (p.tier && w === 3840))) {
+        results.push({ name: p.name, url: p.url, width: w, height: h, stuckSkeleton: stuck, measure: m });
+        if (!NO_SHOTS && (CUSTOM_VPS || SHOTS_ALL || w === 1440 || (p.tier && w === 3840))) {
           await page.screenshot({ path: `${SHOT_DIR}/${p.name}-${w}.jpg`, type: 'jpeg', quality: 70 });
         }
       } catch (e) {
-        results.push({ name: p.name, url: p.url, width: w, error: String(e).slice(0, 160) });
+        results.push({ name: p.name, url: p.url, width: w, height: h, error: String(e).slice(0, 160) });
       }
     }
-    process.stdout.write(`  ✓ ${p.name} (${widths.length} 档)\n`);
+    process.stdout.write(`  ✓ ${p.name} (${vps.length} 档)\n`);
   }
 
   // 二级详情（4 个视图）：先从列表页点行进深链，再按 1440 量
@@ -464,15 +519,19 @@ async function run() {
       await discoverDetail(page, '/admin/teaching-sessions', 'detail-session'),
     ].filter(Boolean);
     for (const d of found) {
-      curTag = d.name;
-      try {
-        const { stuck } = await gotoReady(page, d.url, 1440);
-        const m = await page.evaluate(MEASURE);
-        results.push({ name: d.name, url: d.url, width: 1440, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS) await page.screenshot({ path: `${SHOT_DIR}/${d.name}-1440.jpg`, type: 'jpeg', quality: 70 });
-        details.push(d);
-      } catch (e) {
-        results.push({ name: d.name, url: d.url, width: 1440, error: String(e).slice(0, 160) });
+      details.push(d);
+      for (const { w, h } of vpsFor(TIER_WIDTHS)) {
+        curTag = `${d.name}@${w}`;
+        try {
+          const { stuck } = await gotoReady(page, d.url, w, h);
+          const m = await page.evaluate(MEASURE);
+          results.push({ name: d.name, url: d.url, width: w, height: h, stuckSkeleton: stuck, measure: m });
+          if (!NO_SHOTS && (CUSTOM_VPS || w === 1440)) {
+            await page.screenshot({ path: `${SHOT_DIR}/${d.name}-${w}.jpg`, type: 'jpeg', quality: 70 });
+          }
+        } catch (e) {
+          results.push({ name: d.name, url: d.url, width: w, height: h, error: String(e).slice(0, 160) });
+        }
       }
     }
     // Skill 详情：旧 /admin/skills/:id 已重定向到 ?view=skill&id=，列表入口是按钮而非 <a>。
@@ -505,11 +564,20 @@ async function run() {
         if (!href && attempt === 0) await sleep(1500);
       }
       if (href) {
-        const { stuck } = await gotoReady(page, href, 1440);
-        const m = await page.evaluate(MEASURE);
-        results.push({ name: 'skill-design', url: href, width: 1440, stuckSkeleton: stuck, measure: m });
-        if (!NO_SHOTS) await page.screenshot({ path: `${SHOT_DIR}/skill-design-1440.jpg`, type: 'jpeg', quality: 70 });
         details.push({ name: 'skill-design', url: href });
+        for (const { w, h } of vpsFor(TIER_WIDTHS)) {
+          curTag = `skill-design@${w}`;
+          try {
+            const { stuck } = await gotoReady(page, href, w, h);
+            const m = await page.evaluate(MEASURE);
+            results.push({ name: 'skill-design', url: href, width: w, height: h, stuckSkeleton: stuck, measure: m });
+            if (!NO_SHOTS && (CUSTOM_VPS || w === 1440)) {
+              await page.screenshot({ path: `${SHOT_DIR}/skill-design-${w}.jpg`, type: 'jpeg', quality: 70 });
+            }
+          } catch (e) {
+            results.push({ name: 'skill-design', url: href, width: w, height: h, error: String(e).slice(0, 160) });
+          }
+        }
       } else {
         results.push({ name: 'skill-design', url: '/admin/skills?view=skill&id=', width: 1440, error: '未找到 Skill 详情入口' });
       }
@@ -544,9 +612,9 @@ async function run() {
   const report = {
     date: DATE,
     dpr: DPR,
-    widths: { all: WIDTHS, tier: TIER_WIDTHS },
+    widths: { all: WIDTHS, tier: TIER_WIDTHS, custom: CUSTOM_VPS },
     pages: results.map((r) => ({
-      name: r.name, url: r.url, width: r.width, dpr: r.measure ? r.measure.dpr : null, error: r.error || null,
+      name: r.name, url: r.url, width: r.width, height: r.height ?? null, dpr: r.measure ? r.measure.dpr : null, error: r.error || null,
       stuckSkeleton: r.stuckSkeleton || false,
       docOver: r.measure ? r.measure.doc.over : null,
       overflowCount: r.measure ? r.measure.overflowCount : null,

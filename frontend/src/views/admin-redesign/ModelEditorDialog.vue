@@ -348,7 +348,8 @@ function onMoreToggle(e: Event): void {
   if (el && el.tagName === 'DETAILS') moreOpen.value = el.open
 }
 
-const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+/* 上游原样 ID 可带 / 与 :（如 meta/muse-ember-1.1:free）；后端按整串查表，不拆 provider/model */
+const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/
 const canSubmit = computed(() => (isCreate.value ? MODEL_ID_PATTERN.test(form.id.trim()) : true))
 /** 标题：批量队列显示 2/5，让用户知道还有几个要配；编辑态不带队列进度 */
 const title = computed(() => {

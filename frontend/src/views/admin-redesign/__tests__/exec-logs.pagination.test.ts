@@ -656,7 +656,7 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     return w;
   }
 
-  it('EG7：有数据时重查（loading）→ 「更新中」角标 + 表格降透明；无数据首载不显示', async () => {
+  it('EG7：有数据时重查（loading）→ 「更新中」角标 + aria-busy；不再整表降透明', async () => {
     liveLogsTotal.value = 378;
     liveLogsFiltered.value = [fakeSpan(1)];
     const w = await mountExecAt('/admin/execution-logs');
@@ -665,7 +665,9 @@ describe('批次 1：EG7 / EG17 / D19', () => {
     liveLogsLoading.value = true;
     await nextTick();
     expect(w.find('.exec-updating').text()).toContain('更新中');
-    expect(w.find('.exec-table-refreshing').exists()).toBe(true);
+    // 2026-12-13 对比度复核：整表 opacity .55 会把正文压到 2.3:1，反馈交给角标 + aria-busy。
+    expect(w.find('.mk-table-scroll').attributes('aria-busy')).toBe('true');
+    expect(w.find('.exec-table-refreshing').exists()).toBe(false);
     liveLogsLoading.value = false;
     await nextTick();
     expect(w.find('.exec-updating').exists()).toBe(false);

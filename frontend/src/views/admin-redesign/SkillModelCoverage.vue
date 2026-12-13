@@ -32,6 +32,13 @@
             :options="sourceOptions"
             :active="sourceFilter !== 'all'"
           />
+        <button
+          type="button"
+          class="mk-link skc__preset"
+          :disabled="!hasMainChain || bulkSaving"
+          title="选中目标对话、路径规划、阶段设计、教学回合四个主链路 Skill"
+          @click="selectMainChain"
+        >选中主链路（4）</button>
         <!-- 2026-10-26：原「把默认还原成继承」的按钮改口「用平台默认」——
              这个动作的结果就是「本 Skill 不再单独指定模型，改用平台默认那个」，
              直接说结果，不引入「继承」这层中间概念。
@@ -70,13 +77,23 @@
         >设为指定模型（{{ selected.length }}）</button>
       </div>
 
+      <!-- 换通道是低频高级动作：默认收起，避免 endpoint / apiKey 两个空输入框
+           对「只想换模型」的运营造成必须填写的压迫感。 -->
       <div class="skc__apply skc__apply--channel">
-        <input v-model="bulk.endpoint" class="mk-input mono" placeholder="endpoint（换通道必填，http://host:30001）" :class="{ 'is-err': bulkErr }" />
-        <input v-model="bulk.apiKey" class="mk-input mono" type="password" placeholder="apiKey（换通道必填）" :class="{ 'is-err': bulkErr }" />
-        <button type="button" class="mk-btn" :disabled="bulkSaving || !selected.length" @click="applyBulk">
-          {{ bulkSaving ? '处理中…' : `换通道（${selected.length}）` }}
-        </button>
-        <span class="skc__hint">换通道只改 endpoint / apiKey；模型留空则模型不动</span>
+        <button
+          type="button"
+          class="mk-link skc__channel-toggle"
+          :aria-expanded="channelOpen"
+          @click="channelOpen = !channelOpen"
+        >{{ channelOpen ? '收起换通道' : '换通道（高级）' }}</button>
+        <template v-if="channelOpen">
+          <input v-model="bulk.endpoint" class="mk-input mono" placeholder="endpoint（换通道必填，http://host:30001）" :class="{ 'is-err': bulkErr }" />
+          <input v-model="bulk.apiKey" class="mk-input mono" type="password" placeholder="apiKey（换通道必填）" :class="{ 'is-err': bulkErr }" />
+          <button type="button" class="mk-btn" :disabled="bulkSaving || !selected.length" @click="applyBulk">
+            {{ bulkSaving ? '处理中…' : `换通道（${selected.length}）` }}
+          </button>
+          <span class="skc__hint">换通道只改 endpoint / apiKey；模型留空则模型不动</span>
+        </template>
         <button type="button" class="mk-link" :disabled="loading" @click="load"><MkLoading v-if="loading" inline min text="加载中…" /><template v-else>刷新</template></button>
       </div>
       <!-- 刷新失败但表内仍有上次数据时：顶部错误条（空表时由下方 tone=error 空态承载，不重复） -->
@@ -354,7 +371,17 @@ const visibleRows = computed(() => {
 })
 const loading = ref(false)
 const selected = ref<string[]>([])
+/* 主链路 = 目标对话 → 路径规划 → 阶段设计 → 教学回合。运营通常不知道这四个 skillId，
+   却最常需要一起换模型；给一枚预设勾选，避免在 33 行里凭记忆找。 */
+const MAIN_CHAIN_SKILL_IDS = ['goal-conversation', 'path-planning', 'path-task-design', 'teaching-turn']
+const hasMainChain = computed(() => rows.value.some((r) => MAIN_CHAIN_SKILL_IDS.includes(r.skillId)))
+function selectMainChain(): void {
+  const wanted = new Set(MAIN_CHAIN_SKILL_IDS)
+  selected.value = rows.value.filter((r) => wanted.has(r.skillId)).map((r) => r.skillId)
+}
 const bulk = ref({ endpoint: '', apiKey: '', model: '' })
+/** 换通道输入默认收起（低频高级动作；见模板注释） */
+const channelOpen = ref(false)
 const bulkSaving = ref(false)
 const bulkMsg = ref('')
 const bulkErr = ref(false)
@@ -432,6 +459,9 @@ async function clearModelOverride() {
     doneConfirm()
     settled = true
     await load()
+    /* 全部成功就清掉勾选：弹窗还开着时留着上一次选择，容易手滑再提交一遍。
+       部分失败保留选择，方便只处理失败行。 */
+    if (!failed.length) selected.value = []
     emit('applied')
   } catch (e) {
     bulkErr.value = true
@@ -486,6 +516,9 @@ async function applyModelOnly() {
     doneConfirm()
     settled = true
     await load()
+    /* 全部成功就清掉勾选：弹窗还开着时留着上一次选择，容易手滑再提交一遍。
+       部分失败保留选择，方便只处理失败行。 */
+    if (!failed.length) selected.value = []
     emit('applied')
   } catch (e) {
     bulkErr.value = true

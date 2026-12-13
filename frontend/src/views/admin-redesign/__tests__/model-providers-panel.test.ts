@@ -415,8 +415,9 @@ describe('ModelProvidersPanel', () => {
     /* 全宽四列表：ID / 能力 / 路由使用 / 操作。
        2026-12-09 用户「没有对齐，对齐一下」：原第 4 列「状态」只装例外徽标，
        默认改由路由列表达后整列经常空着（表头悬在空白上、操作被推远），
-       徽标并进模型 ID 行，列数从 5 收到 4。 */
-    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用', '操作'])
+       徽标并进模型 ID 行，列数从 5 收到 4。
+       2026-12-13：路由使用补单位（Skill），行内仍保持「默认 21 / 指定 9」单行。 */
+    expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型 ID', '能力标签', '路由使用（Skill）', '操作'])
     // 例外徽标仍在，只是换了位置（跟着模型 ID）
     expect(w.find('.mpp-model-row__idline .mpp-model-row__status').exists()).toBe(true)
     const rows = modelRows(w)

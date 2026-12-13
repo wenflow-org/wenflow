@@ -1431,9 +1431,12 @@ useEscape(
      现在：结果列只留 1fr（它本身还会 ellipsis），时间/耗时/操作给足固定宽，
      会话/模型/Token 也各按内容定宽，扫读时每一列都站得住。
      会话列整列无值时会隐藏（recentHasSession），此时少一列，用 --nosession 收回那一段宽。 */
+  /* 结果列降权（2026-12-13 全量审计）：它是 1fr 时在 2560/3072 吃掉整段余量，
+     4 个字的「执行完成」右侧空出 940–1124px，来源/会话/模型被挤到远处。
+     现在把余量按 0.5 / 0.5 / 0.6 / 0.8 / 0.6 分给五条文本列，结果列只拿约 1/6。 */
   grid-template-columns:
-    8px minmax(0, 1fr) minmax(64px, 0.3fr) minmax(96px, 0.4fr)
-    minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
+    8px minmax(0, 0.5fr) minmax(64px, 0.5fr) minmax(96px, 0.6fr)
+    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 62px 56px 72px;
   gap: var(--wf-space-2) 14px;
   align-items: center;
   padding: 8px 4px;
@@ -1449,8 +1452,8 @@ useEscape(
 /* 会话列隐藏档（整批都没有 sessionId 时）：少一列，把会话那段宽让给结果列 */
 .skd-call--nosession {
   grid-template-columns:
-    8px minmax(0, 1fr) minmax(64px, 0.3fr)
-    minmax(104px, 0.5fr) minmax(112px, 0.4fr) 62px 56px 72px;
+    8px minmax(0, 0.5fr) minmax(64px, 0.5fr)
+    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 62px 56px 72px;
 }
 .skd-call:last-child { border-bottom: 0; }
 .skd-call:hover { background: var(--mk-surface-2); }

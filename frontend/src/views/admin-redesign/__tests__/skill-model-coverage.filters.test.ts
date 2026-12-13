@@ -115,8 +115,11 @@ describe('SkillModelCoverage · 来源筛选与下钻', () => {
     const w = await mountCoverage()
     await chooseFilter(w as never, '来源', '独立通道')
     await w.find('thead input[type="checkbox"]').setValue(true)
-    /* 2026-12-10 拆分后模型动作与通道动作各有一个按钮，两者都应反映当前选中数 */
+    /* 2026-12-10 拆分后模型动作与通道动作各有一个按钮，两者都应反映当前选中数。
+       2026-12-13：换通道收进「高级」，先展开再核对按钮计数。 */
     expect(w.find('.skc__apply--model .mk-btn--primary').text()).toContain('（1）')
+    const channelToggle = w.findAll('button').find((b) => b.text().includes('换通道（高级）'))!
+    await channelToggle.trigger('click')
     expect(w.find('.skc__apply--channel .mk-btn').text()).toContain('（1）')
 
     // 切回全部：已选的那行保留，全选框不是「全选」态
@@ -156,6 +159,30 @@ describe('SkillModelCoverage · 来源筛选与下钻', () => {
     expect(inherited[0].text()).toContain('agnes-3.0-flash')
     // 2026-11-04：平台只有一个默认，推理档不再走另一个模型
     expect(inherited[1].text()).toContain('agnes-3.0-flash')
+    w.unmount()
+  })
+
+  it('主链路预设：一键勾选目标对话 / 路径规划 / 阶段设计 / 教学回合', async () => {
+    const w = await mountCoverage()
+    const preset = w.findAll('button').find((b) => b.text().includes('选中主链路'))!
+    expect(preset).toBeTruthy()
+    await preset.trigger('click')
+    const checked = w.findAll('tbody input[type="checkbox"]')
+      .filter((i) => (i.element as HTMLInputElement).checked)
+      .map((i) => i.element.closest('tr')?.textContent || '')
+    expect(checked).toHaveLength(2) // 测试数据里只有 path-task-design / teaching-turn
+    expect(checked.join('|')).toContain('path-task-design')
+    expect(checked.join('|')).toContain('teaching-turn')
+    expect(w.text()).toContain('设为指定模型（2）')
+    w.unmount()
+  })
+
+  it('换通道默认收起：不先摆出 endpoint / apiKey 两个必填框', async () => {
+    const w = await mountCoverage()
+    expect(w.find('input[placeholder^="endpoint"]').exists()).toBe(false)
+    const toggle = w.findAll('button').find((b) => b.text().includes('换通道（高级）'))!
+    await toggle.trigger('click')
+    expect(w.find('input[placeholder^="endpoint"]').exists()).toBe(true)
     w.unmount()
   })
 
