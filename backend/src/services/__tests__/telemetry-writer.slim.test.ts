@@ -1,4 +1,5 @@
 import { slimPromptCallRow } from '../telemetry-writer.service';
+import { keyInfoOf } from '../../scripts/check-payload-prefix-stability';
 
 describe('slimPromptCallRow（成功行写前瘦身，2026-10-08 数据还债 B2）', () => {
   const bigPayload = 'x'.repeat(5000);
@@ -41,5 +42,22 @@ describe('slimPromptCallRow（成功行写前瘦身，2026-10-08 数据还债 B2
   it('null/undefined 数据安全透传', () => {
     expect(slimPromptCallRow(null)).toEqual(null);
     expect(slimPromptCallRow(undefined)).toEqual(undefined);
+  });
+
+  it('成功行超 4K 的 JSON 对象 userPayload 保留 topKeys，前缀门禁可校验完整键序（2026-12-13）', () => {
+    const bigJson = JSON.stringify({
+      scenario: 'S'.repeat(4200),
+      learner: { id: 'l1' },
+      controls: { mode: 'tutor' },
+    });
+    const out = slimPromptCallRow({ success: true, userPayload: bigJson });
+    const marker = JSON.parse(out.userPayload);
+    expect(marker.__slim).toBe(true);
+    expect(marker.topKeys).toEqual(['scenario', 'learner', 'controls']);
+    // 门禁可直接拿到完整键序（slim=false）
+    expect(keyInfoOf(out.userPayload)).toEqual({
+      keys: ['scenario', 'learner', 'controls'],
+      slim: false,
+    });
   });
 });

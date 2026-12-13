@@ -40,7 +40,7 @@ export interface PayloadKeyInfo {
   slim: boolean;
 }
 
-/** 提取 payload 顶层键序；瘦身行只返回首键并标记 slim。 */
+/** 提取 payload 顶层键序；含 topKeys 的瘦身行可直接按完整键序校验，老瘦身行回退首键并标记 slim。 */
 export function keyInfoOf(userPayload: unknown): PayloadKeyInfo | undefined {
   if (typeof userPayload !== 'string' || !userPayload.trim().startsWith('{')) return undefined;
   try {
@@ -48,6 +48,9 @@ export function keyInfoOf(userPayload: unknown): PayloadKeyInfo | undefined {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
     const record = parsed as Record<string, unknown>;
     if (record.__slim === true) {
+      if (Array.isArray(record.topKeys) && record.topKeys.length > 0 && record.topKeys.every((k) => typeof k === 'string')) {
+        return { keys: record.topKeys as string[], slim: false };
+      }
       const first = typeof record.head === 'string' ? firstKeyOfJsonHead(record.head) : undefined;
       return first ? { keys: [first], slim: true } : undefined;
     }

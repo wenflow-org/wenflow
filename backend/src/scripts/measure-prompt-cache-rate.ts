@@ -34,10 +34,29 @@ interface Bucket {
   warmPrompt: number;
   ttftSum: number;
   ttftN: number;
+  /** 按 sessionId 归组的 wireSystemHash 集合：>1 代表同一会话内 system 前缀发生了漂移 */
+  sessionSysHashes: Map<string, Set<string>>;
+  /** 首条 wire 消息角色为 assistant 的次数（通常由 system 折叠时首条历史为开场白导致） */
+  headAssistantCount: number;
+  /** 携带了 cacheAffinityKey 的调用数 */
+  affinityCalls: number;
 }
 
 function emptyBucket(): Bucket {
-  return { hit: 0, miss: 0, prompt: 0, calls: 0, fullMiss: 0, warmHit: 0, warmPrompt: 0, ttftSum: 0, ttftN: 0 };
+  return {
+    hit: 0,
+    miss: 0,
+    prompt: 0,
+    calls: 0,
+    fullMiss: 0,
+    warmHit: 0,
+    warmPrompt: 0,
+    ttftSum: 0,
+    ttftN: 0,
+    sessionSysHashes: new Map(),
+    headAssistantCount: 0,
+    affinityCalls: 0,
+  };
 }
 
 async function main(): Promise<void> {
@@ -52,11 +71,13 @@ async function main(): Promise<void> {
     where,
     select: {
       promptCallId: true,
+      sessionId: true,
       promptCacheHitTokens: true,
       promptCacheMissTokens: true,
       promptTokens: true,
       ttftMs: true,
       startedAt: true,
+      metadata: true,
     },
     orderBy: { startedAt: 'asc' },
     take: 10000,
@@ -90,6 +111,23 @@ async function main(): Promise<void> {
     if (hit === 0) b.fullMiss += 1;
     else { b.warmHit += hit; b.warmPrompt += prompt; }
     if (typeof r.ttftMs === 'number') { b.ttftSum += r.ttftMs; b.ttftN += 1; }
+    if (typeof r.metadata === 'string' && r.metadata) {
+      try {
+        const meta = JSON.parse(r.metadata) as Record<string, unknown>;
+        if (meta.cacheAffinityKey) b.affinityCalls += 1;
+        if (meta.wireHeadRole === 'assistant') b.headAssistantCount += 1;
+        if (r.sessionId && typeof meta.wireSystemHash === 'string' && meta.wireSystemHash) {
+          let hashes = b.sessionSysHashes.get(r.sessionId);
+          if (!hashes) {
+            hashes = new Set<string>();
+            b.sessionSysHashes.set(r.sessionId, hashes);
+          }
+          hashes.add(meta.wireSystemHash);
+        }
+      } catch {
+        // 忽略非法 metadata JSON
+      }
+    }
     byAgent.set(key, b);
   }
 
@@ -100,7 +138,7 @@ async function main(): Promise<void> {
   lines.push('');
   lines.push(
     'skill/agent'.padEnd(34) + 'calls'.padEnd(7) + '命中率'.padEnd(9) + '预热命中率'.padEnd(11)
-    + '全miss占比'.padEnd(11) + '均TTFT',
+    + '全miss占比'.padEnd(11) + '均TTFT'.padEnd(9) + '前缀漂移会话',
   );
   let totalHit = 0;
   let totalPrompt = 0;
@@ -108,16 +146,22 @@ async function main(): Promise<void> {
   let totalWarmPrompt = 0;
   let totalCalls = 0;
   let totalFullMiss = 0;
+  let totalAffinity = 0;
+  let totalHeadAssistant = 0;
   const sorted = [...byAgent.entries()].sort((a, b) => b[1].prompt - a[1].prompt);
   for (const [agentId, b] of sorted) {
     const ttft = b.ttftN > 0 ? Math.round(b.ttftSum / b.ttftN) + 'ms' : '-';
+    const trackedSessions = b.sessionSysHashes.size;
+    const driftedSessions = [...b.sessionSysHashes.values()].filter((set) => set.size > 1).length;
+    const driftCol = trackedSessions > 0 ? `${driftedSessions}/${trackedSessions}` : '-';
     lines.push(
       agentId.slice(0, 32).padEnd(34)
       + String(b.calls).padEnd(7)
       + pct(b.hit, b.prompt).padEnd(9)
       + pct(b.warmHit, b.warmPrompt).padEnd(11)
       + pct(b.fullMiss, b.calls).padEnd(11)
-      + ttft,
+      + ttft.padEnd(9)
+      + driftCol,
     );
     totalHit += b.hit;
     totalPrompt += b.prompt;
@@ -125,13 +169,18 @@ async function main(): Promise<void> {
     totalWarmPrompt += b.warmPrompt;
     totalCalls += b.calls;
     totalFullMiss += b.fullMiss;
+    totalAffinity += b.affinityCalls;
+    totalHeadAssistant += b.headAssistantCount;
   }
   lines.push('');
   lines.push(
     `合计 hit=${totalHit} prompt=${totalPrompt} 命中率=${pct(totalHit, totalPrompt)}`
     + `（预热命中率=${pct(totalWarmHit, totalWarmPrompt)}，全 miss 占比=${pct(totalFullMiss, totalCalls)}）`,
   );
-  lines.push('口径：命中率=hit/promptTokens（miss 字段可为 NULL，不可作分母）；预热命中率=命中调用的 hit/promptTokens。');
+  lines.push(
+    `前缀观测：带亲和键=${totalAffinity}/${totalCalls}，首条 wire 消息为 assistant=${totalHeadAssistant}/${totalCalls}。`,
+  );
+  lines.push('口径：命中率=hit/promptTokens（miss 字段可为 NULL，不可作分母）；预热命中率=命中调用的 hit/promptTokens；前缀漂移会话=同 session 内 wireSystemHash>1 的会话数。');
 
   if (userId) {
     const trend: string[] = [];

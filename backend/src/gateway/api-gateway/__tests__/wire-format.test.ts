@@ -9,6 +9,7 @@
  */
 import type { ChatMessageContent } from '../types';
 import {
+  applyAnthropicCacheBreakpoints,
   foldSystemMessagesIntoUser,
   mergeSystemTextIntoContent,
   renderWireMessages,
@@ -94,9 +95,39 @@ describe('renderWireMessages（同一条逻辑会话的两种合法 wire format�
     expect(mergeSystemTextIntoContent('SYS', undefined)).toBe('SYS\n\n---\n');
   });
 
+  it('首条历史是 assistant（如课堂开场白）：折叠时 system 置顶为独立首条 user，避免唯一开场白打断跨会话前缀缓存', () => {
+    const out = foldSystemMessagesIntoUser([
+      { role: 'system', content: 'SYS-12K' },
+      { role: 'assistant', content: 'UNIQUE-OPENING-A0' },
+      { role: 'user', content: 'U1' },
+      { role: 'user', content: 'DYNAMIC-PAYLOAD' },
+    ] as WireMessage[]);
+    expect(out).toEqual([
+      { role: 'user', content: 'SYS-12K' },
+      { role: 'assistant', content: 'UNIQUE-OPENING-A0' },
+      { role: 'user', content: 'U1' },
+      { role: 'user', content: 'DYNAMIC-PAYLOAD' },
+    ]);
+  });
+
   it('无 system 时两种策略都原样返回（引用不变）', () => {
     const input = [{ role: 'user' as const, content: 'U' }] as WireMessage[];
     expect(renderWireMessages(input, { foldSystem: true })).toBe(input);
     expect(renderWireMessages(input, { foldSystem: false })).toBe(input);
+  });
+
+  it('applyAnthropicCacheBreakpoints：多轮对话标注索引 0（system）与倒数第二条（历史尾边界）', () => {
+    const out = applyAnthropicCacheBreakpoints(conversation as WireMessage[]);
+    expect(out[0]).toEqual({
+      role: 'system',
+      content: [{ type: 'text', text: 'SYS-RULES', cache_control: { type: 'ephemeral' } }],
+    });
+    expect(out[1]).toEqual({ role: 'user', content: 'U1' });
+    expect(out[2]).toEqual({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'A1', cache_control: { type: 'ephemeral' } }],
+    });
+    // 最后一条动态 user 不标断点
+    expect(out[3]).toEqual({ role: 'user', content: 'U2' });
   });
 });
