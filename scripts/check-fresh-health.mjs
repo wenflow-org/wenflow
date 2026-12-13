@@ -36,6 +36,11 @@ function log(message) {
 
 function fail(message, detail = '') {
   console.error(`[fresh-health] ✗ ${message}${detail ? `：${detail}` : ''}`);
+  /* CI 里把失败原因抬成 annotation：job 页面摘要可直接看到，不必翻原始日志。 */
+  if (process.env.GITHUB_ACTIONS) {
+    const oneLine = `${message}${detail ? `：${detail}` : ''}`.replace(/\r?\n/g, ' ').slice(0, 800);
+    console.error(`::error::fresh-health ${oneLine}`);
+  }
   process.exitCode = 1;
 }
 
@@ -119,7 +124,13 @@ async function main() {
     INIT_ADMIN_PASSWORD: ADMIN_PASSWORD,
     INIT_ADMIN_EMAIL: 'fresh-health@wenflow.local',
     ADMIN_ACCESS_MODE: 'private',
+    FRONTEND_URL: 'http://localhost:5173',
     CORS_ORIGIN: 'http://localhost:5173',
+    TRUST_PROXY: '127.0.0.1,::1',
+    /* 与 setup-env.mjs 的最小模板一致：无 AI Key 也要能起来（/readyz 报 warning 即可）。 */
+    AI_API_URL: '',
+    AI_API_KEY: '',
+    AI_MODEL: '',
     PROMPT_HOT_RELOAD: '0',
   };
 
