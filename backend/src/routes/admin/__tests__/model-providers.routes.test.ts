@@ -303,6 +303,9 @@ describe('真实调用端点', () => {
     expect(endpoint).toBe('https://api.example.com/v1/chat/completions');
     expect(options.headers.Authorization).toBe('Bearer sk-gateway-key');
     expect(options.body.model).toBe('cm-1');
+    /* 2026-12-13：64 会让思考型模型把预算全花在 reasoning 上、正文为空，
+       测试却回「通过」；预算固定 512。 */
+    expect(options.body.max_tokens).toBe(512);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ success: true, data: expect.objectContaining({ content: '可以', model: 'cm-1' }) })
     );

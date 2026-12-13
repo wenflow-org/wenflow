@@ -37,7 +37,9 @@ import {
 import { logger } from '../../utils/logger';
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
-const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+/* 模型 ID 允许上游原样标识（OpenRouter 式 `meta/muse-ember-1.1:free` 也合法）：
+   限定引用 `providerId/modelId` 按整串精确查表、不靠 split，所以 id 内含 / 不会歧义。 */
+const MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/;
 const BACKUP_KEEP = 10;
 /** 平台通道（继承端点）保留 id：端点与密钥在 platform_api_configs，不在本文件的编辑范围 */
 export const PLATFORM_PROVIDER_ID = 'platform';
@@ -478,7 +480,11 @@ function normalizeBaseUrl(value: unknown): string | null {
 
 function assertModelId(modelId: string, where: string): void {
   if (!MODEL_ID_PATTERN.test(modelId)) {
-    throw new RegistryEditError(`${where}的模型 ID 只能用字母、数字、点、下划线、连字符，且以字母或数字开头。`, 400, 'invalid');
+    throw new RegistryEditError(
+      `${where}的模型 ID 只能用字母、数字、点、下划线、连字符、斜杠、冒号，且以字母或数字开头。`,
+      400,
+      'invalid'
+    );
   }
 }
 
