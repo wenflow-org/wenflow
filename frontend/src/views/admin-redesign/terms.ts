@@ -148,18 +148,18 @@ export function humanizeHttpError(message: string, status?: number): string | un
 // ============================================================
 
 /**
- * 长 traceId/sessionId 的短形态（2026-10-06 审核 #121 单源）：
- * - 带 `tr:` / `se:` 前缀才保留前缀（前缀 + …+末 12 位，短于 12 位原样返回）
- * - 纯 ID 统一取「…+末 12 位」（≤12 位原样返回）
- * 旧两套私有实现（ExecLogs `/^(\w{2}):?([\w-]+)$/` 会给无冒号的纯 ID 造出「17:」「14:」
- * 这种并不存在的假前缀；TraceWaterfall `…+末 16 位`）导致同一标识跨页签两种形态、要重新对位。
+ * 长 traceId/sessionId 的短形态（2026-10-06 审核 #121 单源；2026-12-11 走查修正）：
+ * - 带 `tr:` / `se:` 前缀才保留前缀（前缀 + 8 位 + … + 末 4 位）
+ * - 纯 ID 统一取「前 8 位 + … + 末 4 位」（≤12 位原样返回）
+ * 旧实现只留末 12 位，执行日志里一批同后缀记录（…ld-direction）看起来完全一样，
+ * 运营无法区分是哪一条；首尾都留才能在同一屏里做视觉比对。
  */
 export function shortTrace(id: string): string {
   if (!id) return id
   const m = /^(tr|se):(.+)$/.exec(id)
   if (m) {
     const body = m[2]
-    return body.length > 12 ? `${m[1]}:…${body.slice(-12)}` : id
+    return body.length > 12 ? `${m[1]}:${body.slice(0, 8)}…${body.slice(-4)}` : id
   }
-  return id.length > 12 ? `…${id.slice(-12)}` : id
+  return id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
 }

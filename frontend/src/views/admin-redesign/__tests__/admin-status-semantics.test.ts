@@ -4,7 +4,7 @@
  * 背景（ADMIN_VISUAL_LAYER_SPEC.md §0.5「状态语义色」）：ok 只表示「一切正常且无需行动」；
  * 失败必须落到 bad 并给出重试入口。以下两类假信号曾真实存在：
  *
- *  1) OpsHub 三个待办域用 .catch(() => count = 0)，后端故障时页面伪装成「全部已清零」——
+ *  1) OpsHub 待办域用 .catch(() => count = 0)，后端故障时页面伪装成「全部已清零」——
  *     驾驶舱最不可接受的一种假信号，因为它恰好把「取不到」显示成「没事」。
  *  2) 运维工具面板（原 OpsCenter Tab1，2026-10-16 并入运营中心）用 `.is-bad` 作为告警类名，
  *     但该类全站零定义（页面 scoped 里也没有）→ 死信告警永远不标红（无效类名静默失效）。
@@ -89,7 +89,7 @@ describe('R2：OpsHub 失败不得伪装成「已清零」', () => {
     h.outboxDead.mockReset()
   })
 
-  it('三个待办域全部失败 → 不渲染 KPI，也不把失败写成 0（页签角标同样隐藏）', async () => {
+  it('两个待办域全部失败 → 不渲染 KPI，也不把失败写成 0（页签角标同样隐藏）', async () => {
     h.feedbackList.mockRejectedValue(new Error('后端不可用'))
     h.contentStats.mockRejectedValue(new Error('后端不可用'))
     h.outboxDead.mockRejectedValue(new Error('后端不可用'))
@@ -111,7 +111,7 @@ describe('R2：OpsHub 失败不得伪装成「已清零」', () => {
     w.unmount()
   })
 
-  it('三个待办域成功且全为 0 → 无 KPI、无角标，默认落「反馈」页签', async () => {
+  it('两个待办域成功且全为 0 → 无 KPI、无角标，默认落「反馈」页签', async () => {
     // D16：mock 换 live 信封（后端体为 { success, data: [...], pagination: {...} }，pagination 与 data 平级），
     // 旧 mock 的 { data: {}, pagination } 形状与真实不符，会让「解析错位」在任何测试里不可见。
     h.feedbackList.mockResolvedValue({ data: { success: true, data: [], pagination: { total: 0 } } })
@@ -167,8 +167,25 @@ describe('R2：OpsHub 失败不得伪装成「已清零」', () => {
     const badge = w.find('#oh-tab-feedback .tab__count')
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('10')
-    // 2026-11-01：三域读数同步给侧栏角标（角标口径 = 待办件数，不再是已发布公告数）
+    // 2026-11-01：待办读数同步给侧栏角标（角标口径 = 待办件数，不再是已发布公告数）
     expect(h.setOpsPending).toHaveBeenCalledWith(expect.objectContaining({ feedback: 10 }))
+
+    w.unmount()
+  })
+
+  /* 2026-12-11 走查：死信从运营待办剔除。它的处置卡在健康中心，健康角标也由
+     health.abnormal 里的 runtime-outbox-dead 计入；运营中心页内没有任何死信落点，
+     再拉一次只会制造「角标 1、点进去找不到」的悬空待办。 */
+  it('运营中心不再拉 outbox 死信，也不向角标回写 dead', async () => {
+    h.feedbackList.mockResolvedValue({ data: { success: true, data: [], pagination: { total: 0 } } })
+    h.contentStats.mockResolvedValue({ data: { data: { byStatus: { failed: 0 } } } })
+
+    const w = mount(OpsHub)
+    await flushPromises()
+
+    expect(h.outboxDead).not.toHaveBeenCalled()
+    expect(h.setOpsPending).not.toHaveBeenCalledWith(expect.objectContaining({ dead: expect.anything() }))
+    expect(w.findAll('.tab__count')).toHaveLength(0)
 
     w.unmount()
   })

@@ -5,6 +5,8 @@
  * - 虚拟模式回归（session）：辅助控制按钮保留，三流统一时间线面板出现
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import SessionCockpit from '../SessionCockpit.vue';
@@ -263,6 +265,10 @@ describe('SessionCockpit 双模式', () => {
     expect(learning.find('.cp-steptab__mark').text()).toBe('●');
     // 状态胶囊整个退役：Tab 里不再有任何 .cp-steptab__state
     expect(wrapper.findAll('.cp-steptab__state')).toHaveLength(0);
+    /* 2026-12-11 浅色走查：异常前缀单独成一段（语义色 600），
+       不再和数字一起压进 faint 等宽段，白底上才看得见「已暂停 / 中断」。 */
+    expect(learning.find('.cp-steptab__flag').text()).toBe('中断');
+    expect(wrapper.findAll('.cp-steptab__metric').length).toBeGreaterThan(0);
 
     wrapper.unmount();
   });
@@ -287,17 +293,20 @@ describe('SessionCockpit 双模式', () => {
     const btn = wrapper.findAll('.mk-hero__actions button').find((b) => b.text().startsWith('执行日志'));
     expect(btn).toBeTruthy();
     intent.scene = '';
-    // 上一次排查可能留下时间范围；座舱跳转必须清掉，否则 session 过滤会叠成空结果
+    // 上一次排查可能留下时间范围；座舱跳转必须换成「全部」，否则 session 过滤会叠成空结果
     intent.timeRange = 'today';
     await btn!.trigger('click');
     await settle();
     expect(intent.scene).toBe('execution-logs');
     expect(intent.sessionId).toBe('ts_real_1');
-    expect(intent.timeRange).toBe('');
+    /* 2026-12-12 走查：此前只清成空串，执行日志页按默认「近 7 天」落地——
+       10 月创建的会话点进来必然一页空。会话 ID 已收窄范围，时间档显式取「全部」。 */
+    expect(intent.timeRange).toBe('all');
     // ExecLogs 的 URL 契约：?session= 精确定位；到达后由 traceFocus 打开抽屉时间线
     expect(intent.traceFocus).toBe(true)
     expect(intentQueryParams('execution-logs')).toMatchObject({
-      session: 'ts_real_1'
+      session: 'ts_real_1',
+      range: 'all'
     });
     expect(intentQueryParams('execution-logs').tab).toBeUndefined()
     wrapper.unmount();
@@ -1689,4 +1698,95 @@ describe('SessionCockpit 双模式', () => {
 
     w.unmount()
   });
+});
+
+/**
+ * 资料理解摘要的显示完整度（2026-12-12 走查）。
+ *
+ * 运营反馈：目标页「学习者资料」里的理解摘要只露两行，200 字的摘要被切成 60 字左右，
+ * 又没有展开入口，只能点「查看全文」去翻原始文件——而这一栏本身就在折叠项里（默认收起），
+ * 展开就是为了读摘要。这里锁住样式：`.cp-mat__overview` 不再做行数裁剪。
+ * 上面的渲染测试只能证明文本在 DOM 里，看不出 CSS 把可视区域切掉了。
+ */
+describe('SessionCockpit 资料摘要不截断', () => {
+  const style = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/SessionCockpit.vue'), 'utf8')
+
+  function overviewBlock(): string {
+    const at = style.indexOf('.cp-mat__overview {')
+    expect(at, '找不到 .cp-mat__overview 样式块').toBeGreaterThan(-1)
+    return style.slice(at, style.indexOf('}', at) + 1)
+  }
+
+  it('不用 -webkit-line-clamp 封顶行数', () => {
+    expect(overviewBlock()).not.toContain('-webkit-line-clamp')
+  })
+
+  it('不用 overflow: hidden 把溢出内容藏掉', () => {
+    expect(overviewBlock()).not.toMatch(/overflow\s*:\s*hidden/)
+  })
+});
+
+/**
+ * 目标页高度与右栏滚动（2026-12-12 走查）。
+ *
+ * 实测 1730×990：卡片只到内容高（621px），视口底部留 127px 页面灰底，像页面没加载完；
+ * 右栏资料折叠项展开后还会把卡片撑高、页面临时变长；资料内容左缘贴住分栏线，
+ * 与上面「目标确认方案」的 16px 内缩对不齐（顶部方案栏的竖线只画到自己底部）。
+ * 这里锁住三条布局契约。
+ */
+describe('SessionCockpit 目标页铺满视口、右栏单滚动', () => {
+  const style = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/SessionCockpit.vue'), 'utf8')
+
+  function rule(selector: string): string {
+    const at = style.indexOf(`${selector} {`)
+    expect(at, `找不到 ${selector} 样式块`).toBeGreaterThan(-1)
+    return style.slice(at, style.indexOf('}', at) + 1)
+  }
+
+  it('fill 模式主区跟随 .cp-body 拉伸，卡片不再停在内容高', () => {
+    expect(rule('.cp.mk-page--fill .cp-main')).toContain('align-self: stretch')
+  })
+
+  it('右栏是唯一滚动容器，方案栏本身不再自滚（否则双滚动条）', () => {
+    expect(rule('.cp.mk-page--fill .cp-goal-side')).toContain('overflow-y: auto')
+    const panel = rule('.cp.mk-page--fill .cp-goal-panel')
+    expect(panel).toContain('overflow: visible')
+    expect(panel).not.toContain('overflow-y: auto')
+  })
+
+  it('资料区与方案栏同左缘（16px 内缩），不再贴住分栏线', () => {
+    expect(rule('.cp-goal-mats')).toContain('padding: 10px 16px 0')
+  })
+});
+
+/**
+ * 阶段页签可读性（2026-12-12 走查）。
+ *
+ * 用户原话「这几个字体很细不好分辨」：四枚页签 12.5px + 500 字重 + 中性灰，
+ * Windows 下中文只剩发丝笔画；读数又是等宽族（数字）+ 回退中文（轮/阶段/课），
+ * 一小串里两种字形两种粗细，看着更碎。锁住：600 字重 + 读数回到 UI 字体（tabular-nums 对齐）。
+ */
+describe('SessionCockpit 阶段页签字重与读数字体', () => {
+  const style = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/SessionCockpit.vue'), 'utf8')
+
+  function rule(selector: string): string {
+    const at = style.indexOf(`${selector} {`)
+    expect(at, `找不到 ${selector} 样式块`).toBeGreaterThan(-1)
+    return style.slice(at, style.indexOf('}', at) + 1)
+  }
+
+  it('页签正文 600 字重（与全站 .mk-subtab 同档）', () => {
+    expect(rule('.cp-steptab')).toContain('font-weight: 600')
+  })
+
+  it('读数用 UI 字体 + 等宽数字，不再走等宽族（中文单位回退不走衬线）', () => {
+    const metric = rule('.cp-steptab__metric')
+    expect(metric).toContain('font-family: inherit')
+    expect(metric).toContain('tabular-nums')
+    expect(metric).not.toContain('var(--mk-mono)')
+  })
+
+  it('读数颜色提到 ink-soft，不再是说明文字的浅灰', () => {
+    expect(rule('.cp-steptab__num')).toContain('var(--mk-ink-soft)')
+  })
 });

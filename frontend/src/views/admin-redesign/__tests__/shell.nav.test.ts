@@ -24,7 +24,7 @@ vi.mock('../live', () => ({
   exceptionNavBadges: new Set<string>(['ops-hub', 'health-center', 'execution-logs'])
 }));
 
-function mountShell(props: { current: string; crumb?: string; release?: boolean } = { current: 'overview' }) {
+function mountShell(props: { current: string; crumb?: string; release?: boolean; crumbClickable?: boolean; backLabel?: string } = { current: 'overview' }) {
   return mount(Shell, { props });
 }
 
@@ -150,6 +150,21 @@ describe('Shell 导航', () => {
     const without = mountShell({ current: 'overview' });
     // L1 页顶栏常显（页面名/分组），但不出现「返回上一级」钮
     expect(without.find('.mshell__top-back').exists()).toBe(false);
+  });
+
+  /* 2026-12-12 走查：术语表没有父链（crumb 为空），此前顶栏不给返回钮——
+     从执行日志等深页点进术语表后只能靠浏览器后退。返回钮改由 crumbClickable 决定。 */
+  it('无父链但声明可返回的页（术语表）也渲染返回钮，文案可由调用方指定', () => {
+    const def = mountShell({ current: 'glossary', crumbClickable: true });
+    expect(def.find('.mshell__top-back').exists()).toBe(true);
+    expect(def.find('.mshell__top-back').attributes('title')).toBe('返回上一级');
+    // 副行仍是分组（帮助），标题仍是页名——与原来一致
+    expect(def.find('.mshell__top-sub').text()).toBe('帮助');
+    expect(def.find('.mshell__top-title').text()).toBe('运营术语表');
+
+    const custom = mountShell({ current: 'glossary', crumbClickable: true, backLabel: '返回上一页' });
+    expect(custom.find('.mshell__top-back').attributes('title')).toBe('返回上一页');
+    expect(custom.find('.mshell__top-back').attributes('aria-label')).toBe('返回上一页');
   });
 
   it('三段面包屑保留中间层：用户账号 / cs / 课堂主题（不再只显示首尾两段）', () => {

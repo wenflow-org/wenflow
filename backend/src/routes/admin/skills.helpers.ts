@@ -68,6 +68,8 @@ export type SkillRuntimeStats = {
   successRate: number;
   avgLatency: number;
   lastCalledAt: Date | null;
+  /** 统计来源（前端据此决定「查看失败记录」是否有执行层记录可跳） */
+  source: 'prompt_call_logs' | 'agent_call_logs' | 'none';
 };
 
 export function emptyRuntimeStats(): SkillRuntimeStats {
@@ -76,6 +78,7 @@ export function emptyRuntimeStats(): SkillRuntimeStats {
     successRate: 1,
     avgLatency: 0,
     lastCalledAt: null,
+    source: 'none',
   };
 }
 

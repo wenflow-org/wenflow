@@ -177,7 +177,7 @@ describe('证据账本与契约完成', () => {
     const evaluation = evaluateLessonContract({ contract, evidence, teachingTurns: 2 });
     expect(evaluation.met).toBe(false);
     expect(evaluation.missingKcs).toContain('解释 ReAct 往返');
-    expect(evaluation.reasons.join(' ')).toContain('教学回合不足');
+    expect(evaluation.reasons.join(' ')).toContain('还要完成');
   });
 
   it('报告带支线用量与停车区，供结课展示', () => {
@@ -198,7 +198,7 @@ describe('evaluateLessonContractGate（结算入口共用门）', () => {
       lessonContract: contract,
       ...(reportMet === null
         ? {}
-        : { lessonReport: { met: reportMet, reasons: reportMet ? [] : ['独立证据不足：1/2（支线/提示证据不计入）'] } }),
+        : { lessonReport: { met: reportMet, reasons: reportMet ? [] : ['还要 1 次独立作答（提示和支线不算，当前 1/2）'] } }),
     },
   });
 
@@ -219,7 +219,7 @@ describe('evaluateLessonContractGate（结算入口共用门）', () => {
     expect(evaluateLessonContractGate(teachingState(true))).toEqual({ enforced: true, met: true, reasons: [] });
     const unmet = evaluateLessonContractGate(teachingState(false));
     expect(unmet.met).toBe(false);
-    expect(unmet.reasons[0]).toContain('独立证据不足');
+    expect(unmet.reasons[0]).toContain('独立作答');
   });
 
   it('LESSON_CONTRACT_ENFORCE=0 应急开关关闭硬门', () => {

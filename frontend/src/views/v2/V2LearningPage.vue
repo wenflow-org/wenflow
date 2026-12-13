@@ -31,7 +31,10 @@
              提示走 title（finishHint）。 -->
         <!-- 结课入口只在本节真正学完（知识点全掌握 / 契约已达标）时出现：
              开课 0/4 就摆「完成」会读成催进度或可随时结课；提前离开用 ⋯ 菜单的
-             「结束学习（不计入完成）」，两者语义分开。 -->
+             「结束学习（不计入完成）」，两者语义分开。
+             小测挂起时仍保留入口：点下去服务端会以 PENDING_CHECKPOINT 409 拒绝，
+             页内门禁卡随即说明「先完成这道小测」——这是 2026-11-01 走查定下的反馈链，
+             不能把按钮藏掉让用户猜为什么结不了课。 -->
         <button
           v-if="!initing && canCompleteLesson && !showReadyBanner"
           type="button"
@@ -40,18 +43,8 @@
           :title="finishHint"
           @click="completeAndSettle()"
         ><span class="learn__finishbtn-full">完成本节</span><span class="learn__finishbtn-short" aria-hidden="true">完成</span></button>
-        <!-- 知识点入口：原型单列无侧栏 → 常驻左栏降级为头部入口 + 浮窗（功能不删） -->
-        <button
-          v-if="knowledgePoints.length"
-          ref="kpBtn"
-          type="button"
-          class="learn__kpbtn"
-          :aria-label="`知识点 ${displayMasteredCount}/${knowledgePoints.length}，${kpOpen ? '收起' : '打开'}知识点面板`"
-          :aria-expanded="kpOpen"
-          aria-controls="learn-kp-panel"
-          title="知识点进度"
-          @click="toggleKp"
-        ><span class="learn__kpbtn-text">{{ lessonAnchor ? '本节要点' : '知识点' }}</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b></button>
+        <!-- 知识点入口：2026-12-12 头部收口——从页头右侧移进阶段条，
+             页头只留「标题 + 完成 + ⋯」，顶部从三层大块变「页头 + 一条进度栏」。 -->
         <!-- 顶栏「学习中」裸绿字撤除（2026-11-06 走查）：用户本来就在课堂里，这行绿字
              既不解释状态、又与两侧胶囊/按钮抢宽度。正常态整条让位；只有**异常**（开课失败
              红字 / 锁定课琥珀字）才显形——那是用户必须知道的，藏在 ⋯ 菜单里不合适。 -->
@@ -82,7 +75,7 @@
                 <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
                 <span>完成本节</span>
               </span>
-              <span class="learn__menu-meta">计入进度</span>
+              <span class="learn__menu-meta">先核验再计入</span>
             </button>
             <button type="button" class="learn__menu-item" v-if="session" @click="pauseAndLeave">
               <span class="learn__menu-lead">
@@ -144,88 +137,6 @@
             </button>
           </div>
         </ImmersiveMenu>
-        <!-- 知识点浮窗：锚在头部入口下方的非模态浮窗（不再是从左侧压满全高的抽屉）。
-             放在 .learn__head-right 内 —— 该容器 position:relative，浮窗以它为定位框右对齐，
-             宽度按视口收敛，移动端也不会从左侧溢出屏幕。 -->
-        <!-- 窄屏遮罩（2026-11-06 走查）：面板浮在聊天气泡上，边缘字压字；点遮罩即收起 -->
-        <div v-if="kpOpen" class="kp-mask" aria-hidden="true" @click="toggleKp"></div>
-        <aside v-if="knowledgePoints.length" id="learn-kp-panel" ref="kpPanel" class="kp" :class="{ 'kp--open': kpOpen }">
-          <button type="button" class="kp__head" :aria-expanded="kpOpen" @click="toggleKp">
-            <span class="kp__head-main">
-              <!-- 标题左侧的空心圆环撤除（2026-11-06 走查）：它和下方每条知识点前的进度圈
-                   长得一模一样，标题因此读成「一个列表项」；进度秤已在下面那条进度条里 -->
-              <strong>{{ lessonAnchor ? '本节要点' : '本节知识点' }}</strong>
-            </span>
-            <span class="kp__head-meta">
-              <!-- 外面按钮已写「知识点 0/2」；面板里只要纯文字读数，不要胶囊底与 ▾ 三角 -->
-              <span
-                class="kp__chip kp__chip--mastered"
-                :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
-              >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
-            </span>
-          </button>
-          <div class="kp__body">
-            <div v-if="lessonAnchor" class="kp__anchor">
-              <span class="kp__anchor-label">本节聚焦</span>
-              <p class="kp__anchor-q">{{ lessonAnchor.mainQuestion }}</p>
-              <ul v-if="lessonAnchor.criteria.length" class="kp__anchor-list">
-                <li v-for="c in lessonAnchor.criteria" :key="c.id">{{ c.text }}</li>
-              </ul>
-            </div>
-            <div class="kp__bar"><i :style="{ width: weightedProgressPct + '%' }"></i></div>
-            <!-- 视图切换：列表（默认）/ 图谱。图谱按需加载——只在切过去时才发请求 -->
-            <div class="kp__views" role="tablist" aria-label="知识点视图" @keydown="onKpViewKeydown">
-              <button
-                type="button" role="tab" class="kp__view"
-                :class="{ 'kp__view--on': kpView === 'list' }"
-                :aria-selected="kpView === 'list'"
-                :tabindex="kpView === 'list' ? 0 : -1"
-                @click="kpView = 'list'"
-              >列表</button>
-              <button
-                type="button" role="tab" class="kp__view"
-                :class="{ 'kp__view--on': kpView === 'graph' }"
-                :aria-selected="kpView === 'graph'"
-                :tabindex="kpView === 'graph' ? 0 : -1"
-                @click="switchKpToGraph"
-              >图谱</button>
-            </div>
-            <!-- 图谱视图（2026-12-05 走查）：面板只有 ~280px 宽，此前在这里硬画 360px 高的
-                 力导图——4 个节点的文字直接压在连线与彼此身上，还出现「事实信息与情/绪信号」
-                 这种词中硬折行；加了「本节聚焦」后弹层自己出滚动条，把底部
-                 「N 个概念 · N 条关系 全部路径 →」顶出可视区。
-                 小浮层不适合放自由图谱，改成紧凑的纵向前置关系列表；要看完整图谱走专页。 -->
-            <template v-if="kpView === 'graph'">
-              <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
-              <MkLoading v-else-if="graphLoading" inline />
-              <p v-else-if="!kpRelationRows.length" class="kp__hint">暂无概念关系。</p>
-              <ul v-else class="kp__rel">
-                <li v-for="(row, ri) in kpRelationRows" :key="ri" class="kp__rel-row">
-                  <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.head }}</span>
-                  <span class="kp__rel-arrow" aria-hidden="true">→</span>
-                  <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.tail }}</span>
-                  <span v-if="row.relation" class="kp__rel-label">{{ row.relation }}</span>
-                </li>
-              </ul>
-              <p v-if="graphMeta" class="kp__hint">
-                {{ graphMeta.nodeCount }} 个概念 · {{ graphMeta.edgeCount }} 条关系
-                <router-link to="/knowledge-map" class="kp__more">查看完整图谱 →</router-link>
-              </p>
-            </template>
-            <ol v-else class="kp__list">
-              <li v-for="(kp, i) in knowledgePoints" :key="kp.id || i" class="kp__item" :class="kpCls(kp)">
-                <span class="kp__mark">
-                  <svg v-if="isMastered(kp)" viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
-                  <i v-else></i>
-                </span>
-                <div class="kp__name">
-                  <strong>{{ kp.name || kp.title }}</strong>
-                  <small>{{ kpStatusText(kp) }}</small>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </aside>
       </div>
     </header>
 
@@ -250,13 +161,8 @@
         <div class="stage-status">
           <span class="spinner"></span>
           <h2>正在准备本节内容…</h2>
-          <!-- 开场生成实测可到 50s+，先把预期时长说清，用户不会把正常等待读成卡死。 -->
-          <p class="stage-card__hint">
-            {{ initStuck
-              ? '加载时间比预期长，可以重新尝试，或先返回路径详情。'
-              : (initRetrying
-                ? '正在重试，请稍候。'
-                : '正在准备学习材料与本节开场，通常需要几十秒；请保持页面打开。') }}
+          <p v-if="initStuck || initRetrying" class="stage-card__hint">
+            {{ initStuck ? '加载时间超出预期' : '正在重试' }}
           </p>
           <div class="stage-card__skeleton" aria-hidden="true"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
           <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
@@ -292,26 +198,10 @@
 
     <div v-else class="learn__body" :class="{ 'learn__body--with-board': hasSideRail }">
       <!-- 中：导师对话。知识点浮窗相对页头定位，绝对定位不占用对话区高度。 -->
-      <section class="tutor" :class="{ 'tutor--kp-open': kpOpen, 'tutor--phase': !!(lessonPhase || currentBoard) }">
+      <section class="tutor" :class="{ 'tutor--phase': !!(lessonPhase || currentBoard) }">
         <div v-if="!online" class="tutor__offline" role="alert">
-          <span class="tutor__offline-text">当前网络已断开，恢复联网后可继续学习</span>
+          <span class="tutor__offline-text">当前网络已断开</span>
         </div>
-        <!-- 恢复进度横幅：续上历史时可见（短中断刷新场景取代大卡）。
-             按钮文案跟会话末尾状态走（2026-12-05 课堂走查 P0）：末尾已是完整教师消息时
-             按钮只负责「回到最新一句」，不再点一下就多发一轮教师回复。 -->
-        <div v-if="resumedNotice" class="tutor__resume">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>
-          <span class="tutor__resume-text">已恢复上次学习进度</span>
-          <button type="button" class="tutor__resume-go" :disabled="typing || actionBusy" @click="resumeFromBanner">
-            <span v-if="typing" class="spinner spinner--sm"></span>
-            {{ resumeBannerLabel }}
-          </button>
-          <button type="button" class="tutor__resume-restart" @click="restart">重新开始</button>
-          <button type="button" class="tutor__resume-close" aria-label="关闭提示" @click="resumedNotice = false">
-            <svg viewBox="0 0 24 24" width="10" height="10"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
-        </div>
-
         <!-- 课堂契约卡（2026-11-19）只留管理端/结算逻辑。
              2026-11-25 学生端撤除：支线额度、已验证券、独立答对数都是内部状态机遥测，
              对来学哲学的人是考核压力，不是课堂内容。 -->
@@ -384,14 +274,15 @@
                知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
           <!-- 课堂阶段条（课堂阶段协议，2026-11-26）：课走到哪一步 + 板书入口。
                板书只随版本变化重发（同一版不重复下发），往下聊几轮就滚出视野——这里给一个常驻入口。 -->
-          <div v-if="lessonPhase || currentBoard || sessionMistakes.length" class="lessonbar">
+          <div v-if="lessonPhase || currentBoard || sessionMistakes.length || knowledgePoints.length" class="lessonbar">
             <ol v-if="lessonPhase" class="lessonbar__steps" aria-label="课堂进度">
               <li
                 v-for="step in phaseSteps"
                 :key="step.phase"
                 class="lessonbar__step"
-                :class="{ 'is-done': step.done, 'is-current': step.current, 'is-clickable': step.done || step.current }"
+                :class="{ 'is-done': step.done, 'is-current': step.current, 'is-skipped': step.skipped, 'is-clickable': step.done || step.current }"
                 :aria-current="step.current ? 'step' : undefined"
+                :aria-label="step.skipped ? `${step.label}：未进行` : undefined"
                 @click="(step.done || step.current) && scrollToPhase(step.phase)"
               >
                 <span class="lessonbar__dot" aria-hidden="true"></span>
@@ -417,21 +308,127 @@
               type="button"
               class="lessonbar__gaps"
               :aria-expanded="gapsOpen"
-              :title="`待验证知识点：${lessonPhase.gapKcs.join('、')}`"
-              @click="gapsOpen = !gapsOpen"
-            >待验证 {{ lessonPhase.gapKcs.length }}</button>
+              :aria-label="`待自测 ${lessonPhase.gapKcs.length} 个：${lessonPhase.gapKcs.join('、')}`"
+              :title="lessonPhase.gapKcs.join('、')"
+              @click="gapsOpen = !gapsOpen; kpOpen = false"
+            >待自测 {{ lessonPhase.gapKcs.length }} 个</button>
             <button
               v-if="sessionMistakes.length"
               type="button"
               class="lessonbar__mistakes"
               :aria-expanded="mistakesOpen"
-              @click="mistakesOpen = !mistakesOpen"
+              @click="mistakesOpen = !mistakesOpen; kpOpen = false"
             >本课错题 ({{ sessionMistakes.length }})</button>
-            <button v-if="currentBoard" type="button" class="lessonbar__board" aria-haspopup="dialog" @click="boardOpen = true">
+            <button
+              v-if="knowledgePoints.length"
+              ref="kpBtn"
+              type="button"
+              class="learn__kpbtn lessonbar__kp"
+              :aria-label="`本节要点 ${displayMasteredCount}/${knowledgePoints.length}${gapKcCount ? `，待自测 ${gapKcCount} 个` : ''}，${kpOpen ? '收起' : '打开'}要点面板`"
+              :aria-expanded="kpOpen"
+              aria-controls="learn-kp-panel"
+              :title="gapKcCount ? lessonPhase?.gapKcs?.join('、') : '本节要点进度'"
+              @click="toggleKp"
+            ><span class="learn__kpbtn-text">要点</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b></button>
+            <button
+              v-if="currentBoard"
+              type="button"
+              class="lessonbar__board"
+              aria-haspopup="dialog"
+              aria-label="板书"
+              @click="boardOpen = true"
+            >
               <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5.5h16v11H4zM8 20h8M12 16.5V20"/></svg>
-              板书
+              <span class="lessonbar__board-text">板书</span>
             </button>
-          </div>
+            <!-- 知识点浮窗：2026-12-12 头部收口后，入口搬进阶段条，浮窗跟着搬进来——
+                 阶段条 position:sticky 本身就是定位框，浮窗吊在整条下方、右对齐；
+                 宽度按视口收敛，移动端也不会从左侧溢出屏幕。 -->
+            <!-- 窄屏遮罩（2026-11-06 走查）：面板浮在聊天气泡上，边缘字压字；点遮罩即收起 -->
+            <div v-if="kpOpen" class="kp-mask" aria-hidden="true" @click="toggleKp"></div>
+            <aside v-if="knowledgePoints.length" id="learn-kp-panel" ref="kpPanel" class="kp" :class="{ 'kp--open': kpOpen }" :style="kpLeft != null ? { left: `${kpLeft}px` } : undefined">
+              <button type="button" class="kp__head" :aria-expanded="kpOpen" @click="toggleKp">
+                <span class="kp__head-main">
+                  <!-- 标题左侧的空心圆环撤除（2026-11-06 走查）：它和下方每条知识点前的进度圈
+                       长得一模一样，标题因此读成「一个列表项」；进度秤已在下面那条进度条里 -->
+                  <strong>本节要点</strong>
+                </span>
+                <span class="kp__head-meta">
+                  <!-- 外面按钮已写「本节要点 0/2」；面板里只要纯文字读数，不要胶囊底与 ▾ 三角 -->
+                  <span
+                    class="kp__chip kp__chip--mastered"
+                    :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
+                  >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
+                </span>
+              </button>
+              <div class="kp__body">
+                <div v-if="lessonAnchor" class="kp__anchor">
+                  <span class="kp__anchor-label">本节聚焦</span>
+                  <p class="kp__anchor-q">{{ lessonAnchor.mainQuestion }}</p>
+                  <ul v-if="lessonAnchor.criteria.length" class="kp__anchor-list">
+                    <li v-for="c in lessonAnchor.criteria" :key="c.id">{{ c.text }}</li>
+                  </ul>
+                </div>
+                <div class="kp__bar"><i :style="{ width: weightedProgressPct + '%' }"></i></div>
+                <!-- 视图切换：列表（默认）/ 图谱。图谱按需加载——只在切过去时才发请求 -->
+                <div class="kp__views" role="tablist" aria-label="知识点视图" @keydown="onKpViewKeydown">
+                  <button
+                    type="button" role="tab" class="kp__view"
+                    :class="{ 'kp__view--on': kpView === 'list' }"
+                    :aria-selected="kpView === 'list'"
+                    :tabindex="kpView === 'list' ? 0 : -1"
+                    @click="kpView = 'list'"
+                  >列表</button>
+                  <button
+                    type="button" role="tab" class="kp__view"
+                    :class="{ 'kp__view--on': kpView === 'graph' }"
+                    :aria-selected="kpView === 'graph'"
+                    :tabindex="kpView === 'graph' ? 0 : -1"
+                    @click="switchKpToGraph"
+                  >图谱</button>
+                </div>
+                <!-- 图谱视图（2026-12-05 走查）：面板只有 ~280px 宽，此前在这里硬画 360px 高的
+                     力导图——4 个节点的文字直接压在连线与彼此身上，还出现「事实信息与情/绪信号」
+                     这种词中硬折行；加了「本节聚焦」后弹层自己出滚动条，把底部
+                     「N 个概念 · N 条关系 全部路径 →」顶出可视区。
+                     小浮层不适合放自由图谱，改成紧凑的纵向前置关系列表；要看完整图谱走专页。 -->
+                <template v-if="kpView === 'graph'">
+                  <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
+                  <MkLoading v-else-if="graphLoading" inline />
+                  <p v-else-if="!kpRelationRows.length" class="kp__hint">暂无概念关系。</p>
+                  <ul v-else class="kp__rel">
+                    <li v-for="(row, ri) in kpRelationRows" :key="ri" class="kp__rel-row">
+                      <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.head }}</span>
+                      <span class="kp__rel-arrow" aria-hidden="true">→</span>
+                      <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.tail }}</span>
+                      <span v-if="row.relation" class="kp__rel-label">{{ row.relation }}</span>
+                    </li>
+                  </ul>
+                  <p v-if="graphMeta" class="kp__hint">
+                    {{ graphMeta.nodeCount }} 个概念 · {{ graphMeta.edgeCount }} 条关系
+                    <router-link to="/knowledge-map" class="kp__more">查看完整图谱 →</router-link>
+                  </p>
+                </template>
+                <ol v-else class="kp__list">
+                  <li v-for="(kp, i) in knowledgePoints" :key="kp.id || i" class="kp__item" :class="kpCls(kp)">
+                    <span class="kp__mark">
+                      <svg v-if="isMastered(kp)" viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+                      <i v-else></i>
+                    </span>
+                    <div class="kp__name">
+                      <strong>{{ kp.name || kp.title }}</strong>
+                      <small>
+                        {{ kpStatusText(kp) }}
+                        <span
+                          v-if="gapKcSet.has(String(kp.name || kp.title || '').trim())"
+                          class="kp__need"
+                        >待自测</span>
+                      </small>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+            </aside>
           <div v-if="mistakesOpen && sessionMistakes.length" class="mistakes-drawer">
             <div class="mistakes-drawer__head">
               <strong>本课错题回看</strong>
@@ -447,7 +444,7 @@
           </div>
           <div v-if="gapsOpen && !completed && lessonPhase?.gapKcs?.length" class="gaps-drawer">
             <div class="gaps-drawer__head">
-              <strong>本课待验证知识点</strong>
+              <strong>待自测的要点</strong>
               <button type="button" class="gaps-drawer__close" @click="gapsOpen = false">收起</button>
             </div>
             <ul class="gaps-drawer__list">
@@ -469,6 +466,22 @@
                 @click="gapsOpen = false; sendDirect('有点乱，你带我一步步理一下')"
               >有点乱，带我理一下</button>
             </div>
+          </div>
+
+          </div>
+          <!-- 恢复进度提示：2026-12-12 头部收口——不再占页头下第三块卡片，
+               改为正文顶部一条细提示，随内容滚走。按钮文案跟会话末尾状态走。 -->
+          <div v-if="resumedNotice" class="tutor__resume">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>
+            <span class="tutor__resume-text" title="已恢复上次学习进度">已恢复进度</span>
+            <button type="button" class="tutor__resume-go" :disabled="typing || actionBusy" @click="resumeFromBanner">
+              <span v-if="typing" class="spinner spinner--sm"></span>
+              {{ resumeBannerLabel }}
+            </button>
+            <button type="button" class="tutor__resume-restart" @click="restart">重新开始</button>
+            <button type="button" class="tutor__resume-close" aria-label="关闭提示" @click="resumedNotice = false">
+              <svg viewBox="0 0 24 24" width="10" height="10"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
           </div>
           <!-- 板书灯箱：全页**唯一**的板书放大层（2026-12-05 走查）。
                此前左栏「放大」和板书右下角的「点击放大」各挂一套：
@@ -498,7 +511,6 @@
           <!-- 消息空态（批20）：开场卡收起或会话被清空时不再是纯白滚动区 -->
           <div v-if="!msgs.length" class="tutor__empty">
             <strong>准备开始</strong>
-            <p>发一条消息，或点下面的选项告诉老师你的情况。</p>
           </div>
           <template v-for="(m, mi) in msgs" :key="m.id">
             <div v-if="m.role === 'user'" :data-msg-id="m.id" class="msg msg--user" :class="{ 'msg--editing': editingMsgId === m.id, 'msg--pulse': highlightedMsgId === m.id }">
@@ -830,6 +842,11 @@
             :class="{ 'checkpoint__feedback--ok': checkpointPassed }"
             v-html="checkpointFeedbackHtml"
           ></div>
+          <!-- 判分中：只报状态，不写解释文案 -->
+          <p v-if="checkpointPending" class="checkpoint__pending" role="status">
+            <span class="spinner spinner--sm" aria-hidden="true"></span>
+            正在判分…
+          </p>
           <div class="checkpoint__actions">
             <span
               v-if="!checkpointSubmitting && !checkpointUnavailable"
@@ -861,9 +878,6 @@
                （teaching-checkpoint.ts「已有 pendingCheckpoint 就不再出题」），
                用户不答直接继续聊 → 本节后面一道新小测都不会再出，而界面原先零提示。
                触发取「有待答小测时用户又发了一条消息」这一确定信号，不引入计时器。 -->
-          <p v-if="checkpointWalkedPast" class="checkpoint__aside">
-            答完或跳过这道，本节才会继续往下问。
-          </p>
           </div>
         </Transition>
 
@@ -876,6 +890,12 @@
               <strong>{{ settleBlock.title }}</strong>
               <p>{{ settleBlock.message }}</p>
               <p v-if="settleBlock.guide" class="gate__guide">{{ settleBlock.guide }}</p>
+              <!-- 点名还差哪几个（2026-12-12）：清单只说「1 个重点/1 个知识点」，
+                   学员不知道要补哪一处；阶段状态里已持久化缺口名单，这里直接列出来。 -->
+              <p
+                v-if="settleBlock.code === 'LESSON_CONTRACT_NOT_MET' && lessonPhase?.gapKcs?.length"
+                class="gate__gaps"
+              >待自测：{{ lessonPhase.gapKcs.join('、') }}</p>
             </div>
             <div class="gate__actions">
               <button type="button" class="gate__go" @click="jumpToSettleGate">{{ settleBlock.actionLabel }}</button>
@@ -909,7 +929,6 @@
           <div v-if="showReadyBanner" class="ready" role="region" aria-label="本节完成提示">
             <div class="ready__body">
               <strong>{{ allKpMastered ? '本节知识点已全部掌握' : '本节目标已达成' }}</strong>
-              <span>完成后会生成本次学习总结。</span>
             </div>
             <button type="button" class="btn-primary ready__go" @click="completeAndSettle()">完成本节</button>
           </div>
@@ -953,7 +972,6 @@
                 </li>
               </ol>
               <p class="settle__meta" role="status">已等待 {{ settleElapsedText }}<template v-if="settleSlowHint"> · {{ settleSlowHint }}</template></p>
-              <p class="settle__note">{{ settleNote }}</p>
             </div>
           </div>
         </Transition>
@@ -1074,7 +1092,7 @@
             </span>
             <h2>{{ finishHeading }}</h2>
             <p v-if="finishAction === 'end_only'" class="finish__notcounted">
-              本次不计入完成，任务进度与里程碑保持不变。
+              本次不计入完成
             </p>
             <!-- 兜底保留（2026-12-09 复核）：正常路径必然有值，但它是浮层唯一的正文，
                  一旦上游判空就会露出一个空段落——宁可留一句通用收尾。 -->
@@ -1089,6 +1107,10 @@
               本课重点：独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
               <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
               <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>
+            </p>
+            <!-- 结课卡点名待自测的要点 -->
+            <p v-if="lessonPhase?.gapKcs?.length" class="finish__gaps">
+              待自测：{{ lessonPhase.gapKcs.join('、') }}
             </p>
             <div class="finish__actions">
               <span v-if="evaluationUrl" class="btn-primary" role="button" tabindex="0" @click="goEvaluation" @keydown.enter="goEvaluation" @keydown.space.prevent="goEvaluation">查看学习反馈</span>
@@ -1200,7 +1222,7 @@
         </div>
         <div ref="peerScrollEl" class="peerdock__scroll">
           <div v-if="!peerItems.length && !peerSending" class="peerdock__empty">
-            卡在哪一步了？可以直接问我思路，或让我举个例子。
+            可以问我
           </div>
           <div v-for="(p, i) in peerItems" :key="i" class="peerdock__msg" :class="`peerdock__msg--${p.role}`">
             <div class="peerdock__bubble" v-html="formatMessage(p.text)"></div>
@@ -1458,6 +1480,9 @@ function toggleWebSupplement(): void {
 /* 知识点面板：原型是单列 880 无侧栏 → 头部入口打开非模态浮窗
    （列表/图谱、掌握度、进度条保留；浮窗独立滚动，不压缩消息区） */
 const kpOpen = ref(false);
+/** 浮窗左缘（相对阶段条）。入口在阶段条里的位置随阶段数/抽屉数量变化：阶段条左侧只剩
+    要点时它贴左，进行中时被阶段名推到右侧；固定 left/right 都会让面板离触发点两三百像素。 */
+const kpLeft = ref<number | null>(null);
 /** 浮窗本体与入口按钮：点外收起要在「点面板/点入口」之外判定，用模板 ref 而不是 document 查询，
     组件未挂到文档树（单测）时同样成立。 */
 const kpPanel = ref<HTMLElement | null>(null);
@@ -1474,6 +1499,21 @@ function toggleKp() {
     return;
   }
   kpOpen.value = true;
+  // 面板贴着触发点展开；靠右时改为右缘对齐，并夹在阶段条内容列内，避免被滚区裁掉。
+  const btn = kpBtn.value;
+  const bar = btn?.closest('.lessonbar') as HTMLElement | null;
+  if (btn && bar) {
+    const btnRect = btn.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    const panelWidth = Math.min(380, window.innerWidth - 28);
+    const pad = Number.parseFloat(getComputedStyle(bar).paddingLeft) || 14;
+    let left = btnRect.left - barRect.left;
+    if (left + panelWidth > barRect.width - pad) left = btnRect.right - barRect.left - panelWidth;
+    kpLeft.value = Math.max(pad, Math.min(left, barRect.width - panelWidth - pad));
+  }
+  // 同一条带上的两个抽屉与浮窗互斥，避免三块弹层叠在一起
+  gapsOpen.value = false;
+  mistakesOpen.value = false;
   // 打开后焦点跟进浮窗头（有列表/图谱两个 tab 与收起键）；浮窗非模态，聊天区照常可用
   void nextTick(() => {
     if (!kpOpen.value) return;
@@ -1626,9 +1666,6 @@ const settleSteps = computed<Array<{ key: string; label: string; state: 'done' |
   }
   return steps
 })
-const settleNote = computed(() => settleAutoEnter.value
-  ? '约需 30–60 秒，完成后会自动进入学习反馈，请勿关闭页面。'
-  : '约需 30–60 秒，完成后会显示本次学习总结，请勿关闭页面。')
 function startSettleProgress(mode: 'complete' | 'end', autoEnter: boolean) {
   settleMode.value = mode
   settleAutoEnter.value = autoEnter
@@ -1676,12 +1713,16 @@ interface SettleGate {
 const settleBlock = ref<SettleGate | null>(null)
 function showSettleGate(code: string, message: string, server = false) {
   const copy = resolveClosureGateCopy(code)
+  /* 契约门的服务端原文带 KC / 独立证据 / 教学回合等内部词。页内已经用 learnerReport
+     算好了「还差几个重点 / 几次独立作答 / 课末检查」的人话清单（finishMissingItems），
+     有清单时优先用它；旧会话或报告还没回来才回退到服务端原文。 */
+  const useLearnerChecklist = code === 'LESSON_CONTRACT_NOT_MET' && finishMissingItems.value.length > 0
   settleBlock.value = {
     code,
-    title: copy.title,
+    title: useLearnerChecklist ? finishBlockedTitle.value : copy.title,
     action: copy.action,
     actionLabel: copy.actionLabel,
-    message: message || '先完成课内问答，再结束课堂。',
+    message: useLearnerChecklist ? finishBlockedText.value : (message || '先完成课内问答，再结束课堂。'),
     guide: copy.guide,
     server
   }
@@ -1914,6 +1955,9 @@ const lastTaughtPoint = ref('');
  * 回合/提交响应带摘要；刷新后从会话详情的 teachingState.lessonPhase 还原。协议未生效的课堂为 null（不显示阶段条）。
  */
 const lessonPhase = ref<LessonPhaseSummary | null>(null);
+/** 还没独立答过的要点：窄屏把它收成「要点」胶囊上的角标，桌面另有单独的待自测入口 */
+const gapKcCount = computed(() => (completed.value ? 0 : (lessonPhase.value?.gapKcs?.length ?? 0)));
+const gapKcSet = computed(() => new Set((lessonPhase.value?.gapKcs ?? []).map((name) => name.trim())));
 const gapsOpen = ref(false);
 const mistakesOpen = ref(false);
 const boardQuizExpanded = ref(false);
@@ -2002,7 +2046,14 @@ const boardZoomWidth = computed(() => {
     用它决定开场气泡里要不要再贴一份——同屏两份同一段材料，且一份完整一份被截。 */
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth);
 const railShowsMaterial = computed(() => !!openingMaterial.value && viewportWidth.value >= 1200);
-function onWindowResize() { viewportWidth.value = window.innerWidth; }
+function onWindowResize() {
+  viewportWidth.value = window.innerWidth;
+  /* 锁高页高只跟 visualViewport 走。个别环境（分屏/桌面缩放/无头视口切换）只发
+     window.resize、不发 visualViewport.resize，--vvh 会停在挂载时的高度：整页比视口高，
+     输入区被顶到折叠线以下。window.resize 兜底重算一次，值仍取 visualViewport（有键盘时
+     拿到的是键盘上方可见高度）。 */
+  syncVvh();
+}
 const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
   { phase: 'orient', label: '进入' },
   { phase: 'build', label: '学习' },
@@ -2018,20 +2069,35 @@ const phaseSteps = computed(() => {
   const steps = current.profile === 'compact'
     ? PHASE_LABELS.filter((step) => step.phase !== 'integrate' && step.phase !== 'audit')
     : PHASE_LABELS;
-  const effectivePhase: LessonPhaseName = (completed.value || lessonReadyToFinish.value) && steps.some((s) => s.phase === 'close')
+  /* 只有真的结算完（completed）或阶段机自己走到 close，才把终点切到「完成」。
+     契约达标（lessonReadyToFinish）只说明可以提前结课，不代表后面的「检查」不会再发生——
+     2026-12-12 全程实录：应用小测一过，契约先达标，阶段条把「检查」标成「未进行」、把
+     「完成」点亮，下一回合老师却又出了一道检查题，进度条当场自己打脸。 */
+  const effectivePhase: LessonPhaseName = (completed.value || current.phase === 'close') && steps.some((s) => s.phase === 'close')
     ? 'close'
     : current.phase;
   const passed = new Set(current.passedPhases || []);
   const currentIndex = steps.findIndex((item) => item.phase === effectivePhase);
+  /* 提前结课（phase 还停在应用，completed/readyToFinish 把终点直接切到「完成」）时，
+     实际没走过的「检查」不能按 index<currentIndex 打成已完成——那是进度条在替学生编造
+     一段没发生的课堂。按真实 phase 划线：走过的打勾，没走的标「未进行」。 */
+  const actualIndex = steps.findIndex((item) => item.phase === current.phase);
+  const earlyClose = effectivePhase === 'close' && current.phase !== 'close';
+  const doneLimit = earlyClose
+    ? (actualIndex >= 0 ? actualIndex + 1 : currentIndex)
+    : currentIndex;
   return steps.map((step, index) => {
-    const done = step.phase !== effectivePhase && (passed.has(step.phase) || index < currentIndex);
+    const done = step.phase !== effectivePhase && (passed.has(step.phase) || index < doneLimit);
     const isCurrent = step.phase === effectivePhase;
+    const skipped = earlyClose && index >= doneLimit && index < currentIndex;
     return {
       ...step,
       done,
+      skipped,
       current: isCurrent,
       detail: isCurrent && effectivePhase === 'build' && (current.segmentCount || 0) > 1
-        ? `${current.segment || 1}/${current.segmentCount}`
+        // 加「段」：页头已有「第 2/3 节」、要点又有 0/2，裸 3/3 会被读成课次进度
+        ? `${current.segment || 1}/${current.segmentCount} 段`
         : '',
     };
   });
@@ -2069,6 +2135,8 @@ function phaseFromTeachingState(raw: unknown): LessonPhaseSummary | null {
     ...(count ? { segments } : {}),
     ...(currentSegmentTitle ? { currentSegmentTitle } : {}),
     passedPhases: state?.passedPhases || [],
+    // 刷新还原时缺口也读回来：只还原阶段条、丢掉「待验证 N 个」会让同一节课两副面孔
+    ...(Array.isArray(state?.gapKcs) ? { gapKcs: state.gapKcs } : {}),
     challengesUpheld: state?.challengesUpheld,
     overloadDowngraded: state?.overloadDowngraded === true,
     scaffoldFaded: state?.scaffoldFaded === true,
@@ -2273,7 +2341,7 @@ const {
       void finish(isReviewMode.value ? 'complete_review' : 'complete_task');
     }
   }
-})
+}, () => reconcileFromServer())
 /* checkpoint 由上面的 useCheckpointFlow 解构注入；监听必须放在解构之后，否则 setup 期
    立即求值会命中文档顶部的 TDZ（Cannot access 'checkpoint' before initialization）。 */
 watch(() => checkpoint.value?.id, (id) => {
@@ -2391,6 +2459,9 @@ const finishMissingItems = computed(() => {
   const required = report?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
   const got = report?.independentCount ?? 0;
   if (required > 0 && got < required) items.push(`还需要独立完成 ${required - got} 个知识点`);
+  const minTurns = lessonContract.value?.minTurns ?? 0;
+  const turns = report?.teachingTurns ?? 0;
+  if (minTurns > turns) items.push(`还要完成 ${minTurns - turns} 轮对话`);
   if (exitTicketUnpassed.value) items.push('课末检查还没通过，再试一次');
   return items;
 });
@@ -2576,10 +2647,15 @@ const {
  */
 const resumeWhere = computed(() => {
   const summary = lessonPhase.value;
-  if (!summary?.label) return '';
+  if (!summary?.phase) return '';
+  // 恢复条是学员面文案：不能用后端阶段名（build = 「分段建构」这类内部术语），
+  // 与阶段条同一套「进入/学习/梳理/应用/检查/完成」（2026-12-12 走查截图直出）。
+  const friendly = PHASE_LABELS.find((item) => item.phase === summary.phase)?.label ?? summary.label;
+  if (!friendly) return '';
   const seg = boardFocusSegment.value;
   const total = Number(summary.segmentCount) || 0;
-  return seg && total > 1 ? `${summary.label} ${seg}/${total}` : summary.label;
+  // 「段」是这里唯一没被别的数字占用的量词：课次在页头（第 2/3 节），要点在右侧（0/2）
+  return seg && total > 1 ? `${friendly} · 第 ${seg}/${total} 段` : friendly;
 });
 
 /**
@@ -2615,12 +2691,21 @@ function startFromScene() {
   const kind = openingScene.value?.kind;
   openingSceneDone.value = true;
   resumedNotice.value = false;
-  if (kind === 'resume') {
+  /* 接续/重学的开场白由后端开课时就写好（含第一问），点「开始本节」只该把卡片收起、
+     把话轮交给学生。此前这里替学生发一条「继续上次进度」，会在开场白之后再生一轮
+     「好，接着上次的往下走」，第一屏变成两条教师消息 + 一条不是学生写的用户消息。
+     末尾若真有未回复/半截，dispatchResume 会按真实状态续跑/补完，不会空转。 */
+  if (kind === 'resume' || kind === 'continuation' || kind === 'relearn') {
+    // 开课响应连开场白一起丢了（极端失败）时，至少要有一个真实动作把课推起来
+    if (!msgs.value.length) {
+      void sendDirect('开始本节');
+      return;
+    }
     dispatchResume();
     return;
   }
   const quick = quickReplies.value[0];
-  const sendText = quick || (kind === 'review' ? '开始复习' : '继续上次进度');
+  const sendText = quick || '开始复习';
   void sendDirect(sendText);
 }
 
@@ -3498,9 +3583,13 @@ function stopGeneration() {
   /* 半截气泡打标（2026-12-05 课堂走查 P0）：学生点「停止」时流里已经写出了一段，
      这段回复是人为截断的。标成 incomplete 之后，「从这继续」才会走「原地覆盖重生成」
      而不是把它当成老师说完的话、在后面再叠一条。 */
+  let gotText = false;
   if (streamingBubbleIndex.value >= 0) {
     const m = msgs.value[streamingBubbleIndex.value];
-    if (m?.role === 'ai' && String(m.text || '').trim()) m.incomplete = true;
+    if (m?.role === 'ai' && String(m.text || '').trim()) {
+      m.incomplete = true;
+      gotText = true;
+    }
   }
   streamAbort?.abort();
   streamAbort = null;
@@ -3508,6 +3597,11 @@ function stopGeneration() {
   if (!hadActive && typing.value) {
     streamingBubbleIndex.value = -1;
     typing.value = false;
+  }
+  /* 一个字都没等到就停止：此前聊天流只剩一条用户消息，既没有失败提示、也没有重试入口，
+     用户只能改口重打。补一条可重试的失败气泡，与真正的失败分支同一套恢复方式。 */
+  if (hadActive && typing.value && !gotText) {
+    pushMsg({ role: 'ai', text: '已停止生成', time: nowTime(), failed: true });
   }
   // 中止后立即向前同步：用户「停止 → 完成并结算」是常见路径，不等下一步才补
   void syncRevisionFromServer();
@@ -3945,7 +4039,11 @@ async function finish(
         : '本次课堂已记录，详细总结可在学习反馈中查看。');
     const stats: Array<{ label: string; value: string | number }> = [];
     if (wrapup?.progress?.newlyMastered?.length) stats.push({ label: '新掌握知识点', value: wrapup.progress.newlyMastered.length });
-    if (wrapup?.evaluation?.duration) stats.push({ label: '分钟', value: Math.round(wrapup.evaluation.duration) });
+    /* 时长以平台记账（wrapup.duration，扣暂停、封顶 idle）为准；evaluation.duration 是模型
+       评估里的自报值，实测同一节课结课卡「1 分钟」、反馈页「54 分钟」，两个口径打架。
+       模型值只在平台值缺失时兜底。 */
+    const durationMinutes = wrapup?.duration ?? wrapup?.evaluation?.duration;
+    if (durationMinutes) stats.push({ label: '分钟', value: Math.round(durationMinutes) });
     if (wrapup?.evaluation?.messageCount) stats.push({ label: '次对话', value: wrapup.evaluation.messageCount });
     // 总结退化/缺失时仍给可用信息：本次停留时长、发言轮次、当前知识点掌握度
     if (!stats.length) {
@@ -4013,8 +4111,8 @@ async function completeAndSettle(opts: { confirmOpenQuestion?: boolean } = {}) {
     /* 弹窗标题跟触发它的那颗按钮同名（顶栏「完成本节」）：入口改名后弹窗还叫旧名，
        用户会以为自己点错了按钮（2026-11-06 走查） */
     title: '完成本节',
-    message: '结算后计入路径进度，并生成本次学习总结。',
-    confirmText: '完成并结算',
+    message: '先核验再计入',
+    confirmText: '核验并结算',
     danger: false,
   });
   if (!ok) return;
@@ -4048,7 +4146,7 @@ async function endSession() {
   if (actionBusy.value) return;
   const ok = await askConfirm({
     title: END_WITHOUT_FINISH_LABEL,
-    message: '将生成本次学习总结，当前任务不计入完成进度。',
+    message: '不计入完成',
     confirmText: '结束学习',
     danger: false,
   });
@@ -4594,7 +4692,7 @@ onBeforeUnmount(() => {
   .learn__body--with-board .tutor > .oscene,
   .learn__body--with-board .tutor > .resume-line,
   .learn__body--with-board .tutor > .tutor__offline,
-  .learn__body--with-board .tutor > .tutor__resume,
+  .learn__body--with-board .tutor__scroll > .tutor__resume,
   .learn__body--with-board .tutor > .replies,
   .learn__body--with-board .tutor > .gate,
   .learn__body--with-board .tutor > .ready,
@@ -4716,14 +4814,17 @@ onBeforeUnmount(() => {
 .boardrail__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .boardrail__material-body { margin: 0; font-family: inherit; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 
-/* ---------- 知识点浮窗（锚在头部入口下方，不占对话布局高度） ---------- */
+/* ---------- 知识点浮窗（锚在阶段条下方，不占对话布局高度） ---------- */
 .kp {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  /* 定位框是阶段条：整条通栏（负边距 + 内边距）。left 只是无 JS 测量时的兜底，
+     实际开合时由 kpLeft 贴着入口按钮并夹在阶段条内容列内（2026-12-13 用户截图走查）。 */
+  left: var(--tutor-pad-x, 14px);
   z-index: 70;
   width: min(380px, calc(100vw - 28px));
-  max-height: min(72dvh, 620px);
+  /* 浮窗挂在滚动容器里，高度还要扣掉页头 + 阶段条（~140），否则矮视口底部会被滚区裁掉 */
+  max-height: min(72dvh, 620px, calc(100dvh - 150px));
   display: flex;
   flex-direction: column;
   gap: var(--wf-space-3);
@@ -4737,7 +4838,7 @@ onBeforeUnmount(() => {
   opacity: 0;
   visibility: hidden;
   transform: translateY(-6px) scale(.985);
-  transform-origin: top right;
+  transform-origin: top left;
   pointer-events: none;
   transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s;
 }
@@ -4796,6 +4897,14 @@ onBeforeUnmount(() => {
 .kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: var(--wf-space-1); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
 .kp__bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
 .kp__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.kp__need {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  color: var(--amber-ink);
+  font-weight: 700;
+}
 /* 视图切换（列表/图谱）：轻量分段控件，走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复） */
 .kp__views { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--mk-radius-pill); background: var(--mk-surface-2); align-self: flex-start; }
 .kp__view {
@@ -4937,23 +5046,29 @@ onBeforeUnmount(() => {
 }
 .tutor__offline-text { flex: 1; }
 
-/* 恢复进度横幅：续上历史时的可见确认（替代一次性 toast） */
+/* 恢复进度提示：2026-12-12 头部收口——从页头下的独立大卡降为正文顶部细条，
+   随对话滚走，顶部不再有三块堆叠。 */
 .tutor__resume {
   display: flex;
   align-items: center;
   gap: var(--wf-space-2);
-  margin: 10px 14px 0;
-  padding: 8px 10px 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
-  border-radius: var(--mk-radius-xl);
-  /* 2026-12-02 走查：恢复条是吸顶提示，原 transparent 底会让下滚消息从条内透出来
-     （手机上首段正文看起来像被横幅压住）。混入不透明 surface 才真正遮盖。 */
-  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
-  color: var(--blue-deep);
+  margin: 2px 0 6px;
+  padding: 4px 2px 8px;
+  border: 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
   font-size: calc(12.5px * var(--mk-fs-scale));
   flex: 0 0 auto;
 }
-.tutor__resume-text { flex: 1; font-weight: 600; }
+/* 2026-12-12 390 走查：完整句「已恢复上次学习进度」在窄屏只剩 76px，会折成
+   「已恢复上次学 / 习进度」两行；短句 + nowrap 保持一行，完整说法留在 title。 */
+.tutor__resume-text { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; }
+@media (max-width: 360px) {
+  /* 320 档连短句也放不下：图标 + 两个动作已足够表达，文字让位。 */
+  .tutor__resume-text { display: none; }
+}
 .tutor__resume-go {
   display: inline-flex; align-items: center; gap: 6px;
   border: 0; background: var(--blue); color: var(--text-on-primary);
@@ -4986,6 +5101,7 @@ onBeforeUnmount(() => {
 .tutor__resume-close:active:not(:disabled) { transform: scale(0.98); }
 /* 开场景卡片：resumed / 接续 / 重学 / 复习 的结构化开场 */
 .finish__contract { margin: 8px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.finish__gaps { margin: 4px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--amber-ink); }
 /* 结束学习（不计入完成）与「本节完成」共用同一张浮层：必须把「没有计入」写在标题下，
    否则 0/4 知识点 + 绿勾「本节完成」会读成本节已达标（2026-11-20 课堂走查）。 */
 .finish__notcounted {
@@ -5039,16 +5155,18 @@ onBeforeUnmount(() => {
 .oscene__expand:active:not(:disabled) { transform: scale(0.98); }
 /* 续课提示条：一行，净高 ~40px（2026-12-05 课堂走查）。
    原来那张六行卡把聊天区顶下去一大截，内容里三处是复读或剧透；现在只留「上次停在哪」
-   加两个出口。左侧信息用常规字号，不加粗、不用强调色——它是读数，不是任务。 */
+   加两个出口。左侧信息用常规字号，不加粗、不用强调色——它是读数，不是任务。
+   2026-12-12 页头收口：不再画独立圆角卡——页头 / 续课卡 / 阶段条三块并排就是
+   「三大块堆在那里」；改成无底无框的一行，与阶段条共用一个视觉组。 */
 .resume-line {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 8px 14px 0;
-  padding: 6px 8px 6px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
-  background: var(--surface);
+  margin: 2px 14px 0;
+  padding: 2px 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font-size: calc(12.5px * var(--mk-fs-scale));
   flex: 0 0 auto;
 }
@@ -5925,11 +6043,6 @@ onBeforeUnmount(() => {
 .checkpoint__head strong { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; }
 .checkpoint__head code { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale)); }
 /* 标签是纯文字（原型 .wf-checkpoint__label 不做胶囊），蓝字 + 字距 */
-/* 越过小测的后果说明：一行 12px 暖色提示（不是报错——没答也允许继续聊） */
-.checkpoint__aside {
-  margin: 0; padding: 2px 0 0;
-  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--amber-ink);
-}
 .checkpoint__voided {
   margin: 6px 0 0;
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
@@ -5991,6 +6104,10 @@ onBeforeUnmount(() => {
 .composer__box {
   display: flex; align-items: center; gap: var(--wf-space-2);
   width: 100%;
+  /* min-width:0（2026-12-12 320px 走查）：它同时是 .composer 网格的直接子项，
+     网格项的自动最小尺寸取 min-content——输入框的固有宽度（默认 cols）会把整列撑到
+     305px，320 宽下输入盒与提示行一起右溢 10px、发送键被裁掉一角。允许收缩后归位。 */
+  min-width: 0;
   max-width: 760px;
   min-height: 54px;
   background: var(--surface);
@@ -6045,10 +6162,13 @@ onBeforeUnmount(() => {
    停止是「收回一个动作」，不是危险操作，用危险色会把正常等待读成出错。
    改为中性暗灰底 + 白方块（暗色 Quiet UI：不抢眼、不报警）。 */
 .composer__send--stop {
-  background: var(--mk-ink);
-  color: var(--mk-on-fill);
+  /* 2026-12-12 暗色走查：此前用 --mk-ink 当底色——暗色主题里 ink 近白，
+     白箭头/白方块落在近白圆上几乎看不见（截图为证）。与目标规划页同口径：
+     ink 26% 混 surface，两个主题都得到可读的中性暗灰。 */
+  background: color-mix(in srgb, var(--ink) 26%, var(--surface));
+  color: var(--text-on-primary);
 }
-.composer__send--stop:hover { background: color-mix(in srgb, var(--mk-ink) 88%, var(--mk-bg)); }
+.composer__send--stop:hover { background: color-mix(in srgb, var(--ink) 36%, var(--surface)); }
 .composer__send--stop:active:not(:disabled) { transform: scale(0.98); }
 .composer__hint {
   display: flex; align-items: center; justify-content: center;
@@ -6237,6 +6357,8 @@ onBeforeUnmount(() => {
 .gate__body p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 按 409 原因细分的引导行：比原因原文（muted）略重，指向「现在该做什么」 */
 .gate__guide { color: var(--ink); }
+/* 缺口名单：短、可核对，不抢主按钮 */
+.gate__gaps { color: var(--amber-ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; }
 .gate__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .gate__go {
   border: 0; border-radius: var(--mk-radius-pill); padding: 7px 12px;
@@ -6603,6 +6725,12 @@ onBeforeUnmount(() => {
   border-radius: var(--mk-radius-lg); padding: 9px 12px;
 }
 .checkpoint__feedback--ok { color: var(--green-ink); background: var(--wf-color-success-bg); }
+/* 判分进度：与按钮文案「看一下…」配合，说明为什么输入框和跳过都被锁住 */
+.checkpoint__pending {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
+}
 /* 反馈正文走 markdown（2026-10-08 用户侧走查 #19）：段/列表间距对齐 AI 气泡，
    行内 code 用 currentColor 淡底（琥珀/绿两态自动跟随），不再把 `\d{2}` 原样露出。 */
 .checkpoint__feedback :deep(p) { margin: 0 0 8px; }
@@ -7185,7 +7313,7 @@ onBeforeUnmount(() => {
   .tutor > .oscene,
   .tutor > .resume-line,
   .tutor > .tutor__offline,
-  .tutor > .tutor__resume,
+  .tutor__scroll > .tutor__resume,
   .tutor > .replies,
   .tutor > .gate,
   .tutor > .ready,
@@ -7227,7 +7355,7 @@ onBeforeUnmount(() => {
   .tutor > .oscene,
   .tutor > .resume-line,
   .tutor > .tutor__offline,
-  .tutor > .tutor__resume,
+  .tutor__scroll > .tutor__resume,
   .tutor > .replies,
   .tutor > .gate,
   .tutor > .ready,
@@ -7239,10 +7367,19 @@ onBeforeUnmount(() => {
     padding-left: max(16px, calc((100% - 720px) / 2));
     padding-right: max(16px, calc((100% - 720px) / 2));
   }
-  /* 知识点浮窗展开时给右侧留出 420px，不与消息列叠字。只在非分栏板书的桌面阅读列生效：
-     分栏板书态有独立 420px 左板，再给右栏扣 420px 会把聊天气泡挤成窄条，浮窗直接悬停即可。 */
-  .learn__body:not(.learn__body--with-board) .tutor--kp-open { padding-right: 420px; }
+  /* 知识点浮窗是浮层，展开时不挤压会话列：此前给 tutor 扣 420px，宽屏下聊天列被压成
+     一条 200px 的窄带、面板仍压在气泡上，整页会“跳”一下（2026-12-13 截图走查）。
+     浮窗本身带阴影与层级，盖住正文是浮层的正常代价，关掉即恢复。 */
   .peerdock { width: min(360px, calc(100vw - 32px)); max-height: 560px; }
+}
+/* ≥1680：全局把课堂外壳拓到 1120（v2.css），页头这里还按 900 反算，标题/返回会比
+   正文内容列右偏 80px——用户截图里页头像是另一条独立工具栏（2026-12-13 走查）。
+   同步按 1120 - 2×30 的正文内容列重算；有板书时仍由 --with-board 的 1520 规则接管。 */
+@media (min-width: 1680px) {
+  .learn__head {
+    padding-left: max(24px, calc((100% - 1060px) / 2));
+    padding-right: max(24px, calc((100% - 1060px) / 2));
+  }
 }
 /* 小测出现后消息区被小测卡压短，移动端整幅结构图比可视区高，底部分支节点会被截在小测卡上沿。
    缩到 80% 后图高约降 20%，df.columns / df.head 两个节点能完整落在小测卡上方；桌面不受影响。 */
@@ -7323,6 +7460,14 @@ onBeforeUnmount(() => {
 .lessonbar__step.is-done .lessonbar__dot {
   background: var(--green);
 }
+/* 未进行：提前结课时没走到的阶段，空心虚线点、不置灰到底——它是「没发生」，不是「失败」 */
+.lessonbar__step.is-skipped {
+  color: color-mix(in srgb, var(--faint) 70%, var(--surface));
+}
+.lessonbar__step.is-skipped .lessonbar__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .lessonbar__step.is-current {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 12%, transparent);
@@ -7358,6 +7503,35 @@ onBeforeUnmount(() => {
   color: var(--blue-deep);
 }
 .lessonbar__board:active:not(:disabled) { transform: scale(0.98); }
+/* 本节要点：2026-12-12 从页头移进阶段条，与「板书」同档 28px；
+   窄屏只留数字（0/2），标签让位给阶段名。 */
+.lessonbar__kp {
+  flex: none;
+  display: inline-flex;
+  /* ≤640 的页头规则把 .learn__kpbtn 压成竖排两行（标签 / 读数）——
+     移进阶段条后必须显式掰回横排，否则 28px 胶囊里文字上下叠着。 */
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: calc(11.5px * var(--mk-fs-scale));
+}
+.lessonbar__kp b { color: var(--blue-deep); font-size: calc(11.5px * var(--mk-fs-scale)); line-height: 1.2; }
+.lessonbar__kp .learn__kpbtn-text {
+  display: inline;
+  font-size: inherit;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--muted);
+}
+/* 320 档不再藏「要点」二字：脱离页头后，孤零零的 0/2 会被读成阶段进度
+   （和左边「学习 3/3」撞语义）；阶段条本身可横向滚动，让标签留着。 */
 @media (max-width: 640px) {
   .lessonbar {
     gap: 6px;
@@ -7367,9 +7541,21 @@ onBeforeUnmount(() => {
     gap: 3px;
     padding: 3px 4px;
   }
+}
+/* 2026-12-12 走查：原规则挂在 ≤640 里，630 宽（平板/分栏）明明有 605px 可用，
+   却只显示「进入 + 学习」，后面 4 个阶段全被藏掉，阶段条看起来像缺了一半。
+   6 个短标签 + 待验证 + 板书在 ~470px 内能放下，收窄到 ≤520 才让位。 */
+@media (max-width: 520px) {
   /* 未来阶段不可点，也不再占一行小字：手机档只留「已完成 + 当前」，
      把 7 个 12px 标签的密度降下来（2026-12-11 C 端移动走查）。 */
   .lessonbar__step:not(.is-done):not(.is-current) { display: none; }
+  /* 段号在页头已有「第 2/3 节」；这里再挤一个「2/3 段」既重复又被截半截
+     （2026-12-12 用户截图：进入/学习/待自测/要点/板书 全挤在一行）。 */
+  .lessonbar__detail { display: none; }
+}
+@media (max-width: 360px) {
+  /* 320 档：再让「板书」二字让位给图标（aria-label 仍在），把待自测与要点完整留下 */
+  .lessonbar__board-text { display: none; }
 }
 
 /* 板书放大层：教具纸同 TeachingFigure（浅色纸面，暗色主题下不翻转） */
@@ -7643,6 +7829,22 @@ onBeforeUnmount(() => {
 .mistakes-drawer__q { margin: 0 0 4px; font-weight: 600; color: var(--ink); }
 .mistakes-drawer__a { margin: 0 0 4px; color: var(--red, #dc2626); }
 .mistakes-drawer__e { margin: 0; color: var(--muted); }
+/* 待自测 / 错题抽屉跟着入口进阶段条后，必须像知识点浮窗一样吊在条下方。
+   留在滚动流里时，聊天滚到中段点开，抽屉其实渲染在视口上方（rect.bottom 为负），
+   看起来像「点了没反应」（2026-12-12 390 宽实测）。 */
+.lessonbar > .gaps-drawer,
+.lessonbar > .mistakes-drawer {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: var(--tutor-pad-x, 14px);
+  z-index: 71;
+  width: min(380px, calc(100vw - 28px));
+  max-height: min(60dvh, 430px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  box-shadow: var(--mk-shadow-modal);
+}
 .boardrail__quiz-pause {
   padding: 20px 14px;
   text-align: center;

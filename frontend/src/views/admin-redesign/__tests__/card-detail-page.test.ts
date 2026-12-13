@@ -23,9 +23,10 @@ vi.mock('../store', async () => {
   };
 });
 
-const { cardsTasksMock, cardsCloneMock, getVirtualsMock, startStoryMock } = vi.hoisted(() => ({
+const { cardsTasksMock, cardsCloneMock, getVirtualsMock, startStoryMock, cardsDeleteMock } = vi.hoisted(() => ({
   cardsTasksMock: vi.fn(),
   cardsCloneMock: vi.fn(),
+  cardsDeleteMock: vi.fn(async () => ({ data: { success: true } })),
   /* 后台故事生成（2026-12-01）：POST 只起任务，状态走轮询 */
   startStoryMock: vi.fn(async () => ({ data: { data: { status: 'generating' } } })),
   /* 本卡派生出的实例数：列表接口每行的 profile.derivedFrom.profileId 指向来源卡 */
@@ -49,6 +50,7 @@ vi.mock('@/api/adminApi', () => ({
     cardsClone: cardsCloneMock,
     startVirtualLearnerStoryGeneration: startStoryMock,
     getVirtualLearners: getVirtualsMock,
+    cardsDelete: cardsDeleteMock,
     cardsDetail: vi.fn(async () => ({
       data: {
         data: {
@@ -117,6 +119,23 @@ describe('CardDetailPage（卡详情二级页）', () => {
     expect(cardsTasksMock).toHaveBeenCalledWith(['p1']);
     expect(openSubPageMock).not.toHaveBeenCalled();
     expect(document.body.querySelector('.cdd-task__pick')).toBeTruthy();
+    w.unmount();
+  });
+
+  it('自建卡暴露 ⋯ 删除入口；已派生时置灰并说明下一步', async () => {
+    const w = mount(CardDetailPage);
+    await flushPromises();
+    await flushPromises();
+    const menu = w.find('.cd-more');
+    expect(menu.exists()).toBe(true);
+    await menu.find('.mk-menu__btn').trigger('click');
+    await flushPromises();
+    const item = w.find('.cd-more .mk-menu__item');
+    expect(item.text()).toBe('删除卡');
+    /* getVirtualsMock 给 p1 挂了 2 个实例 → 不可删，理由写进 title */
+    expect(item.attributes('disabled')).toBeDefined();
+    expect(item.attributes('title')).toContain('已有 2 个派生实例');
+    expect(cardsDeleteMock).not.toHaveBeenCalled();
     w.unmount();
   });
 

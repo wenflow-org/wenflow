@@ -152,4 +152,31 @@ describe('OpsContent · 筛选 ↔ URL', () => {
     expect(wrapper.text()).toContain('路径stalled');
     wrapper.unmount();
   });
+
+  /** 2026-12-12 点击走查：真实/测试/全部此前只在组件内，刷新即回「真实」。 */
+  it('数据范围进 URL：点「测试」写 ?scope=test，且列表请求带 test', async () => {
+    const { wrapper, router } = await mountPaths('/admin/learning-paths');
+    await flushPromises();
+    const seg = wrapper.findAll('.mk-scope__item').find((b) => b.text() === '测试');
+    expect(seg).toBeTruthy();
+    await seg!.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.query.scope).toBe('test');
+    const last = listMock.mock.calls[listMock.mock.calls.length - 1]?.[0] as { scope?: string };
+    expect(last?.scope).toBe('test');
+    wrapper.unmount();
+  });
+
+  it('深链 ?scope=test 落位，回「真实」时 URL 删键', async () => {
+    const { wrapper, router } = await mountPaths('/admin/learning-paths?scope=test');
+    await flushPromises();
+    expect(wrapper.find('.mk-scope__item--on').text()).toBe('测试');
+    const real = wrapper.findAll('.mk-scope__item').find((b) => b.text() === '真实');
+    await real!.trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.query.scope).toBeUndefined();
+    wrapper.unmount();
+  });
 });

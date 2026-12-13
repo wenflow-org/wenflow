@@ -91,6 +91,15 @@ describe('MaterialUploadArea（挂载器语义）', () => {
     expect(w.classes()).toContain('mat-upload--empty');
   });
 
+  it('空库点「资料」：弹层打开时不再套空态 display:none（否则弹层被祖先一起藏掉）', async () => {
+    const w = mount(MaterialUploadArea, { global: mountGlobal });
+    await flushPromises();
+    await (w.vm as unknown as { openPicker: () => Promise<void> }).openPicker();
+    await flushPromises();
+    expect(w.classes(), '弹层打开仍带空态类 → position:fixed 弹层随祖先 display:none 消失').not.toContain('mat-upload--empty');
+    expect(w.find('.mat-upload__picker').exists()).toBe(true);
+  });
+
   it('库里有文件但未挂载 → 不渲染任何说明行（不占输入框上方空间），库文件也不冒充 chips', async () => {
     mockLibrary.mockResolvedValue(libraryOf([baseMaterial()]));
     const w = mount(MaterialUploadArea, { global: mountGlobal });

@@ -79,7 +79,7 @@
           <thead>
             <tr>
               <th scope="col">通知</th>
-              <th scope="col">学习者</th>
+              <th scope="col" class="nt-c-learner">学习者</th>
               <th scope="col">类型</th>
               <th
                 scope="col"
@@ -209,20 +209,26 @@
           <div class="mk-modal__body">
             <!-- 2026-11-01 外部评审（五轮 P2）：公告弹窗有字数计数、通知弹窗没有，
                  同一后台两套表单规范；端侧气泡/浮窗有长度限制，这里同口径给上限与计数。
-                 计数与标签分属两行（公告弹窗同款）：塞进标签里会与必填星号同行挤在一起。 -->
+                 2026-12-12 走查：计数改回与新建公告弹窗同一行两端对齐（左标签右计数）——
+                 11-01 的「与必填星号挤同行」顾虑，公告弹窗已用 flex 两端对齐解决，本弹窗仍是
+                 独占输入框下一行，同一后台同一种表单出现两种排法。 -->
             <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
-              <span class="mk-field__label">标题 <em class="mk-field__req">*</em></span>
+              <span class="mk-field__label nt-label-split">
+                <span>标题 <em class="mk-field__req">*</em></span>
+                <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
+              </span>
               <input v-model="form.title" class="mk-field__input" :maxlength="NOTICE_TITLE_MAX" placeholder="例如：课程更新提醒" />
-              <span class="mk-field__hint">{{ form.title.length }} / {{ NOTICE_TITLE_MAX }} 字</span>
               <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
             </label>
             <label class="mk-field">
               <!-- 标题带 * 已是唯一必填标记，非必填不再追加「（可选）」。
                    正文确实可以不填（发送时按空值处理）：把留空后果写出来，
                    与公告弹窗「正文必填」的差异才讲得清（2026-11-02 评审） -->
-              <span class="mk-field__label">正文</span>
+              <span class="mk-field__label nt-label-split">
+                <span>正文</span>
+                <span class="mk-field__hint">{{ form.body.length }} / {{ BODY_MAX }} 字</span>
+              </span>
               <textarea v-model="form.body" class="mk-field__textarea" :maxlength="BODY_MAX" rows="3" placeholder="写清变更内容与生效时间" title="留空则只发送标题" />
-              <span class="mk-field__hint">{{ form.body.length }} / {{ BODY_MAX }} 字</span>
             </label>
             <label class="mk-field">
               <span class="mk-field__label">类型</span>
@@ -274,6 +280,9 @@
             <div v-if="sendError" class="mk-alert" role="alert">{{ sendError }}</div>
           </div>
           <div class="mk-modal__foot">
+            <!-- 主按钮因必填未齐置灰时，把缺项写在动作左侧（2026-12-12 走查）：
+                 定向发送最容易卡在「没选学习者」——下拉里搜过但没点选，按钮一直是灰的。 -->
+            <span v-if="!canSend" class="mk-modal__need" role="status">还缺：{{ missingSendText }}</span>
             <!-- 统一关闭路径：发送中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeSend">取消</button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="!canSend || sending" @click="confirmSend">
@@ -332,12 +341,15 @@ const failed = ref(false)
 const kindFilter = ref('')
 const unreadOnly = ref(false)
 /** 类型维度选项（胶囊内嵌下拉）：空值 = 不筛该维。
-    「全部类型」→「全部」：触发器已把 label（类型）与选中项并排渲染（与状态同一判例）。 */
+    「全部类型」→「全部」：触发器已把 label（类型）与选中项并排渲染（与状态同一判例）。
+    2026-12-12 点击走查：漏了 deadline——本页实测 14 条通知全是「截止提醒」，筛选里却选不到，
+    用户看到的一整页类型在筛选器中不存在。系统生成的截止提醒不提供手动发送，但必须可筛。 */
 const kindOptions = [
   { value: '', label: '全部' },
   { value: 'system', label: '系统' },
   { value: 'announcement', label: '公告提醒' },
   { value: 'achievement', label: '成就' },
+  { value: 'deadline', label: '截止提醒' },
 ]
 /** 定向核对（2026-10-26）：学习状态页「发提醒」→ ?userId= 落到本页，后端 list 支持 userId。
     无 router 上下文（单测/独立挂载）时降级为不筛。 */
@@ -592,6 +604,13 @@ const sendDirty = computed(() =>
 /** 前置未满足即置灰（与成就发放弹窗同判例）：标题为空、或定向发送还没选用户时，
     按钮就该是禁用的，不必等点下去才回一句「请输入标题」。提交时的校验保留作兜底。 */
 const canSend = computed(() => !!form.value.title.trim() && (form.value.scope !== 'user' || !!targetId.value))
+/** 页脚「还缺：…」：把置灰原因指到具体字段（2026-12-12 走查） */
+const missingSendText = computed(() => {
+  const missing: string[] = []
+  if (!form.value.title.trim()) missing.push('标题')
+  if (form.value.scope === 'user' && !targetId.value) missing.push('选择学习者')
+  return missing.join('、')
+})
 
 function openSend() {
   form.value = { title: '', body: '', kind: 'system', scope: 'all' }
@@ -671,6 +690,10 @@ void reload()
 </script>
 
 <style scoped>
+/* 学习者列下限（2026-12-12 1440 走查）：自动布局在 1440 把该列压到 115px，
+   头像 28 + 间距后名字只剩 46px，`wfprobe1` 被截成 `wfpr…`（悬停 title 才能读全）。
+   给 150px 下限；通知正文仍有 690px，截断策略不变。 */
+.nt-c-learner { min-width: 150px; }
 /* 嵌入模式（宿主运营中心的 flex 列内）：**按内容增高，由宿主整页滚动**（2026-12-05 走查）。
    此前是 flex:1 + overflow:hidden（表格内滚 + 分页器吸底），1280×720 实测：滚动区仅 409px，
    14 条只露出 11 条，第 12 条被分页栏拦腰截断 19px；滚动条按站规压到 4px，看起来就是
@@ -727,6 +750,8 @@ void reload()
 .nt-read--no .nt-read__dot { background: var(--mk-blue); }
 
 .nt-scope { display: flex; gap: var(--wf-space-2); }
+/* 标签行两端对齐：左「标题 *」/「正文」，右字数计数。与新建公告弹窗同一排法。 */
+.nt-label-split { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); }
 .nt-candidates { display: grid; gap: var(--wf-space-2); max-height: 200px; overflow-y: auto; margin-top: 8px; }
 .nt-candidate {
   display: grid;

@@ -9,7 +9,7 @@
          原状态条与作用域开关整体退役 -->
     <MkPageHead title="复习积压">
       <template #actions>
-        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="onScopeChange" />
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" />
       </template>
     </MkPageHead>
     <!-- 页头 KPI 带（2026-09-28）：页级绝对值只在这里出现一次；口径说明进各卡 title。
@@ -272,6 +272,9 @@
                      补一颗明面上的「详情」（2026-10-19 用户建议），落点与整行点击同一个
                      openLearner（学习者的「记忆与复习」页签）。@click.stop 防与整行点击重复触发。 -->
                 <div class="mk-actions">
+                  <!-- 2026-12-12 走查：观察一次约 10–30 秒，原来只有 ⋯ 菜单里的按钮文案会变，
+                       菜单一关就毫无反馈；在行内常驻一枚进行中标记。 -->
+                  <span v-if="recomputingId === row.userId" class="mk-cell-sub" role="status">观察中…</span>
                   <button
                     type="button"
                     class="mk-link"
@@ -489,10 +492,18 @@ useListQueryState(
     page: userPage,
     pageSize: userPageSize,
     allowedPills: ['all', 'due', 'unreviewed', 'attention'],
-    defaultPageSize: 15
+    defaultPageSize: 15,
+    extra: [{
+      /* 数据范围进 URL（2026-12-12 点击走查）：默认 real 不写地址，刷新/返回保持同一批读数。 */
+      key: 'scope',
+      get: () => (scope.value === 'real' ? '' : scope.value),
+      set: (v) => { scope.value = v === 'test' || v === 'all' ? v : 'real' },
+      allowed: ['test', 'all'],
+    }],
   },
   { pill: 'mr' }
 )
+watch(scope, () => { onScopeChange() })
 /* 切筛选 / 搜索回第 1 页：否则停留在旧页读到的是别的筛选结果（与学习组其它列表同口径）。
    搜索只作用于当前页，回到第 1 页才能看到本页全部命中行。 */
 watch([mrPill, keyword], () => {
@@ -820,7 +831,9 @@ async function recompute(userId: string, name?: string | null) {
   /* B5-F3-5：行级写动作补确认（observe 语义，仍写审计投影行） */
   const ok = await askConfirm({
     title: '重新观察',
-    message: `确认对「${name || shortId(userId)}」重新跑一次记忆复盘？将重新观察其记忆痕迹与归并建议（只记录建议，不改动记忆痕迹），结果实时刷新。`,
+    message: `确认对「${name || shortId(userId)}」重新跑一次记忆复盘？`
+      + '将重新观察其记忆痕迹与归并建议（只记录建议，不改动记忆痕迹），结果实时刷新。'
+      + '记忆痕迹较多时需要几十秒，期间行内保持「观察中…」，请不要关闭页面。',
     confirmText: '重新观察',
     danger: false
   })

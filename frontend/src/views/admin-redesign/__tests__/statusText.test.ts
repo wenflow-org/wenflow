@@ -143,6 +143,14 @@ describe('pathActionText（HTTP path → 中文动作，兜底老审计行）', 
     expect(pathActionText('/api/admin/virtual-learners/abc', 'DELETE')).toBe('删除虚拟学习者');
     expect(pathActionText('/api/admin/virtual-learners/abc', 'PUT')).toBe('更新虚拟画像');
     expect(pathActionText('/api/admin/virtual-learners/sessions/s1', 'DELETE')).toBe('删除虚拟会话');
+    expect(pathActionText('/api/admin/sessions/s1', 'DELETE')).toBe('强制下线会话');
+  });
+
+  /* 2026-12-12 审计走查：失败动作下拉曾出现三个同名「管理操作」（25 / 8 / 4），
+     这三条路径没有语义规则，全部落到 RAW_ACTION_FALLBACK。 */
+  it('虚拟会话推进/恢复不再落成「管理操作」', () => {
+    expect(pathActionText('/api/admin/virtual-learners/sessions/s1/advance-day', 'POST')).toBe('推进虚拟会话一天');
+    expect(pathActionText('/api/admin/virtual-learners/sessions/s1/resume', 'POST')).toBe('恢复虚拟会话');
   });
 
   it('管理侧写入的老审计行不再印接口路径（2026-10-23 运营视角）', () => {

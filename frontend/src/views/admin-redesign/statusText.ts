@@ -579,6 +579,9 @@ const PATH_ACTION_RULES: Array<[RegExp, string]> = [
   [/\/virtual-learners\/sessions\/[^/]+\/teaching-step$/, '推进虚拟会话'],
   [/\/virtual-learners\/sessions\/[^/]+\/wrapup$/, '结束虚拟会话'],
   [/\/virtual-learners\/sessions\/[^/]+\/restart-learning$/, '重启虚拟会话学习'],
+  /* 2026-12-12 审计日志走查：这两条接口未收录，失败动作下拉出现三个同名「管理操作」 */
+  [/\/virtual-learners\/sessions\/[^/]+\/advance-day$/, '推进虚拟会话一天'],
+  [/\/virtual-learners\/sessions\/[^/]+\/resume$/, '恢复虚拟会话'],
   [/\/virtual-learners\/sessions\/[^/]+\/start-learning$/, '开始虚拟会话学习'],
   [/\/virtual-learners\/sessions\/[^/]+\/stop-learning$/, '停止虚拟会话学习'],
   [/\/virtual-learners\/sessions\/[^/]+\/autopilot\/start$/, ACT_AUTOPILOT_START],
@@ -601,6 +604,7 @@ const PATH_ACTION_RULES: Array<[RegExp, string]> = [
 /** 需要区分方法的通用资源路径（只在无 path 规则命中时兜底） */
 const METHOD_PATH_ACTION_RULES: Array<{ method: string; re: RegExp; name: string }> = [
   { method: 'DELETE', re: /\/virtual-learners\/sessions\/[^/]+$/, name: '删除虚拟会话' },
+  { method: 'DELETE', re: /\/sessions\/[^/]+$/, name: '强制下线会话' },
   { method: 'DELETE', re: /\/virtual-learners\/[^/]+$/, name: '删除虚拟学习者' },
   { method: 'PUT', re: /\/virtual-learners\/[^/]+$/, name: '更新虚拟画像' },
   { method: 'PATCH', re: /\/virtual-learners\/[^/]+$/, name: '更新虚拟画像' },

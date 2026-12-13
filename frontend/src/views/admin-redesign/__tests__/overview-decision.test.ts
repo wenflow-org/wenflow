@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import Overview from '../Overview.vue';
-import { liveOverviewFull } from '../live';
+import { liveOverviewFull, liveSkillProfiles } from '../live';
 
 const { apiObject } = vi.hoisted(() => ({
   apiObject: () =>
@@ -100,6 +100,55 @@ describe('总览 · 决策信息设计（2026-12-02）', () => {
     expect(rows[0].attributes('title')).toContain('没有独立 Skill 详情');
     expect(rows[1].classes()).toContain('rankrow--link');
     expect(rows[1].attributes('role')).toBe('button');
+    w.unmount();
+  });
+
+  /* 2026-12-12 走查：teaching-turn 在 agent_call_logs 里是裸 id，但它确实在 Skill 目录、
+     详情页可达；按前缀判可点会让榜单第 1 名（674 次调用）独独点不动。 */
+  it('目录里登记过的裸 id 也按 Skill 处理：teaching-turn 可点，path-agent 仍不可点', async () => {
+    liveSkillProfiles.value = [
+      { id: 'teaching-turn', name: '教学回合', category: 'generation', agentId: 'teaching-turn' },
+    ];
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      topSkills: [
+        { agentId: 'teaching-turn', calls: 674, failed: 12 },
+        { agentId: 'path-agent', calls: 62, failed: 12 },
+      ],
+    };
+    await nextTick();
+
+    const rows = w.findAll('.rankrow').filter((row) => !row.classes().includes('rankrow--head'));
+    expect(rows[0].classes()).toContain('rankrow--link');
+    expect(rows[0].attributes('role')).toBe('button');
+    expect(rows[0].attributes('tabindex')).toBe('0');
+    expect(rows[1].classes()).not.toContain('rankrow--link');
+    expect(rows[1].attributes('title')).toContain('没有独立 Skill 详情');
+    liveSkillProfiles.value = [];
+    w.unmount();
+  });
+
+  /* 2026-12-12 走查：最近事件里只有失败行可点，此前靠 cursor 区分。可点行行尾给出口。 */
+  it('最近事件：可点行行尾给「日志 →」，纯信息行没有', async () => {
+    const w = await mountOverview();
+    const base = liveOverviewFull.value!;
+    liveOverviewFull.value = {
+      ...base,
+      feed: [
+        { text: '执行失败：goal-conversation（上游超时）', time: '1 分钟前', tone: 'bad', errorCategory: 'provider_timeout' },
+        { text: '教学会话：Excel 多表合并', time: '2 分钟前', tone: 'ok' },
+      ],
+    };
+    await nextTick();
+
+    const rows = w.findAll('.feedrow');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].find('.feedrow__act').text()).toBe('日志 →');
+    expect(rows[0].attributes('role')).toBe('button');
+    expect(rows[1].find('.feedrow__act').exists()).toBe(false);
+    expect(rows[1].attributes('role')).toBeUndefined();
     w.unmount();
   });
 

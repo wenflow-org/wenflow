@@ -165,7 +165,7 @@ function advisoryTitleOf(l: LearnLesson): string {
   min-width: 20px;
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--mk-faint);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -183,7 +183,7 @@ function advisoryTitleOf(l: LearnLesson): string {
   margin-left: auto;
   padding-left: 6px;
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--mk-amber);
   white-space: nowrap;
 }

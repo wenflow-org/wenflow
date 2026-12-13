@@ -47,7 +47,7 @@
               :class="{ 'mshell__item-badge--alarm': isExceptionBadge(item) }"
               :title="badgeTitle(item)"
               @click.stop="goBadge(item)"
-            >{{ badgeOf(item) }}</span>
+            >{{ badgeLabelOf(item) }}</span>
           </button>
         </div>
         <!-- 分组标题是「标签」不是入口（走查 2026-09-27 用户反馈「组名比组大」：
@@ -80,7 +80,7 @@
                 :class="{ 'mshell__item-badge--alarm': isExceptionBadge(item) }"
                 :title="badgeTitle(item)"
                 @click.stop="goBadge(item)"
-              >{{ badgeOf(item) }}</span>
+              >{{ badgeLabelOf(item) }}</span>
             </button>
           </div>
         </section>
@@ -131,11 +131,11 @@
           <Menu :size="18" :stroke-width="1.75" aria-hidden="true" />
         </button>
         <button
-          v-if="crumb && crumbClickable !== false"
+          v-if="crumbClickable === true || ((crumb || crumbTitle) && crumbClickable !== false)"
           type="button"
           class="mshell__top-back mshell__square-btn"
-          title="返回上一级"
-          aria-label="返回上一级"
+          :title="backHint"
+          :aria-label="backHint"
           @click="$emit('crumb-click')"
         >
           <ChevronLeft :size="18" :stroke-width="1.75" aria-hidden="true" />
@@ -182,7 +182,7 @@
               class="mshell__search-hit"
               :class="{ 'mshell__search-hit--active': i === searchActiveIndex }"
               @mousemove="searchActiveIndex = i"
-              @click="searchGo(hit.scene)"
+              @click="searchGo(hit.scene, hit.keyword)"
             >
               <component :is="hit.scene.icon" :size="15" :stroke-width="1.75" aria-hidden="true" />
               <span class="mshell__search-hit-label">
@@ -320,12 +320,14 @@ import { useOverlay, useMaskClose } from './useOverlay'
 import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
 import { toast } from '@/utils/toast'
 
-const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean }>()
+const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean; backLabel?: string }>()
 const emit = defineEmits<{
   (e: 'navigate', id: string, query?: Record<string, string>): void
   (e: 'glossary'): void
   (e: 'crumb-click'): void
 }>()
+/** 返回钮文案：子页是「上一级」，帮助页（术语表）是「上一页」——都由调用方给，默认按子页口径 */
+const backHint = computed(() => props.backLabel || '返回上一级')
 
 /* 文案单源（R6 复读单源化）：title 与 aria-label 同文案各渲染一份 */
 const COLLAPSE_LOCK_HINT = '窄屏下侧栏保持图标轨'
@@ -541,8 +543,27 @@ function searchMove(delta: number) {
   // 环形移动：从 -1 向下到 0、向上到末条
   searchActiveIndex.value = (searchActiveIndex.value + delta + n) % n
 }
-function searchGo(scene: MockSceneDef) {
+/** 关键词落页签（2026-12-12 点击走查）：搜「公告 / 成就 / 站内通知」命中的是运营中心的
+    keywords，但落地只按 scene.id 跳 /admin/ops-hub，永远停在默认「反馈」页签——
+    搜到了却看不到搜的那一栏。命中页签名时带 ?tab= 直接落到对应页签。
+    只在词本身是页签名（或页签名包含该词，如「站内」）时生效，「待办」仍落默认页签。 */
+const SEARCH_TAB_TARGETS: Record<string, Array<{ keyword: string; tab: string }>> = {
+  'ops-hub': [
+    { keyword: '反馈', tab: 'feedback' },
+    { keyword: '成就', tab: 'achievements' },
+    { keyword: '公告', tab: 'announce' },
+    { keyword: '站内通知', tab: 'inapp' },
+  ],
+}
+function searchGo(scene: MockSceneDef, keyword = '') {
   closeSearch()
+  const hit = (SEARCH_TAB_TARGETS[scene.id] || []).find(
+    (t) => keyword && (t.keyword.includes(keyword) || keyword.includes(t.keyword))
+  )
+  if (hit) {
+    emit('navigate', scene.id, { tab: hit.tab })
+    return
+  }
   go(scene)
 }
 
@@ -690,6 +711,14 @@ function badgeOf(item: MockSceneDef): string {
   return liveNavBadges.value[item.id] || ''
 }
 
+/* 2026-12-11 走查：执行失败 297 次把侧栏角标撑成一枚长条，和其他 1~2 位角标不在一个
+   重量级。超过 99 只显示 99+，真实数字仍留在 title 与落地页 KPI。 */
+function badgeLabelOf(item: MockSceneDef): string {
+  const raw = badgeOf(item)
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 99 ? '99+' : raw
+}
+
 function dotOf(item: MockSceneDef): string {
   return liveNavDots.value[item.id] || ''
 }
@@ -700,12 +729,14 @@ function dotTitle(item: MockSceneDef): string {
 /* 角标只保留三类动态异常：运营待办 / 健康异常 / 近 7 天执行失败。
    静态总数（Skill 数量、虚拟学习者总数）不再挂角标——那是每次进页都一样的噪音。
    2026-11-01：「运营中心」角标曾写「已发布公告数量」，发布越多角标越大，与页内待办读
-   数打架；现统一为待办件数（见 live.ts liveOpsPending）。 */
+   数打架；现统一为待办件数（见 live.ts liveOpsPending）。
+   2026-12-11：死信从运营待办里剔除——处置卡在健康中心，它的 1 已经计入健康异常角标，
+   运营中心页内没有对应落点（2026-12-05 读数带撤除后）。 */
 function badgeTitle(item: MockSceneDef): string {
   const count = badgeOf(item)
   if (!count) return ''
   if (item.id === 'ops-hub') {
-    return `运营待办 ${count} 件（待处理反馈 / 生成失败路径 / 事件投递失败 / 草稿公告）`
+    return `运营待办 ${count} 件（待处理反馈 / 生成失败路径 / 草稿公告）`
   }
   if (item.id === 'health-center') {
     return `健康检查异常 ${count} 项（error / warn，不含 info 观测项）`
@@ -954,7 +985,7 @@ const groupedScenes = computed(() => {
   color: var(--mk-muted);
   font: inherit;
   font-size: var(--mk-fs-body);
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
@@ -1001,7 +1032,7 @@ const groupedScenes = computed(() => {
   background: transparent;
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .mshell__item--active .mshell__item-badge {
@@ -1064,7 +1095,7 @@ const groupedScenes = computed(() => {
   color: var(--mk-muted);
   font: inherit;
   font-size: var(--mk-fs-body);
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
@@ -1164,7 +1195,10 @@ const groupedScenes = computed(() => {
 .mshell__top-crumb { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; overflow: hidden; }
 .mshell__top-title {
   font-size: var(--mk-fs-emphasis, 15px);
-  font-weight: 800;
+  /* 2026-12-13 字体复核：面包屑当前页名原先 800，比同名的页面标题（600）还重；
+     800 在雅黑上仍是 700，在平黑上直接掉回 semibold，跨平台只是「更粗/一样粗」的噪声。
+     与卡标题/页标题统一到 600。 */
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--mk-ink);
   white-space: nowrap;
@@ -1260,8 +1294,15 @@ const groupedScenes = computed(() => {
 .mshell__search-pop {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  /* 弹层比输入框宽、向右不对齐（2026-12-12 走查）：280px 输入框宽度装不下
+     「图标 + 页名 + 相关词胶囊 + 分组」四项，带「相关词」的行会折成两行
+     （搜「会话」时「系统设置 / 系统与安全」各断成两行，行高 35→54）。
+     按内容撑宽、贴右缘向左长，落点仍在顶栏空白区，不遮面包屑。 */
+  left: auto;
   right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid var(--mk-line, #e6ebf4);
   border-radius: var(--mk-radius-lg);
@@ -1288,13 +1329,17 @@ const groupedScenes = computed(() => {
   color: var(--mk-ink);
   cursor: pointer;
   text-align: left;
+  /* 页名 / 相关词 / 分组各占一行内一段，任何一段都不折行（弹层已按内容撑宽） */
+  white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out);
 }
 .mshell__search-hit svg { color: var(--mk-muted); flex: none; }
 .mshell__search-hit:hover { background: var(--mk-hover-surface); }
 /* 键盘高亮项与 hover 同款（方向键导航时鼠标可能不在项上） */
 .mshell__search-hit--active { background: var(--mk-hover-surface); }
-.mshell__search-hit-group { margin-left: auto; color: var(--mk-faint); font-weight: 500; }
+/* 极端长页名（> 400px）在 max-width 内省略，分组仍贴右，不把行挤成两行 */
+.mshell__search-hit-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mshell__search-hit-group { margin-left: auto; color: var(--mk-faint); font-weight: 400; }
 /* 命中高亮：只提亮字形，不铺底色——弹层本身就是浮层，再叠一层色块会把「这是一项可点的结果」读淡 */
 .mshell__search-hit-mark { background: transparent; color: var(--mk-blue-text); font-weight: 800; }
 .mshell__search-hit-why {
@@ -1302,7 +1347,7 @@ const groupedScenes = computed(() => {
   border-radius: var(--mk-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
 }
 .mshell__search-empty { padding: 10px; font-size: var(--mk-fs-micro, 12px); color: var(--mk-faint); }

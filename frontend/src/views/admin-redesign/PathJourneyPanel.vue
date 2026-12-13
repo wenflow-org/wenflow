@@ -927,12 +927,12 @@ async function retryGeneration() {
 .pd-task__done,
 .pd-task__state {
   flex: none; color: var(--mk-faint);
-  font-size: var(--mk-fs-micro); font-weight: 500; white-space: nowrap;
+  font-size: var(--mk-fs-micro); font-weight: 400; white-space: nowrap;
 }
-.pd-task--done .pd-task__title { color: var(--mk-muted); font-weight: 500; }
+.pd-task--done .pd-task__title { color: var(--mk-muted); font-weight: 400; }
 /* 未解锁阶段的任务行：没有状态徽章，整行压到次级色，读作「还不能动手」 */
 .pd-task--locked { opacity: 0.55; }
-.pd-task--locked .pd-task__title { font-weight: 500; color: var(--mk-muted); }
+.pd-task--locked .pd-task__title { font-weight: 400; color: var(--mk-muted); }
 /* 有课堂会话但任务未完成（timeout 等）：路径页与学习页同标「中断」，不再显示「未开始」 */
 .pd-task--clickable { cursor: pointer; }
 .pd-task--clickable:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }

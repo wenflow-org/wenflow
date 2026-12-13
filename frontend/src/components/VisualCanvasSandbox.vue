@@ -1,5 +1,5 @@
 <template>
-  <div class="wf-sandbox" :class="{ 'wf-sandbox--dark': dark }">
+  <div ref="rootEl" class="wf-sandbox" :class="{ 'wf-sandbox--dark': dark }">
     <header v-if="title || showExpand" class="wf-sandbox__head">
       <div class="wf-sandbox__title-wrap">
         <span v-if="title" class="wf-sandbox__title">{{ title }}</span>
@@ -16,6 +16,7 @@
       </button>
     </header>
     <iframe
+      :key="frameKey"
       class="wf-sandbox__frame"
       sandbox="allow-scripts"
       :title="title || '知识可视化白板'"
@@ -27,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = withDefaults(
   defineProps<{
@@ -46,6 +47,45 @@ defineEmits<{
 
 const frameId = `wfvc_${Math.random().toString(36).slice(2, 10)}`;
 const frameHeight = ref(320);
+const rootEl = ref<HTMLElement | null>(null);
+/**
+ * 2026-12-11 学员端走查：板书在两处「没有在可见状态完成首次布局」时会永久空白——
+ * ① 会话在后台标签页收到新板，Chrome 冻结了子框架的布局；② 常驻板书栏从小屏切回宽屏时，
+ * iframe 已在零宽容器里挂载过。实测 iframe 元素有 410×320，但内容文档 body/root
+ * getClientRects() 全为 0，重新挂载同 srcdoc 的 iframe 立即恢复。这里用高度回执当健康信号：
+ * 1.5s 内没收到就重建 iframe（最多 2 次），并在标签页重新可见时对仍未回执的板再重建一次。
+ */
+const frameKey = ref(0);
+const contentReported = ref(false);
+let watchdog: ReturnType<typeof setTimeout> | null = null;
+let frameRetries = 0;
+
+function clearWatchdog() {
+  if (watchdog) {
+    clearTimeout(watchdog);
+    watchdog = null;
+  }
+}
+
+function armWatchdog() {
+  clearWatchdog();
+  if (!props.html) return;
+  watchdog = setTimeout(() => {
+    watchdog = null;
+    if (contentReported.value) return;
+    if (frameRetries >= 2) return;
+    frameRetries += 1;
+    frameKey.value += 1;
+    armWatchdog();
+  }, 1500);
+}
+
+function remountFrame() {
+  if (contentReported.value) return;
+  frameRetries = 0;
+  frameKey.value += 1;
+  armWatchdog();
+}
 
 const themeVars = computed(() =>
   props.dark
@@ -295,6 +335,8 @@ ${'</'}script>
 function onMessage(event: MessageEvent) {
   const data = event.data as { type?: unknown; id?: unknown; height?: unknown } | null;
   if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
+  contentReported.value = true;
+  clearWatchdog();
   const h = Number(data.height);
   if (Number.isFinite(h) && h > 0) {
     // 上限从 920 抬到 2400：窄屏把多列网格折成两行后画布会明显变高，
@@ -303,12 +345,30 @@ function onMessage(event: MessageEvent) {
   }
 }
 
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') remountFrame();
+}
+
+watch(
+  () => props.html,
+  () => {
+    contentReported.value = false;
+    frameRetries = 0;
+    frameHeight.value = 320;
+    armWatchdog();
+  },
+);
+
 onMounted(() => {
   window.addEventListener('message', onMessage);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  armWatchdog();
 });
 
 onBeforeUnmount(() => {
+  clearWatchdog();
   window.removeEventListener('message', onMessage);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
 });
 </script>
 

@@ -680,6 +680,14 @@ watch([deepCheckId, () => displayReport.value?.health.items], async ([cid, items
 }, { immediate: true })
 async function locateCheck(id: string) {
   hcTab.value = 'health'
+  /* 页首 KPI 的「契约与哈希不一致 0」「完成度未达标 0」也是深链入口：目标多是正常项，
+     而默认/手动「只看异常」会把它从分组里滤掉——此前照常展开+滚动，DOM 里却没有这一行，
+     点了 KPI 页面毫无反应（2026-12-12 走查）。深链优先：先退出异常过滤，再把目标滚进视野。 */
+  const target = displayReport.value?.health.items.find((i) => i.id === id)
+  if (target && !isHealthAbnormal(target) && onlyAbnormal.value) {
+    onlyAbnormal.value = false
+    onlyAbnormalChosen.value = true
+  }
   const s = new Set(detailOpenIds.value)
   s.add(id)
   detailOpenIds.value = s

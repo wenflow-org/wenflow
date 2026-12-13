@@ -147,10 +147,10 @@ describe('V2LearningPage 课堂生命周期状态回归', () => {
     await flushPromises();
 
     expect(mockResetSession).toHaveBeenCalledWith('s-1', 2);
-    // 新开局不能保留上一局的完成按钮与完成阶段条
+    // 新开局不能保留上一局的完成按钮与完成阶段条（阶段条容器可能只剩「本节要点」入口）
     expect(w.find('.learn__finishbtn').exists()).toBe(false);
     expect(w.find('.ready').exists()).toBe(false);
-    expect(w.find('.lessonbar').exists()).toBe(false);
+    expect(w.find('.lessonbar__steps').exists()).toBe(false);
   });
 
   it('2. mode=resumed 恢复历史消息中持久化的补充资料卡（supplementaryMaterial）', async () => {

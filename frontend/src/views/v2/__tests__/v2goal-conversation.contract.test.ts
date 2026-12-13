@@ -903,6 +903,41 @@ describe('目标规划页：用户侧视觉走查四条修复', () => {
     expect(decl(ruleOf(allStyles, '.chat__scroll'), 'align-items'), '消息行仍被拉伸到 max-width').toBe('flex-start');
     expect(decl(ruleOf(allStyles, '.replies'), 'align-self'), '快选行被一起收成内容宽').toBe('stretch');
   });
+
+  it('2026-12-12 复查：已完成会话第 3 步不再显示「进行中」呼吸点', () => {
+    expect(source, '缺少「已生成路径」终态判据').toContain(
+      "const flowDone = computed(() => live.stage === 'completed' && !!live.learningPath)"
+    );
+    expect(source, '缺少「确认后被拒」终态判据').toContain(
+      "const flowRejected = computed(() => live.stage === 'completed' && !live.learningPath)"
+    );
+    const mark = stripComments(source.slice(source.indexOf('function stageMark'), source.indexOf('function stageCls')));
+    expect(mark, '路径已创建时第 3 步仍是空步标（stageIndex 停在 3）').toContain("if (flowDone.value) return '✓'");
+    expect(mark, '硬阻断终局仍把第 3 步当成进行中').toContain("if (flowRejected.value && i === 3) return '×'");
+    const cls = stripComments(source.slice(source.indexOf('function stageCls'), source.indexOf('async function scrollToBottom')));
+    expect(cls, '硬阻断第 3 步没有停止呼吸的样式钩子').toContain('stage-nav__item--failed');
+    expect(source, '失败步样式缺失').toContain('.stage-nav__item--failed i { color: var(--red-ink); }');
+  });
+
+  it('2026-12-12 操作流：已生成路径的终局锁住输入区，不再承诺可追问', () => {
+    expect(source, '缺少终局锁定判据').toContain(
+      "const terminalLocked = computed(() => (live.stage === 'completed' || live.isCompleted) && !!live.learningPath)"
+    );
+    expect(source, '终态 textarea 仍可输入').toContain(
+      ':disabled="startFailed || showProposal || !!live.stopped || terminalLocked"'
+    );
+    expect(source, '终态发送键仍可点').toContain(
+      ':disabled="startFailed || showProposal || !!live.stopped || terminalLocked || !input.trim()"'
+    );
+    expect(source, '终态占位符仍在承诺可继续追问').not.toContain('路径已创建；可继续追问');
+    expect(source, '终态占位符没有指路').toContain('本会话已结束；去「学习路径」继续');
+    expect(source, '窄屏终态占位符过长（一行输入框会裁掉后半句）').toContain('路径已创建；去「学习路径」继续');
+    // 320 档输入框只剩 ~143px，上面那句仍会折成两行：锁定态要给到两行高度，否则第二行被裁。
+    expect(source, '终态 textarea 缺两行高度的样式钩子').toContain(
+      ":class=\"{ 'composer__textarea--terminal': terminalLocked }\""
+    );
+    expect(source, '320 档终态输入框仍只有一行高').toContain('.composer__textarea--terminal { min-height: 60px; }');
+  });
 });
 
 /**

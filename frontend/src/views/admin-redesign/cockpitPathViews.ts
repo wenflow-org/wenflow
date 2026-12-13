@@ -26,6 +26,10 @@ export interface PathMilestoneTaskView {
   title: string
   completed: boolean
   current: boolean
+  /** 路径源数据里的任务状态（todo / in_progress / completed）。
+      2026-12-12：课表要能回答「路径当前推进到哪节课」——打开一节较早课堂时，
+      下一节正在进行的课不能因为「不是本会话的任务」被写成未开始。 */
+  status?: string
 }
 
 export interface PathMilestoneView {
@@ -48,7 +52,8 @@ export function buildPathMilestonesView(
         id,
         title: firstText(t.title, t.name) || '未命名任务',
         completed: normalized(t.status) === 'completed',
-        current: !!id && id === currentTaskId
+        current: !!id && id === currentTaskId,
+        status: normalized(t.status)
       }
     })
     return {

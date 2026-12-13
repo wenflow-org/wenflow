@@ -202,17 +202,23 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
     // 已完成任务的历史课堂/记录仍保留在库中（孤儿化），新路径从头规划；
     // 进行中任务与未结束课堂依旧拦截（需先结束/放弃当前任务）。
     if (isRebuildAll) {
-      // 前置校验：有进行中任务 → 409，并尽可能附带挡路课堂清单供前端一键收尾后重试 rebuild-all
+      // 前置校验：有进行中任务 → 先看是否真有开放课堂。
+      // 2026-12-12 破坏性流程走查：end_only（提前结束不计完成）与超时收尾都会把会话终态化，
+      // 但任务停在 in_progress——这是化石标记，不是还在上课。此前只要任务状态是 in_progress
+      // 就永久 409，而「完成」被契约门拦住、「暂停/放弃」又没有入口，整条重建成了死路。
+      // 现在只在确有挡路课堂时拦截；没有开放课堂则放行，历史课堂仍保留在库中。
       if (hasInProgress) {
         const blockingSessions = await openSessionClearanceService.listBlocking({ pathId, userId });
-        return sendPathMutationConflict(res, Object.assign(
-          new Error('当前任务尚未结束，请先完成、暂停或放弃当前任务后再整条重建'),
-          {
-            status: 409,
-            code: 'PATH_MUTATION_HAS_IN_PROGRESS',
-            ...(blockingSessions.length > 0 ? { details: { sessions: blockingSessions } } : {})
-          }
-        ));
+        if (blockingSessions.length > 0) {
+          return sendPathMutationConflict(res, Object.assign(
+            new Error('当前任务尚未结束，请先完成、暂停或放弃当前任务后再整条重建'),
+            {
+              status: 409,
+              code: 'PATH_MUTATION_HAS_IN_PROGRESS',
+              details: { sessions: blockingSessions }
+            }
+          ));
+        }
       }
       // 重建必须回灌 goal 结构化画像：只带 description 时规划器仅看得到污染单行
       // （surfaceGoal=原文拼接、conversationHistory=0、confirmedProposal 丢失），

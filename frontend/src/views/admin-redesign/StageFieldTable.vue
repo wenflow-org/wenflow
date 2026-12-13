@@ -18,7 +18,12 @@
   4. P1 高饱和实心彩标降噪——必要性列与流向列统一走 Quiet UI 软标。
 -->
 <template>
-  <div ref="rootEl" class="ft">
+  <!-- 2026-12-13 用户「字段表/连线图来回切，页面一跳一跳」：
+       表格原先高度随行数增长（实测 5117px），把整页撑成滚动容器；切到连线图后
+       页面内容只剩一屏，滚动位置被浏览器夹回 0，再切回来又从头开始——所以像在跳。
+       表里有行时给根节点挂 is-filled，让表格在阶段面板内部滚动、页面本身不滚。
+       空态不撑满（否则「没有命中」的提示会被推到面板底部看不见）。 -->
+  <div ref="rootEl" class="ft" :class="{ 'is-filled': !!groups.length }">
     <!-- 横向可达（2026-12-10 新人走查）：表宽 980 在 900px 窗口里溢出 188px，
          而横向滚动条挂在整表底部——要滚几十屏才看得到。这里给一个常驻提示，
          并在滚动时给首列加投影，让「右边还有东西」这件事不再靠猜。 -->
@@ -39,7 +44,7 @@
             <th scope="col" class="ft__num">#</th>
             <th scope="col">字段</th>
             <th scope="col">产出方</th>
-            <th scope="col" :title="roleHeadHint">必填性</th>
+            <th scope="col" :title="roleHeadHint">字段角色</th>
             <th scope="col">类型</th>
             <th scope="col">流向</th>
             <th scope="col">标记</th>
@@ -173,7 +178,7 @@ const props = defineProps<{
   driftFieldIds: Set<string>
   promptRoleMeta: RoleMeta[]
   lineageEntries?: Array<{ skillId: string; field: string; consumers: string[]; note?: string }>
-  /** 从连线图「在分组表查看」带过来的字段 id：滚到那一行并闪一下（2026-12-10 各司其职） */
+  /** 从连线图「在字段表查看」带过来的字段 id：滚到那一行并闪一下（2026-12-10 各司其职） */
   focusFieldId?: string
   /** 是否有筛选生效：只用于空态文案——「筛掉了」与「真的没声明」必须分开说 */
   filterActive?: boolean
@@ -181,7 +186,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [chip: FlowChip]; 'clear-filters': [] }>()
 
-/* ---- 定位（2026-12-10）：连线图点「在分组表查看」时，表格负责把人送到那一行 ----
+/* ---- 定位（2026-12-10）：连线图点「在字段表查看」时，表格负责把人送到那一行 ----
    只做滚动 + 1.6s 高亮；不改筛选（调用方已经把筛选清空了，否则这一行可能根本不在表里）。 */
 const rootEl = ref<HTMLElement | null>(null)
 const flashField = ref('')
@@ -404,7 +409,7 @@ function shortConsumer(raw: string): string {
 }
 
 /** 按 fieldId 合并：把同一字段的多条 routing 折成一行。
- *  这是 P0 修复的核心——分组表回答「这个字段是什么、谁产出、去哪」，
+ *  这是 P0 修复的核心——字段表回答「这个字段是什么、谁产出、去哪」，
  *  一个字段就该只有一行；多一条 routing 只说明它被多方读写，不是多了一个字段。 */
 function mergeByField(chips: FlowChip[]): MergedRow[] {
   const map = new Map<string, MergedRow>()
@@ -543,8 +548,8 @@ function roleHintOf(role: string): string {
 const roleHeadHint = computed(() => {
   const parts = props.promptRoleMeta.map((m) => `${m.label}：${m.hint}`)
   return parts.length
-    ? `必填性来自字段声明的角色（后端词表单源）：${parts.join('；')}`
-    : '必填性来自字段声明的角色'
+    ? `字段角色来自字段声明的 promptRole（后端词表单源）：${parts.join('；')}`
+    : '字段角色来自字段声明的 promptRole'
 })
 
 /** 组级标记：把原先芯片上那几枚单字暗号翻成完整词，组头一次说清组内情况 */
@@ -565,6 +570,17 @@ function marksOf(r: MergedRow): string[] {
   if (r.drift) out.push('drift')
   return out
 }
+
+/* 视图来回切换时找回阅读位置（2026-12-13「页面一跳一跳」）：
+   表格是 v-if 挂载，切到连线图再切回来会重新挂载、scrollTop 归零；
+   宿主在离开前取一次、回来挂载后写回，读者不会从第 40 行被丢回第 1 行。 */
+function getScrollTop(): number {
+  return scrollEl.value?.scrollTop ?? 0
+}
+function setScrollTop(top: number) {
+  if (scrollEl.value) scrollEl.value.scrollTop = top
+}
+defineExpose({ getScrollTop, setScrollTop })
 </script>
 
 <style scoped>
@@ -594,6 +610,20 @@ function marksOf(r: MergedRow): string[] {
 /* 单列显式 minmax(0,1fr)（2026-12-05 1280 走查）：grid 的隐式 track 是 auto，
    下限是 max-content——子项的 min-width:0 也压不住它，表格的最小宽度会顶穿容器。 */
 .ft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2); min-width: 0; }
+/* 有行时表格自己滚（2026-12-13「页面一跳一跳」）：
+   行数多时 .ft 会长到 5000+px，穿透 .sfb / .orch-stage-view（都是 overflow:visible），
+   把 .mk-page 变成滚动容器；切到连线图后页面内容只剩一屏，浏览器把 scrollTop 夹回 0，
+   切回表格又从头开始——两次切换各跳一次。现在把剩余视高交给表格：
+   根节点吃掉 .sfb 的 1fr，滚动壳和滚动区逐层 min-height:0，纵向滚动条落在表格自己身上，
+   页面不再产生滚动条，两个视图的内容宽度也不再差一条滚动条的 4px。
+   scrollbar-gutter:stable 让筛选把行数筛少时列宽不横跳。 */
+.ft.is-filled {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.ft.is-filled .ft__scroll-shell { min-height: 0; display: flex; flex-direction: column; }
+.ft.is-filled .ft__scroll { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 /* 宽度完全交给页面容器（2026-12-05 收尾第 3 轮）：这里原先自己挂着 max-width: 2000px
    + margin: 0 auto，与「本阶段三层机制」各挂一份，超宽屏下两块的收窄点不同，页面出现
    两条右缘基准线。全页宽度上限现在只由 Orchestrator 的 --orch-max 一处定义
@@ -688,7 +718,7 @@ function marksOf(r: MergedRow): string[] {
 }
 .ft__group-name { color: var(--mk-ink); }
 .ft__group-count { margin-left: 8px; font-weight: 400; color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.ft__group-flag { margin-left: 6px; font-weight: 500; }
+.ft__group-flag { margin-left: 6px; font-weight: 400; }
 
 .ft__row td {
   padding: 7px 10px;

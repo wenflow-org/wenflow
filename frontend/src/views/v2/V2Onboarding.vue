@@ -164,14 +164,16 @@
 
             <div class="ob__nav">
               <button type="button" class="ob__back" @click="prev">‹ 上一步</button>
-              <button type="button" class="ob__cta" :disabled="finishing" @click="goDashboard">
+              <!-- 新用户此时还没有路径，学习台必然是空态；主按钮直接送到第一步真实动作
+                   （规划目标），学习台降为可选的次入口（2026-12-11 学员走查）。 -->
+              <button type="button" class="ob__cta" :disabled="finishing" @click="goGoal">
                 <span v-if="finishing" class="spinner spinner--sm" aria-hidden="true"></span>
-                {{ finishing ? '正在进入…' : '进入学习台' }}
+                {{ finishing ? '正在进入…' : (safeRedirect ? '继续' : '规划第一个目标') }}
                 <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
               </button>
             </div>
 
-            <router-link to="/goal-conversation" class="ob__goal" @click="markDone">也可以直接去规划第一个目标 ›</router-link>
+            <router-link to="/dashboard" class="ob__goal" @click="markDone">先看看学习台 ›</router-link>
           </div>
         </Transition>
 
@@ -257,6 +259,18 @@ async function goDashboard() {
   try {
     await markDone()
     router.replace(safeRedirect.value || '/dashboard')
+  } finally {
+    finishing.value = false
+  }
+}
+
+/* 第 4 步主入口：新用户没有路径时，真实下一步是规划目标而不是空学习台 */
+async function goGoal() {
+  if (finishing.value) return
+  finishing.value = true
+  try {
+    await markDone()
+    router.replace(safeRedirect.value || '/goal-conversation')
   } finally {
     finishing.value = false
   }

@@ -1247,7 +1247,7 @@ defineExpose({ load, openDrawer, testAllActive })
   border-radius: var(--mk-radius-xs);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 400;
 }
 /* 当前模型：用上下两道 1px 线把卡面分成「通道 / 当前模型 / 操作」三段。
    不再用灰底盒子——白卡里套灰块会形成第三层材质，视觉发闷。 */

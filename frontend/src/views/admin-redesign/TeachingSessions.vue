@@ -5,7 +5,7 @@
          2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
     <MkPageHead v-if="!embedded" title="教学会话">
       <template #actions>
-        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="refreshNow" />
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" />
       </template>
     </MkPageHead>
 
@@ -1038,10 +1038,18 @@ useListQueryState(
       { key: 'mode', get: () => modeFilter.value, set: (v) => (modeFilter.value = v), allowed: ['tutor', 'review', 'extension'] },
       { key: 'date', get: () => dateFilter.value, set: (v) => (dateFilter.value = v) },
       { key: 'wrap', get: () => wrapFilter.value, set: (v) => (wrapFilter.value = v), allowed: ['complete', 'degraded', 'eval-failed', 'missing'] },
-      { key: 'advisory', get: () => (onlyAdvisory.value ? '1' : ''), set: (v) => (onlyAdvisory.value = v === '1'), allowed: ['1'] }
+      { key: 'advisory', get: () => (onlyAdvisory.value ? '1' : ''), set: (v) => (onlyAdvisory.value = v === '1'), allowed: ['1'] },
+      /* 数据范围进 URL（2026-12-12 点击走查）：默认 real 不写，刷新/返回后仍是同一批课堂。 */
+      {
+        key: 'scope',
+        get: () => (scope.value === 'real' ? '' : scope.value),
+        set: (v) => { scope.value = v === 'test' || v === 'all' ? v : 'real' },
+        allowed: ['test', 'all']
+      }
     ]
   }
 )
+watch(scope, () => { refreshNow() })
 
 const paged = computed(() => {
   const start = (page.value - 1) * pageSize.value
@@ -1313,14 +1321,18 @@ defineExpose({ refreshNow })
 .ts-c-start { width: 148px; white-space: nowrap; }
 /* 操作列宽与全站表（目标对话 / 学习路径）一致，走全局 .mk-c-act（140px + 右对齐），
    本页不再私写 xx-c-act 宽度（list-cell-dialect 契约）。 */
-/* 课堂列：主标识列。百分比（28–32%）吸收大部分余量，min/max 兜底——
-   min 防止窄屏被压成单行截断，max 封顶（460px）防止 1920 下吞掉全部余量、右侧留白失衡。 */
-.ts-c-topic { width: 30%; min-width: 260px; max-width: 460px; }
+/* 课堂列：主标识列。百分比（28–32%）吸收大部分余量，min 兜底——
+   2026-12-12 高分辨率走查：fixed 布局不认 max-width，2560 下列宽仍是 735px、而文字被 300/340 的上限切在半截；
+   min() 百分比会被 fixed 表格当成 auto（实测首列吃掉 73%），列宽保持 30%，改为让首列文字跟列宽走（见下）。 */
+.ts-c-topic { width: 30%; min-width: 260px; }
 /* 课堂列吸收余量后可能远超 .mk-cell-main 的 300/360 上限，让文本跟着列宽走（否则右侧留空白）。
    选择器必须落到表体的 td：ts-c-topic 只挂在 th 上，写成 `.ts-c-topic .mk-cell-main strong`
    时从不命中单元格，主行仍按 --mk-cell-main-max 的 300px 截断，而这一列可宽到 ~520px——
    整屏标题因此都断在同一串前缀上。 */
-.ts-row td:first-child .mk-cell-main strong, .ts-row td:first-child .mk-cell-sub { max-width: 100%; }
+/* 会话列主/副行跟着列宽走（2026-12-12）：原 300px 上限在 2560 下把
+   「利润与现金流… · 任务 · 拆解」切在列中间；上限改 40em（≈40 字/行，随字号档放大），
+   列宽不够时回落 100%。 */
+.ts-row td:first-child .mk-cell-main strong, .ts-row td:first-child .mk-cell-sub { max-width: min(100%, 40em); }
 /* 固定列内不允许内容越界挤压邻列（徽章/按钮按内容裁切，悬停 title 仍在） */
 .ts-table td { overflow: hidden; }
 /* 2026-11-09 审计 #1（底部腰斩）：表格滚动区底部加渐隐遮罩与留白，最后一行不被分页栏切掉一半。
@@ -1332,8 +1344,6 @@ defineExpose({ refreshNow })
   mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);
 }
 /* 筛选弹层里的字段（标签在上、控件在下；外壳 .mk-adv* 是共享原语） */
-/* 会话列副行上限 300px（原 387px 由 sub 行撑开；主行 260px 由 --mk-cell-main-max 兜底） */
-.ts-row td:first-child .mk-cell-sub { max-width: 300px; }
 /* 原型 .tbl td：nowrap（表格为 fixed，列宽由表头决定；
    长内容由 .ts-summary-preview / .mk-cell-main / .mk-cell-sub 的 max-width 截断兜底）。
    2026-10-05 CM6：收敛为全局修饰类 .mk-table--nowrap（表元素已挂该 class），本页不再私持拷贝 *//* 进度列：数字 x/y + 迷你条（mk-minibar 复用，会话域统一进度表达） */

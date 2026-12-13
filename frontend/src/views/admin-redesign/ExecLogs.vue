@@ -56,8 +56,8 @@
         @click="clearFilter"
       />
       <MkKpi label="成功率" :value="successRateText" :tone="successKpiTone" :title="successRateTitle" />
-      <MkKpi label="耗时 P50" :value="latencyP50" :title="latencyTitle" />
-      <MkKpi label="耗时 P99" :value="latencyP99" :title="latencyTitle" />
+      <MkKpi label="耗时 P50" :value="latencyP50" :value-note="latencyP50 === '—' ? '' : '全量口径'" :title="latencyTitle" />
+      <MkKpi label="耗时 P99" :value="latencyP99" :value-note="latencyP99 === '—' ? '' : '全量口径'" :title="latencyTitle" />
     </AdminKpiStrip>
 
     <!-- 单卡容器：筛选头 + 日志主表同卡。Trace 不再是顶层浏览 Tab——同一链路的全部
@@ -1358,7 +1358,9 @@ const sourceSelect = computed<string>({
   set: (v) => { testFilter.value = v === 'only' ? 'only' : '' }
 })
 const sourceSelectOptions = computed(() => [
-  { value: '', label: '全部来源' },
+  /* 2026-12-11 字体/文案走查：胶囊前缀已经是「来源」，值再写「全部来源」会读成
+     「来源 全部来源」（截图实测）。默认值与状态维一致，只写「全部」。 */
+  { value: '', label: '全部' },
   { value: 'only', label: testCount.value == null ? '仅测试调用' : `仅测试调用（${testCount.value.toLocaleString()}）` }
 ])
 /** 卡头「状态」下拉：计数取当前窗口 stats；未就绪时不显计数（不把未知读成 0） */
@@ -1550,7 +1552,7 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
 .exec-row--err td:first-child { box-shadow: inset 2px 0 0 var(--mk-red); }
 /* 副行错误码降一档：错误摘要已在主行用红字说清，副行不再用同档红字与主行抢层级 */
 .exec-cell__sub .tline__errcode,
-.exec-cell__sub .tline__http { color: var(--mk-muted); font-weight: 500; }
+.exec-cell__sub .tline__http { color: var(--mk-muted); font-weight: 400; }
 /* 连通性/探活测试行：弱化——审核 #103：原整行 opacity:.62 把正文对比度压到 2.46:1（AA 需 4.5:1），
    改为降一档文字色（--mk-faint-soft，亮/暗两档都在可读线以上），正文保持 ≥4.5:1；
    hover / 展开时回常态色，弱化语义不变 */

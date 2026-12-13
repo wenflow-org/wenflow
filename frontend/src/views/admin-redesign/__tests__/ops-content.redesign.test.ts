@@ -521,4 +521,18 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     expect(w.findAll('tbody tr')).toHaveLength(1);
     w.unmount();
   });
+
+  /* 2026-12-12 走查：列表行写着「已放弃」，筛选里只有一个「其它」——运营只能靠猜。
+     本地化字典里已有的枚举外状态，把名字带进聚合档；裸英文状态名不外漏。 */
+  it('枚举外状态有中文名时，「其它」档标出名字', async () => {
+    statsMock.mockResolvedValue({ data: { data: { byStatus: { active: 1, completed: 0, failed: 0, archived: 0, abandoned: 1 } } } });
+    listMock.mockResolvedValue({
+      data: { data: { paths: [mkPath('lp_abandoned', { status: 'abandoned' })], pagination: { total: 1, page: 1, limit: 100 } } },
+    });
+    const w = mount(OpsContent, { props: { embedded: true } });
+    await flushPromises();
+    await nextTick();
+    expect(filterOption(w as never, '状态', '其它（已放弃）').text()).toBe('其它（已放弃）（1）');
+    w.unmount();
+  });
 });

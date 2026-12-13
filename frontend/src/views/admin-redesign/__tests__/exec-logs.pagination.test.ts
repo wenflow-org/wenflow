@@ -363,13 +363,13 @@ describe('P0：testFilter 服务端化（修「只滤当前页」）与 URL 同�
     liveLogsTotal.value = 5;
     const { w, router } = await mountExecAt('/admin/execution-logs');
     await nextTick();
-    expect(filterOptions(w as never, '来源')).toEqual(['全部来源', '仅测试调用（5）']);
+    expect(filterOptions(w as never, '来源')).toEqual(['全部', '仅测试调用（5）']);
     await chooseFilter(w as never, '来源', '仅测试调用');
     await flushPromises();
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ sourceEntry: 'system-canary' });
     expect(router.currentRoute.value.query.test).toBe('only');
     expect(filterValue(w as never, '来源')).toBe('only');
-    await chooseFilter(w as never, '来源', '全部来源');
+    await chooseFilter(w as never, '来源', '全部');
     await flushPromises();
     expect((h.reload.mock.calls.at(-1)![0] as Record<string, unknown>).sourceEntry).toBeUndefined();
     expect(router.currentRoute.value.query.test).toBeUndefined();
@@ -587,7 +587,7 @@ describe('2026-10-04 状态条退役（ExecLogs）', () => {
     expect(kpis[1].classes()).not.toContain('mk-kpi--bad');
     // 2026-10-27：常驻 chip 组退场，来源是维度下拉（计数在 option 文案里）
     expect(w.find('.mk-card__head .mk-pills').exists()).toBe(false);
-    expect(filterOptions(w as never, '来源')).toEqual(['全部来源', '仅测试调用（5）']);
+    expect(filterOptions(w as never, '来源')).toEqual(['全部', '仅测试调用（5）']);
     await chooseFilter(w as never, '来源', '仅测试调用');
     await flushPromises();
     expect(h.reload.mock.calls.at(-1)![0]).toMatchObject({ sourceEntry: 'system-canary' });
@@ -626,7 +626,7 @@ describe('2026-10-04 状态条退役（ExecLogs）', () => {
     expect(kpis[0].find('.mk-kpi__num-note').exists()).toBe(false);
     expect(kpis[1].classes()).toContain('mk-kpi--muted');
     // 来源维度常驻可点，计数未就绪时 option 不带数字（不把未知读成 0）
-    expect(filterOptions(w as never, '来源')).toEqual(['全部来源', '仅测试调用']);
+    expect(filterOptions(w as never, '来源')).toEqual(['全部', '仅测试调用']);
   });
 });
 

@@ -211,6 +211,9 @@ interface SessionRecord {
   id: string;
   taskId?: string | null;
   taskTitle?: string | null;
+  /* 会话自身记录的主题：任务行已被删除（如路径下线后清理）时 taskTitle 为 null，
+     用它兜底标题，避免学习历史把一节课显示成「未命名任务」。 */
+  topic?: string | null;
   status?: string;
   startTime?: string;
   endTime?: string | null;
@@ -281,7 +284,9 @@ function stateBadgeClsForState(state: SessionState): string {
   return 'uc-badge--muted';
 }
 
-const taskTitle = (s: SessionRecord) => s.taskTitle || '未命名任务';
+/* 标题优先用任务名；任务行被删（路径下线/清理）时退回会话主题。
+   注意 isUnnamed 仍只看 taskTitle：标题能显示不等于这节课还能继续学。 */
+const taskTitle = (s: SessionRecord) => s.taskTitle || s.topic || '未命名任务';
 
 /** 未命名任务（旧数据缺 taskTitle）：没有可识别的学习目标，右侧不给「继续/重新开始」 */
 function isUnnamed(t: TaskGroup): boolean {

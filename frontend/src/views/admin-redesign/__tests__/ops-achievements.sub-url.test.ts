@@ -3,6 +3,8 @@
  * 覆盖：深链直达解锁记录（含首屏取数）、点击写 URL、defs 删键保持地址干净。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { nextTick } from 'vue';
@@ -123,7 +125,7 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(names).toEqual(['初学者', '渐入佳境', '持之以恒', '七日坚持', '知识小成', '知识大成', '速成高手']);
   });
 
-  it('解锁记录用统一学习者组件；撤销收进 ⋯ 菜单并标红', async () => {
+  it('解锁记录用统一学习者组件；撤回收进 ⋯ 菜单并标红', async () => {
     h.getRecords.mockResolvedValue({
       data: { data: { records: [{
         id: 'r1', title: '首次完成', description: '完成第一个任务', type: 'milestone',
@@ -140,11 +142,11 @@ describe('OpsAchievements 子页签 URL', () => {
     expect(row.find('.ach-icon--mono').exists()).toBe(true);
     // 副标题数字口径与定义页对齐：中文序数 → 阿拉伯数字
     expect(row.find('.mk-cell-sub').text()).toBe('完成 1 个任务');
-    expect(row.text()).not.toContain('撤销');
+    expect(row.text()).not.toContain('撤回');
     await row.find('.mk-menu__btn').trigger('click');
     await nextTick();
     const revoke = w.find('.mk-menu__pop .mk-menu__item--danger');
-    expect(revoke.text()).toBe('撤销');
+    expect(revoke.text()).toBe('撤回');
   });
 
   it('不带 sub 落成就定义，且不请求记录', async () => {
@@ -162,5 +164,20 @@ describe('OpsAchievements 子页签 URL', () => {
     await flushPromises();
     expect(router.currentRoute.value.query.sub).toBeUndefined();
     expect(router.currentRoute.value.query.tab).toBe('achievements');
+  });
+});
+
+/* 2026-12-12 写入走查：在「成就定义」页签发放成功后，切到「解锁记录」应重拉列表。
+   此前只在列表为空时拉取——本会话逛过记录页后，发放完切回来仍是旧列表，
+   头部「17 次解锁」与 16 行记录同屏。 */
+describe('OpsAchievements 发放后的记录新鲜度', () => {
+  it('发放时不在记录页 → 切回记录页会重拉（recordsStale 生效）', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/OpsAchievements.vue'), 'utf8');
+    // 发放成功分支：不在记录页时置过期标记
+    expect(src).toMatch(/if \(achTab\.value === 'records'\) void reloadRecords\(\)\s*\n\s*else recordsStale\.value = true/);
+    // 切页签：过期或空都重拉
+    expect(src).toMatch(/recordsStale\.value \|\| \(!records\.value\.length && !recordsLoading\.value\)/);
+    // 重拉成功清标记
+    expect(src).toMatch(/totalRecords\.value = body\.pagination\?\.total[\s\S]{0,80}recordsStale\.value = false/);
   });
 });

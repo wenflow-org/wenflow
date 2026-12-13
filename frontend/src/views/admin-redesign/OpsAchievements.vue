@@ -189,7 +189,7 @@
                       @click.stop="toggleMenu(`rec-${r.id}`)"
                     >⋯</button>
                     <div v-if="openMenu === `rec-${r.id}`" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
-                      <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" :disabled="r.busy" @click="menuRevoke(r)">撤销</button>
+                      <button type="button" class="mk-menu__item mk-menu__item--danger" role="menuitem" :disabled="r.busy" @click="menuRevoke(r)">撤回</button>
                     </div>
                   </div>
                 </div>
@@ -268,6 +268,9 @@
             <div v-if="grantError" class="mk-alert" role="alert">{{ grantError }}</div>
           </div>
           <div class="mk-modal__foot">
+            <!-- 与公告 / 通知弹层同一件（2026-12-12 走查）：置灰主按钮左侧写明缺项，
+                 颁发最容易卡在「搜到了但没点选」。 -->
+            <span v-if="!grantUserId" class="mk-modal__need" role="status">还缺：选择学习者</span>
             <!-- 统一关闭路径：发放中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeGrant">取消</button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="!grantUserId || granting" @click="confirmGrant">
@@ -313,10 +316,16 @@ const achRoute = hasRouterCtx ? useRoute() : null
 const achRouter = hasRouterCtx ? useRouter() : null
 
 const achTab = ref<'defs' | 'records'>(achRoute?.query.sub === 'records' ? 'records' : 'defs')
+/** 解锁记录列表是否已过期（2026-12-12 写入走查）：在「成就定义」页签手动发放后，
+    记录页签此前只在「列表为空」时重拉——只要本会话逛过一次记录页，切回来仍是发放前那份，
+    头部「17 次解锁」和列表 16 行同时出现。发放时若不在记录页，置位这里，切回即重拉。 */
+const recordsStale = ref(false)
 function applyAchTab(t: 'defs' | 'records') {
   if (achTab.value === t) return
   achTab.value = t
-  if (t === 'records' && !records.value.length && !recordsLoading.value) void reloadRecords()
+  if (t === 'records' && (recordsStale.value || (!records.value.length && !recordsLoading.value))) {
+    void reloadRecords()
+  }
 }
 /** URL 与页签双向：点击写 ?sub=（defs 为默认值，删键保持地址干净）；浏览器后退由 watcher 回放 */
 function switchAchTab(t: 'defs' | 'records') {
@@ -505,6 +514,7 @@ async function reloadRecords() {
     const body = res.data?.data ?? res.data ?? {}
     records.value = (body.records || []).map((r) => ({ ...r, busy: false }))
     totalRecords.value = body.pagination?.total ?? records.value.length
+    recordsStale.value = false
   } catch (e) {
     recordsFailed.value = true
   } finally {
@@ -548,7 +558,7 @@ function fmtDate(iso?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/* 行内 ⋯ 菜单：低频动作（手动发放 / 撤销）不再逐行平铺 */
+/* 行内 ⋯ 菜单：低频动作（手动发放 / 撤回）不再逐行平铺 */
 const { openMenu, toggleMenu, closeMenu, popStyle } = useRowMenu()
 function menuGrant(d: AchievementDef) {
   closeMenu()
@@ -663,6 +673,7 @@ async function confirmGrant() {
     toast.success(`已向学习者发放「${grantTarget.value.name}」（+${grantTarget.value.xpReward} XP）`)
     void loadDefs()
     if (achTab.value === 'records') void reloadRecords()
+    else recordsStale.value = true
   } catch (e) {
     grantError.value = errMsg(e)
   } finally {
@@ -730,6 +741,16 @@ onMounted(() => {
 .oa-defs-table .ach-c-def-xp { width: 7%; }
 .oa-defs-table .ach-c-def-unlocked { width: 10%; }
 .oa-defs-table .ach-c-def-act { width: 17%; }
+/* 4K（2026-12-12 多分辨率走查）：百分比在 3840 下仍把「操作」撑到 ~595px（列里只有一枚「…」），
+   奖励 XP / 已解锁也各占 200+。宽屏改短列定宽，剩余宽度全部给触发条件。 */
+@media (min-width: 2200px) {
+  .oa-defs-table .ach-c-def-name { width: 26%; }
+  .oa-defs-table .ach-c-def-type { width: 160px; }
+  .oa-defs-table .ach-c-def-cond { width: auto; }
+  .oa-defs-table .ach-c-def-xp { width: 140px; }
+  .oa-defs-table .ach-c-def-unlocked { width: 180px; }
+  .oa-defs-table .ach-c-def-act { width: 180px; }
+}
 /* 解锁记录：成就列收窄，学习者左移，避免标题与学习者之间裂开近半屏空白。 */
 .ach-table .ach-c-title { width: 32%; min-width: 0; }
 .ach-table .ach-c-user { width: 21%; }
@@ -751,7 +772,7 @@ onMounted(() => {
   font-weight: 600;
   color: var(--mk-ink);
 }
-.oa-type { font-weight: 500; }
+.oa-type { font-weight: 400; }
 .oa-cond {
   display: block;
   overflow: hidden;

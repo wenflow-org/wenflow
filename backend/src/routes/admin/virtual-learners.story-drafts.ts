@@ -11,6 +11,7 @@ import { type Router, type Request } from 'express';
 import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
+import { runBackgroundTask } from '../../services/background-task-tracker.service';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../skills/simulation-scenario-designer';
 import { executeSkill } from '../../skills';
@@ -400,8 +401,13 @@ router.post('/:id/generate-story', async (req: Request, res) => {
     res.status(202).json({ success: true, data: { status: 'generating' } });
 
     const { sampleType, direction } = req.body || {};
-    void generateStoryForProfile(profile, { sampleType, direction })
-      .then(async ({ storyCreated }) => {
+    /* 必须走 runBackgroundTask（2026-12-12 点击走查实证）：202 一发出，acp-context 的
+       res.on('close') 就会 abort 请求上下文；直接 `void generateStoryForProfile(...)`
+       继承该信号，技能在入口即抛 CALLER_ABORTED，卡详情永远停在「故事生成失败」。
+       该 helper 会剥离 abortSignal、保留 traceId/userId 并纳入停机 drain。 */
+    runBackgroundTask('admin-generate-story', async () => {
+      try {
+        const { storyCreated } = await generateStoryForProfile(profile, { sampleType, direction });
         await updateStoryGenerationState(id, {
           status: storyCreated ? 'idle' : 'failed',
           error: storyCreated ? null : '本次未生成故事，可重试',
@@ -411,8 +417,7 @@ router.post('/:id/generate-story', async (req: Request, res) => {
           virtualProfileId: id,
           storyCreated,
         });
-      })
-      .catch(async (error) => {
+      } catch (error) {
         logger.error('[admin-generate-story] 后台故事生成失败', { virtualProfileId: id, error });
         try {
           await updateStoryGenerationState(id, {
@@ -423,7 +428,8 @@ router.post('/:id/generate-story', async (req: Request, res) => {
         } catch (stateError) {
           logger.error('[admin-generate-story] 状态回写失败', { virtualProfileId: id, error: stateError });
         }
-      });
+      }
+    }, { virtualProfileId: id });
   } catch (error: any) {
     logger.error('后台故事生成启动失败:', error);
     res.status(500).json({ success: false, error: error?.message || '后台故事生成启动失败' });

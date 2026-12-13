@@ -101,7 +101,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveExtraProfiles.value = [];
     liveAnnouncements.value = [];
     liveSpans.value = [];
-    liveOpsPending.value = { feedback: 0, paths: 0, dead: 0, loaded: false };
+    liveOpsPending.value = { feedback: 0, paths: 0, loaded: false };
     liveHealthAbnormal.value = null;
     liveVirtualRunStats.value = { ...liveVirtualRunStats.value, running: 0 };
   });
@@ -111,7 +111,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
   });
 
   it('只保留待办 / 健康异常 / 执行失败三类动态角标', () => {
-    liveOpsPending.value = { feedback: 2, paths: 1, dead: 0, loaded: true };
+    liveOpsPending.value = { feedback: 2, paths: 1, loaded: true };
     liveHealthAbnormal.value = 6;
     liveAnnouncements.value = [
       { status: 'published' } as never,
@@ -123,7 +123,7 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
       { status: 'err' } as TraceSpan
     ];
     expect(liveNavBadges.value).toEqual({
-      // 2 反馈 + 1 失败路径 + 0 死信 + 1 草稿公告
+      // 2 反馈 + 1 失败路径 + 1 草稿公告；死信不计入运营角标（归健康中心 health.abnormal）
       'ops-hub': '4',
       'health-center': '6',
       'execution-logs': '2'
@@ -134,6 +134,14 @@ describe('live.liveNavBadges（侧栏徽章推导）', () => {
     liveVirtuals.value = [{ id: 'v1' } as never, { id: 'v2' } as never];
     liveSkillProfiles.value = [{ id: 's1' } as never, { id: 's2' } as never, { id: 's3' } as never];
     expect(liveNavBadges.value).toEqual({});
+  });
+
+  /* 2026-12-11 走查：死信只由健康中心角标承载（health.abnormal 含 runtime-outbox-dead）。
+     运营中心页内没有死信落点，不能再让 ops-hub 挂一个点进去找不到的「1」。 */
+  it('死信只走健康中心角标：运营待办为 0 时 ops-hub 不挂，health-center 挂 1', () => {
+    liveOpsPending.value = { feedback: 0, paths: 0, loaded: true };
+    liveHealthAbnormal.value = 1;
+    expect(liveNavBadges.value).toEqual({ 'health-center': '1' });
   });
 
   it('虚拟学习者的运行态走绿点：running > 0 才亮，值只进 title 不进角标', () => {

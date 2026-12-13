@@ -89,6 +89,17 @@ describe('长期状态四维：KTL = 学习负荷（高=坏）', () => {
     expect(sess!.level).toBe('高');
   });
 
+  it('PMC 溢出值封顶 100：不再出现 129.5，和学习状态页同一个读数', () => {
+    const w = mountCard(wrapup({
+      stateUpdate: { ktl: 12.95, lsb: 0, lf: 12.95, lss: 2.5, mature: true } as never,
+    }));
+    expect(card(w, 'KTL')!.value).toBe('100.0');
+    expect(card(w, '学习疲劳')!.value).toBe('100.0');
+    expect(card(w, '整体状态')!.value).toBe('0.0');
+    // 绝对疲劳 100 先于比值：状态页同屏也是「疲劳过高」
+    expect(card(w, '整体状态')!.level).toBe('疲劳过高');
+  });
+
   it('长期四维展示统一到 0-100 刻度（与学习状态页一致），冷启动 LSB 显「积累中」', () => {
     const w = mountCard(wrapup({
       stateUpdate: { ktl: 0.12, lsb: -0.6, lf: 0.72, lss: 2.4, mature: false } as never,

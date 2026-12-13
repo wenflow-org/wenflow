@@ -50,7 +50,7 @@ export interface StageDetailLike {
     notes?: string | null
   }>
   /** promptRole 人话表：后端 yaml-vocabulary 单源，随本接口下发一次（不随阶段变化）。
-   *  分组字段表的「必填性」列消费它；旧响应可能不带，故可选。 */
+   *  分组字段表的「字段角色」列消费它；旧响应可能不带，故可选。 */
   promptRoleMeta?: Array<{ id: string; label: string; hint: string }>
 }
 
@@ -292,7 +292,7 @@ export interface StageFlow {
   collapseAlias?: Record<string, string>
   families: Array<{ name: string; hue: string; count: number }>
   /** 本阶段全部字段路由行（同一字段可被多个 agent 产出/消费，故 chip 可重复）。
-   *  分组表视图（StageFieldTable）按此逐行渲染；画布视图不读它。
+   *  字段表视图（StageFieldTable）按此逐行渲染；画布视图不读它。
    *  可选：早期构造的测试 fixture 不带这一项，消费侧按空数组兜底。 */
   routings?: FlowChip[]
 }

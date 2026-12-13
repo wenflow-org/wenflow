@@ -522,7 +522,11 @@ async function doImport() {
 .ci-workspace { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: var(--wf-space-4); align-items: start; }
 @media (max-width: 1100px) { .ci-workspace { grid-template-columns: minmax(0, 1fr); } }
 .ci-pane { min-width: 0; }
-.ci-body { display: grid; gap: var(--wf-space-3); padding: 16px; }
+/* 单列也必须显式 minmax(0,1fr)（2026-12-12 走查）：auto 轨道取的是 max-content，
+   展开 YAML 示例后最长一行把轨道撑到 1103px，卡片 overflow:clip 把拖拽区文字与
+   示例代码一起切断（「拖入或点击选择 .yaml」只剩半句）。minmax(0,…) 让轨道服从
+   卡片宽度，示例代码在自己的 pre 里横向滚动。 */
+.ci-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-3); padding: 16px; }
 .ci-file { display: none; }
 .ci-drop {
   display: grid;

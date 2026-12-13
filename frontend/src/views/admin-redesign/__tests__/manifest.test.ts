@@ -56,7 +56,7 @@ describe('AdminConsole 页面注册表', () => {
       // 按学习流程；账号管理归系统与安全，不混进学习流程
       学习业务: ['goal-conversations', 'learning-paths', 'teaching-sessions', 'learner-state', 'memory-review'],
       // 输入（卡库）→ 运行（虚拟学习者）→ 产出（评审报告）
-      仿真评测: ['virtual-learner-cards', 'virtual-learners', 'session-audit'],
+      '仿真评测': ['virtual-learner-cards', 'virtual-learners', 'session-audit'],
       引擎编排: ['orchestrator', 'skills'],
       // 先结论（健康）再下钻（日志 / 成本）
       观测排查: ['health-center', 'execution-logs', 'token-cost'],

@@ -181,7 +181,7 @@ describe('列设置（2026-11-29 五张列表统一）', () => {
     expect(user.classes()).toContain('mk-cols__item--locked');
     expect((user.find('input').element as HTMLInputElement).checked).toBe(true);
     expect(user.find('input').attributes('disabled')).toBeDefined();
-    const progress = w.findAll('.mk-cols__item').find((l) => l.text().includes('当前进度'))!;
+    const progress = w.findAll('.mk-cols__item').find((l) => l.text().includes('当前学习内容'))!;
     expect(progress.classes()).not.toContain('mk-cols__item--locked');
     w.unmount();
     localStorage.removeItem('wf_learner_hidden_cols_v3');

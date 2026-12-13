@@ -99,3 +99,16 @@ describe('MkPillSelect · 自绘 listbox', () => {
     on.unmount()
   })
 })
+
+/* 2026-12-11 全站字体巡检：维度名与当前值同为 12px，原来 600 + 700 只差一档，
+   白底上读成一整块「节点全部」的黑体。层级固定为「标签 400 / 值 600」。 */
+describe('MkPillSelect · 标签与值的字重层级', () => {
+  it('__k 常规字重、__txt 半粗，值不再独占 700', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/mk-primitives.css'), 'utf8')
+    expect(css).toMatch(/\.mk-pillselect__k \{[^}]*font-weight: 400;/)
+    expect(css).toMatch(/\.mk-pillselect__txt \{[^}]*font-weight: 600;/)
+    expect(css).not.toMatch(/\.mk-pillselect__txt \{[^}]*font-weight: 700;/)
+  })
+})

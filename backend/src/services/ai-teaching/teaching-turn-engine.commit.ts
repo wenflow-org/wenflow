@@ -105,6 +105,7 @@ import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardA
 import { designBoard } from './teaching-board-design.service';
 import { enqueueTurnObservation } from './teaching-observer.service';
 import {
+  gapKcsFromEvaluation,
   lessonPhaseSummary,
   normalizeLessonPhaseState,
   settleLessonPhase,
@@ -807,14 +808,22 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       const emittedConcept = checkpointEmittedThisTurn
         ? String(teachingState.pendingCheckpoint?.conceptName ?? '').trim()
         : '';
-      teachingState.lessonPhase = settleLessonPhase(phaseView.state, {
-        segmentDone: teachingOutput.control?.segmentDone === true && phaseView.state.phase === 'build',
-        checkpointEmitted: checkpointEmittedThisTurn && !!teachingState.pendingCheckpoint,
-        isSubmission: !!submittedCheckpoint,
-        verdictPassed: submittedCheckpoint ? options.checkpointJudgement?.passed === true : null,
-        checkpointVoided: voidedPendingCheckpoint === true,
-        targetKc: emittedConcept || phaseView.targetKc,
-      });
+      teachingState.lessonPhase = {
+        ...settleLessonPhase(phaseView.state, {
+          segmentDone: teachingOutput.control?.segmentDone === true && phaseView.state.phase === 'build',
+          checkpointEmitted: checkpointEmittedThisTurn && !!teachingState.pendingCheckpoint,
+          isSubmission: !!submittedCheckpoint,
+          verdictPassed: submittedCheckpoint ? options.checkpointJudgement?.passed === true : null,
+          checkpointVoided: voidedPendingCheckpoint === true,
+          targetKc: emittedConcept || phaseView.targetKc,
+        }),
+        // 缺口是派生值，但只随回合响应下发会导致刷新后「待验证」消失；随手落一份。
+        // 必须用**判分后**的 contractEvaluation 重算：提交小测的这一回合，phaseView 是在
+        // 判分写入证据之前算的，照抄会把刚答对的点继续挂在「待自测」上（2026-12-12 实测）。
+        gapKcs: lessonContract
+          ? gapKcsFromEvaluation(lessonContract, contractEvaluation)
+          : phaseView.gapKcs,
+      };
     }
 
     /* 2026-12-03 白板定位纠偏：检查点不再反向给常驻白板“打孔挖 ?”。

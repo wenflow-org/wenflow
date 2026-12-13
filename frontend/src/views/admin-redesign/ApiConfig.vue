@@ -262,7 +262,7 @@
                 <span
                   v-if="llmModels.length"
                   class="ac-slot-card__select"
-                  title="切换后立即生效：未单独指定模型的 Skill 全部跟随此模型（已单独配置的不受影响）"
+                  :title="`当前：${defaultModelLabel || '未选择'}。切换后立即生效：未单独指定模型的 Skill 全部跟随此模型（已单独配置的不受影响）`"
                 >
                   <MkSelect
                     :model-value="defaultModel"
@@ -302,6 +302,15 @@
                 >{{ testingDefaultLlm ? '测试中…' : '测试' }}</button>
                 <!-- 2026-12-09 降噪：卡内的「添加模型」删了——下面的对话模型库卡头就有一枚
                      「添加对话模型」，同一动作同页两个入口。卡只负责「当前用哪个」，加模型归库。 -->
+                <!-- 2026-12-12 走查：只剩一枚「测试」时，运营想换/删模型在卡上找不到入口
+                     （另外三张能力卡都有「配置」）。这里补一条锚点，指向下方模型库，
+                     不复制「添加模型」动作本身。 -->
+                <button
+                  type="button"
+                  class="mk-link"
+                  title="前往下方对话模型库：增删模型、设默认、查看调用记录"
+                  @click="focusLlmLibrary"
+                >查看模型库</button>
               </div>
             </div>
           </section>
@@ -310,6 +319,7 @@
 
       <!-- 第三层：对话模型库 -->
       <ModelProvidersPanel
+        id="ac-llm-library"
         ref="providersRef"
         :upstream="models"
         :upstream-types="fetchedModelTypes"
@@ -439,6 +449,10 @@ function onLlmTestChange(res: { modelId: string; ok: boolean; latency: string; r
 function onInfraSummary(list: InfraSlotSummary[]): void {
   infraSummaries.value = list
 }
+/** 对话卡「查看模型库」的落点：库就在下一屏头，滚动过去即可（按钮只说结果，不伪装成弹窗）。 */
+function focusLlmLibrary(): void {
+  document.getElementById('ac-llm-library')?.scrollIntoView({ block: 'start' })
+}
 function onDefaultSelectChange(next: string): void {
   if (next && next !== defaultModel.value) void onSetDefault(next)
 }
@@ -461,6 +475,12 @@ async function testDefaultLlm(): Promise<void> {
 const defaultModel = computed(() => cfg.value?.defaultModel ?? '')
 /** 已挂载的模型 id（面板回传）：默认只能在这些里选，删模型时也用它挑替补 */
 const mountedModelIds = ref<string[]>([])
+/** 下拉里被截断时的完整读法：「id · 别名」——卡面宽度只够显示 id。 */
+const defaultModelLabel = computed(() => {
+  const m = llmModels.value.find((x) => x.id === defaultModel.value)
+  if (!m) return defaultModel.value
+  return m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id
+})
 
 /**
  * 首个挂载模型自动成为平台默认（只在默认为空时兜底一次）。
@@ -1501,7 +1521,9 @@ async function resetConfig() {
   display: flex;
   flex-direction: column;
   gap: var(--wf-space-2);
-  padding: 10px 14px 12px;
+  /* 2026-12-12 对齐走查：左右 14px 与卡头 16px 差 2px——同一张卡里标题在 16、
+     地址/下拉/底部链接在 14，四张卡并排时右缘也对不齐卡头的状态徽标；统一到 16。 */
+  padding: 10px 16px 12px;
   border-top: 1px solid var(--mk-line);
   flex: 1 1 auto;
 }
@@ -1522,30 +1544,34 @@ async function resetConfig() {
   border-radius: var(--mk-radius-xs);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 400;
 }
+/* 2026-12-12 走查：标签 / 下拉 / 「池内 N 个」挤在同一行时，下拉只剩 ~110px，
+   默认模型 ID 被截成「deepsee…」——这张卡存在的意义就是看当前用哪个模型。
+   改成两行：标签与池计数一行，下拉独占下一行整宽。 */
 .ac-slot-card__current {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: var(--wf-space-2);
+  gap: 4px var(--wf-space-2);
   margin: 0 -14px;
   padding: 7px 14px;
   border-top: 1px solid var(--mk-line);
   border-bottom: 1px solid var(--mk-line);
 }
-.ac-slot-card__current-label { flex: none; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
+.ac-slot-card__current-label { grid-column: 1; color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 2026-12-09：原生 select 换成 MkSelect（自绘 listbox），这里只留 flex 尺寸。
    原先的 28px 高 + 手写描边/焦点环与 .mk-select__trigger 打架（同排输入框 34px、下拉 28px），
    描边、圆角、focus-ring、等宽字号现在全由 mk-select.css 的令牌给。 */
 .ac-slot-card__select {
   display: flex;
-  flex: 1 1 120px;
+  grid-column: 1 / -1;
   min-width: 0;
   max-width: 100%;
 }
-.ac-slot-card__empty { color: var(--mk-muted); font-size: var(--mk-fs-body); }
-.ac-slot-card__pool { margin-left: auto; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
-.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-start; gap: var(--wf-space-3); margin-top: auto; }
+.ac-slot-card__empty { grid-column: 1 / -1; color: var(--mk-muted); font-size: var(--mk-fs-body); }
+.ac-slot-card__pool { grid-column: 2; grid-row: 1; color: var(--mk-faint); font-size: var(--mk-fs-micro); white-space: nowrap; }
+.ac-slot-card__acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-3); margin-top: auto; }
 
 /* 2026-11-29 走查：地址与密钥各占一整行——并排时 URL 被截断、两串长值挤在 560px 里。
    三个数字策略仍一行三列（短值，并排可读）。 */

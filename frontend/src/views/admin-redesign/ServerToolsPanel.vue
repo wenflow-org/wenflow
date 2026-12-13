@@ -321,11 +321,13 @@ defineExpose({ refresh, reload: loadDead })
 }
 .stp-err {
   display: inline-block;
-  /* 自动布局下 max-content 决定列宽：固定截断上限，长错误信息不独吃表格宽度（title 全值） */
+  /* 自动布局下 max-content 决定列宽：固定宽度上限，长错误信息不独吃表格宽度。
+     2026-12-12 走查：原先 nowrap + 省略号把
+     「DURABLE_EVENT_CONSUMER_FAILED: path:created (1/1 consumers failed)」
+     切到只剩错误码前缀（2560/3840 下仍切）；改为在 260px 内折行，完整错误可见（title 仍保留全值）。 */
   max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   vertical-align: bottom;
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);

@@ -329,7 +329,14 @@
         <!-- 生命周期符号：只表达「走到哪一步」，不再是一枚彩色胶囊 -->
         <span class="cp-steptab__mark" aria-hidden="true">{{ stepMark(st) }}</span>
         <span class="cp-steptab__name">{{ stageLabel(st) }}</span>
-        <span v-if="stepMeta(st)" class="cp-steptab__num">{{ stepMeta(st) }}</span>
+        <span v-if="stepMetaParts(st).status || stepMetaParts(st).metric" class="cp-steptab__num">
+          <span
+            v-if="stepMetaParts(st).status"
+            class="cp-steptab__flag"
+            :class="{ 'cp-steptab__flag--interrupt': stepMetaParts(st).status === '中断' }"
+          >{{ stepMetaParts(st).status }}</span>
+          <span v-if="stepMetaParts(st).metric" class="cp-steptab__metric">{{ stepMetaParts(st).metric }}</span>
+        </span>
       </button>
 
       <!-- 右侧就地操作：内容跟着当前阶段变，不再另起一层工具条。
@@ -859,6 +866,7 @@
             <div class="cp-wrapup-pane">
             <div v-if="selectedWrapupLesson" class="cp-wrapup-lesson">
               第 {{ lessonNumber(selectedWrapupLesson.taskId) }} 课 · {{ selectedWrapupLesson.title }}
+              <span v-if="wrapupSourceLine" class="cp-wrapup-lesson__src">{{ wrapupSourceLine }}</span>
             </div>
 
             <!-- 路径调整建议（2026-12-05 归位）：建议本就是这节课的课后评估产物，
@@ -1863,9 +1871,10 @@ function reconstructFromLearner(kind: string, sessionId: string) {
 /** 执行日志（按 sessionId 归组）：真实会话在列表里只有只读座舱，异常排查面放在座舱里 */
 function goExecLogs() {
   if (!sessionId.value) return
-  /* 清掉上一次排查遗留的时间范围：session 过滤若叠上旧的 range=today/近 7 天，
-     会得到「按会话查但一页空」，看起来像这个会话没有执行记录。 */
-  intent.timeRange = ''
+  /* 按会话查时时间档取「全部」：会话可能跨月（这条路径 10-01 创建），而执行日志页
+     默认「近 7 天」——深链过去必然一页空，看着像日志丢了。会话 ID 已把范围收窄，
+     不需要再叠时间窗；同时也清掉上一次排查遗留的 today/近 7 天。 */
+  intent.timeRange = 'all'
   openSession(sessionId.value)
 }
 
@@ -2251,6 +2260,10 @@ const teachingSessionHistory = computed(() => {
     taskTitle: firstText(item.taskTitle),
     // 终态随行（completed/discarded/...）：同课多会话时 buildLearnLessons 挑有总结的那条
     status: normalized(item.status),
+    // 是否真有 wrapup 以库为准（2026-12-12）：completed 也可能是 0 消息的空会话
+    hasWrapup: typeof item.hasWrapup === 'boolean' ? item.hasWrapup : undefined,
+    // 总结出处行：该课次什么时候上的
+    startTime: firstText(item.startTime),
     /* 建议归位（2026-12-05）：后端 teachingSessionHistoryOf 已按课次下发
        hasAdvisory / advisoryAt / advisoryStatus（建议本体按 sessionId 存，从不覆盖），
        这里原样透传给课表树做逐课标记。 */
@@ -2882,18 +2895,38 @@ function onWrapupSelect(taskId: string) {
   if (lesson) selectWrapupLesson(lesson)
 }
 const selectedWrapupTaskId = ref<string | null>(null)
+/** 用户是否亲手切过课：没切过时，默认选中跟随「本次查看的课堂」所对应的那节课；
+    一旦手动切换就尊重用户选择，数据刷新不再改选。 */
+const wrapupSelectionTouched = ref(false)
 const selectedWrapupLesson = computed(() => {
   const rows = wrapupLessonRows.value
   if (!rows.length) return null
   return rows.find((l) => l.taskId === selectedWrapupTaskId.value) || rows[rows.length - 1]
 })
+/** 总结所在的课堂会话：优先 summarySessionId（真正落了 wrapup 的那节），
+    没有时才退回转录映射。当前课堂可能是后来重开、立即收尾的空会话。 */
+function lessonSummarySessionId(l: LearnLesson) {
+  return l.summarySessionId || l.teachingSessionId
+}
 const selectedWrapupObject = computed(() => {
   const lesson = selectedWrapupLesson.value
   if (!lesson) return currentWrapupObject.value
+  const summaryId = lessonSummarySessionId(lesson)
   const currentTeachingId = firstText(bindings.value.teachingSessionId)
-  if (lesson.teachingSessionId === currentTeachingId) return currentWrapupObject.value
-  if (displayedTeachingSessionId.value === lesson.teachingSessionId) return asRecord(teachingDetail.value?.wrapup)
+  if (summaryId && summaryId === currentTeachingId) return currentWrapupObject.value
+  if (displayedTeachingSessionId.value === summaryId) return asRecord(teachingDetail.value?.wrapup)
   return {}
+})
+/** 总结不是本次查看的那节课产出的：在正文上方标出来源课堂，
+    免得「在 A 课堂页面里读到 B 课堂的总结」被当成同一次课。 */
+const wrapupSourceLine = computed(() => {
+  const lesson = selectedWrapupLesson.value
+  if (!lesson) return ''
+  const summaryId = lessonSummarySessionId(lesson)
+  const currentTeachingId = firstText(bindings.value.teachingSessionId)
+  if (!summaryId || summaryId === currentTeachingId) return ''
+  const at = lesson.summaryAt ? formatTime(lesson.summaryAt) : ''
+  return at ? `总结来自 ${at} 的课堂` : '总结来自该课此前的课堂'
 })
 /* 课堂真实终态（2026-11-02 P1-3）：目标对话入口的 runtime.status 是 goal_conversations.status，
    同一节课在教学会话入口读的是 teaching_sessions.status——同一节课两个入口两个答案
@@ -2916,7 +2949,7 @@ const {
 
 const {
   effectiveStageIndex, stageDone, stageActive,
-  stageProgress, stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat
+  stageProgress, stageProgressParts, stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat
 } = useCockpitStages({
   currentStage, bindings, stageStatus, stageResults,
   isTerminal, isFailedTerminal, isInterruptedTerminal, hasWrapup, lessonInterrupted, isPaused,
@@ -3194,6 +3227,10 @@ function stepStatusLabel(st: StageKey): string {
 /** Tab 上的读数（每阶段一个不重影的数字，口径见 cockpitStages.ts#stageProgress）。 */
 function stepMeta(st: StageKey) {
   return stageProgress(st) || ''
+}
+/** 读数分两段渲染（2026-12-11）：异常前缀单独给语义色，数字保持弱化。 */
+function stepMetaParts(st: StageKey) {
+  return stageProgressParts(st)
 }
 /** 阶段瓦片的悬停说明（2026-11-11）：1280 宽下阶段名/读数可能被省略号截断，
  *  瓦片本身必须能悬停读全；黑盒下同时说明为何不可切换。 */
@@ -3594,10 +3631,23 @@ useOverlay(computed(() => !!materialView.value), materialPanelRef)
 useMaskClose(materialMaskRef, closeMaterialView)
 useEscape(() => !!materialView.value, closeMaterialView)
 
+/** 总结页的「打开这节课」：打开的是总结所属的那条课堂，而不是当前转录。
+    两者在「完成后再重开一次」的数据里会分叉（前者有 wrapup，后者可能是空会话）。 */
+function openWrapupLesson(lesson: LearnLesson) {
+  const targetId = lessonSummarySessionId(lesson)
+  if (!targetId) return
+  const currentTeachingId = firstText(bindings.value.teachingSessionId)
+  if (targetId === currentTeachingId) {
+    showCurrentTeaching()
+  } else {
+    showArchivedTeaching(targetId)
+  }
+}
 /** 总结页课程切换：选中哪节就取哪节的评估与总结（不复用 Learn 的手风琴）。 */
 function selectWrapupLesson(lesson: LearnLesson) {
+  wrapupSelectionTouched.value = true
   selectedWrapupTaskId.value = lesson.taskId
-  openLesson(lesson)
+  openWrapupLesson(lesson)
 }
 /** 右栏「查看本课总结」：把当前课带到总结页签，并预选为该课。 */
 function openViewedLessonWrapup() {
@@ -3606,21 +3656,31 @@ function openViewedLessonWrapup() {
   selectWrapupLesson(lesson)
   selectStageTab('wrapup')
 }
-/* 首次进入总结页 / 课程列表到位：默认选最新一节有总结的课，并加载其课堂数据。 */
-watch([activeTab, wrapupLessonRows], ([tab, rows]) => {
-  if (tab !== 'wrapup' || !rows.length) return
-  const selected = rows.find((l) => l.taskId === selectedWrapupTaskId.value)
-  if (selected) {
-    // 刷新会清空 teachingDetail；重新进入总结页时要把选中归档课的总结再取回来。
-    if (selectedWrapupLesson.value && displayedTeachingSessionId.value !== selected.teachingSessionId) {
-      openLesson(selected)
+/* 首次进入总结页 / 课程列表到位：默认选本次查看的课堂对应的那节课；该课没有总结
+   （例如正在上、或历史未回填）时，退回最新一节有总结的课。之前一律取列表末条——
+   从「教学会话」某一行点「查看课后总结」会跳到路径最后一节课，看着像串课。 */
+watch(
+  [activeTab, wrapupLessonRows, () => firstText(bindings.value.currentTaskId)],
+  ([tab, rows]) => {
+    if (tab !== 'wrapup' || !rows.length) return
+    const currentTaskId = firstText(bindings.value.currentTaskId)
+    const selected = wrapupSelectionTouched.value
+      ? rows.find((l) => l.taskId === selectedWrapupTaskId.value)
+      : rows.find((l) => l.taskId === currentTaskId)
+    if (selected) {
+      selectedWrapupTaskId.value = selected.taskId
+      // 刷新会清空 teachingDetail；重新进入总结页时要把选中归档课的总结再取回来。
+      if (displayedTeachingSessionId.value !== lessonSummarySessionId(selected)) {
+        openWrapupLesson(selected)
+      }
+      return
     }
-    return
-  }
-  const target = rows[rows.length - 1]
-  selectedWrapupTaskId.value = target.taskId
-  openLesson(target)
-}, { immediate: true })
+    const target = rows[rows.length - 1]
+    selectedWrapupTaskId.value = target.taskId
+    openWrapupLesson(target)
+  },
+  { immediate: true }
+)
 
 /** 会话状态简短标签（顶栏点 / hero pill / 卡 meta 同源；2026-10-06 审核 #48：
  *  暂停时三处都必须读到「已暂停」，不得只让顶栏点转琥珀而文字仍写「进行中」） */
@@ -4273,6 +4333,16 @@ async function act(kind: string) {
         await adminVirtualLearnersApi.restartVirtualLearning(id)
         break
       case 'abandon':
+        /* 2026-12-12 走查：自动驾驶单步 2–5 分钟，终止请求会排在当前步之后；
+           途中轨迹继续前移，旧契约按 expectedTraceCount 直接 409，运营点了「终止实验」
+           却什么都没发生。先请求暂停，让主循环在当前步结束时收口，再发终止。 */
+        if (autopilotRunning.value || autopilotQueued.value) {
+          try {
+            await adminVirtualLearnersApi.autopilotStop(id)
+          } catch {
+            /* 暂停失败不阻塞终止：后端对 abandon 已放行轨迹前移 */
+          }
+        }
         await adminVirtualLearnersApi.executeBlackboxVirtualAction(
           id,
           { type: 'abandon', reason: 'operator_abandon' },
@@ -4589,12 +4659,21 @@ async function copyRawJson() {
   margin-top: 10px; padding: 0 2px;
   border-bottom: 1px solid var(--mk-line);
 }
+/* 2026-12-12 窄屏走查：四枚阶段页签在 390 宽下合计约 416px，默认 overflow:visible 被卡片裁掉，
+   第 4 枚「总结」完全点不到。窄屏改为横向滚动（隐藏滚动条），桌面宽度不产生滚动。 */
+@media (max-width: 768px) {
+  .cp-steptabs { overflow-x: auto; scrollbar-width: none; }
+  .cp-steptabs::-webkit-scrollbar { display: none; }
+}
 .cp-steptab {
   position: relative; flex: 0 0 auto;
   display: inline-flex; align-items: center; gap: var(--wf-space-1);
   padding: 9px 12px;
   border: 0; background: transparent;
-  font: inherit; font-size: var(--mk-fs-micro); font-weight: 500;
+  /* 2026-12-12 走查（用户「这几个字体很细不好分辨」）：原先 500 字重 + 灰字，
+     12.5px 中文在 Windows 上只剩发丝笔画，四个阶段名彼此也难区分。
+     与全站页签（.mk-subtab 600）对齐加粗；层级改由颜色和下划线承担。 */
+  font: inherit; font-size: var(--mk-fs-micro); font-weight: 600;
   color: var(--mk-muted); cursor: pointer;
   white-space: nowrap;
   transition: color var(--mk-dur-fast) var(--mk-ease-out);
@@ -4621,13 +4700,24 @@ async function copyRawJson() {
 .cp-steptab--idle .cp-steptab__mark { color: var(--mk-line); }
 .cp-steptab--idle .cp-steptab__name { color: var(--mk-faint); }
 .cp-steptab__name { flex: none; }
-/* 读数：等宽数字、比阶段名再淡一档，且不换行 —— 它是「推进到哪」的附注，不是标题 */
+/* 读数：等宽数字、比阶段名再淡一档，且不换行 —— 它是「推进到哪」的附注，不是标题。
+   2026-12-11 浅色走查：整段一度都是 faint（#5f6f8c）+ 等宽，12px 中文细笔画在白底上
+   几乎看不见，「已暂停」这种最该被看见的状态反而最先消失。现在两段分开：
+   异常前缀走语义色 + 600 + 正文字体，数字才保持弱化。
+   2026-12-12：读数里含中文单位（2 轮 / 6 阶段 / 0/2 课），等宽族只覆盖数字，
+   单位回退到中文衬线——同一小串里两种字形、两种粗细，看着更碎。改回 UI 字体，
+   靠 tabular-nums 保持数字对齐；颜色从 muted 提到 ink-soft，600 字重与阶段名同档。 */
 .cp-steptab__num {
-  flex: none; font-family: var(--mk-mono);
-  font-size: var(--mk-fs-micro); font-weight: 500;
-  color: var(--mk-faint); font-variant-numeric: tabular-nums;
+  flex: none; font-size: var(--mk-fs-micro);
+  color: var(--mk-ink-soft); font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: baseline; gap: 3px;
 }
-.cp-steptab--current .cp-steptab__num { color: var(--mk-muted); }
+.cp-steptab__flag { font-weight: 600; color: var(--mk-amber); }
+.cp-steptab__flag--interrupt { color: var(--mk-red); }
+.cp-steptab__metric { font-family: inherit; font-weight: 600; color: var(--mk-ink-soft); font-variant-numeric: tabular-nums; }
+.cp-steptab__flag + .cp-steptab__metric::before { content: '·'; margin-right: 3px; color: var(--mk-faint); }
+.cp-steptab--idle .cp-steptab__metric { color: var(--mk-faint); }
+.cp-steptab--current .cp-steptab__metric { color: var(--mk-ink); }
 /* 右侧就地操作：贴右缘，与 Tab 同一条基线 */
 .cp-steptabs__aside {
   margin-left: auto; flex: none;
@@ -4678,12 +4768,15 @@ async function copyRawJson() {
 
 /* 右栏容器（2026-12-05）：目标确认方案与学习者资料两块各自独立堆叠。
    此前资料挂在方案 aside 内部，没生成方案时资料会跟着一起消失——那是错耦合。 */
-.cp-goal-side { display: grid; gap: var(--wf-space-3); align-content: start; min-width: 0; }
+.cp-goal-side {
+  display: grid; gap: var(--wf-space-3); align-content: start; min-width: 0;
+  border-left: 1px solid var(--mk-line);
+}
 /* 资料折叠项在「没有目标方案」时独占本栏：这时的顶部边线没有意义，去掉 */
 .cp-goal-mats--solo { margin-top: 0; border-top: 0; padding-top: 0; }
 
 /* 学习者资料折叠项（右栏，2026-12-05）：默认收起，summary 只报份数。 */
-.cp-goal-mats { margin-top: 0; border-top: 1px solid var(--mk-line); padding-top: 10px; }
+.cp-goal-mats { margin-top: 0; border-top: 1px solid var(--mk-line); padding: 10px 16px 0; }
 .cp-goal-mats__summary {
   display: flex; align-items: center; gap: var(--wf-space-2);
   cursor: pointer; list-style: none;
@@ -4720,10 +4813,12 @@ async function copyRawJson() {
 .cp-mat__name { flex: 1 1 auto; min-width: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-mat__meta { flex: none; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .cp-mat__subject { margin: 0; font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); line-height: 1.6; overflow-wrap: anywhere; }
-/* 摘要正文：两行封顶（brief.overview ≤200 字，全量展开会压掉下一份资料） */
+/* 摘要正文（2026-12-12 走查）：此前两行封顶（`-webkit-line-clamp: 2` + overflow hidden），
+   200 字的理解摘要只露出前 60 字左右、没有展开入口，运营只能靠「查看全文」翻原文件。
+   资料区本身就是折叠项（默认收起），展开就是来读摘要的——这里改为完整展示。
+   面板 max-height 为 none、overflow-y 为 auto，多份资料时随页面滚动，不再截断。 */
 .cp-mat__overview {
   margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.7; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cp-mat__none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-mat__chips { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
@@ -5042,11 +5137,16 @@ async function copyRawJson() {
    避免一行拉到 1400+（超长行同样读不下去），其余档位一律 w-full。 */
 .cp-goal-convo .cp-transcripts--free { padding: 0; max-width: none; }
 @media (min-width: 2560px) {
-  .cp-goal-convo .cp-transcripts--free { max-width: 1200px; }
+  /* 2026-12-12 高分辨率走查：2560 下左栏 2035px、正文封顶 1200px 后整块贴左，
+     右侧留下 800px 死白（截图里像少画了一栏）。封顶保留（超长行读不下去），
+     但让正文在左栏内居中，两侧留白对称。 */
+  .cp-goal-convo .cp-transcripts--free { max-width: 1200px; margin-inline: auto; }
 }
 /* 右栏（2026-12-09 框套框审计）：原先整栏铺 --mk-surface-2 灰底 + 左侧 1px 线，
    是「白卡内大面积灰底铺块」（材质铁律第 2 条）。改为白底 + 左线分区——
-   与「路径」页右栏同一处理，两栏的边界靠线而不是靠色块。 */
+   与「路径」页右栏同一处理，两栏的边界靠线而不是靠色块。
+   2026-12-12 走查：分隔线从方案栏挪到整个右栏（.cp-goal-side），此前线只画到方案栏底部，
+   下面的「学习者资料」露在线外、文字也没跟方案栏对齐（内容左缘贴住分栏线）。 */
 .cp-goal-panel {
   display: grid;
   align-content: start;
@@ -5054,7 +5154,6 @@ async function copyRawJson() {
   min-width: 0;
   padding: 14px 16px 16px;
   border: 0;
-  border-left: 1px solid var(--mk-line);
   border-radius: 0;
   position: static;
   max-height: none;
@@ -5157,9 +5256,11 @@ async function copyRawJson() {
 @media (max-width: 1023px) {
   .cp-goal-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .cp-goal-convo { padding: 14px; }
+  /* 单栏堆叠：右栏不再是「侧栏」，分隔竖线（现挂在 .cp-goal-side 上）要收掉 */
+  .cp-goal-side { border-left: 0; }
   .cp-goal-panel {
     position: static; max-height: none; overflow: visible; order: 2;
-    border-left: 0; border-top: 1px solid var(--mk-line);
+    border-top: 1px solid var(--mk-line);
   }
 }
 
@@ -5320,7 +5421,7 @@ async function copyRawJson() {
 .cp-checkpoint__opt-text { min-width: 0; word-break: break-word; }
 /* 「学习者选择」标记（2026-12-05 Quiet UI）：原是紫色粗体，在选项行尾当小旗子抢视线。
    它是「这一项被选了」的事实标注，不是要点——改中性字 + 常规字重。 */
-.cp-checkpoint__opt-mark { flex: none; margin-left: auto; font-weight: 500; color: var(--mk-muted); }
+.cp-checkpoint__opt-mark { flex: none; margin-left: auto; font-weight: 400; color: var(--mk-muted); }
 /* 合并卡片里的作答（2026-11-30）：与题干同卡展示，不再单独占一条学习者气泡 */
 .cp-checkpoint__answer {
   margin: 0; padding: 5px 8px; border-radius: var(--mk-radius-xs);
@@ -5484,7 +5585,7 @@ async function copyRawJson() {
   color: var(--mk-ink);
 }
 .cp-know-pill__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-know-pill__val { flex: none; color: var(--mk-faint); font-weight: 500; }
+.cp-know-pill__val { flex: none; color: var(--mk-faint); font-weight: 400; }
 /* 与 .cp-lesson-wrapup__kp-status 同一套软胶囊（绿/蓝/琥珀浅底 + 同色字） */
 /* 知识点状态标（2026-12-05 Quiet UI）：原样是绿/蓝/橙三色实心胶囊，
    一行 6 个知识点就刷出 6 块彩标。这几档是**常态分类**（已掌握 / 学习中 / 待复习），
@@ -5495,7 +5596,7 @@ async function copyRawJson() {
   padding: 0 7px;
   border-radius: var(--mk-radius-xs);
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 400;
   line-height: 18px;
   white-space: nowrap;
   background: var(--mk-surface-2);
@@ -5780,6 +5881,14 @@ async function copyRawJson() {
   font-weight: 700;
   color: var(--mk-muted);
 }
+/* 总结出处（2026-12-12）：总结未必由当前查看的课堂产出——同一节课常有重开后的空会话。
+   来源课堂时间单独一行弱化显示；课名本身可能很长，挤在同一行会在窄屏折成孤字。 */
+.cp-wrapup-lesson__src {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  color: var(--mk-faint);
+}
 .cp-wrapup-detail .cp-lesson-wrapup { margin-bottom: 0; }
 
 /* 路径调整建议卡（2026-12-05 归位）：1px 中性细框，只有状态词带色。
@@ -5807,7 +5916,7 @@ async function copyRawJson() {
    已确认待重排保留琥珀（还差一步），保持原计划用灰（是结论不是待办）。 */
 .cp-advcard__status {
   font-size: var(--mk-fs-micro);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--mk-faint);
   padding: 0 6px;
   border-radius: var(--mk-radius-xs);
@@ -6031,7 +6140,9 @@ async function copyRawJson() {
 .cp-trace-list__emotion, .cp-trace-list__transition { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
 .cp-trace-list__focus, .cp-trace-list__reason { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cp-trace-list__signal { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-style: italic; }
+/* 2026-12-13 字体复核：信号原文是中文短句，italic 在中文里只能靠合成倾斜，
+   笔画会发虚；弱化交给 faint 颜色，不再用假斜体。 */
+.cp-trace-list__signal { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
 .cp-trace-list__metrics > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; background: var(--mk-surface-2); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
 .cp-trace-list__metrics code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
@@ -6261,6 +6372,10 @@ html[data-theme='dark'] {
   flex-direction: column;
   gap: var(--wf-space-4);
   min-height: 0;
+  /* 2026-12-12 走查：主区沿用基线的 align-self:start，在「全链路复盘」壳里不参与栅格拉伸——
+     右栏方案把卡片撑到 621 后就不再长，视口 990 时卡片下方留 127px 页面灰底，
+     看起来像页面没加载完。fill 模式主区跟随 .cp-body 高，卡片一直到视口底边。 */
+  align-self: stretch;
 }
 .cp.mk-page--fill .cp-main > .mk-card {
   flex: 1 1 auto;
@@ -6274,10 +6389,14 @@ html[data-theme='dark'] {
 /* 路径页滚动发生在 PathJourneyPanel 的左/右两栏内部；卡片与 .pjp 本身不再滚动 */
 .cp.mk-page--fill .cp-main > .mk-card > .pjp { overflow: hidden; }
 
-/* 目标：左对话独立滚动，右方案栏随视口停住 */
+/* 目标：左对话与右栏各自内滚，卡片本身不滚。
+   2026-12-12 走查：右栏此前只有方案栏自己 overflow-y:auto，资料折叠项在方案栏外，
+   一展开就把整张卡片撑高、把页面拉长；改为整个右栏是唯一滚动容器（方案 + 资料一起滚），
+   资料再长也停在卡片框内，不会掉到视口外。 */
 .cp.mk-page--fill .cp-goal-grid { overflow: hidden; }
 .cp.mk-page--fill .cp-goal-convo { min-height: 0; overflow-y: auto; }
-.cp.mk-page--fill .cp-goal-panel { position: static; max-height: none; overflow-y: auto; }
+.cp.mk-page--fill .cp-goal-side { min-height: 0; overflow-y: auto; }
+.cp.mk-page--fill .cp-goal-panel { position: static; max-height: none; overflow: visible; }
 
 /* 右栏控制台：2026-12-05 起页面按内容增高（不再锁视口），侧栏回到自己的 sticky 口径——
    此前为「页内固定壳」写的 static + height:100% + 内滚会让它在长页面上被拉满整屏。 */

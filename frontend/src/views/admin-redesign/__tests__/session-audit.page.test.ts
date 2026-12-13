@@ -10,17 +10,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
-const { generateEvaluationsMock, listAuditableSessionsMock, getStoredReportsMock } = vi.hoisted(() => ({
+const { generateEvaluationsMock, listAuditableSessionsMock, getStoredReportsMock, getEvaluationStatusMock } = vi.hoisted(() => ({
   generateEvaluationsMock: vi.fn(),
   listAuditableSessionsMock: vi.fn(),
-  getStoredReportsMock: vi.fn()
+  getStoredReportsMock: vi.fn(),
+  getEvaluationStatusMock: vi.fn()
 }));
 
 vi.mock('@/api/adminApi', () => ({
   adminSessionAuditsApi: {
     generateEvaluations: generateEvaluationsMock,
     listAuditableSessions: listAuditableSessionsMock,
-    getStoredReports: getStoredReportsMock
+    getStoredReports: getStoredReportsMock,
+    getEvaluationStatus: getEvaluationStatusMock
   }
 }));
 vi.mock('../live', () => ({
@@ -110,6 +112,7 @@ beforeEach(() => {
   generateEvaluationsMock.mockResolvedValue({
     data: { success: true, data: { platform: refereeRecord, actor: actorRecord } }
   });
+  getEvaluationStatusMock.mockResolvedValue({ data: { success: true, data: { status: 'done' } } });
 });
 
 describe('会话评审报告页', () => {
@@ -151,6 +154,28 @@ describe('会话评审报告页', () => {
     expect(generateEvaluationsMock).toHaveBeenCalledWith('recent-sess-1');
     w.unmount();
   });
+
+  it('后台生成：202 后轮询状态，完成再读已落库报告', async () => {
+    generateEvaluationsMock.mockResolvedValueOnce({
+      data: { success: true, data: { status: 'running' } }
+    })
+    getStoredReportsMock
+      .mockResolvedValueOnce({ data: { success: true, data: { platform: null, actor: null } } })
+      .mockResolvedValue({ data: { success: true, data: { platform: refereeRecord, actor: actorRecord } } })
+
+    const w = await mountPage({ session: 'sess-bg-1' })
+    await flushPromises()
+    const start = w.findAll('button').find((b) => b.text() === '开始生成')!
+    expect(start.exists()).toBe(true)
+    await start.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(getEvaluationStatusMock).toHaveBeenCalledWith('sess-bg-1')
+    expect(w.text()).toContain('总分')
+    expect(w.text()).toContain('71')
+    w.unmount()
+  })
 
   it('最近可评审会话：已有报告直接打开，不再让用户确认「打开报告」', async () => {
     listAuditableSessionsMock.mockResolvedValueOnce({
@@ -311,7 +336,7 @@ describe('会话评审报告页', () => {
     listAuditableSessionsMock.mockResolvedValueOnce({
       data: { sessions: [row('s1', false), row('s2', false), row('s3', true)] }
     })
-    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: {} } })
+    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: { status: 'running' } } })
 
     const w = await mountPage()
     await flushPromises()
@@ -347,7 +372,7 @@ describe('会话评审报告页', () => {
     listAuditableSessionsMock.mockResolvedValueOnce({
       data: { sessions: [row('a', true), row('b', false), row('c', false)] }
     })
-    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: {} } })
+    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: { status: 'running' } } })
     localStorage.setItem('wf.audit.batch.v1', JSON.stringify({
       ids: ['a', 'b', 'c'], done: ['a'], failed: [], startedAt: Date.now()
     }))
@@ -414,6 +439,26 @@ describe('会话评审报告页', () => {
     w.unmount();
   });
 
+  it('裁决「证据不足，无法判定」时总分标为参考分，不再让 89 分盖过结论', async () => {
+    const inconclusive = JSON.parse(JSON.stringify(refereeRecord));
+    inconclusive.report.verdict = 'inconclusive';
+    inconclusive.report.scores.overall = 89;
+    generateEvaluationsMock.mockResolvedValue({ data: { success: true, data: { platform: inconclusive, actor: actorRecord } } });
+
+    const w = await mountPage({ session: 'sess-inconclusive' });
+    const start = w.findAll('button').find((b) => b.text() === '开始生成')!;
+    await start.trigger('click');
+    await flushPromises();
+
+    expect(w.text()).toContain('证据不足，无法判定');
+    const labels = w.findAll('.sa-total__label').map((n) => n.text());
+    const values = w.findAll('.sa-total__value').map((n) => n.text());
+    expect(labels[0], '无法判定仍把裸分写成「总分」，读者只会记住 89').toBe('参考总分');
+    expect(values[0]).toBe('89');
+    expect(w.findAll('.sa-total__note').map((n) => n.text())).toContain('仅供参考');
+    w.unmount();
+  });
+
   it('输入会话 ID 回车生成；失败保留已有报告并给就地重试', async () => {
     const w = await mountPage();
     const input = w.find('input[aria-label="会话 ID"]');
@@ -450,5 +495,15 @@ describe('会话评审报告页', () => {
     const w = await mountPage({ session: 'sess-abc-123' });
     expect(w.findAll('button').some((b) => b.text() === '返回画像')).toBe(false);
     w.unmount();
+  });
+
+  /* 2026-12-11 二轮走查：1120px 居中限宽在 1920/4K 下让整页缩成一张窄卡，
+     与运营中心 / 教学会话等吃满内容区的一级场景不一致。锁住「不再出现外层限宽」。 */
+  it('页面内容随内容区铺满，不再套 1120px 居中限宽', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const src = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/SessionAudit.vue'), 'utf8');
+    expect(src).not.toContain('max-width: 1120px');
+    expect(src).not.toMatch(/margin-left:\s*auto;\s*\n\s*margin-right:\s*auto;/);
   });
 });

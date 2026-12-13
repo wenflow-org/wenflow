@@ -200,6 +200,19 @@ describe('V2LearningHistory', () => {
     expect(w.findAll('.history__restart').length).toBe(0);
   });
 
+  it('任务行已删除（路径下线）时用会话主题兜底标题，仍不给继续入口', async () => {
+    const w = await mountHistory([
+      {
+        id: 'orphan', taskId: 'gone', taskTitle: null, topic: '供应商两年的利润表与现金流量表',
+        status: 'completed', startTime: new Date().toISOString(), durationMinutes: 4,
+      },
+    ]);
+    expect(w.text()).toContain('供应商两年的利润表与现金流量表');
+    expect(w.text()).not.toContain('未命名任务');
+    expect(w.findAll('.history__resume').length).toBe(0);
+    expect(w.findAll('.history__restart').length).toBe(0);
+  });
+
   it('同日同任务的多条会话聚合成一行（带 N 次会话与明细）', async () => {
     const sameTask = [
       { id: 'a1', taskId: 't9', taskTitle: '同一个任务', status: 'paused', startTime: '2026-09-14T09:00:00Z', durationMinutes: 0 },

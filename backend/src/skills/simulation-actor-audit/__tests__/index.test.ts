@@ -62,6 +62,30 @@ describe('simulation-actor-audit normalization', () => {
     expect(output.recommendations[0].findingCodes).toEqual(['VALID'])
   })
 
+  it('publicTrace 引用带数组前缀时仍按该行解析', () => {
+    const output = normalizeActorAuditOutput({
+      scores: {
+        personaConsistency: 90, storyConsistency: 90, disclosureDiscipline: 90,
+        frictionCalibration: 90, stateContinuity: 90, behaviorPlausibility: 90,
+        evidenceSufficiency: 90
+      },
+      evidence: [{
+        id: 'AE1', source: 'publicTrace', index: 0,
+        path: 'publicTrace[0].observation.visibleMessages[0].content',
+        excerpt: '公开行为', interpretation: '行为证据'
+      }],
+      findings: [{
+        code: 'OK', severity: 'minor', category: 'behavior',
+        title: '有据可依', detail: '引用正确', evidenceIds: ['AE1']
+      }],
+      recommendations: []
+    }, input)
+
+    expect(output.evidence.map((item) => item.id)).toEqual(['AE1'])
+    expect(output.findings.map((item) => item.code)).toEqual(['OK'])
+    expect(output.integrity?.valid).toBe(true)
+  })
+
   it('无 Story 时将故事维度置为 null，证据不足输出 inconclusive', () => {
     const output = normalizeActorAuditOutput({
       scores: {

@@ -3,7 +3,7 @@ import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapt
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
 import type { VirtualLearnerRefereeInput, VirtualLearnerRefereeOutput } from '../../virtual-lab/contracts'
-import { hasAuditEvidenceValue } from '../virtual-learner-shared/audit-evidence'
+import { hasAuditEvidenceValue, normalizeAuditEvidencePath } from '../virtual-learner-shared/audit-evidence'
 
 export const VIRTUAL_LEARNER_REFEREE_MAX_TOKENS = 2400
 export const VIRTUAL_LEARNER_REFEREE_TEMPERATURE = 0.2
@@ -51,7 +51,7 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): V
     if (source === 'refereeTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.refereeTrace.length)) return []
     const indexed = source === 'publicTrace' || source === 'refereeTrace'
     if (!indexed && index !== null) return []
-    const path = text(item?.path, 180)
+    const path = normalizeAuditEvidencePath(source, text(item?.path, 180))
     const root = source === 'publicTrace' ? input.publicTrace[index!]
       : source === 'refereeTrace' ? input.refereeTrace[index!] : input[source]
     if (!path || !hasAuditEvidenceValue(source, root, path)) return []

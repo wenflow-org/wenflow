@@ -24,4 +24,16 @@ describe('MkSwitch 未就绪态', () => {
     expect(w.find('.mk-switch__state').text()).toBe('启用 · 待配置')
     expect(w.attributes('aria-checked')).toBe('true')
   })
+
+  /* 2026-12-11 用户走查「启用颜色不对」：开态状态词必须和轨道同源给绿，
+     不能继续用 muted 灰（读成「未知/停用」）；warn 规则的顺序必须仍在它之后。 */
+  it('开启态状态词走 success 绿，warn 琥珀覆盖其后', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const css = readFileSync(resolve(process.cwd(), 'src/components/mk/MkSwitch.vue'), 'utf8')
+    const onIdx = css.indexOf('.mk-switch--on .mk-switch__state { color: var(--mk-green)')
+    const warnIdx = css.indexOf('.mk-switch--warn .mk-switch__state { color: var(--mk-amber)')
+    expect(onIdx).toBeGreaterThan(-1)
+    expect(warnIdx).toBeGreaterThan(onIdx)
+  })
 })

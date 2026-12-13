@@ -19,6 +19,28 @@
         <span v-if="visibleTags.length > 4" class="mk-badge mk-badge--muted" :title="visibleTags.join(' · ')">+{{ visibleTags.length - 4 }}</span>
       </template>
       <template #actions>
+        <!-- 低频管理动作收进 ⋯（2026-12-12）：卡库此前没有删除入口，导入错卡只能走接口。
+             只对自建/导入卡显示；预置卡不出现入口，已派生的卡置灰说明下一步。 -->
+        <div v-if="d && !d.preset" class="mk-menu cd-more">
+          <button
+            type="button"
+            class="mk-menu__btn"
+            aria-label="更多操作"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            @click.stop="toggleMenu('card')"
+          >⋯</button>
+          <div v-if="menuOpen" class="mk-menu__pop" role="menu" aria-label="更多操作" :style="popStyle" @click.stop>
+            <button
+              type="button"
+              class="mk-menu__item mk-menu__item--danger"
+              role="menuitem"
+              :disabled="!canDelete || deleting"
+              :title="deleteBlockedReason || '删除这张自建/导入卡'"
+              @click="removeCard"
+            >{{ deleting ? '删除中…' : '删除卡' }}</button>
+          </div>
+        </div>
         <button
           type="button"
           class="mk-btn mk-btn--primary"
@@ -323,6 +345,8 @@ import { toast } from '@/utils/toast'
 import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
 import { personaDisplayName, cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText, stripTemplateBackground } from './cardDisplay'
 import { plainMathText } from './plainText'
+import { askConfirm } from './useConfirm'
+import { useRowMenu } from './useRowMenu'
 
 /* 文案单源（R6 复读单源化）：hero 副文与来源徽章悬停释共用一份 */
 const PRESET_SYNC_NOTE = '平台预置角色（卡库内「一键加载」同步）'
@@ -380,6 +404,40 @@ const derivedCount = ref(0)
 /** 右栏「已派生实例」清单（最多展示 6 个，其余只报数） */
 const derivedInstances = ref<DerivedInstance[]>([])
 const profileId = computed(() => (subPage.value?.view === 'card' ? subPage.value.id || '' : ''))
+
+/* 删卡（2026-12-12）：仅自建/导入、且没有派生实例的模板卡可删。 */
+const { menuOpen, toggleMenu, closeMenu, popStyle } = useRowMenu()
+const deleting = ref(false)
+const deleteBlockedReason = computed(() =>
+  derivedCount.value > 0
+    ? `已有 ${derivedCount.value} 个派生实例，请先到虚拟学习者列表删除实例`
+    : ''
+)
+const canDelete = computed(() => !!d.value && !d.value.preset && !deleteBlockedReason.value)
+
+async function removeCard() {
+  closeMenu()
+  const card = d.value
+  if (!card || card.preset || derivedCount.value > 0) return
+  const ok = await askConfirm({
+    title: '删除卡',
+    message: `确认删除卡「${card.name}」？\n卡库记录与随卡资料会一并删除，不可撤销。`,
+    confirmText: '删除',
+    danger: true
+  })
+  if (!ok) return
+  deleting.value = true
+  try {
+    await adminVirtualLearnersApi.cardsDelete(card.profileId)
+    toast.success('卡已删除')
+    /* 列表组件在二级页打开时已卸载，关闭后会重新挂载并拉最新索引，无需额外广播。 */
+    closeSubPage()
+  } catch (e) {
+    toast.error(`删除失败：${errMsg(e)}`)
+  } finally {
+    deleting.value = false
+  }
+}
 
 async function loadDerivedInstances(pid: string) {
   try {

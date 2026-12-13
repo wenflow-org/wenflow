@@ -521,6 +521,26 @@ describe('path.coordinator 显式挂载分支（资料跟路径生成走，2026-
     expect(collectMock).not.toHaveBeenCalled()
   })
 
+  it('显式空数组 + goal 声明 needsMaterial → 仍联网补公开资料（本地资料仍为零注入）', async () => {
+    seedMaterial('u-explicit', '11111111-2222-3333-4444-555555555001', '第一份资料.md')
+    collectMock.mockClear()
+    collectMock.mockResolvedValue([FAKE_PACK_RESULT])
+
+    const result = await pathOrchestrator.previewNormalizedGoalInput({
+      userId: 'u-explicit',
+      rawGoal: '按指南设计幼儿活动',
+      visibleSummary: VISIBLE_WITH_NEED,
+      materialIds: [],
+    } as any)
+
+    // C 端新对话默认 materialIds=[]：不注入库里的本地附件，但 goal 明确要公开资料时仍应联网采集。
+    // 若这里为 0，说明显式空数组把联网采料也锁死了（C 端新目标永远无联网资料）。
+    expect(collectMock).toHaveBeenCalledTimes(1)
+    const materials = result.userProfile.normalizedInput.resources.materials
+    expect(materials).toHaveLength(1)
+    expect(materials[0].pack.title).toContain('指南')
+  })
+
   it('materialIds undefined（存量/VL/直连）→ 沿用资料库自动扫库，行为不变', async () => {
     seedMaterial('u-explicit', '11111111-2222-3333-4444-555555555001', '第一份资料.md')
     seedMaterial('u-explicit', '11111111-2222-3333-4444-555555555002', '第二份资料.md')

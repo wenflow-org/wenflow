@@ -641,12 +641,14 @@ export function evaluateLessonContract(input: {
   }
   const independentCount = independentKcs.length;
   const reasons: string[] = [];
-  if (missingKcs.length > 0) reasons.push(`缺少证据的 KC：${missingKcs.join('、')}`);
+  if (missingKcs.length > 0) reasons.push(`还没掌握：${missingKcs.join('、')}`);
   if (independentCount < contract.minIndependentEvidence) {
-    reasons.push(`独立证据不足：${independentCount}/${contract.minIndependentEvidence}（支线/提示证据不计入）`);
+    const need = contract.minIndependentEvidence - independentCount;
+    reasons.push(`还要 ${need} 次独立作答（提示和支线不算，当前 ${independentCount}/${contract.minIndependentEvidence}）`);
   }
   if (input.teachingTurns < contract.minTurns) {
-    reasons.push(`教学回合不足：${input.teachingTurns}/${contract.minTurns}`);
+    const need = contract.minTurns - input.teachingTurns;
+    reasons.push(`还要完成 ${need} 轮对话（当前 ${input.teachingTurns}/${contract.minTurns}）`);
   }
   return {
     met: missingKcs.length === 0

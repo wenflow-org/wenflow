@@ -59,9 +59,15 @@ export function findTeachingSessionsByPathId(learningPathId: string) {
   });
 }
 
+/** 路径维度的学习证据（pathId 命中）。
+ *  2026-12-12 走查：此前写成 `where: { pathId: pathId || undefined }`——目标对话还没有
+ *  学习路径（learningPathId = null）时，`undefined` 在 Prisma 里等于「不过滤」，于是
+ *  全库证据被当成这条会话的课堂记录，排障抽屉里出现心理学 / 线性代数等其他会话的事件。
+ *  没有路径 = 没有可归属的证据，直接空数组，也不要为一次空查询扫全表。 */
 export function findPathEvidence(pathId: string | null | undefined) {
+  if (!pathId) return Promise.resolve([]);
   return prisma.learner_evidence.findMany({
-    where: { pathId: pathId || undefined },
+    where: { pathId },
     orderBy: { occurredAt: 'asc' },
   });
 }

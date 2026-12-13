@@ -4,6 +4,8 @@
  * 2. 空态（无数据）不渲染 an-list，走 mk-empty 空态
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import Announcements from '../Announcements.vue';
@@ -118,6 +120,68 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
     await actions.find('.mk-menu__btn').trigger('click');
     await nextTick();
     expect(actions.findAll('.mk-menu__item').map((b) => b.text())).toEqual(['下线', '删除']);
+    w.unmount();
+  });
+
+  /**
+   * 2026-12-12 4K 走查：自动布局把 发布/过期 两列各撑到 ~600px、标题只有 762px。
+   * 大屏按比例定宽，标题拿剩余空间，日期列收到内容宽。
+   */
+  it('大屏（≥2000px）公告表按比例定宽，标题列为主列', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/views/admin-redesign/Announcements.vue'), 'utf8');
+    const block = src.match(/@media \(min-width: 2000px\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(block).toMatch(/\.ann-table \.ann-c-title \{ width: 36%; \}/);
+    expect(block).toMatch(/\.ann-table \.ann-c-published \{ width: 11%; \}/);
+    expect(block).toMatch(/\.ann-table \.ann-c-expires \{ width: 11%; \}/);
+    expect(block).toMatch(/\.ann-table \.mk-c-act \{ width: 7%; \}/);
+  });
+
+  it('表头各列挂上定宽钩子类', async () => {
+    liveAnnouncements.value = [makeAnnouncement('a1')];
+    const w = await mountAnnouncements();
+    const heads = w.findAll('thead th').map((th) => th.classes());
+    for (const cls of ['ann-c-title', 'ann-c-audience', 'ann-c-severity', 'ann-c-status', 'ann-c-published', 'ann-c-expires', 'ann-c-author']) {
+      expect(heads.some((c) => c.includes(cls))).toBe(true);
+    }
+    w.unmount();
+  });
+});
+
+/* 2026-12-12 走查：只填标题时「存为草稿 / 创建并发布」整组置灰，页面上没有任何说明。
+   现在页脚左贴一句「还缺：…」，补齐即消失——灰按钮不再是无解释的死路。 */
+describe('新建公告 · 置灰主按钮的缺项提示', () => {
+  beforeEach(() => {
+    liveAnnouncements.value = [];
+  });
+
+  it('未填必填时写明缺项，补齐后提示消失且主按钮可点', async () => {
+    const w = await mountAnnouncements();
+    const openBtn = w.findAll('button').find((b) => b.text().includes('新建公告'));
+    expect(openBtn).toBeTruthy();
+    await openBtn!.trigger('click');
+    await nextTick();
+
+    const need = () => document.body.querySelector('.mk-modal__need')?.textContent?.trim();
+    expect(need()).toBe('还缺：标题、正文');
+
+    const input = document.body.querySelector<HTMLInputElement>('.mk-modal input');
+    expect(input).toBeTruthy();
+    input!.value = '走查标题';
+    input!.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect(need()).toBe('还缺：正文');
+
+    const textarea = document.body.querySelector<HTMLTextAreaElement>('.mk-modal textarea');
+    expect(textarea).toBeTruthy();
+    textarea!.value = '走查正文';
+    textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect(document.body.querySelector('.mk-modal__need')).toBeNull();
+
+    const publish = [...document.body.querySelectorAll<HTMLButtonElement>('.mk-modal__foot button')]
+      .find((b) => b.textContent?.includes('创建并发布'));
+    expect(publish).toBeTruthy();
+    expect(publish!.disabled).toBe(false);
     w.unmount();
   });
 });

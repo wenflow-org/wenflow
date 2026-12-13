@@ -4,7 +4,7 @@
        页面——报告落在 virtual_sessions 的 blackbox JSON 里，管理台没有任何一处能看。本页
        补上消费端：粘贴/深链一个已结束的黑盒运行会话，生成并阅读双评估报告。只读页面，
        不提供删除/重跑实验等危险动作。 -->
-  <div class="sa mk-page mk-page--fill">
+  <div class="sa mk-page mk-page--fill" :class="{ 'sa--batch-open': selected.size || batchRunning }">
     <MkPageHead title="会话评审报告">
       <!-- 画像运行行带来的深链（?fromProfile=<id>）补返回入口：本页是一级场景，
            画像页跳来后 subPage 已被场景切换清掉，壳层面包屑回不去——没有这个按钮
@@ -50,6 +50,7 @@
         <p>
           会话 {{ shortId(pendingAudit.id) }}<template v-if="pendingAudit.profileName"> · {{ pendingAudit.profileName }}</template>。裁判终局评审与角色保真审计通常需要 1–4 分钟；同一会话已有报告时会直接复用，不重复调用模型。
         </p>
+        <p class="sa-confirm__note">生成期间可以离开页面，任务会在后台继续；完成后回「最近可评审的会话」即可打开。</p>
       </div>
       <div class="sa-confirm__actions">
         <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="confirmPendingAudit">开始生成</button>
@@ -74,12 +75,25 @@
     <!-- 空态改成「最近可评审的会话」入口（2026-12-10）：此前只有粘贴框，没有会话 ID 的人
          打开这页无从下手。列表 = 已终止的黑盒运行（裁判硬性要求），带报告去重标记。 -->
     <div v-else-if="!hasReport && !generating && !pendingAudit" class="mk-card sa-recent">
-      <div class="mk-card__head">
+      <div class="mk-card__head sa-recent__head">
         <h3 class="mk-card__title">最近可评审的会话</h3>
         <span class="mk-card__meta">已结束的虚拟学习者黑盒运行 · 点一条确认后生成/打开报告</span>
-        <button type="button" class="mk-link sa-recent__refresh" :disabled="recentLoading" @click="loadRecent">
-          {{ recentLoading ? '加载中…' : '刷新' }}
-        </button>
+        <div class="sa-recent__head-actions">
+          <!-- 2026-12-12 用户「全选、筛选，设计的太独特了」：原先卡头只有「刷新」，
+               批量入口是一条悬浮的 checkbox + 按钮，列表里「已有报告 / 未生成」混排却没法筛。
+               现在筛选回到卡头（按报告状态，带计数），批量动作收进全站统一的底部批量条。 -->
+          <MkPillSelect
+            :model-value="recentFilter"
+            label="状态"
+            :options="recentFilterOptions"
+            aria-label="按报告状态筛选"
+            :active="recentFilter !== 'all'"
+            @update:model-value="onRecentFilter"
+          />
+          <button type="button" class="mk-link" :disabled="recentLoading" @click="loadRecent">
+            {{ recentLoading ? '加载中…' : '刷新' }}
+          </button>
+        </div>
       </div>
       <!-- 中断续跑（2026-12-10）：批量进行中切走/刷新页面，前端进度会丢；队列落在
            localStorage，回来给一条「已跑 x/N、还剩 y」的续跑入口。 -->
@@ -90,34 +104,13 @@
         <button type="button" class="mk-btn mk-btn--sm" @click="resumeBatch">继续未完成</button>
         <button type="button" class="mk-btn mk-btn--sm" @click="dismissResume">忽略</button>
       </div>
-      <!-- 批量入口（2026-12-10 用户批准）：只批量「未生成」的条目，且先确认再跑——
-           单条是 1–4 分钟的模型调用，不能点一下就全跑。串行执行，可停止后续。 -->
-      <div v-if="selectableRows.length || batchRunning" class="sa-recent__tools">
-        <label class="sa-recent__all">
-          <input type="checkbox" :checked="allSelected" :disabled="batchRunning" @change="toggleAll" />
-          全选未生成（{{ selectableRows.length }}）
-        </label>
-        <button
-          type="button"
-          class="mk-btn mk-btn--sm"
-          :disabled="!selected.size || batchRunning"
-          @click="confirmBatch = true"
-        >生成选中 ({{ selected.size }})</button>
-        <span v-if="batchRunning" class="sa-recent__progress">
-          已完成 {{ batchDone }}/{{ batchIds.length }}<template v-if="batchFailed"> · 失败 {{ batchFailed }}</template>
-        </span>
-        <button v-if="batchRunning" type="button" class="mk-btn mk-btn--sm" :disabled="stopRequested" @click="stopRequested = true">
-          {{ stopRequested ? '将在当前条后停止…' : '停止后续' }}
-        </button>
-      </div>
-      <div v-if="confirmBatch && !batchRunning" class="sa-recent__confirm" role="alertdialog" aria-label="确认批量生成">
-        <span>将依次生成 {{ selected.size }} 条报告：单条约 1–4 分钟，期间请保持页面打开；已有报告的会话不会被重跑。</span>
-        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="runBatch">开始生成</button>
-        <button type="button" class="mk-btn mk-btn--sm" @click="confirmBatch = false">取消</button>
-      </div>
       <MkLoading v-if="recentLoading && !recent.length" text="加载最近会话…" />
-      <ul v-else-if="recent.length" class="sa-recent__list">
-        <li v-for="s in recent" :key="s.id" class="sa-recent__item">
+      <p v-else-if="!filteredRecent.length && recent.length" class="mk-empty mk-empty--line">
+        当前筛选没有可评审的会话。
+        <button type="button" class="mk-link" @click="recentFilter = 'all'">看全部</button>
+      </p>
+      <ul v-else-if="filteredRecent.length" class="sa-recent__list">
+        <li v-for="s in filteredRecent" :key="s.id" class="sa-recent__item">
           <input
             v-if="canPick(s)"
             type="checkbox"
@@ -149,9 +142,50 @@
       </div>
     </div>
 
+    <!-- 批量条（2026-12-12）：改用全站统一的 .mk-batchbar（底部浮起命令栏），
+         只在「已选 ≥1」时出现；全选/取消选择都是文字链，主操作一颗蓝按钮。
+         此前是一条常驻的 checkbox + 灰按钮，勾选前就占着一行，和站内任何批量入口都不同款。 -->
+    <div
+      v-if="!hasReport && !generating && !pendingAudit && (selected.size || batchRunning)"
+      class="mk-batchbar"
+      role="region"
+      aria-label="批量生成评审报告"
+    >
+      <!-- 确认也在条内完成（2026-12-12）：批量动作在视口底部，内联确认若留在卡顶，
+           点了「生成选中」会像没反应。确认态把整条换成「说明 + 开始生成 + 取消」。 -->
+      <template v-if="confirmBatch && !batchRunning">
+        <span class="sa-batchbar__confirm">
+          将依次生成 {{ selected.size }} 条报告：单条约 1–4 分钟，期间请保持页面打开；已有报告的会话不会被重跑。
+        </span>
+        <span class="mk-batchbar__sep" aria-hidden="true"></span>
+        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="runBatch">开始生成</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="confirmBatch = false">取消</button>
+      </template>
+      <template v-else-if="!batchRunning">
+        <span class="mk-batchbar__count">已选 {{ selected.size }} 条</span>
+        <button type="button" class="mk-link" @click="toggleAll">
+          {{ allSelected ? '取消全选' : `全选未生成（${selectableRows.length}）` }}
+        </button>
+        <button type="button" class="mk-link mk-batchbar__cancel" @click="clearSelection">取消选择</button>
+        <span class="mk-batchbar__sep" aria-hidden="true"></span>
+        <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="confirmBatch = true">
+          生成选中 ({{ selected.size }})
+        </button>
+      </template>
+      <template v-else>
+        <span class="sa-recent__progress">
+          已完成 {{ batchDone }}/{{ batchIds.length }}<template v-if="batchFailed"> · 失败 {{ batchFailed }}</template>
+        </span>
+        <span class="mk-batchbar__sep" aria-hidden="true"></span>
+        <button type="button" class="mk-btn mk-btn--sm" :disabled="stopRequested" @click="stopRequested = true">
+          {{ stopRequested ? '将在当前条后停止…' : '停止后续' }}
+        </button>
+      </template>
+    </div>
+
     <!-- 双报告：platform=裁判终局评审，actor=角色保真审计。两份报告同一渲染模型，逐卡输出。
-         2026-12-11 重设计：报告列限宽 1120px，宽屏不再把 8 个维度拉成一整行；
-         维度读数改成 4 列，发现/建议/证据改成互相留白的卡片。 -->
+         2026-12-11 重设计：维度读数改成 4 列，发现/建议/证据改成互相留白的卡片。
+         同日二轮走查：外层不再限宽 1120，随控制台内容区铺满（与运营中心等一级场景同版式）。 -->
     <template v-else-if="hasReport">
       <div class="sa-report-stack">
       <section v-for="view in reportViews" :key="view.key" class="mk-card sa-report">
@@ -167,8 +201,15 @@
           <div class="sa-summary__lead">
             <span class="mk-badge mk-badge--sm" :class="view.verdictTone">{{ view.verdictLabel }}</span>
             <div class="sa-total">
-              <span class="sa-total__label">总分</span> <span class="sa-total__value" :class="{ 'sa-total__value--none': view.overall == null }">{{ view.overall ?? '—' }}</span>
+              <span class="sa-total__label">{{ view.verdictKey === 'inconclusive' ? '参考总分' : '总分' }}</span> <span class="sa-total__value" :class="{ 'sa-total__value--none': view.overall == null }">{{ view.overall ?? '—' }}</span>
               <span v-if="view.overall != null" class="sa-total__scale">/ 100</span>
+              <!-- 2026-12-12 走查：裁决「证据不足，无法判定」与一个 89 分并排，读者只会记住 89。
+                   分数保留（模型自评仍有排查价值），但标明仅供参考，不用于排序/结案。 -->
+              <span
+                v-if="view.verdictKey === 'inconclusive' && view.overall != null"
+                class="sa-total__note"
+                title="裁决为证据不足，无法判定；该分数是模型自评参考，不建议据此排序或结案"
+              >仅供参考</span>
             </div>
           </div>
           <div v-if="view.scoreRows.length" class="sa-scores">
@@ -269,6 +310,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminSessionAuditsApi } from '@/api/adminApi'
 import MkLoading from '@/components/mk/MkLoading.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
+import MkPillSelect from '@/components/mk/MkPillSelect.vue'
+import type { FilterOption } from '@/components/mk/adminFilterSelect'
 import { errMsg, shortId, timeAgo } from './live'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
@@ -338,6 +381,29 @@ interface AuditSession {
 }
 const recent = ref<AuditSession[]>([])
 const recentLoading = ref(false)
+/** 报告状态筛选（2026-12-12）：列表里「已有报告 / 未生成」混排，此前只能靠肉眼找；
+ *  选项带计数，筛到「已有报告」时不会出现勾选框。 */
+type RecentFilter = 'all' | 'pending' | 'done'
+const recentFilter = ref<RecentFilter>('all')
+const filteredRecent = computed(() => recent.value.filter((s) => {
+  if (recentFilter.value === 'pending') return !s.hasReferee && !s.hasActor
+  if (recentFilter.value === 'done') return !!s.hasReferee || !!s.hasActor
+  return true
+}))
+const recentFilterOptions = computed<FilterOption[]>(() => {
+  const pending = recent.value.filter((s) => !s.hasReferee && !s.hasActor).length
+  return [
+    { value: 'all', label: '全部', count: recent.value.length },
+    { value: 'pending', label: '未生成', count: pending },
+    { value: 'done', label: '已有报告', count: recent.value.length - pending }
+  ]
+})
+function onRecentFilter(v: string) {
+  recentFilter.value = v === 'pending' || v === 'done' ? v : 'all'
+  /* 切筛选后把已选集合收窄到可见范围：避免「筛到已有报告，底部还挂着看不见的选中项」 */
+  const visible = new Set(selectableRows.value.map((s) => s.id))
+  selected.value = new Set([...selected.value].filter((id) => visible.has(id)))
+}
 /** 待确认的评审对象（2026-12-11）：从列表/深链进来只预填，不静默发起分钟级模型调用 */
 interface PendingAudit {
   id: string
@@ -495,7 +561,7 @@ function dismissResume(): void {
 function canPick(s: AuditSession): boolean {
   return !s.hasReferee && !s.hasActor && batchStatus.value[s.id] !== 'done'
 }
-const selectableRows = computed(() => recent.value.filter((s) => canPick(s)))
+const selectableRows = computed(() => filteredRecent.value.filter((s) => canPick(s)))
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((s) => selected.value.has(s.id)))
 function toggleSelect(id: string): void {
   const next = new Set(selected.value)
@@ -509,6 +575,10 @@ function toggleAll(): void {
     return
   }
   selected.value = new Set(selectableRows.value.map((s) => s.id))
+}
+/** 批量条「取消选择」：清空选择即收起整条批量条（勾选前不占位，同全站 .mk-batchbar）。 */
+function clearSelection(): void {
+  selected.value = new Set()
 }
 function badgeText(s: AuditSession): string {
   const st = batchStatus.value[s.id]
@@ -525,6 +595,37 @@ function badgeTone(s: AuditSession): string {
   if (st === 'done' || s.hasReferee || s.hasActor) return 'mk-badge--ok'
   return 'mk-badge--muted'
 }
+/** 后台生成轮询：POST 202 后每 2.5s 问一次，直到 done / failed / 超时。 */
+const AUDIT_POLL_MS = 2500
+const AUDIT_WAIT_MAX_MS = 8 * 60 * 1000
+type AuditStartBody = { status?: string; platform?: ReportRecord; actor?: ReportRecord; error?: string | null }
+
+async function waitForAudit(sessionId: string): Promise<void> {
+  const startedAt = Date.now()
+  for (;;) {
+    const res = await adminSessionAuditsApi.getEvaluationStatus(sessionId)
+    const body = (res.data?.data ?? {}) as AuditStartBody
+    if (body.status === 'done') return
+    if (body.status === 'failed') throw new Error(body.error || '评审报告生成失败')
+    if (body.status === 'idle') throw new Error('生成任务已中断，请重试')
+    if (Date.now() - startedAt > AUDIT_WAIT_MAX_MS) {
+      throw new Error('报告仍在生成，请稍后回到「最近可评审的会话」查看')
+    }
+    await new Promise((resolve) => setTimeout(resolve, AUDIT_POLL_MS))
+  }
+}
+
+/** 启动一次双评估：已有报告直接返回；后台任务则等到完成（批量与单次共用）。 */
+async function ensureAuditReady(sessionId: string): Promise<AuditStartBody> {
+  const res = await adminSessionAuditsApi.generateEvaluations(sessionId)
+  const body = (res.data?.data ?? res.data ?? {}) as AuditStartBody
+  if (body.platform || body.actor) return body
+  if (body.status === 'failed') throw new Error(body.error || '评审报告生成失败')
+  if (body.status !== 'running') throw new Error('生成任务未启动，请重试')
+  await waitForAudit(sessionId)
+  return body
+}
+
 /** 串行跑：共享租约下并行会互相排队，串行还能让「停止后续」有确定边界。 */
 async function runBatch(): Promise<void> {
   const ids = [...selected.value]
@@ -546,7 +647,7 @@ async function runBatch(): Promise<void> {
     status[id] = 'running'
     batchStatus.value = { ...status }
     try {
-      await adminSessionAuditsApi.generateEvaluations(id)
+      await ensureAuditReady(id)
       status[id] = 'done'
       stored.done.push(id)
       const row = recent.value.find((x) => x.id === id)
@@ -717,6 +818,7 @@ interface ReportView {
   key: 'platform' | 'actor'
   title: string
   meta: string
+  verdictKey: string
   verdictLabel: string
   verdictTone: string
   /** 总分单独成块展示（不再在读数条里复读同值） */
@@ -752,6 +854,7 @@ function buildView(
     key,
     title,
     meta: recordMeta(record),
+    verdictKey: payload.verdict || '',
     verdictLabel: verdict.label,
     verdictTone: verdict.tone,
     overall: scores.overall ?? null,
@@ -808,11 +911,19 @@ async function generate(): Promise<void> {
   generating.value = true
   error.value = ''
   try {
-    const res = await adminSessionAuditsApi.generateEvaluations(sid)
-    const body = (res.data?.data ?? res.data ?? {}) as { platform?: ReportRecord; actor?: ReportRecord }
-    platform.value = body.platform || null
-    actor.value = body.actor || null
-    reportedSessionId.value = sid
+    const body = await ensureAuditReady(sid)
+    /* 等待期间用户可能换到另一个会话：旧请求的结果不能覆盖新页面。 */
+    if (sessionIdTrimmed.value !== sid) return
+    if (body.platform || body.actor) {
+      platform.value = body.platform || null
+      actor.value = body.actor || null
+      reportedSessionId.value = sid
+    } else {
+      const loaded = await loadStoredReports(sid)
+      if (!loaded && sessionIdTrimmed.value === sid) {
+        throw new Error('报告已生成，但读取失败，请重试')
+      }
+    }
     // 手动输入/确认生成的会话也写进 URL：刷新可恢复，浏览器后退回到列表
     pushSessionQuery(sid)
   } catch (e) {
@@ -862,8 +973,11 @@ watch(() => route.query.session, (val) => {
 </script>
 
 <style scoped>
-/* 页面内容限宽（2026-12-11 重设计）：1900px 宽屏下报告、表单、列表都不再通栏拉伸；
-   报告正文行宽与卡片列数固定在可读区间，宽屏余量留白而不是把 8 个维度摊成一整行。 */
+/* 页面内容随控制台内容区铺满（2026-12-11 二轮走查）。
+   上午刚给本页加了 1120px 居中限宽，1920 / 4K 下整页像一张浮在空白中央的窄卡，
+   与运营中心 / 教学会话等其他一级场景（都吃满内容区）不在同一套版式里。
+   本页主体是「会话列表 + 报告卡」，不是长文阅读页：列表需要横向空间对齐状态列，
+   报告卡内部已有 4 列读数网格与卡片内衬，铺满后行宽仍受卡片约束，不需要外层再收一道。 */
 .sa-query,
 .sa-confirm,
 .sa-pending,
@@ -871,9 +985,6 @@ watch(() => route.query.session, (val) => {
 .sa-report-stack,
 .sa > .mk-alert {
   width: 100%;
-  max-width: 1120px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
 /* ===== 查询卡：输入 + 动作收进卡片内衬，不再贴边 ===== */
@@ -903,7 +1014,18 @@ watch(() => route.query.session, (val) => {
 
 /* ===== 最近可评审会话（空态列表）：一行一条，名称占主位，会话短 ID 与时间退为次行 ===== */
 .sa-recent { padding-bottom: 6px; }
-.sa-recent__refresh { margin-left: auto; font-size: var(--mk-fs-micro); }
+/* 批量条浮在视口底部时给页面留出等高的尾部空间，滚到最后一屏时
+   最后一条会话不会被批量条盖住（2026-12-12）。窄屏确认文案折行后条更高，留 120。 */
+.sa--batch-open { padding-bottom: 76px; }
+@media (max-width: 640px) {
+  .sa--batch-open { padding-bottom: 128px; }
+}
+/* 卡头右侧：报告状态筛选 + 刷新，成组贴右（2026-12-12：筛选从「不可筛」补进卡头） */
+.sa-recent__head-actions {
+  display: flex; align-items: center; gap: var(--wf-space-2);
+  margin-left: auto; flex: none;
+}
+.sa-recent__head-actions .mk-link { font-size: var(--mk-fs-micro); }
 .sa-recent__resume {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   margin: 0 12px 8px;
@@ -914,24 +1036,17 @@ watch(() => route.query.session, (val) => {
   font-size: var(--mk-fs-micro); color: var(--mk-ink);
 }
 .sa-recent__resume span { flex: 1 1 260px; }
-.sa-recent__tools {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-3);
-  padding: 2px 16px 10px;
-  font-size: var(--mk-fs-micro); color: var(--mk-muted);
-}
-.sa-recent__all { display: inline-flex; align-items: center; gap: var(--wf-space-1); cursor: pointer; }
-.sa-recent__all input, .sa-recent__check { accent-color: var(--mk-blue); }
+/* 批量动作已收进页面底部 .mk-batchbar（2026-12-12），卡内不再有常驻工具条 */
+.sa-recent__check { accent-color: var(--mk-blue); }
 .sa-recent__progress { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
-.sa-recent__confirm {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-3);
-  margin: 0 12px 8px;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--mk-amber) 40%, var(--mk-line));
-  border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--mk-amber) 8%, transparent);
-  font-size: var(--mk-fs-micro); color: var(--mk-ink);
+/* 批量条里的确认说明：允许折行，长度不超过 560px，条本身不因一句确认而拉满屏 */
+.sa-batchbar__confirm {
+  max-width: 560px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--mk-ink);
+  white-space: normal;
 }
-.sa-recent__confirm span { flex: 1 1 260px; }
 .sa-recent__list { list-style: none; margin: 0; padding: 4px 8px 8px; display: grid; gap: var(--wf-space-1); }
 .sa-recent__item { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: var(--wf-space-2); padding-left: 8px; }
 .sa-recent__check { margin: 0; }
@@ -1000,8 +1115,10 @@ watch(() => route.query.session, (val) => {
   padding-right: 20px;
   border-right: 1px solid var(--mk-line);
 }
-.sa-total { display: flex; align-items: baseline; gap: var(--wf-space-1); }
-.sa-total__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+/* 2026-12-12 点击走查：lead 列固定 180px，加「仅供参考」后总分这一行被挤到按位换行
+   （81 竖排成 8 / 1）。整行改为可换行、各段 nowrap：分数永远完整，注记落到下一行。 */
+.sa-total { display: flex; align-items: baseline; gap: var(--wf-space-1); flex-wrap: wrap; }
+.sa-total__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; }
 .sa-total__value {
   font-size: var(--mk-fs-metric);
   font-weight: 700;
@@ -1009,9 +1126,12 @@ watch(() => route.query.session, (val) => {
   letter-spacing: -0.02em;
   color: var(--mk-ink);
   font-variant-numeric: tabular-nums;
+  flex: none;
+  white-space: nowrap;
 }
 .sa-total__value--none { color: var(--mk-faint); font-weight: 400; }
-.sa-total__scale { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
+.sa-total__scale { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
+.sa-total__note { font-size: var(--mk-fs-micro); color: var(--mk-amber); white-space: nowrap; cursor: help; }
 
 .sa-scores {
   display: grid;

@@ -685,10 +685,12 @@ async function batchDelete() {
     return u ? !isNonRealAccount(u) : false
   })
   if (!ids.length || batchBusy.value) return
+  /* 选中 1 个也走批量入口：「批量删除 1 个」读起来像后台作业，改成单数口径 */
+  const single = ids.length === 1
   const ok = await askConfirm({
-    title: '批量删除用户',
-    message: `确认批量删除 ${ids.length} 个用户？删除后用户将无法登录，历史数据保留，需要恢复时到「视图 → 已删除」里找回。`,
-    confirmText: `删除 ${ids.length} 个用户`,
+    title: single ? '删除用户' : '批量删除用户',
+    message: `确认${single ? '删除该用户' : `批量删除 ${ids.length} 个用户`}？删除后用户将无法登录，历史数据保留，需要恢复时到「视图 → 已删除」里找回。`,
+    confirmText: single ? '删除该用户' : `删除 ${ids.length} 个用户`,
     busy: true
   })
   if (!ok) return

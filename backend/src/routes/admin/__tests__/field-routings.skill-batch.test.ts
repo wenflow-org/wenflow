@@ -271,3 +271,19 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     expect(res.json.mock.calls[0][0].success).toBe(false);
   });
 });
+
+describe('GET /role-meta（编排文件弹窗的「字段角色」速查）', () => {
+  it('返回 promptRole 词表，且与阶段接口同源（不依赖阶段数据）', async () => {
+    const handler = getRouteHandler('/role-meta');
+    const res = createResponse();
+    await handler({ query: {} }, res);
+
+    expect(res.status).not.toHaveBeenCalled();
+    const meta = res.json.mock.calls[0][0].data.promptRoleMeta;
+    expect(Array.isArray(meta)).toBe(true);
+    expect(meta.length).toBeGreaterThan(0);
+    expect(meta[0]).toEqual(
+      expect.objectContaining({ id: expect.any(String), label: expect.any(String), hint: expect.any(String) }),
+    );
+  });
+});

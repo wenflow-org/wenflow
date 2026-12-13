@@ -171,4 +171,71 @@ describe('useCheckpointFlow：讲解回合的心跳必须喂到停滞看门狗',
     expect(flow.lastSettledReply.value).toBeNull();
     flow.disposeCheckpoint();
   });
+
+  it('判定一条没到、90 秒中止：先按数据库对账，把已落库结果直接补上屏', async () => {
+    const session = ref({ sessionId: 's1', revision: 0 });
+    const reconcile = vi.fn().mockResolvedValue(true);
+    const flow = useCheckpointFlow(session, ref(false), ref(false), undefined, undefined, reconcile);
+    flow.checkpoint.value = {
+      id: 'cp-lost-stream',
+      type: 'single_choice',
+      question: '总表里「含税金额」为什么必须逐值核对？',
+      options: [{ id: 'A', text: '口径不同' }, { id: 'B', text: '数量不同' }],
+      allowSkip: false,
+    };
+    flow.selectedOptions.value = ['A'];
+
+    apiMock.streamSubmitCheckpoint.mockImplementation(
+      (_s: unknown, _c: unknown, _p: unknown, _r: unknown, handlers: CheckpointStreamHandlers) =>
+        new Promise((_resolve, reject) => {
+          // 服务端判完并落库了，但这一条 SSE 一个字节都没送到客户端
+          handlers.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { transport: false }));
+          });
+        }),
+    );
+
+    const pending = flow.submitCheckpoint();
+    await vi.advanceTimersByTimeAsync(95_000);
+    await pending;
+
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    // 不以「提交失败」收尾：对账成功就清掉失败文案，并告诉用户结果已同步
+    expect(flow.checkpointFeedback.value).toBe('');
+    expect(toast.info).toHaveBeenCalledWith('已同步判分结果');
+    expect(apiMock.submitCheckpoint).not.toHaveBeenCalled();
+    flow.disposeCheckpoint();
+  });
+
+  it('对账也没拿到结果：落回可重试的失败态，不锁死卡片', async () => {
+    const session = ref({ sessionId: 's1', revision: 0 });
+    const reconcile = vi.fn().mockResolvedValue(false);
+    const flow = useCheckpointFlow(session, ref(false), ref(false), undefined, undefined, reconcile);
+    flow.checkpoint.value = {
+      id: 'cp-unrecoverable',
+      type: 'single_choice',
+      question: '同一列混两种口径还能直接加总吗？',
+      options: [{ id: 'A', text: '不能' }, { id: 'B', text: '能' }],
+      allowSkip: true,
+    };
+    flow.selectedOptions.value = ['A'];
+
+    apiMock.streamSubmitCheckpoint.mockImplementation(
+      (_s: unknown, _c: unknown, _p: unknown, _r: unknown, handlers: CheckpointStreamHandlers) =>
+        new Promise((_resolve, reject) => {
+          handlers.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { transport: false }));
+          });
+        }),
+    );
+
+    const pending = flow.submitCheckpoint();
+    await vi.advanceTimersByTimeAsync(95_000);
+    await pending;
+
+    expect(flow.checkpointFeedback.value).toBe('提交失败，再试一次');
+    expect(flow.checkpointPending.value).toBe(false);
+    expect(flow.checkpointSubmitting.value).toBe(false);
+    flow.disposeCheckpoint();
+  });
 });

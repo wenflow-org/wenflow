@@ -202,7 +202,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     expect(card.exists()).toBe(true);
     expect(card.text()).toContain('关闭课堂并生成本次总结');
     expect(card.text()).not.toContain('结算任务与更新路径进度');
-    expect(card.text()).toContain('完成后会显示本次学习总结');
+    expect(w.find('.settle__note').exists(), '结算过程不再写解释文案').toBe(false);
 
     resolveFinalize({ status: 'completed', revision: 2, session: { status: 'completed' }, finalization: { taskCompletion: 'skipped' } });
     await flushPromises();

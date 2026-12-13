@@ -1188,7 +1188,9 @@ async function recompute() {
     title: '重新观察',
     /* 标题、按钮、列表行都叫「重新观察」，正文原先写「重新跑一次记忆复盘」——
        同一个动作两个名字，读起来像点下去的是另一件事。 */
-    message: `确认对「${detail.value?.user.name || shortId(props.userId)}」重新观察一次？将重新观察其记忆痕迹与归并建议（只记录建议，不改动记忆痕迹），结果实时刷新。`,
+    message: `确认对「${detail.value?.user.name || shortId(props.userId)}」重新观察一次？`
+      + '将重新观察其记忆痕迹与归并建议（只记录建议，不改动记忆痕迹），结果实时刷新。'
+      + '记忆痕迹较多时需要几十秒，期间按钮保持「观察中…」，请不要关闭页面。',
     confirmText: '重新观察',
     danger: false
   })

@@ -76,15 +76,17 @@ function costText(r: RankRow): string {
 function cachedText(r: RankRow): string {
   return (r.cachedPromptTokens ?? 0) > 0 ? fmtTokens(r.cachedPromptTokens) : '—'
 }
-/** 单价：只列实际配置的档位；未配置写「未定价 · 去配置」而不是静默 0 */
+/** 单价：只列实际配置的档位；未配置写「未定价 · 去配置」而不是静默 0。
+ *  2026-12-11 走查：原行只写「单价 0.3 / 0.006 / 1.2」，三个数字没有单位也没有
+ *  输入/缓存/输出标签，运营无法判断这是哪种价。 */
 function priceText(r: RankRow): string {
   const p = r.pricing
   if (!p) return '未定价 · 去配置'
   const parts: string[] = []
-  if (p.inputPer1M != null) parts.push(String(p.inputPer1M))
-  if (p.cachedInputPer1M != null) parts.push(String(p.cachedInputPer1M))
-  if (p.outputPer1M != null) parts.push(String(p.outputPer1M))
-  return parts.length ? `单价 ${parts.join(' / ')}` : '未定价 · 去配置'
+  if (p.inputPer1M != null) parts.push(`入 ${p.inputPer1M}`)
+  if (p.cachedInputPer1M != null) parts.push(`缓 ${p.cachedInputPer1M}`)
+  if (p.outputPer1M != null) parts.push(`出 ${p.outputPer1M}`)
+  return parts.length ? `单价 USD/1M · ${parts.join(' / ')}` : '未定价 · 去配置'
 }
 function pricingTitle(r: RankRow): string {
   const p = r.pricing

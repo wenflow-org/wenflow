@@ -35,7 +35,7 @@ jest.mock('../../services/materials/material-store', () => ({
   readMaterial: (...args: unknown[]) => mockReadMaterial(...args),
 }));
 
-import router, { buildTimeline } from '../admin/session-console';
+import router, { buildTimeline, teachingSessionHistoryOf } from '../admin/session-console';
 
 function getRouteHandler(path: string, method: 'get' | 'post') {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
@@ -960,5 +960,28 @@ describe('buildTimeline（时间线合成）', () => {
       wrapup: null,
     });
     expect(timeline).toEqual([]);
+  });
+});
+
+/**
+ * 2026-12-12 总结页走查：`status === completed` 不等于有总结。
+ * 真实数据里同一节课留下多条 completed 会话，重开又立即收尾的那条 0 消息、wrapup 为空，
+ * 前端按终态推断把它当成「有总结的那条」——步点写「总结 1 篇」，正文却空白。
+ * 清单必须下发库里的真实事实：hasWrapup + startTime（总结出处）。
+ */
+describe('teachingSessionHistoryOf：总结以库里的 wrapup 为准', () => {
+  it('逐节下发 hasWrapup（compat JSON 字符串判空对象）与 startTime', () => {
+    const rows = teachingSessionHistoryOf([
+      { id: 'ts_1', taskId: 'task_1', status: 'completed', startTime: '2026-12-12T08:52:11.242Z', wrapup: null },
+      { id: 'ts_2', taskId: 'task_1', status: 'completed', startTime: '2026-12-12T08:15:33.409Z', wrapup: '{"status":"summary-only"}' },
+      { id: 'ts_3', taskId: 'task_1', status: 'completed', startTime: '2026-12-12T08:10:00.000Z', wrapup: '{}' },
+    ]);
+    expect(rows.map((r: any) => [r.teachingSessionId, r.hasWrapup])).toEqual([
+      ['ts_1', false],
+      ['ts_2', true],
+      ['ts_3', false],
+    ]);
+    expect(rows[1].startTime).toBe('2026-12-12T08:15:33.409Z');
+    expect(rows[0].status).toBe('completed');
   });
 });

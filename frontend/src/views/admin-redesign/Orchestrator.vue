@@ -20,7 +20,7 @@
           :title="`编排文件 / 契约声明与数据库登记有 ${driftCount} 项不一致，可到健康中心查看具体差异`"
           @click="goHealthDrift"
         >{{ driftCount }} 项声明不一致 · 去健康中心</button>
-        <!-- 查看编排文件（2026-12-05 收尾第 3 轮）：原挂在数据工具栏右端，与「分组表 | 连线图」
+        <!-- 查看编排文件（2026-12-05 收尾第 3 轮）：原挂在数据工具栏右端，与「字段表 | 连线图」
              和统计读数挤在同一行；它跟「怎么看数据」无关，是页面级的只读入口，
              数学上属于页头动作区。原始资料只在阶段页有意义，总览不给。 -->
         <button
@@ -435,7 +435,7 @@ type OrchSubPane = 'journey'
 type OrchPane = 'overview' | OrchSubPane
 /** 阶段内子视图只剩「字段流转」一枚：2026-12-05 两轮收尾把「字段路由」页签并进来了
  *  （同一批字段的两张表），随后又撤掉了那条只剩一项的二级页签栏——它白占一层高，
- *  「分组表 | 连线图」与「查看编排文件」都并进工作台自己的工具栏。
+ *  「字段表 | 连线图」与「查看编排文件」都并进工作台自己的工具栏。
  *  保留数组只给空态面板的 aria-label 用（orch-pane-${pane} 要有可读名）。 */
 const SUB_PANES: Array<{ id: OrchSubPane; label: string }> = [
   { id: 'journey', label: '字段流转' },
@@ -465,7 +465,7 @@ function goOverview() {
     只有 path / teaching 内部有多步流转，进入时默认看字段旅程连线。 */
 function defaultSubPane(_id: string): OrchSubPane {
   /* 2026-12-05 用户走查 Request D：原先 path / teaching 才落「旅程」（那时它是画布，
-     单步阶段画出来只有一张卡，不如直接看路由表）。现在首视图是分组表——每个阶段
+     单步阶段画出来只有一张卡，不如直接看路由表）。现在首视图是字段表——每个阶段
      都有一份能逐行读的字段清单，与步数多少无关，故统一落「字段流转」。
      想看路由矩阵再点第二枚页签。 */
   return 'journey'
@@ -778,7 +778,7 @@ const stageFlowById = ref<Record<string, StageFlow>>({})
 const stageDetailsById = ref<Record<string, (StageDetailLike & { writable?: boolean }) | null>>({})
 const lineageEntries = ref<FieldLineageEntry[]>([])
 /** promptRole 人话表（后端 yaml-vocabulary 单源，随 getStageDetail 下发一次）：
- *  分组字段表的「必填性」列消费它，前端不再各写一份。 */
+ *  分组字段表的「字段角色」列消费它，前端不再各写一份。 */
 const promptRoleMeta = ref<Array<{ id: string; label: string; hint: string }>>([])
 async function loadLineage() {
   try {
@@ -1434,7 +1434,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
 /* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
    右端挂「编排文件」入口（字段路由的唯一声明源）。 */
 /* 阶段内子视图的二级页签栏已撤除（2026-12-05 第二轮走查）：那条栏只剩「字段流转」一项，
-   与下方的「分组表 | 连线图」叠成三层导航。「分组表 | 连线图」与「查看编排文件」现在
+   与下方的「字段表 | 连线图」叠成三层导航。「字段表 | 连线图」与「查看编排文件」现在
    并在 StageFlowBoard 自己的一条工具栏里，.orch-subtabs* 那组样式随之删除。 */
 /* 页签计数等宽：切阶段时页签宽度不跳（本页唯一会变的读数就是它） */
 .orch-top-tabs .tab__count { font-variant-numeric: tabular-nums; }
@@ -1543,7 +1543,9 @@ html[data-theme='dark'] {
   /* 分区框（2026-12-09 框套框审计）：画布不再是灰板，这一层也不再需要半透明白底——
      它与节点卡同为白底时两层的边界靠虚线框表达即可，否则又变成「白框里套白卡」。 */
   border-radius: var(--mk-radius-lg);
-  border: 1px dashed color-mix(in srgb, var(--mk-role-trunk) 26%, var(--mk-line));
+  /* 分区虚框同样铺在白底上：26% 主干蓝 + 发丝线色只剩一条淡到断开的轮廓。
+     2026-12-11 浅色走查抬到 40%，仍弱于节点卡描边，保「分区」而非「容器」的层级。 */
+  border: 1px dashed color-mix(in srgb, var(--mk-role-trunk) 40%, var(--mk-line));
 }
 
 .orch-zone__label {
@@ -1658,7 +1660,11 @@ html[data-theme='dark'] {
   text-align: left;
   color: var(--mk-ink);
   cursor: pointer;
-  border: 1px solid var(--mk-line);
+  /* 画布是白底、节点卡也是白底，发丝线色 #e6ebf4 在白底上对比只有 1.16:1——
+     2026-12-11 浅色走查实测：三张主干卡和两张底座卡的侧边、圆角几乎看不见，
+     卡片像浮在空白上的文字。这里只在本画布把描边混入 muted 墨色（约 1.9:1），
+     不改进全局 --mk-line，避免影响其他白卡压灰底的页面。 */
+  border: 1px solid color-mix(in srgb, var(--mk-muted) 34%, var(--mk-line));
   border-radius: var(--mk-radius-lg);
   background: var(--mk-surface);
   transition: border-color 0.15s ease, opacity 0.15s ease;
@@ -1756,15 +1762,21 @@ html[data-theme='dark'] {
   font-size: var(--mk-fs-micro);
   color: var(--mk-faint);
 }
+/* 2026-12-12 高分辨率/全档位走查：计数串「9 Skill · 3 硬闸 · 4 决策门」在 2560/3840
+   节点里仍被省略号切成「9 Skill · 3 硬闸 · 4 …」——最后一项恰好是决策门数量。
+   节点宽由布局定死，改为允许这段计数按「·」折行（按钮留在右侧不拆）。 */
 .orch-node__foot > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.45;
+  /* 只在「·」分隔处折行：overflow-wrap:anywhere 会把「决策门」拆成「决/策门」 */
+  word-break: keep-all;
+  overflow-wrap: normal;
 }
 .orch-node__enter {
   flex: none;
   white-space: nowrap;
+  margin-left: auto;
 }
 
 .orch-edge-pill {

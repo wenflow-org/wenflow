@@ -940,7 +940,7 @@ describe('ai-teaching routes', () => {
   });
 
   it('契约未达成（LESSON_CONTRACT_NOT_MET）保留 409 与原文，不被「缺少」文案改写成 400', async () => {
-    const message = '本课还有契约目标未达成：缺少证据的 KC：识别列名错位现象；独立证据不足：0/2。';
+    const message = '本课还有目标没完成：还没掌握：识别列名错位现象；还要 2 次独立作答（提示和支线不算，当前 0/2）。';
     mockSessionFinalizationService.finalize.mockRejectedValue(
       Object.assign(new Error(message), { code: 'LESSON_CONTRACT_NOT_MET', status: 409 }),
     );

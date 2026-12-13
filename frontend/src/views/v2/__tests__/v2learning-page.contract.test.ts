@@ -62,7 +62,7 @@ describe('课堂页知识点浮窗（原全高抽屉退役）', () => {
     expect(source).not.toContain('class="kp-scrim"');
   });
 
-  it('浮窗是锚定在头部入口下方的绝对定位盒子，不再压满全高、不再横滑入', () => {
+  it('浮窗是锚定在阶段条入口下方的绝对定位盒子，不再压满全高、不再横滑入', () => {
     const kp = ruleAfter('.kp {');
     expect(decl(kp, 'position'), '抽屉又回来了（fixed 全高）').toBe('absolute');
     // 全高抽屉的三件套：inset 铺满 / bottom 贴底 / translateX(-102%) 横滑入场
@@ -71,7 +71,9 @@ describe('课堂页知识点浮窗（原全高抽屉退役）', () => {
     expect(decl(kp, 'transform') ?? '', '又出现了横滑入场').not.toContain('translateX');
     // 宽度按视口收敛：移动端从右侧定位时左侧不会溢出屏幕
     expect(decl(kp, 'width'), '浮窗宽度没有按视口收敛').toContain('100vw');
-    expect(decl(kp, 'right')).toBe('0');
+    // 入口在阶段条最左侧：浮窗必须贴着入口展开，right 对齐会让触发点与面板隔 200+px
+    expect(decl(kp, 'left'), '浮窗没有跟阶段条入口同列展开').toBe('var(--tutor-pad-x, 14px)');
+    expect(decl(kp, 'right'), '浮窗又改成右对齐，离「要点」入口太远').toBeNull();
   });
 
   it('浮窗自带高度上限与内部滚动，不会把对话区顶出视口', () => {
@@ -80,21 +82,21 @@ describe('课堂页知识点浮窗（原全高抽屉退役）', () => {
     expect(decl(kp, 'overflow') ?? decl(kp, 'overflow-y')).toBe('auto');
   });
 
-  it('定位框就是头部右侧控件组（锚点容器必须 position: relative）', () => {
-    // 用带 `{` 的选择器取规则：模板里的 HTML 注释也写过 `.learn__head-right`，不带花括号会命中注释
-    expect(decl(ruleAfter('.learn__head-right {'), 'position')).toBe('relative');
-    // 窄屏那条重排规则不能把定位上下文丢掉
-    const mobile = ruleAfter('.learn__head-right { grid-column');
-    expect(decl(mobile, 'position'), '窄屏重排覆盖掉了定位上下文').toBe('relative');
+  it('定位框就是阶段条（position: sticky 即绝对定位上下文）', () => {
+    // 入口 2026-12-12 从页头搬进阶段条，浮窗跟着搬：靠的就是这条 sticky 定位上下文。
+    // 不能直接 ruleAfter('.lessonbar {')——带板书的通栏规则也以 `.lessonbar {` 结尾，会先命中。
+    expect(stripComments(source), '阶段条丢了定位上下文，浮窗会锚到视口').toMatch(/\.lessonbar\s*\{[^{}]*?position:\s*sticky;/);
   });
 
-  it('浮窗挂在页头内（.learn__head-right 里），不再留在对话正文区', () => {
+  it('浮窗挂在阶段条内、紧跟在「要点 / 板书」之后，不再吊在页头', () => {
     const panelAt = source.indexOf('<aside v-if="knowledgePoints.length" id="learn-kp-panel"');
-    const headerEnd = source.indexOf('</header>');
-    const bodyAt = source.indexOf('class="learn__body"');
+    const barAt = source.indexOf('class="lessonbar"');
+    const afterBar = source.indexOf('<div v-if="resumedNotice" class="tutor__resume">');
     expect(panelAt).toBeGreaterThan(-1);
-    expect(panelAt, '浮窗被挪回正文区了').toBeLessThan(headerEnd);
-    expect(panelAt).toBeLessThan(bodyAt);
+    expect(barAt).toBeGreaterThan(-1);
+    expect(panelAt, '浮窗没有跟着入口留在阶段条里').toBeGreaterThan(barAt);
+    expect(panelAt, '浮窗掉到阶段条下面去了（不再贴着入口）').toBeLessThan(afterBar);
+    expect(source.indexOf('</header>'), '浮窗仍在页头里').toBeLessThan(panelAt);
   });
 });
 }
@@ -347,6 +349,13 @@ describe('课堂页窄屏页头标题', () => {
     expect(flat).toContain('-webkit-line-clamp: 3');
     expect(flat).toContain('.learn__pathname { display: none; }');
     expect(source, '副标题的路径名要单独成 span 才能在 320 隐藏').toContain('class="learn__pathname"');
+  });
+
+  it('输入盒允许收缩：320 下不被输入框固有宽度撑出视口（2026-12-12 走查）', () => {
+    // .composer__box 是 .composer 网格的直接子项，min-width:auto 会取输入框的 min-content（约 305px），
+    // 320 宽下整列溢出、发送键被裁掉一角。显式 min-width:0 才能让 textarea 的 min-width:0 生效。
+    const box = ruleHaving('.composer__box', 'min-width');
+    expect(decl(box, 'min-width'), '输入盒没写 min-width:0，320 档会右溢').toBe('0');
   });
 
   it('390 页头把三颗动作收进标题行，不再单独占一条动作带', () => {
@@ -869,8 +878,8 @@ describe('课堂页头部触控热区（#17/#21/#22/#62/#70）', () => {
 
   it('知识点按钮有可被读屏读到的 aria-label（走查复看未确认的点，按 #78 补上）', () => {
     // 名字要带上计数与开合状态，不能只写死一句「打开知识点」丢掉 <b> 里的进度
-    const btn = /class="learn__kpbtn"[\s\S]{0,200}?aria-expanded/.exec(source)?.[0] ?? '';
-    expect(btn, '知识点按钮找不到 aria-label').toMatch(/:aria-label="`知识点 \$\{displayMasteredCount\}\/\$\{knowledgePoints\.length\}/);
+    const btn = /class="learn__kpbtn[^"]*"[\s\S]{0,240}?aria-expanded/.exec(source)?.[0] ?? '';
+    expect(btn, '知识点按钮找不到 aria-label').toMatch(/:aria-label="`本节要点 \$\{displayMasteredCount\}\/\$\{knowledgePoints\.length\}/);
     expect(btn, 'aria-label 没有随浮窗开合变化').toMatch(/kpOpen \? '收起' : '打开'/);
   });
 });
@@ -943,3 +952,153 @@ describe('输入框聚焦不再套两个框（#69）', () => {
 });
 }
 suite_ux_visual_review_test();
+
+/**
+ * 2026-12-12 630 宽走查截图复核（自包含：本套件在文件末尾，不共享上方 suite 的局部 helper）。
+ *
+ * 三处「看起来不对」的实证：恢复条把内部阶段名 build=「分段建构」直出给学员；
+ * 暗色主题停止键用 --mk-ink 当底色（暗色下近白），白方块落在近白圆上；
+ * 阶段条在 630 宽把未来 4 个阶段全藏掉，明明放得下。
+ */
+describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () => {
+  const page = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../V2LearningPage.vue'), 'utf8');
+  const bare = page.replace(/\/\*[\s\S]*?\*\//g, '');
+  const blockAt = (start: number): string => {
+    let depth = 0;
+    for (let i = bare.indexOf('{', start); i < bare.length; i += 1) {
+      if (bare[i] === '{') depth += 1;
+      else if (bare[i] === '}') { depth -= 1; if (depth === 0) return bare.slice(start, i + 1); }
+    }
+    throw new Error('声明块不配平');
+  };
+
+  it('恢复条用学员阶段名，不直出内部「分段建构」', () => {
+    expect(bare).toContain('PHASE_LABELS.find((item) => item.phase === summary.phase)?.label');
+    expect(bare, 'resumeWhere 又直接用后端 label（build=分段建构）').not.toMatch(/return seg && total > 1 \? `\$\{summary\.label\}/);
+  });
+
+  it('提前结课：没走到的阶段标「未进行」，不再按 index 打成已完成的勾', () => {
+    const fn = bare.slice(bare.indexOf('const phaseSteps = computed'), bare.indexOf('const phaseModeBadge'));
+    expect(fn, '仍用目标阶段的 index 给前面所有阶段打勾').toContain('const actualIndex =');
+    expect(fn).toContain("completed.value || current.phase === 'close'");
+    expect(fn, '契约一达标就把阶段条切到「完成」，会提前抹掉还没上的「检查」').not.toContain('lessonReadyToFinish');
+    expect(fn).toContain('const earlyClose =');
+    expect(fn).toContain('const skipped =');
+    expect(fn, 'skipped 的起点应接在实际阶段之后').toMatch(/skipped = earlyClose && index >= doneLimit/);
+    expect(bare).toContain("'is-skipped': step.skipped");
+    expect(bare).toContain('step.label}：未进行');
+  });
+
+  it('「开始本节 / 重新开始」不再伪造一条「继续上次进度」用户消息', () => {
+    const fn = bare.slice(bare.indexOf('function startFromScene()'), bare.indexOf('function resumeFromBanner()'));
+    expect(fn).toContain("kind === 'continuation' || kind === 'relearn'");
+    expect(fn).toContain('dispatchResume();');
+    expect(fn, '又在替学生发「继续上次进度」').not.toContain('继续上次进度');
+  });
+
+  it('隐藏未来阶段的断点收窄到 520：630 宽仍完整显示六步', () => {
+    const narrow = [...bare.matchAll(/@media \(max-width: 520px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(narrow.some((b) => b.includes('.lessonbar__step:not(.is-done):not(.is-current) { display: none; }'))).toBe(true);
+    const mobile = [...bare.matchAll(/@media \(max-width: 640px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(mobile.some((b) => b.includes('.lessonbar__step:not(.is-done):not(.is-current)')), '≤640 又开始隐藏未来阶段（630 平板档会缺一段）').toBe(false);
+  });
+
+  it('恢复条窄屏单行：短句 + nowrap，320 档隐去文字', () => {
+    expect(bare).toContain('已恢复进度');
+    expect(bare).toContain('.tutor__resume-text { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; }');
+    const mobile = [...bare.matchAll(/@media \(max-width: 360px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(mobile.some((b) => b.includes('.tutor__resume-text { display: none; }')), '320 档恢复条文字没有让位，会和两个按钮挤成两行').toBe(true);
+  });
+
+  it('暗色停止键不再用会翻白的 --mk-ink 做底色', () => {
+    const at = bare.indexOf('.composer__send--stop');
+    expect(at).toBeGreaterThan(-1);
+    const rule = blockAt(at);
+    expect(rule).toContain('color-mix');
+    expect(rule, '停止键底色又变成 --mk-ink（暗色近白 + 白图标）').not.toContain('--mk-ink');
+  });
+
+  it('页头只留「返回 + 标题 + ⋯」：阶段与要点入口收在同一条阶段带里', () => {
+    const head = bare.slice(bare.indexOf('<header'), bare.indexOf('</header>'));
+    expect(head, '页头又塞回了阶段条').not.toContain('lessonbar__steps');
+    expect(head, '页头又塞回了要点入口').not.toContain('learn__kpbtn');
+    const bar = bare.slice(bare.indexOf('class="lessonbar"'), bare.indexOf('<div v-if="resumedNotice"'));
+    expect(bar, '阶段带里缺要点入口').toContain('lessonbar__kp');
+    expect(bar, '阶段带里缺板书入口').toContain('lessonbar__board');
+  });
+
+  it('≥1680 页头按 1120 正文列反算内衬，不再比正文右偏 80px', () => {
+    const at = bare.indexOf('@media (min-width: 1680px)');
+    expect(at, '缺少 ≥1680 的页头对齐规则').toBeGreaterThan(-1);
+    const block = blockAt(at);
+    expect(block).toContain('.learn__head');
+    expect(block, '页面外壳在 ≥1680 是 1120，页头内衬必须按 1120 - 2×30 反算').toContain('(100% - 1060px)');
+  });
+
+  it('要点胶囊在阶段条里横排，320 档也不只剩裸读数', () => {
+    const rule = blockAt(bare.indexOf('.lessonbar__kp {'));
+    expect(rule, '≤640 的页头竖排规则会把胶囊掰成两行，必须显式 row').toMatch(/flex-direction:\s*row/);
+    expect(rule).toMatch(/height:\s*28px/);
+    const small = [...bare.matchAll(/@media \(max-width: 360px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(
+      small.some((b) => b.includes('.lessonbar__kp .learn__kpbtn-text { display: none; }')),
+      '320 档又把「要点」二字藏了，孤零零的 0/2 会被读成阶段进度',
+    ).toBe(false);
+  });
+
+  it('续课条是扁平一行，不再画成页头下的第三张卡', () => {
+    const rule = blockAt(bare.indexOf('.resume-line {'));
+    expect(rule).toMatch(/border:\s*0;/);
+    expect(rule).toMatch(/background:\s*transparent;/);
+    expect(rule, '续课条又加回浮层阴影').not.toContain('box-shadow');
+  });
+
+  it('结课卡时长与反馈页同口径：优先平台记账 wrapup.duration', () => {
+    // 模型自报的 evaluation.duration 实测与反馈页差几十倍（1 分钟 vs 54 分钟）
+    expect(bare).toContain('wrapup?.duration ?? wrapup?.evaluation?.duration');
+  });
+
+  it('window.resize 也重算锁高页高度（视觉视口事件缺失时不把输入区顶出视口）', () => {
+    const fn = blockAt(bare.indexOf('function onWindowResize()'));
+    expect(fn).toContain('syncVvh()');
+  });
+
+  it('刷新还原阶段状态时把缺口名单一起读回', () => {
+    expect(bare).toContain('Array.isArray(state?.gapKcs) ? { gapKcs: state.gapKcs }');
+  });
+
+  it('待自测的知识点直接点名（结算门禁 + 结课卡）', () => {
+    expect(bare).toContain('待自测：{{ lessonPhase.gapKcs.join');
+    expect(bare.match(/待自测：\{\{ lessonPhase\.gapKcs\.join/g)?.length ?? 0).toBe(2);
+  });
+
+  it('段号带量词「段」，不再和课次/要点抢 x/3', () => {
+    expect(bare).toContain('${current.segment || 1}/${current.segmentCount} 段');
+    expect(bare).toContain('第 ${seg}/${total} 段');
+  });
+
+  it('零字回复被停止时给可重试的失败气泡，而不是静默只剩用户消息', () => {
+    expect(bare).toContain("'已停止生成'");
+    expect(bare).toContain('failed: true');
+  });
+
+  it('小测判分中只报状态，不写时限说明', () => {
+    expect(bare).toContain('正在判分…');
+    expect(bare).not.toContain('通常需要 10–60 秒');
+  });
+
+  it('手机档阶段条不再五件并排：段号让位、板书只剩图标', () => {
+    const small = [...bare.matchAll(/@media \(max-width: 520px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(small.some((b) => b.includes('.lessonbar__detail { display: none; }')), '≤520 仍把「2/3 段」挤在阶段条里').toBe(true);
+    const tiny = [...bare.matchAll(/@media \(max-width: 360px\) \{/g)].map((m) => blockAt(m.index!));
+    expect(tiny.some((b) => b.includes('.lessonbar__board-text { display: none; }')), '320 档「板书」二字没有让位').toBe(true);
+  });
+
+  it('「待自测」只留标签，不挂解释文案（2026-12-12 铁律）', () => {
+    expect(bare).toContain('待自测');
+    expect(bare).not.toContain('听懂了不算');
+    expect(bare).not.toContain('还没有你独立答过的记录');
+    expect(bare).not.toContain('kp__gapnote');
+    expect(bare).not.toContain('gaps-drawer__hint');
+  });
+});

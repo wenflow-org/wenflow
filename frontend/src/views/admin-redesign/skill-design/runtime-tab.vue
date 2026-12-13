@@ -430,8 +430,10 @@ const summaryMeta = computed(() => {
   const opt = primaryOption.value
   // 目录里查不到这个模型（自定义通道 / 历史 id）时这里不说话，不猜供应商与价格
   if (!opt) return ''
+  // 2026-12-12 操作流走查：原来只写「价 入 0.3 / 出 1.2」，没有币种与计价单位，
+  // 与成本页的「单价 USD/1M · 入/缓/出」不同口径，运营无法判断这是每百万 token 还是每次。
   const price = opt.priceIn != null || opt.priceOut != null
-    ? `价 入 ${opt.priceIn ?? '—'} / 出 ${opt.priceOut ?? '—'}`
+    ? `单价 USD/1M · 入 ${opt.priceIn ?? '—'} / 出 ${opt.priceOut ?? '—'}`
     : ''
   return [opt.providerName, price].filter(Boolean).join(' · ')
 })

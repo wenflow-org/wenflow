@@ -380,7 +380,10 @@ const adminTitle = (s: AdminSessionRow) => [adminNameOf(s), adminEmailOf(s), s.a
 
 function matchesSearch(s: AdminSessionRow, q: string): boolean {
   if (!q) return true
-  return [s.adminName, s.adminEmail, s.adminId, s.ip].some((v) => (v || '').toLowerCase().includes(q))
+  /* 列表显示的是 ipText(ip)：::1 / ::ffff:127.0.0.1 / localhost 都写成「127.0.0.1（本机）」。
+     只比原始 ip 时，用户照屏幕上的 IP 搜会漏掉 ::1 那行（2026-12-12 走查实测：
+     两行同显 127.0.0.1，搜 127.0.0.1 只剩一行）。显示值与原值都进检索范围。 */
+  return [s.adminName, s.adminEmail, s.adminId, s.ip, ipText(s.ip)].some((v) => (v || '').toLowerCase().includes(q))
 }
 
 const filteredRows = computed(() => {

@@ -475,8 +475,13 @@ export const adminMemoryReviewApi = {
   detail: async (userId: string, params?: { dueSort?: string; dueOrder?: 'asc' | 'desc' }) => {
     return adminAxios.get(`/admin/memory-review/${userId}`, { params });
   },
+  /* 重观察会逐条过记忆痕迹（LLM 归并审计），真实账号 18 条痕迹实测约 35s——超过
+     全站 30s 默认超时，前端先报「请求超时」而服务端仍在后台跑完，运营以为操作失败。
+     这条是低频人工动作，给足 3 分钟；页面侧按钮持续显示「观察中…」。 */
   recompute: async (userId: string) => {
-    return adminAxios.post(`/admin/memory-review/${userId}/recompute`);
+    /* 第二个参数必须给空对象：传 null 会被序列化成 JSON 字面量 `null`，
+       后端 body-parser 严格模式只收对象/数组，直接 400（实测）。 */
+    return adminAxios.post(`/admin/memory-review/${userId}/recompute`, {}, { timeout: 180_000 });
   },
   /**
    * 待审建议读取（R7 outlet 域契约「GET 候选，复用现有 proposal 读取」）。
@@ -696,6 +701,9 @@ export const adminFieldRoutingsApi = {
   getStages: async () => adminAxios.get('/admin/field-routings/stages'),
 
   getLineage: async () => adminAxios.get('/admin/field-routings/lineage'),
+
+  /** promptRole 词表（轻量，仅两行速查用；编排文件弹窗不拉阶段数据） */
+  getRoleMeta: async () => adminAxios.get('/admin/field-routings/role-meta'),
 
   getStageDetail: async (stage: string) =>
     adminAxios.get(`/admin/field-routings/stages/${encodeURIComponent(stage)}`),
@@ -1953,6 +1961,11 @@ export const adminVirtualLearnersApi = {
     return adminAxios.get(`/admin/virtual-learners/cards/${encodeURIComponent(profileId)}/detail`);
   },
 
+  /** 删除自建/导入卡：仅无账号、未被派生的模板卡；预置/已派生由后端 409 说明原因 */
+  cardsDelete: async (profileId: string) => {
+    return adminAxios.delete(`/admin/virtual-learners/cards/${encodeURIComponent(profileId)}`);
+  },
+
   /**
    * 平台预置（virtual-learners/presets.yaml）总览（#91）：逐条定义 + 对齐到的实例状态
    * （not-loaded / current / upgradable / rolled-back / drifted）与汇总计数。只读。
@@ -2315,6 +2328,10 @@ export const adminSessionAuditsApi = {
    *  不再吃超时丢整批报告；服务端幂等，超时重试不重复计费。 */
   generateEvaluations: async (sessionId: string) => {
     return adminAxios.post(`/admin/session-audits/sessions/${sessionId}/evaluations`, undefined, { timeout: 480000 });
+  },
+  /** 后台生成状态（2026-12-12）：running / done / failed / idle；配合 POST 202 轮询。 */
+  getEvaluationStatus: async (sessionId: string) => {
+    return adminAxios.get(`/admin/session-audits/sessions/${sessionId}/evaluations/status`, { timeout: 15000 });
   }
 };
 

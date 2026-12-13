@@ -7,7 +7,7 @@
          缩在工具栏里点一下却改上方数字，层级是错的。 -->
     <MkPageHead title="目标对话">
       <template #actions>
-        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" @update:model-value="load(true)" />
+        <ScopeSegmentedControl v-model="scope" :title="BUSINESS_SCOPE_HINT" />
       </template>
     </MkPageHead>
 
@@ -192,7 +192,7 @@
             @click="openDetail(r)"
             @keydown.enter.self.prevent="openDetail(r)"
           >
-            <td v-if="showCol('summary')">
+            <td v-if="showCol('summary')" class="gc-c-summary-cell">
               <!-- 原型目标摘要格 = wrap 两行：strong 摘要 + sub mono 会话 ID。
                    2026-10-23 走查：会话 ID 副行撤除——它是内部键，本页搜索也不匹配 ID，
                    截图里逐行 `gc_1792…` 只增噪点；ID 只在排障时从日志取用。
@@ -232,10 +232,19 @@
                 <!-- 2026-11-30：学习路径不再单列——正常态（进行中/已生成）不上屏，
                      只有「已完成但路径缺失」这个异常才在状态旁出一枚琥珀徽章。 -->
                 <span
-                  v-if="isPathMissingRow(r)"
+                  v-if="isPathMissingRow(r) && !r.regenerating"
                   class="mk-badge mk-badge--sm mk-badge--warn"
                   title="目标对话已完成，但学习路径尚未生成或生成失败"
                 >未生成路径</span>
+                <!-- 2026-12-12 走查：重建/生成路径是 1–2 分钟的同步请求，原先进度只在已收起的
+                     ⋯ 菜单里（菜单一关就完全没反馈）。在状态旁常驻一枚进度徽章；
+                     生成中不再并列「未生成路径」——同一事实说两遍，还会把状态列挤成两行。 -->
+                <span
+                  v-if="r.regenerating"
+                  class="mk-badge mk-badge--sm mk-badge--info"
+                  role="status"
+                  title="正在按当前目标对话生成学习路径，通常需要 1–2 分钟"
+                >生成路径中…</span>
               </div>
             </td>
             <td v-if="showCol('turns')" class="mk-num gc-c-turns">
@@ -795,10 +804,21 @@ useListQueryState(
       key: 'stalled',
       get: () => (stalledOnly.value ? '1' : ''),
       set: (v) => { stalledOnly.value = v === '1' },
+    }, {
+      /* 数据范围进 URL（2026-12-12 点击走查）：真实/测试/全部此前只存组件内，
+         刷新或从书签回来一律回到「真实」——KPI 与列表同时换一批数，读者会以为数据丢了。
+         默认档 real 不写 URL（保持地址干净），test / all 才落 ?scope=。 */
+      key: 'scope',
+      get: () => (scope.value === 'real' ? '' : scope.value),
+      set: (v) => { scope.value = v === 'test' || v === 'all' ? v : 'real' },
+      allowed: ['test', 'all'],
     }],
   },
   { pill: 'status' }
 )
+/* 范围变更统一走 watch：UI 点击与浏览器前进/后退（URL 回写 scope）都会重新拉数，
+   模板不再挂 @update:model-value，避免两条路径重复请求。 */
+watch(scope, () => { void load(true) })
 const paged = computed(() => {
   const start = (page.value - 1) * pageSize.value
   return filtered.value.slice(start, start + pageSize.value)
@@ -1004,7 +1024,12 @@ onMounted(() => {
    下限 28%（≈240px）仍是两行摘要读得懂语义骨架的宽度。
    fixed 档下 min-width/max-width 同时生效意味着列宽 = clamp(240, 30%, 390)，
    表格余量仍按各列 width 权重分摊，不会全堆进首列。 */
-.gc-c-summary { width: 30%; min-width: 240px; max-width: 390px; }
+/* 2026-12-12 高分辨率走查：fixed 布局不认 th 上的 max-width（列宽仍是 30%，2560 下 735px），
+   而摘要文字又被 .mk-cell-text--wrap 的 320px 封顶——列里一半是空的、长句照旧被切。
+   列宽保持 30%（min() 百分比在 fixed 表格里会被当成 auto，实测首列直接吃掉 73%，已回退）；
+   表体首列文字改由下面的 min(100%, 560px) 跟着列宽走（选择器落 td：gc-c-summary 只挂在 th 上，
+   旧规则写在 .gc-c-summary 上从未命中单元格）。 */
+.gc-c-summary { width: 30%; min-width: 240px; }
 .gc-c-user { width: 170px; }
 /* 状态格容纳状态徽章 + 异常态「未生成路径」（两枚并排约 129px + 单元格内衬）；
    正常态只有一枚，视觉上仍偏左，不额外撑满 */
@@ -1014,9 +1039,10 @@ onMounted(() => {
 .gc-c-stage-date { width: 92px; }
 .gc-c-created { width: 84px; }
 /* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
-.gc-table .gc-c-summary .mk-cell-text--wrap {
+.gc-table .gc-c-summary-cell .mk-cell-text--wrap {
   min-width: 0;
-  max-width: 100%;
+  /* 40em ≈ 40 个汉字/行，随字号档同步放大；列宽不够时回落到 100% */
+  max-width: min(100%, 40em);
   /* 目标摘要 = 多行自然语言（2026-12-02）：正文 400 + 主文本色，靠颜色分层；
      整段 600 会让首列读成一排黑砖。 */
   font-weight: 400;

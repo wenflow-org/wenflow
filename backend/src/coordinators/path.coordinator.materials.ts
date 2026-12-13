@@ -617,9 +617,13 @@ export async function buildNormalizedGoalInputImpl(this: any,
       uploadedPacks.map((pack) => pack.pack?.materialId).filter((id): id is string => !!id)
     );
     // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
-    // 显式挂载（materialIds 数组，含 []）时**不触发联网采集**：列表即本次路径的资料全集，
+    // 显式**非空**挂载（materialIds 列表）时**不触发联网采集**：列表即本次路径的资料全集，
     // 否则用户明确“只学这两章”仍会被外部检索结果顶掉/混入（2026-11-24 真数据回测实证）。
-    const collectedPacks = (explicitMaterialIds === null
+    // 显式空数组（C 端新对话默认）只表示「不注入本地资料」：goal 若声明了 public needsMaterial，
+    // 仍应联网补公开资料。旧逻辑把 [] 也当资料全集锁死，导致 C 端新目标永远不触发联网采料
+    // （2026-12-12 走查：needsMaterial 已声明，库中 0 条联网资料，路径无任何资料引用）。
+    const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
+    const collectedPacks = (webCollectionAllowed
       ? (await this.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
       : []).filter(
       (pack) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))

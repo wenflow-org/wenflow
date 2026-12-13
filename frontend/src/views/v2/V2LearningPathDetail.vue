@@ -80,7 +80,7 @@
             <div class="hero__tags">
               <!-- 2026-11-30 走查：进行中是正常默认态，不再挂彩色胶囊；只留异常与拓扑标签 -->
               <span v-if="badgeText !== '进行中'" class="badge" :class="badgeCls">{{ badgeText }}</span>
-              <span v-if="topologyLabel" class="badge badge--topology">{{ topologyLabel }}</span>
+              <span v-if="topologyLabel" class="badge badge--topology" :title="topologyHint">{{ topologyLabel }}</span>
             </div>
             <h1>{{ pathTitle }}</h1>
             <p
@@ -103,7 +103,9 @@
               <span v-if="lifecyclePreparing && !lifecycleFailed" class="metric"><b>准备中</b>课程与任务</span>
               <template v-else-if="!lifecyclePreparing">
                 <span class="metric"><b>{{ currentStageNo }} / {{ stages.length || '?' }}</b>当前阶段</span>
-                <span class="metric"><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b>已备好</span>
+                <!-- 2026-12-12 复查：写「全路径已备好」会被读成三个阶段都排好了，
+                     下面却明明写着「课表待解锁·学完上一阶段后自动生成」。只陈述已生成的事实。 -->
+                <span class="metric" title="全路径范围内已生成的课数（含后续阶段）；未解锁阶段的课会随进度继续生成"><b>{{ lessonCount ? `${lessonCount} 节课` : '—' }}</b>已生成</span>
               </template>
               <span v-if="path.deadlineText" class="metric"><b>{{ path.deadlineText }}</b>目标周期</span>
               <span v-if="designActive && canLearn" class="metric"><b>后续</b>课程正在准备</span>
@@ -2267,7 +2269,16 @@ const TOPOLOGY_LABELS: Record<string, string> = {
   diagnostic: '诊断决策',
   subject: '学科贯通',
 };
+/* 标签只写四个字，学员不知道这个分类在说什么；悬停给一句人话（不新增可见文案）。 */
+const TOPOLOGY_HINTS: Record<string, string> = {
+  exploratory: '这条路径以开阔视野、建立兴趣和基本概念为主',
+  builder: '这条路径以动手做出可交付的成果为主',
+  exam: '这条路径围绕考试题型与得分点组织',
+  diagnostic: '这条路径以诊断问题、作出判断和给出处理建议为主',
+  subject: '这条路径按学科体系逐章建立知识结构',
+};
 const topologyLabel = computed(() => TOPOLOGY_LABELS[String(path.value?.pathTopology || '')] || '');
+const topologyHint = computed(() => TOPOLOGY_HINTS[String(path.value?.pathTopology || '')] || '');
 const totalTasks = computed(() => allTasks.value.length);
 const doneTasks = computed(() => allTasks.value.filter((t) => t.status === 'completed').length);
 const percent = computed(() => {

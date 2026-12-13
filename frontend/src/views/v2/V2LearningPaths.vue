@@ -277,13 +277,13 @@ interface PathCard {
   id: string;
   title: string;
   desc: string;
-  /** 副行（原型 wf-pathitem__sub）：已备好的课数 · 阶段数；只存展示文案，desc 仍供搜索 */
+  /** 副行（原型 wf-pathitem__sub）：已生成的课数 · 阶段数；只存展示文案，desc 仍供搜索 */
   sub: string;
   kind: CardKind;
   stages: number;
   stageDone: number;
   percent: number;
-  /** 已组好的课数（2026-09-29 口径修正：呈现「已备好什么」，不呈现「预计你要投入多少」） */
+  /** 已组好的课数（2026-09-29 口径修正：呈现「已生成什么」，不呈现「预计你要投入多少」） */
   lessons?: number;
   retryType: 'core' | 'stage_design' | null;
   retryLabel: string;
@@ -339,12 +339,14 @@ function phaseTextOf(lc: { phase?: string | null; completedStages?: number | nul
   return `课程准备中（${done}/${lc.totalStages ?? '?'}）…`;
 }
 
-/** 原型副行（wf-pathitem__sub）：「已备好 24 节课 · 4 个阶段」；
+/** 原型副行（wf-pathitem__sub）：「已生成 24 节课 · 4 个阶段」；
     2026-11-25 去时间化：不再用任务分钟折算「约 N 小时」——那是估算，不是用户给的约束。
+    2026-12-12 复查：「已备好」会被读成整条路径的课都排好了，实际后续阶段是随进度生成的；
+    只陈述当前已生成的数量。
     数据不全回退「共 N 阶段」，一个字段都没有就留空（不编造「目标日期」——后端无此字段） */
 function buildSub(stages: number, lessons?: number) {
   const parts: string[] = [];
-  if (lessons) parts.push(`已备好 ${lessons} 节课`);
+  if (lessons) parts.push(`已生成 ${lessons} 节课`);
   if (stages) parts.push(`${stages} 个阶段`);
   return parts.join(' · ');
 }

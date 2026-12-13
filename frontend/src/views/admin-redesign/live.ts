@@ -22,7 +22,6 @@ import {
   adminRuntimeDefinitionsApi,
   adminFeedbackApi,
   adminLearningContentApi,
-  adminDevtoolsApi,
   adminHealthCenterApi
 } from '@/api/adminApi'
 import {
@@ -843,6 +842,8 @@ export async function fetchLogDetail(id: string): Promise<LogDetail> {
 }
 
 /* ================= Skill 注册表 ================= */
+type SkillStatSource = 'prompt_call_logs' | 'agent_call_logs' | 'none'
+
 interface RawSkill {
   skillId?: string
   id?: string
@@ -853,8 +854,8 @@ interface RawSkill {
   description?: string
   agentId?: string | null
   agentName?: string | null
-  stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string }
-  runtime?: { stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string } }
+  stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource }
+  runtime?: { stats?: { callCount?: number; successRate?: number; avgLatency?: number; lastCalledAt?: string; source?: SkillStatSource } }
 }
 
 export interface LiveSkillProfile {
@@ -877,6 +878,16 @@ export function skillDisplayName(idOrAgentId: string): string {
   const hit = liveSkillProfiles.value.find((p) => p.id === key)
     || liveExtraProfiles.value.find((p) => p.id === key)
   return hit?.name && hit.name !== key ? hit.name : key
+}
+
+/** id 是否在 Skill 目录（含外挂能力）里——调用日志里的 agentId 不一定带 `skill:` 前缀：
+    teaching-turn 这类「既是 Agent 又是 Skill」的调用方会记成裸 id，但它的 Skill 详情页
+    真实存在（/admin/overview?view=skill&id=teaching-turn）。总览据此决定行能不能点。 */
+export function isKnownSkillId(idOrAgentId: string): boolean {
+  const key = String(idOrAgentId || '').replace(/^(?:skill|agent):/, '')
+  if (!key) return false
+  return liveSkillProfiles.value.some((p) => p.id === key)
+    || liveExtraProfiles.value.some((p) => p.id === key)
 }
 /** Skill 目录统计时间窗口（默认 7d，历史失败不永久红点） */
 export const liveSkillStatsRange = ref<'all' | '24h' | '7d' | '30d'>('7d')
@@ -901,7 +912,8 @@ async function fetchLiveSkills(): Promise<Record<string, SkillStat>> {
       errors: calls > 0 ? Math.round(calls * (1 - rate)) : 0,
       avgMs: Number(st.avgLatency || 0),
       lastAt: st.lastCalledAt ? timeAgo(st.lastCalledAt) : '从未',
-      lastCalledAt: st.lastCalledAt ? String(st.lastCalledAt) : undefined
+      lastCalledAt: st.lastCalledAt ? String(st.lastCalledAt) : undefined,
+      source: st.source
     }
     // 主目录档案：排除外挂能力 Skill（与生产 AgentRegistry 同口径）；外挂档案单独保留
     if (isExtraSkill(id)) {
@@ -2175,6 +2187,9 @@ export async function liveCreateVirtual(data: {
 export async function liveDeleteVirtual(id: string): Promise<void> {
   await adminVirtualLearnersApi.deleteVirtualLearner(id)
   liveVirtuals.value = liveVirtuals.value.filter((v) => v.id !== id)
+  /* 总数同步减一（2026-12-12 点击走查）：此前只摘列表，卡头仍写「共 7 位 · 载入 6 位」，
+     删除后要等下次刷新才对上。分页 total 与本地列表是同一份服务端口径。 */
+  if (liveVirtualsTotal.value > 0) liveVirtualsTotal.value -= 1
 }
 
 export async function liveGetVirtualDetail(id: string): Promise<Record<string, unknown>> {
@@ -2524,26 +2539,29 @@ export interface LiveAnnouncement {
 export const liveAnnouncements = ref<LiveAnnouncement[]>([])
 
 /**
- * 运营待办三域读数（反馈 / 失败路径 / 死信）：侧栏「运营中心」角标的唯一来源。
+ * 运营待办两域读数（反馈 / 失败路径）：侧栏「运营中心」角标的数据源。
  *
  * 2026-11-01 外部评审：角标原先是「已发布公告数」——发得越多角标越大，而落地页顶部
  * 读数带写「待处理反馈 3」，同屏两个数各说各话，且角标语义（数据量）被读成了待办量。
- * 改为与运营中心页级读数带同口径的三域之和（草稿公告由 liveAnnouncements 补），
+ * 改为与运营中心页级读数带同口径的域之和（草稿公告由 liveAnnouncements 补），
  * 全 0 时角标不挂（「没有要处理的」不需要一个 0 占着导航）。
+ *
+ * 2026-12-11 走查：死信不再计入本角标，也从本聚合里移除。健康中心的
+ * runtime-outbox-dead 检查项已经把 deadCount 计入 health.abnormal，处置卡也在健康中心；
+ * 运营中心自 2026-12-05 撤掉页级读数带后没有任何死信落点——再挂进运营角标，
+ * 用户点进运营中心只会看到「1」却找不到对应的那 1 条，唯一去处仍是健康中心。
  */
-export const liveOpsPending = ref<{ feedback: number; paths: number; dead: number; loaded: boolean }>({
+export const liveOpsPending = ref<{ feedback: number; paths: number; loaded: boolean }>({
   feedback: 0,
   paths: 0,
-  dead: 0,
   loaded: false
 })
 
-/** 三域计数并行拉取：任一端点失败只让对应域保持原值，三域全失败才向上抛（角标整体不可信） */
+/** 两域计数并行拉取：任一端点失败只让对应域保持原值，两域全失败才向上抛（角标整体不可信） */
 async function fetchLiveOpsPending(): Promise<void> {
-  const [fr, sr, dr] = await Promise.allSettled([
+  const [fr, sr] = await Promise.allSettled([
     adminFeedbackApi.list({ limit: 1, status: 'new' }),
-    adminLearningContentApi.getStats(),
-    adminDevtoolsApi.getOutboxDead()
+    adminLearningContentApi.getStats()
   ])
   const next = { ...liveOpsPending.value }
   if (fr.status === 'fulfilled') {
@@ -2555,24 +2573,19 @@ async function fetchLiveOpsPending(): Promise<void> {
     const s = (sr.value.data?.data ?? sr.value.data) as { byStatus?: { failed?: number } } | null
     next.paths = Number(s?.byStatus?.failed ?? 0)
   }
-  if (dr.status === 'fulfilled') {
-    const d = (dr.value.data?.data ?? dr.value.data) as { deadCount?: number } | null
-    next.dead = Number(d?.deadCount ?? 0)
-  }
-  const anyOk = [fr, sr, dr].some((r) => r.status === 'fulfilled')
+  const anyOk = [fr, sr].some((r) => r.status === 'fulfilled')
   liveOpsPending.value = { ...next, loaded: anyOk }
   if (!anyOk && fr.status === 'rejected') throw fr.reason
 }
 
 /**
- * 运营中心页自己也在拉这三个域（页级读数带要逐域失败态）：拉到后回写共享读数，
+ * 运营中心页自己也在拉这两个域（页签角标要实时值）：拉到后回写共享读数，
  * 免得侧栏角标要点两次刷新才跟上页内数字。传 null 表示该域本轮失败、保留旧值。
  */
-export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null; paths: number | null; dead: number | null }>): void {
+export function setLiveOpsPendingCounts(part: Partial<{ feedback: number | null; paths: number | null }>): void {
   const next = { ...liveOpsPending.value }
   if (part.feedback != null) next.feedback = part.feedback
   if (part.paths != null) next.paths = part.paths
-  if (part.dead != null) next.dead = part.dead
   liveOpsPending.value = { ...next, loaded: true }
 }
 
@@ -2589,11 +2602,11 @@ async function fetchLiveHealthAbnormal(): Promise<void> {
 /** 侧栏导航徽章：只保留动态异常（待办 / 健康异常 / 近 7 天失败），0 与未读数不挂。 */
 export const liveNavBadges = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
-  // 运营中心角标 = 待办件数（反馈 / 失败路径 / 死信 / 草稿公告），与落地页读数带同一口径
-  // （2026-11-01 评审口径取代本地此前的 published 计数；公告已折入运营中心 tab）
+  // 运营中心角标 = 待办件数（反馈 / 失败路径 / 草稿公告）。死信不计入：它归健康中心，
+  // 且已由 runtime-outbox-dead 计入 health.abnormal（2026-12-11 走查，见 liveOpsPending 注释）。
   const drafts = liveAnnouncements.value.filter((a) => a.status === 'draft').length
   const p = liveOpsPending.value
-  const pending = p.feedback + p.paths + p.dead + drafts
+  const pending = p.feedback + p.paths + drafts
   if (pending > 0) out['ops-hub'] = String(pending)
   // 健康异常：health.abnormal（error/warn，不含 info）。null = 未读到，不冒充 0。
   const healthAbnormal = liveHealthAbnormal.value

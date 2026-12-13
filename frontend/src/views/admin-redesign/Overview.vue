@@ -428,6 +428,9 @@
                 <span class="t">{{ f.text }}</span>
                 <span v-if="showFeedDesc(f)" class="d">{{ feedDescShown(f) }}</span>
               </div>
+              <!-- 可点行明示出口（2026-12-12 走查）：同一列表里只有失败/降级行能点，
+                   此前只有 cursor 与悬停底色区分，看内容的人分不清哪行点得动。 -->
+              <span v-if="f.tone === 'bad' || f.tone === 'warn'" class="feedrow__act" aria-hidden="true">日志 →</span>
             </div>
           </div>
           <!-- 图标走 #icon 插槽（2026-11-02 评审 R7）：原来传字符「◌」，19px 字号在 46px 圆角块里
@@ -470,6 +473,7 @@ import {
   liveApiConfig,
   retryLiveVirtualStats, loadLiveData,
   skillDisplayName,
+  isKnownSkillId,
   recentActivityText, type LiveOverviewFull
 } from './live';
 import OvBars from './OvBars.vue';
@@ -581,8 +585,11 @@ const loopStages = computed<LoopStage[]>(() => {
          读者会算成 19+31=50 的总结成败，而其中 31 其实是评估失败的课，它们的总结
          可能完整。现在把分母说成「课后总结样本」，并点名 19/31 都是评估维度。 */
       val: evalFailed > 0
-        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结里，评估成功 ${evalOk} · 失败 ${evalFailed}`
-        : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结里，评估成功 ${evalOk}`,
+        /* 2026-12-12 1280 走查：「里，」在窄卡里把首行挤成「最近 50」，次行从「次课后」
+           开始，读起来像断句。改冒号省两字，1280 下自然断成「最近 50 次课后总结：」/
+           「评估成功 39 · 失败 11」两行。 */
+        ? `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk} · 失败 ${evalFailed}`
+        : `最近 ${d?.wrapup.sampleSize ?? 0} 次课后总结：评估成功 ${evalOk}`,
       // 视觉修复 2026-10-24：评估失败数 > 0 时阶段卡必须与「路径规划」同档转 alert，
       // 不能继续绿框（同屏「失败 N」+ 绿色阶段卡会被读成互相矛盾）
       tone: evalFailed > 0 ? 'alert' : 'done',
@@ -962,6 +969,10 @@ const simHeadline = computed(() => {
      失败 57 次」下面，两行都是失败、对象和分母却完全不同，行内没有任何区分线索。
      统计对象写进行内文案——「系统」是谁一眼可见。 */
   if (r.systemFailureRate >= 20) return `需要关注：虚拟学习者系统失败率 ${r.systemFailureRate}%`
+  /* failureRateTone 在「有失败但占比未到 20%」时也会给 warn；此时不能再说「运行平稳」，
+     否则待处理事项会出现「健康检查 2 项需关注 · 运行平稳」这种自相矛盾的组合
+     （2026-12-11 走查实见）。 */
+  if (r.failed > 0) return `仿真系统失败 ${r.failed} 场`
   return '运行平稳'
 })
 const simTitle = computed(() => {
@@ -1052,14 +1063,22 @@ const vlTiles = computed<MkStatItem[]>(() => {
       tone: ready && r.staleCount > 0 ? 'warn' : ''
     },
     {
+      /* 六格里唯一没有口径的一格（2026-12-12 走查）：屏上只有「38%」，读不出
+         是今日完成率、已结束会话完成率，还是含在跑会话的全量完成率。 */
       label: '完成率',
-      value: vlValue(hasSessions ? vlPct(r.completionRate) : '—')
+      value: vlValue(hasSessions ? vlPct(r.completionRate) : '—'),
+      title: hasSessions
+        ? `已完成 ${r.completed} 条 ÷ 全部 ${r.totalSessions} 条虚拟会话（全量，不限今日；仍在跑/排队的会话也计入分母）`
+        : '全部虚拟会话中已完成的比例；当前没有会话，所以不显示 0%'
     },
     {
       label: '系统失败率',
       value: vlValue(hasSessions ? vlPct(r.systemFailureRate) : '—'),
       tone: ready && hasSessions && failTone !== 'muted' ? failTone : '',
-      title: '人为终止不计入'
+      /* 只写「人为终止不计入」时，17% 的分母仍要靠猜（是全部会话还是已结束会话） */
+      title: hasSessions
+        ? `系统/上游失败 ${r.failed} 条 ÷ 全部 ${r.totalSessions} 条虚拟会话；人为终止（${r.abandoned} 条）不计入`
+        : '系统/上游失败 ÷ 全部虚拟会话；人为终止不计入。当前没有会话，所以不显示 0%'
     }
   ]
 })
@@ -1230,9 +1249,16 @@ const skillIdOf = (agentId: string) => String(agentId || '').replace(/^(?:skill|
  * 调用量行点击（2026-12-04 高分屏逐按钮验收）：
  * 榜单同时含 Skill（skill:xxx）与无 Skill 注册的 Agent（path-agent 等）。后者此前
  * 一律跳 Skill 详情，页面落「未找到该 Skill」并连打 3 个 404；这类行只由编排流程
- * 记录、没有可打开的详情，所以不伪装成按钮，只有真实 Skill 行可点。
- */
-const isSkillCaller = (agentId: string) => String(agentId || '').startsWith('skill:')
+ * 记录、没有可打开的详情。
+ *
+ * 2026-12-12 走查：判「有没有详情」不能只看 `skill:` 前缀——teaching-turn 这类
+ * 「既是 Agent 又是 Skill」的调用方在 agent_call_logs 里记成裸 id，但它确实在
+ * Skill 目录里、详情页可达（实测 /admin/overview?view=skill&id=teaching-turn 正常）。
+ * 原实现让榜单第 1 名（674 次调用，页面最大的可下钻对象）独独点不动，只有悬停
+ * 才说明「没有独立 Skill 详情」，与下面四行形成假 affordance。
+ * 现在：带前缀 或 目录里登记过 → 可点；两者都不满足（path-agent 等纯编排 Agent）
+ * 才保持不可点，避免 404。 */
+const isSkillCaller = (agentId: string) => String(agentId || '').startsWith('skill:') || isKnownSkillId(agentId)
 function openCaller(agentId: string) {
   if (!isSkillCaller(agentId)) return
   openSubPage('skill', skillIdOf(agentId))
@@ -1689,7 +1715,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 .loop__no { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 html[data-theme='dark'] .loop__step--alert .loop__no { color: var(--mk-amber); }
 .loop__name { font-weight: 700; font-size: var(--mk-fs-emphasis); color: var(--mk-ink); }
-.loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); }
+.loop__val { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--mk-ink); word-break: keep-all; }
 /* 指标行 = 数值 + 失败徽章（错误内联，2026-10-03）：徽章可点，需手型与文字对齐。
    6px 是「读数 + 失败徽章」的粘连档：改 8 会把徽章从读数上拆开，改 4 又会让徽章贴字，
    与 4/8 阶梯的页级收敛分开处理。 */
@@ -1763,6 +1789,12 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   white-space: nowrap;
 }
 .feedrow__grow { min-width: 0; display: grid; gap: 2px; align-content: start; }
+/* 可点行行尾出口（与「待处理事项」的轻链同一语言）：失败行点进去是执行日志 */
+.feedrow__act {
+  margin-left: auto; align-self: center; flex: none;
+  color: var(--mk-blue-text); font-size: var(--mk-fs-micro); font-weight: 700;
+  white-space: nowrap;
+}
 .feedrow__grow .t {
   font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1887,7 +1919,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
   white-space: nowrap;
 }
 .rankrow__failed:not(.rankrow__failed--zero) { color: var(--mk-red); }
-.rankrow__failed--zero { color: var(--mk-faint); font-weight: 500; }
+.rankrow__failed--zero { color: var(--mk-faint); font-weight: 400; }
 .rankrow__failed--hot { color: var(--mk-red); font-weight: 800; }
 .rankrow__rate {
   width: 56px;
@@ -1906,6 +1938,27 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* 列头用独立类：不挂 .rankrow__failed 以免吃红字规则（表头保持中性 faint） */
 .rankrow__col-failed { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
 .rankrow__col-rate { width: 56px; text-align: right; color: var(--mk-faint); font-weight: 600; }
+/* 4K 列宽（2026-12-12 多分辨率走查）：字号随 ≥2000/≥2800 档抬到 14/16px，
+   而三列仍写死 56–68px——「失败次数」四个字在 16px 下需要 64px，表头被折成
+   「失败次 / 数」两行，行内数字与表头也错开。列宽随字号同步放宽。 */
+@media (min-width: 2000px) {
+  .rankrow__calls { width: 84px; }
+  .rankrow__failed,
+  .rankrow__col-failed { width: 72px; }
+  .rankrow__rate,
+  .rankrow__col-rate { width: 64px; }
+  /* 2026-12-12 高分辨率走查：名称列固定 200px，2560 下「simulation-learn-turn · 虚拟…」
+     仍被切在 Skill 名中间，而进度条已长到 500px+；宽屏放宽名称列（各行同宽，条形起点仍对齐）。 */
+  .rankrow__grow { flex-basis: 340px; }
+}
+@media (min-width: 2800px) {
+  .rankrow__calls { width: 96px; }
+  .rankrow__failed,
+  .rankrow__col-failed { width: 84px; }
+  .rankrow__rate,
+  .rankrow__col-rate { width: 74px; }
+  .rankrow__grow { flex-basis: 400px; }
+}
 /* 待处理事项行：单行主句，动作钮右对齐（口径副行 2026-10-22 已删）。
    2026-12-02：行首圆点改为左侧 3px 告警边框——整行高度上都能看到档位，
    不再是一颗 7px 的点（扫读时容易漏）。 */
@@ -1958,6 +2011,16 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    1600 起三列可容纳 ~120px 名称列，恢复原布局。 */
 @media (min-width: 1101px) and (max-width: 1599px) {
   .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 2026-12-12 走查：两列档下第三张卡（虚拟学习者）独自落在第二行左列，
+     右半屏留一块约 300px 高的空区（1440 实测 665×236 全空）。参考卡不是待办队列，
+     占满整行更像一条读数带；六格读数同档改三列两行，避免宽卡里标签与数值隔半屏。 */
+  .row3 > .mk-card.ov-card--vl { grid-column: 1 / -1; }
+  /* 整行宽度下六格排成一行读数带（不是 3×2 的稀疏表）：卡高从 ~200 收到 ~130，
+     标签与数值仍在同一格里按「上标签、下数字」读。 */
+  .mk-card.ov-card--vl .ov-vl__strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat) { border-top: 0; }
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:nth-child(odd)) { border-left: 1px solid var(--mk-line); }
+  .mk-card.ov-card--vl .ov-vl__strip.mk-stat-strip--grid :deep(.mk-stat:first-child) { border-left: 0; }
 }
 /* ≤700 手机：单列后卡片内宽仍只有 ~300px，同样扣不动 264px 定宽列。
    收起占比条（纯视觉辅助，名次与调用数已编码差距），并把两列数字收到表头四字宽；

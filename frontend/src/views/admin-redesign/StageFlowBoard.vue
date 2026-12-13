@@ -2,7 +2,7 @@
   阶段流转工作台（2026-12-05 用户走查 Request D）。
 
   把单阶段视图从「一张自由画布」改成「两个可切换视图 + 一处口径说明」：
-  - 默认「分组表」：一行一个字段，能读的人话名 + 次行机器标识 + 去向/标记成列。
+  - 默认「字段表」：一行一个字段，能读的人话名 + 次行机器标识 + 去向/标记成列。
   - 可选「连线图」：保留原先的字段血缘画布（DataFlowGraph），给需要看拓扑的人。
   切换状态存 localStorage，读者选过一次就记住。
 
@@ -12,7 +12,7 @@
 -->
 <template>
   <div class="sfb">
-    <!-- 一条工具栏（2026-12-05 收尾第 3 轮）：此前「分组表 | 连线图」+ 居中浮着的
+    <!-- 一条工具栏（2026-12-05 收尾第 3 轮）：此前「字段表 | 连线图」+ 居中浮着的
          `N 条字段路由 · M 个数据族` + 右端「查看编排文件」占一行，下面再一行搜索 + 两个筛选，
          页头还有第三个搜索框——四层横向控件叠着，左缘对不齐。
          现在：视图切换在最左，紧接唯一一个搜索框（阶段内筛选 + 跨阶段命中都在这一框里），
@@ -84,7 +84,7 @@
           class="sfb__select"
           size="sm"
           :options="roleSelectOptions"
-          aria-label="按必填性筛选"
+          aria-label="按字段角色筛选"
         />
         <MkSelect
           v-model="producerFilter"
@@ -129,6 +129,10 @@
           <dd>「产出方 × 字段」的一行声明：谁产了它、交给谁、是否累积。角标「N 条」= 本阶段有几行。</dd>
         </div>
         <div class="sfb__gloss-row">
+          <dt>字段角色</dt>
+          <dd>字段声明的 promptRole：必填 / 可选补充 / 隐式推断 / 公开回复 / 方案产出 / 派生展示 / 控制信号。决定它进提示词哪一段、是否对外可见。</dd>
+        </div>
+        <div class="sfb__gloss-row">
           <dt>数据族</dt>
           <dd>按含义给字段分的组（如「课堂诊断」），只用于分组与筛选，<em>不是</em>数据库表。</dd>
         </div>
@@ -142,6 +146,7 @@
 
     <StageFieldTable
       v-if="view === 'table'"
+      ref="tableRef"
       :chips="filteredChips"
       :focus-field-id="tableFocusField"
       :filter-active="filterActive"
@@ -153,7 +158,7 @@
     />
 
     <!-- 连线图 = 「形状 / 交接」视图（2026-12-10 各司其职）：字段级属性不在画布上展开，
-         点芯片只做「高亮这条路线 + 给出定位条」，字段详情与字段清单都回到分组表。 -->
+         点芯片只做「高亮这条路线 + 给出定位条」，字段详情与字段清单都回到字段表。 -->
     <DataFlowGraph
       v-else
       :key="`${stage}-${reloadTick}`"
@@ -182,8 +187,8 @@ type View = 'table' | 'graph'
 const VIEWS: Array<{ id: View; label: string; hint: string }> = [
   {
     id: 'table',
-    label: '分组表',
-    hint: '一行一个字段：产出方、必填性、类型、去向、标记。查「这个字段谁产出、交给谁」用这张表。',
+    label: '字段表',
+    hint: '一行一个字段，按数据族分组：产出方、字段角色、类型、去向、标记。查「这个字段谁产出、交给谁」用这张表。',
   },
   {
     id: 'graph',
@@ -228,13 +233,25 @@ function readPref(): View {
 const view = ref<View>(readPref())
 /* 术语解释就地展开（默认收起）：只解释首屏出现的四个词，完整词条在 /admin/glossary */
 const showGlossary = ref(false)
+/* 表格视图是 v-if 挂载：来回切时把阅读位置带过去，不让读者从第 40 行被丢回第 1 行 */
+const tableRef = ref<InstanceType<typeof StageFieldTable> | null>(null)
+const tableScrollTop = ref(0)
 
-function setView(next: View) {
+function setView(next: View, opts: { keepScroll?: boolean } = {}) {
+  if (view.value === next) return
+  if (view.value === 'table' && next !== 'table') {
+    tableScrollTop.value = tableRef.value?.getScrollTop?.() ?? 0
+  }
   view.value = next
   try {
     localStorage.setItem(PREF_KEY, next)
   } catch {
     /* 存不下不影响本次切换 */
+  }
+  /* 连线图「在字段表查看」会紧接着定位到某一行（keepScroll:false）——先写回旧位置
+     会和那次定位抢同一个 nextTick，看起来像点了没反应。 */
+  if (next === 'table' && opts.keepScroll !== false) {
+    void nextTick(() => tableRef.value?.setScrollTop?.(tableScrollTop.value))
   }
 }
 
@@ -270,10 +287,10 @@ const roleFilter = ref('')
 const producerFilter = ref('')
 /* 数据族筛选（2026-12-10）：连线图退成形状视图后，按族收窄这件事只在这张表里做 */
 const familyFilter = ref('')
-/** 从连线图「在分组表查看」带过来的字段：表格滚到该行并闪一下 */
+/** 从连线图「在字段表查看」带过来的字段：表格滚到该行并闪一下 */
 const tableFocusField = ref('')
 
-/* 从 Skill 详情「查看全部 N 项」进来（2026-12-10）：必须**同时切到分组表**。
+/* 从 Skill 详情「查看全部 N 项」进来（2026-12-10）：必须**同时切到字段表**。
    筛选只作用在表上——停在连线图时读者看到的是一张没变化的画布，会以为跳转没生效。
    这里直接改 view，不走 setView：跳转是一次性语境，不该覆盖读者记住的视图偏好。 */
 watch(
@@ -299,7 +316,7 @@ const producerOptions = computed(() => [...new Set(props.chips.map((c) => c.agen
 
 /* MkSelect 的 options 形态（含「全部」空值档）；原生 <option value=""> 的等价物 */
 const roleSelectOptions = computed(() => [
-  { value: '', label: '全部必填性' },
+  { value: '', label: '全部角色' },
   ...roleOptions.value.map((r) => ({ value: r.id, label: r.label }))
 ])
 const producerSelectOptions = computed(() => [
@@ -357,10 +374,10 @@ function openCrossHit(hit: { stageId: string; fieldId: string }) {
   emit('open-global-field', hit)
 }
 
-/** 连线图「在分组表查看」：切回表格并把筛选清掉（被筛掉的字段滚不过去也看不到），
+/** 连线图「在字段表查看」：切回表格并把筛选清掉（被筛掉的字段滚不过去也看不到），
     再把这个字段交给表格做定位高亮。 */
 function onOpenInTable(chip: FlowChip, stageId?: string) {
-  setView('table')
+  setView('table', { keepScroll: false })
   resetFilters()
   /* 上游桥接字段不在本阶段的表里（连线图会把它展示成参考卡）：
      先去产出方阶段，再定位——直接设焦点会在旧表里查无此行，点击看起来像没反应。 */
@@ -373,6 +390,9 @@ function onOpenInTable(chip: FlowChip, stageId?: string) {
    留着会让读者看到一张空表却不知道是「真没有」还是「筛掉了」。 */
 watch(() => props.stage, () => {
   resetFilters()
+  /* 换了阶段，行号没有意义：回到表头，别停在新阶段的中段 */
+  tableScrollTop.value = 0
+  void nextTick(() => tableRef.value?.setScrollTop?.(0))
 })
 
 /* 本表口径写清楚（Request D 病根 5：同一概念三套数字）。 */

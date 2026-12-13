@@ -346,19 +346,19 @@ describe('C. AuditLogs 筛选栏：动作 / 失败动作 条件联动', () => {
     await nextTick();
     expect(dims(w)).toEqual(['时间范围', '状态', '类别', '动作']);
     expect(dims(w).filter((d) => d === '失败动作')).toHaveLength(0);
-    // 两枚同默认值的下拉不再并列：全页只有一枚「全部动作」选项源
-    expect(filterOptions(w as never, '动作')[0]).toBe('全部动作');
+    // 前缀已写「动作」/「失败动作」，默认值统一为「全部」，不再复读维度名
+    expect(filterOptions(w as never, '动作')[0]).toBe('全部');
     w.unmount();
   });
 
-  it('状态切到「仅失败」：「动作」让位，「失败动作」出现（默认「全部失败动作」）', async () => {
+  it('状态切到「仅失败」：「动作」让位，「失败动作」出现（默认「全部」）', async () => {
     const w = await mountAudit();
     await nextTick();
     await chooseFilter(w as never, '状态', '仅失败');
     await flushPromises();
     await nextTick();
     expect(dims(w)).toEqual(['时间范围', '状态', '类别', '失败动作']);
-    expect(filterOptions(w as never, '失败动作')[0]).toBe('全部失败动作');
+    expect(filterOptions(w as never, '失败动作')[0]).toBe('全部');
     w.unmount();
   });
 
