@@ -39,6 +39,7 @@ import { safeJsonParse } from '../../utils/safe-json';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../virtual-lab/session-factory';
+import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 import {
   parseStoryContext,
   buildSessionConversations,
@@ -124,7 +125,7 @@ export function registerSessionLifecycleRoutes(router: Router): void {
  * 创建虚拟用户
  * POST /api/admin/virtual-learners
  */
-router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Request, res) => {
+router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Request, res, next) => {
   try {
     const {
       name,
@@ -142,10 +143,7 @@ router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Reque
     } = req.body;
     
     if (!name) {
-      return res.status(400).json({
-        success: false,
-        error: '名称不能为空'
-      });
+      throw new BadRequestError('名称不能为空');
     }
 
     const normalizedLearningGoal = typeof learningGoal === 'string' ? learningGoal.trim() : '';
@@ -226,6 +224,10 @@ router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Reque
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('创建虚拟用户失败:', error);
     res.status(500).json({
       success: false,
@@ -582,14 +584,14 @@ router.get('/settings', async (_req: Request, res) => {
   }
 });
 
-router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: Request, res) => {
+router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: Request, res, next) => {
   try {
     const body = req.body || {};
     if (body.virtualLearnerRpmLimit !== undefined && !Number.isInteger(body.virtualLearnerRpmLimit)) {
-      return res.status(400).json({ success: false, error: 'virtualLearnerRpmLimit 必须是整数' });
+      throw new BadRequestError('virtualLearnerRpmLimit 必须是整数');
     }
     if (body.autopilotConcurrencyLimit !== undefined && !Number.isInteger(body.autopilotConcurrencyLimit)) {
-      return res.status(400).json({ success: false, error: 'autopilotConcurrencyLimit 必须是整数' });
+      throw new BadRequestError('autopilotConcurrencyLimit 必须是整数');
     }
     const settings = await updateVirtualLabSettings(body);
     await applyRpmLimitsFromSettings().catch(() => undefined);
@@ -598,22 +600,23 @@ router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: 
     const stats = getRpmLimitStats();
     res.json({ success: true, data: { settings, rpm: stats.virtualLearner } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('更新虚拟学习者设置失败:', error);
     res.status(500).json({ success: false, error: error.message || '更新虚拟学习者设置失败' });
   }
 });
 
-router.get('/:id', async (req: Request, res) => {
+router.get('/:id', async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     
     const profile = await findProfileDetail(id);
     
     if (!profile) {
-      return res.status(404).json({
-        success: false,
-        error: '虚拟用户不存在'
-      });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     const { profileData } = await ensureProfileStoryPool(profile);
@@ -641,6 +644,10 @@ router.get('/:id', async (req: Request, res) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取虚拟用户详情失败:', error);
     res.status(500).json({
       success: false,
@@ -653,24 +660,21 @@ router.get('/:id', async (req: Request, res) => {
  * 更新虚拟用户画像
  * PUT /api/admin/virtual-learners/:id
  */
-router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Request, res) => {
+router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     
     const profile = await findProfileById(id);
     
     if (!profile) {
-      return res.status(404).json({
-        success: false,
-        error: '虚拟用户不存在'
-      });
+      throw new NotFoundError('虚拟用户不存在');
     }
     
     // 改的是关联账号的用户名；模板卡没有关联账号（userId 为空），明确拒绝而不是拿 null 去查。
     // 必须在进锁之前判定：锁回调的返回值是更新后的档案，不能在里面 return 响应。
     const wantsRename = typeof req.body.name === 'string' && req.body.name.trim().length > 0;
     if (wantsRename && !profile.userId) {
-      return res.status(400).json({ success: false, error: '该档案没有关联账号（模板卡），无法修改用户名' });
+      throw new BadRequestError('该档案没有关联账号（模板卡），无法修改用户名');
     }
     const renameTo = wantsRename ? profile.userId : null;
 
@@ -751,6 +755,10 @@ router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Req
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('更新虚拟用户画像失败:', error);
     res.status(500).json({
       success: false,
@@ -764,7 +772,7 @@ router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Req
  * DELETE /api/admin/virtual-learners/:id
  * 保护：仅 isVirtualLearner 用户可删（真实用户 409）；级联清单写 admin_audit_logs。
  */
-router.delete('/:id', async (req: Request, res) => {
+router.delete('/:id', async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     /* 删除前先叫停该学习者的活跃运行（撤租约 + 停自动驾驶）——见 stopLiveRunsForProfile：
@@ -808,10 +816,7 @@ router.delete('/:id', async (req: Request, res) => {
       });
     }
     if (error?.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
-      return res.status(404).json({
-        success: false,
-        error: error.message
-      });
+      return next(new NotFoundError(error.message));
     }
     logger.error('删除虚拟用户失败:', error);
     res.status(500).json({
@@ -825,20 +830,20 @@ router.delete('/:id', async (req: Request, res) => {
  * 启动模拟会话
  * POST /api/admin/virtual-learners/:id/start-session
  */
-router.post('/:id/start-session', validateBody(startSessionBodySchema), async (req: Request, res) => {
+router.post('/:id/start-session', validateBody(startSessionBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
-      return res.status(400).json({ success: false, error: 'frictionBudget 不合法' });
+      throw new BadRequestError('frictionBudget 不合法');
     }
     const autopilotChoice = parseSessionAutopilotOption(autopilotOption);
     if (autopilotChoice.error) {
-      return res.status(400).json({ success: false, error: autopilotChoice.error });
+      throw new BadRequestError(autopilotChoice.error);
     }
     const session = await createSessionForProfile(id, { storyId, storyIndex, frictionBudget });
     if (!session) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
     /* 2026-10-21 口径统一：「运行」= 建会话 + 立刻开自动驾驶。
        此前只建会话（status=created）就返回，前端再跳画像页——列表里这一行仍是「已停止」，
@@ -847,6 +852,10 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
     const autopilot = await startSessionAutopilot(session.id, autopilotChoice.skip);
     res.json({ success: true, data: { ...session, autopilot } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     const status = Number(error?.status) || 500;
     if (status >= 500) logger.error('启动模拟会话失败:', error);
     res.status(status).json({

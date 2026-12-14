@@ -29,6 +29,7 @@ import { logger } from '../../utils/logger';
 import { buildNonVirtualUserWhere, isTestAccountUser } from '../../utils/test-account';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../core/app-error';
 
 const router = express.Router();
 
@@ -200,7 +201,7 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const {
@@ -214,18 +215,12 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
     } = req.body;
 
     if (!email || !password || !name) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'email、password、name 为必填项' }
-      });
+      throw new BadRequestError('email、password、name 为必填项');
     }
 
     const passwordError = validatePasswordRule(String(password));
     if (passwordError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: passwordError }
-      });
+      throw new BadRequestError(passwordError);
     }
 
     // isAdmin 严格布尔解析：仅接受 true（兼容字符串 'true'），
@@ -234,10 +229,7 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
 
     const allowedRoles = ['user', 'admin'];
     if (typeof role !== 'string' || !allowedRoles.includes(role)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: `role 仅支持 ${allowedRoles.join(' / ')}` }
-      });
+      throw new BadRequestError(`role 仅支持 ${allowedRoles.join(' / ')}`);
     }
 
     // isAdmin 与 role 强绑定：管理员时强制 'admin'；
@@ -246,10 +238,7 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
 
     const existing = await findUserByEmail(email);
     if (existing) {
-      return res.status(409).json({
-        success: false,
-        error: { message: '邮箱已存在' }
-      });
+      throw new ConflictError('邮箱已存在');
     }
 
     const hashedPassword = await bcrypt.hash(String(password), SALT_ROUNDS);
@@ -293,7 +282,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
@@ -302,17 +291,11 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     const existing = await findUserEditableFields(userId);
 
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     if (typeof isAdmin === 'boolean' && userId === operatorId && isAdmin === false) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '不能取消当前登录管理员的管理员权限' }
-      });
+      throw new BadRequestError('不能取消当前登录管理员的管理员权限');
     }
 
     // 最后管理员保护：把管理员降为普通用户前，确认降级后仍留有管理员
@@ -321,12 +304,9 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     if (typeof isAdmin === 'boolean' && isAdmin === false && existing.isAdmin) {
       const remainingAdmins = await countActiveAdmins() - 1;
       if (remainingAdmins < 1) {
-        return res.status(409).json({
-          success: false,
-          error: {
-            code: 'LAST_ADMIN_PROTECTED',
-            message: '系统至少需要保留 1 名管理员，无法降级最后的管理员'
-          }
+        throw new AppError('系统至少需要保留 1 名管理员，无法降级最后的管理员', {
+          status: 409,
+          code: 'LAST_ADMIN_PROTECTED'
         });
       }
     }
@@ -334,10 +314,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     if (email && email !== existing.email) {
       const duplicated = await findUserByEmail(String(email));
       if (duplicated) {
-        return res.status(409).json({
-          success: false,
-          error: { message: '邮箱已存在' }
-        });
+        throw new ConflictError('邮箱已存在');
       }
     }
 
@@ -353,10 +330,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
     if (password) {
       const passwordError = validatePasswordRule(String(password));
       if (passwordError) {
-        return res.status(400).json({
-          success: false,
-          error: { message: passwordError }
-        });
+        throw new BadRequestError(passwordError);
       }
       data.password = await bcrypt.hash(String(password), SALT_ROUNDS);
       // 管理员重置密码：递增 tokenVersion，该用户所有旧 JWT 立即失效
@@ -409,13 +383,13 @@ router.post('/:id/unlock-login', async (req, res, next) => {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
     const user = await findUserDetailForAdmin(userId, true);
     if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+      throw new NotFoundError('用户不存在');
     }
 
     setAuditAction(res, 'user-unlock-login', { targetType: 'user', targetId: userId });
@@ -442,22 +416,16 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
     if (!(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every((item: any) => typeof item === 'string'))) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'ids 必须是 1-100 个用户 ID 字符串的数组' }
-      });
+      throw new BadRequestError('ids 必须是 1-100 个用户 ID 字符串的数组');
     }
 
     if (operatorId && ids.includes(operatorId)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '批量删除中不能包含当前登录管理员账号' }
-      });
+      throw new BadRequestError('批量删除中不能包含当前登录管理员账号');
     }
 
     // 虚拟学习者保护：虚拟用户由虚拟学习者管理模块维护，不允许在此直接删除
@@ -478,12 +446,9 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     if (adminsInBatch.length > 0) {
       const remainingAdmins = await countActiveAdmins() - adminsInBatch.length;
       if (remainingAdmins < 1) {
-        return res.status(409).json({
-          success: false,
-          error: {
-            code: 'LAST_ADMIN_PROTECTED',
-            message: '系统至少需要保留 1 名管理员，批量删除中不能包含最后的管理员'
-          }
+        throw new AppError('系统至少需要保留 1 名管理员，批量删除中不能包含最后的管理员', {
+          status: 409,
+          code: 'LAST_ADMIN_PROTECTED'
         });
       }
     }
@@ -516,24 +481,18 @@ router.patch('/:id/role', validateBody(updateUserRoleBodySchema), async (req, re
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
     const { role } = req.body;
 
     if (!['admin', 'user'].includes(role)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'role 仅支持 admin 或 user' }
-      });
+      throw new BadRequestError('role 仅支持 admin 或 user');
     }
 
     if (userId === operatorId && role !== 'admin') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '不能取消当前登录管理员的管理员权限' }
-      });
+      throw new BadRequestError('不能取消当前登录管理员的管理员权限');
     }
 
     // 操作审计：角色变更前快照旧实体
@@ -575,7 +534,7 @@ router.delete('/:id', async (req, res, next) => {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
@@ -589,10 +548,7 @@ router.delete('/:id', async (req, res, next) => {
     const target = await findUserDeleteTarget(userId);
 
     if (!target) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     // 已软删账号重复删除：409 幂等语义，与 404 区分

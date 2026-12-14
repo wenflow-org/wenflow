@@ -1,0 +1,371 @@
+{
+  "generatedAt": "2026-12-14",
+  "rule": "业务错误走 AppError + 全局 handler；路由内联 4xx/5xx 与 throw new Error 只降不升",
+  "files": [
+    {
+      "file": "src/routes/adaptive-guidance.routes.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin-auth.ts",
+      "inlineErrorResponses": 5,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/achievements.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/agent-prompts.ts",
+      "inlineErrorResponses": 5,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/announcements.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/api-config.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/audit-logs.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/content-review.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/devtools.ts",
+      "inlineErrorResponses": 6,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/export.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/feedback.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/field-routings.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/goal-conversations.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/health-center.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/infra-models.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/learning-content.ts",
+      "inlineErrorResponses": 16,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/mcp.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/memory-review.ts",
+      "inlineErrorResponses": 21,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/memory-traces.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/model-providers.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/model-registry.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/notifications.ts",
+      "inlineErrorResponses": 16,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/ops-observability.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/platform-log-triage.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/platform.logs.routes.ts",
+      "inlineErrorResponses": 6,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/platform.ts",
+      "inlineErrorResponses": 11,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/plugins.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/presets.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/profile-learner-models.ts",
+      "inlineErrorResponses": 13,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/projection-access-grants.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/prompt-ops-overviews.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/prompt-ops.ts",
+      "inlineErrorResponses": 5,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/runtime-definitions.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/session-audits.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/session-console.ts",
+      "inlineErrorResponses": 5,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/sessions.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/skill-model-configs.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/skills.diagnostics.routes.ts",
+      "inlineErrorResponses": 6,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/skills.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/token-cost.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/users.ts",
+      "inlineErrorResponses": 8,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-blackbox.ts",
+      "inlineErrorResponses": 16,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-ops.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 1
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-path.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-shared.ts",
+      "inlineErrorResponses": 0,
+      "throwNewError": 6
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-simulation.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-teaching.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.projections.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.session-lifecycle.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.session-views.ts",
+      "inlineErrorResponses": 11,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/admin/virtual-learners.story-drafts.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/agents.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/ai-teaching.routes.helpers.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/ai-teaching.routes.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 2
+    },
+    {
+      "file": "src/routes/ai-teaching.secondary.routes.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/announcements.ts",
+      "inlineErrorResponses": 1,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/auth.ts",
+      "inlineErrorResponses": 10,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/feedback.ts",
+      "inlineErrorResponses": 6,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/goal-conversation.ts",
+      "inlineErrorResponses": 16,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/learning.helpers.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/learning.path-mutations.routes.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/learning.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/materials.routes.ts",
+      "inlineErrorResponses": 17,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/metrics.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/notifications.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/prompt-lab-variants.ts",
+      "inlineErrorResponses": 5,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/prompt-lab.ts",
+      "inlineErrorResponses": 23,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/state-tracking.routes.ts",
+      "inlineErrorResponses": 6,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/user-agent-model-configs.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/user-api-config.ts",
+      "inlineErrorResponses": 7,
+      "throwNewError": 2
+    },
+    {
+      "file": "src/routes/user-developer.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/routes/user-mcp.ts",
+      "inlineErrorResponses": 3,
+      "throwNewError": 2
+    },
+    {
+      "file": "src/routes/users.ts",
+      "inlineErrorResponses": 4,
+      "throwNewError": 0
+    }
+  ]
+}

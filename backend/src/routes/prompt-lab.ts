@@ -13,6 +13,7 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError } from '../core/app-error';
 import { rejectPromptLabFileMutation } from '../middleware/prompt-file-truth.middleware';
 import fs from 'fs/promises';
 import path from 'path';
@@ -195,12 +196,12 @@ router.get('/compile-spec', async (req, res) => {
  * v4：核心文件（prompts/core/<skillId>.yaml）确定性编译预览（dry run，不写文件/DB）
  * 守门：结构合法 + 字段冻结 + 含义冻结（semanticJudge:false 可跳过第三查）
  */
-router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async (req, res) => {
+router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.body?.skillId);
     const loaded = loadCoreFile(skillId);
     if (!loaded) {
-      return res.status(404).json({ error: `核心文件不存在: prompts/core/${skillId}.yaml` });
+      throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
     }
     if (!loaded.core) {
       return res.status(400).json({ error: '核心文件 schema 不合法', diagnostics: loaded.diagnostics });
@@ -234,6 +235,10 @@ router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async
         (!semantic || decideSemanticGate(semantic, { confirmUncertain: req.body?.confirmUncertain === true }) === 'pass')
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('Core compile error:', error);
     res.status(500).json({ error: '编译失败', details: (error as Error).message });
   }
@@ -246,7 +251,7 @@ router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async
  * 说明：v4 产物为确定性渲染，不经 compilePrompt LLM 改写；不回写 skill_model_configs（路由配置不动）
  * 2026-12-01：产物层删除后不再写 md；② 失败即整体阻断，避免 DB 版本号领先 SSOT。
  */
-router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async (req, res) => {
+router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.body?.skillId);
     const agentId = `skill:${skillId}`;
@@ -255,7 +260,7 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
     await serializePublish(agentId, async () => {
       const loaded = loadCoreFile(skillId);
       if (!loaded) {
-        return res.status(404).json({ error: `核心文件不存在: prompts/core/${skillId}.yaml` });
+        throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
       }
       if (!loaded.core) {
         return res.status(400).json({ error: '核心文件 schema 不合法', diagnostics: loaded.diagnostics });
@@ -270,10 +275,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         : null;
       if (asVariant) {
         if (!VARIANT_KEY_RE.test(asVariant.variant)) {
-          return res.status(400).json({ error: 'asVariant.variant 需为 1-8 位字母/数字/_-' });
+          throw new BadRequestError('asVariant.variant 需为 1-8 位字母/数字/_-');
         }
         if (!Number.isInteger(asVariant.weight) || asVariant.weight < 1 || asVariant.weight > 99) {
-          return res.status(400).json({ error: 'asVariant.weight 需为 1-99 的整数（百分比）' });
+          throw new BadRequestError('asVariant.weight 需为 1-99 的整数（百分比）');
         }
       }
 
@@ -303,8 +308,8 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       if (activeForClassification) {
         const activeSnapshot = resolveCoreSnapshot(activeForClassification.metadata, skillId);
         if (!activeSnapshot.core) {
-          return res.status(409).json({
-            error: activeSnapshot.error,
+          throw new AppError(activeSnapshot.error ?? '核心文件快照不可用', {
+            status: 409,
             code: 'ACTIVE_CORE_SNAPSHOT_REQUIRED',
           });
         }
@@ -358,11 +363,14 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
           ...(developerApproval ? { developerApprovalReference: developerApproval.reference } : {}),
         });
       } catch (error) {
-        return res.status(422).json({
-          error: '发布前校验未通过（manifest 或核心文件哈希校验失败），未写入任何数据',
-          code: 'PUBLISH_PREFLIGHT_FAILED',
-          details: (error as Error).message,
-        });
+        throw new AppError(
+          '发布前校验未通过（manifest 或核心文件哈希校验失败），未写入任何数据',
+          {
+            status: 422,
+            code: 'PUBLISH_PREFLIGHT_FAILED',
+            details: (error as Error).message,
+          }
+        );
       }
       // manifest 缺失不再抛错（降级为警告）：metadata 携带 manifest-missing 标记
       const metadataInfo = JSON.parse(metadata) as { promptLab?: { runtimeContractSource?: string } };
@@ -376,10 +384,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       if (asVariant) {
         const activeRows = await listActivePromptRows(agentId);
         if (activeRows.some((r) => r.variant === asVariant.variant)) {
-          return res.status(409).json({ error: `变体 ${asVariant.variant} 已存在（同 agent 变体键唯一）` });
+          throw new ConflictError(`变体 ${asVariant.variant} 已存在（同 agent 变体键唯一）`);
         }
         if (activeRows.filter((r) => r.variant).length >= 4) {
-          return res.status(409).json({ error: '实验臂上限 4 个（避免分流碎片化）' });
+          throw new ConflictError('实验臂上限 4 个（避免分流碎片化）');
         }
       }
 
@@ -388,9 +396,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       // 重启 sync 会因 metadata 版本差再生成一个 system-sync 版本；这里先写文件，
       // 失败则整体阻断、数据库一个字节都不写，保持「文件 = 真源」。
       if (!asVariant && !writeCoreVersionToCoreFile(skillId, compiled.coreVersion)) {
-        return res.status(500).json({
-          error: 'coreVersion 回写 core.yaml 失败，已阻断发布（未写入数据库）',
+        throw new AppError('coreVersion 回写 core.yaml 失败，已阻断发布（未写入数据库）', {
+          status: 500,
           code: 'CORE_YAML_WRITE_FAILED',
+          expose: true,
         });
       }
 
@@ -489,6 +498,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       });
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('Core publish error:', error);
     res.status(500).json({ error: '发布失败', details: (error as Error).message });
   }
@@ -528,7 +541,7 @@ router.get('/core-list', async (req, res) => {
  * GET /api/prompt-lab/core/:skillId
  * v4 工作台：读取核心文件原文与解析结果
  */
-router.get('/core/:skillId', async (req, res) => {
+router.get('/core/:skillId', async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const filePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
@@ -536,7 +549,7 @@ router.get('/core/:skillId', async (req, res) => {
     try {
       raw = await fs.readFile(filePath, 'utf-8');
     } catch {
-      return res.status(404).json({ error: `核心文件不存在: prompts/core/${skillId}.yaml` });
+      throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
     }
     const loaded = loadCoreFile(skillId);
     let compiledBody: string | null = null;
@@ -557,6 +570,10 @@ router.get('/core/:skillId', async (req, res) => {
       coreHash: loaded?.core ? computeCoreHash(loaded.core) : null,
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ error: '读取核心文件失败', details: (error as Error).message });
   }
 });
@@ -569,7 +586,7 @@ router.get('/core/:skillId', async (req, res) => {
  * - 表单（form）：{ mode: 'form', core } 提交结构化 JSON，服务端确定性序列化为 YAML，
  *   与 raw 模式共用同一条 parseCoreFile 校验/分级/备份路径
  */
-router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (req, res) => {
+router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const { content, mode, core: formCore } = req.body || {};
@@ -591,7 +608,7 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
         : serializeCoreFile(normalized.core, extractHeaderComment(existingRaw));
     } else {
       if (typeof content !== 'string' || !content.trim()) {
-        return res.status(400).json({ error: '缺少 content（核心文件 YAML 文本）' });
+        throw new BadRequestError('缺少 content（核心文件 YAML 文本）');
       }
       yamlText = content;
     }
@@ -610,8 +627,8 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
     if (active) {
       const activeSnapshot = resolveCoreSnapshot(active.metadata, skillId);
       if (!activeSnapshot.core) {
-        return res.status(409).json({
-          error: activeSnapshot.error,
+        throw new AppError(activeSnapshot.error ?? '核心文件快照不可用', {
+          status: 409,
           code: 'ACTIVE_CORE_SNAPSHOT_REQUIRED',
         });
       }
@@ -642,6 +659,10 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
       status: 'pending-compile',
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ error: '保存核心文件失败', details: (error as Error).message });
   }
 });
@@ -751,23 +772,23 @@ router.get('/core/:skillId/versions', async (req, res) => {
  * POST /api/prompt-lab/core/:skillId/rollback
  * v4 工作台：回滚到历史版本（文件回写 + ACTIVE 翻转 + 缓存清理）
  */
-router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema), async (req, res) => {
+router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const version = Number(req.body?.version);
     if (!Number.isInteger(version) || version < 1) {
-      return res.status(400).json({ error: '缺少有效 version' });
+      throw new BadRequestError('缺少有效 version');
     }
     const agentId = `skill:${skillId}`;
     const target = await findPromptVersionRow(agentId, version);
     if (!target) {
-      return res.status(404).json({ error: `版本不存在: ${agentId} v${version}` });
+      throw new NotFoundError(`版本不存在: ${agentId} v${version}`);
     }
 
     const snapshot = resolveCoreSnapshot(target.metadata, skillId);
     if (!snapshot.core || !snapshot.raw) {
-      return res.status(409).json({
-        error: snapshot.error,
+      throw new AppError(snapshot.error ?? '历史版本快照不可用', {
+        status: 409,
         code: 'HISTORICAL_CORE_SNAPSHOT_REQUIRED',
       });
     }
@@ -775,14 +796,14 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
     const snapshotRaw = snapshot.raw;
     const compiled = compileCoreFile(snapshot.core, { coreVersion: target.coreVersion ?? 1 });
     if (target.coreHash && target.coreHash !== compiled.coreHash) {
-      return res.status(409).json({
-        error: '历史版本 coreHash 与 coreSnapshot 不一致，拒绝回滚',
+      throw new AppError('历史版本 coreHash 与 coreSnapshot 不一致，拒绝回滚', {
+        status: 409,
         code: 'HISTORICAL_CORE_HASH_MISMATCH',
       });
     }
     if (target.systemPrompt.trim() !== compiled.body.trim()) {
-      return res.status(409).json({
-        error: '历史版本 Prompt 不可由 coreSnapshot 确定性重建，拒绝回滚',
+      throw new AppError('历史版本 Prompt 不可由 coreSnapshot 确定性重建，拒绝回滚', {
+        status: 409,
         code: 'HISTORICAL_PROMPT_MISMATCH',
       });
     }
@@ -854,6 +875,10 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
       res.json({ success: true, skillId, agentId, version, rolledBack: true });
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('Rollback error:', error);
     res.status(500).json({ error: '回滚失败', details: (error as Error).message });
   }

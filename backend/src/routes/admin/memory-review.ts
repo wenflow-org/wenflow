@@ -37,6 +37,7 @@ import {
 } from '../../services/admin/memory-review.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { isTestAccountUser, parseExcludeTest, parseUserScope } from '../../utils/test-account';
+import { ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
@@ -454,16 +455,18 @@ router.get('/', async (req, res) => {
  * 概念图视图（前端画布用）：节点 = 该用户的概念（带掌握度/稳定性），边 = prerequisite / part_of。
  * 只读聚合，数据来自已落地的 concepts / concept_edges / memory_traces（不新增实体）。
  */
-router.get('/:userId/concept-graph', async (req, res) => {
+router.get('/:userId/concept-graph', async (req, res, next) => {
   try {
-    if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
-    }
+    if (!(await ensureAdmin(req.user?.userId))) throw new ForbiddenError('需要管理员权限');
     const { userId } = req.params;
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
     res.json({ success: true, data: view });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('读取概念图失败:', error);
     res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '读取概念图失败' } });
   }
@@ -737,7 +740,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
  * 驳回建议（outlet C「POST reject」）：三组建议各自的主键可选携带（一次可驳一组或多组）。
  * 服务端留痕（audit.rejected）、移出待办，之后不再重复给出同一条建议。
  */
-router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), async (req, res) => {
+router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -758,12 +761,14 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
       return res.status(400).json({ success: false, error: { message: '缺少要驳回的建议（canonicals / ambiguous / drops）' } });
     }
     const user = await findUserIdOnly(userId);
-    if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
-    }
+    if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rejectProposals(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 驳回建议失败:', error);
     return res.status(500).json({ success: false, error: { message: '驳回建议失败' } });
   }
@@ -774,7 +779,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
  * 回滚指定归并：胜出者还原成合并前整行，被删除行按整行快照重建。
  * body: { canonicals: string[] }
  */
-router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), async (req, res) => {
+router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -787,12 +792,14 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
       return res.status(400).json({ success: false, error: { message: '缺少要回滚的归并项（canonicals）' } });
     }
     const user = await findUserIdOnly(userId);
-    if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
-    }
+    if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rollbackMerge(userId, canonicals);
     res.json({ success: true, data: result });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 回滚归并失败:', error);
     return res.status(500).json({ success: false, error: { message: '回滚归并失败' } });
   }
@@ -803,22 +810,24 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
  * 强制跑一次「概念归并观察」（observe：只记录建议，不动 memory_traces）。
  * 用于人工核对归并准确率；执行请走 apply（逐条勾选）。
  */
-router.post('/:userId/recompute', async (req, res) => {
+router.post('/:userId/recompute', async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
     }
     const { userId } = req.params;
     const user = await findUserIdOnly(userId);
-    if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
-    }
+    if (!user) throw new NotFoundError('用户不存在');
     const audit = await conceptConsolidatorService.consolidate(userId, {
       mode: 'observe',
       force: true,
     });
     res.json({ success: true, data: { audit } });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 重新观察失败:', error);
     return res.status(500).json({ success: false, error: { message: '重新观察失败' } });
   }

@@ -45,6 +45,7 @@ import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-ses
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
+import { BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
@@ -152,17 +153,11 @@ router.get('/me', async (req, res, next) => {
     const user = await findCurrentUserProfile(userId);
 
     if (user?.deletedAt) {
-      return res.status(401).json({
-        success: false,
-        error: { message: '账号已被删除', status: 401 }
-      });
+      throw new UnauthorizedError('账号已被删除');
     }
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     // 计算用户等级（基于XP，单点公式 level.util）
@@ -229,17 +224,17 @@ router.put('/me', directUserSessionOnly, validateBody(userProfileBodySchema), as
     let normalizedName: string | undefined;
     if (name !== undefined) {
       if (typeof name !== 'string') {
-        return res.status(400).json({ success: false, error: { message: 'name 必须为字符串' } });
+        throw new BadRequestError('name 必须为字符串');
       }
       const trimmed = name.trim();
       if (!trimmed) {
-        return res.status(400).json({ success: false, error: { message: 'name 不能为空' } });
+        throw new BadRequestError('name 不能为空');
       }
       if (trimmed.length > 64) {
-        return res.status(400).json({ success: false, error: { message: 'name 不能超过 64 字符' } });
+        throw new BadRequestError('name 不能超过 64 字符');
       }
       if (!USERNAME_PATTERN.test(trimmed)) {
-        return res.status(400).json({ success: false, error: { message: '用户名仅支持字母、数字、下划线和连字符' } });
+        throw new BadRequestError('用户名仅支持字母、数字、下划线和连字符');
       }
       normalizedName = trimmed;
     }
@@ -276,26 +271,17 @@ router.post('/me/deactivate', validateBody(userDeactivateBodySchema), async (req
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!password) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '请输入密码以确认注销' }
-      });
+      throw new BadRequestError('请输入密码以确认注销');
     }
 
     const user = await findUserForDeactivation(userId);
     if (!user || user.deletedAt) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '账号不存在' }
-      });
+      throw new NotFoundError('账号不存在');
     }
 
     const isValid = await bcrypt.compare(password, user.password || INVALID_LOGIN_PASSWORD_HASH);
     if (!isValid) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '密码不正确' }
-      });
+      throw new BadRequestError('密码不正确');
     }
 
     await updateUser({

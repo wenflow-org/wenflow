@@ -8,6 +8,7 @@ import {
 } from '../services/projection-access-grant.service';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
+import { BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';
 
 const router = express.Router();
 const DEFAULT_GRANT_TTL_MINUTES = 24 * 60;
@@ -121,23 +122,15 @@ function parseExpiresAt(body: any) {
   return new Date(Date.now() + DEFAULT_GRANT_TTL_MINUTES * 60 * 1000);
 }
 
-function ensureDirectUserSession(req: any, res: any) {
+function ensureDirectUserSession(req: any) {
   if (req.user?.projection?.active) {
-    res.status(403).json({
-      success: false,
-      error: { message: '投影视角下不允许管理 access grant' }
-    });
-    return false;
+    throw new ForbiddenError('投影视角下不允许管理 access grant');
   }
-
-  return true;
 }
 
-router.get('/access-grants', async (req: any, res) => {
+router.get('/access-grants', async (req: any, res, next) => {
   try {
-    if (!ensureDirectUserSession(req, res)) {
-      return;
-    }
+    ensureDirectUserSession(req);
 
     const userId = req.user?.userId;
     const status = typeof req.query?.status === 'string' ? req.query.status.trim() : '';
@@ -163,6 +156,7 @@ router.get('/access-grants', async (req: any, res) => {
       }
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     logger.error('[user-developer] 查询 access grant 失败:', error);
     res.status(500).json({
       success: false,
@@ -171,34 +165,23 @@ router.get('/access-grants', async (req: any, res) => {
   }
 });
 
-router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: any, res) => {
+router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: any, res, next) => {
   try {
-    if (!ensureDirectUserSession(req, res)) {
-      return;
-    }
+    ensureDirectUserSession(req);
 
     const userId = req.user?.userId;
     const expiresAt = parseExpiresAt(req.body);
     if (!expiresAt) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'expiresAt 格式无效' }
-      });
+      throw new BadRequestError('expiresAt 格式无效');
     }
 
     if (expiresAt.getTime() <= Date.now()) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'expiresAt 必须晚于当前时间' }
-      });
+      throw new BadRequestError('expiresAt 必须晚于当前时间');
     }
 
     // S2：TTL 上限——自建 grant 不允许设置超长有效期（expiresInMinutes 或 expiresAt 超出 30 天均拒绝）
     if (expiresAt.getTime() - Date.now() > MAX_GRANT_TTL_MS) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '授权有效期不能超过 30 天' }
-      });
+      throw new BadRequestError('授权有效期不能超过 30 天');
     }
 
     // S2：scopeDefinition 大小上限（序列化后 ≤2KB）
@@ -206,16 +189,10 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
     try {
       scopeDefinition = serializeScopeDefinition(req.body?.scopeDefinition);
     } catch {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'scopeDefinition 格式无效' }
-      });
+      throw new BadRequestError('scopeDefinition 格式无效');
     }
     if (scopeDefinition && Buffer.byteLength(scopeDefinition, 'utf8') > MAX_SCOPE_DEFINITION_BYTES) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'scopeDefinition 过大（序列化后不能超过 2KB）' }
-      });
+      throw new BadRequestError('scopeDefinition 过大（序列化后不能超过 2KB）');
     }
 
     // S2：purpose 长度上限
@@ -223,10 +200,7 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
       ? req.body.purpose.trim()
       : null;
     if (purpose && purpose.length > MAX_PURPOSE_CHARS) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'purpose 过长（最多 200 字符）' }
-      });
+      throw new BadRequestError('purpose 过长（最多 200 字符）');
     }
 
     // 安全加固：full 范围仅管理员可授予（防止用户自授过高权限投影许可）
@@ -251,6 +225,7 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
       data: formatGrant(grant)
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     logger.error('[user-developer] 创建 access grant 失败:', error);
     res.status(500).json({
       success: false,
@@ -259,11 +234,9 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
   }
 });
 
-router.post('/access-grants/:grantId/revoke', async (req: any, res) => {
+router.post('/access-grants/:grantId/revoke', async (req: any, res, next) => {
   try {
-    if (!ensureDirectUserSession(req, res)) {
-      return;
-    }
+    ensureDirectUserSession(req);
 
     const userId = req.user?.userId;
     const grantId = req.params.grantId;
@@ -271,10 +244,7 @@ router.post('/access-grants/:grantId/revoke', async (req: any, res) => {
     const existing = await findUserProjectionAccessGrant(grantId, userId);
 
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: { message: 'access grant 不存在' }
-      });
+      throw new NotFoundError('access grant 不存在');
     }
 
     const now = new Date();
@@ -290,6 +260,7 @@ router.post('/access-grants/:grantId/revoke', async (req: any, res) => {
       data: formatGrant(grant)
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     logger.error('[user-developer] 撤销 access grant 失败:', error);
     res.status(500).json({
       success: false,

@@ -17,6 +17,7 @@ import { endpointsMatch } from '../utils/endpoint-identity';
 import { getModelDefaults, isRetiredModelId } from '../config/models.config';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
+import { BadRequestError, isAppError } from '../core/app-error';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
@@ -116,10 +117,7 @@ router.put('/', validateBody(userApiConfigBodySchema), async (req, res, next) =>
     const existing = await findUserApiConfig(userId);
     const endpointProvided = Object.prototype.hasOwnProperty.call(body, 'endpoint');
     if (endpointProvided && endpoint !== null && typeof endpoint !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'endpoint 必须是字符串或 null' }
-      });
+      throw new BadRequestError('endpoint 必须是字符串或 null');
     }
     const finalEndpoint = endpointProvided
       ? (typeof endpoint === 'string' ? endpoint.trim() || null : null)
@@ -242,10 +240,7 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
         : null;
 
     if (!requestedEndpoint || !resolvedApiKey) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '需要提供 endpoint 和 apiKey' }
-      });
+      throw new BadRequestError('需要提供 endpoint 和 apiKey');
     }
 
     const normalizedEndpoint = requestedEndpoint.replace(/\/+$/, '').replace(/\/v1$/, '');
@@ -271,14 +266,12 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
         ? raw.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean)
         : [];
       if (!models.length) {
-        return res.status(400).json({
-          success: false,
-          error: { message: '端点未返回可用模型列表' }
-        });
+        throw new BadRequestError('端点未返回可用模型列表');
       }
 
       res.json({ success: true, data: { models } });
     } catch (error: any) {
+      if (isAppError(error)) throw error;
       console.error('[user-api-config] 获取模型列表失败:', error);
       res.status(400).json({
         success: false,
@@ -317,10 +310,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
     try {
       const resolvedModel = (model || process.env.AI_MODEL || '').trim();
       if (!resolvedModel) {
-        return res.status(400).json({
-          success: false,
-          error: { message: '未提供 model，且系统未配置 AI_MODEL' }
-        });
+        throw new BadRequestError('未提供 model，且系统未配置 AI_MODEL');
       }
 
       const response = await safeHttpRequest<any>(resolveChatCompletionsUrl(normalizedEndpoint), {
@@ -349,6 +339,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
         data: { model: response.data.model }
       });
     } catch (error: any) {
+      if (isAppError(error)) throw error;
       console.error('[user-api-config] 测试连接失败:', error);
       res.status(400).json({
         success: false,

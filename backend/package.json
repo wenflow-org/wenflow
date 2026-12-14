@@ -131,6 +131,8 @@
     "telemetry:migrate:deploy": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts",
     "route-input:check": "node scripts/check-route-input-validation.mjs",
     "route-input:update": "node scripts/check-route-input-validation.mjs --update",
+    "route-error:check": "node scripts/check-route-error-envelope.mjs",
+    "route-error:update": "node scripts/check-route-error-envelope.mjs --update",
     "test:e2e:smoke": "node scripts/e2e/http-smoke.mjs"
   },
   "keywords": [

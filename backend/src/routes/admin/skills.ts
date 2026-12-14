@@ -55,6 +55,7 @@ import { loadOrchestrationFiles } from '../../services/field-routing/orchestrati
 import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { AppError, isAppError, NotFoundError } from '../../core/app-error';
 
 const router = Router();
 
@@ -267,7 +268,7 @@ router.get('/:name/sample-input', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Request, res: Response) => {
+router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Request, res: Response, next) => {
   try {
     const { name } = req.params;
     const input = req.body;
@@ -276,10 +277,7 @@ router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Reques
     const skill = gateway.getSkill(name);
     
     if (!skill) {
-      return res.status(404).json({
-        success: false,
-        error: 'Skill not found'
-      });
+      throw new NotFoundError('Skill not found');
     }
     
     const startTime = Date.now();
@@ -296,10 +294,15 @@ router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Reques
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     // 停用插件是策略拒绝，不是服务故障：409 + 可读文案，避免试跑页显示成「服务异常」。
     if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
-      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+      next(new AppError(message, { status: 409, code: 'PLUGIN_DISABLED' }));
+      return;
     }
     // 试跑输入与 Skill 输入契约不匹配（缺 skill:/sandbox: 注入字段）时，
     // handler 常抛 TypeError（读取 undefined 属性）。给出结构化提示而非裸异常（QA ISSUE-005）。
@@ -332,7 +335,7 @@ router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Reques
  * 不读写 skill_model_configs，也不改任何线上配置。
  * 支持 model / temperature / maxTokens；未给的字段继续继承线上生效值。
  */
-router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Request, res: Response) => {
+router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Request, res: Response, next) => {
   try {
     const { name } = req.params;
     const body = (req.body || {}) as { input?: unknown; overrides?: Record<string, unknown> };
@@ -355,7 +358,7 @@ router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Requ
     const gateway = getGateway();
     const skill = gateway.getSkill(name);
     if (!skill) {
-      return res.status(404).json({ success: false, error: 'Skill not found' });
+      throw new NotFoundError('Skill not found');
     }
 
     const startTime = Date.now();
@@ -385,21 +388,24 @@ router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Requ
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
-      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+      next(new AppError(message, { status: 409, code: 'PLUGIN_DISABLED' }));
+      return;
     }
     const looksLikeInputShapeError =
       error instanceof TypeError
       || /cannot read propert|is not a function|of undefined|of null/i.test(message);
     if (looksLikeInputShapeError) {
-      return res.status(422).json({
-        success: false,
-        error: {
-          message: `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
-          code: 'SKILL_TRIAL_INPUT_SHAPE'
-        }
-      });
+      next(new AppError(
+        `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
+        { status: 422, code: 'SKILL_TRIAL_INPUT_SHAPE' }
+      ));
+      return;
     }
     res.status(500).json({ success: false, error: message });
   }

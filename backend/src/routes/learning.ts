@@ -16,6 +16,7 @@ import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../core/app-error';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
@@ -137,20 +138,14 @@ router.patch('/goals/:goalId', async (req, res, next) => {
     // G2：status 白名单校验（与 learning.service updateLearningGoal 的类型枚举一致）
     if (body.status !== undefined && !GOAL_STATUS_WHITELIST.includes(body.status)) {
       logger.warn('[learning] goal status 白名单拒绝', { userId, goalId, status: String(body.status).slice(0, 32) });
-      return res.status(400).json({
-        success: false,
-        error: { message: 'status 无效，仅支持 active/paused/completed/archived' }
-      });
+      throw new BadRequestError('status 无效，仅支持 active/paused/completed/archived');
     }
 
     // G2：pathId 必须归属当前用户，防止跨用户引用学习路径
     if (body.pathId !== undefined && body.pathId !== null) {
       const path = await findOwnedLearningPathById(String(body.pathId), userId);
       if (!path) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'pathId 无效或不属于当前用户' }
-        });
+        throw new BadRequestError('pathId 无效或不属于当前用户');
       }
     }
 
@@ -158,19 +153,13 @@ router.patch('/goals/:goalId', async (req, res, next) => {
     if (body.plannedMinutesPerDay !== undefined) {
       const plannedMinutes = Number(body.plannedMinutesPerDay);
       if (!Number.isFinite(plannedMinutes) || plannedMinutes < 0 || plannedMinutes > 1440) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'plannedMinutesPerDay 需为 0-1440 的数值' }
-        });
+        throw new BadRequestError('plannedMinutesPerDay 需为 0-1440 的数值');
       }
     }
 
     // priority 需为有限数值
     if (body.priority !== undefined && !Number.isFinite(Number(body.priority))) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'priority 需为数值' }
-      });
+      throw new BadRequestError('priority 需为数值');
     }
 
     const goal = await learningService.updateLearningGoal(userId, goalId, {
@@ -206,32 +195,32 @@ router.post('/schedule/plan', async (req, res, next) => {
     // G6：plan 输入校验——数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组
     const rawPlan = req.body?.plan;
     if (!Array.isArray(rawPlan)) {
-      return res.status(400).json({ success: false, error: { message: 'plan 必须为数组' } });
+      throw new BadRequestError('plan 必须为数组');
     }
     if (rawPlan.length > 20) {
-      return res.status(400).json({ success: false, error: { message: 'plan 最多 20 项' } });
+      throw new BadRequestError('plan 最多 20 项');
     }
 
     const plan: Array<{ goalId: string; budgetMinutes: number; plannedTasks?: string[] }> = [];
     for (const item of rawPlan) {
       if (!item || typeof item !== 'object') {
-        return res.status(400).json({ success: false, error: { message: 'plan 项格式无效' } });
+        throw new BadRequestError('plan 项格式无效');
       }
 
       const goalId = String(item.goalId || '');
       if (!goalId) {
-        return res.status(400).json({ success: false, error: { message: 'plan 项缺少 goalId' } });
+        throw new BadRequestError('plan 项缺少 goalId');
       }
 
       const budgetMinutes = Number(item.budgetMinutes);
       if (!Number.isFinite(budgetMinutes) || budgetMinutes < 0 || budgetMinutes > 1440) {
-        return res.status(400).json({ success: false, error: { message: 'budgetMinutes 需为 0-1440 的数值' } });
+        throw new BadRequestError('budgetMinutes 需为 0-1440 的数值');
       }
 
       let plannedTasks: string[] | undefined;
       if (item.plannedTasks !== undefined) {
         if (!Array.isArray(item.plannedTasks) || item.plannedTasks.some((task: any) => typeof task !== 'string')) {
-          return res.status(400).json({ success: false, error: { message: 'plannedTasks 需为字符串数组' } });
+          throw new BadRequestError('plannedTasks 需为字符串数组');
         }
         plannedTasks = item.plannedTasks;
       }
@@ -328,9 +317,9 @@ router.get('/concept-graph', async (req, res, next) => {
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
     if (pathId) {
       const path = await findLearningPathById(pathId);
-      if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+      if (!path) throw new NotFoundError('路径不存在');
       if (path.userId !== userId) {
-        return res.status(403).json({ success: false, error: { message: '无权访问此路径' } });
+        throw new ForbiddenError('无权访问此路径');
       }
     }
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
@@ -350,10 +339,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
     
     // 验证权限：确保路径属于当前用户
     if (path.userId !== userId) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '无权访问此学习路径' }
-      });
+      throw new ForbiddenError('无权访问此学习路径');
     }
 
     const responsePath = req.user?.projection?.grantSource === 'synthetic'
@@ -392,10 +378,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     next(error);
@@ -422,10 +405,10 @@ router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, asyn
     res.json({ success: true, data });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({ success: false, error: { message: error.message } });
+      return next(new NotFoundError(error.message));
     }
     if (error.message === '无权访问此学习路径') {
-      return res.status(403).json({ success: false, error: { message: error.message } });
+      return next(new ForbiddenError(error.message));
     }
     next(error);
   }
@@ -446,17 +429,11 @@ router.delete('/paths/:pathId', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权删除此学习路径') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     if (sendPathMutationConflict(res, error)) return;
@@ -479,17 +456,11 @@ router.get('/tasks/:taskId', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.message === '任务不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权访问此任务') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     next(error);
@@ -511,17 +482,11 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权访问此学习路径') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     if (
@@ -597,10 +562,7 @@ router.post('/tasks/:taskId/complete', validateBody(completeTaskSchema), async (
     });
   } catch (error: any) {
     if (error.message === '无权访问此任务') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     // 课堂契约门：业务性拒绝（不是服务端错误），按 409 直接返回，避免落进全局 500 日志通道。

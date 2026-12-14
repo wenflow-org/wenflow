@@ -43,6 +43,7 @@ import {
   structuralEditSchema,
 } from './learning.helpers';
 import { requireUser } from '../middleware/require-user';
+import { AppError, ForbiddenError, NotFoundError, ValidationError, isAppError } from '../core/app-error';
 
 export function registerLearningPathMutationRoutes(router: express.Router): void {
 router.patch('/paths/:pathId/retry', async (req, res, next) => {
@@ -54,17 +55,11 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
     const path = await findLearningPathById(pathId);
 
     if (!path) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '学习路径不存在' }
-      });
+      throw new NotFoundError('学习路径不存在');
     }
 
     if (path.userId !== userId) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '无权访问此学习路径' }
-      });
+      throw new ForbiddenError('无权访问此学习路径');
     }
 
     const retry = await learningService.getPathGenerationRetry(pathId, userId);
@@ -188,10 +183,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
     }
 
     if (path.userId !== userId) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '无权访问此学习路径' }
-      });
+      throw new ForbiddenError('无权访问此学习路径');
     }
 
     const tasks = (path.milestones || []).flatMap((milestone: any) => milestone.subtasks || []);
@@ -449,17 +441,11 @@ router.post('/paths/:pathId/replan', llmGenerateUserLimiter, validateBody(replan
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权访问此学习路径') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     if (sendPathMutationConflict(res, error)) return;
@@ -475,9 +461,9 @@ router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
     const userId = requireUser(req).userId;
     const { pathId } = req.params;
     if (req.user?.projection?.active) {
-      return res.status(403).json({
-        success: false,
-        error: { message: 'Projection 身份不能修改学习路径', code: 'PATH_STRUCTURAL_EDIT_FORBIDDEN' }
+      throw new AppError('Projection 身份不能修改学习路径', {
+        status: 403,
+        code: 'PATH_STRUCTURAL_EDIT_FORBIDDEN'
       });
     }
     const payload = structuralEditSchema.parse(req.body || {});
@@ -486,10 +472,7 @@ router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
     res.json({ success: true, data: result });
   } catch (error: any) {
     if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
+      return next(new ValidationError('数据验证失败', error.errors));
     }
     if (sendPathMutationConflict(res, error)) return;
     next(error);
@@ -511,10 +494,10 @@ router.post('/paths/:pathId/abandon-open-sessions', async (req, res, next) => {
 
     const path = await findLearningPathOwner(pathId);
     if (!path) {
-      return res.status(404).json({ success: false, error: { message: '学习路径不存在' } });
+      throw new NotFoundError('学习路径不存在');
     }
     if (path.userId !== userId) {
-      return res.status(403).json({ success: false, error: { message: '无权访问此学习路径' } });
+      throw new ForbiddenError('无权访问此学习路径');
     }
 
     // 解析调整范围对应的任务集（与 replan 的 fromStage/stage 语义对齐）
@@ -566,6 +549,7 @@ router.post('/paths/:pathId/abandon-open-sessions', async (req, res, next) => {
         : '没有需要结束的课堂'
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     logger.error('放弃课堂失败:', error);
     next(error);
   }
@@ -581,10 +565,10 @@ router.get('/paths/:pathId/replan-snapshots', async (req, res, next) => {
     res.json({ success: true, data });
   } catch (error: any) {
     if (error?.status === 403) {
-      return res.status(403).json({ success: false, error: { message: error.message } });
+      return next(new ForbiddenError(error.message));
     }
     if (error?.message === '学习路径不存在') {
-      return res.status(404).json({ success: false, error: { message: error.message } });
+      return next(new NotFoundError(error.message));
     }
     next(error);
   }
@@ -610,7 +594,7 @@ router.post('/paths/:pathId/replan-rollback', async (req, res, next) => {
       });
     }
     if (error?.message === '学习路径不存在') {
-      return res.status(404).json({ success: false, error: { message: error.message } });
+      return next(new NotFoundError(error.message));
     }
     next(error);
   }

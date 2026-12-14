@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -104,7 +105,7 @@ function validateMcpEndpoint(raw: unknown): string | null {
 }
 
 /** POST /tools — 新增平台 MCP 工具 */
-router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request, res: Response) => {
+router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request, res: Response, next) => {
   try {
     const { id, name, type = 'http', transport = 'http', endpoint, description = '', enabled = true, userAccessible = false, apiKey } = req.body || {};
     if (!id || !String(id).trim() || !TOOL_ID_PATTERN.test(String(id))) {
@@ -125,7 +126,7 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
       return res.status(400).json({ success: false, error: `工具 ${id} 已存在` });
     }
     if (transport !== 'http' && transport !== 'mcp') {
-      return res.status(400).json({ success: false, error: 'transport 只能是 http 或 mcp' });
+      throw new BadRequestError('transport 只能是 http 或 mcp');
     }
     const next: IMcpToolConfig = {
       id,
@@ -144,13 +145,17 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
     setAuditAfter(res, next);
     res.json({ success: true, data: sanitizeToolResponse(next) });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-mcp] create tool failed:', error);
     res.status(500).json({ success: false, error: '新增 MCP 工具失败' });
   }
 });
 
 /** PUT /tools/:id — 更新平台 MCP 工具 */
-router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Request, res: Response) => {
+router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Request, res: Response, next) => {
   try {
     const cfg = mcpGateway.getConfig();
     const idx = cfg.tools.findIndex((t) => t.id === req.params.id);
@@ -160,7 +165,7 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
     const cur = cfg.tools[idx];
     const { name, type, transport, endpoint, description, enabled, userAccessible, apiKey } = req.body || {};
     if (transport !== undefined && transport !== 'http' && transport !== 'mcp') {
-      return res.status(400).json({ success: false, error: 'transport 只能是 http 或 mcp' });
+      throw new BadRequestError('transport 只能是 http 或 mcp');
     }
     if (endpoint !== undefined) {
       const endpointError = validateMcpEndpoint(endpoint);
@@ -188,6 +193,10 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
     setAuditAfter(res, next);
     res.json({ success: true, data: sanitizeToolResponse(next) });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-mcp] update tool failed:', error);
     res.status(500).json({ success: false, error: '更新 MCP 工具失败' });
   }
@@ -214,7 +223,7 @@ router.delete('/tools/:id', async (req: Request, res: Response) => {
 });
 
 /** GET /tools/:id/mcp-tools — 列出真 MCP server 发现的工具（?refresh=1 强制重取） */
-router.get('/tools/:id/mcp-tools', async (req: Request, res: Response) => {
+router.get('/tools/:id/mcp-tools', async (req: Request, res: Response, next) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const tools = await mcpGateway.listMcpServerTools(req.params.id, { refresh });
@@ -222,10 +231,12 @@ router.get('/tools/:id/mcp-tools', async (req: Request, res: Response) => {
   } catch (error: any) {
     const code = typeof error?.code === 'string' ? error.code : '';
     if (code === 'MCP_SERVER_NOT_FOUND') {
-      return res.status(404).json({ success: false, error: 'MCP server 不存在' });
+      next(new NotFoundError('MCP server 不存在'));
+      return;
     }
     if (code === 'MCP_SERVER_TRANSPORT_MISMATCH') {
-      return res.status(400).json({ success: false, error: '该工具不是 MCP server（transport != mcp）' });
+      next(new BadRequestError('该工具不是 MCP server（transport != mcp）'));
+      return;
     }
     logger.error('[admin-mcp] list mcp tools failed:', error);
     res.status(502).json({ success: false, error: String(error?.message || 'MCP 工具发现失败').slice(0, 200) });
