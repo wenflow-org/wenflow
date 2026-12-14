@@ -22,24 +22,15 @@ const ANY_FROZEN = [
   'src/views/Profile.vue',
   'src/views/admin/AdminConsole.vue',
   'src/views/admin/DataFlowGraph.vue',
-  'src/views/admin/FieldAddWizard.vue',
   'src/views/admin/FieldRoutingTable.vue',
   'src/views/admin/HealthCenter.vue',
   'src/views/admin/MemoryReviewOverview.vue',
   'src/views/admin/Login.vue',
   'src/views/admin/MemoryReview.vue',
-  'src/views/admin/OpsCenter.vue',
   'src/views/admin/Orchestrator.vue',
-  'src/views/admin/PromptEvalPanel.vue',
-  'src/views/admin/PromptWorkbench.vue',
-  'src/views/admin/QuickLearnPanel.vue',
-  'src/views/admin/SandboxView.vue',
-  'src/views/admin/SkillFieldRouting.vue',
-  'src/views/admin/VirtualLearners.vue',
   'src/views/admin/__tests__/dataFlow.test.ts',
   'src/views/admin/__tests__/sessionCockpit.real.test.ts',
   'src/views/admin/__tests__/skills.header.test.ts',
-  'src/views/admin/skill-design/protocol-tab.vue',
   'src/views/admin/useRowMenu.ts',
   'src/views/user/AgentLogs.vue',
   'src/views/user/Settings.vue',
@@ -51,7 +42,6 @@ const ANY_FROZEN = [
   'src/views/learner/V2NotifCenter.vue',
   'src/views/learner/learningKp.ts',
   'src/views/learner/learningScene.ts',
-  'src/views/learner/useGoalLive.ts',
   'src/views/learner/useCheckpointFlow.ts',
   'src/views/learner/usePeerAssistant.ts',
 ];
@@ -87,7 +77,7 @@ module.exports = [
          该规则只认「模板里用了、组件作用域内没定义」的大写标签，原生 HTML 元素不受影响。 */
       'vue/no-undef-components': ['error', {
         // vue-router 全局注册的两个组件不在文件内定义，非幽灵组件
-        ignorePatterns: ['^Mk[A-Z]', '^router-link$', '^RouterLink$', '^router-view$', '^RouterView$'],
+        ignorePatterns: ['^router-link$', '^RouterLink$', '^router-view$', '^RouterView$'],
       }],
       /* 假空态门禁：catch 里把 []/{} 写回状态、又没有任何 error 通道时，失败会被读成「没有数据」。
          这类坑在 2026-08~12 反复复发（每个新列表页都可能重新引入一次）。
