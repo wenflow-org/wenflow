@@ -91,5 +91,5 @@
 3. [x] 验证外部 Prompt 改动：`prompts:*` 门禁全绿；无 prompt 内容改动，仅同步 2 个过期测试断言（结构化规则 + 排版新措辞）。
 4. [x] 真机 e2e + 真实 LLM（隔离 DB）：EXIT 0（goal 3 轮 → path ready → 6 回合收束 → 跨课 3 回合）。
    - 环境坑：隔离库快照缺 `20261214150000_background_jobs` 迁移，先 `prisma migrate deploy` 才跑通；本地 `dev.db` 同样滞后，重启 `npm run dev` 会自动补齐。
-5. [ ] 通过后提交并推送 `origin develop`。
+5. [x] 已提交并推送 `origin develop`：`846d76cb9`（439 files，+28555/−21751）。
 6. [ ] 若仍有时间：`vitest` composables 覆盖 → services 扁平文件归域 → CSS Token/死脚本清理（均需单独一轮，避免阈值/契约骤变）。

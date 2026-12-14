@@ -336,3 +336,5 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 **外部 Prompt 迁移（结构化条件规则）验收**：`prompts:check` / `prompts:core:check` / `prompts:runtime-contract:check` 全绿；规则以 `{when, scope?, text}` 声明并由 loader 编译为 `〔when:…; scope:…〕` 标记。同步适配两处过期断言：`checkpoint-verdict-feedback-opening`（改为读取结构化规则并比对编译产物）与 `bubble-typography-1205`（按新措辞校验允许/禁用清单，仍锁排版纪律）。**未修改任何 prompt 内容**。
 
 **遗留**：`vitest` 覆盖率仍排除 `src/composables/**`（新拆 composable 在盲区，补测需单独一轮避免阈值骤降）；`services/` 根目录 53 个扁平文件未归域；`route-error` 基线 453/13；高密度 `any`（v4-aux-skills / ConceptConsolidator / stage-enrichment）留专项；V2 页 `<400` 需再拆 `LearningTutorStage.vue`。
+
+本轮提交：`846d76cb9`（439 files，+28555/−21751），已推送 `origin develop`。
