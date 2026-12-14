@@ -124,8 +124,9 @@ npm run check:build
    - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
      - `api/admin/`：`session` / `platform` / `skills` / `health` / `ops` / `virtualLearners` / `security` + `client` + `index`（5 行 barrel），91 个导出名无缺失。
      - `views/admin/live/`：`core` / `traces` / `overview` / `skills` / `learners` / `virtuals` / `apiConfig` / `orchestration` / `platform` / `loader` + `index`（20 行 barrel），149 个导出名无缺失，37 个共享 ref 均单点定义。
-   - [ ] `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`），详情页一等公民；删 `AdminConsole.vue` 7 个互锁 `watch`。
-     - **风险与前置（2026-12-14 评估）**：现 `AdminConsole.vue` 的 scene ↔ URL 双向同步同时承担「深链恢复 + 非法页回退 + 二级页 `?view/id/tab` 解析 + 列表滚动记忆 + 壳层守卫」，一次性改嵌套路由会同时动路由表、壳层、20+ 场景与 8 类详情页，回归面覆盖整个管理端。建议独立批次：先抽 `router/adminRoutes.ts`（路由记录与 scene 映射同表生成）→ 再引入 `<AdminShell>` → 最后逐场景迁移 `?view=id` 到路径参数，每步保留旧 URL 重定向。
+   - [x] `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`）；已删除 `AdminConsole.vue` 与 scene ↔ `:page` 的 3 个互锁 watch，route 成为 scene 唯一真相源。
+     - `router/adminRoutes.ts`：由 `manifest.ts` 派生场景子路由，`/admin/<scene>`、`?view=&id=` 详情深链、`legacyRedirects` 旧别名逐字兼容；未知单段页提示后归一到 overview。
+     - 列表滚动记忆迁移到 `AdminShell`（场景 + 非详情 query 记录，详情关闭后恢复）；详情页 URL 本轮不变。
    - [ ] `legacyRedirects.ts` 多跳拍平为单跳（现状 74 条别名均已单跳；`/admin/prompt-workbench → /admin/skill-workbench` 的第二步是场景渲染而非重定向，等嵌套路由落地后一并收敛）。
 3. [ ] **B 端三大巨石页**
    - `SessionCockpit.vue`（6,481 行 / 209 computed）按面板与 Tab 拆懒加载子组件，派生计算下沉纯函数。
@@ -139,9 +140,9 @@ npm run check:build
 
 ### 3.2 后端
 
-1. [ ] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
-   - `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 纳入 `check-services-layering.mjs`；单文件预算 ≤ 600–800 行（棘轮 + 冻结表）。
-   - 拆为：`provider-error-classifier.ts`、`prefix-cache-policy.ts`、`stream-watchdog.ts`、`thinking-retry-policy.ts`，`executor.ts` 精简为 < 300 行编排骨架。
+1. [~] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
+   - [x] `executor.ts` 1,463 → 496 行编排骨架：`provider-error-classifier`(260) / `prefix-cache-policy`(182) / `stream-watchdog`(346) / `thinking-retry-policy`(150) / `attempt-telemetry`(354) / `request-body-builder`(133) / `executor-types`(69)；导出名与签名不变，layering `>1500 行文件` 归零。
+   - [ ] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 纳入 `check-services-layering.mjs`，单文件预算 600–800 行棘轮化（当前只覆盖 services/routes/skills/agents/coordinators/virtual-lab）。
 2. [ ] **教学回合引擎管线化**
    - `processStudentMessage`（849 行）与 `commitTeachingTurn`（928 行）拆为阶段函数管线：`InputFence → ContextAssembly → PhaseAndContractDecision → SkillInvocation → PostEvaluation → AtomicCommit → SideEffects(JobEnqueue)`。
    - 清理 `check-llm-call-boundary.ts` 的 2 个业务层直调绕过。
@@ -213,8 +214,9 @@ npm run check:build
 | 含 `req.body` 但未接 Zod 的路由文件 | 1（helper 文件，路由层已校验） |
 | `V2LearningPage.vue` | 7,963 行 |
 | `SessionCockpit.vue` | 6,481 行 |
-| `adminApi.ts` / `live.ts` | 2,492 / 2,880 行 |
-| `executor.ts` | 1,463 行 |
+| `adminApi.ts` / `live.ts` | 5 / 20 行（已拆域：`api/admin/*` 9 模块、`views/admin/live/*` 10 模块） |
+| `executor.ts` | 496 行（拆出 7 个职责模块） |
+| `AdminConsole.vue` | 已删除（嵌套路由 + AdminShell） |
 | `teaching-turn.yaml` | 103,432 字节 |
 | `prompts:*` 脚本 | 30 个 |
 | `backend/src/scripts/*.ts` | 58 个 |
@@ -225,10 +227,10 @@ npm run check:build
 
 | 门禁 | 结果 |
 |---|---|
-| `npm run check:static` | ✅（security scan / prisma validate / migrate verify-clean / 双端 typecheck / tests typecheck / tools / llm calls / 双端 lint） |
+| `npm run check:static` | ✅（security scan / prisma validate / migrate verify-clean / 双端 typecheck / tests typecheck / tools / llm calls / 双端 lint / 存储访问棘轮） |
 | `npm run check:contracts` | ✅（含重新生成 `PIPELINE_PROMPTS.md` 后 33 篇 in-sync） |
 | `npm run check:arch` | ✅（boundaries / telemetry boundary / layering / route-input / entrypoints / preset invariants / doc links） |
-| `npm run check:test` | ✅ 后端 941 suites / 9,038 passed（14 skipped）；前端 363 files / 3,203 passed |
+| `npm run check:test` | ✅ 后端 941 suites / 9,038 passed（14 skipped）；前端 363 files / 3,205 passed |
 | 构建 | ✅ `tsc -p tsconfig.build.json`；`vite build`（45s，仅 chunk 体积提示） |
 | HTTP e2e | ✅ 起真实后端（独立 DB 副本 + 全量迁移）跑 `scripts/e2e/http-smoke.mjs`：13 项全过（健康检查 / VALIDATION_ERROR 信封与 details / 401 stable code / 注册-登录-Cookie-me-登出） |
 
