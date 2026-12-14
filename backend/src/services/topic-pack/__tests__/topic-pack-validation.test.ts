@@ -12,7 +12,14 @@ const mockPrisma = {
   virtual_sessions: { findUnique: jest.fn() },
   learning_paths: { findUnique: jest.fn() },
   agent_call_logs: { findMany: jest.fn() },
-  topic_pack_validation_runs: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
+  topic_pack_validation_runs: {
+    create: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    findUnique: jest.fn(),
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
+  },
   topic_packs: { findUnique: jest.fn() },
   topic_pack_materials: { findMany: jest.fn(), count: jest.fn(), findUnique: jest.fn() },
 };
@@ -42,6 +49,7 @@ jest.mock('../../../services/background-task-tracker.service', () => ({
 }));
 
 import {
+  failInterruptedValidationRuns,
   getValidationRun,
   pickValidationPersonas,
   startTopicPackValidation,
@@ -133,6 +141,9 @@ describe('startTopicPackValidation 编排', () => {
       error: null,
     });
     mockPrisma.topic_pack_validation_runs.update.mockResolvedValue({});
+    mockPrisma.topic_pack_validation_runs.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.topic_pack_validation_runs.findMany.mockResolvedValue([]);
+    mockPrisma.topic_pack_validation_runs.findFirst.mockResolvedValue(null);
     mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([
       profileRow('p1', 'exam_prep'),
       profileRow('p2', 'interest_exploration'),
@@ -225,6 +236,109 @@ describe('startTopicPackValidation 编排', () => {
     };
     const results = JSON.parse(update.data.resultsJson) as Array<{ status: string }>;
     expect(results[0].status).toBe('goal_not_converged');
+  });
+});
+
+describe('验课单飞与僵尸运行对账', () => {
+  /** 后台任务不立即执行，由测试决定何时跑：用来模拟「有一轮还在跑」。 */
+  function holdBackgroundTask() {
+    const held: Array<() => Promise<unknown>> = [];
+    mockRunBackgroundTask.mockImplementation((_name: string, task: () => Promise<unknown>) => {
+      held.push(task);
+    });
+    return held;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.topic_packs.findUnique.mockResolvedValue(PACK);
+    mockPrisma.topic_pack_materials.findMany.mockResolvedValue(MATERIALS);
+    mockPrisma.topic_pack_validation_runs.update.mockResolvedValue({});
+    mockPrisma.topic_pack_validation_runs.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.topic_pack_validation_runs.findMany.mockResolvedValue([]);
+    mockPrisma.topic_pack_validation_runs.findFirst.mockResolvedValue(null);
+    mockPrisma.topic_pack_validation_runs.create.mockResolvedValue({ id: 'run-1' });
+    mockPrisma.virtual_learner_profiles.findMany.mockResolvedValue([profileRow('p1', 'exam_prep')]);
+  });
+
+  it('这个方向已有一轮在跑：拒绝再起一轮，不建新的运行记录', async () => {
+    mockPrisma.topic_pack_validation_runs.findFirst.mockResolvedValue({ id: 'run-1' });
+    await expect(startTopicPackValidation('pack-1', 'admin-1')).rejects.toThrow(/已有一轮验课在跑/);
+    await expect(startTopicPackValidation('pack-1', 'admin-1')).rejects.toMatchObject({ status: 409 });
+    expect(mockPrisma.topic_pack_validation_runs.create).not.toHaveBeenCalled();
+  });
+
+  it('同一方向并发起跑只成一轮：检查与建记录之间的窗口也被拦住', async () => {
+    holdBackgroundTask();
+    const runningIds: string[] = [];
+    mockPrisma.topic_pack_validation_runs.findFirst.mockImplementation(async () => (runningIds.length ? { id: runningIds[0] } : null));
+    mockPrisma.topic_pack_validation_runs.create.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      runningIds.push('run-1');
+      return { id: 'run-1' };
+    });
+
+    const outcomes = await Promise.allSettled([
+      startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 }),
+      startTopicPackValidation('pack-1', 'admin-2', { profileIds: ['p1'], count: 1 }),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected');
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
+    expect(mockPrisma.topic_pack_validation_runs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('重启前留下的 running 行：起跑前对账成失败，不拦新的验课', async () => {
+    holdBackgroundTask();
+    mockPrisma.topic_pack_validation_runs.findMany.mockResolvedValue([{ id: 'run-zombie' }]);
+    mockPrisma.topic_pack_validation_runs.findFirst.mockResolvedValue(null);
+
+    const started = await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    expect(started.runId).toBe('run-1');
+    expect(mockPrisma.topic_pack_validation_runs.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['run-zombie'] }, status: 'running' },
+      data: expect.objectContaining({ status: 'failed' }),
+    });
+  });
+
+  it('本进程仍在跑的那一轮不会被当成僵尸对账掉', async () => {
+    const held = holdBackgroundTask();
+    mockPrisma.topic_pack_validation_runs.findMany.mockResolvedValue([{ id: 'run-1' }]);
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    expect(await failInterruptedValidationRuns()).toBe(0);
+    expect(mockPrisma.topic_pack_validation_runs.updateMany).not.toHaveBeenCalled();
+
+    // 跑完以后从在跑集合里移除；此后若库里仍是 running（收尾写库失败），就是僵尸
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ goalConversationId: null, learningPathId: null });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '停' });
+    await held[0]();
+    await failInterruptedValidationRuns();
+    expect(mockPrisma.topic_pack_validation_runs.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['run-1'] }, status: 'running' } })
+    );
+  });
+
+  it('跑批中途出错：运行记录写成 failed 并带原因，不留永远 running 的行', async () => {
+    // 正常收尾那一次写库失败，模拟跑批中途异常
+    mockPrisma.topic_pack_validation_runs.update.mockRejectedValueOnce(new Error('写库失败'));
+    const failures: unknown[] = [];
+    mockRunBackgroundTask.mockImplementation((_name: string, task: () => Promise<unknown>) => {
+      void task().catch((error: unknown) => failures.push(error));
+    });
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockCoordinator.executeSingleStep.mockResolvedValue({ success: false, goalReady: false, currentStage: 'goal', error: '停' });
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1, goalRounds: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const last = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { status: string; error: string; finishedAt: Date | null };
+    };
+    expect(last.data.status).toBe('failed');
+    expect(last.data.error).toContain('验课中途出错：写库失败');
+    expect(last.data.finishedAt).toBeInstanceOf(Date);
+    expect(failures).toHaveLength(1);
   });
 });
 

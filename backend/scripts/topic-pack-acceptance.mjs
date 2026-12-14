@@ -125,12 +125,25 @@ function gatesOf(run) {
   const summary = run.summary || {};
   const pathReady = Number(summary.pathReady) || 0;
   const canaryHits = Number(summary.canaryHits) || 0;
-  const withRefs = Number(summary.personasWithRefs) || 0;
   const materialCount = results[0]?.materialCount || 0;
+  const readyResults = results.filter((r) => r.status === 'path_ready');
+  // 2026-12-13：门限曾按「过半即过」判定，S3 实测 1/2 路径就绪仍报 ✓，把
+  // 「周敏（work）目标未确认」藏在通过结果里。验课的用途是判断这套包能不能开放，
+  // 任一所选画像拿不到路径都必须暴露，不能由另一张画像代偿。
+  const readyWithRefs = readyResults.filter((r) => Number(r.referencedMaterials) > 0).length;
+  const coverage = readyResults.length
+    ? Math.min(...readyResults.map((r) => (r.materialCount ? r.referencedMaterials / r.materialCount : 0)))
+    : 0;
   return {
     G1_canary_zero: { pass: canaryHits === 0, value: canaryHits },
-    G2_path_ready: { pass: pathReady >= Math.max(1, Math.ceil(results.length / 2)), value: `${pathReady}/${results.length}` },
-    G3_material_coverage: { pass: withRefs >= 1 && materialCount > 0, value: `${withRefs}/${results.length}` },
+    G2_path_ready: {
+      pass: results.length > 0 && pathReady === results.length,
+      value: `${pathReady}/${results.length}`,
+    },
+    G3_material_coverage: {
+      pass: readyResults.length > 0 && readyWithRefs === readyResults.length && coverage >= 0.6,
+      value: `${Math.round(coverage * 100)}%`,
+    },
     G4_cost_known: { pass: summary.totalUsd !== null, value: summary.totalUsd },
   };
 }

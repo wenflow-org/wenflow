@@ -70,7 +70,7 @@ export async function exportTopicPack(packId: string): Promise<TopicPackExportBu
   skipped: Array<{ name: string; reason: string }>;
 }> {
   const pack = await findTopicPackById(packId);
-  if (!pack) throw new TopicPackError('专题包不存在', 404);
+  if (!pack) throw new TopicPackError('方向不存在', 404);
   const owner = topicOwnerKey(pack.id);
   const rows = await listPackMaterialRows(pack.id);
   const materials: TopicPackExportMaterial[] = [];
@@ -141,17 +141,17 @@ export async function importTopicPack(
   adminId: string | null
 ): Promise<TopicPackImportResult> {
   const bundle = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-  if (!bundle) throw new TopicPackError('导入内容不是有效的专题包');
-  if (bundle.format !== 'topic-pack') throw new TopicPackError('导入内容不是专题包格式');
+  if (!bundle) throw new TopicPackError('导入内容不是有效的方向数据');
+  if (bundle.format !== 'topic-pack') throw new TopicPackError('导入内容不是方向导出文件');
   const version = Number(bundle.version);
   if (!Number.isInteger(version) || version < 1 || version > TOPIC_PACK_EXPORT_VERSION) {
-    throw new TopicPackError(`不支持的专题包版本：${String(bundle.version)}`);
+    throw new TopicPackError(`不支持的导出文件版本：${String(bundle.version)}`);
   }
   const packInput = bundle.pack && typeof bundle.pack === 'object'
     ? (bundle.pack as Record<string, unknown>)
     : null;
   const title = optionalText(packInput?.title, 120);
-  if (!title) throw new TopicPackError('导入内容缺少专题名称');
+  if (!title) throw new TopicPackError('导入内容缺少方向名称');
   const materialsRaw = Array.isArray(bundle.materials) ? bundle.materials : [];
   if (!materialsRaw.length) throw new TopicPackError('导入内容没有任何资料');
 

@@ -412,9 +412,22 @@ export interface StartValidationResult {
   personae: ValidationPersonaPick[];
 }
 
+const VALIDATION_RUNNING_MESSAGE = '这个方向已有一轮验课在跑，等它结束再试';
+
+/**
+ * 本进程仍在跑的验课。验课是进程内后台任务，服务有实例锁（单实例），所以进程重启后
+ * DB 里剩下的 running 行没人会在收尾——不在这里面的 running 行就是僵尸。
+ */
+const liveValidationRunIds = new Set<string>();
+
+/** 正在起跑的方向：堵上「查有没有在跑」到「建运行记录」之间的窗口，同一进程的并发请求在这里互斥。 */
+const startingPackIds = new Set<string>();
+
 /**
  * 启动一次验课（立即返回 runId，后台继续跑）。
  * 调用方（路由）不需要等待：前端按 runId 轮询 `getValidationRun`。
+ *
+ * 同一方向同时只跑一轮：验课是真实计费的模型调用，重复点、两个人同时点不能各起一轮。
  */
 export async function startTopicPackValidation(
   packId: string,
@@ -429,23 +442,41 @@ export async function startTopicPackValidation(
   } = {}
 ): Promise<StartValidationResult> {
   const pack = await findTopicPackById(packId);
-  if (!pack) throw new TopicPackError('专题包不存在', 404);
+  if (!pack) throw new TopicPackError('方向不存在', 404);
   if (isTopicStatus(pack.status) && pack.status === 'archived') {
-    throw new TopicPackError('已归档的专题不能验课', 409);
+    throw new TopicPackError('已归档的方向不能验课', 409);
   }
   const materials = await listPackMaterialRows(pack.id);
-  if (!materials.length) throw new TopicPackError('专题还没有资料，先加资料再验课', 409);
+  if (!materials.length) throw new TopicPackError('方向还没有资料，先加资料再验课', 409);
 
-  const personae = await pickValidationPersonas(options);
-  const run = await prisma.topic_pack_validation_runs.create({
-    data: {
-      packId: pack.id,
-      status: 'running',
-      requestedBy: operatorId,
-      personaCount: personae.length,
-      profileIds: JSON.stringify(personae.map((p) => p.profileId)),
-    },
-  });
+  if (startingPackIds.has(pack.id)) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
+  startingPackIds.add(pack.id);
+  let personae: ValidationPersonaPick[];
+  let run: { id: string };
+  try {
+    // 先对账僵尸运行：重启前留下的 running 行没人收尾，不对账的话会一直拦着这个方向的验课。
+    await failInterruptedValidationRuns(pack.id);
+    const running = await prisma.topic_pack_validation_runs.findFirst({
+      where: { packId: pack.id, status: 'running' },
+      select: { id: true },
+    });
+    if (running) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
+
+    personae = await pickValidationPersonas(options);
+    run = await prisma.topic_pack_validation_runs.create({
+      data: {
+        packId: pack.id,
+        status: 'running',
+        requestedBy: operatorId,
+        personaCount: personae.length,
+        profileIds: JSON.stringify(personae.map((p) => p.profileId)),
+      },
+    });
+  } finally {
+    startingPackIds.delete(pack.id);
+  }
+  const runId = run.id;
+  liveValidationRunIds.add(runId);
 
   const goalRounds = Math.max(1, Number(options.goalRounds) || 18);
   const pathWaitMs = Math.max(1000, Number(options.pathWaitMs) || 10 * 60_000);
@@ -456,52 +487,75 @@ export async function startTopicPackValidation(
   runBackgroundTask(
     'topic-pack.validation',
     async () => {
-      const results: ValidationPersonaResult[] = [];
-      for (const persona of personae) {
-        const result = await runPersona({ packId: pack.id, persona, pathWaitMs, goalRounds });
-        if (result.pathId) {
-          const metrics = await collectPathMetrics({ pathId: result.pathId, packMaterialIds: materialIds, excludeTerms });
-          Object.assign(result, metrics, { materialCount: materialIds.length });
-        } else {
-          result.materialCount = materialIds.length;
+      try {
+        const results: ValidationPersonaResult[] = [];
+        for (const persona of personae) {
+          const result = await runPersona({ packId: pack.id, persona, pathWaitMs, goalRounds });
+          if (result.pathId) {
+            const metrics = await collectPathMetrics({ pathId: result.pathId, packMaterialIds: materialIds, excludeTerms });
+            Object.assign(result, metrics, { materialCount: materialIds.length });
+          } else {
+            result.materialCount = materialIds.length;
+          }
+          if (result.sessionId) {
+            const cost = await sessionCost(result.sessionId);
+            Object.assign(result, cost);
+          }
+          results.push(result);
         }
-        if (result.sessionId) {
-          const cost = await sessionCost(result.sessionId);
-          Object.assign(result, cost);
-        }
-        results.push(result);
+        const summary: ValidationSummary = {
+          personaCount: results.length,
+          pathReady: results.filter((r) => r.status === 'path_ready').length,
+          canaryHits: results.reduce((sum, r) => sum + r.canaryHits.length, 0),
+          personasWithRefs: results.filter((r) => r.referencedMaterials > 0).length,
+          totalPromptTokens: results.reduce((sum, r) => sum + r.promptTokens, 0),
+          totalCompletionTokens: results.reduce((sum, r) => sum + r.completionTokens, 0),
+          totalUsd: summarizeUsd(results),
+        };
+        await prisma.topic_pack_validation_runs.update({
+          where: { id: runId },
+          data: {
+            status: results.every((r) => r.status === 'failed') ? 'failed' : 'completed',
+            resultsJson: JSON.stringify(results),
+            summaryJson: JSON.stringify(summary),
+            finishedAt: new Date(),
+          },
+        });
+        logger.info('[topic-pack-validation] 验课完成', {
+          runId,
+          packId: pack.id,
+          packStatus,
+          pathReady: summary.pathReady,
+          canaryHits: summary.canaryHits,
+        });
+      } catch (error) {
+        // 跑批中途抛出来也要收尾，否则这一行永远停在 running，页面一直转「跑批中」。
+        await prisma.topic_pack_validation_runs
+          .update({
+            where: { id: runId },
+            data: {
+              status: 'failed',
+              error: `验课中途出错：${error instanceof Error ? error.message : String(error)}`,
+              finishedAt: new Date(),
+            },
+          })
+          .catch((writeError) => {
+            logger.warn('[topic-pack-validation] 验课出错后写失败状态也失败', {
+              runId,
+              packId: pack.id,
+              error: writeError instanceof Error ? writeError.message : String(writeError),
+            });
+          });
+        throw error;
+      } finally {
+        liveValidationRunIds.delete(runId);
       }
-      const summary: ValidationSummary = {
-        personaCount: results.length,
-        pathReady: results.filter((r) => r.status === 'path_ready').length,
-        canaryHits: results.reduce((sum, r) => sum + r.canaryHits.length, 0),
-        personasWithRefs: results.filter((r) => r.referencedMaterials > 0).length,
-        totalPromptTokens: results.reduce((sum, r) => sum + r.promptTokens, 0),
-        totalCompletionTokens: results.reduce((sum, r) => sum + r.completionTokens, 0),
-        totalUsd: summarizeUsd(results),
-      };
-      await prisma.topic_pack_validation_runs.update({
-        where: { id: run.id },
-        data: {
-          status: results.every((r) => r.status === 'failed') ? 'failed' : 'completed',
-          resultsJson: JSON.stringify(results),
-          summaryJson: JSON.stringify(summary),
-          finishedAt: new Date(),
-        },
-      });
-      logger.info('[topic-pack-validation] 验课完成', {
-        runId: run.id,
-        packId: pack.id,
-        packStatus,
-        pathReady: summary.pathReady,
-        canaryHits: summary.canaryHits,
-      });
     },
-    { packId: pack.id, runId: run.id },
+    { packId: pack.id, runId },
     { sourceEntry: 'simulation' }
   );
 
-  return { runId: run.id, status: 'running', personae };
+  return { runId, status: 'running', personae };
 }
 
 function summarizeUsd(results: Array<{ usd: number | null }>): number | null {
@@ -551,22 +605,28 @@ export async function getValidationRun(runId: string): Promise<ValidationRunView
 }
 
 /**
- * 进程重启后的僵尸运行对账：后台跑批随进程消失，DB 里会留下永久 running 的行，
- * 抽屉会一直显示「跑批中」。启动时把超过阈值仍未收尾的运行标失败并写明原因。
- * 阈值默认 30 分钟（单次验课正常在 10 分钟量级完成）。
+ * 僵尸运行对账：验课是进程内后台任务，进程重启即消失，DB 里却会留下 running 的行。
+ * 不在本进程在跑集合里的 running 行一定是僵尸——标失败并写明原因。不做这一步，
+ * 页面会一直显示「跑批中」，单飞检查也会一直拦着这个方向的验课。
+ * 传 packId 只对账这一个方向（起跑前调用）；不传则全量（启动时调用）。
  */
-export async function failInterruptedValidationRuns(staleAfterMs = 30 * 60_000): Promise<number> {
-  const cutoff = new Date(Date.now() - Math.max(60_000, staleAfterMs));
+export async function failInterruptedValidationRuns(packId?: string): Promise<number> {
+  const runningRows = await prisma.topic_pack_validation_runs.findMany({
+    where: { status: 'running', ...(packId ? { packId } : {}) },
+    select: { id: true },
+  });
+  const zombieIds = runningRows.map((row) => row.id).filter((id) => !liveValidationRunIds.has(id));
+  if (!zombieIds.length) return 0;
   const result = await prisma.topic_pack_validation_runs.updateMany({
-    where: { status: 'running', startedAt: { lt: cutoff } },
+    where: { id: { in: zombieIds }, status: 'running' },
     data: {
       status: 'failed',
-      error: '服务重启导致验课中断，请重新验课',
+      error: '验课中途停止（服务重启或任务异常退出），请重新验课',
       finishedAt: new Date(),
     },
   });
   if (result.count > 0) {
-    logger.info('[topic-pack-validation] 已对账中断的验课运行', { count: result.count });
+    logger.info('[topic-pack-validation] 已对账中断的验课运行', { count: result.count, packId: packId ?? null });
   }
   return result.count;
 }

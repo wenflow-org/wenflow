@@ -23,6 +23,7 @@ import {
   GOAL_MATERIAL_ATTACH_LIMIT,
   GOAL_TOPIC_MATERIAL_ATTACH_LIMIT,
   sanitizeMaterialIdsInput,
+  mergeLearnerMaterialIds,
   mergeTopicScopeIntoCollectedData,
   parseConversationMaterialIds,
   sanitizeVisibleContent,
@@ -50,7 +51,7 @@ import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
-import { resolveEntryTopicPack, resolveTopicPackForValidation } from '../topic-pack/topic-pack.service';
+import { resolveEntryTopicPack, resolveTopicPackMaterialIds, resolveTopicPackForValidation } from '../topic-pack/topic-pack.service';
 import {
   normalizeLearnerLoadProfile,
   resolveLearnerLoadProfileFromCollectedData,
@@ -398,14 +399,18 @@ class GoalConversationService {
         ? await resolveTopicPackForValidation(options?.topicPackId)
         : await resolveEntryTopicPack(options?.topicPackId);
       const topicPackId = entryPack?.scope.id ?? null;
-      // 显式挂载资料（资料跟路径生成走）：本次请求声明的列表整包落库（复用/新建两分支同口径）。
-      // undefined=调用方未声明（VL 链路等）→ 专题包补全包内全集；无专题则不写列。
+      // 显式挂载资料（资料跟路径生成走）：本次请求声明的列表落库（复用/新建两分支同口径）。
+      // 学习者通道：绑了专题时包内资料作底座；验课通道：undefined=调用方未声明（VL 链路等）→
+      // 专题包补全包内全集，显式列表照旧整包生效。无专题则按声明原样、未声明不写列。
       const declaredMaterialIds = sanitizeMaterialIdsInput(
         options?.materialIds,
         topicPackId ? GOAL_TOPIC_MATERIAL_ATTACH_LIMIT : GOAL_MATERIAL_ATTACH_LIMIT
       );
-      const attachedMaterialIds = declaredMaterialIds
-        ?? (entryPack ? entryPack.materialIds.slice(0, GOAL_TOPIC_MATERIAL_ATTACH_LIMIT) : undefined);
+      const attachedMaterialIds = options?.topicPackValidation
+        ? (declaredMaterialIds ?? (entryPack ? entryPack.materialIds.slice(0, GOAL_TOPIC_MATERIAL_ATTACH_LIMIT) : undefined))
+        : (entryPack
+          ? mergeLearnerMaterialIds(declaredMaterialIds, entryPack.materialIds)
+          : declaredMaterialIds);
       if (conversation && !hasAiReplyInCollectedData(conversation)) {
         logger.warn('复用未完成的相同目标会话（防止重复 active 会话堆积）', {
           userId,
@@ -558,11 +563,20 @@ async continueConversation(
         // 显式挂载资料（资料跟路径生成走）：reply 可中途调整挂载列表，整包覆盖语义。
         // undefined=未声明 → 不写列（存量/VL 自动语义不变）；数组（含 []）=显式口径落库。
         // 专题会话按 12 份上限净化（与其入口自动挂载同口径）。
-        const attachedMaterialIds = sanitizeMaterialIdsInput(
+        const declaredMaterialIds = sanitizeMaterialIdsInput(
           options?.materialIds,
           conversation.topicPackId ? GOAL_TOPIC_MATERIAL_ATTACH_LIMIT : GOAL_MATERIAL_ATTACH_LIMIT
         );
-        if (attachedMaterialIds) {
+        if (declaredMaterialIds) {
+          // 专题会话（学习者通道）：回传的列表只代表学习者自己的挂载，包内底座在这里补回——
+          // 否则前端默认回传的 [] 会把发起时挂上的包内资料冲掉。
+          // 包已删除/无资料时 resolveTopicPackMaterialIds 为空，按声明原样落库。
+          const packMaterialIds = conversation.topicPackId && !options?.topicPackValidation
+            ? await resolveTopicPackMaterialIds(conversation.topicPackId)
+            : [];
+          const attachedMaterialIds = packMaterialIds.length
+            ? mergeLearnerMaterialIds(declaredMaterialIds, packMaterialIds)
+            : declaredMaterialIds;
           await prisma.goal_conversations.update({
             where: { id: conversation.id },
             data: { materialIds: JSON.stringify(attachedMaterialIds) }

@@ -1,5 +1,5 @@
 /**
- * 开放专题包管理路由（B 端「运营中心 → 专题与资料」）。
+ * 开放专题包管理路由（B 端「运营中心 → 平台方向」）。
  *
  * 挂载: /api/admin/topic-packs（5 段管理员中间件链，见 bootstrap/routers.ts）
  *
@@ -82,7 +82,7 @@ router.get('/stats', async (req: Request, res: Response) => {
     if (!(await requireAdmin(req, res))) return;
     res.json({ success: true, data: await getTopicPackStatsForAdmin() });
   } catch (error) {
-    sendError(res, error, '专题读数失败');
+    sendError(res, error, '方向读数失败');
   }
 });
 
@@ -98,7 +98,7 @@ router.get('/', async (req: Request, res: Response) => {
     });
     res.json({ success: true, data });
   } catch (error) {
-    sendError(res, error, '专题列表加载失败');
+    sendError(res, error, '方向列表加载失败');
   }
 });
 
@@ -138,7 +138,7 @@ router.get('/:id', async (req: Request, res: Response) => {
     if (!(await requireAdmin(req, res))) return;
     res.json({ success: true, data: await getTopicPackDetail(req.params.id) });
   } catch (error) {
-    sendError(res, error, '专题详情加载失败');
+    sendError(res, error, '方向详情加载失败');
   }
 });
 
@@ -150,7 +150,7 @@ router.post('/', async (req: Request, res: Response) => {
     setAuditAfter(res, created);
     res.status(201).json({ success: true, data: created });
   } catch (error) {
-    sendError(res, error, '创建专题失败');
+    sendError(res, error, '创建方向失败');
   }
 });
 
@@ -164,7 +164,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     setAuditAfter(res, updated);
     res.json({ success: true, data: updated });
   } catch (error) {
-    sendError(res, error, '更新专题失败');
+    sendError(res, error, '更新方向失败');
   }
 });
 
@@ -185,7 +185,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
     if (before) setAuditBefore(res, before);
     res.json({ success: true, data: { id: removed.id, purgedFiles: purged } });
   } catch (error) {
-    sendError(res, error, '删除专题失败');
+    sendError(res, error, '删除方向失败');
   }
 });
 
@@ -304,7 +304,7 @@ router.get('/:id/sessions', async (req: Request, res: Response) => {
     const stats = await aggregatePackSessions(detail.id);
     res.json({ success: true, data: stats });
   } catch (error) {
-    sendError(res, error, '专题会话统计失败');
+    sendError(res, error, '方向会话统计失败');
   }
 });
 
@@ -338,7 +338,7 @@ router.get('/:id/validate/:runId', async (req: Request, res: Response) => {
     if (!(await requireAdmin(req, res))) return;
     const run = await getValidationRun(req.params.runId);
     if (run.packId !== req.params.id) {
-      return res.status(404).json({ success: false, error: '验课记录不属于该专题' });
+      return res.status(404).json({ success: false, error: '验课记录不属于该方向' });
     }
     res.json({ success: true, data: run });
   } catch (error) {
@@ -364,7 +364,7 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     const bundle = await exportTopicPack(req.params.id);
     res.json({ success: true, data: bundle });
   } catch (error) {
-    sendError(res, error, '导出专题失败');
+    sendError(res, error, '导出方向失败');
   }
 });
 
@@ -382,7 +382,7 @@ router.post('/import', async (req: Request, res: Response) => {
     });
     res.json({ success: true, data: result });
   } catch (error) {
-    sendError(res, error, '导入专题失败');
+    sendError(res, error, '导入方向失败');
   }
 });
 

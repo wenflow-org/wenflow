@@ -209,7 +209,7 @@ export function registerRoutes(app: express.Express): void {
   // 站内通知管理（全员/定向推送）：管理权限 + 审计中间件挂载
   app.use('/api/admin/notifications', ...adminRouteMiddleware, adminNotificationsRoutes);
   app.use('/api/admin/token-cost', ...adminRouteMiddleware, adminTokenCostRoutes);
-  // 开放专题包（B 端「运营中心 → 专题与资料」）：CRUD + 三源资料同步 + 会话聚合
+  // 开放专题包（B 端「运营中心 → 平台方向」）：CRUD + 三源资料同步 + 会话聚合
   app.use('/api/admin/topic-packs', ...adminRouteMiddleware, adminTopicPacksRoutes);
   app.use('/api/admin/prompt-lab', ...adminRouteMiddleware, promptLabRoutes);
   app.use('/api/admin', ...adminRouteMiddleware, adminPlatformRoutes);

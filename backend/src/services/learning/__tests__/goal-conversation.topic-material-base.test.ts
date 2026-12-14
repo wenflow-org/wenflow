@@ -1,0 +1,312 @@
+/**
+ * 专题会话的包内资料底座（专题对学习者无感，2026-12-13）在 goal-conversation.service 两处写入的回归。
+ *
+ * 背景：前端每个回复回合都会整包回传自己的挂载列表（没挂就是 []），continueConversation 据此覆盖
+ * 会话的 materialIds。改动前「显式列表顶掉包内全集」，真实学习者从第二轮起就拿不到包内资料
+ * （验课走虚拟学习者、不带 materialIds，所以验课与验收都没暴露）。这里锁住：
+ * 1. 学习者通道：发起与回复都把包内资料合并为底座，个人资料在前；
+ * 2. 验课通道口径不变：未声明取包内全集，显式列表照旧整包生效；
+ * 3. 普通会话零变化：没有专题时列表原样落库，且不查包内资料。
+ *
+ * callAI 一律让 executeSkill 抛错：本轮只关心资料列表的落库写，不进入模型回合。
+ */
+const mockExecuteSkill = jest.fn();
+const mockRunGoalAsync = jest.fn();
+const mockGenerateFromGoal = jest.fn();
+const mockClaimPathCoreGeneration = jest.fn();
+const mockMarkActiveGenerationFailed = jest.fn();
+const mockAssembleGoalHandoff = jest.fn();
+const mockPlatformSettingFindUnique = jest.fn();
+const mockPackFindUnique = jest.fn();
+const mockPackMaterialsFindMany = jest.fn();
+
+let conversationRecord: any;
+
+const mockGoalFindFirst = jest.fn(async () => conversationRecord);
+const mockGoalFindUnique = jest.fn(async () => conversationRecord);
+const mockGoalUpdate = jest.fn(async ({ data }: any) => {
+  if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
+  return conversationRecord;
+});
+const mockGoalUpdateMany = jest.fn(async ({ data }: any) => {
+  if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
+  if (data?.messages) conversationRecord.messages = data.messages;
+  if (data?.stage) conversationRecord.stage = data.stage;
+  return { count: 1 };
+});
+const mockGoalCreate = jest.fn(async ({ data }: any) => {
+  conversationRecord = { revision: 1, ...data };
+  return conversationRecord;
+});
+
+jest.mock('../../../config/database', () => ({
+  __esModule: true,
+  default: {
+    $transaction: async (cb: any) => cb({
+      goal_conversations: {
+        findUnique: async () => conversationRecord,
+        update: mockGoalUpdate,
+        updateMany: mockGoalUpdateMany,
+      },
+    }),
+    goal_conversations: {
+      findFirst: mockGoalFindFirst,
+      findUnique: mockGoalFindUnique,
+      update: mockGoalUpdate,
+      updateMany: mockGoalUpdateMany,
+      create: mockGoalCreate,
+    },
+    topic_packs: { findUnique: (...args: any[]) => mockPackFindUnique(...args) },
+    topic_pack_materials: { findMany: (...args: any[]) => mockPackMaterialsFindMany(...args) },
+    learning_paths: {
+      findFirst: jest.fn(async () => null),
+      findUnique: jest.fn(async () => null),
+      create: jest.fn(async ({ data }: any) => ({ id: data.id, status: 'generating' })),
+    },
+  },
+}));
+
+jest.mock('../../../config/system-database', () => ({
+  __esModule: true,
+  default: {
+    platform_settings: {
+      findUnique: (...args: any[]) => mockPlatformSettingFindUnique(...args),
+    },
+  },
+}));
+
+jest.mock('../../../skills', () => ({
+  __esModule: true,
+  executeSkill: (...args: any[]) => mockExecuteSkill(...args),
+}));
+jest.mock('../../../skills/goal-conversation', () => ({
+  __esModule: true,
+  goalConversationAgentDefinition: { id: 'goal-conversation' },
+}));
+jest.mock('../../../coordinators/path.coordinator', () => ({
+  __esModule: true,
+  default: {
+    runGoalAsync: (...args: any[]) => mockRunGoalAsync(...args),
+    generateFromGoal: (...args: any[]) => mockGenerateFromGoal(...args),
+  },
+}));
+jest.mock('../../field-dispatcher', () => ({
+  __esModule: true,
+  assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
+}));
+jest.mock('../../learning/goal-path-visible-summary', () => ({
+  __esModule: true,
+  buildGoalPathVisibleSummary: jest.fn(() => ({})),
+}));
+jest.mock('../../learning/learning.service', () => ({
+  __esModule: true,
+  default: {
+    claimPathCoreGeneration: (...args: any[]) => mockClaimPathCoreGeneration(...args),
+    markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
+  },
+}));
+jest.mock('../../sandbox-resolver.service', () => ({
+  __esModule: true,
+  checkAgentSandboxRefsFromContext: jest.fn(async () => undefined),
+}));
+jest.mock('../../../events/contracts', () => ({
+  __esModule: true,
+  createDomainEvent: jest.fn((input: any) => input),
+}));
+jest.mock('../../../events/outbox.repository', () => ({
+  __esModule: true,
+  enqueueDomainEvent: jest.fn(async () => undefined),
+}));
+jest.mock('../../../utils/logger', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
+import goalConversationService from '../goal-conversation.service';
+
+const STOP = 'stop-after-material-write';
+const PACK = {
+  id: 'pack-1',
+  slug: 'deployment',
+  title: '部署专题',
+  audience: null,
+  scopeInclude: null,
+  scopeExclude: JSON.stringify(['竞赛题']),
+  status: 'active',
+  entryEnabled: true,
+  accessCodeHash: null,
+};
+
+function seedConversation(overrides: Record<string, unknown> = {}) {
+  conversationRecord = {
+    id: 'conv-1',
+    userId: 'user-1',
+    description: '随便聊聊',
+    stage: 'understanding',
+    status: 'active',
+    revision: 1,
+    learningPathId: null,
+    materialIds: '[]',
+    topicPackId: 'pack-1',
+    collectedData: JSON.stringify({
+      messages: [
+        { role: 'user', content: '之前说过的一句话' },
+        { role: 'ai', content: '好的，我记下了' },
+      ],
+      understanding: {},
+      stage: 'understanding',
+      confidence: 0,
+      collected: {},
+    }),
+    messages: '[]',
+    ...overrides,
+  };
+}
+
+/** 本轮所有带 materialIds 的落库写（update），解析成数组。 */
+function materialWrites(): string[][] {
+  return mockGoalUpdate.mock.calls
+    .map(([args]: any) => args?.data)
+    .filter((data: any) => data && data.materialIds !== undefined)
+    .map((data: any) => JSON.parse(data.materialIds));
+}
+
+function createdData(index = 0): any {
+  return mockGoalCreate.mock.calls[index][0].data;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockExecuteSkill.mockReset();
+  mockExecuteSkill.mockRejectedValue(new Error(STOP));
+  seedConversation();
+  mockAssembleGoalHandoff.mockResolvedValue(null);
+  mockPlatformSettingFindUnique.mockResolvedValue(null);
+  mockClaimPathCoreGeneration.mockResolvedValue('run-1');
+  mockMarkActiveGenerationFailed.mockResolvedValue(undefined);
+  mockPackFindUnique.mockResolvedValue(PACK);
+  mockPackMaterialsFindMany.mockResolvedValue([{ materialId: 'pk-1' }, { materialId: 'pk-2' }]);
+});
+
+describe('continueConversation：每个回复回合都补回包内底座', () => {
+  it('前端回传 []（没挂个人资料）：包内资料保留，不被空列表冲掉', async () => {
+    await expect(
+      goalConversationService.continueConversation('conv-1', '继续', 'user-1', { materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toEqual([['pk-1', 'pk-2']]);
+  });
+
+  it('挂了个人资料：个人资料在前，包内资料补足', async () => {
+    await expect(
+      goalConversationService.continueConversation('conv-1', '继续', 'user-1', { materialIds: ['p-1'] })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toEqual([['p-1', 'pk-1', 'pk-2']]);
+  });
+
+  it('验课通道：显式列表照旧整包生效，不合并', async () => {
+    await expect(
+      goalConversationService.continueConversation('conv-1', '继续', 'user-1', {
+        materialIds: ['p-1'],
+        topicPackValidation: true,
+      })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toEqual([['p-1']]);
+  });
+
+  it('包已被删除（包内资料为空）：按声明原样落库', async () => {
+    mockPackMaterialsFindMany.mockResolvedValue([]);
+
+    await expect(
+      goalConversationService.continueConversation('conv-1', '继续', 'user-1', { materialIds: ['p-1'] })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toEqual([['p-1']]);
+  });
+});
+
+describe('普通会话零变化', () => {
+  it('没有专题：列表原样落库，且不查包内资料', async () => {
+    seedConversation({ topicPackId: null });
+
+    await expect(
+      goalConversationService.continueConversation('conv-1', '继续', 'user-1', { materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toEqual([[]]);
+    expect(mockPackMaterialsFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('startConversation', () => {
+  it('学习者通道绑定专题：回传 [] 时落库包内全集，并写入归属与边界快照', async () => {
+    conversationRecord = null;
+
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', { topicPackId: 'pack-1', materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    expect(JSON.parse(createdData().materialIds)).toEqual(['pk-1', 'pk-2']);
+    expect(createdData().topicPackId).toBe('pack-1');
+    expect(JSON.parse(createdData().collectedData).topicScope.exclude).toEqual(['竞赛题']);
+  });
+
+  it('学习者通道 + 个人资料：个人资料在前，包内补足', async () => {
+    conversationRecord = null;
+
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', {
+        topicPackId: 'pack-1',
+        materialIds: ['p-1'],
+      })
+    ).rejects.toThrow(STOP);
+
+    expect(JSON.parse(createdData().materialIds)).toEqual(['p-1', 'pk-1', 'pk-2']);
+  });
+
+  it('验课通道口径不变：未声明取包内全集，显式列表原样生效', async () => {
+    conversationRecord = null;
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', {
+        topicPackId: 'pack-1',
+        topicPackValidation: true,
+      })
+    ).rejects.toThrow(STOP);
+    expect(JSON.parse(createdData(0).materialIds)).toEqual(['pk-1', 'pk-2']);
+
+    conversationRecord = null;
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', {
+        topicPackId: 'pack-1',
+        topicPackValidation: true,
+        materialIds: ['p-1'],
+      })
+    ).rejects.toThrow(STOP);
+    expect(JSON.parse(createdData(1).materialIds)).toEqual(['p-1']);
+  });
+
+  it('复用未完成的同目标会话：同样写入合并后的列表', async () => {
+    // 没有 AI 回复的残留会话会被复用；此时不能只补归属不补资料。
+    seedConversation({
+      collectedData: JSON.stringify({ messages: [{ role: 'user', content: '随便聊聊' }] }),
+    });
+
+    await expect(
+      goalConversationService.startConversation('user-1', '随便聊聊', { topicPackId: 'pack-1', materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    expect(materialWrites()).toContainEqual(['pk-1', 'pk-2']);
+  });
+
+  it('没有专题：回传列表原样落库', async () => {
+    conversationRecord = null;
+
+    await expect(
+      goalConversationService.startConversation('user-1', '想学 SQL', { materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    expect(JSON.parse(createdData().materialIds)).toEqual([]);
+    expect(createdData()).not.toHaveProperty('topicPackId');
+  });
+});

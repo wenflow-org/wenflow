@@ -33,7 +33,6 @@ import {
 } from '../../services/learning/goal-clarification-contract';
 
 import { logger } from '../../utils/logger';
-import { buildPromptFriendlyMaterials } from '../../services/materials/material-prompt-projection';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
@@ -55,6 +54,7 @@ import {
   buildPathValidationRepairNotice,
   validateScopeBinding,
   buildPromptFriendlyNormalizedInput,
+  resolvePathPromptMaterials,
   renderReplanSection,
   validatePathPlanningOutput,
   type PathOutput,
@@ -576,10 +576,9 @@ ${replan ? renderReplanSection(replan) : ''}
 
   const userId = context?.userId || input?.metadata?.userId;
   const systemPromptOverride = (context as any)?.metadata?.pathAgentSystemPromptOverride as string | undefined;
-  // 资料（投影后）：既用于提示词，也用于 materialRefs 的**逐字核对**与覆盖度观测
-  const promptMaterials = buildPromptFriendlyMaterials(
-    (input as any)?.metadata?.normalizedInput?.resources?.materials,
-  );
+  // 资料（投影后）：既用于提示词，也用于 materialRefs 的**逐字核对**与覆盖度观测。
+  // 必须与 promptFriendlySceneFraming 用同一投影档位：专题包 12 份，其余 3 份。
+  const promptMaterials = resolvePathPromptMaterials(framingNormalizedInput);
   // 引用覆盖度的相关性闸门用“路径诉求”而不是模型输出：资料是否该被引用，取决于目标
   // 与资料本身的相关性；模型若跑题，不应该反过来为无关资料补引用。
   const materialRelevanceText = [

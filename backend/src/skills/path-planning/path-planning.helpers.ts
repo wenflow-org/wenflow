@@ -398,6 +398,20 @@ export function buildPromptFriendlyTopicScope(scope: any) {
   };
 }
 
+/**
+ * 路径层资料投影的唯一入口：提示词与 materialRefs 逐字核对必须用同一份投影。
+ *
+ * 2026-12-13 修复：核对侧此前固定用默认 3 份档（`buildPromptFriendlyMaterials` 不传 limits），
+ * 而提示词侧专题包已按 12 份投影 ⇒ 模型引用第 4–12 份资料时，quote 在 3 份里匹配不到，
+ * 会被 `normalizeMaterialRefs` 静默丢弃。实测 10 份资料的专题包，路径只落下 1 份。
+ */
+export function resolvePathPromptMaterials(normalizedInput: any): PromptMaterial[] | null {
+  return buildPromptFriendlyMaterials(
+    normalizedInput?.resources?.materials,
+    limitsForMaterialScope('path', hasTopicPackScope(normalizedInput) ? 'topic' : 'default')
+  );
+}
+
 export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
   if (!normalizedInput || typeof normalizedInput !== 'object') return null;
 
@@ -422,10 +436,8 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
   const clarification = buildPromptFriendlyClarification(normalizedInput.clarification);
   const topicScope = buildPromptFriendlyTopicScope(normalizedInput.topicScope);
   // 专题包资料按 12 份档位投影（无专题时与既有 3 份档位逐字段相同）。
-  const pathMaterials = buildPromptFriendlyMaterials(
-    resources.materials,
-    limitsForMaterialScope('path', hasTopicPackScope(normalizedInput) ? 'topic' : 'default')
-  );
+  // 与 materialRefs 逐字核对共用同一入口，避免提示词看得到、核对侧却丢了。
+  const pathMaterials = resolvePathPromptMaterials(normalizedInput);
   return {
     normalizedInput: {
       version: normalizePromptString(normalizedInput.version) || '1.0',

@@ -7,6 +7,7 @@ import requirementOrchestrator from '../coordinators/requirement.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { sanitizeMaterialIdsInput } from '../services/learning/goal-conversation.service';
 import { reconcileGoalConversationOutput } from '../skills/goal-conversation/output-consistency';
+import { resolveLearnerTopicPack } from '../services/topic-pack/topic-pack.service';
 import { PromptStreamEvent, setRequestContext } from '../gateway/api-gateway/context';
 import {
   readGoalIdempotencyKey,
@@ -249,13 +250,24 @@ function getMaterialIds(body: any): string[] | undefined {
 }
 
 /**
- * 开放专题包入口（2026-12-07）：只做形态清洗，包是否存在/可开放由 service 校验
- * （`resolveEntryTopicPack`）。非法形态按未提供处理——不让脏参数把会话变成 500。
+ * 专题引用（学习者对专题无感，2026-12-13）：三个字段都只做形态清洗，归属由
+ * `resolveLearnerTopicPack` 判定——显式 topicPackId → 入口链接的 topicSlug + topicCode →
+ * 部署默认专题，取第一个成立的。非法形态按未提供处理，不让脏参数把会话变成 500。
  */
 function getTopicPackId(body: any): string | undefined {
   const raw = body?.topicPackId;
   const id = typeof raw === 'string' ? raw.trim() : '';
   return id && id.length <= 64 ? id : undefined;
+}
+
+function getTopicSlug(body: any): string | undefined {
+  const raw = body?.topicSlug;
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 64) : undefined;
+}
+
+function getTopicCode(body: any): string | undefined {
+  const raw = body?.topicCode;
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 64) : undefined;
 }
 
 router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
@@ -276,13 +288,24 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
     }
 
     const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
+    // 专题归属由服务端决定（学习者对专题无感）：前端只原样透传 URL 上的 ?topic=/?code=，
+    // 解析不出专题 = 普通会话，不向学习者报错。只挂在 HTTP 入口——虚拟学习者与验课直调
+    // service，不经过这里，行为不变。
+    const topicRef = {
+      topicPackId: getTopicPackId(req.body),
+      topicSlug: getTopicSlug(req.body),
+      topicCode: getTopicCode(req.body),
+    };
     const runStart = () => runIdempotentGoalTask(
       { userId, action: 'start', idempotencyKey },
-      () => requirementOrchestrator.start(userId, goal, {
-        contextMode: getContextMode(req.body),
-        materialIds: getMaterialIds(req.body),
-        topicPackId: getTopicPackId(req.body)
-      })
+      async () => {
+        const entryPack = await resolveLearnerTopicPack(topicRef);
+        return requirementOrchestrator.start(userId, goal, {
+          contextMode: getContextMode(req.body),
+          materialIds: getMaterialIds(req.body),
+          topicPackId: entryPack?.scope.id
+        });
+      }
     );
 
     if (String(req.headers?.accept || '').includes('text/event-stream')) {

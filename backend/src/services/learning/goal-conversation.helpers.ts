@@ -72,6 +72,23 @@ export function sanitizeMaterialIdsInput(
 }
 
 /**
+ * 学习者会话的挂载列表（学习者对专题无感，2026-12-13）：包内资料是底座，
+ * 个人资料在前、包内资料补足到上限（超出的按包内排序从尾部让位）。
+ *
+ * 为什么每次写入都要合并：前端每个回复回合都会整包回传自己的挂载列表（没挂就是 []），
+ * 服务端据此覆盖会话的 materialIds。只认回传列表的话，发起时挂上的包内资料会在下一轮被冲掉。
+ * 验课通道不走这里——那边「未声明取包内全集、显式列表照旧整包生效」的口径不变。
+ */
+export function mergeLearnerMaterialIds(
+  declared: string[] | undefined,
+  packMaterialIds: string[],
+  limit: number = GOAL_TOPIC_MATERIAL_ATTACH_LIMIT
+): string[] {
+  const cap = Math.max(1, Math.floor(Number(limit) || GOAL_TOPIC_MATERIAL_ATTACH_LIMIT));
+  return [...new Set([...(declared ?? []), ...packMaterialIds])].slice(0, cap);
+}
+
+/**
  * goal_conversations.materialIds 列（JSON 文本）→ string[] | null。
  * null=存量语义（列缺失/损坏 → 自动扫库兜底）；[] 与非空数组=显式口径。
  */

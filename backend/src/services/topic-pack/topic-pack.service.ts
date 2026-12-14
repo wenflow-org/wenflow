@@ -65,8 +65,8 @@ function toSummary(
   row: Awaited<ReturnType<typeof findTopicPackById>>,
   materialCount: number
 ): TopicPackSummary {
-  if (!row) throw new TopicPackError('专题包不存在', 404);
-  if (!isTopicStatus(row.status)) throw new TopicPackError('专题包状态异常', 500);
+  if (!row) throw new TopicPackError('方向不存在', 404);
+  if (!isTopicStatus(row.status)) throw new TopicPackError('方向状态异常', 500);
   return {
     id: row.id,
     slug: row.slug,
@@ -83,8 +83,8 @@ function toSummary(
 
 function normalizeTitle(raw: unknown): string {
   const title = String(raw ?? '').trim();
-  if (!title) throw new TopicPackError('专题名称不能为空');
-  if (title.length > 80) throw new TopicPackError('专题名称不能超过 80 字');
+  if (!title) throw new TopicPackError('方向名称不能为空');
+  if (title.length > 80) throw new TopicPackError('方向名称不能超过 80 字');
   return title;
 }
 
@@ -138,14 +138,20 @@ export async function listTopicPacksForAdmin(query: TopicPackListQuery) {
   };
 }
 
+/** 部署默认专题的 slug（`DEFAULT_TOPIC_PACK_SLUG`）；空串 = 未配置。 */
+export function getDeploymentDefaultTopicSlug(): string {
+  return normalizeSlug(process.env.DEFAULT_TOPIC_PACK_SLUG) ?? '';
+}
+
+/** 读数条数据 + 部署默认专题 slug（后台据此提示「当前部署默认专题」）。 */
 export async function getTopicPackStatsForAdmin() {
-  return getTopicPackStats();
+  return { ...(await getTopicPackStats()), defaultTopicSlug: getDeploymentDefaultTopicSlug() };
 }
 
 export async function getTopicPackDetail(id: string) {
   const row = await findTopicPackById(id);
-  if (!row) throw new TopicPackError('专题包不存在', 404);
-  if (!isTopicStatus(row.status)) throw new TopicPackError('专题包状态异常', 500);
+  if (!row) throw new TopicPackError('方向不存在', 404);
+  if (!isTopicStatus(row.status)) throw new TopicPackError('方向状态异常', 500);
   return {
     ...toSummary(row, row._count?.materials ?? 0),
     scopeInclude: scopeListFromColumn(row.scopeInclude),
@@ -185,7 +191,7 @@ export async function createTopicPack(input: TopicPackInput, adminId: string | n
 
 export async function updateTopicPack(id: string, input: TopicPackInput) {
   const row = await findTopicPackById(id);
-  if (!row) throw new TopicPackError('专题包不存在', 404);
+  if (!row) throw new TopicPackError('方向不存在', 404);
 
   const data: Record<string, unknown> = {};
   if (input.title !== undefined) data.title = normalizeTitle(input.title);
@@ -222,7 +228,7 @@ export async function updateTopicPack(id: string, input: TopicPackInput) {
 
 export async function deleteTopicPack(id: string) {
   const row = await findTopicPackById(id);
-  if (!row) throw new TopicPackError('专题包不存在', 404);
+  if (!row) throw new TopicPackError('方向不存在', 404);
   await deleteTopicPackRow(id);
   logger.info('[topic-pack] 删除专题包', { id, slug: row.slug });
   return { id };
@@ -231,7 +237,7 @@ export async function deleteTopicPack(id: string) {
 /** 设置/清除访问口令。`code` 为空串表示清除；返回是否已设置。 */
 export async function setTopicPackAccessCode(id: string, code: unknown): Promise<{ hasAccessCode: boolean }> {
   const row = await findTopicPackById(id);
-  if (!row) throw new TopicPackError('专题包不存在', 404);
+  if (!row) throw new TopicPackError('方向不存在', 404);
   const text = String(code ?? '').trim();
   if (!text) {
     await updateTopicPackRow({ where: { id }, data: { accessCodeHash: null } });
@@ -266,9 +272,9 @@ async function verifyAccessCode(packId: string, code: unknown): Promise<boolean>
  */
 export async function getPublicTopicPack(slugRaw: unknown, code?: unknown) {
   const slug = normalizeSlug(slugRaw);
-  if (!slug) throw new TopicPackError('专题不存在', 404);
+  if (!slug) throw new TopicPackError('方向不存在', 404);
   const row = await findTopicPackBySlug(slug);
-  if (!row || !isEntryOpen(row)) throw new TopicPackError('专题不存在', 404);
+  if (!row || !isEntryOpen(row)) throw new TopicPackError('方向不存在', 404);
 
   if (row.accessCodeHash) {
     const ok = await verifyAccessCode(row.id, code);
@@ -290,6 +296,59 @@ export async function getPublicTopicPack(slugRaw: unknown, code?: unknown) {
 async function countMaterialsForPack(packId: string): Promise<number> {
   const counts = await countMaterialsByPackIds([packId]);
   return counts.get(packId) ?? 0;
+}
+
+/** 会话归属：边界声明 + 包内资料 id（按 ordinal）。 */
+type TopicPackBinding = { scope: TopicScopeDeclaration; materialIds: string[] };
+type TopicPackBindingRow = Pick<
+  NonNullable<Awaited<ReturnType<typeof findTopicPackBySlug>>>,
+  'id' | 'slug' | 'title' | 'audience' | 'scopeInclude' | 'scopeExclude'
+>;
+
+async function toTopicPackBinding(row: TopicPackBindingRow): Promise<TopicPackBinding> {
+  return {
+    scope: {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      audience: row.audience,
+      include: scopeListFromColumn(row.scopeInclude),
+      exclude: scopeListFromColumn(row.scopeExclude),
+    },
+    materialIds: await resolveTopicPackMaterialIds(row.id),
+  };
+}
+
+/**
+ * 学习者入口解析（学习者对专题无感，2026-12-13）：会话归属由服务端在发起时决定，
+ * 前端不解析专题、也不展示任何专题界面。
+ *
+ * 取第一个成立的引用：显式 `topicPackId` → 入口链接的 slug + 口令 → 部署默认专题
+ * （`DEFAULT_TOPIC_PACK_SLUG`）。都不成立返回 null，调用方按普通会话处理，不向学习者报错。
+ *
+ * 部署默认专题不校验口令：它是运营在部署配置里的显式决定，且学习者端已没有输入口令的地方；
+ * 口令只保护「按链接进入」这一种方式。默认包同样必须 active + 入口开启。
+ * 请求不带专题引用且未配置默认专题时，本函数不触 DB。
+ */
+export async function resolveLearnerTopicPack(ref: {
+  topicPackId?: unknown;
+  topicSlug?: unknown;
+  topicCode?: unknown;
+} = {}): Promise<TopicPackBinding | null> {
+  const explicit = await resolveEntryTopicPack(ref.topicPackId);
+  if (explicit) return explicit;
+  const candidates = [
+    { slug: normalizeSlug(ref.topicSlug), requireCode: true },
+    { slug: getDeploymentDefaultTopicSlug(), requireCode: false },
+  ];
+  for (const candidate of candidates) {
+    if (!candidate.slug) continue;
+    const row = await findTopicPackBySlug(candidate.slug);
+    if (!row || !isEntryOpen(row)) continue;
+    if (candidate.requireCode && row.accessCodeHash && !(await verifyAccessCode(row.id, ref.topicCode))) continue;
+    return toTopicPackBinding(row);
+  }
+  return null;
 }
 
 /** 专题包 → 注入 goal/path 的边界声明。 */
@@ -370,9 +429,9 @@ export async function getPublicTopicPackMaterials(slugRaw: unknown, code?: unkno
   materials: Array<{ id: string; name: string; ext: string; charCount: number }>;
 }> {
   const slug = normalizeSlug(slugRaw);
-  if (!slug) throw new TopicPackError('专题不存在', 404);
+  if (!slug) throw new TopicPackError('方向不存在', 404);
   const row = await findTopicPackBySlug(slug);
-  if (!row || !isEntryOpen(row)) throw new TopicPackError('专题不存在', 404);
+  if (!row || !isEntryOpen(row)) throw new TopicPackError('方向不存在', 404);
   if (row.accessCodeHash) {
     const ok = await verifyAccessCode(row.id, code);
     if (!ok) throw new TopicPackError('访问口令不正确', 403);

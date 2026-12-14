@@ -71,7 +71,7 @@ function hashText(text: string): string {
 
 async function requirePack(packId: string) {
   const pack = await findTopicPackById(packId);
-  if (!pack) throw new TopicPackError('专题包不存在', 404);
+  if (!pack) throw new TopicPackError('方向不存在', 404);
   return pack;
 }
 
@@ -196,12 +196,20 @@ export async function syncFromUpload(
   return result;
 }
 
-async function listLocalDirFiles(rootDir: string): Promise<string[]> {
+interface LocalDirListing {
+  files: string[];
+  /** 目录里的文件比上限多：清单是截断的，不能拿它判断「哪些文件从目录里消失了」。 */
+  truncated: boolean;
+}
+
+/** 最多只多看一个文件来判断是否截断：找满上限再加 1 就停，不会把巨型目录整个走完。 */
+async function listLocalDirFiles(rootDir: string): Promise<LocalDirListing> {
   const found: string[] = [];
+  const enough = () => found.length > LOCAL_DIR_MAX_FILES;
   async function walk(dir: string): Promise<void> {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (found.length >= LOCAL_DIR_MAX_FILES) return;
+      if (enough()) return;
       if (entry.name.startsWith('.')) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -213,12 +221,24 @@ async function listLocalDirFiles(rootDir: string): Promise<string[]> {
     }
   }
   await walk(rootDir);
-  return found;
+  return { files: found.slice(0, LOCAL_DIR_MAX_FILES), truncated: enough() };
+}
+
+/** 来源路径的归一化比较键：Windows 路径不分大小写，其余系统照常区分。 */
+function pathKey(value: string): string {
+  const slashed = value.replace(/\\/g, '/');
+  return process.platform === 'win32' ? slashed.toLowerCase() : slashed;
+}
+
+/** 这份资料是不是这次扫的目录树里的文件（本地目录来源的记录路径形如 `<目录>/<相对路径>`）。 */
+function isUnderScannedDir(sourceRef: string | null, dirSlash: string): boolean {
+  return !!sourceRef && pathKey(sourceRef).startsWith(`${pathKey(dirSlash)}/`);
 }
 
 /**
  * 2) 本地目录挂载 + 一键重扫：白名单沙箱内列文件，按 contentHash 做三态 diff。
- * 消失的文件（原记录来源路径已不在目录里）从索引与磁盘一并移除。
+ * 消失的文件从索引与磁盘一并移除，但只认两种情况为「消失」：记录来自这次扫的目录树，
+ * 且目录清单完整。资料池满额、文件读不出、换扫别的目录，都不会摘掉已有资料。
  */
 export async function syncFromLocalDir(
   packId: string,
@@ -245,23 +265,42 @@ export async function syncFromLocalDir(
   const within = await isWithinAnyRoot(realDir, roots);
   if (!within) throw new TopicPackError('目录不在允许范围内', 403);
 
-  const files = await listLocalDirFiles(realDir);
+  const dirSlash = realDir.replace(/\\/g, '/');
+  const { files, truncated } = await listLocalDirFiles(realDir);
   const result = emptySyncResult();
   let slots = await remainingSlots(packId);
   const existingRows = await listPackMaterialRows(packId);
+  const localRowsByPath = new Map(
+    existingRows
+      .filter((row) => row.sourceKind === 'local_dir' && row.sourceRef)
+      .map((row) => [pathKey(row.sourceRef as string), row] as const)
+  );
   let nextOrdinal = maxOrdinal(existingRows) + 1;
   const seenMaterialIds = new Set<string>();
 
   for (const filePath of files) {
     const displayName = path.basename(filePath);
-    if (slots <= 0) {
+    const relative = path.relative(realDir, filePath).split(path.sep).join('/');
+    const sourceRef = `${dirSlash}/${relative}`;
+    let materialId = stableMaterialId(packId, `local_dir::${sourceRef}`);
+    // 文件还在目录里就先记「见过」。后面无论因为满额、读不出还是解析不过被跳过，
+    // 都只是这一轮没同步上；消失检测不能把它当成「从目录里删了」。
+    seenMaterialIds.add(materialId);
+    let existing = existingRows.find((row) => row.materialId === materialId);
+    if (!existing) {
+      // 同一个文件换个大小写再扫（Windows 路径不分大小写）时认回原来那条记录，不另起一份重复资料。
+      const byPath = localRowsByPath.get(pathKey(sourceRef));
+      if (byPath) {
+        materialId = byPath.materialId;
+        seenMaterialIds.add(materialId);
+        existing = byPath;
+      }
+    }
+    // 上限只拦新文件。已在池里的文件不占新名额：内容变了就更新，没变就跳过。
+    if (slots <= 0 && !existing) {
       result.failed.push({ name: displayName, reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` });
       continue;
     }
-    const relative = path.relative(realDir, filePath).split(path.sep).join('/');
-    const sourceRef = `${realDir.replace(/\\/g, '/')}/${relative}`;
-    const materialId = stableMaterialId(packId, `local_dir::${sourceRef}`);
-    seenMaterialIds.add(materialId);
 
     let parsed;
     try {
@@ -277,7 +316,6 @@ export async function syncFromLocalDir(
     }
 
     const contentHash = hashText(parsed.markdown);
-    const existing = existingRows.find((row) => row.materialId === materialId);
     if (existing && existing.contentHash === contentHash) continue; // 未变化，零写入
 
     const currentRecord = readRecord(topicOwnerKey(packId), materialId);
@@ -308,15 +346,29 @@ export async function syncFromLocalDir(
     }
   }
 
-  // 消失检测：本地目录来源的记录，若本轮没在目录里再见到，就摘掉。
-  const staleMaterialIds = existingRows
-    .filter((row) => row.sourceKind === 'local_dir' && !seenMaterialIds.has(row.materialId))
-    .map((row) => row.materialId);
+  // 消失检测只管这次扫的目录树：从别的目录挂进来的资料不归这次重扫管。
+  // 清单被截断时不知道后面的文件还在不在，索性一份都不摘，并如实说明。
+  const staleMaterialIds = truncated
+    ? []
+    : existingRows
+      .filter(
+        (row) =>
+          row.sourceKind === 'local_dir' &&
+          !seenMaterialIds.has(row.materialId) &&
+          isUnderScannedDir(row.sourceRef, dirSlash)
+      )
+      .map((row) => row.materialId);
   for (const materialId of staleMaterialIds) {
     const row = existingRows.find((item) => item.materialId === materialId);
     deleteMaterial(topicOwnerKey(packId), materialId);
     await deletePackMaterialRow(packId, materialId);
     if (row) result.removed.push(row.displayName);
+  }
+  if (truncated) {
+    result.failed.push({
+      name: '消失检测',
+      reason: `目录里的文件超过 ${LOCAL_DIR_MAX_FILES} 个，清单不完整，本次没有摘除任何资料`,
+    });
   }
 
   if (result.added.length || result.updated.length || result.removed.length) {
