@@ -10,9 +10,9 @@ module.exports = {
   testMatch: ['**/__tests__/**/*.test.ts'],
   // 默认走快速 transform（isolatedModules，只转译、不做类型诊断）。ts-jest 的完整模式会在转译时
   // 逐文件做语义检查——冷缓存下实测 48 个 service 套件 1m55s → 37s（2026-12-05）。
-  // 类型信号不丢：源码的类型检查由 npm run typecheck（tsconfig.typecheck.json）承担，CI 的
-  // quality job 一直是这样分工的。要把测试文件也纳入类型检查时，用 JEST_FAST_TRANSFORM=0
-  // 退回完整模式——命令行下只有它会检查测试文件（tsconfig.build.json 的 exclude 把它们排除了）。
+  // 类型信号不丢：源码的类型检查由 npm run typecheck（tsconfig.typecheck.json）承担，测试文件的
+  // 类型检查由 npm run typecheck:tests（tsconfig.tests.json，与 jest 同口径的非严格配置）承担，
+  // 两者都挂在 check:quality。JEST_FAST_TRANSFORM=0 仍可退回完整 transform 做逐文件诊断。
   transform: {
     '^.+\\.tsx?$': process.env.JEST_FAST_TRANSFORM === '0'
       ? 'ts-jest'

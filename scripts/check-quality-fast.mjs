@@ -2,7 +2,7 @@
 /**
  * 按变更面短路的门禁子集跑法（架构优化批 #4）。
  *
- * 背景：`npm run check:quality` 是 22 步全链（PR 合并前权威口径，**保持不动**）。
+ * 背景：`npm run check:quality` 是完整全链（PR 合并前权威口径，**保持不动**）。
  * 本脚本面向开发循环 / PR 早期反馈：读取相对基线的变更文件，只跑受影响的门禁子集；
  * 出现任何无法安全分类的变更（lockfile、CI 配置、脚本自身、新增未知目录等）→ 回退全链。
  *
@@ -12,7 +12,7 @@
  * 工作区未提交改动（已暂存 + 已修改）始终计入。
  *
  * 子集映射（保守方向：宁多跑不漏跑）：
- *   backend/src/**        → typecheck:backend、llm:calls:check、constants:check、boundaries:check、
+ *   backend/src/**        → typecheck:backend（含测试）、llm:calls:check、constants:check、boundaries:check、
  *                            layering:check、preset:invariants、lint(backend)
  *   backend/prisma/**     → + prisma:migrate:verify-clean、prisma:migrate:deploy:all、prompts:seed-routings
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
@@ -100,7 +100,7 @@ if (unsafe.length > 0 || files.length > 500) {
 // 任何源码变更加速档都必然失败。前缀必须写在 step 内部（`--prefix X run Y`）。
 const steps = ['security:scan:current', 'prisma:validate'];
 if (backendSrc) {
-  steps.push('typecheck:backend', 'llm:calls:check', '--prefix backend run lint');
+  steps.push('typecheck:backend', 'typecheck:backend:tests', 'llm:calls:check', '--prefix backend run lint');
 }
 if (backendPrisma) {
   steps.push('prisma:migrate:verify-clean', '--prefix backend run prisma:migrate:deploy:all', '--prefix backend run prompts:seed-routings');
