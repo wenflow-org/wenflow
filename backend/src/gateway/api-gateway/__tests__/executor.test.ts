@@ -11,6 +11,12 @@ jest.mock('../../../config/database', () => ({
   }
 }))
 
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
+
 jest.mock('../../../services/agentRequestTimeout.service', () => ({
   getDefaultAIRequestTimeoutMs: () => 5000
 }))

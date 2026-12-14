@@ -29,6 +29,7 @@ import { startSimulatedDayScheduler } from '../services/virtual-lab/simulated-da
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
 import { auditCleanupService } from '../services/audit-cleanup.service';
 import { logRetentionService } from '../services/log-retention.service';
+import { ttlCleanupService } from '../services/ttl-cleanup.service';
 import { virtualSessionReclaimService } from '../virtual-lab/session-reclaim.service';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
 import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
@@ -36,10 +37,11 @@ import type { AssertActive } from './seeds';
 
 const ENRICHMENT_RETRY_POLL_INTERVAL_MS = 60 * 1000;
 
-/** 维护型调度器：日志保留、审计清理、会话回收、日期模拟自动推进 */
+/** 维护型调度器：日志保留、审计清理、到期数据 TTL 清理、会话回收、日期模拟自动推进 */
 export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): void {
   logRetentionService.start(lifecycle);
   auditCleanupService.start(lifecycle);
+  ttlCleanupService.start(lifecycle);
   virtualSessionReclaimService.start(lifecycle);
   // 日期模拟自动推进（默认关；仅对 simulationClock.autoAdvance=true 的非终态会话生效）
   startSimulatedDayScheduler();

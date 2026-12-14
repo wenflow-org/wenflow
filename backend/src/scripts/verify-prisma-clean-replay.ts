@@ -15,9 +15,11 @@ const prismaCli = join(workspace, 'node_modules', 'prisma', 'build', 'index.js')
 const tempDir = join(process.env.TEMP || process.env.TMP || workspace, `wenflow-prisma-${randomUUID()}`);
 const mainDb = join(tempDir, 'main.db');
 const systemDb = join(tempDir, 'system.db');
+const telemetryDb = join(tempDir, 'telemetry.db');
 const mainUrl = `file:${mainDb.replace(/\\/g, '/')}`;
 const systemUrl = `file:${systemDb.replace(/\\/g, '/')}`;
-const env = { ...process.env, DATABASE_URL: mainUrl, SYSTEM_DATABASE_URL: systemUrl };
+const telemetryUrl = `file:${telemetryDb.replace(/\\/g, '/')}`;
+const env = { ...process.env, DATABASE_URL: mainUrl, SYSTEM_DATABASE_URL: systemUrl, TELEMETRY_DATABASE_URL: telemetryUrl };
 
 function prisma(args: string[]) {
   try {
@@ -44,6 +46,12 @@ function assertMigrationLayout() {
       directory: join(workspace, 'prisma', 'system', 'migrations'),
       requiredBaseline: '20260717000000_system_baseline',
       forbiddenSql: /\b(users|learning_paths|domain_event_outbox|projection_access_grants)\b/
+    },
+    {
+      // 独立遥测库：只允许三张遥测表，业务/系统表混入即失败
+      directory: join(workspace, 'prisma', 'telemetry', 'migrations'),
+      requiredBaseline: '20261214140000_telemetry_baseline',
+      forbiddenSql: /\b(users|learning_paths|domain_event_outbox|agent_prompts|agent_contracts|prompt_eval_cases)\b/
     }
   ];
 
@@ -93,10 +101,14 @@ async function main() {
   try {
     prisma(['migrate', 'deploy', '--schema', 'prisma/schema.prisma']);
     prisma(['migrate', 'deploy', '--schema', 'prisma/system/schema.prisma']);
+    prisma(['migrate', 'deploy', '--schema', 'prisma/telemetry/schema.prisma']);
+    // 二次 deploy：迁移必须幂等（CI 每次都会重跑）
     prisma(['migrate', 'deploy', '--schema', 'prisma/schema.prisma']);
     prisma(['migrate', 'deploy', '--schema', 'prisma/system/schema.prisma']);
+    prisma(['migrate', 'deploy', '--schema', 'prisma/telemetry/schema.prisma']);
     prisma(['migrate', 'status', '--schema', 'prisma/schema.prisma']);
     prisma(['migrate', 'status', '--schema', 'prisma/system/schema.prisma']);
+    prisma(['migrate', 'status', '--schema', 'prisma/telemetry/schema.prisma']);
     const mainDiff = prisma([
       'migrate', 'diff',
       '--from-schema-datasource', 'prisma/schema.prisma',
@@ -109,8 +121,15 @@ async function main() {
       '--to-schema-datamodel', 'prisma/system/schema.prisma',
       '--script'
     ]).trim();
+    const telemetryDiff = prisma([
+      'migrate', 'diff',
+      '--from-schema-datasource', 'prisma/telemetry/schema.prisma',
+      '--to-schema-datamodel', 'prisma/telemetry/schema.prisma',
+      '--script'
+    ]).trim();
     if (mainDiff && mainDiff !== '-- This is an empty migration.') throw new Error('main database drift detected');
     if (systemDiff && systemDiff !== '-- This is an empty migration.') throw new Error('system database drift detected');
+    if (telemetryDiff && telemetryDiff !== '-- This is an empty migration.') throw new Error('telemetry database drift detected');
 
     await validateSqliteDatabase(mainDb, 'main', workspace);
     await assertUserScopeUniqueIndex(mainDb);
@@ -119,10 +138,14 @@ async function main() {
       readExpectedMigrations(workspace, 'main'),
       readExpectedMigrations(workspace, 'system')
     ]);
+    const telemetryMigrationCount = readdirSync(join(workspace, 'prisma', 'telemetry', 'migrations'))
+      .filter(name => statSync(join(workspace, 'prisma', 'telemetry', 'migrations', name)).isDirectory())
+      .length;
     console.log(JSON.stringify({
       success: true,
       mainMigrationCount: mainMigrations.length,
-      systemMigrationCount: systemMigrations.length
+      systemMigrationCount: systemMigrations.length,
+      telemetryMigrationCount
     }));
   } finally {
     rmSync(tempDir, { recursive: true, force: true });

@@ -174,9 +174,9 @@ node scripts/<名字>.mjs [参数]
 | `wake-hanging-sessions.ts` | 收束悬挂会话（默认只列，`--apply` 才走 `SessionFinalizationService`） |
 | `terminate-stuck.mjs` | ⚠️ 应急强杀：直写 `virtual_sessions` / 删租约，绕过收束状态机；必须带 `--force`，常态优先用 `wake-hanging-sessions.ts` |
 | `purge-soft-deleted-users.ts` | 物理删除已软删用户（默认只统计，`--apply` 才删除） |
-| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system、`--confirm-quiesced`、VACUUM 后 `quick_check`） |
+| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system，配置 `TELEMETRY_DATABASE_URL` 时含 telemetry；`--confirm-quiesced`、VACUUM 后 `quick_check`） |
 | `migrate-database-secrets.ts --mode={db,mcp}` | 密钥迁移（db = 数据库各表，mcp = `config/mcp.json`；默认 audit） |
-| `migrate-telemetry-db.ts` | 独立遥测库初始化/搬迁（默认 dry-run，`--apply` 才写） |
+| `telemetry:migrate:deploy` / `migrate-telemetry-db.ts` | 遥测库结构由 `prisma/telemetry` 迁移管理（deploy）；后者只做历史数据搬迁（默认 dry-run） |
 | `adopt-prisma-baseline.ts` / `verify-prisma-clean-replay.ts` | Prisma baseline 采纳 / 干净重放 |
 | `audit-sensitive-storage.ts --apply` | 权限审计 / 修复 |
 

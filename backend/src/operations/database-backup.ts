@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import {
   copyFile,
   lstat,
@@ -60,6 +60,8 @@ export interface CreateBackupOptions {
   projectRoot?: string;
   databaseUrl: string | undefined;
   systemDatabaseUrl: string | undefined;
+  /** 配置了独立遥测库（TELEMETRY_DATABASE_URL）时一并备份；未配置则只备份主库 + system */
+  telemetryDatabaseUrl?: string | undefined;
   outputRoot?: string;
   confirmQuiesced: boolean;
   skipPermissionAudit?: boolean;
@@ -190,14 +192,29 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   validateRuntimeDatabaseUrls(options.databaseUrl, options.systemDatabaseUrl);
   const mainPath = resolveSqlitePath(options.databaseUrl, join(options.backendRoot, 'prisma'));
   const systemPath = resolveSqlitePath(options.systemDatabaseUrl, join(options.backendRoot, 'prisma', 'system'));
-  if (!mainPath || !systemPath) throw new Error('正式备份仅支持两个 SQLite file: 数据库');
-  for (const sourcePath of [mainPath, systemPath]) {
+  if (!mainPath || !systemPath) throw new Error('正式备份仅支持 SQLite file: 数据库');
+  const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
+  const telemetryPath = telemetryUrl
+    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma', 'telemetry'))
+    : null;
+  if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
+  const sources: Array<{ role: DatabaseRole; path: string }> = [
+    { role: 'main', path: mainPath },
+    { role: 'system', path: systemPath },
+    ...(telemetryPath ? [{ role: 'telemetry' as const, path: telemetryPath }] : [])
+  ];
+  for (const { path: sourcePath } of sources) {
     const sourceStat = await lstat(sourcePath);
     if (sourceStat.isSymbolicLink()) throw new Error('源数据库不能是符号链接或 Junction');
   }
-  const [canonicalMain, canonicalSystem] = await Promise.all([realpath(mainPath), realpath(systemPath)]);
-  if (canonicalMain === canonicalSystem) throw new Error('主库和 System DB 不能指向同一个文件');
-  for (const sourcePath of [canonicalMain, canonicalSystem]) {
+  const canonicalSources = await Promise.all(sources.map(async source => ({
+    role: source.role,
+    path: await realpath(source.path)
+  })));
+  if (new Set(canonicalSources.map(source => source.path)).size !== canonicalSources.length) {
+    throw new Error('主库 / System DB / 遥测库不能指向同一个文件');
+  }
+  for (const { path: sourcePath } of canonicalSources) {
     const sourceStat = await lstat(sourcePath);
     if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) throw new Error('源数据库必须是普通文件');
   }
@@ -205,7 +222,7 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   const outputRoot = await ensureSafeOutputRoot(
     resolve(options.outputRoot || process.env.WENFLOW_BACKUP_DIR || defaultBackupRoot()),
     options.projectRoot,
-    [canonicalMain, canonicalSystem]
+    canonicalSources.map(source => source.path)
   );
   if (!options.skipPermissionAudit) {
     const findings = await auditSensitivePaths([{ path: outputRoot, kind: 'directory' }]);
@@ -220,8 +237,10 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   const published = join(outputRoot, backupId);
   await mkdir(staging, { mode: 0o700 });
   try {
-    const main = await backupOne('main', canonicalMain, join(staging, 'main.db'), options.backendRoot);
-    const system = await backupOne('system', canonicalSystem, join(staging, 'system.db'), options.backendRoot);
+    const databases: BackupDatabaseManifest[] = [];
+    for (const source of canonicalSources) {
+      databases.push(await backupOne(source.role, source.path, join(staging, `${source.role}.db`), options.backendRoot));
+    }
     const manifest: DatabaseBackupManifest = {
       schemaVersion: 'wenflow-sqlite-backup/v1',
       backupId,
@@ -230,7 +249,7 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
       method: 'sqlite-online-backup',
       pairAtomic: false,
       quiescence: 'operator-confirmed',
-      databases: [main, system],
+      databases,
       keyring: getSecretKeyringFingerprint()
     };
     const manifestPath = join(staging, 'manifest.json');
@@ -247,13 +266,17 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
 function assertSafeManifest(manifest: any): asserts manifest is DatabaseBackupManifest {
   if (!manifest || manifest.schemaVersion !== 'wenflow-sqlite-backup/v1'
     || manifest.method !== 'sqlite-online-backup' || manifest.pairAtomic !== false
-    || !Array.isArray(manifest.databases) || manifest.databases.length !== 2) {
+    || !Array.isArray(manifest.databases)
+    || (manifest.databases.length !== 2 && manifest.databases.length !== 3)) {
     throw new Error('备份 manifest 格式无效');
   }
   const roles = new Set(manifest.databases.map((database: any) => database.role));
-  if (!roles.has('main') || !roles.has('system')) throw new Error('备份 manifest 缺少双库');
+  if (!roles.has('main') || !roles.has('system') || roles.size !== manifest.databases.length) {
+    throw new Error('备份 manifest 缺少主库或 System DB');
+  }
   for (const database of manifest.databases) {
-    if (!['main.db', 'system.db'].includes(database.file)
+    if (!['main', 'system', 'telemetry'].includes(database.role)
+      || database.file !== `${database.role}.db`
       || !/^[a-f0-9]{64}$/.test(database.sha256)
       || !Number.isSafeInteger(database.bytes) || database.bytes <= 0
       || !Array.isArray(database.migrations) || database.migrations.length === 0

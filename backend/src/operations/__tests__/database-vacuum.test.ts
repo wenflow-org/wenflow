@@ -28,14 +28,17 @@ describe('database-vacuum', () => {
   let tempRoot: string;
   let mainPath: string;
   let systemPath: string;
+  let telemetryPath: string;
   const envBackup: Record<string, string | undefined> = {};
 
   beforeAll(async () => {
     tempRoot = await mkdtemp(join(tmpdir(), 'wenflow-vacuum-'));
     mainPath = join(tempRoot, 'dev.db');
     systemPath = join(tempRoot, 'system.db');
+    telemetryPath = join(tempRoot, 'telemetry.db');
     await createBloatyDatabase(mainPath);
     await createBloatyDatabase(systemPath);
+    await createBloatyDatabase(telemetryPath);
     envBackup.DATABASE_URL = process.env.DATABASE_URL;
     envBackup.SYSTEM_DATABASE_URL = process.env.SYSTEM_DATABASE_URL;
     process.env.DATABASE_URL = `file:${mainPath}`;
@@ -92,5 +95,29 @@ describe('database-vacuum', () => {
     for (const result of results) {
       expect(result.after.freelistPages).toBe(0);
     }
+  });
+
+  it('配置独立遥测库后 scope=telemetry 只 VACUUM 遥测库', async () => {
+    const results = await vacuumDatabases({
+      backendRoot: join(__dirname, '..', '..'),
+      databaseUrl: process.env.DATABASE_URL,
+      systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      telemetryDatabaseUrl: `file:${telemetryPath}`,
+      confirmQuiesced: true,
+      scope: 'telemetry'
+    });
+    expect(results.map(result => result.role)).toEqual(['telemetry']);
+    expect(results[0].before.freelistPages).toBeGreaterThan(0);
+    expect(results[0].after.freelistPages).toBe(0);
+  });
+
+  it('未配置遥测库时 scope=telemetry 明确报错', async () => {
+    await expect(vacuumDatabases({
+      backendRoot: join(__dirname, '..', '..'),
+      databaseUrl: process.env.DATABASE_URL,
+      systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      confirmQuiesced: true,
+      scope: 'telemetry'
+    })).rejects.toThrow('TELEMETRY_DATABASE_URL');
   });
 });

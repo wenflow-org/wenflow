@@ -69,7 +69,8 @@
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
 | `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.ts<br>backend/src/services/agent-manifest.service.ts |
-| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/log-retention.service.ts |
+| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/scripts/deploy-telemetry-schema.ts<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/log-retention.service.ts<br>backend/src/services/ttl-cleanup.service.ts |
+| `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/sensitive-storage-permissions.service.ts |
 

@@ -21,6 +21,12 @@ const mockPrisma = {
 };
 
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
+
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: { $executeRawUnsafe: jest.fn().mockResolvedValue([]), $disconnect: jest.fn() },

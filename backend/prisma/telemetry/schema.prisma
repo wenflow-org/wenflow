@@ -1,0 +1,200 @@
+// 独立遥测库 schema（TELEMETRY_DATABASE_URL）。
+//
+// 只包含三张遥测大表：agent_call_logs / prompt_call_logs / llm_execution_attempts。
+// 运行时复用主库 PrismaClient 连到该 URL，因此这里不需要 generator；本文件只作为
+// 迁移的事实源——改动主库这三张表时，必须同步这里的模型并生成一条 telemetry 迁移。
+// 不配置 TELEMETRY_DATABASE_URL 时，运行时回退主库，遥测迁移脚本自动跳过。
+
+datasource db {
+  provider = "sqlite"
+  url      = env("TELEMETRY_DATABASE_URL")
+}
+
+model agent_call_logs {
+  id                String   @id
+  agentId           String
+  userId            String
+  sourceEntry       String   @default("platform")
+  traceId           String?
+  callerAgent       String?
+  userRole          String   @default("user")
+  input             String?
+  output            String?
+  success           Boolean  @default(false)
+  durationMs        Int      @default(0)
+  tokensUsed        Int?
+  error             String?
+  errorCode         String?
+  calledAt          DateTime @default(now())
+  metadata          String?
+  executionLayer    String?
+  actorType         String?
+  actorId           String?
+  parentExecutionId String?
+  rootExecutionId   String?
+  promptCallId      String?
+  providerId        String?
+  providerType      String?
+  routeSource       String?
+  model             String?
+  statusCode        Int?
+  attemptCount      Int?
+  maxAttempts       Int?
+  promptTokens      Int?
+  completionTokens  Int?
+  finishReason      String?
+  completionId      String?
+  errorCategory     String?
+  // 决策模型分诊兜底（2026-10-21，T5 补测通过后落库）：errorCategory 为空的失败行由
+  // log-triage.service 按错误签名批量过 jev，产出更细的根因类目（GatewayFailureCategory 词表）。
+  // 只兜底不覆盖：网关写过的 errorCategory 永远优先，读侧优先级见 failure-classification.ts。
+  triageCategory    String?
+  triageSource      String?
+  triageAt          DateTime?
+  // 所属教学会话（2026-09-17 从 metadata JSON 升为真列）：用于按会话核算 token/成本
+  sessionId         String?
+
+  @@index([agentId, calledAt])
+  @@index([calledAt])
+  @@index([success])
+  @@index([traceId])
+  @@index([sourceEntry])
+  @@index([userId])
+  @@index([agentId])
+  @@index([sessionId, calledAt])
+  @@index([parentExecutionId, calledAt])
+  @@index([promptCallId, calledAt])
+  @@index([executionLayer, calledAt])
+  // 覆盖索引（2026-09-30 性能批）：总览 7d 趋势/失败归因按 calledAt 范围只取 success，
+  // 全量调用计数按 executionLayer 分组只取 success——索引即覆盖，免去 9 万行宽行回表
+  @@index([calledAt, success])
+  @@index([executionLayer, success])
+  // 覆盖索引（2026-10-05）：执行日志「全部」窗口的 stats 分组（groupBy(sourceEntry, success)）——
+  // 既有 calledAt 前导覆盖索引在无时间范围时用不上，分组回落全表 SCAN + TEMP B-TREE（实测 2.6s）；
+  // 本索引让 groupBy 走索引序免回表免临时排序
+  @@index([sourceEntry, success])
+  @@index([providerId, calledAt])
+  // 覆盖索引（2026-10-04 页面加载性能批，8.5GB 表随机 IO 治理）：
+  // 执行日志窗口聚合（sourceEntry×success 分组 / 失败行 / 金丝雀计数）与
+  // Token 成本窗口聚合（COUNT×失败×token 三合一扫描）——按 calledAt 范围索引即覆盖；
+  // 总览全量累计的真实用户口径（userId IN × 业务行谓词）——用户域索引即覆盖
+  @@index([calledAt, agentId, sourceEntry, success])
+  @@index([calledAt, executionLayer, tokensUsed, success])
+  @@index([userId, success, executionLayer])
+  // Skill 统计覆盖索引（2026-10-04 性能批）：agentId IN 聚合的 AVG(durationMs)/MAX(calledAt) 全程索引内
+  @@index([agentId, success, durationMs, calledAt])
+}
+
+model prompt_call_logs {
+  id                  String   @id
+  agentId             String
+  systemPromptVersion Int?
+  /// A/B 实验：本次调用实际命中的变体标签（NULL=基线；归因口径=variant+version）
+  systemPromptVariant String?
+  systemPromptHash    String
+  userPayload         String
+  rawModelOutput      String?
+  extractedJson       String?
+  normalizedOutput    String?
+  success             Boolean  @default(false)
+  errorCode           String?
+  errorMessage        String?
+  promptDrift         Boolean  @default(false)
+  durationMs          Int      @default(0)
+  tokenUsage          String?
+  routingContextHash  String?
+  pathId              String?
+  userId              String?
+  /// 教学/学习会话归因（真列；此前只能经 conversationId 间接反推）
+  sessionId           String?
+  conversationId      String?
+  traceId             String?
+  parentExecutionId   String?
+  promptAttemptCount  Int      @default(1)
+  llmRequestCount     Int      @default(0)
+  finalLlmRequestId   String?
+  failureStage        String?
+  attemptTrace        String?
+  providerId          String?
+  model               String?
+  createdAt           DateTime @default(now())
+
+  @@index([agentId, createdAt])
+  // 日志保留清理按 createdAt 范围取批（2026-10-04 性能批）：无纯 createdAt 索引时 112k 宽行全表排序 47.8s
+  @@index([createdAt])
+  // Skill 统计覆盖索引（2026-10-04 性能批）：列序 agentId+createdAt 承载窗口范围，
+  // success/durationMs 尾列让 AVG/COUNT 索引内完成（避免宽行根页随机读，实测 35s→毫秒）
+  @@index([agentId, createdAt, success, durationMs])
+  @@index([pathId])
+  @@index([userId])
+  @@index([sessionId, createdAt])
+  @@index([traceId])
+  @@index([parentExecutionId])
+  @@index([finalLlmRequestId])
+}
+
+model llm_execution_attempts {
+  id                  String   @id
+  llmRequestId        String
+  parentExecutionId   String?
+  promptCallId        String?
+  rootExecutionId     String?
+  traceId             String?
+  userId              String?
+  /// 教学/学习会话归因（真列；此前只在 metadata.cacheAffinityKey 里间接出现）
+  sessionId           String?
+  sourceEntry         String   @default("platform")
+  promptAttemptNo     Int      @default(1)
+  transportAttemptNo  Int
+  maxAttempts         Int
+  providerId          String?
+  providerType        String?
+  routeSource         String?
+  requestedModel      String?
+  resolvedModel       String?
+  responseModel       String?
+  endpointHost        String?
+  success             Boolean  @default(false)
+  retryable           Boolean?
+  willRetry           Boolean  @default(false)
+  statusCode          Int?
+  errorCategory       String?
+  errorCode           String?
+  errorMessage        String?
+  startedAt           DateTime
+  completedAt         DateTime
+  durationMs          Int
+  backoffMs           Int?
+  retryAfterMs        Int?
+  configuredTimeoutMs Int?
+  effectiveTimeoutMs  Int?
+  promptTokens        Int?
+  completionTokens    Int?
+  totalTokens         Int?
+  finishReason        String?
+  completionId        String?
+  providerRequestId   String?
+  messageCount        Int?
+  requestBytes        Int?
+  responseBytes       Int?
+  // KV 前缀缓存可观测（2026-08）：TTFT（流式首 delta）与 DeepSeek 自动前缀缓存命中
+  ttftMs               Int?
+  promptCacheHitTokens Int?
+  promptCacheMissTokens Int?
+  expiresAt           DateTime
+  metadata            String?
+  createdAt           DateTime @default(now())
+
+  @@unique([llmRequestId, transportAttemptNo])
+  @@index([startedAt, id])
+  @@index([traceId, startedAt])
+  @@index([parentExecutionId, startedAt])
+  @@index([promptCallId, promptAttemptNo, transportAttemptNo])
+  @@index([providerId, resolvedModel, startedAt])
+  @@index([rootExecutionId, startedAt])
+  @@index([userId, startedAt])
+  @@index([sessionId, startedAt])
+  @@index([errorCategory, startedAt])
+  @@index([success, errorCategory, startedAt])
+  @@index([userId, startedAt, success])
+}

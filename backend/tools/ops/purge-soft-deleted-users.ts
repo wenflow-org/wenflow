@@ -8,7 +8,8 @@
  *      goal_scheduling_ledger / agent_call_logs /
  *      prompt_call_logs / llm_execution_attempts / domain_event_outbox /
  *      prediction_records / misconception_ledger 的 userId 匹配行）——
- *      这些表没有外键，users 级联不会波及
+ *      这些表没有外键，users 级联不会波及。配置 TELEMETRY_DATABASE_URL 时，
+ *      三张遥测表在独立库里的行也会按 userId 清理（主库残留的分库前历史同理）。
  *   ③ prisma.users.deleteMany（触发其余带 FK 表的级联删除）
  *   ④ 输出每用户每表统计
  *
@@ -29,6 +30,7 @@
  */
 import 'dotenv/config';
 import prisma from '../../src/config/database';
+import telemetryPrisma, { disconnectTelemetryDatabase, isTelemetryDatabaseSplit } from '../../src/config/telemetry-database';
 
 /** 10 张无 FK 表：无外键约束，users 级联删除不会波及，必须先手动清 userId 行 */
 const FK_LESS_TABLES = [
@@ -44,7 +46,16 @@ const FK_LESS_TABLES = [
   'misconception_ledger'
 ] as const;
 
-type FkLessTable = (typeof FK_LESS_TABLES)[number];
+/**
+ * 配了独立遥测库（TELEMETRY_DATABASE_URL）时，这三张表的实时行在遥测库里，
+ * 主库同名列只会残留分库前的历史数据——两边都要按 userId 清理。
+ */
+const TELEMETRY_TABLES = ['agent_call_logs', 'prompt_call_logs', 'llm_execution_attempts'] as const;
+
+type PurgeTableModel = {
+  groupBy: (args: unknown) => Promise<Array<{ userId: string; _count: { _all: number } }>>;
+  deleteMany: (args: unknown) => Promise<{ count: number }>;
+};
 
 export interface PurgeArgs {
   /** 只清 deletedAt < before 的用户；undefined = 全部 */
@@ -110,14 +121,22 @@ interface PurgeDatabase {
   };
 }
 
+/** 遥测库清理面（独立遥测库启用时注入；未启用时主库已覆盖这三张表） */
+export interface PurgeTelemetryDatabase {
+  agent_call_logs: PurgeTableModel;
+  prompt_call_logs: PurgeTableModel;
+  llm_execution_attempts: PurgeTableModel;
+}
+
 /** 执行软删用户硬清理（物理删除）；返回清理统计，行为与原 main 一致。 */
 export async function purgeSoftDeletedUsers(
   args: PurgeArgs,
-  database: PurgeDatabase = prisma as unknown as PurgeDatabase
+  database: PurgeDatabase = prisma as unknown as PurgeDatabase,
+  telemetryDatabase?: PurgeTelemetryDatabase
 ): Promise<PurgeResult> {
   const { before, ids, dryRun } = args;
 
-  const where: any = { deletedAt: { not: null } };
+  const where: Record<string, unknown> = { deletedAt: { not: null } };
   if (before) where.deletedAt = { lt: before };
   if (ids.length > 0) where.id = { in: ids };
 
@@ -154,29 +173,36 @@ export async function purgeSoftDeletedUsers(
   const perUser: Record<string, Record<string, number>> = {};
   for (const t of purgeTargets) perUser[t.id] = {};
   const tableTotals: Record<string, number> = {};
-  const tableModel = database as unknown as Record<FkLessTable, {
-    groupBy: (args: unknown) => Promise<Array<{ userId: string; _count: { _all: number } }>>;
-    deleteMany: (args: unknown) => Promise<{ count: number }>;
-  }>;
 
-  for (const table of FK_LESS_TABLES) {
-    const counts = await tableModel[table].groupBy({
-      by: ['userId'],
-      where: { userId: { in: userIds } },
-      _count: { _all: true }
-    });
-    const tableTotal = counts.reduce((sum, row) => sum + row._count._all, 0);
-    tableTotals[table] = tableTotal;
-    for (const row of counts) {
-      perUser[row.userId][table] = row._count._all;
-    }
-    if (!dryRun && tableTotal > 0) {
-      const deleted = await tableModel[table].deleteMany({ where: { userId: { in: userIds } } });
-      if (deleted.count !== tableTotal) {
-        console.warn(`[purge] ${table}：预估 ${tableTotal} 行，实际删除 ${deleted.count} 行（并发变化）`);
-        tableTotals[table] = deleted.count;
+  const purgeTables = async (models: Record<string, PurgeTableModel>, tables: readonly string[]) => {
+    for (const table of tables) {
+      const counts = await models[table].groupBy({
+        by: ['userId'],
+        where: { userId: { in: userIds } },
+        _count: { _all: true }
+      });
+      const tableTotal = counts.reduce((sum, row) => sum + row._count._all, 0);
+      tableTotals[table] = (tableTotals[table] || 0) + tableTotal;
+      for (const row of counts) {
+        perUser[row.userId][table] = (perUser[row.userId][table] || 0) + row._count._all;
+      }
+      if (!dryRun && tableTotal > 0) {
+        const deleted = await models[table].deleteMany({ where: { userId: { in: userIds } } });
+        if (deleted.count !== tableTotal) {
+          console.warn(`[purge] ${table}：预估 ${tableTotal} 行，实际删除 ${deleted.count} 行（并发变化）`);
+          tableTotals[table] = (tableTotals[table] || 0) - tableTotal + deleted.count;
+        }
       }
     }
+  };
+
+  await purgeTables(database as unknown as Record<string, PurgeTableModel>, FK_LESS_TABLES);
+
+  // 遥测分库后，三张遥测表的实时行在遥测库；主库同名列（分库前历史数据）上面已一并清掉。
+  const telemetry = telemetryDatabase
+    ?? (isTelemetryDatabaseSplit() ? telemetryPrisma as unknown as PurgeTelemetryDatabase : undefined);
+  if (telemetry) {
+    await purgeTables(telemetry as unknown as Record<string, PurgeTableModel>, TELEMETRY_TABLES);
   }
 
   // ③ 物理删除 users（触发 FK 级联：路径/会话/成就等带外键的子表）
@@ -222,5 +248,6 @@ if (require.main === module) {
     .catch((error) => { console.error(error); process.exit(1); })
     .finally(async () => {
       await prisma.$disconnect();
+      await disconnectTelemetryDatabase();
     });
 }

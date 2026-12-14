@@ -18,6 +18,12 @@ jest.mock('../../config/database', () => ({
     agent_call_logs: { count: mockAgentCallLogsCount }
   }
 }))
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))

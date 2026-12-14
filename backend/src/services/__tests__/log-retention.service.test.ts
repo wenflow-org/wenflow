@@ -16,16 +16,26 @@ const mockVirtualSessionsUpdate = jest.fn()
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 const mockRunBackgroundTask = jest.fn()
 
+// jest-isolate-db 现在也为每个进程配独立遥测库（TELEMETRY_DATABASE_URL），
+// telemetry-database 会因此构造真实客户端；本用例断言的是 mock 调用，故让遥测客户端复用同一份 mock。
+const mockPrismaClient = {
+  agent_call_logs: { findMany: mockAgentFindMany, count: mockAgentCount, deleteMany: mockAgentDeleteMany },
+  llm_execution_attempts: { findMany: mockLlmFindMany, count: mockLlmCount, deleteMany: mockLlmDeleteMany },
+  prompt_call_logs: { findMany: mockPromptFindMany, count: mockPromptCount, deleteMany: mockPromptDeleteMany },
+  login_attempts: { findMany: mockLoginAttemptsFindMany, count: mockLoginAttemptsCount, deleteMany: mockLoginAttemptsDeleteMany },
+  virtual_sessions: { findMany: mockVirtualSessionsFindMany, update: mockVirtualSessionsUpdate },
+  $queryRawUnsafe: mockQueryRawUnsafe
+}
+
 jest.mock('../../config/database', () => ({
   __esModule: true,
-  default: {
-    agent_call_logs: { findMany: mockAgentFindMany, count: mockAgentCount, deleteMany: mockAgentDeleteMany },
-    llm_execution_attempts: { findMany: mockLlmFindMany, count: mockLlmCount, deleteMany: mockLlmDeleteMany },
-    prompt_call_logs: { findMany: mockPromptFindMany, count: mockPromptCount, deleteMany: mockPromptDeleteMany },
-    login_attempts: { findMany: mockLoginAttemptsFindMany, count: mockLoginAttemptsCount, deleteMany: mockLoginAttemptsDeleteMany },
-    virtual_sessions: { findMany: mockVirtualSessionsFindMany, update: mockVirtualSessionsUpdate },
-    $queryRawUnsafe: mockQueryRawUnsafe
-  }
+  default: mockPrismaClient
+}))
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: mockPrismaClient,
+  isTelemetryDatabaseSplit: () => false
 }))
 
 jest.mock('../../utils/logger', () => ({

@@ -3,6 +3,12 @@ jest.mock('../../../src/config/database', () => ({
   __esModule: true,
   default: { $disconnect: jest.fn() }
 }))
+jest.mock('../../../src/config/telemetry-database', () => ({
+  __esModule: true,
+  default: {},
+  isTelemetryDatabaseSplit: () => false,
+  disconnectTelemetryDatabase: jest.fn()
+}))
 
 import { parsePurgeArgs, purgeSoftDeletedUsers } from '../purge-soft-deleted-users';
 
@@ -130,5 +136,27 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
     expect(database.prediction_records.deleteMany).not.toHaveBeenCalled();
     expect(database.misconception_ledger.deleteMany).not.toHaveBeenCalled();
     expect(database.users.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('传入遥测库时三张遥测表额外按 userId 清理并合并统计', async () => {
+    const database = makeDatabase();
+    const telemetryTable = () => ({
+      groupBy: jest.fn().mockResolvedValue([{ userId: 'u1', _count: { _all: 3 } }]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 3 })
+    });
+    const telemetry = {
+      agent_call_logs: telemetryTable(),
+      prompt_call_logs: telemetryTable(),
+      llm_execution_attempts: telemetryTable()
+    };
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: false }, database, telemetry);
+
+    expect(telemetry.agent_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u1'] } } });
+    expect(telemetry.prompt_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u1'] } } });
+    expect(telemetry.llm_execution_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u1'] } } });
+    // 主库 mock 每表 2 行 + 遥测库 3 行
+    expect(result.tableTotals.agent_call_logs).toBe(5);
+    expect(result.perUser.u1.agent_call_logs).toBe(5);
   });
 });

@@ -96,7 +96,7 @@
     "prisma:prepare": "npm run prisma:generate:all && npm run prisma:migrate:deploy:all",
     "prisma:migrate:deploy:main": "prisma migrate deploy --schema prisma/schema.prisma",
     "prisma:migrate:deploy:system": "prisma migrate deploy --schema prisma/system/schema.prisma",
-    "prisma:migrate:deploy:all": "npm run runtime:validate && npm run prisma:migrate:deploy:main && npm run prisma:migrate:deploy:system",
+    "prisma:migrate:deploy:all": "npm run runtime:validate && npm run prisma:migrate:deploy:main && npm run prisma:migrate:deploy:system && npm run telemetry:migrate:deploy",
     "prisma:migrate:status:main": "prisma migrate status --schema prisma/schema.prisma",
     "prisma:migrate:status:system": "prisma migrate status --schema prisma/system/schema.prisma",
     "prisma:migrate:verify-clean": "ts-node src/scripts/verify-prisma-clean-replay.ts",
@@ -104,7 +104,7 @@
     "prisma:baseline:adopt": "ts-node src/scripts/adopt-prisma-baseline.ts --apply",
     "prisma:migrate": "prisma migrate dev --schema prisma/schema.prisma",
     "prisma:studio": "prisma studio",
-    "prisma:validate": "prisma validate --schema prisma/schema.prisma && prisma validate --schema prisma/system/schema.prisma",
+    "prisma:validate": "prisma validate --schema prisma/schema.prisma && prisma validate --schema prisma/system/schema.prisma && npm run telemetry:validate",
     "probe:teaching-semantic": "ts-node src/scripts/probe-teaching-semantic.ts",
     "vision:probe": "ts-node src/scripts/vision-probe.ts",
     "vision:acceptance": "ts-node src/scripts/vision-context-acceptance.ts",
@@ -126,7 +126,9 @@
     "prompts:reachability:baseline:update": "ts-node src/scripts/check-routing-reachability.ts --update-baseline",
     "audit:referee-anchor": "ts-node src/scripts/export-referee-anchor.ts",
     "material:check": "ts-node --transpile-only src/scripts/check-material-collector.ts",
-    "telemetry:migrate": "ts-node --transpile-only src/scripts/migrate-telemetry-db.ts"
+    "telemetry:migrate": "ts-node --transpile-only src/scripts/migrate-telemetry-db.ts",
+    "telemetry:validate": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts --validate",
+    "telemetry:migrate:deploy": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts"
   },
   "keywords": [
     "ai",

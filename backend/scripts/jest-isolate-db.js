@@ -9,7 +9,7 @@
  * 设成了独立的 ci-*.db——dotenv 不覆盖已存在的变量。
  *
  * 做法：在 setupFiles（早于任何业务模块导入）里沿用同一条规则——调用方没有显式指定地址时，
- * 把两个地址指到本进程专用的临时目录，一个 jest 进程一对库文件。库带迁移后的表结构但不带数据，
+ * 把各库地址指到本进程专用的临时目录，一个 jest 进程一组库文件。库带迁移后的表结构但不带数据，
  * 与 CI「先 migrate deploy 再跑测试」同口径（有单测会真的查表，空库跑不过）。做法是迁移一次做成
  * 模板（node_modules/.cache，不入库），每个进程启动时拷贝一份；迁移文件一变，模板按内容指纹重建。
  * 需要带数据的真实库的测试要么是门控的集成测试（RUN_DB_INTEGRATION_TESTS=1，保持原行为），
@@ -40,12 +40,13 @@ const { DIR_PREFIX, sweepStaleDirs } = require('./lib/sweep-jest-db-tmp');
 const BACKEND_ROOT = path.resolve(__dirname, '..');
 const CACHE_DIR = path.join(BACKEND_ROOT, 'node_modules', '.cache');
 const PRISMA_CLI = path.join(BACKEND_ROOT, 'node_modules', 'prisma', 'build', 'index.js');
-/** 与 CI 的 prisma:migrate:deploy:all 同一组 schema：主库 + System 库。 */
+/** 与 CI 的 prisma:migrate:deploy:all 同一组 schema：主库 + System 库 + 独立遥测库。 */
 const SCHEMAS = [
   { file: 'main.db', schema: 'prisma/schema.prisma', urlEnv: 'DATABASE_URL' },
   { file: 'system.db', schema: 'prisma/system/schema.prisma', urlEnv: 'SYSTEM_DATABASE_URL' },
+  { file: 'telemetry.db', schema: 'prisma/telemetry/schema.prisma', urlEnv: 'TELEMETRY_DATABASE_URL' },
 ];
-const MIGRATION_DIRS = ['prisma/migrations', 'prisma/system/migrations'];
+const MIGRATION_DIRS = ['prisma/migrations', 'prisma/system/migrations', 'prisma/telemetry/migrations'];
 const STAMP_FILE = 'stamp';
 
 const OWNER_FILE = 'owner-start';
@@ -68,7 +69,7 @@ function decideLogDirEnv(env) {
   return env.LOG_DIR !== undefined ? 'keep' : 'isolate';
 }
 
-/** 两个库地址。 */
+/** 各库地址。 */
 function createIsolatedDatabaseEnv(dir) {
   const env = {};
   for (const { file, urlEnv } of SCHEMAS) env[urlEnv] = toFileUrl(path.join(dir, file));
