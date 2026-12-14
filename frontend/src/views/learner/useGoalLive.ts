@@ -151,10 +151,11 @@ const started = ref(false);
  */
 const attachedMaterialIds = ref<string[] | undefined>([]);
 /**
- * 专题包归属（开放专题包入口）：仅在 start 时随请求携带，服务端落库后自行记住。
- * 进入带 ?topic= 的入口时由页面 setTopicPack 注入；新建/重置回到 null（普通对话）。
+ * 入口链接上的专题引用（学习者对专题无感）：只原样透传 URL 上的 ?topic= / ?code=，
+ * 由服务端在 start 时解析会话归属；解析不出 = 普通会话。前端不解析、不展示任何专题界面。
+ * 部署默认专题同样由服务端绑定，前端无需知情。
  */
-const topicPackId = ref<string | null>(null);
+const topicEntryRef = ref<{ slug: string; code?: string } | null>(null);
 
 const FIELD_DEFS: Array<{ key: string; label: string; read: (u: GoalUnderstanding, c: Record<string, unknown>) => string }> = [
   // 「想解决的问题」给用户看的必须是用户自己的诉求，不是内部 real_problem 诊断：
@@ -414,17 +415,17 @@ async function run(
   const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  // 专题入口未挂载任何个人资料时不要传显式空列表：显式 [] 表示「零注入」，
-  // 会把服务端的专题包自动挂载（包内前 12 份）一并挡掉。让 materialIds 缺省，
-  // 由后端在解析出专题包后自行取包内全集；用户另有显式挂载时仍以显式为准。
-  const startMaterialIds = topicPackId.value && !(attachedMaterialIds.value?.length)
-    ? undefined
-    : attachedMaterialIds.value;
+  // 挂载列表始终上送本页的显式口径（没挂就是 []）：它只代表学习者自己的资料。
+  // 专题会话的包内资料由服务端作底座合并，前端不感知专题（2026-12-13）。
+  // 入口链接上的专题引用只在 start 回合透传，口令缺省时不上送该键。
+  const topicEntry = topicEntryRef.value
+    ? { topicSlug: topicEntryRef.value.slug, ...(topicEntryRef.value.code ? { topicCode: topicEntryRef.value.code } : {}) }
+    : {};
   try {
     let env: GoalConversationEnvelope | null = null;
     try {
       if (action === 'start') {
-        env = await streamStartGoalConversation(text, { materialIds: startMaterialIds, topicPackId: topicPackId.value || undefined }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
+        env = await streamStartGoalConversation(text, { materialIds: attachedMaterialIds.value, ...topicEntry }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'confirm') {
         env = await streamReplyGoalConversation(conversationId.value, text, { confirmProposal: true, materialIds: attachedMaterialIds.value }, { onDelta, onActivity: armWatchdog, signal: abort.signal, idempotencyKey });
       } else if (action === 'supplement') {
@@ -450,7 +451,7 @@ async function run(
       } else {
         // 传输层失败且未收到任何内容：回退非流式重发（复用同一 idempotencyKey 避免重复调模型）
         if (action === 'start') {
-          env = await waitForFallback(startGoalConversation(text, { materialIds: startMaterialIds, topicPackId: topicPackId.value || undefined, idempotencyKey }));
+          env = await waitForFallback(startGoalConversation(text, { materialIds: attachedMaterialIds.value, ...topicEntry, idempotencyKey }));
         } else if (action === 'confirm') {
           env = await waitForFallback(replyGoalConversation(conversationId.value, text, { confirmProposal: true, materialIds: attachedMaterialIds.value, idempotencyKey }));
         } else if (action === 'supplement') {
@@ -604,7 +605,6 @@ async function resumeById(cid: string): Promise<boolean> {
       const restoredExt = env.internal?.ext?.goalConversation;
       const restoredIds = restoredExt?.materialIds;
       attachedMaterialIds.value = Array.isArray(restoredIds) ? [...restoredIds] : undefined;
-      topicPackId.value = restoredExt?.topicPackId || null;
     }
     applyEnvelope(env, { replaceMessages: true }, gen);
     if (gen === generation && messages.value.length === 0) {
@@ -657,8 +657,6 @@ function reset(clearStorage = true) {
   started.value = false;
   // 挂载口径回到「新对话默认」：显式空列表（干净起步，旧资料不会静默跟到下一次生成）
   attachedMaterialIds.value = [];
-  // 专题归属同样回到普通对话；专题入口页会在重置之后重新注入（见 setTopicPack）
-  topicPackId.value = null;
   if (clearStorage) {
     removeGoalConversationStorage();
   }
@@ -669,9 +667,9 @@ function setAttachedMaterials(ids: string[]) {
   attachedMaterialIds.value = [...ids];
 }
 
-/** 专题入口页注入专题包归属（null=普通对话）；只在 start 回合随请求上传。 */
-function setTopicPack(id: string | null | undefined) {
-  topicPackId.value = id ? String(id) : null;
+/** 页面把 URL 上的入口链接引用同步进来（null = 无）；只在 start 回合随请求透传。 */
+function setTopicEntryRef(ref: { slug: string; code?: string } | null) {
+  topicEntryRef.value = ref;
 }
 
 /**
@@ -712,8 +710,7 @@ export function useGoalLive() {
     started,
     attachedMaterialIds,
     setAttachedMaterials,
-    topicPackId,
-    setTopicPack,
+    setTopicEntryRef,
     send,
     confirm,
     supplement,

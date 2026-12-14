@@ -167,9 +167,13 @@ async function handleLogin() {
     if (remember.value) localStorage.setItem(LAST_NAME_KEY, form.name);
     else localStorage.removeItem(LAST_NAME_KEY);
     toast.success('登录成功');
-    // 新用户引导：未完成 onboarding → 跳转引导页
+    // 新用户引导：未完成 onboarding → 跳转引导页。
+    // 2026-12-13 局域网走查：这里此前固定 replace('/onboarding')，把 ?redirect= 丢掉，
+    // 从专题/深链进来的新用户登录后完成引导会落到默认页，看起来就是「专题不见了」。
     if (userStore.user?.onboardingCompleted === false) {
-      await router.replace('/onboarding');
+      await router.replace(safeRedirect.value
+        ? { path: '/onboarding', query: { redirect: safeRedirect.value } }
+        : '/onboarding');
     } else {
       await router.replace(safeRedirect.value || '/dashboard');
     }

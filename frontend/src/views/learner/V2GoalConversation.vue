@@ -9,7 +9,7 @@
         <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="login-gate__logo" />
         <h1>登录后体验真实对话</h1>
         <p>说说你想学会什么。</p>
-        <a class="btn-primary btn-primary--lg" href="/login?redirect=/goal-conversation">去登录</a>
+        <a class="btn-primary btn-primary--lg" :href="loginRedirectHref">去登录</a>
       </div>
     </main>
 
@@ -20,49 +20,6 @@
           <h1>从一件真实的小事开始</h1>
           <p>说出最近想解决的一件事，越具体越好。</p>
         </div>
-      </div>
-
-      <!-- 开放专题包入口条（?topic=<slug>）：只说清「本轮在学什么、边界在哪、带了几份资料」，
-           不改变页面结构。专题不可用（未开放/口令错）时退化为一条说明，普通对话仍可开始。 -->
-      <div v-if="topicSlug" class="topic-entry" :class="{ 'topic-entry--warn': topicEntryError }">
-        <template v-if="topicEntry">
-          <div class="topic-entry__head">
-            <span class="topic-entry__badge">专题</span>
-            <strong class="topic-entry__title">{{ topicEntry.title }}</strong>
-            <span v-if="topicEntry.audience" class="topic-entry__audience">面向 {{ topicEntry.audience }}</span>
-          </div>
-          <p v-if="topicBoundaryLine" class="topic-entry__line">{{ topicBoundaryLine }}</p>
-          <p class="topic-entry__meta">已挂 {{ topicEntry.materialCount }} 份资料 · 资料按专题边界确定范围</p>
-        </template>
-        <template v-else-if="topicLoading">
-          <p class="topic-entry__meta">正在加载专题…</p>
-        </template>
-        <template v-else-if="topicEntryError === 'code'">
-          <div class="topic-entry__head">
-            <span class="topic-entry__badge">专题</span>
-            <strong class="topic-entry__title">这个专题需要访问口令</strong>
-          </div>
-          <div class="topic-entry__code">
-            <label class="visually-hidden" for="topic-access-code">访问口令</label>
-            <input
-              id="topic-access-code"
-              v-model="topicCode"
-              type="text"
-              inputmode="text"
-              autocomplete="off"
-              placeholder="输入访问口令"
-              @keydown.enter.exact.prevent="submitTopicCode"
-            />
-            <button type="button" :disabled="!topicCode.trim()" @click="submitTopicCode">进入</button>
-          </div>
-        </template>
-        <template v-else>
-          <div class="topic-entry__head">
-            <span class="topic-entry__badge">专题</span>
-            <strong class="topic-entry__title">这个专题暂未开放</strong>
-          </div>
-          <p class="topic-entry__meta">链接可能已失效或入口已关闭。你可以照常开始自己的目标。</p>
-        </template>
       </div>
 
       <!-- stopped 与 failed 并行：主动停止不是「连接失败」，用独立文案（useGoalLive.stopped） -->
@@ -148,7 +105,7 @@
         </div>
       </div>
 
-      <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards） -->
+      <!-- 灵感胶囊：标签 + 3 条方向 + 换一批，同一行居中轻量排布（样式见 .entry__cards）。 -->
       <div class="entry__cards">
         <span class="entry__cards-title">试试这些</span>
         <button v-for="c in displayScenes" :key="c.title" type="button" class="scene-card" :disabled="live.sending" :title="c.desc" :style="{ '--sc-bg': c.bg }" @click="startWith(c.seed)">
@@ -705,9 +662,6 @@ import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
-// 专题入口条（?topic=<slug>）：只取公开安全子集，不拉后台详情。
-// 登录判据已随上游改走 userStore.hasSession（2026-12-12 登录态跨标签页同步）。
-import { getPublicTopicPack } from '@/api/topicPacks';
 import { useUserStore } from '@/stores/user';
 import { currentUserId, dropLegacyRecentGoalsStorage, getGoalConversationCid, clearGoalGenTracking, getGoalGenTracking, setGoalGenTracking } from '@/utils/sessionCleanup';
 import { cachedMessageHtml, plainMessageHtml } from '@/utils/messageMarkdown';
@@ -726,6 +680,12 @@ const userStore = useUserStore();
    另一个标签页完成登录后，本页不会重新求值：正文继续让你登录，顶栏却已按 cookie
    显示通知。改读 store 的响应式 hasSession，由 App.vue 的 storage 监听跨标签页同步。 */
 const loggedIn = computed(() => userStore.hasSession);
+/**
+ * 未登录兜底链接：把当前完整路径（含 query 与会话 id）带进登录回跳。
+ * 固定写 /goal-conversation 会在换设备/局域网首次访问时丢掉深链参数——登录后落到
+ * 普通目标页（2026-12-13 局域网走查）。
+ */
+const loginRedirectHref = computed(() => `/login?redirect=${encodeURIComponent(route.fullPath)}`);
 const recentGoalsUserId = computed(() => userStore.user?.id || currentUserId());
 let recentGoalsLoadGeneration = 0;
 
@@ -843,18 +803,12 @@ onMounted(() => {
   // 每次进入页面随机展示一批场景
   shuffleScenes();
   const cid = typeof route.params.conversationId === 'string' ? route.params.conversationId : '';
-  // 开放专题包入口：?topic=<slug>（可带 ?code=）。深链恢复（有 cid）优先，入口横幅只在初始态出现；
-  // 专题加载失败不阻断——横幅提示原因，普通对话照常可开始。
-  const entryCode = typeof route.query.code === 'string' ? route.query.code : undefined;
+  // 入口链接上的专题引用（?topic= / ?code=，学习者无感）：先于任何自动发送同步，
+  // 这样带 ?seed= 的直发也能带上它；归属由服务端在发起会话时解析。
+  syncTopicEntryRef();
   // P2-10：首页预设方向带入（?seed=…）→ 作为首条消息直接开始澄清，不丢失用户点击的意图
   const seeded = typeof route.query.seed === 'string' ? route.query.seed.trim() : '';
-  if (topicSlug.value && !cid) {
-    resetToEntry();
-    // 专题入口 + 预设方向同时出现时，不自动发送：先让专题解析完（保证 topicPackId 随 start 提交），
-    // 方向填入输入框由用户确认发送。
-    if (seeded) input.value = seeded;
-    void loadTopicEntry(topicSlug.value, entryCode);
-  } else if (seeded) {
+  if (seeded) {
     resetToEntry();
     // 不在此处手动清 query：会话开始后 conversationId watcher 会用 params 覆盖 URL（自然去掉 seed），
     // 手动 replace 会与 route.params 的 reset watcher 竞争，导致刚推入的消息被清回初始态。
@@ -959,22 +913,18 @@ watch(
   }
 );
 
-/* 专题入口（?topic=）在 SPA 内互跳时同样要重解析：分享链接/公告入口可能从站内点进来。
-   会话已经开始则不改归属——已落库的 topicPackId 由服务端持有，不因 URL 变化漂移。 */
+/* 入口链接上的专题引用（?topic= / ?code=，学习者对专题无感）：只原样交给 useGoalLive，
+   由服务端在发起会话时解析归属——解析不出就是普通会话，页面不展示任何专题界面。
+   部署默认专题同样由服务端绑定，这里无需知情。URL 变化时同步：会话开始后 URL 被会话 id
+   覆盖，引用随之清空；已落库的归属由服务端持有，不受影响。 */
+function syncTopicEntryRef() {
+  const slug = typeof route.query.topic === 'string' ? route.query.topic.trim() : '';
+  const code = typeof route.query.code === 'string' ? route.query.code.trim() : '';
+  live.setTopicEntryRef(slug ? { slug, ...(code ? { code } : {}) } : null);
+}
 watch(
-  () => route.query.topic,
-  (slug) => {
-    if (typeof slug !== 'string' || !slug.trim()) {
-      if (topicEntry.value || topicEntryError.value) {
-        topicEntry.value = null;
-        topicEntryError.value = '';
-        live.setTopicPack(null);
-      }
-      return;
-    }
-    if (live.started) return;
-    void loadTopicEntry(slug.trim(), typeof route.query.code === 'string' ? route.query.code : undefined);
-  }
+  () => [route.query.topic, route.query.code],
+  syncTopicEntryRef
 );
 
 function goPaths() {
@@ -1115,64 +1065,6 @@ const attachedMaterials = ref<UploadedMaterial[]>([]);
 watch(attachedMaterials, (list) => {
   live.setAttachedMaterials(list.map((material) => material.id));
 });
-/* ---------- 开放专题包入口（?topic=<slug>）：一条横幅 + 复用现有会话，不另开页面 ----------
-   专题资料挂在 B 端专题目录下，不占用户资料库配额，因此不进 MaterialUploadArea 的 chips
-   （上传区仍是「用户自有资料、最多 3 份」的口径）。这里只显示专题名/边界/资料数，
-   topicPackId 随 start 提交，包内资料由服务端自动挂载（上限 12 份）。 */
-interface TopicEntryInfo {
-  id: string;
-  slug: string;
-  title: string;
-  summary: string | null;
-  audience: string | null;
-  scopeInclude: string[];
-  scopeExclude: string[];
-  materialCount: number;
-}
-const topicEntry = ref<TopicEntryInfo | null>(null);
-/** 专题加载失败原因：'missing'（不存在/未开放）| 'code'（需要口令或口令错误）| '' */
-const topicEntryError = ref<'' | 'missing' | 'code'>('');
-const topicCode = ref('');
-const topicLoading = ref(false);
-const topicSlug = computed(() => (typeof route.query.topic === 'string' ? route.query.topic.trim() : ''));
-/** 边界一句话：优先排除项（用户最想知道「不学什么」），没有则取覆盖范围前两项 */
-const topicBoundaryLine = computed(() => {
-  const t = topicEntry.value;
-  if (!t) return '';
-  if (t.scopeExclude.length) return `不含：${t.scopeExclude.slice(0, 3).join('、')}`;
-  if (t.scopeInclude.length) return `覆盖：${t.scopeInclude.slice(0, 3).join('、')}`;
-  return t.summary || '';
-});
-async function loadTopicEntry(slug: string, accessCode?: string) {
-  if (!slug) {
-    topicEntry.value = null;
-    topicEntryError.value = '';
-    live.setTopicPack(null);
-    return;
-  }
-  topicLoading.value = true;
-  topicEntryError.value = '';
-  try {
-    const pack = await getPublicTopicPack(slug, accessCode);
-    topicEntry.value = pack;
-    live.setTopicPack(pack.id);
-  } catch (err) {
-    const status = (err as { status?: unknown })?.status;
-    topicEntry.value = null;
-    topicEntryError.value = status === 403 ? 'code' : 'missing';
-    // 专题不可用时不带 topicPackId 开始：普通对话仍可进行，不因入口失效把用户堵死
-    live.setTopicPack(null);
-  } finally {
-    topicLoading.value = false;
-  }
-}
-/** 口令提交：口令进 URL query 后重试（刷新/转发仍可复现） */
-function submitTopicCode() {
-  const code = topicCode.value.trim();
-  if (!code || !topicSlug.value) return;
-  void router.replace({ name: 'V2GoalConversation', query: { ...route.query, code } });
-  void loadTopicEntry(topicSlug.value, code);
-}
 const boxDropping = ref(false);
 let boxDragDepth = 0;
 function onBoxDragEnter() { boxDragDepth++; boxDropping.value = true; }
@@ -2074,57 +1966,6 @@ function shuffleScenes() {
    原 52ch ≈412px @13.5px，比卡片窄 228px：整句被挤成两行，第二行只剩「段安排。」4 字，
    还把「第一阶段安排」拆到两行（2026-10-08 用户侧走查实测）。 */
 .entry__hero p { margin: 0; font-size: calc(14px * var(--mk-fs-scale)); color: var(--muted); max-width: 640px; line-height: 1.7; }
-
-/* 专题入口条：同列宽、轻描边，只承载「学什么 + 边界 + 资料数」，不抢主标题与输入卡 */
-.topic-entry {
-  max-width: 640px; width: 100%; margin: 0 auto 12px;
-  display: grid; gap: 6px;
-  padding: 12px 14px;
-  border-radius: var(--mk-radius-xl);
-  border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line));
-  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
-  text-align: left;
-}
-.topic-entry--warn {
-  border-color: color-mix(in srgb, var(--amber) 38%, var(--line));
-  background: color-mix(in srgb, var(--amber) 8%, var(--surface));
-}
-.topic-entry__head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.topic-entry__badge {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
-  background: color-mix(in srgb, var(--blue) 12%, transparent);
-  color: var(--blue-deep);
-  font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; letter-spacing: 0.04em;
-}
-.topic-entry--warn .topic-entry__badge {
-  background: color-mix(in srgb, var(--amber) 16%, transparent);
-  color: var(--amber);
-}
-.topic-entry__title { font-size: calc(14px * var(--mk-fs-scale)); color: var(--ink); font-weight: 700; }
-.topic-entry__audience { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
-.topic-entry__line { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink); line-height: 1.6; }
-.topic-entry__meta { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
-.topic-entry__code { display: flex; gap: 8px; align-items: center; }
-.topic-entry__code input {
-  flex: 1 1 auto; min-width: 0;
-  height: 34px; padding: 0 10px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
-  background: var(--surface); color: var(--ink);
-  font-size: calc(13px * var(--mk-fs-scale));
-}
-.topic-entry__code input:focus { outline: 2px solid color-mix(in srgb, var(--blue) 45%, transparent); outline-offset: 1px; }
-.topic-entry__code button {
-  flex: none; height: 34px; padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--blue) 40%, var(--line));
-  border-radius: var(--mk-radius-md);
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-  color: var(--blue-deep);
-  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
-  cursor: pointer;
-}
-.topic-entry__code button:disabled { opacity: 0.5; cursor: default; }
 
 .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);

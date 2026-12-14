@@ -2839,7 +2839,8 @@ function onWindowResize() {
 .task__kc--more { cursor: default; color: var(--faint); background: transparent; border-style: dashed; }
 /* 2026-11-25 走查：交付物从大色块收成一行，不再和右栏/设计意图复读整段 */
 .hero__deliverable {
-  margin-top: 12px; display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0;
+  margin-top: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-items: start; gap: 2px var(--wf-space-2); min-width: 0;
 }
 .hero__deliverable-tag { flex: 0 0 auto; font-size: var(--mk-fs-micro); font-weight: 800; letter-spacing: .04em; color: var(--blue-deep); }
 .hero__deliverable-line {
@@ -2851,6 +2852,14 @@ function onWindowResize() {
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: normal;
+  grid-column: 2;
+}
+/* 2026-12-13 实测：把「展开全文」放在 flex 行尾会被正文挤成 23px 竖排；
+   改用两列网格，按钮独占第二行整宽，正文拿到完整剩余宽。 */
+.hero__deliverable > .hero__desc-toggle {
+  grid-column: 1 / -1;
+  justify-self: start;
+  white-space: nowrap;
 }
 /* 展开态：解除 clamp（与 .hero__desc--expanded 同构）。
    2026-12-02 曾用 media query 在 390 档放宽到 3 行，但 2026-12-09 实测同一段 88 字

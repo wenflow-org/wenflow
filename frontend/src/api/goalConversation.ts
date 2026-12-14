@@ -138,10 +138,16 @@ interface GoalConversationRequestOptions {
    */
   materialIds?: string[];
   /**
-   * 专题包 id（开放专题包入口，仅 start 生效）：服务端据此注入专题边界声明与包内资料全集。
+   * 专题包 id（仅 start 生效，兼容保留）：Web 端不再上送，会话归属由服务端解析。
    * 会话落库后由服务端记住，后续回合无需再传。
    */
   topicPackId?: string;
+  /**
+   * 入口链接上的专题 slug / 口令（学习者对专题无感，仅 start 生效）：原样透传 URL 上的
+   * ?topic= / ?code=，由服务端解析会话归属；解析不出 = 普通会话，前端不展示任何专题界面。
+   */
+  topicSlug?: string;
+  topicCode?: string;
   /** 回合幂等键：SSE 断线回退非流式时复用同一 key，避免服务端重复调用模型 */
   idempotencyKey?: string;
 }
@@ -161,6 +167,8 @@ export async function startGoalConversation(
     contextMode: options.contextMode || 'recent',
     ...(options.materialIds !== undefined ? { materialIds: options.materialIds } : {}),
     ...(options.topicPackId ? { topicPackId: options.topicPackId } : {}),
+    ...(options.topicSlug ? { topicSlug: options.topicSlug } : {}),
+    ...(options.topicCode ? { topicCode: options.topicCode } : {}),
   }, { timeout: AI_REQUEST_TIMEOUT, ...(headers ? { headers } : {}) }) as GoalConversationApiResponse;
 
   return response.data;
@@ -223,7 +231,7 @@ export interface GoalStreamHandlers {
 async function streamGoalRequest(
   action: GoalStreamAction,
   conversationId: string | null,
-  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; adjustments?: string; materialIds?: string[]; topicPackId?: string },
+  payload: { text?: string; contextMode?: GoalConversationContextMode; confirmProposal?: boolean; adjustments?: string; materialIds?: string[]; topicPackId?: string; topicSlug?: string; topicCode?: string },
   handlers: GoalStreamHandlers = {}
 ): Promise<GoalConversationEnvelope> {
   const { onDelta, onActivity, signal, idempotencyKey } = handlers;
@@ -238,6 +246,8 @@ async function streamGoalRequest(
   if (payload.confirmProposal === true) body.confirmProposal = true;
   if (payload.materialIds !== undefined) body.materialIds = payload.materialIds;
   if (payload.topicPackId) body.topicPackId = payload.topicPackId;
+  if (payload.topicSlug) body.topicSlug = payload.topicSlug;
+  if (payload.topicCode) body.topicCode = payload.topicCode;
   if (payload.adjustments !== undefined) body.adjustments = payload.adjustments;
 
   return new Promise<GoalConversationEnvelope>((resolve, reject) => {
@@ -319,7 +329,9 @@ export async function streamStartGoalConversation(
     text,
     contextMode: options.contextMode,
     materialIds: options.materialIds,
-    topicPackId: options.topicPackId
+    topicPackId: options.topicPackId,
+    topicSlug: options.topicSlug,
+    topicCode: options.topicCode
   }, handlers);
 }
 

@@ -127,6 +127,26 @@ describe('V2Login.vue', () => {
     expect(routerReplace).toHaveBeenCalledWith('/onboarding');
   });
 
+  it('未完成 onboarding 时保留 redirect，引导结束后能回到专题深链', async () => {
+    routeMock.query = { redirect: '/goal-conversation?topic=adult-attachment-repair&code=Qinghe2026' };
+    loginMock.mockImplementationOnce(async () => {
+      userState.user = { onboardingCompleted: false };
+    });
+    const wrapper = mountLogin();
+
+    await wrapper.find('#login-name').setValue('newbie');
+    await wrapper.find('#login-password').setValue('secret123');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    // 固定 replace('/onboarding') 会把 topic/code 丢掉：登录后落到默认页，
+    // 从局域网/新设备首次访问专题的用户会以为「专题不见了」。
+    expect(routerReplace).toHaveBeenCalledWith({
+      path: '/onboarding',
+      query: { redirect: '/goal-conversation?topic=adult-attachment-repair&code=Qinghe2026' },
+    });
+  });
+
   it('honors safe internal redirect and rejects external/protocol-relative redirect', async () => {
     routeMock.query = { redirect: '/learning-paths?tab=active' };
     loginMock.mockResolvedValueOnce({});
