@@ -15,14 +15,14 @@
  *   即"路径重排"是**确认制**，不是自动改路径。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/eval-path-review.ts --user=<ID>
- *   npx ts-node --transpile-only src/scripts/eval-path-review.ts --user=<ID> --replan
+ *   npx ts-node --transpile-only tools/experiments/eval-path-review.ts --user=<ID>
+ *   npx ts-node --transpile-only tools/experiments/eval-path-review.ts --user=<ID> --replan
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import { executeSkill } from '../skills';
-import { pathReviewerDefinition } from '../skills/path-reviewer';
-import learningService from '../services/learning/learning.service';
+import prisma from '../../src/config/database';
+import { executeSkill } from '../../src/skills';
+import { pathReviewerDefinition } from '../../src/skills/path-reviewer';
+import learningService from '../../src/services/learning/learning.service';
 
 function parseArgs(argv: string[]): { userId: string | null } {
   let userId: string | null = null;

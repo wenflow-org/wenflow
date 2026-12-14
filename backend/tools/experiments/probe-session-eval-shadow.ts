@@ -2,7 +2,7 @@
 /**
  * 会话评估影子探针（**真实数据**，不调 LLM、不写库）。
  *
- * 用法：cd backend && npx ts-node --transpile-only src/scripts/probe-session-eval-shadow.ts
+ * 用法：cd backend && npx ts-node --transpile-only tools/experiments/probe-session-eval-shadow.ts
  *
  * 做三件事（都基于库里真实 teaching_sessions）：
  *   1) 用「确定性聚合」重算每节课的 lss/ktl/lf，与库里 LLM 的评估值对比（这就是影子双写将来要比的分布）；
@@ -25,7 +25,7 @@ const { DatabaseSync } = require('node:sqlite') as {
 import {
   aggregateSessionEvaluationFromMessages,
   type SessionEvaluationTurnMessage,
-} from '../services/learning/session-evaluation-aggregate';
+} from '../../src/services/learning/session-evaluation-aggregate';
 
 interface SessionRow {
   id: string;

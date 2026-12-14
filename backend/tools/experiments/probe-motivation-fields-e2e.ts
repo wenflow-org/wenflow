@@ -9,11 +9,11 @@
  * 本探针走**真实入口**：`requirementOrchestrator.start/step`（= 目标对话路由调的那两个方法），
  * 真 LLM，然后读回 `goal_conversations.collectedData` 看两个字段是否真的落库。
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-motivation-fields-e2e.ts [--user=<userId>] [--keep]
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-motivation-fields-e2e.ts [--user=<userId>] [--keep]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import requirementOrchestrator from '../coordinators/requirement.coordinator';
+import prisma from '../../src/config/database';
+import requirementOrchestrator from '../../src/coordinators/requirement.coordinator';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

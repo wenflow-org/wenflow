@@ -11,15 +11,15 @@
  * 本探针全走生产函数：previewNormalizedGoalInput（真装配）→ buildPathAgentInput（真装配）
  * → executeSkill(pathAgentDefinition)（真 skill + 真 LLM），并读回真实下发的 userPayload。
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-adjustments-e2e.ts [--user=<userId>]
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-adjustments-e2e.ts [--user=<userId>]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import pathOrchestrator from '../coordinators/path.coordinator';
-import { executeSkill } from '../skills';
-import { pathAgentDefinition } from '../skills/path-planning';
-import { buildPathAgentInput } from '../services/learning/generation/path-generation.core';
-import { buildFramedNormalizedInput } from '../services/learning/path-planning-hints';
+import prisma from '../../src/config/database';
+import pathOrchestrator from '../../src/coordinators/path.coordinator';
+import { executeSkill } from '../../src/skills';
+import { pathAgentDefinition } from '../../src/skills/path-planning';
+import { buildPathAgentInput } from '../../src/services/learning/generation/path-generation.core';
+import { buildFramedNormalizedInput } from '../../src/services/learning/path-planning-hints';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

@@ -6,8 +6,8 @@
  *   ② 老师的回复是否真的**引用资料**（命中资料章节标题或引文片段）。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-material-teaching-turn.ts [pathId]
- *   npx ts-node --transpile-only src/scripts/probe-material-teaching-turn.ts --path=lp_xxx --turns=2
+ *   npx ts-node --transpile-only tools/experiments/probe-material-teaching-turn.ts [pathId]
+ *   npx ts-node --transpile-only tools/experiments/probe-material-teaching-turn.ts --path=lp_xxx --turns=2
  */
 import 'dotenv/config';
 
@@ -81,9 +81,9 @@ async function readLastAssistantMessage(sessionId: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const { default: prisma } = await import('../config/database');
-  const { aiTeachingOrchestrator } = await import('../services/ai-teaching/AITeachingCoordinator');
-  const { resolvePathMaterialsForTeaching } = await import('../services/ai-teaching/TeachingContextBuilder');
+  const { default: prisma } = await import('../../src/config/database');
+  const { aiTeachingOrchestrator } = await import('../../src/services/ai-teaching/AITeachingCoordinator');
+  const { resolvePathMaterialsForTeaching } = await import('../../src/services/ai-teaching/TeachingContextBuilder');
 
   // 选路径：命令行指定，否则取"最近一条带资料的路径"
   let pathId = arg('path');

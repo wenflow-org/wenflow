@@ -16,22 +16,22 @@
  * - 真实用户无敏感属性/分层标签，fairness 只做行为分层，cohorts 只纳入有虚拟画像的用户。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-difficulty.ts --mode=ledger [--user=<ID>] [--days=30]
- *   npx ts-node --transpile-only src/scripts/audit-difficulty.ts --mode=fairness [--days=90] [--user=<ID>] [--top=20] [--json] [--include-virtual]
- *   npx ts-node --transpile-only src/scripts/audit-difficulty.ts --mode=cohorts [--days=90] [--strategy=personaTag] [--json]
+ *   npx ts-node --transpile-only tools/experiments/audit-difficulty.ts --mode=ledger [--user=<ID>] [--days=30]
+ *   npx ts-node --transpile-only tools/experiments/audit-difficulty.ts --mode=fairness [--days=90] [--user=<ID>] [--top=20] [--json] [--include-virtual]
+ *   npx ts-node --transpile-only tools/experiments/audit-difficulty.ts --mode=cohorts [--days=90] [--strategy=personaTag] [--json]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
+import prisma from '../../src/config/database';
 import {
   ADJUSTMENT_EVIDENCE_TYPE,
   listTaskDifficultyAdjustments,
   measureTaskDifficultyEffects,
   parseAdjustment,
-} from '../services/learner/TaskDifficultyAdjustmentLedger';
+} from '../../src/services/learner/TaskDifficultyAdjustmentLedger';
 import {
   auditDifficultyFairness,
   type DifficultyAdjustmentEvent,
-} from '../services/learner/difficulty-fairness-audit';
+} from '../../src/services/learner/difficulty-fairness-audit';
 import {
   auditDifficultyByCohort,
   resolveCohortKey,
@@ -41,7 +41,7 @@ import {
   UNKNOWN_COHORT_KEY,
   type DifficultyCohortLabels,
   type DifficultyCohortStrategy,
-} from '../services/learner/difficulty-cohort-audit';
+} from '../../src/services/learner/difficulty-cohort-audit';
 
 type Mode = 'ledger' | 'fairness' | 'cohorts';
 
@@ -392,7 +392,7 @@ async function runCohorts(): Promise<void> {
 async function main(): Promise<void> {
   const mode = arg('mode') as Mode | null;
   if (!mode || !MODES.includes(mode)) {
-    console.error(`用法：npx ts-node --transpile-only src/scripts/audit-difficulty.ts --mode=${MODES.join('|')}`);
+    console.error(`用法：npx ts-node --transpile-only tools/experiments/audit-difficulty.ts --mode=${MODES.join('|')}`);
     console.error('  ledger   台账回看（生产锚点 → 效果度量）');
     console.error('  fairness 个体公平审计（行为分层，真实用户）');
     console.error('  cohorts  分层公平审计（虚拟画像队列标签）');

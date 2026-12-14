@@ -13,17 +13,17 @@
  * → 等后台 stage 设计 + kcMapping 落库（与 trigger-path-generation 同一等待口径）。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-refactor-cross-size.ts [--user=<userId>] [--keep] [--only=1,3]
+ *   npx ts-node --transpile-only tools/experiments/probe-refactor-cross-size.ts [--user=<userId>] [--keep] [--only=1,3]
  * 产出：`tmp/probe-refactor-cross-size.json`（逐例明细）+ 控制台表格。
  */
 import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
-import prisma from '../config/database';
-import { backgroundTaskTracker } from '../services/background-task-tracker.service';
-import goalConversationService from '../services/learning/goal-conversation.service';
-import pathOrchestrator from '../coordinators/path.coordinator';
-import { normalizePathHoursFromTasks } from '../services/learning/learning.helpers';
+import prisma from '../../src/config/database';
+import { backgroundTaskTracker } from '../../src/services/background-task-tracker.service';
+import goalConversationService from '../../src/services/learning/goal-conversation.service';
+import pathOrchestrator from '../../src/coordinators/path.coordinator';
+import { normalizePathHoursFromTasks } from '../../src/services/learning/learning.helpers';
 
 const POLL_TIMEOUT_MS = Number(process.env.PROBE_POLL_TIMEOUT_MS || 900_000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

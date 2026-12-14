@@ -2,7 +2,7 @@
  * 上传资料解析验收探针：拿真件（含「无文本层」坏例）跑 `parseDocument`，打印闸门判定。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-material-upload.ts [目录]
+ *   npx ts-node --transpile-only tools/experiments/probe-material-upload.ts [目录]
  *
  * 验收口径（2026-09-22）：
  *   - 文本型真件 → ok，且结构（小标题/表格/页数）与章节锚点被抽出；
@@ -11,7 +11,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { parseDocument } from '../services/materials/document-parser';
+import { parseDocument } from '../../src/services/materials/document-parser';
 
 // #78：默认目录按脚本位置锚定（仓库根 text/），不依赖 cwd
 const DIRECTORY = process.argv[2] || path.join(__dirname, '../../..', 'text');

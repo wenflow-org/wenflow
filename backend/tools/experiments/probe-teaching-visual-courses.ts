@@ -7,8 +7,8 @@
  * 用来观察**时机**——即"这类内容老师会不会自己想到给图"。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-teaching-visual-courses.ts --path=lp_xxx [--tasks=3] [--turns=2]
- *   npx ts-node --transpile-only src/scripts/probe-teaching-visual-courses.ts --all [--tasks=2]   # 扫最近带资料的路径
+ *   npx ts-node --transpile-only tools/experiments/probe-teaching-visual-courses.ts --path=lp_xxx [--tasks=3] [--turns=2]
+ *   npx ts-node --transpile-only tools/experiments/probe-teaching-visual-courses.ts --all [--tasks=2]   # 扫最近带资料的路径
  *
  * 输出：每个任务一行（是否出图 / caption / 生图 prompt），末尾给汇总。
  */
@@ -88,9 +88,9 @@ async function runPath(pathId: string, prisma: any, orchestrator: any): Promise<
 }
 
 async function main(): Promise<void> {
-  const { default: prisma } = await import('../config/database');
-  const { aiTeachingOrchestrator } = await import('../services/ai-teaching/AITeachingCoordinator');
-  const { resolvePathMaterialsForTeaching } = await import('../services/ai-teaching/TeachingContextBuilder');
+  const { default: prisma } = await import('../../src/config/database');
+  const { aiTeachingOrchestrator } = await import('../../src/services/ai-teaching/AITeachingCoordinator');
+  const { resolvePathMaterialsForTeaching } = await import('../../src/services/ai-teaching/TeachingContextBuilder');
 
   let pathIds: string[] = [];
   if (PATH_ARG) {

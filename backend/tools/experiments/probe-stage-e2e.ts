@@ -11,15 +11,15 @@
  *   ④ 无资料再跑一次，核对模型编造的 materialRefs 是否被删（§2.3b）
  *（原 §2.3a「loadTarget 注入」观测项随 loadProfile/loadTarget 于 2026-12-05 退役而移除。）
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-stage-e2e.ts [--user=<userId>] [--keep]
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-stage-e2e.ts [--user=<userId>] [--keep]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import pathOrchestrator from '../coordinators/path.coordinator';
-import { executeSkill } from '../skills';
-import { stageDesignerDefinition } from '../skills/path-task-design';
-import { parsePathCognitiveDesign } from '../services/learning/learning.helpers';
-import goalConversationService from '../services/learning/goal-conversation.service';
+import prisma from '../../src/config/database';
+import pathOrchestrator from '../../src/coordinators/path.coordinator';
+import { executeSkill } from '../../src/skills';
+import { stageDesignerDefinition } from '../../src/skills/path-task-design';
+import { parsePathCognitiveDesign } from '../../src/services/learning/learning.helpers';
+import goalConversationService from '../../src/services/learning/goal-conversation.service';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

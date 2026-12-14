@@ -12,12 +12,12 @@
  * 各自计数，复盘时不必再读日志倒推。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-classroom-advance-trace.ts [--task=<taskId>] [--turns=6]
+ *   npx ts-node --transpile-only tools/experiments/probe-classroom-advance-trace.ts [--task=<taskId>] [--turns=6]
  * 不传 --task 时，自动选一条「单阶段 1–2 节」的最新任务（本改造新产出的形态优先）。
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
+import prisma from '../../src/config/database';
+import aiTeachingCoordinator from '../../src/services/ai-teaching/AITeachingCoordinator';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

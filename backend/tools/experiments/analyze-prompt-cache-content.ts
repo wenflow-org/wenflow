@@ -1,7 +1,7 @@
 /**
  * 缓存内容审计：teaching-turn 载荷逐块稳定性 + 发散点 + 稳定优先重排模拟
  *
- * 用法（backend 下）：npx ts-node --transpile-only src/scripts/analyze-prompt-cache-content.ts [sessionId?]
+ * 用法（backend 下）：npx ts-node --transpile-only tools/experiments/analyze-prompt-cache-content.ts [sessionId?]
  * 数据源：prompt_call_logs(skill:teaching-turn) + llm_execution_attempts（真实用量与缓存命中）
  *
  * 输出三块：

@@ -5,15 +5,15 @@
  * 辅指标：lsb 回升 / lf 回落；对照组（applied=false）与实验组（applied=true）分开统计。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/measure-difficulty-adjustment-effect.ts --user=<ID>
- *   npx ts-node --transpile-only src/scripts/measure-difficulty-adjustment-effect.ts --user=<ID> --path=<pathId> --days=30
+ *   npx ts-node --transpile-only tools/experiments/measure-difficulty-adjustment-effect.ts --user=<ID>
+ *   npx ts-node --transpile-only tools/experiments/measure-difficulty-adjustment-effect.ts --user=<ID> --path=<pathId> --days=30
  */
 import 'dotenv/config';
-import prisma from '../config/database';
+import prisma from '../../src/config/database';
 import {
   measureTaskDifficultyEffects,
   type AdjustmentEffectGroup,
-} from '../services/learner/TaskDifficultyAdjustmentLedger';
+} from '../../src/services/learner/TaskDifficultyAdjustmentLedger';
 
 function formatGroup(group: AdjustmentEffectGroup): string {
   const label = group.applied ? '已按调整执行' : '未执行(对照)';

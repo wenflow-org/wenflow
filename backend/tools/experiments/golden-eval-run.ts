@@ -13,7 +13,7 @@
  * - 默认 --keep（跨轮分析需要路径留库；确要清理显式传 --cleanup）
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/golden-eval-run.ts \
+ *   npx ts-node --transpile-only tools/experiments/golden-eval-run.ts \
  *     --spec=../outputs/verify-20261024/golden-100.json \
  *     --state=../outputs/verify-20261024/golden-100-r1-state.json \
  *     --concurrency=5 --deadline=2026-10-27T07:40:00
@@ -22,7 +22,7 @@
 import 'dotenv/config';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ensureFixtureMaterialsForVirtualSession, type FixtureUploadResult } from '../virtual-lab/fixture-materials';
+import { ensureFixtureMaterialsForVirtualSession, type FixtureUploadResult } from '../../src/virtual-lab/fixture-materials';
 
 const BASE_URL = process.env.GOLDEN_EVAL_BASE_URL || 'http://127.0.0.1:3002';
 const ORIGIN = 'http://localhost:5173'; // 必须在 .env CORS_ORIGIN 白名单内（CSRF 写请求校验）
@@ -32,8 +32,8 @@ const CALL_TIMEOUT_MS = 5 * 60_000;
 const PATH_WAIT_MS = 20 * 60_000;
 const BACKOFF_MS = [5_000, 15_000, 45_000, 45_000, 45_000];
 
-// tsx 直跑时 __dirname 是 backend/src/scripts，'..' 落到 backend/src（无 prisma/dev.db），
-// stageDone() 会永久读库失败 → 每个样本都干等满 PATH_WAIT_MS 再误标 path-timeout。
+// tsx 直跑时 __dirname 是 backend/tools/experiments，'../..' 落到 backend（含 prisma/dev.db），
+// stageDone() 才能读到库；否则每个样本都干等满 PATH_WAIT_MS 再误标 path-timeout。
 // 优先环境变量；否则按 cwd / __dirname 候选路径取第一个真实存在的库。
 const DB_PATH = (() => {
   if (process.env.GOLDEN_EVAL_DB_PATH) return path.resolve(process.env.GOLDEN_EVAL_DB_PATH);

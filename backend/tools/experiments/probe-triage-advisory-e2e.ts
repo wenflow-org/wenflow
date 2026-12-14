@@ -8,11 +8,11 @@
  *
  * 走真实入口 requirementOrchestrator.start，真 LLM，目标文本刻意带情绪阻塞证据以触发非 learning_path。
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-triage-advisory-e2e.ts [--user=<userId>] [--keep]
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-triage-advisory-e2e.ts [--user=<userId>] [--keep]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import requirementOrchestrator from '../coordinators/requirement.coordinator';
+import prisma from '../../src/config/database';
+import requirementOrchestrator from '../../src/coordinators/requirement.coordinator';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

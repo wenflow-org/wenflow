@@ -10,11 +10,11 @@
  *   - 模型原始输出里是否带 followUpQuestions（即本次是否命中"模型省略"这一分支）
  * 并统计 prompt_call_logs 里 skill:teaching-peer-reinforcement 的失败计数作为旁证。
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-peer-contract-e2e.ts [--runs=2]
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-peer-contract-e2e.ts [--runs=2]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import { executePeerDiscussion, type PeerDiscussionInput } from '../skills/teaching-peer-reinforcement';
+import prisma from '../../src/config/database';
+import { executePeerDiscussion, type PeerDiscussionInput } from '../../src/skills/teaching-peer-reinforcement';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

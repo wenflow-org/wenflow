@@ -6,11 +6,11 @@
  * 这是纯 prompt 去重，风险是"删错一份导致行为变化"——所以真跑几个 mode，核对产出仍是
  * 「可执行的下一步动作 + 与 mode 匹配」，而不是自评标签式选项。
  *
- * 用法：npx ts-node --transpile-only src/scripts/probe-opening-e2e.ts
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-opening-e2e.ts
  */
 import 'dotenv/config';
-import { executeSkill } from '../skills';
-import { auxSkillDefinitionMap } from '../skills';
+import { executeSkill } from '../../src/skills';
+import { auxSkillDefinitionMap } from '../../src/skills';
 
 const CASES = [
   { openingMode: 'example-first', topic: '主谓宾结构', subject: '英语' },

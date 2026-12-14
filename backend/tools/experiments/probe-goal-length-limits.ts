@@ -8,7 +8,7 @@
  *  S4 后端上限 4096 字（正好卡线）
  *  S5 超限 5000 字      → 期望明确 400
  * 每枪记录：HTTP 状态、耗时、是否收敛（结构）、AI 回复首段。
- * 用法：npx ts-node --transpile-only src/scripts/probe-goal-length-limits.ts
+ * 用法：npx ts-node --transpile-only tools/experiments/probe-goal-length-limits.ts
  * 账号从环境变量读取（PROBE_ACCOUNT_NAME / PROBE_ACCOUNT_PASSWORD），不再写入源码。
  */
 import 'dotenv/config';

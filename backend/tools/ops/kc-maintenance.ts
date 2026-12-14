@@ -11,16 +11,16 @@
  *   单条 10 分钟超时。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/kc-maintenance.ts --mode=annotation --scope=safe [--apply]
- *   npx ts-node --transpile-only src/scripts/kc-maintenance.ts --mode=annotation --path=lp_xxx --apply
- *   npx ts-node --transpile-only src/scripts/kc-maintenance.ts --mode=retry-sample \
+ *   npx ts-node --transpile-only tools/ops/kc-maintenance.ts --mode=annotation --scope=safe [--apply]
+ *   npx ts-node --transpile-only tools/ops/kc-maintenance.ts --mode=annotation --path=lp_xxx --apply
+ *   npx ts-node --transpile-only tools/ops/kc-maintenance.ts --mode=retry-sample \
  *     --ids sample-50-ids.txt --log kc-retry-run.jsonl --concurrency 3
  */
 import 'dotenv/config';
 import fs from 'node:fs';
-import prisma from '../config/database';
-import { mapAndPersistKcAnnotation, type KcAnnotation } from '../services/learning/generation/kc-annotation';
-import { retryPathKcMapping } from '../services/learning/generation/kc-retry';
+import prisma from '../../src/config/database';
+import { mapAndPersistKcAnnotation, type KcAnnotation } from '../../src/services/learning/generation/kc-annotation';
+import { retryPathKcMapping } from '../../src/services/learning/generation/kc-retry';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));
@@ -285,7 +285,7 @@ async function runRetrySample(): Promise<void> {
 async function main(): Promise<void> {
   const mode = arg('mode') as Mode | null;
   if (!mode || !MODES.includes(mode)) {
-    console.error(`用法：npx ts-node --transpile-only src/scripts/kc-maintenance.ts --mode=${MODES.join('|')}`);
+    console.error(`用法：npx ts-node --transpile-only tools/ops/kc-maintenance.ts --mode=${MODES.join('|')}`);
     console.error('  annotation   用当前契约重标注既有路径（默认 dry-run，默认跳过有痕迹路径）');
     console.error('  retry-sample 受控批量重跑 path-kc-mapping（需 --ids 与 --log）');
     process.exitCode = 1;

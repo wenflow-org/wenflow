@@ -13,9 +13,9 @@
  * 以免"有会话但之后还有温故"时低估活跃；`lastLoginAt` 仅在没有学习活动时兜底。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-churn-signals.ts
- *   npx ts-node --transpile-only src/scripts/audit-churn-signals.ts --days=14 --top=30
- *   npx ts-node --transpile-only src/scripts/audit-churn-signals.ts --include-virtual --json
+ *   npx ts-node --transpile-only tools/experiments/audit-churn-signals.ts
+ *   npx ts-node --transpile-only tools/experiments/audit-churn-signals.ts --days=14 --top=30
+ *   npx ts-node --transpile-only tools/experiments/audit-churn-signals.ts --include-virtual --json
  *
  * 参数：
  *   --days=N            覆盖 dormant 分层阈值（默认 14 天），决定 at-risk 主分界
@@ -26,7 +26,7 @@
  *   --json              机器可读输出（含 coverage / caveat / summary）
  */
 import 'dotenv/config';
-import prisma from '../config/database';
+import prisma from '../../src/config/database';
 import {
   CHURN_SIGNAL_CAVEAT,
   DEFAULT_DORMANCY_THRESHOLDS,
@@ -34,7 +34,7 @@ import {
   summarizeChurn,
   type ChurnUserSignal,
   type DormancyThresholds,
-} from '../services/learner/churn-signals';
+} from '../../src/services/learner/churn-signals';
 
 export interface Args {
   /** 覆盖 dormantDays */

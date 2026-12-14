@@ -2,10 +2,10 @@
 /**
  * 多故事续章真机验证（2026-10-11）：直接调 story-chapter.service.growStoryChapter，
  * 用真实 scenario-designer 生成一条承接学习成果的下一章，验证写入与生命周期字段。
- * 用法：npx ts-node src/scripts/verify-story-chapter.ts <presetKey> [predecessorStoryId]
+ * 用法：npx ts-node tools/experiments/verify-story-chapter.ts <presetKey> [predecessorStoryId]
  */
-import { prisma } from '../config/database';
-import { growStoryChapter } from '../services/virtual-lab/story-chapter.service';
+import { prisma } from '../../src/config/database';
+import { growStoryChapter } from '../../src/services/virtual-lab/story-chapter.service';
 
 async function main() {
   const presetKey = process.argv[2] || 'nurse-career-transition';

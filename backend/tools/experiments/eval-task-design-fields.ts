@@ -21,17 +21,17 @@
  *   materials  外部资料包 → materialRefs.quote 逐字核对
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --case=subject
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --repeats=3
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --judge=0   # 只跑硬断言
- *   npx ts-node --transpile-only src/scripts/eval-task-design-fields.ts --judge-threshold=0.9
+ *   npx ts-node --transpile-only tools/experiments/eval-task-design-fields.ts
+ *   npx ts-node --transpile-only tools/experiments/eval-task-design-fields.ts --case=subject
+ *   npx ts-node --transpile-only tools/experiments/eval-task-design-fields.ts --repeats=3
+ *   npx ts-node --transpile-only tools/experiments/eval-task-design-fields.ts --judge=0   # 只跑硬断言
+ *   npx ts-node --transpile-only tools/experiments/eval-task-design-fields.ts --judge-threshold=0.9
  */
 import 'dotenv/config';
-import { executeSkill } from '../skills';
-import { stageDesignerDefinition, extractStageChecklist } from '../skills/path-task-design';
-import { callPrompt } from '../composers/prompt-composer';
-import type { PromptCallSpec } from '../composers/types';
+import { executeSkill } from '../../src/skills';
+import { stageDesignerDefinition, extractStageChecklist } from '../../src/skills/path-task-design';
+import { callPrompt } from '../../src/composers/prompt-composer';
+import type { PromptCallSpec } from '../../src/composers/types';
 
 type CaseKey = 'report-qa' | 'chem' | 'subject' | 'stage2' | 'materials';
 

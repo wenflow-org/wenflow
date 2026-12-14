@@ -15,13 +15,13 @@
  * - 会话归属按 `sessionId`；无会话的调用（路径生成、画像等）单独列在"无会话"一栏。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-session-cost.ts --session=<sessionId>
- *   npx ts-node --transpile-only src/scripts/audit-session-cost.ts --user=<userId> [--days=7]
- *   npx ts-node --transpile-only src/scripts/audit-session-cost.ts --top=10 [--days=7]
+ *   npx ts-node --transpile-only tools/experiments/audit-session-cost.ts --session=<sessionId>
+ *   npx ts-node --transpile-only tools/experiments/audit-session-cost.ts --user=<userId> [--days=7]
+ *   npx ts-node --transpile-only tools/experiments/audit-session-cost.ts --top=10 [--days=7]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
-import { summarizeCosts, type CallCostInput, type CostSummary } from '../services/cost/model-cost';
+import prisma from '../../src/config/database';
+import { summarizeCosts, type CallCostInput, type CostSummary } from '../../src/services/cost/model-cost';
 
 interface Args {
   session: string | null;

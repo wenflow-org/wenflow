@@ -11,13 +11,13 @@
  * 只观察，不改任何数据；走文件编译的 v21 提示词（PROMPT_OVERRIDE=1 同源口径）。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/probe-goal-support-fields.ts
- *   SCENARIOS=S1,S3 npx ts-node --transpile-only src/scripts/probe-goal-support-fields.ts
+ *   npx ts-node --transpile-only tools/experiments/probe-goal-support-fields.ts
+ *   SCENARIOS=S1,S3 npx ts-node --transpile-only tools/experiments/probe-goal-support-fields.ts
  */
 import 'dotenv/config';
-import { executeSkill } from '../skills';
-import { goalConversationAgentDefinition } from '../skills/goal-conversation';
-import { loadPromptFile } from '../composers/prompt-files/loader';
+import { executeSkill } from '../../src/skills';
+import { goalConversationAgentDefinition } from '../../src/skills/goal-conversation';
+import { loadPromptFile } from '../../src/composers/prompt-files/loader';
 
 /**
  * 默认把 core.yaml 编译产物当 override（保证测的是工作区最新声明）；`USE_ACTIVE=1` 时

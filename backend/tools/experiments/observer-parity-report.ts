@@ -20,18 +20,18 @@
  * 无法用历史数据对账——本脚本如实报样本数，而不是给一个好看的数。
  *
  * 用法（cwd=backend）：
- *   npx ts-node --transpile-only src/scripts/observer-parity-report.ts --limit=60
- *   npx ts-node --transpile-only src/scripts/observer-parity-report.ts --dry-run --limit=20
- *   npx ts-node --transpile-only src/scripts/observer-parity-report.ts --model=agnes-3.0-flash
- *   npx ts-node --transpile-only src/scripts/observer-parity-report.ts --prompt-override-file=<替换后的 system prompt>   # 措辞实验
+ *   npx ts-node --transpile-only tools/experiments/observer-parity-report.ts --limit=60
+ *   npx ts-node --transpile-only tools/experiments/observer-parity-report.ts --dry-run --limit=20
+ *   npx ts-node --transpile-only tools/experiments/observer-parity-report.ts --model=agnes-3.0-flash
+ *   npx ts-node --transpile-only tools/experiments/observer-parity-report.ts --prompt-override-file=<替换后的 system prompt>   # 措辞实验
  *   输出：doc/local/observer-parity/parity-<时间戳>.json（逐回合明细 + 汇总）
  */
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runWithContext } from '../gateway/api-gateway/context';
-import { observeTurn, type TurnObservation, type TurnObservationInput } from '../skills/teaching-observer';
-import { resolveObservationSkip, type ObservationSkipReason } from '../services/ai-teaching/teaching-observer.service';
+import { runWithContext } from '../../src/gateway/api-gateway/context';
+import { observeTurn, type TurnObservation, type TurnObservationInput } from '../../src/skills/teaching-observer';
+import { resolveObservationSkip, type ObservationSkipReason } from '../../src/services/ai-teaching/teaching-observer.service';
 
 const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: any };
 

@@ -7,10 +7,10 @@
  * concept-load 等）拖慢，还是被重试放大。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-skill-latency.ts [--days=7] [--user=<id>] [--top=15] [--json]
+ *   npx ts-node --transpile-only tools/experiments/audit-skill-latency.ts [--days=7] [--user=<id>] [--top=15] [--json]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
+import prisma from '../../src/config/database';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));

@@ -8,17 +8,17 @@
  * 与难度/掌握度相关。它只用于①描述现状 ②给 FSRS 参数本地化提供拟合数据 ③做随机实验的基线。
  *
  * 用法：
- *   npx ts-node --transpile-only src/scripts/audit-retention-curve.ts [--user=<ID>] [--days=90]
+ *   npx ts-node --transpile-only tools/experiments/audit-retention-curve.ts [--user=<ID>] [--days=90]
  */
 import 'dotenv/config';
-import prisma from '../config/database';
+import prisma from '../../src/config/database';
 import {
   buildRetentionCurve,
   buildRetentionCurvesBySource,
   RETENTION_BUCKET_EXPLANATION,
   type RetentionObservation,
-} from '../services/memory/retention-curve';
-import { classifyActorType } from '../services/learner/evidence-provenance';
+} from '../../src/services/memory/retention-curve';
+import { classifyActorType } from '../../src/services/learner/evidence-provenance';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));
