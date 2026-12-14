@@ -343,7 +343,7 @@ import { useTableSort } from './useTableSort'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import { Copy } from 'lucide-vue-next'
-import { copyText } from './clipboard'
+import { copyText } from '@/utils/clipboard'
 
 /** 嵌入模式：作为运营中心「反馈」tab 渲染（仅去掉外层状态条；宿主承载域计数）。
     count 事件：反馈总数上报（宿主「反馈 N」徽章）。
