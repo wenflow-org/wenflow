@@ -13,6 +13,12 @@
  *   ③ prisma.users.deleteMany（触发其余带 FK 表的级联删除）
  *   ④ 输出每用户每表统计
  *
+ * 为何用户目录不查遥测库：`users` / `virtual_learner_profiles` 只存在于主库
+ * schema（`prisma/schema.prisma`），遥测库（`prisma/telemetry/schema.prisma`）
+ * 只有 agent_call_logs / prompt_call_logs / llm_execution_attempts 三张日志表，
+ * 没有用户或档案表。因此目标用户查询与 `users.deleteMany` 固定走主库；
+ * 遥测库仅按 userId 清理上述三张表，不存在「遥测库里还有一份用户」的情况。
+ *
  * 虚拟学习者保护：虚拟学习者账号由「虚拟学习者管理」模块维护（Phase 1 起保持
  * 物理删除口径），若目标中含虚拟学习者底层账号则跳过并告警，绝不在此清除。
  *
