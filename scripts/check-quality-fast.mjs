@@ -100,7 +100,7 @@ if (unsafe.length > 0 || files.length > 500) {
 // 任何源码变更加速档都必然失败。前缀必须写在 step 内部（`--prefix X run Y`）。
 const steps = ['security:scan:current', 'prisma:validate'];
 if (backendSrc) {
-  steps.push('typecheck:backend', 'typecheck:backend:tests', 'typecheck:backend:tests:strict', 'llm:calls:check', '--prefix backend run lint');
+  steps.push('typecheck:backend', 'typecheck:backend:tests', 'llm:calls:check', '--prefix backend run lint');
 }
 if (backendPrisma) {
   steps.push('prisma:migrate:verify-clean', '--prefix backend run prisma:migrate:deploy:all', '--prefix backend run prompts:seed-routings');

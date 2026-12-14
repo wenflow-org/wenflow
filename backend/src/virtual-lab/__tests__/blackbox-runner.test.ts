@@ -1108,7 +1108,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
     expect(result).toMatchObject({ reused: false })
     expect(work).toHaveBeenCalledTimes(1)
     expect(staleBarrier).toEqual(expect.objectContaining({ status: 'failed' }))
-    expect(JSON.parse(staleBarrier.errorJson)).toMatchObject({
+    expect(JSON.parse(staleBarrier.errorJson!)).toMatchObject({
       code: 'BLACKBOX_CRASH_STALE_SELF_HEAL', retryable: false
     })
     // 会话保活：不走 markSessionLostCommand 的 abandoned 终态
@@ -1149,7 +1149,7 @@ describe('BlackboxVirtualLearnerRunner', () => {
       .rejects.toMatchObject({ code: 'BLACKBOX_CRASH_STALE_SELF_HEAL' })
     expect(work).not.toHaveBeenCalled()
     expect(crashed).toEqual(expect.objectContaining({ status: 'failed' }))
-    expect(JSON.parse(crashed.errorJson)).toMatchObject({ code: 'BLACKBOX_CRASH_STALE_SELF_HEAL' })
+    expect(JSON.parse(crashed.errorJson!)).toMatchObject({ code: 'BLACKBOX_CRASH_STALE_SELF_HEAL' })
     expect(prisma.virtual_sessions.update).not.toHaveBeenCalled()
 
     // 自愈后同 key 再试：拿到诚实失败回执，不会重复执行平台副作用

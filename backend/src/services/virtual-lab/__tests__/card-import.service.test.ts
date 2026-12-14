@@ -433,7 +433,8 @@ describe('card-import：buildCardTaskGroups / storyIdOf（派生前勾任务的�
     }),
     tags: null, learningGoal: '机器学习基础', knowledgeLevel: 'beginner',
     knownConcepts: null, struggleConcepts: null, presetKey: null, notes: null, createdAt: new Date(),
-    users: { name: null, email: null },
+    // users.name / email 在 Prisma schema 里非空（关联账号必有），夹具不能用 null 蒙混
+    users: { name: '甲', email: 'jia@example.com' },
     ...over,
   });
 

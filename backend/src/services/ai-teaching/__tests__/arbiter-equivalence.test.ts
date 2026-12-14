@@ -39,7 +39,7 @@ function legacyArbitrateTurnPrecheck(
     lockMasteryPromotion: precheck?.masteryClaim === true,
   };
 
-  let primaryDirective = null;
+  let primaryDirective: TurnPrecheckArbitrationResult['primaryDirective'] = null;
   if (input.exitTicketVerdict || input.checkpointVerdict) {
     primaryDirective = {
       source: 'verdict' as const,

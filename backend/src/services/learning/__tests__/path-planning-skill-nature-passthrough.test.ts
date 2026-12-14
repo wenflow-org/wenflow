@@ -57,7 +57,7 @@ describe('#242 path-planning 侧：定帧层必须透传内层 skillNature / pla
   it('定帧输出 → path-planning 提示词投影后仍读得到（否则提示词是死引用）', () => {
     const framed = buildFramedNormalizedInput(producerShapedInput);
     const built = buildPromptFriendlyNormalizedInput(framed);
-    const lp = built.normalizedInput.learnerProfile as Record<string, unknown>;
+    const lp = built!.normalizedInput.learnerProfile as Record<string, unknown>;
     expect(lp.skillNature).toBe('physical_internalized');
     expect(lp.platformJudgment).toBe('not_judgeable');
     expect(has(lp, 'skillNature')).toBe(true);

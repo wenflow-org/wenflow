@@ -7,7 +7,8 @@ import { appendExitTicketToReply } from '../teaching-turn-engine';
 import { gradePendingExitTicket, isExitTicketFormatMiss } from '../teaching-turn-preparation';
 import type { ExitTicket } from '../lesson-contract';
 
-const ticket: ExitTicket = {
+// 选择题夹具：options 在本套件恒存在，用交叉类型收窄，避免每条断言都做非空判断
+const ticket: ExitTicket & { options: NonNullable<ExitTicket['options']> } = {
   id: 'et-1',
   question: '某公司本年营业收入 5000 万、收现 4600 万，应收增加 600 万、合同负债减少 200 万，差额怎么解释？',
   type: 'single_choice',

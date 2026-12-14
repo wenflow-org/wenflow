@@ -20,7 +20,7 @@ import {
 } from '../lesson-enrichment-event'
 import { createDomainEvent } from '../contracts'
 
-const buildLessonEvent = (overrides: Record<string, unknown> = {}) => createDomainEvent({
+const buildLessonEvent = (overrides: Record<string, unknown> = {}) => createDomainEvent<Record<string, unknown>>({
   id: 'evt_lesson_completed_session-1',
   type: 'lesson:completed',
   aggregateType: 'lesson',

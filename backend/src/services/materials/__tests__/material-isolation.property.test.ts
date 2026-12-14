@@ -93,8 +93,8 @@ describe('session-console material isolation · 性质', () => {
         (records, flags, matchModes) => {
           mockListMaterials.mockReturnValue(records);
 
-          const byStage: Record<string, Array<Record<string, string>>> = {};
-          const byTask: Record<string, Array<Record<string, string>>> = {};
+          const byStage: Record<string, Array<Record<string, unknown>>> = {};
+          const byTask: Record<string, Array<Record<string, unknown>>> = {};
           const expectedMatchedIds = new Set<string>();
 
           records.forEach((rec, i) => {

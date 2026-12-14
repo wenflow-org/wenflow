@@ -58,7 +58,7 @@ npm run dev
 npm run check
 ```
 
-它依次执行：secret 扫描 → Prisma 双 schema 校验 → 空库迁移回放 → 后端 typecheck → 后端测试 typecheck（宽松全量 + 严格棘轮）→ 前端 typecheck → LLM 调用契约检查 → 迁移部署 → prompts 门禁 → lint → 后端测试 → 前端测试 → 前后端构建。
+它依次执行：secret 扫描 → Prisma 双 schema 校验 → 空库迁移回放 → 后端 typecheck → 后端测试 typecheck → 前端 typecheck → LLM 调用契约检查 → 迁移部署 → prompts 门禁 → lint → 后端测试 → 前端测试 → 前后端构建。
 
 `.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行同一套检查，并额外扫描可达 Git 历史中的密钥。CI 把检查拆成 3 个并行 job（质量 / 测试 / 构建），分别对应本地可单独复现的子命令：
 
@@ -74,8 +74,7 @@ npm run check:build      # 前后端构建
 
 ```bash
 npm run typecheck:backend        # 后端类型检查（业务代码，strictNullChecks）
-npm run typecheck:backend:tests  # 后端测试文件类型检查（与 ts-jest 同口径）
-npm run typecheck:backend:tests:strict  # 测试严格口径（存量债务文件见 tsconfig.tests.strict.json 的 exclude）
+npm run typecheck:backend:tests  # 后端测试文件类型检查（strictNullChecks，口径同业务代码）
 npm test                         # 后端测试
 npm --prefix frontend run test   # 前端单测
 npm run lint                     # 前后端 lint

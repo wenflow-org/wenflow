@@ -40,7 +40,9 @@ import { lessonKnowledgeEnricherDefinition } from '../../../skills/profile-lesso
 const scenario = (id: string, fn: () => void | Promise<void>) => {
   // id 形如 'false-mastery-enrich：中文描述…'；PROFILE_GOLDEN_SCENARIO 用英文前缀匹配
   const run = !ONLY || id.startsWith(ONLY) || id.split('：')[0] === ONLY;
-  (run ? it : it.skip)(id, fn);
+  // jest 的 callback 重载要求返回 Promise 或 void 二选一，联合类型不被接受；场景函数要么同步要么 async，统一按 async 收窄
+  if (run) it(id, fn as () => Promise<void>);
+  else it.skip(id, fn as () => Promise<void>);
 };
 
 describeLLM('profile golden timelines（LLM 契约层，PROFILE_GOLDEN_LLM=1 才跑）', () => {

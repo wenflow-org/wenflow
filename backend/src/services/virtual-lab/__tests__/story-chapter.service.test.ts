@@ -8,7 +8,7 @@
  */
 const prismaMock = {
   virtual_learner_profiles: { findUnique: jest.fn(), update: jest.fn(async () => ({})) },
-  virtual_sessions: { findMany: jest.fn(async () => []) },
+  virtual_sessions: { findMany: jest.fn(async (): Promise<unknown[]> => []) },
   users: { findUnique: jest.fn(async () => ({ isVirtualLearner: true })) },
 };
 jest.mock('../../../config/database', () => ({ __esModule: true, prisma: prismaMock }));

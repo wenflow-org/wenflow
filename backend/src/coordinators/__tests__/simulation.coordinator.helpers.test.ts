@@ -195,7 +195,7 @@ describe('buildProgressAfterTaskCompletion', () => {
   it('falls back to the first remaining runnable task when completing a later milestone', () => {
     const result = buildProgressAfterTaskCompletion(milestones, 't4')
     expect(result.isPathCompleted).toBe(false)
-    expect(result.currentTask.id).toBe('t2')
+    expect(result.currentTask!.id).toBe('t2')
   })
 
   it('reports path completion when nothing runnable remains', () => {

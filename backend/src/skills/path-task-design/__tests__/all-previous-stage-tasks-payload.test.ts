@@ -77,8 +77,10 @@ async function buildUserPayload(input: Record<string, unknown>): Promise<Record<
     };
   });
   await stageDesigner(input);
-  if (!captured) throw new Error('buildUserPayload 未被触达');
-  return captured.spec.buildUserPayload(captured.payload, {}) as Record<string, unknown>;
+  // 赋值发生在 mock 回调内，CFA 不跟踪；显式取一次快照再收窄（否则 captured 被视为恒 null）
+  const snapshot = captured as CapturedSpec | null;
+  if (!snapshot) throw new Error('buildUserPayload 未被触达');
+  return snapshot.spec.buildUserPayload(snapshot.payload, {}) as Record<string, unknown>;
 }
 
 describe('#249 path-task-design 载荷：allPreviousStageTasks 必须过白名单', () => {

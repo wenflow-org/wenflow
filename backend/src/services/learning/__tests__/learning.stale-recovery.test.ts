@@ -555,6 +555,7 @@ function staleRun(
       description: 'existing goal',
       ...input
     }),
+    // 夹具默认带快照；个别用例要显式置 null（无快照回落路径），故标注为可空
     rollbackSnapshot: JSON.stringify({
       version: 1,
       path: {
@@ -564,7 +565,7 @@ function staleRun(
         restoreStatus: true
       },
       supersededRun: null
-    }),
+    }) as string | null,
     learningPath: { activeGenerationRunId: 'run-1' }
   }
 }

@@ -297,7 +297,7 @@ describe('recordMisconceptions（写路径按标签锚点去重）', () => {
   });
 
   it('置信度不在五档内 → 按 50 记入并留痕（不再静默抬成「中等确信」）', async () => {
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
     const { deps } = makeDeps([]);
     const created: MisconceptionMergeRow[] = [];
     await recordMisconceptions('u1', 's1', [
@@ -317,7 +317,7 @@ describe('markMisconceptionsAddressed（课末结算）', () => {
     jest.spyOn(prisma.misconception_ledger, 'updateMany').mockResolvedValue({ count: 0 } as never);
     jest.spyOn(prisma.misconception_ledger, 'findMany')
       .mockResolvedValue([{ conceptKey: '一元二次方程：判别式' }] as never);
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
     await expect(markMisconceptionsAddressed('u1', ['一元二次方程'])).resolves.toBe(0);
     expect(warn).toHaveBeenCalledWith(
@@ -329,7 +329,7 @@ describe('markMisconceptionsAddressed（课末结算）', () => {
   it('命中 0 行且没有相近的活跃误解 → 不告警（掌握的概念本来就没有误解，属常态）', async () => {
     jest.spyOn(prisma.misconception_ledger, 'updateMany').mockResolvedValue({ count: 0 } as never);
     jest.spyOn(prisma.misconception_ledger, 'findMany').mockResolvedValue([{ conceptKey: '完全无关的概念' }] as never);
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
     await markMisconceptionsAddressed('u1', ['一元二次方程']);
     expect(warn).not.toHaveBeenCalled();

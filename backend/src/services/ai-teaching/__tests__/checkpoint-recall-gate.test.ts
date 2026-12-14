@@ -17,7 +17,7 @@ const mockTurnSkill = jest.fn()
 const mockRecordCheckpointEvidence = jest.fn(async () => undefined)
 const mockRecordCheckpointAttemptEvidence = jest.fn(async () => undefined)
 const mockRecordAnchorProbeResult = jest.fn(async () => undefined)
-const mockResolveAnchorTarget = jest.fn(async () => null)
+const mockResolveAnchorTarget = jest.fn(async (): Promise<{ conceptKey: string; conceptName: string; expected: 'mastered' | 'struggling' } | null> => null)
 const mockRecordDegradation = jest.fn()
 
 import {
