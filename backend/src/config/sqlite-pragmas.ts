@@ -19,18 +19,25 @@ export function isSqliteDatabaseUrl(value: string | undefined | null): boolean {
 }
 
 /**
- * SQLite 连接池钉成单连接。
+ * SQLite 连接参数：单连接 + 30s socket_timeout。
  *
- * PRAGMA（尤其 busy_timeout）是**连接级**状态；Prisma SQLite 默认池会按并发轮换连接，
- * 只在启动时对一条连接设置，其余连接仍是默认 5s，锁冲突时照样立刻报错。
- * `connection_limit=1` 让所有查询复用同一连接，PRAGMA 才真正全局生效；
- * SQLite 写本来就串行，WAL 下读并发由 SQLite 自身在同一连接内排队。
+ * - `connection_limit=1`：PRAGMA（journal_mode/synchronous/auto_vacuum）是连接级状态，
+ *   默认池会按并发轮换连接，只在启动时设置一条无法覆盖新连接。
+ * - `socket_timeout=30`（秒）：Prisma SQLite 在**建连时**把它映射为 busy_timeout=30000ms，
+ *   新连接天然带锁等待；这比启动后补 PRAGMA 更可靠（实测 `PRAGMA busy_timeout` 回读 30000）。
  */
-export function withSqliteSingleConnection(url: string): string {
+export const SQLITE_SOCKET_TIMEOUT_SECONDS = 30;
+
+export function withSqliteConnectionParams(url: string): string {
   if (!isSqliteDatabaseUrl(url)) return url;
-  return /[?&]connection_limit=/i.test(url)
-    ? url
-    : `${url}${url.includes('?') ? '&' : '?'}connection_limit=1`;
+  let next = url;
+  if (!/[?&]connection_limit=/i.test(next)) {
+    next += `${next.includes('?') ? '&' : '?'}connection_limit=1`;
+  }
+  if (!/[?&]socket_timeout=/i.test(next)) {
+    next += `&socket_timeout=${SQLITE_SOCKET_TIMEOUT_SECONDS}`;
+  }
+  return next;
 }
 
 /** 从 `PRAGMA busy_timeout;` 的返回行里取实际值（不同驱动/版本返回 busy_timeout 或 timeout） */

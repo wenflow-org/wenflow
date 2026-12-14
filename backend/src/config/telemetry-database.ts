@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import prisma from './database';
 import { logger } from '../utils/logger';
-import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteSingleConnection } from './sqlite-pragmas';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteConnectionParams } from './sqlite-pragmas';
 
 const globalForTelemetryPrisma = globalThis as unknown as {
   __wenflowTelemetryPrisma?: PrismaClient;
@@ -15,7 +15,7 @@ function createTelemetryClient(url: string): PrismaClient {
   const client =
     globalForTelemetryPrisma.__wenflowTelemetryPrisma ??
     new PrismaClient({
-      datasources: { db: { url: withSqliteSingleConnection(url) } }
+      datasources: { db: { url: withSqliteConnectionParams(url) } }
     });
 
   if (process.env.NODE_ENV !== 'production') {

@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { resolve } from 'path';
 import { PrismaClient } from '@prisma/client';
 import { resolveSqlitePath } from '../utils/runtime-paths';
-import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteSingleConnection } from './sqlite-pragmas';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteConnectionParams } from './sqlite-pragmas';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -13,7 +13,7 @@ const globalForPrisma = globalThis as unknown as {
 const mainSchemaDir = resolve(__dirname, '..', '..', 'prisma');
 const mainDbFile = resolveSqlitePath(process.env.DATABASE_URL, mainSchemaDir);
 const prismaDatasource = mainDbFile
-  ? { datasourceUrl: withSqliteSingleConnection(`file:${mainDbFile}`) }
+  ? { datasourceUrl: withSqliteConnectionParams(`file:${mainDbFile}`) }
   : undefined;
 
 export const prisma = globalForPrisma.prisma ?? new PrismaClient(prismaDatasource);

@@ -7,7 +7,7 @@ import {
   initializeSqlitePragmas,
   isSqliteDatabaseUrl,
   readBusyTimeout,
-  withSqliteSingleConnection
+  withSqliteConnectionParams
 } from '../sqlite-pragmas'
 
 describe('sqlite-pragmas', () => {
@@ -23,11 +23,12 @@ describe('sqlite-pragmas', () => {
     expect(isSqliteDatabaseUrl(undefined)).toBe(false)
   })
 
-  it('SQLite URL 追加 connection_limit=1，已有参数不覆盖', () => {
-    expect(withSqliteSingleConnection('file:./dev.db')).toBe('file:./dev.db?connection_limit=1')
-    expect(withSqliteSingleConnection('file:./dev.db?mode=rwc')).toBe('file:./dev.db?mode=rwc&connection_limit=1')
-    expect(withSqliteSingleConnection('file:./dev.db?connection_limit=3')).toBe('file:./dev.db?connection_limit=3')
-    expect(withSqliteSingleConnection('postgresql://localhost/db')).toBe('postgresql://localhost/db')
+  it('SQLite URL 追加 connection_limit=1 与 socket_timeout=30，已有参数不覆盖', () => {
+    expect(withSqliteConnectionParams('file:./dev.db')).toBe('file:./dev.db?connection_limit=1&socket_timeout=30')
+    expect(withSqliteConnectionParams('file:./dev.db?mode=rwc')).toBe('file:./dev.db?mode=rwc&connection_limit=1&socket_timeout=30')
+    expect(withSqliteConnectionParams('file:./dev.db?connection_limit=3')).toBe('file:./dev.db?connection_limit=3&socket_timeout=30')
+    expect(withSqliteConnectionParams('file:./dev.db?socket_timeout=5')).toBe('file:./dev.db?socket_timeout=5&connection_limit=1')
+    expect(withSqliteConnectionParams('postgresql://localhost/db')).toBe('postgresql://localhost/db')
   })
 
   it('用 queryRaw 执行会返回结果行的 PRAGMA，并回读 busy_timeout', async () => {
