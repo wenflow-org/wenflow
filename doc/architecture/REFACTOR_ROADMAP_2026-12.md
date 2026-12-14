@@ -216,3 +216,16 @@ npm run check:build
 | `backend/src/scripts/*.ts` | 58 个 |
 | 后端 lint warning 上限 | 3,515（棘轮） |
 | 后端路由测试 | 87 suites / 806 tests 全绿 |
+
+### 验证记录（2026-12-14 收尾）
+
+| 门禁 | 结果 |
+|---|---|
+| `npm run check:static` | ✅（security scan / prisma validate / migrate verify-clean / 双端 typecheck / tests typecheck / tools / llm calls / 双端 lint） |
+| `npm run check:contracts` | ✅（含重新生成 `PIPELINE_PROMPTS.md` 后 33 篇 in-sync） |
+| `npm run check:arch` | ✅（boundaries / telemetry boundary / layering / route-input / entrypoints / preset invariants / doc links） |
+| `npm run check:test` | ✅ 后端 941 suites / 9,038 passed（14 skipped）；前端 363 files / 3,203 passed |
+| 构建 | ✅ `tsc -p tsconfig.build.json`；`vite build`（45s，仅 chunk 体积提示） |
+| HTTP e2e | ✅ 起真实后端（独立 DB 副本 + 全量迁移）跑 `scripts/e2e/http-smoke.mjs`：13 项全过（健康检查 / VALIDATION_ERROR 信封与 details / 401 stable code / 注册-登录-Cookie-me-登出） |
+
+本会话未启动的 Phase 3/4 项（巨石拆解、Prompt-as-Schema、`virtual-lab` 物理剥离）保持原状，量化基线见上表。
