@@ -87,26 +87,26 @@ npm run check:build
 ### 2.2 后端 API 规范与输入校验收口
 
 - [x] **统一错误体系（核心）**：`backend/src/core/app-error.ts`（`AppError` / `ValidationError` / `AuthError` / `NotFoundError` / `ConflictError` / `UpstreamError` + `toErrorPayload`），`http-app.ts` 全局错误处理改为统一信封 `{ success:false, code, error, details? }`。
-- [~] **Zod 中间件**：`backend/src/core/validation.ts` 提供 `validateBody/query/params` + `asyncHandler`；已迁移 `learning.ts`、`learning.path-mutations.routes.ts`、`admin/sessions.ts`、`admin/feedback.ts`；**仍有 43 个含 `req.body` 的路由未接 Zod**。
-  - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts`
-  - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts`
-  - 批次 3（其余管理与仿真路由）
-- [ ] **错误收敛**：65 个零散 `Error` 与路由内联 `res.status()` 收敛到 `next(err)`；稳定错误码（如 `ADMIN_SESSION_REVOKED`）替代前端中文文案匹配（`frontend/src/api/adminApi.ts`）。
-- [ ] **静态门禁**：禁止新路由文件绕过 Zod 直接解构 `req.body`。
+- [x] **Zod 中间件**：`backend/src/core/validation.ts` 提供 `validateBody/query/params` + `asyncHandler`；45 个含 `req.body` 的路由全部接入，基线仅剩 `admin/virtual-learners.assisted-shared.ts`（请求级 helper，schema 已在路由层生效）。
+  - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts` ✅
+  - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts` ✅
+  - 批次 3（其余管理与仿真路由）✅
+- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地（前端 code 优先、旧文案兜底）。剩余：65 个零散 `Error` 与路由内联 `res.status()` 尚未逐一收敛。
+- [x] **静态门禁**：`route-input:check` 棘轮（文件数 + 每文件裸 body 访问数双口径）已接入 `check:arch`。
 - [ ] **路由资源收敛**：清理 `bootstrap/routers.ts` 两处重叠 `/api/admin` catch-all；模型配置（5 套）、Prompt/Skill（5 套）规划子资源前缀，旧路径 301/alias 过渡。
 
 ### 2.3 轻量前后端共享契约层
 
-- [ ] 建 `packages/contracts/`（零运行时依赖：TS 类型 + Zod Schema + 错误码常量；npm workspaces 或 TS path alias 同时供前后端引用）。
-- [ ] 按 4 个核心域分批替换前端 `src/api/` 的 128 个手抄 DTO：
-  1. `auth` & `error-codes`
+- [x] 建 `packages/contracts/`：主入口零运行时依赖（错误码 + 信封 + 认证 DTO 类型），Zod Schema 走 `/schemas` 子路径；以 `file:` 依赖链接进前后端，`typesVersions` 兼容后端 node10 解析。
+- [~] 按 4 个核心域分批替换前端 `src/api/` 的手抄 DTO：
+  1. `auth` & `error-codes` ✅（`frontend/src/api/auth.ts`、`adminApi.ts`）
   2. `ai-teaching` & `sse-events`（消灭 `sse.ts` 的 `data: any`）
   3. `learning` & `goal-conversation`
   4. `admin` 核心聚合视图
 
 ### 2.4 重型后台任务队列化（零外部依赖）
 
-- [ ] 建 `background_jobs` 表 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），复用 `domain_event_outbox` 模式。
+- [x] 建 `background_jobs` 表 + 迁移 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），乐观抢占 + 租约回收 + 指数退避，已接入调度器生命周期。
 - [ ] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
 - [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁。
 
@@ -129,7 +129,7 @@ npm run check:build
    - `LearnerDetail.vue`（6,349）、`VirtualProfile.vue`（4,247）按 Tab 拆异步组件。
 4. [ ] **横切治理**
    - `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`（28+ 文件 / 116 处裸调用）。
-   - 删重复 `views/admin/clipboard.ts`。
+   - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
    - 所有 `v-html` / `innerHTML` 过 `DOMPurify`；`VisualCanvasSandbox.vue` 的 `postMessage` 校验 `event.source` + `origin`。
    - 样式 4 套 Token 折叠回 `--wf-*`；`check-token-literals.mjs` 改棘轮接 CI；归档 `WenFlow-Design-System/`。
 
@@ -186,6 +186,14 @@ npm run check:build
 | `8df72ce66` … `80ffb248e` | Phase 1：依赖、ESLint 9、测试类型检查、quality 拆分、脚本迁出 |
 | `ef4fb6979` | Phase 2.1 schema 加固 |
 | `6bdea1374` | 管理端运行时配置降噪（并行支线，非本路线图） |
+| `d43e8a25c` | Phase 2.2 错误信封 + Zod 中间件（核心 6 文件） |
+| `62178242f` | Phase 2.1 遥测库独立迁移 + TTL 清理闭环 |
+| `5ea0e583f` | 课堂图谱浮窗 + 重启回合回收（并行支线） |
+| `7949b4ae3` | 本路线图落盘 |
+| `28d255ed1` | Phase 2.3 共享契约层 + `ADMIN_SESSION_REVOKED` |
+| `71bf3a036` | Phase 2.2 44 个路由全量接 Zod + 棘轮门禁 |
+| `2ce459c7d` | Phase 2.4 `background_jobs` 表与 Worker |
+| `2ca190008` | 剪贴板去重 + 会话吊销错误码 |
 
 ### 本轮接手时的未提交工作区（2026-12-14 14:40）
 
@@ -198,7 +206,7 @@ npm run check:build
 
 | 指标 | 值 |
 |---|---|
-| 含 `req.body` 但未接 Zod 的路由文件 | 43 |
+| 含 `req.body` 但未接 Zod 的路由文件 | 1（helper 文件，路由层已校验） |
 | `V2LearningPage.vue` | 7,963 行 |
 | `SessionCockpit.vue` | 6,481 行 |
 | `adminApi.ts` / `live.ts` | 2,492 / 2,880 行 |
@@ -206,3 +214,5 @@ npm run check:build
 | `teaching-turn.yaml` | 103,432 字节 |
 | `prompts:*` 脚本 | 30 个 |
 | `backend/src/scripts/*.ts` | 58 个 |
+| 后端 lint warning 上限 | 3,515（棘轮） |
+| 后端路由测试 | 87 suites / 806 tests 全绿 |
