@@ -11,7 +11,7 @@
     "start": "node dist/index.js",
     "test": "jest",
     "test:watch": "jest --watch",
-    "lint": "eslint \"src/**/*.ts\" --max-warnings 3518",
+    "lint": "eslint \"src/**/*.ts\" --max-warnings 3515",
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "boundaries:check": "node scripts/check-route-db-boundary.mjs",
     "boundaries:update": "node scripts/check-route-db-boundary.mjs --update",
@@ -128,7 +128,9 @@
     "material:check": "ts-node --transpile-only src/scripts/check-material-collector.ts",
     "telemetry:migrate": "ts-node --transpile-only src/scripts/migrate-telemetry-db.ts",
     "telemetry:validate": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts --validate",
-    "telemetry:migrate:deploy": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts"
+    "telemetry:migrate:deploy": "ts-node --transpile-only src/scripts/deploy-telemetry-schema.ts",
+    "route-input:check": "node scripts/check-route-input-validation.mjs",
+    "route-input:update": "node scripts/check-route-input-validation.mjs --update"
   },
   "keywords": [
     "ai",
@@ -143,6 +145,7 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "@wenflow/contracts": "file:../packages/contracts",
     "axios": "^1.22.0",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",

@@ -3,6 +3,7 @@ import { setAuthFlashMessage } from '@/utils/authFlash';
 import { clearUserLocalState } from '@/utils/sessionCleanup';
 import { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { createApiClient } from '@/utils/http';
+import { ERROR_CODES } from '@wenflow/contracts';
 const ADMIN_SESSION_REQUEST_TIMEOUT_MS = 10000;
 /* token-cost 四个端点是全表聚合慢查询（冷载实测 7 天窗 ~11.6s、90 天窗 ~21.7s；
    负载下可超默认 30s 被 axios abort——走查 F8-3 的 net::ERR_ABORTED @30007ms）。
@@ -126,9 +127,11 @@ function blackboxActionCommandKey(action: Record<string, unknown>): string {
 let unauthorizedRedirect: Promise<void> | null = null;
 
 /**
- * 后端「管理员会话被吊销/过期」的原文（admin.middleware.ts）。
- * 与「管理员权限已失效」同为 403，必须按文案区分：前者清会话跳登录，后者是账号被撤权。
+ * 后端「管理员会话被吊销/过期」的稳定错误码（admin.middleware.ts）。
+ * 与「管理员权限已失效」同为 403，必须按 code 区分：前者清会话跳登录，后者是账号被撤权。
+ * 文案匹配仅作旧版本后端的兼容兜底，不得再作为主判据。
  */
+const ADMIN_SESSION_REVOKED_CODE = ERROR_CODES.ADMIN_SESSION_REVOKED;
 const ADMIN_SESSION_REVOKED_MESSAGE = '会话已吊销或过期';
 
 function isAdminLogoutRequest(url?: string): boolean {
@@ -169,15 +172,17 @@ const adminAxios = createApiClient({
   /**
    * 会话吊销的 403（2026-12-05 视觉复核实锤）。
    *
-   * 后端在管理员会话被吊销/过期时返回 403 + `会话已吊销或过期`（admin.middleware.ts），
+   * 后端在管理员会话被吊销/过期时返回 403 + code `ADMIN_SESSION_REVOKED`，
    * 而「管理员权限已失效」也是 403。两者必须分开：前者要清会话跳登录，后者是账号被撤权。
-   * 这里只认前者——按后端给的那句原文匹配，不猜状态码；文案若改，这里同步失败会退化成
-   * 「停在空页」，所以同时给 admin.middleware 的 __tests__ 锁住这句原文。
+   * 主判据是稳定 code；旧版后端没有 code 时才回退匹配原文，避免升级窗口内停在空页。
    */
   handleSessionRevoked: async (error) => {
-    const data = error.response?.data as { error?: { message?: string } | string } | undefined
+    const data = error.response?.data as
+      | { error?: { message?: string; code?: string } | string }
+      | undefined
+    const code = typeof data?.error === 'object' ? data.error?.code : undefined
     const message = typeof data?.error === 'string' ? data.error : data?.error?.message
-    if (message !== ADMIN_SESSION_REVOKED_MESSAGE) return
+    if (code !== ADMIN_SESSION_REVOKED_CODE && message !== ADMIN_SESSION_REVOKED_MESSAGE) return
     if (!adminProtectedLocationResolver()) return
     handleAdminAuthenticationFailure()
   },

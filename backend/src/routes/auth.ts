@@ -1,6 +1,8 @@
 // 认证路由
 import express from 'express';
 import { z } from 'zod';
+import { loginRequestSchema, registerRequestSchema } from '@wenflow/contracts/schemas';
+import { validateBody } from '../core/validation';
 import authService, { InvalidCredentialsError, ResetTokenInvalidError, UsernameTakenError } from '../services/auth/auth.service';
 import { getPlatformSettings } from '../services/platform-settings.service';
 import { loginRateLimitMiddleware, recordLoginAttempt } from '../middleware/login-rate-limit.middleware';
@@ -145,30 +147,12 @@ router.get('/registration-status', async (req, res, next) => {
   }
 });
 
-// 验证 schema
-// 用户名白名单：Unicode 字母/数字/下划线/连字符（禁止控制字符与 HTML 注入面）
-const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
-const registerSchema = z.object({
-  name: z.string()
-    .min(2, '用户名至少 2 位')
-    .max(64, '用户名最长 64 位')
-    .regex(USERNAME_PATTERN, '用户名仅支持字母、数字、下划线和连字符'),
-  password: z.string()
-    .min(8, '密码至少 8 位')
-    .max(1024, '密码最长 1024 位')
-    .regex(/[a-zA-Z]/, '密码必须包含字母')
-    .regex(/[0-9]/, '密码必须包含数字'),
-  remember: z.boolean().optional(),
-});
-
-const loginSchema = z.object({
-  name: z.string().min(1, '用户名不能为空').max(64, '用户名最长 64 位'),
-  password: z.string().min(1, '密码不能为空').max(1024, '密码最长 1024 位'),
-  remember: z.boolean().optional(),
-});
+// 验证 schema：认证域契约统一由 @wenflow/contracts 提供（前端同步引用同一份字段定义）
+const registerSchema = registerRequestSchema;
+const loginSchema = loginRequestSchema;
 
 // 注册
-router.post('/register', async (req, res, next) => {
+router.post('/register', validateBody(registerSchema), async (req, res, next) => {
   let clientIP = 'unknown';
 
   try {
@@ -223,7 +207,7 @@ router.post('/register', async (req, res, next) => {
     }
 
     // 验证请求数据
-    const data = registerSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
 
     // 调用服务
     const result = await authService.register(data);
@@ -272,12 +256,12 @@ router.post('/register', async (req, res, next) => {
 });
 
 // 登录
-router.post('/login', loginRateLimitMiddleware, async (req, res, next) => {
+router.post('/login', loginRateLimitMiddleware, validateBody(loginSchema), async (req, res, next) => {
   let loginName: string | undefined;
 
   try {
     // 验证请求数据
-    const data = loginSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
     loginName = data.name;
     const clientIP = req.ip || 'unknown';
 
@@ -548,7 +532,7 @@ router.post('/verify', verifyLimiter, async (req, res, next) => {
 });
 
 // 忘记密码：提交用户名，若存在则生成重置令牌并发送（统一响应防枚举）
-router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) => {
+router.post('/forgot-password', forgotPasswordLimiter, async (req, res, _next) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name || name.length > 64) {
@@ -578,7 +562,7 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) =>
 });
 
 // 重置密码：携带一次性令牌 + 新密码
-router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res, _next) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     if (!token) {

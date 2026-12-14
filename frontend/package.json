@@ -26,6 +26,7 @@
     "format": "prettier --write src/"
   },
   "dependencies": {
+    "@wenflow/contracts": "file:../packages/contracts",
     "axios": "^1.22.0",
     "dayjs": "^1.11.10",
     "dompurify": "^3.4.17",

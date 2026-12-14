@@ -1,24 +1,13 @@
 // 认证API
 import api from '../utils/api';
+import type {
+  AuthResponse,
+  LoginRequest as LoginData,
+  RegisterRequest as RegisterData,
+  RegistrationStatus,
+} from '@wenflow/contracts';
 
-export interface LoginData {
-  name: string;
-  password: string;
-  remember?: boolean;
-}
-
-export interface RegisterData {
-  name: string;
-  password: string;
-  remember?: boolean;
-}
-
-export interface AuthResponse {
-  user: {
-    id: string;
-    name: string;
-  };
-}
+export type { AuthResponse, LoginData, RegisterData };
 
 interface AuthPayloadEnvelope {
   data?: unknown;
@@ -48,19 +37,14 @@ export const authAPI = {
   },
 
   // 注册状态
-  async getRegistrationStatus(): Promise<{
-    registrationEnabled: boolean;
-    configuredRegistrationEnabled?: boolean;
-    temporaryUnavailable?: boolean;
-    maxAccountsPerIpPerDay?: number;
-  }> {
+  async getRegistrationStatus(): Promise<RegistrationStatus> {
     const response = await api.get('/auth/registration-status');
-    return unwrapAuthPayload<{
-      registrationEnabled: boolean;
-      configuredRegistrationEnabled?: boolean;
-      temporaryUnavailable?: boolean;
-      maxAccountsPerIpPerDay?: number;
-    }>(response) || { registrationEnabled: false, temporaryUnavailable: true };
+    return (
+      unwrapAuthPayload<RegistrationStatus>(response) || {
+        registrationEnabled: false,
+        temporaryUnavailable: true,
+      }
+    );
   },
 
   // 认证API
