@@ -131,7 +131,7 @@ npm run check:build
    - `SessionCockpit.vue`（6,481 行 / 209 computed）按面板与 Tab 拆懒加载子组件，派生计算下沉纯函数。
    - `LearnerDetail.vue`（6,349）、`VirtualProfile.vue`（4,247）按 Tab 拆异步组件。
 4. [ ] **横切治理**
-   - `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`（28+ 文件 / 116 处裸调用）。
+   - [x] `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`：26 个静态键收进 `STORAGE_KEYS`（键值逐字不变），30 个文件 / 273 处裸调用迁移到 `localStorageSafe`/`sessionStorageSafe`；`storage:access:check` 棘轮（零豁免）接入 `check:static`。
    - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
    - [x] 所有 `v-html` / `innerHTML` 过 `DOMPurify`（2026-12-14 全量审计：AI 文本走 `plainMessageHtml`/`renderAiMessageHtml`；SVG 渲染器 `esc()` + 颜色/虚线白名单；hljs 输出自带转义；图标与 `ICONS` 为常量）；`VisualCanvasSandbox.vue` 的 `postMessage` 已校验 `event.source` + `origin === 'null'` 并补回归测试。
    - 样式 4 套 Token 折叠回 `--wf-*`；`check-token-literals.mjs` 改棘轮接 CI；归档 `WenFlow-Design-System/`。
