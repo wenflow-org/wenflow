@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { resolve } from 'path';
 import { PrismaClient } from '../generated/system-client';
 import { resolveSqlitePath } from '../utils/runtime-paths';
-import { initializeSqlitePragmas, isSqliteDatabaseUrl } from './sqlite-pragmas';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteSingleConnection } from './sqlite-pragmas';
 
 const globalForSystemPrisma = globalThis as unknown as {
   systemPrisma: PrismaClient | undefined;
@@ -13,7 +13,9 @@ const globalForSystemPrisma = globalThis as unknown as {
    （Error code 14: Unable to open the database file）。这里统一按 schema 目录换算成绝对路径。 */
 const systemSchemaDir = resolve(__dirname, '..', '..', 'prisma', 'system');
 const systemDbFile = resolveSqlitePath(process.env.SYSTEM_DATABASE_URL, systemSchemaDir);
-const systemDatasource = systemDbFile ? { datasourceUrl: `file:${systemDbFile}` } : undefined;
+const systemDatasource = systemDbFile
+  ? { datasourceUrl: withSqliteSingleConnection(`file:${systemDbFile}`) }
+  : undefined;
 
 export const systemPrisma = globalForSystemPrisma.systemPrisma ?? new PrismaClient(systemDatasource);
 

@@ -18,6 +18,21 @@ export function isSqliteDatabaseUrl(value: string | undefined | null): boolean {
   return (value || '').trim().startsWith('file:');
 }
 
+/**
+ * SQLite 连接池钉成单连接。
+ *
+ * PRAGMA（尤其 busy_timeout）是**连接级**状态；Prisma SQLite 默认池会按并发轮换连接，
+ * 只在启动时对一条连接设置，其余连接仍是默认 5s，锁冲突时照样立刻报错。
+ * `connection_limit=1` 让所有查询复用同一连接，PRAGMA 才真正全局生效；
+ * SQLite 写本来就串行，WAL 下读并发由 SQLite 自身在同一连接内排队。
+ */
+export function withSqliteSingleConnection(url: string): string {
+  if (!isSqliteDatabaseUrl(url)) return url;
+  return /[?&]connection_limit=/i.test(url)
+    ? url
+    : `${url}${url.includes('?') ? '&' : '?'}connection_limit=1`;
+}
+
 /** 从 `PRAGMA busy_timeout;` 的返回行里取实际值（不同驱动/版本返回 busy_timeout 或 timeout） */
 export function readBusyTimeout(result: unknown): number | null {
   const row = Array.isArray(result) ? result[0] : result;

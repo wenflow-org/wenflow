@@ -1,12 +1,22 @@
 import 'dotenv/config';
+import { resolve } from 'path';
 import { PrismaClient } from '@prisma/client';
-import { initializeSqlitePragmas, isSqliteDatabaseUrl } from './sqlite-pragmas';
+import { resolveSqlitePath } from '../utils/runtime-paths';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteSingleConnection } from './sqlite-pragmas';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient();
+/* SQLite 显式钉成单连接（PRAGMA 是连接级状态，池轮换会让 busy_timeout 只对一条连接生效）；
+   相对路径按 schema 目录换算成绝对路径，避免 datasourceUrl 被按进程 cwd 解析到错误位置。 */
+const mainSchemaDir = resolve(__dirname, '..', '..', 'prisma');
+const mainDbFile = resolveSqlitePath(process.env.DATABASE_URL, mainSchemaDir);
+const prismaDatasource = mainDbFile
+  ? { datasourceUrl: withSqliteSingleConnection(`file:${mainDbFile}`) }
+  : undefined;
+
+export const prisma = globalForPrisma.prisma ?? new PrismaClient(prismaDatasource);
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;

@@ -6,7 +6,8 @@ import {
   SQLITE_BUSY_TIMEOUT_MS,
   initializeSqlitePragmas,
   isSqliteDatabaseUrl,
-  readBusyTimeout
+  readBusyTimeout,
+  withSqliteSingleConnection
 } from '../sqlite-pragmas'
 
 describe('sqlite-pragmas', () => {
@@ -20,6 +21,13 @@ describe('sqlite-pragmas', () => {
     expect(isSqliteDatabaseUrl('postgresql://localhost/db')).toBe(false)
     expect(isSqliteDatabaseUrl('')).toBe(false)
     expect(isSqliteDatabaseUrl(undefined)).toBe(false)
+  })
+
+  it('SQLite URL 追加 connection_limit=1，已有参数不覆盖', () => {
+    expect(withSqliteSingleConnection('file:./dev.db')).toBe('file:./dev.db?connection_limit=1')
+    expect(withSqliteSingleConnection('file:./dev.db?mode=rwc')).toBe('file:./dev.db?mode=rwc&connection_limit=1')
+    expect(withSqliteSingleConnection('file:./dev.db?connection_limit=3')).toBe('file:./dev.db?connection_limit=3')
+    expect(withSqliteSingleConnection('postgresql://localhost/db')).toBe('postgresql://localhost/db')
   })
 
   it('用 queryRaw 执行会返回结果行的 PRAGMA，并回读 busy_timeout', async () => {
