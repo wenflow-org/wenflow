@@ -4,8 +4,8 @@
   // 与 typecheck:tests 的分工：
   // - typecheck:tests        覆盖全部测试，口径同 ts-jest（基座 strictNullChecks=false），0 错误；
   // - typecheck:tests:strict 在 strictNullChecks=true 下检查，已迁移的文件与 typecheck:tests 等价，
-  //   仅 exclude 下列存量债务文件（2026-12-14 初始 39 个 / 135 处，多数是测试里对
-  //   `expect(x).not.toBeNull()` 之后仍要手动收窄的断言）。
+  //   仅 exclude 下列存量债务文件（2026-12-14 初始 39 个 / 135 处 → 当前 38 个 / 126 处，
+  //   多数是测试里对 `expect(x).not.toBeNull()` 之后仍要手动收窄的断言）。
   //
   // 棘轮（只降不升）：exclude 清单只能缩短——新增测试文件若在严格口径下报错，不会命中本清单，
   // 直接红门禁。修复某个文件后请把它从这里删掉，并把仍报错的用例改成显式收窄（`!` 仅在
@@ -29,7 +29,6 @@
     "src/coordinators/__tests__/simulation.coordinator.helpers.test.ts",
     "src/coordinators/__tests__/simulation.coordinator.warmup-writeback.test.ts",
     "src/events/__tests__/lesson-enrichment-event.test.ts",
-    "src/gateway/api-gateway/__tests__/rpm-limiter.test.ts",
     "src/routes/admin/__tests__/field-routings.orchestration.test.ts",
     "src/routes/admin/__tests__/virtual-learners.memory-sim-clock.test.ts",
     "src/routes/admin/__tests__/virtual-learners.simulated-day-injection.test.ts",
