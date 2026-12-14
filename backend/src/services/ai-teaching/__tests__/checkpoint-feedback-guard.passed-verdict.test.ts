@@ -77,10 +77,11 @@ describe('repairContradictedPassedVerdict', () => {
 });
 
 describe('护栏接线（源码守卫）', () => {
-  // 回复护栏已拆到 teaching-turn-reply-guards.ts（2026-11-27）；接线与实现分别落在两个文件，
-  // 源码守卫合并读取。
+  // 回复护栏已拆到 teaching-turn-reply-guards.ts（2026-11-27）；Phase 3.2.2 起引擎侧调用点
+  // 迁到 teaching-turn-engine.evaluation.ts。接线与实现分别落在多个文件，源码守卫合并读取。
   const engineSource = [
     fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.ts'), 'utf-8'),
+    fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-engine.evaluation.ts'), 'utf-8'),
     fs.readFileSync(path.join(__dirname, '..', 'teaching-turn-reply-guards.ts'), 'utf-8'),
   ].join('\n');
 

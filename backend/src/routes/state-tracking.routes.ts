@@ -3,6 +3,7 @@ import express from 'express';
 import learningStateService from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
+import { UnauthorizedError } from '../core/app-error';
 
 const router = express.Router();
 
@@ -13,15 +14,12 @@ router.use(authMiddleware);
  * 获取当前学习状态
  * GET /state/current
  */
-router.get('/current', async (req: any, res) => {
+router.get('/current', async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: '用户未认证'
-      });
+      throw new UnauthorizedError('用户未认证');
     }
 
     const currentState = await learningStateService.getCurrentStateDisplay(userId);
@@ -52,10 +50,7 @@ router.get('/current', async (req: any, res) => {
     });
   } catch (error: any) {
     logger.error('[state-tracking-route] 获取当前学习状态失败', { error });
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
+    next(error);
   }
 });
 
@@ -64,17 +59,14 @@ router.get('/current', async (req: any, res) => {
  * GET /state/trends?days=7
  * GET /state/trends?range=all
  */
-router.get('/trends', async (req: any, res) => {
+router.get('/trends', async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     const days = parseInt(req.query.days as string, 10) || 30;
     const rangeMode = req.query.range === 'all' ? 'all' : 'recent';
 
     if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: '用户未认证'
-      });
+      throw new UnauthorizedError('用户未认证');
     }
 
     const trendWindow = await learningStateService.getStateTrendWindow(userId, {
@@ -94,10 +86,7 @@ router.get('/trends', async (req: any, res) => {
     });
   } catch (error: any) {
     logger.error('[state-tracking-route] 获取学习趋势失败', { error });
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
+    next(error);
   }
 });
 
@@ -105,15 +94,12 @@ router.get('/trends', async (req: any, res) => {
  * 获取学习预警
  * GET /state/warnings
  */
-router.get('/warnings', async (req: any, res) => {
+router.get('/warnings', async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
 
     if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: '用户未认证'
-      });
+      throw new UnauthorizedError('用户未认证');
     }
 
     const warnings = await learningStateService.checkWarnings(userId);
@@ -128,10 +114,7 @@ router.get('/warnings', async (req: any, res) => {
     });
   } catch (error: any) {
     logger.error('[state-tracking-route] 获取学习预警失败', { error });
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
+    next(error);
   }
 });
 

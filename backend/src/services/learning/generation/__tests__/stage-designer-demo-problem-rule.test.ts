@@ -9,15 +9,16 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
 import { loadPromptFile } from '../../../../composers/prompt-files/loader';
+import { coreRuleText, type CoreRuleEntry } from '../../../prompt-lab/core-file-loader';
 
 // 本文件位于 backend/src/services/learning/generation/__tests__/ → 仓库根上溯 6 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
 const read = (p: string) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
 const CORE_TEXT = read('prompts/core/path-task-design.yaml');
 const MD = loadPromptFile('skill:path-task-design')?.systemPrompt ?? '';
-const CORE = yaml.load(CORE_TEXT) as { rules: string[] };
+const CORE = yaml.load(CORE_TEXT) as { rules: CoreRuleEntry[] };
 
-const RULE = CORE.rules.find((r) => r.includes('示范题/例题/真题引用必须自带题面')) || '';
+const RULE = CORE.rules.map(coreRuleText).find((r) => r.includes('示范题/例题/真题引用必须自带题面')) || '';
 
 describe('B 项：示范题/例题/真题引用必须自带题面', () => {
   it('规则存在，且真的编译进运行时 prompt', () => {

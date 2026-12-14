@@ -40,7 +40,7 @@ export const STAGE_DESIGNER_PROMPT = loadPromptFile('skill:path-task-design')?.s
  */
 const STAGE_DESIGNER_CONDITIONAL_RULES = splitConditionalRules(STAGE_DESIGNER_PROMPT).rules;
 
-/** 整条路径级恒定的条件路径（跨里程碑共享 system 前缀缓存，2026-12-13） */
+/** 整条路径级恒定的条件路径（legacy fallback；core.yaml 显式声明 `scope: path | turn` 时优先按 scope 分桶） */
 const PATH_STABLE_RULE_PREFIXES = [
   'materials',
   'normalizedInput',

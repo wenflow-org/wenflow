@@ -23,11 +23,11 @@ import type { HeldMisconception } from '../skills/simulation-learn-turn';
 import { sessionWrapupAgent, type SessionWrapupInput } from '../skills/teaching-wrapup';
 import simulatedDayService from '../services/virtual-lab/simulated-day.service';
 import { safeJsonParse } from '../utils/safe-json';
-import { asErrorLike } from '../virtual-lab/vlab-types';
-import { writeProfileConceptsAfterLesson } from '../virtual-lab/learner-memory';
-import { detectTeacherOverload } from '../virtual-lab/cognitive-load';
-import { buildClassroomArtifactsText } from '../virtual-lab/teacher-visible-content';
-import type { SimulationMilestone, StageResults, TeachingState } from '../virtual-lab/vlab-types';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
+import { writeProfileConceptsAfterLesson } from '../modules/virtual-lab/learner-memory';
+import { detectTeacherOverload } from '../modules/virtual-lab/cognitive-load';
+import { buildClassroomArtifactsText } from '../modules/virtual-lab/teacher-visible-content';
+import type { SimulationMilestone, StageResults, TeachingState } from '../modules/virtual-lab/vlab-types';
 import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
 import {
@@ -81,7 +81,6 @@ import {
   persistKnowledgeState,
   recordAssistedMemoryRecallOutcomes,
 } from './simulation.memory';
-import { simulatedNowOr } from '../services/virtual-lab/simulation-clock-context';
 
 /**
  * 学习者视角的单节软时间预算（回合数）：只用于模拟器判断「今天是不是该下课了」，

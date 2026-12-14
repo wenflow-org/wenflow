@@ -17,7 +17,7 @@ const mockTurnSkill = jest.fn()
 const mockRecordCheckpointEvidence = jest.fn(async () => undefined)
 const mockRecordCheckpointAttemptEvidence = jest.fn(async () => undefined)
 const mockRecordAnchorProbeResult = jest.fn(async () => undefined)
-const mockResolveAnchorTarget = jest.fn(async () => null)
+const mockResolveAnchorTarget = jest.fn(async (): Promise<{ conceptKey: string; conceptName: string; expected: 'mastered' | 'struggling' } | null> => null)
 const mockRecordDegradation = jest.fn()
 
 import {
@@ -452,7 +452,7 @@ describe('检查点连续复述问抑制（2026-11-13 修复批 4）', () => {
     await processStudentMessage('sess-recall', '我的答案：不记得了。', {
       operationClaim: claim(session) as never,
       checkpointId: 'cp-stale',
-      checkpointJudgement: { passed: false, understanding: 0.5, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
+      checkpointJudgement: { passed: false, judgedBy: 'model-rubric' as const, detail: '没答出题干所问' },
       checkpointSubmission: {},
     });
 

@@ -13,14 +13,14 @@ import { findProfileById, findProfileWithRecentSessions, findMemoryTracesByUser 
 import { findSessionById, findLatestSessionForProfile } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
 import { teachingSessionRepository, type TeachingSessionRecord } from '../../services/ai-teaching/TeachingSessionRepository';
-import { buildLearnerMemorySnapshot } from '../../virtual-lab/learner-memory';
+import { buildLearnerMemorySnapshot } from '../../modules/virtual-lab/learner-memory';
 import { buildRetentionSeriesForConcepts, type RetentionConceptInput } from '../../services/memory/retention-series';
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { resolveSimulationClock } from '../../services/virtual-lab/simulated-day.service';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab-settings.service';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
-import type { StageResults, VirtualSessionRow } from '../../virtual-lab/vlab-types';
-import { parseJson, ensureProfileStoryPool, isSameStory } from '../../virtual-lab/session-factory';
+import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { parseJson, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';
 import { canReadTeachingSession } from './virtual-learners.teaching-detail-access';
 
 // ===== 原 virtual-learners.ts L263–L767 =====
@@ -532,7 +532,7 @@ export function buildSessionSummary(session: VirtualSessionRow) {
 
 /**
  * 解析画像实例「当前模拟钟时刻」（2026-10-29 审计 M-16）：管理端 HTTP 请求没有模拟钟
- * AsyncLocalStorage 上下文，simulatedNowOr() 在此恒回落真实墙钟，导致模拟钟场景下
+ * AsyncLocalStorage 上下文，clock.now() 在此恒回落真实墙钟，导致模拟钟场景下
  * 记忆池 counts.dueReview 恒 0。这里按写侧同一条链路解析（与
  * virtual-learners.assisted-shared runAssistedSessionMutationWithSimClock 同式：
  * 会话级 clock > 画像级 clock > 全局 settings），取画像最近一条会话为会话级时钟锚点。
@@ -590,7 +590,7 @@ router.get('/:id/memory', async (req: Request, res) => {
 
     // Q2/Q8 记忆看板：在既有聚合之上，补一条纯函数派生的遗忘曲线（只增字段，不改既有形状）。
     // 数据源与排期同源：memory_traces（含 FSRS 状态列），桶分类沿用上面的 mastered/dueReview。
-    const asOf = clockAsOf ?? simulatedNowOr();
+    const asOf = clockAsOf ?? clockNow();
     const dueNames = new Set(memory.dueReview.map((item) => item.name));
     const masteredNames = new Set(memory.mastered.map((item) => item.name));
     // 模板卡没有关联账号，也就没有痕迹可查

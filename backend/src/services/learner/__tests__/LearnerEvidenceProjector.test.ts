@@ -23,7 +23,7 @@ describe('LearnerEvidenceProjector', () => {
         upsert: jest.fn().mockResolvedValue({})
       }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback(tx));
     const event = createDomainEvent({
       id: 'evt-1',
       type: 'task:completed',
@@ -51,7 +51,7 @@ describe('LearnerEvidenceProjector', () => {
       learner_evidence: { create: jest.fn() },
       learner_projections: { upsert: jest.fn() }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback(tx));
 
     await new LearnerEvidenceProjector().handle(createDomainEvent({
       id: 'evt-1',

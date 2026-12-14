@@ -33,7 +33,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../modules/virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
@@ -86,7 +86,10 @@ export class TeachingSessionRepository {
     const openKey = buildOpenKey(input.userId, input.taskId);
 
     try {
-      return await withTransaction(async (tx) => {
+      // 事务内只返回原始行，消息水合放到提交之后：mapRecordHydrated 在 messages 为空时
+      // 会走全局 prisma 查侧表，而 SQLite 连接池是 connection_limit=1——事务占着唯一连接，
+      // 这次全局查询会排到事务 10s 超时（P2028: commit on an expired transaction），开课必失败。
+      const outcome = await withTransaction(async (tx) => {
         const task = await tx.subtasks.findFirst({
           where: { id: input.taskId, userId: input.userId },
           select: { id: true }
@@ -145,7 +148,7 @@ export class TeachingSessionRepository {
             && (recoveryExpired || initializingLeaseExpired || finalizationFailedRecoverable || failedRecoverable);
 
           if (!canSupersede) {
-            return { session: await mapRecordHydrated(existing, { lazy: true }), created: false, operationId: null };
+            return { record: existing, created: false, operationId: null };
           }
 
           const superseded = await tx.teaching_sessions.updateMany({
@@ -197,8 +200,13 @@ export class TeachingSessionRepository {
           }
         });
 
-        return { session: await mapRecordHydrated(record, { lazy: true }), created: true, operationId };
+        return { record, created: true, operationId };
       });
+      return {
+        session: await mapRecordHydrated(outcome.record, { lazy: true }),
+        created: outcome.created,
+        operationId: outcome.operationId,
+      };
     } catch (error) {
       if (!isUniqueConstraintError(error)) throw error;
       const existing = await prisma.teaching_sessions.findUnique({ where: { openKey } });

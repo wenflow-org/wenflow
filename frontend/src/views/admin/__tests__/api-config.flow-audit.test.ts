@@ -122,7 +122,7 @@ vi.mock('@/utils/toast', () => ({
   },
 }))
 
-vi.mock('../clipboard', () => ({
+vi.mock('@/utils/clipboard', () => ({
   copyText: copyTextMock,
 }))
 

@@ -479,7 +479,7 @@
                 <strong>复习清单</strong>
                 <!-- 2026-11-04：无到期时区块头不再报「暂无到期」——下方 chart__empty 首句既述状态，
                      区块头只留状态读数，空态作唯一状态出口（同屏重复走查） -->
-                <span v-if="reviewMeta" class="band__meta">{{ reviewMeta }}</span>
+                <span v-if="reviewMeta" class="band__meta">{{ reviewMeta }} · 下次上课时自然融入复习</span>
                 <!-- 空态直接落在卡头右侧（2026-11-06 走查）：「暂无待复习知识点」原本是 body 里
                      独立的一行，加上卡头与内衬整卡 ~100px；现在标题左、状态右，一张卡 ~52px -->
                 <span
@@ -606,6 +606,7 @@ import { getActivePinia } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import { toast } from '@/utils/toast';
+import { localStorageSafe } from '@/utils/storage';
 import { metricsAPI } from '@/api/metrics';
 import { learningAPI } from '@/api/learning';
 import { aiTeachingAPI } from '@/api/aiTeaching';
@@ -1574,7 +1575,7 @@ function dismissStorageKey(userId?: string | null): string {
   return userId ? `${DISMISS_KEY}:${userId}` : DISMISS_KEY;
 }
 function loadDismissedAdvisories(userId?: string | null): string[] {
-  try { return JSON.parse(localStorage.getItem(dismissStorageKey(userId)) || '[]') as string[]; } catch { return []; }
+  try { return JSON.parse(localStorageSafe.getItem(dismissStorageKey(userId)) || '[]') as string[]; } catch { return []; }
 }
 const dismissedAdvisories = ref<string[]>(loadDismissedAdvisories(userStore?.user?.id));
 if (userStore) {
@@ -1586,7 +1587,7 @@ function dismissDecision(card: DecisionCard) {
   if (!dismissedAdvisories.value.includes(card.id)) {
     dismissedAdvisories.value = [...dismissedAdvisories.value, card.id];
   }
-  try { localStorage.setItem(dismissStorageKey(userStore?.user?.id), JSON.stringify(dismissedAdvisories.value)); } catch { /* ignore */ }
+  try { localStorageSafe.setItem(dismissStorageKey(userStore?.user?.id), JSON.stringify(dismissedAdvisories.value)); } catch { /* ignore */ }
   if (adjustPreview.value?.cardId === card.id) adjustPreview.value = null;
 }
 

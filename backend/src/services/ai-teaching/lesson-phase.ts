@@ -46,8 +46,8 @@ export interface LessonSegment {
   frames?: number[];
 }
 
-/** full = 完整六阶段；compact = 单段小课（点名 → 建构 → 迁移 → 收束） */
-export type LessonProfile = 'full' | 'compact';
+/** full = 完整六阶段（备考/强考核）；compact = 单段小课；dialogue = 认知对话课（去考场化默认态） */
+export type LessonProfile = 'full' | 'compact' | 'dialogue';
 
 /**
  * 阶段/分段为什么推进（只留痕，不参与推进决策）。
@@ -141,6 +141,7 @@ const CLOSE_TURN_CAP = 3;
 
 const FULL_SEQUENCE: LessonPhase[] = ['orient', 'build', 'integrate', 'transfer', 'audit', 'close'];
 const COMPACT_SEQUENCE: LessonPhase[] = ['orient', 'build', 'transfer', 'close'];
+const DIALOGUE_SEQUENCE: LessonPhase[] = ['orient', 'build', 'transfer', 'close'];
 
 export const CHECK_PHASES: readonly LessonPhase[] = ['integrate', 'transfer', 'audit'];
 
@@ -235,8 +236,10 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     ? record.segments.map((item, index) => normalizeSegment(item, index + 1)).filter((item): item is LessonSegment => !!item)
     : [];
   if (segments.length === 0) return null;
-  const profile: LessonProfile = record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full';
-  const sequence = profile === 'compact' ? COMPACT_SEQUENCE : FULL_SEQUENCE;
+  const profile: LessonProfile = record.profile === 'dialogue'
+    ? 'dialogue'
+    : (record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full');
+  const sequence = sequenceOf(profile);
   const phase: LessonPhase = sequence.includes(record.phase) ? record.phase : 'build';
   return {
     version: 1,
@@ -331,6 +334,8 @@ export interface LessonPhaseTurnContext {
   evidence: LessonEvidence[];
   segments: LessonSegment[];
   exploratory: boolean;
+  /** 认知对话模式（非 exam 拓扑默认开启）：自然对话建构与迁移，不强制弹 3+1 考核题卡 */
+  dialogueMode?: boolean;
   /** 本课已出现的教师可见文本 + 板面文字（点名检查用） */
   taughtText: string;
   /** 任务验收标准（收束时让学生对照） */
@@ -382,8 +387,9 @@ function initialLessonPhaseState(
   segments: LessonSegment[],
   exploratory: boolean,
   scaffoldFaded = false,
+  dialogueMode = false,
 ): LessonPhaseState {
-  const shouldFade = scaffoldFaded && !exploratory;
+  const shouldFade = scaffoldFaded && !exploratory && !dialogueMode;
   const initialAdvance: LessonPhaseAdvance | null = shouldFade
     ? {
         from: 'orient',
@@ -394,9 +400,12 @@ function initialLessonPhaseState(
         totalTurns: 0,
       }
     : null;
+  const profile: LessonProfile = dialogueMode
+    ? 'dialogue'
+    : (segments.length <= 1 ? 'compact' : 'full');
   return {
     version: 1,
-    profile: segments.length <= 1 ? 'compact' : 'full',
+    profile,
     exploratory,
     phase: shouldFade ? 'transfer' : 'orient',
     phaseTurns: 0,
@@ -419,6 +428,7 @@ function initialLessonPhaseState(
 }
 
 function sequenceOf(profile: LessonProfile): LessonPhase[] {
+  if (profile === 'dialogue') return DIALOGUE_SEQUENCE;
   return profile === 'compact' ? COMPACT_SEQUENCE : FULL_SEQUENCE;
 }
 
@@ -514,7 +524,12 @@ export function resolveLessonPhaseTurn(
 ): LessonPhaseTurnView | null {
   if (!previous) {
     if (ctx.teachingTurns > 0) return null;
-    previous = initialLessonPhaseState(ctx.segments, ctx.exploratory, ctx.scaffoldFaded === true);
+    previous = initialLessonPhaseState(
+      ctx.segments,
+      ctx.exploratory,
+      ctx.scaffoldFaded === true,
+      ctx.dialogueMode === true,
+    );
   }
 
   let state: LessonPhaseState = { ...previous };
@@ -555,7 +570,7 @@ export function resolveLessonPhaseTurn(
           // 原因在改写 state 之前取：enterPhase 会把 phaseTurns 清零
           advanceReason = skip ? 'learner_skip' : (state.phaseTurns >= 2 ? 'orient_cap' : 'orient_done');
           state = skip
-            ? enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length)
+            ? enterPhase(state, state.profile === 'compact' || state.profile === 'dialogue' ? 'transfer' : 'integrate', state.segments.length)
             : enterPhase(state, 'build', 1);
         }
       } else if (state.phase === 'build') {
@@ -563,7 +578,7 @@ export function resolveLessonPhaseTurn(
           && ctx.anchor?.learnerBaseline === 'novice'
           && state.phaseTurns < 2;
         if (!ctx.isResume && skip) {
-          state = enterPhase(state, state.profile === 'compact' ? 'transfer' : 'integrate', state.segments.length);
+          state = enterPhase(state, state.profile === 'compact' || state.profile === 'dialogue' ? 'transfer' : 'integrate', state.segments.length);
           advanceReason = 'learner_skip';
         } else if (!ctx.isResume && !holdNoviceCompact && (state.phaseTurns >= BUILD_SEGMENT_TURN_CAP || state.segmentDone)) {
           // 模型自己说「讲完了」记 segment_done（它的主动收段）；没说讲完却到了回合上限才是被推走
@@ -571,6 +586,15 @@ export function resolveLessonPhaseTurn(
           state = state.segment < state.segments.length
             ? enterPhase(state, 'build', state.segment + 1)
             : advanceFrom('build');
+        }
+      } else if (state.profile === 'dialogue' && state.phase === 'transfer') {
+        // 认知对话模式的迁移阶段：在自然对话里完成 1–2 轮新情境迁移/反例碰撞后自然收束，不走强制题卡
+        if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
+          state = enterPhase(state, 'close', state.segments.length);
+          advanceReason = 'turn_cap';
+        } else if (!ctx.isResume && (state.phaseTurns >= 2 || (state.phaseTurns >= 1 && isSubstantiveSummary(ctx.studentMessage)))) {
+          advanceReason = 'segment_done';
+          state = advanceFrom('transfer');
         }
       } else if (CHECK_PHASES.includes(state.phase)) {
         if (state.totalTurns >= LESSON_PHASE_TURN_CAP) {
@@ -616,7 +640,8 @@ export function resolveLessonPhaseTurn(
   const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
   const gapKcs = gapKcsFromEvaluation(ctx.contract, evaluation);
   const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
-  const emitCheckpoint = inCheck !== null
+  const emitCheckpoint = state.profile !== 'dialogue'
+    && inCheck !== null
     && state.checksInPhase === 0
     && !ctx.isSubmission
     && !ctx.isResume
@@ -694,6 +719,32 @@ function buildDirective(
       : '板上是一整块图（不按段露出）：指板只指本段对应的部位，其它部位不要展开。';
 
   if (state.phase === 'orient') {
+    if (state.profile === 'dialogue') {
+      const anchor = ctx.anchor;
+      const anchorLine = anchor?.mainQuestion ? `本节核心主题：「${anchor.mainQuestion}」。` : '';
+      if (ctx.learnerConfused === true) {
+        return [
+          head,
+          anchorLine,
+          '【认知对话·先讲透再聊】学生现在对背景或问题本身没储备、发懵。**本轮严禁再追问、严禁抛选择题或让人盲猜！**',
+          '本轮先当一个耐心的真人好老师，用 4–6 句大白话做三件事：',
+          '① 先说清**为什么要学这件事**——它在整门学科/现实生活里解决什么真困惑（给足意义感，不要上来就拆零碎例句）；',
+          '② 直接把本节最核心的一个道理或概念讲清楚，配 1 个贴近生活的小例子帮他建立画面感；',
+          '③ 收尾只留一句**零压力的轻松确认**（如「这层意思听下来顺一些了吗？哪块觉得抽象随时说」），不要立刻出题考他。',
+          '本轮对话自足，不要指着左边板书说「看图/看那个圆/看虚线」。',
+        ].filter(Boolean).join('\n');
+      }
+      return [
+        head,
+        anchorLine,
+        '【认知对话·立意引入】不要上来就考学生或甩一堆零碎例句让人盲猜，也不要照念后台知识点短标签。',
+        '用 4–6 句自然平实的中文完成三件事：',
+        '① **先立意义与全局位置**：用 1–2 句大白话讲清本节在整门学问里回答什么核心问题、搞懂它对看懂现实有什么用；',
+        '② **直接给出第一块扎实的讲解与具象例子**：把核心视角先亮出来讲清（零基础学习者需要储备，不要藏着机制逼着猜）；',
+        '③ **温和开启对话**：收尾抛一个零压力、好开口的开放式聊点（如「说到这儿，你脑子里有没有浮现一个类似的场景，或者哪一点让你觉得有点意外？」），不要用二选一猜题或审讯式追问。',
+        '本轮对话自足，不强制依赖左侧板书，更不得编造板上没有的图形/连线。',
+      ].filter(Boolean).join('\n');
+    }
     if (ctx.learnerConfused === true) {
       // 困惑回退（2026-11-27 真课）：学生说「我都不知道是什么事情啊」，老师给完背景仍在问
       // 「没有连接词还有没有结论」这种抽象题——他连要拆的句子都没见过。本轮不考预测，
@@ -736,6 +787,26 @@ function buildDirective(
   }
 
   if (state.phase === 'build') {
+    if (state.profile === 'dialogue') {
+      const title = segmentTitle(state, state.segment);
+      const anchorCue = ctx.anchor?.mainQuestion ? `本节核心主题：「${ctx.anchor.mainQuestion}」。` : '';
+      return [
+        head,
+        `本段聚焦：「${title}」`,
+        anchorCue,
+        ctx.learnerConfused === true
+          ? '【学生刚说没明白/不知道】先接住他的困惑，放慢节奏换一个更贴近日常生活的比喻或例子把这一块**彻底讲透**（5–8 句）。**本轮严禁讲完立刻又抛一道新题/新例句考他！** 收尾只需温柔确认「这样顺一点了吗，还是哪一步还有点绕？」，把呼吸感还给学习者。'
+          : '① **扎实讲透，不敷衍**：用 5–8 句自然流畅的话，把本段的核心道理、为什么会这样、以及它跟现实生活的联系讲明白（零基础时把背景铺足，不要 2 句话草草收尾就甩题）；',
+        ctx.learnerConfused === true
+          ? ''
+          : '② **自然对话，不审讯、不跳题**：不要强行要求「猜下一段会怎样」或「按零件逐句过堂 D 句」；可以结合生活现象轻轻问一句学习者的真实感受、经验或疑惑，如果本段刚讲完一个大块道理，也可以以一句轻松的确认收尾。',
+        '本轮对话自足：不要硬指左侧板书，更严禁提及板上不存在的圆、虚线或格子；不出小测（emitCheckpoint=false）。',
+        untaughtKcs.length > 0 && state.segment >= state.segments.length
+          ? `这是最后一段探讨，若前面还没自然聊到，请把「${untaughtKcs.join('、')}」融进讲解里带清。`
+          : '',
+        '学生仍在追问或还没听懂本段时 control.segmentDone 设 false（留在本段讲透再走）；本段确实聊透了再设 true。',
+      ].filter(Boolean).join('\n');
+    }
     const title = segmentTitle(state, state.segment);
     const rowsInSegment = state.segments[state.segment - 1]?.rows?.length ?? 0;
     const nextTitle = state.segment < state.segments.length ? segmentTitle(state, state.segment + 1) : '';
@@ -752,8 +823,8 @@ function buildDirective(
         : state.segment % 3 === 2
           ? '让他用自己的话把这一段压成一句（限一句，不超过 30 字）；'
           : '给一个换了对象或条件的小例子，让他判断这一步还成不成立；';
-    const anchorCue = ctx.anchor?.criteria?.length
-      ? `本节要帮学生真正搞懂「${ctx.anchor.mainQuestion}」，过关标准：${ctx.anchor.criteria.map((c) => c.text).join('；')}。`
+    const anchorCue = ctx.anchor?.mainQuestion
+      ? `本节要帮学生真正搞懂「${ctx.anchor.mainQuestion}」。`
       : '';
     return [
       head,
@@ -786,6 +857,15 @@ function buildDirective(
         ? '【支架临时回收】学生跳过讲解直测时暴露了盲区：本轮只针对刚暴露的卡点做 1 轮精准微补（不从头重讲），补完立刻交回检验。'
         : '',
     ].filter(Boolean).join('\n');
+  }
+
+  if (state.profile === 'dialogue' && state.phase === 'transfer') {
+    return [
+      head,
+      '【认知对话·迁移碰撞】本轮不弹题卡、不做判卷（emitCheckpoint=false）。',
+      '用自然聊天口吻，把刚建立的核心视角带进一个贴近生活/文本的新情境，或者抛出一个常见误解/反例，请学习者用自己的话谈谈他怎么看、依据是什么。',
+      '若学生已经给出了有理有据的解释或迁移，先正面肯定他看清了哪一层，再顺势回应或轻轻追问一个边界视角；不要把对话变成选择题考试。',
+    ].join('\n');
   }
 
   if (inCheck) {
@@ -864,6 +944,13 @@ function buildDirective(
       '不要再要求他做总结、答题或补一句复述；一句话回应本课最扎实的一处，给一句带得走的判据 + 一个具体下一步，干净收束。',
       '不要自己宣布任务完成。',
     ].filter(Boolean).join('\n');
+  }
+  if (state.profile === 'dialogue') {
+    return [
+      head,
+      '【认知对话·自然收束】邀请学习者用自己的话说说这节课最受启发的一个视角，或者还有哪处想接着追问；不念验收标准清单，不发选择题终检。',
+      '老师不代答、不补充长篇讲义；等学习者说完后温和收口。',
+    ].join('\n');
   }
   const criteriaLine = ctx.anchor?.criteria?.length
     ? ctx.anchor.criteria.map((c) => c.text).join('；')

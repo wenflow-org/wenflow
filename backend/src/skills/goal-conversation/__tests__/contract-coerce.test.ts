@@ -22,7 +22,8 @@ function basePayload(overrides: Record<string, any> = {}) {
       stopping: { kind: 'do', scope: 'class', evidence: 'self', statement: 's' },
       assumptions: [],
       blockingNeed: 'none',
-      unknowns: [],
+      // 空数组默认推成 never[]，而本套件正是要写入「字符串而非 string[]」的违规形状
+      unknowns: [] as unknown[],
     },
     ...overrides,
   };

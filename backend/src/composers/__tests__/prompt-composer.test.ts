@@ -16,6 +16,12 @@ jest.mock('../../config/database', () => ({
   }
 }))
 
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
+
 import { callPrompt } from '../prompt-composer'
 import { runWithContext } from '../../gateway/api-gateway/context'
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter'

@@ -101,7 +101,8 @@ describe('path-planning raw validator', () => {
       })),
     }
     const result = validatePathPlanningOutput(nine)
-    expect(result.valid).toBe(true)
+    // 先收窄判别联合（strictNullChecks=false 下 `!result.valid` 不触发收窄）
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
     expect(result.warnings).toContain('PATH_PLANNING_MILESTONE_COUNT_ABOVE_HARD_CAP(count=9, cap=8)')
   })
 
@@ -250,7 +251,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
   };
 
   it('命中已声明 id 时正常绑定；未命中时置空（非 conceptIds[0]）并记 warning 暴露塌缩', () => {
-    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
     try {
       const milestones = [
         { stageNumber: 1, title: 't1', coreConcept: 'concept-1' },

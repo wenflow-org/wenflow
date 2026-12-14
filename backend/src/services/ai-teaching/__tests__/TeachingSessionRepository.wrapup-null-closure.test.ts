@@ -14,6 +14,10 @@ const mockTx = {
     findUnique: jest.fn(),
     updateMany: jest.fn(),
   },
+  // 消息水合改传事务客户端后，事务内也要能读 messages 侧表
+  teaching_session_messages: {
+    findMany: jest.fn(async () => []),
+  },
   session_finalization_operations: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),

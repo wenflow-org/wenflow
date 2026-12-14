@@ -2,8 +2,9 @@
 // 挂载: /api/admin/learning-content
 // 功能：全局学习路径列表（含统计）/ 路径详情 / 下线与恢复（内容治理）/
 //       低质量路径标记 / 路径删除（级联子表由外键处理）
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { checkIsAdmin } from '../../services/admin-access.service';
+import { ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
 import {
   findLearningPathsForAdmin,
   countLearningPathsWhere,
@@ -24,18 +25,36 @@ import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../uti
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
+import type { LearningContentStats, LearningPathRow } from '@wenflow/contracts';
 
 const router = express.Router();
+
+/**
+ * 列表行在序列化前线上的字段仍是 Prisma 的 Date；
+ * 契约 LearningPathRow 描述的是 JSON（ISO 字符串），这里只放宽时间字段的类型。
+ */
+type LearningPathRowWire = Omit<LearningPathRow, 'subject' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deadline'> & {
+  subject: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  lastActivityAt: Date | string | null;
+  deadline: Date | string | null;
+};
+
+/** 学科聚合可能含空学科（历史路径未填），前端按字符串消费；这里放宽 subject。 */
+type LearningContentStatsWire = Omit<LearningContentStats, 'bySubject'> & {
+  bySubject: Array<{ subject: string | null; count: number }>;
+};
 
 router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
 
 /** 路径列表（全局内容治理视图：跨用户内容目录，非单用户视角） */
-router.get('/paths', async (req: Request, res: Response) => {
+router.get('/paths', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 20));
@@ -97,12 +116,16 @@ router.get('/paths', async (req: Request, res: Response) => {
             : null,
           milestoneStatuses: p.milestones.map((m) => m.status),
           milestoneCount: p._count.milestones,
-        })),
+        })) satisfies LearningPathRowWire[],
         pagination: { total, page, limit },
       },
     });
   } catch (error: any) {
     logger.error('[admin-learning-content] 获取路径列表失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '获取路径列表失败', status: 500 } });
   }
 });
@@ -110,32 +133,40 @@ router.get('/paths', async (req: Request, res: Response) => {
 /** 路径详情（含 milestones + subtasks，供治理页查看内容结构）。
  *  附带 conversationId 反查（2026-10-12 走查拍板：路径不再有独立详情页，统一在会话座舱
  *  的 Path 阶段页签打开 —— 前端凭它把 ?view=path 深链换开 ?view=session-real&stage=path）。 */
-router.get('/paths/:id', async (req: Request, res: Response) => {
+router.get('/paths/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const path = await findLearningPathDetail(req.params.id);
-    if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    if (!path) throw new NotFoundError('路径不存在');
 
     // 反查失败不挡详情：conversationId 为 null 时前端走「未关联对话」空态
     const conversationId = await findPathConversationId(path.id).catch(() => null);
     res.json({ success: true, data: { ...path, conversationId } });
   } catch (error: any) {
     logger.error('[admin-learning-content] 获取路径详情失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '获取路径详情失败', status: 500 } });
   }
 });
 
 /** 下线路径（内容治理：用户端不可继续学习；status=archived）。
     状态机守卫（2026-10-10 权限批运行时实锤后补齐，MIMOSA C3）：已归档 → 409。 */
-router.post('/paths/:id/archive', async (req: Request, res: Response) => {
+router.post('/paths/:id/archive', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) {
+      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    }
 
     const path = await findLearningPathById(req.params.id);
-    if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    if (!path) {
+      return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    }
     if (path.status === 'archived') {
       return res.status(409).json({ success: false, error: { message: '路径已是下线状态，无需重复下线', status: 409 } });
     }
@@ -150,18 +181,26 @@ router.post('/paths/:id/archive', async (req: Request, res: Response) => {
     res.json({ success: true, data: { id: path.id, status: 'archived' } });
   } catch (error: any) {
     logger.error('[admin-learning-content] 下线路径失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '下线路径失败', status: 500 } });
   }
 });
 
 /** 恢复路径（archived → active）。状态机守卫（2026-10-10，MIMOSA C3）：非 archived → 409。 */
-router.post('/paths/:id/restore', async (req: Request, res: Response) => {
+router.post('/paths/:id/restore', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) {
+      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    }
 
     const path = await findLearningPathById(req.params.id);
-    if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    if (!path) {
+      return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    }
     if (path.status !== 'archived') {
       return res.status(409).json({ success: false, error: { message: '仅已下线的路径可恢复', status: 409 } });
     }
@@ -176,6 +215,10 @@ router.post('/paths/:id/restore', async (req: Request, res: Response) => {
     res.json({ success: true, data: { id: path.id, status: 'active' } });
   } catch (error: any) {
     logger.error('[admin-learning-content] 恢复路径失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '恢复路径失败', status: 500 } });
   }
 });
@@ -236,13 +279,13 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response) =
 });
 
 /** 删除路径（级联删除 milestones/subtasks/会话引用；危险操作，审计留痕） */
-router.delete('/paths/:id', async (req: Request, res: Response) => {
+router.delete('/paths/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const path = await findLearningPathWithMilestoneCount(req.params.id);
-    if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    if (!path) throw new NotFoundError('路径不存在');
 
     setAuditAction(res, 'learning-content.delete', { targetType: 'learning-path', targetId: path.id });
     setAuditBefore(res, { pathId: path.id, title: path.title, milestoneCount: path._count.milestones });
@@ -254,15 +297,19 @@ router.delete('/paths/:id', async (req: Request, res: Response) => {
     res.json({ success: true });
   } catch (error: any) {
     logger.error('[admin-learning-content] 删除路径失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '删除路径失败', status: 500 } });
   }
 });
 
 /** 内容统计（治理页顶部：总数 / 按状态分布 / 按学科分布 / 里程碑与任务总量） */
-router.get('/stats', async (req: Request, res: Response) => {
+router.get('/stats', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     // 口径与 /paths 同一入口：scope=real|test|all；旧 excludeTest 仍兼容
     const includeTest = String(req.query.includeTest || '') === 'true';
@@ -281,10 +328,14 @@ router.get('/stats', async (req: Request, res: Response) => {
           .slice(0, 10),
         totalMilestones,
         totalTasks,
-      },
+      } satisfies LearningContentStatsWire,
     });
   } catch (error: any) {
     logger.error('[admin-learning-content] 获取内容统计失败', { error });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '获取内容统计失败', status: 500 } });
   }
 });

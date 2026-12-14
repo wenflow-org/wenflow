@@ -406,8 +406,9 @@
  * /admin/skills/:agentId 与 /admin/skill-workbench/:agentId 深链已重定向到本页。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { subPage, closeSubPage, setSubPageLabel, skillStatOf, recentSpansOf, investigateAgent, intent, type TraceSpan } from './store'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { liveSkillProfiles, liveExtraProfiles, liveSkillStatsRange, liveRefreshSeq, mapLogsToSpans, fetchLogDetail, errMsg, type RawLog, type LogDetail } from './live'
 /* P2-15（设计评审）：版本状态走共享字典（与设计页 versions-tab 同域同词：ARCHIVED→已归档），
    删本页本地 versionStatusText（只映射 ACTIVE/DRAFT，ARCHIVED 直出英文） */
@@ -602,10 +603,13 @@ function onCoreRolledBack() {
      - 确认：置放行标记并真正关闭 / 切到目标 skill。
    真正的跨记录导航（登出、跳公开页）仍由下方 onBeforeRouteLeave 兜底；刷新/关窗由 beforeunload 兜底。 */
 let allowLeave = false
-/** 本详情所在的场景路径（侧栏 id → URL 的唯一映射，见 AdminConsole 的 scene → /admin/<id>）。
-    取消守卫时用它把地址栏拉回本页——2026-11-09 走查：取消后曾出现「地址栏平台总览 + 正文还是
-    Skill 详情 + 侧栏高亮平台总览」的半移动态（刷新即丢失详情）。 */
-const SKILL_SCENE_PATH = '/admin/skills'
+/** 本详情所在场景：取消离开守卫时用它把地址栏拉回本页（详情也可能从其它场景下钻，不能硬编码 skills）。
+    2026-11-09 走查：取消后曾出现「地址栏平台总览 + 正文还是 Skill 详情 + 侧栏高亮平台总览」的
+    半移动态（刷新即丢失详情）。组件单测可能不带 router，这里按需读取并回退 skills。 */
+function skillDetailPath(id: string): string {
+  const meta = (tabRoute as unknown as { meta?: { sceneId?: string } } | undefined)?.meta
+  return detailPathOf(String(meta?.sceneId || 'skills'), 'skill', id)
+}
 /** 未保存改动的离开确认：两条离开通道（子页关闭/切 Skill，与跨页面离开）共用同一份文案。
     2026-11-09：原先两处各写一份逐字相同的文案，同一句话在一个文件里存了两份；
     文案只留这一处，标题按是否有落点区分（切 Skill / 离开详情）。
@@ -627,7 +631,10 @@ watch(
     const target = sp // 想去哪：null=关闭；否则=新落点（切 skill 或跳别的二级页）
     /* 取消时要把地址栏还原成的那份 query：此刻 route 还没被宿主的 push 改掉（push 是排队执行、
        subPage 是同步复原），所以这里读到的就是离开前的形态（含所在页签 ?skdTab=）。 */
-    const keepQuery = { ...tabRoute.query, view: 'skill', id: prev.id }
+    const keepQuery: LocationQueryRaw = { ...((tabRoute as unknown as { query?: LocationQueryRaw } | undefined)?.query || {}) }
+    delete keepQuery.view
+    delete keepQuery.id
+    delete keepQuery.skill
     subPage.value = prev // 同步复原，阻止卸载
     void (async () => {
       const ok = await askDirtyLeave(target)
@@ -636,7 +643,7 @@ watch(
            只复原 subPage 会留下「地址栏与侧栏在目标页、正文还在本详情」的半移动态，刷新即丢详情。
            把 URL 显式拉回本场景 + 本详情的 query：宿主的 URL → scene 通道随后会把侧栏高亮也带回来
            （scene 与 route 一致时那条 watch 不清 subPage，见 AdminConsole 的同场景分支）。 */
-        void router.replace({ path: SKILL_SCENE_PATH, query: keepQuery })
+        void router.replace({ path: skillDetailPath(prev.id), query: keepQuery })
         return
       }
       allowLeave = true
@@ -1231,7 +1238,16 @@ async function trialFromRecent(span: TraceSpan) {
       return
     }
     let text = raw
-    try { text = JSON.stringify(JSON.parse(raw), null, 2) } catch { /* 非 JSON 原样带入 */ }
+    try {
+      text = JSON.stringify(JSON.parse(raw), null, 2)
+    } catch {
+      /* 落库日志会按深度裁剪（'[max-depth]'）或按 4KB 截断，这类入参不是完整 JSON。
+         此前原样带入试跑，点「开始试跑」只会报 "Unterminated string in JSON"。
+         现在不写入 seed，保留试跑页的输入骨架并明确告知不可还原。 */
+      toast.info('这次调用的入参已被日志裁剪，无法完整还原；已保留当前输入骨架，请补全后试跑')
+      tab.value = 'trial'
+      return
+    }
     trialSeed.value = { input: text, token: Date.now() }
     tab.value = 'trial'
   } catch {
@@ -1375,6 +1391,27 @@ useEscape(
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
 .skd-metric-band { display: grid; gap: var(--wf-space-2); }
+/* 运行指标降噪（2026-12-14 用户「看能不能降噪一下」）：四个读数原先是四张各自描边、
+   各自圆角的白卡，暗色下同一行出现四条竖边 + 四个圆角，读数本身反被框线切碎。
+   宽屏改成一条读数带：外框只画一圈，格与格之间一条发丝竖线；窄屏仍回落到
+   共享的两列卡片（换行后竖线语义失效）。 */
+@media (min-width: 900px) {
+  .skd-metric-band .mk-kpi-grid {
+    gap: 0;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-radius-xl);
+    background: var(--mk-surface);
+    overflow: hidden;
+  }
+  .skd-metric-band .mk-kpi-grid :deep(.mk-kpi) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .skd-metric-band .mk-kpi-grid :deep(.mk-kpi + .mk-kpi) {
+    box-shadow: inset 1px 0 0 var(--mk-line);
+  }
+}
 .skd-bloc > * { min-width: 0; }
 /* #134：grid 子项默认 min-width:auto 会被内容撑开，窄屏（1366/1280）下字段路由表被容器裁掉、
    .skd-tablewrap 的 overflow-x:auto 拿不到滚动条（右侧「属性/脱敏」列不可达）。

@@ -128,9 +128,11 @@ describe('SimulationOrchestrator.retryPathGeneration', () => {
     expect(result).toMatchObject({ success: true, retryType: 'core', runId: 'run-9' })
     expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('path-1', 'run-0')
     expect(mockRunGoalAsync).toHaveBeenCalledTimes(1)
-    const [request, hooks] = mockRunGoalAsync.mock.calls[0]
+    const [request, options] = mockRunGoalAsync.mock.calls[0]
     expect(request).toMatchObject({ existingPathId: 'path-1', generationRunId: 'run-9', source: 'goal' })
-    expect(typeof hooks.onError).toBe('function')
+    expect(options).toEqual({
+      failureAction: { type: 'markActiveGenerationFailed', pathId: 'path-1', runId: 'run-9' }
+    })
     expect(mockRetryPathEnrichment).not.toHaveBeenCalled()
   })
 

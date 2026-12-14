@@ -1,4 +1,5 @@
 ﻿import express, { Request, Response } from 'express';
+import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
@@ -13,6 +14,16 @@ import {
   readGoalIdempotencyKey,
   runIdempotentGoalTask
 } from './goal-conversation.idempotency';
+import { validateBody } from '../core/validation';
+import type {
+  SseEventName,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+  GoalConversationEnvelope,
+} from '@wenflow/contracts';
 
 const router = express.Router();
 
@@ -33,6 +44,57 @@ const goalConversationUserLimiter = rateLimit({
 // G5：LLM 输入长度上限（4KB），防止超长输入放大计费成本
 const GOAL_INPUT_MAX_CHARS = 4096;
 
+/**
+ * 三个写入口的请求体 schema：input.text/adjustments 必填、trim 后非空且 ≤4KB
+ * （与 handler 内校验同语义同文案）。其余字段只声明类型并透传：
+ * materialIds 仍由 sanitizeMaterialIdsInput 清洗，meta 仍由 sanitizeMeta 清洗。
+ */
+const goalStartBodySchema = z.object({
+  input: z.object({
+    text: z.string({
+      required_error: '学习目标不能为空',
+      invalid_type_error: '学习目标不能为空'
+    }).trim()
+      .min(1, '学习目标不能为空')
+      .max(GOAL_INPUT_MAX_CHARS, `学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
+  }, {
+    required_error: '学习目标不能为空',
+    invalid_type_error: '学习目标不能为空'
+  }).passthrough(),
+  contextMode: z.string().optional(),
+  materialIds: z.array(z.unknown()).optional(),
+  meta: z.unknown().optional()
+}).passthrough();
+
+const goalReplyBodySchema = z.object({
+  input: z.object({
+    text: z.string({
+      required_error: '回复内容不能为空',
+      invalid_type_error: '回复内容不能为空'
+    }).trim()
+      .min(1, '回复内容不能为空')
+      .max(GOAL_INPUT_MAX_CHARS, `回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
+  }, {
+    required_error: '回复内容不能为空',
+    invalid_type_error: '回复内容不能为空'
+  }).passthrough(),
+  contextMode: z.string().optional(),
+  confirmProposal: z.boolean().optional(),
+  materialIds: z.array(z.unknown()).optional(),
+  meta: z.unknown().optional()
+}).passthrough();
+
+const goalRegenerateBodySchema = z.object({
+  adjustments: z.string({
+    required_error: '补充内容不能为空',
+    invalid_type_error: '补充内容不能为空'
+  }).trim()
+    .min(1, '补充内容不能为空')
+    .max(GOAL_INPUT_MAX_CHARS, `调整说明不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`),
+  contextMode: z.string().optional(),
+  meta: z.unknown().optional()
+}).passthrough();
+
 const META_KEYS = ['draftMs', 'idleMsBefore', 'lastIdleMs', 'editingCount', 'deleteCount', 'charsPerSentence'] as const;
 
 /** 清洗前端交互特征（认知负荷量测 · 前端情报层）：只保留合法数值，缺失/非法返回 undefined（absent 降级） */
@@ -51,7 +113,7 @@ function sanitizeMeta(raw: unknown): Record<string, number> | null | undefined {
 }
 
 /** 写一条 SSE 事件。HTTP 200 已提交后无法再改状态码，业务失败统一以 event: error 带内下发。 */
-const writeSseEvent = (res: Response, event: string, data: unknown) => {
+const writeSseEvent = (res: Response, event: SseEventName, data: unknown) => {
   if (!res || res.destroyed || res.writableEnded) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
@@ -122,11 +184,11 @@ const handleStreamingGoal = async (
       enabled: true,
       onStream: (event: PromptStreamEvent) => {
         if (event.type === 'delta') {
-          writeSseEvent(res, 'delta', { text: event.text });
+          writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
         } else if (event.type === 'restart') {
-          writeSseEvent(res, 'restart', { attempt: event.attempt });
+          writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
         } else if (event.type === 'error') {
-          writeSseEvent(res, 'error', { code: event.code, message: event.message });
+          writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
         }
       },
     },
@@ -139,8 +201,8 @@ const handleStreamingGoal = async (
 
   try {
     const result = await task();
-    writeSseEvent(res, 'final', envelope(result));
-    writeSseEvent(res, 'done', {});
+    writeSseEvent(res, 'final', envelope(result) satisfies GoalConversationEnvelope);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error: any) {
     const { status, code, message, data } = resolveGoalError(error, req);
     writeSseEvent(res, 'error', {
@@ -148,14 +210,14 @@ const handleStreamingGoal = async (
       code,
       message,
       ...(data !== undefined ? { data } : {})
-    });
+    } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
   }
 };
 
-function envelopeGoalConversation(result: any, fallbackConversationId?: string) {
+function envelopeGoalConversation(result: any, fallbackConversationId?: string): GoalConversationEnvelope {
   const internal = result?.internal || {};
   const core = internal?.core || {};
   const goalExt = internal?.ext?.goalConversation || {};
@@ -270,7 +332,7 @@ function getTopicCode(body: any): string | undefined {
   return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 64) : undefined;
 }
 
-router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(goalStartBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const goal = getInputText(req.body);
@@ -339,7 +401,7 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
   }
 });
 
-router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, validateBody(goalReplyBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
@@ -413,7 +475,7 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
   }
 });
 
-router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, validateBody(goalRegenerateBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;

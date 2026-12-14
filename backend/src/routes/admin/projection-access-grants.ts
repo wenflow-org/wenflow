@@ -6,6 +6,7 @@ import {
 } from '../../services/projection-access-grant.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { signProjectionToken } from '../../utils/projection-token';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../core/app-error';
 
 const router = express.Router();
 
@@ -55,14 +56,11 @@ function formatGrant(grant: any) {
   };
 }
 
-router.get('/', async (req: any, res) => {
+router.get('/', async (req: any, res, next) => {
   try {
     const allowed = await checkIsAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const status = typeof req.query?.status === 'string' ? req.query.status.trim() : '';
@@ -102,45 +100,30 @@ router.get('/', async (req: any, res) => {
       }
     });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error.message || '查询 access grant 失败' }
-    });
+    next(error);
   }
 });
 
-router.post('/:grantId/projection-token', async (req: any, res) => {
+router.post('/:grantId/projection-token', async (req: any, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const allowed = await checkIsAdmin(operatorId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const grant = await findProjectionAccessGrantWithUser(req.params.grantId);
 
     if (!grant) {
-      return res.status(404).json({
-        success: false,
-        error: { message: 'access grant 不存在' }
-      });
+      throw new NotFoundError('access grant 不存在');
     }
 
     if (grant.revokedAt) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'access grant 已撤销，无法生成投影 token' }
-      });
+      throw new BadRequestError('access grant 已撤销，无法生成投影 token');
     }
 
     if (grant.expiresAt.getTime() <= Date.now()) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'access grant 已过期，无法生成投影 token' }
-      });
+      throw new BadRequestError('access grant 已过期，无法生成投影 token');
     }
 
     const token = signProjectionToken({
@@ -170,10 +153,7 @@ router.post('/:grantId/projection-token', async (req: any, res) => {
       }
     });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error.message || '创建投影 token 失败' }
-    });
+    next(error);
   }
 });
 

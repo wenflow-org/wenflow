@@ -2,7 +2,8 @@
  * 虚拟学习者专属运行设置（平台级，存 system 库 platform_settings）。
  *
  * 与「平台全局可靠性设置」独立：本设置只作用于虚拟学习者出站 LLM 通道
- * （sourceEntry === 'simulation'），不会挤占真实用户/平台自身的额度。
+ * （执行策略见 ExecutionChannel.quota === 'virtual-learner'，身份字段仍为
+ * sourceEntry === 'simulation'），不会挤占真实用户/平台自身的额度。
  */
 import systemPrisma from '../config/system-database';
 import { logger } from '../utils/logger';

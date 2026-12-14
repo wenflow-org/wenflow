@@ -9,8 +9,7 @@
  * - 时钟回拨 / 坏时间戳不编造负数等待。
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 import { buildGenerationProgress, formatWaited, HEARTBEAT_NOTICE_MS } from '../learningPathProgress';
 import {
   buildPathActivityAnchor,
@@ -18,7 +17,7 @@ import {
   formatRelativeTime,
 } from '../learningPathProgress';
 
-const detailSource = readFileSync(resolve(__dirname, '../V2LearningPathDetail.vue'), 'utf8');
+const detailSource = pathDetailBundle.source;
 
 const NOW = Date.parse('2026-10-18T08:00:00.000Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();

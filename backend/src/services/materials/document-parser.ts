@@ -23,6 +23,7 @@ import {
   PARSE_TIMEOUT_MS,
   PLAIN_TEXT_EXTS,
   classifyDocumentExtension,
+  detectDocumentFormatMismatch,
   evaluateTextLayer,
   gatePageCountForFormat,
   getDocumentExt,
@@ -197,6 +198,10 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   const support = classifyDocumentExtension(ext);
   if (support === 'legacy') return reject(ext, 'legacy_format');
   if (support === 'unsupported') return reject(ext, 'unsupported_format');
+  // 魔数闸门：拦住“改后缀”的 HTML/二进制文件，避免把伪装内容直接喂给 officeparser
+  if (Buffer.isBuffer(file) && detectDocumentFormatMismatch(file, ext)) {
+    return reject(ext, 'format_mismatch');
+  }
   if (Buffer.isBuffer(file) && file.byteLength > MAX_UPLOAD_BYTES) return reject(ext, 'file_too_large');
 
   // 纯文本直读（officeparser 不接 txt/md）

@@ -1,5 +1,5 @@
 import { normalizeRefereeOutput } from '../index'
-import type { VirtualLearnerRefereeInput } from '../../../virtual-lab/contracts'
+import type { VirtualLearnerRefereeInput } from '../../../modules/virtual-lab/contracts'
 
 const input: VirtualLearnerRefereeInput = {
   publicTrace: [{

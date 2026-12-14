@@ -265,7 +265,7 @@ class DashboardGuidanceSnapshotService {
       });
 
       return payload;
-    } catch (error: any) {
+    } catch (error) {
       // 写快照失败不是「没有引导」：进降级遥测，避免下一次读快照把旧值当成新结论
       recordDegradation({
         source: 'learner/dashboard-guidance-snapshot',
@@ -278,7 +278,7 @@ class DashboardGuidanceSnapshotService {
       logger.warn('[dashboard-guidance-snapshot] refresh failed', {
         userId,
         trigger,
-        error: error?.message || String(error),
+        error: error instanceof Error ? error.message : String(error),
       });
       return null;
     }

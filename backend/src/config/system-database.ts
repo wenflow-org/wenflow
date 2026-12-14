@@ -1,7 +1,8 @@
 import 'dotenv/config';
 import { resolve } from 'path';
 import { PrismaClient } from '../generated/system-client';
-import { resolveSqlitePath } from '../utils/runtime-paths';
+import { resolveSqlitePath, sqliteUrlQuerySuffix } from '../utils/runtime-paths';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteConnectionParams } from './sqlite-pragmas';
 
 const globalForSystemPrisma = globalThis as unknown as {
   systemPrisma: PrismaClient | undefined;
@@ -12,7 +13,13 @@ const globalForSystemPrisma = globalThis as unknown as {
    （Error code 14: Unable to open the database file）。这里统一按 schema 目录换算成绝对路径。 */
 const systemSchemaDir = resolve(__dirname, '..', '..', 'prisma', 'system');
 const systemDbFile = resolveSqlitePath(process.env.SYSTEM_DATABASE_URL, systemSchemaDir);
-const systemDatasource = systemDbFile ? { datasourceUrl: `file:${systemDbFile}` } : undefined;
+const systemDatasource = systemDbFile
+  ? {
+      datasourceUrl: withSqliteConnectionParams(
+        `file:${systemDbFile}${sqliteUrlQuerySuffix(process.env.SYSTEM_DATABASE_URL)}`
+      )
+    }
+  : undefined;
 
 export const systemPrisma = globalForSystemPrisma.systemPrisma ?? new PrismaClient(systemDatasource);
 
@@ -22,15 +29,8 @@ if (process.env.NODE_ENV !== 'production') {
 
 // 与主库（config/database.ts）同款 SQLite PRAGMA：system 库此前缺 WAL/busy_timeout，
 // 锁冲突会立即报 database is locked 而非等待。PRAGMA 失败不阻断启动。
-const isSqlite = (process.env.SYSTEM_DATABASE_URL || '').startsWith('file:');
-if (isSqlite) {
-  Promise.allSettled([
-    systemPrisma.$executeRawUnsafe('PRAGMA journal_mode=WAL;'),
-    systemPrisma.$executeRawUnsafe('PRAGMA busy_timeout=30000;'),
-    systemPrisma.$executeRawUnsafe('PRAGMA synchronous=NORMAL;')
-  ]).catch(() => {
-    console.warn('[system-database] SQLite PRAGMA 初始化未全部生效');
-  });
+if (isSqliteDatabaseUrl(process.env.SYSTEM_DATABASE_URL)) {
+  void initializeSqlitePragmas(systemPrisma, { label: 'system-database' });
 }
 
 export default systemPrisma;

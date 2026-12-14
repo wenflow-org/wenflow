@@ -13,6 +13,36 @@ import * as path from 'path';
 import crypto from 'crypto';
 import yaml from 'js-yaml';
 import { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from '../yaml-vocabulary';
+import {
+  CORE_RULE_SCOPES,
+  formatConditionalRuleMarker,
+  validateConditionSyntax,
+  type CoreRuleScope,
+} from './conditional-rules';
+
+export { CORE_RULE_SCOPES, type CoreRuleScope } from './conditional-rules';
+
+/** 结构化条件规则/约束（{ when, scope?, text }） */
+export interface CoreStructuredRule {
+  when: string;
+  scope?: CoreRuleScope;
+  text: string;
+}
+
+/** core.yaml 的 rules / constraints 条目：普通字符串或结构化条件对象 */
+export type CoreRuleEntry = string | CoreStructuredRule;
+
+export function isStructuredCoreRule(entry: CoreRuleEntry): entry is CoreStructuredRule {
+  return typeof entry === 'object' && entry !== null && typeof entry.when === 'string';
+}
+
+export function coreRuleText(entry: CoreRuleEntry): string {
+  return typeof entry === 'string' ? entry : entry.text;
+}
+
+export function coreRuleToCompiledText(entry: CoreRuleEntry): string {
+  return typeof entry === 'string' ? entry : formatConditionalRuleMarker(entry.when, entry.text, entry.scope);
+}
 
 /** 兼容 re-export：既有 import 路径（core-yaml-writer 等）保持不变，定义单一化到 yaml-vocabulary */
 export { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from '../yaml-vocabulary';
@@ -155,9 +185,9 @@ export interface CoreFile {
   stateAdvance: boolean;
   /** 上游字段输入声明（§2.5，可选；编译进「使用通道」块，供 handoff 对账与血缘推导） */
   inputs?: CoreInputRef[];
-  rules: string[];
+  rules: CoreRuleEntry[];
   fields: CoreFieldSpec[];
-  constraints: string[];
+  constraints: CoreRuleEntry[];
   params: CoreFileParams;
   examples?: string[];
   /** §5.4 Delta 试验条款 */
@@ -216,6 +246,78 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
 /** 输出媒介（§4.3 注入条款分支依据；默认 json） */
 export const CORE_OUTPUT_MEDIA = ['json', 'markdown', 'text'] as const;
 export type CoreOutputMedia = (typeof CORE_OUTPUT_MEDIA)[number];
+
+const STRUCTURED_RULE_KEYS = new Set(['when', 'scope', 'text']);
+const LEGACY_WHEN_PREFIX = /^〔when:(.*?)(?:;\s*scope:(session|path|turn))?〕/;
+
+function validateRuleEntryList(
+  rawList: unknown,
+  kind: 'rules' | 'constraints',
+  issues: CoreFileIssue[]
+): void {
+  if (!Array.isArray(rawList)) return;
+  rawList.forEach((entry, index) => {
+    const label = `${kind}[${index}]`;
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (!trimmed) {
+        issues.push({ code: `${kind}-item-invalid`, message: `${label} 不能为空字符串` });
+        return;
+      }
+      const marker = LEGACY_WHEN_PREFIX.exec(trimmed);
+      if (marker && !validateConditionSyntax(marker[1].trim())) {
+        issues.push({
+          code: `${kind}-when-invalid`,
+          message: `${label} 条件语法不合法：${marker[1].trim()}`,
+        });
+      }
+      return;
+    }
+    if (isPlainObject(entry)) {
+      for (const key of Object.keys(entry)) {
+        if (!STRUCTURED_RULE_KEYS.has(key)) {
+          issues.push({ code: `${kind}-unknown-key`, message: `${label} 含未知键：${key}` });
+        }
+      }
+      const when = asNonEmptyString(entry.when);
+      if (when == null || !validateConditionSyntax(when)) {
+        issues.push({
+          code: `${kind}-when-invalid`,
+          message: `${label}.when 必填且必须是合法的条件表达式`,
+        });
+      }
+      if (asNonEmptyString(entry.text) == null) {
+        issues.push({ code: `${kind}-text-required`, message: `${label}.text 必填且为非空字符串` });
+      }
+      if (entry.scope !== undefined && entry.scope !== null) {
+        if (typeof entry.scope !== 'string' || !(CORE_RULE_SCOPES as readonly string[]).includes(entry.scope)) {
+          issues.push({
+            code: `${kind}-scope-invalid`,
+            message: `${label}.scope 必须是 ${CORE_RULE_SCOPES.join(' | ')}`,
+          });
+        }
+      }
+      return;
+    }
+    issues.push({
+      code: `${kind}-item-invalid`,
+      message: `${label} 必须是字符串或 { when, scope?, text } 对象`,
+    });
+  });
+}
+
+function normalizeRuleEntryList(rawList: unknown[]): CoreRuleEntry[] {
+  return rawList.map((entry) => {
+    if (typeof entry === 'string') return entry.trim();
+    const item = entry as Record<string, unknown>;
+    const scope = asNonEmptyString(item.scope) as CoreRuleScope | null;
+    return {
+      when: String(item.when).trim(),
+      ...(scope ? { scope } : {}),
+      text: String(item.text).trim(),
+    };
+  });
+}
 
 /**
  * 校验核心文件形状（SKILL_PROTOCOL_V4 §2.2/§2.3/§2.4）。
@@ -323,10 +425,11 @@ export function validateCoreFileShape(raw: unknown): CoreFileIssue[] {
     }
   }
 
-  // rules：非空字符串数组
-  const rules = asStringList(raw.rules);
-  if (rules == null || rules.length === 0) {
-    issues.push({ code: 'rules-required', message: 'rules 必填且至少一条非空字符串' });
+  // rules：非空数组（string | { when, scope?, text }）
+  if (!Array.isArray(raw.rules) || raw.rules.length === 0) {
+    issues.push({ code: 'rules-required', message: 'rules 必填且至少一条非空条目' });
+  } else {
+    validateRuleEntryList(raw.rules, 'rules', issues);
   }
 
   // fields：至少一行，逐行校验
@@ -396,11 +499,13 @@ export function validateCoreFileShape(raw: unknown): CoreFileIssue[] {
     });
   }
 
-  // constraints：必填，可为空数组
+  // constraints：必填，可为空数组（string | { when, scope?, text }）
   if (raw.constraints === undefined || raw.constraints === null) {
     issues.push({ code: 'constraints-required', message: 'constraints 必填（可为空数组 []）' });
-  } else if (asStringList(raw.constraints) == null) {
-    issues.push({ code: 'constraints-invalid', message: 'constraints 必须是字符串数组' });
+  } else if (!Array.isArray(raw.constraints)) {
+    issues.push({ code: 'constraints-invalid', message: 'constraints 必须是数组' });
+  } else {
+    validateRuleEntryList(raw.constraints, 'constraints', issues);
   }
 
   // params
@@ -474,9 +579,9 @@ export function normalizeCoreFile(raw: Record<string, unknown>): CoreFile {
           }),
         }
       : {}),
-    rules: (raw.rules as string[]).map((r) => r.trim()),
+    rules: normalizeRuleEntryList(raw.rules as unknown[]),
     fields: (raw.fields as Array<Record<string, unknown>>).map((field) => parseFieldDeclaration(field)),
-    constraints: (raw.constraints as string[]).map((c) => c.trim()),
+    constraints: normalizeRuleEntryList(raw.constraints as unknown[]),
     params: {
       temperature: (raw.params as Record<string, unknown>).temperature as number,
       maxTokens: (raw.params as Record<string, unknown>).maxTokens as number,

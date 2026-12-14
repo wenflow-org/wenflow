@@ -21,6 +21,10 @@ export interface ModelCatalogEntry {
   /** 这台模型声明的推理强度挡位；空/缺省 = 不支持该字段 */
   reasoningEfforts?: string[]
   vision?: boolean
+  /** 输出 token 硬上限（系统设置 → 模型与接入 的 maxOutputTokens；运行时按它封顶） */
+  maxOutputTokens?: number
+  /** 调用方未声明输出预算时的缺省值 */
+  defaultMaxTokens?: number
   pricing?: { inputPer1M?: number; cachedInputPer1M?: number; outputPer1M?: number }
 }
 
@@ -79,6 +83,11 @@ export function useModelCatalog() {
       // 挡位数组（不是布尔）：选择器与配置页都按「这台模型认哪几档」展示与出选项
       efforts: Array.isArray(m.reasoningEfforts) ? m.reasoningEfforts : [],
       vision: m.vision === true,
+      /* 输出上限随目录带到选择器（2026-12-14「最大输出区间哪里来的」）：
+         此前 Skill 配置弹窗写死 256–131072，Agnes 这类 65536 上限的模型也显示 131072。
+         目录值原样来自 /api/config/available-models 的模型定义。 */
+      maxOutputTokens: m.maxOutputTokens,
+      defaultMaxTokens: m.defaultMaxTokens,
       priceIn: m.pricing?.inputPer1M ?? null,
       priceOut: m.pricing?.outputPer1M ?? null
     }))

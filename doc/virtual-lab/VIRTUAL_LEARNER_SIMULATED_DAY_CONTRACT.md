@@ -17,7 +17,7 @@
 - **隔离**：仅对 `isVirtualLearner = 1` 生效；`asOf` 上界（`calculatedAt <= asOf`）天然隔离真实行。
 - **推进方向**：顺序向前（day0 → day1 → …）；审计/运维列（`createdAt` / `updatedAt`）保持真实墙钟。
 
-参考实现：`backend/src/services/learning/learning-state.service.ts`（窗口 `lte: asOf`）、`backend/src/scripts/simulate-learner-days.ts`。
+参考实现：`backend/src/services/learning/learning-state.service.ts`（窗口 `lte: asOf`）、`backend/tools/experiments/simulate-learner-days.ts`。
 
 ---
 

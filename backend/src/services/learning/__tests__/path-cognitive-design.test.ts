@@ -65,7 +65,7 @@ describe('parsePathCognitiveDesign', () => {
         coreConcepts: [{ name: 'A', role: 'hub' }, { name: 'B' }, { name: '   ' }],
       },
     }));
-    expect(design?.coreConcepts.map((c) => ({ id: c.id, role: c.role }))).toEqual([
+    expect(design?.coreConcepts?.map((c) => ({ id: c.id, role: c.role }))).toEqual([
       { id: 'concept-1', role: 'hub' },
       { id: 'concept-2', role: 'supporting' },
     ]);

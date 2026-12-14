@@ -12,7 +12,7 @@
  */
 import { derivePlanningHints } from '../path-planning-hints';
 
-function band(timePerSession: string) {
+function band(timePerSession: string | null) {
   const h = derivePlanningHints(null, timePerSession, null, null, ['S1', 'S2', 'S3'], null, 'medium', null, null);
   return h.subtaskMinutesRange;
 }

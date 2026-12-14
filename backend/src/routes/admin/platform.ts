@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { getPlatformSettings, updatePlatformSettings } from '../../services/platform-settings.service';
 import { startOfDay } from '../../services/time/day-boundary';
@@ -40,6 +40,10 @@ import { listTeachingSessionsDebug } from '../../services/admin/platform-teachin
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
 import { runBackgroundTask } from '../../services/background-task-tracker.service';
 import { runManualLogTriage } from './platform-log-triage';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { BadRequestError, ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
+import type { RegistrationSettings } from '@wenflow/contracts';
 
 // 兼容 re-export：实现已下沉 service 层，单测/既有引用仍从本模块导入。
 export { classifyFailureCategory, buildErrorCategoryWhere } from '../../services/admin/failure-classification';
@@ -48,6 +52,58 @@ export type { HourlyTrendBucket } from '../../services/admin/platform-overview.s
 
 const router = express.Router();
 router.use(authMiddleware);
+
+/** 注册开关：字段全可选；数值沿用 Number() 口径（字符串数字可接受），范围 0-100。 */
+const registrationSettingsBodySchema = z.object({
+  registrationEnabled: z.boolean({
+    required_error: 'registrationEnabled 必须是布尔值',
+    invalid_type_error: 'registrationEnabled 必须是布尔值',
+  }).optional(),
+  registerIpQuotaEnabled: z.boolean({
+    required_error: 'registerIpQuotaEnabled 必须是布尔值',
+    invalid_type_error: 'registerIpQuotaEnabled 必须是布尔值',
+  }).optional(),
+  registerIpDailyQuota: z.coerce.number({
+    invalid_type_error: 'registerIpDailyQuota 必须是 0-100 的整数',
+  })
+    .int('registerIpDailyQuota 必须是 0-100 的整数')
+    .min(0, 'registerIpDailyQuota 必须是 0-100 的整数')
+    .max(100, 'registerIpDailyQuota 必须是 0-100 的整数')
+    .optional(),
+}).passthrough().default({});
+
+/** 路径编排器输入配置：各来源数组可缺省（service 会回落默认值），出现时必须是字符串数组。 */
+const pathAgentConfigBodySchema = z.object({
+  version: z.string().trim().max(32).optional(),
+  normalizedInput: z.object({
+    descriptionSources: z.array(z.string()).max(100).optional(),
+    subjectSources: z.array(z.string()).max(100).optional(),
+    skillLevelSources: z.array(z.string()).max(100).optional(),
+    timePerDaySources: z.array(z.string()).max(100).optional(),
+    deadlineTextSources: z.array(z.string()).max(100).optional(),
+    includeConfirmedProposal: z.boolean().optional(),
+    includeConversationHistory: z.boolean().optional(),
+  }).passthrough().optional(),
+}).passthrough().default({});
+
+/** 可靠性设置：所有字段必填；范围（依赖运行时硬上限）仍在 handler 内校验。 */
+const reliabilityIntegerField = (field: string) => z
+  .number({ invalid_type_error: `${field} 必须是整数` })
+  .int(`${field} 必须是整数`);
+
+const reliabilitySettingsBodySchema = z.object({
+  maxUpstreamAttempts: reliabilityIntegerField('maxUpstreamAttempts'),
+  maxTransportRetries: reliabilityIntegerField('maxTransportRetries'),
+  maxLogicalRetries: reliabilityIntegerField('maxLogicalRetries'),
+  defaultRequestTimeoutMs: reliabilityIntegerField('defaultRequestTimeoutMs'),
+  retryBaseDelayMs: reliabilityIntegerField('retryBaseDelayMs'),
+  maxRetryAfterMs: reliabilityIntegerField('maxRetryAfterMs'),
+  platformRpmLimit: reliabilityIntegerField('platformRpmLimit'),
+  jitterEnabled: z.boolean({
+    required_error: 'jitterEnabled 必须是布尔值',
+    invalid_type_error: 'jitterEnabled 必须是布尔值',
+  }),
+}).passthrough();
 
 import {
   OVERVIEW_STATS_TTL_MS,
@@ -136,22 +192,23 @@ const isPathGenerationFlowEventMetadata = (metadata: string | null): boolean => 
 
 const platformLogsDeps = { ensureAdmin, parseLogMetadata, readAttemptReasoningTokens, truncateLogPayload, isPathGenerationFlowEventMetadata, inferRuntimeRole, AGENT_ID_TO_NAME, AGENT_NAME_TO_IDS, MONITORED_AGENT_ORDER };
 
-router.get('/settings/registration', async (req: Request, res: Response) => {
+router.get('/settings/registration', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const settings = await getPlatformSettings();
     res.json({
       success: true,
-      data: settings
+      data: settings satisfies RegistrationSettings
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { message: error.message || '获取设置失败', status: 500 }
@@ -159,36 +216,24 @@ router.get('/settings/registration', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/settings/registration', async (req: Request, res: Response) => {
+router.put('/settings/registration', validateBody(registrationSettingsBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const { registrationEnabled, registerIpQuotaEnabled, registerIpDailyQuota } = req.body;
     if (registrationEnabled !== undefined && typeof registrationEnabled !== 'boolean') {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'registrationEnabled 必须是布尔值', status: 400 }
-      });
+      throw new BadRequestError('registrationEnabled 必须是布尔值');
     }
     if (registerIpQuotaEnabled !== undefined && typeof registerIpQuotaEnabled !== 'boolean') {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'registerIpQuotaEnabled 必须是布尔值', status: 400 }
-      });
+      throw new BadRequestError('registerIpQuotaEnabled 必须是布尔值');
     }
     if (registerIpDailyQuota !== undefined) {
       const quota = Number(registerIpDailyQuota);
       if (!Number.isInteger(quota) || quota < 0 || quota > 100) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'registerIpDailyQuota 必须是 0-100 的整数', status: 400 }
-        });
+        throw new BadRequestError('registerIpDailyQuota 必须是 0-100 的整数');
       }
     }
 
@@ -199,9 +244,13 @@ router.put('/settings/registration', async (req: Request, res: Response) => {
     });
     res.json({
       success: true,
-      data: settings
+      data: settings satisfies RegistrationSettings
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({
       success: false,
       error: { message: error.message || '更新设置失败', status: 500 }
@@ -213,14 +262,11 @@ router.put('/settings/registration', async (req: Request, res: Response) => {
  * Agent Manifest 一致性诊断
  * GET /api/admin/manifest/diagnostics
  */
-router.get('/manifest/diagnostics', async (req: Request, res: Response) => {
+router.get('/manifest/diagnostics', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const data = await collectManifestDiagnostics();
@@ -230,6 +276,10 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response) => {
       data
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-platform] 获取 manifest 诊断失败', { error });
     res.status(500).json({
       success: false,
@@ -362,14 +412,11 @@ router.get('/overview/closure', async (_req: Request, res: Response) => {
   }
 });
 
-router.get('/agents/topology', async (req: Request, res: Response) => {
+router.get('/agents/topology', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const range = String(req.query.range || 'all');
@@ -494,6 +541,10 @@ router.get('/agents/topology', async (req: Request, res: Response) => {
     });
     topologyCache.set(topoCacheKey, { payload: { nodes, edges, summary }, cachedAt: Date.now() });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-topology] 加载拓扑失败', { error });
     res.status(500).json({
       success: false,
@@ -504,31 +555,35 @@ router.get('/agents/topology', async (req: Request, res: Response) => {
 
 
 
-router.put('/agents/:agentId/config', async (req: Request, res: Response) => {
+router.put('/agents/:agentId/config', validateBody(pathAgentConfigBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const { agentId } = req.params;
     if (agentId !== 'path-agent') {
-      return res.status(404).json({ success: false, error: { message: '当前仅支持路径编排器配置' } });
+      throw new NotFoundError('当前仅支持路径编排器配置');
     }
 
     const config = await savePathAgentInputConfig(req.body || {});
     res.json({ success: true, data: { agentId, config } });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '保存编排器配置失败', status: 500 } });
   }
 });
 
 registerPlatformLogListRoutes(router, platformLogsDeps);
-router.get('/settings/reliability', async (req: Request, res: Response) => {
+router.get('/settings/reliability', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const settings = await getPlatformReliabilitySettings();
     // 降级有效性派生值:当前重试配置下 fallback 是否永不触发(executor 降级守卫语义)
@@ -550,15 +605,19 @@ router.get('/settings/reliability', async (req: Request, res: Response) => {
       }
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '获取 AI 可靠性设置失败' } });
   }
 });
 
-router.put('/settings/reliability', async (req: Request, res: Response) => {
+router.put('/settings/reliability', validateBody(reliabilitySettingsBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const input = req.body || {};
     const integerFields = [
@@ -572,11 +631,11 @@ router.put('/settings/reliability', async (req: Request, res: Response) => {
     ];
     for (const field of integerFields) {
       if (!Number.isInteger(input[field])) {
-        return res.status(400).json({ success: false, error: { message: `${field} 必须是整数` } });
+        throw new BadRequestError(`${field} 必须是整数`);
       }
     }
     if (typeof input.jitterEnabled !== 'boolean') {
-      return res.status(400).json({ success: false, error: { message: 'jitterEnabled 必须是布尔值' } });
+      throw new BadRequestError('jitterEnabled 必须是布尔值');
     }
     const limits = getReliabilityHardLimits();
     const ranges: Record<string, [number, number]> = {
@@ -590,10 +649,7 @@ router.put('/settings/reliability', async (req: Request, res: Response) => {
     };
     for (const [field, [min, max]] of Object.entries(ranges)) {
       if (input[field] < min || input[field] > max) {
-        return res.status(400).json({
-          success: false,
-          error: { message: `${field} 必须在 ${min} 到 ${max} 之间` }
-        });
+        throw new BadRequestError(`${field} 必须在 ${min} 到 ${max} 之间`);
       }
     }
     const settings = await updatePlatformReliabilitySettings(input);
@@ -608,6 +664,10 @@ router.put('/settings/reliability', async (req: Request, res: Response) => {
     }
     res.json({ success: true, data: { settings, hardLimits: getReliabilityHardLimits(), warnings } });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ success: false, error: { message: error.message || '更新 AI 可靠性设置失败' } });
   }
 });

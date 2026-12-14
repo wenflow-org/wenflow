@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
@@ -22,7 +22,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../modules/virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
@@ -79,7 +79,7 @@ export async function claimFinalizationImpl(this: any,
     return withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord) throw new Error('会话不存在或已结束');
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const existingOperation = await tx.session_finalization_operations.findUnique({
         where: { sessionId_idempotencyKey: { sessionId, idempotencyKey } }
       });
@@ -277,7 +277,7 @@ export async function claimFinalizationImpl(this: any,
         status: 'claimed' as const,
         operationId: idempotencyKey,
         leaseOwner,
-        session: await mapRecordHydrated(claimedRecord, { lazy: true })
+        session: await mapRecordHydrated(claimedRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient })
       };
     });
   }
@@ -333,7 +333,7 @@ export async function failFinalizationImpl(this: any,
     await withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord || currentRecord.operationId !== leaseOwner) return;
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task'
         ? 'taskCompletion'
         : action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -420,7 +420,7 @@ export async function completeFinalizationStepImpl(this: any,
       ) {
         throw new FinalizationOperationError('课堂完成执行租约已失效', 'FINALIZATION_LEASE_LOST', 409, true, 'lease');
       }
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task' ? 'taskCompletion' : 'reviewCompletion';
       const teachingState = updateSessionFinalizationState(
         current.teachingState,
@@ -472,7 +472,7 @@ export async function completeFinalizationStepImpl(this: any,
       }
       const updatedSession = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!updatedSession) throw new Error('会话不存在');
-      return mapRecordHydrated(updatedSession, { lazy: true });
+      return mapRecordHydrated(updatedSession, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
     });
   }
 
@@ -585,7 +585,7 @@ export async function completeWithEventImpl(this: any,
         },
         data: {
           status: 'completed',
-          endTime: simulatedNowOr(),
+          endTime: clockNow(),
           duration: payload.duration ?? null,
           // 数据还债 B1（2026-10-08）：不再完结时全量回写 messages 大列——
           // 实测 722 个完结会话与侧表逐字节双存 1.67GB（侧表为准，读路径双读已就绪）；
@@ -691,7 +691,7 @@ export async function recoverExpiredFinalizationsImpl(this: any,
         if (claimed.count !== 1) return false;
         const sessionRecord = await tx.teaching_sessions.findUnique({ where: { id: operation.sessionId } });
         if (!sessionRecord || sessionRecord.operationId !== operation.leaseOwner) return true;
-        const session = await mapRecordHydrated(sessionRecord, { lazy: true });
+        const session = await mapRecordHydrated(sessionRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
         const step = operation.action === 'complete_task'
           ? 'taskCompletion'
           : operation.action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -740,7 +740,7 @@ export async function timeoutIfIdleImpl(this: any, sessionId: string, expectedRe
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,
@@ -768,7 +768,7 @@ export async function timeoutIfPausedImpl(this: any, sessionId: string, expected
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,

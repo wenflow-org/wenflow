@@ -99,7 +99,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   it('context.images 显式输入：声明 vision 的模型收到文本+图片内容块', async () => {
     const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'deepseek-v4.1-flash');
     expect(result.success).toBe(true);
-    const userMessage = lastGatewayMessages().at(-1);
+    const userMessage = lastGatewayMessages().at(-1)!;
     expect(userMessage.role).toBe('user');
     const parts = userMessage.content as Array<{ type: string }>;
     expect(Array.isArray(parts)).toBe(true);
@@ -110,7 +110,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   it('context.images 显式输入：未声明 vision 的模型回退纯文本（不丢正文）', async () => {
     const result = await invoke(baseSpec, { images: [{ url: IMAGE_DATA_URL }] }, 'deepseek-v4-pro');
     expect(result.success).toBe(true);
-    const userMessage = lastGatewayMessages().at(-1);
+    const userMessage = lastGatewayMessages().at(-1)!;
     expect(typeof userMessage.content).toBe('string');
     expect(userMessage.content).toContain('"q":1');
     expect(userMessage.content).not.toContain('base64');
@@ -119,7 +119,7 @@ describe('callPrompt × 视觉能力（#123）', () => {
   it('非法图片 URL 不进请求（正文照常发送）', async () => {
     const result = await invoke(baseSpec, { images: [{ url: 'javascript:alert(1)' }] }, 'deepseek-v4.1-flash');
     expect(result.success).toBe(true);
-    const userMessage = lastGatewayMessages().at(-1);
+    const userMessage = lastGatewayMessages().at(-1)!;
     expect(typeof userMessage.content).toBe('string');
     expect(JSON.stringify(userMessage.content)).not.toContain('javascript');
   });

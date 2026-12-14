@@ -440,7 +440,7 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
     const result = await processStudentMessage('sess-1', '理解检查：…我的答案：我按常规观察记录处理。', {
       operationClaim: claim(session) as never,
       checkpointId: STUCK_ID,
-      checkpointJudgement: { passed: false, understanding: 0.8, judgedBy: 'model-rubric' as const, detail: '未回答题干所问' },
+      checkpointJudgement: { passed: false, judgedBy: 'model-rubric' as const, detail: '未回答题干所问' },
       checkpointSubmission: {},
     });
 

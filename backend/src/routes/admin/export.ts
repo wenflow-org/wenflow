@@ -15,6 +15,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { createAuditLog } from '../../services/audit-log.service';
 import { logger } from '../../utils/logger';
 import { buildRealUserWhere } from '../../utils/test-account';
+import { ForbiddenError } from '../../core/app-error';
 
 const router = express.Router();
 
@@ -94,11 +95,11 @@ function writeExportAudit(
   });
 }
 
-router.get('/users', async (req: Request, res: Response) => {
+router.get('/users', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const includeTest = String(req.query.includeTest || '') === 'true';
     /* 审核 #157：脚注承诺「排除虚拟学习者与测试账号」，但原实现只排 isVirtualLearner——
@@ -122,15 +123,15 @@ router.get('/users', async (req: Request, res: Response) => {
     sendCsv(res, `users-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出用户失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/agent-logs', async (req: Request, res: Response) => {
+router.get('/agent-logs', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit) || 1000));
     const logs = await listExportAgentLogs(limit);
@@ -143,15 +144,15 @@ router.get('/agent-logs', async (req: Request, res: Response) => {
     sendCsv(res, `agent-logs-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出执行日志失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/teaching-sessions', async (req: Request, res: Response) => {
+router.get('/teaching-sessions', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const sessions = await listExportTeachingSessions(MAX_ROWS);
     writeExportAudit(req, 'teaching-sessions', 'teaching-session', {}, sessions.length, startedAt);
@@ -163,15 +164,15 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
     sendCsv(res, `teaching-sessions-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出教学会话失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/feedback', async (req: Request, res: Response) => {
+router.get('/feedback', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const items = await listExportFeedback(MAX_ROWS);
     writeExportAudit(req, 'feedback', 'feedback', {}, items.length, startedAt);
@@ -183,15 +184,15 @@ router.get('/feedback', async (req: Request, res: Response) => {
     sendCsv(res, `feedback-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出反馈失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/goal-conversations', async (req: Request, res: Response) => {
+router.get('/goal-conversations', async (req: Request, res: Response, next) => {
   const startedAt = Date.now();
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const items = await listExportGoalConversations(MAX_ROWS);
     writeExportAudit(req, 'goal-conversations', 'goal-conversation', {}, items.length, startedAt);
@@ -203,14 +204,14 @@ router.get('/goal-conversations', async (req: Request, res: Response) => {
     sendCsv(res, `goal-conversations-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出目标对话失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 
-router.get('/audit-logs', async (req: Request, res: Response) => {
+router.get('/audit-logs', async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit) || 2000));
     const logs = await listExportAuditLogs(limit);
@@ -222,7 +223,7 @@ router.get('/audit-logs', async (req: Request, res: Response) => {
     sendCsv(res, `audit-logs-${Date.now()}.csv`, csv);
   } catch (error: any) {
     logger.error('[admin-export] 导出审计日志失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '导出失败', status: 500 } });
+    next(error);
   }
 });
 

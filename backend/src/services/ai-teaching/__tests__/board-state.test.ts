@@ -460,7 +460,13 @@ describe('boardContext 权威边界（2026-12-11 SSOT 事故）', () => {
 
 describe('projectMessagesForClient：客户端出口带 supersededBy', () => {
   it('旧板标记透传到客户端投影，且剥离调试信封', () => {
-    const messages = [
+    // 投影会在旧板上动态加 supersededBy；输入类型显式声明该可选字段，断言才有正确读数。
+    const messages: Array<{
+      role: string;
+      content: string;
+      promptDebug?: { secret: boolean };
+      figures?: Array<{ board: boolean; boardRevision: number; spec: { title: string }; supersededBy?: number }>;
+    }> = [
       { role: 'assistant', content: 'v1', promptDebug: { secret: true }, figures: [{ board: true, boardRevision: 1, spec: { title: 'v1' } }] },
       { role: 'assistant', content: 'v4', figures: [{ board: true, boardRevision: 4, spec: { title: 'v4' } }] },
     ];

@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router';
+import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 
 /** 拆页重定向用：去掉 query 里的 tab 键（tab 已映射为目标页面路径） */
 function stripTab(to: { query: Record<string, unknown> }): Record<string, unknown> {
@@ -31,15 +32,16 @@ export const legacyRedirects: RouteRecordRaw[] = [
     redirect: (to) => ({ path: `/admin/${(to.params.page as string) || 'overview'}` }),
   },
   {
-    // Skill 详情深链兼容（设计页平铺后收敛）：旧 ?tab= 映射进详情页独立键 ?skdTab=
+    // Skill 详情深链兼容（设计页平铺后收敛）：单段 /admin/skills/:id 现在是真实详情路由，
+    // 这里只兜多段旧路径；旧 ?tab= 映射进详情页独立键 ?skdTab=
     path: '/admin/skills/:agentId+',
     redirect: (to) => {
       const rawId = to.params.agentId;
       const id = Array.isArray(rawId) ? String(rawId[0] ?? '') : String(rawId ?? '');
-      const q: Record<string, string> = { view: 'skill', id };
+      const q: Record<string, string> = {};
       const tab = typeof to.query.tab === 'string' ? to.query.tab : '';
       if (tab) q.skdTab = tab;
-      return { path: '/admin/skills', query: q };
+      return { path: detailPathOf('skills', 'skill', id), query: q };
     },
   },
   { path: '/admin/profile-learner-models/:userId?', redirect: '/admin/learner-state' },
@@ -66,8 +68,7 @@ export const legacyRedirects: RouteRecordRaw[] = [
   {
     path: '/admin/skill-workbench/:agentId',
     redirect: (to) => ({
-      path: '/admin/skills',
-      query: { view: 'skill', id: to.params.agentId as string },
+      path: detailPathOf('skills', 'skill', String(to.params.agentId)),
     }),
   },
   {
@@ -76,11 +77,10 @@ export const legacyRedirects: RouteRecordRaw[] = [
   },
   { path: '/admin/prompt-workbench', redirect: '/admin/skill-workbench' },
   {
-    // 会话座舱是二级页：旧深链落到虚拟学习者宿主 + sub-page query
+    // 会话座舱是详情子路径：旧深链落到虚拟学习者场景的 sessions/:id
     path: '/admin/virtual-session/:sessionId',
     redirect: (to) => ({
-      path: '/admin/virtual-learners',
-      query: { view: 'session', id: String(to.params.sessionId) },
+      path: detailPathOf('virtual-learners', 'session', String(to.params.sessionId)),
     }),
   },
   { path: '/admin/virtual-learners/:pathMatch(.*)+', redirect: '/admin/virtual-learners' },

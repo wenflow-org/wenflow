@@ -7,13 +7,10 @@
  * 这里锁的是模板入口与数据字段名——字段由 path-views.queries 注入（kcs/adjustability/firstDeliverable/pathTopology），
  * 改名不锁会静默退化成「空胶囊」。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPathDetail.vue'), 'utf8');
+const { source } = pathDetailBundle;
 
 describe('V2LearningPathDetail 渐进式课表与 KC 胶囊', () => {
   it('空任务的未来阶段显示「课表待解锁」，不渲染成空壳', () => {

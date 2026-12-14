@@ -11,7 +11,7 @@ import { validatePathPlanningOutput } from '../../skills/path-planning';
 import { validateStageDesignerOutput } from '../../skills/path-task-design';
 import { virtualLearnerGoalDialogueSimulatorDefinition } from '../../skills/simulation-goal-dialogue';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
-import { resolveStorySessionDemand } from '../../virtual-lab/story-demand';
+import { resolveStorySessionDemand } from '../../modules/virtual-lab/story-demand';
 import { findProfileById } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findAgentPromptById, findAgentPromptByVersion, findActiveAgentPrompt } from '../admin/prompt-ops.repo';
 export function extractJson(text: string): any {

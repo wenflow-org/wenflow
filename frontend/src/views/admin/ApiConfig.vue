@@ -353,7 +353,7 @@ import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import AdminDetailDrawer from '@/components/admin/AdminDetailDrawer.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
-import { copyText } from './clipboard'
+import { copyText } from '@/utils/clipboard'
 import { toast } from '@/utils/toast'
 
 /* ---------- 宿主：单页（2026-10-26 用户「我不知为啥还要有默认设置。不就是配置的模型吗，
@@ -1687,7 +1687,7 @@ async function resetConfig() {
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
-.ac-llm-default__v { color: var(--mk-ink); font-weight: 500; margin-left: 4px; }
+.ac-llm-default__v { color: var(--mk-ink); font-weight: 600; margin-left: 4px; }
 .ac-llm-probe { margin-left: 2px; }
 
 /* 01 顶部单行接口栏 */

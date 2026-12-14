@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'vue/compiler-sfc';
 
 import { cssPx } from '../../../test-utils/cssPx';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 
 function suite_kp_floating_test(): void {
 /**
@@ -29,8 +30,7 @@ function suite_kp_floating_test(): void {
  * 这里锁住的是「几何与语义」这类回归时最容易悄悄改回去的点，不看像素值。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -112,9 +112,9 @@ function suite_lesson_contract_test(): void {
  * 模板入口字段由后端 engine/startSession 注入；这里锁字段名与渲染入口，改名不锁会静默退化。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 /* 门禁文案与持久出口文案已收进共享模块（课堂页 + 反馈页同一份） */
+const here = dirname(fileURLToPath(import.meta.url));
 const gateCopySource = readFileSync(resolve(here, '../closureGate.ts'), 'utf8');
 
 describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留', () => {
@@ -209,8 +209,7 @@ function suite_mobile_footer_test(): void {
  * 按钮「纯图标 + 触控尺寸」的断言在组件侧（components/chat/__tests__/message-actions.test.ts）。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
 /** 折叠空白后的整文件文本（文件是 CRLF，跨行声明要折行后才能当整串匹配） */
 const flat = css.replace(/\s+/g, ' ');
@@ -287,8 +286,7 @@ function suite_mobile_title_test(): void {
  * 用户口径是「宁可多占一行，也不要把文案压到读不全」，故窄屏放宽到两行（桌面不受影响）。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
 
 function blockAt(start: number): string {
@@ -395,8 +393,7 @@ function suite_overlays_test(): void {
  * 本护栏逐条锁死，防止这些走查结论被后续改动漂回去。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -627,8 +624,7 @@ function suite_ui_alignment_test(): void {
  * 本护栏逐条锁死，防止「别的页面修好了、这页又漂回去」。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -693,7 +689,7 @@ describe('顶栏：四种长相收成一套 32/8 控件', () => {
       expect(has(rule, /height:\s*32px/), `${sel} 没收到 32 高`).toBe(true);
       expect(has(rule, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/), `${sel} 还是圆胶囊`).toBe(true);
     }
-    const menu = source.slice(source.indexOf('.learn__head-right :deep(.imm-menu__btn) {'));
+    const menu = source.slice(source.indexOf('.learn__head-right .imm-menu__btn {'));
     expect(has(menu.slice(0, menu.indexOf('}')), /width:\s*32px/)).toBe(true);
   });
 
@@ -723,7 +719,7 @@ describe('快捷选项：横排短签，不再是满宽长条', () => {
 describe('对话流：用户气泡保持品牌蓝、左缘只有一条线', () => {
   it('暗色覆写只作用于 AI 气泡（否则用户气泡被刷成灰）', () => {
     const live = stripComments(source);
-    expect(live).toContain("[data-theme='dark'] .msg--ai .msg__bubble {");
+    expect(live).toContain("[data-theme='dark'] .learn .msg--ai .msg__bubble {");
     expect(/\[data-theme='dark'\] \.msg__bubble \{/.test(live), '又整类覆写了，用户气泡会再变灰').toBe(false);
   });
 
@@ -816,8 +812,7 @@ function suite_ux_visual_review_test(): void {
  * 一律不看像素值，只锁「几何/语义声明」，回归时最容易悄悄改回去的点。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, '');
 const css = stripComments(source);
 
@@ -928,7 +923,7 @@ describe('检查点反馈正文走 markdown（#19）', () => {
 
   it('反馈 HTML 复用 AI 气泡的 markdown 渲染管线', () => {
     expect(source).toMatch(/const checkpointFeedbackHtml = computed\(\(\) => formatMessage\(/);
-    const rule = ruleHaving('.checkpoint__feedback :deep(code)', 'background');
+    const rule = ruleHaving('.checkpoint__feedback code', 'background');
     expect(decl(rule, 'background'), '行内 code 没有淡底，反引号内容读不出来').toContain('color-mix');
   });
 });
@@ -962,7 +957,7 @@ suite_ux_visual_review_test();
  * 阶段条在 630 宽把未来 4 个阶段全藏掉，明明放得下。
  */
 describe('课堂阶段条 / 恢复条 / 停止键（2026-12-12 走查）', () => {
-  const page = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../V2LearningPage.vue'), 'utf8');
+  const page = readLearningPageSource();
   const bare = page.replace(/\/\*[\s\S]*?\*\//g, '');
   const blockAt = (start: number): string => {
     let depth = 0;

@@ -1,0 +1,11 @@
+{
+  // tools 不在构建范围内；这份配置只用于按需类型检查（不产出）。
+  // rootDir 提到 backend/，让 import 到 src/ 的文件也能被同一工程解析。
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".."
+  },
+  "include": ["./**/*.ts"],
+  "exclude": ["../node_modules", "../dist"]
+}

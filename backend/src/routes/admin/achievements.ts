@@ -1,6 +1,8 @@
 // 成就管理路由（admin 后台：成就定义 / 解锁记录 / 手动发放与撤回）
 // 挂载: /api/admin/achievements
 import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import { findUserIdOnly } from '../../services/users/user.repo';
 import {
@@ -18,6 +20,23 @@ import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { ACHIEVEMENTS } from '../../services/achievements/achievement-system';
 import achievementService from '../../services/achievements/achievement.service';
 import { withTransaction } from '../../utils/with-transaction';
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  isAppError,
+} from '../../core/app-error';
+import type { AchievementDef, AchievementRecord } from '@wenflow/contracts';
+
+/** 契约描述 JSON（ISO 字符串）；序列化前 Prisma 行仍是 Date，type 也可能为 null，这里只放宽这些字段。 */
+type AchievementRecordWire = Omit<AchievementRecord, 'type' | 'earnedAt' | 'createdAt'> & {
+  type: string | null;
+  earnedAt: Date | string | null;
+  createdAt: Date | string;
+};
+/** 静态定义里 icon 在类型上是可选（运行时都有），契约按前端消费声明为必填。 */
+type AchievementDefWire = Omit<AchievementDef, 'icon'> & { icon?: string };
 
 const router = express.Router();
 
@@ -25,11 +44,25 @@ router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
 
+/* 手动发放 / 撤回 / 重跑：handler 只消费这两个 id 字段，未知字段忽略即可。 */
+const achievementGrantBodySchema = z.object({
+  userId: z.string().min(1),
+  achievementId: z.string().min(1),
+});
+
+const achievementRevokeBodySchema = z.object({
+  recordId: z.string().min(1),
+});
+
+const achievementRecheckBodySchema = z.object({
+  userId: z.string().min(1),
+});
+
 /** 成就定义列表（成就系统的静态定义 + 每个定义已被解锁的用户数） */
-router.get('/definitions', async (req: Request, res: Response) => {
+router.get('/definitions', async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     // 口径与下方解锁记录表一致（都排除虚拟学习者）：定义卡「已解锁 N 人」若把虚拟
     // 学习者算进去，切换页签就会看到两个数，谁也说不清哪个是真的。
@@ -50,19 +83,23 @@ router.get('/definitions', async (req: Request, res: Response) => {
         xpReward: a.xpReward,
         requirement: a.requirement,
         unlockCount: countMap.get(`${a.type}-${a.name}`) || 0,
-      })),
+      })) satisfies AchievementDefWire[],
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-achievements] 获取成就定义失败', { error });
     res.status(500).json({ success: false, error: { message: error.message || '获取成就定义失败', status: 500 } });
   }
 });
 
 /** 解锁记录列表（分页；userId 可选筛选；includeTest=1 时含虚拟/测试账号） */
-router.get('/records', async (req: Request, res: Response) => {
+router.get('/records', async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
@@ -126,37 +163,41 @@ router.get('/records', async (req: Request, res: Response) => {
           user: r.users
             ? { id: r.users.id, name: r.users.name, email: r.users.email, isVirtualLearner: r.users.isVirtualLearner }
             : null,
-        })),
+        })) satisfies AchievementRecordWire[],
         pagination: { total, page, limit },
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-achievements] 获取解锁记录失败', { error });
     res.status(500).json({ success: false, error: { message: error.message || '获取解锁记录失败', status: 500 } });
   }
 });
 
 /** 手动发放成就（给指定用户补发：解锁 + XP） */
-router.post('/grant', async (req: Request, res: Response) => {
+router.post('/grant', validateBody(achievementGrantBodySchema), async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const { userId, achievementId } = req.body || {};
     if (!userId || typeof userId !== 'string') {
-      return res.status(400).json({ success: false, error: { message: 'userId 必填' } });
+      throw new BadRequestError('userId 必填');
     }
     const def = ACHIEVEMENTS.find((a) => a.id === achievementId);
     if (!def) {
-      return res.status(400).json({ success: false, error: { message: `成就定义不存在: ${achievementId}` } });
+      throw new BadRequestError(`成就定义不存在: ${achievementId}`);
     }
 
     const user = await findUserGrantTarget(userId);
-    if (!user) return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+    if (!user) throw new NotFoundError('用户不存在');
 
     const existing = await findUserAchievementOfType(userId, def.type, def.name);
     if (existing) {
-      return res.status(409).json({ success: false, error: { message: `该用户已解锁「${def.name}」` } });
+      throw new ConflictError(`该用户已解锁「${def.name}」`);
     }
 
     const unlockedAt = new Date();
@@ -186,24 +227,28 @@ router.post('/grant', async (req: Request, res: Response) => {
     logger.info('[admin-achievements] 管理员手动发放成就', { adminId: req.user?.userId, userId, achievementId: def.id });
     res.json({ success: true, data: { id: record.id, title: def.name, xpReward: def.xpReward } });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-achievements] 发放成就失败', { error });
     res.status(500).json({ success: false, error: { message: error.message || '发放成就失败', status: 500 } });
   }
 });
 
 /** 撤回成就（撤销解锁记录并扣回 XP；不扣为负） */
-router.post('/revoke', async (req: Request, res: Response) => {
+router.post('/revoke', validateBody(achievementRevokeBodySchema), async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const { recordId } = req.body || {};
     if (!recordId || typeof recordId !== 'string') {
-      return res.status(400).json({ success: false, error: { message: 'recordId 必填' } });
+      throw new BadRequestError('recordId 必填');
     }
 
     const record = await findAchievementRecord(recordId);
-    if (!record) return res.status(404).json({ success: false, error: { message: '解锁记录不存在' } });
+    if (!record) throw new NotFoundError('解锁记录不存在');
 
     await withTransaction(async (tx) => {
       await tx.achievements.delete({ where: { id: recordId } });
@@ -220,23 +265,27 @@ router.post('/revoke', async (req: Request, res: Response) => {
     logger.info('[admin-achievements] 管理员撤回成就', { adminId: req.user?.userId, recordId, userId: record.userId });
     res.json({ success: true });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-achievements] 撤回成就失败', { error });
     res.status(500).json({ success: false, error: { message: error.message || '撤回成就失败', status: 500 } });
   }
 });
 
 /** 为指定用户立即重跑成就检查（补漏解锁） */
-router.post('/recheck', async (req: Request, res: Response) => {
+router.post('/recheck', validateBody(achievementRecheckBodySchema), async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const { userId } = req.body || {};
     if (!userId || typeof userId !== 'string') {
-      return res.status(400).json({ success: false, error: { message: 'userId 必填' } });
+      throw new BadRequestError('userId 必填');
     }
     const user = await findUserIdOnly(userId);
-    if (!user) return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+    if (!user) throw new NotFoundError('用户不存在');
 
     const unlocked = await achievementService.checkAndUnlockAchievements(userId);
 
@@ -245,6 +294,10 @@ router.post('/recheck', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: { unlocked: unlocked.map((a) => ({ id: a.id, name: a.name, xpReward: a.xpReward })) } });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-achievements] 重跑成就检查失败', { error });
     res.status(500).json({ success: false, error: { message: error.message || '重跑成就检查失败', status: 500 } });
   }

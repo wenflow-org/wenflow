@@ -157,7 +157,7 @@ describe('toWrapupArtifact', () => {
         schemaVersion: 'agent-output-v1',
         renderHints: { component: 'teaching-wrapup' },
       })
-      expect(output.internal.ext.sessionWrapup).toEqual(expect.objectContaining({
+      expect(output.internal!.ext.sessionWrapup).toEqual(expect.objectContaining({
         result: expect.objectContaining({ summary, evaluation }),
         artifact: expect.objectContaining({ status: 'complete' }),
         skillOutcome: expect.objectContaining({

@@ -44,7 +44,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { formatBytes, payloadView } from './payload-format'
-import { copyText } from './clipboard'
+import { copyText } from '@/utils/clipboard'
 
 const props = defineProps<{
   label: string

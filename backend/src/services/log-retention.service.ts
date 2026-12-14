@@ -32,7 +32,8 @@ export const LOG_RETENTION_TABLES: readonly LogRetentionTableSpec[] = [
   { table: 'agent_call_logs', timeField: 'calledAt' },
   { table: 'llm_execution_attempts', timeField: 'startedAt' },
   { table: 'prompt_call_logs', timeField: 'createdAt' },
-  // 登录尝试遥测：安全调查窗口 90 天足够，且该表增速高于业务表（数据实证 4.6k 行）
+  // 登录尝试遥测：安全调查窗口 90 天足够，且该表增速高于业务表（数据实证 4.6k 行）。
+  // 唯一清理方（2026-12-14 去重）：audit-cleanup 不再重复扫这张表。
   { table: 'login_attempts', timeField: 'createdAt' }
 ];
 
@@ -103,6 +104,7 @@ interface LogRetentionDeleteManyArgs {
 
 interface LogRetentionModel {
   findMany(args: LogRetentionFindManyArgs): Promise<Array<{ id: string }>>;
+  count(args: { where: Record<string, unknown> }): Promise<number>;
   deleteMany(args: LogRetentionDeleteManyArgs): Promise<{ count: number }>;
 }
 
@@ -321,7 +323,8 @@ export class LogRetentionService {
 
     const virtualSessions = await this.trimVirtualSessionLogs();
 
-    await this.checkpoint();
+    // dry-run 只读：不执行 WAL checkpoint（会写库/阻塞读），保持“试跑零副作用”。
+    if (!this.dryRun) await this.checkpoint();
 
     return {
       dryRun: this.dryRun,
@@ -478,6 +481,11 @@ export class LogRetentionService {
 
   private async cleanupTable(spec: LogRetentionTableSpec, cutoff: Date): Promise<number> {
     const model = this.getDatabaseForTable(spec.table)[spec.table] as unknown as LogRetentionModel;
+    // dry-run 只统计：直接 count 一次并返回。旧实现把整批加进 deletedRows 后 continue，
+    // 下一轮仍查到同一批记录 → 无限循环（命中任意一条过期记录即卡死）。
+    if (this.dryRun) {
+      return model.count({ where: { [spec.timeField]: { lt: cutoff } } });
+    }
     let deletedRows = 0;
     for (;;) {
       const batch = await model.findMany({
@@ -487,10 +495,6 @@ export class LogRetentionService {
         select: { id: true }
       });
       if (batch.length === 0) break;
-      if (this.dryRun) {
-        deletedRows += batch.length;
-        continue;
-      }
       const result = await model.deleteMany({
         where: { id: { in: batch.map(row => row.id) } }
       });

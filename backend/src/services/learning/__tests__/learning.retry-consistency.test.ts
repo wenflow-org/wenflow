@@ -17,6 +17,8 @@ const mockPrisma: any = {
   path_generation_runs: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   milestones: { findMany: jest.fn(), count: jest.fn() },
   users: { findUnique: jest.fn() },
+  // Phase 2.4：阶段富化重试改为 durable 队列，入队需要写 background_jobs
+  background_jobs: { create: jest.fn() },
   $transaction: jest.fn(),
 };
 const mockRunBackgroundTask = jest.fn();

@@ -11,6 +11,8 @@
  *
  * 无任何持久化值时默认返回浅色（light），深色由用户手动切换并持久化记忆。
  */
+import { localStorageSafe } from './storage';
+
 const THEME_KEY = 'v2_theme';
 const LEGACY_THEME_KEY = 'wenflow-theme';
 
@@ -18,10 +20,10 @@ export type ThemeMode = 'light' | 'dark';
 
 export function readTheme(): ThemeMode {
   try {
-    const saved = localStorage.getItem(THEME_KEY);
+    const saved = localStorageSafe.getItem(THEME_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
     // 兼容：旧机制 key 有值时沿用
-    const legacy = localStorage.getItem(LEGACY_THEME_KEY);
+    const legacy = localStorageSafe.getItem(LEGACY_THEME_KEY);
     if (legacy === 'light' || legacy === 'dark') return legacy;
   } catch {
     /* 隐私模式忽略 */
@@ -31,8 +33,8 @@ export function readTheme(): ThemeMode {
 
 export function writeTheme(mode: ThemeMode) {
   try {
-    localStorage.setItem(THEME_KEY, mode);
-    localStorage.setItem(LEGACY_THEME_KEY, mode);
+    localStorageSafe.setItem(THEME_KEY, mode);
+    localStorageSafe.setItem(LEGACY_THEME_KEY, mode);
   } catch {
     /* 隐私模式忽略 */
   }

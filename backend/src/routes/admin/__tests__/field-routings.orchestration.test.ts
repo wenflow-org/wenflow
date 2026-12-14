@@ -16,9 +16,9 @@ import * as path from 'path';
 const mockEnsureStageFieldRoutings = jest.fn();
 const mockPruneStageFieldRoutings = jest.fn();
 const mockNodeConfigCreate = jest.fn(async (args: any) => ({ id: 'audit-1', ...args.data }));
-const mockNodeConfigFindMany = jest.fn(async (_args: unknown) => []);
-const mockContractsFindMany = jest.fn(async (_args: unknown) => []);
-const mockFieldsFindMany = jest.fn(async (_args: unknown) => []);
+const mockNodeConfigFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockContractsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockFieldsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,

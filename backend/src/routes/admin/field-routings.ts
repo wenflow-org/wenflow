@@ -1,4 +1,7 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, NotFoundError } from '../../core/app-error';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -43,6 +46,26 @@ import { loadCoreFile } from '../../services/prompt-lab/core-file-loader';
 import { getAllFieldLineage } from '../../services/prompt-lab/field-lineage';
 
 const router = Router();
+
+/* 行级 PATCH：只声明可编辑键；值的归一化与语义校验（render/handoff 等）仍由 handler 负责。 */
+const fieldRoutingPatchBodySchema = z.object({
+  render: z.unknown().optional(),
+  handoff: z.unknown().optional(),
+  internal: z.unknown().optional(),
+  accumulate: z.unknown().optional(),
+  visibilityPreset: z.unknown().optional(),
+  notes: z.unknown().optional(),
+}).passthrough().default({});
+
+/* 编排文件整文件保存：content 必须是字符串（空白串仍由 handler 报「必填」）。 */
+const orchestrationSaveBodySchema = z.object({
+  content: z.string(),
+}).passthrough();
+
+/* 孤儿行清理：只有显式 dryRun=false 才真正删除，其余（含缺省/字符串）一律演练。 */
+const orchestrationPruneBodySchema = z.object({
+  dryRun: z.preprocess((value) => value !== false, z.boolean()),
+}).passthrough().default({});
 
 // ============================================================
 // skill 维度投影共享实现（GET /skill/:skillId 单 skill 端点与
@@ -215,58 +238,62 @@ router.get('/stages', async (_req: Request, res: Response) => {
 //   - agents: 该阶段所有 Agent 契约
 //   - routings: 字段 × Agent 的路由矩阵
 // ============================================================
-router.get('/stages/:stage', async (req: Request, res: Response) => {
-  const stage = String(req.params.stage || '').trim();
-  if (!stage) {
-    return res.status(400).json({ success: false, error: { message: 'stage 参数缺失' } });
+router.get('/stages/:stage', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const stage = String(req.params.stage || '').trim();
+    if (!stage) {
+      throw new BadRequestError('stage 参数缺失');
+    }
+
+    const [fields, contracts] = await Promise.all([
+      listFieldDefinitionsByStage(stage),
+      listAgentContractsByStage(stage),
+    ]);
+
+    const agentIds = contracts.map((c) => c.agentId);
+    const fieldIds = fields.map((f) => f.fieldId);
+
+    const routings = agentIds.length && fieldIds.length
+      ? await listRoutingsByAgentsAndFields(agentIds, fieldIds)
+      : [];
+
+    const fieldsOut = fields.map(serializeField);
+    const contractsOut = contracts.map(serializeContract);
+    const routingsOut = routings.map(serializeRouting);
+
+    // 计算每条 routing 的锁状态（合并 field + routing 自身标记）
+    const fieldMap = new Map(fields.map((f) => [f.fieldId, f]));
+    const routingsWithLocks = routingsOut.map((r) => {
+      const f = fieldMap.get(r.fieldId);
+      return { ...r, locks: lockSummary(f, r) };
+    });
+
+    // 计算每个字段的锁概览（取最严格的）
+    const fieldsWithLocks = fieldsOut.map((f) => ({
+      ...f,
+      locks: lockSummary(f, null),
+    }));
+
+    const orchestrationFile = resolveOrchestrationFile(stage);
+    const writable = orchestrationFile
+      ? (await orchestrationWriteBlockReason(orchestrationFile, stage)) === null
+      : false;
+
+    res.json({
+      success: true,
+      data: {
+        stage,
+        writable,
+        fields: fieldsWithLocks,
+        agents: contractsOut,
+        routings: routingsWithLocks,
+        // promptRole 人话单源：后端 yaml-vocabulary 派生下发，前端图例/徽章只消费（不再各写一份）
+        promptRoleMeta: PROMPT_ROLE_META,
+      },
+    });
+  } catch (error) {
+    next(error);
   }
-
-  const [fields, contracts] = await Promise.all([
-    listFieldDefinitionsByStage(stage),
-    listAgentContractsByStage(stage),
-  ]);
-
-  const agentIds = contracts.map((c) => c.agentId);
-  const fieldIds = fields.map((f) => f.fieldId);
-
-  const routings = agentIds.length && fieldIds.length
-    ? await listRoutingsByAgentsAndFields(agentIds, fieldIds)
-    : [];
-
-  const fieldsOut = fields.map(serializeField);
-  const contractsOut = contracts.map(serializeContract);
-  const routingsOut = routings.map(serializeRouting);
-
-  // 计算每条 routing 的锁状态（合并 field + routing 自身标记）
-  const fieldMap = new Map(fields.map((f) => [f.fieldId, f]));
-  const routingsWithLocks = routingsOut.map((r) => {
-    const f = fieldMap.get(r.fieldId);
-    return { ...r, locks: lockSummary(f, r) };
-  });
-
-  // 计算每个字段的锁概览（取最严格的）
-  const fieldsWithLocks = fieldsOut.map((f) => ({
-    ...f,
-    locks: lockSummary(f, null),
-  }));
-
-  const orchestrationFile = resolveOrchestrationFile(stage);
-  const writable = orchestrationFile
-    ? (await orchestrationWriteBlockReason(orchestrationFile, stage)) === null
-    : false;
-
-  res.json({
-    success: true,
-    data: {
-      stage,
-      writable,
-      fields: fieldsWithLocks,
-      agents: contractsOut,
-      routings: routingsWithLocks,
-      // promptRole 人话单源：后端 yaml-vocabulary 派生下发，前端图例/徽章只消费（不再各写一份）
-      promptRoleMeta: PROMPT_ROLE_META,
-    },
-  });
 });
 
 // ============================================================
@@ -332,48 +359,52 @@ router.get('/skill-batch', async (req: Request, res: Response) => {
 //   - core.yaml 对应字段状态投影（analyzeCoreFieldsSync 单 skill：缺项/孤儿/类型不一致）
 // 数据源 = 编排文件 + core.yaml（File-as-Truth，与 GET /stages/:stage 的 DB 视图互补）
 // ============================================================
-router.get('/skill/:skillId', async (req: Request, res: Response) => {
-  const skillId = String(req.params.skillId || '').trim();
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(skillId)) {
-    return res.status(400).json({ success: false, error: { message: `非法 skillId：${skillId}` } });
-  }
-
-  const book = loadSkillsBookRaw();
-  const entry = book.skills.find((item) => item.skillId === skillId);
-  if (!entry) {
-    return res.status(404).json({ success: false, error: { message: `skills.yaml 无该 skill 登记：${skillId}` } });
-  }
-  if (!entry.stage) {
-    return res.status(422).json({ success: false, error: { message: `skill ${skillId} 无编排阶段归属（kind=${entry.kind}）` } });
-  }
-  const stageName = entry.stage;
-  const filePath = resolveOrchestrationFile(stageName);
-  if (!filePath) {
-    return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stageName}` } });
-  }
-
-  let stage: OrchestrationStage;
+router.get('/skill/:skillId', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    stage = parseOrchestrationFile(filePath);
-  } catch (error) {
-    return res.status(422).json({
-      success: false,
-      error: { message: `编排文件解析失败（文件本身损坏，需先修复）：${error instanceof Error ? error.message : String(error)}` },
+    const skillId = String(req.params.skillId || '').trim();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(skillId)) {
+      return res.status(400).json({ success: false, error: { message: `非法 skillId：${skillId}` } });
+    }
+
+    const book = loadSkillsBookRaw();
+    const entry = book.skills.find((item) => item.skillId === skillId);
+    if (!entry) {
+      return res.status(404).json({ success: false, error: { message: `skills.yaml 无该 skill 登记：${skillId}` } });
+    }
+    if (!entry.stage) {
+      return res.status(422).json({ success: false, error: { message: `skill ${skillId} 无编排阶段归属（kind=${entry.kind}）` } });
+    }
+    const stageName = entry.stage;
+    const filePath = resolveOrchestrationFile(stageName);
+    if (!filePath) {
+      throw new NotFoundError(`编排文件不存在：${stageName}`);
+    }
+
+    let stage: OrchestrationStage;
+    try {
+      stage = parseOrchestrationFile(filePath);
+    } catch (error) {
+      throw new AppError(
+        `编排文件解析失败（文件本身损坏，需先修复）：${error instanceof Error ? error.message : String(error)}`,
+        { status: 422 },
+      );
+    }
+
+    // core 状态投影（analyzeCoreFieldsSync 单 skill；mainline 才产报告）
+    const core = loadCoreFile(skillId);
+    const syncReports = analyzeCoreFieldsSync([stage], [entry], () => core);
+    const sync = syncReports.find((report) => report.skillId === skillId) ?? null;
+
+    res.json({
+      success: true,
+      data: {
+        ...projectSkillSync(skillId, stageName, stage, core, sync),
+        promptRoleMeta: PROMPT_ROLE_META,
+      },
     });
+  } catch (error) {
+    next(error);
   }
-
-  // core 状态投影（analyzeCoreFieldsSync 单 skill；mainline 才产报告）
-  const core = loadCoreFile(skillId);
-  const syncReports = analyzeCoreFieldsSync([stage], [entry], () => core);
-  const sync = syncReports.find((report) => report.skillId === skillId) ?? null;
-
-  res.json({
-    success: true,
-    data: {
-      ...projectSkillSync(skillId, stageName, stage, core, sync),
-      promptRoleMeta: PROMPT_ROLE_META,
-    },
-  });
 });
 
 // ============================================================
@@ -388,207 +419,208 @@ router.get('/skill/:skillId', async (req: Request, res: Response) => {
 //   - 系统锁（systemLocked/structureLocked）路由行禁止行级修改；
 //   - 写 node_config_changes 审计（changeType='routing-patch'）。
 // ============================================================
-router.patch('/routings/:agentId/:fieldId', async (req: Request, res: Response) => {
-  // 与 dispatcher/查询侧统一：入参先归一到 canonical（skill: 前缀），避免别名 id 找不到 DB 行
-  const agentId = getCanonicalAgentId(String(req.params.agentId || '').trim());
-  const fieldId = String(req.params.fieldId || '').trim();
-  if (!agentId || !fieldId) {
-    return res.status(400).json({ success: false, error: { message: 'agentId / fieldId 必填' } });
-  }
-
-  // 允许编辑的列白名单（与编排文件 routing 条目键一致）
-  const EDITABLE_KEYS = ['render', 'handoff', 'internal', 'accumulate', 'visibilityPreset', 'notes'] as const;
-
-  const body = (req.body || {}) as Record<string, unknown>;
-  const edits: Record<string, unknown> = {};
-  for (const key of EDITABLE_KEYS) {
-    if (body[key] !== undefined) edits[key] = body[key];
-  }
-  if (!Object.keys(edits).length) {
-    return res.status(400).json({ success: false, error: { message: '无可编辑字段（render/handoff/internal/accumulate/visibilityPreset/notes）' } });
-  }
-  for (const key of Object.keys(edits)) {
-    if (key === 'handoff') {
-      const raw = edits.handoff;
-      const arr = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' && raw.trim() ? raw.split(/[,\s]+/).filter(Boolean) : [];
-      const stageNames = new Set(loadOrchestrationFiles().map((s) => s.stage));
-      for (const target of arr) {
-        const canonical = getCanonicalAgentId(target);
-        if (canonical === target && stageNames.has(target)) continue;
-        if (getAgentManifest(canonical)) continue;
-        return res.status(422).json({
-          success: false,
-          error: { message: `handoff 目标 "${target}" 不在 manifest（也不是阶段名）` },
-        });
-      }
-      edits.handoff = arr;
-    } else if (key === 'render') {
-      const v = String(edits.render);
-      if (v !== 'visible' && v !== 'hidden') {
-        return res.status(422).json({ success: false, error: { message: 'render 仅允许 visible / hidden' } });
-      }
-      edits.render = v;
-    } else if (key === 'internal' || key === 'accumulate') {
-      edits[key] = Boolean(edits[key]);
-    } else if (key === 'visibilityPreset') {
-      edits[key] = edits[key] ? String(edits[key]) : null;
-    } else if (key === 'notes') {
-      edits[key] = edits[key] ? String(edits[key]) : null;
+router.patch('/routings/:agentId/:fieldId', validateBody(fieldRoutingPatchBodySchema), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    // 与 dispatcher/查询侧统一：入参先归一到 canonical（skill: 前缀），避免别名 id 找不到 DB 行
+    const agentId = getCanonicalAgentId(String(req.params.agentId || '').trim());
+    const fieldId = String(req.params.fieldId || '').trim();
+    if (!agentId || !fieldId) {
+      throw new BadRequestError('agentId / fieldId 必填');
     }
-  }
 
-  // 定位所属编排文件（路由行按 (agentId, fieldId) 全局唯一）
-  const owned = loadOrchestrationFiles().find((s) =>
-    s.routings.some((r) => r.agentId === agentId && r.fieldId === fieldId),
-  );
-  if (!owned) {
-    return res.status(404).json({ success: false, error: { message: `编排文件无该路由行：${agentId}/${fieldId}` } });
-  }
-  const stage = owned.stage;
-  const filePath = resolveOrchestrationFile(stage);
-  if (!filePath) {
-    return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stage}` } });
-  }
-  const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
-  if (writeBlocked) {
-    return res.status(503).json({
-      success: false,
-      error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
-    });
-  }
+    // 允许编辑的列白名单（与编排文件 routing 条目键一致）
+    const EDITABLE_KEYS = ['render', 'handoff', 'internal', 'accumulate', 'visibilityPreset', 'notes'] as const;
 
-  // 读当前 DB 行（锁判定 + 审计 before）
-  const dbRow = await findRoutingRow(agentId, fieldId);
-  if (!dbRow) {
-    return res.status(404).json({ success: false, error: { message: `DB 路由行不存在：${agentId}/${fieldId}（请先同步编排文件）` } });
-  }
-  if (dbRow.systemLocked || dbRow.structureLocked) {
-    return res.status(423).json({
-      success: false,
-      error: { message: '该路由行为系统锁/结构锁，不可行级修改（需改编排文件）' },
-    });
-  }
-  // 字段定义级锁：字段 systemLocked → 该字段的所有路由行均锁定
-  const fieldDef = await findFieldDefLocks(stage, fieldId);
-  if (fieldDef && (fieldDef.systemLocked || fieldDef.structureLocked)) {
-    return res.status(423).json({
-      success: false,
-      error: { message: '该字段为系统锁/结构锁（字段定义级），不可行级修改（需改编排文件）' },
-    });
-  }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const edits: Record<string, unknown> = {};
+    for (const key of EDITABLE_KEYS) {
+      if (body[key] !== undefined) edits[key] = body[key];
+    }
+    if (!Object.keys(edits).length) {
+      throw new BadRequestError('无可编辑字段（render/handoff/internal/accumulate/visibilityPreset/notes）');
+    }
+    for (const key of Object.keys(edits)) {
+      if (key === 'handoff') {
+        const raw = edits.handoff;
+        const arr = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' && raw.trim() ? raw.split(/[,\s]+/).filter(Boolean) : [];
+        const stageNames = new Set(loadOrchestrationFiles().map((s) => s.stage));
+        for (const target of arr) {
+          const canonical = getCanonicalAgentId(target);
+          if (canonical === target && stageNames.has(target)) continue;
+          if (getAgentManifest(canonical)) continue;
+          throw new AppError(`handoff 目标 "${target}" 不在 manifest（也不是阶段名）`, { status: 422 });
+        }
+        edits.handoff = arr;
+      } else if (key === 'render') {
+        const v = String(edits.render);
+        if (v !== 'visible' && v !== 'hidden') {
+          throw new AppError('render 仅允许 visible / hidden', { status: 422 });
+        }
+        edits.render = v;
+      } else if (key === 'internal' || key === 'accumulate') {
+        edits[key] = Boolean(edits[key]);
+      } else if (key === 'visibilityPreset') {
+        edits[key] = edits[key] ? String(edits[key]) : null;
+      } else if (key === 'notes') {
+        edits[key] = edits[key] ? String(edits[key]) : null;
+      }
+    }
 
-  // 行级修改 → 写回编排文件对应 routing 条目（File-as-Truth 单源化保持）
-  const yaml = await fs.promises.readFile(filePath, 'utf-8');
-  // 纯文本级改写（保留注释/键序/EOL/文末换行；空值删键而非写 null）集中在 orchestration-file，
-  // 便于单测；条目缺失抛错。
-  let nextText: string;
-  try {
-    nextText = applyRoutingEditsToOrchestrationText(yaml, agentId, fieldId, {
-      render: edits.render as RenderValue | undefined,
-      handoff: edits.handoff as string[] | undefined,
-      internal: edits.internal as boolean | undefined,
-      accumulate: edits.accumulate as boolean | undefined,
-      visibilityPreset: edits.visibilityPreset as string | null | undefined,
-      notes: edits.notes as string | null | undefined,
-    });
-  } catch (error) {
-    return res.status(422).json({
-      success: false,
-      error: { message: `编排文件 ${stage}.yaml 未找到 ${agentId}/${fieldId} 路由条目（文件与声明不一致，请先同步）：${error instanceof Error ? error.message : String(error)}` },
-    });
-  }
-  // 写盘前整体校验（防止行级编辑破坏文件）
-  try {
-    validateOrchestrationContent(nextText);
-  } catch (error) {
-    return res.status(422).json({
-      success: false,
-      error: { message: `行级编辑后的编排文件校验失败（已拒绝写盘）：${error instanceof Error ? error.message : String(error)}` },
-    });
-  }
+    // 定位所属编排文件（路由行按 (agentId, fieldId) 全局唯一）
+    const owned = loadOrchestrationFiles().find((s) =>
+      s.routings.some((r) => r.agentId === agentId && r.fieldId === fieldId),
+    );
+    if (!owned) {
+      throw new NotFoundError(`编排文件无该路由行：${agentId}/${fieldId}`);
+    }
+    const stage = owned.stage;
+    const filePath = resolveOrchestrationFile(stage);
+    if (!filePath) {
+      throw new NotFoundError(`编排文件不存在：${stage}`);
+    }
+    const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
+    if (writeBlocked) {
+      return res.status(503).json({
+        success: false,
+        error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
+      });
+    }
 
-  // 语义未变（全量 payload 发回原值）时不写盘：避免只改 mtime / 触发无意义备份（#10）
-  if (nextText !== yaml) {
-    await fs.promises.writeFile(filePath, nextText, 'utf-8');
-  }
+    // 读当前 DB 行（锁判定 + 审计 before）
+    const dbRow = await findRoutingRow(agentId, fieldId);
+    if (!dbRow) {
+      throw new NotFoundError(`DB 路由行不存在：${agentId}/${fieldId}（请先同步编排文件）`);
+    }
+    if (dbRow.systemLocked || dbRow.structureLocked) {
+      return res.status(423).json({
+        success: false,
+        error: { message: '该路由行为系统锁/结构锁，不可行级修改（需改编排文件）' },
+      });
+    }
+    // 字段定义级锁：字段 systemLocked → 该字段的所有路由行均锁定
+    const fieldDef = await findFieldDefLocks(stage, fieldId);
+    if (fieldDef && (fieldDef.systemLocked || fieldDef.structureLocked)) {
+      return res.status(423).json({
+        success: false,
+        error: { message: '该字段为系统锁/结构锁（字段定义级），不可行级修改（需改编排文件）' },
+      });
+    }
 
-  // DB 同步（仅更新业务列；managedByCode=false 的 admin 覆盖行也允许（行级编辑即 admin 覆盖））
-  const nextData: Record<string, unknown> = {
-    render: edits.render !== undefined ? edits.render : dbRow.render,
-    handoff: edits.handoff !== undefined
-      ? ((edits.handoff as string[]).length ? JSON.stringify(edits.handoff) : null)
-      : dbRow.handoff,
-    internalFlag: edits.internal !== undefined ? edits.internal : dbRow.internalFlag,
-    accumulate: edits.accumulate !== undefined ? edits.accumulate : dbRow.accumulate,
-    visibilityPreset: edits.visibilityPreset !== undefined ? edits.visibilityPreset : dbRow.visibilityPreset,
-    notes: edits.notes !== undefined ? edits.notes : dbRow.notes,
-    updatedAt: new Date(),
-  };
-  // 覆盖 DB 中与本次编辑相关的脏值（notes 等）：
-  // 同步时将文件声明值回写 DB，保证「文件为准」在行级编辑后依然成立
-  const fileSync = async () => {
-    const refreshed = loadOrchestrationFiles().find((s) => s.stage === stage);
-    if (!refreshed) return;
-    const fileRouting = refreshed.routings.find((r) => r.agentId === agentId && r.fieldId === fieldId);
-    if (!fileRouting) return;
-    await updateRoutingRow(agentId, fieldId, {
-      render: fileRouting.render,
-      handoff: fileRouting.handoff.length ? JSON.stringify(fileRouting.handoff) : null,
-      internalFlag: fileRouting.internal,
-      accumulate: fileRouting.accumulate,
-      visibilityPreset: fileRouting.visibilityPreset ?? null,
-      notes: fileRouting.notes ?? null,
+    // 行级修改 → 写回编排文件对应 routing 条目（File-as-Truth 单源化保持）
+    const yaml = await fs.promises.readFile(filePath, 'utf-8');
+    // 纯文本级改写（保留注释/键序/EOL/文末换行；空值删键而非写 null）集中在 orchestration-file，
+    // 便于单测；条目缺失抛错。
+    let nextText: string;
+    try {
+      nextText = applyRoutingEditsToOrchestrationText(yaml, agentId, fieldId, {
+        render: edits.render as RenderValue | undefined,
+        handoff: edits.handoff as string[] | undefined,
+        internal: edits.internal as boolean | undefined,
+        accumulate: edits.accumulate as boolean | undefined,
+        visibilityPreset: edits.visibilityPreset as string | null | undefined,
+        notes: edits.notes as string | null | undefined,
+      });
+    } catch (error) {
+      throw new AppError(
+        `编排文件 ${stage}.yaml 未找到 ${agentId}/${fieldId} 路由条目（文件与声明不一致，请先同步）：${error instanceof Error ? error.message : String(error)}`,
+        { status: 422 },
+      );
+    }
+    // 写盘前整体校验（防止行级编辑破坏文件）
+    try {
+      validateOrchestrationContent(nextText);
+    } catch (error) {
+      throw new AppError(
+        `行级编辑后的编排文件校验失败（已拒绝写盘）：${error instanceof Error ? error.message : String(error)}`,
+        { status: 422 },
+      );
+    }
+
+    // 语义未变（全量 payload 发回原值）时不写盘：避免只改 mtime / 触发无意义备份（#10）
+    if (nextText !== yaml) {
+      await fs.promises.writeFile(filePath, nextText, 'utf-8');
+    }
+
+    // DB 同步（仅更新业务列；managedByCode=false 的 admin 覆盖行也允许（行级编辑即 admin 覆盖））
+    const nextData: Record<string, unknown> = {
+      render: edits.render !== undefined ? edits.render : dbRow.render,
+      handoff: edits.handoff !== undefined
+        ? ((edits.handoff as string[]).length ? JSON.stringify(edits.handoff) : null)
+        : dbRow.handoff,
+      internalFlag: edits.internal !== undefined ? edits.internal : dbRow.internalFlag,
+      accumulate: edits.accumulate !== undefined ? edits.accumulate : dbRow.accumulate,
+      visibilityPreset: edits.visibilityPreset !== undefined ? edits.visibilityPreset : dbRow.visibilityPreset,
+      notes: edits.notes !== undefined ? edits.notes : dbRow.notes,
       updatedAt: new Date(),
-    });
-  };
-  await fileSync();
+    };
+    // 覆盖 DB 中与本次编辑相关的脏值（notes 等）：
+    // 同步时将文件声明值回写 DB，保证「文件为准」在行级编辑后依然成立
+    const fileSync = async () => {
+      const refreshed = loadOrchestrationFiles().find((s) => s.stage === stage);
+      if (!refreshed) return;
+      const fileRouting = refreshed.routings.find((r) => r.agentId === agentId && r.fieldId === fieldId);
+      if (!fileRouting) return;
+      await updateRoutingRow(agentId, fieldId, {
+        render: fileRouting.render,
+        handoff: fileRouting.handoff.length ? JSON.stringify(fileRouting.handoff) : null,
+        internalFlag: fileRouting.internal,
+        accumulate: fileRouting.accumulate,
+        visibilityPreset: fileRouting.visibilityPreset ?? null,
+        notes: fileRouting.notes ?? null,
+        updatedAt: new Date(),
+      });
+    };
+    await fileSync();
 
-  // 审计（before = 编辑前 routing 行；after = 编辑后行）
-  try {
-    const actorId = (req as Request & { user?: { userId?: string } }).user?.userId || 'admin';
-    const afterHandoff = edits.handoff !== undefined ? edits.handoff : (parseJson<string[]>(dbRow.handoff) || []);
-    await writeNodeConfigChangeToSystemDb({
-      changeType: 'routing-patch',
-      targetTable: 'agent_field_routings',
-      targetId: `${agentId}/${fieldId}`,
-      agentId,
-      fieldId,
-      before: {
-        render: dbRow.render,
-        handoff: parseJson<string[]>(dbRow.handoff) || [],
-        internal: dbRow.internalFlag,
-        accumulate: dbRow.accumulate,
-        visibilityPreset: dbRow.visibilityPreset,
-        notes: dbRow.notes,
+    // 审计（before = 编辑前 routing 行；after = 编辑后行）
+    try {
+      const actorId = (req as Request & { user?: { userId?: string } }).user?.userId || 'admin';
+      const afterHandoff = edits.handoff !== undefined ? edits.handoff : (parseJson<string[]>(dbRow.handoff) || []);
+      await writeNodeConfigChangeToSystemDb({
+        changeType: 'routing-patch',
+        targetTable: 'agent_field_routings',
+        targetId: `${agentId}/${fieldId}`,
+        agentId,
+        fieldId,
+        before: {
+          render: dbRow.render,
+          handoff: parseJson<string[]>(dbRow.handoff) || [],
+          internal: dbRow.internalFlag,
+          accumulate: dbRow.accumulate,
+          visibilityPreset: dbRow.visibilityPreset,
+          notes: dbRow.notes,
+        },
+        after: {
+          render: nextData.render,
+          handoff: afterHandoff,
+          internal: nextData.internalFlag,
+          accumulate: nextData.accumulate,
+          visibilityPreset: nextData.visibilityPreset,
+          notes: nextData.notes,
+        },
+        actorId,
+        reason: `行级编辑 ${agentId}/${fieldId}（${stage}）——已回写编排文件 ${stage}.yaml`,
+      });
+    } catch (auditError) {
+      logger.warn('[field-routings] routing-patch audit write failed（不阻断保存）', { agentId, fieldId, error: auditError instanceof Error ? auditError.message : String(auditError) });
+    }
+
+    clearRoutingCache();
+    clearSupplementRenderCache();
+
+    const afterRow = await findRoutingRow(agentId, fieldId);
+    res.json({
+      success: true,
+      data: {
+        stage,
+        routing: afterRow ? serializeRouting(afterRow) : null,
+        fileUpdated: true,
+        syncHint: '已同步编排文件与 DB（行级编辑即 admin 覆盖，后续全量同步将保留该行）',
       },
-      after: {
-        render: nextData.render,
-        handoff: afterHandoff,
-        internal: nextData.internalFlag,
-        accumulate: nextData.accumulate,
-        visibilityPreset: nextData.visibilityPreset,
-        notes: nextData.notes,
-      },
-      actorId,
-      reason: `行级编辑 ${agentId}/${fieldId}（${stage}）——已回写编排文件 ${stage}.yaml`,
     });
-  } catch (auditError) {
-    logger.warn('[field-routings] routing-patch audit write failed（不阻断保存）', { agentId, fieldId, error: auditError instanceof Error ? auditError.message : String(auditError) });
+  } catch (error) {
+    next(error);
   }
-
-  clearRoutingCache();
-  clearSupplementRenderCache();
-
-  const afterRow = await findRoutingRow(agentId, fieldId);
-  res.json({
-    success: true,
-    data: {
-      stage,
-      routing: afterRow ? serializeRouting(afterRow) : null,
-      fileUpdated: true,
-      syncHint: '已同步编排文件与 DB（行级编辑即 admin 覆盖，后续全量同步将保留该行）',
-    },
-  });
 });
 
 /** 解析 URL 中的 stage 并定位编排文件；非法/不存在返回 null（防路径穿越） */
@@ -627,168 +659,170 @@ async function orchestrationWriteBlockReason(filePath: string, stage: string): P
 // GET /api/admin/field-routings/orchestration/:stage
 // 返回编排文件原文与解析摘要
 // ============================================================
-router.get('/orchestration/:stage', async (req: Request, res: Response) => {
-  const stage = String(req.params.stage || '').trim();
-  const filePath = resolveOrchestrationFile(stage);
-  if (!filePath) {
-    return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stage}` } });
-  }
-
-  let content: string;
+router.get('/orchestration/:stage', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    content = fs.readFileSync(filePath, 'utf-8');
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      error: { message: `编排文件读取失败：${filePath}（${error instanceof Error ? error.message : String(error)}）` },
-    });
-  }
+    const stage = String(req.params.stage || '').trim();
+    const filePath = resolveOrchestrationFile(stage);
+    if (!filePath) {
+      throw new NotFoundError(`编排文件不存在：${stage}`);
+    }
 
-  let parsed: OrchestrationStage;
-  try {
-    parsed = validateOrchestrationContent(content);
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      error: { message: `编排文件解析失败（文件本身损坏，需先修复）：${error instanceof Error ? error.message : String(error)}` },
-    });
-  }
+    let content: string;
+    try {
+      content = fs.readFileSync(filePath, 'utf-8');
+    } catch (error) {
+      throw new AppError(
+        `编排文件读取失败：${filePath}（${error instanceof Error ? error.message : String(error)}）`,
+        { status: 500, expose: true },
+      );
+    }
 
-  const writable = (await orchestrationWriteBlockReason(filePath, stage)) === null;
-  res.json({
-    success: true,
-    data: {
-      stage,
-      fileName: path.basename(filePath),
-      content,
-      writable,
-      parsed: {
-        contractCount: parsed.contracts.length,
-        fieldCount: parsed.fields.length,
-        routingCount: parsed.routings.length,
+    let parsed: OrchestrationStage;
+    try {
+      parsed = validateOrchestrationContent(content);
+    } catch (error) {
+      throw new AppError(
+        `编排文件解析失败（文件本身损坏，需先修复）：${error instanceof Error ? error.message : String(error)}`,
+        { status: 500, expose: true },
+      );
+    }
+
+    const writable = (await orchestrationWriteBlockReason(filePath, stage)) === null;
+    res.json({
+      success: true,
+      data: {
+        stage,
+        fileName: path.basename(filePath),
+        content,
+        writable,
+        parsed: {
+          contractCount: parsed.contracts.length,
+          fieldCount: parsed.fields.length,
+          routingCount: parsed.routings.length,
+        },
       },
-    },
-  });
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ============================================================
 // PUT /api/admin/field-routings/orchestration/:stage
 // 保存完整编排文件 YAML：内存校验 → 备份 → 写盘 → ensure 同步（只建不更新）→ 清缓存
 // ============================================================
-router.put('/orchestration/:stage', async (req: Request, res: Response) => {
-  const stage = String(req.params.stage || '').trim();
-  const filePath = resolveOrchestrationFile(stage);
-  if (!filePath) {
-    return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stage}` } });
-  }
+router.put('/orchestration/:stage', validateBody(orchestrationSaveBodySchema), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const stage = String(req.params.stage || '').trim();
+    const filePath = resolveOrchestrationFile(stage);
+    if (!filePath) {
+      throw new NotFoundError(`编排文件不存在：${stage}`);
+    }
 
-  const content = typeof (req.body || {}).content === 'string' ? (req.body as { content: string }).content : '';
-  if (!content.trim()) {
-    return res.status(400).json({ success: false, error: { message: 'content（完整编排文件 YAML 文本）必填' } });
-  }
+    const content = typeof (req.body || {}).content === 'string' ? (req.body as { content: string }).content : '';
+    if (!content.trim()) {
+      throw new BadRequestError('content（完整编排文件 YAML 文本）必填');
+    }
 
-  const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
-  if (writeBlocked) {
-    return res.status(503).json({
-      success: false,
-      error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
+    const writeBlocked = await orchestrationWriteBlockReason(filePath, stage);
+    if (writeBlocked) {
+      return res.status(503).json({
+        success: false,
+        error: { code: 'ORCHESTRATION_READ_ONLY', message: writeBlocked },
+      });
+    }
+
+    let validated: OrchestrationStage;
+    try {
+      validated = validateOrchestrationContent(content);
+    } catch (error) {
+      throw new BadRequestError(`编排文件校验失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (validated.stage !== stage) {
+      throw new BadRequestError(`编排文件内 stage 声明（${validated.stage}）与 URL（${stage}）不一致`);
+    }
+
+    // 备份当前生产文件（失败静默，不阻断保存）
+    try {
+      const backupsDir = path.join(path.dirname(ORCHESTRATION_DIR), 'backups', 'orchestration', stage);
+      await fs.promises.mkdir(backupsDir, { recursive: true });
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      await fs.promises.copyFile(filePath, path.join(backupsDir, `${ts}.yaml`));
+    } catch (error) {
+      logger.warn('[field-routings] orchestration backup failed', { stage, error: error instanceof Error ? error.message : String(error) });
+    }
+
+    // 写盘前快照（P2 审计 before 摘要的数据源）
+    let beforeText = '';
+    try {
+      beforeText = await fs.promises.readFile(filePath, 'utf-8');
+    } catch (error) {
+      logger.warn('[field-routings] orchestration before-snapshot read failed', { stage, error: error instanceof Error ? error.message : String(error) });
+    }
+
+    // 写盘（文件为准）：沿用原文件 EOL——textarea 会把 CRLF 归一为 LF，
+    // 直接 writeFile 会造成「内容相同但整文件行尾变化」的伪改动（#10）
+    const targetEol = await readFileEol(filePath);
+    const persistedText = withEol(content, targetEol);
+    try {
+      await writeTextPreservingEol(filePath, content);
+    } catch (error) {
+      const message = isReadOnlyFsError(error)
+        ? `编排文件写入失败：${stage}.yaml 所在目录只读（${(error as NodeJS.ErrnoException).code}）。请为 prompts/orchestration 配置可写卷，或在宿主机修改后重启。`
+        : `编排文件写入失败：${error instanceof Error ? error.message : String(error)}`;
+      return res.status(503).json({
+        success: false,
+        error: { code: 'ORCHESTRATION_READ_ONLY', message },
+      });
+    }
+
+    // P2 审计补强：编排保存写 node_config_changes（changeType='orchestration-save'，
+    // before/after = 保存前/后文件摘要：行数 + 字符数 + sha1 短哈希）——失败不阻断保存
+    try {
+      const actorId = (req as Request & { user?: { userId?: string } }).user?.userId || 'admin';
+      await writeNodeConfigChangeToSystemDb({
+        changeType: 'orchestration-save',
+        targetTable: 'orchestration',
+        targetId: stage,
+        before: summarizeTextDigest(beforeText),
+        after: summarizeTextDigest(persistedText),
+        actorId,
+        reason: '编排文件 PUT 保存（admin 管理端编排弹窗）',
+      });
+    } catch (auditError) {
+      logger.warn('[field-routings] orchestration-save audit write failed（不阻断保存）', { stage, error: auditError instanceof Error ? auditError.message : String(auditError) });
+    }
+
+    // 立即 ensure（只建不更新：新字段/新路由进 DB；已有行属性修改待同步）——失败不阻断写盘结果
+    let synced = true;
+    let syncHint = '';
+    try {
+      await ensureStageRoutingsForStage(validated);
+    } catch (error) {
+      synced = false;
+      syncHint = `DB 同步失败：${error instanceof Error ? error.message : String(error)}（新建行未入库，请复查漂移明细）`;
+    }
+    if (synced) {
+      syncHint = '新建字段/路由已生效；已有行属性修改需执行同步后生效（或重启后由启动对账覆盖）';
+    }
+
+    clearRoutingCache();
+    clearSupplementRenderCache();
+
+    res.json({
+      success: true,
+      data: {
+        stage,
+        fieldCount: validated.fields.length,
+        routingCount: validated.routings.length,
+        contractCount: validated.contracts.length,
+        synced,
+        syncHint,
+      },
     });
-  }
-
-  let validated: OrchestrationStage;
-  try {
-    validated = validateOrchestrationContent(content);
   } catch (error) {
-    return res.status(400).json({
-      success: false,
-      error: { message: `编排文件校验失败：${error instanceof Error ? error.message : String(error)}` },
-    });
+    next(error);
   }
-  if (validated.stage !== stage) {
-    return res.status(400).json({
-      success: false,
-      error: { message: `编排文件内 stage 声明（${validated.stage}）与 URL（${stage}）不一致` },
-    });
-  }
-
-  // 备份当前生产文件（失败静默，不阻断保存）
-  try {
-    const backupsDir = path.join(path.dirname(ORCHESTRATION_DIR), 'backups', 'orchestration', stage);
-    await fs.promises.mkdir(backupsDir, { recursive: true });
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    await fs.promises.copyFile(filePath, path.join(backupsDir, `${ts}.yaml`));
-  } catch (error) {
-    logger.warn('[field-routings] orchestration backup failed', { stage, error: error instanceof Error ? error.message : String(error) });
-  }
-
-  // 写盘前快照（P2 审计 before 摘要的数据源）
-  let beforeText = '';
-  try {
-    beforeText = await fs.promises.readFile(filePath, 'utf-8');
-  } catch (error) {
-    logger.warn('[field-routings] orchestration before-snapshot read failed', { stage, error: error instanceof Error ? error.message : String(error) });
-  }
-
-  // 写盘（文件为准）：沿用原文件 EOL——textarea 会把 CRLF 归一为 LF，
-  // 直接 writeFile 会造成「内容相同但整文件行尾变化」的伪改动（#10）
-  const targetEol = await readFileEol(filePath);
-  const persistedText = withEol(content, targetEol);
-  try {
-    await writeTextPreservingEol(filePath, content);
-  } catch (error) {
-    const message = isReadOnlyFsError(error)
-      ? `编排文件写入失败：${stage}.yaml 所在目录只读（${(error as NodeJS.ErrnoException).code}）。请为 prompts/orchestration 配置可写卷，或在宿主机修改后重启。`
-      : `编排文件写入失败：${error instanceof Error ? error.message : String(error)}`;
-    return res.status(503).json({
-      success: false,
-      error: { code: 'ORCHESTRATION_READ_ONLY', message },
-    });
-  }
-
-  // P2 审计补强：编排保存写 node_config_changes（changeType='orchestration-save'，
-  // before/after = 保存前/后文件摘要：行数 + 字符数 + sha1 短哈希）——失败不阻断保存
-  try {
-    const actorId = (req as Request & { user?: { userId?: string } }).user?.userId || 'admin';
-    await writeNodeConfigChangeToSystemDb({
-      changeType: 'orchestration-save',
-      targetTable: 'orchestration',
-      targetId: stage,
-      before: summarizeTextDigest(beforeText),
-      after: summarizeTextDigest(persistedText),
-      actorId,
-      reason: '编排文件 PUT 保存（admin 管理端编排弹窗）',
-    });
-  } catch (auditError) {
-    logger.warn('[field-routings] orchestration-save audit write failed（不阻断保存）', { stage, error: auditError instanceof Error ? auditError.message : String(auditError) });
-  }
-
-  // 立即 ensure（只建不更新：新字段/新路由进 DB；已有行属性修改待同步）——失败不阻断写盘结果
-  let synced = true;
-  let syncHint = '';
-  try {
-    await ensureStageRoutingsForStage(validated);
-  } catch (error) {
-    synced = false;
-    syncHint = `DB 同步失败：${error instanceof Error ? error.message : String(error)}（新建行未入库，请复查漂移明细）`;
-  }
-  if (synced) {
-    syncHint = '新建字段/路由已生效；已有行属性修改需执行同步后生效（或重启后由启动对账覆盖）';
-  }
-
-  clearRoutingCache();
-  clearSupplementRenderCache();
-
-  res.json({
-    success: true,
-    data: {
-      stage,
-      fieldCount: validated.fields.length,
-      routingCount: validated.routings.length,
-      contractCount: validated.contracts.length,
-      synced,
-      syncHint,
-    },
-  });
 });
 
 // ============================================================
@@ -798,29 +832,33 @@ router.put('/orchestration/:stage', async (req: Request, res: Response) => {
 // 实现：syncStageFieldRoutingsFromFile（field-routing-bootstrap.service，
 // 与 CLI 脚本 / health-center 一键修复共用同一实现）
 // ============================================================
-router.post('/orchestration/:stage/sync', async (req: Request, res: Response) => {
-  const stage = String(req.params.stage || '').trim();
-  const found = loadOrchestrationFiles().find((s) => s.stage === stage);
-  if (!found) {
-    return res.status(404).json({ success: false, error: { message: `编排文件不存在：${stage}` } });
+router.post('/orchestration/:stage/sync', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const stage = String(req.params.stage || '').trim();
+    const found = loadOrchestrationFiles().find((s) => s.stage === stage);
+    if (!found) {
+      throw new NotFoundError(`编排文件不存在：${stage}`);
+    }
+
+    const report = await syncStageRoutingsForStage(found);
+
+    clearRoutingCache();
+    clearSupplementRenderCache();
+
+    res.json({
+      success: true,
+      data: {
+        stage: report.stage,
+        contractsUpdated: report.contractsUpdated,
+        fieldsUpdated: report.fieldsUpdated,
+        routingsUpdated: report.routingsUpdated,
+        createdCount: report.createdCount,
+        skippedAdminRows: report.skippedAdminRows,
+      },
+    });
+  } catch (error) {
+    next(error);
   }
-
-  const report = await syncStageRoutingsForStage(found);
-
-  clearRoutingCache();
-  clearSupplementRenderCache();
-
-  res.json({
-    success: true,
-    data: {
-      stage: report.stage,
-      contractsUpdated: report.contractsUpdated,
-      fieldsUpdated: report.fieldsUpdated,
-      routingsUpdated: report.routingsUpdated,
-      createdCount: report.createdCount,
-      skippedAdminRows: report.skippedAdminRows,
-    },
-  });
 });
 
 // ============================================================
@@ -830,7 +868,7 @@ router.post('/orchestration/:stage/sync', async (req: Request, res: Response) =>
 // body: { dryRun?: boolean } —— 默认 true（只报告不删）；dryRun=false 才执行删除，
 // 删除前逐行写 node_config_changes 审计（changeType='orchestration-prune'，before=被删行全量）。
 // ============================================================
-router.post('/orchestration/:stage/prune', async (req: Request, res: Response) => {
+router.post('/orchestration/:stage/prune', validateBody(orchestrationPruneBodySchema), async (req: Request, res: Response) => {
   const stage = String(req.params.stage || '').trim();
   const found = loadOrchestrationFiles().find((s) => s.stage === stage);
   if (!found) {

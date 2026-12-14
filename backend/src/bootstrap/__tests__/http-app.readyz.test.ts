@@ -75,7 +75,7 @@ describe('/readyz 生命周期门控（#143）', () => {
 
     expect(result.status).toBe(503);
     expect(result.body.status).toBe('not_ready');
-    expect(result.body.checks.mainDatabase).toBe('failed');
+    expect(result.body.checks!.mainDatabase).toBe('failed');
   });
 
   it('draining → 503 reason=draining，不做 DB 巡检', async () => {

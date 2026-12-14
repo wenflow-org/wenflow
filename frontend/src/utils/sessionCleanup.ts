@@ -1,6 +1,7 @@
 // 统一会话清理：登出 / 会话失效时清空全部用户本地状态
 // 集中管理键清单，避免各处清理逻辑遗漏（历史问题：v2_goal_*、projection_* 未清）
 import { clearProjectionToken } from './projection';
+import { localStorageSafe, STORAGE_KEYS } from './storage';
 
 /** 旧版未按用户隔离的目标会话缓存键（一次性迁移源；迁移/丢弃后不再写入） */
 export const LEGACY_GOAL_CONVERSATION_CID_KEY = 'v2_goal_cid';
@@ -17,7 +18,7 @@ export const LEGACY_RECENT_GOALS_KEY = RECENT_GOALS_PREFIX;
 /** 从 localStorage 读取当前登录用户 id（由 stores/user 写入）；无法解析返回 null */
 export function currentUserId(): string | null {
   try {
-    const raw = localStorage.getItem('user');
+    const raw = localStorageSafe.getItem(STORAGE_KEYS.USER);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { id?: unknown };
     const id = typeof parsed?.id === 'string' ? parsed.id.trim() : '';
@@ -42,54 +43,54 @@ export function recentGoalsKey(userId: string): string {
 }
 
 export function getRecentGoalsStorage(userId: string): string | null {
-  return userId ? localStorage.getItem(recentGoalsKey(userId)) : null;
+  return userId ? localStorageSafe.getItem(recentGoalsKey(userId)) : null;
 }
 
 export function setRecentGoalsStorage(userId: string, json: string): void {
   if (!userId) return;
-  localStorage.setItem(recentGoalsKey(userId), json);
+  localStorageSafe.setItem(recentGoalsKey(userId), json);
 }
 
 export function removeRecentGoalsStorage(userId: string): void {
   if (!userId) return;
-  localStorage.removeItem(recentGoalsKey(userId));
+  localStorageSafe.removeItem(recentGoalsKey(userId));
 }
 
 /** 丢弃旧版共享最近会话列表：其中会话归属不明，绝不能迁移给当前账号 */
 export function dropLegacyRecentGoalsStorage(): void {
-  localStorage.removeItem(LEGACY_RECENT_GOALS_KEY);
+  localStorageSafe.removeItem(LEGACY_RECENT_GOALS_KEY);
 }
 
 /** 读取当前用户缓存的目标会话 ID（未登录返回 null） */
 export function getGoalConversationCid(): string | null {
   const id = currentUserId();
-  return id ? localStorage.getItem(goalConversationCidKey(id)) : null;
+  return id ? localStorageSafe.getItem(goalConversationCidKey(id)) : null;
 }
 
 export function setGoalConversationCid(cid: string): void {
   const id = currentUserId();
   if (!id || !cid) return;
-  localStorage.setItem(goalConversationCidKey(id), cid);
+  localStorageSafe.setItem(goalConversationCidKey(id), cid);
 }
 
 /** 读取当前用户缓存的消息列表 JSON（未登录返回 null） */
 export function getGoalConversationMsgs(): string | null {
   const id = currentUserId();
-  return id ? localStorage.getItem(goalConversationMsgsKey(id)) : null;
+  return id ? localStorageSafe.getItem(goalConversationMsgsKey(id)) : null;
 }
 
 export function setGoalConversationMsgs(json: string): void {
   const id = currentUserId();
   if (!id) return;
-  localStorage.setItem(goalConversationMsgsKey(id), json);
+  localStorageSafe.setItem(goalConversationMsgsKey(id), json);
 }
 
 /** 删除指定用户（默认当前用户）的目标会话缓存 */
 export function removeGoalConversationStorage(userId?: string | null): void {
   const id = userId === undefined ? currentUserId() : userId;
   if (!id) return;
-  localStorage.removeItem(goalConversationCidKey(id));
-  localStorage.removeItem(goalConversationMsgsKey(id));
+  localStorageSafe.removeItem(goalConversationCidKey(id));
+  localStorageSafe.removeItem(goalConversationMsgsKey(id));
 }
 
 /** 生成跟踪键：按 userId 作用域（同会话缓存口径） */
@@ -109,7 +110,7 @@ export interface GoalGenTrackingEntry {
 export function getGoalGenTracking(userId: string | null): GoalGenTrackingEntry | null {
   if (!userId) return null;
   try {
-    const raw = localStorage.getItem(goalGenTrackingKey(userId));
+    const raw = localStorageSafe.getItem(goalGenTrackingKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<GoalGenTrackingEntry>;
     const pathId = typeof parsed?.pathId === 'string' ? parsed.pathId.trim() : '';
@@ -130,7 +131,7 @@ export function setGoalGenTracking(userId: string | null, pathId: string, conver
   if (!userId || !pathId) return;
   const cid = typeof conversationId === 'string' ? conversationId.trim() : '';
   try {
-    localStorage.setItem(goalGenTrackingKey(userId), JSON.stringify({
+    localStorageSafe.setItem(goalGenTrackingKey(userId), JSON.stringify({
       pathId,
       ...(cid ? { conversationId: cid } : {}),
       at: Date.now()
@@ -141,13 +142,13 @@ export function setGoalGenTracking(userId: string | null, pathId: string, conver
 /** 生成已到终态（完成/失败）后清除：下次挂载不再回查、不再显示 pill */
 export function clearGoalGenTracking(userId: string | null): void {
   if (!userId) return;
-  localStorage.removeItem(goalGenTrackingKey(userId));
+  localStorageSafe.removeItem(goalGenTrackingKey(userId));
 }
 
 /** 丢弃旧版未作用域缓存——本地无法核实归属，绝不迁移给当前账号 */
 export function dropLegacyGoalConversationStorage(): void {
-  localStorage.removeItem(LEGACY_GOAL_CONVERSATION_CID_KEY);
-  localStorage.removeItem(LEGACY_GOAL_CONVERSATION_MSGS_KEY);
+  localStorageSafe.removeItem(LEGACY_GOAL_CONVERSATION_CID_KEY);
+  localStorageSafe.removeItem(LEGACY_GOAL_CONVERSATION_MSGS_KEY);
 }
 
 /**
@@ -161,10 +162,10 @@ export function migrateLegacyGoalConversationStorage(userId: string): void {
     dropLegacyGoalConversationStorage();
     return;
   }
-  const legacyCid = localStorage.getItem(LEGACY_GOAL_CONVERSATION_CID_KEY);
-  const legacyMsgs = localStorage.getItem(LEGACY_GOAL_CONVERSATION_MSGS_KEY);
-  if (legacyCid) localStorage.setItem(goalConversationCidKey(userId), legacyCid);
-  if (legacyMsgs) localStorage.setItem(goalConversationMsgsKey(userId), legacyMsgs);
+  const legacyCid = localStorageSafe.getItem(LEGACY_GOAL_CONVERSATION_CID_KEY);
+  const legacyMsgs = localStorageSafe.getItem(LEGACY_GOAL_CONVERSATION_MSGS_KEY);
+  if (legacyCid) localStorageSafe.setItem(goalConversationCidKey(userId), legacyCid);
+  if (legacyMsgs) localStorageSafe.setItem(goalConversationMsgsKey(userId), legacyMsgs);
   dropLegacyGoalConversationStorage();
 }
 
@@ -172,8 +173,8 @@ export function migrateLegacyGoalConversationStorage(userId: string): void {
 export function clearGoalConversationStorage(): void {
   // 先收集再删除：边遍历边删除会使后续键下标位移，可能漏删（尤其 cid/msgs 相邻时）
   const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
+  for (let i = 0; i < localStorageSafe.length; i += 1) {
+    const key = localStorageSafe.key(i);
     if (!key) continue;
     if (
       key === LEGACY_GOAL_CONVERSATION_CID_KEY
@@ -187,17 +188,17 @@ export function clearGoalConversationStorage(): void {
       keys.push(key);
     }
   }
-  for (const key of keys) localStorage.removeItem(key);
+  for (const key of keys) localStorageSafe.removeItem(key);
 }
 
 export function clearUserLocalState(): void {
   // 目标规划会话内容（含隐私对话）：旧版未作用域键 + 各账号作用域键一并清除
   clearGoalConversationStorage();
-  localStorage.removeItem('token');
-  localStorage.removeItem('user');
+  localStorageSafe.removeItem(STORAGE_KEYS.TOKEN);
+  localStorageSafe.removeItem(STORAGE_KEYS.USER);
   // 档案拉取时间戳与 'user' 同生命周期（user store 的 false 缓存 TTL 依赖）
-  localStorage.removeItem('user_fetched_at');
-  localStorage.removeItem('wenflow_session');
+  localStorageSafe.removeItem(STORAGE_KEYS.USER_FETCHED_AT);
+  localStorageSafe.removeItem(STORAGE_KEYS.WENFLOW_SESSION);
   // 投影令牌（真实凭据）登出必清
   clearProjectionToken();
 }

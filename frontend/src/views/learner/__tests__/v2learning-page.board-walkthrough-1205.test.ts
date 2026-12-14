@@ -16,12 +16,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const figure = read('../../../components/TeachingFigure.vue');
 
 /** 剥注释：本仓注释会复述旧值（"不再 overflow:auto"），不剥会误命中 */
@@ -117,18 +118,18 @@ describe('课堂板书 / 交互走查（2026-12-05）', () => {
     expect(decl(stop, 'color')).toBe('var(--text-on-primary)');
   });
 
-  /* ---------- ⑤ 本节要点浮层改关系列表 ---------- */
+  /* ---------- ⑤ 本节要点浮层：图谱档恢复真图 ---------- */
 
-  it('⑤ 浮层里不再硬画迷你力导图', () => {
+  it('⑤ 图谱页签画真图，并给图谱档加宽浮窗', () => {
     const kp = barePage.slice(barePage.indexOf('id="learn-kp-panel"'), barePage.indexOf('</aside>', barePage.indexOf('id="learn-kp-panel"')));
-    expect(kp, '迷你图谱又回来了：280px 里必然压字、词中折行').not.toContain('<MkGraph');
-    expect(kp, '缺紧凑关系列表').toContain('kp__rel');
+    expect(kp, '图谱页签又退化成关系列表').toContain('<MkGraph');
     expect(kp, '缺去专页的出口').toContain('查看完整图谱');
-  });
-
-  it('⑤ 关系行用字段名换行，不在词中间断', () => {
-    const node = ruleOf(bareStyles, '.kp__rel-node');
-    expect(decl(node, 'word-break')).toBe('keep-all');
+    expect(kp).toContain("'kp--graph': kpView === 'graph'");
+    expect(bareStyles, '图谱档没有加宽：380px 里长标签仍会压连线').toMatch(
+      /\.kp--graph \{ width: min\(540px, calc\(100vw - 28px\)\); \}/,
+    );
+    // 切换视图后重新夹位置，避免加宽把右缘顶出阶段条
+    expect(barePage).toContain('watch(kpView, () => {');
   });
 
   /* ---------- ⑥ 开场不再同屏两份材料 ---------- */

@@ -2,6 +2,29 @@ export {}
 
 type RouteHandler = (...args: any[]) => any
 
+function chain(handlers: RouteHandler[]): RouteHandler {
+  return (async (req: any, res: any, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false; let failed = false; let forwarded: unknown;
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) { failed = true; forwarded = err; return; }
+        advanced = true;
+      });
+      if (failed) {
+        if (outerNext) return outerNext(forwarded);
+        // 模拟全局错误中间件：AppError → 统一错误信封（测试只关心 400）
+        const status = (forwarded as { status?: number } | null)?.status ?? 500;
+        res.status(status).json({
+          success: false,
+          error: { message: (forwarded as { message?: string } | null)?.message, status },
+        });
+        return;
+      }
+      if (!advanced) return;
+    }
+  }) as RouteHandler;
+}
+
 const routes: Record<string, RouteHandler> = {}
 const get = jest.fn()
 const upsert = jest.fn()
@@ -9,10 +32,10 @@ const getPlatformReliabilitySettings = jest.fn()
 
 jest.mock('express', () => ({
   Router: () => ({
-    get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-    put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-    delete: (path: string, handler: RouteHandler) => { routes[`DELETE ${path}`] = handler },
-    post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler }
+    get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = chain(handlers) },
+    put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = chain(handlers) },
+    delete: (path: string, ...handlers: RouteHandler[]) => { routes[`DELETE ${path}`] = chain(handlers) },
+    post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = chain(handlers) }
   })
 }))
 

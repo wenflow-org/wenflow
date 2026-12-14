@@ -53,8 +53,10 @@ const OTHER_LIVE_PID = process.ppid;
 /** 把 schema 与 migration.sql 写进一个假的 backend 根目录，用来验证迁移指纹。 */
 function writeFakeMigrations(root: string, migrations: string[]): void {
   fs.mkdirSync(path.join(root, 'prisma', 'system'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'prisma', 'telemetry'), { recursive: true });
   fs.writeFileSync(path.join(root, 'prisma', 'schema.prisma'), 'datasource db {}');
   fs.writeFileSync(path.join(root, 'prisma', 'system', 'schema.prisma'), 'datasource db {}');
+  fs.writeFileSync(path.join(root, 'prisma', 'telemetry', 'schema.prisma'), 'datasource db {}');
   for (const sql of migrations) {
     fs.mkdirSync(path.join(root, 'prisma', 'migrations', `2026010${migrations.indexOf(sql)}_m`), { recursive: true });
     fs.writeFileSync(path.join(root, 'prisma', 'migrations', `2026010${migrations.indexOf(sql)}_m`, 'migration.sql'), sql);
@@ -93,10 +95,11 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
   });
 
   describe('createIsolatedDatabaseEnv：地址形态', () => {
-    it('两个库都在进程专用目录下，file: URL 只用正斜杠', () => {
+    it('三个库都在进程专用目录下，file: URL 只用正斜杠', () => {
       const env = isolateDb.createIsolatedDatabaseEnv(path.join('C:', 'temp', `${isolateDb.DIR_PREFIX}4242`));
       expect(env.DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/main.db`);
       expect(env.SYSTEM_DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:C:/temp/${isolateDb.DIR_PREFIX}4242/telemetry.db`);
     });
   });
 
@@ -127,20 +130,21 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       fs.writeFileSync(dbFile, `migrated for ${schema.urlEnv}`);
     };
 
-    it('首次建模板：两个库都迁移、写下指纹；指纹不变时不重建', () => {
+    it('首次建模板：三个库都迁移、写下指纹；指纹不变时不重建', () => {
       const calls: string[] = [];
 
       const templateDir = isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's1', migrate: recordMigrate(calls) });
 
-      expect(calls).toEqual(['prisma/schema.prisma', 'prisma/system/schema.prisma']);
+      expect(calls).toEqual(['prisma/schema.prisma', 'prisma/system/schema.prisma', 'prisma/telemetry/schema.prisma']);
       expect(fs.readFileSync(path.join(templateDir, 'main.db'), 'utf8')).toBe('migrated for DATABASE_URL');
       expect(fs.readFileSync(path.join(templateDir, 'system.db'), 'utf8')).toBe('migrated for SYSTEM_DATABASE_URL');
+      expect(fs.readFileSync(path.join(templateDir, 'telemetry.db'), 'utf8')).toBe('migrated for TELEMETRY_DATABASE_URL');
       expect(fs.readFileSync(path.join(templateDir, 'stamp'), 'utf8')).toBe('s1');
 
       expect(isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's1', migrate: recordMigrate(calls) })).toBe(
         templateDir
       );
-      expect(calls).toHaveLength(2);
+      expect(calls).toHaveLength(3);
     });
 
     it('指纹变了（迁移文件有变）就重建', () => {
@@ -149,7 +153,7 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
 
       const templateDir = isolateDb.ensureMigratedTemplate({ cacheDir: tmpBase, stamp: 's2', migrate: recordMigrate(calls) });
 
-      expect(calls).toHaveLength(4);
+      expect(calls).toHaveLength(6);
       expect(fs.readFileSync(path.join(templateDir, 'stamp'), 'utf8')).toBe('s2');
       expect(fs.readdirSync(tmpBase)).toEqual(['jest-db-template']);
     });
@@ -267,8 +271,10 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       const dir = path.join(tmpBase, `${isolateDb.DIR_PREFIX}${process.pid}`);
       expect(env.DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/main.db`);
       expect(env.SYSTEM_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/telemetry.db`);
       expect(fs.readFileSync(path.join(dir, 'main.db'), 'utf8')).toBe('migrated');
       expect(fs.readFileSync(path.join(dir, 'system.db'), 'utf8')).toBe('migrated');
+      expect(fs.readFileSync(path.join(dir, 'telemetry.db'), 'utf8')).toBe('migrated');
     });
 
     it('地址已被调用方指定时不做任何事', () => {

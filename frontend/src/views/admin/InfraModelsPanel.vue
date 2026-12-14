@@ -1251,7 +1251,7 @@ defineExpose({ load, openDrawer, testAllActive })
   align-items: center;
   min-height: 28px;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

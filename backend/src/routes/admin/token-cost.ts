@@ -45,6 +45,7 @@ import {
 import { logger } from '../../utils/logger';
 import { dayKeyOf, addDaysToDayKey, parseDayKeyStart, recentDaysStart } from '../../services/time/day-boundary';
 import { getLlmRegistryStatus } from '../../config/models.config';
+import type { TokenCostScope } from '@wenflow/contracts';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -84,7 +85,7 @@ function parseDays(raw: unknown): number {
  * 解析账号口径（2026-12-02）：默认 all；非法值回落 all，不静默变成某个子集。
  * real = 非虚拟账号（含测试/审计，与总览「真实口径」一致），virtual = 虚拟学习者。
  */
-function parseScope(raw: unknown): CostScope {
+function parseScope(raw: unknown): TokenCostScope {
   return raw === 'real' || raw === 'virtual' ? raw : 'all';
 }
 
@@ -413,7 +414,7 @@ function withPricing(rows: RankEntry[]): RankEntry[] {
 /**
  * GET /api/admin/token-cost/summary?days=7&scope=all|real|virtual
  */
-router.get('/summary', async (req: Request, res: Response) => {
+router.get('/summary', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
@@ -431,14 +432,14 @@ router.get('/summary', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     logger.error('token-cost summary 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
 /**
  * GET /api/admin/token-cost/by-skill?days=7&scope=all|real|virtual
  */
-router.get('/by-skill', async (req: Request, res: Response) => {
+router.get('/by-skill', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
@@ -446,7 +447,7 @@ router.get('/by-skill', async (req: Request, res: Response) => {
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.bySkill } });
   } catch (error: any) {
     logger.error('token-cost by-skill 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -455,7 +456,7 @@ router.get('/by-skill', async (req: Request, res: Response) => {
  * q（D13，2026-10-05）：按 用户ID / 昵称 / 邮箱 过滤（大小写不敏感），先在全量 byUser 上过滤再取 limit；
  * 无 q 时保持原行为（只 enrich Top-limit，避免无谓的全量用户信息查询）。
  */
-router.get('/by-user', async (req: Request, res: Response) => {
+router.get('/by-user', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
@@ -492,14 +493,14 @@ router.get('/by-user', async (req: Request, res: Response) => {
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items } });
   } catch (error: any) {
     logger.error('token-cost by-user 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
 /**
  * GET /api/admin/token-cost/by-model?days=7&scope=all|real|virtual
  */
-router.get('/by-model', async (req: Request, res: Response) => {
+router.get('/by-model', async (req: Request, res: Response, next) => {
   try {
     const days = parseDays(req.query.days);
     const scope = parseScope(req.query.scope);
@@ -507,7 +508,7 @@ router.get('/by-model', async (req: Request, res: Response) => {
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.byModel } });
   } catch (error: any) {
     logger.error('token-cost by-model 失败:', error);
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 

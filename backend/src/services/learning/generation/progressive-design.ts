@@ -15,7 +15,9 @@
  */
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { enqueueBackgroundJob } from '../../jobs/background-job.service';
+import { captureBackgroundJobContext } from '../../jobs/background-job.context';
+import type { StageDesignNextJobPayload } from '../../jobs/handlers/learning-path.jobs';
 import { ownerContextOverride } from './owner-context';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { parseSessionArtifacts } from '../../ai-teaching/checkpoint-shared';
@@ -290,7 +292,7 @@ export async function buildPreviousStageOutcome(
 
 /**
  * stage N 完成 → 后台设计 stage N+1（append-only，restrict 到该 stage）。
- * fire-and-forget：失败只记 warn——学习者可等冷启动兜底（到达未设计 stage 时同步触发）
+ * Durable 队列：失败按指数退避重试；学习者可等冷启动兜底（到达未设计 stage 时同步触发）
  * 或下次生成走库优先/重试链补齐。
  */
 export async function triggerNextStageDesign(
@@ -300,47 +302,29 @@ export async function triggerNextStageDesign(
   nextStageNumber: number,
   previousStageNumber: number
 ): Promise<void> {
-  runBackgroundTask('learning.path.stage-design-next', async () => {    const previousStageOutcome = await buildPreviousStageOutcome(pathId, userId, previousStageNumber);
-    const { createAndClaimGenerationRun } = await import('./run-lifecycle');
-    const { enrichLearningPathWithAnderson } = await import('./stage-enrichment');
-    const path = await prisma.learning_paths.findUnique({
-      where: { id: pathId },
-      select: { description: true, title: true, name: true, subject: true, userId: true, activeGenerationRunId: true },
+  const payload: StageDesignNextJobPayload = {
+    pathId,
+    userId,
+    nextMilestoneId,
+    nextStageNumber,
+    previousStageNumber,
+    context: captureBackgroundJobContext(await ownerContextOverride(userId)),
+  };
+  try {
+    // 幂等键 = 路径 × 目标阶段：同一 stage 的在途/成功任务只设计一次。
+    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 对 failed 幂等键会新建重试行）。
+    await enqueueBackgroundJob({
+      jobType: 'learning.path.stage-design-next',
+      dedupeKey: `learning.path.stage-design-next:${pathId}:${nextMilestoneId}`,
+      payload,
+      maxAttempts: 5,
     });
-    if (!path) return;
-    const run = await createAndClaimGenerationRun(
+  } catch (error) {
+    logger.warn('[progressive-design] 下一阶段设计入队失败（fail-open，等待冷启动/重试链补齐）', {
       pathId,
-      'stageDesign',
-      'stageDesign',
-      1,
-      'append-tasks',
-      path.activeGenerationRunId,
-      { milestoneIds: [nextMilestoneId] }
-    );
-    const { updatePathGenerationStatus } = await import('./run-lifecycle');
-    await updatePathGenerationStatus(pathId, {
-      stageDesign: 'processing',
-      lastError: null,
-      updatedAt: new Date().toISOString(),
-    }, run.id);
-    await enrichLearningPathWithAnderson(
-      pathId,
-      run.id,
-      {
-        userId,
-        description: path.description || path.title || path.name || '个性化学习路径',
-        subject: path.subject || undefined,
-        generationRunId: run.id,
-        userProfile: {},
-      },
-      null,
-      {
-        appendOnly: true,
-        progressive: true,
-        restrictMilestoneIds: [nextMilestoneId],
-        previousStageOutcome,
-      }
-    );
-    logger.info('[progressive-design] 下一阶段设计完成', { pathId, userId, nextStageNumber });
-  }, { pathId, userId, nextStageNumber }, await ownerContextOverride(userId));
+      userId,
+      nextStageNumber,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

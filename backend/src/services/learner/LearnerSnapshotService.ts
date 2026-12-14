@@ -25,10 +25,10 @@ export interface LearnerSnapshotScopeInput {
   mode?: 'global' | 'path' | 'teaching';
 }
 
-function parseJsonSafe(raw: string | null | undefined): any {
+function parseJsonSafe(raw: string | null | undefined): unknown {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
@@ -689,7 +689,9 @@ export class LearnerSnapshotService {
     });
 
     const parsed = parseJsonSafe(path?.aiPromptTemplate);
-    return typeof parsed?.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim() : null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const summary = (parsed as { summary?: unknown }).summary;
+    return typeof summary === 'string' && summary.trim() ? summary.trim() : null;
   }
 
   private async resolvePathUpdatedAt(learningPathId: string): Promise<string | undefined> {

@@ -2,7 +2,7 @@
  * ⚠️ 应急强杀：直接写 SQLite（virtual_sessions / virtual_experiment_leases），
  * 绕过后端状态机与收束逻辑。
  *
- * 优先用 backend/src/scripts/wake-hanging-sessions.ts（走 SessionFinalizationService）；
+ * 优先用 backend/tools/ops/wake-hanging-sessions.ts（走 SessionFinalizationService）；
  * 只有该会话卡死、正常收束反复失败时才用本脚本，且必须显式加 --force。
  *
  * 用法：node scripts/terminate-stuck.mjs <sessionId> --force

@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 describe('adminMemoryReviewApi.recompute 请求预算', () => {
-  const src = readFileSync(resolve(process.cwd(), 'src/api/adminApi.ts'), 'utf8');
+  const src = readFileSync(resolve(process.cwd(), 'src/api/admin/platform.ts'), 'utf8');
 
   it('放宽到 3 分钟，避免服务端 35s 完成但前端先报超时', () => {
     expect(src).toMatch(/\/admin\/memory-review\/\$\{userId\}\/recompute/);

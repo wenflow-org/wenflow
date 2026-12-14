@@ -16,7 +16,7 @@ import {
 function fakeTasks(stage: number, defs: Array<[string, string, number]>) {
   return defs.map(([id, title, minutes], i) => ({
     id, title, description: `${title}-desc`, taskType: 'practice', estimatedMinutes: minutes,
-    acceptanceCriteria: 'ok', order: i, status: 'todo', completedAt: null, rating: null,
+    acceptanceCriteria: 'ok', order: i, status: 'todo', completedAt: null as string | null, rating: null,
     feedback: null, cognitiveLoad: 'medium', cognitiveLevel: 'understand',
     coreConcept: 'c1', linkedConceptId: 'concept-1', linkedConceptName: 'c1', conceptId: null,
     knowledgeType: 'concept', displayLabel: null, transferable: false, learningObjectives: null,

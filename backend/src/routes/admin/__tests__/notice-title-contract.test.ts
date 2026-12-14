@@ -6,6 +6,31 @@ export {};
 
 type RouteHandler = (...args: unknown[]) => unknown;
 
+/** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
+function chain(handlers: RouteHandler[]): RouteHandler {
+  return (async (req, res, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false
+      let forwarded: unknown
+      let failed = false
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) {
+          failed = true
+          forwarded = err
+          return
+        }
+        advanced = true
+      })
+      if (failed) {
+        if (outerNext) return outerNext(forwarded)
+        throw forwarded
+      }
+      if (!advanced) return
+    }
+  }) as RouteHandler
+}
+
+
 const routesByRouter: Array<Record<string, RouteHandler>> = [];
 
 jest.mock('express', () => ({
@@ -19,11 +44,11 @@ jest.mock('express', () => ({
         get: jest.fn(),
         patch: jest.fn(),
         delete: jest.fn(),
-        post: (path: string, handler: RouteHandler) => {
-          routes[`POST ${path}`] = handler;
+        post: (path: string, ...handlers: RouteHandler[]) => {
+          routes[`POST ${path}`] = chain(handlers);
         },
-        put: (path: string, handler: RouteHandler) => {
-          routes[`PUT ${path}`] = handler;
+        put: (path: string, ...handlers: RouteHandler[]) => {
+          routes[`PUT ${path}`] = chain(handlers);
         },
       };
     },

@@ -53,7 +53,7 @@ jest.mock('../../services/learning/goal-conversation.service', () => ({ __esModu
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoalPathVisibleSummary: jest.fn() }))
-jest.mock('../../virtual-lab/learner-memory', () => ({
+jest.mock('../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: jest.fn(async () => null),
   recordCompletedArtifact: jest.fn(),
   writeProfileConceptsAfterLesson: jest.fn()

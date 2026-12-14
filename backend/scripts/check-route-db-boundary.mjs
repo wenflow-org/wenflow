@@ -15,8 +15,9 @@
  *      计数只许下降。防止「文件清零但调用塞进剩余豁免文件」的绕行。
  *
  * 机制：
- *   1. ESLint 侧：`.eslintrc.json` 里的 `no-restricted-imports` override 对
- *      `src/routes/**` 生效；存量违例文件由同文件的 `"off"` override（{@link BASELINE_PATH} 镜像）豁免。
+ *   1. ESLint 侧：`eslint.config.cjs` 的 `no-restricted-imports` / `no-restricted-syntax`
+ *      对 `src/routes/**` 生效；存量违例文件由 `eslint-boundary-exempt.json`（{@link BASELINE_PATH} 镜像）
+ *      的 `"off"` 规则块豁免。
  *   2. 本脚本维护 `eslint-boundary-baseline.json`（排序后的存量清单 + 每文件调用处数），
  *      并保证它与 ESLint 豁免清单一致。`--update` **只允许收缩**：出现基线外的新违规
  *      或任一文件调用处数上涨都会直接失败，需先把代码下沉到 service 层。
@@ -35,7 +36,7 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const SRC = join(ROOT, 'src')
 const ROUTES = join(SRC, 'routes')
 const BASELINE_PATH = join(ROOT, 'eslint-boundary-baseline.json')
-const ESLINT_PATH = join(ROOT, '.eslintrc.json')
+const EXEMPT_PATH = join(ROOT, 'eslint-boundary-exempt.json')
 
 /** 被禁止在 routes 层直接引用的数据库层模块（绝对路径，比较时去掉扩展名） */
 const FORBIDDEN_MODULES = [
@@ -153,21 +154,13 @@ function readBaseline() {
   return JSON.parse(readFileSync(BASELINE_PATH, 'utf8'))
 }
 
-function readEslint() {
-  return JSON.parse(readFileSync(ESLINT_PATH, 'utf8'))
-}
-
-/** 找到承担「存量豁免」职责的 override（rules["no-restricted-imports"] === "off"） */
-function findExemptOverride(eslint) {
-  const idx = (eslint.overrides || []).findIndex(
-    (o) => o && o.rules && o.rules['no-restricted-imports'] === 'off'
-  )
-  if (idx === -1) {
-    throw new Error(
-      '.eslintrc.json 中找不到 no-restricted-imports="off" 的存量豁免 override，无法同步基线。'
-    )
+function readExempt() {
+  if (!existsSync(EXEMPT_PATH)) return []
+  const parsed = JSON.parse(readFileSync(EXEMPT_PATH, 'utf8'))
+  if (!Array.isArray(parsed)) {
+    throw new Error('eslint-boundary-exempt.json 必须是字符串数组（ESLint flat config 的 files 列表）。')
   }
-  return idx
+  return parsed
 }
 
 const { files: current, counts: currentCounts } = scanViolations()
@@ -208,13 +201,12 @@ if (process.argv.includes('--update')) {
     JSON.stringify({ note: NOTE, violations: current, occurrences }, null, 2) + '\n'
   )
 
-  const eslint = readEslint()
-  // 清零后不能写空数组（ESLint schema 要求 files 至少一项）：用不匹配任何文件的占位 glob 保住 override
-  // 结构，后续若有新豁免（--allow-grow）仍能就地同步。
-  eslint.overrides[findExemptOverride(eslint)].files = current.length
-    ? current
-    : ['src/routes/__boundary_cleared__/*.never.ts']
-  writeFileSync(ESLINT_PATH, JSON.stringify(eslint, null, 2) + '\n')
+  // 清零后不能写空数组（ESLint flat config 的 files 至少一项）：用不匹配任何文件的占位 glob
+  // 保住 off 规则块，后续若有新豁免（--allow-grow）仍能就地同步。
+  writeFileSync(
+    EXEMPT_PATH,
+    JSON.stringify(current.length ? current : ['src/routes/__boundary_cleared__/*.never.ts'], null, 2) + '\n'
+  )
 
   const removed = existing ? existingSet.size - current.filter((f) => existingSet.has(f)).length : 0
   const prevTotal = existingCounts
@@ -238,12 +230,10 @@ if (!baseline) {
 const baselineSet = new Set(baseline.violations || [])
 const baselineCounts = baseline.occurrences || null
 
-const eslint = readEslint()
+const exempt = readExempt()
 // 清零占位 glob（见 --update 分支）：不参与漂移比对
 const PLACEHOLDER_EXEMPT = 'src/routes/__boundary_cleared__/*.never.ts'
-const eslintSet = new Set(
-  (eslint.overrides[findExemptOverride(eslint)].files || []).filter((f) => f !== PLACEHOLDER_EXEMPT)
-)
+const eslintSet = new Set(exempt.filter((f) => f !== PLACEHOLDER_EXEMPT))
 
 const newViolations = current.filter((f) => !baselineSet.has(f))
 const staleViolations = [...baselineSet].filter((f) => !current.includes(f))

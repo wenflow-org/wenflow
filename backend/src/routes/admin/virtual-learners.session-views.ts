@@ -1,5 +1,7 @@
 import { type Router, type Request } from 'express';
+import { z } from 'zod';
 import type { goal_conversations } from '../../services/prisma-client-types';
+import { validateBody } from '../../core/validation';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -13,12 +15,12 @@ import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSe
 import { findTeachingSessionsByPathId } from '../../services/admin/session-console.repo';
 import { teachingSessionHistoryOf } from './session-console';
 import { signProjectionToken } from '../../utils/projection-token';
-import { autopilotService } from '../../virtual-lab/autopilot.service';
-import { parseSessionAutopilotOption, startSessionAutopilot } from '../../virtual-lab/session-autopilot';
+import { autopilotService } from '../../modules/virtual-lab/autopilot.service';
+import { parseSessionAutopilotOption, startSessionAutopilot } from '../../modules/virtual-lab/session-autopilot';
 import { classifySessionRunPhase, collectAutopilotErrors } from '../../services/virtual-lab/session-run-phase';
-import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.service';
+import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../../services/virtual-lab/simulated-day.service';
-import { resolveSessionBudget } from '../../virtual-lab/session-budget';
+import { resolveSessionBudget } from '../../modules/virtual-lab/session-budget';
 import { getVirtualLabSettings, updateVirtualLabSettings } from '../../services/virtual-lab-settings.service';
 import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../services/rpm-limit-config.service';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
@@ -26,8 +28,8 @@ import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
 import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
 import { safeJsonParse } from '../../utils/safe-json';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
-import type { StageResults, VirtualSessionRow } from '../../virtual-lab/vlab-types';
-import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../virtual-lab/session-factory';
+import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../modules/virtual-lab/session-factory';
 import {
   parseStoryContext,
   buildSessionConversations,
@@ -36,6 +38,16 @@ import {
   buildSessionSummary,
 } from './virtual-learners.projections';
 import { requireUser } from '../../middleware/require-user';
+
+/**
+ * POST /:id/projection-token 请求体：可选绑定故事/会话；scope 仅 'full' 生效，其余回落 dashboard
+ * （与既有三元表达式一致，不在此收紧）。
+ */
+const projectionTokenBodySchema = z.object({
+  storyId: z.string().optional(),
+  virtualSessionId: z.string().optional(),
+  scope: z.string().optional(),
+}).passthrough().default({});
 
 // ===== 原 virtual-learners.ts L113–L137 =====
 /**
@@ -280,7 +292,7 @@ router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
   }
 });
 
-router.post('/:id/projection-token', async (req: Request, res) => {
+router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     const operatorId = requireUser(req).userId;

@@ -291,3 +291,39 @@ describe('writeCoreVersionToCoreFile：版本号回写保留格式', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(raw);
   });
 });
+
+describe('core-file-loader：结构化条件规则 { when, scope?, text }', () => {
+  const baseYaml = [
+    'skillId: demo-when',
+    'baseVersion: 1',
+    'identity: 测试角色',
+    'channels: [dialogue]',
+    'fields:',
+    '  - name: reply',
+    '    type: string',
+    '    desc: 回复',
+    'constraints: []',
+    'params: { temperature: 0.3, maxTokens: 4000, failurePolicy: retry }',
+  ].join('\n');
+
+  it('合法结构化规则通过校验并保留 scope', () => {
+    const raw = `${baseYaml}\nrules:\n  - 常驻规则\n  - when: "controls.emitCheckpoint === true"\n    scope: turn\n    text: "按契约出题"\n`;
+    const { core, diagnostics } = parseCoreFile('demo-when.yaml', raw);
+    expect(diagnostics).toEqual([]);
+    expect(core?.rules).toEqual([
+      '常驻规则',
+      { when: 'controls.emitCheckpoint === true', scope: 'turn', text: '按契约出题' },
+    ]);
+  });
+
+  it('拦截非法 when 语法、非法 scope、缺 text 与未知键', () => {
+    const bad = `${baseYaml}\nrules:\n  - when: "controls..bad ==="\n    scope: invalid_scope\n    extra: 1\n`;
+    const { core, diagnostics } = parseCoreFile('bad.yaml', bad);
+    expect(core).toBeNull();
+    const codes = diagnostics[0]?.issues?.map((i) => i.code) ?? [];
+    expect(codes).toContain('rules-when-invalid');
+    expect(codes).toContain('rules-scope-invalid');
+    expect(codes).toContain('rules-text-required');
+    expect(codes).toContain('rules-unknown-key');
+  });
+});

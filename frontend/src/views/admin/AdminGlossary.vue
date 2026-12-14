@@ -166,7 +166,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminGlossaryApi } from '@/api/adminApi'
-import { copyText } from './clipboard'
+import { copyText } from '@/utils/clipboard'
 import { toast } from '@/utils/toast'
 import type { CompletionMeta, GlossaryTerm } from './glossaryMeta'
 import { errMsg } from './live'

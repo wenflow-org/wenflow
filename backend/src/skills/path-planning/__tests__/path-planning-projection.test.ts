@@ -28,7 +28,7 @@ describe('时间降维 · path-planning 提示词只带单次坐姿与截止日'
         totalSessions: 30,
       },
     } as any);
-    const td = built.normalizedInput.timeDimensions as Record<string, unknown>;
+    const td = built!.normalizedInput.timeDimensions as Record<string, unknown>;
     expect(td.sessionsLengthMin).toBe(60);
     expect(td.deadlineDate).toBe('2027-01-05');
     expect(td.timeModelVersion).toBe(2);

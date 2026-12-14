@@ -37,7 +37,7 @@ import { deleteLearningPath } from '../tasks/task-completion.service';
 function makeTx() {
   return {
     learning_paths: {
-      findUnique: jest.fn(async () => ({ userId: 'u-1' })),
+      findUnique: jest.fn(async (): Promise<{ userId: string } | null> => ({ userId: 'u-1' })),
       updateMany: jest.fn(async () => ({ count: 1 })),
       delete: jest.fn(async () => ({ id: 'lp-1' })),
     },

@@ -1,10 +1,24 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import userAgentModelConfigService from '../services/userAgentModelConfig.service';
 import { preserveConfiguredSecret, toSecretSafeResponse } from '../utils/secret-redaction';
 import { normalizeEndpointIdentity } from '../utils/endpoint-identity';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
 
 const router = Router();
+
+/**
+ * PUT /:agentId 请求体：endpoint 可省略（保留现值）或显式置 null（回落平台默认）；
+ * 其余字段（model/temperature/maxTokens/enabled…）由服务层按原样消费，故 passthrough。
+ * 请求体本身可缺省（handler 内 `req.body || {}`），用 default({}) 保持空体可继续。
+ */
+const agentModelConfigBodySchema = z.object({
+  endpoint: z.union([z.string(), z.null()], {
+    invalid_type_error: 'endpoint 必须是字符串或 null'
+  }).optional(),
+  apiKey: z.string().nullable().optional()
+}).passthrough().default({});
 
 router.get('/', async (req, res) => {
   try {
@@ -28,7 +42,7 @@ router.get('/:agentId', async (req, res) => {
   }
 });
 
-router.put('/:agentId', async (req, res) => {
+router.put('/:agentId', validateBody(agentModelConfigBodySchema), async (req, res) => {
   try {
     const userId = req.user!.userId;
     const existing = await userAgentModelConfigService.get(userId, req.params.agentId);

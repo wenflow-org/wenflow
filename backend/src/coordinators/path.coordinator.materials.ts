@@ -1,11 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../utils/logger';
 import prisma from '../config/database';
-import {
-  BackgroundTaskRejectedError,
-  backgroundTaskTracker,
-  runBackgroundTask
-} from '../services/background-task-tracker.service';
+import { enqueueBackgroundJob } from '../services/jobs/background-job.service';
+import { captureBackgroundJobContext, runWithBackgroundJobContext, type BackgroundJobTraceContext } from '../services/jobs/background-job.context';
+import { registerBackgroundJobHandler, type BackgroundJobHandler } from '../services/jobs/background-job.worker';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
@@ -138,10 +136,37 @@ export function admitCollectedWebPackImpl(this: any, result: MaterialPackResult)
     return result;
   }
 
-export async function widenCollectedWebPackImpl(this: any, userId: string, result: MaterialPackResult): Promise<MaterialPackResult> {
+  /**
+   * 库中联网资料 → pack（语义化打包；fail-open，任何失败回退采集）。
+   * 独立函数（不依赖 coordinator this）：后台队列 handler 在进程重启后也能复用同一口径。
+   */
+export async function buildWebRecordPackQuietly(
+    userId: string,
+    recordId: string
+  ): Promise<MaterialPackResult | null> {
+    try {
+      const material = readMaterial(userId, recordId);
+      if (!material) return null;
+      return isSemanticMaterialPackEnabled()
+        ? await buildPackFromMaterialAsync(material.record, material.markdown)
+        : buildPackFromMaterial(material.record, material.markdown);
+    } catch (error) {
+      logger.warn('[path-coordinator] 库中联网资料打包失败，回退采集（fail-open）', {
+        recordId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  /** 采集后按入库正文宽化单条 pack（独立函数版本；供 sync 链路与 durable handler 共用）。 */
+export async function widenCollectedWebPackWithLibrary(
+    userId: string,
+    result: MaterialPackResult
+  ): Promise<MaterialPackResult> {
     const materialId = typeof result?.pack?.materialId === 'string' ? result.pack.materialId : '';
     if (!materialId) return result;
-    const rebuilt = await this.buildWebRecordPackQuietly({ id: materialId, userId });
+    const rebuilt = await buildWebRecordPackQuietly(userId, materialId);
     if (!rebuilt?.pack) return result;
     return {
       ...result,
@@ -166,6 +191,10 @@ export async function widenCollectedWebPackImpl(this: any, userId: string, resul
         `资料包已按入库正文重建章节树（sections=${rebuilt.pack.sections.length}，keyPoints=${rebuilt.pack.keyPoints.length}；采集摘要保留为 tldr）`,
       ],
     };
+  }
+
+export async function widenCollectedWebPackImpl(this: any, userId: string, result: MaterialPackResult): Promise<MaterialPackResult> {
+    return widenCollectedWebPackWithLibrary(userId, result);
   }
 
   /**
@@ -232,7 +261,7 @@ export async function resolveMaterialPacksImpl(this: any,
     for (const need of publicNeeds) {
       const libraryRecord = collectorUserId ? findWebRecordByTitle(collectorUserId, String(need?.title || '')) : null;
       if (libraryRecord) {
-        const cached = await this.buildWebRecordPackQuietly(libraryRecord);
+        const cached = await buildWebRecordPackQuietly(collectorUserId, libraryRecord.id);
         if (cached) {
           results.push({
             ...cached,
@@ -306,75 +335,144 @@ export async function resolveMaterialPacksImpl(this: any,
    * 后台采集（批次 B）：预算放宽 90s（脱离 20s 关键路径）；采集（含入库，批次 A）完成后，
    * 等活跃 generation run 清空（不与生成事务竞争 template 写），再按 marker 把近期路径里的
    * pending 占位**原位替换**为真实 pack。重启丢任务=可接受（下次生成库优先命中，资料不丢）。
+   *
+   * Phase 2.4：改为 durable 队列（material.web-collect），重启后可恢复；handler 见本文件底部。
+   * 每次 path 生成请求都是独立业务动作（库优先只按“本次是否已入库”跳过），因此**不设 dedupeKey**——
+   * 用固定 key 会把后续生成对同一标题的再次采集永久挡掉。
    */
 export function dispatchAsyncMaterialCollectionImpl(this: any, 
-    collector: typeof import('../skills/path-material-collect'),
+    _collector: typeof import('../skills/path-material-collect'),
     userId: string,
     needs: MaterialNeed[],
-    placeholders: MaterialPackResult[]
+    _placeholders: MaterialPackResult[]
   ): void {
-    runBackgroundTask('material.web-collect', async () => {
-      const startedAt = Date.now();
-      let collected: MaterialPackResult[];
-      try {
-        collected = await withTimeout(
-          collector.collectMaterialForGoal(needs, { userId }),
-          MATERIAL_COLLECT_ASYNC_BUDGET_MS,
-          () => undefined
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logger.warn('[path-coordinator] 后台联网采集失败（fail-open，资料下次生成经库优先补齐）', {
-          userId,
-          needs: needs.map((need) => need?.title).filter(Boolean),
-          durationMs: Date.now() - startedAt,
-          error: message,
-        });
-        // 2026-10-28 R4 外部评审：失败也回填 not_found，否则占位永远停在「采集中」
-        // （本轮 34 次 90s 超时 → 46 条 pending 长期挂起）。回填后学习者至少能看到
-        // 「没采到 + 原因」，下次生成走库优先重试。
-        const failedPatches: AsyncMaterialPatch[] = needs
-          .map((need) => ({
-            needTitle: String(need?.title || '').trim(),
-            result: {
-              status: 'not_found' as const,
-              pack: null,
-              provenance: [],
-              coverage: { covered: [], missing: [String(need?.title || '').trim()].filter(Boolean) },
-              notes: [`后台联网采集失败（fail-open）：${message}`],
-            },
-          }))
-          .filter((patch) => patch.needTitle);
-        if (failedPatches.length > 0) {
-          await this.patchPathsWithAsyncMaterials(userId, failedPatches);
-        }
-        return;
-      }
-      if (!Array.isArray(collected)) return;
-      // 后台回填同样宽化（与同步链路同口径）：否则异步路径回填进 template 的仍是 5 章节/6 要点。
-      const widened = await this.widenCollectedWebPacks(userId, collected);
-      // not_found 也要回填：否则 pending 占位永远停在「资料采集中」，
-      // 学习者与后续分析都无法区分「还在采」与「没采到」。
-      const patches = widened
-        .map((result, index) => ({ needTitle: String(needs[index]?.title || '').trim(), result }))
-        .filter((patch) => patch.needTitle);
-      if (patches.length === 0) {
-        logger.info('[path-coordinator] 后台联网采集无结果可回填（fail-open）', {
-          userId,
-          durationMs: Date.now() - startedAt,
-        });
-        return;
-      }
-      logger.info('[path-coordinator] 后台联网采集完成，回填结果', {
+    void enqueueBackgroundJob({
+      jobType: MATERIAL_WEB_COLLECT_JOB_TYPE,
+      payload: {
         userId,
-        statuses: patches.map((patch) => patch.result?.status),
-        durationMs: Date.now() - startedAt,
+        needs,
+        context: captureBackgroundJobContext(),
+      } satisfies MaterialWebCollectJobPayload,
+      maxAttempts: 3,
+    }).catch((error) => {
+      // 入队失败保持 fail-open：路径生成不因资料采集排队失败而失败。
+      logger.warn('[path-coordinator] 后台联网采集入队失败（fail-open，资料下次生成经库优先补齐）', {
+        userId,
+        needs: needs.map((need) => need?.title).filter(Boolean),
+        error: error instanceof Error ? error.message : String(error),
       });
-      await this.patchPathsWithAsyncMaterials(userId, patches);
     });
   }
 
-  /** 回填走 materials 域 service（coordinator 无 DB 直连边界）；失败已在其内部 fail-open。 */
+/** 后台联网采集任务类型（Phase 2.4）。 */
+export const MATERIAL_WEB_COLLECT_JOB_TYPE = 'material.web-collect';
+
+export interface MaterialWebCollectJobPayload {
+  userId: string;
+  needs: MaterialNeed[];
+  context?: BackgroundJobTraceContext;
+}
+
+/** 宽化 + 准入（与 coordinator 内 sync/async 链路同口径的独立版本）。 */
+async function widenCollectedWebPacksWithLibrary(
+  userId: string,
+  results: MaterialPackResult[]
+): Promise<MaterialPackResult[]> {
+  const widened = await Promise.all(results.map((result) => widenCollectedWebPackWithLibrary(userId, result)));
+  return widened.map((result) => admitCollectedWebPackImpl(result));
+}
+
+/**
+ * `material.web-collect` handler：采集 → 宽化 → 按 marker 原位回填。
+ * - 采集失败保持原 fail-open：回填 not_found 后正常完成（不重试，避免 150s 采集预算被反复消耗）；
+ * - 其它意外错误向上抛，由队列指数退避重试。
+ */
+export async function runMaterialWebCollectionJob(
+  payload: MaterialWebCollectJobPayload
+): Promise<void> {
+  const { userId, needs } = payload;
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const startedAt = Date.now();
+    let collected: MaterialPackResult[];
+    try {
+      const collector = await import('../skills/path-material-collect');
+      const collectedRaw = await withTimeout(
+        collector.collectMaterialForGoal(needs, { userId }),
+        MATERIAL_COLLECT_ASYNC_BUDGET_MS,
+        () => undefined
+      );
+      collected = Array.isArray(collectedRaw) ? collectedRaw : [];
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn('[path-coordinator] 后台联网采集失败（fail-open，资料下次生成经库优先补齐）', {
+        userId,
+        needs: needs.map((need) => need?.title).filter(Boolean),
+        durationMs: Date.now() - startedAt,
+        error: message,
+      });
+      // 2026-10-28 R4 外部评审：失败也回填 not_found，否则占位永远停在「采集中」
+      // （本轮 34 次 90s 超时 → 46 条 pending 长期挂起）。回填后学习者至少能看到
+      // 「没采到 + 原因」，下次生成走库优先重试。
+      const failedPatches: AsyncMaterialPatch[] = needs
+        .map((need) => ({
+          needTitle: String(need?.title || '').trim(),
+          result: {
+            status: 'not_found' as const,
+            pack: null,
+            provenance: [],
+            coverage: { covered: [], missing: [String(need?.title || '').trim()].filter(Boolean) },
+            notes: [`后台联网采集失败（fail-open）：${message}`],
+          },
+        }))
+        .filter((patch) => patch.needTitle);
+      if (failedPatches.length > 0) {
+        await patchPathsWithAsyncMaterialsFailOpen(userId, failedPatches);
+      }
+      return;
+    }
+    // 后台回填同样宽化（与同步链路同口径）：否则异步路径回填进 template 的仍是 5 章节/6 要点。
+    const widened = await widenCollectedWebPacksWithLibrary(userId, collected);
+    // not_found 也要回填：否则 pending 占位永远停在「资料采集中」，
+    // 学习者与后续分析都无法区分「还在采」与「没采到」。
+    const patches: AsyncMaterialPatch[] = widened
+      .map((result, index) => ({ needTitle: String(needs[index]?.title || '').trim(), result }))
+      .filter((patch) => patch.needTitle);
+    if (patches.length === 0) {
+      logger.info('[path-coordinator] 后台联网采集无结果可回填（fail-open）', {
+        userId,
+        durationMs: Date.now() - startedAt,
+      });
+      return;
+    }
+    logger.info('[path-coordinator] 后台联网采集完成，回填结果', {
+      userId,
+      statuses: patches.map((patch) => patch.result?.status),
+      durationMs: Date.now() - startedAt,
+    });
+    await patchPathsWithAsyncMaterialsFailOpen(userId, patches);
+  });
+}
+
+/** 回填走 materials 域 service（coordinator 无 DB 直连边界）；失败保持 fail-open。 */
+async function patchPathsWithAsyncMaterialsFailOpen(
+  userId: string,
+  patches: AsyncMaterialPatch[]
+): Promise<void> {
+  try {
+    await patchPathsWithAsyncMaterials(userId, patches);
+  } catch (error) {
+    logger.warn('[path-coordinator] 后台资料回填失败（fail-open）', {
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** 由 bootstrap 调用；未注册时 worker 对 material.web-collect 直接落 failed。 */
+export function registerMaterialCollectionBackgroundJobHandlers(): void {
+  const handler: BackgroundJobHandler<MaterialWebCollectJobPayload> = runMaterialWebCollectionJob;
+  registerBackgroundJobHandler(MATERIAL_WEB_COLLECT_JOB_TYPE, handler);
+}
 export async function patchPathsWithAsyncMaterialsImpl(this: any, userId: string, patches: AsyncMaterialPatch[]): Promise<void> {
     try {
       await patchPathsWithAsyncMaterials(userId, patches);

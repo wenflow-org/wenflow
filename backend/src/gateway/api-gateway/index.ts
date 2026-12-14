@@ -10,13 +10,7 @@ import { createRuntimeRetryBudget } from '../../services/reliability-settings.se
 import { platformRpmLimiter, virtualLearnerRpmLimiter, getSimulationModelLimiter } from './rpm-limiter';
 import { GatewayExecutionError } from './failure-classification';
 import { reloadLlmProvidersIfChanged } from '../../config/models.config';
-
-const INTERACTIVE_SKILLS = new Set([
-  'teaching-turn',
-  'teaching-opening',
-  'goal-conversation',
-  'teaching-wrapup',
-]);
+import { resolveExecutionChannel } from './execution-channel';
 
 export class APIGateway {
   private router: APIRouter;
@@ -108,26 +102,28 @@ export class APIGateway {
 
     route = this.applyRouteOverride(route, requestContext.promptRuntimeOverride?.routeOverride);
 
-    // 出站 RPM 限流：虚拟学习者（sourceEntry=simulation）与平台全局两条独立通道。
-    // simulation 内再按模型分桶：平台默认模型（route.source=platform）走主桶（统计/driver 口径
+    // 出站 RPM 限流：执行通道（ExecutionChannel）决定配额桶与排队优先级。
+    // simulation 通道内再按模型分桶：平台默认模型（route.source=platform）走主桶（统计/driver 口径
     // 不变），其它模型（user-provider 绑定 agnes 等分组）各开独立子桶——ds/agnes 并发与 RPM
     // 互不挤占（2026-10-02 模型分组 A/B）。
     // 超预算时在此等待令牌（不报错），让自动驾驶自然变慢；
     // 排队护栏 RPM_QUEUE_WAIT_MS（默认 0=不设限）超时后按 rate_limit 快速失败，
     // 防止饱和时「调用方重试 → 队列更长」的无界放大。
+    // 注意：sourceEntry 仍是身份字段——这里只把它交给纯函数派生执行策略，不落库、不改写。
+    const channel = resolveExecutionChannel({
+      sourceEntry: executionContext.sourceEntry,
+      skillId: normalizedCaller.skillId,
+    });
     let rpmLimiter = platformRpmLimiter;
-    if (executionContext.sourceEntry === 'simulation') {
+    if (channel.kind === 'simulation') {
       rpmLimiter = route.source === 'platform'
         ? virtualLearnerRpmLimiter
         : getSimulationModelLimiter(route.model);
     }
     const queueWaitMs = Number(process.env.RPM_QUEUE_WAIT_MS) > 0 ? Number(process.env.RPM_QUEUE_WAIT_MS) : 0;
-    const priority = normalizedCaller.skillId && INTERACTIVE_SKILLS.has(normalizedCaller.skillId)
-      ? 'high'
-      : 'normal';
     const releaseRpm = await rpmLimiter.acquire({
       maxWaitMs: queueWaitMs,
-      priority,
+      priority: channel.priority,
       signal: executionContext.abortSignal,
     });
     if (releaseRpm === null) {

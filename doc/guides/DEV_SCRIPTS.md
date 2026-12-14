@@ -57,6 +57,7 @@ node scripts/<名字>.mjs [参数]
 2. **只读脚本不写库**：`audit-*` 全部为只读审计，可安全执行。
 3. **`--strict` 控制失败退出**：门禁类脚本默认 warn + 退出码 0，`--strict` 退出码 1（CI 使用 strict）。
 4. **别名优先**：优先使用根 `package.json` 暴露的 `npm run` 入口（见 §6）。
+5. **启动入口唯一**：本地开发只保留 `npm run dev`（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`），生产只保留 `docker-start.sh`。`dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 已移除；Nginx 模式用 `npm run dev -- -UseNginx`，局域网模式用 `npm run dev -- -Lan [-LanIP <ip>]`。`start-lan.ps1` 仅作历史排查存档，不再有 npm 别名。
 
 ---
 
@@ -174,9 +175,9 @@ node scripts/<名字>.mjs [参数]
 | `wake-hanging-sessions.ts` | 收束悬挂会话（默认只列，`--apply` 才走 `SessionFinalizationService`） |
 | `terminate-stuck.mjs` | ⚠️ 应急强杀：直写 `virtual_sessions` / 删租约，绕过收束状态机；必须带 `--force`，常态优先用 `wake-hanging-sessions.ts` |
 | `purge-soft-deleted-users.ts` | 物理删除已软删用户（默认只统计，`--apply` 才删除） |
-| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system、`--confirm-quiesced`、VACUUM 后 `quick_check`） |
+| `database:vacuum`（`operations/database-vacuum.cli.js`） | SQLite 空间回收（main+system，配置 `TELEMETRY_DATABASE_URL` 时含 telemetry；`--confirm-quiesced`、VACUUM 后 `quick_check`） |
 | `migrate-database-secrets.ts --mode={db,mcp}` | 密钥迁移（db = 数据库各表，mcp = `config/mcp.json`；默认 audit） |
-| `migrate-telemetry-db.ts` | 独立遥测库初始化/搬迁（默认 dry-run，`--apply` 才写） |
+| `telemetry:migrate:deploy` / `migrate-telemetry-db.ts` | 遥测库结构由 `prisma/telemetry` 迁移管理（deploy 为纯 JS `scripts/deploy-telemetry-schema.js`，Docker runtime 可直接执行）；后者只做历史数据搬迁（默认 dry-run） |
 | `adopt-prisma-baseline.ts` / `verify-prisma-clean-replay.ts` | Prisma baseline 采纳 / 干净重放 |
 | `audit-sensitive-storage.ts --apply` | 权限审计 / 修复 |
 

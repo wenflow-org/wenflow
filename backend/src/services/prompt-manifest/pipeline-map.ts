@@ -84,11 +84,11 @@ const CODE_ENTRY: Record<string, Array<{ label: string; file: string }>> = {
   profile: [
     { label: 'outbox 事件消费注册', file: 'backend/src/bootstrap/schedulers.ts' },
     { label: '学习者快照刷新', file: 'backend/src/services/learner/LearnerSnapshotRefreshService.ts' },
-    { label: '长期记忆写回', file: 'backend/src/virtual-lab/learner-memory.ts' },
+    { label: '长期记忆写回', file: 'backend/src/modules/virtual-lab/learner-memory.ts' },
   ],
   simulation: [
     { label: '仿真执行体（Goal/Path/Learn 驱动）', file: 'backend/src/coordinators/simulation.execution.ts' },
-    { label: '自动驾驶（后台长任务/并发/恢复）', file: 'backend/src/virtual-lab/autopilot.service.ts' },
+    { label: '自动驾驶（后台长任务/并发/恢复）', file: 'backend/src/modules/virtual-lab/autopilot.service.ts' },
     { label: '旁路裁判/保真审计入口', file: 'backend/src/routes/admin/session-audits.ts' },
   ],
 };
@@ -158,9 +158,15 @@ function oneLine(text: unknown, max = 90): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-// 条件规则两种写法：显式标记 〔when:<条件>〕（2026-11-30 起）与旧的「若输入提供…」开头（规则段仍兼容）。
-// 实现见 skills/teaching-turn（splitConditionalRules）；这里只做统计，口径必须跟它一致，否则计数归零。
+// 条件规则三种写法：结构化 { when, scope?, text }、显式标记 〔when:<条件>〕与旧的「若输入提供…」开头。
+// 实现见 prompt-lab/conditional-rules（splitConditionalRules）；这里只做统计，口径必须跟它一致，否则计数归零。
 const CONDITIONAL_RULE_LEAD = /^(?:〔when:|若输入提供|如果输入提供|若 classroomEventContext)/;
+function isConditionalRuleEntry(entry: unknown): boolean {
+  if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+    return typeof (entry as { when?: unknown }).when === 'string';
+  }
+  return CONDITIONAL_RULE_LEAD.test(String(entry));
+}
 
 // 函数体对 core 是防御式读取（core?.identity），所以允许传 undefined
 function identityLine(core: CoreDoc | undefined): string {
@@ -307,7 +313,7 @@ export function buildPipelineMap(): PipelineMap {
       ruleCount: Array.isArray(core?.rules) ? core.rules.length : 0,
       constraintCount: Array.isArray(core?.constraints) ? core.constraints.length : 0,
       conditionalRuleCount: Array.isArray(core?.rules)
-        ? core.rules.filter((r: unknown) => CONDITIONAL_RULE_LEAD.test(String(r))).length
+        ? core.rules.filter(isConditionalRuleEntry).length
         : 0,
       phases: rc?.businessState?.phases || [],
       contextMode: rc?.contextMode || null,

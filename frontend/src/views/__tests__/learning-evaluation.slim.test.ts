@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../test-utils/learningPageSource';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /* 源码按行解析的断言（下面的 '}\n' / '\n}\n' 切片）必须先归一换行：仓库
@@ -27,7 +28,7 @@ const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8').replace(/
 const card = read('../../components/CompletionCard.vue');
 const page = read('../LearningEvaluationPage.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
-const learn = read('../learner/V2LearningPage.vue');
+const learn = readLearningPageSource();
 
 /** 注释里会复述被删掉的旧实现，断言前一律剥注释 */
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');

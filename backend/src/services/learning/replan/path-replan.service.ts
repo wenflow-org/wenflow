@@ -201,6 +201,20 @@ async function executeDownstreamReplan(context: {
       });
     });
 
+    /* 回退快照兜底（2026-12-14 E2E 走查）：多阶段重排首阶段虽会在事务里追加快照，
+       但后续阶段/其它后台写会整包重写 aiPromptTemplate，实测重排后快照丢失，
+       「回退上次调整」永久不可用。这里在开跑前按当前库内状态生成一份快照，
+       收尾事务里发现缺失就补写（已有同范围快照则跳过，避免重复）。 */
+    const preReplanSnapshot = buildReplanContentSnapshot({
+      pathId,
+      milestones,
+      reason: data.reason || null,
+      triggerSource: data.triggerSource || null,
+      mode: data.mode || 'overwrite',
+      fromStageNumber,
+      pathEstimatedHours: freshPath.estimatedHours ?? null,
+    });
+
     await redesignMilestoneRange(
       freshPath,
       milestones,
@@ -212,6 +226,22 @@ async function executeDownstreamReplan(context: {
     // 收尾：run 成功落库（阶段任务已逐阶段写入）
     await withTransaction(async (tx) => {
       await assertGenerationRunFence(tx, pathId, runId);
+      const settledTemplate = parsePathPromptTemplate((await tx.learning_paths.findUnique({
+        where: { id: pathId },
+        select: { aiPromptTemplate: true },
+      }))?.aiPromptTemplate || null);
+      const priorIds = preReplanSnapshot.priorTaskIds.join(',');
+      const alreadySnapshotted = readReplanSnapshots(settledTemplate)
+        .some((snap) => snap.priorTaskIds.join(',') === priorIds);
+      if (!alreadySnapshotted && preReplanSnapshot.milestones.length > 0) {
+        await tx.learning_paths.update({
+          where: { id: pathId },
+          data: {
+            aiPromptTemplate: JSON.stringify(appendReplanSnapshot(settledTemplate, preReplanSnapshot)),
+            updatedAt: new Date(),
+          },
+        });
+      }
       await tx.path_generation_runs.update({
         where: { id: runId },
         data: {

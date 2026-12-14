@@ -262,7 +262,7 @@ describe('SessionCockpit 双模式', () => {
     // 学习阶段仍在进行（中断），但不是「正在查看」
     expect(learning.classes()).toContain('cp-steptab--active');
     expect(learning.classes()).not.toContain('cp-steptab--current');
-    expect(learning.find('.cp-steptab__mark').text()).toBe('●');
+    expect(learning.find('.cp-steptab__mark-dot').exists()).toBe(true);
     // 状态胶囊整个退役：Tab 里不再有任何 .cp-steptab__state
     expect(wrapper.findAll('.cp-steptab__state')).toHaveLength(0);
     /* 2026-12-11 浅色走查：异常前缀单独成一段（语义色 600），
@@ -423,7 +423,7 @@ describe('SessionCockpit 双模式', () => {
        本夹具没有课程树（learnLessons 为空），读数据实为空，所以这里只验符号与 active 档；
        读数带「已暂停 ·」的分支由 cockpit-stages 单测覆盖（那里给了课表）。 */
     expect(learn.classes()).toContain('cp-steptab--active');
-    expect(learn.find('.cp-steptab__mark').text()).toBe('●');
+    expect(learn.find('.cp-steptab__mark-dot').exists()).toBe(true);
     w.unmount();
   });
   /* 2026-12-05 归位：建议不再横跨四阶段，落到触发它的课次的 04 总结 里。
@@ -583,8 +583,8 @@ describe('SessionCockpit 双模式', () => {
 
     const wrapper = await mountCockpit('session-real', 'ts_real_1');
     const steps = wrapper.findAll('.cp-steptab');
-    expect(steps[2].find('.cp-steptab__mark').text()).toBe('●');
-    expect(steps[3].find('.cp-steptab__mark').text()).toBe('●');
+    expect(steps[2].find('.cp-steptab__mark-dot').exists()).toBe(true);
+    expect(steps[3].find('.cp-steptab__mark-dot').exists()).toBe(true);
     expect(steps[2].classes()).not.toContain('cp-steptab--done');
     expect(steps[3].classes()).not.toContain('cp-steptab--done');
     wrapper.unmount();
@@ -616,7 +616,7 @@ describe('SessionCockpit 双模式', () => {
     const wrapup = wrapper.findAll('.cp-steptab').find((el) => el.find('.cp-steptab__name').text() === '总结')!;
     /* 2026-12-05：进行态由 ● 承担（胶囊退役）；读数改报已生成篇数 `3 篇`，
        不再写「已出总结 3/7 课」——分母与「学习」格同值，两格并排读成活重复。 */
-    expect(wrapup.find('.cp-steptab__mark').text()).toBe('●');
+    expect(wrapup.find('.cp-steptab__mark-dot').exists()).toBe(true);
     expect(wrapup.find('.cp-steptab__num').text()).toBe('3 篇');
     expect(wrapup.classes()).toContain('cp-steptab--active');
     expect(wrapup.classes()).not.toContain('cp-steptab--done');

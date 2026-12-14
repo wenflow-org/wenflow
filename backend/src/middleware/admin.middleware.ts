@@ -113,7 +113,11 @@ export const adminMiddleware = async (
       if (!session || session.revokedAt !== null || session.expiresAt.getTime() <= Date.now()) {
         return res.status(403).json({
           success: false,
-          error: { message: '会话已吊销或过期' }
+          error: {
+            message: '会话已吊销或过期',
+            // 稳定错误码：前端据此清会话跳登录，不再匹配中文文案
+            code: 'ADMIN_SESSION_REVOKED'
+          }
         });
       }
       touchLastSeen(sessionJti);

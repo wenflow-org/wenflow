@@ -41,7 +41,7 @@ import {
   LEARN_CLOSURE_LOOP_BREAK_TURNS,
   LEARN_JUDGE_COMPLETION_MASTERY_THRESHOLD,
 } from '../simulation.learn.steps'
-import { buildLearnerMemorySnapshot } from '../../virtual-lab/learner-memory'
+import { buildLearnerMemorySnapshot } from '../../modules/virtual-lab/learner-memory'
 
 const teacherDone = {
   isCompletion: true,

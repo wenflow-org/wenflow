@@ -2,6 +2,30 @@ export {}
 
 type RouteHandler = (...args: any[]) => any
 
+/** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
+function chain(handlers: RouteHandler[]): RouteHandler {
+  return (async (req: any, res: any, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false
+      let forwarded: unknown
+      let failed = false
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) {
+          failed = true
+          forwarded = err
+          return
+        }
+        advanced = true
+      })
+      if (failed) {
+        if (outerNext) return outerNext(forwarded)
+        throw forwarded
+      }
+      if (!advanced) return
+    }
+  }) as RouteHandler
+}
+
 const routes: Record<string, RouteHandler> = {}
 const findUnique = jest.fn()
 const update = jest.fn()
@@ -12,10 +36,10 @@ jest.mock('express', () => ({
   __esModule: true,
   default: {
     Router: () => ({
-      get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-      put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-      post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler },
-      delete: (path: string, handler: RouteHandler) => { routes[`DELETE ${path}`] = handler }
+      get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = chain(handlers) },
+      put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = chain(handlers) },
+      post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = chain(handlers) },
+      delete: (path: string, ...handlers: RouteHandler[]) => { routes[`DELETE ${path}`] = chain(handlers) }
     })
   }
 }))

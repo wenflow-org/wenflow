@@ -13,11 +13,10 @@
  *  - 对话页不再渲染任何 gen-pill。
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { genStageLabel, isGenerationSettled } from '../learningPathProgress';
+import { goalConversationBundle } from '../../../test-utils/goalConversationBundle';
 
-const goalSource = readFileSync(resolve(__dirname, '../V2GoalConversation.vue'), 'utf8');
+const goalSource = goalConversationBundle.source;
 
 describe('生成阶段短语与终态判据', () => {
   it('阶段计数夹紧：脏数据 done>total 不产「7/4」，缺计数不产空括号', () => {

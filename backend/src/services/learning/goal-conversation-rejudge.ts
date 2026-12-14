@@ -252,13 +252,7 @@ export async function kickPathGeneration(
   }
 
   pathOrchestrator.runGoalAsync(request, {
-    onSuccess: () => {
-      logger.info('硬规则触发：异步学习路径生成成功', { conversationId: input.conversation.id, pathId: input.pathId });
-    },
-    onError: async (pathError) => {
-      logger.error('硬规则触发：异步学习路径生成失败', { conversationId: input.conversation.id, pathId: input.pathId, error: String(pathError) });
-      await learningService.markActiveGenerationFailed(input.pathId, pathError, input.runId);
-    }
+    failureAction: { type: 'markActiveGenerationFailed', pathId: input.pathId, runId: input.runId },
   });
 }
 

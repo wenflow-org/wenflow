@@ -79,11 +79,16 @@ describe('接线（源码守卫）', () => {
     expect(visuals).toContain('const endIntent = resolveEndIntent(precheck)');
     expect(visuals).toContain('learnerSkipRequested: resolveSkipExplanationRequest(precheck).requested');
     expect(visuals).not.toContain('detectEndIntent');
-    expect(source('teaching-turn-engine.ts')).toContain('peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck)');
+    // Phase 3.2.2：伴学触发块迁到教学回合后评估阶段模块，源码守卫合并读取入口与阶段模块。
+    expect([
+      source('teaching-turn-engine.ts'),
+      source('teaching-turn-engine.evaluation.ts'),
+    ].join('\n')).toContain('peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck)');
   });
 
   it('判定在进板书准备之前起跑；恢复续讲（没有学生新输入）不判', () => {
-    const engine = source('teaching-turn-engine.ts');
+    // Phase 3.2.2：上下文装配与阶段决策同属 teaching-turn-engine.context.ts，顺序守卫在该文件内继续有效。
+    const engine = source('teaching-turn-engine.context.ts');
     const start = engine.indexOf('const precheckPending = isResumeContinue ? null : startTurnPrecheck(');
     expect(start).toBeGreaterThan(0);
     expect(start).toBeLessThan(engine.indexOf('await prepareTurnBoardContext(boardCtx)'));

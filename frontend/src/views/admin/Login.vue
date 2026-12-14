@@ -142,6 +142,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminAuthApi, markAdminSession } from '@/api/adminApi'
 import { toast } from '../../utils/toast'
 import { consumeAuthFlashMessage } from '../../utils/authFlash'
+import { localStorageSafe, sessionStorageSafe, STORAGE_KEYS } from '../../utils/storage'
 
 const router = useRouter()
 const route = useRoute()
@@ -226,8 +227,8 @@ const handleLogin = async () => {
       const { user } = response.data.data
 
       markAdminSession(loginForm.remember)
-      const storage = loginForm.remember ? localStorage : sessionStorage
-      storage.setItem('admin_user', JSON.stringify(user))
+      const storage = loginForm.remember ? localStorageSafe : sessionStorageSafe
+      storage.setItem(STORAGE_KEYS.ADMIN_USER, JSON.stringify(user))
 
       toast.success('登录成功')
       await router.replace(safeRedirect())

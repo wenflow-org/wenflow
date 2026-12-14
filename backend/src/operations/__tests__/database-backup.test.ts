@@ -17,6 +17,7 @@ import {
 
 const MAIN_TABLES = ['users', 'learning_paths', 'path_generation_runs', 'domain_event_outbox', 'learner_projections']
 const SYSTEM_TABLES = ['agent_prompts', 'agent_contracts', 'agent_field_routings', 'prompt_eval_cases']
+const TELEMETRY_TABLES = ['agent_call_logs', 'prompt_call_logs', 'llm_execution_attempts']
 
 describe('database backup', () => {
   let workspace: string
@@ -25,6 +26,7 @@ describe('database backup', () => {
   let backupRoot: string
   let mainPath: string
   let systemPath: string
+  let telemetryPath: string
   let previousKeys: string | undefined
   let previousCurrentKey: string | undefined
   const key = randomBytes(32).toString('base64')
@@ -36,10 +38,12 @@ describe('database backup', () => {
     backupRoot = join(workspace, 'external-backups')
     mainPath = join(workspace, 'data', 'main.db')
     systemPath = join(workspace, 'data', 'system.db')
+    telemetryPath = join(workspace, 'data', 'telemetry.db')
     await mkdir(projectRoot)
     await mkdir(join(workspace, 'data'))
     await createFixtureDatabase('main', mainPath, backendRoot)
     await createFixtureDatabase('system', systemPath, backendRoot)
+    await createFixtureDatabase('telemetry', telemetryPath, backendRoot)
     previousKeys = process.env.SECRET_ENCRYPTION_KEYS
     previousCurrentKey = process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID
     process.env.SECRET_ENCRYPTION_KEYS = `v1:${key}`
@@ -112,6 +116,36 @@ describe('database backup', () => {
     await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
   })
 
+  it('配置独立遥测库时备份三库，并按遥测 migration 目录校验', async () => {
+    const result = await createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      telemetryDatabaseUrl: `file:${telemetryPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })
+
+    expect(result.manifest.databases.map(database => database.role)).toEqual(['main', 'system', 'telemetry'])
+    expect(result.manifest.databases.map(database => database.file)).toEqual(['main.db', 'system.db', 'telemetry.db'])
+    await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
+  })
+
+  it('遥测库与主库指向同一文件时拒绝备份', async () => {
+    await expect(createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      telemetryDatabaseUrl: `file:${mainPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })).rejects.toThrow('不能指向同一个文件')
+  })
+
   it('不确认停写时拒绝执行，篡改备份后验证失败', async () => {
     await expect(createDatabaseBackup({
       backendRoot,
@@ -172,16 +206,22 @@ async function fileHash(filePath: string) {
   return createHash('sha256').update(await readFile(filePath)).digest('hex')
 }
 
-async function createFixtureDatabase(role: 'main' | 'system', filePath: string, backendRoot: string) {
-  const migrationName = role === 'main' ? '20260717000000_main_baseline' : '20260717000000_system_baseline'
+async function createFixtureDatabase(role: 'main' | 'system' | 'telemetry', filePath: string, backendRoot: string) {
+  const migrationName = role === 'main'
+    ? '20260717000000_main_baseline'
+    : role === 'system'
+      ? '20260717000000_system_baseline'
+      : '20261214140000_telemetry_baseline'
   const migrationDirectory = role === 'main'
     ? join(backendRoot, 'prisma', 'migrations', migrationName)
-    : join(backendRoot, 'prisma', 'system', 'migrations', migrationName)
+    : role === 'system'
+      ? join(backendRoot, 'prisma', 'system', 'migrations', migrationName)
+      : join(backendRoot, 'prisma', 'telemetry', 'migrations', migrationName)
   await mkdir(migrationDirectory, { recursive: true })
-  const migrationSql = role === 'main' ? '-- main fixture\n' : '-- system fixture\n'
+  const migrationSql = role === 'main' ? '-- main fixture\n' : role === 'system' ? '-- system fixture\n' : '-- telemetry fixture\n'
   await writeFile(join(migrationDirectory, 'migration.sql'), migrationSql)
   const checksum = createHash('sha256').update(migrationSql).digest('hex')
-  const tables = role === 'main' ? MAIN_TABLES : SYSTEM_TABLES
+  const tables = role === 'main' ? MAIN_TABLES : role === 'system' ? SYSTEM_TABLES : TELEMETRY_TABLES
   const database = await openDatabase(filePath, sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE)
   try {
     await executeSql(database, `

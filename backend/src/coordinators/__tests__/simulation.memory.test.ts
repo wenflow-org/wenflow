@@ -41,8 +41,8 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 // 只替换落库出口，保留真实 deriveCuratedSelfState（被测的接线逻辑）
-jest.mock('../../virtual-lab/learner-memory', () => {
-  const actual = jest.requireActual('../../virtual-lab/learner-memory')
+jest.mock('../../modules/virtual-lab/learner-memory', () => {
+  const actual = jest.requireActual('../../modules/virtual-lab/learner-memory')
   return {
     __esModule: true,
     ...actual,

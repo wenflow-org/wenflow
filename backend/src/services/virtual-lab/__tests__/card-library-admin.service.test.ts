@@ -2,6 +2,7 @@
  * 卡库删除守卫（2026-12-12）：只删无账号、未被派生的自建/导入模板卡。
  */
 import { CardDeleteError, CardLibraryAdminService, assertCardDeletable } from '../card-library-admin.service';
+import type { CascadeDeleteManifest } from '../virtual-cleanup.service';
 
 const base = {
   id: 'card-1',
@@ -36,7 +37,10 @@ describe('assertCardDeletable', () => {
 });
 
 describe('CardLibraryAdminService.deleteCustomCard', () => {
-  const cleanup = { cascadeDeleteProfile: jest.fn(async () => ({ profileId: 'card-1' })) };
+  // 本套件只关心「是否走到级联删除、带什么参数」；manifest 其余计数不参与断言。
+  const cleanup = {
+    cascadeDeleteProfile: jest.fn(async () => ({ profileId: 'card-1' } as CascadeDeleteManifest)),
+  };
 
   beforeEach(() => cleanup.cascadeDeleteProfile.mockClear());
 

@@ -56,15 +56,18 @@ describe('extractHttpUrls · 性质', () => {
 
 describe('isSafePublicHttpUrl · 性质', () => {
   // 私有 / 保留段：10/8、127/8、0/8、169.254/16、172.16/12、192.168/16、100.64/10
-  const privateIpv4 = fc.nat({ max: 6 }).chain((kind) => {
+  // 各分支的 tuple 字面量元组类型不同，显式收敛为四元组，chain 才有统一返回类型。
+  // fixed(n) 用 number 入参把 fc.constant 的 T 收敛为 number（否则是字面量类型，Arbitrary 不变型）。
+  const fixed = (n: number) => fc.constant(n);
+  const privateIpv4: fc.Arbitrary<[number, number, number, number]> = fc.nat({ max: 6 }).chain((kind) => {
     switch (kind) {
-      case 0: return fc.tuple(fc.constant(10), octet, octet, octet);
-      case 1: return fc.tuple(fc.constant(127), octet, octet, octet);
-      case 2: return fc.tuple(fc.constant(0), octet, octet, octet);
-      case 3: return fc.tuple(fc.constant(169), fc.constant(254), octet, octet);
-      case 4: return fc.tuple(fc.constant(172), fc.integer({ min: 16, max: 31 }), octet, octet);
-      case 5: return fc.tuple(fc.constant(192), fc.constant(168), octet, octet);
-      default: return fc.tuple(fc.constant(100), fc.integer({ min: 64, max: 127 }), octet, octet);
+      case 0: return fc.tuple(fixed(10), octet, octet, octet);
+      case 1: return fc.tuple(fixed(127), octet, octet, octet);
+      case 2: return fc.tuple(fixed(0), octet, octet, octet);
+      case 3: return fc.tuple(fixed(169), fixed(254), octet, octet);
+      case 4: return fc.tuple(fixed(172), fc.integer({ min: 16, max: 31 }), octet, octet);
+      case 5: return fc.tuple(fixed(192), fixed(168), octet, octet);
+      default: return fc.tuple(fixed(100), fc.integer({ min: 64, max: 127 }), octet, octet);
     }
   });
 

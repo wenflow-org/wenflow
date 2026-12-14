@@ -586,7 +586,7 @@ defineExpose({ refresh })
 .xsp__facts { display: flex; gap: 16px; flex-wrap: wrap; margin: 0; }
 .xsp__facts > div { display: flex; align-items: baseline; gap: 6px; }
 .xsp__facts dt { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.xsp__facts dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 500; }
+.xsp__facts dd { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
 .xsp__sep { width: 1px; height: 14px; background: var(--mk-line); flex: none; }
 .xsp__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .xsp__foot {

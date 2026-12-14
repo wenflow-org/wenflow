@@ -1,6 +1,9 @@
 // 认证路由
 import express from 'express';
 import { z } from 'zod';
+import { loginRequestSchema, registerRequestSchema } from '@wenflow/contracts/schemas';
+import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, UnauthorizedError, ValidationError } from '../core/app-error';
 import authService, { InvalidCredentialsError, ResetTokenInvalidError, UsernameTakenError } from '../services/auth/auth.service';
 import { getPlatformSettings } from '../services/platform-settings.service';
 import { loginRateLimitMiddleware, recordLoginAttempt } from '../middleware/login-rate-limit.middleware';
@@ -145,30 +148,12 @@ router.get('/registration-status', async (req, res, next) => {
   }
 });
 
-// 验证 schema
-// 用户名白名单：Unicode 字母/数字/下划线/连字符（禁止控制字符与 HTML 注入面）
-const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
-const registerSchema = z.object({
-  name: z.string()
-    .min(2, '用户名至少 2 位')
-    .max(64, '用户名最长 64 位')
-    .regex(USERNAME_PATTERN, '用户名仅支持字母、数字、下划线和连字符'),
-  password: z.string()
-    .min(8, '密码至少 8 位')
-    .max(1024, '密码最长 1024 位')
-    .regex(/[a-zA-Z]/, '密码必须包含字母')
-    .regex(/[0-9]/, '密码必须包含数字'),
-  remember: z.boolean().optional(),
-});
-
-const loginSchema = z.object({
-  name: z.string().min(1, '用户名不能为空').max(64, '用户名最长 64 位'),
-  password: z.string().min(1, '密码不能为空').max(1024, '密码最长 1024 位'),
-  remember: z.boolean().optional(),
-});
+// 验证 schema：认证域契约统一由 @wenflow/contracts 提供（前端同步引用同一份字段定义）
+const registerSchema = registerRequestSchema;
+const loginSchema = loginRequestSchema;
 
 // 注册
-router.post('/register', async (req, res, next) => {
+router.post('/register', validateBody(registerSchema), async (req, res, next) => {
   let clientIP = 'unknown';
 
   try {
@@ -223,7 +208,7 @@ router.post('/register', async (req, res, next) => {
     }
 
     // 验证请求数据
-    const data = registerSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
 
     // 调用服务
     const result = await authService.register(data);
@@ -245,25 +230,12 @@ router.post('/register', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
     }
 
     // 用户名冲突以 409 返回（统一业务错误码，消除 500/201 的枚举差异）
     if (error instanceof UsernameTakenError) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          message: error.message,
-          code: error.code,
-          status: error.status
-        }
-      });
+      return next(new AppError(error.message, { status: 409, code: error.code }));
     }
 
     recordRegisterAttempt(clientIP, false);
@@ -272,12 +244,12 @@ router.post('/register', async (req, res, next) => {
 });
 
 // 登录
-router.post('/login', loginRateLimitMiddleware, async (req, res, next) => {
+router.post('/login', loginRateLimitMiddleware, validateBody(loginSchema), async (req, res, next) => {
   let loginName: string | undefined;
 
   try {
     // 验证请求数据
-    const data = loginSchema.parse(req.body) as { name: string; password: string; remember?: boolean };
+    const data = req.body as { name: string; password: string; remember?: boolean };
     loginName = data.name;
     const clientIP = req.ip || 'unknown';
 
@@ -298,13 +270,7 @@ router.post('/login', loginRateLimitMiddleware, async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
     }
 
     if (error instanceof InvalidCredentialsError && loginName) {
@@ -484,11 +450,27 @@ const changePasswordSchema = z.object({
     .regex(/[0-9]/, '新密码必须包含数字'),
 });
 
+/** 验证 token：空令牌在入口就 400，不再把任意 body 带进 service。 */
+const verifyBodySchema = z.object({
+  token: z.string().trim().min(1, 'Token 不能为空').max(4096, 'Token 过长'),
+});
+
+/** 忘记密码：用户名必填、去空白、限长（防枚举扫描与超长输入）。 */
+const forgotPasswordBodySchema = z.object({
+  name: z.string().trim().min(1, '请输入正确的用户名').max(64, '请输入正确的用户名'),
+});
+
+/** 重置密码：一次性令牌 + 与改密同口径的新密码规则。 */
+const resetPasswordBodySchema = z.object({
+  token: z.string().trim().min(1, '重置令牌不能为空').max(4096, '重置令牌过长'),
+  newPassword: changePasswordSchema.shape.newPassword,
+});
+
 router.post('/change-password', authMiddleware, changePasswordLimiter, async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
-      return res.status(401).json({ success: false, error: { message: '未登录' } });
+      throw new UnauthorizedError('未登录');
     }
 
     const data = changePasswordSchema.parse(req.body);
@@ -500,40 +482,24 @@ router.post('/change-password', authMiddleware, changePasswordLimiter, async (re
     });
   } catch (error: any) {
     if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors?.[0]?.message || '数据验证失败',
-          details: error.errors
-        }
-      });
+      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
     }
     if (error instanceof InvalidCredentialsError) {
       // 注意：这里不能返回 401——前端拦截器会把任何 401 当作会话失效强制登出。
       // 当前密码错误是业务校验失败，用 400 表达。
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: '当前密码不正确',
-          code: 'PASSWORD_MISMATCH',
-          status: 400
-        }
-      });
+      return next(new AppError('当前密码不正确', { status: 400, code: 'PASSWORD_MISMATCH' }));
     }
     next(error);
   }
 });
 
 // 验证 Token (protected endpoint)
-router.post('/verify', verifyLimiter, async (req, res, next) => {
+router.post('/verify', verifyLimiter, validateBody(verifyBodySchema), async (req, res, next) => {
   try {
     const { token } = req.body;
 
     if (!token) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'Token 不能为空' }
-      });
+      throw new BadRequestError('Token 不能为空');
     }
 
     const user = await authService.verifyToken(token);
@@ -548,14 +514,11 @@ router.post('/verify', verifyLimiter, async (req, res, next) => {
 });
 
 // 忘记密码：提交用户名，若存在则生成重置令牌并发送（统一响应防枚举）
-router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) => {
+router.post('/forgot-password', forgotPasswordLimiter, validateBody(forgotPasswordBodySchema), async (req, res, next) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name || name.length > 64) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '请输入正确的用户名' }
-      });
+      throw new BadRequestError('请输入正确的用户名');
     }
 
     await authService.requestPasswordReset(name);
@@ -569,6 +532,8 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) =>
       }
     });
   } catch (error: any) {
+    // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
+    if (error instanceof AppError) return next(error);
     logger.error('申请密码重置失败:', error);
     res.status(500).json({
       success: false,
@@ -578,35 +543,23 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) =>
 });
 
 // 重置密码：携带一次性令牌 + 新密码
-router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
+router.post('/reset-password', resetPasswordLimiter, validateBody(resetPasswordBodySchema), async (req, res, next) => {
   try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (!token) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '重置令牌不能为空' }
-      });
-    }
-
-    const data = changePasswordSchema.pick({ newPassword: true }).parse(req.body);
-    await authService.resetPassword(token, data.newPassword);
+    const { token, newPassword } = req.body as z.infer<typeof resetPasswordBodySchema>;
+    await authService.resetPassword(token, newPassword);
 
     res.status(200).json({
       success: true,
       data: { message: '密码已重置，请使用新密码登录' }
     });
   } catch (error: any) {
+    // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
+    if (error instanceof AppError) return next(error);
     if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
+      return next(new ValidationError('数据验证失败', error.errors));
     }
     if (error instanceof ResetTokenInvalidError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: error.message, code: error.code, status: error.status }
-      });
+      return next(new AppError(error.message, { status: 400, code: error.code }));
     }
     logger.error('重置密码失败:', error);
     res.status(500).json({

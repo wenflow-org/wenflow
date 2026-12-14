@@ -311,6 +311,8 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import type { FilterOption } from '@/components/mk/adminFilterSelect'
 import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
+import { detailPathOf } from './admin-shell/detailPaths'
+import { localStorageSafe } from '@/utils/storage'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
 interface ReportIntegrity {
@@ -364,7 +366,7 @@ const router = useRouter()
 /** 画像页带来的来源（?fromProfile=<profileId>）：存在时页头给「返回画像」 */
 const fromProfileId = computed(() => (typeof route.query.fromProfile === 'string' ? route.query.fromProfile : ''))
 function goBackToProfile(): void {
-  void router.push({ path: '/admin/virtual-learners', query: { view: 'virtual', id: fromProfileId.value } })
+  void router.push({ path: detailPathOf('virtual-learners', 'virtual', fromProfileId.value) })
 }
 /** 最近可评审的会话（空态列表）：失败不阻断页面，粘贴框仍可用 */
 interface AuditSession {
@@ -518,15 +520,15 @@ const storedBatch = ref<StoredBatch | null>(null)
 function persistBatch(state: StoredBatch | null): void {
   storedBatch.value = state
   try {
-    if (state) localStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(state))
-    else localStorage.removeItem(BATCH_STORAGE_KEY)
+    if (state) localStorageSafe.setItem(BATCH_STORAGE_KEY, JSON.stringify(state))
+    else localStorageSafe.removeItem(BATCH_STORAGE_KEY)
   } catch {
     /* 存不下不影响本次跑 */
   }
 }
 function readStoredBatch(): StoredBatch | null {
   try {
-    const raw = localStorage.getItem(BATCH_STORAGE_KEY)
+    const raw = localStorageSafe.getItem(BATCH_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredBatch
     if (!Array.isArray(parsed.ids) || !parsed.ids.length) return null

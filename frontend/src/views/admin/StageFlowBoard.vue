@@ -181,6 +181,7 @@ import MkSelect from '@/components/mk/MkSelect.vue'
 import DataFlowGraph from './DataFlowGraph.vue'
 import type { FlowChip } from './dataFlow'
 import { familyZh } from './orchestratorCopy'
+import { localStorageSafe } from '@/utils/storage'
 
 interface RoleMeta { id: string; label: string; hint: string }
 
@@ -228,7 +229,7 @@ const emit = defineEmits<{
 const PREF_KEY = 'wf.orch.flowView'
 function readPref(): View {
   try {
-    const raw = localStorage.getItem(PREF_KEY)
+    const raw = localStorageSafe.getItem(PREF_KEY)
     return raw === 'graph' ? 'graph' : 'table'
   } catch {
     return 'table'
@@ -248,7 +249,7 @@ function setView(next: View, opts: { keepScroll?: boolean } = {}) {
   }
   view.value = next
   try {
-    localStorage.setItem(PREF_KEY, next)
+    localStorageSafe.setItem(PREF_KEY, next)
   } catch {
     /* 存不下不影响本次切换 */
   }

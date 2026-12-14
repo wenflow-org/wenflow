@@ -8,7 +8,9 @@
  */
 
 import { type Router, type Request } from 'express';
+import { z } from 'zod';
 import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { validateBody } from '../../core/validation';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../../services/background-task-tracker.service';
@@ -18,10 +20,11 @@ import { executeSkill } from '../../skills';
 import { buildLearnerStoryHints, buildStoryDirectionHints } from '../../services/virtual-lab/story-chapter.service';
 import { attachMaterialsToLearner } from '../../services/virtual-lab/card-import.service';
 import { anchorPersonaIdentity } from '../../services/virtual-lab/persona-identity-anchor';
-import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../virtual-lab/session-factory';
-import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
+import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';
+import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
 import { parseStoryContext } from './virtual-learners.projections';
-import { buildSamplingDirectives } from '../../virtual-lab/learner-sampling';
+import { buildSamplingDirectives } from '../../modules/virtual-lab/learner-sampling';
+import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 // ===== 原 virtual-learners.ts L188–L251 =====
 /**
@@ -211,13 +214,49 @@ export async function generateStoryForProfile(
   };
 }
 
+/** POST /generate-persona：人设生成的可选输入；sampleType='student' 才注入学生样本提示。 */
+const generatePersonaBodySchema = z.object({
+  preferredLevels: z.unknown().optional(),
+  candidatePersonas: z.unknown().optional(),
+  existingPersonaSeed: z.unknown().optional(),
+  sampleType: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /:id/materials：materials 非空校验（400 文案）保留在 handler，元素形状由 attachMaterials 处理。 */
+const materialsBodySchema = z.object({
+  materials: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/** POST /:id/draft-stories：sampleType/direction 均可选。 */
+const draftStoriesBodySchema = z.object({
+  sampleType: z.string().optional(),
+  direction: z.unknown().optional(),
+}).passthrough().default({});
+
+/** POST /:id/generate-story：后台生成同样只接受 sampleType/direction。 */
+const generateStoryBodySchema = z.object({
+  sampleType: z.string().optional(),
+  direction: z.unknown().optional(),
+}).passthrough().default({});
+
+/** PUT /:id/stories/:storyIndex：所有字段可选，类型守卫与预算范围 400 文案保留在 handler。 */
+const updateStoryBodySchema = z.object({
+  title: z.string().optional(),
+  storyOutline: z.string().optional(),
+  storyTriggerEvent: z.string().optional(),
+  visibleOpening: z.string().optional(),
+  pressurePoints: z.array(z.unknown()).optional(),
+  problemKnowledge: z.unknown().optional(),
+  budget: z.unknown().optional(),
+}).passthrough().default({});
+
 export function registerStoryDraftRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L1055–L1390 =====
 /**
  * AI生成虚拟学习者身份
  * POST /api/admin/virtual-learners/generate-persona
  */
-router.post('/generate-persona', async (req: Request, res) => {
+router.post('/generate-persona', validateBody(generatePersonaBodySchema), async (req: Request, res) => {
   try {
     const { preferredLevels, candidatePersonas, existingPersonaSeed, sampleType } = req.body || {};
     const recentScenarioHints = await buildRecentScenarioHints();
@@ -276,28 +315,32 @@ router.post('/generate-persona', async (req: Request, res) => {
  * 并锚定 scenarioCard/goalSeed（外科手术式，不覆盖 enriched 人设）。幂等：同名覆盖。
  * 必须定义在 `/:id/draft-profile` 等 `/:id/*` 之前与否不影响（段更具体），但放在卡库路由旁好找。
  */
-router.post('/:id/materials', async (req: Request, res) => {
+router.post('/:id/materials', validateBody(materialsBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const materials = Array.isArray(req.body?.materials) ? req.body.materials : [];
     if (!materials.length) {
-      return res.status(400).json({ success: false, error: 'materials 不能为空' });
+      throw new BadRequestError('materials 不能为空');
     }
     const written = await attachMaterialsToLearner(id, materials);
     res.json({ success: true, data: { profileId: id, written, titles: materials.map((m: { title?: string }) => String(m?.title || '').trim()).filter(Boolean) } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('虚拟学习者挂资料失败:', error);
     res.status(400).json({ success: false, error: (error as Error).message || '挂资料失败' });
   }
 });
 
-router.post('/:id/draft-profile', async (req: Request, res) => {
+router.post('/:id/draft-profile', async (req: Request, res, next) => {
   try {
     const { id } = req.params;
 
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     const existingProfile = parseJson<Record<string, unknown>>(profile.profile, {});
@@ -332,18 +375,22 @@ router.post('/:id/draft-profile', async (req: Request, res) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('增强画像生成失败:', error);
     res.status(500).json({ success: false, error: error.message || '增强画像生成失败' });
   }
 });
 
-router.post('/:id/draft-stories', async (req: Request, res) => {
+router.post('/:id/draft-stories', validateBody(draftStoriesBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
 
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     const { sampleType, direction } = req.body || {};
@@ -366,6 +413,10 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
     }
     res.json({ success: true, data: result });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('增强故事生成失败:', error);
     res.status(500).json({ success: false, error: error.message || '增强故事生成失败' });
   }
@@ -376,12 +427,12 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
  * 立即 202 返回，状态落 profile.storyGeneration；卡墙/卡详情轮询该字段。
  * 已在生成中（10 分钟内）时复用现有任务，不重复发起模型调用。
  */
-router.post('/:id/generate-story', async (req: Request, res) => {
+router.post('/:id/generate-story', validateBody(generateStoryBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
     const { profileData } = await ensureProfileStoryPool(profile);
     const rawState = profileData.storyGeneration && typeof profileData.storyGeneration === 'object'
@@ -431,19 +482,23 @@ router.post('/:id/generate-story', async (req: Request, res) => {
       }
     }, { virtualProfileId: id });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('后台故事生成启动失败:', error);
     res.status(500).json({ success: false, error: error?.message || '后台故事生成启动失败' });
   }
 });
 
-router.put('/:id/stories/:storyIndex', async (req: Request, res) => {
+router.put('/:id/stories/:storyIndex', validateBody(updateStoryBodySchema), async (req: Request, res, next) => {
   try {
     const { id, storyIndex } = req.params;
     const { title, storyOutline, storyTriggerEvent, visibleOpening, pressurePoints, problemKnowledge, budget } = req.body || {};
 
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     const { profileData } = await ensureProfileStoryPool(profile);
@@ -451,7 +506,7 @@ router.put('/:id/stories/:storyIndex', async (req: Request, res) => {
     const index = parseInt(storyIndex, 10);
 
     if (isNaN(index) || index < 0 || index >= storyPool.length) {
-      return res.status(400).json({ success: false, error: '无效的故事索引' });
+      throw new BadRequestError('无效的故事索引');
     }
 
     const updatedStoryPool = [...storyPool];
@@ -537,18 +592,22 @@ router.put('/:id/stories/:storyIndex', async (req: Request, res) => {
       },
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('更新故事状态失败:', error);
     res.status(500).json({ success: false, error: error.message || '更新故事状态失败' });
   }
 });
 
-router.delete('/:id/stories/:storyIndex', async (req: Request, res) => {
+router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
   try {
     const { id, storyIndex } = req.params;
 
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     const { profileData } = await ensureProfileStoryPool(profile);
@@ -595,6 +654,10 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res) => {
       },
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('删除故事失败:', error);
     res.status(500).json({ success: false, error: error.message || '删除故事失败' });
   }

@@ -55,4 +55,25 @@ describe('TeachingFigure visual-canvas sandbox', () => {
     expect(second).not.toBe(first);
     wrapper.unmount();
   });
+
+  it('忽略非本 iframe 来源的高度回执（防跨窗口伪造）', async () => {
+    const wrapper = mount(VisualCanvasSandbox, {
+      props: { html: '<div class="demo">内容</div>' },
+    });
+    const before = wrapper.find('iframe').element.getAttribute('style');
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'wf-canvas-height', id: 'spoof', height: 2000 },
+        origin: 'https://evil.example',
+        source: null,
+      })
+    );
+    await nextTick();
+
+    const after = wrapper.find('iframe').element.getAttribute('style');
+    expect(after).toBe(before);
+    expect(after).not.toContain('2000px');
+    wrapper.unmount();
+  });
 });

@@ -1,9 +1,9 @@
 import type { TeachingImage, TeachingSessionMessage } from './TeachingSessionRepository';
 
-// 压缩窗口默认 40k token（约 160k 字符 ≈ 百轮级对话触发；此前 1M 实际永不触发）。
-// 触发比 0.7、保留最近 12 条；均可用 env 覆盖。
-const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 40_000);
-const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.7);
+// 压缩窗口默认 1M token（百万上下文模型按 80% = 800k token 触发）；
+// 保留最近 12 条、按 4 条块对齐；均可用 env 覆盖。
+const DEFAULT_CONTEXT_WINDOW_TOKENS = Number(process.env.TEACHING_CONTEXT_WINDOW_TOKENS || 1_000_000);
+const DEFAULT_COMPRESSION_TRIGGER_RATIO = Number(process.env.TEACHING_CONTEXT_COMPRESSION_RATIO || 0.8);
 const DEFAULT_RECENT_MESSAGES_TO_KEEP = Number(process.env.TEACHING_CONTEXT_RECENT_MESSAGES || 12);
 const DEFAULT_COMPACTION_BLOCK_SIZE = Math.max(1, Number(process.env.TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE || 4));
 /**
@@ -28,9 +28,25 @@ export interface TeachingContextCompressionResult {
   triggerTokens: number;
 }
 
+const CJK_CHAR_RE = /[\u3400-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF]/g;
+
+/**
+ * 中英文加权文本 token 估算：
+ * - 中文/全角字符约 0.72 token/字（原 length/4 对中文低估约 2.9 倍，导致长课压缩几乎永不触发）
+ * - 其余 ASCII/空白字符约 0.27 token/字
+ */
+export function estimateTextTokens(text: string): number {
+  const normalized = text || '';
+  if (!normalized) return 1;
+  const cjkMatches = normalized.match(CJK_CHAR_RE);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const otherCount = normalized.length - cjkCount;
+  return Math.max(1, Math.ceil(cjkCount * 0.72 + otherCount * 0.27));
+}
+
 function estimateMessageTokens(message: { content: string; images?: TeachingImage[] }): number {
   const normalized = message?.content || '';
-  const textTokens = Math.max(1, Math.ceil(normalized.length / 4));
+  const textTokens = estimateTextTokens(normalized);
   const imageTokens = Array.isArray(message?.images) ? message.images.length * IMAGE_TOKEN_ESTIMATE : 0;
   return textTokens + imageTokens;
 }

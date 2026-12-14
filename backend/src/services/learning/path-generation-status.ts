@@ -1,5 +1,5 @@
 import { runWithTransaction } from '../../utils/with-transaction';
-import { PATH_GENERATION_LEASE_MS } from '../../virtual-lab/lease-protocol';
+import { PATH_GENERATION_LEASE_MS } from '../../modules/virtual-lab/lease-protocol';
 
 export type PathGenerationPhase = 'core' | 'stageDesign';
 export type PathGenerationRunStatus = 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled';

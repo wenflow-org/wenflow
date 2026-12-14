@@ -1,29 +1,31 @@
 import { LearnerExitService } from '../LearnerExitService';
+import type { LearnerExitDueReviewItem, LearnerExitDueReviewResult } from '../LearnerExitService';
+import type { LearnerSnapshotService } from '../LearnerSnapshotService';
 import { getLevelFromXp } from '../level.util';
 
 describe('LearnerExitService 统一出口', () => {
   const mockSnapshot = { snapshotVersion: 'learner-snapshot-v1', scope: { userId: 'u1' } };
-  const mockDueTraces = [
+  const mockDueTraces: LearnerExitDueReviewItem[] = [
     { conceptKey: 'CAP', label: 'CAP 定理', masteryScore: 0.4, retention: 0.55, reason: 'below-threshold', extractionCount: 2 },
   ];
 
-  function buildService(overrides: { dueTraces?: unknown[] } = {}) {
+  function buildService(overrides: { dueTraces?: LearnerExitDueReviewItem[] } = {}) {
     const snapshotService = {
       getSnapshot: jest.fn().mockResolvedValue(mockSnapshot),
-    } as any;
+    };
     const memoryTraceService = {
       getDueTraces: jest.fn().mockResolvedValue(overrides.dueTraces ?? mockDueTraces),
-    } as any;
+    };
     const prisma = {
       users: {
         findUnique: jest.fn().mockResolvedValue({ name: '张三', xp: 1600 }),
       },
-    } as any;
+    };
 
-    const service = new LearnerExitService(snapshotService);
-    (service as any).getDueReview = jest.fn().mockImplementation(async (userId: string) => {
+    const service = new LearnerExitService(snapshotService as unknown as LearnerSnapshotService);
+    service.getDueReview = jest.fn().mockImplementation(async (userId: string): Promise<LearnerExitDueReviewResult> => {
       const traces = await memoryTraceService.getDueTraces(userId, { limit: 5 });
-      return traces.map((t: any) => ({
+      return traces.map((t) => ({
         conceptKey: t.conceptKey,
         label: t.label,
         masteryScore: t.masteryScore,
@@ -32,7 +34,7 @@ describe('LearnerExitService 统一出口', () => {
         extractionCount: t.extractionCount,
       }));
     });
-    (service as any).getAccountView = jest.fn().mockImplementation(async (userId: string) => {
+    service.getAccountView = jest.fn().mockImplementation(async (userId: string) => {
       const user = await prisma.users.findUnique({ where: { id: userId }, select: { name: true, xp: true } });
       return { name: user?.name ?? null, xp: user?.xp ?? 0, level: getLevelFromXp(user?.xp ?? 0) };
     });

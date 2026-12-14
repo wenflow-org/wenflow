@@ -7,14 +7,14 @@ export {}
  */
 type RouteHandler = (...args: any[]) => any
 
-const routes: Record<string, RouteHandler> = {}
+const routes: Record<string, RouteHandler[]> = {}
 const updateRuntimeNetworkPolicy = jest.fn(async (input: any) => input)
 
 jest.mock('express', () => ({
   Router: () => ({
-    get: (path: string, handler: RouteHandler) => { routes[`GET ${path}`] = handler },
-    put: (path: string, handler: RouteHandler) => { routes[`PUT ${path}`] = handler },
-    post: (path: string, handler: RouteHandler) => { routes[`POST ${path}`] = handler }
+    get: (path: string, ...handlers: RouteHandler[]) => { routes[`GET ${path}`] = handlers },
+    put: (path: string, ...handlers: RouteHandler[]) => { routes[`PUT ${path}`] = handlers },
+    post: (path: string, ...handlers: RouteHandler[]) => { routes[`POST ${path}`] = handlers }
   })
 }))
 
@@ -69,10 +69,21 @@ const baseBody = {
 }
 
 async function put(mode: 'loopback' | 'private' | 'any', ip: string, allowedIps: string[] = []) {
-  const handler = routes['PUT /network-policy']
+  const handlers = routes['PUT /network-policy']
   const req = { ip, body: { ...baseBody, adminAccessMode: mode, adminAllowedIps: allowedIps } }
   const res = createResponse()
-  await handler(req, res)
+  // 路由链含校验中间件：按真实 Express 顺序执行，直到某个 handler 响应（不再调用 next）。
+  let index = 0
+  while (index < handlers.length) {
+    let advanced = false
+    const step = (error?: unknown) => {
+      advanced = true
+      if (error) throw error
+      index += 1
+    }
+    await handlers[index](req, res, step)
+    if (!advanced) break
+  }
   return res
 }
 

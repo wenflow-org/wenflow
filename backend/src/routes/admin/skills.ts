@@ -53,8 +53,38 @@ import {
 import { listRawManifestEntries } from '../../services/agent-manifest.service';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
 import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
+import { AppError, isAppError, NotFoundError } from '../../core/app-error';
 
 const router = Router();
+
+/**
+ * scaffold 请求体：入口只校验注册必需字段与受控词表；跨文件一致性/幂等冲突仍由
+ * skill-scaffold.service 负责（并映射成各自的 400/409 文案）。
+ */
+const scaffoldSkillBodySchema = z.object({
+  skillId: z.string().trim().min(1, 'skillId 必填').max(120),
+  kind: z.enum(['mainline', 'aux', 'handler-only']),
+  stage: z.enum(['goal', 'path', 'teaching', 'profile', 'simulation']).optional(),
+  parentAgent: z.string().trim().min(1).max(120).optional(),
+  displayName: z.string().trim().max(200).optional(),
+  description: z.string().max(2000).optional(),
+  aliases: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+}).passthrough();
+
+/**
+ * 试跑请求体就是该 Skill 的输入契约（`{ skill, sandbox, ... }` 因 skill 而异）。
+ * 这里只声明平台注入的两个信封字段，其余字段透传；形状不匹配时 handler 仍映射 422。
+ */
+const skillTestBodySchema = z.object({
+  skill: z.unknown().optional(),
+  sandbox: z.unknown().optional(),
+}).passthrough().default({});
+const skillTrialBodySchema = z.object({
+  input: z.unknown().optional(),
+  overrides: z.unknown().optional(),
+}).passthrough().default({});
 
 import {
   SKILL_FALLBACK_PROMPTS,
@@ -146,7 +176,7 @@ router.get('/scaffold/meta', async (_req: Request, res: Response) => {
  *   条目与生成物齐备 → 409 already-exists；条目在但缺生成物 → 200 completed（补齐缺失）。
  * 响应：{ success, data: { skillId, kind, status, generated, completion, snippets, note } }
  */
-router.post('/scaffold', async (req: Request, res: Response) => {
+router.post('/scaffold', validateBody(scaffoldSkillBodySchema), async (req: Request, res: Response) => {
   try {
     if (process.env.SKILLS_FILE_DISABLED === '1') {
       return res.status(503).json({
@@ -253,7 +283,7 @@ router.get('/:name/sample-input', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:name/test', async (req: Request, res: Response) => {
+router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Request, res: Response, next) => {
   try {
     const { name } = req.params;
     const input = req.body;
@@ -262,10 +292,7 @@ router.post('/:name/test', async (req: Request, res: Response) => {
     const skill = gateway.getSkill(name);
     
     if (!skill) {
-      return res.status(404).json({
-        success: false,
-        error: 'Skill not found'
-      });
+      throw new NotFoundError('Skill not found');
     }
     
     const startTime = Date.now();
@@ -282,10 +309,15 @@ router.post('/:name/test', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     // 停用插件是策略拒绝，不是服务故障：409 + 可读文案，避免试跑页显示成「服务异常」。
     if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
-      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+      next(new AppError(message, { status: 409, code: 'PLUGIN_DISABLED' }));
+      return;
     }
     // 试跑输入与 Skill 输入契约不匹配（缺 skill:/sandbox: 注入字段）时，
     // handler 常抛 TypeError（读取 undefined 属性）。给出结构化提示而非裸异常（QA ISSUE-005）。
@@ -318,7 +350,7 @@ router.post('/:name/test', async (req: Request, res: Response) => {
  * 不读写 skill_model_configs，也不改任何线上配置。
  * 支持 model / temperature / maxTokens；未给的字段继续继承线上生效值。
  */
-router.post('/:name/trial', async (req: Request, res: Response) => {
+router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Request, res: Response, next) => {
   try {
     const { name } = req.params;
     const body = (req.body || {}) as { input?: unknown; overrides?: Record<string, unknown> };
@@ -341,7 +373,7 @@ router.post('/:name/trial', async (req: Request, res: Response) => {
     const gateway = getGateway();
     const skill = gateway.getSkill(name);
     if (!skill) {
-      return res.status(404).json({ success: false, error: 'Skill not found' });
+      throw new NotFoundError('Skill not found');
     }
 
     const startTime = Date.now();
@@ -371,21 +403,24 @@ router.post('/:name/trial', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     if ((error as { code?: string } | null)?.code === 'PLUGIN_DISABLED') {
-      return res.status(409).json({ success: false, error: { message, code: 'PLUGIN_DISABLED' } });
+      next(new AppError(message, { status: 409, code: 'PLUGIN_DISABLED' }));
+      return;
     }
     const looksLikeInputShapeError =
       error instanceof TypeError
       || /cannot read propert|is not a function|of undefined|of null/i.test(message);
     if (looksLikeInputShapeError) {
-      return res.status(422).json({
-        success: false,
-        error: {
-          message: `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
-          code: 'SKILL_TRIAL_INPUT_SHAPE'
-        }
-      });
+      next(new AppError(
+        `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
+        { status: 422, code: 'SKILL_TRIAL_INPUT_SHAPE' }
+      ));
+      return;
     }
     res.status(500).json({ success: false, error: message });
   }

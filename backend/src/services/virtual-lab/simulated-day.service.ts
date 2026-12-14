@@ -24,7 +24,7 @@ import {
   normalizeTimeZone,
 } from '../time/day-boundary';
 import { getSimulatedAsOf } from './simulation-clock-context';
-import { getVirtualSessionMode } from '../../virtual-lab/session-mode';
+import { getVirtualSessionMode } from '../../modules/virtual-lab/session-mode';
 import learningStateService, { type AggregatedLearningState } from '../learning/learning-state.service';
 import { derivePacing } from '../learner/LearnerSnapshotService';
 import { classifyLoad } from '../learning/learning-load-verdict';

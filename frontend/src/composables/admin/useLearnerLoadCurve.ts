@@ -1,0 +1,110 @@
+/**
+ * 学习者详情「学习压力趋势」派生（来源：views/admin/LearnerDetail.vue，2026-12 拆分）。
+ *
+ * 职责：learning_metrics 日记录 → 固定跨度轴（7 / 42 / 90 天）、当前档位与图例状态。
+ * ECharts option 仍留在主 SFC：源码契约测试读取主文件里的参考线配色字面量。
+ */
+import { computed, type Ref } from 'vue'
+import type { LoadCurvePoint } from '@/views/admin/live'
+import type { LoadPoint } from './learnerDetailShared'
+
+export function useLearnerLoadCurve(options: {
+  loadCurveRaw: Ref<LoadCurvePoint[]>
+  loadRange: Ref<7 | 42 | 90>
+}) {
+  const { loadCurveRaw, loadRange } = options
+
+  /** 最新一条学习压力日记录：读数行与曲线共用它，避免快照与日记录各四舍五入出两个数。
+   *  曲线按日期升序返回，但这里不依赖顺序，取 date 最大的一条。 */
+  const latestLoadPoint = computed<LoadCurvePoint | null>(() => {
+    let latest: LoadCurvePoint | null = null
+    for (const p of loadCurveRaw.value) {
+      if (!latest || String(p.date) > String(latest.date)) latest = p
+    }
+    return latest
+  })
+
+  const loadSeries = computed<LoadPoint[]>(() => {
+    const days = loadRange.value
+    const fmtKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const map = new Map(loadCurveRaw.value.map((p) => [p.date, p]))
+    const hasVal = (p?: { lss: number | null; ktl: number | null; lf: number | null; lsb: number | null }) =>
+      !!p && (p.lss != null || p.ktl != null || p.lf != null || p.lsb != null)
+    if (!loadCurveRaw.value.some(hasVal)) return []
+    /* 42/90 保持固定跨度（2026-10-13 用户拍板「切了没作用」）：x 轴宽度恒等于档位。
+       2026-12-01 用户走查：近 7 天只有两天有记录时，左侧 5 天全是空白坐标。
+       右端锚点 = max(真实今天, 曲线里最新有值日)：跨日模拟下 learning_metrics 的业务日期
+       （calculatedAt）可落在真实今天之后，锚在真实今天会把模拟日整条丢出窗口。 */
+    let endKey = fmtKey(new Date())
+    for (const p of loadCurveRaw.value) {
+      if (hasVal(p) && p.date > endKey) endKey = p.date
+    }
+    const end = new Date(endKey + 'T00:00:00')
+    let startOffset = days - 1
+    if (days === 7) {
+      const cutoff = new Date(end)
+      cutoff.setDate(cutoff.getDate() - (days - 1))
+      const cutoffKey = fmtKey(cutoff)
+      let earliestInWindow = ''
+      for (const p of loadCurveRaw.value) {
+        if (!hasVal(p) || p.date > endKey || p.date < cutoffKey) continue
+        if (!earliestInWindow || p.date < earliestInWindow) earliestInWindow = p.date
+      }
+      if (earliestInWindow) {
+        const diff = Math.round((end.getTime() - new Date(earliestInWindow + 'T00:00:00').getTime()) / 86400000)
+        startOffset = Math.max(0, Math.min(days - 1, diff))
+      }
+    }
+    const out: LoadPoint[] = []
+    for (let i = startOffset; i >= 0; i--) {
+      const d = new Date(end)
+      d.setDate(d.getDate() - i)
+      const key = fmtKey(d)
+      const p = map.get(key)
+      out.push({
+        date: key,
+        dateText: key,
+        label: `${d.getMonth() + 1}月${d.getDate()}日`,
+        lss: p?.lss ?? null,
+        ktl: p?.ktl ?? null,
+        lf: p?.lf ?? null,
+        lsb: p?.lsb ?? null,
+      })
+    }
+    return out
+  })
+  const hasLoad = computed(() => loadSeries.value.some((p) => p.lss != null || p.ktl != null || p.lf != null || p.lsb != null))
+  const loadDisplayDay = computed(() => loadSeries.value[loadSeries.value.length - 1] ?? null)
+
+  /** 压力语义：LF 高 = 疲劳高；LSB = KTL-LF，负 = 状态不佳。
+   *  2026-11-01 外部评审 P0：阈值原为 LF ≥ 6、LSB ≥ −3——那是**内部 0–10 口径**，
+   *  而这条曲线读 learning_metrics（0–100，同一张卡的警戒线就画在 60）。
+   *  这里统一到 0–100 口径（LF 警戒 60、LSB 分档 ±30）。 */
+  function loadZoneOf(p: LoadPoint): 'fresh' | 'optimal' | 'risk' {
+    if (p.lsb == null) return p.lf != null && p.lf >= 60 ? 'risk' : 'optimal'
+    if (p.lsb >= 0) return 'fresh'
+    if (p.lsb >= -30) return 'optimal'
+    return 'risk'
+  }
+  const loadZoneCls = (z: 'fresh' | 'optimal' | 'risk') => (z === 'fresh' ? '--fresh' : z === 'optimal' ? '--optimal' : '--risk')
+
+  /* 2026-11-01 外部评审 P1：这里原先按档位直接下**指令式**结论（fresh→「状态良好」、
+     optimal→「需要休息」、risk→「高风险」），于是 LSB = −7.2（落在 optimal 档）时图上写着
+     「需要休息」，而同卡上方写着「疲劳：低（12.3，警戒 ≥ 60）」——同一张卡里前后建议相反。
+     现在胶囊只陈述 LSB 轴自己的事实，并把判据差异写进悬停说明。 */
+  const loadZoneChip = computed(() => {
+    const z = loadDisplayDay.value ? loadZoneOf(loadDisplayDay.value) : 'fresh'
+    /* 档位词里**不出现「疲劳」**：页头那颗胶囊与「趋势与建议」里的「疲劳风险」都按 ACWR 相对量
+       判（实测「疲劳：低」），本胶囊只看 LSB 绝对量。 */
+    const text = z === 'fresh' ? 'LSB 平衡' : z === 'optimal' ? 'LSB 略偏负' : 'LSB 明显偏负'
+    return {
+      text,
+      cls: loadZoneCls(z),
+      title: 'LSB 状态平衡 = 学习负荷 − 学习疲劳，本档位只看这一条轴：≥ 0 平衡、−30 ~ 0 疲劳略偏高、< −30 疲劳明显偏高。'
+        + '\n数据源里「疲劳风险 / 建议节奏」两行按相对量（学习疲劳 ÷ 学习负荷）另判，两者判据不同，可以同时出现。',
+    }
+  })
+
+  return { latestLoadPoint, loadSeries, hasLoad, loadDisplayDay, loadZoneOf, loadZoneCls, loadZoneChip }
+}

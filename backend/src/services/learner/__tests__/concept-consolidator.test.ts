@@ -1065,7 +1065,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     const credential = JSON.parse(db.createdEvidence[0].payload);
     expect(credential).toMatchObject({ canonical: '新键', aliases: ['旧键'], winnerId: 't_to' });
     // 审计：mode=apply、执行前快照入审计（胜出者合并前整行 + 被删行整行）
-    const audit = JSON.parse(db.audit.payload);
+    const audit = JSON.parse(db.audit!.payload);
     expect(audit.mode).toBe('apply');
     expect(audit.appliedMerges[0]).toMatchObject({ canonical: '新键', winnerBefore: { id: 't_to' } });
     expect(audit.appliedMerges[0].deletedRows[0]).toMatchObject({ id: 't_from', conceptKey: '旧键' });
@@ -1083,7 +1083,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(second.applied).toBe(false);
     expect(db.traces).toHaveLength(1);                       // 没有第二次迁移
     expect(db.createdEvidence).toHaveLength(1);              // 没有第二张凭据
-    expect(JSON.parse(db.audit.payload).stats.applied).toBe(1);
+    expect(JSON.parse(db.audit!.payload).stats.applied).toBe(1);
   });
 
   it('回滚后重新 apply：同对重新执行（迁移重做 + 凭据 rolledBackAt 清除），不被 already_applied 永久阻断', async () => {
@@ -1233,7 +1233,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(beliefs['好键']).toBeDefined();
     expect(db.createdEvidence).toHaveLength(1);
     expect(db.createdEvidence[0]).toMatchObject({ evidenceType: 'concept:drop:applied', evidenceKey: 'concept-drop:散键' });
-    const audit = JSON.parse(db.audit.payload);
+    const audit = JSON.parse(db.audit!.payload);
     expect(audit.appliedDrops[0]).toMatchObject({ conceptKey: '散键', reason: '命名残缺' });
     expect(audit.appliedDrops[0].deletedRows[0]).toMatchObject({ id: 't_drop' });   // 整行快照
     expect(audit.stats.dropped).toBe(1);

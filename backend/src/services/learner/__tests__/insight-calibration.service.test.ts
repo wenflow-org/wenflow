@@ -52,7 +52,7 @@ describe('insight-calibration.service (Slice 3b)', () => {
     expect(call.create.scope).toBe('insight-records')
     const saved = JSON.parse(call.create.payload)
     expect(saved.records).toHaveLength(2)
-    expect(saved.records.every((r: any) => r.outcome === 'pending')).toBe(true)
+    expect(saved.records.every((r: { outcome?: string }) => r.outcome === 'pending')).toBe(true)
   })
 
   it('机会到达且概念仍不稳 → hit；概念已稳 → miss；无概念 → unknown；机会未到 → pending', async () => {

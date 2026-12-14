@@ -64,12 +64,13 @@
 | 变量 | 读取点 |
 | --- | --- |
 | `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts |
-| `ORCHESTRATION_DIR` | backend/src/scripts/verify-orchestration-edit-side.ts<br>backend/src/scripts/verify-orchestration-http.ts<br>backend/src/services/field-routing/orchestration-file.ts |
+| `ORCHESTRATION_DIR` | backend/tools/experiments/verify-orchestration-edit-side.ts<br>backend/tools/experiments/verify-orchestration-http.ts<br>backend/src/services/field-routing/orchestration-file.ts |
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
 | `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.ts<br>backend/src/services/agent-manifest.service.ts |
-| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/log-retention.service.ts |
+| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/scripts/deploy-telemetry-schema.ts<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/log-retention.service.ts<br>backend/src/services/ttl-cleanup.service.ts |
+| `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/sensitive-storage-permissions.service.ts |
 
@@ -84,7 +85,7 @@
 | `PAYLOAD_PREFIX_TAKE`（仅脚本） | backend/src/scripts/check-payload-prefix-stability.ts |
 | `PROMPT_DEBUG_ENVELOPE` | backend/src/routes/ai-teaching.routes.helpers.ts |
 | `PROMPT_HOT_RELOAD` | backend/src/services/prompt-hot-reload.service.ts |
-| `PROMPT_OVERRIDE` ⚠ | backend/src/scripts/probe-goal-chip-vs-confirm.ts |
+| `PROMPT_OVERRIDE` ⚠ | backend/tools/experiments/probe-goal-chip-vs-confirm.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION` ⚠ | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
 | `TEACHING_CONTEXT_COMPRESSION_RATIO` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
@@ -124,9 +125,9 @@
 | `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
-| `TRIAGE_CASE_DIR`（仅脚本） | backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
-| `TRIAGE_RETRIES`（仅脚本） | backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
-| `USE_COMPILED_PROMPT` ⚠ | backend/src/scripts/probe-confirm-intent.ts |
+| `TRIAGE_CASE_DIR`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
+| `TRIAGE_RETRIES`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
+| `USE_COMPILED_PROMPT` ⚠ | backend/tools/experiments/probe-confirm-intent.ts |
 | `WENFLOW_ALLOW_MULTI_INSTANCE` ⚠ | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
 | `WENFLOW_TWO_STAGE_TEACHING` ⚠ | backend/src/skills/teaching-turn/index.ts |
@@ -169,13 +170,13 @@
 | `QWEN_RERANK_URL`（仅脚本） | backend/src/scripts/eval-goal-material/answerability.ts |
 | `RPM_QUEUE_WAIT_MS` | backend/src/gateway/api-gateway/index.ts |
 | `SERVER_REQUEST_TIMEOUT_MS` | backend/src/config/server-timeouts.ts |
-| `SYSTEMONE_API_KEY`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_AUTH_STYLE`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=triage-v2 |
-| `SYSTEMONE_BASE_URL`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_MODEL`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/src/scripts/eval-systemone.ts --eval=cognition |
-| `SYSTEMONE_TAG`（仅脚本） | backend/src/scripts/eval-decision.ts --eval=wholeflow |
-| `TRIGGER_POLL_TIMEOUT_MS`（仅脚本） | backend/src/scripts/trigger-path-generation.ts |
-| `TRIGGER_USER_ID`（仅脚本） | backend/src/scripts/trigger-path-generation.ts |
+| `SYSTEMONE_API_KEY`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_AUTH_STYLE`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
+| `SYSTEMONE_BASE_URL`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_MODEL`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow<br>backend/src/scripts/eval-jevbench-public.ts<br>backend/tools/experiments/eval-systemone.ts --eval=cognition |
+| `SYSTEMONE_TAG`（仅脚本） | backend/tools/experiments/eval-decision.ts --eval=wholeflow |
+| `TRIGGER_POLL_TIMEOUT_MS`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
+| `TRIGGER_USER_ID`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
 
 ## 虚拟学习者
 

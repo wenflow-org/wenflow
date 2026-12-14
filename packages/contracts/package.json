@@ -1,0 +1,41 @@
+{
+  "name": "@wenflow/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WenFlow 前后端共享契约：稳定错误码、响应信封与 DTO 类型（运行时零依赖）",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "require": "./src/index.js",
+      "default": "./src/index.js"
+    },
+    "./schemas": {
+      "types": "./src/auth.schema.d.ts",
+      "require": "./src/auth.schema.js",
+      "default": "./src/auth.schema.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "schemas": [
+        "src/auth.schema.d.ts"
+      ],
+      "*": [
+        "src/index.d.ts"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "zod": "^3.22.4"
+  },
+  "peerDependenciesMeta": {
+    "zod": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "zod": "^3.25.76"
+  }
+}

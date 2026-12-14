@@ -58,7 +58,7 @@ npm run dev
 npm run check
 ```
 
-它依次执行：secret 扫描 → Prisma 双 schema 校验 → 空库迁移回放 → 后端 typecheck → 前端 typecheck → LLM 调用契约检查 → 迁移部署 → prompts 门禁 → lint → 后端测试 → 前端测试 → 前后端构建。
+它由四段组成：`check:static`（secret 扫描 / Prisma 校验 / 空库回放 / 后端与测试 typecheck / 前端 typecheck / LLM 契约 / lint）→ `check:quality:prepare`（迁移部署 + prompt 路由 seed，**唯一的写库段**）→ `check:contracts`（constants / prompts 全部契约门禁）→ `check:arch`（路由边界 / 分层 / 入口 / preset 不变量 / 文档死链），之后是后端与前端测试、前后端构建。
 
 `.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行同一套检查，并额外扫描可达 Git 历史中的密钥。CI 把检查拆成 3 个并行 job（质量 / 测试 / 构建），分别对应本地可单独复现的子命令：
 
@@ -73,12 +73,20 @@ npm run check:build      # 前后端构建
 单独运行某个环节：
 
 ```bash
-npm run typecheck:backend        # 后端类型检查
+npm run check:static             # 静态组：类型 / lint / 安全 / Prisma 校验（只读）
+npm run check:contracts          # 契约组：constants / prompts 门禁（只读，需库已就绪）
+npm run check:arch               # 架构组：边界 / 分层 / 入口 / 文档死链（只读）
+npm run check:quality:prepare    # 写库段：迁移部署 + prompt 路由 seed（唯一会写库的门禁段）
+npm run check:quality:readonly   # static + contracts + arch（不写库，CI 之外自查用）
+npm run typecheck:backend        # 后端类型检查（业务代码，strictNullChecks）
+npm run typecheck:backend:tests  # 后端测试文件类型检查（strictNullChecks，口径同业务代码）
 npm test                         # 后端测试
 npm --prefix frontend run test   # 前端单测
 npm run lint                     # 前后端 lint
 npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 ```
+
+> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余三段都是只读检查，CI 与本地口径一致。
 
 **提交的底线是 `npm run check` 全绿。** 如果某一步在本地无法复现，请在 PR 描述中说明，不要静默绕过。
 
@@ -108,11 +116,13 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 
 ### 类型安全：`any` 存量冻结
 
-`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/.eslintrc.json` / `frontend/eslint.config.cjs` 的 `overrides` 白名单并临时关闭该规则：
+`@typescript-eslint/no-explicit-any` 在前后端均设为 `error`。为不阻塞存量代码，仍有违规的旧文件列在 `backend/eslint-any-frozen.json` / `frontend/eslint.config.cjs` 的白名单并临时关闭该规则：
 
 - **新增文件禁止使用 `any`**，否则 `npm run lint` 直接失败。
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。
 - 不要把规则改回 `warn`，也不要为了让新代码通过而扩大白名单。
+
+后端 `npm run lint` 另带 `--max-warnings 3518`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
 
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
@@ -148,16 +158,16 @@ npm run prompts:core:check     # 对账
 ```bash
 cd backend
 # 只校验夹具与 core 字段对齐，不调模型
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --dry
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
 
 # 实跑（真实网关；默认沿用 core params 的温度与 maxTokens）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --runs=2
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
 
 # 有字段不稳定时退出码 1（人工批次把关用）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=goal-conversation --strict
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
 
 # 清理评测写入 dev.db 的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
 ```
 
 夹具放在 `backend/eval-fixtures/field-direction/<skillId>.json`，格式见同目录 README。
@@ -269,8 +279,8 @@ Copyright (c) 2026 wenflow-org
 
 | 分类 | 命令 | 说明 |
 |---|---|---|
-| 启动 | `npm run dev` / `dev:win` / `dev:unix` | 跨平台 / Windows / Linux·macOS 启动 |
-| 调试与预览 | `npm run dev:lan` / `dev:nginx` | 局域网真机调试（Windows）/ 本机 Nginx 测试部署 |
+| 启动 | `npm run dev` | 唯一跨平台开发入口（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`）；Nginx 模式用 `npm run dev -- -UseNginx` |
+| 局域网调试（已弃用别名） | `powershell -ExecutionPolicy Bypass -File ./start-lan.ps1` | 仅保留脚本本体供历史排查，不再提供 npm 别名；新流程请用 `npm run dev` + 手动指定 host |
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
 | 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |

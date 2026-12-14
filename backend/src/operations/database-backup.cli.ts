@@ -28,6 +28,7 @@ async function main() {
       projectRoot,
       databaseUrl: process.env.DATABASE_URL,
       systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      telemetryDatabaseUrl: process.env.TELEMETRY_DATABASE_URL,
       outputRoot: argumentValue('--output'),
       confirmQuiesced: process.argv.includes('--confirm-quiesced')
     });

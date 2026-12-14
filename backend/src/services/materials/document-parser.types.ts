@@ -6,15 +6,13 @@
  * 真正的解析实现在 `document-parser.ts`（本文件被它 import 并 re-export）。
  */
 
-/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/md/html/csv/rtf/epub）。 */
+/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/csv/rtf/epub）。 */
 export const OFFICE_DOCUMENT_EXTS = [
   '.pdf',
   '.docx',
   '.pptx',
   '.xlsx',
   '.csv',
-  '.html',
-  '.htm',
   '.rtf',
   '.epub',
 ] as const;
@@ -56,6 +54,7 @@ export type DocumentRejectReason =
   | 'file_too_large'
   | 'quota_exceeded'
   | 'timeout'
+  | 'format_mismatch'
   | 'parse_failed';
 
 export interface DocumentStructure {
@@ -108,6 +107,58 @@ export function classifyDocumentExtension(ext: string): DocumentSupport {
   return 'unsupported';
 }
 
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const RTF_MAGIC = Buffer.from('{\\rtf', 'ascii');
+const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
+const OLE2_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+function startsWithMagic(buffer: Buffer, magic: Buffer): boolean {
+  return buffer.byteLength >= magic.byteLength && buffer.subarray(0, magic.byteLength).equals(magic);
+}
+
+/** 文本类扩展名：二进制内容（含 NUL）不允许伪装成 txt/md/csv/html 进解析器 */
+function looksBinary(buffer: Buffer): boolean {
+  const sample = buffer.subarray(0, Math.min(buffer.byteLength, 512));
+  return sample.includes(0x00);
+}
+
+/**
+ * 扩展名与内容魔数是否明显不符（上传前的低成本防线）。
+ *
+ * 目的不是完整文件类型识别，而是拦住最常见的伪装/损坏：`.docx` 里其实是一段 HTML、
+ * `.pdf` 其实是文本、`.txt` 其实是二进制。真正能否解析仍由 officeparser 决定。
+ * 不认识的扩展名一律放行给上层 classifyDocumentExtension 处理。
+ */
+export function detectDocumentFormatMismatch(buffer: Buffer | null | undefined, ext: string): boolean {
+  if (!Buffer.isBuffer(buffer) || buffer.byteLength === 0) return false;
+  const normalized = String(ext || '').toLowerCase();
+  switch (normalized) {
+    case '.pdf':
+      return !startsWithMagic(buffer, PDF_MAGIC);
+    case '.docx':
+    case '.pptx':
+    case '.xlsx':
+    case '.epub':
+      return !startsWithMagic(buffer, ZIP_MAGIC);
+    case '.rtf':
+      return !startsWithMagic(buffer, RTF_MAGIC);
+    case '.html':
+    case '.htm':
+    case '.csv':
+    case '.txt':
+    case '.md':
+    case '.markdown':
+      return looksBinary(buffer);
+    case '.doc':
+    case '.ppt':
+    case '.xls':
+      // legacy 格式本就会被拒；内容不是 OLE2 说明连老格式都不是
+      return !startsWithMagic(buffer, OLE2_MAGIC);
+    default:
+      return false;
+  }
+}
+
 /** 面向用户的拒收文案（单点，前端可直接展示）。 */
 export function rejectMessageFor(reason: DocumentRejectReason): string {
   switch (reason) {
@@ -121,6 +172,8 @@ export function rejectMessageFor(reason: DocumentRejectReason): string {
       return '这份文件几乎是空的，没读到可用内容';
     case 'file_too_large':
       return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`;
+    case 'format_mismatch':
+      return '文件内容与扩展名不符（可能被改过后缀或已损坏），请确认文件类型后重新上传';
     case 'quota_exceeded':
       return '资料库空间不足，请先删除一些旧资料再上传';
     case 'timeout':

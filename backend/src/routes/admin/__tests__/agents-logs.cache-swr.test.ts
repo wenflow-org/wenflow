@@ -25,6 +25,12 @@ jest.mock('../../../config/database', () => ({
     users: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
   },
 }))
+
+jest.mock('../../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: jest.requireMock('../../../config/database').default,
+  isTelemetryDatabaseSplit: () => false
+}));
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: { $executeRawUnsafe: jest.fn().mockResolvedValue([]), $disconnect: jest.fn() },

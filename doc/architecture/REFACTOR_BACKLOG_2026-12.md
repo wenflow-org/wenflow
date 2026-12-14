@@ -1,0 +1,95 @@
+# WenFlow 改造总清单（第一版方案 + 外部审计合并）
+
+> 2026-12-15 重建。此前只有路线图状态文档落盘；第一版改造方案与 2026-12-14 外部审计原文是会话消息，未单独存文件。本文件把两份清单合并成可执行 backlog，状态以 `REFACTOR_ROADMAP_2026-12.md` 为准。
+>
+> 标记：`[x]` 完成 / `[~]` 进行中 / `[ ]` 未开始 / `[-]` 不做（写明原因）。
+> 用户口径（2026-12-15）：**Prompt 相关由外部改，不在本清单执行范围，只做验证**。
+
+## A. 第一版方案剩余项
+
+### A0. Phase 0 / 1 残留（按原始 txt 核准）
+
+- [x] 0.1 SQLite PRAGMA 公共函数（已完成；本轮补 URL query 保留与遥测库锚点）
+- [x] 0.2 密钥轮换 AAD / provider_secrets（已完成；本轮补删列与 MCP 轮换）
+- [~] 0.3 Dry-run 死循环已修；**本轮补 dry-run 不执行 WAL checkpoint**（`log-retention.service.ts`）
+- [x] 0.4 SSRF TOCTOU + 2MB 流上限（已用 `safeHttpStreamRequest`）；[ ] 路由级单测仍缺
+- [x] 0.5 Nginx 上传 11m / Permissions-Policy / fileFilter / 魔数；本轮补 `.html/.htm` 拒绝与 `/api ^~`
+- [~] 0.6 假绿灯：tsconfig `.zcode`、ESLint9、typecheck:tests 已完成；**Docker migrate 本轮修**；[ ] `vitest coverage.include` 仍未补 `composables/**`
+- [ ] 1.1 仓库瘦身：`backend/src/scripts/` 133 个脚本迁 `tools/ops|eval`；109 个未引用脚本处置；`prompts/backups/`（7 个）与 1.23GB `outputs/` 清理；`.gitignore` 补齐
+- [x] 1.2 axios 1.22 / @types/node 22 前后端一致；ESLint 9；测试类型检查（`typecheck:tests`、本轮 `typecheck:scripts`）
+- [x] 1.3 启动入口收敛、`check:static/contracts/arch` 拆分
+- [ ] 1.1 残留：`WenFlow-Design-System/` 7.4MB 未归档；`backend/scripts/` 约 28 个无引用脚本；前端 4 套 CSS Token
+
+### A1. P2 收尾
+
+- [x] `teaching.material-supplement` 迁 durable 队列（2026-12-14）
+- [x] 队列 P0：心跳 catch / 租约毒丸 / stop 生效 / failed 幂等键复活
+- [ ] 精简 LeaseGuard 与 `wake-hanging-sessions` 补丁（队列已迁 8 个 jobType；仍剩 22 处 `runBackgroundTask`）
+- [~] 路由错误信封：801 → 453（62 文件冻结）；剩余集中在“测试直接调用 handler 断言 status”的分支与 catch-all 5xx，继续按目录下降
+- [x] `route-input:check` 改 handler 级判定，基线 0 豁免；补 11 个写接口 + 9 个空壳 schema
+- [x] contracts 后端真实消费：SSE / learning / goal / admin 四域 `import type` 接入
+
+### A2. Phase 3 前端
+
+- [x] `V2LearningPage.vue` 6,965 → 622（script 2,343 → 132；模板 490 行为硬下限，13 个子组件已拆；13 个契约测试聚合）
+- [x] `V2LearningPathDetail.vue` 3,875 → 393
+- [x] `V2GoalConversation.vue` 3,554 → 381
+- [x] `SessionCockpit` 的 `useSessionWorkspace.ts` 1,871 → 439（9 个域模块，返回 239 键零变化；269 测试全绿）
+- [ ] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（待文档标记收口）
+- [ ] 横切治理：CSS 4 套 Token（`--mk-*` / `--wf-*` / `--color-*`）折叠、`WenFlow-Design-System/`（6.92MB）归档、`backend/scripts/` 约 28 个无引用脚本清理
+- [ ] `vitest` 覆盖率 include 补 `src/composables/**`（当前新拆 composable 全在盲区；需同步补测试，避免阈值骤降）
+- [x] `gateway` layering 增加 `forbid`（routes/coordinators/virtual-lab/middleware/events）；gateway→services/agents/skills 因密钥/超时/清单读取保留
+
+### A3. Phase 3.2 后端
+
+- [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
+- [ ] `check-llm-call-boundary` 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`）——改 `callPrompt` 需新增 manifest，暂缓
+- [ ] `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`
+- [x] `no-explicit-any` 冻结：373 → 355（清理 18 个文件，全部降到 0，typecheck/lint/jest 通过）；v4-aux-skills(70)、stage-enrichment(44)、ConceptConsolidator(56) 属泛型 plumbing，留专项
+- [ ] `tsconfig.build.json` 分步开 `noImplicitAny` → `strict`
+
+### A4. Phase 4（Prompt 除外）
+
+- [x] `ExecutionChannel`（2026-12-14）
+- [x] `Clock` 抽象（`core/clock.ts` + 27 个生产文件迁移；兼容层保留）
+- [~] `virtual-lab` 物理收口到 `modules/virtual-lab` + `ENABLE_VIRTUAL_LAB`（进行中）
+- [-] Prompt-as-Schema（Skill TS 契约、`prompts/core` 去 DSL、拆 `teaching-turn.yaml`、29 个脚本压 4 个）：**用户明确由外部负责，仅验证**
+
+## B. 2026-12-14 外部审计项
+
+| 审计项 | 状态 |
+|---|---|
+| 工作区 `check:static` 红灯（2 处测试 TS） | [x] 过期，已修 |
+| Docker migrate 缺 ts-node/src | [x] 纯 JS 迁移脚本 + Dockerfile COPY + 契约测试 |
+| `secrets:audit/migrate` 选已删列崩溃 | [x] 移除 `agent_lab_configs.apiKey`；新增 `typecheck:scripts` |
+| 队列心跳 unhandledRejection / 租约毒丸 / stop | [x] 全部修复 |
+| 围栏 `not:'processing'` 过宽 | [x] 仅 `failed` |
+| AdminShell 同场景点击详情不回列表 | [x] 修 |
+| 10 条管理端审计规则失效 | [x] canonical 前缀 + 测试 |
+| 遥测库相对路径裂脑 | [x] 统一 `backend/prisma` 锚点 + 保留 query |
+| `.html/.htm` 上传 + nginx `/api` 无 `^~` | [x] 修 |
+| `learner-detail.css` 残留 `</style>` + 全局选择器 | [x] 修 |
+| SQLite URL 参数被剥离 | [x] 保留 query |
+| MCP 旧密文不能轮换 | [x] `reencryptSecret` |
+| 生产 5xx `details` 泄露 | [x] 隐藏 |
+| `background_jobs` 无 TTL | [x] 终态 30 天 |
+| `docker-start.sh` 非交互 read | [x] 条件跳过 |
+| `stage-design-next` 幂等键终态锁死 | [x] failed 原位复活 |
+| `route-input:check` 整文件逃逸 | [x] handler 级判定 + 0 基线 |
+| contracts 仅前端单向 | [x] 后端四域接入 |
+| vitest 排除 composables | [ ] 未做 |
+| `gateway` layering `forbid: []` | [x] 已补 |
+| W5 调用点锚点漂移（拆分/迁移后） | [x] `refresh-call-site-anchors` 刷新 25 条锚点，漂移 0；W5b 32→30 |
+| 死脚本 / Design System / CSS Token | [ ] 未做 |
+| V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 622 / 439（script 132） |
+| v-html 未全量 DOMPurify | [x] 文档已改为“逐点风险评审” |
+
+## C. 今夜的执行顺序（2026-12-15 已完成 1–4）
+
+1. [x] 收口四个代理：V2LearningPage script、virtual-lab、any 清理、useSessionWorkspace。
+2. [x] 双端全量 + `check:static` / `check:arch` / `check:contracts` / 构建：全绿（后端 949 suites / 9,167 passed；前端 3,208 passed；build EXIT 0）。
+3. [x] 验证外部 Prompt 改动：`prompts:*` 门禁全绿；无 prompt 内容改动，仅同步 2 个过期测试断言（结构化规则 + 排版新措辞）。
+4. [x] 真机 e2e + 真实 LLM（隔离 DB）：EXIT 0（goal 3 轮 → path ready → 6 回合收束 → 跨课 3 回合）。
+   - 环境坑：隔离库快照缺 `20261214150000_background_jobs` 迁移，先 `prisma migrate deploy` 才跑通；本地 `dev.db` 同样滞后，重启 `npm run dev` 会自动补齐。
+5. [x] 已提交并推送 `origin develop`：`846d76cb9`（439 files，+28555/−21751）。
+6. [ ] 若仍有时间：`vitest` composables 覆盖 → services 扁平文件归域 → CSS Token/死脚本清理（均需单独一轮，避免阈值/契约骤变）。

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ADMIN_SCENES } from '../manifest';
-import { SCENE_COMPONENTS, DETAIL_COMPONENTS } from '../AdminConsole.vue';
+import { SCENE_COMPONENTS, DETAIL_COMPONENTS } from '../admin-shell/scenes';
 
 describe('AdminConsole 页面注册表', () => {
   it('manifest 每项都有对应注册组件', () => {

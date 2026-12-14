@@ -112,7 +112,16 @@ export interface SessionWrapupSummary {
   knowledgeSummary: string;
   practiceAdvice: string;
   learningEvaluation: string;
-  knowledgeItems: Array<{ name: string; status: string; progress: number; evidence: string }>;
+  knowledgeItems: Array<{
+    name: string;
+    status: string;
+    progress: number;
+    evidence: string;
+    /** 证据未能回链到学员原话（verifyKnowledgeEvidence 降级时写入，随 summary 留档） */
+    evidenceUnverified?: boolean;
+    /** 证据整句来自教师口径，不算学员独立产出 */
+    teacherSuppliedEvidence?: boolean;
+  }>;
   keyTakeaways: string[];
   actionPlan: string[];
   evaluationHighlights: {

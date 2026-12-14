@@ -47,7 +47,7 @@ function packRow(overrides: Record<string, unknown> = {}) {
 const rows: Record<string, ReturnType<typeof packRow>> = {};
 let codeHash = '';
 
-function seedPack(row: Record<string, unknown>) {
+function seedPack(row: ReturnType<typeof packRow>) {
   rows[`id:${row.id}`] = row;
   rows[`slug:${row.slug}`] = row;
 }

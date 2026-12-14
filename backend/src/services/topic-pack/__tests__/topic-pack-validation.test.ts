@@ -37,7 +37,7 @@ const mockRunBackgroundTask = jest.fn();
 jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }));
 // 成本读数走遥测库（agent_call_logs 不允许经主库直连）。
 jest.mock('../../../config/telemetry-database', () => ({ __esModule: true, default: mockPrisma }));
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
 }));
 jest.mock('../../../coordinators/simulation.coordinator', () => ({

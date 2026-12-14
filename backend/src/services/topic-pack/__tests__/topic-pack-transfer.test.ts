@@ -103,15 +103,17 @@ describe('专题包导入', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prismaMock.topic_packs.findUnique.mockResolvedValue(null); // slug 不冲突
-    prismaMock.topic_packs.create.mockImplementation(async ({ data }: any) => ({
-      ...PACK_ROW,
-      id: 'pack-new',
-      slug: data.slug,
-      title: data.title,
-      status: data.status,
-      entryEnabled: data.entryEnabled,
-    }));
-    prismaMock.topic_pack_materials.upsert.mockImplementation(async ({ create }: any) => create);
+    prismaMock.topic_packs.create.mockImplementation(
+      async ({ data }: { data: { slug: string; title: string; status: string; entryEnabled: boolean } }) => ({
+        ...PACK_ROW,
+        id: 'pack-new',
+        slug: data.slug,
+        title: data.title,
+        status: data.status,
+        entryEnabled: data.entryEnabled,
+      })
+    );
+    prismaMock.topic_pack_materials.upsert.mockImplementation(async ({ create }: { create: unknown }) => create);
     materialStoreMock.writeMaterial.mockReturnValue(undefined);
   });
 

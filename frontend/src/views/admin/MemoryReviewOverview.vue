@@ -348,11 +348,13 @@ import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import { useRowMenu } from './useRowMenu'
 import MkCols from '@/components/mk/MkCols.vue'
+import { localStorageSafe } from '@/utils/storage'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
 import { askConfirm } from './useConfirm'
 import { openSubPage, LEARNER_DETAIL_LANDING } from './store'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { useListQueryState } from './learner-profile'
 import { toast } from '@/utils/toast'
 import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
@@ -621,7 +623,7 @@ const mrDefaultHidden = computed<string[]>(() => {
 const MR_COLS_STORAGE_KEY = 'wf_memory_review_hidden_cols'
 function applyZeroColumnDefault() {
   try {
-    if (localStorage.getItem(MR_COLS_STORAGE_KEY) != null) return
+    if (localStorageSafe.getItem(MR_COLS_STORAGE_KEY) != null) return
     const zero = mrDefaultHidden.value
     if (!zero.length) return
     if (mrHiddenCols.value.has('scatter')) return
@@ -880,7 +882,7 @@ onMounted(async () => {
   const queryUserId = typeof route.query.userId === 'string' ? route.query.userId : ''
   if (queryUserId) {
     const { userId: _drop, ...rest } = route.query
-    router.replace({ path: '/admin/learner-state', query: { ...rest, view: 'learner', id: queryUserId, tab: LEARNER_DETAIL_LANDING.memoryReview } })
+    router.replace({ path: detailPathOf('learner-state', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview } })
     return
   }
   await loadOverview()

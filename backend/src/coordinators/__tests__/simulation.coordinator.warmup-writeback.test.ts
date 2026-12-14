@@ -145,19 +145,26 @@ const buildVirtualSession = (): Record<string, unknown> => ({
 const learningState = (): Record<string, unknown> =>
   JSON.parse(String(buildVirtualSession().stageResults)).teaching as Record<string, unknown>
 
+type ClosureResult = NonNullable<Awaited<ReturnType<typeof completeCheckpointedSimulationTask>>>
+
 const runClosure = async (
   ctx: Record<string, unknown>,
   virtualSession: Record<string, unknown>,
   taskRuntime: Record<string, unknown>
-) => completeCheckpointedSimulationTask(
-  ctx as unknown as FinalizeArgs[0],
-  'simulation-1',
-  virtualSession as unknown as FinalizeArgs[2],
-  learningState(),
-  milestones,
-  taskRuntime,
-  []
-)
+): Promise<ClosureResult> => {
+  const result = await completeCheckpointedSimulationTask(
+    ctx as unknown as FinalizeArgs[0],
+    'simulation-1',
+    virtualSession as unknown as FinalizeArgs[2],
+    learningState(),
+    milestones,
+    taskRuntime,
+    []
+  )
+  // 收束 null 表示未成立；本套件每个用例都断言它成立，先显式失败而不是在断言处报 undefined
+  if (!result) throw new Error('expected closure result')
+  return result
+}
 
 describe('VL 完课收束回写课内温故（F2 断链修复）', () => {
   let ctx: Record<string, unknown>

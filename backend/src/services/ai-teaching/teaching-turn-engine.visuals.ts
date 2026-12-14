@@ -1,112 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
-import { executeSkill, peerAgentDefinition } from '../../skills';
-import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
-import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
-import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, type TeachingImage, type TeachingDiagram, type TeachingFigure } from './TeachingSessionRepository';import { } from './KnowledgeStateService';
-import { peerTriggerService } from './PeerTriggerService';
-import { buildTeachingScenarioContext, } from './TeachingContextBuilder';
+import { } from './KnowledgeStateService';
 import {
-  buildBranchDirective,
-  buildLessonContract,
-  buildLessonReport,
-  normalizeBranchState,
-  type ExitTicket,
-  type LessonContract,
-  type LessonReport,
-} from './lesson-contract';
-import { fenceLearnerMessagesForModel } from './input-fence';
-import { memoryTraceService } from '../memory/memory-trace.service';
-import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
-import { applyVoidPendingCheckpoint } from './checkpoint-void';
-import {
-  promoteSupplementSlot,
-  fetchSupplementMaterial,
-  fetchSupplementMaterialSync,
-  supplementStatusForScenario,
-  supplementSyncPlan,
-  planStudentLinkRead,
-  readStudentLink,
-  buildSupplementPayload,
-  type SupplementSlot,
-  type SupplementSyncOutcome,
-} from './teaching-supplement.service';
-import { getRequestContext } from '../../gateway/api-gateway/context';
-import { CHECKPOINT_MAX_ATTEMPTS, normalizeForKeywordMatch } from './checkpoint-shared';
-import {
-  TeachingCheckpoint,
-  checkpointForMessageResult,
-  getPendingCheckpoint,
-  inheritTeachingState,
-  isCheckpointAnswerAlreadyGiven,
-  isDuplicateCheckpointQuestion, normalizeCheckpointWithTelemetry,
-  isCheckpointRetryCoolingDown,
-  hasOnlyAlreadyFailedGaps,
-  recordAnchorProbeResult,
-  recordCheckpointAttemptEvidence,
-  recordCheckpointResultEvidence,
-  resolveAnchorProbeTarget,
-  resolveCheckpointConsumption,
-  shouldEmitCheckpoint,
-  } from './teaching-checkpoint';
-import { resolveCheckpointPrediction } from './checkpoint-prediction';
-import {
-  markWarmupAsked,
-  mergeWarmupOutcomes,
-  resolveTurnMemoryWarmup,
-} from './teaching-warmup';
-import {
-  LearnStage,
-  buildClassroomContext,
-  buildClassroomEvent,
-  buildLearnerStateContext,
-  buildPathBackgroundContext,
-  buildTeachingControlContext,
-  determineNextStage,
-  extractTeachingStateMetrics,
-  withTimeoutSignal,
-} from './teaching-classroom-flow';
-import {
-  KnowledgePointStatus,
-  cloneKnowledgePoints,
   hasPrematureNextStepLanguage,
-  normalizeFrozenKnowledgeState,
-  normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
-import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
-import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
-import { isArgumentClassificationTask } from './teaching-argument-task';
-import { applyTurnFigureAnswerGate, type BoardAnswerSource } from './board-answer-leak';
+import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
-import { emitEarlyReplyDelta } from './teaching-stream-emit';
-import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import type { TeachingSessionMessage } from './TeachingSessionRepository';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import { evaluateTeachingTurn } from './teaching-turn-evaluation';
 import { resolveTurnPhaseView } from './teaching-turn-phase';
-import { runTeachingReplyGuards } from './teaching-turn-reply-guards';
-import {
-  describeCorrectAnswer,
-} from './checkpoint-feedback-guard';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
-import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
+import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, type BoardCorrectionNote } from './board-intent';
 import { applyBoardOp } from './board-controller';
-import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
+import { BOARD_DESIGN_BASE_INSTRUCTION, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
-import { enqueueTurnObservation } from './teaching-observer.service';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
-  lessonPhaseSummary,
   normalizeLessonPhaseState,
-  settleLessonPhase,
-  type LessonPhaseState,
 } from './lesson-phase';
 import {
   BOARD_DESIGN_MAX_ATTEMPTS,
@@ -116,24 +25,10 @@ import {
   resolveBoardMaterial,
   revealBoardTo,
 } from './board-lesson';
-import { planVisualFigure, intentFromOpportunity, shouldDeferWholeStructureFigure } from './visual-planner';
+import { planVisualFigure, intentFromOpportunity } from './visual-planner';
 import { extractTeacherNumberBindings, maskMismatchedBoardNumberLabels } from './board-intent';
 import { recordDegradation } from '../../skills/degradation-telemetry';
-import type { ReplanAdvisory } from './ReplanAdvisoryService';
 import {
-  buildTeachingTurnInput,
-  extractPeerDebug,
-  extractTeachingOutput,
-  extractTeachingPromptDebug,
-  requireTeachingRevision,
-} from './teaching-turn-shared';
-import {
-  ensureCheckpointQuestionVisible,
-  assertLearnerTurnInput,
-  buildUpdatedMessages,
-  gradePendingExitTicket,
-  buildContractGapDirective,
-  stripLearnerNarrationOpening,
   figureGateSnapshot,
 } from './teaching-turn-preparation';
 
@@ -563,12 +458,25 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     return applyBoardOp(source, { type: 'update', reason }, merged) ?? source;
   };
   // 2026-12-10 生成式知识可视化白板（visual-canvas）：
-  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生，白板紧跟本轮讲解按需生成或增量生长。
-  if (visualCanvasEnabled && process.env.BOARD_DESIGN_DISABLED !== '1' && !isResumeContinue && teachingOutput.reply) {
-    const prevSpec = board?.figure?.kind === 'visual-canvas'
-      ? (board.figure.maskedSpec as Record<string, unknown>)
-      : null;
-    const designed = await designVisualCanvasBoard({
+  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生。
+  // 2026-12-14 耗时审计优化：此前每轮无条件同步重绘整块 HTML 白板，实测在正文输出完后额外阻塞
+  // 10s～47s（「本回合仍在生成…」卡死输入框），且重绘内容常与老师正文指代错位。
+  // 改为：① 遵循「一块板管一节课」——已有白板时默认不每轮同步重绘（仅非 dialogue 模式且模型显式
+  // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加 15s 超时保护（fail-open），绝不卡死回合。
+  const isDialogueProfile = phaseView?.state.profile === 'dialogue';
+  const prevSpec = board?.figure?.kind === 'visual-canvas'
+    ? (board.figure.maskedSpec as Record<string, unknown>)
+    : null;
+  const teacherExplicitVisual = teachingOutput.visualIntent?.need === true;
+  const shouldRunVisualCanvas = visualCanvasEnabled
+    && process.env.BOARD_DESIGN_DISABLED !== '1'
+    && !isResumeContinue
+    && Boolean(teachingOutput.reply)
+    && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
+
+  if (shouldRunVisualCanvas) {
+    const VISUAL_CANVAS_TIMEOUT_MS = 15_000;
+    const designPromise = designVisualCanvasBoard({
       task: {
         title: context.taskTitle,
         description: context.taskDescription,
@@ -599,6 +507,16 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         : null,
       turnIndex: Math.max(1, session.messages.filter((m: any) => m.role === 'assistant').length + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const designed = await Promise.race([
+      designPromise,
+      new Promise<{ outcome: 'skip'; reason: string }>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve({ outcome: 'skip', reason: 'visual-canvas-timeout-15s' }), VISUAL_CANVAS_TIMEOUT_MS);
+      }),
+    ]).finally(() => {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    });
 
     if (designed.outcome === 'figure') {
       board = board

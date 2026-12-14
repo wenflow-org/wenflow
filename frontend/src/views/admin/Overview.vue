@@ -479,6 +479,7 @@ import {
 import OvBars from './OvBars.vue';
 import { closureTrackText } from './statusText';
 import { adminDashboardApi, adminHealthCenterApi, adminMemoryReviewApi, adminTeachingSessionsApi } from '@/api/adminApi';
+import { sessionStorageSafe } from '@/utils/storage';
 import MkPageHead from '@/components/mk/MkPageHead.vue';
 import MkKpi from '@/components/mk/MkKpi.vue';
 import MkStatStrip from '@/components/mk/MkStatStrip.vue';
@@ -500,7 +501,7 @@ const data = computed<BriefData | null>(() => liveOverviewFull.value);
 /* ===== 首次初始化欢迎引导（无 Key 启动后直达 /admin 引导配置）===== */
 const ONBOARD_DISMISS_KEY = 'wenflow_admin_onboard_dismissed';
 function readDismissedState(): boolean {
-  try { return sessionStorage.getItem(ONBOARD_DISMISS_KEY) === '1'; } catch { return false; }
+  try { return sessionStorageSafe.getItem(ONBOARD_DISMISS_KEY) === '1'; } catch { return false; }
 }
 const onboardDismissed = ref(readDismissedState());
 const onboardConnReady = computed(() => Boolean(liveApiConfig.value?.apiUrl?.trim() && liveApiConfig.value?.apiKeyConfigured));
@@ -512,7 +513,7 @@ const showOnboarding = computed(() => {
 });
 function dismissOnboarding() {
   onboardDismissed.value = true;
-  try { sessionStorage.setItem(ONBOARD_DISMISS_KEY, '1'); } catch { /* ignore */ }
+  try { sessionStorageSafe.setItem(ONBOARD_DISMISS_KEY, '1'); } catch { /* ignore */ }
 }
 function openModelSetup(autoOpenModal: boolean) {
   openSceneWith('system-settings', autoOpenModal ? { tab: 'api', setup: '1' } : { tab: 'api' });

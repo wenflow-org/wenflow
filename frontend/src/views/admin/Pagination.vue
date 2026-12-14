@@ -68,6 +68,7 @@ import { computed, ref, watch } from 'vue'
 import { totalPagesOf } from './live'
 import MkSelect from '@/components/mk/MkSelect.vue'
 import { resolveVisualScale } from '@/utils/zoom'
+import { localStorageSafe } from '@/utils/storage'
 
 const props = withDefaults(
   defineProps<{
@@ -121,7 +122,7 @@ const SHARED_DEFAULT_PAGE_SIZE = 15
 
 function readRememberedPageSize(): number | null {
   try {
-    const raw = localStorage.getItem(PAGE_SIZE_KEY)
+    const raw = localStorageSafe.getItem(PAGE_SIZE_KEY)
     if (raw == null) return null
     const n = Number(raw)
     return Number.isInteger(n) && n > 0 ? n : null
@@ -131,7 +132,7 @@ function readRememberedPageSize(): number | null {
 }
 function rememberPageSize(size: number) {
   try {
-    localStorage.setItem(PAGE_SIZE_KEY, String(size))
+    localStorageSafe.setItem(PAGE_SIZE_KEY, String(size))
   } catch {
     /* 隐私模式 / 配额满：记不住顶多回到默认值，不影响分页 */
   }

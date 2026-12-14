@@ -7,6 +7,8 @@
  *   建议归因/状态评审的可证伪断言命中率（insight-calibration 单源，n<5 时 hitRate=null）。
  */
 import express from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { summarizeThroughput, applyThroughputActivity, BATCH_HEARTBEAT_STALE_MINUTES } from '../../services/ops/throughput';
 import {
   loadThroughputSnapshot,
@@ -22,6 +24,14 @@ function clampInt(raw: unknown, fallback: number, min: number, max: number): num
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
+
+/* 跑批心跳 / 停止：runId 沿用 String().trim() 口径，必填且不超过 120 字符。 */
+const batchHeartbeatBodySchema = z.object({
+  runId: z.preprocess(
+    (value) => String(value || '').trim(),
+    z.string().min(1).max(120)
+  ),
+}).passthrough();
 
 router.get('/throughput', async (req, res) => {
   try {
@@ -42,7 +52,7 @@ router.get('/throughput', async (req, res) => {
 
 /* 跑批心跳：脚本在跑批期间每 30s 调用一次；没有心跳的 running 批次不再算活动信号。
    real-account learn-drive 等不创建 virtual_sessions 的批次也靠这条进入吞吐监控。 */
-router.post('/batch-heartbeat', async (req, res) => {
+router.post('/batch-heartbeat', validateBody(batchHeartbeatBodySchema), async (req, res) => {
   try {
     const runId = String(req.body?.runId || '').trim();
     if (!runId || runId.length > 120) {
@@ -59,7 +69,7 @@ router.post('/batch-heartbeat', async (req, res) => {
   }
 });
 
-router.post('/batch-heartbeat/stop', async (req, res) => {
+router.post('/batch-heartbeat/stop', validateBody(batchHeartbeatBodySchema), async (req, res) => {
   try {
     const runId = String(req.body?.runId || '').trim();
     if (!runId || runId.length > 120) {

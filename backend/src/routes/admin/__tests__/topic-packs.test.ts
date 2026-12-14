@@ -1,8 +1,11 @@
 /**
- * 开放专题包 admin 路由契约（2026-12-07）。
+ * 开放专题包 admin 路由契约（2026-12-07；2026-12-15 对齐 develop 的入参校验与错误信封）。
  *
- * 只锁路由层的请求/响应契约、权限与错误映射；service 整体 mock，
+ * 只锁路由层的请求/响应契约、权限与错误出口；service 整体 mock，
  * 确保路由层不直接碰数据库（与 check-route-db-boundary 同款约束）。
+ *
+ * 错误断言走真实的全局错误映射（toErrorPayload）：handler 只把错误交给 next，
+ * 最终响应形状由 core/app-error 决定，路由不再自己拼 4xx/5xx。
  */
 export {};
 
@@ -15,6 +18,7 @@ const mockDelete = jest.fn();
 const mockSetCode = jest.fn();
 const mockMaterials = jest.fn();
 const mockIsAdmin = jest.fn();
+const mockSyncUpload = jest.fn();
 
 jest.mock('../../../services/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockIsAdmin(...args),
@@ -46,7 +50,7 @@ jest.mock('../../../services/topic-pack/topic-pack-sync.service', () => ({
   purgeTopicPackMaterials: jest.fn(async () => 0),
   detachPackMaterial: jest.fn(),
   reorderPackMaterials: jest.fn(),
-  syncFromUpload: jest.fn(),
+  syncFromUpload: (...args: unknown[]) => mockSyncUpload(...args),
   syncFromLocalDir: jest.fn(),
   syncFromMcp: jest.fn(),
 }));
@@ -72,8 +76,9 @@ jest.mock('../../../services/topic-pack/topic-pack-transfer.service', () => ({
 
 import router from '../topic-packs';
 import { TopicPackError } from '../../../services/topic-pack/topic-pack.service';
+import { toErrorPayload } from '../../../core/app-error';
 
-type RouteHandler = (req: unknown, res: unknown) => unknown;
+type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown;
 interface RouteLayer {
   route?: { path: string; methods?: Record<string, boolean>; stack: Array<{ handle: RouteHandler }> };
 }
@@ -81,18 +86,36 @@ interface RouterLike {
   stack: RouteLayer[];
 }
 
-function getRouteHandler(r: RouterLike, path: string, method: string): RouteHandler {
+function getRouteStack(r: RouterLike, path: string, method: string) {
   const layer = r.stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
   if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  return layer.route.stack;
 }
 
-function createResponse() {
-  const res: any = {};
+/** 真正的业务 handler 永远在路由栈最后一位（入参校验等中间件排在它前面）。 */
+function getRouteHandler(r: RouterLike, path: string, method: string): RouteHandler {
+  const stack = getRouteStack(r, path, method);
+  return stack[stack.length - 1].handle;
+}
+
+/** 业务 handler 的前一位：读 body 的路由在这里挂 validateBody。 */
+function getBodyValidator(r: RouterLike, path: string, method: string): RouteHandler {
+  const stack = getRouteStack(r, path, method);
+  if (stack.length < 2) throw new Error(`No body validator: ${method.toUpperCase()} ${path}`);
+  return stack[stack.length - 2].handle;
+}
+
+type MockResponse = { status: jest.Mock<MockResponse, unknown[]>; json: jest.Mock<MockResponse, unknown[]> };
+type NextFn = jest.Mock<void, unknown[]>;
+
+function createResponse(): MockResponse {
+  const res = {} as MockResponse;
   res.status = jest.fn(() => res);
   res.json = jest.fn(() => res);
   return res;
 }
+
+const createNext = (): NextFn => jest.fn<void, unknown[]>();
 
 function createRequest(overrides: Record<string, unknown> = {}) {
   return { user: { userId: 'admin-1' }, params: {}, query: {}, body: {}, ...overrides };
@@ -102,61 +125,129 @@ function flush() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+/** handler 只应把一个错误交给 next；按全局错误处理映射，得到最终响应。 */
+function errorResponse(next: NextFn, production = false) {
+  expect(next).toHaveBeenCalledTimes(1);
+  return toErrorPayload(next.mock.calls[0][0], production);
+}
+
+/** 读 body 的 8 个路由：handler 前必须有入参校验（仓库门禁 check-route-input-validation）。 */
+const BODY_ROUTES: Array<[method: string, path: string]> = [
+  ['post', '/'],
+  ['put', '/:id'],
+  ['put', '/:id/access-code'],
+  ['post', '/:id/materials/sync-local'],
+  ['post', '/:id/materials/sync-mcp'],
+  ['put', '/:id/materials/order'],
+  ['post', '/:id/validate'],
+  ['post', '/import'],
+];
+
 describe('admin/topic-packs 路由契约', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsAdmin.mockResolvedValue(true);
   });
 
-  it('非管理员一律 403，且不调 service', async () => {
+  it('非管理员一律 403（统一错误信封），且不调 service', async () => {
     mockIsAdmin.mockResolvedValue(false);
     const handler = getRouteHandler(router as unknown as RouterLike, '/', 'get');
     const res = createResponse();
-    await handler(createRequest(), res);
-    expect(res.status).toHaveBeenCalledWith(403);
+    const next = createNext();
+    await handler(createRequest(), res, next);
+    expect(errorResponse(next)).toEqual({
+      status: 403,
+      body: { success: false, error: { message: '需要管理员权限', code: 'FORBIDDEN', status: 403 } },
+    });
+    expect(res.json).not.toHaveBeenCalled();
     expect(mockList).not.toHaveBeenCalled();
+  });
+
+  it('每一个路由都先做管理员校验：非管理员全部 403，不进 service', async () => {
+    mockIsAdmin.mockResolvedValue(false);
+    const routes = (router as unknown as RouterLike).stack.flatMap((layer) =>
+      layer.route
+        ? Object.keys(layer.route.methods ?? {}).map((method) => `${method} ${layer.route?.path}`)
+        : []
+    );
+    expect(routes).toEqual(expect.arrayContaining(['post /:id/validate', 'post /import', 'delete /:id']));
+    for (const label of routes) {
+      const [method, path] = label.split(' ');
+      const next = createNext();
+      await getRouteHandler(router as unknown as RouterLike, path, method)(createRequest(), createResponse(), next);
+      expect([label, errorResponse(next).status]).toEqual([label, 403]);
+    }
+  });
+
+  it.each(BODY_ROUTES)('%s %s 前置入参校验：非对象体 400，对象体（含未知字段）原样放行', async (method, path) => {
+    const validate = getBodyValidator(router as unknown as RouterLike, path, method);
+
+    for (const body of [[], 'text', 1, null]) {
+      const rejected = createNext();
+      await validate(createRequest({ body }), createResponse(), rejected);
+      expect(errorResponse(rejected)).toMatchObject({
+        status: 400,
+        body: { success: false, error: { code: 'VALIDATION_ERROR', status: 400 } },
+      });
+    }
+
+    const passed = createNext();
+    const req = createRequest({ body: { anything: 'kept', nested: { a: 1 } } });
+    await validate(req, createResponse(), passed);
+    expect(passed).toHaveBeenCalledWith();
+    // passthrough：字段级规则归 service，校验层不裁剪、不改写
+    expect(req.body).toEqual({ anything: 'kept', nested: { a: 1 } });
   });
 
   it('列表透传分页/筛选参数', async () => {
     mockList.mockResolvedValue({ items: [], pagination: { total: 0, page: 2, limit: 10 } });
     const handler = getRouteHandler(router as unknown as RouterLike, '/', 'get');
     const res = createResponse();
-    await handler(createRequest({ query: { page: '2', limit: '10', status: 'active', keyword: '线代' } }), res);
+    const next = createNext();
+    await handler(createRequest({ query: { page: '2', limit: '10', status: 'active', keyword: '线代' } }), res, next);
     expect(mockList).toHaveBeenCalledWith({ page: '2', limit: '10', status: 'active', keyword: '线代' });
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { items: [], pagination: { total: 0, page: 2, limit: 10 } } });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('创建返回 201', async () => {
     mockCreate.mockResolvedValue({ id: 'p1', slug: 'linear-algebra' });
     const handler = getRouteHandler(router as unknown as RouterLike, '/', 'post');
     const res = createResponse();
-    await handler(createRequest({ body: { slug: 'linear-algebra', title: '线性代数' } }), res);
+    await handler(createRequest({ body: { slug: 'linear-algebra', title: '线性代数' } }), res, createNext());
     expect(mockCreate).toHaveBeenCalledWith({ slug: 'linear-algebra', title: '线性代数' }, 'admin-1');
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
-  it('业务错误按自带 status 映射（409 冲突）', async () => {
+  it('业务错误按自带 status 交给全局处理（409 冲突，生产态文案照常返回）', async () => {
     mockUpdate.mockRejectedValue(new TopicPackError('该标识已被占用', 409));
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id', 'put');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' }, body: { slug: 'taken' } }), res);
-    expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '该标识已被占用' });
+    const next = createNext();
+    await handler(createRequest({ params: { id: 'p1' }, body: { slug: 'taken' } }), res, next);
+    expect(errorResponse(next, true)).toEqual({
+      status: 409,
+      body: { success: false, error: { message: '该标识已被占用', code: 'CONFLICT', status: 409 } },
+    });
+    expect(res.json).not.toHaveBeenCalled();
   });
 
-  it('未知错误回落 500', async () => {
-    mockDetail.mockRejectedValue(new Error('boom'));
+  it('未知错误回落 500：兜底是对外可读的操作名，生产态不回吐原始报错', async () => {
+    mockDetail.mockRejectedValue(new Error('boom /srv/secret/path'));
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id', 'get');
-    const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' } }), res);
-    expect(res.status).toHaveBeenCalledWith(500);
+    const next = createNext();
+    await handler(createRequest({ params: { id: 'p1' } }), createResponse(), next);
+    expect(errorResponse(next, true)).toEqual({
+      status: 500,
+      body: { success: false, error: { message: '方向详情加载失败', code: 'INTERNAL_ERROR', status: 500 } },
+    });
   });
 
   it('口令设置只回 hasAccessCode，不回哈希', async () => {
     mockSetCode.mockResolvedValue({ hasAccessCode: true });
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id/access-code', 'put');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' }, body: { code: 'secret' } }), res);
+    await handler(createRequest({ params: { id: 'p1' }, body: { code: 'secret' } }), res, createNext());
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { hasAccessCode: true } });
     await flush();
     expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain('secret');
@@ -165,7 +256,7 @@ describe('admin/topic-packs 路由契约', () => {
   it('资料源能力：未配置白名单时 localDir=false', async () => {
     const handler = getRouteHandler(router as unknown as RouterLike, '/source-capabilities', 'get');
     const res = createResponse();
-    await handler(createRequest(), res);
+    await handler(createRequest(), res, createNext());
     expect(res.json).toHaveBeenCalledWith({
       success: true,
       data: { upload: true, localDir: false, localDirRoots: [], mcp: true },
@@ -180,7 +271,7 @@ describe('admin/topic-packs 路由契约', () => {
     });
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id/validate', 'post');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' }, body: { count: 2 } }), res);
+    await handler(createRequest({ params: { id: 'p1' }, body: { count: 2 } }), res, createNext());
     expect(mockStartValidation).toHaveBeenCalledWith('p1', 'admin-1', { count: 2 });
     expect(res.json).toHaveBeenCalledWith({
       success: true,
@@ -192,24 +283,42 @@ describe('admin/topic-packs 路由契约', () => {
     mockGetValidationRun.mockResolvedValue({ id: 'run-1', packId: 'other-pack', status: 'completed' });
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id/validate/:runId', 'get');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1', runId: 'run-1' } }), res);
-    expect(res.status).toHaveBeenCalledWith(404);
+    const next = createNext();
+    await handler(createRequest({ params: { id: 'p1', runId: 'run-1' } }), res, next);
+    expect(errorResponse(next)).toMatchObject({
+      status: 404,
+      body: { success: false, error: { code: 'NOT_FOUND', message: '验课记录不属于该方向' } },
+    });
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('上传没有收到文件：400（不进 service）', async () => {
+    const handler = getRouteHandler(router as unknown as RouterLike, '/:id/materials/upload', 'post');
+    const next = createNext();
+    await handler(createRequest({ params: { id: 'p1' }, files: [] }), createResponse(), next);
+    expect(errorResponse(next)).toMatchObject({
+      status: 400,
+      body: { success: false, error: { code: 'BAD_REQUEST', message: '没有收到文件' } },
+    });
+    expect(mockSyncUpload).not.toHaveBeenCalled();
   });
 
   it('导出：GET 只读，响应即 bundle', async () => {
     mockExport.mockResolvedValue({ format: 'topic-pack', version: 1, pack: { slug: 'x' }, materials: [], skipped: [] });
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id/export', 'get');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' } }), res);
+    await handler(createRequest({ params: { id: 'p1' } }), res, createNext());
     expect(res.json).toHaveBeenCalledWith({ success: true, data: expect.objectContaining({ format: 'topic-pack' }) });
   });
 
-  it('导入：非法内容按业务状态返回（400），不落 500', async () => {
+  it('导入：非法内容按业务状态交给全局处理（400），不落 500', async () => {
     mockImport.mockRejectedValue(new TopicPackError('导入内容不是专题包格式', 400));
     const handler = getRouteHandler(router as unknown as RouterLike, '/import', 'post');
-    const res = createResponse();
-    await handler(createRequest({ body: { format: 'oops' } }), res);
-    expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '导入内容不是专题包格式' });
+    const next = createNext();
+    await handler(createRequest({ body: { format: 'oops' } }), createResponse(), next);
+    expect(errorResponse(next)).toEqual({
+      status: 400,
+      body: { success: false, error: { message: '导入内容不是专题包格式', code: 'BAD_REQUEST', status: 400 } },
+    });
   });
 });

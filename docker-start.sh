@@ -2,7 +2,7 @@
 set -e
 
 # 错误时暂停窗口，防止一闪而过
-trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; read -r -p "按回车键退出..."; exit 1' ERR
+trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; if [ "${NON_INTERACTIVE:-false}" != true ]; then read -r -p "按回车键退出..."; fi; exit 1' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$SCRIPT_DIR/backend/.env"
@@ -63,31 +63,49 @@ get_env() {
 set_env() {
     local key="$1"
     local value="$2"
-    if grep -qE "^${key}=" "$ENV_FILE" 2>/dev/null; then
-        case "$(uname -s)" in
-            Darwin) sed -i '' "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" ;;
-            *)      sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE" ;;
-        esac
-    else
-        echo "${key}=${value}" >> "$ENV_FILE"
+    local tmp
+    # 不再用 sed 直接替换：密钥/URL 里的 |、&、反斜杠会被 sed 当语法。
+    # awk 通过 ENVIRON 取字面值，避免转义；写完保持 600 权限。
+    tmp="$(mktemp "${ENV_FILE}.XXXXXX" 2>/dev/null)" || {
+        echo -e "${RED}> 无法创建临时文件写入 ${ENV_FILE}${NC}" >&2
+        return 1
+    }
+    if ! KEY="$key" VALUE="$value" awk '
+        BEGIN { prefix = ENVIRON["KEY"] "="; printed = 0 }
+        index($0, prefix) == 1 {
+            if (!printed) { print ENVIRON["KEY"] "=" ENVIRON["VALUE"]; printed = 1 }
+            next
+        }
+        { print }
+        END { if (!printed) print ENVIRON["KEY"] "=" ENVIRON["VALUE"] }
+    ' "$ENV_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        echo -e "${RED}> 写入 ${ENV_FILE} 失败${NC}" >&2
+        return 1
     fi
+    mv "$tmp" "$ENV_FILE"
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
 }
 
 generate_secret() {
     if command -v openssl &>/dev/null; then
         openssl rand -base64 48 2>/dev/null
-    elif [ -c /dev/urandom ]; then
-        head -c 48 /dev/urandom 2>/dev/null | base64 2>/dev/null || echo ""
+    elif [ -r /dev/urandom ]; then
+        head -c 48 /dev/urandom 2>/dev/null | base64 2>/dev/null
+    elif command -v node &>/dev/null; then
+        node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64'))"
     else
-        date +%s | sha256sum 2>/dev/null | cut -c1-64 || date +%s | shasum -a 256 2>/dev/null | cut -c1-64 || echo ""
+        echo "" # 不退回时间戳弱随机；由调用方判定失败并退出
     fi
 }
 
 generate_encryption_key() {
     if command -v openssl &>/dev/null; then
         openssl rand -base64 32 2>/dev/null
-    elif [ -c /dev/urandom ]; then
-        head -c 32 /dev/urandom 2>/dev/null | base64 2>/dev/null || echo ""
+    elif [ -r /dev/urandom ]; then
+        head -c 32 /dev/urandom 2>/dev/null | base64 2>/dev/null
+    elif command -v node &>/dev/null; then
+        node -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64'))"
     else
         echo ""
     fi
@@ -134,6 +152,10 @@ if [ ${#JWT} -lt 32 ]; then
         JWT="$JWT_SECRET"
     else
         JWT=$(generate_secret)
+        if [ -z "$JWT" ]; then
+            echo -e "${RED}> 无法安全生成 JWT_SECRET（需要 openssl、/dev/urandom 或 node）${NC}"
+            exit 1
+        fi
         echo -e "${GREEN}> 已自动生成 JWT_SECRET${NC}"
     fi
     set_env "JWT_SECRET" "$JWT"
@@ -370,4 +392,6 @@ echo "  docker compose down         # 停止并清理容器"
 echo "  docker compose restart      # 重启服务"
 echo ""
 
-read -r -p "按回车键退出..."
+if [ "${NON_INTERACTIVE:-false}" != true ]; then
+    read -r -p "按回车键退出..."
+fi

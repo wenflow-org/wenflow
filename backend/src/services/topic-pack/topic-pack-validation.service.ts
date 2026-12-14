@@ -18,7 +18,7 @@
 import prisma from '../../config/database';
 import telemetryPrisma from '../../config/telemetry-database';
 import { logger } from '../../utils/logger';
-import { createSessionForProfile } from '../../virtual-lab/session-factory';
+import { createSessionForProfile } from '../../modules/virtual-lab/session-factory';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { runBackgroundTask } from '../background-task-tracker.service';
 import { summarizeCosts } from '../cost/model-cost';

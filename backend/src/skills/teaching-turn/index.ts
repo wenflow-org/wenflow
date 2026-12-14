@@ -570,8 +570,8 @@ const OUTPUT_CONTRACT_TAIL =
 const STABLE_CONTEXT_KEYS = new Set(['scenario', 'learner']);
 
 /**
- * 整节课恒定不变的条件路径白名单（2026-12-13 前缀缓存优化）：
- * 仅当一条条件规则引用的全部路径都在此集合内时，wire 组装阶段才把该条款从尾部动态 `user`
+ * 整节课恒定不变的条件路径白名单（legacy fallback；core.yaml 显式声明 `scope: session | path | turn` 时优先按 scope 分桶）：
+ * 仅当未声明 `scope` 的条件规则引用的全部路径都在此集合内时，wire 组装阶段才把该条款从尾部动态 `user`
  * 提升到 `systemContent`（第 2 回合起全额复用 KV 缓存）。
  *
  * 注意：`lessonPhase` 仅精确匹配裸路径（表示阶段协议开关本身，整课恒定），
@@ -593,6 +593,8 @@ const SESSION_STABLE_RULE_PREFIXES = [
   'scenario.taskProfile',
   'scenario.activeTaskMaterialExcerpts',
   'scenario.verifiedFacts',
+  'scenario.learnerPrediction',
+  'scenario.learnerInsights',
   'controls.temporalGap',
   'learner.stableProfile',
   'learner.pathContext',
@@ -618,11 +620,17 @@ function buildTeachingTurnMessages(args: {
   retryMessage?: string | null;
 }): Array<{ role: 'system' | 'user' | 'assistant'; content: ChatMessageContent }> {
   // 历史外移为真 message（前缀缓存修正，2026-09-25）；形态保持纯文本（判据与缓存前缀都不动）。
+  // 压缩摘要（role==='system'）不伪装成 user 对话轮，而是并入 systemContent 尾部（4 轮块对齐稳定）。
   const wire = toWireMessages(args.input.messages);
-  const history = wire.map((message) => ({
-    role: (message.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
-    content: message.content,
-  }));
+  const recapLines = wire
+    .filter((message) => message.role === 'system' && typeof message.content === 'string' && message.content.trim().length > 0)
+    .map((message) => message.content.trim());
+  const history = wire
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      role: (message.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: message.content,
+    }));
   // 图片（#123 老师板书 + 2026-11-12 学生发图）：统一附加到**本轮 user 消息**尾部
   // （上游拒收 assistant 消息里的 image_url 块，见 partitionTurnImages 注释）；
   // 无图时 userContent 与改动前逐字节一致。历史保持纯文本形态（缓存前缀不动）。
@@ -689,12 +697,18 @@ function buildTeachingTurnMessages(args: {
           }
         }
 
-        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stableForWire)}${sessionStableRulesBlock}`;
+        const recapBlock = recapLines.length > 0
+          ? `\n\n【课堂历史摘要】\n${recapLines.join('\n')}`
+          : '';
+        systemContent = `${args.systemPrompt}\n\n【课堂稳定上下文】以下是本节课内保持不变的背景数据（任务情境与学习者画像），全程有效、与动态状态配合使用：\n${JSON.stringify(stableForWire)}${sessionStableRulesBlock}${recapBlock}`;
         userContent = `${JSON.stringify(dynamic)}${suffix}`;
       }
     } catch {
       // userPayload 非法 JSON（不应发生）时退回整体载荷形态
     }
+  }
+  if (recapLines.length > 0 && systemContent === args.systemPrompt) {
+    systemContent = `${args.systemPrompt}\n\n【课堂历史摘要】\n${recapLines.join('\n')}`;
   }
 
   // 配图归属声明（#123 + 2026-11-12 学生发图）：图只能挂在 user 消息上（上游拒收 assistant 里的

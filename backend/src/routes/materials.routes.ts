@@ -8,7 +8,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { logger } from '../utils/logger';
-import { MAX_UPLOAD_BYTES } from '../services/materials/document-parser';
+import { MAX_UPLOAD_BYTES, classifyDocumentExtension, getDocumentExt } from '../services/materials/document-parser';
 import {
   deleteMaterial,
   getMaterialLibraryStats,
@@ -25,6 +25,16 @@ const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  // 在落入内存前按扩展名挡掉明确不支持的类型；legacy（.doc/.ppt/.xls）放行给解析器，
+  // 由它返回“另存为 docx/pptx/xlsx”的针对性文案。
+  fileFilter: (_req, file, callback) => {
+    const ext = getDocumentExt(decodeUploadName(file.originalname || ''));
+    if (classifyDocumentExtension(ext) === 'unsupported') {
+      callback(Object.assign(new Error('UNSUPPORTED_FILE_TYPE'), { code: 'UNSUPPORTED_FILE_TYPE' }));
+      return;
+    }
+    callback(null, true);
+  },
 });
 
 /**
@@ -46,7 +56,9 @@ function receiveSingleFile(req: Request, res: Response, next: NextFunction) {
     const code = (error as { code?: string })?.code;
     const message = code === 'LIMIT_FILE_SIZE'
       ? `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`
-      : '文件上传失败，请重试';
+      : code === 'UNSUPPORTED_FILE_TYPE'
+        ? '仅支持文本型文件：PDF、Word、PPT、Excel、TXT、Markdown'
+        : '文件上传失败，请重试';
     return res.status(400).json({ success: false, error: message });
   });
 }

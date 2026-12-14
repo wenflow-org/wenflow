@@ -9,7 +9,7 @@ import { logger } from '../../../utils/logger';
 import type { CreateGoalData } from '../learning.types';
 import type { goal_scheduling_ledger } from '@prisma/client';
 import { dayKeyOf, startOfDay } from '../../time/day-boundary';
-import { simulatedNowOr } from '../../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../../core/clock';
 import { resolveCapacity } from '../capacity-authority';
 
 // 创建学习目标
@@ -86,7 +86,7 @@ export async function updateLearningGoal(
  * - consumedMinutes：ledger 有值用 ledger；否则从今日会话经 task→milestone→path 反查到目标推导
  */
 export async function getTodaySchedule(userId: string) {
-  const now = simulatedNowOr();
+  const now = clockNow();
   // 「今天」按应用时区本地日（day-boundary 单一真理源），与课量/配额/衰减/日期模拟同口径
   const today = dayKeyOf(now);
   const dayStart = startOfDay(now);
@@ -118,7 +118,7 @@ export async function getTodaySchedule(userId: string) {
   const activeElapsedMinutes = activeSessions.reduce((sum, s) => {
     const started = new Date(s.startTime).getTime();
     // 流逝分钟必须与「今天」用同一个钟（#88 第 1 项残留）：此前这里用 Date.now() 墙钟，
-    // 而日窗按 simulatedNowOr() 算——模拟日重放时「进行中会话已学多久」会读成真实时长。
+    // 而日窗按 clockNow() 算——模拟日重放时「进行中会话已学多久」会读成真实时长。
     return Number.isFinite(started) ? sum + Math.max(0, Math.round((now.getTime() - started) / 60000)) : sum;
   }, 0);
   const todayMinutes = settledMinutes + activeElapsedMinutes;
@@ -176,7 +176,7 @@ export async function getTodaySchedule(userId: string) {
 /** 今日台账写入（幂等 upsert：userId×goalId×date） */
 export async function planTodaySchedule(userId: string, plan: Array<{ goalId: string; budgetMinutes: number; plannedTasks?: string[] }>) {
   // 台账 date 键按应用时区本地日（与 getTodaySchedule 的「今天」同口径）
-  const today = dayKeyOf(simulatedNowOr());
+  const today = dayKeyOf(clockNow());
   const results: goal_scheduling_ledger[] = [];
   for (const item of plan) {
     const goal = await prisma.learning_goals.findFirst({ where: { id: item.goalId, userId } });

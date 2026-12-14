@@ -11,18 +11,14 @@
  *  ⑥ 伴学浮窗没有关闭入口、副标题硬裁切、发送钮与主输入栏材质不一致。
  *  ⑦ ... 菜单里「联网查资料」的「已开启」是静态胶囊、不像开关；「重学本节」右侧留空。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
 import { cssPx } from '../../../test-utils/cssPx';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const bare = page.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const { descriptor, errors } = parse(page);
 const styles = descriptor.styles.map((s) => s.content).join('\n');
@@ -32,7 +28,7 @@ const bareStyles = styles.replace(/\/\*[\s\S]*?\*\//g, '');
  *  选择器必须从行首开始匹配：`.msg--ai .msg__content` 会先命中
  *  `.tutor__scroll--intro .msg--ai .msg__content`（前缀相同，覆盖品被读成基础档）。 */
 function ruleOf(css: string, selector: string): string {
-  const at = new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{`).exec(css);
+  const at = new RegExp(`(^|\\n)(?:\\.learn\\s+)?${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{`).exec(css);
   expect(at, `没找到规则 ${selector}`).toBeTruthy();
   const start = at!.index + (at![1] ? 1 : 0);
   let depth = 0;

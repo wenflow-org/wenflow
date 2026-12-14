@@ -3,13 +3,20 @@
  * 处理器逐字未改）。由 assisted-runtime.ts 在同一个 router 实例上按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import learningService from '../../services/learning/learning.service';
 import { findSessionById } from '../../services/virtual-lab/virtual-session.repo';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { runAssistedSessionMutation } from './virtual-learners.assisted-shared';
 import { parseLearningProgress, parseStoryContext } from './virtual-learners.projections';
+
+/** POST /sessions/:sessionId/accept-path 请求体：force=true 才强制接受（缺省/其他值保持原行为）。 */
+const acceptPathBodySchema = z.object({
+  force: z.boolean().optional(),
+}).passthrough().default({});
 
 export function registerAssistedPathRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L2696–L3164 =====
@@ -29,7 +36,7 @@ router.post('/sessions/:sessionId/review-path', async (req: Request, res) => {
  * 人工确认接受评审结论（decision=accept 且评审对应当前 Path）。只改评审状态，不启动 Learn。
  * POST /api/admin/virtual-learners/sessions/:sessionId/accept-path
  */
-router.post('/sessions/:sessionId/accept-path', async (req: Request, res) => {
+router.post('/sessions/:sessionId/accept-path', validateBody(acceptPathBodySchema), async (req: Request, res) => {
   try {
     // force=true：运维强制接受当前 Path（评审为旁路，modify/reject 时不得堵死后续学习）
     const force = req.body?.force === true;

@@ -5,9 +5,8 @@ import learningService from '../services/learning/learning.service';
 import goalConversationService from '../services/learning/goal-conversation.service';
 import { getSimulationAgentConfig } from '../services/agentConfig.service';
 import { safeJsonParse } from '../utils/safe-json';
-import { asErrorLike } from '../virtual-lab/vlab-types';
-import { simulatedNowOr, isSimulatedClockActive } from '../services/virtual-lab/simulation-clock-context';
-import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
+import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../modules/virtual-lab/vlab-types';
 import type {
   AutoLoopOptions,
   LearnerLatentState,
@@ -49,7 +48,7 @@ import { persistAssistedLearnerMemory } from './simulation.memory';
 import aiTeachingOrchestrator from '../services/ai-teaching/AITeachingCoordinator';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
 import { applyWarmupExtractionForSession } from '../services/ai-teaching/warmup-writeback';
-import { resolveStorySessionDemand } from '../virtual-lab/story-demand';
+import { resolveStorySessionDemand } from '../modules/virtual-lab/story-demand';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
 export async function executeSingleStep(ctx: SimulationOrchestrator, input: SimulationOrchestratorInput): Promise<SimulationStepResult> {

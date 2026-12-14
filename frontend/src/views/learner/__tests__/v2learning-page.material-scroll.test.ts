@@ -5,11 +5,10 @@
  * - 左栏「本课材料」同样没有高度上限。
  * 现统一为限高滚动容器（可聚焦、可键盘滚动），并保留全文与阅读提示。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 
 const api = vi.hoisted(() => ({
   requestGet: vi.fn(),
@@ -50,8 +49,7 @@ vi.mock('vue-router', () => ({
 
 import V2LearningPage from '../V2LearningPage.vue';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 
 const LONG_MATERIAL = Array.from({ length: 12 }, (_, i) =>
   `第 ${i + 1} 条 这一条是用于验证长材料阅读形态的正文，包含足够多的文字以超过三百二十字的折叠阈值。`

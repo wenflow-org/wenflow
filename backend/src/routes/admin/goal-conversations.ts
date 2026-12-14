@@ -1,5 +1,6 @@
 // 目标对话管理路由（后台管理）
 import express from 'express';
+import { z } from 'zod';
 import {
   findGoalConversationsForAdmin,
   countGoalConversationsWhere,
@@ -16,8 +17,17 @@ import {
 import { generateLearningPathFromConversation } from '../../services/learning/goal-conversation.service';
 import { buildListScopeWhere, isTestAccountUser } from '../../utils/test-account';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 
 const router = express.Router();
+
+/** PATCH /:id：status 枚举与 handler 的 ALLOWED_STATUSES 一致（文案一致）；collectedData 原样落库。 */
+const goalConversationPatchBodySchema = z.object({
+  status: z.enum(['active', 'completed', 'cancelled', 'discarded'], {
+    errorMap: () => ({ message: 'status 仅支持 active / completed / cancelled / discarded' })
+  }).optional(),
+  collectedData: z.unknown().optional()
+}).passthrough();
 
 /**
  * 统计口径与漏斗/KPI 一致：列表与 stats 都走 buildListScopeWhere（同一份三档解析），
@@ -125,7 +135,7 @@ router.get('/:id', async (req: any, res) => {
  * 更新对话状态
  * PATCH /api/admin/goal-conversations/:id
  */
-router.patch('/:id', async (req: any, res) => {
+router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { status, collectedData } = req.body;

@@ -27,7 +27,7 @@ export function buildTurnAnalysisView(analysis: Record<string, any>) {
  */
 import prisma from '../../config/database';
 import { countEvidencedConfusions, resolveUnderstandingReading } from './checkpoint-shared';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { cloneKnowledgePoints } from './teaching-knowledge-state';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { extractTaskMaterialExcerpt, looksLikeNumericTaskMaterial } from './teaching-material-shape';
@@ -67,7 +67,7 @@ function resolveOpenPauseDurationMs(
 
   const endMs = Number.isFinite(resumedAfterPauseMs)
     ? (Number.isFinite(endedAtMs) ? Math.min(resumedAfterPauseMs, endedAtMs) : resumedAfterPauseMs)
-    : (Number.isFinite(endedAtMs) ? endedAtMs : simulatedNowOr().getTime());
+    : (Number.isFinite(endedAtMs) ? endedAtMs : now().getTime());
 
   return Math.max(0, endMs - pausedAtMs);
 }
@@ -86,7 +86,7 @@ export function computeEffectiveDurationMinutes(session: TeachingSessionRecord) 
   // 这样同一个纯函数既能算收束当刻的有效时长，也能在课后概要重生成 / 结算台账补算时
   // 重算出同一个值（旧实现恒用 now，已完结会话越晚读越虚高）。
   const endedAtMs = session.endTime instanceof Date ? session.endTime.getTime() : NaN;
-  const clockMs = Number.isFinite(endedAtMs) ? endedAtMs : simulatedNowOr().getTime();
+  const clockMs = Number.isFinite(endedAtMs) ? endedAtMs : now().getTime();
   const rawDuration = Math.max(1, Math.round((clockMs - session.startTime.getTime() - pausedDurationMs) / 60000));
 
   // idle 封顶：按消息时间戳间隔估算活跃时长（间隔 > 20 分钟视为离开，与 timeout-fallback /

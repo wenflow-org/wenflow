@@ -78,7 +78,7 @@ describe('adaptiveGuidanceCopy', () => {
     const result = await adaptiveGuidanceCopy(INPUT)
 
     expect(result.success).toBe(true)
-    expect(result.output.todayActions).toEqual([
+    expect(result.output!.todayActions).toEqual([
       { title: '继续学习', desc: '', action: '继续', to: 'learning-state' },
     ])
   })
@@ -143,7 +143,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
 
     const result = await adaptiveGuidanceCopy(LS_INPUT)
 
-    expect(result.output.todayActions.map((item) => item.to)).toEqual(['continue-learning'])
+    expect(result.output!.todayActions.map((item) => item.to)).toEqual(['continue-learning'])
   })
 
   it('learning-state：模型只给自指动作时，回落本视图兜底动作（不把列表裁成空）', async () => {
@@ -158,8 +158,8 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
 
     const result = await adaptiveGuidanceCopy(LS_INPUT)
 
-    expect(result.output.todayActions.length).toBeGreaterThan(0)
-    expect(result.output.todayActions.every((item) => item.to !== 'learning-state')).toBe(true)
+    expect(result.output!.todayActions.length).toBeGreaterThan(0)
+    expect(result.output!.todayActions.every((item) => item.to !== 'learning-state')).toBe(true)
   })
 
   it('dashboard：to=learning-state 的「查看学习状态」是合法动作，不受 learning-state 过滤影响', async () => {
@@ -171,7 +171,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
 
     const result = await adaptiveGuidanceCopy(INPUT)
 
-    expect(result.output.todayActions.map((item) => item.to)).toEqual(['learning-state', 'continue-learning'])
+    expect(result.output!.todayActions.map((item) => item.to)).toEqual(['learning-state', 'continue-learning'])
   })
 
   it('空态（无路径）兜底：主操作必须是 create-goal，且 emptyStateCopy 有内容', () => {
@@ -196,8 +196,8 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
     // 空态是确定性场景：模型链路一次都不该被触发（此前靠提示词两条硬约束约束模型凑数）。
     expect(mockCallPrompt).not.toHaveBeenCalled()
     expect(result.quality).toBe('fallback')
-    expect(result.output.todayActions).toHaveLength(1)
-    expect(result.output.todayActions[0]).toMatchObject({ to: 'create-goal' })
+    expect(result.output!.todayActions).toHaveLength(1)
+    expect(result.output!.todayActions[0]).toMatchObject({ to: 'create-goal' })
   })
 
   it('非空态：正常路径动作不被空态兜底改写', async () => {
@@ -207,7 +207,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
       debug: {},
     }))
     const result = await adaptiveGuidanceCopy(INPUT)
-    expect(result.output.todayActions[0].to).toBe('continue-learning')
+    expect(result.output!.todayActions[0].to).toBe('continue-learning')
   })
 
   it('learning-state 兜底动作「回看学习台」指向 dashboard 而非 continue-learning', () => {

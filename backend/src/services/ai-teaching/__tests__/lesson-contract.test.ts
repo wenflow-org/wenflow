@@ -356,3 +356,43 @@ describe('课末独立终检（exit ticket）', () => {
     )).toEqual({ selectedOptionIds: ['B'] });
   });
 });
+
+describe('认知对话双轨采证（dialogue-semantic）', () => {
+  it('实质性对话建构证据与题卡裁决同等计入独立证据并满足契约，空/过短证据被忽略', () => {
+    const contract = buildLessonContract({
+      taskKcs: [
+        { kcId: 'kc-1', name: '基本归因错误与情境因素' },
+        { kcId: 'kc-2', name: '观察与推测分离' },
+      ],
+    } as any);
+    const evidence = collectLessonEvidence({
+      contract,
+      teachingTurns: 4,
+      dialogueEvidence: [
+        {
+          kcId: 'kc-1',
+          kcName: '基本归因错误与情境因素',
+          evidence: '学生举了自己误解同事没回消息的例子，指出自己忽略了对方当天在开会的情境因素',
+          turn: 3,
+        },
+        {
+          kcId: 'kc-2',
+          kcName: '观察与推测分离',
+          evidence: '学生把“他敷衍我”拆成了“他低头看了三次手机”和“我猜他不在乎”两层',
+          turn: 4,
+        },
+        {
+          kcId: 'kc-2',
+          kcName: '观察与推测分离',
+          evidence: '懂了', // 过短，不应计入
+          turn: 2,
+        },
+      ],
+    });
+    expect(evidence).toHaveLength(2);
+    expect(evidence.every((item) => item.source === 'dialogue-semantic' && item.independent && item.kind === 'dialogue')).toBe(true);
+    const evalResult = evaluateLessonContract({ contract, evidence, teachingTurns: 4 });
+    expect(evalResult.met).toBe(true);
+    expect(evalResult.independentCount).toBe(2);
+  });
+});

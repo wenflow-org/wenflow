@@ -1,11 +1,19 @@
 // telemetry-writer 丢弃计数：缺行可证伪（区分「调用没发生」与「INSERT 被吞」）
+const mockTelemetryClient = {
+  agent_call_logs: { create: jest.fn() },
+  prompt_call_logs: { create: jest.fn() },
+  llm_execution_attempts: { create: jest.fn() }
+};
+
 jest.mock('../../config/database', () => ({
   __esModule: true,
-  default: {
-    agent_call_logs: { create: jest.fn() },
-    prompt_call_logs: { create: jest.fn() },
-    llm_execution_attempts: { create: jest.fn() }
-  }
+  default: mockTelemetryClient
+}));
+
+jest.mock('../../config/telemetry-database', () => ({
+  __esModule: true,
+  default: mockTelemetryClient,
+  isTelemetryDatabaseSplit: () => false
 }));
 
 jest.mock('../../utils/logger', () => ({

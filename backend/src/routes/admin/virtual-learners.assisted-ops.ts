@@ -3,43 +3,79 @@
  * assisted-runtime.ts 再拆分迁出，处理器逐字未改）。由 assisted-runtime.ts 按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import type { Prisma } from '../../services/prisma-client-types';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError, UnauthorizedError } from '../../core/app-error';
 import { withTransaction } from '../../utils/with-transaction';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { assertPathMutationSafe } from '../../services/learning/path-mutation-safety';
 import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../../services/virtual-lab/virtual-session.repo';
 import { selectCleanupCandidates } from '../../services/virtual-lab/cleanup-candidates';
-import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.service';
+import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../services/virtual-lab/virtual-session-log-store';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
 import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../../services/virtual-lab/card-import.service';
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../services/virtual-lab/card-library-load.service';
 import { cardLibraryAdminService, CardDeleteError } from '../../services/virtual-lab/card-library-admin.service';
 import { sendVirtualSessionError } from './virtual-session-http';
-import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
-import { createSessionForProfile, parseJson } from '../../virtual-lab/session-factory';
+import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { createSessionForProfile, parseJson } from '../../modules/virtual-lab/session-factory';
 import { regenerateWrapup } from '../../services/ai-teaching/teaching-wrapup-regen';
 import { parseLearningProgress, parseStageResults } from './virtual-learners.projections';
 import { parseSimulationLimit, runAssistedSessionMutation, stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
+
+/** POST /:profileId/regression-run：故事选择 + maxGoalRounds（缺省 20，1..50 由 handler 校验）+ 提示词覆盖。 */
+const regressionRunBodySchema = z.object({
+  storyId: z.string().optional(),
+  storyIndex: z.number().optional(),
+  maxGoalRounds: z.coerce.number().default(20),
+  systemPromptOverrides: z.object({
+    goalAgent: z.string().optional(),
+    pathAgent: z.string().optional(),
+  }).passthrough().nullish(),
+}).passthrough().default({});
+
+/** POST /batch-delete：profileIds 至少一个/单批上限由 handler 校验（元素按 String 映射）。 */
+const batchDeleteBodySchema = z.object({
+  profileIds: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/** POST /cards/validate：content 必填语义与空内容 400 文案由 handler 保留；format 缺省 yaml。 */
+const cardValidateBodySchema = z.object({
+  content: z.string().optional(),
+  format: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /cards/import：content 必填语义由 handler 保留；enrich/update 仅 === true 生效。 */
+const cardImportBodySchema = z.object({
+  content: z.string().optional(),
+  format: z.string().optional(),
+  enrich: z.boolean().optional(),
+  update: z.boolean().optional(),
+}).passthrough().default({});
+
+/** POST /cards/clone：items/note 可选，选择校验与条数上限由 handler 保留。 */
+const cardCloneBodySchema = z.object({
+  items: z.array(z.unknown()).optional(),
+  note: z.string().optional(),
+}).passthrough().default({});
 
 export function registerAssistedOpsRoutes(router: Router): void {
 /**
  * 获取模拟会话日志
  * GET /api/admin/virtual-sessions/:sessionId/logs
  */
-router.get('/sessions/:sessionId/logs', async (req: Request, res) => {
+router.get('/sessions/:sessionId/logs', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
 
     const session = await findSessionById(sessionId);
 
     if (!session) {
-      return res.status(404).json({
-        success: false,
-        error: '模拟会话不存在'
-      });
+      throw new NotFoundError('模拟会话不存在');
     }
 
     // 日志子表水合（侧表权威则覆写内存 logs 字段）
@@ -60,6 +96,10 @@ router.get('/sessions/:sessionId/logs', async (req: Request, res) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取模拟会话日志失败:', error);
     res.status(500).json({
       success: false,
@@ -72,17 +112,14 @@ router.get('/sessions/:sessionId/logs', async (req: Request, res) => {
  * 删除模拟会话
  * DELETE /api/admin/virtual-sessions/:sessionId
  */
-router.delete('/sessions/:sessionId', async (req: Request, res) => {
+router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
 
     const existingSession = await findSessionById(sessionId);
 
     if (!existingSession) {
-      return res.status(404).json({
-        success: false,
-        error: '模拟会话不存在'
-      });
+      throw new NotFoundError('模拟会话不存在');
     }
 
     const session = await simulationCoordinator.runLeasedExclusive(sessionId, async assertLeaseOwned => {
@@ -246,6 +283,10 @@ router.delete('/sessions/:sessionId', async (req: Request, res) => {
         : {})
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('删除模拟会话失败:', error);
     sendVirtualSessionError(res, error, '删除模拟会话失败');
   }
@@ -255,11 +296,11 @@ router.delete('/sessions/:sessionId', async (req: Request, res) => {
  * 回归测试: 跑一个完整的 Goal→Path 流程, 可指定 prompt 版本 override
  * POST /api/admin/virtual-learners/:profileId/regression-run
  */
-router.post('/:profileId/regression-run', async (req: Request, res) => {
+router.post('/:profileId/regression-run', validateBody(regressionRunBodySchema), async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
-      return res.status(401).json({ success: false, error: '未登录' });
+      throw new UnauthorizedError('未登录');
     }
 
     const { profileId } = req.params;
@@ -268,13 +309,13 @@ router.post('/:profileId/regression-run', async (req: Request, res) => {
 
     const profile = await findProfileById(profileId);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      throw new NotFoundError('虚拟用户不存在');
     }
 
     // 1. 创建新 session
     const session = await createSessionForProfile(profileId, { storyId, storyIndex });
     if (!session) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在或故事池为空' });
+      throw new NotFoundError('虚拟用户不存在或故事池为空');
     }
     const sessionId = session.id;
 
@@ -311,6 +352,10 @@ router.post('/:profileId/regression-run', async (req: Request, res) => {
       error: result.error
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('回归测试失败:', error);
     sendVirtualSessionError(res, error, '回归测试失败');
   }
@@ -320,26 +365,23 @@ router.post('/:profileId/regression-run', async (req: Request, res) => {
  * 回归对比: 对比两个 session 的关键运行结果
  * GET /api/admin/virtual-learners/regression/compare-sessions?sessionA=&sessionB=
  */
-router.get('/regression/compare-sessions', async (req: Request, res) => {
+router.get('/regression/compare-sessions', async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
-      return res.status(401).json({ success: false, error: '未登录' });
+      throw new UnauthorizedError('未登录');
     }
 
     const sessionA = String(req.query.sessionA || '');
     const sessionB = String(req.query.sessionB || '');
     if (!sessionA || !sessionB) {
-      return res.status(400).json({ success: false, error: '需要提供 sessionA 与 sessionB' });
+      throw new BadRequestError('需要提供 sessionA 与 sessionB');
     }
 
     const [a, b] = await findSessionsByIdPair(sessionA, sessionB);
 
     if (!a || !b) {
-      return res.status(404).json({
-        success: false,
-        error: '至少一个 session 不存在'
-      });
+      throw new NotFoundError('至少一个 session 不存在');
     }
 
     const summarize = (s: VirtualSessionRow) => {
@@ -374,6 +416,10 @@ router.get('/regression/compare-sessions', async (req: Request, res) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('对比 session 失败:', error);
     res.status(500).json({
       success: false,
@@ -386,17 +432,21 @@ router.get('/regression/compare-sessions', async (req: Request, res) => {
  * 降级 wrapup 重生成（2026-10-11 补轮）：仅完结且 wrapup 退化为 summary-only 的会话可重跑
  * wrapup 技能并回写产物 + 补写 learning_metrics。POST /api/admin/virtual-learners/sessions/:sessionId/regenerate-wrapup
  */
-router.post('/sessions/:sessionId/regenerate-wrapup', async (req: Request, res) => {
+router.post('/sessions/:sessionId/regenerate-wrapup', async (req: Request, res, next) => {
   try {
     const result = await regenerateWrapup(req.params.sessionId, {
       adminId: req.user?.userId ?? null,
       adminName: req.user?.email ?? null
     });
     if (result.error) {
-      return res.status(409).json({ success: false, error: result.error });
+      throw new ConflictError(result.error);
     }
     res.json({ success: true, data: result });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('wrapup 重生成失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || 'wrapup 重生成失败' });
   }
@@ -460,17 +510,17 @@ router.get('/cleanup/candidates', async (req: Request, res) => {
  * 后端已通过 virtualCleanupService.cascadeDeleteProfile 打通 409 死锁。
  * POST /api/admin/virtual-learners/batch-delete  body: { profileIds: string[] }
  */
-router.post('/batch-delete', async (req: Request, res) => {
+router.post('/batch-delete', validateBody(batchDeleteBodySchema), async (req: Request, res, next) => {
   try {
     const profileIds: string[] = Array.isArray(req.body?.profileIds)
       ? (req.body.profileIds as unknown[]).map(String).filter(Boolean)
       : [];
     if (!profileIds.length) {
-      return res.status(400).json({ success: false, error: 'profileIds 至少提供一个' });
+      throw new BadRequestError('profileIds 至少提供一个');
     }
     // 每个 id 触发一个大级联事务，串行执行；不设上限的批次会拖垮请求与数据库
     if (profileIds.length > 100) {
-      return res.status(400).json({ success: false, error: '单批最多删除 100 个，请分批操作' });
+      throw new BadRequestError('单批最多删除 100 个，请分批操作');
     }
 
     const deleted: string[] = [];
@@ -516,6 +566,10 @@ router.post('/batch-delete', async (req: Request, res) => {
       data: { deleted, skipped, errors }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('批量删除虚拟学习者失败:', error);
     res.status(500).json({ success: false, error: error?.message || '批量删除失败' });
   }
@@ -526,19 +580,23 @@ router.post('/batch-delete', async (req: Request, res) => {
  * POST /api/admin/virtual-learners/cards/validate
  * body: { content: string, format?: 'yaml' | 'json' }
  */
-router.post('/cards/validate', async (req: Request, res) => {
+router.post('/cards/validate', validateBody(cardValidateBodySchema), async (req: Request, res, next) => {
   try {
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     if (!content.trim()) {
-      return res.status(400).json({ success: false, error: 'content 不能为空' });
+      throw new BadRequestError('content 不能为空');
     }
     const format = req.body?.format === 'json' ? 'json' : 'yaml';
     const result = await validateCardDocument(content, format);
     if (result.parseError) {
-      return res.status(400).json({ success: false, error: result.parseError });
+      throw new BadRequestError(result.parseError);
     }
     res.json({ success: true, data: result });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('学习者卡校验失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '学习者卡校验失败' });
   }
@@ -549,21 +607,25 @@ router.post('/cards/validate', async (req: Request, res) => {
  * POST /api/admin/virtual-learners/cards/import
  * body: { content: string, format?: 'yaml' | 'json', enrich?: boolean, update?: boolean }
  */
-router.post('/cards/import', async (req: Request, res) => {
+router.post('/cards/import', validateBody(cardImportBodySchema), async (req: Request, res, next) => {
   try {
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     if (!content.trim()) {
-      return res.status(400).json({ success: false, error: 'content 不能为空' });
+      throw new BadRequestError('content 不能为空');
     }
     const format = req.body?.format === 'json' ? 'json' : 'yaml';
     const enrich = req.body?.enrich === true;
     const update = req.body?.update === true;
     const result = await importCardDocument(content, format, { enrich, update });
     if (result.parseError) {
-      return res.status(400).json({ success: false, error: result.parseError });
+      throw new BadRequestError(result.parseError);
     }
     res.json({ success: true, data: result });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('学习者卡导入失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '学习者卡导入失败' });
   }
@@ -603,14 +665,18 @@ router.get('/cards/library', async (_req: Request, res) => {
  * 幂等补缺：只补卡库缺的卡，已有的跳过；不建账号（模板卡 userId=null）。
  * POST /api/admin/virtual-learners/cards/library/load
  */
-router.post('/cards/library/load', async (_req: Request, res) => {
+router.post('/cards/library/load', async (_req: Request, res, next) => {
   try {
     const result = await loadBundledCardLibrary();
     if (result.parseError) {
-      return res.status(409).json({ success: false, error: result.parseError });
+      throw new ConflictError(result.parseError);
     }
     res.json({ success: true, data: result });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('内置卡库加载失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '内置卡库加载失败' });
   }
@@ -631,14 +697,18 @@ router.get('/cards/index', async (_req: Request, res) => {
  * 人设键值面 / 故事池（开场白+追问+预算）/ 自带资料 / 来源 / 账号 / 标签。
  * GET /api/admin/virtual-learners/cards/:profileId/detail
  */
-router.get('/cards/:profileId/detail', async (req: Request, res) => {
+router.get('/cards/:profileId/detail', async (req: Request, res, next) => {
   try {
     const detail = await getCardDetail(String(req.params.profileId || ''));
     if (!detail) {
-      return res.status(404).json({ success: false, error: '卡不存在' });
+      throw new NotFoundError('卡不存在');
     }
     res.json({ success: true, data: detail });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('卡详情失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '卡详情失败' });
   }
@@ -649,7 +719,7 @@ router.get('/cards/:profileId/detail', async (req: Request, res) => {
  * 只允许删除无账号的模板卡；系统预置、已派生、派生实例一律 409 并说明下一步。
  * DELETE /api/admin/virtual-learners/cards/:profileId
  */
-router.delete('/cards/:profileId', async (req: Request, res) => {
+router.delete('/cards/:profileId', async (req: Request, res, next) => {
   try {
     const manifest = await cardLibraryAdminService.deleteCustomCard(
       String(req.params.profileId || ''),
@@ -658,7 +728,12 @@ router.delete('/cards/:profileId', async (req: Request, res) => {
     res.json({ success: true, data: manifest });
   } catch (error) {
     if (error instanceof CardDeleteError) {
-      return res.status(error.statusCode).json({ success: false, error: error.message });
+      next(new AppError(error.message, { status: error.statusCode }));
+      return;
+    }
+    if (isAppError(error)) {
+      next(error);
+      return;
     }
     logger.error('学习者卡删除失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '学习者卡删除失败' });
@@ -671,18 +746,22 @@ router.delete('/cards/:profileId', async (req: Request, res) => {
  * problemKnowledge，照它勾选再克隆，派生实例的任务会残。
  * GET /api/admin/virtual-learners/cards/tasks?ids=<profileId,profileId>
  */
-router.get('/cards/tasks', async (req: Request, res) => {
+router.get('/cards/tasks', async (req: Request, res, next) => {
   try {
     const ids = String(req.query.ids || '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     if (!ids.length) {
-      return res.status(400).json({ success: false, error: '缺少 ids（卡 id 列表）' });
+      throw new BadRequestError('缺少 ids（卡 id 列表）');
     }
     const groups = await getCardTaskGroups(ids);
     res.json({ success: true, data: { groups } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('卡任务清单失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '卡任务清单失败' });
   }
@@ -694,7 +773,7 @@ router.get('/cards/tasks', async (req: Request, res) => {
  * 批量：一次 1..CLONE_MAX_ITEMS 张卡；逐项返回结果（部分失败不整体回滚，投产半成不报成整单失败）。
  * POST /api/admin/virtual-learners/cards/clone
  */
-router.post('/cards/clone', async (req: Request, res) => {
+router.post('/cards/clone', validateBody(cardCloneBodySchema), async (req: Request, res, next) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     const items = rawItems
@@ -707,10 +786,10 @@ router.post('/cards/clone', async (req: Request, res) => {
       })
       .filter((it: { profileId: string }) => it.profileId);
     if (!items.length) {
-      return res.status(400).json({ success: false, error: '请先选择要派生的卡' });
+      throw new BadRequestError('请先选择要派生的卡');
     }
     if (items.length > CLONE_MAX_ITEMS) {
-      return res.status(400).json({ success: false, error: `一次最多派生 ${CLONE_MAX_ITEMS} 张卡` });
+      throw new BadRequestError(`一次最多派生 ${CLONE_MAX_ITEMS} 张卡`);
     }
     const note = typeof req.body?.note === 'string' ? req.body.note.trim() : undefined;
     const data = await cloneCardsToLearners(items, note || undefined);
@@ -722,6 +801,10 @@ router.post('/cards/clone', async (req: Request, res) => {
     });
     res.json({ success: true, data });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('卡派生失败:', error);
     res.status(500).json({ success: false, error: (error as Error).message || '卡派生失败' });
   }

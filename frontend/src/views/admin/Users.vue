@@ -320,6 +320,7 @@ import MkKpi from '@/components/mk/MkKpi.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import { useTableSort } from './useTableSort'
+import { localStorageSafe, sessionStorageSafe, STORAGE_KEYS } from '@/utils/storage'
 import MkCols from '@/components/mk/MkCols.vue'
 import MkCellAvatar from '@/components/mk/MkCellAvatar.vue'
 import { displayNameOf } from '@/components/mk/avatarName'
@@ -364,7 +365,7 @@ withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
    cookie 会话仍有效但本地 storage 被清掉时（隐私模式、手工清缓存、换标签页登录），
    只认 storage 会让自己的「删除」重新变可点。宁可不保护也不误伤真实用户。 */
 function storedAdminId(): string {
-  const raw = localStorage.getItem('admin_user') || sessionStorage.getItem('admin_user')
+  const raw = localStorageSafe.getItem(STORAGE_KEYS.ADMIN_USER) || sessionStorageSafe.getItem(STORAGE_KEYS.ADMIN_USER)
   if (!raw) return ''
   try {
     return String(JSON.parse(raw).id || '')

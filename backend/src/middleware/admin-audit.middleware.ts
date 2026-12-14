@@ -111,9 +111,11 @@ const ACTION_RULES: ActionRule[] = [
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/teaching-step$/, action: 'virtual-session-step', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/restart-learning$/, action: 'virtual-session-restart', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/autopilot\/start$/, action: 'virtual-session-autopilot-start', targetType: 'virtual-session' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-ops\/run-eval$/, action: 'prompt-eval-run' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-lab\/compile-core$/, action: 'prompt-compile-core' },
-  { method: 'POST', pattern: /^\/api\/admin\/prompt-lab\/publish-core$/, action: 'prompt-publish-core' },
+  // 子资源已统一到 canonical 前缀（admin-path-rewrite 在审计前改写 req.url），
+  // 这里必须匹配改写后的路径，否则动作列退化为原始 HTTP 串。
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/ops\/run-eval$/, action: 'prompt-eval-run' },
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/lab\/compile-core$/, action: 'prompt-compile-core' },
+  { method: 'POST', pattern: /^\/api\/admin\/prompts\/lab\/publish-core$/, action: 'prompt-publish-core' },
   { method: 'POST', pattern: /^\/api\/admin\/prompt-workbench\/compile-core$/, action: 'prompt-compile-core' },
   { method: 'POST', pattern: /^\/api\/admin\/achievements\/grant$/, action: 'achievement-grant', targetType: 'user' },
   // 低频但会在审计里出现的虚拟学习者/配置类接口：补齐语义名，避免动作列显示原始 HTTP 串
@@ -127,13 +129,13 @@ const ACTION_RULES: ActionRule[] = [
   { method: 'POST', pattern: /^\/api\/admin\/virtual-learners\/sessions\/[^/]+\/blackbox-action$/, action: 'virtual-session-blackbox-action', targetType: 'virtual-session' },
   { method: 'POST', pattern: /^\/api\/admin\/projection-access-grants\/[^/]+\/projection-token$/, action: 'projection-access-token' },
   // 模型供应商注册表编辑（2026-10-18 BYOK 编辑器）：动作名要能看出改了哪一层
-  { method: 'POST', pattern: /^\/api\/admin\/model-providers$/, action: 'model-provider-create', targetType: 'model-provider' },
-  { method: 'PATCH', pattern: /^\/api\/admin\/model-providers\/[^/]+$/, action: 'model-provider-update', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+$/, action: 'model-provider-delete', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+\/secret$/, action: 'model-provider-key-clear', targetType: 'model-provider' },
-  { method: 'POST', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models$/, action: 'model-provider-model-add', targetType: 'model-provider' },
-  { method: 'PATCH', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-update', targetType: 'model-provider' },
-  { method: 'DELETE', pattern: /^\/api\/admin\/model-providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-delete', targetType: 'model-provider' },
+  { method: 'POST', pattern: /^\/api\/admin\/models\/providers$/, action: 'model-provider-create', targetType: 'model-provider' },
+  { method: 'PATCH', pattern: /^\/api\/admin\/models\/providers\/[^/]+$/, action: 'model-provider-update', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+$/, action: 'model-provider-delete', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/secret$/, action: 'model-provider-key-clear', targetType: 'model-provider' },
+  { method: 'POST', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models$/, action: 'model-provider-model-add', targetType: 'model-provider' },
+  { method: 'PATCH', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-update', targetType: 'model-provider' },
+  { method: 'DELETE', pattern: /^\/api\/admin\/models\/providers\/[^/]+\/models\/[^/]+$/, action: 'model-provider-model-delete', targetType: 'model-provider' },
 ];
 
 /** 去掉末尾斜杠后匹配映射表（路由注册在挂载点下时 baseUrl+path 即为完整路径） */

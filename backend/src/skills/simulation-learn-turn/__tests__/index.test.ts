@@ -293,7 +293,7 @@ describe('simulation-learn-turn payload 透传（检查点 / 时间上下文）'
   it('pendingCheckpoint 真进 payload（含题目与选项），且不泄漏答案键', async () => {
     const payload = await capturedPayload(withCheckpoint)
     expect(payload.pendingCheckpoint).toMatchObject({ id: 'cp_1', question: '二分查找的时间复杂度是？' })
-    expect(payload.pendingCheckpoint.options).toEqual([
+    expect(payload.pendingCheckpoint!.options).toEqual([
       { id: 'A', text: 'O(n)' },
       { id: 'B', text: 'O(log n)' },
     ])

@@ -14,7 +14,11 @@ function readCore(skillId: string): Record<string, unknown> {
 
 function rulesOf(skillId: string): string[] {
   const core = readCore(skillId);
-  return Array.isArray(core.rules) ? core.rules.map((r: unknown) => String(r)) : [];
+  return Array.isArray(core.rules)
+    ? core.rules.map((r: unknown) =>
+        typeof r === 'string' ? r : String((r as { text?: unknown })?.text ?? ''),
+      )
+    : [];
 }
 
 describe('teaching-turn 契约收口', () => {
@@ -77,7 +81,9 @@ describe('path-task-design 默认值与交付物口径', () => {
 describe('goal-conversation 时间模型', () => {
   it('时间降维后不再有总学时/总周数字段', () => {
     const core = readCore('goal-conversation');
-    const fieldNames = new Set((core.fields || []).map((field) => field.name));
+    const fieldNames = new Set(
+      (Array.isArray(core.fields) ? core.fields : []).map((field) => (field as { name?: string }).name),
+    );
     for (const legacy of ['objectiveScopeHours', 'estimatedHours', 'totalWeeks', 'totalSessions']) {
       expect(fieldNames.has(legacy)).toBe(false);
     }

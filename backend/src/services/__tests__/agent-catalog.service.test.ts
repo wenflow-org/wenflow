@@ -29,7 +29,7 @@ describe('agent-catalog：BOM 容错与失败留痕', () => {
   })
 
   it('损坏的 JSON 不抛错，回退默认目录但记录错误（不再静默）', async () => {
-    const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+    const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => logger)
     readFile.mockResolvedValue('{ broken')
 
     await expect(getAgentCatalog()).resolves.toBeDefined()
@@ -41,7 +41,7 @@ describe('agent-catalog：BOM 容错与失败留痕', () => {
   })
 
   it('首次启动文件不存在时安静回退（ENOENT 不是故障）', async () => {
-    const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+    const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => logger)
     readFile.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ENOENT' }))
 
     await expect(getAgentCatalog()).resolves.toBeDefined()

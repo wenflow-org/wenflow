@@ -86,7 +86,8 @@ npm run prompts:snapshots
 2. 修改字段声明后必须运行 `prompts:snapshots`，否则 `prompts:snapshots:check` 会报说明书漂移；
 3. 字段种子默认**只建不更新**：本地旧库修改编排字段描述后若残留旧值导致 `prompts:drift-check` 报错，可用 `backend/scripts/align-field-description.ts` 对齐本地库；
 4. 直改 DB 中的 `agent_prompts` 会被 `prompt-file-truth` 中间件返回 409 拦截，所有改动须经 `core.yaml` 或管理台发布链路；
-5. 多人协作时先检查 `git status`，按路径精确 `git add`；PR 除单元测试外，建议过一遍真模型探针以确认措辞对模型行为的实际影响。
+5. 多人协作时先检查 `git status`，按路径精确 `git add`；PR 除单元测试外，建议过一遍真模型探针以确认措辞对模型行为的实际影响；
+6. 多轮稀疏条件条款（`teaching-turn`、`path-task-design`）在 `core.yaml` 中使用结构化写法 `{ when, scope: session|path|turn, text }`，由 `prompts:check:all` 静态校验语法与 `inputs` 路径可达性（详见 `SKILL_PROTOCOL_V4.md` §2.4.5）。
 
 ## 相关文档
 

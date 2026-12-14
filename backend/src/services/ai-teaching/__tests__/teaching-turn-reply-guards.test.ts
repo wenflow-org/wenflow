@@ -19,14 +19,25 @@ jest.mock('../../../skills/degradation-telemetry', () => ({
 }));
 
 import { runTeachingReplyGuards, type TeachingReplyGuardParams } from '../teaching-turn-reply-guards';
-import { isCheckpointVerdictTrustedForReplyGate } from '../teaching-checkpoint';
+import { isCheckpointVerdictTrustedForReplyGate, type CheckpointCodeJudgement, type TeachingCheckpoint } from '../teaching-checkpoint';
+import type { TeachingTurnOutput } from '../../../skills/teaching-turn/types';
 import { recordDegradation } from '../../../skills/degradation-telemetry';
 
 const affirmingReply = '对，这道答对了——你把基数、比例、天数三项都列进式子了。再看下一题：如果比例改成千分之三，金额怎么变？';
 
+/** 守卫只读 reply；其余字段是 skill 产出的结构化分析，单测不构造 */
+function turnOutput(reply: string): TeachingTurnOutput {
+  return { reply } as unknown as TeachingTurnOutput;
+}
+
+/** 裁决完整形状（passed 不参与硬门判定，保留以锁「判错也照样可信」语义） */
+function codeJudgement(passed: boolean, extra: Partial<CheckpointCodeJudgement> = {}): CheckpointCodeJudgement {
+  return { judgedBy: 'code', passed, detail: '', ...extra };
+}
+
 function buildParams(overrides: Partial<TeachingReplyGuardParams> = {}): TeachingReplyGuardParams {
   return {
-    rawTeachingOutput: { reply: affirmingReply },
+    rawTeachingOutput: turnOutput(affirmingReply),
     session: { id: 'session-1', userId: 'user-1', taskId: 'task-1', teachingState: '{}' },
     context: { userId: 'user-1', taskId: 'task-1' },
     board: null,
@@ -44,16 +55,18 @@ function buildParams(overrides: Partial<TeachingReplyGuardParams> = {}): Teachin
 const recordedFaults = () =>
   (recordDegradation as jest.Mock).mock.calls.map((call) => String((call[0] as { faultCategory?: unknown }).faultCategory));
 
-const shortAnswer = {
+const shortAnswer: TeachingCheckpoint = {
   id: 'cp-short',
   type: 'short_answer',
+  title: '违约金计算式',
   question: '违约金的计算式由哪三项构成？',
   expectedKeywords: ['基数|合同价', '比例', '天数'],
   conceptName: '写出违约金计算式',
 };
-const choiceQuestion = {
+const choiceQuestion: TeachingCheckpoint = {
   id: 'cp-choice',
   type: 'single_choice',
+  title: '有氧呼吸场所',
   question: '同位素标记的 O₂ 在有氧呼吸哪一步被用掉？',
   options: [{ id: 'A', text: '第二阶段' }, { id: 'B', text: '第三阶段' }],
   correctOptionIds: ['B'],
@@ -64,11 +77,11 @@ describe('回复改写硬门只在可信裁决上生效', () => {
   beforeEach(() => { mockExecuteSkill.mockReset(); (recordDegradation as jest.Mock).mockClear(); });
 
   it('isCheckpointVerdictTrustedForReplyGate：选择题的确定性裁决可信；简答未经模型复核的词面裁决不可信', () => {
-    expect(isCheckpointVerdictTrustedForReplyGate(choiceQuestion, { judgedBy: 'code', passed: false })).toBe(true);
-    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, { judgedBy: 'code', passed: false })).toBe(true);
-    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, { judgedBy: 'code', passed: false, reviewedByModel: false })).toBe(false);
-    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, { judgedBy: 'model-rubric', passed: false })).toBe(false);
-    expect(isCheckpointVerdictTrustedForReplyGate(null, { judgedBy: 'code', passed: false })).toBe(false);
+    expect(isCheckpointVerdictTrustedForReplyGate(choiceQuestion, codeJudgement(false))).toBe(true);
+    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, codeJudgement(false))).toBe(true);
+    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, codeJudgement(false, { reviewedByModel: false }))).toBe(false);
+    expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, codeJudgement(false, { judgedBy: 'model-rubric' }))).toBe(false);
+    expect(isCheckpointVerdictTrustedForReplyGate(null, codeJudgement(false))).toBe(false);
     expect(isCheckpointVerdictTrustedForReplyGate(shortAnswer, null)).toBe(false);
   });
 
@@ -96,13 +109,13 @@ describe('回复改写硬门只在可信裁决上生效', () => {
   it('反馈首句没给裁决：可信裁决补一句，不可信裁决不补', async () => {
     const neutralReply = '你选的是第二阶段。我们来看看 [H] 是在哪一步被用掉的。';
     const trusted = await runTeachingReplyGuards(buildParams({
-      rawTeachingOutput: { reply: neutralReply },
+      rawTeachingOutput: turnOutput(neutralReply),
       submittedCheckpoint: choiceQuestion,
       checkpointJudgement: { judgedBy: 'code', passed: false, detail: '选项集合不一致' },
     }));
     expect(trusted?.reply).not.toBe(neutralReply);
     const untrusted = await runTeachingReplyGuards(buildParams({
-      rawTeachingOutput: { reply: neutralReply },
+      rawTeachingOutput: turnOutput(neutralReply),
       submittedCheckpoint: shortAnswer,
       checkpointJudgement: { judgedBy: 'code', passed: false, detail: '缺少要点：基数/合同价', reviewedByModel: false },
     }));
@@ -114,7 +127,7 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
   beforeEach(() => { mockExecuteSkill.mockReset(); (recordDegradation as jest.Mock).mockClear(); });
 
   it('检测器全部通过 → 无遥测、无重调，原产出原样返回', async () => {
-    const raw = { reply: '你把三项都列进式子了。再往下走一步：比例换成千分之三，金额怎么变？' };
+    const raw = turnOutput('你把三项都列进式子了。再往下走一步：比例换成千分之三，金额怎么变？');
     const result = await runTeachingReplyGuards(buildParams({ rawTeachingOutput: raw }));
     expect(mockExecuteSkill).not.toHaveBeenCalled();
     expect(recordedFaults()).toEqual([]);
@@ -123,7 +136,7 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
 
   it('算式：真的算错 → 记 MODEL_ARITHMETIC_MISMATCH，回复不改写', async () => {
     const reply = '配平这一步你自己补回来了。300 + 1800 + 600 = 3000，总量没动。';
-    const result = await runTeachingReplyGuards(buildParams({ rawTeachingOutput: { reply } }));
+    const result = await runTeachingReplyGuards(buildParams({ rawTeachingOutput: turnOutput(reply) }));
     expect(recordedFaults()).toContain('MODEL_ARITHMETIC_MISMATCH');
     expect(result?.reply).toBe(reply);
     expect(mockExecuteSkill).not.toHaveBeenCalled();
@@ -136,7 +149,7 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
       '63 对了——420 × 0.45 = 189，189 ÷ 3 = 63，两步你都独立走通了。',
     ]) {
       (recordDegradation as jest.Mock).mockClear();
-      await runTeachingReplyGuards(buildParams({ rawTeachingOutput: { reply } }));
+      await runTeachingReplyGuards(buildParams({ rawTeachingOutput: turnOutput(reply) }));
       expect(recordedFaults()).not.toContain('MODEL_ARITHMETIC_MISMATCH');
       expect(mockExecuteSkill).not.toHaveBeenCalled();
     }
@@ -144,7 +157,7 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
 
   it('裸选择题：正文问「下列哪个」但没随文给选项 → 记 MODEL_QUESTION_UNFURNISHED，回复不改写', async () => {
     const reply = '下列哪一个是正确的判断？';
-    const result = await runTeachingReplyGuards(buildParams({ rawTeachingOutput: { reply } }));
+    const result = await runTeachingReplyGuards(buildParams({ rawTeachingOutput: turnOutput(reply) }));
     expect(recordedFaults()).toContain('MODEL_QUESTION_UNFURNISHED');
     expect(result?.reply).toBe(reply);
     expect(mockExecuteSkill).not.toHaveBeenCalled();
@@ -155,11 +168,11 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
     const reply = `${question}`;
     const result = await runTeachingReplyGuards(buildParams({
       updatedMessages: [
-        { role: 'assistant', content: question },
-        { role: 'user', content: '至少进行到第二阶段，场所是线粒体基质。' },
+        { role: 'assistant', content: question, timestamp: '2026-12-06T00:00:00.000Z' },
+        { role: 'user', content: '至少进行到第二阶段，场所是线粒体基质。', timestamp: '2026-12-06T00:00:05.000Z' },
       ],
       message: '至少进行到第二阶段，场所是线粒体基质。',
-      rawTeachingOutput: { reply },
+      rawTeachingOutput: turnOutput(reply),
     }));
     expect(recordedFaults()).toContain('MODEL_QUESTION_REPEATED');
     expect(result?.reply).toBe(reply);
@@ -170,7 +183,7 @@ describe('语义检测器只打遥测，不再触发修复重调', () => {
     const reply = '看板上这张图，左右两栏并排摆着了，你自己对一眼。';
     const result = await runTeachingReplyGuards(buildParams({
       board: null,
-      rawTeachingOutput: { reply },
+      rawTeachingOutput: turnOutput(reply),
     }));
     expect(recordedFaults()).toContain('MODEL_BOARD_REFERENCE_MISMATCH');
     expect(result?.reply).toBe(reply);

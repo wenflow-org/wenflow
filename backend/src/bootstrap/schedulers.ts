@@ -11,7 +11,6 @@ import { logger } from '../utils/logger';
 import learningService from '../services/learning/learning.service';
 import { reconcileTaskCompletionMetric } from '../services/metrics/LearningMetricService';
 import { startRpmLimitSync } from '../services/rpm-limit-config.service';
-import { failOrphanedProcessingReceipts } from '../services/virtual-lab/operation-receipt.service';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { DurableEventConsumerRegistry } from '../events/consumer-registry';
 import { DurableOutboxWorker } from '../events/outbox.worker';
@@ -24,59 +23,55 @@ import { reviewCompletedConsumer } from '../services/learner/ReviewCompletedCons
 import { learnerProfileService } from '../services/learner/LearnerProfileService';
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
 import type { DurableEventType } from '../events/contracts';
-import { autopilotService } from '../virtual-lab/autopilot.service';
-import { startSimulatedDayScheduler } from '../services/virtual-lab/simulated-day-scheduler';
+import {
+  runVirtualLabStartupRecovery as runVirtualLabStartupRecoveryEntry,
+  startVirtualLabSchedulers,
+} from '../modules/virtual-lab';
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
 import { auditCleanupService } from '../services/audit-cleanup.service';
 import { failInterruptedValidationRuns } from '../services/topic-pack/topic-pack-validation.service';
 import { logRetentionService } from '../services/log-retention.service';
-import { virtualSessionReclaimService } from '../virtual-lab/session-reclaim.service';
+import { ttlCleanupService } from '../services/ttl-cleanup.service';
+import { backgroundJobWorker } from '../services/jobs/background-job.worker';
+import { registerLearningPathBackgroundJobHandlers } from '../services/jobs/handlers/learning-path.jobs';
+import { registerTeachingMaterialBackgroundJobHandlers } from '../services/jobs/handlers/teaching-material.jobs';
+import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators/path.coordinator.materials';
+import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
 import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
 import type { AssertActive } from './seeds';
 
 const ENRICHMENT_RETRY_POLL_INTERVAL_MS = 60 * 1000;
 
-/** 维护型调度器：日志保留、审计清理、会话回收、日期模拟自动推进 */
+/** 维护型调度器：日志保留、审计清理、到期数据 TTL 清理、会话回收、日期模拟自动推进 */
 export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): void {
   logRetentionService.start(lifecycle);
   auditCleanupService.start(lifecycle);
-  virtualSessionReclaimService.start(lifecycle);
-  // 日期模拟自动推进（默认关；仅对 simulationClock.autoAdvance=true 的非终态会话生效）
-  startSimulatedDayScheduler();
+  ttlCleanupService.start(lifecycle);
+  // 重型任务队列（Phase 2.4）：先注册 handler，再启动 worker（无注册 handler 时不启定时器）
+  registerLearningPathBackgroundJobHandlers();
+  registerTeachingMaterialBackgroundJobHandlers();
+  registerMaterialCollectionBackgroundJobHandlers();
+  registerPathGenerationBackgroundJobHandlers();
+  backgroundJobWorker.start();
+  // 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）：平台级配置，始终启动
+  startRpmLimitSync();
+  // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不启动回收/日期模拟调度器
+  startVirtualLabSchedulers(lifecycle);
   // deadline 落后评估（不访问状态页的学习者也要被判落后；只评估+去重通知，不自动重排）
   startDeadlinePaceScheduler();
 }
 
 /**
- * 虚拟实验室启动恢复：
- * - 进程重启后内存自动驾驶循环已清空：复位 DB 中残留的 running/queued 僵尸态，避免永久阻塞重启；
- * - 运行期状态错位（如会话已终态但 autopilot 仍 running）也靠同一实现周期收敛；
- * - 重启后立即做一次「短周期收敛」：把重启前在跑、重启后已无驱动的虚拟会话从「假运行中」
- *   收敛掉（阈值默认 30min；硬阈值 24h 回收继续兜底）。仅虚拟实验室会话，不影响真实用户课堂；
- * - 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）。
+ * 虚拟实验室启动恢复（委托 modules/virtual-lab）：
+ * - 进程重启后复位残留的 running/queued 僵尸态、清理残留租约与在途收据；
+ * - 重启后立即做一次短周期收敛（仅虚拟会话）；
+ * - 启动 autopilot 周期对账。
+ * `ENABLE_VIRTUAL_LAB=false` 时入口内部直接跳过（零数据库写入）。
+ * RPM 限流配置对齐属于平台级配置，已移到 startMaintenanceSchedulers 中始终启动。
  */
 export async function runVirtualLabStartupRecovery(): Promise<void> {
-  // 先清进程重启残留的会话写租约：崩溃不会 release，10 分钟 TTL 内的残留会让
-  // 「重新拉起 autopilot」直接 409（2026-12-01 实证）。随后再对账僵尸自动驾驶状态。
-  await autopilotService.clearOrphanedLeases().catch((err) => {
-    logger.warn('[startup] 清理残留虚拟会话租约失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  // 同型问题、另一张表（2026-12-10 实证）：幂等收据停在 processing 时，同 key 请求会被
-  // 409 挡住直到 15 分钟 TTL 过期——重启后虚拟学习者干等约 8 分钟。租约清了，收据也得清。
-  await failOrphanedProcessingReceipts().catch((err) => {
-    logger.warn('[startup] 释放重启遗留的在途收据失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  await autopilotService.reconcileStaleRuns().catch((err) => {
-    logger.warn('[startup] 自动驾驶僵尸状态对账失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  autopilotService.startReconcileScheduler();
+  await runVirtualLabStartupRecoveryEntry();
   // 专题验课也是后台跑批：进程重启后 DB 里的 running 行没人收尾，
   // 不对账的话抽屉会永远显示「跑批中」。
   await failInterruptedValidationRuns().catch((err) => {
@@ -84,12 +79,6 @@ export async function runVirtualLabStartupRecovery(): Promise<void> {
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  await virtualSessionReclaimService.runFastReclaimOnce().catch((err) => {
-    logger.warn('[startup] 虚拟会话短周期收敛失败（不阻断启动）', {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-  startRpmLimitSync();
 }
 
 /** 课后增强泳道拾取的事件类型（#144：与学习者线分开取数，不占主泳道的批处理时间） */

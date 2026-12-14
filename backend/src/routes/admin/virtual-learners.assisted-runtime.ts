@@ -14,10 +14,13 @@
  */
 
 import type { Router } from 'express';
+import { z } from 'zod';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 import { sendVirtualSessionError } from './virtual-session-http';
 import {
+  assistedCommandBodySchema,
   getAssistedCommandId,
   parseSimulationLimit,
   runAssistedIdempotentMutation,
@@ -28,6 +31,14 @@ import { registerAssistedPathRoutes } from './virtual-learners.assisted-path';
 import { registerAssistedTeachingRoutes } from './virtual-learners.assisted-teaching';
 import { registerAssistedSimulationRoutes } from './virtual-learners.assisted-simulation';
 import { registerAssistedOpsRoutes } from './virtual-learners.assisted-ops';
+
+/** POST /sessions/:sessionId/step：仅幂等键 commandId（Idempotency-Key 头优先）。 */
+const stepBodySchema = assistedCommandBodySchema.default({});
+
+/** POST /sessions/:sessionId/auto：maxRounds 缺省 20，1..50 由 handler 校验。 */
+const autoLoopBodySchema = z.object({
+  maxRounds: z.coerce.number().default(20),
+}).passthrough().default({});
 
 export function registerAssistedRuntimeRoutes(router: Router): void {
 // ===== 基础驾驶（step / auto / advance-path） =====
@@ -41,7 +52,7 @@ export function registerAssistedRuntimeRoutes(router: Router): void {
  * 单步模拟（手动模式）
  * POST /api/admin/virtual-sessions/:sessionId/step
  */
-router.post('/sessions/:sessionId/step', async (req: import('express').Request, res) => {
+router.post('/sessions/:sessionId/step', validateBody(stepBodySchema), async (req: import('express').Request, res) => {
   try {
     const { sessionId } = req.params;
     const idempotencyKey = getAssistedCommandId(req);
@@ -77,7 +88,7 @@ router.post('/sessions/:sessionId/step', async (req: import('express').Request, 
  * 自动循环模拟
  * POST /api/admin/virtual-sessions/:sessionId/auto
  */
-router.post('/sessions/:sessionId/auto', async (req: import('express').Request, res) => {
+router.post('/sessions/:sessionId/auto', validateBody(autoLoopBodySchema), async (req: import('express').Request, res) => {
   try {
     const { sessionId } = req.params;
     const maxRounds = parseSimulationLimit(req.body?.maxRounds, 20, 50, 'maxRounds');

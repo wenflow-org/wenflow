@@ -11,7 +11,7 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 // 时钟域：读取侧的自然衰减必须与写入侧同用模拟时刻（见服务壳顶部"时钟域"注释）
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 // 日界单一真理源（应用时区本地日）——所有"按天归组/比较"必须走这里
 import { dayKeyOf, startOfDay, dayDiffInDays, DAY_BOUNDARY_DAY_MS } from '../time/day-boundary';
 import { replayDailyPmc } from './learning-load-pmc.service';
@@ -100,10 +100,10 @@ export class LearningStateReadService {
     preloadedPmcRows?: PmcPreloadedMetricRow[]
   ): Promise<LearningStateMetrics | null> {
     // 行过滤与 until 必须**同一时间基准**（2026-10-17 修）：此前行查询用原始 options.asOf（可能
-    // undefined ⇒ 不过滤），而 until 用 `options.asOf ?? simulatedNowOr()`，于是 calculatedAt 落在
+    // undefined ⇒ 不过滤），而 until 用 `options.asOf ?? now()`，于是 calculatedAt 落在
     // 未来的残留行会**进序列**（贡献当日负荷）却不受 until 影响 —— 实测把一户 LSS 抬到 8.57（真值 1.97）。
     // 写侧早已统一 simulatedNowOr（见服务壳顶部"时钟域"注释），读侧同口径。
-    const asOf = options.asOf ?? simulatedNowOr();
+    const asOf = options.asOf ?? now();
     // PMC 滚动 checkpoint（架构优化批 2b）：全局序列、且调用方未预取全量行时，
     // 从最新 checkpoint 续放——只拉 checkpoint 日之后的行（30 天一段，读取成本封顶）。
     // 预取路径（趋势窗口/聚合）拿的是全量行，跳过种子但仍可全量重放，行为不变。
@@ -158,8 +158,8 @@ export class LearningStateReadService {
     const round = (value: number) => Math.round(value * 1000) / 1000;
     // LSS 是**单节瞬时压力**（非累加量）：仍按自然衰减折算到 asOf——否则"5 天前那节难课"
     // 会永远读成"现在压力大"。KTL/LF/LSB 由 PMC 重放（空闲日以 0 参与，已自带回落），不再叠加。
-    const lessonAt = series.latestLessonAt ?? simulatedNowOr();
-    const lssDayDiff = this.getNaturalDayDiff(lessonAt, options.asOf ?? simulatedNowOr());
+    const lessonAt = series.latestLessonAt ?? now();
+    const lssDayDiff = this.getNaturalDayDiff(lessonAt, options.asOf ?? now());
     const lss = toInternalTenScale(
       (series.latestLessonLss ?? 0) * Math.pow(NATURAL_DECAY.LSS_DAILY_FACTOR, lssDayDiff),
     );
@@ -266,7 +266,7 @@ export class LearningStateReadService {
     userId: string,
     options: { asOf?: Date } = {}
   ): Promise<AggregatedLearningState | null> {
-    const asOf = options.asOf ?? simulatedNowOr();
+    const asOf = options.asOf ?? now();
     const snapshots = await this.deps.listCommittedSnapshots(userId, undefined, undefined, asOf);
     if (snapshots.length === 0) return null;
 
@@ -446,7 +446,7 @@ export class LearningStateReadService {
   }
 
   async getTrends(userId: string, days: number = 7): Promise<LearningStateMetrics[]> {
-    const since = new Date(startOfDay(simulatedNowOr()).getTime() - days * DAY_BOUNDARY_DAY_MS);
+    const since = new Date(startOfDay(now()).getTime() - days * DAY_BOUNDARY_DAY_MS);
 
     return this.deps.getTrendsSince(userId, since);
   }
@@ -530,7 +530,7 @@ export class LearningStateReadService {
       });
 
       // 日界走 day-boundary（应用时区本地日，与自然衰减 / 当日课量 / 温故配额 / 日期模拟同口径）。
-      const today = startOfDay(simulatedNowOr());
+      const today = startOfDay(now());
 
       const registeredAt = user?.createdAt ? startOfDay(user.createdAt) : new Date(today);
 
@@ -557,7 +557,7 @@ export class LearningStateReadService {
       // 重放。现在一次取回 ≤ max(windowEnd, now) 的全部行（含合成占位行，与 PMC 读侧口径
       // 一致），在内存按 asOf 分区给「当前状态」与「逐日序列」共用；逐日重放本身 O(天数)，便宜。
       // latestMetricBeforeWindow 走 getLatestCommittedMetricBefore 的 DB 级 take-1 快路径。
-      const nowForWindow = simulatedNowOr();
+      const nowForWindow = now();
       const preloadedPmcRows = await prisma.learning_metrics.findMany({
         where: committedMetricWhere(
           userId,
@@ -590,7 +590,7 @@ export class LearningStateReadService {
 
       const trends: LearningStateTrendPoint[] = [];
       let lastKnownMetric = latestMetricBeforeWindow;
-      const todayKey = dayKeyOf(simulatedNowOr());
+      const todayKey = dayKeyOf(now());
 
       for (let i = 0; i < actualDays; i += 1) {
         // 每个本地日的展示锚点：本地正午

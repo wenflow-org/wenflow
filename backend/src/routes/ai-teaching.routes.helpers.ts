@@ -32,6 +32,15 @@ import {
   ADVISORY_RESPONSE_ACTIONS,
   type AdvisoryResponseAction,
 } from '../services/ai-teaching/ReplanAdvisoryService';
+import type {
+  SseEventName,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseProgressEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+} from '@wenflow/contracts';
 
 
 export const parseRateLimitEnvValue = (value: string | undefined, fallback: number): number => {
@@ -309,8 +318,9 @@ export const sendValidationError = (res: any, message: string) =>
 /**
  * 写一条 SSE 事件。HTTP 200 已提交后无法再改状态码，
  * 业务失败统一以 event: error 带内下发。
+ * 事件名/载荷以 `@wenflow/contracts` 的 SSE DTO 为准（运行时不引入契约模块）。
  */
-export const writeSseEvent = (res: any, event: string, data: unknown) => {
+export const writeSseEvent = (res: any, event: SseEventName, data: unknown) => {
   if (!res || res.destroyed || res.writableEnded) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
@@ -498,14 +508,14 @@ export const handleStreamingMessage = async (
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
-        writeSseEvent(res, 'delta', { text: event.text });
+        writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
       } else if (event.type === 'restart') {
-        writeSseEvent(res, 'restart', { attempt: event.attempt });
+        writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
       } else if (event.type === 'error') {
-        writeSseEvent(res, 'error', { code: event.code, message: event.message });
+        writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
       } else if (event.type === 'progress') {
         // 编排层阶段提示（2026-11-23 补充材料同轮复调）：前端「正在查阅外部资料：xxx」状态行
-        writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic });
+        writeSseEvent(res, 'progress', { stage: event.stage, topic: event.topic } satisfies SseProgressEventPayload);
       }
     },
   };
@@ -533,8 +543,8 @@ export const handleStreamingMessage = async (
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
     }
-    writeSseEvent(res, 'final', data);
-    writeSseEvent(res, 'done', {});
+    writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error: any) {
     const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
     if (idempotencyKey) {
@@ -547,7 +557,7 @@ export const handleStreamingMessage = async (
     }
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理消息失败');
     await recordTurnFailed(sessionId, expectedRevision, error, true);
-    writeSseEvent(res, 'error', { status, code, message: errorMessage });
+    writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
@@ -564,7 +574,7 @@ export const handleStreamingSession = async (
    * 可选前奏：在跑 task（含 LLM 回合）**之前**先推一个事件。
    * 用于"代码已经判定了对错、不必等模型讲解"的场景（走查 B-1）。
    */
-  prelude?: (emit: (event: string, data: unknown) => void) => void | Promise<void>
+  prelude?: (emit: (event: SseEventName, data: unknown) => void) => void | Promise<void>
 ) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -576,11 +586,11 @@ export const handleStreamingSession = async (
     enabled: true,
     onStream: (event: PromptStreamEvent) => {
       if (event.type === 'delta') {
-        writeSseEvent(res, 'delta', { text: event.text });
+        writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
       } else if (event.type === 'restart') {
-        writeSseEvent(res, 'restart', { attempt: event.attempt });
+        writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
       } else if (event.type === 'error') {
-        writeSseEvent(res, 'error', { code: event.code, message: event.message });
+        writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
       }
     },
   };
@@ -591,11 +601,11 @@ export const handleStreamingSession = async (
   try {
     if (prelude) await prelude((event, data) => writeSseEvent(res, event, data));
     const data = await task();
-    writeSseEvent(res, 'final', data);
-    writeSseEvent(res, 'done', {});
+    writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error: any) {
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理失败');
-    writeSseEvent(res, 'error', { status, code, message: errorMessage });
+    writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();

@@ -15,6 +15,8 @@ import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contr
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../core/app-error';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
@@ -32,6 +34,57 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import type {
+  LearningPath,
+  LearningPathDetail,
+  LearningPathOverviewItem,
+  LearningStats,
+  Task,
+  GenerationLifecycleDTO,
+} from '@wenflow/contracts';
+
+/*
+ * 以下 Wire 别名只放宽「序列化前/历史数据」与契约 JSON 形状的差异
+ * （lifecycle 在服务层是 string、可选字段在 Prisma 行里可能为 null），
+ * 其余字段继续由契约约束。
+ */
+type DesignProgressDTOWire = Omit<GenerationLifecycleDTO['design'], 'status'> & { status: string | null };
+type GenerationLifecycleDTOWire = Omit<GenerationLifecycleDTO, 'lifecycle' | 'retryType' | 'design'> & {
+  lifecycle: string;
+  retryType: string | null;
+  design: DesignProgressDTOWire;
+};
+type LearningPathOverviewItemWire = Omit<LearningPathOverviewItem, 'generationLifecycle'> & {
+  generationLifecycle: GenerationLifecycleDTOWire;
+};
+type TaskLearningPathWire = Omit<NonNullable<Task['learningPath']>, 'name' | 'subject' | 'generationStatus'> & {
+  name: string | null;
+  subject: string | null;
+  /** 任务详情里透传的是完整 learning_paths 行，生成状态未按契约收窄 */
+  generationStatus?: Record<string, unknown> | null;
+};
+type TaskWire = Omit<
+  Task,
+  | 'description'
+  | 'taskType'
+  | 'status'
+  | 'estimatedMinutes'
+  | 'completionRate'
+  | 'actualMinutes'
+  | 'acceptanceCriteria'
+  | 'latestWrapupStatus'
+  | 'learningPath'
+> & {
+  description: string | null;
+  taskType: string | null;
+  status: string | null;
+  estimatedMinutes: number | null;
+  completionRate?: number | null;
+  actualMinutes?: number | null;
+  acceptanceCriteria: string | null;
+  latestWrapupStatus: string | null;
+  learningPath?: TaskLearningPathWire | null;
+};
 
 const router = express.Router();
 
@@ -56,6 +109,27 @@ import {
 import { registerLearningPathMutationRoutes } from './learning.path-mutations.routes';
 import { requireUser } from '../middleware/require-user';
 
+/**
+ * 多目标台账写接口：字段均可选，出现时约束类型/范围；
+ * 归属校验（pathId 属于当前用户、status 白名单）仍在 handler 内，保持既有 400 语义。
+ */
+const updateGoalBodySchema = z.object({
+  status: z.enum(['active', 'paused', 'completed', 'archived']).optional(),
+  pathId: z.union([z.string(), z.number()]).nullish(),
+  priority: z.coerce.number().finite().nullish(),
+  plannedMinutesPerDay: z.coerce.number().min(0).max(1440).nullish(),
+  cognitiveBandwidth: z.unknown().optional(),
+}).passthrough().default({});
+
+/** 今日计划写入：数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组。 */
+const schedulePlanBodySchema = z.object({
+  plan: z.array(z.object({
+    goalId: z.union([z.string().min(1), z.number()]).transform((value) => String(value)),
+    budgetMinutes: z.coerce.number().min(0).max(1440),
+    plannedTasks: z.array(z.string()).optional(),
+  }).passthrough()).max(20),
+}).passthrough();
+
 router.use(authMiddleware);
 
 // 学习路径列表会被前端轮询，单独放宽限流额度。
@@ -67,7 +141,7 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
 
     res.json({
       success: true,
-      data: paths
+      data: paths satisfies LearningPath[]
     });
   } catch (error: any) {
     next(error);
@@ -80,17 +154,17 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
 router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next) => {
   try {
     const paths = await learningService.getUserLearningPathOverview(requireUser(req).userId);
-    res.json({ success: true, data: paths });
+    res.json({ success: true, data: paths satisfies LearningPathOverviewItemWire[] });
   } catch (error) {
     next(error);
   }
 });
 
 // 创建学习目标schema
-router.post('/goals', async (req, res, next) => {
+router.post('/goals', validateBody(createGoalSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = createGoalSchema.parse(req.body);
+    const data = req.body as z.infer<typeof createGoalSchema>;
 
     const goal = await learningService.createLearningGoal({
       userId,
@@ -103,13 +177,6 @@ router.post('/goals', async (req, res, next) => {
       data: goal
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     next(error);
   }
 });
@@ -134,7 +201,7 @@ router.get('/goals', async (req, res, next) => {
 // 更新学习目标（多目标预算台账：status/pathId/priority/plannedMinutesPerDay）
 const GOAL_STATUS_WHITELIST = ['active', 'paused', 'completed', 'archived'];
 
-router.patch('/goals/:goalId', async (req, res, next) => {
+router.patch('/goals/:goalId', validateBody(updateGoalBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const goalId = String(req.params.goalId);
@@ -143,20 +210,14 @@ router.patch('/goals/:goalId', async (req, res, next) => {
     // G2：status 白名单校验（与 learning.service updateLearningGoal 的类型枚举一致）
     if (body.status !== undefined && !GOAL_STATUS_WHITELIST.includes(body.status)) {
       logger.warn('[learning] goal status 白名单拒绝', { userId, goalId, status: String(body.status).slice(0, 32) });
-      return res.status(400).json({
-        success: false,
-        error: { message: 'status 无效，仅支持 active/paused/completed/archived' }
-      });
+      throw new BadRequestError('status 无效，仅支持 active/paused/completed/archived');
     }
 
     // G2：pathId 必须归属当前用户，防止跨用户引用学习路径
     if (body.pathId !== undefined && body.pathId !== null) {
       const path = await findOwnedLearningPathById(String(body.pathId), userId);
       if (!path) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'pathId 无效或不属于当前用户' }
-        });
+        throw new BadRequestError('pathId 无效或不属于当前用户');
       }
     }
 
@@ -164,19 +225,13 @@ router.patch('/goals/:goalId', async (req, res, next) => {
     if (body.plannedMinutesPerDay !== undefined) {
       const plannedMinutes = Number(body.plannedMinutesPerDay);
       if (!Number.isFinite(plannedMinutes) || plannedMinutes < 0 || plannedMinutes > 1440) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'plannedMinutesPerDay 需为 0-1440 的数值' }
-        });
+        throw new BadRequestError('plannedMinutesPerDay 需为 0-1440 的数值');
       }
     }
 
     // priority 需为有限数值
     if (body.priority !== undefined && !Number.isFinite(Number(body.priority))) {
-      return res.status(400).json({
-        success: false,
-        error: { message: 'priority 需为数值' }
-      });
+      throw new BadRequestError('priority 需为数值');
     }
 
     const goal = await learningService.updateLearningGoal(userId, goalId, {
@@ -205,39 +260,39 @@ router.get('/schedule/today', async (req, res, next) => {
 });
 
 // 今日台账写入
-router.post('/schedule/plan', async (req, res, next) => {
+router.post('/schedule/plan', validateBody(schedulePlanBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
 
     // G6：plan 输入校验——数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组
     const rawPlan = req.body?.plan;
     if (!Array.isArray(rawPlan)) {
-      return res.status(400).json({ success: false, error: { message: 'plan 必须为数组' } });
+      throw new BadRequestError('plan 必须为数组');
     }
     if (rawPlan.length > 20) {
-      return res.status(400).json({ success: false, error: { message: 'plan 最多 20 项' } });
+      throw new BadRequestError('plan 最多 20 项');
     }
 
     const plan: Array<{ goalId: string; budgetMinutes: number; plannedTasks?: string[] }> = [];
     for (const item of rawPlan) {
       if (!item || typeof item !== 'object') {
-        return res.status(400).json({ success: false, error: { message: 'plan 项格式无效' } });
+        throw new BadRequestError('plan 项格式无效');
       }
 
       const goalId = String(item.goalId || '');
       if (!goalId) {
-        return res.status(400).json({ success: false, error: { message: 'plan 项缺少 goalId' } });
+        throw new BadRequestError('plan 项缺少 goalId');
       }
 
       const budgetMinutes = Number(item.budgetMinutes);
       if (!Number.isFinite(budgetMinutes) || budgetMinutes < 0 || budgetMinutes > 1440) {
-        return res.status(400).json({ success: false, error: { message: 'budgetMinutes 需为 0-1440 的数值' } });
+        throw new BadRequestError('budgetMinutes 需为 0-1440 的数值');
       }
 
       let plannedTasks: string[] | undefined;
       if (item.plannedTasks !== undefined) {
         if (!Array.isArray(item.plannedTasks) || item.plannedTasks.some((task: any) => typeof task !== 'string')) {
-          return res.status(400).json({ success: false, error: { message: 'plannedTasks 需为字符串数组' } });
+          throw new BadRequestError('plannedTasks 需为字符串数组');
         }
         plannedTasks = item.plannedTasks;
       }
@@ -253,10 +308,10 @@ router.post('/schedule/plan', async (req, res, next) => {
 });
 
 // 创建学习路径
-router.post('/paths', async (req, res, next) => {
+router.post('/paths', validateBody(createPathSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = createPathSchema.parse(req.body);
+    const data = req.body as z.infer<typeof createPathSchema>;
 
     const path = await learningService.createLearningPath({
       userId,
@@ -269,16 +324,9 @@ router.post('/paths', async (req, res, next) => {
     // 但它是内部 JSON blob，不该随 201 响应透出（改动前该字段是 null）。
     res.status(201).json({
       success: true,
-      data: stripPathGenerationInternals(path)
+      data: stripPathGenerationInternals(path) satisfies LearningPath
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     next(error);
   }
 });
@@ -286,10 +334,10 @@ router.post('/paths', async (req, res, next) => {
 // 创建占位课程（立即返回，后台异步生成）
 
 // 生成学习路径
-router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) => {
+router.post('/paths/generate', llmGenerateUserLimiter, validateBody(generatePathSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = generatePathSchema.parse(req.body);
+    const data = req.body as z.infer<typeof generatePathSchema>;
     withPathContext(req);
 
     // 生成路径动作的前置闸门（#217/#222）：闸门本身在 pathOrchestrator.generate 里（唯一动作入口），
@@ -322,13 +370,6 @@ router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) =>
       data: result
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     // 分诊闸门的两种拒绝：均 422（语义错误而非服务端故障），文案原样透出。
     if (sendGoalTriageRejection(res, error)) return;
 
@@ -348,9 +389,9 @@ router.get('/concept-graph', async (req, res, next) => {
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
     if (pathId) {
       const path = await findLearningPathById(pathId);
-      if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+      if (!path) throw new NotFoundError('路径不存在');
       if (path.userId !== userId) {
-        return res.status(403).json({ success: false, error: { message: '无权访问此路径' } });
+        throw new ForbiddenError('无权访问此路径');
       }
     }
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
@@ -370,10 +411,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
     
     // 验证权限：确保路径属于当前用户
     if (path.userId !== userId) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '无权访问此学习路径' }
-      });
+      throw new ForbiddenError('无权访问此学习路径');
     }
 
     const responsePath = req.user?.projection?.grantSource === 'synthetic'
@@ -404,7 +442,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
           })),
           schemaVersion: 'synthetic-user-v1'
         }
-      : stripPathGenerationInternals(path);
+      : stripPathGenerationInternals(path) satisfies LearningPathDetail;
 
     res.json({
       success: true,
@@ -412,10 +450,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     next(error);
@@ -439,13 +474,13 @@ router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
 router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, async (req, res, next) => {
   try {
     const data = await learningService.getPathGenerationLifecycle(req.params.pathId, requireUser(req).userId);
-    res.json({ success: true, data });
+    res.json({ success: true, data: data satisfies GenerationLifecycleDTOWire });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({ success: false, error: { message: error.message } });
+      return next(new NotFoundError(error.message));
     }
     if (error.message === '无权访问此学习路径') {
-      return res.status(403).json({ success: false, error: { message: error.message } });
+      return next(new ForbiddenError(error.message));
     }
     next(error);
   }
@@ -466,17 +501,11 @@ router.delete('/paths/:pathId', async (req, res, next) => {
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权删除此学习路径') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     if (sendPathMutationConflict(res, error)) return;
@@ -495,21 +524,15 @@ router.get('/tasks/:taskId', async (req, res, next) => {
 
     res.json({
       success: true,
-      data: task
+      data: task satisfies TaskWire
     });
   } catch (error: any) {
     if (error.message === '任务不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权访问此任务') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     next(error);
@@ -531,17 +554,11 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
-      return res.status(404).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new NotFoundError(error.message));
     }
 
     if (error.message === '无权访问此学习路径') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     if (
@@ -561,12 +578,12 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
   }
 });
 
-router.post('/tasks/:taskId/complete', async (req, res, next) => {
+router.post('/tasks/:taskId/complete', validateBody(completeTaskSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { taskId } = req.params;
 
-    const data = completeTaskSchema.parse(req.body);
+    const data = req.body as z.infer<typeof completeTaskSchema>;
 
     // 完成权威收口：与课堂 finalize 同一道门；未达成直接 409，不进入结算。
     await assertLessonContractMetForTaskCompletion({
@@ -616,18 +633,8 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
         : task
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     if (error.message === '无权访问此任务') {
-      return res.status(403).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new ForbiddenError(error.message));
     }
 
     // 课堂契约门：业务性拒绝（不是服务端错误），按 409 直接返回，避免落进全局 500 日志通道。
@@ -653,7 +660,7 @@ router.get('/stats', async (req, res, next) => {
 
     res.json({
       success: true,
-      data: stats
+      data: stats satisfies LearningStats
     });
   } catch (error: any) {
     next(error);

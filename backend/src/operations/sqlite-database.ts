@@ -3,7 +3,7 @@ import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
 import sqlite3 from 'sqlite3';
 
-export type DatabaseRole = 'main' | 'system';
+export type DatabaseRole = 'main' | 'system' | 'telemetry';
 
 export interface MigrationRecord {
   name: string;
@@ -24,6 +24,11 @@ const DATABASE_RULES: Record<DatabaseRole, {
     requiredTables: ['agent_prompts', 'agent_contracts', 'agent_field_routings', 'prompt_eval_cases'],
     forbiddenTables: ['users', 'learning_paths', 'domain_event_outbox'],
     migrationDirectory: ['prisma', 'system', 'migrations']
+  },
+  telemetry: {
+    requiredTables: ['agent_call_logs', 'prompt_call_logs', 'llm_execution_attempts'],
+    forbiddenTables: ['users', 'learning_paths', 'domain_event_outbox', 'agent_prompts', 'agent_contracts', 'prompt_eval_cases'],
+    migrationDirectory: ['prisma', 'telemetry', 'migrations']
   }
 };
 

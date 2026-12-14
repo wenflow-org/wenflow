@@ -9,13 +9,13 @@ import {
   writeProfileConceptsAfterLesson,
   type LessonKnowledgePoint,
   type SelfReportedLearnerState,
-} from '../virtual-lab/learner-memory';
+} from '../modules/virtual-lab/learner-memory';
 import { executeSkill, virtualLearnerMemoryCuratorDefinition } from '../skills';
 import { safeJsonParse } from '../utils/safe-json';
 import { parseStageResultsPayload } from './simulation.helpers';
-import { buildMemoryRecallHints, buildSimulatedRecallReviewEvent, type MemoryRecallHint } from '../virtual-lab/memory-recall';
+import { buildMemoryRecallHints, buildSimulatedRecallReviewEvent, type MemoryRecallHint } from '../modules/virtual-lab/memory-recall';
 import { reviewCompletedConsumer } from '../services/learner/ReviewCompletedConsumer';
-import type { SimulationMilestone, SimulationTask, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
+import type { SimulationMilestone, SimulationTask, VirtualSessionWithProfile } from '../modules/virtual-lab/vlab-types';
 
 /**
  * 记忆引擎 M2：教学回合后按知识看板状态增量写 memory_traces。

@@ -8,9 +8,12 @@
  * 由 prompt-lab 主路由 `router.use(...)` 挂载（同前缀 /api/admin/prompt-lab）。
  */
 import { Router } from 'express';
+import { z } from 'zod';
 import fs from 'fs/promises';
 import path from 'path';
 import { randomUUID as uuidv4 } from 'crypto';
+import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError } from '../core/app-error';
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
@@ -41,6 +44,21 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../middleware/aud
 import { CORE_FILES_DIR, writeCoreVersionToCoreFile } from '../services/prompt-lab/core-file-loader';
 
 const router = Router();
+
+/**
+ * POST /variants/:skillId 请求体：variant/weight 为业务必填（后续仍有既有 400 文案校验），
+ * sourceVersion 缺省/null = 当前基线；未知字段透传。
+ */
+const createVariantBodySchema = z.object({
+  variant: z.preprocess((value) => String(value || '').trim(), z.string()),
+  weight: z.coerce.number().optional(),
+  sourceVersion: z.coerce.number().nullable().optional(),
+}).passthrough();
+
+/** PATCH /variants/:id 请求体：weight 为业务必填（范围由既有校验兜底）。 */
+const updateVariantWeightBodySchema = z.object({
+  weight: z.coerce.number().optional(),
+}).passthrough();
 
 /** GET /api/prompt-lab/variants/:skillId —— 基线 + 变体臂 + 当前版本生效后指标 */
 router.get('/variants/:skillId', async (req, res) => {
@@ -90,7 +108,7 @@ router.get('/variants/:skillId', async (req, res) => {
  * body: { variant, weight, sourceVersion? } —— 克隆源版本（默认当前基线）为实验臂。
  * 内容零改写：只复制既有行；新内容必须先经协议发布链成为某个版本。
  */
-router.post('/variants/:skillId', async (req, res) => {
+router.post('/variants/:skillId', validateBody(createVariantBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const agentId = `skill:${skillId}`;
@@ -98,28 +116,28 @@ router.post('/variants/:skillId', async (req, res) => {
     const weight = Number(req.body?.weight);
     const sourceVersion = req.body?.sourceVersion == null ? null : Number(req.body.sourceVersion);
     if (!VARIANT_KEY_RE.test(variant)) {
-      return res.status(400).json({ error: 'variant 需为 1-8 位字母/数字/_-（如 B、B2）' });
+      throw new BadRequestError('variant 需为 1-8 位字母/数字/_-（如 B、B2）');
     }
     if (!Number.isInteger(weight) || weight < 1 || weight > 99) {
-      return res.status(400).json({ error: 'weight 需为 1-99 的整数（百分比）' });
+      throw new BadRequestError('weight 需为 1-99 的整数（百分比）');
     }
 
     await serializePublish(agentId, async () => {
       const active = await listActivePromptRows(agentId);
       if (!active.some((r) => !r.variant)) {
-        return res.status(409).json({ error: '该 skill 没有 ACTIVE 基线版本，先发布一次再建变体' });
+        throw new ConflictError('该 skill 没有 ACTIVE 基线版本，先发布一次再建变体');
       }
       if (active.some((r) => r.variant === variant)) {
-        return res.status(409).json({ error: `变体 ${variant} 已存在（同 agent 变体键唯一）` });
+        throw new ConflictError(`变体 ${variant} 已存在（同 agent 变体键唯一）`);
       }
       if (active.filter((r) => !!r.variant).length >= 4) {
-        return res.status(409).json({ error: '实验臂上限 4 个（避免分流碎片化）' });
+        throw new ConflictError('实验臂上限 4 个（避免分流碎片化）');
       }
       const source = sourceVersion == null
         ? await findActivePromptBriefFull(agentId)
         : await findPromptVersionRow(agentId, sourceVersion);
       if (!source) {
-        return res.status(404).json({ error: `源版本不存在: ${sourceVersion == null ? '当前基线' : `v${sourceVersion}`}` });
+        throw new NotFoundError(`源版本不存在: ${sourceVersion == null ? '当前基线' : `v${sourceVersion}`}`);
       }
       const maxVersion = await nextPromptVersionNumber(agentId);
       const created = await createPromptVariantRow({
@@ -147,21 +165,25 @@ router.post('/variants/:skillId', async (req, res) => {
       return res.json({ success: true, skillId, variant, weight, fromVersion: source.version, promptId: created.id, version: created.version });
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ error: '创建变体失败', details: (error as Error).message });
   }
 });
 
 /** PATCH /api/prompt-lab/variants/:id —— 调权重 */
-router.patch('/variants/:id', async (req, res) => {
+router.patch('/variants/:id', validateBody(updateVariantWeightBodySchema), async (req, res, next) => {
   try {
     const id = String(req.params.id);
     const weight = Number(req.body?.weight);
     if (!Number.isInteger(weight) || weight < 1 || weight > 99) {
-      return res.status(400).json({ error: 'weight 需为 1-99 的整数（百分比）' });
+      throw new BadRequestError('weight 需为 1-99 的整数（百分比）');
     }
     const row = await findPromptRowById(id);
-    if (!row || !row.variant) return res.status(404).json({ error: '变体不存在' });
-    if (row.status !== 'ACTIVE') return res.status(409).json({ error: '变体已停止，不能再调权重' });
+    if (!row || !row.variant) throw new NotFoundError('变体不存在');
+    if (row.status !== 'ACTIVE') throw new ConflictError('变体已停止，不能再调权重');
     await updatePromptVariantWeight(id, weight);
     try {
       agentConfigService.clearCachedPrompt(row.agentId);
@@ -169,17 +191,21 @@ router.patch('/variants/:id', async (req, res) => {
     setAuditAction(res, 'prompt-lab-variant-weight', { targetType: 'skill', targetId: row.agentId });
     res.json({ success: true, id, variant: row.variant, weight });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ error: '调整权重失败', details: (error as Error).message });
   }
 });
 
 /** POST /api/prompt-lab/variants/:id/stop —— 停止实验臂（ARCHIVED，历史留档） */
-router.post('/variants/:id/stop', async (req, res) => {
+router.post('/variants/:id/stop', async (req, res, next) => {
   try {
     const id = String(req.params.id);
     const row = await findPromptRowById(id);
-    if (!row || !row.variant) return res.status(404).json({ error: '变体不存在' });
-    if (row.status !== 'ACTIVE') return res.status(409).json({ error: '变体已停止' });
+    if (!row || !row.variant) throw new NotFoundError('变体不存在');
+    if (row.status !== 'ACTIVE') throw new ConflictError('变体已停止');
     await archivePromptRow(id);
     try {
       agentConfigService.clearCachedPrompt(row.agentId);
@@ -188,6 +214,10 @@ router.post('/variants/:id/stop', async (req, res) => {
     setAuditBefore(res, { variant: row.variant, version: row.version, weight: row.trafficWeight });
     res.json({ success: true, id, variant: row.variant, stopped: true });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     res.status(500).json({ error: '停止变体失败', details: (error as Error).message });
   }
 });
@@ -196,28 +226,37 @@ router.post('/variants/:id/stop', async (req, res) => {
  * POST /api/prompt-lab/variants/:id/promote —— 晋级为基线（内容写回文件，同回滚协议）。
  * 晋级 = 把该变体内容变成唯一基线：文件 SSOT 写回 → 变体转基线 → 旧基线归档；其余实验臂继续服役。
  */
-router.post('/variants/:id/promote', async (req, res) => {
+router.post('/variants/:id/promote', async (req, res, next) => {
   try {
     const id = String(req.params.id);
     const row = await findPromptRowById(id);
-    if (!row || !row.variant) return res.status(404).json({ error: '变体不存在' });
-    if (row.status !== 'ACTIVE') return res.status(409).json({ error: '变体已停止，不能晋级' });
+    if (!row || !row.variant) throw new NotFoundError('变体不存在');
+    if (row.status !== 'ACTIVE') throw new ConflictError('变体已停止，不能晋级');
     const skillId = assertValidSkillId(row.agentId.replace(/^skill:/, ''));
     const agentId = row.agentId;
 
     // 与回滚同协议：内容必须可由 coreSnapshot 确定性重建（禁止 DB 单边内容成为文件 SSOT）
     const snapshot = resolveCoreSnapshot(row.metadata, skillId);
     if (!snapshot.core || !snapshot.raw) {
-      return res.status(409).json({ error: '变体缺少可验证的 core 快照，拒绝晋级', code: 'VARIANT_CORE_SNAPSHOT_REQUIRED' });
+      throw new AppError('变体缺少可验证的 core 快照，拒绝晋级', {
+        status: 409,
+        code: 'VARIANT_CORE_SNAPSHOT_REQUIRED',
+      });
     }
     // 上面的守卫已确认 raw 非空；收窄在下方回调里会失效，先落到局部常量
     const snapshotRaw = snapshot.raw;
     const compiled = compileCoreFile(snapshot.core, { coreVersion: row.coreVersion ?? 1 });
     if (row.coreHash && row.coreHash !== compiled.coreHash) {
-      return res.status(409).json({ error: '变体 coreHash 与 coreSnapshot 不一致，拒绝晋级', code: 'VARIANT_CORE_HASH_MISMATCH' });
+      throw new AppError('变体 coreHash 与 coreSnapshot 不一致，拒绝晋级', {
+        status: 409,
+        code: 'VARIANT_CORE_HASH_MISMATCH',
+      });
     }
     if (row.systemPrompt.trim() !== compiled.body.trim()) {
-      return res.status(409).json({ error: '变体内容不可由 coreSnapshot 确定性重建，拒绝晋级', code: 'VARIANT_PROMPT_MISMATCH' });
+      throw new AppError('变体内容不可由 coreSnapshot 确定性重建，拒绝晋级', {
+        status: 409,
+        code: 'VARIANT_PROMPT_MISMATCH',
+      });
     }
 
     await serializePublish(agentId, async () => {
@@ -281,6 +320,10 @@ router.post('/variants/:id/promote', async (req, res) => {
       return res.json({ success: true, skillId, promoted: true, variant: row.variant, version: row.version });
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('Variant promote error:', error);
     res.status(500).json({ error: '晋级变体失败', details: (error as Error).message });
   }

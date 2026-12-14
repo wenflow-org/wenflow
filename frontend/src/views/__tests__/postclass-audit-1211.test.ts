@@ -12,6 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../test-utils/learningPageSource';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => readFileSync(resolve(here, path), 'utf8');
@@ -20,7 +21,7 @@ const sandbox = read('../../components/VisualCanvasSandbox.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
 const evaluation = read('../LearningEvaluationPage.vue');
 const teachingFigure = read('../../components/TeachingFigure.vue');
-const learningPage = read('../learner/V2LearningPage.vue');
+const learningPage = readLearningPageSource();
 
 describe('课后总结：知识图谱窄屏重排', () => {
   it('窄屏把被挤扁的三列网格折成「首列独占 + 后两列左右」', () => {

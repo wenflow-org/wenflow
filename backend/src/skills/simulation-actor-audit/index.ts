@@ -7,7 +7,7 @@ import type {
   ActorAuditEvidenceSource,
   VirtualLearnerActorAuditInput,
   VirtualLearnerActorAuditOutput
-} from '../../virtual-lab/contracts'
+} from '../../modules/virtual-lab/contracts'
 
 export const VIRTUAL_LEARNER_ACTOR_AUDITOR_MAX_TOKENS = 5000
 export const VIRTUAL_LEARNER_ACTOR_AUDITOR_TEMPERATURE = 0.2

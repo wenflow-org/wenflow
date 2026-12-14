@@ -9,6 +9,7 @@
  */
 import prisma from '../../../config/database';
 import telemetryPrisma from '../../../config/telemetry-database';
+import type { path_generation_runs } from '@prisma/client';
 import { logger } from '../../../utils/logger';
 import { withTransaction } from '../../../utils/with-transaction';
 import {
@@ -41,7 +42,7 @@ export async function createAndClaimGenerationRun(
   mutationKind?: PathMutationKind,
   expectedActiveGenerationRunId?: string | null,
   mutationScope: PathMutationScope = {}
-): Promise<any> {
+): Promise<path_generation_runs> {
   const runId = createGenerationId('pgr');
   return createAndClaimPathGenerationRun(prisma, {
     runId,
@@ -142,7 +143,7 @@ export async function restorePathAfterMutationConflict(
   });
 }
 
-export async function claimQueuedGenerationRun(pathId: string, runId: string): Promise<any | null> {
+export async function claimQueuedGenerationRun(pathId: string, runId: string): Promise<path_generation_runs | null> {
   const now = new Date();
   const claimed = await prisma.path_generation_runs.updateMany({
     where: {
@@ -267,8 +268,21 @@ export async function failGenerationRun(
  *
  * 只从 'generating' 复位：archived（管理员下线）/ completed（结业）等状态保持不变。
  */
+/**
+ * 收尾复位只用到 learning_paths.updateMany（调用方传真实 tx，测试传 mock），
+ * 故把事务参数收窄到这一面，避免绑定完整 TransactionClient。
+ */
+interface PathSettlementTx {
+  learning_paths: {
+    updateMany(args: {
+      where: { id: string; activeGenerationRunId: string; status: 'generating' };
+      data: { status: 'active' | 'failed'; updatedAt: Date };
+    }): Promise<{ count: number }>;
+  };
+}
+
 export async function restorePathStatusAfterRunSettled(
-  tx: any,
+  tx: PathSettlementTx,
   pathId: string,
   runId: string,
   settledStatus: 'active' | 'failed' = 'active'
@@ -279,11 +293,54 @@ export async function restorePathStatusAfterRunSettled(
   });
 }
 
-export async function getActiveGenerationRun(pathId: string, activeGenerationRunId?: string | null): Promise<any | null> {
+export async function getActiveGenerationRun(pathId: string, activeGenerationRunId?: string | null): Promise<path_generation_runs | null> {
   if (!activeGenerationRunId) return null;
   return prisma.path_generation_runs.findFirst({
     where: { id: activeGenerationRunId, learningPathId: pathId }
   });
+}
+
+/**
+ * 后台重试前的围栏复位（Phase 2.4）。
+ *
+ * 首次尝试若已把 run 写成 failed 终态（errorCode/finishedAt 落库、active 指针被清），
+ * 直接重跑会在 normalize 的 `getActiveGenerationRun` 处被自家围栏拦死
+ * （GENERATION_RUN_FENCED：要求 status='processing' + learning_paths.activeGenerationRunId
+ * 指回本 run）。重试前把行复位为 processing（清错误字段、恢复 active 指针）。
+ * 单飞语义不变：首次尝试的后台任务已结束，复位者就是唯一在飞的重试。
+ *
+ * 幂等：run 仍是 processing 且指针完好时两条 updateMany 都不命中，不产生写放大。
+ */
+export async function resetGenerationRunFenceForRetry(
+  pathId: string,
+  runId: string
+): Promise<void> {
+  try {
+    await prisma.$transaction([
+      prisma.learning_paths.updateMany({
+        where: { id: pathId, activeGenerationRunId: null },
+        data: { activeGenerationRunId: runId },
+      }),
+      prisma.path_generation_runs.updateMany({
+        // 只复活「上次尝试写下的 failed 终态」：succeeded/cancelled 说明生成已有结论
+        // （或被用户取消），重试不能把它们倒回 processing。
+        where: { id: runId, learningPathId: pathId, status: 'failed' },
+        data: {
+          status: 'processing',
+          finishedAt: null,
+          errorCode: null,
+          errorMessage: null,
+          heartbeatAt: new Date(),
+        },
+      }),
+    ]);
+  } catch (error) {
+    logger.warn('[run-lifecycle] 生成围栏复位失败（重试按原链路继续）', {
+      pathId,
+      runId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function updatePathGenerationStatus(

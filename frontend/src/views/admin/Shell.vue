@@ -318,6 +318,7 @@ import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
 import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
+import { localStorageSafe, sessionStorageSafe } from '@/utils/storage'
 import { toast } from '@/utils/toast'
 
 const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean; backLabel?: string }>()
@@ -666,11 +667,11 @@ applyTheme()
 const COLLAPSE_KEY = 'wf_admin_collapsed'
 const collapsed = ref(false)
 try {
-  collapsed.value = localStorage.getItem(COLLAPSE_KEY) === '1'
+  collapsed.value = localStorageSafe.getItem(COLLAPSE_KEY) === '1'
 } catch { /* 隐私模式忽略 */ }
 function toggleCollapse() {
   collapsed.value = !collapsed.value
-  try { localStorage.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0') } catch { /* ignore */ }
+  try { localStorageSafe.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0') } catch { /* ignore */ }
 }
 
 /* 刷新反馈里的失败域人话名（2026-12-08）：域键是 live.ts 内部标识，直接甩给用户
@@ -782,7 +783,7 @@ const ADMIN_USER_KEY = 'admin_user'
 interface AdminIdentity { name: string; email: string; role: string }
 function readAdminUser(): AdminIdentity {
   try {
-    const raw = localStorage.getItem(ADMIN_USER_KEY) || sessionStorage.getItem(ADMIN_USER_KEY)
+    const raw = localStorageSafe.getItem(ADMIN_USER_KEY) || sessionStorageSafe.getItem(ADMIN_USER_KEY)
     if (!raw) return { name: 'admin', email: '', role: '' }
     const d = JSON.parse(raw)
     return { name: String(d.name || 'admin'), email: String(d.email || ''), role: String(d.role || '') }

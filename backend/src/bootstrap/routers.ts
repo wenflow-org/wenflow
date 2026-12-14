@@ -39,7 +39,6 @@ import adminContentReviewRoutes from '../routes/admin/content-review';
 import adminOpsObservabilityRoutes from '../routes/admin/ops-observability';
 import adminAnnouncementsRoutes from '../routes/admin/announcements';
 import announcementsRoutes from '../routes/announcements';
-import adminVirtualLearnersRoutes from '../routes/admin/virtual-learners';
 import adminPresetsRoutes from '../routes/admin/presets';
 import adminSessionAuditsRoutes from '../routes/admin/session-audits';
 import adminModelRegistryRoutes from '../routes/admin/model-registry';
@@ -76,6 +75,8 @@ import { adminMiddleware } from '../middleware/admin.middleware';
 import { adminAccessRestrictMiddleware } from '../middleware/admin-access-restrict.middleware';
 import { adminAuditMiddleware } from '../middleware/admin-audit.middleware';
 import { rejectProjectionAccess } from '../middleware/projection-access.middleware';
+import { rewriteLegacyAdminPaths } from './admin-path-rewrite';
+import { mountVirtualLabRoutes } from '../modules/virtual-lab';
 
 export function registerRoutes(app: express.Express): void {
   // API 文档入口
@@ -161,13 +162,26 @@ export function registerRoutes(app: express.Express): void {
   // 管理员登录路由（应用本地访问限制中间件）
   app.use('/api/admin-auth', adminAccessRestrictMiddleware, adminAuthRoutes);
   const adminRouteMiddleware = [adminAccessRestrictMiddleware, adminAuthMiddleware, adminMiddleware, adminAuditMiddleware, acpContextMiddleware('admin')];
-  app.use('/api/admin/api-config', ...adminRouteMiddleware, adminApiConfigRoutes);
-  app.use('/api/admin/skills', ...adminRouteMiddleware, adminSkillsRoutes);
-  app.use('/api/admin/field-routings', ...adminRouteMiddleware, adminFieldRoutingsRoutes);
-  app.use('/api/admin/agent-prompts', ...adminRouteMiddleware, adminAgentPromptsRoutes);
+  // 临时兼容层：旧前缀就地改写到 canonical（不 301/308），必须位于 admin 鉴权链之前。
+  // 删除条件：前端与外部调用方全部迁到 canonical 后移除本行与 admin-path-rewrite.ts。
+  app.use(rewriteLegacyAdminPaths);
+  // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不挂载 /api/admin/virtual-learners。
+  // 路由模块由 modules/virtual-lab 惰性加载，bootstrap 不直接依赖其内部实现。
+  mountVirtualLabRoutes(app, adminRouteMiddleware);
+  // 模型配置域：/api/admin/models/**
+  app.use('/api/admin/models/api-config', ...adminRouteMiddleware, adminApiConfigRoutes);
+  app.use('/api/admin/models/registry', ...adminRouteMiddleware, adminModelRegistryRoutes);
+  app.use('/api/admin/models/providers', ...adminRouteMiddleware, adminModelProvidersRoutes);
+  // 基础设施模型（embedding / rerank）：平台必需配置，不随插件启停
+  app.use('/api/admin/models/infra', ...adminRouteMiddleware, adminInfraModelsRoutes);
+  app.use('/api/admin/models/skill-configs', ...adminRouteMiddleware, adminSkillModelConfigsRoutes);
+  // Prompt-Skill 治理域：/api/admin/prompts/**
+  app.use('/api/admin/prompts/skills', ...adminRouteMiddleware, adminSkillsRoutes);
+  app.use('/api/admin/prompts/field-routings', ...adminRouteMiddleware, adminFieldRoutingsRoutes);
+  app.use('/api/admin/prompts/agent-prompts', ...adminRouteMiddleware, adminAgentPromptsRoutes);
+  app.use('/api/admin/prompts/ops', ...adminRouteMiddleware, adminPromptOpsRoutes);
+  app.use('/api/admin/prompts/lab', ...adminRouteMiddleware, promptLabRoutes);
   app.use('/api/admin/runtime-definitions', ...adminRouteMiddleware, adminRuntimeDefinitionsRoutes);
-  app.use('/api/admin/prompt-ops', ...adminRouteMiddleware, adminPromptOpsRoutes);
-  app.use('/api/admin/skill-model-configs', ...adminRouteMiddleware, adminSkillModelConfigsRoutes);
   app.use('/api/admin/users', ...adminRouteMiddleware, adminUsersRoutes);
   app.use('/api/admin/sessions', ...adminRouteMiddleware, adminSessionsRoutes);
   // 真实会话控制台同构端点：只读 GET，解析 teaching_sessions / goal_conversations（挂独立路径避免与 admin_sessions 冲突）
@@ -186,20 +200,15 @@ export function registerRoutes(app: express.Express): void {
   // 运营可观测（2026-10-21）：批量吞吐 rpm / 洞察可靠性读侧
   app.use('/api/admin/ops', ...adminRouteMiddleware, adminOpsObservabilityRoutes);
   app.use('/api/admin/goal-conversations', ...adminRouteMiddleware, adminGoalConversationsRoutes);
-  app.use('/api/admin/virtual-learners', ...adminRouteMiddleware, adminVirtualLearnersRoutes);
   // 平台预置（virtual-learners/presets.yaml）总览 + 一键加载：独立路由域（virtual-learners 正在拆分）
   app.use('/api/admin/presets', ...adminRouteMiddleware, adminPresetsRoutes);
   app.use('/api/admin/session-audits', ...adminRouteMiddleware, adminSessionAuditsRoutes);
-  app.use('/api/admin/model-registry', ...adminRouteMiddleware, adminModelRegistryRoutes);
-  app.use('/api/admin/model-providers', ...adminRouteMiddleware, adminModelProvidersRoutes);
-  // 基础设施模型（embedding / rerank）：平台必需配置，不随插件启停
-  app.use('/api/admin/infra-models', ...adminRouteMiddleware, adminInfraModelsRoutes);
   app.use('/api/admin/projection-access-grants', ...adminRouteMiddleware, adminProjectionAccessGrantsRoutes);
   app.use('/api/admin/feedback', ...adminRouteMiddleware, adminFeedbackRoutes);
   app.use('/api/admin/health-center', ...adminRouteMiddleware, adminHealthCenterRoutes);
   app.use('/api/admin/glossary', ...adminRouteMiddleware, adminGlossaryRoutes);
-  // 运维工具（时间推进模拟 / outbox 死信重放）：路由内部自带 /devtools 前缀，直接挂载到 /api/admin
-  app.use('/api/admin', ...adminRouteMiddleware, adminDevtoolsRoutes);
+  // 运维工具（时间推进模拟 / outbox 死信重放）：独立子资源前缀，避免再挂一条 /api/admin catch-all
+  app.use('/api/admin/devtools', ...adminRouteMiddleware, adminDevtoolsRoutes);
   // 成就管理（成就定义 / 解锁记录 / 发放与撤回）：管理权限 + 审计中间件挂载
   app.use('/api/admin/achievements', ...adminRouteMiddleware, adminAchievementsRoutes);
   // 内容管理（学习路径治理）：管理权限 + 审计中间件挂载
@@ -211,7 +220,6 @@ export function registerRoutes(app: express.Express): void {
   app.use('/api/admin/token-cost', ...adminRouteMiddleware, adminTokenCostRoutes);
   // 开放专题包（B 端「运营中心 → 平台方向」）：CRUD + 三源资料同步 + 会话聚合
   app.use('/api/admin/topic-packs', ...adminRouteMiddleware, adminTopicPacksRoutes);
-  app.use('/api/admin/prompt-lab', ...adminRouteMiddleware, promptLabRoutes);
   app.use('/api/admin', ...adminRouteMiddleware, adminPlatformRoutes);
   app.use('/api/users', dashboardProjectionAuth, acpContextMiddleware('user'), userRoutes);
   app.use('/api/agents', authMiddleware, acpContextMiddleware('user'), agentsRoutes);

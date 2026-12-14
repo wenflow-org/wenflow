@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   classifyDocumentExtension,
+  detectDocumentFormatMismatch,
   evaluateTextLayer,
   gatePageCountForFormat,
   getDocumentExt,
@@ -36,12 +37,45 @@ describe('classifyDocumentExtension', () => {
     }
   });
 
-  it('其它（含图片、压缩包）→ unsupported', () => {
-    for (const ext of ['.png', '.jpg', '.zip', '.exe', '']) {
+  it('其它（含图片、压缩包、HTML）→ unsupported', () => {
+    for (const ext of ['.png', '.jpg', '.zip', '.exe', '.html', '.htm', '']) {
       expect(classifyDocumentExtension(ext)).toBe('unsupported');
     }
   });
 });
+
+describe('detectDocumentFormatMismatch · 魔数防线', () => {
+  it('真实 docx（ZIP）通过', () => {
+    const buffer = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    expect(detectDocumentFormatMismatch(buffer, '.docx')).toBe(false);
+  })
+
+  it('HTML 伪装成 docx/pdf 被识破', () => {
+    const html = Buffer.from('<!doctype html><html><body>x</body></html>', 'utf8')
+    expect(detectDocumentFormatMismatch(html, '.docx')).toBe(true)
+    expect(detectDocumentFormatMismatch(html, '.pdf')).toBe(true)
+  })
+
+  it('二进制伪装成 txt/md/csv/html 被识破', () => {
+    const binary = Buffer.from([0x25, 0x00, 0x50, 0x44])
+    for (const ext of ['.txt', '.md', '.markdown', '.csv', '.html']) {
+      expect(detectDocumentFormatMismatch(binary, ext)).toBe(true)
+    }
+  })
+
+  it('正常 PDF/RTF 魔数通过；未知扩展名不拦', () => {
+    expect(detectDocumentFormatMismatch(Buffer.from('%PDF-1.7\n'), '.pdf')).toBe(false)
+    expect(detectDocumentFormatMismatch(Buffer.from('{\\rtf1'), '.rtf')).toBe(false)
+    expect(detectDocumentFormatMismatch(Buffer.from('anything'), '.bin')).toBe(false)
+  })
+
+  it('parseDocument 对伪装文件返回 format_mismatch，而不是交给 officeparser', async () => {
+    const result = await parseDocument(Buffer.from('<!doctype html><html></html>', 'utf8'), 'fake.docx')
+    expect(result.status).toBe('rejected')
+    expect(result.rejectReason).toBe('format_mismatch')
+    expect(result.message).toContain('扩展名不符')
+  })
+})
 
 describe('evaluateTextLayer · 文本层闸门', () => {
   it('真实坏例（MIT 讲义 PDF：489 字 / 8 页）判无文本层', () => {
@@ -194,10 +228,10 @@ describe('parseDocument', () => {
     expect(result.anchors[0].preview.length).toBeGreaterThan(0);
   });
 
-  it('损坏的 docx 不抛异常，落到 parse_failed', async () => {
+  it('损坏的 docx 不抛异常，落到 format_mismatch/parse_failed', async () => {
     const result = await parseDocument(Buffer.from('not a zip at all'), '坏的.docx');
     expect(result.status).toBe('rejected');
-    expect(['parse_failed', 'empty_document']).toContain(result.rejectReason as string);
+    expect(['format_mismatch', 'parse_failed', 'empty_document']).toContain(result.rejectReason as string);
     expect(result.message).toBeTruthy();
   });
 });

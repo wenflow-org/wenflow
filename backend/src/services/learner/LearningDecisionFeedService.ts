@@ -29,6 +29,28 @@ export interface LearningDecisionOption {
   description?: string;
 }
 
+/** teaching_sessions.advisory 落库 JSON 的最小可读形状（ReplanAdvisory + 处置回写字段）。 */
+interface StoredSessionAdvisory {
+  shouldSuggest?: boolean;
+  priority?: string | null;
+  recommendation?: string | null;
+  rationale?: string | null;
+  learnerResponse?: { action?: string | null } | null;
+  ui?: {
+    title?: string | null;
+    body?: string | null;
+    options?: LearningDecisionOption[];
+  } | null;
+}
+
+/** teaching_sessions.wrapup 落库 JSON 中决策流消费的进度片段。 */
+interface StoredSessionWrapup {
+  progress?: {
+    stillLearning?: string[] | null;
+    movedToReview?: string[] | null;
+  } | null;
+}
+
 export interface LearningDecisionCard {
   id: string;
   kind: LearningDecisionKind;
@@ -49,7 +71,7 @@ export interface LearningDecisionCard {
   recommendation?: string | null;
   body?: string;
   options?: LearningDecisionOption[];
-  advisory?: Record<string, any>;
+  advisory?: StoredSessionAdvisory;
   /** 判断+动作完全相同的重复建议合并计数 */
   mergedCount?: number;
 }
@@ -73,7 +95,7 @@ interface PathLike {
   updatedAt?: Date | null;
 }
 
-function parseJsonSafe<T = any>(raw: unknown): T | null {
+function parseJsonSafe<T = unknown>(raw: unknown): T | null {
   if (!raw || typeof raw !== 'string') return null;
   try {
     return JSON.parse(raw) as T;
@@ -124,7 +146,7 @@ export class LearningDecisionFeedService {
     const pathById = new Map((input.paths || []).map((p) => [p.id, p]));
     const pathAdjustCards: LearningDecisionCard[] = [];
     for (const session of input.sessions || []) {
-      const advisory = parseJsonSafe<any>(session.advisory);
+      const advisory = parseJsonSafe<StoredSessionAdvisory>(session.advisory);
       if (!advisory?.shouldSuggest) continue;
 
       // 学习者已明确「保持原计划」的不再出卡（2026-10-31 用户走查：keep 只写
@@ -144,7 +166,7 @@ export class LearningDecisionFeedService {
         continue;
       }
 
-      const wrapup = parseJsonSafe<any>(session.wrapup);
+      const wrapup = parseJsonSafe<StoredSessionWrapup>(session.wrapup);
       const focus = joinNames([
         ...(wrapup?.progress?.stillLearning || []),
         ...(wrapup?.progress?.movedToReview || [])
@@ -229,11 +251,11 @@ export class LearningDecisionFeedService {
     // ---------- 4. 知识点跨课传递（无 advisory 的正常延续） ----------
     if (!cards.some((card) => card.kind === 'path-adjust')) {
       const latest = (input.sessions || []).find((session) => {
-        const wrapup = parseJsonSafe<any>(session.wrapup);
+        const wrapup = parseJsonSafe<StoredSessionWrapup>(session.wrapup);
         return (wrapup?.progress?.stillLearning || []).length > 0;
       });
       if (latest) {
-        const wrapup = parseJsonSafe<any>(latest.wrapup);
+        const wrapup = parseJsonSafe<StoredSessionWrapup>(latest.wrapup);
         const names = joinNames(wrapup?.progress?.stillLearning || [], '个知识点');
         if (names) {
           cards.push({

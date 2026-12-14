@@ -313,6 +313,10 @@ describe('adminAuditMiddleware', () => {
       ['POST', '/api/admin/virtual-learners/sessions/s1/autopilot/stop', 'virtual-session-autopilot-stop'],
       // 批量新建端点 2026-10-25 退役（建号只在卡库），改由卡派生覆盖「批量建实例」这条动作
       ['POST', '/api/admin/virtual-learners/cards/clone', 'virtual-card-clone'],
+      // 子资源前缀收口后，审计匹配的是 rewrite 之后的 canonical 路径
+      ['POST', '/api/admin/prompts/ops/run-eval', 'prompt-eval-run'],
+      ['POST', '/api/admin/prompts/lab/compile-core', 'prompt-compile-core'],
+      ['PATCH', '/api/admin/models/providers/p1', 'model-provider-update'],
     ];
     for (const [method, originalUrl, action] of cases) {
       create.mockClear();

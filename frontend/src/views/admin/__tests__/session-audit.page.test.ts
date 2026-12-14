@@ -489,7 +489,7 @@ describe('会话评审报告页', () => {
     expect(back).toBeTruthy();
     await back.trigger('click');
     await flushPromises();
-    expect(w.vm.$router.currentRoute.value.fullPath).toBe('/admin/virtual-learners?view=virtual&id=prof-9');
+    expect(w.vm.$router.currentRoute.value.fullPath).toBe('/admin/virtual-learners/prof-9');
     w.unmount();
   });
 

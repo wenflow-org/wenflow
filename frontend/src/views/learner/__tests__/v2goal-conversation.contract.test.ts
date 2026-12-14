@@ -4,19 +4,17 @@
  * 2026-12-01 测试治理：原 8 个按走查批次拆分的源码锁文件合并为一个 contract suite。
  * 每个 suite 仍在独立函数作用域内定义自己的 CSS/AST helper，断言与覆盖不变；
  * 只是减少文件碎片，方便后续整体替换为视觉/行为测试。
+ *
+ * 2026-12-14 页面拆分：主 SFC 改为「主文件 + goal-conversation/ 子组件 +
+ * learning/goal-conversation composable + 独立 CSS」后，本套件统一从
+ * test-utils/goalConversationBundle 读取聚合 source / 缝合后的模板 AST / 聚合样式；
+ * 断言语义与拆分前等价，未删除任何判例。
  */
-
-import { readFileSync } from 'node:fs';
-
-import { dirname, resolve } from 'node:path';
-
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { parse } from 'vue/compiler-sfc';
-
 import { cssPx } from '../../../test-utils/cssPx';
+import { goalConversationBundle } from '../../../test-utils/goalConversationBundle';
 
 function suite_chat_dock_test(): void {
 /**
@@ -38,10 +36,9 @@ function suite_chat_dock_test(): void {
  *  4) PC 也不再给 AI 消息挂头像（含「正在梳理关键信息」的等待态）。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
-const { descriptor, errors } = parse(source);
-const root = descriptor.template?.ast as unknown as TplNode | undefined;
+const source = goalConversationBundle.source;
+const errors = goalConversationBundle.parseErrors;
+const root = goalConversationBundle.templateRoot as unknown as TplNode | undefined;
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -218,8 +215,7 @@ function suite_composer_box_test(): void {
  * 四条钩子选择器由 `.chat > .composer …` 改为 `.chat__dock > .composer …`。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
 function mobileBlock(): string {
   const marker = '@media (max-width: 1100px) {';
@@ -324,8 +320,7 @@ function suite_composer_footer_test(): void {
  *  4) 提示条内文本一律 ≥12px（mobile:spec 的 fonts 门禁）。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -410,8 +405,8 @@ const px = (v: string | null): number | null => {
 };
 
 describe('输入区底部提示条：只放元数据，不放动作', () => {
-  const { descriptor, errors } = parse(source);
-  const root = descriptor.template?.ast as unknown as TplNode | undefined;
+  const errors = goalConversationBundle.parseErrors;
+  const root = goalConversationBundle.templateRoot as unknown as TplNode | undefined;
 
   it('提示条里都没有按钮或链接（动作不再混进元数据行）', () => {
     expect(errors).toEqual([]);
@@ -495,8 +490,7 @@ function suite_jump_bottom_test(): void {
  * 防止后续「屏效比」清理误删。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
 
 function ruleOf(selector: string): string {
@@ -556,8 +550,7 @@ function suite_pill_align_test(): void {
  *     两条带的高度 = padding*2 + 各自子元素高度，子元素等高才是真正的等高条件。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
 /** 取出 @media (max-width: 1100px) 整块（移动端药丸规则都在这里） */
 function mobileBlock(): string {
@@ -675,14 +668,10 @@ function suite_recent_row_test(): void {
  * 本护栏因此不比对字符串，而是逐轨校验 min sizing function 是否为 0。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
-
-/** 取 SFC 的 <style> 文本（本项目单文件单 style 块，无 scoped 变体分片） */
+/** 取页面样式文本（拆分后为独立 CSS 单文件） */
 function styleText(): string {
-  const { descriptor, errors } = parse(source);
-  expect(errors).toEqual([]);
-  const styles = descriptor.styles.map((s) => s.content).join('\n');
+  expect(goalConversationBundle.parseErrors).toEqual([]);
+  const styles = goalConversationBundle.styles;
   expect(styles.trim(), '没读到 <style> 内容').not.toBe('');
   return styles;
 }
@@ -777,15 +766,13 @@ function suite_ux_visual_review_test(): void {
  *      「查看我的路径」没有占住视觉重心 —— 桌面档让动作行撑满、主按钮独占余宽。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
-const { descriptor, errors } = parse(source);
-const styleBlocks = descriptor.styles.map((s) => s.content);
-/** 全量样式（注释里也会出现选择器字样，ruleOf 里先剥注释再找） */
-const allStyles = styleBlocks.join('\n');
-/** 最后一个 <style> 块：媒体查询覆盖规则按仓库规矩必须落在这里 */
-const lastStyle = styleBlocks[styleBlocks.length - 1] ?? '';
+const errors = goalConversationBundle.parseErrors;
+/** 全量样式（拆分后为独立 CSS 单文件；注释里也会出现选择器字样，ruleOf 里先剥注释再找） */
+const allStyles = goalConversationBundle.styles;
+/** 独立 CSS 单文件即最后一块：媒体查询覆盖规则与基础规则同源 */
+const lastStyle = goalConversationBundle.styles;
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -826,20 +813,30 @@ function computedBlock(name: string): string {
   throw new Error(`${name} 的 computed 不配平`);
 }
 
-/** 从字面 `@media (…) {` 起花括号配平地取出整个媒体查询块 */
+/** 从字面 `@media (…) {` 起花括号配平地取出整个媒体查询块。
+    拆分后样式集中在独立 CSS 单文件，同名媒体块可能被基础规则或分区规则拆成多个，
+    这里聚合全部同名块——与拆分前「跨多个 <style> 块取并集」的语义一致。 */
 function mediaBlock(css: string, query: string): string {
   const marker = `@media ${query} {`;
-  const start = css.indexOf(marker);
-  expect(start, `最后一个 <style> 块里没有 ${marker}`).toBeGreaterThan(-1);
-  let depth = 0;
-  for (let i = css.indexOf('{', start); i < css.length; i += 1) {
-    if (css[i] === '{') depth += 1;
-    else if (css[i] === '}') {
-      depth -= 1;
-      if (depth === 0) return css.slice(start, i + 1);
+  const blocks: string[] = [];
+  let from = 0;
+  while (from < css.length) {
+    const start = css.indexOf(marker, from);
+    if (start < 0) break;
+    let depth = 0;
+    let end = css.length;
+    for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) { end = i + 1; break; }
+      }
     }
+    blocks.push(css.slice(start, end));
+    from = end;
   }
-  throw new Error(`${marker} 不配平`);
+  expect(blocks.length, `样式里没有 ${marker}`).toBeGreaterThan(0);
+  return blocks.join('\n');
 }
 
 describe('目标规划页：用户侧视觉走查四条修复', () => {
@@ -1080,8 +1077,7 @@ function suite_wait_copy_test(): void {
  *  2) 阶段文案本身必须保留——去的是秒数，不是状态反馈。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
 describe('等待态：报做什么，不报等了多久', () => {
   it('「已等待 Ns」整层撤除（脚本与模板都不许残留）', () => {
@@ -1123,11 +1119,10 @@ function suite_entry_landing_test(): void {
  *    并补一条极浅上分隔线把它与灵感胶囊分家（不套卡片，避免与输入大卡抢材质）。
  */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const source = goalConversationBundle.source;
 
-const { descriptor, errors } = parse(source);
-const allStyles = descriptor.styles.map((s) => s.content).join('\n');
+const errors = goalConversationBundle.parseErrors;
+const allStyles = goalConversationBundle.styles;
 
 function ruleOf(css: string, selector: string): string {
   const start = css.indexOf(`${selector} {`);

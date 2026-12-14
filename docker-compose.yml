@@ -28,7 +28,6 @@ services:
       - "3001"
     volumes:
       - wenflow_data:/app/data
-      - ./backend/src:/backend/src:ro
       - ./virtual-learners:/virtual-learners:ro
     env_file:
       - backend/.env

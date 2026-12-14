@@ -6,7 +6,9 @@ import type { ApplicationLifecycle } from './application-lifecycle.service';
 
 /**
  * 审计数据 90 天清理（独立于 log-retention，避免破坏既有日志表清理）。
- * 覆盖 admin_audit_logs / login_attempts 两张审计表。
+ * 覆盖 admin_audit_logs。
+ * login_attempts 归 log-retention 统一清理（6h 周期 + LOG_RETENTION_DAYS_LOGIN_ATTEMPTS 单独覆盖），
+ * 此处不再重复扫描——两处各跑一遍既浪费 IO，也让「保留期到底由哪个变量决定」变得含混。
  * 环境变量：AUDIT_RETENTION_DAYS（默认 90）、AUDIT_CLEANUP_INTERVAL_HOURS（默认 24）。
  */
 
@@ -18,7 +20,7 @@ export const AUDIT_CLEANUP_CUTOFF_BUFFER_MS = 60 * 60 * 1000;
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
 const MILLIS_PER_HOUR = 60 * 60 * 1000;
 
-export const AUDIT_CLEANUP_TABLES = ['admin_audit_logs', 'login_attempts'] as const;
+export const AUDIT_CLEANUP_TABLES = ['admin_audit_logs'] as const;
 export type AuditCleanupTable = (typeof AUDIT_CLEANUP_TABLES)[number];
 
 export interface AuditCleanupTableResult {
@@ -51,7 +53,7 @@ interface AuditCleanupModel {
   deleteMany(args: AuditCleanupDeleteManyArgs): Promise<{ count: number }>;
 }
 
-type AuditCleanupDatabase = Pick<PrismaClient, 'admin_audit_logs' | 'login_attempts'>;
+type AuditCleanupDatabase = Pick<PrismaClient, 'admin_audit_logs'>;
 
 export function resolveAuditRetentionDays(value: string | undefined): number {
   if (!value || value.trim() === '') return DEFAULT_AUDIT_RETENTION_DAYS;

@@ -4,25 +4,28 @@ const mockStop = jest.fn();
 const mockFindSession = jest.fn();
 
 // Keep this launch contract suite entirely offline, including route registration dependencies.
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (value: string, fallback: unknown) => value ? JSON.parse(value) : fallback,
 }));
-jest.mock('../../../virtual-lab/autopilot.service', () => ({
+jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   autopilotService: {
     start: (...args: unknown[]) => mockStart(...args),
     stop: (...args: unknown[]) => mockStop(...args),
   },
   AutopilotService: { readState: jest.fn() },
 }));
-jest.mock('../../../virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }));
-jest.mock('../../../virtual-lab/session-reclaim.service', () => ({ virtualSessionReclaimService: {} }));
+jest.mock('../../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }));
+jest.mock('../../../modules/virtual-lab/session-reclaim.service', () => ({ virtualSessionReclaimService: {} }));
 jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
   findSessionById: (...args: unknown[]) => mockFindSession(...args),
   findSessionsForTerminate: jest.fn(),
 }));
-jest.mock('../virtual-learners.assisted-shared', () => ({}));
+jest.mock('../virtual-learners.assisted-shared', () => ({
+  blackboxActionBodySchema: require('zod').z.object({}).passthrough(),
+  blackboxCommandBodySchema: require('zod').z.object({}).passthrough(),
+}));
 jest.mock('../../../utils/logger', () => ({ logger: { warn: jest.fn(), error: jest.fn() } }));
 
 import express from 'express';

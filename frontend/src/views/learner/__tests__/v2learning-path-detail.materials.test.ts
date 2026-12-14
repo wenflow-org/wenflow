@@ -13,14 +13,10 @@
  *
  * 本护栏锁：去重入口、胶囊样式、无 <pre> 全文框、无「接下来」、无 order:-1、阅读弹窗在位。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'vue/compiler-sfc';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPathDetail.vue'), 'utf8');
+const { source, parseErrors } = pathDetailBundle;
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -58,12 +54,11 @@ function decl(rule: string, prop: string): string | null {
   return m ? m[1].trim() : null;
 }
 
-const { descriptor, errors } = parse(source);
-const root = descriptor.template?.ast as unknown as TplNode | undefined;
+const root = pathDetailBundle.templateRoot as unknown as TplNode;
 
 describe('资料引用：同一章节只渲染一次', () => {
   it('引用循环走 materialRefsOf（不直接遍历原始 materialRefs）', () => {
-    expect(errors).toEqual([]);
+    expect(parseErrors).toEqual([]);
     /* 2026-11-06 二次走查：阶段头的「本阶段依据资料」整行删除（与任务行引用重复），
        现在只剩任务行一处引用渲染；2026-11-29 走查再收一层：常驻前 2 条，其余进 +N。 */
     expect(source).toContain('in visibleRefs(task)');
@@ -126,7 +121,7 @@ describe('学习资料卡：只讲一条引用，全文去弹窗读', () => {
     expect(source).toContain('openMaterialReader');
     expect(source).toContain('normalizeMaterialMarkdown(material?.markdown');
     expect(source, '弹窗正文必须走清洗 + markdown 渲染').toContain('plainMessageHtml(normalized)');
-    const readers = nodesWithTag(root as TplNode, 'div').filter((n) => classOf(n) === 'reader');
+    const readers = nodesWithTag(root, 'div').filter((n) => classOf(n) === 'reader');
     expect(readers.length, '缺全文阅读弹窗').toBe(1);
   });
 });

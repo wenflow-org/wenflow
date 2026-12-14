@@ -20,29 +20,69 @@ const mockPlatformSettingFindUnique = jest.fn();
 const mockPackFindUnique = jest.fn();
 const mockPackMaterialsFindMany = jest.fn();
 
-let conversationRecord: any;
+/** 落库写入里本测试关心的几列（其余列原样透传，不参与断言）。 */
+type ConversationWrite = {
+  materialIds?: string;
+  topicPackId?: string;
+  collectedData?: string;
+  messages?: string;
+  stage?: string;
+  [key: string]: unknown;
+};
+
+/** 会话行的完整形状：seedConversation 与 create 桩共用。 */
+type ConversationRecord = {
+  id: string;
+  userId: string;
+  description: string;
+  stage: string;
+  status: string;
+  revision: number;
+  learningPathId: string | null;
+  materialIds: string;
+  topicPackId: string | null;
+  collectedData: string;
+  messages: string;
+};
+
+let conversationRecord: ConversationRecord | null = null;
 
 const mockGoalFindFirst = jest.fn(async () => conversationRecord);
 const mockGoalFindUnique = jest.fn(async () => conversationRecord);
-const mockGoalUpdate = jest.fn(async ({ data }: any) => {
-  if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
+const mockGoalUpdate = jest.fn(async (args: { data?: ConversationWrite }) => {
+  if (args.data?.collectedData && conversationRecord) conversationRecord.collectedData = args.data.collectedData;
   return conversationRecord;
 });
-const mockGoalUpdateMany = jest.fn(async ({ data }: any) => {
-  if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
-  if (data?.messages) conversationRecord.messages = data.messages;
-  if (data?.stage) conversationRecord.stage = data.stage;
+const mockGoalUpdateMany = jest.fn(async (args: { data?: ConversationWrite }) => {
+  if (conversationRecord) {
+    if (args.data?.collectedData) conversationRecord.collectedData = args.data.collectedData;
+    if (args.data?.messages) conversationRecord.messages = args.data.messages;
+    if (args.data?.stage) conversationRecord.stage = args.data.stage;
+  }
   return { count: 1 };
 });
-const mockGoalCreate = jest.fn(async ({ data }: any) => {
-  conversationRecord = { revision: 1, ...data };
+const mockGoalCreate = jest.fn(async (args: { data: ConversationWrite }) => {
+  conversationRecord = {
+    id: 'conv-created',
+    userId: 'user-1',
+    description: '',
+    stage: 'understanding',
+    status: 'active',
+    revision: 1,
+    learningPathId: null,
+    materialIds: '[]',
+    topicPackId: null,
+    collectedData: '{}',
+    messages: '[]',
+    ...args.data,
+  };
   return conversationRecord;
 });
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: async (cb: any) => cb({
+    $transaction: async (cb: (tx: Record<string, unknown>) => unknown) => cb({
       goal_conversations: {
         findUnique: async () => conversationRecord,
         update: mockGoalUpdate,
@@ -56,12 +96,12 @@ jest.mock('../../../config/database', () => ({
       updateMany: mockGoalUpdateMany,
       create: mockGoalCreate,
     },
-    topic_packs: { findUnique: (...args: any[]) => mockPackFindUnique(...args) },
-    topic_pack_materials: { findMany: (...args: any[]) => mockPackMaterialsFindMany(...args) },
+    topic_packs: { findUnique: (...args: unknown[]) => mockPackFindUnique(...args) },
+    topic_pack_materials: { findMany: (...args: unknown[]) => mockPackMaterialsFindMany(...args) },
     learning_paths: {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: any) => ({ id: data.id, status: 'generating' })),
+      create: jest.fn(async (args: { data: { id?: string } }) => ({ id: args.data.id, status: 'generating' })),
     },
   },
 }));
@@ -70,14 +110,14 @@ jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => mockPlatformSettingFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockPlatformSettingFindUnique(...args),
     },
   },
 }));
 
 jest.mock('../../../skills', () => ({
   __esModule: true,
-  executeSkill: (...args: any[]) => mockExecuteSkill(...args),
+  executeSkill: (...args: unknown[]) => mockExecuteSkill(...args),
 }));
 jest.mock('../../../skills/goal-conversation', () => ({
   __esModule: true,
@@ -86,13 +126,13 @@ jest.mock('../../../skills/goal-conversation', () => ({
 jest.mock('../../../coordinators/path.coordinator', () => ({
   __esModule: true,
   default: {
-    runGoalAsync: (...args: any[]) => mockRunGoalAsync(...args),
-    generateFromGoal: (...args: any[]) => mockGenerateFromGoal(...args),
+    runGoalAsync: (...args: unknown[]) => mockRunGoalAsync(...args),
+    generateFromGoal: (...args: unknown[]) => mockGenerateFromGoal(...args),
   },
 }));
 jest.mock('../../field-dispatcher', () => ({
   __esModule: true,
-  assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
+  assembleGoalHandoff: (...args: unknown[]) => mockAssembleGoalHandoff(...args),
 }));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,
@@ -101,8 +141,8 @@ jest.mock('../../learning/goal-path-visible-summary', () => ({
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
   default: {
-    claimPathCoreGeneration: (...args: any[]) => mockClaimPathCoreGeneration(...args),
-    markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
+    claimPathCoreGeneration: (...args: unknown[]) => mockClaimPathCoreGeneration(...args),
+    markActiveGenerationFailed: (...args: unknown[]) => mockMarkActiveGenerationFailed(...args),
   },
 }));
 jest.mock('../../sandbox-resolver.service', () => ({
@@ -111,7 +151,7 @@ jest.mock('../../sandbox-resolver.service', () => ({
 }));
 jest.mock('../../../events/contracts', () => ({
   __esModule: true,
-  createDomainEvent: jest.fn((input: any) => input),
+  createDomainEvent: jest.fn((input: unknown) => input),
 }));
 jest.mock('../../../events/outbox.repository', () => ({
   __esModule: true,
@@ -136,7 +176,7 @@ const PACK = {
   accessCodeHash: null,
 };
 
-function seedConversation(overrides: Record<string, unknown> = {}) {
+function seedConversation(overrides: Partial<ConversationRecord> = {}) {
   conversationRecord = {
     id: 'conv-1',
     userId: 'user-1',
@@ -165,13 +205,18 @@ function seedConversation(overrides: Record<string, unknown> = {}) {
 /** 本轮所有带 materialIds 的落库写（update），解析成数组。 */
 function materialWrites(): string[][] {
   return mockGoalUpdate.mock.calls
-    .map(([args]: any) => args?.data)
-    .filter((data: any) => data && data.materialIds !== undefined)
-    .map((data: any) => JSON.parse(data.materialIds));
+    .map(([args]) => args.data)
+    .filter((data): data is ConversationWrite => !!data && data.materialIds !== undefined)
+    .map((data) => JSON.parse(data.materialIds as string) as string[]);
 }
 
-function createdData(index = 0): any {
+function createdData(index = 0): ConversationWrite {
   return mockGoalCreate.mock.calls[index][0].data;
+}
+
+/** create 桩落库的资料列表（JSON 文本 → 数组）。 */
+function createdIds(index = 0): string[] {
+  return JSON.parse(createdData(index).materialIds ?? 'null') as string[];
 }
 
 beforeEach(() => {
@@ -247,9 +292,9 @@ describe('startConversation', () => {
       goalConversationService.startConversation('user-1', '想学二次函数', { topicPackId: 'pack-1', materialIds: [] })
     ).rejects.toThrow(STOP);
 
-    expect(JSON.parse(createdData().materialIds)).toEqual(['pk-1', 'pk-2']);
+    expect(createdIds()).toEqual(['pk-1', 'pk-2']);
     expect(createdData().topicPackId).toBe('pack-1');
-    expect(JSON.parse(createdData().collectedData).topicScope.exclude).toEqual(['竞赛题']);
+    expect(JSON.parse(createdData().collectedData ?? "{}").topicScope.exclude).toEqual(['竞赛题']);
   });
 
   it('学习者通道 + 个人资料：个人资料在前，包内补足', async () => {
@@ -262,7 +307,7 @@ describe('startConversation', () => {
       })
     ).rejects.toThrow(STOP);
 
-    expect(JSON.parse(createdData().materialIds)).toEqual(['p-1', 'pk-1', 'pk-2']);
+    expect(createdIds()).toEqual(['p-1', 'pk-1', 'pk-2']);
   });
 
   it('验课通道口径不变：未声明取包内全集，显式列表原样生效', async () => {
@@ -273,7 +318,7 @@ describe('startConversation', () => {
         topicPackValidation: true,
       })
     ).rejects.toThrow(STOP);
-    expect(JSON.parse(createdData(0).materialIds)).toEqual(['pk-1', 'pk-2']);
+    expect(createdIds(0)).toEqual(['pk-1', 'pk-2']);
 
     conversationRecord = null;
     await expect(
@@ -283,7 +328,7 @@ describe('startConversation', () => {
         materialIds: ['p-1'],
       })
     ).rejects.toThrow(STOP);
-    expect(JSON.parse(createdData(1).materialIds)).toEqual(['p-1']);
+    expect(createdIds(1)).toEqual(['p-1']);
   });
 
   it('复用未完成的同目标会话：同样写入合并后的列表', async () => {
@@ -306,7 +351,7 @@ describe('startConversation', () => {
       goalConversationService.startConversation('user-1', '想学 SQL', { materialIds: [] })
     ).rejects.toThrow(STOP);
 
-    expect(JSON.parse(createdData().materialIds)).toEqual([]);
+    expect(createdIds()).toEqual([]);
     expect(createdData()).not.toHaveProperty('topicPackId');
   });
 });

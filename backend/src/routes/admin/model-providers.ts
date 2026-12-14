@@ -19,8 +19,68 @@ import {
   updateProvider
 } from '../../services/admin/model-providers.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
+
+/**
+ * 注册表编辑接口：路由层校验字段「出现时的类型/长度/枚举」，未知字段透传；
+ * 语义级约束（ID 冲突、端点必填、档位与思考能力对账）仍由 `model-providers.service` 负责。
+ */
+const providerIdFieldSchema = z.string().trim().max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, '供应商 ID 只能用小写字母、数字、下划线和连字符，且以字母或数字开头');
+
+const providerFieldsSchema = {
+  id: providerIdFieldSchema.optional(),
+  name: z.string().trim().max(200).optional(),
+  description: z.string().max(2000).nullish(),
+  enabled: z.boolean().optional(),
+  baseUrl: z.string().trim().max(2048).nullish(),
+  apiKeyEnv: z.string().trim().max(200).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  supportsSystemRole: z.boolean().nullish(),
+};
+
+const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
+const updateProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
+
+const modelFieldsSchema = {
+  id: z.string().trim().min(1).max(200).optional(),
+  label: z.string().trim().max(200).optional(),
+  tier: z.enum(['chat', 'reasoning']).optional(),
+  supportsThinking: z.boolean().optional(),
+  reasoningEfforts: z.array(z.string().trim().max(64)).max(30).optional(),
+  supportsReasoningEffort: z.boolean().optional(),
+  vision: z.boolean().optional(),
+  defaultThinkingMode: z.enum(['default', 'enabled', 'disabled']).nullish(),
+  defaultReasoningEffort: z.string().max(64).nullish(),
+  defaultResponseFormat: z.enum(['default', 'none', 'json_object']).nullish(),
+  maxOutputTokens: z.coerce.number().int().positive().nullish(),
+  defaultMaxTokens: z.coerce.number().int().positive().nullish(),
+  reasoningReserveTokens: z.coerce.number().int().nonnegative().nullish(),
+  maxParallelRequests: z.coerce.number().int().positive().nullish(),
+  pricing: z.object({
+    inputPer1M: z.coerce.number().positive().optional(),
+    cachedInputPer1M: z.coerce.number().positive().optional(),
+    outputPer1M: z.coerce.number().positive().optional(),
+  }).passthrough().nullish(),
+  description: z.string().max(2000).nullish(),
+};
+
+const addProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
+const updateProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
+
+/** 批量引入：非数组与缺省都按空数组处理（与旧 `Array.isArray(...) ? ... : []` 一致）。 */
+const bulkAddProviderModelsBodySchema = z.object({
+  models: z.array(z.unknown()).optional().catch([]).default([]),
+}).passthrough().default({});
+
+/** 连通性测试：modelId / prompt 仅接受字符串者，非字符串按缺省处理（同旧 String(...) 前判空）。 */
+const testProviderBodySchema = z.object({
+  modelId: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+}).passthrough().default({});
 
 /**
  * 模型供应商注册表编辑接口（2026-10-18 BYOK 编辑器）。
@@ -59,7 +119,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', validateBody(createProviderBodySchema), async (req, res) => {
   try {
     const body = req.body ?? {};
     const result = await createProvider(body);
@@ -71,7 +131,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', validateBody(updateProviderBodySchema), async (req, res) => {
   try {
     const body = req.body ?? {};
     // 平台通道的地址/密钥归 platform_api_configs：这里只放行展示名/说明/启用位，
@@ -116,7 +176,7 @@ router.delete('/:id/secret', async (req, res) => {
   }
 });
 
-router.post('/:id/models', async (req, res) => {
+router.post('/:id/models', validateBody(addProviderModelBodySchema), async (req, res) => {
   try {
     const result = await addModel(req.params.id, req.body ?? {});
     setAuditAction(res, 'model-provider-model-add', { targetType: 'model-provider', targetId: req.params.id });
@@ -127,7 +187,7 @@ router.post('/:id/models', async (req, res) => {
   }
 });
 
-router.post('/:id/models/bulk', async (req, res) => {
+router.post('/:id/models/bulk', validateBody(bulkAddProviderModelsBodySchema), async (req, res) => {
   try {
     const models = Array.isArray(req.body?.models) ? req.body.models : [];
     const result = await addModels(req.params.id, models);
@@ -142,7 +202,7 @@ router.post('/:id/models/bulk', async (req, res) => {
   }
 });
 
-router.patch('/:id/models/:modelId', async (req, res) => {
+router.patch('/:id/models/:modelId', validateBody(updateProviderModelBodySchema), async (req, res) => {
   try {
     const result = await updateModel(req.params.id, req.params.modelId, req.body ?? {});
     setAuditAction(res, 'model-provider-model-update', { targetType: 'model-provider', targetId: req.params.id });
@@ -200,7 +260,7 @@ router.post('/:id/models/pull', async (req, res) => {
  * 显式测试：用**该供应商自己的**地址与密钥发一次最小请求，回显原文与耗时。
  * 与「路由层能不能用」同一套判据（真实调用），不是干跑校验。
  */
-router.post('/:id/test', async (req, res) => {
+router.post('/:id/test', validateBody(testProviderBodySchema), async (req, res) => {
   try {
     const provider = providerOf(req.params.id);
     const modelId = String(req.body?.modelId || provider.models[0]?.id || '').trim();

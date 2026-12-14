@@ -8,6 +8,7 @@
  */
 
 import { Router } from 'express';
+import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
 import learningStateService from '../services/learning/learning-state.service';
@@ -29,6 +30,14 @@ import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
+import type {
+  SseCheckpointJudgement,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+} from '@wenflow/contracts';
 import {
   completeTeachingOperation,
   failTeachingOperation,
@@ -65,6 +74,89 @@ import {
 } from './ai-teaching.routes.helpers';
 export type { LearnerTurnImage } from './ai-teaching.routes.helpers';
 import { registerAiTeachingReviewRoutes, registerAiTeachingQueryRoutes } from './ai-teaching.secondary.routes';
+import { validateBody } from '../core/validation';
+
+/**
+ * 课堂写入请求体 schema（与 handler 内校验同语义同文案）：
+ * - revision 恒为 Number.isInteger && >= 0（requireExpectedRevision 口径），除开课外必填；
+ * - reason/message/selectedOptionIds 等只声明类型，业务判定（缺内容、skip 放行、action 白名单、
+ *   actualMinutes 范围）仍留在 handler，避免改变既有错误码/文案。
+ */
+const teachingRevisionSchema = z.number({
+  required_error: '缺少有效的课堂 revision',
+  invalid_type_error: '缺少有效的课堂 revision'
+}).int('缺少有效的课堂 revision').min(0, '缺少有效的课堂 revision');
+
+const startTeachingSessionBodySchema = z.object({
+  // 闭卷模式开关：仅显式 false 生效；缺省/其它值沿用「允许联网补充」
+  allowWebSupplement: z.boolean().optional()
+}).passthrough().default({});
+
+const pauseTeachingSessionBodySchema = z.object({
+  // 非 'pagehide' / 'hidden' 一律回落 'manual'
+  reason: z.string().optional(),
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const resumeTeachingSessionBodySchema = z.object({
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const advisoryResponseBodySchema = z.object({
+  // 白名单仍由 handler 用 ADVISORY_RESPONSE_ACTIONS 判定（INVALID_ADVISORY_ACTION）
+  action: z.string({
+    required_error: '无效的建议处置动作',
+    invalid_type_error: '无效的建议处置动作'
+  })
+}).passthrough();
+
+const resetTeachingSessionBodySchema = z.object({
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const teachingMessageBodySchema = z.object({
+  // message 与 images 至少一项非空：联合判定与 400 文案仍由 handler 产出
+  message: z.string({ invalid_type_error: '缺少消息内容' }).optional(),
+  meta: z.unknown().optional(),
+  images: z.array(z.unknown()).optional(),
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const continueTeachingSessionBodySchema = z.object({
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const checkpointSubmitBodySchema = z.object({
+  skip: z.boolean().optional(),
+  selectedOptionIds: z.array(z.unknown()).optional(),
+  answerText: z.string().optional(),
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const checkpointSubmitStreamBodySchema = z.object({
+  selectedOptionIds: z.array(z.unknown()).optional(),
+  answerText: z.string().optional(),
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const endTeachingSessionBodySchema = z.object({
+  reason: z.string().optional(),
+  revision: teachingRevisionSchema
+}).passthrough();
+
+const finalizeTeachingSessionBodySchema = z.object({
+  action: z.enum(['end_only', 'complete_task', 'complete_review'], {
+    errorMap: () => ({ message: '缺少有效的 Finalization action' })
+  }),
+  actualMinutes: z.number({ invalid_type_error: 'actualMinutes 无效' })
+    .finite('actualMinutes 无效').min(0, 'actualMinutes 无效').optional(),
+  subjectiveDifficulty: z.number({ invalid_type_error: 'subjectiveDifficulty 无效' })
+    .finite('subjectiveDifficulty 无效').min(1, 'subjectiveDifficulty 无效')
+    .max(10, 'subjectiveDifficulty 无效').optional(),
+  reason: z.string().optional(),
+  revision: teachingRevisionSchema,
+  confirmOpenQuestion: z.boolean().optional()
+}).passthrough();
 
 /**
  * 会话级归因单点：所有带 :sessionId 的路由在进入处理前把会话 id 注入请求上下文，
@@ -83,7 +175,7 @@ router.use(authMiddleware);
  * 开始授课会话
  * POST /api/ai-teaching/tasks/:taskId/session
  */
-router.post('/tasks/:taskId/session', async (req: any, res) => {
+router.post('/tasks/:taskId/session', validateBody(startTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -248,7 +340,7 @@ router.post('/tasks/:taskId/session', async (req: any, res) => {
  * 暂停授课会话
  * POST /api/ai-teaching/sessions/:sessionId/pause
  */
-router.post('/sessions/:sessionId/pause', async (req: any, res) => {
+router.post('/sessions/:sessionId/pause', validateBody(pauseTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -278,7 +370,7 @@ router.post('/sessions/:sessionId/pause', async (req: any, res) => {
  * 恢复暂停的授课会话（页面切回可见时调用）
  * POST /api/ai-teaching/sessions/:sessionId/resume
  */
-router.post('/sessions/:sessionId/resume', async (req: any, res) => {
+router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -306,7 +398,7 @@ router.post('/sessions/:sessionId/resume', async (req: any, res) => {
  * POST /api/ai-teaching/sessions/:sessionId/advisory-response
  * 轻量记账：只写 advisory.learnerResponse{action,at}，不触发任何调整执行（真动作走 replan 链）。
  */
-router.post('/sessions/:sessionId/advisory-response', async (req: any, res) => {
+router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryResponseBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -353,7 +445,7 @@ router.post('/sessions/:sessionId/advisory-response', async (req: any, res) => {
  * 重置授课会话
  * POST /api/ai-teaching/sessions/:sessionId/reset
  */
-router.post('/sessions/:sessionId/reset', async (req: any, res) => {
+router.post('/sessions/:sessionId/reset', validateBody(resetTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -380,7 +472,7 @@ router.post('/sessions/:sessionId/reset', async (req: any, res) => {
  * 处理学生消息（核心 API）
  * POST /api/ai-teaching/sessions/:sessionId/messages
  */
-router.post('/sessions/:sessionId/messages', async (req: any, res) => {
+router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -479,7 +571,7 @@ router.post('/sessions/:sessionId/messages', async (req: any, res) => {
  * 无学生新输入，后端直接跑一个纯续讲回合并返回 AI 接续开场白（SSE 流式）。
  * POST /api/ai-teaching/sessions/:sessionId/continue  body: { revision }
  */
-router.post('/sessions/:sessionId/continue', async (req: any, res) => {
+router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -508,11 +600,11 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
         enabled: true,
         onStream: (event: PromptStreamEvent) => {
           if (event.type === 'delta') {
-            writeSseEvent(res, 'delta', { text: event.text });
+            writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
           } else if (event.type === 'restart') {
-            writeSseEvent(res, 'restart', { attempt: event.attempt });
+            writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
           } else if (event.type === 'error') {
-            writeSseEvent(res, 'error', { code: event.code, message: event.message });
+            writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
           }
         },
       };
@@ -538,8 +630,8 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
           result: data,
           revision: typeof data.revision === 'number' ? data.revision : null,
         });
-        writeSseEvent(res, 'final', data);
-        writeSseEvent(res, 'done', {});
+        writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+        writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
       } catch (error: any) {
         await settleIdempotentOperation('fail', {
           sessionId,
@@ -548,7 +640,7 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
           errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
         });
         const { status, code, message: errorMessage } = resolveTeachingError(error, '恢复续讲失败');
-        writeSseEvent(res, 'error', { status, code, message: errorMessage });
+        writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
       } finally {
         if (!res.destroyed && !res.writableEnded) res.end();
       }
@@ -591,7 +683,7 @@ router.post('/sessions/:sessionId/continue', async (req: any, res) => {
  * 提交理解检查
  * POST /api/ai-teaching/sessions/:sessionId/checkpoints/:checkpointId/submit
  */
-router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', async (req: any, res) => {
+router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBody(checkpointSubmitBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -669,7 +761,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', async (req:
  *
  * POST /api/ai-teaching/sessions/:sessionId/checkpoints/:checkpointId/submit/stream
  */
-router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', async (req: any, res) => {
+router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', validateBody(checkpointSubmitStreamBodySchema), async (req: any, res) => {
   const userId = req.user?.userId;
   if (!userId) {
     return sendUnauthorized(res);
@@ -744,7 +836,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', asyn
     sessionId,
     async (emit) => {
       const early = await aiTeachingCoordinator.judgeCheckpointSubmission(sessionId, checkpointId, { selectedOptionIds, answerText });
-      if (early) emit('judgement', early);
+      if (early) emit('judgement', early satisfies SseCheckpointJudgement);
     }
   );
 });
@@ -754,7 +846,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', asyn
  * POST /api/ai-teaching/sessions/:sessionId/end
  * 收敛为 /finalize(end_only) 的薄封装：稳定幂等 key + 统一 202 轮询契约
  */
-router.post('/sessions/:sessionId/end', async (req: any, res) => {
+router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -793,7 +885,7 @@ router.post('/sessions/:sessionId/end', async (req: any, res) => {
  * 可靠课堂结束与任务完成
  * POST /api/ai-teaching/sessions/:sessionId/finalize
  */
-router.post('/sessions/:sessionId/finalize', async (req: any, res) => {
+router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);

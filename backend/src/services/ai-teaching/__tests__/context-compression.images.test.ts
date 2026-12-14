@@ -41,7 +41,7 @@ describe('TeachingContextCompressionService × 配图（#123）', () => {
   });
 
   it('压缩路径：最近窗口内的图保留、更早的消息折叠进摘要（图随之消失）', () => {
-    const longText = 'x'.repeat(4000);
+    const longText = 'x'.repeat(80_000);
     const messages = [
       ...Array.from({ length: 40 }, (_, i) => makeMessage(i % 2 === 0 ? 'user' : 'assistant', longText, i)),
       makeMessage('assistant', '这是最近带图的消息', 40, [{ url: png(11), caption: '板书', prompt: '', provider: '', model: '', kind: null, createdAt: '' }]),

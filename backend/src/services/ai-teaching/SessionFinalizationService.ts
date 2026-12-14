@@ -13,7 +13,7 @@ import {
   type TeachingSessionRecord
 } from './TeachingSessionRepository';
 import { logger } from '../../utils/logger';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 // 课内温故回写抽到叶子模块（避免本服务 ↔ AITeachingCoordinator 成环，18 号报告 N10）
 import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './warmup-writeback';
@@ -298,7 +298,7 @@ export class SessionFinalizationService {
             pathId: session.learningPathId,
             taskId: session.taskId,
             endReason: input.endReason,
-            occurredAt: simulatedNowOr(),
+            occurredAt: now(),
           });
         }
         const abandonedSession = await teachingSessionRepository.abandonSessionFinalization(
@@ -436,9 +436,9 @@ export class SessionFinalizationService {
         // 之前的 status）判断，正常链路（本次 auto-end 关课）恒为 false，仍由 lesson:completed 消费者刷新。
         // 判据同上：闭合 = status==='completed'，幽灵课的 wrapup 按设计为 NULL 也必须算「已闭合」（#239）。
         sessionClosedBeforeCompletion: session.status === 'completed',
-        // 时钟域：模拟链路下把任务完成时间落在模拟日（无模拟上下文时 simulatedNowOr() === new Date()，
+        // 时钟域：模拟链路下把任务完成时间落在模拟日（无模拟上下文时 now() === new Date()，
         // 现网行为不变）。否则 completedAt 会用真墙钟，污染概念账本 lastSeenAt → 延迟锚题跨域比较。
-        asOf: simulatedNowOr(),
+        asOf: now(),
       });
       await leaseGuard.assertOwned();
       // #52 第③例：终态一致性——收束即将把 taskCompletion 记成 completed，

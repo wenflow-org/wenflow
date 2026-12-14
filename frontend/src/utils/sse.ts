@@ -1,4 +1,5 @@
 // SSE 流式客户端：与 axios 拦截器对齐认证（Bearer / X-Projection-Token / credentials）
+import type { SseDecodedPayload } from '@wenflow/contracts';
 import { API_BASE_URL, refreshSessionSilently } from './api';
 import { getProjectionToken } from './projection';
 import { setAuthFlashMessage } from './authFlash';
@@ -8,8 +9,12 @@ import { clearUserLocalState } from './sessionCleanup';
 const AUTH_EXPIRED_MESSAGE = '登录状态已过期，请重新登录。';
 
 export interface StreamSseHandlers {
-  /** 每个 SSE 事件回调（event 为 'delta' | 'final' | 'done' | 'error' | 'restart' 等） */
-  onEvent: (event: string, data: any) => void;
+  /**
+   * 每个 SSE 事件回调（event 为 'delta' | 'final' | 'done' | 'error' | 'restart' 等）。
+   * data 已 JSON.parse，失败时为原始字符串——统一按 `unknown` 下发，
+   * 调用方用 `@wenflow/contracts` 的 `SseEventPayloadMap` / `SseEventPayload` 按事件名收窄。
+   */
+  onEvent: (event: string, data: SseDecodedPayload) => void;
   signal?: AbortSignal;
   /** 额外请求头（如 Idempotency-Key）；认证头由本函数统一补齐 */
   headers?: Record<string, string>;
@@ -136,9 +141,10 @@ export async function streamSsePost(
   };
 
   const dispatch = (event: string, data: string) => {
-    let parsed: any = data;
+    // 解析结果是外部不可信输入：保持 unknown，由各调用方按事件名收窄
+    let parsed: SseDecodedPayload = data;
     try {
-      parsed = JSON.parse(data);
+      parsed = JSON.parse(data) as SseDecodedPayload;
     } catch {
       // 保留原始字符串
     }

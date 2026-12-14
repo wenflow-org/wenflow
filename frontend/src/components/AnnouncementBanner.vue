@@ -23,6 +23,7 @@ import api from '@/utils/api'
 import { resolveVisualScale } from '@/utils/zoom'
 import { useUserStore } from '@/stores/user'
 import { usePageData } from '@/composables/usePageData'
+import { localStorageSafe } from '@/utils/storage'
 
 /* 吸顶叠层协调（2026-11-21 公告遮住导航修复）：
    本横幅与 V2Nav 顶栏都是 sticky top:0——横幅展示期两者同点吸顶，z-index 200 的横幅
@@ -91,7 +92,7 @@ const dismissedIds = ref<string[]>(loadDismissed())
 
 function loadDismissed(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]')
+    const raw = JSON.parse(localStorageSafe.getItem(DISMISS_KEY) || '[]')
     return Array.isArray(raw) ? raw.map(String) : []
   } catch {
     return []
@@ -117,7 +118,7 @@ function dismiss() {
   const id = current.value.id
   const next = [...new Set([...dismissedIds.value, id])]
   dismissedIds.value = next
-  localStorage.setItem(DISMISS_KEY, JSON.stringify(next))
+  localStorageSafe.setItem(DISMISS_KEY, JSON.stringify(next))
 }
 
 async function fetchActive() {

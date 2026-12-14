@@ -53,7 +53,8 @@ describe('visual-canvas-guard & board-state integration', () => {
     for (const [expected, html] of cases) {
       const check = validateVisualCanvasHtml(html);
       expect(check.ok).toBe(false);
-      if (!check.ok) expect(check.reason).toBe(expected);
+      // 先收窄判别联合（strictNullChecks=false 下 `!check.ok` 不触发收窄）
+      if (check.ok === false) expect(check.reason).toBe(expected);
     }
   });
 
