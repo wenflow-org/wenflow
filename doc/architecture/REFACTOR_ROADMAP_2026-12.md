@@ -82,8 +82,8 @@ npm run check:build
   - `concept_edges` / `goal_scheduling_ledger` 的 NULL 唯一键漏洞（非空哨兵值）。
   - 扫描确认 0 引用后 drop 废弃列（`agent_prompts.model`、`skill_model_configs.fallbackChain`、`agent_lab_configs.apiKey` 等）。
 - [x] **索引纠偏**：补齐 `virtual_sessions(updatedAt)`、`user_sessions(expiresAt, revokedAt)`、`login_attempts(createdAt)`、`domain_event_outbox(status, createdAt)`、`domain_event_outbox(scheduledAt)`、`agent_prompts(agentId, status, version)`；削减 `agent_call_logs` / `llm_execution_attempts` 冗余单列索引。
-- [~] **遥测分库**：`backend/prisma/telemetry/schema.prisma` + `backend/src/scripts/deploy-telemetry-schema.ts` 已建；待接入 `prisma:migrate:deploy:all`、`database-backup.ts`、`database-vacuum.ts`、`purge-soft-deleted-users.ts` 并补迁移验证。
-- [~] **数据留存闭环**：`backend/src/services/ttl-cleanup.service.ts` 已建；待接入调度器并消除 `auditCleanupService` 与 `logRetentionService` 对 `login_attempts` 的重复清理。
+- [x] **遥测分库**：`backend/prisma/telemetry/schema.prisma` + `backend/src/scripts/deploy-telemetry-schema.ts` 已建；已闭环——`backend/package.json:99` 的 `prisma:migrate:deploy:all` 串联 `telemetry:migrate:deploy`（`deploy-telemetry-schema.ts` 支持 `--validate`），`backend/src/operations/database-backup.ts:196-205` 将主/系统/遥测三库写入同一 manifest，`backend/src/operations/database-vacuum.ts:104-122` 支持 `--db telemetry`，`backend/tools/ops/purge-soft-deleted-users.ts:59,208-211` 按 userId 清理三张遥测表。测试：`backend/src/operations/__tests__/database-backup.test.ts:125-132`、`database-vacuum.test.ts:100-109`、`backend/tools/ops/__tests__/purge-soft-deleted-users.test.ts:141-157`。
+- [x] **数据留存闭环**：`backend/src/services/ttl-cleanup.service.ts:55-167` 已覆盖 password_reset_tokens、projection_access_grants、llm_execution_attempts、4 张幂等账本、backend_boot_registry、node_config_changes、prompt_eval_runs；`backend/src/bootstrap/schedulers.ts:43-45` 已接入调度器。`login_attempts` 仅由 `backend/src/services/log-retention.service.ts:31-38` 清理，`backend/src/services/audit-cleanup.service.ts:23` 只清 `admin_audit_logs`，重复清理已消除。测试：`backend/src/services/__tests__/ttl-cleanup.service.test.ts`、`log-retention.service.test.ts`。
 
 ### 2.2 后端 API 规范与输入校验收口
 
@@ -92,26 +92,31 @@ npm run check:build
   - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts` ✅
   - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts` ✅
   - 批次 3（其余管理与仿真路由）✅
-- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地（前端 code 优先、旧文案兜底）。剩余：65 个零散 `Error` 与路由内联 `res.status()` 尚未逐一收敛。
-- [x] **静态门禁**：`route-input:check` 棘轮（文件数 + 每文件裸 body 访问数双口径）已接入 `check:arch`。
-- [~] **路由资源收敛**：
+- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 26 个高频路由文件、**263 处**内联非 2xx 响应迁移（801 → 538），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，73 文件冻结，内联/裸 `throw new Error` 只降不升）。剩余 538 处主要集中在：①测试直接调用 handler 并断言 `res.statusCode` 的状态机分支（改 throw 会断测试契约）；②catch-all 5xx 与动态 status/带顶层额外字段的响应；③其余低频路由文件。后续按目录继续清零，门禁保证不反弹。
+- [x] **静态门禁**：`route-input:check` 棘轮（文件数 + 每文件裸 body 访问数双口径）+ `route-error:check`（内联错误响应 / 裸 throw 双口径）已接入 `check:arch`。
+- [x] **路由资源收敛**：
   - [x] `bootstrap/routers.ts` 原两处 `/api/admin` catch-all 已收敛为一处：`adminDevtoolsRoutes` 改挂 `/api/admin/devtools`，路由内部路径同步去掉重复前缀，对外 URL 仍为 `/api/admin/devtools/*`；`adminPlatformRoutes` 保留唯一 `/api/admin` 挂载。
-  - [ ] 模型配置（5 套）、Prompt/Skill（5 套）子资源前缀与旧路径 301/alias 过渡未做。
+  - [x] 模型配置 5 套、Prompt/Skill 5 套已收口到 `/api/admin/models/**` 与 `/api/admin/prompts/**`；旧前缀由 `bootstrap/admin-path-rewrite.ts` 在鉴权前**内部 rewrite**（不返回 301/308，method/body/query 不变），前端调用全部迁到 canonical。兼容层文件头已标注删除条件；app 级测试覆盖 10 条映射与子路径/query。
 
 ### 2.3 轻量前后端共享契约层
 
 - [x] 建 `packages/contracts/`：主入口零运行时依赖（错误码 + 信封 + 认证 DTO 类型），Zod Schema 走 `/schemas` 子路径；以 `file:` 依赖链接进前后端，`typesVersions` 兼容后端 node10 解析。
-- [~] 按 4 个核心域分批替换前端 `src/api/` 的手抄 DTO：
+- [x] 按 4 个核心域分批替换前端 `src/api/` 的手抄 DTO：
   1. `auth` & `error-codes` ✅（`frontend/src/api/auth.ts`、`adminApi.ts`）
-  2. `ai-teaching` & `sse-events`（消灭 `sse.ts` 的 `data: any`）
-  3. `learning` & `goal-conversation`
-  4. `admin` 核心聚合视图
+  2. `ai-teaching` & `sse-events` ✅（`packages/contracts/src/sse.types.d.ts`；`utils/sse.ts` 的 any 清零并移出 `ANY_FROZEN`）
+  3. `learning` & `goal-conversation` ✅（`learning.types.d.ts` / `goal-conversation.types.d.ts`，`learning.ts` 删除约 445 行手抄 DTO）
+  4. `admin` 核心聚合视图 ✅（`admin.types.d.ts` 21 个类型；health/platform/ops 同名重导出）
+  - 已记录的前后端字段差异（未改协议）：`LearningPath.weeks` 后端只回 `milestones`、`adjustmentPolicy.triggerSource` 缺 `skill:profile-learner-model`、`kcStatus` 缺 `kcNodeCount/boundLinkCount`、`generationStatus` 出口字段收窄、Goal `responseTriage` 未声明、若干路径加性字段未入契约。
 
 ### 2.4 重型后台任务队列化（零外部依赖）
 
 - [x] 建 `background_jobs` 表 + 迁移 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），乐观抢占 + 租约回收 + 指数退避，已接入调度器生命周期。
-- [ ] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
-- [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁。
+- [~] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
+  - [x] 已迁移 5 个任务：`learning.path.stage-enrichment`（含 retry/append）、`learning.path.stage-design-next`、`material.web-collect`；统一 `enqueueBackgroundJob` + worker handler，追踪上下文以标量落库（`background-job.context.ts`），无内存双路径。
+  - [x] 顺带修复既有缺陷：`dispatchAsyncMaterialCollection` 只透传第一个参数，async 模式下 userId/needs 丢失。
+  - [ ] Blocked：`learning.path.goal-generation` / `async-generation` 依赖不可序列化的 `hooks.onError/onSuccess`（调用方靠它落 `markActiveGenerationFailed`）且含 `setTimeout` 后围栏复位；需先把 hook 改成 payload 内可序列化的失败指令，再迁。
+  - [ ] `teaching.material-supplement` 与教学回合提交强绑定，等下一批。
+- [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁（随剩余任务迁移一起做）。
 
 ---
 
@@ -210,6 +215,11 @@ npm run check:build
 | `f5abcaee8` | Phase 3.1.1/3.1.3 四块前端巨石页拆解 |
 | `e062f5ffc` | Phase 3.2.1 分层门禁扩围 + Phase 4.2 ExecutionChannel / 路由策略 |
 | `db0c93e3e` | Phase 1.3 启动入口收敛 + Phase 2.2 重复 admin 挂载清理 |
+| `5f70ae235` | P2.1 遥测库与软删清理边界说明 |
+| `caa69439e` | P2.2 模型/Prompt 子资源前缀 + 旧 URL rewrite |
+| `18032ccb1` | P2.2 核心/管理端错误信封收敛 + `route-error:check` 棘轮 |
+| `3d0bd88e0` | P2.3 SSE/学习/目标/管理端契约下沉 |
+| `a76b31135` | P2.4 阶段富化与资料采集迁入持久化队列 |
 
 ### 本轮接手时的未提交工作区（2026-12-14 14:40）
 
@@ -233,8 +243,11 @@ npm run check:build
 | `teaching-turn.yaml` | 103,432 字节 |
 | `prompts:*` 脚本 | 30 个 |
 | `backend/src/scripts/*.ts` | 58 个 |
-| 后端 lint warning 上限 | 3,515（棘轮） |
+| 后端 lint warning 上限 | 3,515（棘轮；本轮实测 3,507） |
 | 后端路由测试 | 87 suites / 806 tests 全绿 |
+| 路由内联非 2xx 响应 | 535 处 / 73 文件（`route-error-envelope-baseline.json` 冻结；起始 801） |
+| 共享契约域 | 4 / 4（auth、sse+ai-teaching、learning+goal、admin 聚合） |
+| 持久化后台任务 | 5 个已迁移；3 个路径生成任务 blocked（hooks 不可序列化） |
 
 ### 验证记录（2026-12-14 第二轮：Phase 3 收尾 + Phase 4.2 起步）
 
@@ -251,3 +264,19 @@ npm run check:build
 | 本轮修复 | 后台任务测试去掉写死时间（`background-job.test.ts`）；术语单源守卫改指向 `live/overview.ts`；V2 拆出 TS 的 14 处显式 `any` 全部落成真实类型；SessionCockpit 两处 prop 改写改 `defineModel` |
 
 本轮 Phase 3 已完成详情路径化、layering 扩围、四块前端巨石首刀（`V2LearningPage` 6,965 / `SessionCockpit` 2,174 / `LearnerDetail` 1,255 / `VirtualProfile` 1,060）；Phase 4.2 已完成 `ExecutionChannel` 与路由策略配置化。剩余：`V2LearningPage` 源码契约测试聚合改造、`Clock` 抽象、`virtual-lab` 物理剥离、Prompt-as-Schema。本轮改动已提交为 `d63cdd873` / `f5abcaee8` / `e062f5ffc` 三组。
+
+### 验证记录（2026-12-14 第三轮：P2 收口）
+
+| 门禁 | 结果 |
+|---|---|
+| 后端全量 | ✅ 3 片合计 943 suites、9,107 passed、14 skipped；`coverage-merge PASS`（926 文件合并） |
+| 前端全量 | ✅ 363 files / 3,207 passed；`vue-tsc` 0 error |
+| `check:static` | ✅ EXIT 0（双端 typecheck / lint 0 error / 存储访问零豁免） |
+| `check:contracts` | ✅ EXIT 0 |
+| `check:arch` | ✅ EXIT 0（新增 `route-error:check` 棘轮） |
+| 构建 | ✅ 后端 `tsc -p tsconfig.build.json`；前端 `vite build` |
+| 路由错误门禁 | ✅ 73 文件冻结：内联非 2xx **535 处**（起始 801，−266）、裸 `throw new Error` 13 处，只降不升 |
+| HTTP e2e | ✅ 隔离 DB 副本 + 3011 后端：`http-smoke.mjs` 13/13 |
+| 浏览器 e2e | ✅ 5176（代理 3011）：系统设置 / 字段流转（6 个阶段 tab）/ Skill 目录（15 行）正常；canonical 与 legacy 6 条管理端 API 全部 200 且 `redirected=false`（providers 4720B、registry 5168B、field-routings/stages 815B 两侧一致） |
+
+P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错误收敛完成 26 个高频文件与棘轮门禁（存量 535 处按门禁继续降）；2.3 四个契约域完成；2.4 已迁移 5 个后台任务，3 个路径生成任务因不可序列化 hooks 标记 blocked。剩余见 2.2/2.4 条目。
