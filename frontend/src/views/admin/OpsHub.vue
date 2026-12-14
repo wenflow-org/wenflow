@@ -18,7 +18,7 @@
       <button type="button" class="tab" role="tab" id="oh-tab-inapp" :ref="(el) => setTabRef(el, 3)" :tabindex="tab === 'inapp' ? 0 : -1" aria-controls="oh-panel-inapp" :aria-selected="tab === 'inapp'" @click="switchTab('inapp')">站内通知</button>
       <!-- 2026-12-07 开放专题包：业务内容供给层（专题声明 + 私有资料池 + 验课 + 入口），
            与「系统设置」的纯运维配置解耦，故落在运营中心而非系统设置。 -->
-      <button type="button" class="tab" role="tab" id="oh-tab-topic" :ref="(el) => setTabRef(el, 4)" :tabindex="tab === 'topic' ? 0 : -1" aria-controls="oh-panel-topic" :aria-selected="tab === 'topic'" @click="switchTab('topic')">专题与资料</button>
+      <button type="button" class="tab" role="tab" id="oh-tab-topic" :ref="(el) => setTabRef(el, 4)" :tabindex="tab === 'topic' ? 0 : -1" aria-controls="oh-panel-topic" :aria-selected="tab === 'topic'" @click="switchTab('topic')">平台方向</button>
       <!-- 2026-11-01 四个系统页签（运维工具/数据导出/会话安全/访问与注册）迁去「系统设置」。
            2026-11-09「运营待办」空壳页签下线；2026-12-05 页级 KPI 读数带整体撤除：
            反馈待办数挂「反馈」角标，草稿公告数挂「公告」角标，零值不占位。 -->
@@ -52,8 +52,8 @@
       ref="notifRef"
       embedded
     />
-    <!-- ===== Tab5: 专题与资料（TopicPacks embedded）=====
-         专题包 = 声明 + 私有资料池 + 验课 + 入口；资料池三源（上传 / 本地目录 / MCP）在抽屉内并列。 -->
+    <!-- ===== Tab5: 平台方向（TopicPacks embedded）=====
+         专题包 = 范围与边界 + 私有资料池 + 验课 + 入口；页面自带顶栏与分区页签（资料池 / 验课 / 范围与入口）。 -->
     <TopicPacks
       v-else-if="tab === 'topic'"
       id="oh-panel-topic"

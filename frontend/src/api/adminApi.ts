@@ -1262,7 +1262,7 @@ export const adminGoalConversationsApi = {
 };
 
 /**
- * 开放专题包管理（运营中心 → 专题与资料）
+ * 开放专题包管理（运营中心 → 平台方向）
  *
  * 资料三源：upload（后台直传）/ localDir（服务器目录挂载 + 重扫）/ mcp（知识库同步快照）。
  * 所有同步端点返回 `{ added, updated, removed, failed[] }`，前端按此展示逐文件结果。

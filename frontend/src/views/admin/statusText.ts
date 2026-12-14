@@ -476,17 +476,17 @@ const ACTION_TEXT: Record<string, string> = {
   'announcement-archive': '归档公告',
   'announcement-delete': '删除公告',
   // 开放专题包（2026-12-07）：三种资料源在审计里分开命名，便于追溯「资料从哪来」
-  'topic-pack-create': '创建专题',
-  'topic-pack-update': '更新专题',
-  'topic-pack-delete': '删除专题',
-  'topic-pack-access-code': '设置专题口令',
-  'topic-pack-sync-upload': '上传专题资料',
+  'topic-pack-create': '创建方向',
+  'topic-pack-update': '更新方向',
+  'topic-pack-delete': '删除方向',
+  'topic-pack-access-code': '设置方向口令',
+  'topic-pack-sync-upload': '上传方向资料',
   'topic-pack-sync-local': '重扫本地目录',
   'topic-pack-sync-mcp': '同步 MCP 资料',
-  'topic-pack-material-detach': '摘除专题资料',
+  'topic-pack-material-detach': '摘除方向资料',
   'topic-pack-material-order': '调整资料顺序',
-  'topic-pack-validate': '专题验课',
-  'topic-pack-import': '导入专题',
+  'topic-pack-validate': '方向验课',
+  'topic-pack-import': '导入方向',
   'admin-login': '管理员登录',
   'admin-logout': '管理员登出',
   'session-revoke': '强制下线会话',
@@ -659,7 +659,7 @@ const TARGET_TEXT: Record<string, string> = {
   'mcp-tool': 'MCP 工具',
   notification: '站内通知',
   // 开放专题包（2026-12-07）
-  topic_pack: '专题包'
+  topic_pack: '方向'
 }
 
 export function targetTypeText(s: string | null | undefined): string {
