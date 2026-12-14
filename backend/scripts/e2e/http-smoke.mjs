@@ -17,7 +17,9 @@
  */
 
 const BASE = (process.env.E2E_BASE || 'http://127.0.0.1:3001').replace(/\/+$/, '');
-const NAME = process.env.E2E_NAME || `e2e_smoke_${Date.now()}`;
+// 注意：`e2e_` / `qa_audit_` 等前缀被 isLoginBlockedSyntheticUser 判为测试账号并拒绝登录，
+// 冒烟账号必须避开这些命名约定
+const NAME = process.env.E2E_NAME || `wf_smoke_${Date.now()}`;
 const PASSWORD = process.env.E2E_PASSWORD || `E2eSmoke!${Math.random().toString(36).slice(2, 12)}`;
 
 let failures = 0;
@@ -83,7 +85,8 @@ async function main() {
 
   // 4. 注册 → 登录 → me → 登出
   const statusRes = await fetch(`${BASE}/api/auth/registration-status`);
-  const status = await json(statusRes);
+  const statusBody = await json(statusRes);
+  const status = statusBody?.data ?? statusBody;
   check('GET /api/auth/registration-status = 200', statusRes.status === 200, statusRes.status);
   if (!status?.registrationEnabled) {
     console.log('  · 注册已关闭，跳过注册/登录闭环（可用 E2E_SKIP_SESSION=1 显式跳过）');
@@ -117,7 +120,8 @@ async function main() {
 
     const logout = await fetch(`${BASE}/api/auth/logout`, {
       method: 'POST',
-      headers: { cookie, 'content-type': 'application/json' },
+      // 写请求需通过 CSRF 来源校验：同源 Origin
+      headers: { cookie, 'content-type': 'application/json', origin: BASE },
       body: '{}',
     });
     check('POST /api/auth/logout = 200/204', logout.status === 200 || logout.status === 204, logout.status);
