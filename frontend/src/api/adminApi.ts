@@ -3,7 +3,7 @@ import { setAuthFlashMessage } from '@/utils/authFlash';
 import { clearUserLocalState } from '@/utils/sessionCleanup';
 import { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { createApiClient } from '@/utils/http';
-import { ERROR_CODES } from '@wenflow/contracts';
+import type { ErrorCode } from '@wenflow/contracts';
 const ADMIN_SESSION_REQUEST_TIMEOUT_MS = 10000;
 /* token-cost 四个端点是全表聚合慢查询（冷载实测 7 天窗 ~11.6s、90 天窗 ~21.7s；
    负载下可超默认 30s 被 axios abort——走查 F8-3 的 net::ERR_ABORTED @30007ms）。
@@ -131,7 +131,7 @@ let unauthorizedRedirect: Promise<void> | null = null;
  * 与「管理员权限已失效」同为 403，必须按 code 区分：前者清会话跳登录，后者是账号被撤权。
  * 文案匹配仅作旧版本后端的兼容兜底，不得再作为主判据。
  */
-const ADMIN_SESSION_REVOKED_CODE = ERROR_CODES.ADMIN_SESSION_REVOKED;
+const ADMIN_SESSION_REVOKED_CODE: ErrorCode = 'ADMIN_SESSION_REVOKED';
 const ADMIN_SESSION_REVOKED_MESSAGE = '会话已吊销或过期';
 
 function isAdminLogoutRequest(url?: string): boolean {

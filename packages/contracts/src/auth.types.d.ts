@@ -1,6 +1,6 @@
 /**
- * 认证域共享 DTO（类型层）。
- * 与 frontend/src/api/auth.ts 的手抄定义保持同构，替换时以前端实际消费字段为准。
+ * 认证域共享 DTO（类型层）。与 frontend/src/api/auth.ts 的消费字段同构。
+ * 纯类型文件，无运行时代码。
  */
 
 export interface LoginRequest {

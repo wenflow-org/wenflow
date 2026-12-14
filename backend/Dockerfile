@@ -7,6 +7,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY backend/package.json backend/package-lock.json ./
+# 共享契约包以 file:../packages/contracts 被引用：WORKDIR=/app → 解析到 /packages/contracts
+COPY packages/contracts/ /packages/contracts/
 RUN npm ci
 
 COPY backend/prisma/ ./prisma/
@@ -34,6 +36,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -
 WORKDIR /app
 
 COPY --from=builder /app/package.json /app/package-lock.json ./
+# 运行时仍需契约包（dist 产物 require @wenflow/contracts）
+COPY packages/contracts/ /packages/contracts/
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist/ ./dist/
