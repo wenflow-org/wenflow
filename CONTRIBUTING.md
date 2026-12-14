@@ -115,6 +115,8 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。
 - 不要把规则改回 `warn`，也不要为了让新代码通过而扩大白名单。
 
+后端 `npm run lint` 另带 `--max-warnings 3542`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
+
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
 这是本仓库最容易被误改的地方，改动前请先读 [doc/SKILL_PROTOCOL_V4.md](doc/architecture/SKILL_PROTOCOL_V4.md)。
