@@ -119,9 +119,9 @@ export const useUserStore = defineStore('user', () => {
      永远挡在本地旧值后面——连 /login 都被守卫顶回 /onboarding 且不自愈；
      completed 档案长期可信，不增加任何常规流量。 */
   let ensureProfileInFlight: Promise<UserProfile | null> | null = null;
-  async function ensureProfile(): Promise<UserProfile | null> {
+  async function ensureProfile(force = false): Promise<UserProfile | null> {
     if (!hasSession.value) return null;
-    if (user.value && user.value.onboardingCompleted !== undefined) {
+    if (!force && user.value && user.value.onboardingCompleted !== undefined) {
       const fresh = user.value.onboardingCompleted
         || Date.now() - profileFetchedAt.value < STALE_FALSE_PROFILE_MS;
       if (fresh) return user.value;

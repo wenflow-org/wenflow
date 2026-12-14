@@ -1231,7 +1231,16 @@ async function trialFromRecent(span: TraceSpan) {
       return
     }
     let text = raw
-    try { text = JSON.stringify(JSON.parse(raw), null, 2) } catch { /* 非 JSON 原样带入 */ }
+    try {
+      text = JSON.stringify(JSON.parse(raw), null, 2)
+    } catch {
+      /* 落库日志会按深度裁剪（'[max-depth]'）或按 4KB 截断，这类入参不是完整 JSON。
+         此前原样带入试跑，点「开始试跑」只会报 "Unterminated string in JSON"。
+         现在不写入 seed，保留试跑页的输入骨架并明确告知不可还原。 */
+      toast.info('这次调用的入参已被日志裁剪，无法完整还原；已保留当前输入骨架，请补全后试跑')
+      tab.value = 'trial'
+      return
+    }
     trialSeed.value = { input: text, token: Date.now() }
     tab.value = 'trial'
   } catch {

@@ -137,7 +137,8 @@ describe('路径详情页走查（2026-12-05）', () => {
   it('③「调整历史」按"确有调整"判定，而不是"lineage 对象存在"', () => {
     expect(page, '缺 lineageHasAdjustment').toContain('const lineageHasAdjustment = computed');
     expect(barePage, '模板仍在用旧条件（lineageRows 非空就出卡）').not.toContain('v-if="lineageRows.length || lineageSourcePathId"');
-    expect(barePage).toContain('v-if="lineageHasAdjustment"');
+    // 有重排快照但无 replanLineage 时也要出卡（快照兜底，2026-12-14 E2E）
+    expect(barePage).toContain('v-if="lineageHasAdjustment || latestReplanSnapshot"');
     // 时间行只在确有调整时给，且不再借 createdAt 冒充
     const rows = page.slice(page.indexOf('const lineageRows'), page.indexOf('const lineagePreview'));
     expect(rows, '时间行仍无条件挂 createdAt').not.toMatch(/const createdAt = formatLineageTime/);

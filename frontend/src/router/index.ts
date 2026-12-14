@@ -399,13 +399,28 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
-  // 新用户引导：已登录但未完成 onboarding → 强制跳转到引导页（自身除外）
-  if (to.meta.requiresAuth && hasSession && to.path !== '/onboarding') {
+  // 新用户引导双向门控：未完成 → 强制进引导页；已完成 → 不再允许停留在引导页。
+  // 只做单向（未完成才跳）会让已完成用户刷新 /onboarding 仍看到向导，且页面读到
+  // 上个账号的本地档案（2026-12-14 E2E 走查）。
+  if (to.meta.requiresAuth && hasSession) {
     try {
       // 审计 #10：档案经 user store 缓存（onboardingCompleted 已知即命中），
       // 完成回写/登录拉取/登出清空沿 store 生命周期失效，高频导航不再重复请求
-      const profile = await useUserStore().ensureProfile();
-      if (profile?.onboardingCompleted === false) {
+      // /onboarding 必须强制拉一次档案：本地缓存可能是上一个账号的 completed=true
+      // （切号/脚本登录不会经过 markLoggedIn 水合），直接信缓存会把新用户赶出引导页。
+      const profile = await useUserStore().ensureProfile(to.path === '/onboarding');
+      if (to.path === '/onboarding') {
+        if (profile?.onboardingCompleted === true) {
+          const rawRedirect = Array.isArray(to.query.redirect) ? to.query.redirect[0] : to.query.redirect;
+          const redirect = typeof rawRedirect === 'string'
+            && rawRedirect.startsWith('/')
+            && !rawRedirect.startsWith('//')
+            ? rawRedirect
+            : '/dashboard';
+          next({ path: redirect });
+          return;
+        }
+      } else if (profile?.onboardingCompleted === false) {
         next({ path: '/onboarding', query: { redirect: to.fullPath } });
         return;
       }

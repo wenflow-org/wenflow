@@ -220,7 +220,7 @@ ${orderTitle}`">{{ baseModel }}</span>
                 </div>
               </div>
               <div class="mk-modal__foot sdp-config-modal__foot">
-                <button type="button" class="mk-btn" :disabled="rtSaving" @click="resetRuntime">恢复默认</button>
+                <button type="button" class="mk-btn" :disabled="rtSaving" @click="resetConfigFields">恢复默认</button>
                 <span class="sdp-config-modal__spacer"></span>
                 <button type="button" class="mk-btn" @click="closeConfig">取消</button>
                 <button type="button" class="mk-btn mk-btn--primary" :disabled="rtSaving" @click="saveRuntime()">
@@ -249,7 +249,6 @@ ${orderTitle}`">{{ baseModel }}</span>
  */
 import { computed, ref, watch } from 'vue'
 import { adminPlatformSettingsApi, adminSkillsApi } from '@/api/adminApi'
-import { askConfirm } from '../useConfirm'
 import { useEscape } from '../useEscape'
 import { useOverlay, useMaskClose } from '../useOverlay'
 import { errText, thinkingCapabilityNotice, type ThinkingCapability } from './sdp-shared'
@@ -509,6 +508,14 @@ function resetRtForm() {
   hadParamOverrides.value = false
 }
 
+/** 配置弹层里的「恢复默认」：只把表单清回继承态（模型/思考/超时/重试/参数覆盖全部清空），
+ *  由用户再点「保存」落库。此前这个按钮直接调 resetRuntime，点一下弹出
+ *  「删除该 Skill 的模型与参数配置」确认框，而且表单数值不变——既危险又看似无效
+ *  （2026-12-14 E2E 走查）。整份删除仍由页面级 ⋯ 菜单里的「恢复默认配置」负责。 */
+function resetConfigFields() {
+  resetRtForm()
+}
+
 /* ---------- 配置弹层（2026-10-28）：取消回滚，保存一次提交 ---------- */
 const configOpen = ref(false)
 const configPanelRef = ref<HTMLElement | null>(null)
@@ -679,32 +686,8 @@ async function saveRuntime(okMsg = '已更新') {
 }
 
 /* 卡头开关已于 2026-11-10 撤除（用户「模型与路由也重新设计一下」）：卡面只陈述当前配置，
-   改值统一走「配置」弹层，不再有「这套配置启不启用」这一维。 */
-
-async function resetRuntime() {
-  if (rtSaving.value) return
-  const ok = await askConfirm({
-    title: '恢复默认配置',
-    message: '确认删除该 Skill 的模型与参数配置？\n删除后这个 Skill 使用当前的默认模型。',
-    confirmText: '恢复默认'
-  })
-  if (!ok) return
-  rtSaving.value = true
-  rtMsg.value = ''
-  try {
-    await adminSkillsApi.deleteSkillModelConfig(props.skillId)
-    rtErr.value = false
-    rtMsg.value = '已恢复默认'
-    await loadRuntime()
-    configOpen.value = false
-    configBackup = null
-  } catch (e) {
-    rtErr.value = true
-    rtMsg.value = `恢复失败：${errText(e)}`
-  } finally {
-    rtSaving.value = false
-  }
-}
+   改值统一走「配置」弹层，不再有「这套配置启不启用」这一维。
+   整份删除接口仍在 API 层保留，但配置弹层的「恢复默认」只清表单（见 resetConfigFields）。 */
 
 /* 切换 skill / 发布后刷新（显式回退避免残留上一 skill 数据） */
 watch(

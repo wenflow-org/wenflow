@@ -591,7 +591,7 @@
                  原条件只看「有没有对象」，于是从没调过的新路径也出一张「调整历史」卡，
                  展开只有一行「调整时间」——初始创建被冒充成一次调整。
                  现改为只在**确有调整**时出卡；没有调整时整卡不渲染（与旧路径一致）。 -->
-            <section v-if="lineageHasAdjustment" class="card sidecard">
+            <section v-if="lineageHasAdjustment || latestReplanSnapshot" class="card sidecard">
               <button
                 type="button"
                 class="sidecard__head"
@@ -1322,13 +1322,19 @@ const canLearn = computed(() => (
 // ---- 重排回退（R8 选项 B：调整前安排自动留存，一键回退） ----
 const rollbackAvailable = ref(false);
 const rollingBack = ref(false);
+/** 最近一次同路径重排快照：既是回退依据，也是「调整历史」在没有 replanLineage 时的显示来源 */
+const latestReplanSnapshot = ref<Record<string, any> | null>(null);
 
 async function refreshRollbackAvailability() {
   try {
     const snaps = await learningAPI.listPathReplanSnapshots(pathId.value);
     rollbackAvailable.value = Array.isArray(snaps) && snaps.length > 0;
+    latestReplanSnapshot.value = Array.isArray(snaps) && snaps.length > 0
+      ? (snaps[0] as Record<string, any>)
+      : null;
   } catch {
     rollbackAvailable.value = false;
+    latestReplanSnapshot.value = null;
   }
 }
 
@@ -1416,22 +1422,44 @@ const lineageCreatedAt = computed(() => formatLineageTime(path.value?.createdAt)
 
 const lineageRows = computed(() => {
   const ln = lineage.value;
-  if (!ln) return [];
   const rows: Array<{ label: string; value: string }> = [];
-  const mode = typeof ln.replanMode === 'string' && ln.replanMode ? (REPLAN_MODE_LABELS[ln.replanMode] || ln.replanMode) : '';
-  if (mode) rows.push({ label: '调整方式', value: mode });
-  const trigger = typeof ln.triggerSource === 'string' && ln.triggerSource ? (REPLAN_TRIGGER_LABELS[ln.triggerSource] || ln.triggerSource) : '';
-  if (trigger) rows.push({ label: '触发来源', value: trigger });
-  const rawReason = typeof ln.reason === 'string' ? ln.reason.trim() : '';
-  // 「用户选择整条重建」与上面的调整方式同义，不再复读一行审计原因。
-  const genericOverwriteReason = ln.replanMode === 'overwrite' && /^用户选择整条重建$/.test(rawReason);
-  const reason = genericOverwriteReason ? '' : humanizeLineageReason(rawReason);
-  if (reason) rows.push({ label: '调整原因', value: reason.length > 60 ? `${reason.slice(0, 60)}…` : reason });
+  if (ln) {
+    const mode = typeof ln.replanMode === 'string' && ln.replanMode ? (REPLAN_MODE_LABELS[ln.replanMode] || ln.replanMode) : '';
+    if (mode) rows.push({ label: '调整方式', value: mode });
+    const trigger = typeof ln.triggerSource === 'string' && ln.triggerSource ? (REPLAN_TRIGGER_LABELS[ln.triggerSource] || ln.triggerSource) : '';
+    if (trigger) rows.push({ label: '触发来源', value: trigger });
+    const rawReason = typeof ln.reason === 'string' ? ln.reason.trim() : '';
+    // 「用户选择整条重建」与上面的调整方式同义，不再复读一行审计原因。
+    const genericOverwriteReason = ln.replanMode === 'overwrite' && /^用户选择整条重建$/.test(rawReason);
+    const reason = genericOverwriteReason ? '' : humanizeLineageReason(rawReason);
+    if (reason) rows.push({ label: '调整原因', value: reason.length > 60 ? `${reason.slice(0, 60)}…` : reason });
+  }
+  /* 同路径重排没有 replanLineage（那是「覆盖生成新路径」的单跳链），
+     但会留下重排快照。没有 lineage 时用最新快照补一张「调整记录」，
+     否则重排过的路径仍显示「还没有调整过」（2026-12-14 E2E 走查）。 */
+  if (!rows.length && latestReplanSnapshot.value) {
+    const snap = latestReplanSnapshot.value;
+    const mode = typeof snap.mode === 'string' && snap.mode ? (REPLAN_MODE_LABELS[snap.mode] || snap.mode) : '';
+    if (mode) rows.push({ label: '调整方式', value: mode });
+    const trigger = typeof snap.triggerSource === 'string' && snap.triggerSource
+      ? (REPLAN_TRIGGER_LABELS[snap.triggerSource] || snap.triggerSource)
+      : '';
+    if (trigger) rows.push({ label: '触发来源', value: trigger });
+    const reason = humanizeLineageReason(typeof snap.reason === 'string' ? snap.reason.trim() : '');
+    if (reason) rows.push({ label: '调整原因', value: reason.length > 60 ? `${reason.slice(0, 60)}…` : reason });
+    const stages = Array.isArray(snap.stageNumbers) ? snap.stageNumbers.filter((n: unknown) => Number.isFinite(Number(n))) : [];
+    if (stages.length) {
+      const first = Math.min(...stages.map(Number));
+      const last = Math.max(...stages.map(Number));
+      rows.push({ label: '调整范围', value: first === last ? `第 ${first} 阶段` : `第 ${first}–${last} 阶段` });
+    }
+  }
   /* 时间只在确有调整时给，并标成「调整时间」（2026-12-05 走查）：
      此前无条件把路径创建时间写成「调整时间」，新路径点开「调整历史」看到的是
      一条「调整时间 12月4日 19:58」——明明没调过。没有调整记录时改用
      lineageCreatedAt 一句「初始创建于 …」，见模板的空态分支。 */
-  const adjustedAt = formatLineageTime(path.value?.updatedAt ?? path.value?.createdAt);
+  const adjustedAt = formatLineageTime(path.value?.updatedAt ?? path.value?.createdAt)
+    || formatLineageTime(latestReplanSnapshot.value?.createdAt);
   if (rows.length && adjustedAt) rows.push({ label: '调整时间', value: adjustedAt });
   return rows;
 });
@@ -2006,12 +2034,15 @@ watch(structuralEditMode, (on) => {
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onStructuralEditKey));
 
-/** 只允许进行中的路径与尚未开始（todo）且已解锁的任务微调：
- *  进行中任务已有活跃会话，点插入必撞 409 冲突且不允许删除；已完成任务冻结。 */
+/** 只允许进行中的路径与尚未开始（todo）的任务微调：
+ *  进行中任务已有活跃会话，点插入必撞 409 冲突且不允许删除；已完成任务冻结。
+ *  2026-12-14 E2E 走查：此前还要求 taskCls !== 'locked'，但阶段内「未轮到」的课
+ *  同样带 locked，导致刚插入的 todo 任务没有任何删除入口（只能调接口）。
+ *  改为按**阶段**判断：阶段已解锁即可微调其中的 todo 任务；锁定阶段仍不可动。 */
 function canEditTask(task: Record<string, any>) {
-  return path.value?.status === 'active'
-    && task.status === 'todo'
-    && taskCls(task) !== 'locked';
+  if (path.value?.status !== 'active' || task.status !== 'todo') return false;
+  const ownerStage = stages.value.find((stage) => stageTasks(stage).some((t: any) => t.id === task.id));
+  return !!ownerStage && !stageLockedOfStage(ownerStage);
 }
 
 /** 阶段级插入的资格（2026-12-05）：与单任务同一口径——路径 active、阶段未锁。

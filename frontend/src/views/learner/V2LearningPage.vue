@@ -4150,8 +4150,10 @@ async function endSession() {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-    // 结束学习（不计入完成）停在总结浮层：用户明确没走完任务，不把他带进「当前任务学习反馈」
-    await finish('end_only');
+    // 结束学习（不计入完成）也进总结浮层并给出反馈入口：2026-12-14 E2E 走查发现
+    // end_only 结算成功后停在教室、没有任何跳转，用户不知道反馈已生成。
+    // 与「完成」一致走 6 秒倒计时自动进反馈，浮层保留「留在此页」可取消。
+    await finish('end_only', { enterEvaluation: true });
   } finally {
     actionBusy.value = false;
   }

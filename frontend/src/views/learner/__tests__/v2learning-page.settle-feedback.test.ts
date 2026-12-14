@@ -187,7 +187,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     w.unmount();
   });
 
-  it('结束学习（不计入完成）不展示「结算任务」阶段，也不承诺自动进反馈', async () => {
+  it('结束学习（不计入完成）不展示「结算任务」阶段，但仍进入总结浮层并给出反馈入口', async () => {
     let resolveFinalize!: (v: unknown) => void;
     api.finalizeSessionReliably.mockImplementation(() => new Promise((resolve) => { resolveFinalize = resolve; }));
 
@@ -207,7 +207,9 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     resolveFinalize({ status: 'completed', revision: 2, session: { status: 'completed' }, finalization: { taskCompletion: 'skipped' } });
     await flushPromises();
     await flushPromises();
-    expect(w.find('.finish__auto').exists()).toBe(false);
+    // end_only 也必须进总结浮层：旧实现停在教室零跳转，用户不知道反馈已生成（2026-12-14 走查）
+    expect(w.find('.finish__auto').exists()).toBe(true);
+    expect(w.find('.finish__auto').text()).toContain('秒后自动进入学习反馈');
 
     w.unmount();
   });

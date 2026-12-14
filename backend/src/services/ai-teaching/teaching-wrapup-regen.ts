@@ -32,6 +32,7 @@ import { aggregateSessionEvaluationFromMessages, buildSessionEvaluationShadow } 
 import { hasReliableSessionEvaluation } from './SessionFinalizationPolicy';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import { loadRetrievabilityHints } from './teaching-session-lifecycle';
+import { startBackgroundTask } from '../background-task-tracker.service';
 
 const inFlight = new Set<string>();
 
@@ -252,7 +253,15 @@ export async function startWrapupRegeneration(
   const target = await resolveRegenTarget(sessionId);
   if ('error' in target) return { started: false, error: target.error };
   if ('skipped' in target) return { started: false, skipped: target.skipped };
-  void runWrapupRegeneration(sessionId, target.session, target.existing, operator)
+  /* 后台执行必须脱离请求级 abortSignal：HTTP 应答 202 后连接关闭，
+     acp-context 中间件会 abort 请求上下文；直接 void 调用会继承该信号，
+     executeSkill 立刻以 CALLER_ABORTED 失败（2026-12-14 E2E：两次尝试在同一秒被中止）。
+     startBackgroundTask 会剥掉 abortSignal，只保留 traceId/userId 等溯源字段。 */
+  void startBackgroundTask(
+    'teaching.wrapup-regenerate',
+    () => runWrapupRegeneration(sessionId, target.session, target.existing, operator),
+    { sessionId, userId: target.session.userId }
+  )
     .then((result) => {
       if (!result.regenerated) {
         logger.warn('[wrapup-regen] 后台重生成未完成', { sessionId, error: result.error || result.skipped || 'unknown' });

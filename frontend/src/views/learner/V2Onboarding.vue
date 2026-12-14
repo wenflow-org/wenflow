@@ -243,8 +243,15 @@ async function markDone() {
   }
 }
 
-/* 补发：登出后补发只会 401，仅在仍登录时执行 */
-onMounted(() => {
+/* 补发：登出后补发只会 401，仅在仍登录时执行。
+   同时兜底「已完成仍停在引导页」：路由守卫已双向门控，但组件直挂/缓存恢复时
+   仍可能先渲染，这里拉一次档案并做同样的跳转，避免刷新后回到第 1 步。 */
+onMounted(async () => {
+  const profile = await userStore.ensureProfile().catch(() => null)
+  if (profile?.onboardingCompleted === true) {
+    router.replace(safeRedirect.value || '/dashboard')
+    return
+  }
   if (sessionStorage.getItem(ONBOARDING_PENDING_KEY) && userStore.isLoggedIn) {
     markDone()
   }

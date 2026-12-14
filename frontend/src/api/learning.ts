@@ -833,18 +833,21 @@ export const learningAPI = {
   /** #64 P-39：手动结构编辑（插任务 / 延长 / 缩短 / 删除未开始任务）。 */
   async applyStructuralEdit(pathId: string, data: StructuralEditRequest): Promise<StructuralEditResult> {
     const response = await api.post(`/learning/paths/${pathId}/structural-edit`, data);
-    return response?.data?.data as StructuralEditResult;
+    // user 客户端成功解包为 response.data = 后端 { success, data }，业务数据在 payload.data。
+    // 这里以前多取了一层 data，返回 undefined：插任务看似成功但拿不到结果（2026-12-14 E2E）。
+    return response?.data as StructuralEditResult;
   },
 
   // 重排快照列表与回退（R8 选项 B：调整前安排自动留存，可一键回退）
   async listPathReplanSnapshots(pathId: string): Promise<ReplanSnapshotSummary[]> {
     const response = await api.get(`/learning/paths/${pathId}/replan-snapshots`);
-    return (response?.data?.data ?? []) as ReplanSnapshotSummary[];
+    const list = response?.data;
+    return (Array.isArray(list) ? list : []) as ReplanSnapshotSummary[];
   },
 
   async rollbackPathReplan(pathId: string, snapshotId?: string | null): Promise<ReplanRollbackResult> {
     const response = await api.post(`/learning/paths/${pathId}/replan-rollback`, snapshotId ? { snapshotId } : {});
-    return response?.data?.data as ReplanRollbackResult;
+    return response?.data as ReplanRollbackResult;
   },
 
   // 重新生成学习路径（支持用户侧补充说明 adjustments）
