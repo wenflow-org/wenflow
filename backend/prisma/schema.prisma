@@ -285,7 +285,7 @@ model goal_conversations {
   // 以 revision 条件更新防止互相覆盖丢消息
   revision       Int       @default(0)
   createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
   users          users     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
@@ -305,7 +305,7 @@ model learning_goals {
   plannedMinutesPerDay  Int?
   cognitiveBandwidth    String?
   createdAt             DateTime @default(now())
-  updatedAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
   users                 users    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
@@ -314,7 +314,9 @@ model learning_goals {
 model goal_scheduling_ledger {
   id                String   @id
   userId            String
-  goalId            String?
+  /// 非空哨兵（'' = 无具体目标）：SQLite 的 UNIQUE 把 NULL 视为互不相等，
+  /// 可空列会让同一 (userId, date) 在 goalId 为 NULL 时重复插入。写入路径始终提供真实 goalId。
+  goalId            String   @default("")
   date              String
   budgetMinutes     Int      @default(30)
   consumedMinutes   Float    @default(0)
@@ -322,7 +324,7 @@ model goal_scheduling_ledger {
   loadAvg           Float?
   status            String   @default("scheduled")
   createdAt         DateTime @default(now())
-  updatedAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@unique([userId, goalId, date])
   @@index([userId, date])
@@ -567,7 +569,7 @@ model teaching_sessions {
   operationKind           String?
   operationLeaseExpiresAt DateTime?
   createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
   users                   users     @relation(fields: [userId], references: [id], onDelete: Cascade)
   finalizationOperations  session_finalization_operations[]
   messageRows             teaching_session_messages[]
@@ -670,7 +672,7 @@ model teaching_message_operations {
   revision       Int?
   errorCode      String?
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
   teaching_sessions teaching_sessions @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, idempotencyKey])
@@ -751,6 +753,8 @@ model domain_event_outbox {
   @@index([status, lockedAt])
   @@index([aggregateType, aggregateId, occurredAt])
   @@index([userId, occurredAt])
+  /// 业务排期读取（scheduledAt 非空的行按时间窗捞取）
+  @@index([scheduledAt])
 }
 
 model domain_event_inbox {
@@ -1020,7 +1024,7 @@ model user_api_configs {
   reasoningModel String?
   enabled        Boolean  @default(false)
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
   users          users    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -1182,6 +1186,8 @@ model virtual_sessions {
   @@index([virtualProfileId])
   @@index([userId])
   @@index([status])
+  /// 定时任务按 updatedAt 扫「长时间未推进」的会话（wake-hanging-sessions 等）
+  @@index([updatedAt])
 }
 
 /// 虚拟会话日志子表（大 JSON 增量化，见 doc/SESSION_JSON_INCREMENTAL_DESIGN.md）：
@@ -1368,6 +1374,8 @@ model user_sessions {
   @@index([userId])
   @@index([familyId])
   @@index([previousTokenHash])
+  /// 过期/吊销会话清理按 (expiresAt, revokedAt) 扫
+  @@index([expiresAt, revokedAt])
 }
 
 /// 虚拟运行面的持久化幂等回执（批量推进 / assisted advance-day）。
@@ -1389,7 +1397,7 @@ model virtual_operation_receipts {
   /// 请求发生前的阶段产物摘要（对账用；不参与 requestHash）
   contextJson String?
   createdAt   DateTime @default(now())
-  updatedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
   completedAt DateTime?
 
   @@unique([scope, scopeId, kind, requestKey])
@@ -1430,4 +1438,22 @@ model backend_boot_registry {
   pid         Int
   boot_at     Int
   hb_at       Int
+}
+
+/// 降级遥测（运行时 raw 表，2026-12-14 从 degradation-telemetry.ts 的惰性 DDL 纳入 schema 管理）。
+/// 写入纪律：遥测失败绝不影响业务调用方（写入仍是 fire-and-forget + 吞错）。
+/// createdAt 存 epoch 毫秒（BigInt 映射 SQLite INTEGER），at 存 ISO 字符串便于人工核查。
+model degradation_events {
+  id                 Int     @id @default(autoincrement())
+  source             String
+  faultCategory      String
+  severity           String
+  impactedDimensions String?
+  mitigationApplied  String?
+  rootCauseMessage   String?
+  at                 String
+  createdAt          BigInt
+
+  @@index([source, createdAt])
+  @@index([faultCategory])
 }
