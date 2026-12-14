@@ -11,11 +11,9 @@ import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } 
 import {
   buildUploadedMaterialPacks,
   buildUploadedMaterialPacksAsync,
-  buildPackFromMaterial,
-  buildPackFromMaterialAsync,
   MAX_UPLOAD_MATERIAL_PACKS,
 } from '../services/materials/material-pack.builder';
-import { listMaterials, readMaterial, readRecord, type MaterialRecord } from '../services/materials/material-store';
+import { listMaterials, readRecord, type MaterialRecord } from '../services/materials/material-store';
 import { ensureMaterialQualityVerdicts } from '../services/materials/material-quality-check.service';
 import { materialRecordHasPhraseHit, selectMaterialsRanked } from '../services/materials/material-selection.service';
 import { applyMaterialRerankGate } from '../services/materials/material-rerank.service';
@@ -348,23 +346,6 @@ class PathCoordinator {
     }
   }
 
-  /** 库中联网资料 → pack（语义化打包；fail-open，任何失败回退同步口径/采集）。 */
-  private async buildWebRecordPackQuietly(record: { id: string; userId: string }): Promise<MaterialPackResult | null> {
-    try {
-      const material = readMaterial(record.userId, record.id);
-      if (!material) return null;
-      return isSemanticMaterialPackEnabled()
-        ? await buildPackFromMaterialAsync(material.record, material.markdown)
-        : buildPackFromMaterial(material.record, material.markdown);
-    } catch (error) {
-      logger.warn('[path-coordinator] 库中联网资料打包失败，回退采集（fail-open）', {
-        recordId: record.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    }
-  }
-
   /**
    * 冷采宽化（2026-11-23 带宽审计）：采集链的 LLM pack 被提示词钳在 ≤5 章节 / ≤6 要点，
    * 而同一份资料入库后走「库优先」是由 buildPackFromMaterial 从 Markdown 标题确定性重建
@@ -386,7 +367,14 @@ class PathCoordinator {
   private admitCollectedWebPack(result: MaterialPackResult): MaterialPackResult { return admitCollectedWebPackImpl.call(this, result); }
   private async widenCollectedWebPack(userId: string, result: MaterialPackResult): Promise<MaterialPackResult> { return widenCollectedWebPackImpl.call(this, userId, result); }
   private async resolveMaterialPacks(userId: unknown, needsMaterial: unknown, mode: 'sync' | 'async' = 'sync'): Promise<MaterialPackResult[] | null> { return resolveMaterialPacksImpl.call(this, userId, needsMaterial, mode); }
-  private dispatchAsyncMaterialCollection(params: any) { return dispatchAsyncMaterialCollectionImpl.call(this, params); }
+  private dispatchAsyncMaterialCollection(
+    collector: typeof import('../skills/path-material-collect'),
+    userId: string,
+    needs: MaterialNeed[],
+    placeholders: MaterialPackResult[]
+  ) {
+    return dispatchAsyncMaterialCollectionImpl.call(this, collector, userId, needs, placeholders);
+  }
   private async patchPathsWithAsyncMaterials(userId: string, patches: AsyncMaterialPatch[]): Promise<void> { return patchPathsWithAsyncMaterialsImpl.call(this, userId, patches); }
   private async buildNormalizedGoalInput(input: GoalPathRequest, config: PathAgentInputConfig, collectionMode: 'sync' | 'async' = 'sync'): Promise<PathGenerationInput> { return buildNormalizedGoalInputImpl.call(this, input, config, collectionMode); }
   async previewNormalizedGoalInput(input: GoalPathRequest): Promise<PathGenerationInput> {

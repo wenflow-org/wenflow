@@ -2,6 +2,9 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../background-task-tracker.service';
+import { enqueueBackgroundJob } from '../jobs/background-job.service';
+import { captureBackgroundJobContext } from '../jobs/background-job.context';
+import type { PathEnrichmentJobPayload } from '../jobs/handlers/learning-path.jobs';
 import {
   claimExpiredGenerationRun,
   isGenerationRunStale,
@@ -66,7 +69,6 @@ import {
   claimPathCoreGeneration,
   markActiveGenerationFailed,
 } from './generation/path-generation.core';
-import { enrichLearningPathWithAnderson } from './generation/stage-enrichment';
 import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
 import { ownerContextOverride } from './generation/owner-context';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from './path-generation-gate';
@@ -204,16 +206,30 @@ class LearningService {
       subject: path.subject || '综合'
     };
 
-    runBackgroundTask('learning.path.stage-enrichment-retry', () => enrichLearningPathWithAnderson(path.id, run.id, {
-      userId: path.userId,
-      description: path.description || path.title || path.name || '个性化学习路径',
-      subject: path.subject || undefined,
-      deadline: path.deadline || undefined,
-      deadlineText: path.deadlineText || undefined,
-      sourceConversationId: generationStatus?.sourceConversationId || undefined,
-      generationRunId: run.id,
-      userProfile: {}
-    }, analysis), { pathId: path.id, runId: run.id, userId: path.userId }, await this.ownerContextOverride(path.userId));
+    const payload: PathEnrichmentJobPayload = {
+      pathId: path.id,
+      runId: run.id,
+      data: {
+        userId: path.userId,
+        description: path.description || path.title || path.name || '个性化学习路径',
+        subject: path.subject || undefined,
+        deadline: path.deadline ? path.deadline.toISOString() : null,
+        deadlineText: path.deadlineText || undefined,
+        sourceConversationId: generationStatus?.sourceConversationId || undefined,
+        generationRunId: run.id,
+        userProfile: {}
+      },
+      analysis,
+      context: captureBackgroundJobContext(await this.ownerContextOverride(path.userId))
+    };
+    // 幂等键 = 本次认领的 generation run：同一 run 只允许一条阶段设计任务；
+    // 新的重试轮次会创建新的 run，因此不会被历史 dedupeKey 挡住。
+    await enqueueBackgroundJob({
+      jobType: 'learning.path.stage-enrichment-retry',
+      dedupeKey: `learning.path.stage-enrichment-retry:${run.id}`,
+      payload,
+      maxAttempts: 5
+    });
 
     return { retryCount, runId: run.id };
   }
@@ -267,23 +283,37 @@ class LearningService {
       subject: path.subject || '综合'
     };
 
-    runBackgroundTask('learning.path.stage-enrichment-append', () => enrichLearningPathWithAnderson(path.id, run.id, {
-      userId: path.userId,
-      description: path.description || path.title || path.name || '个性化学习路径',
-      subject: path.subject || undefined,
-      deadline: path.deadline || undefined,
-      deadlineText: path.deadlineText || undefined,
-      sourceConversationId: generationStatus?.sourceConversationId || undefined,
-      generationRunId: run.id,
-      userProfile: {}
-    }, analysis, {
-      appendOnly: true,
-      // 2026-11-11 三次真机：append 分支此前只传 appendOnly，stage-enrichment 内部又按
-      // listEmptyMilestoneIds 全量枚举 → 渐进模式下 stage 2 仍被一次性补齐。这里把调用方
-      // 已算好的目标阶段传下去，渐进模式再打 progressive（设计输入带学习者信号）。
-      restrictMilestoneIds: milestoneIds,
-      ...(isProgressiveStageDesignEnabled() ? { progressive: true } : {}),
-    }), { pathId: path.id, runId: run.id, userId: path.userId }, await this.ownerContextOverride(path.userId));
+    const payload: PathEnrichmentJobPayload = {
+      pathId: path.id,
+      runId: run.id,
+      data: {
+        userId: path.userId,
+        description: path.description || path.title || path.name || '个性化学习路径',
+        subject: path.subject || undefined,
+        deadline: path.deadline ? path.deadline.toISOString() : null,
+        deadlineText: path.deadlineText || undefined,
+        sourceConversationId: generationStatus?.sourceConversationId || undefined,
+        generationRunId: run.id,
+        userProfile: {}
+      },
+      analysis,
+      options: {
+        appendOnly: true,
+        // 2026-11-11 三次真机：append 分支此前只传 appendOnly，stage-enrichment 内部又按
+        // listEmptyMilestoneIds 全量枚举 → 渐进模式下 stage 2 仍被一次性补齐。这里把调用方
+        // 已算好的目标阶段传下去，渐进模式再打 progressive（设计输入带学习者信号）。
+        restrictMilestoneIds: milestoneIds,
+        ...(isProgressiveStageDesignEnabled() ? { progressive: true } : {}),
+      },
+      context: captureBackgroundJobContext(await this.ownerContextOverride(path.userId))
+    };
+    // 幂等键 = 本次认领的 generation run（追加轮次同样新建 run）：同一 run 不重复设计。
+    await enqueueBackgroundJob({
+      jobType: 'learning.path.stage-enrichment-append',
+      dedupeKey: `learning.path.stage-enrichment-append:${run.id}`,
+      payload,
+      maxAttempts: 5
+    });
 
     return { retryCount: appendCount, runId: run.id };
   }

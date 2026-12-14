@@ -91,7 +91,8 @@ describe('background-job 队列', () => {
   test('达到 maxAttempts 后落 failed，不再重试', async () => {
     let now = new Date();
     const maxAttempts = 2;
-    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts });
+    // 入队与抢占共用同一 now（与上一用例同因：入队默认取真实时钟，先于它的 now 会抢不到）。
+    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts, nextRunAt: now });
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const claimed = await claimNextBackgroundJob({ workerId: WORKER, now });

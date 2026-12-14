@@ -66,7 +66,9 @@ import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefr
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { enqueueBackgroundJob } from '../../jobs/background-job.service';
+import { captureBackgroundJobContext } from '../../jobs/background-job.context';
+import type { PathEnrichmentJobPayload } from '../../jobs/handlers/learning-path.jobs';
 import { getLearningPath } from '../queries/path-views.queries';
 import {
   createAndClaimGenerationRun,
@@ -79,7 +81,6 @@ import {
   startGenerationHeartbeat,
   updatePathGenerationStatus,
 } from './run-lifecycle';
-import { enrichLearningPathWithAnderson } from './stage-enrichment';
 import { isProgressiveStageDesignEnabled } from './progressive-design';
 
 import {
@@ -885,9 +886,21 @@ export async function generateLearningPath(data: GeneratePathData) {
   // 放行口径，否则「允许重建骨架、却不允许重建阶段」自相矛盾——真实事故里 stageDesign 因
   // PATH_MUTATION_HAS_COMPLETED_TEACHING_EVIDENCE 被取消，路径留下 active + 0 任务。
   const allowCompleted = (generationData.userProfile as any)?.replan?.forceReplace === true;
-  runBackgroundTask(
-    'learning.path.stage-enrichment',
-    () => enrichLearningPathWithAnderson(fullPath.id, stageRunId, generationData, analysis, {
+  const enrichmentPayload: PathEnrichmentJobPayload = {
+    pathId: fullPath.id,
+    runId: stageRunId,
+    data: {
+      userId: generationData.userId,
+      description: generationData.description,
+      subject: generationData.subject || undefined,
+      deadline: generationData.deadline ? new Date(generationData.deadline).toISOString() : null,
+      deadlineText: generationData.deadlineText || undefined,
+      sourceConversationId: generationData.sourceConversationId || undefined,
+      generationRunId: generationData.generationRunId,
+      userProfile: generationData.userProfile || {},
+    },
+    analysis,
+    options: {
       ...(progressive
         ? {
             progressive: true,
@@ -895,10 +908,27 @@ export async function generateLearningPath(data: GeneratePathData) {
           }
         : {}),
       ...(allowCompleted ? { allowCompleted: true } : {}),
-    }),
-    { pathId: fullPath.id, runId: stageRunId, userId: generationData.userId },
-    await ownerContextOverride(generationData.userId)
-  );
+    },
+    context: captureBackgroundJobContext(await ownerContextOverride(generationData.userId)),
+  };
+  try {
+    // 幂等键 = 本次 core 生成的 stageDesign run：同一 run 只设计一次；
+    // 入队失败不改变 generateLearningPath 对调用方的成功语义（阶段设计仍可由
+    // 启动恢复/重试轮询补齐），与迁移前 fire-and-forget 的 fail-open 一致。
+    await enqueueBackgroundJob({
+      jobType: 'learning.path.stage-enrichment',
+      dedupeKey: `learning.path.stage-enrichment:${stageRunId}`,
+      payload: enrichmentPayload,
+      maxAttempts: 5,
+    });
+  } catch (error) {
+    logger.warn('[path-generation] 阶段设计任务入队失败（fail-open，等待恢复/重试链补齐）', {
+      pathId: fullPath.id,
+      runId: stageRunId,
+      userId: generationData.userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   dashboardGuidanceSnapshotService.refreshInBackground(generationData.userId, 'path-created');
 
   return fullPath;
