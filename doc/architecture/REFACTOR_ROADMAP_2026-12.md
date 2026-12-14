@@ -209,6 +209,7 @@ npm run check:build
 | `d63cdd873` | Phase 3.1.2 详情页 URL 路径化 + 旧 query 兼容 |
 | `f5abcaee8` | Phase 3.1.1/3.1.3 四块前端巨石页拆解 |
 | `e062f5ffc` | Phase 3.2.1 分层门禁扩围 + Phase 4.2 ExecutionChannel / 路由策略 |
+| `db0c93e3e` | Phase 1.3 启动入口收敛 + Phase 2.2 重复 admin 挂载清理 |
 
 ### 本轮接手时的未提交工作区（2026-12-14 14:40）
 
