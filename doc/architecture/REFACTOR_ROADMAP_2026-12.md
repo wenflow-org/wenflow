@@ -133,8 +133,9 @@ npm run check:build
 4. [ ] **横切治理**
    - `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`（28+ 文件 / 116 处裸调用）。
    - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
-   - 所有 `v-html` / `innerHTML` 过 `DOMPurify`；`VisualCanvasSandbox.vue` 的 `postMessage` 校验 `event.source` + `origin`。
+   - [x] 所有 `v-html` / `innerHTML` 过 `DOMPurify`（2026-12-14 全量审计：AI 文本走 `plainMessageHtml`/`renderAiMessageHtml`；SVG 渲染器 `esc()` + 颜色/虚线白名单；hljs 输出自带转义；图标与 `ICONS` 为常量）；`VisualCanvasSandbox.vue` 的 `postMessage` 已校验 `event.source` + `origin === 'null'` 并补回归测试。
    - 样式 4 套 Token 折叠回 `--wf-*`；`check-token-literals.mjs` 改棘轮接 CI；归档 `WenFlow-Design-System/`。
+     - **偏离说明（2026-12-14）**：`scripts/check-token-literals.mjs` 文件头明确记录团队决策「2026-12-09 起不再有源码文本扫描型设计守卫」（`ADMIN_VISUAL_LAYER_SPEC §5`：只拦改动、不验证渲染）。因此**不接入 CI**，保留为迁移辅助与基线收缩工具；样式债由渲染层测试与评审兜底。当前基线已漂移（如 `V2LearningPage.vue` 76 → 95），如需继续收口需先用 `tokens:literals:baseline` 重刷，再逐批回落。
 
 ### 3.2 后端
 
