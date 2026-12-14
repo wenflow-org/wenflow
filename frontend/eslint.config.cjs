@@ -15,9 +15,7 @@ const noSilentEmptyCatch = require('./eslint-rules/no-silent-empty-catch.cjs');
 
 // 存量 any 冻结点（2026-09 审计）：清理后请同步删除对应条目。
 const ANY_FROZEN = [
-  'src/api/learning.ts',
   'src/stores/user.ts',
-  'src/utils/sse.ts',
   'src/views/LearningEvaluationPage.vue',
   'src/views/Profile.vue',
   'src/views/admin/AdminConsole.vue',

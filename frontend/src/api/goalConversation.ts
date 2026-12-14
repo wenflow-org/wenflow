@@ -1,129 +1,25 @@
 import api, { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { streamSsePost } from '@/utils/sse';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装与流式回调。
+import type {
+  GoalConversationEnvelope,
+  GoalConversationApiResponse,
+  GoalConversationContextMode,
+  GoalStreamAction,
+  SseDeltaEventPayload,
+  SseErrorEventPayload,
+  SseFinalEventPayload,
+} from '@wenflow/contracts';
 
-export interface GoalUnderstanding {
-  surface_goal?: string;
-  real_problem?: string;
-  /** 本次进入的确定度（2026-11-17）：exploratory=只抛主题、深度/用途未定。 */
-  entry_state?: 'focused' | 'exploratory';
-  /** 内容分型（goal 模型判定的 intent_type）。 */
-  intent_type?: string;
-  motivation?: string;
-  urgency?: string;
-  background_experience?: string;
-  background?: {
-    current_level?: string;
-    expected_time?: string;
-    available_time?: string;
-    constraints?: string[];
-    strengths?: string[];
-  };
-  pain_points?: string;
-  /** 用户自述的具体使用场景（未提供时为空；用于判断 real_problem 是用户事实还是系统推断） */
-  scenario?: string;
-  current_baseline?: {
-    level?: string;
-    evidence?: string;
-  };
-  available_resources?: {
-    time_budget?: string;
-    time_horizon?: string;
-    time_per_session?: string;
-  };
-  time_dimensions?: {
-    sessionsLengthMin?: number | null;
-    sessionsLengthSource?: 'explicit' | 'estimated' | 'default';
-    objectiveScopeHours?: number | null;
-  };
-  success_criteria?: {
-    observable_result?: string;
-    acceptance_check?: string;
-    time_window?: string;
-  };
-  constraints_and_boundaries?: string[];
-}
-
-/** 统一运行契约 envelope（与后端 RuntimeEnvelope 对齐） */
-export interface GoalRuntimeEnvelope {
-  artifact?: unknown;
-  businessState?: {
-    domain?: string;
-    phase?: string;
-    status?: string;
-    confidence?: number;
-    isTerminal?: boolean;
-    nextAction?: string | null;
-    reason?: string | null;
-  };
-  contextUpdate?: {
-    mode?: string;
-    stateOwner?: string;
-    nextState?: unknown | null;
-  };
-}
-
-/**
- * 会话终局类型（与后端 goal-conversation.exit.ts 对齐）：
- * - path_bound：已绑定学习路径，终局不可再聊；
- * - hard_blocked：分诊硬阻断，回复补充说明可重判；
- * - answer_only：模型一句话直答收口，没有路径，可继续补充目标；
- * - no_path：历史遗留/异常无路径终局（同样按可继续补充处理）。
- */
-export type GoalTerminalKind = 'path_bound' | 'hard_blocked' | 'answer_only' | 'no_path';
-
-export interface GoalConversationEnvelope {
-  userVisible: string;
-  internal: {
-    core: {
-      conversationId?: string | null;
-      stage: 'understanding' | 'proposing' | 'ready' | 'completed';
-      confidence: number;
-      isCompleted: boolean;
-      learningPath?: {
-        id: string;
-        status?: string;
-      } | null;
-      /** 分诊硬阻断终局（completed 且无路径，2026-11-05 P0）：前端据此展示阻断说明而非「路径已创建」 */
-      hardBlocked?: boolean;
-      /** 显式、持久的终局类型：恢复/重开 UI 的唯一判据，不再用「completed + 无路径」猜 */
-      terminalKind?: GoalTerminalKind | null;
-    };
-    ext: {
-      goalConversation: {
-        understanding: GoalUnderstanding;
-        nextQuestions?: string[];
-        quickReplies?: Array<{ text: string; icon?: string }>;
-        structuredData?: Record<string, unknown> | null;
-        confirmedProposal?: Record<string, unknown> | null;
-        confidenceScores?: Record<string, unknown> | null;
-        collected?: Record<string, unknown>;
-      };
-    };
-  };
-  /** 后端透传；存在时 stage/confidence 可优先取 businessState */
-  runtimeEnvelope?: GoalRuntimeEnvelope | null;
-  renderHints: {
-    quickReplies?: Array<{ text: string; icon?: string }>;
-  };
-  schemaVersion: 'agent-output-v1';
-  meta: {
-    source: string;
-    timestamp: string;
-    debug?: Record<string, unknown>;
-    messages?: Array<{
-      role: 'user' | 'ai';
-      content: string;
-      time: string;
-    }>;
-  };
-}
-
-interface GoalConversationApiResponse {
-  success: boolean;
-  data: GoalConversationEnvelope;
-}
-
-export type GoalConversationContextMode = 'recent' | 'full';
+export type {
+  GoalUnderstanding,
+  GoalRuntimeEnvelope,
+  GoalTerminalKind,
+  GoalConversationEnvelope,
+  GoalConversationApiResponse,
+  GoalConversationContextMode,
+  GoalStreamAction,
+} from '@wenflow/contracts';
 
 interface GoalConversationRequestOptions {
   contextMode?: GoalConversationContextMode;
@@ -198,7 +94,6 @@ export async function regenerateGoalConversation(
  * 失败时 reject，错误对象携带来源标记（transport=true 可安全回退非流式；
  * serverError=true 为服务端业务失败；422 恢复信封在 error.data）。
  */
-export type GoalStreamAction = 'start' | 'reply' | 'regenerate';
 
 /** 流式回调：后端 SSE 每收到一个 delta（模型输出 token 流）时触发。
     goal skill 为 JSON 输出，delta 为原始模型文本；最终以 final envelope 为准。 */
@@ -252,23 +147,27 @@ async function streamGoalRequest(
       onEvent: (event, data) => {
         if (event === 'final') {
           receivedAnything = true;
-          envelope = data?.data || data || null;
+          const finalPayload = data as SseFinalEventPayload<GoalConversationEnvelope> | null;
+          envelope = finalPayload?.data || (finalPayload as GoalConversationEnvelope | null);
         } else if (event === 'delta') {
           // 模型输出 token 流：实时上屏（渐进渲染），final 到达后以 envelope 为准替换
           receivedAnything = true;
-          if (typeof data?.text === 'string') onDelta?.(data.text);
+          const deltaPayload = data as SseDeltaEventPayload | null;
+          if (typeof deltaPayload?.text === 'string') onDelta?.(deltaPayload.text);
         } else if (event === 'error') {
           receivedAnything = true;
           // 恢复信封**只在 422/结构化输出错误**时成立（对齐后端 `resolveGoalError`）。
           // 其余错误（如 409 路径变更冲突）的 data 是 `{ details }` 这类业务细节：若把它当恢复
           // 信封喂给 `applyEnvelope`，会按"缺字段"把目标对话重置、且不弹任何提示（18 号复核报告 P1-6）。
-          const isRecoveryEnvelope = data?.status === 422 || data?.code === 'STRUCTURED_OUTPUT_INVALID';
+          const errorPayload = data as SseErrorEventPayload | null;
+          const isRecoveryEnvelope = errorPayload?.status === 422 || errorPayload?.code === 'STRUCTURED_OUTPUT_INVALID';
+          const errorData = errorPayload?.data as { details?: unknown } | undefined;
           serverError = {
-            code: data?.code,
-            status: data?.status,
-            message: data?.message || '处理失败',
-            data: isRecoveryEnvelope ? data?.data : undefined,
-            details: data?.data?.details
+            code: errorPayload?.code,
+            status: errorPayload?.status,
+            message: errorPayload?.message || '处理失败',
+            data: isRecoveryEnvelope ? errorPayload?.data : undefined,
+            details: errorData?.details
           };
         }
       }

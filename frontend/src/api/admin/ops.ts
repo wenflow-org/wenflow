@@ -2,6 +2,10 @@
 // 成本 / Goal 会话 / 公告 / MCP / 插件 / 运维工具 / 通知 / 内容抽检。
 import { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { adminAxios } from './client';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
+import type { TokenCostScope, NotificationItem, ContentReviewItem } from '@wenflow/contracts';
+
+export type { TokenCostScope, NotificationItem, ContentReviewItem } from '@wenflow/contracts';
 
 /* token-cost 四个端点是全表聚合慢查询（冷载实测 7 天窗 ~11.6s、90 天窗 ~21.7s；
    负载下可超默认 30s 被 axios abort——走查 F8-3 的 net::ERR_ABORTED @30007ms）。
@@ -11,9 +15,6 @@ const TOKEN_COST_REQUEST_TIMEOUT_MS = 120000;
 /**
  * Token 成本统计（LLM 用量与成本透视）
  */
-/** 成本页账号口径（2026-12-02）：all=全部 / real=仅非虚拟账号 / virtual=仅虚拟学习者 */
-export type TokenCostScope = 'all' | 'real' | 'virtual'
-
 export const adminTokenCostApi = {
   /** 总览：总量 / 调用数 / 失败数 / prompt·completion 拆分 / 按天趋势（含逐日金额） */
   getSummary: async (params?: { days?: number; scope?: TokenCostScope }) => {
@@ -193,19 +194,6 @@ export const adminDevtoolsApi = {
 // 后端：backend/src/routes/admin/notifications.ts
 // ============================================================
 
-export interface NotificationItem {
-  id: string;
-  userId: string;
-  title: string;
-  body: string | null;
-  kind: string;
-  link: string | null;
-  isRead: boolean;
-  readAt: string | null;
-  createdAt: string;
-  user: { id: string; name: string; email: string } | null;
-}
-
 export const adminNotificationsApi = {
   list: async (params?: { page?: number; limit?: number; userId?: string; kind?: string; unreadOnly?: boolean; sort?: 'createdAt' | 'isRead'; order?: 'asc' | 'desc' }) => {
     return adminAxios.get<{ success: boolean; data: { items: NotificationItem[]; pagination: { total: number; page: number; limit: number }; unreadTotal: number } }>(
@@ -226,14 +214,6 @@ export const adminNotificationsApi = {
 };
 
 /* ===== 运营可观测（2026-10-21）：洞察可靠性 / 内容抽检 ===== */
-
-export interface ContentReviewItem {
-  messageId: number
-  sessionId: string
-  userId: string
-  content: string
-  label: { verdict: string; note?: string; labeledAt?: string } | null
-}
 
 export const adminOpsApi = {
   insightReliability: async (userId: string, pathId?: string) => {

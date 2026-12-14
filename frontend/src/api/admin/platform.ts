@@ -1,6 +1,23 @@
 // Admin 管理 API — 平台域
 // 总览统计 / 平台设置 / 用户 / 学习者模型 / 记忆复习 / 课堂 / Agent / 运行时定义 / 成就 / 学习内容。
 import { adminAxios } from './client';
+// 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
+import type {
+  RegistrationSettings,
+  AchievementDef,
+  AchievementRecord,
+  LearningPathRow,
+  LearningContentStats,
+} from '@wenflow/contracts';
+
+export type {
+  RegistrationSettings,
+  AchievementDef,
+  AchievementRecord,
+  LearningPathRow,
+  LearningContentStats,
+} from '@wenflow/contracts';
+
 
 /**
  * 平台统计 API
@@ -41,12 +58,6 @@ export const adminDashboardApi = {
 /**
  * 平台开关设置 API
  */
-export interface RegistrationSettings {
-  registrationEnabled: boolean;
-  registerIpQuotaEnabled?: boolean;
-  registerIpDailyQuota?: number;
-}
-
 export const adminPlatformSettingsApi = {
   getRegistrationSetting: async (): Promise<{ data: { data: RegistrationSettings } }> => {
     return adminAxios.get('/admin/settings/registration');
@@ -409,31 +420,6 @@ export const getUserIncludingDeleted = async (userId: string) => {
 // 后端：backend/src/routes/admin/achievements.ts
 // ============================================================
 
-export interface AchievementDef {
-  id: string;
-  type: string;
-  name: string;
-  description: string;
-  icon: string;
-  xpReward: number;
-  requirement: { type: string; value: number | string };
-  unlockCount: number;
-}
-
-export interface AchievementRecord {
-  id: string;
-  userId: string;
-  type: string;
-  title: string;
-  description: string | null;
-  iconUrl: string | null;
-  xpReward: number;
-  completed: boolean;
-  earnedAt: string | null;
-  createdAt: string;
-  user: { id: string; name: string; email: string; isVirtualLearner: boolean } | null;
-}
-
 export const adminAchievementsApi = {
   getDefinitions: async () => {
     return adminAxios.get<{ success: boolean; data: AchievementDef[] }>('/admin/achievements/definitions');
@@ -456,37 +442,6 @@ export const adminAchievementsApi = {
 // 内容管理（admin 后台：学习路径治理）
 // 后端：backend/src/routes/admin/learning-content.ts
 // ============================================================
-
-export interface LearningPathRow {
-  id: string;
-  title: string;
-  subject: string;
-  status: string;
-  difficulty: string;
-  estimatedHours: number | null;
-  totalMilestones: number;
-  completedMilestones: number;
-  /** 子任务口径进度（2026-10-31 外部评审 P1-2）：与学员概览/座舱 Path 步点同源；旧部署缺省回退里程碑口径 */
-  totalTasks?: number;
-  completedTasks?: number;
-  aiGenerated: boolean;
-  createdAt: string;
-  updatedAt: string;
-  /** 真墙钟「最近活动」（后端派生；updatedAt 会被虚拟学习者的模拟钟写成未来日期，列表按此排序/展示） */
-  lastActivityAt?: string | null;
-  deadline: string | null;
-  user: { id: string; name: string; email: string; isVirtualLearner: boolean } | null;
-  milestoneStatuses: string[];
-  milestoneCount: number;
-}
-
-export interface LearningContentStats {
-  total: number;
-  byStatus: Record<string, number>;
-  bySubject: Array<{ subject: string; count: number }>;
-  totalMilestones: number;
-  totalTasks: number;
-}
 
 export const adminLearningContentApi = {
   listPaths: async (params?: {

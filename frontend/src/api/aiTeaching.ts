@@ -1,5 +1,13 @@
 import api, { AI_REQUEST_TIMEOUT } from '../utils/api';
 import { streamSsePost } from '../utils/sse';
+import type {
+  SseCheckpointJudgement,
+  SseDeltaEventPayload,
+  SseErrorEventPayload,
+  SseFinalEventPayload,
+  SseJudgementEventPayload,
+  SseProgressEventPayload,
+} from '@wenflow/contracts';
 
 /**
  * 回合写入幂等键（2026-10-20）。
@@ -771,24 +779,30 @@ export const aiTeachingAPI = {
         idleTimeoutMs: 120_000,
         headers: { 'Idempotency-Key': handlers.idempotencyKey || createTeachingIdempotencyKey('msg') },
         onEvent: (event, data) => {
-          if (event === 'delta' && typeof data?.text === 'string') {
-            receivedAnything = true;
-            handlers.onDelta(data.text);
+          if (event === 'delta') {
+            const deltaPayload = data as SseDeltaEventPayload | null;
+            if (typeof deltaPayload?.text === 'string') {
+              receivedAnything = true;
+              handlers.onDelta(deltaPayload.text);
+            }
           } else if (event === 'restart') {
             receivedAnything = true;
             handlers.onRestart?.();
           } else if (event === 'progress') {
             // 编排层阶段提示（2026-11-23 补充材料同轮复调）：「正在查阅外部资料」状态行
-            handlers.onProgress?.(String(data?.stage || ''), String(data?.topic || ''));
+            const progressPayload = data as SseProgressEventPayload | null;
+            handlers.onProgress?.(String(progressPayload?.stage || ''), String(progressPayload?.topic || ''));
           } else if (event === 'final') {
             receivedAnything = true;
-            result = data?.data || data || null;
+            const finalPayload = data as SseFinalEventPayload<MessageResult> | null;
+            result = finalPayload?.data || (finalPayload as MessageResult | null);
           } else if (event === 'error') {
             receivedAnything = true;
+            const errorPayload = data as SseErrorEventPayload | null;
             serverError = {
-              code: data?.code,
-              status: data?.status,
-              message: data?.message || '生成失败'
+              code: errorPayload?.code,
+              status: errorPayload?.status,
+              message: errorPayload?.message || '生成失败'
             };
           }
         }
@@ -842,21 +856,26 @@ export const aiTeachingAPI = {
         headers: { 'Idempotency-Key': handlers.idempotencyKey || createTeachingIdempotencyKey('cont') },
         idleTimeoutMs: 120_000,
         onEvent: (event, data) => {
-          if (event === 'delta' && typeof data?.text === 'string') {
-            receivedAnything = true;
-            handlers.onDelta(data.text);
+          if (event === 'delta') {
+            const deltaPayload = data as SseDeltaEventPayload | null;
+            if (typeof deltaPayload?.text === 'string') {
+              receivedAnything = true;
+              handlers.onDelta(deltaPayload.text);
+            }
           } else if (event === 'restart') {
             receivedAnything = true;
             handlers.onRestart?.();
           } else if (event === 'final') {
             receivedAnything = true;
-            result = data?.data || data || null;
+            const finalPayload = data as SseFinalEventPayload<MessageResult> | null;
+            result = finalPayload?.data || (finalPayload as MessageResult | null);
           } else if (event === 'error') {
             receivedAnything = true;
+            const errorPayload = data as SseErrorEventPayload | null;
             serverError = {
-              code: data?.code,
-              status: data?.status,
-              message: data?.message || '恢复续讲失败'
+              code: errorPayload?.code,
+              status: errorPayload?.status,
+              message: errorPayload?.message || '恢复续讲失败'
             };
           }
         }
@@ -915,13 +934,15 @@ export const aiTeachingAPI = {
         onEvent: (event, data) => {
           if (event === 'final') {
             receivedAnything = true;
-            result = data?.data || data || null;
+            const finalPayload = data as SseFinalEventPayload<PeerMessageResult> | null;
+            result = finalPayload?.data || (finalPayload as PeerMessageResult | null);
           } else if (event === 'error') {
             receivedAnything = true;
+            const errorPayload = data as SseErrorEventPayload | null;
             serverError = {
-              code: data?.code,
-              status: data?.status,
-              message: data?.message || '生成失败'
+              code: errorPayload?.code,
+              status: errorPayload?.status,
+              message: errorPayload?.message || '生成失败'
             };
           }
         }
@@ -1192,19 +1213,27 @@ export const aiTeachingAPI = {
           onEvent: (event, data) => {
             if (event === 'judgement') {
               receivedAnything = true;
-              const j = (data?.judgement ?? data) as { passed: boolean; judgedBy: string; detail: string | null };
-              handlers.onJudgement?.(j);
-            } else if (event === 'delta' && typeof data?.text === 'string') {
-              receivedAnything = true;
-              handlers.onDelta?.(data.text);
+              const judgementPayload = data as SseJudgementEventPayload | null;
+              const judged = judgementPayload && 'judgement' in judgementPayload
+                ? judgementPayload.judgement
+                : (judgementPayload as SseCheckpointJudgement | null);
+              if (judged) handlers.onJudgement?.(judged);
+            } else if (event === 'delta') {
+              const deltaPayload = data as SseDeltaEventPayload | null;
+              if (typeof deltaPayload?.text === 'string') {
+                receivedAnything = true;
+                handlers.onDelta?.(deltaPayload.text);
+              }
             } else if (event === 'restart') {
               receivedAnything = true;
               handlers.onRestart?.();
             } else if (event === 'final') {
               receivedAnything = true;
-              result = (data?.data ?? data) as CheckpointSubmitResult;
+              const finalPayload = data as SseFinalEventPayload<CheckpointSubmitResult> | null;
+              result = (finalPayload?.data ?? finalPayload) as CheckpointSubmitResult;
             } else if (event === 'error') {
-              serverError = String(data?.message || '提交失败');
+              const errorPayload = data as SseErrorEventPayload | null;
+              serverError = String(errorPayload?.message || '提交失败');
             } else if (event === 'done') {
               if (settled) return;
               settled = true;
