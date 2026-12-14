@@ -6,6 +6,7 @@ import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 import { sessionStorageSafe } from '../utils/storage';
 import { legacyRedirects } from './legacyRedirects';
+import { adminRoutes } from './adminRoutes';
 
 function syncThemeForRoute(_path: string) {
   applyDocumentTheme(readTheme());
@@ -151,18 +152,10 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/Login.vue'),
     meta: { title: '管理员登录' }
   },
-  {
-    path: '/admin',
-    redirect: '/admin/overview'
-  },
   ...legacyRedirects,
-  {
-    // 管理控制台：/admin/:page 反映当前页面（深链/前进后退），动态段置于静态路由之后
-    path: '/admin/:page?',
-    name: 'AdminConsole',
-    component: () => import('@/views/admin/AdminConsole.vue'),
-    meta: { title: '管理控制台', requiresAdminAuth: true }
-  },
+  /* 管理控制台（Phase 3.1.2）：/admin/<scene> 是嵌套路由，scene 由匹配到的子路由决定；
+     对外 URL / 旧别名 / ?view=&id= 详情形态全部保持不变。路由表见 router/adminRoutes.ts。 */
+  ...adminRoutes,
   {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',

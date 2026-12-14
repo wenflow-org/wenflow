@@ -21,7 +21,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { nextTick } from 'vue'
 // ?raw 读源码：接线断言（openSubPage('skill') / 无 SkillDrawer 引用）对源文本做白盒校验
 import SkillsSource from '../Skills.vue?raw'
-import { DETAIL_COMPONENTS } from '../AdminConsole.vue'
+import { DETAIL_COMPONENTS } from '../admin-shell/scenes'
 import SkillDetail from '../SkillDetail.vue'
 import Skills from '../Skills.vue'
 import { subPage, closeSubPage, dataSource, liveSkillStatsMap, intent } from '../store'

@@ -8,10 +8,11 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
-import { createRouter, createMemoryHistory } from 'vue-router';
-import { nextTick } from 'vue';
-import AdminConsole from '../AdminConsole.vue';
-import { SCENE_COMPONENTS, LIST_SCROLL_MEMORY, listScrollKeyOf } from '../AdminConsole.vue';
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router';
+import { defineComponent, h, nextTick } from 'vue';
+import AdminShell from '../AdminShell.vue';
+import { SCENE_COMPONENTS, LIST_SCROLL_MEMORY, listScrollKeyOf } from '../admin-shell/scenes';
+import { adminRoutes } from '@/router/adminRoutes';
 import { ADMIN_SCENES } from '../manifest';
 import Overview from '../Overview.vue';
 import { intent, subPage, openSubPage, closeSubPage } from '../store';
@@ -100,17 +101,26 @@ function mockScrollTop(el: HTMLElement) {
 }
 
 function makeRouter() {
+  // Phase 3.1.2：直接装真实管理端路由表（父 AdminShell + 每场景子路由），
+  // 冒烟覆盖的 URL/深链/未知页行为与线上逐字一致。
   return createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/admin/:page?', name: 'AdminConsole', component: AdminConsole }]
+    routes: adminRoutes
   });
 }
+
+/* 用一层 <router-view/> 作为挂载宿主：AdminShell 是父路由组件，其内部
+   <router-view/> 需要拿到 depth=1（直接 mount AdminShell 会渲染父记录自身）。 */
+const AdminShellHost = defineComponent({
+  name: 'AdminShellHost',
+  render: () => h(RouterView)
+});
 
 async function mountConsole(initialPath: string) {
   const router = makeRouter();
   await router.push(initialPath);
   await router.isReady();
-  const wrapper = mount(AdminConsole, {
+  const wrapper = mount(AdminShellHost, {
     global: { plugins: [router] },
     attachTo: document.body
   });
@@ -146,6 +156,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
 
   it('boot 完成并默认渲染 Overview（无整页错误）', async () => {
     const { wrapper } = await mountConsole('/admin/overview');
+    expect(wrapper.findComponent(AdminShell).exists()).toBe(true);
     expect(wrapper.find('.ac-error').exists()).toBe(false);
     expect(wrapper.find('.ac-boot').exists()).toBe(false);
     expect(wrapper.findComponent(Overview).exists()).toBe(true);
@@ -163,7 +174,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
       expect(item, `菜单项缺失：${scene.label}`).toBeDefined();
       await item!.trigger('click');
       await settle();
-      expect(router.currentRoute.value.params.page, `点击「${scene.label}」路由未跳转`).toBe(scene.id);
+      expect(router.currentRoute.value.meta.sceneId, `点击「${scene.label}」路由未跳转`).toBe(scene.id);
       expect(
         wrapper.findComponent(SCENE_COMPONENTS[scene.id] as never),
         `点击「${scene.label}」对应组件未渲染`
@@ -174,7 +185,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
 
   it('深链直达 /admin/skills 渲染 Skill 目录', async () => {
     const { wrapper, router } = await mountConsole('/admin/skills');
-    expect(router.currentRoute.value.params.page).toBe('skills');
+    expect(router.currentRoute.value.path).toBe('/admin/skills');
     expect(wrapper.findComponent(SCENE_COMPONENTS.skills as never)).toBeTruthy();
   });
 
@@ -195,7 +206,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     const { wrapper, router } = await mountConsole('/admin/overview');
     await settle();
     // URL 为准：scene/intent 均归一为 overview，未被历史意图改写
-    expect(router.currentRoute.value.params.page).toBe('overview');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
     expect(intent.scene).toBe('overview');
     expect(wrapper.findComponent(Overview).exists()).toBe(true);
   });
@@ -406,6 +417,21 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     expect(subPage.value).toBeNull();
   });
 
+  /* 详情带来源链（二级 → 三级）时切到别的场景：必须直接清空详情，
+     不能走 closeSubPage 的 from 回退——否则会在新场景 URL 下重新打开来源详情。 */
+  it('详情链开着时切场景：直接清空详情，不回退到 from 页', async () => {
+    const { router } = await mountConsole('/admin/people');
+    await settle();
+    openSubPage('session-real', 'ts_1', { from: { view: 'user', id: 'user_abc', label: 'cs' } });
+    await settle();
+    expect(subPage.value).toMatchObject({ view: 'session-real', id: 'ts_1' });
+    await router.push('/admin/skills');
+    await settle();
+    expect(subPage.value).toBeNull();
+    expect(router.currentRoute.value.query.view).toBeUndefined();
+    expect(router.currentRoute.value.query.id).toBeUndefined();
+  });
+
   /* 跨页跳转可带目标页预筛（2026-10-26 导航收口）：侧栏角标把「近 7 天失败」的口径带进
      执行日志，落地即筛、可刷新可分享。2026-10-31 起页面默认档 = 近 7 天，range=week
      属默认值不再写 URL（filterSnapshot 只存非默认值）；status=err 非默认仍落 URL。 */
@@ -415,7 +441,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     await nextTick();
     wrapper.findComponent({ name: 'Shell' }).vm.$emit('navigate', 'execution-logs', { range: 'week', status: 'err' });
     await settle();
-    expect(router.currentRoute.value.params.page).toBe('execution-logs');
+    expect(router.currentRoute.value.meta.sceneId).toBe('execution-logs');
     expect(router.currentRoute.value.query).toMatchObject({ status: 'err' });
     expect(router.currentRoute.value.query.range).toBeUndefined();
   });
@@ -430,7 +456,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
 
     await router.push('/admin/skill-workbench?skill=goal-conversation');
     await settle();
-    expect(router.currentRoute.value.params.page).toBe('skill-workbench');
+    expect(router.currentRoute.value.meta.sceneId).toBe('skill-workbench');
     expect(router.currentRoute.value.query.skill).toBeUndefined();
     expect(router.currentRoute.value.query.view).toBe('skill');
     expect(router.currentRoute.value.query.id).toBe('goal-conversation');

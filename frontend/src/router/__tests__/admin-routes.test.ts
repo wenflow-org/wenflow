@@ -32,12 +32,10 @@ afterEach(() => {
 });
 
 describe('Admin 路由重定向', () => {
-  it('/admin 解析到 AdminConsole 路由（无 page 参数，组件内回退 overview）', async () => {
-    // 注：/admin/:page?（可选参数）在 vue-router 评分中先于静态 /admin 命中，
-    // 静态 redirect 记录不生效——由 AdminConsole 组件自身回退 overview（冒烟测试覆盖）
+  it('/admin 归一为 /admin/overview（嵌套路由空子路径 redirect）', async () => {
     await router.push('/admin');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
+    expect(router.currentRoute.value.meta.sceneId).toBe('overview');
   });
 
   it('旧 URL 重定向矩阵（控制台别名 / 已下线页 / 改名深链）', async () => {
@@ -243,15 +241,15 @@ describe('Admin 路由重定向', () => {
 describe('Admin 主路由解析', () => {
   it('/admin/users → /admin/people（2026-10-04 学习状态拆页后单视图，tab 归零）', async () => {
     await router.push('/admin/users');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('people');
+    expect(router.currentRoute.value.path).toBe('/admin/people');
+    expect(router.currentRoute.value.meta.sceneId).toBe('people');
     expect(router.currentRoute.value.query.tab).toBeUndefined();
   });
 
   it('/admin/skills/:agentId → Skill 详情二级页重定向（2026-10-15：设计页平铺后收敛；?tab= 映射进 ?skdTab=）', async () => {
     await router.push('/admin/skills/goal-agent');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
     expect(router.currentRoute.value.path).toBe('/admin/skills');
+    expect(router.currentRoute.value.meta.sceneId).toBe('skills');
     expect(router.currentRoute.value.query).toMatchObject({ view: 'skill', id: 'goal-agent' });
     // 旧页签参数映射进详情页独立键（不与列表 ?tab= 串键）
     await router.push('/admin/skills/goal-agent?tab=versions');
@@ -259,41 +257,45 @@ describe('Admin 主路由解析', () => {
     expect(router.currentRoute.value.query.tab).toBeUndefined();
   });
 
-  it('/admin/skill-workbench → AdminConsole 场景（Skill 工作台，旧 :agentId? 路由不再吞单段路径）', async () => {
+  it('/admin/skill-workbench → 隐藏场景路由（Skill 工作台，旧 :agentId? 路由不再吞单段路径）', async () => {
     await router.push('/admin/skill-workbench');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('skill-workbench');
+    expect(router.currentRoute.value.path).toBe('/admin/skill-workbench');
+    expect(router.currentRoute.value.meta.sceneId).toBe('skill-workbench');
   });
 
   it('/admin/health-center → 健康中心独立场景（2026-09-29 从 Skill 宿主 tab 释放）', async () => {
     await router.push('/admin/health-center?refresh=1');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('health-center');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.meta.sceneId).toBe('health-center');
     expect(router.currentRoute.value.query.refresh).toBe('1');
   });
 
   it('/admin/health → /admin/health-center（直觉 URL 兼容，query 透传）', async () => {
     await router.push('/admin/health?refresh=1');
-    expect(router.currentRoute.value.params.page).toBe('health-center');
+    expect(router.currentRoute.value.path).toBe('/admin/health-center');
+    expect(router.currentRoute.value.meta.sceneId).toBe('health-center');
     expect(router.currentRoute.value.query.refresh).toBe('1');
   });
 
   it('/admin/batch-experiments → /admin/virtual-learners（批量实验 2026-10-04 下线，旧深链兼容）', async () => {
     await router.push('/admin/batch-experiments?includeTest=true');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('virtual-learners');
+    expect(router.currentRoute.value.path).toBe('/admin/virtual-learners');
+    expect(router.currentRoute.value.meta.sceneId).toBe('virtual-learners');
     expect(router.currentRoute.value.query.includeTest).toBe('true');
   });
 
-  it('未知 page 仍解析到 AdminConsole（组件内回退 overview）', async () => {
+  it('未知 page 由 catch-all 子路由提示并归一 /admin/overview', async () => {
     await router.push('/admin/bogus-page');
-    expect(router.currentRoute.value.name).toBe('AdminConsole');
-    expect(router.currentRoute.value.params.page).toBe('bogus-page');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
+    expect(router.currentRoute.value.meta.sceneId).toBe('overview');
   });
 });
 
 describe('Admin 鉴权守卫', () => {
   it('无会话访问受保护页 → 重定向 /admin/login 并携带 redirect', async () => {
+    // 先离开 /admin 落点：上一用例的未知 page 已在路由层归一为 /admin/overview，
+    // 同一地址重复 push 不会触发导航守卫。
+    await router.push('/login');
     setAdminSession(false);
     // 2026-12-08：标记缺失时守卫会用 HttpOnly cookie 自举一次，这里显式给出「后端没有会话」
     const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockRejectedValue({ message: '会话已失效，请重新登录', status: 401 });
@@ -311,6 +313,7 @@ describe('Admin 鉴权守卫', () => {
      但 HttpOnly cookie 仍有效时，此前直接被踢回登录页——注释承诺过的 cookie 自举只做在
      相反的方向（有标记访问登录页）。现在补上这一侧。 */
   it('标记丢失但 cookie 会话有效 → 自举恢复标记并放行，不弹登录页', async () => {
+    await router.push('/login');
     setAdminSession(false);
     const getMeSpy = vi.spyOn(adminAuthApi, 'getMe').mockResolvedValue({ status: 200 } as never);
     try {
