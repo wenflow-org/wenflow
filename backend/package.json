@@ -139,7 +139,7 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
-    "axios": "^1.6.5",
+    "axios": "^1.22.0",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -160,7 +160,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
-    "@types/bcrypt": "^5.0.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
@@ -169,7 +168,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/multer": "^2.2.0",
-    "@types/node": "^20.11.5",
+    "@types/node": "^22.20.8",
     "@typescript-eslint/eslint-plugin": "^8.67.0",
     "@typescript-eslint/parser": "^8.67.0",
     "eslint": "^8.57.1",
