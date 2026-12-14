@@ -30,6 +30,7 @@ import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-sc
 import { auditCleanupService } from '../services/audit-cleanup.service';
 import { logRetentionService } from '../services/log-retention.service';
 import { ttlCleanupService } from '../services/ttl-cleanup.service';
+import { backgroundJobWorker } from '../services/jobs/background-job.worker';
 import { virtualSessionReclaimService } from '../virtual-lab/session-reclaim.service';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
 import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
@@ -42,6 +43,8 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   logRetentionService.start(lifecycle);
   auditCleanupService.start(lifecycle);
   ttlCleanupService.start(lifecycle);
+  // 重型任务队列（Phase 2.4）：无注册 handler 时不启定时器
+  backgroundJobWorker.start();
   virtualSessionReclaimService.start(lifecycle);
   // 日期模拟自动推进（默认关；仅对 simulationClock.autoAdvance=true 的非终态会话生效）
   startSimulatedDayScheduler();

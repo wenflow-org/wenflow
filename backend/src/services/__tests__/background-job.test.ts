@@ -1,0 +1,187 @@
+import prisma from '../../config/database';
+import {
+  backgroundJobRetryDelayMs,
+  claimNextBackgroundJob,
+  completeBackgroundJob,
+  enqueueBackgroundJob,
+  failBackgroundJob,
+  getBackgroundJob,
+  heartbeatBackgroundJob,
+  recoverExpiredBackgroundJobLeases,
+} from '../jobs/background-job.service';
+import { BackgroundJobWorker } from '../jobs/background-job.worker';
+
+const WORKER = 'test-worker';
+
+beforeEach(async () => {
+  await prisma.background_jobs.deleteMany();
+});
+
+afterAll(async () => {
+  await prisma.background_jobs.deleteMany();
+});
+
+describe('background-job 队列', () => {
+  test('入队 → 抢占 → 完成，attempts 在抢占时递增', async () => {
+    const job = await enqueueBackgroundJob({ jobType: 'demo.echo', payload: { n: 1 } });
+    expect(job.status).toBe('pending');
+    expect(job.payloadJson).toBe('{"n":1}');
+
+    const claimed = await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 30_000 });
+    expect(claimed?.id).toBe(job.id);
+    expect(claimed?.status).toBe('running');
+    expect(claimed?.attempts).toBe(1);
+    expect(claimed?.lockOwner).toBe(WORKER);
+    expect(claimed?.lockedUntil).toBeTruthy();
+
+    expect(await completeBackgroundJob(job.id, WORKER)).toBe(true);
+    const done = await getBackgroundJob(job.id);
+    expect(done?.status).toBe('completed');
+    expect(done?.lockedUntil).toBeNull();
+  });
+
+  test('dedupeKey 相同只保留一条，重复入队返回已有行', async () => {
+    const first = await enqueueBackgroundJob({
+      jobType: 'demo.dedupe',
+      dedupeKey: 'user-1:path-9',
+      payload: { v: 1 },
+    });
+    const second = await enqueueBackgroundJob({
+      jobType: 'demo.dedupe',
+      dedupeKey: 'user-1:path-9',
+      payload: { v: 2 },
+    });
+    expect(second.id).toBe(first.id);
+    expect(second.payloadJson).toBe('{"v":1}');
+    expect(await prisma.background_jobs.count()).toBe(1);
+  });
+
+  test('未到 nextRunAt 的任务不会被抢占', async () => {
+    const now = new Date();
+    await enqueueBackgroundJob({
+      jobType: 'demo.later',
+      nextRunAt: new Date(now.getTime() + 60_000),
+    });
+    expect(await claimNextBackgroundJob({ workerId: WORKER, now })).toBeNull();
+  });
+
+  test('jobTypes 过滤只抢指定类型', async () => {
+    await enqueueBackgroundJob({ jobType: 'demo.a' });
+    await enqueueBackgroundJob({ jobType: 'demo.b' });
+    const claimed = await claimNextBackgroundJob({ workerId: WORKER, jobTypes: ['demo.b'] });
+    expect(claimed?.jobType).toBe('demo.b');
+    expect(await claimNextBackgroundJob({ workerId: WORKER, jobTypes: ['demo.b'] })).toBeNull();
+  });
+
+  test('失败未达上限时回到 pending 并按指数退避排期', async () => {
+    const now = new Date('2026-12-14T10:00:00Z');
+    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts: 3 });
+    await claimNextBackgroundJob({ workerId: WORKER, now });
+
+    const status = await failBackgroundJob(job.id, WORKER, new Error('boom'), now);
+    expect(status).toBe('pending');
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('pending');
+    expect(row?.lastError).toBe('boom');
+    expect(row?.nextRunAt?.getTime()).toBe(now.getTime() + backgroundJobRetryDelayMs(1));
+  });
+
+  test('达到 maxAttempts 后落 failed，不再重试', async () => {
+    let now = new Date();
+    const maxAttempts = 2;
+    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts });
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const claimed = await claimNextBackgroundJob({ workerId: WORKER, now });
+      expect(claimed?.id).toBe(job.id);
+      await failBackgroundJob(job.id, WORKER, new Error(`boom-${attempt}`), now);
+      // 失败后按退避排期，下一次抢占必须落在 nextRunAt 之后
+      now = new Date(now.getTime() + backgroundJobRetryDelayMs(attempt + 1));
+    }
+
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('failed');
+    expect(row?.attempts).toBe(maxAttempts);
+    expect(row?.finishedAt).toBeTruthy();
+    expect(await claimNextBackgroundJob({ workerId: WORKER, now })).toBeNull();
+  });
+
+  test('租约过期的 running 行被回收为 pending', async () => {
+    const now = new Date();
+    const job = await enqueueBackgroundJob({ jobType: 'demo.stale' });
+    await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 1_000, now });
+
+    const recovered = await recoverExpiredBackgroundJobLeases(
+      new Date(now.getTime() + 2_000)
+    );
+    expect(recovered).toBe(1);
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('pending');
+    expect(row?.lockOwner).toBeNull();
+    expect(row?.lastError).toBe('LEASE_EXPIRED');
+  });
+
+  test('heartbeat 只对仍持有租约的 worker 生效', async () => {
+    const job = await enqueueBackgroundJob({ jobType: 'demo.lease' });
+    await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 30_000 });
+    expect(await heartbeatBackgroundJob(job.id, 'other-worker')).toBe(false);
+    expect(await heartbeatBackgroundJob(job.id, WORKER)).toBe(true);
+  });
+});
+
+describe('background-job worker', () => {
+  test('执行已注册 handler 并落 completed', async () => {
+    const seen: unknown[] = [];
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.ok',
+      async (payload) => {
+        seen.push(payload);
+      }
+    );
+    const job = await enqueueBackgroundJob({ jobType: 'demo.ok', payload: { hello: 'world' } });
+
+    await worker.tick();
+
+    expect(seen).toEqual([{ hello: 'world' }]);
+    expect((await getBackgroundJob(job.id))?.status).toBe('completed');
+  });
+
+  test('handler 抛错时按重试策略回到 pending', async () => {
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.boom',
+      async () => {
+        throw new Error('handler failed');
+      }
+    );
+    const job = await enqueueBackgroundJob({ jobType: 'demo.boom', maxAttempts: 3 });
+
+    await worker.tick();
+
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('pending');
+    expect(row?.attempts).toBe(1);
+    expect(row?.lastError).toBe('handler failed');
+  });
+
+  test('未注册 jobType 直接落 failed，不重试', async () => {
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.registered',
+      async () => undefined
+    );
+    const job = await enqueueBackgroundJob({ jobType: 'demo.unregistered' });
+
+    await worker.tick();
+
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('failed');
+    expect(row?.lastError).toBe('NO_HANDLER:demo.unregistered');
+    expect(row?.attempts).toBe(1);
+  });
+
+  test('无 handler 的 worker 不启动定时器', () => {
+    const worker = new BackgroundJobWorker({ tickMs: 10 });
+    expect(worker.hasHandlers()).toBe(false);
+    worker.start();
+    expect(worker.registeredJobTypes()).toEqual([]);
+  });
+});

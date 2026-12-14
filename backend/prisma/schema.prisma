@@ -757,6 +757,36 @@ model domain_event_outbox {
   @@index([scheduledAt])
 }
 
+/// 重型后台任务队列（Phase 2.4）：替代进程内存里的 runBackgroundTask / 裸 .catch()。
+/// 单进程 SQLite 语义：claim 用 `UPDATE ... WHERE status='pending' AND nextRunAt<=now` 抢占，
+/// 崩溃恢复靠 lockedUntil 过期回收，不依赖外部 MQ。
+model background_jobs {
+  id          String    @id
+  jobType     String
+  /// 幂等键：同一业务动作重复入队时只保留一条（NULL 表示不去重）
+  dedupeKey   String?   @unique
+  payloadJson String    @default("{}")
+  /// pending | running | completed | failed | cancelled
+  status      String    @default("pending")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  /// 最早可执行时间：退避重试与延迟任务都靠它
+  nextRunAt   DateTime  @default(now())
+  /// 租约到期时间：running 行在该时刻后可被其它 worker 回收
+  lockedUntil DateTime?
+  heartbeatAt DateTime?
+  lockOwner   String?
+  lastError   String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, nextRunAt])
+  @@index([jobType, status, nextRunAt])
+  @@index([lockedUntil])
+}
+
 model domain_event_inbox {
   id         String   @id
   consumerId String

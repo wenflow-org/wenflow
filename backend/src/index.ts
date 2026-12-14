@@ -21,6 +21,7 @@ import { telemetryWriter } from './services/telemetry-writer.service';
 import { logRetentionService } from './services/log-retention.service';
 import { auditCleanupService } from './services/audit-cleanup.service';
 import { ttlCleanupService } from './services/ttl-cleanup.service';
+import { backgroundJobWorker } from './services/jobs/background-job.worker';
 import { refreshAppTimeZoneFromSettings } from './services/time/day-boundary';
 import { autopilotService } from './virtual-lab/autopilot.service';
 import { virtualSessionReclaimService } from './virtual-lab/session-reclaim.service';
@@ -166,6 +167,7 @@ export async function shutdown(signal: string) {
       await logRetentionService.stop();
       await auditCleanupService.stop();
       await ttlCleanupService.stop();
+      await backgroundJobWorker.stop();
       await virtualSessionReclaimService.stop();
       autopilotService.stopReconcileScheduler();
     },
