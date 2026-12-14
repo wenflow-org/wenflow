@@ -85,9 +85,21 @@ function adminReq(overrides: Record<string, unknown> = {}, jti?: string) {
 
 async function run(method: string, path: string, req: any) {
   const res = createResponse()
-  const handlers = routes[`${method} ${path}`]
   const next = jest.fn()
-  await handlers[handlers.length - 1](req, res, next)
+  const handlers = routes[`${method} ${path}`]
+  // 路由链现在含校验中间件：按真实 Express 顺序逐个执行，直到某个 handler 响应（不再调用 next）。
+  let index = 0
+  while (index < handlers.length) {
+    let advanced = false
+    const step = (error?: unknown) => {
+      advanced = true
+      next(error)
+      if (error) throw error
+      index += 1
+    }
+    await handlers[index](req, res, step)
+    if (!advanced) break
+  }
   return { res, next }
 }
 

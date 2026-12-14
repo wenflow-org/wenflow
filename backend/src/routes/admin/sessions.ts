@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { logger } from '../../utils/logger';
+import { validateBody, validateQuery } from '../../core/validation';
 import { extractSessionJti } from '../../middleware/admin.middleware';
 import {
   listAdminSessions,
@@ -36,9 +37,9 @@ const cleanupBodySchema = z.object({
 // 会话列表：adminId / status（active=未吊销且未过期，revoked=已吊销，expired=未吊销但过期）过滤
 // 行窗口（limit）与统计口径分离：counts/adminCounts 恒为作用域（adminId）全量，
 // 不受 status 过滤与 limit 裁剪；window 描述本次行窗口，供前端显式标注「仅显示最近 N 条」。
-router.get('/', async (req, res, next) => {
+router.get('/', validateQuery(listQuerySchema), async (req, res, next) => {
   try {
-    const query = listQuerySchema.parse(req.query);
+    const query = req.query as unknown as z.infer<typeof listQuerySchema>;
     const now = new Date();
     // 历史行惰性清理（每小时最多一次）：管理员每次登录写一行，若不清理会无限累积。
     // 失败不影响列表读取。
@@ -137,9 +138,9 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 // 清理已结束会话（已吊销 / 已过期）：只删历史行，登录事件保留在 login_attempts
-router.post('/cleanup', async (req, res, next) => {
+router.post('/cleanup', validateBody(cleanupBodySchema), async (req, res, next) => {
   try {
-    const body = cleanupBodySchema.parse(req.body ?? {});
+    const body = req.body as z.infer<typeof cleanupBodySchema>;
     const where: Record<string, unknown> = {};
     if (body.adminId) {
       where.adminId = body.adminId;
@@ -155,21 +156,15 @@ router.post('/cleanup', async (req, res, next) => {
 
     res.json({ success: true, data: { count: result.count } });
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '请求参数不合法', status: 400 },
-      });
-    }
     next(error);
   }
 });
 
 // 批量吊销：指定 adminId（缺省为全部管理员）的活跃会话；excludeCurrent=true 时保留请求者当前会话。
 // 已过期会话不再重复标记（它们已无法通过鉴权），历史清理由 /cleanup 负责。
-router.post('/revoke-all', async (req, res, next) => {
+router.post('/revoke-all', validateBody(revokeAllBodySchema), async (req, res, next) => {
   try {
-    const body = revokeAllBodySchema.parse(req.body ?? {});
+    const body = req.body as z.infer<typeof revokeAllBodySchema>;
     const currentJti = extractSessionJti(req);
 
     const where: Record<string, unknown> = { revokedAt: null, expiresAt: { gt: new Date() } };

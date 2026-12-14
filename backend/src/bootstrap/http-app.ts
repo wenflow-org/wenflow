@@ -16,24 +16,7 @@ import { adminApiLimiter, globalApiLimiter, writeApiLimiter } from '../middlewar
 import { csrfMiddleware } from '../middleware/csrf.middleware';
 import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
 import type { ReadinessService } from '../services/readiness.service';
-
-/** Express 错误处理中间件收到的错误形状（next(err) 传入，通常为 Error 带可选 status/code） */
-interface RequestError {
-  message?: string;
-  stack?: string;
-  status?: number;
-  code?: string;
-  /** http-errors 风格错误的机器可读类型（body-parser 超限为 'entity.too.large'） */
-  type?: string;
-}
-
-/**
- * 请求体超限（body-parser 的 PayloadTooLargeError）识别。
- * raw-body 抛出时带 status=413 与 type='entity.too.large'，两者任一命中即视为超限。
- */
-function isPayloadTooLargeError(err: RequestError): boolean {
-  return err.type === 'entity.too.large' || err.status === 413;
-}
+import { toErrorPayload } from '../core/app-error';
 
 export interface HttpAppDeps {
   lifecycle: ApplicationLifecycle;
@@ -191,62 +174,39 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
  */
 export function registerErrorHandlers(app: express.Express): void {
   // 错误处理中间件（next 仅用于声明 4 参错误处理器签名，不显式调用）
-  app.use((err: RequestError, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    // 记录错误日志（包含完整堆栈）
-    logger.error('Request error:', {
-      message: err.message,
-      stack: err.stack,
-      status: err.status,
-      path: req.path,
-      method: req.method
-    });
-
-    // #215：请求体超限是客户端错误，单独映射为 413 / PAYLOAD_TOO_LARGE，
-    // 不落入通用 500 / INTERNAL_ERROR 通道（否则会污染服务端错误率且语义不符）。
-    if (isPayloadTooLargeError(err)) {
-      res.status(413).json({
-        success: false,
-        error: {
-          message: '请求体过大',
-          code: 'PAYLOAD_TOO_LARGE',
-          status: 413
-        }
-      });
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    // 响应已开始写出时交给 Express 默认处理（关闭连接），避免二次写头。
+    if (res.headersSent) {
+      next(err);
       return;
     }
 
     const isProduction = process.env.NODE_ENV === 'production';
+    const { status, body } = toErrorPayload(err, isProduction);
+    const errorLike = err as { message?: unknown; stack?: unknown } | null;
 
-    // #215：错误响应永不回吐 stack（含服务器绝对路径与依赖版本路径），
-    // 完整堆栈只进上面的服务端日志。
-    // 生产环境隐藏敏感信息
-    if (isProduction) {
-      res.status(err.status || 500).json({
-        success: false,
-        error: {
-          message: '服务器错误，请稍后重试',
-          code: err.code || 'INTERNAL_ERROR',
-          status: err.status || 500
-        }
-      });
-    } else {
-      // 开发环境返回详细错误信息（不含堆栈）
-      res.status(err.status || 500).json({
-        success: false,
-        error: {
-          message: err.message || 'Internal Server Error',
-          code: err.code || 'INTERNAL_ERROR',
-          status: err.status || 500
-        }
-      });
-    }
+    // 完整堆栈只进服务端日志；4xx 是可预期的客户端错误，降为 warn 且不记 stack，
+    // 避免正常校验失败把日志刷成「看起来像故障」的堆栈。
+    const logPayload = {
+      message: errorLike?.message,
+      status,
+      path: req.path,
+      method: req.method
+    };
+    if (status >= 500) logger.error('Request error:', { ...logPayload, stack: errorLike?.stack });
+    else logger.warn('Request rejected:', logPayload);
+
+    // #215：错误响应永不回吐 stack（含服务器绝对路径与依赖版本路径）。
+    res.status(status).json(body);
   });
 
-  // 404处理
+  // 404处理：与错误响应同形，前端只需判断 success=false。
   app.use((req, res) => {
     res.status(404).json({
+      success: false,
       error: {
         message: 'Not Found',
+        code: 'NOT_FOUND',
         status: 404
       }
     });

@@ -5,6 +5,7 @@ import {
   feedbackCollectionService
 } from '../../services/feedback/feedback-collection.service';
 import { logger } from '../../utils/logger';
+import { validateBody, validateQuery } from '../../core/validation';
 
 const router = Router();
 
@@ -37,9 +38,9 @@ function sendError(res: any, error: unknown, fallback: string) {
   return res.status(500).json({ success: false, error: { message: fallback } });
 }
 
-router.get('/', async (req, res) => {
+router.get('/', validateQuery(listQuerySchema), async (req, res) => {
   try {
-    const query = listQuerySchema.parse(req.query);
+    const query = req.query as unknown as z.infer<typeof listQuerySchema>;
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
     const result = await feedbackCollectionService.listAdminFeedback({
@@ -122,9 +123,9 @@ router.get('/:feedbackId', async (req, res) => {
   }
 });
 
-router.patch('/:feedbackId', async (req, res) => {
+router.patch('/:feedbackId', validateBody(updateBodySchema), async (req, res) => {
   try {
-    const input = updateBodySchema.parse(req.body);
+    const input = req.body as z.infer<typeof updateBodySchema>;
     const feedback = await feedbackCollectionService.updateAdminFeedback(req.params.feedbackId, input);
     return res.json({ success: true, data: feedback });
   } catch (error) {

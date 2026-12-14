@@ -15,6 +15,7 @@ import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contr
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
@@ -412,11 +413,11 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
 });
 
 // 预留：基于已学内容重调路径（当前仅返回占位结果）
-router.post('/paths/:pathId/replan', llmGenerateUserLimiter, async (req, res, next) => {
+router.post('/paths/:pathId/replan', llmGenerateUserLimiter, validateBody(replanPathSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { pathId } = req.params;
-    const payload = replanPathSchema.parse(req.body || {});
+    const payload = req.body as z.infer<typeof replanPathSchema>;
     withPathContext(req, pathId);
 
     const result = await learningService.requestPathReplan({
@@ -447,13 +448,6 @@ router.post('/paths/:pathId/replan', llmGenerateUserLimiter, async (req, res, ne
         : result
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     if (error.message === '学习路径不存在') {
       return res.status(404).json({
         success: false,

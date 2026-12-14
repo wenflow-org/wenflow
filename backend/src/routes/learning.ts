@@ -15,6 +15,7 @@ import { evaluateLessonContractGate } from '../services/ai-teaching/lesson-contr
 import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
@@ -87,10 +88,10 @@ router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next
 });
 
 // 创建学习目标schema
-router.post('/goals', async (req, res, next) => {
+router.post('/goals', validateBody(createGoalSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = createGoalSchema.parse(req.body);
+    const data = req.body as z.infer<typeof createGoalSchema>;
 
     const goal = await learningService.createLearningGoal({
       userId,
@@ -103,13 +104,6 @@ router.post('/goals', async (req, res, next) => {
       data: goal
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     next(error);
   }
 });
@@ -253,10 +247,10 @@ router.post('/schedule/plan', async (req, res, next) => {
 });
 
 // 创建学习路径
-router.post('/paths', async (req, res, next) => {
+router.post('/paths', validateBody(createPathSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = createPathSchema.parse(req.body);
+    const data = req.body as z.infer<typeof createPathSchema>;
 
     const path = await learningService.createLearningPath({
       userId,
@@ -272,13 +266,6 @@ router.post('/paths', async (req, res, next) => {
       data: stripPathGenerationInternals(path)
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     next(error);
   }
 });
@@ -286,10 +273,10 @@ router.post('/paths', async (req, res, next) => {
 // 创建占位课程（立即返回，后台异步生成）
 
 // 生成学习路径
-router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) => {
+router.post('/paths/generate', llmGenerateUserLimiter, validateBody(generatePathSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
-    const data = generatePathSchema.parse(req.body);
+    const data = req.body as z.infer<typeof generatePathSchema>;
     withPathContext(req);
 
     // 生成路径动作的前置闸门（#217/#222）：闸门本身在 pathOrchestrator.generate 里（唯一动作入口），
@@ -322,13 +309,6 @@ router.post('/paths/generate', llmGenerateUserLimiter, async (req, res, next) =>
       data: result
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     // 分诊闸门的两种拒绝：均 422（语义错误而非服务端故障），文案原样透出。
     if (sendGoalTriageRejection(res, error)) return;
 
@@ -561,12 +541,12 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
   }
 });
 
-router.post('/tasks/:taskId/complete', async (req, res, next) => {
+router.post('/tasks/:taskId/complete', validateBody(completeTaskSchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { taskId } = req.params;
 
-    const data = completeTaskSchema.parse(req.body);
+    const data = req.body as z.infer<typeof completeTaskSchema>;
 
     // 完成权威收口：与课堂 finalize 同一道门；未达成直接 409，不进入结算。
     await assertLessonContractMetForTaskCompletion({
@@ -616,13 +596,6 @@ router.post('/tasks/:taskId/complete', async (req, res, next) => {
         : task
     });
   } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return res.status(400).json({
-        success: false,
-        error: { message: '数据验证失败', details: error.errors }
-      });
-    }
-
     if (error.message === '无权访问此任务') {
       return res.status(403).json({
         success: false,

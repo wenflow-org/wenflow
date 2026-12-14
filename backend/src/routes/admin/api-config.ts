@@ -8,6 +8,7 @@ import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { z } from 'zod';
 import { isIP } from 'net';
 import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../../utils/safe-http';
+import { validateBody } from '../../core/validation';
 import {
   AdminAccessMode,
   getRuntimeNetworkPolicy,
@@ -89,9 +90,9 @@ const networkPolicySchema = z.object({
   ).max(100)
 }).strict();
 
-router.put('/network-policy', async (req, res) => {
+router.put('/network-policy', validateBody(networkPolicySchema), async (req, res) => {
   try {
-    const parsed = networkPolicySchema.parse(req.body);
+    const parsed = req.body as z.infer<typeof networkPolicySchema>;
     if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === 'any') {
       return res.status(400).json({
         success: false,
@@ -126,12 +127,6 @@ router.put('/network-policy', async (req, res) => {
       message: '连接与安全策略已保存并热生效'
     });
   } catch (error: any) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        success: false,
-        error: error.errors[0]?.message || '网络策略格式无效'
-      });
-    }
     return res.status(500).json({
       success: false,
       error: error.message || '保存网络策略失败'

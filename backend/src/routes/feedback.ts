@@ -5,6 +5,7 @@ import {
   feedbackCollectionService
 } from '../services/feedback/feedback-collection.service';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
 
 const router = Router();
 
@@ -53,7 +54,7 @@ async function submitSessionFeedback(req: Request, res: Response, sessionId: str
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
-    const input = feedbackBodySchema.parse(req.body);
+    const input = req.body as z.infer<typeof feedbackBodySchema>;
     const feedback = await feedbackCollectionService.submitFeedback({
       userId,
       sessionId,
@@ -78,16 +79,16 @@ async function submitSessionFeedback(req: Request, res: Response, sessionId: str
   }
 }
 
-router.put('/sessions/:sessionId', async (req, res) => {
+router.put('/sessions/:sessionId', validateBody(feedbackBodySchema), async (req, res) => {
   return submitSessionFeedback(req, res, req.params.sessionId);
 });
 
 /** 消息级点赞/点踩：PUT /feedback/sessions/:sessionId/message-thumbs */
-router.put('/sessions/:sessionId/message-thumbs', async (req, res) => {
+router.put('/sessions/:sessionId/message-thumbs', validateBody(messageFeedbackBodySchema), async (req, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ success: false, error: { message: '未登录' } });
-    const input = messageFeedbackBodySchema.parse(req.body);
+    const input = req.body as z.infer<typeof messageFeedbackBodySchema>;
     const feedback = await feedbackCollectionService.submitMessageFeedback({
       userId,
       sessionId: req.params.sessionId,
