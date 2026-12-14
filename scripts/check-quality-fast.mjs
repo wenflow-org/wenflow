@@ -82,7 +82,8 @@ const RISKY = [
   /^\.github\//,
   /^scripts\//,
   /(^|\/)(tsconfig|jest\.config|eslintrc|eslint\.config)\.[cm]?[jt]s$/,
-  /^backend\/(package\.json|tsconfig.*|jest\.config.*|\.eslintrc.*)$/,
+  /^backend\/(package\.json|tsconfig.*|jest\.config.*|eslint.*\.(?:json|cjs|mjs|js))$/,
+  /^backend\/scripts\/check-route-db-boundary\.mjs$/,
   /^frontend\/package\.json$/,
 ];
 const SAFE_TOP_FILES = new Set(['.gitignore', '.gitattributes', 'README.md', 'README_EN.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'DEPLOYMENT.md', 'SECURITY.md']);

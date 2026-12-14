@@ -1,0 +1,96 @@
+/**
+ * ESLint 9 flat config（2026-12-14 从 .eslintrc.json 迁移）。
+ *
+ * 迁移只换配置形态，不改变既有规则口径：
+ * - 基础：eslint:recommended + @typescript-eslint/recommended
+ * - no-explicit-any 默认 error；测试放宽为 warn；存量 406 个文件冻结为 off
+ * - no-unused-vars 仅 warn（`_` 前缀参数忽略）
+ * - no-console 关闭（后端日志/脚本大量使用）
+ */
+const js = require('@eslint/js');
+const tseslint = require('@typescript-eslint/eslint-plugin');
+const tsparser = require('@typescript-eslint/parser');
+const globals = require('globals');
+const ANY_FROZEN = require('./eslint-any-frozen.json');
+const BOUNDARY_EXEMPT = require('./eslint-boundary-exempt.json');
+
+const TEST_GLOBS = [
+  'src/**/__tests__/**/*.ts',
+  'src/**/*.test.ts',
+  'src/**/*.spec.ts',
+];
+
+module.exports = [
+  {
+    // 生成代码不参与 lint（Prisma system client 的 .d.ts 含大量 any/空对象类型）
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'src/.zcode/**', 'src/generated/**', '**/*.d.ts'],
+  },
+
+  js.configs.recommended,
+  ...tseslint.configs['flat/recommended'],
+
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tsparser,
+      ecmaVersion: 2021,
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.es2021 },
+    },
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-namespace': ['error', { allowDeclarations: true }],
+      '@typescript-eslint/explicit-module-boundary-types': 'off',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      'no-console': 'off',
+    },
+  },
+
+  {
+    files: TEST_GLOBS,
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      '@typescript-eslint/no-explicit-any': 'warn',
+    },
+  },
+
+  // routes 层数据库边界：禁止直接 import 数据库客户端；豁免清单由 boundaries:update 维护
+  {
+    files: ['src/routes/**/*.ts'],
+    ignores: ['src/routes/**/__tests__/**', 'src/routes/**/*.test.ts', 'src/routes/**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: [
+            '**/config/database',
+            '**/config/database/**',
+            '**/config/system-database',
+            '**/config/system-database/**',
+            '**/generated/system-client',
+            '**/generated/system-client/**',
+            '@prisma/client',
+            '@prisma/client/**',
+          ],
+          message: 'routes 层禁止直接 import 数据库客户端（config/database、config/system-database、@prisma/client、generated/system-client）：请下沉到 service/repository 层。存量豁免见 eslint-boundary-baseline.json（棘轮：只降不升）。',
+        }],
+      }],
+      'no-restricted-syntax': ['error', {
+        selector: "ImportExpression > Literal[value=/(?:^|\\/)(?:config\\/(?:database|system-database)|generated\\/system-client)$|^@prisma\\/client(?:\\/|$)/]",
+        message: 'routes 层禁止动态 import 数据库客户端（config/database、config/system-database、@prisma/client、generated/system-client）：请下沉到 service/repository 层。',
+      }, {
+        selector: "CallExpression[callee.name='require'] > Literal[value=/(?:^|\\/)(?:config\\/(?:database|system-database)|generated\\/system-client)$|^@prisma\\/client(?:\\/|$)/]",
+        message: 'routes 层禁止 require 数据库客户端（config/database、config/system-database、@prisma/client、generated/system-client）：请下沉到 service/repository 层。',
+      }],
+    },
+  },
+  {
+    files: BOUNDARY_EXEMPT,
+    rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': 'off' },
+  },
+
+  // 存量 any 冻结（ratchet：只减不增）。清理某文件后从 eslint-any-frozen.json 删除对应条目。
+  {
+    files: ANY_FROZEN,
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+];
