@@ -1,4 +1,6 @@
 import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import {
   listAnnouncements,
   createAnnouncement,
@@ -22,6 +24,26 @@ router.use(authMiddleware);
 const SEVERITIES = new Set(['info', 'warning', 'critical']);
 /** 受众（2026-11-26）：all=全部 / learner=只给学习者 / admin=只给管理员（运维、巡检、内部变更） */
 const AUDIENCES = new Set(['all', 'learner', 'admin']);
+
+/* 新建：severity/audience/expiresAt/publishNow 均有既有默认值，schema 一并落地；
+   title/body 的非空与 50 字标题契约仍由 handler 复用 notice-title 产出既有文案。 */
+const announcementCreateBodySchema = z.object({
+  title: z.string(),
+  body: z.string().trim().min(1),
+  severity: z.enum(['info', 'warning', 'critical']).default('info'),
+  audience: z.enum(['all', 'learner', 'admin']).default('all'),
+  expiresAt: z.union([z.string(), z.null()]).optional().default(null),
+  publishNow: z.boolean().default(false),
+}).passthrough();
+
+/* 编辑：severity 必填、audience 可选（未传则不更新该列）；expiresAt 未传等价于清空。 */
+const announcementUpdateBodySchema = z.object({
+  title: z.string(),
+  body: z.string().trim().min(1),
+  severity: z.enum(['info', 'warning', 'critical']),
+  audience: z.enum(['all', 'learner', 'admin']).optional(),
+  expiresAt: z.union([z.string(), z.null()]).optional().default(null),
+}).passthrough();
 
 /**
  * 解析 expiresAt：接受 ISO 8601 带时区时间戳（如 2026-12-31T23:59:59+08:00 / 2026-12-31T15:59:59Z），
@@ -80,7 +102,7 @@ router.get('/', async (_req: Request, res: Response) => {
 });
 
 /** POST / — 新建（默认草稿；publishNow=true 直接发布） */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', validateBody(announcementCreateBodySchema), async (req: Request, res: Response) => {
   try {
     const { title, body, severity = 'info', audience = 'all', expiresAt = null, publishNow = false } = req.body || {};
     // 标题长度契约（50 字，与站内通知共用 utils/notice-title）：超限直接 400，不静默截断
@@ -180,7 +202,7 @@ router.put('/:id/archive', async (req: Request, res: Response) => {
 });
 
 /** PUT /:id — 编辑（标题/正文/级别/过期；不改变发布状态） */
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', validateBody(announcementUpdateBodySchema), async (req: Request, res: Response) => {
   try {
     const { title, body, severity, expiresAt, audience } = req.body || {};
     const titleIssue = noticeTitleError(title);

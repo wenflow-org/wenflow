@@ -1,6 +1,8 @@
 // 成就管理路由（admin 后台：成就定义 / 解锁记录 / 手动发放与撤回）
 // 挂载: /api/admin/achievements
 import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import { findUserIdOnly } from '../../services/users/user.repo';
 import {
@@ -24,6 +26,20 @@ const router = express.Router();
 router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
+
+/* 手动发放 / 撤回 / 重跑：handler 只消费这两个 id 字段，未知字段忽略即可。 */
+const achievementGrantBodySchema = z.object({
+  userId: z.string().min(1),
+  achievementId: z.string().min(1),
+});
+
+const achievementRevokeBodySchema = z.object({
+  recordId: z.string().min(1),
+});
+
+const achievementRecheckBodySchema = z.object({
+  userId: z.string().min(1),
+});
 
 /** 成就定义列表（成就系统的静态定义 + 每个定义已被解锁的用户数） */
 router.get('/definitions', async (req: Request, res: Response) => {
@@ -137,7 +153,7 @@ router.get('/records', async (req: Request, res: Response) => {
 });
 
 /** 手动发放成就（给指定用户补发：解锁 + XP） */
-router.post('/grant', async (req: Request, res: Response) => {
+router.post('/grant', validateBody(achievementGrantBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -192,7 +208,7 @@ router.post('/grant', async (req: Request, res: Response) => {
 });
 
 /** 撤回成就（撤销解锁记录并扣回 XP；不扣为负） */
-router.post('/revoke', async (req: Request, res: Response) => {
+router.post('/revoke', validateBody(achievementRevokeBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -226,7 +242,7 @@ router.post('/revoke', async (req: Request, res: Response) => {
 });
 
 /** 为指定用户立即重跑成就检查（补漏解锁） */
-router.post('/recheck', async (req: Request, res: Response) => {
+router.post('/recheck', validateBody(achievementRecheckBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });

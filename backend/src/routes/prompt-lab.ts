@@ -11,6 +11,8 @@
  */
 
 import { Router, type Request } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../core/validation';
 import { rejectPromptLabFileMutation } from '../middleware/prompt-file-truth.middleware';
 import fs from 'fs/promises';
 import path from 'path';
@@ -59,6 +61,47 @@ import promptLabVariantsRouter from './prompt-lab-variants';
 const router = Router();
 router.use(rejectPromptLabFileMutation);
 
+/* manifest 保存：兼容 { manifest } 包裹与直接提交 manifest 两种形态；逐层合并仍由 handler 完成。 */
+const promptLabManifestBodySchema = z.object({
+  manifest: z.unknown().optional(),
+}).passthrough().default({});
+
+/* 编译预览：skillId 必填，合法性仍由 assertValidSkillId；两个开关沿用 === false / === true。 */
+const promptLabCompileCoreBodySchema = z.object({
+  skillId: z.string().min(1),
+  semanticJudge: z.boolean().optional(),
+  confirmUncertain: z.boolean().optional(),
+}).passthrough();
+
+/* 发布：asVariant 的 variant 格式/weight 区间与 developerApproval 引用格式仍由 handler 校验。 */
+const promptLabPublishCoreBodySchema = z.object({
+  skillId: z.string().min(1),
+  asVariant: z.object({
+    variant: z.string(),
+    weight: z.coerce.number(),
+  }).passthrough().nullish(),
+  confirmUncertain: z.boolean().optional(),
+  developerApproval: z.unknown().optional(),
+}).passthrough();
+
+/* 核心文件保存：raw 模式读 content，form 模式读 core；模式判定与形状/分级校验在 handler。 */
+const promptLabCoreSaveBodySchema = z.object({
+  content: z.unknown().optional(),
+  mode: z.unknown().optional(),
+  core: z.unknown().optional(),
+}).passthrough().default({});
+
+/* 字段原子新增：载荷整体交给 service（自己校验并映射 400），这里只要求是对象。 */
+const promptLabFieldAddBodySchema = z.object({}).passthrough().default({});
+
+/* 字段原子编辑：同上。 */
+const promptLabFieldEditBodySchema = z.object({}).passthrough().default({});
+
+/* 回滚：version 沿用 Number() + 正整数校验。 */
+const promptLabRollbackBodySchema = z.object({
+  version: z.coerce.number().int().min(1),
+}).passthrough();
+
 /**
  * GET /api/prompt-lab/manifest/:skillId
  * 获取 Prompt Lab manifest
@@ -77,7 +120,7 @@ router.get('/manifest/:skillId', async (req, res) => {
  * PUT /api/prompt-lab/manifest/:skillId
  * 保存 Prompt Lab manifest
  */
-router.put('/manifest/:skillId', async (req, res) => {
+router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const incoming = req.body?.manifest ?? req.body ?? {};
@@ -152,7 +195,7 @@ router.get('/compile-spec', async (req, res) => {
  * v4：核心文件（prompts/core/<skillId>.yaml）确定性编译预览（dry run，不写文件/DB）
  * 守门：结构合法 + 字段冻结 + 含义冻结（semanticJudge:false 可跳过第三查）
  */
-router.post('/compile-core', async (req, res) => {
+router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.body?.skillId);
     const loaded = loadCoreFile(skillId);
@@ -203,7 +246,7 @@ router.post('/compile-core', async (req, res) => {
  * 说明：v4 产物为确定性渲染，不经 compilePrompt LLM 改写；不回写 skill_model_configs（路由配置不动）
  * 2026-12-01：产物层删除后不再写 md；② 失败即整体阻断，避免 DB 版本号领先 SSOT。
  */
-router.post('/publish-core', async (req, res) => {
+router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.body?.skillId);
     const agentId = `skill:${skillId}`;
@@ -526,7 +569,7 @@ router.get('/core/:skillId', async (req, res) => {
  * - 表单（form）：{ mode: 'form', core } 提交结构化 JSON，服务端确定性序列化为 YAML，
  *   与 raw 模式共用同一条 parseCoreFile 校验/分级/备份路径
  */
-router.put('/core/:skillId', async (req, res) => {
+router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const { content, mode, core: formCore } = req.body || {};
@@ -607,7 +650,7 @@ router.put('/core/:skillId', async (req, res) => {
  * POST /api/admin/prompt-lab/core/:skillId/field
  * 原子加字段（M1）：双文件联动 + 落库 + 复检 + 审计，见 addSkillFieldToCoreAndOrchestration。
  */
-router.post('/core/:skillId/field', async (req, res) => {
+router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), async (req, res) => {
   const skillId = assertValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
@@ -634,7 +677,7 @@ router.post('/core/:skillId/field', async (req, res) => {
  * PATCH /api/admin/prompt-lab/core/:skillId/field/:name
  * 原子改字段：双文件联动 + 回滚 + 落库 update 语义 + 审计 + 复检。
  */
-router.patch('/core/:skillId/field/:name', async (req, res) => {
+router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySchema), async (req, res) => {
   const skillId = assertValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
@@ -708,7 +751,7 @@ router.get('/core/:skillId/versions', async (req, res) => {
  * POST /api/prompt-lab/core/:skillId/rollback
  * v4 工作台：回滚到历史版本（文件回写 + ACTIVE 翻转 + 缓存清理）
  */
-router.post('/core/:skillId/rollback', async (req, res) => {
+router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const version = Number(req.body?.version);

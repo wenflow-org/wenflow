@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { getGateway } from '../../gateway';
+import { validateBody } from '../../core/validation';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { AgentConfigService } from '../../services/agentConfig.service';
@@ -59,6 +61,17 @@ import {
   buildGeneratedSkillPrompt,
 } from './skills.helpers';
 
+/**
+ * POST /:name/model-probe 请求体：四个覆盖项全部可选，缺省跟随 resolve/默认值；
+ * timeoutMs 沿用 Number() 口径（数字字符串可转换）。未知字段透传，不收紧既有行为。
+ */
+const modelProbeBodySchema = z.object({
+  thinkingMode: z.string().optional(),
+  reasoningEffort: z.string().optional(),
+  testInput: z.string().optional(),
+  timeoutMs: z.coerce.number().optional(),
+}).passthrough().default({});
+
 export function registerSkillDiagnosticRoutes(router: Router): void {
 /**
  * POST /:name/model-probe — 模型延迟探测（不执行 handler，直发上游）
@@ -73,7 +86,7 @@ export function registerSkillDiagnosticRoutes(router: Router): void {
  * - testInput: 附加的 user 消息（默认给个最小探测指令）
  * - timeoutMs: 覆盖超时（默认 180s）
  */
-router.post('/:name/model-probe', async (req: Request, res: Response) => {
+router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req: Request, res: Response) => {
   const startedAt = Date.now();
   try {
     const { name } = req.params;

@@ -19,8 +19,31 @@ import {
   updateProvider
 } from '../../services/admin/model-providers.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
+
+/**
+ * 注册表编辑接口的形状很自由（供应商/模型字段由 `model-providers.service` 校验），
+ * 路由层此前用 `req.body ?? {}` 原样透传。这里保持同一语义：对象 + 未知字段透传，
+ * 请求体缺省时给 `{}`；真正的字段级校验仍在 service 层，不在路由重复收紧。
+ */
+const createProviderBodySchema = z.object({}).passthrough().default({});
+const updateProviderBodySchema = z.object({}).passthrough().default({});
+const addProviderModelBodySchema = z.object({}).passthrough().default({});
+const updateProviderModelBodySchema = z.object({}).passthrough().default({});
+
+/** 批量引入：非数组与缺省都按空数组处理（与旧 `Array.isArray(...) ? ... : []` 一致）。 */
+const bulkAddProviderModelsBodySchema = z.object({
+  models: z.array(z.unknown()).optional().catch([]).default([]),
+}).passthrough().default({});
+
+/** 连通性测试：modelId / prompt 仅接受字符串者，非字符串按缺省处理（同旧 String(...) 前判空）。 */
+const testProviderBodySchema = z.object({
+  modelId: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+}).passthrough().default({});
 
 /**
  * 模型供应商注册表编辑接口（2026-10-18 BYOK 编辑器）。
@@ -59,7 +82,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', validateBody(createProviderBodySchema), async (req, res) => {
   try {
     const body = req.body ?? {};
     const result = await createProvider(body);
@@ -71,7 +94,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', validateBody(updateProviderBodySchema), async (req, res) => {
   try {
     const body = req.body ?? {};
     // 平台通道的地址/密钥归 platform_api_configs：这里只放行展示名/说明/启用位，
@@ -116,7 +139,7 @@ router.delete('/:id/secret', async (req, res) => {
   }
 });
 
-router.post('/:id/models', async (req, res) => {
+router.post('/:id/models', validateBody(addProviderModelBodySchema), async (req, res) => {
   try {
     const result = await addModel(req.params.id, req.body ?? {});
     setAuditAction(res, 'model-provider-model-add', { targetType: 'model-provider', targetId: req.params.id });
@@ -127,7 +150,7 @@ router.post('/:id/models', async (req, res) => {
   }
 });
 
-router.post('/:id/models/bulk', async (req, res) => {
+router.post('/:id/models/bulk', validateBody(bulkAddProviderModelsBodySchema), async (req, res) => {
   try {
     const models = Array.isArray(req.body?.models) ? req.body.models : [];
     const result = await addModels(req.params.id, models);
@@ -142,7 +165,7 @@ router.post('/:id/models/bulk', async (req, res) => {
   }
 });
 
-router.patch('/:id/models/:modelId', async (req, res) => {
+router.patch('/:id/models/:modelId', validateBody(updateProviderModelBodySchema), async (req, res) => {
   try {
     const result = await updateModel(req.params.id, req.params.modelId, req.body ?? {});
     setAuditAction(res, 'model-provider-model-update', { targetType: 'model-provider', targetId: req.params.id });
@@ -200,7 +223,7 @@ router.post('/:id/models/pull', async (req, res) => {
  * 显式测试：用**该供应商自己的**地址与密钥发一次最小请求，回显原文与耗时。
  * 与「路由层能不能用」同一套判据（真实调用），不是干跑校验。
  */
-router.post('/:id/test', async (req, res) => {
+router.post('/:id/test', validateBody(testProviderBodySchema), async (req, res) => {
   try {
     const provider = providerOf(req.params.id);
     const modelId = String(req.body?.modelId || provider.models[0]?.id || '').trim();

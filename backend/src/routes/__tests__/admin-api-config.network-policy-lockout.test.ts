@@ -7,7 +7,7 @@ export {}
  */
 type RouteHandler = (...args: any[]) => any
 
-const routes: Record<string, RouteHandler> = {}
+const routes: Record<string, RouteHandler[]> = {}
 const updateRuntimeNetworkPolicy = jest.fn(async (input: any) => input)
 
 jest.mock('express', () => ({

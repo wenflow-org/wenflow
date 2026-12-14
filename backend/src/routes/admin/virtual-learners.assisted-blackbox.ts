@@ -4,6 +4,7 @@
  * 由 assisted-runtime.ts 在同一个 router 实例上按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import { logger } from '../../utils/logger';
 import blackboxVirtualLearnerRunner from '../../virtual-lab/blackbox-runner';
 import { autopilotService, AutopilotService } from '../../virtual-lab/autopilot.service';
@@ -13,7 +14,10 @@ import { findSessionById, findSessionsForTerminate } from '../../services/virtua
 import { createSessionForProfile, SIMULATION_FRICTION_BUDGETS, parseJson } from '../../virtual-lab/session-factory';
 import type { StageResults } from '../../virtual-lab/vlab-types';
 import { sendVirtualSessionError } from './virtual-session-http';
+import { validateBody } from '../../core/validation';
 import {
+  blackboxActionBodySchema,
+  blackboxCommandBodySchema,
   getBlackboxCommandId,
   getExpectedBlackboxTraceCount,
   parseBlackboxAction,
@@ -21,8 +25,44 @@ import {
 } from './virtual-learners.assisted-shared';
 import { requireUser } from '../../middleware/require-user';
 
+/** POST /:id/start-blackbox-session 请求体：均可选；frictionBudget/autopilot 由既有校验给出 400 文案。 */
+const startBlackboxSessionBodySchema = z.object({
+  storyId: z.string().optional(),
+  storyIndex: z.number().optional(),
+  frictionBudget: z.string().optional(),
+  autopilot: z.unknown().optional(),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/blackbox-action：动作字段 + 幂等键/期望轨迹数。 */
+const blackboxActionRequestBodySchema = blackboxActionBodySchema.extend({
+  commandId: z.string().optional(),
+  expectedTraceCount: z.coerce.number().optional(),
+}).default({});
+
+/** POST /sessions/:sessionId/blackbox-step|observe：只读幂等键与期望轨迹数。 */
+const blackboxCommandRequestBodySchema = blackboxCommandBodySchema.default({});
+
+/** POST /sessions/:sessionId/autopilot/start：target 缺省 final，maxTurns 由 handler 钳制。 */
+const autopilotStartBodySchema = z.object({
+  target: z.string().optional(),
+  maxTurns: z.coerce.number().optional(),
+}).passthrough().default({});
+
+/** POST /sessions/reclaim-stale：dryRun 缺省 true，profileIds 可选。 */
+const reclaimStaleBodySchema = z.object({
+  dryRun: z.boolean().optional(),
+  profileIds: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/** POST /sessions/terminate：sessionIds/profileIds 至少一个由 handler 校验，dryRun 缺省 true。 */
+const terminateSessionsBodySchema = z.object({
+  sessionIds: z.array(z.unknown()).optional(),
+  profileIds: z.array(z.unknown()).optional(),
+  dryRun: z.boolean().optional(),
+}).passthrough().default({});
+
 export function registerAssistedBlackboxRoutes(router: Router): void {
-router.post('/:id/start-blackbox-session', async (req: Request, res) => {
+router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBodySchema), async (req: Request, res) => {
   try {
     const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
@@ -105,7 +145,7 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res) => 
 });
 
 // ===== 原 virtual-learners.ts L2476–L2641 =====
-router.post('/sessions/:sessionId/blackbox-action', async (req: Request, res) => {
+router.post('/sessions/:sessionId/blackbox-action', validateBody(blackboxActionRequestBodySchema), async (req: Request, res) => {
   try {
     const action = parseBlackboxAction(req.body);
     const command = await blackboxVirtualLearnerRunner.runCommand({
@@ -125,7 +165,7 @@ router.post('/sessions/:sessionId/blackbox-action', async (req: Request, res) =>
   }
 });
 
-router.post('/sessions/:sessionId/blackbox-step', async (req: Request, res) => {
+router.post('/sessions/:sessionId/blackbox-step', validateBody(blackboxCommandRequestBodySchema), async (req: Request, res) => {
   try {
     const command = await blackboxVirtualLearnerRunner.runCommand({
       sessionId: req.params.sessionId,
@@ -142,7 +182,7 @@ router.post('/sessions/:sessionId/blackbox-step', async (req: Request, res) => {
   }
 });
 
-router.post('/sessions/:sessionId/blackbox-observe', async (req: Request, res) => {
+router.post('/sessions/:sessionId/blackbox-observe', validateBody(blackboxCommandRequestBodySchema), async (req: Request, res) => {
   try {
     const command = await blackboxVirtualLearnerRunner.runCommand({
       sessionId: req.params.sessionId,
@@ -169,7 +209,7 @@ router.post('/sessions/:sessionId/blackbox-observe', async (req: Request, res) =
  * POST /api/admin/virtual-learners/sessions/:sessionId/autopilot/stop
  * GET  /api/admin/virtual-learners/sessions/:sessionId/autopilot
  */
-router.post('/sessions/:sessionId/autopilot/start', async (req: Request, res) => {
+router.post('/sessions/:sessionId/autopilot/start', validateBody(autopilotStartBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const session = await findSessionById(sessionId);
@@ -213,7 +253,7 @@ router.get('/sessions/:sessionId/autopilot', async (req: Request, res) => {
  * dryRun 默认 true：只报告符合回收条件的会话（干跑确认清单），dryRun=false 才落地标记。
  * POST /api/admin/virtual-learners/sessions/reclaim-stale  body: { dryRun?: boolean }
  */
-router.post('/sessions/reclaim-stale', async (req: Request, res) => {
+router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), async (req: Request, res) => {
   try {
     const dryRun = req.body?.dryRun !== false;
     const profileIds = Array.isArray(req.body?.profileIds) ? req.body.profileIds.map(String).filter(Boolean) : undefined;
@@ -232,7 +272,7 @@ router.post('/sessions/reclaim-stale', async (req: Request, res) => {
  * dryRun 默认 true：只报告将终止的会话，dryRun=false 才落地标记。
  * POST /api/admin/virtual-learners/sessions/terminate  body: { sessionIds?, profileIds?, dryRun? }
  */
-router.post('/sessions/terminate', async (req: Request, res) => {
+router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), async (req: Request, res) => {
   try {
     const body = req.body ?? {};
     const dryRun = body.dryRun !== false;

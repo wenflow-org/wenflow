@@ -10,8 +10,26 @@ import {
 } from '../../services/plugin-providers.service';
 import { probePluginProvider } from '../../services/plugin-provider-probe.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
+
+/**
+ * 插件服务配置：形状由 plugin-providers.service 校验，路由只保证请求体是对象
+ * （缺省 `{}`）、未知字段透传；providers 非对象时仍交给 service/旧 `|| {}` 口径。
+ */
+const pluginProviderConfigBodySchema = z.object({
+  providers: z.unknown().optional(),
+}).passthrough().default({});
+
+/** 插件启停：enabled 必须是布尔值（与原 400 文案一致）。 */
+const pluginToggleBodySchema = z.object({
+  enabled: z.boolean({
+    required_error: 'enabled 必须是布尔值',
+    invalid_type_error: 'enabled 必须是布尔值',
+  }),
+}).passthrough();
 
 /**
  * 插件启停（2026-10-24 用户「插件就是配置启用」）。
@@ -49,7 +67,7 @@ router.get('/config', async (_req, res) => {
   }
 });
 
-router.put('/config/:pluginId', async (req, res) => {
+router.put('/config/:pluginId', validateBody(pluginProviderConfigBodySchema), async (req, res) => {
   const pluginId = String(req.params.pluginId || '');
   if (!isPluginConfigId(pluginId)) {
     res.status(400).json({ success: false, error: `该插件没有服务配置：${pluginId}` });
@@ -91,7 +109,7 @@ router.post('/config/:pluginId/providers/:providerId/test', async (req, res) => 
   }
 });
 
-router.put('/:pluginId', async (req, res) => {
+router.put('/:pluginId', validateBody(pluginToggleBodySchema), async (req, res) => {
   const pluginId = String(req.params.pluginId || '');
   if (!isKnownPluginId(pluginId)) {
     res.status(400).json({ success: false, error: `未知插件：${pluginId}` });

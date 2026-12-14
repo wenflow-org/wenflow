@@ -5,6 +5,7 @@
  * 原实现逐字迁自 virtual-learners.assisted-runtime.ts（issue #76 拆分链的第二次拆分）。
  */
 import express from 'express';
+import { z } from 'zod';
 import type { LearnerAction } from '../../virtual-lab/contracts';
 import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
@@ -23,6 +24,30 @@ import { resolveSimulationClock, resolutionEnteredLearn, summarizeDayLearning } 
 import { findProfileJsonById } from '../../services/virtual-lab/virtual-learner-profile.repo';
 
 // ===== 原 virtual-learners.ts L252–L261 =====
+/**
+ * 黑盒动作请求体（parseBlackboxAction 的输入）：type 决定动作，其余字段按动作选择性消费。
+ * type 缺省/未知仍交给 parseBlackboxAction 抛既有错误，schema 只做类型声明不提前收紧。
+ */
+export const blackboxActionBodySchema = z.object({
+  type: z.string().optional(),
+  text: z.string().optional(),
+  reason: z.string().optional(),
+  answer: z.string().optional(),
+  code: z.string().optional(),
+  taskId: z.string().optional(),
+}).passthrough();
+
+/** 黑盒命令体：commandId + expectedTraceCount（getBlackboxCommandId / getExpectedBlackboxTraceCount 读取）。 */
+export const blackboxCommandBodySchema = z.object({
+  commandId: z.string().optional(),
+  expectedTraceCount: z.coerce.number().optional(),
+}).passthrough();
+
+/** assisted 幂等键体：commandId（getAssistedCommandId 读取；Idempotency-Key 头优先）。 */
+export const assistedCommandBodySchema = z.object({
+  commandId: z.string().optional(),
+}).passthrough();
+
 export function parseSimulationLimit(value: unknown, fallback: number, max: number, field: string) {
   const limit = value === undefined ? fallback : value;
   if (!Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > max) {

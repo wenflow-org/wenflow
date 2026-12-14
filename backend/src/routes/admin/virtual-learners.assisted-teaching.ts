@@ -3,11 +3,14 @@
  * 再拆分迁出，处理器逐字未改）。由 assisted-runtime.ts 按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { findSessionById } from '../../services/virtual-lab/virtual-session.repo';
 import { sendVirtualSessionError } from './virtual-session-http';
 import {
+  assistedCommandBodySchema,
   clearSessionStageResultsKey,
   getAssistedCommandId,
   mergeSessionStageResults,
@@ -17,6 +20,41 @@ import {
   runAssistedSessionMutationWithSimClock,
 } from './virtual-learners.assisted-shared';
 
+/** POST /sessions/:sessionId/start-learning 请求体：taskId 可选，mode=tutor|review（既有 400 文案校验）。 */
+const startLearningBodySchema = z.object({
+  taskId: z.string().optional(),
+  mode: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/teaching-step 请求体：仅幂等键 commandId。 */
+const teachingStepBodySchema = assistedCommandBodySchema.default({});
+
+/** POST /sessions/:sessionId/auto-learning 请求体：maxMilestones=10 / maxTurns=40 缺省，范围由 handler 校验。 */
+const autoLearningBodySchema = assistedCommandBodySchema.extend({
+  maxMilestones: z.coerce.number().default(10),
+  maxTurns: z.coerce.number().default(40),
+}).default({});
+
+/** POST /sessions/:sessionId/run-full 请求体：回合/里程碑默认值与三个流程开关，均可缺省。 */
+const runFullBodySchema = z.object({
+  maxRounds: z.coerce.number().default(20),
+  maxMilestones: z.coerce.number().default(10),
+  continueOnTaskComplete: z.boolean().default(true),
+  autoAdvanceToPath: z.boolean().default(true),
+  autoAdvanceToLearning: z.boolean().default(true),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/restart-learning 请求体：taskId 可选。 */
+const restartLearningBodySchema = z.object({
+  taskId: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/hold 请求体：reason 截断 200 字、until 非法时间静默忽略均由 handler 处理。 */
+const holdBodySchema = z.object({
+  reason: z.string().optional(),
+  until: z.string().optional(),
+}).passthrough().default({});
+
 export function registerAssistedTeachingRoutes(router: Router): void {
 /**
  * 开始 Learning 阶段
@@ -24,7 +62,7 @@ export function registerAssistedTeachingRoutes(router: Router): void {
  * body: { taskId?: string, mode?: 'tutor' | 'review' }
  * mode=review：开复习课（到期复习点注入），用于 #104 校准取样；收束走 complete_review 且不结算任务。
  */
-router.post('/sessions/:sessionId/start-learning', async (req: Request, res) => {
+router.post('/sessions/:sessionId/start-learning', validateBody(startLearningBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const { taskId, mode } = req.body || {};
@@ -53,7 +91,7 @@ router.post('/sessions/:sessionId/start-learning', async (req: Request, res) => 
  * 执行单步学习
  * POST /api/admin/virtual-sessions/:sessionId/teaching-step
  */
-router.post('/sessions/:sessionId/teaching-step', async (req: Request, res) => {
+router.post('/sessions/:sessionId/teaching-step', validateBody(teachingStepBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const idempotencyKey = getAssistedCommandId(req);
@@ -85,7 +123,7 @@ router.post('/sessions/:sessionId/teaching-step', async (req: Request, res) => {
  * 自动学习（完成整个路径或指定里程碑数）
  * POST /api/admin/virtual-sessions/:sessionId/auto-learning
  */
-router.post('/sessions/:sessionId/auto-learning', async (req: Request, res) => {
+router.post('/sessions/:sessionId/auto-learning', validateBody(autoLearningBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const maxMilestones = parseSimulationLimit(req.body?.maxMilestones, 10, 20, 'maxMilestones');
@@ -125,7 +163,7 @@ router.post('/sessions/:sessionId/auto-learning', async (req: Request, res) => {
 // 一键全自动（run-full）：本轮**不覆盖**幂等——它是 goal→path→learn 整条长链路，跨多个内部租约/
 // 多阶段，单把 (sessionId, key) 回放无法还原其内部进度（详见虚拟-learners.assisted-shared 账本注释）。
 // #173-3 方案 B 仅覆盖 step / teaching-step / auto-learning 三个最贵入口。
-router.post('/sessions/:sessionId/run-full', async (req: Request, res) => {
+router.post('/sessions/:sessionId/run-full', validateBody(runFullBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const {
@@ -199,7 +237,7 @@ router.post('/sessions/:sessionId/restart-path', async (req: Request, res) => {
   }
 });
 
-router.post('/sessions/:sessionId/restart-learning', async (req: Request, res) => {
+router.post('/sessions/:sessionId/restart-learning', validateBody(restartLearningBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const { taskId } = req.body || {};
@@ -302,7 +340,7 @@ router.post('/sessions/:sessionId/resume', async (req: Request, res) => {
  * body: { reason?: string, until?: string（ISO 时间，缺省=无限期） }
  * POST /api/admin/virtual-learners/sessions/:sessionId/hold
  */
-router.post('/sessions/:sessionId/hold', async (req: Request, res) => {
+router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : 'external-driver-hold';

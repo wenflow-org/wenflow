@@ -1,6 +1,8 @@
 // 站内通知管理路由（admin 后台：全员/定向推送）
 // 挂载: /api/admin/notifications
 import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import { findUserIdOnly, listLearnerIds } from '../../services/users/user.repo';
 import {
@@ -23,6 +25,29 @@ const router = express.Router();
 router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
+
+const NOTIFICATION_KINDS = ['system', 'announcement', 'achievement'] as const;
+
+/* 发送通知：scope 必填且只接受 all/user；定向发送必须有 userId。
+   body/link 与 handler 同口径（非空才截断，否则 null）；kind 非法时回落 system（既有行为，不 400）。 */
+const notificationSendBodySchema = z.object({
+  title: z.string(),
+  scope: z.enum(['all', 'user']),
+  userId: z.string().min(1).optional(),
+  body: z.preprocess(
+    (value) => (value ? String(value).slice(0, 2000) : null),
+    z.string().nullable()
+  ),
+  kind: z.enum(NOTIFICATION_KINDS).catch('system'),
+  link: z.preprocess(
+    (value) => (value ? String(value).slice(0, 500) : null),
+    z.string().nullable()
+  ),
+}).passthrough().superRefine((value, ctx) => {
+  if (value.scope === 'user' && !value.userId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['userId'], message: '定向发送需要 userId' });
+  }
+});
 
 /** 通知列表（分页；userId 筛选；includeTest=1 含虚拟/测试） */
 router.get('/', async (req: Request, res: Response) => {
@@ -90,7 +115,7 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 /** 发送通知（scope=all 全员 | scope=user 定向 userId） */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', validateBody(notificationSendBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });

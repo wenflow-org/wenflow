@@ -22,7 +22,10 @@ jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
   findSessionById: (...args: unknown[]) => mockFindSession(...args),
   findSessionsForTerminate: jest.fn(),
 }));
-jest.mock('../virtual-learners.assisted-shared', () => ({}));
+jest.mock('../virtual-learners.assisted-shared', () => ({
+  blackboxActionBodySchema: require('zod').z.object({}).passthrough(),
+  blackboxCommandBodySchema: require('zod').z.object({}).passthrough(),
+}));
 jest.mock('../../../utils/logger', () => ({ logger: { warn: jest.fn(), error: jest.fn() } }));
 
 import express from 'express';

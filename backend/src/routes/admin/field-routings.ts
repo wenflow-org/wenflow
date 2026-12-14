@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -43,6 +45,26 @@ import { loadCoreFile } from '../../services/prompt-lab/core-file-loader';
 import { getAllFieldLineage } from '../../services/prompt-lab/field-lineage';
 
 const router = Router();
+
+/* 行级 PATCH：只声明可编辑键；值的归一化与语义校验（render/handoff 等）仍由 handler 负责。 */
+const fieldRoutingPatchBodySchema = z.object({
+  render: z.unknown().optional(),
+  handoff: z.unknown().optional(),
+  internal: z.unknown().optional(),
+  accumulate: z.unknown().optional(),
+  visibilityPreset: z.unknown().optional(),
+  notes: z.unknown().optional(),
+}).passthrough().default({});
+
+/* 编排文件整文件保存：content 必须是字符串（空白串仍由 handler 报「必填」）。 */
+const orchestrationSaveBodySchema = z.object({
+  content: z.string(),
+}).passthrough();
+
+/* 孤儿行清理：只有显式 dryRun=false 才真正删除，其余（含缺省/字符串）一律演练。 */
+const orchestrationPruneBodySchema = z.object({
+  dryRun: z.preprocess((value) => value !== false, z.boolean()),
+}).passthrough().default({});
 
 // ============================================================
 // skill 维度投影共享实现（GET /skill/:skillId 单 skill 端点与
@@ -388,7 +410,7 @@ router.get('/skill/:skillId', async (req: Request, res: Response) => {
 //   - 系统锁（systemLocked/structureLocked）路由行禁止行级修改；
 //   - 写 node_config_changes 审计（changeType='routing-patch'）。
 // ============================================================
-router.patch('/routings/:agentId/:fieldId', async (req: Request, res: Response) => {
+router.patch('/routings/:agentId/:fieldId', validateBody(fieldRoutingPatchBodySchema), async (req: Request, res: Response) => {
   // 与 dispatcher/查询侧统一：入参先归一到 canonical（skill: 前缀），避免别名 id 找不到 DB 行
   const agentId = getCanonicalAgentId(String(req.params.agentId || '').trim());
   const fieldId = String(req.params.fieldId || '').trim();
@@ -675,7 +697,7 @@ router.get('/orchestration/:stage', async (req: Request, res: Response) => {
 // PUT /api/admin/field-routings/orchestration/:stage
 // 保存完整编排文件 YAML：内存校验 → 备份 → 写盘 → ensure 同步（只建不更新）→ 清缓存
 // ============================================================
-router.put('/orchestration/:stage', async (req: Request, res: Response) => {
+router.put('/orchestration/:stage', validateBody(orchestrationSaveBodySchema), async (req: Request, res: Response) => {
   const stage = String(req.params.stage || '').trim();
   const filePath = resolveOrchestrationFile(stage);
   if (!filePath) {
@@ -830,7 +852,7 @@ router.post('/orchestration/:stage/sync', async (req: Request, res: Response) =>
 // body: { dryRun?: boolean } —— 默认 true（只报告不删）；dryRun=false 才执行删除，
 // 删除前逐行写 node_config_changes 审计（changeType='orchestration-prune'，before=被删行全量）。
 // ============================================================
-router.post('/orchestration/:stage/prune', async (req: Request, res: Response) => {
+router.post('/orchestration/:stage/prune', validateBody(orchestrationPruneBodySchema), async (req: Request, res: Response) => {
   const stage = String(req.params.stage || '').trim();
   const found = loadOrchestrationFiles().find((s) => s.stage === stage);
   if (!found) {

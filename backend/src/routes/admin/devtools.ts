@@ -1,4 +1,6 @@
 import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import learningStateService from '../../services/learning/learning-state.service';
 import { learnerSnapshotService } from '../../services/learner/LearnerSnapshotService';
 import { requeueDeadOutboxEvents, getDeadOutboxSummary } from '../../events/outbox.worker';
@@ -10,7 +12,26 @@ async function ensureAdmin(userId?: string) {
   return checkIsAdmin(userId);
 }
 
-router.post('/devtools/advance-time', async (req: Request, res: Response) => {
+/** 可选字符串：与 handler 一致，仅接受非空字符串并 trim；其他类型回落 undefined。 */
+const optionalTrimmedString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() ? value.trim() : undefined),
+  z.string().optional()
+);
+
+/* 自然天推进：days 非有限数回落 1，再 round + clamp 到 1–365（既有语义）。 */
+const devtoolsAdvanceTimeBodySchema = z.object({
+  userId: optionalTrimmedString,
+  days: z.coerce.number().catch(1).transform((value) => Math.max(1, Math.min(365, Math.round(value)))),
+  pathId: optionalTrimmedString,
+}).passthrough().default({});
+
+/* 死信重放：eventType 可选非空字符串；force 只有显式 true 才生效（其余一律 false）。 */
+const devtoolsOutboxRequeueBodySchema = z.object({
+  eventType: optionalTrimmedString,
+  force: z.preprocess((value) => value === true, z.boolean()),
+}).passthrough().default({});
+
+router.post('/devtools/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
@@ -116,7 +137,7 @@ router.get('/devtools/outbox/dead', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/devtools/outbox/requeue-dead', async (req: Request, res: Response) => {
+router.post('/devtools/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {

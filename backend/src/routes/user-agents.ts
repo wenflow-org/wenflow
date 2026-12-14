@@ -1,5 +1,6 @@
 // 用户 Agent 托管配置路由
 import express from 'express';
+import { z } from 'zod';
 import {
   listUserAgentConfigs,
   findUserAgentConfig,
@@ -16,6 +17,7 @@ import {
 import { decryptSecret, encryptSecret } from '../utils/secret-crypto';
 import { logger } from '../utils/logger';
 import { requireUser } from '../middleware/require-user';
+import { validateBody } from '../core/validation';
 
 const router = express.Router();
 
@@ -36,6 +38,37 @@ const decryptSystemPrompt = (value?: string | null): string | null | undefined =
 
 // 参数校验：model/temperature/maxTokens/systemPrompt 类型与范围（L5 修复）
 const MAX_SYSTEM_PROMPT_CHARS = 8000;
+
+/**
+ * POST / 与 PUT /:name 的配置请求体：与 validateAgentConfigInput 同语义
+ * （temperature 0-2、maxTokens 1-131072 整数、systemPrompt ≤8000 字符；
+ * 现有代码用 Number() 转换数值，故用 coerce）。agentName 必填性/托管校验与
+ * customCode/codeRepositoryId 拒绝逻辑仍是 handler 的业务判断。
+ */
+const agentConfigBodySchema = z.object({
+  agentName: z.string().optional(),
+  sourceType: z.string().optional(),
+  model: z.string().nullable().optional(),
+  temperature: z.coerce.number()
+    .min(0, 'temperature 必须是 0-2 之间的数值')
+    .max(2, 'temperature 必须是 0-2 之间的数值')
+    .nullable()
+    .optional(),
+  maxTokens: z.coerce.number()
+    .int('maxTokens 必须是 1-131072 之间的整数')
+    .min(1, 'maxTokens 必须是 1-131072 之间的整数')
+    .max(131072, 'maxTokens 必须是 1-131072 之间的整数')
+    .nullable()
+    .optional(),
+  systemPrompt: z.string()
+    .max(MAX_SYSTEM_PROMPT_CHARS, `systemPrompt 过长（最多 ${MAX_SYSTEM_PROMPT_CHARS} 字符）`)
+    .nullable()
+    .optional(),
+  enabled: z.boolean().optional(),
+  customCode: z.unknown().optional(),
+  codeRepositoryId: z.unknown().optional()
+}).passthrough();
+
 function validateAgentConfigInput(body: any): string | null {
   if (body === null || typeof body !== 'object') {
     return '请求体格式无效';
@@ -179,7 +212,7 @@ router.get('/:name', async (req, res, next) => {
 });
 
 // 创建/更新平台托管 Agent 配置
-router.post('/', async (req, res, next) => {
+router.post('/', validateBody(agentConfigBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const {
@@ -285,7 +318,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // 更新 Agent 配置
-router.put('/:name', async (req, res, next) => {
+router.put('/:name', validateBody(agentConfigBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { name } = req.params;

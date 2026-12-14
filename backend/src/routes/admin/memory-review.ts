@@ -15,6 +15,8 @@
  * - POST /:userId/recompute  —— 强制重观察（observe，不动数据）。
  */
 import express from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import { checkIsAdmin } from '../../services/admin-access.service';
 import {
   listVirtualLearnerIds,
@@ -55,6 +57,18 @@ import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-cont
 
 const router = express.Router();
 router.use(authMiddleware);
+
+/* apply / reject 共用：三组确认名单均可选；逐项归一化（trim / {a,b}）与「全空则 400」仍由 handler 负责。 */
+const memoryReviewSelectionBodySchema = z.object({
+  canonicals: z.array(z.unknown()).optional(),
+  ambiguous: z.array(z.unknown()).optional(),
+  drops: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/* rollback：只消费 canonicals。 */
+const memoryReviewRollbackBodySchema = z.object({
+  canonicals: z.array(z.unknown()).optional(),
+}).passthrough().default({});
 
 /** 到期清单预览的可排序键（与界面列一一对应：记忆强度 / 掌握 / 提取次数 / 到期） */
 const DUE_SORT_KEYS = ['retention', 'mastery', 'extractions', 'due'] as const;
@@ -686,7 +700,7 @@ router.get('/:userId/candidates', async (req, res) => {
  * 每条都在事务里完成全部表迁移 + 按次凭据（防重放）+ 审计快照，可经 rollback 还原。
  * includeNeedsReview：旧契约参数，兼容保留——R7 后「需人工看」项必须显式进 ambiguous 名单。
  */
-router.post('/:userId/apply', async (req, res) => {
+router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), async (req, res) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -723,7 +737,7 @@ router.post('/:userId/apply', async (req, res) => {
  * 驳回建议（outlet C「POST reject」）：三组建议各自的主键可选携带（一次可驳一组或多组）。
  * 服务端留痕（audit.rejected）、移出待办，之后不再重复给出同一条建议。
  */
-router.post('/:userId/reject', async (req, res) => {
+router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), async (req, res) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
@@ -760,7 +774,7 @@ router.post('/:userId/reject', async (req, res) => {
  * 回滚指定归并：胜出者还原成合并前整行，被删除行按整行快照重建。
  * body: { canonicals: string[] }
  */
-router.post('/:userId/rollback', async (req, res) => {
+router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), async (req, res) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
       return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });

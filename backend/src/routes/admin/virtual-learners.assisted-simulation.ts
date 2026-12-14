@@ -3,7 +3,9 @@
  * 再拆分迁出，处理器逐字未改）。由 assisted-runtime.ts 按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 import { findProfileJsonById } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionById, updateSessionStageResults } from '../../services/virtual-lab/virtual-session.repo';
 import {
@@ -21,6 +23,7 @@ import { SIMULATION_FRICTION_BUDGETS, parseJson } from '../../virtual-lab/sessio
 import type { StageResults } from '../../virtual-lab/vlab-types';
 import { sendVirtualSessionError } from './virtual-session-http';
 import {
+  assistedCommandBodySchema,
   mergeSessionStageResults,
   runAssistedSessionMutation,
   runDayLearning,
@@ -76,6 +79,35 @@ function getAdvanceDayCommandId(req: Request): string {
   return String(header || bodyValue || '').trim();
 }
 
+/**
+ * PUT /sessions/:sessionId/simulation-config 请求体：
+ * frictionBudget/model/experimentArm/extensionProbe/advisoryResponse/simulationClock 均可选；
+ * 枚举与合法性仍由 handler 给出既有 400 文案，schema 只声明形状并保留 null（清除语义）。
+ */
+const simulationConfigBodySchema = z.object({
+  frictionBudget: z.string().optional(),
+  model: z.string().nullable().optional(),
+  simulationClock: z.object({
+    baseDate: z.unknown().optional(),
+    enabled: z.boolean().optional(),
+    autoAdvance: z.boolean().optional(),
+  }).passthrough().optional(),
+  experimentArm: z.unknown().nullish(),
+  extensionProbe: z.boolean().nullable().optional(),
+  advisoryResponse: z.unknown().nullish(),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/simulation-clock/reset 请求体：可选重设 baseDate。 */
+const simulationClockResetBodySchema = z.object({
+  baseDate: z.unknown().optional(),
+}).passthrough().default({});
+
+/** POST /sessions/:sessionId/advance-day 请求体：days 缺省 1、runTasks 缺省 false，范围由 handler 校验。 */
+const advanceDayBodySchema = assistedCommandBodySchema.extend({
+  days: z.coerce.number().default(1),
+  runTasks: z.boolean().default(false),
+}).default({});
+
 export function registerAssistedSimulationRoutes(router: Router): void {
 /**
  * 更新 session 的模拟配置 (目前主要是 frictionBudget)
@@ -87,7 +119,7 @@ export function registerAssistedSimulationRoutes(router: Router): void {
  * extensionProbe：延伸学探针（2026-10-21）——每会话一次，在正课收束时强制开一节延伸课，
  * 用于验证 #124 链路；null 关闭。advisoryResponse：收束带回重排建议时记账的处置动作（只留痕，不执行重排）。
  */
-router.put('/sessions/:sessionId/simulation-config', async (req: Request, res) => {
+router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConfigBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const { frictionBudget, model, simulationClock, experimentArm, extensionProbe, advisoryResponse } = req.body || {};
@@ -194,7 +226,7 @@ router.put('/sessions/:sessionId/simulation-config', async (req: Request, res) =
  * POST /api/admin/virtual-learners/sessions/:sessionId/simulation-clock/reset
  * 重置日期模拟进度（dayIndex=0、清空 history；可选重设 baseDate）。只对虚拟学习者。
  */
-router.post('/sessions/:sessionId/simulation-clock/reset', async (req: Request, res) => {
+router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulationClockResetBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const nextBaseDate = req.body?.baseDate;
@@ -236,7 +268,7 @@ router.post('/sessions/:sessionId/simulation-clock/reset', async (req: Request, 
  * runTasks=true 时，在**模拟时钟上下文**内真实跑当天的学习（每天最多 lessonsPerDay 节），
  * 课堂/记忆/指标的业务时间戳落在模拟日（无上下文时等价于真墙钟 → 现网不变）。
  */
-router.post('/sessions/:sessionId/advance-day', async (req: Request, res) => {
+router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchema), async (req: Request, res) => {
   try {
     const { sessionId } = req.params;
     const days = req.body?.days === undefined ? 1 : Number(req.body.days);

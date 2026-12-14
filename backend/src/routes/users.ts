@@ -1,5 +1,6 @@
 // 用户路由
 import express from 'express';
+import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import {
   findCurrentUserProfile,
@@ -43,11 +44,33 @@ import { parseDayKeyRange } from '../services/time/day-boundary';
 import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-session-message-store';
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { requireUser } from '../middleware/require-user';
+import { validateBody } from '../core/validation';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
 
 const router = express.Router();
+
+/**
+ * PUT /me：name 可缺省（不传=不改），非空 / ≤64 / 字符集白名单与 handler 的 G8 校验同语义同文案。
+ * 请求体本身可缺省，用 default({}) 保持空体可继续（不做任何更新）。
+ */
+const userProfileBodySchema = z.object({
+  name: z.string({ invalid_type_error: 'name 必须为字符串' })
+    .trim()
+    .min(1, 'name 不能为空')
+    .max(64, 'name 不能超过 64 字符')
+    .regex(/^[\p{L}\p{N}_-]+$/u, '用户名仅支持字母、数字、下划线和连字符')
+    .optional()
+}).passthrough().default({});
+
+/** POST /me/deactivate：password 必须是字符串；为空与密码比对仍由 handler 判定。 */
+const userDeactivateBodySchema = z.object({
+  password: z.string({
+    required_error: '请输入密码以确认注销',
+    invalid_type_error: '请输入密码以确认注销'
+  })
+}).passthrough();
 
 // capabilityType 的校验、合法键与「能力 → agent id 集合」的派生统一在
 // services/users/capability-groups：能力筛选 = manifest 监控组全量成员（#218：与默认
@@ -196,7 +219,7 @@ router.get('/me/learner-center', async (req, res, next) => {
 });
 
 // 更新用户信息
-router.put('/me', directUserSessionOnly, async (req, res, next) => {
+router.put('/me', directUserSessionOnly, validateBody(userProfileBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { name } = req.body;
@@ -247,7 +270,7 @@ router.put('/me', directUserSessionOnly, async (req, res, next) => {
 });
 
 // 用户自助注销：密码确认后软删除本人账号（deletedBy 记本人），并吊销全部旧 JWT
-router.post('/me/deactivate', async (req, res, next) => {
+router.post('/me/deactivate', validateBody(userDeactivateBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const password = typeof req.body?.password === 'string' ? req.body.password : '';

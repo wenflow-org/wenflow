@@ -11,9 +11,20 @@ import { checkIsAdmin } from '../../services/admin-access.service';
 import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
 import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import { buildCalibrationDetail, type CalibrationDetailItem } from './profile-learner-models.calibration';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = express.Router();
 router.use(authMiddleware);
+
+/**
+ * 重算入口：body 可选（pathId 优先于 query，scope 缺省 global）。字段仅做「对象 + 透传」，
+ * 取值与回落顺序保持原 handler 逻辑。
+ */
+const recomputeLearnerModelBodySchema = z.object({
+  pathId: z.unknown().optional(),
+  scope: z.unknown().optional(),
+}).passthrough().default({});
 
 /** 安全解析 JSON 文本（learner_evidence.payload 等），失败返回 null */
 function safeJsonParse<T>(raw: string | null | undefined): T | null {
@@ -166,7 +177,7 @@ router.get('/:userId', async (req, res) => {
   }
 });
 
-router.post('/:userId/recompute', async (req, res) => {
+router.post('/:userId/recompute', validateBody(recomputeLearnerModelBodySchema), async (req, res) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {

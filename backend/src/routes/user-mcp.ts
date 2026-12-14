@@ -1,5 +1,6 @@
 // 用户 MCP 配置路由
 import express from 'express';
+import { z } from 'zod';
 import {
   findUserMcpConfig,
   updateUserMcpConfig,
@@ -21,6 +22,7 @@ import {
   type UserMcpProviderConfig,
 } from '../services/mcp/user-mcp-config.service';
 import { requireUser } from '../middleware/require-user';
+import { validateBody } from '../core/validation';
 
 const PROVIDERS_CONTEXT = USER_MCP_SECRET_CONTEXTS.providers;
 const TOOLS_CONTEXT = USER_MCP_SECRET_CONTEXTS.tools;
@@ -71,6 +73,44 @@ function sendUserMcpValidationError(error: any, res: express.Response): boolean 
 
 const router = express.Router();
 
+/*
+ * MCP 配置的字段级校验（id/endpoint/model 白名单、拒绝数据库密文等）单一事实源在
+ * services/mcp/user-mcp-config.service（parseUserMcpConfigUpdate / parseUserMcpProviders /
+ * parseUserMcpTools），错误码为既有的 MCP_*（MCP_CONFIG_INVALID 等）。路由层 schema 只
+ * 声明已知形状并保留未知字段透传，避免重复校验改变既有错误码/文案。
+ */
+const userMcpConfigBodySchema = z.object({
+  providers: z.unknown().optional(),
+  tools: z.unknown().optional(),
+  routingStrategy: z.unknown().optional(),
+  fallbackEnabled: z.unknown().optional(),
+  healthCheck: z.unknown().optional()
+}).passthrough();
+
+const userMcpProviderBodySchema = z.object({
+  id: z.unknown().optional(),
+  name: z.unknown().optional(),
+  type: z.unknown().optional(),
+  endpoint: z.unknown().optional(),
+  apiKey: z.unknown().optional(),
+  models: z.unknown().optional(),
+  defaultModel: z.unknown().optional(),
+  priority: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+  config: z.unknown().optional()
+}).passthrough();
+
+const userMcpTestConnectionBodySchema = z.object({
+  endpoint: z.string().optional(),
+  apiKey: z.string().optional()
+}).passthrough().default({});
+
+const userMcpToolExecuteBodySchema = z.object({
+  // params 的「必须是对象」判定仍由 capability runtime（MCP_TOOL_PARAMS_INVALID）负责；
+  // 无请求体时按原语义等价于 params 缺省（{}），故 default({})
+  params: z.unknown().optional()
+}).passthrough().default({});
+
 // 获取用户 MCP 配置
 router.get('/', async (req, res, next) => {
   try {
@@ -114,7 +154,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // 更新用户 MCP 配置
-router.put('/', async (req, res, next) => {
+router.put('/', validateBody(userMcpConfigBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { providers, tools, routingStrategy, fallbackEnabled, healthCheck } = parseUserMcpConfigUpdate(req.body);
@@ -213,7 +253,7 @@ router.get('/providers', async (req, res, next) => {
 });
 
 // 添加供应商
-router.post('/providers', async (req, res, next) => {
+router.post('/providers', validateBody(userMcpProviderBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     let provider = parseUserMcpProviders([req.body])[0];
@@ -312,7 +352,7 @@ router.delete('/providers/:id', async (req, res, next) => {
 });
 
 // 通过统一 Capability Runtime 执行 MCP 工具
-router.post('/tools/:id/execute', async (req, res) => {
+router.post('/tools/:id/execute', validateBody(userMcpToolExecuteBodySchema), async (req, res) => {
   const abortController = new AbortController();
   const abort = () => abortController.abort();
   req.once?.('aborted', abort);
@@ -365,7 +405,7 @@ router.post('/tools/:id/execute', async (req, res) => {
 });
 
 // 测试供应商连接
-router.post('/test-connection', async (req, res, next) => {
+router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), async (req, res, next) => {
   try {
     const { endpoint, apiKey } = req.body;
 

@@ -53,8 +53,22 @@ import {
 import { listRawManifestEntries } from '../../services/agent-manifest.service';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
 import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
+
+/**
+ * 这三个端点此前把 `req.body` 原样交给 scaffold / executeSkill / trial 执行器，
+ * 形状校验在对应 service 与 Skill 输入契约里（试跑缺字段时 handler 还会映射成 422）。
+ * 路由层只保证请求体为对象（缺省 `{}`）并透传未知字段，避免提前收紧 payload。
+ */
+const scaffoldSkillBodySchema = z.object({}).passthrough().default({});
+const skillTestBodySchema = z.object({}).passthrough().default({});
+const skillTrialBodySchema = z.object({
+  input: z.unknown().optional(),
+  overrides: z.unknown().optional(),
+}).passthrough().default({});
 
 import {
   SKILL_FALLBACK_PROMPTS,
@@ -146,7 +160,7 @@ router.get('/scaffold/meta', async (_req: Request, res: Response) => {
  *   条目与生成物齐备 → 409 already-exists；条目在但缺生成物 → 200 completed（补齐缺失）。
  * 响应：{ success, data: { skillId, kind, status, generated, completion, snippets, note } }
  */
-router.post('/scaffold', async (req: Request, res: Response) => {
+router.post('/scaffold', validateBody(scaffoldSkillBodySchema), async (req: Request, res: Response) => {
   try {
     if (process.env.SKILLS_FILE_DISABLED === '1') {
       return res.status(503).json({
@@ -253,7 +267,7 @@ router.get('/:name/sample-input', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:name/test', async (req: Request, res: Response) => {
+router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Request, res: Response) => {
   try {
     const { name } = req.params;
     const input = req.body;
@@ -318,7 +332,7 @@ router.post('/:name/test', async (req: Request, res: Response) => {
  * 不读写 skill_model_configs，也不改任何线上配置。
  * 支持 model / temperature / maxTokens；未给的字段继续继承线上生效值。
  */
-router.post('/:name/trial', async (req: Request, res: Response) => {
+router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Request, res: Response) => {
   try {
     const { name } = req.params;
     const body = (req.body || {}) as { input?: unknown; overrides?: Record<string, unknown> };

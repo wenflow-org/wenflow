@@ -8,7 +8,9 @@
  */
 
 import { type Router, type Request } from 'express';
+import { z } from 'zod';
 import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { validateBody } from '../../core/validation';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../../services/background-task-tracker.service';
@@ -211,13 +213,49 @@ export async function generateStoryForProfile(
   };
 }
 
+/** POST /generate-persona：人设生成的可选输入；sampleType='student' 才注入学生样本提示。 */
+const generatePersonaBodySchema = z.object({
+  preferredLevels: z.unknown().optional(),
+  candidatePersonas: z.unknown().optional(),
+  existingPersonaSeed: z.unknown().optional(),
+  sampleType: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /:id/materials：materials 非空校验（400 文案）保留在 handler，元素形状由 attachMaterials 处理。 */
+const materialsBodySchema = z.object({
+  materials: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/** POST /:id/draft-stories：sampleType/direction 均可选。 */
+const draftStoriesBodySchema = z.object({
+  sampleType: z.string().optional(),
+  direction: z.unknown().optional(),
+}).passthrough().default({});
+
+/** POST /:id/generate-story：后台生成同样只接受 sampleType/direction。 */
+const generateStoryBodySchema = z.object({
+  sampleType: z.string().optional(),
+  direction: z.unknown().optional(),
+}).passthrough().default({});
+
+/** PUT /:id/stories/:storyIndex：所有字段可选，类型守卫与预算范围 400 文案保留在 handler。 */
+const updateStoryBodySchema = z.object({
+  title: z.string().optional(),
+  storyOutline: z.string().optional(),
+  storyTriggerEvent: z.string().optional(),
+  visibleOpening: z.string().optional(),
+  pressurePoints: z.array(z.unknown()).optional(),
+  problemKnowledge: z.unknown().optional(),
+  budget: z.unknown().optional(),
+}).passthrough().default({});
+
 export function registerStoryDraftRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L1055–L1390 =====
 /**
  * AI生成虚拟学习者身份
  * POST /api/admin/virtual-learners/generate-persona
  */
-router.post('/generate-persona', async (req: Request, res) => {
+router.post('/generate-persona', validateBody(generatePersonaBodySchema), async (req: Request, res) => {
   try {
     const { preferredLevels, candidatePersonas, existingPersonaSeed, sampleType } = req.body || {};
     const recentScenarioHints = await buildRecentScenarioHints();
@@ -276,7 +314,7 @@ router.post('/generate-persona', async (req: Request, res) => {
  * 并锚定 scenarioCard/goalSeed（外科手术式，不覆盖 enriched 人设）。幂等：同名覆盖。
  * 必须定义在 `/:id/draft-profile` 等 `/:id/*` 之前与否不影响（段更具体），但放在卡库路由旁好找。
  */
-router.post('/:id/materials', async (req: Request, res) => {
+router.post('/:id/materials', validateBody(materialsBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     const materials = Array.isArray(req.body?.materials) ? req.body.materials : [];
@@ -337,7 +375,7 @@ router.post('/:id/draft-profile', async (req: Request, res) => {
   }
 });
 
-router.post('/:id/draft-stories', async (req: Request, res) => {
+router.post('/:id/draft-stories', validateBody(draftStoriesBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
 
@@ -376,7 +414,7 @@ router.post('/:id/draft-stories', async (req: Request, res) => {
  * 立即 202 返回，状态落 profile.storyGeneration；卡墙/卡详情轮询该字段。
  * 已在生成中（10 分钟内）时复用现有任务，不重复发起模型调用。
  */
-router.post('/:id/generate-story', async (req: Request, res) => {
+router.post('/:id/generate-story', validateBody(generateStoryBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     const profile = await findProfileById(id);
@@ -436,7 +474,7 @@ router.post('/:id/generate-story', async (req: Request, res) => {
   }
 });
 
-router.put('/:id/stories/:storyIndex', async (req: Request, res) => {
+router.put('/:id/stories/:storyIndex', validateBody(updateStoryBodySchema), async (req: Request, res) => {
   try {
     const { id, storyIndex } = req.params;
     const { title, storyOutline, storyTriggerEvent, visibleOpening, pressurePoints, problemKnowledge, budget } = req.body || {};

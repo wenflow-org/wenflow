@@ -8,7 +8,9 @@
  */
 
 import { type Router, type Request } from 'express';
+import { z } from 'zod';
 import type { goal_conversations } from '../../services/prisma-client-types';
+import { validateBody } from '../../core/validation';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -55,13 +57,74 @@ import {
   registerVirtualLearnerSessionViewRoutes,
 } from './virtual-learners.session-views';
 
+/**
+ * POST / 创建虚拟学习者：name 必填语义（400 文案）保留在 handler；
+ * 自由形态的 profile/概念/标签等字段不在 schema 里收紧类型，避免改变既有落库行为。
+ */
+const createVirtualLearnerBodySchema = z.object({
+  name: z.string().optional(),
+  profile: z.unknown().optional(),
+  learningGoal: z.unknown().optional(),
+  knowledgeLevel: z.unknown().optional(),
+  knownConcepts: z.unknown().optional(),
+  struggleConcepts: z.unknown().optional(),
+  simulationPrompt: z.string().optional(),
+  simulationModel: z.string().optional(),
+  simulationTemperature: z.coerce.number().optional(),
+  personalityTraits: z.unknown().optional(),
+  tags: z.unknown().optional(),
+  notes: z.string().optional(),
+}).passthrough().default({});
+
+/** PUT /settings：两个整数校验 400 文案由 handler 保留；其余设置（含 dateSimulation）透传。 */
+const virtualLabSettingsBodySchema = z.object({
+  virtualLearnerRpmLimit: z.number().int().optional(),
+  autopilotConcurrencyLimit: z.number().int().optional(),
+  dateSimulation: z.object({
+    enabled: z.boolean().optional(),
+    timezone: z.string().optional(),
+    defaultPaceDaysPerAdvance: z.coerce.number().optional(),
+    maxSimulatedDays: z.coerce.number().optional(),
+    pauseOnIntervention: z.boolean().optional(),
+    autoAdvanceEnabled: z.boolean().optional(),
+    courseWeekdays: z.array(z.coerce.number()).optional(),
+    lessonsPerDay: z.coerce.number().optional(),
+  }).passthrough().optional(),
+}).passthrough().default({});
+
+/** PUT /:id：所有字段可选，且仅按 handler 既有 typeof 守卫决定是否更新。 */
+const updateVirtualLearnerBodySchema = z.object({
+  name: z.string().optional(),
+  profile: z.unknown().optional(),
+  learningGoal: z.unknown().optional(),
+  knowledgeLevel: z.unknown().optional(),
+  knownConcepts: z.unknown().optional(),
+  struggleConcepts: z.unknown().optional(),
+  simulationPrompt: z.string().optional(),
+  simulationModel: z.string().optional(),
+  simulationTemperature: z.coerce.number().optional(),
+  personalityTraits: z.unknown().optional(),
+  tags: z.unknown().optional(),
+  notes: z.unknown().optional(),
+  simulationBudget: z.unknown().optional(),
+  runtimePrefs: z.unknown().optional(),
+}).passthrough().default({});
+
+/** POST /:id/start-session：故事选择可选；frictionBudget/autopilot 的 400 文案由 handler 保留。 */
+const startSessionBodySchema = z.object({
+  storyId: z.string().optional(),
+  storyIndex: z.number().optional(),
+  frictionBudget: z.string().optional(),
+  autopilot: z.unknown().optional(),
+}).passthrough().default({});
+
 export function registerSessionLifecycleRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L1391–L2209 =====
 /**
  * 创建虚拟用户
  * POST /api/admin/virtual-learners
  */
-router.post('/', async (req: Request, res) => {
+router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Request, res) => {
   try {
     const {
       name,
@@ -519,7 +582,7 @@ router.get('/settings', async (_req: Request, res) => {
   }
 });
 
-router.put('/settings', async (req: Request, res) => {
+router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: Request, res) => {
   try {
     const body = req.body || {};
     if (body.virtualLearnerRpmLimit !== undefined && !Number.isInteger(body.virtualLearnerRpmLimit)) {
@@ -590,7 +653,7 @@ router.get('/:id', async (req: Request, res) => {
  * 更新虚拟用户画像
  * PUT /api/admin/virtual-learners/:id
  */
-router.put('/:id', async (req: Request, res) => {
+router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     
@@ -762,7 +825,7 @@ router.delete('/:id', async (req: Request, res) => {
  * 启动模拟会话
  * POST /api/admin/virtual-learners/:id/start-session
  */
-router.post('/:id/start-session', async (req: Request, res) => {
+router.post('/:id/start-session', validateBody(startSessionBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};

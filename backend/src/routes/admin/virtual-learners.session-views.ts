@@ -1,5 +1,7 @@
 import { type Router, type Request } from 'express';
+import { z } from 'zod';
 import type { goal_conversations } from '../../services/prisma-client-types';
+import { validateBody } from '../../core/validation';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -36,6 +38,16 @@ import {
   buildSessionSummary,
 } from './virtual-learners.projections';
 import { requireUser } from '../../middleware/require-user';
+
+/**
+ * POST /:id/projection-token 请求体：可选绑定故事/会话；scope 仅 'full' 生效，其余回落 dashboard
+ * （与既有三元表达式一致，不在此收紧）。
+ */
+const projectionTokenBodySchema = z.object({
+  storyId: z.string().optional(),
+  virtualSessionId: z.string().optional(),
+  scope: z.string().optional(),
+}).passthrough().default({});
 
 // ===== 原 virtual-learners.ts L113–L137 =====
 /**
@@ -280,7 +292,7 @@ router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
   }
 });
 
-router.post('/:id/projection-token', async (req: Request, res) => {
+router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), async (req: Request, res) => {
   try {
     const { id } = req.params;
     const operatorId = requireUser(req).userId;

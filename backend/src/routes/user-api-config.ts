@@ -1,5 +1,6 @@
 // 用户 API 配置路由
 import express from 'express';
+import { z } from 'zod';
 import {
   findUserApiConfig,
   updateUserApiConfig,
@@ -15,10 +16,32 @@ import { getRequestContext } from '../gateway/api-gateway/context';
 import { endpointsMatch } from '../utils/endpoint-identity';
 import { getModelDefaults, isRetiredModelId } from '../config/models.config';
 import { requireUser } from '../middleware/require-user';
+import { validateBody } from '../core/validation';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
 const router = express.Router();
+
+/**
+ * PUT / 请求体：endpoint 可省略（保留现值）或显式 null；enabled 只在 boolean 时生效；
+ * chatModel/reasoningModel 允许 null（清空）。请求体可缺省（handler 内 `req.body || {}`）。
+ */
+const userApiConfigBodySchema = z.object({
+  endpoint: z.union([z.string(), z.null()], {
+    invalid_type_error: 'endpoint 必须是字符串或 null'
+  }).optional(),
+  apiKey: z.string().nullable().optional(),
+  chatModel: z.string().nullable().optional(),
+  reasoningModel: z.string().nullable().optional(),
+  enabled: z.boolean().optional()
+}).passthrough().default({});
+
+/** POST /models、POST /test 请求体：endpoint 必填性/连通性由 handler 判定（含业务文案），此处只约束类型。 */
+const userApiConfigProbeBodySchema = z.object({
+  endpoint: z.string().optional(),
+  apiKey: z.string().nullable().optional(),
+  model: z.string().optional()
+}).passthrough().default({});
 
 /**
  * 已下线模型回显归一（2026-10-19 用户拍板清理）：库里存量配置可能仍存 deepseek-v4-flash/pro，
@@ -84,7 +107,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // 更新用户配置
-router.put('/', async (req, res, next) => {
+router.put('/', validateBody(userApiConfigBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const body = req.body || {};
@@ -206,7 +229,7 @@ router.delete('/', async (req, res, next) => {
 });
 
 // 获取第三方端点可用模型列表（OpenAI 兼容 /models；避免手填模型名）
-router.post('/models', async (req, res, next) => {
+router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, res, next) => {
   try {
     const { endpoint, apiKey } = req.body;
     const userId = requireUser(req).userId;
@@ -270,7 +293,7 @@ router.post('/models', async (req, res, next) => {
 });
 
 // 测试连接
-router.post('/test', async (req, res, next) => {
+router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res, next) => {
   try {
     const { endpoint, apiKey, model } = req.body;
     const userId = requireUser(req).userId;

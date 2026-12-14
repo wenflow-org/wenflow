@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import {
   listProjectionAccessGrants,
   findUserProjectionAccessGrant,
@@ -6,6 +7,7 @@ import {
   revokeProjectionAccessGrant,
 } from '../services/projection-access-grant.service';
 import { logger } from '../utils/logger';
+import { validateBody } from '../core/validation';
 
 const router = express.Router();
 const DEFAULT_GRANT_TTL_MINUTES = 24 * 60;
@@ -15,6 +17,21 @@ const MAX_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SCOPE_DEFINITION_BYTES = 2048;
 // S2：purpose 长度上限（200 字符）
 const MAX_PURPOSE_CHARS = 200;
+
+/**
+ * POST /access-grants 请求体。
+ * - scope 只按字符串读取，合法范围与「full 仅管理员」仍由 handler 判定；
+ * - expiresAt 为 ISO 字符串；expiresInMinutes 现有代码用 Number() 转换后要求 > 0，故 coerce + positive；
+ * - scopeDefinition 接受任意 JSON 值（序列化后判大小），故 unknown；
+ * - purpose 现有代码先 trim 再判 200 字符上限。
+ */
+const accessGrantBodySchema = z.object({
+  scope: z.string().optional(),
+  scopeDefinition: z.unknown().optional(),
+  purpose: z.string().trim().max(MAX_PURPOSE_CHARS, 'purpose 过长（最多 200 字符）').optional(),
+  expiresAt: z.string().optional(),
+  expiresInMinutes: z.coerce.number().positive('expiresAt 格式无效').optional(),
+}).passthrough().default({});
 
 function normalizeProjectionScope(value: any): 'dashboard' | 'full' {
   // 安全加固：用户自建 grant 仅允许 dashboard 范围；full 仅管理员可授予
@@ -154,7 +171,7 @@ router.get('/access-grants', async (req: any, res) => {
   }
 });
 
-router.post('/access-grants', async (req: any, res) => {
+router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: any, res) => {
   try {
     if (!ensureDirectUserSession(req, res)) {
       return;

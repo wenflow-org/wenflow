@@ -27,6 +27,8 @@ import { clearLoginLockout } from '../../middleware/login-rate-limit.middleware'
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { buildNonVirtualUserWhere, isTestAccountUser } from '../../utils/test-account';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = express.Router();
 
@@ -34,6 +36,42 @@ const router = express.Router();
 router.use(authMiddleware);
 
 const SALT_ROUNDS = 10;
+
+// 创建用户：email/password/name 必填；role 白名单、currentLevel 默认 beginner、xp 数字转换。
+// isAdmin 保持宽松（handler 里按 `=== true || === 'true'` 严格判定），避免把旧客户端传的
+// 字符串/数字直接判成 400。
+const createUserBodySchema = z.object({
+  email: z.string().min(1, 'email、password、name 为必填项'),
+  password: z.string().min(1, 'email、password、name 为必填项'),
+  name: z.string().min(1, 'email、password、name 为必填项'),
+  role: z.enum(['user', 'admin'], { errorMap: () => ({ message: 'role 仅支持 user / admin' }) }).default('user'),
+  currentLevel: z.string().default('beginner'),
+  xp: z.coerce.number().default(0),
+  isAdmin: z.union([z.boolean(), z.string(), z.number()]).optional(),
+}).passthrough();
+
+// 更新用户：全部字段可选（PATCH 语义），数值仍按原 handler 的 Number(xp) || 0 口径转换。
+const updateUserBodySchema = z.object({
+  name: z.string().optional(),
+  email: z.string().optional(),
+  isAdmin: z.union([z.boolean(), z.string(), z.number()]).optional(),
+  currentLevel: z.string().optional(),
+  xp: z.coerce.number().optional(),
+  password: z.string().optional(),
+}).passthrough().default({});
+
+// 批量删除：1-100 个用户 ID 字符串。
+const batchDeleteUsersBodySchema = z.object({
+  ids: z
+    .array(z.string())
+    .min(1, 'ids 必须是 1-100 个用户 ID 字符串的数组')
+    .max(100, 'ids 必须是 1-100 个用户 ID 字符串的数组'),
+}).passthrough();
+
+// 兼容旧接口：角色只能是 admin / user。
+const updateUserRoleBodySchema = z.object({
+  role: z.enum(['admin', 'user'], { errorMap: () => ({ message: 'role 仅支持 admin 或 user' }) }),
+}).passthrough();
 
 function validatePasswordRule(password: string): string | null {
   if (password.length < 8) return '密码至少 8 位';
@@ -157,7 +195,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // 创建用户
-router.post('/', async (req, res, next) => {
+router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
@@ -250,7 +288,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // 更新用户
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
@@ -399,7 +437,7 @@ router.post('/:id/unlock-login', async (req, res, next) => {
 });
 
 // 批量删除用户
-router.post('/batch-delete', async (req, res, next) => {
+router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (req, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
@@ -473,7 +511,7 @@ router.post('/batch-delete', async (req, res, next) => {
 });
 
 // 兼容旧接口：更新用户角色
-router.patch('/:id/role', async (req, res, next) => {
+router.patch('/:id/role', validateBody(updateUserRoleBodySchema), async (req, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);

@@ -7,8 +7,70 @@ import { buildVisionBindingWarning } from '../../config/vision-capability';
 import { scanAuthoritativePromptFiles } from '../../composers/prompt-files/loader';
 import apiConfigService from '../../services/apiConfig.service';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
+
+const SKILL_IDS_EMPTY_MESSAGE = 'skillIds 不能为空';
+const REQUEST_TIMEOUT_MESSAGE = 'requestTimeoutMs 必须是 10000 到 300000 的整数或 null';
+const MAX_LOGICAL_RETRIES_MESSAGE = 'maxLogicalRetries 必须是 0 到 2 的整数或 null';
+const ENDPOINT_TYPE_MESSAGE = 'endpoint 必须是字符串或 null';
+
+/**
+ * 批量套用：skillIds 为必填非空数组（逐项 String 由 handler 完成，保持旧口径）；
+ * 其余字段形状自由，参数范围/冲突/兜底链均在 handler 内校验。
+ */
+const bulkApplySkillModelConfigBodySchema = z.object({
+  // 非数组按空数组处理（同旧 `Array.isArray(...) ? ... : []`），再落到「不能为空」文案。
+  skillIds: z.preprocess(
+    (value) => (Array.isArray(value) ? value : []),
+    z.array(z.unknown()).min(1, SKILL_IDS_EMPTY_MESSAGE),
+  ),
+  endpoint: z.unknown().optional(),
+  apiKey: z.unknown().optional(),
+  model: z.unknown().optional(),
+  clearModel: z.unknown().optional(),
+  paramOverrides: z.unknown().optional(),
+  tier: z.unknown().optional(),
+  thinkingMode: z.unknown().optional(),
+  reasoningEffort: z.unknown().optional(),
+  requestTimeoutMs: z.unknown().optional(),
+  maxLogicalRetries: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+}).passthrough();
+
+/**
+ * 单技能配置更新：只把「类型 + 数值区间」搬进 schema；endpoint/apiKey 绑定、
+ * 平台上限、paramOverrides 明细仍由 handler 按原顺序校验（错误文案不变）。
+ */
+const updateSkillModelConfigBodySchema = z.object({
+  tier: z.unknown().optional(),
+  model: z.unknown().optional(),
+  thinkingMode: z.unknown().optional(),
+  reasoningEffort: z.unknown().optional(),
+  endpoint: z.string({
+    required_error: ENDPOINT_TYPE_MESSAGE,
+    invalid_type_error: ENDPOINT_TYPE_MESSAGE,
+  }).nullable().optional(),
+  apiKey: z.unknown().optional(),
+  paramOverrides: z.unknown().optional(),
+  requestTimeoutMs: z.number({ invalid_type_error: REQUEST_TIMEOUT_MESSAGE })
+    .int(REQUEST_TIMEOUT_MESSAGE)
+    .min(10_000, REQUEST_TIMEOUT_MESSAGE)
+    .max(300_000, REQUEST_TIMEOUT_MESSAGE)
+    .nullable()
+    .optional(),
+  maxLogicalRetries: z.number({ invalid_type_error: MAX_LOGICAL_RETRIES_MESSAGE })
+    .int(MAX_LOGICAL_RETRIES_MESSAGE)
+    .min(0, MAX_LOGICAL_RETRIES_MESSAGE)
+    .max(2, MAX_LOGICAL_RETRIES_MESSAGE)
+    .nullable()
+    .optional(),
+  enabled: z.unknown().optional(),
+  temperature: z.unknown().optional(),
+  maxTokens: z.unknown().optional(),
+}).passthrough().default({});
 
 /** endpoint 必须带 scheme（executor.resolveChatCompletionsUrl 才能拼出合法 URL） */
 function hasValidScheme(endpoint: string): boolean {
@@ -175,7 +237,7 @@ router.get('/coverage', async (req, res) => {
  * 逐技能校验（与 PUT 一致：scheme/参数范围/兜底链），单个失败不影响其他，
  * 全部走操作审计（before=旧配置数组，after=新配置数组）。
  */
-router.post('/bulk-apply', async (req, res) => {
+router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), async (req, res) => {
   try {
     const body = req.body || {};
     const skillIds: string[] = Array.isArray(body.skillIds) ? body.skillIds.map(String) : [];
@@ -299,7 +361,7 @@ router.get('/:skillId', async (req, res) => {
   }
 });
 
-router.put('/:skillId', async (req, res) => {
+router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (req, res) => {
   try {
     const existing = await skillModelConfigService.get(req.params.skillId);
     // 操作审计：保存前快照旧配置（apiKey 等敏感字段由审计中间件统一脱敏）

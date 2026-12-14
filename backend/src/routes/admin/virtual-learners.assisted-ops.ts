@@ -3,8 +3,10 @@
  * assisted-runtime.ts 再拆分迁出，处理器逐字未改）。由 assisted-runtime.ts 按原顺序调用注册。
  */
 import type { Router, Request } from 'express';
+import { z } from 'zod';
 import type { Prisma } from '../../services/prisma-client-types';
 import { logger } from '../../utils/logger';
+import { validateBody } from '../../core/validation';
 import { withTransaction } from '../../utils/with-transaction';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { assertPathMutationSafe } from '../../services/learning/path-mutation-safety';
@@ -23,6 +25,42 @@ import { createSessionForProfile, parseJson } from '../../virtual-lab/session-fa
 import { regenerateWrapup } from '../../services/ai-teaching/teaching-wrapup-regen';
 import { parseLearningProgress, parseStageResults } from './virtual-learners.projections';
 import { parseSimulationLimit, runAssistedSessionMutation, stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
+
+/** POST /:profileId/regression-run：故事选择 + maxGoalRounds（缺省 20，1..50 由 handler 校验）+ 提示词覆盖。 */
+const regressionRunBodySchema = z.object({
+  storyId: z.string().optional(),
+  storyIndex: z.number().optional(),
+  maxGoalRounds: z.coerce.number().default(20),
+  systemPromptOverrides: z.object({
+    goalAgent: z.string().optional(),
+    pathAgent: z.string().optional(),
+  }).passthrough().nullish(),
+}).passthrough().default({});
+
+/** POST /batch-delete：profileIds 至少一个/单批上限由 handler 校验（元素按 String 映射）。 */
+const batchDeleteBodySchema = z.object({
+  profileIds: z.array(z.unknown()).optional(),
+}).passthrough().default({});
+
+/** POST /cards/validate：content 必填语义与空内容 400 文案由 handler 保留；format 缺省 yaml。 */
+const cardValidateBodySchema = z.object({
+  content: z.string().optional(),
+  format: z.string().optional(),
+}).passthrough().default({});
+
+/** POST /cards/import：content 必填语义由 handler 保留；enrich/update 仅 === true 生效。 */
+const cardImportBodySchema = z.object({
+  content: z.string().optional(),
+  format: z.string().optional(),
+  enrich: z.boolean().optional(),
+  update: z.boolean().optional(),
+}).passthrough().default({});
+
+/** POST /cards/clone：items/note 可选，选择校验与条数上限由 handler 保留。 */
+const cardCloneBodySchema = z.object({
+  items: z.array(z.unknown()).optional(),
+  note: z.string().optional(),
+}).passthrough().default({});
 
 export function registerAssistedOpsRoutes(router: Router): void {
 /**
@@ -255,7 +293,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res) => {
  * 回归测试: 跑一个完整的 Goal→Path 流程, 可指定 prompt 版本 override
  * POST /api/admin/virtual-learners/:profileId/regression-run
  */
-router.post('/:profileId/regression-run', async (req: Request, res) => {
+router.post('/:profileId/regression-run', validateBody(regressionRunBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -460,7 +498,7 @@ router.get('/cleanup/candidates', async (req: Request, res) => {
  * 后端已通过 virtualCleanupService.cascadeDeleteProfile 打通 409 死锁。
  * POST /api/admin/virtual-learners/batch-delete  body: { profileIds: string[] }
  */
-router.post('/batch-delete', async (req: Request, res) => {
+router.post('/batch-delete', validateBody(batchDeleteBodySchema), async (req: Request, res) => {
   try {
     const profileIds: string[] = Array.isArray(req.body?.profileIds)
       ? (req.body.profileIds as unknown[]).map(String).filter(Boolean)
@@ -526,7 +564,7 @@ router.post('/batch-delete', async (req: Request, res) => {
  * POST /api/admin/virtual-learners/cards/validate
  * body: { content: string, format?: 'yaml' | 'json' }
  */
-router.post('/cards/validate', async (req: Request, res) => {
+router.post('/cards/validate', validateBody(cardValidateBodySchema), async (req: Request, res) => {
   try {
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     if (!content.trim()) {
@@ -549,7 +587,7 @@ router.post('/cards/validate', async (req: Request, res) => {
  * POST /api/admin/virtual-learners/cards/import
  * body: { content: string, format?: 'yaml' | 'json', enrich?: boolean, update?: boolean }
  */
-router.post('/cards/import', async (req: Request, res) => {
+router.post('/cards/import', validateBody(cardImportBodySchema), async (req: Request, res) => {
   try {
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     if (!content.trim()) {
@@ -694,7 +732,7 @@ router.get('/cards/tasks', async (req: Request, res) => {
  * 批量：一次 1..CLONE_MAX_ITEMS 张卡；逐项返回结果（部分失败不整体回滚，投产半成不报成整单失败）。
  * POST /api/admin/virtual-learners/cards/clone
  */
-router.post('/cards/clone', async (req: Request, res) => {
+router.post('/cards/clone', validateBody(cardCloneBodySchema), async (req: Request, res) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     const items = rawItems

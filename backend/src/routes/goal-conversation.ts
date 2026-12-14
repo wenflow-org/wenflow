@@ -1,4 +1,5 @@
 ﻿import express, { Request, Response } from 'express';
+import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
@@ -12,6 +13,7 @@ import {
   readGoalIdempotencyKey,
   runIdempotentGoalTask
 } from './goal-conversation.idempotency';
+import { validateBody } from '../core/validation';
 
 const router = express.Router();
 
@@ -31,6 +33,57 @@ const goalConversationUserLimiter = rateLimit({
 
 // G5：LLM 输入长度上限（4KB），防止超长输入放大计费成本
 const GOAL_INPUT_MAX_CHARS = 4096;
+
+/**
+ * 三个写入口的请求体 schema：input.text/adjustments 必填、trim 后非空且 ≤4KB
+ * （与 handler 内校验同语义同文案）。其余字段只声明类型并透传：
+ * materialIds 仍由 sanitizeMaterialIdsInput 清洗，meta 仍由 sanitizeMeta 清洗。
+ */
+const goalStartBodySchema = z.object({
+  input: z.object({
+    text: z.string({
+      required_error: '学习目标不能为空',
+      invalid_type_error: '学习目标不能为空'
+    }).trim()
+      .min(1, '学习目标不能为空')
+      .max(GOAL_INPUT_MAX_CHARS, `学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
+  }, {
+    required_error: '学习目标不能为空',
+    invalid_type_error: '学习目标不能为空'
+  }).passthrough(),
+  contextMode: z.string().optional(),
+  materialIds: z.array(z.unknown()).optional(),
+  meta: z.unknown().optional()
+}).passthrough();
+
+const goalReplyBodySchema = z.object({
+  input: z.object({
+    text: z.string({
+      required_error: '回复内容不能为空',
+      invalid_type_error: '回复内容不能为空'
+    }).trim()
+      .min(1, '回复内容不能为空')
+      .max(GOAL_INPUT_MAX_CHARS, `回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
+  }, {
+    required_error: '回复内容不能为空',
+    invalid_type_error: '回复内容不能为空'
+  }).passthrough(),
+  contextMode: z.string().optional(),
+  confirmProposal: z.boolean().optional(),
+  materialIds: z.array(z.unknown()).optional(),
+  meta: z.unknown().optional()
+}).passthrough();
+
+const goalRegenerateBodySchema = z.object({
+  adjustments: z.string({
+    required_error: '补充内容不能为空',
+    invalid_type_error: '补充内容不能为空'
+  }).trim()
+    .min(1, '补充内容不能为空')
+    .max(GOAL_INPUT_MAX_CHARS, `调整说明不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`),
+  contextMode: z.string().optional(),
+  meta: z.unknown().optional()
+}).passthrough();
 
 const META_KEYS = ['draftMs', 'idleMsBefore', 'lastIdleMs', 'editingCount', 'deleteCount', 'charsPerSentence'] as const;
 
@@ -248,7 +301,7 @@ function getMaterialIds(body: any): string[] | undefined {
   return sanitizeMaterialIdsInput(body?.materialIds);
 }
 
-router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(goalStartBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const goal = getInputText(req.body);
@@ -305,7 +358,7 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, async (req: R
   }
 });
 
-router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, validateBody(goalReplyBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
@@ -379,7 +432,7 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
   }
 });
 
-router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, async (req: Request, res: Response) => {
+router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, validateBody(goalRegenerateBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;

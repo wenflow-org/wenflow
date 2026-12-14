@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router } from 'express';
+import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
 import learningStateService from '../services/learning/learning-state.service';
@@ -51,6 +52,31 @@ import {
   buildMessageResultData,
   handleStreamingSession,
 } from './ai-teaching.routes.helpers';
+import { validateBody } from '../core/validation';
+
+/** 延迟保持探针作答：answer 必填且为字符串（空串由 handler 判定，文案一致）。 */
+const retentionAnswerBodySchema = z.object({
+  answer: z.string({
+    required_error: '缺少 answer',
+    invalid_type_error: '缺少 answer'
+  })
+}).passthrough();
+
+/** 开始复习课：taskId 必填且为字符串（归属/任务状态校验仍在 handler/service）。 */
+const reviewSessionBodySchema = z.object({
+  taskId: z.string({
+    required_error: '缺少 taskId',
+    invalid_type_error: '缺少 taskId'
+  })
+}).passthrough();
+
+/** 伴学消息：message 必填且为字符串；纯空白判定仍在 handler（400 文案一致）。 */
+const peerMessageBodySchema = z.object({
+  message: z.string({
+    required_error: '缺少消息内容',
+    invalid_type_error: '缺少消息内容'
+  })
+}).passthrough();
 
 export function registerAiTeachingReviewRoutes(router: Router): void {
 router.get('/review/plan', async (req: any, res) => {
@@ -120,7 +146,7 @@ router.get('/retention/probes/due', async (req: any, res) => {
  * 延迟保持探针：作答
  * POST /api/ai-teaching/retention/probes/:probeId/answer  body: { answer }
  */
-router.post('/retention/probes/:probeId/answer', async (req: any, res) => {
+router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -170,7 +196,7 @@ router.post('/retention/probes/:probeId/answer', async (req: any, res) => {
  * 开始复习课（复习闭环 · mode=review 会话，knowledgeState 注入到期复习点）
  * POST /api/ai-teaching/review/sessions  body: { taskId }
  */
-router.post('/review/sessions', async (req: any, res) => {
+router.post('/review/sessions', validateBody(reviewSessionBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -360,7 +386,7 @@ router.get('/trends', async (req: any, res) => {
  * 处理学习伙伴消息
  * POST /api/ai-teaching/sessions/:sessionId/peer/messages
  */
-router.post('/sessions/:sessionId/peer/messages', async (req: any, res) => {
+router.post('/sessions/:sessionId/peer/messages', validateBody(peerMessageBodySchema), async (req: any, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {

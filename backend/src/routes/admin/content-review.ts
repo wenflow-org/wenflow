@@ -11,6 +11,8 @@
  * 管理端只做参数校验与读写，不重写一套口径。
  */
 import express from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import {
   CONTENT_VERDICTS,
   computeContentReviewMetrics,
@@ -32,6 +34,19 @@ const router = express.Router();
 
 /** 每日标注目标：抽 5% 后 40 条上下，10 条/天约 4 天清空一批（运营节奏，不是硬门禁）。 */
 const CONTENT_REVIEW_DAILY_TARGET = 10;
+
+const CONTENT_VERDICT_VALUES = CONTENT_VERDICTS as unknown as [ContentVerdict, ...ContentVerdict[]];
+
+/* 标注载荷：messageId 沿用 Number() 转换（非数字/Infinity 由 schema 拦下）；
+   verdict 先 String() 再校验枚举；note 与 handler 同口径 trim + 截 500 字。 */
+const contentReviewLabelBodySchema = z.object({
+  messageId: z.coerce.number(),
+  verdict: z.preprocess((value) => String(value || ''), z.enum(CONTENT_VERDICT_VALUES)),
+  note: z.preprocess(
+    (value) => (typeof value === 'string' ? value.trim().slice(0, 500) : ''),
+    z.string()
+  ),
+}).passthrough();
 
 function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
   const n = Number(raw);
@@ -87,7 +102,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/label', async (req, res) => {
+router.post('/label', validateBody(contentReviewLabelBodySchema), async (req, res) => {
   try {
     const messageId = Number(req.body?.messageId);
     const verdict = String(req.body?.verdict || '') as ContentVerdict;

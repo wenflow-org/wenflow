@@ -4,6 +4,20 @@
  */
 type Handler = (req: any, res: any, next: (error?: unknown) => void) => Promise<unknown> | unknown
 
+function chain(handlers: Handler[]): Handler {
+  return async (req, res, outerNext?: (err?: unknown) => unknown) => {
+    for (const handler of handlers) {
+      let advanced = false; let failed = false; let forwarded: unknown;
+      await handler(req, res, (err?: unknown) => {
+        if (err !== undefined) { failed = true; forwarded = err; return; }
+        advanced = true;
+      });
+      if (failed) { if (outerNext) return outerNext(forwarded); throw forwarded; }
+      if (!advanced) return;
+    }
+  };
+}
+
 const patchHandlers: Handler[] = []
 
 jest.mock('express', () => ({
@@ -15,8 +29,8 @@ jest.mock('express', () => ({
       post: jest.fn(),
       put: jest.fn(),
       delete: jest.fn(),
-      patch: (path: string, handler: Handler) => {
-        if (path === '/:id') patchHandlers.push(handler)
+      patch: (path: string, ...handlers: Handler[]) => {
+        if (path === '/:id') patchHandlers.push(chain(handlers))
       },
     }),
   },

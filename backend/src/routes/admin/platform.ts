@@ -40,6 +40,8 @@ import { listTeachingSessionsDebug } from '../../services/admin/platform-teachin
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
 import { runBackgroundTask } from '../../services/background-task-tracker.service';
 import { runManualLogTriage } from './platform-log-triage';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 // 兼容 re-export：实现已下沉 service 层，单测/既有引用仍从本模块导入。
 export { classifyFailureCategory, buildErrorCategoryWhere } from '../../services/admin/failure-classification';
@@ -48,6 +50,47 @@ export type { HourlyTrendBucket } from '../../services/admin/platform-overview.s
 
 const router = express.Router();
 router.use(authMiddleware);
+
+/** 注册开关：字段全可选；数值沿用 Number() 口径（字符串数字可接受），范围 0-100。 */
+const registrationSettingsBodySchema = z.object({
+  registrationEnabled: z.boolean({
+    required_error: 'registrationEnabled 必须是布尔值',
+    invalid_type_error: 'registrationEnabled 必须是布尔值',
+  }).optional(),
+  registerIpQuotaEnabled: z.boolean({
+    required_error: 'registerIpQuotaEnabled 必须是布尔值',
+    invalid_type_error: 'registerIpQuotaEnabled 必须是布尔值',
+  }).optional(),
+  registerIpDailyQuota: z.coerce.number({
+    invalid_type_error: 'registerIpDailyQuota 必须是 0-100 的整数',
+  })
+    .int('registerIpDailyQuota 必须是 0-100 的整数')
+    .min(0, 'registerIpDailyQuota 必须是 0-100 的整数')
+    .max(100, 'registerIpDailyQuota 必须是 0-100 的整数')
+    .optional(),
+}).passthrough().default({});
+
+/** 路径编排器输入配置：形状由 savePathAgentInputConfig 校验，路由只保证对象且透传。 */
+const pathAgentConfigBodySchema = z.object({}).passthrough().default({});
+
+/** 可靠性设置：所有字段必填；范围（依赖运行时硬上限）仍在 handler 内校验。 */
+const reliabilityIntegerField = (field: string) => z
+  .number({ invalid_type_error: `${field} 必须是整数` })
+  .int(`${field} 必须是整数`);
+
+const reliabilitySettingsBodySchema = z.object({
+  maxUpstreamAttempts: reliabilityIntegerField('maxUpstreamAttempts'),
+  maxTransportRetries: reliabilityIntegerField('maxTransportRetries'),
+  maxLogicalRetries: reliabilityIntegerField('maxLogicalRetries'),
+  defaultRequestTimeoutMs: reliabilityIntegerField('defaultRequestTimeoutMs'),
+  retryBaseDelayMs: reliabilityIntegerField('retryBaseDelayMs'),
+  maxRetryAfterMs: reliabilityIntegerField('maxRetryAfterMs'),
+  platformRpmLimit: reliabilityIntegerField('platformRpmLimit'),
+  jitterEnabled: z.boolean({
+    required_error: 'jitterEnabled 必须是布尔值',
+    invalid_type_error: 'jitterEnabled 必须是布尔值',
+  }),
+}).passthrough();
 
 import {
   OVERVIEW_STATS_TTL_MS,
@@ -159,7 +202,7 @@ router.get('/settings/registration', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/settings/registration', async (req: Request, res: Response) => {
+router.put('/settings/registration', validateBody(registrationSettingsBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
@@ -504,7 +547,7 @@ router.get('/agents/topology', async (req: Request, res: Response) => {
 
 
 
-router.put('/agents/:agentId/config', async (req: Request, res: Response) => {
+router.put('/agents/:agentId/config', validateBody(pathAgentConfigBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
@@ -554,7 +597,7 @@ router.get('/settings/reliability', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/settings/reliability', async (req: Request, res: Response) => {
+router.put('/settings/reliability', validateBody(reliabilitySettingsBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {

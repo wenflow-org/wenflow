@@ -17,6 +17,7 @@ import { adminMiddleware } from '../middleware/admin.middleware';
 import { adminLoginRateLimitMiddleware, recordLoginAttempt } from '../middleware/login-rate-limit.middleware';
 import { signSessionToken, verifySessionToken } from '../utils/session-token';
 import { setAuthCookie, clearAuthCookie, resolveAuthToken } from '../utils/auth-cookie';
+import { validateBody } from '../core/validation';
 
 const ADMIN_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_SHORT_MS = 24 * 60 * 60 * 1000;
@@ -28,16 +29,16 @@ const router = express.Router();
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
 
 // 管理员登录验证 Schema
-const loginSchema = z.object({
+const loginBodySchema = z.object({
   name: z.string().min(1, '用户名不能为空'),
   password: z.string().min(6, '密码长度至少 6 位'),
   remember: z.boolean().optional(),
 });
 
 // 管理员登录
-router.post('/login', adminLoginRateLimitMiddleware, async (req: Request, res: Response) => {
+router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchema), async (req: Request, res: Response) => {
   try {
-    const { name, password, remember } = loginSchema.parse(req.body);
+    const { name, password, remember } = req.body as z.infer<typeof loginBodySchema>;
     const clientIP = (req.ip || 'unknown').toString();
 
     // 查找管理员用户（支持用户名或邮箱登录）；软删管理员视为不存在

@@ -2,10 +2,48 @@ import { Router, type Request, type Response } from 'express';
 import { mcpGateway, type IMcpToolConfig } from '../../core/mcp/McpGateway';
 import { logger } from '../../utils/logger';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
 
 const TOOL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+const TOOL_ID_MESSAGE = '工具 ID 必填，仅允许字母数字与 . _ : -';
+const TRANSPORT_MESSAGE = 'transport 只能是 http 或 mcp';
+
+/** 新增工具：id/name/endpoint 必填，transport 枚举；其余字段沿用旧默认与宽松解析。 */
+const createMcpToolBodySchema = z.object({
+  id: z.string({ required_error: TOOL_ID_MESSAGE, invalid_type_error: TOOL_ID_MESSAGE })
+    .min(1, TOOL_ID_MESSAGE)
+    .regex(TOOL_ID_PATTERN, TOOL_ID_MESSAGE),
+  name: z.string({ required_error: '名称必填', invalid_type_error: '名称必填' })
+    .trim()
+    .min(1, '名称必填'),
+  type: z.unknown().optional().default('http'),
+  transport: z.enum(['http', 'mcp'], { errorMap: () => ({ message: TRANSPORT_MESSAGE }) })
+    .optional()
+    .default('http'),
+  endpoint: z.string({ required_error: 'endpoint 必填', invalid_type_error: 'endpoint 必填' })
+    .trim()
+    .min(1, 'endpoint 必填'),
+  description: z.unknown().optional().default(''),
+  enabled: z.unknown().optional().default(true),
+  userAccessible: z.unknown().optional().default(false),
+  apiKey: z.unknown().optional(),
+}).passthrough();
+
+/** 更新工具：全部字段可选；transport 只在出现时校验枚举（同旧 handler）。 */
+const updateMcpToolBodySchema = z.object({
+  name: z.string().nullish(),
+  type: z.unknown().optional(),
+  transport: z.enum(['http', 'mcp'], { errorMap: () => ({ message: TRANSPORT_MESSAGE }) }).optional(),
+  endpoint: z.string().nullish(),
+  description: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+  userAccessible: z.unknown().optional(),
+  apiKey: z.unknown().optional(),
+}).passthrough().default({});
 
 /** 响应不回显 apiKey：仅返回是否已配置 */
 function sanitizeToolResponse(tool: IMcpToolConfig) {
@@ -66,7 +104,7 @@ function validateMcpEndpoint(raw: unknown): string | null {
 }
 
 /** POST /tools — 新增平台 MCP 工具 */
-router.post('/tools', async (req: Request, res: Response) => {
+router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request, res: Response) => {
   try {
     const { id, name, type = 'http', transport = 'http', endpoint, description = '', enabled = true, userAccessible = false, apiKey } = req.body || {};
     if (!id || !String(id).trim() || !TOOL_ID_PATTERN.test(String(id))) {
@@ -112,7 +150,7 @@ router.post('/tools', async (req: Request, res: Response) => {
 });
 
 /** PUT /tools/:id — 更新平台 MCP 工具 */
-router.put('/tools/:id', async (req: Request, res: Response) => {
+router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Request, res: Response) => {
   try {
     const cfg = mcpGateway.getConfig();
     const idx = cfg.tools.findIndex((t) => t.id === req.params.id);

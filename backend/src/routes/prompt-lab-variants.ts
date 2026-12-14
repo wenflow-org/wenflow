@@ -8,9 +8,11 @@
  * 由 prompt-lab 主路由 `router.use(...)` 挂载（同前缀 /api/admin/prompt-lab）。
  */
 import { Router } from 'express';
+import { z } from 'zod';
 import fs from 'fs/promises';
 import path from 'path';
 import { randomUUID as uuidv4 } from 'crypto';
+import { validateBody } from '../core/validation';
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
@@ -41,6 +43,21 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../middleware/aud
 import { CORE_FILES_DIR, writeCoreVersionToCoreFile } from '../services/prompt-lab/core-file-loader';
 
 const router = Router();
+
+/**
+ * POST /variants/:skillId 请求体：variant/weight 为业务必填（后续仍有既有 400 文案校验），
+ * sourceVersion 缺省/null = 当前基线；未知字段透传。
+ */
+const createVariantBodySchema = z.object({
+  variant: z.preprocess((value) => String(value || '').trim(), z.string()),
+  weight: z.coerce.number().optional(),
+  sourceVersion: z.coerce.number().nullable().optional(),
+}).passthrough();
+
+/** PATCH /variants/:id 请求体：weight 为业务必填（范围由既有校验兜底）。 */
+const updateVariantWeightBodySchema = z.object({
+  weight: z.coerce.number().optional(),
+}).passthrough();
 
 /** GET /api/prompt-lab/variants/:skillId —— 基线 + 变体臂 + 当前版本生效后指标 */
 router.get('/variants/:skillId', async (req, res) => {
@@ -90,7 +107,7 @@ router.get('/variants/:skillId', async (req, res) => {
  * body: { variant, weight, sourceVersion? } —— 克隆源版本（默认当前基线）为实验臂。
  * 内容零改写：只复制既有行；新内容必须先经协议发布链成为某个版本。
  */
-router.post('/variants/:skillId', async (req, res) => {
+router.post('/variants/:skillId', validateBody(createVariantBodySchema), async (req, res) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const agentId = `skill:${skillId}`;
@@ -152,7 +169,7 @@ router.post('/variants/:skillId', async (req, res) => {
 });
 
 /** PATCH /api/prompt-lab/variants/:id —— 调权重 */
-router.patch('/variants/:id', async (req, res) => {
+router.patch('/variants/:id', validateBody(updateVariantWeightBodySchema), async (req, res) => {
   try {
     const id = String(req.params.id);
     const weight = Number(req.body?.weight);

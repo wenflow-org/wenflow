@@ -83,7 +83,10 @@ describe('adminMiddleware 会话校验（P2）', () => {
     await adminMiddleware(req, res, next);
 
     expect(res.statusCode).toBe(403);
-    expect(res.body).toEqual({ success: false, error: { message: '会话已吊销或过期' } });
+    expect(res.body).toEqual({
+      success: false,
+      error: { message: '会话已吊销或过期', code: 'ADMIN_SESSION_REVOKED' }
+    });
     expect(next).not.toHaveBeenCalled();
   });
 

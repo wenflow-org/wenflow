@@ -1,0 +1,10 @@
+{
+  "generatedAt": "2026-12-14",
+  "rule": "src/routes/** 不得直接读取 req.body，必须经 core/validation 的 validateBody/validate",
+  "files": [
+    {
+      "file": "src/routes/admin/virtual-learners.assisted-shared.ts",
+      "count": 4
+    }
+  ]
+}

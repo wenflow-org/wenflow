@@ -33,6 +33,8 @@ jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
 // 路由层依赖的共享 helper：本次只测入口护栏，不给它拖整条学习链
 jest.mock('../virtual-learners.assisted-shared', () => ({
   __esModule: true,
+  // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
+  assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
   runAssistedSessionMutation: (...args: unknown[]) => mockRunAssistedSessionMutation(...args),
   runDayLearning: (...args: unknown[]) => mockRunDayLearning(...args),
   mergeSessionStageResults: (...args: unknown[]) => mockMergeSessionStageResults(...args),
@@ -101,13 +103,29 @@ function createResponse(): FakeResponse {
 }
 
 function routeHandlers() {
-  const handlers = new Map<string, (req: any, res: any) => Promise<unknown>>()
+  const handlers = new Map<string, any[]>()
   const router: any = {
-    put: (path: string, handle: any) => handlers.set(`PUT ${path}`, handle),
-    post: (path: string, handle: any) => handlers.set(`POST ${path}`, handle),
+    put: (path: string, ...hs: any[]) => handlers.set(`PUT ${path}`, hs),
+    post: (path: string, ...hs: any[]) => handlers.set(`POST ${path}`, hs),
   }
   registerAssistedSimulationRoutes(router)
-  return handlers
+  // 注册链包含 validateBody + handler：按顺序执行，任一环节不调用 next 即视为已响应
+  return {
+    get: (key: string) => {
+      const chain = handlers.get(key)
+      if (!chain) return undefined
+      return async (req: any, res: any) => {
+        for (const handler of chain) {
+          let advanced = false
+          await handler(req, res, (err?: unknown) => {
+            if (err) throw err
+            advanced = true
+          })
+          if (!advanced) return
+        }
+      }
+    },
+  }
 }
 
 async function call(handler: (req: any, res: any) => Promise<unknown>, req: unknown) {

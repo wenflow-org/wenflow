@@ -10,6 +10,8 @@
  */
 
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 import {
   buildHealthCenterFixDeps,
   createHealthCenterDbAdapter,
@@ -19,6 +21,11 @@ import {
 import { getHealthCenterSummaryReport } from '../../services/health-center-summary.service';
 
 const router = Router();
+
+/* 一键修复：id（检查项）必填，沿用 String().trim() 口径。 */
+const healthCenterFixBodySchema = z.object({
+  id: z.preprocess((value) => String(value || '').trim(), z.string().min(1)),
+}).passthrough();
 
 // 系统库三表 + 主库 prompt_call_logs（运行时 promptDrift 遥测）；适配器由 service 层组装
 const db = createHealthCenterDbAdapter();
@@ -65,7 +72,7 @@ router.get('/summary', async (req: Request, res: Response) => {
 // - fixable 类：备份 → 执行 → 复检 → 审计（node_config_changes, changeType='health-fix'）
 // - manual/readonly 类：409 + 指引（consistency 项一律 409 + 人工指引）
 // ============================================================
-router.post('/fix', async (req: Request, res: Response) => {
+router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request, res: Response) => {
   try {
     const id = String((req.body || {}).id || '').trim();
     if (!id) {

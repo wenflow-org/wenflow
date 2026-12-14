@@ -22,9 +22,30 @@ import { getCanonicalAgentId } from '../../services/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
 import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agent-manifest.service';
 import { promptHotReloadService } from '../../services/prompt-hot-reload.service';
+import { z } from 'zod';
+import { validateBody } from '../../core/validation';
 
 const router = Router();
 router.use(rejectPromptOpsRuntimeMutation);
+
+/**
+ * run-eval 的请求信封：此前只校验 agentId 非空，其余字段（prompt 版本、用例、临时参数）
+ * 由 resolvePrompt / 评测引擎按需读取。schema 只固化 agentId 必填与数字转换，
+ * 未知字段透传，避免提前收紧 adhocCases 等自由结构。
+ */
+const runEvalBodySchema = z.object({
+  agentId: z.preprocess(
+    (value) => (value ? String(value) : ''),
+    z.string().trim().min(1, 'agentId 必填'),
+  ),
+  promptVersionId: z.unknown().optional(),
+  promptVersion: z.unknown().optional(),
+  customPrompt: z.unknown().optional(),
+  model: z.unknown().optional(),
+  repeatCount: z.coerce.number().optional(),
+  caseIds: z.unknown().optional(),
+  adhocCases: z.unknown().optional(),
+}).passthrough();
 
 // 只读总览簇（agent-overview / skill-rules-overview / sandbox-view / protocol-view）：见 prompt-ops-overviews.ts
 import { registerPromptOpsOverviewRoutes } from './prompt-ops-overviews';
@@ -61,7 +82,7 @@ export { partitionSimulatedEvalCases };
 //     adhocCases?: Array<{...}>          // 临时未保存的用例
 //   }
 // ============================================================
-router.post('/run-eval', async (req: Request, res: Response) => {
+router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, res: Response) => {
   const body = req.body || {};
   const requestedAgentId = String(body.agentId || '').trim();
   const canonicalAgentId = getCanonicalAgentId(requestedAgentId);
