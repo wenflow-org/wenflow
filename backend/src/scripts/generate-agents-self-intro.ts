@@ -404,13 +404,19 @@ export function generateAgentsSelfIntroContent(): string {
 
 export const AGENTS_SELF_INTRO_TARGET = path.resolve(__dirname, '../../../prompts/AGENTS_SELF_INTRO.md');
 
+/** 换行归一：Git 在 Windows 检出为 CRLF，生成器写 LF；两者内容相同不应判漂移 */
+export function normalizeSelfIntroLineEndings(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
 /** 自述手册漂移检测：渲染正文 vs 磁盘产物（--check 共用同一实现） */
 export function checkAgentsSelfIntroDrift(
   target = AGENTS_SELF_INTRO_TARGET,
 ): { drifted: boolean; detail: string } {
   const content = generateAgentsSelfIntroContent();
   const existing = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : null;
-  if (existing !== content) {
+  if (existing === null
+    || normalizeSelfIntroLineEndings(existing) !== normalizeSelfIntroLineEndings(content)) {
     return {
       drifted: true,
       detail: 'prompts/AGENTS_SELF_INTRO.md 与 core/orchestration/skills 声明不一致，请重新生成并提交',

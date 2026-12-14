@@ -6,6 +6,7 @@
 
 import {
   buildSelfIntroSections,
+  normalizeSelfIntroLineEndings,
   renderSelfIntro,
   type SelfIntroSources,
 } from '../generate-agents-self-intro';
@@ -157,5 +158,11 @@ describe('renderSelfIntro', () => {
     expect(content).toContain('- 检查点作答的代码裁决。（条件条款：仅当 `controls.checkpointVerdict`）');
     expect(content).toContain('- 主动提议收尾。（条件条款：仅当 `!lessonPhase`）');
     expect(content).not.toContain('〔when:');
+  });
+
+  it('CRLF 检出不应被误判为漂移（Git Windows 工作区）', () => {
+    const lf = renderSelfIntro(buildSelfIntroSections(fixture()));
+    const crlf = lf.replace(/\n/g, '\r\n');
+    expect(normalizeSelfIntroLineEndings(crlf)).toBe(normalizeSelfIntroLineEndings(lf));
   });
 });
