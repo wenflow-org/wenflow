@@ -326,8 +326,13 @@
         :disabled="isBlackbox && !isTerminal"
         @click="selectStageTab(st)"
       >
-        <!-- 生命周期符号：只表达「走到哪一步」，不再是一枚彩色胶囊 -->
-        <span class="cp-steptab__mark" aria-hidden="true">{{ stepMark(st) }}</span>
+        <!-- 生命周期标记：只表达「走到哪一步」，不再是一枚彩色胶囊。
+             2026-12-14：改用 Lucide Check + CSS 圆点（进行中实心 / 未进入空心），
+             不再依赖系统字体里的 ✓/●/○ 字符。 -->
+        <span class="cp-steptab__mark" :class="`is-${stepState(st)}`" aria-hidden="true">
+          <Check v-if="stepState(st) === 'done'" :size="12" :stroke-width="2.5" />
+          <i v-else class="cp-steptab__mark-dot"></i>
+        </span>
         <span class="cp-steptab__name">{{ stageLabel(st) }}</span>
         <span v-if="stepMetaParts(st).status || stepMetaParts(st).metric" class="cp-steptab__num">
           <span
@@ -1071,7 +1076,10 @@
             </template>
             <template v-else>
               <div class="cp-aside-state" :class="goalConverged ? 'cp-aside-state--warn' : 'cp-aside-state--empty'">
-                <span class="cp-aside-state__icon" aria-hidden="true">{{ goalConverged ? '◎' : '◌' }}</span>
+                <span class="cp-aside-state__icon" aria-hidden="true">
+                  <CircleDot v-if="goalConverged" :size="20" :stroke-width="1.8" />
+                  <Circle v-else :size="20" :stroke-width="1.8" />
+                </span>
                 <strong>{{ goalConverged ? '路径尚未生成' : '目标尚未确认' }}</strong>
                 <p>{{ goalConverged ? '' : '点「推进一步」或「自动推进目标」' }}</p>
               </div>
@@ -1151,7 +1159,10 @@
           </div>
           <div class="cp-aside-body">
             <div class="cp-aside-state" :class="hasWrapup ? 'cp-aside-state--ok' : 'cp-aside-state--empty'">
-              <span class="cp-aside-state__icon" aria-hidden="true">{{ hasWrapup ? '✓' : '◌' }}</span>
+              <span class="cp-aside-state__icon" aria-hidden="true">
+                <Check v-if="hasWrapup" :size="20" :stroke-width="2.2" />
+                <Circle v-else :size="20" :stroke-width="1.8" />
+              </span>
               <strong>{{ hasWrapup ? '总结已就绪' : '尚未生成总结' }}</strong>
               <p v-if="hasWrapup">{{ WRAPUP_READY_NOTE }}</p>
               <p v-else-if="lessonTree.length">{{ WRAPUP_FINAL_NOTE }}</p>
@@ -1387,6 +1398,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { Check, Circle, CircleDot } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { subPage, closeSubPage, openSession, openSubPage, setSubPageLabel, setSubPageFrom, asSubPageStage, intent } from './store'
 import { errMsg, liveApiConfig, liveRefreshSeq } from './live'
@@ -3189,15 +3201,9 @@ function stepState(st: StageKey): 'done' | 'active' | 'idle' {
   if (stageActive(st)) return 'active'
   return 'idle'
 }
-/** 阶段 Tab 的前缀符号（2026-12-05 一体式步进 Tab）：替代原来的「已完成 / 进行中 / 待进入」
- *  彩色胶囊。一个字符说清走到哪，不占宽度也不抢视线：✓ 已完成、● 进行中、○ 未进入。
- *  它只读 stepState（与颜色同一判据），所以符号与下划线永远不会互相矛盾。 */
-function stepMark(st: StageKey): string {
-  const state = stepState(st)
-  if (state === 'done') return '✓'
-  if (state === 'active') return '●'
-  return '○'
-}
+/* 阶段 Tab 的前缀标记（2026-12-05 一体式步进 Tab；2026-12-14 改图形）：
+   已完成 = Lucide Check、进行中 = 实心圆点、未进入 = 空心圆点。
+   三种标记都读 stepState（与颜色同一判据），所以图形与下划线不会互相矛盾。 */
 /** 当前业务进度的文字徽标（2026-11-30）：与「正在查看的 Tab」分离，
     蓝色边框/底色只表达 activeTab，进度状态只在格内这枚小徽标里说。 */
 function stepStatusLabel(st: StageKey): string {
@@ -4692,16 +4698,31 @@ async function copyRawJson() {
   content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px;
   height: 2px; background: var(--mk-blue);
 }
-/* 生命周期符号：✓ 已完成（中性灰）/ ● 进行中（主题蓝）/ ○ 未进入（极暗灰）。
-   字号跟随 micro 档（12px）——符号本身很小，靠字形而不是靠缩字号控制视觉重量。 */
+/* 生命周期标记：Check 已完成（中性灰）/ 实心点 进行中（主题蓝）/ 空心点 未进入（极暗灰）。
+   2026-12-14 改图形：原 ✓/●/○ 是 Unicode 字符，字形随系统字体变化；现在三种标记都由
+   同一套 12px 盒承载，Check 走 Lucide，圆点由 CSS 画。 */
 .cp-steptab__mark {
-  flex: none; width: 10px; text-align: center;
-  font-size: var(--mk-fs-micro); line-height: 1;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--mk-faint);
+}
+.cp-steptab__mark-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cp-steptab__mark.is-idle .cp-steptab__mark-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 .cp-steptab--done .cp-steptab__mark { color: var(--mk-muted); }
 .cp-steptab--active .cp-steptab__mark { color: var(--mk-blue); }
-/* 未进入：符号退到几乎看不见，阶段名也压低一档，一眼能和「已走过」区分开 */
+/* 未进入：标记退到几乎看不见，阶段名也压低一档，一眼能和「已走过」区分开 */
 .cp-steptab--idle .cp-steptab__mark { color: var(--mk-line); }
 .cp-steptab--idle .cp-steptab__name { color: var(--mk-faint); }
 .cp-steptab__name { flex: none; }
@@ -4892,8 +4913,7 @@ async function copyRawJson() {
   justify-items: start;
 }
 .cp-aside-state__icon {
-  font-size: 26px;
-  line-height: 1;
+  display: inline-flex;
   color: var(--mk-faint);
 }
 .cp-aside-state strong { font-size: var(--mk-fs-body); font-weight: 800; }

@@ -25,15 +25,15 @@
       <div class="demo__panel-bar"><i></i></div>
       <ul>
         <li class="demo__field demo__field--done anim-field" style="--d: 1300ms">
-          <i class="mark mark--done">✓</i>
+          <i class="mark mark--done"><Check :size="10" :stroke-width="3" aria-hidden="true" /></i>
           <div><small>想解决的问题</small><strong>英文论文摘要读完抓不住核心论证</strong></div>
         </li>
         <li class="demo__field demo__field--done anim-field" style="--d: 1900ms">
-          <i class="mark mark--done">✓</i>
+          <i class="mark mark--done"><Check :size="10" :stroke-width="3" aria-hidden="true" /></i>
           <div><small>学习动机</small><strong>每周组会前要快速消化三篇文献</strong></div>
         </li>
         <li class="demo__field demo__field--done anim-field" style="--d: 2200ms">
-          <i class="mark mark--done">✓</i>
+          <i class="mark mark--done"><Check :size="10" :stroke-width="3" aria-hidden="true" /></i>
           <div><small>背景经验</small><strong>词汇量够用，缺段落结构拆解方法</strong></div>
         </li>
         <li class="demo__field demo__field--asking anim-field" style="--d: 2500ms">
@@ -54,6 +54,7 @@
    与管理端登录（admin-redesign/Login）共用同一套——2026-10-14 用户拍板「保持用户侧一样」，
    管理端此前的自创「安全机制」三条面板（审核 #26）整层退役。
    样式自包含：宿主只负责 aside 的底色/边框/内边距。 */
+import { Check } from 'lucide-vue-next';
 import { useIsDark } from '@/composables/useIsDark';
 
 const isDark = useIsDark();
@@ -130,8 +131,8 @@ const isDark = useIsDark();
   width: 16px; height: 16px; border-radius: 50%;
   border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line));
   display: grid; place-items: center;
-  font-size: calc(12px * var(--mk-fs-scale)); font-style: normal;
 }
+.mark > svg { display: block; }
 .mark--done { background: var(--mk-green-fill); border: 0; color: var(--wf-text-on-primary); }
 .mark--asking { border: 2px solid var(--blue); }
 .demo__field--asking {

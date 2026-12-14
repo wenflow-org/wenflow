@@ -669,23 +669,26 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     real.unmount();
   });
 
-  /* 2026-12-05 一体式单行步骤 Tab：done/active/idle 三态改由前缀符号表达（✓/●/○），
-     状态胶囊与「已完成」文字标全部退役；读数每格只报一个不重影的数字。 */
-  it('阶段推进：单行 Tab 的 ✓/●/○ 三态（无外层卡与卡头）；点击切换阶段页签', async () => {
+  /* 2026-12-05 一体式单行步骤 Tab：done/active/idle 三态改由前缀标记表达，
+     状态胶囊与「已完成」文字标全部退役；读数每格只报一个不重影的数字。
+     2026-12-14：标记从 ✓/●/○ 字符换成 Lucide Check + CSS 圆点。 */
+  it('阶段推进：单行 Tab 的三态图形（无外层卡与卡头）；点击切换阶段页签', async () => {
     stableVirtualApi.getVirtualSession.mockResolvedValue(virtualLearningPayload());
     const w = await mountCockpit('session', 'vs_1');
 
     const steps = w.findAll('.cp-steptab');
     expect(steps).toHaveLength(4);
-    // 三态按 class 判定（符号与颜色同源，读同一份 stepState）
+    // 三态按 class 判定（标记与颜色同源，读同一份 stepState）
     expect(steps[0].classes()).toContain('cp-steptab--done');
     expect(steps[1].classes()).toContain('cp-steptab--done');
     expect(steps[2].classes()).toContain('cp-steptab--active');
     expect(steps[3].classes()).toContain('cp-steptab--idle');
-    // 符号：已完成 ✓ / 进行中 ● / 未进入 ○
-    expect(steps[0].find('.cp-steptab__mark').text()).toBe('✓');
-    expect(steps[2].find('.cp-steptab__mark').text()).toBe('●');
-    expect(steps[3].find('.cp-steptab__mark').text()).toBe('○');
+    // 标记：已完成 Check / 进行中与未进入圆点（未进入多一枚 is-idle）
+    expect(steps[0].find('.cp-steptab__mark svg').exists()).toBe(true);
+    expect(steps[0].find('.cp-steptab__mark-dot').exists()).toBe(false);
+    expect(steps[2].find('.cp-steptab__mark-dot').exists()).toBe(true);
+    expect(steps[3].find('.cp-steptab__mark-dot').exists()).toBe(true);
+    expect(steps[3].find('.cp-steptab__mark').classes()).toContain('is-idle');
     // 读数只报学习者发言轮次（不含「学习者发言」前缀，四个 Tab 并排要短）
     expect(steps[0].find('.cp-steptab__num').text()).toBe('1 轮');
     // 状态胶囊体系整体退役

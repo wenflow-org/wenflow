@@ -1384,6 +1384,27 @@ useEscape(
 /* 运行指标读数带（2026-10-16）：窗口词挂带头部一次，与四张卡的间距收紧到 8px，
    读起来是「一张带子」而不是「孤立标题 + 一排卡」。 */
 .skd-metric-band { display: grid; gap: var(--wf-space-2); }
+/* 运行指标降噪（2026-12-14 用户「看能不能降噪一下」）：四个读数原先是四张各自描边、
+   各自圆角的白卡，暗色下同一行出现四条竖边 + 四个圆角，读数本身反被框线切碎。
+   宽屏改成一条读数带：外框只画一圈，格与格之间一条发丝竖线；窄屏仍回落到
+   共享的两列卡片（换行后竖线语义失效）。 */
+@media (min-width: 900px) {
+  .skd-metric-band .mk-kpi-grid {
+    gap: 0;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-radius-xl);
+    background: var(--mk-surface);
+    overflow: hidden;
+  }
+  .skd-metric-band .mk-kpi-grid :deep(.mk-kpi) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .skd-metric-band .mk-kpi-grid :deep(.mk-kpi + .mk-kpi) {
+    box-shadow: inset 1px 0 0 var(--mk-line);
+  }
+}
 .skd-bloc > * { min-width: 0; }
 /* #134：grid 子项默认 min-width:auto 会被内容撑开，窄屏（1366/1280）下字段路由表被容器裁掉、
    .skd-tablewrap 的 overflow-x:auto 拿不到滚动条（右侧「属性/脱敏」列不可达）。

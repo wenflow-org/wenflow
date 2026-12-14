@@ -56,7 +56,11 @@
       </div>
 
       <div v-if="result.checks" class="spt__checks">
-        <span v-for="(v, k) in result.checks" :key="k" class="spt__check" :class="v ? 'spt__check--ok' : 'spt__check--bad'">{{ v ? '✓' : '✗' }} {{ checkLabel(String(k)) }}</span>
+        <span v-for="(v, k) in result.checks" :key="k" class="spt__check" :class="v ? 'spt__check--ok' : 'spt__check--bad'">
+          <Check v-if="v" :size="12" :stroke-width="3" aria-hidden="true" />
+          <X v-else :size="12" :stroke-width="3" aria-hidden="true" />
+          <span>{{ checkLabel(String(k)) }}</span>
+        </span>
       </div>
 
       <div v-if="result.transcript?.length" class="spt__transcript">
@@ -81,6 +85,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { Check, X } from 'lucide-vue-next'
 import { adminPromptOpsApi, adminSkillsApi } from '@/api/adminApi'
 import { errMsg, liveVirtuals, refreshLiveVirtuals } from '../live'
 import { toast } from '@/utils/toast'
@@ -292,7 +297,16 @@ async function run() {
 }
 .spt__field b { font-weight: 700; }
 .spt__checks { display: flex; gap: 6px; flex-wrap: wrap; }
-.spt__check { font-size: var(--mk-fs-micro); padding: 1px 8px; border-radius: var(--mk-radius-pill); font-weight: 600; }
+.spt__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--mk-fs-micro);
+  padding: 1px 8px;
+  border-radius: var(--mk-radius-pill);
+  font-weight: 600;
+}
+.spt__check > svg { flex: none; }
 .spt__check--ok { background: var(--mk-green-bg); color: var(--mk-green); }
 .spt__check--bad { background: var(--mk-red-bg); color: var(--mk-red); }
 .spt__transcript { display: grid; gap: var(--wf-space-2); border-top: 1px dashed var(--mk-line); padding-top: 10px; }

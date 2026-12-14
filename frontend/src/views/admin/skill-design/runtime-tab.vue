@@ -107,9 +107,9 @@ ${orderTitle}`">{{ baseModel }}</span>
             <section id="sdp-panel-params" class="sdp-panel">
               <header class="sdp-panel__head">
                 <h4>生成参数</h4>
-                <!-- 2026-11-09 设计语言收敛：段头原先悬浮一枚「T=0.7」读数，而同一个
-                     temperature 就在下面表单里——同一屏两个出口，且那个值只是某一项的复制。
-                     读数撤除，段头只留段名，与同弹窗另两段一致。 -->
+              <!-- 2026-11-09 设计语言收敛：段头原先悬浮一枚「T=0.7」读数，而同一个
+                   temperature 就在下面表单里——同一屏两个出口，且那个值只是某一项的复制。
+                   读数撤除，段头只留段名，与同弹窗另两段一致。 -->
               </header>
               <div class="sdp-form__grid">
                 <label class="sdp-field">
@@ -144,10 +144,12 @@ ${orderTitle}`">{{ baseModel }}</span>
                    请求与容错都是顶标签网格——同一个弹窗里两种表单语法。
                    统一成 .sdp-field 顶标签、两列网格，与「模型设置」弹窗同一套骨架。
                    2026-12-05 走查：中英文主次拉齐——中文主标 + 浅灰等宽英文键名，
-                   此前只有英文键名，中文读者读不出这几项是什么。 -->
-              <div class="sdp-form__grid">
+                   此前只有英文键名，中文读者读不出这几项是什么。
+                   2026-12-14 降噪：英文键名退出可见行（留在 title / aria-label），
+                   三个数字项改三列并排，不再出现「最大输出」独占一行的空洞。 -->
+              <div class="sdp-form__grid sdp-form__grid--triple">
                 <label class="sdp-field">
-                  <span>温度 <em class="sdp-field__key">temperature</em> <em class="sdp-field__range">0–2</em></span>
+                  <span title="temperature">温度 <em class="sdp-field__range">0–2</em></span>
                   <input
                     v-model.number="temperatureInput"
                     type="number" min="0" max="2" step="0.1"
@@ -156,7 +158,7 @@ ${orderTitle}`">{{ baseModel }}</span>
                   />
                 </label>
                 <label class="sdp-field">
-                  <span>核采样 <em class="sdp-field__key">topP</em> <em class="sdp-field__range">0–1</em></span>
+                  <span title="topP">核采样 <em class="sdp-field__range">0–1</em></span>
                   <input
                     v-model.number="topPInput"
                     type="number" min="0.01" max="1" step="0.05"
@@ -165,10 +167,12 @@ ${orderTitle}`">{{ baseModel }}</span>
                   />
                 </label>
                 <label class="sdp-field">
-                  <span>最大输出 <em class="sdp-field__key">maxTokens</em> <em class="sdp-field__range">256–131072</em></span>
+                  <span
+                    title="maxTokens · 上限来自「系统设置 → 模型与接入」里该模型的输出上限（maxOutputTokens）；运行时超出会压回该上限"
+                  >最大输出 <em class="sdp-field__range">{{ MIN_OUTPUT_TOKENS }}–{{ maxOutputLimit }}</em></span>
                   <input
                     v-model.number="maxTokensInput"
-                    type="number" min="256" max="131072" step="1000"
+                    type="number" :min="MIN_OUTPUT_TOKENS" :max="maxOutputLimit" step="1000"
                     class="mk-input mono"
                     placeholder="未设置" aria-label="最大输出 maxTokens"
                   />
@@ -184,7 +188,7 @@ ${orderTitle}`">{{ baseModel }}</span>
                      ① 结构化输出校验重试 = 模型答了但不合字段契约，换个采样再试；
                      ② 逻辑重试 = 网络 / 调用层失败（超时、5xx、限流）重发同一次请求。 -->
               </header>
-              <div class="sdp-form__grid">
+              <div class="sdp-form__grid sdp-form__grid--triple">
                 <label class="sdp-field">
                   <!-- 只填毫秒数，留空就是平台的；不再先选「用平台默认 / 自定义」再填 -->
                   <span>请求超时（ms）</span>
@@ -195,7 +199,7 @@ ${orderTitle}`">{{ baseModel }}</span>
                     placeholder="未设置" aria-label="请求超时毫秒数"
                   />
                 </label>
-                <label class="sdp-field">
+                <label class="sdp-field" title="网络 / 调用失败时重发同一次请求">
                   <span>逻辑重试（次）</span>
                   <input
                     v-model.number="retriesInput"
@@ -203,22 +207,23 @@ ${orderTitle}`">{{ baseModel }}</span>
                     class="mk-input mono"
                     :aria-label="`逻辑重试次数，平台默认 ${platformLogicalRetries} 次`"
                   />
-                  <em class="sdp-field__off">网络 / 调用失败时重发同一次请求</em>
                 </label>
-                <label class="sdp-field">
-                  <span>输出校验重试 <em class="sdp-field__key">maxAttempts</em> <em class="sdp-field__range">1–5</em></span>
+                <label class="sdp-field" title="maxAttempts · 输出不合字段契约时重新生成">
+                  <span>输出校验重试 <em class="sdp-field__range">1–5</em></span>
                   <input
                     v-model.number="maxAttemptsInput"
                     type="number" min="1" max="5" step="1"
                     class="mk-input mono"
                     placeholder="未设置" aria-label="结构化输出校验重试 maxAttempts"
                   />
-                  <em class="sdp-field__off">输出不合字段契约时重新生成</em>
                 </label>
               </div>
             </section>
                 </div>
               </div>
+              <!-- 校验失败提示（2026-12-14）：rtMsg 原先只渲染在卡片页脚，弹层打开时被遮罩挡住，
+                   配错数值看起来像「按了保存没反应」。错误在弹层内就地给一行。 -->
+              <p v-if="rtErr && rtMsg" class="sdp-config-modal__err" role="alert">{{ rtMsg }}</p>
               <div class="mk-modal__foot sdp-config-modal__foot">
                 <button type="button" class="mk-btn" :disabled="rtSaving" @click="resetConfigFields">恢复默认</button>
                 <span class="sdp-config-modal__spacer"></span>
@@ -261,6 +266,13 @@ import MkSelect from '@/components/mk/MkSelect.vue'
 // 加载失败静默降级为空目录（仍可按输入提交别名 / 注册表外 id，不影响保存）
 const { pickerOptions, load: loadModelCatalog } = useModelCatalog()
 loadModelCatalog()
+
+/* 输出预算的上下限（2026-12-14 用户「最大输出为什么会有区间」）：
+   256 是平台最小输出预算；上限按**所选模型**在「系统设置 → 模型与接入」声明的
+   maxOutputTokens 显示（deepseek 131072 / agnes 65536 …），目录读不到时才回退
+   全站校验上限 131072。此前界面写死 256–131072，对所有模型都显示同一个区间。 */
+const MIN_OUTPUT_TOKENS = 256
+const GLOBAL_MAX_OUTPUT_TOKENS = 131072
 
 /* 文案单源（R6 复读单源化）：思考模式/思考强度下拉的默认项、参数覆盖四个下拉的默认项。
    2026-10-26 用户「不太想走继承这个说法」：这些下拉的「不填」各自指向不同来源，直说来源即可——
@@ -434,7 +446,10 @@ const summaryMeta = computed(() => {
   const price = opt.priceIn != null || opt.priceOut != null
     ? `单价 USD/1M · 入 ${opt.priceIn ?? '—'} / 出 ${opt.priceOut ?? '—'}`
     : ''
-  return [opt.providerName, price].filter(Boolean).join(' · ')
+  /* 2026-12-14 降噪：供应商名是「平台」时不再显示——全站模型都挂在平台通道下，
+     这半句不提供任何区分度，只把单价往右推。非「平台」的接入商（自定义通道）仍保留。 */
+  const provider = opt.providerName && opt.providerName !== '平台' ? opt.providerName : ''
+  return [provider, price].filter(Boolean).join(' · ')
 })
 /** 生效模型的能力声明（注册表）：选中模型优先；没指定时用当前模型查目录 */
 const effectiveModelCap = computed<ThinkingCapability | null>(() => {
@@ -469,12 +484,12 @@ const runtimeFacts = computed<Array<{ label: string; value: string }>>(() => {
     : generationParams.value?.temperature
   if (temp != null) out.push({ label: '温度', value: String(temp) })
   if (paramTopP.value.mode === 'override' && paramTopP.value.value != null) {
-    out.push({ label: 'topP', value: String(paramTopP.value.value) })
+    out.push({ label: '核采样', value: String(paramTopP.value.value) })
   }
   const maxTok = paramMax.value.mode === 'override' && paramMax.value.value != null
     ? paramMax.value.value
     : generationParams.value?.maxTokens
-  if (maxTok != null) out.push({ label: 'maxTokens', value: String(maxTok) })
+  if (maxTok != null) out.push({ label: '最大输出', value: String(maxTok) })
   if (rtForm.value.requestTimeoutMs) out.push({ label: '超时', value: `${Math.round(rtForm.value.requestTimeoutMs / 1000)}s` })
   out.push({ label: '重试', value: `${effectiveLogicalRetries.value} 次` })
   return out
@@ -482,6 +497,12 @@ const runtimeFacts = computed<Array<{ label: string; value: string }>>(() => {
 
 /** 主模型在目录里的条目：用于就地核对能力与价格（2026-11-04 起不再收窄备用候选） */
 const primaryOption = computed(() => pickerOptions.value.find((o) => o.value === effectiveModelId.value) ?? null)
+/** 本弹窗「最大输出」的实际上限：所选模型声明的 maxOutputTokens，目录缺失时用全站上限 */
+const maxOutputLimit = computed(() => {
+  const m = primaryOption.value?.maxOutputTokens
+  if (typeof m !== 'number' || !Number.isFinite(m) || m < MIN_OUTPUT_TOKENS) return GLOBAL_MAX_OUTPUT_TOKENS
+  return Math.min(m, GLOBAL_MAX_OUTPUT_TOKENS)
+})
 
 watch(
   () => rtForm.value.thinkingMode,
@@ -648,6 +669,13 @@ async function saveRuntime(okMsg = '已更新') {
       rtMsg.value = 'maxAttempts 须是 1 到 5 的整数。'
       return
     }
+    /* 上限按所选模型（2026-12-14）：超过模型声明的 maxOutputTokens 时运行时会被静默压回，
+       不如在这里说清；目录读不到时 maxOutputLimit 回退全站 131072，不会误拦。 */
+    if (!invalid && maxVal != null && (maxVal < MIN_OUTPUT_TOKENS || maxVal > maxOutputLimit.value)) {
+      rtErr.value = true
+      rtMsg.value = `最大输出须在 ${MIN_OUTPUT_TOKENS} 到 ${maxOutputLimit.value} 之间（当前模型的输出上限）。`
+      return
+    }
     if (invalid) return
     /* 超时选了自定义却没填：空值会归一成 null，与「用平台默认」无法区分，等于静默改回默认 */
     if (timeoutMode.value === 'custom' && normNum(rtForm.value.requestTimeoutMs) == null) {
@@ -748,14 +776,27 @@ watch(() => props.skillId, () => {
 .sdp-live { display: grid; gap: var(--wf-space-3); }
 .sdp-modelrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 /* 模型 id：卡面第一眼要读到的那个值 */
-.sdp-model { color: var(--mk-ink); font-weight: 700; font-size: var(--mk-fs-emphasis); overflow-wrap: anywhere; }
+.sdp-model { color: var(--mk-ink); font-weight: 600; font-size: var(--mk-fs-emphasis); overflow-wrap: anywhere; }
 .sdp-caps { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .sdp-cap { font-weight: 600; }
 .sdp-meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 /* 参数读数：共享事实格三列；项数不固定（只列有值的项），列宽自适应到内容不挤——
    六项以上自然换成四列。栅格策略改用 .mk-facts--wide（2026-12-09 抽屉审计），
-   本档只要把「一格多窄才换行」的阈值改小：这些格是「12 / 0.7 / 30 秒」这类短值。 */
-.sdp-facts { --mk-facts-min: 120px; gap: var(--wf-space-3) var(--wf-space-4); }
+   本档只要把「一格多窄才换行」的阈值改小：这些格是「12 / 0.7 / 30 秒」这类短值。
+   2026-12-14 降噪：这些短值原先各占 1/4 行宽、标签在上值在下，四个读数占掉一整行；
+   改成标签与值同行的流式行（项间 24px），同一行读完，卡片少一层。 */
+.sdp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 24px;
+}
+.sdp-facts > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
 
 /* 控件同高 32px：这一屏的下拉（.mk-select__trigger）与按钮（.mk-btn）都是 32px，
    只有模型选择器还是 40px 的默认档，实测同一行三个高度（40 / 31 / 32）。
@@ -763,6 +804,13 @@ watch(() => props.skillId, () => {
    连带降到 micro（12.5px），高度齐了字号又跳一档。 */
 .sdp-config-modal :deep(.mk-mp__control) { min-height: 32px; padding-top: 5px; padding-bottom: 5px; }
 .sdp-config-modal { width: min(720px, 96vw); }
+.sdp-config-modal__err {
+  margin: 0;
+  padding: 0 18px 10px;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-red);
+  line-height: 1.45;
+}
 .sdp-config-modal__foot { display: flex; align-items: center; gap: var(--wf-space-2); }
 .sdp-config-modal__spacer { flex: 1 1 auto; }
 
@@ -779,7 +827,14 @@ watch(() => props.skillId, () => {
   gap: var(--wf-space-3);
   flex-wrap: wrap;
 }
-.sdp-panel__head h4 { margin: 0; font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); }
+.sdp-panel__head h4 {
+  margin: 0;
+  /* 2026-12-14 降噪：段头原为正文档 700 墨色，与字段标签、输入值抢层级；
+     降为 micro 档 600 弱灰——分组仍清楚（段间还有发丝线），但不再是最亮的一行。 */
+  font-size: var(--mk-fs-micro);
+  font-weight: 600;
+  color: var(--mk-muted);
+}
 
 /* 卡头：标题左，唯一的动作（配置）右 */
 .sdp-card__head { flex-wrap: wrap; }
@@ -790,19 +845,13 @@ watch(() => props.skillId, () => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--wf-space-3);
 }
+/* 三个数字项一排（2026-12-14 降噪）：两列时「最大输出 / 输出校验重试」各自独占一行，
+   表单被拉长、右下留空洞；三列后两段各收成一行，且字段等宽。 */
+.sdp-form__grid--triple { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 数值字段的取值范围：跟标签同一行、同一档灰字（原 .sdp-param__range 的语义，
    随顶标签网格收进字段自己的标签里）。留空即取 Prompt 声明 / 平台默认值。 */
 .sdp-field__range { font-style: normal; font-weight: 400; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-/* 中文主标后的浅灰英文键名（等宽）：读者按中文读、排障按键名搜（2026-12-05 走查）。
-   比取值范围轻一档——它只是「这项在代码里叫什么」，不是约束。 */
-.sdp-field__key {
-  font-style: normal;
-  font-weight: 400;
-  font-size: var(--mk-fs-micro);
-  font-family: var(--mk-mono, ui-monospace, monospace);
-  color: var(--mk-faint);
-}
-/* 就地说明（如「思考关闭时不生效」「网络失败时重发」）：解释该项何时起作用，不进 title */
+/* 就地说明（「思考关闭时不生效」）：解释该项何时起作用，只在真的失效时出现 */
 .sdp-field__off {
   font-style: normal;
   font-size: var(--mk-fs-micro);
@@ -810,11 +859,14 @@ watch(() => props.skillId, () => {
   line-height: 1.45;
 }
 @media (max-width: 860px) {
-  .sdp-form__grid { grid-template-columns: 1fr; }
+  .sdp-form__grid,
+  .sdp-form__grid--triple { grid-template-columns: 1fr; }
 }
 .sdp-field { display: grid; gap: 5px; min-width: 0; align-content: start; }
 .sdp-field--wide { grid-column: 1 / -1; }
-.sdp-field > span { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 600; }
+/* 字段标签 2026-12-14 降噪：原 600 弱灰在暗色下与输入值同级重；
+   标签退回常规字重，值（输入框 / 下拉）成为这一格唯一被读到的东西。 */
+.sdp-field > span { font-size: var(--mk-fs-micro); color: var(--mk-muted); font-weight: 400; }
 .sdp-field > span em { font-style: normal; font-weight: 400; color: var(--mk-faint); margin-left: 6px; }
 .sdp-form__footer {
   display: flex;

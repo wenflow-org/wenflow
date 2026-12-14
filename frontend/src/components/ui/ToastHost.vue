@@ -14,10 +14,10 @@
           @mouseleave="resumeToast(item)"
         >
           <span class="toast-icon" :class="`toast-icon--${item.type}`" aria-hidden="true">
-            <template v-if="item.type === 'success'">&#10003;</template>
-            <template v-else-if="item.type === 'error'">&#10007;</template>
-            <template v-else-if="item.type === 'warning'">&#9888;</template>
-            <template v-else>&#8505;</template>
+            <Check v-if="item.type === 'success'" :size="12" :stroke-width="3" />
+            <X v-else-if="item.type === 'error'" :size="12" :stroke-width="3" />
+            <TriangleAlert v-else-if="item.type === 'warning'" :size="12" :stroke-width="2.4" />
+            <Info v-else :size="12" :stroke-width="2.4" />
           </span>
           <p class="toast-message">{{ item.message }}</p>
           <button
@@ -31,7 +31,7 @@
             class="toast-close"
             aria-label="关闭通知"
             @click="dismissToast(item)"
-          >&times;</button>
+          ><X :size="13" :stroke-width="2" /></button>
         </div>
       </TransitionGroup>
     </div>
@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import { Check, Info, TriangleAlert, X } from 'lucide-vue-next';
 import { toast, type ToastItem } from '../../utils/toast';
 
 const pauseToast = (item: ToastItem) => {
@@ -117,7 +118,11 @@ const runAction = (item: ToastItem) => {
 
 /* 「友好而平」：hover 不抬升不加投影，悬停反馈只走背景/文字（§0.5 阴影） */
 
-/* 语义色圆底图标：底=同色轻铺，字形=深色语义色（暗色档 token 自带提亮） */
+/* 语义色圆底图标：底=同色轻铺，字形=深色语义色（暗色档 token 自带提亮）。
+   2026-12-14 用户「对和错的符号是什么体系，不喜欢手写体」：原先是 Unicode 字符
+   ✓ U+2713 / ✗ U+2717 / ⚠ U+26A0 / ℹ U+2139，字形由系统字体（Windows 上常落成
+   手写感极强的 Segoe UI Symbol）决定，与全站 Lucide 线性图标不是一套。
+   现改为 lucide-vue-next 的 Check / X / TriangleAlert / Info，笔画粗细与其它图标一致。 */
 .toast-icon {
   flex-shrink: 0;
   width: 20px;
@@ -125,9 +130,6 @@ const runAction = (item: ToastItem) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(13px * var(--mk-fs-scale));
-  line-height: 1;
-  font-weight: 700;
   border-radius: 50%;
 }
 
@@ -187,8 +189,6 @@ const runAction = (item: ToastItem) => {
   border: none;
   background: transparent;
   color: var(--mk-faint);
-  font-size: calc(16px * var(--mk-fs-scale));
-  line-height: 1;
   cursor: pointer;
   border-radius: var(--mk-radius-xs);
   transition: color 0.15s ease, background 0.15s ease;
