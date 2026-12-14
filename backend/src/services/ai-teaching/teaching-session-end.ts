@@ -9,7 +9,7 @@ import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence,
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
 import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
@@ -170,7 +170,7 @@ export async function endSession(
   // 学生回合数取真实 user 消息（排除检查点合成消息），时长取收束时刻与 startTime 之差。
   const closureMessages = Array.isArray(session.messages) ? session.messages : [];
   const closureUserTurns = closureMessages.filter((message) => message.role === 'user' && !message.checkpoint).length;
-  const closureEndedAt = session.endTime instanceof Date ? session.endTime : simulatedNowOr();
+  const closureEndedAt = session.endTime instanceof Date ? session.endTime : now();
   const closureDurationSeconds = Math.max(0, (closureEndedAt.getTime() - new Date(session.startTime).getTime()) / 1000);
   const abnormalClosure = isAbnormalSessionClosure({
     endReason,
@@ -904,7 +904,7 @@ export async function endSession(
       lessonReport: sessionArtifacts.lessonReport || null,
       knowledgeState: session.knowledgeState,
       // 背景任务不继承模拟时钟 ALS：在收束请求内先取时刻，避免把窗口算到墙钟上
-      lessonAt: simulatedNowOr(),
+      lessonAt: now(),
     }), { userId: session.userId, sessionId });
     // n+1 备课·资料腿（活的 path 批次 C）：下一任务引用的联网来源定向补采入库。
     // 认知腿（概念负荷预热/快照刷新/insights）已由上方 refreshInBackground 链承担，不重复触发。

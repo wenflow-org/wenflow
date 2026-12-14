@@ -19,6 +19,20 @@ import { logger } from '../../utils/logger';
 
 export type BackgroundJobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
+/**
+ * handler 判定「这次失败重试也不会好」时抛出：worker 直接落 failed，不再按 attempts 退避。
+ * 典型场景：路径生成遇到非瞬态错误（闸门拒绝 / 参数非法），重试只会重复同一失败。
+ */
+export class NonRetryableBackgroundJobError extends Error {
+  readonly failure: unknown;
+
+  constructor(failure: unknown) {
+    super(failure instanceof Error ? failure.message : String(failure));
+    this.name = 'NonRetryableBackgroundJobError';
+    this.failure = failure;
+  }
+}
+
 export interface EnqueueBackgroundJobInput {
   jobType: string;
   payload?: unknown;
@@ -79,8 +93,29 @@ export async function enqueueBackgroundJob(input: EnqueueBackgroundJobInput) {
   } catch (error) {
     if (!dedupeKey || !isUniqueViolation(error)) throw error;
     const existing = await prisma.background_jobs.findUnique({ where: { dedupeKey } });
-    if (existing) return existing;
-    throw error;
+    if (!existing) throw error;
+    // pending/running/completed 复用已有行（真正幂等）；failed 行若继续复用，
+    // 同一幂等键的后续重试会被永久挡在门外（stage-design-next 曾因此锁死里程碑）。
+    // 这里把 failed 行原位复活而不是另建新行：保持「一个业务动作一行」，
+    // 同时重置 attempts，让重试从全新的退避预算开始。
+    if (existing.status !== 'failed') return existing;
+    await prisma.background_jobs.updateMany({
+      where: { id: existing.id, status: 'failed' },
+      data: {
+        status: 'pending',
+        payloadJson: data.payloadJson,
+        maxAttempts: data.maxAttempts,
+        nextRunAt: data.nextRunAt,
+        attempts: 0,
+        startedAt: null,
+        finishedAt: null,
+        lockedUntil: null,
+        lockOwner: null,
+        heartbeatAt: null,
+        lastError: null,
+      },
+    });
+    return (await prisma.background_jobs.findUnique({ where: { id: existing.id } })) ?? existing;
   }
 }
 
@@ -213,20 +248,52 @@ export async function failBackgroundJobPermanently(
   return result.count === 1;
 }
 
-/** 崩溃恢复：把租约过期仍处于 running 的行放回 pending（计入已有 attempts）。 */export async function recoverExpiredBackgroundJobLeases(now = new Date()): Promise<number> {
-  const result = await prisma.background_jobs.updateMany({
+/**
+ * 崩溃恢复：把租约过期仍处于 running 的行放回 pending（计入已有 attempts）。
+ *
+ * 关键：不能无条件回 pending——worker 在 handler 执行期间崩溃/卡死会让 attempts 停在本轮
+ * 已抢占的值；若 attempts 已达 maxAttempts，再回收就是「毒丸任务无限重跑」，
+ * failureAction 永远不会执行。这类行直接落 failed，由运营/重试入口重新建 run。
+ */
+export async function recoverExpiredBackgroundJobLeases(now = new Date()): Promise<number> {
+  const expired = await prisma.background_jobs.findMany({
     where: { status: 'running', lockedUntil: { lt: now } },
-    data: {
-      status: 'pending',
-      lockedUntil: null,
-      lockOwner: null,
-      lastError: 'LEASE_EXPIRED',
-    },
+    select: { id: true, attempts: true, maxAttempts: true },
   });
-  if (result.count > 0) {
-    logger.warn(`[background-jobs] 回收 ${result.count} 条租约过期的任务`);
+  if (expired.length === 0) return 0;
+
+  let recovered = 0;
+  let exhausted = 0;
+  for (const row of expired) {
+    if (row.attempts >= row.maxAttempts) {
+      const result = await prisma.background_jobs.updateMany({
+        where: { id: row.id, status: 'running' },
+        data: {
+          status: 'failed',
+          finishedAt: now,
+          lockedUntil: null,
+          lockOwner: null,
+          lastError: 'LEASE_EXPIRED_MAX_ATTEMPTS',
+        },
+      });
+      if (result.count === 1) exhausted += 1;
+      continue;
+    }
+    const result = await prisma.background_jobs.updateMany({
+      where: { id: row.id, status: 'running' },
+      data: {
+        status: 'pending',
+        lockedUntil: null,
+        lockOwner: null,
+        lastError: 'LEASE_EXPIRED',
+      },
+    });
+    if (result.count === 1) recovered += 1;
   }
-  return result.count;
+
+  if (recovered > 0) logger.warn(`[background-jobs] 回收 ${recovered} 条租约过期的任务`);
+  if (exhausted > 0) logger.error(`[background-jobs] ${exhausted} 条租约过期任务已耗尽重试，落 failed`);
+  return recovered;
 }
 
 /** 取消尚未执行的任务；已 running 的交给租约过期回收，避免与执行中的 worker 抢写。 */

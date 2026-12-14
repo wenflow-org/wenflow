@@ -324,5 +324,22 @@ describe('coreFileSemanticallyEqual（#9 无编辑保存守卫）', () => {
     };
     expect(coreFileSemanticallyEqual(nested, normalizeCoreFormInput(lossy, 'demo').core)).toBe(false);
   });
+
+  it('结构化条件规则 { when, scope, text } 经 serializeCoreFile + parseCoreFile round-trip 等价', () => {
+    const withStructured: CoreFile = {
+      ...base,
+      rules: [
+        '常驻规则',
+        { when: 'scenario.materials', scope: 'session', text: '引用资料包。' },
+      ],
+      constraints: [
+        { when: 'controls.emitCheckpoint === true', scope: 'turn', text: '出题契约。' },
+      ],
+    };
+    const yamlText = serializeCoreFile(withStructured);
+    const { core, diagnostics } = parseCoreFile('structured.yaml', yamlText);
+    expect(diagnostics).toEqual([]);
+    expect(coreFileSemanticallyEqual(withStructured, core!)).toBe(true);
+  });
 });
 

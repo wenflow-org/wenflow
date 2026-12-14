@@ -17,7 +17,8 @@
 import crypto from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf, simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { getSimulatedAsOf } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
 import { executeSkill, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
@@ -460,7 +461,7 @@ const defaultDeps: RetentionProbeDeps = {
     };
     return await reviewCompletedConsumer.applyReview(event);
   },
-  now: () => simulatedNowOr(),
+  now: () => clockNow(),
 };
 
 export class RetentionProbeService {
@@ -477,9 +478,9 @@ export class RetentionProbeService {
    * 因此优先 ALS，其次解析该用户持久化的模拟时刻，最后才回落墙钟。
    */
   private async resolveNow(userId: string): Promise<Date> {
-    if (getSimulatedAsOf()) return simulatedNowOr();
+    if (getSimulatedAsOf()) return clockNow();
     const asOf = await resolveUserSimulatedNow(userId).catch(() => null);
-    return asOf ?? simulatedNowOr();
+    return asOf ?? clockNow();
   }
 
   /**

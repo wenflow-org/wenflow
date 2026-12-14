@@ -1,0 +1,266 @@
+<template>
+  <!-- 2026-11-25 学生端减法：顶部常驻的 3 个知识点胶囊撤除。
+       知识点入口保留在页头右侧「知识点 N/M」浮窗里，首屏只留开场白。 -->
+  <!-- 课堂阶段条（课堂阶段协议，2026-11-26）：课走到哪一步 + 板书入口。
+       板书只随版本变化重发（同一版不重复下发），往下聊几轮就滚出视野——这里给一个常驻入口。 -->
+  <div v-if="lessonPhase || currentBoard || sessionMistakes.length || knowledgePoints.length" class="lessonbar">
+    <ol v-if="lessonPhase" class="lessonbar__steps" aria-label="课堂进度">
+      <li
+        v-for="step in phaseSteps"
+        :key="step.phase"
+        class="lessonbar__step"
+        :class="{ 'is-done': step.done, 'is-current': step.current, 'is-skipped': step.skipped, 'is-clickable': step.done || step.current }"
+        :aria-current="step.current ? 'step' : undefined"
+        :aria-label="step.skipped ? `${step.label}：未进行` : undefined"
+        @click="(step.done || step.current) && emit('scroll-to-phase', step.phase)"
+      >
+        <span class="lessonbar__dot" aria-hidden="true"></span>
+        <span class="lessonbar__name">{{ step.label }}</span>
+        <!-- 当前段标题挂成「学习 2/2」的悬停说明（2026-12-05 课堂走查）：
+             同一句「当前段：说出情绪信号是从哪个词看出来的」原来在左栏标题、
+             阶段条、续课卡各写一遍。全屏只留这一处，且不再常驻占一行——
+             想知道现在在讲哪一段，鼠标停到进度数字上就有。 -->
+        <span
+          v-if="step.current && step.detail"
+          class="lessonbar__detail"
+          :title="currentSegmentTitle ? `当前段：${currentSegmentTitle}` : undefined"
+        >{{ step.detail }}</span>
+      </li>
+    </ol>
+    <span
+      v-if="phaseModeBadge"
+      class="lessonbar__badge"
+      :title="phaseModeBadge.title"
+    >{{ phaseModeBadge.label }}</span>
+    <button
+      v-if="!completed && !isDialoguePhase && lessonPhase?.gapKcs?.length"
+      type="button"
+      class="lessonbar__gaps"
+      :aria-expanded="gapsOpen"
+      :aria-label="`待自测 ${lessonPhase.gapKcs.length} 个：${lessonPhase.gapKcs.join('、')}`"
+      :title="lessonPhase.gapKcs.join('、')"
+      @click="emit('update:gapsOpen', !gapsOpen); emit('update:kpOpen', false)"
+    >待自测 {{ lessonPhase.gapKcs.length }} 个</button>
+    <button
+      v-if="sessionMistakes.length"
+      type="button"
+      class="lessonbar__mistakes"
+      :aria-expanded="mistakesOpen"
+      @click="emit('update:mistakesOpen', !mistakesOpen); emit('update:kpOpen', false)"
+    >本课错题 ({{ sessionMistakes.length }})</button>
+    <button
+      v-if="knowledgePoints.length"
+      :ref="registerKpBtn"
+      type="button"
+      class="learn__kpbtn lessonbar__kp"
+      :aria-label="`本节要点 ${displayMasteredCount}/${knowledgePoints.length}${gapKcCount ? `，待自测 ${gapKcCount} 个` : ''}，${kpOpen ? '收起' : '打开'}要点面板`"
+      :aria-expanded="kpOpen"
+      aria-controls="learn-kp-panel"
+      :title="gapKcCount ? lessonPhase?.gapKcs?.join('、') : '本节要点进度'"
+      @click="toggleKp"
+    ><span class="learn__kpbtn-text">要点</span><b>{{ displayMasteredCount }}/{{ knowledgePoints.length }}</b></button>
+    <button
+      v-if="currentBoard"
+      type="button"
+      class="lessonbar__board"
+      aria-haspopup="dialog"
+      aria-label="板书"
+      @click="emit('open-board')"
+    >
+      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5.5h16v11H4zM8 20h8M12 16.5V20"/></svg>
+      <span class="lessonbar__board-text">板书</span>
+    </button>
+    <!-- 知识点浮窗：2026-12-12 头部收口后，入口搬进阶段条，浮窗跟着搬进来——
+         阶段条 position:sticky 本身就是定位框，浮窗吊在整条下方、右对齐；
+         宽度按视口收敛，移动端也不会从左侧溢出屏幕。 -->
+    <!-- 窄屏遮罩（2026-11-06 走查）：面板浮在聊天气泡上，边缘字压字；点遮罩即收起 -->
+    <div v-if="kpOpen" class="kp-mask" aria-hidden="true" @click="toggleKp"></div>
+    <aside v-if="knowledgePoints.length" id="learn-kp-panel" :ref="registerKpPanel" class="kp" :class="{ 'kp--open': kpOpen, 'kp--graph': kpView === 'graph' }" :style="kpLeft != null ? { left: `${kpLeft}px` } : undefined">
+      <button type="button" class="kp__head" :aria-expanded="kpOpen" @click="toggleKp">
+        <span class="kp__head-main">
+          <!-- 标题左侧的空心圆环撤除（2026-11-06 走查）：它和下方每条知识点前的进度圈
+               长得一模一样，标题因此读成「一个列表项」；进度秤已在下面那条进度条里 -->
+          <strong>本节要点</strong>
+        </span>
+        <span class="kp__head-meta">
+          <!-- 外面按钮已写「本节要点 0/2」；面板里只要纯文字读数，不要胶囊底与 ▾ 三角 -->
+          <span
+            class="kp__chip kp__chip--mastered"
+            :class="{ 'kp__chip--empty': !displayMasteredCount, 'kp__chip--none': !knowledgePoints.length }"
+          >{{ displayMasteredCount }}/{{ knowledgePoints.length }} 已掌握</span>
+        </span>
+      </button>
+      <div class="kp__body">
+        <div v-if="lessonAnchor" class="kp__anchor">
+          <span class="kp__anchor-label">本节聚焦</span>
+          <p class="kp__anchor-q">{{ lessonAnchor.mainQuestion }}</p>
+          <ul v-if="lessonAnchor.criteria.length" class="kp__anchor-list">
+            <li v-for="c in lessonAnchor.criteria" :key="c.id">{{ c.text }}</li>
+          </ul>
+        </div>
+        <div class="kp__bar"><i :style="{ width: weightedProgressPct + '%' }"></i></div>
+        <!-- 视图切换：列表（默认）/ 图谱。图谱按需加载——只在切过去时才发请求 -->
+        <div class="kp__views" role="tablist" aria-label="知识点视图" @keydown="onKpViewKeydown">
+          <button
+            type="button" role="tab" class="kp__view"
+            :class="{ 'kp__view--on': kpView === 'list' }"
+            :aria-selected="kpView === 'list'"
+            :tabindex="kpView === 'list' ? 0 : -1"
+            @click="emit('update:kpView', 'list')"
+          >列表</button>
+          <button
+            type="button" role="tab" class="kp__view"
+            :class="{ 'kp__view--on': kpView === 'graph' }"
+            :aria-selected="kpView === 'graph'"
+            :tabindex="kpView === 'graph' ? 0 : -1"
+            @click="switchKpToGraph"
+          >图谱</button>
+        </div>
+        <!-- 图谱视图（2026-12-14 用户反馈）：上一版把这里降级成「关系列表」，
+             用户明确要的是图。面板在切到图谱时加宽到 540px 再画力导图——
+             380px 里 5 个概念的长标签会压连线，540px 足够铺开；
+             仍保留「查看完整图谱」作为大图出口。 -->
+        <template v-if="kpView === 'graph'">
+          <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
+          <MkLoading v-else-if="graphLoading" inline />
+          <p v-else-if="!graphNodes.length" class="kp__hint">暂无概念图，可先切回「列表」查看。</p>
+          <MkGraph
+            v-else
+            :nodes="graphNodes"
+            :edges="graphEdges"
+            :theme="kpGraphTheme"
+            :highlight-ids="kpHighlightIds"
+            :selected-id="kpSelected?.id ?? null"
+            height="360px"
+            @select="emit('update:kpSelected', $event)"
+          />
+          <p v-if="kpSelected" class="kp__hint kp__hint--sel">
+            {{ kpSelected.label }} ·
+            {{ kpSelected.masteryScore === null || kpSelected.masteryScore === undefined ? '未评估' : Math.round(kpSelected.masteryScore * 100) + '%' }}
+          </p>
+          <p v-if="graphMeta" class="kp__hint">
+            {{ graphMeta.nodeCount }} 个概念 · {{ graphMeta.edgeCount }} 条关系
+            <router-link :to="pathId ? { path: '/knowledge-map', query: { pathId } } : '/knowledge-map'" class="kp__more">查看完整图谱 →</router-link>
+          </p>
+        </template>
+        <ol v-else class="kp__list">
+          <li v-for="(kp, i) in knowledgePoints" :key="kp.id || i" class="kp__item" :class="kpCls(kp)">
+            <span class="kp__mark">
+              <svg v-if="isMastered(kp)" viewBox="0 0 24 24" width="10" height="10"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+              <i v-else></i>
+            </span>
+            <div class="kp__name">
+              <strong>{{ kp.name || kp.title }}</strong>
+              <small>
+                {{ kpStatusText(kp) }}
+                <span
+                  v-if="!isDialoguePhase && gapKcSet.has(String(kp.name || kp.title || '').trim())"
+                  class="kp__need"
+                >待自测</span>
+              </small>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </aside>
+  <MistakesDrawer
+    v-if="mistakesOpen && sessionMistakes.length"
+    :mistakes="sessionMistakes"
+    @close="emit('update:mistakesOpen', false)"
+  />
+  <GapsDrawer
+    v-if="gapsOpen && !completed && !isDialoguePhase && lessonPhase?.gapKcs?.length"
+    :gap-kcs="lessonPhase.gapKcs"
+    :phase="lessonPhase.phase"
+    :scaffold-reclaimed="lessonPhase.scaffoldReclaimed"
+    :disabled="typing || finalizing || checkpointPending"
+    @close="emit('update:gapsOpen', false)"
+    @send="emit('gaps-send', $event)"
+  />
+
+  </div>
+</template>
+
+<script setup lang="ts">
+import { defineAsyncComponent } from 'vue';
+import MkLoading from '@/components/mk/MkLoading.vue';
+import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue';
+import type { LessonPhaseName, LessonPhaseSummary } from '@/api/aiTeaching';
+import type { TeachingFigure as TeachingFigurePayload } from '@/views/learner/learningChat';
+import MistakesDrawer from './MistakesDrawer.vue';
+import GapsDrawer from './GapsDrawer.vue';
+
+type KnowledgePointShape = {
+  id?: string;
+  name?: string;
+  title?: string;
+  status?: string;
+  progress?: number;
+};
+type LessonAnchorShape = {
+  mainQuestion: string;
+  criteria: Array<{ id: string; text: string }>;
+};
+type MistakeShape = {
+  checkpointId: string;
+  question?: string;
+  title?: string;
+  userAnswer: string;
+  explanation?: string | null;
+};
+
+const MkGraph = defineAsyncComponent(() => import('@/components/mk/MkGraph.vue'));
+
+defineProps<{
+  lessonPhase: LessonPhaseSummary | null;
+  currentBoard: TeachingFigurePayload | null;
+  sessionMistakes: MistakeShape[];
+  knowledgePoints: KnowledgePointShape[];
+  phaseSteps: Array<{ phase: LessonPhaseName; label: string; done: boolean; current: boolean; skipped: boolean; detail?: string }>;
+  currentSegmentTitle: string;
+  phaseModeBadge: { label: string; title: string } | null;
+  completed: boolean;
+  isDialoguePhase: boolean;
+  gapsOpen: boolean;
+  mistakesOpen: boolean;
+  kpOpen: boolean;
+  displayMasteredCount: number;
+  gapKcCount: number;
+  toggleKp: () => void;
+  kpLeft: number | null;
+  kpView: 'list' | 'graph';
+  lessonAnchor: LessonAnchorShape | null;
+  weightedProgressPct: number;
+  graphError: string;
+  graphLoading: boolean;
+  graphNodes: MkGraphNode[];
+  graphEdges: MkGraphEdge[];
+  kpGraphTheme: 'light' | 'dark';
+  kpHighlightIds: string[];
+  kpSelected: MkGraphNode | null;
+  graphMeta: { nodeCount: number; edgeCount: number; totalConcepts: number; truncated: boolean } | null;
+  pathId: string;
+  kpCls: (kp: KnowledgePointShape) => Record<string, boolean>;
+  isMastered: (kp: KnowledgePointShape) => boolean;
+  kpStatusText: (kp: KnowledgePointShape) => string;
+  gapKcSet: Set<string>;
+  onKpViewKeydown: (event: KeyboardEvent) => void;
+  switchKpToGraph: () => void;
+  typing: boolean;
+  finalizing: boolean;
+  checkpointPending: boolean;
+  registerKpBtn: (el: unknown) => void;
+  registerKpPanel: (el: unknown) => void;
+}>();
+
+const emit = defineEmits<{
+  (e: 'scroll-to-phase', phase: LessonPhaseName): void;
+  (e: 'update:gapsOpen', value: boolean): void;
+  (e: 'update:mistakesOpen', value: boolean): void;
+  (e: 'update:kpOpen', value: boolean): void;
+  (e: 'update:kpView', value: 'list' | 'graph'): void;
+  (e: 'update:kpSelected', value: MkGraphNode | null): void;
+  (e: 'open-board'): void;
+  (e: 'gaps-send', text: string): void;
+}>();
+</script>

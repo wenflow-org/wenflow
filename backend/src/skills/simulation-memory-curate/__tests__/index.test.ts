@@ -55,7 +55,7 @@ describe('simulation-memory-curate', () => {
     });
 
     it('P2-33：fallback 文案可被确定性解析器判出方向；无 persona 字段不下判决', () => {
-      const { parseSelfCalibrationVerdict } = require('../../../virtual-lab/learner-memory');
+      const { parseSelfCalibrationVerdict } = require('../../../modules/virtual-lab/learner-memory');
       const over = buildMemoryCuratorFallback({ ...baseInput, persona: { selfAssessmentAccuracy: 'overconfident' } });
       expect(parseSelfCalibrationVerdict(over.selfCalibration)).toBe('overconfident');
       const under = buildMemoryCuratorFallback({ ...baseInput, persona: { selfAssessmentAccuracy: 'underconfident' } });

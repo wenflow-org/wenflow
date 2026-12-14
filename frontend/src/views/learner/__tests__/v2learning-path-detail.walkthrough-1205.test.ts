@@ -21,10 +21,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'vue/compiler-sfc';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, '../V2LearningPathDetail.vue'), 'utf8');
+const page = pathDetailBundle.source;
 const v2css = readFileSync(resolve(here, '../v2.css'), 'utf8');
 const strip = readFileSync(resolve(here, '../../../components/learning/PathStageStrip.vue'), 'utf8');
 const constants = readFileSync(
@@ -34,33 +34,37 @@ const constants = readFileSync(
 /** 剥注释：新标签的说明里会引用旧词（"原为「反思学习效果」"），不剥会误命中 */
 const bareConstants = constants.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
-const { descriptor, errors } = parse(page);
-const styles = descriptor.styles.map((s) => s.content).join('\n');
+const styles = pathDetailBundle.styles;
+const parseErrors = pathDetailBundle.parseErrors;
 /** 剥注释：本仓规则块里的注释会复述旧值（"不再 overflow:auto"），不剥会误命中 */
 const bareStyles = styles.replace(/\/\*[\s\S]*?\*\//g, '');
 const bareCss = v2css.replace(/\/\*[\s\S]*?\*\//g, '');
 const barePage = page.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** 取选择器自己的声明块（必须从行首起算）：
-    不能用裸 indexOf——`[data-theme='dark'] :is(...) .btn-ghost {` 与分组选择器
-    `.btn-primary--block,\n:is(...) .btn-primary--lg {` 都会先被命中，取到别人的块。
-    `mustDeclare` 指定某个属性时，跳过不含该属性的块（同一选择器可能先以分组形式出现）。 */
+/** 取选择器自己的声明块：拆分后样式统一带命名空间前缀（.detail / .v2-portal / :is(...)），
+    因此允许选择器出现在行内任意前缀之后。先按原先的行首精确匹配找（保留旧行为，
+    避免先撞上 `[data-theme='dark'] :is(...) .btn-ghost` 这类派生规则），找不到再回退到前缀匹配。 */
 function ruleOf(css: string, selector: string, mustDeclare?: string): string {
   const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|\\n)[ \\t]*${esc} \\{`, 'gm');
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(css))) {
-    const start = m.index + (css[m.index] === '\n' ? 1 : 0);
-    let depth = 0;
-    let block = '';
-    for (let i = css.indexOf('{', start); i < css.length; i += 1) {
-      if (css[i] === '{') depth += 1;
-      if (css[i] === '}') {
-        depth -= 1;
-        if (depth === 0) { block = css.slice(start, i + 1); break; }
+  const patterns = [
+    new RegExp(`(?:^|\\n)[ \\t]*${esc} \\{`, 'gm'),
+    new RegExp(`(?:^|\\n)[^{}\\n]*${esc}(?![\\w-])[^{}\\n]*\\{`, 'gm'),
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(css))) {
+      const start = m.index + (css[m.index] === '\n' ? 1 : 0);
+      let depth = 0;
+      let block = '';
+      for (let i = css.indexOf('{', start); i < css.length; i += 1) {
+        if (css[i] === '{') depth += 1;
+        if (css[i] === '}') {
+          depth -= 1;
+          if (depth === 0) { block = css.slice(start, i + 1); break; }
+        }
       }
+      if (!mustDeclare || decl(block, mustDeclare) !== null) return block;
     }
-    if (!mustDeclare || decl(block, mustDeclare) !== null) return block;
   }
   throw new Error(`没找到独立的规则 ${selector}${mustDeclare ? `（含 ${mustDeclare}）` : ''}`);
 }
@@ -83,7 +87,7 @@ function decl(rule: string, prop: string): string | null {
 
 describe('路径详情页走查（2026-12-05）', () => {
   it('模板与样式可解析', () => {
-    expect(errors).toEqual([]);
+    expect(parseErrors).toEqual([]);
   });
 
   /* ---------- ① 弹层按钮不再塌陷 ---------- */

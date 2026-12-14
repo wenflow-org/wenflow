@@ -12,7 +12,8 @@
 import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf, simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { getSimulatedAsOf } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
 
 export const DISTRESS_ABANDON_EVIDENCE_TYPE = 'session:distress_abandon';
@@ -107,7 +108,7 @@ export async function loadRecentDistressSignal(
     const occurredAt = new Date(event.occurredAt);
     if (!Number.isFinite(occurredAt.getTime())) return null;
     const effectiveNow = now
-      ?? (getSimulatedAsOf() ? simulatedNowOr() : await resolveUserSimulatedNow(userId))
+      ?? (getSimulatedAsOf() ? clockNow() : await resolveUserSimulatedNow(userId))
       ?? new Date();
     const cutoff = new Date(effectiveNow.getTime() - DISTRESS_RECOVER_HOURS * 60 * 60 * 1000);
     // 未来事件（> now + 5min）视为时钟错位/脏数据：不据此锁人，避免造出无法解除的锁。

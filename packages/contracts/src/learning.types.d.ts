@@ -147,6 +147,17 @@ export interface LearningPath {
   deadlineText?: string;
   totalStages?: number;
   estimatedHours?: number;
+  /** 任务分钟汇总的原始预计投入（estimatedHours 为归一化展示值） */
+  estimatedHoursRaw?: number | null;
+  /** 难度标签（后端透传 learning_paths.difficulty） */
+  difficulty?: string;
+  /** 里程碑总数 / 已完成数（后端列表/详情投影） */
+  totalMilestones?: number;
+  completedMilestones?: number;
+  /** 列表卡片任务口径摘要（后端投影） */
+  taskSummary?: { total: number; completed: number; progress: number };
+  /** 生成 run 的轻量子集（stripPathGenerationInternals 保留） */
+  generationRun?: Record<string, unknown> | null;
   aiGenerated: boolean;
   status?: string;
   weeks: Week[];
@@ -242,6 +253,24 @@ export interface LearningPath {
     triggerSource?: string | null;
     reason?: string | null;
   } | null;
+}
+
+/**
+ * 路径详情视图（GET /learning/paths/:pathId）。
+ *
+ * 在列表 DTO 基础上多出详情页专属字段；详情端点按阶段数组返回，`weeks` 不一定存在，
+ * 因此在此放宽为可选（列表 DTO 的 `weeks` 必填语义保持不变）。
+ */
+export interface LearningPathDetail extends Omit<LearningPath, 'weeks'> {
+  weeks?: Week[];
+  /** 路径拓扑（builder 等；旧路径缺省时不展示） */
+  pathTopology?: unknown;
+  /** 交付物是否取末阶段（策略随拓扑下发，前端不再自判） */
+  deliverableFromLastStage?: boolean;
+  /** 终局交付物（路径页常驻卡片锚点） */
+  firstDeliverable?: string | null;
+  /** 生成过程详情（来源会话 / 阶段轨迹；内部模板字段已剥离） */
+  processDetail?: Record<string, unknown> | null;
 }
 
 export interface Week {

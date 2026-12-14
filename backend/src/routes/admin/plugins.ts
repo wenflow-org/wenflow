@@ -12,6 +12,7 @@ import { probePluginProvider } from '../../services/plugin-provider-probe.servic
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { BadRequestError } from '../../core/app-error';
 
 const router = Router();
 
@@ -38,7 +39,7 @@ const pluginToggleBodySchema = z.object({
  * 写：只写 platform_settings.pluginStates；运行时由 executeSkill 统一拦截停用插件的能力调用，
  *     调用方按各能力的失败策略继续（见 capabilityCatalog 的 fallback 文案）。
  */
-router.get('/', async (_req, res) => {
+router.get('/', async (_req, res, next) => {
   try {
     res.json({
       success: true,
@@ -48,7 +49,7 @@ router.get('/', async (_req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+    next(error);
   }
 });
 
@@ -59,19 +60,18 @@ router.get('/', async (_req, res) => {
  * 非密钥字段落 platform_settings.pluginProviders，密钥落 provider_secrets 密文。
  * 环境变量只作回落；保存后运行时快照立即刷新。
  */
-router.get('/config', async (_req, res) => {
+router.get('/config', async (_req, res, next) => {
   try {
     res.json({ success: true, data: { plugins: await getPluginProviderConfigs() } });
   } catch (error) {
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+    next(error);
   }
 });
 
-router.put('/config/:pluginId', validateBody(pluginProviderConfigBodySchema), async (req, res) => {
+router.put('/config/:pluginId', validateBody(pluginProviderConfigBodySchema), async (req, res, next) => {
   const pluginId = String(req.params.pluginId || '');
   if (!isPluginConfigId(pluginId)) {
-    res.status(400).json({ success: false, error: `该插件没有服务配置：${pluginId}` });
-    return;
+    throw new BadRequestError(`该插件没有服务配置：${pluginId}`);
   }
   try {
     const view = await savePluginProviderConfig(pluginId, req.body ?? {});
@@ -81,10 +81,10 @@ router.put('/config/:pluginId', validateBody(pluginProviderConfigBodySchema), as
     res.json({ success: true, data: { plugin: view } });
   } catch (error) {
     if (error instanceof PluginProviderConfigError) {
-      res.status(error.status).json({ success: false, error: error.message });
+      next(error);
       return;
     }
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+    next(error);
   }
 });
 
@@ -94,30 +94,27 @@ router.put('/config/:pluginId', validateBody(pluginProviderConfigBodySchema), as
  * 只探测点名的这一家、不进降级链：改了端点/密钥后要能立刻知道「这一家通不通」，
  * 而走主链会拿到「换一家还是成功了」的假信号。失败时把上游原文回给前端。
  */
-router.post('/config/:pluginId/providers/:providerId/test', async (req, res) => {
+router.post('/config/:pluginId/providers/:providerId/test', async (req, res, next) => {
   const pluginId = String(req.params.pluginId || '');
   const providerId = String(req.params.providerId || '');
   if (!isPluginConfigId(pluginId)) {
-    res.status(400).json({ success: false, error: `该插件没有服务配置：${pluginId}` });
-    return;
+    throw new BadRequestError(`该插件没有服务配置：${pluginId}`);
   }
   try {
     const result = await probePluginProvider(pluginId, providerId);
     res.json({ success: true, data: result });
   } catch (error) {
-    res.status(400).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+    next(new BadRequestError(error instanceof Error ? error.message : String(error)));
   }
 });
 
-router.put('/:pluginId', validateBody(pluginToggleBodySchema), async (req, res) => {
+router.put('/:pluginId', validateBody(pluginToggleBodySchema), async (req, res, next) => {
   const pluginId = String(req.params.pluginId || '');
   if (!isKnownPluginId(pluginId)) {
-    res.status(400).json({ success: false, error: `未知插件：${pluginId}` });
-    return;
+    throw new BadRequestError(`未知插件：${pluginId}`);
   }
   if (typeof req.body?.enabled !== 'boolean') {
-    res.status(400).json({ success: false, error: 'enabled 必须是布尔值' });
-    return;
+    throw new BadRequestError('enabled 必须是布尔值');
   }
   try {
     const states = await setPluginEnabled(pluginId, req.body.enabled);
@@ -125,7 +122,7 @@ router.put('/:pluginId', validateBody(pluginToggleBodySchema), async (req, res) 
     setAuditAfter(res, { pluginId, name: pluginNameOf(pluginId), enabled: req.body.enabled, states });
     res.json({ success: true, data: { states } });
   } catch (error) {
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : String(error) });
+    next(error);
   }
 });
 

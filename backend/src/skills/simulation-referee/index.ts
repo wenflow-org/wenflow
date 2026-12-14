@@ -2,7 +2,7 @@ import { callPrompt } from '../../composers/prompt-composer'
 import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter'
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
-import type { VirtualLearnerRefereeInput, VirtualLearnerRefereeOutput } from '../../virtual-lab/contracts'
+import type { VirtualLearnerRefereeInput, VirtualLearnerRefereeOutput } from '../../modules/virtual-lab/contracts'
 import { hasAuditEvidenceValue, normalizeAuditEvidencePath } from '../virtual-learner-shared/audit-evidence'
 
 export const VIRTUAL_LEARNER_REFEREE_MAX_TOKENS = 2400

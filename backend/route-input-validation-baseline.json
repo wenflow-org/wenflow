@@ -1,10 +1,5 @@
 {
   "generatedAt": "2026-12-14",
-  "rule": "src/routes/** 不得直接读取 req.body，必须经 core/validation 的 validateBody/validate",
-  "files": [
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-shared.ts",
-      "count": 4
-    }
-  ]
+  "rule": "src/routes/** 的每个 handler 在首次读取 req.body 前必须调用 validateBody/validate/parseInput 或等价的 schema.parse/safeParse；按 handler 只降不升",
+  "handlers": []
 }

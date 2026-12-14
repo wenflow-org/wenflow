@@ -11,14 +11,11 @@
  *  2) 每个直接孩子都在 ≥1101 同列规则里被覆盖，或落在显式豁免名单（豁免要有理由）。
  * 新增任何一张贴着 .tutor 的卡片都会被这条护栏拦下，逼作者决定它进不进这一列。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const source = readLearningPageSource();
 
 type TplProp = { type: number; name?: string; value?: { content?: string } };
 type TplNode = { type: number; tag?: string; props?: TplProp[]; children?: TplNode[] };

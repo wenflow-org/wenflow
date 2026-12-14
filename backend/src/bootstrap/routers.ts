@@ -38,7 +38,6 @@ import adminContentReviewRoutes from '../routes/admin/content-review';
 import adminOpsObservabilityRoutes from '../routes/admin/ops-observability';
 import adminAnnouncementsRoutes from '../routes/admin/announcements';
 import announcementsRoutes from '../routes/announcements';
-import adminVirtualLearnersRoutes from '../routes/admin/virtual-learners';
 import adminPresetsRoutes from '../routes/admin/presets';
 import adminSessionAuditsRoutes from '../routes/admin/session-audits';
 import adminModelRegistryRoutes from '../routes/admin/model-registry';
@@ -75,6 +74,7 @@ import { adminAccessRestrictMiddleware } from '../middleware/admin-access-restri
 import { adminAuditMiddleware } from '../middleware/admin-audit.middleware';
 import { rejectProjectionAccess } from '../middleware/projection-access.middleware';
 import { rewriteLegacyAdminPaths } from './admin-path-rewrite';
+import { mountVirtualLabRoutes } from '../modules/virtual-lab';
 
 export function registerRoutes(app: express.Express): void {
   // API 文档入口
@@ -160,6 +160,9 @@ export function registerRoutes(app: express.Express): void {
   // 临时兼容层：旧前缀就地改写到 canonical（不 301/308），必须位于 admin 鉴权链之前。
   // 删除条件：前端与外部调用方全部迁到 canonical 后移除本行与 admin-path-rewrite.ts。
   app.use(rewriteLegacyAdminPaths);
+  // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不挂载 /api/admin/virtual-learners。
+  // 路由模块由 modules/virtual-lab 惰性加载，bootstrap 不直接依赖其内部实现。
+  mountVirtualLabRoutes(app, adminRouteMiddleware);
   // 模型配置域：/api/admin/models/**
   app.use('/api/admin/models/api-config', ...adminRouteMiddleware, adminApiConfigRoutes);
   app.use('/api/admin/models/registry', ...adminRouteMiddleware, adminModelRegistryRoutes);
@@ -192,7 +195,6 @@ export function registerRoutes(app: express.Express): void {
   // 运营可观测（2026-10-21）：批量吞吐 rpm / 洞察可靠性读侧
   app.use('/api/admin/ops', ...adminRouteMiddleware, adminOpsObservabilityRoutes);
   app.use('/api/admin/goal-conversations', ...adminRouteMiddleware, adminGoalConversationsRoutes);
-  app.use('/api/admin/virtual-learners', ...adminRouteMiddleware, adminVirtualLearnersRoutes);
   // 平台预置（virtual-learners/presets.yaml）总览 + 一键加载：独立路由域（virtual-learners 正在拆分）
   app.use('/api/admin/presets', ...adminRouteMiddleware, adminPresetsRoutes);
   app.use('/api/admin/session-audits', ...adminRouteMiddleware, adminSessionAuditsRoutes);

@@ -1201,7 +1201,7 @@
   .ld-pf-grid .ld-pf-sub > div + div { border-left: 1px solid var(--mk-line); padding-left: 18px; }
   .ld-insights--cols { columns: 3; }
   .ld-none { font-size: var(--mk-fs-body); }
-  .mk-row__sub { font-size: var(--mk-fs-body); }
+  .ld .mk-row__sub { font-size: var(--mk-fs-body); }
   .ld-progress strong { font-size: var(--mk-fs-emphasis); }
   .ld-progress__task { font-size: var(--mk-fs-body); }
   .ld-chip { font-size: var(--mk-fs-micro); }
@@ -1288,4 +1288,3 @@ html[data-theme='dark'] {
      在暗色下把 is-ok/is-warn/is-info 三条色阶全部盖成行底色——置信条整条看不见，
      0% 与 100% 只剩读数文字。色阶本身已走 --mk-green/amber/blue 主题 token，无需覆写。 */
 }
-</style>

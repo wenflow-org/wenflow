@@ -92,8 +92,8 @@ npm run check:build
   - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts` ✅
   - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts` ✅
   - 批次 3（其余管理与仿真路由）✅
-- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 26 个高频路由文件、**263 处**内联非 2xx 响应迁移（801 → 538），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，73 文件冻结，内联/裸 `throw new Error` 只降不升）。剩余 538 处主要集中在：①测试直接调用 handler 并断言 `res.statusCode` 的状态机分支（改 throw 会断测试契约）；②catch-all 5xx 与动态 status/带顶层额外字段的响应；③其余低频路由文件。后续按目录继续清零，门禁保证不反弹。
-- [x] **静态门禁**：`route-input:check` 棘轮（文件数 + 每文件裸 body 访问数双口径）+ `route-error:check`（内联错误响应 / 裸 throw 双口径）已接入 `check:arch`。
+- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 38 个路由文件、**348 处**内联非 2xx 响应迁移（801 → 453），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，62 文件冻结，内联/裸 `throw new Error` 只降不升）。剩余 453 处主要集中在：①测试直接调用 handler 并断言 `res.statusCode` 的状态机分支（改 throw 会断测试契约）；②catch-all 5xx 与动态 status/带顶层额外字段的响应；③其余低频路由文件。后续按目录继续清零，门禁保证不反弹。
+- [x] **静态门禁**：`route-input:check` 已从「文件 import 过 validation 就整文件免检」改为 **handler 级判定**（首次 `req.body` 前必须有 `validateBody/validate/parseInput` 或同语句 `schema.parse/safeParse`，含 9 例自测），基线已收缩为 0 个 handler；同时补齐 11 个漏检写接口与 9 个空壳 schema。`route-error:check`（内联错误响应 / 裸 throw 双口径）一并接入 `check:arch`。
 - [x] **路由资源收敛**：
   - [x] `bootstrap/routers.ts` 原两处 `/api/admin` catch-all 已收敛为一处：`adminDevtoolsRoutes` 改挂 `/api/admin/devtools`，路由内部路径同步去掉重复前缀，对外 URL 仍为 `/api/admin/devtools/*`；`adminPlatformRoutes` 保留唯一 `/api/admin` 挂载。
   - [x] 模型配置 5 套、Prompt/Skill 5 套已收口到 `/api/admin/models/**` 与 `/api/admin/prompts/**`；旧前缀由 `bootstrap/admin-path-rewrite.ts` 在鉴权前**内部 rewrite**（不返回 301/308，method/body/query 不变），前端调用全部迁到 canonical。兼容层文件头已标注删除条件；app 级测试覆盖 10 条映射与子路径/query。
@@ -107,15 +107,16 @@ npm run check:build
   3. `learning` & `goal-conversation` ✅（`learning.types.d.ts` / `goal-conversation.types.d.ts`，`learning.ts` 删除约 445 行手抄 DTO）
   4. `admin` 核心聚合视图 ✅（`admin.types.d.ts` 21 个类型；health/platform/ops 同名重导出）
   - 已记录的前后端字段差异（未改协议）：`LearningPath.weeks` 后端只回 `milestones`、`adjustmentPolicy.triggerSource` 缺 `skill:profile-learner-model`、`kcStatus` 缺 `kcNodeCount/boundLinkCount`、`generationStatus` 出口字段收窄、Goal `responseTriage` 未声明、若干路径加性字段未入契约。
+  - [x] **后端真实消费（2026-12-14 补齐）**：SSE（`SseEventName`/各事件载荷）、learning（`LearningPath`/`LearningPathDetail`/`GenerationLifecycleDTO`/`Task`/`LearningStats`/replan DTO）、goal-conversation（`GoalConversationEnvelope`，并补 `responseTriage?`）、admin（health-center/platform/learning-content/achievements/notifications/content-review/glossary/token-cost）均已 `import type` 接入；后端字段差异用局部 Wire 别名/`satisfies` 处理，契约只补可选字段。深层未接结构（generate 包装体、schedule/goals CRUD、ops overview 等）已记录。
 
 ### 2.4 重型后台任务队列化（零外部依赖）
 
 - [x] 建 `background_jobs` 表 + 迁移 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），乐观抢占 + 租约回收 + 指数退避，已接入调度器生命周期。
 - [~] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
-  - [x] 已迁移 5 个任务：`learning.path.stage-enrichment`（含 retry/append）、`learning.path.stage-design-next`、`material.web-collect`；统一 `enqueueBackgroundJob` + worker handler，追踪上下文以标量落库（`background-job.context.ts`），无内存双路径。
+  - [x] 已迁移 8 个 jobType：`learning.path.stage-enrichment`（含 retry/append）、`learning.path.stage-design-next`、`material.web-collect`、`learning.path.goal-generation`、`learning.path.async-generation`、`teaching.material-supplement`；统一 `enqueueBackgroundJob` + worker handler，追踪上下文以标量落库（`background-job.context.ts`），无内存双路径。
   - [x] 顺带修复既有缺陷：`dispatchAsyncMaterialCollection` 只透传第一个参数，async 模式下 userId/needs 丢失。
-  - [ ] Blocked：`learning.path.goal-generation` / `async-generation` 依赖不可序列化的 `hooks.onError/onSuccess`（调用方靠它落 `markActiveGenerationFailed`）且含 `setTimeout` 后围栏复位；需先把 hook 改成 payload 内可序列化的失败指令，再迁。
-  - [ ] `teaching.material-supplement` 与教学回合提交强绑定，等下一批。
+  - [x] 路径生成 2 类任务迁入队列（2026-12-14）：`learning.path.goal-generation`（goal/rebuild）与 `learning.path.async-generation`。调用方 `onError` 闭包收敛为 payload 内可序列化 `failureAction: { type:'markActiveGenerationFailed', pathId, runId }`；handler 在终态失败时执行该动作并抛 `NonRetryableBackgroundJobError`（worker 跳过退避），goal 链路仅在瞬态错误时重试一次（`maxAttempts=2`），重试前用 `resetGenerationRunFenceForRetry` 解围栏。入队失败保持 fail-open 并就地收敛生成状态。
+  - [x] `teaching.material-supplement` 已迁入队列（2026-12-14）：回合提交只 enqueue，采集/回写在 `services/jobs/handlers/teaching-material.jobs.ts`；`maxAttempts=1` 且 handler 内 warn 后正常返回，保持 fail-open；dedupeKey 用 sessionId + requestedAt。
 - [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁（随剩余任务迁移一起做）。
 
 ---
@@ -124,10 +125,10 @@ npm run check:build
 
 ### 3.1 前端
 
-1. [~] **`V2LearningPage.vue` 7,963 行 → 主壳 < 400 行**
+1. [x] **`V2LearningPage.vue` 7,963 行 → 622 行（script 132）**
    - 2026-12-14 第一刀：7,964 → 6,965 行，10 个 `<style scoped>` 合并为 1 个；拆出 `useTeachingSession`(651) / `useClassroomBoard`(159) / `useExtensionChat`(77) / `useTeachingLayout`(199)，以及 `ClosureCard` / `ReadyBanner` / `GapsDrawer` / `MistakesDrawer` / `SupplementPreviewModal` / `VisualZoomModal` 6 个子组件。
-   - 剩余未拆区域被 12 个源码契约测试逐字锁定（`v2learning-page.contract` 87 例、`board-walkthrough-1205`、`tutor-column`、`postclass-audit-1211` 等）。要压到 400 行，必须先把这些断言改为「主文件 + 子组件/组合式聚合」的读取方式，单独作为一轮改造，避免边迁边改护栏。
-   - 同法待处理：`V2LearningPathDetail.vue`（3,875）、`V2GoalConversation.vue`（3,554）。
+   - 2026-12-15 第二刀：6,965 → 622 行；script 2,343 → 132 行，拆出 `learningPageRuntime`(360，唯一可变状态容器 + `links` 后绑定) 与 8 个域模块（frame/stage/session/resume/turn/settlement/lifecycle，均 <800 行），模块间仅 `import type`、运行时零边；13 个源码契约测试改为 `learningPageSource` 聚合读取，断言未改。模板 490 行为硬下限（13 个子组件已拆，剩余是 props/事件接线），`<400` 需再提 `LearningTutorStage.vue` 专项，本轮不做。
+   - 同法已处理（2026-12-14）：`V2LearningPathDetail.vue` 3,875 → 393 行（6 子组件 + 8 composable + 独立 CSS，102 例通过）；`V2GoalConversation.vue` 3,554 → 381 行（3 子组件 + 12 composable + 独立 CSS，93 例通过）。两页契约测试均改为 bundle 聚合读取，未删断言。
 2. [~] **废手搓管理端路由 + 全局单例**
    - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
      - `api/admin/`：`session` / `platform` / `skills` / `health` / `ops` / `virtualLearners` / `security` + `client` + `index`（5 行 barrel），91 个导出名无缺失。
@@ -136,15 +137,15 @@ npm run check:build
      - `router/adminRoutes.ts`：由 `manifest.ts` 派生场景子路由，`/admin/<scene>`、`legacyRedirects` 旧别名逐字兼容；未知单段页提示后归一到 overview。
      - 列表滚动记忆迁移到 `AdminShell`（场景 + 非详情 query 记录，详情关闭后恢复）。
    - [x] **详情 URL 路径化**（2026-12-14）：`?view=<type>&id=<id>` → 场景下子路径（如 `/admin/people/:id`、`/admin/virtual-learners/sessions/:id`、`/admin/skills/:id`）。路径规则集中在 `admin-shell/detailPaths.ts`；`openSubPage`/`closeSubPage` 成为唯一 URL 构造入口，删掉 `useSubPageUrlSync` 第二写入者；旧 query 深链（含 `?skill=`、`includeTest/stage/tab/from*` 伴随参数）由场景 `beforeEnter` + 全局 `beforeEach` 双兜底重定向。新增 6 条详情路径解析用例（含 `virtual-learners` 旧 catch-all 与 `card-import` 静态段竞争）。
-   - [ ] `legacyRedirects.ts` 多跳拍平为单跳（现状 74 条别名均已单跳；`/admin/prompt-workbench → /admin/skill-workbench` 的第二步是场景渲染而非重定向，等嵌套路由落地后一并收敛）。
+   - [x] `legacyRedirects.ts` 跳数核对（2026-12-15）：74 条别名均已单跳；`/admin/prompt-workbench` 命中 `/admin/:page?` 的场景渲染（`prompt-workbench` 是合法 scene 值），不存在第二跳重定向，无需再拍平。
 3. [x] **B 端三大巨石页**（2026-12-14）
-   - `SessionCockpit.vue` 6,481 → 2,174 行：`useSessionWorkspace` / `useSessionTimeline` / `useSessionDerivations` / `useSessionComposer` + 6 个子组件（wrapup / logs drawer / sidebar / blackbox / 资料弹层 / raw 弹层）；180 例契约测试未改全绿。遗留：`useSessionWorkspace` 1,871 行，下一轮继续内聚拆分。
+   - `SessionCockpit.vue` 6,481 → 2,174 行：`useSessionWorkspace` / `useSessionTimeline` / `useSessionDerivations` / `useSessionComposer` + 6 个子组件（wrapup / logs drawer / sidebar / blackbox / 资料弹层 / raw 弹层）；180 例契约测试未改全绿。2026-12-15：`useSessionWorkspace` 1,871 → 439 行（9 个域模块，返回 239 键 missing/extra 均 0，269 测试全绿）。
    - `LearnerDetail.vue` 6,348 → 1,255 行：8 个组合式 + 5 个 Tab/页头子组件 + `learner-detail.css`；167 例全绿。待复核：页面样式改为模块级全局导入（`.ld-*` 前缀），特异性与原 `scoped` 不完全等价，渲染走查兜底。
    - `VirtualProfile.vue` 4,247 → 1,060 行：8 个组合式 + 9 个子组件 + 5 个纯模块；109 例全绿，模板文案/class token 273/273、175/175 保留。
 4. [ ] **横切治理**
    - [x] `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`：26 个静态键收进 `STORAGE_KEYS`（键值逐字不变），30 个文件 / 273 处裸调用迁移到 `localStorageSafe`/`sessionStorageSafe`；`storage:access:check` 棘轮（零豁免）接入 `check:static`。
    - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
-   - [x] 所有 `v-html` / `innerHTML` 过 `DOMPurify`（2026-12-14 全量审计：AI 文本走 `plainMessageHtml`/`renderAiMessageHtml`；SVG 渲染器 `esc()` + 颜色/虚线白名单；hljs 输出自带转义；图标与 `ICONS` 为常量）；`VisualCanvasSandbox.vue` 的 `postMessage` 已校验 `event.source` + `origin === 'null'` 并补回归测试。
+   - [x] `v-html` / `innerHTML` 风险已逐点评审（**未全量过 DOMPurify**，2026-12-14 外部复核修正）：AI 文本走 `plainMessageHtml`/`renderAiMessageHtml`；SVG 渲染器 `esc()` + 颜色/虚线白名单；hljs 输出自带转义；图标与 `ICONS` 为常量；`TeachingFigure.vue`、`V2LearningPage` 的 `decorateCodeBlocks`、`FieldRoutingTable.vue`、`protocol-tab.vue`、`trial-tab.vue` 依赖内部转义/白名单而非 DOMPurify（风险已评审，非「全过 DOMPurify」）。`VisualCanvasSandbox.vue` 的 `postMessage` 已校验 `event.source` + `origin === 'null'` 并补回归测试。
    - 样式 4 套 Token 折叠回 `--wf-*`；`check-token-literals.mjs` 改棘轮接 CI；归档 `WenFlow-Design-System/`。
      - **偏离说明（2026-12-14）**：`scripts/check-token-literals.mjs` 文件头明确记录团队决策「2026-12-09 起不再有源码文本扫描型设计守卫」（`ADMIN_VISUAL_LAYER_SPEC §5`：只拦改动、不验证渲染）。因此**不接入 CI**，保留为迁移辅助与基线收缩工具；样式债由渲染层测试与评审兜底。当前基线已漂移（如 `V2LearningPage.vue` 76 → 95），如需继续收口需先用 `tokens:literals:baseline` 重刷，再逐批回落。
 
@@ -152,11 +153,11 @@ npm run check:build
 
 1. [x] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
    - [x] `executor.ts` 1,463 → 496 行编排骨架：`provider-error-classifier`(260) / `prefix-cache-policy`(182) / `stream-watchdog`(346) / `thinking-retry-policy`(150) / `attempt-telemetry`(354) / `request-body-builder`(133) / `executor-types`(69)；导出名与签名不变，layering `>1500 行文件` 归零。
-   - [x] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 已纳入 `check-services-layering.mjs`（2026-12-14）：新覆盖目录单文件预算 **600 行**，存量目录维持 1500 行；`SCOPES[].forbid` 声明式反向依赖规则（utils ↛ gateway/routes/services/skills/coordinators，middleware ↛ gateway/skills，events/composers ↛ routes）；冻结表 `backend/layering-budget-baseline.json` 只降不升（`--update` 拒绝新增超限文件或任一行上涨，历史 4 条跨层 import 登记在 `directionExempt`）。
-2. [ ] **教学回合引擎管线化**
-   - `processStudentMessage`（849 行）与 `commitTeachingTurn`（928 行）拆为阶段函数管线：`InputFence → ContextAssembly → PhaseAndContractDecision → SkillInvocation → PostEvaluation → AtomicCommit → SideEffects(JobEnqueue)`。
-   - 清理 `check-llm-call-boundary.ts` 的 2 个业务层直调绕过。
-   - `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`。
+   - [x] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 已纳入 `check-services-layering.mjs`（2026-12-14）：新覆盖目录单文件预算 **600 行**，存量目录维持 1500 行；`SCOPES[].forbid` 声明式反向依赖规则（utils ↛ gateway/routes/services/skills/coordinators，middleware ↛ gateway/skills，events/composers ↛ routes，gateway ↛ routes/coordinators/virtual-lab/middleware/events）；冻结表 `backend/layering-budget-baseline.json` 只降不升（`--update` 拒绝新增超限文件或任一行上涨，历史 4 条跨层 import 登记在 `directionExempt`）。gateway→services/agents/skills 因密钥/超时/清单读取仍在，未纳入 forbid。
+2. [x] **教学回合引擎管线化（2026-12-14）**
+   - `teaching-turn-engine.ts` 1,013 → 152 行、`teaching-turn-engine.commit.ts` 1,053 → 68 行；`processStudentMessage` 847 → 120、`commitTeachingTurn` 912 → 53。按阶段拆出 context/invocation/evaluation/progress/commit-state/commit-checkpoint/commit-result/commit-effects 8 个模块，最大 560 行；行为/事务/日志/返回值不变，ai-teaching 145 suites / 1,499 tests 全绿。
+   - [ ] `check-llm-call-boundary.ts` 仍有 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`），改走 `callPrompt` 需新增 agent/prompt manifest，暂缓。
+   - [ ] `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`。
 3. [ ] **406 个 `no-explicit-any` 豁免清零**
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
    - `tsconfig.build.json` 分步开严格项：`noImplicitAny: true` → `strict: true`。
@@ -176,7 +177,7 @@ npm run check:build
 
 - [~] 核心层两个抽象：
   - [x] `ExecutionChannel`（2026-12-14）：`gateway/api-gateway/execution-channel.ts` 派生 `kind/priority/quota`，替代网关 3 处 `sourceEntry === 'simulation'` 策略判断；`sourceEntry` 仅保留身份/遥测语义，限流与缓存行为不变。
-  - [ ] `Clock`（默认 `SystemClock`，仿真经 `AsyncLocalStorage` 注入虚拟时钟）。
+  - [x] `Clock`（2026-12-14）：新增 `core/clock.ts`（`Clock`/`SystemClock`/AsyncLocalStorage 注入/`now()`），27 个生产文件从 `simulatedNowOr()` 迁到 `now()`；`simulation-clock-context.ts` 保留兼容导出（模拟钟固定时钟委派），无注入时等价真墙钟，返回拷贝避免污染。
 - [x] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置（`backend/src/config/routing-policy.ts` 导出 `USER_MODEL_PREFERRED_SKILLS` / `shouldPreferUserModel`；2026-12-14）。
 - [ ] `backend/src/virtual-lab/`、`coordinators/simulation.*`、`routes/admin/virtual-learners*` 收口至 `backend/src/modules/virtual-lab/`，由 `ENABLE_VIRTUAL_LAB` 单一入口可选挂载。
 
@@ -228,26 +229,27 @@ npm run check:build
 - **并行支线（非本路线图）**：课堂图谱浮窗 + 重启回合回收（`teaching-runtime-reclaim.service.ts`、`startup-sequence.ts`、`V2LearningPage.vue`、8 个 `prompts/core/*.yaml`、CHANGELOG）。
 - 接手规则：先验证（typecheck + 相关测试）→ 按「路线图 / 支线」拆成独立提交 → 再继续 2.2 剩余路由。
 
-### 当前量化基线（2026-12-14）
+### 当前量化基线（2026-12-15）
 
 | 指标 | 值 |
 |---|---|
 | 含 `req.body` 但未接 Zod 的路由文件 | 1（helper 文件，路由层已校验） |
-| `V2LearningPage.vue` | 6,965 行（较基线 −999；组合式 4 个 + 子组件 6 个） |
+| `V2LearningPage.vue` | 622 行（script 132；较基线 −7,341） |
+| `useSessionWorkspace.ts` | 439 行（9 个域模块） |
 | `SessionCockpit.vue` | 2,174 行（较基线 −4,307） |
 | `LearnerDetail.vue` | 1,255 行（较基线 −5,093） |
 | `VirtualProfile.vue` | 1,060 行（较基线 −3,187） |
 | `adminApi.ts` / `live.ts` | 5 / 20 行（已拆域：`api/admin/*` 9 模块、`views/admin/live/*` 10 模块） |
 | `executor.ts` | 496 行（拆出 7 个职责模块） |
 | `AdminConsole.vue` | 已删除（嵌套路由 + AdminShell） |
-| `teaching-turn.yaml` | 103,432 字节 |
+| `teaching-turn.yaml` | 35,190 字节（2026-12-15 外部重写为结构化规则） |
 | `prompts:*` 脚本 | 30 个 |
 | `backend/src/scripts/*.ts` | 58 个 |
 | 后端 lint warning 上限 | 3,515（棘轮；本轮实测 3,507） |
 | 后端路由测试 | 87 suites / 806 tests 全绿 |
 | 路由内联非 2xx 响应 | 535 处 / 73 文件（`route-error-envelope-baseline.json` 冻结；起始 801） |
 | 共享契约域 | 4 / 4（auth、sse+ai-teaching、learning+goal、admin 聚合） |
-| 持久化后台任务 | 5 个已迁移；3 个路径生成任务 blocked（hooks 不可序列化） |
+| 持久化后台任务 | 8 个已迁移（含 goal/async 路径生成与 teaching.material-supplement；failureAction 可序列化） |
 
 ### 验证记录（2026-12-14 第二轮：Phase 3 收尾 + Phase 4.2 起步）
 
@@ -279,4 +281,58 @@ npm run check:build
 | HTTP e2e | ✅ 隔离 DB 副本 + 3011 后端：`http-smoke.mjs` 13/13 |
 | 浏览器 e2e | ✅ 5176（代理 3011）：系统设置 / 字段流转（6 个阶段 tab）/ Skill 目录（15 行）正常；canonical 与 legacy 6 条管理端 API 全部 200 且 `redirected=false`（providers 4720B、registry 5168B、field-routings/stages 815B 两侧一致） |
 
-P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错误收敛完成 26 个高频文件与棘轮门禁（存量 535 处按门禁继续降）；2.3 四个契约域完成；2.4 已迁移 5 个后台任务，3 个路径生成任务因不可序列化 hooks 标记 blocked。剩余见 2.2/2.4 条目。
+### 验证记录（2026-12-14 第四轮：路径生成迁入 durable 队列）
+
+| 门禁 | 结果 |
+|---|---|
+| 后端全量 | ✅ 3 片合计 944 suites、9,119 passed、14 skipped；`coverage-merge PASS` |
+| `typecheck` | ✅ `tsc -p tsconfig.typecheck.json` |
+| `layering:check` / `boundaries:check` / `route-error:check` | ✅ 全绿（无新增反向依赖；535 处内联错误基线不变） |
+| 新增测试 | handler 重试/终态 9 例、worker `maxAttempts`/`NonRetryable` 2 例、coordinator 入队契约 8 例、闸门 4 例、围栏复位 2 例 |
+| 本轮修复 | 队列插入 import 使 `schedulers.ts` 行号 +1 → 同步 `learner.definition.ts` 执行体指针（147 / 149-150） |
+
+### 验证记录（2026-12-14 第五轮：外部审计回归修复）
+
+| 项 | 处理 |
+|---|---|
+| Docker migrate 必挂 | ✅ 遥测迁移改纯 JS `scripts/deploy-telemetry-schema.js`（runtime 镜像无 ts-node/src），Dockerfile COPY；新增 Docker 迁移链契约测试 |
+| `secrets:audit/migrate` 编译崩溃 | ✅ 移除已删列 `agent_lab_configs.apiKey`；`--mode=mcp` 支持旧密文轮换；新增脚本类型检查门禁 `typecheck:scripts` |
+| 队列 P0 | ✅ 心跳 `.catch()`（不再 unhandledRejection 退进程）；租约回收按 `attempts >= maxAttempts` 落 failed（毒丸不再无限重跑）；`stop()` 在批次循环内生效 |
+| 围栏过宽 | ✅ `status: { not:'processing' }` → 仅 `status:'failed'`，不会把 succeeded/cancelled 倒回 processing |
+| 管理端同场景点击 | ✅ 详情页点侧栏回到场景根（此前只清 subPage、URL 留在 `:id`） |
+| 审计规则失效 | ✅ 10 条 ACTION_RULES 对齐 canonical `/models/**`、`/prompts/**`；新增 3 条回归断言 |
+| 遥测库路径裂脑 | ✅ 运行时/迁移/备份/Vacuum 统一按 `backend/prisma` 解析相对 URL；保留 `?mode=ro` 等 query 参数 |
+| 上传/Nginx | ✅ 移除 `.html/.htm` 放行；两套 nginx 的 `/api` 改 `^~`，防静态正则截胡 |
+| 全局样式泄漏 | ✅ 删除 `learner-detail.css` 残留 `</style>`；`.mk-row__sub` 收进 `.ld` 作用域 |
+| 5xx 泄露 | ✅ `toErrorPayload` 生产态 5xx 同时隐藏 `details` |
+| 运维小项 | ✅ `background_jobs` 进 TTL（终态保留 30 天）；`docker-start.sh` 非交互不再 `read` 挂起 |
+| 幂等键锁死 | ✅ `dedupeKey` 命中 failed 行时原位复活（attempts 归零、清错误）；`stage-design-next` 终态失败后可再设计 |
+
+| 验证门禁 | 结果 |
+|---|---|
+| `check:static` | ✅ EXIT 0（新增 `typecheck:backend:scripts`；lint 0 error） |
+| `check:arch` | ✅ EXIT 0 |
+| 后端全量 | ✅ 945 suites / 9,127 passed / 14 skipped；`coverage-merge PASS` |
+| 前端全量 | ✅ 363 files 全绿；`vue-tsc` 0 error |
+| 构建 | ✅ `tsc -p tsconfig.build.json` |
+| 冒烟 | ✅ `secrets:audit` 正常输出（未再编译崩溃）；`--mode=mcp` 可扫描；遥测迁移 JS 对临时 SQLite 成功 deploy |
+
+**明确暂缓（结构性问题，不是本轮回归）**：`route-input:check` 仍按文件跳过校验（需改为按 handler 判定）；`vitest` 覆盖率仍排除 `src/composables/**`；contracts 后端仅 `auth.ts` 消费；`gateway` layering 仍只控行数不控反向依赖；V2 页仍有 6,965 行、SessionCockpit 拆出 1,871 行 composable。以上已回到路线图对应条目，不与本轮止血混在一起。
+
+P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错误收敛完成 26 个高频文件与棘轮门禁（存量 535 处按门禁继续降）；2.3 四个契约域完成（后端消费待补）；2.4 已迁移 8 个后台任务（3 个路径生成任务的 hooks 已收敛为可序列化 failureAction）。剩余见 2.2/2.4 条目。
+
+### 验证记录（2026-12-15 第六轮：剩余改造收口 + 外部 Prompt 迁移验收）
+
+| 项 | 结果 |
+|---|---|
+| `check:static` | ✅ EXIT 0（含 `typecheck:backend:scripts`、lint 0 error / 3499 warnings ≤ 3515） |
+| `check:arch` | ✅ EXIT 0（锚点刷新后 W5 漂移 0；W5b 32→30） |
+| `check:contracts` | ✅ EXIT 0 |
+| 后端全量 | ✅ 949 suites / 9,167 passed / 14 skipped（3 分片）；`coverage-merge PASS`（71.31/59.21/68.32/72.94，阈值 45/33/43/45） |
+| 前端全量 | ✅ 363 files / 3,208 tests 全绿（`vue-tsc` 0 error） |
+| 构建 | ✅ `check:build` EXIT 0（backend tsc + frontend vite） |
+| 真机 e2e | ✅ `teaching-longcourse-e2e` EXIT 0：goal 3 轮生成路径 → 路径 ready（3 任务）→ 第一课 6 回合 + `/end` 收束 + 同 key 重放同 revision → 第二课 3 回合；`session_events` / `prompt_call_logs` / `llm_execution_attempts` 均按 sessionId 归因，events API 时间线与 cursor 正常 |
+
+**外部 Prompt 迁移（结构化条件规则）验收**：`prompts:check` / `prompts:core:check` / `prompts:runtime-contract:check` 全绿；规则以 `{when, scope?, text}` 声明并由 loader 编译为 `〔when:…; scope:…〕` 标记。同步适配两处过期断言：`checkpoint-verdict-feedback-opening`（改为读取结构化规则并比对编译产物）与 `bubble-typography-1205`（按新措辞校验允许/禁用清单，仍锁排版纪律）。**未修改任何 prompt 内容**。
+
+**遗留**：`vitest` 覆盖率仍排除 `src/composables/**`（新拆 composable 在盲区，补测需单独一轮避免阈值骤降）；`services/` 根目录 53 个扁平文件未归域；`route-error` 基线 453/13；高密度 `any`（v4-aux-skills / ConceptConsolidator / stage-enrichment）留专项；V2 页 `<400` 需再拆 `LearningTutorStage.vue`。

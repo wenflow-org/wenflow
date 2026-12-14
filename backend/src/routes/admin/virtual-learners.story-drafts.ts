@@ -20,10 +20,10 @@ import { executeSkill } from '../../skills';
 import { buildLearnerStoryHints, buildStoryDirectionHints } from '../../services/virtual-lab/story-chapter.service';
 import { attachMaterialsToLearner } from '../../services/virtual-lab/card-import.service';
 import { anchorPersonaIdentity } from '../../services/virtual-lab/persona-identity-anchor';
-import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../virtual-lab/session-factory';
-import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
+import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';
+import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
 import { parseStoryContext } from './virtual-learners.projections';
-import { buildSamplingDirectives } from '../../virtual-lab/learner-sampling';
+import { buildSamplingDirectives } from '../../modules/virtual-lab/learner-sampling';
 import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 // ===== 原 virtual-learners.ts L188–L251 =====

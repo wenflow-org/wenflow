@@ -28,6 +28,7 @@ import {
   type ConceptTruthClaimInput,
 } from './concept-truth-fusion';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
+import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 
 export const REVIEW_PROJECTION_SCOPE = 'review';
 
@@ -170,8 +171,8 @@ class LearnerStateReviewService {
     if (pending) return pending;
 
     const task = this.perform(userId, pathId)
-      .catch((error: any) => {
-        logger.warn('[profile-state-review] refresh failed', { userId, pathId, error: error?.message || String(error) });
+      .catch((error) => {
+        logger.warn('[profile-state-review] refresh failed', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
         return null;
       })
       .finally(() => {
@@ -349,9 +350,12 @@ function parseJsonSafe<T>(raw: string | null | undefined): T | null {
   }
 }
 
+/** `profile-state-review` skill 归一化后的产出（与 LearnerStateReviewDiagnosis 同形）。 */
+type StateReviewModelOutput = Partial<LearnerStateReviewDiagnosis>;
+
 /** 调 LLM 诊断 skill；失败/空产出时回退规则洞察（source='rules'）。 */
 async function runModelDiagnosis(
-  learnerSnapshot: any,
+  learnerSnapshot: LearnerSnapshot,
   projection: ReviewProjection,
   userId: string,
   pathId: string,
@@ -366,7 +370,7 @@ async function runModelDiagnosis(
         .getActiveInsights(userId, pathId, { limit: 5 })
         .catch(() => []),
     });
-    const output: any = (result as any)?.output;
+    const output = (result as { output?: StateReviewModelOutput | null } | null)?.output;
     // 2026-11-21 修复：此前只输出 falsifiableClaims（无 insights/assessments/narrative）时整份
     // diagnosis 被丢弃——断言是评审的核心产物之一，不应因其它字段为空而蒸发。
     if (output && (output.insights?.length || output.conceptAssessments?.length || output.narrative || output.falsifiableClaims?.length)) {
@@ -380,11 +384,11 @@ async function runModelDiagnosis(
         },
       };
     }
-  } catch (error: any) {
+  } catch (error) {
     logger.warn('[profile-state-review] LLM 诊断失败，回退规则洞察', {
       userId,
       pathId,
-      error: error?.message || String(error),
+      error: error instanceof Error ? error.message : String(error),
     });
   }
   return { source: 'rules', diagnosis: null };
@@ -449,10 +453,10 @@ function conceptsForEvidenceRefs(
  * 用「概念标签/键与 claim 文本互相包含」从台账与本路径概念态里认领，取 ≤3 个。
  * 认领不到 → conceptKeys 为空 → 结算时按 unknown 处理（不计入命中率），与洞察口径一致。
  */
-function conceptsForClaimText(claim: string, snapshot: any): string[] {
+function conceptsForClaimText(claim: string, snapshot: LearnerSnapshot): string[] {
   const text = normalizeConceptKey(claim);
   if (!text) return [];
-  const knowledgeMemory = snapshot?.knowledgeMemory;
+  const knowledgeMemory = snapshot.knowledgeMemory;
   const ledger = Array.isArray(knowledgeMemory?.globalBackground?.conceptLedger)
     ? knowledgeMemory.globalBackground.conceptLedger
     : [];
@@ -470,10 +474,10 @@ function conceptsForClaimText(claim: string, snapshot: any): string[] {
 }
 
 /** 从快照取最近证据，赋予稳定引用 id（诊断输出的 evidenceRefs 引用它）。 */
-function buildRecentEvidence(snapshot: any): Array<{ id: string; signal: string; concepts: string[]; at: string }> {
-  const currentPath = snapshot?.knowledgeMemory?.currentPath;
+function buildRecentEvidence(snapshot: LearnerSnapshot): Array<{ id: string; signal: string; concepts: string[]; at: string }> {
+  const currentPath = snapshot.knowledgeMemory?.currentPath;
   const rows = Array.isArray(currentPath?.recentEvidence) ? currentPath.recentEvidence : [];
-  return rows.slice(0, 10).map((entry: any, index: number) => ({
+  return rows.slice(0, 10).map((entry, index: number) => ({
     id: entry?.taskId || (entry?.sessionId ? `${entry.sessionId}#${index}` : `ev_${index}`),
     signal: entry?.signal || 'incomplete',
     concepts: Array.isArray(entry?.conceptKeys) ? entry.conceptKeys : [],

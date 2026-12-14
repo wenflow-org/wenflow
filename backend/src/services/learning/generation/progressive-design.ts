@@ -311,9 +311,8 @@ export async function triggerNextStageDesign(
     context: captureBackgroundJobContext(await ownerContextOverride(userId)),
   };
   try {
-    // 幂等键 = 路径 × 目标阶段：同一 stage 只设计一次（重复入队返回已有行）。
-    // 若该 job 最终 failed，仍可由 retryPathEnrichment/冷启动用新的 run 重新设计，
-    // 它们走 runId 幂等键、不会被这条 key 挡住。
+    // 幂等键 = 路径 × 目标阶段：同一 stage 的在途/成功任务只设计一次。
+    // 终态 failed 的旧行不会锁死重试（enqueueBackgroundJob 对 failed 幂等键会新建重试行）。
     await enqueueBackgroundJob({
       jobType: 'learning.path.stage-design-next',
       dedupeKey: `learning.path.stage-design-next:${pathId}:${nextMilestoneId}`,

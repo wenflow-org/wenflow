@@ -34,6 +34,57 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import type {
+  LearningPath,
+  LearningPathDetail,
+  LearningPathOverviewItem,
+  LearningStats,
+  Task,
+  GenerationLifecycleDTO,
+} from '@wenflow/contracts';
+
+/*
+ * 以下 Wire 别名只放宽「序列化前/历史数据」与契约 JSON 形状的差异
+ * （lifecycle 在服务层是 string、可选字段在 Prisma 行里可能为 null），
+ * 其余字段继续由契约约束。
+ */
+type DesignProgressDTOWire = Omit<GenerationLifecycleDTO['design'], 'status'> & { status: string | null };
+type GenerationLifecycleDTOWire = Omit<GenerationLifecycleDTO, 'lifecycle' | 'retryType' | 'design'> & {
+  lifecycle: string;
+  retryType: string | null;
+  design: DesignProgressDTOWire;
+};
+type LearningPathOverviewItemWire = Omit<LearningPathOverviewItem, 'generationLifecycle'> & {
+  generationLifecycle: GenerationLifecycleDTOWire;
+};
+type TaskLearningPathWire = Omit<NonNullable<Task['learningPath']>, 'name' | 'subject' | 'generationStatus'> & {
+  name: string | null;
+  subject: string | null;
+  /** 任务详情里透传的是完整 learning_paths 行，生成状态未按契约收窄 */
+  generationStatus?: Record<string, unknown> | null;
+};
+type TaskWire = Omit<
+  Task,
+  | 'description'
+  | 'taskType'
+  | 'status'
+  | 'estimatedMinutes'
+  | 'completionRate'
+  | 'actualMinutes'
+  | 'acceptanceCriteria'
+  | 'latestWrapupStatus'
+  | 'learningPath'
+> & {
+  description: string | null;
+  taskType: string | null;
+  status: string | null;
+  estimatedMinutes: number | null;
+  completionRate?: number | null;
+  actualMinutes?: number | null;
+  acceptanceCriteria: string | null;
+  latestWrapupStatus: string | null;
+  learningPath?: TaskLearningPathWire | null;
+};
 
 const router = express.Router();
 
@@ -58,6 +109,27 @@ import {
 import { registerLearningPathMutationRoutes } from './learning.path-mutations.routes';
 import { requireUser } from '../middleware/require-user';
 
+/**
+ * 多目标台账写接口：字段均可选，出现时约束类型/范围；
+ * 归属校验（pathId 属于当前用户、status 白名单）仍在 handler 内，保持既有 400 语义。
+ */
+const updateGoalBodySchema = z.object({
+  status: z.enum(['active', 'paused', 'completed', 'archived']).optional(),
+  pathId: z.union([z.string(), z.number()]).nullish(),
+  priority: z.coerce.number().finite().nullish(),
+  plannedMinutesPerDay: z.coerce.number().min(0).max(1440).nullish(),
+  cognitiveBandwidth: z.unknown().optional(),
+}).passthrough().default({});
+
+/** 今日计划写入：数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组。 */
+const schedulePlanBodySchema = z.object({
+  plan: z.array(z.object({
+    goalId: z.union([z.string().min(1), z.number()]).transform((value) => String(value)),
+    budgetMinutes: z.coerce.number().min(0).max(1440),
+    plannedTasks: z.array(z.string()).optional(),
+  }).passthrough()).max(20),
+}).passthrough();
+
 router.use(authMiddleware);
 
 // 学习路径列表会被前端轮询，单独放宽限流额度。
@@ -69,7 +141,7 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
 
     res.json({
       success: true,
-      data: paths
+      data: paths satisfies LearningPath[]
     });
   } catch (error: any) {
     next(error);
@@ -82,7 +154,7 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
 router.get('/paths/overview', learningPathsPollingLimiter, async (req, res, next) => {
   try {
     const paths = await learningService.getUserLearningPathOverview(requireUser(req).userId);
-    res.json({ success: true, data: paths });
+    res.json({ success: true, data: paths satisfies LearningPathOverviewItemWire[] });
   } catch (error) {
     next(error);
   }
@@ -129,7 +201,7 @@ router.get('/goals', async (req, res, next) => {
 // 更新学习目标（多目标预算台账：status/pathId/priority/plannedMinutesPerDay）
 const GOAL_STATUS_WHITELIST = ['active', 'paused', 'completed', 'archived'];
 
-router.patch('/goals/:goalId', async (req, res, next) => {
+router.patch('/goals/:goalId', validateBody(updateGoalBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const goalId = String(req.params.goalId);
@@ -188,7 +260,7 @@ router.get('/schedule/today', async (req, res, next) => {
 });
 
 // 今日台账写入
-router.post('/schedule/plan', async (req, res, next) => {
+router.post('/schedule/plan', validateBody(schedulePlanBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
 
@@ -252,7 +324,7 @@ router.post('/paths', validateBody(createPathSchema), async (req, res, next) => 
     // 但它是内部 JSON blob，不该随 201 响应透出（改动前该字段是 null）。
     res.status(201).json({
       success: true,
-      data: stripPathGenerationInternals(path)
+      data: stripPathGenerationInternals(path) satisfies LearningPath
     });
   } catch (error: any) {
     next(error);
@@ -370,7 +442,7 @@ router.get('/paths/:pathId', async (req, res, next) => {
           })),
           schemaVersion: 'synthetic-user-v1'
         }
-      : stripPathGenerationInternals(path);
+      : stripPathGenerationInternals(path) satisfies LearningPathDetail;
 
     res.json({
       success: true,
@@ -402,7 +474,7 @@ router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
 router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, async (req, res, next) => {
   try {
     const data = await learningService.getPathGenerationLifecycle(req.params.pathId, requireUser(req).userId);
-    res.json({ success: true, data });
+    res.json({ success: true, data: data satisfies GenerationLifecycleDTOWire });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
       return next(new NotFoundError(error.message));
@@ -452,7 +524,7 @@ router.get('/tasks/:taskId', async (req, res, next) => {
 
     res.json({
       success: true,
-      data: task
+      data: task satisfies TaskWire
     });
   } catch (error: any) {
     if (error.message === '任务不存在') {
@@ -588,7 +660,7 @@ router.get('/stats', async (req, res, next) => {
 
     res.json({
       success: true,
-      data: stats
+      data: stats satisfies LearningStats
     });
   } catch (error: any) {
     next(error);

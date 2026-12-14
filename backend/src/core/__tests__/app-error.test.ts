@@ -121,6 +121,14 @@ describe('app-error 统一错误体系', () => {
     expect(normalizeError('oops', true).message).toBe(GENERIC_SERVER_ERROR_MESSAGE);
   });
 
+  it('toErrorPayload：生产态 5xx 同时隐藏 message 与 details', () => {
+    const error = new AppError('db exploded', { status: 500, code: 'DB_DOWN', details: { sql: 'select *' } });
+    const { body } = toErrorPayload(error, true);
+
+    expect(body.error.message).toBe(GENERIC_SERVER_ERROR_MESSAGE);
+    expect(body.error).not.toHaveProperty('details');
+  });
+
   it('toErrorPayload 不包含 stack，details 缺省时不输出该字段', () => {
     const { status, body } = toErrorPayload(new NotFoundError('不存在'), false);
 

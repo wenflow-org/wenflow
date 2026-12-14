@@ -132,6 +132,18 @@ export const TTL_CLEANUP_SPECS: readonly TtlCleanupSpec[] = [
     where: TERMINAL_IDEMPOTENCY_STATUS
   },
   {
+    key: 'background_jobs',
+    envKey: 'BACKGROUND_JOBS',
+    database: 'main',
+    model: 'background_jobs',
+    timeField: 'finishedAt',
+    timeKind: 'date',
+    idField: 'id',
+    // 终态任务保留 30 天便于排查；pending/running 永不被 TTL 删除。
+    retentionDays: 30,
+    where: { status: { in: ['completed', 'failed', 'cancelled'] } }
+  },
+  {
     key: 'backend_boot_registry',
     envKey: 'BACKEND_BOOT_REGISTRY',
     database: 'main',

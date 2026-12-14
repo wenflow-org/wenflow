@@ -33,7 +33,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../modules/virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';

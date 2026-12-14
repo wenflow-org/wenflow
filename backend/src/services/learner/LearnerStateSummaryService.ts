@@ -1,4 +1,5 @@
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
+import type { AssembledLearningState } from './assemble-learning-state';
 import { classifyLoad } from '../learning/learning-load-verdict';
 
 export interface LearnerGuidanceActionSummary {
@@ -39,8 +40,10 @@ export interface LearnerStateSummaryOutput {
 class LearnerStateSummaryService {
   build(input: {
     learnerSnapshot: LearnerSnapshot;
-    learningState?: any;
-    path?: any;
+    /** 学习状态聚合（调用方透传；本服务当前不消费，保留字段以兼容既有调用）。 */
+    learningState?: AssembledLearningState['learningState'] | null;
+    /** 主路径行（只读 id/status 判可继续性）。 */
+    path?: { id?: string | null; status?: string | null } | null;
     warningCount?: number;
   }): LearnerStateSummaryOutput {
     const snapshot = input.learnerSnapshot;
@@ -83,7 +86,7 @@ class LearnerStateSummaryService {
        是否存在，于是画像回退把 archived/completed 路径当 primaryPath 传进来时，summary 仍广告
        'continue-learning'。改为：显式 path 只有 status='active'（或未带 status，兼容既有调用/测试）
        才算可继续；否则退回快照的 currentPath 判据（非 active 路径不再产生 currentPath）。 */
-    const pathContinuable = Boolean(input.path?.id) && (!input.path.status || input.path.status === 'active');
+    const pathContinuable = Boolean(input.path?.id) && (!input.path?.status || input.path.status === 'active');
     const primaryAction: LearnerGlobalStateSummary['primaryAction'] = stateLevel === 'recover'
       ? 'learning-state'
       : pathContinuable || snapshot.knowledgeMemory.currentPath?.learningPathId

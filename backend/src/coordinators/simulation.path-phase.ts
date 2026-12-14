@@ -17,10 +17,10 @@ import pathCoordinator, { type GoalPathRequest } from './path.coordinator';
 import goalConversationService from '../services/learning/goal-conversation.service';
 import { executeSkill, virtualLearnerPathEvaluatorDefinition } from '../skills';
 import { buildGoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
-import { resolvePathRawGoalFromSession } from '../virtual-lab/story-demand';
+import { resolvePathRawGoalFromSession } from '../modules/virtual-lab/story-demand';
 import { safeJsonParse } from '../utils/safe-json';
-import { asErrorLike } from '../virtual-lab/vlab-types';
-import type { StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
+import type { StageResults, VirtualSessionWithProfile } from '../modules/virtual-lab/vlab-types';
 import type { ConversationHistoryItem, LearnerLatentState } from './simulation.types';
 import {
   getSessionFrictionBudget,
@@ -453,10 +453,7 @@ export async function retryPathGeneration(ctx: SimulationOrchestrator, sessionId
     const runId = await learningService.claimPathCoreGeneration(pathId, retry.expectedActiveGenerationRunId);
     const { request } = buildGoalPathRequest(session, conversation);
     pathCoordinator.runGoalAsync({ ...request, existingPathId: pathId, generationRunId: runId }, {
-      onError: async (error) => {
-        logger.error(`[simulation-coordinator] 重试生成路径失败：${pathId}`, error);
-        await learningService.markActiveGenerationFailed(pathId, error, runId);
-      }
+      failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
     });
     await ctx.addSessionLog(sessionId, {
       timestamp: new Date().toISOString(),

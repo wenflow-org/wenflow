@@ -1,112 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
-import { executeSkill, peerAgentDefinition } from '../../skills';
-import { teachingTurnAgentDefinition } from '../../skills/teaching-turn';
-import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
-import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
-import { teachingSessionRepository, type TeachingImage, type TeachingDiagram, type TeachingFigure } from './TeachingSessionRepository';import { } from './KnowledgeStateService';
-import { peerTriggerService } from './PeerTriggerService';
-import { buildTeachingScenarioContext, } from './TeachingContextBuilder';
+import { } from './KnowledgeStateService';
 import {
-  buildBranchDirective,
-  buildLessonContract,
-  buildLessonReport,
-  normalizeBranchState,
-  type ExitTicket,
-  type LessonContract,
-  type LessonReport,
-} from './lesson-contract';
-import { fenceLearnerMessagesForModel } from './input-fence';
-import { memoryTraceService } from '../memory/memory-trace.service';
-import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
-import { applyVoidPendingCheckpoint } from './checkpoint-void';
-import {
-  promoteSupplementSlot,
-  fetchSupplementMaterial,
-  fetchSupplementMaterialSync,
-  supplementStatusForScenario,
-  supplementSyncPlan,
-  planStudentLinkRead,
-  readStudentLink,
-  buildSupplementPayload,
-  type SupplementSlot,
-  type SupplementSyncOutcome,
-} from './teaching-supplement.service';
-import { getRequestContext } from '../../gateway/api-gateway/context';
-import { CHECKPOINT_MAX_ATTEMPTS, normalizeForKeywordMatch } from './checkpoint-shared';
-import {
-  TeachingCheckpoint,
-  checkpointForMessageResult,
-  getPendingCheckpoint,
-  inheritTeachingState,
-  isCheckpointAnswerAlreadyGiven,
-  isDuplicateCheckpointQuestion, normalizeCheckpointWithTelemetry,
-  isCheckpointRetryCoolingDown,
-  hasOnlyAlreadyFailedGaps,
-  recordAnchorProbeResult,
-  recordCheckpointAttemptEvidence,
-  recordCheckpointResultEvidence,
-  resolveAnchorProbeTarget,
-  resolveCheckpointConsumption,
-  shouldEmitCheckpoint,
-  } from './teaching-checkpoint';
-import { resolveCheckpointPrediction } from './checkpoint-prediction';
-import {
-  markWarmupAsked,
-  mergeWarmupOutcomes,
-  resolveTurnMemoryWarmup,
-} from './teaching-warmup';
-import {
-  LearnStage,
-  buildClassroomContext,
-  buildClassroomEvent,
-  buildLearnerStateContext,
-  buildPathBackgroundContext,
-  buildTeachingControlContext,
-  determineNextStage,
-  extractTeachingStateMetrics,
-  withTimeoutSignal,
-} from './teaching-classroom-flow';
-import {
-  KnowledgePointStatus,
-  cloneKnowledgePoints,
   hasPrematureNextStepLanguage,
-  normalizeFrozenKnowledgeState,
-  normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
-import { pickPeerStrategy, collectPeerHistory, ensureConfusionMaterialOnScreen } from './teaching-session-views';
-import { generateTeachingVisual, buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
-import { isArgumentClassificationTask } from './teaching-argument-task';
-import { applyTurnFigureAnswerGate, type BoardAnswerSource } from './board-answer-leak';
+import { buildVisualOpportunity, detectExerciseLeakInReply, detectArgumentClassificationAsk, hasDanglingFigureReference, stripDanglingFigureReferences, paletteOfSubject, shouldEmitFigureAmong, figureRestatesReply, stripInLessonAnnotations, maskFigureForQuestion, resolveFigureMaxPerSession, collectFigureNumbers, collectReplyNumbers, figureNumbersFightReply } from './teaching-visual.service';
 
-import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
-import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
-import { emitEarlyReplyDelta } from './teaching-stream-emit';
-import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
-import type { TeachingSessionMessage } from './TeachingSessionRepository';
-import type { TeachingTurnOutput } from '../../skills/teaching-turn';
-import { evaluateTeachingTurn } from './teaching-turn-evaluation';
 import { resolveTurnPhaseView } from './teaching-turn-phase';
-import { runTeachingReplyGuards } from './teaching-turn-reply-guards';
-import {
-  describeCorrectAnswer,
-} from './checkpoint-feedback-guard';
 import { assessAdjacentRepetition, findPreviousAssistantReply } from './teaching-repetition-guard';
-import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectTurnBoardFaceText, type BoardCorrectionNote } from './board-intent';
+import { decideBoardIntent, numbersOnBoard, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, type BoardCorrectionNote } from './board-intent';
 import { applyBoardOp } from './board-controller';
-import { BOARD_DESIGN_BASE_INSTRUCTION, boardPromptInputForTeacher, decideBoardAttachment, isDegenerateFirstBoard, openBoard, studentVisibleBoard, type BoardState } from './board-state';
+import { BOARD_DESIGN_BASE_INSTRUCTION, decideBoardAttachment, isDegenerateFirstBoard, openBoard, type BoardState } from './board-state';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
-import { enqueueTurnObservation } from './teaching-observer.service';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
 import { resolveEndIntent, resolveSkipExplanationRequest } from './student-intent';
 import {
-  lessonPhaseSummary,
   normalizeLessonPhaseState,
-  settleLessonPhase,
-  type LessonPhaseState,
 } from './lesson-phase';
 import {
   BOARD_DESIGN_MAX_ATTEMPTS,
@@ -116,24 +25,10 @@ import {
   resolveBoardMaterial,
   revealBoardTo,
 } from './board-lesson';
-import { planVisualFigure, intentFromOpportunity, shouldDeferWholeStructureFigure } from './visual-planner';
+import { planVisualFigure, intentFromOpportunity } from './visual-planner';
 import { extractTeacherNumberBindings, maskMismatchedBoardNumberLabels } from './board-intent';
 import { recordDegradation } from '../../skills/degradation-telemetry';
-import type { ReplanAdvisory } from './ReplanAdvisoryService';
 import {
-  buildTeachingTurnInput,
-  extractPeerDebug,
-  extractTeachingOutput,
-  extractTeachingPromptDebug,
-  requireTeachingRevision,
-} from './teaching-turn-shared';
-import {
-  ensureCheckpointQuestionVisible,
-  assertLearnerTurnInput,
-  buildUpdatedMessages,
-  gradePendingExitTicket,
-  buildContractGapDirective,
-  stripLearnerNarrationOpening,
   figureGateSnapshot,
 } from './teaching-turn-preparation';
 

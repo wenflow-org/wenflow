@@ -11,14 +11,10 @@
  * 本护栏锁：抽屉在卡内（同一张卡、底部细分割线、无虚线）、上下两行结构（删除与插入分开）、
  * 步进器替代长文案、引用签并进属性和阶段级引用行已删。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'vue/compiler-sfc';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../V2LearningPathDetail.vue'), 'utf8');
+const { source, parseErrors } = pathDetailBundle;
 
 type TplNode = { type: number; tag?: string; props?: { name?: string; value?: { content?: string } }[]; children?: TplNode[] };
 const classOf = (n: TplNode): string =>
@@ -63,13 +59,15 @@ function ruleOf(selector: string): string {
   throw new Error(`${selector} 声明块不配平`);
 }
 
-const { descriptor, errors } = parse(source);
-const root = descriptor.template?.ast as unknown as TplNode | undefined;
+const root = pathDetailBundle.templateRoot as unknown as TplNode;
+function findInTemplates(pred: (n: TplNode) => boolean): TplNode | undefined {
+  return find(root, pred);
+}
 
 describe('微调抽屉归属当前任务卡', () => {
   it('抽屉是任务卡的子节点（不再是卡外的兄弟虚线框）', () => {
-    expect(errors).toEqual([]);
-    const task = find(root as TplNode, (n) => hasClass(n, 'task'));
+    expect(parseErrors).toEqual([]);
+    const task = findInTemplates((n) => hasClass(n, 'task'));
     expect(task, '模板里找不到 .task').toBeTruthy();
     const inside = descendants(task as TplNode);
     expect(
@@ -87,7 +85,7 @@ describe('微调抽屉归属当前任务卡', () => {
 });
 
 describe('抽屉内部：两行结构，删除与插入分开', () => {
-  const drawer = () => find(root as TplNode, (n) => hasClass(n, 'task-edit'));
+  const drawer = () => findInTemplates((n) => hasClass(n, 'task-edit'));
 
   it('第一行两端对齐放步进器与删除，第二行整宽放插入', () => {
     const rows = descendants(drawer() as TplNode).filter((n) => hasClass(n, 'task-edit__row'));

@@ -113,6 +113,20 @@ describe('core-compiler：compileCoreFile 确定性渲染', () => {
       compileCoreFile(core, { coreVersion: 2 }).prompt
     );
   });
+
+  it('examples 渲染到 ## 执行规则 下 ### 典型示范，保持五块结构并通过守门检查', () => {
+    const base = loadSample();
+    const withExamples = { ...base, examples: ['学生：卡住了\n老师：先把这一步拆小'] };
+    const compiledBase = compileCoreFile(base, { coreVersion: 1 });
+    const compiledWithExamples = compileCoreFile(withExamples, { coreVersion: 1 });
+
+    expect(compiledWithExamples.coreHash).not.toBe(compiledBase.coreHash);
+    expect(compiledWithExamples.prompt).toContain('### 典型示范');
+    expect(compiledWithExamples.prompt).toContain('#### 示范 1');
+    expect(compiledWithExamples.prompt).toContain('学生：卡住了');
+    expect(checkFiveBlockStructure(compiledWithExamples.prompt)).toEqual([]);
+    expect(checkFieldFreeze(withExamples, compiledWithExamples.prompt)).toEqual([]);
+  });
 });
 
 describe('core-compiler：守门检查', () => {
@@ -155,5 +169,30 @@ describe('core-compiler：守门检查', () => {
 
     const wrongType = prompt.replace('- surface_goal · string —', '- surface_goal · number —');
     expect(checkFieldFreeze(core, wrongType).some((i) => i.code === 'field-type-mismatch')).toBe(true);
+  });
+
+  it('结构化条件规则 { when, scope, text } 编译为标准标记并可被 splitConditionalRules 拆出', () => {
+    const core = {
+      ...loadSample(),
+      rules: [
+        '常驻规则',
+        { when: 'scenario.materials', scope: 'session' as const, text: '引用资料包。' },
+      ],
+      constraints: [
+        { when: 'controls.emitCheckpoint === true', scope: 'turn' as const, text: '出题契约。' },
+      ],
+    };
+    const { prompt } = compileCoreFile(core);
+    expect(prompt).toContain('2. 〔when:scenario.materials; scope:session〕引用资料包。');
+    expect(prompt).toContain('- 〔when:controls.emitCheckpoint === true; scope:turn〕出题契约。');
+
+    const { splitConditionalRules, partitionConditionalItems } = require('../conditional-rules');
+    const split = splitConditionalRules(prompt);
+    expect(split.rules).toHaveLength(2);
+    expect(split.rules[0]).toMatchObject({ when: 'scenario.materials', scope: 'session', kind: 'rule', text: '引用资料包。' });
+    expect(split.rules[1]).toMatchObject({ when: 'controls.emitCheckpoint === true', scope: 'turn', kind: 'constraint', text: '出题契约。' });
+    const partitioned = partitionConditionalItems(split.rules, () => false);
+    expect(partitioned.stable).toHaveLength(1);
+    expect(partitioned.dynamic).toHaveLength(1);
   });
 });

@@ -18,7 +18,7 @@ import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from './memory-trace.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
 import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
@@ -348,7 +348,7 @@ class ConceptLoadService {
   ): Promise<{ profiles: Map<string, ConceptLoadProfile>; judged: number; source: 'cache' | 'llm' | 'degraded' }> {
     const deps = options.deps ?? this.deps;
     // 模拟钟单点（#68 P-43）：VL 模拟日下概念负担档位的 TTL 也必须按模拟时间
-    const now = options.now ?? simulatedNowOr();
+    const now = options.now ?? clockNow();
     const labels = new Map<string, string>();
     for (const raw of conceptKeys) {
       const key = normalizeConceptKey(raw);
@@ -439,7 +439,7 @@ class ConceptLoadService {
       const cache = await this.getCache(userId);
       if (!cache?.profiles) return new Map();
       const ttlMs = PROFILE_TTL_DAYS * 86400_000;
-      const now = simulatedNowOr().getTime();
+      const now = clockNow().getTime();
       const result = new Map<string, ConceptLoadProfile>();
       for (const raw of conceptKeys) {
         const key = normalizeConceptKey(raw);

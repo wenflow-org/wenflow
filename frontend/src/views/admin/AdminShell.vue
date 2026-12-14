@@ -346,8 +346,13 @@ watch(
 )
 
 function navigate(id: string, query?: Record<string, string>) {
-  // 相同 scene 再点击：路由不变，这里显式清空 subPage 返回列表
+  // 相同 scene 再点击：详情页必须回到场景根（列表）——URL 是唯一权威，
+  // 只清 subPage 不导航会让 URL/详情页留在 :id，而面包屑/状态已按列表渲染。
   if (id === sceneId.value) {
+    if (route.meta.subPageView) {
+      void router.push({ path: `/admin/${id}`, query: query || {} })
+      return
+    }
     subPage.value = null
     /* 带预筛的同页点击（如已在执行日志再点角标）：直接 push 到该筛选，
        否则「点了没反应」。 */

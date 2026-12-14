@@ -15,8 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { goalConversationBundle } from '../../../test-utils/goalConversationBundle';
+
 const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+const page = goalConversationBundle.source;
 const panel = readFileSync(resolve(here, '../../../components/goal/GoalProposalPanel.vue'), 'utf8');
 
 function block(startMarker: string, endMarker: string): string {

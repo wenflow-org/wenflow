@@ -10,6 +10,19 @@ export function resolveSqlitePath(url: string | undefined, schemaDirectory: stri
   return resolve(schemaDirectory, filePath);
 }
 
+/**
+ * 保留 SQLite URL 的查询串（`?mode=ro` / `?socket_timeout=60` 等）。
+ *
+ * `resolveSqlitePath` 只取文件路径；调用方把路径转绝对后再拼 URL 时若丢掉查询串，
+ * 运维显式设置的只读模式/超时会静默失效。只保留 `?` 之后部分（SQLite file URL 不使用 hash）。
+ */
+export function sqliteUrlQuerySuffix(url: string | undefined): string {
+  const value = (url || '').trim();
+  if (!value.startsWith('file:')) return '';
+  const queryIndex = value.indexOf('?');
+  return queryIndex === -1 ? '' : value.slice(queryIndex);
+}
+
 export function validateRuntimeDatabaseUrls(
   databaseUrl: string | undefined,
   systemDatabaseUrl: string | undefined

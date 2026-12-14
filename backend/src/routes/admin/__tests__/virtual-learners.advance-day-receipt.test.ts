@@ -106,7 +106,7 @@ jest.mock('../virtual-learners.assisted-shared', () => ({
   mergeSessionStageResults: (...args: any[]) => mockMergeStageResults(...args),
 }));
 
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   __esModule: true,
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (raw: unknown, fallback: unknown) => {

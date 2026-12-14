@@ -4,7 +4,7 @@
  */
 
 import type { Response } from 'express';
-import { asErrorLike } from '../../virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 
 export function virtualSessionErrorStatus(error: unknown, fallback = 500) {
   const err = asErrorLike(error);

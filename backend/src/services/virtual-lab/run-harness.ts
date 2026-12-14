@@ -18,7 +18,7 @@ import {
   type RunOutcome,
   type RunStageScopeName,
   type StageScope,
-} from '../../virtual-lab/run-outcome';
+} from '../../modules/virtual-lab/run-outcome';
 
 export {
   buildFunctionalEvidence,
@@ -28,7 +28,7 @@ export {
   type RunOutcome,
   type RunStageScopeName,
   type StageScope,
-} from '../../virtual-lab/run-outcome';
+} from '../../modules/virtual-lab/run-outcome';
 
 /** advance-day 一轮的处置分类 */
 export type AdvanceKind =

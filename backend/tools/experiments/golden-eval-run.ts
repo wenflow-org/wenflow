@@ -22,7 +22,7 @@
 import 'dotenv/config';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ensureFixtureMaterialsForVirtualSession, type FixtureUploadResult } from '../../src/virtual-lab/fixture-materials';
+import { ensureFixtureMaterialsForVirtualSession, type FixtureUploadResult } from '../../src/modules/virtual-lab/fixture-materials';
 
 const BASE_URL = process.env.GOLDEN_EVAL_BASE_URL || 'http://127.0.0.1:3002';
 const ORIGIN = 'http://localhost:5173'; // 必须在 .env CORS_ORIGIN 白名单内（CSRF 写请求校验）

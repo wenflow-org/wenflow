@@ -14,7 +14,7 @@
  * 规则 B（超大文件守卫，分级 + 按目录预算）：
  *   B1 绝对硬顶：单个非测试 .ts 文件超过 HARD_CAP 行直接失败，`--allow-grow` **不放行**，必须拆。
  *   B2 冻结表：超过所在目录预算的文件登记进 `oversize`，记录当前行数。
- *      - 存量目录（services/routes/skills/agents/coordinators/virtual-lab）预算 1500 行，
+ *      - 存量目录（services/routes/skills/agents/coordinators/modules）预算 1500 行，
  *        已登记文件保留 max(20 行, 1%) 容差（历史语义，加几行注释不逼人改基线）。
  *      - 新覆盖目录（gateway/composers/utils/middleware/events）预算 600 行，`strictGrowth: true`：
  *        新文件超过 600 行直接失败，冻结行数只许下降；两者 `--allow-grow` 均不放行。
@@ -60,8 +60,16 @@ export const SCOPES = Object.freeze([
   { dir: 'skills', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   { dir: 'agents', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   { dir: 'coordinators', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
-  { dir: 'virtual-lab', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
-  { dir: 'gateway', budget: NEW_DIR_BUDGET, forbid: [], strictGrowth: true },
+  // Phase 4.2：virtual-lab 已物理迁入 src/modules/virtual-lab，沿用原存量目录预算。
+  { dir: 'modules', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
+  // 网关是执行基础层：不得反向依赖路由/编排/仿真/中间件/事件。
+  // gateway → services/agents/skills 的历史边仍存在（secrets/超时/清单读取），本轮不强行清零。
+  {
+    dir: 'gateway',
+    budget: NEW_DIR_BUDGET,
+    forbid: ['routes', 'coordinators', 'modules/virtual-lab', 'middleware', 'events'],
+    strictGrowth: true
+  },
   { dir: 'composers', budget: NEW_DIR_BUDGET, forbid: ['routes'], strictGrowth: true },
   { dir: 'utils', budget: NEW_DIR_BUDGET, forbid: ['gateway', 'routes', 'services', 'skills', 'coordinators'], strictGrowth: true },
   { dir: 'middleware', budget: NEW_DIR_BUDGET, forbid: ['gateway', 'skills'], strictGrowth: true },
@@ -241,7 +249,7 @@ function writeBaseline(next) {
 }
 
 function defaultNote() {
-  return `单个非测试 .ts 文件超过所在目录预算必须登记，冻结行数只许下降。services/routes/skills/agents/coordinators/virtual-lab 预算 ${LEGACY_BUDGET} 行（已登记文件保留 max(${TOLERANCE_MIN} 行, ${TOLERANCE_RATIO * 100}%) 容差）；gateway/composers/utils/middleware/events 预算 ${NEW_DIR_BUDGET} 行且零容差。超过硬顶 ${HARD_CAP} 行必须拆分（--allow-grow 不放行）。directionExempt 记录历史遗留反向依赖，只许删除、不许新增。`
+  return `单个非测试 .ts 文件超过所在目录预算必须登记，冻结行数只许下降。services/routes/skills/agents/coordinators/modules 预算 ${LEGACY_BUDGET} 行（已登记文件保留 max(${TOLERANCE_MIN} 行, ${TOLERANCE_RATIO * 100}%) 容差）；gateway/composers/utils/middleware/events 预算 ${NEW_DIR_BUDGET} 行且零容差。超过硬顶 ${HARD_CAP} 行必须拆分（--allow-grow 不放行）。directionExempt 记录历史遗留反向依赖，只许删除、不许新增。`
 }
 
 function selftest() {

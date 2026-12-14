@@ -12,7 +12,7 @@ import {
   LEASE_RETRY_DELAYS_MS,
   STALE_RUNNING_SESSION_MS
 } from './simulation.constants';
-import type { LeaseClientLike } from '../virtual-lab/vlab-types';
+import type { LeaseClientLike } from '../modules/virtual-lab/vlab-types';
 
 export async function acquireSessionLease(sessionId: string, ownerId: string): Promise<Date> {
   const now = new Date();

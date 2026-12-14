@@ -105,7 +105,8 @@ async function resolveDatabasePaths(options: VacuumOptions): Promise<Array<{ rol
     candidates.push({
       role: 'telemetry',
       url: options.telemetryDatabaseUrl,
-      schemaDirectory: join(options.backendRoot, 'prisma', 'telemetry')
+      // 与运行时主库 PrismaClient 的相对路径锚点一致（backend/prisma）。
+      schemaDirectory: join(options.backendRoot, 'prisma')
     });
   }
   const scope = options.scope || 'both';

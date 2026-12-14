@@ -11,7 +11,7 @@
  */
 
 import prisma from '../../config/database';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import learningStateService, {
   toInternalTenScale,
   internalTenToDisplay,
@@ -147,7 +147,7 @@ export async function updateLearningMetrics(
         )
       : null;
     const sourceKey = input.taskId ? `task-completion:${input.taskId}` : undefined;
-    const asOf = input.timestamp || simulatedNowOr();
+    const asOf = input.timestamp || now();
     const committedMetrics = await learningStateService.commitDerivedDisplayMetrics(input.userId, async previousMetrics => {
       // calculateLSS() 本身返回 0–100 display 刻度；若把它塞进 toInternalTenScale(>10 ? /10 : 原值)，
       // 当 completed=true 且 subjectiveDifficulty=1 时返回 8（8 <= 10）会被误判为 0–10 刻度从而放大 10 倍成 80/100！

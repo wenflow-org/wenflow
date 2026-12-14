@@ -15,19 +15,20 @@ const read = (rel: string) => readFileSync(resolve(SRC, rel), 'utf8');
 const WIRED_MODULES = [
   'services/memory/memory-trace.service.ts',
   'services/metrics/LearningMetricService.ts',
-  'virtual-lab/learner-memory.ts',
+  'modules/virtual-lab/learner-memory.ts',
   'services/ai-teaching/TeachingSessionRepository.ts',
-  'services/ai-teaching/teaching-turn-engine.ts',
+  'services/ai-teaching/teaching-turn-engine.context.ts',
   'services/ai-teaching/teaching-session-lifecycle.ts',
   'services/ai-teaching/teaching-session-ops.ts',
   'coordinators/simulation.coordinator.ts',
 ];
 
 describe('模拟时钟接线审计（防退化）', () => {
-  it.each(WIRED_MODULES)('%s 已接入 simulation-clock-context', (rel) => {
+  it.each(WIRED_MODULES)('%s 已接入业务时钟（core/clock 或模拟时钟兼容层）', (rel) => {
     const text = read(rel);
-    expect(text).toMatch(/from '[^']*virtual-lab\/simulation-clock-context'/);
-    expect(text).toMatch(/simulatedNowOr\(/);
+    // Phase 4.2 起写入点统一走 core/clock 的 now()；模拟钟兼容层 simulatedNowOr() 仍是合法接线。
+    expect(text).toMatch(/from '[^']*(?:virtual-lab\/simulation-clock-context|core\/clock)'/);
+    expect(text).toMatch(/(?:simulatedNowOr|\bnow)\(/);
   });
 
   it('任务结算（task-completion.service）：台账/streak 接受 asOf（模拟日）', () => {
@@ -49,14 +50,18 @@ describe('模拟时钟接线审计（防退化）', () => {
     expect(text).not.toMatch(/startSimulatedDayScheduler/);
   });
 
-  it('启动装配从 scheduler 模块注册自动推进（index.ts → bootstrap/schedulers.ts）', () => {
-    // index.ts 拆分后调度启动收敛到 bootstrap/schedulers.ts，入口经 startMaintenanceSchedulers 传递注册
+  it('启动装配经模块入口注册自动推进（index.ts → bootstrap/schedulers.ts → modules/virtual-lab）', () => {
+    // index.ts 拆分后调度启动收敛到 bootstrap/schedulers.ts；Phase 4.2 起 virtual-lab 域
+    // 由 modules/virtual-lab 入口统一挂载（ENABLE_VIRTUAL_LAB 开关在该入口内生效）。
     const entry = read('index.ts');
     expect(entry).toMatch(/startMaintenanceSchedulers/);
 
     const schedulers = read('bootstrap/schedulers.ts');
-    expect(schedulers).toMatch(/startSimulatedDayScheduler/);
-    expect(schedulers).toMatch(/simulated-day-scheduler/);
+    expect(schedulers).toMatch(/startVirtualLabSchedulers/);
+
+    const moduleEntry = read('modules/virtual-lab/index.ts');
+    expect(moduleEntry).toMatch(/startSimulatedDayScheduler/);
+    expect(moduleEntry).toMatch(/simulated-day-scheduler/);
   });
 
   it('评审不再是 Learn 的门禁：resolvePathReview 自动接受并直进课堂（2026-10-01 拍板）', () => {
@@ -79,6 +84,10 @@ describe('模拟时钟接线审计（防退化）', () => {
       'services/ai-teaching/teaching-session-repository.finalization.ts',
       'services/ai-teaching/teaching-turn-engine.ts',
       'services/ai-teaching/teaching-turn-engine.commit.ts',
+      'services/ai-teaching/teaching-turn-engine.commit-state.ts',
+      'services/ai-teaching/teaching-turn-engine.commit-checkpoint.ts',
+      'services/ai-teaching/teaching-turn-engine.commit-result.ts',
+      'services/ai-teaching/teaching-turn-engine.commit-effects.ts',
       'services/ai-teaching/teaching-session-lifecycle.ts',
       'services/ai-teaching/teaching-session-end.ts',
       'services/ai-teaching/teaching-session-ops.ts',
@@ -88,7 +97,7 @@ describe('模拟时钟接线审计（防退化）', () => {
 
     // 课堂内事件时间线（classroomEventHistory）走模拟时钟
     expect(read('services/ai-teaching/teaching-classroom-flow.ts'))
-      .toMatch(/occurredAt: simulatedNowOr\(\)\.toISOString\(\)/);
+      .toMatch(/occurredAt: (?:simulatedNowOr|\bnow)\(\)\.toISOString\(\)/);
   });
 
   it('后台执行链接线（2026-10-29 审计 M-18/M-15 回归守卫）', () => {
@@ -100,11 +109,11 @@ describe('模拟时钟接线审计（防退化）', () => {
       '\n' +
       read('services/ai-teaching/teaching-session-end.ts');
     expect(lifecycle).toMatch(/runBackgroundTask\('story-chapter\.on-session-completed'/);
-    expect(lifecycle).not.toMatch(/void import\('\.\.\/virtual-lab\/story-chapter\.service'\)/);
+    expect(lifecycle).not.toMatch(/void import\('\.\.\/modules\/virtual-lab\/story-chapter\.service'\)/);
 
     // M-15①：autopilot 执行主体按会话/画像解析并叠绑模拟钟（否则链内 simulatedNowOr()
     // ——memory_traces 回写、review:completed 事件 occurredAt 入队——落真实墙钟）
-    const autopilot = read('virtual-lab/autopilot.service.ts');
+    const autopilot = read('modules/virtual-lab/autopilot.service.ts');
     expect(autopilot).toMatch(/resolveSessionSimulatedNow/);
     expect(autopilot).toMatch(/runWithSimulatedClock/);
 

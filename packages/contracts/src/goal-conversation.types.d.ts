@@ -86,6 +86,27 @@ export interface GoalQuickReply {
   icon?: string;
 }
 
+/**
+ * goal→path 分诊结论（后端 `services/learning/response-triage.ts` 的 ResponseTriage）。
+ * 仅类型投影：后端在确实产出分诊时随 `ext.goalConversation.responseTriage` 下发。
+ */
+export interface GoalResponseTriage {
+  mode:
+    | 'learning_path'
+    | 'combination'
+    | 'emotional_support'
+    | 'referral'
+    | 'answer_only'
+    | 'answer_then_hook';
+  reasons: string[];
+  confidence: 'low' | 'medium' | 'high';
+  /** 静默推断的问题结构轴（缺证据时不输出，消费方须容忍 undefined） */
+  coupling?: 'low' | 'medium' | 'high';
+  stakes?: 'low' | 'high';
+  /** 三条件测试命中数（0-3） */
+  problemAxisHits?: number;
+}
+
 /** 目标对话回合 envelope（agent-output-v1）。 */
 export interface GoalConversationEnvelope {
   userVisible: string;
@@ -113,6 +134,8 @@ export interface GoalConversationEnvelope {
         confirmedProposal?: Record<string, unknown> | null;
         confidenceScores?: Record<string, unknown> | null;
         collected?: Record<string, unknown>;
+        /** 分诊结论：服务层确实产出时才下发（缺席 = 该分支不适用） */
+        responseTriage?: GoalResponseTriage | null;
       };
     };
   };

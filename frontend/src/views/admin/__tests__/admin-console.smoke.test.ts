@@ -422,6 +422,21 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     expect(subPage.value).toBeNull();
   });
 
+  it('详情页点同一场景侧栏：URL 回到场景根，不停留在 :id 详情', async () => {
+    const { wrapper, router } = await mountConsole('/admin/people/users/user_abc');
+    await settle();
+    expect(router.currentRoute.value.meta.subPageView).toBeTruthy();
+
+    const peopleLabel = ADMIN_SCENES.find((s) => s.id === 'people')!.label;
+    const item = wrapper.findAll('.mshell__item').find((n) => n.text().includes(peopleLabel));
+    expect(item).toBeDefined();
+    await item!.trigger('click');
+    await settle();
+
+    expect(router.currentRoute.value.path).toBe('/admin/people');
+    expect(subPage.value).toBeNull();
+  });
+
   /* 详情带来源链（二级 → 三级）时切到别的场景：必须直接清空详情，
      不能走 closeSubPage 的 from 回退——否则会在新场景 URL 下重新打开来源详情。 */
   it('详情链开着时切场景：直接清空详情，不回退到 from 页', async () => {

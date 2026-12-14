@@ -26,7 +26,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
-const DB_PATH = path.join(REPO_ROOT, 'backend', 'prisma', 'dev.db');
+// 隔离库跑批：E2E_DB_PATH 指向后端实际使用的 DataSource 文件（默认开发库）。
+const DB_PATH = process.env.E2E_DB_PATH
+  ? path.resolve(process.env.E2E_DB_PATH)
+  : path.join(REPO_ROOT, 'backend', 'prisma', 'dev.db');
 const BASE = (process.env.E2E_BASE || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const MAX_TURNS = Math.max(3, Math.min(Number(process.env.E2E_MAX_TURNS || 8), 14));
 const STAMP = (() => {

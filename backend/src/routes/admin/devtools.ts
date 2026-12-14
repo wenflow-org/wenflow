@@ -5,6 +5,7 @@ import learningStateService from '../../services/learning/learning-state.service
 import { learnerSnapshotService } from '../../services/learner/LearnerSnapshotService';
 import { requeueDeadOutboxEvents, getDeadOutboxSummary } from '../../events/outbox.worker';
 import { checkIsAdmin } from '../../services/admin-access.service';
+import { BadRequestError, ConflictError, ForbiddenError } from '../../core/app-error';
 
 const router = express.Router();
 
@@ -31,14 +32,11 @@ const devtoolsOutboxRequeueBodySchema = z.object({
   force: z.preprocess((value) => value === true, z.boolean()),
 }).passthrough().default({});
 
-router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response) => {
+router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({
-        success: false,
-        error: { message: '需要管理员权限' }
-      });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const body = (req.body || {}) as { userId?: string; days?: number; pathId?: string };
@@ -47,10 +45,7 @@ router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async 
     const pathId = typeof body.pathId === 'string' && body.pathId.trim() ? body.pathId.trim() : undefined;
 
     if (!targetUserId) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '缺少 userId' }
-      });
+      throw new BadRequestError('缺少 userId');
     }
 
     const latestMetric = await learningStateService.getLatestMetricRecord(targetUserId);
@@ -105,10 +100,7 @@ router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async 
       }
     });
   } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '模拟自然天推进失败' }
-    });
+    return next(error);
   }
 });
 
@@ -116,11 +108,11 @@ router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async 
 // dead 是无出口终态：worker 不再拾取，此前没有任何管理手段。运维修复根因后
 // 先 GET 查看死信清单，确认后 POST 重置回 pending 由 worker 重放。
 
-router.get('/outbox/dead', async (req: Request, res: Response) => {
+router.get('/outbox/dead', async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const { deadCount, items } = await getDeadOutboxSummary();
@@ -130,18 +122,15 @@ router.get('/outbox/dead', async (req: Request, res: Response) => {
       data: { deadCount, items }
     });
   } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '查询死信失败' }
-    });
+    return next(error);
   }
 });
 
-router.post('/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema), async (req: Request, res: Response) => {
+router.post('/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema), async (req: Request, res: Response, next) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const body = (req.body || {}) as { eventType?: string; force?: boolean };
@@ -154,14 +143,10 @@ router.post('/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema
       data: { requeued, eventType: eventType || 'all', force }
     });
   } catch (error: any) {
-    const status = error?.code === 'OUTBOX_DEAD_LETTER_ROOT_CAUSE' ? 409 : 500;
-    return res.status(status).json({
-      success: false,
-      error: {
-        message: error.message || '死信重置失败',
-        ...(error?.code ? { code: error.code } : {}),
-      }
-    });
+    if (error?.code === 'OUTBOX_DEAD_LETTER_ROOT_CAUSE') {
+      return next(new ConflictError(error.message || '死信重置失败'));
+    }
+    return next(error);
   }
 });
 

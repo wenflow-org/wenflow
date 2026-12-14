@@ -22,7 +22,7 @@ import { conceptLoadService, mapProfileToLoad, type ConceptLoadProfile } from '.
 import { getDailyState as defaultGetDailyState, type ReviewDailyState } from './review-quota.service';
 import { mapReviewStatusToRating, type ReviewRating } from '../learner/ReviewCompletedConsumer';
 import { conceptBeliefService } from '../learner/concept-belief.service';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import { endOfDay, dayKeyOf } from '../time/day-boundary';
 
 /** 基准负担预算（负担单位）：约等于**两个原子点**（1.0+1.0），或一个复合/流程点（1.5） */
@@ -425,9 +425,9 @@ export async function buildReviewPlan(
   } = {},
 ): Promise<ReviewPlan> {
   const deps = options.deps ?? defaultDeps;
-  // 读侧也要走模拟时钟：写侧（dueAt/lastSeenAt 由 memory-trace 写入）用的是 simulatedNowOr()，
+  // 读侧也要走模拟时钟：写侧（dueAt/lastSeenAt 由 memory-trace 写入）用的是 clockNow()，
   // 若读侧用墙钟，日期模拟下"到期"会算错（模拟到未来 → 永远算不出到期；模拟到过去 → 全部算到期）。
-  const now = options.now ?? simulatedNowOr();
+  const now = options.now ?? clockNow();
   const maxItems = Math.max(1, options.maxItems ?? MAX_WARMUP_ITEMS);
   const candidateLimit = Math.max(maxItems, options.candidateLimit ?? 60);
 

@@ -12,14 +12,15 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
 import { loadPromptFile } from '../../../composers/prompt-files/loader';
+import { coreRuleText, type CoreRuleEntry } from '../../../services/prompt-lab/core-file-loader';
 
 // 本文件位于 backend/src/skills/teaching-turn/__tests__/ → 仓库根上溯 5 层
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const CORE_TEXT = fs.readFileSync(path.join(REPO_ROOT, 'prompts/core/teaching-turn.yaml'), 'utf8');
 const MD = loadPromptFile('skill:teaching-turn')?.systemPrompt ?? '';
-const CORE = yaml.load(CORE_TEXT) as { rules: string[] };
+const CORE = yaml.load(CORE_TEXT) as { rules: CoreRuleEntry[] };
 
-const TEXT_PRIMARY_RULE = CORE.rules.find((r) => r.includes('当前课堂以**文本为主**')) || '';
+const TEXT_PRIMARY_RULE = CORE.rules.map(coreRuleText).find((r) => r.includes('当前课堂以**文本为主**')) || '';
 
 describe('teaching-turn 文本可观测规则（结构守卫）', () => {
   it('文本为主规则确实编译进运行时 prompt', () => {

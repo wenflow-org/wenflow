@@ -195,7 +195,8 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   if (!mainPath || !systemPath) throw new Error('正式备份仅支持 SQLite file: 数据库');
   const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
   const telemetryPath = telemetryUrl
-    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma', 'telemetry'))
+    // 运行时遥测客户端复用主库 schema（backend/prisma）解析相对路径；脚本必须同锚点。
+    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma'))
     : null;
   if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
   const sources: Array<{ role: DatabaseRole; path: string }> = [

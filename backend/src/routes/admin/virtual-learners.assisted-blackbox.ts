@@ -6,13 +6,13 @@
 import type { Router, Request } from 'express';
 import { z } from 'zod';
 import { logger } from '../../utils/logger';
-import blackboxVirtualLearnerRunner from '../../virtual-lab/blackbox-runner';
-import { autopilotService, AutopilotService } from '../../virtual-lab/autopilot.service';
-import { parseSessionAutopilotOption, startSessionAutopilot } from '../../virtual-lab/session-autopilot';
-import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.service';
+import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
+import { autopilotService, AutopilotService } from '../../modules/virtual-lab/autopilot.service';
+import { parseSessionAutopilotOption, startSessionAutopilot } from '../../modules/virtual-lab/session-autopilot';
+import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { findSessionById, findSessionsForTerminate } from '../../services/virtual-lab/virtual-session.repo';
-import { createSessionForProfile, SIMULATION_FRICTION_BUDGETS, parseJson } from '../../virtual-lab/session-factory';
-import type { StageResults } from '../../virtual-lab/vlab-types';
+import { createSessionForProfile, SIMULATION_FRICTION_BUDGETS, parseJson } from '../../modules/virtual-lab/session-factory';
+import type { StageResults } from '../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { validateBody } from '../../core/validation';
 import {

@@ -19,7 +19,7 @@ import {
   buildAnchorResultEvidence,
   anchorResultEvidenceKey,
 } from './anchor-probe-emit';
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import {
   CHECKPOINT_MAX_ATTEMPTS,
@@ -88,7 +88,7 @@ export async function recordCheckpointResultEvidence(
 ): Promise<void> {
   try {
     // 时间戳只进 `occurredAt`（观测时刻），**不进**幂等键：同 key 的重试必须命中同一行。
-    const at = simulatedNowOr();
+    const at = now();
     const eventId = checkpointResultEventId(checkpoint.id);
     const evidenceKey = `checkpoint:result:${checkpoint.id}`;
     const payload = JSON.stringify({
@@ -218,7 +218,7 @@ export async function recordCheckpointAttemptEvidence(
   },
 ): Promise<void> {
   try {
-    const at = simulatedNowOr();
+    const at = now();
     const eventId = `checkpoint-attempt:${checkpoint.id}`;
     const evidenceKey = `checkpoint:attempt:${checkpoint.id}`;
     const payload = JSON.stringify({
@@ -432,7 +432,7 @@ export async function recordAnchorProbeResult(
       pathId: session.learningPathId ?? null,
       taskId: session.taskId ?? null,
       sessionId: session.id,
-      occurredAt: simulatedNowOr(),
+      occurredAt: now(),
     });
     const { eventId, evidenceKey } = anchorResultEvidenceKey(checkpoint.id);
     const prov = await buildEvidenceProvenance(session.userId, 'anchor', 'code', 'observation');

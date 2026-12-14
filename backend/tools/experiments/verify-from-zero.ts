@@ -23,7 +23,7 @@ import { sessionFinalizationService } from '../../src/services/ai-teaching/Sessi
 import { reviewCompletedConsumer } from '../../src/services/learner/ReviewCompletedConsumer';
 import { DurableEventConsumerRegistry } from '../../src/events/consumer-registry';
 import { DurableOutboxWorker } from '../../src/events/outbox.worker';
-import { provisionVirtualProfile } from '../../src/virtual-lab/learner-provisioning';
+import { provisionVirtualProfile } from '../../src/modules/virtual-lab/learner-provisioning';
 import { runWithSimulatedClock } from '../../src/services/virtual-lab/simulation-clock-context';
 import { buildReviewPlan } from '../../src/services/memory/review-plan.service';
 

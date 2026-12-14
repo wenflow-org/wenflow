@@ -23,14 +23,14 @@ import {
   BUILTIN_LEARNERS_FILE,
   loadBuiltinLearnerPresets,
   type BuiltinLearnerPresetLoadResult,
-} from '../../virtual-lab/builtin-learners/loader';
+} from '../../modules/virtual-lab/builtin-learners/loader';
 import {
   classifyPresetVersion,
   ensureBuiltinVirtualLearners,
   type EnsureBuiltinLearnersResult,
   type PresetVersionRelation,
-} from '../../virtual-lab/builtin-learners/seeder';
-import { parseTags } from '../../virtual-lab/builtin-learners/profile-data';
+} from '../../modules/virtual-lab/builtin-learners/seeder';
+import { parseTags } from '../../modules/virtual-lab/builtin-learners/profile-data';
 
 type PrismaLike = typeof prisma;
 

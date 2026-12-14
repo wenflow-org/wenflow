@@ -10,13 +10,14 @@ import {
   markAllUserNotificationsRead,
 } from '../services/notifications/notification.repo';
 import { authMiddleware } from '../middleware/auth.middleware';
+import { NotFoundError } from '../core/app-error';
 
 const router = express.Router();
 
 router.use(authMiddleware);
 
 /** 我的通知列表（分页 + 未读数） */
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next) => {
   try {
     const userId = req.user!.userId;
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -46,32 +47,32 @@ router.get('/', async (req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: { message: error.message || '获取通知失败', status: 500 } });
+    next(error);
   }
 });
 
 /** 标记单条已读 */
-router.post('/:id/read', async (req: Request, res: Response) => {
+router.post('/:id/read', async (req: Request, res: Response, next) => {
   try {
     const userId = req.user!.userId;
     const item = await findUserNotification(req.params.id, userId);
-    if (!item) return res.status(404).json({ success: false, error: { message: '通知不存在' } });
+    if (!item) throw new NotFoundError('通知不存在');
 
     await markNotificationRead(item.id);
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: { message: error.message || '标记失败', status: 500 } });
+    next(error);
   }
 });
 
 /** 全部标记已读 */
-router.post('/read-all', async (req: Request, res: Response) => {
+router.post('/read-all', async (req: Request, res: Response, next) => {
   try {
     const userId = req.user!.userId;
     await markAllUserNotificationsRead(userId);
     res.json({ success: true });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: { message: error.message || '标记失败', status: 500 } });
+    next(error);
   }
 });
 

@@ -14,7 +14,8 @@ import {
   type FieldRoutingRow,
 } from '../field-dispatcher';
 import { getAgentOfSkill, getCanonicalAgentId } from '../agent-manifest.service';
-import type { CoreFile, CoreInputRef } from './core-file-loader';
+import { extractConditionPaths } from './conditional-rules';
+import { coreRuleText, isStructuredCoreRule, type CoreFile, type CoreInputRef } from './core-file-loader';
 import type { GateIssue } from './core-compiler';
 
 function fieldMatches(routingFieldId: string, refFieldPath: string): boolean {
@@ -172,6 +173,11 @@ export const RULE_KEY_SOURCES: Readonly<Record<string, readonly RuleKeySource[]>
       evidence:
         'backend/src/services/learning/generation/path-generation.core.ts:336（buildFramedNormalizedInput 附加 planningHints）',
     },
+    {
+      key: 'hasStageChecklist',
+      owner: 'payload:hasStageChecklist（条件求值派生布尔）',
+      evidence: 'backend/src/skills/path-task-design/index.ts:392（extractStageChecklist 派生）',
+    },
   ],
   'path-reviewer': [
     {
@@ -240,6 +246,16 @@ export const RULE_KEY_SOURCES: Readonly<Record<string, readonly RuleKeySource[]>
       owner: 'payload:visualOpportunity（编排注入顶层键）',
       evidence: 'backend/src/services/ai-teaching/teaching-turn-engine.ts:511',
     },
+    {
+      key: 'boardPresent',
+      owner: 'payload:boardPresent（白板同源布尔信号）',
+      evidence: 'backend/src/services/ai-teaching/board-state.ts:534（buildTeacherBoardInput 产出）',
+    },
+    {
+      key: 'lessonPhase',
+      owner: 'payload:lessonPhase（课堂阶段协议顶层视图）',
+      evidence: 'backend/src/services/ai-teaching/teaching-turn-shared.ts:334（buildTeachingTurnInput 注入）',
+    },
   ],
   'simulation-actor-audit': [
     {
@@ -290,11 +306,13 @@ export function checkRuleInputDeclarations(core: CoreFile): GateIssue[] {
   if (!inputNames.length) return [];
 
   const declared = new Set<string>([...inputNames, ...core.fields.map((field) => field.name)]);
+  const ruleTexts = core.rules.map(coreRuleText);
+  const constraintTexts = (core.constraints ?? []).map(coreRuleText);
   const texts = [
-    ...core.rules,
+    ...ruleTexts,
     ...(core.inputs ?? []).map((input) => `${input.name} ${input.desc ?? ''} ${input.note ?? ''} ${input.ref}`),
     ...core.fields.map((field) => `${field.name} ${field.desc}`),
-    ...(core.constraints ?? []),
+    ...constraintTexts,
   ];
 
   // 可达键：声明根 ∪ 文件内以可达前缀出现的子路径 ∪ 这些子路径的末段简写
@@ -331,9 +349,10 @@ export function checkRuleInputDeclarations(core: CoreFile): GateIssue[] {
 
   const registered = new Set((RULE_KEY_SOURCES[core.skillId] ?? []).map((source) => source.key));
 
+  const inputNameSet = new Set(inputNames);
   const issues: GateIssue[] = [];
   const seen = new Set<string>();
-  for (const rule of core.rules) {
+  for (const rule of ruleTexts) {
     for (const match of rule.matchAll(RULE_KEY_DOTTED)) {
       const token = match[0];
       const root = token.split('.')[0];
@@ -350,6 +369,40 @@ export function checkRuleInputDeclarations(core: CoreFile): GateIssue[] {
       });
     }
   }
+
+  // 条件条款 when 静态检查（语法 + 输入根路径必须在 inputs 或 RULE_KEY_SOURCES 声明）
+  const legacyWhenRe = /^〔when:(.*?)(?:;\s*scope:(?:session|path|turn))?〕/;
+  const seenWhenPath = new Set<string>();
+  for (const entry of [...core.rules, ...(core.constraints ?? [])]) {
+    let whenExpr: string | null = null;
+    if (isStructuredCoreRule(entry)) {
+      whenExpr = entry.when.trim();
+    } else {
+      const m = legacyWhenRe.exec(entry);
+      if (m) whenExpr = m[1].trim();
+    }
+    if (!whenExpr) continue;
+    const paths = extractConditionPaths(whenExpr);
+    if (paths === null) {
+      issues.push({
+        code: 'rule-when-syntax-invalid',
+        message: `条件条款表达式语法不合法：「${whenExpr}」`,
+      });
+      continue;
+    }
+    for (const p of paths) {
+      const root = p.split('.')[0];
+      if (inputNameSet.has(root) || registered.has(root) || seenWhenPath.has(p)) continue;
+      seenWhenPath.add(p);
+      issues.push({
+        code: 'rule-when-path-undeclared',
+        message:
+          `条件条款「${whenExpr}」引用的输入路径「${p}」（根 ${root}）未在 inputs 声明或 RULE_KEY_SOURCES 登记 —— ` +
+          `拼错或上游改名会导致该条款静默恒假，请补声明或登记来源`,
+      });
+    }
+  }
+
   return issues;
 }
 

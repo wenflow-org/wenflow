@@ -6,20 +6,20 @@
  */
 import express from 'express';
 import { z } from 'zod';
-import type { LearnerAction } from '../../virtual-lab/contracts';
+import type { LearnerAction } from '../../modules/virtual-lab/contracts';
 import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { findSessionById, findSessionStageFields, findSessionStatus, deleteSessionLeases, markSessionAbandoned, createAdminAuditLog, findLiveSessionsByProfiles } from '../../services/virtual-lab/virtual-session.repo';
-import { autopilotService } from '../../virtual-lab/autopilot.service';
+import { autopilotService } from '../../modules/virtual-lab/autopilot.service';
 import { appendSessionLogs as appendVirtualSessionLogs } from '../../services/virtual-lab/virtual-session-log-store';
-import { assertAssistedSessionMode } from '../../virtual-lab/session-mode';
+import { assertAssistedSessionMode } from '../../modules/virtual-lab/session-mode';
 import { runWithSimulatedClock } from '../../services/virtual-lab/simulation-clock-context';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab-settings.service';
-import { resolveSessionBudget } from '../../virtual-lab/session-budget';
-import { parseJson } from '../../virtual-lab/session-factory';
-import { asErrorLike } from '../../virtual-lab/vlab-types';
-import type { LeaseClientLike, StageResults, VirtualSessionRow } from '../../virtual-lab/vlab-types';
+import { resolveSessionBudget } from '../../modules/virtual-lab/session-budget';
+import { parseJson } from '../../modules/virtual-lab/session-factory';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
+import type { LeaseClientLike, StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
 import { resolveSimulationClock, resolutionEnteredLearn, summarizeDayLearning } from '../../services/virtual-lab/simulated-day.service';
 import { findProfileJsonById } from '../../services/virtual-lab/virtual-learner-profile.repo';
 

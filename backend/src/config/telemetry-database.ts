@@ -1,6 +1,8 @@
 import { PrismaClient } from '@prisma/client';
+import { resolve } from 'path';
 import prisma from './database';
 import { logger } from '../utils/logger';
+import { resolveSqlitePath, sqliteUrlQuerySuffix } from '../utils/runtime-paths';
 import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteConnectionParams } from './sqlite-pragmas';
 
 const globalForTelemetryPrisma = globalThis as unknown as {
@@ -10,6 +12,18 @@ const globalForTelemetryPrisma = globalThis as unknown as {
 
 const telemetryDatabaseUrl = (process.env.TELEMETRY_DATABASE_URL || '').trim();
 const isSplit = telemetryDatabaseUrl.length > 0;
+
+/**
+ * 遥测库复用主库 PrismaClient（schema 位于 backend/prisma），相对 SQLite 路径的锚点是
+ * `backend/prisma` 而不是 `prisma/telemetry`。迁移/备份脚本必须用同一锚点，
+ * 否则 `file:./telemetry.db` 会被部署脚本写到 `prisma/telemetry/telemetry.db`，
+ * 与运行时实际读写的 `prisma/telemetry.db` 分裂成两个文件。
+ */
+const telemetrySchemaDir = resolve(__dirname, '..', '..', 'prisma');
+const telemetryDbFile = resolveSqlitePath(telemetryDatabaseUrl, telemetrySchemaDir);
+const telemetryDatasourceUrl = telemetryDbFile
+  ? `file:${telemetryDbFile}${sqliteUrlQuerySuffix(telemetryDatabaseUrl)}`
+  : telemetryDatabaseUrl;
 
 function createTelemetryClient(url: string): PrismaClient {
   const client =
@@ -45,7 +59,7 @@ export function isTelemetryDatabaseSplit(): boolean {
  * - 配置 `TELEMETRY_DATABASE_URL` 时使用独立连接池（写入与清理与主库物理隔离）
  * - 未配置时直接复用主库 `prisma` 单例，保持单库部署与测试 mock 零差异
  */
-export const telemetryPrisma: PrismaClient = isSplit ? createTelemetryClient(telemetryDatabaseUrl) : prisma;
+export const telemetryPrisma: PrismaClient = isSplit ? createTelemetryClient(telemetryDatasourceUrl) : prisma;
 
 export async function disconnectTelemetryDatabase(): Promise<void> {
   if (!isSplit) return;

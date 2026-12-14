@@ -1,5 +1,5 @@
 import { normalizeActorAuditOutput } from '../index'
-import type { VirtualLearnerActorAuditInput } from '../../../virtual-lab/contracts'
+import type { VirtualLearnerActorAuditInput } from '../../../modules/virtual-lab/contracts'
 
 const input: VirtualLearnerActorAuditInput = {
   actorProfile: {

@@ -7,14 +7,11 @@
  *
  * 两处都只在 ≥1101 生效；移动端保持原有「多行输入 + 底部动作区」。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { describe, expect, it } from 'vitest';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, '../V2GoalConversation.vue'), 'utf8');
+import { goalConversationBundle } from '../../../test-utils/goalConversationBundle';
+
+const page = goalConversationBundle.source;
 
 describe('PC 目标规划：输入卡与确认面板对齐', () => {
   it('入口输入卡在桌面档改成单行，文字/附件/发送垂直居中', () => {
@@ -32,7 +29,7 @@ describe('PC 目标规划：输入卡与确认面板对齐', () => {
 
   it('「学习方案 · 待确认」条与输入框同宽，不再用左右 16px 吃满父列', () => {
     expect(page).toMatch(/\.proposal-invite \{[\s\S]*?width: 100%;[\s\S]*?max-width: 760px;[\s\S]*?margin: 0 auto;/);
-    expect(page).toMatch(/@media \(min-width: 2800px\) \{ \.proposal-invite \{ max-width: 1040px; \} \}/);
+    expect(page).toMatch(/@media \(min-width: 2800px\) \{ \.goal \.proposal-invite \{ max-width: 1040px; \} \}/);
   });
 
   it('面板根节点带 proposal--confirm 标记', () => {

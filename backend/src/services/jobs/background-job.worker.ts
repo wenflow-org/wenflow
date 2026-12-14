@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { logger } from '../../utils/logger';
 import {
   BACKGROUND_JOB_DEFAULT_LEASE_MS,
+  NonRetryableBackgroundJobError,
   claimNextBackgroundJob,
   completeBackgroundJob,
   failBackgroundJob,
@@ -25,6 +26,8 @@ export interface BackgroundJobContext {
   jobId: string;
   jobType: string;
   attempts: number;
+  /** 本行登记的最大尝试次数；handler 据此判断「这是最后一次」以便落业务终态。 */
+  maxAttempts: number;
   workerId: string;
 }
 
@@ -56,6 +59,7 @@ export class BackgroundJobWorker {
   private inFlight: Promise<void> | null = null;
   private ticking = false;
   private stopped = true;
+  private shuttingDown = false;
 
   constructor(options: BackgroundJobWorkerOptions = {}) {
     this.workerId = options.workerId ?? `jobs-${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -81,6 +85,7 @@ export class BackgroundJobWorker {
   start(): void {
     if (!this.stopped || !this.hasHandlers()) return;
     this.stopped = false;
+    this.shuttingDown = false;
     this.timer = setInterval(() => {
       void this.kick();
     }, this.tickMs);
@@ -91,6 +96,7 @@ export class BackgroundJobWorker {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.shuttingDown = true;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -105,12 +111,13 @@ export class BackgroundJobWorker {
     try {
       await recoverExpiredBackgroundJobLeases();
       for (let i = 0; i < this.batchSize; i += 1) {
+        if (this.shuttingDown) break;
         const job = await claimNextBackgroundJob({
           workerId: this.workerId,
           leaseMs: this.leaseMs,
         });
         if (!job) break;
-        await this.runJob(job.id, job.jobType, job.attempts, job.payloadJson);
+        await this.runJob(job.id, job.jobType, job.attempts, job.maxAttempts, job.payloadJson);
       }
     } catch (error) {
       logger.error('[background-jobs] tick 失败:', error);
@@ -130,6 +137,7 @@ export class BackgroundJobWorker {
     id: string,
     jobType: string,
     attempts: number,
+    maxAttempts: number,
     payloadJson: string
   ): Promise<void> {
     const handler = this.handlers.get(jobType);
@@ -140,17 +148,34 @@ export class BackgroundJobWorker {
     }
 
     const heartbeat = setInterval(() => {
-      void heartbeatBackgroundJob(id, this.workerId, { leaseMs: this.leaseMs }).then((ok) => {
-        if (!ok) logger.warn(`[background-jobs] 任务 ${id} 租约丢失，handler 结果将被丢弃`);
-      });
+      void heartbeatBackgroundJob(id, this.workerId, { leaseMs: this.leaseMs })
+        .then((ok) => {
+          if (!ok) logger.warn(`[background-jobs] 任务 ${id} 租约丢失，handler 结果将被丢弃`);
+        })
+        // SQLite busy/连接抖动不能变成 unhandledRejection：全局兜底会直接退出进程。
+        .catch((error: unknown) => {
+          logger.warn(`[background-jobs] 任务 ${id} 心跳失败（下个周期重试）`, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
     }, Math.max(1_000, Math.floor(this.leaseMs / 3)));
     heartbeat.unref?.();
 
     try {
       const payload = parseBackgroundJobPayload(payloadJson);
-      await handler(payload, { jobId: id, jobType, attempts, workerId: this.workerId });
+      await handler(payload, { jobId: id, jobType, attempts, maxAttempts, workerId: this.workerId });
       await completeBackgroundJob(id, this.workerId);
     } catch (error) {
+      // handler 明确判定不可重试（业务终态已自行落库）：直接 failed，跳过退避重试。
+      if (error instanceof NonRetryableBackgroundJobError) {
+        const permanent = await failBackgroundJobPermanently(id, this.workerId, error.message);
+        if (permanent) {
+          logger.error(`[background-jobs] 任务 ${id}（${jobType}）不可重试，已落 failed：`, error.failure);
+        } else {
+          logger.warn(`[background-jobs] 任务 ${id} 不可重试但租约已丢失，跳过状态写入`);
+        }
+        return;
+      }
       const status = await failBackgroundJob(id, this.workerId, error);
       if (status === null) {
         logger.warn(`[background-jobs] 任务 ${id} 失败但租约已丢失，跳过状态写入`);

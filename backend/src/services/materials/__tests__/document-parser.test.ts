@@ -37,8 +37,8 @@ describe('classifyDocumentExtension', () => {
     }
   });
 
-  it('其它（含图片、压缩包）→ unsupported', () => {
-    for (const ext of ['.png', '.jpg', '.zip', '.exe', '']) {
+  it('其它（含图片、压缩包、HTML）→ unsupported', () => {
+    for (const ext of ['.png', '.jpg', '.zip', '.exe', '.html', '.htm', '']) {
       expect(classifyDocumentExtension(ext)).toBe('unsupported');
     }
   });

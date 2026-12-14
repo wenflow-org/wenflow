@@ -17,6 +17,15 @@ import { logger } from '../../utils/logger';
 
 export type CalibrationBias = 'overconfident' | 'accurate' | 'underconfident';
 
+/** 从 teachingState JSON 中读取隐藏 JOL 辅助信号（结构缺失/类型不符一律视为无信号）。 */
+function readSelfAssessmentSignal(state: unknown): 'high' | 'low' | null {
+  if (!state || typeof state !== 'object') return null;
+  const context = (state as { learnerStateContext?: unknown }).learnerStateContext;
+  if (!context || typeof context !== 'object') return null;
+  const signal = (context as { selfAssessmentSignal?: unknown }).selfAssessmentSignal;
+  return signal === 'high' || signal === 'low' ? signal : null;
+}
+
 export async function computeCalibrationBias(userId: string): Promise<CalibrationBias> {
   try {
     // 取最近 30 条有 FSRS 状态的痕迹
@@ -66,10 +75,10 @@ export async function computeCalibrationBias(userId: string): Promise<Calibratio
         select: { teachingState: true },
       });
       for (const session of recentSessions) {
-        const state = typeof session.teachingState === 'string'
+        const state: unknown = typeof session.teachingState === 'string'
           ? JSON.parse(session.teachingState)
           : session.teachingState;
-        const signal = (state as any)?.learnerStateContext?.selfAssessmentSignal;
+        const signal = readSelfAssessmentSignal(state);
         if (signal === 'high') jolOverconfidentCount++;
         else if (signal === 'low') jolUnderconfidentCount++;
       }

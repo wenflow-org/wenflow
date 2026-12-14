@@ -14,7 +14,7 @@
  * 是"同一前值下的增量差异"，而非被起点差淹没。
  */
 import prisma from '../../config/database';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { dayKeyOf, addDaysToDayKey } from '../time/day-boundary';
 import {
   replayDailySeries,
@@ -244,7 +244,7 @@ export async function computeUserPmcSeries(
   userId: string,
   options: { pathId?: string | null; asOf?: Date } = {},
 ): Promise<UserPmcSeries> {
-  const asOf = options.asOf ?? simulatedNowOr();
+  const asOf = options.asOf ?? now();
   const rows = await prisma.learning_metrics.findMany({
     where: {
       userId,

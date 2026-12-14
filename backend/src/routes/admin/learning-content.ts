@@ -25,8 +25,26 @@ import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../uti
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
+import type { LearningContentStats, LearningPathRow } from '@wenflow/contracts';
 
 const router = express.Router();
+
+/**
+ * 列表行在序列化前线上的字段仍是 Prisma 的 Date；
+ * 契约 LearningPathRow 描述的是 JSON（ISO 字符串），这里只放宽时间字段的类型。
+ */
+type LearningPathRowWire = Omit<LearningPathRow, 'subject' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'deadline'> & {
+  subject: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  lastActivityAt: Date | string | null;
+  deadline: Date | string | null;
+};
+
+/** 学科聚合可能含空学科（历史路径未填），前端按字符串消费；这里放宽 subject。 */
+type LearningContentStatsWire = Omit<LearningContentStats, 'bySubject'> & {
+  bySubject: Array<{ subject: string | null; count: number }>;
+};
 
 router.use(authMiddleware);
 
@@ -98,7 +116,7 @@ router.get('/paths', async (req: Request, res: Response, next: NextFunction) => 
             : null,
           milestoneStatuses: p.milestones.map((m) => m.status),
           milestoneCount: p._count.milestones,
-        })),
+        })) satisfies LearningPathRowWire[],
         pagination: { total, page, limit },
       },
     });
@@ -310,7 +328,7 @@ router.get('/stats', async (req: Request, res: Response, next: NextFunction) => 
           .slice(0, 10),
         totalMilestones,
         totalTasks,
-      },
+      } satisfies LearningContentStatsWire,
     });
   } catch (error: any) {
     logger.error('[admin-learning-content] 获取内容统计失败', { error });

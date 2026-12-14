@@ -32,7 +32,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { scanCoreFiles, type CoreInputRef } from '../services/prompt-lab/core-file-loader';
+import {
+  isStructuredCoreRule,
+  scanCoreFiles,
+  type CoreInputRef,
+  type CoreRuleEntry,
+} from '../services/prompt-lab/core-file-loader';
 import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
 import { loadSkillsFile, type SkillEntry } from '../services/skill-registry/skills-file';
 
@@ -62,7 +67,7 @@ export interface SelfIntroCoreInput {
   channels: string[];
   inputs: SelfIntroInputDecl[];
   fields: SelfIntroFieldDecl[];
-  constraints: string[];
+  constraints: CoreRuleEntry[];
   baseVersion?: number;
 }
 
@@ -114,7 +119,7 @@ export interface SelfIntroSection {
   fields: SelfIntroFieldDecl[];
   /** 去重后的下游交接对象（保持声明顺序） */
   handoff: string[];
-  constraints: string[];
+  constraints: CoreRuleEntry[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -237,8 +242,11 @@ function renderFieldLine(field: SelfIntroFieldDecl): string {
  * 条款开头的条件标记（`〔when:<条件>〕`，见 skills/teaching-turn「条件条款」）不照搬进手册：
  * 正文照旧在前，条件改写成可读后缀。运行时标记由 skill 自己剥掉，这里只管手册可读性。
  */
-export function renderConstraintLine(constraint: string): string {
-  const marker = /^〔when:(.*?)〕\s*([\s\S]*)$/.exec(constraint);
+export function renderConstraintLine(constraint: CoreRuleEntry): string {
+  if (isStructuredCoreRule(constraint)) {
+    return `- ${inline(constraint.text)}（条件条款：仅当 \`${constraint.when.trim()}\`）`;
+  }
+  const marker = /^〔when:(.*?)(?:;\s*scope:(?:session|path|turn))?〕\s*([\s\S]*)$/.exec(constraint);
   if (!marker) return `- ${inline(constraint)}`;
   return `- ${inline(marker[2])}（条件条款：仅当 \`${marker[1].trim()}\`）`;
 }

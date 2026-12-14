@@ -27,6 +27,16 @@ import {
   NotFoundError,
   isAppError,
 } from '../../core/app-error';
+import type { AchievementDef, AchievementRecord } from '@wenflow/contracts';
+
+/** 契约描述 JSON（ISO 字符串）；序列化前 Prisma 行仍是 Date，type 也可能为 null，这里只放宽这些字段。 */
+type AchievementRecordWire = Omit<AchievementRecord, 'type' | 'earnedAt' | 'createdAt'> & {
+  type: string | null;
+  earnedAt: Date | string | null;
+  createdAt: Date | string;
+};
+/** 静态定义里 icon 在类型上是可选（运行时都有），契约按前端消费声明为必填。 */
+type AchievementDefWire = Omit<AchievementDef, 'icon'> & { icon?: string };
 
 const router = express.Router();
 
@@ -73,7 +83,7 @@ router.get('/definitions', async (req: Request, res: Response, next) => {
         xpReward: a.xpReward,
         requirement: a.requirement,
         unlockCount: countMap.get(`${a.type}-${a.name}`) || 0,
-      })),
+      })) satisfies AchievementDefWire[],
     });
   } catch (error: any) {
     if (isAppError(error)) {
@@ -153,7 +163,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
           user: r.users
             ? { id: r.users.id, name: r.users.name, email: r.users.email, isVirtualLearner: r.users.isVirtualLearner }
             : null,
-        })),
+        })) satisfies AchievementRecordWire[],
         pagination: { total, page, limit },
       },
     });

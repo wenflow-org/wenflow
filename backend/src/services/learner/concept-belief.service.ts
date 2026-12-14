@@ -237,9 +237,9 @@ class ConceptBeliefService {
           },
         });
         if (updated.count === 1) return payload;
-      } catch (error: any) {
-        if (error?.code === 'P2002') continue; // 并发首建冲突：重读重放
-        logger.warn('[concept-belief] 落库失败（不影响主流程）', { userId, pathId, error: error?.message || String(error) });
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === 'P2002') continue; // 并发首建冲突：重读重放
+        logger.warn('[concept-belief] 落库失败（不影响主流程）', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
         return payload;
       }
     }

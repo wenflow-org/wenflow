@@ -1,17 +1,27 @@
 import { learnerStateReviewService } from '../LearnerStateReviewService';
+import type { LearnerStateReviewPayload } from '../LearnerStateReviewService';
 
-const payloadWith = (insights: any[]) => ({
+type InsightFixture = {
+  type: string;
+  claim: string;
+  action: string;
+  confidence?: number;
+  evidenceRefs?: string[];
+};
+type ReviewFixture = { diagnosis: { insights: InsightFixture[] } | null };
+
+const payloadWith = (insights: InsightFixture[]): ReviewFixture => ({
   diagnosis: { insights },
 });
 
 /** 用单例 + spy：类未导出，直接替换 getLatest（不触库、不调 LLM） */
 function build(over: {
-  payload?: any;
+  payload?: ReviewFixture | null;
   throwOnLatest?: boolean;
 } = {}) {
   jest.spyOn(learnerStateReviewService, 'getLatest').mockImplementation(async () => {
     if (over.throwOnLatest) throw new Error('projection down');
-    return (over.payload ?? null) as any;
+    return (over.payload ?? null) as unknown as LearnerStateReviewPayload;
   });
   return learnerStateReviewService;
 }

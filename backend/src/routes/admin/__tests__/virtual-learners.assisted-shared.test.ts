@@ -30,7 +30,7 @@ jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
   markSessionAbandoned: jest.fn(),
   createAdminAuditLog: jest.fn()
 }))
-jest.mock('../../../virtual-lab/autopilot.service', () => ({
+jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   __esModule: true,
   autopilotService: { stop: (...a: unknown[]) => mockAutopilotStop(...a) }
 }))
@@ -44,7 +44,7 @@ jest.mock('../../../services/virtual-lab/simulated-day.service', () => ({
     return { started: false, chunks: 0, error: attempts.find((a) => a?.error)?.error || 'none' }
   }
 }))
-jest.mock('../../../virtual-lab/session-budget', () => ({
+jest.mock('../../../modules/virtual-lab/session-budget', () => ({
   __esModule: true,
   resolveSessionBudget: () => ({ turnChunkPerLesson: 8 })
 }))

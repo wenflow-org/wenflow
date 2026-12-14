@@ -14,6 +14,15 @@ import {
   runIdempotentGoalTask
 } from './goal-conversation.idempotency';
 import { validateBody } from '../core/validation';
+import type {
+  SseEventName,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+  GoalConversationEnvelope,
+} from '@wenflow/contracts';
 
 const router = express.Router();
 
@@ -103,7 +112,7 @@ function sanitizeMeta(raw: unknown): Record<string, number> | null | undefined {
 }
 
 /** 写一条 SSE 事件。HTTP 200 已提交后无法再改状态码，业务失败统一以 event: error 带内下发。 */
-const writeSseEvent = (res: Response, event: string, data: unknown) => {
+const writeSseEvent = (res: Response, event: SseEventName, data: unknown) => {
   if (!res || res.destroyed || res.writableEnded) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
@@ -174,11 +183,11 @@ const handleStreamingGoal = async (
       enabled: true,
       onStream: (event: PromptStreamEvent) => {
         if (event.type === 'delta') {
-          writeSseEvent(res, 'delta', { text: event.text });
+          writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
         } else if (event.type === 'restart') {
-          writeSseEvent(res, 'restart', { attempt: event.attempt });
+          writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
         } else if (event.type === 'error') {
-          writeSseEvent(res, 'error', { code: event.code, message: event.message });
+          writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
         }
       },
     },
@@ -191,8 +200,8 @@ const handleStreamingGoal = async (
 
   try {
     const result = await task();
-    writeSseEvent(res, 'final', envelope(result));
-    writeSseEvent(res, 'done', {});
+    writeSseEvent(res, 'final', envelope(result) satisfies GoalConversationEnvelope);
+    writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
   } catch (error: any) {
     const { status, code, message, data } = resolveGoalError(error, req);
     writeSseEvent(res, 'error', {
@@ -200,14 +209,14 @@ const handleStreamingGoal = async (
       code,
       message,
       ...(data !== undefined ? { data } : {})
-    });
+    } satisfies SseErrorEventPayload);
   } finally {
     stopHeartbeat();
     if (!res.destroyed && !res.writableEnded) res.end();
   }
 };
 
-function envelopeGoalConversation(result: any, fallbackConversationId?: string) {
+function envelopeGoalConversation(result: any, fallbackConversationId?: string): GoalConversationEnvelope {
   const internal = result?.internal || {};
   const core = internal?.core || {};
   const goalExt = internal?.ext?.goalConversation || {};

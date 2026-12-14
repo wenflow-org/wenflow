@@ -12,16 +12,12 @@
  *  ③ `.tutor__scroll` 的 78px 底部留白与 ≤900 档的 `padding: 14px …` 同权重，
  *     后者文件位置更靠后，整条覆盖 —— 78px 预留从来没生效，复制键一直压在球下面。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const { descriptor, errors } = parse(page);
 const css = descriptor.styles.map((s) => s.content).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
 

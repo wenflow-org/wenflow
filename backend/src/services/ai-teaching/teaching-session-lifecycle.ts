@@ -18,7 +18,7 @@ import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence,
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
 import { enqueueDomainEvent } from '../../events/outbox.repository';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { FinalizationLeaseGuard } from './FinalizationLeaseGuard';
 import { classifyFinalizationError } from './FinalizationErrors';
 import { hasReliableSessionEvaluation, getSessionFinalizationState, mergeFinalTeachingState } from './SessionFinalizationPolicy';
@@ -264,7 +264,7 @@ export async function recordTaskDifficultyAnchor(
       pathId: context.learningPathId ?? null,
       milestoneId: context.milestoneId ?? null,
       sessionId,
-      occurredAt: simulatedNowOr(),
+      occurredAt: now(),
       baseline: decision.baseline,
       adjusted: decision.adjusted,
       direction: decision.direction,

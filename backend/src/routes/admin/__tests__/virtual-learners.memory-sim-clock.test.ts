@@ -40,7 +40,7 @@ jest.mock('../../../services/virtual-lab-settings.service', () => ({
     },
   },
 }))
-jest.mock('../../../virtual-lab/learner-memory', () => ({
+jest.mock('../../../modules/virtual-lab/learner-memory', () => ({
   buildLearnerMemorySnapshot: (userId: string, options: unknown) => buildLearnerMemorySnapshot(userId, options),
 }))
 jest.mock('../../../utils/logger', () => ({

@@ -13,7 +13,7 @@
 
 import { Router, Request, Response } from 'express';
 import { logger } from '../../utils/logger';
-import blackboxVirtualLearnerRunner from '../../virtual-lab/blackbox-runner';
+import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
 import { findRecentAuditableSessions } from '../../services/virtual-lab/virtual-session.repo';

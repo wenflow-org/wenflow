@@ -245,8 +245,8 @@ class InsightCalibrationService {
           generatedAt: new Date(),
         },
       });
-    } catch (error: any) {
-      logger.warn('[insight-calibration] 落库失败（不影响主流程）', { userId, pathId, error: error?.message || String(error) });
+    } catch (error) {
+      logger.warn('[insight-calibration] 落库失败（不影响主流程）', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
     }
   }
 }

@@ -5,7 +5,7 @@ import type {
   StageResults,
   StuckClosureAttributionRecord,
   TeachingState
-} from '../virtual-lab/vlab-types';
+} from '../modules/virtual-lab/vlab-types';
 import type {
   ConversationHistoryItem,
   LearnerLatentState,
@@ -606,7 +606,7 @@ export function demoteProfileKnownConcepts(
 export {
   buildTeacherWhiteboardText,
   buildTeacherVisibleContent,
-} from '../virtual-lab/teacher-visible-content';
+} from '../modules/virtual-lab/teacher-visible-content';
 
 /** 组装本回合结束后的 teaching 状态（进度快照 + 学习者状态 + taskRuntime + 对话历史）。 */
 export function buildNextLearningState(params: {

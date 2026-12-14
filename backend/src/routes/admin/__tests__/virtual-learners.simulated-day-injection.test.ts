@@ -40,7 +40,7 @@ jest.mock('../virtual-learners.assisted-shared', () => ({
   mergeSessionStageResults: (...args: unknown[]) => mockMergeSessionStageResults(...args),
 }))
 // session-factory 会拉起 blackbox-runner 等重模块；这里只需 parseJson / 预算枚举
-jest.mock('../../../virtual-lab/session-factory', () => ({
+jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   __esModule: true,
   SIMULATION_FRICTION_BUDGETS: ['none', 'low', 'normal', 'high', 'stress_test'],
   parseJson: (raw: unknown, fallback: unknown) => {

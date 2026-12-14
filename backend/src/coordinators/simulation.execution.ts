@@ -15,9 +15,10 @@ import learningService from '../services/learning/learning.service';
 import goalConversationService from '../services/learning/goal-conversation.service';
 import { getSimulationAgentConfig } from '../services/agentConfig.service';
 import { safeJsonParse } from '../utils/safe-json';
-import { asErrorLike } from '../virtual-lab/vlab-types';
-import { simulatedNowOr, isSimulatedClockActive } from '../services/virtual-lab/simulation-clock-context';
-import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../virtual-lab/vlab-types';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
+import { isSimulatedClockActive } from '../services/virtual-lab/simulation-clock-context';
+import { now } from '../core/clock';
+import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../modules/virtual-lab/vlab-types';
 import type {
   AutoLoopOptions,
   RunFullOptions,
@@ -56,7 +57,7 @@ import { persistAssistedLearnerMemory } from './simulation.memory';
 import aiTeachingOrchestrator from '../services/ai-teaching/AITeachingCoordinator';
 import { teachingSessionRepository } from '../services/ai-teaching/TeachingSessionRepository';
 import { applyWarmupExtractionForSession } from '../services/ai-teaching/warmup-writeback';
-import { resolveStorySessionDemand } from '../virtual-lab/story-demand';
+import { resolveStorySessionDemand } from '../modules/virtual-lab/story-demand';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
 export async function completeCheckpointedSimulationTask(
@@ -111,7 +112,7 @@ export async function completeCheckpointedSimulationTask(
       sessionId: wrapupTeachingSessionId,
       ...(teachingSessionClosedBeforeCompletion ? { sessionClosedBeforeCompletion: true } : {}),
       // 日期模拟：台账/streak 落在模拟日（无模拟上下文时不传 → 现网行为不变）
-      ...(isSimulatedClockActive() ? { asOf: simulatedNowOr() } : {}),
+      ...(isSimulatedClockActive() ? { asOf: now() } : {}),
     });
     // 记忆回写：画像概念 + 成果物登记（best-effort，失败不阻断）
     await persistAssistedLearnerMemory(sessionId, session, taskMatch.task, learningState);

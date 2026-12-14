@@ -1,5 +1,5 @@
 import { resolve } from 'path'
-import { resolveSqlitePath, validateRuntimeDatabaseUrls } from '../runtime-paths'
+import { resolveSqlitePath, sqliteUrlQuerySuffix, validateRuntimeDatabaseUrls } from '../runtime-paths'
 
 describe('resolveSqlitePath', () => {
   it('按 Schema 目录解析相对 SQLite URL', () => {
@@ -18,6 +18,13 @@ describe('resolveSqlitePath', () => {
   it('移除 query 并解码路径', () => {
     expect(resolveSqlitePath('file:./my%20db.db?connection_limit=1', process.cwd()))
       .toBe(resolve(process.cwd(), 'my db.db'))
+  })
+
+  it('保留 SQLite query 参数（转绝对路径后不丢 mode=ro/timeout）', () => {
+    expect(sqliteUrlQuerySuffix('file:./dev.db?mode=ro&socket_timeout=60'))
+      .toBe('?mode=ro&socket_timeout=60')
+    expect(sqliteUrlQuerySuffix('file:./dev.db')).toBe('')
+    expect(sqliteUrlQuerySuffix('postgresql://localhost/db?sslmode=require')).toBe('')
   })
 
   it('拒绝旧嵌套或歧义 SQLite URL', () => {

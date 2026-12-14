@@ -105,7 +105,7 @@ jest.mock('../../utils/projection-token', () => ({
   signProjectionToken: jest.fn(),
   verifyProjectionToken: jest.fn()
 }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: mockBlackboxRunLeasedExclusive

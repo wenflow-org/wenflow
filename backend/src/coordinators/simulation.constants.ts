@@ -5,7 +5,7 @@ export {
   VIRTUAL_SESSION_LEASE_TTL_MS as ASSISTED_SESSION_LEASE_MS,
   VIRTUAL_SESSION_LEASE_RENEW_MS as ASSISTED_SESSION_LEASE_RENEW_MS,
   LEASE_RETRY_DELAYS_MS,
-} from '../virtual-lab/lease-protocol';
+} from '../modules/virtual-lab/lease-protocol';
 
 export const COORDINATOR_ID = 'simulation-agent';
 export const LEARN_UPSTREAM_RETRY_ATTEMPTS = 8;

@@ -7,7 +7,7 @@
  */
 import prisma from '../../config/database';
 import { fsrsRetrievability, type FsrsMemoryState } from '../memory/fsrs';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 
 export async function loadRetrievabilityHints(userId: string): Promise<Array<{ concept: string; retrievability: number }>> {
   try {
@@ -27,7 +27,7 @@ export async function loadRetrievabilityHints(userId: string): Promise<Array<{ c
       },
     });
     // 模拟钟单点（#68 P-43）：开课时的保持率提示必须与复习计划/到期判定同一时间基准
-    const now = simulatedNowOr();
+    const now = clockNow();
     return traces
       .map((t) => {
         const state: FsrsMemoryState = {

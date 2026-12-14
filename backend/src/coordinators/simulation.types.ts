@@ -1,4 +1,4 @@
-import type { LeaseClientLike } from '../virtual-lab/vlab-types';
+import type { LeaseClientLike } from '../modules/virtual-lab/vlab-types';
 
 export interface VirtualLearnerProfileData {
   age?: number;

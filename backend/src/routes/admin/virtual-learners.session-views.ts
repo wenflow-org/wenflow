@@ -15,12 +15,12 @@ import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSe
 import { findTeachingSessionsByPathId } from '../../services/admin/session-console.repo';
 import { teachingSessionHistoryOf } from './session-console';
 import { signProjectionToken } from '../../utils/projection-token';
-import { autopilotService } from '../../virtual-lab/autopilot.service';
-import { parseSessionAutopilotOption, startSessionAutopilot } from '../../virtual-lab/session-autopilot';
+import { autopilotService } from '../../modules/virtual-lab/autopilot.service';
+import { parseSessionAutopilotOption, startSessionAutopilot } from '../../modules/virtual-lab/session-autopilot';
 import { classifySessionRunPhase, collectAutopilotErrors } from '../../services/virtual-lab/session-run-phase';
-import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.service';
+import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../../services/virtual-lab/simulated-day.service';
-import { resolveSessionBudget } from '../../virtual-lab/session-budget';
+import { resolveSessionBudget } from '../../modules/virtual-lab/session-budget';
 import { getVirtualLabSettings, updateVirtualLabSettings } from '../../services/virtual-lab-settings.service';
 import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../services/rpm-limit-config.service';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
@@ -28,8 +28,8 @@ import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
 import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
 import { safeJsonParse } from '../../utils/safe-json';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
-import type { StageResults, VirtualSessionRow } from '../../virtual-lab/vlab-types';
-import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../virtual-lab/session-factory';
+import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../modules/virtual-lab/session-factory';
 import {
   parseStoryContext,
   buildSessionConversations,

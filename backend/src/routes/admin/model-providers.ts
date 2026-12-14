@@ -25,14 +25,51 @@ import { validateBody } from '../../core/validation';
 const router = Router();
 
 /**
- * 注册表编辑接口的形状很自由（供应商/模型字段由 `model-providers.service` 校验），
- * 路由层此前用 `req.body ?? {}` 原样透传。这里保持同一语义：对象 + 未知字段透传，
- * 请求体缺省时给 `{}`；真正的字段级校验仍在 service 层，不在路由重复收紧。
+ * 注册表编辑接口：路由层校验字段「出现时的类型/长度/枚举」，未知字段透传；
+ * 语义级约束（ID 冲突、端点必填、档位与思考能力对账）仍由 `model-providers.service` 负责。
  */
-const createProviderBodySchema = z.object({}).passthrough().default({});
-const updateProviderBodySchema = z.object({}).passthrough().default({});
-const addProviderModelBodySchema = z.object({}).passthrough().default({});
-const updateProviderModelBodySchema = z.object({}).passthrough().default({});
+const providerIdFieldSchema = z.string().trim().max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, '供应商 ID 只能用小写字母、数字、下划线和连字符，且以字母或数字开头');
+
+const providerFieldsSchema = {
+  id: providerIdFieldSchema.optional(),
+  name: z.string().trim().max(200).optional(),
+  description: z.string().max(2000).nullish(),
+  enabled: z.boolean().optional(),
+  baseUrl: z.string().trim().max(2048).nullish(),
+  apiKeyEnv: z.string().trim().max(200).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  supportsSystemRole: z.boolean().nullish(),
+};
+
+const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
+const updateProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
+
+const modelFieldsSchema = {
+  id: z.string().trim().min(1).max(200).optional(),
+  label: z.string().trim().max(200).optional(),
+  tier: z.enum(['chat', 'reasoning']).optional(),
+  supportsThinking: z.boolean().optional(),
+  reasoningEfforts: z.array(z.string().trim().max(64)).max(30).optional(),
+  supportsReasoningEffort: z.boolean().optional(),
+  vision: z.boolean().optional(),
+  defaultThinkingMode: z.enum(['default', 'enabled', 'disabled']).nullish(),
+  defaultReasoningEffort: z.string().max(64).nullish(),
+  defaultResponseFormat: z.enum(['default', 'none', 'json_object']).nullish(),
+  maxOutputTokens: z.coerce.number().int().positive().nullish(),
+  defaultMaxTokens: z.coerce.number().int().positive().nullish(),
+  reasoningReserveTokens: z.coerce.number().int().nonnegative().nullish(),
+  maxParallelRequests: z.coerce.number().int().positive().nullish(),
+  pricing: z.object({
+    inputPer1M: z.coerce.number().positive().optional(),
+    cachedInputPer1M: z.coerce.number().positive().optional(),
+    outputPer1M: z.coerce.number().positive().optional(),
+  }).passthrough().nullish(),
+  description: z.string().max(2000).nullish(),
+};
+
+const addProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
+const updateProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
 
 /** 批量引入：非数组与缺省都按空数组处理（与旧 `Array.isArray(...) ? ... : []` 一致）。 */
 const bulkAddProviderModelsBodySchema = z.object({

@@ -25,11 +25,11 @@ jest.mock('../../utils/projection-token', () => ({
   signProjectionToken: jest.fn(),
   verifyProjectionToken: jest.fn()
 }))
-jest.mock('../../virtual-lab/blackbox-runner', () => ({
+jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
   __esModule: true,
   default: { createExperimentState: mockCreateExperimentState }
 }))
-jest.mock('../../virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
+jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
 
 import router from '../admin/virtual-learners'
 

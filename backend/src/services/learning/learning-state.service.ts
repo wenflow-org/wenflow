@@ -26,7 +26,7 @@ import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 // 时钟域：状态写入侧早已用模拟时刻（simulatedNowOr），读取侧的自然衰减必须同口径——
 // 否则跨日模拟里"隔了一个模拟日"的疲劳恢复会按真实墙钟差（≈0 或夸张天数）计算。
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 // 日界单一真理源（应用时区本地日）——所有"按天归组/比较"必须走这里
 import { dayDiffInDays } from '../time/day-boundary';
 import {
@@ -130,7 +130,7 @@ export class LearningStateService {
     return committedMetricWhere(userId, since, excludedSourceKey, asOf, pathId, includeSynthetic);
   }
 
-  coerceMetrics(input: any, fallbackTimestamp: Date = simulatedNowOr()): LearningStateMetrics | null {
+  coerceMetrics(input: any, fallbackTimestamp: Date = now()): LearningStateMetrics | null {
     return coerceMetricsInternal(input, fallbackTimestamp);
   }
 
@@ -146,7 +146,7 @@ export class LearningStateService {
       ktlInput?: number;
       lfInput?: number;
     },
-    timestamp: Date = simulatedNowOr()
+    timestamp: Date = now()
   ): LearningStateMetrics {
     const effectiveKtlInput = this.normalizeTenScale(input.ktlInput ?? input.lss);
     const effectiveLfInput = this.normalizeTenScale(input.lfInput ?? input.lss);
@@ -276,7 +276,7 @@ export class LearningStateService {
     lf: number | null | undefined;
     lsb: number | null | undefined;
     timestamp: Date;
-  }, asOf: Date = simulatedNowOr()): LearningStateMetrics {
+  }, asOf: Date = now()): LearningStateMetrics {
     const normalized: LearningStateMetrics = {
       lss: this.normalizeTenScale(input.lss),
       ktl: this.normalizeTenScale(input.ktl),
@@ -437,7 +437,7 @@ export class LearningStateService {
 
     if (!latestSnapshot) return null;
 
-    return this.restoreMetrics(latestSnapshot.metrics, options.asOf ?? simulatedNowOr());
+    return this.restoreMetrics(latestSnapshot.metrics, options.asOf ?? now());
   }
 
   async getCommittedMetricBySourceKey(
@@ -485,7 +485,7 @@ export class LearningStateService {
     return {
       revision: user.learningStateRevision,
       metrics: latestSnapshot
-        ? this.restoreMetrics(latestSnapshot.metrics, options.asOf || simulatedNowOr())
+        ? this.restoreMetrics(latestSnapshot.metrics, options.asOf || now())
         : null
     };
   }
@@ -675,7 +675,7 @@ export class LearningStateService {
       ktl: this.displayTenScaleToInternal(input.ktl),
       lf: this.displayTenScaleToInternal(input.lf),
       lsb: this.displayBalanceScaleToInternal(input.lsb),
-      timestamp: input.timestamp || simulatedNowOr(),
+      timestamp: input.timestamp || now(),
     };
     const inputs: LSSInputs = {
       difficulty: Math.max(1, Math.min(10, metrics.lss)),

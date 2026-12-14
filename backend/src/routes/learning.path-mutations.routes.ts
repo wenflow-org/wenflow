@@ -33,6 +33,32 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import type {
+  PathReplanRequest,
+  PathReplanResponse,
+  ReplanSignalDTO,
+  ReplanSnapshotSummary,
+  ReplanRollbackResult,
+  StructuralEditResult,
+} from '@wenflow/contracts';
+
+/** 服务层的重排信号是 string 枚举值，契约按前端消费收窄；这里只放宽枚举字段。 */
+type ReplanSignalDTOWire = Omit<ReplanSignalDTO, 'priority' | 'recommendation' | 'scope'> & {
+  priority?: string;
+  recommendation?: string;
+  scope?: string;
+};
+/** 后端还接受 'skill:profile-learner-model' / 'teaching-agent' 两个内部触发源（契约未列）；mode 会回显请求原值，阶段号可为 null。 */
+type PathReplanRequestWire = Omit<PathReplanRequest, 'triggerSource' | 'mode' | 'stageNumber' | 'fromStageNumber'> & {
+  triggerSource?: string;
+  mode?: string;
+  stageNumber?: number | null;
+  fromStageNumber?: number | null;
+};
+type PathReplanResponseWire = Omit<PathReplanResponse, 'signal' | 'request'> & {
+  signal?: ReplanSignalDTOWire | null;
+  request?: PathReplanRequestWire | null;
+};
 
 import {
   llmGenerateUserLimiter,
@@ -45,8 +71,34 @@ import {
 import { requireUser } from '../middleware/require-user';
 import { AppError, ForbiddenError, NotFoundError, ValidationError, isAppError } from '../core/app-error';
 
+/**
+ * 路径变更请求体：字段均可选（沿用 handler 内的 typeof / Number.isInteger 归一），
+ * 这里只约束「出现时必须是正确类型」，避免任意 body 直接进入生成/清场流程。
+ */
+const pathRetryBodySchema = z.object({
+  sourceConversationId: z.string().max(200).optional(),
+}).passthrough().default({});
+
+const pathRegenerateBodySchema = z.object({
+  sourceConversationId: z.string().max(200).optional(),
+  adjustments: z.string().max(4000).optional(),
+  mode: z.enum(['rebuild-all']).optional(),
+  fromStageNumber: z.number().int().positive().optional(),
+  clearedSessionIds: z.array(z.string().max(200)).max(200).optional(),
+}).passthrough().default({});
+
+const abandonOpenSessionsBodySchema = z.object({
+  fromStageNumber: z.number().int().positive().optional(),
+  stageNumber: z.number().int().positive().optional(),
+  sessionIds: z.array(z.string().max(200)).max(200).optional(),
+}).passthrough().default({});
+
+const replanRollbackBodySchema = z.object({
+  snapshotId: z.string().trim().max(200).optional(),
+}).passthrough().default({});
+
 export function registerLearningPathMutationRoutes(router: express.Router): void {
-router.patch('/paths/:pathId/retry', async (req, res, next) => {
+router.patch('/paths/:pathId/retry', validateBody(pathRetryBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { pathId } = req.params;
@@ -106,10 +158,7 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
         sourceConversationId: dispatchedConversationId,
         generationRunId: runId
       }, {
-        onError: async (error) => {
-          logger.error(`重试生成路径失败：${pathId}`, error);
-          await learningService.markActiveGenerationFailed(pathId, error, runId);
-        }
+        failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
       });
     } else {
       // 兜底：非 Goal 来源或旧数据缺少正式入口时，退回裸 Path 输入重试。
@@ -125,10 +174,7 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
         generationRunId: runId,
         userProfile: {}
       }, {
-        onError: async (error) => {
-          logger.error(`重试生成路径失败：${pathId}`, error);
-          await learningService.markActiveGenerationFailed(pathId, error, runId);
-        }
+        failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
       });
     }
 
@@ -163,7 +209,7 @@ router.patch('/paths/:pathId/retry', async (req, res, next) => {
 //   - 有已完成任务（completed，无 in_progress）→ 收敛为重设计当前活动阶段（replan-stage），
 //     补充说明作为 reason 传给 path-task-design，已完成任务保留冻结
 //   - 有 in_progress 任务或未结束课堂 → 409 拦截，提示先结束课堂
-router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res, next) => {
+router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, validateBody(pathRegenerateBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { pathId } = req.params;
@@ -256,10 +302,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
             reason: adjustments || '用户选择整条重建'
           }
         }, {
-          onError: async (error) => {
-            logger.error(`整条重建学习路径失败：${pathId}`, error);
-            await learningService.markActiveGenerationFailed(pathId, error, runId);
-          }
+          failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
         });
       } else {
         // 基底用原始用户目标（goalFinalPayload.rawGoal / 会话 description），
@@ -292,10 +335,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
             }
           }
         }, {
-          onError: async (error) => {
-            logger.error(`整条重建学习路径失败：${pathId}`, error);
-            await learningService.markActiveGenerationFailed(pathId, error, runId);
-          }
+          failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
         });
       }
 
@@ -363,10 +403,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
         sourceConversationId: dispatchedConversationId,
         generationRunId: runId
       }, {
-        onError: async (error) => {
-          logger.error(`重新生成学习路径失败：${pathId}`, error);
-          await learningService.markActiveGenerationFailed(pathId, error, runId);
-        }
+        failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
       });
     } else {
       pathOrchestrator.runAsync({
@@ -383,10 +420,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, async (req, res
           ...(adjustments ? { replan: { mode: 'regenerate-user', reason: adjustments, sourcePathId: pathId } } : {})
         }
       }, {
-        onError: async (error) => {
-          logger.error(`重新生成学习路径失败：${pathId}`, error);
-          await learningService.markActiveGenerationFailed(pathId, error, runId);
-        }
+        failureAction: { type: 'markActiveGenerationFailed', pathId, runId },
       });
     }
 
@@ -437,7 +471,7 @@ router.post('/paths/:pathId/replan', llmGenerateUserLimiter, validateBody(replan
             pathId,
             schemaVersion: 'synthetic-user-v1'
           }
-        : result
+        : result satisfies PathReplanResponseWire
     });
   } catch (error: any) {
     if (error.message === '学习路径不存在') {
@@ -469,7 +503,7 @@ router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
     const payload = structuralEditSchema.parse(req.body || {});
     withPathContext(req, pathId);
     const result = await applyPathStructuralEdit({ ...payload, pathId, userId } as PathStructuralEditInput);
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: result satisfies StructuralEditResult });
   } catch (error: any) {
     if (error.name === 'ZodError') {
       return next(new ValidationError('数据验证失败', error.errors));
@@ -482,7 +516,7 @@ router.post('/paths/:pathId/structural-edit', async (req, res, next) => {
 // 一键清场：把路径调整范围内未结束的 AI 课堂按放弃（learner-abandoned）收尾
 // body: { fromStageNumber?, stageNumber?, sessionIds? }
 // 返回 cleared/failed/remaining，前端可据此提示并自动重试调整请求
-router.post('/paths/:pathId/abandon-open-sessions', async (req, res, next) => {
+router.post('/paths/:pathId/abandon-open-sessions', validateBody(abandonOpenSessionsBodySchema), async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
     const { pathId } = req.params;
@@ -562,7 +596,7 @@ router.get('/paths/:pathId/replan-snapshots', async (req, res, next) => {
       pathId: req.params.pathId,
       userId: requireUser(req).userId,
     });
-    res.json({ success: true, data });
+    res.json({ success: true, data: data satisfies ReplanSnapshotSummary[] });
   } catch (error: any) {
     if (error?.status === 403) {
       return next(new ForbiddenError(error.message));
@@ -575,7 +609,7 @@ router.get('/paths/:pathId/replan-snapshots', async (req, res, next) => {
 });
 
 // 回退到某次重排之前
-router.post('/paths/:pathId/replan-rollback', async (req, res, next) => {
+router.post('/paths/:pathId/replan-rollback', validateBody(replanRollbackBodySchema), async (req, res, next) => {
   try {
     const snapshotId = typeof req.body?.snapshotId === 'string' && req.body.snapshotId.trim()
       ? req.body.snapshotId.trim()
@@ -585,7 +619,7 @@ router.post('/paths/:pathId/replan-rollback', async (req, res, next) => {
       userId: requireUser(req).userId,
       snapshotId,
     });
-    res.json({ success: true, data });
+    res.json({ success: true, data: data satisfies ReplanRollbackResult });
   } catch (error: any) {
     if (isPathMutationConflictError(error)) {
       return res.status(error.status || 409).json({

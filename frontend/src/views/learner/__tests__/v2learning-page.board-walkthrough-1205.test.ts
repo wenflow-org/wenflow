@@ -16,12 +16,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const figure = read('../../../components/TeachingFigure.vue');
 
 /** 剥注释：本仓注释会复述旧值（"不再 overflow:auto"），不剥会误命中 */

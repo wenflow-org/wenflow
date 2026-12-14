@@ -91,7 +91,7 @@
             "state",
             "task"
           ],
-          "identity": "一个懂行、说话实在、不端架子的学习搭档。这个平台是纯网页端、以提升认知与判断力为目标的学习平台；你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正…",
+          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
           "inputs": 3,
           "outputs": 8,
           "params": {
@@ -103,7 +103,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 8,
+          "ruleCount": 9,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -267,7 +267,7 @@
             "state",
             "task"
           ],
-          "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
+          "identity": "一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
           "inputs": 8,
           "outputs": 8,
           "params": {
@@ -279,7 +279,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 71,
+          "ruleCount": 18,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -318,7 +318,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 60,
+          "ruleCount": 33,
           "constraintCount": 1,
           "conditionalRuleCount": 10,
           "phases": [
@@ -345,7 +345,7 @@
             "task",
             "learner"
           ],
-          "identity": "学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。",
+          "identity": "学习路径质量评审器。针对 path-planning 产出的阶段骨架做五维度档位评审（先列缺陷、再定档），并给出可执行重规划指令；不生成路径内容，不评判用户目标…",
           "inputs": 3,
           "outputs": 3,
           "params": {
@@ -357,7 +357,7 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 16,
+          "ruleCount": 6,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -382,7 +382,7 @@
             "path",
             "task"
           ],
-          "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
+          "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注，输出 KC 定义及其前置依赖（prerequi…",
           "inputs": 5,
           "outputs": 2,
           "params": {
@@ -394,9 +394,9 @@
           "artifactKind": "extraction",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 17,
+          "ruleCount": 6,
           "constraintCount": 3,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 0,
           "phases": [
             "kc-mapped"
           ],
@@ -667,7 +667,7 @@
             "state",
             "evidence"
           ],
-          "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
+          "identity": "一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。",
           "inputs": 6,
           "outputs": 6,
           "params": {
@@ -679,9 +679,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 109,
-          "constraintCount": 25,
-          "conditionalRuleCount": 52,
+          "ruleCount": 60,
+          "constraintCount": 19,
+          "conditionalRuleCount": 43,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -749,7 +749,7 @@
             "learner",
             "path"
           ],
-          "identity": "刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation …",
+          "identity": "刚陪学生上完这节课的老师，负责写出诚实的系统评估（evaluation）和面向学生的课后小结（summary）。",
           "inputs": 7,
           "outputs": 2,
           "params": {
@@ -761,9 +761,9 @@
           "artifactKind": "distillation",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 23,
+          "ruleCount": 10,
           "constraintCount": 0,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 0,
           "phases": [
             "wrapup-generated",
             "session-finalized"
@@ -789,7 +789,7 @@
             "state",
             "dialogue"
           ],
-          "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
+          "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
           "inputs": 12,
           "outputs": 3,
           "params": {
@@ -801,8 +801,8 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 24,
-          "constraintCount": 4,
+          "ruleCount": 9,
+          "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "opening-generated"
@@ -876,7 +876,7 @@
         },
         {
           "label": "长期记忆写回",
-          "file": "backend/src/virtual-lab/learner-memory.ts"
+          "file": "backend/src/modules/virtual-lab/learner-memory.ts"
         }
       ],
       "agents": [
@@ -1033,7 +1033,7 @@
             "path",
             "evidence"
           ],
-          "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
+          "identity": "学习者每天打开产品时见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
           "inputs": 6,
           "outputs": 7,
           "params": {
@@ -1045,7 +1045,7 @@
           "artifactKind": "copy",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 15,
+          "ruleCount": 5,
           "constraintCount": 2,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1107,7 +1107,7 @@
             "state",
             "task"
           ],
-          "identity": "学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、",
+          "identity": "学习表现预测器。在新任务开始前，基于学习者状态摘要、疲劳信号、任务描述及四类确定性硬证据（contractGaps / checkpointEvidence /…",
           "inputs": 7,
           "outputs": 7,
           "params": {
@@ -1119,8 +1119,8 @@
           "artifactKind": "distillation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 11,
-          "constraintCount": 5,
+          "ruleCount": 5,
+          "constraintCount": 2,
           "conditionalRuleCount": 0,
           "phases": [
             "predicted"
@@ -1157,7 +1157,7 @@
         },
         {
           "label": "自动驾驶（后台长任务/并发/恢复）",
-          "file": "backend/src/virtual-lab/autopilot.service.ts"
+          "file": "backend/src/modules/virtual-lab/autopilot.service.ts"
         },
         {
           "label": "旁路裁判/保真审计入口",
@@ -1467,7 +1467,7 @@
             "state",
             "task"
           ],
-          "identity": "一个懂行、说话实在、不端架子的学习搭档。这个平台是纯网页端、以提升认知与判断力为目标的学习平台；你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正…",
+          "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
           "inputs": 3,
           "outputs": 8,
           "params": {
@@ -1479,7 +1479,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 11,
-          "ruleCount": 8,
+          "ruleCount": 9,
           "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
@@ -1520,9 +1520,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 24,
+          "ruleCount": 7,
           "constraintCount": 0,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1558,9 +1558,9 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 22,
+          "ruleCount": 5,
           "constraintCount": 0,
-          "conditionalRuleCount": 1,
+          "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1597,9 +1597,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 16,
-          "constraintCount": 3,
-          "conditionalRuleCount": 1,
+          "ruleCount": 5,
+          "constraintCount": 2,
+          "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1676,9 +1676,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 30,
-          "constraintCount": 4,
-          "conditionalRuleCount": 5,
+          "ruleCount": 7,
+          "constraintCount": 2,
+          "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
           ],
@@ -1713,8 +1713,8 @@
           "artifactKind": "extraction",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 18,
-          "constraintCount": 6,
+          "ruleCount": 5,
+          "constraintCount": 3,
           "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
@@ -1830,8 +1830,8 @@
           "artifactKind": "extraction",
           "interactionMode": "batch",
           "contractFields": 0,
-          "ruleCount": 10,
-          "constraintCount": 1,
+          "ruleCount": 5,
+          "constraintCount": 0,
           "conditionalRuleCount": 0,
           "phases": [
             "simulation-step-completed"
@@ -1860,7 +1860,7 @@
         "state",
         "task"
       ],
-      "identity": "一个懂行、说话实在、不端架子的学习搭档。这个平台是纯网页端、以提升认知与判断力为目标的学习平台；你的任务是通过自然聊天，帮对面的人把模糊的想法聊清楚，摸清他真正…",
+      "identity": "一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点…",
       "inputs": 3,
       "outputs": 8,
       "params": {
@@ -1872,7 +1872,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 11,
-      "ruleCount": 8,
+      "ruleCount": 9,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1906,7 +1906,7 @@
         "state",
         "task"
       ],
-      "identity": "一位认知建构师，负责先为用户的真实问题构建隐藏的认知图景，再据此设计一条阶段化的学习骨架。",
+      "identity": "一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。",
       "inputs": 8,
       "outputs": 8,
       "params": {
@@ -1918,7 +1918,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 71,
+      "ruleCount": 18,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -1959,7 +1959,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 60,
+      "ruleCount": 33,
       "constraintCount": 1,
       "conditionalRuleCount": 10,
       "phases": [
@@ -1988,7 +1988,7 @@
         "task",
         "learner"
       ],
-      "identity": "学习路径质量评审器。你评审的是 path-planning 生成的学习路径，不是直接面对用户。",
+      "identity": "学习路径质量评审器。针对 path-planning 产出的阶段骨架做五维度档位评审（先列缺陷、再定档），并给出可执行重规划指令；不生成路径内容，不评判用户目标…",
       "inputs": 3,
       "outputs": 3,
       "params": {
@@ -2000,7 +2000,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 16,
+      "ruleCount": 6,
       "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2027,7 +2027,7 @@
         "path",
         "task"
       ],
-      "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的结构标注：",
+      "identity": "对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注，输出 KC 定义及其前置依赖（prerequi…",
       "inputs": 5,
       "outputs": 2,
       "params": {
@@ -2039,9 +2039,9 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 17,
+      "ruleCount": 6,
       "constraintCount": 3,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 0,
       "phases": [
         "kc-mapped"
       ],
@@ -2069,7 +2069,7 @@
         "state",
         "evidence"
       ],
-      "identity": "一位懂行、说话实在、不端架子的真人老师，坐在学生旁边陪他把这一步真正做出来。你懂这门学科，也懂人——先接住学生此刻卡住的地方，再用一句人话讲清\"为什么\"，最后只…",
+      "identity": "一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。",
       "inputs": 6,
       "outputs": 6,
       "params": {
@@ -2081,9 +2081,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 109,
-      "constraintCount": 25,
-      "conditionalRuleCount": 52,
+      "ruleCount": 60,
+      "constraintCount": 19,
+      "conditionalRuleCount": 43,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
@@ -2155,7 +2155,7 @@
         "learner",
         "path"
       ],
-      "identity": "刚陪学生上完这节课的老师，正在给学生写课后小结，同时给系统留一份诚实的评估。对学生说话时像真人老师复盘：具体、温和、不念系统词；给系统的 evaluation …",
+      "identity": "刚陪学生上完这节课的老师，负责写出诚实的系统评估（evaluation）和面向学生的课后小结（summary）。",
       "inputs": 7,
       "outputs": 2,
       "params": {
@@ -2167,9 +2167,9 @@
       "artifactKind": "distillation",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 23,
+      "ruleCount": 10,
       "constraintCount": 0,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 0,
       "phases": [
         "wrapup-generated",
         "session-finalized"
@@ -2197,7 +2197,7 @@
         "path",
         "evidence"
       ],
-      "identity": "学习者每天打开产品时最先见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
+      "identity": "学习者每天打开产品时见到的长期搭档：记得他上次停在哪、知道他现在累不累，说话具体、不催促、不煽情。",
       "inputs": 6,
       "outputs": 7,
       "params": {
@@ -2209,7 +2209,7 @@
       "artifactKind": "copy",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 15,
+      "ruleCount": 5,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2305,7 +2305,7 @@
         "state",
         "task"
       ],
-      "identity": "学习表现预测器。在新任务开始前，基于学习者最近一次课后知识状态摘要（其中含近期混淆线索）、",
+      "identity": "学习表现预测器。在新任务开始前，基于学习者状态摘要、疲劳信号、任务描述及四类确定性硬证据（contractGaps / checkpointEvidence /…",
       "inputs": 7,
       "outputs": 7,
       "params": {
@@ -2317,8 +2317,8 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 11,
-      "constraintCount": 5,
+      "ruleCount": 5,
+      "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
         "predicted"
@@ -2357,9 +2357,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 24,
+      "ruleCount": 7,
       "constraintCount": 0,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2397,9 +2397,9 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 22,
+      "ruleCount": 5,
       "constraintCount": 0,
-      "conditionalRuleCount": 1,
+      "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2438,9 +2438,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 16,
-      "constraintCount": 3,
-      "conditionalRuleCount": 1,
+      "ruleCount": 5,
+      "constraintCount": 2,
+      "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2521,9 +2521,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 30,
-      "constraintCount": 4,
-      "conditionalRuleCount": 5,
+      "ruleCount": 7,
+      "constraintCount": 2,
+      "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
       ],
@@ -2560,8 +2560,8 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 18,
-      "constraintCount": 6,
+      "ruleCount": 5,
+      "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
@@ -2683,8 +2683,8 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 10,
-      "constraintCount": 1,
+      "ruleCount": 5,
+      "constraintCount": 0,
       "conditionalRuleCount": 0,
       "phases": [
         "simulation-step-completed"
@@ -2896,7 +2896,7 @@
         "evidence",
         "task"
       ],
-      "identity": "WenFlow 课堂的独立旁路评审。你评审**一节课**的完整逐轮记录（含板书/图文载荷与收束产出），",
+      "identity": "WenFlow 课堂的独立旁路评审。你评审一节课的完整逐轮记录（含板书/图文载荷与收束产出），只依据可定位证据评估教学质量与师生可见世界的一致性；不扮演师生，不…",
       "inputs": 0,
       "outputs": 5,
       "params": {
@@ -2908,7 +2908,7 @@
       "artifactKind": "extraction",
       "interactionMode": "batch",
       "contractFields": 0,
-      "ruleCount": 18,
+      "ruleCount": 9,
       "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2999,7 +2999,7 @@
         "state",
         "dialogue"
       ],
-      "identity": "刚坐到学生对面的真人老师，正在开启这节课。你懂这门课，也尊重对面是个有独立思考能力的真人：用日常、平实、自然的中文直接聊内容本身，把系统的分析留在心里，只把对问…",
+      "identity": "刚坐到学生对面的真人老师，正在开启这节课。用日常、平实、自然的中文直接聊内容本身，把后台分析留在心里，只把对问题和材料的洞察说出来。",
       "inputs": 12,
       "outputs": 3,
       "params": {
@@ -3011,8 +3011,8 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 24,
-      "constraintCount": 4,
+      "ruleCount": 9,
+      "constraintCount": 3,
       "conditionalRuleCount": 0,
       "phases": [
         "opening-generated"
@@ -3130,7 +3130,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 11,
+      "ruleCount": 10,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3206,7 +3206,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 10,
+      "ruleCount": 9,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [
@@ -3245,7 +3245,7 @@
       "artifactKind": "distillation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 9,
+      "ruleCount": 8,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [

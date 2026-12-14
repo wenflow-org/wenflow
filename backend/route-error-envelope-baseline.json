@@ -18,11 +18,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/agent-prompts.ts",
-      "inlineErrorResponses": 5,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/announcements.ts",
       "inlineErrorResponses": 12,
       "throwNewError": 0
@@ -40,21 +35,6 @@
     {
       "file": "src/routes/admin/content-review.ts",
       "inlineErrorResponses": 7,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/devtools.ts",
-      "inlineErrorResponses": 6,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/export.ts",
-      "inlineErrorResponses": 12,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/feedback.ts",
-      "inlineErrorResponses": 4,
       "throwNewError": 0
     },
     {
@@ -133,23 +113,8 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/plugins.ts",
-      "inlineErrorResponses": 9,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/presets.ts",
       "inlineErrorResponses": 2,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/profile-learner-models.ts",
-      "inlineErrorResponses": 13,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/projection-access-grants.ts",
-      "inlineErrorResponses": 7,
       "throwNewError": 0
     },
     {
@@ -184,7 +149,7 @@
     },
     {
       "file": "src/routes/admin/skill-model-configs.ts",
-      "inlineErrorResponses": 9,
+      "inlineErrorResponses": 3,
       "throwNewError": 0
     },
     {
@@ -195,11 +160,6 @@
     {
       "file": "src/routes/admin/skills.ts",
       "inlineErrorResponses": 15,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/token-cost.ts",
-      "inlineErrorResponses": 4,
       "throwNewError": 0
     },
     {
@@ -288,11 +248,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/feedback.ts",
-      "inlineErrorResponses": 6,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/goal-conversation.ts",
       "inlineErrorResponses": 16,
       "throwNewError": 0
@@ -323,11 +278,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/notifications.ts",
-      "inlineErrorResponses": 4,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/prompt-lab-variants.ts",
       "inlineErrorResponses": 5,
       "throwNewError": 0
@@ -335,11 +285,6 @@
     {
       "file": "src/routes/prompt-lab.ts",
       "inlineErrorResponses": 23,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/state-tracking.routes.ts",
-      "inlineErrorResponses": 6,
       "throwNewError": 0
     },
     {

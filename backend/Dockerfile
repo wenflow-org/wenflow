@@ -51,6 +51,9 @@ COPY --from=builder /app/prompts/ ./prompts/
 COPY --from=builder /app/virtual-learners/ ./virtual-learners/
 COPY backend/config/ ./config/
 COPY backend/scripts/validate-runtime-environment.js ./scripts/validate-runtime-environment.js
+# migrate 服务在 runtime 镜像里执行 prisma:migrate:deploy:all，其中遥测库迁移必须是纯 JS
+# （runtime 没有 ts-node，也没有 src/）。脚本缺失会让 backend 容器永远等不到 migrate 完成。
+COPY backend/scripts/deploy-telemetry-schema.js ./scripts/deploy-telemetry-schema.js
 
 RUN groupadd --system --gid 10001 wenflow \
   && useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin wenflow \

@@ -1,5 +1,6 @@
 import prisma from '../../config/database';
 import {
+  NonRetryableBackgroundJobError,
   backgroundJobRetryDelayMs,
   claimNextBackgroundJob,
   completeBackgroundJob,
@@ -53,6 +54,33 @@ describe('background-job 队列', () => {
     });
     expect(second.id).toBe(first.id);
     expect(second.payloadJson).toBe('{"v":1}');
+    expect(await prisma.background_jobs.count()).toBe(1);
+  });
+
+  test('dedupeKey 命中终态 failed 行时原位复活，不被永久锁死', async () => {
+    const now = new Date();
+    const first = await enqueueBackgroundJob({
+      jobType: 'demo.dedupe-retry',
+      dedupeKey: 'path-1:stage-2',
+      maxAttempts: 1,
+      nextRunAt: now,
+    });
+    await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 30_000, now });
+    await failBackgroundJob(first.id, WORKER, new Error('boom'), now);
+    expect((await getBackgroundJob(first.id))?.status).toBe('failed');
+
+    const retry = await enqueueBackgroundJob({
+      jobType: 'demo.dedupe-retry',
+      dedupeKey: 'path-1:stage-2',
+      maxAttempts: 1,
+      nextRunAt: now,
+    });
+
+    expect(retry.id).toBe(first.id);
+    expect(retry.status).toBe('pending');
+    expect(retry.dedupeKey).toBe('path-1:stage-2');
+    expect(retry.attempts).toBe(0);
+    expect(retry.lastError).toBeNull();
     expect(await prisma.background_jobs.count()).toBe(1);
   });
 
@@ -124,6 +152,21 @@ describe('background-job 队列', () => {
     expect(row?.lastError).toBe('LEASE_EXPIRED');
   });
 
+  test('租约过期且 attempts 已耗尽 → 直接落 failed，不无限回收', async () => {
+    const now = new Date();
+    const job = await enqueueBackgroundJob({ jobType: 'demo.stale', maxAttempts: 1, nextRunAt: now });
+    await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 1_000, now });
+
+    const recovered = await recoverExpiredBackgroundJobLeases(
+      new Date(now.getTime() + 2_000)
+    );
+    expect(recovered).toBe(0);
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('failed');
+    expect(row?.lockOwner).toBeNull();
+    expect(row?.lastError).toBe('LEASE_EXPIRED_MAX_ATTEMPTS');
+  });
+
   test('heartbeat 只对仍持有租约的 worker 生效', async () => {
     const job = await enqueueBackgroundJob({ jobType: 'demo.lease' });
     await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 30_000 });
@@ -179,6 +222,38 @@ describe('background-job worker', () => {
     expect(row?.status).toBe('failed');
     expect(row?.lastError).toBe('NO_HANDLER:demo.unregistered');
     expect(row?.attempts).toBe(1);
+  });
+
+  test('handler 能读到 maxAttempts（据此判断最后一次尝试）', async () => {
+    const seen: Array<{ attempts: number; maxAttempts: number }> = [];
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.context',
+      async (_payload, context) => {
+        seen.push({ attempts: context.attempts, maxAttempts: context.maxAttempts });
+      }
+    );
+    await enqueueBackgroundJob({ jobType: 'demo.context', maxAttempts: 4 });
+
+    await worker.tick();
+
+    expect(seen).toEqual([{ attempts: 1, maxAttempts: 4 }]);
+  });
+
+  test('NonRetryableBackgroundJobError 直接落 failed，不消耗剩余尝试次数', async () => {
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.permanent',
+      async () => {
+        throw new NonRetryableBackgroundJobError(new Error('business terminal'));
+      }
+    );
+    const job = await enqueueBackgroundJob({ jobType: 'demo.permanent', maxAttempts: 5 });
+
+    await worker.tick();
+
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('failed');
+    expect(row?.attempts).toBe(1);
+    expect(row?.lastError).toBe('business terminal');
   });
 
   test('无 handler 的 worker 不启动定时器', () => {

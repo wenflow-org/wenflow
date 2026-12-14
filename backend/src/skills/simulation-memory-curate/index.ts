@@ -13,7 +13,7 @@
 import { callPrompt } from '../../composers/prompt-composer'
 import { loadPromptFile } from '../../composers/prompt-files/loader'
 import type { SkillDefinition, SkillExecutionResult } from '../protocol'
-import { selfExtractLearnerMemory, type SelfReportedLearnerState } from '../../virtual-lab/learner-memory'
+import { selfExtractLearnerMemory, type SelfReportedLearnerState } from '../../modules/virtual-lab/learner-memory'
 import { projectSimulatorPayload } from '../virtual-learner-shared'
 
 export const VIRTUAL_LEARNER_MEMORY_CURATOR_MAX_TOKENS = 2400

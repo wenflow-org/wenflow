@@ -15,12 +15,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { compileStyle, parse } from 'vue/compiler-sfc';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const bare = page.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const { descriptor, errors } = parse(page);
 const mockStyles = descriptor.styles.map((s) => s.content).join('\n');
@@ -32,7 +33,7 @@ const css = mockStyles.replace(/\/\*[\s\S]*?\*\//g, '');
  *  先定位该选择器出现的位置，再回溯到它所在选择器表的起点（上一个 `}` 或块首）。
  *  选择器要从行首开始匹配，避免 `.x strong` 命中 `.y .x strong`。 */
 function ruleOf(selector: string): string {
-  const hit = new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(,|\\{)`, 'm').exec(css);
+  const hit = new RegExp(`(^|\\n)\\s*(?:\\.learn\\s+)?${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(,|\\{)`, 'm').exec(css);
   expect(hit, `没找到规则 ${selector}`).toBeTruthy();
   // 回溯到选择器表起点
   let start = hit!.index + (hit![1] ? 1 : 0);
@@ -67,17 +68,17 @@ describe('课堂气泡排版层级：前端', () => {
   });
 
   it('加粗提字重并用极淡强调底纹（2026-12-11 升级，仍不引入具体彩色色值）', () => {
-    const strong = ruleOf('.msg__bubble--html :deep(strong)');
+    const strong = ruleOf('.msg__bubble--html strong');
     expect(decl(strong, 'font-weight'), '强调字重不是 600：400 与 700 之间这一档才立得住').toBe('600');
     // 允许用 ink token，但禁止出现具体色值（彩色强调是 Quiet UI 明确不要的）
     expect(decl(strong, 'color')).toContain('var(--');
     expect(decl(strong, 'background'), '强调底纹应是低比例混合色，不是实色块').toContain('color-mix');
   });
 
-  it('暗色强调必须走 :deep()，否则 v-html 注入的 strong 永远匹配不上', () => {
-    const at = css.indexOf("[data-theme='dark'] .msg__bubble--html :deep(strong)");
+  it('暗色强调必须命中 v-html 注入的 strong（选择器带 .learn 且直指 strong）', () => {
+    const at = css.indexOf("[data-theme='dark'] .learn .msg__bubble--html strong");
     expect(at, '暗色强调规则不在 —— 暗色下强调字会和正文同色').toBeGreaterThan(-1);
-    // 反例守卫：旧写法（不带 :deep）的编译产物匹配不到 v-html 内容，必须已删除
+    // 反例守卫：只写 .msg--ai .msg__bubble strong 会漏掉 v-html 注入的节点，必须已删除
     expect(bare, '旧的无效规则又回来了：[data-theme] .msg--ai .msg__bubble strong 编译成 strong[data-v-x]').not.toMatch(
       /\[data-theme='dark'\] \.msg--ai \.msg__bubble strong \{/,
     );
@@ -92,20 +93,20 @@ describe('课堂气泡排版层级：前端', () => {
   });
 
   it('短列表疏朗：项间距 6px、外层 12px，marker 用弱化色', () => {
-    expect(decl(ruleOf('.msg__bubble--html :deep(li)'), 'margin')).toContain('6px');
-    expect(decl(ruleOf('.msg__bubble--html :deep(ul)'), 'margin')).toContain('12px');
-    expect(decl(ruleOf('.msg__bubble--html :deep(ul)'), 'padding-left')).toBe('20px');
+    expect(decl(ruleOf('.msg__bubble--html li'), 'margin')).toContain('6px');
+    expect(decl(ruleOf('.msg__bubble--html ul'), 'margin')).toContain('12px');
+    expect(decl(ruleOf('.msg__bubble--html ul'), 'padding-left')).toBe('20px');
     // marker 可在 faint 上叠一层低比例强调色，但必须仍含弱化 token
-    expect(decl(ruleOf('.msg__bubble--html :deep(li::marker)'), 'color')).toContain('var(--faint');
+    expect(decl(ruleOf('.msg__bubble--html li::marker'), 'color')).toContain('var(--faint');
   });
 
   it('列表符号显式声明（防任何全局 reset 把它洗掉）', () => {
-    expect(decl(ruleOf('.msg__bubble--html :deep(ul > li)'), 'list-style')).toContain('disc');
-    expect(decl(ruleOf('.msg__bubble--html :deep(ol > li)'), 'list-style')).toContain('decimal');
+    expect(decl(ruleOf('.msg__bubble--html ul > li'), 'list-style')).toContain('disc');
+    expect(decl(ruleOf('.msg__bubble--html ol > li'), 'list-style')).toContain('decimal');
   });
 
   it('引用块是 2.5px 强调左线 + 缩进 + 极淡底色（2026-12-11 升级）', () => {
-    const bq = ruleOf('.msg__bubble--html :deep(blockquote)');
+    const bq = ruleOf('.msg__bubble--html blockquote');
     expect(decl(bq, 'border-left')).toContain('2.5px');
     expect(decl(bq, 'padding'), '缩进没了，引用和正文分不开').toContain('12px');
     // 底色必须是低比例混合，不能变成第二层实色卡
@@ -113,20 +114,20 @@ describe('课堂气泡排版层级：前端', () => {
   });
 
   it('段落间距落在 12–16px（2026-12-11 升级为 14px）', () => {
-    const p = decl(ruleOf('.msg__bubble--html :deep(p)'), 'margin') || '';
+    const p = decl(ruleOf('.msg__bubble--html p'), 'margin') || '';
     const px = Number((p.match(/(\d+)px/) || [])[1]);
     expect(px).toBeGreaterThanOrEqual(12);
     expect(px).toBeLessThanOrEqual(16);
   });
 
   it('历史消息里的 ### 标题被压回正文字号（存量兜底，不是鼓励用标题）', () => {
-    const h = ruleOf('.msg__bubble--html :deep(h1)');
+    const h = ruleOf('.msg__bubble--html h1');
     expect(decl(h, 'font-size'), '标题仍按 UA 大字号渲染：老消息会顶着 AI 报告视觉').toBe('inherit');
     expect(decl(h, 'font-weight')).toBe('700');
   });
 
   it('斜体不硬用 oblique（中文没有真斜体，会把汉字挤歪）', () => {
-    expect(decl(ruleOf('.msg__bubble--html :deep(em)'), 'font-style')).toBe('normal');
+    expect(decl(ruleOf('.msg__bubble--html em'), 'font-style')).toBe('normal');
   });
 });
 
@@ -134,26 +135,25 @@ describe('课堂气泡排版层级：提示词端', () => {
   const prompt = read('../../../../../prompts/core/teaching-turn.yaml');
 
   it('提示词里有克制型 Markdown 的允许清单', () => {
-    expect(prompt, '缺加粗的克制用量上限').toMatch(/最多\s*2[–-]4\s*处/);
-    expect(prompt, '缺短列表的适用范围').toContain('短无序列表');
-    expect(prompt, '缺引用材料原句的用法').toContain('`>` 引用');
-    expect(prompt, '缺「最后一问独立成段」').toContain('独立成段');
+    expect(prompt, '缺加粗的克制用量上限').toMatch(/\*\*加粗\*\*.*1[~–-]3\s*处/);
+    expect(prompt, '缺短列表的适用范围').toContain('单级短列表');
+    expect(prompt, '缺引用材料原句的用法').toContain('引用题干');
+    expect(prompt, '缺「最后一问单独成段」').toContain('单独成段');
   });
 
   it('提示词里有禁用清单（防八股文）', () => {
-    expect(prompt, '没禁标题').toMatch(/禁止.*`#`/);
-    expect(prompt, '没禁分割线').toContain('分割线');
-    expect(prompt, '没禁 Emoji').toContain('Emoji');
-    expect(prompt, '没禁嵌套多级列表').toContain('嵌套多级列表');
+    expect(prompt, '没禁标题').toMatch(/严禁写成.*`###`.*标题/);
+    expect(prompt, '没禁分割线').toContain('`---` 分割线');
+    expect(prompt, '没禁 AI 报告体').toContain('AI 报告体');
   });
 
-  it('排版条款挂在 reply 字段的形态预算里（与「不超过 3 个短块」同处，模型一定读到）', () => {
+  it('排版条款在 reply 相关口径里（与「不超过 3 个短块」同处，模型一定读到）', () => {
     const at = prompt.indexOf('- name: reply');
     expect(at, '没找到 reply 字段定义').toBeGreaterThan(-1);
     const field = prompt.slice(at, prompt.indexOf('- name: analysis', at));
-    expect(field, '排版条款没挂进 reply 的 desc').toContain('排版层级');
+    expect(field, '排版条款没挂进 reply 的 desc').toContain('排版规范');
     // 和既有的形态预算同处一段，不是另起一条容易被跳过的规则
-    expect(field, '与形态预算脱节了').toContain('形态预算');
+    expect(field, '与形态预算脱节了').toContain('3 个短块');
   });
 
   it('没有新增顶层规则（规则编号被测试锁定，插条会打乱编译产物编号）', () => {

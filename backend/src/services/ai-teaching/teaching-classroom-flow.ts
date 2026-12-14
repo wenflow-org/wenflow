@@ -5,7 +5,7 @@
  * （buildClassroomContext：路径背景/学习者状态/控制信号三路输入）、课堂事件与教学状态落库件
  * （buildTeachingStateWithArtifacts）。
  */
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import { classifyLoad } from '../learning/learning-load-verdict';
 import { SESSION_LSS_HIGH_THRESHOLD } from '../learning/session-evaluation-scale';
@@ -192,7 +192,7 @@ export function buildClassroomEvent(
   return {
     type,
     summary,
-    occurredAt: simulatedNowOr().toISOString(),
+    occurredAt: now().toISOString(),
     payload,
   };
 }

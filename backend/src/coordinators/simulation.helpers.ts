@@ -1,5 +1,5 @@
 // 模拟协调器 - 模块级纯工具函数（自 simulation.coordinator.ts 抽离，行为保持不变；无 this / prisma）
-import { asErrorLike } from '../virtual-lab/vlab-types';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
 import type {
   SimulatorSkillOutput,
   SimulationMilestone,
@@ -7,7 +7,7 @@ import type {
   StageResults,
   VirtualLearnerProfileRow,
   VirtualSessionWithProfile
-} from '../virtual-lab/vlab-types';
+} from '../modules/virtual-lab/vlab-types';
 import type {
   ConversationHistoryItem,
   GoalConcernPool,
@@ -36,7 +36,7 @@ export function isProviderRetryable(errorMsg: string): boolean {
 }
 
 // #106：租约/DB_BUSY 判定单源化到 virtual-lab/lease-protocol，保留原导出名供既有调用方使用
-export { isPrismaErrorCode, isLeaseDatabaseBusyError } from '../virtual-lab/lease-protocol';
+export { isPrismaErrorCode, isLeaseDatabaseBusyError } from '../modules/virtual-lab/lease-protocol';
 
 export function sanitizeVisibleDialogue(text: string): string {
   if (!text) return '';

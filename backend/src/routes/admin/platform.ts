@@ -43,6 +43,7 @@ import { runManualLogTriage } from './platform-log-triage';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { BadRequestError, ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
+import type { RegistrationSettings } from '@wenflow/contracts';
 
 // 兼容 re-export：实现已下沉 service 层，单测/既有引用仍从本模块导入。
 export { classifyFailureCategory, buildErrorCategoryWhere } from '../../services/admin/failure-classification';
@@ -71,8 +72,19 @@ const registrationSettingsBodySchema = z.object({
     .optional(),
 }).passthrough().default({});
 
-/** 路径编排器输入配置：形状由 savePathAgentInputConfig 校验，路由只保证对象且透传。 */
-const pathAgentConfigBodySchema = z.object({}).passthrough().default({});
+/** 路径编排器输入配置：各来源数组可缺省（service 会回落默认值），出现时必须是字符串数组。 */
+const pathAgentConfigBodySchema = z.object({
+  version: z.string().trim().max(32).optional(),
+  normalizedInput: z.object({
+    descriptionSources: z.array(z.string()).max(100).optional(),
+    subjectSources: z.array(z.string()).max(100).optional(),
+    skillLevelSources: z.array(z.string()).max(100).optional(),
+    timePerDaySources: z.array(z.string()).max(100).optional(),
+    deadlineTextSources: z.array(z.string()).max(100).optional(),
+    includeConfirmedProposal: z.boolean().optional(),
+    includeConversationHistory: z.boolean().optional(),
+  }).passthrough().optional(),
+}).passthrough().default({});
 
 /** 可靠性设置：所有字段必填；范围（依赖运行时硬上限）仍在 handler 内校验。 */
 const reliabilityIntegerField = (field: string) => z
@@ -190,7 +202,7 @@ router.get('/settings/registration', async (req: Request, res: Response, next: N
     const settings = await getPlatformSettings();
     res.json({
       success: true,
-      data: settings
+      data: settings satisfies RegistrationSettings
     });
   } catch (error: any) {
     if (isAppError(error)) {
@@ -232,7 +244,7 @@ router.put('/settings/registration', validateBody(registrationSettingsBodySchema
     });
     res.json({
       success: true,
-      data: settings
+      data: settings satisfies RegistrationSettings
     });
   } catch (error: any) {
     if (isAppError(error)) {

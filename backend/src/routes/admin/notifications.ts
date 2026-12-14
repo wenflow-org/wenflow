@@ -19,12 +19,19 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { normalizeNoticeTitle, noticeTitleError } from '../../utils/notice-title';
+import type { NotificationItem } from '@wenflow/contracts';
 
 const router = express.Router();
 
 router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
+
+/** 契约描述 JSON（ISO 字符串）；序列化前 Prisma 行仍是 Date，这里只放宽时间字段。 */
+type NotificationItemWire = Omit<NotificationItem, 'readAt' | 'createdAt'> & {
+  readAt: Date | string | null;
+  createdAt: Date | string;
+};
 
 const NOTIFICATION_KINDS = ['system', 'announcement', 'achievement'] as const;
 
@@ -103,7 +110,7 @@ router.get('/', async (req: Request, res: Response) => {
           readAt: n.readAt,
           createdAt: n.createdAt,
           user: n.users ? { id: n.users.id, name: n.users.name, email: n.users.email } : null,
-        })),
+        })) satisfies NotificationItemWire[],
         pagination: { total, page, limit },
         unreadTotal,
       },

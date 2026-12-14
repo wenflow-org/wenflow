@@ -1,10 +1,6 @@
-﻿import { logger } from '../utils/logger';
+import { logger } from '../utils/logger';
 import prisma from '../config/database';
-import {
-  BackgroundTaskRejectedError,
-  backgroundTaskTracker,
-  runBackgroundTask
-} from '../services/background-task-tracker.service';
+import { captureBackgroundJobContext } from '../services/jobs/background-job.context';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
@@ -55,12 +51,11 @@ const COORDINATOR_ID = 'path-agent';
  * 上游瞬态失败判定（修复批 11-①，u04 批 J critical 实证）：中转网关（newapi）回 410
  * "openai_error" 是上游渠道池路由抖动——同一分钟内同 skill 其他调用全部成功、数分钟后
  * 同调用也成功。executor 分类已把 410 归瞬态（composer 在 maxAttempts 内重试）；这里是
- * 后台任务层的最后兜底：normalize/generate 在写终态前失败时延迟重试一次，避免路径卡
+ * 后台任务层的最后兜底：handler 只在瞬态错误时让队列重试一次，避免路径卡
  * generating 后直接终态 failed、学习者整课缺失。
  */
 const PATH_GENERATION_TRANSIENT_ERROR
   = /status (408|410|425|429|5\d\d)|RATE_LIMITED|provider_timeout|PROVIDER_TIMEOUT|network|ECONN|ETIMEDOUT|socket hang up|aborted|content safety screening|PATH_PLANNING_META_ONLY_PATH/i;
-const PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS = 4_000;
 
 export function isProviderTransientPathError(error: unknown): boolean {
   if (!error) return false;
@@ -95,6 +90,14 @@ export function resolveMilestonesForRationaleAudit(result: unknown): unknown[] {
  */
 import type { PathGenerationInput, PrerequisiteCheckResult, GoalFinalPayload, NormalizedPathInputV1, GoalPathRequest, LearnPathRequest } from './path.coordinator.types';
 export * from './path.coordinator.types';
+import {
+  PATH_ASYNC_GENERATION_JOB_TYPE,
+  PATH_GOAL_GENERATION_JOB_TYPE,
+  enqueuePathGenerationJob,
+  type PathGenerationDispatchOptions,
+  type PathGenerationJobType,
+  type QueuedPathGenerationPayload,
+} from './path-generation.queue';
 import {
   isMaterialCollectionEnabled,
   isSemanticMaterialPackEnabled,
@@ -531,197 +534,107 @@ class PathCoordinator {
     input: GoalPathRequest & {
       replan?: PathGenerationInput['userProfile']['replan'];
     },
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.goal-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] rebuild rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
-      });
-      return;
-    }
-    runBackgroundTask('learning.path.goal-generation', async () => {
-      try {
-        const normalizedInput = await this.normalizeGoalRequest(input);
-        if (input.replan) {
-          normalizedInput.userProfile.replan = { ...(normalizedInput.userProfile.replan || {}), ...input.replan };
-        }
-        await this.generate(normalizedInput);
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] rebuild from goal failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] rebuild error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
+    const { replan, ...request } = input;
+    this.enqueuePathGeneration(PATH_GOAL_GENERATION_JOB_TYPE, {
+      kind: 'rebuild',
+      request,
+      replan,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: false,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
   }
 
   runAsync(
     input: PathGenerationInput,
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.async-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] async rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
-      });
-      return;
-    }
-    runBackgroundTask('learning.path.async-generation', async () => {
-      try {
-        await this.generate(input);
-        logger.info('[path-coordinator] async complete', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId
-        });
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] async failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] async error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
-  }
-
-  /**
-   * 瞬态重试的围栏解除（修复批 35-①，u19 reeval29 快败实证）：首次瞬态失败已把
-   * path_generation_runs 行写成 failed 终态（errorCode/errorMessage/finishedAt 落库），
-   * 直接重跑 attempt() 会在 normalize 的 getActiveGenerationRun 处被自家围栏拦死
-   * （GENERATION_RUN_FENCED：要求 status='processing' + learning_paths.activeGenerationRunId
-   * 指回本 run）——批 11-① 的延迟重试对该失败族结构性失效（重试从未真正执行过）。
-   * 重试前把行复位为 processing（清错误字段、恢复 active 指针）。单飞语义不变：
-   * 首次尝试的后台任务已结束，复位者就是唯一在飞的重试。
-   */
-  private async resetFencedGenerationRun(input: { existingPathId?: string | null; generationRunId?: string | null; userId?: string }): Promise<void> {
-    const pathId = input.existingPathId;
-    const runId = input.generationRunId;
-    if (!pathId || !runId) return;
-    try {
-      await prisma.$transaction([
-        prisma.learning_paths.updateMany({
-          where: { id: pathId, activeGenerationRunId: null },
-          data: { activeGenerationRunId: runId },
-        }),
-        prisma.path_generation_runs.updateMany({
-          where: { id: runId, learningPathId: pathId, status: { not: 'processing' } },
-          data: { status: 'processing', finishedAt: null, errorCode: null, errorMessage: null, heartbeatAt: new Date() },
-        }),
-      ]);
-    } catch (error) {
-      logger.warn('[path-coordinator] 围栏复位失败（重试按原链路继续）', {
-        userId: input.userId,
-        existingPathId: pathId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+    this.enqueuePathGeneration(PATH_ASYNC_GENERATION_JOB_TYPE, {
+      kind: 'async',
+      request: input,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: false,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
   }
 
   runGoalAsync(
     input: GoalPathRequest,
-    hooks?: {
-      onSuccess?: () => Promise<void> | void;
-      onError?: (error: unknown) => Promise<void> | void;
-    }
+    options: PathGenerationDispatchOptions = {}
   ): void {
-    if (!backgroundTaskTracker.isAccepting()) {
-      const error = new BackgroundTaskRejectedError('learning.path.goal-generation');
-      void Promise.resolve(hooks?.onError?.(error)).catch(hookError => {
-        logger.error('[path-coordinator] goal rejection hook failed', {
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: hookError instanceof Error ? hookError.message : String(hookError)
-        });
+    this.enqueuePathGeneration(PATH_GOAL_GENERATION_JOB_TYPE, {
+      kind: 'goal',
+      request: input,
+      generationRunId: input.generationRunId ?? null,
+      retryTransientOnly: true,
+      failureAction: options.failureAction ?? null,
+      context: captureBackgroundJobContext({ userId: input.userId, pathId: input.existingPathId }),
+    });
+  }
+
+  /**
+   * 入队（Phase 2.4）：进程重启后任务仍在 background_jobs 里，不再随内存丢失。
+   * 入队失败保持迁移前的 fail-open：不把异常抛回调用方，但若带 failureAction
+   * 就地收敛生成状态（对齐旧 `onError` 在 draining 时仍被调用的语义）。
+   */
+  private enqueuePathGeneration(
+    jobType: PathGenerationJobType,
+    payload: QueuedPathGenerationPayload
+  ): void {
+    void enqueuePathGenerationJob({
+      jobType,
+      payload,
+      // goal：对齐迁移前「瞬态失败延迟重试一次」；async/rebuild：失败即终态。
+      maxAttempts: payload.retryTransientOnly ? 2 : 1,
+    }).catch(async (error: unknown) => {
+      logger.error('[path-coordinator] 路径生成任务入队失败', {
+        agentId: this.id,
+        jobType,
+        kind: payload.kind,
+        userId: (payload.request as { userId?: string }).userId,
+        existingPathId: (payload.request as { existingPathId?: string }).existingPathId,
+        error: error instanceof Error ? error.message : String(error),
       });
+      const action = payload.failureAction;
+      if (!action) return;
+      try {
+        await learningService.markActiveGenerationFailed(action.pathId, error, action.runId);
+      } catch (markError) {
+        logger.error('[path-coordinator] 入队失败后收敛生成状态失败', {
+          pathId: action.pathId,
+          runId: action.runId,
+          error: markError instanceof Error ? markError.message : String(markError),
+        });
+      }
+    });
+  }
+
+  /**
+   * 后台 handler 的唯一执行入口（测试也直接调它）：还原 payload 后走与同步链路
+   * 相同的 `normalizeGoalRequest` / `generate`，不在队列层另写一套生成逻辑。
+   */
+  async executeQueuedPathGeneration(payload: QueuedPathGenerationPayload): Promise<void> {
+    if (payload.kind === 'async') {
+      const input = payload.request as PathGenerationInput;
+      const rawDeadline = (input as { deadline?: Date | string }).deadline;
+      const deadline = typeof rawDeadline === 'string' ? new Date(rawDeadline) : rawDeadline;
+      await this.generate({ ...input, deadline });
       return;
     }
-    runBackgroundTask('learning.path.goal-generation', async () => {
-      const attempt = async (): Promise<void> => {
-        const normalizedInput = await this.normalizeGoalRequest(input);
-        await this.generate(normalizedInput);
+
+    const normalized = await this.normalizeGoalRequest(payload.request as GoalPathRequest);
+    if (payload.kind === 'rebuild' && payload.replan) {
+      normalized.userProfile = normalized.userProfile || {};
+      normalized.userProfile.replan = {
+        ...(normalized.userProfile.replan || {}),
+        ...payload.replan,
       };
-      try {
-        try {
-          await attempt();
-        } catch (firstError) {
-          // 瞬态兜底重试（修复批 11-①）：executor 已把 410 归瞬态触发 composer 重试，这里
-          // 覆盖 composer 重试耗尽/未生效的情况——失败点在 skill 调用、路径记录仍在
-          // generating（未写终态），延迟一次重试是安全的；非瞬态失败不重试直接走原错误链。
-          if (!isProviderTransientPathError(firstError)) throw firstError;
-          logger.warn('[path-coordinator] 路径生成遇上游瞬态失败，延迟后重试一次', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            delayMs: PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS,
-            firstError: firstError instanceof Error ? firstError.message : String(firstError),
-          });
-          await new Promise((resolve) => setTimeout(resolve, PATH_GENERATION_TRANSIENT_RETRY_DELAY_MS));
-          await this.resetFencedGenerationRun(input);
-          await attempt();
-        }
-        await hooks?.onSuccess?.();
-      } catch (error) {
-        logger.error('[path-coordinator] normalize goal request failed', {
-          agentId: this.id,
-          userId: input.userId,
-          existingPathId: input.existingPathId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-        try {
-          await hooks?.onError?.(error);
-        } catch (hookError) {
-          logger.error('[path-coordinator] goal error hook failed', {
-            agentId: this.id,
-            userId: input.userId,
-            existingPathId: input.existingPathId,
-            error: hookError instanceof Error ? hookError.message : String(hookError)
-          });
-        }
-        throw error;
-      }
-    }, { userId: input.userId, existingPathId: input.existingPathId });
+    }
+    await this.generate(normalized);
   }
 }
 

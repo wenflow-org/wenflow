@@ -6,15 +6,13 @@
  * 真正的解析实现在 `document-parser.ts`（本文件被它 import 并 re-export）。
  */
 
-/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/md/html/csv/rtf/epub）。 */
+/** 走 officeparser 的文本型扩展名（officeparser 覆盖 docx/pptx/xlsx/pdf/csv/rtf/epub）。 */
 export const OFFICE_DOCUMENT_EXTS = [
   '.pdf',
   '.docx',
   '.pptx',
   '.xlsx',
   '.csv',
-  '.html',
-  '.htm',
   '.rtf',
   '.epub',
 ] as const;

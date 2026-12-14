@@ -54,7 +54,7 @@ import {
 } from '../../services/learner/ConceptConsolidatorService';
 import { conceptGraphService } from '../../services/learner/concept-graph.service';
 import { fsrsRetrievability, fsrsStateFromLegacy, type FsrsMemoryState } from '../../services/memory/fsrs';
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -186,7 +186,7 @@ router.get('/', async (req, res) => {
     /* 跨用户总览按**真实 now** 聚合（2026-11-09 说明）：这一屏是跨账号的积压排行，账号之间有
        不同的模拟日（甚至有的没有），没有一个「当前模拟时刻」能同时适用于所有行；且默认已把虚拟
        学习者排除在外。逐账号的到期/额度在 `GET /:userId` 里按该账号的模拟时刻算（见那里的 now）。 */
-    const now = simulatedNowOr();
+    const now = clockNow();
 
     let baseWhere: Record<string, unknown>;
     // 默认视图排除的用户 id；审计投影与痕迹计数共用同一份排除清单（P1-5：两处口径必须同源）
@@ -493,7 +493,7 @@ router.get('/:userId', async (req, res) => {
        学习进度各说一套。这里解析该用户的模拟时刻（会话钟 > 画像钟 > 无 = 真实墙钟），
        显式下传给计划与到期清单；非虚拟账号解析为 null，行为与现状完全一致。 */
     const simulatedAsOf = await resolveUserSimulatedNow(userId).catch(() => null);
-    const now = simulatedAsOf ?? simulatedNowOr();
+    const now = simulatedAsOf ?? clockNow();
 
     const [plan, traces, audit] = await Promise.all([
       reviewPlanService.buildReviewPlan(userId, { now }).catch(() => null),

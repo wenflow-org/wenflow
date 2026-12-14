@@ -21,6 +21,8 @@ export interface ExtensionChatDeps {
   checkpointPending: Ref<boolean>;
   completed: Ref<boolean>;
   finalizing: Ref<boolean>;
+  /** 复用页面已有的 extensionMode（拆分后由状态层单一持有） */
+  extensionMode?: Ref<boolean>;
 }
 
 export function useExtensionChat(deps: ExtensionChatDeps) {
@@ -31,7 +33,7 @@ export function useExtensionChat(deps: ExtensionChatDeps) {
 
   /** 延伸学（#124）：从完成浮层进入，基于已完成的本课做额外学习；不结算任务。用 ref 而非 computed——
    *  进入延伸课时只改 URL 不触发路由重载，刷新后靠 ?mode=extension 恢复。 */
-  const extensionMode = ref(route.query.mode === 'extension');
+  const extensionMode = deps.extensionMode ?? ref(route.query.mode === 'extension');
   /** 开课请求按「当前 URL + 显式延伸意图」判模式，不只读 ref（2026-12-11 结算后继续练习竞态）：
    *  从总结页 router.push 进来时若组件实例/初始化时序让 ref 落后一帧，会误走常规开课，
    *  服务端把已完成任务回成 completed，又静默退回总结页——用户看到的就是「第一次点了没反应」。

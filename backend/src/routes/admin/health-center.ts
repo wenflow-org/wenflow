@@ -19,6 +19,27 @@ import {
   runHealthCenterFix,
 } from '../../services/health-center.service';
 import { getHealthCenterSummaryReport } from '../../services/health-center-summary.service';
+import type {
+  HealthCenterItem,
+  HealthCenterReport,
+  HealthCenterSummaryReport,
+  HealthCenterFixResult,
+} from '@wenflow/contracts';
+
+/*
+ * 后端检查项 id 在类型上是普通 string（新增检查项不改契约），
+ * 契约用已知 id 联合收窄前端渲染；这里仅放宽 id，其余字段继续受契约约束。
+ */
+type HealthCenterItemWire = Omit<HealthCenterItem, 'id'> & { id: string };
+type HealthCenterReportWire = Omit<HealthCenterReport, 'items'> & { items: HealthCenterItemWire[] };
+type HealthCenterSummaryReportWire = Omit<HealthCenterSummaryReport, 'health'> & {
+  health: Omit<HealthCenterSummaryReport['health'], 'items'> & { items: HealthCenterItemWire[] };
+};
+type HealthCenterFixSuccessWire = Omit<Extract<HealthCenterFixResult, { fixed: boolean }>, 'id' | 'before' | 'after'> & {
+  id: string;
+  before: HealthCenterItemWire;
+  after: HealthCenterItemWire;
+};
 
 const router = Router();
 
@@ -39,7 +60,7 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterReport(db, { skipCache: refresh });
-    res.json({ success: true, data: report });
+    res.json({ success: true, data: report satisfies HealthCenterReportWire });
   } catch (error: any) {
     res.status(500).json({
       success: false,
@@ -57,7 +78,7 @@ router.get('/summary', async (req: Request, res: Response) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterSummaryReport(db, { skipCache: refresh });
-    res.json({ success: true, data: report });
+    res.json({ success: true, data: report satisfies HealthCenterSummaryReportWire });
   } catch (error: any) {
     res.status(500).json({
       success: false,
@@ -89,7 +110,7 @@ router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request
       });
     }
 
-    res.json({ success: true, data: result });
+    res.json({ success: true, data: result satisfies HealthCenterFixSuccessWire });
   } catch (error: any) {
     res.status(500).json({
       success: false,

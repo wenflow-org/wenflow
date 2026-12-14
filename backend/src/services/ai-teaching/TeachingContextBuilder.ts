@@ -196,6 +196,13 @@ async function buildTeachingScenarioContextImpl(
       learnerProjectionStable?: Record<string, unknown>;
       learnerInsights?: TeachingScenarioContext['learnerInsights'];
       learnerPrediction?: LearnerPredictionContext | null;
+      materials?: TeachingScenarioContext['materials'];
+      activeTaskMaterialExcerpts?: TeachingScenarioContext['activeTaskMaterialExcerpts'];
+      lastLessonRecap?: TeachingScenarioContext['lastLessonRecap'];
+      priorLearningContext?: TeachingScenarioContext['priorLearningContext'];
+      temporalGap?: TeachingScenarioContext['temporalGap'];
+      taskKcs?: TeachingScenarioContext['taskKcs'];
+      verifiedFacts?: TeachingScenarioContext['verifiedFacts'];
     };
   })();
 
@@ -334,7 +341,9 @@ async function buildTeachingScenarioContextImpl(
   // 本课知识组件（path-kc-mapping 拆出的最小单元）：既是注入字段，也参与误解台账检索——
   // 台账的 conceptKey 往往就是 KC 名（教学回合按 KC 粒度报误解），只按上面三个概念槽位去查
   // 会一条都拉不到；模型看不到既往标签就只能每轮重编一个 hypothesis（实测 22 行里 6 行标签为 null）。
-  const taskKcs = resolveTaskKcsFromPath(task, path);
+  const taskKcs = frozenTeachingPrefix && 'taskKcs' in frozenTeachingPrefix && Array.isArray(frozenTeachingPrefix.taskKcs)
+    ? frozenTeachingPrefix.taskKcs
+    : resolveTaskKcsFromPath(task, path);
   const supportingConcepts = dedupeConcepts([
     ...cognitiveFrame.neighboringConcepts,
     ...prerequisiteConcepts,
@@ -374,57 +383,86 @@ async function buildTeachingScenarioContextImpl(
     : Math.max(1, orderedTasks.findIndex((item: any) => item.id === task.id) + 1);
 
   // 前序学习上下文：按路径位置接续（同阶段前一任务 → 上一阶段 → 同任务历史 → 最近任意）
-  const { recap: lastLessonRecap, sameTaskSessions, lastSourceEndTime } = await fetchPriorLearningRecap({
-    userId,
-    learningPathId: path.id,
-    currentMilestoneId: task.milestoneId,
-    currentTaskId: task.id,
-    currentStageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : 1,
-    milestoneTitle: milestone.title || milestone.goal || '当前阶段',
-  });
-  // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。
-  // 无任何前序（含 endTime）→ null，调用方省略 controls.temporalGap，行为与改造前一致。
-  const latestPriorSessionEndTime = await fetchLatestPriorSessionEndTime({
-    userId,
-    learningPathId: path.id,
-    excludeSessionId: previousSession?.id ?? null,
-  });
-  const temporalGap = computeTemporalGap(
-    latestPriorSessionEndTime ?? lastSourceEndTime,
-    new Date(),
-    resolveTemporalLongGapThresholdDays(process.env.TEACHING_TEMPORAL_LONG_GAP_DAYS),
+  // 同一活跃课 Turn 2+ 若已冻结，直接复用首轮快照，避免中途后台事件刷新打断 KV 前缀缓存。
+  const priorFrozen = Boolean(
+    frozenTeachingPrefix
+    && 'lastLessonRecap' in frozenTeachingPrefix
+    && 'priorLearningContext' in frozenTeachingPrefix
+    && 'temporalGap' in frozenTeachingPrefix
   );
-  const priorMilestoneMastery = buildPriorMilestoneMastery(learnerSnapshot);
-  const priorLearningContext: TeachingScenarioContext['priorLearningContext'] = (lastLessonRecap || sameTaskSessions > 0 || priorMilestoneMastery.length > 0)
-    ? {
-        hasPriorLearning: true,
-        adjacent: lastLessonRecap && (lastLessonRecap.relation === 'same-milestone-prev-task' || lastLessonRecap.relation === 'prev-milestone')
-          ? {
-              relation: lastLessonRecap.relation,
-              stageNumber: lastLessonRecap.sourceStageNumber ?? 0,
-              milestoneTitle: lastLessonRecap.sourceMilestoneTitle || '',
-              taskTitle: lastLessonRecap.sourceTaskTitle || '',
-              topicSummary: lastLessonRecap.topicSummary,
-              retrievalCue: lastLessonRecap.retrievalCue,
-              unresolvedPoints: lastLessonRecap.unresolvedPoints,
-              actionPlan: lastLessonRecap.sameTaskHistory?.lastActionPlan || [],
-              newlyMastered: [],
-              stillLearning: lastLessonRecap.unresolvedPoints,
-            }
-          : null,
-        sameTask: sameTaskSessions > 0 && lastLessonRecap?.relation === 'same-task'
-          ? {
-              attemptCount: sameTaskSessions,
-              lastStatus: lastLessonRecap.sameTaskHistory?.lastStatus || 'completed',
-              lastSummary: lastLessonRecap.sameTaskHistory?.lastSummary || null,
-              lastUnresolved: lastLessonRecap.sameTaskHistory?.lastUnresolvedPoints || [],
-              lastActionPlan: lastLessonRecap.sameTaskHistory?.lastActionPlan || [],
-              lastEndTime: lastLessonRecap.sameTaskHistory?.lastEndTime || null,
-            }
-          : null,
-        priorMilestoneMastery,
-      }
-    : null;
+  const {
+    lastLessonRecap,
+    temporalGap,
+    priorLearningContext,
+  } = await (async (): Promise<{
+    lastLessonRecap: TeachingScenarioContext['lastLessonRecap'];
+    temporalGap: TeachingScenarioContext['temporalGap'];
+    priorLearningContext: TeachingScenarioContext['priorLearningContext'];
+  }> => {
+    if (priorFrozen) {
+      return {
+        lastLessonRecap: frozenTeachingPrefix!.lastLessonRecap ?? null,
+        temporalGap: frozenTeachingPrefix!.temporalGap ?? null,
+        priorLearningContext: frozenTeachingPrefix!.priorLearningContext ?? null,
+      };
+    }
+    const { recap, sameTaskSessions, lastSourceEndTime } = await fetchPriorLearningRecap({
+      userId,
+      learningPathId: path.id,
+      currentMilestoneId: task.milestoneId,
+      currentTaskId: task.id,
+      currentStageNumber: Number.isFinite(Number(milestone.stageNumber)) ? Number(milestone.stageNumber) : 1,
+      milestoneTitle: milestone.title || milestone.goal || '当前阶段',
+    });
+    // 真实侧时间信号：优先"同路径最近一节已完成课"的 endTime；查询无果/异常时兜底用 recap 源课 endTime。
+    // 无任何前序（含 endTime）→ null，调用方省略 controls.temporalGap，行为与改造前一致。
+    const latestPriorSessionEndTime = await fetchLatestPriorSessionEndTime({
+      userId,
+      learningPathId: path.id,
+      excludeSessionId: previousSession?.id ?? null,
+    });
+    const gap = computeTemporalGap(
+      latestPriorSessionEndTime ?? lastSourceEndTime,
+      new Date(),
+      resolveTemporalLongGapThresholdDays(process.env.TEACHING_TEMPORAL_LONG_GAP_DAYS),
+    );
+    const priorMilestoneMastery = buildPriorMilestoneMastery(learnerSnapshot);
+    const priorContext: TeachingScenarioContext['priorLearningContext'] = (recap || sameTaskSessions > 0 || priorMilestoneMastery.length > 0)
+      ? {
+          hasPriorLearning: true,
+          adjacent: recap && (recap.relation === 'same-milestone-prev-task' || recap.relation === 'prev-milestone')
+            ? {
+                relation: recap.relation,
+                stageNumber: recap.sourceStageNumber ?? 0,
+                milestoneTitle: recap.sourceMilestoneTitle || '',
+                taskTitle: recap.sourceTaskTitle || '',
+                topicSummary: recap.topicSummary,
+                retrievalCue: recap.retrievalCue,
+                unresolvedPoints: recap.unresolvedPoints,
+                actionPlan: recap.sameTaskHistory?.lastActionPlan || [],
+                newlyMastered: [],
+                stillLearning: recap.unresolvedPoints,
+              }
+            : null,
+          sameTask: sameTaskSessions > 0 && recap?.relation === 'same-task'
+            ? {
+                attemptCount: sameTaskSessions,
+                lastStatus: recap.sameTaskHistory?.lastStatus || 'completed',
+                lastSummary: recap.sameTaskHistory?.lastSummary || null,
+                lastUnresolved: recap.sameTaskHistory?.lastUnresolvedPoints || [],
+                lastActionPlan: recap.sameTaskHistory?.lastActionPlan || [],
+                lastEndTime: recap.sameTaskHistory?.lastEndTime || null,
+              }
+            : null,
+          priorMilestoneMastery,
+        }
+      : null;
+    return {
+      lastLessonRecap: recap,
+      temporalGap: gap,
+      priorLearningContext: priorContext,
+    };
+  })();
 
   // 诊断洞察回注（设计 §4：top-N active insights）：只读投影、不调 LLM；失败即视为无洞察。
   // 动态 import 避免与 LearnerStateReviewService 形成静态循环依赖（同 sandbox-resolver 的既有写法）。
@@ -479,7 +517,9 @@ async function buildTeachingScenarioContextImpl(
     // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
     // 课堂材料本体（2026-11-18）：与 description 分离；缺失时退回旧行为（按 description 组织）
     taskMaterialPayload: resolveTaskMaterialPayloadForTeaching(path.aiPromptTemplate, task.id),
-    verifiedFacts: resolveVerifiedFactsForTeaching(path.aiPromptTemplate, task.id),
+    verifiedFacts: frozenTeachingPrefix && 'verifiedFacts' in frozenTeachingPrefix && Array.isArray(frozenTeachingPrefix.verifiedFacts)
+      ? frozenTeachingPrefix.verifiedFacts
+      : resolveVerifiedFactsForTeaching(path.aiPromptTemplate, task.id),
     teachingStrategyGuidance: buildTeachingStrategyGuidance(taskProfile),
     cognitiveFrame,
     canStartLearning,
@@ -513,16 +553,20 @@ async function buildTeachingScenarioContextImpl(
       pathSummary: parsePathSummary(path.aiPromptTemplate),
       subject: path.subject,
     },
-    // 资料 → 课堂：从路径模板里取回资料包并投影（见 resolvePathMaterialsForTeaching）
-    materials: resolvePathMaterialsForTeaching(path.aiPromptTemplate),
-    // 章节 → 课堂：当前任务引用的章节原文窗口（按章节取回；无引用时语义兜底，两者皆空则 null）
-    activeTaskMaterialExcerpts: await resolveActiveTaskMaterialExcerpts({
-      aiPromptTemplate: path.aiPromptTemplate,
-      taskId: task.id,
-      userId,
-      // 语义召回的查询词 = 本任务标题 + 描述（结构化引用缺失/未命中时的兜底依据）
-      query: [task.title, task.description].filter(Boolean).join(' '),
-    }),
+    // 资料 → 课堂：从路径模板里取回资料包并投影（Turn 2+ 优先复用冻结前缀）
+    materials: frozenTeachingPrefix && 'materials' in frozenTeachingPrefix
+      ? (frozenTeachingPrefix.materials ?? null)
+      : resolvePathMaterialsForTeaching(path.aiPromptTemplate),
+    // 章节 → 课堂：当前任务引用的章节原文窗口（Turn 2+ 复用冻结前缀，避免向量重召回波动击穿 KV 缓存）
+    activeTaskMaterialExcerpts: frozenTeachingPrefix && 'activeTaskMaterialExcerpts' in frozenTeachingPrefix
+      ? (frozenTeachingPrefix.activeTaskMaterialExcerpts ?? null)
+      : await resolveActiveTaskMaterialExcerpts({
+          aiPromptTemplate: path.aiPromptTemplate,
+          taskId: task.id,
+          userId,
+          // 语义召回的查询词 = 本任务标题 + 描述（结构化引用缺失/未命中时的兜底依据）
+          query: [task.title, task.description].filter(Boolean).join(' '),
+        }),
     previousSession: previousSession ? {
       sessionId: previousSession.id,
       messages: previousSession.messages,

@@ -252,7 +252,10 @@ export function toErrorPayload(error: unknown, production: boolean): { status: n
         message: normalized.message,
         code: normalized.code,
         status: normalized.status,
-        ...(normalized.details === undefined ? {} : { details: normalized.details })
+        // details 与 message 同口径：生产态 5xx 不把内部字段/堆栈线索回给客户端。
+        ...(normalized.expose && normalized.details !== undefined
+          ? { details: normalized.details }
+          : {})
       }
     }
   };

@@ -9,7 +9,7 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { executeSkill, peerAgentDefinition } from '../../skills';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now } from '../../core/clock';
 import { teachingSessionRepository, TeachingSessionConflictError, type TeachingSessionRecord, type TeachingSessionMessage } from './TeachingSessionRepository';
 import { TeachingOperationLeaseGuard } from './TeachingOperationLeaseGuard';
 import { applyWarmupExtractionForSession } from './warmup-writeback';
@@ -556,7 +556,7 @@ export async function resetSession(sessionId: string, userId: string, expectedRe
   try {
     await teachingSessionRepository.commitLifecycleState(sessionId, operationClaim.operationId, {
       status: 'discarded',
-      endTime: simulatedNowOr(),
+      endTime: now(),
       duration: computeEffectiveDurationMinutes(operationClaim.session),
       clearOpenKey: true,
       teachingState: buildTeachingStateWithArtifacts(operationClaim.session.teachingState, {

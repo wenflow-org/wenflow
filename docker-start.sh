@@ -2,7 +2,7 @@
 set -e
 
 # 错误时暂停窗口，防止一闪而过
-trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; read -r -p "按回车键退出..."; exit 1' ERR
+trap 'echo ""; echo -e "${RED}启动失败，请检查上方错误信息。${NC}"; if [ "${NON_INTERACTIVE:-false}" != true ]; then read -r -p "按回车键退出..."; fi; exit 1' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$SCRIPT_DIR/backend/.env"
@@ -392,4 +392,6 @@ echo "  docker compose down         # 停止并清理容器"
 echo "  docker compose restart      # 重启服务"
 echo ""
 
-read -r -p "按回车键退出..."
+if [ "${NON_INTERACTIVE:-false}" != true ]; then
+    read -r -p "按回车键退出..."
+fi

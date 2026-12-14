@@ -146,7 +146,7 @@ function pickEditableConfig(body: any) {
   };
 }
 
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     const configs = await skillModelConfigService.getAll();
     // 幽灵行标注：skill: 前缀行是展示名，运行时按裸 skillId 读取，写它无效
@@ -156,7 +156,7 @@ router.get('/', async (req, res) => {
     }));
     res.json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -180,7 +180,7 @@ const PLATFORM_DEFAULT_ALLOWLIST: readonly string[] = [
  * 覆盖矩阵：权威 prompt 集合（core.yaml 编译 + 无 core 源的遗留产物）（技能全集）× skill_model_configs 实际行。
  * 未配置行 = 走平台默认路由（2026-09-28 教训：7 个课后链技能曾因此静默落到旧 key）。
  */
-router.get('/coverage', async (req, res) => {
+router.get('/coverage', async (req, res, next) => {
   try {
     const files = scanAuthoritativePromptFiles();
     const skillIds = files.files
@@ -229,7 +229,7 @@ router.get('/coverage', async (req, res) => {
       },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -328,7 +328,7 @@ router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), as
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -366,7 +366,7 @@ router.get('/:skillId', async (req, res, next) => {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
@@ -486,16 +486,16 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 
-router.delete('/:skillId', async (req, res) => {
+router.delete('/:skillId', async (req, res, next) => {
   try {
     await skillModelConfigService.delete(req.params.skillId);
     res.json({ success: true, message: '配置已删除' });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message });
+    next(error);
   }
 });
 

@@ -14,7 +14,11 @@ function readCore(skillId: string): Record<string, unknown> {
 
 function rulesOf(skillId: string): string[] {
   const core = readCore(skillId);
-  return Array.isArray(core.rules) ? core.rules.map((r: unknown) => String(r)) : [];
+  return Array.isArray(core.rules)
+    ? core.rules.map((r: unknown) =>
+        typeof r === 'string' ? r : String((r as { text?: unknown })?.text ?? ''),
+      )
+    : [];
 }
 
 describe('teaching-turn 契约收口', () => {

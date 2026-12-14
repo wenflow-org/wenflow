@@ -323,7 +323,8 @@ export class LogRetentionService {
 
     const virtualSessions = await this.trimVirtualSessionLogs();
 
-    await this.checkpoint();
+    // dry-run 只读：不执行 WAL checkpoint（会写库/阻塞读），保持“试跑零副作用”。
+    if (!this.dryRun) await this.checkpoint();
 
     return {
       dryRun: this.dryRun,

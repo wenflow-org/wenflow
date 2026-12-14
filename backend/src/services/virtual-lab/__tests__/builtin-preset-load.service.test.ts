@@ -7,7 +7,7 @@
  */
 import prisma from '../../../config/database';
 import { getBuiltinPresetOverview } from '../builtin-preset-load.service';
-import { loadBuiltinLearnerPresets } from '../../../virtual-lab/builtin-learners/loader';
+import { loadBuiltinLearnerPresets } from '../../../modules/virtual-lab/builtin-learners/loader';
 
 const loaded = loadBuiltinLearnerPresets();
 const target = loaded.presets[0];

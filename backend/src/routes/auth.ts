@@ -450,6 +450,22 @@ const changePasswordSchema = z.object({
     .regex(/[0-9]/, '新密码必须包含数字'),
 });
 
+/** 验证 token：空令牌在入口就 400，不再把任意 body 带进 service。 */
+const verifyBodySchema = z.object({
+  token: z.string().trim().min(1, 'Token 不能为空').max(4096, 'Token 过长'),
+});
+
+/** 忘记密码：用户名必填、去空白、限长（防枚举扫描与超长输入）。 */
+const forgotPasswordBodySchema = z.object({
+  name: z.string().trim().min(1, '请输入正确的用户名').max(64, '请输入正确的用户名'),
+});
+
+/** 重置密码：一次性令牌 + 与改密同口径的新密码规则。 */
+const resetPasswordBodySchema = z.object({
+  token: z.string().trim().min(1, '重置令牌不能为空').max(4096, '重置令牌过长'),
+  newPassword: changePasswordSchema.shape.newPassword,
+});
+
 router.post('/change-password', authMiddleware, changePasswordLimiter, async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
@@ -478,7 +494,7 @@ router.post('/change-password', authMiddleware, changePasswordLimiter, async (re
 });
 
 // 验证 Token (protected endpoint)
-router.post('/verify', verifyLimiter, async (req, res, next) => {
+router.post('/verify', verifyLimiter, validateBody(verifyBodySchema), async (req, res, next) => {
   try {
     const { token } = req.body;
 
@@ -498,7 +514,7 @@ router.post('/verify', verifyLimiter, async (req, res, next) => {
 });
 
 // 忘记密码：提交用户名，若存在则生成重置令牌并发送（统一响应防枚举）
-router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) => {
+router.post('/forgot-password', forgotPasswordLimiter, validateBody(forgotPasswordBodySchema), async (req, res, next) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name || name.length > 64) {
@@ -527,15 +543,10 @@ router.post('/forgot-password', forgotPasswordLimiter, async (req, res, next) =>
 });
 
 // 重置密码：携带一次性令牌 + 新密码
-router.post('/reset-password', resetPasswordLimiter, async (req, res, next) => {
+router.post('/reset-password', resetPasswordLimiter, validateBody(resetPasswordBodySchema), async (req, res, next) => {
   try {
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (!token) {
-      throw new BadRequestError('重置令牌不能为空');
-    }
-
-    const data = changePasswordSchema.pick({ newPassword: true }).parse(req.body);
-    await authService.resetPassword(token, data.newPassword);
+    const { token, newPassword } = req.body as z.infer<typeof resetPasswordBodySchema>;
+    await authService.resetPassword(token, newPassword);
 
     res.status(200).json({
       success: true,

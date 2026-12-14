@@ -30,6 +30,14 @@ import { learnerExitService } from '../services/learner/LearnerExitService';
 import { retentionProbeService } from '../services/learner/retention-probe.service';
 import { PromptStreamEvent, setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
 import type { InteractionMetaRecord } from '../services/ai-teaching/TeachingContextBuilder';
+import type {
+  SseCheckpointJudgement,
+  SseDeltaEventPayload,
+  SseRestartEventPayload,
+  SseErrorEventPayload,
+  SseDoneEventPayload,
+  SseFinalEventPayload,
+} from '@wenflow/contracts';
 import {
   completeTeachingOperation,
   failTeachingOperation,
@@ -592,11 +600,11 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
         enabled: true,
         onStream: (event: PromptStreamEvent) => {
           if (event.type === 'delta') {
-            writeSseEvent(res, 'delta', { text: event.text });
+            writeSseEvent(res, 'delta', { text: event.text } satisfies SseDeltaEventPayload);
           } else if (event.type === 'restart') {
-            writeSseEvent(res, 'restart', { attempt: event.attempt });
+            writeSseEvent(res, 'restart', { attempt: event.attempt } satisfies SseRestartEventPayload);
           } else if (event.type === 'error') {
-            writeSseEvent(res, 'error', { code: event.code, message: event.message });
+            writeSseEvent(res, 'error', { code: event.code, message: event.message } satisfies SseErrorEventPayload);
           }
         },
       };
@@ -622,8 +630,8 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
           result: data,
           revision: typeof data.revision === 'number' ? data.revision : null,
         });
-        writeSseEvent(res, 'final', data);
-        writeSseEvent(res, 'done', {});
+        writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
+        writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
       } catch (error: any) {
         await settleIdempotentOperation('fail', {
           sessionId,
@@ -632,7 +640,7 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
           errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
         });
         const { status, code, message: errorMessage } = resolveTeachingError(error, '恢复续讲失败');
-        writeSseEvent(res, 'error', { status, code, message: errorMessage });
+        writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
       } finally {
         if (!res.destroyed && !res.writableEnded) res.end();
       }
@@ -828,7 +836,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', vali
     sessionId,
     async (emit) => {
       const early = await aiTeachingCoordinator.judgeCheckpointSubmission(sessionId, checkpointId, { selectedOptionIds, answerText });
-      if (early) emit('judgement', early);
+      if (early) emit('judgement', early satisfies SseCheckpointJudgement);
     }
   );
 });

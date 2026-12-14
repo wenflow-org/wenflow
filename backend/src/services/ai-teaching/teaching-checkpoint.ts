@@ -19,7 +19,6 @@ import {
   buildAnchorResultEvidence,
   anchorResultEvidenceKey,
 } from './anchor-probe-emit';
-import { simulatedNowOr } from '../../services/virtual-lab/simulation-clock-context';
 import { buildEvidenceProvenance } from '../learner/evidence-provenance';
 import { decide } from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';

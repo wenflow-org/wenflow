@@ -61,3 +61,4 @@ prompts/
 - `archetype=code-only` 的 skill（如 structured-output-parser）没有 core 文件，由代码内联，不参与编译。
 - 核心文件已改但未发布时，健康中心的「W4 漂移」会报 coreHash 不一致；一键修复 = 从 core.yaml 重新 sync DB（不生成文件）。
 - 在线编辑（Admin UI 直接改 prompt 内容）已禁用；正式修改必须走 core.yaml → 校验 → publish 链路。
+- 多轮稀疏条件条款（`teaching-turn`、`path-task-design`）在 `core.yaml` 中使用 `{ when, scope: session|path|turn, text }`，由 `prompts:check:all` 静态校验语法与 `inputs` 路径声明，详见 `doc/architecture/SKILL_PROTOCOL_V4.md` §2.4.5。

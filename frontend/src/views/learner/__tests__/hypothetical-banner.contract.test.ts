@@ -2,16 +2,13 @@
  * 假设推演态状态条（2026-12-04）：后端回合后异步判定 → teachingState.activeHypothetical
  * → 回合载荷 + /detail 轮询 → 头部状态条。前端不读对话文本、不做关键词判断。
  */
-import { readFileSync } from 'node:fs';
 
-import { dirname, resolve } from 'node:path';
 
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const page = readLearningPageSource();
 
 describe('假设推演态状态条', () => {
   it('模板按 hypotheticalActive 渲染确定性状态条', () => {

@@ -14,15 +14,15 @@ import { assertPathMutationSafe } from '../../services/learning/path-mutation-sa
 import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../../services/virtual-lab/virtual-session.repo';
 import { selectCleanupCandidates } from '../../services/virtual-lab/cleanup-candidates';
-import { virtualSessionReclaimService } from '../../virtual-lab/session-reclaim.service';
+import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../services/virtual-lab/virtual-session-log-store';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
 import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../../services/virtual-lab/card-import.service';
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../services/virtual-lab/card-library-load.service';
 import { cardLibraryAdminService, CardDeleteError } from '../../services/virtual-lab/card-library-admin.service';
 import { sendVirtualSessionError } from './virtual-session-http';
-import type { VirtualSessionRow } from '../../virtual-lab/vlab-types';
-import { createSessionForProfile, parseJson } from '../../virtual-lab/session-factory';
+import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { createSessionForProfile, parseJson } from '../../modules/virtual-lab/session-factory';
 import { regenerateWrapup } from '../../services/ai-teaching/teaching-wrapup-regen';
 import { parseLearningProgress, parseStageResults } from './virtual-learners.projections';
 import { parseSimulationLimit, runAssistedSessionMutation, stopLiveRunsForProfile } from './virtual-learners.assisted-shared';

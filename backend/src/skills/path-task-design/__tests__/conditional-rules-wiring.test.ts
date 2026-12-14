@@ -10,7 +10,7 @@
  */
 import { loadPromptFile } from '../../../composers/prompt-files/loader';
 import { loadCoreFile } from '../../../services/prompt-lab/core-file-loader';
-import { selectApplicableItems, splitConditionalRules } from '../../../services/prompt-lab/conditional-rules';
+import { selectApplicableItems, splitConditionalRules, partitionConditionalItems } from '../../../services/prompt-lab/conditional-rules';
 
 const SYSTEM_PROMPT = loadPromptFile('skill:path-task-design')?.systemPrompt || '';
 const SPLIT = splitConditionalRules(SYSTEM_PROMPT);
@@ -89,5 +89,17 @@ describe('path-task-design 条件条款 ↔ 输入声明对账', () => {
       pathTopology: 'exploratory',
     }).map((rule) => rule.when ?? '');
     expect(injectedWhen).toEqual(["pathTopology === 'exploratory'"]);
+  });
+
+  it('所有结构化条件条款均显式声明 scope（path | turn）并按 scope 分桶', () => {
+    expect(SPLIT.rules.length).toBe(10);
+    for (const rule of SPLIT.rules) {
+      expect(['path', 'turn']).toContain(rule.scope);
+    }
+    const { stable, dynamic } = partitionConditionalItems(SPLIT.rules, () => false);
+    expect(stable.every((r) => r.scope === 'path')).toBe(true);
+    expect(dynamic.every((r) => r.scope === 'turn')).toBe(true);
+    expect(stable.length).toBe(5);
+    expect(dynamic.length).toBe(5);
   });
 });

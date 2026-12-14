@@ -29,6 +29,7 @@ import {
   loadSampledContentTurns,
   upsertContentReviewLabel,
 } from '../../services/admin/content-review.repo';
+import type { ContentReviewItem } from '@wenflow/contracts';
 
 const router = express.Router();
 
@@ -94,7 +95,7 @@ router.get('/', async (req, res) => {
           userId: turn.userId,
           content: turn.content,
           label: labelByMessage.get(turn.messageId) || null,
-        })),
+        })) satisfies ContentReviewItem[],
       },
     });
   } catch (error: unknown) {

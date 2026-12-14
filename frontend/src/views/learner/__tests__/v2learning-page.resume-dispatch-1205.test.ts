@@ -10,17 +10,13 @@
  *  ② 入口真的按分流结果走，且零请求分支真的不发请求；
  *  ③ 五条降噪文案/区块确实从页面与左栏消失（不是被 CSS 藏起来）。
  */
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { parse } from 'vue/compiler-sfc';
 import { classifyResume } from '../resumeDispatch';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 
-const page = read('../V2LearningPage.vue');
+const page = readLearningPageSource();
 const bare = page.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const { descriptor, errors } = parse(page);
 const styles = descriptor.styles.map((s) => s.content).join('\n');

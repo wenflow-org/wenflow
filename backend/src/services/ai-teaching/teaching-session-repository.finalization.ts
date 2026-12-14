@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { now as clockNow } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
@@ -22,7 +22,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../virtual-lab/lease-protocol';
+} from '../../modules/virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
@@ -585,7 +585,7 @@ export async function completeWithEventImpl(this: any,
         },
         data: {
           status: 'completed',
-          endTime: simulatedNowOr(),
+          endTime: clockNow(),
           duration: payload.duration ?? null,
           // 数据还债 B1（2026-10-08）：不再完结时全量回写 messages 大列——
           // 实测 722 个完结会话与侧表逐字节双存 1.67GB（侧表为准，读路径双读已就绪）；
@@ -740,7 +740,7 @@ export async function timeoutIfIdleImpl(this: any, sessionId: string, expectedRe
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,
@@ -768,7 +768,7 @@ export async function timeoutIfPausedImpl(this: any, sessionId: string, expected
       },
       data: {
         status: 'timeout',
-        endTime: simulatedNowOr(),
+        endTime: clockNow(),
         operationId: null,
         operationKind: null,
         operationLeaseExpiresAt: null,

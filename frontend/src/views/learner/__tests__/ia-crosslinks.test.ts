@@ -4,6 +4,7 @@
  * - V2LearningState 「掌握分布」区块提供通往 `/knowledge-map` 的直达入口
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
 import { flushPromises, mount } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -29,7 +30,7 @@ import V2KnowledgeMap from '../V2KnowledgeMap.vue';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const learningStateSrc = readFileSync(resolve(here, '../V2LearningState.vue'), 'utf8');
-const learningPageSrc = readFileSync(resolve(here, '../V2LearningPage.vue'), 'utf8');
+const learningPageSrc = readLearningPageSource();
 
 describe('学习者端横向互链（状态 ↔ 图谱 ↔ 课堂）', () => {
   beforeEach(() => {

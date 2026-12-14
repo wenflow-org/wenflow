@@ -1,5 +1,5 @@
 // 模拟协调器 - Goal 阶段步进纯工具函数（自 simulation.coordinator.ts 抽离，行为保持不变；无 this / prisma）
-import type { StageResults } from '../virtual-lab/vlab-types';
+import type { StageResults } from '../modules/virtual-lab/vlab-types';
 import type {
   ConversationHistoryItem,
   GoalConcernPool,

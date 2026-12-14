@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import prisma from '../config/database';
 import systemPrisma from '../config/system-database';
 import {
-  encryptSecret,
   isEncryptedSecret,
   isSecretFieldName,
   needsSecretMigration,
@@ -53,13 +52,14 @@ export function migrateMcpSecrets(apply: boolean, configPath = MCP_CONFIG_PATH):
   let changed = false;
   for (const provider of providers) {
     const apiKey = provider.apiKey;
-    if (!apiKey || ENV_TEMPLATE_PATTERN.test(apiKey) || isEncryptedSecret(apiKey)) continue;
+    if (!apiKey || ENV_TEMPLATE_PATTERN.test(apiKey)) continue;
     stats.scanned++;
+    // 明文 → 首次加密；旧 key 密文 → 轮换到 current key（与 DB 标量列同语义）。
+    if (!needsSecretMigration(apiKey, MCP_SECRET_CONTEXT)) continue;
     stats.pending++;
     if (apply) {
       try {
-        const encrypted = encryptSecret(apiKey, MCP_SECRET_CONTEXT) ?? apiKey;
-        provider.apiKey = encrypted;
+        provider.apiKey = reencryptSecret(apiKey, MCP_SECRET_CONTEXT) ?? apiKey;
         changed = true;
         stats.migrated++;
       } catch (error) {
@@ -155,10 +155,11 @@ export async function migrateDatabaseSecrets(apply: boolean): Promise<MigrationS
   const stats: MigrationStats = { scanned: 0, pending: 0, migrated: 0, failed: 0 };
   validateSecretEncryptionConfig(true);
 
-  const [platform, skills, lab, providerSecrets, userApis, userAgents, userAgentConfigs, userMcp] = await Promise.all([
+  const [platform, skills, providerSecrets, userApis, userAgents, userAgentConfigs, userMcp] = await Promise.all([
     systemPrisma.platform_api_configs.findMany({ select: { id: true, apiKey: true } }),
     systemPrisma.skill_model_configs.findMany({ select: { id: true, apiKey: true } }),
-    systemPrisma.agent_lab_configs.findMany({ select: { id: true, apiKey: true } }),
+    // agent_lab_configs.apiKey 已在 20261214130000_drop_agent_lab_api_key 删除；
+    // 模型密钥统一走 provider_secrets（下表），这里不能再 select 已删列。
     systemPrisma.provider_secrets.findMany({ select: { id: true, apiKey: true } }),
     prisma.user_api_configs.findMany({ select: { id: true, apiKey: true } }),
     prisma.user_agent_model_configs.findMany({ select: { id: true, apiKey: true } }),
@@ -170,8 +171,6 @@ export async function migrateDatabaseSecrets(apply: boolean): Promise<MigrationS
     (id, apiKey) => systemPrisma.platform_api_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
   await migrateScalarRows('skill_model_configs.apiKey', 'system.skill_model_configs.apiKey', skills,
     (id, apiKey) => systemPrisma.skill_model_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
-  await migrateScalarRows('agent_lab_configs.apiKey', 'system.agent_lab_configs.apiKey', lab,
-    (id, apiKey) => systemPrisma.agent_lab_configs.update({ where: { id }, data: { apiKey } }), apply, stats);
   // BYOK 供应商密钥：AAD 必须与 provider-secrets.service 的冻结值一致
   await migrateScalarRows('provider_secrets.apiKey', PROVIDER_SECRET_AAD, providerSecrets,
     (id, apiKey) => systemPrisma.provider_secrets.update({ where: { id }, data: { apiKey } }), apply, stats);

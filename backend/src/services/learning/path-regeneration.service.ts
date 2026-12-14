@@ -7,7 +7,6 @@
  * 两者都取不到才退回裸 description（旧行为，仅兜底）。
  */
 import pathOrchestrator from '../../coordinators/path.coordinator'
-import { logger } from '../../utils/logger'
 import { findGoalConversationForPathSummary } from './learning-routes.repo'
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary'
 import { resolveLearnerLoadProfileFromCollectedData } from './learner-load-profile'
@@ -219,16 +218,17 @@ export async function regeneratePathCoreFromStoredGoal(
 
   const runId = await learningService.claimPathCoreGeneration(path.id, path.activeGenerationRunId ?? null)
 
-  const onError = async (error: unknown) => {
-    logger.error(`重新生成学习路径失败：${path.id}`, error)
-    await learningService.markActiveGenerationFailed(path.id, error, runId)
+  const failureAction = {
+    type: 'markActiveGenerationFailed' as const,
+    pathId: path.id,
+    runId,
   }
 
   const storedGoalRequest = buildStoredGoalPathRequest(path, adjustments)
     || await buildGoalPathRequestFromConversation(path)
 
   if (storedGoalRequest) {
-    pathOrchestrator.runGoalAsync({ ...storedGoalRequest, generationRunId: runId }, { onError })
+    pathOrchestrator.runGoalAsync({ ...storedGoalRequest, generationRunId: runId }, { failureAction })
     return { runId, mode: 'goal' }
   }
 
@@ -243,7 +243,7 @@ export async function regeneratePathCoreFromStoredGoal(
     existingPathId: path.id,
     generationRunId: runId,
     userProfile: adjustments ? { replan: { mode: 'regenerate-user', reason: adjustments, sourcePathId: path.id } } : {}
-  }, { onError })
+  }, { failureAction })
 
   return { runId, mode: 'fallback' }
 }

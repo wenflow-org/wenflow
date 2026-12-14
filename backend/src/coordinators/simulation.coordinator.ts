@@ -17,24 +17,24 @@ import aiTeachingOrchestrator from '../services/ai-teaching/AITeachingCoordinato
 import { executeSkill, virtualLearnerGoalDialogueSimulatorDefinition } from '../skills';
 import { type FrictionBudget } from '../skills/virtual-learner-shared';
 import {
-} from '../virtual-lab/story-demand';
+} from '../modules/virtual-lab/story-demand';
 import { safeJsonParse } from '../utils/safe-json';
-import { asErrorLike } from '../virtual-lab/vlab-types';
-import { resolveSessionBudget } from '../virtual-lab/session-budget';
+import { asErrorLike } from '../modules/virtual-lab/vlab-types';
+import { resolveSessionBudget } from '../modules/virtual-lab/session-budget';
 import { boundSimulationLog } from '../services/virtual-lab/simulation-log-buffer';
 import {
   appendSessionLogs,
   loadSessionLogs,
   replaceSessionLogs
 } from '../services/virtual-lab/virtual-session-log-store';
-import { simulatedNowOr } from '../services/virtual-lab/simulation-clock-context';
-import type { LeaseClientLike } from '../virtual-lab/vlab-types';
+import { now as clockNow } from '../core/clock';
+import type { LeaseClientLike } from '../modules/virtual-lab/vlab-types';
 import type {
   SimulationMilestone,
   StageResults,
   StuckClosureAttributionRecord,
   VirtualSessionWithProfile
-} from '../virtual-lab/vlab-types';
+} from '../modules/virtual-lab/vlab-types';
 import type { 
   SimulationContext,
   SimulationStepResult,
@@ -462,7 +462,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
         taskId: nextProgress.currentTask.id
       })
     );
-    const now = simulatedNowOr().toISOString();
+    const now = clockNow().toISOString();
     const teachingSessionHistory = [
       ...(Array.isArray(learningState.teachingSessionHistory) ? learningState.teachingSessionHistory : []),
       {

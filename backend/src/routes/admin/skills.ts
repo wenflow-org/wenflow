@@ -60,12 +60,27 @@ import { AppError, isAppError, NotFoundError } from '../../core/app-error';
 const router = Router();
 
 /**
- * 这三个端点此前把 `req.body` 原样交给 scaffold / executeSkill / trial 执行器，
- * 形状校验在对应 service 与 Skill 输入契约里（试跑缺字段时 handler 还会映射成 422）。
- * 路由层只保证请求体为对象（缺省 `{}`）并透传未知字段，避免提前收紧 payload。
+ * scaffold 请求体：入口只校验注册必需字段与受控词表；跨文件一致性/幂等冲突仍由
+ * skill-scaffold.service 负责（并映射成各自的 400/409 文案）。
  */
-const scaffoldSkillBodySchema = z.object({}).passthrough().default({});
-const skillTestBodySchema = z.object({}).passthrough().default({});
+const scaffoldSkillBodySchema = z.object({
+  skillId: z.string().trim().min(1, 'skillId 必填').max(120),
+  kind: z.enum(['mainline', 'aux', 'handler-only']),
+  stage: z.enum(['goal', 'path', 'teaching', 'profile', 'simulation']).optional(),
+  parentAgent: z.string().trim().min(1).max(120).optional(),
+  displayName: z.string().trim().max(200).optional(),
+  description: z.string().max(2000).optional(),
+  aliases: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+}).passthrough();
+
+/**
+ * 试跑请求体就是该 Skill 的输入契约（`{ skill, sandbox, ... }` 因 skill 而异）。
+ * 这里只声明平台注入的两个信封字段，其余字段透传；形状不匹配时 handler 仍映射 422。
+ */
+const skillTestBodySchema = z.object({
+  skill: z.unknown().optional(),
+  sandbox: z.unknown().optional(),
+}).passthrough().default({});
 const skillTrialBodySchema = z.object({
   input: z.unknown().optional(),
   overrides: z.unknown().optional(),

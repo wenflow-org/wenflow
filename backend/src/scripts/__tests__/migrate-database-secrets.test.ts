@@ -34,7 +34,10 @@ jest.mock('../../config/system-database', () => ({
   }
 }))
 
-import { migrateDatabaseSecrets } from '../migrate-database-secrets'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { migrateDatabaseSecrets, migrateMcpSecrets } from '../migrate-database-secrets'
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto'
 import { USER_MCP_SECRET_CONTEXTS } from '../../services/mcp/user-mcp-config.service'
 import { PROVIDER_SECRET_AAD } from '../../services/provider-secrets.service'
@@ -132,5 +135,25 @@ describe('数据库 Secret 迁移', () => {
     const stored = providerSecrets.update.mock.calls[0][0].data.apiKey
     expect(stored).toMatch(/^wfsec:v1:current:/)
     expect(decryptSecret(stored, PROVIDER_SECRET_AAD)).toBe('byok-provider-key')
+  })
+
+  it('--mode=mcp 能把旧 key 密文轮换到 current（不再跳过已加密值）', () => {
+    const context = 'system.mcp_config.apiKey'
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'old'
+    const oldEnvelope = encryptSecret('mcp-provider-key', context)!
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'current'
+
+    const dir = mkdtempSync(join(tmpdir(), 'wf-mcp-secret-'))
+    const configPath = join(dir, 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ providers: [{ id: 'p1', apiKey: oldEnvelope }] }), 'utf8')
+    try {
+      const stats = migrateMcpSecrets(true, configPath)
+      expect(stats).toEqual({ scanned: 1, pending: 1, migrated: 1, failed: 0 })
+      const saved = JSON.parse(readFileSync(configPath, 'utf8'))
+      expect(saved.providers[0].apiKey).toMatch(/^wfsec:v1:current:/)
+      expect(decryptSecret(saved.providers[0].apiKey, context)).toBe('mcp-provider-key')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

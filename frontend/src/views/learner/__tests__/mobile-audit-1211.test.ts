@@ -16,15 +16,18 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import { readLearningPageSource } from '../../../test-utils/learningPageSource';
+import { goalConversationBundle } from '../../../test-utils/goalConversationBundle';
+import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => readFileSync(resolve(here, path), 'utf8');
 
-const pathDetail = read('../V2LearningPathDetail.vue');
-const goal = read('../V2GoalConversation.vue');
+const pathDetail = pathDetailBundle.source;
+const goal = goalConversationBundle.source;
 const goalLive = read('../useGoalLive.ts');
 const proposal = read('../../../components/goal/GoalProposalPanel.vue');
-const learningPage = read('../V2LearningPage.vue');
+const learningPage = readLearningPageSource();
 const onboarding = read('../V2Onboarding.vue');
 const paths = read('../V2LearningPaths.vue');
 const home = read('../../HomeNext.vue');
@@ -61,7 +64,7 @@ describe('目标规划：计数、入口顶栏与触控', () => {
   });
 
   it('入口态保留品牌顶栏，只有进入会话后才撤', () => {
-    expect(goal).toContain('.goal:not(.goal--entry) :deep(.v2nav-bar)');
+    expect(goal).toContain('.goal:not(.goal--entry) .v2nav-bar');
   });
 
   it('灵感胶囊与换一批抬到 44，并补文字标签', () => {

@@ -41,18 +41,18 @@ inputs:                      # 可选，输入契约声明（§2.5）；ref 前�
     ref: string              #   必填，skill:<skillId>.<fieldPath> | sandbox:<agentId>.<key> | user:<path>
     desc: string             #   可选，用途说明（自文档化，编译进产物）
     note: string             #   可选，旧版用途说明（保留兼容）
-rules: [string, ...]         # 必填，业务执行规则，有序数组，至少一条
+rules: [string | { when, scope?, text }, ...]  # 必填，业务执行规则，有序数组，至少一条
 fields:                      # 必填，输出字段表，至少一行
   - name: string             #   必填，camelCase 或 snake_case，全表唯一
     type: 受控类型           #   必填，见 §2.3
     desc: string             #   必填，功能描述（生成指令）
     turn: boolean            #   可选，默认 false；true = 当轮消费即弃
-constraints: [string, ...]   # 必填，业务边界约束，可为空数组
+constraints: [string | { when, scope?, text }, ...]  # 必填，业务边界约束，可为空数组
 params:                      # 必填，执行参数
   temperature: number        #   必填
   maxTokens: integer         #   必填
   failurePolicy: enum        #   必填，retry | propagate（纯重试 + 明确失败）
-examples: [string, ...]      # 可选，编译参考用例，不进字段表
+examples: [string, ...]      # 可选，Canonical Few-Shot 典型示范（渲染于「## 执行规则」尾部）
 outputMedia: enum            # 可选，json（默认）| markdown | text；决定 §4.3 注入条款分支
 deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5.4（仅 outputMedia=json 时生效）
 ```
@@ -74,6 +74,24 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 2. **turn 标记**：`turn: true` 字段当轮消费后丢弃（reply/questions/quickReplies 类）；未标记字段默认由平台取走（累积进 state 或持久化）。
 3. **平台字段禁出**：`success`、`quality`、`stage`、`raw` 等与 SkillResult/meta 碰撞的平台包装字段禁止出现在 fields 表（stage 推进以规则文字描述，由平台状态机仲裁）。注意：`debug` 不在禁出名单——部分 skill（如 virtual-learner 模拟器）的 debug 对象本身就是模型产出的业务字段，由字段表正常声明。
 4. **残留输入注记**：skill 特有输入（放不进六池的配置物料）在 rules 首条以"输入："前缀注记，不开输入侧字段表。
+
+#### 2.4.5 条件条款与前缀缓存分层（`when` / `scope`）
+
+对于多轮循环调用且含大量稀疏条件分支的 Skill（目前为 `teaching-turn` 与 `path-task-design`），`rules` / `constraints` 支持结构化对象 `{ when, scope?, text }`（同时兼容旧版行内 `〔when:...〕` 字符串）：
+
+```yaml
+rules:
+  - when: "scenario.materials"
+    scope: session   # session | path | turn
+    text: "资料包约束：引用 `scenario.materials` 时须讲清章节或条目依据。"
+```
+
+- **三层 KV 前缀缓存分流**（实现见 `backend/src/services/prompt-lab/conditional-rules.ts`）：
+  1. 无 `when` 的常驻条款 → 留在 `system` 稳定前缀（跨会话/跨轮命中缓存）；
+  2. `scope: session | path` → 条件成立时冻结在 `system` 尾部（整节课或整条路径 M1→M8 复用缓存）；
+  3. `scope: turn` → 条件成立时注入每轮变化的 `user` 载荷尾部 `conditionalRules`（不破坏前置缓存）。
+- **静态契约门禁**：`prompts:check-handoff:strict`（已纳入 `npm run check:contracts`）静态校验所有 `when` 表达式的语法合法性，并校验其中引用的每个根路径均已在 `inputs` 声明或 `RULE_KEY_SOURCES` 登记，防止字段改名导致条款静默失效。
+- **适用门槛**：仅建议在「单次任务连续多轮复用前缀 + ≥30% 规则仅稀疏触发」的大型 Skill 上接入；其余中小型 Skill 保持普通字符串规则即可。
 
 ### 2.5 输入契约声明（inputs）
 

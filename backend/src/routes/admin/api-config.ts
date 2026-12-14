@@ -8,7 +8,8 @@ import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { z } from 'zod';
 import { isIP } from 'net';
 import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../../utils/safe-http';
-import { validateBody } from '../../core/validation';
+import { parseInput, validateBody } from '../../core/validation';
+import { isAppError } from '../../core/app-error';
 import {
   AdminAccessMode,
   getRuntimeNetworkPolicy,
@@ -90,6 +91,47 @@ const networkPolicySchema = z.object({
   ).max(100)
 }).strict();
 
+/**
+ * 平台连接配置保存：字段全部可选（partial 保存是既有契约），只约束提交时的类型/长度；
+ * 未知字段透传，避免把前端后续新增的展示字段剥掉。业务约束（端点/密钥绑定、模型目录）
+ * 仍由 handler 与 service 负责。
+ */
+const apiConfigUpdateBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  availableModels: z.union([z.array(z.string().max(256)).max(500), z.string().max(8192)]).nullish(),
+  defaultModel: z.string().max(256).optional(),
+  defaultEvaluationModel: z.string().max(256).optional(),
+  defaultTemperature: z.coerce.number().finite().nullish(),
+  defaultMaxTokens: z.coerce.number().int().positive().max(2_000_000).nullish(),
+  defaultThinkingMode: z.string().max(64).nullish(),
+  defaultReasoningEffort: z.string().max(64).nullish(),
+  defaultResponseFormat: z.string().max(64).nullish(),
+  reasoningEndpoint: z.string().max(2048).nullish(),
+  lightEndpoint: z.string().max(2048).nullish(),
+  chatModels: z.array(z.string().max(256)).max(500).nullish(),
+  reasoningModels: z.array(z.string().max(256)).max(500).nullish(),
+  lightModels: z.array(z.string().max(256)).max(500).nullish(),
+  connectionStatus: z.string().max(32).nullish(),
+  lastCheckedAt: z.string().max(64).nullish(),
+}).passthrough();
+
+/** 连接测试：地址/密钥可留空（留空沿用已保存值），只拒绝非字符串类型。 */
+const apiConfigTestBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+}).passthrough();
+
+/** 单模型测试：在连接测试字段上增加模型/提示词与采样参数。 */
+const apiConfigTestModelBodySchema = z.object({
+  apiUrl: z.string().max(2048).nullish(),
+  apiKey: z.string().max(8192).nullish(),
+  model: z.string().max(256).nullish(),
+  prompt: z.string().max(20_000).nullish(),
+  temperature: z.coerce.number().finite().nullish(),
+  maxTokens: z.coerce.number().int().positive().nullish(),
+}).passthrough();
+
 router.put('/network-policy', validateBody(networkPolicySchema), async (req, res) => {
   try {
     const parsed = req.body as z.infer<typeof networkPolicySchema>;
@@ -134,8 +176,9 @@ router.put('/network-policy', validateBody(networkPolicySchema), async (req, res
   }
 });
 
-router.put('/', async (req, res) => {
+router.put('/', async (req, res, next) => {
   try {
+    const parsedBody = parseInput(apiConfigUpdateBodySchema, req.body ?? {});
     const { 
       apiUrl, 
       apiKey, 
@@ -154,7 +197,7 @@ router.put('/', async (req, res) => {
       lightModels,
       connectionStatus,
       lastCheckedAt
-    } = req.body;
+    } = parsedBody;
 
     const currentConfig = await apiConfigService.getConfig();
     // 操作审计：保存前快照旧配置（apiKey 等敏感字段由审计中间件统一脱敏）
@@ -297,6 +340,7 @@ router.put('/', async (req, res) => {
       message: '配置已保存并生效'
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     res.status(500).json({
       success: false,
       error: error.message || '保存配置失败'
@@ -304,9 +348,9 @@ router.put('/', async (req, res) => {
   }
 });
 
-router.post('/test', async (req, res) => {
+router.post('/test', async (req, res, next) => {
   try {
-    const { apiUrl, apiKey } = req.body;
+    const { apiUrl, apiKey } = parseInput(apiConfigTestBodySchema, req.body ?? {});
 
     /* 「测试连通性」不要求重敲密钥：地址没换且留空时沿用已保存的那把。
        地址一变就不回退——不能把旧密钥发给一个还没验证过的新端点。
@@ -339,6 +383,7 @@ router.post('/test', async (req, res) => {
       });
     }
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     res.status(500).json({
       success: false,
       error: error.message || '测试 API 连接失败'
@@ -346,7 +391,7 @@ router.post('/test', async (req, res) => {
   }
 });
 
-router.post('/test-model', async (req, res) => {
+router.post('/test-model', async (req, res, next) => {
   try {
     const {
       apiUrl,
@@ -355,7 +400,7 @@ router.post('/test-model', async (req, res) => {
       prompt,
       temperature,
       maxTokens
-    } = req.body || {};
+    } = parseInput(apiConfigTestModelBodySchema, req.body ?? {});
 
     const currentConfig = await apiConfigService.getConfig();
     const resolvedUrl = String(apiUrl || currentConfig.apiUrl || '').trim();
@@ -424,6 +469,7 @@ router.post('/test-model', async (req, res) => {
       }
     });
   } catch (error: any) {
+    if (isAppError(error)) return next(error);
     return res.status(500).json({
       success: false,
       error: error.message || '模型测试失败'
