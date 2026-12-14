@@ -172,7 +172,7 @@ export interface ModelDefinition {
 
 **skill 层覆盖**（`router.ts#getSkillConfig`，仅当 `skill_model_configs` 有 `enabled` 行时生效）
 
-- **模型**：Skill 写了 `model` 就用（经别名展开）；没写就沿用基础路由的模型。例外：调用链从用户自有端点起步、且 Skill 属于学习对话链（`LEARN_DIALOGUE_SKILLS`）时**用户模型优先**，Skill 行的模型绑定不生效；其余技能（goal / path / 评估 / 收尾链）的 Skill 绑定照常生效。
+- **模型**：Skill 写了 `model` 就用（经别名展开）；没写就沿用基础路由的模型。例外：调用链从用户自有端点起步、且 Skill 属于用户模型优先集（`USER_MODEL_PREFERRED_SKILLS`，`src/config/routing-policy.ts`）时**用户模型优先**，Skill 行的模型绑定不生效；其余技能（goal / path / 评估 / 收尾链）的 Skill 绑定照常生效。
 - **生成默认**：Skill 显式配置 > 最终模型的模型默认（`defaultThinkingMode` 等）> 平台默认。
 - **端点 / 密钥**：Skill 自带 `endpoint` 时整体切换（`source='platform'`）；用户自带端点上，学习对话链沿用用户的端点与密钥。
 - **超时**：`requestTimeoutMs` 钳制在 10s–600s；未配置则沿用上层（agent 覆盖或环境默认）。

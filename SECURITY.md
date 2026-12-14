@@ -22,7 +22,7 @@ The following checked-in baselines are ratchets: existing debt may shrink, but n
 
 - `.secret-scan-baseline.json` — historical credential fingerprints (SHA-256 only).
 - `backend/eslint-boundary-baseline.json` — database-boundary import violations in routes.
-- `backend/services-layering-baseline.json` — oversized non-test service files.
+- `backend/layering-budget-baseline.json` — oversized non-test backend files (per-directory budgets) and frozen cross-layer imports.
 - `frontend/scripts/token-literal-baseline.json` — raw design-token literals per file.
 - `prompts/orchestration/_reachability-baseline.json` — declared orchestration field reachability.
 

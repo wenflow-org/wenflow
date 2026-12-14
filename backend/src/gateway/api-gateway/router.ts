@@ -9,6 +9,7 @@ import { selectModelForAlias } from './model-alias';
 import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
 import { resolveProviderApiKey } from '../../services/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
+import { shouldPreferUserModel } from '../../config/routing-policy';
 
 const PLATFORM_KEY_CONTEXT = 'system.platform_api_configs.apiKey';
 const SKILL_KEY_CONTEXT = 'system.skill_model_configs.apiKey';
@@ -44,32 +45,6 @@ interface Config {
   maxTokens: number;
   privateNetworkPolicy: ResolvedRoute['privateNetworkPolicy'];
 }
-
-/**
- * 学习对话链技能（2026-10-02 模型分组 A/B 拍板）：用户自有 provider 上仅这些技能用
- * 用户自己的模型（agnes 组的 A/B 靶面 = 对话学生本尊：goal 阶段对话 + learn 阶段对话）；
- * 路径/评估/收尾链技能按 skill_model_configs 绑定走 ds（好 key、质量锚定——path 生成
- * 质量锚定整条学习路径）。
- */
-export const LEARN_DIALOGUE_SKILLS = new Set([
-  'teaching-turn',
-  'simulation-learn-turn',
-  'simulation-epistemic-grounding',
-  'teaching-peer-reinforcement',
-  'profile-adaptive-copy',
-  'profile-learning-predict',
-  'simulation-goal-dialogue',
-  // 2026-10-05：跑批把 ds 空出来（外部测试零影响）——这两条一并纳入用户模型优先集。
-  // 只有「调用链从用户自有 provider 起步」（有 user-agent 绑定的上下文，跑批 admin 即此）
-  // 才走用户模型；外部测试者无绑定 → 技能行 ds 照常生效。
-  'goal-conversation',
-  'teaching-opening',
-  // 2026-10-10：teaching-wrapup 与上两条同境——绑定链上技能行 ds 落到无 ds 通道的分组
-  //（实测「No available channel for deepseek-v4.1-flash under group 周卡」8/8 全灭，
-  // wrapup 是链上唯一既被绑定又钉 ds 的环节，整晚 completed 课总结全退 fallback）。
-  // 收口本就是学习对话链的一环，随链走用户模型；外部测试者无绑定不受影响。
-  'teaching-wrapup',
-]);
 
 /** 解析 skill_model_configs.paramOverrides（JSON）。非对象/坏 JSON 一律视为未覆盖。 */
 function parseSkillParamOverrides(raw: unknown): ResolvedRoute['skillParamOverrides'] {
@@ -317,7 +292,7 @@ export class APIRouter {
         platformCache.value = platformRecord;
       }
       const overrides = platformRecord ? this.platformAliasOverrides(platformRecord) : null;
-      const userModelWins = inheritedUserEndpoint && LEARN_DIALOGUE_SKILLS.has(skillId);
+      const userModelWins = inheritedUserEndpoint && shouldPreferUserModel(skillId);
       /* 2026-11-04：模型选择不再分档。Skill 自己写了模型就用它，没写就沿用基础路由
          （最终落到平台那一个默认模型）；要不要长思考由 thinkingMode / reasoningEffort 决定。
          此前这里还有一条「tier=reasoning 且未配模型 → 走平台推理默认」的继承分支，已随

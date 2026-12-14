@@ -12,6 +12,7 @@
 import { createHash } from 'crypto';
 import { resolvePromptCacheMode } from '../../config/models.config';
 import { applyAnthropicCacheBreakpoints } from './wire-format';
+import { resolveExecutionChannel } from './execution-channel';
 import type { WirePrefixFingerprint } from './executor-types';
 import type {
   ChatMessageContent,
@@ -31,7 +32,7 @@ export function resolveSessionAffinityValue(context: ExecutionContext): string {
     || (context.pathId ? `path:${context.pathId}` : '')
     || context.agentId
     || '';
-  if (context.sourceEntry === 'simulation' && context.sessionId) {
+  if (resolveExecutionChannel(context).kind === 'simulation' && context.sessionId) {
     key = `vlsess:${context.sessionId}`;
   }
   return key || 'wenflow-global';

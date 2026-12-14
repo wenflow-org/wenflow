@@ -1,9 +1,12 @@
 /**
  * 出站 LLM 请求限流（RPM，令牌桶）。
  *
- * 两条独立通道（互不共享额度）：
+ * 两条独立通道（互不共享额度），由 `ExecutionChannel.quota` 选择：
  *  - platformRpmLimiter：平台全局出站（真实用户 / 平台自身调用）
- *  - virtualLearnerRpmLimiter：虚拟学习者专属（sourceEntry === 'simulation'）
+ *  - virtualLearnerRpmLimiter：虚拟学习者专属（ExecutionChannel.kind === 'simulation'）
+ *
+ * 身份字段 `sourceEntry === 'simulation'` 仍是追溯口径；策略选择统一走
+ * `resolveExecutionChannel`（见 execution-channel.ts），本模块不自判 sourceEntry。
  *
  * 语义：rpm <= 0 表示不限。超过预算时「等待」而非报错，让自动驾驶自然变慢。
  * 突发额度约 1 秒（capacity = ceil(rpm/60)），避免闲置后一次性打出一分钟的请求。
@@ -197,7 +200,10 @@ function normalizeRpm(value: unknown): number {
 /** 平台全局出站限流（真实用户 / 平台自身调用） */
 export const platformRpmLimiter = new RpmLimiter('platform', 0);
 
-/** 虚拟学习者专属出站限流（sourceEntry === 'simulation'，平台默认模型走此主桶） */
+/**
+ * 虚拟学习者专属出站限流（ExecutionChannel.kind === 'simulation'，平台默认模型走此主桶）。
+ * 由 `virtualLearnerRpmLimit` 配置；配额桶语义见 execution-channel.ts。
+ */
 export const virtualLearnerRpmLimiter = new RpmLimiter('virtual-learner', 0);
 
 /**

@@ -74,8 +74,10 @@ describe('background-job 队列', () => {
   });
 
   test('失败未达上限时回到 pending 并按指数退避排期', async () => {
-    const now = new Date('2026-12-14T10:00:00Z');
-    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts: 3 });
+    /* 不能写死 now：入队默认用真实当前时间，写死一个过去时刻会让 claim 永远抢不到，
+       测试会随着执行时钟越过该时刻而变红（2026-12-14 实测）。入队与抢占共用同一 now。 */
+    const now = new Date();
+    const job = await enqueueBackgroundJob({ jobType: 'demo.fail', maxAttempts: 3, nextRunAt: now });
     await claimNextBackgroundJob({ workerId: WORKER, now });
 
     const status = await failBackgroundJob(job.id, WORKER, new Error('boom'), now);
@@ -108,7 +110,7 @@ describe('background-job 队列', () => {
 
   test('租约过期的 running 行被回收为 pending', async () => {
     const now = new Date();
-    const job = await enqueueBackgroundJob({ jobType: 'demo.stale' });
+    const job = await enqueueBackgroundJob({ jobType: 'demo.stale', nextRunAt: now });
     await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 1_000, now });
 
     const recovered = await recoverExpiredBackgroundJobLeases(
