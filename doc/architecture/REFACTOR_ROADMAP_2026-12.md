@@ -65,9 +65,10 @@ npm run check:build
 - [x] **1.3 `check:quality` 收敛**
   - 38 步串行链拆为 `check:static` / `check:quality:prepare` / `check:contracts` / `check:arch`。
   - 只读检查与写库动作分离（quality check 不再偷偷 `migrate` + `seed`）。
-- [ ] **1.3 遗留：8 个启动脚本收敛为 2 个标准入口**
-  - 现状：`dev` / `dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 仍并存；`dev:entrypoints:check` 已能守住入口清单。
-  - 计划：保留 `npm run dev`（本地）+ `docker-start.sh`（生产），其余归档到 `doc/guides/DEV_SCRIPTS.md` 并标记弃用。
+- [x] **1.3 遗留：启动脚本收敛为 2 个标准入口**
+  - 已删除 `dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 四个别名，只保留 `npm run dev`（跨平台）+ `docker-start.sh`（生产）。
+  - 等价能力保留为参数透传：`npm run dev -- -UseNginx`（本机 Nginx）、`npm run dev -- -Lan [-LanIP <ip>]`（局域网，`start-dev.ps1` 已内置原 `start-lan.ps1` 逻辑）；`start-lan.ps1` 仅留作历史排查存档。
+  - `CONTRIBUTING.md` / `DEPLOYMENT.md` / `DEV_SCRIPTS.md` 已同步；`dev:entrypoints:check` 通过。
 
 ---
 
@@ -93,7 +94,9 @@ npm run check:build
   - 批次 3（其余管理与仿真路由）✅
 - [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地（前端 code 优先、旧文案兜底）。剩余：65 个零散 `Error` 与路由内联 `res.status()` 尚未逐一收敛。
 - [x] **静态门禁**：`route-input:check` 棘轮（文件数 + 每文件裸 body 访问数双口径）已接入 `check:arch`。
-- [ ] **路由资源收敛**：清理 `bootstrap/routers.ts` 两处重叠 `/api/admin` catch-all；模型配置（5 套）、Prompt/Skill（5 套）规划子资源前缀，旧路径 301/alias 过渡。
+- [~] **路由资源收敛**：
+  - [x] `bootstrap/routers.ts` 原两处 `/api/admin` catch-all 已收敛为一处：`adminDevtoolsRoutes` 改挂 `/api/admin/devtools`，路由内部路径同步去掉重复前缀，对外 URL 仍为 `/api/admin/devtools/*`；`adminPlatformRoutes` 保留唯一 `/api/admin` 挂载。
+  - [ ] 模型配置（5 套）、Prompt/Skill（5 套）子资源前缀与旧路径 301/alias 过渡未做。
 
 ### 2.3 轻量前后端共享契约层
 

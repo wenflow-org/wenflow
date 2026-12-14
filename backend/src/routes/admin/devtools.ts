@@ -31,7 +31,7 @@ const devtoolsOutboxRequeueBodySchema = z.object({
   force: z.preprocess((value) => value === true, z.boolean()),
 }).passthrough().default({});
 
-router.post('/devtools/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response) => {
+router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
@@ -116,7 +116,7 @@ router.post('/devtools/advance-time', validateBody(devtoolsAdvanceTimeBodySchema
 // dead 是无出口终态：worker 不再拾取，此前没有任何管理手段。运维修复根因后
 // 先 GET 查看死信清单，确认后 POST 重置回 pending 由 worker 重放。
 
-router.get('/devtools/outbox/dead', async (req: Request, res: Response) => {
+router.get('/outbox/dead', async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {
@@ -137,7 +137,7 @@ router.get('/devtools/outbox/dead', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/devtools/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema), async (req: Request, res: Response) => {
+router.post('/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema), async (req: Request, res: Response) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
     if (!allowed) {

@@ -1,4 +1,5 @@
-﻿# WenFlow LAN Mode Start Script
+﻿# WenFlow LAN Mode Start Script（已弃用入口，保留供历史排查）
+# 新流程：npm run dev -- -Lan [-LanIP 192.168.x.x]（start-dev.ps1 已内置同一套逻辑）
 # Automatically detects local IP, updates CORS, and starts dev services
 
 param(

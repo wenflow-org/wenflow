@@ -57,6 +57,7 @@ node scripts/<名字>.mjs [参数]
 2. **只读脚本不写库**：`audit-*` 全部为只读审计，可安全执行。
 3. **`--strict` 控制失败退出**：门禁类脚本默认 warn + 退出码 0，`--strict` 退出码 1（CI 使用 strict）。
 4. **别名优先**：优先使用根 `package.json` 暴露的 `npm run` 入口（见 §6）。
+5. **启动入口唯一**：本地开发只保留 `npm run dev`（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`），生产只保留 `docker-start.sh`。`dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 已移除；Nginx 模式用 `npm run dev -- -UseNginx`，局域网模式用 `npm run dev -- -Lan [-LanIP <ip>]`。`start-lan.ps1` 仅作历史排查存档，不再有 npm 别名。
 
 ---
 

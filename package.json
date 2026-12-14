@@ -8,10 +8,6 @@
   },
   "scripts": {
     "dev": "node scripts/dev-entry.mjs",
-    "dev:win": "powershell -ExecutionPolicy Bypass -File ./start-dev.ps1",
-    "dev:unix": "bash ./start-dev.sh",
-    "dev:nginx": "powershell -ExecutionPolicy Bypass -File ./start-dev.ps1 -UseNginx",
-    "dev:lan": "powershell -ExecutionPolicy Bypass -File ./start-lan.ps1",
     "env:setup": "node scripts/setup-env.mjs",
     "env:edit": "node scripts/setup-env.mjs --edit",
     "doctor": "node scripts/doctor.mjs",

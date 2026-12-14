@@ -114,8 +114,8 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 ### 局域网调试（Windows）
 
 ```powershell
-npm run dev:lan                       # 自动获取局域网 IP
-.\start-lan.ps1 -LanIP 192.168.31.26  # 或手动指定
+npm run dev -- -Lan                         # 自动获取局域网 IP
+npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 ```
 
 脚本会把局域网 IP 加入 `CORS_ORIGIN`，适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。

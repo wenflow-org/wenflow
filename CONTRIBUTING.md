@@ -279,8 +279,8 @@ Copyright (c) 2026 wenflow-org
 
 | 分类 | 命令 | 说明 |
 |---|---|---|
-| 启动 | `npm run dev` / `dev:win` / `dev:unix` | 跨平台 / Windows / Linux·macOS 启动 |
-| 调试与预览 | `npm run dev:lan` / `dev:nginx` | 局域网真机调试（Windows）/ 本机 Nginx 测试部署 |
+| 启动 | `npm run dev` | 唯一跨平台开发入口（Windows 走 `start-dev.ps1`，其他系统走 `start-dev.sh`）；Nginx 模式用 `npm run dev -- -UseNginx` |
+| 局域网调试（已弃用别名） | `powershell -ExecutionPolicy Bypass -File ./start-lan.ps1` | 仅保留脚本本体供历史排查，不再提供 npm 别名；新流程请用 `npm run dev` + 手动指定 host |
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
 | 门禁 | `npm run check` | 等价于 CI 全部三个阶段 |

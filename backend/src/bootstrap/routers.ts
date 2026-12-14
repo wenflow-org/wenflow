@@ -193,8 +193,8 @@ export function registerRoutes(app: express.Express): void {
   app.use('/api/admin/feedback', ...adminRouteMiddleware, adminFeedbackRoutes);
   app.use('/api/admin/health-center', ...adminRouteMiddleware, adminHealthCenterRoutes);
   app.use('/api/admin/glossary', ...adminRouteMiddleware, adminGlossaryRoutes);
-  // 运维工具（时间推进模拟 / outbox 死信重放）：路由内部自带 /devtools 前缀，直接挂载到 /api/admin
-  app.use('/api/admin', ...adminRouteMiddleware, adminDevtoolsRoutes);
+  // 运维工具（时间推进模拟 / outbox 死信重放）：独立子资源前缀，避免再挂一条 /api/admin catch-all
+  app.use('/api/admin/devtools', ...adminRouteMiddleware, adminDevtoolsRoutes);
   // 成就管理（成就定义 / 解锁记录 / 发放与撤回）：管理权限 + 审计中间件挂载
   app.use('/api/admin/achievements', ...adminRouteMiddleware, adminAchievementsRoutes);
   // 内容管理（学习路径治理）：管理权限 + 审计中间件挂载
