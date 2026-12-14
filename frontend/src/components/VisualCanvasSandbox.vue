@@ -17,6 +17,7 @@
     </header>
     <iframe
       :key="frameKey"
+      ref="frameEl"
       class="wf-sandbox__frame"
       sandbox="allow-scripts"
       :title="title || '知识可视化白板'"
@@ -48,6 +49,7 @@ defineEmits<{
 const frameId = `wfvc_${Math.random().toString(36).slice(2, 10)}`;
 const frameHeight = ref(320);
 const rootEl = ref<HTMLElement | null>(null);
+const frameEl = ref<HTMLIFrameElement | null>(null);
 /**
  * 2026-12-11 学员端走查：板书在两处「没有在可见状态完成首次布局」时会永久空白——
  * ① 会话在后台标签页收到新板，Chrome 冻结了子框架的布局；② 常驻板书栏从小屏切回宽屏时，
@@ -333,6 +335,10 @@ ${'</'}script>
 });
 
 function onMessage(event: MessageEvent) {
+  // 只接受本 iframe 的回执：srcdoc iframe 是不透明源，event.origin 固定为 'null'。
+  // 仅校验 data.id（可被猜中/伪造）不足以阻止其它窗口/脚本伪造高度消息。
+  if (event.source !== frameEl.value?.contentWindow) return;
+  if (event.origin !== 'null') return;
   const data = event.data as { type?: unknown; id?: unknown; height?: unknown } | null;
   if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
   contentReported.value = true;
