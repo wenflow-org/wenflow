@@ -20,7 +20,7 @@ describe('Skill 目录：提示词层失败不给空链接', () => {
   })
 
   it('统计来源从接口透传到 SkillStat', () => {
-    expect(read('src/views/admin/live.ts')).toMatch(/source: st\.source/)
+    expect(read('src/views/admin/live/skills.ts')).toMatch(/source: st\.source/)
     expect(read('src/views/admin/store.ts')).toMatch(/source\?: 'prompt_call_logs' \| 'agent_call_logs' \| 'none'/)
   })
 })
