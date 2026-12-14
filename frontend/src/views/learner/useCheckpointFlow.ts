@@ -7,6 +7,7 @@ import { nextTick, ref, watch, type Ref } from 'vue';
 import { toast } from '@/utils/toast';
 import { aiTeachingAPI, type LessonContract, type LessonReport, type ExitTicket, type LessonPhaseSummary, type MessageResult } from '@/api/aiTeaching';
 import { isCheckpointAlreadyHandled } from '@/utils/checkpoint';
+import { sessionStorageSafe } from '@/utils/storage';
 
 function createCheckpointKey(checkpointId: string): string {
   const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -119,7 +120,7 @@ export function useCheckpointFlow(
     const key = draftKey();
     if (!key) return;
     try {
-      sessionStorage.setItem(key, JSON.stringify({
+      sessionStorageSafe.setItem(key, JSON.stringify({
         checkpointId,
         selectedOptions: selectedOptions.value,
         answerText: answerText.value,
@@ -130,7 +131,7 @@ export function useCheckpointFlow(
   function clearDraft() {
     const key = draftKey();
     if (!key) return;
-    try { sessionStorage.removeItem(key); } catch { /* 同上 */ }
+    try { sessionStorageSafe.removeItem(key); } catch { /* 同上 */ }
   }
   let restoredDraftFor: string | null = null;
   function restoreDraftFor(cp: Record<string, any> | null) {
@@ -138,11 +139,11 @@ export function useCheckpointFlow(
     if (!key || !cp?.id || restoredDraftFor === cp.id) return;
     restoredDraftFor = cp.id;
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = sessionStorageSafe.getItem(key);
       if (!raw) return;
       const draft = JSON.parse(raw);
       if (!draft || draft.checkpointId !== cp.id || Date.now() - Number(draft.ts) > CP_DRAFT_TTL_MS) {
-        sessionStorage.removeItem(key);
+        sessionStorageSafe.removeItem(key);
         return;
       }
       const validIds = new Set((Array.isArray(cp.options) ? cp.options : []).map((o: any) => String(o?.id ?? '')));

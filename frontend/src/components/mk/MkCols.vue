@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { localStorageSafe } from '@/utils/storage'
 
 /**
  * 列显隐公共组件（P1-3）：卡片头「列」入口 + 勾选菜单 + localStorage 持久化。
@@ -118,7 +119,7 @@ function onDocKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   try {
-    const raw = localStorage.getItem(props.storageKey)
+    const raw = localStorageSafe.getItem(props.storageKey)
     if (raw == null) {
       /* 首访：只有在给了 defaultHidden 时才覆盖 v-model 初值。
          若既无本地记录、也无 defaultHidden，不能拿空集覆盖页面传入的 v-model 初值
@@ -143,7 +144,7 @@ onBeforeUnmount(() => {
 })
 
 watch(hidden, (s) => {
-  try { localStorage.setItem(props.storageKey, JSON.stringify([...s])) } catch { /* ignore */ }
+  try { localStorageSafe.setItem(props.storageKey, JSON.stringify([...s])) } catch { /* ignore */ }
 }, { deep: true })
 
 function toggle(key: string) {

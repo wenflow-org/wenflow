@@ -656,6 +656,7 @@ const isDark = useIsDark();
 import { useRoute, useRouter } from 'vue-router';
 import { useGoalLive, type LiveMessage } from './useGoalLive';
 import { forgetRecentGoalForUser, loadRecentGoalsForUser, rememberRecentGoalForUser, withoutResumedEntry, type RecentGoalEntry } from '@/utils/recentGoals';
+import { localStorageSafe } from '@/utils/storage';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
 import GoalProposalPanel from '@/components/goal/GoalProposalPanel.vue';
@@ -935,17 +936,17 @@ function draftKey(): string {
 }
 function saveDraft() {
   try {
-    if (input.value.trim()) localStorage.setItem(draftKey(), input.value);
-    else localStorage.removeItem(draftKey());
+    if (input.value.trim()) localStorageSafe.setItem(draftKey(), input.value);
+    else localStorageSafe.removeItem(draftKey());
   } catch { /* 隐私模式忽略 */ }
 }
 function clearDraft() {
-  try { localStorage.removeItem(draftKey()); } catch { /* 忽略 */ }
+  try { localStorageSafe.removeItem(draftKey()); } catch { /* 忽略 */ }
 }
 /** 回填草稿；命中时返回 true（决定是否聚焦） */
 function restoreDraft(): boolean {
   try {
-    const v = localStorage.getItem(draftKey());
+    const v = localStorageSafe.getItem(draftKey());
     if (!v) return false;
     input.value = v;
     return true;

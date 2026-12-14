@@ -286,6 +286,7 @@ import { useEscape } from './useEscape';
 import { isAdminAuthError, isAdminNetworkRestricted, isAdminPermissionError } from './adminSessionError';
 import { useIsDark } from '@/composables/useIsDark';
 import { toast } from '@/utils/toast';
+import { localStorageSafe, STORAGE_KEYS } from '@/utils/storage';
 import '@/styles/mk-primitives.css';
 
 /* 整页二级详情（?view=&id=）也走全站统一的 Esc 关浮层通道：LIFO 栈保证盖在详情上的
@@ -753,8 +754,8 @@ function crumbBack() {
 /* 多标签页已删除（2026-09-19）：实测切标签不保状态（无 keep-alive，滚动/筛选被重置）、切走丢 URL 查询，
    却常驻 36px 并复制侧栏导航。子页/子标签现已全部 URL 直达，导航统一为「侧栏 + 面包屑 + 深链」。 */
 try {
-  localStorage.removeItem('wf_admin_tabs')
-  localStorage.removeItem('wf_admin_pinned_tabs')
+  localStorageSafe.removeItem(STORAGE_KEYS.WF_ADMIN_TABS)
+  localStorageSafe.removeItem(STORAGE_KEYS.WF_ADMIN_PINNED_TABS)
 } catch { /* 隐私模式忽略 */ }
 
 async function boot() {

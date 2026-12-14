@@ -1388,6 +1388,7 @@ import { END_WITHOUT_FINISH_LABEL, resolveClosureGateCopy, shouldShowFinishGapBa
 import * as VueRouter from 'vue-router';
 import { useOnline } from '@/composables/useOnline';
 import request, { API_BASE_URL } from '@/utils/api';
+import { localStorageSafe, sessionStorageSafe } from '@/utils/storage';
 import { aiTeachingAPI, createTeachingIdempotencyKey, type TeachingMessageImage, type ExitTicket, type LessonContract, type LessonReport, type LessonPhaseSummary, type LessonPhaseName, type LessonPhaseStatePayload, type TeachingFigurePayload, type TeachingClosureProposal } from '@/api/aiTeaching';
 import { readMaterialSection } from '@/api/materials';
 import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
@@ -1482,10 +1483,10 @@ function startSessionByMode() {
    存 localStorage（'1'/'0'），开课时随 session 创建参数固化进会话；本页 ⋯ 菜单可改，
    改动对**下一节课**生效（当前会话已按开课时设定执行）。 */
 const WEB_SUPPLEMENT_KEY = 'wenflow_allow_web_supplement';
-const webSupplementAllowed = ref(localStorage.getItem(WEB_SUPPLEMENT_KEY) !== '0');
+const webSupplementAllowed = ref(localStorageSafe.getItem(WEB_SUPPLEMENT_KEY) !== '0');
 function toggleWebSupplement(): void {
   webSupplementAllowed.value = !webSupplementAllowed.value;
-  localStorage.setItem(WEB_SUPPLEMENT_KEY, webSupplementAllowed.value ? '1' : '0');
+  localStorageSafe.setItem(WEB_SUPPLEMENT_KEY, webSupplementAllowed.value ? '1' : '0');
   toast.info(webSupplementAllowed.value ? '已开启联网查资料（下节生效）' : '已关闭联网查资料（下节生效）');
 }
 
@@ -3118,15 +3119,15 @@ const INFLIGHT_KEY_PREFIX = 'wf.learn.inflight.';
 interface InflightMarker { text: string; revision: number; ts: number; key?: string; imageCount?: number }
 function markInflight(sessionId: string, text: string, revision: number, idempotencyKey: string, imageCount = 0) {
   try {
-    window.sessionStorage.setItem(INFLIGHT_KEY_PREFIX + sessionId, JSON.stringify({ text, revision, ts: Date.now(), key: idempotencyKey, imageCount } satisfies InflightMarker));
+    sessionStorageSafe.setItem(INFLIGHT_KEY_PREFIX + sessionId, JSON.stringify({ text, revision, ts: Date.now(), key: idempotencyKey, imageCount } satisfies InflightMarker));
   } catch { /* 隐私模式/配额不足：留痕失败不阻断发送 */ }
 }
 function clearInflight(sessionId: string) {
-  try { window.sessionStorage.removeItem(INFLIGHT_KEY_PREFIX + sessionId); } catch { /* ignore */ }
+  try { sessionStorageSafe.removeItem(INFLIGHT_KEY_PREFIX + sessionId); } catch { /* ignore */ }
 }
 function readInflight(sessionId: string): InflightMarker | null {
   try {
-    const raw = window.sessionStorage.getItem(INFLIGHT_KEY_PREFIX + sessionId);
+    const raw = sessionStorageSafe.getItem(INFLIGHT_KEY_PREFIX + sessionId);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as InflightMarker;
     return parsed && typeof parsed.text === 'string' ? parsed : null;

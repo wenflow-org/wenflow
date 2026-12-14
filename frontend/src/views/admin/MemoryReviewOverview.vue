@@ -348,6 +348,7 @@ import ScopeSegmentedControl from '@/components/mk/ScopeSegmentedControl.vue'
 import { BUSINESS_SCOPE_HINT, type ScopeValue } from '@/components/mk/scopeSegmented'
 import { useRowMenu } from './useRowMenu'
 import MkCols from '@/components/mk/MkCols.vue'
+import { localStorageSafe } from '@/utils/storage'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
@@ -621,7 +622,7 @@ const mrDefaultHidden = computed<string[]>(() => {
 const MR_COLS_STORAGE_KEY = 'wf_memory_review_hidden_cols'
 function applyZeroColumnDefault() {
   try {
-    if (localStorage.getItem(MR_COLS_STORAGE_KEY) != null) return
+    if (localStorageSafe.getItem(MR_COLS_STORAGE_KEY) != null) return
     const zero = mrDefaultHidden.value
     if (!zero.length) return
     if (mrHiddenCols.value.has('scatter')) return

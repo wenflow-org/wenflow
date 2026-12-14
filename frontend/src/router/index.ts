@@ -4,6 +4,7 @@ import { useUserStore } from '../stores/user';
 import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } from '../api/adminApi';
 import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
+import { sessionStorageSafe } from '../utils/storage';
 import { legacyRedirects } from './legacyRedirects';
 
 function syncThemeForRoute(_path: string) {
@@ -192,7 +193,7 @@ function saveDockScrollPosition() {
   const key = dockScrollKey();
   if (!el || !key) return;
   try {
-    sessionStorage.setItem(key, String(el.scrollTop));
+    sessionStorageSafe.setItem(key, String(el.scrollTop));
   } catch {
     /* 隐私模式/配额满：恢复失败最多回到顶部，不影响导航 */
   }
@@ -236,7 +237,7 @@ async function restoreDockScrollPosition(
   let top = 0;
   if (key) {
     try {
-      const raw = sessionStorage.getItem(key);
+      const raw = sessionStorageSafe.getItem(key);
       if (raw !== null) top = Number(raw) || 0;
     } catch {
       /* 读不到就回顶 */

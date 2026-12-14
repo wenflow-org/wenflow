@@ -12,6 +12,7 @@ import {
   migrateLegacyGoalConversationStorage,
   removeGoalConversationStorage
 } from '../utils/sessionCleanup';
+import { localStorageSafe, STORAGE_KEYS } from '../utils/storage';
 import { toast } from '../utils/toast';
 
 export const useUserStore = defineStore('user', () => {
@@ -38,8 +39,8 @@ export const useUserStore = defineStore('user', () => {
     user.value = profile as UserProfile;
     // 会话已确立，撤销 restoreFromCookie 的未登录负缓存（若还挂着会误拦 60s）
     restoreFailedAt = 0;
-    localStorage.setItem(USER_SESSION_KEY, '1');
-    localStorage.setItem('user', JSON.stringify(profile));
+    localStorageSafe.setItem(USER_SESSION_KEY, '1');
+    localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(profile));
   }
 
   async function login(name: string, password: string, remember = true) {
@@ -90,7 +91,7 @@ export const useUserStore = defineStore('user', () => {
     try {
       const profile = await userAPI.getProfile();
       user.value = profile;
-      localStorage.setItem('user', JSON.stringify(profile));
+      localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(profile));
       noteProfileFetched();
     } catch (err: any) {
       error.value = err.message || '获取用户信息失败';
@@ -109,7 +110,7 @@ export const useUserStore = defineStore('user', () => {
   const profileFetchedAt = ref(0);
   function noteProfileFetched() {
     profileFetchedAt.value = Date.now();
-    localStorage.setItem(PROFILE_FETCHED_AT_KEY, String(profileFetchedAt.value));
+    localStorageSafe.setItem(PROFILE_FETCHED_AT_KEY, String(profileFetchedAt.value));
   }
 
   /* 守卫专用档案读取（审计 #10：路由守卫不再每次导航都请求 profile）。
@@ -131,7 +132,7 @@ export const useUserStore = defineStore('user', () => {
       try {
         const profile = await userAPI.getProfile();
         user.value = profile;
-        localStorage.setItem('user', JSON.stringify(profile));
+        localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(profile));
         noteProfileFetched();
         return profile;
       } catch {
@@ -148,7 +149,7 @@ export const useUserStore = defineStore('user', () => {
   function markOnboardingCompleted() {
     if (!user.value) return;
     user.value = { ...user.value, onboardingCompleted: true };
-    localStorage.setItem('user', JSON.stringify(user.value));
+    localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(user.value));
   }
 
   /* ISSUE-12:HttpOnly 会话有效但本地标记/档案丢失(清站点数据、隐私清理)时,
@@ -188,7 +189,7 @@ export const useUserStore = defineStore('user', () => {
     try {
       const updated = await userAPI.updateProfile(data);
       user.value = updated;
-      localStorage.setItem('user', JSON.stringify(updated));
+      localStorageSafe.setItem(STORAGE_KEYS.USER, JSON.stringify(updated));
       noteProfileFetched();
       return updated;
     } catch (err: any) {
@@ -229,7 +230,7 @@ export const useUserStore = defineStore('user', () => {
       user.value = null;
       return;
     }
-    const storedUser = localStorage.getItem('user');
+    const storedUser = localStorageSafe.getItem(STORAGE_KEYS.USER);
     if (!storedUser) return;
     try {
       user.value = JSON.parse(storedUser);
@@ -241,9 +242,9 @@ export const useUserStore = defineStore('user', () => {
   function initFromStorage() {
     // 旧版最近会话键没有账号归属：无论当前是否登录，都只能丢弃，不能迁移。
     dropLegacyRecentGoalsStorage();
-    const storedUser = localStorage.getItem('user');
+    const storedUser = localStorageSafe.getItem(STORAGE_KEYS.USER);
     // 无时间戳（旧版写入/被清理）按 0 处理：false 缓存冷启动即过期，首次导航重拉一次自愈
-    profileFetchedAt.value = Number(localStorage.getItem(PROFILE_FETCHED_AT_KEY)) || 0;
+    profileFetchedAt.value = Number(localStorageSafe.getItem(PROFILE_FETCHED_AT_KEY)) || 0;
     hasSession.value = hasUserSession();
     if (storedUser && hasSession.value) {
       try {
@@ -251,7 +252,7 @@ export const useUserStore = defineStore('user', () => {
         // 升级一次性迁移：启动时无切号动作，残留旧键必属当前登录用户，归到其作用域键
         if (user.value?.id) migrateLegacyGoalConversationStorage(user.value.id);
       } catch (err) {
-        localStorage.removeItem('user');
+        localStorageSafe.removeItem(STORAGE_KEYS.USER);
         dropLegacyGoalConversationStorage();
       }
     } else {

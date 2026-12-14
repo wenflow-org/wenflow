@@ -3,6 +3,7 @@
 import { setAuthFlashMessage } from '@/utils/authFlash';
 import { clearUserLocalState } from '@/utils/sessionCleanup';
 import { createApiClient } from '@/utils/http';
+import { localStorageSafe, sessionStorageSafe, STORAGE_KEYS } from '@/utils/storage';
 import type { ErrorCode } from '@wenflow/contracts';
 
 const ADMIN_SESSION_REQUEST_TIMEOUT_MS = 10000;
@@ -39,8 +40,8 @@ export function isAdminSessionClearBroadcast(value: string | null): boolean {
 }
 
 export const hasAdminSession = (): boolean =>
-  localStorage.getItem(ADMIN_SESSION_KEY) === '1'
-  || sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
+  localStorageSafe.getItem(ADMIN_SESSION_KEY) === '1'
+  || sessionStorageSafe.getItem(ADMIN_SESSION_KEY) === '1';
 
 function createCommandId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -161,16 +162,16 @@ export { adminAxios };
 
 /** 清除管理员会话的所有本地标记，并默认通知其他标签页 */
 export function clearAdminSession(notifyOtherTabs = true): void {
-  localStorage.removeItem('admin_user');
-  sessionStorage.removeItem('admin_user');
-  localStorage.removeItem(ADMIN_SESSION_KEY);
-  sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  localStorageSafe.removeItem(STORAGE_KEYS.ADMIN_USER);
+  sessionStorageSafe.removeItem(STORAGE_KEYS.ADMIN_USER);
+  localStorageSafe.removeItem(ADMIN_SESSION_KEY);
+  sessionStorageSafe.removeItem(ADMIN_SESSION_KEY);
   // 管理员登出同步清除投影令牌（真实凭据，防止残留放行受保护路由）
   clearUserLocalState();
 
   if (notifyOtherTabs) {
     try {
-      localStorage.setItem(ADMIN_SESSION_CLEAR_EVENT_KEY, JSON.stringify({
+      localStorageSafe.setItem(ADMIN_SESSION_CLEAR_EVENT_KEY, JSON.stringify({
         source: adminSessionTabId,
         nonce: createCommandId()
       }));
@@ -182,9 +183,9 @@ export function clearAdminSession(notifyOtherTabs = true): void {
 
 /** 记录管理员会话标记（remember 决定存 localStorage 还是 sessionStorage） */
 export function markAdminSession(remember: boolean): void {
-  localStorage.removeItem(ADMIN_SESSION_KEY);
-  sessionStorage.removeItem(ADMIN_SESSION_KEY);
-  const storage = remember ? localStorage : sessionStorage;
+  localStorageSafe.removeItem(ADMIN_SESSION_KEY);
+  sessionStorageSafe.removeItem(ADMIN_SESSION_KEY);
+  const storage = remember ? localStorageSafe : sessionStorageSafe;
   storage.setItem(ADMIN_SESSION_KEY, '1');
 }
 

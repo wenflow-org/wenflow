@@ -83,6 +83,7 @@ import { Eye, EyeOff } from 'lucide-vue-next';
 import { toast } from '@/utils/toast';
 import { consumeAuthFlashMessage } from '@/utils/authFlash';
 import { useUserStore } from '@/stores/user';
+import { localStorageSafe } from '@/utils/storage';
 import { authAPI } from '@/api/auth';
 import V2AuthLayout from './V2AuthLayout.vue';
 
@@ -94,10 +95,10 @@ const loading = ref(false);
 const LAST_NAME_KEY = 'v2_last_username';
 /** 本机存着用户名 = 这台设备上登录过；否则按首次到访对待，文案不预设「上次」（走查 2026-10-08 #31）。
     刻意取挂载时的快照，不跟着输入框走：否则用户刚敲第一个字符，副标题就会跳成「上次停下的地方」。 */
-const returningUser = Boolean(localStorage.getItem(LAST_NAME_KEY));
+const returningUser = Boolean(localStorageSafe.getItem(LAST_NAME_KEY));
 
 const form = reactive({
-  name: localStorage.getItem(LAST_NAME_KEY) || '',
+  name: localStorageSafe.getItem(LAST_NAME_KEY) || '',
   password: ''
 });
 const errors = reactive({ name: '', password: '' });
@@ -164,8 +165,8 @@ async function handleLogin() {
   try {
     await userStore.login(form.name, form.password, remember.value);
     // 「记住我」勾选才记住用户名：未勾选仍写入会让勾选框语义落空（走查 2026-09-27 P3）
-    if (remember.value) localStorage.setItem(LAST_NAME_KEY, form.name);
-    else localStorage.removeItem(LAST_NAME_KEY);
+    if (remember.value) localStorageSafe.setItem(LAST_NAME_KEY, form.name);
+    else localStorageSafe.removeItem(LAST_NAME_KEY);
     toast.success('登录成功');
     // 新用户引导：未完成 onboarding → 跳转引导页
     if (userStore.user?.onboardingCompleted === false) {

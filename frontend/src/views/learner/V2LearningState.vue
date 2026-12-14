@@ -606,6 +606,7 @@ import { getActivePinia } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import request from '@/utils/api';
 import { toast } from '@/utils/toast';
+import { localStorageSafe } from '@/utils/storage';
 import { metricsAPI } from '@/api/metrics';
 import { learningAPI } from '@/api/learning';
 import { aiTeachingAPI } from '@/api/aiTeaching';
@@ -1574,7 +1575,7 @@ function dismissStorageKey(userId?: string | null): string {
   return userId ? `${DISMISS_KEY}:${userId}` : DISMISS_KEY;
 }
 function loadDismissedAdvisories(userId?: string | null): string[] {
-  try { return JSON.parse(localStorage.getItem(dismissStorageKey(userId)) || '[]') as string[]; } catch { return []; }
+  try { return JSON.parse(localStorageSafe.getItem(dismissStorageKey(userId)) || '[]') as string[]; } catch { return []; }
 }
 const dismissedAdvisories = ref<string[]>(loadDismissedAdvisories(userStore?.user?.id));
 if (userStore) {
@@ -1586,7 +1587,7 @@ function dismissDecision(card: DecisionCard) {
   if (!dismissedAdvisories.value.includes(card.id)) {
     dismissedAdvisories.value = [...dismissedAdvisories.value, card.id];
   }
-  try { localStorage.setItem(dismissStorageKey(userStore?.user?.id), JSON.stringify(dismissedAdvisories.value)); } catch { /* ignore */ }
+  try { localStorageSafe.setItem(dismissStorageKey(userStore?.user?.id), JSON.stringify(dismissedAdvisories.value)); } catch { /* ignore */ }
   if (adjustPreview.value?.cardId === card.id) adjustPreview.value = null;
 }
 

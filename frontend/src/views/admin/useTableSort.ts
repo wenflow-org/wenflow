@@ -21,6 +21,7 @@
  *   watch([sortKey, sortDir], () => reload({ sort: sortKey.value, order: sortDir.value }))
  */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { localStorageSafe } from '@/utils/storage'
 
 export type SortDir = 'asc' | 'desc'
 export type SortValue = string | number | boolean | null | undefined
@@ -71,7 +72,7 @@ interface SortSnapshot {
 function readSnapshot(storageKey: string | undefined, keys: string[]): SortSnapshot | null {
   if (!storageKey) return null
   try {
-    const raw = localStorage.getItem(storageKey)
+    const raw = localStorageSafe.getItem(storageKey)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { key?: unknown; dir?: unknown }
     if (typeof parsed.key !== 'string' || !keys.includes(parsed.key)) return null
@@ -105,7 +106,7 @@ export function useTableSort<T>(options: UseTableSortOptions<T>): UseTableSort<T
   function persist() {
     if (!options.storageKey) return
     try {
-      localStorage.setItem(options.storageKey, JSON.stringify({ key: sortKey.value, dir: sortDir.value }))
+      localStorageSafe.setItem(options.storageKey, JSON.stringify({ key: sortKey.value, dir: sortDir.value }))
     } catch {
       /* 配额/隐私模式：忽略 */
     }

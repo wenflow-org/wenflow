@@ -192,6 +192,7 @@ const isDark = useIsDark();
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import api from '@/utils/api'
+import { sessionStorageSafe } from '@/utils/storage'
 
 const router = useRouter()
 const route = useRoute()
@@ -236,10 +237,10 @@ async function markDone() {
   userStore.markOnboardingCompleted()
   try {
     await api.post('/users/me/onboarding')
-    sessionStorage.removeItem(ONBOARDING_PENDING_KEY)
+    sessionStorageSafe.removeItem(ONBOARDING_PENDING_KEY)
   } catch {
     /* 失败不阻塞导航；写待补发标记，下次进入本页且仍为登录态时静默补发一次 */
-    try { sessionStorage.setItem(ONBOARDING_PENDING_KEY, '1') } catch { /* 隐私模式等下拿不到 sessionStorage，静默放弃 */ }
+    try { sessionStorageSafe.setItem(ONBOARDING_PENDING_KEY, '1') } catch { /* 隐私模式等下拿不到 sessionStorage，静默放弃 */ }
   }
 }
 
@@ -252,7 +253,7 @@ onMounted(async () => {
     router.replace(safeRedirect.value || '/dashboard')
     return
   }
-  if (sessionStorage.getItem(ONBOARDING_PENDING_KEY) && userStore.isLoggedIn) {
+  if (sessionStorageSafe.getItem(ONBOARDING_PENDING_KEY) && userStore.isLoggedIn) {
     markDone()
   }
 })

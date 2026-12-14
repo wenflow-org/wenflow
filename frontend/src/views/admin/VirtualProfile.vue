@@ -1181,6 +1181,7 @@ import { formatTime } from './cockpitFormat'
 import { personaDisplayName, knowledgeLevelText, stripTemplateBackground } from './cardDisplay'
 import { adminVirtualLearnersApi, adminLearnerModelsApi } from '@/api/adminApi'
 import { clearProjectionToken, setProjectionToken } from '@/utils/projection'
+import { localStorageSafe } from '@/utils/storage'
 import { LEARNER_METRICS, LEARNER_METRIC_BAND_HUNDRED, toneOfHundred } from '@/utils/learnerMetrics'
 import { loadCaliber } from './opsShared'
 import { useEscape } from './useEscape'
@@ -1643,7 +1644,7 @@ function recordProjectionTokenExpiry(payload: { token: string; expiresAt: number
   // 服务端给不出可信日期时，按后端 30min TTL 兜底记账（宁可早清也不留无法清理的孤儿 token）
   const exp = Number(payload?.expiresAt)
   const at = Number.isFinite(exp) && exp > 0 ? exp : Date.now() + PROJECTION_TOKEN_TTL_MS
-  localStorage.setItem(PROJECTION_TOKEN_EXPIRES_KEY, String(at))
+  localStorageSafe.setItem(PROJECTION_TOKEN_EXPIRES_KEY, String(at))
   projectionTokenExpiresAt.value = at
 }
 
@@ -1652,14 +1653,14 @@ function purgeExpiredProjectionToken() {
   let exp = projectionTokenExpiresAt.value
   if (exp == null) {
     // ref 为空时以 localStorage 为准（覆盖其他页签/上次会话留下的残留）
-    const raw = Number(localStorage.getItem(PROJECTION_TOKEN_EXPIRES_KEY))
+    const raw = Number(localStorageSafe.getItem(PROJECTION_TOKEN_EXPIRES_KEY))
     if (!Number.isFinite(raw) || raw <= 0) return
     exp = raw
     projectionTokenExpiresAt.value = raw
   }
   if (Date.now() < exp) return
   clearProjectionToken() // token + context（utils 已封装）
-  localStorage.removeItem(PROJECTION_TOKEN_EXPIRES_KEY)
+  localStorageSafe.removeItem(PROJECTION_TOKEN_EXPIRES_KEY)
   projectionTokenExpiresAt.value = null
 }
 

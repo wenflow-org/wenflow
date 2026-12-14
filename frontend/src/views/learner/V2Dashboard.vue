@@ -377,6 +377,7 @@ import { Box, Medal, Sparkles, BookOpen } from 'lucide-vue-next';
 import request from '@/utils/api';
 import { learningAPI } from '@/api/learning';
 import { toast } from '@/utils/toast';
+import { localStorageSafe } from '@/utils/storage';
 import { useUserStore } from '@/stores/user';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
@@ -912,7 +913,7 @@ const pendingControl = computed<Record<string, any> | null>(() => {
   const uid = userStore.user?.id;
   const key = uid ? `${DISMISSED_ADVISORIES_KEY}:${uid}` : DISMISSED_ADVISORIES_KEY;
   let dismissed: string[] = [];
-  try { dismissed = JSON.parse(localStorage.getItem(key) || '[]'); } catch { /* ignore */ }
+  try { dismissed = JSON.parse(localStorageSafe.getItem(key) || '[]'); } catch { /* ignore */ }
   return list.find((d: Record<string, any>) => d?.kind === 'path-adjust' && !dismissed.includes(d?.id)) || null;
 });
 

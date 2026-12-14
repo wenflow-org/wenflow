@@ -23,7 +23,9 @@
     "design:tokens:diff": "node scripts/wf-token-probe.mjs --diff",
     "tokens:literals:check": "node scripts/check-token-literals.mjs",
     "tokens:literals:baseline": "node scripts/check-token-literals.mjs --update",
-    "format": "prettier --write src/"
+    "format": "prettier --write src/",
+    "storage:access:check": "node scripts/check-storage-access.mjs",
+    "storage:access:update": "node scripts/check-storage-access.mjs --update"
   },
   "dependencies": {
     "@wenflow/contracts": "file:../packages/contracts",
