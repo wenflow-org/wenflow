@@ -1,6 +1,6 @@
 # 字段方向评测夹具
 
-一个夹具 = 一个 skill 的一次真实业务场景。评测脚本 `src/scripts/eval-field-direction.ts`
+一个夹具 = 一个 skill 的一次真实业务场景。评测脚本 `tools/experiments/eval-field-direction.ts`
 用它跑真实模型，验证「给这段上下文 + 该 skill 的 core 编译产物，字段能否稳定产出、方向是否对」。
 
 ## 为什么是行为评测
@@ -39,19 +39,19 @@
 
 ```bash
 # 只校验夹具与 core 字段对齐（不调模型）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --dry
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
 
 # 实跑（默认 runs=2、判官开启）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --runs=2
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
 
 # 单轮超时保护（默认 360s）：provider 卡住时该轮直接判失败，继续下一轮
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --timeout-ms=120000
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --timeout-ms=120000
 
 # 有字段不稳定时退出码 1
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=goal-conversation --strict
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
 
 # 清理评测写入的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
 ```
 
 判据：同一个字段在**每一次 run** 都通过（结构核对 + 判官语义判定）才算 `STABLE`。
@@ -79,7 +79,7 @@ npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
 跑法（发版前或大改提示词后，按需挑几条）：
 
 ```bash
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts \
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts \
   --skill=goal-conversation \
   --fixture=eval-fixtures/field-direction/goal-conversation.exit-signal.json \
   --runs=3 --strict

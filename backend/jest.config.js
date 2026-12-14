@@ -6,7 +6,9 @@ process.env.TZ = 'Asia/Shanghai';
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  roots: ['<rootDir>/src'],
+  // tools/ 收纳迁出 src 的实验与运维脚本（Phase 1.1）；其测试随之迁移，这里必须一并纳入
+  // 否则「移出去」会静默变成「不再跑」。
+  roots: ['<rootDir>/src', '<rootDir>/tools'],
   testMatch: ['**/__tests__/**/*.test.ts'],
   // 默认走快速 transform（isolatedModules，只转译、不做类型诊断）。ts-jest 的完整模式会在转译时
   // 逐文件做语义检查——冷缓存下实测 48 个 service 套件 1m55s → 37s（2026-12-05）。

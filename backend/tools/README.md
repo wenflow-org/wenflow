@@ -12,11 +12,8 @@ npx ts-node --transpile-only tools/experiments/audit-skill-latency.ts --days=7
 npx ts-node --transpile-only tools/ops/kc-maintenance.ts --help
 ```
 
-类型检查（不产出）：
-
-```bash
-npx tsc --noEmit --project tools/tsconfig.json
-```
+类型检查（不产出）：`npm --prefix backend run typecheck:tools`（等价于 `tsc -p tools/tsconfig.json`，已挂在 `check:static`）。
+目录内的 `__tests__/` 会被 jest 收集（`jest.config.js` 的 roots 含 `<rootDir>/tools`）——脚本移出 `src/` 时测试必须一起移，否则会静默不再执行。
 
 约定：
 

@@ -5,7 +5,7 @@
  * 多除了一个 10（0-100 私有公式时代的遗留），而 `calculateLSS` 已 clamp 到 0-10 →
  * 线上出现 lss=0.4 / ktl≈1 / lf≈1 / lsb≈0 的"看起来毫无压力"的状态，
  * 而消费者阈值按 0-10 写（lf≥6 判疲劳、ktl≥6 判可加速），导致 20 人中 17 人的
- * 难度/节奏自适应分支静默失效（见 src/scripts/audit-learning-metrics-scale.ts）。
+ * 难度/节奏自适应分支静默失效（见 tools/experiments/audit-learning-metrics-scale.ts）。
  */
 import { learningStateService } from '../../learning/learning-state.service';
 import { updateLearningMetrics } from '../LearningMetricService';

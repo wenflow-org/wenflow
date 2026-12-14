@@ -122,7 +122,7 @@ Windows rename EPERM 有「回退直接写」的处理，`model-providers.servic
 - 修改白名单中的旧文件时，顺手把 `any` 换成具体类型；改干净后请把该文件从白名单中删掉（白名单只减不增）。
 - 不要把规则改回 `warn`，也不要为了让新代码通过而扩大白名单。
 
-后端 `npm run lint` 另带 `--max-warnings 3542`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
+后端 `npm run lint` 另带 `--max-warnings 3518`：存量 warning（当前全是 `no-unused-vars`）只许减少，新增会直接失败。清理后请把上限同步下调；不要为过门禁上调数字。
 
 ## 四、Prompt 与 Skill 改动铁律（File-as-Truth）
 
@@ -158,16 +158,16 @@ npm run prompts:core:check     # 对账
 ```bash
 cd backend
 # 只校验夹具与 core 字段对齐，不调模型
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --dry
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --dry
 
 # 实跑（真实网关；默认沿用 core params 的温度与 maxTokens）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=teaching-turn --runs=2
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=teaching-turn --runs=2
 
 # 有字段不稳定时退出码 1（人工批次把关用）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --skill=goal-conversation --strict
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --skill=goal-conversation --strict
 
 # 清理评测写入 dev.db 的遥测（按 traceId 精确删除，不碰业务行）
-npx ts-node --transpile-only src/scripts/eval-field-direction.ts --clean
+npx ts-node --transpile-only tools/experiments/eval-field-direction.ts --clean
 ```
 
 夹具放在 `backend/eval-fixtures/field-direction/<skillId>.json`，格式见同目录 README。

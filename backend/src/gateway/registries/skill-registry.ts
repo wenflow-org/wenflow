@@ -246,7 +246,7 @@ export class SkillRegistry {
       console.warn(
         `[skill-registry] 跳过 ${orphans.length} 条无代码实现的僵尸注册（DB 残留，不参与运行）：`
         + `${orphans.sort().join(', ')}`
-        + '；清理见 backend/src/scripts/skills-maintenance.ts --mode=orphans'
+        + '；清理见 backend/tools/ops/skills-maintenance.ts --mode=orphans'
       );
     }
   }

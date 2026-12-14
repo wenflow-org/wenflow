@@ -702,7 +702,7 @@ const SHORT_ANSWER_RUBRIC_JUDGE_SYSTEM_PROMPT = [
  *   该回合判分缺席、退化成 model-reference 弱证据；
  * - 同一请求 mt=800 时 reasoning 609 + 正文 79，判分正常。
  *
- * 这与 `src/scripts/eval-field-direction.ts` 里「300 token 被 reasoning 吃光」是同一个坑，
+ * 这与 `tools/experiments/eval-field-direction.ts` 里「300 token 被 reasoning 吃光」是同一个坑，
  * 那边也是把预算抬到 1200。这里对齐。预算是上限不是开销：不思考的模型仍只花几十 token。
  */
 const RUBRIC_JUDGE_MAX_TOKENS = 1200;
