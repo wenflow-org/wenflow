@@ -93,6 +93,7 @@ import { useRouter } from 'vue-router';
 import { adminPromptWorkbenchApi } from '@/api/adminApi';
 import MkEmptyState from '@/components/mk/MkEmptyState.vue';
 import { errMsg, liveRefreshSeq } from './live'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { toast } from '@/utils/toast'
 import Pagination from './Pagination.vue';
 import AdminSkeletonTable from './SkeletonTable.vue';
@@ -145,9 +146,9 @@ function statusBadge(status: string) {
   return 'mk-badge--muted';
 }
 
-/** 编辑统一入口：Skill 详情页「协议」页签（2026-10-15 设计页平铺进详情页，落 ?view=skill&id=&skdTab=protocol） */
+/** 编辑统一入口：Skill 详情页「协议」页签（2026-10-15 设计页平铺进详情页，落详情路径 + ?skdTab=protocol） */
 function openDesign(skillId: string) {
-  void router.push({ path: '/admin/skills', query: { view: 'skill', id: skillId, skdTab: 'protocol' } });
+  void router.push({ path: detailPathOf('skills', 'skill', skillId), query: { skdTab: 'protocol' } });
 }
 
 async function loadList() {

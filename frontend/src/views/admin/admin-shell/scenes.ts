@@ -11,9 +11,11 @@
  * 这里只在它之上补组件加载器与详情页类型，避免出现第二份导航清单。
  */
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
+import { RouterView } from 'vue-router'
 import { ADMIN_SCENES as NAV_SCENES } from '../manifest'
 import AdminSkeletonTable from '../SkeletonTable.vue'
 import type { SubPageView } from '../store'
+import { detailSegmentsFor } from './detailPaths'
 
 // 子页面按需加载（拍板 2026-08-21）：静态全量引入曾把整个管理台打成单个 696KB 路由包；
 // 异步化后各 tab 首次点击时加载，显著缩小首包。
@@ -131,8 +133,11 @@ export const SCENE_COMPONENTS: Readonly<Record<string, Component>> = {
 };
 
 /**
- * 二级详情页注册表（?view=&id=）。
- * 本轮不改详情 URL 形态：scene 页面继续 openSubPage，壳层按 query 渲染对应详情组件。
+ * 二级详情页注册表（路径化后的组件映射）。
+ *
+ * Phase 3.1.2 收尾：详情 URL 从 `?view=&id=` 改为场景路由下的子路径
+ * （见 ./detailPaths.ts 的路径表），这里只负责「详情类型 → 组件」。
+ * 所有详情类型都会挂到每个场景下，旧书签（任意场景 + 任意 view）仍可直达。
  */
 export const DETAIL_COMPONENTS: Readonly<Record<string, Component>> = {
   learner: LearnerDetail,
@@ -150,6 +155,48 @@ export const DETAIL_COMPONENTS: Readonly<Record<string, Component>> = {
   card: CardDetailPage,
   'card-import': CardImportPage
 };
+
+export interface AdminDetailRouteDef {
+  /** 相对场景路由的子路径（含 `:id` 占位；card-import 无占位） */
+  path: string
+  /** 详情类型：写进路由 meta.subPageView，作为 route → subPage 的唯一来源 */
+  view: SubPageView
+  component: Component
+}
+
+/**
+ * 为场景生成全部详情子路由。
+ *
+ * 有意不按 SCENE_DETAIL_VIEWS 裁剪：旧深链允许「任意场景 + 任意 view」，
+ * 少注册一条就会出现「旧链接打不开」。路由层只负责把类型映射到组件，
+ * 具体入口仍由各业务页面决定。
+ */
+export function detailRoutesOf(sceneId: string): AdminDetailRouteDef[] {
+  return (Object.keys(DETAIL_COMPONENTS) as SubPageView[]).map((view) => ({
+    path: detailSegmentsFor(sceneId, view),
+    view,
+    // 与场景组件同一套包装：路由记录里放普通组件，避免 Router 对 defineAsyncComponent 发警告
+    component: routeComponentOfDetail(view)
+  }))
+}
+
+/** 详情组件包装（同 routeComponentOf：保留 asyncPage 的骨架/重试兜底） */
+function routeComponentOfDetail(view: SubPageView): Component {
+  const page = DETAIL_COMPONENTS[view]
+  return defineComponent({
+    name: `AdminDetail_${view}`,
+    setup: () => () => h(page)
+  })
+}
+
+/**
+ * 场景父路由的出口组件：只渲染 <router-view>，让列表页与详情页成为它的子路由。
+ * 详情因此仍挂在场景路径下（/admin/<scene>/…），AdminShell 只保留一份壳层。
+ */
+export const AdminSceneOutlet = defineComponent({
+  name: 'AdminSceneOutlet',
+  setup: () => () => h(RouterView)
+})
 
 /**
  * 各场景会打开的详情页类型（只做注册/文档用途，不限制其它场景的深链——旧书签必须继续可达）。
@@ -225,7 +272,12 @@ export const ADMIN_SCENES: readonly AdminSceneRouteDef[] = [
    只有「同一 scene、同一 query」返回才恢复；切页面/改筛选不恢复（此时用户预期是新列表顶部）。
    记录对象是列表页根的 .mk-page；fill 列表（用户账号 / 教学会话等）实际滚动在卡内
    .mk-table-scroll，两条都记，否则「滚到第 30 行」在这类页面上仍然回顶部。 */
-const SUBPAGE_QUERY_KEYS = ['view', 'id', 'includeTest', 'stage', 'fromView', 'fromId', 'fromLabel', 'fromStage', 'fromTab']
+/* 只剔除详情身份/伴随参数；tab 是双用键（列表筛选 / learner 详情落点），
+   不能全局剔除，否则同一场景不同列表页签会被当成同一个滚动位置。 */
+const SUBPAGE_QUERY_KEYS = [
+  'view', 'id', 'skill', 'includeTest', 'stage', 'skdTab',
+  'fromView', 'fromId', 'fromLabel', 'fromStage', 'fromTab'
+]
 export interface ListScrollMemory { page: number; table: number }
 export const LIST_SCROLL_MEMORY = new Map<string, ListScrollMemory>()
 export function listScrollKeyOf(scene: string, query: Record<string, unknown>): string {

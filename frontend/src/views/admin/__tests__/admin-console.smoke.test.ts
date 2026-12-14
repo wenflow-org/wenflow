@@ -211,21 +211,24 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     expect(wrapper.findComponent(Overview).exists()).toBe(true);
   });
 
-  it('刷新二级页深链 ?view=user&id= 不被 scene watch 误杀（subPage 存活 + URL query 保留）', async () => {
-    // 根因回归：scene watch 注册晚于「URL → subPage」watch，同一 flush 里
-    // 「先恢复后误杀」曾导致刷新深链卡在详情骨架屏、请求永不发出
+  it('刷新旧详情深链 ?view=user&id= 已重定向到路径详情（subPage 存活）', async () => {
+    // 旧 query 深链由场景子路由的 legacyDetailGuard 改投新路径，刷新直达详情不丢
     const { wrapper, router } = await mountConsole('/admin/people?view=user&id=user_abc');
     await settle();
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'user', id: 'user_abc' });
+    expect(router.currentRoute.value.path).toBe('/admin/people/users/user_abc');
+    expect(router.currentRoute.value.query.view).toBeUndefined();
+    expect(router.currentRoute.value.query.id).toBeUndefined();
     expect(subPage.value).toMatchObject({ view: 'user', id: 'user_abc' });
     // 详情组件走 asyncPage（delay:200），等待异步 chunk 挂载；全量跑批时机器慢，放宽超时
     await vi.waitFor(() => expect(wrapper.find('.mk-page.ld').exists()).toBe(true), { timeout: 30000 });
   });
 
-  it('深链 ?view=skill&id= 打开 Skill 详情二级页（设计页已平铺进本页，2026-10-15）', async () => {
+  it('旧深链 ?view=skill&id= 重定向到 /admin/skills/:id 并打开 Skill 详情（设计页已平铺进本页，2026-10-15）', async () => {
     const { wrapper, router } = await mountConsole('/admin/skills?view=skill&id=teaching-turn');
     await settle();
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'skill', id: 'teaching-turn' });
+    expect(router.currentRoute.value.path).toBe('/admin/skills/teaching-turn');
+    expect(router.currentRoute.value.query.view).toBeUndefined();
+    expect(router.currentRoute.value.query.id).toBeUndefined();
     expect(subPage.value).toMatchObject({ view: 'skill', id: 'teaching-turn' });
     // 详情组件走 asyncPage（delay:200），等异步 chunk 挂载；渲染的是 Skill 详情页本体（根 .mk-page.skd）
     await vi.waitFor(() => expect(wrapper.find('.mk-page.skd').exists()).toBe(true), { timeout: 30000 });
@@ -330,39 +333,39 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     );
   });
 
-  /* 2026-10-18 用户走查：列表条目一律落「概览」不匹配列表主题 → 二级页带落点页签。
-     落点必须与 view/id 同一次 push 并进 URL（刷新/深链保持），关闭二级页时随详情一起收，
-     否则列表 URL 上留一个无主的 ?tab=。 */  it('二级页落点页签：openSubPage 带 tab 并进 URL，closeSubPage 时随 view/id 一起收（learner 专有）', async () => {
+  /* 2026-10-18 用户走查：列表条目一律落「概览」不匹配列表主题 → 详情带落点页签。
+     落点必须与详情路径同一次 push 并进 URL（刷新/深链保持），关闭详情时随路径一起收，
+     否则列表 URL 上留一个无主的 ?tab=。 */  it('详情落点页签：openSubPage 带 tab 并进 URL，closeSubPage 时随详情路径一起收（learner 专有）', async () => {
     const { router } = await mountConsole('/admin/learner-state');
     await settle();
     openSubPage('learner', 'user_abc', { tab: 'evidence' });
     await settle();
     expect(subPage.value).toMatchObject({ view: 'learner', id: 'user_abc', tab: 'evidence' });
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'learner', id: 'user_abc', tab: 'evidence' });
+    expect(router.currentRoute.value.path).toBe('/admin/learner-state/user_abc');
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'evidence' });
     closeSubPage();
     await settle();
     expect(subPage.value).toBeNull();
+    expect(router.currentRoute.value.path).toBe('/admin/learner-state');
     expect(router.currentRoute.value.query.tab).toBeUndefined();
-    expect(router.currentRoute.value.query.view).toBeUndefined();
-    expect(router.currentRoute.value.query.id).toBeUndefined();
   });
 
   /* 2026-11-11：课堂刷新后 from 丢失 → 面包屑只剩「用户账号 / 路径名」，返回落用户列表。
      来源页持久化进 URL（fromView/fromId/fromLabel），刷新/深链/前进后退都能恢复；
-     关闭二级页时随 view/id 一起收，不留在列表 URL 上。 */
+     关闭详情时随详情路径一起收，不留在列表 URL 上。 */
   it('openSubPage 带 from：来源写进 URL，关闭后随详情一起收（不污染列表 URL）', async () => {
     const { router } = await mountConsole('/admin/people?view=user&id=user_abc');
     await settle();
     openSubPage('session-real', 'ts_1', { from: { view: 'user', id: 'user_abc', label: 'cs' } });
     await settle();
+    expect(router.currentRoute.value.path).toBe('/admin/people/real-sessions/ts_1');
     expect(router.currentRoute.value.query).toMatchObject({
-      view: 'session-real', id: 'ts_1',
       fromView: 'user', fromId: 'user_abc', fromLabel: 'cs'
     });
     closeSubPage();
     await settle();
     expect(subPage.value).toMatchObject({ view: 'user', id: 'user_abc', label: 'cs' });
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'user', id: 'user_abc' });
+    expect(router.currentRoute.value.path).toBe('/admin/people/users/user_abc');
     expect(router.currentRoute.value.query.fromView).toBeUndefined();
     expect(router.currentRoute.value.query.fromId).toBeUndefined();
     expect(router.currentRoute.value.query.fromLabel).toBeUndefined();
@@ -373,6 +376,7 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
       '/admin/people?view=session-real&id=ts_1&fromView=user&fromId=user_abc&fromLabel=cs'
     );
     await settle();
+    expect(router.currentRoute.value.path).toBe('/admin/people/real-sessions/ts_1');
     expect(subPage.value).toMatchObject({
       view: 'session-real', id: 'ts_1',
       from: { view: 'user', id: 'user_abc', label: 'cs' }
@@ -380,24 +384,25 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
     closeSubPage();
     await settle();
     expect(subPage.value).toMatchObject({ view: 'user', id: 'user_abc', label: 'cs' });
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'user', id: 'user_abc' });
+    expect(router.currentRoute.value.path).toBe('/admin/people/users/user_abc');
   });
 
-  it('跨场景深链 push（overview → people?view=user&id=）同样存活', async () => {
+  it('跨场景旧深链 push（overview → people?view=user&id=）重定向到路径详情并存活', async () => {
     const { wrapper, router } = await mountConsole('/admin/overview');
     await router.push('/admin/people?view=user&id=user_abc');
     await settle();
-    expect(router.currentRoute.value.query).toMatchObject({ view: 'user', id: 'user_abc' });
+    expect(router.currentRoute.value.path).toBe('/admin/people/users/user_abc');
+    expect(router.currentRoute.value.query.view).toBeUndefined();
     expect(subPage.value).toMatchObject({ view: 'user', id: 'user_abc' });
     await vi.waitFor(() => expect(wrapper.find('.mk-page.ld').exists()).toBe(true), { timeout: 30000 });
   });
 
-  it('深链 ?view=card-import（无 id）仍打开导入卡二级页', async () => {
-    // 导入卡是纯表单页、本身没有实体 id，CardImportPage 文件头写明的深链就是
-    // ?view=card-import。守卫曾要求 view 与 id 同时非空，这种写法会被判成「无 id →
-    // 关闭二级页」而渲染回卡墙；只有带哨兵 id 才进得去。
-    const { wrapper } = await mountConsole('/admin/virtual-learner-cards?view=card-import');
+  it('旧深链 ?view=card-import（无 id）重定向到 card-import 路径并打开导入卡', async () => {
+    // 导入卡是纯表单页、本身没有实体 id，旧深链 ?view=card-import 仍要能落到
+    // /admin/virtual-learner-cards/card-import；守卫不能因「无 id」把它判成关闭详情。
+    const { wrapper, router } = await mountConsole('/admin/virtual-learner-cards?view=card-import');
     await settle();
+    expect(router.currentRoute.value.path).toBe('/admin/virtual-learner-cards/card-import');
     expect(subPage.value).toMatchObject({ view: 'card-import', id: 'new' });
     // 断言渲染的是导入表单本身，而不是回退后的卡墙：
     // 卡墙页只有「卡墙 共 20 张」，不会有导入页的 hero 标题与拖放区
@@ -448,18 +453,17 @@ describe('AdminConsole 导航冒烟', { timeout: 45_000 }, () => {
 
   /* 2026-09-29 功能走查：健康检查行「查看 →」跳 /admin/skill-workbench?skill=<id>，此前抽屉是
      唯一落点，scene watcher 无条件关抽屉等于点了没反应。
-     2026-10-01 抽屉退役（原型 open-skill=go("skill") 跳页）：旧 ?skill= 深链翻译成二级页
-     规范形 ?view=skill&id=<id>，由「URL → subPage」标准机制承载；普通跳转（无 query）按
-     URL 权威清掉二级页。 */
-  it('跨场景深链 ?skill= 翻译为技能二级页；不带 ?skill= 的场景切换清掉二级页', async () => {
+     2026-10-01 抽屉退役（原型 open-skill=go("skill") 跳页）：旧 ?skill= 深链翻译成
+     /admin/<scene>/skills/<id> 详情路径；普通跳转（无 query）按 URL 权威清掉详情。 */
+  it('跨场景旧深链 ?skill= 重定向为技能详情路径；不带 ?skill= 的场景切换清掉详情', async () => {
     const { router } = await mountConsole('/admin/health-center');
 
     await router.push('/admin/skill-workbench?skill=goal-conversation');
     await settle();
     expect(router.currentRoute.value.meta.sceneId).toBe('skill-workbench');
+    expect(router.currentRoute.value.path).toBe('/admin/skill-workbench/skills/goal-conversation');
     expect(router.currentRoute.value.query.skill).toBeUndefined();
-    expect(router.currentRoute.value.query.view).toBe('skill');
-    expect(router.currentRoute.value.query.id).toBe('goal-conversation');
+    expect(router.currentRoute.value.query.view).toBeUndefined();
     expect(subPage.value, '旧 ?skill= 深链要落到 SkillDetail 二级页').not.toBeNull();
     expect(subPage.value?.view).toBe('skill');
     expect(subPage.value?.id).toBe('goal-conversation');

@@ -72,14 +72,13 @@
       <div v-if="booting" class="mk-page">
         <AdminSkeletonTable :rows="7" :cols="6" />
       </div>
-      <!-- 场景由路由表决定（router-view 直接渲染对应页面）；详情页仍按 ?view=&id= 在当前
-           场景内替换渲染，保持既有深链与「列表→详情→返回」交互不变。
-           :key=详情 id+includeTest（回归 R3）：两个实体深链间前进/后退时强制重建组件，
-           否则 <component> 同类型复用实例，旧实体的异步写入会串到新 id 的页面上；
-           同 id 深链带/不带 includeTest 是两次不同取数（LearnerDetail 挂载时读 subPage.includeTest），
-           仅 key=id 时 includeTest 变化不会重建组件，旧取数（不含测试数据）残留。 -->
+      <!-- 场景由路由表决定（router-view 渲染场景出口，详情是场景下的子路由）；详情已路径化，
+           不再由壳层按 ?view=&id= 替换组件。:key=详情 id+includeTest（回归 R3）：两个实体
+           深链间前进/后退时强制重建组件，否则同类型组件复用实例，旧实体的异步写入会串到
+           新 id 的页面上；同 id 深链带/不带 includeTest 是两次不同取数（LearnerDetail 挂载时
+           读 subPage.includeTest），仅 key=id 时 includeTest 变化不会重建组件。 -->
       <router-view v-else v-slot="{ Component }">
-        <component :is="detailComponent || Component" :key="pageKey" />
+        <component :is="Component" :key="pageKey" />
       </router-view>
     </Shell>
   </section>
@@ -92,23 +91,23 @@
  * 原 AdminConsole.vue 承担两件事：管理端外壳（侧栏/顶栏/内容滚动）+ 组件内 scene 状态。
  * 现在 scene 由 Vue Router 子路由决定（见 router/adminRoutes.ts），本组件只保留壳层职责：
  * - Shell（侧栏/顶栏/回到顶部）与内容容器；
- * - 一级页面由 <router-view /> 直接渲染；
- * - 详情二级页（?view=&id=）仍在本层按 query 替换渲染（本轮不改详情 URL）；
+ * - 一级页面与二级详情都由 <router-view /> 渲染（详情是场景下的子路由）；
  * - 启动取数 / 启动失败错误页 / 列表滚动记忆 / Esc 退出详情。
  *
- * 已删除：route.params.page → scene、scene → URL 两个互锁 watch（scene 状态不再存在）。
+ * 已删除：route.params.page → scene、scene → URL 两个互锁 watch（scene 状态不再存在）；
+ * 以及 subPage → URL 的 query 同步（openSubPage / closeSubPage 现在直接构造路径）。
  * intent.scene 仍是页面之间「程序化跳转」的旧通道（部分组件只在单测里没有 router 上下文），
  * 这里保留「intent → 路由」的单向命令；反向只做 route → intent 归一，不形成回环。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TriangleAlert, ChevronDown } from 'lucide-vue-next'
 import Shell from './Shell.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
-import { intent, intentQueryParams, subPage, closeSubPage, liveSpans } from './store'
+import { intent, intentQueryParams, subPage, closeSubPage, liveSpans, bindSubPageRouter } from './store'
 import { ADMIN_SCENES } from './manifest'
-import { DETAIL_COMPONENTS, LIST_SCROLL_MEMORY, listScrollKeyOf, SCENE_COMPONENTS } from './admin-shell/scenes'
-import { useSubPageRouteSync, useSubPageUrlSync } from './admin-shell/useSubPageRouteSync'
+import { LIST_SCROLL_MEMORY, listScrollKeyOf, SCENE_COMPONENTS } from './admin-shell/scenes'
+import { useSubPageRouteSync } from './admin-shell/useSubPageRouteSync'
 import { loadLiveData, liveFailures } from './live'
 import { clearAdminSession } from '@/api/adminApi'
 import { useEscape } from './useEscape'
@@ -121,11 +120,16 @@ import '@/styles/mk-primitives.css'
 const route = useRoute()
 const router = useRouter()
 
+/* openSubPage / closeSubPage 需要当前 router 来构造并推动路径。
+   壳层挂载时注入、卸载时清掉——route 仍是唯一真相源，这里只保存导航句柄。 */
+bindSubPageRouter(router)
+onUnmounted(() => bindSubPageRouter(null))
+
 /** 当前场景 id：唯一真相源 = 匹配到的子路由 meta（路径段与 id 一致） */
 const sceneId = computed(() => String(route.meta.sceneId || ''))
 const sceneIdSet = new Set(Object.keys(SCENE_COMPONENTS))
 
-/* 整页二级详情（?view=&id=）也走全站统一的 Esc 关浮层通道：LIFO 栈保证盖在详情上的
+/* 整页详情也走全站统一的 Esc 关浮层通道：LIFO 栈保证盖在详情上的
    抽屉/弹层先关，再按一次 Esc 才退出详情（与面包屑返回/浏览器后退同一出口语义）。
    详情页不是模态：焦点在输入框/下拉里时，Esc 只退出该控件（blur），不能连带退掉整页——
    否则在详情页的搜索框里按 Esc 会直接回到列表，用户以为筛掉了内容。 */
@@ -167,9 +171,13 @@ const bootErrorLead = computed(() => (
         : '数据服务未响应，请检查后端运行状态后重试。仍无法恢复时，请查看下方诊断信息。'
 ))
 
-const detailComponent = computed(() => (subPage.value ? DETAIL_COMPONENTS[subPage.value.view] : null))
-// 详情组件 key（回归 R3）：id + includeTest 二元化，includeTest 深链变化也强制重建详情组件
-const pageKey = computed(() => (subPage.value ? `${subPage.value.id}:${subPage.value.includeTest ? 1 : 0}` : undefined))
+// 详情组件 key（回归 R3）：id + includeTest 二元化，includeTest 深链变化也强制重建详情组件。
+// 详情已路径化：key 直接读路由（route.params.id），不再等 subPage 归一后才有值。
+const pageKey = computed(() => {
+  const view = route.meta.subPageView
+  if (!view) return undefined
+  return `${sceneId.value}:${String(view)}:${String(route.params.id || '')}:${String(route.query.includeTest || '')}`
+})
 
 /* 面包屑：二级页优先显示中文名/短标识（label），未设置时回退 ID 截断；title 始终给全 ID。
    2026-10-24：from 支持 parent 链（二级 → 三级 → 四级），逐层拼出完整路径；
@@ -240,9 +248,10 @@ const crumbTitle = computed(() => {
   return dedupeCrumbChain(chain).join(' / ')
 })
 
-/* —— 二级页 query 同步 ——
-   顺序有意保持：先 URL→subPage（深链恢复），再注册列表滚动记忆，最后 subPage→URL。
-   打开详情的那一帧 DOM 还是列表页，滚动记忆必须抢在 URL writer 之前读到位置。 */
+/* —— 详情路由 → subPage ——
+   详情已路径化：route.meta.subPageView + route.params.id 是唯一来源。
+   顺序有意保持：先 route→subPage（深链恢复），再注册列表滚动记忆。
+   打开详情的那一帧 DOM 还是列表页，滚动记忆必须抢在路由切换完成前读到位置。 */
 useSubPageRouteSync()
 
 /* —— 列表滚动位置：打开二级页时记下当前列表位置；关闭后等异步页面挂载再回填 ——
@@ -279,7 +288,7 @@ function restoreListScroll(key: string) {
   void nextTick(() => requestAnimationFrame(attempt))
 }
 
-/* 列表 key 只在「URL 已退回列表形」时才算数：关闭二级页的那一刻 URL 还带着 view/id
+/* 列表 key 只在「URL 已退回列表形」时才算数：关闭详情的那一刻路由可能还停在详情子路径
    （以及详情自己的落点页签），拿它拼 key 会把列表自己的 ?tab= 一起误伤。
    所以关闭时先记下打开时那份列表 key，等路由收干净再比对——相等才恢复。 */
 let activeListKey: string | null = null
@@ -287,7 +296,8 @@ let pendingListRestoreKey: string | null = null
 function maybeRestoreListScroll() {
   const key = pendingListRestoreKey
   if (!key || subPage.value) return
-  if (typeof route.query.view === 'string' || typeof route.query.id === 'string') return
+  // 仍停在详情子路由：等路由真正回到场景根路径
+  if (route.meta.subPageView) return
   pendingListRestoreKey = null
   if (key !== listScrollKeyOf(sceneId.value, route.query as Record<string, unknown>)) return
   restoreListScroll(key)
@@ -313,10 +323,8 @@ watch(
   },
   { flush: 'pre' }
 )
-/* 关闭后 URL 由 subPage → URL watch 用 replace 收掉 view/id；等它落地再恢复 */
+/* 关闭详情已由 closeSubPage 直接 replace 到场景根路径；等它落地再恢复列表位置 */
 watch(() => route.fullPath, () => maybeRestoreListScroll())
-
-useSubPageUrlSync()
 
 /* —— route → intent 归一（URL 为唯一权威）——
    页面组件仍会把 intent.scene 当「请跳到这里」的旧通道（部分调用点没有 router 上下文）。
@@ -347,7 +355,7 @@ function navigate(id: string, query?: Record<string, string>) {
     return
   }
   /* 跨场景：排查动线（intent 筛选）随跳转进 URL，可刷新/分享/前进后退还原；
-     只带 intent 参数与本次点击的预筛，不透传当前页 query（避免 ?view=&id= 漏进目标页）。 */
+     只带 intent 参数与本次点击的预筛，不透传当前页 query（避免详情参数漏进目标页）。 */
   const nextQuery = { ...intentQueryParams(id), ...(query || {}) }
   if (Object.keys(nextQuery).length) void router.push({ path: `/admin/${id}`, query: nextQuery })
   else void router.push(`/admin/${id}`)

@@ -311,6 +311,7 @@ import MkPageHead from '@/components/mk/MkPageHead.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import type { FilterOption } from '@/components/mk/adminFilterSelect'
 import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { localStorageSafe } from '@/utils/storage'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
@@ -365,7 +366,7 @@ const router = useRouter()
 /** 画像页带来的来源（?fromProfile=<profileId>）：存在时页头给「返回画像」 */
 const fromProfileId = computed(() => (typeof route.query.fromProfile === 'string' ? route.query.fromProfile : ''))
 function goBackToProfile(): void {
-  void router.push({ path: '/admin/virtual-learners', query: { view: 'virtual', id: fromProfileId.value } })
+  void router.push({ path: detailPathOf('virtual-learners', 'virtual', fromProfileId.value) })
 }
 /** 最近可评审的会话（空态列表）：失败不阻断页面，粘贴框仍可用 */
 interface AuditSession {

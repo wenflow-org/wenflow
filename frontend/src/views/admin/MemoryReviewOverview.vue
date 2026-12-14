@@ -354,6 +354,7 @@ import Pagination from './Pagination.vue'
 import { useTableSort } from './useTableSort'
 import { askConfirm } from './useConfirm'
 import { openSubPage, LEARNER_DETAIL_LANDING } from './store'
+import { detailPathOf } from './admin-shell/detailPaths'
 import { useListQueryState } from './learner-profile'
 import { toast } from '@/utils/toast'
 import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
@@ -881,7 +882,7 @@ onMounted(async () => {
   const queryUserId = typeof route.query.userId === 'string' ? route.query.userId : ''
   if (queryUserId) {
     const { userId: _drop, ...rest } = route.query
-    router.replace({ path: '/admin/learner-state', query: { ...rest, view: 'learner', id: queryUserId, tab: LEARNER_DETAIL_LANDING.memoryReview } })
+    router.replace({ path: detailPathOf('learner-state', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview } })
     return
   }
   await loadOverview()

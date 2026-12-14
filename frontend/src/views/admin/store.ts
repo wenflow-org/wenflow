@@ -7,6 +7,8 @@
  * - intent 驱动跨页排查动线：总览事故卡 → 已过滤的日志 → Trace 瀑布 → Skill 抽屉
  */
 import { computed, reactive, ref } from 'vue'
+import type { LocationQueryRaw, Router } from 'vue-router'
+import { detailPathOf, detailTabKeyOf, isSubPageView } from './admin-shell/detailPaths'
 
 /* ---------- 数据源：真实（演示模式已移除，恒 live；类型保留历史联合以兼容 live.ts 遗留 backToDemo） ---------- */
 export const dataSource = ref<'demo' | 'live'>('live')
@@ -291,10 +293,102 @@ export interface SubPageFrom {
   parent?: SubPageFrom
 }
 
-export const subPage = ref<{ view: SubPageView; id: string; label?: string; includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab; from?: SubPageFrom } | null>(null)
+export interface SubPageState {
+  view: SubPageView
+  id: string
+  label?: string
+  includeTest?: boolean
+  stage?: SubPageStage
+  tab?: SubPageTab
+  from?: SubPageFrom
+}
+
+export const subPage = ref<SubPageState | null>(null)
+
+/* ---------- 详情 URL 构造（Phase 3.1.2 收尾） ----------
+   route 仍是唯一真相源：openSubPage / closeSubPage 只负责「算目标 + 导航」，
+   路由变化后再由 useSubPageRouteSync 把 route → subPage 归一。
+   AdminShell 挂载时注入当前 router（测试/无壳层场景不注入，此时只更新内存状态）。 */
+let subPageRouter: Router | null = null
+
+export function bindSubPageRouter(router: Router | null) {
+  subPageRouter = router
+}
+
+function currentSceneId(): string {
+  return String(subPageRouter?.currentRoute.value.meta.sceneId || '')
+}
+
+function currentRouteView(): SubPageView | undefined {
+  const view = subPageRouter?.currentRoute.value.meta.subPageView
+  return isSubPageView(view) ? view : undefined
+}
+
+/**
+ * 去掉「随详情走」的 query，保留列表自己的筛选。
+ * tab 是双用键：learner/user 详情的落点页签归详情，其它场景的 ?tab= 归列表。
+ */
+function queryWithoutDetail(query: LocationQueryRaw, currentView?: SubPageView): LocationQueryRaw {
+  const next: LocationQueryRaw = { ...query }
+  delete next.view
+  delete next.id
+  delete next.skill
+  delete next.includeTest
+  delete next.stage
+  delete next.fromView
+  delete next.fromId
+  delete next.fromLabel
+  delete next.fromStage
+  delete next.fromTab
+  if (currentView === 'skill') delete next.skdTab
+  else if (currentView === 'learner' || currentView === 'user') delete next.tab
+  return next
+}
+
+/** 详情状态 → query（includeTest / stage / 落点页签 / 来源链）；身份由 path 承担 */
+function queryForSubPage(sp: SubPageState | null, base: LocationQueryRaw): LocationQueryRaw {
+  const query = { ...base }
+  if (!sp) return query
+  if (sp.includeTest) query.includeTest = 'true'
+  if (sp.stage) query.stage = sp.stage
+  if (sp.tab) query[detailTabKeyOf(sp.view)] = sp.tab
+  if (sp.from) {
+    query.fromView = sp.from.view
+    query.fromId = sp.from.id
+    if (sp.from.label) query.fromLabel = sp.from.label
+    if (sp.from.stage) query.fromStage = sp.from.stage
+    if (sp.from.tab) query.fromTab = sp.from.tab
+  }
+  return query
+}
+
+/** 打开详情用 push（浏览器后退可回列表）；关闭/回来源用 replace（后退不会重开已关详情） */
+function navigateSubPage(sp: SubPageState | null, mode: 'push' | 'replace'): void {
+  const router = subPageRouter
+  if (!router) return
+  const sceneId = currentSceneId()
+  if (!sceneId) return
+  const route = router.currentRoute.value
+  const base = queryWithoutDetail(route.query as LocationQueryRaw, currentRouteView())
+  const path = sp ? detailPathOf(sceneId, sp.view, sp.id) : `/admin/${sceneId}`
+  const target = { path, query: queryForSubPage(sp, base) }
+  if (mode === 'push') void router.push(target)
+  else void router.replace(target)
+}
+
+/** 载荷反查来源后只补 from*：不换路径，用 replace 避免为同一实体多造历史记录 */
+function replaceSubPageQuery(): void {
+  const router = subPageRouter
+  const sp = subPage.value
+  if (!router || !sp) return
+  const route = router.currentRoute.value
+  if (!route.meta.subPageView) return
+  const base = queryWithoutDetail(route.query as LocationQueryRaw, currentRouteView())
+  void router.replace({ path: route.path, query: queryForSubPage(sp, base) })
+}
 
 export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab; from?: SubPageFrom; label?: string }) {
-  const base: { view: SubPageView; id: string; label?: string; includeTest?: boolean; stage?: SubPageStage; tab?: SubPageTab } =
+  const base: SubPageState =
     opts?.includeTest ? { view, id, includeTest: true } : { view, id }
   /* 语义 id（如 card-import 的 'new'）不该直出面包屑：入口可用 label 覆盖显示名
      （2026-10-31 二轮评审 P2：学习者卡库 / new → 导入卡）。 */
@@ -304,6 +398,7 @@ export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?
   /* 来源记忆：二级页 → 三级页都可记来源，返回时回原页（不限 session）。
      原先只对 session/session-real 生效，于是「学习者详情 → 路径详情」返回时 from 被
      静默丢弃，直接落回一级列表，原详情与页签上下文全丢（2026-10-08 走查确认）。 */
+  let next: SubPageState = base
   if (opts?.from) {
     /* 叠链：仅当 from 描述的就是「当前页」时，才把当前页的来源挂成 parent。
        例：列表 → 画像（from=列表）→ 学习详情（from=画像, parent=列表）→ 座舱（三级链）。
@@ -312,10 +407,10 @@ export function openSubPage(view: SubPageView, id: string, opts?: { includeTest?
     const cur = subPage.value
     const fromIsCurrent = !!cur && opts.from.view === cur.view && opts.from.id === cur.id
     const prev = fromIsCurrent ? cur?.from : null
-    subPage.value = { ...base, from: prev ? { ...opts.from, parent: prev } : opts.from }
-  } else {
-    subPage.value = base
+    next = { ...base, from: prev ? { ...opts.from, parent: prev } : opts.from }
   }
+  subPage.value = next
+  navigateSubPage(next, 'push')
 }
 
 /** 二级页加载出名称后回写（面包屑显示中文名/短标识；未设置时回退 ID 截断） */
@@ -333,10 +428,12 @@ export function setSubPageFrom(from: SubPageFrom | null) {
     if (!sp.from) return
     const { from: _drop, ...rest } = sp
     subPage.value = rest
+    replaceSubPageQuery()
     return
   }
   if (!sp.from) {
     subPage.value = { ...sp, from }
+    replaceSubPageQuery()
     return
   }
   if (sp.from.view !== from.view || sp.from.id !== from.id) return
@@ -348,22 +445,28 @@ export function setSubPageFrom(from: SubPageFrom | null) {
   }
   if (JSON.stringify(merged) === JSON.stringify(sp.from)) return
   subPage.value = { ...sp, from: merged }
+  replaceSubPageQuery()
 }
 
 export function closeSubPage() {
+  const sp = subPage.value
+  if (!sp) return
   // 有来源记忆（从二级进三级）→ 返回来源页；来源本身还有 parent 时继续保留链路（逐层回退）
-  if (subPage.value?.from) {
-    const { view, id, label, stage, tab, parent } = subPage.value.from
-    subPage.value = {
+  if (sp.from) {
+    const { view, id, label, stage, tab, parent } = sp.from
+    const next: SubPageState = {
       view, id,
       ...(label ? { label } : {}),
       ...(stage ? { stage } : {}),
       ...(tab ? { tab } : {}),
       ...(parent ? { from: parent } : {})
     }
-  } else {
-    subPage.value = null
+    subPage.value = next
+    navigateSubPage(next, 'replace')
+    return
   }
+  subPage.value = null
+  navigateSubPage(null, 'replace')
 }
 
 /* ---------- 总览推导 ---------- */

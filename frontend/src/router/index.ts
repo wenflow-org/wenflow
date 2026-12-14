@@ -1,4 +1,4 @@
-﻿import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
+﻿import { createRouter, createWebHistory, RouteRecordRaw, type LocationQueryRaw } from 'vue-router';
 import { nextTick } from 'vue';
 import { useUserStore } from '../stores/user';
 import { adminAuthApi, clearAdminSession, hasAdminSession, markAdminSession } from '../api/adminApi';
@@ -6,7 +6,8 @@ import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 import { sessionStorageSafe } from '../utils/storage';
 import { legacyRedirects } from './legacyRedirects';
-import { adminRoutes } from './adminRoutes';
+import { adminLegacyDetailRedirect, adminRoutes } from './adminRoutes';
+import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 
 function syncThemeForRoute(_path: string) {
   applyDocumentTheme(readTheme());
@@ -317,7 +318,7 @@ router.beforeEach(async (to, _from, next) => {
     const query = { ...to.query };
     const userId = String(query.userId);
     delete query.userId;
-    next({ path: '/admin/learner-state', query: { ...query, view: 'learner', id: userId, tab: 'memory' } });
+    next({ path: detailPathOf('learner-state', 'learner', userId), query: { ...query, tab: 'memory' } });
     return;
   }
   /* 运营中心的 ?status= 只认当前页签的枚举：别的页签留下的值（反馈的 new 落到公告）
@@ -335,6 +336,23 @@ router.beforeEach(async (to, _from, next) => {
       next({ path: to.path, query, replace: true });
       return;
     }
+  }
+  /* 详情 URL 路径化（Phase 3.1.2 收尾）：旧 /admin/<scene>?view=<type>&id=<id>（以及 ?skill=）
+     在进入导航时改投新路径，保留 includeTest/stage/tab/skdTab/from* 等伴随参数。
+     场景子路由的 beforeEnter 也做同一件事；这里兜住「同场景只改 query」的导航
+     （beforeEnter 不会对同一条路由记录的 query 变化重跑）。 */
+  const legacyDetail = adminLegacyDetailRedirect(to);
+  if (legacyDetail) {
+    next(legacyDetail);
+    return;
+  }
+  /* Skill 详情新旧路径同形：旧 ?tab= 映射到详情页独立键 ?skdTab=（详情路由的 beforeEnter
+     处理首次进入；这里兜住同一详情路由上只改 query 的导航）。 */
+  if (to.meta.subPageView === 'skill' && typeof to.query.tab === 'string' && to.query.skdTab == null) {
+    const query: LocationQueryRaw = { ...to.query, skdTab: to.query.tab };
+    delete query.tab;
+    next({ path: to.path, query, replace: true });
+    return;
   }
   document.title = `${to.meta.title || '问流 WenFlow'} - 问流 WenFlow`;
   syncThemeForRoute(to.path);

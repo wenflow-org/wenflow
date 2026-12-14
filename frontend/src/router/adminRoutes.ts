@@ -1,16 +1,113 @@
 /**
  * 管理端嵌套路由（Phase 3.1.2）
  *
- * 对外 URL 形态保持不变：/admin/<scene>、/admin/<scene>?view=<detail>&id=<id>，
- * 以及 legacyRedirects.ts 里的全部旧别名。这里只把「组件内 scene 状态」替换为
- * 「一条场景一条子路由」，scene 由匹配到的路由决定，不再需要 scene ↔ :page 双向同步。
+ * 对外 URL：场景保持 /admin/<scene> 不变；详情从 `?view=<type>&id=<id>` 改为
+ * 场景路径下的稳定子路径（如 /admin/people/:id、/admin/skills/:id、
+ * /admin/virtual-learners/sessions/:id，完整路径表见 admin-shell/detailPaths.ts）。
  *
- * 父路由统一挂 AdminShell（侧栏 / 顶栏 / 内容滚动容器），子路由直接渲染场景页面；
- * 详情二级页仍由壳层按 ?view=&id= 在当前场景内替换渲染（本轮不改详情 URL）。
+ * 结构：/admin（AdminShell）→ 场景父路由（AdminSceneOutlet，只放 <router-view>）
+ *      → 列表页（空子路径）/ 详情页（:id 子路由）。详情因此仍渲染在当前场景壳层内。
+ *
+ * 兼容：旧 `?view=&id=`（以及 ?skill=）在进入场景路由时由 legacyDetailGuard
+ * 重定向到新路径，并保留 includeTest/stage/tab/from* 等伴随 query。
  */
-import type { RouteRecordRaw } from 'vue-router'
-import { ADMIN_SCENES } from '@/views/admin/admin-shell/scenes'
+import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from 'vue-router'
+import { ADMIN_SCENES, AdminSceneOutlet, detailRoutesOf, type AdminSceneRouteDef } from '@/views/admin/admin-shell/scenes'
+import { detailPathOf, isSubPageView } from '@/views/admin/admin-shell/detailPaths'
 import { toast } from '@/utils/toast'
+
+function queryString(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return ''
+}
+
+/**
+ * 旧详情 query → 新路径（兼容层）。
+ *
+ * 命中条件：/admin 场景路由上带 ?view=<SubPageView>&id=<id>（或旧 ?skill=<id>）。
+ * 其余 query（includeTest / stage / tab / skdTab / from* / 列表筛选）原样带走；
+ * 只删掉已路径化的 view / id / skill。
+ */
+export function adminLegacyDetailRedirect(to: RouteLocationNormalized): RouteLocationRaw | null {
+  if (!to.path.startsWith('/admin/') || to.path === '/admin/login') return null
+  const sceneId = String(to.meta.sceneId || '')
+  if (!sceneId) return null
+
+  const rawView = queryString(to.query.view)
+  const rawSkill = queryString(to.query.skill)
+  const view = isSubPageView(rawView) ? rawView : (rawSkill ? 'skill' : null)
+
+  const query: LocationQueryRaw = { ...to.query }
+  if (!view) {
+    // 没有详情键就什么都不做；带了非法 view 则清掉它，避免旧脏参数留在场景 URL 上
+    if (!rawView && !rawSkill) return null
+    delete query.view
+    delete query.id
+    delete query.skill
+    return { path: `/admin/${sceneId}`, query, replace: true }
+  }
+
+  const rawId = queryString(to.query.id) || (view === 'skill' ? rawSkill : '')
+  // 导入卡是无 id 表单页：旧深链 ?view=card-import 也要能落到新路径
+  const id = view === 'card-import' ? 'new' : rawId
+  delete query.view
+  delete query.id
+  delete query.skill
+
+  // 其余详情类型没有 id 时等同「关闭详情」，回到场景根（与旧行为一致）
+  if (!id) return { path: `/admin/${sceneId}`, query, replace: true }
+  return { path: detailPathOf(sceneId, view, id), query, replace: true }
+}
+
+/** 场景子路由的 beforeEnter：旧 query 深链在进入时改投新路径 */
+export function legacyDetailGuard(to: RouteLocationNormalized): RouteLocationRaw | void {
+  return adminLegacyDetailRedirect(to) || undefined
+}
+
+/**
+ * 旧 `/admin/skills/<id>?tab=<tab>` 与新详情路径同形，无法靠 path 区分新旧。
+ * Skill 详情页的落点页签在 URL 里用独立键 skdTab（避免和列表 ?tab= 串键），
+ * 这里把旧链接的 tab 映射过去；已有 skdTab 时以新键为准。
+ */
+export function skillDetailTabGuard(to: RouteLocationNormalized): RouteLocationRaw | void {
+  if (to.meta.subPageView !== 'skill') return undefined
+  const tab = queryString(to.query.tab)
+  if (!tab || queryString(to.query.skdTab)) return undefined
+  const query: LocationQueryRaw = { ...to.query, skdTab: tab }
+  delete query.tab
+  return { path: to.path, query, replace: true }
+}
+
+function sceneRoute(scene: AdminSceneRouteDef): RouteRecordRaw {
+  return {
+    path: scene.id,
+    component: AdminSceneOutlet,
+    meta: {
+      sceneId: scene.id,
+      // 隐藏场景（glossary / skill-workbench）只在路由表里，侧栏仍由 manifest 决定
+      hidden: scene.hidden,
+      detailViews: scene.detailViews
+    },
+    children: [
+      {
+        path: '',
+        name: `Admin:${scene.id}`,
+        component: scene.component,
+        // 直接打开/刷新旧 ?view=&id= 深链时在这里完成改投；生产环境还有全局 beforeEach 兜底
+        beforeEnter: legacyDetailGuard
+      },
+      ...detailRoutesOf(scene.id).map<RouteRecordRaw>((detail) => ({
+        path: detail.path,
+        name: `Admin:${scene.id}:${detail.view}`,
+        component: detail.component,
+        // Skill 详情兼容旧 ?tab=（新键 skdTab）；其余详情不设守卫
+        beforeEnter: detail.view === 'skill' ? skillDetailTabGuard : undefined,
+        meta: { subPageView: detail.view }
+      }))
+    ]
+  }
+}
 
 /** 单段未知 page 的兜底（与旧 /admin/:page? 行为一致：提示后归一 URL，不静默改地址） */
 const unknownSceneRoute: RouteRecordRaw = {
@@ -36,18 +133,7 @@ const adminLayoutRoute: RouteRecordRaw = {
   children: [
     // /admin 与 /admin/ 都归一到总览（与旧静态 redirect 一致）
     { path: '', redirect: '/admin/overview' },
-    ...ADMIN_SCENES.map<RouteRecordRaw>((scene) => ({
-      // 子路径就是场景 id：/admin/overview、/admin/people …，与既有深链/书签逐字一致
-      path: scene.id,
-      name: `Admin:${scene.id}`,
-      component: scene.component,
-      meta: {
-        sceneId: scene.id,
-        // 隐藏场景（glossary / skill-workbench）只在路由表里，侧栏仍由 manifest 决定
-        hidden: scene.hidden,
-        detailViews: scene.detailViews
-      }
-    })),
+    ...ADMIN_SCENES.map<RouteRecordRaw>(sceneRoute),
     unknownSceneRoute
   ]
 }
