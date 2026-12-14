@@ -90,7 +90,7 @@ describe('sqlite-pragmas', () => {
   })
 
   it('autoVacuum 开关决定是否追加配置（遥测库）', async () => {
-    const client = { $queryRawUnsafe: jest.fn(async () => [{ busy_timeout: SQLITE_BUSY_TIMEOUT_MS }]) }
+    const client = { $queryRawUnsafe: jest.fn(async (_sql: string) => [{ busy_timeout: SQLITE_BUSY_TIMEOUT_MS }]) }
 
     await initializeSqlitePragmas(client, { label: 'telemetry', autoVacuum: true })
 

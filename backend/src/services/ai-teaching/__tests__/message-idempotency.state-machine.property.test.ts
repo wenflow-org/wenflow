@@ -136,7 +136,7 @@ describe('TeachingMessageIdempotencyService · 状态机与竞态性质', () => 
         fc.dictionary(
           fc.array(fc.constantFrom('a', 'b', 'c', 'd'), { minLength: 1, maxLength: 4 }).map((c) => c.join('')),
           fc.oneof(fc.integer(), fc.string(), fc.boolean()),
-          { minKeys: 1, maxLength: 6 },
+          { minKeys: 1, maxKeys: 6 },
         ),
         fc.array(fc.constantFrom('x', 'y', 'z'), { minLength: 1, maxLength: 4 }).map((c) => c.join('')),
         (payload, nestedKey) => {
@@ -171,12 +171,17 @@ describe('TeachingMessageIdempotencyService · 状态机与竞态性质', () => 
           let clockMs = Date.UTC(2026, 11, 6, 0, 0, 0);
           jest.spyOn(Date, 'now').mockImplementation(() => clockMs);
 
-          // 固定 Date 构造时间戳与 clockMs 同步，确保 updatedAt 与 TTL 判定一致
+          // 固定 Date 构造时间戳与 clockMs 同步，确保 updatedAt 与 TTL 判定一致。
+          // spyOn(global,'Date') 的类型按可调用签名描述构造器（无 now / mockRestore 细节），
+          // 实现体与句柄形状在这里就地收敛。
           const RealDate = Date;
           const dateSpy = jest.spyOn(global, 'Date').mockImplementation(((...args: unknown[]) => {
             if (args.length === 0) return new RealDate(clockMs);
             return new (RealDate as unknown as { new (...a: unknown[]): Date })(...args);
-          }) as unknown as DateConstructor);
+          }) as unknown as (value: string | number | Date) => Date) as unknown as {
+            now: () => number;
+            mockRestore: () => void;
+          };
           dateSpy.now = () => clockMs;
 
           const model: ModelState = {

@@ -477,6 +477,7 @@ describe('ReviewCompletedConsumer memory 投影写入（B2）', () => {
     memory_traces: {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([
         {
           conceptKey: '光合作用', label: '光合作用', masteryScore: 0.5, stability: 'fragile',
@@ -699,6 +700,7 @@ describe('ReviewCompletedConsumer 模拟钟绑定（M-15）', () => {
         return {}
       }),
       findMany: jest.fn().mockResolvedValue([{ conceptKey: '光合作用' }]),
+      update: jest.fn().mockResolvedValue({}),
       count: jest.fn().mockResolvedValue(1),
     },
     learner_projections: { upsert: jest.fn().mockResolvedValue({}) },

@@ -6,6 +6,7 @@
  * 本测试锁住新语义：DB 行只回填已注册 Skill 的统计，未注册的一律跳过。
  */
 import { SkillRegistry } from '../skill-registry';
+import type { SkillDefinition } from '../../../skills/protocol';
 
 function makePrismaStub(rows: Array<{ name: string; callCount?: number; successRate?: number }>) {
   return {
@@ -30,7 +31,7 @@ function makePrismaStub(rows: Array<{ name: string; callCount?: number; successR
   } as any;
 }
 
-function def(name: string) {
+function def(name: string): SkillDefinition {
   return {
     name,
     version: '1.0.0',

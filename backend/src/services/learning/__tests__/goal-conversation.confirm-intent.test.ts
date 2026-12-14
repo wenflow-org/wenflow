@@ -94,8 +94,8 @@ jest.mock('../../field-dispatcher', () => ({
   assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
 }));
 // 捕获交接源：确认轮之后 path 请求里的 visibleSummary 必须带上累计 needsMaterial
-const mockVisibleSummary = jest.fn((input: any) => ({
-  needsMaterial: input?.understanding?.needsMaterial ?? null,
+const mockVisibleSummary = jest.fn((...args: any[]) => ({
+  needsMaterial: args[0]?.understanding?.needsMaterial ?? null,
 }));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,

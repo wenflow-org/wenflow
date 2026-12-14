@@ -290,3 +290,6 @@ function createResponse() {
     }
   }
 }
+
+// 模块化标记：本文件曾无 import/export，被 TS 视为全局脚本，顶层 function 与其他测试文件合并冲突（TS2393）。
+export {};

@@ -11,7 +11,9 @@ import { logger } from '../utils/logger';
 export const SQLITE_BUSY_TIMEOUT_MS = 30000;
 
 type SqlitePragmaClient = {
-  $queryRawUnsafe<T = unknown>(query: string): Promise<T>;
+  // 不用泛型方法签名：返回行只交给 readBusyTimeout 解析（入参 unknown），
+  // 泛型会让测试里的 jest mock（返回具体行类型）无法赋值给该接口。
+  $queryRawUnsafe(query: string): Promise<unknown>;
 };
 
 export function isSqliteDatabaseUrl(value: string | undefined | null): boolean {

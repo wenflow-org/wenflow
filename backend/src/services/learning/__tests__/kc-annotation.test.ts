@@ -282,7 +282,7 @@ describe('跨阶段 existingKcs 语义复用透传（2026-12-11）', () => {
         return { success: true, output: { conceptKcs: [], taskKcLinks: [] } };
       },
       persist: async () => {},
-      materialize: async () => ({ prerequisite: 0, partOf: 0, skipped: 0 }),
+      materialize: async () => ({ prerequisite: 0, partOf: 0, prerequisiteConcept: 0, prerequisiteUser: 0, skipped: 0 }),
     });
     expect(capturedInput?.existingKcs).toEqual([
       { kcId: 'kc-1a', name: '识别RREF主元列位置', taxonomy: 'conceptual' },
