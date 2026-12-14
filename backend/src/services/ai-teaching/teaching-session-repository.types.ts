@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Prisma 动态 JSON 与会话记录映射 */
 import { hydrateTeachingSessionMessages } from './teaching-session-message-store';
+import type { TeachingMessageStoreClient } from './teaching-session-message-store';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 export class TeachingSessionConflictError extends Error {
@@ -328,14 +329,17 @@ export function buildOpenKey(userId: string, taskId: string): string {
  * - 单会话读点（getById/claim）：始终水合——claim 的快照基线必须取自权威侧表；
  * - 列表读点（listByUser 等）：懒规则（列解析为空才查侧表），省 N×1 查询。
  * 旧会话（列有内容、侧表无行）解析结果即权威，行为与子表化前一致。
+ *
+ * 事务内调用必须传 `db: tx`（SQLite connection_limit=1）：用全局 prisma 会在事务占着
+ * 唯一连接时永远等不到连接，直到事务超时报 P2028。
  */
 export async function mapRecordHydrated(
   record: any,
-  options: { lazy?: boolean } = {}
+  options: { lazy?: boolean; db?: TeachingMessageStoreClient } = {}
 ): Promise<TeachingSessionRecord> {
   const session = mapRecord(record);
   if (!options.lazy || session.messages.length === 0) {
-    await hydrateTeachingSessionMessages(session);
+    await hydrateTeachingSessionMessages(session, options.db);
   }
   return session;
 }

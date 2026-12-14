@@ -20,6 +20,7 @@ import { backgroundTaskTracker } from './services/background-task-tracker.servic
 import { telemetryWriter } from './services/telemetry-writer.service';
 import { logRetentionService } from './services/log-retention.service';
 import { auditCleanupService } from './services/audit-cleanup.service';
+import { ttlCleanupService } from './services/ttl-cleanup.service';
 import { refreshAppTimeZoneFromSettings } from './services/time/day-boundary';
 import { autopilotService } from './virtual-lab/autopilot.service';
 import { virtualSessionReclaimService } from './virtual-lab/session-reclaim.service';
@@ -40,6 +41,7 @@ import {
 } from './bootstrap/seeds';
 import { auditSensitiveStoragePermissions, refreshNetworkPolicyBootstrap } from './bootstrap/runtime-policy';
 import { warmPluginStates } from './services/plugin-states.service';
+import { reclaimOrphanedTeachingOperations } from './services/ai-teaching/teaching-runtime-reclaim.service';
 import {
   startMaintenanceSchedulers,
   runVirtualLabStartupRecovery,
@@ -107,6 +109,7 @@ export async function startServer() {
         await Promise.all([prisma.$connect(), systemPrisma.$connect()]);
       },
       bindHttpServer,
+      reclaimOrphanedTeachingOperations,
       startMaintenanceSchedulers: () => startMaintenanceSchedulers(lifecycle),
       runVirtualLabStartupRecovery,
       refreshAppTimeZone: () => refreshAppTimeZoneFromSettings(),
@@ -162,6 +165,7 @@ export async function shutdown(signal: string) {
       promptHotReloadService.stop();
       await logRetentionService.stop();
       await auditCleanupService.stop();
+      await ttlCleanupService.stop();
       await virtualSessionReclaimService.stop();
       autopilotService.stopReconcileScheduler();
     },

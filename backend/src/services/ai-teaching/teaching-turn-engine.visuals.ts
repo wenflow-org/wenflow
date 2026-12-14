@@ -563,12 +563,25 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
     return applyBoardOp(source, { type: 'update', reason }, merged) ?? source;
   };
   // 2026-12-10 生成式知识可视化白板（visual-canvas）：
-  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生，白板紧跟本轮讲解按需生成或增量生长。
-  if (visualCanvasEnabled && process.env.BOARD_DESIGN_DISABLED !== '1' && !isResumeContinue && teachingOutput.reply) {
-    const prevSpec = board?.figure?.kind === 'visual-canvas'
-      ? (board.figure.maskedSpec as Record<string, unknown>)
-      : null;
-    const designed = await designVisualCanvasBoard({
+  // 运行在 emitEarlyReplyDelta 之后——老师正文已呈现给学生。
+  // 2026-12-14 耗时审计优化：此前每轮无条件同步重绘整块 HTML 白板，实测在正文输出完后额外阻塞
+  // 10s～47s（「本回合仍在生成…」卡死输入框），且重绘内容常与老师正文指代错位。
+  // 改为：① 遵循「一块板管一节课」——已有白板时默认不每轮同步重绘（仅非 dialogue 模式且模型显式
+  // visualIntent.need=true 时才增量更新）；② 首次生成/显式更新加 15s 超时保护（fail-open），绝不卡死回合。
+  const isDialogueProfile = phaseView?.state.profile === 'dialogue';
+  const prevSpec = board?.figure?.kind === 'visual-canvas'
+    ? (board.figure.maskedSpec as Record<string, unknown>)
+    : null;
+  const teacherExplicitVisual = teachingOutput.visualIntent?.need === true;
+  const shouldRunVisualCanvas = visualCanvasEnabled
+    && process.env.BOARD_DESIGN_DISABLED !== '1'
+    && !isResumeContinue
+    && Boolean(teachingOutput.reply)
+    && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
+
+  if (shouldRunVisualCanvas) {
+    const VISUAL_CANVAS_TIMEOUT_MS = 15_000;
+    const designPromise = designVisualCanvasBoard({
       task: {
         title: context.taskTitle,
         description: context.taskDescription,
@@ -599,6 +612,16 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, any>): Promis
         : null,
       turnIndex: Math.max(1, session.messages.filter((m: any) => m.role === 'assistant').length + 1),
     }, { userId: session.userId, sessionId: session.id, taskId: session.taskId });
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const designed = await Promise.race([
+      designPromise,
+      new Promise<{ outcome: 'skip'; reason: string }>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve({ outcome: 'skip', reason: 'visual-canvas-timeout-15s' }), VISUAL_CANVAS_TIMEOUT_MS);
+      }),
+    ]).finally(() => {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    });
 
     if (designed.outcome === 'figure') {
       board = board

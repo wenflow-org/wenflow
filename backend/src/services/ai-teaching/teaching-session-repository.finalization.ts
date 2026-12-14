@@ -79,7 +79,7 @@ export async function claimFinalizationImpl(this: any,
     return withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord) throw new Error('会话不存在或已结束');
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const existingOperation = await tx.session_finalization_operations.findUnique({
         where: { sessionId_idempotencyKey: { sessionId, idempotencyKey } }
       });
@@ -277,7 +277,7 @@ export async function claimFinalizationImpl(this: any,
         status: 'claimed' as const,
         operationId: idempotencyKey,
         leaseOwner,
-        session: await mapRecordHydrated(claimedRecord, { lazy: true })
+        session: await mapRecordHydrated(claimedRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient })
       };
     });
   }
@@ -333,7 +333,7 @@ export async function failFinalizationImpl(this: any,
     await withTransaction(async (tx) => {
       const currentRecord = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!currentRecord || currentRecord.operationId !== leaseOwner) return;
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task'
         ? 'taskCompletion'
         : action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';
@@ -420,7 +420,7 @@ export async function completeFinalizationStepImpl(this: any,
       ) {
         throw new FinalizationOperationError('课堂完成执行租约已失效', 'FINALIZATION_LEASE_LOST', 409, true, 'lease');
       }
-      const current = await mapRecordHydrated(currentRecord, { lazy: true });
+      const current = await mapRecordHydrated(currentRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
       const step = action === 'complete_task' ? 'taskCompletion' : 'reviewCompletion';
       const teachingState = updateSessionFinalizationState(
         current.teachingState,
@@ -472,7 +472,7 @@ export async function completeFinalizationStepImpl(this: any,
       }
       const updatedSession = await tx.teaching_sessions.findUnique({ where: { id: sessionId } });
       if (!updatedSession) throw new Error('会话不存在');
-      return mapRecordHydrated(updatedSession, { lazy: true });
+      return mapRecordHydrated(updatedSession, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
     });
   }
 
@@ -691,7 +691,7 @@ export async function recoverExpiredFinalizationsImpl(this: any,
         if (claimed.count !== 1) return false;
         const sessionRecord = await tx.teaching_sessions.findUnique({ where: { id: operation.sessionId } });
         if (!sessionRecord || sessionRecord.operationId !== operation.leaseOwner) return true;
-        const session = await mapRecordHydrated(sessionRecord, { lazy: true });
+        const session = await mapRecordHydrated(sessionRecord, { lazy: true, db: tx as unknown as TeachingMessageStoreClient });
         const step = operation.action === 'complete_task'
           ? 'taskCompletion'
           : operation.action === 'complete_review' ? 'reviewCompletion' : 'sessionClosure';

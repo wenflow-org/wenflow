@@ -259,6 +259,8 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
       // 课末终检（2026-11-19）：当前题 + 历史（用于结课报告/复判追踪）
       exitTicket: exitTicketState,
       exitTicketHistory,
+      // 认知对话建构语义证据（2026-12-14）：自然对话中的实质原话证据，跨回合持久化
+      dialogueEvidence: ctx.evaluation.dialogueEvidence,
       // 课内温故：① 标记"模型真的问出来了"（含 review/pending——问过 ≠ 有结果）
       // ② 合并实测结果；计划其余部分原样保留（含负担预算与积压计数）
       ...(() => {

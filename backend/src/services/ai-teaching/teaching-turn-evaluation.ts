@@ -13,7 +13,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { TeachingCheckpoint } from './teaching-checkpoint';
 import type { BoardState } from './board-state';
 import { describeBoardSchemaForTicket } from './board-state';
-import type { ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
+import type { DialogueSemanticEvidence, ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
 import {
   SOFT_COMPLETION_PROGRESS_FLOOR,
   appendExitTicketToReply,
@@ -66,6 +66,7 @@ export interface TeachingTurnEvaluation {
   closureGate: ReturnType<typeof shouldDeferCompletionForClosure>;
   exitTicketState: ExitTicket | null;
   exitTicketHistory: ExitTicket[];
+  dialogueEvidence: DialogueSemanticEvidence[];
   contractEvaluation: ReturnType<typeof evaluateLessonContract>;
   lessonEvidence: LessonEvidence[];
   completionPath: 'targets' | 'backstop' | 'soft-model' | 'none';
@@ -97,7 +98,7 @@ export interface TeachingTurnEvaluationParams {
   exitTicketFormatMiss: boolean;
   exitTicketState: ExitTicket | null;
   exitTicketHistory: ExitTicket[];
-  phaseView: { state: { phase: string }; completionDue: boolean } | null;
+  phaseView: { state: { phase: string; profile?: string }; completionDue: boolean } | null;
   boardForTurn: BoardState | null;
   taughtSoFar: string;
   turnRuntimeEnvelope: { businessState?: { phase?: string | null; isTerminal?: boolean } } | null;
@@ -266,6 +267,37 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         judgedBy: checkpointJudgement.judgedBy,
       }]
     : [];
+  const dialogueEvidence: DialogueSemanticEvidence[] = Array.isArray(previousTeachingState.dialogueEvidence)
+    ? [...previousTeachingState.dialogueEvidence]
+    : [];
+  const isDialogueLesson = phaseView?.state.profile === 'dialogue';
+  const substantiveStudentTurn = String(message || '').replace(/[^\p{L}\p{N}]/gu, '').length >= 8;
+  const oralMasteryClaim = precheck?.masteryClaim === true;
+  if (isDialogueLesson && substantiveStudentTurn && !oralMasteryClaim) {
+    const conceptMastery = Array.isArray((teachingOutput.analysis as any)?.ktEstimate?.conceptMastery)
+      ? (teachingOutput.analysis as any).ktEstimate.conceptMastery
+      : [];
+    const nowIso = new Date().toISOString();
+    for (const item of conceptMastery) {
+      if (!item || typeof item !== 'object') continue;
+      const mastery = Number(item.mastery);
+      const excerpt = String(item.evidence || '').trim();
+      const kcName = String(item.conceptKey || item.name || '').trim();
+      if (!Number.isFinite(mastery) || mastery < 0.75 || excerpt.replace(/\s+/g, '').length < 4 || !kcName) continue;
+      const alreadyRecorded = dialogueEvidence.some(
+        (existing) => existing.kcName === kcName && existing.turn === teachingTurns,
+      );
+      if (!alreadyRecorded) {
+        dialogueEvidence.push({
+          kcId: typeof item.kcId === 'string' && item.kcId.trim() ? item.kcId.trim() : null,
+          kcName,
+          evidence: excerpt.slice(0, 160),
+          turn: teachingTurns,
+          at: nowIso,
+        });
+      }
+    }
+  }
   const lessonEvidence = collectLessonEvidence({
     contract: lessonContract,
     checkpointHistory: [
@@ -273,6 +305,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       ...currentCheckpointRows,
     ],
     exitTickets: exitTicketState ? [exitTicketState] : [],
+    dialogueEvidence,
     knowledgeState: mergedKnowledge,
     teachingTurns,
     // 阶段协议下，收束之前看板证据要过「点名门」：这个 KC 全课一次没被提到，不算已覆盖。
@@ -309,7 +342,8 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     if (teachingOutput.control) delete teachingOutput.control.checkpoint;
     exitTicketBlocked = true;
   }
-  if (contractEnforced && rawCompletionSignal) {
+  // 认知对话模式（dialogue profile）不强制弹出课末选择题终检；exam/full/compact 保持原终检流程。
+  if (contractEnforced && rawCompletionSignal && !isDialogueLesson) {
     if (exitTicketPending) {
       exitTicketBlocked = true;
     } else if (!exitTicketPassed && exitTicketAttempts < MAX_EXIT_TICKET_ATTEMPTS) {
@@ -489,7 +523,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     teachingOutput, effectiveTeachingOutput, warmupOutcomes, pendingItems, branchDecision,
     studentNeed, masteryDegrade, mergedKnowledge, checkpointAttempt, completionReady,
     forcedCompletionLoopBreak, closureRepeatStreak, closureGate, exitTicketState,
-    exitTicketHistory, contractEvaluation, lessonEvidence, completionPath,
+    exitTicketHistory, dialogueEvidence, contractEvaluation, lessonEvidence, completionPath,
     completionAlignment, avgTargetProgress, teachingTurns, completionTargets,
     rawPoints, envelopeCompletionSignal,
   };

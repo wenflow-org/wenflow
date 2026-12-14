@@ -56,8 +56,8 @@ export type LessonPhaseName = 'orient' | 'build' | 'integrate' | 'transfer' | 'a
 /** 随回合响应下发的阶段摘要（课的结构由系统定，这里只读） */
 export interface LessonPhaseSummary {
   phase: LessonPhaseName;
-  /** full = 六阶段；compact = 单段小课（跳过整合与审错） */
-  profile?: 'full' | 'compact';
+  /** full = 六阶段；compact = 单段小课（跳过整合与审错）；dialogue = 认知对话课（去考场化） */
+  profile?: 'full' | 'compact' | 'dialogue';
   label?: string;
   /** 建构阶段：当前第几段（1 基） */
   segment?: number;
@@ -81,7 +81,7 @@ export interface LessonPhaseSummary {
 /** 会话详情里持久化的阶段状态（teachingState.lessonPhase，前端的只读投影） */
 export interface LessonPhaseStatePayload {
   phase: LessonPhaseName;
-  profile?: 'full' | 'compact';
+  profile?: 'full' | 'compact' | 'dialogue';
   segment?: number;
   segments?: Array<{ index: number; title: string }>;
   passedPhases?: string[];

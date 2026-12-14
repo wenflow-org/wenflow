@@ -25,7 +25,6 @@ import {
   type LessonPhaseTurnView,
   type LessonSegment,
 } from './lesson-phase';
-import { segmentsFromAnchor } from './lesson-anchor';
 import { classifyLoad } from '../learning/learning-load-verdict';
 import type { TeachingPrecheck } from './teaching-precheck.service';
 
@@ -115,17 +114,13 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     .join('\n');
   const boardSegments = board ? segmentsFromBoard(board.figure?.maskedSpec) : [];
   // 单一坐标系（2026-11-26 工程外审）：有分段板书时，教学段一律取板书分段。
-  // 此前「持久化段优先」——板晚到或板段数与持久段数不等时，boardReveal 按教学段算、
-  // 实际露板按板段算，两套坐标互相矛盾（教学 2 段 / 板 4 段时，整合阶段指令说「还有空行」、
-  // 板上却已全露）。板是「一块板管一节课」的真理源，段数跟板走。
-  const anchorSegments = segmentsFromAnchor(lessonContract.anchor, context.taskTitle);
+  // 2026-12-14 认知课堂改造：不再拿 acceptanceCriteria（评分细则）切教学段，避免把「三句都能指出…/不算过关」
+  // 当成课堂讲授段落；无分段板书时直接按核心知识点/本课主题切段。
   const lessonSegments: LessonSegment[] = boardSegments.length > 0
     ? boardSegments
     : persistedPhaseState?.segments?.length
       ? persistedPhaseState.segments
-      : anchorSegments.length > 0
-        ? anchorSegments
-        : segmentsFromKcs(lessonContract.coreKcs.map((kc) => kc.name), context.taskTitle);
+      : segmentsFromKcs(lessonContract.coreKcs.map((kc) => kc.name), context.taskTitle);
   // 段数变了就把持久状态里的段列表与当前段号一起夹回来（不改阶段、不清进度）
   const phaseStateForTurn = persistedPhaseState && persistedPhaseState.segments.length !== lessonSegments.length
     ? { ...persistedPhaseState, segments: lessonSegments, segment: Math.min(persistedPhaseState.segment, lessonSegments.length) }
@@ -159,11 +154,15 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
       contract: lessonContract,
       checkpointHistory: previousCheckpointRows,
       exitTickets: exitTicketState ? [exitTicketState] : [],
+      dialogueEvidence: Array.isArray(previousTeachingState.dialogueEvidence)
+        ? previousTeachingState.dialogueEvidence
+        : [],
       knowledgeState: session.knowledgeState,
       teachingTurns: previousTeachingAssistantCount,
     }),
     segments: lessonSegments,
     exploratory: context.entryState === 'exploratory',
+    dialogueMode: context.pathTopology != null && context.pathTopology !== 'exam',
     taughtText: taughtSoFar,
     acceptanceCriteria: context.currentTaskContext.acceptanceCriteria ?? null,
     anchor: lessonContract.anchor ?? null,

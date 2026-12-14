@@ -757,3 +757,45 @@ describe('lesson-phase 课内硬弹性（full → compact 过载降级）与轻�
     expect(secondReclaim.state.phase).toBe('transfer');
   });
 });
+
+describe('lesson-phase 认知对话模式（dialogue profile）', () => {
+  const plain = { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false };
+
+  it('非 exam 课启用 dialogueMode：orient → build → transfer（不出题卡）→ close，且状态可往返归一', () => {
+    let view = resolveLessonPhaseTurn(null, baseContext({ dialogueMode: true }))!;
+    expect(view.state.profile).toBe('dialogue');
+    expect(view.state.phase).toBe('orient');
+    expect(view.emitCheckpoint).toBe(false);
+
+    let state = settleLessonPhase(view.state, plain);
+    // 走完 3 段 build
+    for (let seg = 1; seg <= 3; seg += 1) {
+      view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+      expect(view.state).toMatchObject({ profile: 'dialogue', phase: 'build', segment: seg });
+      expect(view.emitCheckpoint).toBe(false);
+      state = settleLessonPhase(view.state, { ...plain, segmentDone: true });
+    }
+
+    // 进入 transfer：认知对话迁移，不强制弹题卡
+    view = resolveLessonPhaseTurn(state, baseContext({ dialogueMode: true, teachingTurns: state.totalTurns }))!;
+    expect(view.state.phase).toBe('transfer');
+    expect(view.emitCheckpoint).toBe(false);
+    expect(view.directive).toContain('认知对话·迁移碰撞');
+
+    // 归一化往返保持 dialogue profile
+    const normalized = normalizeLessonPhaseState(view.state)!;
+    expect(normalized.profile).toBe('dialogue');
+    expect(normalized.phase).toBe('transfer');
+
+    // 学生实质性回应后自然收束到 close
+    state = settleLessonPhase(view.state, plain);
+    view = resolveLessonPhaseTurn(state, baseContext({
+      dialogueMode: true,
+      teachingTurns: state.totalTurns,
+      studentMessage: '如果换到职场协作场景，我也容易先假设对方态度不好，其实先看事实再问原因会更稳妥。',
+    }))!;
+    expect(view.state.phase).toBe('close');
+    expect(view.emitCheckpoint).toBe(false);
+    expect(view.directive).toContain('认知对话·自然收束');
+  });
+});

@@ -496,6 +496,7 @@ async function buildTeachingScenarioContextImpl(
     // 探索起步段改由持久化拓扑派生——pathTopology==='exploratory' 是课堂唯一的起步段信号。
     entryState: resolveEntryStateForTeaching(path.aiPromptTemplate)
       ?? (resolvePathTopologyForTeaching(path.aiPromptTemplate) === 'exploratory' ? 'exploratory' : null),
+    pathTopology: resolvePathTopologyForTeaching(path.aiPromptTemplate) as TeachingScenarioContext['pathTopology'],
     schoolAnchor: resolveSchoolAnchorForTeaching(path.aiPromptTemplate) ?? { background: null, baselineEvidence: null },
     learnerPersona,
     learningState: learningState ? {

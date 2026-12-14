@@ -96,15 +96,24 @@ export interface BranchState {
 export type LessonEvidenceSource =
   | 'code'
   | 'model-rubric'
+  | 'dialogue-semantic'
   | 'model-reference'
   | 'knowledge-board';
+
+export interface DialogueSemanticEvidence {
+  kcId?: string | null;
+  kcName: string;
+  evidence: string;
+  turn?: number;
+  at?: string;
+}
 
 export interface LessonEvidence {
   /** 稳定证据 ID（审计/回放引用；同一检查点/终检题跨重算不变，不随数组下标漂移） */
   evidenceId: string;
   kcId: string | null;
   kcName: string;
-  kind: 'checkpoint' | 'knowledge' | 'test_out' | 'exit-ticket';
+  kind: 'checkpoint' | 'knowledge' | 'test_out' | 'exit-ticket' | 'dialogue';
   /** 判分来源；`knowledge-board` 表示看板投影（非课堂作答证据） */
   source: LessonEvidenceSource;
   /** 是否为**首答**（attempts<=1）；多轮重答通过不是独立证据 */
@@ -521,6 +530,7 @@ export function collectLessonEvidence(input: {
   contract: LessonContract;
   checkpointHistory?: unknown;
   exitTickets?: ExitTicket[];
+  dialogueEvidence?: DialogueSemanticEvidence[];
   knowledgeState?: unknown;
   teachingTurns?: number;
   now?: string;
@@ -582,6 +592,31 @@ export function collectLessonEvidence(input: {
       correct: true,
       at: answeredAt,
       turn: resolveTurnRef(record.turn ?? record.turnIndex, turn),
+    });
+  });
+  // 对话内建构语义证据（2026-12-14 认知课堂双轨采证）：学生在自然对话中无提示地用自己话解释、
+  // 迁移或指出反例，经模型原话举证且非口头宣称掌握，与题卡裁决同等计入独立证据。
+  const dialogueRows = Array.isArray(input.dialogueEvidence) ? input.dialogueEvidence : [];
+  dialogueRows.forEach((row, index) => {
+    if (!row || typeof row !== 'object') return;
+    const excerpt = String(row.evidence || '').trim();
+    if (excerpt.replace(/\s+/g, '').length < 4) return;
+    const kc = matchKc(input.contract, row.kcName, row.kcId);
+    if (!kc) return;
+    const at = String(row.at || now);
+    const turnRef = resolveTurnRef(row.turn, turn);
+    evidence.push({
+      evidenceId: `dialogue:${kc.kcId || kc.name}:${turnRef}:${index}`,
+      kcId: kc.kcId,
+      kcName: kc.name,
+      kind: 'dialogue',
+      source: 'dialogue-semantic',
+      firstAttempt: true,
+      attempts: 1,
+      independent: true,
+      correct: true,
+      at,
+      turn: turnRef,
     });
   });
   const points = Array.isArray(input.knowledgeState) ? input.knowledgeState : [];

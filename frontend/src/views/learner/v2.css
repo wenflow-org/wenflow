@@ -307,8 +307,7 @@ html, body {
 }
 
 /* 空态 / 骨架屏 / 伪元素背景：暗色模式适配 */
-[data-theme='dark'] .v2-page .skeleton i,
-[data-theme='dark'] .v2-page .stage-card__skeleton i {
+[data-theme='dark'] .v2-page .skeleton i {
   background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(255,255,255,0.1) 50%, rgba(255,255,255,0.06) 75%);
   background-size: 200% 100%;
 }

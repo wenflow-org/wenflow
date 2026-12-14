@@ -27,9 +27,13 @@ describe('课堂准备态：与正文同列的全高工作台', () => {
     expect(page).toContain('.learn__stage--terminal { justify-content: center; align-items: center;');
   });
 
-  it('加载态左侧有板书骨架，手机档隐藏骨架只留状态卡', () => {
+  it('加载态骨架与正文同构：阶段条 + 气泡 + 板书 + 输入栏', () => {
     expect(page).toContain('.stage-card--loading');
-    expect(page).toContain('grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);');
+    expect(page).toContain('class="stage-skel__lessonbar"');
+    expect(page).toContain('class="stage-skel__msg stage-skel__msg--ai"');
+    expect(page).toContain('class="stage-skel__msg stage-skel__msg--user"');
+    expect(page).toContain('class="stage-skel__composer"');
+    expect(page).toMatch(/\.stage-skel__main \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(220px, 300px\);/);
     expect(page).toMatch(/\.stage-board \{[\s\S]*?border: 1px solid var\(--line\)/);
     expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-board \{ display: none; \}/);
   });

@@ -29,18 +29,18 @@ export function buildOpeningActionChips(
     // 没有候选时宁可不出选项，让 question 单独成一条行动线。
     if (mode === 'predict') return [];
     if (mode === 'self-assess') {
-      return [{ text: '先讲背景和要点' }, { text: '拿个例子试一小步' }, { text: '跳过自评，直接练' }];
+      return [{ text: '先讲背景和核心视角' }, { text: '拿个具体现象聊聊' }, { text: '直接进入本节正题' }];
     }
-    return [{ text: '从背景和核心概念讲起' }, { text: '先带我看本节材料' }, { text: '我有基础，直接出题测我' }];
+    return [{ text: '从背景和核心视角聊起' }, { text: '先带我看本节材料' }, { text: '我有些基础，直接聊进阶问题' }];
   }
   if (mode === 'predict') {
     // 同上：这里没有 question/材料可抽，硬造只会得到空转项。
     return [];
   }
   if (mode === 'self-assess') {
-    return [{ text: `先讲「${core}」` }, { text: `拿「${core}」试一小步` }, { text: '跳过自评，直接练' }];
+    return [{ text: `先讲「${core}」` }, { text: `拿「${core}」聊个例子` }, { text: '直接进入本节正题' }];
   }
-  return [{ text: `拿「${core}」看个例子` }, { text: '我先试一小步' }, { text: '先讲要点，再拿例子练' }];
+  return [{ text: `拿「${core}」看个例子` }, { text: '我先说说我的看法' }, { text: '先讲要点，再结合例子聊' }];
 }
 
 /**

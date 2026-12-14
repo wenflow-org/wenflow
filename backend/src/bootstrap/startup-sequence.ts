@@ -39,6 +39,12 @@ export interface StartupSequenceDeps {
   connectDatabases(): Promise<void>;
   /** 建 HTTP server 并 listen；成功 resolve 已绑定的 server，失败（EADDRINUSE 等）reject */
   bindHttpServer(): Promise<Server>;
+  /**
+   * 回收上个进程留下的在途教学操作（回合账本 processing / 会话 operation 租约）。
+   * 必须排在绑定端口之后：先确认端口可用，再把旧操作标失败，避免启动失败也写库；
+   * 内部按「updatedAt < 进程启动时刻」过滤，不会误伤启动期间新到的请求。
+   */
+  reclaimOrphanedTeachingOperations(): Promise<unknown>;
   startMaintenanceSchedulers(): void;
   runVirtualLabStartupRecovery(): Promise<void>;
   refreshAppTimeZone(): Promise<string>;
@@ -75,6 +81,10 @@ export async function runStartupSequence(
   // #143：先绑定端口，再做一切会产生数据库写入的初始化——
   // 端口不可用这一最早可知的失败，必须发生在零写库副作用的时点。
   handles.httpServer = await deps.bindHttpServer();
+  deps.assertStartupActive();
+
+  // 重启前被杀死在途回合/结课：先回收账本，用户点「重试」才能立即接管（否则等 15 分钟 TTL）
+  await deps.reclaimOrphanedTeachingOperations();
   deps.assertStartupActive();
 
   deps.startMaintenanceSchedulers();

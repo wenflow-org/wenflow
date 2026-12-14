@@ -479,7 +479,7 @@
                 <strong>复习清单</strong>
                 <!-- 2026-11-04：无到期时区块头不再报「暂无到期」——下方 chart__empty 首句既述状态，
                      区块头只留状态读数，空态作唯一状态出口（同屏重复走查） -->
-                <span v-if="reviewMeta" class="band__meta">{{ reviewMeta }}</span>
+                <span v-if="reviewMeta" class="band__meta">{{ reviewMeta }} · 下次上课时自然融入复习</span>
                 <!-- 空态直接落在卡头右侧（2026-11-06 走查）：「暂无待复习知识点」原本是 body 里
                      独立的一行，加上卡头与内衬整卡 ~100px；现在标题左、状态右，一张卡 ~52px -->
                 <span

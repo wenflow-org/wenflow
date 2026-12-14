@@ -22,6 +22,7 @@ function makeDeps(order: string[], overrides: Partial<StartupSequenceDeps> = {})
       order.push('bindHttpServer');
       return { } as never;
     },
+    reclaimOrphanedTeachingOperations: asyncRecord('reclaimOrphanedTeachingOperations'),
     startMaintenanceSchedulers: record('startMaintenanceSchedulers'),
     runVirtualLabStartupRecovery: asyncRecord('runVirtualLabStartupRecovery'),
     refreshAppTimeZone: async () => { order.push('refreshAppTimeZone'); return 'Asia/Shanghai'; },
@@ -56,6 +57,7 @@ function makeDeps(order: string[], overrides: Partial<StartupSequenceDeps> = {})
 
 /** #143 的核心断言口径：绑定端口之后才允许出现任何初始化/写副作用步骤。 */
 const INIT_STEPS = [
+  'reclaimOrphanedTeachingOperations',
   'startMaintenanceSchedulers',
   'runVirtualLabStartupRecovery',
   'refreshAppTimeZone',

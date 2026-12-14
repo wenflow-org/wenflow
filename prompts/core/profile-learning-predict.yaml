@@ -48,7 +48,7 @@ inputs:
 rules:
   - 只输出 7 个字段：rationale、stallRisk、predictedTone、toneDetail、suggestedDepth、depthDetail、focusConcepts（先写依据，再落枚举与分诊值）
   - stallRisk 是 0-1 的**内部风险分诊值**（供排序/阈值，不对外宣称概率），必须基于输入证据推导，不允许无证据拍脑袋
-  - 证据优先级（硬证据永远压过摘要）：contractGaps（上一节契约缺口）> checkpointEvidence（近期代码裁决检查点正误）> retentionHints（快忘的旧知）> paceMode（负荷档位）> knowledgeStateSummary（自然语言摘要）> fatigueSignal。摘要只是语义背景，与硬证据冲突时以硬证据为准；任一硬证据出现时，stallRisk 的推导必须在 rationale 里点名它（如"上节 missingKcs 未清""保持率最低 0.41"）
+  - 证据优先级（硬证据永远压过摘要）：contractGaps（上一节契约缺口）> checkpointEvidence（近期代码裁决检查点正误）> retentionHints（快忘的旧知）> paceMode（负荷档位）> knowledgeStateSummary（自然语言摘要）> fatigueSignal。摘要只是语义背景，与硬证据冲突时以硬证据为准；注意认知对话课本身不强制弹出题卡，**`checkpointEvidence` 缺失或 `exitTicketPassed` 缺省不代表学习者卡壳或未掌握**，应结合 `contractGaps.met` 与 `knowledgeStateSummary` 综合判断；任一硬证据出现时，stallRisk 的推导必须在 rationale 里点名它（如"上节 missingKcs 未清""保持率最低 0.41"）
   - predictedTone 是**机器判定枚举**，只能填 smooth|struggle|fatigue（供系统阈值判定，不要在这里写句子）
   - toneDetail 是本任务学习基调的**自由描述原文**（保留你的完整语义，如"预计在材料/工具栏位区分环节反复卡壳，其余部分较顺畅"）——机器枚举会丢信息，这句原文是教学层判断开场节奏的依据，必须写具体、不要空泛
   - suggestedDepth 是**机器判定枚举**，只能填 shallow|standard|deep

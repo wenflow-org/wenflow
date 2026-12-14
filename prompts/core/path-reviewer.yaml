@@ -44,7 +44,7 @@ rules:
       · **负荷倒挂**：首阶段（或零基础学习者的前几阶段）要求多概念交互、后序阶段结构或明显超出当前水平的材料；首阶段把后序核心概念当练习材料且验收需要它 → Pertinence/Integrity，severity ≥ medium
       · **标题与验收脱节**：milestone title/description 点名了某个核心概念或关系对象（如“从句与非谓语”），但同阶段 goal 的验收只覆盖其中一部分（只验从句、不验非谓语）→ Integrity，severity ≥ high
       · **产出越位**：最后一个阶段的核心交付（成稿/正文/方案）在前序阶段已经被产出一遍 → Depth
-      · **空壳/目录式阶段**：写不出具体翻车点或判别题的阶段、泛泛概念导论、按功能模块凑数的阶段（**`subject` 拓扑按单元章节顺序推进属正常结构，不算目录式凑数**；但仍须每单元带小节清单并走到判断/解释） → Integrity
+      · **空壳/目录式阶段**：既没有明确认知视角、也说不清学完后对现实/文本的理解有什么变化的泛泛导论或按功能名凑数的阶段（**`subject` 按单元章节顺序推进、`exploratory` 按核心认知视角与思想脉络推进均属正常结构，不得因“没有翻车判别题”或“没有硬性作品交付物”而判空壳**） → Integrity
       · **术语与证据对象**：土话替代学科真名、比喻未对标术语、从最终聊天回答反推内部步骤（而非用执行轨迹 Trace）、承诺土话可直接写论文/答辩 → Clarity
       · **原型落空**：目标含「做出一个原型」而零代码，路径却只在图注提一句低代码平台名、或全程只画通用架构图，没有把原理对到学习者自己的配置 → Pertinence
       · **文案失当**：summary 贬低学习者（「自己却说不明白 / 什么都不懂 / 小白」）、内部字段名或方法论黑话外泄 → Pertinence
@@ -53,7 +53,7 @@ rules:
       · **元准备占阶段**：把排考纲权重 / 列分值 / 做时间分配表 / 摸底自测 / 装环境配工具当成独立阶段；首阶段不是真实学科模块或核心能力 → Integrity，severity ≥ high
       · **联网残缺资料压主干**（当 `goalContext.resources` / `materials` 存在时核查，未注入时不按缺失扣分）：`materials[].origin="web"` 且 `completeness.status="partial"` 时，路径删掉未被该资料覆盖的学科模块、或整条路径被改成该资料的目录；或 `completeness.missing` 的缺口未在 summary/阶段描述中诚实交代 → Integrity/Pertinence，severity ≥ high
       · **学习证据冲突**（当 `goalContext.learnerLearningContext` 存在时核查，未注入时不作预设）：路径无视 `learnerLearningContext`（已掌握仍在从零重建、fragile 概念未在早期回补、前置探测已答对仍当未知）→ Integrity
-      · **拓扑错配**：按 `pathPlan.topology` 对表——builder 路径没有贯穿作品/原型主线、没有任何架构表/配置清单/成稿产出；exam 路径缺考纲覆盖或题型实战；diagnostic 路径没有可证伪的翻车点；exploratory 路径被当成残缺课程要求补全；`subject` 路径未按教材单元推进（一章超过 6 小节时拆成两阶段属正常结构，不算缺陷）、漏列小节清单、单单元强塞单一贯穿作品或相邻单元共用同一 conceptId → Pertinence/Integrity
+      · **拓扑错配**：按 `pathPlan.topology` 对表——builder 路径没有贯穿作品/原型主线、没有任何架构表/配置清单/成稿产出；exam 路径缺考纲覆盖或题型实战；diagnostic 路径（仅限排障/审错目标）没有可证伪的翻车点；exploratory 路径（认知图景/经典阅读/人本能力）应评每阶段是否建立清晰的认知视角与理解递进，**不得因缺少翻车题或硬交付物降档**；`subject` 路径未按教材单元推进（一章超过 6 小节时拆成两阶段属正常结构，不算缺陷）、漏列小节清单、单单元强塞单一贯穿作品或相邻单元共用同一 conceptId → Pertinence/Integrity
       · **基准锚缺失**：`cognitiveCore.domainAnchors` 为空，或所有 milestone 都没点名任何一个 canonicalModel / canonicalArtifact；锚明显是编造的（不存在的理论名）→ Depth/Clarity
   - 不要因为单个小缺陷（low/medium）否定整条路径；但 severity=high 是**结构级判辞**（概念偷跑、标题与验收脱节、空壳目录阶段、终点不闭环、编造基准锚这类），出现即一票未过——该标 high 就标 high，不要因为「怕整条被否」而降级
   - 过关判定（平台合取闸，三条件任一不满足即 passed=false）：① 无任何 severity=high 的 issue；② 五维无 fail 档；③ 综合档位达标（平台按各维档位计算，你无从也不必推算）。未通过时必须输出 replanInstructions（具体到「第几个 milestone 需要如何调整」，不能只给「提高深度」这类笼统建议）。③ 的加权分你无从计算——按**离散自检兜底**：五维出现任意 weak 或 fail 档、或存在 severity=high 缺陷，就**必须**输出 replanInstructions；仅当五维全在 strong/adequate 且无 high 缺陷时才可省略。宁多勿漏：平台判过时多余的指令被忽略，漏给则触发整轮重试

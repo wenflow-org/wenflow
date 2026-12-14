@@ -148,28 +148,41 @@
          元素也停在默认的可见状态，不会把关键内容藏起来。 -->
     <div v-if="initing" class="learn__stage learn__stage--loading">
       <div class="stage-card stage-card--loading" role="status" aria-live="polite">
-        <!-- 2026-12-11 加载态走查：右侧状态、左侧板书骨架。整屏只放一张小卡仍像弹窗，
-             补一块与真实课堂同构的板书占位，等待期间就能读出「课正在搭起来」。 -->
-        <aside class="stage-board" aria-hidden="true">
-          <span class="stage-board__eyebrow"></span>
-          <span class="stage-board__title"></span>
-          <div class="stage-board__canvas">
-            <i></i><i></i><i></i>
-          </div>
-          <div class="stage-board__rows"><i></i><i></i><i></i></div>
-        </aside>
+        <!-- 2026-12-14 加载态走查：此前只在卡里放一块板书占位，整屏读成「一张空卡」。
+             骨架改为与正文同构：阶段条 + 对话气泡 + 板书栏 + 输入栏，等待期间就能看出
+             「课正在搭起来」，而不是一块没有结构的占位。 -->
         <div class="stage-status">
           <span class="spinner"></span>
           <h2>正在准备本节内容…</h2>
           <p v-if="initStuck || initRetrying" class="stage-card__hint">
             {{ initStuck ? '加载时间超出预期' : '正在重试' }}
           </p>
-          <div class="stage-card__skeleton" aria-hidden="true"><i style="width: 82%"></i><i style="width: 64%"></i><i style="width: 74%"></i></div>
           <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
           <div class="stage-card__actions">
             <button v-if="initStuck" type="button" class="btn-primary" @click="boot()">重新尝试</button>
             <button type="button" class="btn-ghost" @click="goBack">‹ 返回路径详情</button>
           </div>
+        </div>
+        <div class="stage-skel" aria-hidden="true">
+          <div class="stage-skel__lessonbar">
+            <i></i><i></i><i></i><i></i><span></span>
+          </div>
+          <div class="stage-skel__main">
+            <div class="stage-skel__chat">
+              <div class="stage-skel__msg stage-skel__msg--ai"><i></i><i></i><i style="width: 56%"></i></div>
+              <div class="stage-skel__msg stage-skel__msg--user"><i></i><i style="width: 68%"></i></div>
+              <div class="stage-skel__msg stage-skel__msg--ai"><i></i><i></i><i style="width: 46%"></i></div>
+            </div>
+            <aside class="stage-board">
+              <span class="stage-board__eyebrow"></span>
+              <span class="stage-board__title"></span>
+              <div class="stage-board__canvas">
+                <i></i><i></i><i></i>
+              </div>
+              <div class="stage-board__rows"><i></i><i></i><i></i></div>
+            </aside>
+          </div>
+          <div class="stage-skel__composer"><i></i><b></b></div>
         </div>
       </div>
     </div>
@@ -304,7 +317,7 @@
               :title="phaseModeBadge.title"
             >{{ phaseModeBadge.label }}</span>
             <button
-              v-if="!completed && lessonPhase?.gapKcs?.length"
+              v-if="!completed && !isDialoguePhase && lessonPhase?.gapKcs?.length"
               type="button"
               class="lessonbar__gaps"
               :aria-expanded="gapsOpen"
@@ -346,7 +359,7 @@
                  宽度按视口收敛，移动端也不会从左侧溢出屏幕。 -->
             <!-- 窄屏遮罩（2026-11-06 走查）：面板浮在聊天气泡上，边缘字压字；点遮罩即收起 -->
             <div v-if="kpOpen" class="kp-mask" aria-hidden="true" @click="toggleKp"></div>
-            <aside v-if="knowledgePoints.length" id="learn-kp-panel" ref="kpPanel" class="kp" :class="{ 'kp--open': kpOpen }" :style="kpLeft != null ? { left: `${kpLeft}px` } : undefined">
+            <aside v-if="knowledgePoints.length" id="learn-kp-panel" ref="kpPanel" class="kp" :class="{ 'kp--open': kpOpen, 'kp--graph': kpView === 'graph' }" :style="kpLeft != null ? { left: `${kpLeft}px` } : undefined">
               <button type="button" class="kp__head" :aria-expanded="kpOpen" @click="toggleKp">
                 <span class="kp__head-main">
                   <!-- 标题左侧的空心圆环撤除（2026-11-06 走查）：它和下方每条知识点前的进度圈
@@ -387,23 +400,28 @@
                     @click="switchKpToGraph"
                   >图谱</button>
                 </div>
-                <!-- 图谱视图（2026-12-05 走查）：面板只有 ~280px 宽，此前在这里硬画 360px 高的
-                     力导图——4 个节点的文字直接压在连线与彼此身上，还出现「事实信息与情/绪信号」
-                     这种词中硬折行；加了「本节聚焦」后弹层自己出滚动条，把底部
-                     「N 个概念 · N 条关系 全部路径 →」顶出可视区。
-                     小浮层不适合放自由图谱，改成紧凑的纵向前置关系列表；要看完整图谱走专页。 -->
+                <!-- 图谱视图（2026-12-14 用户反馈）：上一版把这里降级成「关系列表」，
+                     用户明确要的是图。面板在切到图谱时加宽到 540px 再画力导图——
+                     380px 里 5 个概念的长标签会压连线，540px 足够铺开；
+                     仍保留「查看完整图谱」作为大图出口。 -->
                 <template v-if="kpView === 'graph'">
                   <p v-if="graphError" class="kp__hint kp__hint--err">{{ graphError }}</p>
                   <MkLoading v-else-if="graphLoading" inline />
-                  <p v-else-if="!kpRelationRows.length" class="kp__hint">暂无概念关系。</p>
-                  <ul v-else class="kp__rel">
-                    <li v-for="(row, ri) in kpRelationRows" :key="ri" class="kp__rel-row">
-                      <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.head }}</span>
-                      <span class="kp__rel-arrow" aria-hidden="true">→</span>
-                      <span class="kp__rel-node" :class="{ 'kp__rel-node--focus': row.focus }">{{ row.tail }}</span>
-                      <span v-if="row.relation" class="kp__rel-label">{{ row.relation }}</span>
-                    </li>
-                  </ul>
+                  <p v-else-if="!graphNodes.length" class="kp__hint">暂无概念图，可先切回「列表」查看。</p>
+                  <MkGraph
+                    v-else
+                    :nodes="graphNodes"
+                    :edges="graphEdges"
+                    :theme="kpGraphTheme"
+                    :highlight-ids="kpHighlightIds"
+                    :selected-id="kpSelected?.id ?? null"
+                    height="360px"
+                    @select="kpSelected = $event"
+                  />
+                  <p v-if="kpSelected" class="kp__hint kp__hint--sel">
+                    {{ kpSelected.label }} ·
+                    {{ kpSelected.masteryScore === null || kpSelected.masteryScore === undefined ? '未评估' : Math.round(kpSelected.masteryScore * 100) + '%' }}
+                  </p>
                   <p v-if="graphMeta" class="kp__hint">
                     {{ graphMeta.nodeCount }} 个概念 · {{ graphMeta.edgeCount }} 条关系
                     <router-link :to="pathId ? { path: '/knowledge-map', query: { pathId } } : '/knowledge-map'" class="kp__more">查看完整图谱 →</router-link>
@@ -420,7 +438,7 @@
                       <small>
                         {{ kpStatusText(kp) }}
                         <span
-                          v-if="gapKcSet.has(String(kp.name || kp.title || '').trim())"
+                          v-if="!isDialoguePhase && gapKcSet.has(String(kp.name || kp.title || '').trim())"
                           class="kp__need"
                         >待自测</span>
                       </small>
@@ -442,7 +460,7 @@
               </li>
             </ul>
           </div>
-          <div v-if="gapsOpen && !completed && lessonPhase?.gapKcs?.length" class="gaps-drawer">
+          <div v-if="gapsOpen && !completed && !isDialoguePhase && lessonPhase?.gapKcs?.length" class="gaps-drawer">
             <div class="gaps-drawer__head">
               <strong>待自测的要点</strong>
               <button type="button" class="gaps-drawer__close" @click="gapsOpen = false">收起</button>
@@ -667,7 +685,12 @@
                 <!-- 单条时间戳撤除（2026-11-06 走查）：「问流导师 · 17:54」每句底下一行、
                      白吃 ~28px，把相邻气泡越推越远。meta 行只留真正可操作的东西（失败重试）。 -->
                 <div v-if="m.failed" class="msg__meta">
-                  <button type="button" class="msg__retry" @click="retryLast">重试</button>
+                  <button
+                    type="button"
+                    class="msg__retry"
+                    :disabled="typing || finalizing"
+                    @click="retryLast"
+                  >重试</button>
                 </div>
               </div>
             </div>
@@ -1095,8 +1118,8 @@
               <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
               <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>
             </p>
-            <!-- 结课卡点名待自测的要点 -->
-            <p v-if="lessonPhase?.gapKcs?.length" class="finish__gaps">
+            <!-- 结课卡点名待自测的要点（仅强考核/备考模式展示） -->
+            <p v-if="!isDialoguePhase && lessonPhase?.gapKcs?.length" class="finish__gaps">
               待自测：{{ lessonPhase.gapKcs.join('、') }}
             </p>
             <div class="finish__actions">
@@ -1293,7 +1316,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useIsDark } from '@/composables/useIsDark';
 import { ensureMermaidConfig } from '@/utils/mermaidTheme';
 
@@ -1396,8 +1419,10 @@ import yaml from 'highlight.js/lib/languages/yaml';
 import { askConfirm } from '@/views/admin/useConfirm';
 import { unwrap } from './unwrap';
 import { nowTime, formatMsgTime, isAutoRetryableSendError, type ChatMsg, type ChatSupplement } from './learningChat';
-/* 只留类型：面板里的图谱视图已改成紧凑关系列表（2026-12-05），不再挂 MkGraph 组件 */
+/* 图谱视图（2026-12-14 用户反馈）：恢复 MkGraph 力导图，同时把浮窗在图谱档加宽到 540px。
+   组件异步加载：教室首屏不背 echarts，只有真的切到「图谱」页签才拉图组件（图谱数据同样按需取）。 */
 import type { MkGraphNode, MkGraphEdge } from '@/components/mk/MkGraph.vue'
+const MkGraph = defineAsyncComponent(() => import('@/components/mk/MkGraph.vue'))
 import MkLoading from '@/components/mk/MkLoading.vue'
 import { learningAPI } from '@/api/learning'
 import { isMastered, kpCls, kpStatusText, useKnowledgePanel } from './learningKp';
@@ -1480,24 +1505,31 @@ function closeKp() {
   kpOpen.value = false;
   kpBtn.value?.focus();
 }
+const KP_PANEL_WIDTH = 380;
+/** 图谱档加宽：5 个概念的长标签需要横向展开，380px 内必然压连线 */
+const KP_PANEL_GRAPH_WIDTH = 540;
+
+/** 面板贴着触发点展开；靠右时改为右缘对齐，并夹在阶段条内容列内，避免被滚区裁掉。 */
+function positionKp() {
+  const btn = kpBtn.value;
+  const bar = btn?.closest('.lessonbar') as HTMLElement | null;
+  if (!btn || !bar) return;
+  const btnRect = btn.getBoundingClientRect();
+  const barRect = bar.getBoundingClientRect();
+  const preferred = kpView.value === 'graph' ? KP_PANEL_GRAPH_WIDTH : KP_PANEL_WIDTH;
+  const panelWidth = Math.min(preferred, window.innerWidth - 28);
+  const pad = Number.parseFloat(getComputedStyle(bar).paddingLeft) || 14;
+  let left = btnRect.left - barRect.left;
+  if (left + panelWidth > barRect.width - pad) left = btnRect.right - barRect.left - panelWidth;
+  kpLeft.value = Math.max(pad, Math.min(left, barRect.width - panelWidth - pad));
+}
 function toggleKp() {
   if (kpOpen.value) {
     closeKp();
     return;
   }
   kpOpen.value = true;
-  // 面板贴着触发点展开；靠右时改为右缘对齐，并夹在阶段条内容列内，避免被滚区裁掉。
-  const btn = kpBtn.value;
-  const bar = btn?.closest('.lessonbar') as HTMLElement | null;
-  if (btn && bar) {
-    const btnRect = btn.getBoundingClientRect();
-    const barRect = bar.getBoundingClientRect();
-    const panelWidth = Math.min(380, window.innerWidth - 28);
-    const pad = Number.parseFloat(getComputedStyle(bar).paddingLeft) || 14;
-    let left = btnRect.left - barRect.left;
-    if (left + panelWidth > barRect.width - pad) left = btnRect.right - barRect.left - panelWidth;
-    kpLeft.value = Math.max(pad, Math.min(left, barRect.width - panelWidth - pad));
-  }
+  positionKp();
   // 同一条带上的两个抽屉与浮窗互斥，避免三块弹层叠在一起
   gapsOpen.value = false;
   mistakesOpen.value = false;
@@ -1507,6 +1539,7 @@ function toggleKp() {
     kpPanel.value?.querySelector<HTMLElement>('.kp__head')?.focus();
   });
 }
+/* 列表 ↔ 图谱切换会改变面板宽度（watch 放在 kpView 声明之后，见图谱数据区） */
 /* 浮窗没有遮罩层了（原抽屉靠 scrim 接外部点击），点入口与浮窗之外自行收起。
    不用 focusout/blur：点聊天输入框也应收起，而输入框获得焦点时 blur 的 relatedTarget 为空。 */
 function onKpDocClick(e: MouseEvent) {
@@ -1947,8 +1980,10 @@ const lastTaughtPoint = ref('');
  * 回合/提交响应带摘要；刷新后从会话详情的 teachingState.lessonPhase 还原。协议未生效的课堂为 null（不显示阶段条）。
  */
 const lessonPhase = ref<LessonPhaseSummary | null>(null);
+/** 认知对话课（去考场化模式）：不展示「待自测」与「跳过讲解，直接考我」等考场 UI */
+const isDialoguePhase = computed(() => lessonPhase.value?.profile === 'dialogue');
 /** 还没独立答过的要点：窄屏把它收成「要点」胶囊上的角标，桌面另有单独的待自测入口 */
-const gapKcCount = computed(() => (completed.value ? 0 : (lessonPhase.value?.gapKcs?.length ?? 0)));
+const gapKcCount = computed(() => (completed.value || isDialoguePhase.value ? 0 : (lessonPhase.value?.gapKcs?.length ?? 0)));
 const gapKcSet = computed(() => new Set((lessonPhase.value?.gapKcs ?? []).map((name) => name.trim())));
 const gapsOpen = ref(false);
 const mistakesOpen = ref(false);
@@ -2054,13 +2089,21 @@ const PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
   { phase: 'audit', label: '检查' },
   { phase: 'close', label: '完成' },
 ];
+const DIALOGUE_PHASE_LABELS: Array<{ phase: LessonPhaseName; label: string }> = [
+  { phase: 'orient', label: '进入' },
+  { phase: 'build', label: '探讨' },
+  { phase: 'transfer', label: '迁移' },
+  { phase: 'close', label: '收束' },
+];
 const phaseSteps = computed(() => {
   const current = lessonPhase.value;
   if (!current?.phase) return [];
-  // 单段小课跳过整合与审错（后端 compact 轨）
-  const steps = current.profile === 'compact'
-    ? PHASE_LABELS.filter((step) => step.phase !== 'integrate' && step.phase !== 'audit')
-    : PHASE_LABELS;
+  // 认知对话课走 4 步自然对话进度；单段小课跳过整合与审错（后端 compact 轨）
+  const steps = current.profile === 'dialogue'
+    ? DIALOGUE_PHASE_LABELS
+    : current.profile === 'compact'
+      ? PHASE_LABELS.filter((step) => step.phase !== 'integrate' && step.phase !== 'audit')
+      : PHASE_LABELS;
   /* 只有真的结算完（completed）或阶段机自己走到 close，才把终点切到「完成」。
      契约达标（lessonReadyToFinish）只说明可以提前结课，不代表后面的「检查」不会再发生——
      2026-12-12 全程实录：应用小测一过，契约先达标，阶段条把「检查」标成「未进行」、把
@@ -3453,6 +3496,9 @@ let lastUserImages: TeachingMessageImage[] = [];
 /** 上一次逻辑发送的幂等键：手动「重试」同一文本时复用它（同 key = 服务端重放）。 */
 let lastSendKey: string | null = null;
 let lastSendKeyText = '';
+/** 幂等键签发时的课堂 revision：revision 变了说明请求体（含 expectedRevision）已不同，
+    复用旧 key 会被服务端判成「同一 key 用于不同请求」而永久 409，此时必须换新 key。 */
+let lastSendKeyRevision: number | null = null;
 /** 流式发送中的 AbortController：离页/卸载时中止，触发后端 res close 止损上游生成 */
 let streamAbort: AbortController | null = null;
 /** 用户点了停止（或看门狗中止）：用于区分「主动取消」与「传输失败」，前者绝不回退/重试 */
@@ -3718,9 +3764,12 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
   lastUserImages = images;
   // 同一逻辑发送的所有重试共用一个幂等键（自动退避 / 流式→非流式回退 / 刷新后手动重试）。
   // 丢失响应后的重发因此只会重放服务端已提交的结果，不会重复追加用户消息。
+  // 发送新消息或重试前清掉残留的失败占位气泡，避免旧的红色「重试」按钮一直挂在历史消息中间
+  msgs.value = msgs.value.filter((m) => !m.failed);
   const sendKey = retryKey || createTeachingIdempotencyKey('msg');
   lastSendKey = sendKey;
   lastSendKeyText = text;
+  lastSendKeyRevision = session.value.revision;
   if (!skipUserPush) pushMsg({ role: 'user', text, time: nowTime(), ...(images.length ? { images } : {}) });
   // 发送即留痕（未确认送达）：中途刷新时据此恢复气泡/给重发入口（见 markInflight 注释）
   markInflight(session.value.sessionId, text, session.value.revision, sendKey, images.length);
@@ -3807,6 +3856,8 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
       }
     }
     if ((e as { turnTimedOut?: boolean })?.turnTimedOut) {
+      // 超时中止后清空旧幂等键：用户点「重试」时按新请求重发，与手动重发保持同一逻辑
+      lastSendKey = null;
       pushMsg({ role: 'ai', text: '回复超时，已停止等待。你可以点重试或直接继续输入。', time: nowTime(), failed: true });
       return false;
     }
@@ -3822,6 +3873,8 @@ async function doSend(text: string, allowStaleRetry = true, skipUserPush = false
     }
     // 服务端明确拒绝（4xx，如图片超限/格式不符 400）：带上原文，用户知道该删图还是改字
     const serverMsg = String(raw?.response?.data?.error?.message || '').trim();
+    // 服务端已明确返回失败时清空旧幂等键，保证点红色「重试」与手动重发行为完全一致（不复放失败状态）
+    lastSendKey = null;
     pushMsg({
       role: 'ai',
       text: serverMsg
@@ -3972,15 +4025,20 @@ async function applyTurnResult(r: Record<string, any>, aiMsg?: { role: string; t
 }
 
 async function retryLast() {
-  // 结算中/已完课不放行重试：会话已（或将）终态化，重试只会打出幽灵回合
-  if (finalizing.value || completed.value) return;
+  // 发送中/结算中/已完课不放行重试：防连点竞态与幽灵回合
+  if (typing.value || finalizing.value || completed.value) return;
   msgs.value = msgs.value.filter((m) => !m.failed);
   // 只发图不打字的失败回合也要能重试（text 为空但图片仍在）
   if (!lastUserText && !lastUserImages.length) return;
   // 失败回合的用户气泡还留在列表里（过滤只清失败气泡）：重试复用它，不再追加第二条同样的「你」
   const last = msgs.value[msgs.value.length - 1];
   const reuseUserBubble = last?.role === 'user' && last.text === lastUserText;
-  await doSend(lastUserText, true, reuseUserBubble, lastSendKeyText === lastUserText ? lastSendKey || undefined : undefined, lastUserImages);
+  // 幂等键只在「同一文本 + 同一 revision」时复用：对账可能把 revision 追到服务端最新值，
+  // 这时请求体已变化，再用旧 key 会被判成 key 复用冲突（409），重试永远打不通。
+  const reuseSendKey = lastSendKeyText === lastUserText && lastSendKeyRevision === session.value?.revision
+    ? lastSendKey || undefined
+    : undefined;
+  await doSend(lastUserText, true, reuseUserBubble, reuseSendKey, lastUserImages);
 }
 
 /* ---------- 结束 ---------- */
@@ -4262,13 +4320,19 @@ const finishHint = computed(() => '计入进度 · 生成本次学习总结');
 
 /* ---------- 知识点图谱（列表/图谱切换；图谱按需加载，只取当前路径） ---------- */
 const kpView = ref<'list' | 'graph'>('list')
+/* 列表 ↔ 图谱切换会改变面板宽度：开着的时候重新夹一次位置，避免加宽后右缘越界 */
+watch(kpView, () => {
+  if (kpOpen.value) void nextTick(positionKp);
+})
 const graphNodes = ref<MkGraphNode[]>([])
 const graphEdges = ref<MkGraphEdge[]>([])
 const graphMeta = ref<{ nodeCount: number; edgeCount: number; totalConcepts: number; truncated: boolean } | null>(null)
 const graphLoading = ref(false)
 const graphError = ref('')
-/** 高亮的本节知识点：按概念名匹配图节点（后端 KP 只有 name/status/progress）。
- *  2026-12-05：面板不再画自由图谱，这组 id 改为给紧凑关系列表标记「本节相关」那几条。 */
+/** 画布点选的概念（图谱视图底部补一行掌握度读数） */
+const kpSelected = ref<MkGraphNode | null>(null)
+const kpGraphTheme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light'))
+/** 高亮的本节知识点：按概念名匹配图节点（后端 KP 只有 name/status/progress）。 */
 const kpHighlightIds = computed(() => {
   const names = new Set(
     knowledgePoints.value
@@ -4281,40 +4345,7 @@ const kpHighlightIds = computed(() => {
     .map((node) => node.id)
 })
 /**
-/**
- * 图谱视图的紧凑列表（2026-12-05 走查）：面板宽只有 ~280px，放不下自由力导图
- * （节点文字压连线、词中硬折行、内部滚动把底部读数顶出去）。
- * 这里只取「本节知识点相关的那几条前置关系」，按「A → B（关系）」一行一条列出。
- * 本节没有任何概念命中时退化成全图前若干条，保证视图不空。
- */
-const kpRelationRows = computed(() => {
-  const byId = new Map(graphNodes.value.map((node) => [node.id, node]))
-  const focus = new Set(kpHighlightIds.value)
-  const all = graphEdges.value
-    .map((edge) => {
-      const from = byId.get(edge.fromConceptId)
-      const to = byId.get(edge.toConceptId)
-      if (!from || !to) return null
-      return {
-        head: String(from.label || '').trim(),
-        tail: String(to.label || '').trim(),
-        relation: RELATION_TEXT[edge.relation] || '',
-        focus: focus.has(from.id) || focus.has(to.id),
-      }
-    })
-    .filter((row): row is { head: string; tail: string; relation: string; focus: boolean } => !!row?.head && !!row?.tail)
-  const related = all.filter((row) => row.focus)
-  // 本节相关的排前面；一条都不相关时（本节还没落概念）显示全图前 8 条，不做空视图
-  const picked = related.length ? related : all
-  return picked.slice(0, 8)
-})
-const RELATION_TEXT: Record<string, string> = {
-  prerequisite: '前置',
-  part_of: '属于',
-  related: '相关',
-  contrast: '对比',
-}
-/** 知识点视图两枚页签：方向键在行内切换（图谱按需加载仍走 switchKpToGraph） */
+ * 知识点视图两枚页签：方向键在行内切换（图谱按需加载仍走 switchKpToGraph） */
 function onKpViewKeydown(e: KeyboardEvent): void {
   onTabRowKeydown(e, (i) => {
     if (i === 0) kpView.value = 'list'
@@ -4909,41 +4940,15 @@ onBeforeUnmount(() => {
 .kp__view--on { background: var(--surface); color: var(--blue-deep); box-shadow: var(--wf-shadow-raised); }
 .kp__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
 .kp__hint--err { color: var(--red-ink); }
+.kp__hint--sel { color: var(--ink); }
 /* 通向「知识图谱」聚合页的桥：学习页这里只画当前路径，想看全部路径要去聚合页 */
 .kp__more { margin-left: 6px; color: var(--mk-blue-text); text-decoration: none; white-space: nowrap; }
 .kp__more:hover { text-decoration: underline; }
 .kp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-1); }
-/* 图谱视图的紧凑前置关系列表（2026-12-05 走查）：面板只有 ~280px 宽，
-   自由力导图在这个宽度里必然压字、词中折行、还把底部读数挤出可视区。
-   一行一条「A → B（关系）」，本节相关的行加底色。 */
-.kp__rel { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.kp__rel-row {
-  display: flex; align-items: baseline; flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 7px 9px;
-  border-radius: var(--mk-radius-md);
-  border: 1px solid var(--line);
-  background: var(--mk-surface-2);
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.5;
-}
-.kp__rel-node {
-  min-width: 0;
-  color: var(--mk-muted);
-  /* 概念名整块折行，不在词中间断（此前自由图谱里出现「事实信息与情 / 绪信号」） */
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-.kp__rel-node--focus { color: var(--ink); font-weight: 700; }
-.kp__rel-arrow { flex: none; color: var(--faint); }
-.kp__rel-label {
-  flex: none;
-  padding: 0 5px;
-  border-radius: var(--mk-radius-xs);
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-  color: var(--blue-deep);
-  font-size: var(--mk-fs-micro);
-}
+/* 图谱视图：同一张浮窗临时加宽（2026-12-14 用户要求真图）——380px 里 5 个概念的长标签
+   会压在连线上，540px 才铺得开；窄屏仍按视口收敛，不会横向溢出。 */
+.kp--graph { width: min(540px, calc(100vw - 28px)); }
+.kp--graph :deep(.mk-graph) { width: 100%; }
 .kp__item {
   display: grid; grid-template-columns: 20px 1fr; gap: 9px;
   padding: 8px;
@@ -7077,24 +7082,95 @@ onBeforeUnmount(() => {
   text-align: center;
   overflow: auto;
 }
-/* 加载态：左板书骨架 + 右状态，整屏读成一间正在搭起来的课堂 */
+/* 加载态：顶部状态行 + 与正文同构的课堂骨架（阶段条 / 气泡 / 板书 / 输入栏） */
 .stage-card--loading {
-  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
   justify-items: stretch;
-  gap: 28px;
+  gap: 20px;
   text-align: left;
 }
 .stage-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  min-width: 0;
+  text-align: left;
+}
+.stage-status .spinner {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+  flex: 0 0 auto;
+}
+.stage-status h2 {
+  margin: 0;
+  font-size: calc(17px * var(--mk-fs-scale));
+  font-weight: 600;
+}
+.stage-card--loading .stage-card__actions {
+  justify-content: flex-start;
+  margin-top: 0;
+  margin-left: auto;
+}
+/* 骨架三行：阶段条 / 主区（气泡 + 板书）/ 输入栏 */
+.stage-skel {
   display: grid;
-  justify-items: center;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  min-height: 0;
+}
+.stage-skel__lessonbar { display: flex; align-items: center; gap: 10px; }
+.stage-skel__lessonbar i { width: 74px; height: 10px; border-radius: var(--mk-radius-pill); }
+.stage-skel__lessonbar i:nth-child(1) { width: 46px; }
+.stage-skel__lessonbar span {
+  width: 92px; height: 22px; margin-left: auto;
+  border-radius: var(--mk-radius-pill);
+}
+.stage-skel__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: 18px;
+  min-height: 0;
+}
+.stage-skel__chat {
+  display: flex;
+  flex-direction: column;
   gap: 14px;
   min-width: 0;
-  text-align: center;
+  padding: 2px 0;
 }
+.stage-skel__msg {
+  display: grid;
+  gap: 8px;
+  width: min(88%, 520px);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.stage-skel__msg--user {
+  align-self: flex-end;
+  width: min(60%, 340px);
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+}
+.stage-skel__msg i { height: 10px; border-radius: var(--mk-radius-sm); }
+.stage-skel__composer { display: flex; align-items: center; gap: 10px; }
+.stage-skel__composer i {
+  flex: 1;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+.stage-skel__composer b { width: 42px; height: 42px; border-radius: var(--mk-radius-md); }
 .stage-board {
   align-self: stretch;
-  min-height: 340px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -7103,6 +7179,10 @@ onBeforeUnmount(() => {
   border-radius: var(--mk-radius-lg);
   background: var(--canvas);
 }
+.stage-skel__lessonbar i,
+.stage-skel__lessonbar span,
+.stage-skel__msg i,
+.stage-skel__composer b,
 .stage-board__eyebrow,
 .stage-board__title,
 .stage-board__rows i {
@@ -7111,8 +7191,8 @@ onBeforeUnmount(() => {
   background-size: 200% 100%;
   animation: stage-shimmer 1.4s ease infinite;
 }
-.stage-board__eyebrow { width: 44px; height: 8px; }
-.stage-board__title { width: 72%; height: 14px; }
+.stage-board__eyebrow { width: 44px; height: 8px; border-radius: var(--mk-radius-sm); }
+.stage-board__title { width: 72%; height: 14px; border-radius: var(--mk-radius-sm); }
 .stage-board__canvas {
   flex: 1;
   min-height: 120px;
@@ -7156,14 +7236,6 @@ onBeforeUnmount(() => {
   font-size: calc(22px * var(--mk-fs-scale)); font-weight: 800;
   display: grid; place-items: center;
   border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
-}
-.stage-card__skeleton { display: grid; gap: var(--wf-space-2); width: min(420px, 100%); margin-top: 6px; }
-.stage-card__skeleton i {
-  height: 12px; border-radius: var(--mk-radius-sm);
-  /* mk token 双主题自动跟随（旧字面量 #edf1f8/#f7faff 在深色下是一块刺眼的亮条） */
-  background: linear-gradient(90deg, var(--mk-surface-2) 25%, var(--surface) 50%, var(--mk-surface-2) 75%);
-  background-size: 200% 100%;
-  animation: stage-shimmer 1.4s ease infinite;
 }
 @keyframes stage-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 .stage-card__actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
@@ -7235,9 +7307,13 @@ onBeforeUnmount(() => {
   }
   .stage-card--loading {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    text-align: center;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 16px;
+    text-align: left;
   }
+  .stage-status { justify-content: flex-start; }
+  .stage-card--loading .stage-card__actions { flex-basis: 100%; margin-left: 0; }
+  .stage-skel__main { grid-template-columns: minmax(0, 1fr); }
   .stage-board { display: none; }
   /* 状态卡标题收档：占位卡/完成卡是页级标题 → 18px 档；续读卡是卡内标题 → 14px 档
      （2026-09-24 课堂移动端走查；.stage-card__warn 的「!」是装饰字形不动） */
