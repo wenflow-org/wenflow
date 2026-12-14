@@ -103,6 +103,7 @@ interface LogRetentionDeleteManyArgs {
 
 interface LogRetentionModel {
   findMany(args: LogRetentionFindManyArgs): Promise<Array<{ id: string }>>;
+  count(args: { where: Record<string, unknown> }): Promise<number>;
   deleteMany(args: LogRetentionDeleteManyArgs): Promise<{ count: number }>;
 }
 
@@ -478,6 +479,11 @@ export class LogRetentionService {
 
   private async cleanupTable(spec: LogRetentionTableSpec, cutoff: Date): Promise<number> {
     const model = this.getDatabaseForTable(spec.table)[spec.table] as unknown as LogRetentionModel;
+    // dry-run 只统计：直接 count 一次并返回。旧实现把整批加进 deletedRows 后 continue，
+    // 下一轮仍查到同一批记录 → 无限循环（命中任意一条过期记录即卡死）。
+    if (this.dryRun) {
+      return model.count({ where: { [spec.timeField]: { lt: cutoff } } });
+    }
     let deletedRows = 0;
     for (;;) {
       const batch = await model.findMany({
@@ -487,10 +493,6 @@ export class LogRetentionService {
         select: { id: true }
       });
       if (batch.length === 0) break;
-      if (this.dryRun) {
-        deletedRows += batch.length;
-        continue;
-      }
       const result = await model.deleteMany({
         where: { id: { in: batch.map(row => row.id) } }
       });

@@ -10,6 +10,7 @@ const userAgents = emptyMainModel()
 const platform = emptySystemModel()
 const skills = emptySystemModel()
 const lab = emptySystemModel()
+const providerSecrets = emptySystemModel()
 
 jest.mock('../../config/database', () => ({
   __esModule: true,
@@ -28,12 +29,15 @@ jest.mock('../../config/system-database', () => ({
     platform_api_configs: platform,
     skill_model_configs: skills,
     agent_lab_configs: lab,
+    provider_secrets: providerSecrets,
     $disconnect: jest.fn()
   }
 }))
 
 import { migrateDatabaseSecrets } from '../migrate-database-secrets'
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto'
+import { USER_MCP_SECRET_CONTEXTS } from '../../services/mcp/user-mcp-config.service'
+import { PROVIDER_SECRET_AAD } from '../../services/provider-secrets.service'
 
 const oldKey = Buffer.alloc(32, 1).toString('base64')
 const currentKey = Buffer.alloc(32, 2).toString('base64')
@@ -50,6 +54,8 @@ describe('数据库 Secret 迁移', () => {
     platform.findMany.mockResolvedValue([])
     skills.findMany.mockResolvedValue([])
     lab.findMany.mockResolvedValue([])
+    providerSecrets.findMany.mockResolvedValue([])
+    mainMcpFindMany.mockResolvedValue([])
     mainMcpUpdate.mockResolvedValue({})
     process.env.SECRET_ENCRYPTION_KEYS = `old:${oldKey},current:${currentKey}`
     process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'current'
@@ -94,5 +100,37 @@ describe('数据库 Secret 迁移', () => {
     const stored = JSON.parse(mainMcpUpdate.mock.calls[0][0].data.healthCheck)
     expect(stored).toMatch(/^wfsec:v1:current:/)
     expect(decryptSecret(stored, healthCheckContext)).toBe('Bearer legacy-secret')
+  })
+
+  it('providers 使用冻结 AAD（servers）轮换，而不是按当前列名拼 providers', async () => {
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'old'
+    const oldEnvelope = encryptSecret('mcp-provider-key', USER_MCP_SECRET_CONTEXTS.providers)!
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'current'
+    mainMcpFindMany.mockResolvedValue([{
+      id: 'mcp-2',
+      providers: JSON.stringify([{ id: 'p1', apiKey: oldEnvelope }]),
+      tools: '[]',
+      healthCheck: 'null'
+    }])
+
+    const stats = await migrateDatabaseSecrets(true)
+
+    expect(stats.migrated).toBe(1)
+    const storedTree = JSON.parse(mainMcpUpdate.mock.calls[0][0].data.providers)
+    expect(decryptSecret(storedTree[0].apiKey, USER_MCP_SECRET_CONTEXTS.providers)).toBe('mcp-provider-key')
+  })
+
+  it('把 system.provider_secrets.apiKey 纳入扫描与重加密', async () => {
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'old'
+    const oldEnvelope = encryptSecret('byok-provider-key', PROVIDER_SECRET_AAD)!
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'current'
+    providerSecrets.findMany.mockResolvedValue([{ id: 'ps-1', apiKey: oldEnvelope }])
+
+    const stats = await migrateDatabaseSecrets(true)
+
+    expect(stats).toEqual({ scanned: 1, pending: 1, migrated: 1, failed: 0 })
+    const stored = providerSecrets.update.mock.calls[0][0].data.apiKey
+    expect(stored).toMatch(/^wfsec:v1:current:/)
+    expect(decryptSecret(stored, PROVIDER_SECRET_AAD)).toBe('byok-provider-key')
   })
 })

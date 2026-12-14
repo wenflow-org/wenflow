@@ -16,6 +16,18 @@ npm run security:scan:history
 
 The history baseline contains SHA-256 fingerprints only. It does not make an exposed credential safe and must not be used to allow new occurrences in the current tree.
 
+## Quality & Security Baselines
+
+The following checked-in baselines are ratchets: existing debt may shrink, but new occurrences must not increase the recorded counts.
+
+- `.secret-scan-baseline.json` — historical credential fingerprints (SHA-256 only).
+- `backend/eslint-boundary-baseline.json` — database-boundary import violations in routes.
+- `backend/services-layering-baseline.json` — oversized non-test service files.
+- `frontend/scripts/token-literal-baseline.json` — raw design-token literals per file.
+- `prompts/orchestration/_reachability-baseline.json` — declared orchestration field reachability.
+
+Update a baseline only in the same change that removes debt; never regenerate one to hide new violations.
+
 ## Credential Exposure Response
 
 1. Revoke or rotate the credential at the provider before changing repository files.

@@ -14,7 +14,12 @@ import {
 } from '../../services/skill-runtime-contract.service';
 import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
-import { validateExternalUrl } from '../../utils/safe-http';
+import {
+  SafeHttpBodyLimitError,
+  SafeHttpTimeoutError,
+  safeHttpStreamRequest,
+  validateExternalUrl,
+} from '../../utils/safe-http';
 import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
 import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
 import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
@@ -142,67 +147,10 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
       ...(thinkingPolicy.reasoningEffort ? { reasoning_effort: thinkingPolicy.reasoningEffort } : {}),
     };
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    let upstreamFetch: Awaited<ReturnType<typeof fetch>>;
-    try {
-      upstreamFetch = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${route.apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: ctrl.signal,
-        // 禁止重定向：原生 fetch 跟随重定向时不会重新做 safe-http 校验，可能被 302 绕过
-        redirect: 'error',
-      });
-    } catch (error: any) {
-      clearTimeout(timer);
-      const aborted = error?.name === 'AbortError';
-      return res.status(aborted ? 504 : 502).json({
-        success: false,
-        data: {
-          durationMs: Date.now() - startedAt,
-          resolved: {
-            model: route.model,
-            thinkingMode,
-            reasoningEffort: effectiveEffort,
-            source: route.source,
-            endpoint,
-          },
-          aborted,
-        },
-        error: aborted ? `上游 ${timeoutMs}ms 内未响应（超时）` : error?.message || '上游请求失败',
-      });
-    }
-    clearTimeout(timer);
-
-    const upstream = upstreamFetch;
-    if (upstream.status !== 200) {
-      const errText = (await upstream.text()).slice(0, 300);
-      return res.status(502).json({
-        success: false,
-        data: {
-          durationMs: Date.now() - startedAt,
-          upstreamStatus: upstream.status,
-          resolved: {
-            model: route.model,
-            thinkingMode,
-            reasoningEffort: effectiveEffort,
-            source: route.source,
-            endpoint,
-          },
-          errText,
-        },
-        error: `上游返回 ${upstream.status}`,
-      });
-    }
-
-    // 5) 流式解析：区分 content / reasoning，统计 TTFT 与 usage
-    const reader = upstream.body?.getReader();
-    if (!reader) return res.status(502).json({ success: false, error: '上游流式响应不可读' });
-
+    // 探测响应体硬上限：SSE 正常远小于此值；只防“无上限流缓冲”把内存吃满。
+    // 同时 safeHttpStreamRequest 会按校验过的 IP 钉选连接，消除 validate 与 fetch 之间的
+    // DNS 重绑定窗口（旧实现在这里用裸 fetch，是全站唯一绕过 safe-http 的出口）。
+    const PROBE_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     const decoder = new TextDecoder();
     let buf = '';
     let content = '';
@@ -211,27 +159,26 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
     let usage: any = null;
     let firstContentAt: number | null = null;
     let firstReasonAt: number | null = null;
-    let done = false;
+    let upstreamStatus = 0;
+    let errText = '';
+    let sseDone = false;
 
-    const readTimer = setTimeout(() => ctrl.abort(), timeoutMs);
-    while (!done) {
-      let value: Uint8Array | undefined;
-      let streamDone = false;
-      try {
-        ({ value, done: streamDone } = await reader.read());
-      } catch {
-        break;
+    const consumeChunk = (chunk: Buffer) => {
+      if (upstreamStatus && upstreamStatus !== 200) {
+        if (errText.length < 300) {
+          errText += chunk.toString('utf8', 0, Math.min(chunk.length, 300 - errText.length));
+        }
+        return;
       }
-      done = streamDone;
-      if (!value) break;
-      buf += decoder.decode(value, { stream: true });
+      if (sseDone) return;
+      buf += decoder.decode(chunk, { stream: true });
       let idx: number;
       while ((idx = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, idx).trim();
         buf = buf.slice(idx + 1);
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
-        if (data === '[DONE]') { done = true; break; }
+        if (data === '[DONE]') { sseDone = true; break; }
         try {
           const evt = JSON.parse(data);
           const delta = evt.choices?.[0]?.delta;
@@ -251,8 +198,66 @@ router.post('/:name/model-probe', async (req: Request, res: Response) => {
           if (evt?.usage) usage = evt.usage;
         } catch { /* partial chunk */ }
       }
+    };
+
+    try {
+      const streamResult = await safeHttpStreamRequest(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${route.apiKey}`,
+        },
+        body: requestBody,
+        timeoutMs,
+        totalTimeoutMs: timeoutMs,
+        maxResponseBytes: PROBE_MAX_RESPONSE_BYTES,
+        privateNetworkPolicy: probePrivateNetworkPolicy,
+        onHeaders: (status) => { upstreamStatus = status; },
+        onChunk: consumeChunk,
+      });
+      upstreamStatus = streamResult.status;
+    } catch (error: any) {
+      const timedOut = error instanceof SafeHttpTimeoutError;
+      const tooLarge = error instanceof SafeHttpBodyLimitError;
+      return res.status(timedOut ? 504 : 502).json({
+        success: false,
+        data: {
+          durationMs: Date.now() - startedAt,
+          resolved: {
+            model: route.model,
+            thinkingMode,
+            reasoningEffort: effectiveEffort,
+            source: route.source,
+            endpoint,
+          },
+          aborted: timedOut,
+        },
+        error: timedOut
+          ? `上游 ${timeoutMs}ms 内未响应（超时）`
+          : tooLarge
+            ? `上游响应超过 ${Math.round(PROBE_MAX_RESPONSE_BYTES / 1024 / 1024)}MB 上限`
+            : error?.message || '上游请求失败',
+      });
     }
-    clearTimeout(readTimer);
+
+    if (upstreamStatus !== 200) {
+      return res.status(502).json({
+        success: false,
+        data: {
+          durationMs: Date.now() - startedAt,
+          upstreamStatus,
+          resolved: {
+            model: route.model,
+            thinkingMode,
+            reasoningEffort: effectiveEffort,
+            source: route.source,
+            endpoint,
+          },
+          errText: errText.trim(),
+        },
+        error: `上游返回 ${upstreamStatus}`,
+      });
+    }
 
     const durationMs = Date.now() - startedAt;
     const opens = (content.match(/\{/g) || []).length;

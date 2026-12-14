@@ -1,10 +1,14 @@
 const mockAgentFindMany = jest.fn()
+const mockAgentCount = jest.fn()
 const mockAgentDeleteMany = jest.fn()
 const mockLlmFindMany = jest.fn()
+const mockLlmCount = jest.fn()
 const mockLlmDeleteMany = jest.fn()
 const mockPromptFindMany = jest.fn()
+const mockPromptCount = jest.fn()
 const mockPromptDeleteMany = jest.fn()
 const mockLoginAttemptsFindMany = jest.fn()
+const mockLoginAttemptsCount = jest.fn()
 const mockLoginAttemptsDeleteMany = jest.fn()
 const mockQueryRawUnsafe = jest.fn()
 const mockVirtualSessionsFindMany = jest.fn()
@@ -15,10 +19,10 @@ const mockRunBackgroundTask = jest.fn()
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    agent_call_logs: { findMany: mockAgentFindMany, deleteMany: mockAgentDeleteMany },
-    llm_execution_attempts: { findMany: mockLlmFindMany, deleteMany: mockLlmDeleteMany },
-    prompt_call_logs: { findMany: mockPromptFindMany, deleteMany: mockPromptDeleteMany },
-    login_attempts: { findMany: mockLoginAttemptsFindMany, deleteMany: mockLoginAttemptsDeleteMany },
+    agent_call_logs: { findMany: mockAgentFindMany, count: mockAgentCount, deleteMany: mockAgentDeleteMany },
+    llm_execution_attempts: { findMany: mockLlmFindMany, count: mockLlmCount, deleteMany: mockLlmDeleteMany },
+    prompt_call_logs: { findMany: mockPromptFindMany, count: mockPromptCount, deleteMany: mockPromptDeleteMany },
+    login_attempts: { findMany: mockLoginAttemptsFindMany, count: mockLoginAttemptsCount, deleteMany: mockLoginAttemptsDeleteMany },
     virtual_sessions: { findMany: mockVirtualSessionsFindMany, update: mockVirtualSessionsUpdate },
     $queryRawUnsafe: mockQueryRawUnsafe
   }
@@ -90,6 +94,10 @@ describe('LogRetentionService', () => {
     mockLlmFindMany.mockResolvedValue([])
     mockPromptFindMany.mockResolvedValue([])
     mockLoginAttemptsFindMany.mockResolvedValue([])
+    mockAgentCount.mockResolvedValue(0)
+    mockLlmCount.mockResolvedValue(0)
+    mockPromptCount.mockResolvedValue(0)
+    mockLoginAttemptsCount.mockResolvedValue(0)
     mockVirtualSessionsFindMany.mockResolvedValue([])
     mockVirtualSessionsUpdate.mockResolvedValue({})
     mockQueryRawUnsafe.mockResolvedValue([])
@@ -191,22 +199,22 @@ describe('LogRetentionService', () => {
     expect(result!.totalDeletedRows).toBe(3999)
   })
 
-  it('dry-run：只统计不删除，日志注明 dryRun', async () => {
+  it('dry-run：只统计不删除，且不会因整批过期记录反复查询（回归死循环）', async () => {
     const service = new LogRetentionService({ retentionDays: 90, dryRun: true })
-    mockAgentFindMany
-      .mockResolvedValueOnce(batchOfIds('a', LOG_RETENTION_BATCH_SIZE))
-      .mockResolvedValue([])
+    // 旧实现 mock 两批 5000 条会永远 continue；正确实现应只 count 一次
+    mockAgentCount.mockResolvedValue(LOG_RETENTION_BATCH_SIZE * 2)
 
     const result = await service.run()
 
+    expect(mockAgentFindMany).not.toHaveBeenCalled()
     expect(mockAgentDeleteMany).not.toHaveBeenCalled()
     expect(mockLlmDeleteMany).not.toHaveBeenCalled()
     expect(mockPromptDeleteMany).not.toHaveBeenCalled()
-    expect(result!.totalDeletedRows).toBe(LOG_RETENTION_BATCH_SIZE)
+    expect(result!.totalDeletedRows).toBe(LOG_RETENTION_BATCH_SIZE * 2)
     expect(result!.dryRun).toBe(true)
     expect(mockLogger.info).toHaveBeenCalledWith(
       '[log-retention] 清理完成',
-      expect.objectContaining({ table: 'agent_call_logs', deletedRows: LOG_RETENTION_BATCH_SIZE, dryRun: true })
+      expect.objectContaining({ table: 'agent_call_logs', deletedRows: LOG_RETENTION_BATCH_SIZE * 2, dryRun: true })
     )
   })
 

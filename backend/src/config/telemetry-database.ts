@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import prisma from './database';
 import { logger } from '../utils/logger';
+import { initializeSqlitePragmas, isSqliteDatabaseUrl } from './sqlite-pragmas';
 
 const globalForTelemetryPrisma = globalThis as unknown as {
   __wenflowTelemetryPrisma?: PrismaClient;
@@ -21,14 +22,10 @@ function createTelemetryClient(url: string): PrismaClient {
     globalForTelemetryPrisma.__wenflowTelemetryPrisma = client;
   }
 
-  if (url.startsWith('file:') && !globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized) {
+  if (isSqliteDatabaseUrl(url) && !globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized) {
     globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized = true;
-    void Promise.all([
-      client.$queryRawUnsafe('PRAGMA journal_mode=WAL;'),
-      client.$queryRawUnsafe('PRAGMA busy_timeout=30000;'),
-      client.$queryRawUnsafe('PRAGMA synchronous=NORMAL;'),
-      client.$queryRawUnsafe('PRAGMA auto_vacuum=INCREMENTAL;')
-    ]).catch((error) => {
+    // 遥测库沿用历史 auto_vacuum=INCREMENTAL；统一走 queryRaw（PRAGMA 有结果行）
+    void initializeSqlitePragmas(client, { label: 'telemetry-db', autoVacuum: true }).catch((error) => {
       logger.warn('[telemetry-db] SQLite PRAGMA 初始化失败（忽略，不影响启动）', {
         error: error instanceof Error ? error.message : String(error)
       });

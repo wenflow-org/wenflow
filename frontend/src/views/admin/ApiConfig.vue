@@ -1687,7 +1687,7 @@ async function resetConfig() {
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
-.ac-llm-default__v { color: var(--mk-ink); font-weight: 500; margin-left: 4px; }
+.ac-llm-default__v { color: var(--mk-ink); font-weight: 600; margin-left: 4px; }
 .ac-llm-probe { margin-left: 2px; }
 
 /* 01 顶部单行接口栏 */

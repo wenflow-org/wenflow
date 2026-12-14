@@ -13,7 +13,8 @@ import { logger } from '../utils/logger';
  * 进程内缓存 60s（与路由缓存同档），写接口主动失效——保证「页面点保存 → 下一次调用就用新密钥」。
  */
 
-const SECRET_AAD = 'system.provider_secrets.apiKey';
+/** AES-GCM AAD：冻结值，改名会解不开存量密文；迁移脚本复用同一常量 */
+export const PROVIDER_SECRET_AAD = 'system.provider_secrets.apiKey';
 const CACHE_TTL_MS = 60_000;
 
 interface CacheEntry {
@@ -47,7 +48,7 @@ export async function resolveProviderApiKey(
   let fromDb: string | null = null;
   try {
     const row = await systemPrisma.provider_secrets.findUnique({ where: { providerId } });
-    if (row?.apiKey) fromDb = decryptSecret(row.apiKey, SECRET_AAD) || null;
+    if (row?.apiKey) fromDb = decryptSecret(row.apiKey, PROVIDER_SECRET_AAD) || null;
   } catch (e) {
     if (!warnedStorageUnavailable) {
       warnedStorageUnavailable = true;
@@ -71,7 +72,7 @@ export async function resolveProviderApiKey(
 
 /** 写入/更换密钥（管理台表单）：密文落库，同时把环境变量名记下来做回落兜底 */
 export async function setProviderSecret(providerId: string, apiKey: string, apiKeyEnv: string | null): Promise<void> {
-  const encrypted = encryptSecret(apiKey, SECRET_AAD);
+  const encrypted = encryptSecret(apiKey, PROVIDER_SECRET_AAD);
   if (!encrypted) throw new Error('密钥加密失败：请检查服务端 SECRET_ENCRYPTION_KEYS 配置');
   await systemPrisma.provider_secrets.upsert({
     where: { providerId },

@@ -25,6 +25,11 @@ export default defineConfig({
       all: true,
       include: [
         'src/views/admin/**/*.{ts,vue}',
+        // 用户侧核心页面与状态/接口层：此前不在度量范围，测试少也被报告“隐身”
+        'src/views/learner/**/*.{ts,vue}',
+        'src/components/**/*.{ts,vue}',
+        'src/stores/**/*.ts',
+        'src/api/**/*.ts',
         'src/router/index.ts',
         // 安全核心（sanitize/projection/sse/toast）必须纳入覆盖率度量，
         // 防止「零测试」被报告口径系统性掩盖
@@ -36,12 +41,13 @@ export default defineConfig({
       // 目标是「不允许继续变差」，后续随补测逐步上调。
       // 2026-10-17：vitest 3→4 / @vitest/coverage-v8 同步升级后，v8 的分支计数口径变了
       // （同一套测试实测 branches 65.5 → 48.1，statements/lines 基本不动），旧 55 已不可能达到。
-      // 这里按新口径实测值重设下限（48.1 → 47，仍留 ~1pp 防止继续下滑）；其余三项不变。
+      // 2026-12-14：把 views/learner、components、stores、api 纳入度量后全量实测
+      // 65.39/57.52/61.17/68.46；按实测值留 ~1.5pp 余量作为初始下限。
       thresholds: {
-        statements: 55,
-        branches: 47,
-        functions: 40,
-        lines: 55
+        statements: 64,
+        branches: 56,
+        functions: 60,
+        lines: 67
       }
     }
   }
