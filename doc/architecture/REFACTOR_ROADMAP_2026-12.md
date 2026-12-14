@@ -116,21 +116,23 @@ npm run check:build
 
 ### 3.1 前端
 
-1. [ ] **`V2LearningPage.vue` 7,963 行 → 主壳 < 400 行**
-   - composables：`useTeachingSession` / `useClassroomBoard` / `useExtensionChat` / `useTeachingLayout`
-   - 子组件：`TeachingHeader` / `MessageStream` / `ClassroomBoardPane` / `CheckpointCard` / `LessonComposer` / `SessionWrapupModal`
-   - 合并 10 个 `<style scoped>`；同法处理 `V2LearningPathDetail.vue`（3,875）、`V2GoalConversation.vue`（3,554）。
+1. [~] **`V2LearningPage.vue` 7,963 行 → 主壳 < 400 行**
+   - 2026-12-14 第一刀：7,964 → 6,965 行，10 个 `<style scoped>` 合并为 1 个；拆出 `useTeachingSession`(651) / `useClassroomBoard`(159) / `useExtensionChat`(77) / `useTeachingLayout`(199)，以及 `ClosureCard` / `ReadyBanner` / `GapsDrawer` / `MistakesDrawer` / `SupplementPreviewModal` / `VisualZoomModal` 6 个子组件。
+   - 剩余未拆区域被 12 个源码契约测试逐字锁定（`v2learning-page.contract` 87 例、`board-walkthrough-1205`、`tutor-column`、`postclass-audit-1211` 等）。要压到 400 行，必须先把这些断言改为「主文件 + 子组件/组合式聚合」的读取方式，单独作为一轮改造，避免边迁边改护栏。
+   - 同法待处理：`V2LearningPathDetail.vue`（3,875）、`V2GoalConversation.vue`（3,554）。
 2. [~] **废手搓管理端路由 + 全局单例**
    - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
      - `api/admin/`：`session` / `platform` / `skills` / `health` / `ops` / `virtualLearners` / `security` + `client` + `index`（5 行 barrel），91 个导出名无缺失。
      - `views/admin/live/`：`core` / `traces` / `overview` / `skills` / `learners` / `virtuals` / `apiConfig` / `orchestration` / `platform` / `loader` + `index`（20 行 barrel），149 个导出名无缺失，37 个共享 ref 均单点定义。
    - [x] `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`）；已删除 `AdminConsole.vue` 与 scene ↔ `:page` 的 3 个互锁 watch，route 成为 scene 唯一真相源。
-     - `router/adminRoutes.ts`：由 `manifest.ts` 派生场景子路由，`/admin/<scene>`、`?view=&id=` 详情深链、`legacyRedirects` 旧别名逐字兼容；未知单段页提示后归一到 overview。
-     - 列表滚动记忆迁移到 `AdminShell`（场景 + 非详情 query 记录，详情关闭后恢复）；详情页 URL 本轮不变。
+     - `router/adminRoutes.ts`：由 `manifest.ts` 派生场景子路由，`/admin/<scene>`、`legacyRedirects` 旧别名逐字兼容；未知单段页提示后归一到 overview。
+     - 列表滚动记忆迁移到 `AdminShell`（场景 + 非详情 query 记录，详情关闭后恢复）。
+   - [x] **详情 URL 路径化**（2026-12-14）：`?view=<type>&id=<id>` → 场景下子路径（如 `/admin/people/:id`、`/admin/virtual-learners/sessions/:id`、`/admin/skills/:id`）。路径规则集中在 `admin-shell/detailPaths.ts`；`openSubPage`/`closeSubPage` 成为唯一 URL 构造入口，删掉 `useSubPageUrlSync` 第二写入者；旧 query 深链（含 `?skill=`、`includeTest/stage/tab/from*` 伴随参数）由场景 `beforeEnter` + 全局 `beforeEach` 双兜底重定向。新增 6 条详情路径解析用例（含 `virtual-learners` 旧 catch-all 与 `card-import` 静态段竞争）。
    - [ ] `legacyRedirects.ts` 多跳拍平为单跳（现状 74 条别名均已单跳；`/admin/prompt-workbench → /admin/skill-workbench` 的第二步是场景渲染而非重定向，等嵌套路由落地后一并收敛）。
-3. [ ] **B 端三大巨石页**
-   - `SessionCockpit.vue`（6,481 行 / 209 computed）按面板与 Tab 拆懒加载子组件，派生计算下沉纯函数。
-   - `LearnerDetail.vue`（6,349）、`VirtualProfile.vue`（4,247）按 Tab 拆异步组件。
+3. [x] **B 端三大巨石页**（2026-12-14）
+   - `SessionCockpit.vue` 6,481 → 2,174 行：`useSessionWorkspace` / `useSessionTimeline` / `useSessionDerivations` / `useSessionComposer` + 6 个子组件（wrapup / logs drawer / sidebar / blackbox / 资料弹层 / raw 弹层）；180 例契约测试未改全绿。遗留：`useSessionWorkspace` 1,871 行，下一轮继续内聚拆分。
+   - `LearnerDetail.vue` 6,348 → 1,255 行：8 个组合式 + 5 个 Tab/页头子组件 + `learner-detail.css`；167 例全绿。待复核：页面样式改为模块级全局导入（`.ld-*` 前缀），特异性与原 `scoped` 不完全等价，渲染走查兜底。
+   - `VirtualProfile.vue` 4,247 → 1,060 行：8 个组合式 + 9 个子组件 + 5 个纯模块；109 例全绿，模板文案/class token 273/273、175/175 保留。
 4. [ ] **横切治理**
    - [x] `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`：26 个静态键收进 `STORAGE_KEYS`（键值逐字不变），30 个文件 / 273 处裸调用迁移到 `localStorageSafe`/`sessionStorageSafe`；`storage:access:check` 棘轮（零豁免）接入 `check:static`。
    - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
@@ -140,9 +142,9 @@ npm run check:build
 
 ### 3.2 后端
 
-1. [~] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
+1. [x] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
    - [x] `executor.ts` 1,463 → 496 行编排骨架：`provider-error-classifier`(260) / `prefix-cache-policy`(182) / `stream-watchdog`(346) / `thinking-retry-policy`(150) / `attempt-telemetry`(354) / `request-body-builder`(133) / `executor-types`(69)；导出名与签名不变，layering `>1500 行文件` 归零。
-   - [ ] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 纳入 `check-services-layering.mjs`，单文件预算 600–800 行棘轮化（当前只覆盖 services/routes/skills/agents/coordinators/virtual-lab）。
+   - [x] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 已纳入 `check-services-layering.mjs`（2026-12-14）：新覆盖目录单文件预算 **600 行**，存量目录维持 1500 行；`SCOPES[].forbid` 声明式反向依赖规则（utils ↛ gateway/routes/services/skills/coordinators，middleware ↛ gateway/skills，events/composers ↛ routes）；冻结表 `backend/layering-budget-baseline.json` 只降不升（`--update` 拒绝新增超限文件或任一行上涨，历史 4 条跨层 import 登记在 `directionExempt`）。
 2. [ ] **教学回合引擎管线化**
    - `processStudentMessage`（849 行）与 `commitTeachingTurn`（928 行）拆为阶段函数管线：`InputFence → ContextAssembly → PhaseAndContractDecision → SkillInvocation → PostEvaluation → AtomicCommit → SideEffects(JobEnqueue)`。
    - 清理 `check-llm-call-boundary.ts` 的 2 个业务层直调绕过。
@@ -164,8 +166,10 @@ npm run check:build
 
 ### 4.2 仿真实验室物理剥离
 
-- [ ] 核心层两个抽象：`Clock`（默认 `SystemClock`，仿真经 `AsyncLocalStorage` 注入虚拟时钟）、`ExecutionChannel`（通用优先级/配额标签替代 `sourceEntry === 'simulation'`）。
-- [ ] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置。
+- [~] 核心层两个抽象：
+  - [x] `ExecutionChannel`（2026-12-14）：`gateway/api-gateway/execution-channel.ts` 派生 `kind/priority/quota`，替代网关 3 处 `sourceEntry === 'simulation'` 策略判断；`sourceEntry` 仅保留身份/遥测语义，限流与缓存行为不变。
+  - [ ] `Clock`（默认 `SystemClock`，仿真经 `AsyncLocalStorage` 注入虚拟时钟）。
+- [x] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置（`backend/src/config/routing-policy.ts` 导出 `USER_MODEL_PREFERRED_SKILLS` / `shouldPreferUserModel`；2026-12-14）。
 - [ ] `backend/src/virtual-lab/`、`coordinators/simulation.*`、`routes/admin/virtual-learners*` 收口至 `backend/src/modules/virtual-lab/`，由 `ENABLE_VIRTUAL_LAB` 单一入口可选挂载。
 
 ---
@@ -199,6 +203,9 @@ npm run check:build
 | `71bf3a036` | Phase 2.2 44 个路由全量接 Zod + 棘轮门禁 |
 | `2ce459c7d` | Phase 2.4 `background_jobs` 表与 Worker |
 | `2ca190008` | 剪贴板去重 + 会话吊销错误码 |
+| `d63cdd873` | Phase 3.1.2 详情页 URL 路径化 + 旧 query 兼容 |
+| `f5abcaee8` | Phase 3.1.1/3.1.3 四块前端巨石页拆解 |
+| `e062f5ffc` | Phase 3.2.1 分层门禁扩围 + Phase 4.2 ExecutionChannel / 路由策略 |
 
 ### 本轮接手时的未提交工作区（2026-12-14 14:40）
 
@@ -212,8 +219,10 @@ npm run check:build
 | 指标 | 值 |
 |---|---|
 | 含 `req.body` 但未接 Zod 的路由文件 | 1（helper 文件，路由层已校验） |
-| `V2LearningPage.vue` | 7,963 行 |
-| `SessionCockpit.vue` | 6,481 行 |
+| `V2LearningPage.vue` | 6,965 行（较基线 −999；组合式 4 个 + 子组件 6 个） |
+| `SessionCockpit.vue` | 2,174 行（较基线 −4,307） |
+| `LearnerDetail.vue` | 1,255 行（较基线 −5,093） |
+| `VirtualProfile.vue` | 1,060 行（较基线 −3,187） |
 | `adminApi.ts` / `live.ts` | 5 / 20 行（已拆域：`api/admin/*` 9 模块、`views/admin/live/*` 10 模块） |
 | `executor.ts` | 496 行（拆出 7 个职责模块） |
 | `AdminConsole.vue` | 已删除（嵌套路由 + AdminShell） |
@@ -223,15 +232,18 @@ npm run check:build
 | 后端 lint warning 上限 | 3,515（棘轮） |
 | 后端路由测试 | 87 suites / 806 tests 全绿 |
 
-### 验证记录（2026-12-14 收尾）
+### 验证记录（2026-12-14 第二轮：Phase 3 收尾 + Phase 4.2 起步）
 
 | 门禁 | 结果 |
 |---|---|
-| `npm run check:static` | ✅（security scan / prisma validate / migrate verify-clean / 双端 typecheck / tests typecheck / tools / llm calls / 双端 lint / 存储访问棘轮） |
-| `npm run check:contracts` | ✅（含重新生成 `PIPELINE_PROMPTS.md` 后 33 篇 in-sync） |
-| `npm run check:arch` | ✅（boundaries / telemetry boundary / layering / route-input / entrypoints / preset invariants / doc links） |
-| `npm run check:test` | ✅ 后端 941 suites / 9,038 passed（14 skipped）；前端 363 files / 3,205 passed |
-| 构建 | ✅ `tsc -p tsconfig.build.json`；`vite build`（45s，仅 chunk 体积提示） |
-| HTTP e2e | ✅ 起真实后端（独立 DB 副本 + 全量迁移）跑 `scripts/e2e/http-smoke.mjs`：13 项全过（健康检查 / VALIDATION_ERROR 信封与 details / 401 stable code / 注册-登录-Cookie-me-登出） |
+| `npm run check:static` | ✅（security scan / prisma validate / migrate verify-clean / 双端 typecheck / tests typecheck / tools / llm calls / 双端 lint 0 error / 存储访问棘轮） |
+| `npm run check:contracts` | ✅（常量、Prompt、自述、能力消费、门禁目录全部通过） |
+| `npm run check:arch` | ✅（boundaries / telemetry boundary / layering 34 例 selftest / route-input / entrypoints / preset invariants / doc links） |
+| 后端全量 | ✅ 3 片合计 942 suites、9,058 passed、14 skipped；`coverage-merge PASS` |
+| 前端全量 | ✅ 363 files / 3,207 passed；`vue-tsc` 0 error |
+| 构建 | ✅ `tsc -p tsconfig.build.json`；`vite build`（1m15s，仅 chunk 体积提示） |
+| HTTP e2e | ✅ 独立 DB 副本 + 全量迁移 + 3011 真实后端：`http-smoke.mjs` 13 项全过 |
+| 浏览器 e2e | ✅ 5175（代理 3011）实测：`/admin`→overview；`/admin/people?view=user&id=`→`/admin/people/users/:id` 且详情渲染；虚拟画像 `/admin/virtual-learners/:id` 五环与 hero 正常；会话座舱 `/admin/virtual-learners/sessions/:id` 阶段页签/黑盒面板/运行状态正常；返回键回列表；未知页归 overview；侧栏跳转正常。学习者课堂 `/learn/:taskId` 正常出 tutor/lessonbar/composer/伴学抽屉 |
+| 本轮修复 | 后台任务测试去掉写死时间（`background-job.test.ts`）；术语单源守卫改指向 `live/overview.ts`；V2 拆出 TS 的 14 处显式 `any` 全部落成真实类型；SessionCockpit 两处 prop 改写改 `defineModel` |
 
-本会话未启动的 Phase 3/4 项（巨石拆解、Prompt-as-Schema、`virtual-lab` 物理剥离）保持原状，量化基线见上表。
+本轮 Phase 3 已完成详情路径化、layering 扩围、四块前端巨石首刀（`V2LearningPage` 6,965 / `SessionCockpit` 2,174 / `LearnerDetail` 1,255 / `VirtualProfile` 1,060）；Phase 4.2 已完成 `ExecutionChannel` 与路由策略配置化。剩余：`V2LearningPage` 源码契约测试聚合改造、`Clock` 抽象、`virtual-lab` 物理剥离、Prompt-as-Schema。本轮改动已提交为 `d63cdd873` / `f5abcaee8` / `e062f5ffc` 三组。
