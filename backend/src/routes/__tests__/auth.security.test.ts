@@ -3,6 +3,24 @@ export {}
 type RouteHandler = (...args: any[]) => any
 
 const routes: Record<string, RouteHandler[]> = {}
+
+/** 按真实 Express 顺序执行中间件链（含 validateBody），直到某环节响应 */
+async function invoke(key: string, req: any, res: any, next: (error?: unknown) => void) {
+  for (const handler of routes[key]) {
+    let advanced = false
+    let forwarded: unknown
+    await handler(req, res, (error?: unknown) => {
+      if (error !== undefined) {
+        forwarded = error
+        return
+      }
+      advanced = true
+    })
+    if (forwarded !== undefined) return next(forwarded)
+    if (!advanced) return
+  }
+}
+
 const login = jest.fn()
 const register = jest.fn()
 const recordLoginAttempt = jest.fn()
@@ -108,9 +126,7 @@ describe('普通登录路由安全边界', () => {
     }
     const res = createResponse()
     const next = jest.fn()
-    const handlers = routes['POST /login']
-
-    await handlers[handlers.length - 1](req, res, next)
+    await invoke('POST /login', req, res, next)
 
     expect(res.statusCode).toBe(401)
     expect(res.body).toEqual({
@@ -131,7 +147,7 @@ describe('普通登录路由安全边界', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await routes['POST /register'][0](req, res, next)
+    await invoke('POST /register', req, res, next)
 
     expect(res.statusCode).toBe(403)
     expect(res.body.error.code).toBe('REGISTRATION_DISABLED')
@@ -145,7 +161,7 @@ describe('普通登录路由安全边界', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await routes['POST /register'][0](req, res, next)
+    await invoke('POST /register', req, res, next)
 
     expect(assertWithinDailyQuota).toHaveBeenCalledWith('10.0.0.9', 5)
     expect(res.statusCode).toBe(429)
@@ -168,7 +184,7 @@ describe('普通登录路由安全边界', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await routes['POST /register'][0](req, res, next)
+    await invoke('POST /register', req, res, next)
 
     expect(assertWithinDailyQuota).toHaveBeenCalledWith('10.0.0.9', 5)
     expect(register).toHaveBeenCalledWith({ name: 'alice', password: 'password1' })
@@ -183,7 +199,7 @@ describe('普通登录路由安全边界', () => {
     const res = createResponse()
     const next = jest.fn()
 
-    await routes['POST /register'][0](req, res, next)
+    await invoke('POST /register', req, res, next)
 
     expect(assertWithinDailyQuota).toHaveBeenCalledWith('10.0.0.9', 0)
     expect(register).toHaveBeenCalled()

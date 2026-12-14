@@ -224,7 +224,7 @@ const authenticate = async (
       if (!token) {
         return res.status(401).json({
           success: false,
-          error: { message: '未提供认证Token' }
+          error: { message: '未提供认证Token', code: 'UNAUTHORIZED' }
         });
       }
 
@@ -250,7 +250,7 @@ const authenticate = async (
         if (!userRecord) {
           return res.status(401).json({
             success: false,
-            error: { message: '会话已失效，请重新登录' }
+            error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
           });
         }
 
@@ -271,7 +271,7 @@ const authenticate = async (
         if (atError.name !== 'TokenExpiredError') {
           return res.status(401).json({
             success: false,
-            error: { message: '无效的Token' }
+            error: { message: '无效的Token', code: 'INVALID_TOKEN' }
           });
         }
       }
@@ -282,7 +282,7 @@ const authenticate = async (
     if (!refreshTokenCookie) {
       return res.status(401).json({
         success: false,
-        error: { message: '未提供认证Token' }
+        error: { message: '未提供认证Token', code: 'UNAUTHORIZED' }
       });
     }
 
@@ -296,7 +296,7 @@ const authenticate = async (
       if (!userRecord) {
         return res.status(401).json({
           success: false,
-          error: { message: '会话已失效，请重新登录' }
+          error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
         });
       }
 
@@ -313,7 +313,7 @@ const authenticate = async (
       if (rotation !== 'rotated' && rotation !== 'concurrent') {
         return res.status(401).json({
           success: false,
-          error: { message: '会话已失效，请重新登录' }
+          error: { message: '会话已失效，请重新登录', code: 'SESSION_INVALID' }
         });
       }
       if (rotation === 'concurrent') {
@@ -360,7 +360,7 @@ const authenticate = async (
     if (kind === 'invalid' || String(error.message || '').includes('capability')) {
       return res.status(401).json({
         success: false,
-        error: { message: '无效的Token' }
+        error: { message: '无效的Token', code: 'INVALID_TOKEN' }
       });
     }
 

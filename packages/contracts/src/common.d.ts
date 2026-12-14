@@ -27,6 +27,8 @@ export declare const ERROR_CODES: {
   readonly BAD_REQUEST: 'BAD_REQUEST';
   readonly VALIDATION_ERROR: 'VALIDATION_ERROR';
   readonly UNAUTHORIZED: 'UNAUTHORIZED';
+  readonly SESSION_INVALID: 'SESSION_INVALID';
+  readonly INVALID_TOKEN: 'INVALID_TOKEN';
   readonly FORBIDDEN: 'FORBIDDEN';
   readonly NOT_FOUND: 'NOT_FOUND';
   readonly CONFLICT: 'CONFLICT';
