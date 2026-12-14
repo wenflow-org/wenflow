@@ -120,10 +120,11 @@ npm run check:build
    - composables：`useTeachingSession` / `useClassroomBoard` / `useExtensionChat` / `useTeachingLayout`
    - 子组件：`TeachingHeader` / `MessageStream` / `ClassroomBoardPane` / `CheckpointCard` / `LessonComposer` / `SessionWrapupModal`
    - 合并 10 个 `<style scoped>`；同法处理 `V2LearningPathDetail.vue`（3,875）、`V2GoalConversation.vue`（3,554）。
-2. [ ] **废手搓管理端路由 + 全局单例**
-   - `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`），详情页一等公民；删 `AdminConsole.vue` 7 个互锁 `watch`。
-   - `legacyRedirects.ts` 多跳拍平为单跳。
-   - `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆 5–6 模块，改 Pinia / composable；删 `dataSource: 'demo' | 'live'`。
+2. [~] **废手搓管理端路由 + 全局单例**
+   - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
+   - [ ] `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`），详情页一等公民；删 `AdminConsole.vue` 7 个互锁 `watch`。
+     - **风险与前置（2026-12-14 评估）**：现 `AdminConsole.vue` 的 scene ↔ URL 双向同步同时承担「深链恢复 + 非法页回退 + 二级页 `?view/id/tab` 解析 + 列表滚动记忆 + 壳层守卫」，一次性改嵌套路由会同时动路由表、壳层、20+ 场景与 8 类详情页，回归面覆盖整个管理端。建议独立批次：先抽 `router/adminRoutes.ts`（路由记录与 scene 映射同表生成）→ 再引入 `<AdminShell>` → 最后逐场景迁移 `?view=id` 到路径参数，每步保留旧 URL 重定向。
+   - [ ] `legacyRedirects.ts` 多跳拍平为单跳（现状 74 条别名均已单跳；`/admin/prompt-workbench → /admin/skill-workbench` 的第二步是场景渲染而非重定向，等嵌套路由落地后一并收敛）。
 3. [ ] **B 端三大巨石页**
    - `SessionCockpit.vue`（6,481 行 / 209 computed）按面板与 Tab 拆懒加载子组件，派生计算下沉纯函数。
    - `LearnerDetail.vue`（6,349）、`VirtualProfile.vue`（4,247）按 Tab 拆异步组件。
