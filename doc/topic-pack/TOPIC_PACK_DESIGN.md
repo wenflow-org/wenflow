@@ -4,15 +4,19 @@
 > 代码为准：本文所有常量、字段、通道与门限均抄自 `backend/src/services/topic-pack/*`、
 > `backend/src/services/materials/*`、`backend/src/coordinators/path.coordinator.materials.ts`、
 > `backend/src/services/learning/goal-conversation.service.ts`、
-> `frontend/src/views/admin-redesign/TopicPacks.vue`、`frontend/src/views/v2/V2GoalConversation.vue`。
+> `frontend/src/views/admin/TopicPacks.vue`、`frontend/src/views/learner/V2GoalConversation.vue`。
 > 本文不描述过程稿；与代码冲突时以代码为准，并回头修正本文。
+
+> **用词**：B 端界面把专题包叫作「方向」——运营中心的页签是「平台方向」，部署默认专题叫「主方向」。
+> 本文与代码沿用专题包 / topic pack / `DEFAULT_TOPIC_PACK_SLUG`，指的是同一个东西。
 
 ---
 
 ## 1. 定位
 
 专题包是**运营侧预设的一条教学主线**：一套声明（方向、受众、覆盖范围、明确排除项）+ 一批受控资料 +
-一个验证过的入口。学习者从专属入口进入时，Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清。
+一个验证过的入口。学习者发起目标会话时由服务端静默绑定（部署默认专题或专属链接），
+Goal/Path 直接在这条主线内收窄，而不是从零泛化澄清；学习者端看不到任何专题界面。
 
 四要素与代码落点：
 
@@ -21,9 +25,13 @@
 | 声明 | 名称 / slug / 受众 / include / exclude / 状态 | `topic_packs` 行 + `TopicScopeDeclaration` |
 | 资料池 | 上传 / 本地目录挂载 / MCP 同步，单包 ≤ 12 份 | `topic_pack_materials` + 文件系统 `topic-<packId>/` |
 | 验证 | 一键指派虚拟学习者跑到路径就绪，产出边界/覆盖/成本 | `topic_pack_validation_runs` + 验课服务 |
-| 开放 | 专属链接（`?topic=<slug>`，可选口令），可随时关闭 | `entryEnabled` + `getPublicTopicPack` |
+| 开放 | 部署默认专题或专属链接（`?topic=<slug>`，可选口令）；学习者无感，可随时关闭 | `DEFAULT_TOPIC_PACK_SLUG` + `entryEnabled` + `resolveLearnerTopicPack` |
 
-位置：运营中心 → 专题与资料（`/admin/ops-hub?tab=topic`）。与「系统设置」解耦：专题是内容运营，不是平台配置。
+位置：运营中心 → 平台方向（`/admin/ops-hub?tab=topic`）。与「系统设置」解耦：方向是内容运营，不是平台配置。
+
+一套平台一个主方向：B 端页面只围绕部署默认专题组织，进页签直接落在它的工作台（顶栏 + 页头 + 上线检查 + 三个分区页签：资料池 / 验课 / 范围与入口）；
+其余专题包收在「全部方向」列表里，只通过专属链接开放。未配 `DEFAULT_TOPIC_PACK_SLUG`、或它指向的包不存在时，
+页面停在列表并给出提示。主方向只在这里只读展示，改它要动部署配置。
 
 ---
 
@@ -119,7 +127,7 @@ model topic_pack_validation_runs {
   不校验「exclude 必须与 include 不重叠」——运营可以先划大范围再排除子项。
 - 状态机：`draft → active → archived`，`active ↔ archived` 可回退 `draft` 重新编辑；
   非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
-- 口令：≥ 4 位，`bcrypt` 存哈希；只在公开入口校验，后台不经手明文。
+- 口令：≥ 4 位，`bcrypt` 存哈希；只在「按链接进入」时校验，部署默认专题不校验（见 §6.3）；后台不经手明文。
 
 ---
 
@@ -171,8 +179,13 @@ model topic_pack_validation_runs {
 
 注入行为（`goal-conversation.service.ts`）：
 
-- `options.topicPackValidation === true` 走验课通道，否则走入口通道。
-- 请求**未显式给** `materialIds` 时，自动取包内全集（上限 12）；显式给了就尊重显式列表。
+- `options.topicPackValidation === true` 走验课通道，否则走学习者通道。
+- 资料口径按通道分：
+  - **学习者通道：包内资料是底座**（`mergeLearnerMaterialIds`）。个人资料在前、包内资料补足到 12 份；
+    发起与**每个回复回合**都重新合并——前端每轮都会整包回传自己的挂载列表（没挂就是 `[]`），
+    只认回传列表会把底座冲掉（2026-12-13 实测：真实学习者从第二轮起就拿不到包内资料；
+    验课走虚拟学习者、不带 `materialIds`，所以验课与验收都没暴露）。
+  - **验课通道口径不变**：未显式给 `materialIds` 时取包内全集，显式给了就尊重显式列表。
 - 会话行写 `topicPackId`，`collectedData.topicScope` 存边界快照（含 `title/audience/include/exclude`）。
 - `goal-conversation` 提示词看到 `topicScope` 时跳过「想学多深/覆盖哪些」的泛化澄清，
   改为对齐起点与节奏，并尊重 exclude。
@@ -192,13 +205,29 @@ model topic_pack_validation_runs {
   学习者诉求组织路径（资料仍限包内，exclude 仍为硬底线）。入口应按受众投放；若业务要求
   严格强制专题方向，应在投放与入口文案上收敛，不要依赖模型改写用户诉求。
 
-### 6.3 C 端入口（唯一前端改动）
+### 6.3 学习者无感：会话归属由服务端绑定
 
-`V2GoalConversation.vue` 在 `?topic=<slug>` 时显示一条入口横幅：专题名、受众、边界一句话、
-「已挂 N 份资料」；口令开启时提供轻量输入框。**不预填个人资料 chips**——专题资料在
-`topic-<packId>` 目录下，混进个人挂载器会突破 3 份配额 UI；服务端在无显式 `materialIds` 时自动挂载。
-`useGoalLive.ts` 只在 start 请求带 `topicPackId`，并保证此时 `materialIds` 为 `undefined`
-（不是 `[]`），否则会挡住服务端的包内自动挂载。无 `?topic=` 参数时行为与今天完全一致（有回归断言）。
+**学习者看不到任何专题界面**（2026-12-13）：专题是运营在 B 端划定的主线，部署本身就是给学习者的服务，
+入口条、口令输入框、「暂未开放」提示与聚焦态都已移除。归属在 `POST /api/goal-conversation/start`
+的路由层解析（`resolveLearnerTopicPack`），取第一个成立的引用：
+
+| 优先级 | 引用 | 口令 |
+|---|---|---|
+| 1 | 请求显式带 `topicPackId`（兼容保留，Web 端不再上送） | 不校验 |
+| 2 | 入口链接 `?topic=<slug>`，随请求体 `topicSlug` / `topicCode` 透传 | 包设了口令就必须带对的 `?code=` |
+| 3 | 部署默认专题 `DEFAULT_TOPIC_PACK_SLUG` | **不校验** |
+
+- 都不成立 = 普通会话，不向学习者报错；未配默认专题且请求不带引用时不触 DB，行为与引入专题前逐键相同。
+- 部署默认专题不校验口令：它是运营在部署配置里的显式决定，且学习者端已没有输入口令的地方。
+  口令只保护「按链接进入」——链接必须自带 `?code=`，否则这条链接按下一级引用走。
+- 默认包同样必须 `active + entryEnabled`：运营在后台关掉该包的「启用」或「入口」，新会话即静默回到
+  通用目标页。`DEFAULT_TOPIC_PACK_SLUG` 只决定「用哪个包」，每次请求读取，后台页头会标明它。
+- **只挂在 HTTP 入口**：虚拟学习者与验课直调 service，不经过这条路由，不受默认专题影响。
+  反过来，配了默认专题的部署上，所有经 HTTP 发起的目标会话（含打这条接口的脚本）都会绑定它。
+- 前端只做一件事：把 URL 上的 `?topic=` / `?code=` 原样交给 `useGoalLive.setTopicEntryRef`，
+  随 start 透传（`onMounted` 里先于 `?seed=` 自动发送同步）。挂载列表始终上送本页的显式口径，
+  包内资料由服务端合并，前端不感知专题。专题资料不进个人挂载 chips（那是「用户自有资料、
+  最多 3 份」的口径）。`GET /api/topic-packs/:slug[/materials]` 保留给链接核验与验收脚本，C 端不再调用。
 
 ---
 
@@ -289,7 +318,8 @@ model topic_pack_validation_runs {
   `topic-pack-import`、`topic-pack-validate`，沿用 `setAuditAction/Before/After` 与 `ACTION_RULES`。
 - 公开入口 `GET /api/topic-packs/:slug[/materials]` 走 `authMiddleware`，只返回安全子集：
   `title/summary/audience/scope/materialCount/material chips`；不返回 `accessCodeHash/createdBy/审计字段`。
-  404：不存在 / 非 active / 入口未开；口令缺失或错误 → 403。
+  404：不存在 / 非 active / 入口未开；口令缺失或错误 → 403。C 端已不调用（学习者无感，见 §6.3），
+  仅供链接核验与验收脚本；会话归属改由 `/start` 路由层解析，口令随 start 请求体透传。
 - 本地目录：白名单根 + `realpath` 前缀校验；未配置 `TOPIC_PACK_ALLOWED_ROOTS` 时该来源直接不可用。
 - 资料存放：专题目录与个人目录物理隔离，自动扫库不跨目录。
 
@@ -416,9 +446,13 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | `services/topic-pack/__tests__/topic-pack-validation.test.ts` | 选人、`topicPackId` 必带、canary、模板假阳性回归、失败如实记录 |
 | `services/topic-pack/__tests__/topic-pack-entry-vs-validation.test.ts` | 入口严格 / 验课放开 / 归档拒绝 |
 | `routes/admin/__tests__/topic-packs.test.ts` | 路由不触 DB、参数校验、404 归属校验、审计动作 |
-| `views/admin-redesign/__tests__/topic-packs.page.test.ts` | B 端页面：列表/KPI/空态/失败态、新建校验与提交、三源面板与来源标注、验课结果回填与失败如实展示 |
-| `views/v2/__tests__/useGoalLive.topic-pack.test.ts` | 请求带 `topicPackId`、无个人挂载时 `materialIds=undefined`、resume 恢复 |
-| `views/v2/__tests__/v2goal-conversation.topic-entry.test.ts` | 入口横幅/口令/不可用、无参数零回归 |
+| `views/admin/__tests__/topic-packs.page.test.ts` | B 端页面：列表合并状态格/页头读数/空态/失败态、新建校验与提交、分区页签与上线检查、「⋯」菜单、三源工具栏与来源标注、验课结果回填与失败如实展示 |
+| `views/learner/__tests__/useGoalLive.topic-ref.test.ts` | 链接引用只在 start 透传、无口令不发明文键、挂载列表始终显式、回复/确认不带引用 |
+| `views/learner/__tests__/v2goal-conversation.topic-ref.test.ts` | 页面无任何专题界面、三个回访入口照常显示、URL 引用先于 `?seed=` 同步 |
+| `services/topic-pack/__tests__/topic-pack-learner-entry.test.ts` | 三级引用的优先级、口令只管链接、未配默认专题不触 DB、读数接口带默认 slug |
+| `services/learning/__tests__/goal-conversation.topic-material-base.test.ts` | 回复回传 `[]` 不冲掉包内底座、个人资料在前、验课通道口径不变、普通会话零变化 |
+| `services/learning/__tests__/goal-conversation.learner-materials.test.ts` | 合并纯函数：去重保序、个人资料不被挤掉、截到 12 份 |
+| `routes/__tests__/goal-conversation.routes.contract.test.ts` | `/start` 把解析出的专题 id 下传、解析不出不带专题、非法形态按未提供 |
 
 ---
 
@@ -426,7 +460,7 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 
 - **不做实时知识库检索**：逐字引用闸门会丢弃无落盘原文的引用（§2.1）。
 - **不做多包叠加**：一次会话只认一个 `topicPackId`；需要的范围请在包内用 include/exclude 表达。
-- **不在 C 端预填专题资料 chips**：会突破个人挂载 3 份配额 UI（§6.3）。
+- **不让学习者感知专题**：C 端不展示任何专题界面、不解析专题，归属由服务端绑定；专题资料也不进个人挂载 chips（§6.3）。
 - **不替代会话评审报告**：验课只回答「包能不能用」（路径是否就绪、边界是否守住、资料是否被用上、成本多少）。
 - **不自动开放**：验课通过也不会自动把包置为 active/开入口，开放仍是运营的显式动作。
 
@@ -447,6 +481,7 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | Goal 注入 | `backend/src/services/learning/goal-conversation.service.ts` / `.internals.ts` |
 | Path 挂载/投影 | `backend/src/coordinators/path.coordinator.materials.ts`、`services/materials/material-prompt-projection.ts` |
 | 提示词 | `prompts/core/goal-conversation.yaml`、`prompts/core/path-planning.yaml` |
-| B 端页面 | `frontend/src/views/admin-redesign/TopicPacks.vue`、`frontend/src/api/adminApi.ts` |
-| C 端入口 | `frontend/src/views/v2/V2GoalConversation.vue`、`useGoalLive.ts`、`frontend/src/api/topicPacks.ts` |
+| B 端页面 | `frontend/src/views/admin/TopicPacks.vue`、`frontend/src/api/adminApi.ts` |
+| 学习者入口解析 | `backend/src/routes/goal-conversation.ts`（`/start` 路由层）、`resolveLearnerTopicPack` |
+| C 端透传 | `frontend/src/views/learner/V2GoalConversation.vue`（只同步链接参数）、`useGoalLive.ts` |
 | fixture/验收 | `backend/scripts/build-topic-pack-fixtures.mjs`、`backend/scripts/topic-pack-acceptance.mjs` |
