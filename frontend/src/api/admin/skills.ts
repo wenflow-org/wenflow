@@ -64,7 +64,7 @@ export const adminSkillWorkbenchApi = {
     // 返回体结构：{ success, data: SkillWorkbenchMeta }；data.completion 为可选新增字段，
     // 404 降级分支 data.draft=true。既有调用方（SkillDetail / 编排图）用
     // `res?.data?.data ?? res?.data` 取值，保持返回类型宽松不破坏。
-    return adminAxios.get(`/admin/skills/${encodeURIComponent(canonicalSkillId)}/workbench-meta`);
+    return adminAxios.get(`/admin/prompts/skills/${encodeURIComponent(canonicalSkillId)}/workbench-meta`);
   },
 };
 
@@ -72,41 +72,41 @@ export const adminSkillWorkbenchApi = {
  * 字段路由中心 API（agent 管辖 skill 的字段归属/流向/编辑）
  */
 export const adminFieldRoutingsApi = {
-  getStages: async () => adminAxios.get('/admin/field-routings/stages'),
+  getStages: async () => adminAxios.get('/admin/prompts/field-routings/stages'),
 
-  getLineage: async () => adminAxios.get('/admin/field-routings/lineage'),
+  getLineage: async () => adminAxios.get('/admin/prompts/field-routings/lineage'),
 
   /** promptRole 词表（轻量，仅两行速查用；编排文件弹窗不拉阶段数据） */
-  getRoleMeta: async () => adminAxios.get('/admin/field-routings/role-meta'),
+  getRoleMeta: async () => adminAxios.get('/admin/prompts/field-routings/role-meta'),
 
   getStageDetail: async (stage: string) =>
-    adminAxios.get(`/admin/field-routings/stages/${encodeURIComponent(stage)}`),
+    adminAxios.get(`/admin/prompts/field-routings/stages/${encodeURIComponent(stage)}`),
 
   /** skill 维度字段路由读取（M1 统一编辑）：产出行 + fields + core 状态投影（analyzeCoreFieldsSync 单 skill） */
   getSkillRoutings: async (skillId: string) =>
-    adminAxios.get(`/admin/field-routings/skill/${encodeURIComponent(skillId)}`),
+    adminAxios.get(`/admin/prompts/field-routings/skill/${encodeURIComponent(skillId)}`),
 
   getChanges: async (params?: { stage?: string; fieldId?: string; limit?: number }) =>
-    adminAxios.get('/admin/field-routings/changes', { params }),
+    adminAxios.get('/admin/prompts/field-routings/changes', { params }),
 
   getDrift: async (params?: { kind?: 'contract' | 'field' | 'routing'; stage?: string }) =>
-    adminAxios.get('/admin/field-routings/drift', { params }),
+    adminAxios.get('/admin/prompts/field-routings/drift', { params }),
 
-  getGateTelemetry: async () => adminAxios.get('/admin/field-routings/gate-telemetry'),
+  getGateTelemetry: async () => adminAxios.get('/admin/prompts/field-routings/gate-telemetry'),
 
   /** 近 N 天每阶段的真实调用量 / 失败数（编排总览的活态脉搏）。
    *  与 gate-telemetry 的 byStage.calls 不同源：后者是进程内计数、重启清零。 */
   getStagePulse: async (days = 7) =>
-    adminAxios.get('/admin/field-routings/stage-pulse', { params: { days } }),
+    adminAxios.get('/admin/prompts/field-routings/stage-pulse', { params: { days } }),
 
   getOrchestrationFile: async (stage: string) =>
-    adminAxios.get(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}`),
+    adminAxios.get(`/admin/prompts/field-routings/orchestration/${encodeURIComponent(stage)}`),
 
   saveOrchestrationFile: async (stage: string, content: string) =>
-    adminAxios.put(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}`, { content }),
+    adminAxios.put(`/admin/prompts/field-routings/orchestration/${encodeURIComponent(stage)}`, { content }),
 
   syncOrchestrationFile: async (stage: string) =>
-    adminAxios.post(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}/sync`),
+    adminAxios.post(`/admin/prompts/field-routings/orchestration/${encodeURIComponent(stage)}/sync`),
 
   /**
    * 清理孤儿行（P2 补全）：编排文件声明删除 → DB 孤儿行清理。
@@ -114,7 +114,7 @@ export const adminFieldRoutingsApi = {
    * node_config_changes 审计，changeType='orchestration-prune'）。
    */
   pruneOrchestrationFile: async (stage: string, dryRun = true) =>
-    adminAxios.post(`/admin/field-routings/orchestration/${encodeURIComponent(stage)}/prune`, { dryRun }),
+    adminAxios.post(`/admin/prompts/field-routings/orchestration/${encodeURIComponent(stage)}/prune`, { dryRun }),
 
   /**
    * 行级编辑路由行（2026-08 编排图页重构恢复）：仅允许编辑路由行属性
@@ -130,7 +130,7 @@ export const adminFieldRoutingsApi = {
     notes?: string | null;
   }) =>
     adminAxios.patch(
-      `/admin/field-routings/routings/${encodeURIComponent(agentId)}/${encodeURIComponent(fieldId)}`,
+      `/admin/prompts/field-routings/routings/${encodeURIComponent(agentId)}/${encodeURIComponent(fieldId)}`,
       data
     ),
 };
@@ -149,7 +149,7 @@ export const adminAgentTopologyApi = {
  */
 export const adminApiConfigApi = {
   getConfig: async () => {
-    return adminAxios.get('/admin/api-config');
+    return adminAxios.get('/admin/models/api-config');
   },
 
   updateConfig: async (data: {
@@ -161,7 +161,7 @@ export const adminApiConfigApi = {
     defaultThinkingMode?: string;
     defaultReasoningEffort?: string;
   }) => {
-    return adminAxios.put('/admin/api-config', data);
+    return adminAxios.put('/admin/models/api-config', data);
   },
 
   /**
@@ -169,11 +169,11 @@ export const adminApiConfigApi = {
    * 高风险不可撤销——前端须二次确认后调用。
    */
   resetConfig: async () => {
-    return adminAxios.post('/admin/api-config/reset');
+    return adminAxios.post('/admin/models/api-config/reset');
   },
 
   testConnection: async (data: { apiUrl: string; apiKey: string }) => {
-    return adminAxios.post('/admin/api-config/test', data);
+    return adminAxios.post('/admin/models/api-config/test', data);
   },
 
   updateNetworkPolicy: async (data: {
@@ -182,7 +182,7 @@ export const adminApiConfigApi = {
     allowPrivateNetwork: boolean;
     privateNetworkHosts: string[];
   }) => {
-    return adminAxios.put('/admin/api-config/network-policy', data);
+    return adminAxios.put('/admin/models/api-config/network-policy', data);
   },
 
   /**
@@ -191,7 +191,7 @@ export const adminApiConfigApi = {
    * 2026-11-04 用户「去掉降级这个功能，不要」：降级链 / 部署冷却两项已随降级整条下线。
    */
   getModelRegistry: async () => {
-    return adminAxios.get('/admin/model-registry');
+    return adminAxios.get('/admin/models/registry');
   },
 
   /**
@@ -212,7 +212,7 @@ export const adminApiConfigApi = {
  */
 export const adminModelProvidersApi = {
   /** 注册表原始条目（供应商 + 模型）+ 密钥摘要（尾部 4 位）+ 文件是否可写 */
-  get: async () => adminAxios.get('/admin/model-providers'),
+  get: async () => adminAxios.get('/admin/models/providers'),
 
   create: async (data: {
     id: string;
@@ -224,7 +224,7 @@ export const adminModelProvidersApi = {
     apiKey?: string;
     /** null = 未声明（按端点来源推导） */
     supportsSystemRole?: boolean | null;
-  }) => adminAxios.post('/admin/model-providers', data),
+  }) => adminAxios.post('/admin/models/providers', data),
 
   update: async (providerId: string, data: {
     name?: string;
@@ -234,26 +234,26 @@ export const adminModelProvidersApi = {
     apiKey?: string;
     /** null = 清除声明，回到按端点来源推导 */
     supportsSystemRole?: boolean | null;
-  }) => adminAxios.patch(`/admin/model-providers/${encodeURIComponent(providerId)}`, data),
+  }) => adminAxios.patch(`/admin/models/providers/${encodeURIComponent(providerId)}`, data),
 
-  remove: async (providerId: string) => adminAxios.delete(`/admin/model-providers/${encodeURIComponent(providerId)}`),
+  remove: async (providerId: string) => adminAxios.delete(`/admin/models/providers/${encodeURIComponent(providerId)}`),
 
   addModel: async (providerId: string, data: Record<string, unknown>) =>
-    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/models`, data),
+    adminAxios.post(`/admin/models/providers/${encodeURIComponent(providerId)}/models`, data),
 
   /** 批量引入（模型选择器确认）：一次写盘，任一 id 冲突整批拒绝 */
   addModels: async (providerId: string, models: Array<Record<string, unknown>>) =>
-    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/models/bulk`, { models }),
+    adminAxios.post(`/admin/models/providers/${encodeURIComponent(providerId)}/models/bulk`, { models }),
 
   updateModel: async (providerId: string, modelId: string, data: Record<string, unknown>) =>
-    adminAxios.patch(`/admin/model-providers/${encodeURIComponent(providerId)}/models/${encodeURIComponent(modelId)}`, data),
+    adminAxios.patch(`/admin/models/providers/${encodeURIComponent(providerId)}/models/${encodeURIComponent(modelId)}`, data),
 
   removeModel: async (providerId: string, modelId: string) =>
-    adminAxios.delete(`/admin/model-providers/${encodeURIComponent(providerId)}/models/${encodeURIComponent(modelId)}`),
+    adminAxios.delete(`/admin/models/providers/${encodeURIComponent(providerId)}/models/${encodeURIComponent(modelId)}`),
 
   /** 真实调用一次（用该供应商自己的地址与密钥），回显原文与耗时 */
   test: async (providerId: string, data: { modelId?: string; prompt?: string }) =>
-    adminAxios.post(`/admin/model-providers/${encodeURIComponent(providerId)}/test`, data)
+    adminAxios.post(`/admin/models/providers/${encodeURIComponent(providerId)}/test`, data)
 };
 
 export type InfraModelKind = 'embedding' | 'rerank' | 'decision';
@@ -316,16 +316,16 @@ export interface InfraModelsUpdateInput {
  * embedding/rerank 必需，decision 可选；配置落 platform_settings，密钥落 provider_secrets 密文。
  */
 export const adminInfraModelsApi = {
-  get: async () => adminAxios.get('/admin/infra-models'),
-  update: async (data: InfraModelsUpdateInput) => adminAxios.put('/admin/infra-models', data),
+  get: async () => adminAxios.get('/admin/models/infra'),
+  update: async (data: InfraModelsUpdateInput) => adminAxios.put('/admin/models/infra', data),
   /** 测试连通性：传 model 就测那一行（模型池里逐行测），不传测当前启用项 */
   test: async (kind: InfraModelKind, model?: string) =>
-    adminAxios.post('/admin/infra-models/test', model ? { kind, model } : { kind }),
+    adminAxios.post('/admin/models/infra/test', model ? { kind, model } : { kind }),
   /** 用这条能力的连接向上游拉模型清单（P1 2026-11-04）：向量 / 重排不必手打模型 ID。
    *  独立服务可带草稿连接：填地址与密钥后直接拉，不必先保存一次。
    *  决策端点是 SystemOne 协议，不走这里。 */
   pull: async (data: { kind: 'embedding' | 'rerank'; endpoint?: string; apiKey?: string }) =>
-    adminAxios.post('/admin/infra-models/pull', data)
+    adminAxios.post('/admin/models/infra/pull', data)
 };
 
 /**
@@ -336,14 +336,14 @@ export const adminAgentPromptsApi = {
    * 获取 Prompt 版本列表
    */
   getPromptVersions: async (params?: { agentId?: string; status?: string }) => {
-    return adminAxios.get('/admin/agent-prompts', { params });
+    return adminAxios.get('/admin/prompts/agent-prompts', { params });
   },
 
   /**
    * 对比两个 Prompt 版本
    */
   comparePrompts: async (a: string, b: string) => {
-    return adminAxios.get('/admin/agent-prompts/compare', { params: { a, b } });
+    return adminAxios.get('/admin/prompts/agent-prompts/compare', { params: { a, b } });
   },
 };
 
@@ -352,11 +352,11 @@ export const adminAgentPromptsApi = {
  */
 export const adminSkillsApi = {
   getSkills: async (params?: { range?: 'all' | '24h' | '7d' | '30d' }) => {
-    return adminAxios.get('/admin/skills', { params });
+    return adminAxios.get('/admin/prompts/skills', { params });
   },
 
   getSkillModelConfig: async (skillId: string) => {
-    return adminAxios.get(`/admin/skill-model-configs/${skillId}`);
+    return adminAxios.get(`/admin/models/skill-configs/${skillId}`);
   },
 
   updateSkillModelConfig: async (skillId: string, data: {
@@ -369,12 +369,12 @@ export const adminSkillsApi = {
     maxLogicalRetries?: number | null;
     enabled?: boolean;
   }) => {
-    return adminAxios.put(`/admin/skill-model-configs/${skillId}`, data);
+    return adminAxios.put(`/admin/models/skill-configs/${skillId}`, data);
   },
 
   /** 覆盖矩阵：注册表技能 × 实际路由（含未配置=平台默认的技能） */
   getSkillModelCoverage: async () => {
-    return adminAxios.get('/admin/skill-model-configs/coverage');
+    return adminAxios.get('/admin/models/skill-configs/coverage');
   },
 
   /** 批量套用同一份通道/模型/参数配置到多个 skill（2026-11-04 起不再有备用链字段） */
@@ -388,15 +388,15 @@ export const adminSkillsApi = {
     /** 只清空模型覆盖（改为跟随平台默认），其余字段保持不变；与套用字段互斥 */
     clearModel?: boolean;
   }) => {
-    return adminAxios.post('/admin/skill-model-configs/bulk-apply', data);
+    return adminAxios.post('/admin/models/skill-configs/bulk-apply', data);
   },
 
   deleteSkillModelConfig: async (skillId: string) => {
-    return adminAxios.delete(`/admin/skill-model-configs/${skillId}`);
+    return adminAxios.delete(`/admin/models/skill-configs/${skillId}`);
   },
 
   testSkill: async (skillId: string, input: unknown) => {
-    return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/test`, input);
+    return adminAxios.post(`/admin/prompts/skills/${encodeURIComponent(skillId)}/test`, input);
   },
 
   /** 试跑（带临时参数覆盖）：overrides 只作用于本次执行，不写线上配置（2026-12-03） */
@@ -404,21 +404,21 @@ export const adminSkillsApi = {
     skillId: string,
     body: { input: unknown; overrides?: { model?: string; temperature?: number; maxTokens?: number } }
   ) => {
-    return adminAxios.post(`/admin/skills/${encodeURIComponent(skillId)}/trial`, body);
+    return adminAxios.post(`/admin/prompts/skills/${encodeURIComponent(skillId)}/trial`, body);
   },
 
   /** 试跑页「填入示例输入」：取该 Skill 最近一次成功真实调用的载荷（无则 data=null，前端用契约骨架兜底） */
   getSampleInput: async (skillId: string) => {
-    return adminAxios.get(`/admin/skills/${encodeURIComponent(skillId)}/sample-input`);
+    return adminAxios.get(`/admin/prompts/skills/${encodeURIComponent(skillId)}/sample-input`);
   },
 
   /* 2026-11-04：`probeSkillChannel` 与 `modelProbe` 一并撤除——前者指向的
-     /skill-model-configs/:id/probe 路由本就不存在（兜底链校验删掉后更无出处），
+     /models/skill-configs/:id/probe 路由本就不存在（兜底链校验删掉后更无出处），
      后者是 Skill 运行时页「模型测试」的唯一调用方，而那块已从该页撑出去
      （连通性测试在平台「模型与接入」页每个模型上都有）。 */
 
   getEffectiveSkillPrompt: async (skillId: string) => {
-    return adminAxios.get(`/admin/skills/${encodeURIComponent(skillId)}/effective-prompt`);
+    return adminAxios.get(`/admin/prompts/skills/${encodeURIComponent(skillId)}/effective-prompt`);
   },
 
   /**
@@ -426,7 +426,7 @@ export const adminSkillsApi = {
    * 全量逐 skill 状态 + 完成度投影 + 差集标记（Skills.vue 对账面板数据源）。
    */
   getReconciliation: async () => {
-    return adminAxios.get<{ success: boolean; data: SkillReconciliationReport }>('/admin/skills/reconciliation');
+    return adminAxios.get<{ success: boolean; data: SkillReconciliationReport }>('/admin/prompts/skills/reconciliation');
   },
 };
 
@@ -472,23 +472,23 @@ export interface SkillReconciliationReport {
 
 export const adminPromptOpsApi = {
   getAgentOverview: async () => {
-    return adminAxios.get('/admin/prompt-ops/agent-overview');
+    return adminAxios.get('/admin/prompts/ops/agent-overview');
   },
 
   getProtocolView: async () => {
-    return adminAxios.get('/admin/prompt-ops/protocol-view');
+    return adminAxios.get('/admin/prompts/ops/protocol-view');
   },
 
   // 沙盘契约视图（只读）：5 个顶层 agent 的输入通道 / 输出字段 / 合法沙盘键
 
 
   getSkillRulesOverview: async () => {
-    return adminAxios.get('/admin/prompt-ops/skill-rules-overview');
+    return adminAxios.get('/admin/prompts/ops/skill-rules-overview');
   },
 
   // skill 目录 (agent.skill.字段 三级树, 用于可视化字段选择器)
   getSkillCatalog: async () => {
-    return adminAxios.get('/admin/prompt-ops/skill-catalog');
+    return adminAxios.get('/admin/prompts/ops/skill-catalog');
   },
 
   // ===== 评估运行（run-eval） =====
@@ -510,7 +510,7 @@ export const adminPromptOpsApi = {
     }>;
   }) => {
     // 评估需真实调用 LLM，单次常 >30s；若不覆盖 adminAxios 默认 30s 超时会在后端已成功时误报失败（QA ISSUE-004）
-    return adminAxios.post('/admin/prompt-ops/run-eval', payload, { timeout: AI_REQUEST_TIMEOUT });
+    return adminAxios.post('/admin/prompts/ops/run-eval', payload, { timeout: AI_REQUEST_TIMEOUT });
   },
 
 };
@@ -522,24 +522,24 @@ export const adminPromptOpsApi = {
 // ============================================================
 export const adminPromptWorkbenchApi = {
   getCoreList: async () => {
-    return adminAxios.get('/admin/prompt-lab/core-list');
+    return adminAxios.get('/admin/prompts/lab/core-list');
   },
 
   getCore: async (skillId: string) => {
-    return adminAxios.get(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}`);
+    return adminAxios.get(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}`);
   },
 
   saveCore: async (skillId: string, content: string) => {
-    return adminAxios.put(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}`, { content });
+    return adminAxios.put(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}`, { content });
   },
 
   /** 表单模式保存：结构化 JSON → 服务端确定性序列化为 YAML（与 raw 共用校验/分级/备份路径） */
   saveCoreForm: async (skillId: string, core: Record<string, unknown>) => {
-    return adminAxios.put(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}`, { mode: 'form', core });
+    return adminAxios.put(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}`, { mode: 'form', core });
   },
 
   compileCore: async (payload: { skillId: string; semanticJudge?: boolean; confirmUncertain?: boolean }) => {
-    return adminAxios.post('/admin/prompt-lab/compile-core', payload);
+    return adminAxios.post('/admin/prompts/lab/compile-core', payload);
   },
 
   publishCore: async (payload: {
@@ -549,36 +549,36 @@ export const adminPromptWorkbenchApi = {
     /** A/B：把本次 core.yaml 新内容直接发布为实验臂（不替换基线、不写 skill.md） */
     asVariant?: { variant: string; weight: number };
   }) => {
-    return adminAxios.post('/admin/prompt-lab/publish-core', payload);
+    return adminAxios.post('/admin/prompts/lab/publish-core', payload);
   },
 
   getCoreVersions: async (skillId: string) => {
-    return adminAxios.get(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/versions`);
+    return adminAxios.get(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/versions`);
   },
 
   rollbackCore: async (skillId: string, version: number) => {
-    return adminAxios.post(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/rollback`, { version });
+    return adminAxios.post(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/rollback`, { version });
   },
 
   /** A/B 实验变体（2026-10-01）：基线 + 实验臂 + 近 7 天调用指标 */
   getPromptVariants: async (skillId: string) => {
-    return adminAxios.get(`/admin/prompt-lab/variants/${encodeURIComponent(skillId)}`);
+    return adminAxios.get(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`);
   },
   createPromptVariant: async (skillId: string, payload: { variant: string; weight: number; sourceVersion?: number }) => {
-    return adminAxios.post(`/admin/prompt-lab/variants/${encodeURIComponent(skillId)}`, payload);
+    return adminAxios.post(`/admin/prompts/lab/variants/${encodeURIComponent(skillId)}`, payload);
   },
   updatePromptVariantWeight: async (id: string, weight: number) => {
-    return adminAxios.patch(`/admin/prompt-lab/variants/${encodeURIComponent(id)}`, { weight });
+    return adminAxios.patch(`/admin/prompts/lab/variants/${encodeURIComponent(id)}`, { weight });
   },
   stopPromptVariant: async (id: string) => {
-    return adminAxios.post(`/admin/prompt-lab/variants/${encodeURIComponent(id)}/stop`, {});
+    return adminAxios.post(`/admin/prompts/lab/variants/${encodeURIComponent(id)}/stop`, {});
   },
   promotePromptVariant: async (id: string) => {
-    return adminAxios.post(`/admin/prompt-lab/variants/${encodeURIComponent(id)}/promote`, {});
+    return adminAxios.post(`/admin/prompts/lab/variants/${encodeURIComponent(id)}/promote`, {});
   },
 
   getCoreLineage: async (skillId: string) => {
-    return adminAxios.get(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/lineage`);
+    return adminAxios.get(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/lineage`);
   },
 
   /**
@@ -601,7 +601,7 @@ export const adminPromptWorkbenchApi = {
     persistKey?: string;
     pathInRawOutput?: string;
   }) => {
-    return adminAxios.post(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/field`, payload);
+    return adminAxios.post(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/field`, payload);
   },
 
   /**
@@ -623,7 +623,7 @@ export const adminPromptWorkbenchApi = {
     persistKey?: string;
     pathInRawOutput?: string;
   }) => {
-    return adminAxios.patch(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/field/${encodeURIComponent(name)}`, payload);
+    return adminAxios.patch(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/field/${encodeURIComponent(name)}`, payload);
   },
 
   /**
@@ -631,6 +631,6 @@ export const adminPromptWorkbenchApi = {
    * 双文件联动删除 + DB 行清理 + 审计 + 复检。409 = systemLocked / 仍被下游消费。
    */
   deleteSkillField: async (skillId: string, name: string) => {
-    return adminAxios.delete(`/admin/prompt-lab/core/${encodeURIComponent(skillId)}/field/${encodeURIComponent(name)}`);
+    return adminAxios.delete(`/admin/prompts/lab/core/${encodeURIComponent(skillId)}/field/${encodeURIComponent(name)}`);
   }
 };

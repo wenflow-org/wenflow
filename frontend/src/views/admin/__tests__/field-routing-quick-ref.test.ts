@@ -36,7 +36,7 @@ describe('编排文件弹窗：字段角色词表', () => {
 describe('role-meta 接口', () => {
   it('前后端都挂上了轻量词表端点', () => {
     const api = read('src/api/admin/skills.ts');
-    expect(api).toMatch(/getRoleMeta: async \(\) => adminAxios\.get\('\/admin\/field-routings\/role-meta'\)/);
+    expect(api).toMatch(/getRoleMeta: async \(\) => adminAxios\.get\('\/admin\/prompts\/field-routings\/role-meta'\)/);
     const route = read('../backend/src/routes/admin/field-routings.ts');
     expect(route).toMatch(/router\.get\('\/role-meta'/);
     expect(route).toMatch(/promptRoleMeta: PROMPT_ROLE_META/);
