@@ -54,6 +54,7 @@
     "prompts:self-intro": "ts-node src/scripts/generate-agents-self-intro.ts",
     "prompts:self-intro:check": "ts-node --transpile-only src/scripts/generate-agents-self-intro.ts --check",
     "prompts:seed-routings": "ts-node src/scripts/seed-field-routings.ts",
+    "prompts:prune-orphans": "ts-node --transpile-only src/scripts/prune-field-routings.ts",
     "prompts:drift-check": "ts-node --transpile-only src/scripts/field-routing-drift-probe.ts --check",
     "retired:check": "ts-node --transpile-only src/scripts/check-retired-skill-lists.ts",
     "prompts:skills:check": "ts-node --transpile-only src/scripts/check-skills-file.ts",
