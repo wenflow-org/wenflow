@@ -1,0 +1,208 @@
+# WenFlow 系统性治理与重构路线图（2026-12）
+
+> 本文是重构期间的**唯一执行清单**。上下文压缩、换人接手、隔周续做，一律以本文件 + `git log` 为准。
+> 状态标记：`[ ]` 未开始 / `[~]` 进行中 / `[x]` 已完成 / `[-]` 明确不做（需写原因）。
+
+## 0. 四条核心原则
+
+1. **绝不推倒重写**：现有业务闭环与 1,300 个测试是最宝贵资产。全部按小步 PR 增量推进，每步可运行、可回滚。
+2. **先排雷，再瘦身，后拆巨石**：先消真实线上隐患 → 再砍 30%+ 噪音降认知负荷 → 最后动核心前后端与 AI 编排。
+3. **只拆职责，不搞「凑行数横切」**：目标是单一职责与清晰契约，不是把 2,000 行巨石机械切成 3 个互相强耦合的 700 行文件。
+4. **棘轮机制（只减不增）**：每一类技术债（`any` 豁免、像素字面量、非 Zod 路由、巨石文件）先锁死上限，再逐批清零。
+
+## 1. 总体路线图
+
+| 阶段 | 主题 | 预计投入 | 核心收益 |
+|---|---|---|---|
+| Phase 0 | P0 隐形炸弹清零 | 1–2 天 | 6 个已验证线上 Bug / 安全漏洞 / 假绿灯 |
+| Phase 1 | 仓库瘦身与工具链止涨 | 3–5 天 | 100+ 死脚本/垃圾资产、依赖与 CI 门禁统一 |
+| Phase 2 | 基础设施与契约收口 | 1–2 周 | DB 约束/索引/分库、统一错误与 Zod、共享 DTO、SQLite Job 队列 |
+| Phase 3 | 前后端巨石拆解 | 2–3 周 | 7,888 行教学页 / 6,400 行后台页、手搓路由、`executor.ts`、教学引擎管线化 |
+| Phase 4 | AI 编排契约化与仿真解耦 | 2 周 | 100KB Prompt 瘦身、29 个补丁脚本收敛、`virtual-lab` 物理隔离 |
+
+验收口径（每阶段收尾必须全绿）：
+
+```bash
+npm run check:quality      # static + prepare + contracts + arch
+npm run check:test         # backend 分片覆盖率 + frontend 覆盖率
+npm run check:build
+```
+
+---
+
+## Phase 0：P0 隐形炸弹清零 ✅
+
+- [x] **0.1 SQLite PRAGMA 静默失效**
+  - 抽出 `backend/src/config/sqlite-pragmas.ts`，统一 `$queryRawUnsafe` 执行 WAL / `busy_timeout=30000` / `synchronous=NORMAL` / `auto_vacuum=INCREMENTAL`。
+  - 追加修复：连接建立时用 `socket_timeout` 设置 busy_timeout；主库固定单连接确保 PRAGMA 全池生效（`0a065d36b`、`b6c2a6aba`）。
+- [x] **0.2 密钥轮换脚本致命 Bug**
+  - `migrate-database-secrets.ts` 改用运行时冻结的 `PROVIDER_SECRET_AAD` 与 `user_mcp_configs.servers` 历史 AAD；纳入 `system.provider_secrets`；补轮换集成测试。
+- [x] **0.3 `LogRetentionService` dry-run 死循环**
+  - `dryRun=true` 直接 `count` 后返回；补 `LOG_RETENTION_DRY_RUN=1` 测试。
+- [x] **0.4 模型探测 SSRF TOCTOU + 无上限流缓冲**
+  - 改用 `safeHttpStreamRequest()`（IP 钉选、防重定向泄漏）+ `PROBE_MAX_RESPONSE_BYTES`（2MB）。
+- [x] **0.5 Docker Nginx 与上传限制对齐**
+  - `nginx.docker.conf`：`location /api/materials` 单独 `client_max_body_size 11m`，其余保持 2m；`location /` 补 `Permissions-Policy`。
+  - `materials.routes.ts`：multer `fileFilter` 拒绝不支持扩展名/危险 MIME，解析层补 magic-byte 检查。
+- [x] **0.6 测试/类型/部署「假绿灯」**
+  - `frontend/tsconfig.json` exclude `src/.zcode`。
+  - `frontend/vitest.config.ts` 把 `views/learner/**`、`components/**`、`stores/**`、`api/**` 纳入 `coverage.include`，按实测设下限。
+  - `docker-start.sh` 用 `openssl rand` / `/dev/urandom` 生成密钥；`docker-compose.yml` 移除多余 `./backend/src:/backend/src:ro`；`SECURITY.md` 与扫描基线对齐。
+
+---
+
+## Phase 1：仓库瘦身与工具链止涨 ✅（少量遗留）
+
+- [x] **1.1 脚本与仓库垃圾清理**
+  - `backend/src/scripts/` 133 → 58（第一批 29 个迁出 `src/`，见 `80ffb248e`）。
+  - 删除根目录 6 个一次性文件；`prompts/backups/` 已取消 Git 跟踪；`.gitignore` 补防误提交规则。
+  - `outputs/`、`scripts/*-audit-results/` 等本地残留保持不入库（本机可随时删）。
+- [x] **1.2 工具链与依赖统一**
+  - 前后端 `axios ^1.22.0`、`@types/node ^22.20.8` 对齐；删除 `@types/bcrypt`。
+  - Playwright 冗余依赖移除，保留根级一份（*决策：不接 CI，仅本地手工跑*）。
+  - ESLint 9 Flat Config；清除 37 个失效豁免（后端 19 + 前端 `ANY_FROZEN` 18）；删 `^Mk[A-Z]` 豁免。
+  - 后端测试文件纳入 `tsconfig.typecheck.json`，存量 57 项清零，`typecheck:tests` 统一 strictNullChecks 口径。
+- [x] **1.3 `check:quality` 收敛**
+  - 38 步串行链拆为 `check:static` / `check:quality:prepare` / `check:contracts` / `check:arch`。
+  - 只读检查与写库动作分离（quality check 不再偷偷 `migrate` + `seed`）。
+- [ ] **1.3 遗留：8 个启动脚本收敛为 2 个标准入口**
+  - 现状：`dev` / `dev:win` / `dev:unix` / `dev:nginx` / `dev:lan` 仍并存；`dev:entrypoints:check` 已能守住入口清单。
+  - 计划：保留 `npm run dev`（本地）+ `docker-start.sh`（生产），其余归档到 `doc/guides/DEV_SCRIPTS.md` 并标记弃用。
+
+---
+
+## Phase 2：地基统一（第 2–3 周）
+
+### 2.1 数据库模型加固与分库闭环
+
+- [x] **Schema 缺陷一次性修复**（`ef4fb6979`）
+  - 15 张表 `updatedAt` 的 `@default(now())` → `@updatedAt`。
+  - 游离原生表 `degradation_events` 纳入 `schema.prisma`。
+  - `concept_edges` / `goal_scheduling_ledger` 的 NULL 唯一键漏洞（非空哨兵值）。
+  - 扫描确认 0 引用后 drop 废弃列（`agent_prompts.model`、`skill_model_configs.fallbackChain`、`agent_lab_configs.apiKey` 等）。
+- [x] **索引纠偏**：补齐 `virtual_sessions(updatedAt)`、`user_sessions(expiresAt, revokedAt)`、`login_attempts(createdAt)`、`domain_event_outbox(status, createdAt)`、`domain_event_outbox(scheduledAt)`、`agent_prompts(agentId, status, version)`；削减 `agent_call_logs` / `llm_execution_attempts` 冗余单列索引。
+- [~] **遥测分库**：`backend/prisma/telemetry/schema.prisma` + `backend/src/scripts/deploy-telemetry-schema.ts` 已建；待接入 `prisma:migrate:deploy:all`、`database-backup.ts`、`database-vacuum.ts`、`purge-soft-deleted-users.ts` 并补迁移验证。
+- [~] **数据留存闭环**：`backend/src/services/ttl-cleanup.service.ts` 已建；待接入调度器并消除 `auditCleanupService` 与 `logRetentionService` 对 `login_attempts` 的重复清理。
+
+### 2.2 后端 API 规范与输入校验收口
+
+- [x] **统一错误体系（核心）**：`backend/src/core/app-error.ts`（`AppError` / `ValidationError` / `AuthError` / `NotFoundError` / `ConflictError` / `UpstreamError` + `toErrorPayload`），`http-app.ts` 全局错误处理改为统一信封 `{ success:false, code, error, details? }`。
+- [~] **Zod 中间件**：`backend/src/core/validation.ts` 提供 `validateBody/query/params` + `asyncHandler`；已迁移 `learning.ts`、`learning.path-mutations.routes.ts`、`admin/sessions.ts`、`admin/feedback.ts`；**仍有 43 个含 `req.body` 的路由未接 Zod**。
+  - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts`
+  - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts`
+  - 批次 3（其余管理与仿真路由）
+- [ ] **错误收敛**：65 个零散 `Error` 与路由内联 `res.status()` 收敛到 `next(err)`；稳定错误码（如 `ADMIN_SESSION_REVOKED`）替代前端中文文案匹配（`frontend/src/api/adminApi.ts`）。
+- [ ] **静态门禁**：禁止新路由文件绕过 Zod 直接解构 `req.body`。
+- [ ] **路由资源收敛**：清理 `bootstrap/routers.ts` 两处重叠 `/api/admin` catch-all；模型配置（5 套）、Prompt/Skill（5 套）规划子资源前缀，旧路径 301/alias 过渡。
+
+### 2.3 轻量前后端共享契约层
+
+- [ ] 建 `packages/contracts/`（零运行时依赖：TS 类型 + Zod Schema + 错误码常量；npm workspaces 或 TS path alias 同时供前后端引用）。
+- [ ] 按 4 个核心域分批替换前端 `src/api/` 的 128 个手抄 DTO：
+  1. `auth` & `error-codes`
+  2. `ai-teaching` & `sse-events`（消灭 `sse.ts` 的 `data: any`）
+  3. `learning` & `goal-conversation`
+  4. `admin` 核心聚合视图
+
+### 2.4 重型后台任务队列化（零外部依赖）
+
+- [ ] 建 `background_jobs` 表 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），复用 `domain_event_outbox` 模式。
+- [ ] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
+- [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁。
+
+---
+
+## Phase 3：前后端巨石拆解
+
+### 3.1 前端
+
+1. [ ] **`V2LearningPage.vue` 7,963 行 → 主壳 < 400 行**
+   - composables：`useTeachingSession` / `useClassroomBoard` / `useExtensionChat` / `useTeachingLayout`
+   - 子组件：`TeachingHeader` / `MessageStream` / `ClassroomBoardPane` / `CheckpointCard` / `LessonComposer` / `SessionWrapupModal`
+   - 合并 10 个 `<style scoped>`；同法处理 `V2LearningPathDetail.vue`（3,875）、`V2GoalConversation.vue`（3,554）。
+2. [ ] **废手搓管理端路由 + 全局单例**
+   - `/admin/:page?` → Vue Router 嵌套路由（`<AdminShell>` + `<router-view>`），详情页一等公民；删 `AdminConsole.vue` 7 个互锁 `watch`。
+   - `legacyRedirects.ts` 多跳拍平为单跳。
+   - `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆 5–6 模块，改 Pinia / composable；删 `dataSource: 'demo' | 'live'`。
+3. [ ] **B 端三大巨石页**
+   - `SessionCockpit.vue`（6,481 行 / 209 computed）按面板与 Tab 拆懒加载子组件，派生计算下沉纯函数。
+   - `LearnerDetail.vue`（6,349）、`VirtualProfile.vue`（4,247）按 Tab 拆异步组件。
+4. [ ] **横切治理**
+   - `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`（28+ 文件 / 116 处裸调用）。
+   - 删重复 `views/admin/clipboard.ts`。
+   - 所有 `v-html` / `innerHTML` 过 `DOMPurify`；`VisualCanvasSandbox.vue` 的 `postMessage` 校验 `event.source` + `origin`。
+   - 样式 4 套 Token 折叠回 `--wf-*`；`check-token-literals.mjs` 改棘轮接 CI；归档 `WenFlow-Design-System/`。
+
+### 3.2 后端
+
+1. [ ] **分层门禁补盲 + 拆 `executor.ts`（1,463 行）**
+   - `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 纳入 `check-services-layering.mjs`；单文件预算 ≤ 600–800 行（棘轮 + 冻结表）。
+   - 拆为：`provider-error-classifier.ts`、`prefix-cache-policy.ts`、`stream-watchdog.ts`、`thinking-retry-policy.ts`，`executor.ts` 精简为 < 300 行编排骨架。
+2. [ ] **教学回合引擎管线化**
+   - `processStudentMessage`（849 行）与 `commitTeachingTurn`（928 行）拆为阶段函数管线：`InputFence → ContextAssembly → PhaseAndContractDecision → SkillInvocation → PostEvaluation → AtomicCommit → SideEffects(JobEnqueue)`。
+   - 清理 `check-llm-call-boundary.ts` 的 2 个业务层直调绕过。
+   - `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`。
+3. [ ] **406 个 `no-explicit-any` 豁免清零**
+   - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
+   - `tsconfig.build.json` 分步开严格项：`noImplicitAny: true` → `strict: true`。
+
+---
+
+## Phase 4：AI / Prompt 契约化与仿真解耦
+
+### 4.1 Prompt-as-Schema
+
+- [ ] 每个 Skill 唯一 **TypeScript 契约**（`skill.contract.ts`，Zod 定义 `inputSchema`/`outputSchema`/字段路由），编译期生成血缘与文档快照，消除手工 `manifests/*.yaml`、`orchestration/*.yaml`、`field-lineage.yaml`。
+- [ ] `prompts/core/*` 只存纯自然语言教学策略与示例，去掉条件 DSL 与魔法数值耦合。
+- [ ] 拆 `teaching-turn.yaml`（103 KB）：对话生成与结构化决策（阶段推进 / 出题 / 白板指令）解耦，走模型原生 `response_format: json_schema` / Tool Calling；移除误报率 87.5%–99.3% 的历史正则后置守卫。
+- [ ] 29 个 `prompts:*` 校验脚本压缩到 4 个核心测试：Schema 合约、KV 前缀稳定性、核心 Hash 同步、端到端黄金回放。
+
+### 4.2 仿真实验室物理剥离
+
+- [ ] 核心层两个抽象：`Clock`（默认 `SystemClock`，仿真经 `AsyncLocalStorage` 注入虚拟时钟）、`ExecutionChannel`（通用优先级/配额标签替代 `sourceEntry === 'simulation'`）。
+- [ ] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置。
+- [ ] `backend/src/virtual-lab/`、`coordinators/simulation.*`、`routes/admin/virtual-learners*` 收口至 `backend/src/modules/virtual-lab/`，由 `ENABLE_VIRTUAL_LAB` 单一入口可选挂载。
+
+---
+
+## 5. 防复发铁律（5 条，机器可查优先）
+
+1. **单文件红线**：新写 `.vue` / `.ts` 超 500 行必须先拆职责；不再批准 `--allow-grow`。
+2. **新功能必带契约**：新 API 必须在 `packages/contracts` 定义 DTO、路由挂 Zod、用 `AppError` 抛错；禁止新增 `any` 豁免。
+3. **不新增裸后台任务**：耗时异步必须入 `background_jobs`，禁止 `void fn().catch(...)`。
+4. **实验与生产物理隔离**：一次性脚本/评测一律 `tools/experiments/`，成熟再准入，失败整目录删。
+5. **加新机制前先删旧机制**：同一 PR 内标记旧方案删除截止点或直接替换，不允许长期双轨。
+
+---
+
+## 6. 执行状态快照（每次开工前更新）
+
+### 已完成提交
+
+| 提交 | 内容 |
+|---|---|
+| `396163081` | Phase 0 排雷：SQLite PRAGMA、上传链路、SSRF、密钥轮换 |
+| `0a065d36b` / `b6c2a6aba` | SQLite 单连接 / `socket_timeout` busy_timeout |
+| `8df72ce66` … `80ffb248e` | Phase 1：依赖、ESLint 9、测试类型检查、quality 拆分、脚本迁出 |
+| `ef4fb6979` | Phase 2.1 schema 加固 |
+| `6bdea1374` | 管理端运行时配置降噪（并行支线，非本路线图） |
+
+### 本轮接手时的未提交工作区（2026-12-14 14:40）
+
+- **Phase 2.2 核心**：`core/app-error.ts`、`core/validation.ts`、`bootstrap/http-app.ts` 错误处理重写、4 个路由接 Zod。
+- **Phase 2.1 收尾**：`prisma/telemetry/*`、`scripts/deploy-telemetry-schema.ts`、`services/ttl-cleanup.service.ts`。
+- **并行支线（非本路线图）**：课堂图谱浮窗 + 重启回合回收（`teaching-runtime-reclaim.service.ts`、`startup-sequence.ts`、`V2LearningPage.vue`、8 个 `prompts/core/*.yaml`、CHANGELOG）。
+- 接手规则：先验证（typecheck + 相关测试）→ 按「路线图 / 支线」拆成独立提交 → 再继续 2.2 剩余路由。
+
+### 当前量化基线（2026-12-14）
+
+| 指标 | 值 |
+|---|---|
+| 含 `req.body` 但未接 Zod 的路由文件 | 43 |
+| `V2LearningPage.vue` | 7,963 行 |
+| `SessionCockpit.vue` | 6,481 行 |
+| `adminApi.ts` / `live.ts` | 2,492 / 2,880 行 |
+| `executor.ts` | 1,463 行 |
+| `teaching-turn.yaml` | 103,432 字节 |
+| `prompts:*` 脚本 | 30 个 |
+| `backend/src/scripts/*.ts` | 58 个 |
