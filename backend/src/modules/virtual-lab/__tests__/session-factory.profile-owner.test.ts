@@ -80,6 +80,7 @@ describe('createSessionForProfile：纯档案卡补建 owner 账号', () => {
     mockProfileFindUnique.mockResolvedValue(profileRow());
 
     const session = await createSessionForProfile('p-1', { storyId: 'story-1' });
+    if (!session) throw new Error('createSessionForProfile 应返回会话');
 
     expect(mockUserCreate).toHaveBeenCalledTimes(1);
     const created = mockUserCreate.mock.calls[0][0] as unknown as {

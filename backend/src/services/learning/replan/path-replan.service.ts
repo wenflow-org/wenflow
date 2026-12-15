@@ -75,6 +75,65 @@ import {
   resolveStageReplanTarget,
   redesignMilestoneTasks,
 } from './path-replan.redesign';
+import type { LearnerReplanProjection } from '../../../agents/profile-learner-model-agent/types';
+
+interface ReplanSubtaskRow {
+  id: string;
+  status: string;
+  updatedAt: Date;
+  [key: string]: unknown;
+}
+
+interface ReplanMilestoneRow {
+  id: string;
+  stageNumber: number;
+  status: string;
+  title?: string;
+  updatedAt?: Date;
+  subtasks?: ReplanSubtaskRow[];
+  [key: string]: unknown;
+}
+
+interface ReplanPathRow {
+  id: string;
+  estimatedHours?: number | null;
+  milestones?: ReplanMilestoneRow[] | null;
+  [key: string]: unknown;
+}
+
+interface ReplanProjectionSummary {
+  currentMilestoneTitle: string;
+  stableConcepts: string[];
+  fragileConcepts: string[];
+  strugglingConcepts: string[];
+  prerequisiteGaps: string[];
+  freezeCompletedTaskIds: string[];
+  downstreamRange?: boolean;
+}
+
+type ReplanProjectionPayload = Partial<LearnerReplanProjection> & {
+  summary?: ReplanProjectionSummary;
+};
+
+interface DownstreamReplanContext {
+  pathId: string;
+  userId: string;
+  fromStageNumber: number;
+  stageCount: number;
+  data: PathReplanRequest;
+  learnerReplanProjection: ReplanProjectionPayload | null;
+  runId: string;
+}
+
+function resolveIgnoreCompletedScope(
+  evidence: PathReplanRequest['evidence']
+): { ignoreCompletedSessionIds?: string[] } {
+  const raw: unknown = evidence?.clearedSessionIds;
+  return Array.isArray(raw) && raw.length > 0
+    ? { ignoreCompletedSessionIds: raw as string[] }
+    : {};
+}
+
 export {
   PathReplanNoTargetStageError,
   REPLAN_TASK_RATIO,
@@ -86,29 +145,29 @@ export {
 } from './path-replan.redesign';
 
 function resolveDownstreamReplanTargets(
-  path: any,
+  path: ReplanPathRow,
   requestedFromStage?: number | null
-): any[] {
+): ReplanMilestoneRow[] {
   const sorted = [...(path.milestones || [])]
-    .sort((a: any, b: any) => a.stageNumber - b.stageNumber);
-  const active = sorted.find((m: any) => m.status !== 'completed');
+    .sort((a, b) => a.stageNumber - b.stageNumber);
+  const active = sorted.find((m) => m.status !== 'completed');
   if (!active) return [];
   if (requestedFromStage !== undefined && requestedFromStage !== null) {
-    const from = sorted.find((m: any) => m.stageNumber === requestedFromStage);
+    const from = sorted.find((m) => m.stageNumber === requestedFromStage);
     if (!from) throw new Error('指定调整的起始阶段不存在');
     if (from.status === 'completed') throw new Error('指定调整的起始阶段已学完，请选择未开始学习的阶段');
-    return sorted.filter((m: any) => m.stageNumber >= from.stageNumber && m.status !== 'completed');
+    return sorted.filter((m) => m.stageNumber >= from.stageNumber && m.status !== 'completed');
   }
   // 缺省 = 当前活动阶段（含）
-  return sorted.filter((m: any) => m.stageNumber >= active.stageNumber && m.status !== 'completed');
+  return sorted.filter((m) => m.stageNumber >= active.stageNumber && m.status !== 'completed');
 }
 
 /** 多阶段重排驱动：串行逐阶段重设计任务，进度回写 heartbeat（前台轮询可见） */
 async function redesignMilestoneRange(
-  path: any,
-  milestones: any[],
+  path: ReplanPathRow,
+  milestones: ReplanMilestoneRow[],
   data: PathReplanRequest,
-  learnerReplanProjection: any,
+  learnerReplanProjection: ReplanProjectionPayload | null,
   runId: string
 ) {
   let redesignedStages = 0;
@@ -163,15 +222,7 @@ async function redesignMilestoneRange(
 }
 
 /** 多阶段重排后台执行体：预检 → 逐阶段重设计 → 收尾 run（heartbeat 由 interval 维持） */
-async function executeDownstreamReplan(context: {
-  pathId: string;
-  userId: string;
-  fromStageNumber: number;
-  stageCount: number;
-  data: PathReplanRequest;
-  learnerReplanProjection: any;
-  runId: string;
-}): Promise<void> {
+async function executeDownstreamReplan(context: DownstreamReplanContext): Promise<void> {
   const { pathId, fromStageNumber, stageCount, data, learnerReplanProjection, runId } = context;
   const stopHeartbeat = startGenerationHeartbeat(pathId, runId);
   try {
@@ -194,10 +245,8 @@ async function executeDownstreamReplan(context: {
     await prisma.$transaction(async (tx) => {
       await assertGenerationRunFence(tx, pathId, runId);
       await assertPathMutationSafe(tx, pathId, 'replan-stage', {
-        milestoneIds: milestones.map((m: any) => m.id),
-        ...(Array.isArray((data.evidence as any)?.clearedSessionIds) && (data.evidence as any).clearedSessionIds.length
-          ? { ignoreCompletedSessionIds: (data.evidence as any).clearedSessionIds as string[] }
-          : {})
+        milestoneIds: milestones.map((m) => m.id),
+        ...resolveIgnoreCompletedScope(data.evidence)
       });
     });
 
@@ -321,9 +370,9 @@ export async function requestPathReplan(data: PathReplanRequest) {
   }
 
   const completedTaskIds = path.milestones
-    .flatMap((milestone: any) => milestone.subtasks || [])
-    .filter((task: any) => task.status === 'completed')
-    .map((task: any) => task.id);
+    .flatMap((milestone) => milestone.subtasks || [])
+    .filter((task) => task.status === 'completed')
+    .map((task) => task.id);
 
   const learnerSnapshot = await learnerSnapshotRefreshService.refresh({
     userId: data.userId,
@@ -419,10 +468,8 @@ export async function requestPathReplan(data: PathReplanRequest) {
       'replan-stage',
       path.activeGenerationRunId,
       {
-        milestoneIds: rangeMilestones.map((m: any) => m.id),
-        ...(Array.isArray((data.evidence as any)?.clearedSessionIds) && (data.evidence as any).clearedSessionIds.length
-          ? { ignoreCompletedSessionIds: (data.evidence as any).clearedSessionIds as string[] }
-          : {})
+        milestoneIds: rangeMilestones.map((m) => m.id),
+        ...resolveIgnoreCompletedScope(data.evidence)
       }
     );
 
@@ -433,29 +480,30 @@ export async function requestPathReplan(data: PathReplanRequest) {
       updatedAt: new Date().toISOString()
     }, rangeRun.id);
 
-    const rangeContext = {
+    const rangeLearnerReplanProjection: ReplanProjectionPayload = {
+      ...(learnerReplanProjection ?? {}),
+      summary: {
+        currentMilestoneTitle,
+        stableConcepts,
+        fragileConcepts,
+        strugglingConcepts,
+        prerequisiteGaps,
+        freezeCompletedTaskIds: completedTaskIds,
+        downstreamRange: true,
+      },
+    };
+    const rangeContext: DownstreamReplanContext = {
       pathId: data.pathId,
       userId: data.userId,
       fromStageNumber: rangeMilestones[0].stageNumber,
       stageCount: rangeMilestones.length,
       data,
-      learnerReplanProjection: {
-        ...learnerReplanProjection,
-        summary: {
-          currentMilestoneTitle,
-          stableConcepts,
-          fragileConcepts,
-          strugglingConcepts,
-          prerequisiteGaps,
-          freezeCompletedTaskIds: completedTaskIds,
-          downstreamRange: true,
-        },
-      },
+      learnerReplanProjection: rangeLearnerReplanProjection,
       runId: rangeRun.id,
     };
     runBackgroundTask(
       'learning.path.downstream-replan',
-      () => executeDownstreamReplan(rangeContext as any),
+      () => executeDownstreamReplan(rangeContext),
       { pathId: data.pathId, runId: rangeRun.id, userId: data.userId }
     );
 
@@ -513,9 +561,7 @@ export async function requestPathReplan(data: PathReplanRequest) {
     path.activeGenerationRunId,
     {
       milestoneId: targetMilestone.id,
-      ...(Array.isArray((data.evidence as any)?.clearedSessionIds) && (data.evidence as any).clearedSessionIds.length
-        ? { ignoreCompletedSessionIds: (data.evidence as any).clearedSessionIds as string[] }
-        : {})
+      ...resolveIgnoreCompletedScope(data.evidence)
     }
   );
   const stopHeartbeat = startGenerationHeartbeat(data.pathId, run.id);
@@ -662,8 +708,8 @@ export async function rollbackPathReplan(data: {
   const plan = buildRollbackPlan(snapshot, path.milestones);
   const stageNumbers = new Set(snapshot.stageNumbers);
   const scopedMilestoneIds = path.milestones
-    .filter((m: any) => stageNumbers.has(Number(m.stageNumber)))
-    .map((m: any) => m.id);
+    .filter((m) => stageNumbers.has(Number(m.stageNumber)))
+    .map((m) => m.id);
 
   const result = await withTransaction(async (tx) => {
     // 未结束课堂保护：仅在真的要删除任务时校验（还原/更新既有任务不动课堂）

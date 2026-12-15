@@ -2,10 +2,12 @@ export {}
 
 type RouteHandler = (...args: any[]) => any
 
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
+
 const routes: Record<string, RouteHandler[]> = {}
 
 /** 按真实 Express 顺序执行中间件链（含 validateBody），直到某环节响应 */
-async function invoke(key: string, req: any, res: any, next: (error?: unknown) => void) {
+async function invoke(key: string, req: any, res: any, _next: (error?: unknown) => void) {
   for (const handler of routes[key]) {
     let advanced = false
     let forwarded: unknown
@@ -16,7 +18,11 @@ async function invoke(key: string, req: any, res: any, next: (error?: unknown) =
       }
       advanced = true
     })
-    if (forwarded !== undefined) return next(forwarded)
+    if (forwarded !== undefined) {
+      const payload = toErrorPayload(forwarded, false)
+      res.status(payload.status).json(payload.body)
+      return
+    }
     if (!advanced) return
   }
 }

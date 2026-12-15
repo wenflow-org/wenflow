@@ -32,17 +32,25 @@ jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
 jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessionMode: jest.fn() }))
 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
 function getPostHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
   if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -168,7 +176,11 @@ describe('POST blackbox-rerun', () => {
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith({
       success: false,
-      error: '旧实验缺少完整运行时快照，不能保证同配置重跑'
+      error: {
+        message: '旧实验缺少完整运行时快照，不能保证同配置重跑',
+        code: 'CONFLICT',
+        status: 409,
+      },
     })
     expect(mockCreateExperimentState).not.toHaveBeenCalled()
     expect(mockPrisma.virtual_sessions.create).not.toHaveBeenCalled()

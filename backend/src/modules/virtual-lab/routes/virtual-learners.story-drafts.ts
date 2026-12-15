@@ -25,7 +25,7 @@ import type { VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types'
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseStoryContext } from './virtual-learners.projections';
 import { buildSamplingDirectives } from '../../../modules/virtual-lab/learner-sampling';
-import { BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
 
 // ===== 原 virtual-learners.ts L188–L251 =====
 /**
@@ -257,7 +257,7 @@ export function registerStoryDraftRoutes(router: Router): void {
  * AI生成虚拟学习者身份
  * POST /api/admin/virtual-learners/generate-persona
  */
-router.post('/generate-persona', validateBody(generatePersonaBodySchema), async (req: Request, res) => {
+router.post('/generate-persona', validateBody(generatePersonaBodySchema), async (req: Request, res, next) => {
   try {
     const { preferredLevels, candidatePersonas, existingPersonaSeed, sampleType } = req.body || {};
     const recentScenarioHints = await buildRecentScenarioHints();
@@ -301,10 +301,7 @@ router.post('/generate-persona', validateBody(generatePersonaBodySchema), async 
     });
   } catch (error) {
     logger.error('AI生成虚拟学习者身份失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || 'AI生成虚拟学习者身份失败',
-    });
+    next(new AppError(asErrorLike(error).message || 'AI生成虚拟学习者身份失败', { status: 500, expose: true }));
   }
 });
 
@@ -331,7 +328,7 @@ router.post('/:id/materials', validateBody(materialsBodySchema), async (req: Req
       return;
     }
     logger.error('虚拟学习者挂资料失败:', error);
-    res.status(400).json({ success: false, error: (error as Error).message || '挂资料失败' });
+    next(new BadRequestError((error as Error).message || '挂资料失败'));
   }
 });
 
@@ -359,7 +356,7 @@ router.post('/:id/draft-profile', async (req: Request, res, next) => {
     const anchored = anchorPersonaIdentity(result?.personaSeed, personaSeedInput);
     const personaSeed = result?.personaSeed ? anchored.personaSeed : null;
     if (!personaSeed) {
-      return res.status(500).json({ success: false, error: '增强画像生成失败' });
+      return next(new AppError('增强画像生成失败', { status: 500, expose: true }));
     }
     if (anchored.drift.length > 0) {
       logger.warn('[draft-profile] 人设身份漂移，已按 existingPersonaSeed 锚定', {
@@ -381,7 +378,7 @@ router.post('/:id/draft-profile', async (req: Request, res, next) => {
       return;
     }
     logger.error('增强画像生成失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '增强画像生成失败' });
+    next(new AppError(asErrorLike(error).message || '增强画像生成失败', { status: 500, expose: true }));
   }
 });
 
@@ -419,7 +416,7 @@ router.post('/:id/draft-stories', validateBody(draftStoriesBodySchema), async (r
       return;
     }
     logger.error('增强故事生成失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '增强故事生成失败' });
+    next(new AppError(asErrorLike(error).message || '增强故事生成失败', { status: 500, expose: true }));
   }
 });
 
@@ -488,7 +485,7 @@ router.post('/:id/generate-story', validateBody(generateStoryBodySchema), async 
       return;
     }
     logger.error('后台故事生成启动失败:', error);
-    res.status(500).json({ success: false, error: error?.message || '后台故事生成启动失败' });
+    next(new AppError(asErrorLike(error).message || '后台故事生成启动失败', { status: 500, expose: true }));
   }
 });
 
@@ -563,14 +560,14 @@ router.put('/:id/stories/:storyIndex', validateBody(updateStoryBodySchema), asyn
       if (rawStep !== undefined && rawStep !== null && String(rawStep).trim() !== '') {
         const step = Math.round(Number(rawStep));
         if (!Number.isFinite(step) || step < 1 || step > 20) {
-          return res.status(400).json({ success: false, error: '单步重试须为 1–20 的整数（或留空继承角色级）' });
+          return next(new BadRequestError('单步重试须为 1–20 的整数（或留空继承角色级）'));
         }
         nextBudget.maxRetriesPerStep = step;
       }
       if (rawTotal !== undefined && rawTotal !== null && String(rawTotal).trim() !== '') {
         const total = Math.round(Number(rawTotal));
         if (!Number.isFinite(total) || total < 1 || total > 1000) {
-          return res.status(400).json({ success: false, error: '会话调用上限须为 1–1000 的整数（或留空继承角色级）' });
+          return next(new BadRequestError('会话调用上限须为 1–1000 的整数（或留空继承角色级）'));
         }
         nextBudget.maxRetriesTotal = total;
       }
@@ -598,7 +595,7 @@ router.put('/:id/stories/:storyIndex', validateBody(updateStoryBodySchema), asyn
       return;
     }
     logger.error('更新故事状态失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '更新故事状态失败' });
+    next(new AppError(asErrorLike(error).message || '更新故事状态失败', { status: 500, expose: true }));
   }
 });
 
@@ -616,7 +613,7 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
     const index = parseInt(storyIndex, 10);
 
     if (isNaN(index) || index < 0 || index >= storyPool.length) {
-      return res.status(400).json({ success: false, error: '无效的故事索引' });
+      return next(new BadRequestError('无效的故事索引'));
     }
 
     /* 在用守卫（issue #90）：故事的「引用」不在任何表列上，而在会话 stageResults.story 快照里，
@@ -632,12 +629,14 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
     const sessions = await findSessionsForStoryUsage(id);
     const inUse = sessions.filter((session) => isSameStory(targetStory, parseStoryContext(session as VirtualSessionRow)));
     if (inUse.length) {
-      return res.status(409).json({
-        success: false,
-        code: 'STORY_IN_USE',
-        error: `该故事已被 ${inUse.length} 个会话使用，删除会让这些会话失去故事归属；请先删除相关会话，或保留该故事`,
-        data: { sessionCount: inUse.length },
-      });
+      return next(new AppError(
+        `该故事已被 ${inUse.length} 个会话使用，删除会让这些会话失去故事归属；请先删除相关会话，或保留该故事`,
+        {
+          status: 409,
+          code: 'STORY_IN_USE',
+          details: { data: { sessionCount: inUse.length } },
+        },
+      ));
     }
 
     const updatedStoryPool = storyPool.filter((_: unknown, i: number) => i !== index);
@@ -660,7 +659,7 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
       return;
     }
     logger.error('删除故事失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '删除故事失败' });
+    next(new AppError(asErrorLike(error).message || '删除故事失败', { status: 500, expose: true }));
   }
 });
 }

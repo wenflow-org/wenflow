@@ -159,14 +159,7 @@ router.post('/register', validateBody(registerSchema), async (req, res, next) =>
   try {
     const settings = await getPlatformSettings();
     if (!settings.registrationEnabled) {
-      return res.status(403).json({
-        success: false,
-        error: {
-          message: '平台注册已关闭，请联系管理员',
-          code: 'REGISTRATION_DISABLED',
-          status: 403
-        }
-      });
+      return next(new AppError('平台注册已关闭，请联系管理员', { status: 403, code: 'REGISTRATION_DISABLED' }));
     }
 
     // 注册限速：防止用户名枚举与批量注册（G1）
@@ -276,14 +269,7 @@ router.post('/login', loginRateLimitMiddleware, validateBody(loginSchema), async
     if (error instanceof InvalidCredentialsError && loginName) {
       const clientIP = req.ip || 'unknown';
       recordLoginAttempt(loginName, clientIP.toString(), false, 'user', 'invalid_credentials');
-      return res.status(401).json({
-        success: false,
-        error: {
-          message: '用户名或密码错误',
-          code: error.code,
-          status: error.status
-        }
-      });
+      return next(new AppError('用户名或密码错误', { status: error.status, code: error.code }));
     }
 
     next(error);
@@ -334,10 +320,7 @@ router.post('/refresh', async (req, res, next) => {
     const refreshTokenCookie = resolveRefreshToken(req);
     if (!refreshTokenCookie) {
       logRefreshFailure(req, 'cookie_missing');
-      return res.status(401).json({
-        success: false,
-        error: { message: '未提供刷新令牌', code: 'REFRESH_COOKIE_MISSING' }
-      });
+      return next(new AppError('未提供刷新令牌', { status: 401, code: 'REFRESH_COOKIE_MISSING' }));
     }
 
     // 验证 refresh token
@@ -348,10 +331,7 @@ router.post('/refresh', async (req, res, next) => {
 
     if (!userRecord || userRecord.deletedAt) {
       logRefreshFailure(req, 'user_invalid', { userId: payload.userId });
-      return res.status(401).json({
-        success: false,
-        error: { message: '会话已失效，请重新登录', code: 'REFRESH_USER_INVALID' }
-      });
+      return next(new AppError('会话已失效，请重新登录', { status: 401, code: 'REFRESH_USER_INVALID' }));
     }
 
     if (typeof payload.tokenVersion !== 'number'
@@ -361,10 +341,7 @@ router.post('/refresh', async (req, res, next) => {
         tokenVersion: payload.tokenVersion,
         currentVersion: userRecord.tokenVersion ?? 0,
       });
-      return res.status(401).json({
-        success: false,
-        error: { message: '会话已失效，请重新登录', code: 'REFRESH_TOKEN_VERSION_MISMATCH' }
-      });
+      return next(new AppError('会话已失效，请重新登录', { status: 401, code: 'REFRESH_TOKEN_VERSION_MISMATCH' }));
     }
 
     // 签发新的 token pair（rotation）
@@ -398,16 +375,16 @@ router.post('/refresh', async (req, res, next) => {
       logRefreshFailure(req, `rotation_${rotation}`, { userId: userRecord.id });
       clearAuthCookie(res, 'user');
       clearRefreshCookie(res);
-      return res.status(401).json({
-        success: false,
-        error: {
-          message: rotation === 'reuse-detected'
-            ? '检测到会话异常，请重新登录'
-            : '会话已失效，请重新登录',
+      return next(new AppError(
+        rotation === 'reuse-detected'
+          ? '检测到会话异常，请重新登录'
+          : '会话已失效，请重新登录',
+        {
+          status: 401,
           code: rotation === 'reuse-detected' ? 'REFRESH_REUSE_DETECTED' : 'REFRESH_ROTATION_REJECTED',
-          rotation,
+          details: { rotation }
         }
-      });
+      ));
     }
 
     // 设置新 cookies
@@ -424,17 +401,11 @@ router.post('/refresh', async (req, res, next) => {
     const kind = classifyTokenError(error);
     if (kind === 'expired') {
       logRefreshFailure(req, 'token_expired', { expiredAt: error.expiredAt || null });
-      return res.status(401).json({
-        success: false,
-        error: { message: '刷新令牌已过期，请重新登录', code: 'REFRESH_TOKEN_EXPIRED' }
-      });
+      return next(new AppError('刷新令牌已过期，请重新登录', { status: 401, code: 'REFRESH_TOKEN_EXPIRED' }));
     }
     if (kind === 'not_before' || kind === 'invalid') {
       logRefreshFailure(req, 'token_invalid', { error: String(error.message || '').slice(0, 120) });
-      return res.status(401).json({
-        success: false,
-        error: { message: '无效的刷新令牌', code: 'REFRESH_TOKEN_INVALID' }
-      });
+      return next(new AppError('无效的刷新令牌', { status: 401, code: 'REFRESH_TOKEN_INVALID' }));
     }
     logger.error('刷新令牌失败:', error);
     next(error);
@@ -535,10 +506,7 @@ router.post('/forgot-password', forgotPasswordLimiter, validateBody(forgotPasswo
     // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
     if (error instanceof AppError) return next(error);
     logger.error('申请密码重置失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '申请密码重置失败，请稍后重试' }
-    });
+    next(new AppError('申请密码重置失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -562,10 +530,7 @@ router.post('/reset-password', resetPasswordLimiter, validateBody(resetPasswordB
       return next(new AppError(error.message, { status: 400, code: error.code }));
     }
     logger.error('重置密码失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '重置密码失败，请稍后重试' }
-    });
+    next(new AppError('重置密码失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

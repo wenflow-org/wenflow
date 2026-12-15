@@ -89,6 +89,7 @@ jest.mock('../../config/database', () => ({ __esModule: true, default: {} }));
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => null) }));
 
 import router from '../admin/skills';
+import { toErrorPayload } from '../../core/app-error';
 
 function getRouteHandler(path: string, method = 'get') {
   const layer = (router as any).stack.find(
@@ -105,10 +106,19 @@ function createResponse() {
   return res;
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 async function callReconciliation() {
   const handler = getRouteHandler('/reconciliation');
   const res = createResponse();
-  await handler({ params: {}, query: {} }, res);
+  await handler({ params: {}, query: {} }, res, createNext(res));
   return res;
 }
 

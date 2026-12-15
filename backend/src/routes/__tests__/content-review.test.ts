@@ -2,6 +2,8 @@
 // 内容抽检路由测试：抽样读侧 / 标注写侧（与 CLI 同表同键）/ 参数校验
 export {}
 
+import { toErrorPayload } from '../../core/app-error'
+
 type RouteHandler = (...args: any[]) => any
 
 const routes: Record<string, RouteHandler[]> = {}
@@ -68,7 +70,12 @@ function httpReq(query: Record<string, unknown> = {}, body: Record<string, unkno
 async function run(method: string, path: string, req: any) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
-  const next = jest.fn()
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   await handlers[handlers.length - 1](req, res, next)
   return { res, next }
 }

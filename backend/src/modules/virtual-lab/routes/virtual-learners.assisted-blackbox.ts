@@ -16,6 +16,7 @@ import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
 import { validateBody } from '../../../core/validation';
+import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../../core/app-error';
 import {
   blackboxActionBodySchema,
   blackboxCommandBodySchema,
@@ -63,16 +64,16 @@ const terminateSessionsBodySchema = z.object({
 }).passthrough().default({});
 
 export function registerAssistedBlackboxRoutes(router: Router): void {
-router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBodySchema), async (req: Request, res) => {
+router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBodySchema), async (req: Request, res, next) => {
   try {
     const { storyId, storyIndex, frictionBudget, autopilot: autopilotOption } = req.body || {};
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
-      return res.status(400).json({ success: false, error: 'frictionBudget 不合法' });
+      return next(new BadRequestError('frictionBudget 不合法'));
     }
     // 旧脚本创建后会手动 step 或单独启动 stage/final；缺省仍只创建，后台显式传 final。
     const autopilotChoice = parseSessionAutopilotOption(autopilotOption === undefined ? 'off' : autopilotOption);
     if (autopilotChoice.error) {
-      return res.status(400).json({ success: false, error: autopilotChoice.error });
+      return next(new BadRequestError(autopilotChoice.error));
     }
     const session = await createSessionForProfile(req.params.id, {
       storyId,
@@ -80,31 +81,31 @@ router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBody
       frictionBudget,
       blackboxOperatorId: requireUser(req).userId
     });
-    if (!session) return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+    if (!session) return next(new NotFoundError('虚拟用户不存在'));
     const autopilot = await startSessionAutopilot(session.id, autopilotChoice.skip);
     res.json({ success: true, data: { ...session, autopilot } });
   } catch (error) {
     const err = asErrorLike(error);
     const status = Number(err.status) || 500;
     if (status >= 500) logger.error('启动黑盒模拟会话失败:', error);
-    res.status(status).json({
-      success: false,
-      error: err.message || '启动黑盒模拟会话失败',
-      ...(err.code ? { code: err.code } : {})
-    });
+    next(new AppError(err.message || '启动黑盒模拟会话失败', {
+      status,
+      ...(err.code ? { code: String(err.code) } : {}),
+      expose: true,
+    }));
   }
 });
 
-router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res) => {
+router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res, next) => {
   try {
     const source = await findSessionById(req.params.sessionId);
-    if (!source) return res.status(404).json({ success: false, error: '模拟会话不存在' });
+    if (!source) return next(new NotFoundError('模拟会话不存在'));
     if (!['completed', 'failed', 'abandoned'].includes(source.status)) {
-      return res.status(409).json({ success: false, error: '只有终态黑盒实验可以按原输入重跑' });
+      return next(new ConflictError('只有终态黑盒实验可以按原输入重跑'));
     }
     const sourceState = parseJson<StageResults>(source.stageResults, {});
     if (sourceState.experiment?.mode !== 'blackbox-api') {
-      return res.status(409).json({ success: false, error: '当前会话不是 blackbox-api 实验' });
+      return next(new ConflictError('当前会话不是 blackbox-api 实验'));
     }
     const snapshot = sourceState.experimentSnapshot;
     const simulatorSnapshots = [snapshot?.simulators?.goal, snapshot?.simulators?.teaching];
@@ -119,14 +120,14 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res) => 
         && Number.isFinite(item?.temperature)
         && Number.isFinite(item?.maxTokens));
     if (!hasCompleteRuntimeSnapshot) {
-      return res.status(409).json({ success: false, error: '旧实验缺少完整运行时快照，不能保证同配置重跑' });
+      return next(new ConflictError('旧实验缺少完整运行时快照，不能保证同配置重跑'));
     }
     if (!sourceState.experiment?.experimentId || !sourceState.experiment?.runId) {
-      return res.status(409).json({ success: false, error: '旧实验缺少 lineage 标识，不能保证同实验重跑' });
+      return next(new ConflictError('旧实验缺少 lineage 标识，不能保证同实验重跑'));
     }
     const frictionBudget = (snapshot.frictionBudget || 'normal') as (typeof SIMULATION_FRICTION_BUDGETS)[number];
     if (!SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
-      return res.status(400).json({ success: false, error: 'frictionBudget 不合法' });
+      return next(new BadRequestError('frictionBudget 不合法'));
     }
     const rerun = await createSessionForProfile(source.virtualProfileId, {
       frictionBudget,
@@ -138,7 +139,7 @@ router.post('/sessions/:sessionId/blackbox-rerun', async (req: Request, res) => 
       hasStoryContextOverride: true,
       experimentSnapshotOverride: snapshot
     });
-    if (!rerun) return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+    if (!rerun) return next(new NotFoundError('虚拟用户不存在'));
     res.json({ success: true, data: rerun });
   } catch (error) {
     logger.error('按原输入重跑黑盒实验失败:', error);
@@ -211,11 +212,11 @@ router.post('/sessions/:sessionId/blackbox-observe', validateBody(blackboxComman
  * POST /api/admin/virtual-learners/sessions/:sessionId/autopilot/stop
  * GET  /api/admin/virtual-learners/sessions/:sessionId/autopilot
  */
-router.post('/sessions/:sessionId/autopilot/start', validateBody(autopilotStartBodySchema), async (req: Request, res) => {
+router.post('/sessions/:sessionId/autopilot/start', validateBody(autopilotStartBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const session = await findSessionById(sessionId);
-    if (!session) return res.status(404).json({ success: false, error: '模拟会话不存在' });
+    if (!session) return next(new NotFoundError('模拟会话不存在'));
     const target = String(req.body?.target || 'final') === 'stage' ? 'stage' : 'final';
     // 每课回合上限透传（驾驶舱「回合上限」），未传则沿用状态内上次值/默认 50
     const rawTurns = Number(req.body?.maxTurns);
@@ -238,14 +239,14 @@ router.post('/sessions/:sessionId/autopilot/stop', async (req: Request, res) => 
   }
 });
 
-router.get('/sessions/:sessionId/autopilot', async (req: Request, res) => {
+router.get('/sessions/:sessionId/autopilot', async (req: Request, res, next) => {
   try {
     const session = await findSessionById(req.params.sessionId);
-    if (!session) return res.status(404).json({ success: false, error: '模拟会话不存在' });
+    if (!session) return next(new NotFoundError('模拟会话不存在'));
     res.json({ success: true, data: AutopilotService.readState(session) });
   } catch (error) {
     logger.error('读取全自动状态失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取全自动状态失败' });
+    next(new AppError(asErrorLike(error).message || '读取全自动状态失败', { status: 500, expose: true }));
   }
 });
 
@@ -255,7 +256,7 @@ router.get('/sessions/:sessionId/autopilot', async (req: Request, res) => {
  * dryRun 默认 true：只报告符合回收条件的会话（干跑确认清单），dryRun=false 才落地标记。
  * POST /api/admin/virtual-learners/sessions/reclaim-stale  body: { dryRun?: boolean }
  */
-router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), async (req: Request, res) => {
+router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), async (req: Request, res, next) => {
   try {
     const dryRun = req.body?.dryRun !== false;
     const profileIds = Array.isArray(req.body?.profileIds) ? req.body.profileIds.map(String).filter(Boolean) : undefined;
@@ -263,7 +264,7 @@ router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), asy
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('僵尸虚拟会话回收失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '僵尸虚拟会话回收失败' });
+    next(new AppError(asErrorLike(error).message || '僵尸虚拟会话回收失败', { status: 500, expose: true }));
   }
 });
 
@@ -274,14 +275,14 @@ router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), asy
  * dryRun 默认 true：只报告将终止的会话，dryRun=false 才落地标记。
  * POST /api/admin/virtual-learners/sessions/terminate  body: { sessionIds?, profileIds?, dryRun? }
  */
-router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), async (req: Request, res) => {
+router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), async (req: Request, res, next) => {
   try {
     const body = req.body ?? {};
     const dryRun = body.dryRun !== false;
     const sessionIds: string[] = Array.isArray(body.sessionIds) ? (body.sessionIds as unknown[]).map(String).filter(Boolean) : [];
     const profileIds: string[] = Array.isArray(body.profileIds) ? (body.profileIds as unknown[]).map(String).filter(Boolean) : [];
     if (!sessionIds.length && !profileIds.length) {
-      return res.status(400).json({ success: false, error: 'sessionIds 与 profileIds 至少提供一个' });
+      return next(new BadRequestError('sessionIds 与 profileIds 至少提供一个'));
     }
     const ids: string[] = [...new Set(sessionIds)];
     const sessions = await findSessionsForTerminate(ids, profileIds);
@@ -312,7 +313,7 @@ router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), as
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('批量终止虚拟会话失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '批量终止虚拟会话失败' });
+    next(new AppError(asErrorLike(error).message || '批量终止虚拟会话失败', { status: 500, expose: true }));
   }
 });
 }

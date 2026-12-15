@@ -64,6 +64,8 @@ jest.mock('../../services/auth/register-quota.service', () => ({
 
 require('../auth')
 
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
+
 import { signRefreshToken } from '../../utils/session-token'
 
 const USER_REFRESH_COOKIE = 'wenflow_refresh_token'
@@ -92,11 +94,20 @@ function createRequest() {
   } as any
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
+}
+
 const callRefresh = async () => {
   const handlers = routes['POST /refresh']
   const req = createRequest()
   const res = createResponse()
-  const next = jest.fn()
+  const next = createNext(res)
   await handlers[handlers.length - 1](req, res, next)
   return { req, res, next }
 }
@@ -171,7 +182,7 @@ describe('/auth/refresh 并发语义（#116 方案 A）', () => {
     const handlers = routes['POST /refresh']
     const req = { cookies: {}, headers: {} } as any
     const res = createResponse()
-    await handlers[handlers.length - 1](req, res, jest.fn())
+    await handlers[handlers.length - 1](req, res, createNext(res))
 
     expect(res.statusCode).toBe(401)
     expect(res.body.error.code).toBe('REFRESH_COOKIE_MISSING')

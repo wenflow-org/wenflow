@@ -122,6 +122,7 @@ jest.mock('../../gateway', () => ({
 }));
 
 import router from '../admin/skills';
+import { toErrorPayload } from '../../core/app-error';
 
 function getRouteHandler(path: string, method = 'get') {
   const layer = (router as any).stack.find(
@@ -138,10 +139,19 @@ function createResponse() {
   return res;
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 async function callWorkbenchMeta(skillId: string) {
   const handler = getRouteHandler('/:skillId/workbench-meta');
   const res = createResponse();
-  await handler({ params: { skillId }, query: {} }, res);
+  await handler({ params: { skillId }, query: {} }, res, createNext(res));
   return res;
 }
 

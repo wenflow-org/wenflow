@@ -30,8 +30,13 @@ import {
   upsertContentReviewLabel,
 } from '../../services/admin/content-review.repo';
 import type { ContentReviewItem } from '@wenflow/contracts';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 const router = express.Router();
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
 
 /** 每日标注目标：抽 5% 后 40 条上下，10 条/天约 4 天清空一批（运营节奏，不是硬门禁）。 */
 const CONTENT_REVIEW_DAILY_TARGET = 10;
@@ -55,7 +60,7 @@ function clampInt(raw: unknown, fallback: number, min: number, max: number): num
   return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     const days = clampInt(req.query.days, 7, 1, 90);
     const rateRaw = Number(req.query.rate);
@@ -99,24 +104,28 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '内容抽检读取失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '内容抽检读取失败'), { status: 500, expose: true }));
   }
 });
 
-router.post('/label', validateBody(contentReviewLabelBodySchema), async (req, res) => {
+router.post('/label', validateBody(contentReviewLabelBodySchema), async (req, res, next) => {
   try {
     const messageId = Number(req.body?.messageId);
     const verdict = String(req.body?.verdict || '') as ContentVerdict;
     const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
     if (!Number.isFinite(messageId)) {
-      return res.status(400).json({ success: false, error: { message: 'messageId 必须是消息侧表自增 id' } });
+      throw new BadRequestError('messageId 必须是消息侧表自增 id');
     }
     if (!CONTENT_VERDICTS.includes(verdict)) {
-      return res.status(400).json({ success: false, error: { message: `verdict 必须是 ${CONTENT_VERDICTS.join(' | ')}` } });
+      throw new BadRequestError(`verdict 必须是 ${CONTENT_VERDICTS.join(' | ')}`);
     }
     const row = await findTeachingMessage(messageId);
     if (!row) {
-      return res.status(404).json({ success: false, error: { message: '消息不存在（只抽侧表 teaching_session_messages）' } });
+      throw new NotFoundError('消息不存在（只抽侧表 teaching_session_messages）');
     }
     /* 抽检对象只有教师回合：页面只展示 assistant，但直接调接口此前能标学员消息，
        错误率分母会被非教师内容污染。写侧按 payload.role 收口（旧行 role 缺失时放行，保持兼容）。 */
@@ -128,11 +137,11 @@ router.post('/label', validateBody(contentReviewLabelBodySchema), async (req, re
       role = '';
     }
     if (role && !['assistant', 'ai', 'teacher'].includes(role)) {
-      return res.status(400).json({ success: false, error: { message: '只允许标注教师回合（assistant）' } });
+      throw new BadRequestError('只允许标注教师回合（assistant）');
     }
     const session = await findTeachingSessionBrief(row.sessionId);
     if (!session) {
-      return res.status(404).json({ success: false, error: { message: '消息所属会话不存在' } });
+      throw new NotFoundError('消息所属会话不存在');
     }
     const label: ContentReviewLabel = {
       messageId,
@@ -149,7 +158,11 @@ router.post('/label', validateBody(contentReviewLabelBodySchema), async (req, re
     });
     res.json({ success: true, data: { label } });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '标注失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '标注失败'), { status: 500, expose: true }));
   }
 });
 

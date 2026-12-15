@@ -38,6 +38,7 @@ jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
 }))
 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
 const STORIES = [
   { id: 'story_a', title: '故事一', storyTriggerEvent: 'trig_a', storyOutline: 'o1' },
@@ -47,13 +48,20 @@ const STORIES = [
 function getDeleteHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.delete)
   if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -90,7 +98,15 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
 
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ success: false, code: 'STORY_IN_USE', data: { sessionCount: 1 } })
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({
+          code: 'STORY_IN_USE',
+          status: 409,
+          message: expect.stringContaining('该故事已被 1 个会话使用'),
+          details: { data: { sessionCount: 1 } },
+        }),
+      })
     )
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })

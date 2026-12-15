@@ -6,6 +6,7 @@ import type { Router, Request } from 'express';
 import { z } from 'zod';
 import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
+import { BadRequestError } from '../../../core/app-error';
 import { findProfileJsonById } from '../services/virtual-learner-profile.repo';
 import { findSessionById, updateSessionStageResults } from '../services/virtual-session.repo';
 import {
@@ -119,42 +120,42 @@ export function registerAssistedSimulationRoutes(router: Router): void {
  * extensionProbe：延伸学探针（2026-10-21）——每会话一次，在正课收束时强制开一节延伸课，
  * 用于验证 #124 链路；null 关闭。advisoryResponse：收束带回重排建议时记账的处置动作（只留痕，不执行重排）。
  */
-router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConfigBodySchema), async (req: Request, res) => {
+router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConfigBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const { frictionBudget, model, simulationClock, experimentArm, extensionProbe, advisoryResponse } = req.body || {};
 
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
-      return res.status(400).json({ success: false, error: 'frictionBudget 不合法' });
+      return next(new BadRequestError('frictionBudget 不合法'));
     }
     if (model !== undefined && model !== null && typeof model !== 'string') {
-      return res.status(400).json({ success: false, error: 'model 必须是字符串' });
+      return next(new BadRequestError('model 必须是字符串'));
     }
     if (experimentArm !== undefined && experimentArm !== null
       && !['A', 'B'].includes(String(experimentArm).toUpperCase())) {
-      return res.status(400).json({ success: false, error: 'experimentArm 只能是 A/B 或 null' });
+      return next(new BadRequestError('experimentArm 只能是 A/B 或 null'));
     }
     if (extensionProbe !== undefined && extensionProbe !== null && typeof extensionProbe !== 'boolean') {
-      return res.status(400).json({ success: false, error: 'extensionProbe 必须是布尔值' });
+      return next(new BadRequestError('extensionProbe 必须是布尔值'));
     }
     if (advisoryResponse !== undefined && advisoryResponse !== null
       && !['keep', 'later', 'preview', 'adopt'].includes(String(advisoryResponse))) {
-      return res.status(400).json({ success: false, error: 'advisoryResponse 只能是 keep/later/preview/adopt 或 null' });
+      return next(new BadRequestError('advisoryResponse 只能是 keep/later/preview/adopt 或 null'));
     }
     // 日期模拟时钟（配置项）：baseDate=起点（YYYY-MM-DD）、enabled=会话级开关覆盖。
     // dayIndex/history 属推进进度，由 advance-day 写，不在此接受。
     if (simulationClock !== undefined) {
       if (!simulationClock || typeof simulationClock !== 'object') {
-        return res.status(400).json({ success: false, error: 'simulationClock 必须是对象' });
+        return next(new BadRequestError('simulationClock 必须是对象'));
       }
       if (simulationClock.baseDate !== undefined && !/^\d{4}-\d{2}-\d{2}/.test(String(simulationClock.baseDate))) {
-        return res.status(400).json({ success: false, error: 'simulationClock.baseDate 必须是 YYYY-MM-DD' });
+        return next(new BadRequestError('simulationClock.baseDate 必须是 YYYY-MM-DD'));
       }
       if (simulationClock.enabled !== undefined && typeof simulationClock.enabled !== 'boolean') {
-        return res.status(400).json({ success: false, error: 'simulationClock.enabled 必须是布尔值' });
+        return next(new BadRequestError('simulationClock.enabled 必须是布尔值'));
       }
       if (simulationClock.autoAdvance !== undefined && typeof simulationClock.autoAdvance !== 'boolean') {
-        return res.status(400).json({ success: false, error: 'simulationClock.autoAdvance 必须是布尔值' });
+        return next(new BadRequestError('simulationClock.autoAdvance 必须是布尔值'));
       }
     }
     // 黑盒轨边界（#172-5b）：blackbox-runner 全程不绑模拟钟、时间戳一律取真实墙钟，
@@ -226,12 +227,12 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
  * POST /api/admin/virtual-learners/sessions/:sessionId/simulation-clock/reset
  * 重置日期模拟进度（dayIndex=0、清空 history；可选重设 baseDate）。只对虚拟学习者。
  */
-router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulationClockResetBodySchema), async (req: Request, res) => {
+router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulationClockResetBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const nextBaseDate = req.body?.baseDate;
     if (nextBaseDate !== undefined && !/^\d{4}-\d{2}-\d{2}/.test(String(nextBaseDate))) {
-      return res.status(400).json({ success: false, error: 'baseDate 必须是 YYYY-MM-DD' });
+      return next(new BadRequestError('baseDate 必须是 YYYY-MM-DD'));
     }
 
     await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
@@ -268,21 +269,18 @@ router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulati
  * runTasks=true 时，在**模拟时钟上下文**内真实跑当天的学习（每天最多 lessonsPerDay 节），
  * 课堂/记忆/指标的业务时间戳落在模拟日（无上下文时等价于真墙钟 → 现网不变）。
  */
-router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchema), async (req: Request, res) => {
+router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const days = req.body?.days === undefined ? 1 : Number(req.body.days);
     const runTasks = req.body?.runTasks === true;
     if (!Number.isFinite(days) || days < 1 || days > 60) {
-      return res.status(400).json({ success: false, error: 'days 必须是 1..60 的数字' });
+      return next(new BadRequestError('days 必须是 1..60 的数字'));
     }
     // 跑课只针对"某一天"：days>1 时只会用最后一天的窗口跑课，中间模拟日被静默跳过
     // （18 号报告观察项）。显式拒绝，多天推进请用 runTasks=false（纯记账）。
     if (runTasks && days > 1) {
-      return res.status(400).json({
-        success: false,
-        error: 'runTasks 模式一次只能推进 1 天；如需一次推进多天请用 runTasks=false（仅推进时钟）',
-      });
+      return next(new BadRequestError('runTasks 模式一次只能推进 1 天；如需一次推进多天请用 runTasks=false（仅推进时钟）'));
     }
     // 黑盒轨边界（#172-5b）：黑盒会话不参与日期模拟（blackbox-runner 不绑模拟钟、
     // 一律写真实墙钟），推进模拟日对它只是造出双钟数据。这里先给出专门的可读报错

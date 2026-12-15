@@ -69,6 +69,7 @@ jest.mock('../../config/database', () => ({ __esModule: true, default: {} }));
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => null) }));
 
 import router from '../admin/skills';
+import { toErrorPayload } from '../../core/app-error';
 import { ScaffoldInputError, ScaffoldConflictError } from '../../services/skill-registry/skill-scaffold.service';
 
 const completionFixture: SkillCompletionReport = {
@@ -99,10 +100,19 @@ function createResponse() {
   return res;
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 async function callScaffold(body: unknown) {
   const handler = getRouteHandler('/scaffold', 'post');
   const res = createResponse();
-  await handler({ body }, res);
+  await handler({ body }, res, createNext(res));
   return res;
 }
 
@@ -179,7 +189,7 @@ describe('skills scaffold 端点', () => {
     expect(res.status).toHaveBeenCalledWith(409);
     const body = res.json.mock.calls[0][0];
     expect(body.success).toBe(false);
-    expect(body.data.completion.status).toBe('handler-ready');
+    expect(body.error.details.completion.status).toBe('handler-ready');
     const systemDb = (jest.requireMock('../../config/system-database') as any).default;
     expect(systemDb.node_config_changes.create).not.toHaveBeenCalled();
   });

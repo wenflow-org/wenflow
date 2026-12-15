@@ -102,10 +102,7 @@ router.get('/sessions/:sessionId/logs', async (req: Request, res, next) => {
       return;
     }
     logger.error('获取模拟会话日志失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '获取模拟会话日志失败'
-    });
+    next(new AppError(asErrorLike(error).message || '获取模拟会话日志失败', { status: 500, expose: true }));
   }
 });
 
@@ -125,7 +122,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
 
     const session = await simulationCoordinator.runLeasedExclusive(sessionId, async assertLeaseOwned => {
       const leasedSession = await findSessionById(sessionId);
-      if (!leasedSession) throw new Error('模拟会话不存在');
+      if (!leasedSession) throw new NotFoundError('模拟会话不存在');
 
       let deletedTeachingCount = 0;
       let deletedEvidenceCount = 0;
@@ -422,10 +419,7 @@ router.get('/regression/compare-sessions', async (req: Request, res, next) => {
       return;
     }
     logger.error('对比 session 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '对比 session 失败'
-    });
+    next(new AppError(asErrorLike(error).message || '对比 session 失败', { status: 500, expose: true }));
   }
 });
 
@@ -449,7 +443,7 @@ router.post('/sessions/:sessionId/regenerate-wrapup', async (req: Request, res, 
       return;
     }
     logger.error('wrapup 重生成失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || 'wrapup 重生成失败' });
+    next(new AppError((error as Error).message || 'wrapup 重生成失败', { status: 500, expose: true }));
   }
 });
 
@@ -467,7 +461,7 @@ router.post('/sessions/:sessionId/regenerate-wrapup', async (req: Request, res, 
  * 两段路径不会被 `/:id`、`/:id/memory`、`/:id/stories` 匹配。
  * GET /api/admin/virtual-learners/cleanup/candidates?keepDays=3
  */
-router.get('/cleanup/candidates', async (req: Request, res) => {
+router.get('/cleanup/candidates', async (req: Request, res, next) => {
   try {
     const rawDays = Number(req.query.keepDays ?? 3);
     const keepDays = Number.isFinite(rawDays) ? Math.min(Math.max(Math.round(rawDays), 0), 365) : 3;
@@ -502,7 +496,7 @@ router.get('/cleanup/candidates', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('读取清理候选失败:', error);
-    res.status(500).json({ success: false, error: { message: '读取清理候选失败' } });
+    next(new AppError('读取清理候选失败', { status: 500, expose: true }));
   }
 });
 
@@ -573,7 +567,7 @@ router.post('/batch-delete', validateBody(batchDeleteBodySchema), async (req: Re
       return;
     }
     logger.error('批量删除虚拟学习者失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '批量删除失败' });
+    next(new AppError(asErrorLike(error).message || '批量删除失败', { status: 500, expose: true }));
   }
 });
 
@@ -600,7 +594,7 @@ router.post('/cards/validate', validateBody(cardValidateBodySchema), async (req:
       return;
     }
     logger.error('学习者卡校验失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '学习者卡校验失败' });
+    next(new AppError((error as Error).message || '学习者卡校验失败', { status: 500, expose: true }));
   }
 });
 
@@ -629,7 +623,7 @@ router.post('/cards/import', validateBody(cardImportBodySchema), async (req: Req
       return;
     }
     logger.error('学习者卡导入失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '学习者卡导入失败' });
+    next(new AppError((error as Error).message || '学习者卡导入失败', { status: 500, expose: true }));
   }
 });
 
@@ -637,13 +631,13 @@ router.post('/cards/import', validateBody(cardImportBodySchema), async (req: Req
  * 学习者卡库：导出全部自建卡（yaml 文本）
  * GET /api/admin/virtual-learners/cards/export
  */
-router.get('/cards/export', async (_req: Request, res) => {
+router.get('/cards/export', async (_req: Request, res, next) => {
   try {
     const result = await exportCardLibrary();
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('学习者卡导出失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '学习者卡导出失败' });
+    next(new AppError((error as Error).message || '学习者卡导出失败', { status: 500, expose: true }));
   }
 });
 
@@ -653,12 +647,12 @@ router.get('/cards/export', async (_req: Request, res) => {
  * 派生实例才有账号，前端按 profileId 派生/进详情，不再依赖卡片 userId 直达画像。
  * GET /api/admin/virtual-learners/cards/index
  */
-router.get('/cards/library', async (_req: Request, res) => {
+router.get('/cards/library', async (_req: Request, res, next) => {
   try {
     res.json({ success: true, data: getBundledCardLibraryInfo() });
   } catch (error) {
     logger.error('内置卡库探测失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '内置卡库探测失败' });
+    next(new AppError((error as Error).message || '内置卡库探测失败', { status: 500, expose: true }));
   }
 });
 
@@ -680,17 +674,17 @@ router.post('/cards/library/load', async (_req: Request, res, next) => {
       return;
     }
     logger.error('内置卡库加载失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '内置卡库加载失败' });
+    next(new AppError((error as Error).message || '内置卡库加载失败', { status: 500, expose: true }));
   }
 });
 
-router.get('/cards/index', async (_req: Request, res) => {
+router.get('/cards/index', async (_req: Request, res, next) => {
   try {
     const data = await getCardWallIndex();
     res.json({ success: true, data });
   } catch (error) {
     logger.error('卡墙索引失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '卡墙索引失败' });
+    next(new AppError((error as Error).message || '卡墙索引失败', { status: 500, expose: true }));
   }
 });
 
@@ -712,7 +706,7 @@ router.get('/cards/:profileId/detail', async (req: Request, res, next) => {
       return;
     }
     logger.error('卡详情失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '卡详情失败' });
+    next(new AppError((error as Error).message || '卡详情失败', { status: 500, expose: true }));
   }
 });
 
@@ -738,7 +732,7 @@ router.delete('/cards/:profileId', async (req: Request, res, next) => {
       return;
     }
     logger.error('学习者卡删除失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '学习者卡删除失败' });
+    next(new AppError((error as Error).message || '学习者卡删除失败', { status: 500, expose: true }));
   }
 });
 
@@ -765,7 +759,7 @@ router.get('/cards/tasks', async (req: Request, res, next) => {
       return;
     }
     logger.error('卡任务清单失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '卡任务清单失败' });
+    next(new AppError((error as Error).message || '卡任务清单失败', { status: 500, expose: true }));
   }
 });
 
@@ -808,7 +802,7 @@ router.post('/cards/clone', validateBody(cardCloneBodySchema), async (req: Reque
       return;
     }
     logger.error('卡派生失败:', error);
-    res.status(500).json({ success: false, error: (error as Error).message || '卡派生失败' });
+    next(new AppError((error as Error).message || '卡派生失败', { status: 500, expose: true }));
   }
 });
 }

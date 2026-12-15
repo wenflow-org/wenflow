@@ -42,7 +42,7 @@ import { runBackgroundTask } from '../../services/jobs/background-task-tracker.s
 import { runManualLogTriage } from './platform-log-triage';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { BadRequestError, ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
+import { AppError, BadRequestError, ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
 import type { RegistrationSettings } from '@wenflow/contracts';
 
 // 兼容 re-export：实现已下沉 service 层，单测/既有引用仍从本模块导入。
@@ -209,10 +209,7 @@ router.get('/settings/registration', async (req: Request, res: Response, next: N
       next(error);
       return;
     }
-    res.status(500).json({
-      success: false,
-      error: { message: error.message || '获取设置失败', status: 500 }
-    });
+    next(new AppError(error.message || '获取设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -251,10 +248,7 @@ router.put('/settings/registration', validateBody(registrationSettingsBodySchema
       next(error);
       return;
     }
-    res.status(500).json({
-      success: false,
-      error: { message: error.message || '更新设置失败', status: 500 }
-    });
+    next(new AppError(error.message || '更新设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -281,13 +275,7 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response, next: Ne
       return;
     }
     logger.error('[admin-platform] 获取 manifest 诊断失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取 manifest 诊断失败',
-        status: 500
-      }
-    });
+    next(new AppError('获取 manifest 诊断失败', { status: 500, expose: true }));
   }
 });
 
@@ -344,7 +332,7 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response, next: Ne
    boot 都周期性撞上 21s 重算并堵死整条请求队列。admin 统计页 5min 口径延迟
    可接受（与 token-cost 300s 同先例）；8 次扫描合一的根治另行批次。
    activity（动态流，标注「实时」）拆出独立短 TTL，不受本调整影响。 */
-router.get('/overview/stats', async (req: Request, res: Response) => {
+router.get('/overview/stats', async (req: Request, res: Response, next: NextFunction) => {
   try {
     /* 业务量口径（2026-12-05）：excludeTest 与五张业务列表页同一个解析入口
        （parseExcludeTest 缺省 true）。缓存键必须带口径——两种口径的数据不能互相顶替。 */
@@ -379,13 +367,7 @@ router.get('/overview/stats', async (req: Request, res: Response) => {
     res.json({ success: true, data });
   } catch (error: any) {
     logger.error('[admin-platform] 获取平台概览失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取平台数据失败',
-        status: 500,
-      },
-    });
+    next(new AppError('获取平台数据失败', { status: 500, expose: true }));
   }
 });
 
@@ -396,19 +378,13 @@ router.get('/overview/stats', async (req: Request, res: Response) => {
  * 虚拟学习者单列 virtualCount（不计入）；path:completed 单列披露；历史无 track 行按 legacy
  * 呈现、不回填不猜测（口径单点在 services/learning/closure-observability.ts）。
  */
-router.get('/overview/closure', async (_req: Request, res: Response) => {
+router.get('/overview/closure', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const data = await computeClosureCompletionSummary();
     res.json({ success: true, data });
   } catch (error: any) {
     logger.error('[admin-platform] 获取完课量收束观测失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取完课量收束观测失败',
-        status: 500,
-      },
-    });
+    next(new AppError('获取完课量收束观测失败', { status: 500, expose: true }));
   }
 });
 
@@ -546,10 +522,7 @@ router.get('/agents/topology', async (req: Request, res: Response, next: NextFun
       return;
     }
     logger.error('[admin-topology] 加载拓扑失败', { error });
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || '加载拓扑失败' }
-    });
+    next(new AppError(error?.message || '加载拓扑失败', { status: 500, expose: true }));
   }
 });
 
@@ -574,7 +547,7 @@ router.put('/agents/:agentId/config', validateBody(pathAgentConfigBodySchema), a
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '保存编排器配置失败', status: 500 } });
+    next(new AppError(error.message || '保存编排器配置失败', { status: 500, expose: true }));
   }
 });
 
@@ -609,7 +582,7 @@ router.get('/settings/reliability', async (req: Request, res: Response, next: Ne
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '获取 AI 可靠性设置失败' } });
+    next(new AppError(error.message || '获取 AI 可靠性设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -668,7 +641,7 @@ router.put('/settings/reliability', validateBody(reliabilitySettingsBodySchema),
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '更新 AI 可靠性设置失败' } });
+    next(new AppError(error.message || '更新 AI 可靠性设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -678,7 +651,7 @@ registerPlatformLogDetailRoutes(router, platformLogsDeps);
  * 获取最近活动日志
  * 服务端缓存：60s TTL（ACTIVITY_CACHE_TTL_MS，动态流标注「实时」故独立短窗）；key 含 excludeTest 与 limit。
  */
-router.get('/activity', async (req: Request, res: Response) => {
+router.get('/activity', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const limit = parseInt(req.query.limit as string) || 50;
     // excludeTest=1 时过滤虚拟学习者与测试/审计账号（合成流量）
@@ -693,13 +666,7 @@ router.get('/activity', async (req: Request, res: Response) => {
     res.json({ success: true, data });
   } catch (error: any) {
     logger.error('[admin-platform] 获取活动日志失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取活动日志失败',
-        status: 500
-      }
-    });
+    next(new AppError('获取活动日志失败', { status: 500, expose: true }));
   }
 });
 
@@ -708,7 +675,7 @@ router.get('/activity', async (req: Request, res: Response) => {
  * 教学会话调试视图：聚焦 wrapup / advisory
  * 列表进度（遗留项「教学会话进度列」）：progress = 任务 x/y + 里程碑 n/m（milestones/subtasks 现表推导）
  */
-router.get('/teaching-sessions', async (req: Request, res: Response) => {
+router.get('/teaching-sessions', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.max(1, Math.min(1000, parseInt(req.query.limit as string) || 20));
@@ -747,13 +714,7 @@ router.get('/teaching-sessions', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     logger.error('[admin-platform] 获取教学会话调试数据失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取教学会话调试数据失败',
-        status: 500
-      }
-    });
+    next(new AppError('获取教学会话调试数据失败', { status: 500, expose: true }));
   }
 });
 

@@ -6,6 +6,7 @@ import type { Router, Request } from 'express';
 import { z } from 'zod';
 import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
+import { BadRequestError, ConflictError, NotFoundError } from '../../../core/app-error';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { findSessionById } from '../services/virtual-session.repo';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
@@ -62,12 +63,12 @@ export function registerAssistedTeachingRoutes(router: Router): void {
  * body: { taskId?: string, mode?: 'tutor' | 'review' }
  * mode=review：开复习课（到期复习点注入），用于 #104 校准取样；收束走 complete_review 且不结算任务。
  */
-router.post('/sessions/:sessionId/start-learning', validateBody(startLearningBodySchema), async (req: Request, res) => {
+router.post('/sessions/:sessionId/start-learning', validateBody(startLearningBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const { taskId, mode } = req.body || {};
     if (mode !== undefined && mode !== null && !['tutor', 'review'].includes(String(mode))) {
-      return res.status(400).json({ success: false, error: 'mode 只能是 tutor/review' });
+      return next(new BadRequestError('mode 只能是 tutor/review'));
     }
     const result = await runAssistedSessionMutationWithSimClock(sessionId, () =>
       simulationCoordinator.startLearningPhase(sessionId, {
@@ -280,20 +281,20 @@ router.post('/sessions/:sessionId/stop-learning', async (req: Request, res) => {
  * 设 paused: true，自动循环检测到后停止；可 resume 恢复
  * POST /api/admin/virtual-learners/sessions/:sessionId/pause
  */
-router.post('/sessions/:sessionId/pause', async (req: Request, res) => {
+router.post('/sessions/:sessionId/pause', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const session = await findSessionById(sessionId);
     if (!session) {
-      return res.status(404).json({ success: false, error: { message: '会话不存在' } });
+      return next(new NotFoundError('会话不存在'));
     }
     if (session.status !== 'running') {
-      return res.status(409).json({ success: false, error: { message: `会话状态为 ${session.status}，仅运行中可暂停` } });
+      return next(new ConflictError(`会话状态为 ${session.status}，仅运行中可暂停`));
     }
     // paused 标志只有 learn 自动循环会检查；goal/path 阶段写入是静默 no-op，
     // 且后续 startLearningPhase 会整体覆写 teaching 键把标志抹掉——明确拒绝而非假装成功
     if (session.currentStage !== 'teaching') {
-      return res.status(409).json({ success: false, error: { message: `当前阶段为 ${session.currentStage}，仅教学（teaching）阶段支持暂停` } });
+      return next(new ConflictError(`当前阶段为 ${session.currentStage}，仅教学（teaching）阶段支持暂停`));
     }
     // 只合并 paused 标志本身：整列回写会用旧快照覆盖正在进行的教学回合写入。
     await mergeSessionTeachingFlags(sessionId, { paused: true });
@@ -311,15 +312,15 @@ router.post('/sessions/:sessionId/pause', async (req: Request, res) => {
  * 清 paused 标志，可继续从当前任务执行
  * POST /api/admin/virtual-learners/sessions/:sessionId/resume
  */
-router.post('/sessions/:sessionId/resume', async (req: Request, res) => {
+router.post('/sessions/:sessionId/resume', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const session = await findSessionById(sessionId);
     if (!session) {
-      return res.status(404).json({ success: false, error: { message: '会话不存在' } });
+      return next(new NotFoundError('会话不存在'));
     }
     if (session.status !== 'running') {
-      return res.status(409).json({ success: false, error: { message: `会话状态为 ${session.status}，仅运行中可恢复` } });
+      return next(new ConflictError(`会话状态为 ${session.status}，仅运行中可恢复`));
     }
 
     // 清 paused 标志（原子合并，不覆盖并发的教学回合写入）
@@ -340,7 +341,7 @@ router.post('/sessions/:sessionId/resume', async (req: Request, res) => {
  * body: { reason?: string, until?: string（ISO 时间，缺省=无限期） }
  * POST /api/admin/virtual-learners/sessions/:sessionId/hold
  */
-router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (req: Request, res) => {
+router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : 'external-driver-hold';
@@ -349,10 +350,10 @@ router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (re
       : undefined;
     const session = await findSessionById(sessionId);
     if (!session) {
-      return res.status(404).json({ success: false, error: { message: '会话不存在' } });
+      return next(new NotFoundError('会话不存在'));
     }
     if (session.status !== 'running' && session.status !== 'created') {
-      return res.status(409).json({ success: false, error: { message: `会话状态为 ${session.status}，仅运行中/创建中可 hold` } });
+      return next(new ConflictError(`会话状态为 ${session.status}，仅运行中/创建中可 hold`));
     }
     const hold = { by: 'admin', reason, ...(until ? { until } : {}), at: new Date().toISOString() };
     // 原子合并顶层键：hold 也允许在运行中声明，不能回滚并发的教学写入。
@@ -370,12 +371,12 @@ router.post('/sessions/:sessionId/hold', validateBody(holdBodySchema), async (re
  * 解除 hold
  * POST /api/admin/virtual-learners/sessions/:sessionId/unhold
  */
-router.post('/sessions/:sessionId/unhold', async (req: Request, res) => {
+router.post('/sessions/:sessionId/unhold', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     const session = await findSessionById(sessionId);
     if (!session) {
-      return res.status(404).json({ success: false, error: { message: '会话不存在' } });
+      return next(new NotFoundError('会话不存在'));
     }
     await clearSessionStageResultsKey(sessionId, 'hold');
 

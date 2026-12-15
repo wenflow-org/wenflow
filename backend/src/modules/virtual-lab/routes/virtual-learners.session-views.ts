@@ -2,6 +2,7 @@ import { type Router, type Request } from 'express';
 import { z } from 'zod';
 import type { goal_conversations } from '../../../services/db/prisma-client-types';
 import { validateBody } from '../../../core/validation';
+import { AppError, BadRequestError, NotFoundError } from '../../../core/app-error';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
@@ -141,17 +142,14 @@ export function registerVirtualLearnerSessionViewRoutes(router: Router): void {
  * 获取模拟会话详情
  * GET /api/admin/virtual-sessions/:sessionId
  */
-router.get('/sessions/:sessionId', async (req: Request, res) => {
+router.get('/sessions/:sessionId', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
     
     const session = await findSessionWithProfileAndUser(sessionId);
 
     if (!session) {
-      return res.status(404).json({
-        success: false,
-        error: '模拟会话不存在'
-      });
+      return next(new NotFoundError('模拟会话不存在'));
     }
 
     // 日志子表水合：侧表权威的会话把 logs 字段覆写为侧表内容（旧会话原样读列）
@@ -236,10 +234,7 @@ router.get('/sessions/:sessionId', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('获取模拟会话详情失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '获取模拟会话详情失败'
-    });
+    next(new AppError(asErrorLike(error).message || '获取模拟会话详情失败', { status: 500, expose: true }));
   }
 });
 
@@ -248,16 +243,16 @@ router.get('/sessions/:sessionId', async (req: Request, res) => {
  * 会话的模拟时钟（只读）：默认关（enabled=false，status='disabled'）。
  * 契约：doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md §三 ①。
  */
-router.get('/sessions/:sessionId/simulation-clock', async (req: Request, res) => {
+router.get('/sessions/:sessionId/simulation-clock', async (req: Request, res, next) => {
   try {
     const clock = await simulatedDayService.getSimulationClock(req.params.sessionId);
     if (!clock) {
-      return res.status(404).json({ success: false, error: '会话不存在' });
+      return next(new NotFoundError('会话不存在'));
     }
     res.json({ success: true, data: clock });
   } catch (error) {
     logger.error('读取模拟时钟失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取模拟时钟失败' });
+    next(new AppError(asErrorLike(error).message || '读取模拟时钟失败', { status: 500, expose: true }));
   }
 });
 
@@ -266,16 +261,16 @@ router.get('/sessions/:sessionId/simulation-clock', async (req: Request, res) =>
  * 会话按天时间线（只读聚合）：负担/状态/干预/难度调整/温故额度/记忆，全部按 asOf 读回。
  * 数据源均为已落地读写缝（getAggregatedState / ReviewQuotaService / learner_evidence ...），不新增实体。
  */
-router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
+router.get('/sessions/:sessionId/day-timeline', async (req: Request, res, next) => {
   try {
     const fromDay = req.query.from !== undefined ? Number(req.query.from) : undefined;
     const toDay = req.query.to !== undefined ? Number(req.query.to) : undefined;
     const baseDate = typeof req.query.baseDate === 'string' ? req.query.baseDate : undefined;
     if (fromDay !== undefined && !Number.isFinite(fromDay)) {
-      return res.status(400).json({ success: false, error: 'from 必须是数字' });
+      return next(new BadRequestError('from 必须是数字'));
     }
     if (toDay !== undefined && !Number.isFinite(toDay)) {
-      return res.status(400).json({ success: false, error: 'to 必须是数字' });
+      return next(new BadRequestError('to 必须是数字'));
     }
     const timeline = await simulatedDayService.getDayTimeline({
       sessionId: req.params.sessionId,
@@ -284,16 +279,16 @@ router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
       toDay,
     });
     if (!timeline) {
-      return res.status(404).json({ success: false, error: '会话不存在' });
+      return next(new NotFoundError('会话不存在'));
     }
     res.json({ success: true, data: timeline });
   } catch (error) {
     logger.error('读取按天时间线失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取按天时间线失败' });
+    next(new AppError(asErrorLike(error).message || '读取按天时间线失败', { status: 500, expose: true }));
   }
 });
 
-router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), async (req: Request, res) => {
+router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const operatorId = requireUser(req).userId;
@@ -301,11 +296,11 @@ router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), as
     const profile = await findProfileForProjectionToken(id);
 
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      return next(new NotFoundError('虚拟用户不存在'));
     }
     // 投影令牌指向的是关联账号；模板卡没有关联账号（userId 为空），签不出有效的令牌
     if (!profile.userId) {
-      return res.status(400).json({ success: false, error: '该档案没有关联账号（模板卡），无法创建前台投影 token' });
+      return next(new BadRequestError('该档案没有关联账号（模板卡），无法创建前台投影 token'));
     }
 
     const token = signProjectionToken({
@@ -336,7 +331,7 @@ router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), as
     });
   } catch (error) {
     logger.error('创建前台投影 token 失败:', error)
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '创建前台投影 token 失败' })
+    next(new AppError(asErrorLike(error).message || '创建前台投影 token 失败', { status: 500, expose: true }))
   }
 })
 }

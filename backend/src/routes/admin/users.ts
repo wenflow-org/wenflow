@@ -180,10 +180,7 @@ router.get('/:id', async (req, res, next) => {
     const user = await findUserDetailForAdmin(userId, includeDeleted);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     res.json({
@@ -431,13 +428,10 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     // 虚拟学习者保护：虚拟用户由虚拟学习者管理模块维护，不允许在此直接删除
     const virtualProfiles = await findVirtualLearnerUserIds(ids);
     if (virtualProfiles.length > 0) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'VIRTUAL_LEARNER_PROTECTED',
-          message: `以下用户是虚拟学习者底层账号，请在「虚拟学习者管理」中处理：${virtualProfiles.map((p) => p.userId).join(', ')}`
-        }
-      });
+      throw new AppError(
+        `以下用户是虚拟学习者底层账号，请在「虚拟学习者管理」中处理：${virtualProfiles.map((p) => p.userId).join(', ')}`,
+        { status: 409, code: 'VIRTUAL_LEARNER_PROTECTED' }
+      );
     }
 
     // 最后管理员保护：删除管理员前统计删除后的剩余管理员数量（软删管理员不计入）
@@ -539,10 +533,7 @@ router.delete('/:id', async (req, res, next) => {
 
     const userId = req.params.id;
     if (userId === operatorId) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '不能删除当前登录管理员账号' }
-      });
+      throw new BadRequestError('不能删除当前登录管理员账号');
     }
 
     const target = await findUserDeleteTarget(userId);
@@ -553,13 +544,7 @@ router.delete('/:id', async (req, res, next) => {
 
     // 已软删账号重复删除：409 幂等语义，与 404 区分
     if (target.deletedAt) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'ALREADY_DELETED',
-          message: '用户已被删除'
-        }
-      });
+      throw new AppError('用户已被删除', { status: 409, code: 'ALREADY_DELETED' });
     }
 
     // 最后管理员保护：删除管理员前统计删除后的剩余管理员数量（软删管理员不计入）
@@ -567,12 +552,9 @@ router.delete('/:id', async (req, res, next) => {
     if (target.isAdmin) {
       const remainingAdmins = await countActiveAdmins() - 1;
       if (remainingAdmins < 1) {
-        return res.status(409).json({
-          success: false,
-          error: {
-            code: 'LAST_ADMIN_PROTECTED',
-            message: '系统至少需要保留 1 名管理员，无法删除最后的管理员'
-          }
+        throw new AppError('系统至少需要保留 1 名管理员，无法删除最后的管理员', {
+          status: 409,
+          code: 'LAST_ADMIN_PROTECTED'
         });
       }
     }
@@ -605,7 +587,7 @@ router.post('/:id/restore', async (req, res, next) => {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
@@ -613,21 +595,12 @@ router.post('/:id/restore', async (req, res, next) => {
     const target = await findUserRestoreTarget(userId);
 
     if (!target) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     // 未软删账号重复恢复：409 幂等语义（与 DELETE 的 ALREADY_DELETED 对称）
     if (!target.deletedAt) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'NOT_DELETED',
-          message: '用户未被删除'
-        }
-      });
+      throw new AppError('用户未被删除', { status: 409, code: 'NOT_DELETED' });
     }
 
     // 身份保留策略（Phase 1 决策）：软删不释放 email/name，恢复无需查重

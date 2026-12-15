@@ -23,6 +23,7 @@ import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-l
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, isSameStory } from '../../../modules/virtual-lab/session-factory';
 import { canReadTeachingSession } from './virtual-learners.teaching-detail-access';
+import { AppError, ForbiddenError, NotFoundError } from '../../../core/app-error';
 
 // ===== 原 virtual-learners.ts L263–L767 =====
 export function parseStoryContext(session: VirtualSessionRow) {
@@ -572,12 +573,12 @@ export function registerProjectionRoutes(router: Router): void {
  * 展示此人记住了什么：已掌握 / 到期复习点 / 易混淆卡点 / 最近完成事项（成果物）。
  * 数据由 learner-memory 模块聚合（画像 knownConcepts + memory_traces 到期点 + recentCompleted）。
  */
-router.get('/:id/memory', async (req: Request, res) => {
+router.get('/:id/memory', async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const profile = await findProfileById(id);
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      return next(new NotFoundError('虚拟用户不存在'));
     }
 
     // M-16（2026-10-29 审计）：显式解析该实例当前模拟钟时刻下传记忆读取与遗忘曲线 asOf——
@@ -640,17 +641,17 @@ router.get('/:id/memory', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('[virtual-learners] 记忆池获取失败:', error);
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : '获取记忆池失败' });
+    next(new AppError(error instanceof Error ? error.message : '获取记忆池失败', { status: 500, expose: true }));
   }
 });
 
-router.get('/:id/stories', async (req: Request, res) => {
+router.get('/:id/stories', async (req: Request, res, next) => {
   try {
     const { id } = req.params;
     const profile = await findProfileWithRecentSessions(id);
 
     if (!profile) {
-      return res.status(404).json({ success: false, error: '虚拟用户不存在' });
+      return next(new NotFoundError('虚拟用户不存在'));
     }
 
     const { profileData, storyPool } = await ensureProfileStoryPool(profile);
@@ -772,18 +773,18 @@ router.get('/:id/stories', async (req: Request, res) => {
     })
   } catch (error) {
     logger.error('获取虚拟学习者故事摘要失败:', error)
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟学习者故事摘要失败' })
+    next(new AppError(asErrorLike(error).message || '获取虚拟学习者故事摘要失败', { status: 500, expose: true }))
   }
 })
 
-router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => {
+router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
 
     const session = await findSessionById(sessionId);
 
     if (!session) {
-      return res.status(404).json({ success: false, error: '模拟会话不存在' });
+      return next(new NotFoundError('模拟会话不存在'));
     }
 
     const learningProgress = parseLearningProgress(session);
@@ -801,12 +802,12 @@ router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => 
     );
     const teachingSessionId = requestedTeachingSessionId || currentTeachingSessionId;
     if (!teachingSessionId) {
-      return res.status(404).json({ success: false, error: '当前虚拟会话尚未绑定 Learn 会话' });
+      return next(new NotFoundError('当前虚拟会话尚未绑定 Learn 会话'));
     }
 
     const teachingSession = await teachingSessionRepository.getById(String(teachingSessionId));
     if (!teachingSession) {
-      return res.status(404).json({ success: false, error: '授课会话不存在' });
+      return next(new NotFoundError('授课会话不存在'));
     }
     /* 延伸课/复习课不会进 stageResults.teachingSessionHistory，但同一虚拟会话同一路径下
        的课堂仍是本会话的真实课堂（#124 实测：按 teachingSessionId 打开延伸课曾 403）。 */
@@ -819,7 +820,7 @@ router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => 
       requestedUserId: teachingSession.userId,
       sessionUserId: session.userId,
     })) {
-      return res.status(403).json({ success: false, error: '该授课会话不属于当前虚拟会话的教学历史' });
+      return next(new ForbiddenError('该授课会话不属于当前虚拟会话的教学历史'));
     }
 
     res.json({
@@ -847,7 +848,7 @@ router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => 
     });
   } catch (error) {
     logger.error('获取虚拟会话授课详情失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟会话授课详情失败' });
+    next(new AppError(asErrorLike(error).message || '获取虚拟会话授课详情失败', { status: 500, expose: true }));
   }
 });
 }

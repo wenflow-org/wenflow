@@ -53,6 +53,7 @@ jest.mock('../../middleware/auth.middleware', () => ({ authMiddleware: jest.fn()
 jest.mock('../../utils/logger', () => ({ logger: { info: loggerInfo, error: jest.fn(), warn: jest.fn() } }))
 
 require('../admin/users')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -77,7 +78,13 @@ function mockOperatorAdmin() {
 function runHandler(route: string, req: any): Promise<any> {
   const res = createResponse()
   const handlers = routes[route]
-  return handlers[handlers.length - 1](req, res, jest.fn()).then(() => res)
+  const next = (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  return handlers[handlers.length - 1](req, res, next).then(() => res)
 }
 
 describe('DELETE /admin/users/:id 软删除', () => {

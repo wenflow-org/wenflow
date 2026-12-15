@@ -17,7 +17,7 @@ import { endpointsMatch } from '../utils/endpoint-identity';
 import { getModelDefaults, isRetiredModelId } from '../config/models.config';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
-import { BadRequestError, isAppError } from '../core/app-error';
+import { AppError, BadRequestError, isAppError } from '../core/app-error';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
@@ -56,16 +56,17 @@ function normalizeRetiredModel(stored: string | null | undefined, fallback: stri
 }
 
 // 获取平台默认配置
-router.get('/platform-default', async (req, res) => {
+router.get('/platform-default', async (req, res, next) => {
   try {
     const platformDefault = await apiConfigService.getPlatformDefault();
     res.json({ success: true, data: platformDefault });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('[user-api-config] 获取平台默认配置失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '获取平台默认配置失败，请稍后重试' }
-    });
+    next(new AppError('获取平台默认配置失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -124,10 +125,7 @@ router.put('/', validateBody(userApiConfigBodySchema), async (req, res, next) =>
       : existing?.endpoint || null;
     const providedApiKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
     if (providedApiKey && !finalEndpoint) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '配置 apiKey 时必须同时提供 endpoint' }
-      });
+      throw new BadRequestError('配置 apiKey 时必须同时提供 endpoint');
     }
     const finalApiKey = finalEndpoint
       ? providedApiKey
@@ -146,18 +144,12 @@ router.put('/', validateBody(userApiConfigBodySchema), async (req, res, next) =>
     const retiredHit = [finalChatModel, finalReasoningModel]
       .find((value) => typeof value === 'string' && isRetiredModelId(value));
     if (retiredHit) {
-      return res.status(400).json({
-        success: false,
-        error: { message: `模型 ${retiredHit} 已下线，请改用现行模型（如 ${getModelDefaults().chat}）` }
-      });
+      throw new BadRequestError(`模型 ${retiredHit} 已下线，请改用现行模型（如 ${getModelDefaults().chat}）`);
     }
 
     // 仅当 Endpoint 未变化时，空 apiKey 才表示保留已保存密钥。
     if (finalEnabled && (!finalEndpoint || !finalApiKey || !finalChatModel)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '启用时必须提供 endpoint、apiKey 和 chatModel' }
-      });
+      throw new BadRequestError('启用时必须提供 endpoint、apiKey 和 chatModel');
     }
     
     if (existing) {
@@ -258,7 +250,8 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
       });
 
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        console.error('[user-api-config] 获取模型列表失败:', `HTTP ${response.status}: ${response.statusText}`);
+        throw new BadRequestError('获取模型列表失败，请检查端点与密钥配置');
       }
 
       const raw = response.data?.data;
@@ -270,15 +263,10 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
       }
 
       res.json({ success: true, data: { models } });
-    } catch (error: any) {
+    } catch (error) {
       if (isAppError(error)) throw error;
       console.error('[user-api-config] 获取模型列表失败:', error);
-      res.status(400).json({
-        success: false,
-        error: {
-          message: '获取模型列表失败，请检查端点与密钥配置'
-        }
-      });
+      throw new BadRequestError('获取模型列表失败，请检查端点与密钥配置');
     }
   } catch (error) {
     next(error);
@@ -299,10 +287,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
         : null;
 
     if (!requestedEndpoint || !resolvedApiKey) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '需要提供 endpoint 和 apiKey' }
-      });
+      throw new BadRequestError('需要提供 endpoint 和 apiKey');
     }
     
     const normalizedEndpoint = requestedEndpoint.replace(/\/+$/, '').replace(/\/v1$/, '');
@@ -330,7 +315,8 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
       });
 
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        console.error('[user-api-config] 测试连接失败:', `HTTP ${response.status}: ${response.statusText}`);
+        throw new BadRequestError('连接失败，请检查端点与密钥配置');
       }
       
       res.json({ 
@@ -338,15 +324,10 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
         message: '连接成功', 
         data: { model: response.data.model }
       });
-    } catch (error: any) {
+    } catch (error) {
       if (isAppError(error)) throw error;
       console.error('[user-api-config] 测试连接失败:', error);
-      res.status(400).json({
-        success: false,
-        error: {
-          message: '连接失败，请检查端点与密钥配置'
-        }
-      });
+      throw new BadRequestError('连接失败，请检查端点与密钥配置');
     }
   } catch (error) {
     next(error);

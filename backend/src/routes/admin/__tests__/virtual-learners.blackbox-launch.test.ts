@@ -30,16 +30,28 @@ jest.mock('../../../utils/logger', () => ({ logger: { warn: jest.fn(), error: je
 
 import express from 'express';
 import { registerAssistedBlackboxRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-blackbox';
+import { toErrorPayload } from '../../../core/app-error';
 
 const router = express.Router();
 registerAssistedBlackboxRoutes(router);
 function post(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next);
 }
 function response() {
-  const res = { status: jest.fn(), json: jest.fn() };
+  const res: {
+    status: jest.Mock;
+    json: jest.Mock;
+    next: (err?: unknown) => void;
+  } = { status: jest.fn(), json: jest.fn(), next: () => undefined };
   res.status.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 async function launch(body?: Record<string, unknown>) {
@@ -114,7 +126,10 @@ describe('blackbox launch 自动驾驶契约', () => {
     mockCreateSession.mockRejectedValue(Object.assign(new Error('故事不存在'), { status: 409, code: 'STORY_MISSING' }));
     const res = await launch({ autopilot: 'final' });
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '故事不存在', code: 'STORY_MISSING' });
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: { message: '故事不存在', code: 'STORY_MISSING', status: 409 },
+    });
     expect(mockStart).not.toHaveBeenCalled();
   });
 

@@ -120,23 +120,32 @@ jest.mock('../../modules/virtual-lab/services/virtual-lab-settings.service', () 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
 import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context'
 import * as virtualLabSettings from '../../modules/virtual-lab/services/virtual-lab-settings.service'
+import { toErrorPayload } from '../../core/app-error'
 
 function getPostHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
   if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function getDeleteHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.delete)
   if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -292,8 +301,11 @@ describe('assisted virtual learner route leases', () => {
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith({
       success: false,
-      error: '该账号不是虚拟学习者，禁止级联删除',
-      code: 'VIRTUAL_PROFILE_REAL_USER_PROTECTED'
+      error: {
+        message: '该账号不是虚拟学习者，禁止级联删除',
+        code: 'VIRTUAL_PROFILE_REAL_USER_PROTECTED',
+        status: 409,
+      },
     })
     expect(mockTransaction).not.toHaveBeenCalled()
     expect(mockUserDelete).not.toHaveBeenCalled()

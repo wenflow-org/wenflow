@@ -28,12 +28,17 @@ jest.mock('../../../config/system-database', () => ({
 
 import { computeClosureCompletionSummary } from '../platform-overview.service';
 import router from '../../../routes/admin/platform';
+import { toErrorPayload } from '../../../core/app-error';
 
 function getRouteHandler(path: string, method: 'get') {
   const stack = (router as any).stack;
   const layer = stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
   if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle as (req: any, res: any) => Promise<void>;
+  return layer.route.stack[layer.route.stack.length - 1].handle as (
+    req: any,
+    res: any,
+    next?: (error?: unknown) => void
+  ) => Promise<void>;
 }
 
 function createResponse() {
@@ -44,6 +49,15 @@ function createResponse() {
     return res;
   };
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
 }
 
 const taskRow = (overrides: Record<string, unknown>, userId = 'u-real') => ({
@@ -114,7 +128,7 @@ describe('GET /overview/closure（路由契约）', () => {
     const handler = getRouteHandler('/overview/closure', 'get');
     const res = createResponse();
 
-    await handler({ query: {} }, res);
+    await handler({ query: {} }, res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalled();
     expect(res.body.success).toBe(true);
@@ -129,7 +143,7 @@ describe('GET /overview/closure（路由契约）', () => {
     const handler = getRouteHandler('/overview/closure', 'get');
     const res = createResponse();
 
-    await handler({ query: {} }, res);
+    await handler({ query: {} }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.body.success).toBe(false);

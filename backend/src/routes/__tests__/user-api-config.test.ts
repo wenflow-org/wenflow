@@ -1,5 +1,7 @@
 export {}
 
+import { toErrorPayload } from '../../core/app-error'
+
 type RouteHandler = (...args: any[]) => any
 
 /** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
@@ -18,8 +20,10 @@ function chain(handlers: RouteHandler[]): RouteHandler {
         advanced = true
       })
       if (failed) {
+        const payload = toErrorPayload(forwarded, false)
+        res.status(payload.status).json(payload.body)
         if (outerNext) return outerNext(forwarded)
-        throw forwarded
+        return
       }
       if (!advanced) return
     }

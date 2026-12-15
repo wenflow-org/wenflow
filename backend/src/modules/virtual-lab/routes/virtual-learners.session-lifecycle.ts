@@ -40,7 +40,7 @@ import type { SimulationLogEntry } from '../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../../modules/virtual-lab/session-factory';
-import { BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../../core/app-error';
 import {
   parseStoryContext,
   buildSessionConversations,
@@ -230,10 +230,7 @@ router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Reque
       return;
     }
     logger.error('创建虚拟用户失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '创建虚拟用户失败'
-    });
+    next(new AppError(asErrorLike(error).message || '创建虚拟用户失败', { status: 500, expose: true }));
   }
 });
 
@@ -241,7 +238,7 @@ router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Reque
  * 获取虚拟用户列表
  * GET /api/admin/virtual-learners
  */
-router.get('/', async (req: Request, res) => {
+router.get('/', async (req: Request, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.max(1, Math.min(1000, parseInt(req.query.limit as string) || 20));
@@ -475,10 +472,7 @@ router.get('/', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('获取虚拟用户列表失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '获取虚拟用户列表失败'
-    });
+    next(new AppError(asErrorLike(error).message || '获取虚拟用户列表失败', { status: 500, expose: true }));
   }
 });
 
@@ -488,7 +482,7 @@ router.get('/', async (req: Request, res) => {
  * 全量聚合口径（非列表 50 条样本）；卡死阈值与 reclaim 服务同源（VLAB_STALE_SESSION_HOURS）。
  * 注意：必须注册在 GET /:id 之前（Express 顺序匹配，避免 'stats' 被当作 profile id）。
  */
-router.get('/stats', async (req: Request, res) => {
+router.get('/stats', async (req: Request, res, next) => {
   try {
     const staleBefore = staleThresholdAt();
     const [statusAgg, profileCount, staleSessions, terminalSessions, todayVirtualCalls, liveAll] = await Promise.all([
@@ -562,7 +556,7 @@ router.get('/stats', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('获取虚拟实验运行统计失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟实验运行统计失败' });
+    next(new AppError(asErrorLike(error).message || '获取虚拟实验运行统计失败', { status: 500, expose: true }));
   }
 });
 
@@ -574,14 +568,14 @@ router.get('/stats', async (req: Request, res) => {
  * 虚拟学习者专属运行设置（RPM 等）。必须定义在 `/:id` 之前，否则会被当作画像 id。
  * GET 返回设置 + 当前限流器运行态；PUT 更新并即时生效；与「平台全局 RPM」相互独立。
  */
-router.get('/settings', async (_req: Request, res) => {
+router.get('/settings', async (_req: Request, res, next) => {
   try {
     const settings = await getVirtualLabSettings();
     const stats = getRpmLimitStats();
     res.json({ success: true, data: { settings, rpm: stats.virtualLearner } });
   } catch (error) {
     logger.error('读取虚拟学习者设置失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取虚拟学习者设置失败' });
+    next(new AppError(asErrorLike(error).message || '读取虚拟学习者设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -606,7 +600,7 @@ router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: 
       return;
     }
     logger.error('更新虚拟学习者设置失败:', error);
-    res.status(500).json({ success: false, error: asErrorLike(error).message || '更新虚拟学习者设置失败' });
+    next(new AppError(asErrorLike(error).message || '更新虚拟学习者设置失败', { status: 500, expose: true }));
   }
 });
 
@@ -650,10 +644,7 @@ router.get('/:id', async (req: Request, res, next) => {
       return;
     }
     logger.error('获取虚拟用户详情失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '获取虚拟用户详情失败'
-    });
+    next(new AppError(asErrorLike(error).message || '获取虚拟用户详情失败', { status: 500, expose: true }));
   }
 });
 
@@ -761,10 +752,7 @@ router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Req
       return;
     }
     logger.error('更新虚拟用户画像失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '更新虚拟用户画像失败'
-    });
+    next(new AppError(asErrorLike(error).message || '更新虚拟用户画像失败', { status: 500, expose: true }));
   }
 });
 
@@ -811,20 +799,16 @@ router.delete('/:id', async (req: Request, res, next) => {
         profileId: req.params.id,
         operatorId: req.user?.userId ?? null
       });
-      return res.status(409).json({
-        success: false,
-        error: err.message,
-        code: err.code
-      });
+      return next(new AppError(err.message || '删除虚拟用户失败', {
+        status: 409,
+        code: 'VIRTUAL_PROFILE_REAL_USER_PROTECTED'
+      }));
     }
     if (err.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
       return next(new NotFoundError(err.message));
     }
     logger.error('删除虚拟用户失败:', error);
-    res.status(500).json({
-      success: false,
-      error: err.message || '删除虚拟用户失败'
-    });
+    next(new AppError(err.message || '删除虚拟用户失败', { status: 500, expose: true }));
   }
 });
 
@@ -861,11 +845,11 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
     const err = asErrorLike(error);
     const status = Number(err.status) || 500;
     if (status >= 500) logger.error('启动模拟会话失败:', error);
-    res.status(status).json({
-      success: false,
-      error: err.message || '启动模拟会话失败',
-      ...(err.code ? { code: err.code } : {})
-    });
+    next(new AppError(err.message || '启动模拟会话失败', {
+      status,
+      ...(err.code ? { code: String(err.code) } : {}),
+      expose: true,
+    }));
   }
 });
 

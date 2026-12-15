@@ -36,19 +36,27 @@ jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
 }))
 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { toErrorPayload } from '../../core/app-error'
 
 const STORY = { id: 'story_a', title: '故事一', storyOutline: 'o', budget: { maxRetriesPerStep: 3 } }
 
 function getPutHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.put)
   if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -75,7 +83,14 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
     const res = createResponse()
     await handler(makeReq({ budget: { maxRetriesPerStep: 25 } }), res)
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '单步重试须为 1–20 的整数（或留空继承角色级）' })
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        message: '单步重试须为 1–20 的整数（或留空继承角色级）',
+        code: 'BAD_REQUEST',
+        status: 400,
+      },
+    })
     // 中止时不落库
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })
@@ -85,7 +100,14 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
     const res = createResponse()
     await handler(makeReq({ budget: { maxRetriesTotal: 0 } }), res)
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '会话调用上限须为 1–1000 的整数（或留空继承角色级）' })
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        message: '会话调用上限须为 1–1000 的整数（或留空继承角色级）',
+        code: 'BAD_REQUEST',
+        status: 400,
+      },
+    })
     expect(mockProfileUpdate).not.toHaveBeenCalled()
   })
 
