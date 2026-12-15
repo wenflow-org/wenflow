@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * teaching-turn 输出归一化：kcId 透传（#94 写入侧稳定键，2026-10-19）。
  *
@@ -42,25 +41,36 @@ const basePayload = {
     loadIndex: 0.4,
     loadBasis: 'semantic',
   },
-  knowledge: { currentPoint: '光反应', points: [] as any[] },
+  knowledge: { currentPoint: '光反应', points: [] as Record<string, unknown>[] },
   pedagogy: { strategies: ['explain'] },
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function runWithKnowledge(raw: any, rawAnalysis?: any): Promise<any> {
+interface TeachingTurnTestOutput {
+  knowledge: { points: Array<Record<string, unknown> & { kcId?: string }> };
+  analysis: { ktEstimate: { conceptMastery: Array<Record<string, unknown> & { kcId?: string }>; recommendation?: unknown } };
+}
+
+async function runWithKnowledge(raw: unknown, rawAnalysis?: unknown): Promise<TeachingTurnTestOutput> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
-    success: true,
-    output: spec.normalizeOutput({
-      ...basePayload,
-      knowledge: raw,
-      analysis: { ...basePayload.analysis, ...(rawAnalysis || {}) },
-    }, input),
-    runtimeEnvelope: null,
-    debug: {},
-  }));
+  mockCallPrompt.mockImplementation(async (spec: unknown) => {
+    const promptSpec = spec as { normalizeOutput: (payload: unknown, input: TeachingTurnInput) => unknown };
+    const analysisOverrides = rawAnalysis && typeof rawAnalysis === 'object'
+      ? rawAnalysis as Record<string, unknown>
+      : {};
+    return {
+      success: true,
+      output: promptSpec.normalizeOutput({
+        ...basePayload,
+        knowledge: raw,
+        analysis: { ...basePayload.analysis, ...analysisOverrides },
+      }, input),
+      runtimeEnvelope: null,
+      debug: {},
+    };
+  });
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  return ((output.internal?.ext as { teaching?: TeachingTurnTestOutput } | undefined)?.teaching) as TeachingTurnTestOutput;
 }
 
 describe('teaching-turn 归一化 · kcId 透传（#94 写入侧稳定键）', () => {

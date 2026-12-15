@@ -53,7 +53,7 @@ jest.mock('../../services/skill-registry/skills-file', () => {
   };
   return {
     loadSkillsBookRaw: jest.fn(() => book),
-    getActiveSkillIds: jest.fn(() => new Set(book.skills.map((entry: any) => entry.skillId))),
+    getActiveSkillIds: jest.fn(() => new Set(book.skills.map((entry) => entry.skillId))),
     /* 2026-12-09 新增「旧名延续」档后 handler 会读别名映射；此处默认空映射，
        即「没有任何别名」这一最简单情形，让既有断言维度保持不变。
        别名本身的判定由别名专项用例覆盖。 */
@@ -91,16 +91,24 @@ jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => null) }));
 import router from '../admin/skills';
 import { toErrorPayload } from '../../core/app-error';
 
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 function getRouteHandler(path: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method],
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -145,7 +153,7 @@ describe('GET /api/admin/skills/reconciliation：四向对账', () => {
     const items = body.data.items;
     expect(items).toHaveLength(3);
 
-    const goal = items.find((item: any) => item.skillId === 'goal-conversation');
+    const goal = items.find((item: { skillId: string }) => item.skillId === 'goal-conversation');
     expect(goal).toEqual(
       expect.objectContaining({
         book: true,
@@ -161,14 +169,14 @@ describe('GET /api/admin/skills/reconciliation：四向对账', () => {
     expect(goal.stage).toBe('goal');
 
     // platform-direct 豁免：未注册是预期 → 不标 unregistered；无 ACTIVE 且非 noPromptFile → active-missing
-    const exempt = items.find((item: any) => item.skillId === 'semantic-freeze-judge');
+    const exempt = items.find((item: { skillId: string }) => item.skillId === 'semantic-freeze-judge');
     expect(exempt.registered).toBe(false);
     expect(exempt.registrationExempt).toBe(true);
     expect(exempt.active).toBe(false);
     expect(exempt.diff).toBe('active-missing');
 
     // 户口簿有注册无且非豁免 → unregistered
-    const unregistered = items.find((item: any) => item.skillId === 'unregistered-skill');
+    const unregistered = items.find((item: { skillId: string }) => item.skillId === 'unregistered-skill');
     expect(unregistered.registered).toBe(false);
     expect(unregistered.registrationExempt).toBe(false);
     expect(unregistered.diff).toBe('unregistered');

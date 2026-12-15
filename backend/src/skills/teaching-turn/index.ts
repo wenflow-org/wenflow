@@ -799,11 +799,11 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   // 历史外移为真 message（前缀缓存修正，2026-09-25；实验依据见 buildTeachingTurnMessages）
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed, input) => normalizeOutput(parsed, input),
+  normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
   // Q9 契约漂移容错：core fields 契约校验前把平铺的 knowledge 子字段收敛回 knowledge 对象，
   // 不改变最终业务形态（最终形态仍由 normalizeOutput 决定）。
   coerceParsedForContract: (parsed) => (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed) }
+    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed as unknown as Record<string, unknown>) }
     : parsed),
   // #252：无板指代（TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD）从硬失败降为**软**失败。
   // 硬失败时两次改写都救不回来就整轮 throw → 接口 500，而引擎只在成功路径提交回合状态，

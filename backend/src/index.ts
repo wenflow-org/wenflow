@@ -21,7 +21,7 @@ import { telemetryWriter } from './services/metrics/telemetry-writer.service';
 import { logRetentionService } from './services/platform/log-retention.service';
 import { auditCleanupService } from './services/platform/audit-cleanup.service';
 import { ttlCleanupService } from './services/platform/ttl-cleanup.service';
-import { backgroundJobWorker } from './services/jobs/background-job.worker';
+import { backgroundJobFollowupWorker, backgroundJobWorker } from './services/jobs/background-job.worker';
 import { refreshAppTimeZoneFromSettings } from './services/time/day-boundary';
 import { stopVirtualLab } from './modules/virtual-lab';
 import { bootstrapEnvironment } from './bootstrap/env';
@@ -170,6 +170,7 @@ export async function shutdown(signal: string) {
       await auditCleanupService.stop();
       await ttlCleanupService.stop();
       await backgroundJobWorker.stop();
+      await backgroundJobFollowupWorker.stop();
       await stopVirtualLab();
     },
     teaching: aiTeachingOrchestrator,

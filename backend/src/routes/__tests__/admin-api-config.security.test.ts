@@ -1,6 +1,6 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler> = {}
 const getConfig = jest.fn()
@@ -40,19 +40,33 @@ jest.mock('../../services/security/runtime-network-policy.service', () => ({
 require('../admin/api-config')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
-function createResponse() {
-  return {
+interface MockResponseBody {
+  error?: {
+    message?: string
+  }
+}
+
+interface MockResponse {
+  statusCode: number
+  body: MockResponseBody
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
+
+function createResponse(): MockResponse {
+  const res: MockResponse = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as MockResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as MockResponseBody
       return this
     }
   }
+  return res
 }
 
 function createNext(res: ReturnType<typeof createResponse>) {
@@ -89,7 +103,7 @@ describe('Admin API 配置 Secret 绑定', () => {
 
   it('通道测试留空密钥时沿用已保存密钥（地址未变）', async () => {
     testConnection.mockResolvedValue({ success: true, modelsCount: 3, models: ['a', 'b', 'c'] })
-    const req: any = { body: { apiUrl: currentConfig.apiUrl, apiKey: '' } }
+    const req = { body: { apiUrl: currentConfig.apiUrl, apiKey: '' } }
     const res = createResponse()
 
     await routes['POST /test'](req, res, createNext(res))
@@ -100,7 +114,7 @@ describe('Admin API 配置 Secret 绑定', () => {
 
   it('通道测试换了地址且密钥留空时，不把旧密钥发给新端点', async () => {
     testConnection.mockResolvedValue({ success: false, error: '缺少密钥' })
-    const req: any = { body: { apiUrl: 'https://other-provider.example/v1', apiKey: '' } }
+    const req = { body: { apiUrl: 'https://other-provider.example/v1', apiKey: '' } }
     const res = createResponse()
 
     await routes['POST /test'](req, res, createNext(res))
@@ -109,7 +123,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('更换主 Endpoint 时不能复用掩码后的平台密钥', async () => {
-    const req: any = {
+    const req = {
       body: {
         apiUrl: 'https://new-provider.example/v1',
         apiKey: '',
@@ -126,7 +140,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('新增推理 Endpoint 时必须提交新的平台密钥', async () => {
-    const req: any = {
+    const req = {
       body: {
         apiUrl: currentConfig.apiUrl,
         apiKey: '',
@@ -142,7 +156,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('模型测试不能把已保存密钥发送到请求指定的新 Endpoint', async () => {
-    const req: any = {
+    const req = {
       body: {
         apiUrl: 'https://attacker.example/v1',
         apiKey: '',
@@ -162,7 +176,7 @@ describe('Admin API 配置 Secret 绑定', () => {
       ...currentConfig,
       reasoningEndpoint: 'https://reasoning-provider.example/v1'
     })
-    const req: any = {
+    const req = {
       body: {
         apiUrl: currentConfig.apiUrl,
         apiKey: '',
@@ -183,7 +197,7 @@ describe('Admin API 配置 Secret 绑定', () => {
 
   it('附加 Endpoint 必须以主服务地址为凭据锚点', async () => {
     getConfig.mockResolvedValue({ ...currentConfig, apiUrl: '', apiKey: '' })
-    const req: any = {
+    const req = {
       body: {
         apiUrl: '',
         apiKey: 'fresh-secret',
@@ -199,7 +213,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('清除所有 Endpoint 时同时清除数据库平台密钥', async () => {
-    const req: any = {
+    const req = {
       body: { apiUrl: '', apiKey: '', reasoningEndpoint: null, lightEndpoint: null }
     }
     const res = createResponse()
@@ -214,7 +228,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('不能保存未绑定主 Endpoint 的平台密钥', async () => {
-    const req: any = {
+    const req = {
       body: { apiUrl: '', apiKey: 'orphan-secret' }
     }
     const res = createResponse()
@@ -229,7 +243,7 @@ describe('Admin API 配置 Secret 绑定', () => {
      刷新后徽章时间不再回退。只认三态字符串与合法时间戳。 */
   it('连接状态与检查时间可随保存落盘', async () => {
     const checkedAt = '2026-10-23T01:02:03.000Z'
-    const req: any = {
+    const req = {
       body: { apiUrl: currentConfig.apiUrl, apiKey: '', connectionStatus: 'connected', lastCheckedAt: checkedAt }
     }
     const res = createResponse()
@@ -244,7 +258,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   })
 
   it('非法连接状态归一为 unknown，非法时间戳不落盘', async () => {
-    const req: any = {
+    const req = {
       body: { apiUrl: currentConfig.apiUrl, apiKey: '', connectionStatus: 'weird-state', lastCheckedAt: 'not-a-date' }
     }
     const res = createResponse()
@@ -260,7 +274,7 @@ describe('Admin API 配置 Secret 绑定', () => {
   /* #177：平台默认模型写入门禁——目录外的值（如评测专用 id）运行时无可用渠道、
      会被未配模型的 skill 静默继承，必须在写入点拒绝而不是等下次启动归一化。 */
   it('拒绝把注册目录外的模型写成平台默认', async () => {
-    const req: any = {
+    const req = {
       body: { apiUrl: currentConfig.apiUrl, apiKey: '', defaultModel: 'deepseek-v4.1-flash-JUDGE' }
     }
     const res = createResponse()
@@ -268,12 +282,12 @@ describe('Admin API 配置 Secret 绑定', () => {
     await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
-    expect(res.body.error.message).toContain('deepseek-v4.1-flash-JUDGE')
+    expect(res.body.error!.message).toContain('deepseek-v4.1-flash-JUDGE')
     expect(updateConfig).not.toHaveBeenCalled()
   })
 
   it('目录内模型、已注册别名与清空均可写入平台默认', async () => {
-    const req: any = {
+    const req = {
       body: {
         apiUrl: currentConfig.apiUrl,
         apiKey: '',

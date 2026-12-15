@@ -78,7 +78,7 @@ describe('database backup', () => {
       await copyFile(source, rawCopy)
       const rawDatabase = await openDatabase(rawCopy)
       try {
-        expect((await queryAll<any>(rawDatabase, "SELECT COUNT(*) AS count FROM wal_probe WHERE id='sentinel'"))[0].count)
+        expect((await queryAll<{ count: number }>(rawDatabase, "SELECT COUNT(*) AS count FROM wal_probe WHERE id='sentinel'"))[0].count)
           .toBe(0)
       } finally {
         await closeDatabase(rawDatabase)
@@ -87,7 +87,7 @@ describe('database backup', () => {
       await backupSqliteOnline(source, onlineCopy)
       const backupDatabase = await openDatabase(onlineCopy)
       try {
-        expect((await queryAll<any>(backupDatabase, "SELECT COUNT(*) AS count FROM wal_probe WHERE id='sentinel'"))[0].count)
+        expect((await queryAll<{ count: number }>(backupDatabase, "SELECT COUNT(*) AS count FROM wal_probe WHERE id='sentinel'"))[0].count)
           .toBe(1)
       } finally {
         await closeDatabase(backupDatabase)

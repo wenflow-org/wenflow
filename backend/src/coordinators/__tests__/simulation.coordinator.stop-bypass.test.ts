@@ -20,7 +20,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -64,11 +64,23 @@ jest.mock('../../utils/logger', () => ({
 
 import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
+interface SessionRecord {
+  [key: string]: unknown
+  id: string
+  userId: string
+  status: string
+  currentStage: string
+  stageResults: string
+  logs: string
+  currentTaskId: string | null
+  virtual_learner_profiles: { id: string; profile: string }
+}
+
 describe('SimulationOrchestrator requestStopLearning（旁路紧急停止）', () => {
-  let sessionRecord: any
+  let sessionRecord: SessionRecord
   let coordinator: SimulationOrchestrator
 
-  const buildSession = (overrides: Record<string, unknown> = {}) => ({
+  const buildSession = (overrides: Partial<SessionRecord> = {}): SessionRecord => ({
     id: 'simulation-1',
     userId: 'user-1',
     status: 'running',
@@ -89,7 +101,7 @@ describe('SimulationOrchestrator requestStopLearning（旁路紧急停止）', (
     mockLeaseUpdateMany.mockResolvedValue({ count: 0 })
     mockLeaseDeleteMany.mockResolvedValue({ count: 1 })
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }

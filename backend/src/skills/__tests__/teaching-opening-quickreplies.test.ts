@@ -6,6 +6,11 @@ jest.mock('../../composers/prompt-composer', () => ({
 
 import { auxSkillHandlers } from '../v4-aux-skills'
 
+interface CapturedPromptSpec {
+  coerceParsedForContract(parsed: unknown): { quickReplies?: unknown }
+  normalizeOutput(parsed: unknown, input: unknown): { quickReplies?: unknown }
+}
+
 /**
  * 回归：模型有时把 teaching-opening 的 quickReplies 写成 string[]
  * （core 声明为 object[]），此前会在 core fields 契约校验处整轮失败
@@ -23,10 +28,10 @@ describe('teaching-opening quickReplies 契约容错', () => {
     })
   })
 
-  async function capturedSpec() {
+  async function capturedSpec(): Promise<CapturedPromptSpec> {
     await auxSkillHandlers['teaching-opening']({ subject: 's', topic: 't', openingMode: 'example-first' })
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
-    return mockCallPrompt.mock.calls[0][0] as any
+    return mockCallPrompt.mock.calls[0][0] as unknown as CapturedPromptSpec
   }
 
   it('coerceParsedForContract 把 string[] 收敛为 [{ text }]', async () => {

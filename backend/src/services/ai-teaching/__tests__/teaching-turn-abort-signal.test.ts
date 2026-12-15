@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 175-3：教学回合 wall-clock 超时必须能真正取消底层调用。
  *
@@ -110,10 +109,10 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointResultEvidence: (...args: any[]) => mockRecordCheckpointEvidence(...(args as [])),
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
-    recordAnchorProbeResult: (...args: any[]) => mockRecordAnchorProbeResult(...(args as [])),
-    resolveAnchorProbeTarget: (...args: any[]) => mockResolveAnchorTarget(...(args as [])),
+    recordCheckpointResultEvidence: (...args: unknown[]) => mockRecordCheckpointEvidence(...(args as unknown as [])),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...(args as unknown as [])),
+    recordAnchorProbeResult: (...args: unknown[]) => mockRecordAnchorProbeResult(...(args as unknown as [])),
+    resolveAnchorProbeTarget: (...args: unknown[]) => mockResolveAnchorTarget(...(args as unknown as [])),
   }
 })
 
@@ -141,7 +140,7 @@ function sessionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function claim(session: any) {
+function claim(session: ReturnType<typeof sessionRecord>) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length };
 }
 

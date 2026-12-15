@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #173-1②③：检查点证据的两条幂等契约
  *
@@ -10,18 +9,42 @@
  * DB 用**带唯一键语义的内存替身**：upsert 按 (eventId, evidenceKey) 匹配，命中则原地更新。
  * 这样「行数」是真实可断言的，而不是只看 mock 调用次数。
  */
-const evidenceRows = new Map<string, any>()
+interface EvidenceRow {
+  payload: string;
+  [key: string]: unknown;
+}
+
+interface EvidenceUniqueWhere {
+  eventId_evidenceKey: { eventId: string; evidenceKey: string };
+}
+
+interface UpsertArgs {
+  where: EvidenceUniqueWhere;
+  update?: Record<string, unknown>;
+  create: { id: string; payload: string; [key: string]: unknown };
+}
+
+interface FindUniqueArgs {
+  where: EvidenceUniqueWhere;
+  select?: { payload?: boolean };
+}
+
+interface CreateArgs {
+  data: { eventId: string; evidenceKey: string; payload: string; [key: string]: unknown };
+}
+
+const evidenceRows = new Map<string, EvidenceRow>()
 
 function rowKey(eventId: string, evidenceKey: string) {
   return `${eventId}\u0000${evidenceKey}`
 }
 
-const mockUpsert = jest.fn(async (args: any) => {
+const mockUpsert = jest.fn(async (args: UpsertArgs) => {
   const { eventId, evidenceKey } = args.where.eventId_evidenceKey
   const key = rowKey(eventId, evidenceKey)
   const existing = evidenceRows.get(key)
   if (existing) {
-    evidenceRows.set(key, { ...existing, ...(args.update || {}) })
+    evidenceRows.set(key, { ...existing, ...(args.update || {}) } as EvidenceRow)
     return evidenceRows.get(key)
   }
   const created = { id: args.create.id, ...args.create }
@@ -29,14 +52,14 @@ const mockUpsert = jest.fn(async (args: any) => {
   return created
 })
 
-const mockFindUnique = jest.fn(async (args: any) => {
+const mockFindUnique = jest.fn(async (args: FindUniqueArgs) => {
   const { eventId, evidenceKey } = args.where.eventId_evidenceKey
   const row = evidenceRows.get(rowKey(eventId, evidenceKey))
   if (!row) return null
   return args.select?.payload ? { payload: row.payload } : row
 })
 
-const mockCreate = jest.fn(async (args: any) => {
+const mockCreate = jest.fn(async (args: CreateArgs) => {
   const key = rowKey(args.data.eventId, args.data.evidenceKey)
   if (evidenceRows.has(key)) {
     throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
@@ -49,9 +72,9 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     learner_evidence: {
-      create: (args: any) => mockCreate(args),
-      upsert: (args: any) => mockUpsert(args),
-      findUnique: (args: any) => mockFindUnique(args),
+      create: (args: CreateArgs) => mockCreate(args),
+      upsert: (args: UpsertArgs) => mockUpsert(args),
+      findUnique: (args: FindUniqueArgs) => mockFindUnique(args),
     },
   },
 }))
@@ -85,9 +108,11 @@ import {
   recordCheckpointAttemptEvidence,
   recordCheckpointResultEvidence,
 } from '../teaching-checkpoint'
+import type { TeachingSessionRecord } from '../TeachingSessionRepository'
+import type { TeachingCheckpoint } from '../teaching-checkpoint'
 
-const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as any
-const checkpoint = { id: 'cp-1', type: 'short_answer', title: '理解检查', question: 'q' } as any
+const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as unknown as TeachingSessionRecord
+const checkpoint = { id: 'cp-1', type: 'short_answer', title: '理解检查', question: 'q' } as unknown as TeachingCheckpoint
 
 beforeEach(() => {
   jest.clearAllMocks()

@@ -79,7 +79,7 @@ function getRouteHandler(method: 'post', path: string) {
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;

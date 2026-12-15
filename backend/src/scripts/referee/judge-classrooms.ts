@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * referee.ts --mode=judge.ts —— 课堂级独立 LLM 评审跑数器（2026-11-13 mini-batch 第 2 步）。
  *
@@ -20,7 +19,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaClient } from '@prisma/client';
 import { runWithContext } from '../../gateway/api-gateway/context';
-import { executeClassroomQualityJudge, type ClassroomJudgeTranscriptTurn } from '../../skills/teaching-classroom-judge';
+import { executeClassroomQualityJudge, type ClassroomJudgeTranscriptTurn, type ClassroomQualityJudgeInput, type ClassroomQualityJudgeOutput } from '../../skills/teaching-classroom-judge';
 
 const prisma = new PrismaClient();
 
@@ -28,12 +27,15 @@ function arg(name: string, fallback = ''): string {
   const hit = process.argv.find(a => a.startsWith(`--${name}=`) && !a.startsWith('--mode='));
   return hit ? hit.slice(name.length + 3) : fallback;
 }
-function readJson(p: string, fallback: any) {
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
+function readJson<T>(p: string, fallback: T): T {
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')) as T; } catch { return fallback; }
 }
-function writeJson(p: string, value: any) {
+function writeJson(p: string, value: unknown) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, `${JSON.stringify(value, null, 2)}\n`);
+}
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 function clip(value: unknown, n: number): string {
   const s = String(value ?? '').trim();
@@ -53,11 +55,11 @@ const CONTENT_CLIP = Math.max(200, Number(arg('content-clip', '900')) || 900);
 const BOARD_CLIP = Math.max(100, Number(arg('board-clip', '700')) || 700);
 
 /** 通用 spec 文本抽取：不依赖特定图型结构（split-compare/concept-map 的条目不在行列标签里） */
-function collectSpecTexts(spec: any, limit = 24, itemClip = 60): string | null {
+function collectSpecTexts(spec: unknown, limit = 24, itemClip = 60): string | null {
   if (!spec || typeof spec !== 'object') return null;
   const skipKeys = new Set(['tone', 'palette', 'engine', 'why', 'source', 'kind']);
   const out: string[] = [];
-  const walk = (value: any, path: string, depth: number) => {
+  const walk = (value: unknown, path: string, depth: number) => {
     if (depth > 6 || out.length >= limit) return;
     if (typeof value === 'string') {
       const t = value.trim();
@@ -65,10 +67,11 @@ function collectSpecTexts(spec: any, limit = 24, itemClip = 60): string | null {
       return;
     }
     if (Array.isArray(value)) {
-      value.forEach((item, i) => {
-        if (item && typeof item === 'object' && typeof item.text === 'string') {
-          const t = item.text.trim();
-          if (t.length >= 2) out.push(`${path}[${i}]${item.label ? `(${clip(String(item.label), 20)})` : ''}:${clip(t, itemClip)}`);
+      value.forEach((item: unknown, i: number) => {
+        if (item && typeof item === 'object' && typeof (item as Record<string, unknown>).text === 'string') {
+          const itemRecord = item as Record<string, unknown>;
+          const t = String(itemRecord.text).trim();
+          if (t.length >= 2) out.push(`${path}[${i}]${itemRecord.label ? `(${clip(String(itemRecord.label), 20)})` : ''}:${clip(t, itemClip)}`);
           return;
         }
         walk(item, `${path}[${i}]`, depth + 1);
@@ -76,7 +79,7 @@ function collectSpecTexts(spec: any, limit = 24, itemClip = 60): string | null {
       return;
     }
     if (value && typeof value === 'object') {
-      for (const [k, v] of Object.entries(value)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
         if (skipKeys.has(k)) continue;
         walk(v, path ? `${path}.${k}` : k, depth + 1);
       }
@@ -87,39 +90,48 @@ function collectSpecTexts(spec: any, limit = 24, itemClip = 60): string | null {
 }
 
 /** 图文载荷 → 评审可读的紧凑文本（保留行列标签/图例/高亮格，裁剪字节） */
-function digestFigures(figures: any, latestBoardRevision: number | null = null): string | null {
+function digestFigures(figures: unknown, latestBoardRevision: number | null = null): string | null {
   if (!Array.isArray(figures) || !figures.length) return null;
-  const parts = figures.slice(0, 3).map((fig: any, i: number) => {
-    const spec = fig?.spec || {};
-    const superseded = fig?.board === true
-      && typeof fig.boardRevision === 'number'
+  const parts = figures.slice(0, 3).map((fig: unknown, i: number) => {
+    const figRecord = asRecord(fig);
+    const spec = asRecord(figRecord.spec);
+    const boardRevision = figRecord.boardRevision;
+    const superseded = figRecord.board === true
+      && typeof boardRevision === 'number'
       && latestBoardRevision !== null
-      && fig.boardRevision < latestBoardRevision;
-    const rows = Array.isArray(spec.rowLabels) ? spec.rowLabels.map((r: any) => String(r)) : [];
-    const cols = Array.isArray(spec.colLabels) ? spec.colLabels.map((c: any) => String(c)) : [];
+      && boardRevision < latestBoardRevision;
+    const rows = Array.isArray(spec.rowLabels) ? spec.rowLabels.map((r: unknown) => String(r)) : [];
+    const cols = Array.isArray(spec.colLabels) ? spec.colLabels.map((c: unknown) => String(c)) : [];
     const cells = Array.isArray(spec.cells)
-      ? spec.cells.map((c: any) => `${c?.r ?? '?'},${c?.c ?? '?'}${c?.tone ? `(${c.tone})` : ''}`).join(' ')
+      ? spec.cells.map((c: unknown) => {
+          const cell = asRecord(c);
+          return `${(cell.r ?? '?') as string},${(cell.c ?? '?') as string}${cell.tone ? `(${cell.tone as string})` : ''}`;
+        }).join(' ')
       : '';
     // 露出状态（2026-11-26 阶段协议外审）：评审要能判断「老师是否讲了板上还没露出的行」，
     // 只给行列与标记格看不见骨架态；T/F 逐行标出，判官据此对正文做越界检查。
     const reveal = Array.isArray(spec.rowRevealed)
-      ? spec.rowRevealed.map((v: any) => (v === false ? 'F' : 'T')).join(',')
+      ? spec.rowRevealed.map((v: unknown) => (v === false ? 'F' : 'T')).join(',')
       : Array.isArray(spec.frameRevealed)
-        ? spec.frameRevealed.map((v: any) => (v === false ? 'F' : 'T')).join(',')
+        ? spec.frameRevealed.map((v: unknown) => (v === false ? 'F' : 'T')).join(',')
         : '';
     const segments = Array.isArray(spec.rowSegments)
-      ? spec.rowSegments.map((s: any) => String(s)).join(',')
+      ? spec.rowSegments.map((s: unknown) => String(s)).join(',')
       : Array.isArray(spec.frameSegments)
-        ? spec.frameSegments.map((s: any) => String(s)).join(',')
+        ? spec.frameSegments.map((s: unknown) => String(s)).join(',')
         : '';
     // legend 条目真实形状是 {text, fill}（teaching-board-design 产物，2026-11-13 实测 DB）：
     // 只认 .label 会把对象 String 成「[object Object]」，制造「图例未渲染」伪影 finding
     const legend = Array.isArray(spec.legend)
-      ? spec.legend.map((l: any) => String(l?.label ?? l?.text ?? (typeof l === 'string' ? l : '')).trim()).filter(Boolean).join('；')
+      ? spec.legend.map((l: unknown) => {
+          const legendItem = asRecord(l);
+          const value = legendItem.label ?? legendItem.text ?? (typeof l === 'string' ? l : '');
+          return String(value).trim();
+        }).filter(Boolean).join('；')
       : '';
     const generic = collectSpecTexts(spec);
     return [
-      `图${i + 1}[${fig?.engine || '?'}/${fig?.kind || '?'}]${superseded ? `（已被 v${latestBoardRevision} 替代，历史快照）` : ''}`,
+      `图${i + 1}[${String(figRecord.engine || '?')}/${String(figRecord.kind || '?')}]${superseded ? `（已被 v${latestBoardRevision} 替代，历史快照）` : ''}`,
       typeof spec.title === 'string' && spec.title ? `标题:${spec.title}` : '',
       rows.length ? `行:${rows.join('｜')}` : '',
       cols.length ? `列:${cols.join('｜')}` : '',
@@ -134,12 +146,16 @@ function digestFigures(figures: any, latestBoardRevision: number | null = null):
 }
 
 /** 板书载荷 → 紧凑文本 */
-function digestBoard(board: any): string | null {
+function digestBoard(board: unknown): string | null {
   if (!board) return null;
   if (typeof board === 'string') return clip(board, BOARD_CLIP) || null;
-  const items = Array.isArray(board.items) ? board.items : null;
+  const boardRecord = asRecord(board);
+  const items = Array.isArray(boardRecord.items) ? boardRecord.items : null;
   if (items) {
-    const text = items.map((item: any, i: number) => `${i + 1}.${clip(item?.title || item?.text || item?.content || '', 120)}`).join('\n');
+    const text = items.map((item: unknown, i: number) => {
+      const entry = asRecord(item);
+      return `${i + 1}.${clip(entry.title || entry.text || entry.content || '', 120)}`;
+    }).join('\n');
     return clip(text, BOARD_CLIP) || null;
   }
   return clip(JSON.stringify(board), BOARD_CLIP) || null;
@@ -171,10 +187,58 @@ interface ClassroomJob {
   userId: string;
 }
 
-async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promise<any> {
+interface ClassroomSession {
+  id: string;
+  topic: string;
+  mode: string;
+  status: string;
+  teachingState: string | null;
+  wrapup: string | null;
+  milestoneId: string | null;
+  taskId: string;
+  _path?: { title: string | null } | null;
+  _stage?: { title: string | null } | null;
+  _task?: { title: string; description: string | null } | null;
+  _learner?: { learningGoal: string | null; occupation: string | null };
+}
+
+interface ClassroomRecord {
+  caseId: string;
+  domain?: string;
+  teachingSessionId?: string;
+  taskTitle?: string | null;
+  mode?: string;
+  judgeModel?: string;
+  turnCount?: number;
+  boardPayloadTurns?: number;
+  boardSnapshotPresent?: boolean;
+  wrapupPresent?: boolean;
+  wrapupTakeaways?: { key: number; plan: number };
+  report: ClassroomQualityJudgeOutput | null;
+  error: string | null;
+  judgedAt?: string;
+}
+
+interface RunResultJson {
+  caseId?: string;
+  domain?: string | null;
+  sessionId?: string;
+  userId?: string;
+}
+
+interface ClusterEntry {
+  code: string;
+  rawCodes: Set<string>;
+  cases: Set<string>;
+  severities: Record<string, number>;
+  titles: string[];
+  details: string[];
+}
+
+async function judgeClassroom(job: ClassroomJob, ts: ClassroomSession, outDir: string): Promise<ClassroomRecord> {
   const outFile = path.join(outDir, `${ts.id}.json`);
   if (!force && fs.existsSync(outFile)) {
-    const existing = readJson(outFile, null);
+    const existing = readJson<ClassroomRecord | null>(outFile, null);
     if (existing?.report) return existing;
   }
 
@@ -186,30 +250,33 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
   // teachingState.sessionArtifacts.board（消息 payload 里只有逐轮 figures 附件与 boardState 指针）。
   // 2026-11-13 首评误报 BOARD_DANGLING TRACE ×7 的根因就是没喂这块证据；引擎补了 boardHistory
   // 后，可逐轮回放学习者当时看到的板面。
-  let boardState: any = null;
-  let boardHistory: Array<{ revision: number; kind: string; spec: any }> = [];
+  let boardState: Record<string, unknown> | null = null;
+  let boardHistory: unknown[] = [];
   let sessionEndReason: string | null = null;
   try {
-    const teachingState = ts.teachingState ? JSON.parse(ts.teachingState) : null;
-    sessionEndReason = (teachingState as any)?.endReason ?? null;
-    boardState = teachingState?.sessionArtifacts?.board || null;
-    const history = teachingState?.sessionArtifacts?.boardHistory;
+    const teachingState: unknown = ts.teachingState ? JSON.parse(ts.teachingState) : null;
+    const teachingStateRecord = asRecord(teachingState);
+    sessionEndReason = (teachingStateRecord.endReason as string | undefined) ?? null;
+    const boardValue = asRecord(teachingStateRecord.sessionArtifacts).board;
+    boardState = boardValue && typeof boardValue === 'object' ? boardValue as Record<string, unknown> : null;
+    const history = asRecord(teachingStateRecord.sessionArtifacts).boardHistory;
     if (Array.isArray(history)) boardHistory = history;
   } catch { boardState = null; boardHistory = []; }
   const revisionToDigest = new Map<number, string>();
   for (const entry of boardHistory) {
-    const digest = digestFigures([{ spec: entry.spec }] as any);
-    if (digest && Number.isFinite(Number(entry.revision))) revisionToDigest.set(Number(entry.revision), digest);
+    const entryRecord = asRecord(entry);
+    const digest = digestFigures([{ spec: entryRecord.spec }]);
+    if (digest && Number.isFinite(Number(entryRecord.revision))) revisionToDigest.set(Number(entryRecord.revision), digest);
   }
   const boardDigestParts: string[] = [];
   if (boardState?.figure) {
-    const fig = boardState.figure;
-    boardDigestParts.push(`kind=${fig.kind || '?'} revision=${boardState.revision ?? '?'} conceal=${fig.conceal || '?'}`);
-    if (fig.focusId) boardDigestParts.push(`focusId=${fig.focusId}`);
+    const fig = asRecord(boardState.figure);
+    boardDigestParts.push(`kind=${String(fig.kind || '?')} revision=${String(boardState.revision ?? '?')} conceal=${String(fig.conceal || '?')}`);
+    if (fig.focusId) boardDigestParts.push(`focusId=${String(fig.focusId)}`);
     if (fig.hiddenTakeaway) boardDigestParts.push(`隐藏结论:${clip(fig.hiddenTakeaway, 200)}`);
-    const masked = digestFigures([fig.maskedSpec && (Array.isArray(fig.maskedSpec) ? fig.maskedSpec : { spec: fig.maskedSpec })].filter(Boolean) as any);
+    const masked = digestFigures([fig.maskedSpec && (Array.isArray(fig.maskedSpec) ? fig.maskedSpec : { spec: fig.maskedSpec })].filter(Boolean));
     if (masked) boardDigestParts.push(`学习者可见面:${masked}`);
-    const full = digestFigures([fig.fullSpec && (Array.isArray(fig.fullSpec) ? fig.fullSpec : { spec: fig.fullSpec })].filter(Boolean) as any);
+    const full = digestFigures([fig.fullSpec && (Array.isArray(fig.fullSpec) ? fig.fullSpec : { spec: fig.fullSpec })].filter(Boolean));
     if (full) boardDigestParts.push(`完整面:${full}`);
   }
   const boardDigest = boardDigestParts.length ? clip(boardDigestParts.join('\n'), BOARD_CLIP * 2) : null;
@@ -222,54 +289,60 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
     ? Number(boardState.revision)
     : null;
   for (const m of messages) {
-    let payload: any = {};
-    try { payload = JSON.parse(m.payload || '{}'); } catch { payload = {}; }
-    for (const fig of payload.figures || []) {
-      if (fig?.board === true && typeof fig.boardRevision === 'number') {
+    let payload: Record<string, unknown> = {};
+    try { payload = asRecord(JSON.parse(m.payload || '{}')); } catch { payload = {}; }
+    for (const fig of (payload.figures as unknown[]) || []) {
+      const figRecord = asRecord(fig);
+      const boardRevision = figRecord.boardRevision;
+      if (figRecord.board === true && typeof boardRevision === 'number') {
         latestBoardRevision = latestBoardRevision === null
-          ? fig.boardRevision
-          : Math.max(latestBoardRevision, fig.boardRevision);
+          ? boardRevision
+          : Math.max(latestBoardRevision, boardRevision);
       }
     }
   }
   let seq = 0;
   for (const m of messages) {
-    let payload: any = {};
-    try { payload = JSON.parse(m.payload || '{}'); } catch { payload = {}; }
+    let payload: Record<string, unknown> = {};
+    try { payload = asRecord(JSON.parse(m.payload || '{}')); } catch { payload = {}; }
     const role = payload.role === 'user' ? 'learner' : 'teacher';
     const content = clip(payload.content, CONTENT_CLIP);
-    if (!content && !payload.analysis?.board && !payload.figures) continue;
+    const analysis = asRecord(payload.analysis);
+    if (!content && !analysis.board && !payload.figures) continue;
     // 教师轮的白板证据定位顺序（与评审规则一致）：本轮 figures 附件 → boardState 指针指向的
     // boardHistory 快照（revision 回放）→ 无。学习者轮不挂板书面（板是老师指认的对象）。
-    const boardRevision = Number(payload.boardState?.revision);
+    const boardRevision = Number(asRecord(payload.boardState).revision);
     const historyDigest = role === 'teacher' && Number.isFinite(boardRevision)
       ? revisionToDigest.get(boardRevision) || null
       : null;
+    const checkpointRecord = asRecord(payload.checkpoint);
     transcript.push({
       index: seq++,
       role,
       content,
-      board: digestBoard(payload.analysis?.board) ?? (historyDigest ? `白板@rev${boardRevision} ${historyDigest}` : null),
+      board: digestBoard(analysis.board) ?? (historyDigest ? `白板@rev${boardRevision} ${historyDigest}` : null),
       figure: digestFigures(payload.figures, latestBoardRevision),
-      checkpoint: payload.checkpoint?.question ? clip(payload.checkpoint.question, 400) : null,
+      checkpoint: checkpointRecord.question ? clip(checkpointRecord.question, 400) : null,
     });
   }
 
 
-  let wrapupRaw: any = null;
+  let wrapupRaw: unknown = null;
   try { wrapupRaw = ts.wrapup ? JSON.parse(ts.wrapup) : null; } catch { wrapupRaw = null; }
-  const lss = Number(wrapupRaw?.metrics?.lss ?? wrapupRaw?.lss);
+  const wrapupRecord = asRecord(wrapupRaw);
+  const wrapupSummaryRecord = asRecord(wrapupRecord.summary);
+  const lss = Number(asRecord(wrapupRecord.metrics).lss ?? wrapupRecord.lss);
   const wrapupTakeaways = {
-    key: Array.isArray(wrapupRaw?.summary?.keyTakeaways) ? wrapupRaw.summary.keyTakeaways.length : -1,
-    plan: Array.isArray(wrapupRaw?.summary?.actionPlan) ? wrapupRaw.summary.actionPlan.length : -1,
+    key: Array.isArray(wrapupSummaryRecord.keyTakeaways) ? wrapupSummaryRecord.keyTakeaways.length : -1,
+    plan: Array.isArray(wrapupSummaryRecord.actionPlan) ? wrapupSummaryRecord.actionPlan.length : -1,
   };
   const wrapup = {
-    present: Boolean(wrapupRaw) && Object.keys(wrapupRaw || {}).length > 0,
+    present: Boolean(wrapupRaw) && Object.keys((wrapupRaw || {}) as object).length > 0,
     summary: wrapupRaw ? clip(JSON.stringify(wrapupRaw), 800) : null,
     lss: Number.isFinite(lss) ? lss : null,
   };
 
-  const input = {
+  const input: ClassroomQualityJudgeInput = {
     classroom: {
       pathTitle: ts._path?.title ?? null,
       stageTitle: ts._stage?.title ?? null,
@@ -280,7 +353,7 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
       learnerOccupation: ts._learner?.occupation ?? null,
       turnCount: transcript.length,
       // 批 22-②：abandon 语义对齐——判官据 sessionTerminal 豁免弃跑课的收束判据
-      sessionTerminal: { status: (ts as any).status ?? null, endReason: sessionEndReason },
+      sessionTerminal: { status: ts.status ?? null, endReason: sessionEndReason },
     },
     transcript,
     board,
@@ -291,9 +364,9 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
     userId: job.userId,
     sourceEntry: 'platform',
     callerAgent: 'classroom-judge',
-  }, () => executeClassroomQualityJudge(input as any, { judgeModel }));
+  }, () => executeClassroomQualityJudge(input, { judgeModel }));
 
-  const record = {
+  const record: ClassroomRecord = {
     caseId: job.caseId,
     domain: job.domain,
     teachingSessionId: ts.id,
@@ -313,8 +386,9 @@ async function judgeClassroom(job: ClassroomJob, ts: any, outDir: string): Promi
   if (!result.success) {
     log(job.caseId, `课堂评审失败 ${ts.id}: ${record.error}`);
   } else {
-    const f = record.report.findings || [];
-    log(job.caseId, `课堂评审 ${ts.id}（${transcript.length} 轮，板书轮 ${record.boardPayloadTurns}）verdict=${record.report.verdict} findings=${f.length} [${f.map((x: any) => x.code).join(', ')}]`);
+    const report = record.report as ClassroomQualityJudgeOutput;
+    const f = report.findings || [];
+    log(job.caseId, `课堂评审 ${ts.id}（${transcript.length} 轮，板书轮 ${record.boardPayloadTurns}）verdict=${report.verdict} findings=${f.length} [${f.map((x) => x.code).join(', ')}]`);
   }
   return record;
 }
@@ -333,10 +407,10 @@ export async function main() {
 
   const jobs: ClassroomJob[] = [];
   for (const file of resultFiles.sort()) {
-    const result = readJson(file, null);
+    const result = readJson<RunResultJson | null>(file, null);
     if (!result?.sessionId || !result?.userId) continue;
-    if (casesFilter.length && !casesFilter.includes(result.caseId)) continue;
-    jobs.push({ caseId: result.caseId, domain: result.domain || '', sessionId: result.sessionId, userId: result.userId });
+    if (casesFilter.length && !casesFilter.includes(result.caseId as string)) continue;
+    jobs.push({ caseId: result.caseId as string, domain: result.domain || '', sessionId: result.sessionId, userId: result.userId });
   }
   if (!jobs.length) {
     console.error(`没有可用 case（run-dir=${runRoot}）`);
@@ -345,7 +419,7 @@ export async function main() {
   log(null, `课堂评审：${jobs.map(j => j.caseId).join(', ')}｜concurrency=${concurrency}｜root=${runRoot}`);
 
   // 预取课堂（含路径/阶段/任务/学习者元信息），摊平成 job 列表
-  const classroomJobs: Array<{ job: ClassroomJob; ts: any; outDir: string }> = [];
+  const classroomJobs: Array<{ job: ClassroomJob; ts: ClassroomSession; outDir: string }> = [];
   for (const job of jobs) {
     const vs = await prisma.virtual_sessions.findUnique({ where: { id: job.sessionId } });
     if (!vs?.learningPathId) {
@@ -361,26 +435,30 @@ export async function main() {
       orderBy: { startTime: 'asc' },
     });
     const profile = await prisma.virtual_learner_profiles.findFirst({ where: { userId: job.userId } });
-    const profileData = profile ? (() => { try { return JSON.parse(profile.profile || '{}'); } catch { return {}; } })() : {};
+    let profileData: unknown = {};
+    if (profile) {
+      try { profileData = JSON.parse(profile.profile || '{}'); } catch { profileData = {}; }
+    }
     const outDir = path.join(runRoot, 'classrooms', job.caseId);
     for (const ts of sessions) {
       const stage = lp?.milestones.find(m => m.id === ts.milestoneId) || null;
       const task = lp?.milestones.flatMap(m => m.subtasks).find(t => t.id === ts.taskId) || null;
-      (ts as any)._path = lp ? { title: lp.title } : null;
-      (ts as any)._stage = stage ? { title: stage.title } : null;
-      (ts as any)._task = task ? { title: task.title, description: task.description } : null;
-      (ts as any)._learner = {
+      const enriched = ts as ClassroomSession;
+      enriched._path = lp ? { title: lp.title } : null;
+      enriched._stage = stage ? { title: stage.title } : null;
+      enriched._task = task ? { title: task.title, description: task.description } : null;
+      enriched._learner = {
         learningGoal: profile?.learningGoal ?? null,
-        occupation: profileData?.role ?? null,
+        occupation: (asRecord(profileData).role ?? null) as string | null,
       };
-      classroomJobs.push({ job, ts, outDir });
+      classroomJobs.push({ job, ts: enriched, outDir });
     }
     log(job.caseId, `课堂 ${sessions.length} 节待评`);
   }
 
   // 并发评审
   let cursor = 0;
-  const records: any[] = [];
+  const records: ClassroomRecord[] = [];
   async function worker() {
     while (cursor < classroomJobs.length) {
       const item = classroomJobs[cursor++];
@@ -405,7 +483,7 @@ export async function main() {
     'insufficient_round_evidence', 'evidence_insufficient_turns', 'evidence_truncated_single_turn',
     'inconclusive_insufficient_transcript', 'insufficient_evidence_truncated', 'lesson_truncated',
   ]);
-  const byCode = new Map<string, any>();
+  const byCode = new Map<string, ClusterEntry>();
   for (const r of records) {
     // 残课结构排除（2026-11-14 批 G 实证）：1-2 轮残课上 closure_missing/criteria 等缺失类
     // finding 是结构性必然（课都没讲完当然没有收束）——按 turnCount 整课剔除，
@@ -418,7 +496,7 @@ export async function main() {
       const rawCode = String(f.code || 'UNKNOWN');
       if (SAMPLING_ARTIFACT_CODES.has(rawCode.toLowerCase())) continue;
       const code = canonicalFindingCode(rawCode);
-      const entry = byCode.get(code) || { code, rawCodes: new Set<string>(), cases: new Set<string>(), severities: {} as Record<string, number>, titles: [] as string[], details: [] as string[] };
+      const entry: ClusterEntry = byCode.get(code) || { code, rawCodes: new Set<string>(), cases: new Set<string>(), severities: {}, titles: [], details: [] };
       entry.rawCodes.add(String(f.code));
       entry.cases.add(r.caseId);
       entry.severities[severity] = (entry.severities[severity] || 0) + 1;
@@ -428,8 +506,8 @@ export async function main() {
       // closure 族缺口与 wrapup 产物事实并排呈现——产物在案且口径非空=课内收束缺失或判官口径
       // 漂移（需人工复核）；产物不存在=残课/截断形态；产物在案但口径 0=空壳实锤。
       if (/closure/i.test(code)) {
-        const t = (r as { wrapupTakeaways?: { key: number; plan: number } }).wrapupTakeaways;
-        const present = (r as { wrapupPresent?: boolean }).wrapupPresent;
+        const t = r.wrapupTakeaways;
+        const present = r.wrapupPresent;
         if (!present) entry.details.push(`[仪器注记|${r.caseId}] wrapup 产物不存在——残课/截断形态`);
         else if (!t || t.key < 0) entry.details.push(`[仪器注记|${r.caseId}] wrapup 在案（旧记录无口径计数）`);
         else if (t.key === 0) entry.details.push(`[仪器注记|${r.caseId}] wrapup 在案但口径 0 条——空壳实锤`);
@@ -440,14 +518,15 @@ export async function main() {
   }
   // 回填旧记录的 wrapup 口径计数（判官漂移标注需要；批 16 前的记录无此字段）
   for (const r of records) {
-    const rt = (r as { wrapupTakeaways?: { key: number; plan: number } }).wrapupTakeaways;
+    const rt = r.wrapupTakeaways;
     if (rt && rt.key >= 0) continue;
     try {
-      const ts = await prisma.teaching_sessions.findUnique({ where: { id: r.teachingSessionId } });
-      const w = ts?.wrapup ? JSON.parse(ts.wrapup) : null;
-      (r as { wrapupTakeaways?: { key: number; plan: number } }).wrapupTakeaways = {
-        key: Array.isArray(w?.summary?.keyTakeaways) ? w.summary.keyTakeaways.length : -1,
-        plan: Array.isArray(w?.summary?.actionPlan) ? w.summary.actionPlan.length : -1,
+      const ts = await prisma.teaching_sessions.findUnique({ where: { id: r.teachingSessionId as string } });
+      const w: unknown = ts?.wrapup ? JSON.parse(ts.wrapup) : null;
+      const wSummary = asRecord(asRecord(w).summary);
+      r.wrapupTakeaways = {
+        key: Array.isArray(wSummary.keyTakeaways) ? wSummary.keyTakeaways.length : -1,
+        plan: Array.isArray(wSummary.actionPlan) ? wSummary.actionPlan.length : -1,
       };
     } catch { /* 单条回填失败不阻塞聚类 */ }
   }
@@ -477,7 +556,7 @@ export async function main() {
       wrapupPresent: r.wrapupPresent ?? null,
       verdict: r.report?.verdict ?? null,
       scores: r.report?.scores ?? null,
-      findingCodes: (r.report?.findings || []).map((f: any) => f.code),
+      findingCodes: (r.report?.findings || []).map((f) => f.code),
       error: r.error ?? null,
     })),
     clusters,

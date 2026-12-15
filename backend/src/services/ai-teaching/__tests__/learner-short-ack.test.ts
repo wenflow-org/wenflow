@@ -15,7 +15,7 @@ describe('computeLearnerShortAckStreak（学员短确认收口）', () => {
       { role: 'assistant', content: '嗯，就按这个走。' },
       { role: 'user', content: '收到' },
     ];
-    expect(computeLearnerShortAckStreak(messages as any)).toBe(3);
+    expect(computeLearnerShortAckStreak(messages)).toBe(3);
   });
 
   it('较长/实质回合打断计数', () => {
@@ -23,7 +23,7 @@ describe('computeLearnerShortAckStreak（学员短确认收口）', () => {
       { role: 'user', content: '马上去' },
       { role: 'user', content: '我这就按这个口径把三条线都走一遍再贴给你' },
     ];
-    expect(computeLearnerShortAckStreak(messages as any)).toBe(0);
+    expect(computeLearnerShortAckStreak(messages)).toBe(0);
   });
 
   it('问句打断计数；教师回合不参与计数', () => {
@@ -33,11 +33,11 @@ describe('computeLearnerShortAckStreak（学员短确认收口）', () => {
       { role: 'assistant', content: '行，我再讲一遍。' },
       { role: 'user', content: '好' },
     ];
-    expect(computeLearnerShortAckStreak(messages as any)).toBe(1);
+    expect(computeLearnerShortAckStreak(messages)).toBe(1);
   });
 
   it('空消息/无学员回合 → 0', () => {
-    expect(computeLearnerShortAckStreak([] as any)).toBe(0);
-    expect(computeLearnerShortAckStreak([{ role: 'assistant', content: '上课了' }] as any)).toBe(0);
+    expect(computeLearnerShortAckStreak([])).toBe(0);
+    expect(computeLearnerShortAckStreak([{ role: 'assistant', content: '上课了' }])).toBe(0);
   });
 });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * 误解台账 `evidence` 的**逐字核对**（2026-09-23 采纳外部评审建议）。
  *
@@ -10,7 +9,22 @@ const mockCallPrompt = jest.fn();
 
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
-import { teachingTurnAgentHandler, isVerbatimEvidence, type TeachingTurnInput } from '../index';
+import {
+  teachingTurnAgentHandler,
+  isVerbatimEvidence,
+  type TeachingTurnInput,
+  type TeachingTurnOutput,
+} from '../index';
+
+type TeachingTestOutput = Omit<TeachingTurnOutput, 'analysis'> & {
+  analysis: Omit<TeachingTurnOutput['analysis'], 'misconceptions'> & {
+    misconceptions?: Array<
+      NonNullable<TeachingTurnOutput['analysis']['misconceptions']>[number] & {
+        evidenceParaphrased?: boolean;
+      }
+    >;
+  };
+};
 
 const STUDENT = '我觉得「绝对值」就是把负号去掉，所以 |-3| 和 -3 是一回事';
 
@@ -47,33 +61,37 @@ function basePayload(evidence: string) {
   };
 }
 
-async function runWith(evidence: string): Promise<any> {
+type MockPromptSpec = {
+  normalizeOutput: (parsed: unknown, input: TeachingTurnInput) => TeachingTurnOutput;
+};
+
+async function runWith(evidence: string): Promise<TeachingTestOutput> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: MockPromptSpec) => ({
     success: true,
     output: spec.normalizeOutput(basePayload(evidence), input),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  return output.internal?.ext?.teaching as TeachingTestOutput;
 }
 
 /** 指定学生本轮原话的变体（转述容忍测试用：haystack 不同，证据判定结果不同） */
-async function runWithLearner(evidence: string, learnerMessage: string): Promise<any> {
+async function runWithLearner(evidence: string, learnerMessage: string): Promise<TeachingTestOutput> {
   const customInput: TeachingTurnInput = {
     ...input,
     messages: learnerMessage ? [{ role: 'user', content: learnerMessage }] : [],
   };
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: MockPromptSpec) => ({
     success: true,
     output: spec.normalizeOutput(basePayload(evidence), customInput),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(customInput);
-  return (output.internal?.ext as any)?.teaching;
+  return output.internal?.ext?.teaching as TeachingTestOutput;
 }
 
 describe('misconceptions.evidence 逐字核对', () => {

@@ -1,7 +1,8 @@
 import { estimateTextTokens, teachingContextCompressionService } from '../TeachingContextCompressionService';
+import type { TeachingSessionMessage } from '../TeachingSessionRepository';
 
-function makeMessage(role: 'user' | 'assistant', content: string, i: number) {
-  return { role, content, timestamp: new Date().toISOString(), textLength: content.length, id: `m${i}` } as any;
+function makeMessage(role: 'user' | 'assistant', content: string, i: number): TeachingSessionMessage & { textLength: number; id: string } {
+  return { role, content, timestamp: new Date().toISOString(), textLength: content.length, id: `m${i}` };
 }
 
 describe('TeachingContextCompressionService（百万上下文 80% 触发 + 可见对话修复）', () => {
@@ -52,9 +53,10 @@ describe('教师上下文不携带旧白板正文（SSOT 污染防线）', () =>
       },
       makeMessage('user', '嗯', 1),
     ];
-    const result = teachingContextCompressionService.compress(messages as any);
+    const result = teachingContextCompressionService.compress(messages as TeachingSessionMessage[]);
     expect(result.messages).toHaveLength(2);
-    expect((result.messages[0] as any).figures).toBeUndefined();
+    const first = result.messages[0] as typeof result.messages[number] & { figures?: unknown };
+    expect(first.figures).toBeUndefined();
     expect(JSON.stringify(result.messages)).not.toContain('错误结论');
   });
 });

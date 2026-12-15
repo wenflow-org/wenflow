@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 课堂阶段协议（2026-11-26 课堂重设计）。
  *
@@ -1014,7 +1013,7 @@ export function settleLessonPhase(state: LessonPhaseState, outcome: LessonPhaseT
 }
 
 /** 给前端/管理端看的阶段摘要（随回合响应与 detail 下发）。 */
-export function lessonPhaseSummary(view: LessonPhaseTurnView | null): Record<string, any> | null {
+export function lessonPhaseSummary(view: LessonPhaseTurnView | null): Record<string, unknown> | null {
   if (!view) return null;
   return {
     phase: view.state.phase,

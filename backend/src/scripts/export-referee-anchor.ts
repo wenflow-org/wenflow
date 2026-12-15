@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * Referee 人工锚点抽样导出（2026-11-19，P2 效度闭环）。
  *
@@ -26,32 +25,42 @@ function arg(name: string, fallback = ''): string {
   return hit ? hit.slice(name.length + 3) : fallback;
 }
 
-function readJsonl(file: string): Array<Record<string, any>> {
+type JsonRecord = Record<string, unknown>;
+
+function readJsonl(file: string): Array<JsonRecord> {
   return fs.readFileSync(file, 'utf8')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => safeJsonParse<Record<string, any>>(line, {}));
+    .map((line) => safeJsonParse<JsonRecord>(line, {}));
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function collectSamples(rows: Array<{ id: string; stageResults: string | null }>): RefereeAnchorSample[] {
   const samples: RefereeAnchorSample[] = [];
   for (const row of rows) {
-    const state = safeJsonParse<Record<string, any>>(row.stageResults, {});
-    const reports = Array.isArray(state?.blackbox?.refereeReports) ? state.blackbox.refereeReports : [];
+    const state = safeJsonParse<JsonRecord>(row.stageResults, {});
+    const blackbox = isRecord(state.blackbox) ? state.blackbox : {};
+    const reports = Array.isArray(blackbox.refereeReports) ? blackbox.refereeReports : [];
     for (const record of reports) {
-      const report = record?.report || {};
+      if (!isRecord(record)) continue;
+      const report = isRecord(record.report) ? record.report : {};
+      const experiment = isRecord(state.experiment) ? state.experiment : {};
+      const scores = isRecord(report.scores) ? report.scores : {};
       samples.push({
         sessionId: row.id,
-        runId: String(record?.runId || state?.experiment?.runId || ''),
-        reportId: String(record?.id || ''),
-        verdict: String(report?.verdict || ''),
-        overall: typeof report?.scores?.overall === 'number' ? report.scores.overall : null,
-        scores: report?.scores && typeof report.scores === 'object' ? report.scores : {},
-        findings: Array.isArray(report?.findings) ? report.findings : [],
-        reportVersion: typeof record?.reportVersion === 'string' ? record.reportVersion : undefined,
-        inputFingerprint: typeof record?.inputFingerprint === 'string' ? record.inputFingerprint : undefined,
-        evaluatedAt: typeof record?.evaluatedAt === 'string' ? record.evaluatedAt : undefined,
+        runId: String(record.runId || experiment.runId || ''),
+        reportId: String(record.id || ''),
+        verdict: String(report.verdict || ''),
+        overall: typeof scores.overall === 'number' ? scores.overall : null,
+        scores: scores as RefereeAnchorSample['scores'],
+        findings: (Array.isArray(report.findings) ? report.findings : []) as RefereeAnchorSample['findings'],
+        reportVersion: typeof record.reportVersion === 'string' ? record.reportVersion : undefined,
+        inputFingerprint: typeof record.inputFingerprint === 'string' ? record.inputFingerprint : undefined,
+        evaluatedAt: typeof record.evaluatedAt === 'string' ? record.evaluatedAt : undefined,
       });
     }
   }
@@ -78,10 +87,12 @@ async function main() {
 
   if (labelsPath) {
     const labels = readJsonl(labelsPath);
-    const bySession = new Map(labels.map((item) => [String(item.sessionId || ''), item.human]));
+    const bySession = new Map<string, unknown>(
+      labels.map((item) => [String(item.sessionId || ''), item.human])
+    );
     for (const item of sample) {
       const human = bySession.get(item.sessionId);
-      if (human) item.human = human;
+      if (isRecord(human)) item.human = human as unknown as NonNullable<RefereeAnchorSample['human']>;
     }
     const agreement = summarizeRefereeAnchorAgreement(sample);
     console.log('[referee-anchor] 一致性', JSON.stringify(agreement, null, 2));

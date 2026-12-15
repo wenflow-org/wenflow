@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 教学回合的独立准备/收尾助手（2026-11-19 从 teaching-turn-engine 拆出，压到分层硬顶以内）。
  * 只放不依赖回合内可变状态的纯函数与小助手；processStudentMessage 主回路仍留在引擎。
@@ -337,7 +336,7 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
       ),
       context,
     );
-    let parsed: any = null;
+    let parsed: unknown = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         // 首试 60s；重试只给 30s（2026-12-01）：上游首字慢时两次都等满 60s 会把开课拖到
@@ -493,7 +492,7 @@ export async function generateExitTicketForLesson(input: {
     hasIndependentEvidence: independentNames.has(kc.name.trim()),
   }));
   try {
-    const result: any = await executeSkill(definition, {
+    const result = await executeSkill(definition, {
       subject: input.subject,
       topic: input.topic,
       taskTitle: input.taskTitle,
@@ -503,13 +502,18 @@ export async function generateExitTicketForLesson(input: {
       ...(input.avoidQuestions?.length
         ? { avoidQuestions: input.avoidQuestions.slice(-12).map((item) => String(item).slice(0, 240)) }
         : {}),
-    } as any);
+    }) as {
+      success?: boolean;
+      error?: string | { message?: string } | null;
+      output?: unknown;
+    } | null | undefined;
     if (result?.success === false) {
       throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'EXIT_TICKET_FAILED');
     }
-    const out: any = result?.output ?? result;
+    const out = result?.output ?? result;
     const question = parseAssessmentQuestion(out);
-    const conceptName = coreKcs.find((kc) => kc.name === out?.conceptName)?.name;
+    const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
+    const conceptName = coreKcs.find((kc) => kc.name === outRecord?.conceptName)?.name;
     if (!question || !conceptName) return null;
     return {
       id: `et_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -616,7 +620,7 @@ export async function gradePendingExitTicket(input: {
   kind?: string;
   message: string;
   /** 本课会话状态：仅用于取判分上下文（材料/板书口径），不参与判分口径本身 */
-  teachingState?: Record<string, any> | null;
+  teachingState?: Record<string, unknown> | null;
 }): Promise<{
   state: ExitTicket | null;
   history: ExitTicket[];

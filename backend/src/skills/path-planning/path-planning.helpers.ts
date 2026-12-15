@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态路径规划载荷校验与归一化 */
 import type { AgentOutput, MilestoneOutput } from '../../agents/protocol';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { logger } from '../../utils/logger';
@@ -11,7 +10,7 @@ import { assessMaterialRefCoverage } from '../../services/materials/material-ref
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import { formatScopeForPrompt, measureScopeCoverage, type SubjectScope } from '../../services/learning/subject-scopes';
 
-export function normalizePromptString(value: any): string | null {
+export function normalizePromptString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
@@ -22,18 +21,25 @@ export function normalizePromptString(value: any): string | null {
  * 具体缺口并重写一次（现有 retryStrategy.maxAttempts=2）。持久化前还有一道硬阻断，
  * 防止模型第二次仍不写 rationale 时把不可追溯的路径落成 active。
  */
-export function readClarificationFromPathInput(input: any): unknown {
-  return input?.metadata?.normalizedInput?.clarification
-    ?? input?.metadata?.clarification
+export function readClarificationFromPathInput(input: unknown): unknown {
+  const record = input as {
+    metadata?: {
+      normalizedInput?: { clarification?: unknown };
+      clarification?: unknown;
+    };
+  } | null | undefined;
+  return record?.metadata?.normalizedInput?.clarification
+    ?? record?.metadata?.clarification
     ?? null;
 }
 
-export function readMilestonesForRationaleAudit(parsed: any): unknown[] {
-  const plan = parsed?.path || parsed;
+export function readMilestonesForRationaleAudit(parsed: unknown): unknown[] {
+  const record = parsed as { path?: unknown; milestones?: unknown } | null | undefined;
+  const plan = (record?.path || record) as { milestones?: unknown } | null | undefined;
   return Array.isArray(plan?.milestones) ? plan.milestones : [];
 }
 
-export function normalizePromptStringArray(value: any): string[] {
+export function normalizePromptStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
     .map((item) => normalizePromptString(item))
@@ -47,35 +53,46 @@ export function normalizePromptStringArray(value: any): string[] {
  * 但本 skill 的输入构造函数此前不包含它 → 规则 53「按已学证据校准首版难度与前置假设」永不生效
  * （路径生成实际上没看学习者证据）。这里做形状收敛 + 上限保护，避免把整份投影塞进提示词。
  */
-export function buildLearningContextForPrompt(raw: any): Record<string, unknown> | null {
+export function buildLearningContextForPrompt(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null;
-  const labels = (value: any, limit: number): string[] =>
+  const source = raw as Record<string, unknown>;
+  const labels = (value: unknown, limit: number): string[] =>
     (Array.isArray(value) ? value : [])
-      .map((item) => normalizePromptString(item?.label || item?.conceptKey || item?.name || (typeof item === 'string' ? item : null)))
+      .map((item) => {
+        if (typeof item === 'string') return normalizePromptString(item);
+        if (!item || typeof item !== 'object') return null;
+        const entry = item as { label?: unknown; conceptKey?: unknown; name?: unknown };
+        return normalizePromptString(entry.label || entry.conceptKey || entry.name || null);
+      })
       .filter((item): item is string => !!item)
       .slice(0, limit);
-  const confusions = (Array.isArray(raw.recurringConfusions) ? raw.recurringConfusions : [])
+  const confusions = (Array.isArray(source.recurringConfusions) ? source.recurringConfusions : [])
     .slice(0, 5)
-    .map((item: any) => ({
-      concept: normalizePromptString(item?.concept)?.slice(0, 40) || null,
-      note: normalizePromptString(item?.note)?.slice(0, 60) || null,
-      count: Number(item?.count) || 0,
-    }))
+    .map((item) => {
+      const entry = item && typeof item === 'object'
+        ? item as { concept?: unknown; note?: unknown; count?: unknown }
+        : {};
+      return {
+        concept: normalizePromptString(entry.concept)?.slice(0, 40) || null,
+        note: normalizePromptString(entry.note)?.slice(0, 60) || null,
+        count: Number(entry.count) || 0,
+      };
+    })
     .filter((item: { concept: string | null }) => !!item.concept);
 
   return {
-    hasLearningHistory: raw.hasLearningHistory === true,
-    masteredConcepts: labels(raw.masteredConcepts, 8),
-    fragileConcepts: labels(raw.fragileConcepts, 8),
-    strugglingConcepts: labels(raw.strugglingConcepts, 8),
-    blockedFoundations: labels(raw.blockedFoundations, 5),
+    hasLearningHistory: source.hasLearningHistory === true,
+    masteredConcepts: labels(source.masteredConcepts, 8),
+    fragileConcepts: labels(source.fragileConcepts, 8),
+    strugglingConcepts: labels(source.strugglingConcepts, 8),
+    blockedFoundations: labels(source.blockedFoundations, 5),
     recurringConfusions: confusions,
-    conceptLedgerSize: Number(raw.conceptLedgerSize) || 0,
-    recommendedPacing: normalizePromptString(raw.recommendedPacing),
-    recentTrend: normalizePromptString(raw.recentTrend),
-    fatigueRisk: normalizePromptString(raw.fatigueRisk),
-    paceMode: normalizePromptString(raw.paceMode),
-    challengeLevelCap: normalizePromptString(raw.challengeLevelCap),
+    conceptLedgerSize: Number(source.conceptLedgerSize) || 0,
+    recommendedPacing: normalizePromptString(source.recommendedPacing),
+    recentTrend: normalizePromptString(source.recentTrend),
+    fatigueRisk: normalizePromptString(source.fatigueRisk),
+    paceMode: normalizePromptString(source.paceMode),
+    challengeLevelCap: normalizePromptString(source.challengeLevelCap),
   };
 }
 
@@ -85,32 +102,37 @@ export function buildLearningContextForPrompt(raw: any): Record<string, unknown>
  *   - 概念描述字段名归一（模型偶发写成 understanding/desc）。
  * 实测（2026-09-22）：`fields contract violation: totalMilestones(missing-required)` 是生产失败之一。
  */
-export function coercePathPlanningParsed(parsed: any, materials?: PromptMaterial[] | null) {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-  const out: any = { ...parsed };
+export function coercePathPlanningParsed(parsed: unknown, materials?: PromptMaterial[] | null): Record<string, unknown> {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
   if (!Number.isFinite(Number(out.totalMilestones)) && Array.isArray(out.milestones)) {
     out.totalMilestones = out.milestones.length;
   }
   // materialRefs：逐字核对（编造的引用在这里就被丢掉，不进下游）
   if (Array.isArray(out.milestones) && Array.isArray(materials) && materials.length) {
-    out.milestones = out.milestones.map((milestone: any) => {
+    out.milestones = out.milestones.map((milestone) => {
       if (!milestone || typeof milestone !== 'object') return milestone;
-      const refs = normalizeMaterialRefs(milestone.materialRefs, materials);
-      const next = { ...milestone };
+      const entry = milestone as Record<string, unknown>;
+      const refs = normalizeMaterialRefs(entry.materialRefs, materials);
+      const next = { ...entry };
       if (refs.length) next.materialRefs = refs;
       else delete next.materialRefs;
       return next;
     });
   }
   const core = out.cognitiveCore;
-  if (core && typeof core === 'object' && !Array.isArray(core) && Array.isArray(core.coreConcepts)) {
-    core.coreConcepts = core.coreConcepts.map((concept: any) => {
-      if (!concept || typeof concept !== 'object') return concept;
-      const description = typeof concept.description === 'string' && concept.description
-        ? concept.description
-        : (concept.understanding || concept.desc || '');
-      return { ...concept, description };
-    });
+  if (core && typeof core === 'object' && !Array.isArray(core)) {
+    const coreRecord = core as Record<string, unknown>;
+    if (Array.isArray(coreRecord.coreConcepts)) {
+      coreRecord.coreConcepts = coreRecord.coreConcepts.map((concept) => {
+        if (!concept || typeof concept !== 'object') return concept;
+        const entry = concept as Record<string, unknown>;
+        const description = typeof entry.description === 'string' && entry.description
+          ? entry.description
+          : (entry.understanding || entry.desc || '');
+        return { ...entry, description };
+      });
+    }
   }
   return out;
 }
@@ -168,15 +190,17 @@ const RETIRED_CONSERVATION_CEILING = 1.8;
 export const MILESTONE_COUNT_HARD_CAP = 8;
 
 export function reportBudgetConservation(
-  milestones: any,
-  hints: any,
+  milestones: unknown,
+  hints: unknown,
 ): { totalAfter: number; report: BudgetConservationReport | null } {
   const round1 = (v: number) => Math.round(v * 10) / 10;
   const noop = { totalAfter: 0, report: null as BudgetConservationReport | null };
   if (!Array.isArray(milestones) || milestones.length === 0) return noop;
-  const target = Number(hints?.targetTotalHours);
-  const hours: number[] = milestones.map((m: any) => {
-    const v = Number(m?.estimatedHours);
+  const hintRecord = (hints && typeof hints === 'object' ? hints : {}) as Record<string, unknown>;
+  const target = Number(hintRecord.targetTotalHours);
+  const hours: number[] = milestones.map((m) => {
+    const entry = m as { estimatedHours?: unknown } | null | undefined;
+    const v = Number(entry?.estimatedHours);
     return Number.isFinite(v) && v > 0 ? v : 0;
   });
   const totalAfter = round1(hours.reduce((acc: number, h: number) => acc + h, 0));
@@ -188,10 +212,12 @@ export function reportBudgetConservation(
     return { totalAfter, report: null };
   }
   // ---- 以下只是旧规则的分类演算：结果只进报告，不回写 milestones ----
-  const perStageCap = ((Number(hints?.subtasksPerStageRange?.[1]) || 8) * (Number(hints?.subtaskMinutesRange?.[1]) || 60)) / 60;
+  const subtasksPerStageRange = hintRecord.subtasksPerStageRange as ArrayLike<unknown> | null | undefined;
+  const subtaskMinutesRange = hintRecord.subtaskMinutesRange as ArrayLike<unknown> | null | undefined;
+  const perStageCap = ((Number(subtasksPerStageRange?.[1]) || 8) * (Number(subtaskMinutesRange?.[1]) || 60)) / 60;
   const n = milestones.length;
   const capacitySum = perStageCap * n;
-  const stageAnchor = Math.min(Number(hints?.targetHoursPerMilestone) || target / n, perStageCap);
+  const stageAnchor = Math.min(Number(hintRecord.targetHoursPerMilestone) || target / n, perStageCap);
   const filled = hours.map((h: number) => (h > 0 ? h : Math.max(0.5, stageAnchor)));
   const before = round1(filled.reduce((acc: number, h: number) => acc + h, 0));
   const floor = RETIRED_CONSERVATION_FLOOR * target;
@@ -303,14 +329,16 @@ export function buildPathValidationRepairNotice(failureReason: string): string {
  * 但它从头到尾没有出现过任何一个物理实体——这种路径不是课，是自我复盘。
  * 反面样本（分布式课）三个阶段都点名了共识/多数派/任期/日志，判定通过。
  */
-export function validateScopeBinding(parsed: any, scope: SubjectScope | null) {
+export function validateScopeBinding(parsed: unknown, scope: SubjectScope | null) {
   if (!scope) return { valid: true as const };
-  const milestones = Array.isArray(parsed?.milestones) ? parsed.milestones : [];
+  const parsedRecord = parsed as { milestones?: unknown } | null | undefined;
+  const milestones = Array.isArray(parsedRecord?.milestones) ? parsedRecord.milestones : [];
   if (!milestones.length) return { valid: true as const };
   // 用短词（term）判命中：阶段标题写的是自然语言，不会逐字复述标签全称
   const terms = scope.entries.map((entry) => entry.term).filter(Boolean);
-  const namesEntity = (milestone: any) => {
-    const text = [String(milestone?.title || ''), String(milestone?.description || ''), String(milestone?.goal || '')].join(' ');
+  const namesEntity = (milestone: unknown) => {
+    const entry = milestone as { title?: unknown; description?: unknown; goal?: unknown } | null | undefined;
+    const text = [String(entry?.title || ''), String(entry?.description || ''), String(entry?.goal || '')].join(' ');
     return terms.some((term) => text.includes(term));
   };
   const named = milestones.filter(namesEntity).length;
@@ -327,12 +355,15 @@ export function validateScopeBinding(parsed: any, scope: SubjectScope | null) {
  * ——模型被要求引用一份自己看不到的契约（c02 两次 CLARIFICATION_RATIONALE_NOT_SATISFIED 的直接原因）。
  * 这里按契约结构显式投影，无值时不出现该键。
  */
-export function buildPromptFriendlyClarification(clarification: any) {
+export function buildPromptFriendlyClarification(clarification: unknown) {
   if (!clarification || typeof clarification !== 'object') return null;
-  const core = clarification.core && typeof clarification.core === 'object' ? clarification.core : {};
-  const baseline = clarification.baseline && typeof clarification.baseline === 'object' ? clarification.baseline : {};
-  const stopping = clarification.stopping && typeof clarification.stopping === 'object' ? clarification.stopping : {};
-  const constraints = clarification.constraints && typeof clarification.constraints === 'object' ? clarification.constraints : null;
+  const source = clarification as Record<string, unknown>;
+  const core: Record<string, unknown> = source.core && typeof source.core === 'object' ? source.core as Record<string, unknown> : {};
+  const baseline: Record<string, unknown> = source.baseline && typeof source.baseline === 'object' ? source.baseline as Record<string, unknown> : {};
+  const stopping: Record<string, unknown> = source.stopping && typeof source.stopping === 'object' ? source.stopping as Record<string, unknown> : {};
+  const constraints: Record<string, unknown> | null = source.constraints && typeof source.constraints === 'object'
+    ? source.constraints as Record<string, unknown>
+    : null;
   return {
     core: {
       question: normalizePromptString(core.question),
@@ -360,48 +391,71 @@ export function buildPromptFriendlyClarification(clarification: any) {
           },
         }
       : {}),
-    assumptions: normalizePromptStringArray(clarification.assumptions),
-    blockingNeed: normalizePromptString(clarification.blockingNeed),
-    unknowns: Array.isArray(clarification.unknowns)
-      ? clarification.unknowns.map((item: any) => ({
-          id: normalizePromptString(item?.id),
-          question: normalizePromptString(item?.question),
-          planImpact: normalizePromptString(item?.planImpact),
-          discriminates: normalizePromptStringArray(item?.discriminates),
-        }))
+    assumptions: normalizePromptStringArray(source.assumptions),
+    blockingNeed: normalizePromptString(source.blockingNeed),
+    unknowns: Array.isArray(source.unknowns)
+      ? source.unknowns.map((item) => {
+          const entry = item && typeof item === 'object'
+            ? item as { id?: unknown; question?: unknown; planImpact?: unknown; discriminates?: unknown }
+            : {};
+          return {
+            id: normalizePromptString(entry.id),
+            question: normalizePromptString(entry.question),
+            planImpact: normalizePromptString(entry.planImpact),
+            discriminates: normalizePromptStringArray(entry.discriminates),
+          };
+        })
       : [],
   };
 }
 
-export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
+export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
   if (!normalizedInput || typeof normalizedInput !== 'object') return null;
+  const source = normalizedInput as Record<string, unknown>;
+  const asRecord = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
-  const learnerProfile = normalizedInput.learnerProfile && typeof normalizedInput.learnerProfile === 'object'
-    ? normalizedInput.learnerProfile
-    : {};
-  const problemSpace = normalizedInput.problemSpace && typeof normalizedInput.problemSpace === 'object'
-    ? normalizedInput.problemSpace
-    : {};
-  const resources = normalizedInput.resources && typeof normalizedInput.resources === 'object'
-    ? normalizedInput.resources
-    : {};
-  const successCriteria = normalizedInput.successCriteria && typeof normalizedInput.successCriteria === 'object'
-    ? normalizedInput.successCriteria
-    : {};
-  const confirmedProposal = normalizedInput.confirmedProposal && typeof normalizedInput.confirmedProposal === 'object'
-    ? normalizedInput.confirmedProposal
+  const learnerProfile = asRecord(source.learnerProfile);
+  const problemSpace = asRecord(source.problemSpace);
+  const resources = asRecord(source.resources);
+  const successCriteria = asRecord(source.successCriteria);
+  const confirmedProposal = source.confirmedProposal && typeof source.confirmedProposal === 'object'
+    ? source.confirmedProposal as Record<string, unknown>
     : null;
-  const planningHints = normalizedInput.planningHints && typeof normalizedInput.planningHints === 'object'
-    ? normalizedInput.planningHints
+  const planningHints = source.planningHints && typeof source.planningHints === 'object'
+    ? source.planningHints as Record<string, unknown>
     : null;
-  const clarification = buildPromptFriendlyClarification(normalizedInput.clarification);
+  const clarification = buildPromptFriendlyClarification(source.clarification);
+  const pathTopologyHint = source.pathTopologyHint;
+  const currentBaseline = asRecord(learnerProfile.currentBaseline);
+  const entryState = learnerProfile.entryState;
+  const intentType = normalizePromptString(learnerProfile.intentType);
+  const skillNature = normalizePromptString(learnerProfile.skillNature);
+  const platformJudgment = normalizePromptString(learnerProfile.platformJudgment);
+  const targetDiscipline = normalizePromptString(learnerProfile.targetDiscipline);
+  const applicationContext = normalizePromptString(learnerProfile.applicationContext);
+  const materials = buildPromptFriendlyMaterials(resources.materials);
+  const learnerLearningContext = buildLearningContextForPrompt(source.learnerLearningContext);
+  const timeDimensions = source.timeDimensions && typeof source.timeDimensions === 'object'
+    ? source.timeDimensions as Record<string, unknown>
+    : null;
+  const sessionsLengthMin = timeDimensions?.sessionsLengthMin;
+  const deadlineDate = timeDimensions?.deadlineDate;
+  const timeModelVersion = timeDimensions?.timeModelVersion;
+  const understanding = source.understanding && typeof source.understanding === 'object'
+    ? source.understanding as Record<string, unknown>
+    : null;
+  const adjustments = normalizePromptString(understanding?.adjustments);
+  const schoolAnchor = source.schoolAnchor && typeof source.schoolAnchor === 'object'
+    ? source.schoolAnchor as Record<string, unknown>
+    : null;
   return {
     normalizedInput: {
-      version: normalizePromptString(normalizedInput.version) || '1.0',
+      version: normalizePromptString(source.version) || '1.0',
       // 拓扑强信号（2026-11-18 引入，2026-11-19 审计修复）：定帧层写在 normalizedInput 顶层，
       // 但本投影逐字段重建时漏了它 ⇒ 规则「pathTopologyHint 存在时必须采纳」永远拿不到输入。
-      ...(normalizedInput.pathTopologyHint === 'exam' || normalizedInput.pathTopologyHint === 'exploratory'
-        ? { pathTopologyHint: normalizedInput.pathTopologyHint }
+      ...(pathTopologyHint === 'exam' || pathTopologyHint === 'exploratory'
+        ? { pathTopologyHint }
         : {}),
       // 澄清契约：prompt 里的 rationale 规则必须以它为依据（2026-11-24 补投影）。
       ...(clarification ? { clarification } : {}),
@@ -416,32 +470,32 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         constraintsAndBoundaries: normalizePromptStringArray(learnerProfile.constraintsAndBoundaries),
         suspectedPrerequisites: normalizePromptStringArray(learnerProfile.suspectedPrerequisites),
         currentBaseline: {
-          level: normalizePromptString(learnerProfile.currentBaseline?.level),
-          evidence: normalizePromptString(learnerProfile.currentBaseline?.evidence),
+          level: normalizePromptString(currentBaseline.level),
+          evidence: normalizePromptString(currentBaseline.evidence),
         },
         // 进入态/内容分型：定帧层已写入 learnerProfile，但本投影是逐字段白名单重建；
         // 不补进来则 path-planning 规则里的 entryState 永远读不到。无值时不出现键。
-        ...(learnerProfile.entryState === 'focused' || learnerProfile.entryState === 'exploratory'
-          ? { entryState: learnerProfile.entryState }
+        ...(entryState === 'focused' || entryState === 'exploratory'
+          ? { entryState }
           : {}),
-        ...(normalizePromptString(learnerProfile.intentType)
-          ? { intentType: normalizePromptString(learnerProfile.intentType) }
+        ...(intentType
+          ? { intentType }
           : {}),
         // 技能性质 / 平台可判定性：定帧层早已把它们写在 learnerProfile 内
         // （path.coordinator.ts:403-430 生产、path-planning-hints.ts:1443-1459 透传），但本投影是
         // 逐字段白名单重建，与 schoolAnchor 同型地被静默裁掉 ⇒ path-planning 载荷里一次都不出现。
         // 无值时不出键（与定帧层同口径：判不出就按通用口径处理）。
-        ...(normalizePromptString(learnerProfile.skillNature)
-          ? { skillNature: normalizePromptString(learnerProfile.skillNature) }
+        ...(skillNature
+          ? { skillNature }
           : {}),
-        ...(normalizePromptString(learnerProfile.platformJudgment)
-          ? { platformJudgment: normalizePromptString(learnerProfile.platformJudgment) }
+        ...(platformJudgment
+          ? { platformJudgment }
           : {}),
-        ...(normalizePromptString(learnerProfile.targetDiscipline)
-          ? { targetDiscipline: normalizePromptString(learnerProfile.targetDiscipline) }
+        ...(targetDiscipline
+          ? { targetDiscipline }
           : {}),
-        ...(normalizePromptString(learnerProfile.applicationContext)
-          ? { applicationContext: normalizePromptString(learnerProfile.applicationContext) }
+        ...(applicationContext
+          ? { applicationContext }
           : {}),
       },
       problemSpace: {
@@ -459,8 +513,8 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         // 资料包（用户附件在前、联网采集在后）：**必须进提示词**，否则规则"路径必须长在资料上"
         // 永远拿不到资料（2026-09-22 实测：装配层送达了、投影层却把它裁掉 ⇒ 模型看不见）。
         // 无资料时不出现该键，冷启动行为不变。
-        ...(buildPromptFriendlyMaterials(resources.materials)
-          ? { materials: buildPromptFriendlyMaterials(resources.materials) }
+        ...(materials
+          ? { materials }
           : {}),
       },
       successCriteria: {
@@ -481,55 +535,60 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: any) {
         scopeSize: planningHints.scopeSize === 'micro' || planningHints.scopeSize === 'small' || planningHints.scopeSize === 'medium' || planningHints.scopeSize === 'large'
           ? planningHints.scopeSize
           : null,
-        milestoneRange: Array.isArray(planningHints.milestoneRange) ? planningHints.milestoneRange : null,
-        conceptRange: Array.isArray(planningHints.conceptRange) ? planningHints.conceptRange : null,
+        milestoneRange: Array.isArray(planningHints.milestoneRange) ? planningHints.milestoneRange as unknown[] : null,
+        conceptRange: Array.isArray(planningHints.conceptRange) ? planningHints.conceptRange as unknown[] : null,
         // 单次坐姿上限（物理盒）：只约束单节不要塞满，不参与阶段数/课数配额。
-        subtaskMinutesRange: Array.isArray(planningHints.subtaskMinutesRange) ? planningHints.subtaskMinutesRange : null,
+        subtaskMinutesRange: Array.isArray(planningHints.subtaskMinutesRange) ? planningHints.subtaskMinutesRange as unknown[] : null,
       } : null,
-      prerequisiteCheckResults: Array.isArray(normalizedInput.prerequisiteCheckResults)
-        ? normalizedInput.prerequisiteCheckResults.map((item: any) => ({
-            probeId: normalizePromptString(item?.probeId),
-            targetConcept: normalizePromptString(item?.targetConcept),
-            userAnswer: normalizePromptString(item?.userAnswer),
-            isCorrect: typeof item?.isCorrect === 'boolean' ? item.isCorrect : undefined,
-          }))
+      prerequisiteCheckResults: Array.isArray(source.prerequisiteCheckResults)
+        ? source.prerequisiteCheckResults.map((item) => {
+            const entry = item && typeof item === 'object'
+              ? item as { probeId?: unknown; targetConcept?: unknown; userAnswer?: unknown; isCorrect?: unknown }
+              : {};
+            return {
+              probeId: normalizePromptString(entry.probeId),
+              targetConcept: normalizePromptString(entry.targetConcept),
+              userAnswer: normalizePromptString(entry.userAnswer),
+              isCorrect: typeof entry.isCorrect === 'boolean' ? entry.isCorrect : undefined,
+            };
+          })
         : null,
-      timeDimensions: normalizedInput.timeDimensions && typeof normalizedInput.timeDimensions === 'object'
+      timeDimensions: timeDimensions
         ? {
             // 时间降维（2026-11-24）：只保留两条物理边界。旧时间字段（totalWeeks / estimatedHours /
             // sessionsPerWeek / totalSessions / calendarCapacityHours / scopeAnchorHours /
             // objectiveScopeHours）不再进入提示词，避免模型按小时容器配平。
-            sessionsLengthMin: Number.isFinite(normalizedInput.timeDimensions.sessionsLengthMin) ? normalizedInput.timeDimensions.sessionsLengthMin : null,
-            deadlineDate: typeof normalizedInput.timeDimensions.deadlineDate === 'string' ? normalizedInput.timeDimensions.deadlineDate : null,
-            timeModelVersion: Number.isFinite(normalizedInput.timeDimensions.timeModelVersion) ? normalizedInput.timeDimensions.timeModelVersion : null,
+            sessionsLengthMin: typeof sessionsLengthMin === 'number' && Number.isFinite(sessionsLengthMin) ? sessionsLengthMin : null,
+            deadlineDate: typeof deadlineDate === 'string' ? deadlineDate : null,
+            timeModelVersion: typeof timeModelVersion === 'number' && Number.isFinite(timeModelVersion) ? timeModelVersion : null,
           }
         : null,
       // 学习证据（规则 53 的唯一依据）：无学习历史时**不出现该键**，冷启动行为与原先完全一致
-      ...(buildLearningContextForPrompt(normalizedInput.learnerLearningContext)
-        ? { learnerLearningContext: buildLearningContextForPrompt(normalizedInput.learnerLearningContext) }
+      ...(learnerLearningContext
+        ? { learnerLearningContext }
         : {}),
       // 用户侧补充说明（「补充说明重新生成」）：core 规则明确要求消费
       // normalizedInput.understanding.adjustments，但本投影是逐字段白名单重建 ⇒ understanding 被静默丢。
       // 只透传这一个键（不平铺整个 understanding），保持白名单纪律。
-      ...(normalizePromptString(normalizedInput.understanding?.adjustments)
-        ? { understanding: { adjustments: normalizePromptString(normalizedInput.understanding?.adjustments) } }
+      ...(adjustments
+        ? { understanding: { adjustments } }
         : {}),
       // 校内锚（教材册次/考试范围/学校进度）：core 规则 37/47 明确以 normalizedInput.schoolAnchor 为依据
       // （阶段目标点明教材册次与单元、考试范围全集核对）。定帧层早已产出该键
       // （path-planning-hints.buildFramedNormalizedInput:1036），但本投影是逐字段白名单重建，
       // 白名单里没有它 ⇒ 决策层静默拿不到（阶段设计层能拿到，2026-10-17 实测）。
       // 无锚时不出现该键，冷启动行为不变。
-      ...(normalizedInput.schoolAnchor && typeof normalizedInput.schoolAnchor === 'object'
+      ...(schoolAnchor
         ? {
             schoolAnchor: {
-              textbook: normalizePromptString(normalizedInput.schoolAnchor.textbook),
-              examScope: normalizePromptString(normalizedInput.schoolAnchor.examScope),
-              schoolPace: normalizePromptString(normalizedInput.schoolAnchor.schoolPace),
+              textbook: normalizePromptString(schoolAnchor.textbook),
+              examScope: normalizePromptString(schoolAnchor.examScope),
+              schoolPace: normalizePromptString(schoolAnchor.schoolPace),
             },
           }
         : {}),
     },
-      };
+  };
 }
 
 /** 重调分区限长（token 预算）：反馈与原路径都是长文本，且会与学习者投影叠加。 */
@@ -540,28 +599,34 @@ export const REPLAN_PREVIOUS_PLAN_MAX = 2400;
  * 【被调整的原路径】渲染：只保留模型真正需要的结构信息（名称/摘要/核心概念/里程碑标题与目标），
  * 逐段限长。把旧路径 JSON 全量塞进载荷会挤掉本次生成的有效输入。
  */
-export function renderPreviousPlanForPrompt(plan: any): string {
+export function renderPreviousPlanForPrompt(plan: unknown): string {
   if (!plan || typeof plan !== 'object') return '';
+  const source = plan as Record<string, unknown>;
   const lines: string[] = [];
 
-  const name = typeof plan.name === 'string' && plan.name.trim() ? plan.name.trim() : null;
+  const name = typeof source.name === 'string' && source.name.trim() ? source.name.trim() : null;
   if (name) lines.push(`- 原路径名：${name}`);
-  const summary = typeof plan.summary === 'string' && plan.summary.trim() ? plan.summary.trim() : null;
+  const summary = typeof source.summary === 'string' && source.summary.trim() ? source.summary.trim() : null;
   if (summary) lines.push(`- 原路径摘要：${summary.slice(0, 300)}`);
 
-  const core = plan.cognitiveCore || plan.cognitiveDesign;
-  const coreConcepts = Array.isArray(core?.coreConcepts)
-    ? core.coreConcepts.map((c: any) => (typeof c?.name === 'string' ? c.name : '')).filter(Boolean)
+  const core = source.cognitiveCore || source.cognitiveDesign;
+  const coreRecord = core && typeof core === 'object' ? core as Record<string, unknown> : {};
+  const coreConcepts = Array.isArray(coreRecord.coreConcepts)
+    ? coreRecord.coreConcepts.map((c) => {
+        const entry = c && typeof c === 'object' ? c as { name?: unknown } : {};
+        return typeof entry.name === 'string' ? entry.name : '';
+      }).filter(Boolean)
     : [];
   if (coreConcepts.length > 0) lines.push(`- 原核心概念：${coreConcepts.slice(0, 10).join('、')}`);
 
-  const milestones = Array.isArray(plan.milestones) ? plan.milestones : [];
+  const milestones = Array.isArray(source.milestones) ? source.milestones : [];
   if (milestones.length > 0) {
-    const rendered = milestones.slice(0, 12).map((m: any, index: number) => {
-      const title = typeof m?.title === 'string' && m.title.trim()
-        ? m.title.trim()
-        : (typeof m?.name === 'string' && m.name.trim() ? m.name.trim() : '(未命名阶段)');
-      const goal = typeof m?.goal === 'string' && m.goal.trim() ? ` — ${m.goal.trim().slice(0, 120)}` : '';
+    const rendered = milestones.slice(0, 12).map((m, index: number) => {
+      const entry = m && typeof m === 'object' ? m as { title?: unknown; name?: unknown; goal?: unknown } : {};
+      const title = typeof entry.title === 'string' && entry.title.trim()
+        ? entry.title.trim()
+        : (typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : '(未命名阶段)');
+      const goal = typeof entry.goal === 'string' && entry.goal.trim() ? ` — ${entry.goal.trim().slice(0, 120)}` : '';
       return `  ${index + 1}. ${title}${goal}`;
     });
     lines.push(`- 原里程碑（共 ${milestones.length} 个）：\n${rendered.join('\n')}`);
@@ -576,27 +641,28 @@ export function renderPreviousPlanForPrompt(plan: any): string {
  * 评审反馈此前只被写进 replan 对象、**从不渲染**，也没有旧路径可对照 ⇒ 规则 #4「逐条修正评审反馈」
  * 完全失效，自动重规划退化成「同样输入的再次采样」（审计 P0 §1.3）。
  */
-export function renderReplanSection(replan: any): string {
+export function renderReplanSection(replan: unknown): string {
   if (!replan || typeof replan !== 'object') return '';
+  const source = replan as Record<string, unknown>;
 
-  const reviewerFeedback = typeof replan.reviewerFeedback === 'string' && replan.reviewerFeedback.trim()
-    ? replan.reviewerFeedback.trim().slice(0, REPLAN_FEEDBACK_MAX)
+  const reviewerFeedback = typeof source.reviewerFeedback === 'string' && source.reviewerFeedback.trim()
+    ? source.reviewerFeedback.trim().slice(0, REPLAN_FEEDBACK_MAX)
     : null;
   // 用户侧补充说明（「补充说明重新生成」route 写进 replan.reason）：core 规则要求与评审反馈同级消费，
   // 但此前从不渲染 ⇒ 用户可见功能实际无效（审计 P1 §2.2a）。
-  const reason = typeof replan.reason === 'string' && replan.reason.trim()
-    ? replan.reason.trim().slice(0, REPLAN_FEEDBACK_MAX)
+  const reason = typeof source.reason === 'string' && source.reason.trim()
+    ? source.reason.trim().slice(0, REPLAN_FEEDBACK_MAX)
     : null;
-  const previousPlan = renderPreviousPlanForPrompt(replan.previousPlan);
-  const freeze = Array.isArray(replan.freezeCompletedTaskIds) && replan.freezeCompletedTaskIds.length > 0
-    ? replan.freezeCompletedTaskIds.join('、')
+  const previousPlan = renderPreviousPlanForPrompt(source.previousPlan);
+  const freeze = Array.isArray(source.freezeCompletedTaskIds) && source.freezeCompletedTaskIds.length > 0
+    ? source.freezeCompletedTaskIds.join('、')
     : '无';
 
   return `
 【路径重调模式】
-- 重调模式：${replan.mode || 'overwrite'}
-- 触发来源：${replan.triggerSource || 'unknown'}
-- 源路径 ID：${replan.sourcePathId || 'unknown'}
+- 重调模式：${String(source.mode || 'overwrite')}
+- 触发来源：${String(source.triggerSource || 'unknown')}
+- 源路径 ID：${String(source.sourcePathId || 'unknown')}
 - 冻结已完成任务：${freeze}
 ${reason ? `
 【用户补充说明】（用户明确提出的调整要求，必须落实；与评审反馈冲突时以评审反馈为准）
@@ -609,7 +675,7 @@ ${reviewerFeedback}
 ${previousPlan}
 ` : ''}
 【学习者重调投影】
-${JSON.stringify(replan.learnerReplanProjection || {}, null, 2)}
+${JSON.stringify(source.learnerReplanProjection || {}, null, 2)}
 
 【重调要求】
 1. 这是对现有学习路径的调整重调，不是从零忽略已有学习历史重新规划。
@@ -657,7 +723,7 @@ export interface PathOutput {
 }
 
 export function validatePathPlanningOutput(
-  parsed: any,
+  parsed: unknown,
   /**
    * @deprecated 2026-12-09 层权责收口：阶段数不再按上游静态区间硬校验。
    * 仍接收该参数只为产出软提示（warnings），不参与 valid 判定。
@@ -676,27 +742,30 @@ export function validatePathPlanningOutput(
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_OUTPUT_NOT_OBJECT' };
   }
+  const source = parsed as Record<string, unknown>;
 
-  if (typeof parsed.name !== 'string' || !parsed.name.trim()) {
+  if (typeof source.name !== 'string' || !source.name.trim()) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_NAME_MISSING' };
   }
 
-  if (!Array.isArray(parsed.milestones) || parsed.milestones.length === 0) {
+  const rawMilestones = source.milestones;
+  if (!Array.isArray(rawMilestones) || rawMilestones.length === 0) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_MILESTONES_MISSING' };
   }
 
-  if (!parsed.cognitiveCore || typeof parsed.cognitiveCore !== 'object' || Array.isArray(parsed.cognitiveCore)) {
+  if (!source.cognitiveCore || typeof source.cognitiveCore !== 'object' || Array.isArray(source.cognitiveCore)) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_COGNITIVE_CORE_MISSING' };
   }
 
   // 路径级总成果（2026-11-25）：教材/多单元路径的「走完会拿到」必须覆盖全部阶段，
   // 不能沿用目标确认时的近端 firstDeliverable（实测只写第一阶段或漏中间阶段）。
-  if (parsed?.topology === 'subject' && (typeof parsed.pathDeliverable !== 'string' || !parsed.pathDeliverable.trim())) {
+  if (source.topology === 'subject' && (typeof source.pathDeliverable !== 'string' || !source.pathDeliverable.trim())) {
     return { valid: false as const, failureReason: 'PATH_PLANNING_PATH_DELIVERABLE_MISSING' };
   }
 
-  const coreConcepts = Array.isArray(parsed.cognitiveCore.coreConcepts)
-    ? parsed.cognitiveCore.coreConcepts.filter((c: any) => c && typeof c === 'object')
+  const cognitiveCore = source.cognitiveCore as Record<string, unknown>;
+  const coreConcepts: Record<string, unknown>[] = Array.isArray(cognitiveCore.coreConcepts)
+    ? cognitiveCore.coreConcepts.filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
     : [];
   // #171-3：coreConcepts 为空时，下面的 hub / 绑定 / 复用校验全部被跳过（模型可以只给一个空壳
   // cognitiveCore 就过门），落库层随后把每个阶段的 coreConcept 静默回退到 concept-1 ⇒ 全路径概念
@@ -705,7 +774,7 @@ export function validatePathPlanningOutput(
     return { valid: false as const, failureReason: 'PATH_PLANNING_COGNITIVE_CORE_EMPTY' };
   }
   {
-    const hubCount = coreConcepts.filter((c: any) => c.role === 'hub').length;
+    const hubCount = coreConcepts.filter((c) => c.role === 'hub').length;
     if (hubCount === 0) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_HUB_CONCEPT_MISSING' };
     }
@@ -718,19 +787,20 @@ export function validatePathPlanningOutput(
   // 策略类目标合法，但阶段的核心概念必须落在学科实体上，否则整条路径没有一节课在教东西。
   const META_CONCEPT_MARKERS = /(元认知|自检|清单|挂起|复盘|策略|校准|漏判|误判|信号化|止损|转场|时间分配|答题节奏|分类判别|决策规则)/;
   {
-    const concepts = coreConcepts.map((c: any) => String(c?.name || c?.description || '')).join(' ');
+    const concepts = coreConcepts.map((c) => String(c.name || c.description || '')).join(' ');
     // #171-3：coreConcept 现在强制绑 id（名字绑定已被拒）。阶段文本里挂的若是 id 而非概念名，
     // 必须回解成概念名才能判定「整条路径都是元认知」，否则 id 绑定会让这条守卫失效。
     const conceptNameById = new Map<string, string>();
     for (const c of coreConcepts) {
-      if (typeof c?.id === 'string' && c.id && typeof c?.name === 'string' && c.name) {
+      if (typeof c.id === 'string' && c.id && typeof c.name === 'string' && c.name) {
         conceptNameById.set(c.id, c.name);
       }
     }
-    const stages = Array.isArray(parsed.milestones) ? parsed.milestones : [];
-    const metaStages = stages.filter((m: any) => {
-      const boundName = typeof m?.coreConcept === 'string' ? (conceptNameById.get(m.coreConcept) || '') : '';
-      const text = [m?.coreConcept || '', boundName, String(m?.title || ''), String(m?.goal || '')].join(' ');
+    const stages = Array.isArray(rawMilestones) ? rawMilestones : [];
+    const metaStages = stages.filter((m) => {
+      const entry = m && typeof m === 'object' ? m as Record<string, unknown> : {};
+      const boundName = typeof entry.coreConcept === 'string' ? (conceptNameById.get(entry.coreConcept) || '') : '';
+      const text = [entry.coreConcept || '', boundName, String(entry.title || ''), String(entry.goal || '')].join(' ');
       return META_CONCEPT_MARKERS.test(text);
     }).length;
     if (stages.length > 0 && metaStages * 2 >= stages.length && META_CONCEPT_MARKERS.test(concepts)) {
@@ -759,44 +829,45 @@ export function validatePathPlanningOutput(
       conceptIds.add(concept.id);
       if (typeof concept.name === 'string' && concept.name) conceptNameById.set(concept.id, concept.name);
     }
-    if (concept.role === 'hub') hubConceptId = concept.id;
+    if (concept.role === 'hub') hubConceptId = concept.id as string;
   }
   let hubReuseCount = 0;
-  const milestonesArray = parsed.milestones;
+  const milestonesArray = rawMilestones;
   // 拓扑策略：教材/多单元路径要求逐阶段换透镜（复用 hub 会把多章压成同一节课）；
   // 单作品/主线类拓扑允许 hub 回捞，不做此门。
-  const topologyPolicy = resolvePathTopologyPolicy(parsed?.topology);
+  const topologyPolicy = resolvePathTopologyPolicy(source.topology);
   const stageLensSeen = new Map<string, number>();
   for (const milestone of milestonesArray) {
     if (!milestone || typeof milestone !== 'object') {
       return { valid: false as const, failureReason: 'PATH_PLANNING_MILESTONE_INVALID' };
     }
-    if (milestone.subtasks !== undefined || milestone.acceptanceCriteria !== undefined) {
+    const entry = milestone as Record<string, unknown>;
+    if (entry.subtasks !== undefined || entry.acceptanceCriteria !== undefined) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_LEGACY_TASK_FIELDS' };
     }
     // #171-3：只认已声明的概念 id。此前 `conceptNames.has(...)` 让 milestone 用概念「名字」写进
     // coreConcept 即可过校验，随后落库层把未命中 id 的阶段静默回退到 conceptIds[0]（concept-1），
     // 整条路径的概念塌缩成一个。名字绑定现在一律判未绑定。
-    if (typeof milestone.coreConcept === 'string' && milestone.coreConcept
-      && !conceptIds.has(milestone.coreConcept)) {
+    if (typeof entry.coreConcept === 'string' && entry.coreConcept
+      && !conceptIds.has(entry.coreConcept)) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_MILESTONE_CONCEPT_UNBOUND' };
     }
     // 拓扑策略要求透镜互异时：逐阶段核对（prompt「透镜互异」的代码化）。
-    if (topologyPolicy.requiresUniqueStageLens && typeof milestone.coreConcept === 'string' && milestone.coreConcept) {
-      if (stageLensSeen.has(milestone.coreConcept)) {
+    if (topologyPolicy.requiresUniqueStageLens && typeof entry.coreConcept === 'string' && entry.coreConcept) {
+      if (stageLensSeen.has(entry.coreConcept)) {
         return {
           valid: false as const,
-          failureReason: `PATH_PLANNING_DUPLICATE_LENS(concept=${milestone.coreConcept}, stages=${stageLensSeen.get(milestone.coreConcept)},${milestone.stageNumber})`,
+          failureReason: `PATH_PLANNING_DUPLICATE_LENS(concept=${entry.coreConcept}, stages=${stageLensSeen.get(entry.coreConcept)},${String(entry.stageNumber)})`,
         };
       }
-      stageLensSeen.set(milestone.coreConcept, Number(milestone.stageNumber) || 0);
+      stageLensSeen.set(entry.coreConcept, Number(entry.stageNumber) || 0);
     }
     // hub 复用统计（rule 66：hub 必须被"非首阶段"milestone 显式复用，不含首阶段）
-    const isFirstStage = milestone.stageNumber === 1;
-    if (!isFirstStage && hubConceptId && typeof milestone.coreConcept === 'string') {
-      const hubConcept = coreConcepts.find((c: any) => c.role === 'hub');
-      if (hubConcept && (milestone.coreConcept === hubConceptId
-        || (hubConcept.name && milestone.coreConcept === hubConcept.name))) {
+    const isFirstStage = entry.stageNumber === 1;
+    if (!isFirstStage && hubConceptId && typeof entry.coreConcept === 'string') {
+      const hubConcept = coreConcepts.find((c) => c.role === 'hub');
+      if (hubConcept && (entry.coreConcept === hubConceptId
+        || (hubConcept.name && entry.coreConcept === hubConcept.name))) {
         hubReuseCount += 1;
       }
     }
@@ -815,14 +886,19 @@ export function validatePathPlanningOutput(
   // 结构下天然满足（每阶段只引入 1 个新概念）。真实风险在概念总量失控——整条路径的
   // 唯一概念数应落在 planningHints.conceptRange 附近，现在以 8 为外的硬上限做警告。
   const conceptRefs = milestonesArray
-    .map((m: any) => (typeof m?.coreConcept === 'string' ? m.coreConcept : ''))
-    .filter(Boolean);
+    .map((m) => {
+      const entry = m && typeof m === 'object' ? m as Record<string, unknown> : {};
+      return typeof entry.coreConcept === 'string' ? entry.coreConcept : '';
+    })
+    .filter((item): item is string => !!item);
   const uniqueConcepts = new Set(conceptRefs).size;
   if (uniqueConcepts > 8) {
     warnings.push(`PATH_PLANNING_CONCEPT_COUNT_HIGH(totalConcepts=${uniqueConcepts}, cap=8)`);
   }
-  const stageNumbers = parsed.milestones.map((m: any) => m && m.stageNumber).filter((n: any) => typeof n === 'number');
-  if (stageNumbers.length === parsed.milestones.length && stageNumbers.length > 0) {
+  const stageNumbers = milestonesArray
+    .map((m) => (m as { stageNumber?: unknown }).stageNumber)
+    .filter((n): n is number => typeof n === 'number');
+  if (stageNumbers.length === milestonesArray.length && stageNumbers.length > 0) {
     const contiguous = stageNumbers.every((n: number, i: number) => n === i + 1);
     if (!contiguous) {
       return { valid: false as const, failureReason: 'PATH_PLANNING_STAGE_NUMBER_GAP' };
@@ -839,7 +915,7 @@ export function validatePathPlanningOutput(
   // PATH_PLANNING_MILESTONE_COUNT_OUT_OF_RANGE，而超限的 6 个 case 都是「[技能模块] +
   // 3-4 个 keyStages」——路径内容本身正确，被上游静态区间硬截断。硬压阶段数会降重试，
   // 但会把路径压扁失真；结构好坏交给 path-reviewer 审，不靠数量闸。
-  const milestoneCount = parsed.milestones.length;
+  const milestoneCount = milestonesArray.length;
   if (milestoneCount > MILESTONE_COUNT_HARD_CAP) {
     warnings.push(`PATH_PLANNING_MILESTONE_COUNT_ABOVE_HARD_CAP(count=${milestoneCount}, cap=${MILESTONE_COUNT_HARD_CAP})`);
   }
@@ -847,7 +923,7 @@ export function validatePathPlanningOutput(
     ? [forcedMilestones, forcedMilestones]
     : (Array.isArray(expectedMilestoneRange)
       && expectedMilestoneRange.length === 2
-      && expectedMilestoneRange.every((n: any) => Number.isInteger(n))
+      && expectedMilestoneRange.every((n) => Number.isInteger(n))
         ? [expectedMilestoneRange[0], expectedMilestoneRange[1]]
         : (typeof expectedMilestones === 'number' && Number.isInteger(expectedMilestones) && expectedMilestones >= 1
             ? [expectedMilestones, expectedMilestones]

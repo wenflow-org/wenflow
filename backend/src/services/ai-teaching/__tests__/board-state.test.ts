@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造 spec 载荷 */
 /**
  * 共享白板两态（2026-10-27）：一份 spec → 提问态 / 揭晓态。
  *
@@ -94,21 +93,21 @@ const positionLine = {
 describe('board-state：两态构造', () => {
   it('position-line：顶层 axis/marks/spans 必须进板面（不能只剩 placeholder）', () => {
     const f = deriveBoardFigure(positionLine, { conceal: 'takeaway' });
-    expect((f.fullSpec.marks as any[]).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
-    expect((f.maskedSpec.marks as any[]).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
-    expect((f.maskedSpec.axis as any).label).toBe('时间');
-    expect((f.maskedSpec.spans as any[])[0].label).toBe('N3 连续两格');
+    expect((f.fullSpec.marks as Array<{ label: string }>).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
+    expect((f.maskedSpec.marks as Array<{ label: string }>).map((m) => m.label)).toEqual(['23:00 W', '00:30 N3']);
+    expect((f.maskedSpec.axis as { label: string }).label).toBe('时间');
+    expect((f.maskedSpec.spans as Array<{ label: string }>)[0].label).toBe('N3 连续两格');
   });
 
   it('split-compare：右栏答案挖空、delta 藏起、左栏事实保留', () => {
     const f = deriveBoardFigure(splitCompare);
-    const right = (f.maskedSpec.right as any).rows.map((r: any) => r.label);
-    const left = (f.maskedSpec.left as any).rows.map((r: any) => r.label);
+    const right = (f.maskedSpec.right as { rows: Array<{ label: string }> }).rows.map((r) => r.label);
+    const left = (f.maskedSpec.left as { rows: Array<{ label: string }> }).rows.map((r) => r.label);
     expect(left[0]).toContain('60 ÷ 400');
     expect(right.every((l: string) => l === '？')).toBe(true);
     // 结论整条从提问态撤掉（只留一个 ? 的横幅没有信息量），揭晓时由 fullSpec 补回
     expect(f.maskedSpec.delta).toBeUndefined();
-    expect((f.fullSpec.delta as any).label).toBe('分叉在第一步：先换算');
+    expect((f.fullSpec.delta as { label: string }).label).toBe('分叉在第一步：先换算');
     expect(f.hiddenTakeaway).toBe('分叉在第一步：先换算');
     expect(f.slots).toBeGreaterThan(0);
     expect(f.stage).toBe('setup');
@@ -116,25 +115,25 @@ describe('board-state：两态构造', () => {
 
   it('concept-map：关系名挖空、takeaway 从提问态移除但记录为揭晓项', () => {
     const f = deriveBoardFigure(conceptMap);
-    expect((f.maskedSpec.edges as any[])[0].label).toBe('？');
+    expect((f.maskedSpec.edges as Array<{ label: string }>)[0].label).toBe('？');
     expect(f.maskedSpec.takeaway).toBeUndefined();
     expect(f.hiddenTakeaway).toContain('光反应造能量');
     // 节点是骨架，必须保留
-    expect((f.maskedSpec.nodes as any[]).map((n) => n.label)).toEqual(['光反应', '暗反应']);
+    expect((f.maskedSpec.nodes as Array<{ label: string }>).map((n) => n.label)).toEqual(['光反应', '暗反应']);
   });
 
   it('state-strip：帧名保留、帧内状态挖空', () => {
     const f = deriveBoardFigure(stateStrip);
-    const frames = f.maskedSpec.frames as any[];
+    const frames = f.maskedSpec.frames as Array<{ label: string; items: string[] }>;
     expect(frames.map((x) => x.label)).toEqual(['SYN', 'ACK']);
     expect(frames[0].items).toEqual(['？']);
   });
 
   it('cartesian：点标签与带数值的辅助线挖空，曲线保留', () => {
     const f = deriveBoardFigure(cartesian);
-    expect((f.maskedSpec.marks as any[])[0].label).toBe('？');
-    expect((f.maskedSpec.guides as any[])[0].label).not.toMatch(/5/);
-    expect((f.maskedSpec.series as any[])[0].name).toBe('v=2.5t');
+    expect((f.maskedSpec.marks as Array<{ label: string }>)[0].label).toBe('？');
+    expect((f.maskedSpec.guides as Array<{ label: string }>)[0].label).not.toMatch(/5/);
+    expect((f.maskedSpec.series as Array<{ name: string }>)[0].name).toBe('v=2.5t');
   });
 
   it('提问态撤掉所有副标注（模型会把结论写进 sub），揭晓态补回', () => {
@@ -146,9 +145,9 @@ describe('board-state：两态构造', () => {
       },
     };
     const f = deriveBoardFigure(withSub);
-    expect((f.maskedSpec.left as any).rows[0].sub).toBeUndefined();
-    expect((f.maskedSpec.right as any).rows[0].sub).toBeUndefined();
-    expect((f.fullSpec.left as any).rows[0].sub).toBe('秒没换成分钟');
+    expect((f.maskedSpec.left as { rows: Array<{ sub?: string }> }).rows[0].sub).toBeUndefined();
+    expect((f.maskedSpec.right as { rows: Array<{ sub?: string }> }).rows[0].sub).toBeUndefined();
+    expect((f.fullSpec.left as { rows: Array<{ sub?: string }> }).rows[0].sub).toBe('秒没换成分钟');
   });
 
   it('没有留白的图型：以揭晓态上板（不制造假空槽）', () => {
@@ -161,7 +160,7 @@ describe('board-state：两态构造', () => {
   it('揭晓态与原始 spec 完全一致（学生答对后能看全）', () => {
     const board = openBoard('t1', conceptMap);
     const revealed = revealBoard(board, '关系补上了');
-    const spec = boardSpecForRender(revealed) as any;
+    const spec = boardSpecForRender(revealed) as unknown as { edges: Array<{ label: string }>; takeaway: string };
     expect(spec.edges[0].label).toBe('供给 ATP');
     expect(spec.takeaway).toContain('光反应造能量');
     expect(revealed.lastReveal!.summary).toBe('关系补上了');
@@ -211,9 +210,9 @@ describe('board-state：老师可见描述（图文不一致的根治点）', ()
 describe('board-state：渲染出口', () => {
   it('提问态下发 maskedSpec，揭晓态下发 fullSpec', () => {
     const board = openBoard('t1', conceptMap);
-    expect((boardSpecForRender(board) as any).edges[0].label).toBe('？');
+    expect((boardSpecForRender(board) as unknown as { edges: Array<{ label: string }> }).edges[0].label).toBe('？');
     const revealed = revealBoard(board);
-    expect((boardSpecForRender(revealed) as any).edges[0].label).toBe('供给 ATP');
+    expect((boardSpecForRender(revealed) as unknown as { edges: Array<{ label: string }> }).edges[0].label).toBe('供给 ATP');
     expect(boardFigureForRender(revealed)!.kind).toBe('concept-map');
   });
 });
@@ -256,24 +255,24 @@ describe('board-state：减负模式（conceal）', () => {
     expect(f.conceal).toBe('none');
     expect(f.slots).toBe(0);
     expect(f.stage).toBe('revealed');
-    expect((f.maskedSpec.left as any).rows[0].sub).toBe('秒除以米，单位没换');
-    expect((f.maskedSpec as any).delta.label).toContain('分叉在第二步');
+    expect((f.maskedSpec.left as { rows: Array<{ sub?: string }> }).rows[0].sub).toBe('秒除以米，单位没换');
+    expect((f.maskedSpec.delta as { label: string }).label).toContain('分叉在第二步');
     expect(f.hiddenTakeaway).toBeNull();
     expect(JSON.stringify(f.maskedSpec)).not.toContain('？');
   });
 
   it('takeaway：材料与副标注照发，只把结论句留在对话里', () => {
     const f = deriveBoardFigure(withSubs, { conceal: 'takeaway' });
-    expect((f.maskedSpec.left as any).rows[1].sub).toBe('把秒当分钟');
-    expect((f.maskedSpec as any).delta).toBeUndefined();
+    expect((f.maskedSpec.left as { rows: Array<{ sub?: string }> }).rows[1].sub).toBe('把秒当分钟');
+    expect(f.maskedSpec.delta).toBeUndefined();
     expect(f.hiddenTakeaway).toContain('分叉在第二步');
     expect(JSON.stringify(f.maskedSpec)).not.toContain('？');
   });
 
   it('full：仍是旧口径（挖答案位 + 撤副标注 + 藏结论），不受本次改动影响', () => {
     const f = deriveBoardFigure(withSubs, { conceal: 'full' });
-    expect((f.maskedSpec as any).right.rows[0].label).toBe('？');
-    expect((f.maskedSpec.left as any).rows[0].sub).toBeUndefined();
+    expect((f.maskedSpec.right as { rows: Array<{ label: string }> }).rows[0].label).toBe('？');
+    expect((f.maskedSpec.left as { rows: Array<{ sub?: string }> }).rows[0].sub).toBeUndefined();
     expect(f.slots).toBe(2);
     expect(f.stage).toBe('setup');
   });
@@ -291,12 +290,12 @@ describe('board-state：减负模式（conceal）', () => {
 
   it('下发 spec：none 发完整、takeaway 发无结论的完整、full 按阶段发', () => {
     const none = boardSpecForRender(openBoard('t', withSubs, { conceal: 'none' }))!;
-    expect((none as any).delta.label).toContain('分叉');
+    expect((none.delta as { label: string }).label).toContain('分叉');
     const take = boardSpecForRender(openBoard('t', withSubs, { conceal: 'takeaway' }))!;
-    expect((take as any).delta).toBeUndefined();
-    expect((take as any).left.rows[0].sub).toBeDefined();
+    expect(take.delta).toBeUndefined();
+    expect((take.left as { rows: Array<{ sub?: string }> }).rows[0].sub).toBeDefined();
     const full = boardSpecForRender(openBoard('t', withSubs, { conceal: 'full' }))!;
-    expect((full as any).right.rows[0].label).toBe('？');
+    expect((full.right as { rows: Array<{ label: string }> }).rows[0].label).toBe('？');
   });
 
   it('换板：同结构换新数据，版本递增且沿用原口径', () => {
@@ -311,8 +310,8 @@ describe('board-state：减负模式（conceal）', () => {
     });
     expect(next.revision).toBe(board.revision + 1);
     expect(next.figure!.conceal).toBe('takeaway');
-    expect((next.figure!.maskedSpec.left as any).rows[0].label).toBe('240 ÷ 800 = 0.3');
-    expect((next.figure!.maskedSpec as any).delta).toBeUndefined();
+    expect((next.figure!.maskedSpec.left as { rows: Array<{ label: string }> }).rows[0].label).toBe('240 ÷ 800 = 0.3');
+    expect(next.figure!.maskedSpec.delta).toBeUndefined();
   });
 });
 
@@ -390,14 +389,14 @@ describe('studentVisibleBoard（全流程 VL）', () => {
       answerSource: { expectedKeywords: ['光反应'] },
       revealAnswers: false,
     });
-    expect((hidden!.spec as any).nodes[0].label).toBe('?');
-    expect((hidden!.spec as any).nodes[1].label).toBe('暗反应');
+    expect((hidden!.spec.nodes as Array<{ label: string }>)[0].label).toBe('?');
+    expect((hidden!.spec.nodes as Array<{ label: string }>)[1].label).toBe('暗反应');
 
     const revealed = studentVisibleBoard(board, {
       answerSource: { expectedKeywords: ['光反应'] },
       revealAnswers: true,
     });
-    expect((revealed!.spec as any).nodes[0].label).toBe('光反应');
+    expect((revealed!.spec.nodes as Array<{ label: string }>)[0].label).toBe('光反应');
   });
 });
 
@@ -417,13 +416,13 @@ describe('markSupersededBoardFigures（旧板作废只加标记，不删快照�
       { role: 'assistant', content: '第七版', figures: [boardFigure(7)] },
     ];
     const out = markSupersededBoardFigures(messages);
-    expect((out[0].figures as any[])[0].supersededBy).toBe(7);
-    expect((out[2].figures as any[])[0].supersededBy).toBe(7);
-    expect((out[3].figures as any[])[0].supersededBy).toBeUndefined();
+    expect((out[0].figures as Array<{ supersededBy?: number; spec: { title: string } }>)[0].supersededBy).toBe(7);
+    expect((out[2].figures as Array<{ supersededBy?: number }>)[0].supersededBy).toBe(7);
+    expect((out[3].figures as Array<{ supersededBy?: number }>)[0].supersededBy).toBeUndefined();
     // 快照正文不能丢：审计要看到当时真实渲染的内容
-    expect((out[0].figures as any[])[0].spec.title).toBe('v1');
+    expect((out[0].figures as Array<{ spec: { title: string } }>)[0].spec.title).toBe('v1');
     // 入参不被原地修改
-    expect((messages[0].figures as any[])[0].supersededBy).toBeUndefined();
+    expect((messages[0].figures as Array<{ supersededBy?: number }>)[0].supersededBy).toBeUndefined();
   });
 
   it('一次性配图（无 board 标记）不参与作废', () => {
@@ -432,7 +431,7 @@ describe('markSupersededBoardFigures（旧板作废只加标记，不删快照�
       { role: 'assistant', content: '板', figures: [boardFigure(3)] },
     ];
     const out = markSupersededBoardFigures(messages);
-    expect((out[0].figures as any[])[0].supersededBy).toBeUndefined();
+    expect((out[0].figures as Array<{ supersededBy?: number }>)[0].supersededBy).toBeUndefined();
   });
 
   it('没有 boardRevision 时保持原样', () => {

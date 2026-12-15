@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：模拟 prisma/服务行形状不追求类型精度（仓库探针脚本同惯例） */
 /**
  * 管理端「生成 / 重新生成学习路径」入口（`generateLearningPathFromConversation`）回归。
  *
@@ -7,7 +6,7 @@
  * 学习路径列表点详情只能落在「该路径没有关联的目标对话」空态（孤儿路径）。
  * `regeneratePath` 一直有这段回写，本入口是唯一遗漏的调用点。
  */
-const conversationRow: any = {
+const conversationRow: Record<string, unknown> = {
   id: 'gc_1',
   userId: 'user_1',
   description: '把六家门店流水合成一张表',
@@ -18,8 +17,8 @@ const conversationRow: any = {
   revision: 1,
 }
 
-const lifecycleCalls: any[] = []
-const prismaMock: any = {
+const lifecycleCalls: unknown[] = []
+const prismaMock = {
   goal_conversations: {
     findUnique: jest.fn(async () => ({ ...conversationRow })),
   },
@@ -30,7 +29,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
 jest.mock('../goal-conversation.lifecycle', () => ({
-  applyConversationLifecycle: jest.fn(async (...args: any[]) => {
+  applyConversationLifecycle: jest.fn(async (...args: unknown[]) => {
     lifecycleCalls.push(args[2])
     return true
   }),
@@ -40,7 +39,7 @@ jest.mock('../goal-conversation.lifecycle', () => ({
 const generateFromGoal = jest.fn()
 jest.mock('../../../coordinators/path.coordinator', () => ({
   __esModule: true,
-  default: { generateFromGoal: (...args: any[]) => generateFromGoal(...args) },
+  default: { generateFromGoal: (...args: unknown[]) => generateFromGoal(...args) },
 }))
 
 import { generateLearningPathFromConversation } from '../goal-conversation.service'

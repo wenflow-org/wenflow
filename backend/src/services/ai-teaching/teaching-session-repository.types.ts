@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- Prisma 动态 JSON 与会话记录映射 */
 import { hydrateTeachingSessionMessages } from './teaching-session-message-store';
 import type { TeachingMessageStoreClient } from './teaching-session-message-store';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
@@ -31,12 +30,12 @@ export class FinalizationOperationError extends Error {
 }
 
 export function isTeachingSessionConflictError(error: unknown): error is TeachingSessionConflictError {
-  return error instanceof TeachingSessionConflictError
-    || (typeof error === 'object'
-      && error !== null
-      && (error as any).status === 409
-      && typeof (error as any).code === 'string'
-      && (error as any).code.startsWith('TEACHING_'));
+  if (error instanceof TeachingSessionConflictError) return true;
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { status?: unknown; code?: unknown };
+  return candidate.status === 409
+    && typeof candidate.code === 'string'
+    && candidate.code.startsWith('TEACHING_');
 }
 
 export interface TeachingSessionMessage {
@@ -45,7 +44,7 @@ export interface TeachingSessionMessage {
   timestamp: string;
   /** 前端交互特征（认知负荷量测 · 前端情报层）：随消息落库，供后续轮次对比 */
   meta?: Record<string, number> | null;
-  analysis?: Record<string, any>;
+  analysis?: Record<string, unknown>;
   strategies?: string[];
   knowledgePoint?: string | null;
   knowledgePoints?: TeachingKnowledgePointState[];
@@ -53,13 +52,13 @@ export interface TeachingSessionMessage {
   // 日增 465MB，且与 prompt_call_logs 冗余）——存量行由 teaching-storage-reclaim.ts 清洗，
   // 字段保留为可选以兼容历史 payload 反序列化，新消息不再携带。
   /** @deprecated 仅历史数据兼容，勿写入 */
-  promptDebug?: Record<string, any> | null;
+  promptDebug?: Record<string, unknown> | null;
   peerTriggered?: boolean;
   peerMessage?: string | null;
   peerStrategy?: string | null;
   peerFollowUpQuestions?: string[];
   /** @deprecated 仅历史数据兼容，勿写入 */
-  peerDebug?: Record<string, any> | null;
+  peerDebug?: Record<string, unknown> | null;
   /** 检查点合成消息标记：不参与学生行为证据统计 */
   checkpoint?: boolean;
   /**
@@ -206,9 +205,9 @@ export interface TeachingKnowledgePointState {
   status: string;
   messages: TeachingSessionMessage[];
   knowledgeState: TeachingKnowledgePointState[];
-  teachingState: Record<string, any> | null;
-  wrapup: Record<string, any> | null;
-  advisory: Record<string, any> | null;
+  teachingState: Record<string, unknown> | null;
+  wrapup: Record<string, unknown> | null;
+  advisory: Record<string, unknown> | null;
   startTime: Date;
   endTime: Date | null;
   duration: number | null;
@@ -232,11 +231,11 @@ export interface TeachingLearningStateCommit {
   userId: string;
   expectedRevision: number;
   sourceKey: string;
-  data: Record<string, any>;
+  data: Record<string, unknown>;
 }
 
 export type TeachingFinalizationClaim =
-  | { status: 'completed'; operationId: string; session: TeachingSessionRecord; result: Record<string, any> | null }
+  | { status: 'completed'; operationId: string; session: TeachingSessionRecord; result: Record<string, unknown> | null }
   | { status: 'processing'; operationId: string; session: TeachingSessionRecord }
   | { status: 'claimed'; operationId: string; leaseOwner: string; session: TeachingSessionRecord };
 
@@ -252,7 +251,7 @@ export interface CreateTeachingSessionInput {
   mode?: string;
   messages?: TeachingSessionMessage[];
   knowledgeState?: TeachingKnowledgePointState[];
-  teachingState?: Record<string, any> | null;
+  teachingState?: Record<string, unknown> | null;
 }
 
 export function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
@@ -270,17 +269,33 @@ export function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T
  * id 覆盖掉。合并只在「外发槽位是同一笔 requested 且缺 materialId、库中同笔槽位已有 materialId」
  * 时生效，其余键一律不动。
  */
+type SupplementSlot = {
+  status?: unknown;
+  materialId?: unknown;
+  requestedAt?: unknown;
+  sourceUrl?: unknown;
+};
+
+function readSupplementSlot(value: Record<string, unknown> | null | undefined): SupplementSlot | null {
+  const artifacts = value?.sessionArtifacts;
+  if (!artifacts || typeof artifacts !== 'object') return null;
+  const slot = (artifacts as { supplement?: unknown }).supplement;
+  if (!slot || typeof slot !== 'object') return null;
+  return slot as SupplementSlot;
+}
+
 export function mergeSupplementMaterialId(
-  outgoing: Record<string, any> | null | undefined,
-  current: Record<string, any> | null | undefined
+  outgoing: Record<string, unknown> | null | undefined,
+  current: Record<string, unknown> | null | undefined
 ): boolean {
-  const outSlot = outgoing?.sessionArtifacts?.supplement;
+  if (!outgoing) return false;
+  const outSlot = readSupplementSlot(outgoing);
   if (!outSlot || outSlot.status !== 'requested' || outSlot.materialId) return false;
-  const curSlot = current?.sessionArtifacts?.supplement;
+  const curSlot = readSupplementSlot(current);
   if (!curSlot || curSlot.status !== 'requested' || !curSlot.materialId) return false;
   if (String(curSlot.requestedAt || '') !== String(outSlot.requestedAt || '')) return false;
   outgoing.sessionArtifacts = {
-    ...outgoing.sessionArtifacts,
+    ...(outgoing.sessionArtifacts as Record<string, unknown>),
     supplement: {
       ...outSlot,
       materialId: curSlot.materialId,
@@ -290,7 +305,35 @@ export function mergeSupplementMaterialId(
   return true;
 }
 
-export function mapRecord(record: any): TeachingSessionRecord {
+type TeachingSessionRow = {
+  id: string;
+  userId: string;
+  taskId: string;
+  learningPathId?: string | null;
+  milestoneId?: string | null;
+  subject: string;
+  topic: string;
+  taskType: string;
+  mode: string;
+  status: string;
+  messages: string | null;
+  knowledgeState: string | null;
+  teachingState: string | null;
+  wrapup: string | null;
+  advisory: string | null;
+  startTime: Date;
+  endTime: Date | null;
+  duration: number | null;
+  revision: number | null;
+  openKey: string | null;
+  operationId: string | null;
+  operationKind: string | null;
+  operationLeaseExpiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export function mapRecord(record: TeachingSessionRow): TeachingSessionRecord {
   return {
     id: record.id,
     userId: record.userId,
@@ -334,7 +377,7 @@ export function buildOpenKey(userId: string, taskId: string): string {
  * 唯一连接时永远等不到连接，直到事务超时报 P2028。
  */
 export async function mapRecordHydrated(
-  record: any,
+  record: TeachingSessionRow,
   options: { lazy?: boolean; db?: TeachingMessageStoreClient } = {}
 ): Promise<TeachingSessionRecord> {
   const session = mapRecord(record);

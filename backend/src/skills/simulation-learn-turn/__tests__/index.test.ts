@@ -309,14 +309,14 @@ describe('simulation-learn-turn payload 透传（检查点 / 时间上下文）'
         lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
         revision: 7,
       },
-    }) as Record<string, any>
+    }) as Record<string, unknown>
     expect(payload.closurePanel).toEqual({
       visible: true,
       title: '这一节可以结了',
       lines: ['本课覆盖：示例知识点', '其中 2 个核心点由你自己独立答对'],
       revision: 7,
     })
-    const withoutPanel = await capturedPayload(input) as Record<string, any>
+    const withoutPanel = await capturedPayload(input) as Record<string, unknown>
     expect(withoutPanel).not.toHaveProperty('closurePanel')
 
     const previousStablePrefix = process.env.PAYLOAD_STABLE_PREFIX
@@ -325,7 +325,7 @@ describe('simulation-learn-turn payload 透传（检查点 / 时间上下文）'
       const oldOrder = await capturedPayload({
         ...input,
         closurePanel: { visible: true, title: '这一节可以结了', lines: ['覆盖示例点'], revision: 3 },
-      }) as Record<string, any>
+      }) as Record<string, unknown>
       expect(oldOrder.closurePanel).toEqual({ visible: true, title: '这一节可以结了', lines: ['覆盖示例点'], revision: 3 })
     } finally {
       if (previousStablePrefix === undefined) delete process.env.PAYLOAD_STABLE_PREFIX
@@ -610,9 +610,20 @@ describe('simulation-learn-turn · 判决完成门（P1-5 / VL-1）', () => {
   it('载荷前缀键序与 wire 分流（2026-12-13）：课内恒定块前移并在 wire 层并入 system', async () => {
     mockCallPrompt.mockReset()
     let capturedPayload: Record<string, unknown> | null = null
-    let capturedSpec: any = null
-    let capturedInput: any = null
-    mockCallPrompt.mockImplementation(async (spec: any, payloadInput: any) => {
+    let capturedSpec: {
+      buildUserPayload: (input: LearnLearnerSimulationInput, options: Record<string, unknown>) => Record<string, unknown>
+      buildMessages: (context: {
+        input: LearnLearnerSimulationInput | null
+        systemPrompt: string
+        userPayload: string
+        retryMessage: null
+      }) => Array<{ content: unknown }>
+    } | null = null
+    let capturedInput: LearnLearnerSimulationInput | null = null
+    mockCallPrompt.mockImplementation(async (
+      spec: NonNullable<typeof capturedSpec>,
+      payloadInput: LearnLearnerSimulationInput,
+    ) => {
       capturedSpec = spec
       capturedInput = payloadInput
       capturedPayload = spec.buildUserPayload(payloadInput, {})
@@ -638,7 +649,7 @@ describe('simulation-learn-turn · 判决完成门（P1-5 / VL-1）', () => {
     expect(keys.indexOf('currentPhase')).toBeLessThan(keys.indexOf('turnIndex'))
 
     // wire 分流：稳定块进 system，动态块留 user
-    const wireMessages = capturedSpec.buildMessages({
+    const wireMessages = capturedSpec!.buildMessages({
       input: capturedInput,
       systemPrompt: 'SIM-SYS',
       userPayload: JSON.stringify(capturedPayload),

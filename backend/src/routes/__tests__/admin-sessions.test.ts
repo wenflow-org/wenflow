@@ -1,7 +1,37 @@
 // P2 管理员会话管理路由测试：列表过滤 / 强制下线 / 禁止下线自己 / revoke-all
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (req: unknown, res: unknown, next: (error?: unknown) => void) => unknown
+
+type ResponseBody = {
+  data: {
+    sessions: Array<Record<string, unknown>>
+    counts?: unknown
+    adminCounts?: unknown
+    window?: unknown
+    message?: string
+    count?: number
+  }
+  error: { message?: string }
+}
+
+type TestResponse = {
+  statusCode: number
+  body: ResponseBody
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+type MockRequest = {
+  user: { userId: string; email: string; isAdmin: boolean; sessionType: string }
+  headers: Record<string, string>
+  body: Record<string, unknown>
+  query: Record<string, unknown>
+  params: Record<string, unknown>
+  [key: string]: unknown
+}
+
+const anyDate = { asymmetricMatch: (actual: unknown) => actual instanceof Date }
 
 const routes: Record<string, RouteHandler[]> = {}
 const sessionsFindMany = jest.fn()
@@ -50,23 +80,23 @@ import jwt from 'jsonwebtoken'
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 require('../admin/sessions')
 
-function createResponse() {
+function createResponse(): TestResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as ResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ResponseBody
       return this
     }
   }
 }
 
-function adminReq(overrides: Record<string, unknown> = {}, jti?: string) {
-  const req: any = {
+function adminReq(overrides: Record<string, unknown> = {}, jti?: string): MockRequest {
+  const req: MockRequest = {
     user: { userId: 'operator-1', email: 'op@example.com', isAdmin: true, sessionType: 'admin' },
     headers: {},
     body: {},
@@ -84,7 +114,7 @@ function adminReq(overrides: Record<string, unknown> = {}, jti?: string) {
   return req
 }
 
-async function run(method: string, path: string, req: any) {
+async function run(method: string, path: string, req: unknown) {
   const res = createResponse()
   const next = jest.fn()
   const handlers = routes[`${method} ${path}`]
@@ -161,7 +191,7 @@ describe('GET /api/admin/sessions', () => {
     await run('GET', '/', adminReq({ query: { status: 'active' } }))
 
     expect(sessionsFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { revokedAt: null, expiresAt: { gt: expect.any(Date) } }
+      where: { revokedAt: null, expiresAt: { gt: anyDate } }
     }))
   })
 
@@ -177,7 +207,7 @@ describe('GET /api/admin/sessions', () => {
     await run('GET', '/', adminReq({ query: { status: 'expired' } }))
 
     expect(sessionsFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { revokedAt: null, expiresAt: { lte: expect.any(Date) } }
+      where: { revokedAt: null, expiresAt: { lte: anyDate } }
     }))
   })
 
@@ -215,7 +245,7 @@ describe('GET /api/admin/sessions', () => {
     await run('GET', '/', adminReq({ query: { adminId: 'admin-9', status: 'active' } }))
 
     expect(sessionsFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { adminId: 'admin-9', revokedAt: null, expiresAt: { gt: expect.any(Date) } }
+      where: { adminId: 'admin-9', revokedAt: null, expiresAt: { gt: anyDate } }
     }))
     // 计数 SQL 带 adminId 限定，且不带 status 条件（作用域全量）
     expect(queryRawUnsafe).toHaveBeenCalledTimes(1)
@@ -239,7 +269,7 @@ describe('DELETE /api/admin/sessions/:id', () => {
     expect(res.statusCode).toBe(200)
     expect(sessionsUpdate).toHaveBeenCalledWith({
       where: { id: 's-1' },
-      data: { revokedAt: expect.any(Date) }
+      data: { revokedAt: anyDate }
     })
     expect(res.body.data.message).toBe('会话已下线')
   })
@@ -277,8 +307,8 @@ describe('POST /api/admin/sessions/revoke-all', () => {
 
     expect(res.statusCode).toBe(200)
     expect(sessionsUpdateMany).toHaveBeenCalledWith({
-      where: { revokedAt: null, expiresAt: { gt: expect.any(Date) }, adminId: 'admin-1', jti: { not: 'jti-operator' } },
-      data: { revokedAt: expect.any(Date) }
+      where: { revokedAt: null, expiresAt: { gt: anyDate }, adminId: 'admin-1', jti: { not: 'jti-operator' } },
+      data: { revokedAt: anyDate }
     })
     expect(res.body.data).toEqual({ count: 3 })
   })
@@ -292,8 +322,8 @@ describe('POST /api/admin/sessions/revoke-all', () => {
 
     expect(res.statusCode).toBe(200)
     expect(sessionsUpdateMany).toHaveBeenCalledWith({
-      where: { revokedAt: null, expiresAt: { gt: expect.any(Date) }, jti: { not: 'jti-operator' } },
-      data: { revokedAt: expect.any(Date) }
+      where: { revokedAt: null, expiresAt: { gt: anyDate }, jti: { not: 'jti-operator' } },
+      data: { revokedAt: anyDate }
     })
     expect(res.body.data).toEqual({ count: 3 })
   })
@@ -302,8 +332,8 @@ describe('POST /api/admin/sessions/revoke-all', () => {
     await run('POST', '/revoke-all', adminReq({ body: { adminId: 'admin-1' } }, 'jti-operator'))
 
     expect(sessionsUpdateMany).toHaveBeenCalledWith({
-      where: { revokedAt: null, expiresAt: { gt: expect.any(Date) }, adminId: 'admin-1' },
-      data: { revokedAt: expect.any(Date) }
+      where: { revokedAt: null, expiresAt: { gt: anyDate }, adminId: 'admin-1' },
+      data: { revokedAt: anyDate }
     })
   })
 })
@@ -323,7 +353,7 @@ describe('POST /api/admin/sessions/cleanup', () => {
         adminId: 'admin-1',
         OR: [
           { revokedAt: { not: null } },
-          { revokedAt: null, expiresAt: { lte: expect.any(Date) } }
+          { revokedAt: null, expiresAt: { lte: anyDate } }
         ]
       }
     })
@@ -337,7 +367,7 @@ describe('POST /api/admin/sessions/cleanup', () => {
       where: {
         OR: [
           { revokedAt: { not: null } },
-          { revokedAt: null, expiresAt: { lte: expect.any(Date) } }
+          { revokedAt: null, expiresAt: { lte: anyDate } }
         ]
       }
     })

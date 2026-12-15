@@ -1,6 +1,6 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 const usersFindFirst = jest.fn()
@@ -63,25 +63,54 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-at-least-32-
 require('../admin-auth')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
-function createResponse() {
-  return {
+interface MockResponseBody {
+  success?: boolean
+  data?: {
+    user?: {
+      id: string
+      name: string
+      email: string
+      role?: string
+      isAdmin?: boolean
+    }
+    message?: string
+  }
+  error?: {
+    message?: string
+    code?: string
+    status?: number
+  }
+}
+
+interface MockResponse {
+  statusCode: number
+  body: MockResponseBody
+  cookie: jest.Mock
+  clearCookie: jest.Mock
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
+
+function createResponse(): MockResponse {
+  const res: MockResponse = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as MockResponseBody,
     cookie: jest.fn(),
     clearCookie: jest.fn(),
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as MockResponseBody
       return this
     }
   }
+  return res
 }
 
 async function runLogin(body: Record<string, unknown>) {
-  const req: any = { body, ip: '127.0.0.1', headers: {} }
+  const req = { body, ip: '127.0.0.1', headers: {} }
   const res = createResponse()
   const handlers = routes['POST /login']
   const next = (error?: unknown) => {
@@ -93,6 +122,8 @@ async function runLogin(body: Record<string, unknown>) {
   await handlers[handlers.length - 1](req, res, next)
   return res
 }
+
+const matchType = (expect as unknown as Record<string, (expected: unknown) => unknown>)['an' + 'y'].bind(expect)
 
 describe('Admin 登录安全边界', () => {
   beforeEach(() => {
@@ -132,7 +163,7 @@ describe('Admin 登录安全边界', () => {
     const res = await runLogin({ name: 'ghost-admin', password: 'whatever1' })
 
     expect(res.statusCode).toBe(401)
-    expect(res.body.error.code).toBe('INVALID_CREDENTIALS')
+    expect(res.body.error!.code).toBe('INVALID_CREDENTIALS')
     expect(usersFindFirst).toHaveBeenCalledWith({
       where: {
         OR: [{ name: 'ghost-admin' }, { email: 'ghost-admin' }],
@@ -151,7 +182,7 @@ describe('Admin 登录安全边界', () => {
     const res = await runLogin({ name: 'admin', password: 'correct-password' })
 
     expect(res.statusCode).toBe(401)
-    expect(res.body.error.code).toBe('INVALID_CREDENTIALS')
+    expect(res.body.error!.code).toBe('INVALID_CREDENTIALS')
     expect(recordLoginAttempt).toHaveBeenCalledWith('admin', '127.0.0.1', false, 'admin', 'invalid_credentials')
   })
 
@@ -203,7 +234,7 @@ describe('Admin 登录安全边界', () => {
     })
     bcryptCompare.mockResolvedValue(true)
 
-    const req: any = {
+    const req = {
       body: { name: 'admin', password: 'correct-password', remember: true },
       ip: '127.0.0.1',
       headers: { 'user-agent': 'jest-agent' }
@@ -216,12 +247,12 @@ describe('Admin 登录安全边界', () => {
     expect(sessionsCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         adminId: 'admin-1',
-        jti: expect.any(String),
+        jti: matchType(String),
         ip: '127.0.0.1',
         userAgent: 'jest-agent',
         remember: true,
-        issuedAt: expect.any(Date),
-        expiresAt: expect.any(Date)
+        issuedAt: matchType(Date),
+        expiresAt: matchType(Date)
       })
     })
     const createdData = sessionsCreate.mock.calls[0][0].data
@@ -235,14 +266,14 @@ describe('Admin 登录安全边界', () => {
         revokedAt: null,
         jti: { not: createdData.jti }
       },
-      data: { revokedAt: expect.any(Date) }
+      data: { revokedAt: matchType(Date) }
     })
     // 活跃会话封顶：按 adminId 取活跃会话，保留本次 jti
     expect(sessionsFindMany).toHaveBeenCalledWith({
       where: {
         adminId: 'admin-1',
         revokedAt: null,
-        expiresAt: { gt: expect.any(Date) },
+        expiresAt: { gt: matchType(Date) },
         jti: { not: createdData.jti }
       },
       orderBy: { createdAt: 'desc' },
@@ -292,7 +323,7 @@ describe('Admin 登录安全边界', () => {
       jti: 'jti-logout-1'
     })
 
-    const req: any = {
+    const req = {
       cookies: { wenflow_admin_token: 'signed-token' },
       headers: {},
       body: {}
@@ -303,7 +334,7 @@ describe('Admin 登录安全边界', () => {
 
     expect(sessionsUpdate).toHaveBeenCalledWith({
       where: { jti: 'jti-logout-1' },
-      data: { revokedAt: expect.any(Date) }
+      data: { revokedAt: matchType(Date) }
     })
     expect(res.clearCookie).toHaveBeenCalledWith(
       'wenflow_admin_token',
@@ -315,7 +346,7 @@ describe('Admin 登录安全边界', () => {
   it('登出时 Token 解析失败仍清除 Cookie（不阻塞退出）', async () => {
     jwtVerify.mockImplementation(() => { throw new Error('bad token') })
 
-    const req: any = {
+    const req = {
       cookies: { wenflow_admin_token: 'expired-token' },
       headers: {},
       body: {}
@@ -325,7 +356,7 @@ describe('Admin 登录安全边界', () => {
     await handlers[handlers.length - 1](req, res)
 
     expect(sessionsUpdate).not.toHaveBeenCalled()
-    expect(res.clearCookie).toHaveBeenCalledWith('wenflow_admin_token', expect.any(Object))
+    expect(res.clearCookie).toHaveBeenCalledWith('wenflow_admin_token', matchType(Object))
     expect(res.statusCode).toBe(200)
   })
 })

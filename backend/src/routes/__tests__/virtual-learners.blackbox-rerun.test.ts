@@ -1,4 +1,4 @@
-const mockPrisma: any = {
+const mockPrisma = {
   virtual_sessions: {
     findUnique: jest.fn(),
     create: jest.fn()
@@ -34,15 +34,29 @@ jest.mock('../../modules/virtual-lab/session-mode', () => ({ assertAssistedSessi
 import router from '../../modules/virtual-lab/routes/virtual-learners'
 import { toErrorPayload } from '../../core/app-error'
 
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
+interface MockResponse {
+  status: jest.Mock
+  json: jest.Mock
+  next: (err?: unknown) => void
+}
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
   const handle = layer.route.stack[layer.route.stack.length - 1].handle
   return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => undefined }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   res.next = (err?: unknown) => {
@@ -92,7 +106,11 @@ describe('POST blackbox-rerun', () => {
       struggleConcepts: '[]',
       personalityTraits: '{}'
     })
-    mockCreateExperimentState.mockImplementation(async (input: any) => ({
+    mockCreateExperimentState.mockImplementation(async (input: {
+      experimentId?: string
+      parentRunId?: string
+      experimentSnapshotOverride?: Record<string, unknown>
+    }) => ({
       experiment: {
         experimentId: input.experimentId,
         runId: 'run-new',
@@ -102,7 +120,7 @@ describe('POST blackbox-rerun', () => {
       experimentSnapshot: input.experimentSnapshotOverride,
       blackbox: { publicTrace: [], control: {}, refereeTrace: [], learnerPrivateState: {}, learnerPrivateStateTrace: [] }
     }))
-    mockPrisma.virtual_sessions.create.mockImplementation(async ({ data }: any) => ({ ...data }))
+    mockPrisma.virtual_sessions.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...data }))
   })
 
   it('仅终态源 Run 使用完整快照创建新 lineage，忽略请求中的摩擦覆盖', async () => {

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：载荷形状内在动态（对齐 teaching-turn-verdict-input 先例） */
 /**
  * 条件条款的「路径 ↔ 真实装配」对账（2026-11-30）。
  *

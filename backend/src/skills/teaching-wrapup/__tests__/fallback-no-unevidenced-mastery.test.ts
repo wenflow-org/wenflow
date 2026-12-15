@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- wrapup 探针：模型 I/O 载荷形状内在动态（对齐 retention-claim-fidelity 先例） */
 /**
  * 兜底总结不得无证据标 mastered/100（A/B 报告 D9，2026-10-13）。
  *

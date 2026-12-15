@@ -36,8 +36,9 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 import { handleLearnerEvent } from '../learner-event-consumer'
+import type { DurableDomainEvent } from '../contracts'
 
-const buildEvent = (overrides: Record<string, unknown> = {}) => ({
+const buildEvent = (overrides: Record<string, unknown> = {}): DurableDomainEvent => ({
   id: 'evt-1',
   type: 'lesson:completed',
   schemaVersion: 1,
@@ -48,7 +49,7 @@ const buildEvent = (overrides: Record<string, unknown> = {}) => ({
   data: { pathId: 'path-1', taskId: 'task-1' },
   occurredAt: new Date('2026-09-01T00:00:00Z'),
   ...overrides
-}) as any
+} as unknown as DurableDomainEvent)
 
 describe('handleLearnerEvent（快路径：投影 + 清缓存 + 快照刷新，课后增强拆为独立事件）', () => {
   beforeEach(() => {

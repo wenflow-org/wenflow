@@ -15,14 +15,41 @@ jest.mock('../../../utils/logger', () => ({ logger: { error: jest.fn() } }));
 import router from '../mcp';
 import { toErrorPayload } from '../../../core/app-error';
 
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface ToolView {
+  id: string;
+  name?: string;
+  type?: string;
+  endpoint?: string;
+  enabled?: boolean;
+  apiKey?: unknown;
+  hasApiKey?: boolean;
+  config?: unknown;
+  [key: string]: unknown;
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post' | 'put' | 'delete') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer?.route?.stack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => {} };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   res.next = (err?: unknown) => {
@@ -51,12 +78,12 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({}, res, res.next);
 
-    const tools = res.json.mock.calls[0][0].data.tools;
+    const tools = res.json.mock.calls[0][0].data.tools as ToolView[];
     expect(tools).toHaveLength(2);
-    const remote = tools.find((t: any) => t.id === 'remote-http');
+    const remote = tools.find((t) => t.id === 'remote-http');
     expect(remote.hasApiKey).toBe(true);
     expect(remote.apiKey).toBeUndefined();
-    const local = tools.find((t: any) => t.id === 'local-bus');
+    const local = tools.find((t) => t.id === 'local-bus');
     expect(local.hasApiKey).toBe(false);
     expect(JSON.stringify(tools)).not.toContain('secret-key-123');
   });
@@ -105,8 +132,8 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({ params: { id: 'remote-http' }, body: { name: '改名', apiKey: '' } }, res, res.next);
 
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0];
-    const updated = tools.find((t: any) => t.id === 'remote-http');
+    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
+    const updated = tools.find((t) => t.id === 'remote-http');
     expect(updated.name).toBe('改名');
     expect(updated.apiKey).toBeUndefined();
   });
@@ -167,8 +194,8 @@ describe('admin MCP routes', () => {
     const res = createResponse();
     await handler({ params: { id: 'local-bus' } }, res, res.next);
     expect(mockGateway.updateConfig).toHaveBeenCalled();
-    const { tools } = mockGateway.updateConfig.mock.calls[0][0];
-    expect(tools.find((t: any) => t.id === 'local-bus')).toBeUndefined();
+    const { tools } = mockGateway.updateConfig.mock.calls[0][0] as { tools: ToolView[] };
+    expect(tools.find((t) => t.id === 'local-bus')).toBeUndefined();
     expect(res.json).toHaveBeenCalledWith({ success: true });
   });
 
@@ -189,7 +216,7 @@ describe('admin MCP routes', () => {
     expect(mockGateway.callTool).toHaveBeenCalledWith('local-bus', { probe: true });
     const data = res.json.mock.calls[0][0].data;
     expect(data.ok).toBe(true);
-    expect(data.latencyMs).toEqual(expect.any(Number));
+    expect(typeof data.latencyMs).toBe('number');
     expect(data.preview).toBe('probe ok');
   });
 

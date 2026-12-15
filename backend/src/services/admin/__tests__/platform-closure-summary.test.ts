@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：证据行/聚合外观无类型导出 */
 /**
  * #105 读侧接入：完课量按轨道/通道拆分（平台总览 KPI 的数据层 + 路由契约）。
  *
@@ -30,24 +29,55 @@ import { computeClosureCompletionSummary } from '../platform-overview.service';
 import router from '../../../routes/admin/platform';
 import { toErrorPayload } from '../../../core/app-error';
 
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: unknown }>;
+  };
+}
+
+interface ClosureResponseBody {
+  success?: boolean;
+  data?: {
+    total?: number;
+    byTrack: Record<string, number>;
+    bySource: Record<string, number>;
+    pathCompletions?: number;
+  };
+  error?: { message?: string };
+}
+
+interface MockResponse {
+  statusCode: number;
+  body: ClosureResponseBody;
+  status: jest.Mock;
+  json: (payload: unknown) => MockResponse;
+}
+
 function getRouteHandler(path: string, method: 'get') {
-  const stack = (router as any).stack;
-  const layer = stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle as (
-    req: any,
-    res: any,
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? [];
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer || !layer.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const routeStack = layer.route.stack;
+  return routeStack[routeStack.length - 1].handle as (
+    req: { query: Record<string, unknown> },
+    res: MockResponse,
     next?: (error?: unknown) => void
   ) => Promise<void>;
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined, status: jest.fn() };
-  res.status.mockReturnValue(res);
-  res.json = (payload: any) => {
-    res.body = payload;
-    return res;
+function createResponse(): MockResponse {
+  const res: MockResponse = {
+    statusCode: 200,
+    body: undefined as unknown as ClosureResponseBody,
+    status: jest.fn(),
+    json: (payload: unknown) => {
+      res.body = payload as ClosureResponseBody;
+      return res;
+    },
   };
+  res.status.mockReturnValue(res);
   return res;
 }
 

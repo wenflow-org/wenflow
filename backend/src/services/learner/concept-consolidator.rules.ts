@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态数据库行与模型输出校验 */
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
@@ -137,7 +136,7 @@ function strongerEvidenceRow(a: TraceRow, b: TraceRow): TraceRow {
   const masteryA = Number(a.masteryScore || 0);
   const masteryB = Number(b.masteryScore || 0);
   if (masteryA !== masteryB) return masteryA > masteryB ? a : b;
-  return new Date(a.lastSeenAt || 0).getTime() >= new Date(b.lastSeenAt || 0).getTime() ? a : b;
+  return timeOf(a.lastSeenAt || 0) >= timeOf(b.lastSeenAt || 0) ? a : b;
 }
 
 function fsrsQuadOwner(fromRow: TraceRow, toRow: TraceRow): TraceRow | null {
@@ -217,22 +216,31 @@ export function mergeMisconceptionStatuses(...statuses: unknown[]): Misconceptio
  * 信念条目并入（learner_projections scope='beliefs' 的 payload.beliefs）：
  * pKnowL 按观测数加权、observations 求和、lastObservedAt 取新（ISO 字符串序）、tier 取非空。
  */
-export function mergeBeliefEntries(from: any, to: any): Record<string, unknown> {
-  const obsFrom = Number(from?.observations || 0);
-  const obsTo = Number(to?.observations || 0);
+type BeliefEntryLike = {
+  observations?: unknown;
+  pKnowL?: unknown;
+  lastObservedAt?: unknown;
+  tier?: unknown;
+};
+
+export function mergeBeliefEntries(from: unknown, to: unknown): Record<string, unknown> {
+  const source = from as BeliefEntryLike | null | undefined;
+  const target = to as BeliefEntryLike | null | undefined;
+  const obsFrom = Number(source?.observations || 0);
+  const obsTo = Number(target?.observations || 0);
   const observations = obsFrom + obsTo;
-  const pFrom = Number(from?.pKnowL);
-  const pTo = Number(to?.pKnowL);
+  const pFrom = Number(source?.pKnowL);
+  const pTo = Number(target?.pKnowL);
   const pKnowL = observations > 0 && Number.isFinite(pFrom) && Number.isFinite(pTo)
     ? Math.round(((pTo * obsTo + pFrom * obsFrom) / observations) * 1000) / 1000
     : (Number.isFinite(pTo) ? pTo : pFrom);
-  const lastFrom = String(from?.lastObservedAt || '');
-  const lastTo = String(to?.lastObservedAt || '');
-  const tier = to?.tier ?? from?.tier;
+  const lastFrom = String(source?.lastObservedAt || '');
+  const lastTo = String(target?.lastObservedAt || '');
+  const tier = target?.tier ?? source?.tier;
   return {
     pKnowL,
     observations,
-    lastObservedAt: (lastTo >= lastFrom ? lastTo : lastFrom) || to?.lastObservedAt || from?.lastObservedAt,
+    lastObservedAt: (lastTo >= lastFrom ? lastTo : lastFrom) || target?.lastObservedAt || source?.lastObservedAt,
     ...(tier ? { tier } : {}),
   };
 }
@@ -248,9 +256,31 @@ export function mergeBeliefEntries(from: any, to: any): Record<string, unknown> 
  * - `appliedCanonicals`（P1-17）：上一次已执行（apply）的 canonical，本轮不再重复建议——
  *   服务注释原称「whitelist 已写入 payload 防重复建议」但代码里没有这层过滤，此处补上。
  */
+interface ParsedMergeSuggestion {
+  canonical?: unknown;
+  aliases?: unknown;
+  confidence?: unknown;
+  rationale?: unknown;
+}
+
+interface ParsedAmbiguousPair {
+  a?: unknown;
+  b?: unknown;
+  reason?: unknown;
+}
+
+interface ParsedDropCandidate {
+  conceptKey?: unknown;
+  reason?: unknown;
+}
+
 export function validateConsolidation(input: {
   candidates: ConceptCandidate[];
-  parsed: { merges?: any[]; ambiguous?: any[]; dropCandidates?: any[] } | null | undefined;
+  parsed: {
+    merges?: ParsedMergeSuggestion[];
+    ambiguous?: ParsedAmbiguousPair[];
+    dropCandidates?: ParsedDropCandidate[];
+  } | null | undefined;
   /** 已执行的 canonical（不再重复建议） */
   appliedCanonicals?: Iterable<string>;
   /** outlet(R7)：人审驳回的 canonical（与已执行同样不再重复建议，理由文案区分） */
@@ -293,7 +323,7 @@ export function validateConsolidation(input: {
   for (const raw of Array.isArray(input.parsed?.merges) ? input.parsed!.merges! : []) {
     const canonical = String(raw?.canonical || '').trim();
     const aliasValues: string[] = (Array.isArray(raw?.aliases) ? raw.aliases : [])
-      .map((item: any) => String(item || '').trim())
+      .map((item: unknown) => String(item || '').trim())
       .filter((item: string) => !!item && item !== canonical);
     const aliases: string[] = Array.from(new Set<string>(aliasValues));
     if (!canonical || aliases.length === 0) continue;
@@ -352,7 +382,7 @@ export function validateConsolidation(input: {
   }
 
   const dropCandidates = (Array.isArray(input.parsed?.dropCandidates) ? input.parsed!.dropCandidates! : [])
-    .map((raw: any) => ({ conceptKey: String(raw?.conceptKey || '').trim(), reason: String(raw?.reason || '').trim() }))
+    .map((raw) => ({ conceptKey: String(raw?.conceptKey || '').trim(), reason: String(raw?.reason || '').trim() }))
     .filter((item: { conceptKey: string }) => item.conceptKey && known.has(item.conceptKey))
     // outlet(R7)：人审驳回过的散键清理不再重复给出
     .filter((item: { conceptKey: string }) => !rejectedDropKeys.has(item.conceptKey));
@@ -360,7 +390,7 @@ export function validateConsolidation(input: {
   return { proposals, ambiguous, dropCandidates };
 }
 
-export type TraceRow = Record<string, any>;
+export type TraceRow = Record<string, unknown>;
 
 export interface MergeExecutionPlan {
   canonical: string;
@@ -379,16 +409,20 @@ function maxOf(values: number[], fallback: number): number {
   return finite.length > 0 ? Math.max(...finite) : fallback;
 }
 
+function timeOf(value: unknown): number {
+  return new Date(value as string | number).getTime();
+}
+
 export function minDateOf(values: Array<unknown>): Date | null {
   const times = values
-    .map((value) => (value ? new Date(value as any).getTime() : NaN))
+    .map((value) => (value ? timeOf(value) : NaN))
     .filter((time) => Number.isFinite(time));
   return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
 export function maxDateOf(values: Array<unknown>): Date | null {
   const times = values
-    .map((value) => (value ? new Date(value as any).getTime() : NaN))
+    .map((value) => (value ? timeOf(value) : NaN))
     .filter((time) => Number.isFinite(time));
   return times.length > 0 ? new Date(Math.max(...times)) : null;
 }
@@ -452,13 +486,13 @@ export function planMerge(rows: TraceRow[], canonical: string, aliases: string[]
     if (byCount !== 0) return byCount;
     const byMastery = Number(b.masteryScore || 0) - Number(a.masteryScore || 0);
     if (byMastery !== 0) return byMastery;
-    return new Date(b.lastSeenAt || 0).getTime() - new Date(a.lastSeenAt || 0).getTime();
+    return new Date((b.lastSeenAt || 0) as string | number | Date).getTime() - new Date((a.lastSeenAt || 0) as string | number | Date).getTime();
   })[0];
 
   return {
     canonical,
     aliases,
-    winnerId: winner.id,
+    winnerId: winner.id as string,
     mergedFields: buildMergedFields(members, winner, canonical),
     winnerBefore: { ...winner },
     deletedRows: members.filter((row) => row.id !== winner.id).map((row) => ({ ...row })),

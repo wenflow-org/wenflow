@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #172-5 回归：模拟日注入旧值 + 黑盒轨边界未声明
  *
@@ -54,6 +53,7 @@ jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', 
 })
 
 import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation'
+import type { Request, Response, Router } from 'express'
 import simulatedDayService, {
   resolveDayWindow,
   temporalContextFromClock,
@@ -85,9 +85,21 @@ function staleSession() {
   }
 }
 
+interface FakeBody {
+  success?: boolean
+  error?: unknown
+  code?: string
+  data?: {
+    advancedDayIndexes?: number[]
+    simulatedDay?: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
 interface FakeResponse {
   statusCode: number
-  body: any
+  body: FakeBody
   status: (code: number) => FakeResponse
   json: (payload: unknown) => FakeResponse
 }
@@ -95,26 +107,32 @@ interface FakeResponse {
 function createResponse(): FakeResponse {
   const res: FakeResponse = {
     statusCode: 200,
-    body: undefined,
+    body: undefined as unknown as FakeBody,
     status: function (this: FakeResponse, code: number) { this.statusCode = code; return this },
-    json: function (this: FakeResponse, payload: unknown) { this.body = payload; return this },
+    json: function (this: FakeResponse, payload: unknown) { this.body = payload as FakeBody; return this },
   }
   return res
 }
 
+type RouteHandler = (
+  req: Request,
+  res: Response,
+  next: (err?: unknown) => void
+) => unknown | Promise<unknown>
+
 function routeHandlers() {
-  const handlers = new Map<string, any[]>()
-  const router: any = {
-    put: (path: string, ...hs: any[]) => handlers.set(`PUT ${path}`, hs),
-    post: (path: string, ...hs: any[]) => handlers.set(`POST ${path}`, hs),
-  }
+  const handlers = new Map<string, RouteHandler[]>()
+  const router = {
+    put: (path: string, ...hs: RouteHandler[]) => handlers.set(`PUT ${path}`, hs),
+    post: (path: string, ...hs: RouteHandler[]) => handlers.set(`POST ${path}`, hs),
+  } as unknown as Router
   registerAssistedSimulationRoutes(router)
   // 注册链包含 validateBody + handler：按顺序执行，任一环节不调用 next 即视为已响应
   return {
     get: (key: string) => {
       const chain = handlers.get(key)
       if (!chain) return undefined
-      return async (req: any, res: any) => {
+      return async (req: Request, res: Response) => {
         for (const handler of chain) {
           let advanced = false
           await handler(req, res, (err?: unknown) => {
@@ -128,18 +146,21 @@ function routeHandlers() {
   }
 }
 
-async function call(handler: (req: any, res: any) => Promise<unknown>, req: unknown) {
+async function call(handler: (req: Request, res: Response) => Promise<unknown>, req: unknown) {
   const res = createResponse()
-  await handler(req as any, res)
+  await handler(req as Request, res as unknown as Response)
   return res
 }
+
+type AssistedSession = { id: string; stageResults: string; createdAt: Date }
+type AssistedMutationWork = (session: AssistedSession, assertLeaseOwned: () => Promise<void>) => Promise<unknown>
 
 beforeEach(() => {
   jest.restoreAllMocks()
   jest.clearAllMocks()
   mockGetVirtualLabSettings.mockResolvedValue(SETTINGS)
   mockFindProfileJsonById.mockResolvedValue(null)
-  mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: any) => work(
+  mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: AssistedMutationWork) => work(
     { id: 's1', stageResults: '{}', createdAt: new Date() },
     async () => {},
   ))
@@ -177,7 +198,7 @@ describe('#172-5 (a) 模拟日内注入的 dayIndex 必须是推进后的值', (
       }),
     }
     mockFindSessionById.mockResolvedValue(sessionRow)
-    mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: any) =>
+    mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: AssistedMutationWork) =>
       work(sessionRow, async () => {}),
     )
     jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null)

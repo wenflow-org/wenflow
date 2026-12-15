@@ -252,7 +252,7 @@ Copyright (c) 2026 wenflow-org
 
 ## 附录 A：文档治理（doc/）
 
-`doc/` 只收录**现行有效**的文档，并且只写结论；唯一例外是正在执行的 `REFACTOR_ROADMAP_2026-12.md` / `REFACTOR_BACKLOG_2026-12.md` 两篇台账。所有手写文档共用同一套骨架，标题后用状态行标明性质，紧接一行摘要；总索引见 [`doc/README.md`](doc/README.md)。
+`doc/` 只收录**现行有效**的文档，并且只写结论。所有手写文档共用同一套骨架，标题后用状态行标明性质，紧接一行摘要；总索引见 [`doc/README.md`](doc/README.md)。
 
 ```text
 # 标题
@@ -281,7 +281,7 @@ Copyright (c) 2026 wenflow-org
 > 历史文档里仍可能出现「设计留痕 / 治理台账」等旧类型名；改到该文档时顺手归一为上述六类。
 
 1. **新文档入库三件套**：加入根 `.gitignore` 的 doc 白名单；登记 [`doc/README.md`](doc/README.md) 总索引表（分类表恰好一次）；按上面的骨架写状态行、摘要、编号与文末「相关文档」。
-2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
+2. **只留结论，不留过程**：日期、commit 哈希、issue 号、修订记录、批次台账、实施计划、验收过程、迁移叙事不进 `doc/`——这类材料只留本机（`doc/local/`、`docs/` 已 gitignore）。路线图 / 积压清单同属过程材料，`doc/architecture/REFACTOR_*.md` 已被 `.gitignore` 忽略，不再入库。规则变了就把对应条目改写成现行口径，不在文内叠「补记 / 更新 / 已修」。
 3. **「不做」声明与实现一致**：实现与某文档的「不做」声明相悖时，**同一提交内**改掉该声明，不留「声明不做、实现已在」的单向断言；待办走 Issue，不写进文档。
 4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
 5. **死链与锚点守卫**：`scripts/check-doc-dead-links.mjs` 已挂 `check:arch` 链尾，校验全部 tracked Markdown 的仓库内相对链接与 `#标题锚点`（标题改名会让指向它的目录 / 跳转变红）；新增死链会红 CI。

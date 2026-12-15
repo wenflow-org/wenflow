@@ -11,7 +11,7 @@
  */
 process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-thirty-two-characters';
 
-type RouteHandler = (...args: any[]) => any;
+type RouteHandler = (...args: unknown[]) => unknown;
 const routes: Record<string, RouteHandler> = {};
 
 jest.mock('express', () => ({
@@ -37,10 +37,10 @@ const projectionsFindUnique = jest.fn();
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    learning_paths: { findFirst: (...args: any[]) => learningPathsFindFirst(...args) },
+    learning_paths: { findFirst: (...args: unknown[]) => learningPathsFindFirst(...args) },
     learner_projections: {
-      findUnique: (...args: any[]) => projectionsFindUnique(...args),
-      upsert: (...args: any[]) => projectionsUpsert(...args),
+      findUnique: (...args: unknown[]) => projectionsFindUnique(...args),
+      upsert: (...args: unknown[]) => projectionsUpsert(...args),
     },
   },
 }));
@@ -59,12 +59,12 @@ import '../users';
 
 function createResponse() {
   return {
-    body: undefined as any,
-    json(payload: any) {
+    body: undefined as unknown,
+    json(payload: unknown) {
       this.body = payload;
       return this;
     },
-    send(payload: any) {
+    send(payload: unknown) {
       this.body = payload;
       return this;
     },
@@ -72,7 +72,7 @@ function createResponse() {
 }
 
 async function callLearnerCenter(query: Record<string, unknown>) {
-  const req: any = { user: { userId: 'user-1' }, query };
+  const req = { user: { userId: 'user-1' }, query };
   const res = createResponse();
   await routes['GET /me/learner-center'](req, res, jest.fn());
   return res;

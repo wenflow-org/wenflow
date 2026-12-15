@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #154：advance-day 的当天学习（runDayLearning）在课堂被解绑（LEARN_CLASSROOM_UNBOUND）时
  * 应像 batch 驱动一样重开本课再试，而不是见 !success 直接 break（→ started:false → 时钟回滚、逐日空转）。
@@ -38,7 +37,7 @@ jest.mock('../../../modules/virtual-lab/services/simulated-day.service', () => (
   __esModule: true,
   resolveSimulationClock: jest.fn(),
   resolutionEnteredLearn: () => true,
-  summarizeDayLearning: (attempts: any[]) => {
+  summarizeDayLearning: (attempts: Array<{ success?: boolean; error?: unknown }>) => {
     const chunks = attempts.filter((a) => a?.success === true).length
     if (chunks > 0) return { started: true, chunks }
     return { started: false, chunks: 0, error: attempts.find((a) => a?.error)?.error || 'none' }

@@ -110,8 +110,6 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) =
 
     const storyContext = parseStoryContext(session);
     const learningProgress = parseLearningProgress(session);
-    const firstMilestone = learningPath.milestones?.[0] || null;
-    const firstTask = firstMilestone?.subtasks?.[0] || null;
     type PathStatusTask = {
       id?: string;
       title?: string | null;
@@ -130,14 +128,17 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) =
       subtasks?: PathStatusTask[];
       [key: string]: unknown;
     };
-    const activeTask = learningPath.milestones
-      ?.flatMap((milestone: PathStatusMilestone, milestoneIndex: number) => (milestone.subtasks || []).map((task: PathStatusTask, taskIndex: number) => ({
+    const milestones = (learningPath.milestones || []) as unknown as PathStatusMilestone[];
+    const firstMilestone: PathStatusMilestone | null = milestones[0] || null;
+    const firstTask: PathStatusTask | null = firstMilestone?.subtasks?.[0] || null;
+    const activeTask = milestones
+      .flatMap((milestone, milestoneIndex) => (milestone.subtasks || []).map((task, taskIndex) => ({
         ...task,
         milestone,
         milestoneIndex,
         taskIndex
       })))
-      ?.find((task: PathStatusTask) => task.id === learningProgress.currentTaskId)
+      ?.find((task) => task.id === learningProgress.currentTaskId)
       || null;
     const contextTask = activeTask || firstTask;
     const contextMilestone = activeTask?.milestone || firstMilestone;

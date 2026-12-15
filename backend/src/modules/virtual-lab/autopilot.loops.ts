@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
 import { withTransaction } from '../../utils/with-transaction'
@@ -38,7 +37,40 @@ import {
   StageResults,
 } from './autopilot.types';
 
-export async function readBlackboxControlSnapshotImpl(this: any, sessionId: string) {
+type BlackboxControlSnapshot = {
+  teachingRevision: unknown
+  taskId: unknown
+  completedTasks: unknown
+  traceCount: number
+}
+
+type BlackboxObservation = {
+  session: unknown
+  stage: string
+  availableActions: string[]
+  taskId: string | null
+  runCompleted: boolean
+  status: string
+}
+
+type AutopilotLoopHost = {
+  writeState: (sessionId: string, patch: Partial<AutopilotState>) => Promise<void>
+  readBlackboxControlSnapshot: (sessionId: string) => Promise<BlackboxControlSnapshot>
+  blackboxAdvance: (sessionId: string, stepIndex: number) => Promise<{ stage?: string } | null>
+  readBlackboxObservation: (sessionId: string) => Promise<BlackboxObservation | null>
+  refreshBlackboxObservation: (sessionId: string) => Promise<void>
+  settleBlackboxTerminal: (sessionId: string, runId: string, completedStage?: string | null) => Promise<void>
+  markStageReached: (sessionId: string, stage: string) => Promise<void>
+  isStopRequested: (sessionId: string) => Promise<boolean>
+  markStopped: (sessionId: string, reason: string) => Promise<void>
+  pause: () => Promise<void>
+  countStep: (sessionId: string) => Promise<void>
+  notifyGoalReached: (sessionId: string, mode: AutopilotMode) => Promise<void>
+  advanceGoalRoundByRound: (sessionId: string, userId: string) => Promise<{ converged: boolean; stopped: boolean; lastError?: string }>
+}
+
+export async function readBlackboxControlSnapshotImpl(this: unknown, sessionId: string) {
+  const host = this as AutopilotLoopHost
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     const state = parseStageResults(session?.stageResults)
     const control = (state.blackbox?.control || {}) as Record<string, unknown>
@@ -51,7 +83,8 @@ export async function readBlackboxControlSnapshotImpl(this: any, sessionId: stri
     }
   }
 
-export async function blackboxAdvanceImpl(this: any, sessionId: string, stepIndex: number): Promise<{ stage?: string } | null> {
+export async function blackboxAdvanceImpl(this: unknown, sessionId: string, stepIndex: number): Promise<{ stage?: string } | null> {
+  const host = this as AutopilotLoopHost
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     if (!session) return null
     const stageResults = parseStageResults(session.stageResults)
@@ -62,7 +95,7 @@ export async function blackboxAdvanceImpl(this: any, sessionId: string, stepInde
     // 可能已推进（teachingRevision 已变）。旧逻辑同 key 直接重试，把旧动作再打一遍，撞上
     // 「课堂已在其他页面更新」直接把整场实验打成 failed。超时类失败必须先对账：控制面指纹
     // 有变化 → 按已生效收口（不再重打）；无变化 → 副作用未发生，同 key 重试才安全。
-    const controlBefore = await this.readBlackboxControlSnapshot(sessionId)
+    const controlBefore = await host.readBlackboxControlSnapshot(sessionId)
     let attempt = 0
     let result: { stage?: string } | null = null
     while (attempt < AUTOPILOT_BLACKBOX_STEP_RETRIES) {
@@ -86,8 +119,8 @@ export async function blackboxAdvanceImpl(this: any, sessionId: string, stepInde
         if (!transient) throw error
         attempt += 1
         if (/timeout|timed out/i.test(message)) {
-          await this.refreshBlackboxObservation(sessionId)
-          const controlAfter = await this.readBlackboxControlSnapshot(sessionId)
+          await host.refreshBlackboxObservation(sessionId)
+          const controlAfter = await host.readBlackboxControlSnapshot(sessionId)
           const applied = controlAfter.teachingRevision !== controlBefore.teachingRevision
             || controlAfter.taskId !== controlBefore.taskId
             || controlAfter.completedTasks !== controlBefore.completedTasks
@@ -108,11 +141,11 @@ export async function blackboxAdvanceImpl(this: any, sessionId: string, stepInde
           attempt,
           error: asErrorLike(error).message
         })
-        await this.pause()
+        await host.pause()
       }
     }
     if (!result) return null
-    await this.countStep(sessionId)
+    await host.countStep(sessionId)
     if (result.stage === 'completed' || result.stage === 'error') {
       logger.info('[autopilot] 黑盒步进到达终态观察', { sessionId, stage: result.stage })
     }
@@ -120,7 +153,8 @@ export async function blackboxAdvanceImpl(this: any, sessionId: string, stepInde
   }
 
   /** 读取黑盒会话当前观察（stage / availableActions / control.taskId） */
-export async function readBlackboxObservationImpl(this: any, sessionId: string) {
+export async function readBlackboxObservationImpl(this: unknown, sessionId: string) {
+  const host = this as AutopilotLoopHost
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     if (!session) return null
     const stageResults = parseStageResults(session.stageResults)
@@ -149,7 +183,8 @@ export async function readBlackboxObservationImpl(this: any, sessionId: string) 
    *
    * 观察类命令用时间戳做 commandId：它不参与"同 key 续跑"，否则会被幂等复用而刷不出新快照。
    */
-export async function refreshBlackboxObservationImpl(this: any, sessionId: string): Promise<void> {
+export async function refreshBlackboxObservationImpl(this: unknown, sessionId: string): Promise<void> {
+  const host = this as AutopilotLoopHost
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     if (!session) return
     const stageResults = parseStageResults(session.stageResults)
@@ -173,16 +208,17 @@ export async function refreshBlackboxObservationImpl(this: any, sessionId: strin
   }
 
   /** 黑盒终态收口：completed（runCompleted/会话完成）或 failed，并落状态 */
-export async function settleBlackboxTerminalImpl(this: any, sessionId: string, runId: string, completedStage?: string | null) {
+export async function settleBlackboxTerminalImpl(this: unknown, sessionId: string, runId: string, completedStage?: string | null) {
+  const host = this as AutopilotLoopHost
     const session = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
     if (!session) return
     const stageResults = parseStageResults(session.stageResults)
     const control = (stageResults.blackbox?.control || {}) as Record<string, unknown>
     const completed = session.status === 'completed' || control.runCompleted === true
     if (completed && control.terminalCode !== 'GOAL_ENDED_WITHOUT_PATH') {
-      await this.notifyGoalReached(sessionId, 'blackbox')
+      await host.notifyGoalReached(sessionId, 'blackbox')
     }
-    await this.writeState(sessionId, {
+    await host.writeState(sessionId, {
       status: completed ? 'completed' : 'failed',
       completedStage: completed ? completedStage ?? null : null,
       completedAt: new Date().toISOString(),
@@ -192,7 +228,8 @@ export async function settleBlackboxTerminalImpl(this: any, sessionId: string, r
     logger.info('[autopilot] 黑盒自动运行结束', { sessionId, runId, status: session.status })
   }
 
-export async function executeBlackboxLoopImpl(this: any, sessionId: string, runId: string): Promise<void> {
+export async function executeBlackboxLoopImpl(this: unknown, sessionId: string, runId: string): Promise<void> {
+  const host = this as AutopilotLoopHost
     let stepIndex = 0
     let waitingSince: number | null = null
     /** 上次主动刷新观察的时刻（节流，避免等待期高频 observe） */
@@ -200,27 +237,27 @@ export async function executeBlackboxLoopImpl(this: any, sessionId: string, runI
 
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      if (await this.isStopRequested(sessionId)) {
-        await this.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
+      if (await host.isStopRequested(sessionId)) {
+        await host.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
         return
       }
-      const obs = await this.readBlackboxObservation(sessionId)
+      const obs = await host.readBlackboxObservation(sessionId)
       if (!obs) return
 
       if (TERMINAL_STATUSES.has(obs.status)) {
-        await this.settleBlackboxTerminal(sessionId, runId)
+        await host.settleBlackboxTerminal(sessionId, runId)
         return
       }
 
       const stage = obs.stage
-      await this.writeState(sessionId, { lastStage: stage, waitingSince: null })
+      await host.writeState(sessionId, { lastStage: stage, waitingSince: null })
 
       // Path 生成等待态：自动等待（替代人工反复点击空转）
       const isWaiting = stage === 'path' && !obs.availableActions.includes('start_learning')
       if (isWaiting) {
         waitingSince = waitingSince ?? Date.now()
         if (Date.now() - waitingSince > AUTOPILOT_PATH_WAIT_LIMIT_MS) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: `Path 生成等待超时（${Math.round(AUTOPILOT_PATH_WAIT_LIMIT_MS / 60000)} 分钟无进展）`
@@ -230,25 +267,25 @@ export async function executeBlackboxLoopImpl(this: any, sessionId: string, runI
         // 主动刷新观察：快照不刷新 → start_learning 永不出现（否则死等到超时）
         if (Date.now() - lastObserveRefreshAt >= AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS) {
           lastObserveRefreshAt = Date.now()
-          await this.refreshBlackboxObservation(sessionId)
+          await host.refreshBlackboxObservation(sessionId)
         }
-        await this.pause()
+        await host.pause()
         continue
       }
       waitingSince = null
       lastObserveRefreshAt = 0
 
       stepIndex += 1
-      const result = await this.blackboxAdvance(sessionId, stepIndex)
+      const result = await host.blackboxAdvance(sessionId, stepIndex)
       if (!result) {
-        await this.writeState(sessionId, {
+        await host.writeState(sessionId, {
           status: 'failed',
           completedAt: new Date().toISOString(),
           lastError: `黑盒 step 连续失败（${AUTOPILOT_BLACKBOX_STEP_RETRIES} 次）`
         })
         return
       }
-      await this.pause()
+      await host.pause()
     }
   }
 
@@ -257,8 +294,9 @@ export async function executeBlackboxLoopImpl(this: any, sessionId: string, runI
   // ---------------------------------------------------------------------------
 
   /** 阶段级目标达成：写 completed + completedStage */
-export async function markStageReachedImpl(this: any, sessionId: string, stage: string) {
-    await this.writeState(sessionId, {
+export async function markStageReachedImpl(this: unknown, sessionId: string, stage: string) {
+  const host = this as AutopilotLoopHost
+    await host.writeState(sessionId, {
       status: 'completed',
       completedStage: stage,
       completedAt: new Date().toISOString(),
@@ -267,14 +305,15 @@ export async function markStageReachedImpl(this: any, sessionId: string, stage: 
     logger.info('[autopilot] 阶段级目标达成', { sessionId, stage })
   }
 
-export async function executeAssistedStageLoopImpl(this: any, sessionId: string, runId: string): Promise<void> {
+export async function executeAssistedStageLoopImpl(this: unknown, sessionId: string, runId: string): Promise<void> {
+  const host = this as AutopilotLoopHost
     let goalRetries = 0
     let lessonRecoveries = 0
 
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      if (await this.isStopRequested(sessionId)) {
-        await this.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
+      if (await host.isStopRequested(sessionId)) {
+        await host.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
         return
       }
       const session = await prisma.virtual_sessions.findUnique({
@@ -285,8 +324,8 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
 
       if (TERMINAL_STATUSES.has(session.status)) {
         const completed = session.status === 'completed'
-        if (completed) await this.notifyGoalReached(sessionId, 'assisted')
-        await this.writeState(sessionId, {
+        if (completed) await host.notifyGoalReached(sessionId, 'assisted')
+        await host.writeState(sessionId, {
           status: completed ? 'completed' : 'failed',
           completedStage: completed ? 'teaching' : null,
           completedAt: new Date().toISOString(),
@@ -298,26 +337,26 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
       }
 
       const stage = session.currentStage
-      await this.writeState(sessionId, { lastStage: stage })
+      await host.writeState(sessionId, { lastStage: stage })
 
       // ---- Goal：逐单步推进到收敛（轮间可停止）即停 ----
       if (stage === 'goal') {
-        const result = await this.advanceGoalRoundByRound(sessionId, session.userId)
+        const result = await host.advanceGoalRoundByRound(sessionId, session.userId)
         if (result.stopped) return
         if (result.converged) {
-          await this.markStageReached(sessionId, 'goal')
+          await host.markStageReached(sessionId, 'goal')
           return
         }
         goalRetries += 1
         if (goalRetries >= AUTOPILOT_GOAL_RETRIES) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: result.lastError || `Goal 阶段 ${AUTOPILOT_GOAL_RETRIES} 次尝试后仍未收敛`
           })
           return
         }
-        await this.pause()
+        await host.pause()
         continue
       }
 
@@ -325,14 +364,14 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
       if (stage === 'path') {
         const waitResult = await simulationCoordinator.waitForPathReady(sessionId, session.learningPathId)
         if (!waitResult.ready) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: waitResult.reason || 'Path 未就绪'
           })
           return
         }
-        await this.markStageReached(sessionId, 'path')
+        await host.markStageReached(sessionId, 'path')
         return
       }
 
@@ -343,8 +382,8 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
       const after = await prisma.virtual_sessions.findUnique({ where: { id: sessionId } })
       if (after) {
         if (after.status === 'completed') {
-          await this.notifyGoalReached(sessionId, 'assisted')
-          await this.writeState(sessionId, {
+          await host.notifyGoalReached(sessionId, 'assisted')
+          await host.writeState(sessionId, {
             status: 'completed',
             completedStage: 'teaching',
             completedAt: new Date().toISOString(),
@@ -355,7 +394,7 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
           return
         }
         if (TERMINAL_STATUSES.has(after.status)) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: learnResult.error || `会话进入终态：${after.status}`
@@ -368,7 +407,7 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
         const errMsg = String(learnResult.error || '').toLowerCase()
         const recoverable = isRecoverableLearnError(errMsg)
         if (!recoverable || lessonRecoveries >= AUTOPILOT_LESSON_RECOVERY_LIMIT) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: learnResult.error || `自动学习失败（恢复上限 ${lessonRecoveries}/${AUTOPILOT_LESSON_RECOVERY_LIMIT}）`
@@ -377,30 +416,31 @@ export async function executeAssistedStageLoopImpl(this: any, sessionId: string,
         }
         lessonRecoveries += 1
         logger.warn('[autopilot] 阶段级单课失败，restart-learning 续跑', { sessionId, lessonRecoveries, error: learnResult.error })
-        await this.writeState(sessionId, { lessonRecoveries })
+        await host.writeState(sessionId, { lessonRecoveries })
         try {
           await simulationCoordinator.runLeasedExclusive(sessionId, () =>
             simulationCoordinator.restartLearningPhase(sessionId)
           )
         } catch (error: unknown) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: `重启 Learn 失败：${asErrorLike(error).message || '未知'}`
           })
           return
         }
-        await this.pause()
+        await host.pause()
         continue
       }
 
       // 一课完成（或已收束）→ 阶段级目标达成
-      await this.markStageReached(sessionId, 'teaching')
+      await host.markStageReached(sessionId, 'teaching')
       return
     }
   }
 
-export async function executeBlackboxStageLoopImpl(this: any, sessionId: string, runId: string): Promise<void> {
+export async function executeBlackboxStageLoopImpl(this: unknown, sessionId: string, runId: string): Promise<void> {
+  const host = this as AutopilotLoopHost
     let stepIndex = 0
     let waitingSince: number | null = null
     /** 上次主动刷新观察的时刻（节流，避免等待期高频 observe） */
@@ -409,50 +449,50 @@ export async function executeBlackboxStageLoopImpl(this: any, sessionId: string,
 
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      if (await this.isStopRequested(sessionId)) {
-        await this.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
+      if (await host.isStopRequested(sessionId)) {
+        await host.markStopped(sessionId, 'stopRequested / 已暂停 / 手动停止')
         return
       }
-      const obs = await this.readBlackboxObservation(sessionId)
+      const obs = await host.readBlackboxObservation(sessionId)
       if (!obs) return
 
       if (TERMINAL_STATUSES.has(obs.status)) {
-        await this.settleBlackboxTerminal(sessionId, runId, 'teaching')
+        await host.settleBlackboxTerminal(sessionId, runId, 'teaching')
         return
       }
       if (obs.runCompleted) {
-        await this.settleBlackboxTerminal(sessionId, runId, 'teaching')
+        await host.settleBlackboxTerminal(sessionId, runId, 'teaching')
         return
       }
 
       const base: string | null = baselineTaskId ?? obs.taskId
       const stage = obs.stage
-      await this.writeState(sessionId, { lastStage: stage, waitingSince: null })
+      await host.writeState(sessionId, { lastStage: stage, waitingSince: null })
 
       // ---- Teaching 阶段级：本课完成（taskId 推进）即停 ----
       if (stage === 'teaching') {
         baselineTaskId = base
         stepIndex += 1
-        const result = await this.blackboxAdvance(sessionId, stepIndex)
+        const result = await host.blackboxAdvance(sessionId, stepIndex)
         if (!result) {
-          await this.writeState(sessionId, {
+          await host.writeState(sessionId, {
             status: 'failed',
             completedAt: new Date().toISOString(),
             lastError: `黑盒 step 连续失败（${AUTOPILOT_BLACKBOX_STEP_RETRIES} 次）`
           })
           return
         }
-        const after = await this.readBlackboxObservation(sessionId)
+        const after = await host.readBlackboxObservation(sessionId)
         if (!after) return
         if (after.runCompleted || TERMINAL_STATUSES.has(after.status)) {
-          await this.settleBlackboxTerminal(sessionId, runId, 'teaching')
+          await host.settleBlackboxTerminal(sessionId, runId, 'teaching')
           return
         }
         if (after.taskId !== null && after.taskId !== baselineTaskId) {
-          await this.markStageReached(sessionId, 'teaching')
+          await host.markStageReached(sessionId, 'teaching')
           return
         }
-        await this.pause()
+        await host.pause()
         continue
       }
 
@@ -462,7 +502,7 @@ export async function executeBlackboxStageLoopImpl(this: any, sessionId: string,
         if (isWaiting) {
           waitingSince = waitingSince ?? Date.now()
           if (Date.now() - waitingSince > AUTOPILOT_PATH_WAIT_LIMIT_MS) {
-            await this.writeState(sessionId, {
+            await host.writeState(sessionId, {
               status: 'failed',
               completedAt: new Date().toISOString(),
               lastError: `Path 生成等待超时（${Math.round(AUTOPILOT_PATH_WAIT_LIMIT_MS / 60000)} 分钟无进展）`
@@ -472,38 +512,38 @@ export async function executeBlackboxStageLoopImpl(this: any, sessionId: string,
           // 主动刷新观察：快照不刷新 → start_learning 永不出现（否则死等到超时）
           if (Date.now() - lastObserveRefreshAt >= AUTOPILOT_OBSERVE_REFRESH_INTERVAL_MS) {
             lastObserveRefreshAt = Date.now()
-            await this.refreshBlackboxObservation(sessionId)
+            await host.refreshBlackboxObservation(sessionId)
           }
-          await this.pause()
+          await host.pause()
           continue
         }
-        await this.markStageReached(sessionId, 'path')
+        await host.markStageReached(sessionId, 'path')
         return
       }
 
       // ---- Goal 或其他阶段：推进到阶段边界变化即停 ----
       stepIndex += 1
-      const result = await this.blackboxAdvance(sessionId, stepIndex)
+      const result = await host.blackboxAdvance(sessionId, stepIndex)
       if (!result) {
-        await this.writeState(sessionId, {
+        await host.writeState(sessionId, {
           status: 'failed',
           completedAt: new Date().toISOString(),
           lastError: `黑盒 step 连续失败（${AUTOPILOT_BLACKBOX_STEP_RETRIES} 次）`
         })
         return
       }
-      const after = await this.readBlackboxObservation(sessionId)
+      const after = await host.readBlackboxObservation(sessionId)
       if (!after) return
       if (after.runCompleted || TERMINAL_STATUSES.has(after.status)) {
-        await this.settleBlackboxTerminal(sessionId, runId, stage === 'goal' ? 'goal' : null)
+        await host.settleBlackboxTerminal(sessionId, runId, stage === 'goal' ? 'goal' : null)
         return
       }
       if (after.stage !== stage) {
         // goal → path 即阶段级达成
-        await this.markStageReached(sessionId, stage)
+        await host.markStageReached(sessionId, stage)
         return
       }
-      await this.pause()
+      await host.pause()
     }
   }
 

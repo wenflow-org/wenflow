@@ -94,7 +94,7 @@ describe('resetSession 重置口径（报告 #1：discarded 无课末记录）',
     expect(patch.clearOpenKey).toBe(true);
     // 课末记录口径：重置不产生 wrapup（报告 #1 冻结快照里 discarded 556/2438 wrapup=NULL）
     expect(patch).not.toHaveProperty('wrapup');
-    const state = patch.teachingState as Record<string, any>;
+    const state = patch.teachingState as { sessionArtifacts: { resetAt: string } };
     expect(Number.isFinite(Date.parse(state.sessionArtifacts.resetAt))).toBe(true);
     expect(mockReleaseOperation).not.toHaveBeenCalled();
   });

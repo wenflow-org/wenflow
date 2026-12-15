@@ -16,7 +16,7 @@ import { toErrorPayload } from '../../../core/app-error';
 
 const mockEnsureStageFieldRoutings = jest.fn();
 const mockPruneStageFieldRoutings = jest.fn();
-const mockNodeConfigCreate = jest.fn(async (args: any) => ({ id: 'audit-1', ...args.data }));
+const mockNodeConfigCreate = jest.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'audit-1', ...args.data }));
 const mockNodeConfigFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 const mockContractsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 const mockFieldsFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
@@ -27,7 +27,7 @@ jest.mock('../../../config/system-database', () => ({
     agent_contracts: { findMany: (args: unknown) => mockContractsFindMany(args) },
     field_definitions: { findMany: (args: unknown) => mockFieldsFindMany(args) },
     node_config_changes: {
-      create: (args: unknown) => mockNodeConfigCreate(args),
+      create: (args: unknown) => mockNodeConfigCreate(args as { data: Record<string, unknown> }),
       findMany: (args: unknown) => mockNodeConfigFindMany(args),
     },
   },
@@ -56,8 +56,16 @@ fields: []
 routings: []
 `;
 
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 let tempRoot = '';
-let router: any;
+let router: { stack: RouterLayer[] };
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-orch-route-'));
@@ -85,15 +93,21 @@ beforeEach(() => {
 });
 
 function getRouteHandler(p: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => undefined };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   res.next = (err?: unknown) => {
@@ -151,8 +165,8 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
     expect(data.targetTable).toBe('orchestration');
     expect(data.targetId).toBe('goal');
     expect(data.actorId).toBe('u1');
-    const before = JSON.parse(data.before);
-    const after = JSON.parse(data.after);
+    const before = JSON.parse(data.before as string);
+    const after = JSON.parse(data.after as string);
     expect(before.lineCount).toBe(MINIMAL_GOAL_YAML.split('\n').length);
     expect(after.lineCount).toBe(newContent.split('\n').length);
     expect(before.charCount).toBe(MINIMAL_GOAL_YAML.length);
@@ -198,9 +212,9 @@ describe('GET /orchestration/:stage 相关审计查询', () => {
     const res = createResponse();
     await handler({ query: { stage: 'goal' } }, res, res.next);
 
-    const findWhere: any = (mockNodeConfigFindMany.mock.calls[0][0] as any)?.where;
+    const findWhere = (mockNodeConfigFindMany.mock.calls[0][0] as { where?: { OR?: unknown[] } })?.where;
     // stage 级审计（无 agentId/fieldId）按 targetTable+targetId 命中
-    expect(findWhere.OR).toEqual(
+    expect(findWhere!.OR).toEqual(
       expect.arrayContaining([{ targetTable: 'orchestration', targetId: 'goal' }]),
     );
     const body = res.json.mock.calls[0][0];

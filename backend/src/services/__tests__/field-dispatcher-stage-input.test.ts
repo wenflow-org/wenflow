@@ -60,11 +60,14 @@ describe('path-task-design 输入装配（配置化 vs 手拼等价）', () => {
         pathInRawOutput: PATH_FIELD_ROUTING_FIELDS.find((f) => f.fieldId === r.fieldId)?.pathInRawOutput || null,
       }))
     // 本阶段行未登记 pathInRawOutput（编排数据源，非 skill 输出）——按 fieldId 语义直取
-    const byField = (state: Record<string, any>, fieldId: string): any => {
+    const byField = (state: Record<string, unknown>, fieldId: string): unknown => {
       const [root, ...rest] = fieldId.split('.')
-      let value = state[root]
+      let value: unknown = state[root]
       if (Array.isArray(value)) value = value[0]
-      return rest.reduce((cur: any, key) => (cur && typeof cur === 'object' ? cur[key] : undefined), value)
+      return rest.reduce<unknown>(
+        (cur, key) => (cur && typeof cur === 'object' ? (cur as Record<string, unknown>)[key] : undefined),
+        value,
+      )
     }
 
     const extracted = rows.filter((r) => !r.pathInRawOutput)

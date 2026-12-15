@@ -44,15 +44,24 @@ import { learnerSnapshotRefreshService } from '../../../services/learner/Learner
 import router from '../profile-learner-models';
 
 function evidenceHandler() {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === '/:userId/evidence' && item.route?.methods?.get,
+  const stack = (router as unknown as {
+    stack: Array<{
+      route?: {
+        path?: string;
+        methods?: { get?: boolean };
+        stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+      };
+    }>;
+  }).stack;
+  const layer = stack.find(
+    (item) => item.route?.path === '/:userId/evidence' && item.route?.methods?.get,
   );
-  if (!layer) throw new Error('Route not found: GET /:userId/evidence');
+  if (!layer?.route) throw new Error('Route not found: GET /:userId/evidence');
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;

@@ -3,12 +3,17 @@ import type { Router } from 'express';
 import {
   isVirtualLabEnabled,
   mountVirtualLabRoutes,
+  registerVirtualLabBackgroundJobHandlers,
   runVirtualLabStartupRecovery,
   startVirtualLabSchedulers,
   stopVirtualLab,
   type VirtualLabAutopilotLike,
   type VirtualLabReclaimServiceLike,
 } from '../virtual-lab';
+
+jest.mock('../virtual-lab/routes/virtual-learners.story-drafts', () => ({
+  registerStoryDraftBackgroundJobHandlers: jest.fn(),
+}));
 
 function fakeApp(): { use: jest.Mock; app: express.Express } {
   const use = jest.fn();
@@ -51,6 +56,7 @@ describe('modules/virtual-lab 公开入口', () => {
     expect(typeof startVirtualLabSchedulers).toBe('function');
     expect(typeof runVirtualLabStartupRecovery).toBe('function');
     expect(typeof stopVirtualLab).toBe('function');
+    expect(typeof registerVirtualLabBackgroundJobHandlers).toBe('function');
   });
 
   describe('ENABLE_VIRTUAL_LAB=false', () => {
@@ -76,6 +82,15 @@ describe('modules/virtual-lab 公开入口', () => {
       expect(started).toBe(false);
       expect(reclaim.start).not.toHaveBeenCalled();
       expect(startSimulatedDay).not.toHaveBeenCalled();
+    });
+
+    it('不注册虚拟实验室后台队列 handler', () => {
+      const { registerStoryDraftBackgroundJobHandlers } = jest.requireMock(
+        '../virtual-lab/routes/virtual-learners.story-drafts',
+      ) as { registerStoryDraftBackgroundJobHandlers: jest.Mock };
+      registerStoryDraftBackgroundJobHandlers.mockClear();
+      expect(registerVirtualLabBackgroundJobHandlers()).toBe(false);
+      expect(registerStoryDraftBackgroundJobHandlers).not.toHaveBeenCalled();
     });
 
     it('不执行启动恢复（不清理租约/收据、不对账 autopilot）', async () => {
@@ -104,6 +119,15 @@ describe('modules/virtual-lab 公开入口', () => {
       expect(mounted).toBe(true);
       expect(use).toHaveBeenCalledTimes(1);
       expect(use).toHaveBeenCalledWith('/api/admin/virtual-learners', router);
+    });
+
+    it('注册虚拟实验室后台队列 handler', () => {
+      const { registerStoryDraftBackgroundJobHandlers } = jest.requireMock(
+        '../virtual-lab/routes/virtual-learners.story-drafts',
+      ) as { registerStoryDraftBackgroundJobHandlers: jest.Mock };
+      registerStoryDraftBackgroundJobHandlers.mockClear();
+      expect(registerVirtualLabBackgroundJobHandlers()).toBe(true);
+      expect(registerStoryDraftBackgroundJobHandlers).toHaveBeenCalledTimes(1);
     });
 
     it('启动回收调度器与日期模拟调度器，stop 时停止回收器', async () => {

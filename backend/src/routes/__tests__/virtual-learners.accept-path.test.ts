@@ -46,14 +46,30 @@ jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
 
-function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+function getPostHandler(path: string): RouteHandler {
+  const stack = (router as unknown as RouterLike).stack
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  const routeStack = layer?.route?.stack
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${path}`)
+  return routeStack[routeStack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
@@ -63,13 +79,13 @@ describe('POST /sessions/:sessionId/accept-path（强制接受逃生口）', () 
   beforeEach(() => {
     jest.clearAllMocks()
     mockVirtualSessionFindUnique.mockResolvedValue({ id: 's1', userId: 'u1', stageResults: '{}' })
-    mockRunLeasedExclusive.mockImplementation(async (_id: string, work: any) => work(async () => undefined))
+    mockRunLeasedExclusive.mockImplementation(async (_id: string, work: (fn: () => Promise<unknown>) => Promise<unknown>) => work(async () => undefined))
     mockAcceptPathReview.mockResolvedValue({ success: true })
   })
 
   it('body.force=true → 透传 { force: true }（modify/reject 也能接受）', async () => {
     const handler = getPostHandler('/sessions/:sessionId/accept-path')
-    const req: any = { params: { sessionId: 's1' }, body: { force: true }, user: {} }
+    const req = { params: { sessionId: 's1' }, body: { force: true }, user: {} }
     const res = createResponse()
     await handler(req, res)
     expect(mockAcceptPathReview).toHaveBeenCalledWith('s1', { force: true })
@@ -78,7 +94,7 @@ describe('POST /sessions/:sessionId/accept-path（强制接受逃生口）', () 
 
   it('未带 force → 透传 { force: false }（保持默认语义）', async () => {
     const handler = getPostHandler('/sessions/:sessionId/accept-path')
-    const req: any = { params: { sessionId: 's1' }, body: {}, user: {} }
+    const req = { params: { sessionId: 's1' }, body: {}, user: {} }
     const res = createResponse()
     await handler(req, res)
     expect(mockAcceptPathReview).toHaveBeenCalledWith('s1', { force: false })

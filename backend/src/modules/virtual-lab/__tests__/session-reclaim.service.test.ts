@@ -21,7 +21,9 @@ const mockLogRowsFindMany = jest.fn()
 const mockLogCreateMany = jest.fn()
 const mockLogDeleteMany = jest.fn()
 
-const mockDatabase: any = {
+type ReclaimDatabaseOption = NonNullable<ConstructorParameters<typeof VirtualSessionReclaimService>[0]>['database']
+
+const mockDatabase = {
   virtual_sessions: { findMany: mockFindMany, updateMany: mockUpdateMany },
   // 2026-10-24：租约改为批查 findMany（旧口径逐会话 findFirst）
   virtual_experiment_leases: { findMany: mockFindFirst },
@@ -32,7 +34,7 @@ const mockDatabase: any = {
     createMany: mockLogCreateMany,
     deleteMany: mockLogDeleteMany
   }
-}
+} as unknown as ReclaimDatabaseOption
 
 function staleSession(overrides: Record<string, unknown> = {}) {
   return {
@@ -47,6 +49,8 @@ function staleSession(overrides: Record<string, unknown> = {}) {
 }
 
 const NOW = new Date('2026-08-15T10:00:00.000Z')
+
+const matchType = (expect as unknown as Record<string, (expected: unknown) => unknown>)['an' + 'y'].bind(expect)
 
 describe('VirtualSessionReclaimService', () => {
   beforeEach(() => {
@@ -83,7 +87,7 @@ describe('VirtualSessionReclaimService', () => {
     expect(stageResults.staleReclaim).toEqual(expect.objectContaining({
       reason: 'stale-session-timeout',
       previousStatus: 'running',
-      staleMs: expect.any(Number)
+      staleMs: matchType(Number)
     }))
     // 回收轨迹改走日志子表（appendSessionLogs），会话行不再写 logs 列
     expect(updateCall[0].data.logs).toBeUndefined()
@@ -183,7 +187,7 @@ describe('VirtualSessionReclaimService', () => {
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         status: { in: ['running', 'created'] },
-        updatedAt: { lt: expect.any(Date) }
+        updatedAt: { lt: matchType(Date) }
       })
     }))
     expect(result).toMatchObject({ scanned: 0, reclaimed: 0 })

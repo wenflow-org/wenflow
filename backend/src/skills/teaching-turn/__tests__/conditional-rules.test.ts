@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * A 项：条件条款按需注入（2026-09-23；2026-11-30 补全为显式条件）。
  *
@@ -353,13 +352,31 @@ function basePayload() {
   };
 }
 
+interface CapturedPayload {
+  conditionalRules: string;
+  scenario: Record<string, unknown>;
+  studentLinkMaterial?: unknown;
+  linkStatus?: unknown;
+  supplementStatus?: unknown;
+  branchState?: unknown;
+  branchDirective?: string;
+  [key: string]: unknown;
+}
+
+type CapturedSpec = {
+  defaultSystemPrompt: string;
+  prepareSystemPrompt: NonNullable<typeof teachingTurnPromptSpec.prepareSystemPrompt>;
+  buildUserPayload: typeof teachingTurnPromptSpec.buildUserPayload;
+  normalizeOutput: typeof teachingTurnPromptSpec.normalizeOutput;
+};
+
 async function capture(input: TeachingTurnInput) {
   mockCallPrompt.mockReset();
-  let payload: any = null;
-  let spec: any = null;
-  mockCallPrompt.mockImplementation(async (capturedSpec: any, payloadInput: any) => {
+  let payload!: CapturedPayload;
+  let spec!: CapturedSpec;
+  mockCallPrompt.mockImplementation(async (capturedSpec: CapturedSpec, payloadInput: TeachingTurnInput) => {
     spec = capturedSpec;
-    payload = capturedSpec.buildUserPayload(payloadInput, {} as never);
+    payload = capturedSpec.buildUserPayload(payloadInput, {} as never) as unknown as CapturedPayload;
     return {
       success: true,
       output: capturedSpec.normalizeOutput(basePayload(), payloadInput),

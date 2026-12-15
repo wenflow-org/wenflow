@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造板状态 */
 /**
  * 板书状态机（2026-10-27）：这一轮白板做什么动作。
  *
@@ -60,7 +59,7 @@ describe('board-controller：动作决策', () => {
       checkpointVerdict: { passed: false, detail: '缺单位' },
     });
     expect(op.type).toBe('focus');
-    expect((op as any).reason).toBe('awaiting-answer');
+    expect((op as { reason?: string }).reason).toBe('awaiting-answer');
   });
 
   it('提问态 + 误解 → 指板（把注意力引回空槽）', () => {
@@ -176,7 +175,7 @@ describe('board-controller：减负口径（show / focus / update）', () => {
       },
     });
     expect(next!.revision).toBe(showBoard.revision + 1);
-    expect((next!.figure!.maskedSpec.left as any).rows[0].label).toBe('240 ÷ 800');
+    expect((((next!.figure!.maskedSpec as { left: { rows: Array<{ label: string }> } }).left).rows[0]).label).toBe('240 ÷ 800');
     // 没给新 figure 就什么都不做（避免把板清空）
     expect(applyBoardOp(showBoard, { type: 'update', reason: 'new-example' })).toBe(showBoard);
   });

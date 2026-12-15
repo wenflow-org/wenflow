@@ -17,6 +17,11 @@ import {
   poolObservationWithPrior,
 } from '../learning-state-types';
 
+type LearningStateServiceWithPrior = {
+  resolveSessionLssPrior(userId: string): Promise<number>;
+};
+const serviceWithPrior = learningStateService as unknown as LearningStateServiceWithPrior;
+
 describe('poolObservationWithPrior（部分池化）', () => {
   it('低置信度重课 → 回落到个人先验，而不是压到 0 附近', () => {
     expect(poolObservationWithPrior(9, 5, 0.1)).toBeCloseTo(5.4, 6);
@@ -43,7 +48,7 @@ describe('resolveSessionLssPrior（历史 raw sessionLss 中位数）', () => {
       { wrapup: JSON.stringify({ evaluation: { sessionLss: 3 } }) },
       { wrapup: JSON.stringify({ evaluation: { sessionLss: 6 } }) },
     ]);
-    await expect((learningStateService as any).resolveSessionLssPrior('u1')).resolves.toBe(6);
+    await expect(serviceWithPrior.resolveSessionLssPrior('u1')).resolves.toBe(6);
   });
 
   it('无历史/脏 JSON → 中性 5.0，不抛错', async () => {
@@ -52,11 +57,11 @@ describe('resolveSessionLssPrior（历史 raw sessionLss 中位数）', () => {
       { wrapup: '{bad json' },
       { wrapup: JSON.stringify({ evaluation: {} }) },
     ]);
-    await expect((learningStateService as any).resolveSessionLssPrior('u1')).resolves.toBe(5);
+    await expect(serviceWithPrior.resolveSessionLssPrior('u1')).resolves.toBe(5);
   });
 
   it('查询失败（旧库/测试 mock 无表）→ 中性 5.0', async () => {
     findMany.mockRejectedValue(new Error('no table'));
-    await expect((learningStateService as any).resolveSessionLssPrior('u1')).resolves.toBe(5);
+    await expect(serviceWithPrior.resolveSessionLssPrior('u1')).resolves.toBe(5);
   });
 });

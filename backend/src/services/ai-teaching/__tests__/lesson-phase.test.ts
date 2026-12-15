@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造状态载荷 */
 /**
  * 课堂阶段协议（2026-11-26）：课的结构由代码定。
  *
@@ -22,7 +21,8 @@ import {
   type LessonPhaseState,
   type LessonPhaseTurnContext,
 } from '../lesson-phase';
-import { buildLessonContract, isKcMentioned, kcMentionTokens } from '../lesson-contract';
+import { buildLessonContract, isKcMentioned, kcMentionTokens, type LessonEvidence } from '../lesson-contract';
+import type { TeachingScenarioContext } from '../TeachingContextBuilder';
 
 const SEGMENTS = [
   { index: 1, title: '糖酵解（第一阶段）', rows: [0] },
@@ -154,7 +154,7 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
   it('建构指令点名本段、要求讲完就停；还没讲到的核心知识点只在最后一段点名', () => {
     const contract = buildLessonContract({
       taskKcs: [{ kcId: 'kc-1', name: '识别柠檬酸循环场所' }, { kcId: 'kc-2', name: '由产物反推场所' }],
-    } as any);
+    } as unknown as TeachingScenarioContext);
     const started = settleLessonPhase(
       resolveLessonPhaseTurn(null, baseContext({ contract }))!.state,
       { segmentDone: false, checkpointEmitted: false, isSubmission: false, verdictPassed: null, checkpointVoided: false },
@@ -193,11 +193,11 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
         { kcId: 'b', name: '识别柠檬酸循环场所' },
         { kcId: 'c', name: '由产物反推场所' },
       ],
-    } as any);
+    } as unknown as TeachingScenarioContext);
     const segments = segmentsFromKcs(contract.coreKcs.map((kc) => kc.name), '细胞呼吸');
     let state: LessonPhaseState | null = null;
     const targets: Array<string | null> = [];
-    const evidence: any[] = [];
+    const evidence: LessonEvidence[] = [];
     for (let turn = 0; turn < 40 && targets.length < 3; turn += 1) {
       const view = resolveLessonPhaseTurn(state, baseContext({ contract, segments, evidence, teachingTurns: state?.totalTurns ?? 0 }))!;
       const passing = view.state.phase === 'close' ? { segmentDone: false } : { segmentDone: true };
@@ -226,7 +226,7 @@ describe('lesson-phase：全课生命周期（full 六阶段）', () => {
   it('上一道没过：下一道换一个知识点考，不追打同一个点；都考过了才回到第一个缺口', () => {
     const contract = buildLessonContract({
       taskKcs: [{ kcId: 'a', name: '识别糖酵解场所' }, { kcId: 'b', name: '识别柠檬酸循环场所' }],
-    } as any);
+    } as unknown as TeachingScenarioContext);
     const segments = segmentsFromKcs(contract.coreKcs.map((kc) => kc.name), '细胞呼吸');
     const started = normalizeLessonPhaseState({
       version: 1, phase: 'integrate', phaseTurns: 1, totalTurns: 5, segment: 2, segments,
@@ -642,7 +642,7 @@ describe('lesson-phase 课内硬弹性（full → compact 过载降级）与轻�
   it('scaffoldFaded=true 开课直入 transfer 跳过 orient/build；exploratory=true 时不退场；summary 透出 gapKcs 与标记', () => {
     const contract = buildLessonContract({
       taskKcs: [{ kcId: 'kc-1', name: '糖酵解场所' }, { kcId: 'kc-2', name: '柠檬酸循环场所' }],
-    } as any);
+    } as unknown as TeachingScenarioContext);
     const faded = resolveLessonPhaseTurn(null, baseContext({
       teachingTurns: 0,
       scaffoldFaded: true,

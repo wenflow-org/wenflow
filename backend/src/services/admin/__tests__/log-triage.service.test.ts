@@ -8,6 +8,7 @@ import {
   triageSignatureKey,
   triageStateOf,
   resetTriageThrottleForTests,
+  type TriageDeps,
   type TriageScanRow,
 } from '../log-triage.service';
 import { TRIAGE_CATEGORIES } from '../failure-classification';
@@ -75,7 +76,7 @@ describe('triageUnclassifiedFailures', () => {
     const rows = [row(), row({ id: 'log-2' }), row({ id: 'log-3', errorCode: 'OTHER', error: 'x' })];
     const db = makeDb(rows);
     const decideImpl = decideOk('rate_limit');
-    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideImpl as any, db: db as any });
+    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideImpl as unknown as TriageDeps['decideImpl'], db: db as unknown as TriageDeps['db'] });
     expect(decideImpl).toHaveBeenCalledTimes(2);
     expect(db.agent_call_logs.updateMany).toHaveBeenCalledTimes(2);
     expect(outcome.signaturesTriaged).toBe(2);
@@ -84,7 +85,7 @@ describe('triageUnclassifiedFailures', () => {
 
   it('unclear/非法答案不写（行保持 internal），fail-open 不抛', async () => {
     const db = makeDb([row()]);
-    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideOk('unclear') as any, db: db as any });
+    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideOk('unclear') as unknown as TriageDeps['decideImpl'], db: db as unknown as TriageDeps['db'] });
     expect(db.agent_call_logs.updateMany).not.toHaveBeenCalled();
     expect(outcome.unclearSignatures).toBe(1);
     expect(outcome.rowsUpdated).toBe(0);
@@ -96,7 +97,7 @@ describe('triageUnclassifiedFailures', () => {
     const decideImpl = jest.fn()
       .mockRejectedValueOnce(new Error('gateway 502'))
       .mockResolvedValueOnce({ model: 'jev-1.14.0', answers: { triage: { type: 'choice', choice: 'protocol' } }, provider: 'custom', attempts: ['custom'], latencyMs: 5 });
-    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideImpl as any, db: db as any });
+    const outcome = await triageUnclassifiedFailures({}, { decideImpl: decideImpl as unknown as TriageDeps['decideImpl'], db: db as unknown as TriageDeps['db'] });
     expect(outcome.failedSignatures).toBe(1);
     expect(outcome.signaturesTriaged).toBe(1);
     expect(db.agent_call_logs.updateMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -113,7 +114,7 @@ describe('triageUnclassifiedFailures', () => {
     const decideImpl = jest.fn().mockResolvedValue({
       model: 'jev-1.14.0', answers: { triage: { type: 'choice', choice: 'rate_limit' } }, provider: 'custom', attempts: ['custom'], latencyMs: 5,
     });
-    await triageUnclassifiedFailures({ maxSignatures: 1 }, { decideImpl: decideImpl as any, db: db as any });
+    await triageUnclassifiedFailures({ maxSignatures: 1 }, { decideImpl: decideImpl as unknown as TriageDeps['decideImpl'], db: db as unknown as TriageDeps['db'] });
     expect(decideImpl).toHaveBeenCalledTimes(1);
     const updateWhere = db.agent_call_logs.updateMany.mock.calls[0][0];
     expect(updateWhere.where.id.in).toHaveLength(5);

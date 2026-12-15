@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 拆分自 teaching-turn-engine.ts（冻结文件）的上下文装配层，any 基线平移，待上下文 DTO 专项收敛 */
 import { applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
 /**
  * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
@@ -31,6 +30,12 @@ import { generateTeachingVisual, detectExerciseLeakInReply } from './teaching-vi
 
 import { emitEarlyReplyDelta } from './teaching-stream-emit';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
+import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
+import type { TeachingReplyGuardParams } from './teaching-turn-reply-guards';
+import type { TeachingTurnEvaluationParams } from './teaching-turn-evaluation';
+import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type { BoardState } from './board-state';
+import type { ExitTicket } from './lesson-contract';
 import { evaluateTeachingTurn } from './teaching-turn-evaluation';
 import { runTeachingReplyGuards } from './teaching-turn-reply-guards';
 import {
@@ -40,9 +45,57 @@ import {
   stripLearnerNarrationOpening,
 } from './teaching-turn-preparation';
 
-export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<void> {
-  let { board, boardForTurn, exitTicketState, exitTicketHistory, rawTeachingOutput } = ctx;
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, exitTicketGradedThisTurn, exitTicketAttempts, exitTicketFormatMiss, exitTicketVerdict, exitTicketTurn, phaseView, phaseState, taughtSoFar, turnRuntimeEnvelope, promptPrecheck, precheck, endIntent, visualOpportunity, boardDesignFailures, boardDesignAttempts, isFirstTurnOfTask, boardViewForTurn, turnInput, supplementPromotion, supplementSyncPayload, resumedEvent, opportunityForTurn, deferWholeStructureFigure, anchorTarget } = ctx;
+interface EvaluationCtx {
+  sessionId: string;
+  session: TeachingReplyGuardParams['session'];
+  message: string;
+  options: ProcessStudentMessageOptions;
+  context: TeachingReplyGuardParams['context'];
+  updatedMessages: TeachingReplyGuardParams['updatedMessages'];
+  previousTeachingState: Record<string, unknown>;
+  sessionArtifacts: TeachingTurnEvaluationParams['sessionArtifacts'];
+  lessonContract: TeachingTurnEvaluationParams['lessonContract'];
+  previousBranchState: TeachingTurnEvaluationParams['previousBranchState'];
+  isResumeContinue: boolean;
+  effectiveInitialKnowledgeState: TeachingTurnEvaluationParams['effectiveInitialKnowledgeState'];
+  frozenKnowledgeState: TeachingTurnEvaluationParams['frozenKnowledgeState'];
+  submittedCheckpoint: TeachingReplyGuardParams['submittedCheckpoint'];
+  submittedCheckpointAttempts: number;
+  exitTicketGradedThisTurn: boolean;
+  exitTicketAttempts: number;
+  exitTicketFormatMiss: boolean;
+  exitTicketVerdict: TeachingReplyGuardParams['exitTicketVerdict'];
+  exitTicketTurn: { graded: boolean; state: ExitTicket | null };
+  board: BoardState | null;
+  boardForTurn: BoardState | null;
+  exitTicketState: ExitTicket | null;
+  exitTicketHistory: ExitTicket[];
+  rawTeachingOutput: TeachingTurnOutput | null;
+  phaseView: TeachingTurnEvaluationParams['phaseView'];
+  phaseState: unknown;
+  taughtSoFar: string;
+  turnRuntimeEnvelope: TeachingTurnEvaluationParams['turnRuntimeEnvelope'];
+  promptPrecheck: TeachingTurnEvaluationParams['precheck'];
+  precheck: TeachingTurnEvaluationParams['precheck'];
+  endIntent: { isEndIntent: boolean; reason: string };
+  visualOpportunity: unknown;
+  boardDesignFailures: number;
+  boardDesignAttempts: number;
+  isFirstTurnOfTask: boolean;
+  boardViewForTurn: unknown;
+  turnInput: unknown;
+  supplementPromotion: { payload: TeachingSessionMessage['supplementaryMaterial'] };
+  supplementSyncPayload: TeachingSessionMessage['supplementaryMaterial'] | null | undefined;
+  resumedEvent: ReturnType<typeof buildClassroomEvent> | null | undefined;
+  opportunityForTurn: unknown;
+  deferWholeStructureFigure: unknown;
+  anchorTarget: unknown;
+}
+
+export async function evaluateTurnPostSkill(ctx: Record<string, unknown>): Promise<void> {
+  const typedCtx = ctx as unknown as EvaluationCtx;
+  let { board, boardForTurn, exitTicketState, exitTicketHistory, rawTeachingOutput } = typedCtx;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, exitTicketGradedThisTurn, exitTicketAttempts, exitTicketFormatMiss, exitTicketVerdict, exitTicketTurn, phaseView, phaseState, taughtSoFar, turnRuntimeEnvelope, promptPrecheck, precheck, endIntent, visualOpportunity, boardDesignFailures, boardDesignAttempts, isFirstTurnOfTask, boardViewForTurn, turnInput, supplementPromotion, supplementSyncPayload, resumedEvent, opportunityForTurn, deferWholeStructureFigure, anchorTarget } = typedCtx;
   // 守卫函数的返回类型带 null（入参为 null 时原样返回）；这里入参按非空的 TeachingTurnOutput 传入，
   // 所以结果沿用同一口径——为 null 时保留原值，运行时与不加兜底一致。
   rawTeachingOutput = (await runTeachingReplyGuards({
@@ -102,7 +155,15 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
   exitTicketHistory = evaluation.exitTicketHistory;
   // 正文已定稿（护栏与收束判定都过了）：先把这句话发给用户，别让他等后面的伴学与板书。
   emitEarlyReplyDelta(effectiveTeachingOutput.reply);
-  const previousClassroomStage = (previousTeachingState.classroomContext?.stage?.current as LearnStage) || 'opening';
+  const previousClassroomContext = previousTeachingState.classroomContext as
+    | { stage?: { current?: unknown } }
+    | null
+    | undefined;
+  const previousClassroomStage = (previousClassroomContext?.stage?.current as LearnStage) || 'opening';
+  const previousLearnerStateContext = previousTeachingState.learnerStateContext as
+    | { frustratedStreak?: number }
+    | null
+    | undefined;
   // 恢复续讲首回合不触发伴学（无学生新输入，伴学模拟"同学插话"无意义）
   const peerTriggered = !isResumeContinue && peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck);
   // 恢复续讲无学生输入：后续所有 learnerMessage 语义统一为空，避免 teaching-turn 把伪输入当本轮反馈
@@ -110,8 +171,8 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
   let peerMessage: string | undefined;
   let peerStrategy: string | null = null;
   let peerFollowUpQuestions: string[] = [];
-  let peerDebug: any = null;
-  let peerRuntimeEnvelope: any = null;
+  let peerDebug: unknown = null;
+  let peerRuntimeEnvelope: unknown = null;
 
   if (peerTriggered) {
     // P2-11 修复（审计 §2.2）：伴学历史主路径此前从不转发——引擎 peerInput 无 peerHistory，
@@ -160,19 +221,25 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
         },
       })) as PeerAgentHandlerResult;
       const peerExt = peerResult.internal?.ext?.peer || null;
-      const peerMessageFromExt = typeof peerExt?.message === 'string' ? peerExt.message : '';
+      const peerMessageRaw = peerExt?.message;
+      const peerMessageFromExt = typeof peerMessageRaw === 'string' ? peerMessageRaw : '';
       peerMessage = peerMessageFromExt || peerResult.userVisible || '';
       // 伴学策略与后续追问一并透传（供前端展示「正在用什么学法」与快选追问）
-      peerStrategy = typeof peerExt?.strategy === 'string' && peerExt.strategy ? peerExt.strategy : null;
-      peerFollowUpQuestions = Array.isArray(peerExt?.followUpQuestions)
-        ? peerExt.followUpQuestions.filter((q: unknown) => typeof q === 'string' && q.trim())
+      const peerStrategyRaw = peerExt?.strategy;
+      peerStrategy = typeof peerStrategyRaw === 'string' && peerStrategyRaw ? peerStrategyRaw : null;
+      const followUpQuestionsRaw = peerExt?.followUpQuestions;
+      peerFollowUpQuestions = Array.isArray(followUpQuestionsRaw)
+        ? followUpQuestionsRaw.filter((q): q is string => typeof q === 'string' && !!q.trim())
         : [];
       peerDebug = extractPeerDebug(peerResult);
       peerRuntimeEnvelope = peerResult?.runtimeEnvelope
         || peerResult?.internal?.ext?.peer?.runtimeEnvelope
         || null;
-    } catch (e: any) {
-      logger.warn('[AITeachingCoordinator] teaching-peer-reinforcement 失败', { error: e?.message || String(e) });
+    } catch (e: unknown) {
+      const errorMessage = e && typeof e === 'object' && 'message' in e
+        ? (e as { message?: unknown }).message
+        : undefined;
+      logger.warn('[AITeachingCoordinator] teaching-peer-reinforcement 失败', { error: errorMessage || String(e) });
     }
   }
 
@@ -182,7 +249,7 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
     peerTriggered,
     learnerMessage: effectiveLearnerMessage,
     taskMode: context.taskMode,
-    frustratedStreak: previousTeachingState?.learnerStateContext?.frustratedStreak ?? 0,
+    frustratedStreak: previousLearnerStateContext?.frustratedStreak ?? 0,
   });
   const learnerStateContext = buildLearnerStateContext(context, previousTeachingState, {
     ...teachingOutput.analysis,
@@ -203,9 +270,9 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
     peerMessage,
   });
 
-  const classroomEvents = Array.isArray(previousTeachingState.classroomEventHistory)
+  const classroomEvents = (Array.isArray(previousTeachingState.classroomEventHistory)
     ? [...previousTeachingState.classroomEventHistory]
-    : [];
+    : []) as Array<ReturnType<typeof buildClassroomEvent>>;
 
   classroomEvents.push(buildClassroomEvent('teaching-turn', nextStageDecision.reason, {
     stage: nextStageDecision.stage,
@@ -241,9 +308,9 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
     classroomEvents.push(resumedEvent);
   }
 
-  const stageHistory = Array.isArray(previousTeachingState.stageHistory)
+  const stageHistory = (Array.isArray(previousTeachingState.stageHistory)
     ? [...previousTeachingState.stageHistory]
-    : [];
+    : []) as Array<{ stage: string; reason?: string; enteredAt?: string; [key: string]: unknown }>;
   const lastStage = stageHistory[stageHistory.length - 1];
   if (!lastStage || lastStage.stage !== nextStageDecision.stage) {
     stageHistory.push({
@@ -333,8 +400,14 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
   // prompt 已要求不输出 figure/diagram，但真 LLM 实测仍会输出（学生一句"画个图"就能触发）。
   // 图闸在 reply 之后才拦，若这里不丢，reply 会留下「看这张图」而界面无图；直接删字段，
   // 后续 D10 悬空引用剥离再兜住正文指代。
-  const visualsCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn };
+  const visualsCtx: Record<string, unknown> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, teachingOutput, effectiveTeachingOutput, assistantMessage, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, boardForTurn, completionReady, isResumeContinue, opportunityForTurn, deferWholeStructureFigure, visualOpportunity, nextStageDecision, turnInput, deliveredSupplement, narratedReply, isFirstTurnOfTask, boardViewForTurn };
   await applyTurnVisualsPipeline(visualsCtx);
-  ({ board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput } = visualsCtx);
+  ({ board, boardForTurn, assistantMessage, teachingOutput, effectiveTeachingOutput } = visualsCtx as unknown as {
+    board: BoardState | null;
+    boardForTurn: BoardState | null;
+    assistantMessage: TeachingSessionMessage;
+    teachingOutput: TeachingTurnOutput;
+    effectiveTeachingOutput: TeachingTurnOutput;
+  });
   Object.assign(ctx, { board, boardForTurn, exitTicketState, exitTicketHistory, rawTeachingOutput, evaluation, teachingOutput, effectiveTeachingOutput, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, visualsCtx });
 }

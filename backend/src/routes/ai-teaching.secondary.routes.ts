@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
@@ -80,7 +79,7 @@ const peerMessageBodySchema = z.object({
 }).passthrough();
 
 export function registerAiTeachingReviewRoutes(router: Router): void {
-router.get('/review/plan', async (req: any, res) => {
+router.get('/review/plan', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -88,7 +87,7 @@ router.get('/review/plan', async (req: any, res) => {
     }
     const plan = await reviewPlanService.buildReviewPlan(userId);
     res.json({ success: true, data: plan });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[review] 课内温故计划生成失败:', error);
     return sendTeachingError(res, error, '获取温故计划失败');
   }
@@ -98,7 +97,7 @@ router.get('/review/plan', async (req: any, res) => {
  * 到期复习清单（复习闭环 · learn agent 出口）
  * GET /api/ai-teaching/review/due
  */
-router.get('/review/due', async (req: any, res) => {
+router.get('/review/due', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -118,7 +117,7 @@ router.get('/review/due', async (req: any, res) => {
         })),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[review] 到期复习清单获取失败:', error);
     return sendTeachingError(res, error, '获取复习清单失败');
   }
@@ -129,7 +128,7 @@ router.get('/review/due', async (req: any, res) => {
  * GET /api/ai-teaching/retention/probes/due
  * 只下发题面与选项，答案键永远留在服务端。
  */
-router.get('/retention/probes/due', async (req: any, res) => {
+router.get('/retention/probes/due', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -137,7 +136,7 @@ router.get('/retention/probes/due', async (req: any, res) => {
     }
     const items = await retentionProbeService.listDue(userId, { limit: 3 });
     res.json({ success: true, data: { items } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[retention-probe] 到期探针获取失败:', error);
     return sendTeachingError(res, error, '获取延迟保持探针失败');
   }
@@ -147,7 +146,7 @@ router.get('/retention/probes/due', async (req: any, res) => {
  * 延迟保持探针：作答
  * POST /api/ai-teaching/retention/probes/:probeId/answer  body: { answer }
  */
-router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBodySchema), async (req: any, res, next) => {
+router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -171,8 +170,9 @@ router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBod
         attempts: result.probe.attempts,
       },
     });
-  } catch (error: any) {
-    const code = typeof error?.message === 'string' ? error.message : '';
+  } catch (error) {
+    const errorMessage = (error as { message?: unknown } | null | undefined)?.message;
+    const code = typeof errorMessage === 'string' ? errorMessage : '';
     if (code === 'RETENTION_PROBE_NOT_FOUND') {
       return next(new AppError('探针不存在', { status: 404, code }));
     }
@@ -196,7 +196,7 @@ router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBod
  * 开始复习课（复习闭环 · mode=review 会话，knowledgeState 注入到期复习点）
  * POST /api/ai-teaching/review/sessions  body: { taskId }
  */
-router.post('/review/sessions', validateBody(reviewSessionBodySchema), async (req: any, res) => {
+router.post('/review/sessions', validateBody(reviewSessionBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -223,7 +223,7 @@ router.post('/review/sessions', validateBody(reviewSessionBodySchema), async (re
         scene: session.scene,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[review] 复习课创建失败:', error);
     return sendTeachingError(res, error, '创建复习课失败');
   }
@@ -239,7 +239,7 @@ router.post('/review/sessions', validateBody(reviewSessionBodySchema), async (re
  * - 学到的新概念照常进记忆/画像与负载指标，wrapup 内留 extensionObservability；
  * - 一期只观测：不产生路径调整建议（与后续路径的比对待观测样本积累后另开）。
  */
-router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
+router.post('/tasks/:taskId/extension-session', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -282,7 +282,7 @@ router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
         scene: session.scene,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[extension] 延伸课创建失败:', error);
     return sendTeachingError(res, error, '创建延伸课失败');
   }
@@ -291,7 +291,7 @@ router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
 }
 
 export function registerAiTeachingQueryRoutes(router: Router): void {
-router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res, next) => {
+router.post('/sessions/:sessionId/wrapup/regenerate', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);
@@ -304,7 +304,7 @@ router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res, next
       return next(new AppError(result.error, { status: 409 }));
     }
     return res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('触发 wrapup 重生成失败:', error);
     return sendTeachingError(res, error, '触发总结重生成失败');
   }
@@ -314,7 +314,7 @@ router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res, next
  * 获取当前学习状态
  * GET /api/ai-teaching/state
  */
-router.get('/state', async (req: any, res) => {
+router.get('/state', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -346,7 +346,7 @@ router.get('/state', async (req: any, res) => {
         suggestion,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取学习状态失败:', error);
     return sendTeachingError(res, error, '获取状态失败');
   }
@@ -356,7 +356,7 @@ router.get('/state', async (req: any, res) => {
  * 获取学习状态趋势
  * GET /api/ai-teaching/trends
  */
-router.get('/trends', async (req: any, res) => {
+router.get('/trends', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -376,7 +376,7 @@ router.get('/trends', async (req: any, res) => {
         lsb: Number((t.lsb * 10).toFixed(2)),
       })),
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取趋势失败:', error);
     return sendTeachingError(res, error, '获取趋势失败');
   }
@@ -386,7 +386,7 @@ router.get('/trends', async (req: any, res) => {
  * 处理学习伙伴消息
  * POST /api/ai-teaching/sessions/:sessionId/peer/messages
  */
-router.post('/sessions/:sessionId/peer/messages', validateBody(peerMessageBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/peer/messages', validateBody(peerMessageBodySchema), async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -429,7 +429,7 @@ router.post('/sessions/:sessionId/peer/messages', validateBody(peerMessageBodySc
         peerFollowUpQuestions: Array.isArray(result.followUpQuestions) ? result.followUpQuestions : [],
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('处理学习伙伴消息失败:', error);
     return sendTeachingError(res, error, '伴学消息处理失败，请稍后重试');
   }
@@ -440,7 +440,7 @@ router.post('/sessions/:sessionId/peer/messages', validateBody(peerMessageBodySc
  * GET /api/ai-teaching/sessions/active
  * 支持查询参数：taskId（可选）
  */
-router.get('/sessions/active', async (req: any, res) => {
+router.get('/sessions/active', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -467,7 +467,7 @@ router.get('/sessions/active', async (req: any, res) => {
       success: true,
       data: activeSessions.map(s => projectActiveSession(s)),
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取活跃会话失败:', error);
     return sendTeachingError(res, error, '获取会话失败');
   }
@@ -477,7 +477,7 @@ router.get('/sessions/active', async (req: any, res) => {
  * 获取历史授课会话列表
  * GET /api/ai-teaching/sessions/history
  */
-router.get('/sessions/history', async (req: any, res) => {
+router.get('/sessions/history', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -490,7 +490,7 @@ router.get('/sessions/history', async (req: any, res) => {
       success: true,
       data: sessions,
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取历史会话失败:', error);
     return sendTeachingError(res, error, '获取历史会话失败');
   }
@@ -500,7 +500,7 @@ router.get('/sessions/history', async (req: any, res) => {
  * 获取授课会话详情
  * GET /api/ai-teaching/sessions/:sessionId/detail
  */
-router.get('/sessions/:sessionId/detail', async (req: any, res) => {
+router.get('/sessions/:sessionId/detail', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -517,8 +517,13 @@ router.get('/sessions/:sessionId/detail', async (req: any, res) => {
       return sendTeachingError(res, new Error('会话不存在'), '获取会话详情失败');
     }
 
-    const board = (session as any)?.board
-      ?? studentVisibleBoard((session as any)?.state?.sessionArtifacts?.board ?? null);
+    const sessionRecord = session as typeof session & { board?: Parameters<typeof studentVisibleBoard>[0] };
+    const sessionArtifacts = sessionRecord.state?.sessionArtifacts;
+    const internalBoard = sessionArtifacts && typeof sessionArtifacts === 'object'
+      ? (sessionArtifacts as { board?: Parameters<typeof studentVisibleBoard>[0] }).board
+      : undefined;
+    const board = sessionRecord.board
+      ?? studentVisibleBoard(internalBoard ?? null);
 
     res.json({
       success: true,
@@ -527,7 +532,7 @@ router.get('/sessions/:sessionId/detail', async (req: any, res) => {
         board,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取会话详情失败:', error);
     return sendTeachingError(res, error, '获取会话详情失败');
   }
@@ -541,7 +546,7 @@ router.get('/sessions/:sessionId/detail', async (req: any, res) => {
  * 旧的 `teachingState.classroomEventHistory` 只保留最近 40 条且只服务课堂 UI，
  * 本端点面向排障与审计（支持增量拉取：传上次最后一条的 id 作 sinceId）。
  */
-router.get('/sessions/:sessionId/events', async (req: any, res) => {
+router.get('/sessions/:sessionId/events', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -573,7 +578,7 @@ router.get('/sessions/:sessionId/events', async (req: any, res) => {
         nextSinceId: events.length > 0 ? events[events.length - 1].id : null,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取会话事件失败:', error);
     return sendTeachingError(res, error, '获取会话事件失败');
   }
@@ -583,7 +588,7 @@ router.get('/sessions/:sessionId/events', async (req: any, res) => {
  * 获取指定任务最近一次授课评估
  * GET /api/ai-teaching/tasks/:taskId/evaluation/latest
  */
-router.get('/tasks/:taskId/evaluation/latest', async (req: any, res) => {
+router.get('/tasks/:taskId/evaluation/latest', async (req: Request, res: Response) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -601,7 +606,7 @@ router.get('/tasks/:taskId/evaluation/latest', async (req: any, res) => {
       success: true,
       data: evaluation,
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('获取任务评估失败:', error);
     return sendTeachingError(res, error, '获取任务评估失败');
   }

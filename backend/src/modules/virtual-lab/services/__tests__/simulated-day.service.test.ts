@@ -15,9 +15,14 @@ import {
   shouldAdvanceSimulationClock,
   buildDayEntry,
   buildDayTimeline,
+  type SimulationClockInput,
   type SimulatedDayDeps,
 } from '../simulated-day.service';
-import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../virtual-lab-settings.service';
+import type { AggregatedLearningState } from '../../../../services/learning/learning-state.service';
+import {
+  DEFAULT_VIRTUAL_LAB_SETTINGS,
+  type VirtualLabDateSimulationSettings,
+} from '../virtual-lab-settings.service';
 import { resetDegradationCounters, snapshotDegradationCounters } from '../../../../skills/degradation-telemetry';
 
 const SETTINGS = { ...DEFAULT_VIRTUAL_LAB_SETTINGS.dateSimulation };
@@ -132,33 +137,49 @@ describe('simulated-day 纯函数', () => {
 function makeDeps(overrides: Partial<SimulatedDayDeps> = {}): SimulatedDayDeps {
   return {
     getAggregatedState: jest.fn(async () => ({
-      metrics: { lss: 4, ktl: 4, lf: 7, lsb: -3, timestamp: new Date('2026-09-16T00:00:00Z') },
-      perPath: [{ pathId: 'p1', metrics: { lss: 5, ktl: 4, lf: 7, lsb: -3, timestamp: new Date() }, calculatedAt: new Date() }],
+      metrics: {
+        lss: 4,
+        ktl: 4,
+        lf: 7,
+        lsb: -3,
+        timestamp: new Date('2026-09-16T00:00:00Z'),
+      } as unknown as AggregatedLearningState['metrics'],
+      perPath: [{
+        pathId: 'p1',
+        metrics: {
+          lss: 5,
+          ktl: 4,
+          lf: 7,
+          lsb: -3,
+          timestamp: new Date(),
+        } as unknown as AggregatedLearningState['metrics'],
+        calculatedAt: new Date(),
+      }],
       activePathIds: ['p1'],
       dayLoad: { lessons: 3, minutes: 90, fatigueBonus: 1 },
       latestAt: new Date(),
-    })) as any,
+    })),
     getDailyQuota: jest.fn(async () => ({
       date: '2026-09-16', limitLoad: 6, usedLoad: 4, usedCount: 2, remainingLoad: 2, reservedKeys: [],
-    })) as any,
-    getDueTraces: jest.fn(async () => [{ conceptKey: 'a' }, { conceptKey: 'b' }]) as any,
+    })),
+    getDueTraces: jest.fn(async () => [{ conceptKey: 'a' }, { conceptKey: 'b' }]),
     getRetentionSnapshot: jest.fn(async () => [
       { stability: 'stable', retention: 0.95, lastSeenAt: new Date('2026-09-16T01:00:00Z') },
       { stability: 'fragile', retention: 0.4, lastSeenAt: new Date('2026-09-16T02:00:00Z') },
       // 未来痕迹（晚于 asOf）必须被排除，避免倒灌
       { stability: 'developing', retention: 0.7, lastSeenAt: new Date('2026-09-30T02:00:00Z') },
-    ]) as any,
+    ]),
     findTasks: jest.fn(async () => [
       { id: 't1', title: '任务1', estimatedMinutes: 30, cognitiveLoad: 'medium', completedAt: new Date('2026-09-16T03:00:00Z') },
-    ]) as any,
-    findSessions: jest.fn(async () => [{ taskId: 't1', duration: 28 }]) as any,
+    ]),
+    findSessions: jest.fn(async () => [{ taskId: 't1', duration: 28 }]),
     findEvidence: jest.fn(async () => [
       {
         taskId: 't1',
         payload: JSON.stringify({ baseline: 5, adjusted: 4, direction: 'decrease', reasons: ['lesson_stress_high'], applied: true, evidence: {} }),
         occurredAt: new Date('2026-09-16T03:00:00Z'),
       },
-    ]) as any,
+    ]),
     ...overrides,
   };
 }
@@ -198,7 +219,7 @@ describe('buildDayEntry / buildDayTimeline（注入 deps）', () => {
 
   it('无状态行时 metrics/pacing 为 null，仍返回结构（不抛错）', async () => {
     const entry = await buildDayEntry('u1', '2026-09-16', 0, makeDeps({
-      getAggregatedState: jest.fn(async () => null) as any,
+      getAggregatedState: jest.fn(async () => null),
     }), NOW);
     expect(entry.metrics).toBeNull();
     expect(entry.pacing).toBeNull();
@@ -230,7 +251,7 @@ describe('buildDayEntry / buildDayTimeline（注入 deps）', () => {
   it('某路读取失败 → 该维度保底且 entry.degraded 打标（不再静默）', async () => {
     resetDegradationCounters();
     const entry = await buildDayEntry('u1', '2026-09-16', 0, makeDeps({
-      getDueTraces: jest.fn(async () => { throw new Error('boom') }) as any,
+      getDueTraces: jest.fn(async () => { throw new Error('boom') }),
     }), NOW);
     expect(entry.memory.dueCount).toBe(0);
     expect(entry.degraded?.some((d) => d.impactedDimensions.includes('dueTraces'))).toBe(true);
@@ -349,7 +370,10 @@ describe('课表与推进（isCourseDay / collectCourseDayIndexes / planClockAdv
 describe('explainPlanFailure: advance-day null 计划三分类', () => {
   const WEEK = [1, 2, 3, 4, 5]; // 周一..周五
 
-  const clockOf = (over: { stageResultsClock?: any; settings?: any } = {}) =>
+  const clockOf = (over: {
+    stageResultsClock?: NonNullable<SimulationClockInput['stageResultsClock']>;
+    settings?: Partial<VirtualLabDateSimulationSettings>;
+  } = {}) =>
     resolveSimulationClock({
       stageResultsClock: { baseDate: '2026-09-14', dayIndex: 0, ...over.stageResultsClock },
       profileClock: { enabled: true },

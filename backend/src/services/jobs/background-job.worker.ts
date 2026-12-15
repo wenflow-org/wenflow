@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../utils/logger';
+import { BACKGROUND_JOB_FOLLOWUP_TYPES } from './background-job.constants';
 import {
   BACKGROUND_JOB_DEFAULT_LEASE_MS,
   NonRetryableBackgroundJobError,
@@ -44,6 +45,10 @@ export interface BackgroundJobWorkerOptions {
   leaseMs?: number;
   /** 每个 tick 最多处理多少条 */
   batchSize?: number;
+  /** 只消费这些 jobType（缺省 = 全部）；用于拆主泳道 / 课后跟进泳道 */
+  includeJobTypes?: readonly string[];
+  /** 排除这些 jobType；主泳道跳过课后跟进类任务，避免队头阻塞 */
+  excludeJobTypes?: readonly string[];
 }
 
 const DEFAULT_TICK_MS = 5_000;
@@ -55,6 +60,8 @@ export class BackgroundJobWorker {
   private readonly tickMs: number;
   private readonly leaseMs: number;
   private readonly batchSize: number;
+  private readonly includeJobTypes?: readonly string[];
+  private readonly excludeJobTypes?: readonly string[];
   private timer: NodeJS.Timeout | null = null;
   private inFlight: Promise<void> | null = null;
   private ticking = false;
@@ -66,6 +73,8 @@ export class BackgroundJobWorker {
     this.tickMs = options.tickMs ?? DEFAULT_TICK_MS;
     this.leaseMs = options.leaseMs ?? BACKGROUND_JOB_DEFAULT_LEASE_MS;
     this.batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+    this.includeJobTypes = options.includeJobTypes;
+    this.excludeJobTypes = options.excludeJobTypes;
   }
 
   register<T = unknown>(jobType: string, handler: BackgroundJobHandler<T>): this {
@@ -115,6 +124,8 @@ export class BackgroundJobWorker {
         const job = await claimNextBackgroundJob({
           workerId: this.workerId,
           leaseMs: this.leaseMs,
+          jobTypes: this.includeJobTypes,
+          excludeJobTypes: this.excludeJobTypes,
         });
         if (!job) break;
         await this.runJob(job.id, job.jobType, job.attempts, job.maxAttempts, job.payloadJson);
@@ -191,11 +202,26 @@ export class BackgroundJobWorker {
 }
 
 /** 进程级单例：由 schedulers 启动，各业务模块通过 registerBackgroundJobHandler 注册。 */
-export const backgroundJobWorker = new BackgroundJobWorker();
+export const backgroundJobWorker = new BackgroundJobWorker({
+  excludeJobTypes: BACKGROUND_JOB_FOLLOWUP_TYPES,
+});
+
+/** 课后跟进独立泳道：只消费 BACKGROUND_JOB_FOLLOWUP_TYPES，避免 LLM 长任务阻塞路径任务。 */
+export const backgroundJobFollowupWorker = new BackgroundJobWorker({
+  includeJobTypes: BACKGROUND_JOB_FOLLOWUP_TYPES,
+  batchSize: 1,
+});
 
 export function registerBackgroundJobHandler<T = unknown>(
   jobType: string,
   handler: BackgroundJobHandler<T>
 ): void {
   backgroundJobWorker.register(jobType, handler);
+}
+
+export function registerFollowupBackgroundJobHandler<T = unknown>(
+  jobType: string,
+  handler: BackgroundJobHandler<T>
+): void {
+  backgroundJobFollowupWorker.register(jobType, handler);
 }

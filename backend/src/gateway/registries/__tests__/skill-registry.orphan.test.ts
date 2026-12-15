@@ -28,7 +28,7 @@ function makePrismaStub(rows: Array<{ name: string; callCount?: number; successR
       // register() 会顺手 upsert 一行；本测试只关心"读"，写路径给个空实现
       upsert: jest.fn().mockResolvedValue({}),
     },
-  } as any;
+  } as unknown as ConstructorParameters<typeof SkillRegistry>[0];
 }
 
 function def(name: string): SkillDefinition {

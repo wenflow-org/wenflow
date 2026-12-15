@@ -409,7 +409,7 @@ export class SessionFinalizationService {
       };
     }
     if (claim.status === 'completed') {
-      const replayedTaskCompletion = claim.result?.taskCompletion;
+      const replayedTaskCompletion = claim.result?.taskCompletion as { alreadyCompleted?: boolean } | undefined;
       return this.completedResponse(claim.session, operationId, {
         status: 'completed',
         alreadyCompleted: replayedTaskCompletion?.alreadyCompleted !== false

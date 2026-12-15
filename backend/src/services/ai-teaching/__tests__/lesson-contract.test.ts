@@ -15,6 +15,7 @@ import {
   resolveBranchDecision,
   type ExitTicket,
 } from '../lesson-contract';
+import type { TeachingScenarioContext } from '../teaching-context-types';
 
 const context = (overrides: Record<string, unknown> = {}) => ({
   taskKcs: [
@@ -24,7 +25,7 @@ const context = (overrides: Record<string, unknown> = {}) => ({
   taskKnowledgeSeeds: [{ name: '种子概念', status: 'pending', progress: 0 }],
   taskProfile: { coreConcept: '核心概念' },
   ...overrides,
-} as any);
+} as unknown as TeachingScenarioContext);
 
 describe('buildLessonContract', () => {
   it('优先用 taskKcs，冻结最低必须集与独立证据门槛', () => {
@@ -364,7 +365,7 @@ describe('认知对话双轨采证（dialogue-semantic）', () => {
         { kcId: 'kc-1', name: '基本归因错误与情境因素' },
         { kcId: 'kc-2', name: '观察与推测分离' },
       ],
-    } as any);
+    } as unknown as TeachingScenarioContext);
     const evidence = collectLessonEvidence({
       contract,
       teachingTurns: 4,

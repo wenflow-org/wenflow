@@ -15,27 +15,35 @@ const mockAutoStep = jest.fn()
 
 // #171 实例 2：writeState 改为事务内读改写（与 assisted-shared 同范式）。
 // 这里把 $transaction 直通到同一组 mock，测试仍按「读到的 stageResults → 写回的 stageResults」断言。
-const mockTransaction: any = jest.fn(async (fn: any) => fn(transactionClient))
-const transactionClient: any = {
+interface TransactionClient {
   virtual_sessions: {
-    findUnique: (...args: any[]) => mockSessionFindUnique(...args),
-    findMany: (...args: any[]) => mockSessionFindMany(...args),
-    update: (...args: any[]) => mockSessionUpdate(...args)
+    findUnique: (...args: unknown[]) => unknown
+    findMany: (...args: unknown[]) => unknown
+    update: (...args: unknown[]) => unknown
   }
 }
+
+const transactionClient: TransactionClient = {
+  virtual_sessions: {
+    findUnique: (...args: unknown[]) => mockSessionFindUnique(...args),
+    findMany: (...args: unknown[]) => mockSessionFindMany(...args),
+    update: (...args: unknown[]) => mockSessionUpdate(...args)
+  }
+}
+const mockTransaction = jest.fn(async (fn: (client: TransactionClient) => unknown, _opts?: unknown) => fn(transactionClient))
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_sessions: {
-      findUnique: (...args: any[]) => mockSessionFindUnique(...args),
-      findMany: (...args: any[]) => mockSessionFindMany(...args),
-      update: (...args: any[]) => mockSessionUpdate(...args)
+      findUnique: (...args: unknown[]) => mockSessionFindUnique(...args),
+      findMany: (...args: unknown[]) => mockSessionFindMany(...args),
+      update: (...args: unknown[]) => mockSessionUpdate(...args)
     },
     virtual_experiment_leases: {
-      findMany: (...args: any[]) => mockLeaseFindMany(...args),
-      deleteMany: (...args: any[]) => mockLeaseDeleteMany(...args)
+      findMany: (...args: unknown[]) => mockLeaseFindMany(...args),
+      deleteMany: (...args: unknown[]) => mockLeaseDeleteMany(...args)
     },
-    $transaction: (fn: any, opts?: any) => mockTransaction(fn, opts)
+    $transaction: (fn: (client: TransactionClient) => unknown, opts?: unknown) => mockTransaction(fn, opts)
   }
 }))
 jest.mock('../coordinators/simulation.coordinator', () => ({
@@ -76,11 +84,46 @@ jest.mock('../services/virtual-lab-settings.service', () => ({
 
 import { AutopilotService, AutopilotConflictError, AutopilotTerminalError, isRecoverableLearnError } from '../autopilot.service'
 
+interface SessionRecord {
+  id: string
+  userId: string
+  status: string
+  currentStage: string
+  learningPathId: string | null
+  stageResults: string
+  logs: string
+  completedTasks?: number
+  virtual_learner_profiles: {
+    id: string
+    userId: string
+    profile: string
+    learningGoal: string
+    knowledgeLevel: string
+    knownConcepts: string
+    struggleConcepts: string
+    personalityTraits: string
+  }
+  [key: string]: unknown
+}
+
+interface RunCommandOptions {
+  kind?: string
+  commandId?: string
+  [key: string]: unknown
+}
+
+function serviceInternals(target: AutopilotService) {
+  return target as unknown as {
+    runningSessions: Set<string>
+    writeState: (sessionId: string, patch: Record<string, unknown>) => Promise<void>
+  }
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('AutopilotService 全自动模式', () => {
   let service: AutopilotService
-  let sessionRecord: any
+  let sessionRecord: SessionRecord
 
   const buildSession = (stage: string, status = 'running', extraStageResults: Record<string, unknown> = {}) => ({
     id: 's1',
@@ -119,14 +162,14 @@ describe('AutopilotService 全自动模式', () => {
     service = new AutopilotService()
     sessionRecord = buildSession('goal')
     mockSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
       return sessionRecord
     })
     // 默认 pause 立即放行（避免 1.5s 真实等待拖慢测试）
-    jest.spyOn(service as any, 'pause').mockResolvedValue(undefined)
+    jest.spyOn(service as unknown as { pause: () => Promise<void> }, 'pause').mockResolvedValue(undefined)
   })
 
   it('终态会话拒绝启动', async () => {
@@ -149,7 +192,7 @@ describe('AutopilotService 全自动模式', () => {
     sessionRecord = buildSession('teaching', 'running', {
       autopilot: { status: 'running', stopRequested: true, target: 'stage', mode: 'assisted' }
     })
-    ;(service as any).runningSessions.add('s1')
+    ;serviceInternals(service).runningSessions.add('s1')
     const result = await service.start('s1', { target: 'final' })
     // 沿用原运行的目标：继续不能改已开跑循环的 target
     expect(result).toMatchObject({ resumed: true, target: 'stage', mode: 'assisted' })
@@ -185,7 +228,7 @@ describe('AutopilotService 全自动模式', () => {
       teaching: { sessionId: 't1' },
     })
 
-    await (service as any).writeState('s1', { status: 'running' })
+    await serviceInternals(service).writeState('s1', { status: 'running' })
 
     expect(mockTransaction).toHaveBeenCalled()
     const written = JSON.parse(sessionRecord.stageResults)
@@ -203,7 +246,7 @@ describe('AutopilotService 全自动模式', () => {
 
   it('并发已满：启动改为排队（不拒绝），可查位次并取消排队', async () => {
     // 占满并发槽（limit=10）
-    for (let i = 0; i < 10; i += 1) (service as any).runningSessions.add(`fill-${i}`)
+    for (let i = 0; i < 10; i += 1) serviceInternals(service).runningSessions.add(`fill-${i}`)
     sessionRecord = buildSession('goal')
     mockSessionFindUnique.mockImplementation(async () => sessionRecord)
 
@@ -234,7 +277,7 @@ describe('AutopilotService 全自动模式', () => {
     expect(reconciled).toBe(2)
     // 复位为 idle 且带中断说明
     expect(mockSessionUpdate).toHaveBeenCalledTimes(2)
-    const firstPatch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as any).data.stageResults)
+    const firstPatch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as { data: { stageResults: string } }).data.stageResults)
     expect(firstPatch.autopilot.status).toBe('idle')
     expect(String(firstPatch.autopilot.lastError)).toContain('进程重启')
   })
@@ -249,7 +292,7 @@ describe('AutopilotService 全自动模式', () => {
     const reconciled = await service.reconcileStaleRuns()
 
     expect(reconciled).toBe(3)
-    const statusOf = (i: number) => JSON.parse((mockSessionUpdate.mock.calls[i][0] as any).data.stageResults).autopilot
+    const statusOf = (i: number) => JSON.parse((mockSessionUpdate.mock.calls[i][0] as { data: { stageResults: string } }).data.stageResults).autopilot
     expect(statusOf(0).status).toBe('failed')
     expect(statusOf(1).status).toBe('completed')
     expect(statusOf(2).status).toBe('incomplete')
@@ -262,13 +305,13 @@ describe('AutopilotService 全自动模式', () => {
     mockSessionFindMany.mockResolvedValue([
       { id: 'live', status: 'running', stageResults: JSON.stringify({ autopilot: { status: 'running' } }) }
     ])
-    ;(service as any).runningSessions.add('live')
+    ;serviceInternals(service).runningSessions.add('live')
 
     const reconciled = await service.reconcileStaleRuns()
 
     expect(reconciled).toBe(0)
     expect(mockSessionUpdate).not.toHaveBeenCalled()
-    ;(service as any).runningSessions.delete('live')
+    ;serviceInternals(service).runningSessions.delete('live')
   })
 
   it('对账：跨进程活运行（心跳新鲜）不被收敛（报告 #58——翻转会让 stop 失效）', async () => {
@@ -304,7 +347,7 @@ describe('AutopilotService 全自动模式', () => {
     const reconciled = await service.reconcileStaleRuns()
 
     expect(reconciled).toBe(2)
-    const patch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as any).data.stageResults)
+    const patch = JSON.parse((mockSessionUpdate.mock.calls[0][0] as { data: { stageResults: string } }).data.stageResults)
     expect(patch.autopilot.status).toBe('idle')
     expect(String(patch.autopilot.lastError)).toContain('进程重启')
   })
@@ -578,7 +621,7 @@ describe('AutopilotService 全自动模式', () => {
     })
     // 第一次 step：可恢复超时失败（out 端）→ 超时对账（observe 刷新，轨迹未前进）→ 第二次同 key 成功
     let stepCalls = 0
-    mockRunCommand.mockImplementation(async (options: any) => {
+    mockRunCommand.mockImplementation(async (options: RunCommandOptions) => {
       if (options?.kind === 'observe') return { result: { stage: 'goal' }, reused: false }
       stepCalls += 1
       if (stepCalls === 1) throw new Error('timeout of 300000ms exceeded')
@@ -611,7 +654,7 @@ describe('AutopilotService 全自动模式', () => {
       }
     })
     let stepCalls = 0
-    mockRunCommand.mockImplementation(async (options: any) => {
+    mockRunCommand.mockImplementation(async (options: RunCommandOptions) => {
       if (options?.kind === 'observe') {
         // 平台侧课堂已推进：刷新观察把新 teachingRevision 带回 stageResults
         const sr = JSON.parse(sessionRecord.stageResults)
@@ -734,7 +777,7 @@ describe('AutopilotService 全自动模式', () => {
     mockAutoStep.mockResolvedValue({})
     // 真实的 observe 会向 publicTrace 追加一条最新快照。这里模拟"路径生成完成后再刷新即就绪"：
     // 关键是由**服务自己**发起 observe（kind='observe'），而不是测试在 pause() 里替它造假。
-    mockRunCommand.mockImplementation(async (options: any) => {
+    mockRunCommand.mockImplementation(async (options: RunCommandOptions) => {
       if (options?.kind === 'observe') {
         const sr = JSON.parse(sessionRecord.stageResults)
         sr.blackbox.publicTrace.push({ observation: { stage: 'path', availableActions: ['start_learning'] } })

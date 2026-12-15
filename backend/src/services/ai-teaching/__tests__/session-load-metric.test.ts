@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：mock session/消息常用 any 构造 */
 /**
  * session_load 指标：写入端（commitSessionLoadMetric）与读取端（findSessionLoadMetric）契约。
  *
@@ -21,14 +20,15 @@ jest.mock('../../../utils/logger', () => ({
 
 import { commitSessionLoadMetric } from '../teaching-session-views'
 import { findSessionLoadMetric } from '../../admin/session-console.repo'
+import type { TeachingSessionMessage, TeachingSessionRecord } from '../TeachingSessionRepository'
 
-const session = (messages: any[]) => ({
+const session = (messages: TeachingSessionMessage[]) => ({
   id: 'sess_1',
   userId: 'u1',
   learningPathId: 'p1',
   taskId: 't1',
   messages,
-}) as any
+}) as unknown as TeachingSessionRecord
 
 describe('session_load 指标写入 → 读取契约', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -36,10 +36,10 @@ describe('session_load 指标写入 → 读取契约', () => {
   it('按 analysis.loadIndex 聚合均值/峰值/依据分布/轮数', async () => {
     mockUpsert.mockResolvedValue({})
     await commitSessionLoadMetric(session([
-      { role: 'assistant', content: 'a', analysis: { loadIndex: 0.2, loadBasis: 'semantic' } },
-      { role: 'user', content: 'b', analysis: { loadIndex: 0.6, loadBasis: 'semantic' } },
-      { role: 'assistant', content: 'c', analysis: { loadIndex: 0.4, loadBasis: 'structural' } },
-      { role: 'assistant', content: 'd', analysis: {} },
+      { role: 'assistant', content: 'a', timestamp: '2026-01-01T00:00:00.000Z', analysis: { loadIndex: 0.2, loadBasis: 'semantic' } },
+      { role: 'user', content: 'b', timestamp: '2026-01-01T00:00:00.000Z', analysis: { loadIndex: 0.6, loadBasis: 'semantic' } },
+      { role: 'assistant', content: 'c', timestamp: '2026-01-01T00:00:00.000Z', analysis: { loadIndex: 0.4, loadBasis: 'structural' } },
+      { role: 'assistant', content: 'd', timestamp: '2026-01-01T00:00:00.000Z', analysis: {} },
     ]))
 
     expect(mockUpsert).toHaveBeenCalledTimes(1)
@@ -59,8 +59,8 @@ describe('session_load 指标写入 → 读取契约', () => {
 
   it('无 loadIndex 证据时不写行（旧会话/纯文本回合）', async () => {
     await commitSessionLoadMetric(session([
-      { role: 'assistant', content: 'a', analysis: {} },
-      { role: 'user', content: 'b' },
+      { role: 'assistant', content: 'a', timestamp: '2026-01-01T00:00:00.000Z', analysis: {} },
+      { role: 'user', content: 'b', timestamp: '2026-01-01T00:00:00.000Z' },
     ]))
     expect(mockUpsert).not.toHaveBeenCalled()
   })

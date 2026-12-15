@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from 'express'
 import { enforceSyntheticProjectionAccess, getRequiredSyntheticCapability } from '../synthetic-projection.middleware'
 import prisma from '../../config/database'
 
@@ -9,14 +10,29 @@ jest.mock('../../config/database', () => ({
   }
 }))
 
-function response() {
-  const res: any = {
+interface MockResponse {
+  statusCode: number
+  body: unknown
+  status(code: number): MockResponse
+  json(body: unknown): MockResponse
+}
+
+function response(): MockResponse {
+  const res: MockResponse = {
     statusCode: 200,
     body: null,
     status(code: number) { this.statusCode = code; return this },
     json(body: unknown) { this.body = body; return this }
   }
   return res
+}
+
+async function invokeEnforce(req: Record<string, unknown>, res: MockResponse, next: jest.Mock) {
+  await enforceSyntheticProjectionAccess(
+    req as unknown as Request,
+    res as unknown as Response,
+    next as unknown as NextFunction,
+  )
 }
 
 describe('synthetic projection access', () => {
@@ -45,7 +61,7 @@ describe('synthetic projection access', () => {
   })
 
   it('默认拒绝 synthetic token 访问未列入白名单的认证接口', async () => {
-    const req: any = {
+    const req = {
       method: 'GET',
       originalUrl: '/api/users/me',
       user: { projection: { grantSource: 'synthetic', capabilities: ['goal:write'] } }
@@ -53,7 +69,7 @@ describe('synthetic projection access', () => {
     const res = response()
     const next = jest.fn()
 
-    await enforceSyntheticProjectionAccess(req, res, next)
+    await invokeEnforce(req, res, next)
 
     expect(res.statusCode).toBe(403)
     expect(next).not.toHaveBeenCalled()
@@ -70,7 +86,7 @@ describe('synthetic projection access', () => {
         blackbox: { control: { conversationId: 'g1' } }
       })
     })
-    const req: any = {
+    const req = {
       method: 'POST',
       originalUrl: '/api/goal-conversation/g1/reply',
       user: { projection: {
@@ -86,7 +102,7 @@ describe('synthetic projection access', () => {
     const res = response()
     const next = jest.fn()
 
-    await enforceSyntheticProjectionAccess(req, res, next)
+    await invokeEnforce(req, res, next)
 
     expect(next).toHaveBeenCalledTimes(1)
   })
@@ -102,7 +118,7 @@ describe('synthetic projection access', () => {
         blackbox: { control: { conversationId: 'g1' } }
       })
     })
-    const req: any = {
+    const req = {
       method: 'POST',
       originalUrl: '/api/goal-conversation/other/reply',
       user: { projection: {
@@ -113,7 +129,7 @@ describe('synthetic projection access', () => {
     const res = response()
     const next = jest.fn()
 
-    await enforceSyntheticProjectionAccess(req, res, next)
+    await invokeEnforce(req, res, next)
 
     expect(res.statusCode).toBe(403)
     expect(next).not.toHaveBeenCalled()
@@ -130,7 +146,7 @@ describe('synthetic projection access', () => {
         blackbox: { control: {} }
       })
     })
-    const req: any = {
+    const req = {
       method: 'POST',
       originalUrl: '/api/goal-conversation/start',
       user: { projection: {
@@ -141,7 +157,7 @@ describe('synthetic projection access', () => {
     const res = response()
     const next = jest.fn()
 
-    await enforceSyntheticProjectionAccess(req, res, next)
+    await invokeEnforce(req, res, next)
 
     expect(next).toHaveBeenCalledTimes(1)
   })
@@ -159,7 +175,7 @@ describe('全流程 VL：当前路径完成后读取另一条路径', () => {
     })
     // eslint-disable-next-line no-extra-semi -- 行首分号是 ASI 保护
     ;(prisma.learning_paths.findUnique as jest.Mock).mockResolvedValue({ userId: 'u1' })
-    const req: any = {
+    const req = {
       method: 'GET',
       originalUrl: '/api/learning/paths/next-path',
       user: { projection: {
@@ -169,14 +185,14 @@ describe('全流程 VL：当前路径完成后读取另一条路径', () => {
     }
     const res = response()
     const next = jest.fn()
-    await enforceSyntheticProjectionAccess(req, res, next)
+    await invokeEnforce(req, res, next)
     expect(next).toHaveBeenCalledTimes(1)
 
     // eslint-disable-next-line no-extra-semi -- 行首分号是 ASI 保护
     ;(prisma.learning_paths.findUnique as jest.Mock).mockResolvedValue({ userId: 'other-user' })
     const denied = response()
     const deniedNext = jest.fn()
-    await enforceSyntheticProjectionAccess(req, denied, deniedNext)
+    await invokeEnforce(req, denied, deniedNext)
     expect(denied.statusCode).toBe(403)
     expect(deniedNext).not.toHaveBeenCalled()
   })

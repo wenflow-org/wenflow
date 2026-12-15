@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto'
 import { createHash } from 'crypto'
 import prisma from '../../config/database'
@@ -145,18 +144,134 @@ import { getExperimentSnapshot as getExperimentSnapshotImpl, captureCurrentExper
 const COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS
 const COMMAND_LEASE_RENEW_MS = VIRTUAL_SESSION_LEASE_RENEW_MS
 
-export async function refereeImpl(this: any, sessionId: string, operatorId: string) {
-    const session = await this.getSession(sessionId)
+interface EpistemicGrounding {
+  sampledCorrectness?: boolean
+  blockedConcept?: string | null
+  errorPattern?: string | null
+  masteryProb?: number
+  [key: string]: unknown
+}
+
+interface BlackboxAutostepThis extends Omit<BlackboxRunnerHost, 'projectPlatformResult'> {
+  context(sessionId: string, operatorId: string): Promise<{
+    session: VirtualSessionRow
+    state: StageResults
+    adapter: PlatformUserAdapter
+  }>
+  act(sessionId: string, operatorId: string, action: LearnerAction): Promise<PlatformInteractionResult>
+  observe(sessionId: string, operatorId: string): Promise<PlatformInteractionResult>
+  executeWithFailurePersistence<T>(sessionId: string, code: string, work: () => Promise<T>): Promise<T>
+  buildRefereeInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerRefereeInput>
+  buildActorAuditInput(session: VirtualSessionRow, state: StageResults): Promise<VirtualLearnerActorAuditInput>
+  resolveEvaluatorFingerprintMeta(
+    userId: string,
+    agentId: string,
+    definition: Pick<SkillDefinition, 'name' | 'version'>,
+    fallbackPrompt: string,
+    fallbackTemperature: number,
+    fallbackMaxTokens: number
+  ): Promise<Record<string, unknown>>
+  experimentFingerprintMeta(state: StageResults): Record<string, unknown>
+  reportFingerprint(input: unknown, evaluator: Record<string, unknown>): string
+  visibleHistory(state: StageResults): VisibleMessage[]
+  visibleLessonHistory(state: StageResults): VisibleMessage[]
+  executeSimulatorSkillWithRetry(
+    sessionId: string,
+    definition: SkillDefinition,
+    input: Record<string, unknown>,
+    snapshot: ExperimentSnapshot,
+    stage: 'goal' | 'teaching'
+  ): Promise<SimulatorSkillOutput>
+  buildLearnerMemoryForSimulator(userId: string): Promise<{
+    mastered: string[]
+    dueReview: string[]
+    struggling: string[]
+    recentCompleted: string[]
+  } | null>
+  buildLearnerMemoryContextForSimulator(
+    userId: string,
+    sessionId: string,
+    stepIndex: number
+  ): Promise<{
+    learnerMemory: {
+      mastered: string[]
+      dueReview: string[]
+      struggling: string[]
+      recentCompleted: string[]
+    } | null
+    memoryRecall: MemoryRecallHint[]
+  }>
+  buildLearnerKnowledgeSnapshot(
+    visibleTask: LearnerObservation['visibleTask'] | undefined
+  ): Array<{ name: string; status: string; progress: number }>
+  persistPrivateState(
+    session: VirtualSessionRow,
+    state: StageResults,
+    stage: string,
+    privateState: Record<string, unknown>,
+    metadata?: {
+      emotion?: unknown
+      degraded?: unknown
+      visibleSignal?: unknown
+      stateChangeReason?: unknown
+    },
+    patchFresh?: (fresh: StageResults) => void
+  ): Promise<void>
+  retryPathGeneration(
+    session: VirtualSessionRow,
+    state: StageResults,
+    adapter: PlatformUserAdapter,
+    observed: PlatformInteractionResult,
+    attempt: number,
+    retryType: string | null
+  ): Promise<PlatformInteractionResult>
+  startExtensionSession(
+    session: VirtualSessionRow,
+    state: StageResults,
+    adapter: PlatformUserAdapter,
+    control: PlatformControlReceipt
+  ): Promise<PlatformInteractionResult>
+  endExtensionSession(
+    session: VirtualSessionRow,
+    state: StageResults,
+    adapter: PlatformUserAdapter,
+    control: PlatformControlReceipt
+  ): Promise<PlatformInteractionResult>
+  completeCurrentTask(
+    session: VirtualSessionRow,
+    state: StageResults,
+    adapter: PlatformUserAdapter,
+    control: PlatformControlReceipt,
+    latestObservation?: LearnerObservation,
+    finalizedTeachingResult?: PlatformInteractionResult
+  ): Promise<PlatformInteractionResult>
+  currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null
+  assertActionAllowed(
+    action: LearnerAction,
+    latestObservation: LearnerObservation | undefined,
+    control: PlatformControlReceipt
+  ): void
+  projectPlatformResult(
+    session: VirtualSessionRow,
+    state: StageResults,
+    result: PlatformInteractionResult,
+    action?: LearnerAction
+  ): Promise<PlatformInteractionResult>
+}
+
+export async function refereeImpl(this: unknown, sessionId: string, operatorId: string) {
+    const self = this as unknown as BlackboxAutostepThis
+    const session = await self.getSession(sessionId)
     const state = parseStageResults(session.stageResults)
     if (state.experiment?.mode !== 'blackbox-api') throw new Error('当前会话不是 blackbox-api 实验')
     if (!['completed', 'abandoned', 'failed'].includes(session.status)) {
       throw new Error('黑盒实验尚未结束，不能生成终局裁判报告')
     }
 
-    const input = await this.buildRefereeInput(session, state)
+    const input = await self.buildRefereeInput(session, state)
     // 指纹必须覆盖「实际生效」的模型与提示词版本（以及产生本实验的 Simulator 配置），
     // 否则管理员改了 prompt/模型后仍会复用旧报告（2026-11-21 报告口径）。
-    const evaluator = await this.resolveEvaluatorFingerprintMeta(
+    const evaluator = await self.resolveEvaluatorFingerprintMeta(
       session.userId,
       'skill:simulation-referee',
       virtualLearnerRefereeDefinition,
@@ -164,8 +279,8 @@ export async function refereeImpl(this: any, sessionId: string, operatorId: stri
       VIRTUAL_LEARNER_REFEREE_TEMPERATURE,
       VIRTUAL_LEARNER_REFEREE_MAX_TOKENS
     )
-    const experimentConfig = this.experimentFingerprintMeta(state)
-    const inputFingerprint = this.reportFingerprint(input, { evaluator, experiment: experimentConfig })
+    const experimentConfig = self.experimentFingerprintMeta(state)
+    const inputFingerprint = self.reportFingerprint(input, { evaluator, experiment: experimentConfig })
     const existing = (state.blackbox?.refereeReports || []).find((item) =>
       item.runId === input.experimentSummary.runId && item.inputFingerprint === inputFingerprint && item.status === 'completed'
     )
@@ -181,7 +296,7 @@ export async function refereeImpl(this: any, sessionId: string, operatorId: stri
       runId: input.experimentSummary.runId
     }, () => executeSkill(virtualLearnerRefereeDefinition, input))
 
-    const fresh = await this.getSession(sessionId)
+    const fresh = await self.getSession(sessionId)
     const latestState = parseStageResults(fresh.stageResults, state)
     const refereeRecord = {
       id: `vref_${uuidv4()}`,
@@ -209,7 +324,7 @@ export async function refereeImpl(this: any, sessionId: string, operatorId: stri
         latestRefereeReportId: refereeRecord.id
       }
     }
-    await this.assertCurrentLease(sessionId)
+    await self.assertCurrentLease(sessionId)
     await prisma.virtual_sessions.update({
       where: { id: sessionId },
       data: { stageResults: JSON.stringify(nextState), updatedAt: new Date() }
@@ -217,16 +332,17 @@ export async function refereeImpl(this: any, sessionId: string, operatorId: stri
     return { ...refereeRecord, reused: false }
   }
 
-export async function actorAuditImpl(this: any, sessionId: string, operatorId: string) {
-    const session = await this.getSession(sessionId)
+export async function actorAuditImpl(this: unknown, sessionId: string, operatorId: string) {
+    const self = this as unknown as BlackboxAutostepThis
+    const session = await self.getSession(sessionId)
     const state = parseStageResults(session.stageResults)
     if (state.experiment?.mode !== 'blackbox-api') throw new Error('当前会话不是 blackbox-api 实验')
     if (!['completed', 'abandoned', 'failed'].includes(session.status)) {
       throw new Error('黑盒实验尚未结束，不能生成角色保真报告')
     }
 
-    const input = await this.buildActorAuditInput(session, state)
-    const evaluator = await this.resolveEvaluatorFingerprintMeta(
+    const input = await self.buildActorAuditInput(session, state)
+    const evaluator = await self.resolveEvaluatorFingerprintMeta(
       session.userId,
       'skill:simulation-actor-audit',
       virtualLearnerActorAuditorDefinition,
@@ -234,8 +350,8 @@ export async function actorAuditImpl(this: any, sessionId: string, operatorId: s
       VIRTUAL_LEARNER_ACTOR_AUDITOR_TEMPERATURE,
       VIRTUAL_LEARNER_ACTOR_AUDITOR_MAX_TOKENS
     )
-    const experimentConfig = this.experimentFingerprintMeta(state)
-    const inputFingerprint = this.reportFingerprint(input, { evaluator, experiment: experimentConfig })
+    const experimentConfig = self.experimentFingerprintMeta(state)
+    const inputFingerprint = self.reportFingerprint(input, { evaluator, experiment: experimentConfig })
     const existing = (state.blackbox?.actorAuditReports || []).find((item) =>
       item.runId === input.experimentSummary.runId && item.inputFingerprint === inputFingerprint && item.status === 'completed'
     )
@@ -251,7 +367,7 @@ export async function actorAuditImpl(this: any, sessionId: string, operatorId: s
       runId: input.experimentSummary.runId
     }, () => executeSkill(virtualLearnerActorAuditorDefinition, input))
 
-    const fresh = await this.getSession(sessionId)
+    const fresh = await self.getSession(sessionId)
     const latestState = parseStageResults(fresh.stageResults, state)
     const auditRecord = {
       id: `vaudit_${uuidv4()}`,
@@ -276,7 +392,7 @@ export async function actorAuditImpl(this: any, sessionId: string, operatorId: s
         latestActorAuditReportId: auditRecord.id
       }
     }
-    await this.assertCurrentLease(session.id)
+    await self.assertCurrentLease(session.id)
     await prisma.virtual_sessions.update({
       where: { id: sessionId },
       data: { stageResults: JSON.stringify(nextState), updatedAt: new Date() }
@@ -305,7 +421,7 @@ export async function actorAuditImpl(this: any, sessionId: string, operatorId: s
         const adjustedBudget = bumpFrictionBudget(currentBudget);
         if (adjustedBudget !== currentBudget) {
           stateRecord.simulationConfig = { ...simulationConfig, frictionBudget: adjustedBudget };
-          await this.assertCurrentLease(session.id);
+          await self.assertCurrentLease(session.id);
           await prisma.virtual_sessions.update({
             where: { id: sessionId },
             data: { stageResults: JSON.stringify(nextState), updatedAt: new Date() },
@@ -325,13 +441,14 @@ export async function actorAuditImpl(this: any, sessionId: string, operatorId: s
     return { ...auditRecord, reused: false }
   }
 
-export async function actImpl(this: any, sessionId: string, operatorId: string, action: LearnerAction): Promise<PlatformInteractionResult> {
-    return this.executeWithFailurePersistence(sessionId, 'BLACKBOX_ACTION_FAILED', async () => {
-      const { session, state, adapter } = await this.context(sessionId, operatorId)
-      this.assertMutableSession(session)
+export async function actImpl(this: unknown, sessionId: string, operatorId: string, action: LearnerAction): Promise<PlatformInteractionResult> {
+    const self = this as unknown as BlackboxAutostepThis
+    return self.executeWithFailurePersistence(sessionId, 'BLACKBOX_ACTION_FAILED', async () => {
+      const { session, state, adapter } = await self.context(sessionId, operatorId)
+      self.assertMutableSession(session)
       const control = (state.blackbox?.control || {}) as PlatformControlReceipt
       const latestObservation = state.blackbox?.publicTrace?.slice(-1)[0]?.observation as LearnerObservation | undefined
-      this.assertActionAllowed(action, latestObservation, control)
+      self.assertActionAllowed(action, latestObservation, control)
       let result: PlatformInteractionResult
 
       if (action.type === 'abandon') {
@@ -368,7 +485,7 @@ export async function actImpl(this: any, sessionId: string, operatorId: string, 
           }
         }
       } else if (action.type === 'confirm_complete') {
-        result = await this.completeCurrentTask(session, state, adapter, control, latestObservation)
+        result = await self.completeCurrentTask(session, state, adapter, control, latestObservation)
       } else if (action.type === 'submit_answer' && action.checkpointId) {
         // 检查点走专用提交接口（P1-3）：普通聊天接口不判定对错、也不会消费待答检查点
         if (!control.teachingSessionId) {
@@ -398,25 +515,26 @@ export async function actImpl(this: any, sessionId: string, operatorId: string, 
           ? { ...teachingResult, control: { ...teachingResult.control, ...extensionControl } }
           : teachingResult
         if (nextTeachingResult.observation.stage === 'completed' && control.taskId && control.learningPathId) {
-          result = await this.completeCurrentTask(session, state, adapter, control, latestObservation, nextTeachingResult)
+          result = await self.completeCurrentTask(session, state, adapter, control, latestObservation, nextTeachingResult)
         } else {
           result = nextTeachingResult
         }
       }
 
-      return this.projectPlatformResult(session, state, result, action)
+      return self.projectPlatformResult(session, state, result, action)
     })
   }
 
-export async function autoStepImpl(this: any, sessionId: string, operatorId: string): Promise<{ action?: LearnerAction; result: PlatformInteractionResult; waitingForObservation?: boolean }> {
-    return this.executeWithFailurePersistence(sessionId, 'BLACKBOX_STEP_FAILED', async () => {
-      const { session, state, adapter } = await this.context(sessionId, operatorId)
-      this.assertMutableSession(session)
+export async function autoStepImpl(this: unknown, sessionId: string, operatorId: string): Promise<{ action?: LearnerAction; result: PlatformInteractionResult; waitingForObservation?: boolean }> {
+    const self = this as unknown as BlackboxAutostepThis
+    return self.executeWithFailurePersistence(sessionId, 'BLACKBOX_STEP_FAILED', async () => {
+      const { session, state, adapter } = await self.context(sessionId, operatorId)
+      self.assertMutableSession(session)
       const latest = state.blackbox?.publicTrace?.slice(-1)[0]?.observation
       const control = (state.blackbox?.control || {}) as PlatformControlReceipt
-      if (this.currentTaskCompletionCheckpoint(control)) {
+      if (self.currentTaskCompletionCheckpoint(control)) {
         const action: LearnerAction = { type: 'confirm_complete' }
-        return { action, result: await this.act(sessionId, operatorId, action) }
+        return { action, result: await self.act(sessionId, operatorId, action) }
       }
       // 延伸课（#124）：本课已结算且学习者表达过延伸意愿 → 基于源任务开一节 extension 课堂。
       // 路径观察面本身不提供 request_extension，所以这是 runner 的内部状态迁移，不走 act 的动作白名单。
@@ -434,11 +552,11 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         }
         let extensionResult: PlatformInteractionResult
         try {
-          extensionResult = await this.startExtensionSession(session, state, adapter, control)
+          extensionResult = await self.startExtensionSession(session, state, adapter, control)
         } catch (error) {
           // 永久性失败（平台守卫 400 等）：取消延伸意图继续实验——延伸是一期观测功能，
           // 不值得用整场实验陪葬；瞬态失败照旧抛出，走可恢复重试通道。
-          if (this.isRecoverableExecutionFailure(error)) throw error
+          if (self.isRecoverableExecutionFailure(error)) throw error
           logger.warn('[Blackbox] 延伸课开启失败（永久性），取消延伸意图继续实验', {
             sessionId: session.id,
             extensionTaskId: control.extensionTaskId,
@@ -459,15 +577,15 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
           }
           return {
             action,
-            result: await this.projectPlatformResult(session, state, {
+            result: await self.projectPlatformResult(session, state, {
               observation: fallbackObservation,
               control: { ...control, extensionPhase: 'cancelled', extensionTaskId: null }
             }, action)
           }
         }
-        return { action, result: await this.projectPlatformResult(session, state, extensionResult, action) }
+        return { action, result: await self.projectPlatformResult(session, state, extensionResult, action) }
       }
-      const snapshot = await this.getExperimentSnapshot(session, state)
+      const snapshot = await self.getExperimentSnapshot(session, state)
       const story = snapshot.story
       const learner = snapshot.actorProfile
       let action: LearnerAction
@@ -481,11 +599,11 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         if (!demand.text) throw new Error('虚拟学习者缺少 Goal 开场信息：请绑定故事诉求或画像长期倾向')
         action = { type: 'chat', text: demand.text }
       } else if (latest.stage === 'goal') {
-        const history = this.visibleHistory(state).map((item: VisibleMessage) => ({
+        const history = self.visibleHistory(state).map((item: VisibleMessage) => ({
           role: item.role === 'platform' ? 'goal_agent' : 'learner',
           content: item.content
         }))
-        const output = await this.executeSimulatorSkillWithRetry(
+        const output = await self.executeSimulatorSkillWithRetry(
           sessionId,
           virtualLearnerGoalDialogueSimulatorDefinition,
           {
@@ -497,7 +615,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             },
             currentPhase: latest.availableActions.includes('confirm_proposal') ? 'proposal_evaluation' : 'understanding',
             previousLearnerState: state.blackbox?.learnerPrivateState?.goal || null,
-            learnerMemory: await this.buildLearnerMemoryForSimulator(session.userId),
+            learnerMemory: await self.buildLearnerMemoryForSimulator(session.userId),
             frictionBudget: snapshot.frictionBudget
           },
           snapshot,
@@ -510,7 +628,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
           const exitReason = typeof output.endReason === 'string' && output.endReason.trim()
             ? output.endReason.trim().slice(0, 40)
             : 'other'
-          await this.persistPrivateState(session, state, 'goal', output.learnerState, {
+          await self.persistPrivateState(session, state, 'goal', output.learnerState, {
             emotion: output.emotion,
             degraded: output.degraded,
             visibleSignal: output.debug?.visibleSignal,
@@ -521,14 +639,14 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             reason: `learner-exited:${exitReason}:${String(output.reply || '').slice(0, 80)}`,
             exitReason
           }
-          return { action, result: await this.act(sessionId, operatorId, action) }
+          return { action, result: await self.act(sessionId, operatorId, action) }
         }
         const shouldConfirm = latest.availableActions.includes('confirm_proposal') && output?.learnerState?.readyToAdvance === true
         action = {
           type: shouldConfirm ? 'confirm_proposal' : 'chat',
           text: output.reply
         }
-        await this.persistPrivateState(session, state, 'goal', output.learnerState, {
+        await self.persistPrivateState(session, state, 'goal', output.learnerState, {
           emotion: output.emotion,
           degraded: output.degraded,
           visibleSignal: output.debug?.visibleSignal,
@@ -536,7 +654,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         })
       } else if (latest.stage === 'path') {
         if (!latest.visiblePath || !latest.availableActions.includes('start_learning')) {
-          const observed = await this.observe(sessionId, operatorId)
+          const observed = await self.observe(sessionId, operatorId)
           if (observed.observation.stage === 'error') return { result: observed }
           /**
            * 生成失败可重试（2026-11-30）：真人页面此时给的是「重试/补跑阶段设计」按钮，
@@ -549,7 +667,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
                 ? observed.diagnostic.retryType
                 : null
               return {
-                result: await this.retryPathGeneration(session, state, adapter, observed, attempt, retryType),
+                result: await self.retryPathGeneration(session, state, adapter, observed, attempt, retryType),
                 waitingForObservation: true
               }
             }
@@ -562,16 +680,16 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             return { result: observed, waitingForObservation: true }
           }
           action = { type: 'start_learning', taskId: observed.observation.visibleTask?.id }
-          return { action, result: await this.act(sessionId, operatorId, action) }
+          return { action, result: await self.act(sessionId, operatorId, action) }
         }
         action = { type: 'start_learning', taskId: latest.visibleTask?.id }
       } else if (latest.stage === 'teaching') {
         // 延伸课（#124）：达到轮次上限直接 end_only 收束，不再多烧一轮模拟器调用。
         if (control.extensionMode && (control.extensionTurns ?? 0) >= MAX_EXTENSION_TURNS) {
-          const ended = await this.endExtensionSession(session, state, adapter, control)
-          return { result: await this.projectPlatformResult(session, state, ended) }
+          const ended = await self.endExtensionSession(session, state, adapter, control)
+          return { result: await self.projectPlatformResult(session, state, ended) }
         }
-        const lessonHistory = this.visibleLessonHistory(state)
+        const lessonHistory = self.visibleLessonHistory(state)
         // 与 assisted 链路同口径：模型只看最近 6 条可见消息；turnIndex 仍按本课全量计。
         // 配图（images）随消息保留：模拟器模型声明 vision 时由 buildVisionContent 转成
         // image_url 内容块——黑盒 VL 因此能和真人一样"看见"课堂配图，而不只是读图注。
@@ -580,7 +698,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
           content: item.content,
           ...(item.images?.length ? { images: item.images } : {})
         }))
-        const knowledgeSnapshot = this.buildLearnerKnowledgeSnapshot(latest.visibleTask)
+        const knowledgeSnapshot = self.buildLearnerKnowledgeSnapshot(latest.visibleTask)
         const lastTeacherMessage = [...history].reverse().find((item) => item.role === 'teacher')?.content || ''
         // 受控错误（与 assisted 链路同口径，外部审计 P1-5）：旧黑盒链路没有采样，
         // 画像 struggle 与真人误区语料在 blackbox 实验里完全不生效，学习者永远零失手。
@@ -627,9 +745,9 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             : null,
         })
         // 阶段1：认知判决（BEAGLE Strategist 段，物理两阶段第一段；失败降级 null，不阻断叙事）
-        let epistemicGrounding: any = null
+        let epistemicGrounding: EpistemicGrounding | null = null
         try {
-          const groundingOutput = await this.executeSimulatorSkill(
+          const groundingOutput = await self.executeSimulatorSkill(
             virtualLearnerEpistemicGroundingDefinition,
             {
               learner,
@@ -648,7 +766,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             snapshot,
             'teaching'
           )
-          epistemicGrounding = (groundingOutput as any)?.epistemicGrounding || null
+          epistemicGrounding = (groundingOutput as { epistemicGrounding?: EpistemicGrounding | null } | null | undefined)?.epistemicGrounding || null
           if (controlledError.forced && epistemicGrounding?.sampledCorrectness !== false) {
             epistemicGrounding = {
               ...(epistemicGrounding || {}),
@@ -687,7 +805,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             }
           }
         }
-        const output = await this.executeSimulatorSkillWithRetry(
+        const output = await self.executeSimulatorSkillWithRetry(
           sessionId,
           virtualLearnerLearnTurnSimulatorDefinition,
           {
@@ -705,7 +823,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             ...(heldMisconception ? { heldMisconception } : {}),
             turnIndex: lessonHistory.filter((item: VisibleMessage) => item.role === 'learner').length,
             turnBudget: 18,
-            ...(await this.buildLearnerMemoryContextForSimulator(session.userId, sessionId, history.length)),
+            ...(await self.buildLearnerMemoryContextForSimulator(session.userId, sessionId, history.length)),
             epistemicGrounding,
             frictionBudget: snapshot.frictionBudget,
             // 有待答检查点时把题目交给模拟器（不含答案键），让它按人设作答
@@ -721,8 +839,8 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         if (control.extensionMode
           && output.learnerFeedback?.selfReportedTaskDone === true
           && output.learnerFeedback?.stopAsking === true) {
-          const ended = await this.endExtensionSession(session, state, adapter, control)
-          return { result: await this.projectPlatformResult(session, state, ended) }
+          const ended = await self.endExtensionSession(session, state, adapter, control)
+          return { result: await self.projectPlatformResult(session, state, ended) }
         }
         // 延伸意愿（#124）：达标后仍想深入 → 不确认完成，继续陪学；
         // 上限 MAX_EXTENSION_REQUESTS 次，防止把收束点拖成无限轮（#46 的 40 轮空转教训）。
@@ -762,7 +880,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
               : output.learnerState?.wantsWorkedExample
                 ? { type: 'request_example', text: output.reply }
                 : { type: 'chat', text: output.reply }
-        await this.persistPrivateState(session, state, 'teaching', {
+        await self.persistPrivateState(session, state, 'teaching', {
           ...output.learnerState,
           learnerFeedback: output.learnerFeedback,
           epistemicGrounding,
@@ -787,12 +905,13 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         throw new BlackboxRunStateError('当前黑盒实验已经结束', 'BLACKBOX_OBSERVATION_TERMINAL')
       }
 
-      return { action, result: await this.act(sessionId, operatorId, action) }
+      return { action, result: await self.act(sessionId, operatorId, action) }
     })
   }
 
-export async function contextImpl(this: any, sessionId: string, operatorId: string) {
-    const session = await this.getSession(sessionId)
+export async function contextImpl(this: unknown, sessionId: string, operatorId: string) {
+    const self = this as unknown as BlackboxAutostepThis
+    const session = await self.getSession(sessionId)
     const state = parseStageResults(session.stageResults)
     assertBlackboxSessionMode(state)
     const token = signProjectionToken({

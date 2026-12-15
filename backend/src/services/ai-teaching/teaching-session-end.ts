@@ -1,10 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
+import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
 import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
@@ -58,7 +57,6 @@ import { generateOpening } from './teaching-turn-engine';
 import { buildLessonContract, type LessonContract, type LessonReport } from './lesson-contract';
 import { AI_TEACHING_AGENT_ID, requireTeachingRevision } from './teaching-turn-shared';
 import { conceptConsolidatorService } from '../learner/ConceptConsolidatorService';
-import { lessonPrepService } from './lesson-prep.service';
 import { resolveWrapupLearnerGoal } from './wrapup-learner-goal';
 import { conceptLoadService } from '../memory/concept-load.service';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
@@ -71,12 +69,11 @@ import { learnerProjectionService } from '../learner/LearnerProjectionService';
 import { learnerSnapshotService } from '../learner/LearnerSnapshotService';
 import { learnerStateReviewService } from '../learner/LearnerStateReviewService';
 import { recordTaskDifficultyAdjustment } from '../learner/TaskDifficultyAdjustmentLedger';
-import { retentionProbeService } from '../learner/retention-probe.service';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { reviewQuotaService } from '../memory/review-quota.service';
 import { reviewPlanService } from '../memory/review-plan.service';
 import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { enqueueLessonPrepNextLessonJob, enqueueRetentionProbeScheduleJob, enqueueStoryChapterJob } from '../jobs/followup-tasks';
 import type {
   SessionOpeningScene,
   SessionResumeMode,
@@ -90,6 +87,25 @@ import {
   isAbnormalSessionClosure,
   loadRetrievabilityHints,
 } from './teaching-session-lifecycle';
+
+type EndSessionWrapup = SessionWrapupArtifact & {
+  stateUpdate: LearningStateMetrics | null;
+  duration: number;
+  summarySource: 'model' | 'fallback';
+  evaluationSource: 'model' | 'ai-fallback' | 'failed' | 'unavailable';
+};
+
+interface WrapupSkillOutput {
+  internal?: {
+    ext?: {
+      sessionWrapup?: {
+        result: SessionWrapupResult;
+        artifact: SessionWrapupArtifact;
+      };
+    } | null;
+  } | null;
+  runtimeEnvelope?: SessionWrapupResult['runtimeEnvelope'];
+}
 
 export function buildShadowHardSignals(report: unknown): SessionHardSignals | null {
   if (!report || typeof report !== 'object') return null;
@@ -126,12 +142,7 @@ export async function endSession(
 ): Promise<{
   status: 'completed' | 'processing';
   operationId: string;
-  wrapup?: SessionWrapupArtifact & {
-    stateUpdate: LearningStateMetrics | null;
-    duration: number;
-    summarySource: 'model' | 'fallback';
-    evaluationSource: 'model' | 'ai-fallback' | 'failed' | 'unavailable';
-  };
+  wrapup?: EndSessionWrapup;
   advisory?: ReplanAdvisory;
   revision: number;
 }> {
@@ -150,8 +161,8 @@ export async function endSession(
     return {
       status: 'completed',
       operationId: finalization.operationId,
-      wrapup: finalization.session.wrapup as any,
-      advisory: finalization.session.advisory as ReplanAdvisory,
+      wrapup: finalization.session.wrapup as unknown as EndSessionWrapup,
+      advisory: finalization.session.advisory as unknown as ReplanAdvisory,
       revision: finalization.session.revision,
     };
   }
@@ -228,7 +239,7 @@ export async function endSession(
   const reviewHints = await loadRetrievabilityHints(session.userId);
 
   const userMessageCount = session.messages.filter((message: TeachingSessionMessage) => message.role === 'user').length;
-  let wrapupOutput: any = null;
+  let wrapupOutput: WrapupSkillOutput | null = null;
   let wrapupLearnerGoal: string | null = null;
   try {
     wrapupLearnerGoal = await resolveWrapupLearnerGoal({
@@ -258,7 +269,7 @@ export async function endSession(
     // 失败先重试一次再降级（2026-10-10 评审）：网关瞬时 5xx/抖动打中的是单次调用，
     // 直接 fallback 会把一节真课的总结退化成占位文案（实测 2026-10-09 两节 completed 课中招）。
     // 首试 480s、重试 240s；超时后旧 promise 不再 await（悬挂侧由 executeSkill 自身的流生命周期收尾）。
-    const runWrapupAttempt = (timeoutMs: number) => Promise.race([
+    const runWrapupAttempt = (timeoutMs: number): Promise<WrapupSkillOutput | null> => Promise.race([
       executeSkill(sessionWrapupAgentDefinition, {
     input: {
       messages: session.messages.map((message: TeachingSessionMessage) => ({
@@ -313,7 +324,7 @@ export async function endSession(
       principal: { userId: session.userId },
       session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
     },
-      }),
+      }) as Promise<WrapupSkillOutput | null>,
       new Promise<never>((_, reject) => {
         const timer = setTimeout(() => reject(new Error(`SESSION_WRAPUP_TIMEOUT_${Math.round(timeoutMs / 1000)}S`)), timeoutMs);
         if (timer && typeof timer === 'object' && 'unref' in timer) timer.unref();
@@ -353,7 +364,7 @@ export async function endSession(
     });
   }
   const wrapupResult = sessionWrapupExt?.result || endWrapupFallback.result;
-  const wrapupArtifact = sessionWrapupExt?.artifact || endWrapupFallback.artifact;
+  const wrapupArtifact: SessionWrapupArtifact = sessionWrapupExt?.artifact || (endWrapupFallback.artifact as unknown as SessionWrapupArtifact);
   // 课内负证据核对（修复批 6，WRAPUP_MASTERY_OVERCLAIM 课堂聚类 major×8）：收束标 mastered
   // 的点必须核对课内客观反面记录——该概念的检查点未通过/跳过（其后无更晚通过）或有误解记录
   // → 降档（mastered→learning，封顶 79）。证据回链闸只看「学员说过点什么」，拦不住
@@ -581,7 +592,7 @@ export async function endSession(
     const persistedWrapup = {
       ...wrapupArtifact,
       summary: closureAudit.openQuestion
-        ? appendClosureFollowUp(wrapupArtifact.summary, closureAudit)
+        ? appendClosureFollowUp(wrapupArtifact.summary as unknown as Record<string, unknown>, closureAudit) as unknown as SessionWrapupArtifact['summary']
         : wrapupArtifact.summary,
       duration: durationMinutes,
       stateUpdate: finalState,
@@ -607,8 +618,8 @@ export async function endSession(
           sessionLf: evaluationResult?.evaluation?.sessionLf ?? null,
           // 本课已掌握的知识点（延伸段学到的内容也在此状态里），供后续与路径比对
           learnedConcepts: (Array.isArray(session.knowledgeState) ? session.knowledgeState : [])
-            .filter((point: any) => point?.status === 'mastered')
-            .map((point: any) => String(point?.name || ''))
+            .filter((point) => point?.status === 'mastered')
+            .map((point) => String(point?.name || ''))
             .filter(Boolean)
             .slice(0, 12),
         },
@@ -800,7 +811,7 @@ export async function endSession(
         // path-mutation-safety.ts:331-336（PATH_MUTATION_HAS_COMPLETED_TEACHING_EVIDENCE 拦截重排）。
         // 审计留痕走 lessonEvent（userId=null，无消费者读取），汇总不丢。
         wrapup: abnormalClosure ? null : finalWrapup,
-        advisory,
+        advisory: advisory as unknown as Record<string, unknown>,
         duration: durationMinutes
       }, lessonEvent, metricCommit ? {
         userId: metricCommit.userId,
@@ -893,40 +904,60 @@ export async function endSession(
     // 延迟保持探针（2026-11-19）：课后 24–72h 对已有独立证据的核心 KC 排单点提取题。
     // 只对正课排期：复习课/延伸课不产生新的保持窗口（否则复习本身会再排一轮探针）。
     // best-effort 且不阻塞收束；排期只读本节契约/看板，不依赖上面的记忆回写完成。
-    if (session.mode !== 'review' && session.mode !== 'extension') runBackgroundTask('retention-probe.schedule', () => retentionProbeService.scheduleForSession({
-      userId: session.userId,
-      sessionId,
-      pathId: session.learningPathId ?? null,
-      taskId: session.taskId ?? null,
-      subject: session.subject,
-      topic: session.topic,
-      taskTitle: context?.taskTitle || session.topic,
-      lessonReport: sessionArtifacts.lessonReport || null,
-      knowledgeState: session.knowledgeState,
-      // 背景任务不继承模拟时钟 ALS：在收束请求内先取时刻，避免把窗口算到墙钟上
-      lessonAt: now(),
-    }), { userId: session.userId, sessionId });
+    if (session.mode !== 'review' && session.mode !== 'extension') {
+      void enqueueRetentionProbeScheduleJob({
+        userId: session.userId,
+        sessionId,
+        pathId: session.learningPathId ?? null,
+        taskId: session.taskId ?? null,
+        subject: session.subject,
+        topic: session.topic,
+        taskTitle: context?.taskTitle || session.topic,
+        lessonReport: sessionArtifacts.lessonReport || null,
+        knowledgeState: session.knowledgeState,
+        // 背景任务不继承模拟时钟 ALS：在收束请求内先取时刻，避免把窗口算到墙钟上
+        lessonAt: now(),
+      }).catch((error) => {
+        logger.warn('[AITeaching] 保持探针排期入队失败（fail-open）', {
+          sessionId,
+          userId: session.userId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
     // n+1 备课·资料腿（活的 path 批次 C）：下一任务引用的联网来源定向补采入库。
     // 认知腿（概念负荷预热/快照刷新/insights）已由上方 refreshInBackground 链承担，不重复触发。
-    runWithTeachingSession(session.id, () => lessonPrepService.prepareNextLesson({
+    // 迁移前是裸调用（无 tracker/drain，重启即丢）；现在随 payload 落库，由课后跟进泳道执行。
+    void enqueueLessonPrepNextLessonJob({
       userId: session.userId,
       pathId: session.learningPathId ?? undefined,
       completedTaskId: session.taskId ?? undefined,
-    }));
+      sessionId,
+    }).catch((error) => {
+      logger.warn('[AITeaching] n+1 备课入队失败（fail-open）', {
+        sessionId,
+        userId: session.userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
     // 多故事续章（2026-10-11 人物立体化接线）：本节真课完课 → 为当前故事生成下一章；best-effort：
     // 动态 import 避环依赖，非虚拟学习者/无可靠 wrapup 由钩子内部静默跳过（story-chapter.service）。
-    // M-18：续章是课后即发即忘语义，必须经 runBackgroundTask 剥离请求级 abortSignal——acp-context
-    // 把 res('close') 接到 abort，HTTP 响应一结束还在跑的 scenario-designer LLM 调用就被连带取消
-    // （CALLER_ABORTED，周窗 188 条）；上方 aux 刷新链已由各服务内部 runBackgroundTask 兜底。
-    const wrapupReliable = (finalWrapup as any)?.summarySource === 'model';
-    runBackgroundTask('story-chapter.on-session-completed', async () => {
-      const m = await import('../../modules/virtual-lab/services/story-chapter.service');
-      await m.onTeachingSessionCompleted({
+    // M-18：续章是课后跟进语义，迁入 durability 队列的独立泳道（followup worker）——
+    // 不再继承请求 abortSignal（acp-context 把 res('close') 接到 abort，HTTP 响应一结束还在跑的
+    // scenario-designer LLM 调用就被连带取消），重启后 pending 行可继续恢复。
+    const wrapupReliable = finalWrapup.summarySource === 'model';
+    void enqueueStoryChapterJob({
+      userId: session.userId,
+      learningPathId: session.learningPathId ?? null,
+      wrapupReliable,
+      sessionId,
+    }).catch((error) => {
+      logger.warn('[AITeaching] 故事续章入队失败（fail-open）', {
+        sessionId,
         userId: session.userId,
-        learningPathId: session.learningPathId ?? null,
-        wrapupReliable,
+        error: error instanceof Error ? error.message : String(error),
       });
-    }, { userId: session.userId, sessionId });
+    });
     return {
       status: 'completed',
       operationId,

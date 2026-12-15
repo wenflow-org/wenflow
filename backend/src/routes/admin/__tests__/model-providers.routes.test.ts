@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：Express req/res 外观与 mock 入参本无类型导出（对齐 auth.middleware 先例） */
 /**
  * 模型供应商编辑接口（`/api/admin/model-providers`）：错误映射、平台通道特例、
  * 两个「真实调用」端点的护栏（无模型/无密钥时不发请求）。
@@ -21,7 +20,7 @@ jest.mock('../../../config/system-database', () => ({
     provider_secrets: {
       findUnique: async ({ where }: { where: { providerId: string } }) => mockSecretRows.get(where.providerId) ?? null,
       findMany: async () => [...mockSecretRows.values()],
-      upsert: async ({ where, create, update }: any) => {
+      upsert: async ({ where, create, update }: { where: { providerId: string }; create: { apiKey?: string | null }; update: { apiKey?: string | null } }) => {
         mockSecretRows.set(where.providerId, { providerId: where.providerId, apiKey: update.apiKey ?? create.apiKey, apiKeyEnv: null });
       },
       deleteMany: async ({ where }: { where: { providerId: string } }) => {
@@ -83,18 +82,33 @@ const FIXTURE = {
   defaults: { chat: 'm-chat', reasoning: 'm-chat' }
 };
 
-function createRes(): any {
-  const res: any = { status: jest.fn(), json: jest.fn(), locals: {} };
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  locals: Record<string, unknown>;
+}
+
+function createRes(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), locals: {} };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
+
 function handlerFor(method: 'get' | 'post' | 'patch' | 'delete', routePath: string) {
-  const layer = (router as any).stack.find(
-    (l: any) => l.route && l.route.path === routePath && l.route.methods[method]
+  const routeStack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = routeStack.find(
+    (l: RouteLayer) => l.route && l.route.path === routePath && l.route.methods?.[method]
   );
-  if (!layer) throw new Error(`没有找到路由 ${method.toUpperCase()} ${routePath}`);
+  if (!layer?.route) throw new Error(`没有找到路由 ${method.toUpperCase()} ${routePath}`);
   const stack = layer.route.stack;
   interface TestRes {
     status: (code: number) => TestRes;

@@ -11,7 +11,7 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { enqueueProfileStateReviewRefreshJob } from '../jobs/followup-tasks';
 import { assembleLearningState } from './assemble-learning-state';
 import { learnerProjectionService, type ReviewProjection } from './LearnerProjectionService';
 import { learnerStateSummaryService, type LearnerStateSummaryOutput } from './LearnerStateSummaryService';
@@ -184,7 +184,14 @@ class LearnerStateReviewService {
   }
 
   refreshInBackground(userId: string, pathId?: string | null): void {
-    runBackgroundTask('profile-state-review.refresh', () => this.refresh(userId, pathId), { userId, pathId });
+    // 迁移前是进程内 runBackgroundTask：重启即丢。入队失败 fail-open（下次课堂/任务完成会再刷）。
+    void enqueueProfileStateReviewRefreshJob(userId, pathId).catch((error) => {
+      logger.warn('[profile-state-review] 后台刷新入队失败（fail-open）', {
+        userId,
+        pathId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   private async perform(userId: string, pathId?: string | null): Promise<LearnerStateReviewPayload | null> {

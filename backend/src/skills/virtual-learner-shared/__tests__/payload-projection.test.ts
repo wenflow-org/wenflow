@@ -20,7 +20,7 @@ describe('virtual-learner 模拟器 payload 发送前投影', () => {
       },
     };
 
-    const out: any = projectSimulatorPayload(payload);
+    const out = projectSimulatorPayload<{ learner: { profile: Record<string, unknown> } }>(payload);
     const profile = out.learner.profile;
 
     expect(profile.storyPool).toBeUndefined();
@@ -36,7 +36,7 @@ describe('virtual-learner 模拟器 payload 发送前投影', () => {
   });
 
   it('deep 投影：任意父键/深度（persona.storyPool、existingPersonaSeed.storyPool）都被收敛', () => {
-    const out: any = projectSimulatorPayload({
+    const out = projectSimulatorPayload<{ persona: Record<string, unknown>; existingPersonaSeed: Record<string, unknown> }>({
       persona: { storyPool: [{ title: 'A', storyOutline: 'a' }] },
       existingPersonaSeed: { storyPool: [{ title: 'B', storyOutline: 'b' }] },
     });

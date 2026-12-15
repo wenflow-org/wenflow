@@ -1,9 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 持久化请求回执（2026-11-21）：同 key 回放 / 不同请求 409 / 在途 409 / stale 接管。
  * 用内存表替代 Prisma，覆盖批量推进与 assisted advance-day 共用的账本语义。
  */
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 
 const rows = new Map<string, Row>();
 
@@ -11,28 +10,39 @@ function composite(scope: string, scopeId: string, kind: string, requestKey: str
   return `${scope}\u0000${scopeId}\u0000${kind}\u0000${requestKey}`;
 }
 
-function fromWhere(where: any): string | null {
-  const nested = where?.scope_scopeId_kind_requestKey;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object';
+}
+
+function fromWhere(where: unknown): string | null {
+  if (!isRecord(where)) return null;
+  const nested = where.scope_scopeId_kind_requestKey as { scope: string; scopeId: string; kind: string; requestKey: string } | null | undefined;
   if (nested) return composite(nested.scope, nested.scopeId, nested.kind, nested.requestKey);
-  if (where?.scope && where?.scopeId && where?.kind && where?.requestKey) {
-    return composite(where.scope, where.scopeId, where.kind, where.requestKey);
+  if (where.scope && where.scopeId && where.kind && where.requestKey) {
+    return composite(
+      where.scope as string,
+      where.scopeId as string,
+      where.kind as string,
+      where.requestKey as string,
+    );
   }
   return null;
 }
 
-function matches(row: Row, where: any): boolean {
-  for (const [key, value] of Object.entries(where || {})) {
+function matches(row: Row, where: unknown): boolean {
+  for (const [key, value] of Object.entries((where || {}) as Record<string, unknown>)) {
     if (key === 'scope_scopeId_kind_requestKey') continue;
     if (key === 'updatedAt') {
       if (value instanceof Date) {
-        if (new Date(row.updatedAt).getTime() !== value.getTime()) return false;
-      } else if (value && typeof value === 'object' && 'lt' in (value as any)) {
-        if (!(new Date(row.updatedAt) < new Date((value as any).lt))) return false;
+        if (new Date(row.updatedAt as string | number | Date).getTime() !== value.getTime()) return false;
+      } else if (isRecord(value) && 'lt' in value) {
+        if (!(new Date(row.updatedAt as string | number | Date) < new Date(value.lt as string | number | Date))) return false;
       }
       continue;
     }
-    if (value && typeof value === 'object' && 'in' in (value as any)) {
-      if (!(value as any).in.includes(row[key])) return false;
+    if (isRecord(value) && 'in' in value) {
+      const list = value.in as { includes(candidate: unknown): boolean };
+      if (!list.includes(row[key])) return false;
       continue;
     }
     if (row[key] !== value) return false;
@@ -40,12 +50,20 @@ function matches(row: Row, where: any): boolean {
   return true;
 }
 
-const mockFindUnique: jest.Mock = jest.fn(async ({ where }: any) => {
+interface ReceiptData {
+  scope: string;
+  scopeId: string;
+  kind: string;
+  requestKey: string;
+  [key: string]: unknown;
+}
+
+const mockFindUnique: jest.Mock = jest.fn(async ({ where }: { where: unknown }) => {
   const key = fromWhere(where);
   return key ? rows.get(key) ?? null : null;
 });
 
-const mockCreate: jest.Mock = jest.fn(async ({ data }: any) => {
+const mockCreate: jest.Mock = jest.fn(async ({ data }: { data: ReceiptData }) => {
   const key = composite(data.scope, data.scopeId, data.kind, data.requestKey);
   if (rows.has(key)) throw Object.assign(new Error('unique constraint'), { code: 'P2002' });
   const row = { ...data };
@@ -53,7 +71,7 @@ const mockCreate: jest.Mock = jest.fn(async ({ data }: any) => {
   return row;
 });
 
-const mockUpdateMany: jest.Mock = jest.fn(async ({ where, data }: any) => {
+const mockUpdateMany: jest.Mock = jest.fn(async ({ where, data }: { where: unknown; data: Record<string, unknown> }) => {
   let count = 0;
   for (const row of rows.values()) {
     if (!matches(row, where)) continue;
@@ -67,9 +85,9 @@ jest.mock('../../../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_operation_receipts: {
-      findUnique: (...args: any[]) => mockFindUnique(...args),
-      create: (...args: any[]) => mockCreate(...args),
-      updateMany: (...args: any[]) => mockUpdateMany(...args),
+      findUnique: (...args: unknown[]) => mockFindUnique(...args),
+      create: (...args: unknown[]) => mockCreate(...args),
+      updateMany: (...args: unknown[]) => mockUpdateMany(...args),
     },
   },
 }));

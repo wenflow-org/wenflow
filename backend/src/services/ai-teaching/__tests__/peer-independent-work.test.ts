@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * P1-14 修复③ + P2-11：独立作业进行中不得给解题钥匙 / 伴学历史转发。
  *
@@ -73,7 +72,7 @@ describe('伴学载荷：独立作业进行中【策略要求】降级为鼓励�
       cognitiveLevel: 'apply',
       understanding: 0.85,
     };
-    const result = await executePeerDiscussion(input as any);
+    const result = await executePeerDiscussion(input);
     const [spec] = mockCallPrompt.mock.calls[0];
     const payload = spec.buildUserPayload(input, {});
 
@@ -82,7 +81,7 @@ describe('伴学载荷：独立作业进行中【策略要求】降级为鼓励�
     // 回显/落库/前端状态与实际下发的手法一致（复核指出 chat 路径曾分裂）：
     // executePeerDiscussion 返回值、mapEnvelope、handler 都走 resolveEffectivePeerStrategy。
     expect(result.strategy).toBe('encourage');
-    expect(resolveEffectivePeerStrategy(input as any)).toBe('encourage');
+    expect(resolveEffectivePeerStrategy(input)).toBe('encourage');
     expect(payload).not.toContain('【策略】counterexample');
     // 不得给反例/边界线索
     expect(payload).not.toContain('请给一个边界情况或反例');
@@ -99,7 +98,7 @@ describe('伴学载荷：独立作业进行中【策略要求】降级为鼓励�
       awaitingLearnerResponse: false,
       tutorContext: [],
     };
-    await executePeerDiscussion(input as any);
+    await executePeerDiscussion(input);
     const [spec] = mockCallPrompt.mock.calls[0];
     const payload = spec.buildUserPayload(input, {});
 
@@ -135,7 +134,7 @@ describe('伴学历史转发 collectPeerHistory（P2-11）', () => {
   it('无伴学历史 → 空数组（规则 11 据此不凭空假设追问次数）', () => {
     expect(collectPeerHistory([{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }])).toEqual([]);
     expect(collectPeerHistory([])).toEqual([]);
-    expect(collectPeerHistory(undefined as any)).toEqual([]);
+    expect(collectPeerHistory(undefined as unknown as Parameters<typeof collectPeerHistory>[0])).toEqual([]);
   });
 
   it('peerMessage 为空串/null 时不入历史（不伪造伴学发过空话）', () => {
@@ -159,7 +158,7 @@ describe('伴学历史转发 collectPeerHistory（P2-11）', () => {
         { role: 'assistant', content: '第二个追问：那它活多久？' },
       ],
     };
-    await executePeerDiscussion(input as any);
+    await executePeerDiscussion(input);
     const [spec] = mockCallPrompt.mock.calls[0];
     const payload = spec.buildUserPayload(input, {});
     expect(payload).toContain('【此前伴学对话】');

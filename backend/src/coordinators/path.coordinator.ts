@@ -508,13 +508,14 @@ class PathCoordinator {
       }
     }
 
+    const generatedPath = result as { path?: { id?: string }; id?: string } | null | undefined;
     logger.info('[path-coordinator] generate complete', {
       agentId: this.id,
       source: input.source || 'api',
       mode: input.mode || 'generate',
       userId: input.userId,
       existingPathId: input.existingPathId,
-      pathId: result?.path?.id || result?.id || input.existingPathId
+      pathId: generatedPath?.path?.id || generatedPath?.id || input.existingPathId
     });
 
     return result;

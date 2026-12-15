@@ -21,16 +21,31 @@ jest.mock('../../../services/platform/health-center-summary.service', () => ({
 import router from '../health-center';
 import { toErrorPayload } from '../../../core/app-error';
 
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
-  return (req: unknown, res: ReturnType<typeof createResponse>, next?: (err?: unknown) => void) =>
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer?.route?.stack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const routeStack = layer.route.stack;
+  const handle = routeStack[routeStack.length - 1].handle;
+  return (req: unknown, res: MockResponse, next?: (err?: unknown) => void) =>
     handle(req, res, next ?? createNext(res));
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;

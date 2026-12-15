@@ -89,7 +89,7 @@ describe('teaching-turn loadBand 归一', () => {
     );
     const stage = determineNextStage({
       currentStage: 'teaching',
-      teachingOutput: overload as any,
+      teachingOutput: overload,
       peerTriggered: false,
       learnerMessage: '这一步我跟不上了',
     });
@@ -102,7 +102,7 @@ describe('teaching-turn loadBand 归一', () => {
     );
     const stayed = determineNextStage({
       currentStage: 'teaching',
-      teachingOutput: unknown as any,
+      teachingOutput: unknown,
       peerTriggered: false,
       learnerMessage: '这一步我跟不上了',
     });

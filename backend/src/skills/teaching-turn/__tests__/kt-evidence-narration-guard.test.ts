@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 kc-id-passthrough 先例） */
 /**
  * ktEstimate.conceptMastery[].evidence 模型自述护栏（2026-10-22，T8 边界集 T8B-11）。
  *
@@ -38,14 +37,18 @@ const basePayload = {
     loadIndex: 0.4,
     loadBasis: 'semantic',
   },
-  knowledge: { currentPoint: '光反应', points: [] as any[] },
+  knowledge: { currentPoint: '光反应', points: [] },
   pedagogy: { strategies: ['explain'] },
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function runWithKtEstimate(ktEstimate: any): Promise<any> {
+type KtEstimateResult = {
+  conceptMastery: Array<{ mastery: number; evidence?: string }>;
+};
+
+async function runWithKtEstimate(ktEstimate: unknown): Promise<KtEstimateResult> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: { normalizeOutput: (parsed: unknown, input: unknown) => unknown }) => ({
     success: true,
     output: spec.normalizeOutput(
       { ...basePayload, analysis: { ...basePayload.analysis, ktEstimate } },
@@ -55,7 +58,8 @@ async function runWithKtEstimate(ktEstimate: any): Promise<any> {
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching?.analysis?.ktEstimate;
+  const ext = output.internal?.ext as { teaching?: { analysis?: { ktEstimate?: KtEstimateResult } } } | undefined;
+  return ext?.teaching?.analysis?.ktEstimate as KtEstimateResult;
 }
 
 describe('ktEstimate evidence 模型自述护栏（T8B-11）', () => {

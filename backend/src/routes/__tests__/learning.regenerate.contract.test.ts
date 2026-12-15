@@ -55,10 +55,10 @@ jest.mock('../../services/learning/learning-routes.repo', () => ({
 }));
 
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../middleware/api-rate-limit.middleware', () => ({
-  learningPathsPollingLimiter: (_req: any, _res: any, next: () => void) => next(),
+  learningPathsPollingLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
 jest.mock('../../services/learning/goal-path-visible-summary', () => ({
@@ -71,16 +71,24 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 import router from '../learning';
 import { toErrorPayload } from '../../core/app-error';
 
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const layer = (router as unknown as { stack: RouteLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
   );
-  if (!layer) throw new Error(`POST route not found: ${path}`);
+  if (!layer || !layer.route) throw new Error(`POST route not found: ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -95,7 +103,7 @@ function createNext(res: { status: (code: number) => { json: (payload: unknown) 
   };
 }
 
-function createRequest(overrides: Record<string, any> = {}) {
+function createRequest(overrides: Record<string, unknown> = {}) {
   return {
     user: { userId: 'user-1' },
     params: { pathId: 'path-1' },
@@ -104,7 +112,7 @@ function createRequest(overrides: Record<string, any> = {}) {
   };
 }
 
-function basePath(overrides: Record<string, any> = {}) {
+function basePath(overrides: Record<string, unknown> = {}) {
   return {
     id: 'path-1',
     userId: 'user-1',
@@ -434,13 +442,13 @@ describe('POST /paths/:pathId/regenerate（补充说明重新生成）', () => {
       ],
     }));
     mockClaimPathCoreGeneration.mockImplementation(() => {
-      const err: any = new Error('学习路径已有学习进度，不能覆盖重新生成');
+      const err: Error & { status?: number; code?: string } = new Error('学习路径已有学习进度，不能覆盖重新生成');
       err.status = 409;
       err.code = 'PATH_MUTATION_HAS_LEARNING_PROGRESS';
       return Promise.reject(err);
     });
     // sendPathMutationConflict 依赖 isPathMutationConflictError mock 返回 true 以转发 409
-    (jest.requireMock('../../services/learning/path-mutation-safety') as any).isPathMutationConflictError
+    (jest.requireMock('../../services/learning/path-mutation-safety') as { isPathMutationConflictError: jest.Mock }).isPathMutationConflictError
       .mockReturnValueOnce(true);
 
     const handler = getPostHandler('/paths/:pathId/regenerate');

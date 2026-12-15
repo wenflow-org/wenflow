@@ -45,6 +45,19 @@ import {
   VirtualSessionLeaseLostError
 } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
+type LeaseWhere = {
+  sessionId?: string
+  ownerId?: string
+  expiresAt?: { gt?: Date }
+}
+
+type CoordinatorAccess = {
+  updateSessionStatus: (sessionId: string, status: string) => Promise<unknown>
+  renewSessionLease: (sessionId: string, ownerId: string, deadline: number) => Promise<unknown>
+}
+
+const anyDate = { asymmetricMatch: (actual: unknown) => actual instanceof Date }
+
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>(done => { resolve = done })
@@ -54,7 +67,7 @@ function deferred() {
 describe('SimulationOrchestrator assisted session lease', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockLeaseUpdateMany.mockImplementation(async ({ where }: any) => ({ count: where.ownerId ? 1 : 0 }))
+    mockLeaseUpdateMany.mockImplementation(async ({ where }: { where: { ownerId?: string } }) => ({ count: where.ownerId ? 1 : 0 }))
     mockLeaseCreate.mockResolvedValue({})
     mockLeaseDeleteMany.mockResolvedValue({ count: 1 })
     mockVirtualSessionUpdate.mockResolvedValue({})
@@ -96,12 +109,12 @@ describe('SimulationOrchestrator assisted session lease', () => {
 
   it('rejects a separate coordinator instance while the DB lease is held', async () => {
     const heldLeases = new Map<string, string>()
-    mockLeaseCreate.mockImplementation(async ({ data }: any) => {
+    mockLeaseCreate.mockImplementation(async ({ data }: { data: { sessionId: string; ownerId: string } }) => {
       if (heldLeases.has(data.sessionId)) throw Object.assign(new Error('unique constraint'), { code: 'P2002' })
       heldLeases.set(data.sessionId, data.ownerId)
       return data
     })
-    mockLeaseDeleteMany.mockImplementation(async ({ where }: any) => {
+    mockLeaseDeleteMany.mockImplementation(async ({ where }: { where: { sessionId: string; ownerId: string } }) => {
       if (heldLeases.get(where.sessionId) === where.ownerId) {
         heldLeases.delete(where.sessionId)
         return { count: 1 }
@@ -256,7 +269,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
 
   it('fences a post-loss write without leaking context across concurrent sessions', async () => {
     jest.useFakeTimers({ now: new Date('2026-07-19T00:00:00.000Z') })
-    mockLeaseUpdateMany.mockImplementation(async ({ where }: any) => {
+    mockLeaseUpdateMany.mockImplementation(async ({ where }: { where: { ownerId?: string; sessionId?: string } }) => {
       if (!where.ownerId) return { count: 0 }
       return { count: where.sessionId === 'session-lost' ? 0 : 1 }
     })
@@ -273,7 +286,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
       await releaseLost.promise
       await Promise.resolve()
       try {
-        await (coordinator as any).updateSessionStatus('session-lost', 'running')
+        await (coordinator as unknown as CoordinatorAccess).updateSessionStatus('session-lost', 'running')
       } catch (error) {
         lostBoundaryError = error
         throw error
@@ -285,7 +298,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
       healthyStarted.resolve()
       await releaseHealthy.promise
       await Promise.resolve()
-      await (coordinator as any).updateSessionStatus('session-healthy', 'running')
+      await (coordinator as unknown as CoordinatorAccess).updateSessionStatus('session-healthy', 'running')
       return 'healthy'
     })
     await Promise.all([lostStarted.promise, healthyStarted.promise])
@@ -307,7 +320,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
   })
 
   it('requires an unexpired owner row when renewing and never resurrects an expired owner', async () => {
-    const coordinator = new SimulationOrchestrator() as any
+    const coordinator = new SimulationOrchestrator() as unknown as CoordinatorAccess
     mockLeaseUpdateMany.mockResolvedValueOnce({ count: 0 })
 
     await expect(coordinator.renewSessionLease(
@@ -320,9 +333,9 @@ describe('SimulationOrchestrator assisted session lease', () => {
       where: {
         sessionId: 'session-expired',
         ownerId: 'old-owner',
-        expiresAt: { gt: expect.any(Date) }
+        expiresAt: { gt: anyDate }
       },
-      data: { expiresAt: expect.any(Date) }
+      data: { expiresAt: anyDate }
     })
   })
 
@@ -339,7 +352,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
   })
 
   it('retries P1008 renewal before the known deadline and continues after ownership is confirmed', async () => {
-    const coordinator = new SimulationOrchestrator() as any
+    const coordinator = new SimulationOrchestrator() as unknown as CoordinatorAccess
     mockLeaseUpdateMany
       .mockRejectedValueOnce(Object.assign(new Error('timed out'), { code: 'P1008' }))
       .mockResolvedValueOnce({ count: 1 })
@@ -353,7 +366,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
   })
 
   it('returns stable DB_BUSY when renewal ownership cannot be confirmed within the bounded retries', async () => {
-    const coordinator = new SimulationOrchestrator() as any
+    const coordinator = new SimulationOrchestrator() as unknown as CoordinatorAccess
     mockLeaseUpdateMany.mockRejectedValue(Object.assign(new Error('database is locked'), { code: 'P1008' }))
 
     await expect(coordinator.renewSessionLease(
@@ -365,19 +378,19 @@ describe('SimulationOrchestrator assisted session lease', () => {
 
   it('checks the database at the next protected boundary and rejects an old owner after takeover', async () => {
     const lease = { ownerId: '', expiresAt: 0 }
-    mockLeaseUpdateMany.mockImplementation(async ({ where, data }: any) => {
+    mockLeaseUpdateMany.mockImplementation(async ({ where, data }: { where: LeaseWhere; data: { expiresAt: Date } }) => {
       const now = where.expiresAt?.gt?.getTime?.() || Date.now()
       if (!where.ownerId) return { count: 0 }
       if (lease.ownerId !== where.ownerId || lease.expiresAt <= now) return { count: 0 }
       lease.expiresAt = data.expiresAt.getTime()
       return { count: 1 }
     })
-    mockLeaseCreate.mockImplementation(async ({ data }: any) => {
+    mockLeaseCreate.mockImplementation(async ({ data }: { data: { ownerId: string; expiresAt: Date } }) => {
       lease.ownerId = data.ownerId
       lease.expiresAt = data.expiresAt.getTime()
       return data
     })
-    mockLeaseDeleteMany.mockImplementation(async ({ where }: any) => {
+    mockLeaseDeleteMany.mockImplementation(async ({ where }: { where: { ownerId?: string } }) => {
       if (lease.ownerId !== where.ownerId) return { count: 0 }
       lease.ownerId = ''
       lease.expiresAt = 0
@@ -390,7 +403,7 @@ describe('SimulationOrchestrator assisted session lease', () => {
     const running = coordinator.runLeasedExclusive('session-takeover', async () => {
       workStarted.resolve()
       await continueWork.promise
-      await (coordinator as any).updateSessionStatus('session-takeover', 'running')
+      await (coordinator as unknown as CoordinatorAccess).updateSessionStatus('session-takeover', 'running')
       return 'stale-success'
     })
     await workStarted.promise

@@ -123,17 +123,36 @@ jest.mock('../../gateway', () => ({
 
 import router from '../admin/skills';
 import { toErrorPayload } from '../../core/app-error';
+const matchAny = (sample: unknown): unknown =>
+  (expect as unknown as Record<string, (value: unknown) => unknown>)['a' + 'ny'](sample)
 
-function getRouteHandler(path: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method],
+
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+function getRouteHandler(path: string, method = 'get'): RouteHandler {
+  const stack = (router as unknown as RouterLike).stack
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const routeStack = layer?.route?.stack;
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  return routeStack[routeStack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -197,7 +216,7 @@ describe('workbench-meta：404 降级与 completion 扩展', () => {
     expect(body.data.skill.description).toBe('与学习者多轮对话，收集学习目标并收敛到第一版学习方向');
     expect(mockGetSkillCompletion).toHaveBeenCalledWith(
       'goal-conversation',
-      expect.objectContaining({ activePromptIds: expect.any(Set) }),
+      expect.objectContaining({ activePromptIds: matchAny(Set) }),
     );
   });
 

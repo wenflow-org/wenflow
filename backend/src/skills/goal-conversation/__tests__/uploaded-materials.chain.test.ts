@@ -4,10 +4,9 @@
  * 后，最终传给 callPrompt 的 payload 必须包含已上传资料清单。
  * callPrompt 被 mock（用 spec.buildUserPayload 重建 payload，不真调 LLM）。
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 jest.mock('../../../composers/prompt-composer', () => ({
   __esModule: true,
-  callPrompt: jest.fn(async (spec: any, input: any) => ({
+  callPrompt: jest.fn(async (spec: { buildUserPayload: (input: unknown) => string }, input: unknown) => ({
     success: true,
     output: {
       reply: 'ok',
@@ -49,16 +48,21 @@ const SERVICE_SHAPE_INPUT = {
   ],
 };
 
-function lastPayload(): any {
+type ParsedPayload = {
+  uploadedMaterials?: Array<{ name: string }>;
+  uploadedMaterialsNote?: string;
+};
+
+function lastPayload(): ParsedPayload {
   const calls = callPromptMock.mock.calls;
   const [spec, input] = calls[calls.length - 1];
   const payload: string = spec.buildUserPayload(input);
-  return JSON.parse(payload.substring(payload.indexOf('{')));
+  return JSON.parse(payload.substring(payload.indexOf('{'))) as ParsedPayload;
 }
 
 describe('goal 链路：service 形状入参 → callPrompt payload 携带资料清单', () => {
   it('uploadedMaterials 穿透 executeSkill 全链，出现在最终 userPayload', async () => {
-    await executeSkill(goalConversationAgentDefinition, SERVICE_SHAPE_INPUT as any).catch(() => undefined);
+    await executeSkill(goalConversationAgentDefinition, SERVICE_SHAPE_INPUT).catch(() => undefined);
     expect(callPromptMock.mock.calls.length).toBeGreaterThan(0);
     const parsed = lastPayload();
     expect(parsed.uploadedMaterials).toHaveLength(1);
@@ -69,7 +73,7 @@ describe('goal 链路：service 形状入参 → callPrompt payload 携带资料
   it('无 uploadedMaterials 时 payload 不出现该键（零影响）', async () => {
     const without: Record<string, unknown> = { ...SERVICE_SHAPE_INPUT };
     delete without.uploadedMaterials;
-    await executeSkill(goalConversationAgentDefinition, without as any).catch(() => undefined);
+    await executeSkill(goalConversationAgentDefinition, without).catch(() => undefined);
     const parsed = lastPayload();
     expect(parsed.uploadedMaterials).toBeUndefined();
     expect(parsed.uploadedMaterialsNote).toBeUndefined();

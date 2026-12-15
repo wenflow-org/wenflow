@@ -1,0 +1,337 @@
+/**
+ * 课后跟进 durability 队列（Phase 2.4 收尾）。
+ *
+ * 原来 5 处进程内 runBackgroundTask（结课保持探针/故事续章/教学快照/首页引导/状态评审）
+ * 迁入独立 followup 泳道：入队载荷可序列化、追踪上下文捕获、jobType/dedupeKey/maxAttempts 正确，
+ * handler fail-open（异常只 warn 不落 failed），且教学归属经 ALS 还原。
+ */
+const mockEnqueue = jest.fn();
+const mockCaptureContext = jest.fn();
+const mockRegisterFollowup = jest.fn();
+const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+const mockScheduleForSession = jest.fn();
+const mockSnapshotRefresh = jest.fn();
+const mockDashboardRefresh = jest.fn();
+const mockStateReviewRefresh = jest.fn();
+const mockStoryCompleted = jest.fn();
+const mockConceptConsolidate = jest.fn();
+const mockCurrentTeachingSessionId = jest.fn();
+const mockRunWithTeachingSession = jest.fn(
+  (_sessionId: string, fn: () => unknown) => fn()
+);
+
+jest.mock('../../../../utils/logger', () => ({ logger: mockLogger }));
+jest.mock('../../background-job.service', () => ({
+  enqueueBackgroundJob: (...args: unknown[]) => mockEnqueue(...args),
+}));
+jest.mock('../../background-job.context', () => ({
+  captureBackgroundJobContext: (...args: unknown[]) => mockCaptureContext(...args),
+  runWithBackgroundJobContext: (_context: unknown, fn: () => Promise<unknown>) => fn(),
+}));
+jest.mock('../../background-job.worker', () => ({
+  registerFollowupBackgroundJobHandler: (...args: unknown[]) => mockRegisterFollowup(...args),
+}));
+jest.mock('../../../learner/retention-probe.service', () => ({
+  retentionProbeService: { scheduleForSession: (...args: unknown[]) => mockScheduleForSession(...args) },
+}));
+jest.mock('../../../learner/LearnerSnapshotRefreshService', () => ({
+  learnerSnapshotRefreshService: { refresh: (...args: unknown[]) => mockSnapshotRefresh(...args) },
+}));
+jest.mock('../../../learner/DashboardGuidanceSnapshotService', () => ({
+  dashboardGuidanceSnapshotService: { refresh: (...args: unknown[]) => mockDashboardRefresh(...args) },
+}));
+jest.mock('../../../learner/LearnerStateReviewService', () => ({
+  learnerStateReviewService: { refresh: (...args: unknown[]) => mockStateReviewRefresh(...args) },
+}));
+jest.mock('../../../learner/ConceptConsolidatorService', () => ({
+  conceptConsolidatorService: { consolidate: (...args: unknown[]) => mockConceptConsolidate(...args) },
+}));
+jest.mock('../../../ai-teaching/lesson-prep.service', () => ({
+  lessonPrepService: { prepareNextLesson: jest.fn(async () => ({ fetched: [], reused: [] })) },
+}));
+jest.mock('../../../../modules/virtual-lab/services/story-chapter.service', () => ({
+  onTeachingSessionCompleted: (...args: unknown[]) => mockStoryCompleted(...args),
+}));
+jest.mock('../../../ai-teaching/teaching-session-context', () => ({
+  currentTeachingSessionId: () => mockCurrentTeachingSessionId(),
+  runWithTeachingSession: (sessionId: string, fn: () => unknown) =>
+    mockRunWithTeachingSession(sessionId, fn),
+}));
+
+import {
+  DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
+  LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
+  LESSON_PREP_NEXT_LESSON_JOB_TYPE,
+  PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
+  PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
+  RETENTION_PROBE_SCHEDULE_JOB_TYPE,
+  STORY_CHAPTER_JOB_TYPE,
+} from '../../background-job.constants';
+import {
+  enqueueDashboardGuidanceRefreshJob,
+  enqueueLearnerSnapshotTaskCompletedJob,
+  enqueueProfileStateReviewRefreshJob,
+  enqueueRetentionProbeScheduleJob,
+  enqueueStoryChapterJob,
+  type DashboardGuidanceRefreshJobPayload,
+  type LearnerSnapshotTaskCompletedJobPayload,
+  type ProfileStateReviewRefreshJobPayload,
+  type RetentionProbeScheduleJobPayload,
+  type StoryChapterJobPayload,
+} from '../../followup-tasks';
+import { registerFollowupBackgroundJobHandlers } from '../learner-followup.jobs';
+
+const CONTEXT = {
+  jobId: 'job-1',
+  jobType: 'x',
+  attempts: 1,
+  maxAttempts: 1,
+  workerId: 'worker-1',
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockEnqueue.mockResolvedValue({ id: 'job-row' });
+  mockCaptureContext.mockReturnValue({ userId: 'u1', sessionId: 's1' });
+  mockCurrentTeachingSessionId.mockReturnValue(null);
+  mockScheduleForSession.mockResolvedValue({ scheduled: 1, skipped: 0 });
+  mockSnapshotRefresh.mockResolvedValue({});
+  mockDashboardRefresh.mockResolvedValue({});
+  mockStateReviewRefresh.mockResolvedValue({});
+  mockConceptConsolidate.mockResolvedValue(null);
+  mockStoryCompleted.mockResolvedValue(undefined);
+});
+
+describe('enqueue 载荷与去重', () => {
+  it('保持探针：lessonAt 序列化 ISO，按 sessionId 去重', async () => {
+    const lessonAt = new Date('2026-12-15T08:00:00.000Z');
+    await enqueueRetentionProbeScheduleJob({
+      userId: 'u1',
+      sessionId: 's1',
+      pathId: 'p1',
+      taskId: 't1',
+      subject: '数学',
+      topic: '函数',
+      taskTitle: '函数入门',
+      lessonAt,
+    });
+
+    const arg = mockEnqueue.mock.calls[0][0] as {
+      jobType: string;
+      payload: RetentionProbeScheduleJobPayload;
+      dedupeKey: string;
+      maxAttempts: number;
+    };
+    expect(arg.jobType).toBe(RETENTION_PROBE_SCHEDULE_JOB_TYPE);
+    expect(arg.payload.lessonAt).toBe(lessonAt.toISOString());
+    expect(arg.payload.context).toEqual({ userId: 'u1', sessionId: 's1' });
+    expect(arg.dedupeKey).toBe('retention-probe.schedule:s1');
+    expect(arg.maxAttempts).toBe(2);
+  });
+
+  it('故事续章：按 sessionId 去重，maxAttempts=2', async () => {
+    await enqueueStoryChapterJob({
+      userId: 'u1',
+      learningPathId: 'p1',
+      wrapupReliable: true,
+      sessionId: 's1',
+    });
+    const arg = mockEnqueue.mock.calls[0][0] as {
+      jobType: string;
+      payload: StoryChapterJobPayload;
+      dedupeKey: string;
+      maxAttempts: number;
+    };
+    expect(arg.jobType).toBe(STORY_CHAPTER_JOB_TYPE);
+    expect(arg.payload.wrapupReliable).toBe(true);
+    expect(arg.dedupeKey).toBe('virtual-lab.story-chapter:s1');
+    expect(arg.maxAttempts).toBe(2);
+  });
+
+  it('教学快照补刷：按 taskId+sessionId 去重', async () => {
+    await enqueueLearnerSnapshotTaskCompletedJob({
+      userId: 'u1',
+      pathId: 'p1',
+      taskId: 't1',
+      milestoneId: 'm1',
+      scope: 'teaching',
+      sessionId: 's1',
+    });
+    const arg = mockEnqueue.mock.calls[0][0] as {
+      jobType: string;
+      payload: LearnerSnapshotTaskCompletedJobPayload;
+      dedupeKey: string;
+      maxAttempts: number;
+    };
+    expect(arg.jobType).toBe(LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE);
+    expect(arg.payload.scope).toBe('teaching');
+    expect(arg.dedupeKey).toBe('learner-snapshot.task-completed:t1:s1');
+    expect(arg.maxAttempts).toBe(2);
+  });
+
+  it('首页引导刷新：捕获当前教学会话并按分钟桶去重', async () => {
+    mockCurrentTeachingSessionId.mockReturnValue('sess-9');
+    await enqueueDashboardGuidanceRefreshJob('u1', 'lesson-wrapup');
+    const arg = mockEnqueue.mock.calls[0][0] as {
+      jobType: string;
+      payload: DashboardGuidanceRefreshJobPayload;
+      dedupeKey: string;
+      maxAttempts: number;
+    };
+    expect(arg.jobType).toBe(DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE);
+    expect(arg.payload.teachingSessionId).toBe('sess-9');
+    expect(arg.dedupeKey).toMatch(new RegExp(`^${DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE}:u1:lesson-wrapup:\\d+$`));
+    expect(arg.maxAttempts).toBe(1);
+  });
+
+  it('状态评审刷新：捕获教学会话并按 userId/pathId 分钟桶去重', async () => {
+    mockCurrentTeachingSessionId.mockReturnValue('sess-9');
+    await enqueueProfileStateReviewRefreshJob('u1', 'p1');
+    const arg = mockEnqueue.mock.calls[0][0] as {
+      jobType: string;
+      payload: ProfileStateReviewRefreshJobPayload;
+      dedupeKey: string;
+      maxAttempts: number;
+    };
+    expect(arg.jobType).toBe(PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE);
+    expect(arg.payload.pathId).toBe('p1');
+    expect(arg.payload.teachingSessionId).toBe('sess-9');
+    expect(arg.dedupeKey).toMatch(new RegExp(`^${PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE}:u1:p1:\\d+$`));
+    expect(arg.maxAttempts).toBe(1);
+  });
+});
+
+describe('handlers', () => {
+  it('保持探针 handler 还原日期并调用排期', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === RETENTION_PROBE_SCHEDULE_JOB_TYPE
+    )?.[1] as (payload: RetentionProbeScheduleJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    expect(handler).toBeTruthy();
+
+    await handler(
+      {
+        userId: 'u1',
+        sessionId: 's1',
+        pathId: null,
+        taskId: null,
+        subject: '数学',
+        topic: '函数',
+        taskTitle: '函数入门',
+        lessonAt: '2026-12-15T08:00:00.000Z',
+        context: { userId: 'u1', sessionId: 's1' },
+      },
+      CONTEXT
+    );
+    expect(mockScheduleForSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        lessonAt: new Date('2026-12-15T08:00:00.000Z'),
+      })
+    );
+  });
+
+  it('故事续章 handler 动态调用完课钩子', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === STORY_CHAPTER_JOB_TYPE
+    )?.[1] as (payload: StoryChapterJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    await handler(
+      {
+        userId: 'u1',
+        learningPathId: 'p1',
+        wrapupReliable: true,
+        sessionId: 's1',
+        context: { userId: 'u1' },
+      },
+      CONTEXT
+    );
+    expect(mockStoryCompleted).toHaveBeenCalledWith({
+      userId: 'u1',
+      learningPathId: 'p1',
+      wrapupReliable: true,
+    });
+  });
+
+  it('快照刷新 handler 失败只 warn（fail-open）', async () => {
+    mockSnapshotRefresh.mockRejectedValue(new Error('db busy'));
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE
+    )?.[1] as (payload: LearnerSnapshotTaskCompletedJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    await expect(
+      handler(
+        {
+          userId: 'u1',
+          pathId: 'p1',
+          taskId: 't1',
+          milestoneId: 'm1',
+          scope: 'teaching',
+          context: { userId: 'u1' },
+        },
+        CONTEXT
+      )
+    ).resolves.toBeUndefined();
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      '[background-jobs] 教学快照刷新失败（fail-open）',
+      expect.objectContaining({ userId: 'u1', taskId: 't1' })
+    );
+  });
+
+  it('首页引导 handler 在教学会话作用域执行', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE
+    )?.[1] as (payload: DashboardGuidanceRefreshJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    await handler(
+      {
+        userId: 'u1',
+        trigger: 'lesson-wrapup',
+        teachingSessionId: 'sess-9',
+        context: { userId: 'u1' },
+      },
+      CONTEXT
+    );
+    expect(mockRunWithTeachingSession).toHaveBeenCalledWith('sess-9', expect.any(Function));
+    expect(mockDashboardRefresh).toHaveBeenCalledWith('u1', 'lesson-wrapup');
+  });
+
+  it('状态评审 handler 调用刷新', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE
+    )?.[1] as (payload: ProfileStateReviewRefreshJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    await handler(
+      { userId: 'u1', pathId: 'p1', context: { userId: 'u1' } },
+      CONTEXT
+    );
+    expect(mockStateReviewRefresh).toHaveBeenCalledWith('u1', 'p1');
+  });
+
+  it('概念归并 handler 以 observe 模式调用', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE
+    )?.[1] as (payload: { userId: string; teachingSessionId?: string; context?: unknown }, ctx: typeof CONTEXT) => Promise<void>;
+    await handler({ userId: 'u1', teachingSessionId: 'sess-9', context: { userId: 'u1' } }, CONTEXT);
+    expect(mockRunWithTeachingSession).toHaveBeenCalledWith('sess-9', expect.any(Function));
+    expect(mockConceptConsolidate).toHaveBeenCalledWith('u1', { mode: 'observe' });
+  });
+
+  it('注册 7 个 followup jobType', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const registered = mockRegisterFollowup.mock.calls.map((call) => call[0]);
+    expect(registered).toEqual(
+      expect.arrayContaining([
+        RETENTION_PROBE_SCHEDULE_JOB_TYPE,
+        STORY_CHAPTER_JOB_TYPE,
+        LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
+        DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
+        PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
+        PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
+        LESSON_PREP_NEXT_LESSON_JOB_TYPE,
+      ])
+    );
+    expect(registered).toHaveLength(7);
+  });
+});

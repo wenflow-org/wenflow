@@ -56,6 +56,10 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-at-least-32-
 
 const { default: authService, InvalidCredentialsError } = require('../auth.service')
 
+const dateShape = {
+  asymmetricMatch: (value: unknown): boolean => value instanceof Date
+}
+
 describe('AuthService 登录安全边界', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -201,7 +205,7 @@ describe('AuthService 软删除账号', () => {
     mockSessionTokenVerify.mockReturnValue({ userId: 'u1', name: 'u1', tokenVersion: 0 })
     userMocks.findFirst.mockResolvedValue(null)
 
-    await expect(authService.verifyToken('any-token')).rejects.toThrow('无效的 Token')
+    await expect(authService.verifyToken('test-token')).rejects.toThrow('无效的 Token')
 
     expect(userMocks.findFirst).toHaveBeenCalledWith({
       where: { id: 'u1', deletedAt: null }
@@ -266,14 +270,14 @@ describe('AuthService 注册（注册即登录）', () => {
   it('创建用户时写入 lastLoginAt，避免注册后完整走查的用户页仍显示「从未」', async () => {
     userMocks.findFirst.mockResolvedValue(null)
     bcryptHash.mockResolvedValue('hashed')
-    userMocks.create.mockImplementation(({ data }: any) =>
+    userMocks.create.mockImplementation(({ data }: { data: { id: string; name: string } }) =>
       Promise.resolve({ id: data.id, name: data.name, tokenVersion: 0 })
     )
 
     await authService.register({ name: 'newbie', password: 'Secret123' })
 
     expect(userMocks.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ lastLoginAt: expect.any(Date) })
+      data: expect.objectContaining({ lastLoginAt: dateShape })
     })
   })
 })
@@ -296,7 +300,7 @@ describe('AuthService 修改密码', () => {
     userMocks.findFirst.mockResolvedValue(null)
     bcryptCompare.mockResolvedValue(false)
 
-    await expect(authService.changePassword('ghost', 'any', 'NewPass123'))
+    await expect(authService.changePassword('ghost', 'old-password', 'NewPass123'))
       .rejects.toBeInstanceOf(InvalidCredentialsError)
     expect(bcryptCompare).toHaveBeenCalled()
     expect(userMocks.update).not.toHaveBeenCalled()
@@ -315,7 +319,7 @@ describe('AuthService 修改密码', () => {
       data: {
         password: 'new-hash',
         tokenVersion: { increment: 1 },
-        updatedAt: expect.any(Date)
+        updatedAt: dateShape
       }
     })
   })

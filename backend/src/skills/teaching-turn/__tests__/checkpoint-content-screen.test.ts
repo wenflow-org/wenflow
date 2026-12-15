@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 检查点出口探针：模型 I/O 载荷形状内在动态（对齐 evidence-verbatim 先例） */
 /**
  * 检查点出口内容正确性筛查（内容正确性第二刀，2026-10-08）。
  *

@@ -16,8 +16,15 @@ import fs from 'fs'
 import path from 'path'
 import yaml from 'js-yaml'
 import { goalConversationAgentHandler } from '../goal-conversation'
+import type { AgentContext, AgentInput } from '../../agents/protocol'
 
 type DeclaredFieldRole = { direction: string; visibility: string; owner?: string; export?: string }
+
+interface PromptManifestMeta {
+  promptContract?: {
+    fields?: Record<string, DeclaredFieldRole>
+  }
+}
 
 /**
  * 读取平台层契约的 promptContract.fields，与 runtime 键对账。
@@ -25,7 +32,7 @@ type DeclaredFieldRole = { direction: string; visibility: string; owner?: string
  */
 function loadDeclaredFields(fileName: string): Record<string, DeclaredFieldRole> {
   const raw = fs.readFileSync(path.resolve(__dirname, '../../../../prompts/manifests', fileName), 'utf-8')
-  const meta = yaml.load(raw) as any
+  const meta = yaml.load(raw) as PromptManifestMeta | null | undefined
   return (meta?.promptContract?.fields || {}) as Record<string, DeclaredFieldRole>
 }
 
@@ -58,7 +65,7 @@ describe('goal-conversation payload snapshot parity', () => {
       {
         goal: '想学 Python 数据分析，转行用',
         metadata: { previousStage: 'understanding' },
-      } as any,
+      } as unknown as AgentInput,
       {
         userId: 'user-1',
         conversationHistory: [
@@ -66,7 +73,7 @@ describe('goal-conversation payload snapshot parity', () => {
           { role: 'user', content: '你好' },
           { role: 'assistant', content: '你好，想学什么？' },
         ],
-      } as any
+      } as unknown as AgentContext
     )
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
@@ -88,8 +95,8 @@ describe('goal-conversation payload snapshot parity', () => {
 
   it('state defaults to an empty understanding snapshot on the first turn', async () => {
     await goalConversationAgentHandler(
-      { goal: '想学吉他', metadata: {} } as any,
-      { userId: 'user-1', conversationHistory: [] } as any
+      { goal: '想学吉他', metadata: {} } as unknown as AgentInput,
+      { userId: 'user-1', conversationHistory: [] } as unknown as AgentContext
     )
 
     const [spec, promptInput] = mockCallPrompt.mock.calls[0]
@@ -111,11 +118,11 @@ describe('goal-conversation payload snapshot parity', () => {
             understanding: { surface_goal: '学 Python' },
           },
         },
-      } as any,
+      } as unknown as AgentInput,
       {
         userId: 'user-1',
         conversationHistory: [{ role: 'user', content: '补充：我在做财务' }],
-      } as any
+      } as unknown as AgentContext
     )
 
     const [spec, promptInput] = mockCallPrompt.mock.calls[0]
@@ -132,8 +139,8 @@ describe('goal-conversation payload snapshot parity', () => {
 
   it('fields declaration reconciles with real payload and output keys (File-as-Truth)', async () => {
     await goalConversationAgentHandler(
-      { goal: '想学 Python 数据分析', metadata: {} } as any,
-      { userId: 'user-1', conversationHistory: [] } as any
+      { goal: '想学 Python 数据分析', metadata: {} } as unknown as AgentInput,
+      { userId: 'user-1', conversationHistory: [] } as unknown as AgentContext
     )
 
     const [spec, promptInput] = mockCallPrompt.mock.calls[0]

@@ -10,17 +10,18 @@
  * 这里锁住三条复位口径：准入判定与 lifecycle 同源、失败收尾只复位 generating、reaper 可命中。
  */
 import { getPathLearningAccessState } from '../queries/path-views.queries'
+import type { PersistedPathGenerationRun } from '../path-generation-status'
 
 const READY_TEMPLATE = JSON.stringify({
   _generation: { core: 'succeeded', stageDesign: 'succeeded' }
 })
 
-const succeededStageRun = {
+const succeededStageRun: PersistedPathGenerationRun = {
   id: 'pgr-stage',
   phase: 'stageDesign',
   status: 'succeeded',
   retryAllowed: false
-} as any
+}
 
 describe('#238 卡住的 generating 路径的准入判定', () => {
   it('stageDesign run 已成功且任务已落库 → 陈旧 generating 不再挡开课', () => {
@@ -36,7 +37,7 @@ describe('#238 卡住的 generating 路径的准入判定', () => {
   })
 
   it('stageDesign run 仍在处理中 → 正常拦下（未误伤在途生成）', () => {
-    const processingRun = { ...succeededStageRun, status: 'processing' } as any
+    const processingRun: PersistedPathGenerationRun = { ...succeededStageRun, status: 'processing' }
     const state = getPathLearningAccessState(
       'generating',
       JSON.stringify({ _generation: { core: 'succeeded', stageDesign: 'processing' } }),

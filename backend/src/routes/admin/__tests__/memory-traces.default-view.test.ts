@@ -8,7 +8,26 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+interface ResponseLike {
+  statusCode: number
+  body?: { success?: boolean }
+  status: jest.Mock
+  json: jest.Mock
+}
 
 const usersFindUnique = jest.fn()
 const usersFindMany = jest.fn()
@@ -29,28 +48,30 @@ jest.mock('../../../utils/logger', () => ({
 
 import memoryTracesRouter from '../memory-traces'
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const stack = (router as RouterLike).stack
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const routeStack = layer?.route?.stack
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  return routeStack[routeStack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
+function createResponse(): ResponseLike {
+  const res: ResponseLike = { statusCode: 200, body: undefined, status: jest.fn(), json: jest.fn() }
   res.status = jest.fn((code: number) => {
     res.statusCode = code
     return res
   })
-  res.json = (payload: any) => {
+  res.json = jest.fn((payload: { success?: boolean }) => {
     res.body = payload
     return res
-  }
+  })
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<ResponseLike> {
   const res = createResponse()
   await handler(req, res, jest.fn())
   return res
@@ -63,10 +84,10 @@ beforeEach(() => {
   usersFindUnique.mockResolvedValue({ isAdmin: true })
   usersFindMany.mockResolvedValue([{ id: 'v-1' }, { id: 'v-2' }])
   // 若查询里出现 user 关系键，模拟 Prisma 的非法调用抛错（旧实现的失败形态）
-  tracesFindMany.mockImplementation((args: any) => {
-    const where = args?.where ?? {}
-    const flat = [where, ...(Array.isArray(where.AND) ? where.AND : [])]
-    if (flat.some((clause: any) => clause && typeof clause === 'object' && 'user' in clause)) {
+  tracesFindMany.mockImplementation((args: unknown) => {
+    const where = (args as { where?: { AND?: unknown[] } } | undefined)?.where ?? {}
+    const flat: unknown[] = [where, ...(Array.isArray(where.AND) ? where.AND : [])]
+    if (flat.some((clause) => clause && typeof clause === 'object' && 'user' in clause)) {
       throw new Error('Invalid prisma.memory_traces.findMany() invocation')
     }
     return Promise.resolve([])

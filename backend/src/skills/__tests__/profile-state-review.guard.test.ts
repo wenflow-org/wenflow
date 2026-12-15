@@ -21,10 +21,18 @@ describe('profile-state-review evidenceRefs 护栏', () => {
     mockCallPrompt.mockResolvedValue({ success: true, output: {}, runtimeEnvelope: { stub: true }, debug: {} })
   })
 
-  async function capturedSpec(input: any) {
+  type CapturedSpec = {
+    normalizeOutput: (parsed: unknown, input?: unknown) => {
+      insights: Array<{ claim: string }>
+      conceptAssessments: unknown[]
+      narrative?: string
+    }
+  }
+
+  async function capturedSpec(input: unknown) {
     await auxSkillHandlers['profile-state-review'](input)
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
-    return mockCallPrompt.mock.calls[0][0] as any
+    return mockCallPrompt.mock.calls[0][0] as CapturedSpec
   }
 
   it('丢弃无引用条目与未知引用条目，保留命中输入证据的条目', async () => {
@@ -39,7 +47,7 @@ describe('profile-state-review evidenceRefs 护栏', () => {
       falsifiableClaims: [],
       narrative: 'n',
     })
-    expect(out.insights.map((i: any) => i.claim)).toEqual(['known'])
+    expect(out.insights.map((i) => i.claim)).toEqual(['known'])
     expect(out.narrative).toBe('n')
   })
 

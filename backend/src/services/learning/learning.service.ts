@@ -1,7 +1,6 @@
 // 学习服务
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { enqueueBackgroundJob } from '../jobs/background-job.service';
 import { captureBackgroundJobContext } from '../jobs/background-job.context';
 import type { PathEnrichmentJobPayload } from '../jobs/handlers/learning-path.jobs';
@@ -71,6 +70,7 @@ import {
 } from './generation/path-generation.core';
 import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
 import { ownerContextOverride } from './generation/owner-context';
+import { enqueueCoreRecoveryJob } from './generation/core-recovery.jobs';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from './path-generation-gate';
 import {
   markTaskInProgress,
@@ -434,12 +434,12 @@ class LearningService {
               createdPlaceholder: inputSnapshot.createdPlaceholder,
               deadline: inputSnapshot.deadline ? new Date(inputSnapshot.deadline) : undefined
             };
-            runBackgroundTask(
-              'learning.path.core-recovery',
-              () => this.generateLearningPath(recoveredInput),
-              { pathId: run.learningPathId, runId: replacement.id },
-              await this.ownerContextOverride(recoveredInput.userId)
-            );
+            await enqueueCoreRecoveryJob({
+              pathId: run.learningPathId,
+              runId: replacement.id,
+              data: recoveredInput,
+              contextOverride: await this.ownerContextOverride(recoveredInput.userId),
+            });
           } catch (error) {
             logger.warn('核心路径生成输入快照不可恢复', {
               pathId: run.learningPathId,

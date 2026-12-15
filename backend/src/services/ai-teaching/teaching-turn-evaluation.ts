@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 教学回合上下文/模型产出的动态形状，字段由上游契约与运行时校验兜底 */
 /**
  * 教学回合的知识/支线/完成判定（2026-11-27 从 teaching-turn-engine.ts 拆出）。
  *
@@ -74,7 +73,7 @@ export interface TeachingTurnEvaluation {
   avgTargetProgress: number;
   teachingTurns: number;
   completionTargets: string[];
-  rawPoints: any[];
+  rawPoints: TeachingTurnOutput['knowledge']['points'];
   envelopeCompletionSignal: boolean;
 }
 
@@ -83,7 +82,7 @@ export interface TeachingTurnEvaluationParams {
   context: TeachingScenarioContext;
   frozenKnowledgeState: ReturnType<typeof normalizeFrozenKnowledgeState>;
   effectiveInitialKnowledgeState: ReturnType<typeof normalizeFrozenKnowledgeState>;
-  previousTeachingState: Record<string, any>;
+  previousTeachingState: Record<string, unknown>;
   session: TeachingSessionRecord;
   sessionArtifacts: ReturnType<typeof parseSessionArtifacts>;
   lessonContract: LessonContract;
@@ -142,7 +141,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const { teachingOutput, existingPoints } = reconcileTeachingKnowledgeState(context, rawBoardOutput, frozenKnowledgeState);
   // 自由需求分型 → 支线判定（2026-11-19）：模型只报「学生这轮想要什么」，代码决定进哪条支线、
   // 还有多少预算、下一轮是否强制回主线。支线正确不冒充核心 KC 的独立证据。
-  const studentNeed = normalizeStudentNeed((rawTeachingOutput as any)?.analysis?.studentNeed);
+  const studentNeed = normalizeStudentNeed(rawTeachingOutput.analysis?.studentNeed);
   const branchDecision = resolveBranchDecision({
     need: studentNeed,
     contract: lessonContract,
@@ -274,15 +273,15 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const substantiveStudentTurn = String(message || '').replace(/[^\p{L}\p{N}]/gu, '').length >= 8;
   const oralMasteryClaim = precheck?.masteryClaim === true;
   if (isDialogueLesson && substantiveStudentTurn && !oralMasteryClaim) {
-    const conceptMastery = Array.isArray((teachingOutput.analysis as any)?.ktEstimate?.conceptMastery)
-      ? (teachingOutput.analysis as any).ktEstimate.conceptMastery
-      : [];
+    const rawConceptMastery = teachingOutput.analysis?.ktEstimate?.conceptMastery;
+    const conceptMastery = Array.isArray(rawConceptMastery) ? rawConceptMastery : [];
     const nowIso = new Date().toISOString();
     for (const item of conceptMastery) {
       if (!item || typeof item !== 'object') continue;
       const mastery = Number(item.mastery);
       const excerpt = String(item.evidence || '').trim();
-      const kcName = String(item.conceptKey || item.name || '').trim();
+      const fallbackName = (item as { name?: unknown }).name;
+      const kcName = String(item.conceptKey || (typeof fallbackName === 'string' ? fallbackName : '') || '').trim();
       if (!Number.isFinite(mastery) || mastery < 0.75 || excerpt.replace(/\s+/g, '').length < 4 || !kcName) continue;
       const alreadyRecorded = dialogueEvidence.some(
         (existing) => existing.kcName === kcName && existing.turn === teachingTurns,
@@ -366,7 +365,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
           avoidQuestions: [
             ...exitTicketHistory.map((ticket) => ticket.question),
             ...(Array.isArray(previousTeachingState.checkpointHistory)
-              ? previousTeachingState.checkpointHistory.map((row: any) => String(row?.question || ''))
+              ? previousTeachingState.checkpointHistory.map((row) => String((row as { question?: unknown })?.question || ''))
               : []),
           ].filter(Boolean),
           attempts: exitTicketAttempts,

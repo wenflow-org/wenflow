@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
@@ -181,6 +180,16 @@ export function resolveCheckpointSubmitAction(params: {
  * 教学回合结果的归一化形状：普通聊天回合与检查点提交回合共用同一套字段读取，
  * 避免调用方为两条路径各写一份日志/收束逻辑。
  */
+export interface NormalizedPromptDebug {
+  learnDebug?: {
+    output?: {
+      stageDecision?: { stage?: string | null };
+    };
+  };
+  checkpoint?: { passed: boolean; hint: string | null };
+  [key: string]: unknown;
+}
+
 export interface NormalizedTeachingTurn {
   aiResponse: string;
   /**
@@ -199,18 +208,18 @@ export interface NormalizedTeachingTurn {
   diagrams?: Array<{ engine: string; code: string; caption: string | null }>;
   figures?: unknown[];
   /** 任务级持久白板的学生可见面（本轮未重发 figure 时也在屏幕上） */
-  board?: Record<string, any> | null;
+  board?: unknown;
   /** 课堂里学生能看到的契约/报告/终检/阶段/支线/补充材料/同伴策略 */
-  lessonContract?: Record<string, any> | null;
-  lessonReport?: Record<string, any> | null;
-  exitTicket?: Record<string, any> | null;
-  branch?: Record<string, any> | null;
-  lessonPhase?: Record<string, any> | null;
-  supplementaryMaterial?: Record<string, any> | null;
+  lessonContract?: unknown;
+  lessonReport?: unknown;
+  exitTicket?: unknown;
+  branch?: unknown;
+  lessonPhase?: unknown;
+  supplementaryMaterial?: unknown;
   peerStrategy?: string | null;
-  advisory?: Record<string, any> | null;
+  advisory?: unknown;
   revision: number;
-  knowledgePoints: any[];
+  knowledgePoints: Array<Record<string, unknown>>;
   isCompletion: boolean;
   /** 结构化收束卡（2026-12-10）：虚拟学习者据此判断“面板符不符合我的需要” */
   closureProposal?: import('../../../services/ai-teaching/teaching-closure-proposal').TeachingClosureProposal | null;
@@ -226,7 +235,7 @@ export interface NormalizedTeachingTurn {
   closureSignal: {
     isCompletion: boolean;
     autoEnded: boolean;
-    promptDebug?: any;
+    promptDebug?: NormalizedPromptDebug;
   };
 }
 
@@ -267,7 +276,7 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
     ...(result.peerStrategy ? { peerStrategy: result.peerStrategy } : {}),
     ...(result.advisory ? { advisory: result.advisory } : {}),
     revision: result.revision,
-    knowledgePoints: result.knowledgePoints || [],
+    knowledgePoints: (result.knowledgePoints || []) as unknown as Array<Record<string, unknown>>,
     isCompletion: result.isCompletion,
     closureProposal: result.closureProposal ?? null,
     autoEnded: result.autoEnded || false,
@@ -281,7 +290,7 @@ export function normalizeProcessTeachingTurn(result: ProcessTeachingTurnResult):
     closureSignal: {
       isCompletion: result.isCompletion,
       autoEnded: result.autoEnded || false,
-      promptDebug: result.promptDebug,
+      promptDebug: result.promptDebug as NormalizedPromptDebug | undefined,
     }
   };
 }
@@ -342,7 +351,9 @@ export function normalizeCheckpointSubmitTurn(
     ),
     revision: result.revision,
     // 提交回合同样是完整课堂回合（2026-11-30）：新题、看板、契约、终检、白板都可能更新
-    ...(Array.isArray(result.knowledgePoints) ? { knowledgePoints: result.knowledgePoints } : { knowledgePoints: [] }),
+    ...(Array.isArray(result.knowledgePoints)
+      ? { knowledgePoints: result.knowledgePoints as unknown as Array<Record<string, unknown>> }
+      : { knowledgePoints: [] }),
     ...(result.images?.length
       ? { images: result.images.map((image) => ({ url: image.url, caption: image.caption ?? null })) }
       : {}),

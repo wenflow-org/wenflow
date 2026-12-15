@@ -8,7 +8,26 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface ExecLogResponseBody {
+  data: { stats: { canary: number; total: number } }
+}
+
+interface MockResponse {
+  statusCode: number
+  body?: ExecLogResponseBody
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
 
 const findMany = jest.fn()
 const count = jest.fn()
@@ -46,28 +65,31 @@ jest.mock('../../../services/learning/goal-conversation.service', () => ({
 
 import platformRouter, { __clearExecLogsCachesForTests } from '../platform'
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const layer = (router as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
-  res.status = jest.fn((code: number) => {
-    res.statusCode = code
-    return res
-  })
-  res.json = (payload: any) => {
-    res.body = payload
-    return res
+function createResponse(): MockResponse {
+  const res: MockResponse = {
+    statusCode: 200,
+    body: undefined,
+    status(code: number) {
+      res.statusCode = code
+      return res
+    },
+    json(payload: unknown) {
+      res.body = payload as ExecLogResponseBody
+      return res
+    },
   }
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<MockResponse> {
   const res = createResponse()
   await handler(req, res, jest.fn())
   return res
@@ -76,8 +98,15 @@ async function run(handler: RouteHandler, req: any): Promise<any> {
 // sourceEntry 为非空列（String @default("platform")），排除条件不能带 { sourceEntry: null }
 const CANARY_EXCLUSION = { sourceEntry: { not: 'system-canary' } }
 
-function hasCanaryExclusion(and: any[]): boolean {
-  return (and || []).some((clause: any) => clause?.sourceEntry?.not === 'system-canary')
+interface WhereClauseLike {
+  sourceEntry?: { not?: unknown }
+  errorCode?: { contains?: string }
+  NOT?: { OR?: WhereClauseLike[] }
+  OR?: WhereClauseLike[]
+}
+
+function hasCanaryExclusion(and: WhereClauseLike[]): boolean {
+  return (and || []).some((clause) => clause?.sourceEntry?.not === 'system-canary')
 }
 
 beforeEach(() => {
@@ -114,7 +143,7 @@ describe('执行日志默认排除金丝雀探针（回归）', () => {
       { sourceEntry: 'platform', success: true, _count: { _all: 10 } },
       { sourceEntry: 'platform', success: false, _count: { _all: 2 } },
       { sourceEntry: 'system-canary', success: true, _count: { _all: 3 } },
-    ] as any)
+    ])
     const res = await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), {
       query: { timeRange: 'week', status: 'error' },
     })
@@ -127,8 +156,8 @@ describe('执行日志默认排除金丝雀探针（回归）', () => {
     // 统计口径 where 不含 canary 排除子句（canary 行随扫描返回，JS 侧从主口径剔除）
     expect(hasCanaryExclusion(statsWhere.AND)).toBe(false)
     expect(statsWhere.calledAt).toBeDefined()
-    expect(res.body.data.stats.canary).toBe(3)
-    expect(res.body.data.stats.total).toBe(12)
+    expect(res.body!.data.stats.canary).toBe(3)
+    expect(res.body!.data.stats.total).toBe(12)
   })
 
   it('显式 sourceEntry 筛选时不追加 canary 计数（stats.canary = 0）', async () => {
@@ -138,7 +167,7 @@ describe('执行日志默认排除金丝雀探针（回归）', () => {
 
     expect(res.statusCode).toBe(200)
     expect(count).not.toHaveBeenCalled()
-    expect(res.body.data.stats.canary).toBe(0)
+    expect(res.body!.data.stats.canary).toBe(0)
   })
 })
 
@@ -149,11 +178,11 @@ describe('执行日志默认排除金丝雀探针（回归）', () => {
  * 要拿到同一批行（旧写法发 status=error 排除超时 → 下钻比总数少掉超时那几行）。
  */
 describe('执行日志状态档 where 判据（failed / error / timeout）', () => {
-  const andOf = () => (findMany.mock.calls[0][0].where.AND || []) as any[]
-  const hasTimeoutExclusion = (and: any[]) =>
-    and.some((c: any) => c?.NOT?.OR?.some((o: any) => String(o.errorCode?.contains || '').includes('TIMEOUT')))
-  const hasTimeoutOnly = (and: any[]) =>
-    and.some((c: any) => c?.OR?.some((o: any) => o.errorCode?.contains === 'TIMEOUT'))
+  const andOf = () => (findMany.mock.calls[0][0].where.AND || []) as WhereClauseLike[]
+  const hasTimeoutExclusion = (and: WhereClauseLike[]) =>
+    and.some((c) => c?.NOT?.OR?.some((o) => String(o.errorCode?.contains || '').includes('TIMEOUT')))
+  const hasTimeoutOnly = (and: WhereClauseLike[]) =>
+    and.some((c) => c?.OR?.some((o) => o.errorCode?.contains === 'TIMEOUT'))
 
   it('status=failed → 只加 success:false（含超时，一行不漏）', async () => {
     const res = await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), {

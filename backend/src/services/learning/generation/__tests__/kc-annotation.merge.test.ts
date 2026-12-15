@@ -100,7 +100,7 @@ describe('mergeKcStageAnnotation 增量合并契约（批次 D3）', () => {
       }],
     });
     expect(b.conceptKcs).toHaveLength(1);
-    const kcs = (b.conceptKcs as any[])[0].kcs as Array<{ kcId: string; name: string }>;
+    const kcs = b.conceptKcs![0].kcs as Array<{ kcId: string; name: string }>;
     expect(kcs.map((kc) => kc.kcId)).toEqual(['kc-1a', 'kc-1b']);
     expect(kcs.find((kc) => kc.kcId === 'kc-1a')?.name).toContain('阶段 2');
   });

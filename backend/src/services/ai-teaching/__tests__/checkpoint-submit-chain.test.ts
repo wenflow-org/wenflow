@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 检查点提交链路集成（全量测试报告 #15/#16）：
  *  - #16「turn-engine 计数→强制消费」：同一 cpId 累计作答（含本轮）达到 CHECKPOINT_MAX_ATTEMPTS(=2)
@@ -121,10 +120,10 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointResultEvidence: (...args: any[]) => mockRecordCheckpointEvidence(...(args as [])),
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
-    recordAnchorProbeResult: (...args: any[]) => mockRecordAnchorProbeResult(...(args as [])),
-    resolveAnchorProbeTarget: (...args: any[]) => mockResolveAnchorTarget(...(args as [])),
+    recordCheckpointResultEvidence: (...args: unknown[]) => mockRecordCheckpointEvidence(...(args as [])),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
+    recordAnchorProbeResult: (...args: unknown[]) => mockRecordAnchorProbeResult(...(args as [])),
+    resolveAnchorProbeTarget: (...args: unknown[]) => mockResolveAnchorTarget(...(args as [])),
   }
 })
 
@@ -142,6 +141,37 @@ const CHECKPOINT = {
 
 /** 同题复问抑制用例的候选题面（与 CHECKPOINT.question 同文） */
 const CANDIDATE_QUESTION = '下个月产量汇总这个动作，改用手动复制粘贴会带来什么额外工作？';
+
+interface CheckpointHistoryRow {
+  checkpointId?: string;
+  question?: unknown;
+  voided?: boolean;
+  passed?: boolean;
+  [key: string]: unknown;
+}
+
+interface CommittedTeachingState {
+  pendingCheckpoint?: { id?: string; [key: string]: unknown };
+  checkpointHistory: CheckpointHistoryRow[];
+  sessionArtifacts?: { pendingCheckpoint?: unknown; [key: string]: unknown };
+  lastCheckpointTurn?: number;
+  [key: string]: unknown;
+}
+
+interface CommitArg {
+  teachingState: CommittedTeachingState;
+  messages: Array<{ role?: string; content?: unknown; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+interface SkillInput {
+  controls: { emitCheckpoint?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+function committedAt(index: number): CommitArg {
+  return mockCommitTurnState.mock.calls[index][2] as CommitArg;
+}
 
 function sessionRecord(overrides: Record<string, unknown> = {}) {
   return {
@@ -166,7 +196,7 @@ function sessionRecord(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function claim(session: any) {
+function claim(session: { messages: unknown[] }) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length };
 }
 
@@ -241,7 +271,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     });
 
     expect(result.checkpointResolution?.passed).toBe(false);
-    const committedState = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committedState = committedAt(0).teachingState;
     expect(committedState.checkpointHistory[0]).toMatchObject({
       checkpointId: 'cp-choice',
       question: '报价单压到一页宽后仍叠，说明什么？',
@@ -272,7 +302,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     });
 
     expect(result.checkpointResolution).toMatchObject({ passed: false, judgedBy: 'model-rubric' });
-    const committedState = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committedState = committedAt(0).teachingState;
     expect(committedState.pendingCheckpoint).toBeTruthy();
     const history = committedState.checkpointHistory;
     expect(history).toHaveLength(1);
@@ -308,7 +338,7 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     });
 
     expect(result.checkpointResolution?.passed).toBe(true);
-    const committedState = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committedState = committedAt(0).teachingState;
     expect(committedState.pendingCheckpoint).toBeUndefined();
     expect(committedState.sessionArtifacts?.pendingCheckpoint).toBeUndefined();
   })
@@ -335,12 +365,12 @@ describe('检查点提交链路集成（报告 #15/#16）', () => {
     });
 
     expect(result.checkpointResolution?.passed).toBe(false);
-    const committedState = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committedState = committedAt(0).teachingState;
     // 到顶强制消费：不再挂同一题（否则课堂在同一确认点空转）
     expect(committedState.pendingCheckpoint).toBeUndefined();
     expect(committedState.sessionArtifacts?.pendingCheckpoint).toBeUndefined();
     expect(committedState.checkpointHistory).toHaveLength(2);
-    expect(committedState.checkpointHistory.every((row: any) => row.checkpointId === 'cp-1')).toBe(true);
+    expect(committedState.checkpointHistory.every((row) => row.checkpointId === 'cp-1')).toBe(true);
     // H1 失败留痕：到顶强消的终局也要落 checkpoint:attempt（此前只写日志、测量层不可见）
     expect(mockRecordCheckpointAttemptEvidence).toHaveBeenCalledWith(
       expect.anything(),
@@ -360,12 +390,12 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
    * artifact（终审复核要求：不要再绕过 normalizer 直接喂手搓 artifact）。
    */
   const { normalizeOutput: realNormalizeOutput } = jest.requireActual('../../../skills/teaching-turn') as {
-    normalizeOutput: (parsed: Record<string, any>, input: any) => Record<string, any>;
+    normalizeOutput: (parsed: Record<string, unknown>, input: unknown) => unknown;
   };
 
   /** 让 mock 的 executeSkill 用真实 normalizeOutput 产出 artifact；input 由真实链路的 buildTeachingTurnInput 提供 */
   function turnSkillThroughRealNormalizer(parsedControl: Record<string, unknown>, reply = '这道不算，我们接着往下。') {
-    mockTurnSkill.mockImplementation(async (_def: unknown, input: Record<string, any>) => ({
+    mockTurnSkill.mockImplementation(async (_def: unknown, input: unknown) => ({
       success: true,
       internal: {
         ext: {
@@ -413,11 +443,11 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
     });
 
     // 权威一：真实链路的 buildTeachingTurnInput 注入的 emitCheckpoint（待答检查点还在 → false）
-    const skillInput = mockTurnSkill.mock.calls[0][1] as any;
+    const skillInput = mockTurnSkill.mock.calls[0][1] as SkillInput;
     expect(skillInput.controls.emitCheckpoint).toBe(false);
     // 权威二：出题闸没有被作废绕过——本轮没有任何新检查点落库，也没有旧题借尸还魂
     expect(result.checkpoint).toBeNull();
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committed = committedAt(0).teachingState;
     expect(committed.pendingCheckpoint).toBeUndefined();
     expect(committed.sessionArtifacts?.pendingCheckpoint).toBeUndefined();
     expect(committed.lastCheckpointTurn).toBe(1); // 节奏时钟如实记录“上一道题”的落点，作废不改写它
@@ -447,9 +477,9 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
     expect(result.checkpointResolution?.passed).toBe(false);
     // 服务端仍把同一道题（同 cpId）回给前端，学生可再次作答
     expect(result.checkpoint?.id).toBe(STUCK_ID);
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committed = committedAt(0).teachingState;
     expect(committed.pendingCheckpoint?.id).toBe(STUCK_ID);
-    expect(committed.checkpointHistory.some((row: any) => row.voided === true)).toBe(false);
+    expect(committed.checkpointHistory.some((row) => row.voided === true)).toBe(false);
   });
 
   it('单一权威（防回归）：编排层 emitCheckpoint=false 且无待答题 → 模型给的 checkpoint 不落库', async () => {
@@ -463,10 +493,10 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
 
     const result = await processStudentMessage('sess-1', '我明白了', { operationClaim: claim(session) as never });
 
-    const skillInput = mockTurnSkill.mock.calls[0][1] as any;
+    const skillInput = mockTurnSkill.mock.calls[0][1] as SkillInput;
     expect(skillInput.controls.emitCheckpoint).toBe(false);
     expect(result.checkpoint).toBeNull();
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committed = committedAt(0).teachingState;
     expect(committed.pendingCheckpoint).toBeUndefined();
   });
 
@@ -481,7 +511,7 @@ describe('检查点作废通道（2026-11-07 入户实证：正文宣布跳过�
 
     await processStudentMessage('sess-1', '继续', { operationClaim: claim(session) as never });
 
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState;
+    const committed = committedAt(0).teachingState;
     expect(committed.checkpointHistory).toHaveLength(0);
     expect(committed.pendingCheckpoint).toBeUndefined();
   });
@@ -515,18 +545,18 @@ describe('检查点同题复问抑制（TONIGHT-BROAD-2026-10-07 宽域 C 轨缺
       },
       checkpointSubmission: {},
     });
-    return (mockCommitTurnState.mock.calls[0][2] as any).teachingState as Record<string, any>;
+    return committedAt(0).teachingState;
   }
 
   /** 下一轮：模型又输出一道检查点候选（control.checkpoint），返回落库状态与回合结果 */
-  async function emitCandidate(teachingState: Record<string, any>, candidate: Record<string, unknown>) {
+  async function emitCandidate(teachingState: Record<string, unknown>, candidate: Record<string, unknown>) {
     const session = sessionRecord({ teachingState, messages: MESSAGES_WITH_ANALYSIS });
     mockClaimOperation.mockResolvedValue(claim(session));
     mockTurnSkill.mockResolvedValue(turnSkillResult('我们再确认一下别的做法。', { checkpoint: candidate }));
     const result = await processStudentMessage('sess-1', '我明白了', {
       operationClaim: claim(session) as never,
     });
-    const committed = (mockCommitTurnState.mock.calls[mockCommitTurnState.mock.calls.length - 1][2] as any).teachingState;
+    const committed = committedAt(mockCommitTurnState.mock.calls.length - 1).teachingState;
     return { committed, result };
   }
 
@@ -765,7 +795,7 @@ describe('反馈硬门接线（拍板 #5 切口1+2）：code 判错回合的回�
     expect(result.aiResponse).not.toContain('完全正确');
     expect(result.aiResponse).toContain('再对照一遍');
     // 落库消息与返回口径一致（同一份筛查后的文本）
-    const committed = mockCommitTurnState.mock.calls[0][2] as any;
+    const committed = committedAt(0);
     expect(committed.messages[committed.messages.length - 1].content).toBe(result.aiResponse);
     expect(mockRecordDegradation).toHaveBeenCalledWith(expect.objectContaining({
       source: 'ai-teaching/teaching-turn-engine',
@@ -865,7 +895,7 @@ describe('受理入口护栏（issue #210）：纯空白 message 不当真实教
     });
     expect(result).toBeDefined();
     // 续讲不落库伪 user 消息
-    const committed = mockCommitTurnState.mock.calls[0][2] as any;
-    expect(committed.messages.some((m: any) => m.role === 'user' && m.content === '')).toBe(false);
+    const committed = committedAt(0);
+    expect(committed.messages.some((m) => m.role === 'user' && m.content === '')).toBe(false);
   })
 })

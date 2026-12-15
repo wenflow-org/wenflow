@@ -13,7 +13,11 @@ import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, upd
 import { validateBody } from '../../../core/validation';
 import { findSessionsForStoryUsage } from '../services/virtual-session.repo';
 import { logger } from '../../../utils/logger';
-import { runBackgroundTask } from '../../../services/jobs/background-task-tracker.service';
+import { enqueueAdminGenerateStoryJob } from '../../../services/jobs/followup-tasks';
+import type { AdminGenerateStoryJobPayload } from '../../../services/jobs/followup-tasks';
+import { ADMIN_GENERATE_STORY_JOB_TYPE } from '../../../services/jobs/background-job.constants';
+import { runWithBackgroundJobContext } from '../../../services/jobs/background-job.context';
+import { registerFollowupBackgroundJobHandler } from '../../../services/jobs/background-job.worker';
 import { virtualLearnerPersonaDesignerDefinition } from '../../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../../skills/simulation-scenario-designer';
 import { executeSkill } from '../../../skills';
@@ -253,6 +257,52 @@ const updateStoryBodySchema = z.object({
   budget: z.unknown().optional(),
 }).passthrough().default({});
 
+/**
+ * 管理端故事生成 handler（durable followup 泳道）。
+ * 需要本模块私有的 `generateStoryForProfile`/`ensureProfileStoryPool`，所以在路由模块内注册。
+ */
+const handleAdminGenerateStory = async (payload: AdminGenerateStoryJobPayload): Promise<void> => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const id = payload.virtualProfileId;
+    try {
+      // 执行期重读画像：入队到执行之间画像可能被编辑（故事池/身份），不能用请求期快照。
+      const profile = await findProfileById(id);
+      if (!profile) {
+        logger.warn('[admin-generate-story] 画像已不存在，跳过', { virtualProfileId: id });
+        return;
+      }
+      const { storyCreated } = await generateStoryForProfile(profile, {
+        sampleType: payload.sampleType,
+        direction: payload.direction,
+      });
+      await updateStoryGenerationState(id, {
+        status: storyCreated ? 'idle' : 'failed',
+        error: storyCreated ? null : '本次未生成故事，可重试',
+        finishedAt: new Date().toISOString(),
+      });
+      logger.info('[admin-generate-story] 后台故事生成完成', {
+        virtualProfileId: id,
+        storyCreated,
+      });
+    } catch (error) {
+      logger.error('[admin-generate-story] 后台故事生成失败', { virtualProfileId: id, error });
+      try {
+        await updateStoryGenerationState(id, {
+          status: 'failed',
+          error: asErrorLike(error).message || '故事生成失败',
+          finishedAt: new Date().toISOString(),
+        });
+      } catch (stateError) {
+        logger.error('[admin-generate-story] 状态回写失败', { virtualProfileId: id, error: stateError });
+      }
+    }
+  });
+};
+
+export function registerStoryDraftBackgroundJobHandlers(): void {
+  registerFollowupBackgroundJobHandler(ADMIN_GENERATE_STORY_JOB_TYPE, handleAdminGenerateStory);
+}
+
 export function registerStoryDraftRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L1055–L1390 =====
 /**
@@ -444,44 +494,37 @@ router.post('/:id/generate-story', validateBody(generateStoryBodySchema), async 
       return res.status(202).json({ success: true, data: { status: 'generating', reused: true } });
     }
 
+    const storyStartedAt = new Date().toISOString();
     await updateStoryGenerationState(id, {
       status: 'generating',
       error: null,
-      startedAt: new Date().toISOString(),
+      startedAt: storyStartedAt,
       finishedAt: null,
     });
     res.status(202).json({ success: true, data: { status: 'generating' } });
 
     const { sampleType, direction } = req.body || {};
-    /* 必须走 runBackgroundTask（2026-12-12 点击走查实证）：202 一发出，acp-context 的
-       res.on('close') 就会 abort 请求上下文；直接 `void generateStoryForProfile(...)`
-       继承该信号，技能在入口即抛 CALLER_ABORTED，卡详情永远停在「故事生成失败」。
-       该 helper 会剥离 abortSignal、保留 traceId/userId 并纳入停机 drain。 */
-    runBackgroundTask('admin-generate-story', async () => {
+    /* 迁移前是进程内 runBackgroundTask（2026-12-12 点击走查：202 一发出，acp-context 的
+       res.on('close') 就 abort 请求上下文，裸 `void generateStoryForProfile(...)` 会在技能入口
+       抛 CALLER_ABORTED）。迁入 durable 队列后由 followup worker 执行，入队即脱离请求信号；
+       重启后 pending 行会继续跑，不再把卡详情永久留在「故事生成失败」。 */
+    void enqueueAdminGenerateStoryJob({
+      virtualProfileId: id,
+      sampleType,
+      direction,
+      startedAt: storyStartedAt,
+    }).catch(async (error) => {
+      logger.error('[admin-generate-story] 后台故事生成入队失败', { virtualProfileId: id, error });
       try {
-        const { storyCreated } = await generateStoryForProfile(profile, { sampleType, direction });
         await updateStoryGenerationState(id, {
-          status: storyCreated ? 'idle' : 'failed',
-          error: storyCreated ? null : '本次未生成故事，可重试',
+          status: 'failed',
+          error: asErrorLike(error).message || '故事生成入队失败',
           finishedAt: new Date().toISOString(),
         });
-        logger.info('[admin-generate-story] 后台故事生成完成', {
-          virtualProfileId: id,
-          storyCreated,
-        });
-      } catch (error) {
-        logger.error('[admin-generate-story] 后台故事生成失败', { virtualProfileId: id, error });
-        try {
-          await updateStoryGenerationState(id, {
-            status: 'failed',
-            error: (error as Error)?.message || '故事生成失败',
-            finishedAt: new Date().toISOString(),
-          });
-        } catch (stateError) {
-          logger.error('[admin-generate-story] 状态回写失败', { virtualProfileId: id, error: stateError });
-        }
+      } catch (stateError) {
+        logger.error('[admin-generate-story] 状态回写失败', { virtualProfileId: id, error: stateError });
       }
-    }, { virtualProfileId: id });
+    });
   } catch (error) {
     if (isAppError(error)) {
       next(error);

@@ -35,14 +35,70 @@ jest.mock('../../../config/system-database', () => ({
 import { buildHourlyTrend, classifyFailureCategory, buildErrorCategoryWhere, clearOverviewStatsCache } from '../platform';
 import router from '../platform';
 
-function getRouteHandler(path: string, method: 'get' | 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+type QueryArgs = {
+  select?: Record<string, unknown>
+  where?: Record<string, unknown>
+}
+
+type TrendBucket = { total: number; timeout: number; error: number }
+type FailureCategoryRow = { category: string; count: number }
+
+type OverviewPayload = {
+  agents: {
+    last24h: TrendBucket[]
+    last24hTotal: number
+    last24hPeak: string
+    totalCalls: number
+    totalCallsAll: number
+    todayCalls: number
+    todayCallsAll: number
+    todayCallsVirtual: number
+    todayCallsBaseline: number
+  }
+  usage: {
+    failures7d: FailureCategoryRow[]
+    failed7d: number
+    logFailed7d: number
+    calls7d: number
+    calls7dAll: number
+    totalTokens7d: number
+    totalTokens7dAll: number
+    models7d: Array<{ model: string; calls: number; tokens: number }>
+    todayCostUsd: number
+    todayCostCalls: number
+    todayCostUsdAll: number
+  }
+  users: {
+    newTodayBaseline: number
+    activeTodayBaseline: number
+  }
+}
+
+type TestResponse = {
+  status: jest.Mock
+  json: jest.Mock
+}
+
+function getRouteHandler(path: string, method: 'get' | 'post'): RouteHandler {
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? [];
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  const handler = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle;
+  if (!handler) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  return handler;
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -181,7 +237,7 @@ describe('classifyFailureCategory（调用级失败归因分类）', () => {
 describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口径）', () => {
   it('空类别 → null（不筛选）', () => {
     expect(buildErrorCategoryWhere('')).toBeNull();
-    expect(buildErrorCategoryWhere(null as any)).toBeNull();
+    expect(buildErrorCategoryWhere(null as unknown as string)).toBeNull();
   });
 
   it('caller_abort → 列值 OR 空类别启发式 OR triage 兜底臂', () => {
@@ -205,7 +261,7 @@ describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口�
   it('internal → 列值 OR 排除 abort/timeout/rate 的空类别行（且排除已被分诊改判的行）', () => {
     const where = buildErrorCategoryWhere('internal');
     expect(where!.OR[0]).toEqual({ errorCategory: 'internal' });
-    const inner = where!.OR[1] as any;
+    const inner = where!.OR[1] as unknown as { AND: unknown[] };
     expect(inner.AND).toHaveLength(4);
     expect(inner.AND[0]).toEqual({ NOT: { OR: [{ errorCode: { contains: 'CALLER_ABORTED' } }, { error: { contains: 'cancel' } }] } });
     expect(inner.AND[3]).toEqual({ OR: [{ triageCategory: null }, { triageCategory: 'internal' }] });
@@ -215,7 +271,7 @@ describe('buildErrorCategoryWhere（/agents/logs 类别筛选，与归因同口�
     const where = buildErrorCategoryWhere('quota');
     expect(where!.OR).toHaveLength(2);
     expect(where!.OR[0]).toEqual({ errorCategory: 'quota' });
-    const triageArm = where!.OR[1] as any;
+    const triageArm = where!.OR[1] as unknown as { errorCategory: unknown; triageCategory: unknown; AND: unknown[] };
     expect(triageArm).toMatchObject({ errorCategory: null, triageCategory: 'quota' });
     expect(triageArm.AND).toHaveLength(3);
   });
@@ -262,7 +318,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
       error: null,
     }));
     // 趋势查询：窄 select（无 output）→ 全量行；wrapup 查询：select.output → 空
-    mockAgentCallLogs.findMany.mockImplementation((args: any) =>
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
       args?.select?.output ? Promise.resolve([]) : Promise.resolve(rows)
     );
 
@@ -271,11 +327,11 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     await handler({}, res);
 
     expect(res.status).not.toHaveBeenCalled();
-    const payload = res.json.mock.calls[0][0].data;
+    const payload = res.json.mock.calls[0][0].data as OverviewPayload;
     const buckets = payload.agents.last24h;
 
     expect(buckets).toHaveLength(24);
-    const sum = buckets.reduce((s: number, b: any) => s + b.total, 0);
+    const sum = buckets.reduce((s, b) => s + b.total, 0);
     expect(sum).toBe(120);
     expect(payload.agents.last24hTotal).toBe(120);
     expect(payload.agents.last24hPeak).toBe(hourLabel(now));
@@ -286,7 +342,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     expect(current.error).toBe(0);
 
     // 口径统一：归因之和 == failed7d（同表同源，无「234 vs 168」式分叉）
-    const attributionSum = payload.usage.failures7d.reduce((s: number, f: any) => s + f.count, 0);
+    const attributionSum = payload.usage.failures7d.reduce((s, f) => s + f.count, 0);
     expect(attributionSum).toBe(payload.usage.failed7d);
   });
 
@@ -302,7 +358,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
       { calledAt: now, userId: 'u1', agentId: 'skill:demo', errorCategory: null, errorCode: 'SKILL_EXECUTION_FAILED', error: 'boom' },
       { calledAt: now, userId: 'u1', agentId: 'skill:demo', errorCategory: null, errorCode: null, error: null },
     ];
-    mockAgentCallLogs.findMany.mockImplementation((args: any) =>
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
       args?.select?.output ? Promise.resolve([]) : Promise.resolve(failureRows)
     );
 
@@ -310,14 +366,14 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     const res = createResponse();
     await handler({}, res);
 
-    const usage = res.json.mock.calls[0][0].data.usage;
+    const usage = res.json.mock.calls[0][0].data.usage as OverviewPayload['usage'];
     expect(usage.failed7d).toBe(8);
-    const byCategory = Object.fromEntries(usage.failures7d.map((f: any) => [f.category, f.count]));
+    const byCategory = Object.fromEntries(usage.failures7d.map((f) => [f.category, f.count] as [string, number]));
     expect(byCategory.caller_abort).toBe(4);
     expect(byCategory.protocol).toBe(1);
     expect(byCategory.provider_timeout).toBe(1);
     expect(byCategory.internal).toBe(2);
-    expect(usage.failures7d.reduce((s: number, f: any) => s + f.count, 0)).toBe(8);
+    expect(usage.failures7d.reduce((s, f) => s + f.count, 0)).toBe(8);
   });
 
   it('R5 口径：agent/llm 统计按真实用户 id 过滤，且全量副口径字段返回', async () => {
@@ -339,13 +395,13 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
       ...Array.from({ length: 12 }, (_, i) => mkRow(i, 'real1')),
       ...Array.from({ length: 12 }, (_, i) => mkRow(i, 'virt1')),
     ];
-    mockAgentCallLogs.findMany.mockImplementation((args: any) =>
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
       args?.select?.output ? Promise.resolve([]) : Promise.resolve(rows)
     );
     // 用户口径：2026-10-09 起真实/虚拟集合改为「全表取回 → 按 isTestAccountUser + isVirtualLearner 判定」。
     // 两次扫描都不带 where：① 身份扫描（select 含 isVirtualLearner）→ 真实 id 集合；
     // ② 全部 id（select 只有 id）→ 与①差集构成虚拟口径（故②需带 virt2）。
-    mockPrisma.users.findMany.mockImplementation((args: any) => {
+    mockPrisma.users.findMany.mockImplementation((args: QueryArgs) => {
       if (args?.select?.isVirtualLearner) {
         return Promise.resolve([
           { id: 'real1', email: 'r1@example.com', name: '甲', isVirtualLearner: false },
@@ -362,7 +418,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     // userId IN + GROUP BY success 会退化成 success 索引全表扫），改为 6 笔等值 count 相减：
     // 真实业务 = 真实全量 − 真实 gateway；全量业务 = 全量 − gateway。
     // 数值按原 groupBy 夹具拆解：真实业务 12（8 成功）、全量业务 24。
-    mockAgentCallLogs.count.mockImplementation((args?: any) => {
+    mockAgentCallLogs.count.mockImplementation((args?: QueryArgs) => {
       const w = args?.where || {};
       const hasUser = !!w.userId;
       const isGateway = w.executionLayer === 'api-gateway';
@@ -385,24 +441,24 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     const res = createResponse();
     await handler({}, res);
 
-    const payload = res.json.mock.calls[0][0].data;
+    const payload = res.json.mock.calls[0][0].data as OverviewPayload;
 
     // 真实用户 id 集合来自 users.findMany（REAL_USER_WHERE 过滤）
     expect(mockPrisma.users.findMany).toHaveBeenCalledWith(expect.objectContaining({ select: { id: true } }));
 
     // 真实口径：userId in 过滤仍注入到全量累计计数（长缓存子层，等值 count 形态）
-    const agentCountWheres = mockAgentCallLogs.count.mock.calls.map((c: any) => c[0]?.where || {});
-    const realUserCountWhere = agentCountWheres.find((w: any) => w.userId && !w.executionLayer);
+    const agentCountWheres = mockAgentCallLogs.count.mock.calls.map((c) => c[0]?.where || {});
+    const realUserCountWhere = agentCountWheres.find((w) => w.userId && !w.executionLayer);
     expect(realUserCountWhere?.userId).toEqual({ in: ['real1', 'real2'] });
 
     // 单扫窗口：agent/llm 都是纯时间窗（无 userId 过滤，端内分桶）
     const agentScanWhere = mockAgentCallLogs.findMany.mock.calls.find(
-      (c: any) => c[0]?.select && !c[0].select.output
+      (c) => (c[0] as QueryArgs | undefined)?.select && !(c[0] as QueryArgs).select?.output
     )?.[0].where;
     expect(agentScanWhere.calledAt).toBeDefined();
     expect(agentScanWhere.userId).toBeUndefined();
     const llmScan = mockPrisma.llm_execution_attempts.groupBy.mock.calls.find(
-      (c: any) => !c[0]?.where?.promptCacheHitTokens
+      (c) => !(c[0] as QueryArgs | undefined)?.where?.promptCacheHitTokens
     )?.[0]
       ?? mockPrisma.llm_execution_attempts.findMany.mock.calls[0]?.[0];
     expect(llmScan.where.startedAt).toBeDefined();
@@ -410,7 +466,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
 
     // P1-9 回归：subtasks 归属必须按 userId 过滤。
     // subtasks.users 关系建在 usersId 上、生产创建路径从不写入（恒 null），旧写法用 users 关系过滤恒为 0。
-    const subtaskWheres = mockPrisma.subtasks.count.mock.calls.map((c: any) => c[0]?.where);
+    const subtaskWheres = mockPrisma.subtasks.count.mock.calls.map((c) => c[0]?.where);
     expect(subtaskWheres.length).toBeGreaterThanOrEqual(2);
     for (const w of subtaskWheres) {
       expect(w.userId).toEqual({ in: ['real1', 'real2'] });
@@ -445,7 +501,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
   it('logFailed7d：与执行日志「仅失败」同判据（全账号、含网关），不顶替 failed7d', async () => {
     // 窗口内没有业务执行行 → failed7d = 0；日志失败行数由 count 单独给
     mockAgentCallLogs.findMany.mockImplementation(() => Promise.resolve([]));
-    mockAgentCallLogs.count.mockImplementation((args: any) =>
+    mockAgentCallLogs.count.mockImplementation((args: QueryArgs) =>
       args?.where?.calledAt && args.where.success === false ? Promise.resolve(93) : Promise.resolve(0)
     );
 
@@ -453,11 +509,11 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     const res = createResponse();
     await handler({}, res);
 
-    const usage = res.json.mock.calls[0][0].data.usage;
+    const usage = res.json.mock.calls[0][0].data.usage as OverviewPayload['usage'];
     expect(usage.logFailed7d).toBe(93);
     expect(usage.failed7d).toBe(0);
 
-    const failedCount = mockAgentCallLogs.count.mock.calls.find(([a]: any) => a?.where?.calledAt);
+    const failedCount = mockAgentCallLogs.count.mock.calls.find(([a]: unknown[]) => Boolean((a as QueryArgs | undefined)?.where?.calledAt));
     expect(failedCount?.[0].where).toMatchObject({
       success: false,
       NOT: { agentId: 'path-agent' },
@@ -468,7 +524,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
   });
 
   it('缓存去重：TTL 内二次请求命中缓存不重复计算；并发请求共享同一次在途计算', async () => {
-    mockAgentCallLogs.findMany.mockImplementation((args: any) =>
+    mockAgentCallLogs.findMany.mockImplementation((args: QueryArgs) =>
       args?.select?.output ? Promise.resolve([]) : Promise.resolve([])
     );
 
@@ -510,7 +566,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
   it('todayCostUsd 仅计真实用户，虚拟学习者/无归属调用只进 todayCostUsdAll', async () => {
     clearOverviewStatsCache();
     mockPrisma.users.findMany.mockResolvedValue([{ id: 'real-1' }]);
-    mockAgentCallLogs.groupBy.mockImplementation(async (args: any) => {
+    mockAgentCallLogs.groupBy.mockImplementation(async (args: QueryArgs) => {
       // 有 userId 过滤的是真实用户主口径（今日无真实用户调用 → 0）
       if (args?.where?.userId) return [];
       // 无 userId 过滤的是全量副口径（虚拟学习者产生了成本）
@@ -527,7 +583,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
     const res = createResponse();
     await handler({}, res);
 
-    const payload = res.json.mock.calls[0][0].data;
+    const payload = res.json.mock.calls[0][0].data as OverviewPayload;
     expect(payload.agents.todayCalls).toBe(0);
     expect(payload.usage.todayCostUsd).toBe(0);
     expect(payload.usage.todayCostCalls).toBe(0);

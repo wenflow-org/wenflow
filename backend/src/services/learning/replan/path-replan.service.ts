@@ -52,7 +52,11 @@ import {
   resetReplanSyncCollectors,
   resolveReplanCanonicalConceptId,
 } from './path-replan.kc-sync';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
+import { enqueueBackgroundJob } from '../../jobs/background-job.service';
+import { captureBackgroundJobContext, runWithBackgroundJobContext } from '../../jobs/background-job.context';
+import type { BackgroundJobTraceContext } from '../../jobs/background-job.context';
+import { registerBackgroundJobHandler, type BackgroundJobHandler } from '../../jobs/background-job.worker';
+import { LEARNING_PATH_DOWNSTREAM_REPLAN_JOB_TYPE } from '../../jobs/background-job.constants';
 import {
   createAndClaimGenerationRun,
   failGenerationRun,
@@ -123,6 +127,37 @@ interface DownstreamReplanContext {
   data: PathReplanRequest;
   learnerReplanProjection: ReplanProjectionPayload | null;
   runId: string;
+}
+
+/** durable payload：只放可序列化字段（DownstreamReplanContext + 追踪上下文）。 */
+interface DownstreamReplanJobPayload extends DownstreamReplanContext {
+  context?: BackgroundJobTraceContext;
+}
+
+/** 多阶段重排入队（迁移前是进程内 runBackgroundTask：重启后重排丢失、run 卡在半程）。 */
+function enqueueDownstreamReplanJob(rangeContext: DownstreamReplanContext) {
+  return enqueueBackgroundJob({
+    jobType: LEARNING_PATH_DOWNSTREAM_REPLAN_JOB_TYPE,
+    payload: {
+      ...rangeContext,
+      context: captureBackgroundJobContext({
+        userId: rangeContext.userId,
+        pathId: rangeContext.pathId,
+        sessionId: undefined,
+      }),
+    } as DownstreamReplanJobPayload,
+    dedupeKey: `${LEARNING_PATH_DOWNSTREAM_REPLAN_JOB_TYPE}:${rangeContext.runId}`,
+    maxAttempts: 1,
+  });
+}
+
+const handleDownstreamReplanJob: BackgroundJobHandler<DownstreamReplanJobPayload> = async (payload) => {
+  const { context, ...rangeContext } = payload;
+  await runWithBackgroundJobContext(context, () => executeDownstreamReplan(rangeContext));
+};
+
+export function registerDownstreamReplanBackgroundJobHandlers(): void {
+  registerBackgroundJobHandler(LEARNING_PATH_DOWNSTREAM_REPLAN_JOB_TYPE, handleDownstreamReplanJob);
 }
 
 function resolveIgnoreCompletedScope(
@@ -401,7 +436,9 @@ export async function requestPathReplan(data: PathReplanRequest) {
   const targetMilestone = downstreamTargets && downstreamTargets.length > 0
     ? downstreamTargets[0]
     : resolveStageReplanTarget(path, explicitStage || null);
-  const replanSnapshot = targetMilestone ? buildPathReplanSnapshot(targetMilestone) : null;
+  const replanSnapshot = targetMilestone
+    ? buildPathReplanSnapshot(targetMilestone as unknown as Parameters<typeof buildPathReplanSnapshot>[0])
+    : null;
 
   if (!targetMilestone || !replanSnapshot) {
     if (data.previewOnly) {
@@ -501,11 +538,15 @@ export async function requestPathReplan(data: PathReplanRequest) {
       learnerReplanProjection: rangeLearnerReplanProjection,
       runId: rangeRun.id,
     };
-    runBackgroundTask(
-      'learning.path.downstream-replan',
-      () => executeDownstreamReplan(rangeContext),
-      { pathId: data.pathId, runId: rangeRun.id, userId: data.userId }
-    );
+        try {
+      await enqueueDownstreamReplanJob(rangeContext);
+    } catch (error) {
+      logger.error('[replan] 多阶段重排入队失败（run 交给过期扫描回收）', {
+        pathId: data.pathId,
+        runId: rangeRun.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
 
     dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'path-replanned');
 

@@ -3,7 +3,10 @@ const mockCallPrompt = jest.fn();
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
 import { learningPredictor, inferToneEnum, inferDepthEnum } from '../index';
-import type { LearningPredictorInput } from '../index';
+import type { LearningPredictorInput, LearningPredictorOutput } from '../index';
+import type { PromptCallSpec } from '../../../composers/types';
+
+type PredictSpec = PromptCallSpec<LearningPredictorInput, LearningPredictorOutput>;
 
 const input: LearningPredictorInput = {
   knowledgeStateSummary: '学习者已掌握 CSV 结构概念，但对合并聚合仍脆弱',
@@ -33,8 +36,8 @@ describe('profile-learning-predict 失败显式传播', () => {
 describe('profile-learning-predict normalize（不注入伪值 + 自洽约束）', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  function normalizeWith(raw: any) {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+  function normalizeWith(raw: unknown) {
+    mockCallPrompt.mockImplementation(async (spec: PredictSpec, payload: LearningPredictorInput) => {
       const normalized = spec.normalizeOutput(raw, payload);
       return { success: true, output: normalized, debug: { durationMs: 5 } };
     });
@@ -103,8 +106,8 @@ describe('profile-learning-predict normalize（不注入伪值 + 自洽约束）
 describe('profile-learning-predict P1-13：自由描述透传（toneDetail/depthDetail）+ 枚举语义推断', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  function normalizeWith(raw: any) {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+  function normalizeWith(raw: unknown) {
+    mockCallPrompt.mockImplementation(async (spec: PredictSpec, payload: LearningPredictorInput) => {
       const normalized = spec.normalizeOutput(raw, payload);
       return { success: true, output: normalized, debug: { durationMs: 5 } };
     });
@@ -221,12 +224,13 @@ describe('profile-learning-predict P1-13：自由描述透传（toneDetail/depth
   });
 
   it('buildUserPayload：稳定键前置，只传 taskContext 时首键仍为 fatigueSignal', async () => {
-    let captured: any;
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
-      captured = spec.buildUserPayload(payload);
+    let captured: Record<string, unknown> = {};
+    mockCallPrompt.mockImplementation(async (spec: PredictSpec, payload: LearningPredictorInput) => {
+      const runtime = {} as Parameters<PredictSpec['buildUserPayload']>[1];
+      captured = spec.buildUserPayload(payload, runtime) as Record<string, unknown>;
       return { success: true, output: spec.normalizeOutput({ stallRisk: 0.5 }, payload), debug: { durationMs: 1 } };
     });
-    await learningPredictor({ taskContext: { title: 't' } } as any);
+    await learningPredictor({ taskContext: { title: 't' } });
     expect(Object.keys(captured).slice(0, 2)).toEqual(['fatigueSignal', 'knowledgeStateSummary']);
     expect(captured.taskContext).toEqual({ title: 't' });
   });

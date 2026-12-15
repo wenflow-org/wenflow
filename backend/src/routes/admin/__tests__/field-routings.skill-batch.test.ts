@@ -116,8 +116,47 @@ params:
 `;
 }
 
+interface TestRequest {
+  query?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+}
+
+interface TestResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
+type RouteHandler = (req: TestRequest, res: TestResponse, next: (err?: unknown) => void) => Promise<unknown> | unknown;
+
+interface SkillProjection {
+  skillId: string;
+  agentId: string;
+  routings: Array<{ fieldId: string }>;
+  fields: Array<{ fieldId: string; locks?: { level?: string } }>;
+  core: { exists: boolean; sync: { state: string; missing: unknown[] } | null };
+}
+
+interface SkillBatchResponse {
+  stage?: string;
+  promptRoleMeta: unknown;
+  skills: SkillProjection[];
+}
+
+const stringShape = {
+  asymmetricMatch: (value: unknown): boolean => typeof value === 'string' || value instanceof String
+};
+
 let tempRoot = '';
-let router: any;
+let router: { stack: RouteLayer[] };
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-fr-batch-'));
@@ -155,32 +194,35 @@ afterAll(() => {
   if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
-function getRouteHandler(p: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+function getRouteHandler(p: string, method = 'get'): RouteHandler {
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): TestResponse {
+  const res: TestResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: (err?: unknown) => {
+      if (err !== undefined) {
+        const payload = toErrorPayload(err, false);
+        res.status(payload.status).json(payload.body);
+      }
+    },
+  };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
-  res.next = (err?: unknown) => {
-    if (err !== undefined) {
-      const payload = toErrorPayload(err, false);
-      res.status(payload.status).json(payload.body);
-    }
-  };
   return res;
 }
 
 describe('GET /skill-batch（阶段级批量投影）', () => {
   it('路由注册顺序守卫：/skill-batch 在 /skill/:skillId 之前（否则被 skillId=batch 吞掉）', () => {
-    const paths = (router as any).stack
-      .filter((item: any) => item.route?.path?.startsWith('/skill'))
-      .map((item: any) => item.route.path);
+    const paths = router.stack
+      .filter((item) => item.route?.path?.startsWith('/skill'))
+      .map((item) => item.route!.path);
     expect(paths).toEqual(['/skill-batch', '/skill/:skillId']);
   });
 
@@ -190,31 +232,31 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     await handler({ query: { stage: 'goal' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
-    const data = res.json.mock.calls[0][0].data;
+    const data = res.json.mock.calls[0][0].data as SkillBatchResponse;
     expect(data.stage).toBe('goal');
     expect(data.promptRoleMeta).toBeTruthy();
-    expect(data.skills.map((s: any) => s.skillId)).toEqual([
+    expect(data.skills.map((s) => s.skillId)).toEqual([
       'zz-fixture-goal-a',
       'zz-fixture-goal-b',
       'zz-fixture-goal-aux',
     ]);
 
-    const a = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-a');
+    const a = data.skills.find((s) => s.skillId === 'zz-fixture-goal-a')!;
     expect(a.agentId).toBe('skill:zz-fixture-goal-a');
-    expect(a.routings.map((r: any) => r.fieldId)).toEqual(['reply', 'milestone']);
-    expect(a.fields.map((f: any) => f.fieldId).sort()).toEqual(['milestone', 'reply']);
-    expect(a.fields.every((f: any) => f.locks && f.locks.level)).toBe(true);
+    expect(a.routings.map((r) => r.fieldId)).toEqual(['reply', 'milestone']);
+    expect(a.fields.map((f) => f.fieldId).sort()).toEqual(['milestone', 'reply']);
+    expect(a.fields.every((f) => f.locks && f.locks.level)).toBe(true);
     expect(a.core.exists).toBe(true);
-    expect(a.core.sync.state).toBe('ok');
-    expect(a.core.sync.missing).toEqual([]);
+    expect(a.core.sync!.state).toBe('ok');
+    expect(a.core.sync!.missing).toEqual([]);
 
-    const b = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-b');
+    const b = data.skills.find((s) => s.skillId === 'zz-fixture-goal-b')!;
     expect(b.routings).toHaveLength(1);
-    expect(b.fields.map((f: any) => f.fieldId)).toEqual(['reply']);
+    expect(b.fields.map((f) => f.fieldId)).toEqual(['reply']);
     expect(b.core.exists).toBe(true);
-    expect(b.core.sync.state).toBe('ok');
+    expect(b.core.sync!.state).toBe('ok');
 
-    const aux = data.skills.find((s: any) => s.skillId === 'zz-fixture-goal-aux');
+    const aux = data.skills.find((s) => s.skillId === 'zz-fixture-goal-aux')!;
     expect(aux.routings).toEqual([]);
     expect(aux.fields).toEqual([]);
     expect(aux.core.exists).toBe(false);
@@ -230,10 +272,11 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     const singleRes = createResponse();
     await singleHandler({ params: { skillId: 'zz-fixture-goal-a' } }, singleRes, singleRes.next);
 
-    const batchItem = batchRes.json.mock.calls[0][0].data.skills.find(
-      (s: any) => s.skillId === 'zz-fixture-goal-a',
+    const batchData = batchRes.json.mock.calls[0][0].data as SkillBatchResponse;
+    const batchItem = batchData.skills.find(
+      (s) => s.skillId === 'zz-fixture-goal-a',
     );
-    const singleData = singleRes.json.mock.calls[0][0].data;
+    const singleData = singleRes.json.mock.calls[0][0].data as SkillBatchResponse;
     const { promptRoleMeta: singleMeta, ...singleRest } = singleData;
     expect(batchItem).toEqual(singleRest);
     expect(batchRes.json.mock.calls[0][0].data.promptRoleMeta).toEqual(singleMeta);
@@ -245,7 +288,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     await handler({ query: { stage: 'teaching' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
-    const data = res.json.mock.calls[0][0].data;
+    const data = res.json.mock.calls[0][0].data as SkillBatchResponse;
     expect(data.stage).toBe('teaching');
     expect(data.skills).toEqual([]);
   });
@@ -286,11 +329,11 @@ describe('GET /role-meta（编排文件弹窗的「字段角色」速查）', ()
     await handler({ query: {} }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
-    const meta = res.json.mock.calls[0][0].data.promptRoleMeta;
+    const meta = res.json.mock.calls[0][0].data.promptRoleMeta as Array<{ id: string; label: string; hint: string }>;
     expect(Array.isArray(meta)).toBe(true);
     expect(meta.length).toBeGreaterThan(0);
     expect(meta[0]).toEqual(
-      expect.objectContaining({ id: expect.any(String), label: expect.any(String), hint: expect.any(String) }),
+      expect.objectContaining({ id: stringShape, label: stringShape, hint: stringShape }),
     );
   });
 });

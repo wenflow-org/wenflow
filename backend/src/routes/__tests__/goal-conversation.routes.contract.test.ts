@@ -10,7 +10,7 @@ jest.mock('../../coordinators/requirement.coordinator', () => ({
   default: mockRequirementOrchestrator,
 }));
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn() } }));
 
@@ -18,16 +18,37 @@ import router from '../goal-conversation';
 import { PathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import { toErrorPayload } from '../../core/app-error';
 
-function getRouteHandler(path: string, method: 'post' | 'get' = 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
 }
 
-function createResponse() {
-  const res: any = {
+type TestResponse = {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
+}
+
+const anyObject = { asymmetricMatch: (actual: unknown) => actual !== null && typeof actual === 'object' };
+
+function getRouteHandler(path: string, method: 'post' | 'get' = 'post'): RouteHandler {
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? [];
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  const handle = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle;
+  if (!handle) throw new Error(`Route not found: ${path}`);
+  return handle;
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     status: jest.fn(),
     json: jest.fn(),
+    next: () => {},
   };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
@@ -40,7 +61,7 @@ function createResponse() {
   return res;
 }
 
-function goalResult(overrides: Record<string, any> = {}) {
+function goalResult(overrides: Record<string, unknown> = {}) {
   return {
     userVisible: '我会先了解你的学习背景。',
     internal: {
@@ -68,9 +89,9 @@ function goalResult(overrides: Record<string, any> = {}) {
   };
 }
 
-function expectPublicGoalEnvelope(response: any, expected: {
+function expectPublicGoalEnvelope(response: unknown, expected: {
   conversationId: string;
-  runtimeEnvelope: any;
+  runtimeEnvelope: unknown;
 }) {
   expect(response).toEqual({
     success: true,
@@ -243,7 +264,7 @@ describe('goal-conversation public route contracts', () => {
       'conversation-route-regenerate',
       '增加项目练习',
       'user-1',
-      expect.any(Object),
+      anyObject,
     );
     // 关键回归：用户入口不得触碰「同步生成并锁定路径」——那是虚拟侧 path-review→replan 的直调入口
     expect(mockRequirementOrchestrator.regenerate).not.toHaveBeenCalled();
@@ -347,9 +368,21 @@ describe('goal-conversation public route contracts', () => {
   });
 
   describe('SSE 流式', () => {
+    type SseResponse = {
+      status: jest.Mock;
+      json: jest.Mock;
+      setHeader: jest.Mock;
+      flushHeaders: jest.Mock;
+      write: jest.Mock;
+      end: jest.Mock;
+      destroyed: boolean;
+      writableEnded: boolean;
+      next: (err?: unknown) => void;
+    };
+
     function createSseResponse() {
       const writes: string[] = [];
-      const res: any = {
+      const res: SseResponse = {
         status: jest.fn(),
         json: jest.fn(),
         setHeader: jest.fn(),
@@ -358,6 +391,7 @@ describe('goal-conversation public route contracts', () => {
         end: jest.fn(),
         destroyed: false,
         writableEnded: false,
+        next: () => {},
       };
       res.status.mockReturnValue(res);
       res.json.mockReturnValue(res);
@@ -437,7 +471,7 @@ describe('goal-conversation public route contracts', () => {
   });
 
   describe('GET /:conversationId · userVisible 契约（#221）', () => {
-    function getSnapshot(overrides: Record<string, any> = {}) {
+    function getSnapshot(overrides: Record<string, unknown> = {}) {
       return {
         id: 'gc-1',
         stage: 'proposing',

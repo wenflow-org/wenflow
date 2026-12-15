@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import express, { Request, Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { getPlatformSettings, updatePlatformSettings } from '../../services/platform/platform-settings.service';
@@ -33,7 +32,7 @@ import {
   classifyFailureCategory
 } from '../../services/admin/failure-classification';
 import { computeOverviewStats, clearOverviewAllTimeCache, computeClosureCompletionSummary } from '../../services/admin/platform-overview.service';
-import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple } from '../../services/admin/platform-agent-logs.service';
+import { fetchAgentLogRows, fetchAgentLogStats, fetchAgentLogWithAttempts, type AgentLogStatsTuple, type AgentLogRow } from '../../services/admin/platform-agent-logs.service';
 import { getPlatformActivityFeed } from '../../services/admin/platform-activity.service';
 import { listTeachingSessionsDebug } from '../../services/admin/platform-teaching-sessions.service';
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
@@ -80,8 +79,8 @@ export const EXEC_LOGS_STATS_TTL_MS = 3 * 60 * 1000;
 export const EXEC_LOGS_ROWS_TTL_MS = 3 * 60 * 1000;
 export const execLogsStatsCache = new Map<string, { payload: AgentLogStatsTuple; cachedAt: number }>();
 export const execLogsStatsInflight = new Map<string, Promise<AgentLogStatsTuple>>();
-export const execLogsRowsCache = new Map<string, { payload: any[]; cachedAt: number }>();
-export const execLogsRowsInflight = new Map<string, Promise<any[]>>();
+export const execLogsRowsCache = new Map<string, { payload: AgentLogRow[]; cachedAt: number }>();
+export const execLogsRowsInflight = new Map<string, Promise<AgentLogRow[]>>();
 
 /** 统计缓存键：覆盖一切影响统计的筛选参数（page/limit/sort 不影响统计，不入键） */
 export function execLogsStatsKey(query: Record<string, unknown>): string {
@@ -148,7 +147,7 @@ export async function getExecLogsStatsCached(key: string, compute: () => Promise
   return getExecLogsCached(execLogsStatsCache, execLogsStatsInflight, key, compute, EXEC_LOGS_STATS_TTL_MS, force);
 }
 
-export async function getExecLogsRowsCached(key: string, compute: () => Promise<any[]>, force = false): Promise<any[]> {
+export async function getExecLogsRowsCached(key: string, compute: () => Promise<AgentLogRow[]>, force = false): Promise<AgentLogRow[]> {
   return getExecLogsCached(execLogsRowsCache, execLogsRowsInflight, key, compute, EXEC_LOGS_ROWS_TTL_MS, force);
 }
 
@@ -167,15 +166,22 @@ export function execLogsWeekStart(now: Date = new Date()): Date {
 
 /** 默认视图 where：周窗/今日两档（与路由 timeRange 分支同构；壳层 span 样本用 week、
  *  执行日志页默认筛选用 today）。canary 排除子句与路由默认视图逐字对齐。 */
-export function defaultExecLogsWhereFor(timeRange: 'week' | 'today'): { where: any; statsWhere: any; canaryWhere: any } {
+type AgentLogsWhere = Parameters<typeof fetchAgentLogStats>[0]['where'];
+
+export type ExecLogsDefaultWhere = AgentLogsWhere & {
+  AND: AgentLogsWhere[];
+  calledAt: { gte: Date };
+};
+
+export function defaultExecLogsWhereFor(timeRange: 'week' | 'today'): { where: ExecLogsDefaultWhere; statsWhere: ExecLogsDefaultWhere; canaryWhere: ExecLogsDefaultWhere } {
   const today = startOfDay(new Date());
   const gte = timeRange === 'week' ? execLogsWeekStart() : today;
-  const where: any = {
+  const where: ExecLogsDefaultWhere = {
     AND: [{ NOT: { agentId: 'path-agent' } }, { sourceEntry: { not: 'system-canary' } }],
     calledAt: { gte },
   };
-  const statsWhere: any = { ...where, AND: [where.AND[0]] };
-  const canaryWhere: any = { ...where, AND: [where.AND[0], { sourceEntry: 'system-canary' }] };
+  const statsWhere: ExecLogsDefaultWhere = { ...where, AND: [where.AND[0]] };
+  const canaryWhere: ExecLogsDefaultWhere = { ...where, AND: [where.AND[0], { sourceEntry: 'system-canary' }] };
   return { where, statsWhere, canaryWhere };
 }
 

@@ -1,4 +1,55 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
+import type { TeachingCheckpoint } from './teaching-checkpoint';
+import type { LessonContract } from './lesson-contract';
+import type { LessonPhaseTurnView } from './lesson-phase';
+import type { EndIntentVerdict } from './student-intent';
+import type { AnchorProbePlan } from '../learner/anchor-probe';
+import type { TeachingSessionRecord } from './TeachingSessionRepository';
+import type { ArbitratedTeachingKnowledgePointState } from './KnowledgeStateService';
+
+type TeachingStateContext = {
+  pendingCheckpoint?: TeachingCheckpoint;
+  checkpointHistory?: Array<Record<string, unknown>>;
+  classroomEventHistory?: Array<Record<string, unknown>>;
+  sessionArtifacts?: Record<string, unknown>;
+  lastCheckpointTurn?: number;
+  lastCheckpointConcept?: string;
+  lessonPhase?: unknown;
+  [key: string]: unknown;
+};
+
+type CheckpointLifecycleContext = {
+  sessionId: string;
+  session: TeachingSessionRecord;
+  options: ProcessStudentMessageOptions;
+  deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }>;
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: TeachingStateContext;
+  lessonContract: LessonContract;
+  submittedCheckpoint: TeachingCheckpoint | null;
+  turnInput: { controls?: { emitCheckpoint?: boolean } };
+  assistantMessage: TeachingSessionMessage;
+  teachingOutput: TeachingTurnOutput;
+  effectiveTeachingOutput: TeachingTurnOutput;
+  phaseView: LessonPhaseTurnView | null;
+  completionReady: boolean;
+  endIntent: EndIntentVerdict;
+  contractEvaluation: { met: boolean; independentKcs?: string[] };
+  mergedKnowledge: ArbitratedTeachingKnowledgePointState[];
+  checkpointAttempt: {
+    checkpointId?: string;
+    submittedAt?: string;
+    attempts: number;
+    conceptName?: string;
+    conceptKey?: string;
+    answerAlreadyGiven?: true;
+  } | null;
+  anchorTarget: AnchorProbePlan | null;
+  teachingState: TeachingStateContext;
+  [key: string]: unknown;
+};
+
 import { logger } from '../../utils/logger';
 import { } from './KnowledgeStateService';
 import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveUnderstandingReading } from './checkpoint-shared';
@@ -32,7 +83,7 @@ import {
 } from './teaching-turn-preparation';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 
-export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
+export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void {
   const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
   const { boardForTurn } = ctx;
   const { teachingState } = ctx;
@@ -167,7 +218,7 @@ export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
       const historyRows = Array.isArray(previousTeachingState.checkpointHistory)
         ? previousTeachingState.checkpointHistory
         : [];
-      const lastAnsweredRow = [...historyRows].reverse().find((row: any) => row?.voided !== true);
+      const lastAnsweredRow = [...historyRows].reverse().find((row) => (row as { voided?: unknown })?.voided !== true);
       return lastAnsweredRow?.answerAlreadyGiven === true;
     })();
     const recallRepeatSuppressed = checkpointEmissionEligible

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../utils/logger';
 import prisma from '../config/database';
 import {
@@ -51,6 +50,7 @@ import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
 import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
+import type { GeneratePathData } from '../services/learning/learning.types';
 
 
 export interface PathGenerationInput {
@@ -65,7 +65,7 @@ export interface PathGenerationInput {
   existingPathId?: string;
   generationRunId?: string;
   createdPlaceholder?: boolean;
-  userProfile?: any;
+  userProfile?: GeneratePathData['userProfile'];
   systemPromptOverrides?: {
     pathAgent?: string;
   };
@@ -100,7 +100,7 @@ export interface GoalFinalPayload {
   conversationHistory?: Array<{ role: string; content: string }>;
   finalUserVisible?: string | null;
   /** 配置式值流转（P1 试点）：routings 表 goal-agent 交付行抽取的 goal→path 字段 */
-  goalHandoffFields?: Record<string, any>;
+  goalHandoffFields?: Record<string, unknown>;
   /** 用户侧补充说明（path 页面"补充说明重新生成"） */
   adjustments?: string | null;
   /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传，供 prerequisiteTree.knownConcepts 校准） */
@@ -228,11 +228,11 @@ export interface GoalPathRequest {
   conversationHistory?: Array<{ role: string; content: string }>;
   finalUserVisible?: string;
   /** goal skill 产出的结构化画像（learner.identity/learning_context 等），供 path-planning scenario 判定 */
-  structuredData?: Record<string, any> | null;
+  structuredData?: Record<string, unknown> | null;
   /** 前置知识探测结果（goal 层 prerequisiteCheckResults 透传） */
   prerequisiteCheckResults?: PrerequisiteCheckResult[] | null;
   /** goal→path 配置式值流转字段（routings 表 goal-agent 交付行抽取，装配时优先于 visibleSummary） */
-  goalHandoffFields?: Record<string, any> | null;
+  goalHandoffFields?: Record<string, unknown> | null;
   /** 学习者负荷画像（虚拟学习者链路注入 `availableTime`/`cognitiveLoadTolerance`；真实用户不传 ⇒ 行为不变） */
   learnerLoadProfile?: LearnerLoadProfile | null;
   /**
@@ -267,6 +267,6 @@ export interface LearnPathRequest {
   taskId?: string;
   source: 'learn' | 'replan';
   mode: 'expand' | 'compress' | 'replan';
-  evidence?: Record<string, any>;
+  evidence?: Record<string, unknown>;
 }
 

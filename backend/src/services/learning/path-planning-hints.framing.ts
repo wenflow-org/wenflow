@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * path 阶段确定性输入定帧层（原 skill:path-scene-framing 的纯函数部分）
  *
@@ -13,6 +12,7 @@ import { normalizeDeadlineDate } from './deadline-date';
 import { resolveCapacity, parseSessionMinutes } from './capacity-authority';
 import { normalizeSkillNature, normalizePlatformJudgment } from './goal-path-visible-summary';
 import { dayKeyOf, endOfDay, parseDayKeyStart } from '../time/day-boundary';
+import type { PathSceneFramingNormalizedInput } from './learning.types';
 
 import {
   type PlanningPaceSignal,
@@ -51,6 +51,76 @@ import {
 } from './path-planning-hints.types';
 export * from './path-planning-hints.types';
 import { derivePlanningHints } from './path-planning-hints';
+
+type TimeDimensionsInput = Parameters<typeof derivePlanningHints>[5];
+
+/**
+ * 定帧输出的结构面：保留 normalizedInput 的透传索引签名，同时标明定帧层必然写出的字段，
+ * 便于消费方直接读取已知字段（未知键仍按 unknown 透传）。
+ */
+export interface FramedNormalizedInput extends Omit<PathSceneFramingNormalizedInput, 'version' | 'learnerProfile' | 'problemSpace' | 'resources' | 'successCriteria' | 'confirmedProposal' | 'planningHints'> {
+  version: string;
+  learnerProfile: {
+    [key: string]: unknown;
+    surfaceGoal: string | null;
+    entryState: 'focused' | 'exploratory' | null;
+    intentType: string | null;
+    currentBaseline: {
+      [key: string]: unknown;
+      level: ReturnType<typeof normalizePathDifficulty>;
+      evidence: string | null;
+    };
+    motivation: string | null;
+    urgency: string | null;
+    backgroundExperience: string | null;
+    painPoints: string[];
+    learningSignal: string | null;
+    goalOrientation: string | null;
+    constraintsAndBoundaries: string[];
+  };
+  problemSpace: {
+    [key: string]: unknown;
+    realProblem: string | null;
+    scenario: string | null;
+    currentPainPoint: string | null;
+  };
+  resources: {
+    [key: string]: unknown;
+    timeBudget: string | null;
+    timeBudgetCadence: TimeBudgetCadence | null;
+    timePerWeek: string | null;
+    timePerSession: string | null;
+    timeHorizon: string | null;
+    deadlineText: string | null;
+    deadlineDate: string | null;
+    materials?: unknown;
+  };
+  successCriteria: {
+    [key: string]: unknown;
+    observableResult: string | null;
+    acceptanceCheck: string | null;
+  };
+  confirmedProposal: {
+    [key: string]: unknown;
+    learningDirection: string | null;
+    firstDeliverable: string | null;
+    keyStages: string[];
+    outOfScope: string[];
+    scopeSize: ReturnType<typeof normalizeScopeSize>;
+    scopeSizeRaw?: unknown;
+  } | null;
+  timeDimensions: TimeDimensionsInput;
+  planningHints: PlanningHints & Record<string, unknown>;
+  schoolAnchor?: {
+    textbook: string | null;
+    examScope: string | null;
+    schoolPace: string | null;
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
 
 export function applyGranularityBoundsToHints(
   hints: PlanningHints | null,
@@ -131,15 +201,18 @@ export function applyGranularityBoundsToHints(
  * 背景（走查 P7）：预览与生成必须同源。方案乙把口径从"精确相等"放宽为"区间内"，
  * 因此确认卡应展示区间（而非承诺一个精确数）。
  */
-export function derivePlannedOutline(confirmedProposal: any): {
+export function derivePlannedOutline(confirmedProposal: unknown): {
   plannedMilestones: number | null;
   milestoneRange: [number, number] | null;
   stages: string[];
 } {
+  const proposal = confirmedProposal && typeof confirmedProposal === 'object'
+    ? confirmedProposal as Record<string, unknown>
+    : {};
   const stages = normalizeStringArray(
-    confirmedProposal?.key_stages ?? confirmedProposal?.keyStages
+    proposal.key_stages ?? proposal.keyStages
   );
-  const scopeSizeRaw = confirmedProposal?.scope_size ?? confirmedProposal?.scopeSize;
+  const scopeSizeRaw = proposal.scope_size ?? proposal.scopeSize;
   const scopeSize = normalizeScopeSize(scopeSizeRaw);
   // targetMilestones 只由「阶段数 + scope_size」决定，其余入参不影响计数。
   // 颗粒度前缀（[单点概念] 等，2026-11-09）必须与真实生成同源：这里传**原始串**，
@@ -169,29 +242,25 @@ export function derivePlannedOutline(confirmedProposal: any): {
  * 现在语义改为：**先原样透传，再用归一化值覆盖已知字段**；未声明的键保留并打一条留痕日志
  * （静默裁剪必须可观测——与 stage-hints-clamp 同一个教训）。
  */
-export function passThroughFramedFields(
-  raw: Record<string, any> | null | undefined,
-  normalized: Record<string, any>
-): Record<string, any> {
+export function passThroughFramedFields<T extends Record<string, unknown>>(
+  raw: Record<string, unknown> | null | undefined,
+  normalized: T
+): Record<string, unknown> & T {
   const base = raw && typeof raw === 'object' ? raw : {};
   return { ...base, ...normalized };
 }
 
-export function buildFramedNormalizedInput(input: any): any {
-  if (!input || typeof input !== 'object') return null;
+export function buildFramedNormalizedInput(input: unknown): FramedNormalizedInput {
+  if (!input || typeof input !== 'object') return null as unknown as FramedNormalizedInput;
+  const inputRecord = input as PathSceneFramingNormalizedInput;
 
-  const learnerProfile = input.learnerProfile && typeof input.learnerProfile === 'object'
-    ? input.learnerProfile
-    : {};
-  const problemSpace = input.problemSpace && typeof input.problemSpace === 'object'
-    ? input.problemSpace
-    : {};
-  const confirmedProposal = input.confirmedProposal && typeof input.confirmedProposal === 'object'
-    ? input.confirmedProposal
+  const learnerProfile = asRecord(inputRecord.learnerProfile);
+  const problemSpace = asRecord(inputRecord.problemSpace);
+  const confirmedProposal = inputRecord.confirmedProposal && typeof inputRecord.confirmedProposal === 'object'
+    ? inputRecord.confirmedProposal as Record<string, unknown>
     : null;
-  const resources = input.resources && typeof input.resources === 'object'
-    ? input.resources
-    : {};
+  const resources = asRecord(inputRecord.resources);
+  const successCriteriaInput = asRecord(inputRecord.successCriteria);
 
   const surfaceGoal = normalizeString(learnerProfile.surfaceGoal);
   // 废弃旧版身份分型标签（不再兼容无 clarification 的旧会话）
@@ -214,17 +283,17 @@ export function buildFramedNormalizedInput(input: any): any {
   const timeBudgetCadence = normalizeCadence(resources.timeBudgetCadence);
   const timePerSession = normalizeString(resources.timePerSession);
   const timeHorizon = normalizeString(resources.timeHorizon);
-  const timeDimensions = input.timeDimensions && typeof input.timeDimensions === 'object'
-    ? input.timeDimensions
-    : null;
+  const timeDimensions = (inputRecord.timeDimensions && typeof inputRecord.timeDimensions === 'object'
+    ? inputRecord.timeDimensions
+    : null) as TimeDimensionsInput;
   // 可选负荷信号：仅当调用方显式在 normalizedInput 上提供 learnerLoadProfile 时才影响推导，
   // 缺失（真实用户现有链路）时与今天完全一致。
-  const learnerLoadProfile = input.learnerLoadProfile && typeof input.learnerLoadProfile === 'object'
-    ? input.learnerLoadProfile
-    : null;
+  const learnerLoadProfile = (inputRecord.learnerLoadProfile && typeof inputRecord.learnerLoadProfile === 'object'
+    ? inputRecord.learnerLoadProfile
+    : null) as LearnerLoadProfile | null;
   // 可选分流判定（Goal 层产出）：仅当显式提供时收紧体量上界，缺失时行为与今天完全一致。
-  const triage = input.triage && typeof input.triage === 'object'
-    ? (input.triage as TriageHint)
+  const triage = inputRecord.triage && typeof inputRecord.triage === 'object'
+    ? (inputRecord.triage as TriageHint)
     : null;
   // 窄目标措辞信号（R7-4，独立审查 H1 收紧）：只保留强窄目标短语。此前的
   // 「只要/只想/只需/只做/这件事」等宽泛词会把"只要每天半小时"这类真实大预算目标误判为窄目标。
@@ -233,8 +302,8 @@ export function buildFramedNormalizedInput(input: any): any {
   const planningHints = derivePlanningHints(timeHorizon, timePerSession, timeBudget, timeBudgetCadence, keyStages, timeDimensions, typeof scopeSizeRaw === 'string' ? scopeSizeRaw : scopeSize, learnerLoadProfile, triage, narrowScopeSignal);
   // #242：读**内层 learnerProfile**（producer path.coordinator.ts:398-430 写的这层，顶层为旧快照兜底）；
   // 此前只读顶层 ⇒ 读不到，再由下方 else 整键删除，该字段从未通过定帧层。值无法归一也留痕。
-  const rawSkillNature = learnerProfile.skillNature ?? input.skillNature;
-  const rawPlatformJudgment = learnerProfile.platformJudgment ?? input.platformJudgment;
+  const rawSkillNature = learnerProfile.skillNature ?? inputRecord.skillNature;
+  const rawPlatformJudgment = learnerProfile.platformJudgment ?? inputRecord.platformJudgment;
   // skill_nature / platform_judgment 是「能力物理属性」（AI 能否代跑核心动作、平台能否判对错），
   // 不是 entryState/intentType 那类身份分型——2026-11-22 起契约下照常透传：
   // 若在契约下置空，path-task-design 会按「字段缺失 → cognitive_internalized」兜底，
@@ -248,30 +317,30 @@ export function buildFramedNormalizedInput(input: any): any {
   // 校内锚：LLM 抽取口径（2026-09-30 用户拍板「不要走正则，走大模型自身的推理理解」）。
   // goal-conversation 的 understanding.school_anchor → visibleSummary → buildNormalizedInputV1
   // → 此处透传。没有该键（非校内学习者/旧链路）时**不注入**，不做任何关键词匹配兜底。
-  const rawAnchor = input.schoolAnchor && typeof input.schoolAnchor === 'object' ? input.schoolAnchor : null;
+  const rawAnchor = inputRecord.schoolAnchor && typeof inputRecord.schoolAnchor === 'object' ? inputRecord.schoolAnchor as Record<string, unknown> : null;
   const anchorStr = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const schoolAnchor: { textbook: string | null; examScope: string | null; schoolPace: string | null } | null = rawAnchor
     ? (() => {
         const parsed = {
-          textbook: anchorStr((rawAnchor as any).textbook),
-          examScope: anchorStr((rawAnchor as any).examScope),
-          schoolPace: anchorStr((rawAnchor as any).schoolPace),
+          textbook: anchorStr(rawAnchor.textbook),
+          examScope: anchorStr(rawAnchor.examScope),
+          schoolPace: anchorStr(rawAnchor.schoolPace),
         };
         return parsed.textbook || parsed.examScope || parsed.schoolPace ? parsed : null;
       })()
     : null;
 
-  const framed: Record<string, any> = {
-    ...input,
-    version: typeof input.version === 'string' ? input.version : '1.0',
+  const framed: FramedNormalizedInput = {
+    ...inputRecord,
+    version: typeof inputRecord.version === 'string' ? inputRecord.version : '1.0',
     learnerProfile: {
       ...learnerProfile,
       surfaceGoal,
       entryState,
       intentType,
       currentBaseline: {
-        level: normalizePathDifficulty(learnerProfile.currentBaseline?.level),
-        evidence: normalizeString(learnerProfile.currentBaseline?.evidence),
+        level: normalizePathDifficulty((learnerProfile.currentBaseline as { level?: unknown } | null | undefined)?.level),
+        evidence: normalizeString((learnerProfile.currentBaseline as { evidence?: unknown } | null | undefined)?.evidence),
       },
       motivation: normalizeString(learnerProfile.motivation),
       urgency: normalizeString(learnerProfile.urgency),
@@ -298,9 +367,9 @@ export function buildFramedNormalizedInput(input: any): any {
       // 透传给 path-planning（prompt 可见）；缺失时不注入约束。
       deadlineDate: normalizeDeadlineDate(resources.deadlineDate),
     }),
-    successCriteria: passThroughFramedFields(input.successCriteria, {
-      observableResult: normalizeString(input.successCriteria?.observableResult),
-      acceptanceCheck: normalizeString(input.successCriteria?.acceptanceCheck),
+    successCriteria: passThroughFramedFields(successCriteriaInput, {
+      observableResult: normalizeString(successCriteriaInput.observableResult),
+      acceptanceCheck: normalizeString(successCriteriaInput.acceptanceCheck),
     }),
     confirmedProposal: confirmedProposal
       ? {
@@ -324,7 +393,7 @@ export function buildFramedNormalizedInput(input: any): any {
         }
       : null,
     timeDimensions,
-    planningHints,
+    planningHints: planningHints as PlanningHints & Record<string, unknown>,
   };
   // 锚透传：LLM 给出且至少一项有值才带出；否则把入参里可能存在的空壳键删掉
   // （下游按"键不存在"判定非校内路径，空壳会让锚规则误触发）。

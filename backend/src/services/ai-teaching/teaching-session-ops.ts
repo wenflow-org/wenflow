@@ -262,7 +262,7 @@ export async function getSessionDetail(sessionId: string, userId: string): Promi
     state: stripCheckpointAnswerKeys(session.teachingState || {}),
     knowledgePoints: session.knowledgeState,
     wrapup: projectWrapupForStudent(await withPmcLongTermState(session.wrapup, userId, session.endTime)),
-    advisory: (session.advisory as ReplanAdvisory | null) || null,
+    advisory: (session.advisory as unknown as ReplanAdvisory | null) || null,
     // 答案键剔除后再给客户端：它只用于服务端代码裁决（审计 §7 P1-1）
     pendingCheckpoint: stripCheckpointAnswerKeys({ pendingCheckpoint: getPendingCheckpoint(session.teachingState) }).pendingCheckpoint ?? null,
     revision: session.revision,
@@ -707,7 +707,7 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
     messageCount: target.messages.filter((message) => message.role === 'user').length,
     knowledgePoints: target.knowledgeState,
     wrapup,
-    advisory: (target.advisory as ReplanAdvisory | null) || null,
+    advisory: (target.advisory as unknown as ReplanAdvisory | null) || null,
   };
 }
 /**

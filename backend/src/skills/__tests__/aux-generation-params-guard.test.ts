@@ -1,3 +1,9 @@
+type MockPromptCall = [
+  { buildUserPayload: (input: unknown, runtime: unknown) => unknown },
+  unknown,
+  { generationOverride?: unknown },
+]
+
 const mockCallPrompt = jest.fn()
 
 jest.mock('../../composers/prompt-composer', () => ({
@@ -38,7 +44,7 @@ describe('aux 生成参数不混入载荷', () => {
     })
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
-    const [spec, , context] = mockCallPrompt.mock.calls[0] as any[]
+    const [spec, , context] = mockCallPrompt.mock.calls[0] as MockPromptCall
 
     // 覆盖通道照旧生效（重构不能把覆盖弄丢）
     expect(context.generationOverride).toEqual({
@@ -63,7 +69,7 @@ describe('aux 生成参数不混入载荷', () => {
       background: 'B',
     })
 
-    const [, , context] = mockCallPrompt.mock.calls[0] as any[]
+    const [, , context] = mockCallPrompt.mock.calls[0] as MockPromptCall
     expect(context).not.toHaveProperty('generationOverride')
   })
 
@@ -75,7 +81,7 @@ describe('aux 生成参数不混入载荷', () => {
       maxTokens: 100,
       authorNote: '额外键，白名单外不得泄漏',
     })
-    const [spec] = mockCallPrompt.mock.calls[0] as any[]
+    const [spec] = mockCallPrompt.mock.calls[0] as MockPromptCall
     const payload = spec.buildUserPayload({}, {}) as Record<string, unknown>
     expect(payload).not.toHaveProperty('maxTokens')
     expect(payload).not.toHaveProperty('authorNote')

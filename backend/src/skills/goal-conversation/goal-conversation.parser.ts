@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态对话模型输出解析与修复 */
 import { logger } from '../../utils/logger';
 import {
   isProposalConfirmChip,
@@ -125,12 +124,25 @@ export function inferQuickRepliesFromList(content: string): QuickReply[] {
   }));
 }
 
-export function buildConfirmationBlock(parsedJson: any): string {
+function asLooseRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function asOptionalRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+}
+
+export function buildConfirmationBlock(parsedJson: unknown): string {
+  const parsed = asLooseRecord(parsedJson);
+  const understanding = asOptionalRecord(parsed.understanding);
+  const parsedBackground = asOptionalRecord(parsed.background);
+  const understandingBackground = asOptionalRecord(understanding?.background);
+  const painPoints = parsed.pain_points || understanding?.pain_points;
   return `【确认方案】
-你想学的是：${parsedJson.real_problem || parsedJson.understanding?.real_problem || parsedJson.understanding?.surface_goal || '学习目标'}
-你的情况是：${parsedJson.background?.current_level || parsedJson.understanding?.background?.current_level || '待确认'}
-期望见效：${parsedJson.background?.expected_time || parsedJson.understanding?.background?.expected_time || '待确认'}
-${parsedJson.pain_points || parsedJson.understanding?.pain_points ? `你的痛点是：${parsedJson.pain_points || parsedJson.understanding?.pain_points}\n` : ''}
+你想学的是：${parsed.real_problem || understanding?.real_problem || understanding?.surface_goal || '学习目标'}
+你的情况是：${parsedBackground?.current_level || understandingBackground?.current_level || '待确认'}
+期望见效：${parsedBackground?.expected_time || understandingBackground?.expected_time || '待确认'}
+${painPoints ? `你的痛点是：${painPoints}\n` : ''}
 确认这个方向对吗？如有补充可以告诉我。`;
 }
 
@@ -213,13 +225,13 @@ export function buildMissingFieldQuestion(missing: string[]): string | null {
   return `还差一项关键信息（${firstField}），用一句话告诉我你的情况就行。`;
 }
 export function hasThinProposalPayload(payload: {
-  understanding?: any;
-  confirmedProposal?: any;
-  structuredData?: any;
+  understanding?: unknown;
+  confirmedProposal?: unknown;
+  structuredData?: unknown;
 }): { thin: boolean; missing: string[] } {
-  const understanding = payload.understanding || {};
-  const confirmedProposal = payload.confirmedProposal || {};
-  const structuredData = payload.structuredData || {};
+  const understanding = asLooseRecord(payload.understanding);
+  const confirmedProposal = asLooseRecord(payload.confirmedProposal);
+  const structuredData = asLooseRecord(payload.structuredData);
 
   // V3 §10 P1.7: 优先从 routing 表（cache）取门禁字段，回落到硬编码。
   // 门禁 = hard-required（推进的硬条件）+ proposal-output（提案本身的内容），
@@ -230,17 +242,19 @@ export function hasThinProposalPayload(payload: {
     : null;
 
   // 取嵌套路径值
-  const valueAt = (obj: any, path: string): any => {
+  const valueAt = (obj: Record<string, unknown>, path: string): unknown => {
     if (!obj || typeof obj !== 'object') return undefined;
-    return path.split('.').reduce((cur: any, p) => (cur && typeof cur === 'object' ? cur[p] : undefined), obj);
+    return path.split('.').reduce<unknown>((cur, p) => (
+      cur && typeof cur === 'object' ? (cur as Record<string, unknown>)[p] : undefined
+    ), obj);
   };
-  const isNonEmptyString = (v: any): boolean => typeof v === 'string' && v.trim().length > 0;
-  const isNonEmptyArray = (v: any): boolean =>
-    Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 2;
+  const isNonEmptyString = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0;
+  const isNonEmptyArray = (v: unknown): boolean =>
+    Array.isArray(v) && v.filter((item: unknown) => typeof item === 'string' && item.trim().length > 0).length >= 2;
   // key_stages 至少 1 个有效阶段（2026-12-05）：单点概念可以只有一站，2 段下限退役——
   // 此前模型如实给出 1 站会被判「方案太薄」压回 understanding，逼出凑数的第二站。
-  const isStageList = (v: any): boolean =>
-    Array.isArray(v) && v.filter((item) => typeof item === 'string' && item.trim().length > 0).length >= 1;
+  const isStageList = (v: unknown): boolean =>
+    Array.isArray(v) && v.filter((item: unknown) => typeof item === 'string' && item.trim().length > 0).length >= 1;
 
   // real_problem 只做结构判定（2026-12-07）：非空即视为已填写。
   // 此前用“长度 <6 字 / 与 surface_goal 二字组重叠 ≥0.6”猜它是不是“真诊断”，
@@ -320,14 +334,15 @@ export function hasThinProposalPayload(payload: {
     || (typeof valueAt(understanding, 'time_dimensions.sessionsLengthMin') === 'number'
       && Number(valueAt(understanding, 'time_dimensions.sessionsLengthMin')) > 0);
   const hasAnyTime = hasTimeBudget || hasTimeHorizon || hasTimePerSession;
-  const hasSuccessCriteria = typeof understanding.success_criteria?.observable_result === 'string'
-    && understanding.success_criteria.observable_result.trim().length > 0;
+  const successCriteria = asLooseRecord(understanding.success_criteria);
+  const hasSuccessCriteria = typeof successCriteria.observable_result === 'string'
+    && successCriteria.observable_result.trim().length > 0;
   const hasProposalDirection = typeof confirmedProposal.learning_direction === 'string'
     && confirmedProposal.learning_direction.trim().length > 0;
   const hasFirstDeliverable = typeof confirmedProposal.first_deliverable === 'string'
     && confirmedProposal.first_deliverable.trim().length > 0;
   const hasKeyStages = Array.isArray(confirmedProposal.key_stages)
-    && confirmedProposal.key_stages.filter((item: any) => typeof item === 'string' && item.trim().length > 0).length >= 1;
+    && confirmedProposal.key_stages.filter((item: unknown) => typeof item === 'string' && item.trim().length > 0).length >= 1;
   const hasOutOfScope = Array.isArray(confirmedProposal.out_of_scope);
   const hasStructuredOutline = structuredData && typeof structuredData === 'object' && Object.keys(structuredData).length > 0;
 
@@ -440,7 +455,7 @@ export function extractDeltaOutputMode(metadata: unknown): boolean {
  */
 export function parseGoalConversationResponse(
   content: string,
-  previousUnderstanding?: any,
+  previousUnderstanding?: unknown,
   stageControlOptions?: StageControlOptions,
   deltaOptions?: { deltaMode?: boolean }
 ): GoalConversationAgentResult {
@@ -449,32 +464,33 @@ export function parseGoalConversationResponse(
 
   let stage: 'understanding' | 'proposing' | 'ready' | 'completed' = 'understanding';
   let quickReplies: QuickReply[] = [];
-  let structuredData: any = undefined;
-  let confirmedProposal: any = undefined;
-  let confidenceScores: any = undefined;
+  let structuredData: Record<string, unknown> | null | undefined = undefined;
+  let confirmedProposal: Record<string, unknown> | null | undefined = undefined;
+  let confidenceScores: Record<string, unknown> | null | undefined = undefined;
   // shadow 观测（Phase 1）：只透传，不参与 stage/提案门禁。
-  let clarification: any = undefined;
+  let clarification: unknown = undefined;
   let nextAction: 'ask' | 'propose' | 'close' | undefined;
   let proposalAction: 'keep' | 'update' | 'clear' | undefined;
   let nextQuestions: string[] = [];
-  let understanding = { ...(previousUnderstanding || {}) };
-  let normalizedPayload: Record<string, any> = {};
+  let understanding: Record<string, unknown> = { ...(previousUnderstanding as Record<string, unknown> | null | undefined || {}) };
+  let normalizedPayload: Record<string, unknown> = {};
   // 动机信号/动机帧跨轮累积（hidden）：模型输出在 state.motivation_signal / state.mi_frames，
   // normalize 展开到顶层；上一轮值经 previousState 传入，做浅合并保持跨轮
+  const previousStateRecord = asOptionalRecord(stageControlOptions?.previousState);
   const previousMotivationSignal = stageControlOptions?.previousState?.motivationSignal
-    || (stageControlOptions?.previousState as any)?.motivation_signal
+    || previousStateRecord?.motivation_signal
     || null;
   const previousMiFrames = stageControlOptions?.previousState?.miFrames
-    || (stageControlOptions?.previousState as any)?.mi_frames
+    || previousStateRecord?.mi_frames
     || null;
-  let motivationSignal = previousMotivationSignal;
-  let miFrames = previousMiFrames;
+  let motivationSignal: unknown = previousMotivationSignal;
+  let miFrames: unknown = previousMiFrames;
 
   if (parsedJson) {
     normalizedPayload = normalizeGoalConversationModelPayload(parsedJson);
     if (deltaOptions?.deltaMode) {
       // Delta 试验（§5.4）：模型只产出变动字段，平台合并回完整状态
-      understanding = mergeStateDelta(previousUnderstanding, normalizedPayload.understanding);
+      understanding = mergeStateDelta(previousUnderstanding, normalizedPayload.understanding) as Record<string, unknown>;
     } else {
       understanding = mergeUnderstanding(previousUnderstanding, normalizedPayload);
     }
@@ -496,32 +512,32 @@ export function parseGoalConversationResponse(
     }
 
     const payloadNextQuestions = normalizedPayload.nextQuestions;
-    nextQuestions = Array.isArray(payloadNextQuestions) ? payloadNextQuestions : [];
+    nextQuestions = Array.isArray(payloadNextQuestions) ? payloadNextQuestions as string[] : [];
 
     // 本轮模型新输出的动机信号：delta 模式缺席=沿用上一轮；非 delta 覆盖
     const newMotivationSignal = normalizedPayload.motivation_signal ?? normalizedPayload.motivationSignal;
     const newMiFrames = normalizedPayload.mi_frames ?? normalizedPayload.miFrames;
     if (newMotivationSignal !== undefined && newMotivationSignal !== null) {
       motivationSignal = motivationSignal && typeof motivationSignal === 'object' && typeof newMotivationSignal === 'object'
-        ? { ...motivationSignal, ...newMotivationSignal }
+        ? { ...(motivationSignal as Record<string, unknown>), ...(newMotivationSignal as Record<string, unknown>) }
         : newMotivationSignal;
     }
     if (newMiFrames !== undefined && newMiFrames !== null) {
       miFrames = miFrames && typeof miFrames === 'object' && typeof newMiFrames === 'object' && !Array.isArray(miFrames) && !Array.isArray(newMiFrames)
-        ? { ...miFrames, ...newMiFrames }
+        ? { ...(miFrames as Record<string, unknown>), ...(newMiFrames as Record<string, unknown>) }
         : newMiFrames;
     }
 
     const payloadQuickReplies = normalizedPayload.quickReplies || parsedJson.hints?.quickReplies;
     if (Array.isArray(payloadQuickReplies)) {
-      quickReplies = payloadQuickReplies.map((item: string | QuickReply) => (
-        typeof item === 'string' ? { text: item } : { text: item.text, icon: item.icon }
+      quickReplies = payloadQuickReplies.map((item: unknown) => (
+        typeof item === 'string' ? { text: item } : { text: (item as QuickReply).text, icon: (item as QuickReply).icon }
       )).filter((item: QuickReply) => item.text && item.text.trim().length > 0);
     }
 
-    structuredData = normalizedPayload.structuredData;
-    confirmedProposal = normalizedPayload.confirmedProposal;
-    confidenceScores = normalizedPayload.confidenceScores;
+    structuredData = normalizedPayload.structuredData as Record<string, unknown> | null | undefined;
+    confirmedProposal = normalizedPayload.confirmedProposal as Record<string, unknown> | null | undefined;
+    confidenceScores = normalizedPayload.confidenceScores as Record<string, unknown> | null | undefined;
     clarification = normalizedPayload.clarification;
     nextAction = normalizeNextAction(normalizedPayload.nextAction);
     proposalAction = normalizeProposalAction(normalizedPayload.proposalAction);
@@ -543,7 +559,7 @@ export function parseGoalConversationResponse(
       if (goalMatch) understanding.real_problem = goalMatch[1].trim();
       if (baseMatch || timeMatch) {
         understanding.background = {
-          ...(understanding.background || {}),
+          ...asLooseRecord(understanding.background),
           ...(baseMatch ? { current_level: baseMatch[1].trim() } : {}),
           ...(timeMatch ? { expected_time: timeMatch[1].trim() } : {})
         };
@@ -652,10 +668,10 @@ export function parseGoalConversationResponse(
           structuredData,
           confirmedProposal,
           confidenceScores,
-          motivationSignal,
-          miFrames,
+          motivationSignal: motivationSignal as Record<string, unknown> | null,
+          miFrames: miFrames as Record<string, unknown> | null,
           // shadow 观测：仅在模型本轮确实产出时透出，保持既有 DTO 形状不变。
-          ...(clarification !== undefined ? { clarification } : {}),
+          ...(clarification !== undefined ? { clarification: clarification as Record<string, unknown> | null } : {}),
           ...(nextAction ? { nextAction } : {}),
           ...(proposalAction ? { proposalAction } : {})
         }
@@ -665,7 +681,7 @@ export function parseGoalConversationResponse(
 
   // Delta 试验（§5.4）量测：漏报率观测（emitted=模型本轮产出，merged=合并后全量）
   if (deltaOptions?.deltaMode) {
-    const emittedKeys = Object.keys(normalizedPayload.understanding || {}).length;
+    const emittedKeys = Object.keys((normalizedPayload.understanding || {}) as object).length;
     parsed.deltaStats = {
       mode: true,
       emittedUnderstandingKeys: emittedKeys,
@@ -681,12 +697,18 @@ export function parseGoalConversationResponse(
  * Accept legacy wrapper and input-shaped state fields, then give the parser one
  * canonical raw payload. The preferred model shape remains top-level fields.
  */
-export function normalizeGoalConversationModelPayload(parsedJson: any): Record<string, any> {
-  const topLevel = parsedJson && typeof parsedJson === 'object' ? parsedJson : {};
-  const legacy = topLevel.goalConversation && typeof topLevel.goalConversation === 'object'
-    ? topLevel.goalConversation
+export function normalizeGoalConversationModelPayload(parsedJson: unknown): Record<string, unknown> {
+  const topLevel: Record<string, unknown> = parsedJson && typeof parsedJson === 'object'
+    ? parsedJson as Record<string, unknown>
     : {};
-  const state = topLevel.state && typeof topLevel.state === 'object' ? topLevel.state : {};
+  const legacyRaw = topLevel.goalConversation;
+  const legacy: Record<string, unknown> = legacyRaw && typeof legacyRaw === 'object'
+    ? legacyRaw as Record<string, unknown>
+    : {};
+  const stateRaw = topLevel.state;
+  const state: Record<string, unknown> = stateRaw && typeof stateRaw === 'object'
+    ? stateRaw as Record<string, unknown>
+    : {};
 
   return {
     ...state,
@@ -766,22 +788,27 @@ export function assessGoalTeachingDrift(reply: string, stage: string): { valid: 
  * confirmedProposal。已有提案/已收口不拦；1-4 轮的正常采集不拦。
  */
 export function assessGoalConvergenceOverdue(
-  parsed: any,
-  input: any,
+  parsed: unknown,
+  input: unknown,
 ): { valid: boolean; failureReason?: string; violations?: string[] } {
+  const parsedRecord = asOptionalRecord(parsed);
+  const parsedState = asOptionalRecord(parsedRecord?.state);
   // 显式大幅转向本身会退回 understanding 并清空草稿；这不是“迟迟不收敛”，
   // 本轮不能触发收敛窗口重试（否则平台会把用户刚换的新方向又顶回旧方案）。
-  if (String(parsed?.proposalAction ?? parsed?.state?.proposalAction ?? '') === 'clear') {
+  if (String(parsedRecord?.proposalAction ?? parsedState?.proposalAction ?? '') === 'clear') {
     return { valid: true };
   }
-  const stage = String(parsed?.state?.stage ?? parsed?.stage ?? '');
+  const stage = String(parsedState?.stage ?? parsedRecord?.stage ?? '');
   if (stage === 'proposing' || stage === 'completed' || stage === 'ready') return { valid: true };
-  if (parsed?.confirmedProposal || parsed?.state?.confirmedProposal) return { valid: true };
+  if (parsedRecord?.confirmedProposal || parsedState?.confirmedProposal) return { valid: true };
 
-  const history = Array.isArray(input?.conversationHistory) ? input.conversationHistory : [];
-  const priorUserTurns = history.filter((m: any) => String(m?.role || '') === 'user').length;
+  const inputRecord = asOptionalRecord(input);
+  const rawHistory = inputRecord?.conversationHistory;
+  const history: unknown[] = Array.isArray(rawHistory) ? rawHistory : [];
+  const priorUserTurns = history.filter((m) => String(asOptionalRecord(m)?.role || '') === 'user').length;
   // 转向重置：clear 那一轮把窗口起点记到当时的用户轮次；之后按“起点之后”的轮数计。
-  const rawStart = Number(input?.previousState?.convergenceWindowStartUserTurn);
+  const previousState = asOptionalRecord(inputRecord?.previousState);
+  const rawStart = Number(previousState?.convergenceWindowStartUserTurn);
   const startTurn = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
   const userTurns = priorUserTurns + 1 - startTurn;
   if (userTurns < 5) return { valid: true };

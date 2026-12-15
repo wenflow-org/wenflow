@@ -22,7 +22,7 @@ describe('reclaimOrphanedTeachingOperations', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (withTransaction as jest.Mock).mockImplementation(async (fn: any) => fn(tx));
+    (withTransaction as jest.Mock).mockImplementation(async (fn: (txArg: typeof tx) => unknown) => fn(tx));
     tx.teaching_message_operations.updateMany.mockResolvedValue({ count: 2 });
     tx.session_finalization_operations.updateMany.mockResolvedValue({ count: 1 });
     tx.teaching_sessions.updateMany.mockResolvedValue({ count: 3 });

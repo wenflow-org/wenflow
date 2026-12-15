@@ -34,9 +34,21 @@ import { toErrorPayload } from '../../../core/app-error';
 
 const router = express.Router();
 registerAssistedBlackboxRoutes(router);
+type RouteHandler = (...args: unknown[]) => unknown;
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
 function post(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post);
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
+  );
+  const handle = layer!.route!.stack[layer!.route!.stack.length - 1].handle;
   return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next);
 }
 function response() {

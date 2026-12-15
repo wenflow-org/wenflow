@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：system.db mock 的 upsert 入参与读回文件无类型导出（对齐 auth.middleware 先例） */
 /**
  * 模型供应商注册表写服务（管理台 BYOK 编辑器后端）：
  * 写前三道闸（结构校验 / defaults 自洽 / 备份）、原子写与热重载、$header 保真、
@@ -19,11 +18,11 @@ jest.mock('../../../config/system-database', () => ({
     provider_secrets: {
       findUnique: async ({ where }: { where: { providerId: string } }) => mockSecretRows.get(where.providerId) ?? null,
       findMany: async () => [...mockSecretRows.values()],
-      upsert: async ({ where, create, update }: { where: { providerId: string }; create: any; update: any }) => {
+      upsert: async ({ where, create, update }: { where: { providerId: string }; create: { apiKey?: string | null; apiKeyEnv?: string | null }; update: { apiKey?: string | null; apiKeyEnv?: string | null } }) => {
         const prev = mockSecretRows.get(where.providerId);
         mockSecretRows.set(where.providerId, {
           providerId: where.providerId,
-          apiKey: update.apiKey ?? create.apiKey,
+          apiKey: (update.apiKey ?? create.apiKey) as string,
           apiKeyEnv: update.apiKeyEnv ?? create.apiKeyEnv ?? prev?.apiKeyEnv ?? null
         });
       },
@@ -113,8 +112,36 @@ function canonical(value: unknown, eol: '\n' | '\r\n'): string {
   return eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
 }
 
-function readFile(): any {
-  return JSON.parse(fs.readFileSync(tempConfig, 'utf-8'));
+interface RegistryModelEntry {
+  label?: string;
+  tier?: string;
+  vision?: boolean;
+  defaultMaxTokens?: number;
+  maxOutputTokens?: number;
+  reasoningEfforts?: unknown;
+  [key: string]: unknown;
+}
+
+interface RegistryProviderEntry {
+  name?: string;
+  enabled?: boolean;
+  baseUrl?: string;
+  apiKeyEnv?: string;
+  models: Record<string, RegistryModelEntry>;
+  [key: string]: unknown;
+}
+
+interface RegistryFile {
+  $header?: string;
+  $rules?: string[];
+  providers: Record<string, RegistryProviderEntry>;
+  aliases?: Record<string, string[]>;
+  defaults?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+function readFile(): RegistryFile {
+  return JSON.parse(fs.readFileSync(tempConfig, 'utf-8')) as RegistryFile;
 }
 
 function providerIds(): string[] {

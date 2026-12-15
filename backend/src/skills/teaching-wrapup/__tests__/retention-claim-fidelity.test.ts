@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * P1-11 输出保真：输入未提供 reviewHints 时，summary 不得出现
  * 「保持率 / 记忆保持 / 记得几成 + 数值」话术（编造量化记忆状态渲染给学生）。
@@ -116,7 +115,7 @@ describe('validateSessionWrapupParsedOutput：无 reviewHints 时的保持率话
 describe('findUnsupportedRetentionClaims / stripUnsupportedRetentionClaims', () => {
   it('hasReviewHints：缺失/空数组 = 无数据；非空 = 有数据', () => {
     expect(hasReviewHints(INPUT_NO_HINTS)).toBe(false)
-    expect(hasReviewHints({ ...INPUT_NO_HINTS, knowledgeContext: { reviewHints: [] } } as any)).toBe(false)
+    expect(hasReviewHints({ ...INPUT_NO_HINTS, knowledgeContext: { reviewHints: [] } })).toBe(false)
     expect(hasReviewHints(INPUT_WITH_HINTS)).toBe(true)
     expect(hasReviewHints(undefined)).toBe(false)
   })
@@ -186,7 +185,7 @@ describe('SessionWrapupAgent：违规输出经剥离后不渲染给学生（确�
   })
 
   it('主 prompt 直接返回违规 summary（重试未生效）→ 剥离后输出不含带数值的保持率断言', async () => {
-    const result = await sessionWrapupAgent.generate(INPUT_NO_HINTS as any)
+    const result = await sessionWrapupAgent.generate(INPUT_NO_HINTS)
     expect(result.summary.metricInterpretation.longTerm).not.toContain('保持率')
     expect(findUnsupportedRetentionClaims(result.summary, false)).toEqual([])
     // 其余内容保留（非 fallback 降级）
@@ -205,7 +204,7 @@ describe('SessionWrapupAgent：违规输出经剥离后不渲染给学生（确�
       },
       debug: { attempts: [], extractedJson: null, rawModelOutput: '' },
     })
-    const result = await sessionWrapupAgent.generate(INPUT_WITH_HINTS as any)
+    const result = await sessionWrapupAgent.generate(INPUT_WITH_HINTS)
     expect(result.summary.metricInterpretation.longTerm).toContain('42%')
   })
 })
@@ -219,17 +218,17 @@ describe('SessionWrapupAgent：违规输出经剥离后不渲染给学生（确�
  */
 describe('保持率分区只在有数据时出现（2026-12-05 根因修复）', () => {
   it('无 reviewHints → payload 里不出现该分区（连标签都没有）', () => {
-    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS as any, 'primary');
+    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS, 'primary');
     expect(prompt).not.toContain('【记忆保持率提示】');
   })
 
   it('evaluation-fallback 模式同样不出现', () => {
-    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS as any, 'evaluation-fallback');
+    const prompt = buildWrapupUserPrompt(INPUT_NO_HINTS, 'evaluation-fallback');
     expect(prompt).not.toContain('【记忆保持率提示】');
   })
 
   it('有 reviewHints → 分区出现且带 retrievability 数值', () => {
-    const prompt = buildWrapupUserPrompt(INPUT_WITH_HINTS as any, 'primary');
+    const prompt = buildWrapupUserPrompt(INPUT_WITH_HINTS, 'primary');
     expect(prompt).toContain('【记忆保持率提示】');
     expect(prompt).toContain('retrievability');
   })

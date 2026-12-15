@@ -86,7 +86,7 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     for (const table of tables) {
       db[table].deleteMany.mockResolvedValue({ count: 0 })
     }
-    mockTransaction.mockImplementation(async (work: (tx: any) => Promise<any>) => work(makeTx()))
+    mockTransaction.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) => work(makeTx()))
   })
 
   it('级联删除全部虚拟数据并返回清理清单', async () => {
@@ -139,7 +139,7 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
       method: 'DELETE',
       success: true
     }) })
-    const auditCall = (mockAuditCreate.mock.calls[0][0] as any).data
+    const auditCall = (mockAuditCreate.mock.calls[0][0] as { data: { afterJson: string; beforeJson: string } }).data
     const after = JSON.parse(auditCall.afterJson)
     expect(after.deletedTeachingSessions).toBe(3)
     expect(after.deletedEvidence).toBe(7)
@@ -215,7 +215,7 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
       targetId: 'profile-1',
       success: true
     }) })
-    const after = JSON.parse((mockAuditCreate.mock.calls[0][0] as any).data.afterJson)
+    const after = JSON.parse((mockAuditCreate.mock.calls[0][0] as { data: { afterJson: string } }).data.afterJson)
     expect(after.deletedMaterials).toBe(3)
     expect(after.accountDeleted).toBe(false)
   })

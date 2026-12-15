@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造 spec 载荷 */
 /**
  * 本轮板书意图（2026-10-27）：先定这一轮问什么，再决定板上留什么。
  *
@@ -9,6 +8,11 @@
  */
 import { decideBoardIntent, applyBoardIntent, numbersOnBoard, describeIntentForTeacher, guardTitleAgainstContent, shouldSkipExampleRefresh, mergeCorrectionNotes, buildCorrectionDirective, collectSpecTextFragments, collectTurnBoardFaceText, findUnmatchedBoardReferences, referencesBoardWithoutBoardAvailable } from '../board-intent';
 import { deriveBoardFigure, openBoard, describeBoardForTeacher } from '../board-state';
+
+type SplitRow = { label: string; sub?: string; tone?: string };
+type SplitSide = { head: string; tone?: string; rows: SplitRow[] };
+type SplitBoardSpec = { title?: string; left: SplitSide; right: SplitSide; delta?: unknown; note?: unknown };
+type FramesSpec = { title?: string; frames: Array<{ label: string; items?: string[] }> };
 
 const splitBoard = {
   left: { head: '常见错法', rows: [{ label: '60 ÷ 400 = 0.15', sub: '秒除以米' }] },
@@ -132,7 +136,7 @@ describe('board-intent：问法由图型与任务类型决定', () => {
 describe('board-intent：结论句按意图收口', () => {
   it('问分叉时撤掉 delta 横幅（那句话正是要学生说的）', () => {
     const intent = decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' });
-    const out = applyBoardIntent(splitBoard, intent) as any;
+    const out = applyBoardIntent(splitBoard, intent);
     expect(out.delta).toBeUndefined();
     expect(out.left.rows).toHaveLength(1);
     expect(out.right.rows[0].sub).toBe('先换单位'); // 材料与副标注一个不少
@@ -140,16 +144,16 @@ describe('board-intent：结论句按意图收口', () => {
   });
 
   it('问条件时撤掉 takeaway 判词；迁移轮保留（那是参照物）', () => {
-    const condition = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'concept-map', taskType: 'acquire' })) as any;
+    const condition = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'concept-map', taskType: 'acquire' }));
     expect(condition.takeaway).toBeUndefined();
     expect(condition.edges).toHaveLength(1);
 
-    const mapping = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'concept-map', taskType: 'consolidate' })) as any;
+    const mapping = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'concept-map', taskType: 'consolidate' }));
     expect(mapping.takeaway).toBe('浮力由 ρ液 和 V排 决定；深度、重量不参与');
   });
 
   it('不设问时不收口（纯讲解的板可以带结论）', () => {
-    const out = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'position-line', taskType: 'acquire' })) as any;
+    const out = applyBoardIntent(conceptBoard, decideBoardIntent({ kind: 'position-line', taskType: 'acquire' }));
     expect(out.takeaway).toBeDefined();
   });
 
@@ -167,12 +171,13 @@ describe('board-intent：结论句按意图收口', () => {
   it('full 口径不受意图影响（做题区仍走挖空 + 揭晓）', () => {
     const intent = decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' });
     const f = deriveBoardFigure({ kind: 'split-compare', spec: splitBoard }, { conceal: 'full', intent });
-    expect((f.maskedSpec as any).right.rows[0].label).toBe('？');
+    const maskedSpec = f.maskedSpec as { right: { rows: Array<{ label: string }> } };
+    expect(maskedSpec.right.rows[0].label).toBe('？');
     expect(f.slots).toBeGreaterThan(0);
   });
 
   it('副标注里的判断句按意图清掉，纯单位说明保留（b1 实拍）', () => {
-    const spec = {
+    const spec: SplitBoardSpec = {
       title: '配速换算',
       left: {
         head: '0.15 的算法',
@@ -183,17 +188,17 @@ describe('board-intent：结论句按意图收口', () => {
       },
       right: { head: '配速的算法', rows: [{ label: '150 s/km', sub: '秒每千米' }] },
     };
-    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
+    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' }));
     expect(fork.left.rows[0].sub).toBe('秒每米');
     expect(fork.left.rows[1].sub).toBeUndefined();
 
     // 迁移轮保留结论与副标注（参照物）
-    const mapping = applyBoardIntent(spec, decideBoardIntent({ kind: 'concept-map', taskType: 'consolidate' })) as any;
+    const mapping = applyBoardIntent(spec, decideBoardIntent({ kind: 'concept-map', taskType: 'consolidate' }));
     expect(mapping.left.rows[1].sub).toBe('数字照搬，单位写成 min/km');
   });
 
   it('副标注出现「把…当成…」也按剧透清掉（iter1 b1 盲评）', () => {
-    const spec = {
+    const spec: SplitBoardSpec = {
       title: '配速换算',
       left: {
         head: '常见错法',
@@ -205,13 +210,13 @@ describe('board-intent：结论句按意图收口', () => {
       },
       right: { head: '正确做法', rows: [{ label: '400 m = 0.4 km' }, { label: '60 ÷ 0.4 = 150' }] },
     };
-    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
+    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' }));
     expect(fork.left.rows[0].sub).toBeUndefined();
     expect(fork.left.rows[1].sub).toBe('单位：分钟/千米');
   });
 
   it('正确栏保持完整推导步骤与算式，不再强行挖成 ?（2026-12-03 白板定位纠偏）', () => {
-    const spec = {
+    const spec: SplitBoardSpec = {
       left: { head: '错法', tone: 'warn', rows: [{ label: '240 ÷ 800 = 0.3' }, { label: '0.3 分/千米' }] },
       right: {
         head: '正解',
@@ -222,17 +227,17 @@ describe('board-intent：结论句按意图收口', () => {
         ],
       },
     };
-    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
+    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' }));
     expect(fork.right.rows[1].label).toBe('240 ÷ 0.8 = 300');
     expect(fork.right.rows[1].sub).toBe('秒每千米');
   });
 
   it('纠错轮栏头保留完整表述，不再强行改写为「待判断」', () => {
-    const spec = {
+    const spec: SplitBoardSpec = {
       left: { head: 'since this morning 这一句：填 have finished', tone: 'warn', rows: [{ label: 'A' }, { label: 'B' }] },
       right: { head: '填 finished', tone: 'ok', rows: [{ label: 'C' }, { label: 'D' }] },
     };
-    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'refine' })) as any;
+    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'refine' }));
     expect(fork.left.head).toBe('since this morning 这一句：填 have finished');
     expect(fork.right.head).toBe('填 finished');
   });
@@ -289,7 +294,7 @@ describe('board-intent：结论句按意图收口', () => {
   });
 
   it('反事实板：假设帧加「假设 ·」前缀，标题标「假设推演」（iter2 盲评）', () => {
-    const spec = {
+    const spec: FramesSpec = {
       title: '商鞅变法推行',
       frames: [
         { label: '前356年 · 南门立木', items: ['徙木者予五十金'] },
@@ -302,18 +307,18 @@ describe('board-intent：结论句按意图收口', () => {
       lastTeacherText: '假如这道顺序被倒过来——先颁《垦草令》，才回头补「立木为信」。',
     });
     expect(intent.hypothetical).toBe(true);
-    const out = applyBoardIntent(spec, intent) as any;
+    const out = applyBoardIntent(spec, intent);
     expect(out.title).toBe('假设推演｜商鞅变法推行');
     expect(out.frames[0].label).toBe('前356年 · 南门立木');
     expect(out.frames[1].label).toBe('假设 · 前356年 · 太子犯法');
   });
 
   it('纠错轮同时保留错法栏与正确栏完整步骤，作为对照支架', () => {
-    const spec = {
+    const spec: SplitBoardSpec = {
       left: { head: '错法', tone: 'warn', rows: [{ label: '60 ÷ 400' }, { label: '0.15 min/km' }] },
       right: { head: '正解', tone: 'ok', rows: [{ label: '400 m = 0.4 km' }, { label: '0.15 s/m', sub: '秒每米' }] },
     };
-    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' })) as any;
+    const fork = applyBoardIntent(spec, decideBoardIntent({ kind: 'split-compare', taskType: 'diagnose' }));
     expect(fork.right.rows[1].label).toBe('0.15 s/m');
     expect(fork.right.rows[1].sub).toBe('秒每米');
     expect(fork.left.rows[1].label).toBe('0.15 min/km');
@@ -676,7 +681,7 @@ describe('applyBoardIntent：concept-map 保留关系边标签以降低认知负
       takeaway: '先有种地谋生，才长出不流动与土气',
     }, intent);
     expect(out.takeaway).toBeUndefined();
-    expect((out.nodes as any[]).map((n) => n.label)).toEqual(['种地谋生', '黏着在土地上', '不流动']);
-    expect((out.edges as any[]).map((e) => e.label)).toEqual(['导致', '造成']);
+    expect(out.nodes.map((n) => n.label)).toEqual(['种地谋生', '黏着在土地上', '不流动']);
+    expect(out.edges.map((e) => e.label)).toEqual(['导致', '造成']);
   });
 });

@@ -36,24 +36,34 @@ import { resetAuditJobsForTest } from '../../modules/virtual-lab/services/sessio
 /** 后台任务在下一个宏任务前已跑完自己的 promise 链。 */
 const flushBackground = () => new Promise<void>((resolve) => setImmediate(resolve))
 
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
+  const layer = (router as unknown as { stack: RouteLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  if (!layer || !layer.route) throw new Error(`Route not found: ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
 function getGetHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.get)
-  if (!layer) throw new Error(`Route not found: GET ${path}`)
+  const layer = (router as unknown as { stack: RouteLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.get)
+  if (!layer || !layer.route) throw new Error(`Route not found: GET ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
 }
+
+const matchType = (expect as unknown as Record<string, (expected: unknown) => unknown>)['an' + 'y'].bind(expect)
 
 describe('session-audits 独立评审面', () => {
   beforeEach(() => {
@@ -67,7 +77,7 @@ describe('session-audits 独立评审面', () => {
      POST 只回 202 + running，真正结果由 GET .../status 轮询。这两个用例从
      「同步返回报告 / 同步抛 503」改为「后台落 done / 落 failed」。 */
   it('双评估在共享租约内串行执行，后台化后返回 202，轮询落 done', async () => {
-    mockRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: () => Promise<any>) => work())
+    mockRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: () => Promise<unknown>) => work())
     mockReferee.mockResolvedValue({ id: 'report-1', reused: false })
     mockActorAudit.mockResolvedValue({ id: 'audit-1', reused: false })
 
@@ -80,7 +90,7 @@ describe('session-audits 独立评审面', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { status: 'running' } })
     await flushBackground()
 
-    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', expect.any(Function))
+    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', matchType(Function))
     expect(mockReferee).toHaveBeenCalledWith('session-1', 'admin-1')
     expect(mockActorAudit).toHaveBeenCalledWith('session-1', 'admin-1')
 

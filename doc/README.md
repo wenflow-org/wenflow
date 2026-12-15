@@ -1,9 +1,9 @@
 # 设计文档索引
 
 > 类型：索引导航（doc/ 全量文档的分类导航、推荐阅读路径与仓库结构地图）
-> 摘要：`doc/` 只收现行有效的规范、设计方案、参考资料与结果台账；本页是唯一入口，按「读者任务」和「文档类型」两个维度组织，每篇文档在此登记且仅登记一次。
+> 摘要：`doc/` 只收现行有效的规范、设计方案与参考资料；本页是唯一入口，按「读者任务」和「文档类型」两个维度组织，每篇文档在此登记且仅登记一次。
 
-> 收录范围：`doc/` 只收**现行有效**的规范、设计方案、参考资料与正在执行的台账（`REFACTOR_ROADMAP_2026-12.md`、`REFACTOR_BACKLOG_2026-12.md`）。一次性过程材料（报告、审计、调研快照、设计过程稿）留在本机 `doc/local/` 或 `docs/`（已 gitignore，不入库）。新增文档须满足 [CONTRIBUTING.md 附录 A](../CONTRIBUTING.md) 的格式要求，并由 `npm run docs:format:check` 校验。
+> 收录范围：`doc/` 只收**现行有效**的规范、设计方案与参考资料。过程材料（报告、审计、调研快照、设计过程稿、路线图与积压清单）留在本机 `doc/local/`、`docs/` 或 `doc/architecture/REFACTOR_*.md`（已 gitignore，不入库）。新增文档须满足 [CONTRIBUTING.md 附录 A](../CONTRIBUTING.md) 的格式要求，并由 `npm run docs:format:check` 校验。
 
 ---
 
@@ -20,7 +20,6 @@
 | 查环境变量 | 2.3 的 ENVIRONMENT_VARIABLES | [部署指南](../DEPLOYMENT.md) |
 | 用虚拟学习者做评测 | 2.4 的 VIRTUAL_LEARNER_DESIGN | 2.4 的 VIRTUAL_LEARNER_CHAIN、VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT |
 | 找教育学依据 | 2.5 的 EDUCATIONAL_THEORY_MAP | 2.5 的 DIAGRAM_PEDAGOGY_RESEARCH |
-| 了解重构进度 | 2.1 的 REFACTOR_ROADMAP_2026-12 | 2.1 的 REFACTOR_BACKLOG_2026-12 |
 
 ## 2. 按文档类型浏览
 
@@ -38,8 +37,6 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
-| [REFACTOR_ROADMAP_2026-12.md](architecture/REFACTOR_ROADMAP_2026-12.md) | 结果台账 | 系统性治理与重构执行清单、量化基线与逐轮验证记录 |
-| [REFACTOR_BACKLOG_2026-12.md](architecture/REFACTOR_BACKLOG_2026-12.md) | 结果台账 | 改造项与外部审计项合并清单（状态以路线图为准） |
 
 ### 2.2 开发指南与自动生成物（[guides/](guides/)）
 

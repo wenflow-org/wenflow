@@ -10,14 +10,27 @@ jest.mock('../../utils/logger', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() }
 }));
 
+import type { Request, Response } from 'express';
 import prisma from '../../config/database';
 import { adminAuditMiddleware, resetAuditDedupWindow } from '../../middleware/admin-audit.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 
 const create = prisma.admin_audit_logs.create as jest.Mock;
 
-function createRequest(overrides: Record<string, unknown> = {}): any {
-  return {
+interface TestRequest {
+  method: string;
+  baseUrl: string;
+  path: string;
+  originalUrl: string;
+  body: Record<string, unknown>;
+  headers: Record<string, string>;
+  ip: string;
+  params: Record<string, unknown>;
+  user: { userId: string; email: string; isAdmin: boolean; sessionType: string };
+}
+
+function createRequest(overrides: Partial<TestRequest> = {}): Request {
+  const request: TestRequest = {
     method: 'POST',
     baseUrl: '/api/admin/users',
     path: '/',
@@ -29,11 +42,20 @@ function createRequest(overrides: Record<string, unknown> = {}): any {
     user: { userId: 'admin-1', email: 'admin@example.com', isAdmin: true, sessionType: 'admin' },
     ...overrides
   };
+  return request as unknown as Request;
 }
 
-function createResponse(statusCode = 200) {
+interface TestResponse {
+  locals: Record<string, unknown>;
+  statusCode: number;
+  on(event: string, cb: () => void): TestResponse;
+  emit(event: string): void;
+  getHeader(name: string): string | undefined;
+}
+
+function createResponse(statusCode = 200): Response & TestResponse {
   const listeners: Record<string, () => void> = {};
-  const res: any = {
+  const res: TestResponse = {
     locals: {},
     statusCode,
     on(event: string, cb: () => void) {
@@ -47,7 +69,7 @@ function createResponse(statusCode = 200) {
       return undefined;
     }
   };
-  return res;
+  return res as unknown as Response & TestResponse;
 }
 
 describe('adminAuditMiddleware', () => {
@@ -80,7 +102,7 @@ describe('adminAuditMiddleware', () => {
       afterJson: null,
       requestJson: JSON.stringify({ email: 'a@b.com', name: 'alice' })
     });
-    expect(data.durationMs).toEqual(expect.any(Number));
+    expect(typeof data.durationMs).toBe('number');
   });
 
   it('记录 ACP 响应头 X-Trace-Id（审计 → 执行日志关联键）', () => {

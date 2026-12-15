@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';

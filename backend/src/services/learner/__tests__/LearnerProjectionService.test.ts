@@ -2,7 +2,67 @@ import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { learnerProjectionService } from '../LearnerProjectionService';
-function heavySnapshot() {
+import type { LearnerSnapshot } from '../../../agents/profile-learner-model-agent/types';
+
+interface TestSnapshot {
+  snapshotVersion: string;
+  scope: { userId: string; mode: string };
+  freshness: { generatedAt?: string; confidence?: number; basedOn: Record<string, unknown> };
+  profile: {
+    userId?: string;
+    name?: string | null;
+    cognitive?: Record<string, unknown>;
+    learning?: { level?: number };
+    preferences?: Record<string, unknown>;
+    emotional?: Record<string, unknown>;
+    narratives?: { long: string };
+    history?: { events: string[] };
+    narrativeInsights?: { practicePreferenceNote?: string; surfaceGoal?: string };
+  };
+  dynamicState: {
+    metrics: { lss: number; ktl: number; lf: number; lsb: number };
+    recentTrend: string;
+    fatigueRisk: string;
+    recommendedPacing: string;
+    recentSessionQuality?: string;
+    recommendedInteraction?: { style: string };
+  };
+  learningControlState: { paceMode: string };
+  replanSignal: Record<string, unknown>;
+  teachingHints: {
+    promptEnhancement: string;
+    recommendedApproach: string;
+    emphasize: unknown[];
+    avoid: unknown[];
+    riskFactors: string[];
+  };
+  knowledgeMemory: {
+    globalSignals: { masteredConcepts: string[]; fragileConcepts: string[]; strugglingConcepts: string[] };
+    globalBackground: {
+      reusableFoundations: string[];
+      blockedFoundations: string[];
+      conceptLedger: Array<Record<string, unknown>>;
+      recurringConfusions: Array<Record<string, unknown>>;
+      transferSignals?: Array<Record<string, unknown>>;
+    };
+    currentPath?: {
+      learningPathId: string;
+      pathTitle: string;
+      progress: Record<string, unknown>;
+      currentPosition: Record<string, unknown>;
+      prerequisiteGaps: Array<Record<string, unknown>>;
+      milestoneProgress: Array<Record<string, unknown>>;
+      taskMastery: Array<Record<string, unknown>>;
+      conceptStates: Array<Record<string, unknown>>;
+      recentEvidence: Array<Record<string, unknown>>;
+    };
+  };
+}
+
+const asLearnerSnapshot = (snapshot: TestSnapshot): LearnerSnapshot =>
+  snapshot as unknown as LearnerSnapshot;
+
+function heavySnapshot(): TestSnapshot {
   return {
     snapshotVersion: 'learner-snapshot-v1',
     scope: { userId: 'u1', mode: 'path' },
@@ -33,7 +93,7 @@ function heavySnapshot() {
         recentEvidence: Array.from({ length: 80 }, (_, i) => ({ type: 'task-completed', conceptKeys: [`e${i}`] })),
       },
     },
-  } as any;
+  };
 }
 
 const heavyPath = {
@@ -72,8 +132,8 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
       recommendedInteraction: { style: 'socratic' },
     };
 
-    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(snapshot, null);
-    const s: any = learnerSnapshot;
+    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(snapshot), null);
+    const s = learnerSnapshot;
 
     expect(s.freshness).toBeUndefined();
     expect(s.profile.narratives).toBeUndefined();
@@ -105,7 +165,7 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
       summarySource: 'model',
       evaluationSource: 'model',
     };
-    const out: any = learnerProjectionService.toGuidanceWrapup(wrapup);
+    const out = learnerProjectionService.toGuidanceWrapup(wrapup) as Record<string, unknown>;
     for (const dropped of ['runtimeEnvelope', 'shadowDeterministic', 'closureAudit', 'sources', 'summarySource', 'evaluationSource']) {
       expect(out[dropped]).toBeUndefined();
     }
@@ -138,36 +198,39 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
   });
 
   it('裁剪掉 path.aiPromptTemplate（上下文膨胀主因）', () => {
-    const { path } = learnerProjectionService.toGuidanceProjection(heavySnapshot(), heavyPath);
+    const { path } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(heavySnapshot()), heavyPath);
     expect(path).not.toHaveProperty('aiPromptTemplate');
-    expect((path as any).title).toBe('T');
-    expect((path as any).milestones).toEqual([{ id: 'm1', title: 'M1', stageNumber: 1, status: 'active' }]);
+    expect(path!.title).toBe('T');
+    expect(path!.milestones).toEqual([{ id: 'm1', title: 'M1', stageNumber: 1, status: 'active' }]);
   });
 
   it('裁剪掉 knowledgeMemory 明细，只保留 globalSignals 与顶部台账', () => {
-    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(heavySnapshot(), heavyPath);
-    const km: any = learnerSnapshot.knowledgeMemory;
+    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(heavySnapshot()), heavyPath);
+    const km = learnerSnapshot.knowledgeMemory;
     expect(km.globalSignals).toEqual({ masteredConcepts: ['m1'], fragileConcepts: ['f1'], strugglingConcepts: ['s1'] });
     expect(km.globalBackground.conceptLedger.length).toBeLessThanOrEqual(8);
     expect(km.globalBackground.recurringConfusions.length).toBeLessThanOrEqual(5);
-    expect(km.currentPath.taskMastery).toEqual([]);
-    expect(km.currentPath.conceptStates).toEqual([]);
-    expect(km.currentPath.recentEvidence).toEqual([]);
+    expect(km.currentPath!.taskMastery).toEqual([]);
+    expect(km.currentPath!.conceptStates).toEqual([]);
+    expect(km.currentPath!.recentEvidence).toEqual([]);
     // 保留文案需要的定位信息
-    expect(km.currentPath.learningPathId).toBe('lp1');
-    expect(km.currentPath.prerequisiteGaps.length).toBe(1);
+    expect(km.currentPath!.learningPathId).toBe('lp1');
+    expect(km.currentPath!.prerequisiteGaps.length).toBe(1);
   });
 
   it('对最小快照（缺 knowledgeMemory）保持健壮', () => {
-    const { learnerSnapshot, path } = learnerProjectionService.toGuidanceProjection({ freshness: { basedOn: {} } } as any, null);
+    const { learnerSnapshot, path } = learnerProjectionService.toGuidanceProjection(
+      { freshness: { basedOn: {} } } as unknown as LearnerSnapshot,
+      null,
+    );
     expect(path).toBeNull();
-    expect((learnerSnapshot as any).knowledgeMemory.globalSignals).toBeDefined();
-    expect((learnerSnapshot as any).knowledgeMemory.currentPath).toBeUndefined();
+    expect(learnerSnapshot.knowledgeMemory.globalSignals).toBeDefined();
+    expect(learnerSnapshot.knowledgeMemory.currentPath).toBeUndefined();
   });
 
   it('投影后体积远小于原始（数量级下降）', () => {
     const original = JSON.stringify({ learner: heavySnapshot(), path: heavyPath });
-    const { learnerSnapshot, path } = learnerProjectionService.toGuidanceProjection(heavySnapshot(), heavyPath);
+    const { learnerSnapshot, path } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(heavySnapshot()), heavyPath);
     const projected = JSON.stringify({ learner: learnerSnapshot, path });
     expect(original.length).toBeGreaterThan(120000);
     expect(projected.length).toBeLessThan(20000);
@@ -175,7 +238,7 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
   });
 
   it('toReviewProjection 只保留状态摘要与知识线索', () => {
-    const review = learnerProjectionService.toReviewProjection(heavySnapshot());
+    const review = learnerProjectionService.toReviewProjection(asLearnerSnapshot(heavySnapshot()));
     expect(review.learnerDigest.metrics).toEqual({ lss: 4, ktl: 5, lf: 3, lsb: 1 });
     expect(review.learnerDigest.trend).toBe('stable');
     expect(review.knowledgeDigest.mastered).toEqual(['m1']);
@@ -192,17 +255,17 @@ describe('LearnerProjectionService.toGuidanceProjection', () => {
     snapshot.knowledgeMemory.globalBackground.transferSignals = Array.from({ length: 6 }, (_, i) => ({
       conceptKey: `t${i}`, label: `T${i}`, readiness: 'high', confidence: 0.8,
     }));
-    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(snapshot, null);
-    const signals = (learnerSnapshot as any).knowledgeMemory.globalBackground.transferSignals;
+    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(snapshot), null);
+    const signals = learnerSnapshot.knowledgeMemory.globalBackground.transferSignals;
     expect(signals).toHaveLength(3);
     expect(signals[0].conceptKey).toBe('t0');
   });
 
   it('globalBackground.transferSignals 缺失时投影回落空数组（不抛错）', () => {
-    const snapshot = heavySnapshot() as any;
+    const snapshot = heavySnapshot();
     delete snapshot.knowledgeMemory.globalBackground.transferSignals;
-    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(snapshot, null);
-    expect((learnerSnapshot as any).knowledgeMemory.globalBackground.transferSignals).toEqual([]);
+    const { learnerSnapshot } = learnerProjectionService.toGuidanceProjection(asLearnerSnapshot(snapshot), null);
+    expect(learnerSnapshot.knowledgeMemory.globalBackground.transferSignals).toEqual([]);
   });
 });
 
@@ -215,7 +278,7 @@ describe('toPlanningProjection（新建路径时的难度校准证据）', () =>
         globalBackground: { reusableFoundations: [], blockedFoundations: [], conceptLedger: [], recurringConfusions: [], transferSignals: [] },
       },
     };
-    expect(learnerProjectionService.toPlanningProjection(empty as any)).toBeNull();
+    expect(learnerProjectionService.toPlanningProjection(empty as unknown as LearnerSnapshot)).toBeNull();
   });
 
   it('有学习历史 → 带上证据与节奏，且各项截断（有界）', () => {
@@ -223,7 +286,7 @@ describe('toPlanningProjection（新建路径时的难度校准证据）', () =>
     // 造足量概念，验证截断
     snapshot.knowledgeMemory.globalSignals.fragileConcepts = Array.from({ length: 30 }, (_, i) => `f${i}`);
     snapshot.knowledgeMemory.globalSignals.strugglingConcepts = Array.from({ length: 30 }, (_, i) => `s${i}`);
-    const projection = learnerProjectionService.toPlanningProjection(snapshot as any)!;
+    const projection = learnerProjectionService.toPlanningProjection(asLearnerSnapshot(snapshot))!;
     expect(projection.hasLearningHistory).toBe(true);
     expect(projection.metrics).toEqual({ lss: 4, ktl: 5, lf: 3, lsb: 1 });
     expect(projection.recommendedPacing).toBe('moderate');
@@ -243,7 +306,7 @@ describe('toPlanningProjection（新建路径时的难度校准证据）', () =>
     snapshot.knowledgeMemory.globalSignals = { masteredConcepts: [], fragileConcepts: [], strugglingConcepts: [] };
     snapshot.knowledgeMemory.globalBackground.blockedFoundations = [];
     snapshot.knowledgeMemory.globalBackground.recurringConfusions = [];
-    expect(learnerProjectionService.toPlanningProjection(snapshot as any)?.conceptLedgerSize).toBe(60);
+    expect(learnerProjectionService.toPlanningProjection(asLearnerSnapshot(snapshot))?.conceptLedgerSize).toBe(60);
   });
 });
 
@@ -257,29 +320,29 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
     { conceptKey: '判断两个元素间的对齐关系', label: '判断两个元素间的对齐关系', familiarity: 'practiced', transferReadiness: 'medium', misconceptionRisk: 'low', sourcePaths: ['p1'], sourceTasks: ['t1'], evidenceCount: 2 },
     { conceptKey: '独立概念', label: '独立概念', familiarity: 'seen', transferReadiness: 'low', misconceptionRisk: 'low', sourcePaths: ['p1'], sourceTasks: [], evidenceCount: 1 },
   ];
-  const snapshot = {
+  const snapshot: TestSnapshot = {
     ...heavySnapshot(),
     knowledgeMemory: {
       ...heavySnapshot().knowledgeMemory,
       globalBackground: { ...heavySnapshot().knowledgeMemory.globalBackground, conceptLedger: mergedLedger },
     },
-  } as any;
+  };
 
   it('台账行 1:1 透传（上游 conceptId 归并结果不被投影层再拆分/再合并）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshot);
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshot));
     expect(projection.backgroundKnowledge.recentConceptLedger).toEqual(mergedLedger);
     expect(projection.backgroundKnowledge.recentConceptLedger).toHaveLength(2);
   });
 
   it('名字作展示接口：mastered/fragile/struggling 与台账 label 原样输出（不按 conceptKey 改写）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshot);
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshot));
     expect(projection.relevantKnowledge.mastered).toEqual(heavySnapshot().knowledgeMemory.globalSignals.masteredConcepts);
     expect(projection.backgroundKnowledge.recentConceptLedger[0].label).toBe('判断两个元素间的对齐关系');
   });
 
   // issue #196：transferSignals 此前不进任何投影响应（无确定性消费方），现送达课堂投影并被 teaching-turn 规则读取。
   it('backgroundKnowledge 透传 transferSignals（有界截断，供课堂读取）', () => {
-    const withSignals = {
+    const withSignals: TestSnapshot = {
       ...heavySnapshot(),
       knowledgeMemory: {
         ...heavySnapshot().knowledgeMemory,
@@ -290,8 +353,8 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
           })),
         },
       },
-    } as any;
-    const projection = learnerProjectionService.toTeachingProjection(withSignals);
+    };
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(withSignals));
     expect(projection.backgroundKnowledge.transferSignals).toHaveLength(8);
     expect(projection.backgroundKnowledge.transferSignals[0].conceptKey).toBe('ts0');
   });
@@ -304,7 +367,7 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
   // path-planning 白名单里也已有 masteredConcepts。从课堂投影摘除是省 token，不是断链；
   // 台账本体仍留在 globalBackground，供 guidance/review 投影使用。
   it('globalBackground 台账项被消费侧投影逐一承载（reusableFoundations 为有意例外）', () => {
-    const withAll = {
+    const withAll: TestSnapshot = {
       ...heavySnapshot(),
       knowledgeMemory: {
         ...heavySnapshot().knowledgeMemory,
@@ -316,8 +379,8 @@ describe('toTeachingProjection · 概念身份接口（kcid 读取侧契约）',
           transferSignals: [{ conceptKey: 't1', label: 'T1', readiness: 'high', confidence: 0.8 }],
         },
       },
-    } as any;
-    const bk = learnerProjectionService.toTeachingProjection(withAll).backgroundKnowledge;
+    };
+    const bk = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(withAll)).backgroundKnowledge;
     // 课堂投影不再带 reusableFoundations（有意的省 token，不是漏接）
     expect('reusableFoundations' in bk).toBe(false);
     expect(bk.blockedFoundations.length).toBeGreaterThan(0);
@@ -345,7 +408,7 @@ describe('toTeachingProjection · 跨课结论送达（#183）', () => {
     reasonCodes: ['fatigue_high', 'lesson_imbalance'],
   };
 
-  function snapshotWithConsequences() {
+  function snapshotWithConsequences(): TestSnapshot {
     const snapshot = heavySnapshot();
     snapshot.dynamicState.fatigueRisk = 'high';
     snapshot.dynamicState.recommendedPacing = 'slow';
@@ -355,14 +418,14 @@ describe('toTeachingProjection · 跨课结论送达（#183）', () => {
   }
 
   it('fatigueRisk 随 liveState 送达（减速结论不再被裁）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshotWithConsequences());
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshotWithConsequences()));
     expect(projection.liveState.fatigueRisk).toBe('high');
     // 同一份 liveState 的节奏结论保持一致（两者同源，不应一有一无）
     expect(projection.liveState.recommendedPacing).toBe('slow');
   });
 
   it('teachingHints.riskFactors 随投影送达（不再只保留 4 个键）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshotWithConsequences());
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshotWithConsequences()));
     expect(projection.teachingHints.riskFactors).toEqual(['连续高强度', '卡点未解']);
     // 原有 4 个键不因补齐而丢失
     expect(projection.teachingHints).toEqual(expect.objectContaining({
@@ -374,14 +437,14 @@ describe('toTeachingProjection · 跨课结论送达（#183）', () => {
   });
 
   it('replanSignal 随投影送达（重排结论不再是 dashboard 专属）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshotWithConsequences());
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshotWithConsequences()));
     expect(projection.replanSignal).toEqual(replanSignal);
     // 与重排投影同源同值：两处给下游的必须是同一个信号，不是各算一份
-    expect(learnerProjectionService.toReplanProjection(snapshotWithConsequences())?.signal).toEqual(projection.replanSignal);
+    expect(learnerProjectionService.toReplanProjection(asLearnerSnapshot(snapshotWithConsequences()))?.signal).toEqual(projection.replanSignal);
   });
 
   it('投影键集 ⊇ 课堂提示词实际引用的 learner.<key>（防再次一处声明一处裁掉）', () => {
-    const projection = learnerProjectionService.toTeachingProjection(snapshotWithConsequences()) as unknown as Record<string, unknown>;
+    const projection = learnerProjectionService.toTeachingProjection(asLearnerSnapshot(snapshotWithConsequences())) as unknown as Record<string, unknown>;
     const promptPath = path.resolve(__dirname, '../../../../../prompts/core/teaching-turn.yaml');
     const doc = yaml.load(fs.readFileSync(promptPath, 'utf8')) as { rules?: unknown[] };
     const ruleText = (doc.rules || []).filter((rule): rule is string => typeof rule === 'string').join('\n');

@@ -101,14 +101,16 @@ describe('模拟时钟接线审计（防退化）', () => {
   });
 
   it('后台执行链接线（2026-10-29 审计 M-18/M-15 回归守卫）', () => {
-    // M-18：完课续章是课后即发即忘的后台语义，必须经 runBackgroundTask 剥离请求级
-    // abortSignal（acp-context 把 res('close') 接到 abort，响应一结束 scenario-designer
-    // 调用即被连带取消）；不得退回裸 `void import(...)` 派发。
+    // M-18：完课续章是课后即发即忘的后台语义，迁入 durability 队列后由 followup worker
+    // 执行（入队即脱离请求级 abortSignal；acp-context 把 res('close') 接到 abort，响应一结束
+    // scenario-designer 调用即被连带取消）。守卫：必须走 enqueueStoryChapterJob，
+    // 不得退回裸 `void import(...)` 派发。
     const lifecycle =
       read('services/ai-teaching/teaching-session-lifecycle.ts') +
       '\n' +
       read('services/ai-teaching/teaching-session-end.ts');
-    expect(lifecycle).toMatch(/runBackgroundTask\('story-chapter\.on-session-completed'/);
+    expect(lifecycle).toMatch(/enqueueStoryChapterJob\(/);
+    expect(lifecycle).not.toMatch(/runBackgroundTask\('story-chapter\.on-session-completed'/);
     expect(lifecycle).not.toMatch(/void import\('\.\.\/\.\.\/modules\/virtual-lab\/services\/story-chapter\.service'\)/);
 
     // M-15①：autopilot 执行主体按会话/画像解析并叠绑模拟钟（否则链内 simulatedNowOr()
