@@ -21,6 +21,7 @@ export * from './platform';
 export * from './skills';
 export * from './health';
 export * from './ops';
+export * from './topicPacks';
 export * from './virtualLearners';
 export * from './security';
 

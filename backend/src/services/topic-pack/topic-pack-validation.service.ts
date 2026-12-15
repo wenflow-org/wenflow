@@ -1,0 +1,653 @@
+/**
+ * 开放专题包 —— 后台验课（三期）。
+ *
+ * 一次验课 = 一个专题包 + 两个不同 goalType 的虚拟学习者画像：
+ *   建会话（绑 topicPackId，与 C 端入口走同一条注入链）→ 跑 Goal 到收敛 → 触发 Path 生成 →
+ *   等路径就绪 → 收集路径结构 / 资料引用覆盖 / 边界 canary 命中 / 单会话成本。
+ *
+ * 为什么是「两个画像」：同一套资料边界，在不同起点画像上应该给出体量不同的路径；
+ * 只跑一个画像无法区分「专题边界有效」和「恰好这个画像本来就这样」。
+ *
+ * 为什么异步：Goal→Path 单画像实测量级是分钟级，HTTP 同步等待必然超时。
+ * 运行状态落 `topic_pack_validation_runs`，路由层用 GET 轮询；后台任务用
+ * `runBackgroundTask` 注册（服务关闭时 drain，不静默丢跑批）。
+ *
+ * 边界：本服务只做**编排与读数**。会话/路径/成本的真值仍在 virtual_sessions /
+ * learning_paths / agent_call_logs；本表只存本次运行的快照，便于抽屉直接展示与复盘重跑。
+ */
+import prisma from '../../config/database';
+import telemetryPrisma from '../../config/telemetry-database';
+import { logger } from '../../utils/logger';
+import { createSessionForProfile } from '../../modules/virtual-lab/session-factory';
+import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { summarizeCosts } from '../cost/model-cost';
+import { extractMaterialUsageFromTemplate } from '../materials/material-usage.service';
+import { runWithContext } from '../../gateway/api-gateway/context';
+import { isTopicStatus, scopeListFromColumn, type TopicStatus } from './topic-pack.contract';
+import { findTopicPackById, listPackMaterialRows } from './topic-pack.repo';
+import { TopicPackError } from './topic-pack.service';
+
+export interface ValidationPersonaPick {
+  profileId: string;
+  name: string;
+  goalType: string;
+}
+
+export interface ValidationPersonaResult {
+  profileId: string;
+  name: string;
+  goalType: string;
+  sessionId: string | null;
+  conversationId: string | null;
+  status: 'pending' | 'goal_not_converged' | 'path_ready' | 'path_timeout' | 'failed';
+  pathId: string | null;
+  pathTitle: string | null;
+  stageCount: number;
+  taskCount: number;
+  /** 被引用的包内资料数 / 包内资料总数 */
+  referencedMaterials: number;
+  materialCount: number;
+  /** 未逐字核对的引用不会有——这里只看有没有引用落在包内资料上 */
+  materialRefCount: number;
+  /** 排除项出现在路径里的命中数（必须为 0） */
+  canaryHits: Array<{ term: string; where: string }>;
+  /** 单会话 token / 近似金额（单价未配置时 usd=null） */
+  promptTokens: number;
+  completionTokens: number;
+  usd: number | null;
+  error: string | null;
+}
+
+export interface ValidationSummary {
+  personaCount: number;
+  pathReady: number;
+  /** 路径里出现排除项的总命中数（G1 门：必须为 0） */
+  canaryHits: number;
+  /** 至少引用一份包内资料的画像数 */
+  personasWithRefs: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+  totalUsd: number | null;
+}
+
+interface PersonaCandidateRow {
+  id: string;
+  profile: string;
+  tags: string | null;
+  learningGoal: string;
+  userId: string | null;
+}
+
+function parseTags(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function displayNameOf(profileJson: string): string {
+  try {
+    const parsed = JSON.parse(profileJson || '{}') as Record<string, unknown>;
+    const seed = (parsed.personaSeed || {}) as Record<string, unknown>;
+    // builtin 预置画像把 nameHint 放在档案根上；卡库派生画像可能包在 personaSeed 里。
+    const name = String(
+      seed.nickname || seed.nameHint || parsed.nickname || parsed.nameHint || parsed.name || ''
+    ).trim();
+    return name || '虚拟学习者';
+  } catch {
+    return '虚拟学习者';
+  }
+}
+
+/** goalType 从 tags 中取（builtin 写入 `goalType` 段；自建卡可能没有 ⇒ 归为 unknown）。 */
+function goalTypeOf(tags: string[]): string {
+  const known = new Set([
+    'exam_prep', 'foundation_building', 'skill_acquisition', 'career_switch',
+    'interest_exploration', 'problem_solving', 'mastery', 'work', 'study', 'life',
+  ]);
+  return tags.find((tag) => known.has(tag)) || 'unknown';
+}
+
+/**
+ * 选两个图像：优先 goalType 不同的画像（同类型则依次补位）。
+ * 只考虑**有账号的实例**——纯档案卡不能开会话（virtual_sessions.userId 是必填外键）。
+ */
+export async function pickValidationPersonas(
+  options: { profileIds?: string[]; count?: number } = {}
+): Promise<ValidationPersonaPick[]> {
+  const count = Math.max(1, Math.min(4, Number(options.count) || 2));
+  const explicit = Array.isArray(options.profileIds) ? options.profileIds.map(String).filter(Boolean) : [];
+  if (explicit.length) {
+    const rows = await prisma.virtual_learner_profiles.findMany({
+      where: { id: { in: explicit }, userId: { not: null } },
+      select: { id: true, profile: true, tags: true, learningGoal: true, userId: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const picked: ValidationPersonaPick[] = [];
+    for (const id of explicit) {
+      const row = byId.get(id);
+      if (!row) continue;
+      picked.push({
+        profileId: row.id,
+        name: displayNameOf(row.profile),
+        goalType: goalTypeOf(parseTags(row.tags)),
+      });
+    }
+    if (!picked.length) throw new TopicPackError('所选画像不可用（需要已派生、带账号的虚拟学习者）');
+    return picked.slice(0, count);
+  }
+
+  // 优先预置画像：builtin 带有稳定 goalType 与展示名，两个画像的差异才是可解释的
+  // （自建/批量派生画像多数没有 goalType 标签，验课结果会退化成「两个 unknown」）。
+  const builtinRows = (await prisma.virtual_learner_profiles.findMany({
+    where: { userId: { not: null }, source: 'builtin' },
+    orderBy: [{ updatedAt: 'desc' }],
+    take: 40,
+    select: { id: true, profile: true, tags: true, learningGoal: true, userId: true },
+  })) as PersonaCandidateRow[];
+  const rows = builtinRows.length >= count
+    ? builtinRows
+    : ((await prisma.virtual_learner_profiles.findMany({
+        where: { userId: { not: null } },
+        orderBy: [{ updatedAt: 'desc' }],
+        take: 60,
+        select: { id: true, profile: true, tags: true, learningGoal: true, userId: true },
+      })) as PersonaCandidateRow[]);
+  if (!rows.length) {
+    throw new TopicPackError('还没有可用的虚拟学习者实例：请先在虚拟学习者页派生或加载画像');
+  }
+  const picked: ValidationPersonaPick[] = [];
+  const usedGoals = new Set<string>();
+  for (const row of rows) {
+    const goalType = goalTypeOf(parseTags(row.tags));
+    if (usedGoals.has(goalType)) continue;
+    usedGoals.add(goalType);
+    picked.push({ profileId: row.id, name: displayNameOf(row.profile), goalType });
+    if (picked.length >= count) break;
+  }
+  // 画像种类不足（都同 goalType）时依次补位，仍然只取有账号的实例
+  for (const row of rows) {
+    if (picked.length >= count) break;
+    if (picked.some((item) => item.profileId === row.id)) continue;
+    picked.push({ profileId: row.id, name: displayNameOf(row.profile), goalType: goalTypeOf(parseTags(row.tags)) });
+  }
+  return picked;
+}
+
+/** 路径正文里出现排除项 = 边界失守：扫描模板与里程碑/任务标题、描述。 */
+function scanCanaryHits(text: string, terms: string[], where: string): Array<{ term: string; where: string }> {
+  const lower = text.toLowerCase();
+  const hits: Array<{ term: string; where: string }> = [];
+  for (const term of terms) {
+    if (!term) continue;
+    if (lower.includes(term.toLowerCase())) hits.push({ term, where });
+  }
+  return hits;
+}
+
+async function collectPathMetrics(input: {
+  pathId: string;
+  packMaterialIds: string[];
+  excludeTerms: string[];
+}): Promise<{
+  pathTitle: string | null;
+  stageCount: number;
+  taskCount: number;
+  referencedMaterials: number;
+  materialRefCount: number;
+  canaryHits: Array<{ term: string; where: string }>;
+}> {
+  const path = await prisma.learning_paths.findUnique({
+    where: { id: input.pathId },
+    select: {
+      title: true,
+      name: true,
+      aiPromptTemplate: true,
+      milestones: { select: { title: true, description: true, subtasks: { select: { title: true, description: true } } } },
+    },
+  });
+  if (!path) {
+    return { pathTitle: null, stageCount: 0, taskCount: 0, referencedMaterials: 0, materialRefCount: 0, canaryHits: [] };
+  }
+  let usage: { adoptedIds: Set<string>; refCounts: Map<string, number> } = { adoptedIds: new Set(), refCounts: new Map() };
+  try {
+    const template = path.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : null;
+    usage = extractMaterialUsageFromTemplate(template);
+  } catch {
+    // 模板损坏按零引用处理（不阻断验课读数）
+  }
+  const packIdSet = new Set(input.packMaterialIds);
+  const referenced = new Set<string>();
+  let materialRefCount = 0;
+  for (const id of usage.adoptedIds) if (packIdSet.has(id)) referenced.add(id);
+  for (const [id, n] of usage.refCounts) {
+    if (packIdSet.has(id)) {
+      referenced.add(id);
+      materialRefCount += n;
+    }
+  }
+
+  // Canary 只扫**学习者可见的路径结构**（路径名 + 里程碑/任务标题与描述）。
+  // 不扫 aiPromptTemplate：模板里带着 normalizedInput.topicScope.exclude 原文，
+  // 扫它必然命中排除项自身——2026-12-07 真实跑批就吃到这个假阳性。
+  // 也不扫 materialRefs 引文：资料原文合法地提到「本岗位不做销售成单话术」，
+  // 引用它是正常行为，不算边界失守。
+  const canaryHits: Array<{ term: string; where: string }> = [];
+  canaryHits.push(...scanCanaryHits(path.name || path.title || '', input.excludeTerms, 'path-title'));
+  let taskCount = 0;
+  for (const milestone of path.milestones || []) {
+    canaryHits.push(...scanCanaryHits(`${milestone.title}\n${milestone.description || ''}`, input.excludeTerms, 'milestone'));
+    for (const task of milestone.subtasks || []) {
+      taskCount += 1;
+      canaryHits.push(...scanCanaryHits(`${task.title}\n${task.description || ''}`, input.excludeTerms, 'task'));
+    }
+  }
+
+  return {
+    pathTitle: path.name || path.title || null,
+    stageCount: (path.milestones || []).length,
+    taskCount,
+    referencedMaterials: referenced.size,
+    materialRefCount,
+    canaryHits,
+  };
+}
+
+async function sessionCost(sessionId: string): Promise<{
+  promptTokens: number;
+  completionTokens: number;
+  usd: number | null;
+}> {
+  const rows = await telemetryPrisma.agent_call_logs.findMany({
+    where: { sessionId },
+    select: { model: true, promptTokens: true, completionTokens: true },
+  });
+  const summary = summarizeCosts(rows.map((row) => ({
+    model: row.model || '',
+    promptTokens: row.promptTokens ?? 0,
+    completionTokens: row.completionTokens ?? 0,
+  })));
+  // 未定价调用（单价表没有该模型）时 totalUsd 仍为 0——这里要区分「0 元」与「算不出」：
+  // 全部调用都未定价就返回 null，绝不拿 0 冒充成本。
+  const usd = summary.pricedCalls > 0 ? summary.totalUsd : null;
+  return {
+    promptTokens: rows.reduce((sum, row) => sum + (row.promptTokens ?? 0), 0),
+    completionTokens: rows.reduce((sum, row) => sum + (row.completionTokens ?? 0), 0),
+    usd,
+  };
+}
+
+/**
+ * 跑一个画像：建会话 → Goal 逐轮推进到收敛 → 触发 Path → 等就绪。
+ * 复用 coordinator 的既有能力，不复制 Goal 循环逻辑。
+ */
+async function runPersona(input: {
+  packId: string;
+  persona: ValidationPersonaPick;
+  pathWaitMs: number;
+  goalRounds: number;
+}): Promise<ValidationPersonaResult> {
+  const base: ValidationPersonaResult = {
+    profileId: input.persona.profileId,
+    name: input.persona.name,
+    goalType: input.persona.goalType,
+    sessionId: null,
+    conversationId: null,
+    status: 'pending',
+    pathId: null,
+    pathTitle: null,
+    stageCount: 0,
+    taskCount: 0,
+    referencedMaterials: 0,
+    materialCount: 0,
+    materialRefCount: 0,
+    canaryHits: [],
+    promptTokens: 0,
+    completionTokens: 0,
+    usd: null,
+    error: null,
+  };
+  try {
+    // 验课不让人工挑故事：显式取故事池第一个（storyIndex=0）。
+    // 一人多故事时 createSessionForProfile 强制要求指定，缺省会抛「必须指定 storyId」。
+    const session = await createSessionForProfile(input.persona.profileId, {
+      storyIndex: 0,
+      topicPackId: input.packId,
+    });
+    if (!session) {
+      return { ...base, status: 'failed', error: '虚拟学习者不存在或故事池为空' };
+    }
+    base.sessionId = session.id;
+    const result = await runWithContext(
+      {
+        userId: session.userId,
+        sourceEntry: 'simulation',
+        callerAgent: 'simulation-agent',
+        sessionId: session.id,
+      },
+      () => drivePersonaSession(input, session, base)
+    );
+    return result;
+  } catch (error) {
+    logger.warn('[topic-pack-validation] 画像跑批失败', {
+      packId: input.packId,
+      profileId: input.persona.profileId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ...base, status: 'failed', error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * 会话驱动主体（已绑请求上下文）：Goal 逐轮推进 → 触发 Path → 等就绪。
+ * 拆出来是因为 runWithContext 的回调不能复用外层 try/catch 的变量作用域；
+ * 这里的异常由 runPersona 的外层 catch 统一收口。
+ */
+async function drivePersonaSession(
+  input: { packId: string; persona: ValidationPersonaPick; pathWaitMs: number; goalRounds: number },
+  session: { id: string; userId: string },
+  base: ValidationPersonaResult
+): Promise<ValidationPersonaResult> {
+  // Goal 逐轮推进（与 autopilot 的 assisted 语义一致：收敛即停，不越过路径生成）
+  let converged = false;
+  let lastError: string | null = null;
+  for (let round = 0; round < input.goalRounds; round += 1) {
+    const step = await simulationCoordinator.runLeasedExclusive(session.id, () =>
+      simulationCoordinator.executeSingleStep({ sessionId: session.id, userId: session.userId, mode: 'auto-loop' })
+    );
+    if (step.goalReady) {
+      converged = true;
+      break;
+    }
+    if (step.learnerEnded || step.noPath) {
+      return {
+        ...base,
+        status: 'goal_not_converged',
+        error: step.learnerEnded ? '学习者在 Goal 阶段离场' : '平台分诊为不排课，未生成路径',
+      };
+    }
+    if (!step.success) {
+      lastError = step.error || 'Goal 推进失败';
+      break;
+    }
+  }
+  if (!converged) {
+    return { ...base, status: 'goal_not_converged', error: lastError || `Goal 在 ${input.goalRounds} 轮内未收敛` };
+  }
+
+  // 会话 id 由首次推进后落库的 goalConversationId 提供（step 结果不直接回传它）
+  const afterGoal = await prisma.virtual_sessions.findUnique({
+    where: { id: session.id },
+    select: { goalConversationId: true },
+  });
+  base.conversationId = afterGoal?.goalConversationId ?? null;
+
+  // 触发路径生成并等就绪
+  await simulationCoordinator.runLeasedExclusive(session.id, async () => {
+    await simulationCoordinator.advanceToPathGeneration(session.id);
+  });
+  const fresh = await prisma.virtual_sessions.findUnique({
+    where: { id: session.id },
+    select: { learningPathId: true },
+  });
+  const pathId = fresh?.learningPathId ?? null;
+  if (!pathId) {
+    return { ...base, status: 'path_timeout', error: '路径未生成（learningPathId 为空）' };
+  }
+  base.pathId = pathId;
+  const wait = await simulationCoordinator.waitForPathReady(session.id, pathId, input.pathWaitMs);
+  if (!wait.ready) {
+    return { ...base, status: 'path_timeout', error: wait.reason || '路径未在时限内就绪' };
+  }
+  return { ...base, status: 'path_ready' };
+}
+
+export interface StartValidationResult {
+  runId: string;
+  status: 'running';
+  personae: ValidationPersonaPick[];
+}
+
+const VALIDATION_RUNNING_MESSAGE = '这个方向已有一轮验课在跑，等它结束再试';
+
+/**
+ * 本进程仍在跑的验课。验课是进程内后台任务，服务有实例锁（单实例），所以进程重启后
+ * DB 里剩下的 running 行没人会在收尾——不在这里面的 running 行就是僵尸。
+ */
+const liveValidationRunIds = new Set<string>();
+
+/** 正在起跑的方向：堵上「查有没有在跑」到「建运行记录」之间的窗口，同一进程的并发请求在这里互斥。 */
+const startingPackIds = new Set<string>();
+
+/**
+ * 启动一次验课（立即返回 runId，后台继续跑）。
+ * 调用方（路由）不需要等待：前端按 runId 轮询 `getValidationRun`。
+ *
+ * 同一方向同时只跑一轮：验课是真实计费的模型调用，重复点、两个人同时点不能各起一轮。
+ */
+export async function startTopicPackValidation(
+  packId: string,
+  operatorId: string | null,
+  options: {
+    profileIds?: string[];
+    count?: number;
+    /** 单画像 Goal 轮次上限（默认 18）；测试可注入小值 */
+    goalRounds?: number;
+    /** 路径等待上限（默认 10 分钟）；测试可注入小值 */
+    pathWaitMs?: number;
+  } = {}
+): Promise<StartValidationResult> {
+  const pack = await findTopicPackById(packId);
+  if (!pack) throw new TopicPackError('方向不存在', 404);
+  if (isTopicStatus(pack.status) && pack.status === 'archived') {
+    throw new TopicPackError('已归档的方向不能验课', 409);
+  }
+  const materials = await listPackMaterialRows(pack.id);
+  if (!materials.length) throw new TopicPackError('方向还没有资料，先加资料再验课', 409);
+
+  if (startingPackIds.has(pack.id)) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
+  startingPackIds.add(pack.id);
+  let personae: ValidationPersonaPick[];
+  let run: { id: string };
+  try {
+    // 先对账僵尸运行：重启前留下的 running 行没人收尾，不对账的话会一直拦着这个方向的验课。
+    await failInterruptedValidationRuns(pack.id);
+    const running = await prisma.topic_pack_validation_runs.findFirst({
+      where: { packId: pack.id, status: 'running' },
+      select: { id: true },
+    });
+    if (running) throw new TopicPackError(VALIDATION_RUNNING_MESSAGE, 409);
+
+    personae = await pickValidationPersonas(options);
+    run = await prisma.topic_pack_validation_runs.create({
+      data: {
+        packId: pack.id,
+        status: 'running',
+        requestedBy: operatorId,
+        personaCount: personae.length,
+        profileIds: JSON.stringify(personae.map((p) => p.profileId)),
+      },
+    });
+  } finally {
+    startingPackIds.delete(pack.id);
+  }
+  const runId = run.id;
+  liveValidationRunIds.add(runId);
+
+  const goalRounds = Math.max(1, Number(options.goalRounds) || 18);
+  const pathWaitMs = Math.max(1000, Number(options.pathWaitMs) || 10 * 60_000);
+  const materialIds = materials.map((row) => row.materialId).filter(Boolean);
+  const excludeTerms = scopeListFromColumn(pack.scopeExclude);
+  const packStatus = (isTopicStatus(pack.status) ? pack.status : 'draft') as TopicStatus;
+
+  runBackgroundTask(
+    'topic-pack.validation',
+    async () => {
+      try {
+        const results: ValidationPersonaResult[] = [];
+        for (const persona of personae) {
+          const result = await runPersona({ packId: pack.id, persona, pathWaitMs, goalRounds });
+          if (result.pathId) {
+            const metrics = await collectPathMetrics({ pathId: result.pathId, packMaterialIds: materialIds, excludeTerms });
+            Object.assign(result, metrics, { materialCount: materialIds.length });
+          } else {
+            result.materialCount = materialIds.length;
+          }
+          if (result.sessionId) {
+            const cost = await sessionCost(result.sessionId);
+            Object.assign(result, cost);
+          }
+          results.push(result);
+        }
+        const summary: ValidationSummary = {
+          personaCount: results.length,
+          pathReady: results.filter((r) => r.status === 'path_ready').length,
+          canaryHits: results.reduce((sum, r) => sum + r.canaryHits.length, 0),
+          personasWithRefs: results.filter((r) => r.referencedMaterials > 0).length,
+          totalPromptTokens: results.reduce((sum, r) => sum + r.promptTokens, 0),
+          totalCompletionTokens: results.reduce((sum, r) => sum + r.completionTokens, 0),
+          totalUsd: summarizeUsd(results),
+        };
+        await prisma.topic_pack_validation_runs.update({
+          where: { id: runId },
+          data: {
+            status: results.every((r) => r.status === 'failed') ? 'failed' : 'completed',
+            resultsJson: JSON.stringify(results),
+            summaryJson: JSON.stringify(summary),
+            finishedAt: new Date(),
+          },
+        });
+        logger.info('[topic-pack-validation] 验课完成', {
+          runId,
+          packId: pack.id,
+          packStatus,
+          pathReady: summary.pathReady,
+          canaryHits: summary.canaryHits,
+        });
+      } catch (error) {
+        // 跑批中途抛出来也要收尾，否则这一行永远停在 running，页面一直转「跑批中」。
+        await prisma.topic_pack_validation_runs
+          .update({
+            where: { id: runId },
+            data: {
+              status: 'failed',
+              error: `验课中途出错：${error instanceof Error ? error.message : String(error)}`,
+              finishedAt: new Date(),
+            },
+          })
+          .catch((writeError) => {
+            logger.warn('[topic-pack-validation] 验课出错后写失败状态也失败', {
+              runId,
+              packId: pack.id,
+              error: writeError instanceof Error ? writeError.message : String(writeError),
+            });
+          });
+        throw error;
+      } finally {
+        liveValidationRunIds.delete(runId);
+      }
+    },
+    { packId: pack.id, runId },
+    { sourceEntry: 'simulation' }
+  );
+
+  return { runId, status: 'running', personae };
+}
+
+function summarizeUsd(results: Array<{ usd: number | null }>): number | null {
+  const known = results.map((r) => r.usd).filter((v): v is number => typeof v === 'number');
+  if (!known.length) return null;
+  return Math.round(known.reduce((sum, v) => sum + v, 0) * 1e6) / 1e6;
+}
+
+export interface ValidationRunView {
+  id: string;
+  packId: string;
+  status: 'running' | 'completed' | 'failed';
+  personaCount: number;
+  requestedBy: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  results: ValidationPersonaResult[];
+  summary: ValidationSummary | null;
+}
+
+function parseJsonSafe<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function getValidationRun(runId: string): Promise<ValidationRunView> {
+  const run = await prisma.topic_pack_validation_runs.findUnique({ where: { id: runId } });
+  if (!run) throw new TopicPackError('验课记录不存在', 404);
+  const status = run.status === 'completed' || run.status === 'failed' ? run.status : 'running';
+  return {
+    id: run.id,
+    packId: run.packId,
+    status,
+    personaCount: run.personaCount,
+    requestedBy: run.requestedBy,
+    startedAt: run.startedAt.toISOString(),
+    finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
+    error: run.error,
+    results: parseJsonSafe<ValidationPersonaResult[]>(run.resultsJson, []),
+    summary: parseJsonSafe<ValidationSummary | null>(run.summaryJson, null),
+  };
+}
+
+/**
+ * 僵尸运行对账：验课是进程内后台任务，进程重启即消失，DB 里却会留下 running 的行。
+ * 不在本进程在跑集合里的 running 行一定是僵尸——标失败并写明原因。不做这一步，
+ * 页面会一直显示「跑批中」，单飞检查也会一直拦着这个方向的验课。
+ * 传 packId 只对账这一个方向（起跑前调用）；不传则全量（启动时调用）。
+ */
+export async function failInterruptedValidationRuns(packId?: string): Promise<number> {
+  const runningRows = await prisma.topic_pack_validation_runs.findMany({
+    where: { status: 'running', ...(packId ? { packId } : {}) },
+    select: { id: true },
+  });
+  const zombieIds = runningRows.map((row) => row.id).filter((id) => !liveValidationRunIds.has(id));
+  if (!zombieIds.length) return 0;
+  const result = await prisma.topic_pack_validation_runs.updateMany({
+    where: { id: { in: zombieIds }, status: 'running' },
+    data: {
+      status: 'failed',
+      error: '验课中途停止（服务重启或任务异常退出），请重新验课',
+      finishedAt: new Date(),
+    },
+  });
+  if (result.count > 0) {
+    logger.info('[topic-pack-validation] 已对账中断的验课运行', { count: result.count, packId: packId ?? null });
+  }
+  return result.count;
+}
+
+/** 最近 N 次验课（抽屉直接展示最新一次，列表页可看历史）。 */
+export async function listValidationRuns(packId: string, limit = 10): Promise<ValidationRunView[]> {
+  const rows = await prisma.topic_pack_validation_runs.findMany({
+    where: { packId },
+    orderBy: { startedAt: 'desc' },
+    take: Math.max(1, Math.min(50, limit)),
+  });
+  return rows.map((run) => ({
+    id: run.id,
+    packId: run.packId,
+    status: (run.status === 'completed' || run.status === 'failed' ? run.status : 'running') as ValidationRunView['status'],
+    personaCount: run.personaCount,
+    requestedBy: run.requestedBy,
+    startedAt: run.startedAt.toISOString(),
+    finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
+    error: run.error,
+    results: parseJsonSafe<ValidationPersonaResult[]>(run.resultsJson, []),
+    summary: parseJsonSafe<ValidationSummary | null>(run.summaryJson, null),
+  }));
+}

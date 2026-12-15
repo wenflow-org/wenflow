@@ -136,6 +136,10 @@ export interface GoalConversationEnvelope {
         collected?: Record<string, unknown>;
         /** 分诊结论：服务层确实产出时才下发（缺席 = 该分支不适用） */
         responseTriage?: GoalResponseTriage | null;
+        /** 显式挂载列表（GET 恢复直投影）：null/缺省=未声明（自动扫库语义），数组（含 []）=显式口径 */
+        materialIds?: string[] | null;
+        /** 方向归属（开放专题包入口创建的会话；普通会话缺席） */
+        topicPackId?: string | null;
       };
     };
   };

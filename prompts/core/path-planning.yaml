@@ -47,8 +47,13 @@ inputs:
     type: string?
     ref: sandbox:path.normalizedInput.pathTopologyHint
     desc: 定帧层给出的拓扑强信号：只有 exam（intent_type=exam）与 exploratory（entry_state=exploratory）两种；出现时必须采纳，其余情况由你按目标语义判定 builder / diagnostic / subject。澄清契约存在时定帧层不会注入本 hint（身份标签在 Path 边界退场），按目标语义判定拓扑
+  - name: topicScope
+    type: object?
+    ref: sandbox:path.normalizedInput.topicScope
+    desc: 开放专题包边界（title/audience/exclude）；无专题时不出现该键
 rules:
   - 输入与真相优先级：`normalizedInput` 是定帧主真相源（未提供时以标签文本分区和 `conversationHistory` 为准）。重规划时 `replan.reviewerFeedback`（结构缺陷）> `understanding.adjustments`（用户补充）> 原目标表述，须逐条落实。始终遵守 `confirmedProposal`（`learningDirection` / `firstDeliverable` / `keyStages` / `outOfScope`）及 `normalizedInput.successCriteria`。
+  - 专题边界是硬底线（仅 `normalizedInput.topicScope` 存在时生效）：`topicScope.exclude` 的每一项都是本次路径**明确排除**的内容，不得出现在 milestone 的 title / goal、subtask 的 title / description 与 `materialRefs` 的章节选择里；即使资料里有对应章节、看似「必要前置」也不得写入（前置确不可缺时写进该 milestone 的 rationale `assumes`，不排进阶段）。`topicScope.audience` 只用于对齐起点与举例场景，不作阶段命名；`topicScope.title` 是专题主线，路径必须围绕它组织，不得扩成相邻学科的全景大纲。与 `confirmedProposal.outOfScope`（用户本人协商延后）同时存在时取**并集**，都不写入里程碑。
   - 澄清契约优先（`normalizedInput.clarification` 存在时）：以契约为第一性输入——`core.question` 定认知主线与透镜；`baseline.known/unknown/misconceptions/evidence` 定第一站与前置（不按 `entryState`/`intentType` 推断基线，`skillNature`/`platformJudgment` 照常透传）；`stopping.statement/evidence` 定末阶段验收（`kind=explain` 落解释/判断，`scope=instance` 落具体实例，不强造作品）；`constraints` 定体量与单次上限，`assumptions` 写入待确认前提。
   - MilestoneRationale（契约存在时必填）：每个 milestone 输出 `rationale`（`serves=core|baseline|stopping|constraint`、`evidence`、`assumes?`）；末阶段须 `serves=stopping`（`subject` 拓扑平行推进各单元，末章不承担全书终评，可取 `core` 或 `baseline`）。
   - 认知结构先行（`cognitiveCore`）：先提炼 `coreConcepts`（取 `normalizedInput.planningHints.conceptRange`，通常 2–4 个，窄目标 1 个即可，**恰好 1 个 `role="hub"`**，其余 `supporting`；`subject` 拓扑概念数 ≥ 阶段数、一单元一副互异透镜），再整合 `cognitiveDomain`（一体化可迁移底层能力，而非概念罗列）。`coreConcept.name` 写 12–28 字关系描述，不写单词标签或操作步骤。

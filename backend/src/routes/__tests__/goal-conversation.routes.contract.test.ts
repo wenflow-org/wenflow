@@ -13,10 +13,16 @@ jest.mock('../../middleware/auth.middleware', () => ({
   authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn() } }));
+// 专题归属在路由层解析（学习者对专题无感）：真实解析器会查库，这里整体替掉。
+const mockResolveLearnerTopicPack = jest.fn();
+jest.mock('../../services/topic-pack/topic-pack.service', () => ({
+  resolveLearnerTopicPack: (...args: unknown[]) => mockResolveLearnerTopicPack(...args),
+}));
 
 import router from '../goal-conversation';
 import { PathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import { toErrorPayload } from '../../core/app-error';
+import prisma from '../../config/database';
 
 type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown
 
@@ -128,6 +134,8 @@ function expectPublicGoalEnvelope(response: unknown, expected: {
 describe('goal-conversation public route contracts', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockResolveLearnerTopicPack.mockReset();
+    mockResolveLearnerTopicPack.mockResolvedValue(null);
   });
 
   it('projects POST /start into the public agent-output-v1 DTO', async () => {
@@ -147,6 +155,67 @@ describe('goal-conversation public route contracts', () => {
     expectPublicGoalEnvelope(res.json.mock.calls[0][0], {
       conversationId: 'conversation-created',
       runtimeEnvelope: result.runtimeEnvelope,
+    });
+  });
+
+  // 专题对学习者无感（2026-12-13）：会话归属在路由层解析——显式 topicPackId → 入口链接的
+  // slug + 口令 → 部署默认专题，取第一个成立的；解析不出 = 普通会话，下传选项不带专题。
+  it('POST /start 解析出专题时，把专题 id 作为 topicPackId 交给编排器', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    mockResolveLearnerTopicPack.mockResolvedValue({ scope: { id: 'pack-1' }, materialIds: ['m-1'] });
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习二次函数' }, topicSlug: ' adult-attachment ', topicCode: ' ab12 ' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: undefined,
+      topicSlug: 'adult-attachment',
+      topicCode: 'ab12',
+    });
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习二次函数', expect.objectContaining({
+      topicPackId: 'pack-1',
+    }));
+  });
+
+  it('POST /start 解析不出专题：引用照常交给解析器，下传选项不带专题', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习 SQL' }, topicPackId: 'pack-closed' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: 'pack-closed',
+      topicSlug: undefined,
+      topicCode: undefined,
+    });
+    const options = mockRequirementOrchestrator.start.mock.calls[0][2];
+    expect(options.topicPackId).toBeUndefined();
+    expect(options).not.toHaveProperty('topicSlug');
+    expect(options).not.toHaveProperty('topicCode');
+  });
+
+  it('POST /start 非法形态的专题引用按未提供处理', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习 SQL' }, topicPackId: 'x'.repeat(65), topicSlug: 123, topicCode: '' },
+    }, res);
+
+    expect(mockResolveLearnerTopicPack).toHaveBeenCalledWith({
+      topicPackId: undefined,
+      topicSlug: undefined,
+      topicCode: undefined,
     });
   });
 
@@ -508,5 +577,73 @@ describe('goal-conversation public route contracts', () => {
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBe('先确认一下你平时用什么器具？');
     });
+  });
+});
+
+// 专题对学习者无感：上面的用例替掉了解析器；这里用真实解析器打隔离库，验证
+// 「请求体里的链接 slug → 真实查库 → 专题 id 下传编排器」这一段粘合。
+describe('POST /start 与真实解析器的粘合（隔离库）', () => {
+  const actualResolver = jest.requireActual('../../services/topic-pack/topic-pack.service') as {
+    resolveLearnerTopicPack: typeof mockResolveLearnerTopicPack;
+  };
+
+  const cleanup = async () => {
+    await prisma.topic_pack_materials.deleteMany({ where: { packId: 'pack-route-1' } });
+    await prisma.topic_packs.deleteMany({ where: { id: 'pack-route-1' } });
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    mockResolveLearnerTopicPack.mockReset();
+    mockResolveLearnerTopicPack.mockImplementation(actualResolver.resolveLearnerTopicPack);
+    await cleanup();
+  });
+
+  afterAll(cleanup);
+
+  it('链接 slug 查到开放中的包：专题 id 下传给编排器', async () => {
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true },
+    });
+
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, res);
+
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('链接指向未开入口的包、库里也没有部署默认专题：普通会话，不报错', async () => {
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'draft', entryEnabled: false },
+    });
+
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, res);
+
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+    expect(res.status).not.toHaveBeenCalledWith(500);
+  });
+
+  it('部署默认专题：请求不带任何引用也会绑定', async () => {
+    const previous = process.env.DEFAULT_TOPIC_PACK_SLUG;
+    process.env.DEFAULT_TOPIC_PACK_SLUG = 'route-default';
+    try {
+      await prisma.topic_packs.create({
+        data: { id: 'pack-route-1', slug: 'route-default', title: '部署默认专题', status: 'active', entryEnabled: true },
+      });
+      const handler = getRouteHandler('/start');
+      const res = createResponse();
+      await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' } } }, res);
+
+      expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBe('pack-route-1');
+    } finally {
+      if (previous === undefined) delete process.env.DEFAULT_TOPIC_PACK_SLUG;
+      else process.env.DEFAULT_TOPIC_PACK_SLUG = previous;
+    }
   });
 });

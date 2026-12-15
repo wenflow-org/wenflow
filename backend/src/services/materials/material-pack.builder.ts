@@ -36,6 +36,12 @@ import type {
 
 /** 单次最多带上几份附件（再多会挤占路径提示词预算）。 */
 export const MAX_UPLOAD_MATERIAL_PACKS = 3;
+/**
+ * 开放专题包的单包资料份数上限（2026-12-07）：专题包可挂 12 份，
+ * 与 `GOAL_MATERIAL_ATTACH_LIMIT` 的专题档、`TOPIC_PATH_MATERIAL_LIMITS.maxMaterials` 同数。
+ * 非专题请求仍走 MAX_UPLOAD_MATERIAL_PACKS=3——存量行为不变。
+ */
+export const MAX_TOPIC_PACK_MATERIALS = 12;
 /** 单个包最多几个章节 / 几条要点。要点上限 ≈ 每章一条（contextual retrieval 语境前缀的载体，2026-09-24）。 */
 export const MAX_PACK_SECTIONS = 24;
 export const MAX_PACK_KEY_POINTS = 24;
@@ -324,6 +330,12 @@ export interface UploadedMaterialPackOptions {
   limit?: number;
   /** 调用方已选好的记录；传入后不再重复排序/读取列表。 */
   records?: MaterialRecord[];
+  /**
+   * 单份记录的**归属键**覆盖（2026-12-07 开放专题包）。
+   * 缺省按 userId 读；专题包资料落在 `topic-<packId>` 目录，需要按记录来源分别读。
+   * 返回空值表示沿用 userId。
+   */
+  ownerKeyOf?: (record: MaterialRecord) => string | null | undefined;
 }
 
 function resolveUploadedRecords(userId: string, options: UploadedMaterialPackOptions): MaterialRecord[] {
@@ -360,7 +372,7 @@ export function buildUploadedMaterialPacks(
   const packs: MaterialPackResult[] = [];
   for (const record of records) {
     try {
-      const found = readMaterial(userId, record.id);
+      const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
       if (!found) continue;
       packs.push(buildPackFromMaterial(found.record, found.markdown));
     } catch {
@@ -382,7 +394,7 @@ export async function buildUploadedMaterialPacksAsync(
   const packs: MaterialPackResult[] = [];
   for (const record of records) {
     try {
-      const found = readMaterial(userId, record.id);
+      const found = readMaterial(options.ownerKeyOf?.(record)?.trim() || userId, record.id);
       if (!found) continue;
       packs.push(await buildPackFromMaterialAsync(found.record, found.markdown));
     } catch {

@@ -5,7 +5,12 @@ import { recordDegradation } from '../degradation-telemetry';
 import { assessPlanningSourceHonesty } from '../../services/learning/generation/stage-subtask-quality';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import { auditMilestoneRationales, isClarificationEnforceEnabled } from '../../services/learning/goal-clarification-contract';
-import { buildPromptFriendlyMaterials, type PromptMaterial } from '../../services/materials/material-prompt-projection';
+import {
+  buildPromptFriendlyMaterials,
+  hasTopicPackScope,
+  limitsForMaterialScope,
+  type PromptMaterial,
+} from '../../services/materials/material-prompt-projection';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import { normalizeMaterialRefs } from '../../services/materials/material-refs';
 import { formatScopeForPrompt, measureScopeCoverage, type SubjectScope } from '../../services/learning/subject-scopes';
@@ -409,6 +414,47 @@ export function buildPromptFriendlyClarification(clarification: unknown) {
   };
 }
 
+/**
+ * 开放专题包边界声明 → 提示词友好投影（2026-12-07）。
+ *
+ * 只保留模型需要遵守的三项：专题名、适用对象、排除项。
+ * `include` 不进提示词——它是给运营看的作用域说明，进提示词会诱导模型把范围当阶段清单
+ * （与既有「资料目录不是课程目录」同一条教训）。
+ */
+export function buildPromptFriendlyTopicScope(scope: unknown) {
+  if (!scope || typeof scope !== 'object') return null;
+  const source = scope as Record<string, unknown>;
+  const title = normalizePromptString(source.title);
+  const exclude = normalizePromptStringArray(source.exclude);
+  const audience = normalizePromptString(source.audience);
+  if (!title && exclude.length === 0) return null;
+  return {
+    ...(title ? { title } : {}),
+    ...(audience ? { audience } : {}),
+    exclude,
+  };
+}
+
+/**
+ * 路径层资料投影的唯一入口：提示词与 materialRefs 逐字核对必须用同一份投影。
+ *
+ * 2026-12-13 修复：核对侧此前固定用默认 3 份档（`buildPromptFriendlyMaterials` 不传 limits），
+ * 而提示词侧专题包已按 12 份投影 ⇒ 模型引用第 4–12 份资料时，quote 在 3 份里匹配不到，
+ * 会被 `normalizeMaterialRefs` 静默丢弃。实测 10 份资料的专题包，路径只落下 1 份。
+ */
+export function resolvePathPromptMaterials(normalizedInput: unknown): PromptMaterial[] | null {
+  const source = normalizedInput && typeof normalizedInput === 'object'
+    ? normalizedInput as Record<string, unknown>
+    : null;
+  const rawMaterials = source?.resources && typeof source.resources === 'object'
+    ? (source.resources as Record<string, unknown>).materials
+    : undefined;
+  return buildPromptFriendlyMaterials(
+    rawMaterials,
+    limitsForMaterialScope('path', hasTopicPackScope(source) ? 'topic' : 'default')
+  );
+}
+
 export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
   if (!normalizedInput || typeof normalizedInput !== 'object') return null;
   const source = normalizedInput as Record<string, unknown>;
@@ -434,7 +480,9 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
   const platformJudgment = normalizePromptString(learnerProfile.platformJudgment);
   const targetDiscipline = normalizePromptString(learnerProfile.targetDiscipline);
   const applicationContext = normalizePromptString(learnerProfile.applicationContext);
-  const materials = buildPromptFriendlyMaterials(resources.materials);
+  // 专题包资料按 12 份档位投影（无专题时与既有 3 份档位逐字段相同）。
+  // 与 materialRefs 逐字核对共用同一入口，避免提示词看得到、核对侧却丢了。
+  const materials = resolvePathPromptMaterials(source);
   const learnerLearningContext = buildLearningContextForPrompt(source.learnerLearningContext);
   const timeDimensions = source.timeDimensions && typeof source.timeDimensions === 'object'
     ? source.timeDimensions as Record<string, unknown>
@@ -449,6 +497,7 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
   const schoolAnchor = source.schoolAnchor && typeof source.schoolAnchor === 'object'
     ? source.schoolAnchor as Record<string, unknown>
     : null;
+  const topicScope = buildPromptFriendlyTopicScope(source.topicScope);
   return {
     normalizedInput: {
       version: normalizePromptString(source.version) || '1.0',
@@ -459,6 +508,8 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
         : {}),
       // 澄清契约：prompt 里的 rationale 规则必须以它为依据（2026-11-24 补投影）。
       ...(clarification ? { clarification } : {}),
+      // 开放专题包边界（2026-12-07）：exclude 是硬底线，模型据此排除里程碑/任务主题。
+      ...(topicScope ? { topicScope } : {}),
       learnerProfile: {
         surfaceGoal: normalizePromptString(learnerProfile.surfaceGoal),
         motivation: normalizePromptString(learnerProfile.motivation),
@@ -513,6 +564,7 @@ export function buildPromptFriendlyNormalizedInput(normalizedInput: unknown) {
         // 资料包（用户附件在前、联网采集在后）：**必须进提示词**，否则规则"路径必须长在资料上"
         // 永远拿不到资料（2026-09-22 实测：装配层送达了、投影层却把它裁掉 ⇒ 模型看不见）。
         // 无资料时不出现该键，冷启动行为不变。
+        // 专题包（2026-12-07）：按 12 份档位投影，普通请求仍是既有 3 份档位。
         ...(materials
           ? { materials }
           : {}),

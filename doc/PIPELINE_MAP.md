@@ -82,7 +82,7 @@ flowchart LR
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
-| `path-planning` | mainline | `prompts/core/path-planning.yaml` | temp=0.5 / retry | 8/8 | 0 |
+| `path-planning` | mainline | `prompts/core/path-planning.yaml` | temp=0.5 / retry | 9/8 | 0 |
 | `path-task-design` | mainline | `prompts/core/path-task-design.yaml` | temp=0.3 / retry | 12/1 | 0 |
 | `path-reviewer` | mainline | `prompts/core/path-reviewer.yaml` | temp=0.3 / propagate | 3/3 | 0 |
 | `path-kc-mapping` | mainline | `prompts/core/path-kc-mapping.yaml` | temp=0.3 / propagate | 5/2 | 0 |
@@ -203,7 +203,7 @@ flowchart LR
 | Skill | 所属阶段（含复用） | Agent | 类型 | 规则/约束（条件） | 正文 | Manifest | 身份（首行） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `goal-conversation` | 澄清阶段、仿真阶段 | `goal-agent` | mainline | 9/3 | `prompts/core/goal-conversation.yaml` | `prompts/manifests/goal-conversation.yaml` | 一位懂行、说话实在、不端架子的学习搭档。WenFlow 是纯网页端、以提升认知与判断力为目标的学习平台；你通过自然聊天帮对方把模糊想法聊清楚，摸清真实困惑与起点… |
-| `path-planning` | 规划阶段 | `path-agent` | mainline | 18/3 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。 |
+| `path-planning` | 规划阶段 | `path-agent` | mainline | 19/3 | `prompts/core/path-planning.yaml` | `prompts/manifests/path-planning.yaml` | 一位认知建构师，负责先为用户的真实问题提炼底层认知结构（cognitiveCore），再据此设计阶段化的学习骨架（milestones）。 |
 | `path-task-design` | 规划阶段 | `path-agent` | mainline | 33/1（10） | `prompts/core/path-task-design.yaml` | `prompts/manifests/path-task-design.yaml` | 一位阶段任务设计师。 |
 | `path-reviewer` | 规划阶段 | `path-agent` | mainline | 6/3 | `prompts/core/path-reviewer.yaml` | `prompts/manifests/path-reviewer.yaml` | 学习路径质量评审器。针对 path-planning 产出的阶段骨架做五维度档位评审（先列缺陷、再定档），并给出可执行重规划指令；不生成路径内容，不评判用户目标… |
 | `path-kc-mapping` | 规划阶段 | `path-agent` | mainline | 6/3 | `prompts/core/path-kc-mapping.yaml` | `prompts/manifests/path-kc-mapping.yaml` | 对给定的认知核心（cognitiveCore）与任务列表（subtasks）做机器可读的知识组件（KC）结构标注，输出 KC 定义及其前置依赖（prerequi… |

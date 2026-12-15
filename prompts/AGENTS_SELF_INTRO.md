@@ -111,6 +111,7 @@
   - `replan`（`object?`；来源 `sandbox:path.replan`）：路径重调上下文（模式/触发来源/冻结任务/学习者投影）
   - `adjustments`（`string?`；来源 `sandbox:path.normalizedInput.understanding.adjustments`）：用户侧补充说明（path 页面"补充说明重新生成"）：用户明确说哪里不合适，重规划时优先采信的用户输入
   - `pathTopologyHint`（`string?`；来源 `sandbox:path.normalizedInput.pathTopologyHint`）：定帧层给出的拓扑强信号：只有 exam（intent_type=exam）与 exploratory（entry_state=exploratory）两种；出现时必须采纳，其余情况由你按目标语义判定 builder / diagnostic / subject。澄清契约存在时定帧层不会注入本 hint（身份标签在 Path 边界退场），按目标语义判定拓扑
+  - `topicScope`（`object?`；来源 `sandbox:path.normalizedInput.topicScope`）：开放专题包边界（title/audience/exclude）；无专题时不出现该键
 
 ### 我写什么
 

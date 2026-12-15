@@ -12,22 +12,79 @@ import { buildClarificationShadowObservation } from './goal-clarification-contra
 
 /** 显式挂载上限：与 path 层 MAX_UPLOAD_MATERIAL_PACKS / GOAL_PATH_MATERIAL_LIMIT 同一数字。 */
 export const GOAL_MATERIAL_ATTACH_LIMIT = 3;
+/**
+ * 开放专题包的挂载上限（2026-12-07）：专题包可挂 12 份，与 path 层
+ * `MAX_TOPIC_PACK_MATERIALS` / `TOPIC_PATH_MATERIAL_LIMITS.maxMaterials` 同数。
+ * 仅当请求携带 topicPackId 时用这个上限；普通会话仍是 3。
+ */
+export const GOAL_TOPIC_MATERIAL_ATTACH_LIMIT = 12;
 
 export const GOAL_STAGES = ['understanding', 'proposing', 'ready', 'completed'] as const;
 
 /**
+ * 复用未完成会话时，把专题边界快照合并回 `collectedData.topicScope`。
+ *
+ * 复用分支只更新 `materialIds/topicPackId` 列，不改 `collectedData`；若这里不补，
+ * path 交接从 `collectedData.topicScope` 取边界会取到 null，路径退化成用户原目标
+ * （2026-12-07 实测：同一描述命中旧会话，专题主线失效）。
+ * 损坏/缺省的 collectedData 一律重建为新对象，不抛。
+ */
+export function mergeTopicScopeIntoCollectedData(
+  raw: string | null | undefined,
+  scope: unknown
+): string {
+  let parsed: Record<string, unknown> = {};
+  if (raw) {
+    try {
+      const value = JSON.parse(raw);
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        parsed = value as Record<string, unknown>;
+      }
+    } catch {
+      parsed = {};
+    }
+  }
+  parsed.topicScope = scope;
+  return JSON.stringify(parsed);
+}
+
+/**
  * 挂载列表输入净化：只留非空字符串、去重保序、截到上限。
  * 输入不是数组时返回 undefined（调用方未声明）；是数组时恒返回数组（可能为空 = 显式不挂载）。
+ *
+ * `limit` 缺省为 GOAL_MATERIAL_ATTACH_LIMIT（3）；专题包链路传
+ * GOAL_TOPIC_MATERIAL_ATTACH_LIMIT（12）。
  */
-export function sanitizeMaterialIdsInput(raw: unknown): string[] | undefined {
+export function sanitizeMaterialIdsInput(
+  raw: unknown,
+  limit: number = GOAL_MATERIAL_ATTACH_LIMIT
+): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
+  const cap = Math.max(1, Math.floor(Number(limit) || GOAL_MATERIAL_ATTACH_LIMIT));
   const seen = new Set<string>();
   for (const item of raw) {
     const id = typeof item === 'string' ? item.trim() : '';
     if (id && !seen.has(id)) seen.add(id);
-    if (seen.size >= GOAL_MATERIAL_ATTACH_LIMIT) break;
+    if (seen.size >= cap) break;
   }
   return [...seen];
+}
+
+/**
+ * 学习者会话的挂载列表（学习者对专题无感，2026-12-13）：包内资料是底座，
+ * 个人资料在前、包内资料补足到上限（超出的按包内排序从尾部让位）。
+ *
+ * 为什么每次写入都要合并：前端每个回复回合都会整包回传自己的挂载列表（没挂就是 []），
+ * 服务端据此覆盖会话的 materialIds。只认回传列表的话，发起时挂上的包内资料会在下一轮被冲掉。
+ * 验课通道不走这里——那边「未声明取包内全集、显式列表照旧整包生效」的口径不变。
+ */
+export function mergeLearnerMaterialIds(
+  declared: string[] | undefined,
+  packMaterialIds: string[],
+  limit: number = GOAL_TOPIC_MATERIAL_ATTACH_LIMIT
+): string[] {
+  const cap = Math.max(1, Math.floor(Number(limit) || GOAL_TOPIC_MATERIAL_ATTACH_LIMIT));
+  return [...new Set([...(declared ?? []), ...packMaterialIds])].slice(0, cap);
 }
 
 /**

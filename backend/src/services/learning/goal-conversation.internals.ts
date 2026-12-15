@@ -25,6 +25,7 @@ import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
 import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
 import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
+import { topicOwnerKey, type TopicScopeDeclaration } from '../topic-pack/topic-pack.contract';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
@@ -135,6 +136,8 @@ type GoalConversationData = {
   convergenceWindowStartUserTurn?: number;
   learningPath?: unknown;
   pendingUserTurn?: unknown;
+  /** 专题边界快照（2026-12-07）：会话创建时写入，后续整包读改写时原样保留 */
+  topicScope?: TopicScopeDeclaration | null;
   [key: string]: unknown;
 };
 
@@ -147,6 +150,8 @@ type GoalConversationRow = {
   learningPathId?: string | null;
   revision?: number;
   materialIds?: string | null;
+  /** 开放专题包归属（2026-12-07）：会话从专题入口发起时绑定的包 id，普通会话为空 */
+  topicPackId?: string | null;
 };
 
 interface GoalConversationEnvelope {
@@ -593,8 +598,11 @@ export async function callAIImpl(this: unknown,
         uploadedMaterials: await collectGoalUploadedMaterialSummaries(userId, materialSelectionQuery, {
           conversationId,
           surfaceGoal: (previousUnderstanding as { surface_goal?: string }).surface_goal,
-          ...(explicitMaterialIds !== null ? { materialIds: explicitMaterialIds } : {})
-        })
+          ...(explicitMaterialIds !== null ? { materialIds: explicitMaterialIds } : {}),
+          ...(conversation.topicPackId ? { topicOwnerKey: topicOwnerKey(conversation.topicPackId) } : {})
+        }),
+        // 专题边界（2026-12-07）：会话创建时快照在 collectedData.topicScope，供模型跳过泛化澄清。
+        topicScope: data.topicScope || null
       }, {
         // 会话标识进 envelope（与教学链 A6 同模式）：此前只有 SSE 流式路由在 ALS 注入
         // conversationId，非流式路径（API 直连/驱动）恒 null → prompt_call_logs 缺值、
@@ -920,6 +928,10 @@ export async function buildGoalPathRequestImpl(this: unknown,
       // 体量分诊（transferable × recurrence）：path.coordinator 写进 normalizedInput.triage，
       // 由 derivePlanningHints 消费；缺失时下游行为与今天完全一致。
       triageHint,
+      // 开放专题包（2026-12-07）：会话归属 + 边界声明快照（创建时写入 collectedData.topicScope）。
+      // 未携带 topicPackId 的普通会话两个键都不出现，载荷与今天逐键相同。
+      ...(conversation.topicPackId ? { topicPackId: String(conversation.topicPackId) } : {}),
+      ...(data.topicScope ? { topicScope: data.topicScope } : {}),
       systemPromptOverrides: systemPromptOverrides?.pathAgent
         ? { pathAgent: systemPromptOverrides.pathAgent }
         : undefined,

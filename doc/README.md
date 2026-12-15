@@ -74,6 +74,13 @@
 | [EDUCATIONAL_THEORY_MAP.md](pedagogy/EDUCATIONAL_THEORY_MAP.md) | 参考资料 | 教育理论地图（文献已核实） |
 | [DIAGRAM_PEDAGOGY_RESEARCH.md](pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 参考资料 | 教学图证据分级与图型盘点 |
 
+### 2.6 内容运营与开放专题包（[topic-pack/](topic-pack/)）
+
+| 文档 | 类型 | 说明 |
+|---|---|---|
+| [TOPIC_PACK_DESIGN.md](topic-pack/TOPIC_PACK_DESIGN.md) | 活规范 | 开放专题包：声明契约、三源资料池、注入链路、验课口径与验收门限 |
+| `fixtures/` | 验收素材 | S1–S4 合成教材包（导入即用；canary 词已埋入） |
+
 ## 3. 文档格式约定
 
 所有 `doc/` 下的手写文档遵循同一套骨架，由 `npm run docs:format:check` 强制校验：

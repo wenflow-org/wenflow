@@ -9,7 +9,7 @@
         <img :src="isDark ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="login-gate__logo" />
         <h1>登录后体验真实对话</h1>
         <p>说说你想学会什么。</p>
-        <a class="btn-primary btn-primary--lg" href="/login?redirect=/goal-conversation">去登录</a>
+        <a class="btn-primary btn-primary--lg" :href="loginRedirectHref">去登录</a>
       </div>
     </main>
 
@@ -358,7 +358,7 @@ import { ATTACH_HINT, INPUT_MAX, SEND_SHORTCUT_HINT, STOP_WAIT_HINT } from './go
 
 const isDark = useIsDark();
 const {
-  live, loggedIn, vvh, isNarrow, panelExpanded, panelOpen, togglePanel,
+  live, loggedIn, loginRedirectHref, vvh, isNarrow, panelExpanded, panelOpen, togglePanel,
   input, chatInputEl, uploadRef, materialCount, attachedMaterials, boxDropping,
   onBoxDragEnter, onBoxDragOver, onBoxDragLeave, onBoxDrop,
   startFailed, stoppedWaitText, stoppedRetryLabel, entryPlaceholder,

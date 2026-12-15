@@ -34,6 +34,12 @@ export function useGoalConversation() {
      另一个标签页完成登录后，本页不会重新求值：正文继续让你登录，顶栏却已按 cookie
      显示通知。改读 store 的响应式 hasSession，由 App.vue 的 storage 监听跨标签页同步。 */
   const loggedIn = computed(() => userStore.hasSession);
+  /**
+   * 未登录兜底链接：把当前完整路径（含 query 与会话 id）带进登录回跳。
+   * 固定写 /goal-conversation 会在换设备/局域网首次访问时丢掉深链参数——登录后落到
+   * 普通目标页（2026-12-13 局域网走查）。
+   */
+  const loginRedirectHref = computed(() => `/login?redirect=${encodeURIComponent(route.fullPath)}`);
   const recentGoalsUserId = computed(() => userStore.user?.id || currentUserId());
 
   const viewport = useGoalViewport();
@@ -161,6 +167,9 @@ export function useGoalConversation() {
     // 每次进入页面随机展示一批场景
     scenes.shuffleScenes();
     const cid = typeof route.params.conversationId === 'string' ? route.params.conversationId : '';
+    // 入口链接上的专题引用（?topic= / ?code=，学习者无感）：先于任何自动发送同步，
+    // 这样带 ?seed= 的直发也能带上它；归属由服务端在发起会话时解析。
+    syncTopicEntryRef();
     // P2-10：首页预设方向带入（?seed=…）→ 作为首条消息直接开始澄清，不丢失用户点击的意图
     const seeded = typeof route.query.seed === 'string' ? route.query.seed.trim() : '';
     if (seeded) {
@@ -225,6 +234,20 @@ export function useGoalConversation() {
     materials.attachedMaterials.value = [];
   }
 
+  /* 入口链接上的专题引用（?topic= / ?code=，学习者对专题无感）：只原样交给 useGoalLive，
+     由服务端在发起会话时解析归属——解析不出就是普通会话，页面不展示任何专题界面。
+     部署默认方向同样由服务端绑定，这里无需知情。URL 变化时同步：会话开始后 URL 被会话 id
+     覆盖，引用随之清空；已落库的归属由服务端持有，不受影响。 */
+  function syncTopicEntryRef() {
+    const slug = typeof route.query.topic === 'string' ? route.query.topic.trim() : '';
+    const code = typeof route.query.code === 'string' ? route.query.code.trim() : '';
+    live.setTopicEntryRef(slug ? { slug, ...(code ? { code } : {}) } : null);
+  }
+  watch(
+    () => [route.query.topic, route.query.code],
+    syncTopicEntryRef
+  );
+
   /** 路由 cid 恢复入口：失败且本地无会话可回退时明示——否则坏 cid 链接打开
       只见全新初始页，用户以为内容丢了（P2）；本地有会话时初始页已有
       「恢复失败，点这里重试」按钮承接，不重复弹 */
@@ -272,6 +295,7 @@ export function useGoalConversation() {
   return {
     live,
     loggedIn,
+    loginRedirectHref,
     vvh: viewport.vvh,
     isNarrow: viewport.isNarrow,
     panelOpen,

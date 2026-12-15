@@ -225,6 +225,7 @@ sandbox:path-agent.normalizedInput.problemSpace.scenario
 sandbox:path-agent.normalizedInput.resources.timeBudget
 sandbox:path-agent.normalizedInput.resources.timeBudgetCadence
 sandbox:path-agent.normalizedInput.successCriteria.observableResult
+sandbox:path-agent.normalizedInput.topicScope
 sandbox:path-agent.normalizedInput.understanding.adjustments
 sandbox:path-agent.path.name
 sandbox:path-agent.path.summary

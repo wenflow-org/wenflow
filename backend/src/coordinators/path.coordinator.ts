@@ -355,12 +355,19 @@ class PathCoordinator {
    */
   private async resolveUploadedMaterialPacks(
     userId: unknown,
-    records?: MaterialRecord[]
+    records?: MaterialRecord[],
+    limit?: number
   ): Promise<MaterialPackResult[]> {
     const id = typeof userId === 'string' ? userId.trim() : '';
-    if (!id) return [];
+    if (!id && (!records || records.length === 0)) return [];
     try {
-      const options = records ? { records } : {};
+      // 专题包资料记录挂在 `topic-<packId>` 归属目录：按记录自身 userId 读正文，
+      // 学习者自己的记录仍是本人 userId，行为不变。
+      const options = {
+        ...(records ? { records } : {}),
+        ...(typeof limit === 'number' && limit > 0 ? { limit } : {}),
+        ownerKeyOf: (record: MaterialRecord) => record.userId,
+      };
       return isSemanticMaterialPackEnabled()
         ? await buildUploadedMaterialPacksAsync(id, options)
         : buildUploadedMaterialPacks(id, options);

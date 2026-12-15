@@ -7,7 +7,7 @@ const COORDINATOR_ID = 'goal-agent';
 class RequirementCoordinator {
   readonly id = COORDINATOR_ID;
 
-  async start(userId: string, goal: string, options?: { contextMode?: 'recent' | 'full'; materialIds?: string[] }) {
+  async start(userId: string, goal: string, options?: { contextMode?: 'recent' | 'full'; materialIds?: string[]; topicPackId?: string }) {
     logger.info('[requirement-coordinator] start', {
       agentId: this.id,
       userId,

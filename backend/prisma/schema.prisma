@@ -284,6 +284,9 @@ model goal_conversations {
   // 乐观锁：messages/collectedData 为整包 JSON 读改写，并发提交（双击/重试）时
   // 以 revision 条件更新防止互相覆盖丢消息
   revision       Int       @default(0)
+  // 开放专题包归属（2026-12-07）：会话从专题入口发起时记录包 id，用于按专题聚合
+  // 会话数/完成率/成本。null = 普通会话（行为与今天完全一致）。
+  topicPackId    String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   users          users     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -291,6 +294,84 @@ model goal_conversations {
   @@index([userId, status])
   @@index([status, updatedAt])
   @@index([learningPathId])
+  @@index([topicPackId])
+}
+
+/// 开放专题包（B 端「运营中心 → 专题与资料」）：一份声明 + 一套私有资料池。
+/// 资料本体不进 DB，落文件系统 `topic-<packId>` 归属目录（见 services/materials/material-store.ts）；
+/// 本表只存声明与边界，topic_pack_materials 存资料索引与来源。
+model topic_packs {
+  id             String    @id @default(uuid())
+  /// 入口链接标识：/goal-conversation?topic=<slug>。小写字母/数字/连字符，3–64 字符。
+  slug           String    @unique
+  title          String
+  summary        String?
+  /// 适用对象（如「初三学生」「新入职销售」），供 goal 层对齐起点，不展示给学习者。
+  audience       String?
+  /// 本轮覆盖范围（JSON string[]）；缺省/空=不额外声明，按资料自然范围。
+  scopeInclude   String?
+  /// 明确排除项（JSON string[]）：path-planning 的硬底线，不得写入里程碑/任务。
+  scopeExclude   String?
+  /// draft=配置中不可开放；active=可开放；archived=下线但仍保留统计。
+  status         String    @default("draft")
+  /// 可选轻量访问口令的哈希（scrypt，见 topic-pack.service）；null=不需要口令。
+  accessCodeHash String?
+  /// 入口开关：false 时 /api/topic-packs/:slug 一律 404（与 status 正交，便于临时收口）。
+  entryEnabled   Boolean   @default(false)
+  lastSyncedAt   DateTime?
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  materials      topic_pack_materials[]
+  validationRuns topic_pack_validation_runs[]
+
+  @@index([status, updatedAt])
+}
+
+/// 专题验课运行（2026-12-07 三期）：一次验课 = 1 个包 + N 个虚拟学习者画像。
+/// 只记结论与归属，不复制路径正文——路径/成本仍以 sessions 与 agent_call_logs 为真值。
+model topic_pack_validation_runs {
+  id           String    @id @default(uuid())
+  packId       String
+  /// running=后台跑批中；completed=全部画像跑完；failed=起跑即失败（无会话）
+  status       String    @default("running")
+  requestedBy  String?
+  personaCount Int       @default(2)
+  /// JSON string[]：本次选中的画像 id，便于复盘「同一套画像重跑」
+  profileIds   String?
+  /// JSON：每个画像一条 { profileId, sessionId, status, pathId, stageCount, materialRefs, canaryHits, cost }
+  resultsJson  String?
+  /// JSON：汇总（路径就绪数 / 引用覆盖率 / canary 命中 / 总成本）
+  summaryJson  String?
+  error        String?
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+
+  pack topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@index([packId, startedAt])
+  @@index([status, startedAt])
+}
+
+/// 专题资料索引：一行 = 一份资料。materialId 指向 `topic-<packId>` 归属目录下的
+/// MaterialRecord（文件系统），本表不复制正文，只记来源与内容哈希供 diff 重扫。
+model topic_pack_materials {
+  id          String     @id @default(uuid())
+  packId      String
+  materialId  String
+  /// upload=后台直接上传；local_dir=服务器本地目录挂载；mcp=MCP 知识库同步快照。
+  sourceKind  String
+  displayName String
+  /// 本地目录的绝对路径，或 MCP 的 serverId:toolId 引用；upload 为空。
+  sourceRef   String?
+  contentHash String?
+  ordinal     Int        @default(0)
+  createdAt   DateTime   @default(now())
+  pack        topic_packs @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@unique([packId, materialId])
+  @@index([packId, ordinal])
+  @@index([sourceKind])
 }
 
 model learning_goals {

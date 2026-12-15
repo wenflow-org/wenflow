@@ -184,7 +184,10 @@ async function handleRegister() {
     // 注册成功本就应保持登录：记住会话不做成选项（走查 2026-09-27：注册页「记住我」语义冗余）
     await userStore.register(form.name, form.password, true);
     toast.success('注册成功');
-    await router.replace('/onboarding');
+    // 新用户引导透传回跳目标（与 V2Login 同口径）：从深链进来注册，引导完成后要回到原页面。
+    await router.replace(safeRedirect.value
+      ? { path: '/onboarding', query: { redirect: safeRedirect.value } }
+      : '/onboarding');
   } catch (error: unknown) {
     const message = error && typeof error === 'object' && 'message' in error
       ? String(error.message)

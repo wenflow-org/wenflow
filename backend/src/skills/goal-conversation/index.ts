@@ -270,6 +270,15 @@ export function buildGoalConversationUserPayload(input: {
   supplementText?: string | null;
   /** 已上传资料清单（仅元信息；缺省/空数组 → payload 不出现该键，冷启动行为不变） */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /**
+   * 开放专题包边界（2026-12-07）：从专题入口进入时的声明快照。
+   * 出现即表示「学习方向已由运营预设」，澄清只需对齐起点与节奏，不再泛问学多深/学什么。
+   */
+  topicScope?: {
+    title?: string;
+    audience?: string | null;
+    exclude?: string[];
+  } | null;
 }): string {
   const statePayload = input.previousState
     ? input.previousState
@@ -333,6 +342,17 @@ export function buildGoalConversationUserPayload(input: {
       ]
     },
     ...materialsBlock,
+    // 专题边界：方向已由运营预设，澄清只对齐起点/节奏（无专题时键不出现）。
+    ...(input.topicScope?.title
+      ? {
+          topicScopeNote: '本次学习方向由专题预设；不要追问"想学多深/想覆盖哪些范围"，先把起点与节奏对齐，并在理解中尊重 exclude 边界。',
+          topicScope: {
+            title: input.topicScope.title,
+            ...(input.topicScope.audience ? { audience: input.topicScope.audience } : {}),
+            ...(input.topicScope.exclude?.length ? { exclude: input.topicScope.exclude } : {}),
+          },
+        }
+      : {}),
     // KV 前缀缓存（2026-09-28）：conversationContext 是追加式历史（本轮 = 上轮 + 新增两条），
     // 必须排在「每轮全量重写的 state」**之前**——否则 state 一变缓存即断，增长的对话史永远
     // 吃不到缓存。次序=稳定头 → 追加史 → 当轮输入 → 每轮重写块。

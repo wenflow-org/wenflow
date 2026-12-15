@@ -341,6 +341,11 @@ export async function getConversationImpl(this: unknown, conversationId: string,
         status: conversation.status,
       }),
       confidence: data.confidence || 0,
+      // 显式挂载列表与专题归属（2026-12-07 修既有缺口）：此前 GET 不透出 materialIds，
+      // 前端恢复会话时读不到挂载状态、只能把挂载重置成 undefined；专题入口重进也无法还原归属。
+      // null 保持「未声明」语义（自动扫库），不回显为空数组。
+      materialIds: parseConversationMaterialIds(conversation.materialIds),
+      topicPackId: conversation.topicPackId ?? null,
       createdAt: conversation.createdAt,
       completedAt: conversation.completedAt
     };

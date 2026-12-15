@@ -30,6 +30,7 @@ import {
 } from '../modules/virtual-lab';
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
 import { auditCleanupService } from '../services/platform/audit-cleanup.service';
+import { failInterruptedValidationRuns } from '../services/topic-pack/topic-pack-validation.service';
 import { logRetentionService } from '../services/platform/log-retention.service';
 import { ttlCleanupService } from '../services/platform/ttl-cleanup.service';
 import {
@@ -83,6 +84,13 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
  */
 export async function runVirtualLabStartupRecovery(): Promise<void> {
   await runVirtualLabStartupRecoveryEntry();
+  // 专题验课也是后台跑批：进程重启后 DB 里的 running 行没人收尾，
+  // 不对账的话抽屉会永远显示「跑批中」。
+  await failInterruptedValidationRuns().catch((err) => {
+    logger.warn('[startup] 专题验课僵尸运行对账失败（不阻断启动）', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
 }
 
 /** 课后增强泳道拾取的事件类型（#144：与学习者线分开取数，不占主泳道的批处理时间） */

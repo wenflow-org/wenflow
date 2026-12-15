@@ -8,6 +8,7 @@ import requirementOrchestrator from '../coordinators/requirement.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { sanitizeMaterialIdsInput } from '../services/learning/goal-conversation.service';
 import { reconcileGoalConversationOutput } from '../skills/goal-conversation/output-consistency';
+import { resolveLearnerTopicPack } from '../services/topic-pack/topic-pack.service';
 import { PromptStreamEvent, setRequestContext } from '../gateway/api-gateway/context';
 import {
   readGoalIdempotencyKey,
@@ -349,6 +350,27 @@ function getMaterialIds(body: unknown): string[] | undefined {
   return sanitizeMaterialIdsInput(asRecord(body).materialIds);
 }
 
+/**
+ * 专题引用（学习者对专题无感，2026-12-13）：三个字段都只做形态清洗，归属由
+ * `resolveLearnerTopicPack` 判定——显式 topicPackId → 入口链接的 topicSlug + topicCode →
+ * 部署默认专题，取第一个成立的。非法形态按未提供处理，不让脏参数把会话变成 500。
+ */
+function getTopicPackId(body: unknown): string | undefined {
+  const raw = asRecord(body).topicPackId;
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  return id && id.length <= 64 ? id : undefined;
+}
+
+function getTopicSlug(body: unknown): string | undefined {
+  const raw = asRecord(body).topicSlug;
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 64) : undefined;
+}
+
+function getTopicCode(body: unknown): string | undefined {
+  const raw = asRecord(body).topicCode;
+  return typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 64) : undefined;
+}
+
 router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(goalStartBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
@@ -367,12 +389,24 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
     }
 
     const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
+    // 专题归属由服务端决定（学习者对专题无感）：前端只原样透传 URL 上的 ?topic=/?code=，
+    // 解析不出专题 = 普通会话，不向学习者报错。只挂在 HTTP 入口——虚拟学习者与验课直调
+    // service，不经过这里，行为不变。
+    const topicRef = {
+      topicPackId: getTopicPackId(req.body),
+      topicSlug: getTopicSlug(req.body),
+      topicCode: getTopicCode(req.body),
+    };
     const runStart = () => runIdempotentGoalTask(
       { userId, action: 'start', idempotencyKey },
-      () => requirementOrchestrator.start(userId, goal, {
-        contextMode: getContextMode(req.body),
-        materialIds: getMaterialIds(req.body)
-      })
+      async () => {
+        const entryPack = await resolveLearnerTopicPack(topicRef);
+        return requirementOrchestrator.start(userId, goal, {
+          contextMode: getContextMode(req.body),
+          materialIds: getMaterialIds(req.body),
+          topicPackId: entryPack?.scope.id
+        });
+      }
     );
 
     if (String(req.headers?.accept || '').includes('text/event-stream')) {
@@ -673,6 +707,10 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
               // #251③：恢复信封同样透出分诊结论（与 POST /reply 的 final 信封同口径），
               // 否则用户重进已完成会话时前端拿不到本轮 responseTriage.mode。
               ...(conversation.responseTriage ? { responseTriage: conversation.responseTriage } : {}),
+              // 显式挂载口径与专题归属（恢复信封）：前端据此还原挂载状态与专题入口条，
+              // 缺此两者会把有挂载的会话读成「未声明」，重进后挂载状态被静默重置。
+              materialIds: conversation.materialIds ?? null,
+              topicPackId: conversation.topicPackId ?? null,
               collected: conversation.collected || {}
             }
           }
