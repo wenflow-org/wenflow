@@ -23,7 +23,7 @@ import { sessionFinalizationService } from '../../../services/ai-teaching/Sessio
 import { executeSkill, virtualLearnerLearnTurnSimulatorDefinition, virtualLearnerEpistemicGroundingDefinition } from '../../../skills';
 import type { HeldMisconception } from '../../../skills/simulation-learn-turn';
 import { sessionWrapupAgent, type SessionWrapupInput } from '../../../skills/teaching-wrapup';
-import simulatedDayService from '../../../services/virtual-lab/simulated-day.service';
+import simulatedDayService from '../services/simulated-day.service';
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';

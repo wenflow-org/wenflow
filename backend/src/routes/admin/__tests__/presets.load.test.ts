@@ -12,7 +12,7 @@ export {};
 const mockOverview = jest.fn();
 const mockLoad = jest.fn();
 
-jest.mock('../../../services/virtual-lab/builtin-preset-load.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/builtin-preset-load.service', () => ({
   __esModule: true,
   getBuiltinPresetOverview: (...args: unknown[]) => mockOverview(...args),
   loadBuiltinVirtualLearners: (...args: unknown[]) => mockLoad(...args),

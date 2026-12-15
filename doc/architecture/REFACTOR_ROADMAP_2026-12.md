@@ -181,7 +181,7 @@ npm run check:build
   - [x] `ExecutionChannel`（2026-12-14）：`gateway/api-gateway/execution-channel.ts` 派生 `kind/priority/quota`，替代网关 3 处 `sourceEntry === 'simulation'` 策略判断；`sourceEntry` 仅保留身份/遥测语义，限流与缓存行为不变。
   - [x] `Clock`（2026-12-14）：新增 `core/clock.ts`（`Clock`/`SystemClock`/AsyncLocalStorage 注入/`now()`），27 个生产文件从 `simulatedNowOr()` 迁到 `now()`；`simulation-clock-context.ts` 保留兼容导出（模拟钟固定时钟委派），无注入时等价真墙钟，返回拷贝避免污染。
 - [x] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置（`backend/src/config/routing-policy.ts` 导出 `USER_MODEL_PREFERRED_SKILLS` / `shouldPreferUserModel`；2026-12-14）。
-- [~] 物理收口至 `backend/src/modules/virtual-lab/`：2026-12-15 已将 13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` `git mv` 到 `modules/virtual-lab/{routes,coordinators}`，更新全部 import / jest.mock / 门禁扫描范围（route-error、route-input、route-db-boundary、eslint 边界）；`ENABLE_VIRTUAL_LAB` 惰性入口保持；剩余 `services/virtual-lab/**`（54 文件）待迁。
+- [x] 物理收口至 `backend/src/modules/virtual-lab/`：2026-12-15 已将 13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` `git mv` 到 `modules/virtual-lab/{routes,coordinators}`；随后将 `services/virtual-lab/**`（54 文件，含 25 个测试）`git mv` 到 `modules/virtual-lab/services`，更新全部 import / jest.mock / 路径锚点 / 基线 / 门禁扫描范围（route-error、route-input、route-db-boundary、telemetry-boundary、layering、eslint 边界）；`ENABLE_VIRTUAL_LAB` 惰性入口保持。
 
 ---
 
@@ -413,4 +413,17 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 门禁 | ✅ boundaries 0 豁免、route-input 0 违规、route-error 355/13、telemetry 0、layering 通过 |
 | 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped；coverage-merge PASS（71.34/59.23/68.32/72.97） |
 | 前端全量 | ✅ 363 files / 3,208 tests 全绿 |
+| 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第八批：virtual-lab 服务收口 + 错误信封/any 续降）
+
+| 项 | 结果 |
+|---|---|
+| virtual-lab services | ✅ `services/virtual-lab/**` 54 个文件（29 实现 + 25 测试）`git mv` 至 `modules/virtual-lab/services`；全部引用/路径锚点/文档同步；`check-telemetry-db-boundary` 与 `check-services-layering` 扫描范围扩至新目录并保留原约束 |
+| 路由错误信封 | ✅ 355 → **284**（50 文件 / 裸 throw 13）：`prompt-lab.ts` 23→0、`materials.routes.ts` 17→0、`goal-conversation.ts` 16→0、`admin/mcp.ts` 15→0；测试 harness 补 `next` 渲染 |
+| 显式 any 收敛 | ✅ `learning/generation/path-generation.core.ts`（36）与 `learner/assemble-learning-state.ts`（32）清零；冻结 347 → **345**；`budget-trail-persistence.test.ts` 静态断言同步新类型代码 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 门禁 | ✅ boundaries 0 豁免、route-input 0 违规、route-error 284/13、telemetry 0、layering 通过（含 selftest） |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped（3 分片）；coverage-merge PASS（71.31/59.24/68.31/72.92） |
 | 构建 | ✅ `check:build` EXIT 0 |

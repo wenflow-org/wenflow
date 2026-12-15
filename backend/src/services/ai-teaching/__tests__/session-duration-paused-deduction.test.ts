@@ -10,7 +10,7 @@
  * 口径：判暂停只认 artifacts.pausedAt（pausedAt 非空 = 有一段未结算的暂停），不再看 status。
  */
 import { computeEffectiveDurationMinutes } from '../teaching-session-views';
-import { runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context';
 import type { TeachingSessionRecord } from '../TeachingSessionRepository';
 
 const NOW = new Date('2026-11-07T12:00:00.000Z');

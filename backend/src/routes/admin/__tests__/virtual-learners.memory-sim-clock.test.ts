@@ -25,7 +25,7 @@ jest.mock('../../../config/database', () => ({
     memory_traces: { findMany: tracesFindMany },
   },
 }))
-jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => ({
   getVirtualLabSettings: jest.fn(),
   DEFAULT_VIRTUAL_LAB_SETTINGS: {
     dateSimulation: {
@@ -48,7 +48,7 @@ jest.mock('../../../utils/logger', () => ({
 }))
 
 import { registerProjectionRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.projections'
-import { getVirtualLabSettings } from '../../../services/virtual-lab/virtual-lab-settings.service'
+import { getVirtualLabSettings } from '../../../modules/virtual-lab/services/virtual-lab-settings.service'
 
 interface RouteLayer {
   route?: { path?: string; methods?: Record<string, boolean | undefined>; stack: Array<{ handle: (req: unknown, res: unknown, next: unknown) => unknown }> }

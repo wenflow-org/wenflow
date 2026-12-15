@@ -13,7 +13,7 @@ import {
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { simulatedNowOr } from '../../modules/virtual-lab/services/simulation-clock-context';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,

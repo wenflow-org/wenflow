@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
-import { findSessionById } from '../../../services/virtual-lab/virtual-session.repo';
+import { findSessionById } from '../services/virtual-session.repo';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
 import {
   assistedCommandBodySchema,

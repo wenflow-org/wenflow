@@ -64,7 +64,7 @@
 
 ## 四、时间注入点（`asOf/now`）
 
-8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/virtual-lab/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
+8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/modules/virtual-lab/services/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
 
 | # | 位置 | 契约要求 | 实现机制 |
 |---|---|---|---|

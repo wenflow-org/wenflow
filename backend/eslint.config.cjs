@@ -47,6 +47,28 @@ module.exports = [
   },
 
   {
+    // scripts 下的 .mjs 运行在 Node ESM（npm run lint 只扫 src/**/*.ts，此块用于直接 lint 脚本时提供 Node globals）。
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: 'module',
+      globals: { ...globals.node },
+    },
+  },
+
+  {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+
+  {
     files: TEST_GLOBS,
     rules: {
       '@typescript-eslint/no-require-imports': 'off',

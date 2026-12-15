@@ -20,7 +20,7 @@ jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', ()
     restartLearningPhase: (...a: unknown[]) => mockRestartLearningPhase(...a)
   }
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: jest.fn(),
   findSessionStageFields: (...a: unknown[]) => mockFindSessionStageFields(...a),
@@ -34,7 +34,7 @@ jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   __esModule: true,
   autopilotService: { stop: (...a: unknown[]) => mockAutopilotStop(...a) }
 }))
-jest.mock('../../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   resolveSimulationClock: jest.fn(),
   resolutionEnteredLearn: () => true,

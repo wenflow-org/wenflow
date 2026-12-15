@@ -18,7 +18,7 @@ import { prisma } from '../../config/database';
 import { executeSkill } from '../../skills';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../skills/simulation-scenario-designer';
-import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
+import { ensureCardKey } from './services/card-import.service';
 import { buildSamplingDirectives, type SamplingDirectives } from './learner-sampling';
 import { logger } from '../../utils/logger';
 

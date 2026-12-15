@@ -5,7 +5,7 @@
  * - 关闭时：不挂载 `/api/admin/virtual-learners`、不启动回收/日期模拟调度器、
  *   不执行启动恢复（不清理租约/收据、不注册 autopilot 周期对账）。
  * - 内部实现集中在 `src/modules/virtual-lab/**`；仍与既有域耦合的部分位于
- *   `src/services/virtual-lab`、`src/modules/virtual-lab/routes/virtual-learners*`。本入口用惰性
+ *   `src/modules/virtual-lab/services`、`src/modules/virtual-lab/routes/virtual-learners*`。本入口用惰性
  *   require 聚合，避免关闭时因 import 触发这些模块的顶层副作用。
  *
  * 事件消费者：当前该域没有独立的 durable consumer（虚拟课堂产生的 learner 事件走通用
@@ -67,11 +67,11 @@ function loadAutopilot(): VirtualLabAutopilotLike {
 }
 
 function loadStartSimulatedDay(): () => void {
-  return (require('../../services/virtual-lab/simulated-day-scheduler') as typeof import('../../services/virtual-lab/simulated-day-scheduler')).startSimulatedDayScheduler;
+  return (require('./services/simulated-day-scheduler') as typeof import('./services/simulated-day-scheduler')).startSimulatedDayScheduler;
 }
 
 function loadFailOrphanedProcessingReceipts(): () => Promise<unknown> {
-  return (require('../../services/virtual-lab/operation-receipt.service') as typeof import('../../services/virtual-lab/operation-receipt.service')).failOrphanedProcessingReceipts;
+  return (require('./services/operation-receipt.service') as typeof import('./services/operation-receipt.service')).failOrphanedProcessingReceipts;
 }
 
 function loadRunFastReclaimOnce(): () => Promise<unknown> {

@@ -12,7 +12,7 @@ import prisma from '../../config/database';
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import type { ApplicationLifecycle } from '../../services/platform/application-lifecycle.service';
-import { appendSessionLogs, type VirtualSessionLogStoreClient } from '../../services/virtual-lab/virtual-session-log-store';
+import { appendSessionLogs, type VirtualSessionLogStoreClient } from './services/virtual-session-log-store';
 import { backendBootRegistry, heartbeatSafely } from './boot-registry';
 
 export const DEFAULT_STALE_SESSION_HOURS = 24;

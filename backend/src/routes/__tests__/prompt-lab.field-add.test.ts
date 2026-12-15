@@ -18,7 +18,6 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { toErrorPayload } from '../../core/app-error';
 
 const mockCoreParseFail = { value: false };
 const mockOrchestrationValidateFail = { value: false };
@@ -188,6 +187,7 @@ let promptsDir = '';
 let skillsFile = '';
 let promptLabRouter: any;
 let fieldRoutingsRouter: any;
+let toErrorPayload: typeof import('../../core/app-error').toErrorPayload;
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-field-add-'));
@@ -210,6 +210,7 @@ beforeAll(() => {
   jest.isolateModules(() => {
     promptLabRouter = require('../prompt-lab').default;
     fieldRoutingsRouter = require('../admin/field-routings').default;
+    toErrorPayload = require('../../core/app-error').toErrorPayload;
   });
 });
 
@@ -248,7 +249,13 @@ function createResponse() {
 async function postField(payload: Record<string, unknown>, skillId = 'goal-conversation') {
   const handler = getRouteHandler(promptLabRouter, '/core/:skillId/field', 'post');
   const res = createResponse();
-  await handler({ params: { skillId }, body: payload, user: { userId: 'u1' } }, res);
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+  await handler({ params: { skillId }, body: payload, user: { userId: 'u1' } }, res, next);
   return { res, body: res.json.mock.calls[0]?.[0] };
 }
 
@@ -506,7 +513,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
 
     const second = await postField({ name: 'dup_field', type: 'string', role: 'public-reply', desc: '重复字段' });
     expect(second.res.status).toHaveBeenCalledWith(409);
-    expect(second.body.code).toBe('FIELD_EXISTS');
+    expect(second.body.error.code).toBe('FIELD_EXISTS');
     expect(readOrchestration()).toBe(orchAfterFirst);
     // DB 无重复行
     expect([...dbTables.field_definitions.values()].filter((r) => r.fieldId === 'dup_field')).toHaveLength(1);
@@ -523,7 +530,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
       desc: '触发 core 校验失败',
     });
     expect(res.status).toHaveBeenCalledWith(422);
-    expect(body.code).toBe('CORE_VALIDATION_FAILED');
+    expect(body.error.code).toBe('CORE_VALIDATION_FAILED');
     expect(readCore()).toBe(coreBefore);
     expect(readOrchestration()).toBe(orchBefore);
     expect([...dbTables.field_definitions.values()].some((r) => r.fieldId === 'corefail_field')).toBe(false);
@@ -541,7 +548,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
       desc: '触发编排校验失败',
     });
     expect(res.status).toHaveBeenCalledWith(422);
-    expect(body.code).toBe('ORCHESTRATION_VALIDATION_FAILED');
+    expect(body.error.code).toBe('ORCHESTRATION_VALIDATION_FAILED');
     expect(readCore()).toBe(coreBefore);
     expect(readOrchestration()).toBe(orchBefore);
   });
@@ -562,7 +569,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
         desc: '触发编排写盘失败',
       });
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(body.code).toBe('ORCHESTRATION_WRITE_FAILED');
+      expect(body.error.code).toBe('ORCHESTRATION_WRITE_FAILED');
       expect(readCore()).toBe(coreBefore); // core 已回滚
       expect(readOrchestration()).not.toContain('writefail_field'); // 编排未写
     } finally {
@@ -574,7 +581,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
     const coreBefore = readCore();
     const { res, body } = await postField({ name: 'enum_field', type: 'enum', role: 'soft-info', desc: '枚举字段' });
     expect(res.status).toHaveBeenCalledWith(422);
-    expect(body.code).toBe('VALUE_TYPE_UNMAPPABLE');
+    expect(body.error.code).toBe('VALUE_TYPE_UNMAPPABLE');
     expect(readCore()).toBe(coreBefore);
 
     const { res: res2, body: body2 } = await postField({
@@ -585,7 +592,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
       desc: '非法流转目标',
     });
     expect(res2.status).toHaveBeenCalledWith(422);
-    expect(body2.code).toBe('HANDOFF_TARGET_UNKNOWN');
+    expect(body2.error.code).toBe('HANDOFF_TARGET_UNKNOWN');
   });
 });
 

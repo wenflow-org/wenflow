@@ -80,12 +80,12 @@ jest.mock('../../../utils/logger', () => ({
 
 const mockSessionState: { session: any } = { session: null };
 const mockFindSessionById: jest.Mock = jest.fn(async () => mockSessionState.session);
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: (...args: any[]) => mockFindSessionById(...args),
   updateSessionStageResults: jest.fn(),
 }));
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: jest.fn(async () => ({ profile: '{}' })),
 }));
@@ -114,14 +114,14 @@ jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   },
 }));
 
-jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service');
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service');
   return { ...actual, getVirtualLabSettings: jest.fn(async () => actual.DEFAULT_VIRTUAL_LAB_SETTINGS) };
 });
 
 import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation';
-import simulatedDayService from '../../../services/virtual-lab/simulated-day.service';
-import { operationReceiptRequestHash } from '../../../services/virtual-lab/operation-receipt.service';
+import simulatedDayService from '../../../modules/virtual-lab/services/simulated-day.service';
+import { operationReceiptRequestHash } from '../../../modules/virtual-lab/services/operation-receipt.service';
 
 const BASE_DATE = '2026-09-14'; // 周一
 

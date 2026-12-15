@@ -9,17 +9,17 @@
 
 import { type Router, type Request } from 'express';
 import { z } from 'zod';
-import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../../../services/virtual-lab/virtual-learner-profile.repo';
+import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, updateStoryGenerationState } from '../services/virtual-learner-profile.repo';
 import { validateBody } from '../../../core/validation';
-import { findSessionsForStoryUsage } from '../../../services/virtual-lab/virtual-session.repo';
+import { findSessionsForStoryUsage } from '../services/virtual-session.repo';
 import { logger } from '../../../utils/logger';
 import { runBackgroundTask } from '../../../services/jobs/background-task-tracker.service';
 import { virtualLearnerPersonaDesignerDefinition } from '../../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../../skills/simulation-scenario-designer';
 import { executeSkill } from '../../../skills';
-import { buildLearnerStoryHints, buildStoryDirectionHints } from '../../../services/virtual-lab/story-chapter.service';
-import { attachMaterialsToLearner } from '../../../services/virtual-lab/card-import.service';
-import { anchorPersonaIdentity } from '../../../services/virtual-lab/persona-identity-anchor';
+import { buildLearnerStoryHints, buildStoryDirectionHints } from '../services/story-chapter.service';
+import { attachMaterialsToLearner } from '../services/card-import.service';
+import { anchorPersonaIdentity } from '../services/persona-identity-anchor';
 import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../../modules/virtual-lab/session-factory';
 import type { VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
@@ -146,7 +146,7 @@ async function buildLearnerMemoryStoryHints(profile: {
   profile: string;
 }): Promise<string[]> {
   if (!profile.userId) return [];
-  // 单一来源：与「完课自动续章」共用同一份学习史→故事 hints（services/virtual-lab/story-chapter.service.ts），
+  // 单一来源：与「完课自动续章」共用同一份学习史→故事 hints（modules/virtual-lab/services/story-chapter.service.ts），
   // 消除手动补生成 / 自动续章两处各写一份的漂移风险。
   return buildLearnerStoryHints(profile.userId);
 }

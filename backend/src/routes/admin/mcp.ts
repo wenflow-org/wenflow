@@ -4,7 +4,7 @@ import { logger } from '../../utils/logger';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -62,7 +62,7 @@ function sanitizeToolResponse(tool: IMcpToolConfig) {
 }
 
 /** GET / — 平台 MCP 工具与服务；apiKey 等敏感字段脱敏 */
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (_req: Request, res: Response, next) => {
   try {
     const cfg = mcpGateway.getConfig();
     const status = mcpGateway.getStatus();
@@ -76,8 +76,12 @@ router.get('/', async (_req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-mcp] list failed:', error);
-    res.status(500).json({ success: false, error: '读取 MCP 配置失败' });
+    next(new AppError('读取 MCP 配置失败', { status: 500, expose: true }));
   }
 });
 
@@ -109,21 +113,21 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
   try {
     const { id, name, type = 'http', transport = 'http', endpoint, description = '', enabled = true, userAccessible = false, apiKey } = req.body || {};
     if (!id || !String(id).trim() || !TOOL_ID_PATTERN.test(String(id))) {
-      return res.status(400).json({ success: false, error: '工具 ID 必填，仅允许字母数字与 . _ : -' });
+      throw new BadRequestError('工具 ID 必填，仅允许字母数字与 . _ : -');
     }
     if (!name || !String(name).trim()) {
-      return res.status(400).json({ success: false, error: '名称必填' });
+      throw new BadRequestError('名称必填');
     }
     if (!endpoint || !String(endpoint).trim()) {
-      return res.status(400).json({ success: false, error: 'endpoint 必填' });
+      throw new BadRequestError('endpoint 必填');
     }
     const endpointError = validateMcpEndpoint(endpoint);
     if (endpointError) {
-      return res.status(400).json({ success: false, error: endpointError });
+      throw new BadRequestError(endpointError);
     }
     const cfg = mcpGateway.getConfig();
     if (cfg.tools.some((t) => t.id === id)) {
-      return res.status(400).json({ success: false, error: `工具 ${id} 已存在` });
+      throw new BadRequestError(`工具 ${id} 已存在`);
     }
     if (transport !== 'http' && transport !== 'mcp') {
       throw new BadRequestError('transport 只能是 http 或 mcp');
@@ -150,7 +154,7 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
       return;
     }
     logger.error('[admin-mcp] create tool failed:', error);
-    res.status(500).json({ success: false, error: '新增 MCP 工具失败' });
+    next(new AppError('新增 MCP 工具失败', { status: 500, expose: true }));
   }
 });
 
@@ -160,7 +164,7 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
     const cfg = mcpGateway.getConfig();
     const idx = cfg.tools.findIndex((t) => t.id === req.params.id);
     if (idx < 0) {
-      return res.status(404).json({ success: false, error: '工具不存在' });
+      throw new NotFoundError('工具不存在');
     }
     const cur = cfg.tools[idx];
     const { name, type, transport, endpoint, description, enabled, userAccessible, apiKey } = req.body || {};
@@ -170,7 +174,7 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
     if (endpoint !== undefined) {
       const endpointError = validateMcpEndpoint(endpoint);
       if (endpointError) {
-        return res.status(400).json({ success: false, error: endpointError });
+        throw new BadRequestError(endpointError);
       }
     }
     const next: IMcpToolConfig = {
@@ -198,17 +202,17 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
       return;
     }
     logger.error('[admin-mcp] update tool failed:', error);
-    res.status(500).json({ success: false, error: '更新 MCP 工具失败' });
+    next(new AppError('更新 MCP 工具失败', { status: 500, expose: true }));
   }
 });
 
 /** DELETE /tools/:id — 删除平台 MCP 工具 */
-router.delete('/tools/:id', async (req: Request, res: Response) => {
+router.delete('/tools/:id', async (req: Request, res: Response, next) => {
   try {
     const cfg = mcpGateway.getConfig();
     const removed = cfg.tools.find((t) => t.id === req.params.id);
     if (!removed) {
-      return res.status(404).json({ success: false, error: '工具不存在' });
+      throw new NotFoundError('工具不存在');
     }
     const tools = cfg.tools.filter((t) => t.id !== req.params.id);
     await mcpGateway.updateConfig({ tools });
@@ -217,8 +221,12 @@ router.delete('/tools/:id', async (req: Request, res: Response) => {
     setAuditBefore(res, removed);
     res.json({ success: true });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-mcp] delete tool failed:', error);
-    res.status(500).json({ success: false, error: '删除 MCP 工具失败' });
+    next(new AppError('删除 MCP 工具失败', { status: 500, expose: true }));
   }
 });
 
@@ -239,16 +247,16 @@ router.get('/tools/:id/mcp-tools', async (req: Request, res: Response, next) => 
       return;
     }
     logger.error('[admin-mcp] list mcp tools failed:', error);
-    res.status(502).json({ success: false, error: String(error?.message || 'MCP 工具发现失败').slice(0, 200) });
+    next(new AppError(String(error?.message || 'MCP 工具发现失败').slice(0, 200), { status: 502, expose: true }));
   }
 });
 
 /** POST /tools/:id/test — 连通性测试（MCP server 走握手 + tools/list；其余按 endpoint 直连） */
-router.post('/tools/:id/test', async (req: Request, res: Response) => {
+router.post('/tools/:id/test', async (req: Request, res: Response, next) => {
   try {
     const tool = mcpGateway.getTool(req.params.id);
     if (!tool) {
-      return res.status(404).json({ success: false, error: '工具不存在' });
+      throw new NotFoundError('工具不存在');
     }
     const started = Date.now();
 
@@ -296,8 +304,12 @@ router.post('/tools/:id/test', async (req: Request, res: Response) => {
       });
     }
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-mcp] test tool failed:', error);
-    res.status(500).json({ success: false, error: '测试 MCP 工具失败' });
+    next(new AppError('测试 MCP 工具失败', { status: 500, expose: true }));
   }
 });
 

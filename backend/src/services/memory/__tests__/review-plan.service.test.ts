@@ -14,7 +14,7 @@ import {
   type ReviewPlanDeps,
   type WarmupOutcome,
 } from '../review-plan.service';
-import { runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context';
 
 const trace = (over: Partial<{ conceptKey: string; label: string | null; masteryScore: number; retention: number; reason: string; extractionCount: number }> = {}) => ({
   conceptKey: 'CAP 定理',

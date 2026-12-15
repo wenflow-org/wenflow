@@ -15,7 +15,7 @@ jest.mock('../../../config/database', () => ({
 }));
 jest.mock('../../../middleware/auth.middleware', () => ({ authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next() }));
 jest.mock('../../../services/admin/admin-access.service', () => ({ checkIsAdmin: jest.fn().mockResolvedValue(true) }));
-jest.mock('../../../services/virtual-lab/simulated-clock-scope', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulated-clock-scope', () => ({
   withUserSimulatedClock: (_userId: string, fn: (cached: boolean) => unknown) => fn(false),
 }));
 jest.mock('../../../services/learner/LearnerSnapshotRefreshService', () => ({

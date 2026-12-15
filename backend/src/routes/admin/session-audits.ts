@@ -16,9 +16,9 @@ import { logger } from '../../utils/logger';
 import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
-import { findRecentAuditableSessions } from '../../services/virtual-lab/virtual-session.repo';
+import { findRecentAuditableSessions } from '../../modules/virtual-lab/services/virtual-session.repo';
 import { startBackgroundTask } from '../../services/jobs/background-task-tracker.service';
-import { beginAuditJob, finishAuditJob, readAuditJob } from '../../services/virtual-lab/session-audit-jobs';
+import { beginAuditJob, finishAuditJob, readAuditJob } from '../../modules/virtual-lab/services/session-audit-jobs';
 
 const router = Router();
 

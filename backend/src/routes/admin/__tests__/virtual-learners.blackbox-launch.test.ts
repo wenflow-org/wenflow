@@ -18,7 +18,7 @@ jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
 }));
 jest.mock('../../../modules/virtual-lab/blackbox-runner', () => ({ __esModule: true, default: {} }));
 jest.mock('../../../modules/virtual-lab/session-reclaim.service', () => ({ virtualSessionReclaimService: {} }));
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   findSessionById: (...args: unknown[]) => mockFindSession(...args),
   findSessionsForTerminate: jest.fn(),
 }));

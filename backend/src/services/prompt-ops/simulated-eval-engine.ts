@@ -12,7 +12,7 @@ import { validateStageDesignerOutput } from '../../skills/path-task-design';
 import { virtualLearnerGoalDialogueSimulatorDefinition } from '../../skills/simulation-goal-dialogue';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { resolveStorySessionDemand } from '../../modules/virtual-lab/story-demand';
-import { findProfileById } from '../../services/virtual-lab/virtual-learner-profile.repo';
+import { findProfileById } from '../../modules/virtual-lab/services/virtual-learner-profile.repo';
 import { findAgentPromptById, findAgentPromptByVersion, findActiveAgentPrompt } from '../admin/prompt-ops.repo';
 type UnknownRecord = Record<string, unknown>;
 

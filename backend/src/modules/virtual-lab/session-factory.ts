@@ -10,8 +10,8 @@ import bcrypt from 'bcryptjs';
 import prisma from '../../config/database';
 import blackboxVirtualLearnerRunner from './blackbox-runner';
 import { withKeyedLock } from '../../utils/keyed-lock';
-import { appendSessionLogs } from '../../services/virtual-lab/virtual-session-log-store';
-import { cleanDisplayName } from '../../services/virtual-lab/card-display-name';
+import { appendSessionLogs } from './services/virtual-session-log-store';
+import { cleanDisplayName } from './services/card-display-name';
 
 export const SIMULATION_FRICTION_BUDGETS = ['none', 'low', 'normal', 'high', 'stress_test'] as const;
 export type SimulationFrictionBudget = typeof SIMULATION_FRICTION_BUDGETS[number];

@@ -24,7 +24,7 @@ import { reviewCompletedConsumer } from '../../src/services/learner/ReviewComple
 import { DurableEventConsumerRegistry } from '../../src/events/consumer-registry';
 import { DurableOutboxWorker } from '../../src/events/outbox.worker';
 import { provisionVirtualProfile } from '../../src/modules/virtual-lab/learner-provisioning';
-import { runWithSimulatedClock } from '../../src/services/virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../src/modules/virtual-lab/services/simulation-clock-context';
 import { buildReviewPlan } from '../../src/services/memory/review-plan.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

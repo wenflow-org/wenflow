@@ -9,15 +9,15 @@
 
 import { type Router, type Request } from 'express';
 import type { goal_conversations } from '../../../services/db/prisma-client-types';
-import { findProfileById, findProfileWithRecentSessions, findMemoryTracesByUser } from '../../../services/virtual-lab/virtual-learner-profile.repo';
-import { findSessionById, findLatestSessionForProfile } from '../../../services/virtual-lab/virtual-session.repo';
+import { findProfileById, findProfileWithRecentSessions, findMemoryTracesByUser } from '../services/virtual-learner-profile.repo';
+import { findSessionById, findLatestSessionForProfile } from '../services/virtual-session.repo';
 import { logger } from '../../../utils/logger';
 import { teachingSessionRepository, type TeachingSessionRecord } from '../../../services/ai-teaching/TeachingSessionRepository';
 import { buildLearnerMemorySnapshot } from '../../../modules/virtual-lab/learner-memory';
 import { buildRetentionSeriesForConcepts, type RetentionConceptInput } from '../../../services/memory/retention-series';
 import { now as clockNow } from '../../../core/clock';
-import { resolveSimulationClock } from '../../../services/virtual-lab/simulated-day.service';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab/virtual-lab-settings.service';
+import { resolveSimulationClock } from '../services/simulated-day.service';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
 import type { SimulationLogEntry } from '../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';

@@ -19,6 +19,13 @@ import {
 import { extractSectionWindow } from '../services/materials/material-sections';
 import { getMaterialUsageMap } from '../services/materials/material-usage.service';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../services/materials/material-semantic.service';
+import {
+  AppError,
+  BadRequestError,
+  NotFoundError,
+  UnauthorizedError,
+  isAppError,
+} from '../core/app-error';
 
 const router = express.Router();
 
@@ -59,46 +66,42 @@ function receiveSingleFile(req: Request, res: Response, next: NextFunction) {
       : code === 'UNSUPPORTED_FILE_TYPE'
         ? '仅支持文本型文件：PDF、Word、PPT、Excel、TXT、Markdown'
         : '文件上传失败，请重试';
-    return res.status(400).json({ success: false, error: message });
+    return next(new BadRequestError(message));
   });
 }
 
-function requireUserId(req: Request, res: Response): string | null {
+function requireUserId(req: Request): string {
   const userId = req.user?.userId;
   if (!userId) {
-    res.status(401).json({ success: false, error: '用户未认证' });
-    return null;
+    throw new UnauthorizedError('用户未认证');
   }
   return userId;
 }
 
 /** 上传一份资料并解析（只支持文本型；扫描件/老格式在 400 里带 reason）。 */
-router.post('/', receiveSingleFile, async (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
-
-  const file = (req as Request & { file?: { originalname?: string; buffer?: Buffer } }).file;
-  if (!file?.buffer) {
-    return res.status(400).json({ success: false, error: '没有收到文件' });
-  }
-
+router.post('/', receiveSingleFile, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
+    const file = (req as Request & { file?: { originalname?: string; buffer?: Buffer } }).file;
+    if (!file?.buffer) {
+      throw new BadRequestError('没有收到文件');
+    }
     const result = await saveUploadedMaterial({
       userId,
       originalName: decodeUploadName(file.originalname || ''),
       buffer: file.buffer,
     });
     if (!result.ok) {
-      return res.status(400).json({
-        success: false,
-        error: result.message,
-        data: { reason: result.reason },
-      });
+      throw new BadRequestError(result.message, { reason: result.reason });
     }
     return res.json({ success: true, data: result.record });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('上传资料失败:', error);
-    return res.status(500).json({ success: false, error: '资料处理失败，请稍后重试' });
+    return next(new AppError('资料处理失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -106,10 +109,9 @@ router.post('/', receiveSingleFile, async (req: Request, res: Response) => {
  * 列出当前用户已上传（且解析成功）的资料。
  * `?usage=1` 时附带“被哪些路径采用/引用”的只读投影（需解析路径模板，默认不开启）。
  */
-router.get('/', async (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
     const items = listMaterials(userId);
     const withUsage = ['1', 'true', 'yes'].includes(String(req.query.usage || '').toLowerCase());
     const usageMap = withUsage ? await getMaterialUsageMap(userId) : null;
@@ -123,8 +125,12 @@ router.get('/', async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('列出资料失败:', error);
-    return res.status(500).json({ success: false, error: '获取资料列表失败，请稍后重试' });
+    return next(new AppError('获取资料列表失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -134,14 +140,13 @@ router.get('/', async (req: Request, res: Response) => {
  *   GET /recall?q=…&topK=…&rerank=1       —— 在当前用户最近若干资料里跨库召回
  * 未启用语义层（MATERIAL_SEMANTIC_DISABLED=1）时返回空列表 + enabled=false，不报错。
  */
-router.get('/:id/recall', async (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
-  const query = String((req.query.q as string) || '').trim();
-  if (!query) return res.status(400).json({ success: false, error: '缺少查询词 q' });
-  const topK = Math.min(Math.max(Number(req.query.topK) || 6, 1), 20);
-  const rerank = ['1', 'true', 'yes'].includes(String(req.query.rerank || '').toLowerCase());
+router.get('/:id/recall', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
+    const query = String((req.query.q as string) || '').trim();
+    if (!query) throw new BadRequestError('缺少查询词 q');
+    const topK = Math.min(Math.max(Number(req.query.topK) || 6, 1), 20);
+    const rerank = ['1', 'true', 'yes'].includes(String(req.query.rerank || '').toLowerCase());
     const hits = await recallMaterialChunks({
       userId,
       query,
@@ -151,40 +156,46 @@ router.get('/:id/recall', async (req: Request, res: Response) => {
     });
     return res.json({ success: true, data: { enabled: isMaterialSemanticEnabled(), hits } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('资料语义召回失败:', error);
-    return res.status(500).json({ success: false, error: '语义召回失败，请稍后重试' });
+    return next(new AppError('语义召回失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
 /** 跨库语义召回（当前用户最近若干资料）。 */
-router.get('/recall', async (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
-  const query = String((req.query.q as string) || '').trim();
-  if (!query) return res.status(400).json({ success: false, error: '缺少查询词 q' });
-  const topK = Math.min(Math.max(Number(req.query.topK) || 6, 1), 20);
-  const rerank = ['1', 'true', 'yes'].includes(String(req.query.rerank || '').toLowerCase());
+router.get('/recall', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
+    const query = String((req.query.q as string) || '').trim();
+    if (!query) throw new BadRequestError('缺少查询词 q');
+    const topK = Math.min(Math.max(Number(req.query.topK) || 6, 1), 20);
+    const rerank = ['1', 'true', 'yes'].includes(String(req.query.rerank || '').toLowerCase());
     const hits = await recallMaterialChunks({ userId, query, topK, rerank });
     return res.json({ success: true, data: { enabled: isMaterialSemanticEnabled(), hits } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('资料语义召回失败:', error);
-    return res.status(500).json({ success: false, error: '语义召回失败，请稍后重试' });
+    return next(new AppError('语义召回失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
 /** 按章节取回资料原文窗口（前端引用定位；与课堂取回共用 extractSectionWindow 语义）。 */
-router.get('/:id/section', (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
-  const title = String((req.query.title as string) || '').trim();
-  const quote = String((req.query.quote as string) || '').trim();
-  if (!title && !quote) {
-    return res.status(400).json({ success: false, error: '缺少章节标题或引文定位参数' });
-  }
+router.get('/:id/section', (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
+    const title = String((req.query.title as string) || '').trim();
+    const quote = String((req.query.quote as string) || '').trim();
+    if (!title && !quote) {
+      throw new BadRequestError('缺少章节标题或引文定位参数');
+    }
     const found = readMaterial(userId, String(req.params.id || ''));
-    if (!found) return res.status(404).json({ success: false, error: '资料不存在' });
+    if (!found) throw new NotFoundError('资料不存在');
     const window = extractSectionWindow(found.markdown, { sectionTitle: title, quote });
     return res.json({
       success: true,
@@ -196,38 +207,48 @@ router.get('/:id/section', (req: Request, res: Response) => {
       },
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('按章节读取资料失败:', error);
-    return res.status(500).json({ success: false, error: '读取资料失败，请稍后重试' });
+    return next(new AppError('读取资料失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
 /** 读取单份资料正文（供前端预览与后续「资料→路径」消费）。 */
-router.get('/:id', (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
+router.get('/:id', (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
     const found = readMaterial(userId, String(req.params.id || ''));
-    if (!found) return res.status(404).json({ success: false, error: '资料不存在' });
+    if (!found) throw new NotFoundError('资料不存在');
     return res.json({ success: true, data: { ...found.record, markdown: found.markdown } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('读取资料失败:', error);
-    return res.status(500).json({ success: false, error: '读取资料失败，请稍后重试' });
+    return next(new AppError('读取资料失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
 /** 删除单份资料（只允许删自己的）。 */
-router.delete('/:id', (req: Request, res: Response) => {
-  const userId = requireUserId(req, res);
-  if (!userId) return;
+router.delete('/:id', (req: Request, res: Response, next: NextFunction) => {
   try {
+    const userId = requireUserId(req);
     const id = String(req.params.id || '');
     // deleteMaterial 内部已连同向量侧车一起清理（收口在 store 层，见其注释）
     const removed = deleteMaterial(userId, id);
-    if (!removed) return res.status(404).json({ success: false, error: '资料不存在' });
+    if (!removed) throw new NotFoundError('资料不存在');
     return res.json({ success: true, data: { id: req.params.id } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('删除资料失败:', error);
-    return res.status(500).json({ success: false, error: '删除资料失败，请稍后重试' });
+    return next(new AppError('删除资料失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

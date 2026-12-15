@@ -21,7 +21,7 @@ jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
   }
 }))
 
-jest.mock('../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findRecentAuditableSessions: (...args: unknown[]) => mockFindMany(...args)
 }))
@@ -31,7 +31,7 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 import router from '../admin/session-audits'
-import { resetAuditJobsForTest } from '../../services/virtual-lab/session-audit-jobs'
+import { resetAuditJobsForTest } from '../../modules/virtual-lab/services/session-audit-jobs'
 
 /** 后台任务在下一个宏任务前已跑完自己的 promise 链。 */
 const flushBackground = () => new Promise<void>((resolve) => setImmediate(resolve))

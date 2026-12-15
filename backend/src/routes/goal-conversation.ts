@@ -1,4 +1,4 @@
-﻿import express, { Request, Response } from 'express';
+﻿import express, { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authMiddleware } from '../middleware/auth.middleware';
@@ -14,6 +14,7 @@ import {
   runIdempotentGoalTask
 } from './goal-conversation.idempotency';
 import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, NotFoundError, UnauthorizedError, isAppError } from '../core/app-error';
 import type {
   SseEventName,
   SseDeltaEventPayload,
@@ -310,21 +311,21 @@ function getMaterialIds(body: any): string[] | undefined {
   return sanitizeMaterialIdsInput(body?.materialIds);
 }
 
-router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(goalStartBodySchema), async (req: Request, res: Response) => {
+router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(goalStartBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const goal = getInputText(req.body);
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: '用户未认证' });
+      throw new UnauthorizedError('用户未认证');
     }
 
     if (!goal || goal.trim().length === 0) {
-      return res.status(400).json({ success: false, error: '学习目标不能为空' });
+      throw new BadRequestError('学习目标不能为空');
     }
 
     if (goal.length > GOAL_INPUT_MAX_CHARS) {
-      return res.status(400).json({ success: false, error: `学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符` });
+      throw new BadRequestError(`学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`);
     }
 
     const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
@@ -351,38 +352,44 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
       data: goalEnvelopeForRequest(req, result)
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('开始对话失败:', error);
     if (error?.status === 422 && error?.code === 'STRUCTURED_OUTPUT_INVALID' && error?.result) {
-      return res.status(422).json({
-        success: false,
-        error: 'STRUCTURED_OUTPUT_INVALID',
-        data: goalEnvelopeForRequest(req, error.result)
-      });
+      next(new AppError('STRUCTURED_OUTPUT_INVALID', {
+        status: 422,
+        code: 'STRUCTURED_OUTPUT_INVALID',
+        details: goalEnvelopeForRequest(req, error.result)
+      }));
+      return;
     }
     const gateway = gatewayErrorHttpStatus(error);
     if (gateway) {
-      return res.status(gateway.status).json({ success: false, error: gateway.message });
+      next(new AppError(gateway.message, { status: gateway.status, code: gateway.code }));
+      return;
     }
-    return res.status(500).json({ success: false, error: '开始对话失败，请稍后重试' });
+    next(new AppError('开始对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, validateBody(goalReplyBodySchema), async (req: Request, res: Response) => {
+router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimiter, validateBody(goalReplyBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
     const reply = getInputText(req.body);
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: '用户未认证' });
+      throw new UnauthorizedError('用户未认证');
     }
 
     if (!reply || reply.trim().length === 0) {
-      return res.status(400).json({ success: false, error: '回复内容不能为空' });
+      throw new BadRequestError('回复内容不能为空');
     }
 
     if (reply.length > GOAL_INPUT_MAX_CHARS) {
-      return res.status(400).json({ success: false, error: `回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符` });
+      throw new BadRequestError(`回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`);
     }
 
     const idempotencyKey = readGoalIdempotencyKey(req.headers?.['idempotency-key']);
@@ -411,52 +418,58 @@ router.post('/:conversationId/reply', authMiddleware, goalConversationUserLimite
       data: goalEnvelopeForRequest(req, result, conversationId)
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('继续对话失败:', error);
     if (error?.status === 422 && error?.code === 'STRUCTURED_OUTPUT_INVALID' && error?.result) {
-      return res.status(422).json({
-        success: false,
-        error: 'STRUCTURED_OUTPUT_INVALID',
-        data: goalEnvelopeForRequest(req, error.result, req.params.conversationId)
-      });
+      next(new AppError('STRUCTURED_OUTPUT_INVALID', {
+        status: 422,
+        code: 'STRUCTURED_OUTPUT_INVALID',
+        details: goalEnvelopeForRequest(req, error.result, req.params.conversationId)
+      }));
+      return;
     }
     // 路径变更冲突：与 `/regenerate` 一致地透传真实 code/details（18 号报告 N4）。
     // 前端"确认"走本端点且默认 SSE；后端若把它降级为 500/INTERNAL_ERROR，用户看不到真实冲突与挡路课堂。
     if (isPathMutationConflictError(error)) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          message: error?.message || '路径变更冲突，请稍后再试',
-          code: typeof error?.code === 'string' ? error.code : 'CONFLICT',
-          status: 409,
-          ...(error?.details ? { details: error.details } : {})
-        }
-      });
+      next(new AppError(error?.message || '路径变更冲突，请稍后再试', {
+        status: 409,
+        code: typeof error?.code === 'string' ? error.code : 'CONFLICT',
+        ...(error?.details ? { details: error.details } : {})
+      }));
+      return;
     }
     const gateway = gatewayErrorHttpStatus(error);
     if (gateway) {
-      return res.status(gateway.status).json({ success: false, error: gateway.message });
+      next(new AppError(gateway.message, { status: gateway.status, code: gateway.code }));
+      return;
     }
-    const status = error.message === '对话会话不存在' ? 404 : 500;
-    return res.status(status).json({ success: false, error: status === 404 ? error.message : '继续对话失败，请稍后重试' });
+    if (error?.message === '对话会话不存在') {
+      next(new NotFoundError(error.message));
+      return;
+    }
+    next(new AppError('继续对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, validateBody(goalRegenerateBodySchema), async (req: Request, res: Response) => {
+router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserLimiter, validateBody(goalRegenerateBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
     const adjustments = typeof req.body?.adjustments === 'string' ? req.body.adjustments.trim() : undefined;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: '用户未认证' });
+      throw new UnauthorizedError('用户未认证');
     }
 
     if (!adjustments) {
-      return res.status(400).json({ success: false, error: '补充内容不能为空' });
+      throw new BadRequestError('补充内容不能为空');
     }
 
     if (adjustments.length > GOAL_INPUT_MAX_CHARS) {
-      return res.status(400).json({ success: false, error: `调整说明不能超过 ${GOAL_INPUT_MAX_CHARS} 字符` });
+      throw new BadRequestError(`调整说明不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`);
     }
 
     // 用户侧「再补充点信息」= 一次**普通回合**：只更新方案（understanding / confirmedProposal）、
@@ -488,6 +501,10 @@ router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserL
       data: goalEnvelopeForRequest(req, result, conversationId)
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('补充方案失败:', error);
     // 409 必须**透传真实 code**（与 learning.ts 的 sendPathMutationConflict 一致）。
     // 旧实现把所有 409 一律改写成 PATH_GENERATION_RUN_CHANGED「路径正在生成中」，
@@ -497,50 +514,58 @@ router.post('/:conversationId/regenerate', authMiddleware, goalConversationUserL
       const message = code === 'PATH_GENERATION_RUN_CHANGED'
         ? '路径正在生成中，请稍后再试'
         : (error?.message || '路径变更冲突，请稍后再试');
-      return res.status(409).json({
-        success: false,
-        error: {
-          message,
-          code,
-          status: 409,
-          ...(error?.details ? { details: error.details } : {})
-        }
-      });
+      next(new AppError(message, {
+        status: 409,
+        code,
+        ...(error?.details ? { details: error.details } : {})
+      }));
+      return;
     }
     const gateway = gatewayErrorHttpStatus(error);
     if (gateway) {
-      return res.status(gateway.status).json({ success: false, error: gateway.message });
+      next(new AppError(gateway.message, { status: gateway.status, code: gateway.code }));
+      return;
     }
-    const status = error.message === '对话会话不存在' ? 404 : 500;
-    return res.status(status).json({ success: false, error: status === 404 ? error.message : '重新生成路径失败，请稍后重试' });
+    if (error?.message === '对话会话不存在') {
+      next(new NotFoundError(error.message));
+      return;
+    }
+    next(new AppError('重新生成路径失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.delete('/:conversationId', authMiddleware, async (req: Request, res: Response) => {
+router.delete('/:conversationId', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: '用户未认证' });
+      throw new UnauthorizedError('用户未认证');
     }
 
     await requirementOrchestrator.reset(conversationId, userId);
     return res.json({ success: true, message: '目标对话已删除，已生成的学习路径会保留' });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('重置对话失败:', error);
-    const status = error.message === '对话会话不存在' ? 404 : 500;
-    return res.status(status).json({ success: false, error: status === 404 ? error.message : '重置对话失败，请稍后重试' });
+    if (error?.message === '对话会话不存在') {
+      next(new NotFoundError(error.message));
+      return;
+    }
+    next(new AppError('重置对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.get('/:conversationId', authMiddleware, async (req: Request, res: Response) => {
+router.get('/:conversationId', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const { conversationId } = req.params;
 
     if (!userId) {
-      return res.status(401).json({ success: false, error: '用户未认证' });
+      throw new UnauthorizedError('用户未认证');
     }
 
     const conversation = await requirementOrchestrator.getConversation(conversationId, userId);
@@ -619,9 +644,16 @@ router.get('/:conversationId', authMiddleware, async (req: Request, res: Respons
       }
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取对话会话失败:', error);
-    const status = error.message === '对话会话不存在' ? 404 : 500;
-    return res.status(status).json({ success: false, error: status === 404 ? error.message : '获取对话会话失败，请稍后重试' });
+    if (error?.message === '对话会话不存在') {
+      next(new NotFoundError(error.message));
+      return;
+    }
+    next(new AppError('获取对话会话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

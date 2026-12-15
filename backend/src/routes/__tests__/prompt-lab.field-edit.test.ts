@@ -257,6 +257,7 @@ let orchestrationDir = '';
 let promptsDir = '';
 let skillsFile = '';
 let promptLabRouter: any;
+let toErrorPayload: typeof import('../../core/app-error').toErrorPayload;
 
 beforeAll(() => {
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wenflow-field-edit-'));
@@ -278,6 +279,7 @@ beforeAll(() => {
 
   jest.isolateModules(() => {
     promptLabRouter = require('../prompt-lab').default;
+    toErrorPayload = require('../../core/app-error').toErrorPayload;
   });
 });
 
@@ -336,17 +338,28 @@ function createResponse() {
   return res;
 }
 
+type ErrorResponse = { status: (code: number) => { json: (payload: unknown) => unknown } };
+
+function createNext(res: ErrorResponse) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 async function patchField(name: string, payload: Record<string, unknown>, skillId = 'goal-conversation') {
   const handler = getRouteHandler('/core/:skillId/field/:name', 'patch');
   const res = createResponse();
-  await handler({ params: { skillId, name }, body: payload, user: { userId: 'u1' } }, res);
+  await handler({ params: { skillId, name }, body: payload, user: { userId: 'u1' } }, res, createNext(res));
   return { res, body: res.json.mock.calls[0]?.[0] };
 }
 
 async function deleteField(name: string, skillId = 'goal-conversation') {
   const handler = getRouteHandler('/core/:skillId/field/:name', 'delete');
   const res = createResponse();
-  await handler({ params: { skillId, name }, body: {}, user: { userId: 'u1' } }, res);
+  await handler({ params: { skillId, name }, body: {}, user: { userId: 'u1' } }, res, createNext(res));
   return { res, body: res.json.mock.calls[0]?.[0] };
 }
 
@@ -499,7 +512,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
   it('字段不存在（core/编排三处缺一）→ 404 FIELD_NOT_FOUND', async () => {
     const { res, body } = await patchField('ghost_field', { desc: '不存在' });
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(body.code).toBe('FIELD_NOT_FOUND');
+    expect(body.error.code).toBe('FIELD_NOT_FOUND');
   });
 
   it('编排有字段但 core 无声明 → 404 FIELD_NOT_FOUND（三处需同名）', async () => {
@@ -507,7 +520,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
     fs.writeFileSync(path.join(coreDir, 'goal-conversation.yaml'), coreText, 'utf-8');
     const { res, body } = await patchField('test_flag', { desc: 'core 已删' });
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(body.code).toBe('FIELD_NOT_FOUND');
+    expect(body.error.code).toBe('FIELD_NOT_FOUND');
   });
 
   it('systemLocked 字段 → 409 FIELD_SYSTEM_LOCKED，文件不变', async () => {
@@ -515,7 +528,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
     const orchBefore = readOrchestration();
     const { res, body } = await patchField('locked_field', { desc: '想改锁字段' });
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(body.code).toBe('FIELD_SYSTEM_LOCKED');
+    expect(body.error.code).toBe('FIELD_SYSTEM_LOCKED');
     expect(readCore()).toBe(coreBefore);
     expect(readOrchestration()).toBe(orchBefore);
   });
@@ -523,7 +536,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
   it('目标锁定为 system → 409 FIELD_SYSTEM_LOCKED', async () => {
     const { res, body } = await patchField('test_flag', { locked: 'system' });
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(body.code).toBe('FIELD_SYSTEM_LOCKED');
+    expect(body.error.code).toBe('FIELD_SYSTEM_LOCKED');
   });
 
   it('编排写盘失败 → 500，core 回滚原内容', async () => {
@@ -537,7 +550,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
       const coreBefore = readCore();
       const { res, body } = await patchField('test_flag', { desc: '触发写盘失败' });
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(body.code).toBe('ORCHESTRATION_WRITE_FAILED');
+      expect(body.error.code).toBe('ORCHESTRATION_WRITE_FAILED');
       expect(readCore()).toBe(coreBefore);
       expect(readOrchestration()).not.toContain('触发写盘失败');
     } finally {
@@ -548,7 +561,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
   it('非法 handoff 目标 → 422 HANDOFF_TARGET_UNKNOWN', async () => {
     const { res, body } = await patchField('test_flag', { handoff: ['nope-agent'] });
     expect(res.status).toHaveBeenCalledWith(422);
-    expect(body.code).toBe('HANDOFF_TARGET_UNKNOWN');
+    expect(body.error.code).toBe('HANDOFF_TARGET_UNKNOWN');
   });
 });
 
@@ -646,8 +659,8 @@ describe('DELETE /core/:skillId/field/:name 保护检查与回滚', () => {
     const coreBefore = readCore();
     const { res, body } = await deleteField('shared_field');
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(body.code).toBe('FIELD_CONSUMED');
-    expect(body.consumers.agents).toContain('goal-agent');
+    expect(body.error.code).toBe('FIELD_CONSUMED');
+    expect(body.error.details.consumers.agents).toContain('goal-agent');
     expect(readCore()).toBe(coreBefore);
     expect(readOrchestration()).toContain('shared_field');
   });
@@ -680,8 +693,8 @@ outputMedia: json
     try {
       const { res, body } = await deleteField('test_flag');
       expect(res.status).toHaveBeenCalledWith(409);
-      expect(body.code).toBe('FIELD_CONSUMED');
-      expect(body.consumers.skills).toEqual([{ skillId: 'consumer-skill', refs: ['skill:goal-conversation.test_flag'] }]);
+      expect(body.error.code).toBe('FIELD_CONSUMED');
+      expect(body.error.details.consumers.skills).toEqual([{ skillId: 'consumer-skill', refs: ['skill:goal-conversation.test_flag'] }]);
     } finally {
       fs.rmSync(path.join(coreDir, 'consumer-skill.yaml'), { force: true });
     }
@@ -690,13 +703,13 @@ outputMedia: json
   it('systemLocked 字段 → 409 FIELD_SYSTEM_LOCKED', async () => {
     const { res, body } = await deleteField('locked_field');
     expect(res.status).toHaveBeenCalledWith(409);
-    expect(body.code).toBe('FIELD_SYSTEM_LOCKED');
+    expect(body.error.code).toBe('FIELD_SYSTEM_LOCKED');
   });
 
   it('字段不存在 → 404 FIELD_NOT_FOUND', async () => {
     const { res, body } = await deleteField('ghost_field');
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(body.code).toBe('FIELD_NOT_FOUND');
+    expect(body.error.code).toBe('FIELD_NOT_FOUND');
   });
 
   it('编排写盘失败 → 500，core 回滚原内容', async () => {
@@ -710,7 +723,7 @@ outputMedia: json
       const coreBefore = readCore();
       const { res, body } = await deleteField('test_flag');
       expect(res.status).toHaveBeenCalledWith(500);
-      expect(body.code).toBe('ORCHESTRATION_WRITE_FAILED');
+      expect(body.error.code).toBe('ORCHESTRATION_WRITE_FAILED');
       expect(readCore()).toBe(coreBefore);
       expect(readOrchestration()).toContain('test_flag'); // 编排未写
       expect(dbTables.field_definitions.has('goal\u0000test_flag')).toBe(true); // DB 未动

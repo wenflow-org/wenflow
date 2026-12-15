@@ -31,7 +31,7 @@ jest.mock('../blackbox-runner', () => ({
   __esModule: true,
   default: { createExperimentState: jest.fn(async () => ({})) }
 }));
-jest.mock('../../../services/virtual-lab/virtual-session-log-store', () => ({
+jest.mock('../services/virtual-session-log-store', () => ({
   appendSessionLogs: jest.fn(async () => undefined)
 }));
 

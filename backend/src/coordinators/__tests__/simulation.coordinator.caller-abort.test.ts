@@ -84,7 +84,7 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },

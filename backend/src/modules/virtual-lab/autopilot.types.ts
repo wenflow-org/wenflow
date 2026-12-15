@@ -8,9 +8,9 @@ import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { safeJsonParse } from '../../utils/safe-json'
 import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from '../../services/virtual-lab/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from '../../services/virtual-lab/simulation-clock-resolver'
-import { runWithSimulatedClock } from '../../services/virtual-lab/simulation-clock-context'
+import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
+import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
+import { runWithSimulatedClock } from './services/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
 
 export const AUTOPILOT_GOAL_MAX_ROUNDS = 20

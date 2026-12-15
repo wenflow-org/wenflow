@@ -25,7 +25,7 @@
 - [x] `teaching.material-supplement` 迁 durable 队列（2026-12-14）
 - [x] 队列 P0：心跳 catch / 租约毒丸 / stop 生效 / failed 幂等键复活
 - [ ] 精简 LeaseGuard 与 `wake-hanging-sessions` 补丁（队列已迁 8 个 jobType；仍剩 22 处 `runBackgroundTask`）
-- [~] 路由错误信封：801 → **355**（54 文件冻结，裸 throw 13）；累计清零 announcements(12)、memory-review(21)、notifications(16)、learning-content(16)、audit-logs(1)、memory-traces(2)、api-config(15)、field-routings(15)；测试 harness 补 `next` 渲染统一信封
+- [~] 路由错误信封：801 → **284**（50 文件冻结，裸 throw 13）；累计清零 announcements(12)、memory-review(21)、notifications(16)、learning-content(16)、audit-logs(1)、memory-traces(2)、api-config(15)、field-routings(15)、prompt-lab(23)、materials.routes(17)、goal-conversation(16)、admin/mcp(15)；测试 harness 补 `next` 渲染统一信封
 - [x] `route-input:check` 改 handler 级判定，基线 0 豁免；补 11 个写接口 + 9 个空壳 schema
 - [x] contracts 后端真实消费：SSE / learning / goal / admin 四域 `import type` 接入
 
@@ -45,14 +45,14 @@
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [x] `no-explicit-any` 冻结：373 → **347**（累计 25 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61、path-planning 39、teaching-checkpoint 38 均清零并移除条目）
+- [x] `no-explicit-any` 冻结：373 → **345**（累计 27 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61、path-planning 39、teaching-checkpoint 38、path-generation.core 36、assemble-learning-state 32 均清零并移除条目）
 - [x] `tsconfig.build.json` 已开启 `strict: true`（187 项 `noImplicitAny` + 60 项其余 strict 子项全部清零）
 
 ### A4. Phase 4（Prompt 除外）
 
 - [x] `ExecutionChannel`（2026-12-14）
 - [x] `Clock` 抽象（`core/clock.ts` + 27 个生产文件迁移；兼容层保留）
-- [~] `virtual-lab` 物理收口：13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` 已 `git mv` 进 `modules/virtual-lab/{routes,coordinators}`，门禁扫描范围同步扩围；`services/virtual-lab/**`（54 文件）仍待迁
+- [x] `virtual-lab` 物理收口：13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` 已 `git mv` 进 `modules/virtual-lab/{routes,coordinators}`；`services/virtual-lab/**`（54 文件，含 25 个测试）已 `git mv` 进 `modules/virtual-lab/services`，全量引用与门禁扫描范围同步收口
 - [-] Prompt-as-Schema（Skill TS 契约、`prompts/core` 去 DSL、拆 `teaching-turn.yaml`、29 个脚本压 4 个）：**用户明确由外部负责，仅验证**
 
 ## B. 2026-12-14 外部审计项

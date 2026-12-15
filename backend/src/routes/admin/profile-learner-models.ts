@@ -8,7 +8,7 @@ import { profileAggregator } from '../../agents/profile-learner-model-agent/prof
 import learningStateService from '../../services/learning/learning-state.service';
 import { dayKeyOf } from '../../services/time/day-boundary';
 import { checkIsAdmin } from '../../services/admin/admin-access.service';
-import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
+import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../modules/virtual-lab/services/simulated-clock-scope';
 import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import { buildCalibrationDetail, type CalibrationDetailItem } from './profile-learner-models.calibration';
 import { z } from 'zod';

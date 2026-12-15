@@ -19,7 +19,7 @@ import {
   selectRefereeAnchorSample,
   summarizeRefereeAnchorAgreement,
   type RefereeAnchorSample,
-} from '../services/virtual-lab/referee-anchor';
+} from '../modules/virtual-lab/services/referee-anchor';
 
 function arg(name: string, fallback = ''): string {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));

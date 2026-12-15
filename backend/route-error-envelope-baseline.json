@@ -88,11 +88,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/mcp.ts",
-      "inlineErrorResponses": 15,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/model-providers.ts",
       "inlineErrorResponses": 7,
       "throwNewError": 0
@@ -208,11 +203,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/goal-conversation.ts",
-      "inlineErrorResponses": 16,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/learning.helpers.ts",
       "inlineErrorResponses": 2,
       "throwNewError": 0
@@ -228,11 +218,6 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/materials.routes.ts",
-      "inlineErrorResponses": 17,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/metrics.ts",
       "inlineErrorResponses": 3,
       "throwNewError": 0
@@ -240,11 +225,6 @@
     {
       "file": "src/routes/prompt-lab-variants.ts",
       "inlineErrorResponses": 5,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/prompt-lab.ts",
-      "inlineErrorResponses": 23,
       "throwNewError": 0
     },
     {

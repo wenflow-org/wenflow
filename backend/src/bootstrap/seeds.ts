@@ -7,7 +7,7 @@
  *
  * 2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：
  * - 内置卡库不再随启动播种，改为卡库页显式「加载卡库」
- *   （`services/virtual-lab/card-library-load.service.ts`）；
+ *   （`modules/virtual-lab/services/card-library-load.service.ts`）；
  * - 平台预置 VL 实例不再有任何同步入口（种子数据与账号已清库）。
  */
 import systemPrisma from '../config/system-database';

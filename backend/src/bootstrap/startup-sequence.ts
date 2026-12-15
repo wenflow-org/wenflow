@@ -103,7 +103,7 @@ export async function runStartupSequence(
   await deps.runFieldRoutingSeed();
   await deps.runAdminSeed();
   // 2026-12-04 用户拍板「不再预制，以加载 / 导入为主」：启动不再写卡库。
-  // 内置卡库改为卡库页显式「加载卡库」（services/virtual-lab/card-library-load.service.ts），
+  // 内置卡库改为卡库页显式「加载卡库」（modules/virtual-lab/services/card-library-load.service.ts），
   // 新库打开时是空的，由空态引导加载——不再出现「开机就有了 100 张、运营不知道哪来的」。
 
   await deps.purgeRetiredSkills();

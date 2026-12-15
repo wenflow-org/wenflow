@@ -8,7 +8,7 @@ import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import learningService from '../../../services/learning/learning.service';
-import { findSessionById } from '../../../services/virtual-lab/virtual-session.repo';
+import { findSessionById } from '../services/virtual-session.repo';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
 import { runAssistedSessionMutation } from './virtual-learners.assisted-shared';
 import { parseLearningProgress, parseStoryContext } from './virtual-learners.projections';

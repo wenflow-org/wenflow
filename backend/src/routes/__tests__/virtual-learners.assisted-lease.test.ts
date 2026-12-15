@@ -112,14 +112,14 @@ jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
   }
 }))
 // 模拟钟包装只读设置（会话级 clock 缺省回落到 settings.dateSimulation）→ 测试注入默认值，免触真 system.db
-jest.mock('../../services/virtual-lab/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../services/virtual-lab/virtual-lab-settings.service')
+jest.mock('../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../modules/virtual-lab/services/virtual-lab-settings.service')
   return { ...actual, getVirtualLabSettings: jest.fn() }
 })
 
 import router from '../../modules/virtual-lab/routes/virtual-learners'
-import { getSimulatedAsOf } from '../../services/virtual-lab/simulation-clock-context'
-import * as virtualLabSettings from '../../services/virtual-lab/virtual-lab-settings.service'
+import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context'
+import * as virtualLabSettings from '../../modules/virtual-lab/services/virtual-lab-settings.service'
 
 function getPostHandler(path: string) {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)

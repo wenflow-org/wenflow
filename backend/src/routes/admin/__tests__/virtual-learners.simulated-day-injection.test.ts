@@ -21,12 +21,12 @@ const mockGetVirtualLabSettings = jest.fn()
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: (...args: unknown[]) => mockFindSessionById(...args),
   updateSessionStageResults: (...args: unknown[]) => mockUpdateSessionStageResults(...args),
 }))
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: (...args: unknown[]) => mockFindProfileJsonById(...args),
 }))
@@ -48,8 +48,8 @@ jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   },
 }))
 // 只替换读库的设置读取，其余（DEFAULT_VIRTUAL_LAB_SETTINGS 等）用真实实现
-jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service')
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service')
   return { ...actual, getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args) }
 })
 
@@ -58,9 +58,9 @@ import simulatedDayService, {
   resolveDayWindow,
   temporalContextFromClock,
   resolveSimulationClock,
-} from '../../../services/virtual-lab/simulated-day.service'
-import { runWithSimulatedClock, getSimulatedAsOf } from '../../../services/virtual-lab/simulation-clock-context'
-import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab/virtual-lab-settings.service'
+} from '../../../modules/virtual-lab/services/simulated-day.service'
+import { runWithSimulatedClock, getSimulatedAsOf } from '../../../modules/virtual-lab/services/simulation-clock-context'
+import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../modules/virtual-lab/services/virtual-lab-settings.service'
 
 const BASE_DATE = '2026-09-14' // 周一
 const SETTINGS = {

@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const SERVICES_DIR = path.resolve(__dirname, '..', 'src', 'services');
+const SERVICE_DIRS = [
+  path.resolve(__dirname, '..', 'src', 'services'),
+  path.resolve(__dirname, '..', 'src', 'modules', 'virtual-lab', 'services'),
+];
 
 const MAIN_PRISMA_TELEMETRY_PATTERN = /\bprisma\.(agent_call_logs|prompt_call_logs|llm_execution_attempts)\b/g;
 
@@ -22,7 +25,7 @@ function collectServiceTsFiles(dirPath) {
   return files;
 }
 
-const files = collectServiceTsFiles(SERVICES_DIR);
+const files = SERVICE_DIRS.flatMap((dirPath) => collectServiceTsFiles(dirPath));
 const violations = [];
 
 for (const filePath of files) {
@@ -42,11 +45,11 @@ for (const filePath of files) {
 }
 
 if (violations.length > 0) {
-  console.error(`✖ 发现 ${violations.length} 处 services 层通过主库 prisma 直连遥测表（请改用 telemetryPrisma）：`);
+  console.error(`✖ 发现 ${violations.length} 处 services / virtual-lab services 层通过主库 prisma 直连遥测表（请改用 telemetryPrisma）：`);
   for (const item of violations) {
     console.error(`  - ${item.file}:${item.line}  ${item.text}`);
   }
   process.exit(1);
 }
 
-console.log(`✓ 遥测分库边界守卫通过（已扫描 ${files.length} 个服务文件，0 处主库直连遥测表）`);
+console.log(`✓ 遥测分库边界守卫通过（已扫描 ${files.length} 个服务文件（含 modules/virtual-lab/services），0 处主库直连遥测表）`);

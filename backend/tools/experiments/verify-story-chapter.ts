@@ -5,7 +5,7 @@
  * 用法：npx ts-node tools/experiments/verify-story-chapter.ts <presetKey> [predecessorStoryId]
  */
 import { prisma } from '../../src/config/database';
-import { growStoryChapter } from '../../src/services/virtual-lab/story-chapter.service';
+import { growStoryChapter } from '../../src/modules/virtual-lab/services/story-chapter.service';
 
 async function main() {
   const presetKey = process.argv[2] || 'nurse-career-transition';

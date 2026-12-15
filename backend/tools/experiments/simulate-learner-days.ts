@@ -40,7 +40,12 @@ import {
 import { replayDailySeries, PMC_KTL_LAMBDA, PMC_LF_LAMBDA } from '../../src/services/learning/learning-load.pmc';
 // 日期模拟的"第 dayIndex 天"用平台规范助手（virtual-lab/simulated-day.service）：
 // 不 mock 时钟，而是把第 N 天映射为 baseDate + N，日界与 getAggregatedState.dayLoad / ReviewQuotaService 同口径。
-import { resolveDayWindow, toDateOnly } from '../../src/services/virtual-lab/simulated-day.service';
+import { resolveDayWindow, toDateOnly } from '../../src/modules/virtual-lab/services/simulated-day.service';
+import type {
+  LearnerDynamicState,
+  LearnerKnowledgeMemory,
+  LearnerLearningControlState,
+} from '../../src/agents/profile-learner-model-agent/types';
 
 /** 完成态单节 LSS（difficulty → lss）：calculateLSS(completed) = difficulty×10×0.8 → 归一到 0-10 → difficulty×0.8 */
 const lessonLss = (difficulty: number) => difficulty * 0.8;
@@ -154,7 +159,7 @@ async function main(): Promise<void> {
   const baseKnowledge = {
     globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: [] },
     globalBackground: { blockedFoundations: [] },
-  } as any;
+  } as unknown as LearnerKnowledgeMemory;
 
   /** 与课堂接线同口径：用"本节开始前"的路径级状态 + 全局聚合 → 难度决策 */
   const decideForLesson = async (input: { userId: string; pathId: string; at: Date; baselineLevel: number }) => {
@@ -170,7 +175,7 @@ async function main(): Promise<void> {
         confidenceTrend: 'stable', recentSessionQuality: 'mixed',
         recommendedPacing: derivePacing(globalMetrics.lf, globalMetrics.ktl),
         recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-      } as any,
+      } as unknown as LearnerDynamicState,
       knowledgeMemory: baseKnowledge,
       ...(pathState ? { lessonMetrics: { lss: pathState.lss, ktl: pathState.ktl, lf: pathState.lf, lsb: pathState.lsb } } : {}),
     });
@@ -357,14 +362,14 @@ async function main(): Promise<void> {
             metrics: aggregateDay1.metrics, recentTrend: 'stable', fatigueRisk: aggregateDay1.metrics.lf >= 6 ? 'high' : 'low',
             confidenceTrend: 'stable', recentSessionQuality: 'mixed', recommendedPacing: 'moderate',
             recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-          } as any,
+          } as unknown as LearnerDynamicState,
           knowledgeMemory: baseKnowledge,
           lessonMetrics: { lss: pathAState.lss, ktl: pathAState.ktl, lf: pathAState.lf, lsb: pathAState.lsb },
         })
       : null;
     const hardLessonReplan = aggregateDay1 && hardLessonControl
       ? deriveReplanSignal({
-          dynamicState: { metrics: aggregateDay1.metrics, recentTrend: 'stable', fatigueRisk: aggregateDay1.metrics.lf >= 6 ? 'high' : 'low' } as any,
+          dynamicState: { metrics: aggregateDay1.metrics, recentTrend: 'stable', fatigueRisk: aggregateDay1.metrics.lf >= 6 ? 'high' : 'low' } as unknown as LearnerDynamicState,
           learningControlState: hardLessonControl,
           knowledgeMemory: baseKnowledge,
         })
@@ -374,8 +379,8 @@ async function main(): Promise<void> {
     const tiredMetrics = { lss: 3, ktl: 5, lf: 8.5, lsb: -3.5 }; // acwr=1.7
     const tiredPacing = derivePacing(tiredMetrics.lf, tiredMetrics.ktl);
     const tiredReplan = deriveReplanSignal({
-      dynamicState: { metrics: tiredMetrics, recentTrend: 'declining', fatigueRisk: 'high' } as any,
-      learningControlState: { reviewPriority: 'medium' } as any,
+      dynamicState: { metrics: tiredMetrics, recentTrend: 'declining', fatigueRisk: 'high' } as unknown as LearnerDynamicState,
+      learningControlState: { reviewPriority: 'medium' } as unknown as LearnerLearningControlState,
       knowledgeMemory: baseKnowledge,
     });
 
@@ -386,7 +391,7 @@ async function main(): Promise<void> {
         metrics: aggregateDay1?.metrics ?? tiredMetrics, recentTrend: 'stable', fatigueRisk: 'low',
         confidenceTrend: 'stable', recentSessionQuality: 'mixed', recommendedPacing: 'moderate',
         recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
-      } as any,
+      } as unknown as LearnerDynamicState,
       knowledgeMemory: baseKnowledge,
     });
     const decisionForPathA = aggregateDay1 && pathAState && hardLessonControl

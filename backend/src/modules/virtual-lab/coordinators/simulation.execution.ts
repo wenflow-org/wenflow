@@ -16,7 +16,7 @@ import goalConversationService from '../../../services/learning/goal-conversatio
 import { getSimulationAgentConfig } from '../../../services/agents/agent-config.service';
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { isSimulatedClockActive } from '../../../services/virtual-lab/simulation-clock-context';
+import { isSimulatedClockActive } from '../services/simulation-clock-context';
 import { now } from '../../../core/clock';
 import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
 import type {

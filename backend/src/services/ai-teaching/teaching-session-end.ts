@@ -920,7 +920,7 @@ export async function endSession(
     // （CALLER_ABORTED，周窗 188 条）；上方 aux 刷新链已由各服务内部 runBackgroundTask 兜底。
     const wrapupReliable = (finalWrapup as any)?.summarySource === 'model';
     runBackgroundTask('story-chapter.on-session-completed', async () => {
-      const m = await import('../virtual-lab/story-chapter.service');
+      const m = await import('../../modules/virtual-lab/services/story-chapter.service');
       await m.onTeachingSessionCompleted({
         userId: session.userId,
         learningPathId: session.learningPathId ?? null,

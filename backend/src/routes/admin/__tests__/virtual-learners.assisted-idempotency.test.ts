@@ -25,16 +25,16 @@ jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', ()
     executeAutoLearning: (...args: any[]) => mockExecuteAutoLearning(...args),
   },
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: (...args: any[]) => mockFindSessionById(...args),
 }))
-jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: (...args: any[]) => mockFindProfileJsonById(...args),
 }))
-jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service')
+jest.mock('../../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../modules/virtual-lab/services/virtual-lab-settings.service')
   return {
     ...actual,
     getVirtualLabSettings: jest.fn(async () => ({

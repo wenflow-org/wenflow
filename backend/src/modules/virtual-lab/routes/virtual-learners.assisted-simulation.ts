@@ -6,8 +6,8 @@ import type { Router, Request } from 'express';
 import { z } from 'zod';
 import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
-import { findProfileJsonById } from '../../../services/virtual-lab/virtual-learner-profile.repo';
-import { findSessionById, updateSessionStageResults } from '../../../services/virtual-lab/virtual-session.repo';
+import { findProfileJsonById } from '../services/virtual-learner-profile.repo';
+import { findSessionById, updateSessionStageResults } from '../services/virtual-session.repo';
 import {
   simulatedDayService,
   resolveSimulationClock,
@@ -16,9 +16,9 @@ import {
   resolveDayWindow,
   shouldAdvanceSimulationClock,
   assertDateSimulationAllowedForSession,
-} from '../../../services/virtual-lab/simulated-day.service';
-import { runWithSimulatedClock } from '../../../services/virtual-lab/simulation-clock-context';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab/virtual-lab-settings.service';
+} from '../services/simulated-day.service';
+import { runWithSimulatedClock } from '../services/simulation-clock-context';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
 import { SIMULATION_FRICTION_BUDGETS, parseJson } from '../../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
@@ -38,7 +38,7 @@ import {
   reserveOperationReceipt,
   takeoverOperationReceipt,
   type OperationReceiptReservation,
-} from '../../../services/virtual-lab/operation-receipt.service';
+} from '../services/operation-receipt.service';
 
 interface AdvanceDayReceiptContext {
   preDayIndex?: number;

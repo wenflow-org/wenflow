@@ -21,12 +21,12 @@ import {
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';
-import { boundSimulationLog } from '../../../services/virtual-lab/simulation-log-buffer';
+import { boundSimulationLog } from '../services/simulation-log-buffer';
 import {
   appendSessionLogs,
   loadSessionLogs,
   replaceSessionLogs
-} from '../../../services/virtual-lab/virtual-session-log-store';
+} from '../services/virtual-session-log-store';
 import { now as clockNow } from '../../../core/clock';
 import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
 import type {

@@ -47,7 +47,7 @@ import {
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
-import { resolveUserSimulatedNow } from '../../services/virtual-lab/simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
 import {
   conceptConsolidatorService,
   CONSOLIDATION_AUDIT_PROJECTION_SCOPE,

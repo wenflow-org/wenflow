@@ -11,13 +11,13 @@
  * 装配点统一留在 `bootstrap/routers.ts`（`/api/admin/presets`）。
  *
  * 分层：本文件不得 import 数据库客户端（`scripts/check-route-db-boundary.mjs` 棘轮），
- * 取数一律走 `services/virtual-lab/builtin-preset-load.service`。
+ * 取数一律走 `modules/virtual-lab/services/builtin-preset-load.service`。
  */
 import { Router, type Request, type Response } from 'express';
 import {
   getBuiltinPresetOverview,
   loadBuiltinVirtualLearners,
-} from '../../services/virtual-lab/builtin-preset-load.service';
+} from '../../modules/virtual-lab/services/builtin-preset-load.service';
 import { logger } from '../../utils/logger';
 
 const router = Router();

@@ -11,15 +11,15 @@ import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError, Un
 import { withTransaction } from '../../../utils/with-transaction';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { assertPathMutationSafe } from '../../../services/learning/path-mutation-safety';
-import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from '../../../services/virtual-lab/virtual-learner-profile.repo';
-import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../../../services/virtual-lab/virtual-session.repo';
-import { selectCleanupCandidates } from '../../../services/virtual-lab/cleanup-candidates';
+import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from '../services/virtual-learner-profile.repo';
+import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
+import { selectCleanupCandidates } from '../services/cleanup-candidates';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
-import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../../services/virtual-lab/virtual-session-log-store';
-import { virtualCleanupService } from '../../../services/virtual-lab/virtual-cleanup.service';
-import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../../../services/virtual-lab/card-import.service';
-import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../../services/virtual-lab/card-library-load.service';
-import { cardLibraryAdminService, CardDeleteError } from '../../../services/virtual-lab/card-library-admin.service';
+import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../services/virtual-session-log-store';
+import { virtualCleanupService } from '../services/virtual-cleanup.service';
+import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../services/card-import.service';
+import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../services/card-library-load.service';
+import { cardLibraryAdminService, CardDeleteError } from '../services/card-library-admin.service';
 import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
 import type { LeaseClientLike, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
@@ -480,7 +480,7 @@ router.get('/cleanup/candidates', async (req: Request, res) => {
     /* 在推进的实例豁免（口径 = 列表「运行中」：autopilot 在推且心跳新鲜）。
        只对这批评龄实例取非终态会话——运行态判据是 autopilot 状态（唯一真值），
        不能在 SQL 里用 session.status 近似（新会话在 goal/path 阶段还是 created）。
-       筛选口径见 services/virtual-lab/cleanup-candidates.ts（纯函数，可单测）。 */
+       筛选口径见 modules/virtual-lab/services/cleanup-candidates.ts（纯函数，可单测）。 */
     const agedIds = aged.map((row) => row.id);
     const liveSessions = agedIds.length ? await findLiveSessionsByProfiles(agedIds) : [];
     const staleBefore = new Date(Date.now() - virtualSessionReclaimService.getThresholdMs());

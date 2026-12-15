@@ -61,15 +61,15 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 // M-15：模拟钟解析整体 mock（真实实现会连带拉起 settings/repo 依赖，解析链由
-// services/virtual-lab/__tests__/simulation-clock-resolver.test.ts 专测）
+// modules/virtual-lab/services/__tests__/simulation-clock-resolver.test.ts 专测）
 const mockResolveSessionSimulatedNow = jest.fn()
-jest.mock('../../../services/virtual-lab/simulation-clock-resolver', () => ({
+jest.mock('../services/simulation-clock-resolver', () => ({
   __esModule: true,
   resolveSessionSimulatedNow: (...args: unknown[]) => mockResolveSessionSimulatedNow(...args),
 }))
 
 // 并发设置固定为测试值，禁止本套件加载 system 库配置或读取运行时凭据。
-jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => ({
+jest.mock('../services/virtual-lab-settings.service', () => ({
   DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT: 10,
   getRuntimeVirtualLabSettings: jest.fn(async () => ({ autopilotConcurrencyLimit: 10 })),
 }))
@@ -760,7 +760,7 @@ describe('AutopilotService 全自动模式', () => {
   // 其解析链由 simulation-clock-resolver.test.ts 专测）；本组只钉 wiring：
   // 解析出模拟时刻 → 整条执行链包进 runWithSimulatedClock；解析不出 → 行为零变化。
   it('M-15：实例启用日期模拟 → 执行链内读到模拟钟上下文', async () => {
-    const { getSimulatedAsOf } = await import('../../../services/virtual-lab/simulation-clock-context')
+    const { getSimulatedAsOf } = await import('../services/simulation-clock-context')
     mockResolveSessionSimulatedNow.mockResolvedValue(new Date('2026-10-03T15:59:59.999Z'))
     mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
     const seen: Array<Date | null> = []
@@ -788,7 +788,7 @@ describe('AutopilotService 全自动模式', () => {
   })
 
   it('M-15：未启用日期模拟（解析 null）→ 执行链无模拟钟上下文（行为零变化）', async () => {
-    const { getSimulatedAsOf } = await import('../../../services/virtual-lab/simulation-clock-context')
+    const { getSimulatedAsOf } = await import('../services/simulation-clock-context')
     mockResolveSessionSimulatedNow.mockResolvedValue(null)
     mockExecuteSingleStep.mockResolvedValue({ success: true, goalReady: true })
     const seen: Array<Date | null> = []

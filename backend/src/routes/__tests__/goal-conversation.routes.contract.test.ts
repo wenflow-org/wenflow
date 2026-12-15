@@ -16,6 +16,7 @@ jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn() } }));
 
 import router from '../goal-conversation';
 import { PathMutationConflictError } from '../../services/learning/path-mutation-safety';
+import { toErrorPayload } from '../../core/app-error';
 
 function getRouteHandler(path: string, method: 'post' | 'get' = 'post') {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
@@ -30,6 +31,12 @@ function createResponse() {
   };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
@@ -111,7 +118,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'user-1' },
       body: { input: { text: '  学习 TypeScript  ' }, contextMode: 'full' },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习 TypeScript', {
       contextMode: 'full',
@@ -145,7 +152,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'user-1' },
       body: { input: { text: '学习 TypeScript' } },
-    }, res);
+    }, res, res.next);
 
     const envelope = res.json.mock.calls[0][0];
     expect(envelope.data.internal.ext.goalConversation.responseTriage).toEqual(triage);
@@ -171,7 +178,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId', 'get');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
     expect(res.json.mock.calls[0][0].data.internal.ext.goalConversation.responseTriage).toEqual(triage);
   });
@@ -198,7 +205,7 @@ describe('goal-conversation public route contracts', () => {
         contextMode: 'full',
         confirmProposal: true,
       },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith(
       'conversation-route-reply',
@@ -230,7 +237,7 @@ describe('goal-conversation public route contracts', () => {
       user: { userId: 'user-1' },
       params: { conversationId: 'conversation-route-regenerate' },
       body: { adjustments: '  增加项目练习  ' },
-    }, res);
+    }, res, res.next);
 
     expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith(
       'conversation-route-regenerate',
@@ -250,7 +257,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId/regenerate');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: {} }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: {} }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockRequirementOrchestrator.step).not.toHaveBeenCalled();
@@ -263,7 +270,7 @@ describe('goal-conversation public route contracts', () => {
     const handler = getRouteHandler('/:conversationId/regenerate');
     const res = createResponse();
 
-    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: { adjustments: '调整一下' } }, res);
+    await handler({ user: { userId: 'user-1' }, params: { conversationId: 'c1' }, body: { adjustments: '调整一下' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({
@@ -291,7 +298,7 @@ describe('goal-conversation public route contracts', () => {
       user: { userId: 'user-1' },
       params: { conversationId: 'c1' },
       body: { input: { text: '确认' }, confirmProposal: true },
-    }, res);
+    }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(409);
     const payload = res.json.mock.calls[0][0];
@@ -317,7 +324,7 @@ describe('goal-conversation public route contracts', () => {
     await handler({
       user: { userId: 'synthetic-user-1', projection: { grantSource: 'synthetic' } },
       body: { input: { text: '学习 TypeScript' } },
-    }, res);
+    }, res, res.next);
 
     const response = res.json.mock.calls[0][0];
     expect(response).toEqual({
@@ -354,6 +361,12 @@ describe('goal-conversation public route contracts', () => {
       };
       res.status.mockReturnValue(res);
       res.json.mockReturnValue(res);
+      res.next = (err?: unknown) => {
+        if (err !== undefined) {
+          const payload = toErrorPayload(err, false);
+          res.status(payload.status).json(payload.body);
+        }
+      };
       return { res, writes };
     }
 
@@ -366,7 +379,7 @@ describe('goal-conversation public route contracts', () => {
         user: { userId: 'user-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '学习 TypeScript' } },
-      }, res);
+      }, res, res.next);
 
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/event-stream; charset=utf-8');
       expect(res.flushHeaders).toHaveBeenCalled();
@@ -390,7 +403,7 @@ describe('goal-conversation public route contracts', () => {
         user: { userId: 'user-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '学习 TypeScript' } },
-      }, res);
+      }, res, res.next);
 
       const joined = writes.join('');
       expect(joined).toContain('event: error\n');
@@ -410,7 +423,7 @@ describe('goal-conversation public route contracts', () => {
         params: { conversationId: 'conversation-1' },
         headers: { accept: 'text/event-stream' },
         body: { input: { text: '每周五小时' }, confirmProposal: true },
-      }, res);
+      }, res, res.next);
 
       expect(mockRequirementOrchestrator.step).toHaveBeenCalledWith('conversation-1', '每周五小时', 'user-1', {
         contextMode: 'recent',
@@ -445,7 +458,7 @@ describe('goal-conversation public route contracts', () => {
       const handler = getRouteHandler('/:conversationId', 'get');
       const res = createResponse();
 
-      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBeNull();
     });
@@ -457,7 +470,7 @@ describe('goal-conversation public route contracts', () => {
       const handler = getRouteHandler('/:conversationId', 'get');
       const res = createResponse();
 
-      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res);
+      await handler({ user: { userId: 'user-1' }, params: { conversationId: 'gc-1' } }, res, res.next);
 
       expect(res.json.mock.calls[0][0].data.userVisible).toBe('先确认一下你平时用什么器具？');
     });
