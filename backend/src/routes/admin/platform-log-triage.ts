@@ -8,7 +8,7 @@ import type { Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { logger } from '../../utils/logger';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { triageUnclassifiedFailures } from '../../services/admin/log-triage.service';
 
 /* limit 可选：非数字/非正整数回落 undefined（既有口径），正整数上限 50。 */

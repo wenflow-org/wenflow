@@ -17,7 +17,7 @@ import {
   getPluginStates,
   setPluginEnabled,
   resetPluginStatesCache,
-} from '../plugin-states.service';
+} from '../plugins/plugin-states.service';
 
 describe('plugin-states（插件启停）', () => {
   beforeEach(() => {

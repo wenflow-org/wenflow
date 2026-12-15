@@ -14,7 +14,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../../core/app-error';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';

@@ -4,7 +4,7 @@ import { safeJsonParse } from '../../utils/safe-json';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import type { ResolvedRoute } from '../../gateway/api-gateway';
-import { agentConfigService } from '../../services/agentConfig.service';
+import { agentConfigService } from '../../services/agents/agent-config.service';
 import { executeSkill, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT, VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_TEMPERATURE, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_MAX_TOKENS, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT, VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_TEMPERATURE, virtualLearnerGoalDialogueSimulatorDefinition, virtualLearnerLearnTurnSimulatorDefinition } from '../../skills';
 import type { SkillDefinition } from '../../skills/protocol';
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy';
@@ -220,7 +220,7 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
     // 校验对应 core yaml 声明的 sandbox refs（实验链，仅运行时可见性，不阻断）
     void (async () => {
       try {
-        const { checkAgentSandboxRefsFromContext } = await import('../../services/sandbox-resolver.service');
+        const { checkAgentSandboxRefsFromContext } = await import('../../services/security/sandbox-resolver.service');
         const skillId = String(definition?.id || '').replace(/^skill:/, '');
         if (!skillId) return;
         await checkAgentSandboxRefsFromContext(skillId, 'simulation', { input });

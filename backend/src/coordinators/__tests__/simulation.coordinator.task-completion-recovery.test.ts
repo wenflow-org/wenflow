@@ -60,7 +60,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
     getSessionDetail: mockGetSessionDetail
   }
 }))
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   getSimulationAgentConfig: jest.fn()
 }))
 jest.mock('../../skills', () => ({

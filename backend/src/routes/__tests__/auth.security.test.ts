@@ -64,7 +64,7 @@ jest.mock('../../middleware/login-rate-limit.middleware', () => ({
   recordLoginAttempt
 }))
 
-jest.mock('../../services/platform-settings.service', () => ({
+jest.mock('../../services/platform/platform-settings.service', () => ({
   getPlatformSettings
 }))
 

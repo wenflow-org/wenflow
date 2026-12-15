@@ -17,7 +17,7 @@ jest.mock('../../../config/telemetry-database', () => ({
   isTelemetryDatabaseSplit: () => false
 }));
 
-jest.mock('../../../services/agentRequestTimeout.service', () => ({
+jest.mock('../../../services/agents/agent-request-timeout.service', () => ({
   getDefaultAIRequestTimeoutMs: () => 5000
 }))
 

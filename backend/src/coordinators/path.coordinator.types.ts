@@ -5,7 +5,7 @@ import {
   BackgroundTaskRejectedError,
   backgroundTaskTracker,
   runBackgroundTask
-} from '../services/background-task-tracker.service';
+} from '../services/jobs/background-task-tracker.service';
 import learningService from '../services/learning/learning.service';
 import { resolvePathTopologyPolicy } from '../services/learning/path-topology-policy';
 import { buildFramedNormalizedInput, type LearnerLoadProfile, type TriageHint } from '../services/learning/path-planning-hints';
@@ -44,7 +44,7 @@ import {
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
-} from '../services/agentConfig.service';
+} from '../services/agents/agent-config.service';
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';

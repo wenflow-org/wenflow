@@ -17,8 +17,8 @@ import {
   createHealthCenterDbAdapter,
   getHealthCenterReport,
   runHealthCenterFix,
-} from '../../services/health-center.service';
-import { getHealthCenterSummaryReport } from '../../services/health-center-summary.service';
+} from '../../services/platform/health-center.service';
+import { getHealthCenterSummaryReport } from '../../services/platform/health-center-summary.service';
 import type {
   HealthCenterItem,
   HealthCenterReport,

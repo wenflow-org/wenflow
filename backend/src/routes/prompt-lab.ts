@@ -21,7 +21,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
-import { agentConfigService } from '../services/agentConfig.service';
+import { agentConfigService } from '../services/agents/agent-config.service';
 import {
   compileCoreFile,
   checkFiveBlockStructure,

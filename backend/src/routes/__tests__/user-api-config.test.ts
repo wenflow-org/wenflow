@@ -60,7 +60,7 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ invalidateCache })
 }))
 
-jest.mock('../../services/apiConfig.service', () => ({
+jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: { getPlatformDefault: jest.fn() }
 }))

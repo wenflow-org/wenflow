@@ -8,8 +8,9 @@ import {
   countAuditLogs,
   findAuditLogs,
   type AuditLogScope,
-} from '../../services/audit-log.service';
+} from '../../services/platform/audit-log.service';
 import { startOfDay } from '../../services/time/day-boundary';
+import { AppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -199,10 +200,7 @@ function buildFilter(query: Record<string, unknown>): AuditFilter {
 
 function handleError(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof FilterError) {
-    return res.status(400).json({
-      success: false,
-      error: { message: error.message, status: 400 },
-    });
+    return next(new AppError(error.message, { status: 400, code: 'BAD_REQUEST' }));
   }
   next(error);
 }

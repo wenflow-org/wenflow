@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getModelRegistryOverview } from '../../services/model-registry.service';
+import { getModelRegistryOverview } from '../../services/agents/model-registry.service';
 
 const router = Router();
 

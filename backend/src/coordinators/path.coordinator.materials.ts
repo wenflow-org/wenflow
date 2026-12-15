@@ -29,7 +29,7 @@ import { applyMaterialRerankGate } from '../services/materials/material-rerank.s
 import { applyMaterialFitGate } from '../services/materials/material-fit.service';
 import { partitionMaterialNeeds } from '../services/materials/material-need-origin';
 import { findWebRecordByTitle, normalizeTitleForMatch } from '../services/materials/material-web-ingest.service';
-import { isPluginEnabledSync } from '../services/plugin-states.service';
+import { isPluginEnabledSync } from '../services/plugins/plugin-states.service';
 import { patchPathsWithAsyncMaterials, type AsyncMaterialPatch } from '../services/materials/material-async-collect.service';
 import { collectBriefsWithDeadline } from '../services/materials/path-material-brief.service';
 import {
@@ -51,7 +51,7 @@ import {
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
-} from '../services/agentConfig.service';
+} from '../services/agents/agent-config.service';
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';
@@ -761,7 +761,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // 本链只提供确定性定帧结果。缺键打 warn，不阻断。
     void (async () => {
       try {
-        const { checkAgentSandboxRefsFromContext } = await import('../services/sandbox-resolver.service');
+        const { checkAgentSandboxRefsFromContext } = await import('../services/security/sandbox-resolver.service');
         await checkAgentSandboxRefsFromContext(
           'path-planning',
           'path',

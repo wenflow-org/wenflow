@@ -39,7 +39,7 @@ jest.mock('express', () => ({
   })
 }))
 
-jest.mock('../../services/skillModelConfig.service', () => ({
+jest.mock('../../services/skill-registry/skill-model-config.service', () => ({
   __esModule: true,
   default: {
     get,
@@ -49,7 +49,7 @@ jest.mock('../../services/skillModelConfig.service', () => ({
   }
 }))
 
-jest.mock('../../services/reliability-settings.service', () => ({
+jest.mock('../../services/agents/reliability-settings.service', () => ({
   getPlatformReliabilitySettings
 }))
 

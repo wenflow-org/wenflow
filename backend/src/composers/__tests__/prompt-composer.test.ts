@@ -3,7 +3,7 @@ const mockGatewayExecute = jest.fn()
 const mockGatewayResolveRoute = jest.fn()
 const mockPromptCallCreate = jest.fn()
 
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: mockGetActivePrompt }
 }))
 jest.mock('../../gateway/api-gateway', () => ({

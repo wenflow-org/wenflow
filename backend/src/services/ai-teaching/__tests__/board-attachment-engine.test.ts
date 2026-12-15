@@ -91,7 +91,7 @@ jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
   rerouteMisconceptionConceptKey: jest.fn(() => ''),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({

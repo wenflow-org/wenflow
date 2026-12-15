@@ -4,7 +4,7 @@ import { validateBody } from '../../core/validation';
 import learningStateService from '../../services/learning/learning-state.service';
 import { learnerSnapshotService } from '../../services/learner/LearnerSnapshotService';
 import { requeueDeadOutboxEvents, getDeadOutboxSummary } from '../../events/outbox.worker';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { BadRequestError, ConflictError, ForbiddenError } from '../../core/app-error';
 
 const router = express.Router();

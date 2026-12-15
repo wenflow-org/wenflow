@@ -37,7 +37,7 @@ jest.mock('../../utils/logger', () => ({
 
 import { getRequestContext, runInAgentScope, runWithContext } from '../../gateway/api-gateway/context'
 import { consumeUpstreamAttempt } from '../../gateway/api-gateway/retry-budget'
-import { getAgentOfSkill } from '../../services/agent-manifest.service'
+import { getAgentOfSkill } from '../../services/agents/agent-manifest.service'
 import { executeSkillHandler } from '../executor'
 
 describe('统一 Skill Executor', () => {

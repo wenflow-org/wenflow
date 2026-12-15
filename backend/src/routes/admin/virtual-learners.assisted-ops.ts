@@ -4,7 +4,7 @@
  */
 import type { Router, Request } from 'express';
 import { z } from 'zod';
-import type { Prisma } from '../../services/prisma-client-types';
+import type { Prisma } from '../../services/db/prisma-client-types';
 import { logger } from '../../utils/logger';
 import { validateBody } from '../../core/validation';
 import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError, UnauthorizedError } from '../../core/app-error';

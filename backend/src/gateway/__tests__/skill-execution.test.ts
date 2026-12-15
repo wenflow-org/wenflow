@@ -4,7 +4,7 @@ const executeSkillHandler = jest.fn()
 const getPluginStates = jest.fn()
 
 jest.mock('../../skills/executor', () => ({ executeSkillHandler }))
-jest.mock('../../services/plugin-states.service', () => ({ getPluginStates: () => getPluginStates() }))
+jest.mock('../../services/plugins/plugin-states.service', () => ({ getPluginStates: () => getPluginStates() }))
 jest.mock('../../config/system-database', () => ({ __esModule: true, default: {} }))
 jest.mock('../../utils/logger', () => ({ logger: { info: jest.fn(), error: jest.fn(), debug: jest.fn() } }))
 

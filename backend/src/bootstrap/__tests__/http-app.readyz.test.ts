@@ -5,8 +5,8 @@
  */
 import { AddressInfo } from 'net';
 import { createHttpApp } from '../http-app';
-import { ApplicationLifecycle } from '../../services/application-lifecycle.service';
-import type { ReadinessService, ReadinessResult } from '../../services/readiness.service';
+import { ApplicationLifecycle } from '../../services/platform/application-lifecycle.service';
+import type { ReadinessService, ReadinessResult } from '../../services/platform/readiness.service';
 
 const ALL_OK: ReadinessResult = {
   ready: true,

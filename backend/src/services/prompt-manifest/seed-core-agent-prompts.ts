@@ -24,7 +24,7 @@ import {
 import {
   lintDeclaredSkillPromptContract,
   type SkillPromptContract,
-} from '../../services/skill-prompt-contract';
+} from '../skill-registry/skill-prompt-contract';
 import { buildV4CorePromptMetadata } from '../../services/prompt-lab/core-prompt-metadata';
 
 export interface CoreAgentPromptSeed {

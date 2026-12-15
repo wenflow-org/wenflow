@@ -3,7 +3,7 @@ import { logger } from '../utils/logger';
 import prisma from '../config/database';
 import learningService from '../services/learning/learning.service';
 import goalConversationService from '../services/learning/goal-conversation.service';
-import { getSimulationAgentConfig } from '../services/agentConfig.service';
+import { getSimulationAgentConfig } from '../services/agents/agent-config.service';
 import { safeJsonParse } from '../utils/safe-json';
 import { asErrorLike } from '../modules/virtual-lab/vlab-types';
 import type { SimulationMilestone, StageResults, VirtualSessionWithProfile } from '../modules/virtual-lab/vlab-types';

@@ -2,7 +2,7 @@
 // 挂载: /api/admin/export
 // 功能：用户 / 执行日志 / 教学会话 / 反馈 / 目标对话 / 审计日志 导出为 CSV
 import express, { Request, Response } from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   listExportUsers,
   listExportAgentLogs,
@@ -12,7 +12,7 @@ import {
   listExportAuditLogs,
 } from '../../services/admin/export.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { createAuditLog } from '../../services/audit-log.service';
+import { createAuditLog } from '../../services/platform/audit-log.service';
 import { logger } from '../../utils/logger';
 import { buildRealUserWhere } from '../../utils/test-account';
 import { ForbiddenError } from '../../core/app-error';

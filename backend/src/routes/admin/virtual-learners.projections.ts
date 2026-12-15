@@ -8,7 +8,7 @@
  */
 
 import { type Router, type Request } from 'express';
-import type { goal_conversations } from '../../services/prisma-client-types';
+import type { goal_conversations } from '../../services/db/prisma-client-types';
 import { findProfileById, findProfileWithRecentSessions, findMemoryTracesByUser } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findSessionById, findLatestSessionForProfile } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
@@ -17,7 +17,7 @@ import { buildLearnerMemorySnapshot } from '../../modules/virtual-lab/learner-me
 import { buildRetentionSeriesForConcepts, type RetentionConceptInput } from '../../services/memory/retention-series';
 import { now as clockNow } from '../../core/clock';
 import { resolveSimulationClock } from '../../services/virtual-lab/simulated-day.service';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab-settings.service';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab/virtual-lab-settings.service';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';

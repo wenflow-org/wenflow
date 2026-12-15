@@ -13,13 +13,22 @@
  */
 import { callPrompt } from '../../composers/prompt-composer';
 import { JSON_OUTPUT_RETRY_STRATEGY } from '../json-output-retry';
-import { parseAssessmentQuestion } from '../../utils/assessment-question';
+import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/assessment-question';
 import { currentTeachingSessionId } from '../../services/ai-teaching/teaching-session-context';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import type { PromptCallContext } from '../../composers/types';
+import type { PromptCallContext, PromptRetryStrategy, PromptValidationResult } from '../../composers/types';
 import type { SkillDefinition, SkillExecutionResult } from '../protocol';
-import { agentConfigService } from '../../services/agentConfig.service';
+import { agentConfigService } from '../../services/agents/agent-config.service';
 import { resolveEffectivePromptContract } from '../../services/prompt-lab/resolve-prompt-contract';
+import type { TeachingOpening } from '../../services/ai-teaching/AITeachingCoordinator';
+import type { ReplanAttribution } from '../../services/ai-teaching/ReplanAttributionService';
+import type { LearnerStateReviewDiagnosis } from '../../services/learner/LearnerStateReviewService';
+import type { ConceptConsolidationAudit } from '../../services/learner/concept-consolidator.types';
+import type {
+  ConceptDifficultyBand,
+  ConceptGranularity,
+  ConceptKnowledgeType,
+} from '../../services/memory/concept-load.service';
 import { logger } from '../../utils/logger';
 
 export type AuxSkillId =
@@ -44,10 +53,31 @@ const AUX_SKILL_PROMPTS: Record<AuxSkillId, string> = {
   'triage-judge': loadPromptFile('skill:triage-judge')?.systemPrompt || '',
 };
 
+type JsonRecord = Record<string, unknown>;
+
+function isObjectLike(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object';
+}
+
+function asJsonRecord(value: unknown): JsonRecord {
+  return isObjectLike(value) ? value : {};
+}
+
 interface AuxPlumbing extends PromptCallContext {
   callerAgentId?: string;
   callerAction?: string;
 }
+
+interface AuxCallControl<TFallback = unknown> {
+  __prompt?: AuxPlumbing;
+  __fallback?: TFallback;
+  __onFailure?: 'throw' | 'fallback';
+  model?: string | null;
+  temperature?: number | null;
+  maxTokens?: number | null;
+}
+
+type AuxSkillInput<TDomain, TOutput> = TDomain & AuxCallControl<TOutput>;
 
 interface AuxSkillMeta {
   skillId: AuxSkillId;
@@ -73,8 +103,13 @@ function definition(meta: AuxSkillMeta): SkillDefinition {
   };
 }
 
-function asTrimmedString(value: any): string {
+function asTrimmedString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function pickEnumValue<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  const text = asTrimmedString(value);
+  return (allowed as readonly string[]).includes(text) ? (text as T) : fallback;
 }
 
 /**
@@ -83,65 +118,63 @@ function asTrimmedString(value: any): string {
  * - `string` 简写 → `{ text }`（模型常直接把 quickReplies 写成 string[]）
  * 非法/空项丢弃，最多保留 3 个。
  */
-function coerceTextOptions(value: any): Array<{ text: string }> {
+function coerceTextOptions(value: unknown): Array<{ text: string }> {
   if (!Array.isArray(value)) return [];
   return value
-    .map((item: any): { text: string } | null => {
+    .map((item: unknown): { text: string } | null => {
       if (typeof item === 'string') {
         const text = item.trim();
         return text ? { text } : null;
       }
-      if (item && typeof item === 'object' && typeof item.text === 'string') {
+      if (isObjectLike(item) && typeof item.text === 'string') {
         const text = item.text.trim();
         return text ? { text } : null;
       }
       return null;
     })
-    .filter((item: { text: string } | null): item is { text: string } => item !== null)
+    .filter((item): item is { text: string } => item !== null)
     .slice(0, 3);
 }
 
-interface RunAuxOptions<TOutput> {
+interface RunAuxOptions<TDomain, TOutput> {
   meta: AuxSkillMeta;
-  input: any;
-  buildUserPayload: (domain: any) => any;
-  normalize: (parsed: any, domain: any, fallback: any) => TOutput;
-  validate?: (parsed: any) => { valid: true } | { valid: false; failureReason: string };
+  input: AuxSkillInput<TDomain, TOutput>;
+  buildUserPayload: (domain: TDomain) => string | object;
+  normalize: (parsed: unknown, domain: TDomain, fallback: TOutput | undefined) => TOutput;
+  validate?: (parsed: unknown) => PromptValidationResult;
   /** 契约校验前的容错归一（模型输出的等价变体 → core 声明形态）；不影响 normalize */
-  coerceParse?: (parsed: any) => any;
+  coerceParse?: (parsed: unknown) => unknown;
   /** LLM 侧整轮重试（如返回非 JSON）；不传则沿用 callPrompt 默认（不重试）。
    *  onValidationFail 把失败原因回灌进重试提示——无它时重试只是把同样的 prompt 再发一遍，
    *  模型往往重复同样的散文（profile-concept-consolidate 实测 42/197 次非 JSON 失败）。 */
-  retryStrategy?: {
-    maxAttempts: number;
-    onValidationFail?: (params: {
-      input: any;
-      attempt: number;
-      rawOutput: string;
-      extractedJson: string | null;
-      failureReason: string;
-      violations?: string[];
-    }) => string | null;
-  };
+  retryStrategy?: PromptRetryStrategy<TDomain>;
   /** 内置确定性降级输出；优先级低于调用方 __fallback */
-  builtinFallback?: (domain: any) => TOutput;
-  prepareSystemPrompt?: (systemPrompt: string, domain: any) => string;
+  builtinFallback?: (domain: TDomain) => TOutput;
+  prepareSystemPrompt?: (systemPrompt: string, domain: TDomain) => string;
 }
 
-async function runAux<TOutput>(opts: RunAuxOptions<TOutput>): Promise<SkillExecutionResult<TOutput>> {
+async function runAux<TDomain extends object, TOutput>(
+  opts: RunAuxOptions<TDomain, TOutput>,
+): Promise<SkillExecutionResult<TOutput>> {
   const start = Date.now();
   const {
     __prompt: rawPlumbing,
-    __fallback: callerFallback,
-    __onFailure: onFailureOverride,
+    __fallback: rawCallerFallback,
+    __onFailure: rawOnFailure,
     // 生成参数是**传输层**旋钮，不是业务字段：下面提升为调用点级覆盖后必须从 domain 里剥掉。
     // 2026-11-08 全 skill 缓存调查：aux skill 多为 `buildUserPayload: (d) => d` 恒等透传，
     // 若留在 domain，model/temperature/maxTokens 会以业务键身份原样发给模型（零引用废内容）。
-    model: genModel,
-    temperature: genTemperature,
-    maxTokens: genMaxTokens,
-    ...domain
-  } = opts.input || {};
+    model: rawModel,
+    temperature: rawTemperature,
+    maxTokens: rawMaxTokens,
+    ...domainFields
+  } = asJsonRecord(opts.input);
+  const domain = domainFields as unknown as TDomain;
+  const callerFallback = rawCallerFallback as TOutput | undefined;
+  const onFailureOverride = rawOnFailure as 'throw' | 'fallback' | undefined;
+  const genModel = rawModel as string | null | undefined;
+  const genTemperature = rawTemperature as number | null | undefined;
+  const genMaxTokens = rawMaxTokens as number | null | undefined;
   const { callerAgentId, callerAction, ...promptContext } = (rawPlumbing || {}) as AuxPlumbing;
   // 调用方显式传入的生成参数（model/temperature/maxTokens）提升为调用点级覆盖，
   // 优先级高于 ACTIVE prompt（core params）与路由配置。
@@ -150,15 +183,14 @@ async function runAux<TOutput>(opts: RunAuxOptions<TOutput>): Promise<SkillExecu
     ...(genTemperature !== undefined && genTemperature !== null ? { temperature: genTemperature } : {}),
     ...(genMaxTokens !== undefined && genMaxTokens !== null ? { maxTokens: genMaxTokens } : {}),
   };
-  const hasCallerFallback = callerFallback !== undefined;
-  const resolveFallback = (): TOutput => hasCallerFallback
+  const resolveFallback = (): TOutput => callerFallback !== undefined
     ? callerFallback
     : opts.builtinFallback
       ? opts.builtinFallback(domain)
       : (null as TOutput);
 
   try {
-    const result = await callPrompt<any, TOutput>({
+    const result = await callPrompt<TDomain, TOutput>({
       agentId: `skill:${opts.meta.skillId}`,
       defaultSystemPrompt: AUX_SKILL_PROMPTS[opts.meta.skillId] || '',
       requireActivePrompt: true,
@@ -169,7 +201,7 @@ async function runAux<TOutput>(opts: RunAuxOptions<TOutput>): Promise<SkillExecu
       buildUserPayload: () => opts.buildUserPayload(domain),
       normalizeOutput: (parsed) => opts.normalize(parsed, domain, callerFallback),
       ...(opts.coerceParse
-        ? { coerceParsedForContract: (parsed: any) => opts.coerceParse!(parsed) }
+        ? { coerceParsedForContract: (parsed: unknown) => opts.coerceParse!(parsed) }
         : {}),
       // 默认给一次有界 JSON 重试：这些 aux skill 此前 maxAttempts=1，一次散文即整条失败。
       // 调用方显式声明时保留其 maxAttempts，但若没写纠偏话术则补上统一回灌语。
@@ -252,8 +284,52 @@ const META: Record<AuxSkillId, AuxSkillMeta> = {
 // Handlers
 // ============================================================
 
-async function teachingOpeningGeneratorHandler(input: any) {
-  return runAux({
+type OpeningMode = TeachingOpening['mode'];
+
+const OPENING_MODES: readonly OpeningMode[] = ['example-first', 'predict', 'self-assess'];
+
+function isOpeningMode(value: unknown): value is OpeningMode {
+  return typeof value === 'string' && (OPENING_MODES as readonly string[]).includes(value);
+}
+
+interface AuxSchoolAnchor {
+  background?: unknown;
+  baselineEvidence?: unknown;
+  [key: string]: unknown;
+}
+
+interface AuxTaskProfile {
+  learningObjectives?: unknown[];
+  coreConcept?: unknown;
+  [key: string]: unknown;
+}
+
+interface TeachingOpeningInput {
+  learner?: unknown;
+  openingMode?: OpeningMode;
+  priorLearningContext?: unknown;
+  subject?: unknown;
+  taskType?: unknown;
+  currentMilestoneTitle?: unknown;
+  topic?: unknown;
+  taskTitle?: unknown;
+  taskDescription?: unknown;
+  singleBoardPlanned?: unknown;
+  taskMaterial?: unknown;
+  priorClaimConstraint?: unknown;
+  learningSignal?: unknown;
+  lastLessonRecap?: unknown;
+  learnerPersona?: unknown;
+  schoolAnchor?: AuxSchoolAnchor | null;
+  taskProfile?: AuxTaskProfile | null;
+  learnerPrediction?: unknown;
+  lessonAnchor?: unknown;
+}
+
+async function teachingOpeningGeneratorHandler(
+  input: AuxSkillInput<TeachingOpeningInput, TeachingOpening>,
+): Promise<SkillExecutionResult<TeachingOpening>> {
+  return runAux<TeachingOpeningInput, TeachingOpening>({
     meta: META['teaching-opening'],
     input,
     buildUserPayload: (d) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
@@ -307,28 +383,29 @@ async function teachingOpeningGeneratorHandler(input: any) {
           ...(d.lessonAnchor ? { lessonAnchor: d.lessonAnchor } : {}),
         }),
     normalize: (parsed, d) => {
-      const message = asTrimmedString(parsed?.message);
-      const quickReplies = coerceTextOptions(parsed?.quickReplies);
+      const rawParsed = asJsonRecord(parsed);
+      const message = asTrimmedString(rawParsed.message);
+      const quickReplies = coerceTextOptions(rawParsed.quickReplies);
       /* 2026-11-02 用户反馈（「开场很不舒服」）：question 与 quickReplies 不再互斥。
          旧口径是动作选项在场就丢掉 question，结果没有动作选项的开场（模型省略 quickReplies）
          只剩一句 question，学生看到一句"也可以直接往下走"却没有任何可点控件。
          新口径：动作出口恒由 quickReplies 承担（缺省时由 ensureOpeningActionLine 按本课内容补齐），
          question 只作它上方的一行思考引导；带动作词/无控件的 question 在那里被确定性丢弃。 */
-      const question = asTrimmedString(parsed?.question);
+      const question = asTrimmedString(rawParsed.question);
       return {
         message,
         question,
         quickReplies,
-        mode: ['example-first', 'predict', 'self-assess'].includes(parsed?.mode) ? parsed.mode : d.openingMode,
+        mode: isOpeningMode(rawParsed.mode) ? rawParsed.mode : (d.openingMode as OpeningMode),
       };
     },
     // 模型有时把 quickReplies 写成 string[]（core 声明为 object[]）；契约校验前补成 [{ text }]，
     // 避免因表述差异整轮失败（normalize 同样兼容两种形态）。
-    coerceParse: (parsed) => (parsed && typeof parsed === 'object'
-      ? { ...parsed, quickReplies: coerceTextOptions(parsed.quickReplies) }
-      : parsed),
-    validate: (parsed) => parsed
-      && asTrimmedString(parsed.message)
+    coerceParse: (parsed) => {
+      if (!isObjectLike(parsed)) return parsed;
+      return { ...parsed, quickReplies: coerceTextOptions(parsed.quickReplies) };
+    },
+    validate: (parsed) => asTrimmedString(asJsonRecord(parsed).message)
       // quickReplies/question/mode 可缺省（重学/收束等场景模型可合理省略动作与引导，
       // 由 message 完成开场定位）；normalize 已对缺省值做兜底
       ? { valid: true }
@@ -336,20 +413,31 @@ async function teachingOpeningGeneratorHandler(input: any) {
   });
 }
 
-function normalizeConceptName(value: any): string {
+function normalizeConceptName(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
 }
+
+interface TeachingProbeInput {
+  subject?: unknown;
+  topic?: unknown;
+  taskTitle?: unknown;
+  coreKcs?: unknown[];
+  recentDialogue?: unknown[];
+  taskMaterial?: unknown;
+}
+
+type TeachingProbeOutput = AssessmentQuestion & { conceptName: string };
 
 /**
  * 单题生成（2026-11-19）：课末终检与 24–72h 延迟保持探针共用同一份「出题 + 答案键」契约。
  * 两者只在 prompt 语义上不同；判分与证据归因都在调用方（judgeCheckpointAnswer）。
  */
 async function teachingProbeHandler(
-  input: any,
+  input: AuxSkillInput<TeachingProbeInput, TeachingProbeOutput>,
   meta: AuxSkillMeta,
   errorPrefix: 'EXIT_TICKET' | 'RETENTION_PROBE',
-) {
-  return runAux({
+): Promise<SkillExecutionResult<TeachingProbeOutput>> {
+  return runAux<TeachingProbeInput, TeachingProbeOutput>({
     meta,
     input,
     buildUserPayload: (d) => ({
@@ -363,10 +451,11 @@ async function teachingProbeHandler(
     normalize: (parsed, d) => {
       const question = parseAssessmentQuestion(parsed);
       if (!question) throw new Error(`${errorPrefix}_QUESTION_OR_ANSWER_KEY_INVALID`);
+      const rawParsed = asJsonRecord(parsed);
       const coreNames = (Array.isArray(d.coreKcs) ? d.coreKcs : [])
-        .map((kc: any) => asTrimmedString(kc?.name))
+        .map((kc) => asTrimmedString(isObjectLike(kc) ? kc.name : undefined))
         .filter(Boolean);
-      const declared = asTrimmedString(parsed?.conceptName);
+      const declared = asTrimmedString(rawParsed.conceptName);
       const conceptName = coreNames.find((name: string) => normalizeConceptName(name) === normalizeConceptName(declared));
       if (!conceptName) throw new Error(`${errorPrefix}_CONCEPT_MISSING`);
       /* 推导留痕（2026-12-08）：让模型先写一句求解推导、再落答案键。
@@ -375,7 +464,7 @@ async function teachingProbeHandler(
          正确推论说成偏差。
          这里只**打日志**、不落库、不下发：返回对象仍只含 {...question, conceptName}，
          derivation 在 normalize 出口自然消失，前端与 /detail 都拿不到它。 */
-      const derivation = asTrimmedString(parsed?.derivation);
+      const derivation = asTrimmedString(rawParsed.derivation);
       if (derivation) {
         logger.info(`[ai-teaching] ${meta.skillId} 出题推导留痕（仅日志，不落库）`, {
           derivation: derivation.slice(0, 500),
@@ -393,17 +482,30 @@ async function teachingProbeHandler(
 }
 
 /** 课末终检题（契约收束前的最后一道独立题） */
-async function teachingExitTicketHandler(input: any) {
+async function teachingExitTicketHandler(
+  input: AuxSkillInput<TeachingProbeInput, TeachingProbeOutput>,
+): Promise<SkillExecutionResult<TeachingProbeOutput>> {
   return teachingProbeHandler(input, META['teaching-exit-ticket'], 'EXIT_TICKET');
 }
 
 /** 延迟保持探针（课后 24–72h 的单点提取题） */
-async function teachingRetentionProbeHandler(input: any) {
+async function teachingRetentionProbeHandler(
+  input: AuxSkillInput<TeachingProbeInput, TeachingProbeOutput>,
+): Promise<SkillExecutionResult<TeachingProbeOutput>> {
   return teachingProbeHandler(input, META['teaching-retention-probe'], 'RETENTION_PROBE');
 }
 
-async function learnerStateReviewHandler(input: any) {
-  return runAux({
+interface LearnerStateReviewInput {
+  learnerDigest?: unknown;
+  knowledgeDigest?: unknown;
+  recentEvidence?: unknown[];
+  priorInsights?: unknown[];
+}
+
+async function learnerStateReviewHandler(
+  input: AuxSkillInput<LearnerStateReviewInput, LearnerStateReviewDiagnosis>,
+): Promise<SkillExecutionResult<LearnerStateReviewDiagnosis>> {
+  return runAux<LearnerStateReviewInput, LearnerStateReviewDiagnosis>({
     meta: META['profile-state-review'],
     input,
     buildUserPayload: (d) => ({
@@ -421,9 +523,10 @@ async function learnerStateReviewHandler(input: any) {
       priorInsights: Array.isArray(d.priorInsights) ? d.priorInsights : [],
     }),
     normalize: (parsed, d) => {
+      const rawParsed = asJsonRecord(parsed);
       const knownEvidenceIds = new Set(
-        (Array.isArray((d as any)?.recentEvidence) ? (d as any).recentEvidence : [])
-          .map((entry: any) => asTrimmedString(entry?.id))
+        (Array.isArray(d.recentEvidence) ? d.recentEvidence : [])
+          .map((entry) => asTrimmedString(isObjectLike(entry) ? entry.id : undefined))
           .filter(Boolean),
       );
       const ALLOWED_INSIGHT_TYPES = new Set([
@@ -434,56 +537,82 @@ async function learnerStateReviewHandler(input: any) {
         'granularity',
         'strategy_fit',
       ]);
-      const insights = (Array.isArray(parsed?.insights) ? parsed.insights : [])
-        .filter((item: any) => item && asTrimmedString(item.claim))
-        .map((item: any) => {
+      const insights = (Array.isArray(rawParsed.insights) ? rawParsed.insights : [])
+        .filter((item): item is JsonRecord => isObjectLike(item) && Boolean(asTrimmedString(item.claim)))
+        .map((item) => {
           const rawType = asTrimmedString(item.type);
           return {
             type: ALLOWED_INSIGHT_TYPES.has(rawType) ? rawType : 'strategy_fit',
             claim: asTrimmedString(item.claim),
-            evidenceRefs: Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((x: any) => asTrimmedString(x)).filter(Boolean) : [],
+            evidenceRefs: Array.isArray(item.evidenceRefs)
+              ? item.evidenceRefs.map((x) => asTrimmedString(x)).filter(Boolean)
+              : [],
             confidence: typeof item.confidence === 'number' ? Math.max(0, Math.min(1, item.confidence)) : null,
             action: asTrimmedString(item.action),
           };
         })
         // 护栏：无证据引用或不在已知证据集内一律丢弃（knownEvidenceIds 为空时同样拦掉伪造引用）
-        .map((item: any) => ({
+        .map((item) => ({
           ...item,
-          evidenceRefs: item.evidenceRefs.filter((ref: string) => knownEvidenceIds.has(ref)),
+          evidenceRefs: item.evidenceRefs.filter((ref) => knownEvidenceIds.has(ref)),
         }))
-        .filter((item: any) => item.evidenceRefs.length > 0)
+        .filter((item) => item.evidenceRefs.length > 0)
         .slice(0, 5);
-      const conceptAssessments = (Array.isArray(parsed?.conceptAssessments) ? parsed.conceptAssessments : [])
-        .flatMap((item: any) => {
-          const conceptKey = asTrimmedString(item?.conceptKey);
-          if (!conceptKey || (item.observed !== 'mastered' && item.observed !== 'not')) return [];
-          const evidenceRefs = Array.isArray(item.evidenceRefs)
-            ? [...new Set<string>(item.evidenceRefs.map(asTrimmedString).filter((ref: string) => knownEvidenceIds.has(ref)))]
+      const conceptAssessments = (Array.isArray(rawParsed.conceptAssessments) ? rawParsed.conceptAssessments : [])
+        .flatMap((item): Array<LearnerStateReviewDiagnosis['conceptAssessments'][number]> => {
+          const record = asJsonRecord(item);
+          const conceptKey = asTrimmedString(record.conceptKey);
+          const observed = record.observed;
+          if (!conceptKey || (observed !== 'mastered' && observed !== 'not')) return [];
+          const evidenceRefs = Array.isArray(record.evidenceRefs)
+            ? [...new Set<string>(record.evidenceRefs.map((x) => asTrimmedString(x)).filter((ref) => knownEvidenceIds.has(ref)))]
             : [];
           if (!evidenceRefs.length) return [];
+          const rawMasteryBand = record.masteryBand;
+          const masteryBand: 'low' | 'medium' | 'high' =
+            rawMasteryBand === 'low' || rawMasteryBand === 'medium' || rawMasteryBand === 'high'
+              ? rawMasteryBand
+              : 'medium';
           return [{
             conceptKey,
-            observed: item.observed,
-            masteryBand: ['low', 'medium', 'high'].includes(item.masteryBand) ? item.masteryBand : 'medium',
-            rationale: asTrimmedString(item.rationale),
+            observed,
+            masteryBand,
+            rationale: asTrimmedString(record.rationale),
             evidenceRefs,
           }];
         })
         .slice(0, 20);
-      const falsifiableClaims = (Array.isArray(parsed?.falsifiableClaims) ? parsed.falsifiableClaims : [])
-        .filter((item: any) => item && asTrimmedString(item.claim))
+      const falsifiableClaims = (Array.isArray(rawParsed.falsifiableClaims) ? rawParsed.falsifiableClaims : [])
+        .filter((item): item is JsonRecord => isObjectLike(item) && Boolean(asTrimmedString(item.claim)))
         .slice(0, 3)
-        .map((item: any) => ({
-          claim: asTrimmedString(item.claim),
-          checkOn: ['next_lesson', 'next_task', 'next_review'].includes(item.checkOn) ? item.checkOn : 'next_lesson',
-          expect: asTrimmedString(item.expect),
-        }));
-      return { insights, conceptAssessments, falsifiableClaims, narrative: asTrimmedString(parsed?.narrative) };
+        .map((item) => {
+          const rawCheckOn = item.checkOn;
+          return {
+            claim: asTrimmedString(item.claim),
+            checkOn: rawCheckOn === 'next_lesson' || rawCheckOn === 'next_task' || rawCheckOn === 'next_review'
+              ? rawCheckOn
+              : 'next_lesson',
+            expect: asTrimmedString(item.expect),
+          };
+        });
+      return { insights, conceptAssessments, falsifiableClaims, narrative: asTrimmedString(rawParsed.narrative) };
     },
-    validate: (parsed) => parsed && typeof parsed === 'object'
+    validate: (parsed) => isObjectLike(parsed)
       ? { valid: true }
       : { valid: false, failureReason: 'LEARNER_STATE_REVIEW_OUTPUT_NOT_OBJECT' },
   });
+}
+
+interface ConceptConsolidatorInput {
+  candidates?: unknown[];
+  canonicalWhitelist?: unknown[];
+  aliasMap?: Record<string, unknown> | null;
+}
+
+interface ConceptConsolidatorOutput {
+  merges: Array<{ canonical: string; aliases: string[]; confidence: number; rationale: string }>;
+  ambiguous: ConceptConsolidationAudit['ambiguous'];
+  dropCandidates: ConceptConsolidationAudit['dropCandidates'];
 }
 
 /**
@@ -491,8 +620,10 @@ async function learnerStateReviewHandler(input: any) {
  * 模型只出建议；这里保证 ① canonical/aliases 必须来自输入（不许新造概念）
  * ② 同一族只保留一条 merge ③ 数量封顶。词面相似度闸门由服务层算（那是执行策略，不是解析）。
  */
-async function conceptConsolidatorHandler(input: any) {
-  return runAux({
+async function conceptConsolidatorHandler(
+  input: AuxSkillInput<ConceptConsolidatorInput, ConceptConsolidatorOutput>,
+): Promise<SkillExecutionResult<ConceptConsolidatorOutput>> {
+  return runAux<ConceptConsolidatorInput, ConceptConsolidatorOutput>({
     meta: META['profile-concept-consolidate'],
     input,
     buildUserPayload: (d) => ({
@@ -501,20 +632,21 @@ async function conceptConsolidatorHandler(input: any) {
       aliasMap: d.aliasMap && typeof d.aliasMap === 'object' ? d.aliasMap : {},
     }),
     normalize: (parsed, d) => {
+      const rawParsed = asJsonRecord(parsed);
       const known = new Set(
-        (Array.isArray(d?.candidates) ? d.candidates : [])
-          .map((item: any) => asTrimmedString(item?.conceptKey))
+        (Array.isArray(d.candidates) ? d.candidates : [])
+          .map((item) => asTrimmedString(isObjectLike(item) ? item.conceptKey : undefined))
           .filter(Boolean),
       );
       const claimed = new Set<string>();
-      const merges = (Array.isArray(parsed?.merges) ? parsed.merges : [])
-        .filter((item: any) => item && asTrimmedString(item.canonical))
-        .map((item: any) => {
+      const merges = (Array.isArray(rawParsed.merges) ? rawParsed.merges : [])
+        .filter((item): item is JsonRecord => isObjectLike(item) && Boolean(asTrimmedString(item.canonical)))
+        .map((item) => {
           const canonical = asTrimmedString(item.canonical);
           const aliases = Array.from(new Set(
             (Array.isArray(item.aliases) ? item.aliases : [])
-              .map((x: any) => asTrimmedString(x))
-              .filter((x: string) => x && x !== canonical),
+              .map((x) => asTrimmedString(x))
+              .filter((x) => Boolean(x) && x !== canonical),
           ));
           return {
             canonical,
@@ -524,46 +656,48 @@ async function conceptConsolidatorHandler(input: any) {
           };
         })
         // 护栏：canonical/aliases 必须都在输入里；aliases 非空；同一 canonical 与 alias 只出现一次
-        .filter((item: any) => item.aliases.length > 0
+        .filter((item) => item.aliases.length > 0
           && known.has(item.canonical)
-          && item.aliases.every((alias: string) => known.has(alias)))
-        .filter((item: any) => {
-          const conflict = claimed.has(item.canonical) || item.aliases.some((alias: string) => claimed.has(alias));
+          && item.aliases.every((alias) => known.has(alias)))
+        .filter((item) => {
+          const conflict = claimed.has(item.canonical) || item.aliases.some((alias) => claimed.has(alias));
           if (conflict) return false;
           claimed.add(item.canonical);
-          item.aliases.forEach((alias: string) => claimed.add(alias));
+          item.aliases.forEach((alias) => claimed.add(alias));
           return true;
         })
         .slice(0, 15);
 
-      const ambiguous = (Array.isArray(parsed?.ambiguous) ? parsed.ambiguous : [])
-        .filter((item: any) => item && known.has(asTrimmedString(item.a)) && known.has(asTrimmedString(item.b)))
+      const ambiguous = (Array.isArray(rawParsed.ambiguous) ? rawParsed.ambiguous : [])
+        .filter((item): item is JsonRecord => isObjectLike(item)
+          && known.has(asTrimmedString(item.a))
+          && known.has(asTrimmedString(item.b)))
         .slice(0, 20)
-        .map((item: any) => ({
+        .map((item) => ({
           a: asTrimmedString(item.a),
           b: asTrimmedString(item.b),
           reason: asTrimmedString(item.reason),
         }));
 
-      const dropCandidates = (Array.isArray(parsed?.dropCandidates) ? parsed.dropCandidates : [])
-        .filter((item: any) => item && known.has(asTrimmedString(item.conceptKey)))
+      const dropCandidates = (Array.isArray(rawParsed.dropCandidates) ? rawParsed.dropCandidates : [])
+        .filter((item): item is JsonRecord => isObjectLike(item) && known.has(asTrimmedString(item.conceptKey)))
         .slice(0, 10)
-        .map((item: any) => ({
+        .map((item) => ({
           conceptKey: asTrimmedString(item.conceptKey),
           reason: asTrimmedString(item.reason),
         }));
 
       return { merges, ambiguous, dropCandidates };
     },
-    validate: (parsed) => parsed && typeof parsed === 'object'
+    validate: (parsed) => isObjectLike(parsed)
       ? { valid: true }
       : { valid: false, failureReason: 'CONCEPT_CONSOLIDATOR_OUTPUT_NOT_OBJECT' },
     // 契约容错：merges/ambiguous 是 object[] 必填，模型省略时整轮 missing-required 失败
     // （实测 10 次）。语义上"没给出建议"等价于空数组——与 normalize 的口径一致。
-    coerceParse: (parsed: any) => {
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-      const out: any = { ...parsed };
-      for (const key of ['merges', 'ambiguous', 'dropCandidates']) {
+    coerceParse: (parsed) => {
+      if (!isObjectLike(parsed) || Array.isArray(parsed)) return parsed;
+      const out: JsonRecord = { ...parsed };
+      for (const key of ['merges', 'ambiguous', 'dropCandidates'] as const) {
         if (!Array.isArray(out[key])) out[key] = [];
       }
       return out;
@@ -582,103 +716,167 @@ async function conceptConsolidatorHandler(input: any) {
   });
 }
 
+interface ConceptLoadEstimatorInput {
+  concepts?: unknown[];
+}
+
+interface ConceptLoadEstimateItem {
+  conceptKey: string;
+  granularity: ConceptGranularity;
+  knowledgeType: ConceptKnowledgeType;
+  difficultyBand: ConceptDifficultyBand;
+  rationale: string;
+}
+
+interface ConceptLoadEstimatorOutput {
+  concepts: ConceptLoadEstimateItem[];
+}
+
+const GRANULARITY_VALUES: readonly ConceptGranularity[] = ['atomic', 'cluster'];
+const KNOWLEDGE_TYPE_VALUES: readonly ConceptKnowledgeType[] = ['factual', 'conceptual', 'procedural', 'metacognitive'];
+const DIFFICULTY_BAND_VALUES: readonly ConceptDifficultyBand[] = ['low', 'medium', 'high', 'unknown'];
+
 /**
  * 概念负担判定器：护栏同样放在 normalize（只认输入里出现过的 conceptKey，枚举兜底）。
  * LLM 只出**档位**（atomic/cluster、factual/…、low/medium/high），数值权重由
  * concept-load.service 的公式给 —— 不让模型自报分数（doc/architecture/LEARNER_STATE_AND_EVALUATION.md）。
  */
-async function conceptLoadEstimatorHandler(input: any) {
-  return runAux({
+async function conceptLoadEstimatorHandler(
+  input: AuxSkillInput<ConceptLoadEstimatorInput, ConceptLoadEstimatorOutput>,
+): Promise<SkillExecutionResult<ConceptLoadEstimatorOutput>> {
+  return runAux<ConceptLoadEstimatorInput, ConceptLoadEstimatorOutput>({
     meta: META['profile-concept-load'],
     input,
     buildUserPayload: (d) => ({
-      concepts: (Array.isArray(d.concepts) ? d.concepts : []).map((item: any) => ({
-        conceptKey: asTrimmedString(item?.conceptKey),
-      })).filter((item: any) => item.conceptKey),
+      concepts: (Array.isArray(d.concepts) ? d.concepts : []).map((item) => ({
+        conceptKey: asTrimmedString(isObjectLike(item) ? item.conceptKey : undefined),
+      })).filter((item) => item.conceptKey),
     }),
     normalize: (parsed, d) => {
+      const rawParsed = asJsonRecord(parsed);
       const known = new Set(
-        (Array.isArray(d?.concepts) ? d.concepts : [])
-          .map((item: any) => asTrimmedString(item?.conceptKey))
+        (Array.isArray(d.concepts) ? d.concepts : [])
+          .map((item) => asTrimmedString(isObjectLike(item) ? item.conceptKey : undefined))
           .filter(Boolean),
       );
-      const granularityEnum = new Set(['atomic', 'cluster']);
-      const knowledgeTypeEnum = new Set(['factual', 'conceptual', 'procedural', 'metacognitive']);
-      const difficultyEnum = new Set(['low', 'medium', 'high', 'unknown']);
       const seen = new Set<string>();
-      const concepts = (Array.isArray(parsed?.concepts) ? parsed.concepts : [])
-        .map((item: any) => ({
-          conceptKey: asTrimmedString(item?.conceptKey),
-          granularity: granularityEnum.has(asTrimmedString(item?.granularity)) ? asTrimmedString(item.granularity) : 'atomic',
-          knowledgeType: knowledgeTypeEnum.has(asTrimmedString(item?.knowledgeType)) ? asTrimmedString(item.knowledgeType) : 'conceptual',
-          difficultyBand: difficultyEnum.has(asTrimmedString(item?.difficultyBand)) ? asTrimmedString(item.difficultyBand) : 'unknown',
-          rationale: asTrimmedString(item?.rationale).slice(0, 80),
-        }))
+      const concepts = (Array.isArray(rawParsed.concepts) ? rawParsed.concepts : [])
+        .map((item) => {
+          const record = asJsonRecord(item);
+          return {
+            conceptKey: asTrimmedString(record.conceptKey),
+            granularity: pickEnumValue(record.granularity, GRANULARITY_VALUES, 'atomic'),
+            knowledgeType: pickEnumValue(record.knowledgeType, KNOWLEDGE_TYPE_VALUES, 'conceptual'),
+            difficultyBand: pickEnumValue(record.difficultyBand, DIFFICULTY_BAND_VALUES, 'unknown'),
+            rationale: asTrimmedString(record.rationale).slice(0, 80),
+          };
+        })
         // 护栏：只认输入里出现过的原文键，且每个键只取一条
-        .filter((item: any) => item.conceptKey && known.has(item.conceptKey) && !seen.has(item.conceptKey))
-        .map((item: any) => {
+        .filter((item) => item.conceptKey && known.has(item.conceptKey) && !seen.has(item.conceptKey))
+        .map((item) => {
           seen.add(item.conceptKey);
           return item;
         })
         .slice(0, 40);
       return { concepts };
     },
-    validate: (parsed) => parsed && typeof parsed === 'object'
+    validate: (parsed) => isObjectLike(parsed)
       ? { valid: true }
       : { valid: false, failureReason: 'CONCEPT_LOAD_ESTIMATOR_OUTPUT_NOT_OBJECT' },
   });
 }
 
+interface ReplanRecallInput {
+  reasonCodes?: unknown;
+  recommendation?: unknown;
+  priority?: unknown;
+  rationale?: unknown;
+}
+
+interface ReplanAttributionInput {
+  recall?: ReplanRecallInput | null;
+  allowedRecommendations?: unknown[];
+  evidence?: unknown[];
+  pathContext?: unknown;
+}
+
+type ReplanAttributionOutput = Omit<ReplanAttribution, 'source'>;
+
 /**
  * 路径重排归因器：护栏 = 主因必须来自 recall.reasonCodes、方向必须来自 allowedRecommendations、
  * 证据引用必须来自输入 evidence。阈值仍是唯一召回门——本 skill 只能在召回允许的范围内选方向。
  */
-async function replanAttributionHandler(input: any) {
-  return runAux({
+async function replanAttributionHandler(
+  input: AuxSkillInput<ReplanAttributionInput, ReplanAttributionOutput>,
+): Promise<SkillExecutionResult<ReplanAttributionOutput>> {
+  return runAux<ReplanAttributionInput, ReplanAttributionOutput>({
     meta: META['teaching-replan-attribution'],
     input,
-    buildUserPayload: (d) => ({
-      recall: {
-        reasonCodes: Array.isArray(d?.recall?.reasonCodes) ? d.recall.reasonCodes : [],
-        recommendation: asTrimmedString(d?.recall?.recommendation),
-        priority: asTrimmedString(d?.recall?.priority),
-        rationale: asTrimmedString(d?.recall?.rationale),
-      },
-      allowedRecommendations: Array.isArray(d?.allowedRecommendations) ? d.allowedRecommendations : [],
-      evidence: Array.isArray(d?.evidence) ? d.evidence : [],
-      ...(d?.pathContext ? { pathContext: d.pathContext } : {}),
-    }),
+    buildUserPayload: (d) => {
+      const recall = d.recall ?? {};
+      return {
+        recall: {
+          reasonCodes: Array.isArray(recall.reasonCodes) ? recall.reasonCodes : [],
+          recommendation: asTrimmedString(recall.recommendation),
+          priority: asTrimmedString(recall.priority),
+          rationale: asTrimmedString(recall.rationale),
+        },
+        allowedRecommendations: Array.isArray(d.allowedRecommendations) ? d.allowedRecommendations : [],
+        evidence: Array.isArray(d.evidence) ? d.evidence : [],
+        ...(d.pathContext ? { pathContext: d.pathContext } : {}),
+      };
+    },
     normalize: (parsed, d) => {
-      const allowedReasons: string[] = (Array.isArray(d?.recall?.reasonCodes) ? d.recall.reasonCodes : [])
-        .map((item: any) => asTrimmedString(item))
+      const rawParsed = asJsonRecord(parsed);
+      const recall = d.recall ?? {};
+      const allowedReasons: string[] = (Array.isArray(recall.reasonCodes) ? recall.reasonCodes : [])
+        .map((item) => asTrimmedString(item))
         .filter(Boolean);
-      const allowedRecommendations: string[] = (Array.isArray(d?.allowedRecommendations) ? d.allowedRecommendations : [])
-        .map((item: any) => asTrimmedString(item))
+      const allowedRecommendations: string[] = (Array.isArray(d.allowedRecommendations) ? d.allowedRecommendations : [])
+        .map((item) => asTrimmedString(item))
         .filter(Boolean);
       const knownEvidenceIds = new Set(
-        (Array.isArray(d?.evidence) ? d.evidence : [])
-          .map((item: any) => asTrimmedString(item?.id))
+        (Array.isArray(d.evidence) ? d.evidence : [])
+          .map((item) => asTrimmedString(isObjectLike(item) ? item.id : undefined))
           .filter(Boolean),
       );
-      const recommendation = asTrimmedString(parsed?.recommendation);
-      const primaryReasonCode = asTrimmedString(parsed?.primaryReasonCode);
-      const evidenceRefs = (Array.isArray(parsed?.evidenceRefs) ? parsed.evidenceRefs : [])
-        .map((item: any) => asTrimmedString(item))
-        .filter((id: string) => id && knownEvidenceIds.has(id));
+      const recommendation = asTrimmedString(rawParsed.recommendation);
+      const primaryReasonCode = asTrimmedString(rawParsed.primaryReasonCode);
+      const evidenceRefs = (Array.isArray(rawParsed.evidenceRefs) ? rawParsed.evidenceRefs : [])
+        .map((item) => asTrimmedString(item))
+        .filter((id) => Boolean(id) && knownEvidenceIds.has(id));
+      const rawCheckOn = asTrimmedString(rawParsed.checkOn);
       return {
         primaryReasonCode: allowedReasons.includes(primaryReasonCode) ? primaryReasonCode : (allowedReasons[0] || ''),
         recommendation: allowedRecommendations.includes(recommendation) ? recommendation : 'keep',
-        reason: asTrimmedString(parsed?.reason).slice(0, 60),
-        claim: asTrimmedString(parsed?.claim).slice(0, 80),
-        checkOn: ['next_lesson', 'next_task'].includes(asTrimmedString(parsed?.checkOn)) ? asTrimmedString(parsed.checkOn) : 'next_lesson',
-        expect: asTrimmedString(parsed?.expect).slice(0, 40),
+        reason: asTrimmedString(rawParsed.reason).slice(0, 60),
+        claim: asTrimmedString(rawParsed.claim).slice(0, 80),
+        checkOn: rawCheckOn === 'next_lesson' || rawCheckOn === 'next_task' ? rawCheckOn : 'next_lesson',
+        expect: asTrimmedString(rawParsed.expect).slice(0, 40),
         evidenceRefs,
       };
     },
-    validate: (parsed) => parsed && typeof parsed === 'object'
+    validate: (parsed) => isObjectLike(parsed)
       ? { valid: true }
       : { valid: false, failureReason: 'REPLAN_ATTRIBUTION_OUTPUT_NOT_OBJECT' },
   });
+}
+
+interface TriageJudgeInput {
+  request?: unknown;
+  context?: unknown;
+  background?: unknown;
+}
+
+interface TriageJudgeOutput {
+  transferable: boolean | null;
+  recurrence: 'once' | 'recurring' | 'unknown';
+  artifact: 'path' | 'short_course' | 'one_off';
+  totalSessions: number | null;
+  sessionsLengthMin: number | null;
+  evidence: string;
+  misdiagnosis: string | null;
+  confidence: 'high' | 'medium' | 'low';
 }
 
 /**
@@ -686,8 +884,10 @@ async function replanAttributionHandler(input: any) {
  * **档位 artifact 由代码推导**（LLM 出观测、档位由代码裁决——与 teaching-replan-attribution 同一纪律）。
  * 依据：60 例混合数据实测，blockType 与 recurrence 几乎正交，按类型分流会误杀 13 例。
  */
-async function triageJudgeHandler(input: any) {
-  return runAux({
+async function triageJudgeHandler(
+  input: AuxSkillInput<TriageJudgeInput, TriageJudgeOutput>,
+): Promise<SkillExecutionResult<TriageJudgeOutput>> {
+  return runAux<TriageJudgeInput, TriageJudgeOutput>({
     meta: META['triage-judge'],
     input,
     buildUserPayload: (d) => ({
@@ -696,20 +896,23 @@ async function triageJudgeHandler(input: any) {
       background: asTrimmedString(d.background),
     }),
     normalize: (parsed) => {
-      const rawTransferable = parsed?.transferable;
+      const rawParsed = asJsonRecord(parsed);
+      const rawTransferable = rawParsed.transferable;
       const transferable = rawTransferable === true ? true : rawTransferable === false ? false : null;
-      const recurrenceRaw = asTrimmedString(parsed?.recurrence).toLowerCase();
-      const recurrence = recurrenceRaw === 'once' || recurrenceRaw === 'recurring' ? recurrenceRaw : 'unknown';
+      const recurrenceRaw = asTrimmedString(rawParsed.recurrence).toLowerCase();
+      const recurrence: TriageJudgeOutput['recurrence'] = recurrenceRaw === 'once' || recurrenceRaw === 'recurring'
+        ? recurrenceRaw
+        : 'unknown';
       // 档位由代码裁决（不采信模型自造的取值）。缺省收敛到**最小产物**：
       // 未知/一次性 → 步骤卡；不确定（transferable=null）→ 一节；只有可迁移才给路径。
       // 理由：两个方向的错误代价不对称——给多了是"通胀"（7.4h 传照片课），给少了用户能自己升上来。
-      const artifact = transferable === true
+      const artifact: TriageJudgeOutput['artifact'] = transferable === true
         ? 'path'
         : transferable === false
           ? (recurrence === 'recurring' ? 'short_course' : 'one_off')
           : 'short_course';
-      const confidenceRaw = asTrimmedString(parsed?.confidence).toLowerCase();
-      const positiveNumber = (v: any): number | null => {
+      const confidenceRaw = asTrimmedString(rawParsed.confidence).toLowerCase();
+      const positiveNumber = (v: unknown): number | null => {
         const n = Number(v);
         return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
       };
@@ -718,29 +921,32 @@ async function triageJudgeHandler(input: any) {
         recurrence,
         artifact,
         // 体量估算（课次锚）：totalSessions × sessionsLengthMin 就是体量
-        totalSessions: positiveNumber(parsed?.totalSessions),
-        sessionsLengthMin: positiveNumber(parsed?.sessionsLengthMin),
-        evidence: asTrimmedString(parsed?.evidence).slice(0, 80),
-        misdiagnosis: asTrimmedString(parsed?.misdiagnosis).slice(0, 60) || null,
-        confidence: ['high', 'medium', 'low'].includes(confidenceRaw) ? confidenceRaw : 'low',
+        totalSessions: positiveNumber(rawParsed.totalSessions),
+        sessionsLengthMin: positiveNumber(rawParsed.sessionsLengthMin),
+        evidence: asTrimmedString(rawParsed.evidence).slice(0, 80),
+        misdiagnosis: asTrimmedString(rawParsed.misdiagnosis).slice(0, 60) || null,
+        confidence: pickEnumValue(confidenceRaw, ['high', 'medium', 'low'] as const, 'low'),
       };
     },
     // 契约容错（2026-09-21）：实测 4/10 例**整轮失败**（枚举取值不合法 / 数字给成字符串 / 返回非 JSON），
     // 失败即静默回退到"只有 availableTime 枚举"的老路 ⇒ 对 moderate/abundant 的人完全没有保护。
     // 这里在契约校验前把等价变体收敛到 core 声明形态；判据本身仍交给 normalize。
-    coerceParse: (parsed: any) => {
-      if (!parsed || typeof parsed !== 'object') return parsed;
+    coerceParse: (parsed) => {
+      if (!isObjectLike(parsed)) return parsed;
       const recurrenceRaw = asTrimmedString(parsed.recurrence).toLowerCase();
       const confidenceRaw = asTrimmedString(parsed.confidence).toLowerCase();
-      const num = (v: any): number | null => {
+      const num = (v: unknown): number | null => {
         const n = Number(v);
         return Number.isFinite(n) ? n : null;
       };
+      const rawTransferable = parsed.transferable;
+      const rawTotalSessions = parsed.totalSessions;
+      const rawSessionsLengthMin = parsed.sessionsLengthMin;
       return {
         ...parsed,
-        transferable: parsed.transferable === true || parsed.transferable === 'true'
+        transferable: rawTransferable === true || rawTransferable === 'true'
           ? true
-          : parsed.transferable === false || parsed.transferable === 'false'
+          : rawTransferable === false || rawTransferable === 'false'
             ? false
             : null,
         recurrence: ['once', 'recurring', 'unknown'].includes(recurrenceRaw)
@@ -749,12 +955,12 @@ async function triageJudgeHandler(input: any) {
             ? 'recurring'
             : 'unknown'),
         confidence: ['high', 'medium', 'low'].includes(confidenceRaw) ? confidenceRaw : 'low',
-        totalSessions: num(parsed.totalSessions),
-        sessionsLengthMin: num(parsed.sessionsLengthMin),
+        totalSessions: num(rawTotalSessions),
+        sessionsLengthMin: num(rawSessionsLengthMin),
       };
     },
     retryStrategy: { maxAttempts: 2 },
-    validate: (parsed) => parsed && typeof parsed === 'object'
+    validate: (parsed) => isObjectLike(parsed)
       ? { valid: true }
       : { valid: false, failureReason: 'TRIAGE_JUDGE_OUTPUT_NOT_OBJECT' },
   });
@@ -783,7 +989,9 @@ export const auxSkillDefinitions: SkillDefinition[] = Object.values(META)
   .filter((meta) => !isRetiredAuxSkill(meta.skillId))
   .map(definition);
 
-const AUX_SKILL_HANDLER_TABLE: Record<AuxSkillId, (input: any) => Promise<SkillExecutionResult<any>>> = {
+type AuxSkillHandler = (input: unknown) => Promise<SkillExecutionResult<unknown>>;
+
+const AUX_SKILL_HANDLER_TABLE: Record<AuxSkillId, AuxSkillHandler> = {
   'teaching-opening': teachingOpeningGeneratorHandler,
   'teaching-exit-ticket': teachingExitTicketHandler,
   'teaching-retention-probe': teachingRetentionProbeHandler,
@@ -795,13 +1003,13 @@ const AUX_SKILL_HANDLER_TABLE: Record<AuxSkillId, (input: any) => Promise<SkillE
 };
 
 /** 注册面 handler（退役项除外）：skills/index.ts 据此注册 gateway；户口簿 F11/F8 以此为活跃口径 */
-export const auxSkillHandlers: Record<string, (input: any) => Promise<SkillExecutionResult<any>>> =
+export const auxSkillHandlers: Record<string, AuxSkillHandler> =
   Object.fromEntries(
     Object.entries(AUX_SKILL_HANDLER_TABLE).filter(([skillId]) => !isRetiredAuxSkill(skillId as AuxSkillId)),
   );
 
 /** 退役面 handler：不入注册，仅供 eval/replay 等离线脚本直调（skills/index.ts executableSkillHandlers 聚合） */
-export const auxRetiredSkillHandlers: Record<string, (input: any) => Promise<SkillExecutionResult<any>>> =
+export const auxRetiredSkillHandlers: Record<string, AuxSkillHandler> =
   Object.fromEntries(
     Object.entries(AUX_SKILL_HANDLER_TABLE).filter(([skillId]) => isRetiredAuxSkill(skillId as AuxSkillId)),
   );

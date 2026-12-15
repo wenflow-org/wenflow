@@ -70,9 +70,10 @@ import {
  *    确定性残余不需要也不应该花 LLM 调用。
  */
 import { createHash } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
@@ -121,77 +122,116 @@ export * from './concept-consolidator.types';
 export * from './concept-consolidator.rules';
 
 /**
+ * 动态数据库行 / 投影行：只声明服务实际读取的字段，其余保持 unknown。
+ * 审计/回滚与 alias 回填传参是动态 where/data，行形状随表与版本变化——不做隐式宽化断言。
+ */
+export type ConsolidationRow = {
+  id?: string;
+  userId?: string;
+  conceptKey?: string | null;
+  conceptId?: string | null;
+  label?: string | null;
+  source?: string | null;
+  masteryScore?: number | null;
+  stability?: string | null;
+  extractionCount?: number | null;
+  lastSeenAt?: Date | string | null;
+  dueAt?: Date | string | null;
+  fsrsStability?: number | null;
+  fsrsDifficulty?: number | null;
+  fsrsLapses?: number | null;
+  fsrsReps?: number | null;
+  ktMasteryEma?: number | null;
+  pathId?: string | null;
+  title?: string | null;
+  evidenceKey?: string | null;
+  evidenceType?: string | null;
+  eventId?: string | null;
+  payload?: string | null;
+  projectionKey?: string | null;
+  scope?: string | null;
+  version?: number | null;
+  occurrenceCount?: number | null;
+  status?: string | null;
+  confidence?: number | null;
+  hypothesisHash?: string | null;
+  firstSeenAt?: Date | string | null;
+  resolvedAt?: Date | string | null;
+  [key: string]: unknown;
+};
+
+/**
  * outlet apply 引擎的事务面（B）：一次 apply 的全部表迁移 + 凭据 + 审计快照
  * 必须发生在**同一个数据库事务**里（要么全成、要么全不动）。
  * 缺省实现把交互式事务 client（prisma.$transaction 的回调参数）绑定成这套操作。
  */
 export interface ConsolidationTx {
-  findTraces: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findTraces: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateTrace: (args: Record<string, unknown>) => Promise<unknown>;
   deleteTraces: (args: Record<string, unknown>) => Promise<unknown>;
-  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findEvidence: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateEvidence: (args: Record<string, unknown>) => Promise<unknown>;
-  findMisconceptionRows: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findMisconceptionRows: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateMisconceptionMany: (args: Record<string, unknown>) => Promise<unknown>;
   deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
-  findBeliefProjections: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
   /** 幂等凭据：先查（重放检测）后 create（@@unique([eventId, evidenceKey]) 兜并发） */
-  findEvidenceCredential: (args: Record<string, unknown>) => Promise<Record<string, any> | null>;
+  findEvidenceCredential: (args: Record<string, unknown>) => Promise<ConsolidationRow | null>;
   createEvidence: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
 export type RunTransaction = <T>(work: (tx: ConsolidationTx) => Promise<T>) => Promise<T>;
 
 /** 把 prisma 交互式事务 client 绑定成 ConsolidationTx（缺省实现） */
-function consolidationTxFrom(client: any): ConsolidationTx {
+function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx {
   return {
-    findTraces: (args) => client.memory_traces.findMany(args),
-    updateTrace: (args) => client.memory_traces.update(args),
-    deleteTraces: (args) => client.memory_traces.deleteMany(args),
-    findEvidence: (args) => client.learner_evidence.findMany(args),
-    updateEvidence: (args) => client.learner_evidence.update(args),
-    findMisconceptionRows: (args) => client.misconception_ledger.findMany(args),
-    updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args),
-    deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args),
-    findBeliefProjections: (args) => client.learner_projections.findMany(args),
-    writeProjection: (args) => client.learner_projections.upsert(args),
+    findTraces: (args) => client.memory_traces.findMany(args as Prisma.memory_tracesFindManyArgs),
+    updateTrace: (args) => client.memory_traces.update(args as Prisma.memory_tracesUpdateArgs),
+    deleteTraces: (args) => client.memory_traces.deleteMany(args as Prisma.memory_tracesDeleteManyArgs),
+    findEvidence: (args) => client.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
+    updateEvidence: (args) => client.learner_evidence.update(args as Prisma.learner_evidenceUpdateArgs),
+    findMisconceptionRows: (args) => client.misconception_ledger.findMany(args as Prisma.misconception_ledgerFindManyArgs),
+    updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
+    deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args as Prisma.misconception_ledgerDeleteManyArgs),
+    findBeliefProjections: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
+    writeProjection: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
     readAudit: (projectionKey) => client.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
-    writeAudit: (args) => client.learner_projections.upsert(args),
-    findEvidenceCredential: (args) => client.learner_evidence.findFirst(args),
-    createEvidence: (args) => client.learner_evidence.create(args),
+    writeAudit: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
+    findEvidenceCredential: (args) => client.learner_evidence.findFirst(args as Prisma.learner_evidenceFindFirstArgs),
+    createEvidence: (args) => client.learner_evidence.create(args as Prisma.learner_evidenceCreateArgs),
   };
 }
 
 export interface ConceptConsolidatorDeps {
-  findTraces: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findTraces: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateTrace: (args: Record<string, unknown>) => Promise<unknown>;
   deleteTraces: (args: Record<string, unknown>) => Promise<unknown>;
-  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
-  findPaths: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findEvidence: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
+  findPaths: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
-  callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: any; error?: any }>;
+  callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: unknown; error?: { message?: unknown } | null }>;
   /** 回滚用：按整行快照重建被删除的痕迹 */
   createTraces: (args: Record<string, unknown>) => Promise<unknown>;
   /** 按次留档：写/更新一条归并凭据（幂等） */
   recordMerge: (args: Record<string, unknown>) => Promise<unknown>;
   /** 按次留档：读归并凭据（回滚的权威来源） */
-  findMerges: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findMerges: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   /** alias 策略：解析/创建 canonical 概念身份 */
   resolveConcept: (userId: string, text: string, opts?: { createIfMissing?: boolean }) => Promise<{ conceptId: string } | null>;
   /** alias 策略：登记别名（非破坏） */
   registerAlias: (args: { userId: string; conceptId: string; aliasRaw: string; source: string }) => Promise<{ conceptId: string; registered: boolean }>;
   /** alias 策略：批量改指 conceptId（回填/回滚） */
   updateTraceMany: (args: Record<string, unknown>) => Promise<unknown>;
-  findMisconceptionRows: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findMisconceptionRows: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   updateMisconceptionMany: (args: Record<string, unknown>) => Promise<unknown>;
   /** alias 策略：按次留档（写/读 alias 凭据） */
   recordAliasMerge: (args: Record<string, unknown>) => Promise<unknown>;
-  findAliasMerges: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findAliasMerges: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   /** outlet(B)：apply 引擎的事务执行器；缺省 = prisma.$transaction 交互式事务 */
   runTransaction?: RunTransaction;
   /** outlet：回滚 key 级迁移时的补充还原点（证据改指还原 / 误解行重建 / 信念投影还原） */
@@ -203,20 +243,20 @@ export interface ConceptConsolidatorDeps {
 }
 
 export const defaultDeps: ConceptConsolidatorDeps = {
-  findTraces: (args) => prisma.memory_traces.findMany(args as any) as any,
-  updateTrace: (args) => prisma.memory_traces.update(args as any) as any,
-  deleteTraces: (args) => prisma.memory_traces.deleteMany(args as any) as any,
-  createTraces: (args) => prisma.memory_traces.createMany(args as any) as any,
-  findEvidence: (args) => prisma.learner_evidence.findMany(args as any) as any,
-  findPaths: (args) => prisma.learning_paths.findMany(args as any) as any,
+  findTraces: (args) => prisma.memory_traces.findMany(args as Prisma.memory_tracesFindManyArgs),
+  updateTrace: (args) => prisma.memory_traces.update(args as Prisma.memory_tracesUpdateArgs),
+  deleteTraces: (args) => prisma.memory_traces.deleteMany(args as Prisma.memory_tracesDeleteManyArgs),
+  createTraces: (args) => prisma.memory_traces.createMany(args as Prisma.memory_tracesCreateManyArgs),
+  findEvidence: (args) => prisma.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
+  findPaths: (args) => prisma.learning_paths.findMany(args as Prisma.learning_pathsFindManyArgs),
   readAudit: (projectionKey) => prisma.learner_projections.findUnique({
     where: { projectionKey },
     select: { payload: true },
-  }) as any,
-  writeAudit: (args) => prisma.learner_projections.upsert(args as any) as any,
-  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-consolidate'], input as any) as any,
-  recordMerge: (args) => prisma.learner_evidence.upsert(args as any) as any,
-  findMerges: (args) => prisma.learner_evidence.findMany(args as any) as any,
+  }),
+  writeAudit: (args) => prisma.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
+  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-consolidate'], input),
+  recordMerge: (args) => prisma.learner_evidence.upsert(args as Prisma.learner_evidenceUpsertArgs),
+  findMerges: (args) => prisma.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
   resolveConcept: (userId, text, opts) =>
     conceptRegistryService.resolveConcept(userId, text, {
       createIfMissing: opts?.createIfMissing !== false,
@@ -225,20 +265,32 @@ export const defaultDeps: ConceptConsolidatorDeps = {
   registerAlias: (args) => conceptRegistryService.registerAlias({
     userId: args.userId, conceptId: args.conceptId, aliasRaw: args.aliasRaw, source: 'consolidator',
   }),
-  updateTraceMany: (args) => prisma.memory_traces.updateMany(args as any) as any,
-  findMisconceptionRows: (args) => prisma.misconception_ledger.findMany(args as any) as any,
-  updateMisconceptionMany: (args) => prisma.misconception_ledger.updateMany(args as any) as any,
-  recordAliasMerge: (args) => prisma.learner_evidence.upsert(args as any) as any,
-  findAliasMerges: (args) => prisma.learner_evidence.findMany(args as any) as any,
-  runTransaction: (<T>(work: (tx: ConsolidationTx) => Promise<T>) =>
+  updateTraceMany: (args) => prisma.memory_traces.updateMany(args as Prisma.memory_tracesUpdateManyArgs),
+  findMisconceptionRows: (args) => prisma.misconception_ledger.findMany(args as Prisma.misconception_ledgerFindManyArgs),
+  updateMisconceptionMany: (args) => prisma.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
+  recordAliasMerge: (args) => prisma.learner_evidence.upsert(args as Prisma.learner_evidenceUpsertArgs),
+  findAliasMerges: (args) => prisma.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
+  runTransaction: <T>(work: (tx: ConsolidationTx) => Promise<T>) =>
     // 审计 N1（2026-10-08）：applyKeyMerge 跨 5 表 + 胜出者整行迁移，大用户可能超
     // prisma 交互式事务缺省 5s——显式放宽到 20s（超时整轮回滚的口径不变，只是不再误伤大用户）。
-    prisma.$transaction((client: any) => work(consolidationTxFrom(client)), { timeout: 20_000, maxWait: 10_000 }) as Promise<T>) as RunTransaction,
-  updateEvidence: (args) => prisma.learner_evidence.update(args as any) as any,
-  createMisconceptionRows: (args) => prisma.misconception_ledger.createMany(args as any) as any,
-  writeProjection: (args) => prisma.learner_projections.upsert(args as any) as any,
-  upsertEvidenceRecord: (args) => prisma.learner_evidence.upsert(args as any) as any,
+    prisma.$transaction((client) => work(consolidationTxFrom(client)), { timeout: 20_000, maxWait: 10_000 }),
+  updateEvidence: (args) => prisma.learner_evidence.update(args as Prisma.learner_evidenceUpdateArgs),
+  createMisconceptionRows: (args) => prisma.misconception_ledger.createMany(args as Prisma.misconception_ledgerCreateManyArgs),
+  writeProjection: (args) => prisma.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
+  upsertEvidenceRecord: (args) => prisma.learner_evidence.upsert(args as Prisma.learner_evidenceUpsertArgs),
 };
+
+type ParsedConsolidationOutput = Parameters<typeof validateConsolidation>[0]['parsed'];
+
+/**
+ * skill 输出是动态 JSON：validateConsolidation 内部逐字段校验（Array.isArray / String 兜底），
+ * 这里只把非对象形态收敛成 null（属性读取结果与原先 undefined 等价），不做任何解析/改写。
+ */
+function asParsedConsolidationOutput(value: unknown): ParsedConsolidationOutput {
+  return value !== null && typeof value === 'object'
+    ? (value as ParsedConsolidationOutput)
+    : null;
+}
 
 class ConceptConsolidatorService {
   private inflight = new Map<string, Promise<ConceptConsolidationAudit | null>>();
@@ -394,7 +446,7 @@ class ConceptConsolidatorService {
       return previous;
     }
 
-    let parsed: any = null;
+    let parsed: unknown = null;
     try {
       const result = await this.deps.callSkill({
         candidates: candidates.map((item) => ({
@@ -423,7 +475,7 @@ class ConceptConsolidatorService {
     const rejected = previous?.rejected ?? [];
     const validated = validateConsolidation({
       candidates,
-      parsed,
+      parsed: asParsedConsolidationOutput(parsed),
       // P1-17：上一轮已执行的 canonical 不再重复建议（此前只在注释里声称「防重复」，无代码落点）
       appliedCanonicals: [
         ...(previous?.appliedMerges ?? []).map((item) => item.canonical),
@@ -623,8 +675,11 @@ class ConceptConsolidatorService {
     const pending = this.inflight.get(userId);
     if (pending) return;
     const task = this.consolidate(userId, { mode: 'observe' })
-      .catch((error: any) => {
-        logger.warn('[profile-concept-consolidate] background run failed', { userId, error: error?.message || String(error) });
+      .catch((error: unknown) => {
+        const message = error && typeof error === 'object' && 'message' in error
+          ? String((error as { message?: unknown }).message || String(error))
+          : String(error);
+        logger.warn('[profile-concept-consolidate] background run failed', { userId, error: message });
         return null;
       })
       .finally(() => {

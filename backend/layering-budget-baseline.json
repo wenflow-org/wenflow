@@ -21,7 +21,7 @@
   "directionExempt": [
     "src/middleware/acp-context.middleware.ts -> ../gateway/api-gateway/context",
     "src/utils/logger.ts -> ../gateway/api-gateway/context",
-    "src/utils/safe-http.ts -> ../services/runtime-network-policy.service",
+    "src/utils/safe-http.ts -> ../services/security/runtime-network-policy.service",
     "src/utils/vision-content.ts -> ../gateway/api-gateway/types"
   ]
 }

@@ -10,7 +10,7 @@
  *     agentId ∈ 本 stage 待删契约（整契约+其路由一起删的场景）
  *   - actorId 透传进审计
  */
-import * as service from '../field-routing-bootstrap.service';
+import * as service from '../field-routing/field-routing-bootstrap.service';
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file';
 
 // 真实 simulation 编排文件的第一个契约/字段/路由（用于"声明中存在 → 不删"用例）

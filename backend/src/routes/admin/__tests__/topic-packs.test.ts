@@ -20,7 +20,7 @@ const mockMaterials = jest.fn();
 const mockIsAdmin = jest.fn();
 const mockSyncUpload = jest.fn();
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockIsAdmin(...args),
 }));
 

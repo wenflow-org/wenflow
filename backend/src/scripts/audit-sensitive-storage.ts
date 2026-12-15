@@ -7,7 +7,7 @@ import {
   auditSensitivePaths,
   repairSensitivePaths,
   SensitivePath
-} from '../services/sensitive-storage-permissions.service';
+} from '../services/security/sensitive-storage-permissions.service';
 
 const apply = process.argv.includes('--apply');
 const backendRoot = resolve(__dirname, '..', '..');

@@ -11,16 +11,16 @@ import systemPrisma from './config/system-database';
 import telemetryPrisma, { isTelemetryDatabaseSplit } from './config/telemetry-database';
 import { logger } from './utils/logger';
 import { isBenignConnectionError } from './utils/connection-errors';
-import { ReadinessService } from './services/readiness.service';
-import { ApplicationLifecycle, resolveShutdownDeadlineMs } from './services/application-lifecycle.service';
+import { ReadinessService } from './services/platform/readiness.service';
+import { ApplicationLifecycle, resolveShutdownDeadlineMs } from './services/platform/application-lifecycle.service';
 import { applyServerTimeouts } from './config/server-timeouts';
 import { aiTeachingOrchestrator } from './services/ai-teaching/AITeachingCoordinator';
-import { promptHotReloadService } from './services/prompt-hot-reload.service';
-import { backgroundTaskTracker } from './services/background-task-tracker.service';
-import { telemetryWriter } from './services/telemetry-writer.service';
-import { logRetentionService } from './services/log-retention.service';
-import { auditCleanupService } from './services/audit-cleanup.service';
-import { ttlCleanupService } from './services/ttl-cleanup.service';
+import { promptHotReloadService } from './services/prompt-lab/prompt-hot-reload.service';
+import { backgroundTaskTracker } from './services/jobs/background-task-tracker.service';
+import { telemetryWriter } from './services/metrics/telemetry-writer.service';
+import { logRetentionService } from './services/platform/log-retention.service';
+import { auditCleanupService } from './services/platform/audit-cleanup.service';
+import { ttlCleanupService } from './services/platform/ttl-cleanup.service';
 import { backgroundJobWorker } from './services/jobs/background-job.worker';
 import { refreshAppTimeZoneFromSettings } from './services/time/day-boundary';
 import { stopVirtualLab } from './modules/virtual-lab';
@@ -40,7 +40,7 @@ import {
   runSkillModelConfigSeed,
 } from './bootstrap/seeds';
 import { auditSensitiveStoragePermissions, refreshNetworkPolicyBootstrap } from './bootstrap/runtime-policy';
-import { warmPluginStates } from './services/plugin-states.service';
+import { warmPluginStates } from './services/plugins/plugin-states.service';
 import { reclaimOrphanedTeachingOperations } from './services/ai-teaching/teaching-runtime-reclaim.service';
 import {
   startMaintenanceSchedulers,

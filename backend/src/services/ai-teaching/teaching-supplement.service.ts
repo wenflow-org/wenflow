@@ -15,7 +15,7 @@ import { findWebRecordByTitle, ingestWebMaterial } from '../materials/material-w
 import { extractSectionWindow } from '../materials/material-sections';
 import { readMaterial } from '../materials/material-store';
 import { rankSources, selectDiversifiedSources } from '../../skills/path-material-collect';
-import { isPluginEnabledSync } from '../plugin-states.service';
+import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 
 /** 补充窗口上限（课堂上下文预算紧，正文截 1200 字）。 */
 export const SUPPLEMENT_EXCERPT_CHARS = 1200;

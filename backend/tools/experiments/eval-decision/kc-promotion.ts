@@ -6,7 +6,7 @@
  */
 import { decide, isDecisionConfigured, isDecisionEnabled, type DecisionQuestion } from '../../../src/services/decision';
 import { fallbackOf } from '../../../src/services/gates/telemetry';
-import { loadPluginProviderConfig } from '../../../src/services/plugin-providers.service';
+import { loadPluginProviderConfig } from '../../../src/services/plugins/plugin-providers.service';
 import { loadInfraModelConfig } from '../../../src/services/embedding/infra-config.service';
 
 interface KcCase {

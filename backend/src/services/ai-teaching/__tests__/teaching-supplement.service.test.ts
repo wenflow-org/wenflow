@@ -17,7 +17,7 @@ import {
   STUDENT_LINK_MAX_PER_LESSON,
   type SupplementSlot,
 } from '../teaching-supplement.service';
-import * as pluginStates from '../../plugin-states.service';
+import * as pluginStates from '../../plugins/plugin-states.service';
 
 let root = '';
 

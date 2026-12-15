@@ -5,8 +5,8 @@ import { CallerInfo, ChatRequest, ChatResponse, ExecutionContext, ResolvedRoute,
 import { getRequestContext } from './context';
 import { logger } from '../../utils/logger';
 import { createHash } from 'crypto';
-import { getAgentOfSkill } from '../../services/agent-manifest.service';
-import { createRuntimeRetryBudget } from '../../services/reliability-settings.service';
+import { getAgentOfSkill } from '../../services/agents/agent-manifest.service';
+import { createRuntimeRetryBudget } from '../../services/agents/reliability-settings.service';
 import { platformRpmLimiter, virtualLearnerRpmLimiter, getSimulationModelLimiter } from './rpm-limiter';
 import { GatewayExecutionError } from './failure-classification';
 import { reloadLlmProvidersIfChanged } from '../../config/models.config';

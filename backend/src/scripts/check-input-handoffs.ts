@@ -30,7 +30,7 @@ import {
 } from '../services/prompt-lab/input-handoff-check';
 import type { GateIssue } from '../services/prompt-lab/core-compiler';
 import { checkContractClosure } from '../services/prompt-lab/contract-closure-check';
-import { bootstrapFieldRoutings } from '../services/field-routing-bootstrap.service';
+import { bootstrapFieldRoutings } from '../services/field-routing/field-routing-bootstrap.service';
 import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
 import systemPrisma from '../config/system-database';
 

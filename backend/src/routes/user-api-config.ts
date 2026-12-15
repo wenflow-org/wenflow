@@ -8,7 +8,7 @@ import {
 } from '../services/users/user-api-config.repo';
 import { randomUUID as uuidv4 } from 'crypto';
 import { getAPIGateway } from '../gateway/api-gateway';
-import apiConfigService from '../services/apiConfig.service';
+import apiConfigService from '../services/platform/api-config.service';
 import { safeHttpRequest } from '../utils/safe-http';
 import { resolveChatCompletionsUrl } from '../gateway/api-gateway/chat-protocol-adapter';
 import { decryptSecret, encryptSecret } from '../utils/secret-crypto';

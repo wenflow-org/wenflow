@@ -18,7 +18,7 @@ jest.mock('../virtual-session.repo', () => ({
   __esModule: true,
   findLatestSessionForProfile: (...args: unknown[]) => mockFindLatestSessionForProfile(...args),
 }))
-jest.mock('../../virtual-lab-settings.service', () => ({
+jest.mock('../virtual-lab-settings.service', () => ({
   __esModule: true,
   getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args),
   DEFAULT_VIRTUAL_LAB_SETTINGS: {

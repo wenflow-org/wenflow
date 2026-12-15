@@ -23,7 +23,7 @@ const telemetryWriterMock = {
   createPromptCall: jest.fn().mockResolvedValue(true)
 };
 
-jest.mock('../../../services/telemetry-writer.service', () => ({
+jest.mock('../../../services/metrics/telemetry-writer.service', () => ({
   telemetryWriter: telemetryWriterMock
 }));
 jest.mock('../../../config/database', () => ({ __esModule: true, default: {} }));

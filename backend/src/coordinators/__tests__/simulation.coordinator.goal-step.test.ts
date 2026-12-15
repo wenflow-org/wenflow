@@ -67,7 +67,7 @@ jest.mock('../../services/learning/goal-conversation.service', () => ({
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({ __esModule: true, default: {} }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: { id: 'goal-simulator' },

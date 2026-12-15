@@ -40,7 +40,7 @@ jest.mock('../../../utils/logger', () => ({
 import { APIRouter } from '../router'
 import { reloadLlmProvidersIfChanged } from '../../../config/models.config'
 import { encryptSecret } from '../../../utils/secret-crypto'
-import { invalidateProviderSecretCache } from '../../../services/provider-secrets.service'
+import { invalidateProviderSecretCache } from '../../../services/security/provider-secrets.service'
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llm-providers-router-'))
 const tempConfig = path.join(tmpDir, 'llm-providers.json')

@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from 'crypto';
 import { getAPIGateway } from '../gateway/api-gateway';
 import { getRequestContext } from '../gateway/api-gateway/context';
-import { agentConfigService } from '../services/agentConfig.service';
-import { telemetryWriter } from '../services/telemetry-writer.service';
+import { agentConfigService } from '../services/agents/agent-config.service';
+import { telemetryWriter } from '../services/metrics/telemetry-writer.service';
 import { logger } from '../utils/logger';
 import { consumeLogicalRetry } from '../gateway/api-gateway/retry-budget';
 import {
   createRuntimeRetryBudget,
   getEffectiveLogicalRetryLimit
-} from '../services/reliability-settings.service';
+} from '../services/agents/reliability-settings.service';
 import { detectPromptDrift } from './drift-detector';
 import { extractJsonObject } from './json-extractor';
 import {
@@ -22,14 +22,14 @@ import {
 import { resolveEffectiveRuntimeContract } from '../services/prompt-lab/resolve-runtime-contract';
 import { resolveEffectivePromptContract } from '../services/prompt-lab/resolve-prompt-contract';
 import { adaptToRuntimeEnvelope } from '../services/prompt-lab/envelope-adapter';
-import { validateSkillOutputFields } from '../services/skill-output-validator';
+import { validateSkillOutputFields } from '../services/skill-registry/skill-output-validator';
 import type { RuntimeContract } from '../services/prompt-lab/runtime-contract';
-import { resolveLlmCallParams } from '../services/resolve-llm-call-params';
+import { resolveLlmCallParams } from '../services/agents/resolve-llm-call-params';
 import { getRoutingSnapshotHash } from '../services/prompt-composer';
 import { supportsVision } from '../config/models.config';
 import { messagesHaveImages, type ChatMessageContent } from '../gateway/api-gateway/types';
 import { buildVisionContent, stripVisionImages } from '../utils/vision-content';
-import type { SkillPromptOutputMedia } from '../services/skill-prompt-contract';
+import type { SkillPromptOutputMedia } from '../services/skill-registry/skill-prompt-contract';
 import {
   mergeContextEnvelopes,
   normalizeContextEnvelope,

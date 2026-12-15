@@ -33,8 +33,8 @@ jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
   __esModule: true,
   findProfileJsonById: (...args: any[]) => mockFindProfileJsonById(...args),
 }))
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service')
+jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service')
   return {
     ...actual,
     getVirtualLabSettings: jest.fn(async () => ({

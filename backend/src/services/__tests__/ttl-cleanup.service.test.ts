@@ -39,7 +39,7 @@ jest.mock('../../config/telemetry-database', () => ({
   default: telemetryModels
 }))
 jest.mock('../../utils/logger', () => ({ logger: mockLogger }))
-jest.mock('../background-task-tracker.service', () => ({ runBackgroundTask: mockRunBackgroundTask }))
+jest.mock('../jobs/background-task-tracker.service', () => ({ runBackgroundTask: mockRunBackgroundTask }))
 
 import {
   TTL_CLEANUP_BATCH_SIZE,
@@ -47,7 +47,7 @@ import {
   resolveTtlCleanupIntervalMs,
   resolveTtlRetentionDays,
   TTL_CLEANUP_SPECS
-} from '../ttl-cleanup.service'
+} from '../platform/ttl-cleanup.service'
 
 const NOW = new Date('2026-12-14T12:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000

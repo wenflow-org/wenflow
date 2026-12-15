@@ -5,11 +5,11 @@ jest.mock('../../../middleware/auth.middleware', () => ({
   },
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: jest.fn(async () => true),
 }));
 
-jest.mock('../../../services/audit-log.service', () => ({
+jest.mock('../../../services/platform/audit-log.service', () => ({
   createAuditLog: jest.fn(async () => undefined),
 }));
 
@@ -34,7 +34,7 @@ jest.mock('../../../services/admin/export.repo', () => ({
 
 import express from 'express';
 import exportRouter from '../export';
-import { createAuditLog } from '../../../services/audit-log.service';
+import { createAuditLog } from '../../../services/platform/audit-log.service';
 
 function getRouteHandler(path: string) {
   const layer = (exportRouter as any).stack.find(

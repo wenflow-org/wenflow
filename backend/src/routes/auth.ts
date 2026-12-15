@@ -5,7 +5,7 @@ import { loginRequestSchema, registerRequestSchema } from '@wenflow/contracts/sc
 import { validateBody } from '../core/validation';
 import { AppError, BadRequestError, UnauthorizedError, ValidationError } from '../core/app-error';
 import authService, { InvalidCredentialsError, ResetTokenInvalidError, UsernameTakenError } from '../services/auth/auth.service';
-import { getPlatformSettings } from '../services/platform-settings.service';
+import { getPlatformSettings } from '../services/platform/platform-settings.service';
 import { loginRateLimitMiddleware, recordLoginAttempt } from '../middleware/login-rate-limit.middleware';
 import { authMiddleware } from '../middleware/auth.middleware';
 import {

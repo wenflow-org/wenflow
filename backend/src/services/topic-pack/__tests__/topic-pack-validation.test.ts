@@ -44,7 +44,7 @@ jest.mock('../../../coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: mockCoordinator,
 }));
-jest.mock('../../../services/background-task-tracker.service', () => ({
+jest.mock('../../../services/jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (...args: unknown[]) => mockRunBackgroundTask(...args),
 }));
 

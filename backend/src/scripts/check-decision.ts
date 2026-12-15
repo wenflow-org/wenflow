@@ -13,7 +13,7 @@
 import 'dotenv/config';
 import { decide, isDecisionEnabled } from '../services/decision';
 import { collectDecisionStartupInspection } from '../services/decision/decision-startup-check';
-import { loadPluginProviderConfig } from '../services/plugin-providers.service';
+import { loadPluginProviderConfig } from '../services/plugins/plugin-providers.service';
 import { loadInfraModelConfig } from '../services/embedding/infra-config.service';
 
 async function main(): Promise<void> {

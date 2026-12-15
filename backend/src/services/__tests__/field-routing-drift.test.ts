@@ -2,7 +2,7 @@ import {
   detectFieldRoutingDrift,
   validateFieldRoutingSeedSemantics,
   FIELD_ROUTING_SEED_MANIFEST,
-} from '../field-routing-bootstrap.service'
+} from '../field-routing/field-routing-bootstrap.service'
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file'
 
 // 字段路由声明源：编排文件（seed TS 已退役）

@@ -15,7 +15,7 @@ import {
   deleteEndedAdminSessions,
   pruneAdminSessionsIfDue,
   resolveAdminNames,
-} from '../../services/admin-session.service';
+} from '../../services/admin/admin-session.service';
 
 const router = Router();
 

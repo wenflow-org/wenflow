@@ -6,7 +6,7 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: { learner_projections: { findUnique, upsert }, learner_evidence: { findMany: learnerEvidenceFindMany } },
 }))
-jest.mock('../../background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
+jest.mock('../../jobs/background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
 jest.mock('../assemble-learning-state', () => ({ assembleLearningState: jest.fn() }))
 jest.mock('../LearnerStateSummaryService', () => ({
   learnerStateSummaryService: { build: jest.fn(() => ({ global: { stateLevel: 'balanced' } })) },

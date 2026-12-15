@@ -2,7 +2,7 @@ import {
   normalizeVirtualLabSettings,
   mergeVirtualLabSettings,
   DEFAULT_VIRTUAL_LAB_SETTINGS,
-} from '../virtual-lab-settings.service';
+} from '../virtual-lab/virtual-lab-settings.service';
 
 describe('virtual-lab-settings · dateSimulation（默认关）', () => {
   it('未配置 → 默认关 + 全部默认值（现网零变化）', () => {

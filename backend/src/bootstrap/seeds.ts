@@ -14,8 +14,8 @@ import systemPrisma from '../config/system-database';
 import { logger } from '../utils/logger';
 import { ensureCoreAgentPrompts } from '../services/prompt-manifest/seed-core-agent-prompts';
 import { initializeAdmin } from '../services/auth/init-admin.service';
-import { bootstrapFieldRoutings, reconcileStaleFieldDefinitions } from '../services/field-routing-bootstrap.service';
-import { seedSkillModelConfigsIfEmpty } from '../services/seed-skill-model-configs';
+import { bootstrapFieldRoutings, reconcileStaleFieldDefinitions } from '../services/field-routing/field-routing-bootstrap.service';
+import { seedSkillModelConfigsIfEmpty } from '../services/skill-registry/seed-skill-model-configs';
 
 /** 启动仍应继续时返回；进入 draining 时抛错终止后续步骤 */
 export type AssertActive = () => void;

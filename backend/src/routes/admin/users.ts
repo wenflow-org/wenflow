@@ -1,7 +1,7 @@
 // 用户管理路由
 import express from 'express';
 import bcrypt from 'bcryptjs';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   findUsersForAdminList,
   countUsersWhere,
@@ -19,7 +19,7 @@ import {
   findUserDeleteTarget,
   findUserRestoreTarget,
 } from '../../services/users/user.repo';
-import { revokeAdminSessions } from '../../services/admin-session.service';
+import { revokeAdminSessions } from '../../services/admin/admin-session.service';
 import { revokeAllUserSessions } from '../../services/auth/user-session.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';

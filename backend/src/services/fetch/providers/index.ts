@@ -8,7 +8,7 @@
 
 import { FetchError } from '../types';
 import type { FetchProvider, FetchProviderId } from '../types';
-import { readPluginChannelOrder } from '../../plugin-providers.service';
+import { readPluginChannelOrder } from '../../plugins/plugin-providers.service';
 import { TinyFishFetchProvider } from './tinyfish';
 import { TavilyFetchProvider } from './tavily';
 import { ExaFetchProvider } from './exa';

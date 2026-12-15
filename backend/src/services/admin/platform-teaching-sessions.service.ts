@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { isTestAccountUser } from '../../utils/test-account';
 import { buildListUserWhere, buildScopeUserWhere, type UserScope } from '../../utils/test-account';
-import { deriveTeachingSessionProgress } from '../teaching-session-progress.service';
+import { deriveTeachingSessionProgress } from '../ai-teaching/teaching-session-progress.service';
 import { parseClosureObservation, type ClosureObservation } from '../learning/closure-observability';
 
 /**

@@ -1,4 +1,4 @@
-import { validateOutputAgainstFields } from '../skill-output-validator';
+import { validateOutputAgainstFields } from '../skill-registry/skill-output-validator';
 
 describe('extractEnumCandidates 修复验证（example-first|predict|self-assess 说明文字）', () => {
   const fields = [{ name: 'mode', type: 'enum', desc: 'example-first|predict|self-assess，必须保持与输入给出的开场模式一致' }];

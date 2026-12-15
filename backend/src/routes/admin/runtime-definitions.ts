@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
-import { listActiveAgentPrompts, pickActivePromptPerAgent } from '../../services/agent-prompt.service';
-import { listPromptCallLogs } from '../../services/prompt-call-log.service';
+import { listActiveAgentPrompts, pickActivePromptPerAgent } from '../../services/agents/agent-prompt.service';
+import { listPromptCallLogs } from '../../services/prompt-ops/prompt-call-log.service';
 import {
   listAgentManifest,
-} from '../../services/agent-manifest.service';
-import { resolveStepAgent } from '../../services/orchestration-steps.service';
+} from '../../services/agents/agent-manifest.service';
+import { resolveStepAgent } from '../../services/agents/orchestration-steps.service';
 import {
   SKILL_RUNTIME_DEFINITIONS,
   ORCHESTRATOR_RUNTIME_DEFINITIONS,

@@ -13,7 +13,7 @@ import { findRecentProfilesForHints, findProfileById, updateStoryPoolLocked, upd
 import { validateBody } from '../../core/validation';
 import { findSessionsForStoryUsage } from '../../services/virtual-lab/virtual-session.repo';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../../services/background-task-tracker.service';
+import { runBackgroundTask } from '../../services/jobs/background-task-tracker.service';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../skills/simulation-scenario-designer';
 import { executeSkill } from '../../skills';

@@ -34,7 +34,7 @@ import { rejectProjectionAccess } from '../middleware/projection-access.middlewa
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
 import { getLevelFromXp } from '../services/learner/level.util';
 import { normalizeSessionDurationMinutes } from '../services/learning/learning.helpers';
-import { listUserListedAgentIds } from '../services/agent-manifest.service';
+import { listUserListedAgentIds } from '../services/agents/agent-manifest.service';
 import {
   buildCapabilityAgentMap,
   parseCapabilityTypeQuery,

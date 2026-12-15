@@ -148,7 +148,7 @@ describe('源码守卫：默认值/解析不得回流到调用点', () => {
   });
 
   it('virtual-lab 不再保留无读者的死旋钮', () => {
-    const src = code('services/virtual-lab-settings.service.ts');
+    const src = code('services/virtual-lab/virtual-lab-settings.service.ts');
     expect(src).not.toContain('defaultDailyMinutesCap');
     expect(src).not.toContain('defaultDaysPerWeek');
   });

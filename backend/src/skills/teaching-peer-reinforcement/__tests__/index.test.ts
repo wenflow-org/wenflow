@@ -12,7 +12,7 @@ import {
   type PeerModelArtifact,
   validatePeerParsedOutput,
 } from '../index'
-import { validateSkillOutputFields } from '../../../services/skill-output-validator'
+import { validateSkillOutputFields } from '../../../services/skill-registry/skill-output-validator'
 import { buildDefaultRuntimeContract, type RuntimeContract } from '../../../services/prompt-lab/runtime-contract'
 
 const SUCCESS_RESULT_LIKE = {

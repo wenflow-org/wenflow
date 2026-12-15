@@ -60,7 +60,7 @@ jest.mock('../../../config/database', () => ({
     }
   }
 }))
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../../services/agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: jest.fn().mockResolvedValue(null) }
 }))
 jest.mock('../../../gateway/api-gateway', () => ({

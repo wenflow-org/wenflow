@@ -418,7 +418,7 @@ export async function callAIImpl(this: any,
       // L2 声明化装配（只读对账）：状态池形状由 sandbox-resolver 的 goal provider 声明，
       // 本链只提供原始 context（previousState + 可见历史）。缺键打 warn，不阻断。
       try {
-        const { checkAgentSandboxRefsFromContext } = await import('../sandbox-resolver.service');
+        const { checkAgentSandboxRefsFromContext } = await import('../security/sandbox-resolver.service');
         const historyItems = selectedHistory.map((msg: any) => ({
           role: msg.role === 'user' ? 'user' : 'assistant',
           content: String(msg.content || ''),

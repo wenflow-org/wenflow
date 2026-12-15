@@ -52,8 +52,8 @@ import {
   getAgentOfSkill,
   getCanonicalAgentId,
   listTopLevelAgents,
-} from '../agent-manifest.service';
-import { SANDBOX_EXTRA_KEYS } from '../agent-contract-view';
+} from '../agents/agent-manifest.service';
+import { SANDBOX_EXTRA_KEYS } from '../agents/agent-contract-view';
 import type { GateIssue } from './core-compiler';
 
 /** core 文件输入声明的对账所需子集 */

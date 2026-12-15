@@ -61,7 +61,7 @@ jest.mock('../../services/skill-registry/skills-file', () => {
   };
 });
 
-jest.mock('../../services/agent-manifest.service', () => ({
+jest.mock('../../services/agents/agent-manifest.service', () => ({
   listRawManifestEntries: jest.fn(() => [
     { id: 'goal-agent', kind: 'agent' },
     { id: 'skill:goal-conversation', kind: 'skill' },

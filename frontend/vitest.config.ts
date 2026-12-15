@@ -30,6 +30,8 @@ export default defineConfig({
         'src/components/**/*.{ts,vue}',
         'src/stores/**/*.ts',
         'src/api/**/*.ts',
+        // 2026-12-15：巨石页拆分后逻辑迁入 composables，若继续排除会形成覆盖率盲区
+        'src/composables/**/*.ts',
         'src/router/index.ts',
         // 安全核心（sanitize/projection/sse/toast）必须纳入覆盖率度量，
         // 防止「零测试」被报告口径系统性掩盖
@@ -43,6 +45,8 @@ export default defineConfig({
       // （同一套测试实测 branches 65.5 → 48.1，statements/lines 基本不动），旧 55 已不可能达到。
       // 2026-12-14：把 views/learner、components、stores、api 纳入度量后全量实测
       // 65.39/57.52/61.17/68.46；按实测值留 ~1.5pp 余量作为初始下限。
+      // 2026-12-15：composables/** 纳入后实测 65.66/57.96/61.02/68.61（页面测试已覆盖
+      // 拆出的组合式），阈值保持不变，继续锁防劣化。
       thresholds: {
         statements: 64,
         branches: 56,

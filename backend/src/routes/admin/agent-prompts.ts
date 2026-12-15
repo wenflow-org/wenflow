@@ -15,9 +15,9 @@ import { Router, Request, Response } from 'express';
 import {
   listAgentPrompts,
   findAgentPromptById,
-} from '../../services/agent-prompt.service';
+} from '../../services/agents/agent-prompt.service';
 import { logger } from '../../utils/logger';
-import { getAgentManifest, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { getAgentManifest, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import { rejectAgentPromptMutation } from '../../middleware/prompt-file-truth.middleware';
 import { BadRequestError, NotFoundError } from '../../core/app-error';
 

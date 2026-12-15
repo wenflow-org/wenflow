@@ -1,5 +1,5 @@
 import express, { Request, Response } from 'express';
-import { listActiveAnnouncements } from '../services/announcements.service';
+import { listActiveAnnouncements } from '../services/notifications/announcements.service';
 import { logger } from '../utils/logger';
 
 /**

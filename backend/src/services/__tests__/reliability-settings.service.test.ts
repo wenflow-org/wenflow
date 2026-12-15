@@ -22,7 +22,7 @@ import {
   getPlatformReliabilitySettings,
   normalizePlatformReliabilitySettings,
   updatePlatformReliabilitySettings
-} from '../reliability-settings.service'
+} from '../agents/reliability-settings.service'
 
 describe('reliability settings service', () => {
   beforeEach(() => {

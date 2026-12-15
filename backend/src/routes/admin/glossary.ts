@@ -7,7 +7,7 @@
  */
 
 import { Router } from 'express';
-import { buildGlossaryPayload } from '../../services/glossary-content';
+import { buildGlossaryPayload } from '../../services/learning/glossary-content';
 import type { GlossaryPayload } from '@wenflow/contracts';
 
 const router = Router();

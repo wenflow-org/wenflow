@@ -38,6 +38,7 @@ jest.mock('../../../services/achievements/achievement.service', () => ({
 
 import notificationsRouter from '../notifications'
 import achievementsRouter from '../achievements'
+import { toErrorPayload } from '../../../core/app-error'
 
 function getRouteHandler(router: any, path: string, method: string): RouteHandler {
   const layer = router.stack.find(
@@ -70,7 +71,13 @@ function createResponse() {
 
 async function run(handler: RouteHandler, req: any): Promise<any> {
   const res = createResponse()
-  await handler(req, res, jest.fn())
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

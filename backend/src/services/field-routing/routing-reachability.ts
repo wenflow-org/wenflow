@@ -18,7 +18,7 @@
  * 避免「自动推导管辖范围」把新阶段/新边静默放行（#200-2 复核）。
  * TODO(#200)：其余阶段是否也要接入该词表属产品口径（词表语义偏「仿真核自动链」），未拍板前不扩大范围。
  */
-import { isRoutingReachabilityDeclared } from '../yaml-vocabulary';
+import { isRoutingReachabilityDeclared } from '../prompt-lab/yaml-vocabulary';
 
 /** 门禁输入的最小视图（容忍 prompt 演进；OrchestrationStage 结构上兼容） */
 export interface RoutingReachabilityStageLike {

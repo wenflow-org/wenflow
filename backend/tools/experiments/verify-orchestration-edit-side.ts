@@ -25,7 +25,7 @@ process.env.ORCHESTRATION_DIR = tmpOrch;
 
 async function main() {
   const { loadOrchestrationFiles, validateOrchestrationContent, parseOrchestrationFile } = await import('../../src/services/field-routing/orchestration-file');
-  const { ensureStageFieldRoutings } = await import('../../src/services/field-routing-bootstrap.service');
+  const { ensureStageFieldRoutings } = await import('../../src/services/field-routing/field-routing-bootstrap.service');
 
   function expectOk(label: string, ok: boolean, detail = '') {
     if (!ok) {

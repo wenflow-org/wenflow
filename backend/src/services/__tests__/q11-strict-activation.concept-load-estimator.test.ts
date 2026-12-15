@@ -12,7 +12,7 @@ import {
   loadCoreFieldDeclarations,
   validateOutputAgainstFields,
   type CoreFieldDeclaration,
-} from '../skill-output-validator';
+} from '../skill-registry/skill-output-validator';
 
 const SKILL_ID = 'profile-concept-load';
 

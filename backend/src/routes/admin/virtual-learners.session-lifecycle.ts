@@ -9,7 +9,7 @@
 
 import { type Router, type Request } from 'express';
 import { z } from 'zod';
-import type { goal_conversations } from '../../services/prisma-client-types';
+import type { goal_conversations } from '../../services/db/prisma-client-types';
 import { validateBody } from '../../core/validation';
 import { randomUUID as uuidv4 } from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -30,8 +30,8 @@ import { classifySessionRunPhase, collectAutopilotErrors } from '../../services/
 import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../../services/virtual-lab/simulated-day.service';
 import { resolveSessionBudget } from '../../modules/virtual-lab/session-budget';
-import { getVirtualLabSettings, updateVirtualLabSettings } from '../../services/virtual-lab-settings.service';
-import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../services/rpm-limit-config.service';
+import { getVirtualLabSettings, updateVirtualLabSettings } from '../../services/virtual-lab/virtual-lab-settings.service';
+import { applyRpmLimitsFromSettings, getRpmLimitStats } from '../../services/agents/rpm-limit-config.service';
 import { virtualCleanupService } from '../../services/virtual-lab/virtual-cleanup.service';
 import { stopLiveRunsForProfile } from './virtual-learners.assisted-shared';
 import { ensureCardKey } from '../../services/virtual-lab/card-import.service';

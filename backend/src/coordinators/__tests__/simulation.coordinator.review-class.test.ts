@@ -72,7 +72,7 @@ jest.mock('../../services/ai-teaching/SessionFinalizationService', () => ({
   sessionFinalizationService: { finalize: (...args: unknown[]) => mockFinalize(...args) },
   SessionFinalizationService: class {}
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: mockExecuteSkill,
   virtualLearnerGoalDialogueSimulatorDefinition: {},

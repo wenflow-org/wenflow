@@ -37,7 +37,7 @@ jest.mock('express', () => ({
 }))
 
 const mockCheckIsAdmin = jest.fn()
-jest.mock('../../services/admin-access.service', () => ({
+jest.mock('../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockCheckIsAdmin(...args),
 }))
 
@@ -62,7 +62,7 @@ jest.mock('../../services/users/user.repo', () => ({
 }))
 
 const mockRevokeAdminSessions = jest.fn()
-jest.mock('../../services/admin-session.service', () => ({
+jest.mock('../../services/admin/admin-session.service', () => ({
   revokeAdminSessions: (...args: unknown[]) => mockRevokeAdminSessions(...args),
 }))
 

@@ -84,6 +84,7 @@ jest.mock('../../../services/learner/concept-graph.service', () => ({
 
 import memoryReviewRouter from '../memory-review'
 import { conceptGraphService } from '../../../services/learner/concept-graph.service'
+import { toErrorPayload } from '../../../core/app-error'
 
 const mergeRecord = (over: Record<string, unknown> = {}) => ({
   mergeId: 'mrg_1', canonical: '离开前翻页立好', aliases: ['离开前翻页立好：动作先于评价'],
@@ -114,7 +115,13 @@ function createResponse() {
 
 async function run(handler: RouteHandler, req: any): Promise<any> {
   const res = createResponse()
-  await handler(req, res, jest.fn())
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

@@ -16,7 +16,7 @@ jest.mock('express', () => ({
   })
 }))
 
-jest.mock('../../services/apiConfig.service', () => ({
+jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     getConfig,
@@ -32,7 +32,7 @@ jest.mock('../../gateway/api-gateway', () => ({
 
 jest.mock('../../utils/safe-http', () => ({ safeHttpRequest }))
 
-jest.mock('../../services/runtime-network-policy.service', () => ({
+jest.mock('../../services/security/runtime-network-policy.service', () => ({
   getRuntimeNetworkPolicy: jest.fn(() => ({})),
   updateRuntimeNetworkPolicy: jest.fn()
 }))

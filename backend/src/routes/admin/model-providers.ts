@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { safeHttpRequest } from '../../utils/safe-http';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { getProviderCatalog } from '../../config/models.config';
-import { resolveProviderApiKey } from '../../services/provider-secrets.service';
+import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { inferModelType } from '../../config/model-type';
 import {
   PLATFORM_PROVIDER_ID,

@@ -6,7 +6,7 @@ const mockGetPlatformReliability = jest.fn()
 const mockResolveLlmCallParams = jest.fn()
 const mockScanPromptFiles = jest.fn()
 
-jest.mock('../../../services/skillModelConfig.service', () => ({
+jest.mock('../../../services/skill-registry/skill-model-config.service', () => ({
   __esModule: true,
   default: {
     get: (...args: any[]) => mockGet(...args),
@@ -22,11 +22,11 @@ jest.mock('../../../composers/prompt-files/loader', () => ({
   scanPromptFiles: (...args: any[]) => mockScanPromptFiles(...args),
 }))
 
-jest.mock('../../../services/reliability-settings.service', () => ({
+jest.mock('../../../services/agents/reliability-settings.service', () => ({
   getPlatformReliabilitySettings: (...args: any[]) => mockGetPlatformReliability(...args),
 }))
 
-jest.mock('../../../services/resolve-llm-call-params', () => ({
+jest.mock('../../../services/agents/resolve-llm-call-params', () => ({
   resolveLlmCallParams: (...args: any[]) => mockResolveLlmCallParams(...args),
 }))
 
@@ -36,7 +36,7 @@ jest.mock('../../../utils/secret-redaction', () => ({
 }))
 
 /* 覆盖矩阵要报「运行时真正用的模型」：未配模型的 Skill 取平台默认模型（与 api-gateway 同一解析链） */
-jest.mock('../../../services/apiConfig.service', () => ({
+jest.mock('../../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     getPlatformDefault: jest.fn(async () => ({ chatModel: 'platform-default-model' })),

@@ -10,16 +10,16 @@ jest.mock('../../field-dispatcher', () => ({
   getAgentRoutings: jest.fn(),
 }))
 
-jest.mock('../../agent-manifest.service', () => ({
+jest.mock('../../agents/agent-manifest.service', () => ({
   getAgentOfSkill: jest.fn(() => ({ id: 'path-agent' })),
 }))
 
-jest.mock('../../agent-contract-view', () => ({
+jest.mock('../../agents/agent-contract-view', () => ({
   validateSandboxPath: jest.fn(),
 }))
 
 import { getAgentRoutings } from '../../field-dispatcher'
-import { validateSandboxPath } from '../../agent-contract-view'
+import { validateSandboxPath } from '../../agents/agent-contract-view'
 
 const mockGetAgentRoutings = getAgentRoutings as jest.MockedFunction<typeof getAgentRoutings>
 const mockValidateSandboxPath = validateSandboxPath as jest.MockedFunction<typeof validateSandboxPath>

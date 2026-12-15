@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import skillModelConfigService from '../../services/skillModelConfig.service';
+import skillModelConfigService from '../../services/skill-registry/skill-model-config.service';
 import { preserveConfiguredSecret, toSecretSafeResponse } from '../../utils/secret-redaction';
 import { normalizeEndpointIdentity } from '../../utils/endpoint-identity';
-import { getPlatformReliabilitySettings } from '../../services/reliability-settings.service';
+import { getPlatformReliabilitySettings } from '../../services/agents/reliability-settings.service';
 import { buildVisionBindingWarning } from '../../config/vision-capability';
 import { scanAuthoritativePromptFiles } from '../../composers/prompt-files/loader';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
@@ -338,7 +338,7 @@ router.get('/:skillId', async (req, res, next) => {
     if (!config) {
       throw new NotFoundError('配置不存在');
     }
-    const { resolveLlmCallParams } = await import('../../services/resolve-llm-call-params');
+    const { resolveLlmCallParams } = await import('../../services/agents/resolve-llm-call-params');
     const llm = await resolveLlmCallParams({
       skillId: req.params.skillId,
       includeRouteFallback: true,
@@ -452,7 +452,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     const config = await skillModelConfigService.upsert(req.params.skillId, input);
     // 操作审计：保存后快照新配置
     setAuditAfter(res, config);
-    const { resolveLlmCallParams } = await import('../../services/resolve-llm-call-params');
+    const { resolveLlmCallParams } = await import('../../services/agents/resolve-llm-call-params');
     const llm = await resolveLlmCallParams({
       skillId: req.params.skillId,
       includeRouteFallback: true,

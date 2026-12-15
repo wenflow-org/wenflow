@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import userAgentModelConfigService from '../services/userAgentModelConfig.service';
+import userAgentModelConfigService from '../services/agents/user-agent-model-config.service';
 import { preserveConfiguredSecret, toSecretSafeResponse } from '../utils/secret-redaction';
 import { normalizeEndpointIdentity } from '../utils/endpoint-identity';
 import { logger } from '../utils/logger';

@@ -17,7 +17,7 @@ import {
   buildDayTimeline,
   type SimulatedDayDeps,
 } from '../simulated-day.service';
-import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../virtual-lab-settings.service';
+import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../virtual-lab-settings.service';
 import { resetDegradationCounters, snapshotDegradationCounters } from '../../../skills/degradation-telemetry';
 
 const SETTINGS = { ...DEFAULT_VIRTUAL_LAB_SETTINGS.dateSimulation };

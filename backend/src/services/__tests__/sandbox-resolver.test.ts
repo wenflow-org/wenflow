@@ -9,7 +9,7 @@ import {
   buildPathSandboxPool,
   registerSandboxPoolProvider,
   getSandboxPoolProvider,
-} from '../sandbox-resolver.service';
+} from '../security/sandbox-resolver.service';
 import { logger } from '../../utils/logger';
 
 describe('sandbox-resolver', () => {

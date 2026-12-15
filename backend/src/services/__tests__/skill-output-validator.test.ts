@@ -4,7 +4,7 @@ import {
   validateSkillOutputFields,
   isFieldValidatedSkill,
   type CoreFieldDeclaration,
-} from '../skill-output-validator'
+} from '../skill-registry/skill-output-validator'
 
 const FIELDS: CoreFieldDeclaration[] = [
   { name: 'reply', type: 'string', desc: '回复正文', turn: true },

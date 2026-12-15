@@ -54,7 +54,7 @@ jest.mock('../../../skills', () => {
 jest.mock('../../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ execute: mockGatewayExecute, resolveRoute: mockGatewayResolveRoute }),
 }))
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../agents/agent-config.service', () => ({
   agentConfigService: { getActivePrompt: (...args: unknown[]) => mockGetActivePrompt(...args) },
 }))
 jest.mock('../teaching-board-design.service', () => ({
@@ -130,7 +130,7 @@ jest.mock('../../learner/misconception-ledger.service', () => ({
   recordMisconceptions: jest.fn(async () => undefined),
   rerouteMisconceptionConceptKey: jest.fn(() => ''),
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
 }))
 jest.mock('../TeachingOperationLeaseGuard', () => ({

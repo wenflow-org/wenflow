@@ -17,7 +17,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   listVirtualLearnerIds,
   listExcludedUserIds,
@@ -37,7 +37,13 @@ import {
 } from '../../services/admin/memory-review.repo';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { isTestAccountUser, parseExcludeTest, parseUserScope } from '../../utils/test-account';
-import { ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
+import {
+  AppError,
+  BadRequestError,
+  ForbiddenError,
+  isAppError,
+  NotFoundError,
+} from '../../core/app-error';
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
@@ -164,10 +170,10 @@ function strengthAggByUser(rows: ReadonlyArray<StrengthAggRow>): Map<string, Str
  *        sort?（name / traces / due / weak / strength / lastReviewed，默认 due）、order?（asc / desc，默认 desc）。
  * 服务端分页 → 排序必须在切片前做（客户端排序只会排当前页，判例见 useTableSort 头注）。
  */
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const rawLimit = req.query.limit ? Number(req.query.limit) : 30;
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 30;
@@ -445,8 +451,12 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 总览查询失败:', error);
-    return res.status(500).json({ success: false, error: { message: '获取记忆与复习总览失败' } });
+    next(new AppError('获取记忆与复习总览失败', { status: 500 }));
   }
 });
 
@@ -468,7 +478,7 @@ router.get('/:userId/concept-graph', async (req, res, next) => {
       return;
     }
     logger.error('读取概念图失败:', error);
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '读取概念图失败' } });
+    next(new AppError('读取概念图失败', { status: 500 }));
   }
 });
 
@@ -477,15 +487,15 @@ router.get('/:userId/concept-graph', async (req, res, next) => {
  * 单用户明细：温故计划（预算/成功率/今日接几个/排队/需重学）+ 到期清单预览
  * + 同族重复分组（「知识点过多过杂」的直接证据）+ 归并审计全文。
  */
-router.get('/:userId', async (req, res) => {
+router.get('/:userId', async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const user = await findUserMemoryProfile(userId);
     if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+      throw new NotFoundError('用户不存在');
     }
 
     /* 模拟钟单点（2026-11-09）：虚拟学习者的记忆池此前按**真实今天**判到期/可提取率/今日额度，
@@ -640,8 +650,12 @@ router.get('/:userId', async (req, res) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 明细查询失败:', error);
-    return res.status(500).json({ success: false, error: { message: '获取记忆与复习明细失败' } });
+    next(new AppError('获取记忆与复习明细失败', { status: 500 }));
   }
 });
 
@@ -652,15 +666,15 @@ router.get('/:userId', async (req, res) => {
  * track（auto = autoApplicable 且完全同形，预闸门自动执行；review = 人审队列），
  * 并附碎片率指标（供 adminui 渲染）。
  */
-router.get('/:userId/candidates', async (req, res) => {
+router.get('/:userId/candidates', async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const user = await findUserIdOnly(userId);
     if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+      throw new NotFoundError('用户不存在');
     }
     const [candidates, traces] = await Promise.all([
       conceptConsolidatorService.listCandidates(userId).catch(() => null),
@@ -688,8 +702,12 @@ router.get('/:userId/candidates', async (req, res) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 候选读取失败:', error);
-    return res.status(500).json({ success: false, error: { message: '读取候选失败' } });
+    next(new AppError('读取候选失败', { status: 500 }));
   }
 });
 
@@ -703,10 +721,10 @@ router.get('/:userId/candidates', async (req, res) => {
  * 每条都在事务里完成全部表迁移 + 按次凭据（防重放）+ 审计快照，可经 rollback 还原。
  * includeNeedsReview：旧契约参数，兼容保留——R7 后「需人工看」项必须显式进 ambiguous 名单。
  */
-router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), async (req, res) => {
+router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const canonicals = Array.isArray(req.body?.canonicals)
@@ -721,17 +739,21 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
       ? req.body.drops.map((item: unknown) => String(item || '').trim()).filter(Boolean)
       : [];
     if (canonicals.length === 0 && ambiguous.length === 0 && drops.length === 0) {
-      return res.status(400).json({ success: false, error: { message: '缺少要执行的确认项（canonicals / ambiguous / drops）' } });
+      throw new BadRequestError('缺少要执行的确认项（canonicals / ambiguous / drops）');
     }
     const user = await findUserIdOnly(userId);
     if (!user) {
-      return res.status(404).json({ success: false, error: { message: '用户不存在' } });
+      throw new NotFoundError('用户不存在');
     }
     const result = await conceptConsolidatorService.applyConfirmed(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin/memory-review] 执行归并失败:', error);
-    return res.status(500).json({ success: false, error: { message: '执行归并失败' } });
+    next(new AppError('执行归并失败', { status: 500 }));
   }
 });
 
@@ -743,7 +765,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
 router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const canonicals = Array.isArray(req.body?.canonicals)
@@ -758,7 +780,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
       ? req.body.drops.map((item: unknown) => String(item || '').trim()).filter(Boolean)
       : [];
     if (canonicals.length === 0 && ambiguous.length === 0 && drops.length === 0) {
-      return res.status(400).json({ success: false, error: { message: '缺少要驳回的建议（canonicals / ambiguous / drops）' } });
+      throw new BadRequestError('缺少要驳回的建议（canonicals / ambiguous / drops）');
     }
     const user = await findUserIdOnly(userId);
     if (!user) throw new NotFoundError('用户不存在');
@@ -770,7 +792,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
       return;
     }
     logger.error('[admin/memory-review] 驳回建议失败:', error);
-    return res.status(500).json({ success: false, error: { message: '驳回建议失败' } });
+    next(new AppError('驳回建议失败', { status: 500 }));
   }
 });
 
@@ -782,14 +804,14 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
 router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const canonicals = Array.isArray(req.body?.canonicals)
       ? req.body.canonicals.map((item: unknown) => String(item || '').trim()).filter(Boolean)
       : [];
     if (canonicals.length === 0) {
-      return res.status(400).json({ success: false, error: { message: '缺少要回滚的归并项（canonicals）' } });
+      throw new BadRequestError('缺少要回滚的归并项（canonicals）');
     }
     const user = await findUserIdOnly(userId);
     if (!user) throw new NotFoundError('用户不存在');
@@ -801,7 +823,7 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
       return;
     }
     logger.error('[admin/memory-review] 回滚归并失败:', error);
-    return res.status(500).json({ success: false, error: { message: '回滚归并失败' } });
+    next(new AppError('回滚归并失败', { status: 500 }));
   }
 });
 
@@ -813,7 +835,7 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
 router.post('/:userId/recompute', async (req, res, next) => {
   try {
     if (!(await ensureAdmin(req.user?.userId))) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
     const { userId } = req.params;
     const user = await findUserIdOnly(userId);
@@ -829,7 +851,7 @@ router.post('/:userId/recompute', async (req, res, next) => {
       return;
     }
     logger.error('[admin/memory-review] 重新观察失败:', error);
-    return res.status(500).json({ success: false, error: { message: '重新观察失败' } });
+    next(new AppError('重新观察失败', { status: 500 }));
   }
 });
 

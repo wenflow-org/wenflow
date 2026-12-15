@@ -28,7 +28,7 @@ jest.mock('../../../services/embedding/infra-config.service', () => ({
   saveInfraModels: jest.fn(),
 }));
 
-jest.mock('../../../services/apiConfig.service', () => ({
+jest.mock('../../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: { testConnection: jest.fn() },
 }));
@@ -39,7 +39,7 @@ jest.mock('../../../services/decision', () => ({
 
 import router from '../infra-models';
 import { loadInfraModelConfig } from '../../../services/embedding/infra-config.service';
-import apiConfigService from '../../../services/apiConfig.service';
+import apiConfigService from '../../../services/platform/api-config.service';
 import { decide } from '../../../services/decision';
 
 const loadInfraModelConfigMock = loadInfraModelConfig as jest.Mock;

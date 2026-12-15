@@ -15,7 +15,7 @@
 
 import systemPrisma from '../../config/system-database';
 import { logger } from '../../utils/logger';
-import { getAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
+import { getAgentManifest, getCanonicalAgentId } from '../agents/agent-manifest.service';
 
 export type RenderValue = 'visible' | 'hidden';
 

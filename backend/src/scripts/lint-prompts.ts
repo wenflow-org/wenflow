@@ -1,7 +1,7 @@
 import * as path from 'path'
 import { parsePromptSchema, lintPromptSchema, Archetype } from '../services/prompt-schema'
 import { loadAllPromptFilesWithDiagnostics, type PromptFile } from '../composers/prompt-files/loader'
-import { lintDeclaredSkillPromptContract } from '../services/skill-prompt-contract'
+import { lintDeclaredSkillPromptContract } from '../services/skill-registry/skill-prompt-contract'
 import { normalizeRuntimeContract } from '../services/prompt-lab/runtime-contract'
 import { checkFiveBlockBody, checkFieldFreeze, type GateIssue } from '../services/prompt-lab/core-compiler'
 import { loadCoreFile, scanCoreFiles } from '../services/prompt-lab/core-file-loader'

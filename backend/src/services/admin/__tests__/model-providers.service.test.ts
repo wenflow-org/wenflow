@@ -37,7 +37,7 @@ jest.mock('../../../config/system-database', () => ({
   }
 }));
 
-jest.mock('../../apiConfig.service', () => ({
+jest.mock('../../platform/api-config.service', () => ({
   __esModule: true,
   default: { getConfig: (...args: unknown[]) => mockGetConfig(...args) }
 }));
@@ -63,7 +63,7 @@ import {
   updateProvider
 } from '../model-providers.service';
 import * as modelsConfig from '../../../config/models.config';
-import { invalidateProviderSecretCache, resolveProviderApiKey } from '../../provider-secrets.service';
+import { invalidateProviderSecretCache, resolveProviderApiKey } from '../../security/provider-secrets.service';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-test-'));
 const tempConfig = path.join(tmpDir, 'llm-providers.json');

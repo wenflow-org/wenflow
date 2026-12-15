@@ -3,7 +3,7 @@ const networkPolicy = {
   adminAllowedIps: [] as string[]
 }
 
-jest.mock('../../services/runtime-network-policy.service', () => ({
+jest.mock('../../services/security/runtime-network-policy.service', () => ({
   getRuntimeNetworkPolicy: () => ({
     ...networkPolicy,
     allowPrivateNetwork: true,

@@ -33,7 +33,7 @@ jest.mock('../../learner/LearnerSnapshotRefreshService', () => ({
 jest.mock('../../learner/DashboardGuidanceSnapshotService', () => ({
   dashboardGuidanceSnapshotService: { refreshInBackground: mockDashboardRefresh }
 }))
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (_name: string, task: () => Promise<unknown>) => { void task().catch(() => undefined) }
 }))
 jest.mock('../../../utils/logger', () => ({

@@ -10,7 +10,7 @@ import path from 'path';
 import yaml from 'js-yaml';
 import { computeCoreHash, loadCoreFile } from './core-file-loader';
 import { normalizeRuntimeContract, type RuntimeContract } from './runtime-contract';
-import { normalizeSkillPromptContract, type SkillPromptContract } from '../skill-prompt-contract';
+import { normalizeSkillPromptContract, type SkillPromptContract } from '../skill-registry/skill-prompt-contract';
 import { PROMPTS_DIR } from '../../composers/prompt-files/loader';
 
 // M3：与 loader 的 PROMPTS_DIR 同源解析（支持 PROMPTS_DIR 环境变量覆盖），

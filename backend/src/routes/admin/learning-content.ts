@@ -3,8 +3,8 @@
 // 功能：全局学习路径列表（含统计）/ 路径详情 / 下线与恢复（内容治理）/
 //       低质量路径标记 / 路径删除（级联子表由外键处理）
 import express, { Request, Response, NextFunction } from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
-import { ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
+import { AppError, ConflictError, ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
 import {
   findLearningPathsForAdmin,
   countLearningPathsWhere,
@@ -121,12 +121,12 @@ router.get('/paths', async (req: Request, res: Response, next: NextFunction) => 
       },
     });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 获取路径列表失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '获取路径列表失败', status: 500 } });
+    logger.error('[admin-learning-content] 获取路径列表失败', { error });
+    next(new AppError('获取路径列表失败', { status: 500 }));
   }
 });
 
@@ -145,12 +145,12 @@ router.get('/paths/:id', async (req: Request, res: Response, next: NextFunction)
     const conversationId = await findPathConversationId(path.id).catch(() => null);
     res.json({ success: true, data: { ...path, conversationId } });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 获取路径详情失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '获取路径详情失败', status: 500 } });
+    logger.error('[admin-learning-content] 获取路径详情失败', { error });
+    next(new AppError('获取路径详情失败', { status: 500 }));
   }
 });
 
@@ -159,16 +159,12 @@ router.get('/paths/:id', async (req: Request, res: Response, next: NextFunction)
 router.post('/paths/:id/archive', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
-    }
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const path = await findLearningPathById(req.params.id);
-    if (!path) {
-      return res.status(404).json({ success: false, error: { message: '路径不存在' } });
-    }
+    if (!path) throw new NotFoundError('路径不存在');
     if (path.status === 'archived') {
-      return res.status(409).json({ success: false, error: { message: '路径已是下线状态，无需重复下线', status: 409 } });
+      throw new ConflictError('路径已是下线状态，无需重复下线');
     }
 
     const before = { status: path.status };
@@ -180,12 +176,12 @@ router.post('/paths/:id/archive', async (req: Request, res: Response, next: Next
 
     res.json({ success: true, data: { id: path.id, status: 'archived' } });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 下线路径失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '下线路径失败', status: 500 } });
+    logger.error('[admin-learning-content] 下线路径失败', { error });
+    next(new AppError('下线路径失败', { status: 500 }));
   }
 });
 
@@ -193,16 +189,12 @@ router.post('/paths/:id/archive', async (req: Request, res: Response, next: Next
 router.post('/paths/:id/restore', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
-    }
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const path = await findLearningPathById(req.params.id);
-    if (!path) {
-      return res.status(404).json({ success: false, error: { message: '路径不存在' } });
-    }
+    if (!path) throw new NotFoundError('路径不存在');
     if (path.status !== 'archived') {
-      return res.status(409).json({ success: false, error: { message: '仅已下线的路径可恢复', status: 409 } });
+      throw new ConflictError('仅已下线的路径可恢复');
     }
 
     const before = { status: path.status };
@@ -214,12 +206,12 @@ router.post('/paths/:id/restore', async (req: Request, res: Response, next: Next
 
     res.json({ success: true, data: { id: path.id, status: 'active' } });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 恢复路径失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '恢复路径失败', status: 500 } });
+    logger.error('[admin-learning-content] 恢复路径失败', { error });
+    next(new AppError('恢复路径失败', { status: 500 }));
   }
 });
 
@@ -227,13 +219,13 @@ router.post('/paths/:id/restore', async (req: Request, res: Response, next: Next
  *  复用会话级 retry-path-generation（virtual-learners.ts）的同一守卫与租约语义：
  *  getPathGenerationRetry 自动判 core=重建主结构 / stageDesign=补齐阶段任务；拒绝时 HTTP 200 +
  *  success:false 透传中文原因。path 不直挂会话 → 按 learningPathId 取最新虚拟会话代发。 */
-router.post('/paths/:id/retry-generation', async (req: Request, res: Response) => {
+router.post('/paths/:id/retry-generation', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allowed = await ensureAdmin(req.user?.userId);
-    if (!allowed) return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+    if (!allowed) throw new ForbiddenError('需要管理员权限');
 
     const path = await findLearningPathById(req.params.id);
-    if (!path) return res.status(404).json({ success: false, error: { message: '路径不存在' } });
+    if (!path) throw new NotFoundError('路径不存在');
 
     const session = await findLatestVirtualSessionForPath(path.id);
     if (!session) {
@@ -241,7 +233,7 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response) =
          目标画像回灌的 core 重建，避免后台冒出一个点了必然 409 的按钮。
          只对真正失败的路径开放；生成中/已完成等状态仍按原口径拒绝。 */
       if (path.status !== 'failed') {
-        return res.status(409).json({ success: false, error: { message: '该路径没有关联的虚拟学习会话，无法重试生成', status: 409 } });
+        throw new ConflictError('该路径没有关联的虚拟学习会话，无法重试生成');
       }
       try {
         const run = await regeneratePathCoreFromStoredGoal(path);
@@ -256,10 +248,9 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response) =
           || fallbackError?.code === 'GOAL_NOT_JUDGEABLE';
         const status = conflict ? 409 : (triageRejected ? 422 : 500);
         logger.warn('[admin-learning-content] 无虚拟会话，回退主结构重建失败', { pathId: path.id, error: fallbackError?.message });
-        return res.status(status).json({
-          success: false,
-          error: { message: fallbackError?.message || '重试路径生成失败', status }
-        });
+        const message = status < 500 ? (fallbackError?.message || '重试路径生成失败') : '重试路径生成失败';
+        next(new AppError(message, { status }));
+        return;
       }
     }
 
@@ -273,8 +264,12 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response) =
 
     res.json({ success: result.success, data: result, error: result.error });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-learning-content] 重试路径生成失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '重试路径生成失败', status: 500 } });
+    next(new AppError('重试路径生成失败', { status: 500 }));
   }
 });
 
@@ -296,12 +291,12 @@ router.delete('/paths/:id', async (req: Request, res: Response, next: NextFuncti
 
     res.json({ success: true });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 删除路径失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '删除路径失败', status: 500 } });
+    logger.error('[admin-learning-content] 删除路径失败', { error });
+    next(new AppError('删除路径失败', { status: 500 }));
   }
 });
 
@@ -331,12 +326,12 @@ router.get('/stats', async (req: Request, res: Response, next: NextFunction) => 
       } satisfies LearningContentStatsWire,
     });
   } catch (error: any) {
-    logger.error('[admin-learning-content] 获取内容统计失败', { error });
     if (isAppError(error)) {
       next(error);
       return;
     }
-    res.status(500).json({ success: false, error: { message: error.message || '获取内容统计失败', status: 500 } });
+    logger.error('[admin-learning-content] 获取内容统计失败', { error });
+    next(new AppError('获取内容统计失败', { status: 500 }));
   }
 });
 

@@ -6,7 +6,7 @@ import {
   getAgentRelations,
   LEGACY_AGENT_MEMBERS,
   validateManifest,
-} from '../agent-manifest.service';
+} from '../agents/agent-manifest.service';
 
 describe('agentMembers 派生等价（P1 迁移红线：与旧手写值逐项相等）', () => {
   const agentIds = Object.keys(LEGACY_AGENT_MEMBERS);

@@ -7,7 +7,7 @@
  * - 门禁/回退：存在 enum-values-unavailable / object-properties-unavailable 降级限制时，
  *   行为与旧的宽容路径完全一致（不被空 object schema 误拒、额外属性不拦、enum 仍从 desc 解析）。
  */
-import { validateOutputAgainstFields, type CoreFieldDeclaration } from '../skill-output-validator';
+import { validateOutputAgainstFields, type CoreFieldDeclaration } from '../skill-registry/skill-output-validator';
 
 const NESTED_FIELDS: CoreFieldDeclaration[] = [
   {

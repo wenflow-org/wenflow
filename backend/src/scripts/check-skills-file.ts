@@ -33,7 +33,7 @@ import {
 import { allSkillDefinitions, skillHandlers } from '../skills';
 import { auxSkillDefinitions } from '../skills/v4-aux-skills';
 import { agentHandlers } from '../agents';
-import { listRawManifestEntries, LEGACY_AGENT_MEMBERS, getAgentMembersOfAgent } from '../services/agent-manifest.service';
+import { listRawManifestEntries, LEGACY_AGENT_MEMBERS, getAgentMembersOfAgent } from '../services/agents/agent-manifest.service';
 import { ALL_RETIRED_SKILLS, PURGED_SKILLS } from '../skills/retired-skills';
 
 function main() {

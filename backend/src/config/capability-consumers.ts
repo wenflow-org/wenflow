@@ -59,9 +59,9 @@ const PROVIDER_ENTRIES: CapabilityConsumerEntry[] = [
   {
     field: 'provider.recommended',
     kind: 'display',
-    consumers: ['services/model-registry.service.ts#recommended', 'routes/config.ts#recommended'],
+    consumers: ['services/agents/model-registry.service.ts#recommended', 'routes/config.ts#recommended'],
   },
-  { field: 'provider.name', kind: 'display', consumers: ['services/model-registry.service.ts#providerName'] },
+  { field: 'provider.name', kind: 'display', consumers: ['services/agents/model-registry.service.ts#providerName'] },
   { field: 'provider.description', kind: 'display', consumers: ['routes/config.ts#description'] },
   { field: 'provider.models', kind: 'runtime', consumers: ['config/models.config.ts#parseLlmProvidersConfig'] },
 ];
@@ -90,12 +90,12 @@ const MODEL_ENTRIES: CapabilityConsumerEntry[] = [
   {
     field: 'model.maxOutputTokens',
     kind: 'runtime',
-    consumers: ['gateway/api-gateway/thinking-policy.ts#maxOutputTokens', 'services/resolve-llm-call-params.ts#maxOutputTokens'],
+    consumers: ['gateway/api-gateway/thinking-policy.ts#maxOutputTokens', 'services/agents/resolve-llm-call-params.ts#maxOutputTokens'],
   },
   {
     field: 'model.defaultMaxTokens',
     kind: 'runtime',
-    consumers: ['services/resolve-llm-call-params.ts#defaultMaxTokens'],
+    consumers: ['services/agents/resolve-llm-call-params.ts#defaultMaxTokens'],
   },
   {
     field: 'model.reasoningReserveTokens',
@@ -118,10 +118,10 @@ const MODEL_ENTRIES: CapabilityConsumerEntry[] = [
     consumers: ['gateway/api-gateway/router.ts#applyProviderEndpoint'],
     note: '由 provider 端点在加载时写入，不出现在文件里',
   },
-  { field: 'model.label', kind: 'display', consumers: ['services/model-registry.service.ts#label'] },
-  { field: 'model.description', kind: 'display', consumers: ['services/model-registry.service.ts#description'] },
-  { field: 'model.provider', kind: 'display', consumers: ['services/model-registry.service.ts#provider'] },
-  { field: 'model.providerName', kind: 'display', consumers: ['services/model-registry.service.ts#providerName'] },
+  { field: 'model.label', kind: 'display', consumers: ['services/agents/model-registry.service.ts#label'] },
+  { field: 'model.description', kind: 'display', consumers: ['services/agents/model-registry.service.ts#description'] },
+  { field: 'model.provider', kind: 'display', consumers: ['services/agents/model-registry.service.ts#provider'] },
+  { field: 'model.providerName', kind: 'display', consumers: ['services/agents/model-registry.service.ts#providerName'] },
 ];
 
 const ROOT_ENTRIES: CapabilityConsumerEntry[] = [
@@ -130,7 +130,7 @@ const ROOT_ENTRIES: CapabilityConsumerEntry[] = [
   {
     field: 'root.defaults',
     kind: 'display',
-    consumers: ['services/model-registry.service.ts#getModelDefaults', 'routes/config.ts#defaults'],
+    consumers: ['services/agents/model-registry.service.ts#getModelDefaults', 'routes/config.ts#defaults'],
     note: '仅状态投影；真实默认模型来自 platform DB 配置，不由这里驱动',
   },
   { field: 'root.$header', kind: 'display', consumers: [], note: '文件注释头，不参与解析' },

@@ -5,7 +5,7 @@ import {
   buildDefaultSkillPromptContract,
   normalizeSkillPromptContract,
   type SkillPromptContract,
-} from '../skill-prompt-contract';
+} from '../skill-registry/skill-prompt-contract';
 import type { RuntimeContract } from './runtime-contract';
 // 路径解析统一走 prompt-paths：容器内 backend 摊平到 /app，不能写死四级相对路径
 import { MANIFESTS_DIR } from './prompt-paths';

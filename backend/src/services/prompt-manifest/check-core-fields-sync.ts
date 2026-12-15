@@ -44,7 +44,7 @@ import {
   type SkillEntry,
 } from '../../services/skill-registry/skills-file';
 import { loadCoreFile, type CoreFile } from '../../services/prompt-lab/core-file-loader';
-import { coreTypeToValueType } from '../../services/yaml-vocabulary';
+import { coreTypeToValueType } from '../prompt-lab/yaml-vocabulary';
 
 export interface ExemptRootSpec {
   root: string;

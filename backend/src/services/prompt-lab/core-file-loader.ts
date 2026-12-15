@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import crypto from 'crypto';
 import yaml from 'js-yaml';
-import { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from '../yaml-vocabulary';
+import { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from './yaml-vocabulary';
 import {
   CORE_RULE_SCOPES,
   formatConditionalRuleMarker,
@@ -45,7 +45,7 @@ export function coreRuleToCompiledText(entry: CoreRuleEntry): string {
 }
 
 /** 兼容 re-export：既有 import 路径（core-yaml-writer 等）保持不变，定义单一化到 yaml-vocabulary */
-export { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from '../yaml-vocabulary';
+export { CORE_FIELD_TYPES, FAILURE_POLICY_CORE } from './yaml-vocabulary';
 
 /** 核心文件目录解析：默认仓库根 prompts/core/，可用 CORE_FILES_DIR 覆盖 */
 export const CORE_FILES_DIR = process.env.CORE_FILES_DIR

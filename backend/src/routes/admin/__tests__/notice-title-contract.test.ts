@@ -82,7 +82,7 @@ jest.mock('../../../services/users/user.repo', () => ({
   listLearnerIds: jest.fn(async () => [{ id: 'u1' }]),
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: jest.fn(async () => true),
 }));
 
@@ -98,6 +98,7 @@ jest.mock('../../../utils/logger', () => ({
 
 require('../announcements');
 require('../notifications');
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error');
 
 const announcementRoutes = routesByRouter.find((r) => r['PUT /:id/publish']);
 const notificationRoutes = routesByRouter.find((r) => r['POST /'] && !r['PUT /:id/publish']);
@@ -141,7 +142,13 @@ async function run(
     user: { userId: 'admin_test', name: '管理员' },
   };
   const res = createResponse();
-  await handler(req, res);
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body as unknown as Record<string, unknown>);
+    }
+  };
+  await handler(req, res, next);
   return res;
 }
 
@@ -175,7 +182,8 @@ describe('公告标题长度契约', () => {
       body: '正文',
     });
     expect(res.statusCode).toBe(400);
-    expect(String(res.body.error)).toContain('50');
+    const error = res.body.error as { message?: string } | undefined;
+    expect(String(error?.message)).toContain('50');
     expect(mockCreateAnnouncement).not.toHaveBeenCalled();
   });
 

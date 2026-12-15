@@ -20,7 +20,7 @@
  * 只比较**声明面**（路径 / 基础类型 / 是否可选 / 枚举集合），不比较 `desc` 文本——
  * 说明文字的调整不该触发门禁。
  */
-import type { CoreFieldDeclaration } from '../skill-output-validator';
+import type { CoreFieldDeclaration } from '../skill-registry/skill-output-validator';
 
 /** 单个字段的规范化声明（不含 desc：文案调整不进入兼容性判定）。 */
 export interface SchemaFieldNode {

@@ -40,7 +40,7 @@ import { join } from 'node:path'
 import { migrateDatabaseSecrets, migrateMcpSecrets } from '../migrate-database-secrets'
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto'
 import { USER_MCP_SECRET_CONTEXTS } from '../../services/mcp/user-mcp-config.service'
-import { PROVIDER_SECRET_AAD } from '../../services/provider-secrets.service'
+import { PROVIDER_SECRET_AAD } from '../../services/security/provider-secrets.service'
 
 const oldKey = Buffer.alloc(32, 1).toString('base64')
 const currentKey = Buffer.alloc(32, 2).toString('base64')

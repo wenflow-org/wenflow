@@ -12,7 +12,7 @@
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger';
 import { redactLogValue } from '../../utils/secret-redaction';
-import { telemetryWriter } from '../../services/telemetry-writer.service';
+import { telemetryWriter } from '../../services/metrics/telemetry-writer.service';
 import { MAX_SINGLE_ATTEMPT_TIMEOUT_MS } from './stream-watchdog';
 import { truncate } from './provider-error-classifier';
 import { resolveCacheSessionKey, resolvePromptCacheUsageTelemetry } from './prefix-cache-policy';

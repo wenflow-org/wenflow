@@ -5,7 +5,7 @@ import {
   findUserProjectionAccessGrant,
   createProjectionAccessGrant,
   revokeProjectionAccessGrant,
-} from '../services/projection-access-grant.service';
+} from '../services/learner/projection-access-grant.service';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
 import { BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';

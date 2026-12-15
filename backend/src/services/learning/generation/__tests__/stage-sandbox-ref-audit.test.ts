@@ -8,13 +8,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-jest.mock('../../../sandbox-resolver.service', () => {
-  const actual = jest.requireActual('../../../sandbox-resolver.service');
+jest.mock('../../../security/sandbox-resolver.service', () => {
+  const actual = jest.requireActual('../../../security/sandbox-resolver.service');
   return { ...actual, checkAgentSandboxRefs: jest.fn(async () => null) };
 });
 
 import { auditPathStageAgentsSandboxRefs } from '../stage-sandbox-ref-audit';
-import { checkAgentSandboxRefs } from '../../../sandbox-resolver.service';
+import { checkAgentSandboxRefs } from '../../../security/sandbox-resolver.service';
 
 const mockCheck = checkAgentSandboxRefs as jest.MockedFunction<typeof checkAgentSandboxRefs>;
 

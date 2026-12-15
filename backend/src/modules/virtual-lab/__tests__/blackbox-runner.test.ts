@@ -7,7 +7,7 @@ import {
 } from '../blackbox-runner'
 import { executeSkill } from '../../../skills'
 import { getAPIGateway } from '../../../gateway/api-gateway'
-import { agentConfigService } from '../../../services/agentConfig.service'
+import { agentConfigService } from '../../../services/agents/agent-config.service'
 import { getRequestContext } from '../../../gateway/api-gateway/context'
 import { learningStateService } from '../../../services/learning/learning-state.service'
 
@@ -55,7 +55,7 @@ jest.mock('../../../config/database', () => ({
     }
   }
 }))
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../../services/agents/agent-config.service', () => ({
   agentConfigService: {
     getActivePrompt: jest.fn().mockResolvedValue(null)
   }

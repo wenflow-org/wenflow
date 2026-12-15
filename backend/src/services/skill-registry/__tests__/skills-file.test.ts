@@ -10,7 +10,7 @@ import {
   getParentAgentMembers,
   resolveRegistrationPoint,
 } from '../skills-file';
-import { listAgentManifest } from '../../agent-manifest.service';
+import { listAgentManifest } from '../../agents/agent-manifest.service';
 
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-file-test-'));
 

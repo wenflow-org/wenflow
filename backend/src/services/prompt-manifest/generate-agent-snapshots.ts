@@ -11,9 +11,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../../services/agent-contract-view';
+import { SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } from '../agents/agent-contract-view';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { loadCoreFieldDeclarations } from '../../services/skill-output-validator';
+import { loadCoreFieldDeclarations } from '../skill-registry/skill-output-validator';
 
 interface SeedRoutingLike {
   agentId: string;

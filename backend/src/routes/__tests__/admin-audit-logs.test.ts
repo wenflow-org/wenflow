@@ -44,6 +44,7 @@ jest.mock('../../utils/logger', () => ({
 }))
 
 require('../admin/audit-logs')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -67,7 +68,12 @@ function adminReq(query: Record<string, unknown> = {}) {
 async function run(method: string, path: string, req: any) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
-  const next = jest.fn()
+  const next = jest.fn((err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
   await handlers[handlers.length - 1](req, res, next)
   return { res, next }
 }

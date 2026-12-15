@@ -15,7 +15,7 @@ import {
 import { homedir, tmpdir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import sqlite3 from 'sqlite3';
-import { auditSensitivePaths } from '../services/sensitive-storage-permissions.service';
+import { auditSensitivePaths } from '../services/security/sensitive-storage-permissions.service';
 import { getSecretKeyringFingerprint, SecretKeyringFingerprint } from '../utils/secret-crypto';
 import { validateSecretEncryptionConfig } from '../utils/secret-crypto';
 import { resolveSqlitePath, validateRuntimeDatabaseUrls } from '../utils/runtime-paths';

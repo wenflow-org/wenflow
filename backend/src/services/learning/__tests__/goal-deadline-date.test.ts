@@ -15,8 +15,8 @@
  */
 import { buildGoalPathVisibleSummary, normalizeDeadlineDate } from '../goal-path-visible-summary';
 
-jest.mock('../../agentConfig.service', () => {
-  const actual = jest.requireActual('../../agentConfig.service');
+jest.mock('../../agents/agent-config.service', () => {
+  const actual = jest.requireActual('../../agents/agent-config.service');
   return {
     DEFAULT_PATH_AGENT_INPUT_CONFIG: actual.DEFAULT_PATH_AGENT_INPUT_CONFIG,
     getPathAgentInputConfig: jest.fn(async () => actual.DEFAULT_PATH_AGENT_INPUT_CONFIG),

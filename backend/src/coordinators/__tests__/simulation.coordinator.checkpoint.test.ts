@@ -48,7 +48,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
   }
 }))
 
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../services/learning/goal-conversation.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))

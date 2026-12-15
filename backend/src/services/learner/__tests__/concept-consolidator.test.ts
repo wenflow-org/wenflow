@@ -14,6 +14,8 @@ import {
   MAX_CANDIDATES,
   type ConceptCandidate,
   type ConceptConsolidatorDeps,
+  type ConceptConsolidationAudit,
+  type ConsolidationRow,
   type ConsolidationTx,
 } from '../ConceptConsolidatorService';
 
@@ -29,108 +31,184 @@ const candidate = (conceptKey: string, over: Partial<ConceptCandidate> = {}): Co
 
 // ═════════════════════ outlet（出口，2026-10-07 拍板）：apply 引擎测试设施 ═════════════════════
 
+type TraceDbRow = ConsolidationRow & { id: string; conceptKey: string };
+type EvidenceDbRow = ConsolidationRow & { id: string; payload: string };
+type MisconceptionDbRow = ConsolidationRow & { id: string; conceptKey: string };
+type ProjectionDbRow = ConsolidationRow & { payload: string };
+type CredentialDbRow = ConsolidationRow & { payload: string };
+
+interface TxData {
+  [key: string]: unknown;
+  occurrenceCount?: number | { increment?: number };
+  version?: number | { increment?: number };
+  eventId?: string;
+  evidenceKey?: string;
+  evidenceType?: string;
+  payload?: string;
+  conceptId?: string | null;
+}
+interface TxWhere {
+  [key: string]: unknown;
+  userId?: string;
+  conceptKey?: string | { in?: unknown[] };
+  id?: string | { in?: unknown[] };
+  scope?: string;
+  evidenceKey?: string;
+  evidenceType?: string;
+  projectionKey?: string;
+  eventId_evidenceKey?: { eventId?: string; evidenceKey?: string };
+}
+interface TxArgs {
+  where?: TxWhere;
+  data?: TxData;
+  update?: TxData;
+  create?: TxData;
+}
+interface TxSeed {
+  traces?: TraceDbRow[];
+  evidence?: EvidenceDbRow[];
+  misconceptions?: MisconceptionDbRow[];
+  projections?: ProjectionDbRow[];
+  credentials?: CredentialDbRow[];
+  audit?: unknown;
+}
+
 /** 引擎专用内存事务：真实执行 where/data 语义，测试断言的是**状态迁移结果**而非调用参数 */
-function makeTxDb(seed: {
-  traces?: any[]; evidence?: any[]; misconceptions?: any[];
-  projections?: any[]; credentials?: any[]; audit?: any;
-} = {}) {
+function makeTxDb(seed: TxSeed = {}) {
   const db = {
     traces: (seed.traces ?? []).map((r) => ({ ...r })),
     evidence: (seed.evidence ?? []).map((r) => ({ ...r })),
     misconceptions: (seed.misconceptions ?? []).map((r) => ({ ...r })),
     projections: (seed.projections ?? []).map((r) => ({ ...r })),
     credentials: (seed.credentials ?? []).map((r) => ({ ...r })),
-    createdEvidence: [] as any[],
+    createdEvidence: [] as EvidenceDbRow[],
     audit: seed.audit ? { payload: JSON.stringify(seed.audit), version: 1 } : null,
   };
-  const byIdIn = (id: any): string[] => (typeof id === 'string' ? [id] : (id?.in ?? []));
-  const conceptKeyOk = (row: any, keyFilter: any): boolean => {
+  const byIdIn = (id: unknown): unknown[] => {
+    if (typeof id === 'string') return [id];
+    return ((id as { in?: unknown } | null | undefined)?.in ?? []) as unknown[];
+  };
+  const conceptKeyOk = (row: TraceDbRow, keyFilter: unknown): boolean => {
     if (keyFilter == null) return true;
     if (typeof keyFilter === 'string') return row.conceptKey === keyFilter;
-    return !keyFilter.in || keyFilter.in.includes(row.conceptKey);
+    if (typeof keyFilter === 'object' && 'in' in keyFilter) {
+      const inFilter = (keyFilter as { in?: unknown[] }).in;
+      return !inFilter || inFilter.includes(row.conceptKey);
+    }
+    return true;
+  };
+  const incrementOf = (value: unknown): unknown => {
+    if (value && typeof value === 'object' && 'increment' in value) {
+      return (value as { increment?: unknown }).increment;
+    }
+    return undefined;
   };
   const tx: ConsolidationTx = {
-    findTraces: async (args: any) => db.traces.filter((r) =>
-      (!args.where?.userId || r.userId === args.where.userId)
-      && conceptKeyOk(r, args.where?.conceptKey)),
-    updateTrace: async (args: any) => {
-      const row = db.traces.find((r) => r.id === args.where.id);
-      if (!row) throw new Error(`trace ${args.where.id} not found`);
+    findTraces: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      return db.traces.filter((r) =>
+        (!args.where?.userId || r.userId === args.where.userId)
+        && conceptKeyOk(r, args.where?.conceptKey));
+    },
+    updateTrace: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      const row = db.traces.find((r) => r.id === args.where?.id);
+      if (!row) throw new Error(`trace ${args.where?.id} not found`);
       Object.assign(row, args.data);
       return row;
     },
-    deleteTraces: async (args: any) => {
+    deleteTraces: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
       for (const id of byIdIn(args.where?.id)) {
         const idx = db.traces.findIndex((r) => r.id === id);
         if (idx >= 0) db.traces.splice(idx, 1);
       }
       return { count: byIdIn(args.where?.id).length };
     },
-    findEvidence: async (args: any) => db.evidence.filter((r) =>
-      r.userId === args.where?.userId && r.evidenceKey === args.where?.evidenceKey),
-    updateEvidence: async (args: any) => {
+    findEvidence: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      return db.evidence.filter((r) =>
+        r.userId === args.where?.userId && r.evidenceKey === args.where?.evidenceKey);
+    },
+    updateEvidence: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
       // 重执行路径的凭据覆写也走这条 update：证据行 / 凭据行 / 本事务新建凭据都要能命中
-      const row = db.evidence.find((r) => r.id === args.where.id)
-        ?? db.credentials.find((r) => r.id === args.where.id)
-        ?? db.createdEvidence.find((r) => r.id === args.where.id);
-      if (!row) throw new Error(`evidence ${args.where.id} not found`);
+      const row = db.evidence.find((r) => r.id === args.where?.id)
+        ?? db.credentials.find((r) => r.id === args.where?.id)
+        ?? db.createdEvidence.find((r) => r.id === args.where?.id);
+      if (!row) throw new Error(`evidence ${args.where?.id} not found`);
       Object.assign(row, args.data);
       return row;
     },
-    findMisconceptionRows: async (args: any) => db.misconceptions.filter((r) =>
-      r.userId === args.where?.userId && r.conceptKey === args.where?.conceptKey),
-    updateMisconceptionMany: async (args: any) => {
+    findMisconceptionRows: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      return db.misconceptions.filter((r) =>
+        r.userId === args.where?.userId && r.conceptKey === args.where?.conceptKey);
+    },
+    updateMisconceptionMany: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
       let count = 0;
       for (const row of db.misconceptions) {
         if (!byIdIn(args.where?.id).includes(row.id)) continue;
-        const data = { ...args.data };
-        if (data.occurrenceCount?.increment !== undefined) {
-          data.occurrenceCount = Number(row.occurrenceCount || 0) + data.occurrenceCount.increment;
+        const data: TxData = { ...(args.data ?? {}) };
+        const occurrenceIncrement = incrementOf(data.occurrenceCount);
+        if (occurrenceIncrement !== undefined) {
+          data.occurrenceCount = Number(row.occurrenceCount || 0) + (occurrenceIncrement as number);
         }
         Object.assign(row, data);
         count += 1;
       }
       return { count };
     },
-    deleteMisconceptionRows: async (args: any) => {
+    deleteMisconceptionRows: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
       for (const id of byIdIn(args.where?.id)) {
         const idx = db.misconceptions.findIndex((r) => r.id === id);
         if (idx >= 0) db.misconceptions.splice(idx, 1);
       }
       return { count: byIdIn(args.where?.id).length };
     },
-    findBeliefProjections: async (args: any) => db.projections.filter((r) =>
-      r.userId === args.where?.userId && r.scope === args.where?.scope),
-    writeProjection: async (args: any) => {
-      const row = db.projections.find((r) => r.projectionKey === args.where.projectionKey);
+    findBeliefProjections: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      return db.projections.filter((r) =>
+        r.userId === args.where?.userId && r.scope === args.where?.scope);
+    },
+    writeProjection: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      const row = db.projections.find((r) => r.projectionKey === args.where?.projectionKey);
       if (row) {
-        const update = { ...args.update };
-        if (update.version?.increment !== undefined) update.version = Number(row.version || 0) + update.version.increment;
+        const update: TxData = { ...(args.update ?? {}) };
+        const versionIncrement = incrementOf(update.version);
+        if (versionIncrement !== undefined) update.version = Number(row.version || 0) + (versionIncrement as number);
         Object.assign(row, update);
         return row;
       }
-      db.projections.push({ ...args.create });
+      db.projections.push({ ...(args.create as ProjectionDbRow) });
       return args.create;
     },
     readAudit: async () => db.audit,
-    writeAudit: async (args: any) => {
+    writeAudit: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
       if (db.audit) {
-        const update = { ...args.update };
-        if (update.version?.increment !== undefined) update.version = db.audit.version + update.version.increment;
+        const update: TxData = { ...(args.update ?? {}) };
+        const versionIncrement = incrementOf(update.version);
+        if (versionIncrement !== undefined) update.version = db.audit.version + (versionIncrement as number);
         Object.assign(db.audit, update);
       } else {
-        db.audit = { payload: args.create.payload, version: 1 };
+        db.audit = { payload: (args.create as TxData).payload as string, version: 1 };
       }
       return db.audit;
     },
-    findEvidenceCredential: async (args: any) => {
-      const { eventId, evidenceKey } = args.where.eventId_evidenceKey;
+    findEvidenceCredential: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      const { eventId, evidenceKey } = args.where!.eventId_evidenceKey!;
       return db.credentials.find((r) => r.eventId === eventId && r.evidenceKey === evidenceKey)
         ?? db.createdEvidence.find((r) => r.eventId === eventId && r.evidenceKey === evidenceKey)
         ?? null;
     },
-    createEvidence: async (args: any) => {
-      const data = args.data;
+    createEvidence: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      const data = args.data as EvidenceDbRow;
       const dup = [...db.credentials, ...db.createdEvidence].find((r) =>
         r.eventId === data.eventId && r.evidenceKey === data.evidenceKey);
       if (dup) throw new Error('Unique constraint failed on the fields: (`eventId`,`evidenceKey`) (P2002)');
@@ -156,7 +234,7 @@ function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<Co
     recordAliasMerge: jest.fn().mockResolvedValue({}),
   };
   const deps: ConceptConsolidatorDeps = {
-    findTraces: jest.fn().mockImplementation(async (args: any) => tx.findTraces(args)),
+    findTraces: jest.fn().mockImplementation(async (args: Record<string, unknown>) => tx.findTraces(args)),
     updateTrace: writes.updateTrace,
     deleteTraces: writes.deleteTraces,
     createTraces: writes.createTraces,
@@ -165,8 +243,8 @@ function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<Co
     readAudit: jest.fn().mockResolvedValue(null),
     writeAudit: writes.writeAudit,
     recordMerge: writes.recordMerge,
-    findMerges: jest.fn().mockImplementation(async (args: any) =>
-      [...db.credentials, ...db.createdEvidence].filter((r: any) => !args.where?.evidenceType || r.evidenceType === args.where.evidenceType)),
+    findMerges: jest.fn().mockImplementation(async (args: { where?: { evidenceType?: string } }) =>
+      [...db.credentials, ...db.createdEvidence].filter((r) => !args.where?.evidenceType || r.evidenceType === args.where.evidenceType)),
     resolveConcept: jest.fn().mockResolvedValue({ conceptId: 'cpt_canonical' }),
     registerAlias: writes.registerAlias,
     updateTraceMany: writes.updateTraceMany,
@@ -175,7 +253,7 @@ function buildEngine(seed: Parameters<typeof makeTxDb>[0] = {}, over: Partial<Co
     recordAliasMerge: writes.recordAliasMerge,
     findAliasMerges: jest.fn().mockResolvedValue([]),
     callSkill: jest.fn().mockResolvedValue({ success: true, output: { merges: [], ambiguous: [], dropCandidates: [] } }),
-    runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) => work(tx)) as any,
+    runTransaction: <T>(work: (txOps: ConsolidationTx) => Promise<T>) => work(tx),
     updateEvidence: jest.fn().mockResolvedValue({}),
     createMisconceptionRows: jest.fn().mockResolvedValue({}),
     writeProjection: jest.fn().mockResolvedValue({}),
@@ -548,7 +626,7 @@ describe('ConceptConsolidatorService', () => {
 
     function buildAliasCase(over: Partial<ConceptConsolidatorDeps> = {}) {
       return build({
-        findTraces: jest.fn().mockImplementation((args: any) => {
+        findTraces: jest.fn().mockImplementation((args: { where?: { conceptKey?: unknown } }) => {
           // 带 conceptKey in 过滤 = "待回填行"查询；否则是投影查询
           if (args?.where?.conceptKey) return Promise.resolve([{ id: 'r-alias', conceptId: 'cpt_alias_own' }]);
           return Promise.resolve(aliasProjection);
@@ -627,7 +705,7 @@ describe('ConceptConsolidatorService', () => {
     it('影响行数超上限 → 整条不执行（保住"凡执行必可完全回滚"）', async () => {
       const manyRows = Array.from({ length: 501 }, (_, i) => ({ id: `r${i}`, conceptId: null }));
       const { service, writes } = buildAliasCase({
-        findTraces: jest.fn().mockImplementation((args: any) => {
+        findTraces: jest.fn().mockImplementation((args: { where?: { conceptKey?: unknown } }) => {
           if (args?.where?.conceptKey) return Promise.resolve(manyRows);
           return Promise.resolve(aliasProjection);
         }),
@@ -731,7 +809,7 @@ describe('ConceptConsolidatorService', () => {
   });
 
   it('rollbackMerge：胜出者还原 + 被删行按整行快照重建', async () => {
-    const { service, writes } = await buildWithAudit();
+    const { service, writes, deps } = await buildWithAudit();
     const applied = await service.applyProposals('u1', ['离开前翻页立好'], { strategy: 'merge' });
     expect(applied.applied).toBe(1);
     (writes.updateTrace as jest.Mock).mockClear();
@@ -739,7 +817,7 @@ describe('ConceptConsolidatorService', () => {
 
     // 审计已更新 → 让 readAudit 返回最新
     const latest = applied.audit!;
-    (service as any).deps.readAudit = jest.fn().mockResolvedValue({ payload: JSON.stringify(latest) });
+    (deps.readAudit as jest.Mock).mockResolvedValue({ payload: JSON.stringify(latest) });
 
     const rolled = await service.rollbackMerge('u1', ['离开前翻页立好']);
     expect(rolled.rolledBack).toBe(1);
@@ -779,7 +857,7 @@ describe('ConceptConsolidatorService', () => {
     const { service, writes, deps } = build({
       callSkill: jest.fn().mockRejectedValue(new Error('llm down')),
     });
-    const previous = { schemaVersion: 'concept-merge-audits-v1', mode: 'observe' } as any;
+    const previous = { schemaVersion: 'concept-merge-audits-v1', mode: 'observe' } as unknown as ConceptConsolidationAudit;
     (deps.readAudit as jest.Mock).mockResolvedValue({ payload: JSON.stringify(previous) });
     const audit = await service.consolidate('u1', { now: new Date('2026-09-15T00:00:00Z') });
     expect(audit).toEqual(previous);
@@ -837,7 +915,7 @@ describe('ConceptConsolidatorService', () => {
     });
 
     it('回滚后标记凭据（不删痕迹），二次回滚幂等 → skipped', async () => {
-      const { service, writes } = build({
+      const { service, writes, deps } = build({
         findMerges: jest.fn().mockResolvedValue([{ payload: JSON.stringify(durableMerge()) }]),
       });
       await service.rollbackMerge('u1', ['离开前翻页立好']);
@@ -851,7 +929,7 @@ describe('ConceptConsolidatorService', () => {
       expect(updates[0].mergeId).toBe('mrg_deadbeef');
 
       // 第二次：已标记的凭据不再作为可回滚目标
-      (service as any).deps.findMerges = jest.fn().mockResolvedValue([
+      (deps.findMerges as jest.Mock).mockResolvedValue([
         { payload: JSON.stringify(durableMerge({ rolledBackAt: '2026-09-16T00:00:00Z' })) },
       ]);
       (writes.updateTrace as jest.Mock).mockClear();
@@ -1026,7 +1104,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
   });
 
   it('双行并一行：memory_traces 语义 + 证据改指 + 误解并入 + 信念并入，一个事务全落', async () => {
-    const { db, service } = buildEngine(engineSeed());
+    const { db, service, deps } = buildEngine(engineSeed());
     const result = await service.applyKeyMerge('u1', '旧键', '新键');
 
     expect(result.status).toBe('applied');
@@ -1043,7 +1121,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(db.evidence).toHaveLength(3);
     expect(db.evidence.find((r) => r.id === 'ev1')).toMatchObject({ evidenceKey: 'review:result:旧键' }); // e1 已被 ev2 代表
     expect(db.evidence.find((r) => r.id === 'ev3')).toMatchObject({ evidenceKey: 'review:result:新键' });
-    expect(JSON.parse(db.evidence.find((r) => r.id === 'ev3').payload).conceptKey).toBe('新键');
+    expect(JSON.parse(db.evidence.find((r) => r.id === 'ev3')!.payload).conceptKey).toBe('新键');
     // 误解台账：同 hash 并入目标行（次数累加/更重状态/更高置信）后删 from 行；无冲突行改指
     expect(db.misconceptions).toHaveLength(2);
     expect(db.misconceptions.find((r) => r.id === 'mc2')).toMatchObject({
@@ -1053,11 +1131,11 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(db.misconceptions.find((r) => r.id === 'mc1')).toBeUndefined();
     expect(db.misconceptions.find((r) => r.id === 'mc3')).toMatchObject({ conceptKey: '新键', conceptId: 'cpt_new' });
     // 信念投影：观测数加权 (0.8*4 + 0.4*2)/6 = 0.667、observations 求和、fromKey 条目移除
-    const beliefs = JSON.parse(db.projections.find((r) => r.id === 'bp1').payload).beliefs;
+    const beliefs = JSON.parse(db.projections.find((r) => r.id === 'bp1')!.payload).beliefs;
     expect(beliefs['新键']).toMatchObject({ pKnowL: 0.667, observations: 6, tier: 'hard', lastObservedAt: '2026-09-10' });
     expect(beliefs['旧键']).toBeUndefined();
     // 快照投影（派生缓存）不动
-    const snap = db.projections.find((r) => r.id === 'snap1');
+    const snap = db.projections.find((r) => r.id === 'snap1')!;
     expect(JSON.parse(snap.payload).conceptLedger[0].conceptKey).toBe('旧键');
     // 凭据：concept:merge:applied，evidenceKey 带目标键，eventId 确定性
     expect(db.createdEvidence).toHaveLength(1);
@@ -1071,7 +1149,7 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(audit.appliedMerges[0].deletedRows[0]).toMatchObject({ id: 't_from', conceptKey: '旧键' });
     expect(audit.stats.applied).toBe(1);
     // 合并提交后登记别名（防再碎片化）
-    expect((service as any).deps.registerAlias).toHaveBeenCalledWith(expect.objectContaining({ aliasRaw: '旧键' }));
+    expect(deps.registerAlias).toHaveBeenCalledWith(expect.objectContaining({ aliasRaw: '旧键' }));
   });
 
   it('幂等重放：同一对重复 apply 直接返回已执行，不重复迁移', async () => {
@@ -1128,11 +1206,11 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     let txRuns = 0;
     const { service: service2 } = buildEngine({}, {
       // 竞态：归并事务读时凭据尚未提交（第一个事务看不到）；并发方提交后，冲突核实（第二个事务）读得到
-      runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
+      runTransaction: <T>(work: (txOps: ConsolidationTx) => Promise<T>) => {
         txRuns += 1;
         return work(txRuns === 1 ? { ...tx2, findEvidenceCredential: async () => null } : tx2);
-      }) as any,
-      findTraces: jest.fn().mockImplementation(async (args: any) => tx2.findTraces(args)),
+      },
+      findTraces: jest.fn().mockImplementation(async (args: Record<string, unknown>) => tx2.findTraces(args)),
     });
     const replay = await service2.applyKeyMerge('u1', '旧键', '新键');
 
@@ -1148,8 +1226,8 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     const conflict = 'Unique constraint failed on the constraint: `learner_projections_projectionKey_key` (P2002)';
     const service = new ConceptConsolidatorService({
       ...buildEngine({}).deps,
-      runTransaction: (<T>(work: (txOps: ConsolidationTx) => Promise<T>) =>
-        work({ ...tx, writeProjection: async () => { throw new Error(conflict); } })) as any,
+      runTransaction: <T>(work: (txOps: ConsolidationTx) => Promise<T>) =>
+        work({ ...tx, writeProjection: async () => { throw new Error(conflict); } }),
     } as ConceptConsolidatorDeps);
     return { db, service, conflict };
   }
@@ -1363,11 +1441,13 @@ describe('outlet 预闸门（D：LLM observe 之前先跑确定性归并；无�
 
     // 预闸门已把同形双行并成一行（提取多者 5 次的 g1 为确定性胜出者）
     expect(db.traces).toHaveLength(2);
-    expect(db.traces.find((r: any) => r.id === 'g1')).toMatchObject({ conceptKey: '动作词(动词)在谓语槽位', extractionCount: 7 });
+    expect(db.traces.find((r) => r.id === 'g1')).toMatchObject({ conceptKey: '动作词(动词)在谓语槽位', extractionCount: 7 });
     // LLM 仍被调用（残余已清零），但候选里只剩同形收敛后的键 + 无关键
     expect(deps.callSkill).toHaveBeenCalledTimes(1);
-    const payload = (deps.callSkill as jest.Mock).mock.calls[0][0];
-    expect(payload.candidates.map((c: any) => c.conceptKey).sort()).toEqual(['动作词(动词)在谓语槽位', '完全不同的另一个概念']);
+    const payload = (deps.callSkill as jest.Mock).mock.calls[0][0] as {
+      candidates: Array<{ conceptKey: string }>;
+    };
+    expect(payload.candidates.map((c) => c.conceptKey).sort()).toEqual(['动作词(动词)在谓语槽位', '完全不同的另一个概念']);
     expect(audit?.stats.candidates).toBe(2);
   });
 
@@ -1379,7 +1459,7 @@ describe('outlet 预闸门（D：LLM observe 之前先跑确定性归并；无�
         { id: 'w2', userId: 'u1', conceptKey: '动作词（动词）在谓语槽位', label: 'b', source: 'derived', extractionCount: 1, masteryScore: 0.5, lastSeenAt: new Date(), dueAt: null },
       ],
     }, {
-      runTransaction: (() => Promise.reject(new Error('tx down'))) as any,
+      runTransaction: () => Promise.reject(new Error('tx down')),
     });
     const audit = await service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') });
     expect(deps.callSkill).not.toHaveBeenCalled();
@@ -1399,7 +1479,7 @@ describe('outlet 预闸门（D：LLM observe 之前先跑确定性归并；无�
     await service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') });
 
     // 自动档拍板的 canonical（全半角变体）胜出——预闸门优先采纳建议目标名
-    expect(db.traces.find((r: any) => r.conceptKey.startsWith('动作词')).conceptKey).toBe('动作词（动词）在谓语槽位');
+    expect(db.traces.find((r) => r.conceptKey.startsWith('动作词'))!.conceptKey).toBe('动作词（动词）在谓语槽位');
     expect(deps.callSkill).toHaveBeenCalledTimes(1);
   });
 

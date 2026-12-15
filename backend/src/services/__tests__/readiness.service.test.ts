@@ -1,5 +1,5 @@
-import { ReadinessService } from '../readiness.service'
-import { FIELD_ROUTING_SEED_MANIFEST } from '../field-routing-bootstrap.service'
+import { ReadinessService } from '../platform/readiness.service'
+import { FIELD_ROUTING_SEED_MANIFEST } from '../field-routing/field-routing-bootstrap.service'
 import { encryptSecret } from '../../utils/secret-crypto'
 
 const originalSecretKeys = process.env.SECRET_ENCRYPTION_KEYS
