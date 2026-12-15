@@ -19,7 +19,7 @@
  *   prompts/** 或后端提示消费面（services|skills|composers|agents|scripts） → prompts:check、prompts:core:check、
  *                            prompts:runtime-contract:check、constants:check
  *   frontend/**           → check:frontend-types、lint(frontend)
- *   任意层级的 .md 与 doc 目录      → check-doc-dead-links
+ *   任意层级的 .md 与 doc 目录      → check-doc-dead-links、docs:format:check
  *   其余 / 无法分类       → 完整 check:quality
  * 恒跑（便宜且与变更面无关）：security:scan:current、prisma:validate。
  */
