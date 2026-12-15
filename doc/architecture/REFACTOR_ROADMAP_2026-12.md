@@ -337,7 +337,7 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 
 **外部 Prompt 迁移（结构化条件规则）验收**：`prompts:check` / `prompts:core:check` / `prompts:runtime-contract:check` 全绿；规则以 `{when, scope?, text}` 声明并由 loader 编译为 `〔when:…; scope:…〕` 标记。同步适配两处过期断言：`checkpoint-verdict-feedback-opening`（改为读取结构化规则并比对编译产物）与 `bubble-typography-1205`（按新措辞校验允许/禁用清单，仍锁排版纪律）。**未修改任何 prompt 内容**。
 
-**遗留**：`route-error` 基线 385/13（第三批再清零 6 文件后）；高密度 `any` 仅剩 `v4-aux-skills/index.ts`(62) 专项；`check-llm-call-boundary` 2 个直调暂缓；`vitest composables` 盲区、`services/` 归域、V2 `<400`、ConceptConsolidator/stage-enrichment 类型收敛均已完成。
+**遗留**：`route-error` 基线 385/13；`check-llm-call-boundary` 2 个直调维持 allowlist（裁判子调用）；`vitest composables` 盲区、`services/` 归域、V2 `<400`、ConceptConsolidator/stage-enrichment/v4-aux-skills 类型收敛均已完成。
 
 本轮提交：`846d76cb9`（439 files，+28555/−21751），已推送 `origin develop`。
 
@@ -365,3 +365,14 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 后端全量 | ✅ 950 suites / 9,169 passed / 14 skipped（3 分片）；`coverage-merge PASS`（71.36/59.24/68.32/72.99） |
 | 构建 | ✅ `check:build` EXIT 0 |
 | 真机 e2e（第三批） | ✅ `teaching-longcourse-e2e` EXIT 0（0 条 FAIL；报告 `outputs/e2e-longcourse-20261215-101302`） |
+
+### 验证记录（2026-12-15 第四批：v4-aux-skills 类型收敛）
+
+| 项 | 结果 |
+|---|---|
+| `v4-aux-skills/index.ts` | ✅ 显式 any 62 → 0；`runAux<TDomain, TOutput>` 泛型化，复用 TeachingOpening / ReplanAttribution / LearnerStateReviewDiagnosis / ConceptConsolidationAudit 等既有类型；无新增 ignore/disable |
+| `no-explicit-any` 冻结 | ✅ 352 → **351**（仅移除该文件条目） |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 14 skipped；`coverage-merge PASS`（71.34/59.24/68.31/72.97） |
+| 构建 | ✅ `check:build` EXIT 0 |
+| 真机 e2e（第四批） | ✅ `teaching-longcourse-e2e` EXIT 0（0 条 FAIL；报告 `outputs/e2e-longcourse-20261215-110113`） |

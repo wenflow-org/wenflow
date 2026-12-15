@@ -316,7 +316,6 @@
   "src/skills/teaching-strategy-selector/index.ts",
   "src/skills/teaching-turn/__tests__/artifact.test.ts",
   "src/skills/teaching-turn/index.ts",
-  "src/skills/v4-aux-skills/index.ts",
   "src/skills/simulation-actor-audit/index.ts",
   "src/skills/simulation-epistemic-grounding/index.ts",
   "src/skills/simulation-goal-dialogue/index.ts",

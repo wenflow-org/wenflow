@@ -43,9 +43,9 @@
 ### A3. Phase 3.2 后端
 
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
-- [ ] `check-llm-call-boundary` 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`）——改 `callPrompt` 需新增 manifest，暂缓
+- [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [x] `no-explicit-any` 冻结：373 → 352（累计 20 个文件清零；本批 ConceptConsolidatorService 56 + 其测试 40、stage-enrichment 43 清零，对应冻结条目移除）；仅剩 `v4-aux-skills/index.ts`(62) 留专项
+- [x] `no-explicit-any` 冻结：373 → 351（累计 21 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62 均清零并移除条目）
 - [ ] `tsconfig.build.json` 分步开 `noImplicitAny` → `strict`
 
 ### A4. Phase 4（Prompt 除外）
@@ -94,4 +94,5 @@
 5. [x] 已提交并推送 `origin develop`：`846d76cb9`（439 files，+28555/−21751）。
 6. [x] 第二批（2026-12-15）：`vitest` composables 覆盖、`services/` 54 文件归域、V2 模板拆 `LearningTutorStage`（303 行）、SSRF 路由级单测；双端全量/构建/真机 e2e（25 断言 PASS）全绿。
 7. [x] 第三批（2026-12-15）：route-error 453→385（56 文件，6 文件清零）；`no-explicit-any` 355→352（ConceptConsolidator 56+测试 40、stage-enrichment 43 清零）。
-8. [ ] 剩余：`v4-aux-skills` 62 处 any 专项、`check-llm-call-boundary` 2 直调、死脚本/CSS Token 整理（CSS 已确认 --wf-* 单源别名体系，无第二语言需折）。
+8. [x] 第四批（2026-12-15）：`v4-aux-skills/index.ts` 62 处 any 清零（冻结 352→351）。
+9. [ ] 剩余：`check-llm-call-boundary` 2 直调维持 allowlist；死脚本/CSS Token 整理（CSS 已确认 --wf-* 单源别名体系，无第二语言需折；死脚本未删除）。
