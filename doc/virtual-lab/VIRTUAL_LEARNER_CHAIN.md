@@ -65,7 +65,7 @@
 
 ## 5. 数据关联说明
 
-- 故事↔Path 为软关联（会话 JSON + `learningPathId`），无硬 FK
+- 故事与Path 为软关联（会话 JSON + `learningPathId`），无硬 FK
 - 画像 `learningGoal` 列语义为可选长期倾向
 
 ---

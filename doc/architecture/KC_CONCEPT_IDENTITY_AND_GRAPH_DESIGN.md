@@ -334,7 +334,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 
 1. **`prerequisite` 边在路径内不均衡**：kc-mapper 只为部分路径产出前置结构（约半数路径产出 kc-mapper 前置边）；`part_of`（代码从 `conceptKcs` 嵌套推导）是另一类结构，两类边都由同一套物化写入。
 2. `memory_traces` 内部比值无改善（`@@unique(userId,conceptKey)` 写入时已去重）。
-3. **计划↔痕迹贯通率低**——子任务的"关系描述式"命名与痕迹的 KC 级命名是两套词汇，机械归一化桥不过去；alias 升格（LLM 建议）才是收敛杠杆，需实际跑一轮归并才会见效。
+3. **计划与痕迹贯通率低**——子任务的"关系描述式"命名与痕迹的 KC 级命名是两套词汇，机械归一化桥不过去；alias 升格（LLM 建议）才是收敛杠杆，需实际跑一轮归并才会见效。
 4. **kc-mapper 重跑会累积被覆盖版本的边**：多出的边端点不在 stored `kcGraph.nodes` 中。断言 9 按逐路径**超集不变式**（物化行数 ≥ stored 数）执行，多出行数单独报出；是否清理作废边属产品裁决。
 5. `upstreamClosure` 的命中受限于 kc-mapper 是否为该路径产出 prerequisite 结构；"无图可依"与"图接错"是两回事。
 

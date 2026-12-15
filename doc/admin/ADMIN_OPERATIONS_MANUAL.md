@@ -78,7 +78,7 @@
 
 ### 2.5 观测排查
 
-- **健康中心（`/admin/health-center`）**：每 60s 自动巡检服务可用性、文件↔DB 契约与编译哈希一致性、技能对账及完成度，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。
+- **健康中心（`/admin/health-center`）**：每 60s 自动巡检服务可用性、文件与DB 契约与编译哈希一致性、技能对账及完成度，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。
 - **执行日志（`/admin/execution-logs`）**：提供日志列表与 Trace 链路双视图，支持按时间窗、Skill、状态、错误类别、Trace ID、Session ID 与关键词检索，支持 URL 参数（`agent/status/cat/range/q/trace/session/test/from/to`）直达现场。
 - **成本分析（`/admin/token-cost`）**：支持 7 / 30 / 90 天时间窗，展示调用成本、已定价调用、总 Token 与失败数，提供按 Skill、按用户（支持搜索）、按模型排行及 CSV 导出。
 

@@ -66,15 +66,15 @@
 
 | 通用维度 | 为什么通用（学习支持服务视角） | 本项目实现 | 代码落点 |
 |---|---|---|---|
-| **认知 / 知识状态** | 决定「教什么、补什么」：已掌握 / 脆弱 / 前置缺口 | ✅ 已实现 | `LearnerKnowledgeMemoryService.ts`（`globalSignals`）/ `memory_traces`（`schema.prisma`，`@@unique([userId, conceptKey])`）/ `concept-belief.service.ts` BKT |
-| **元认知** | 自评准不准决定「要不要给校准反馈」；SRL 阶段决定支架 | 🟡 部分（自评准确度有；SRL 阶段未建模） | `calibration.service.ts` `computeCalibrationBias`；`types.ts` `selfAssessmentAccuracy` |
-| **情感 / 动机** | 疲劳、焦虑、动机决定「还能不能上强度」 | 🟡 部分（疲劳 / 情绪有，SDT 三需求 / 成长型思维缺） | `learning-state.service.ts` LSS/LF；`types.ts` `EmotionalProfile`；缺口见 `EDUCATIONAL_THEORY_MAP.md`（归属感缺失） |
-| **行为** | 节奏、求助、坚持度影响交互设计 | 🟡 部分（有字段，部分为默认值） | `types.ts` `BehavioralBaseline`（`frustrationTolerance` 与 `BehavioralBaseline` 目前为静态默认值） |
-| **社会 / 归属** | 同伴与归属感影响坚持 | ❌ 未建模 | `EDUCATIONAL_THEORY_MAP.md`：归属缺失，「peer 是教学功能非关系」 |
-| **时间尺度隔离**（短期状态 vs 长期特质） | 否则「今天很累」会被写进「这个人很懒」 | ✅ 已实现（显式分层） | 长期：`LearnerProfileService.ts` `getProfile`；短期：`LearnerSnapshotService.ts` `getSnapshot` 的 `dynamicState`；课内：`deriveLearningControlState`（`LearnerSnapshotService.ts`） |
-| **证据 / 来源可追溯**（provenance） | 不同来源可靠性差异极大，融合前必须知道来源 | ✅ 已实现（`evidenceType` + `confidence`） | `learner_evidence`（`schema.prisma`，`evidenceKey` / `evidenceType` / `confidence`）；`confidence` 按来源赋权（code 0.95 / model-reference 0.6，`teaching-checkpoint.ts`） |
-| **学习者可见 / 可控（OLM）** | 「开放学习者模型」要求学习者能看 / 纠自己的模型 | ❌ 未实现 | 无 OLM 自述仲裁；不在当前定位范围 |
-| **量表 / 标准化测量**（Paas / NASA-TLX 等） | 让自评可与系统观测对照 | ❌ 未实现 | 不引入标准化量表或独立贝叶斯量表融合 |
+| **认知 / 知识状态** | 决定「教什么、补什么」：已掌握 / 脆弱 / 前置缺口 | 已实现 | `LearnerKnowledgeMemoryService.ts`（`globalSignals`）/ `memory_traces`（`schema.prisma`，`@@unique([userId, conceptKey])`）/ `concept-belief.service.ts` BKT |
+| **元认知** | 自评准不准决定「要不要给校准反馈」；SRL 阶段决定支架 | 部分（自评准确度有；SRL 阶段未建模） | `calibration.service.ts` `computeCalibrationBias`；`types.ts` `selfAssessmentAccuracy` |
+| **情感 / 动机** | 疲劳、焦虑、动机决定「还能不能上强度」 | 部分（疲劳 / 情绪有，SDT 三需求 / 成长型思维缺） | `learning-state.service.ts` LSS/LF；`types.ts` `EmotionalProfile`；缺口见 `EDUCATIONAL_THEORY_MAP.md`（归属感缺失） |
+| **行为** | 节奏、求助、坚持度影响交互设计 | 部分（有字段，部分为默认值） | `types.ts` `BehavioralBaseline`（`frustrationTolerance` 与 `BehavioralBaseline` 目前为静态默认值） |
+| **社会 / 归属** | 同伴与归属感影响坚持 | 未建模 | `EDUCATIONAL_THEORY_MAP.md`：归属缺失，「peer 是教学功能非关系」 |
+| **时间尺度隔离**（短期状态 vs 长期特质） | 否则「今天很累」会被写进「这个人很懒」 | 已实现（显式分层） | 长期：`LearnerProfileService.ts` `getProfile`；短期：`LearnerSnapshotService.ts` `getSnapshot` 的 `dynamicState`；课内：`deriveLearningControlState`（`LearnerSnapshotService.ts`） |
+| **证据 / 来源可追溯**（provenance） | 不同来源可靠性差异极大，融合前必须知道来源 | 已实现（`evidenceType` + `confidence`） | `learner_evidence`（`schema.prisma`，`evidenceKey` / `evidenceType` / `confidence`）；`confidence` 按来源赋权（code 0.95 / model-reference 0.6，`teaching-checkpoint.ts`） |
+| **学习者可见 / 可控（OLM）** | 「开放学习者模型」要求学习者能看 / 纠自己的模型 | 未实现 | 无 OLM 自述仲裁；不在当前定位范围 |
+| **量表 / 标准化测量**（Paas / NASA-TLX 等） | 让自评可与系统观测对照 | 未实现 | 不引入标准化量表或独立贝叶斯量表融合 |
 
 > **维度建模判别口径**：
 > 1. 是否**进入决策回路**（能改变难度 / 排程 / 支架）？只展示不进回路的维度优先级低。
@@ -110,9 +110,9 @@
 
 | 层 | 回答的问题 | 承担者 | 是否 LLM |
 |---|---|---|---|
-| **状态层（facts）** | 在哪 / 掌握多少 / 风险几档 | 确定性聚合 + 可配置 BKT 信念更新 | ❌ |
-| **诊断层（why / what next）** | 为什么卡：前置缺口？疲劳？动机？粒度？ | `profile-state-review` skill（事件驱动，输入裁剪投影，输出可证伪洞察并回写） | ✅ |
-| **呈现层（wording）** | 怎么说给用户 | `profile-adaptive-copy`（消费洞察与裁剪投影，只上屏不回写） | ✅ |
+| **状态层（facts）** | 在哪 / 掌握多少 / 风险几档 | 确定性聚合 + 可配置 BKT 信念更新 | 否 |
+| **诊断层（why / what next）** | 为什么卡：前置缺口？疲劳？动机？粒度？ | `profile-state-review` skill（事件驱动，输入裁剪投影，输出可证伪洞察并回写） | 是 |
+| **呈现层（wording）** | 怎么说给用户 | `profile-adaptive-copy`（消费洞察与裁剪投影，只上屏不回写） | 是 |
 
 ### 2.2 总纪律：LLM 出观测/建议，代码裁决
 
@@ -131,12 +131,12 @@
 
 | 环节 | LLM | 产物 / 去向 |
 |---|---|---|
-| `skills/profile-lesson-enrich/` | ✅ | `conceptLedger / recurringConfusions / reusable·blockedFoundations / transferSignals` → `learner_evidence`（`session-knowledge-distilled`）→ 回读进 `knowledgeMemory.globalBackground` |
-| `skills/teaching-turn/`（`analysis.misconceptions`） | ✅ | → `services/learner/misconception-ledger.service.ts`（`suspected → confirmed → addressed`）→ 回注教学 |
-| `skills/profile-learning-predict/` | ✅ | `stallRisk / tone / depth` → `prediction_records` → `PredictionCalibrationService` 校准 |
-| `skills/profile-state-review/` | ✅ | 诊断洞察 + `conceptAssessments` + `falsifiableClaims` → `learner_projections`（`review` / `beliefs` / `insight-records`） |
-| `skills/profile-adaptive-copy/` | ✅ | dashboard / learning-state 评审**文案**（只上屏，不回写） |
-| `dynamicState`（lss/ktl/lf/lsb）、`learningControlState`、`replanSignal`、`LearnerStateSummary`、`taskMastery / conceptStates` | ❌ | `LearnerSnapshotService.ts`、`LearnerKnowledgeMemoryService.ts` 阈值 / 权重确定性计算 |
+| `skills/profile-lesson-enrich/` | 是 | `conceptLedger / recurringConfusions / reusable·blockedFoundations / transferSignals` → `learner_evidence`（`session-knowledge-distilled`）→ 回读进 `knowledgeMemory.globalBackground` |
+| `skills/teaching-turn/`（`analysis.misconceptions`） | 是 | → `services/learner/misconception-ledger.service.ts`（`suspected → confirmed → addressed`）→ 回注教学 |
+| `skills/profile-learning-predict/` | 是 | `stallRisk / tone / depth` → `prediction_records` → `PredictionCalibrationService` 校准 |
+| `skills/profile-state-review/` | 是 | 诊断洞察 + `conceptAssessments` + `falsifiableClaims` → `learner_projections`（`review` / `beliefs` / `insight-records`） |
+| `skills/profile-adaptive-copy/` | 是 | dashboard / learning-state 评审**文案**（只上屏，不回写） |
+| `dynamicState`（lss/ktl/lf/lsb）、`learningControlState`、`replanSignal`、`LearnerStateSummary`、`taskMastery / conceptStates` | 否 | `LearnerSnapshotService.ts`、`LearnerKnowledgeMemoryService.ts` 阈值 / 权重确定性计算 |
 
 整体数据流架构：
 

@@ -19,9 +19,9 @@ DB 镜像中的 `systemPrompt` 原文。
 
 | 层 | 位置 | 能否手改 |
 |---|---|---|
-| 真源 SSOT | `prompts/core/*.yaml` | ✅ 唯一人工编辑入口 |
-| 只读例外 | `prompts/skill.teaching-board-design.md`（无 core 源） | ❌ 勿手改 |
-| DB 镜像 | system 库 `agent_prompts` | ❌ 直改会被 `prompt-file-truth` 中间件拦截（409） |
+| 真源 SSOT | `prompts/core/*.yaml` | 唯一人工编辑入口 |
+| 只读例外 | `prompts/skill.teaching-board-design.md`（无 core 源） | 勿手改 |
+| DB 镜像 | system 库 `agent_prompts` | 直改会被 `prompt-file-truth` 中间件拦截（409） |
 
 ## 2. 动线 A：管理台可视化（推荐，防呆最全）
 

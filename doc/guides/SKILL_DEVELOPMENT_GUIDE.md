@@ -24,7 +24,7 @@
 | 维度 | **mainline**（主链） | **aux**（旁挂） | **handler-only**（纯函数） |
 |---|---|---|---|
 | 定位 | 阶段主流程产出（goal/path/teaching/profile/simulation 五阶段） | 旁挂能力（开场文案/课程设计/评估等），经 runAux 框架执行 | 无 LLM prompt 的纯函数/工具（profile-learner-model、mcp-tool） |
-| 进字段路由 | ✅ 是（编排文件 routings 有 `skill:<id>` 产出行） | ❌ 否（不进字段路由） | ❌ 否 |
+| 进字段路由 | 是（编排文件 routings 有 `skill:<id>` 产出行） | 否（不进字段路由） | 否 |
 | 注册表必填 | `kind` + `stage`（∈ 五阶段）+ `parentAgent` + `handlerRef` + `coreFile` | `kind` + `coreFile` + `handlerRef`（stage/parentAgent 可选） | `kind` + `handlerRef`（**禁填 coreFile**；默认 `noPromptFile: true`，有独立提示词产物 `prompts/skill.<id>.md` 时填 `promptArtifact` 且 `noPromptFile: false`） |
 | 编排文件 | 必须出现在对应 stage 的 `contracts`（F3 铁律，双向校验） | 不要求 | 不要求 |
 | 注册点 | `skillHandlers`（skills/index.ts）+ manifest（F12） | `v4-aux-skills/index.ts` 的 META 表 + `auxSkillHandlers` | `skillHandlers` + manifest（F12） |
@@ -193,17 +193,17 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | 子门禁 | 校验什么 | 违规等级 |
 |---|---|---|
 | `prompts:lint` | prompts 目录 lint | error |
-| `prompts:check-handoff:strict` | core inputs ↔ handoff 路由表对账（strict） | error |
+| `prompts:check-handoff:strict` | core inputs 与 handoff 路由表对账（strict） | error |
 | `prompts:snapshots:check` | agent prompt 快照一致 | error |
-| `prompts:drift-check` | 编排文件声明 ↔ DB 漂移 | error |
+| `prompts:drift-check` | 编排文件声明 与 DB 漂移 | error |
 | `retired:check` | 活跃集 ∩ 退役名单 = ∅ | error |
 | `prompts:skills:check` | Skill 注册表校验规则 F1~F12（含 F3 contracts 双向、F5 handler 存在、F11 注册、F12 manifest 双向） | error |
-| `prompts:data-source:check` | dataSource 声明 ↔ 模型/API | error |
+| `prompts:data-source:check` | dataSource 声明 与 模型/API | error |
 | `prompts:yaml:check` | 词表一致性（类型/角色/render 拼写） | error |
 | `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
 | `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
-| `prompts:fields-sync:check` | core fields ↔ 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
-| `prompts:threshold-coupling:check` | 提示词文本 ↔ 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
+| `prompts:fields-sync:check` | core fields 与 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
+| `prompts:threshold-coupling:check` | 提示词文本 与 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
 
 > `prompts:payload-prefix:check:strict` 依赖真实调用遥测（`prompt_call_logs`），不在干净空库的 `prompts:check:all` 中执行。发布后或本地已有实际对话/课堂样本时，单独在 `backend/` 运行；任一已声明 skill 没有可解析样本或最新载荷的稳定段键序违规，都会非零退出。无遥测环境可用报告模式 `npm run prompts:payload-prefix:check` 查看覆盖率。
 

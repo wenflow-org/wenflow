@@ -88,8 +88,8 @@
 | `PAYLOAD_PREFIX_TAKE`（仅脚本） | backend/src/scripts/check-payload-prefix-stability.ts |
 | `PROMPT_DEBUG_ENVELOPE` | backend/src/routes/ai-teaching.routes.helpers.ts |
 | `PROMPT_HOT_RELOAD` | backend/src/services/prompt-hot-reload.service.ts |
-| `PROMPT_OVERRIDE` ⚠ | backend/tools/experiments/probe-goal-chip-vs-confirm.ts |
-| `TEACHING_ARGUMENT_TASK_DECISION` ⚠ | backend/src/services/ai-teaching/teaching-argument-task.ts |
+| `PROMPT_OVERRIDE`（待复查） | backend/tools/experiments/probe-goal-chip-vs-confirm.ts |
+| `TEACHING_ARGUMENT_TASK_DECISION`（待复查） | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `TEACHING_CONTEXT_COMPACTION_BLOCK_SIZE` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
 | `TEACHING_CONTEXT_COMPRESSION_RATIO` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
 | `TEACHING_CONTEXT_RECENT_MESSAGES` | backend/src/services/ai-teaching/TeachingContextCompressionService.ts |
@@ -101,9 +101,9 @@
 | `TEACHING_FIGURE_MAX_PER_SESSION` | backend/src/services/ai-teaching/teaching-visual.cues.ts |
 | `TEACHING_FIGURE_SPEC_DISABLED` | backend/src/skills/teaching-turn/figure-normalizer.ts |
 | `TEACHING_MESSAGES_MAX_PER_HOUR` | backend/src/routes/ai-teaching.routes.helpers.ts |
-| `TEACHING_PRECHECK_DECISION` ⚠ | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_DECISION`（待复查） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_MAX_ATTEMPTS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_PREFILTER` ⚠ | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_PREFILTER`（待复查） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_SCHEMA_HYPOTHESIS_TIMEOUT_MS` | backend/src/services/ai-teaching/teaching-schema-hypothesis.ts |
 | `TEACHING_TEMPORAL_LONG_GAP_DAYS` | backend/src/services/ai-teaching/TeachingContextBuilder.ts |
@@ -120,20 +120,20 @@
 | `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
 | `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agentRequestTimeout.service.ts |
-| `PATH_EVAL_BYPASS_GATES` ⚠ | backend/src/skills/path-planning/index.ts |
+| `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
 | `PROGRESSIVE_STAGE_DESIGN` | backend/src/services/learning/generation/progressive-design.ts |
-| `RESPONSE_TRIAGE_DECISION` ⚠ | backend/src/services/learning/response-triage.ts |
+| `RESPONSE_TRIAGE_DECISION`（待复查） | backend/src/services/learning/response-triage.ts |
 | `SEMANTIC_FREEZE_MAX_BYTES` | backend/src/services/prompt-lab/semantic-freeze-judge.ts |
-| `SKIP_PERMISSIONS_AUDIT` ⚠ | backend/src/bootstrap/runtime-policy.ts |
+| `SKIP_PERMISSIONS_AUDIT`（待复查） | backend/src/bootstrap/runtime-policy.ts |
 | `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
 | `TRIAGE_CASE_DIR`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
 | `TRIAGE_RETRIES`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
-| `USE_COMPILED_PROMPT` ⚠ | backend/tools/experiments/probe-confirm-intent.ts |
-| `WENFLOW_ALLOW_MULTI_INSTANCE` ⚠ | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
+| `USE_COMPILED_PROMPT`（待复查） | backend/tools/experiments/probe-confirm-intent.ts |
+| `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
-| `WENFLOW_TWO_STAGE_TEACHING` ⚠ | backend/src/skills/teaching-turn/index.ts |
+| `WENFLOW_TWO_STAGE_TEACHING`（待复查） | backend/src/skills/teaching-turn/index.ts |
 
 ## 6. 认证 / 注册 / 管理入口
 
@@ -164,7 +164,7 @@
 | `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
 | `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/executor.ts |
 | `LOG_LEVEL` | backend/src/utils/logger.ts |
-| `LOG_TRIAGE_DECISION_MODEL` ⚠ | backend/src/services/admin/log-triage.service.ts |
+| `LOG_TRIAGE_DECISION_MODEL`（待复查） | backend/src/services/admin/log-triage.service.ts |
 | `LOG_TRIAGE_DISABLED` | backend/src/services/admin/log-triage.service.ts |
 | `PRISMA_TX_MAX_RETRIES` | backend/src/utils/with-transaction.ts |
 | `PRISMA_TX_MAX_WAIT_MS` | backend/src/utils/with-transaction.ts |
@@ -197,7 +197,7 @@
 | `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/rpm-limit-config.service.ts |
 | `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
 | `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
-| `VIRTUAL_PATH_REVIEW_EXPERIMENT` ⚠ | backend/src/services/learning/generation/path-generation.core.ts |
+| `VIRTUAL_PATH_REVIEW_EXPERIMENT`（待复查） | backend/src/services/learning/generation/path-generation.core.ts |
 | `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
 | `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
@@ -208,7 +208,7 @@
 | 变量 | 读取点 |
 | --- | --- |
 | `EMBEDDING_CACHE_DISABLED` | backend/src/services/embedding/embedding.service.ts |
-| `KC_PROMOTION_ALLOW_REAL` ⚠ | backend/src/services/learner/KcPromotionService.ts |
+| `KC_PROMOTION_ALLOW_REAL`（待复查） | backend/src/services/learner/KcPromotionService.ts |
 | `KC_PROMOTION_ENABLED` | backend/src/services/learner/KcPromotionService.ts |
 | `KC_PROMOTION_MODE` | backend/src/services/learner/KcPromotionService.ts |
 | `REVIEW_DAILY_LOAD_LIMIT` | backend/src/services/memory/review-quota.service.ts |
@@ -223,11 +223,11 @@
 | `MATERIAL_COLLECTION_TIMEOUT_MS` | backend/src/coordinators/path.coordinator.materials.ts |
 | `MATERIAL_FIT_GATE_DISABLED` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_FAIL_OPEN` | backend/src/services/materials/material-fit.service.ts |
-| `MATERIAL_FIT_GATE_FORCE` ⚠ | backend/src/services/materials/material-fit.service.ts |
+| `MATERIAL_FIT_GATE_FORCE`（待复查） | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_MIN_SCORE` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_TIMEOUT_MS` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_GATE_REJECT_GENRES` | backend/src/services/materials/material-quality-gate.ts |
-| `MATERIAL_QUALITY_GATE_FORCE` ⚠ | backend/src/services/materials/material-quality-gate.ts |
+| `MATERIAL_QUALITY_GATE_FORCE`（待复查） | backend/src/services/materials/material-quality-gate.ts |
 | `MATERIAL_RANK_DECISION_CONCURRENCY` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_DISABLED` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_MODEL` | backend/src/services/materials/material-selection.service.ts |

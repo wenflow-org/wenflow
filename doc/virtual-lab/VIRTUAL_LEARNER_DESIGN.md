@@ -33,7 +33,7 @@
 | 账号 | `users`（`isVirtualLearner = true`） | 生产统计（overview/stats）据此排除合成数据 |
 | 人设 | `virtual_learner_profiles` + JSON `profile` | 33 字段人设 + `storyPool`；`source` = `builtin` / `custom`；`presetKey`+`presetVersion` 仅内置预设携带 |
 | 会话 | `virtual_sessions` | `status` / `currentStage`(goal/path/…)、`goalConversationId`、`learningPathId`、`stageResults`(JSON，含故事全文、实验配置、自动驾驶状态)、`logs` |
-| 故事 | `profile.storyPool[]`（JSON，非独立表） | 见 §4；无硬 FK，故事↔Path 是软关联 |
+| 故事 | `profile.storyPool[]`（JSON，非独立表） | 见 §4；无硬 FK，故事与Path 是软关联 |
 | 记忆 | `memory_traces`（含 FSRS/ACT-R 状态）+ 画像 `knownConcepts` / `struggleConcepts` / `recentCompleted` | 见 §7 |
 
 ---

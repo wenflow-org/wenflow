@@ -65,13 +65,13 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 
 | 模式 | 状态 | 语义 |
 |---|---|---|
-| `regenerate`（无学习进度） | ✅ | 整路径覆盖重建（replace-path）：删除旧 milestones 重建 |
-| `regenerate`（有 `completed`、无 `in_progress`） | ✅ | 收敛为 replan-stage：重设计当前活动阶段、保留已完成；带 `fromStageNumber` 时转为从该阶段起的多阶段重排 |
-| `regenerate` + `mode=rebuild-all` | ✅ | 显式「整条重来」：即使有 `completed` 也走 replace-path 整建（旧课堂/记录孤儿化保留在库）；有 `in_progress` → 409 `PATH_MUTATION_HAS_IN_PROGRESS` |
-| `regenerate` + `adjustments` | ✅ | `adjustments` **不是分支开关**（分支由学习进度决定）；它作为 `reason` 与 `normalizedInput.understanding.adjustments` 注入，重规划时最高优先级 |
-| `replan` + `mode=overwrite` | ✅ 默认模式 | 就地重设计**单个目标阶段**（resolveStageReplanTarget 定位当前活动阶段）：删除该阶段未完成任务、保留已完成（order 续排）、冻结学习证据、rollbackSnapshot 可恢复；发 `path:adjusted` 事件 |
-| `replan` + `mode=compress` | ✅ 压缩模式 | 同为单阶段重设计，但把压缩意图交给模型：`REPLAN_TASK_RATIO.compress = 0.5` 经 `resolveReplanTaskRatio` 注入 **`repairHints.replanRatio`**（提示词按 `<1` 分叉：只合并同质步骤、删重复巩固，不删真实交付物与业务判断任务），压缩时保护 core 任务、优先删减 flexible。学时仅作为展示用粗估，课数由模型的认知闭环决定，代码不按学时×系数反推目标课数，也不据此裁剪课数 |
-| `replan` + `mode=new_version` | ❌ 未实现（抛 `PATH_VERSIONING_NOT_SUPPORTED` 409） | 版本化/回退**不实现**（用户侧无需旧版本，overwrite + 冻结语义已满足） |
+| `regenerate`（无学习进度） | 支持 | 整路径覆盖重建（replace-path）：删除旧 milestones 重建 |
+| `regenerate`（有 `completed`、无 `in_progress`） | 支持 | 收敛为 replan-stage：重设计当前活动阶段、保留已完成；带 `fromStageNumber` 时转为从该阶段起的多阶段重排 |
+| `regenerate` + `mode=rebuild-all` | 支持 | 显式「整条重来」：即使有 `completed` 也走 replace-path 整建（旧课堂/记录孤儿化保留在库）；有 `in_progress` → 409 `PATH_MUTATION_HAS_IN_PROGRESS` |
+| `regenerate` + `adjustments` | 支持 | `adjustments` **不是分支开关**（分支由学习进度决定）；它作为 `reason` 与 `normalizedInput.understanding.adjustments` 注入，重规划时最高优先级 |
+| `replan` + `mode=overwrite` | 支持（默认模式） | 就地重设计**单个目标阶段**（resolveStageReplanTarget 定位当前活动阶段）：删除该阶段未完成任务、保留已完成（order 续排）、冻结学习证据、rollbackSnapshot 可恢复；发 `path:adjusted` 事件 |
+| `replan` + `mode=compress` | 支持（压缩模式） | 同为单阶段重设计，但把压缩意图交给模型：`REPLAN_TASK_RATIO.compress = 0.5` 经 `resolveReplanTaskRatio` 注入 **`repairHints.replanRatio`**（提示词按 `<1` 分叉：只合并同质步骤、删重复巩固，不删真实交付物与业务判断任务），压缩时保护 core 任务、优先删减 flexible。学时仅作为展示用粗估，课数由模型的认知闭环决定，代码不按学时×系数反推目标课数，也不据此裁剪课数 |
+| `replan` + `mode=new_version` | 不支持（抛 `PATH_VERSIONING_NOT_SUPPORTED` 409） | 版本化/回退**不实现**（用户侧无需旧版本，overwrite + 冻结语义已满足） |
 
 契约字段：
 

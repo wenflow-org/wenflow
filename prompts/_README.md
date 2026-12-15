@@ -48,7 +48,7 @@ prompts/
 ## 校验与对账
 
 - `npm run prompts:lint` —— 核心文件 schema 与编译后五块结构校验（内存编译，不读盘上产物）
-- `npm run prompts:core:check` —— coreHash 两方对账（核心文件 ↔ DB ACTIVE；2026-12-01 起无产物层）
+- `npm run prompts:core:check` —— coreHash 两方对账（核心文件与 DB ACTIVE 对账；2026-12-01 起无产物层）
 - `npm run prompts:skills:check` —— skill 户口簿（`prompts/skills.yaml`）F1~F12 全量门禁：
   schema/唯一性/stage 归属/mainline contracts 铁律/parentAgent 合法性/handlerRef 与 coreFile
   存在性/退役互斥/alias 冲突/coordinator 挂接点/注册存在性/manifest 双向一致 + agentMembers

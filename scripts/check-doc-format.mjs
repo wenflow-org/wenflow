@@ -74,6 +74,12 @@ for (const file of files) {
     continue;
   }
 
+  for (let li = 0; li < lines.length; li++) {
+    if (/\p{Extended_Pictographic}/u.test(lines[li])) {
+      fail(file, '第 ' + (li + 1) + ' 行含 emoji 字符，请改为纯文字（如 已完成 / 未实现 / 部分 / 待核）');
+    }
+  }
+
   if (!head.some((l) => SUMMARY_RE.test(l))) {
     fail(file, '缺少开头摘要：状态行后补一行 > 摘要：……');
   }
