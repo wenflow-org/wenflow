@@ -12,9 +12,12 @@ import { loadTeachingMessagesForIds } from '../../ai-teaching/teaching-session-m
 import { logger } from '../../../utils/logger';
 import stateTrackingService from '../learning-state.service';
 import {
+  applyProgressiveStageDesignRetryGate,
   buildGenerationRunStatus,
   getSafeGenerationErrorMessage,
   isGenerationRunStale,
+  isProgressivePathTemplate,
+  needsProgressiveStageDesign,
   resolveGenerationRetry,
   type PersistedPathGenerationRun,
 } from '../path-generation-status';
@@ -264,6 +267,7 @@ export interface PathLifecycleSource {
   activeGenerationRun: PersistedPathGenerationRun | null;
   milestones: Array<{
     stageNumber: number;
+    status?: string | null;
     subtasks: Array<{ id: string; status: string | null }>;
   }>;
 }
@@ -271,15 +275,9 @@ export interface PathLifecycleSource {
 export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now = Date.now()) {
   const run = path.activeGenerationRun;
   const legacy = parsePathGenerationStatus(path.aiPromptTemplate);
-  // 渐进式（批次 D）探针：_generation.progressive 标记 + 已设计阶段数（供 run 分支与返回值共用）
-  const progressive = (() => {
-    try {
-      const template = path.aiPromptTemplate ? JSON.parse(path.aiPromptTemplate) : null;
-      return template?._generation?.progressive === true;
-    } catch {
-      return false;
-    }
-  })();
+  // 渐进式（批次 D）探针：与重试门禁/自动重试共用同一路径级判定（模板显式标记优先，
+  // 旧模板缺省时按已设计产物/全局开关回落，见 isProgressivePathTemplate）。
+  const progressive = isProgressivePathTemplate(path.aiPromptTemplate);
   const designedStages = path.milestones.filter((milestone) => milestone.subtasks.length > 0).length;
   const totalPathStages = Math.max(path.totalMilestones || 0, path.milestones.length, 0);
   // 学习进度（权威、只看真实任务）与设计进度（run / designedStages）分开计算：
@@ -305,7 +303,17 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
   // 渐进式路径的「后续阶段尚未设计」是预期状态（空里程碑不是缺陷），排除以防误报。
   const hasEmptyMilestones = !progressive
     && path.milestones.some((milestone) => milestone.subtasks.length === 0);
-  const retry = resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones);
+  // P1-3①：渐进式不能简单把空阶段都当缺陷，但「最早未完成阶段 0 任务」是真实待设计缺口
+  // （如 stage N 解锁时 triggerNextStageDesign 入队丢失 / 旧 completed 幂等键挡住）。
+  // 此时生命周期不得报 ready，否则前端重试条（仅 phase !== 'ready' 且 failed/stale）被隐藏。
+  const progressiveNeedsDesign = progressive && needsProgressiveStageDesign(path.milestones);
+  // 与 getPathGenerationRetry 共用同一渐进式门禁：没有待设计目标时不得对外报可重试
+  // （否则 PATCH /retry 先放行、retryPathEnrichment 却 400「已准备完成」）。
+  const retry = applyProgressiveStageDesignRetryGate(
+    resolveGenerationRetry(path.status, legacy, run, path.updatedAt, now, hasEmptyMilestones || progressiveNeedsDesign),
+    progressive,
+    progressiveNeedsDesign
+  );
 
   let phase: 'core' | 'stage_design' | 'ready' = 'ready';
   let status: 'queued' | 'processing' | 'stale' | 'failed' | 'ready' = 'ready';
@@ -319,8 +327,14 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
     // 仍在 queued/processing 的追加设计 run **保持 stage_design 状态**：设计进度继续轮询，
     // 但是否可学由 canStartLearning 单独表达（学习进度与设计进度分离）。
     if (runSucceeded && (run.phase === 'stageDesign' || (progressive && accessState.canStartLearning))) {
-      phase = 'ready';
-      status = 'ready';
+      if (progressiveNeedsDesign) {
+        // 已有阶段可学，但下一阶段已解锁却仍未设计：以 stale 暴露「可重试」，不阻塞学习。
+        phase = 'stage_design';
+        status = 'stale';
+      } else {
+        phase = 'ready';
+        status = 'ready';
+      }
     } else {
       phase = run.phase === 'stageDesign' ? 'stage_design' : 'core';
       if (stale) status = 'stale';
@@ -342,6 +356,13 @@ export function buildPathGenerationLifecycleView(path: PathLifecycleSource, now 
     phase = 'stage_design';
     status = 'processing';
   } else if (!accessState.canStartLearning) {
+    phase = 'stage_design';
+    status = 'stale';
+  }
+
+  // 无活动 run 且 legacy 状态也未标失败时（如上一轮 run 已 succeeded、下一阶段设计未建 run），
+  // 上面的分支会落回 ready；渐进式最早未完成阶段仍为空时必须暴露为可重试的待设计态。
+  if (progressiveNeedsDesign && phase === 'ready') {
     phase = 'stage_design';
     status = 'stale';
   }
@@ -430,6 +451,7 @@ export async function getPathGenerationLifecycle(pathId: string, userId: string)
       milestones: {
         select: {
           stageNumber: true,
+          status: true,
           subtasks: { select: { id: true, status: true } }
         },
         orderBy: { stageNumber: 'asc' }
@@ -470,6 +492,7 @@ export async function getUserLearningPathOverview(userId: string) {
         milestones: {
           select: {
             stageNumber: true,
+            status: true,
             subtasks: { select: { id: true, status: true } }
           },
           orderBy: { stageNumber: 'asc' }
@@ -832,4 +855,3 @@ export async function getLearningStats(userId: string) {
     throw error;
   }
 }
-

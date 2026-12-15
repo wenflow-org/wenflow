@@ -28,8 +28,8 @@
  *   `resolveLessonPhaseTurn`（回合开始：算出本轮所处阶段、能否出题、板书露到哪一段、给老师的阶段指令）
  *   `settleLessonPhase`（回合结束：记下本轮结果，持久化进 teachingState.lessonPhase）。
  */
-import type { LessonContract, LessonEvidence } from './lesson-contract';
-import { evaluateLessonContract, isKcMentioned } from './lesson-contract';
+import type { ExitTicket, LessonContract, LessonEvidence } from './lesson-contract';
+import { evaluateLessonContract, isKcMentioned, MAX_EXIT_TICKET_ATTEMPTS } from './lesson-contract';
 import type { LessonAnchor } from './lesson-anchor';
 
 export type LessonPhase = 'orient' | 'build' | 'integrate' | 'transfer' | 'audit' | 'close';
@@ -70,12 +70,13 @@ export type LessonAdvanceReason =
   | 'forced_close'
   | 'overload_downgrade'
   | 'scaffold_faded'
-  | 'scaffold_reclaimed';
+  | 'scaffold_reclaimed'
+  | 'contract_repair';
 
 const ADVANCE_REASONS: readonly LessonAdvanceReason[] = [
   'orient_done', 'orient_cap', 'learner_skip', 'segment_done', 'segment_cap',
   'check_passed', 'check_attempted', 'turn_cap', 'end_intent', 'forced_close',
-  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed',
+  'overload_downgrade', 'scaffold_faded', 'scaffold_reclaimed', 'contract_repair',
 ];
 
 export interface LessonPhaseAdvance {
@@ -128,6 +129,8 @@ export interface LessonPhaseState {
   scaffoldFaded?: boolean;
   /** 退场直测暴露盲区后触发的一次性支架临时回收 */
   scaffoldReclaimed?: boolean;
+  /** 原 Issue 409：close 阶段契约未达且终检通道已不可用时的**一次性**补证重开（close→检查阶段） */
+  contractRepairUsed?: boolean;
 }
 
 const MAX_ADVANCES = 64;
@@ -237,7 +240,12 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
   if (segments.length === 0) return null;
   const profile: LessonProfile = record.profile === 'dialogue'
     ? 'dialogue'
-    : (record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full');
+    // P0-6：显式 full 必须被尊重——close repair 会把 compact 升回 full 重开 integrate（3 个检查槽）；
+    // 若这里仍按 segments.length<=1 强行压回 compact，integrate 不在 compact sequence 会被重置为
+    // build，单段课的 3 槽修复退化成 1 槽（多缺口仍死锁）。只有缺省/compact 时才用段数兜底。
+    : record.profile === 'full'
+      ? 'full'
+      : (record.profile === 'compact' || segments.length <= 1 ? 'compact' : 'full');
   const sequence = sequenceOf(profile);
   const phase: LessonPhase = sequence.includes(record.phase) ? record.phase : 'build';
   return {
@@ -274,6 +282,7 @@ export function normalizeLessonPhaseState(raw: unknown): LessonPhaseState | null
     overloadDowngraded: record.overloadDowngraded === true,
     scaffoldFaded: record.scaffoldFaded === true,
     scaffoldReclaimed: record.scaffoldReclaimed === true,
+    contractRepairUsed: record.contractRepairUsed === true,
   };
 }
 
@@ -354,6 +363,9 @@ export interface LessonPhaseTurnContext {
   scaffoldFaded?: boolean;
   /** 学生在检验阶段显式请求“带我理一下/先讲讲”（触发一次性支架临时回收） */
   learnerReclaimRequested?: boolean;
+  /** 当前终检状态与已用次数（供 close 阶段判断终检通道是否还能补证；P0-6c） */
+  exitTicketState?: ExitTicket | null;
+  exitTicketAttempts?: number;
 }
 
 export type LessonCheckKind = 'integrate' | 'transfer' | 'audit';
@@ -423,6 +435,7 @@ function initialLessonPhaseState(
     overloadDowngraded: false,
     scaffoldFaded: shouldFade,
     scaffoldReclaimed: false,
+    contractRepairUsed: false,
   };
 }
 
@@ -536,6 +549,14 @@ export function resolveLessonPhaseTurn(
   const forcedClose = ctx.forcedClose === true;
   let advanceReason: LessonAdvanceReason | null = null;
 
+  // 契约评估只读取 contract/evidence/teachingTurns，与阶段推进无关：提前算好，供 close 补证判断复用。
+  const evaluation = ctx.contract
+    ? evaluateLessonContract({ contract: ctx.contract, evidence: ctx.evidence, teachingTurns: ctx.teachingTurns })
+    : null;
+  const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
+  const gapKcs = gapKcsFromEvaluation(ctx.contract, evaluation);
+  const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
+
   const advanceFrom = (phase: LessonPhase): LessonPhaseState => {
     const next = nextPhaseOf(state, phase);
     return enterPhase(state, next, state.segment);
@@ -559,7 +580,39 @@ export function resolveLessonPhaseTurn(
       }
     }
     if (advanceReason !== 'overload_downgrade') {
-      if (state.phase === 'orient') {
+      // 原 Issue 409：close 阶段契约未达，且终检通道已不能再补证（已通过但仍缺 KC /
+      // 失败次数用尽 / 超时一直发不出题）→ 一次性重开补证，避免 close 不可逆锁死。
+      const exitTicketUnavailable = state.profile !== 'dialogue' && (
+        ctx.exitTicketState?.status === 'passed'
+        || (ctx.exitTicketState?.status === 'failed'
+          && (Number(ctx.exitTicketAttempts) || 0) >= MAX_EXIT_TICKET_ATTEMPTS)
+        || (ctx.exitTicketState == null && state.phaseTurns >= CLOSE_TURN_CAP + 1)
+      );
+      const needsContractRepair = state.phase === 'close'
+        && state.contractRepairUsed !== true
+        && ctx.contract != null
+        && evaluation != null
+        && evaluation.met === false
+        && ctx.exitTicketState?.status !== 'pending'
+        && exitTicketUnavailable
+        && !ctx.isResume
+        && !ctx.endIntent
+        && !ctx.forcedClose
+        && state.totalTurns < LESSON_PHASE_TURN_CAP;
+      if (needsContractRepair) {
+        // 缺口 >1 个 KC（compact 只有 1 个 transfer 检查槽）时升回 full 并重开 integrate：
+        // integrate→transfer→audit 共 3 个检查槽；否则只重开 transfer。contractRepairUsed
+        // 保证只发生一次（之后必停在 close），不会无限循环。
+        const neededKcs = new Set([...(evaluation!.missingKcs || []), ...gapKcs]);
+        const escalateToFull = state.profile === 'compact' && neededKcs.size > 1;
+        const repairEntry: LessonPhase = escalateToFull ? 'integrate' : 'transfer';
+        state = {
+          ...enterPhase(state, repairEntry, state.segments.length),
+          ...(escalateToFull ? { profile: 'full' as const } : {}),
+          contractRepairUsed: true,
+        };
+        advanceReason = 'contract_repair';
+      } else if (state.phase === 'orient') {
         // 困惑不消耗点名的唯一一轮：学生说「不知道/啥意思」时先在点名里把材料摆出来，
         // 下一轮再进入建构（最多多留一轮，phaseTurns>=2 强制推进，避免卡在点名）。
         if (!ctx.isResume
@@ -633,12 +686,6 @@ export function resolveLessonPhaseTurn(
 
   const segmentCount = state.segments.length;
   const inCheck = CHECK_PHASES.includes(state.phase) ? state.phase as LessonCheckKind : null;
-  const evaluation = ctx.contract
-    ? evaluateLessonContract({ contract: ctx.contract, evidence: ctx.evidence, teachingTurns: ctx.teachingTurns })
-    : null;
-  const coreKcs = (ctx.contract?.coreKcs ?? []).map((kc) => kc.name);
-  const gapKcs = gapKcsFromEvaluation(ctx.contract, evaluation);
-  const untaughtKcs = coreKcs.filter((name) => !isKcMentioned(name, ctx.taughtText));
   const emitCheckpoint = state.profile !== 'dialogue'
     && inCheck !== null
     && state.checksInPhase === 0

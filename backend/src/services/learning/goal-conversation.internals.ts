@@ -212,11 +212,12 @@ interface GoalConversationInternalsThis {
   ): void;
   resolveConcurrentConfirmation(conversationId: string, fallbackData: GoalConversationData): Promise<GoalConversationEnvelope>;
   inferSubject(goal: string): string;
+  /** 异步构建占位模板载荷；调用方必须 await，否则 JSON.stringify(Promise) 会把 aiPromptTemplate 落成 {}。 */
   buildPlaceholderPromptTemplatePayload(
     conversation: GoalConversationRow,
     aiResponse: unknown,
     existingPathId: string
-  ): unknown;
+  ): Promise<unknown>;
   buildGoalPathRequest(
     conversation: GoalConversationRow,
     aiResponse: unknown,
@@ -481,7 +482,10 @@ export async function createGeneratingPlaceholderPathImpl(this: unknown, convers
     // 标题不掺状态词，失败态也不会自相矛盾。
     const title = '个性化学习路径';
     const pathId = `lp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    const promptTemplatePayload = self.buildPlaceholderPromptTemplatePayload(conversation, response, pathId);
+    // P0-1：buildPlaceholderPromptTemplatePayload 是 async（内部 await buildGoalPathRequest），
+    // 漏 await 会让 JSON.stringify(Promise) === '{}'，goalFinalPayload.sourceConversationId 等交接载荷
+    // 整包丢失（路径生成/重生成/判定凭证都读不到）。必须等待载荷真正构建完成再落库。
+    const promptTemplatePayload = await self.buildPlaceholderPromptTemplatePayload(conversation, response, pathId);
 
     return prisma.learning_paths.create({
       data: {

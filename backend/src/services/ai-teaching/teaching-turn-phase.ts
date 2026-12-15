@@ -16,6 +16,8 @@ import {
   type ExitTicket,
   type LessonContract,
 } from './lesson-contract';
+import { parseSessionArtifacts, resolveDialogueEvidence } from './checkpoint-shared';
+import { isExitTicketFormatMiss } from './teaching-turn-preparation';
 import {
   resolveLessonPhaseTurn,
   segmentsFromBoard,
@@ -142,6 +144,12 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
   // 「带我理一下/有点乱」——那套词表会把复述材料原句误判成要求重讲。
   const learnerReclaimRequested = precheck?.reclaimExplanationRequest === true;
   const learnerConfused = precheck?.contentConfusion === true;
+  // 原 Issue 409：close 阶段判断「终检通道是否还能补证」需要已用次数（与 gradePendingExitTicket 同口径：
+  // 格式未识别不计入失败次数）。
+  const exitTicketHistoryRaw = (previousTeachingState.sessionArtifacts as { exitTicketHistory?: unknown } | undefined)?.exitTicketHistory;
+  const exitTicketAttempts = Array.isArray(exitTicketHistoryRaw)
+    ? exitTicketHistoryRaw.filter((item) => !isExitTicketFormatMiss(item as ExitTicket | null | undefined)).length
+    : 0;
   const phaseView: LessonPhaseTurnView | null = !lessonPhaseEnabled ? null : resolveLessonPhaseTurn(phaseStateForTurn, {
     teachingTurns: previousTeachingAssistantCount,
     isResume: isResumeContinue,
@@ -157,11 +165,17 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
       contract: lessonContract,
       checkpointHistory: previousCheckpointRows,
       exitTickets: exitTicketState ? [exitTicketState] : [],
-      dialogueEvidence: Array.isArray(previousTeachingState.dialogueEvidence)
-        ? previousTeachingState.dialogueEvidence
-        : [],
+      // P0-4：与 commit-state 写入层一致，从 sessionArtifacts 读取对话语义证据。
+      dialogueEvidence: resolveDialogueEvidence(previousTeachingState),
       knowledgeState: session.knowledgeState,
       teachingTurns: previousTeachingAssistantCount,
+      priorMasteredKcs: (() => {
+        const initial = parseSessionArtifacts(previousTeachingState).initialKnowledgeState ?? context.taskKnowledgeSeeds ?? [];
+        return (Array.isArray(initial) ? initial : [])
+          .filter((point) => (point as { status?: string } | null)?.status === 'mastered' || Number((point as { progress?: number } | null)?.progress) >= 80)
+          .map((point) => String((point as { name?: string } | null)?.name || ''))
+          .filter(Boolean);
+      })(),
     }),
     segments: lessonSegments,
     exploratory: context.entryState === 'exploratory',
@@ -175,6 +189,8 @@ export function resolveTurnPhaseView(params: TurnPhaseParams): TurnPhaseResoluti
     inSessionOverload,
     scaffoldFaded,
     learnerReclaimRequested,
+    exitTicketState,
+    exitTicketAttempts,
   });
 
   return { taughtSoFar, lessonSegments, phaseView };

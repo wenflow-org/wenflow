@@ -441,4 +441,56 @@ describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
       .toEqual(['光反应给暗反应提供 ATP 与 NADPH'])
     expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
   })
+
+  // P2-1：有旧板时 applyTurnVisualsPipeline 先 delete teachingOutput.visualIntent，导致
+  // 后面 teacherExplicitVisual 恒为 false →「已有 visual-canvas 旧板 + 模型显式
+  // visualIntent.need=true」的增量更新分支永远不可达。修复：删除前快照该判据。
+  it('已有 visual-canvas 旧板 + visualIntent.need=true → 走增量更新（带 previousBoard）', async () => {
+    process.env.BOARD_VISUAL_CANVAS = '1'
+    const oldBoard = openBoard('task-1', {
+      kind: 'visual-canvas',
+      spec: { title: '旧板', visualSummary: '旧摘要', html: '<div>old</div>' },
+    }, { conceal: 'none' })
+    const session = sessionRecord({ ...oldBoard, revision: 1 }, [
+      { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
+    ])
+    mockTurnSkill.mockResolvedValue({
+      success: true,
+      internal: {
+        ext: {
+          teachingTurnOutcome: {
+            artifact: {
+              reply: '把这组关系按新条件再摆一遍。',
+              analysis: { understanding: 0.6, engagement: 0.7, confusionPoints: [] },
+              knowledge: { currentPoint: '光反应与暗反应', points: [] },
+              control: {},
+              pedagogy: { strategies: ['modeling'] },
+              visualIntent: { need: true, relation: 'structure', focus: '按新条件对照两栏' },
+            },
+          },
+        },
+      },
+    })
+    mockDesignVisualCanvasBoard.mockResolvedValue({
+      outcome: 'figure',
+      action: 'update',
+      figure: {
+        engine: 'visual-canvas',
+        kind: 'visual-canvas',
+        caption: null,
+        spec: { title: '新板', visualSummary: '新摘要', html: '<div>new</div>' },
+      },
+      summary: '白板已更新',
+      reason: 'explicit-update',
+    })
+
+    const { assistant } = await runTurn(session, '换成另一个条件再看看。')
+
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
+    const input = mockDesignVisualCanvasBoard.mock.calls[0][0] as {
+      previousBoard: { title?: string; html?: string } | null;
+    }
+    expect(input.previousBoard).toMatchObject({ title: '旧板', html: '<div>old</div>' })
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+  })
 })

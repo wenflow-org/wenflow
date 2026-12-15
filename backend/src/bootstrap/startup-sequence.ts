@@ -111,6 +111,8 @@ export async function runStartupSequence(
   handles.gateway = await deps.initializeGateway();
   deps.assertStartupActive();
 
+  // P1-8：startOutboxWorker 内部同时启动 durable 后台任务队列 worker（主泳道/followup）；
+  // 必须先完成 Prompt seed 与网关初始化，不能在 startMaintenanceSchedulers 里提前 kick。
   handles.outboxWorker = deps.startOutboxWorker();
 
   await deps.runLearningStartupRecovery();

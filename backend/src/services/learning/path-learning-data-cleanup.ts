@@ -7,17 +7,27 @@
  * **现存**路径取数，这些行永久读不到，纯属存储泄漏。
  *
  * 处置口径（2026-11-07 拍板）：
- * - **path 级**证据/投影/边随路径删除；
+ * - **path 级**证据/投影/边随路径删除；但 `review:completed` / `review:warmup` 属用户级
+ *   复习历史（review-plan/质量指标按 userId 读），只置空 pathId、不删行；
  * - **用户级**数据一律保留：`learner_projections` 里 `scope != 'path'`（如 global）的行不删；
  *   `memory_traces.pathId` 只**置空**不删行（记忆痕迹是用户级事实，只标注来源路径）；
  * - 必须在调用方**同一事务**内、**删除 learning_paths 行之前**执行。
  */
 import type { Prisma } from '@prisma/client';
 
+/**
+ * 复习历史证据（`review:completed` / 旧 `review:warmup`）：是用户级记忆历史，
+ * `review-plan`（成功率/leech/毕业/负担预算）与质量指标都按 userId 读取它。
+ * 删除路径时只解除 pathId 归属（置空），不删行——与 memory_traces 保留口径一致。
+ */
+export const REVIEW_HISTORY_EVIDENCE_TYPES = ['review:completed', 'review:warmup'] as const;
+
 /** path 级清理的结果计数（供调用方记日志 / 管理端回显）。 */
 export interface PathLearningDataCleanupResult {
   /** 删除的 learner_evidence 行数（pathId = 该路径）。 */
   evidenceDeleted: number;
+  /** 保留为复习历史、仅置空 pathId 的 learner_evidence 行数（review:completed / review:warmup）。 */
+  evidenceDetached: number;
   /** 删除的 learner_projections 行数（pathId = 该路径且 scope = 'path'）。 */
   projectionsDeleted: number;
   /** 置空 pathId 的 memory_traces 行数（保留行本身，用户级记忆不随路径消失）。 */
@@ -52,13 +62,19 @@ export async function cleanupPathLearningData(
     where: { pathId, scope: 'path' }
   });
 
-  // learner_evidence：pathId 即该路径的学习事实，随路径删除
+  // learner_evidence：复习历史属用户级记忆事实（review-plan / 质量指标按 userId 读），
+  // 只置空 pathId 保留；其余 path 级证据随路径删除。
+  const reviewHistory = await tx.learner_evidence.updateMany({
+    where: { pathId, evidenceType: { in: [...REVIEW_HISTORY_EVIDENCE_TYPES] } },
+    data: { pathId: null }
+  });
   const evidence = await tx.learner_evidence.deleteMany({
-    where: { pathId }
+    where: { pathId, evidenceType: { notIn: [...REVIEW_HISTORY_EVIDENCE_TYPES] } }
   });
 
   return {
     evidenceDeleted: evidence.count,
+    evidenceDetached: reviewHistory.count,
     projectionsDeleted: projections.count,
     tracesDetached: traces.count,
     pathEdgesDeleted: pathEdges.count

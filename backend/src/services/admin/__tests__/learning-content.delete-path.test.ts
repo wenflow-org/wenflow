@@ -15,7 +15,7 @@ const mockTx = {
   memory_traces: { updateMany: jest.fn() },
   concept_edges: { deleteMany: jest.fn() },
   learner_projections: { deleteMany: jest.fn() },
-  learner_evidence: { deleteMany: jest.fn() },
+  learner_evidence: { deleteMany: jest.fn(), updateMany: jest.fn() },
 };
 
 const mockPrisma = {
@@ -44,6 +44,7 @@ describe('deleteLearningPath（#90 删路径同事务清软指针）', () => {
     mockTx.concept_edges.deleteMany.mockResolvedValue({ count: 4 });
     mockTx.learner_projections.deleteMany.mockResolvedValue({ count: 2 });
     mockTx.learner_evidence.deleteMany.mockResolvedValue({ count: 5 });
+    mockTx.learner_evidence.updateMany.mockResolvedValue({ count: 2 });
   });
 
   it('三张软指针表都按 learningPathId 置 null', async () => {

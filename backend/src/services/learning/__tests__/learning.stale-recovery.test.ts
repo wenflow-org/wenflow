@@ -432,7 +432,7 @@ describe('LearningService stale core recovery', () => {
 
     await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
 
-    expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-1'])
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-1'], false)
     expect(replace).not.toHaveBeenCalled()
   })
 
@@ -446,7 +446,7 @@ describe('LearningService stale core recovery', () => {
 
     await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
 
-    expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-1', 'ms-2'])
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-1', 'ms-2'], false)
     expect(replace).not.toHaveBeenCalled()
   })
 
@@ -484,7 +484,7 @@ describe('LearningService stale core recovery', () => {
         leaseExpiresAt: new Date(Date.now() + 5 * 60 * 1000)
       })
       // 渐进目标：最早未完成阶段还没有子任务（设计在途、子任务收尾才落库）
-      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      mockPrisma.milestones.findMany.mockResolvedValue([{ id: 'ms-next', stageNumber: 2, status: 'active', subtasks: [] }])
       const append = jest.spyOn(internals, 'queuePathEnrichmentAppend')
       const replace = jest.spyOn(internals, 'queuePathEnrichmentRetry')
 
@@ -514,14 +514,14 @@ describe('LearningService stale core recovery', () => {
         status: 'processing',
         leaseExpiresAt: new Date(Date.now() - 60 * 1000)
       })
-      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      mockPrisma.milestones.findMany.mockResolvedValue([{ id: 'ms-next', stageNumber: 2, status: 'active', subtasks: [] }])
       jest.spyOn(internals, 'getEnrichmentRetryReferenceTime').mockReturnValue(0)
       const append = jest.spyOn(internals, 'queuePathEnrichmentAppend')
         .mockResolvedValue({ retryCount: 1, runId: 'run-append' })
 
       await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
 
-      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'])
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'], true)
     } finally {
       process.env.PROGRESSIVE_STAGE_DESIGN = '0'
     }
@@ -539,7 +539,7 @@ describe('LearningService stale core recovery', () => {
       }
       setRetrySweepCandidate(candidate)
       mockPrisma.path_generation_runs.findFirst.mockResolvedValue(null)
-      mockPrisma.milestones.findFirst.mockResolvedValue({ id: 'ms-next', subtasks: [] })
+      mockPrisma.milestones.findMany.mockResolvedValue([{ id: 'ms-next', stageNumber: 2, status: 'active', subtasks: [] }])
       jest.spyOn(internals, 'getEnrichmentRetryReferenceTime').mockReturnValue(0)
       const append = jest.spyOn(internals, 'queuePathEnrichmentAppend')
         .mockResolvedValue({ retryCount: 1, runId: 'run-append' })
@@ -547,7 +547,7 @@ describe('LearningService stale core recovery', () => {
 
       await expect(learningService.retryEligibleFailedPathPreparations()).resolves.toBe(1)
 
-      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'])
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: 'path-1' }), expect.anything(), ['ms-next'], true)
       expect(replace).not.toHaveBeenCalled()
     } finally {
       process.env.PROGRESSIVE_STAGE_DESIGN = '0'

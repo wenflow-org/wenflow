@@ -16,7 +16,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
 import type { TeachingOpening, ProcessStudentMessageOptions } from './AITeachingCoordinator';
 import type { TeachingSessionMessage } from './TeachingSessionRepository';
 import type { LessonReport } from './lesson-contract';
-import { parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
+import { matchKc, parseExitTicketSubmission, type ExitTicket, type LessonContract, type LessonEvidence } from './lesson-contract';
 import { buildLessonAnchor } from './lesson-anchor';
 import { buildJudgeContext, judgeCheckpointAnswer, resolveCheckpointJudgement } from './teaching-checkpoint';
 
@@ -513,7 +513,8 @@ export async function generateExitTicketForLesson(input: {
     const out = result?.output ?? result;
     const question = parseAssessmentQuestion(out);
     const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
-    const conceptName = coreKcs.find((kc) => kc.name === outRecord?.conceptName)?.name;
+    // 与证据匹配同口径（matchKc 的归一/包含兜底）：模型把 KC 名写长或写短不再整题丢弃。
+    const conceptName = matchKc(input.contract, outRecord?.conceptName)?.name;
     if (!question || !conceptName) return null;
     return {
       id: `et_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -521,7 +522,9 @@ export async function generateExitTicketForLesson(input: {
       conceptName,
       askedAt: new Date().toISOString(),
       status: 'pending',
-      attempts: Math.max(1, input.attempts + 1),
+      // P0-5：每道终检都是新题，单题作答次数从 1 起；本课第几道新题用 sequence 另记。
+      attempts: 1,
+      sequence: Math.max(1, input.attempts + 1),
     };
   } catch (error) {
     logger.warn('[AITeaching] 课末终检题生成失败（fail-open，不阻断收束）', {
@@ -684,7 +687,9 @@ export async function gradePendingExitTicket(input: {
 export function buildContractGapDirective(
   previousLessonReport: LessonReport | undefined,
   lessonContract: LessonContract,
+  options: { allowCheckpointDemand?: boolean } = {},
 ): { directive: string | null; independentGapKcs: string[] } {
+  const allowCheckpointDemand = options.allowCheckpointDemand !== false;
   const previousIndependentNames = new Set(
     (Array.isArray(previousLessonReport?.evidence) ? previousLessonReport.evidence : [])
       .filter((item) => item?.independent === true && typeof item.kcName === 'string')
@@ -693,16 +698,28 @@ export function buildContractGapDirective(
   const independentGapKcs = lessonContract.coreKcs
     .filter((kc) => !previousIndependentNames.has(kc.name.trim()))
     .map((kc) => kc.name);
+  // P0-6(c)：阶段协议下非检查阶段（点名/建构/close）本轮不许出题——此时不能把「本轮必须出
+  // 检查点」的完整指令硬塞给模型（会与阶段指令正面打架），但缺口信息仍必须保留，等检查阶段补证。
   const directive = previousLessonReport && previousLessonReport.met === false
-    ? [
-        Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
-          ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。本轮必须回到这些 KC，先给认知积木，再通过 control.checkpoint 出一次独立检查点；`
-          : '',
-        independentGapKcs.length > 0
-          ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：本轮必须通过 control.checkpoint 出一次独立检查点（只口头追问不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」，无提示、首答计分；`
-          : '',
-        '不要继续收尾。',
-      ].filter(Boolean).join('')
+    ? (allowCheckpointDemand
+      ? [
+          Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
+            ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。本轮必须回到这些 KC，先给认知积木，再通过 control.checkpoint 出一次独立检查点；`
+            : '',
+          independentGapKcs.length > 0
+            ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：本轮必须通过 control.checkpoint 出一次独立检查点（只口头追问不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」，无提示、首答计分；`
+            : '',
+          '不要继续收尾。',
+        ].filter(Boolean).join('')
+      : [
+          Array.isArray(previousLessonReport.missingKcs) && previousLessonReport.missingKcs.length > 0
+            ? `本课契约还缺证据的 KC：${previousLessonReport.missingKcs.join('、')}。`
+            : '',
+          independentGapKcs.length > 0
+            ? `独立证据不足（${previousLessonReport.independentCount}/${previousLessonReport.requiredIndependent}）：需在检查点或课末终检的独立作答中补齐（口头追问/总结不算证据），题目落在以下尚无独立证据的核心 KC 之一——「${independentGapKcs.join('」「')}」；`
+            : '',
+          '按本轮阶段指令推进；若阶段指令明确不出题，不要强行出题，等检查阶段再补证。',
+        ].filter(Boolean).join(''))
     : null;
   return { directive, independentGapKcs };
 }

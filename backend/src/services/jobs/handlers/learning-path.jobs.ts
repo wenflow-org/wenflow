@@ -1,12 +1,14 @@
 import prisma from '../../../config/database';
 import { logger } from '../../../utils/logger';
 import { registerBackgroundJobHandler, type BackgroundJobHandler } from '../background-job.worker';
+import { NonRetryableBackgroundJobError } from '../background-job.service';
 import {
   runWithBackgroundJobContext,
   type BackgroundJobTraceContext,
 } from '../background-job.context';
 import { enrichLearningPathWithAnderson } from '../../learning/generation/stage-enrichment';
-import { buildPreviousStageOutcome } from '../../learning/generation/progressive-design';
+import { buildPreviousStageOutcome, type PreviousStageOutcome } from '../../learning/generation/progressive-design';
+import { resetGenerationRunFenceForRetry } from '../../learning/generation/run-lifecycle';
 import type { GeneratePathData } from '../../learning/learning.types';
 
 /**
@@ -42,6 +44,8 @@ export interface PathEnrichmentJobOptions {
   progressive?: boolean;
   restrictMilestoneIds?: string[];
   allowCompleted?: boolean;
+  /** 渐进 Stage 2+ 设计输入：上一阶段学习者信号（append 自愈通道与 stage-design-next 共用）。 */
+  previousStageOutcome?: PreviousStageOutcome | null;
 }
 
 export interface PathEnrichmentJobPayload {
@@ -76,6 +80,45 @@ export function rehydratePathEnrichmentData(data: PathEnrichmentJobData): Genera
   };
 }
 
+/**
+ * P0-2 rethrow 之后，确定性/幂等终止错误不该再空转 5 次退避重试：
+ * 例如重复 job 到达时目标阶段已被填满（PATH_APPEND_NO_EMPTY_STAGE）或路径已无阶段可设计；
+ * 这类错误重试只会重复同一失败。交由 worker 直接落 failed（不重试）；下次同幂等键入队会复活 failed 行。
+ * 注意：不要包含 PATH_STAGE_DESIGN_EMPTY_TASKS / LLM 失败等需要重试的错误。
+ */
+const DETERMINISTIC_ENRICHMENT_TERMINATION_CODES = [
+  'PATH_APPEND_NO_EMPTY_STAGE',
+  'PATH_STAGE_DESIGN_HAS_NO_STAGES',
+  'PATH_ENRICHMENT_TARGET_NOT_FOUND',
+] as const;
+
+function isDeterministicEnrichmentTermination(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return DETERMINISTIC_ENRICHMENT_TERMINATION_CODES.some(
+    (code) => message === code || message.startsWith(`${code}:`),
+  );
+}
+
+/** 统一封装 enrich 调用：确定性终止错误包成 NonRetryableBackgroundJobError，其余原样抛给 worker 退避重试。 */
+async function runEnrichmentJob(
+  label: string,
+  jobId: string,
+  fn: () => Promise<void>,
+): Promise<void> {
+  try {
+    await fn();
+  } catch (error) {
+    if (isDeterministicEnrichmentTermination(error)) {
+      logger.warn(`[background-jobs] ${label} 遇到确定性终止错误，不再重试`, {
+        jobId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      throw new NonRetryableBackgroundJobError(error);
+    }
+    throw error;
+  }
+}
+
 const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = async (
   payload,
   job
@@ -89,13 +132,42 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
     runId: payload.runId,
     userId: payload.data?.userId,
   });
-  await runWithBackgroundJobContext(payload.context, () =>
-    enrichLearningPathWithAnderson(
-      payload.pathId,
-      payload.runId,
-      rehydratePathEnrichmentData(payload.data),
-      payload.analysis ?? null,
-      payload.options || {}
+  // U1（P0-2）：enrich 失败现在会 rethrow，worker 会按 attempts 重试同一 job/run；
+  // 但首轮失败已把 run 写成 failed 终态（并被 active 指针保留），直接重跑会在
+  // getActiveGenerationRun/assertGenerationRunFence 处被 GENERATION_RUN_FENCED 拦死。
+  // 重试前先复用既有的围栏复位（仅当路径仍指向本 run，或指针已被清空时才复位；
+  // 已被新 run 接管则不复位，让本次按迟到失败正常退出）。
+  if (job.attempts > 1) {
+    const path = await prisma.learning_paths.findUnique({
+      where: { id: payload.pathId },
+      select: { activeGenerationRunId: true },
+    });
+    const takenOverByNewRun = !!path?.activeGenerationRunId && path.activeGenerationRunId !== payload.runId;
+    if (path && !takenOverByNewRun) {
+      const resetOk = await resetGenerationRunFenceForRetry(payload.pathId, payload.runId);
+      if (!resetOk) {
+        // 复位事务失败（SQLite busy 等）不能继续 enrich：那会读到 failed run，被
+        // GENERATION_RUN_FENCED 当迟到任务静默 return，worker 把 job 标 completed，重试丢失。
+        logger.warn('[background-jobs] 阶段设计重试围栏复位失败，交回队列退避重试', {
+          jobId: job.jobId,
+          jobType: job.jobType,
+          attempt: job.attempts,
+          pathId: payload.pathId,
+          runId: payload.runId,
+        });
+        throw new Error(`GENERATION_RUN_FENCE_RESET_FAILED:${payload.runId}`);
+      }
+    }
+  }
+  await runEnrichmentJob('阶段任务设计', job.jobId, () =>
+    runWithBackgroundJobContext(payload.context, () =>
+      enrichLearningPathWithAnderson(
+        payload.pathId,
+        payload.runId,
+        rehydratePathEnrichmentData(payload.data),
+        payload.analysis ?? null,
+        payload.options || {}
+      )
     )
   );
   logger.info('[background-jobs] 路径阶段设计完成', {
@@ -157,23 +229,25 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
       },
       run.id
     );
-    await enrich(
-      pathId,
-      run.id,
-      {
-        userId,
-        description: path.description || path.title || path.name || '个性化学习路径',
-        subject: path.subject || undefined,
-        generationRunId: run.id,
-        userProfile: {},
-      },
-      null,
-      {
-        appendOnly: true,
-        progressive: true,
-        restrictMilestoneIds: [nextMilestoneId],
-        previousStageOutcome,
-      }
+    await runEnrichmentJob('下一阶段设计', job.jobId, () =>
+      enrich(
+        pathId,
+        run.id,
+        {
+          userId,
+          description: path.description || path.title || path.name || '个性化学习路径',
+          subject: path.subject || undefined,
+          generationRunId: run.id,
+          userProfile: {},
+        },
+        null,
+        {
+          appendOnly: true,
+          progressive: true,
+          restrictMilestoneIds: [nextMilestoneId],
+          previousStageOutcome,
+        }
+      )
     );
   });
   logger.info('[background-jobs] 下一阶段设计完成', {

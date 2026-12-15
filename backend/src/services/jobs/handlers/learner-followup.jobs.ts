@@ -1,4 +1,5 @@
 import { logger } from '../../../utils/logger';
+import { isVirtualLabEnabled } from '../../../config/virtual-lab';
 import { runWithBackgroundJobContext } from '../background-job.context';
 import {
   registerFollowupBackgroundJobHandler,
@@ -60,6 +61,8 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
 };
 
 const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (payload) => {
+  // P1-9：开关关闭时安全跳过（即使 handler 因历史注册/运行时切换仍被调用，也不加载 VL 服务）。
+  if (!isVirtualLabEnabled()) return;
   await runWithBackgroundJobContext(payload.context, async () => {
     try {
       const { onTeachingSessionCompleted } = await import(
@@ -193,7 +196,11 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
 /** 由 bootstrap 调用；未注册时 worker 对对应 jobType 直接落 failed（宁可显式失败）。 */
 export function registerFollowupBackgroundJobHandlers(): void {
   registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
-  registerFollowupBackgroundJobHandler(STORY_CHAPTER_JOB_TYPE, handleStoryChapter);
+  // P1-9：virtual-lab 域的 handler 注册纳入开关；关闭时连 import 都不触发（handler 内动态 import）。
+  // 存量 pending 行由 followup worker 的 includeJobTypes 过滤保护，不会被领成 NO_HANDLER。
+  if (isVirtualLabEnabled()) {
+    registerFollowupBackgroundJobHandler(STORY_CHAPTER_JOB_TYPE, handleStoryChapter);
+  }
   registerFollowupBackgroundJobHandler(
     LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
     handleLearnerSnapshotTaskCompleted

@@ -230,10 +230,14 @@ export async function resolveTurnPhaseAndContract(ctx: TeachingTurnContext): Pro
   await prepareTurnBoardContext(boardCtx);
   const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck } = boardCtx;
   const { board, boardForTurn } = boardCtx;
-  // 阶段协议下不再逐轮注入「本轮必须出一次独立检查点」——出题时机由阶段机定，这句指令会和
-  // 「本轮 emitCheckpoint=false」正面打架；要补哪个 KC 改在检查阶段的指令里点名。
+  // P0-6(c) 原 Issue：此前 phaseView 分支直接丢掉 contractGapDirective，契约未达成的课在
+  // 阶段协议下永远收不到补证指令。改为合并保留：检查阶段（emitCheckpoint=true）注入完整
+  // 「本轮必须出检查点」指令；非检查阶段只保留缺口提醒（不要求本轮出题），避免与阶段指令打架。
   if (phaseView) {
-    context.branchDirective = [buildBranchDirective(previousBranchState, lessonContract)]
+    const phaseGap = buildContractGapDirective(previousLessonReport, lessonContract, {
+      allowCheckpointDemand: phaseView.emitCheckpoint === true,
+    });
+    context.branchDirective = [buildBranchDirective(previousBranchState, lessonContract), phaseGap.directive]
       .filter(Boolean)
       .join('\n') || null;
   }

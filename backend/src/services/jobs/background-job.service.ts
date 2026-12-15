@@ -52,7 +52,7 @@ export interface ClaimBackgroundJobOptions {
   workerId: string;
   /** 租约时长；worker 必须在到期前 heartbeat 或完成 */
   leaseMs?: number;
-  /** 只抢这些 jobType（缺省 = 全部） */
+  /** 只抢这些 jobType（缺省 = 全部；空数组 = 不抢任何） */
   jobTypes?: readonly string[];
   /** 排除这些 jobType（用于让主泳道跳过课后跟进类任务） */
   excludeJobTypes?: readonly string[];
@@ -141,7 +141,8 @@ export async function claimNextBackgroundJob(options: ClaimBackgroundJobOptions)
       where: {
         status: 'pending',
         nextRunAt: { lte: now },
-        ...(options.jobTypes?.length ? { jobType: { in: [...options.jobTypes] } } : {}),
+        // 空数组必须表达“不抢任何类型”，不能退化成“不过滤”（后者会把主泳道任务领进空泳道）。
+        ...(options.jobTypes ? { jobType: { in: [...options.jobTypes] } } : {}),
         ...(options.excludeJobTypes?.length ? { jobType: { notIn: [...options.excludeJobTypes] } } : {}),
       },
       orderBy: [{ nextRunAt: 'asc' }, { createdAt: 'asc' }],

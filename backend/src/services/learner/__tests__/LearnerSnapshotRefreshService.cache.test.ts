@@ -200,6 +200,50 @@ describe('#176-2 复核：invalidate 必须管住持久化投影（只删内存�
     )).toBe(false);
   });
 
+  // P2-3：invalidate 的持久化删除是异步的（fire-and-forget）。invalidate 后立刻 refresh
+  // 时，旧实现会先 upsert 新投影、更早发出的 deleteMany 后落地把新行删掉。修复：同一用户的
+  // 删除与 upsert 串行，refresh 必须等前面排队的删除完成再写。
+  it('invalidate 的删除未完成时 refresh 的 upsert 排队等待，删除后写入的新投影不被抹掉（P2-3）', async () => {
+    let releaseDelete: (value: unknown) => void = () => {};
+    const rows = new Map<string, string>();
+    projectionsDeleteMany.mockImplementation(() => new Promise((resolve) => {
+      releaseDelete = () => { rows.clear(); resolve({ count: 1 }); };
+    }));
+    projectionsUpsert.mockImplementation(async (args: {
+      where: { projectionKey: string };
+      create?: { payload?: string };
+      update?: { payload?: string };
+    }) => {
+      rows.set(args.where.projectionKey, args.create?.payload ?? args.update?.payload ?? '');
+      return {};
+    });
+
+    learnerSnapshotRefreshService.invalidate('u-race-order');
+    expect(projectionsDeleteMany).toHaveBeenCalledTimes(1);
+
+    const key = ['learner-snapshot-v1', 'u-race-order', 'global', 'global', 'none', 'none'].join(':');
+    const pending = learnerSnapshotRefreshService.refresh({ userId: 'u-race-order', scope: 'global' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // 删除仍在飞：upsert 不得先落地（否则删除随后把它抹掉）
+    expect(projectionsUpsert).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+
+    releaseDelete(null);
+    await pending;
+
+    expect(projectionsUpsert).toHaveBeenCalledTimes(1);
+    expect(rows.has(key)).toBe(true);
+    expect(rows.get(key)).toContain('u-race-order');
+  });
+
+  it('删除失败只记日志，不阻断排队中的 refresh upsert（队列继续串行）', async () => {
+    projectionsDeleteMany.mockRejectedValueOnce(new Error('database is locked'));
+    learnerSnapshotRefreshService.invalidate('u-race-fail');
+    await learnerSnapshotRefreshService.refresh({ userId: 'u-race-fail', scope: 'global' });
+    expect(projectionsUpsert).toHaveBeenCalledTimes(1);
+  });
+
   it('作废持久化失败只记日志，不把失效调用打成异常', async () => {
     projectionsDeleteMany.mockRejectedValue(new Error('database is locked'));
 

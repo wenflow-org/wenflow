@@ -189,9 +189,18 @@ export async function heartbeatGenerationRun(
   if (result.count !== 1) throw new Error('GENERATION_RUN_FENCED');
 }
 
+/**
+ * 启动 run 心跳。
+ *
+ * P1-2（审计 U6）：启动瞬间立即发起一次心跳写入，而不是只等 interval 首跳。
+ * 背景：重试链路先 resetGenerationRunFenceForRetry 把行复位成 processing，再在
+ * normalize/材料采集之后才走到这里；只靠 interval 的话，复位与首跳之间（最长 30s~TTL/3）
+ * 租约仍是上次失败写下的过期值，recoverStaleGeneratingPaths 会把正在重试的 run 判成死 run
+ * 回收成 GENERATION_LEASE_EXPIRED。启动即续租把该窗口压到一次写，且此处立刻验证围栏归属。
+ */
 export function startGenerationHeartbeat(pathId: string, runId: string): () => void {
   let inFlight = false;
-  const timer = setInterval(() => {
+  const tick = () => {
     if (inFlight) return;
     inFlight = true;
     void heartbeatGenerationRun(pathId, runId)
@@ -207,7 +216,9 @@ export function startGenerationHeartbeat(pathId: string, runId: string): () => v
       .finally(() => {
         inFlight = false;
       });
-  }, Math.max(30_000, Math.floor(PATH_GENERATION_LEASE_MS / 3)));
+  };
+  tick();
+  const timer = setInterval(tick, Math.max(30_000, Math.floor(PATH_GENERATION_LEASE_MS / 3)));
   timer.unref?.();
   return () => clearInterval(timer);
 }
@@ -309,12 +320,25 @@ export async function getActiveGenerationRun(pathId: string, activeGenerationRun
  * 指回本 run）。重试前把行复位为 processing（清错误字段、恢复 active 指针）。
  * 单飞语义不变：首次尝试的后台任务已结束，复位者就是唯一在飞的重试。
  *
+ * P1-2（审计 U6）：失败终态写下的 leaseExpiresAt 已被置为「失败时刻」（= 已过期）。
+ * 若复位 processing 只写 heartbeatAt、不续 leaseExpiresAt，重试的 run 会带着过期租约奔跑，
+ * 在首次心跳（normalize/材料采集之后才启动，interval 首跳还要再等 TTL/3）之前就被
+ * recoverStaleGeneratingPaths 当成死 run 回收（GENERATION_LEASE_EXPIRED）。
+ * 因此复位时按 PATH_GENERATION_LEASE_MS 续租，让重试至少拥有一条完整租期。
+ * 紧随其后的 startGenerationHeartbeat 会在启动瞬间立即写一次心跳，把窗口进一步压到 0。
+ *
  * 幂等：run 仍是 processing 且指针完好时两条 updateMany 都不命中，不产生写放大。
+ *
+ * 返回值：true=复位事务成功（或无需复位），false=DB 等瞬态错误导致复位失败。
+ * 队列 handler 必须检查 false 并抛错退避重试，不能继续 enrich——否则会读到旧的 failed run、
+ * 被 GENERATION_RUN_FENCED 当作迟到任务静默结束，把本轮重试丢掉。
  */
 export async function resetGenerationRunFenceForRetry(
   pathId: string,
   runId: string
-): Promise<void> {
+): Promise<boolean> {
+  const now = new Date();
+  const leaseExpiresAt = new Date(now.getTime() + PATH_GENERATION_LEASE_MS);
   try {
     await prisma.$transaction([
       prisma.learning_paths.updateMany({
@@ -330,16 +354,23 @@ export async function resetGenerationRunFenceForRetry(
           finishedAt: null,
           errorCode: null,
           errorMessage: null,
-          heartbeatAt: new Date(),
+          heartbeatAt: now,
+          leaseOwner: PATH_GENERATION_LEASE_OWNER,
+          leaseExpiresAt,
+          // 失败终态写过 retryAllowed:true；复位为 processing 后必须清掉，否则
+          // buildGenerationRunStatus 在 processing 期间仍会对外报 retryAllowed:true。
+          retryAllowed: false,
         },
       }),
     ]);
+    return true;
   } catch (error) {
-    logger.warn('[run-lifecycle] 生成围栏复位失败（重试按原链路继续）', {
+    logger.warn('[run-lifecycle] 生成围栏复位失败（返回 false，由调用方决定退避重试或放弃）', {
       pathId,
       runId,
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 }
 

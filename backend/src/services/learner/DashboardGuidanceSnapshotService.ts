@@ -12,7 +12,7 @@ import stateTrackingService from '../learning/learning-state.service';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
-import { enqueueDashboardGuidanceRefreshJob } from '../jobs/followup-tasks';
+import { enqueueDashboardGuidanceRefreshJob, type DashboardGuidanceRefreshJobOptions } from '../jobs/followup-tasks';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'
@@ -139,9 +139,13 @@ class DashboardGuidanceSnapshotService {
     return next;
   }
 
-  refreshInBackground(userId: string, trigger: DashboardGuidanceTrigger): void {
+  refreshInBackground(
+    userId: string,
+    trigger: DashboardGuidanceTrigger,
+    options: DashboardGuidanceRefreshJobOptions = {},
+  ): void {
     // 迁移前是进程内 runBackgroundTask：重启即丢。入队失败 fail-open（下个触发点会再刷）。
-    void enqueueDashboardGuidanceRefreshJob(userId, trigger).catch((error) => {
+    void enqueueDashboardGuidanceRefreshJob(userId, trigger, options).catch((error) => {
       logger.warn('[dashboard-guidance] 后台刷新入队失败（fail-open）', {
         userId,
         trigger,

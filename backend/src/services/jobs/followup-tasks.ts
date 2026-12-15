@@ -1,4 +1,5 @@
 import { enqueueBackgroundJob } from './background-job.service';
+import { isVirtualLabEnabled } from '../../config/virtual-lab';
 import { captureBackgroundJobContext, type BackgroundJobTraceContext } from './background-job.context';
 import {
   ADMIN_GENERATE_STORY_JOB_TYPE,
@@ -60,6 +61,9 @@ export function enqueueStoryChapterJob(input: {
   wrapupReliable: boolean;
   sessionId: string;
 }) {
+  // P1-9：virtual-lab 关闭时不产生该域的后台任务（调用方 teaching-session-end 也有一道门禁，
+  // 这里再兜一层，避免其他入口/旧调用误入队）。返回 resolved promise 保持调用方 `.catch` 语义。
+  if (!isVirtualLabEnabled()) return Promise.resolve(null);
   return enqueueBackgroundJob({
     jobType: STORY_CHAPTER_JOB_TYPE,
     payload: {
@@ -111,9 +115,22 @@ export interface DashboardGuidanceRefreshJobPayload {
   context?: BackgroundJobTraceContext;
 }
 
-export function enqueueDashboardGuidanceRefreshJob(userId: string, trigger: DashboardGuidanceTrigger) {
+export interface DashboardGuidanceRefreshJobOptions {
+  /**
+   * 覆盖分钟桶的业务幂等键：同一 userId+trigger 在完成态需要强制再刷一次时传入唯一值
+   * （如 `replan-complete:<runId>`）。不传则保持原有的每分钟桶去重。
+   */
+  dedupeId?: string;
+}
+
+export function enqueueDashboardGuidanceRefreshJob(
+  userId: string,
+  trigger: DashboardGuidanceTrigger,
+  options: DashboardGuidanceRefreshJobOptions = {},
+) {
   const teachingSessionId = currentTeachingSessionId() ?? undefined;
   const bucket = Math.floor(Date.now() / 60_000);
+  const dedupeId = typeof options.dedupeId === 'string' ? options.dedupeId.trim() : '';
   return enqueueBackgroundJob({
     jobType: DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
     payload: {
@@ -122,7 +139,7 @@ export function enqueueDashboardGuidanceRefreshJob(userId: string, trigger: Dash
       teachingSessionId,
       context: captureBackgroundJobContext({ userId, sessionId: teachingSessionId }),
     } as DashboardGuidanceRefreshJobPayload,
-    dedupeKey: `${DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE}:${userId}:${trigger}:${bucket}`,
+    dedupeKey: `${DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE}:${userId}:${trigger}:${dedupeId || bucket}`,
     maxAttempts: 1,
   });
 }

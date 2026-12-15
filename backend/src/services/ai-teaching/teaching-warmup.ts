@@ -26,7 +26,7 @@ const WARMUP_RESULT_STATUSES = new Set(['mastered', 'learning']);
  * 与 `mapReviewStatusToRating` 的口径对齐：unaided→easy(0.9)、with-hint→hard(0.5)、failed→again(0.5)。
  * "给了多少帮助才想起来"是 desirable difficulty 的直接观测量，比"是否答出"二分更有信息量。
  */
-const WARMUP_RECALL_TO_STATUS: Record<'unaided' | 'with-hint' | 'failed', { status: string; progress: number }> = {
+export const WARMUP_RECALL_TO_STATUS: Record<'unaided' | 'with-hint' | 'failed', { status: string; progress: number }> = {
   unaided: { status: 'mastered', progress: 100 },
   'with-hint': { status: 'learning', progress: 50 },
   failed: { status: 'not-recalled', progress: 0 },
@@ -127,6 +127,32 @@ export function pendingWarmupForModel(plan: ReviewPlan | null | undefined): Revi
  * 于是 `scenario.memoryWarmup` 恒为 null——提示词的温故规则成了死代码，结果也永远摘不到。
  * 计划持久化在 `sessionArtifacts.memoryWarmup`（开课建立、随回合合并结果），这里必须回填。
  */
+/** 决策模型判回的 recall 档位 → 与结构化通道同口径的 {status, progress}（P1-4①）。 */
+export function warmupRecallOutcome(recall: string | null | undefined): { status: string; progress: number } | null {
+  if (recall !== 'unaided' && recall !== 'with-hint' && recall !== 'failed') return null;
+  const mapped = WARMUP_RECALL_TO_STATUS[recall];
+  return { status: mapped.status, progress: mapped.progress };
+}
+
+/**
+ * 选出「上一轮已问出、本轮学生刚作答」的温故点（P1-4②）。
+ * 必须传 updatedMessages（含本轮用户消息）；传 session.messages 会慢一拍，
+ * 拿下一轮无关回复去判上一轮的温故。
+ */
+export function pickWarmupRecoveryTarget(
+  plan: ReviewPlan | null | undefined,
+  messages: Array<{ role?: string; timestamp?: string }> | null | undefined,
+): ReviewPlanItem | null {
+  const items = Array.isArray(plan?.items) ? plan!.items : [];
+  const list = Array.isArray(messages) ? messages : [];
+  const askedEarlier = items.filter((item) => item?.askedAt && !item?.outcome?.status);
+  return askedEarlier.find((item) => list.some((msg) => {
+    if (msg?.role !== 'user') return false;
+    const at = Date.parse(String(msg.timestamp || ''));
+    return Number.isFinite(at) && at > Date.parse(String(item.askedAt));
+  })) ?? null;
+}
+
 export function resolveTurnMemoryWarmup(
   sessionArtifacts: Record<string, unknown> | null | undefined,
 ): ReviewPlan | null {
@@ -244,7 +270,11 @@ export function mergeWarmupOutcomes(
   return {
     ...plan,
     items: plan.items.map((item) => {
-      const update = byKey.get(warmupKeyOf(item.label || item.conceptKey));
+      // P1-4③：更新侧按提取出的规范 conceptKey 建索引；查询必须同样按 conceptKey，
+      // 仅当计划项缺 conceptKey 或调用方按 label 传键时才回落 label（此前只查 label||conceptKey，
+      // label 与 conceptKey 不同就静默丢掉全部温故结果）。
+      const update = byKey.get(warmupKeyOf(String(item.conceptKey || '')))
+        ?? (item.label ? byKey.get(warmupKeyOf(item.label)) : undefined);
       if (!update) return item;
       return { ...item, outcome: { status: update.status, progress: update.progress, reviewedAt } };
     }),

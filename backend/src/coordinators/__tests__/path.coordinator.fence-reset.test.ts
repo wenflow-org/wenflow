@@ -37,8 +37,8 @@ describe('resetGenerationRunFenceForRetry（瞬态重试围栏解除）', () => 
     expect(pathsOp.data).toEqual({ activeGenerationRunId: 'run_1' });
   });
 
-  it('复位失败（DB 错误）→ 不抛出（重试按原链路继续，不阻断）', async () => {
+  it('复位失败（DB 错误）→ 返回 false（由调用方决定是否退避重试）', async () => {
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error('db busy'));
-    await expect(resetGenerationRunFenceForRetry('lp_1', 'run_1')).resolves.toBeUndefined();
+    await expect(resetGenerationRunFenceForRetry('lp_1', 'run_1')).resolves.toBe(false);
   });
 });

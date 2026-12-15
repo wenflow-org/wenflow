@@ -292,6 +292,11 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
     delete teachingOutput.diagram;
   }
 
+  // 模型本轮显式要视觉（visualIntent.need=true）：生成式白板的增量更新判据要读它。
+  // 有板时下面会把这条意图从输出里删掉（一次性配图由板书承载，不留不会兑现的承诺），
+  // 但删除发生在前的话，后面 `teacherExplicitVisual` 恒为 false →「已有 visual-canvas 旧板 +
+  // 模型显式要求更新」的增量分支永远不可达（P2-1）。故在任何删除之前快照该判据。
+  const teacherExplicitVisual = teachingOutput.visualIntent?.need === true;
   // 有板时视觉由板书承载：模型若仍交了视觉意图，平台不会出图（下方节点只在无板时跑），
   // 留着这条意图等于给前端/日志一个不会兑现的承诺——直接丢。
   if (board && teachingOutput.visualIntent) {
@@ -531,7 +536,6 @@ export async function applyTurnVisualsPipeline(ctx: Record<string, unknown>): Pr
   const prevSpec = board?.figure?.kind === 'visual-canvas'
     ? (board.figure.maskedSpec as Record<string, unknown>)
     : null;
-  const teacherExplicitVisual = teachingOutput.visualIntent?.need === true;
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue

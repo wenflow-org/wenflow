@@ -60,6 +60,12 @@ export interface ClosureGateInput {
   capGraceUsed?: boolean;
 }
 
+/** 引擎侧「为什么放行完成」的释放理由——收束入口 evaluateSessionClosable 必须同源认账（P0-6）。 */
+export type CompletionGateRelease = 'same-question-cap' | 'absolute-cap' | 'forced-loop-break';
+
+/** teachingState 上持久化的释放标记键（commit-state 写、evaluateSessionClosable 读）。 */
+export const COMPLETION_GATE_RELEASE_KEY = 'completionGateRelease';
+
 export interface ClosureGateDecision {
   /** true = 本回合压住完成信号，延迟一轮 */
   defer: boolean;
@@ -69,6 +75,8 @@ export interface ClosureGateDecision {
   questionKey: string | null;
   /** true = 这是绝对上限后的最后一次宽限延迟（只发生一次） */
   capGrace?: boolean;
+  /** 非 defer 时：放行依据（同题延迟到顶 / 全会话延迟到顶）；正常放行为 null/缺省 */
+  release?: Exclude<CompletionGateRelease, 'forced-loop-break'> | null;
 }
 
 /** 全会话延迟总上限：防止「老师每回合都换一道新题」把课拖到永不收敛 */
@@ -113,13 +121,13 @@ export function shouldDeferCompletionForClosure(input: ClosureGateInput): Closur
     if (gateReason && !input.capGraceUsed) {
       return { defer: true, reason: gateReason, questionKey, capGrace: true };
     }
-    return { defer: false, reason: null, questionKey };
+    return { defer: false, reason: null, questionKey, release: 'absolute-cap' };
   }
   // 同一道题被延迟到上限后放行；换了一道新题则重新获得延迟额度
   const sameQuestion = !!questionKey && questionKey === normalizeQuestionKey(String(input.previousDeferredQuestion || ''));
   const sameQuestionDeferrals = sameQuestion ? Number(input.priorDeferralsForSameQuestion) || 0 : 0;
   if (sameQuestionDeferrals >= COMPLETION_DEFERRAL_CAP) {
-    return { defer: false, reason: null, questionKey };
+    return { defer: false, reason: null, questionKey, release: 'same-question-cap' };
   }
   if (gateReason) {
     return { defer: true, reason: gateReason, questionKey };
@@ -212,7 +220,16 @@ export function evaluateSessionClosable(input: {
   const state = input.teachingState || {};
   // 已闭合的课：待答/末答判据全部失效（题已不可答），由契约门兜底。
   if (input.sessionAlreadyClosed) return { closable: true };
-  if (state.pendingCheckpoint && !input.allowOpenQuestion) {
+  // P0-6 同源：引擎本回合若按「同题到顶2次 / 全会话到顶6次 / 收尾循环打断」释放了完成信号，
+  // 收束入口必须按同一释放理由认账，不能引擎刚放行、用户一点结算就 409。
+  const persistedRelease = (state as Record<string, unknown>)[COMPLETION_GATE_RELEASE_KEY];
+  // 三种 release 都要认（含 forced-loop-break，与 CompletionGateRelease 类型同源）；旧键
+  // closureLoopBreakReleased 继续兼容——历史会话/旧写侧只有它。
+  const engineReleased = persistedRelease === 'same-question-cap'
+    || persistedRelease === 'absolute-cap'
+    || persistedRelease === 'forced-loop-break'
+    || state.closureLoopBreakReleased === true;
+  if (state.pendingCheckpoint && !input.allowOpenQuestion && !engineReleased) {
     return {
       closable: false,
       code: 'FINALIZATION_PENDING_CHECKPOINT',
@@ -234,9 +251,9 @@ export function evaluateSessionClosable(input: {
   // 收尾循环打断（2026-11-13 u07 实证）与延迟预算放行同源认账：引擎强制放行完成信号时
   // 会落 closureLoopBreakReleased，这里不再按末句问号拦 409（未答末问由
   // buildClosureAudit / appendClosureFollowUp 写进总结 actionPlan，与 backstop 同约定）。
-  const closureBackstopReleased = (Number(state.completionDeferrals) >= COMPLETION_DEFERRAL_ABSOLUTE_CAP
-    && state.completionCapGraceUsed === true)
-    || state.closureLoopBreakReleased === true;
+  const closureBackstopReleased = engineReleased
+    || (Number(state.completionDeferrals) >= COMPLETION_DEFERRAL_ABSOLUTE_CAP
+      && state.completionCapGraceUsed === true);
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i];
     if (message?.role === 'user') break;

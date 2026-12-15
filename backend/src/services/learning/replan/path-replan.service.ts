@@ -257,8 +257,8 @@ async function redesignMilestoneRange(
 }
 
 /** 多阶段重排后台执行体：预检 → 逐阶段重设计 → 收尾 run（heartbeat 由 interval 维持） */
-async function executeDownstreamReplan(context: DownstreamReplanContext): Promise<void> {
-  const { pathId, fromStageNumber, stageCount, data, learnerReplanProjection, runId } = context;
+export async function executeDownstreamReplan(context: DownstreamReplanContext): Promise<void> {
+  const { pathId, userId, fromStageNumber, stageCount, data, learnerReplanProjection, runId } = context;
   const stopHeartbeat = startGenerationHeartbeat(pathId, runId);
   try {
     // 执行期重读路径（请求期快照可能已被其它后台写触碰；以执行期一致状态为准）
@@ -343,6 +343,16 @@ async function executeDownstreamReplan(context: DownstreamReplanContext): Promis
       });
       // #238：多阶段重排的成功收尾同样负责复位被抢占 core 留下的陈旧 'generating'。
       await restorePathStatusAfterRunSettled(tx, pathId, runId, 'active');
+    });
+
+    // P2-2：多阶段重排是在后台作业里异步改写各阶段任务的。请求入口的
+    // refreshInBackground 发生在**入队前**（任务还没真正改），不能代表完成态；
+    // 不补这一下，Dashboard 引导快照会停在重排前的旧路径上，直到下一次无关事件刷新。
+    // 只在成功收尾后触发：失败/冲突走 catch（不误报已重排）。
+    // 完成态必须避开请求期那次 'path-replanned' 的分钟桶去重键（同分钟完成会被复用成旧行），
+    // 用 runId 派生唯一 dedupeId：同一重排 run 幂等，不同 run / 请求期不互相吞。
+    dashboardGuidanceSnapshotService.refreshInBackground(userId, 'path-replanned', {
+      dedupeId: `replan-complete:${runId}`,
     });
   } catch (error) {
     if (isPathMutationConflictError(error)) {
@@ -865,4 +875,3 @@ export async function rollbackPathReplan(data: {
     warnings: plan.warnings,
   };
 }
-

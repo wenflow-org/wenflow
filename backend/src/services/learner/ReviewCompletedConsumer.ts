@@ -338,6 +338,10 @@ export class ReviewCompletedConsumer {
             userId: userId,
             sessionId: data.sessionId || null,
             evidenceType: 'review:completed',
+            // 来源路径与 memory_traces.pathId 同源（会话 → 路径）：概念归并的归属路径
+            // （attachOriginPaths / pathTitles）读的是 learner_evidence.pathId，此前只写了
+            // sessionId 没写 pathId，归属路径永远取不到——复习证据是路径上下文的一手来源。
+            pathId: sessionPathId,
             actorType,
             sourceType: reviewProvenance.sourceType,
             scorerType: reviewProvenance.scorerType,

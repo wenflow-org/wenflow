@@ -634,14 +634,41 @@ export class TeachingSessionRepository {
   async abandonSessionFinalization(sessionId: string, endReason: string): Promise<TeachingSessionRecord> {
     const current = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
     if (!current) throw new Error(`异常闭课失败：会话不存在 ${sessionId}`);
+    // P1-5：迟到的 end_only / beacon 不得把已 completed（或已 abandoned）的会话覆盖成 abandoned。
+    // 幂等返回当前终态，不降级、不递增 revision。
+    if (current.status === 'completed' || current.status === 'abandoned') {
+      return mapRecordHydrated(current, { lazy: true });
+    }
+    // 另一条正常收束/回合仍持有有效操作租约时同样不得抢写（无租约的 finalizing 视为陈旧可收）。
+    const nowDate = simulatedNowOr();
+    const leaseActive = !!current.operationId
+      && !!current.operationLeaseExpiresAt
+      && new Date(current.operationLeaseExpiresAt).getTime() > nowDate.getTime();
+    if (leaseActive) {
+      return mapRecordHydrated(current, { lazy: true });
+    }
     let teachingState: Record<string, unknown> = {};
     try { teachingState = JSON.parse(current.teachingState || '{}') as Record<string, unknown>; } catch { /* 坏 state 按空处理 */ }
-    const mergedTeachingState = JSON.stringify({ ...teachingState, endReason });
+    const artifacts = teachingState.sessionArtifacts && typeof teachingState.sessionArtifacts === 'object' && !Array.isArray(teachingState.sessionArtifacts)
+      ? teachingState.sessionArtifacts as Record<string, unknown>
+      : {};
+    const mergedTeachingState = JSON.stringify({
+      ...teachingState,
+      endReason,
+      // P1-5：读侧（AITeachingCoordinator / teaching-session-end / classroom-flow）统一读
+      // sessionArtifacts.endReason；此前只写顶层 → 读侧永远拿不到弃课理由。
+      sessionArtifacts: { ...artifacts, endReason },
+    });
     const updated = await prisma.teaching_sessions.updateMany({
-      where: { id: sessionId },
+      where: {
+        id: sessionId,
+        status: current.status,
+        revision: current.revision,
+        ...(current.operationId ? { operationId: current.operationId } : { operationId: null }),
+      },
       data: {
         status: 'abandoned',
-        endTime: simulatedNowOr(),
+        endTime: nowDate,
         teachingState: mergedTeachingState,
         operationId: null,
         operationKind: null,
@@ -650,7 +677,19 @@ export class TeachingSessionRepository {
         updatedAt: new Date(),
       },
     });
-    if (updated.count !== 1) throw new Error(`异常闭课落库失败：更新 0 行 ${sessionId}`);
+    if (updated.count !== 1) {
+      const latest = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
+      if (!latest) throw new Error(`会话不存在 ${sessionId}`);
+      // 并发中已被正常收束（completed/abandoned）或已有新租约：不覆盖，返回最新状态。
+      if (latest.status === 'completed' || latest.status === 'abandoned') {
+        return mapRecordHydrated(latest, { lazy: true });
+      }
+      if (latest.operationId && latest.operationLeaseExpiresAt
+        && new Date(latest.operationLeaseExpiresAt).getTime() > nowDate.getTime()) {
+        return mapRecordHydrated(latest, { lazy: true });
+      }
+      throw new Error(`异常闭课落库失败：更新 0 行 ${sessionId}`);
+    }
     const session = await prisma.teaching_sessions.findUnique({ where: { id: sessionId } });
     if (!session) throw new Error(`会话不存在 ${sessionId}`);
     return mapRecordHydrated(session, { lazy: true });

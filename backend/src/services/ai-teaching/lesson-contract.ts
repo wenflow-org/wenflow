@@ -120,6 +120,8 @@ export interface LessonEvidence {
   /** 作答次数（看板投影为 0；缺省历史行按 1 处理） */
   attempts: number;
   independent: boolean;
+  /** T7d：复习/全局已掌握 KC 的软覆盖（不冒充独立作答；仅当课前已掌握且当前看板仍 mastered） */
+  softIndependent?: boolean;
   correct: boolean;
   at: string;
   /** 回合引用：检查点行自带 turn 时用它，否则回落到最近教学回合数 */
@@ -161,6 +163,8 @@ export interface ExitTicket {
   askedAt: string;
   status: 'pending' | 'passed' | 'failed';
   attempts: number;
+  /** 本课第几道新终检题（全局序号，1 起）；与单题作答次数 attempts 分离（P0-5） */
+  sequence?: number;
   judgedBy?: 'code' | 'model-rubric' | 'model-reference';
   passed?: boolean;
   answeredAt?: string;
@@ -175,6 +179,8 @@ export interface LessonContractEvaluation {
   independentKcs: string[];
   independentCount: number;
   requiredIndependent: number;
+  /** 通过「课前已掌握 + 当前看板 mastered」软覆盖独立证据缺口的 KC（审计透明） */
+  softCoveredKcs: string[];
   reasons: string[];
 }
 
@@ -194,6 +200,8 @@ export interface LessonReport extends LessonContractEvaluation {
     asked: boolean;
     passed: boolean;
     attempts: number;
+    /** 本课第几道新终检题（全局序号）；旧数据缺省 */
+    sequence?: number;
     conceptName: string | null;
     judgedBy: string | null;
     question: string | null;
@@ -503,7 +511,7 @@ export function isKcMentioned(kcName: string, taughtText: string): boolean {
   return tokens.some((token) => hay.includes(normalizeForMention(token)));
 }
 
-function matchKc(contract: LessonContract, rawName: unknown, rawKcId?: unknown): LessonCoreKc | null {
+export function matchKc(contract: LessonContract, rawName: unknown, rawKcId?: unknown): LessonCoreKc | null {
   const kcId = String(rawKcId ?? '').trim();
   if (kcId) {
     const byId = contract.coreKcs.find((kc) => kc.kcId === kcId);
@@ -541,6 +549,8 @@ export function collectLessonEvidence(input: {
    * 一次都没被提到，就不算已覆盖（2026-11-26）。不给（null/缺省）时保持旧行为。
    */
   taughtText?: string | null;
+  /** T7d：课前（initialKnowledgeState）已 mastered 的 KC 名——复习 KC 软覆盖依据 */
+  priorMasteredKcs?: string[];
 }): LessonEvidence[] {
   const now = input.now || new Date().toISOString();
   const turn = Math.max(0, Number(input.teachingTurns) || 0);
@@ -621,6 +631,9 @@ export function collectLessonEvidence(input: {
       turn: turnRef,
     });
   });
+  const priorMasteredNames = new Set((Array.isArray(input.priorMasteredKcs) ? input.priorMasteredKcs : [])
+    .map((name) => normalizeName(name))
+    .filter(Boolean));
   const points = Array.isArray(input.knowledgeState) ? input.knowledgeState : [];
   for (const point of points) {
     if (!point || typeof point !== 'object') continue;
@@ -639,6 +652,9 @@ export function collectLessonEvidence(input: {
       firstAttempt: false,
       attempts: 0,
       independent: false,
+      // T7d 保守软覆盖：仅当该 KC 课前已掌握（复习 KC）且当前看板仍 mastered 时，
+      // 才允许把看板掌握作为独立证据缺口的软放行；正常新课（课前 pending）完全不受影响。
+      ...(priorMasteredNames.has(normalizeName(kc.name)) ? { softIndependent: true } : {}),
       correct: true,
       at: now,
       turn,
@@ -661,12 +677,14 @@ export function evaluateLessonContract(input: {
       independentKcs: [],
       independentCount: 0,
       requiredIndependent: 0,
+      softCoveredKcs: [],
       reasons: [],
     };
   }
   const coveredKcs: string[] = [];
   const missingKcs: string[] = [];
   const independentKcs: string[] = [];
+  const softCoveredKcs: string[] = [];
   for (const kc of contract.coreKcs) {
     const rows = input.evidence.filter((item) => item.correct && (
       (kc.kcId && item.kcId === kc.kcId)
@@ -674,7 +692,10 @@ export function evaluateLessonContract(input: {
     ));
     if (rows.length > 0) coveredKcs.push(kc.name);
     else missingKcs.push(kc.name);
-    if (rows.some((item) => item.independent)) independentKcs.push(kc.name);
+    const hasHardIndependent = rows.some((item) => item.independent);
+    const hasSoftIndependent = rows.some((item) => item.softIndependent === true);
+    if (hasHardIndependent || hasSoftIndependent) independentKcs.push(kc.name);
+    if (hasSoftIndependent && !hasHardIndependent) softCoveredKcs.push(kc.name);
   }
   const independentCount = independentKcs.length;
   const reasons: string[] = [];
@@ -696,6 +717,7 @@ export function evaluateLessonContract(input: {
     independentKcs,
     independentCount,
     requiredIndependent: contract.minIndependentEvidence,
+    softCoveredKcs,
     reasons,
   };
 }
@@ -713,8 +735,13 @@ export function buildLessonReport(input: {
   const ticket = input.exitTicket && typeof input.exitTicket === 'object' ? input.exitTicket : null;
   const ticketAsked = !!ticket;
   const ticketPassed = ticket?.status === 'passed';
+  // P0-5：attempts 是单题作答次数；sequence 才是本课第几道新题（旧数据缺省回落 attempts）。
+  const ticketSequence = Math.max(1, Number(ticket?.sequence ?? ticket?.attempts) || 1);
+  // T6 防死锁：终检两次都不通过（额度耗尽）后，该通道视为已关闭——契约看独立证据本身，
+  // 不再让一条无法重开的终检把结算永久钉在 409。待作答/还有重试额度时仍照旧拦。
+  const ticketExhausted = ticket?.status === 'failed' && ticketSequence >= MAX_EXIT_TICKET_ATTEMPTS;
   const reasons = [...input.evaluation.reasons];
-  if (ticketAsked && !ticketPassed) {
+  if (ticketAsked && !ticketPassed && !ticketExhausted) {
     // detail 里可能带「正确 A」这类答案键（teaching-checkpoint 生成），只留服务端审计；
     // report.reasons 会原样回给客户端并显示在结算门禁上，不能把正确选项泄给学员。
     reasons.push(ticket?.status === 'failed'
@@ -724,7 +751,7 @@ export function buildLessonReport(input: {
   return {
     ...input.evaluation,
     // 结课报告口径：课末终检一旦发出，就是完成前的最后一道验证——未通过/未作答不算达成。
-    met: input.evaluation.met && (!ticketAsked || ticketPassed),
+    met: input.evaluation.met && (!ticketAsked || ticketPassed || ticketExhausted),
     reasons,
     generatedAt: input.now || new Date().toISOString(),
     teachingTurns: input.teachingTurns,
@@ -742,6 +769,7 @@ export function buildLessonReport(input: {
             asked: true,
             passed: ticketPassed,
             attempts: Math.max(1, Number(ticket?.attempts) || 1),
+            sequence: ticketSequence,
             conceptName: ticket?.conceptName || null,
             judgedBy: ticket?.judgedBy || null,
             question: ticket?.question || null,

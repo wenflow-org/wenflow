@@ -167,9 +167,22 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
     expect(tx.learner_evidence.create).toHaveBeenCalledTimes(1)
     expect(tx.memory_traces.upsert).toHaveBeenCalledTimes(1)
     expect(tx.learner_evidence.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ evidenceKey: 'review:result:光合作用', sessionId: 'ts-1' }) })
+      expect.objectContaining({ data: expect.objectContaining({ evidenceKey: 'review:result:光合作用', sessionId: 'ts-1', pathId: 'path-1' }) })
     )
     expect(tx.domain_event_inbox.create).toHaveBeenCalledTimes(1)
+  })
+
+  // B1 / P1-10：learner_evidence.pathId 必须与 memory_traces.pathId 同源（事务内从同一
+  // sessionPathId 写入）。概念归并的 attachOriginPaths 按 learner_evidence.pathId 取
+  // 归属路径标题（pathTitles）；此前证据行不带 pathId，归属路径永远为空。
+  it('learner_evidence.pathId 与 memory_traces.pathId 同源（会话所属路径）', async () => {
+    await new ReviewCompletedConsumer().handle(event('evt-path', 1_700_000_000_000))
+
+    const evidenceData = tx.learner_evidence.create.mock.calls[0][0].data
+    const traceCreate = tx.memory_traces.upsert.mock.calls[0][0].create
+    expect(evidenceData.pathId).toBe('path-1')
+    expect(traceCreate.pathId).toBe('path-1')
+    expect(evidenceData.sessionId).toBe('ts-1')
   })
 
   it('FSRS 调度基准 = 事件 occurredAt 而非处理时刻（C4 时钟漏点：模拟日历下 dueAt 不漂移）', async () => {

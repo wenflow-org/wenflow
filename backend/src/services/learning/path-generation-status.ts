@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { runWithTransaction, type TransactionHost } from '../../utils/with-transaction';
 import { PATH_GENERATION_LEASE_MS } from '../../modules/virtual-lab/lease-protocol';
+import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
 
 export type PathGenerationPhase = 'core' | 'stageDesign';
 export type PathGenerationRunStatus = 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled';
@@ -34,6 +35,109 @@ export interface RetryDecision {
   retryType: PathGenerationRetryType | null;
   /** incomplete：#241「生成任务报成功、但路径仍留零任务阶段」——需要追加式补齐，不是完成态 */
   reason: 'failed' | 'stale' | 'not-failed' | 'completed' | 'incomplete';
+}
+
+/** 渐进式阶段设计判定需要的最小里程碑形状（详情/概览查询只取 stageNumber + subtasks）。 */
+export interface ProgressiveDesignMilestoneLike {
+  stageNumber: number;
+  /** 里程碑完成态（与 progressiveDesignTarget 的 status != completed 口径对齐；可选）。 */
+  status?: string | null;
+  subtasks: Array<{ status?: string | null }>;
+}
+
+/**
+ * 路径级渐进模式判定（lifecycle / 重试门禁 / 自动重试共用，禁止再各自读全局开关或裸解析模板）。
+ *
+ * 口径：
+ *  1. 模板 `_generation.progressive` 显式为 boolean → 以它为准；
+ *  2. 缺省（旧模板 / 首次阶段设计完成前）：若已有阶段设计产物（stageDesigns / kcAnnotation /
+ *     stageDesign=succeeded）→ 老 eager 路径 → false；否则回落全局开关（默认渐进，覆盖首次
+ *     阶段设计尚未落 `progressive: true` 的窗口）；
+ *  3. 模板损坏 → 回落全局开关。
+ */
+export function isProgressivePathTemplate(aiPromptTemplate: string | null | undefined): boolean {
+  if (aiPromptTemplate) {
+    try {
+      const template = JSON.parse(aiPromptTemplate) as {
+        _generation?: Record<string, unknown>;
+        stageDesigns?: unknown;
+        kcAnnotation?: unknown;
+      } | null;
+      const explicit = template?._generation?.progressive;
+      if (typeof explicit === 'boolean') return explicit;
+      const hasStageDesigns = !!template?.stageDesigns
+        && typeof template.stageDesigns === 'object'
+        && Object.keys(template.stageDesigns as Record<string, unknown>).length > 0;
+      const hasKcAnnotation = !!template?.kcAnnotation && typeof template.kcAnnotation === 'object';
+      if (hasStageDesigns || hasKcAnnotation || template?._generation?.stageDesign === 'succeeded') {
+        return false;
+      }
+    } catch {
+      // 损坏模板回落到全局开关
+    }
+  }
+  return isProgressiveStageDesignEnabled();
+}
+
+/** 阶段完成判据（lifecycle 与 progressiveDesignTarget 必须共用）：
+ *  里程碑 status=completed，或已有任务且所有任务都 completed。 */
+export function isProgressiveMilestoneComplete(
+  milestone: ProgressiveDesignMilestoneLike | null | undefined
+): boolean {
+  if (!milestone) return false;
+  if (milestone.status === 'completed') return true;
+  const tasks = Array.isArray(milestone.subtasks) ? milestone.subtasks : [];
+  return tasks.length > 0 && tasks.every((task) => task?.status === 'completed');
+}
+
+/**
+ * 找出渐进式下「最早一个未完成阶段」。返回 null=全部完成/无阶段；
+ * needsDesign=true 表示该阶段 0 任务，是真实待设计缺口。
+ */
+export function findProgressiveDesignTarget<T extends ProgressiveDesignMilestoneLike>(
+  milestones: T[] | null | undefined
+): { milestone: T; needsDesign: boolean } | null {
+  const ordered = [...(Array.isArray(milestones) ? milestones : [])]
+    .sort((a, b) => Number(a?.stageNumber || 0) - Number(b?.stageNumber || 0));
+  for (const milestone of ordered) {
+    const tasks = Array.isArray(milestone?.subtasks) ? milestone.subtasks : [];
+    if (isProgressiveMilestoneComplete(milestone)) continue;
+    return { milestone, needsDesign: tasks.length === 0 };
+  }
+  return null;
+}
+
+/**
+ * P1-3①：渐进式路径「下一个该设计的阶段」判定（纯函数，详情/概览与重试门禁共用口径）。
+ *
+ * 渐进式语义是「到哪设计哪」：未来阶段为空是正常状态，不能当缺陷；
+ * 但**最早未完成阶段**为空则是真实的待设计缺口（例如 stage N 完成后
+ * triggerNextStageDesign 入队丢失/旧 completed 幂等键挡住）。
+ *  - 已完成阶段（有任务且全部 completed）跳过；
+ *  - 首个未完成阶段0任务 → true（需要设计）；
+ *  - 首个未完成阶段已有任务 → false（正在学习/待完成，不是设计缺口）；
+ *  - 全部完成 / 无阶段 → false。
+ */
+export function needsProgressiveStageDesign(
+  milestones: ProgressiveDesignMilestoneLike[] | null | undefined
+): boolean {
+  return findProgressiveDesignTarget(milestones)?.needsDesign === true;
+}
+
+/**
+ * 渐进式重试门禁（lifecycle 与 getPathGenerationRetry 必须共用）：
+ * 没有待设计目标（当前阶段已有任务/全部完成）时，不对外报 stageDesign 可重试，
+ * 否则 PATCH /retry 会先放行再被 retryPathEnrichment 抛「阶段任务已经准备完成」→ 400。
+ */
+export function applyProgressiveStageDesignRetryGate(
+  decision: RetryDecision,
+  progressive: boolean,
+  progressiveNeedsDesign: boolean
+): RetryDecision {
+  if (progressive && decision.allowed && decision.retryType === 'stageDesign' && !progressiveNeedsDesign) {
+    return { allowed: false, retryType: null, reason: 'completed' };
+  }
+  return decision;
 }
 
 export interface PathGenerationRollbackSnapshotV1 {

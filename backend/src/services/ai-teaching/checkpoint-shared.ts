@@ -7,7 +7,7 @@
  */
 import { createHash } from 'crypto';
 import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
-import type { BranchState, ExitTicket, LessonContract, LessonReport } from './lesson-contract';
+import type { BranchState, DialogueSemanticEvidence, ExitTicket, LessonContract, LessonReport } from './lesson-contract';
 import type { SupplementSlot } from './teaching-supplement.service';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import type { BoardState } from './board-state';
@@ -85,6 +85,23 @@ export interface SessionArtifacts {
   frozenTeachingPrefix?: unknown;
   completionTargets?: unknown[];
   [key: string]: unknown;
+}
+
+/**
+ * 读取跨回合认知对话语义证据（P0-4）：写入侧在 sessionArtifacts.dialogueEvidence
+ * （teaching-turn-engine.commit-state.ts），读取侧必须同层读；顶层旧键仅作兼容回退。
+ * 此前 evaluation / phase 读顶层 previousTeachingState.dialogueEvidence → 恒空，
+ * dialogue 课每轮丢掉上一轮全部独立证据。
+ */
+export function resolveDialogueEvidence(
+  teachingState: Record<string, unknown> | null | undefined,
+  sessionArtifacts?: Record<string, unknown> | null,
+): DialogueSemanticEvidence[] {
+  const artifacts = sessionArtifacts ?? parseSessionArtifacts(teachingState);
+  const nested = (artifacts as { dialogueEvidence?: unknown } | null | undefined)?.dialogueEvidence;
+  if (Array.isArray(nested)) return nested as DialogueSemanticEvidence[];
+  const legacy = teachingState?.dialogueEvidence;
+  return Array.isArray(legacy) ? legacy as DialogueSemanticEvidence[] : [];
 }
 
 export function parseSessionArtifacts(teachingState: Record<string, unknown> | null | undefined): SessionArtifacts {

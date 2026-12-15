@@ -3,6 +3,23 @@
  * 窗口/散列、目标选择、到期判定、幂等排期、失败降级与答案键不下发。
  */
 import type { LessonReport } from '../../ai-teaching/lesson-contract';
+
+// B3 / P1-12：干预模式 applyReview 后必须走与 schedulers.ts review:completed 同源的
+// 画像缓存失效 + 快照刷新。这里拦下共享刷新链路的两侧依赖，断言调用口径与顺序。
+const mockProfileClear = jest.fn();
+const mockSnapshotInvalidate = jest.fn();
+const mockSnapshotRefresh = jest.fn();
+jest.mock('../LearnerProfileService', () => ({
+  __esModule: true,
+  learnerProfileService: { clear: (...args: unknown[]) => mockProfileClear(...args) },
+}));
+jest.mock('../LearnerSnapshotRefreshService', () => ({
+  __esModule: true,
+  learnerSnapshotRefreshService: {
+    invalidate: (...args: unknown[]) => mockSnapshotInvalidate(...args),
+    refresh: (...args: unknown[]) => mockSnapshotRefresh(...args),
+  },
+}));
 import {
   RETENTION_PROBE_FAILED_MASTERY,
   RETENTION_PROBE_MAX_HOURS,
@@ -20,6 +37,13 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const T0 = new Date('2026-11-19T08:00:00.000Z');
+
+beforeEach(() => {
+  mockProfileClear.mockClear();
+  mockSnapshotInvalidate.mockClear();
+  mockSnapshotRefresh.mockClear();
+  mockSnapshotRefresh.mockResolvedValue(undefined);
+});
 
 function makeDeps(overrides: Partial<RetentionProbeDeps> = {}) {
   const rows = new Map<string, { projectionKey: string; payload: string }>();
@@ -247,6 +271,60 @@ describe('RetentionProbeService.answer', () => {
     expect(evidence).toEqual([{ passed: true, judgedBy: 'code', conceptKey: probe.conceptKey }]);
     expect(failed).toEqual([]);
     expect(passedReviews).toEqual([probe.conceptKey]);
+  });
+
+  // B3 / P1-12：intervention 分支直接调 reviewCompletedConsumer.applyReview，绕过了
+  // schedulers 的 review:completed 消费包装。若不补刷新，复习导致的 trace 变化要等
+  // 5min 内存 / 10min 持久化投影缓存窗口才在画像与首页快照可见。
+  it('intervention 模式：答错后执行 clear + invalidate + await refresh（与 schedulers 同源，pathId 口径）', async () => {
+    const { service, probe, dueAt } = await dueProbe();
+    await service.answer('u1', probe.id, 'B', { now: dueAt, mode: 'intervention' });
+
+    expect(mockProfileClear).toHaveBeenCalledWith('u1');
+    expect(mockSnapshotInvalidate).toHaveBeenCalledWith('u1');
+    expect(mockSnapshotRefresh).toHaveBeenCalledWith({
+      userId: 'u1',
+      pathId: 'p1',
+      scope: 'path',
+      lastEventId: `retention-probe:${probe.id}`,
+      lastEventAt: dueAt,
+    });
+    // 顺序：先 clear 画像缓存 → invalidate 快照 → 再 await refresh 重算
+    expect(mockProfileClear.mock.invocationCallOrder[0])
+      .toBeLessThan(mockSnapshotInvalidate.mock.invocationCallOrder[0]);
+    expect(mockSnapshotInvalidate.mock.invocationCallOrder[0])
+      .toBeLessThan(mockSnapshotRefresh.mock.invocationCallOrder[0]);
+  });
+
+  it('intervention 模式：答对后同样刷新画像缓存与快照', async () => {
+    const { service, probe, dueAt } = await dueProbe();
+    await service.answer('u1', probe.id, 'A', { now: dueAt, mode: 'intervention' });
+
+    expect(mockProfileClear).toHaveBeenCalledWith('u1');
+    expect(mockSnapshotInvalidate).toHaveBeenCalledWith('u1');
+    expect(mockSnapshotRefresh).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'u1',
+      pathId: 'p1',
+      scope: 'path',
+      lastEventAt: dueAt,
+    }));
+  });
+
+  it('observation 模式（默认）不触发任何缓存失效 / 快照刷新', async () => {
+    const { service, probe, dueAt } = await dueProbe();
+    await service.answer('u1', probe.id, 'B', { now: dueAt });
+    expect(mockProfileClear).not.toHaveBeenCalled();
+    expect(mockSnapshotInvalidate).not.toHaveBeenCalled();
+    expect(mockSnapshotRefresh).not.toHaveBeenCalled();
+  });
+
+  it('intervention 刷新失败 fail-open：作答仍成功（证据与记忆台账已落库）', async () => {
+    mockSnapshotRefresh.mockRejectedValueOnce(new Error('snapshot rebuild down'));
+    const { service, probe, dueAt } = await dueProbe();
+    const result = await service.answer('u1', probe.id, 'B', { now: dueAt, mode: 'intervention' });
+    expect(result.passed).toBe(false);
+    expect(result.downgraded).toBe(true);
+    expect(mockSnapshotRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('intervention 模式：降级事件被去重吞掉（appliedItems=0）→ downgraded=false，不假报已降级（外部评审 P1.1）', async () => {

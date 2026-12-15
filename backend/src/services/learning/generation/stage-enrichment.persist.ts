@@ -151,6 +151,8 @@ interface StageEnrichmentContext {
   stageDesignOutputs: StageDesignOutputLike[];
   triggerSource: string;
   ctxState: { designedTaskCount: number; anchorGoalNotes: number; kcAnnotation: KcAnnotation | null };
+  /** 本轮 KC 映射落空前读到的最新既有标注；progressive/appendOnly 回退保留用（P0-3）。 */
+  preservedKcAnnotation?: KcAnnotation | null;
   subtaskIdByTaskKey: Map<string, string>;
   kcMappingDegraded: boolean;
   kcMappingError: string | null;
@@ -175,9 +177,80 @@ function existingByTask(container: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * P0-3：progressive/appendOnly 落盘时，本阶段 KC 映射失败/空输出（next 为 null）
+ * 不得覆盖整条路径既有 kcAnnotation——回退保留最新模板里的旧标注；
+ * eager replace 语义不变（本轮映射失败即写 null，由降级标记暴露）。
+ */
+export function resolveKcAnnotationToPersist(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  nextKcAnnotation: KcAnnotation | null | undefined;
+  preservedKcAnnotation?: KcAnnotation | null;
+  previousKcAnnotation?: unknown;
+}): KcAnnotation | null {
+  if (params.nextKcAnnotation) return params.nextKcAnnotation;
+  if (!(params.progressive || params.appendOnly)) return null;
+  if (params.preservedKcAnnotation && typeof params.preservedKcAnnotation === 'object') {
+    return params.preservedKcAnnotation;
+  }
+  const previous = params.previousKcAnnotation;
+  return previous && typeof previous === 'object' ? previous as KcAnnotation : null;
+}
+
+/**
+ * P0-3：progressive/appendOnly 的 stageDesigns 是逐阶段追加的快照，
+ * 落盘必须合并旧+新；eager replace 仍旧整体替换（旧阶段任务已被删除）。
+ */
+export function mergeStageDesignSnapshots(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  previousStageDesigns?: unknown;
+  incomingStageDesigns: Record<string, unknown>;
+}): Record<string, unknown> {
+  if (!(params.progressive || params.appendOnly)) return params.incomingStageDesigns;
+  const previous = params.previousStageDesigns && typeof params.previousStageDesigns === 'object' && !Array.isArray(params.previousStageDesigns)
+    ? params.previousStageDesigns as Record<string, unknown>
+    : {};
+  return { ...previous, ...params.incomingStageDesigns };
+}
+
+/**
+ * P1-3③：_generation 的自动重试/追加预算原为全路径累计且永不重置——
+ * 3 次 append 预算耗尽后，后续阶段不再自动恢复。阶段设计成功即清零，
+ * 让下一阶段的自动恢复重新拥有完整预算（当阶段失败仍由退避档位限流）。
+ */
+export function buildStageDesignSuccessGeneration(
+  previousGeneration: unknown,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const previous = previousGeneration && typeof previousGeneration === 'object' && !Array.isArray(previousGeneration)
+    ? previousGeneration as Record<string, unknown>
+    : {};
+  return {
+    ...previous,
+    ...patch,
+    stageDesignRetryCount: 0,
+    stageDesignAppendCount: 0,
+  };
+}
+
 export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Promise<void> {
     const typedCtx = ctx as unknown as StageEnrichmentContext;
-    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
+    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
+    const kcAnnotationToWrite = resolveKcAnnotationToPersist({
+      progressive,
+      appendOnly,
+      nextKcAnnotation: ctxState.kcAnnotation,
+      preservedKcAnnotation,
+      previousKcAnnotation: parsedTemplate?.kcAnnotation,
+    });
+    const stageDesignsToWrite = mergeStageDesignSnapshots({
+      progressive,
+      appendOnly,
+      previousStageDesigns: parsedTemplate?.stageDesigns,
+      incomingStageDesigns: stageDesignRawOutputs,
+    });
     const normalizedInputRecord = normalizedInput && typeof normalizedInput === 'object'
       ? normalizedInput as Record<string, unknown>
       : {};
@@ -542,8 +615,8 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
           ...(descriptionWithNotes ? { description: descriptionWithNotes } : {}),
           aiPromptTemplate: JSON.stringify({
             ...parsedTemplate,
-            stageDesigns: stageDesignRawOutputs,
-            kcAnnotation: ctxState.kcAnnotation,
+            stageDesigns: stageDesignsToWrite,
+            kcAnnotation: kcAnnotationToWrite,
             ...(capacityOverload ? { capacityOverload } : {}),
             ...(reconciledConservation ? { budgetConservation: reconciledConservation } : {}),
             ...(stageBudgetAudit.ok ? {} : { stageBudgetAudit: stageBudgetAudit.violations }),
@@ -607,8 +680,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
                   },
                 }
               : {}),
-            _generation: {
-              ...(parsedTemplate?._generation && typeof parsedTemplate._generation === 'object' ? parsedTemplate._generation : {}),
+            _generation: buildStageDesignSuccessGeneration(parsedTemplate?._generation, {
               stageDesign: 'succeeded',
               kcMapping: nextKcMapping,
               ...(kcMappingDegraded ? { kcMappingError, kcMappingAt: new Date().toISOString() } : { kcMappingError: null }),
@@ -654,7 +726,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
                   }
                 : {}),
               updatedAt: new Date().toISOString()
-            }
+            })
           }),
           updatedAt: new Date(),
         }

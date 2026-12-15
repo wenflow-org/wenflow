@@ -15,6 +15,8 @@ import {
 import {
   markWarmupAsked,
   mergeWarmupOutcomes,
+  pickWarmupRecoveryTarget,
+  warmupRecallOutcome,
 } from './teaching-warmup';
 import {
   buildPathBackgroundContext,
@@ -131,30 +133,30 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
   const persistedWarmupPlan =
     parseSessionArtifacts(session.teachingState).memoryWarmup || context.memoryWarmup;
   type WarmupOutcome = TeachingTurnEvaluation['warmupOutcomes'][number];
-  type RecoveredWarmupOutcome = { conceptKey: string; recall: string };
-  let effectiveWarmupOutcomes: Array<WarmupOutcome | RecoveredWarmupOutcome> = warmupOutcomes;
+  let effectiveWarmupOutcomes: WarmupOutcome[] = warmupOutcomes;
   if (persistedWarmupPlan && warmupOutcomes.length === 0 && pendingItems > 0) {
-    const askedEarlier = (persistedWarmupPlan.items || []).filter((item) => item?.askedAt && !item?.outcome?.status);
-    const answeredCandidates = askedEarlier.filter((item) => (session.messages || []).some((msg) => {
-      if (msg?.role !== 'user') return false;
-      const at = Date.parse(String(msg.timestamp || ''));
-      return Number.isFinite(at) && at > Date.parse(String(item.askedAt));
-    }));
-    const targetItem = answeredCandidates[0];
+    // P1-4②：必须用 updatedMessages（含本轮用户作答）找候选；session.messages 是上一回合快照，
+    // 会错位一轮，拿下一轮无关回复去判上一轮的温故。
+    const targetItem = pickWarmupRecoveryTarget(persistedWarmupPlan, updatedMessages);
     const learnerReplyText = String(effectiveLearnerMessage || message || '').trim();
     if (targetItem?.conceptKey && learnerReplyText) {
-      const lastAssistant = [...(session.messages || [])].reverse().find((m) => m?.role === 'assistant');
+      const lastAssistant = [...updatedMessages].reverse().find((m) => m?.role === 'assistant');
       const recoveredRecall = await judgeWarmupRecallByDecisionModel({
         conceptName: String(targetItem.label || targetItem.conceptKey),
         teacherPrompt: String(lastAssistant?.content || ''),
         learnerReply: learnerReplyText,
       }).catch(() => null);
-      if (recoveredRecall) {
-        effectiveWarmupOutcomes = [{ conceptKey: targetItem.conceptKey, recall: recoveredRecall }];
+      // P1-4①：恢复结果必须与结构化通道同形（status/progress），不能把 recall 原样强转落库
+      // ——否则 outcome.status=undefined，下一轮仍判待回捞、结课按 not-recalled→again 惩罚 FSRS。
+      const recoveredOutcome = warmupRecallOutcome(recoveredRecall);
+      if (recoveredOutcome) {
+        effectiveWarmupOutcomes = [{ conceptKey: targetItem.conceptKey, ...recoveredOutcome }];
         logger.info('[AITeaching] 决策模型补回丢失的温故结果', {
           sessionId,
           conceptKey: targetItem.conceptKey,
           recall: recoveredRecall,
+          status: recoveredOutcome.status,
+          progress: recoveredOutcome.progress,
         });
       }
     }
@@ -223,7 +225,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
         if (!persistedWarmupPlan) return {};
         const asked = markWarmupAsked(persistedWarmupPlan, rawPoints, new Date().toISOString());
         const merged = effectiveWarmupOutcomes.length > 0
-          ? mergeWarmupOutcomes(asked, effectiveWarmupOutcomes as WarmupOutcome[], new Date().toISOString())
+          ? mergeWarmupOutcomes(asked, effectiveWarmupOutcomes, new Date().toISOString())
           : asked;
         // 采样率可观测（2026-09-17）：结构化通道是温故结果的唯一可靠来源，
         // 因此"模型报了几条 / 代码落地几条 / 丢弃几条"必须留痕——否则丢样本只能靠事后猜。
@@ -242,7 +244,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
           // 有待回捞点却没报结构化结果 → 可能是"这轮刚问、学生还没答"（正常），也可能是真丢样本。
           // 只在**学生确有机会作答**时告警：该点此前已被问过（askedAt）且其后有学生发言。
           const askedEarlier = (persistedWarmupPlan.items || []).filter((item) => item?.askedAt && !item?.outcome?.status);
-          const hadAnswerChance = askedEarlier.some((item) => (session.messages || []).some((message) => {
+          const hadAnswerChance = askedEarlier.some((item) => (updatedMessages || []).some((message) => {
             if (message?.role !== 'user') return false;
             const at = Date.parse(String(message.timestamp || ''));
             return Number.isFinite(at) && at > Date.parse(String(item.askedAt));
@@ -360,6 +362,13 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     // 依 closureLoopBreakReleased 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
     teachingState.closureRepeatStreak = closureRepeatStreak;
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
+    // P0-6(a)(b)：记录本回合引擎「为什么放行完成」——同题延迟到顶 2 次 / 全会话到顶 6 次 /
+    // 收尾循环打断。收束入口 evaluateSessionClosable 按同一释放理由认账（不再各自硬编码门槛）。
+    const completionGateRelease = forcedCompletionLoopBreak
+      ? 'forced-loop-break'
+      : (completionReady && closureGate.release ? closureGate.release : null);
+    if (completionGateRelease) teachingState.completionGateRelease = completionGateRelease;
+    else delete teachingState.completionGateRelease;
     // 结构化「本轮在等学员作答」声明（2026-12-07）：收束入口只认它 + pendingCheckpoint 这类
     // 结构化状态，不扫回复正文里的问号/祈使句（反问、寒暄会误触 409）。
     //

@@ -11,6 +11,7 @@ import {
   recoverExpiredBackgroundJobLeases,
 } from '../jobs/background-job.service';
 import { BackgroundJobWorker } from '../jobs/background-job.worker';
+import { dashboardGuidanceSnapshotService } from '../learner/DashboardGuidanceSnapshotService';
 
 const WORKER = 'test-worker';
 
@@ -99,6 +100,56 @@ describe('background-job 队列', () => {
     const claimed = await claimNextBackgroundJob({ workerId: WORKER, jobTypes: ['demo.b'] });
     expect(claimed?.jobType).toBe('demo.b');
     expect(await claimNextBackgroundJob({ workerId: WORKER, jobTypes: ['demo.b'] })).toBeNull();
+  });
+
+  test('jobTypes 为空数组 = 不领取任何类型（不能退化成全量）', async () => {
+    const job = await enqueueBackgroundJob({ jobType: 'demo.any' });
+    expect(await claimNextBackgroundJob({ workerId: WORKER, jobTypes: [] })).toBeNull();
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('pending');
+    // 不传 jobTypes（undefined）仍按原有“全部”语义领取
+    const claimed = await claimNextBackgroundJob({ workerId: WORKER });
+    expect(claimed?.id).toBe(job.id);
+  });
+
+  test('P2-2：同一分钟桶内请求期与完成期 path-replanned 刷新分别入队，完成期不被去重吞掉', async () => {
+    const fixedNow = new Date('2026-12-16T00:05:10.000Z').getTime();
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(fixedNow);
+    const userId = 'u-p2-2-dedupe';
+    const countRows = () => prisma.background_jobs.count({
+      where: { dedupeKey: { contains: userId } },
+    });
+    const waitForCount = async (expected: number) => {
+      for (let i = 0; i < 100; i += 1) {
+        const count = await countRows();
+        if (count >= expected) return count;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return countRows();
+    };
+    try {
+      // 请求期：分钟桶键（此前完成期复用同一键，被 background-job.service 去重吞掉）
+      dashboardGuidanceSnapshotService.refreshInBackground(userId, 'path-replanned');
+      expect(await waitForCount(1)).toBe(1);
+      // 完成期：runId 派生的唯一 dedupeId；同一分钟桶内也必须新增一行
+      dashboardGuidanceSnapshotService.refreshInBackground(userId, 'path-replanned', {
+        dedupeId: 'replan-complete:run-1',
+      });
+      expect(await waitForCount(2)).toBe(2);
+      // 同一 run 重复触发幂等：不再新增第三行
+      dashboardGuidanceSnapshotService.refreshInBackground(userId, 'path-replanned', {
+        dedupeId: 'replan-complete:run-1',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const rows = await prisma.background_jobs.findMany({
+        where: { dedupeKey: { contains: userId } },
+      });
+      expect(rows).toHaveLength(2);
+      expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(2);
+      expect(rows.some((row) => row.dedupeKey?.endsWith('replan-complete:run-1'))).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   test('失败未达上限时回到 pending 并按指数退避排期', async () => {

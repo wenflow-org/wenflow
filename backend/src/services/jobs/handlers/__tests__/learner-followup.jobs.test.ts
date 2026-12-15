@@ -89,8 +89,12 @@ const CONTEXT = {
   workerId: 'worker-1',
 };
 
+const ORIGINAL_VIRTUAL_LAB = process.env.ENABLE_VIRTUAL_LAB;
+
 beforeEach(() => {
   jest.clearAllMocks();
+  // 默认按开关开启运行；需要关闭隔离的用例在本用例内显式置 false。
+  delete process.env.ENABLE_VIRTUAL_LAB;
   mockEnqueue.mockResolvedValue({ id: 'job-row' });
   mockCaptureContext.mockReturnValue({ userId: 'u1', sessionId: 's1' });
   mockCurrentTeachingSessionId.mockReturnValue(null);
@@ -100,6 +104,11 @@ beforeEach(() => {
   mockStateReviewRefresh.mockResolvedValue({});
   mockConceptConsolidate.mockResolvedValue(null);
   mockStoryCompleted.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  if (ORIGINAL_VIRTUAL_LAB === undefined) delete process.env.ENABLE_VIRTUAL_LAB;
+  else process.env.ENABLE_VIRTUAL_LAB = ORIGINAL_VIRTUAL_LAB;
 });
 
 describe('enqueue 载荷与去重', () => {
@@ -146,6 +155,17 @@ describe('enqueue 载荷与去重', () => {
     expect(arg.payload.wrapupReliable).toBe(true);
     expect(arg.dedupeKey).toBe('virtual-lab.story-chapter:s1');
     expect(arg.maxAttempts).toBe(2);
+  });
+
+  it('P1-9：ENABLE_VIRTUAL_LAB=false 时故事续章不入队（不产生 VL 域后台行）', async () => {
+    process.env.ENABLE_VIRTUAL_LAB = 'false';
+    await enqueueStoryChapterJob({
+      userId: 'u1',
+      learningPathId: 'p1',
+      wrapupReliable: true,
+      sessionId: 's1',
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
   it('教学快照补刷：按 taskId+sessionId 去重', async () => {
@@ -251,6 +271,36 @@ describe('handlers', () => {
       learningPathId: 'p1',
       wrapupReliable: true,
     });
+  });
+
+  it('P1-9：ENABLE_VIRTUAL_LAB=false 时不注册故事续章 handler（6 个其余 followup 照常）', async () => {
+    process.env.ENABLE_VIRTUAL_LAB = 'false';
+    await registerFollowupBackgroundJobHandlers();
+    const registered = mockRegisterFollowup.mock.calls.map((call) => call[0]);
+    expect(registered).not.toContain(STORY_CHAPTER_JOB_TYPE);
+    expect(registered).toContain(RETENTION_PROBE_SCHEDULE_JOB_TYPE);
+    expect(registered).toHaveLength(6);
+  });
+
+  it('P1-9：已注册的故事续章 handler 在开关关闭后仍安全跳过（不加载/不调用 VL 服务）', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const handler = mockRegisterFollowup.mock.calls.find(
+      (call) => call[0] === STORY_CHAPTER_JOB_TYPE
+    )?.[1] as (payload: StoryChapterJobPayload, ctx: typeof CONTEXT) => Promise<void>;
+    expect(handler).toBeTruthy();
+
+    process.env.ENABLE_VIRTUAL_LAB = 'false';
+    await handler(
+      {
+        userId: 'u1',
+        learningPathId: 'p1',
+        wrapupReliable: true,
+        sessionId: 's1',
+        context: { userId: 'u1' },
+      },
+      CONTEXT
+    );
+    expect(mockStoryCompleted).not.toHaveBeenCalled();
   });
 
   it('快照刷新 handler 失败只 warn（fail-open）', async () => {

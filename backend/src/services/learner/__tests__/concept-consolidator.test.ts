@@ -614,6 +614,42 @@ describe('ConceptConsolidatorService', () => {
     return { ...built, audit: audit! };
   }
 
+  // B1 / P1-10：learner_evidence.pathId（复习消费者写入）是概念归并归属路径的来源。
+  // attachOriginPaths 按 review:result:<conceptKey> 取带 pathId 的证据行 → findPaths 取标题
+  // → 候选 pathTitles → 随 callSkill 的 candidates 传给 LLM。此前证据不带 pathId，pathTitles 恒空。
+  it('buildProjection：learner_evidence.pathId → attachOriginPaths 解析出 pathTitles 并传给 LLM', async () => {
+    const findEvidence = jest.fn().mockResolvedValue([
+      { evidenceKey: 'review:result:离开前翻页立好', pathId: 'p-1' },
+      { evidenceKey: 'review:result:离开前翻页立好', pathId: 'p-2' },
+      { evidenceKey: 'review:result:离开前翻页立好书', pathId: 'p-1' },
+    ]);
+    const findPaths = jest.fn().mockResolvedValue([
+      { id: 'p-1', title: '路径一' },
+      { id: 'p-2', title: '路径二' },
+    ]);
+    const { service, deps } = build({ findEvidence, findPaths });
+
+    await service.consolidate('u1', { now: new Date('2026-09-15T00:00:00Z') });
+
+    // 只取带 pathId 的复习证据行（不是空 path 的其他证据）
+    expect(findEvidence).toHaveBeenCalledWith({
+      where: {
+        userId: 'u1',
+        evidenceKey: { in: ['review:result:离开前翻页立好', 'review:result:离开前翻页立好书'] },
+        pathId: { not: null },
+      },
+      select: { evidenceKey: true, pathId: true },
+      take: MAX_CANDIDATES * 4,
+    });
+    const payload = (deps.callSkill as jest.Mock).mock.calls[0][0] as {
+      candidates: Array<{ conceptKey: string; pathTitles: string[] }>;
+    };
+    expect(payload.candidates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ conceptKey: '离开前翻页立好', pathTitles: ['路径一', '路径二'] }),
+      expect.objectContaining({ conceptKey: '离开前翻页立好书', pathTitles: ['路径一'] }),
+    ]));
+  });
+
   describe('alias 策略（S3 升格：非破坏归并）', () => {
     // 夹具要点（P2-24 后）：两候选需同时满足 ①机械归一化后仍是不同键（真近义，否则 alias 无可归并）
     // ②词面相似度 ≥ 0.5（否则会被词面闸门降级进 ambiguous，不进 proposals）。
@@ -669,6 +705,21 @@ describe('ConceptConsolidatorService', () => {
       // 非破坏：不删行、不改 conceptKey
       expect(writes.deleteTraces).not.toHaveBeenCalled();
       expect(writes.updateTrace).not.toHaveBeenCalled();
+    });
+
+    // B2 / P1-11：applyProposals 默认策略是 alias（非 merge），返回值 applied 此前只数了
+    // merge 结果 → 默认 alias 执行成功却报 applied=0（管理端依据它判断「执行了几条」）。
+    it('applyProposals 默认 alias：applied 统计 alias 执行数（P1-11）', async () => {
+      const { service, writes } = await buildWithAudit();
+      const result = await service.applyProposals('u1', ['离开前翻页立好']);
+
+      expect(result.applied).toBe(1);
+      expect(result.audit?.appliedAliasMerges).toHaveLength(1);
+      expect(result.audit?.stats.applied).toBe(1);
+      expect(result.audit?.appliedMerges).toHaveLength(0);
+      expect(writes.registerAlias).toHaveBeenCalled();
+      // 默认 alias 非破坏：不删行
+      expect(writes.deleteTraces).not.toHaveBeenCalled();
     });
 
     it('凭据落档失败 → 当场撤销（还原 conceptId + 删别名），不留"改了却没凭据"的状态', async () => {

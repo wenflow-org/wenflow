@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../utils/logger';
 import { BACKGROUND_JOB_FOLLOWUP_TYPES } from './background-job.constants';
+import { resolveFollowupJobTypes } from './background-job.lanes';
 import {
   BACKGROUND_JOB_DEFAULT_LEASE_MS,
   NonRetryableBackgroundJobError,
@@ -46,7 +47,12 @@ export interface BackgroundJobWorkerOptions {
   /** 每个 tick 最多处理多少条 */
   batchSize?: number;
   /** 只消费这些 jobType（缺省 = 全部）；用于拆主泳道 / 课后跟进泳道 */
-  includeJobTypes?: readonly string[];
+  includeJobTypes?: readonly string[] | (() => readonly string[]);
+  /**
+   * 动态 includeJobTypes 解析后，再与当前已注册 handler 求交集（未注册的类型不领取、保留 pending）。
+   * P1-9：运行期开关变化导致某些类型尚未注册 handler 时，避免被领成 NO_HANDLER 永久失败。
+   */
+  filterJobTypesByRegisteredHandlers?: boolean;
   /** 排除这些 jobType；主泳道跳过课后跟进类任务，避免队头阻塞 */
   excludeJobTypes?: readonly string[];
 }
@@ -60,7 +66,8 @@ export class BackgroundJobWorker {
   private readonly tickMs: number;
   private readonly leaseMs: number;
   private readonly batchSize: number;
-  private readonly includeJobTypes?: readonly string[];
+  private readonly includeJobTypes?: readonly string[] | (() => readonly string[]);
+  private readonly filterJobTypesByRegisteredHandlers: boolean;
   private readonly excludeJobTypes?: readonly string[];
   private timer: NodeJS.Timeout | null = null;
   private inFlight: Promise<void> | null = null;
@@ -74,6 +81,7 @@ export class BackgroundJobWorker {
     this.leaseMs = options.leaseMs ?? BACKGROUND_JOB_DEFAULT_LEASE_MS;
     this.batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
     this.includeJobTypes = options.includeJobTypes;
+    this.filterJobTypesByRegisteredHandlers = options.filterJobTypesByRegisteredHandlers === true;
     this.excludeJobTypes = options.excludeJobTypes;
   }
 
@@ -89,6 +97,16 @@ export class BackgroundJobWorker {
   /** 已注册的 jobType（健康检查/文档用） */
   registeredJobTypes(): string[] {
     return [...this.handlers.keys()].sort();
+  }
+
+  /** 解析本轮可领取的 includeJobTypes（支持按环境/开关动态计算，如 virtual-lab 隔离）。 */
+  private resolveIncludeJobTypes(): readonly string[] | undefined {
+    const configured = this.includeJobTypes;
+    const resolved = typeof configured === 'function' ? configured() : configured;
+    if (!resolved || !this.filterJobTypesByRegisteredHandlers) return resolved;
+    // P1-9：只领当前确有 handler 的类型；运行期开关开启但 handler 未注册时保持 pending，
+    // 避免 runJob 落 NO_HANDLER 永久 failed（重启并完成注册后仍可消费）。
+    return resolved.filter((jobType) => this.handlers.has(jobType));
   }
 
   start(): void {
@@ -124,7 +142,7 @@ export class BackgroundJobWorker {
         const job = await claimNextBackgroundJob({
           workerId: this.workerId,
           leaseMs: this.leaseMs,
-          jobTypes: this.includeJobTypes,
+          jobTypes: this.resolveIncludeJobTypes(),
           excludeJobTypes: this.excludeJobTypes,
         });
         if (!job) break;
@@ -208,7 +226,10 @@ export const backgroundJobWorker = new BackgroundJobWorker({
 
 /** 课后跟进独立泳道：只消费 BACKGROUND_JOB_FOLLOWUP_TYPES，避免 LLM 长任务阻塞路径任务。 */
 export const backgroundJobFollowupWorker = new BackgroundJobWorker({
-  includeJobTypes: BACKGROUND_JOB_FOLLOWUP_TYPES,
+  // P1-9：动态解析——ENABLE_VIRTUAL_LAB=false 时排除 virtual-lab.* 存量行，避免 NO_HANDLER 永久失败。
+  includeJobTypes: () => resolveFollowupJobTypes(),
+  // P1-9：再与已注册 handler 求交集——运行期开启但未注册 VL handler 时保留 pending，不领取成 NO_HANDLER。
+  filterJobTypesByRegisteredHandlers: true,
   batchSize: 1,
 });
 

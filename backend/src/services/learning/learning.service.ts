@@ -5,8 +5,11 @@ import { enqueueBackgroundJob } from '../jobs/background-job.service';
 import { captureBackgroundJobContext } from '../jobs/background-job.context';
 import type { PathEnrichmentJobPayload } from '../jobs/handlers/learning-path.jobs';
 import {
+  applyProgressiveStageDesignRetryGate,
   claimExpiredGenerationRun,
+  findProgressiveDesignTarget,
   isGenerationRunStale,
+  isProgressivePathTemplate,
   isStageDesignStale,
   resolveGenerationRetry,
   type PathGenerationRollbackSnapshotV1,
@@ -68,7 +71,7 @@ import {
   claimPathCoreGeneration,
   markActiveGenerationFailed,
 } from './generation/path-generation.core';
-import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
+import { buildPreviousStageOutcome } from './generation/progressive-design';
 import { ownerContextOverride } from './generation/owner-context';
 import { enqueueCoreRecoveryJob } from './generation/core-recovery.jobs';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from './path-generation-gate';
@@ -129,10 +132,11 @@ class LearningService {
     pathId: string,
     generationStatus: ParsedPathGenerationStatus | null,
     activeRun: Awaited<ReturnType<typeof getActiveGenerationRun>>,
-    pathUpdatedAt: Date
+    pathUpdatedAt: Date,
+    progressive: boolean
   ): Promise<string[]> {
     if (isAppendBlockedByInFlightGeneration(generationStatus, activeRun, pathUpdatedAt)) return [];
-    return this.limitEmptyMilestonesForProgressive(await this.listEmptyMilestoneIds(pathId));
+    return this.limitEmptyMilestonesForProgressive(await this.listEmptyMilestoneIds(pathId), progressive);
   }
 
   /**
@@ -141,8 +145,8 @@ class LearningService {
    * 里 `retryPathEnrichment` 把所有空阶段一次性补齐，stage 2 在 stage 1 未完成时就被设计，
    * previousStageOutcome 无从注入，等于退回 eager 全量设计。
    */
-  private async limitEmptyMilestonesForProgressive(emptyIds: string[]): Promise<string[]> {
-    if (!isProgressiveStageDesignEnabled() || emptyIds.length <= 1) return emptyIds;
+  private async limitEmptyMilestonesForProgressive(emptyIds: string[], progressive: boolean): Promise<string[]> {
+    if (!progressive || emptyIds.length <= 1) return emptyIds;
     const first = await prisma.milestones.findFirst({
       where: { id: { in: emptyIds } },
       orderBy: { stageNumber: 'asc' },
@@ -248,8 +252,24 @@ class LearningService {
       aiPromptTemplate?: string | null; activeGenerationRunId?: string | null;
     },
     generationStatus: ParsedPathGenerationStatus | null,
-    milestoneIds: string[]
+    milestoneIds: string[],
+    progressive: boolean
   ): Promise<{ retryCount: number; runId: string }> {
+    // P0-2：追加式自愈（自动 60s 轮询与手动 retry 共用）入队时必须带上一阶段学习者信号。
+    // 此前只有 stage-design-next 首次入队构造 previousStageOutcome，append 通道 options 漏传，
+    // 导致 stage-enrichment 的 progressive 注入分支永远拿不到信号。渐进模式一次只补最早一个阶段，
+    // 目标阶段的 stageNumber - 1 即上一阶段。
+    let previousStageOutcome: Awaited<ReturnType<typeof buildPreviousStageOutcome>> = null;
+    if (progressive && milestoneIds.length === 1) {
+      const targetMilestone = await prisma.milestones.findUnique({
+        where: { id: milestoneIds[0] },
+        select: { stageNumber: true },
+      });
+      const targetStageNumber = Number(targetMilestone?.stageNumber);
+      if (Number.isFinite(targetStageNumber) && targetStageNumber > 1) {
+        previousStageOutcome = await buildPreviousStageOutcome(path.id, path.userId, targetStageNumber - 1);
+      }
+    }
     const appendCount = (generationStatus?.stageDesignAppendCount || 0) + 1;
     const retryAt = new Date().toISOString();
     const run = await this.createAndClaimGenerationRun(
@@ -303,7 +323,8 @@ class LearningService {
         // listEmptyMilestoneIds 全量枚举 → 渐进模式下 stage 2 仍被一次性补齐。这里把调用方
         // 已算好的目标阶段传下去，渐进模式再打 progressive（设计输入带学习者信号）。
         restrictMilestoneIds: milestoneIds,
-        ...(isProgressiveStageDesignEnabled() ? { progressive: true } : {}),
+        ...(progressive ? { progressive: true } : {}),
+        ...(previousStageOutcome ? { previousStageOutcome } : {}),
       },
       context: captureBackgroundJobContext(await this.ownerContextOverride(path.userId))
     };
@@ -554,15 +575,24 @@ class LearningService {
   /**
    * 渐进式设计：只看**最早一个未完成阶段**。未来阶段为空是正常状态（stage N 完成后才设计
    * N+1），不得当成绩效/重试目标。返回 null=没有未完成阶段；needsDesign=false=当前阶段已有任务。
+   *
+   * 判据与 lifecycle 完全同源（findProgressiveDesignTarget）：milestone.status=completed 或
+   * 任务全 completed 的阶段都算完成，避免两入口在「状态与任务完成不一致」时给出相反结论。
    */
   private async progressiveDesignTarget(pathId: string): Promise<{ id: string; needsDesign: boolean } | null> {
-    const milestone = await prisma.milestones.findFirst({
+    const milestones = await prisma.milestones.findMany({
       where: { learningPathId: pathId, status: { not: 'completed' } },
       orderBy: { stageNumber: 'asc' },
-      select: { id: true, subtasks: { select: { id: true }, take: 1 } }
+      select: {
+        id: true,
+        stageNumber: true,
+        status: true,
+        subtasks: { select: { status: true } }
+      }
     });
-    if (!milestone) return null;
-    return { id: milestone.id, needsDesign: milestone.subtasks.length === 0 };
+    const target = findProgressiveDesignTarget(milestones);
+    if (!target) return null;
+    return { id: target.milestone.id, needsDesign: target.needsDesign };
   }
 
   /**
@@ -584,14 +614,16 @@ class LearningService {
     activeGenerationRunId?: string | null;
     updatedAt: Date;
   }): Promise<boolean> {
+    const templateText = await this.getPathTemplateMemoized(path.id, path.updatedAt);
+    const generationStatus = parsePathGenerationStatus(templateText);
+    const progressive = isProgressivePathTemplate(templateText);
     let progressiveTargetId: string | null = null;
-    if (isProgressiveStageDesignEnabled()) {
+    if (progressive) {
       const target = await this.progressiveDesignTarget(path.id);
       // 当前阶段已有任务或路径已完成 → 不是阶段设计失败；未来阶段留空是渐进语义
       if (!target || !target.needsDesign) return false;
       progressiveTargetId = target.id;
     }
-    const generationStatus = parsePathGenerationStatus(await this.getPathTemplateMemoized(path.id, path.updatedAt));
     const activeRun = await getActiveGenerationRun(path.id, path.activeGenerationRunId);
     const retry = resolveGenerationRetry(path.status, generationStatus, activeRun, path.updatedAt);
     const canReplace = retry.allowed && retry.retryType === 'stageDesign';
@@ -614,7 +646,7 @@ class LearningService {
       if (isAppendBlockedByInFlightGeneration(generationStatus, activeRun, path.updatedAt)) return false;
       appendMilestoneIds = progressiveTargetId
         ? [progressiveTargetId]
-        : await this.resolveAppendMilestoneIds(path.id, generationStatus, activeRun, path.updatedAt);
+        : await this.resolveAppendMilestoneIds(path.id, generationStatus, activeRun, path.updatedAt, progressive);
       if (appendMilestoneIds.length === 0) return false;
     }
 
@@ -635,7 +667,7 @@ class LearningService {
       if (useReplace) {
         await this.queuePathEnrichmentRetry(path, generationStatus);
       } else {
-        await this.queuePathEnrichmentAppend(path, generationStatus, appendMilestoneIds);
+        await this.queuePathEnrichmentAppend(path, generationStatus, appendMilestoneIds, progressive);
       }
       return true;
     } catch (error) {
@@ -820,8 +852,9 @@ class LearningService {
     }
 
     // 渐进式设计：未来阶段为空是正常语义，不得触发 replace 全量设计；只看最早未完成阶段。
+    const progressive = isProgressivePathTemplate(path.aiPromptTemplate);
     let progressiveTargetId: string | null = null;
-    if (isProgressiveStageDesignEnabled()) {
+    if (progressive) {
       const target = await this.progressiveDesignTarget(path.id);
       if (!target || !target.needsDesign) {
         throw new Error('阶段任务已经准备完成，无需重试');
@@ -850,10 +883,11 @@ class LearningService {
         && !isStageDesignStale(generationStatus, path.updatedAt));
     if (!generationInFlight) {
       const emptyMilestoneIds = await this.limitEmptyMilestonesForProgressive(
-        await this.listEmptyMilestoneIds(path.id)
+        await this.listEmptyMilestoneIds(path.id),
+        progressive
       );
       if (emptyMilestoneIds.length > 0) {
-        const queued = await this.queuePathEnrichmentAppend(path, generationStatus, emptyMilestoneIds);
+        const queued = await this.queuePathEnrichmentAppend(path, generationStatus, emptyMilestoneIds, progressive);
         return {
           accepted: true,
           retryType: 'stageDesign' as const,
@@ -882,16 +916,28 @@ class LearningService {
     // 却能追加补齐（200）——两个入口对同一次用户操作给出相反答案。
     // 零任务阶段是「未完成」，不是「已完成」：retryAllowed 必须为真，且由 retryPathEnrichment
     // 走 append-tasks 自愈（只创建、不覆盖，不会与课堂证据冲突）。
-    const emptyMilestoneIds = await this.listEmptyMilestoneIds(path.id);
+    // P1-3②：渐进式「需要设计」只看最早未完成阶段是否为 0 任务（与 retryPathEnrichment 的
+    // progressiveDesignTarget 同口径），不再把「后续阶段尚未设计」的任意空里程碑当 incomplete，
+    // 否则健康路径会 allowed:true → 调 retryPathEnrichment 立刻 400。
+    // 与 lifecycle 共用同一路径级判定（模板 `_generation.progressive` 优先，缺省回落见 helper），
+    // 不再直接读全局开关——否则「全局 ON + 旧 eager 模板」时两入口结论相反。
+    const progressive = isProgressivePathTemplate(path.aiPromptTemplate);
+    const progressiveTarget = progressive ? await this.progressiveDesignTarget(path.id) : null;
+    const progressiveNeedsDesign = progressiveTarget?.needsDesign === true;
+    const emptyMilestoneIds = progressive ? [] : await this.listEmptyMilestoneIds(path.id);
+    const decision = resolveGenerationRetry(
+      path.status,
+      generationStatus,
+      activeRun,
+      path.updatedAt,
+      Date.now(),
+      progressive ? progressiveNeedsDesign : emptyMilestoneIds.length > 0
+    );
+    // 渐进式没有待设计目标时（当前阶段已有任务/全部完成），不对外报 stageDesign 可重试；
+    // 否则 PATCH /retry 会先放行再被 retryPathEnrichment 抛「阶段任务已经准备完成」→ 400。
+    const effectiveDecision = applyProgressiveStageDesignRetryGate(decision, progressive, progressiveNeedsDesign);
     return {
-      ...resolveGenerationRetry(
-        path.status,
-        generationStatus,
-        activeRun,
-        path.updatedAt,
-        Date.now(),
-        emptyMilestoneIds.length > 0
-      ),
+      ...effectiveDecision,
       expectedActiveGenerationRunId: path.activeGenerationRunId
     };
   }

@@ -28,6 +28,7 @@ import { parseAssessmentQuestion, type AssessmentQuestion } from '../../utils/as
 import { gateVerdict, recordGateTelemetry } from '../gates';
 import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewCompletedConsumer';
 import { resolveActorTypeForUser } from './evidence-provenance';
+import { refreshLearnerViewsAfterReview } from './review-result-cache-refresh';
 import type { DurableDomainEvent } from '../../events/contracts';
 
 export type RetentionProbeMode = 'observation' | 'intervention';
@@ -139,6 +140,11 @@ export interface RetentionProbeDeps {
   applyFailedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
   /** 通过时也推进 FSRS（成功提取应延长间隔、更新 lastSeenAt），但不额外抬高掌握度 */
   applyPassedProbe: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<ReviewApplySummary>;
+  /**
+   * 干预模式 applyReview 成功后的画像缓存失效 + 快照刷新（与 schedulers.ts review:completed
+   * 消费包装同源：clear + invalidate + await refresh）。默认走共享 helper；测试可注入替身。
+   */
+  refreshAfterReview?: (probe: RetentionProbeRecord, occurredAt: Date) => Promise<void>;
   /** 简答题异构复核入口（缺省走 resolveCheckpointJudgement：Decision → Rubric LLM → code 兜底） */
   judgeShortAnswer?: typeof resolveCheckpointJudgement;
   now: () => Date;
@@ -466,6 +472,15 @@ const defaultDeps: RetentionProbeDeps = {
     };
     return await reviewCompletedConsumer.applyReview(event);
   },
+  refreshAfterReview: async (probe, occurredAt) => {
+    await refreshLearnerViewsAfterReview({
+      userId: probe.userId,
+      pathId: probe.pathId ?? null,
+      // 与 applyPassedProbe / applyFailedProbe 构造的复习事件同 id（快照去重键同源）
+      eventId: `retention-probe:${probe.id}`,
+      occurredAt,
+    });
+  },
   now: () => clockNow(),
 };
 
@@ -710,9 +725,14 @@ export class RetentionProbeService {
     });
     let downgraded = false;
     if (mode === 'intervention') {
+      // applyReview 是否真的返回（成功落库，含 appliedItems=0 的去重返回）：只有它成功后
+      // 才刷新画像/快照。applyFailedProbe / applyPassedProbe 直接走 reviewCompletedConsumer，
+      // 不经过 schedulers 的 review:completed 消费包装，因此这里补齐同一套缓存失效 + 快照重算。
+      let reviewApplied = false;
       if (!judgement.passed) {
         try {
           const summary = await this.deps.applyFailedProbe(answered, now);
+          reviewApplied = true;
           // 状态口径（外部评审 P1.1）：事件被课堂稳定键去重或无条目 ≠ 已降级。
           // 只有真的驱动了记忆台账（appliedItems>0）才报 downgraded=true；
           // 证据行总是已留痕（writeEvidence），这里只如实反映记忆侧是否被改写。
@@ -743,11 +763,25 @@ export class RetentionProbeService {
           });
           return null;
         });
+        reviewApplied = summary !== null;
         if (summary && summary.appliedItems === 0) {
           logger.warn('[retention-probe] 通过但 FSRS 推进未应用任何条目（被去重或为空）', {
             probeId: answered.id,
             conceptKey: answered.conceptKey,
             skippedDuplicateItems: summary.skippedDuplicateItems,
+          });
+        }
+      }
+      if (reviewApplied) {
+        try {
+          // 与 schedulers.ts review:completed 消费包装同源：clear + invalidate + await refresh。
+          // 刷新失败不影响已落库的作答/证据/记忆台账（fail-open，只记告警）。
+          await this.deps.refreshAfterReview?.(answered, now);
+        } catch (error) {
+          logger.warn('[retention-probe] 干预后画像/快照刷新失败（作答与记忆台账已落库）', {
+            probeId: answered.id,
+            conceptKey: answered.conceptKey,
+            error: error instanceof Error ? error.message : String(error),
           });
         }
       }

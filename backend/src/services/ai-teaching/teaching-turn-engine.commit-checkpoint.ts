@@ -488,7 +488,9 @@ export function applyCheckpointLifecycle(ctx: CheckpointLifecycleContext): void 
           segmentDone: teachingOutput.control?.segmentDone === true && phaseView.state.phase === 'build',
           checkpointEmitted: checkpointEmittedThisTurn && !!teachingState.pendingCheckpoint,
           isSubmission: !!submittedCheckpoint,
-          verdictPassed: submittedCheckpoint ? options.checkpointJudgement?.passed === true : null,
+          // P1-6：用本回合**实际**裁决（code/model-rubric 的 checkpointJudgement，或无答案键时
+          // 的 modelDerivedPassed）——与 checkpointHistory.passed 同源，而不是只看客观裁决对象。
+          verdictPassed: submittedCheckpoint ? checkpointResolution?.passed === true : null,
           checkpointVoided: voidedPendingCheckpoint === true,
           targetKc: emittedConcept || phaseView.targetKc,
         }),

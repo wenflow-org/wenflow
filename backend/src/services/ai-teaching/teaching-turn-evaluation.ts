@@ -32,7 +32,7 @@ import {
 import { shouldDeferCompletionForClosure } from './teaching-closure';
 import { COMPLETION_TURNS_BACKSTOP } from './teaching-session-views';
 import { buildCheckpointCodeArbitration } from './teaching-checkpoint';
-import { parseSessionArtifacts, resolveCheckpointConceptAttribution } from './checkpoint-shared';
+import { parseSessionArtifacts, resolveCheckpointConceptAttribution, resolveDialogueEvidence } from './checkpoint-shared';
 import {
   extractWarmupOutcomes,
   pendingWarmupForModel,
@@ -266,9 +266,9 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         judgedBy: checkpointJudgement.judgedBy,
       }]
     : [];
-  const dialogueEvidence: DialogueSemanticEvidence[] = Array.isArray(previousTeachingState.dialogueEvidence)
-    ? [...previousTeachingState.dialogueEvidence]
-    : [];
+  // P0-4：对话证据写在 sessionArtifacts.dialogueEvidence（commit-state.ts），必须同层读；
+  // 旧实现在此读顶层 previousTeachingState.dialogueEvidence 恒空 → 每轮蒸发上一轮证据。
+  const dialogueEvidence: DialogueSemanticEvidence[] = [...resolveDialogueEvidence(previousTeachingState, sessionArtifacts)];
   const isDialogueLesson = phaseView?.state.profile === 'dialogue';
   const substantiveStudentTurn = String(message || '').replace(/[^\p{L}\p{N}]/gu, '').length >= 8;
   const oralMasteryClaim = precheck?.masteryClaim === true;
@@ -297,8 +297,14 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
       }
     }
   }
+  // T7d：课前（initialKnowledgeState）已 mastered 的 KC → 复习 KC 软覆盖依据（正常新课为空）。
+  const priorMasteredKcs = (Array.isArray(effectiveInitialKnowledgeState) ? effectiveInitialKnowledgeState : [])
+    .filter((point) => point?.status === 'mastered' || Number(point?.progress) >= 80)
+    .map((point) => String(point?.name || ''))
+    .filter(Boolean);
   const lessonEvidence = collectLessonEvidence({
     contract: lessonContract,
+    priorMasteredKcs,
     checkpointHistory: [
       ...(Array.isArray(previousTeachingState.checkpointHistory) ? previousTeachingState.checkpointHistory : []),
       ...currentCheckpointRows,
@@ -385,9 +391,12 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
           });
         }
       }
-    } else if (!exitTicketPassed) {
-      exitTicketBlocked = true;
     }
+    // P1-7：终检失败次数用尽（attempts >= MAX，无对应分支）后通道关闭——不再用 exitTicketBlocked
+    // 钉死 completionReady。buildLessonReport 已按 ticketExhausted 放行（report.met 只看
+    // evaluation.met），SessionFinalizationService 的契约门也只读 report.met；若这里仍拦，
+    // 引擎永远不发 completionCandidate，与 report/finalize 口径分裂。终检失败本身不冒充
+    // 证据，是否达成统一交给 contractBlocked（contractEvaluation.met）把关。
   }
   if (contractBlocked && rawCompletionSignal) {
     logger.info('[AITeaching] 课堂契约未达成：完成信号暂缓', {

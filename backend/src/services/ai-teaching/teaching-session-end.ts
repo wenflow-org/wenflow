@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
+import { isVirtualLabEnabled } from '../../config/virtual-lab';
 import { logger } from '../../utils/logger';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
@@ -945,19 +946,23 @@ export async function endSession(
     // M-18：续章是课后跟进语义，迁入 durability 队列的独立泳道（followup worker）——
     // 不再继承请求 abortSignal（acp-context 把 res('close') 接到 abort，HTTP 响应一结束还在跑的
     // scenario-designer LLM 调用就被连带取消），重启后 pending 行可继续恢复。
-    const wrapupReliable = finalWrapup.summarySource === 'model';
-    void enqueueStoryChapterJob({
-      userId: session.userId,
-      learningPathId: session.learningPathId ?? null,
-      wrapupReliable,
-      sessionId,
-    }).catch((error) => {
-      logger.warn('[AITeaching] 故事续章入队失败（fail-open）', {
-        sessionId,
+    // P1-9：ENABLE_VIRTUAL_LAB=false 时 virtual-lab 域整体不可用，连入队都不做——
+    // 否则每节真课都会写一行永远不会执行的 story-chapter（关闭态下也不该产生 VL 域数据）。
+    if (isVirtualLabEnabled()) {
+      const wrapupReliable = finalWrapup.summarySource === 'model';
+      void enqueueStoryChapterJob({
         userId: session.userId,
-        error: error instanceof Error ? error.message : String(error),
+        learningPathId: session.learningPathId ?? null,
+        wrapupReliable,
+        sessionId,
+      }).catch((error) => {
+        logger.warn('[AITeaching] 故事续章入队失败（fail-open）', {
+          sessionId,
+          userId: session.userId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       });
-    });
+    }
     return {
       status: 'completed',
       operationId,

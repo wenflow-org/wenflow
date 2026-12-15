@@ -63,8 +63,8 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   registerDownstreamReplanBackgroundJobHandlers();
   registerVirtualLabBackgroundJobHandlers();
   registerFollowupBackgroundJobHandlers();
-  backgroundJobWorker.start();
-  backgroundJobFollowupWorker.start();
+  // P1-8：队列 worker 不能在初始化前启动（Prompt seed/网关未就绪），改由 startOutboxWorker()
+  // 在 initializeGateway 之后调 startBackgroundJobWorkers()。
   // 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）：平台级配置，始终启动
   startRpmLimitSync();
   // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不启动回收/日期模拟调度器
@@ -159,6 +159,9 @@ export function startOutboxWorker(): DurableOutboxWorker {
     ownsWakeListener: false,
   }));
   worker.start();
+  // P1-8：startup-sequence 在 initializeGateway 之后才调用本函数；后台任务队列 worker
+  // 同样必须在此启动（而不能在 startMaintenanceSchedulers 里提前 kick）。
+  startBackgroundJobWorkers();
   return worker;
 }
 
@@ -288,4 +291,14 @@ export function runAdminPageColdWarmup(): void {
     });
   }, 60_000);
   refresh.unref?.();
+}
+
+/**
+ * 启动 durable 后台任务队列 worker（主泳道 + 课后跟进泳道）。
+ * P1-8：调用点必须在 Prompt seed 与 initializeGateway 之后（startOutboxWorker 内），
+ * 让重启积压任务能读到 ACTIVE prompt / 已水合的模型与网络配置。
+ */
+export function startBackgroundJobWorkers(): void {
+  backgroundJobWorker.start();
+  backgroundJobFollowupWorker.start();
 }

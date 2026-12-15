@@ -615,7 +615,7 @@ class ConceptConsolidatorService {
       applied: applied.length + appliedAlias.length,
       skipped: skipped.length,
     });
-    return { audit: next, applied: applied.length, skipped };
+    return { audit: next, applied: applied.length + appliedAlias.length, skipped };
   }
 
   // ───────────────────── outlet：apply 引擎（B，事务化 + 幂等）─────────────────────
@@ -684,4 +684,3 @@ class ConceptConsolidatorService {
 export const conceptConsolidatorService = new ConceptConsolidatorService();
 export { ConceptConsolidatorService };
 export default conceptConsolidatorService;
-

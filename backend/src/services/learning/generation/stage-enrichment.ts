@@ -44,7 +44,7 @@ import {
 } from './stage-material-supplement';
 import { schoolAnchorCoverage, type PathSchoolAnchor } from './school-anchor';
 import { buildAnchorGoalNote } from './school-anchor-goal';
-import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, type KcAnnotation } from './kc-annotation';
+import { mapAndPersistKcAnnotation, mergeKcStageAnnotation, bindKcLinksToSubtaskIds, extractExistingKcsFromTemplate, type KcAnnotation } from './kc-annotation';
 import { assembleStageDesignerChannels } from '../../field-dispatcher';
 import { extractPromptMaterials, STAGE_MATERIAL_LIMITS, collectMaterialSectionRefs } from '../../materials/material-prompt-projection';
 import { buildSectionSemanticOrder } from '../../materials/material-semantic-order';
@@ -294,6 +294,31 @@ export async function enrichLearningPathWithAnderson(
     { userId: data.userId, pathId, sourceConversationId: data.sourceConversationId },
     () => enrichLearningPathWithAndersonInner(pathId, runId, data, analysis, options)
   );
+}
+
+/**
+ * P1-1：渐进/追加 Stage 2+ 的 path-kc-mapping 入参组装。
+ * 从最新模板的既有 kcAnnotation 提取前序阶段已建 KC（kcId/name/taxonomy）并随输入下发，
+ * 让 prompt 的 existingKcs 复用规则生效，避免跨阶段等价能力被重造新 kcId、
+ * 或模型回显前序 kcId 时被 coerceKcMapperParsed 当成悬空引用裁掉。
+ */
+export function buildStageKcMappingInput(params: {
+  cognitiveCore: unknown;
+  milestones: unknown[];
+  subtasks: unknown[];
+  prerequisiteTree: unknown;
+  template: unknown;
+}): Record<string, unknown> {
+  const existingKcs = extractExistingKcsFromTemplate(
+    params.template as Parameters<typeof extractExistingKcsFromTemplate>[0]
+  );
+  return {
+    cognitiveCore: params.cognitiveCore,
+    milestones: params.milestones,
+    subtasks: params.subtasks,
+    prerequisiteTree: params.prerequisiteTree,
+    ...(existingKcs.length > 0 ? { existingKcs } : {}),
+  };
 }
 
 /**
@@ -682,6 +707,8 @@ async function enrichLearningPathWithAndersonInner(
       });
     }
     let kcAnnotation: KcAnnotation | null;
+    /** 本轮 KC 映射落空时用于回退保留的既有标注（progressive/appendOnly 不得清空前序阶段 KC）。 */
+    let preservedKcAnnotation: KcAnnotation | null = (parsedTemplate?.kcAnnotation as KcAnnotation | null) ?? null;
     /** KC 降级原因（2026-12-01）：失败/空输出不再只进日志，随模板落库供学习台/管理端显式提示。 */
     let kcMappingError: string | null = null;
     let graphMaterializeFailed = false;
@@ -715,7 +742,17 @@ async function enrichLearningPathWithAndersonInner(
         }))),
       };
       let stageKc: KcAnnotation | null = null;
+      // 最新模板（含前序阶段已落库的 kcAnnotation）：既是 existingKcs 的来源，也是本轮合并基底。
+      let latestKcTemplate: ReturnType<typeof parsePathPromptTemplate> = null;
       try {
+        latestKcTemplate = parsePathPromptTemplate(
+          (await prisma.learning_paths.findUnique({
+            where: { id: pathId },
+            select: { aiPromptTemplate: true },
+          }))?.aiPromptTemplate || null
+        );
+        // P1-1：前序阶段的既有标注既用于本次合并，也用于 existingKcs 复用。
+        preservedKcAnnotation = (latestKcTemplate?.kcAnnotation as KcAnnotation | null) ?? preservedKcAnnotation;
         // 2026-11-24：渐进式只把**当前阶段**的 cognitiveCore/milestones 交给 KC 映射。
         // 此前传全路径 cognitiveCore + 全部 milestones，但 subtasks 只有当前阶段 ⇒ 模型被迫给
         // 未来概念造 KC，又受「不得留孤岛」约束，只能硬挂到当前任务上（KC 跨阶段偷跑）。
@@ -767,12 +804,15 @@ async function enrichLearningPathWithAndersonInner(
             || null,
           stageScopeText,
         );
-        const kcResult = await executeSkillWithResult(kcMapperDefinition, {
+        // P1-1：渐进/追加 Stage 2+ 必须把前序阶段已建 KC 清单下发给 path-kc-mapping，
+        // 否则 prompt 的 existingKcs 复用规则永不生效，跨阶段 linkedKCs/prerequisiteKCs 被当悬空裁掉。
+        const kcResult = await executeSkillWithResult(kcMapperDefinition, buildStageKcMappingInput({
           cognitiveCore: scopedCore,
           milestones: currentMilestones,
           subtasks: kcParams.subtasks,
           prerequisiteTree: scopedPrerequisiteTree,
-        });
+          template: latestKcTemplate,
+        }));
         stageKc = kcResult?.success && kcResult?.output ? kcResult.output as KcAnnotation : null;
       } catch (kcError) {
         kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);
@@ -782,14 +822,8 @@ async function enrichLearningPathWithAndersonInner(
         });
       }
       if (stageKc) {
-        const currentTemplate = parsePathPromptTemplate(
-          (await prisma.learning_paths.findUnique({
-            where: { id: pathId },
-            select: { aiPromptTemplate: true },
-          }))?.aiPromptTemplate || null
-        );
         kcAnnotation = mergeKcStageAnnotation(
-          currentTemplate?.kcAnnotation as KcAnnotation | null,
+          latestKcTemplate?.kcAnnotation as KcAnnotation | null,
           learningPath.milestones[0]?.stageNumber ?? 1,
           stageKc
         );
@@ -809,6 +843,9 @@ async function enrichLearningPathWithAndersonInner(
           });
         }
       } else {
+        // P0-3：本阶段映射失败/空输出不得把整条路径的 kcAnnotation 覆写为 null；
+        // 这里保持 null 让降级状态可观测，persist 在 progressive/appendOnly 下回退使用
+        // preservedKcAnnotation（前序阶段已落库标注），避免第 2+ 阶段把前功清空。
         kcAnnotation = null;
         if (!kcMappingError) kcMappingError = 'empty-output';
       }
@@ -904,7 +941,7 @@ async function enrichLearningPathWithAndersonInner(
     }
 
     ctxState.kcAnnotation = kcAnnotation;
-    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
+    await persistStageEnrichmentTx({ pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis });
     designedTaskCount = ctxState.designedTaskCount;
     kcAnnotation = ctxState.kcAnnotation;
 
@@ -1023,10 +1060,13 @@ async function enrichLearningPathWithAndersonInner(
     } catch (fenceError) {
       if (!(fenceError instanceof Error) || fenceError.message !== 'GENERATION_RUN_FENCED') throw fenceError;
       logger.info('忽略已失效阶段生成任务的迟到失败', { pathId, runId });
+      return;
     }
+    // P0-2：失败已按终态落库，但必须让 durable 队列看到失败——此前 catch 吞掉异常，
+    // handler 正常返回导致 background_jobs 标 completed：5 次退避重试永不触发，
+    // 且 stage-design-next 幂等键被 completed 行占住。fenced/冲突分支保持 return（迟到失败）。
+    throw andersonError instanceof Error ? andersonError : new Error(readThrownErrorMessage(andersonError));
   } finally {
     stopHeartbeat();
   }
 }
-
-
