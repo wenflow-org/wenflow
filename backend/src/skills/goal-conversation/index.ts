@@ -198,6 +198,20 @@ interface RetryAttemptInfo {
   rawContent: string;
 }
 
+/**
+ * 开放专题包边界（collectedData.topicScope 快照）：Goal 提示词只需要 title/audience/exclude 三项；
+ * id/slug/include 保留在类型里以便直接接住 service 层传入的完整 TopicScopeDeclaration，
+ * 但 buildGoalConversationUserPayload 只投影前三项，不把 include 当阶段清单。
+ */
+export interface GoalTopicScopeContext {
+  id?: string;
+  slug?: string;
+  title?: string;
+  audience?: string | null;
+  include?: string[];
+  exclude?: string[];
+}
+
 interface GoalPromptInput {
   goal: string;
   conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -209,6 +223,8 @@ interface GoalPromptInput {
   supplementText?: string | null;
   /** 用户已上传资料清单（仅元信息；无上传时不传 → payload 不出现该键，行为不变） */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /** 开放专题包边界（无专题时不传 → payload 不出现该键，行为不变） */
+  topicScope?: GoalTopicScopeContext | null;
 }
 
 /**
@@ -274,11 +290,7 @@ export function buildGoalConversationUserPayload(input: {
    * 开放专题包边界（2026-12-07）：从专题入口进入时的声明快照。
    * 出现即表示「学习方向已由运营预设」，澄清只需对齐起点与节奏，不再泛问学多深/学什么。
    */
-  topicScope?: {
-    title?: string;
-    audience?: string | null;
-    exclude?: string[];
-  } | null;
+  topicScope?: GoalTopicScopeContext | null;
 }): string {
   const statePayload = input.previousState
     ? input.previousState
@@ -481,6 +493,7 @@ function buildGoalPromptSpec(
       previousStage: payload.previousStage,
       supplementText: payload.supplementText,
       uploadedMaterials: payload.uploadedMaterials,
+      topicScope: payload.topicScope,
     }),
     parseRawOutput: (rawOutput) => {
       // Delta 模式（§5.4）：state/understanding 缺席合法（缺席=不变）
@@ -594,6 +607,8 @@ export async function goalConversationAgentHandler(
         : null,
       // 已上传资料清单（仅元信息）：service 层 fail-open 提供，缺省=无上传
       uploadedMaterials: input.metadata?.uploadedMaterials as GoalUploadedMaterialSummary[] | undefined,
+      // 开放专题包边界：service 层从 collectedData.topicScope 读回；缺省=普通会话（payload 不出现该键）
+      topicScope: input.metadata?.topicScope as GoalTopicScopeContext | null | undefined,
     };
 
     // 旧语义：maxFormatRetries=2 → 最多 3 次尝试（含首次）
@@ -874,6 +889,8 @@ export async function runGoalConversationAgent(params: {
   confirmProposal?: boolean;
   /** 已上传资料清单（仅元信息，见 GoalUploadedMaterialSummary）；缺省=无上传 */
   uploadedMaterials?: GoalUploadedMaterialSummary[] | null;
+  /** 开放专题包边界（topicScope 缺失/空 = 普通会话，payload 不出现该键） */
+  topicScope?: GoalTopicScopeContext | null;
 }): Promise<GoalConversationAgentResult> {
   const result = await goalConversationAgentHandler(
     {
@@ -885,7 +902,8 @@ export async function runGoalConversationAgent(params: {
           previousStage: params.previousStage,
           previousState: params.previousState,
           confirmProposal: params.confirmProposal === true,
-          uploadedMaterials: params.uploadedMaterials
+          uploadedMaterials: params.uploadedMaterials,
+          topicScope: params.topicScope ?? null
         }
     },
     {

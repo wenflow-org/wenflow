@@ -5,6 +5,17 @@
  * 持久层见 `topic-pack.repo.ts`；业务流程见 `topic-pack.service.ts`。
  */
 
+/**
+ * 专题包导入（整包 JSON）的 HTTP 约定：导出包含最多 12 份正文，可能超过全局 2MB JSON 上限。
+ * 路由层在 admin 鉴权链之后按该上限单独解析；bootstrap/http-app 对同一方法+路径跳过通用 2mb 解析器。
+ * 两处共用本契约，避免路径或上限漂移。
+ */
+export const TOPIC_PACK_IMPORT_PATH = '/api/admin/topic-packs/import';
+export const TOPIC_PACK_IMPORT_BODY_LIMIT = '20mb';
+export function isTopicPackImportRequest(method: string, path: string): boolean {
+  return method.toUpperCase() === 'POST' && path.replace(/\/+$/, '') === TOPIC_PACK_IMPORT_PATH;
+}
+
 /** 专题资料归属目录前缀：资料落在 `topic-<packId>`，与账号/卡归属键并列且不会冲突。 */
 export const TOPIC_OWNER_PREFIX = 'topic-';
 

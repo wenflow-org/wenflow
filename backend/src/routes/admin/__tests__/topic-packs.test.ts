@@ -60,6 +60,7 @@ const mockGetValidationRun = jest.fn();
 const mockListValidations = jest.fn();
 const mockExport = jest.fn();
 const mockImport = jest.fn();
+const mockAuditLog = jest.fn();
 
 jest.mock('../../../services/topic-pack/topic-pack-validation.service', () => ({
   __esModule: true,
@@ -74,8 +75,13 @@ jest.mock('../../../services/topic-pack/topic-pack-transfer.service', () => ({
   importTopicPack: (...args: unknown[]) => mockImport(...args),
 }));
 
-import router from '../topic-packs';
+jest.mock('../../../services/platform/audit-log.service', () => ({
+  createAuditLog: (...args: unknown[]) => mockAuditLog(...args),
+}));
+
+import router, { topicPackUploadErrorMessage } from '../topic-packs';
 import { TopicPackError } from '../../../services/topic-pack/topic-pack.service';
+import { TOPIC_PACK_IMPORT_BODY_LIMIT, isTopicPackImportRequest } from '../../../services/topic-pack/topic-pack.contract';
 import { toErrorPayload } from '../../../core/app-error';
 
 type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown;
@@ -147,6 +153,7 @@ describe('admin/topic-packs 路由契约', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsAdmin.mockResolvedValue(true);
+    mockAuditLog.mockResolvedValue({});
   });
 
   it('非管理员一律 403（统一错误信封），且不调 service', async () => {
@@ -303,12 +310,52 @@ describe('admin/topic-packs 路由契约', () => {
     expect(mockSyncUpload).not.toHaveBeenCalled();
   });
 
-  it('导出：GET 只读，响应即 bundle', async () => {
-    mockExport.mockResolvedValue({ format: 'topic-pack', version: 1, pack: { slug: 'x' }, materials: [], skipped: [] });
+  it('导出：GET 只读，响应即 bundle，并显式写导出审计（只记 meta 不落正文）', async () => {
+    mockExport.mockResolvedValue({
+      format: 'topic-pack',
+      version: 1,
+      pack: { slug: 'x' },
+      materials: [{ displayName: 'a.md', markdown: 'SECRET BODY CONTENT' }],
+      skipped: [],
+    });
+mockAuditLog.mockResolvedValue({});
     const handler = getRouteHandler(router as unknown as RouterLike, '/:id/export', 'get');
     const res = createResponse();
-    await handler(createRequest({ params: { id: 'p1' } }), res, createNext());
+    await handler(createRequest({
+      params: { id: 'p1' },
+      method: 'GET',
+      originalUrl: '/api/admin/topic-packs/p1/export',
+      ip: '127.0.0.1',
+      headers: { 'user-agent': 'jest-agent' },
+    }), res, createNext());
     expect(res.json).toHaveBeenCalledWith({ success: true, data: expect.objectContaining({ format: 'topic-pack' }) });
+
+    expect(mockAuditLog).toHaveBeenCalledTimes(1);
+    const audit = mockAuditLog.mock.calls[0][0] as Record<string, unknown>;
+    expect(audit).toMatchObject({
+      action: 'topic-pack-export',
+      targetType: 'topic_pack',
+      targetId: 'p1',
+      method: 'GET',
+      path: '/api/admin/topic-packs/p1/export',
+      statusCode: 200,
+      success: true,
+    });
+    const requestJson = String(audit.requestJson);
+    expect(requestJson).toContain('"materials":1');
+    expect(requestJson).toContain('"markdownChars":19');
+    expect(requestJson).not.toContain('SECRET BODY CONTENT');
+  });
+
+  it('导入路由在鉴权链后按 20mb 单独解析 JSON，且 validateBody 仍在 handler 前', () => {
+    expect(TOPIC_PACK_IMPORT_BODY_LIMIT).toBe('20mb');
+    expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import')).toBe(true);
+    expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import/')).toBe(true);
+    expect(isTopicPackImportRequest('POST', '/api/admin/topic-packs/import-extra')).toBe(false);
+    expect(isTopicPackImportRequest('GET', '/api/admin/topic-packs/import')).toBe(false);
+    const stack = getRouteStack(router as unknown as RouterLike, '/import', 'post');
+    expect(stack.length).toBeGreaterThanOrEqual(3);
+    expect(typeof stack[stack.length - 2].handle).toBe('function');
   });
 
   it('导入：非法内容按业务状态交给全局处理（400），不落 500', async () => {
@@ -320,5 +367,19 @@ describe('admin/topic-packs 路由契约', () => {
       status: 400,
       body: { success: false, error: { message: '导入内容不是专题包格式', code: 'BAD_REQUEST', status: 400 } },
     });
+  });
+});
+
+describe('专题资料上传的 multer 错误映射', () => {
+  it('超限/字段错误映射成可操作中文文案（不再落成 500）', () => {
+    expect(topicPackUploadErrorMessage({ code: 'LIMIT_FILE_SIZE' })).toContain('10MB');
+    expect(topicPackUploadErrorMessage({ code: 'LIMIT_FILE_COUNT' })).toContain('10 个文件');
+    expect(topicPackUploadErrorMessage({ code: 'LIMIT_UNEXPECTED_FILE' })).toContain('files');
+    expect(topicPackUploadErrorMessage(new Error('boom'))).toBeNull();
+  });
+
+  it('upload 路由在 handler 前挂了 multer 错误映射中间件', () => {
+    const stack = getRouteStack(router as unknown as RouterLike, '/:id/materials/upload', 'post');
+    expect(stack.length).toBeGreaterThanOrEqual(2);
   });
 });

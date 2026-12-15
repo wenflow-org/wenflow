@@ -176,4 +176,24 @@ describe('专题包导入', () => {
     const result = await importTopicPack(validBundle(), null);
     expect(result.slug).toBe('linear-algebra-2');
   });
+
+  it('超过 12 份上限：只导入前 12 份，其余如实报 failed（不静默丢）', async () => {
+    const materials = Array.from({ length: 13 }, (_, index) => {
+      const displayName = `第${index + 1}章.md`;
+      const markdown = `# 第${index + 1}章\n\n内容 ${index + 1}`;
+      return { displayName, sourceKind: 'upload', checksum: sha256(markdown), markdown };
+    });
+    const result = await importTopicPack(validBundle({ materials }), 'admin-1');
+
+    expect(result.added).toHaveLength(12);
+    expect(result.failed).toEqual([{ name: '第13章.md', reason: '超过 12 份上限，未导入' }]);
+    expect(materialStoreMock.writeMaterial).toHaveBeenCalledTimes(12);
+  });
+
+  it('超长标题（>80 字）：拒绝导入，不创建非法包', async () => {
+    const bundle = validBundle();
+    bundle.pack = { ...bundle.pack, title: '长'.repeat(81) };
+    await expect(importTopicPack(bundle, null)).rejects.toThrow('方向名称不能超过 80 字');
+    expect(prismaMock.topic_packs.create).not.toHaveBeenCalled();
+  });
 });

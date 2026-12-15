@@ -176,6 +176,7 @@
                 rows="3"
                 placeholder="每行一条，如：二次函数图像与性质"
               />
+              <span class="tp-field__hint">最多 20 条，每条不超过 200 字（超出部分服务端会截断）。</span>
             </label>
             <label class="tp-field">
               <span class="tp-field__label">明确排除项（硬边界）</span>
@@ -185,7 +186,7 @@
                 rows="3"
                 placeholder="每行一条，如：竞赛题、三角函数"
               />
-              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。</span>
+              <span class="tp-field__hint">路径生成不得把这里的内容写进任何里程碑或任务。最多 20 条，每条不超过 200 字。</span>
             </label>
             <p v-if="formError" class="tp-form__error">{{ formError }}</p>
           </div>
@@ -448,6 +449,13 @@
               用两个不同起点的虚拟学习者跑一遍：能看出这套资料配出来的路径是否守边界、是否真引用了资料。
             </p>
             <template v-else>
+              <!-- 跑批级失败（如中途异常 / 进程重启对账）只带 run.error、没有逐画像结果：
+                   原先只显示页头一个「失败」词条，正文空白，运营读不到原因。 -->
+              <p
+                v-if="validationRun.status === 'failed' && validationRun.error"
+                class="tp-danger tp-validate-error"
+                role="alert"
+              >验课未完成：{{ validationRun.error }}</p>
               <MkStatStrip v-if="validationRun.summary" :items="validationStats" />
               <p v-if="validationRun.summary" class="tp-sec__meta tp-validate-tokens">
                 Token {{ formatCount(validationRun.summary.totalPromptTokens) }} / {{ formatCount(validationRun.summary.totalCompletionTokens) }}（输入 / 输出）
@@ -582,6 +590,7 @@ import { useOverlay, useMaskClose } from './useOverlay'
 import { useRowMenu } from './useRowMenu'
 import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import { toast } from '@/utils/toast'
+import { copyText } from '@/utils/clipboard'
 import { liveRefreshSeq } from './live'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -659,6 +668,9 @@ const localDirPath = ref('')
 const mcpToolId = ref('')
 const mcpQuery = ref('')
 const accessCode = ref('')
+/** 本次页面会话里刚设置的口令明文：只用于把口令带进入口链接（后端只存哈希、不回读）。
+ *  刷新/切到别的方向即丢；没有它时链接不带 code，需运营手动追加。 */
+const linkCode = ref('')
 const syncing = ref(false)
 const statusSaving = ref(false)
 const deleting = ref(false)
@@ -694,7 +706,9 @@ const accessCodeHint = computed(() => {
       : '未设口令：主方向不需要口令，学习者不带链接也会归到它。'
   }
   return detail.value?.hasAccessCode
-    ? '已设置口令：学习者端没有口令输入框，入口链接必须自带 ?code=口令。'
+    ? linkCode.value
+      ? '链接已带上刚才设置的口令（仅本次页面内有效；口令只存哈希，刷新后需手动在链接后追加 &code=口令）。'
+      : '已设置口令：学习者端没有口令输入框，入口链接必须自带 ?code=口令（口令只存哈希、不回读，请手动在链接后追加 &code=口令）。'
     : '未设口令：登录用户点链接即进入，页面上不出现任何方向提示。'
 })
 
@@ -761,6 +775,8 @@ interface ValidationRun {
   packId: string
   status: 'running' | 'completed' | 'failed'
   finishedAt: string | null
+  /** 跑批级失败原因（中途异常 / 进程重启对账）；逐画像失败在 results[].error */
+  error?: string | null
   results: ValidationPersonaResult[]
   summary: {
     personaCount: number
@@ -823,9 +839,12 @@ const heroFacts = computed(() => {
   if (!d) return []
   const run = validationRun.value
   const s = run?.summary
-  const validation = !s
-    ? run?.status === 'running' ? '跑批中' : '—'
-    : run.status === 'failed' ? '失败' : `${s.pathReady} / ${s.personaCount} 就绪`
+  // 批级失败（run.error、无 summary）也要写「失败」，不能因为没读数就退回「—」当成没验过
+  const validation = run?.status === 'running'
+    ? '跑批中'
+    : run?.status === 'failed'
+      ? '失败'
+      : s ? `${s.pathReady} / ${s.personaCount} 就绪` : '—'
   return [
     { label: '资料', value: `${d.materialCount} / 12 份` },
     { label: '会话', value: `${sessionStats.total} 条` },
@@ -971,7 +990,8 @@ async function pollValidation(runId: string) {
       if (run.status === 'running') {
         void pollValidation(runId)
       } else {
-        toast.success(run.status === 'completed' ? '验课完成' : '验课失败')
+        if (run.status === 'completed') toast.success('验课完成')
+        else toast.error('验课失败')
       }
     } catch {
       // 单次轮询失败不弹错（网络抖动常见），下一轮继续。工作台常驻打开，不再有「关抽屉即停」
@@ -1069,7 +1089,10 @@ const form = reactive({
 const entryLink = computed(() => {
   const slug = detail.value?.slug || ''
   if (!slug) return ''
-  return `${window.location.origin}/goal-conversation?topic=${encodeURIComponent(slug)}`
+  const base = `${window.location.origin}/goal-conversation?topic=${encodeURIComponent(slug)}`
+  // 设了口令就必须带 ?code=（否则服务端按普通会话处理）。只有刚设置/清除口令后的本次页面
+  // 知道明文，刷新后由运营手动追加；不要把「没带 code 的链接」包装成可用的口令入口。
+  return linkCode.value ? `${base}&code=${encodeURIComponent(linkCode.value)}` : base
 })
 
 /** 状态词与动作词分开：状态是「已启用 / 已下线」，按钮是「启用 / 下线」。原先状态叫「已归档」、动作叫「下线」，两套词。 */
@@ -1110,6 +1133,15 @@ function splitLines(text: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
+}
+
+/** 与后端 topic-pack.contract 的 scope 归一化上限对齐：超限会在服务端被静默截断，前端先拦。 */
+const SCOPE_MAX_ITEMS = 20
+const SCOPE_ITEM_MAX_CHARS = 200
+function scopeValidationError(label: string, items: string[]): string {
+  if (items.length > SCOPE_MAX_ITEMS) return `${label}最多 ${SCOPE_MAX_ITEMS} 条（当前 ${items.length} 条），请精简后再保存`
+  if (items.some((item) => item.length > SCOPE_ITEM_MAX_CHARS)) return `${label}每条不能超过 ${SCOPE_ITEM_MAX_CHARS} 字`
+  return ''
 }
 
 async function loadStats() {
@@ -1212,31 +1244,47 @@ async function openDetail(id: string) {
   mcpToolId.value = ''
   mcpQuery.value = ''
   sourcePanel.value = ''
-  // 换了方向才回到资料池：原地刷新（改状态、存口令、摘资料）不该把人从当前分区踢走
-  if (detail.value?.id !== id) {
+  // 换了方向才回到资料池：原地刷新（改状态、存口令、摘资料）不该把人从当前分区踢走。
+  // 换方向时先把旧详情摘掉：否则新详情返回前（慢网）以及返回失败时，工作台会继续显示
+  // 上一个方向的内容，运营可能在错误的方向上操作。
+  const switching = detail.value?.id !== id
+  if (switching) {
+    detail.value = null
+    materials.value = []
+    materialsError.value = false
+    sessionStats.total = 0
+    sessionStats.withPath = 0
     activeTab.value = 'materials'
     materialsChanged.value = false
+    linkCode.value = ''
   }
   closeMenu()
   stopValidationPolling()
   validationRun.value = null
   try {
     const res = await adminTopicPacksApi.detail(id)
-    detail.value = res?.data?.data || res?.data || null
-    if (!detail.value) return
-    await Promise.all([loadMaterials(), loadSessions(), loadLatestValidation()])
+    const next = res?.data?.data || res?.data || null
+    if (!next) {
+      toast.error('方向详情加载失败')
+      if (detail.value?.id !== id) view.value = 'list'
+      return
+    }
+    detail.value = next
+    await Promise.all([loadMaterials(id), loadSessions(id), loadLatestValidation(id)])
   } catch (error) {
     toast.error(errorMessage(error, '方向详情加载失败'))
-    // 详情拉不到就别停在一屏骨架上：退回列表
-    if (!detail.value) view.value = 'list'
+    // 详情拉不到就别停在（可能属于上一个方向的）旧数据上：退回列表
+    if (detail.value?.id !== id) view.value = 'list'
   }
 }
 
 /** 工作台打开时回填最近一次验课结果（有跑批在途则继续轮询）。 */
-async function loadLatestValidation() {
-  if (!detail.value) return
+async function loadLatestValidation(id: string = detail.value?.id || '') {
+  if (!id) return
   try {
-    const res = await adminTopicPacksApi.validations(detail.value.id, 1)
+    const res = await adminTopicPacksApi.validations(id, 1)
+    // 慢响应属于上一个方向：丢弃，别把旧验课结果盖到当前方向上
+    if (detail.value?.id !== id) return
     const list = res?.data?.data || res?.data || []
     const latest = Array.isArray(list) ? (list[0] as ValidationRun | undefined) : undefined
     validationRun.value = latest || null
@@ -1245,6 +1293,7 @@ async function loadLatestValidation() {
       void pollValidation(latest.id)
     }
   } catch {
+    if (detail.value?.id !== id) return
     validationRun.value = null
   }
 }
@@ -1284,28 +1333,32 @@ function leaveWorkspace() {
   view.value = 'list'
 }
 
-async function loadMaterials() {
-  if (!detail.value) return
+async function loadMaterials(id: string = detail.value?.id || '') {
+  if (!id) return
   try {
-    const res = await adminTopicPacksApi.materials(detail.value.id)
+    const res = await adminTopicPacksApi.materials(id)
+    if (detail.value?.id !== id) return
     const data = res?.data?.data || res?.data || {}
     materials.value = Array.isArray(data.items) ? data.items : []
     materialsError.value = false
   } catch {
     // 失败要如实说，别清成空列表——那会让人以为方向里没资料而去重复上传。
+    if (detail.value?.id !== id) return
     materials.value = []
     materialsError.value = true
   }
 }
 
-async function loadSessions() {
-  if (!detail.value) return
+async function loadSessions(id: string = detail.value?.id || '') {
+  if (!id) return
   try {
-    const res = await adminTopicPacksApi.sessions(detail.value.id)
+    const res = await adminTopicPacksApi.sessions(id)
+    if (detail.value?.id !== id) return
     const data = res?.data?.data || res?.data || {}
     sessionStats.total = Number(data.total) || 0
     sessionStats.withPath = Number(data.withPath) || 0
   } catch {
+    if (detail.value?.id !== id) return
     sessionStats.total = 0
     sessionStats.withPath = 0
   }
@@ -1361,14 +1414,22 @@ async function saveForm() {
       return
     }
   }
+  const scopeInclude = splitLines(form.scopeIncludeText)
+  const scopeExclude = splitLines(form.scopeExcludeText)
+  const scopeError = scopeValidationError('覆盖范围', scopeInclude)
+    || scopeValidationError('排除项', scopeExclude)
+  if (scopeError) {
+    formError.value = scopeError
+    return
+  }
   formSaving.value = true
   formError.value = ''
   const payload = {
     title,
     summary: form.summary.trim() || null,
     audience: form.audience.trim() || null,
-    scopeInclude: splitLines(form.scopeIncludeText),
-    scopeExclude: splitLines(form.scopeExcludeText),
+    scopeInclude,
+    scopeExclude,
   }
   try {
     if (editingId.value) {
@@ -1454,10 +1515,22 @@ async function saveAccessCode() {
     toast.error('访问口令至少 4 位')
     return
   }
+  // 留空提交 = 清除口令。口令是入口唯一门槛，误点会把受口令保护的链接变成谁拿到都能进：先确认。
+  if (!code && detail.value.hasAccessCode) {
+    const ok = await askConfirm({
+      title: '清除访问口令',
+      message: '清除后，任何拿到该方向入口链接的人都能直接进入，不再需要口令。口令只存哈希，清除后无法恢复。',
+      confirmText: '清除口令',
+      danger: true,
+    })
+    if (!ok) return
+  }
   statusSaving.value = true
   try {
     await adminTopicPacksApi.setAccessCode(detail.value.id, code)
     toast.success(code ? '口令已设置' : '口令已清除')
+    // 后端只存哈希、不回读：把刚设置的口令留在本次页面内存里，入口链接才带得上 ?code=。
+    linkCode.value = code
     accessCode.value = ''
     await openDetail(detail.value.id)
   } catch (error) {
@@ -1474,11 +1547,19 @@ async function clearAccessCode() {
 
 async function copyEntryLink() {
   const link = entryLink.value
-  try {
-    await navigator.clipboard.writeText(link)
-    toast.success(detail.value?.hasAccessCode ? '已复制入口链接（口令另行告知）' : '已复制入口链接')
-  } catch {
+  if (!link) return
+  // 与课堂/日志侧共用 copyText：局域网明文 HTTP 下 navigator.clipboard 不存在，回退 execCommand。
+  const copied = await copyText(link)
+  if (!copied) {
     toast.error('复制失败，请手动选择链接')
+    return
+  }
+  if (detail.value?.hasAccessCode) {
+    toast.success(linkCode.value
+      ? '已复制入口链接（含口令）'
+      : '已复制入口链接（不含口令，请手动在链接后追加 &code=口令）')
+  } else {
+    toast.success('已复制入口链接')
   }
 }
 
@@ -1991,6 +2072,12 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
 }
 .tp-danger {
   color: var(--mk-red);
+}
+.tp-validate-error {
+  margin: 0 0 var(--wf-space-3);
+  font-size: var(--mk-admin-fs-body, 13px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 /* Token 明细跟在读数行下面，与第一格读数左对齐 */
 .tp-validate-tokens {

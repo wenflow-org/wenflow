@@ -51,7 +51,11 @@ describe('顶栏搜索 · 页签关键词直达', () => {
     ['公告', 'announce'],
     ['成就', 'achievements'],
     ['站内通知', 'inapp'],
-    ['反馈', 'feedback']
+    ['反馈', 'feedback'],
+    // 2026-12-16 合并后运营中心新增「平台方向」页签：检索词 + 落点必须一起登记。
+    ['平台方向', 'topic'],
+    ['专题包', 'topic'],
+    ['专题', 'topic'],
   ])('搜「%s」→ 运营中心 ?tab=%s', async (query, tab) => {
     const wrapper = await mountShell();
     const last = await searchAndClick(wrapper, query);
@@ -64,6 +68,17 @@ describe('顶栏搜索 · 页签关键词直达', () => {
     const wrapper = await mountShell();
     const last = await searchAndClick(wrapper, '待办', '运营中心');
     expect(last).toEqual(['ops-hub']);
+    wrapper.unmount();
+  });
+
+  it('键盘 Enter 与鼠标点击同口径：关键词命中也要带 ?tab=（此前 Enter 丢 keyword 落到反馈）', async () => {
+    const wrapper = await mountShell();
+    await wrapper.find('.mshell__search-input').setValue('平台方向');
+    await flushPromises();
+    await wrapper.find('.mshell__search-input').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    const events = wrapper.emitted('navigate') || [];
+    expect(events[events.length - 1]).toEqual(['ops-hub', { tab: 'topic' }]);
     wrapper.unmount();
   });
 });

@@ -167,6 +167,26 @@ function redactQueryString(originalUrl: string): string {
   return query ? `${pathname}?${query}` : pathname;
 }
 
+/**
+ * 路由级敏感 body 字段：字段名本身不在 isSecretFieldName 的凭据词表里（例如专题入口口令的字段叫 `code`），
+ * 但值是明文凭据，必须在写入审计 requestJson 前显式抹掉。只按「方法 + 具体路径」命中，避免误伤通用 `code` 字段。
+ */
+const SENSITIVE_BODY_FIELDS_BY_PATH: Array<{ method: string; pattern: RegExp; fields: string[] }> = [
+  { method: 'PUT', pattern: /^\/api\/admin\/topic-packs\/[^/]+\/access-code$/, fields: ['code'] },
+];
+
+/** 返回用于审计快照的 body 副本；命中敏感字段的路径把对应字段置为 [REDACTED]，其余原样。 */
+function redactSensitiveAuditBody(req: Request, effectivePath: string): unknown {
+  const path = effectivePath.replace(/\/+$/, '');
+  const rule = SENSITIVE_BODY_FIELDS_BY_PATH.find((item) => item.method === req.method && item.pattern.test(path));
+  if (!rule || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return req.body;
+  const clone: Record<string, unknown> = { ...(req.body as Record<string, unknown>) };
+  for (const field of rule.fields) {
+    if (field in clone) clone[field] = '[REDACTED]';
+  }
+  return clone;
+}
+
 /** req.body 脱敏摘要（复用 redactLogValue，≤4KB）；空对象/不可序列化返回 undefined */
 function buildRequestBodySnapshot(body: unknown): string | undefined {
   if (body === undefined || body === null) return undefined;
@@ -242,6 +262,12 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         ? String(Array.isArray(rawTrace) ? rawTrace[0] : rawTrace).slice(0, 128)
         : null;
 
+      // 去重键沿用脱敏前的通用快照（仅在内存中比较，不落库）：否则两次改口令被同样抹成
+      // [REDACTED] 后会在 3s 幂等窗口里被误判成重复、丢掉第二条审计。未命中路由级脱敏的请求
+      // 复用同一份快照，避免 20MB 的导入包在审计 finish 时被重复 JSON 序列化两次。
+      const auditRequestBody = redactSensitiveAuditBody(req, effectivePath);
+      const requestJson = buildRequestBodySnapshot(auditRequestBody);
+      const dedupBodySnapshot = auditRequestBody === req.body ? requestJson : buildRequestBodySnapshot(req.body);
       const record = {
         adminId: req.user?.userId ?? null,
         adminName: req.user?.email ?? null,
@@ -250,7 +276,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         targetId,
         beforeJson: context.before !== undefined ? serializeSnapshot(context.before) : null,
         afterJson: context.after !== undefined ? serializeSnapshot(context.after) : null,
-        requestJson: buildRequestBodySnapshot(req.body),
+        requestJson,
         method: req.method,
         path: redactQueryString(req.originalUrl),
         statusCode: res.statusCode,
@@ -263,7 +289,7 @@ export const adminAuditMiddleware = (req: Request, res: Response, next: NextFunc
         durationMs: Date.now() - startedAt
       };
 
-      const dedupKey = `${record.adminId ?? ''}|${record.method}|${record.path}|${record.requestJson ?? ''}`;
+      const dedupKey = `${record.adminId ?? ''}|${record.method}|${record.path}|${dedupBodySnapshot ?? ''}`;
       if (isDuplicateAudit(dedupKey)) {
         logger.warn('[admin-audit] 丢弃窗口内重复写操作（幂等去重）', {
           method: record.method,

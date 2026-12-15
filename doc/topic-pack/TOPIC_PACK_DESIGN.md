@@ -1,6 +1,7 @@
 # 开放专题包（Open Topic Pack）设计
 
-> 📌 类型：活规范（B 端专题包的声明契约、三源资料池语义、注入链路与验课口径）｜索引见 [doc/README.md](../README.md)。
+> 类型：活规范（B 端专题包的声明契约、三源资料池语义、注入链路与验课口径）｜索引见 [doc/README.md](../README.md)。
+> 摘要：开放专题包是 B 端预设的教学主线：声明与范围、三源受控资料池、验课与入口开放、资料注入 Goal/Path 的链路与验收口径。
 > 代码为准：本文所有常量、字段、通道与门限均抄自 `backend/src/services/topic-pack/*`、
 > `backend/src/services/materials/*`、`backend/src/coordinators/path.coordinator.materials.ts`、
 > `backend/src/services/learning/goal-conversation.service.ts`、
@@ -125,7 +126,7 @@ model topic_pack_validation_runs {
   验课 canary 也以此判 G1。
 - 归一化：单条 ≤ 200 字、最多 20 条、去重保序；存库时空列表写 `null`，读库损坏一律回落 `[]`。
   不校验「exclude 必须与 include 不重叠」——运营可以先划大范围再排除子项。
-- 状态机：`draft → active → archived`，`active ↔ archived` 可回退 `draft` 重新编辑；
+- 状态机：`draft` 进入 `active` 后进入 `archived`；`active` 与 `archived` 都可回退 `draft` 重新编辑；
   非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
 - 口令：≥ 4 位，`bcrypt` 存哈希；只在「按链接进入」时校验，部署默认专题不校验（见 §6.3）；后台不经手明文。
 
@@ -485,3 +486,11 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | 学习者入口解析 | `backend/src/routes/goal-conversation.ts`（`/start` 路由层）、`resolveLearnerTopicPack` |
 | C 端透传 | `frontend/src/views/learner/V2GoalConversation.vue`（只同步链接参数）、`useGoalLive.ts` |
 | fixture/验收 | `backend/scripts/build-topic-pack-fixtures.mjs`、`backend/scripts/topic-pack-acceptance.mjs` |
+
+---
+
+## 相关文档
+
+- [设计文档索引](../README.md)：全量文档导航与格式约定
+- [管理端运营手册](../admin/ADMIN_OPERATIONS_MANUAL.md)：平台方向的操作与发布前检查
+- [路径规划 Prompt](../../prompts/core/path-planning.yaml)：专题边界（`topicScope`）的提示词约束

@@ -150,7 +150,11 @@ export async function syncFromUpload(
 
   for (const file of files) {
     const displayName = String(file.originalName || '未命名文件').trim() || '未命名文件';
-    if (slots <= 0) {
+    const materialId = stableMaterialId(packId, `upload::${displayName}`);
+    // 与本地目录重扫同口径：满额只拦「新资料」；同名资料已存在时是更新，不占新名额。
+    // 旧实现先看 slots，满员后重新上传同名修订版会被误报「已达到 12 份上限」。
+    const existing = await findPackMaterialRow(packId, materialId);
+    if (slots <= 0 && !existing) {
       result.failed.push({ name: displayName, reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` });
       continue;
     }
@@ -163,7 +167,6 @@ export async function syncFromUpload(
       result.failed.push({ name: displayName, reason: rejectMessage(parsed) });
       continue;
     }
-    const materialId = stableMaterialId(packId, `upload::${displayName}`);
     const outcome = await writeOne(
       {
         packId,
@@ -506,7 +509,10 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
 
   for (const doc of docs) {
     const displayName = `${doc.title}.md`;
-    if (slots <= 0) {
+    const materialId = stableMaterialId(packId, `mcp::${toolId}::${doc.title}`);
+    // 同 upload：满额时同名同标题的快照更新应照常覆盖已有资料，不占新名额。
+    const existing = await findPackMaterialRow(packId, materialId);
+    if (slots <= 0 && !existing) {
       result.failed.push({ name: displayName, reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` });
       continue;
     }
@@ -515,7 +521,6 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
       result.failed.push({ name: displayName, reason: rejectMessage(parsed) });
       continue;
     }
-    const materialId = stableMaterialId(packId, `mcp::${toolId}::${doc.title}`);
     const outcome = await writeOne(
       {
         packId,
@@ -562,9 +567,20 @@ export async function reorderPackMaterials(packId: string, orderedMaterialIds: s
   await requirePack(packId);
   const rows = await listPackMaterialRows(packId);
   const known = new Set(rows.map((row) => row.materialId));
-  let ordinal = 0;
+  // 去重 + 补齐未列出的资料：旧实现只给传入 id 顺序写 ordinal，部分列表/重复 id 会让
+  // 未传入的行保留旧 ordinal（与重新编号后的行撞号），注入顺序退化成不确定。
+  const seen = new Set<string>();
+  const finalOrder: string[] = [];
   for (const materialId of orderedMaterialIds) {
-    if (!known.has(materialId)) continue;
+    if (!known.has(materialId) || seen.has(materialId)) continue;
+    seen.add(materialId);
+    finalOrder.push(materialId);
+  }
+  for (const row of rows) {
+    if (!seen.has(row.materialId)) finalOrder.push(row.materialId);
+  }
+  let ordinal = 0;
+  for (const materialId of finalOrder) {
     await updatePackMaterialOrdinal(packId, materialId, ordinal);
     ordinal += 1;
   }

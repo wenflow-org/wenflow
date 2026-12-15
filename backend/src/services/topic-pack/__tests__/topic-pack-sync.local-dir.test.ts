@@ -44,7 +44,13 @@ jest.mock('../../../utils/logger', () => ({
 }));
 
 import { deleteMaterial, writeMaterial } from '../../materials/material-store';
-import { LOCAL_DIR_MAX_FILES, syncFromLocalDir } from '../topic-pack-sync.service';
+import { mcpGateway } from '../../../core/mcp/McpGateway';
+import {
+  LOCAL_DIR_MAX_FILES,
+  syncFromLocalDir,
+  syncFromMcp,
+  syncFromUpload,
+} from '../topic-pack-sync.service';
 
 const PACK_ID = 'pack-1';
 
@@ -221,6 +227,50 @@ describe('syncFromLocalDir：重扫不丢资料', () => {
     expect(again.failed).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: '消失检测', reason: expect.stringContaining('清单不完整') })])
     );
+  });
+});
+
+describe('满员时更新已有资料（upload / mcp）：不占新名额，不误报上限', () => {
+  it('upload：12 份满员后上传同名修订版 → updated，不新增第 13 行', async () => {
+    for (let i = 1; i <= 12; i += 1) {
+      const result = await syncFromUpload(PACK_ID, [{
+        originalName: `${i}.md`,
+        buffer: Buffer.from(`# ${i}\n\n正文 ${i}`),
+      }]);
+      expect(result.added).toEqual([`${i}.md`]);
+    }
+    expect(rows).toHaveLength(12);
+
+    const revision = await syncFromUpload(PACK_ID, [{
+      originalName: '1.md',
+      buffer: Buffer.from('# 1\n\n修订后的正文'),
+    }]);
+
+    expect(revision.failed).toEqual([]);
+    expect(revision.updated).toEqual(['1.md']);
+    expect(revision.added).toEqual([]);
+    expect(rows).toHaveLength(12);
+  });
+
+  it('mcp：12 份满员后重同步同一标题快照 → updated，新标题仍如实报满额', async () => {
+    const callTool = mcpGateway.callTool as jest.Mock;
+    for (let i = 1; i <= 12; i += 1) {
+      callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: `# 文档${i}\n\n正文 ${i}` }] });
+      const result = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
+      expect(result.added).toEqual([`文档${i}.md`]);
+    }
+    expect(rows).toHaveLength(12);
+
+    callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 文档1\n\n更新后的快照' }] });
+    const updated = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
+    expect(updated.updated).toEqual(['文档1.md']);
+    expect(updated.failed).toEqual([]);
+    expect(rows).toHaveLength(12);
+
+    callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 新文档\n\n不占新名额' }] });
+    const blocked = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
+    expect(blocked.added).toEqual([]);
+    expect(blocked.failed).toEqual([{ name: '新文档.md', reason: '已达到 12 份上限' }]);
   });
 });
 

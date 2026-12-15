@@ -18,6 +18,7 @@ import goalConversationService from '../../../services/learning/goal-conversatio
 import { executeSkill, virtualLearnerPathEvaluatorDefinition } from '../../../skills';
 import type { VirtualLearnerPathEvaluatorOutput } from '../../../skills/simulation-path-evaluate';
 import { buildGoalPathVisibleSummary } from '../../../services/learning/goal-path-visible-summary';
+import { parseConversationMaterialIds } from '../../../services/learning/goal-conversation.helpers';
 import { resolvePathRawGoalFromSession } from '../../../modules/virtual-lab/story-demand';
 import { safeJsonParse } from '../../../utils/safe-json';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
@@ -211,9 +212,20 @@ export function shouldForceAcceptPathReview(params: {
   return alreadyReplannedThisPath || reachedReplanLimit;
 }
 
+/**
+ * 验课/虚拟学习者路径请求所需的 Goal 会话快照（Prisma 行可直接满足；字段可缺席）。
+ * materialIds/topicPackId 是 2026-12-07 专题包链路新增的列；旧调用方不必提供。
+ */
+export interface GoalPathConversationSnapshot {
+  collectedData: string | null;
+  description: string | null;
+  materialIds?: string | null;
+  topicPackId?: string | null;
+}
+
 export function buildGoalPathRequest(
   session: VirtualSessionWithProfile,
-  conversation: { collectedData: string | null; description: string | null }
+  conversation: GoalPathConversationSnapshot
 ): { request: GoalPathRequest; rawGoalSource: string | undefined } {
   const collectedData: Record<string, unknown> = safeJsonParse<Record<string, unknown>>(conversation.collectedData, {});
   const pathRawGoal = resolvePathRawGoalFromSession({
@@ -261,6 +273,24 @@ export function buildGoalPathRequest(
       });
     }
   }
+  // 开放专题包（2026-12-16 post-merge 修复）：验课会话在 Goal 阶段已经按专题注入
+  // （startConversation topicPackValidation），但 Path 请求此前只带 visibleSummary/clarification，
+  // 丢了 conversation.materialIds、topicPackId 与 collectedData.topicScope →
+  // path.coordinator 只扫虚拟学习者自己的空资料库、path-planning 的 exclude 规则也不生效，
+  // 验课拿到的其实是一条与专题无关的普通路径。三处与 C 端 buildGoalPathRequest 同口径下传；
+  // 普通会话没有这些键时请求形状与改动前一致。
+  const materialIds = parseConversationMaterialIds(conversation.materialIds);
+  const stageResults = safeJsonParse<StageResults>(session.stageResults, {});
+  const conversationTopicPackId = typeof conversation.topicPackId === 'string' ? conversation.topicPackId.trim() : '';
+  const sessionTopicPackId = typeof stageResults.simulationConfig?.topicPackId === 'string'
+    ? stageResults.simulationConfig.topicPackId.trim()
+    : '';
+  const topicPackId = conversationTopicPackId || sessionTopicPackId;
+  const topicScopeRaw = collectedData.topicScope;
+  const topicScope = topicScopeRaw && typeof topicScopeRaw === 'object' && !Array.isArray(topicScopeRaw)
+    ? topicScopeRaw as GoalPathRequest['topicScope']
+    : undefined;
+
   const request: GoalPathRequest = {
     userId: session.userId,
     sourceConversationId: session.goalConversationId as string,
@@ -276,6 +306,9 @@ export function buildGoalPathRequest(
     // Phase 2：Goal 服务会把澄清契约落进 collectedData；仿真链路必须与真人 goal 链路同口径下传，
     // 否则 enforce 下的 Path 预检/MilestoneRationale 审计在仿真里等于不存在。
     clarification: (collectedData.clarification as GoalPathRequest['clarification']) ?? null,
+    ...(materialIds !== null ? { materialIds } : {}),
+    ...(topicPackId ? { topicPackId } : {}),
+    ...(topicScope ? { topicScope } : {}),
     systemPromptOverrides: pathAgentOverrides ? { pathAgent: pathAgentOverrides } : undefined
   };
   return { request, rawGoalSource: pathRawGoal.source };

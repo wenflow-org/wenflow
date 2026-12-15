@@ -429,7 +429,12 @@ router.beforeEach(async (to, _from, next) => {
             && !rawRedirect.startsWith('//')
             ? rawRedirect
             : '/dashboard';
-          next({ path: redirect });
+          /* 2026-12-16 合并后深链走查：对象形式的 `{ path }` 不会被 vue-router 解析 query/hash，
+             `/goal-conversation?topic=…&code=…` 整段查询被丢（专题与口令一起没了）。
+             用字符串形式交给 next()，由路由按完整 location 解析；并挡住 redirect 指向
+             /onboarding 自身的自循环（已完成用户会原地打转）。 */
+          const resolved = router.resolve(redirect);
+          next(resolved.path === '/onboarding' ? '/dashboard' : redirect);
           return;
         }
       } else if (profile?.onboardingCompleted === false) {

@@ -1092,3 +1092,267 @@ describe('导出', () => {
     }
   })
 })
+
+describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换方向读旧数据 / 范围截断 / 复制回退）', () => {
+  const OTHER_PACK = { ...PACK, id: 'pack-2', slug: 'other', title: '另一个方向', status: 'active', entryEnabled: true }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+
+  function openScopeTab(w: ReturnType<typeof mount>) {
+    return openTab(w, '范围与入口')
+  }
+
+  function primeStatsWithMain() {
+    mocks.stats.mockResolvedValue({ data: { data: { total: 2, active: 2, entryOpen: 2, materialTotal: 9, defaultTopicSlug: 'quadratic' } } })
+  }
+
+  it('非主方向刚设完口令：入口链接自动带上 &code=，不再复制一条进不去的链接', async () => {
+    primeStatsWithMain()
+    primeList([PACK, OTHER_PACK], 2)
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: {
+        data: id === 'pack-1'
+          ? { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false }
+          : { ...OTHER_PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: true },
+      },
+    }))
+    mocks.setAccessCode.mockResolvedValue({ data: { success: true, data: { hasAccessCode: true } } })
+    const w = await mountPage()
+    // 自动落在主方向（pack-1）工作台 → 全部方向 → 点开 pack-2
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await flushPromises()
+    await openScopeTab(w)
+    // 设口令前：未设口令的链接不带 code
+    expect(w.find('.tp-entry__url').text()).not.toContain('code=')
+
+    const input = w.find('.tp-entry__code input')
+    await input.setValue('topic-code-9')
+    await buttonByText(w, '设置口令')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.setAccessCode).toHaveBeenCalledWith('pack-2', 'topic-code-9')
+    // 后端只存哈希不回读；刚设置的口令在本次页面内带入链接，运营复制即可用
+    expect(w.find('.tp-entry__url').text()).toContain('topic=other&code=topic-code-9')
+    expect(w.find('.tp-entry .tp-source__hint').text()).toContain('仅本次页面内有效')
+    w.unmount()
+  })
+
+  it('设过口令的链接在切走方向后不串码：另一个方向仍提示必须自带口令', async () => {
+    primeList([PACK, OTHER_PACK], 2)
+    primeStatsWithMain()
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: {
+        data: id === 'pack-1'
+          ? { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false }
+          : { ...OTHER_PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: true },
+      },
+    }))
+    mocks.setAccessCode.mockResolvedValue({ data: { success: true } })
+    const w = await mountPage()
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await flushPromises()
+    await openScopeTab(w)
+    await w.find('.tp-entry__code input').setValue('topic-code-9')
+    await buttonByText(w, '设置口令')!.trigger('click')
+    await flushPromises()
+    expect(w.find('.tp-entry__url').text()).toContain('code=topic-code-9')
+
+    // 回到主方向（无口令），再进另一个方向：上一个方向的口令不能留在链接里
+    await buttonByText(w, '回到主方向')!.trigger('click')
+    await flushPromises()
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await flushPromises()
+    await openScopeTab(w)
+    expect(w.find('.tp-entry__url').text()).not.toContain('code=')
+    expect(w.find('.tp-entry .tp-source__hint').text()).toContain('必须自带')
+    w.unmount()
+  })
+
+  it('跑批级失败（只有 run.error、没有逐画像结果）：验课卡写出失败原因，不是空白', async () => {
+    mocks.validations.mockResolvedValue({
+      data: {
+        data: [{
+          id: 'run-fail', packId: 'pack-1', status: 'failed', finishedAt: '2026-12-15T08:10:00.000Z',
+          error: '验课中途出错：simulation crashed',
+          results: [], summary: null,
+        }],
+      },
+    })
+    const w = await mountPage()
+    await openFirstRow(w)
+    await openTab(w, '验课')
+    const card = w.find('.mk-card[aria-label="验课"]')
+    expect(card.text()).toContain('失败')
+    expect(card.find('[role="alert"]').text()).toContain('验课中途出错：simulation crashed')
+    // 批级失败没有 summary，页头「最近验课」也要写失败，不能退回「—」当成没验过
+    const heroFact = w.findAll('.tp-hero-fact').find((f) => f.text().includes('最近验课'))
+    expect(heroFact?.text()).toContain('失败')
+    w.unmount()
+  })
+
+  it('换方向先摘掉旧详情：新详情未返回时不再显示上一个方向的内容', async () => {
+    primeStatsWithMain()
+    primeList([PACK, OTHER_PACK], 2)
+    const pending = deferred<{ data: { data: unknown } }>()
+    mocks.detail.mockImplementation((id: string) => {
+      if (id === 'pack-2') return pending.promise
+      return Promise.resolve({ data: { data: { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false } } })
+    })
+    const w = await mountPage()
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await w.vm.$nextTick()
+    // 旧详情仍在页上时点开 B，慢网期间 B 的工作台会渲染成 A 的内容
+    expect(w.text()).not.toContain('二次函数方向')
+    pending.resolve({ data: { data: { ...OTHER_PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false } } })
+    await flushPromises()
+    expect(w.text()).toContain('另一个方向')
+    w.unmount()
+  })
+
+  it('换方向详情加载失败：退回列表，不留在一个标题是旧方向的假工作台', async () => {
+    primeStatsWithMain()
+    primeList([PACK, OTHER_PACK], 2)
+    mocks.detail.mockImplementation(async (id: string) => {
+      if (id === 'pack-2') throw new Error('detail boom')
+      return { data: { data: { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false } } }
+    })
+    const w = await mountPage()
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await flushPromises()
+    expect(w.find('.tp-workspace').exists()).toBe(false)
+    expect(w.find('.tp-row').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('先打开 A 的资料请求迟到：不能把 A 的资料盖到已切到的 B 上', async () => {
+    primeStatsWithMain()
+    primeList([PACK, OTHER_PACK], 2)
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: {
+        data: id === 'pack-1'
+          ? { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false }
+          : { ...OTHER_PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: false },
+      },
+    }))
+    const auditMaterials = deferred<unknown>()
+    mocks.materials.mockImplementation((id: string) => {
+      if (id === 'pack-1') return auditMaterials.promise
+      return Promise.resolve({ data: { data: { items: [
+        { id: 'b', materialId: 'm-b', sourceKind: 'upload', displayName: 'B方向的资料.md', sourceRef: null, charCount: 10, headingCount: 1, ordinal: 0, createdAt: '2026-12-07T08:00:00.000Z' },
+      ] } } })
+    })
+    const w = await mountPage()
+    // 首屏进主方向 A：detail 已回，资料请求故意挂着
+    expect(w.find('.tp-workspace').exists()).toBe(true)
+    await buttonByText(w, '全部方向')!.trigger('click')
+    await flushPromises()
+    await w.findAll('.tp-row')[1].trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('B方向的资料.md')
+
+    auditMaterials.resolve({ data: { data: { items: [
+      { id: 'a', materialId: 'm-a', sourceKind: 'upload', displayName: 'A方向的资料.md', sourceRef: null, charCount: 10, headingCount: 1, ordinal: 0, createdAt: '2026-12-07T08:00:00.000Z' },
+    ] } } })
+    await flushPromises()
+    expect(w.text()).toContain('B方向的资料.md')
+    expect(w.text()).not.toContain('A方向的资料.md')
+    w.unmount()
+  })
+
+  it('范围超过 20 条或单条超过 200 字：保存前拦住，不静默让服务端截断', async () => {
+    mocks.create.mockResolvedValue({ data: { data: { ...PACK, id: 'pack-3' } } })
+    const w = await mountPage()
+    await w.find('.mk-card__head .mk-btn--primary').trigger('click')
+    await flushPromises()
+    const panel = document.body.querySelector('.tp-modal') as HTMLElement
+    const fieldInput = (label: string) => {
+      const fields = Array.from(panel.querySelectorAll('.tp-field')) as HTMLElement[]
+      return fields.find((f) => f.querySelector('.tp-field__label')?.textContent?.trim() === label)?.querySelector('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null | undefined
+    }
+    const typeIn = async (label: string, value: string) => {
+      const el = fieldInput(label)!
+      el.value = value
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }
+    await typeIn('方向名称', '新方向')
+    await typeIn('入口标识', 'new-topic')
+    const submit = () => Array.from(panel.querySelectorAll('button')).find((b) => /保存/.test(b.textContent || ''))!
+
+    await typeIn('本轮覆盖范围', Array.from({ length: 21 }, (_, i) => `范围 ${i + 1}`).join('\n'))
+    submit().dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(panel.textContent).toContain('覆盖范围最多 20 条（当前 21 条）')
+
+    await typeIn('本轮覆盖范围', 'x'.repeat(201))
+    submit().dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(panel.textContent).toContain('覆盖范围每条不能超过 200 字')
+
+    await typeIn('本轮覆盖范围', '二次函数图像\n函数性质')
+    submit().dispatchEvent(new Event('click', { bubbles: true }))
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ scopeInclude: ['二次函数图像', '函数性质'] }))
+    w.unmount()
+  })
+
+  it('非安全上下文没有 navigator.clipboard：回退 execCommand 复制入口链接', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const originalExec = (document as { execCommand?: unknown }).execCommand
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    const exec = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true, writable: true })
+    try {
+      const w = await mountPage()
+      await openFirstRow(w)
+      await openScopeTab(w)
+      await buttonByText(w, '复制')!.trigger('click')
+      await flushPromises()
+      expect(exec).toHaveBeenCalledWith('copy')
+      expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制入口链接')
+      w.unmount()
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      else delete (navigator as { clipboard?: unknown }).clipboard
+      if (originalExec === undefined) delete (document as { execCommand?: unknown }).execCommand
+      else Object.defineProperty(document, 'execCommand', { value: originalExec, configurable: true, writable: true })
+    }
+  })
+
+  it('已设口令时留空点「设置口令」不会当场清掉口令：先确认，取消则不清', async () => {
+    mocks.detail.mockResolvedValue({ data: { data: { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: true } } })
+    mocks.setAccessCode.mockResolvedValue({ data: { success: true } })
+    mocks.confirm.mockResolvedValue(false)
+    const w = await mountPage()
+    await openFirstRow(w)
+    await openScopeTab(w)
+    await buttonByText(w, '设置口令')!.trigger('click')
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect((mocks.confirm.mock.calls[0]?.[0] as { message: string }).message).toContain('不再需要口令')
+    expect(mocks.setAccessCode).not.toHaveBeenCalled()
+
+    mocks.confirm.mockResolvedValue(true)
+    await buttonByText(w, '清除口令')!.trigger('click')
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledTimes(2)
+    expect(mocks.setAccessCode).toHaveBeenCalledWith('pack-1', '')
+    w.unmount()
+  })
+})

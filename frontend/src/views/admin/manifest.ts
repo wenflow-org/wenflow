@@ -55,7 +55,9 @@ export const ADMIN_SCENES: AdminSceneDef[] = [
   // 隐藏场景：壳层帮助按钮（CircleHelp）跳 /admin/glossary，不占侧栏席位
   { id: 'glossary', label: '运营术语表', group: '帮助', glyph: '术', icon: BookOpen, hidden: true, keywords: ['术语', '名词'] },
   // 运营中心 = 待办入口，不是业务域：与平台总览并列置顶，避免「运营组 → 运营中心」同名串台
-  { id: 'ops-hub', label: '运营中心', group: '总览', glyph: '营', icon: Megaphone, pinned: true, keywords: ['待办', '反馈', '成就', '公告', '站内通知'] },
+  // 2026-12-16：运营中心新增「平台方向」页签（开放专题包）。检索词同步登记，否则顶栏搜索
+  // 「平台方向 / 专题包」没有任何页面命中——页签存在但只能靠点进运营中心才看得到。
+  { id: 'ops-hub', label: '运营中心', group: '总览', glyph: '营', icon: Megaphone, pinned: true, keywords: ['待办', '反馈', '成就', '公告', '站内通知', '平台方向', '专题包'] },
   // 学习业务：按学习流程排列；账号管理归「系统与安全」，不混进学习流程
   { id: 'goal-conversations', label: '目标对话', group: '学习业务', glyph: '话', icon: Target, keywords: ['目标', '对话', '澄清'] },
   { id: 'learning-paths', label: '学习路径', group: '学习业务', glyph: '径', icon: Route, keywords: ['路径', '生成', '失败'] },

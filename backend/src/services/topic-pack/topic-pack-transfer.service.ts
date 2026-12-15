@@ -150,8 +150,11 @@ export async function importTopicPack(
   const packInput = bundle.pack && typeof bundle.pack === 'object'
     ? (bundle.pack as Record<string, unknown>)
     : null;
-  const title = optionalText(packInput?.title, 120);
+  // 与 createTopicPack 同一口径：标题最多 80 字。旧实现按 120 截断，可导入出后台表单
+  // 自己都保存不了的超长方向名（create/update 会拒绝 >80）。
+  const title = String(packInput?.title ?? '').trim();
   if (!title) throw new TopicPackError('导入内容缺少方向名称');
+  if (title.length > 80) throw new TopicPackError('方向名称不能超过 80 字');
   const materialsRaw = Array.isArray(bundle.materials) ? bundle.materials : [];
   if (!materialsRaw.length) throw new TopicPackError('导入内容没有任何资料');
 
@@ -184,6 +187,15 @@ export async function importTopicPack(
   };
 
   let ordinal = 0;
+  // 超过上限的份必须如实报 failed：静默 slice 会让运营看到「导入成功」却丢了资料。
+  for (const extra of materialsRaw.slice(TOPIC_PACK_MATERIAL_LIMIT)) {
+    const extraName = String((extra as { displayName?: unknown } | null)?.displayName || '').trim()
+      || '未命名资料';
+    result.failed.push({
+      name: extraName,
+      reason: `超过 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限，未导入`,
+    });
+  }
   for (const item of materialsRaw.slice(0, TOPIC_PACK_MATERIAL_LIMIT)) {
     const record = item && typeof item === 'object' ? (item as Record<string, unknown>) : null;
     const displayName = String(record?.displayName || '').trim().slice(0, 200) || '未命名资料';

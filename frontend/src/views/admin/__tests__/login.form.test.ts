@@ -86,4 +86,10 @@ describe('登录页', () => {
     expect(eye.attributes('aria-label')).toBe('隐藏密码')
     w.unmount()
   })
+
+  it('登录页域清单同步登记运营中心新增的「平台方向」页签（合并后文案不落后于侧栏）', async () => {
+    const w = await mountLogin()
+    expect(w.text()).toContain('反馈、成就、公告、站内通知与平台方向')
+    w.unmount()
+  })
 })

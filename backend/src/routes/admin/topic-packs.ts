@@ -46,6 +46,8 @@ import {
   startTopicPackValidation,
 } from '../../services/topic-pack/topic-pack-validation.service';
 import { exportTopicPack, importTopicPack } from '../../services/topic-pack/topic-pack-transfer.service';
+import { TOPIC_PACK_IMPORT_BODY_LIMIT } from '../../services/topic-pack/topic-pack.contract';
+import { createAuditLog } from '../../services/platform/audit-log.service';
 
 const router = express.Router();
 
@@ -58,12 +60,84 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 10 },
 });
 
+/** multer 超限/字段错误 → 可读中文文案；未识别返回 null。 */
+export function topicPackUploadErrorMessage(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'LIMIT_FILE_SIZE') {
+    return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`;
+  }
+  if (code === 'LIMIT_FILE_COUNT') return '一次最多上传 10 个文件，请分批上传';
+  if (code === 'LIMIT_UNEXPECTED_FILE') return '文件字段名应为 files，且一次最多上传 10 个文件';
+  return null;
+}
+
+/**
+ * 接收专题资料上传（最多 10 个文件）。multer 抛出的超限错误默认会落进全局
+ * 500（MulterError 没有 status）；与 materials.routes 的 receiveSingleFile 同口径
+ * 在这里映射成 400 + 可操作文案，运营才知道是「太大」还是「一次太多」。
+ */
+function receiveTopicPackFiles(req: Request, res: Response, next: NextFunction) {
+  upload.array('files', 10)(req, res, (error: unknown) => {
+    if (!error) return next();
+    const message = topicPackUploadErrorMessage(error) || '文件上传失败，请重试';
+    return next(new BadRequestError(message));
+  });
+}
+
 /**
  * 请求体形状闸门：只拦「不是 JSON 对象」，未知字段原样透传（不裁剪）。
  * 字段级规则（标识格式、字数上限、状态流转、口令位数、导入包结构）由 service 统一校验
  * 并给出中文文案——service 按 unknown 做鸭子类型兜底，路由层写死类型反而会拦掉原本能过的请求。
  */
 const jsonObjectSchema = z.object({}).passthrough();
+
+/** 专题包导入的整包 JSON 可超过全局 2mb：仅在 admin 鉴权链之后按 20MB 解析（见 topic-pack.contract）。 */
+const topicPackImportJsonParser = express.json({ limit: TOPIC_PACK_IMPORT_BODY_LIMIT });
+
+const TOPIC_PACK_EXPORT_AUDIT_IP_MAX_CHARS = 100;
+const TOPIC_PACK_EXPORT_AUDIT_UA_MAX_CHARS = 300;
+
+/**
+ * 导出审计：GET 导出不经过 admin-audit 的写操作审计（中间件只审计 POST/PUT/PATCH/DELETE），
+ * 而专题包导出会带出全部资料正文。这里显式记一条 meta 审计（与 admin/export.ts 的导出审计同口径），
+ * 只落包标识/份数/字符数，绝不落正文。失败仅告警，不影响导出。
+ */
+function writeTopicPackExportAudit(
+  req: Request,
+  packId: string,
+  bundle: Awaited<ReturnType<typeof exportTopicPack>>,
+  startedAt: number
+): void {
+  const markdownChars = bundle.materials.reduce((sum, material) => sum + material.markdown.length, 0);
+  createAuditLog({
+    adminId: req.user?.userId ?? null,
+    adminName: req.user?.email ?? null,
+    action: 'topic-pack-export',
+    targetType: 'topic_pack',
+    targetId: packId,
+    method: req.method,
+    path: req.originalUrl,
+    statusCode: 200,
+    success: true,
+    requestJson: JSON.stringify({
+      packId,
+      slug: bundle.pack.slug,
+      materials: bundle.materials.length,
+      skipped: bundle.skipped.length,
+      markdownChars,
+    }),
+    ip: (req.ip || 'unknown').toString().slice(0, TOPIC_PACK_EXPORT_AUDIT_IP_MAX_CHARS),
+    userAgent: typeof req.headers['user-agent'] === 'string'
+      ? req.headers['user-agent'].slice(0, TOPIC_PACK_EXPORT_AUDIT_UA_MAX_CHARS)
+      : null,
+    durationMs: Date.now() - startedAt,
+  }).catch((error: unknown) => {
+    logger.warn('[topic-pack] 导出审计写入失败（不影响导出响应）', {
+      packId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+}
 
 /**
  * 统一错误出口：带数字 `status` 的业务错误原样交给全局错误处理，按该状态码返回；
@@ -227,7 +301,7 @@ router.get('/:id/materials', async (req: Request, res: Response, next: NextFunct
 });
 
 /** 上传同步：后台直接拖入文件。 */
-router.post('/:id/materials/upload', upload.array('files', 10), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:id/materials/upload', receiveTopicPackFiles, async (req: Request, res: Response, next: NextFunction) => {
   try {
     await requireAdmin(req);
     const files = (req.files as Array<{ originalname?: string; buffer?: Buffer }> | undefined) || [];
@@ -365,11 +439,13 @@ router.get('/:id/validations', async (req: Request, res: Response, next: NextFun
   }
 });
 
-/** 导出：声明 + 资料正文 + 校验和（共建 / 迁移用）。GET 只读，不进写操作审计。 */
+/** 导出：声明 + 资料正文 + 校验和（共建 / 迁移用）。GET 不进写操作审计 → handler 内显式写导出审计。 */
 router.get('/:id/export', async (req: Request, res: Response, next: NextFunction) => {
+  const startedAt = Date.now();
   try {
     await requireAdmin(req);
     const bundle = await exportTopicPack(req.params.id);
+    writeTopicPackExportAudit(req, req.params.id, bundle, startedAt);
     res.json({ success: true, data: bundle });
   } catch (error) {
     sendError(next, error, '导出方向失败');
@@ -377,7 +453,7 @@ router.get('/:id/export', async (req: Request, res: Response, next: NextFunction
 });
 
 /** 导入：总是建新包（draft，不自动开放），slug 冲突自动加后缀。 */
-router.post('/import', validateBody(jsonObjectSchema), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/import', topicPackImportJsonParser, validateBody(jsonObjectSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     await requireAdmin(req);
     const result = await importTopicPack(req.body, req.user?.userId || null);

@@ -177,3 +177,66 @@ describe('buildGoalPathRequest · 澄清契约下传', () => {
     expect(request.clarification).toBeNull()
   })
 })
+
+// 2026-12-16 post-merge：验课（虚拟学习者）Path 请求此前丢了 conversation.materialIds /
+// topicPackId / collectedData.topicScope —— 验课 Goal 阶段虽已按专题注入，Path 却退回普通
+// 资料库扫描，专题资料 0 引用、exclude 规则也不生效，验课结论失真。
+describe('buildGoalPathRequest · 专题包下传（post-merge）', () => {
+  const topicScope = {
+    id: 'pack-1',
+    slug: 'quadratic-functions',
+    title: '二次函数',
+    audience: '初三学生',
+    include: ['二次函数图像与性质'],
+    exclude: ['竞赛题'],
+  }
+  const session = {
+    userId: 'u1',
+    goalConversationId: 'gc1',
+    virtual_learner_profiles: { profile: '{}' },
+    stageResults: JSON.stringify({ simulationConfig: { topicPackId: 'pack-from-session' } }),
+  } as never
+
+  it('回传 materialIds + topicPackId + topicScope', () => {
+    const { request } = buildGoalPathRequest(session, {
+      description: '想学二次函数',
+      collectedData: JSON.stringify({ messages: [], understanding: {}, topicScope }),
+      materialIds: JSON.stringify(['pk-1', 'pk-2']),
+      topicPackId: 'pack-1',
+    })
+    expect(request.materialIds).toEqual(['pk-1', 'pk-2'])
+    expect(request.topicPackId).toBe('pack-1')
+    expect(request.topicScope).toEqual(topicScope)
+  })
+
+  it('会话列 topicPackId 缺失时用 simulationConfig.topicPackId 兜底', () => {
+    const { request } = buildGoalPathRequest(session, {
+      description: '想学二次函数',
+      collectedData: JSON.stringify({ messages: [], understanding: {}, topicScope }),
+      materialIds: JSON.stringify(['pk-1']),
+      topicPackId: null,
+    })
+    expect(request.topicPackId).toBe('pack-from-session')
+    expect(request.topicScope).toEqual(topicScope)
+  })
+
+  it('显式空挂载 [] 原样保留（验课显式零资料不得回退自动扫库）', () => {
+    const { request } = buildGoalPathRequest(session, {
+      description: '想学二次函数',
+      collectedData: JSON.stringify({ messages: [], understanding: {}, topicScope }),
+      materialIds: '[]',
+      topicPackId: 'pack-1',
+    })
+    expect(request.materialIds).toEqual([])
+  })
+
+  it('旧调用方 / 普通会话未提供专题字段 → 不出现这些键（请求形状不变）', () => {
+    const { request } = buildGoalPathRequest(
+      { ...(session as Record<string, unknown>), stageResults: null } as never,
+      { description: '普通目标', collectedData: JSON.stringify({ messages: [], understanding: {} }) }
+    )
+    expect(request).not.toHaveProperty('materialIds')
+    expect(request).not.toHaveProperty('topicPackId')
+    expect(request).not.toHaveProperty('topicScope')
+  })
+})

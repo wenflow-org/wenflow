@@ -554,6 +554,9 @@ const SEARCH_TAB_TARGETS: Record<string, Array<{ keyword: string; tab: string }>
     { keyword: '成就', tab: 'achievements' },
     { keyword: '公告', tab: 'announce' },
     { keyword: '站内通知', tab: 'inapp' },
+    // 2026-12-16 合并后：运营中心新增「平台方向」页签，同一口径登记，搜到即直达 ?tab=topic。
+    { keyword: '平台方向', tab: 'topic' },
+    { keyword: '专题包', tab: 'topic' },
   ],
 }
 function searchGo(scene: AdminSceneDef, keyword = '') {
@@ -586,7 +589,9 @@ function searchTo(f: { label: string; path: (q: string) => string }) {
 /* Enter：落到当前高亮项；无高亮（未用方向键）时回落到第一条，保持既有手感 */
 function searchGoActive() {
   const hit = searchHits.value[searchActiveIndex.value] ?? searchHits.value[0]
-  if (hit) searchGo(hit.scene)
+  // 键盘 Enter 与鼠标点击同口径：关键词命中的页签也要带 ?tab=（此前 Enter 丢 keyword，
+  // 搜「公告」按回车仍落运营中心默认「反馈」页签，只有点一下才直达）。
+  if (hit) searchGo(hit.scene, hit.keyword)
 }
 function closeSearch() {
   searchOpen.value = false

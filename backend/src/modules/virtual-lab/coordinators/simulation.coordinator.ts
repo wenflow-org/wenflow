@@ -88,6 +88,7 @@ import {
   replanPathFromReview as pathPhaseReplanPathFromReview,
   resolvePathReview as pathPhaseResolvePathReview,
 } from './simulation.path-phase';
+import type { GoalPathConversationSnapshot } from './simulation.path-phase';
 import {
   startLearningPhase as learnPhaseStartLearningPhase,
   finalizePathCompletion as learnPhaseFinalizePathCompletion,
@@ -837,7 +838,7 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
 
   private buildGoalPathRequest(
     session: VirtualSessionWithProfile,
-    conversation: { collectedData: string | null; description: string | null }
+    conversation: GoalPathConversationSnapshot
   ): { request: GoalPathRequest; rawGoalSource: string | undefined } {
     return pathPhaseBuildGoalPathRequest(session, conversation);
   }

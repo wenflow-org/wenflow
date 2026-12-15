@@ -131,6 +131,63 @@ describe('buildStoredGoalPathRequest 锁快照', () => {
   })
 })
 
+describe('buildStoredGoalPathRequest 专题绑定回传（post-merge）', () => {
+  const topicScope = {
+    id: 'pack-1',
+    slug: 'quadratic-functions',
+    title: '二次函数',
+    audience: '初三学生',
+    include: ['二次函数图像与性质'],
+    exclude: ['竞赛题'],
+  }
+
+  it('专题路径：回传 topicPackId 与 topicScope，保留包内资料快照', () => {
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        goalFinalPayload: { rawGoal: '目标' },
+        sceneFraming: {
+          normalizedInput: {
+            topicPackId: 'pack-1',
+            topicScope,
+            resources: { materials: [packEntry(UUID_A)] },
+          },
+        },
+      }),
+    }
+    const request = buildStoredGoalPathRequest(path)
+    expect(request?.topicPackId).toBe('pack-1')
+    expect(request?.topicScope).toEqual(topicScope)
+    expect(request?.materialIds).toEqual([UUID_A])
+  })
+
+  it('只有 topicScope.id（缺显式 topicPackId）时也能推导出归属', () => {
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        goalFinalPayload: { rawGoal: '目标' },
+        sceneFraming: { normalizedInput: { topicScope } },
+      }),
+    }
+    const request = buildStoredGoalPathRequest(path)
+    expect(request?.topicPackId).toBe('pack-1')
+    expect(request?.topicScope).toEqual(topicScope)
+  })
+
+  it('普通路径不带 topicPackId / topicScope（载荷与改动前逐键一致）', () => {
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        goalFinalPayload: { rawGoal: '目标' },
+        sceneFraming: { normalizedInput: { resources: { materials: [packEntry(UUID_A)] } } },
+      }),
+    }
+    const request = buildStoredGoalPathRequest(path)
+    expect(request).not.toHaveProperty('topicPackId')
+    expect(request).not.toHaveProperty('topicScope')
+  })
+})
+
 describe('buildGoalPathRequestFromConversation 锁快照', () => {
   it('从路径模板 pack 快照提取资料集', async () => {
     const { findGoalConversationForPathSummary } = await import('../learning-routes.repo')
@@ -169,5 +226,81 @@ describe('buildGoalPathRequestFromConversation 锁快照', () => {
     }
     const request = await buildGoalPathRequestFromConversation(path)
     expect(request?.clarification).toEqual(clarification)
+  })
+
+  it('专题会话：回传 topicPackId 与 collectedData.topicScope（重生成不丢包内资料与 exclude 边界）', async () => {
+    const { findGoalConversationForPathSummary } = await import('../learning-routes.repo')
+    const topicScope = {
+      id: 'pack-1',
+      slug: 'quadratic-functions',
+      title: '二次函数',
+      audience: '初三学生',
+      include: ['二次函数图像与性质'],
+      exclude: ['竞赛题'],
+    }
+    ;(findGoalConversationForPathSummary as jest.Mock).mockResolvedValue({
+      id: 'gc_topic',
+      userId: 'u1',
+      description: '目标',
+      topicPackId: 'pack-1',
+      collectedData: JSON.stringify({
+        messages: [],
+        understanding: {},
+        topicScope,
+      }),
+    })
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({
+        sourceConversationId: 'gc_topic',
+        sceneFraming: { normalizedInput: { resources: { materials: [packEntry(UUID_A)] } } },
+      }),
+    }
+    const request = await buildGoalPathRequestFromConversation(path)
+    expect(request?.topicPackId).toBe('pack-1')
+    expect(request?.topicScope).toEqual(topicScope)
+    expect(request?.materialIds).toEqual([UUID_A])
+  })
+
+  it('会话快照只有 collectedData.topicScope（查询未 select 会话列）仍能还原专题归属', async () => {
+    const { findGoalConversationForPathSummary } = await import('../learning-routes.repo')
+    const topicScope = {
+      id: 'pack-2',
+      slug: 'pbl-teacher',
+      title: 'PBL 教师培训',
+      audience: null,
+      include: [],
+      exclude: ['竞赛题'],
+    }
+    ;(findGoalConversationForPathSummary as jest.Mock).mockResolvedValue({
+      id: 'gc_topic_legacy',
+      userId: 'u1',
+      description: '目标',
+      collectedData: JSON.stringify({ messages: [], understanding: {}, topicScope }),
+    })
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({ sourceConversationId: 'gc_topic_legacy' }),
+    }
+    const request = await buildGoalPathRequestFromConversation(path)
+    expect(request?.topicPackId).toBe('pack-2')
+    expect(request?.topicScope).toEqual(topicScope)
+  })
+
+  it('普通会话不带 topicPackId / topicScope', async () => {
+    const { findGoalConversationForPathSummary } = await import('../learning-routes.repo')
+    ;(findGoalConversationForPathSummary as jest.Mock).mockResolvedValue({
+      id: 'gc_plain',
+      userId: 'u1',
+      description: '目标',
+      collectedData: JSON.stringify({ messages: [], understanding: {} }),
+    })
+    const path: RegenerablePath = {
+      ...BASE_PATH,
+      aiPromptTemplate: JSON.stringify({ sourceConversationId: 'gc_plain' }),
+    }
+    const request = await buildGoalPathRequestFromConversation(path)
+    expect(request).not.toHaveProperty('topicPackId')
+    expect(request).not.toHaveProperty('topicScope')
   })
 })

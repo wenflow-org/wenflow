@@ -40,6 +40,38 @@ function readMaterials(value: unknown): unknown {
   return resources ? resources.materials : undefined
 }
 
+/**
+ * 重试 / 重建 / 补充说明重新生成时回传专题绑定（2026-12-16 post-merge）。
+ *
+ * 这些入口走 stored goal 请求（不经过 buildGoalPathRequest），此前只回传 materialIds：
+ * 缺 topicPackId 时 path.coordinator 只按 userId 目录读资料，专题包 ID 全部 missing；
+ * 缺 topicScope 时 path-planning 的 exclude 硬边界不生效。会话创建时两者总是同时落库，
+ * 因此优先取显式 topicPackId，缺失时用 topicScope.id 兜底；普通路径两个键都不出现。
+ */
+function readStoredTopicBinding(...sources: unknown[]): Pick<GoalPathRequest, 'topicPackId' | 'topicScope'> {
+  let topicPackId = ''
+  let topicScope: GoalPathRequest['topicScope'] | undefined
+  for (const source of sources) {
+    const record = asRecord(source)
+    if (!record) continue
+    if (!topicPackId && typeof record.topicPackId === 'string' && record.topicPackId.trim()) {
+      topicPackId = record.topicPackId.trim()
+    }
+    if (!topicScope) {
+      const scope = asRecord(record.topicScope)
+      if (scope) topicScope = scope as unknown as GoalPathRequest['topicScope']
+    }
+  }
+  if (!topicPackId && topicScope) {
+    const scopeId = (topicScope as { id?: unknown }).id
+    if (typeof scopeId === 'string' && scopeId.trim()) topicPackId = scopeId.trim()
+  }
+  return {
+    ...(topicPackId ? { topicPackId } : {}),
+    ...(topicScope ? { topicScope } : {}),
+  }
+}
+
 export interface RegenerablePath {
   id: string
   userId: string
@@ -149,6 +181,14 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
     ?? readClarification(normalizedInput?.normalizedInput)
     ?? null
   ) as GoalPathRequest['clarification']
+  // 专题绑定随原模板回传（post-merge 修复）：仅当原模板确为专题路径时才出现这两个键。
+  const topicBinding = readStoredTopicBinding(
+    goalFinalPayload,
+    asRecord(parsed?.sceneFraming)?.normalizedInput,
+    normalizedInput?.normalizedInput,
+    parsed?.normalizedInput,
+    parsed?.normalizedInputSnapshot,
+  )
 
   return {
     userId: path.userId,
@@ -170,6 +210,8 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
       ? goalFinalPayload.goalHandoffFields
       : undefined,
     ...(clarification ? { clarification } : {}),
+    // 专题归属 + 边界快照（与 materialIds 锁快照同生命周期；普通路径不出现）。
+    ...topicBinding,
     // 重生成锁快照（资料跟路径生成走）：优先读 goalFinalPayload.materialIds（显式挂载随
     // GoalPathRequest 持久化，失败占位路径重试时 packs 尚未写入），回落到资料 pack 快照。
     // 显式空数组必须原样保留（[] = 显式不挂载，重生成零注入，不得回退扫库）；
@@ -200,6 +242,8 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
 
   const messages = Array.isArray(collectedData.messages) ? collectedData.messages : []
   const understanding = asRecord(collectedData.understanding)
+  // 专题绑定：会话列 + collectedData.topicScope 快照（两处任一处可读即可；普通会话不出现）。
+  const topicBinding = readStoredTopicBinding(conversation, collectedData)
 
   return {
     userId: conversation.userId,
@@ -236,6 +280,8 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
     ...(extractPathMaterialIds(parsePromptTemplate(path.aiPromptTemplate))
       ? { materialIds: extractPathMaterialIds(parsePromptTemplate(path.aiPromptTemplate)) }
       : {}),
+    // 专题归属 + 边界快照（post-merge 修复）：缺它时重生成会丢掉包内资料与 exclude 硬边界。
+    ...topicBinding,
   }
 }
 

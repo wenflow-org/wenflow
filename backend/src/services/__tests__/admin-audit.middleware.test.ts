@@ -135,6 +135,47 @@ describe('adminAuditMiddleware', () => {
     expect(JSON.parse(data.requestJson)).toEqual({ password: '[REDACTED]', name: 'alice' });
   });
 
+  it('专题包访问口令（字段名 code）不落审计明文，审计仍能区分「改了哪个包」', () => {
+    const req = createRequest({
+      method: 'PUT',
+      baseUrl: '/api/admin/topic-packs',
+      path: '/pack-1/access-code',
+      originalUrl: '/api/admin/topic-packs/pack-1/access-code',
+      params: { id: 'pack-1' },
+      body: { code: '482913' }
+    });
+    const res = createResponse();
+    adminAuditMiddleware(req, res, jest.fn());
+    res.emit('finish');
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const data = create.mock.calls[0][0].data;
+    expect(data.action).toBe('topic-pack-access-code');
+    expect(data.targetId).toBe('pack-1');
+    expect(JSON.parse(data.requestJson)).toEqual({ code: '[REDACTED]' });
+    expect(data.requestJson).not.toContain('482913');
+    expect(data.afterJson).toBeNull();
+  });
+
+  it('两个不同口令的连续修改不会因脱敏后被幂等去重吞掉第二条审计', () => {
+    const makeReq = (code: string) => createRequest({
+      method: 'PUT',
+      baseUrl: '/api/admin/topic-packs',
+      path: '/pack-2/access-code',
+      originalUrl: '/api/admin/topic-packs/pack-2/access-code',
+      params: { id: 'pack-2' },
+      body: { code }
+    });
+    const first = createResponse();
+    adminAuditMiddleware(makeReq('111111'), first, jest.fn());
+    first.emit('finish');
+    const second = createResponse();
+    adminAuditMiddleware(makeReq('222222'), second, jest.fn());
+    second.emit('finish');
+
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it('GET/HEAD/OPTIONS 只读请求不落库（含失败响应）', () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS']) {
       const req = createRequest({

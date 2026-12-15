@@ -17,6 +17,7 @@ import { csrfMiddleware } from '../middleware/csrf.middleware';
 import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { ReadinessService } from '../services/platform/readiness.service';
 import { toErrorPayload } from '../core/app-error';
+import { isTopicPackImportRequest } from '../services/topic-pack/topic-pack.contract';
 
 export interface HttpAppDeps {
   lifecycle: ApplicationLifecycle;
@@ -94,8 +95,14 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
 
   // 请求体上限:默认 100kb 会把长文本导入/批量接口/大 prompt 编辑等正常 JSON 拒之门外(413);
   // 与 nginx 层 client_max_body_size 2m 对齐
-  app.use(express.json({ limit: '2mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  const defaultJsonParser = express.json({ limit: '2mb' });
+  const defaultUrlencodedParser = express.urlencoded({ extended: true, limit: '2mb' });
+  // 专题包导入：整包 JSON（12 份正文）可大于 2MB。这里只跳过通用解析器，由 admin 路由在
+  // 鉴权链（adminAccessRestrict → adminAuth → adminMiddleware → CSRF）之后按 20MB 单独解析，
+  // 避免未认证请求就把大 body 读进内存；其余路径仍保持 2mb。
+  const skipForTopicPackImport = (req: express.Request) => isTopicPackImportRequest(req.method, req.path);
+  app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultJsonParser(req, res, next)));
+  app.use((req, res, next) => (skipForTopicPackImport(req) ? next() : defaultUrlencodedParser(req, res, next)));
   app.use(cookieParser());
 
   // HTTP 请求日志（dev 调试用，debug 级别；不记录 body，仅 method/path/status/耗时）
