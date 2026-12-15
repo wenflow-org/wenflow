@@ -22,12 +22,15 @@ npm run dev
 
 脚本会自动：
 - 自动创建并补齐 `backend/.env`（自动生成强随机 `JWT_SECRET` 与 `SECRET_ENCRYPTION_KEYS`，**不再要求先填 `AI_API_KEY`**）
-- 自动安装依赖（缺少 `node_modules` 时）
+- 自动安装依赖（缺少 `node_modules` 或缺关键运行时模块时，统一用 `npm ci`）
 - 生成双 Prisma Client，并对主库和 System DB 分别执行 `prisma migrate deploy`
 - 自动将核心 agent / skill prompts 从当前代码同步到数据库 ACTIVE 版本
 - 检查开发端口（3001、5173）可用（被占用时报错退出，需要先手动停掉占用进程）
 - 启动后端与前端开发服务
 - 自动打开浏览器：若尚未配置模型密钥，直接打开 `/admin/overview` 欢迎引导并在终端打印默认管理员账号；已配好模型时打开学习端首页
+- 后端/前端健康检查超时、Nginx 网关不可用或依赖安装失败时以非零退出码结束，不再打印“启动完成”
+
+默认仅监听本机回环（后端 `127.0.0.1:3001`、Vite `127.0.0.1:5173`）；只有显式 `-Lan` 才开放局域网，见下文“局域网调试”。
 
 如需在 Windows 下跳过 Prisma 初始化：
 
@@ -61,29 +64,27 @@ npm run dev
 ### 方式三：手动启动
 
 ```powershell
-# 共享契约包（前后端 file: 依赖；后端 /schemas 运行期需要 zod）
-npm --prefix packages/contracts ci
+# 先初始化 backend/.env（自动生成强随机 JWT_SECRET / 加密 Keyring；必须先于迁移）
+npm run env:setup -- --auto
 
-# 后端
+# 终端 A：后端（src 目录命令需在仓库根先装 contracts，再进 backend）
+npm --prefix packages/contracts ci
 cd backend
 npm ci
-Copy-Item .env.example .env
-npx prisma generate
-npx prisma generate --schema=prisma/system/schema.prisma
-npm run prisma:migrate:deploy:all
+npm run prisma:prepare
 npm run prompts:sync-core
-npm run dev
+npm run dev:server
 
-# 前端
-cd ..\frontend
+# 终端 B：前端
+cd frontend
 npm ci
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm run dev
 ```
 
 补充说明：
 - 依赖安装统一用 `npm ci`（不要用 `npm install`）：`npm install` 会按当前解析结果重写 `package-lock.json`，把来自镜像（registry.npmmirror.com）的 optional / peer 条目（如 `@parcel/watcher` 全平台、`@bufbuild/protobuf`）整批删除；`npm ci` 严格按 lockfile 安装且不改写 lockfile，CI 亦统一使用 `npm ci`。
-- 后端 `npm run dev` 已内置 `npm run prisma:prepare`（生成双 Client + 双库 migrate deploy），上面的 `npx prisma generate` / `prisma:migrate:deploy:all` 手动分步可替换为一条 `npm run prisma:prepare`。
+- 上面的 `npm run prisma:prepare` 已统一完成双 Prisma Client 生成和双库 `migrate deploy`；若需要由后端脚本再跑一次准备，也可改用 `npm run dev`（内置 `prisma:prepare && dev:server`）。
 - `npm run prompts:sync-core` 会把当前仓库代码中的核心 prompts 同步到数据库 ACTIVE 版本。
 - 如果代码与数据库 ACTIVE 不一致，系统会自动创建新版本并切到 ACTIVE，以保证新拉取项目的默认运行版本和代码一致。
 - 如果你直接在 `backend/` 目录执行 `npm run dev`，后端启动时也会做一次相同的 core prompt sync。
@@ -106,7 +107,7 @@ cd backend
 ./docker-start.sh
 ```
 
-说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口。
+说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口；非交互模式下若 `INIT_ADMIN_PASSWORD` 未设置，脚本会自动生成并写入强口令，**生成后立即打印一次并在结尾汇总**（即使随后构建/就绪检查失败也能拿到首次登录凭据）；经环境变量传入的口令只写入 `.env`、不在日志回显，也不会被误标为自动生成。
 
 Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
 
@@ -121,7 +122,9 @@ npm run dev -- -Lan                         # 自动获取局域网 IP
 npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 ```
 
-脚本会把局域网 IP 加入 `CORS_ORIGIN`，适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。
+默认 `npm run dev` 只监听回环，局域网其他设备无法直连。显式加 `-Lan` 后脚本才会把 Vite 与后端临时绑定 `0.0.0.0`，并把检测到的局域网 IP 加入 `CORS_ORIGIN`（不持久修改 `HOST`）。该模式适合手机 / 平板真机调试；不会放宽 `ADMIN_ACCESS_MODE` 的限制。若 `INIT_ADMIN_PASSWORD` 为空，脚本会先提示默认管理员口令风险并要求确认，建议先设置强口令。结束调试后正常重启（不带 `-Lan`）即恢复仅回环监听。
+
+`-UseNginx` 模式生成的 Nginx 配置默认仅监听 `127.0.0.1:80`；同时传 `-Lan` 才监听 `0.0.0.0:80`。
 
 ---
 
@@ -149,7 +152,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 |------|----------|-----------|---------------|
 | 基础设施模型 · Embedding | `EMBEDDING_API_URL/KEY/MODEL`（默认 `BAAI/bge-m3`） | 资料语义检索、语义打包、向量侧车 | 回退关键词/窗口路径；也可在管理端「模型与接入 → 基础设施模型」配置（优先生效） |
 | 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
-| 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `alibaba`）+ 对应密钥 | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
+| 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
 | 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 插件生图外挂 | 插件页显示不可用 |
 | 离线质量评审 | `OFFLINE_EVAL_*` | 课堂/路径质量离线评审 | 评审不可用，不影响在线教学 |
@@ -227,10 +230,11 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `SECRET_ENCRYPTION_KEYS` | `keyId:32字节Base64` Keyring，生产必填 | `v1:base64-key` |
 | `AI_API_URL` | AI 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | AI API 密钥（对话/推理/评测 LLM 网关共用的主密钥） | `sk-xxx` |
-| `AI_MODEL` / `AI_MODEL_REASONING` | 对话与推理槽默认模型（评测槽沿用对话槽） | `deepseek-v4.1-flash` |
+| `AI_MODEL` | 平台唯一默认模型（不再有独立 `AI_MODEL_REASONING`；某 Skill 是否长思考由思考模式/推理强度决定） | `deepseek-v4.1-flash` |
 | `EMBEDDING_API_URL` / `EMBEDDING_MODEL` | 基础设施模型：向量化（资料语义层；不配则 fail-open 回退关键词） | `https://…/v1`、`BAAI/bge-m3` |
 | `RERANK_API_URL` / `RERANK_MODEL` | 基础设施模型：重排（密钥留空沿用 `EMBEDDING_API_KEY`） | `BAAI/bge-reranker-v2-m3` |
-| `DECISION_PROVIDER` | 决策模型 provider 降级链（资料质量闸门） | `alibaba` |
+| `DECISION_PROVIDER` | 决策模型 provider（当前已实现 `startlux` / `custom`；旧 `alibaba` 等已下线） | `startlux` |
+| `HOST` | 后端监听地址；开发/裸机默认 `127.0.0.1`，容器内显式 `0.0.0.0`（`-Lan` 临时覆盖为 `0.0.0.0`） | `127.0.0.1` |
 | `SEARCH_API_KEY` / `FETCH_API_KEY` | 联网搜索与抓取外挂密钥（TinyFish 免费） | `tfk-…` |
 | `DATABASE_URL` | 本地 SQLite 数据库路径 | `file:./dev.db` |
 | `CORS_ORIGIN` | 允许来源（逗号分隔） | `https://demo.example.com` |
@@ -245,6 +249,7 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 ```env
 NODE_ENV=production
 PORT=3001
+HOST=127.0.0.1
 DATABASE_URL=file:./dev.db
 
 JWT_SECRET=replace-with-strong-secret
@@ -260,7 +265,6 @@ SHUTDOWN_DEADLINE_MS=25000
 AI_API_URL=https://api.deepseek.com
 AI_API_KEY=sk-your-api-key
 AI_MODEL=deepseek-v4.1-flash
-AI_MODEL_REASONING=deepseek-v4.1-flash
 
 INIT_ADMIN_NAME=admin
 # 必须 ≥12 位且含大小写字母和数字；下面这行是**会被启动校验拒绝**的反例，请自行生成强口令
