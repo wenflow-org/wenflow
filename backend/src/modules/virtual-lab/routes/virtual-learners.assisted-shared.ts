@@ -8,6 +8,7 @@ import express from 'express';
 import { z } from 'zod';
 import type { LearnerAction } from '../../../modules/virtual-lab/contracts';
 import { logger } from '../../../utils/logger';
+import { BadRequestError, NotFoundError } from '../../../core/app-error';
 import { withTransaction } from '../../../utils/with-transaction';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { findSessionById, findSessionStageFields, findSessionStatus, deleteSessionLeases, markSessionAbandoned, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
@@ -68,31 +69,31 @@ export function parseBlackboxAction(body: Record<string, unknown>): LearnerActio
   const code = typeof body?.code === 'string' ? body.code : '';
 
   if (type === 'chat' || type === 'request_hint' || type === 'request_example' || type === 'confirm_proposal') {
-    if (!text) throw new Error(`${type} 动作缺少 text`);
+    if (!text) throw new BadRequestError(`${type} 动作缺少 text`);
     return { type, text } as LearnerAction;
   }
   if (type === 'submit_answer') {
-    if (!answer.trim()) throw new Error('submit_answer 动作缺少 answer');
+    if (!answer.trim()) throw new BadRequestError('submit_answer 动作缺少 answer');
     return { type, answer };
   }
   if (type === 'submit_code') {
-    if (!code.trim()) throw new Error('submit_code 动作缺少 code');
+    if (!code.trim()) throw new BadRequestError('submit_code 动作缺少 code');
     return { type, code };
   }
   if (type === 'abandon' || type === 'skip') {
-    if (!reason) throw new Error(`${type} 动作缺少 reason`);
+    if (!reason) throw new BadRequestError(`${type} 动作缺少 reason`);
     return { type, reason } as LearnerAction;
   }
   if (type === 'start_learning') {
     return { type, taskId: typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined };
   }
   if (type === 'confirm_complete') return { type };
-  throw new Error('不支持的黑盒学习者动作');
+  throw new BadRequestError('不支持的黑盒学习者动作');
 }
 
 export async function requireAssistedSession(sessionId: string) {
   const session = await findSessionById(sessionId);
-  if (!session) throw new Error('模拟会话不存在');
+  if (!session) throw new NotFoundError('模拟会话不存在');
   assertAssistedSessionMode(parseJson<StageResults>(session.stageResults, {}));
   return session;
 }

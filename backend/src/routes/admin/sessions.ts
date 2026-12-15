@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { logger } from '../../utils/logger';
 import { validateBody, validateQuery } from '../../core/validation';
 import { extractSessionJti } from '../../middleware/admin.middleware';
+import { ConflictError, NotFoundError } from '../../core/app-error';
 import {
   listAdminSessions,
   countAdminSessionsByAdmin,
@@ -116,17 +117,11 @@ router.delete('/:id', async (req, res, next) => {
     const session = await findAdminSessionById(req.params.id);
 
     if (!session) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '会话不存在', status: 404 },
-      });
+      throw new NotFoundError('会话不存在');
     }
 
     if (currentJti && session.jti === currentJti) {
-      return res.status(409).json({
-        success: false,
-        error: { message: '不能下线自己的当前会话', status: 409 },
-      });
+      throw new ConflictError('不能下线自己的当前会话');
     }
 
     await revokeAdminSession(session.id);

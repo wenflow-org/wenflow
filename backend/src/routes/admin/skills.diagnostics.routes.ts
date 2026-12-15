@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { getGateway } from '../../gateway';
 import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
 import { AgentConfigService } from '../../services/agents/agent-config.service';
@@ -86,7 +87,7 @@ export function registerSkillDiagnosticRoutes(router: Router): void {
  * - testInput: 附加的 user 消息（默认给个最小探测指令）
  * - timeoutMs: 覆盖超时（默认 180s）
  */
-router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req: Request, res: Response) => {
+router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   const startedAt = Date.now();
   try {
     const { name } = req.params;
@@ -107,7 +108,7 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     const active = await agentConfig.getActivePrompt(agentId);
     const systemPrompt = active?.systemPrompt || '';
     if (!systemPrompt) {
-      return res.status(400).json({ success: false, error: `Skill「${name}」无 ACTIVE prompt` });
+      throw new BadRequestError(`Skill「${name}」无 ACTIVE prompt`);
     }
 
     // 3) 档位覆盖（低层已支持 low 透传；提 max 收敛 high）
@@ -128,10 +129,9 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     try {
       await validateExternalUrl(endpoint, { privateNetworkPolicy: probePrivateNetworkPolicy });
     } catch (error) {
-      return res.status(400).json({
-        success: false,
-        error: `探测目标地址被拒绝：${error instanceof Error ? error.message : String(error)}`,
-      });
+      throw new BadRequestError(
+        `探测目标地址被拒绝：${error instanceof Error ? error.message : String(error)}`,
+      );
     }
 
     const userMsg = body.testInput?.trim() || '请用一句简短的中文说明你接到的指令并输出一个最小 JSON 示例。';
@@ -232,31 +232,35 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     } catch (error: any) {
       const timedOut = error instanceof SafeHttpTimeoutError;
       const tooLarge = error instanceof SafeHttpBodyLimitError;
-      return res.status(timedOut ? 504 : 502).json({
-        success: false,
-        data: {
-          durationMs: Date.now() - startedAt,
-          resolved: {
-            model: route.model,
-            thinkingMode,
-            reasoningEffort: effectiveEffort,
-            source: route.source,
-            endpoint,
-          },
-          aborted: timedOut,
-        },
-        error: timedOut
+      throw new AppError(
+        timedOut
           ? `上游 ${timeoutMs}ms 内未响应（超时）`
           : tooLarge
             ? `上游响应超过 ${Math.round(PROBE_MAX_RESPONSE_BYTES / 1024 / 1024)}MB 上限`
             : error?.message || '上游请求失败',
-      });
+        {
+          status: timedOut ? 504 : 502,
+          expose: true,
+          details: {
+            durationMs: Date.now() - startedAt,
+            resolved: {
+              model: route.model,
+              thinkingMode,
+              reasoningEffort: effectiveEffort,
+              source: route.source,
+              endpoint,
+            },
+            aborted: timedOut,
+          },
+        },
+      );
     }
 
     if (upstreamStatus !== 200) {
-      return res.status(502).json({
-        success: false,
-        data: {
+      throw new AppError(`上游返回 ${upstreamStatus}`, {
+        status: 502,
+        expose: true,
+        details: {
           durationMs: Date.now() - startedAt,
           upstreamStatus,
           resolved: {
@@ -268,7 +272,6 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
           },
           errText: errText.trim(),
         },
-        error: `上游返回 ${upstreamStatus}`,
       });
     }
 
@@ -306,18 +309,22 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
       },
     });
   } catch (error: any) {
-    return res.status(500).json({
-      success: false,
-      data: { durationMs: Date.now() - startedAt },
-      error: error?.message || '模型延迟探测失败',
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error?.message || '模型延迟探测失败', {
+      status: 500,
+      expose: true,
+      details: { durationMs: Date.now() - startedAt },
+    }));
   }
 });
 
 /**
  * 获取 Skill 当前生效 Prompt
  */
-router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
+router.get('/:name/effective-prompt', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { name } = req.params;
     const gateway = getGateway();
@@ -384,10 +391,7 @@ router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
         });
       }
 
-      return res.status(404).json({
-        success: false,
-        error: 'Skill not found',
-      });
+      throw new NotFoundError('Skill not found');
     }
 
     const promptService = new AgentConfigService();
@@ -479,10 +483,14 @@ router.get('/:name/effective-prompt', async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'Unknown error', {
+      status: 500,
+      expose: true,
+    }));
   }
 });
 

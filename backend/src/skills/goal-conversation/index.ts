@@ -46,32 +46,64 @@ export interface QuickReply {
   icon?: string;
 }
 
+export type GoalUnderstanding = Record<string, unknown>;
+export type GoalCollectedState = Record<string, unknown>;
+export type GoalStructuredData = Record<string, unknown>;
+export type GoalConfirmedProposal = Record<string, unknown>;
+export type GoalConfidenceScores = Record<string, unknown>;
+export type GoalMotivationSignal = Record<string, unknown>;
+export type GoalMiFrames = Record<string, unknown>;
+export type GoalClarification = Record<string, unknown>;
+
+export interface GoalLearningPath {
+  id?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function thrownErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
+function previousUnderstandingConfidence(value: GoalUnderstanding | null | undefined): number | undefined {
+  const confidence = value?.confidence;
+  return typeof confidence === 'number' ? confidence : undefined;
+}
+
 export interface GoalConversationInternal {
   core: {
     conversationId?: string | null;
     stage: 'understanding' | 'proposing' | 'ready' | 'completed';
     confidence: number;
     isCompleted: boolean;
-    learningPath?: any;
+    learningPath?: GoalLearningPath | null;
   };
   ext: {
     goalConversation: {
-      understanding: any;
+      understanding: GoalUnderstanding;
       nextQuestions: string[];
       quickReplies?: QuickReply[];
-      collected: any;
-      structuredData?: any;
-      confirmedProposal?: any;
-      confidenceScores?: any;
+      collected: GoalCollectedState;
+      structuredData?: GoalStructuredData | null;
+      confirmedProposal?: GoalConfirmedProposal | null;
+      confidenceScores?: GoalConfidenceScores | null;
       /** 动机信号（跨轮累积，hidden，仅供对话节奏参考） */
-      motivationSignal?: any;
+      motivationSignal?: GoalMotivationSignal | null;
       /** 动机 Schema 帧（跨轮累积，hidden，仅供对话节奏参考） */
-      miFrames?: any;
+      miFrames?: GoalMiFrames | null;
       /**
        * 澄清契约（2026-11-20 Phase 2/3）：模型对本轮“核心问题/基线/停机条件/
        * 未知项”的自述；服务端据此拦截缺口未闭合的提案（GOAL_CLARIFICATION_ENFORCE=0 回滚）。
        */
-      clarification?: any;
+      clarification?: GoalClarification | null;
       /** 模型判断本轮该 ask / propose / close；门控在缺口未闭合时统一改写为 ask */
       nextAction?: 'ask' | 'propose' | 'close';
       /** 草稿动作：keep/缺席=不变，update=按本轮刷新，clear=显式清空并退回 understanding */
@@ -147,14 +179,14 @@ export interface StageControlOptions {
 export interface GoalConversationStateSnapshot {
   stage?: 'understanding' | 'proposing' | 'ready' | 'completed' | string;
   confidence?: number;
-  understanding?: any;
-  collected?: any;
-  structuredData?: any;
-  confirmedProposal?: any;
-  confidenceScores?: any;
+  understanding?: GoalUnderstanding;
+  collected?: GoalCollectedState;
+  structuredData?: GoalStructuredData | null;
+  confirmedProposal?: GoalConfirmedProposal | null;
+  confidenceScores?: GoalConfidenceScores | null;
   /** 动机信号与动机帧（跨轮累积，hidden） */
-  motivationSignal?: any;
-  miFrames?: any;
+  motivationSignal?: GoalMotivationSignal | null;
+  miFrames?: GoalMiFrames | null;
 }
 
 interface RetryAttemptInfo {
@@ -170,7 +202,7 @@ interface GoalPromptInput {
   goal: string;
   conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
   previousState?: GoalConversationStateSnapshot;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   confirmProposal?: boolean;
   /** 字段路由 supplement 纯文本（user 前缀注入，system 纯静态） */
@@ -232,7 +264,7 @@ export function buildGoalConversationUserPayload(input: {
   userInput: string;
   conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   previousState?: GoalConversationStateSnapshot;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   /** 字段路由 supplement 纯文本（KV 前缀缓存友好化：注入 user 前缀，system 保持纯静态；30s 粒度） */
   supplementText?: string | null;
@@ -456,14 +488,15 @@ function buildGoalPromptSpec(
     // 模式成段授课（**小标题**+多段机制讲解），阶段停在 understanding，确认面板永不出現——
     // goal 对话漂移成教学回合。带反馈重试一次，仍漂移按原输出走（不硬拦）。
     // 收敛窗口软校验（2026-11-13 u10）：≥5 个用户回合仍无提案 → 强制重试并进 proposing。
-    softValidateParsedOutput: (parsed: any, input: any) => {
+    softValidateParsedOutput: (parsed: unknown, input: GoalPromptInput) => {
       // 回合阶段以「本轮输出」优先（模型可能在本轮从 understanding 进入 proposing）：
       // 只拿 previousStage 会把本轮合法长提案错判成讲课漂移（2026-11-21）。
-      const stage = String(parsed?.state?.stage ?? parsed?.stage ?? input?.previousStage ?? '');
-      const drift = assessGoalTeachingDrift(
-        typeof parsed?.reply === 'string' ? parsed.reply : '',
-        stage,
-      );
+      const parsedRecord = asRecord(parsed);
+      const stateRecord = asRecord(parsedRecord.state);
+      const rawStage = stateRecord.stage ?? parsedRecord.stage ?? input?.previousStage ?? '';
+      const stage = typeof rawStage === 'string' ? rawStage : String(rawStage);
+      const reply = typeof parsedRecord.reply === 'string' ? parsedRecord.reply : '';
+      const drift = assessGoalTeachingDrift(reply, stage);
       if (!drift.valid) return drift;
       return assessGoalConvergenceOverdue(parsed, input);
     },
@@ -475,7 +508,9 @@ function buildGoalPromptSpec(
       {
         latestUserInput: payload.goal,
         previousStage: payload.previousStage,
-        previousConfidence: payload.previousState?.confidence ?? payload.previousUnderstanding?.confidence ?? 0.2,
+        previousConfidence: payload.previousState?.confidence
+          ?? previousUnderstandingConfidence(payload.previousUnderstanding)
+          ?? 0.2,
         confirmProposal: payload.confirmProposal === true,
         previousState: payload.previousState as GoalConversationStateSnapshot | undefined,
       },
@@ -579,8 +614,8 @@ export async function goalConversationAgentHandler(
           contextUpdate: promptResult.runtimeEnvelope.contextUpdate
             ? {
                 ...DEFAULT_GOAL_RUNTIME_CONTRACT.contextUpdate,
-                mode: promptResult.runtimeEnvelope.contextUpdate.mode as any,
-                stateOwner: promptResult.runtimeEnvelope.contextUpdate.stateOwner as any,
+                mode: promptResult.runtimeEnvelope.contextUpdate.mode,
+                stateOwner: promptResult.runtimeEnvelope.contextUpdate.stateOwner,
               }
             : DEFAULT_GOAL_RUNTIME_CONTRACT.contextUpdate,
         }
@@ -765,7 +800,8 @@ export async function goalConversationAgentHandler(
         structuredOutputValid: false,
       },
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage = thrownErrorMessage(error, 'Unknown error');
     const failedInternal: GoalConversationInternal = {
       core: {
         stage: 'understanding',
@@ -782,7 +818,7 @@ export async function goalConversationAgentHandler(
     };
     return {
       success: false,
-      error: error.message || 'Unknown error',
+      error: errorMessage,
       userVisible: '抱歉，我刚才走神了，能再说一遍吗？',
       internal: failedInternal,
       runtimeEnvelope: buildGoalRuntimeEnvelope(
@@ -790,7 +826,7 @@ export async function goalConversationAgentHandler(
         {
           contract: runtimeContract,
           status: 'failed',
-          reason: error.message || 'Unknown error',
+          reason: errorMessage,
         }
       ),
       schemaVersion: 'agent-output-v1',
@@ -809,7 +845,7 @@ export async function runGoalConversationAgent(params: {
   input: string;
   userId: string;
   conversationHistory?: Array<{ role: string; content: string }>;
-  previousUnderstanding?: any;
+  previousUnderstanding?: GoalUnderstanding;
   previousStage?: string;
   previousState?: GoalConversationStateSnapshot;
   maxFormatRetries?: number;

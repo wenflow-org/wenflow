@@ -8,7 +8,7 @@ import {
 } from '../services/learner/projection-access-grant.service';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
-import { BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';
 
 const router = express.Router();
 const DEFAULT_GRANT_TTL_MINUTES = 24 * 60;
@@ -158,10 +158,7 @@ router.get('/access-grants', async (req: any, res, next) => {
   } catch (error: any) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 查询 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '查询 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('查询 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -206,10 +203,7 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
     // 安全加固：full 范围仅管理员可授予（防止用户自授过高权限投影许可）
     const fullScopeError = rejectFullScope(req.body?.scope);
     if (fullScopeError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: fullScopeError }
-      });
+      throw new BadRequestError(fullScopeError);
     }
 
     const grant = await createProjectionAccessGrant({
@@ -227,10 +221,7 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
   } catch (error: any) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 创建 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '创建 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('创建 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -262,10 +253,7 @@ router.post('/access-grants/:grantId/revoke', async (req: any, res, next) => {
   } catch (error: any) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 撤销 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '撤销 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('撤销 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

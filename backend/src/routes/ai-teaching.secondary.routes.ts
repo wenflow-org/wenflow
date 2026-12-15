@@ -53,6 +53,7 @@ import {
   handleStreamingSession,
 } from './ai-teaching.routes.helpers';
 import { validateBody } from '../core/validation';
+import { AppError } from '../core/app-error';
 
 /** 延迟保持探针作答：answer 必填且为字符串（空串由 handler 判定，文案一致）。 */
 const retentionAnswerBodySchema = z.object({
@@ -146,7 +147,7 @@ router.get('/retention/probes/due', async (req: any, res) => {
  * 延迟保持探针：作答
  * POST /api/ai-teaching/retention/probes/:probeId/answer  body: { answer }
  */
-router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBodySchema), async (req: any, res) => {
+router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBodySchema), async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -173,19 +174,18 @@ router.post('/retention/probes/:probeId/answer', validateBody(retentionAnswerBod
   } catch (error: any) {
     const code = typeof error?.message === 'string' ? error.message : '';
     if (code === 'RETENTION_PROBE_NOT_FOUND') {
-      return res.status(404).json({ success: false, error: '探针不存在', code });
+      return next(new AppError('探针不存在', { status: 404, code }));
     }
     if (code === 'RETENTION_PROBE_NOT_PENDING' || code === 'RETENTION_PROBE_EXPIRED' || code === 'RETENTION_PROBE_NOT_DUE') {
-      return res.status(409).json({
-        success: false,
-        error: code === 'RETENTION_PROBE_EXPIRED'
+      return next(new AppError(
+        code === 'RETENTION_PROBE_EXPIRED'
           ? '探针已过 72 小时窗口'
           : code === 'RETENTION_PROBE_NOT_DUE' ? '探针还未到 24 小时窗口' : '探针已作答',
-        code,
-      });
+        { status: 409, code },
+      ));
     }
     if (code === 'RETENTION_PROBE_QUESTION_NOT_READY' || code === 'RETENTION_PROBE_NOT_JUDGEABLE') {
-      return res.status(503).json({ success: false, error: '探针题目尚未就绪，请稍后重试', code });
+      return next(new AppError('探针题目尚未就绪，请稍后重试', { status: 503, code, expose: true }));
     }
     logger.error('[retention-probe] 作答失败:', error);
     return sendTeachingError(res, error, '提交延迟保持探针失败');
@@ -291,7 +291,7 @@ router.post('/tasks/:taskId/extension-session', async (req: any, res) => {
 }
 
 export function registerAiTeachingQueryRoutes(router: Router): void {
-router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res) => {
+router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);
@@ -301,7 +301,7 @@ router.post('/sessions/:sessionId/wrapup/regenerate', async (req: any, res) => {
 
     const result = await startWrapupRegeneration(sessionId, { adminId: null, adminName: `learner:${userId}` });
     if (result.error) {
-      return res.status(409).json({ success: false, error: result.error });
+      return next(new AppError(result.error, { status: 409 }));
     }
     return res.json({ success: true, data: result });
   } catch (error: any) {

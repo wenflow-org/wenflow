@@ -13,6 +13,7 @@ import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-h
 import { runAssistedSessionMutation } from './virtual-learners.assisted-shared';
 import { parseLearningProgress, parseStoryContext } from './virtual-learners.projections';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
+import { AppError, NotFoundError, isAppError } from '../../../core/app-error';
 
 /** POST /sessions/:sessionId/accept-path 请求体：force=true 才强制接受（缺省/其他值保持原行为）。 */
 const acceptPathBodySchema = z.object({
@@ -71,17 +72,14 @@ router.post('/sessions/:sessionId/replan-path', async (req: Request, res) => {
  * 查询路径生成状态（前端轮询用）
  * GET /api/admin/virtual-sessions/:sessionId/path-status
  */
-router.get('/sessions/:sessionId/path-status', async (req: Request, res) => {
+router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
 
     const session = await findSessionById(sessionId);
 
     if (!session) {
-      return res.status(404).json({
-        success: false,
-        error: '模拟会话不存在'
-      });
+      throw new NotFoundError('模拟会话不存在');
     }
 
     if (!session.learningPathId) {
@@ -239,11 +237,12 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('查询路径状态失败:', error);
-    res.status(500).json({
-      success: false,
-      error: asErrorLike(error).message || '查询路径状态失败'
-    });
+    next(new AppError(asErrorLike(error).message || '查询路径状态失败', { status: 500, expose: true }));
   }
 });
 

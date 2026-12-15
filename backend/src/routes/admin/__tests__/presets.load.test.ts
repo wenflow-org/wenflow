@@ -40,7 +40,7 @@ const OVERVIEW = {
   summary: { definitions: 1, loaded: 0, missing: 1, upgradable: 0, rolledBack: 0, drifted: 0 },
 };
 
-type RouteHandler = (req: unknown, res: unknown) => unknown;
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown;
 interface RouteLayer {
   route?: { path: string; methods?: Record<string, boolean>; stack: Array<{ handle: RouteHandler }> };
 }
@@ -67,9 +67,20 @@ function createResponse(): ResponseLike {
   return res;
 }
 
+function createNext(res: ResponseLike) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status);
+      res.json(payload.body);
+    }
+  };
+}
+
 /**
  * 路由在 beforeAll 里按需装载（模块装载时才解析 mock factory，早于常量初始化会踩 TDZ）。
  */
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error');
 let router: RouterLike;
 
 beforeAll(() => {
@@ -86,7 +97,7 @@ describe('GET /api/admin/presets（预置总览，只读）', () => {
     const handler = getRouteHandler(router, '/', 'get');
     const res = createResponse();
 
-    await handler({}, res);
+    await handler({}, res, createNext(res));
 
     expect(mockOverview).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
@@ -102,11 +113,11 @@ describe('GET /api/admin/presets（预置总览，只读）', () => {
     const handler = getRouteHandler(router, '/', 'get');
     const res = createResponse();
 
-    await handler({}, res);
+    await handler({}, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json.mock.calls[0][0].success).toBe(false);
-    expect(res.json.mock.calls[0][0].error).toContain('db down');
+    expect(res.json.mock.calls[0][0].error.message).toContain('db down');
   });
 });
 
@@ -127,7 +138,7 @@ describe('POST /api/admin/presets（一键加载，幂等同步）', () => {
     const handler = getRouteHandler(router, '/', 'post');
     const res = createResponse();
 
-    await handler({}, res);
+    await handler({}, res, createNext(res));
 
     expect(mockLoad).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
@@ -144,10 +155,10 @@ describe('POST /api/admin/presets（一键加载，幂等同步）', () => {
     const handler = getRouteHandler(router, '/', 'post');
     const res = createResponse();
 
-    await handler({}, res);
+    await handler({}, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json.mock.calls[0][0].success).toBe(false);
-    expect(res.json.mock.calls[0][0].error).toContain('sync exploded');
+    expect(res.json.mock.calls[0][0].error.message).toContain('sync exploded');
   });
 });

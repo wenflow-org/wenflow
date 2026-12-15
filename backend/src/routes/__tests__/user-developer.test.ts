@@ -54,6 +54,7 @@ jest.mock('../../config/database', () => ({
 }));
 
 import '../user-developer';
+import { toErrorPayload } from '../../core/app-error';
 
 function createResponse() {
   return {
@@ -66,6 +67,15 @@ function createResponse() {
     json(payload: any) {
       this.body = payload;
       return this;
+    }
+  };
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
     }
   };
 }
@@ -95,7 +105,7 @@ describe('user developer access grants', () => {
     };
     const res = createResponse();
 
-    await routes['POST /access-grants'](req, res);
+    await routes['POST /access-grants'](req, res, createNext(res));
 
     expect(projectionGrantMocks.updateMany).toHaveBeenCalledWith({
       where: {
@@ -117,7 +127,7 @@ describe('user developer access grants', () => {
     };
     const res = createResponse();
 
-    await routes['POST /access-grants'](req, res);
+    await routes['POST /access-grants'](req, res, createNext(res));
 
     expect(projectionGrantMocks.create).not.toHaveBeenCalled();
     expect(projectionGrantMocks.updateMany).not.toHaveBeenCalled();
@@ -145,7 +155,7 @@ describe('user developer access grants', () => {
     };
     const res = createResponse();
 
-    await routes['POST /access-grants/:grantId/revoke'](req, res);
+    await routes['POST /access-grants/:grantId/revoke'](req, res, createNext(res));
 
     expect(projectionGrantMocks.updateMany).toHaveBeenCalledWith({
       where: {

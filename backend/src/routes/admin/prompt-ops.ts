@@ -13,7 +13,7 @@
  *   - 不动 callPrompt / defaultSystemPrompt
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { rejectPromptOpsRuntimeMutation } from '../../middleware/prompt-file-truth.middleware';
 import { randomUUID } from 'crypto';
 import { listAllActiveAgentPrompts, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun } from '../../services/admin/prompt-ops.repo';
@@ -24,6 +24,7 @@ import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agents/age
 import { promptHotReloadService } from '../../services/prompt-lab/prompt-hot-reload.service';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 
 const router = Router();
 router.use(rejectPromptOpsRuntimeMutation);
@@ -82,15 +83,14 @@ export { partitionSimulatedEvalCases };
 //     adhocCases?: Array<{...}>          // 临时未保存的用例
 //   }
 // ============================================================
-router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, res: Response) => {
+router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   const body = req.body || {};
   const requestedAgentId = String(body.agentId || '').trim();
   const canonicalAgentId = getCanonicalAgentId(requestedAgentId);
 
   if (!canonicalAgentId) {
-    return res
-      .status(400)
-      .json({ success: false, error: { message: 'agentId 必填' } });
+    next(new BadRequestError('agentId 必填'));
+    return;
   }
 
   const SUPPORTED_EVAL_SKILLS = new Set([
@@ -100,14 +100,11 @@ router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, r
   ]);
 
   if (!SUPPORTED_EVAL_SKILLS.has(canonicalAgentId)) {
-    return res.status(400).json({
-      success: false,
-      error: {
-        message:
-          `当前评测器支持：${[...SUPPORTED_EVAL_SKILLS].join(', ')}；` +
-          '其他 agent 请使用单条试跑（runtime-definitions/test），或实现对应的 evalAdapter',
-      },
-    });
+    next(new BadRequestError(
+      `当前评测器支持：${[...SUPPORTED_EVAL_SKILLS].join(', ')}；` +
+      '其他 agent 请使用单条试跑（runtime-definitions/test），或实现对应的 evalAdapter',
+    ));
+    return;
   }
 
   try {
@@ -152,10 +149,7 @@ router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, r
     ].filter((c) => c.messages.length > 0 || extractSimConfig(c.expectations) !== null);
 
     if (!evalCases.length) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '没有可用的评估用例（DB 用例或 ad-hoc）' },
-      });
+      throw new BadRequestError('没有可用的评估用例（DB 用例或 ad-hoc）');
     }
 
     // ---- 虚拟学习者模拟输入展开 ----
@@ -381,11 +375,12 @@ router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, r
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-prompt-ops] run-eval failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '评估运行失败' },
-    });
+    next(new AppError(error?.message || '评估运行失败', { status: 500, expose: true }));
   }
 });
 
@@ -396,7 +391,7 @@ router.post('/run-eval', validateBody(runEvalBodySchema), async (req: Request, r
 /**
  * 从模型输出提取 JSON（code-fence / raw / marker）
  */
-router.get('/skill-catalog', async (_req: Request, res: Response) => {
+router.get('/skill-catalog', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const topAgents = listTopLevelAgents();
 
@@ -477,11 +472,12 @@ router.get('/skill-catalog', async (_req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('skill-catalog 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: error.message || '加载 skill 目录失败',
-    });
+    next(new AppError(error?.message || '加载 skill 目录失败', { status: 500, expose: true }));
   }
 });
 
@@ -492,14 +488,15 @@ router.get('/reload-status', (_req: Request, res: Response) => {
   });
 });
 
-router.post('/reload', async (_req: Request, res: Response) => {
+router.post('/reload', async (_req: Request, res: Response, next: NextFunction) => {
   const result = await promptHotReloadService.reloadNow('manual');
   if (!result.ok) {
-    return res.status(500).json({
-      success: false,
-      error: { message: result.error || '提示词热重载失败' },
-      data: result,
-    });
+    next(new AppError(result.error || '提示词热重载失败', {
+      status: 500,
+      expose: true,
+      details: result,
+    }));
+    return;
   }
   return res.json({
     success: true,

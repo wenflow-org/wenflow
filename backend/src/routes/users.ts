@@ -45,7 +45,7 @@ import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-ses
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
+import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
@@ -77,11 +77,8 @@ const userDeactivateBodySchema = z.object({
 // services/users/capability-groups：能力筛选 = manifest 监控组全量成员（#218：与默认
 // userListed 白名单解耦，否则 Profile 组无 userListed 成员时筛选恒空）。
 
-function sendAgentLogValidationError(res: any, message: string) {
-  return res.status(400).json({
-    success: false,
-    error: { message, code: 'VALIDATION_ERROR', status: 400 }
-  });
+function createAgentLogValidationError(message: string): AppError {
+  return new AppError(message, { status: 400, code: 'VALIDATION_ERROR' });
 }
 
 /**
@@ -547,7 +544,7 @@ router.get('/me/agent-logs', async (req, res, next) => {
     // #229：capabilityType 先校验（未知值 400 + 列出允许值），再进 where 构造；
     // 绝不把未识别的筛选键当「无筛选」放过去（那会退化成 includeSystem 级别的全量日志）。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const where = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     // #214 分页/总数须与「dedupe→会话折叠」后的组同口径：原始行数≠折叠组数。
@@ -586,7 +583,7 @@ router.get('/me/agent-logs/export', async (req, res, next) => {
     const format = (req.query.format as string) || 'json';
     // #229：导出口径与列表一致，同样拒绝未知 capabilityType（否则导出会绕过校验漏出全量日志）。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const where = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     // 2026-11-04：与列表同一折叠视图导出，避免页面记录数与导出记录数两套口径（12 vs 24）
@@ -627,7 +624,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
     // #229：详情（组键与真实主键两条分支）都带同一组筛选（前端 buildFilterParams 复用），
     // 未知 capabilityType 一律拒绝，否则 where 会退化成 { userId } 的全量取数。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const scopeWhere = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     const groupId = parseAgentLogGroupId(logId);
@@ -635,10 +632,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
       const logs = await listUserAgentLogsForGrouping(scopeWhere);
       const group = (await buildAgentLogView(userId, logs)).find((entry) => entry.id === logId);
       if (!group) {
-        return res.status(404).json({
-          success: false,
-          error: { message: '日志不存在' }
-        });
+        throw new NotFoundError('日志不存在');
       }
       return res.json({
         success: true,
@@ -649,10 +643,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
     const log = await findUserAgentLogById(logId, userId, scopeWhere);
 
     if (!log) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '日志不存在' }
-      });
+      throw new NotFoundError('日志不存在');
     }
 
     // #225：详情解析的是**代表行的真实主键**，而同一行在列表里是折叠组（带 groupCount/
@@ -707,7 +698,7 @@ router.post('/me/onboarding', async (req, res, next) => {
     await markOnboardingCompleted(requireUser(req).userId);
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ success: false, error: { message: '标记引导完成失败' } });
+    next(new AppError('标记引导完成失败', { status: 500, expose: true }));
   }
 });
 

@@ -41,6 +41,7 @@ import router from '../infra-models';
 import { loadInfraModelConfig } from '../../../services/embedding/infra-config.service';
 import apiConfigService from '../../../services/platform/api-config.service';
 import { decide } from '../../../services/decision';
+import { toErrorPayload } from '../../../core/app-error';
 
 const loadInfraModelConfigMock = loadInfraModelConfig as jest.Mock;
 const testConnectionMock = apiConfigService.testConnection as jest.Mock;
@@ -54,7 +55,11 @@ interface PullBody {
     models?: string[];
     modelOptions?: Array<{ id: string; inferredType: string }>;
   };
-  error?: string;
+  error?: {
+    message?: string;
+    code?: string;
+    status?: number;
+  };
 }
 
 function runtimeConfig(endpoint: string, apiKey: string) {
@@ -73,6 +78,10 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/admin/infra-models', router);
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const payload = toErrorPayload(err, false);
+    res.status(payload.status).json(payload.body);
+  });
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());
   });
@@ -137,7 +146,7 @@ describe('POST /admin/infra-models/pull', () => {
     const { status, body } = await pull({ kind: 'embedding', endpoint: 'https://new.example/v1/embeddings' });
 
     expect(status).toBe(400);
-    expect(String(body.error)).toContain('重新填密钥');
+    expect(String(body.error?.message)).toContain('重新填密钥');
     expect(testConnectionMock).not.toHaveBeenCalled();
   });
 
@@ -157,7 +166,7 @@ describe('POST /admin/infra-models/pull', () => {
     const { status, body } = await pull({ kind: 'embedding' });
 
     expect(status).toBe(400);
-    expect(String(body.error)).toContain('还没有可用连接');
+    expect(String(body.error?.message)).toContain('还没有可用连接');
     expect(testConnectionMock).not.toHaveBeenCalled();
   });
 
@@ -168,7 +177,7 @@ describe('POST /admin/infra-models/pull', () => {
     const { status, body } = await pull({ kind: 'embedding' });
 
     expect(status).toBe(400);
-    expect(String(body.error)).toContain('401');
+    expect(String(body.error?.message)).toContain('401');
   });
 });
 

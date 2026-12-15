@@ -5,6 +5,7 @@ import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator
 import learningStateService from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
+import { AppError, UnauthorizedError, ValidationError } from '../core/app-error';
 import learningService from '../services/learning/learning.service';
 import {
   isTeachingSessionConflictError,
@@ -173,16 +174,11 @@ export const resolveIdempotentReservation = (
 ): boolean => {
   if (reservation.kind === 'in_flight') {
     res.setHeader('Retry-After', '2');
-    res.status(409).json({
-      success: false,
-      error: {
-        code: 'TEACHING_MESSAGE_IN_FLIGHT',
-        message: '该请求仍在处理中，请等待完成后重试同一 Idempotency-Key',
-        status: 409,
-        startedAt: reservation.startedAt.toISOString(),
-      },
+    throw new AppError('该请求仍在处理中，请等待完成后重试同一 Idempotency-Key', {
+      status: 409,
+      code: 'TEACHING_MESSAGE_IN_FLIGHT',
+      details: { startedAt: reservation.startedAt.toISOString() },
     });
-    return true;
   }
   if (reservation.kind === 'replay') {
     // 回合类结果由引擎在提交事务内写入原始载荷（不含 synthetic 投影），重放时补齐一次
@@ -293,9 +289,16 @@ export const resolveTeachingError = (error: any, fallbackMessage: string): { sta
 
 export const sendTeachingError = (res: any, error: any, fallbackMessage: string) => {
   const { status, code, message } = resolveTeachingError(error, fallbackMessage);
+  const details = error instanceof AppError
+    && error.details
+    && typeof error.details === 'object'
+    && !Array.isArray(error.details)
+    ? error.details as Record<string, unknown>
+    : {};
   return res.status(status).json({
     success: false,
     error: {
+      ...details,
       message,
       code,
       status
@@ -309,11 +312,13 @@ export const recordTurnFailed = (sessionId: string, revision: number, error: any
   return recordSessionEvent({ sessionId, kind: 'turn.failed', actor: 'system', status: 'failed', revision, payload: { code, message, streamed } });
 };
 
-export const sendUnauthorized = (res: any) =>
-  res.status(401).json({ success: false, error: { message: '未登录', code: 'UNAUTHORIZED', status: 401 } });
+export const sendUnauthorized = (_res: unknown) => {
+  throw new UnauthorizedError('未登录');
+};
 
-export const sendValidationError = (res: any, message: string) =>
-  res.status(400).json({ success: false, error: { message, code: 'VALIDATION_ERROR', status: 400 } });
+export const sendValidationError = (_res: unknown, message: string) => {
+  throw new ValidationError(message);
+};
 
 /**
  * 写一条 SSE 事件。HTTP 200 已提交后无法再改状态码，

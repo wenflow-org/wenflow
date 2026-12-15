@@ -59,6 +59,7 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
 import { PathReplanNoTargetStageError } from '../../services/learning/replan/path-replan.service';
 
 interface RouterLayer {
@@ -93,7 +94,12 @@ describe('POST /paths/:pathId/replan 的 409 透传（#250）', () => {
     mockRequestPathReplan.mockRejectedValue(new PathReplanNoTargetStageError());
     const handler = getRouteHandler('post', '/paths/:pathId/replan');
     const res = createResponse();
-    const next = jest.fn();
+    const next = jest.fn((error?: unknown) => {
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false);
+        res.status(payload.status).json(payload.body);
+      }
+    });
 
     await handler({ user: { userId: 'user-1' }, params: { pathId: 'lp-empty' }, body: {} }, res, next);
 
@@ -106,7 +112,7 @@ describe('POST /paths/:pathId/replan 的 409 透传（#250）', () => {
         message: expect.stringContaining('没有可重设计的阶段'),
       }),
     }));
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('防修过头：服务层正常返回时路由照常 200，不透出任何错误', async () => {

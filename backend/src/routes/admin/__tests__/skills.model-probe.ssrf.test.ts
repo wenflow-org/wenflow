@@ -35,6 +35,7 @@ jest.mock('../../../utils/safe-http', () => {
 });
 
 import { registerSkillDiagnosticRoutes } from '../skills.diagnostics.routes';
+import { toErrorPayload } from '../../../core/app-error';
 
 interface CapturedRoute {
   path: string;
@@ -73,6 +74,15 @@ function createRes() {
   return res;
 }
 
+function createNext(res: ReturnType<typeof createRes>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 function modelProbeHandler(routes: CapturedRoute[]) {
   const route = routes.find((item) => item.path === '/:name/model-probe');
   if (!route) throw new Error('未注册 model-probe 路由');
@@ -103,14 +113,16 @@ describe('POST /admin/skills/:name/model-probe SSRF 防护', () => {
     await handler(
       { params: { name: 'teaching-turn' }, body: {}, user: { userId: 'admin-1' } },
       res,
-      jest.fn(),
+      createNext(res),
     );
 
     expect(res.statusCode).toBe(400);
     expect(res.body).toEqual(
       expect.objectContaining({
         success: false,
-        error: expect.stringContaining('探测目标地址被拒绝'),
+        error: expect.objectContaining({
+          message: expect.stringContaining('探测目标地址被拒绝'),
+        }),
       }),
     );
     expect(mockSafeHttpStreamRequest).not.toHaveBeenCalled();
@@ -132,7 +144,7 @@ describe('POST /admin/skills/:name/model-probe SSRF 防护', () => {
     await handler(
       { params: { name: 'teaching-turn' }, body: {}, user: { userId: 'admin-1' } },
       res,
-      jest.fn(),
+      createNext(res),
     );
 
     expect(res.statusCode).toBe(400);

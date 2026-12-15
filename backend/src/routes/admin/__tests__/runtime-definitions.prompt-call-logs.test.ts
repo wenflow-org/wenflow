@@ -32,6 +32,8 @@ jest.mock('../../../config/system-database', () => ({
   },
 }));
 
+import { toErrorPayload } from '../../../core/app-error';
+
 let router: any;
 
 beforeAll(() => {
@@ -57,6 +59,15 @@ function createResponse() {
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
 }
 
 function makeRow(overrides: Record<string, unknown> = {}) {
@@ -239,7 +250,7 @@ describe('GET /prompt-call-logs 大文本裁剪', () => {
     const handler = getRouteHandler('/prompt-call-logs');
     const res = createResponse();
     // 若没有 try/catch，这里会 reject（等价于生产里的进程关停）
-    await expect(handler({ query: {} }, res)).resolves.toBeUndefined();
+    await expect(handler({ query: {} }, res, createNext(res))).resolves.toBeUndefined();
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
   });

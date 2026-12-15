@@ -65,6 +65,7 @@ jest.mock('../../../services/platform/api-config.service', () => ({
 import router from '../model-providers';
 import { invalidateProviderSecretCache } from '../../../services/security/provider-secrets.service';
 import { reloadLlmProvidersIfChanged } from '../../../config/models.config';
+import { toErrorPayload } from '../../../core/app-error';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-route-test-'));
 const tempConfig = path.join(tmpDir, 'llm-providers.json');
@@ -95,7 +96,25 @@ function handlerFor(method: 'get' | 'post' | 'patch' | 'delete', routePath: stri
   );
   if (!layer) throw new Error(`没有找到路由 ${method.toUpperCase()} ${routePath}`);
   const stack = layer.route.stack;
-  return stack[stack.length - 1].handle as (req: any, res: any) => Promise<void>;
+  interface TestRes {
+    status: (code: number) => TestRes;
+    json: (payload: unknown) => TestRes;
+  }
+  const handler = stack[stack.length - 1].handle as (
+    req: unknown,
+    res: TestRes,
+    next: (error?: unknown) => void
+  ) => Promise<void>;
+  return (req: unknown, res: unknown) => {
+    const testRes = res as TestRes;
+    const next = (error?: unknown) => {
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false);
+        testRes.status(payload.status).json(payload.body);
+      }
+    };
+    return handler(req, testRes, next);
+  };
 }
 
 beforeAll(() => {
@@ -153,14 +172,19 @@ describe('错误映射', () => {
     const res = createRes();
     await handlerFor('patch', '/:id')({ params: { id: 'custom' }, body: { baseUrl: '' } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'invalid', error: expect.stringContaining('服务地址不能清空') }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      success: false,
+      error: expect.objectContaining({ code: 'invalid', message: expect.stringContaining('服务地址不能清空') })
+    }));
   });
 
   it('未知供应商 → 404 + code=not-found', async () => {
     const res = createRes();
     await handlerFor('delete', '/:id')({ params: { id: 'ghost' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'not-found' }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ code: 'not-found' })
+    }));
   });
 
   it('写成功时把告警一起回吐（前端要展示）', async () => {
@@ -276,7 +300,9 @@ describe('真实调用端点', () => {
     const res = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('先添加一个') }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('先添加一个') })
+    }));
     expect(mockSafeHttpRequest).not.toHaveBeenCalled();
   });
 
@@ -284,7 +310,9 @@ describe('真实调用端点', () => {
     const testRes = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, testRes);
     expect(testRes.status).toHaveBeenCalledWith(400);
-    expect(testRes.json).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('密钥') }));
+    expect(testRes.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('密钥') })
+    }));
 
     const pullRes = createRes();
     await handlerFor('post', '/:id/models/pull')({ params: { id: 'custom' }, body: {} }, pullRes);
@@ -318,7 +346,9 @@ describe('真实调用端点', () => {
     const res = createRes();
     await handlerFor('post', '/:id/test')({ params: { id: 'custom' }, body: {} }, res);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'invalid api key: xxx' }));
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: 'invalid api key: xxx' })
+    }));
   });
 
   it('拉取模型列表：走既有 testConnection，并回吐已登记项', async () => {

@@ -13,11 +13,8 @@ function chain(handlers: RouteHandler[]): RouteHandler {
       if (failed) {
         if (outerNext) return outerNext(forwarded);
         // 模拟全局错误中间件：AppError → 统一错误信封（测试只关心 400）
-        const status = (forwarded as { status?: number } | null)?.status ?? 500;
-        res.status(status).json({
-          success: false,
-          error: { message: (forwarded as { message?: string } | null)?.message, status },
-        });
+        const payload = toErrorPayload(forwarded, false);
+        res.status(payload.status).json(payload.body);
         return;
       }
       if (!advanced) return;
@@ -53,6 +50,7 @@ jest.mock('../../services/agents/reliability-settings.service', () => ({
   getPlatformReliabilitySettings
 }))
 
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 require('../admin/skill-model-configs')
 
 function createResponse() {

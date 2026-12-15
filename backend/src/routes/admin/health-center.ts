@@ -9,9 +9,10 @@
  * （复用既有纯函数，禁止复制逻辑；两聚合端点共用同一单次扫描层）。
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError } from '../../core/app-error';
 import {
   buildHealthCenterFixDeps,
   createHealthCenterDbAdapter,
@@ -56,16 +57,13 @@ const db = createHealthCenterDbAdapter();
 // 统一状态清单：{ success, data: { generatedAt, summary, items[] } }
 // 60s 内存缓存（服务内），?refresh=1 时总是重算（按需正确性优先）。
 // ============================================================
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterReport(db, { skipCache: refresh });
     res.json({ success: true, data: report satisfies HealthCenterReportWire });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'health center check failed' },
-    });
+    next(new AppError(error?.message || 'health center check failed', { status: 500, expose: true }));
   }
 });
 
@@ -74,16 +72,13 @@ router.get('/', async (req: Request, res: Response) => {
 // 巡检聚合（G1 一页式工作台）：一次请求返回健康 13 项 + 漂移摘要 + 对账摘要 +
 // 完成度分布 + 全局统计。与 /health-center 共用同一单次扫描与 60s 缓存策略。
 // ============================================================
-router.get('/summary', async (req: Request, res: Response) => {
+router.get('/summary', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterSummaryReport(db, { skipCache: refresh });
     res.json({ success: true, data: report satisfies HealthCenterSummaryReportWire });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'health center summary failed' },
-    });
+    next(new AppError(error?.message || 'health center summary failed', { status: 500, expose: true }));
   }
 });
 
@@ -93,11 +88,11 @@ router.get('/summary', async (req: Request, res: Response) => {
 // - fixable 类：备份 → 执行 → 复检 → 审计（node_config_changes, changeType='health-fix'）
 // - manual/readonly 类：409 + 指引（consistency 项一律 409 + 人工指引）
 // ============================================================
-router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request, res: Response) => {
+router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String((req.body || {}).id || '').trim();
     if (!id) {
-      return res.status(400).json({ success: false, error: { message: 'id（检查项）必填' } });
+      return next(new BadRequestError('id（检查项）必填'));
     }
 
     const actorId = (req as Request & { user?: { userId?: string } }).user?.userId || 'admin';
@@ -112,10 +107,7 @@ router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request
 
     res.json({ success: true, data: result satisfies HealthCenterFixSuccessWire });
   } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'health fix failed' },
-    });
+    next(new AppError(error?.message || 'health fix failed', { status: 500, expose: true }));
   }
 });
 

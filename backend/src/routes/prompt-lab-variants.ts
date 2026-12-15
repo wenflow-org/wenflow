@@ -61,7 +61,7 @@ const updateVariantWeightBodySchema = z.object({
 }).passthrough();
 
 /** GET /api/prompt-lab/variants/:skillId —— 基线 + 变体臂 + 当前版本生效后指标 */
-router.get('/variants/:skillId', async (req, res) => {
+router.get('/variants/:skillId', async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const agentId = `skill:${skillId}`;
@@ -99,7 +99,7 @@ router.get('/variants/:skillId', async (req, res) => {
       bucketHashNote: '分桶键 = sha1(agentId + "\\n" + selectionKey) 前 8 hex % 100；selectionKey 优先 userId',
     });
   } catch (error) {
-    res.status(500).json({ error: '读取变体失败', details: (error as Error).message });
+    next(new AppError('读取变体失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -169,7 +169,7 @@ router.post('/variants/:skillId', validateBody(createVariantBodySchema), async (
       next(error);
       return;
     }
-    res.status(500).json({ error: '创建变体失败', details: (error as Error).message });
+    next(new AppError('创建变体失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -195,7 +195,7 @@ router.patch('/variants/:id', validateBody(updateVariantWeightBodySchema), async
       next(error);
       return;
     }
-    res.status(500).json({ error: '调整权重失败', details: (error as Error).message });
+    next(new AppError('调整权重失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -218,7 +218,7 @@ router.post('/variants/:id/stop', async (req, res, next) => {
       next(error);
       return;
     }
-    res.status(500).json({ error: '停止变体失败', details: (error as Error).message });
+    next(new AppError('停止变体失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -325,7 +325,7 @@ router.post('/variants/:id/promote', async (req, res, next) => {
       return;
     }
     console.error('Variant promote error:', error);
-    res.status(500).json({ error: '晋级变体失败', details: (error as Error).message });
+    next(new AppError('晋级变体失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 

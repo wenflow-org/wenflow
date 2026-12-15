@@ -3,14 +3,20 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { adaptToRuntimeEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { normalizeMaterialRefs } from '../../services/materials/material-refs';
+import { normalizeMaterialRefs, type MaterialRef } from '../../services/materials/material-refs';
 import {
   assessStageMaterialCompleteness,
   assessStageMaterialCompletenessByModel,
+  type SubtaskMaterialCompletenessInput,
 } from '../../services/materials/subtask-material-completeness';
-import { assessStageMetaLessons, assessStageNarration } from '../../services/learning/generation/stage-subtask-quality';
+import {
+  assessStageMetaLessons,
+  assessStageNarration,
+  type SubtaskQualityInput,
+  type StageNarrationInput,
+} from '../../services/learning/generation/stage-subtask-quality';
 import { assessMaterialRefCoverage } from '../../services/materials/material-ref-coverage.service';
 import type { PromptMaterial } from '../../services/materials/material-prompt-projection';
 import {
@@ -23,6 +29,77 @@ import { recordDegradation } from '../degradation-telemetry';
 
 const STAGE_DESIGNER_MAX_TOKENS = 64000;
 const STAGE_DESIGNER_TEMPERATURE = 0.3;
+
+export type TaskType = 'acquire' | 'deconstruct' | 'model' | 'execute' | 'diagnose' | 'refine' | 'consolidate';
+export type TaskAdjustability = 'core' | 'flexible';
+export type KnowledgeType = 'factual' | 'conceptual' | 'procedural' | 'metacognitive';
+export type CognitiveLevel = 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create';
+
+const KNOWLEDGE_TYPES: readonly KnowledgeType[] = ['factual', 'conceptual', 'procedural', 'metacognitive'];
+const COGNITIVE_LEVELS: readonly CognitiveLevel[] = ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'];
+
+export interface AnticipatedMisconception {
+  conceptKey: string;
+  label: string;
+  why: string;
+}
+
+export interface NormalizedSubtask {
+  title: string;
+  type: TaskType;
+  estimatedMinutes: number;
+  description: string;
+  acceptanceHint: string;
+  linkedConcept: string | null;
+  knowledgeType: KnowledgeType | null;
+  cognitiveLevel: CognitiveLevel | null;
+  transferable: boolean;
+  adjustability: TaskAdjustability;
+  materialPayload: string | undefined;
+  materialRefs: unknown[] | undefined;
+  covers: number[] | undefined;
+  anticipatedMisconceptions: AnticipatedMisconception[] | undefined;
+}
+
+export interface StageDesignerSubtask extends Omit<NormalizedSubtask, 'materialRefs'> {
+  materialRefs?: MaterialRef[];
+  [key: string]: unknown;
+}
+
+export interface StageDesignerOutput {
+  subtasks: StageDesignerSubtask[];
+}
+
+export interface StageDesignerDebugInfo {
+  rawModelOutput: string;
+  extractedJson: string | null;
+  userPayload: string;
+  systemPromptVersion: number | null;
+}
+
+export interface StageDesignerExecutionOutput {
+  subtasks: StageDesignerSubtask[];
+  runtimeEnvelope?: RuntimeEnvelope;
+  _debug?: StageDesignerDebugInfo;
+}
+
+export type StageDesignerPromptInput = Record<string, unknown>;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+function isInputRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function thrownErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
 
 // TODO(path-task-design 排查项, 2026-12-03)：出现「阶段有 coreConcept 但该概念下零 subtask」的路径
 // （KC 评审样本 lp_1794370525324_qto0h94 的 concept-3「从被否定到开口之间的缓冲动作替换」）。
@@ -100,11 +177,11 @@ export const stageDesignerDefinition: SkillDefinition = {
   }
 };
 
-function normalizeString(value: any): string | null {
+function normalizeString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-function normalizeTaskType(value: any): 'acquire' | 'deconstruct' | 'model' | 'execute' | 'diagnose' | 'refine' | 'consolidate' {
+function normalizeTaskType(value: unknown): TaskType {
   const normalized = typeof value === 'string' ? value.trim() : '';
   if (
     normalized === 'acquire'
@@ -120,7 +197,7 @@ function normalizeTaskType(value: any): 'acquire' | 'deconstruct' | 'model' | 'e
   return 'execute';
 }
 
-function normalizeAdjustability(value: any, taskType: ReturnType<typeof normalizeTaskType>): 'core' | 'flexible' {
+function normalizeAdjustability(value: unknown, taskType: TaskType): TaskAdjustability {
   if (value === 'core' || value === 'flexible') return value;
   // 未标注时的确定性兜底：交付/收口/应用类任务是骨干，建立/拆解/诊断类可被压缩。
   // 兜底与提示词规则同口径，保证旧输出（无 adjustability）也有可用的重排语义。
@@ -129,52 +206,64 @@ function normalizeAdjustability(value: any, taskType: ReturnType<typeof normaliz
     : 'core';
 }
 
-export function normalizeSubtasks(raw: any, fallbackConcept: string | null) {
+function normalizeKnowledgeType(value: unknown): KnowledgeType | null {
+  return typeof value === 'string' && (KNOWLEDGE_TYPES as readonly string[]).includes(value)
+    ? value as KnowledgeType
+    : null;
+}
+
+function normalizeCognitiveLevel(value: unknown): CognitiveLevel | null {
+  return typeof value === 'string' && (COGNITIVE_LEVELS as readonly string[]).includes(value)
+    ? value as CognitiveLevel
+    : null;
+}
+
+export function normalizeSubtasks(raw: unknown, fallbackConcept: string | null): NormalizedSubtask[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((item: any) => {
-      const taskType = normalizeTaskType(item?.type);
+    .map((item: unknown) => {
+      const record = asRecord(item);
+      const taskType = normalizeTaskType(record.type);
       return {
-      title: normalizeString(item?.title) || '阶段学习任务',
+      title: normalizeString(record.title) || '阶段学习任务',
       type: taskType,
       // 下沿取 10：path-planning-hints 对"一节课量级"的路径给的是 subtaskMinutesRange=[10,15]，
       // 而规则 49 要求此时 estimatedMinutes 取该区间下沿——此前硬抬到 15，等于静默覆盖规则
       // （审计 P2「下沿不一致」）。地板仍保留，用来挡模型给出的荒谬小值。
-      estimatedMinutes: Number.isFinite(Number(item?.estimatedMinutes)) ? Math.max(10, Number(item.estimatedMinutes)) : 30,
-      description: normalizeString(item?.description) || '',
-      acceptanceHint: normalizeString(item?.acceptanceHint) || '',
-      linkedConcept: normalizeString(item?.linkedConcept) || fallbackConcept,
-      knowledgeType: ['factual', 'conceptual', 'procedural', 'metacognitive'].includes(item?.knowledgeType)
-        ? item.knowledgeType
-        : null,
-      cognitiveLevel: ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'].includes(item?.cognitiveLevel)
-        ? item.cognitiveLevel
-        : null,
+      estimatedMinutes: Number.isFinite(Number(record.estimatedMinutes)) ? Math.max(10, Number(record.estimatedMinutes)) : 30,
+      description: normalizeString(record.description) || '',
+      acceptanceHint: normalizeString(record.acceptanceHint) || '',
+      linkedConcept: normalizeString(record.linkedConcept) || fallbackConcept,
+      knowledgeType: normalizeKnowledgeType(record.knowledgeType),
+      cognitiveLevel: normalizeCognitiveLevel(record.cognitiveLevel),
       // icapLevel 已退役（2026-12-05）：模型自贴的参与度标签没有任何运行时读者，只增加输出负担。
-      transferable: !!item?.transferable,
+      transferable: !!record.transferable,
       // 动态规划（2026-10-17）：任务级可调整性，重排压缩时据此保护骨干（core）、
       // 优先删减 flexible。白名单归一必须带上，否则模型输出会被剥掉（与 materialRefs 同坑）。
-      adjustability: normalizeAdjustability(item?.adjustability, taskType),
+      adjustability: normalizeAdjustability(record.adjustability, taskType),
       // 课堂材料本体（2026-11-18）：与 description 分离——description 给人读，materialPayload 给课堂用。
       // 白名单归一必须带上，否则模型输出会被剥掉（与 materialRefs 同坑）。
-      materialPayload: normalizeString(item?.materialPayload)?.slice(0, 6000) || undefined,
+      materialPayload: normalizeString(record.materialPayload)?.slice(0, 6000) || undefined,
       // 白名单归一**必须带上** materialRefs，否则任务级资料引用在此被丢掉
       // （随后由 withMaterialRefs 逐字核对；核对不过会在那里被删除）
-      materialRefs: Array.isArray(item?.materialRefs) ? item.materialRefs : undefined,
+      materialRefs: Array.isArray(record.materialRefs) ? record.materialRefs : undefined,
       // subject 拓扑覆盖核对（2026-11-26）：保留 covers 正整数序号数组，否则下游封面校验永远判缺
-      covers: Array.isArray(item?.covers)
-        ? item.covers.filter((n: unknown) => typeof n === 'number' && Number.isInteger(n) && n > 0)
+      covers: Array.isArray(record.covers)
+        ? record.covers.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0)
         : undefined,
       // 同理必须带上 anticipatedMisconceptions（2026-09-26 课前注入）：白名单归一没带 =
       // 模型输出了也被剥掉（真实 LLM 端到端实测：原始输出含键、sidecar 空）
-      anticipatedMisconceptions: Array.isArray(item?.anticipatedMisconceptions)
-        ? item.anticipatedMisconceptions
-            .map((hint: any) => ({
-              conceptKey: normalizeString(hint?.conceptKey) || '',
-              label: normalizeString(hint?.label) || '',
-              why: normalizeString(hint?.why) || '',
-            }))
-            .filter((hint: { conceptKey: string; label: string }) => hint.conceptKey && hint.label)
+      anticipatedMisconceptions: Array.isArray(record.anticipatedMisconceptions)
+        ? record.anticipatedMisconceptions
+            .map((hint: unknown) => {
+              const hintRecord = asRecord(hint);
+              return {
+                conceptKey: normalizeString(hintRecord.conceptKey) || '',
+                label: normalizeString(hintRecord.label) || '',
+                why: normalizeString(hintRecord.why) || '',
+              };
+            })
+            .filter((hint) => hint.conceptKey && hint.label)
             .slice(0, 2)
         : undefined,
       };
@@ -182,8 +271,10 @@ export function normalizeSubtasks(raw: any, fallbackConcept: string | null) {
     .filter((item) => !!item.title);
 }
 
-export function validateStageDesignerOutput(parsed: any) {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+export function validateStageDesignerOutput(parsed: unknown):
+  | { valid: true }
+  | { valid: false; failureReason: 'STAGE_DESIGNER_OUTPUT_NOT_OBJECT' | 'STAGE_DESIGNER_SUBTASKS_MISSING' } {
+  if (!isInputRecord(parsed)) {
     return { valid: false as const, failureReason: 'STAGE_DESIGNER_OUTPUT_NOT_OBJECT' };
   }
 
@@ -208,9 +299,10 @@ export function validateStageDesignerOutput(parsed: any) {
  *   ② 逐条列举：`本章小节：1.1 集合的概念；1.2 集合间的基本关系；…`（2026-11-25 数学实跑——
  *      模型按「节号+小节名」列举而不是区间，旧解析器返回空，覆盖门静默失效，1.5 量词整节消失）
  */
-export function extractStageSections(milestone: any): string[] {
-  const text = [milestone?.title, milestone?.description, milestone?.goal]
-    .filter((item) => typeof item === 'string' && item)
+export function extractStageSections(milestone: unknown): string[] {
+  const milestoneRecord = asRecord(milestone);
+  const text = [milestoneRecord.title, milestoneRecord.description, milestoneRecord.goal]
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
     .join('\n');
   if (!text) return [];
   const found = new Set<string>();
@@ -254,9 +346,10 @@ export function extractStageSections(milestone: any): string[] {
  * 清单是**结构化契约**的锚点：任务用 `covers: [序号]` 声明自己覆盖了哪几条，
  * 覆盖校验只看序号，不做「任务文本里有没有出现某关键词」的模糊匹配。
  */
-export function extractStageChecklist(milestone: any): string[] {
-  const text = [milestone?.title, milestone?.description, milestone?.goal]
-    .filter((item) => typeof item === 'string' && item)
+export function extractStageChecklist(milestone: unknown): string[] {
+  const milestoneRecord = asRecord(milestone);
+  const text = [milestoneRecord.title, milestoneRecord.description, milestoneRecord.goal]
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
     .join('\n');
   if (!text) return [];
   // ①②③ 只有出现在**教材语境**里才当单元清单：builder/diagnostic 的阶段描述也常用
@@ -278,16 +371,18 @@ export function extractStageChecklist(milestone: any): string[] {
  * 不再从任务文案里正则找小节号/关键词——那样既会漏（文案不写节号就静默失效），
  * 又无法区分「提了一句」和「真的教了」。
  */
-export function validateStageChecklistCoverage(parsed: any, input: any) {
-  const checklist = extractStageChecklist(input?.milestone);
+export function validateStageChecklistCoverage(parsed: unknown, input: unknown) {
+  const checklist = extractStageChecklist(asRecord(input).milestone);
   if (checklist.length === 0) return { valid: true as const };
-  const subtasks = Array.isArray(parsed?.subtasks) ? parsed.subtasks : [];
+  const parsedRecord = asRecord(parsed);
+  const subtasks = Array.isArray(parsedRecord.subtasks) ? parsedRecord.subtasks : [];
   if (subtasks.length === 0) return { valid: true as const };
 
   const covered = new Set<number>();
   let declaresCovers = false;
   for (const task of subtasks) {
-    const list = Array.isArray(task?.covers) ? task.covers : [];
+    const taskRecord = asRecord(task);
+    const list = Array.isArray(taskRecord.covers) ? taskRecord.covers : [];
     for (const value of list) {
       const index = Number(value);
       if (Number.isFinite(index) && index >= 1) {
@@ -326,16 +421,20 @@ export function validateStageChecklistCoverage(parsed: any, input: any) {
  * 此前直接 `return list`，等于放行编造引用落库给学习者看（违反"宁缺勿编"），
  * 也与 path-planning 的口径不一致（审计 P1 §2.3b）。
  */
-export function withMaterialRefs(subtasks: any[], materials: unknown): any[] {
+export function withMaterialRefs(
+  subtasks: readonly unknown[] | null | undefined,
+  materials: unknown,
+): StageDesignerSubtask[] {
   const list = Array.isArray(subtasks) ? subtasks : [];
   const normalizedMaterials = Array.isArray(materials) ? (materials as PromptMaterial[]) : null;
   return list.map((task) => {
-    if (!task || typeof task !== 'object') return task;
-    const refs = normalizeMaterialRefs(task.materialRefs, normalizedMaterials);
-    const next = { ...task };
+    if (!task || typeof task !== 'object') return task as StageDesignerSubtask;
+    const taskRecord = task as Record<string, unknown>;
+    const refs = normalizeMaterialRefs(taskRecord.materialRefs, normalizedMaterials);
+    const next: Record<string, unknown> = { ...taskRecord };
     if (refs.length) next.materialRefs = refs;
     else delete next.materialRefs;
-    return next;
+    return next as StageDesignerSubtask;
   });
 }
 
@@ -344,37 +443,50 @@ export function withMaterialRefs(subtasks: any[], materials: unknown): any[] {
  * 与顶层投影同进载荷既浪费 token，又制造"模型看到投影外内容、却被逐字核对丢弃"的口径不一致
  * （审计 P1 §2.3c）。这里在投递前剥掉嵌套的那份，保持单一投递点。
  */
-export function stripNestedMaterials(normalizedInput: any): any {
-  if (!normalizedInput || typeof normalizedInput !== 'object') return normalizedInput ?? null;
-  const resources = normalizedInput.resources;
-  if (!resources || typeof resources !== 'object' || resources.materials === undefined) return normalizedInput;
-  const { materials: _dropped, ...restResources } = resources;
-  return { ...normalizedInput, resources: restResources };
+export function stripNestedMaterials<T>(normalizedInput: T): T | null {
+  if (!normalizedInput || typeof normalizedInput !== 'object') {
+    return (normalizedInput ?? null) as T | null;
+  }
+  const inputRecord = normalizedInput as Record<string, unknown>;
+  const resources = inputRecord.resources;
+  if (!resources || typeof resources !== 'object' || (resources as Record<string, unknown>).materials === undefined) {
+    return normalizedInput;
+  }
+  const { materials: _dropped, ...restResources } = resources as Record<string, unknown>;
+  return { ...inputRecord, resources: restResources } as T;
 }
 
-export async function stageDesigner(input: any): Promise<SkillExecutionResult<any>> {
+export async function stageDesigner(input: unknown): Promise<SkillExecutionResult<StageDesignerExecutionOutput>> {
   try {
-    const milestone = input?.milestone && typeof input.milestone === 'object' ? input.milestone : null;
+    const inputRecord: Record<string, unknown> = typeof input === 'object' && input !== null
+      ? input as Record<string, unknown>
+      : {};
+    const milestoneValue = inputRecord.milestone;
+    const milestone = milestoneValue && typeof milestoneValue === 'object'
+      ? milestoneValue as Record<string, unknown>
+      : null;
     if (!milestone) {
       throw new Error('STAGE_DESIGNER_INVALID_INPUT: milestone is required');
     }
-    const fallbackConcept = normalizeString(milestone?.coreConcept);
-    const stageMaterials = Array.isArray(input?.materials) ? (input.materials as PromptMaterial[]) : [];
-    const coverageNodes = (subtasks: any[]) => (Array.isArray(subtasks) ? subtasks : []).map((task: any, index: number) => ({
-      label: `任务 ${index + 1}「${normalizeString(task?.title) || '未命名'}」`,
-      refs: task?.materialRefs,
+    const milestoneTitle = typeof milestone.title === 'string' ? milestone.title : undefined;
+    const fallbackConcept = normalizeString(milestone.coreConcept);
+    const stageMaterials = Array.isArray(inputRecord.materials) ? (inputRecord.materials as PromptMaterial[]) : [];
+    const coverageNodes = (subtasks: unknown[]) => (Array.isArray(subtasks) ? subtasks : []).map((task, index: number) => ({
+      label: `任务 ${index + 1}「${normalizeString(asRecord(task).title) || '未命名'}」`,
+      refs: asRecord(task).materialRefs,
     }));
-    const coverageText = (subtasks: any[]) => [
+    const coverageText = (subtasks: unknown[]) => [
       milestone.title,
       milestone.goal,
       milestone.description,
       milestone.coreConcept,
-      ...(Array.isArray(subtasks) ? subtasks : []).map((task: any) => (
-        [task?.title, task?.description, task?.acceptanceHint].filter(Boolean).join(' ')
-      )),
+      ...(Array.isArray(subtasks) ? subtasks : []).map((task) => {
+        const taskRecord = asRecord(task);
+        return [taskRecord.title, taskRecord.description, taskRecord.acceptanceHint].filter(Boolean).join(' ');
+      }),
     ].filter(Boolean).join(' ');
     // 生成一次（repairHintsOverride 非空时把它并进 repairHints；供材料语义判定失败后的带反馈重试）
-    const callStagePrompt = (repairHintsOverride: Record<string, unknown> | null = null) => callPrompt<any, { subtasks: any[] }>({
+    const callStagePrompt = (repairHintsOverride: Record<string, unknown> | null = null) => callPrompt<StageDesignerPromptInput, StageDesignerOutput>({
       agentId: 'skill:path-task-design',
       defaultSystemPrompt: STAGE_DESIGNER_PROMPT,
       requireActivePrompt: true,
@@ -487,9 +599,10 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
           { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
         ];
       },
-      normalizeOutput: (parsed, payload) => {
+      normalizeOutput: (parsed: unknown, payload) => {
+        const parsedRecord = asRecord(parsed);
         const subtasks = withMaterialRefs(
-          normalizeSubtasks(parsed?.subtasks, normalizeString(payload?.milestone?.coreConcept)),
+          normalizeSubtasks(parsedRecord.subtasks, normalizeString(asRecord(payload?.milestone).coreConcept)),
           payload?.materials,
         );
         if (stageMaterials.length) {
@@ -517,7 +630,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
         }
         return { subtasks };
       },
-      validateParsedOutput: (parsed) => validateStageDesignerOutput(parsed),
+      validateParsedOutput: (parsed: unknown) => validateStageDesignerOutput(parsed),
       // 软校验：三关都查——① 「承诺了材料却没给本体」（2026-11-02 实测：写「给你 6 个句子」
       // 却只给特征词，课堂与白板都拿不到材料）；② 「伪课」（只有整理/合并/归因/写卡、无新知识点）；
       // ③ 「相关资料却零引用」。命中任意一关 → 带反馈重试一次，仍失败按当前输出继续。
@@ -526,8 +639,11 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       // 也永远只字不提。并列后一次重试能拿到全部问题。
       // 注意：本回调是**同步契约**，全仓有同步消费方（见 teaching-turn board-deixis-guard 测试）。
       // 「材料语义判定」（2026-11-07）是一次模型调用，不能塞进来——它放在下方生成流程的异步段里。
-      softValidateParsedOutput: (parsed, input) => {
-        const subtasks = Array.isArray(parsed?.subtasks) ? parsed.subtasks : [];
+      softValidateParsedOutput: (parsed: unknown, input) => {
+        const parsedRecord = asRecord(parsed);
+        const rawSubtasks = Array.isArray(parsedRecord.subtasks) ? parsedRecord.subtasks : [];
+        const subtasks = rawSubtasks as Array<SubtaskMaterialCompletenessInput & SubtaskQualityInput>;
+        const narrationSubtasks = rawSubtasks as StageNarrationInput[];
         const problems: Array<{ failureReason: string; violations?: string[] }> = [];
         const materialBody = assessStageMaterialCompleteness(subtasks);
         if (!materialBody.valid) {
@@ -550,7 +666,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
             rootCauseMessage: [metaLessons.failureReason, ...(metaLessons.violations || [])].filter(Boolean).join(' | ').slice(0, 300),
           });
         }
-        const narration = assessStageNarration(subtasks, { hasMaterials: stageMaterials.length > 0 });
+        const narration = assessStageNarration(narrationSubtasks, { hasMaterials: stageMaterials.length > 0 });
         if (!narration.valid) {
           logger.warn('[path-task-design] 题面叙事观测（flagged-only，不重调）', {
             milestone: milestone.title,
@@ -632,15 +748,15 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       },
     }, repairHintsOverride
       ? {
-          ...input,
+          ...inputRecord,
           repairHints: {
-            ...(input && typeof input === 'object' && input.repairHints && typeof input.repairHints === 'object'
-              ? input.repairHints
+            ...(inputRecord.repairHints && typeof inputRecord.repairHints === 'object'
+              ? inputRecord.repairHints as Record<string, unknown>
               : {}),
             ...repairHintsOverride,
           },
         }
-      : input);
+      : inputRecord);
 
     let result = await callStagePrompt();
 
@@ -659,7 +775,7 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
     const generatedSubtasks = Array.isArray(result.output.subtasks) ? result.output.subtasks : [];
     if (generatedSubtasks.length > 0) {
       const semanticMaterial = await assessStageMaterialCompletenessByModel(generatedSubtasks, {
-        stageTitle: milestone.title,
+        stageTitle: milestoneTitle,
       });
       if (!semanticMaterial.valid) {
         logger.warn('[path-task-design] 材料语义判定命中，带反馈重试一次', {
@@ -696,12 +812,13 @@ export async function stageDesigner(input: any): Promise<SkillExecutionResult<an
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage = thrownErrorMessage(error, 'Unknown error');
     return {
       success: false,
       error: {
         code: 'STAGE_DESIGNER_FAILED',
-        message: error?.message || 'Unknown error'
+        message: errorMessage
       },
       duration: 0,
     };

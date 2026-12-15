@@ -47,6 +47,7 @@ jest.mock('../../utils/logger', () => ({
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-at-least-32-characters'
 import jwt from 'jsonwebtoken'
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 require('../admin/sessions')
 
 function createResponse() {
@@ -89,16 +90,22 @@ async function run(method: string, path: string, req: any) {
   const handlers = routes[`${method} ${path}`]
   // 路由链现在含校验中间件：按真实 Express 顺序逐个执行，直到某个 handler 响应（不再调用 next）。
   let index = 0
+  let failed = false
   while (index < handlers.length) {
     let advanced = false
     const step = (error?: unknown) => {
       advanced = true
       next(error)
-      if (error) throw error
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false)
+        res.status(payload.status).json(payload.body)
+        failed = true
+        return
+      }
       index += 1
     }
     await handlers[index](req, res, step)
-    if (!advanced) break
+    if (failed || !advanced) break
   }
   return { res, next }
 }

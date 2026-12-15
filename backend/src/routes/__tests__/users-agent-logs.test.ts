@@ -46,6 +46,7 @@ import { parseDayKeyRange } from '../../services/time/day-boundary';
 import { listAgentManifest, listUserListedAgentIds } from '../../services/agents/agent-manifest.service';
 
 import '../users';
+import { toErrorPayload } from '../../core/app-error';
 
 function createResponse() {
   return {
@@ -66,6 +67,15 @@ function createResponse() {
     json(payload: any) {
       this.body = payload;
       return this;
+    }
+  };
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
     }
   };
 }
@@ -95,7 +105,7 @@ describe('users agent log routes', () => {
     };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs/export'](req, res, jest.fn());
+    await routes['GET /me/agent-logs/export'](req, res, createNext(res));
 
     // 日界口径同源（#201）：buildAgentLogWhere 自 b54e0b31 起用 parseDayKeyRange 按
     // **应用时区本地日**解析日期键。此处直接引用被测实现所用的同一 helper，避免断言
@@ -143,7 +153,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     const logs = res.body?.data?.logs ?? [];
     const goalItems = logs.filter((l: any) => String(l.agentId).includes('goal-conversation'));
@@ -191,7 +201,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: { includeSystem: 'true' } };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     const logs = res.body?.data?.logs ?? [];
     const goal = logs.find((l: any) => String(l.agentId).includes('goal-conversation'));
@@ -203,7 +213,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     // 过滤生效在 SQL 层：断言传给 DB 的 where.agentId.in 是 manifest userListed 白名单
     const wherePassed = agentLogMocks.findMany.mock.calls.at(-1)?.[0]?.where;
@@ -287,7 +297,7 @@ describe('users agent log routes', () => {
     const request = async (query: Record<string, unknown>) => {
       const req: any = { user: { userId: 'user-1' }, query: { format: 'json', ...query } };
       const res = createResponse();
-      await routes['GET /me/agent-logs/export'](req, res, jest.fn());
+      await routes['GET /me/agent-logs/export'](req, res, createNext(res));
       return {
         status: res.statusCode as number | undefined,
         agentIds: agentLogMocks.findMany.mock.calls.at(-1)?.[0]?.where?.agentId?.in as string[] | undefined,
@@ -384,7 +394,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs'](
       { user: { userId: 'user-1' }, query: { capabilityType: 'profile' } } as any,
       res,
-      jest.fn()
+      createNext(res)
     );
 
     // 列表路径后面还会发模型补全查询（按 traceId/pathId 取网关行，where 不带 agentId），
@@ -406,7 +416,7 @@ describe('users agent log routes', () => {
       await routes['GET /me/agent-logs'](
         { user: { userId: 'user-1' }, query: { capabilityType } } as any,
         res,
-        jest.fn()
+        createNext(res)
       );
       return res;
     };
@@ -458,7 +468,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     const logs = res.body?.data?.logs ?? [];
     // 三段 path-agent 阶段流水同 sourceConversationId → 折成 1 条 path 组
@@ -504,7 +514,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs'](
       { user: { userId: 'user-1' }, query: {} } as any,
       res,
-      jest.fn()
+      createNext(res)
     );
 
     const logs = res.body?.data?.logs ?? [];
@@ -547,7 +557,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs'](
       { user: { userId: 'user-1' }, query: {} } as any,
       res,
-      jest.fn()
+      createNext(res)
     );
 
     const logs = res.body?.data?.logs ?? [];
@@ -615,7 +625,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: { page: '-5' } };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     // #214：分页建立在折叠后的组上，取数不再传 skip/take，而是全量（有上限）后对组切片
     const args = agentLogMocks.findMany.mock.calls.at(-1)?.[0];
@@ -651,7 +661,7 @@ describe('users agent log routes', () => {
     const req: any = { user: { userId: 'user-1' }, query: { page: '1', limit: '100' } };
     const res = createResponse();
 
-    await routes['GET /me/agent-logs'](req, res, jest.fn());
+    await routes['GET /me/agent-logs'](req, res, createNext(res));
 
     expect(res.body?.data?.logs).toHaveLength(1);
     expect(res.body?.data?.pagination).toEqual({ page: 1, limit: 100, total: 1, totalPages: 1 });
@@ -763,7 +773,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs/:logId'](
       { user: { userId: 'user-1' }, params: { logId: 'acl_real' }, query: {} },
       res,
-      jest.fn()
+      createNext(res)
     );
 
     // #245 语义订正：此前详情只按 { id, userId } 取，绕过列表的可见口径（默认白名单与
@@ -791,7 +801,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs/:logId'](
       { user: { userId: 'user-1' }, params: { logId: 'path:gc_missing' }, query: {} },
       res,
-      jest.fn()
+      createNext(res)
     );
 
     expect(res.statusCode).toBe(404);
@@ -897,7 +907,7 @@ describe('users agent log routes', () => {
     await routes['GET /me/agent-logs/export'](
       { user: { userId: 'user-1' }, query: { format: 'csv' } } as any,
       res,
-      jest.fn()
+      createNext(res)
     );
 
     expect(res.headers['Content-Type']).toBe('text/csv');

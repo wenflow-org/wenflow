@@ -438,3 +438,14 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0；`typecheck:tests` 0 error |
 | 定向测试 | ✅ virtual-learners 25 suites / 204 tests；skills/auth/platform/users 等 10 suites / 83 tests；goal-conversations 等 4 suites / 28 tests；learning 129 suites / 1,218 tests；virtual-lab 相关 44 suites / 523 tests；全部通过 |
 | 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第十批：路由错误响应统一处理清零 + any 续降）
+
+| 项 | 结果 |
+|---|---|
+| 路由错误响应统一处理 | ✅ 117 → **0**（基线 0 个文件，内联 0 / 裸 throw 0）：清零最后 34 个路由/helper 文件（virtual-learners 2、admin 13、routes 19），测试 harness 统一用 `toErrorPayload` 渲染 |
+| 显式 any 收敛 | ✅ 冻结 341 → **335**：`teaching-context-knowledge.ts`(26)、`teaching-context-recap.ts`(19)、`skills/goal-conversation/index.ts`(24)、`skills/path-task-design/index.ts`(24)、`skills/simulation-learn-turn/index.ts`(24)、`platform-agent-logs.service.ts`(19) 清零；同步修正 `material-delivery` 测试空值收窄 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0；`typecheck:tests` 0 error |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped（3 分片）；coverage-merge PASS（71.27/59.25/68.34/72.88） |
+| 构建 | ✅ `check:build` EXIT 0 |

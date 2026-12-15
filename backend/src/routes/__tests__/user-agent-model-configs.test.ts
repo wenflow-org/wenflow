@@ -19,7 +19,9 @@ function chain(handlers: RouteHandler[]): RouteHandler {
       })
       if (failed) {
         if (outerNext) return outerNext(forwarded)
-        throw forwarded
+        const payload = toErrorPayload(forwarded, false)
+        res.status(payload.status).json(payload.body)
+        return
       }
       if (!advanced) return
     }
@@ -49,6 +51,7 @@ jest.mock('../../services/agents/user-agent-model-config.service', () => ({
 }))
 
 require('../user-agent-model-configs')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {

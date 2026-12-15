@@ -43,6 +43,7 @@ jest.mock('../../../services/platform/api-config.service', () => ({
   },
 }))
 
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error')
 import router from '../skill-model-configs'
 
 function getHandler(method: 'get' | 'put' | 'post', path: string) {
@@ -50,7 +51,13 @@ function getHandler(method: 'get' | 'put' | 'post', path: string) {
     (item: any) => item.route?.path === path && item.route?.methods?.[method]
   )
   if (!layer) throw new Error(`route not found: ${method} ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { status: (code: number) => { json: (body: unknown) => unknown }; json: (body: unknown) => unknown }) => handle(req, res, (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
 }
 
 function createRes() {

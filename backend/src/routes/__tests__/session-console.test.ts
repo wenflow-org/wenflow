@@ -36,11 +36,14 @@ jest.mock('../../services/materials/material-store', () => ({
 }));
 
 import router, { buildTimeline, teachingSessionHistoryOf } from '../admin/session-console';
+import { toErrorPayload } from '../../core/app-error';
 
 function getRouteHandler(path: string, method: 'get' | 'post') {
   const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
   if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  return (req: unknown, res: ReturnType<typeof createResponse>, next?: (err?: unknown) => void) =>
+    handle(req, res, next ?? createNext(res));
 }
 
 function createResponse() {
@@ -48,6 +51,15 @@ function createResponse() {
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
 }
 
 function teachingSessionRow(overrides: Record<string, unknown> = {}) {

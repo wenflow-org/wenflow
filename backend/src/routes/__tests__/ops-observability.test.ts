@@ -48,6 +48,7 @@ jest.mock('../../services/learner/insight-calibration.service', () => ({
 }))
 
 require('../admin/ops-observability')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -71,7 +72,12 @@ function httpReq(query: Record<string, unknown> = {}, body: Record<string, unkno
 async function run(method: string, path: string, req: any) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
-  const next = jest.fn()
+  const next = jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
   await handlers[handlers.length - 1](req, res, next)
   return { res, next }
 }

@@ -61,6 +61,7 @@ jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-at-least-32-characters'
 require('../admin-auth')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -83,7 +84,13 @@ async function runLogin(body: Record<string, unknown>) {
   const req: any = { body, ip: '127.0.0.1', headers: {} }
   const res = createResponse()
   const handlers = routes['POST /login']
-  await handlers[handlers.length - 1](req, res)
+  const next = (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handlers[handlers.length - 1](req, res, next)
   return res
 }
 

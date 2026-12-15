@@ -1,6 +1,7 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { listActiveAnnouncements } from '../services/notifications/announcements.service';
 import { logger } from '../utils/logger';
+import { AppError, isAppError } from '../core/app-error';
 
 /**
  * 用户端 · 当前生效公告
@@ -8,13 +9,17 @@ import { logger } from '../utils/logger';
  */
 const router = express.Router();
 
-router.get('/active', async (_req: Request, res: Response) => {
+router.get('/active', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const items = await listActiveAnnouncements();
     res.json({ success: true, data: { items } });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[announcements] active failed:', error);
-    res.status(500).json({ success: false, error: '获取公告失败' });
+    next(new AppError('获取公告失败', { status: 500, expose: true }));
   }
 });
 

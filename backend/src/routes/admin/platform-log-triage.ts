@@ -4,12 +4,13 @@
  * 从 platform.ts 抽出：路由文件已接近超大文件容差，手动分诊只是一次服务调用 +
  * 权限/错误映射，放进独立模块避免为了一个端点抬高主路由。
  */
-import type { Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { logger } from '../../utils/logger';
 import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { triageUnclassifiedFailures } from '../../services/admin/log-triage.service';
+import { AppError, ForbiddenError, isAppError } from '../../core/app-error';
 
 /* limit 可选：非数字/非正整数回落 undefined（既有口径），正整数上限 50。 */
 const manualLogTriageBodySchema = z.object({
@@ -19,11 +20,11 @@ const manualLogTriageBodySchema = z.object({
   }, z.number().optional()),
 }).passthrough().default({});
 
-async function manualLogTriageHandler(req: Request, res: Response): Promise<void> {
+async function manualLogTriageHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const allowed = await checkIsAdmin(req.user?.userId);
     if (!allowed) {
-      res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      next(new ForbiddenError('需要管理员权限'));
       return;
     }
     const limitRaw = Number((req.body || {}).limit);
@@ -32,10 +33,11 @@ async function manualLogTriageHandler(req: Request, res: Response): Promise<void
     res.json({ success: true, data: outcome });
   } catch (error) {
     logger.error('[admin-platform] 手动分诊失败', { error });
-    res.status(500).json({
-      success: false,
-      error: { message: error instanceof Error ? error.message : '分诊执行失败' },
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : '分诊执行失败', { status: 500, expose: true }));
   }
 }
 

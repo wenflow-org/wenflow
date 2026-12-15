@@ -75,6 +75,7 @@ import {
 export type { LearnerTurnImage } from './ai-teaching.routes.helpers';
 import { registerAiTeachingReviewRoutes, registerAiTeachingQueryRoutes } from './ai-teaching.secondary.routes';
 import { validateBody } from '../core/validation';
+import { AppError, ValidationError, isAppError } from '../core/app-error';
 
 /**
  * 课堂写入请求体 schema（与 handler 内校验同语义同文案）：
@@ -398,7 +399,7 @@ router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBod
  * POST /api/ai-teaching/sessions/:sessionId/advisory-response
  * 轻量记账：只写 advisory.learnerResponse{action,at}，不触发任何调整执行（真动作走 replan 链）。
  */
-router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryResponseBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryResponseBodySchema), async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -411,24 +412,15 @@ router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryRespo
     // 此前是另一张手写白名单 ['keep','later','preview','adopt']，漏掉 confirm/accelerate/
     // reinforce/resequence，于是界面自己渲染的按钮点下去恒 400「无效的建议处置动作」。
     if (!(ADVISORY_RESPONSE_ACTIONS as readonly string[]).includes(action)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '无效的建议处置动作', code: 'INVALID_ADVISORY_ACTION' },
-      });
+      return next(new AppError('无效的建议处置动作', { status: 400, code: 'INVALID_ADVISORY_ACTION' }));
     }
 
     const result = await teachingSessionRepository.recordAdvisoryResponse(sessionId, userId, action as AdvisoryResponseAction);
     if (result.status === 'not_found') {
-      return res.status(404).json({
-        success: false,
-        error: { message: '会话不存在', code: 'SESSION_NOT_FOUND' },
-      });
+      return next(new AppError('会话不存在', { status: 404, code: 'SESSION_NOT_FOUND' }));
     }
     if (result.status === 'no_advisory') {
-      return res.status(409).json({
-        success: false,
-        error: { message: '当前会话没有待处置的调整建议', code: 'ADVISORY_NOT_FOUND' },
-      });
+      return next(new AppError('当前会话没有待处置的调整建议', { status: 409, code: 'ADVISORY_NOT_FOUND' }));
     }
 
     // 处置即刷新仪表盘快照：决策流按 learnerResponse 消账（快照无 TTL，不触发则旧卡挂到下一个无关事件）
@@ -885,27 +877,28 @@ router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchem
  * 可靠课堂结束与任务完成
  * POST /api/ai-teaching/sessions/:sessionId/finalize
  */
-router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessionBodySchema), async (req: any, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);
 
     const action = req.body?.action;
     if (!['end_only', 'complete_task', 'complete_review'].includes(action)) {
-      const error = new Error('缺少有效的 Finalization action');
-      (error as any).code = 'FINALIZATION_ACTION_INVALID';
-      throw error;
+      throw new AppError('缺少有效的 Finalization action', {
+        status: 400,
+        code: 'FINALIZATION_ACTION_INVALID',
+      });
     }
     const actualMinutes = req.body?.actualMinutes;
     const subjectiveDifficulty = req.body?.subjectiveDifficulty;
     if (actualMinutes !== undefined && (!Number.isFinite(actualMinutes) || actualMinutes < 0)) {
-      throw new Error('actualMinutes 无效');
+      throw new ValidationError('actualMinutes 无效');
     }
     if (
       subjectiveDifficulty !== undefined
       && (!Number.isFinite(subjectiveDifficulty) || subjectiveDifficulty < 1 || subjectiveDifficulty > 10)
     ) {
-      throw new Error('subjectiveDifficulty 无效');
+      throw new ValidationError('subjectiveDifficulty 无效');
     }
 
     const result = await sessionFinalizationService.finalize({
@@ -926,6 +919,7 @@ router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessio
     return res.status(result.status === 'processing' ? 202 : 200).json({ success: true, data: result });
   } catch (error: any) {
     logger.error('Finalization 失败:', error);
+    if (isAppError(error)) return next(error);
     return sendTeachingError(res, error, '课堂结束处理失败');
   }
 });

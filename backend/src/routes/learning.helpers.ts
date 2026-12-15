@@ -32,6 +32,7 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import { AppError, isAppError } from '../core/app-error';
 
 
 // ---- G5：LLM 计费端点按用户维度限速（额度可经环境变量调整）----
@@ -62,34 +63,49 @@ export const withPathContext = (req: express.Request, pathId?: string | null, co
   });
 };
 
-export const sendPathMutationConflict = (res: express.Response, error: unknown) => {
-  if (!isPathMutationConflictError(error)) return false;
+export const toPathMutationConflictError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.status === 409 && error.code.startsWith('PATH_') ? error : null;
+  }
+  if (!isPathMutationConflictError(error)) return null;
 
   const conflict = error as { message: string; code: string; details?: unknown };
-  res.status(409).json({
-    success: false,
-    error: {
-      message: conflict.message,
-      code: conflict.code,
-      status: 409,
-      ...(conflict.details ? { details: conflict.details } : {})
-    }
+  return new AppError(conflict.message, {
+    status: 409,
+    code: conflict.code,
+    ...(conflict.details ? { details: conflict.details } : {})
   });
-  return true;
 };
 
 /** goal 层闸门的两种拒绝（#217/#222/#227）：均 422（语义错误而非服务端故障），文案原样透出。 */
-export const sendGoalTriageRejection = (res: express.Response, error: any): boolean => {
-  if (error?.code !== 'GOAL_TRIAGE_REQUIRED' && error?.code !== 'GOAL_NOT_JUDGEABLE') return false;
-  res.status(422).json({
-    success: false,
-    error: {
-      message: error.message,
-      code: error.code,
-      ...(error.triage ? { responseTriage: error.triage } : {})
-    }
+export const toGoalTriageRejectionError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.code === 'GOAL_TRIAGE_REQUIRED' || error.code === 'GOAL_NOT_JUDGEABLE' ? error : null;
+  }
+  if (!error || typeof error !== 'object') return null;
+  const rejection = error as { code?: unknown; message?: string; triage?: unknown };
+  if (rejection.code !== 'GOAL_TRIAGE_REQUIRED' && rejection.code !== 'GOAL_NOT_JUDGEABLE') return null;
+  return new AppError(rejection.message ?? '请求参数校验失败', {
+    status: 422,
+    code: rejection.code,
+    ...(rejection.triage ? { details: { responseTriage: rejection.triage } } : {})
   });
-  return true;
+};
+
+/**
+ * 兼容旧调用点：冲突/分诊拒绝统一转成 AppError 交给路由的 next（由全局错误处理器出信封）。
+ * 路由注册处负责把本文件抛出的 AppError 转为 next(err)，调用方不再手写错误响应。
+ */
+export const sendPathMutationConflict = (_res: express.Response, error: unknown): boolean => {
+  const appError = toPathMutationConflictError(error);
+  if (!appError) return false;
+  throw appError;
+};
+
+export const sendGoalTriageRejection = (_res: express.Response, error: unknown): boolean => {
+  const appError = toGoalTriageRejectionError(error);
+  if (!appError) return false;
+  throw appError;
 };
 
 export const stripPathGenerationInternals = (path: any) => {

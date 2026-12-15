@@ -106,6 +106,7 @@ jest.mock('../../services/ai-teaching/teaching-session-message-store', () => ({
 }))
 
 require('../users')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 /** 假 prisma：按 buildAgentLogWhere 的产物筛行（agentId 白名单/单值、success、日期区间、userId） */
 function matchesScope(row: any, scope: any): boolean {
@@ -174,13 +175,17 @@ async function callList(query: any) {
 
 async function callDetail(logId: string, query: any) {
   const res = createResponse()
-  const next = jest.fn()
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   await routes['GET /me/agent-logs/:logId'](
     { user: { userId: USER_ID }, params: { logId }, query },
     res,
     next
   )
-  expect(next).not.toHaveBeenCalled()
   return res
 }
 

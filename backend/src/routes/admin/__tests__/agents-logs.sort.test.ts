@@ -44,6 +44,7 @@ jest.mock('../../../services/learning/goal-conversation.service', () => ({
 }))
 
 import platformRouter from '../platform'
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error')
 
 function getRouteHandler(router: any, path: string, method: string): RouteHandler {
   const layer = router.stack.find(
@@ -68,7 +69,13 @@ function createResponse() {
 
 async function run(handler: RouteHandler, req: any): Promise<any> {
   const res = createResponse()
-  await handler(req, res, jest.fn())
+  const next = (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

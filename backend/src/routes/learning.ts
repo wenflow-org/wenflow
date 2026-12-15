@@ -16,7 +16,7 @@ import { authMiddleware } from '../middleware/auth.middleware';
 import { learningPathsPollingLimiter } from '../middleware/api-rate-limit.middleware';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../core/app-error';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../core/app-error';
 import pathOrchestrator from '../coordinators/path.coordinator';
 import { isPathMutationConflictError } from '../services/learning/path-mutation-safety';
 import { openSessionClearanceService } from '../services/learning/open-session-clearance.service';
@@ -93,8 +93,8 @@ import {
   llmGenerateUserLimiter,
   ISO_DEADLINE_REGEX,
   withPathContext,
-  sendPathMutationConflict,
-  sendGoalTriageRejection,
+  toPathMutationConflictError,
+  toGoalTriageRejectionError,
   stripPathGenerationInternals,
   createGoalSchema,
   generatePathSchema,
@@ -371,7 +371,8 @@ router.post('/paths/generate', llmGenerateUserLimiter, validateBody(generatePath
     });
   } catch (error: any) {
     // 分诊闸门的两种拒绝：均 422（语义错误而非服务端故障），文案原样透出。
-    if (sendGoalTriageRejection(res, error)) return;
+    const triageError = toGoalTriageRejectionError(error);
+    if (triageError) return next(triageError);
 
     next(error);
   }
@@ -466,7 +467,10 @@ router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
   } catch (error: any) {
     const status = Number(error?.status) || 500;
     if (status >= 500) return next(error);
-    return res.status(status).json({ success: false, error: { message: error.message, code: error.code } });
+    return next(new AppError(error.message, {
+      status,
+      ...(error.code ? { code: String(error.code) } : {})
+    }));
   }
 });
 
@@ -486,8 +490,51 @@ router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, asyn
   }
 });
 
+/**
+ * 路由帧：把子路由 handler 的异步拒绝转交 next(err)。
+ * learning.path-mutations.routes 通过共享 helper 抛 AppError（catch 内 throw），Express 4 不接管
+ * async 拒绝；这里统一转发，保证错误仍走全局 AppError 信封。
+ */
+function forwardAsyncRouteErrors(target: express.Router): express.Router {
+  const routeMethods = new Set(['get', 'post', 'patch', 'put', 'delete']);
+  const wrapHandler = (handler: express.RequestHandler): express.RequestHandler => {
+    if (handler.length >= 4) return handler;
+    return (req, res, next) => {
+      try {
+        const result = (handler as (
+          req: express.Request,
+          res: express.Response,
+          next: express.NextFunction
+        ) => unknown)(req, res, next);
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+          return Promise.resolve(result).catch(next) as unknown as void;
+        }
+      } catch (error) {
+        next(error);
+      }
+      return undefined;
+    };
+  };
+  return new Proxy(target, {
+    get(routerTarget, prop, receiver) {
+      const value = Reflect.get(routerTarget, prop, receiver) as unknown;
+      if (typeof value !== 'function') return value;
+      if (typeof prop !== 'string' || !routeMethods.has(prop)) {
+        return (value as (...args: unknown[]) => unknown).bind(routerTarget);
+      }
+      return (path: unknown, ...handlers: express.RequestHandler[]) => {
+        const wrapped = handlers.map((handler, index) =>
+          index === handlers.length - 1 ? wrapHandler(handler) : handler
+        );
+        return (value as (path: unknown, ...handlers: express.RequestHandler[]) => unknown)
+          .call(routerTarget, path, ...wrapped);
+      };
+    }
+  });
+}
+
 // 重试生成失败的路径
-registerLearningPathMutationRoutes(router);
+registerLearningPathMutationRoutes(forwardAsyncRouteErrors(router));
 router.delete('/paths/:pathId', async (req, res, next) => {
   try {
     const userId = requireUser(req).userId;
@@ -508,7 +555,8 @@ router.delete('/paths/:pathId', async (req, res, next) => {
       return next(new ForbiddenError(error.message));
     }
 
-    if (sendPathMutationConflict(res, error)) return;
+    const conflictError = toPathMutationConflictError(error);
+    if (conflictError) return next(conflictError);
 
     next(error);
   }
@@ -566,13 +614,11 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
       || error.message === '阶段任务仍在生成中，请稍后查看'
       || error.message === '阶段任务已经准备完成，无需重试'
     ) {
-      return res.status(400).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new BadRequestError(error.message));
     }
 
-    if (sendPathMutationConflict(res, error)) return;
+    const conflictError = toPathMutationConflictError(error);
+    if (conflictError) return next(conflictError);
 
     next(error);
   }
@@ -637,15 +683,13 @@ router.post('/tasks/:taskId/complete', validateBody(completeTaskSchema), async (
       return next(new ForbiddenError(error.message));
     }
 
-    // 课堂契约门：业务性拒绝（不是服务端错误），按 409 直接返回，避免落进全局 500 日志通道。
+    // 课堂契约门：业务性拒绝（不是服务端错误），按 409 交给全局信封，避免落进 500。
     if (error.code === 'LESSON_CONTRACT_NOT_MET') {
-      return res.status(409).json({
-        success: false,
-        error: { message: error.message, code: 'LESSON_CONTRACT_NOT_MET', status: 409 }
-      });
+      return next(new AppError(error.message, { status: 409, code: 'LESSON_CONTRACT_NOT_MET' }));
     }
 
-    if (sendPathMutationConflict(res, error)) return;
+    const conflictError = toPathMutationConflictError(error);
+    if (conflictError) return next(conflictError);
 
     next(error);
   }

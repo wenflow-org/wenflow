@@ -261,10 +261,7 @@ router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), as
         body.thinkingMode !== undefined ? 'thinkingMode' : '',
       ].filter(Boolean);
       if (conflicting.length) {
-        return res.status(400).json({
-          success: false,
-          error: `清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`,
-        });
+        throw new BadRequestError(`清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`);
       }
     }
     if (endpoint) {
@@ -402,10 +399,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     }
     // 幽灵行治理：skill: 前缀行运行时不可见（按裸 skillId 读取），写入它只会造出哑配置
     if (req.params.skillId.startsWith(GHOST_PREFIX)) {
-      return res.status(400).json({
-        success: false,
-        error: `skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`
-      });
+      throw new BadRequestError(`skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`);
     }
     const endpointProvided = Object.prototype.hasOwnProperty.call(body, 'endpoint');
     if (endpointProvided && body.endpoint !== null && typeof body.endpoint !== 'string') {
@@ -426,7 +420,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     }
     // endpoint scheme 校验（2026-09-28 教训：无 scheme 会在 executor 拼 URL 时炸 NETWORK_POLICY_BLOCKED）
     if (finalEndpoint && !hasValidScheme(finalEndpoint)) {
-      return res.status(400).json({ success: false, error: 'endpoint 必须带 http/https scheme（如 http://host:30001）' });
+      throw new BadRequestError('endpoint 必须带 http/https scheme（如 http://host:30001）');
     }
 
     // 参数覆盖校验

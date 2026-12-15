@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { listActiveAgentPrompts, pickActivePromptPerAgent } from '../../services/agents/agent-prompt.service';
 import { listPromptCallLogs } from '../../services/prompt-ops/prompt-call-log.service';
 import {
@@ -10,6 +10,7 @@ import {
   ORCHESTRATOR_RUNTIME_DEFINITIONS,
 } from '../../coordinators/definitions-registry';
 import { logger } from '../../utils/logger';
+import { AppError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -99,7 +100,7 @@ router.get('/orchestrators', (_req: Request, res: Response) => {
   });
 });
 
-router.get('/prompt-call-logs', async (req: Request, res: Response) => {
+router.get('/prompt-call-logs', async (req: Request, res: Response, next: NextFunction) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 200);
   const agentId = typeof req.query.agentId === 'string' && req.query.agentId.trim() ? req.query.agentId.trim() : null;
   const pathId = typeof req.query.pathId === 'string' && req.query.pathId.trim() ? req.query.pathId.trim() : null;
@@ -164,8 +165,12 @@ router.get('/prompt-call-logs', async (req: Request, res: Response) => {
        Prisma 读取时抛 P2023；本路由此前是裸 async，Express 4 不接异步拒绝，异常升级成
        unhandledRejection 直接把整个后端关停（一次只读请求打挂全站）。这里兜住，降级为
        单接口 500，与 announcements/list 等既有 handler 同一形态。 */
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-runtime] prompt-call-logs 查询失败:', error);
-    res.status(500).json({ success: false, error: '获取 Prompt 调用日志失败' });
+    next(new AppError('获取 Prompt 调用日志失败', { status: 500, expose: true }));
   }
 });
 

@@ -69,7 +69,7 @@ import {
   structuralEditSchema,
 } from './learning.helpers';
 import { requireUser } from '../middleware/require-user';
-import { AppError, ForbiddenError, NotFoundError, ValidationError, isAppError } from '../core/app-error';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError, ValidationError, isAppError } from '../core/app-error';
 
 /**
  * 路径变更请求体：字段均可选（沿用 handler 内的 typeof / Number.isInteger 归一），
@@ -116,10 +116,9 @@ router.patch('/paths/:pathId/retry', validateBody(pathRetryBodySchema), async (r
 
     const retry = await learningService.getPathGenerationRetry(pathId, userId);
     if (!retry.allowed || !retry.retryType) {
-      return res.status(400).json({
-        success: false,
-        error: { message: retry.reason === 'completed' ? '路径已经生成完成，无需重试' : '当前生成任务未失败或未过期，不能重试' }
-      });
+      throw new BadRequestError(
+        retry.reason === 'completed' ? '路径已经生成完成，无需重试' : '当前生成任务未失败或未过期，不能重试'
+      );
     }
 
     if (retry.retryType === 'stageDesign') {
@@ -194,10 +193,7 @@ router.patch('/paths/:pathId/retry', validateBody(pathRetryBodySchema), async (r
       || error.message === '阶段任务仍在生成中，请稍后查看'
       || error.message === '阶段任务已经准备完成，无需重试'
     ) {
-      return res.status(400).json({
-        success: false,
-        error: { message: error.message }
-      });
+      return next(new BadRequestError(error.message));
     }
     next(error);
   }
@@ -222,10 +218,7 @@ router.post('/paths/:pathId/regenerate', llmGenerateUserLimiter, validateBody(pa
     const path = await findLearningPathWithMilestones(pathId);
 
     if (!path) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '学习路径不存在' }
-      });
+      throw new NotFoundError('学习路径不存在');
     }
 
     if (path.userId !== userId) {
@@ -622,10 +615,11 @@ router.post('/paths/:pathId/replan-rollback', validateBody(replanRollbackBodySch
     res.json({ success: true, data: data satisfies ReplanRollbackResult });
   } catch (error: any) {
     if (isPathMutationConflictError(error)) {
-      return res.status(error.status || 409).json({
-        success: false,
-        error: { code: error.code, message: error.message, details: error.details },
-      });
+      return next(new AppError(error.message, {
+        status: error.status || 409,
+        code: error.code,
+        details: error.details,
+      }));
     }
     if (error?.message === '学习路径不存在') {
       return next(new NotFoundError(error.message));

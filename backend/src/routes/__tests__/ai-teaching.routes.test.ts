@@ -82,6 +82,7 @@ jest.mock('../../services/ai-teaching/session-events.service', () => ({
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn() } }));
 
 import router from '../ai-teaching.routes';
+import { toErrorPayload } from '../../core/app-error';
 import { requestContextStorage, runWithContext } from '../../gateway/api-gateway/context';
 // #251：往返用例直接遍历建议服务下发的选项键（不另抄一份枚举）
 import { ADVISORY_UI_OPTION_KEYS } from '../../services/ai-teaching/ReplanAdvisoryService';
@@ -98,7 +99,7 @@ function getRouteHandler(path: string, method: 'get' | 'post' = 'post') {
     if (!headers['idempotency-key'] && path !== '/sessions/:sessionId/finalize') {
       headers['idempotency-key'] = 'test-idem-key';
     }
-    return handle({ ...req, headers }, res, next);
+    return handle({ ...req, headers }, res, next ?? createNext(res));
   };
 }
 
@@ -112,6 +113,15 @@ function createResponse() {
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
 }
 
 describe('ai-teaching routes', () => {
@@ -1259,7 +1269,10 @@ describe('ai-teaching routes', () => {
       await handler({ user: { userId: 'user-1' }, params: { sessionId: 'session-1' }, body: {} }, res);
 
       expect(res.status).toHaveBeenCalledWith(409);
-      expect(res.json).toHaveBeenCalledWith({ success: false, error: '仅完结会话可重生成（当前 active）' });
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        error: expect.objectContaining({ message: '仅完结会话可重生成（当前 active）' }),
+      });
     });
 
     it('冷却中 skipped 不算错误，200 透传给前端展示', async () => {

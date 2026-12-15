@@ -13,12 +13,13 @@
  * 分层：本文件不得 import 数据库客户端（`scripts/check-route-db-boundary.mjs` 棘轮），
  * 取数一律走 `modules/virtual-lab/services/builtin-preset-load.service`。
  */
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
   getBuiltinPresetOverview,
   loadBuiltinVirtualLearners,
 } from '../../modules/virtual-lab/services/builtin-preset-load.service';
 import { logger } from '../../utils/logger';
+import { AppError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -26,23 +27,31 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const data = await getBuiltinPresetOverview();
     res.json({ success: true, data });
   } catch (error) {
     logger.error('[admin/presets] 预置总览读取失败', { error: errorMessage(error) });
-    res.status(500).json({ success: false, error: `预置总览读取失败：${errorMessage(error)}` });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(`预置总览读取失败：${errorMessage(error)}`, { status: 500, expose: true }));
   }
 });
 
-router.post('/', async (_req: Request, res: Response) => {
+router.post('/', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const data = await loadBuiltinVirtualLearners();
     res.json({ success: true, data });
   } catch (error) {
     logger.error('[admin/presets] 预置一键加载失败', { error: errorMessage(error) });
-    res.status(500).json({ success: false, error: `预置一键加载失败：${errorMessage(error)}` });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(`预置一键加载失败：${errorMessage(error)}`, { status: 500, expose: true }));
   }
 });
 

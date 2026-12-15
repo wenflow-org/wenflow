@@ -40,6 +40,7 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
 import { assertPathGenerationAllowed } from '../../services/learning/path-generation-gate';
 
 const WEDDING = '三个月后在婚礼上自弹自唱一首民谣吉他';
@@ -96,6 +97,15 @@ function createResponse() {
   return res;
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  });
+}
+
 describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -109,7 +119,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
   it('请求体伪造 understanding 不作为放行依据，无会话凭证 → 422 且下传 null', async () => {
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -136,14 +146,14 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
         message: expect.stringContaining('生成学习路径前需要目标判定结论'),
       }),
     });
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('会话不存在/不属于该用户 → 422，且不生成', async () => {
     mockFindFirst.mockResolvedValue(null);
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -161,14 +171,14 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       error: expect.objectContaining({ code: 'GOAL_TRIAGE_REQUIRED' }),
     }));
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('服务端结论为不可判定时透出与目标会话一致的拒绝文案', async () => {
     mockFindFirst.mockResolvedValue(conversationRow({ description: WEDDING }));
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -186,10 +196,12 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
       error: expect.objectContaining({
         code: 'GOAL_NOT_JUDGEABLE',
         message: expect.stringContaining('这类目标当前不会生成学习路径'),
-        responseTriage: expect.objectContaining({ mode: 'referral' }),
+        details: expect.objectContaining({
+          responseTriage: expect.objectContaining({ mode: 'referral' }),
+        }),
       }),
     });
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('借用自己另一场 judgeable 会话为婚礼目标建路径 → 422（description 绑定）', async () => {
@@ -199,7 +211,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     }));
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -213,7 +225,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       error: expect.objectContaining({ code: 'GOAL_TRIAGE_REQUIRED' }),
     }));
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('未完成会话的兜底分诊 → 422（不把「没有判定」读成「可判定」）', async () => {
@@ -223,7 +235,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     }));
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -237,7 +249,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       error: expect.objectContaining({ code: 'GOAL_TRIAGE_REQUIRED' }),
     }));
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('服务端结论可判定且目标一致时照常生成路径', async () => {
@@ -247,7 +259,7 @@ describe('POST /paths/generate 分诊闸门（#217/#222）', () => {
     }));
     const handler = getPostHandler('/paths/generate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },

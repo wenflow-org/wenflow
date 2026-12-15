@@ -23,6 +23,7 @@ import {
 } from '../services/mcp/user-mcp-config.service';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, NotFoundError } from '../core/app-error';
 
 const PROVIDERS_CONTEXT = USER_MCP_SECRET_CONTEXTS.providers;
 const TOOLS_CONTEXT = USER_MCP_SECRET_CONTEXTS.tools;
@@ -324,10 +325,7 @@ router.delete('/providers/:id', async (req, res, next) => {
     const config = await findUserMcpConfig(userId);
 
     if (!config || !config.providers) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '配置不存在' }
-      });
+      throw new NotFoundError('配置不存在');
     }
 
     let providers = normalizeStoredUserMcpProviders(parseSecretJson(config.providers, PROVIDERS_CONTEXT, []));
@@ -410,10 +408,7 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
     const { endpoint, apiKey } = req.body;
 
     if (!endpoint) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '需要提供 endpoint' }
-      });
+      return next(new BadRequestError('需要提供 endpoint'));
     }
 
     try {
@@ -434,7 +429,7 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
       });
 
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        throw new AppError(`HTTP ${response.status}: ${response.statusText}`, { status: 400 });
       }
 
       res.json({
@@ -445,12 +440,7 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
         }
       });
     } catch (error: any) {
-      res.status(400).json({
-        success: false,
-        error: {
-          message: '连接失败'
-        }
-      });
+      return next(new AppError('连接失败', { status: 400 }));
     }
   } catch (error) {
     next(error);
@@ -489,7 +479,7 @@ router.get('/status', async (req, res, next) => {
           privateNetworkPolicy: 'public-only'
         });
         if (response.status < 200 || response.status >= 300) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          throw new AppError(`HTTP ${response.status}: ${response.statusText}`, { status: 400 });
         }
         const duration = Date.now() - startTime;
 

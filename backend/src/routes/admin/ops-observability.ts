@@ -9,6 +9,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
+import { AppError, BadRequestError, isAppError } from '../../core/app-error';
 import { summarizeThroughput, applyThroughputActivity, BATCH_HEARTBEAT_STALE_MINUTES } from '../../services/ops/throughput';
 import {
   loadThroughputSnapshot,
@@ -33,7 +34,7 @@ const batchHeartbeatBodySchema = z.object({
   ),
 }).passthrough();
 
-router.get('/throughput', async (req, res) => {
+router.get('/throughput', async (req, res, next) => {
   try {
     const windowMinutes = clampInt(req.query.window, 60, 5, 1440);
     const minRpm = clampInt(req.query.minRpm, 20, 1, 10000);
@@ -46,17 +47,21 @@ router.get('/throughput', async (req, res) => {
     );
     res.json({ success: true, data: report });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '吞吐审计失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : '吞吐审计失败', { status: 500, expose: true }));
   }
 });
 
 /* 跑批心跳：脚本在跑批期间每 30s 调用一次；没有心跳的 running 批次不再算活动信号。
    real-account learn-drive 等不创建 virtual_sessions 的批次也靠这条进入吞吐监控。 */
-router.post('/batch-heartbeat', validateBody(batchHeartbeatBodySchema), async (req, res) => {
+router.post('/batch-heartbeat', validateBody(batchHeartbeatBodySchema), async (req, res, next) => {
   try {
     const runId = String(req.body?.runId || '').trim();
     if (!runId || runId.length > 120) {
-      return res.status(400).json({ success: false, error: { message: 'runId 必填且不超过 120 字符' } });
+      throw new BadRequestError('runId 必填且不超过 120 字符');
     }
     const id = `hb:${runId}`;
     await markBatchHeartbeat(id);
@@ -65,28 +70,36 @@ router.post('/batch-heartbeat', validateBody(batchHeartbeatBodySchema), async (r
       data: { id, runId, staleAfterMinutes: BATCH_HEARTBEAT_STALE_MINUTES },
     });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '心跳写入失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : '心跳写入失败', { status: 500, expose: true }));
   }
 });
 
-router.post('/batch-heartbeat/stop', validateBody(batchHeartbeatBodySchema), async (req, res) => {
+router.post('/batch-heartbeat/stop', validateBody(batchHeartbeatBodySchema), async (req, res, next) => {
   try {
     const runId = String(req.body?.runId || '').trim();
     if (!runId || runId.length > 120) {
-      return res.status(400).json({ success: false, error: { message: 'runId 必填且不超过 120 字符' } });
+      throw new BadRequestError('runId 必填且不超过 120 字符');
     }
     const stopped = await stopBatchHeartbeat(`hb:${runId}`);
     res.json({ success: true, data: { runId, stopped } });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '心跳停止失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : '心跳停止失败', { status: 500, expose: true }));
   }
 });
 
-router.get('/insight-reliability', async (req, res) => {
+router.get('/insight-reliability', async (req, res, next) => {
   try {
     const userId = String(req.query.userId || '');
     if (!userId) {
-      return res.status(400).json({ success: false, error: { message: '缺少 userId' } });
+      throw new BadRequestError('缺少 userId');
     }
     const pathId = typeof req.query.pathId === 'string' && req.query.pathId ? req.query.pathId : null;
     // 本端点只服务管理端「建议归因命中率」卡片（replan_attribution）。
@@ -97,7 +110,11 @@ router.get('/insight-reliability', async (req, res) => {
     });
     res.json({ success: true, data: reliability });
   } catch (error: unknown) {
-    res.status(500).json({ success: false, error: { message: error instanceof Error ? error.message : '读取洞察可靠性失败' } });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : '读取洞察可靠性失败', { status: 500, expose: true }));
   }
 });
 

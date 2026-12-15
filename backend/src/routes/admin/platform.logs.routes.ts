@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { getPlatformSettings, updatePlatformSettings } from '../../services/platform/platform-settings.service';
 import { startOfDay } from '../../services/time/day-boundary';
@@ -39,6 +39,7 @@ import { listTeachingSessionsDebug } from '../../services/admin/platform-teachin
 import { triageUnclassifiedFailuresAuto } from '../../services/admin/log-triage.service';
 import { runBackgroundTask } from '../../services/jobs/background-task-tracker.service';
 import { runManualLogTriage } from './platform-log-triage';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 
 import {
   execLogsStatsKey,
@@ -66,7 +67,7 @@ export function registerPlatformLogListRoutes(router: express.Router, deps: Plat
  * 获取 Agent 执行日志列表
  * GET /api/admin/agents/logs
  */
-router.get('/agents/logs', async (req: Request, res: Response) => {
+router.get('/agents/logs', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
       page = 1,
@@ -96,17 +97,11 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
     const LOG_SORT_FIELDS = ['calledAt', 'durationMs'] as const;
     const sortRaw = req.query.sort === undefined ? 'calledAt' : String(req.query.sort);
     if (!(LOG_SORT_FIELDS as readonly string[]).includes(sortRaw)) {
-      return res.status(400).json({
-        success: false,
-        error: { message: `非法 sort 参数: ${sortRaw}（可选值: ${LOG_SORT_FIELDS.join('/')}）`, status: 400 },
-      });
+      throw new BadRequestError(`非法 sort 参数: ${sortRaw}（可选值: ${LOG_SORT_FIELDS.join('/')}）`);
     }
     const orderRaw = req.query.order === undefined ? 'desc' : String(req.query.order);
     if (orderRaw !== 'asc' && orderRaw !== 'desc') {
-      return res.status(400).json({
-        success: false,
-        error: { message: `非法 order 参数: ${orderRaw}（可选值: asc/desc）`, status: 400 },
-      });
+      throw new BadRequestError(`非法 order 参数: ${orderRaw}（可选值: asc/desc）`);
     }
     const logOrderBy: any = sortRaw === 'calledAt'
       ? [{ calledAt: orderRaw }, { id: 'desc' }]
@@ -232,13 +227,7 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       const rangeValue = String(timeRange);
       const validTimeRanges = ['today', 'yesterday', 'week', 'month'];
       if (!validTimeRanges.includes(rangeValue)) {
-        return res.status(400).json({
-          success: false,
-          error: {
-            message: `非法 timeRange 参数: ${rangeValue}（可选值: ${validTimeRanges.join('/')}/all）`,
-            status: 400,
-          },
-        });
+        throw new BadRequestError(`非法 timeRange 参数: ${rangeValue}（可选值: ${validTimeRanges.join('/')}/all）`);
       }
       const today = startOfDay(new Date());
 
@@ -549,14 +538,12 @@ router.get('/agents/logs', async (req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-platform] 获取 Agent 日志失败', { error });
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '获取 Agent 日志失败',
-        status: 500,
-      },
-    });
+    next(new AppError('获取 Agent 日志失败', { status: 500, expose: true }));
   }
 });
 
@@ -571,12 +558,12 @@ export function registerPlatformLogDetailRoutes(router: express.Router, deps: Pl
  * 获取单条执行日志及 Provider Attempt 时间线
  * GET /api/admin/agents/logs/:id
  */
-router.get('/agents/logs/:id', async (req: Request, res: Response) => {
+router.get('/agents/logs/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id || '').trim();
     const detail = await fetchAgentLogWithAttempts(id);
     if (!detail) {
-      return res.status(404).json({ success: false, error: { message: '执行日志不存在', status: 404 } });
+      throw new NotFoundError('执行日志不存在');
     }
     const { log, attempts } = detail;
     const logMetadata = parseLogMetadata(log.metadata);
@@ -650,8 +637,12 @@ router.get('/agents/logs/:id', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-platform] 获取执行日志详情失败', { error });
-    res.status(500).json({ success: false, error: { message: '获取执行日志详情失败', status: 500 } });
+    next(new AppError('获取执行日志详情失败', { status: 500, expose: true }));
   }
 });
 
