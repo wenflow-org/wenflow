@@ -1,6 +1,7 @@
 # KC 概念身份与知识图谱设计
 
 > 📌 类型：活规范（概念身份注册表、概念边表与调控接入的现行规则）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：概念身份注册表、概念边表与调控接入的现行设计规则，含验证方案与明确不做边界。
 
 > 关联：`doc/architecture/LEARNER_STATE_AND_EVALUATION.md`（调控分工纪律）、`doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/architecture/LEARNER_MODEL_ARCHITECTURE.md`
 
@@ -75,7 +76,7 @@ model concept_aliases {
 }
 ```
 
-写入点新增列（**只新增，不改既有列语义** → 满足跨日模拟契约 §五 不变式 1）：
+写入点新增列（**只新增，不改既有列语义** → 满足跨日模拟契约 §5 不变式 1）：
 
 | 表 | 新增列 | 既有列的去向 |
 |---|---|---|
@@ -148,7 +149,7 @@ export async function resolveConcept(
 
 - 回滚：删表 + 删新增列即可，读路径的兼容分支保证回滚后行为与改造前一致。
 - 兼容：所有读点写成"`conceptId` 优先，空则回落原键"，故新旧数据共存无碍。
-- **不破坏的不变式**（对齐跨日模拟契约 §五）：Path 契约不改（只增列）；`simulationClock` 结构不改；`asOf` 上界排除真实行。
+- **不破坏的不变式**（对齐跨日模拟契约 §5）：Path 契约不改（只增列）；`simulationClock` 结构不改；`asOf` 上界排除真实行。
 
 ---
 
@@ -287,7 +288,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
     --state=/tmp/kc-after.json --keep
 ```
 
-`--days=14` 覆盖至少两个复习周期（FSRS 首轮间隔 + ACT-R 幂律衰减可见段）；`--base-days-ago=21` 让日历锚点在过去、不进入未来（契约 §一）。
+`--days=14` 覆盖至少两个复习周期（FSRS 首轮间隔 + ACT-R 幂律衰减可见段）；`--base-days-ago=21` 让日历锚点在过去、不进入未来（契约 §1）。
 
 ### 6.3 观测量与断言
 
@@ -346,11 +347,11 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 - **不训练模型**（沿用 `LEARNER_STATE_AND_EVALUATION.md` 的零训练可配置 BKT 约束）。
 - **不让 LLM 直接写 `conceptId`**——LLM 只出可证伪建议，代码执行（沿用 consolidator 纪律）。
 - **不在关键路径 await LLM**（沿用 `TaskDifficultyAdjustmentService` 纪律）。
-- **不合并每日温故额度与每日时长上限**（跨日模拟契约 §五 不变式 7）。
+- **不合并每日温故额度与每日时长上限**（跨日模拟契约 §5 不变式 7）。
 
 ---
 
-## 附：概念身份与图链路
+## 附录 A：概念身份与图链路
 
 ```
 path-planning ──► coreConcepts[] ──resolve──► concepts(level='concept')
@@ -368,3 +369,11 @@ subtasks / milestones ─resolve───► conceptId ───┤
                           ├─ prerequisiteGaps                  ← 上游闭包 × 掌握度
                           └─ ReplanAdvisory severity           ← 缺口深度 + 是否阻塞
 ```
+
+---
+
+## 相关文档
+
+- [LEARNER_STATE_AND_EVALUATION.md](./LEARNER_STATE_AND_EVALUATION.md)：学习者维度判别、状态融合、LLM 诊断层、可配置 BKT、难度裁决与校准闭环的现行架构
+- [LEARNER_MODEL_ARCHITECTURE.md](./LEARNER_MODEL_ARCHITECTURE.md)：定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径
+- [设计文档索引](../README.md)：全量文档导航与格式约定

@@ -1,5 +1,8 @@
 # Admin 运营台术语规范
 
+> 📌 类型：活规范（管理端术语、禁用叫法与术语守卫规则）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：管理端运营文案与术语的唯一规范：目标原则、权威术语表、禁用叫法清单与自动化治理规则。
+
 > 本文是 WenFlow 管理端运营文案与术语的单源规范。`frontend/src/views/admin/terms.ts`、`statusText.ts` 与自动化守卫 `backend/src/services/__tests__/terminology-guard.test.ts` 均以本文为准。索引见 [doc/README.md](../README.md)。
 
 ## 1. 目标原则
@@ -42,3 +45,11 @@ node_config_changes / orchestration-prune、落库对账、合同维度、健康
 4. **表头可读性**：`<th>` 表头文案不得为 camelCase 字段名（仅放行 `IP`、`XP`、`ID`、`ACTIVE`）。
 5. **文档引用有效**：源码中引用的 `doc/*.md` 路径必须真实存在。
 6. **状态词单源**：`running` 状态的展示词统一为「进行中」（单源定义于 `statusText.ts`），禁止页面私有字典、格式化函数或计数模板将其译为「运行中」。自由文本中的「运行中的 Prompt」、动词进行态「运行中…」以及代码注释不受此限。
+
+---
+
+## 相关文档
+
+- [ADMIN_OPERATIONS_MANUAL.md](./ADMIN_OPERATIONS_MANUAL.md)：管理后台路由架构、页面职责、运营 SOP、高风险操作与初始管理员配置
+- [ADMIN_VISUAL_LAYER_SPEC.md](./ADMIN_VISUAL_LAYER_SPEC.md)：管理端视觉语言、令牌、共享原语与表格契约
+- [设计文档索引](../README.md)：全量文档导航与格式约定

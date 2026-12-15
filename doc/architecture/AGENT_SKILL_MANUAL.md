@@ -1,6 +1,7 @@
 # Agent / Skill 全景与缘由（开发者向）
 
 > 📌 类型：活规范（每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界，以及新增/改造的落点指引。
 
 > 本文回答一个问题：**每个顶层 Agent 和每个 Skill 为什么存在**——功能缘由、设计意图、解决什么问题、边界在哪。
 >
@@ -16,7 +17,7 @@
 >
 > **权威口径**：本文只解释"为什么"。**"是什么"以 `prompts/core/*.yaml`（控制面）为准，"怎么流"以 `prompts/orchestration/<stage>.yaml`（数据面唯一声明源）为准，"属于哪类/挂在哪个 Agent 下"以 `prompts/skills.yaml`（户口簿）为准。**
 >
-> **诚实约定**：凡"缘由"在现有文档/代码里**没有显式记载**的，本文会写明 **「缘由：代码/文档未显式记载，按实现推断为…」**，绝不编造。汇总见 [§6](#6-未能从现有文档代码落地的缘由显式标注)。
+> **诚实约定**：凡"缘由"在现有文档/代码里**没有显式记载**的，本文会写明 **「缘由：代码/文档未显式记载，按实现推断为…」**，绝不编造。汇总见 [§6](#6-参考索引)。
 
 ---
 
@@ -38,8 +39,7 @@
   - [3.5 Simulation 阶段](#35-simulation-阶段)
 - [4. 辅助 Skill 与 handler-only 组件（一句话）](#4-辅助-skill-与-handler-only-组件一句话)
 - [5. 如何新增 / 改造一个 Agent 或 Skill](#5-如何新增--改造一个-agent-或-skill)
-- [6. 未能从现有文档/代码落地的"缘由"（显式标注）](#6-未能从现有文档代码落地的缘由显式标注)
-- [7. 参考索引](#7-参考索引)
+- [6. 参考索引](#6-参考索引)
 
 ---
 
@@ -416,3 +416,12 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 ---
 
 > 维护提示：本文是开发者文档，**不是平台功能/能力说明**。它与 [`prompts/AGENTS_SELF_INTRO.md`](../../prompts/AGENTS_SELF_INTRO.md)（自动生成的 what）互补：**自述会随数据源自动更新，本文的 why 需要人工维护**。
+
+---
+
+## 相关文档
+
+- [SKILL_DEVELOPMENT_GUIDE.md](../guides/SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [SKILL_PROTOCOL_V4.md](./SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [LEARNER_MODEL_ARCHITECTURE.md](./LEARNER_MODEL_ARCHITECTURE.md)：定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径
+- [设计文档索引](../README.md)：全量文档导航与格式约定

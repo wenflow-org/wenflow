@@ -1,6 +1,7 @@
 # 学习者状态融合、诊断层与评估架构
 
 > 📌 类型：活规范（学习者维度判别、状态融合、LLM 诊断层、可配置 BKT、难度裁决与校准闭环的现行架构）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：学习者维度判别、状态融合、LLM 诊断层、可配置 BKT、难度裁决与校准闭环的现行架构。
 >
 > **文档分工**
 > - 本文聚焦**学习者状态融合、诊断评审、BKT 掌握度建模、难度裁决与校准闭环**（why + how）。
@@ -636,6 +637,15 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 - `ConceptKT`（LREC 2026）：LLM 概念级缺陷诊断。arXiv [2603.24073](https://arxiv.org/abs/2603.24073)
 - `Responsible-DKT`（2026）：符号规则 + 神经，低数据更优、不一致率最低。arXiv [2604.08263](https://arxiv.org/abs/2604.08263)
 - `Specialised KT Outperform LLMs`（EDM 2026）：数值预测专用 KT 胜 LLM。arXiv [2603.02830](https://arxiv.org/abs/2603.02830)
-- `LBM`（语言瓶颈模型）：文本化知识状态摘要。arXiv [2506.16982](https://arxiv.org/abs/2506.16982)（见 `EDUCATIONAL_THEORY_MAP.md` §四）
+- `LBM`（语言瓶颈模型）：文本化知识状态摘要。arXiv [2506.16982](https://arxiv.org/abs/2506.16982)（见 `EDUCATIONAL_THEORY_MAP.md` §4）
 - `EduClaw-Bench`（2026）：30 天长程、KT 驱动模拟学习者、跨家族 LLM judge。arXiv [2608.03206](https://arxiv.org/abs/2608.03206)
 - `BEAGLE`（2026）：SRL + 半马尔可夫 + 瑕疵注入 BKT + 解耦 agent。arXiv [2602.13280](https://arxiv.org/abs/2602.13280)
+
+---
+
+## 相关文档
+
+- [LEARNER_MODEL_ARCHITECTURE.md](./LEARNER_MODEL_ARCHITECTURE.md)：定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径
+- [SKILL_PROTOCOL_V4.md](./SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [EDUCATIONAL_THEORY_MAP.md](../pedagogy/EDUCATIONAL_THEORY_MAP.md)：教育理论基座：教学法条文的文献、证据与代码落点索引
+- [设计文档索引](../README.md)：全量文档导航与格式约定

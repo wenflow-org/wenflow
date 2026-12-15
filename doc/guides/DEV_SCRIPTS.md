@@ -1,6 +1,7 @@
 # 开发脚本手册（DEV_SCRIPTS）
 
 > 📌 类型：活规范（脚本目录定位、虚拟学习者跑批链路与可复用工具索引）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：仓库脚本的目录约定、虚拟学习者跑批链路与可复用工具索引，含新增脚本规范。
 
 > 面向开发者与二次开发：汇总仓库中正式工具、门禁校验与虚拟学习者跑批脚本的目录约定与用法。
 > 具体参数以各脚本文件头注为准。
@@ -274,3 +275,12 @@ node scripts/<名字>.mjs [参数]
 | `npm run verify:kv-prefix-cache` | KV 前缀缓存验证 |
 | `npm run search:check` / `fetch:check` / `embedding:check` / `mcp:check` | 外挂能力冒烟 |
 | `npm run material:semantic:eval` | 资料语义层真机评测 |
+
+---
+
+## 相关文档
+
+- [GATE_REGISTRY.md](./GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
+- [SKILL_DEVELOPMENT_GUIDE.md](./SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [CONTRIBUTING.md](../../CONTRIBUTING.md)：开发约定、质量门禁与文档治理规则
+- [设计文档索引](../README.md)：全量文档导航与格式约定

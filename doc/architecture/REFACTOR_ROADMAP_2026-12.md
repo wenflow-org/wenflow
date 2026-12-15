@@ -1,5 +1,8 @@
 # WenFlow 系统性治理与重构路线图（2026-12）
 
+> 📌 类型：结果台账（2026-12 重构执行清单、量化基线与验证记录）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：2026-12 系统性治理与重构的执行清单：阶段目标、量化基线与逐轮验证记录。
+
 > 本文是重构期间的**唯一执行清单**。上下文压缩、换人接手、隔周续做，一律以本文件 + `git log` 为准。
 > 状态标记：`[ ]` 未开始 / `[~]` 进行中 / `[x]` 已完成 / `[-]` 明确不做（需写原因）。
 
@@ -472,3 +475,11 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 仓库瘦身 | ✅ 本地归档 `WenFlow-Design-System/` 与 `prompts/backups/` 到 `doc/local/archive/`（不入库） |
 | `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（prompt-composer 拆出 helpers 控制行数预算） |
 | 定向测试 | ✅ 各分组相关 jest 全部通过（覆盖 23+28+29+33+24+32+30+15 个套件） |
+
+---
+
+## 相关文档
+
+- [REFACTOR_BACKLOG_2026-12.md](./REFACTOR_BACKLOG_2026-12.md)：2026-12 改造项与外部审计项合并清单，状态以路线图为准
+- [GATE_REGISTRY.md](../guides/GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
+- [设计文档索引](../README.md)：全量文档导航与格式约定

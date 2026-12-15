@@ -1,12 +1,15 @@
 # 运行期环境变量登记（未进 .env.example 的部分）
 
+> 📌 类型：活规范（未进示例文件的运行期环境变量登记与风险分级）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：生产代码读取但未进 .env.example 的运行期开关登记：危险开关、行为开关与分组明细。
+
 > 生成于 2026-12-08 审计：扫描 `backend/src/**`（排除测试）里 `process.env.X` 的读取点，
 > 与 `backend/.env.example`、`backend/.env.production.example` 的声明做差集。
 > 目的：让「生产代码读了、但示例文件没写」的开关可见，而不是让它们靠口口相传。
 >
 > 纪律：**这里只登记，不删开关**。新增变量请同时写进本文件对应分组。
 
-## 危险开关（生产环境强校验：开启即拒绝启动）
+## 1. 危险开关（生产环境强校验：开启即拒绝启动）
 
 > 2026-12-08 起不再只是文档约定：`backend/src/bootstrap/runtime-danger-switches.ts` 是单一清单，
 > `bootstrapEnvironment()` 在 JWT 校验**之前**执行硬门——生产环境命中下表任一开关直接 `exit non-zero`
@@ -28,7 +31,7 @@
 | `MATERIAL_RERANK_GATE_DISABLED` | 资料重排闸门关闭，排序校验不再执行 | backend/src/services/materials/material-rerank.service.ts |
 | `PROMPT_DEBUG_ENVELOPE` | 响应附带 prompt 调试信封，等于把系统提示词下发给客户端 | backend/src/routes/ai-teaching.routes.helpers.ts |
 
-## 行为开关（生产允许，启动日志必须列出）
+## 2. 行为开关（生产允许，启动日志必须列出）
 
 > 这些开关改变实现路径但不绕过校验，硬拒会误伤灰度，故只告警（`BEHAVIOR_SWITCHES`）。
 > 启动时以 info 级日志输出「非默认行为开关已启用」，避免「以为在跑默认实现」。
@@ -52,14 +55,14 @@
 | `PROMPT_HOT_RELOAD` | 提示词文件改动直接热重载入库，绕过发布流程 | backend/src/services/prompt-hot-reload.service.ts |
 | `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE` | 重跑已退役的验收证据正则（每轮 44 条，纯开销） | backend/src/skills/teaching-turn/teaching-turn.normalizers.ts |
 
-### 不纳入启动硬门的三类（易误列，此处留说明）
+### 2.1 不纳入启动硬门的三类（易误列，此处留说明）
 
 | 变量 | 为什么不拦 |
 | --- | --- |
 | `PROMPT_OVERRIDE` / `USE_COMPILED_PROMPT` | 只在 `src/scripts/**` 读取，服务进程里没有消费者，启动期检查无意义 |
 | `MATERIAL_FIT_GATE_FORCE` / `MATERIAL_QUALITY_GATE_FORCE` | 只在测试运行时生效（`if (inTestRuntime && ... !== '1') return false`），生产设了也没有效果，属测试夹具开关 |
 
-## 安全策略 / 路径 / 部署
+## 3. 安全策略 / 路径 / 部署
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -74,7 +77,7 @@
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/sensitive-storage-permissions.service.ts |
 
-## 教学回合 / 提示词
+## 4. 教学回合 / 提示词
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -108,7 +111,7 @@
 | `TEACHING_VISUAL_MAX_PER_SESSION` | backend/src/services/ai-teaching/teaching-visual.service.ts |
 | `TEACHING_VISUAL_MAX_PER_TASK` | backend/src/services/ai-teaching/teaching-visual.service.ts |
 
-## 其他运行期开关
+## 5. 其他运行期开关
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -132,7 +135,7 @@
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
 | `WENFLOW_TWO_STAGE_TEACHING` ⚠ | backend/src/skills/teaching-turn/index.ts |
 
-## 认证 / 注册 / 管理入口
+## 6. 认证 / 注册 / 管理入口
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -147,7 +150,7 @@
 | `PASSWORD_RESET_MAIL_PROVIDER` | backend/src/services/auth/password-reset-mailer.ts |
 | `REGISTER_IP_DAILY_QUOTA` | backend/src/routes/auth.ts |
 
-## 网关 / 模型 / 超时 / 日志
+## 7. 网关 / 模型 / 超时 / 日志
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -178,7 +181,7 @@
 | `TRIGGER_POLL_TIMEOUT_MS`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
 | `TRIGGER_USER_ID`（仅脚本） | backend/tools/experiments/trigger-path-generation.ts |
 
-## 虚拟学习者
+## 8. 虚拟学习者
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -200,7 +203,7 @@
 | `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_HOURS` | backend/src/virtual-lab/session-reclaim.service.ts |
 
-## 知识图谱 / 复习 / 向量
+## 9. 知识图谱 / 复习 / 向量
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -210,7 +213,7 @@
 | `KC_PROMOTION_MODE` | backend/src/services/learner/KcPromotionService.ts |
 | `REVIEW_DAILY_LOAD_LIMIT` | backend/src/services/memory/review-quota.service.ts |
 
-## 资料采集与质量闸门
+## 10. 资料采集与质量闸门
 
 | 变量 | 读取点 |
 | --- | --- |
@@ -238,8 +241,16 @@
 | `MATERIAL_USAGE_CACHE_TTL_MS` | backend/src/services/materials/material-usage.service.ts |
 | `MATERIAL_USER_QUOTA_BYTES` | backend/src/services/materials/material-upload.service.ts |
 
-## 已声明、但值得复查的变量
+## 11. 已声明、但值得复查的变量
 
 `SAFE_HTTP_ALLOW_PRIVATE_NETWORK` 已在 `backend/.env.example` 中改为注释态：
 `docker-start.sh` 会复制该文件为 `backend/.env`，写死 `true` 会让生产容器继承开发放行姿态；
 `docker-compose.yml` 已显式钉死 `false`。
+
+---
+
+## 相关文档
+
+- [DEPLOYMENT.md](../../DEPLOYMENT.md)：环境要求、启动方式与配置说明
+- [ADMIN_OPERATIONS_MANUAL.md](./ADMIN_OPERATIONS_MANUAL.md)：管理后台路由架构、页面职责、运营 SOP、高风险操作与初始管理员配置
+- [设计文档索引](../README.md)：全量文档导航与格式约定

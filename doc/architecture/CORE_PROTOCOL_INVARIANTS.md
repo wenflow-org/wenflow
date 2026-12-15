@@ -1,5 +1,8 @@
 # 核心协议与领域不变量清单
 
+> 📌 类型：活规范（核心协议与状态机的显式不变量、属性测试索引与反例边界）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：本文件登记 WenFlow 核心纯逻辑域与状态机协议的显式不变量、对应 `fast-check` 属性测试位置，以及通过属性建模发现并修复的反例与边界；规则变更时同步更新测试索引。
+
 本文档记录 WenFlow 核心纯逻辑域与状态机协议的显式不变量、对应 `fast-check` 属性测试位置，以及通过属性建模发现并修复的反例与边界。
 
 ## 1. 不变量与测试索引
@@ -32,3 +35,10 @@
 ## 3. 已知架构边界（待后续 Schema 迭代）
 
 - **迟到 Worker 写回 Fencing Token**：当前 `completeTeachingOperation` 的 `where` 条件为 `{ sessionId, idempotencyKey, status: 'processing' }`。若旧 Worker A 因超时被 Worker B 通过 `takeover` 抢回处理权，随后 A 在 B 尚未完成前迟到执行 `completeTeachingOperation`，由于数据库表 `teaching_message_operations` 尚无独立的 `leaseToken` / `attemptId` 列，仅凭状态字段无法区分 A 与 B 的写回权。后续若需彻底消除极端长尾超时下的迟到写回，可在 schema 中增加 `attemptId` 并在 `completeTeachingOperation` / `failTeachingOperation` 上做单调 token 校验。
+
+## 相关文档
+
+- [AGENT_SKILL_MANUAL.md](./AGENT_SKILL_MANUAL.md)：Agent / Skill 全景与设计缘由
+- [SKILL_PROTOCOL_V4.md](./SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [LEARNER_STATE_AND_EVALUATION.md](./LEARNER_STATE_AND_EVALUATION.md)：学习者状态融合、诊断与评估架构
+- [设计文档索引](../README.md)：全量文档导航

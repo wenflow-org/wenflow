@@ -1,12 +1,30 @@
 # 设计文档索引
 
-> 收录范围：`doc/` 只收**现行有效**的规范、设计方案与参考资料。过程材料（报告、审计、调研快照、设计过程稿）留在本机 `doc/local/` 或 `docs/`（已 gitignore，不入库）。
+> 📌 类型：索引导航（doc/ 全量文档的分类导航、推荐阅读路径与仓库结构地图）
+> 🧭 摘要：`doc/` 只收现行有效的规范、设计方案、参考资料与结果台账；本页是唯一入口，按「读者任务」和「文档类型」两个维度组织，每篇文档在此登记且仅登记一次。
+
+> 收录范围：`doc/` 只收**现行有效**的规范、设计方案、参考资料与正在执行的台账（`REFACTOR_ROADMAP_2026-12.md`、`REFACTOR_BACKLOG_2026-12.md`）。一次性过程材料（报告、审计、调研快照、设计过程稿）留在本机 `doc/local/` 或 `docs/`（已 gitignore，不入库）。新增文档须满足 [CONTRIBUTING.md 附录 A](../CONTRIBUTING.md) 的格式要求，并由 `npm run docs:format:check` 校验。
 
 ---
 
-## 目录导航
+## 1. 按读者任务找文档
 
-### 1. 核心架构与契约（[architecture/](architecture/)）
+| 我要…… | 先看 | 再往深读 |
+|---|---|---|
+| 快速跑起来 / 部署 | [仓库 README](../README.md) · [部署指南](../DEPLOYMENT.md) | 2.2 的 DEV_SCRIPTS（脚本与跑批） |
+| 新建或改造一个 Skill | 2.2 的 SKILL_DEVELOPMENT_GUIDE | 2.1 的 AGENT_SKILL_MANUAL、SKILL_PROTOCOL_V4 |
+| 调整提示词 | 2.2 的 PROMPT_ADJUSTMENT_GUIDE | 2.2 的 PROMPT_CACHE_OPTIMIZATION、2.1 的 MODEL_GATEWAY_DESIGN |
+| 改门禁 / 加校验 | 2.2 的 GATE_REGISTRY | 2.2 的 DEV_SCRIPTS、[贡献指南](../CONTRIBUTING.md) |
+| 懂教学链路与学习者模型 | 2.1 的 LEARNER_MODEL_ARCHITECTURE | 2.1 的 LEARNER_STATE_AND_EVALUATION、GOAL_PATH_CLARIFICATION_CONTRACT |
+| 改管理后台 | 2.3 的 ADMIN_OPERATIONS_MANUAL | 2.3 的 ADMIN_VISUAL_LAYER_SPEC、ADMIN_TERMINOLOGY |
+| 查环境变量 | 2.3 的 ENVIRONMENT_VARIABLES | [部署指南](../DEPLOYMENT.md) |
+| 用虚拟学习者做评测 | 2.4 的 VIRTUAL_LEARNER_DESIGN | 2.4 的 VIRTUAL_LEARNER_CHAIN、VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT |
+| 找教育学依据 | 2.5 的 EDUCATIONAL_THEORY_MAP | 2.5 的 DIAGRAM_PEDAGOGY_RESEARCH |
+| 了解重构进度 | 2.1 的 REFACTOR_ROADMAP_2026-12 | 2.1 的 REFACTOR_BACKLOG_2026-12 |
+
+## 2. 按文档类型浏览
+
+### 2.1 核心架构与契约（[architecture/](architecture/)）
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
@@ -20,8 +38,10 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
+| [REFACTOR_ROADMAP_2026-12.md](architecture/REFACTOR_ROADMAP_2026-12.md) | 结果台账 | 系统性治理与重构执行清单、量化基线与逐轮验证记录 |
+| [REFACTOR_BACKLOG_2026-12.md](architecture/REFACTOR_BACKLOG_2026-12.md) | 结果台账 | 改造项与外部审计项合并清单（状态以路线图为准） |
 
-### 2. 开发指南与自动生成物（[guides/](guides/)）
+### 2.2 开发指南与自动生成物（[guides/](guides/)）
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
@@ -29,19 +49,20 @@
 | [PROMPT_ADJUSTMENT_GUIDE.md](guides/PROMPT_ADJUSTMENT_GUIDE.md) | 活规范 | 提示词调整操作指南 |
 | [PROMPT_CACHE_OPTIMIZATION.md](guides/PROMPT_CACHE_OPTIMIZATION.md) | 活规范 | Prompt 缓存与稳定前缀优化 |
 | [DEV_SCRIPTS.md](guides/DEV_SCRIPTS.md) | 活规范 | 脚本目录、跑批链路与工具索引 |
+| [GATE_REGISTRY.md](guides/GATE_REGISTRY.md) | 活规范 | 门禁登记、状态与执行强度、新增门禁流程 |
 | [PIPELINE_MAP.md](PIPELINE_MAP.md) | 生成物 | 场景 → Agent → Prompt 全管线索引（`pipeline:map` 生成，勿手改；机器可读版为 [pipeline-map.json](pipeline-map.json)） |
 | [PIPELINE_PROMPTS.md](PIPELINE_PROMPTS.md) | 生成物 | 全部提示词原文汇编（同上） |
 
-### 3. 管理端规范（[admin/](admin/)）
+### 2.3 管理端规范（[admin/](admin/)）
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
 | [ADMIN_OPERATIONS_MANUAL.md](admin/ADMIN_OPERATIONS_MANUAL.md) | 活规范 | 管理端运营操作手册 |
 | [ADMIN_VISUAL_LAYER_SPEC.md](admin/ADMIN_VISUAL_LAYER_SPEC.md) | 活规范 | 管理端视觉规范、Quiet UI 语言、表格列宽与列头守卫 |
 | [ADMIN_TERMINOLOGY.md](admin/ADMIN_TERMINOLOGY.md) | 活规范 | 管理端术语规范与禁用词表 |
-| [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 登记表 | 生产代码读取但未进 `.env.example` 的运行期开关；其中 10 个「撤防线」开关由启动硬门强制（生产开启即拒绝启动），13 个行为开关启动告警 |
+| [ENVIRONMENT_VARIABLES.md](admin/ENVIRONMENT_VARIABLES.md) | 活规范 | 生产代码读取但未进 `.env.example` 的运行期开关（含危险开关与行为开关分级） |
 
-### 4. 虚拟学习者实验室（[virtual-lab/](virtual-lab/)）
+### 2.4 虚拟学习者实验室（[virtual-lab/](virtual-lab/)）
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
@@ -49,16 +70,33 @@
 | [VIRTUAL_LEARNER_CHAIN.md](virtual-lab/VIRTUAL_LEARNER_CHAIN.md) | 活规范 | 虚拟学习者链路 SoT |
 | [VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md](virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md) | 活规范 | 虚拟日期模拟接口契约（含技能时间感知与负担评估矩阵） |
 
-### 5. 教育理论与教学研究（[pedagogy/](pedagogy/)）
+### 2.5 教育理论与教学研究（[pedagogy/](pedagogy/)）
 
 | 文档 | 类型 | 说明 |
 |---|---|---|
 | [EDUCATIONAL_THEORY_MAP.md](pedagogy/EDUCATIONAL_THEORY_MAP.md) | 参考资料 | 教育理论地图（文献已核实） |
 | [DIAGRAM_PEDAGOGY_RESEARCH.md](pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 参考资料 | 教学图证据分级与图型盘点 |
 
----
+## 3. 文档格式约定
 
-## 仓库结构
+所有 `doc/` 下的手写文档遵循同一套骨架，由 `npm run docs:format:check` 强制校验：
+
+```text
+# 标题
+
+> 📌 类型：<活规范|设计方案|参考资料|结果台账|生成物|索引导航>（一句话）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：1–3 句结论，读者只看这一行也知道本文回答什么。
+
+## 1. 一级章节（阿拉伯数字连续编号，附录用「## 附录 A：标题」）
+### 1.1 二级章节
+
+## 相关文档
+- [相邻文档](相对路径)：为什么相关
+```
+
+规则细节与类型定义见 [CONTRIBUTING.md 附录 A](../CONTRIBUTING.md)；自动生成物（`PIPELINE_MAP.md`、`PIPELINE_PROMPTS.md`）由 `pipeline:map` 生成，不套正文结构规则。
+
+## 4. 仓库结构
 
 ```text
 backend/            Node.js + Express + TypeScript 后端
@@ -86,9 +124,9 @@ doc/                设计文档索引（本目录）
 .github/workflows/  CI 门禁 quality-check.yml
 ```
 
-## 页面地图
+## 5. 页面地图
 
-### 学习者端
+### 5.1 学习者端
 
 落地页 `/` 与 `/vision`，登录 `/login`、注册 `/register`、找回密码 `/reset-password`，登录后进入学习台。
 
@@ -106,7 +144,7 @@ doc/                设计文档索引（本目录）
 
 个人中心在 `/user/*`：账户、设置（含 API 接入）、调用日志、成就、学习历史；页内还可进「资料库」（`/library`，上传学某课 / 学某书的资料供课堂引用）。
 
-### 管理端
+### 5.2 管理端
 
 管理后台在 `/admin`，数据全部来自真实 API：每次调用的 Token 成本、模型耗时、Agent 执行链路与重试时间线都能在这里查到。侧栏有两个置顶入口（**平台总览**、**运营中心**）及五个业务分组（另在顶栏帮助入口提供「运营术语表」）：
 

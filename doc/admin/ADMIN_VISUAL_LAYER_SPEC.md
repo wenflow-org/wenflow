@@ -1,5 +1,8 @@
 # Admin 视觉层设计规范
 
+> 📌 类型：活规范（管理端视觉语言、令牌、共享原语与表格契约）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：管理端视觉设计语言、令牌阶梯、核心共享原语、表格列宽与列头契约及自动化守卫规则。
+
 > 本文档定义 WenFlow 管理端（及部分跨端共享控件）的视觉设计语言、令牌阶梯、核心共享原语、表格列宽与列头契约以及自动化守卫规则。索引见 [doc/README.md](../README.md)。
 
 ## 1. 设计原则与 Quiet UI 语言
@@ -151,3 +154,12 @@ npm --prefix frontend run typecheck # vue-tsc
 - 卡片内读数（`.mk-stat__value`，18px）是页内读数档，不属于三级文本角色；其 2000px / 3400px / 3600px 覆写由 `MkStatStrip` 自己维护。套用 `--mk-fs-emphasis` 前必须确认该断点档的 emphasis 不小于上一档字面量（2800px 档仍是 17.5px，套用会缩小）；若要扩大阶梯，应补独立读数档 token。
 - 暗色主题下主按钮白字（`#fff` on `#5b8def`，3.23:1）与次要文字（3.95:1）低于 WCAG AA 4.5:1，待上游 `WenFlow-Design-System` 补充暗色色阶后统一更新。
 - 实心语义按钮当前在 `tokens.css` 中使用 `#15803d`（绿）与 `#d97706`（琥珀）满足 4.5:1 白字对比度，待上游体系包补充 `--wf-color-*-fill` 令牌后替换。
+
+---
+
+## 相关文档
+
+- [ADMIN_TERMINOLOGY.md](./ADMIN_TERMINOLOGY.md)：管理端术语、禁用叫法与术语守卫规则
+- [ADMIN_OPERATIONS_MANUAL.md](./ADMIN_OPERATIONS_MANUAL.md)：管理后台路由架构、页面职责、运营 SOP、高风险操作与初始管理员配置
+- [GATE_REGISTRY.md](../guides/GATE_REGISTRY.md)：门禁登记、状态与执行强度、新增门禁流程与反模式
+- [设计文档索引](../README.md)：全量文档导航与格式约定

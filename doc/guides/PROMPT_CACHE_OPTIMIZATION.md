@@ -1,11 +1,12 @@
 # Prompt 缓存优化设计
 
 > 📌 类型：活规范（prompt 缓存架构、稳态缓存率预期、运维配置与遥测护栏）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：平台 LLM 调用链的 prompt 缓存架构、各技能稳态缓存率预期、输出预算与运维配置。
 
 - 范围：平台 LLM 调用链的 prompt 缓存架构、各技能稳态缓存率预期、输出预算与运维配置
 - 口径权威：本文缓存率一律采用 `Σ promptCacheHitTokens / Σ promptTokens`（下称 hit/pt），见 §3.1
 
-## 一、背景与机制
+## 1. 背景与机制
 
 LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节前缀**复用 KV 缓存：
 两次请求的消息序列从第一条开始逐字节比对，公共前缀部分直接复用已算好的 KV，
@@ -18,7 +19,7 @@ LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节
 3. 缓存命中的收益是 TTFT 与上游算力，是否折算为成本节省取决于通道计价模式
    （有缓存折扣档的计价才省钱）。
 
-## 二、平台缓存架构
+## 2. 平台缓存架构
 
 平台缓存优化分两层：应用侧负责「把可缓存的组装成稳定前缀」，通道侧负责「让同类
 请求落到已暖的实例上」。
@@ -77,7 +78,7 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 - [ ] 发布新 prompt 版本会更换 `systemPromptHash`——所有进行中会话的首轮缓存会失效，
       避免在高峰期批量发布。
 
-## 三、稳态缓存率预期与输出预算
+## 3. 稳态缓存率预期与输出预算
 
 ### 3.1 统计口径
 
@@ -107,7 +108,7 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 - **路由缺省值区分**：模型注册表里的 `defaultMaxTokens`（32768）仅在各层均未声明 `maxTokens` 时兜底；skill 生效预算以 64000 为准。
 - **截断判定**：`finishReason='length' 且 completionTokens = maxTokens`。
 
-## 四、运维与配置
+## 4. 运维与配置
 
 ### 4.1 配置开关
 
@@ -142,9 +143,17 @@ headers[cacheSessionHeader] = resolveCacheSessionKey(context);
 | 输出截断（变体退化） | `finishReason='length' 且 completionTokens=该 skill maxTokens` | 通道返回了输出量异常的模型变体，大 JSON 技能（`path-planning`、`session-wrapup` 等）可能组装失败 |
 | 命中率跌破基线 | `goal-conversation` 日聚合 < 60% | 亲和头失效 / 通道切换未复测 / 池冷 |
 
-## 五、边界与注意
+## 5. 边界与注意
 
 - **首轮冷启**：每个新会话首轮无会话内前缀可命中；低流量时段或刚切换 key 后，首轮全价属预期。
 - **发布 prompt 版本**会更换 `systemPromptHash`，所有进行中会话首轮缓存失效一次。
 - **模型变体校验**：挂载新通道或新 skill 路由时，建议先跑一次 `path-planning` 冒烟，确认大 JSON 输出无截断。
 - **渠道差异**：不具备实例级前缀保留能力的转售池通道无法命中前缀缓存，切换渠道时请重新实测，勿直接沿用本文预期值。
+
+---
+
+## 相关文档
+
+- [PROMPT_ADJUSTMENT_GUIDE.md](./PROMPT_ADJUSTMENT_GUIDE.md)：提示词调整的操作动线、字段与模型调整、验证步骤
+- [MODEL_GATEWAY_DESIGN.md](../architecture/MODEL_GATEWAY_DESIGN.md)：网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则
+- [设计文档索引](../README.md)：全量文档导航与格式约定

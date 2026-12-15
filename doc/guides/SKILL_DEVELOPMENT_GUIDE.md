@@ -1,6 +1,7 @@
 # Skill 开发指南（开发者向）
 
 > 📌 类型：活规范（新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：新建/改造 Skill 的完整流程：选型、scaffold、接线路由、加字段、门禁、发布与测试。
 
 > 面向「新建 / 改造 Skill」的开发者。从选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试，
 > 一条龙说明。平台定位：**字段级管理能力**（core.yaml 与编排文件双声明，字段级原子增/改/删 API）。
@@ -262,3 +263,12 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 [ ] 10. 验证完成度 = live（workbench-meta completion）
 [ ] 11. 回归：npm run check（全链）
 ```
+
+---
+
+## 相关文档
+
+- [AGENT_SKILL_MANUAL.md](../architecture/AGENT_SKILL_MANUAL.md)：每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界
+- [SKILL_PROTOCOL_V4.md](../architecture/SKILL_PROTOCOL_V4.md)：Skill 协议 SSOT
+- [PROMPT_ADJUSTMENT_GUIDE.md](./PROMPT_ADJUSTMENT_GUIDE.md)：提示词调整的操作动线、字段与模型调整、验证步骤
+- [设计文档索引](../README.md)：全量文档导航与格式约定

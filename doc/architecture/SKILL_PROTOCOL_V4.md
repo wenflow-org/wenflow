@@ -1,6 +1,7 @@
 # 统一 Skill 协议 v4（规则文档）
 
 > 📌 类型：活规范（Skill 协议 SSOT）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：Skill 协议的唯一真理源：core.yaml 与编排文件规范、编译链、运行时链路、版本与漂移检测。
 
 > 版本：v4.1（现行规范）。性质：规范性协议——本文件定义"什么是合法的"，不含迁移计划。
 
@@ -389,7 +390,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 | Delta 写 | 缺席=不变、null=清空、输出=覆盖 的增量输出模式（试验） |
 | 基准 v1 | 现行 prompt 在版本体系中的登记身份 |
 
-## 附录 A. 受约束 skill 清单与退役登记
+## 附录 A：受约束 skill 清单与退役登记
 
 以 `prompts/core/` 实际文件与 `prompts/skills.yaml` 注册面为准；本清单只说明分类。
 
@@ -430,3 +431,11 @@ acceptance-evidence-evaluator、goal-understanding-composer、teaching-strategy-
 退役名单的单源是 `backend/src/skills/retired-skills.ts`：`PURGED_SKILLS`（启动即清理存量数据）、`ALL_RETIRED_SKILLS`（在其上追加仅做残留清理的项）、`RESIDUE_ONLY_SKILLS`（从未注册、仅 manifest 残留）。`retired:check` 门禁（`backend/src/scripts/check-retired-skill-lists.ts`，已挂入 `prompts:check:all`）守卫「`PURGED ⊆ ALL`、名单 ∩ 注册集 = ∅、无 core/manifest 残留」三项不变量。
 
 参照样例：`prompts/core/goal-conversation.yaml`。
+
+---
+
+## 相关文档
+
+- [SKILL_DEVELOPMENT_GUIDE.md](../guides/SKILL_DEVELOPMENT_GUIDE.md)：新建/改造 Skill 的流程与规格：选型 → scaffold → 接线 → 加字段 → 门禁 → 发布 → 测试
+- [AGENT_SKILL_MANUAL.md](./AGENT_SKILL_MANUAL.md)：每个顶层 Agent 与 Skill 为什么存在：功能缘由、设计意图、边界
+- [设计文档索引](../README.md)：全量文档导航与格式约定

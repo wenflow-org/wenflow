@@ -1,8 +1,9 @@
 # 路径生产与重排契约
 
 > 📌 类型：活规范（路径生产与 replan / regenerate 重调的输入输出约定、重调模式与拦截规则）｜索引见 [doc/README.md](../README.md)。
+> 🧭 摘要：路径生产与 replan/regenerate 重调的输入输出约定、重调模式与拦截规则。
 
-## 适用范围
+## 1. 适用范围
 
 仅覆盖路径生产链路：
 
@@ -10,7 +11,7 @@
 
 不包含教学会话、summary、session-evaluation 等其他场景。
 
-## 统一输出约定（path-agent）
+## 2. 统一输出约定（path-agent）
 
 path-agent 返回遵循 `agent-output-v1`：
 
@@ -28,7 +29,7 @@ path-agent 返回遵循 `agent-output-v1`：
 
 兼容期保留 legacy 顶层字段 `path` 与 `internal.path`。
 
-## 输入透传约定（路径生成）
+## 3. 输入透传约定（路径生成）
 
 learning.service 调用 path-agent 时，除基础字段外需透传：
 
@@ -38,12 +39,12 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 - `conversationHistory`
 - `metadata.totalWeeks`（可选）
 
-## Anderson 标注策略
+## 4. Anderson 标注策略
 
 - 标注字段来源为确定性函数 `generateDisplayLabel`（由 `knowledgeType × cognitiveLevel` 查 `DISPLAY_LABEL_MAP` 产出 `displayLabel`）。
 - 标注失败采用 fail-open：路径继续生成，不因标注失败中断。
 
-## existingPathId 覆写策略
+## 5. existingPathId 覆写策略
 
 当传入 `existingPathId` 时：
 
@@ -53,14 +54,14 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 
 保证同一路径 ID 下不会混入旧结构残留。
 
-## 重调能力（现行实现）
+## 6. 重调能力（现行实现）
 
 服务与路由契约：
 
 - `POST /api/learning/paths/:pathId/replan`（学习者侧/管理侧：课后建议调整）
 - `POST /api/learning/paths/:pathId/regenerate`（用户侧：补充说明重新生成 / 失败重试）
 
-### 现行模式
+### 6.1 现行模式
 
 | 模式 | 状态 | 语义 |
 |---|---|---|
@@ -79,7 +80,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 - `evidence`: 自定义证据对象
 - `adjustments`（regenerate 专用）: 用户补充说明文本
 
-### 行为约定
+### 6.2 行为约定
 
 - `replan`（overwrite）：
   - 基于当前路径 + learner replan projection 重设计当前活动阶段
@@ -89,7 +90,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 - `regenerate`（无进度重建）：
   - 补充说明进入 `metadata.replan` / `normalizedInput.understanding.adjustments`，path-agent 重规划时优先遵守（与已确认方案冲突时以补充说明为准）
 
-## 重调输入约定
+## 7. 重调输入约定
 
 `learning.service -> path-agent` 在重调场景透传：
 
@@ -120,7 +121,7 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 - **重排不静默改写学时**：阶段/路径的 `estimatedHours` 回写 = 任务分钟如实累加（1 位小数，下限 0.1），与生成链、展示口径同一换算；重排链路没有任何「按目标学时放大/压缩」或「向上取整到整小时」的逻辑。重排前后内容快照与回退（`path-replan-snapshot`）同样只按任务分钟重算。
 - **重排与生成同口径**：`normalizedInput.planningHints` 经 `planningHintsForPrompt` 剥掉学时/课数配额键后再交给模型；课数上界一律不裁（`clampStageTasksToHints(..., { skipCountCap: true })`），只钳单课分钟上界（学习者自述的单次坐姿上限）。
 
-## 代码覆写留痕（`codeOverrides`）
+## 8. 代码覆写留痕（`codeOverrides`）
 
 阶段设计落库时，每阶段的原始产出旁会带一份 `codeOverrides`（`aiPromptTemplate.stageDesigns` → `stageDesignRawOutputs['stage-N']`），只记录**代码确定性地改动过什么**，让复盘不用靠读日志倒推：
 
@@ -131,3 +132,11 @@ learning.service 调用 path-agent 时，除基础字段外需透传：
 | `minutesCap` | 单课分钟被夹到学习者自述的单次坐姿上限时记录被夹课数（`{ tasksCapped: n }`） |
 
 约束：留痕不参与任何判定，也不回写任务本身；没有覆写就不写键（不产生空对象噪声）。
+
+---
+
+## 相关文档
+
+- [GOAL_PATH_CLARIFICATION_CONTRACT.md](./GOAL_PATH_CLARIFICATION_CONTRACT.md)：澄清契约的字段、服务端门控与 Path 消费方式；提示词细则以 [`goal-conversation.yaml`](../../prompts/core/goal-conversation.yaml)、[`path-planning.yaml`](../../prompts/core/path-planning.yaml) 为准
+- [学习路径页面说明](../README.md)：全量文档导航与格式约定
+- [设计文档索引](../README.md)：全量文档导航与格式约定
