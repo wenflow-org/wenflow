@@ -130,10 +130,15 @@ export async function acceptanceEvidenceEvaluator(
       ? evaluateByCriteria(input)
       : evaluateByProfile(input)
     return { success: true, output: result, duration: Date.now() - startedAt }
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : '';
     return {
       success: false,
-      error: { code: 'EVAL_FAILED', message: error?.message || '评估失败' },
+      error: { code: 'EVAL_FAILED', message: message || '评估失败' },
       duration: Date.now() - startedAt
     }
   }

@@ -36,7 +36,7 @@ export interface SkillDefinition {
       type: string;
       description?: string;
       required?: boolean;
-      default?: any;
+      default?: unknown;
       /** 枚举取值（如 profile-adaptive-copy 的 view=#187）；协议层只做声明，不参与运行时校验 */
       enum?: (string | number)[];
     }>;
@@ -71,7 +71,7 @@ export interface SkillDefinition {
 // Skill 执行请求
 export interface SkillExecutionRequest {
   skillName: string;
-  input: Record<string, any>;
+  input: Record<string, unknown>;
   options?: SkillExecutionOptions;
 }
 
@@ -96,18 +96,55 @@ export interface SkillExecutionOptions {
   allowStructuredFailure?: boolean;
 }
 
+export interface SkillExecutionDebug {
+  skillId?: string;
+  promptCallId?: string;
+  agentId?: string;
+  systemPrompt?: string;
+  model?: string | null;
+  systemPromptVersion?: number | null;
+  durationMs?: number;
+  cached?: boolean;
+  rawModelOutput?: string;
+  extractedJson?: string | null;
+  userPayload?: string;
+  normalizedOutput?: unknown;
+  promptDrift?: unknown;
+  attempts?: unknown[];
+  attemptCount?: number;
+  actualRetryCount?: number;
+  formatFailureCount?: number;
+  parseMode?: string;
+  failureType?: string;
+  violations?: string[];
+  promptVersion?: number;
+  requestMessages?: Array<{ role: string; content: string }>;
+  structuredOutputValid?: boolean;
+  stateChangeReason?: string;
+  visibleSignal?: string;
+  internalDecision?: string;
+  internalConfidence?: number;
+  tokenUsage?: {
+    prompt?: number;
+    completion?: number;
+    total?: number;
+  } | null;
+  finalLlmRequestId?: string | null;
+  providerId?: string | null;
+}
+
 // Skill 执行结果
-export interface SkillExecutionResult<T = any> {
+export interface SkillExecutionResult<T = unknown> {
   success: boolean;
   output?: T;
   runtimeEnvelope?: RuntimeEnvelope;
   quality?: 'model' | 'fallback' | 'partial' | 'failed' | 'cache';
   /** 调试载荷（rawModelOutput/userPayload/版本号等），由 handler 透传，仅调试链路可见 */
-  debug?: any;
+  debug?: SkillExecutionDebug;
   error?: {
     code: string;
     message: string;
-    details?: any;
+    details?: unknown;
   };
   duration: number; // ms
   /**
@@ -252,7 +289,7 @@ export interface RetrievalOutput {
     content: string;
     score: number;
     source?: string;
-    metadata?: Record<string, any>;
+    metadata?: Record<string, unknown>;
   }>;
   totalFound: number;
   queryExpansion?: string[];

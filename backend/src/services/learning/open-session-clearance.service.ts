@@ -187,7 +187,7 @@ export class OpenSessionClearanceService {
           });
         });
         cleared.push(item);
-      } catch (error: any) {
+      } catch (error) {
         logger.warn('[open-session-clearance] 放弃课堂失败', {
           pathId,
           sessionId: item.sessionId,

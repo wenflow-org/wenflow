@@ -59,12 +59,12 @@ function buildRecap(historicalMessages: TeachingSessionMessage[]): string {
   const userMessages = historicalMessages.filter((message) => message.role === 'user');
   const assistantMessages = historicalMessages.filter((message) => message.role === 'assistant');
   const recentAnalyses = assistantMessages
-    .map((message) => message.analysis as Record<string, any> | undefined)
-    .filter(Boolean)
+    .map((message) => message.analysis as Record<string, unknown> | undefined)
+    .filter((analysis): analysis is Record<string, unknown> => Boolean(analysis))
     .slice(-4);
 
   const confusionPoints = Array.from(new Set(
-    recentAnalyses.flatMap((analysis) => Array.isArray(analysis?.confusionPoints) ? analysis!.confusionPoints.map(String) : [])
+    recentAnalyses.flatMap((analysis) => Array.isArray(analysis.confusionPoints) ? analysis.confusionPoints.map(String) : [])
   )).slice(0, 5);
 
   const summaryParts = [

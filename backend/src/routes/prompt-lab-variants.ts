@@ -312,8 +312,13 @@ router.post('/variants/:id/promote', async (req, res, next) => {
         agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
-      } catch (cacheErr: any) {
-        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      } catch (cacheErr: unknown) {
+        const cacheErrorMessage = cacheErr instanceof Error
+          ? cacheErr.message
+          : cacheErr && typeof cacheErr === 'object' && typeof (cacheErr as { message?: unknown }).message === 'string'
+            ? (cacheErr as { message: string }).message
+            : String(cacheErr);
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErrorMessage });
       }
 
       setAuditAfter(res, { id, version: row.version, variantPromoted: row.variant, status: 'ACTIVE' });

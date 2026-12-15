@@ -13,6 +13,12 @@ const TOOL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const TOOL_ID_MESSAGE = '工具 ID 必填，仅允许字母数字与 . _ : -';
 const TRANSPORT_MESSAGE = 'transport 只能是 http 或 mcp';
 
+function readErrorField(error: unknown, key: string): unknown {
+  if (error === null || error === undefined) return undefined;
+  if (typeof error !== 'object' && typeof error !== 'function') return undefined;
+  return (error as Record<string, unknown>)[key];
+}
+
 /** 新增工具：id/name/endpoint 必填，transport 枚举；其余字段沿用旧默认与宽松解析。 */
 const createMcpToolBodySchema = z.object({
   id: z.string({ required_error: TOOL_ID_MESSAGE, invalid_type_error: TOOL_ID_MESSAGE })
@@ -75,7 +81,7 @@ router.get('/', async (_req: Request, res: Response, next) => {
         toolStatus: status.tools,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -148,7 +154,7 @@ router.post('/tools', validateBody(createMcpToolBodySchema), async (req: Request
     setAuditAction(res, 'mcp-tool-create', { targetType: 'mcp-tool', targetId: id });
     setAuditAfter(res, next);
     res.json({ success: true, data: sanitizeToolResponse(next) });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -196,7 +202,7 @@ router.put('/tools/:id', validateBody(updateMcpToolBodySchema), async (req: Requ
     setAuditBefore(res, cur);
     setAuditAfter(res, next);
     res.json({ success: true, data: sanitizeToolResponse(next) });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -220,7 +226,7 @@ router.delete('/tools/:id', async (req: Request, res: Response, next) => {
     setAuditAction(res, 'mcp-tool-delete', { targetType: 'mcp-tool', targetId: req.params.id });
     setAuditBefore(res, removed);
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -236,8 +242,9 @@ router.get('/tools/:id/mcp-tools', async (req: Request, res: Response, next) => 
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const tools = await mcpGateway.listMcpServerTools(req.params.id, { refresh });
     res.json({ success: true, data: { tools } });
-  } catch (error: any) {
-    const code = typeof error?.code === 'string' ? error.code : '';
+  } catch (error) {
+    const rawCode = readErrorField(error, 'code');
+    const code = typeof rawCode === 'string' ? rawCode : '';
     if (code === 'MCP_SERVER_NOT_FOUND') {
       next(new NotFoundError('MCP server 不存在'));
       return;
@@ -247,7 +254,7 @@ router.get('/tools/:id/mcp-tools', async (req: Request, res: Response, next) => 
       return;
     }
     logger.error('[admin-mcp] list mcp tools failed:', error);
-    next(new AppError(String(error?.message || 'MCP 工具发现失败').slice(0, 200), { status: 502, expose: true }));
+    next(new AppError(String(readErrorField(error, 'message') || 'MCP 工具发现失败').slice(0, 200), { status: 502, expose: true }));
   }
 });
 
@@ -271,13 +278,13 @@ router.post('/tools/:id/test', async (req: Request, res: Response, next) => {
             preview: `发现 ${tools.length} 个工具：${tools.map((t) => t.name).join(', ')}`.slice(0, 200),
           },
         });
-      } catch (discoverError: any) {
+      } catch (discoverError) {
         return res.json({
           success: false,
           data: {
             ok: false,
             latencyMs: Date.now() - started,
-            error: String(discoverError?.message || discoverError || 'MCP 握手/发现失败').slice(0, 200),
+            error: String(readErrorField(discoverError, 'message') || discoverError || 'MCP 握手/发现失败').slice(0, 200),
           },
         });
       }
@@ -293,17 +300,17 @@ router.post('/tools/:id/test', async (req: Request, res: Response, next) => {
           preview: typeof result === 'string' ? result.slice(0, 120) : JSON.stringify(result).slice(0, 120),
         },
       });
-    } catch (callError: any) {
+    } catch (callError) {
       res.json({
         success: false,
         data: {
           ok: false,
           latencyMs: Date.now() - started,
-          error: String(callError?.message || callError || '调用失败').slice(0, 200),
+          error: String(readErrorField(callError, 'message') || callError || '调用失败').slice(0, 200),
         },
       });
     }
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

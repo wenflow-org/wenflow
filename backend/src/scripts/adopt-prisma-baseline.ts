@@ -76,8 +76,11 @@ function runPrisma(args: string[], env: NodeJS.ProcessEnv) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe']
     });
-  } catch (error: any) {
-    const details = String(error?.stderr || error?.stdout || error?.message || error).trim();
+  } catch (error: unknown) {
+    const errorRecord = error && typeof error === 'object'
+      ? error as { stderr?: unknown; stdout?: unknown; message?: unknown }
+      : {};
+    const details = String(errorRecord.stderr || errorRecord.stdout || errorRecord.message || error).trim();
     throw new Error(`prisma ${args.join(' ')} failed: ${details}`);
   }
 }
@@ -89,11 +92,11 @@ function sqlitePath(url: string, schemaPath: string): string {
   return resolve(workspace, schemaPath, '..', value);
 }
 
-function queryAll(dbPath: string, sql: string): Promise<any[]> {
+function queryAll<T = Record<string, unknown>>(dbPath: string, sql: string): Promise<T[]> {
   return new Promise((resolveQuery, reject) => {
     const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY, openError => {
       if (openError) return reject(openError);
-      db.all(sql, (queryError, rows) => {
+      db.all(sql, (queryError, rows: T[]) => {
         db.close();
         if (queryError) reject(queryError);
         else resolveQuery(rows);
@@ -120,7 +123,7 @@ async function inspect(target: DatabaseTarget) {
     "SELECT name FROM sqlite_master WHERE type='table' AND name='_prisma_migrations'"
   );
   const history = migrationTable.length
-    ? await queryAll(dbPath, `
+    ? await queryAll<AppliedMigrationRecord>(dbPath, `
         SELECT migration_name, checksum, finished_at, rolled_back_at
         FROM _prisma_migrations
         ORDER BY started_at, migration_name

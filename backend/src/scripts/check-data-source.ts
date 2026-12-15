@@ -382,22 +382,23 @@ function readCoreSandboxPrefixes(entry: SkillEntry): string[] {
   if (!entry.coreFile) return [];
   const filePath = path.resolve(REPO_ROOT, entry.coreFile);
   if (!fs.existsSync(filePath)) return [];
-  let parsed: any;
+  let parsed: unknown;
   try {
     parsed = yaml.load(fs.readFileSync(filePath, 'utf-8'));
   } catch {
     return [];
   }
   const prefixes = new Set<string>();
-  const collect = (value: any) => {
+  const collect = (value: unknown) => {
     if (Array.isArray(value)) {
-      for (const item of value) collect(item);
+      for (const item of value as unknown[]) collect(item);
     } else if (value && typeof value === 'object') {
-      if (typeof value.ref === 'string' && value.ref.startsWith('sandbox:')) {
-        const prefix = value.ref.slice('sandbox:'.length).split('.')[0];
+      const record = value as Record<string, unknown>;
+      if (typeof record.ref === 'string' && record.ref.startsWith('sandbox:')) {
+        const prefix = record.ref.slice('sandbox:'.length).split('.')[0];
         if (prefix) prefixes.add(prefix);
       }
-      for (const v of Object.values(value)) collect(v);
+      for (const v of Object.values(record)) collect(v);
     }
   };
   collect(parsed);

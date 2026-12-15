@@ -86,10 +86,10 @@ export interface SessionWrapupInput {
     completionCandidateSeen: boolean;
   };
   sessionStructure?: {
-    pathBackground?: Record<string, any> | null;
-    finalClassroomContext?: Record<string, any> | null;
-    classroomEventHistory?: Array<Record<string, any>>;
-    stageHistory?: Array<Record<string, any>>;
+    pathBackground?: Record<string, unknown> | null;
+    finalClassroomContext?: Record<string, unknown> | null;
+    classroomEventHistory?: Array<Record<string, unknown>>;
+    stageHistory?: Array<Record<string, unknown>>;
     /** 课堂契约报告（met/coveredKcs/missingKcs/independentCount/parkingLot/exitTicket）。
      *  规则「课堂契约报告」消费；缺省表示本节未生成契约报告。 */
     lessonReport?: {
@@ -100,8 +100,8 @@ export interface SessionWrapupInput {
       independentCount?: number;
       requiredIndependent?: number;
       reasons?: string[];
-      parkingLot?: Array<Record<string, any>>;
-      exitTicket?: Record<string, any> | null;
+      parkingLot?: Array<Record<string, unknown>>;
+      exitTicket?: Record<string, unknown> | null;
     } | null;
     endReason?: string | null;
   };
@@ -632,8 +632,8 @@ const sessionWrapupPromptSpec: PromptCallSpec<SessionWrapupInput, Record<string,
     nextAction: 'finalize-session',
     nextState: {
       stage: 'wrapup-generated',
-      hasSummary: !!(output && typeof output === 'object' && (output as any).summary),
-      hasEvaluation: !!(output && typeof output === 'object' && (output as any).evaluation),
+      hasSummary: !!(output && typeof output === 'object' && output.summary),
+      hasEvaluation: !!(output && typeof output === 'object' && output.evaluation),
     },
   }),
     retryStrategy: {
@@ -849,12 +849,21 @@ export class SessionWrapupAgent {
 
 export const sessionWrapupAgent = new SessionWrapupAgent();
 
-export async function sessionWrapupAgentHandler(input: any, context: any): Promise<AgentOutput> {
+function readWrapupErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (message) return String(message);
+  }
+  return fallback;
+}
+
+export async function sessionWrapupAgentHandler(input: unknown, context: unknown): Promise<AgentOutput> {
   const startTime = Date.now();
   let success = false;
 
   try {
-    const result = await sessionWrapupAgent.generate(input);
+    const wrapupInput = input as SessionWrapupInput;
+    const result = await sessionWrapupAgent.generate(wrapupInput);
     success = result.summarySource === 'model' && result.evaluationSource === 'model';
 
     sessionWrapupAgentDefinition.stats.callCount++;
@@ -862,8 +871,8 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
       (sessionWrapupAgentDefinition.stats.successRate * (sessionWrapupAgentDefinition.stats.callCount - 1) + (success ? 1 : 0))
       / sessionWrapupAgentDefinition.stats.callCount;
 
-    const artifact = toWrapupArtifact(result, input);
-    const skillOutcome = toWrapupSkillOutcome(result, input);
+    const artifact = toWrapupArtifact(result, wrapupInput);
+    const skillOutcome = toWrapupSkillOutcome(result, wrapupInput);
 
     return {
       success: true,
@@ -898,7 +907,7 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
         generatedAt: new Date().toISOString(),
       }
     };
-  } catch (error: any) {
+  } catch (error) {
     sessionWrapupAgentDefinition.stats.callCount++;
     sessionWrapupAgentDefinition.stats.successRate =
       (sessionWrapupAgentDefinition.stats.successRate * (sessionWrapupAgentDefinition.stats.callCount - 1))
@@ -909,7 +918,7 @@ export async function sessionWrapupAgentHandler(input: any, context: any): Promi
       userVisible: '课后产出生成失败，请稍后重试。',
       error: {
         code: 'SESSION_WRAPUP_FAILED',
-        message: error?.message || 'SessionWrapupAgent execution failed'
+        message: readWrapupErrorMessage(error, 'SessionWrapupAgent execution failed')
       },
       schemaVersion: 'agent-output-v1',
       metadata: {

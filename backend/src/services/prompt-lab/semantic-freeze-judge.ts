@@ -40,6 +40,10 @@ export interface JudgeSemanticFreezeInput {
 const VALID_VERDICTS: readonly SemanticVerdict[] = ['equivalent', 'uncertain', 'divergent'];
 const VALID_SEVERITIES = ['critical', 'major', 'minor'] as const;
 
+function isSemanticVerdict(value: unknown): value is SemanticVerdict {
+  return typeof value === 'string' && (VALID_VERDICTS as readonly string[]).includes(value);
+}
+
 /**
  * 输入字节上限：超出即**降级转人工**（corer/candidate 是完整文本，判断"语义是否等价"不能截断输入，
  * 否则会给出错误结论）。默认 400KB，可用 env 覆盖。
@@ -113,26 +117,26 @@ export async function judgeSemanticFreeze(
         onValidationFail: ({ failureReason }: { failureReason: string }) =>
           `上次输出不合法（${failureReason}）。请只输出一个 JSON 对象，verdict 必须是 equivalent | uncertain | divergent 三者之一。`,
       },
-      validateParsedOutput: (parsed: unknown) => ({
-        valid:
-          Boolean(parsed) &&
-          typeof parsed === 'object' &&
-          VALID_VERDICTS.includes((parsed as any).verdict),
-        failureReason: 'judge verdict 必须是 equivalent | uncertain | divergent',
-      }),
+      validateParsedOutput: (parsed: unknown) => {
+        const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
+        return {
+          valid: Boolean(record) && isSemanticVerdict(record?.verdict),
+          failureReason: 'judge verdict 必须是 equivalent | uncertain | divergent',
+        };
+      },
       normalizeOutput: (parsed: unknown) => {
-        const obj = parsed && typeof parsed === 'object' ? parsed : {};
-        const verdict = VALID_VERDICTS.includes((obj as any).verdict) ? (obj as any).verdict : 'uncertain';
-        const findings = Array.isArray((obj as any).findings)
-          ? ((obj as any).findings as unknown[]).map(normalizeFinding).filter(Boolean)
+        const obj = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+        const verdict: SemanticVerdict = isSemanticVerdict(obj.verdict) ? obj.verdict : 'uncertain';
+        const findings = Array.isArray(obj.findings)
+          ? obj.findings.map(normalizeFinding).filter((item): item is SemanticFreezeFinding => item !== null)
           : [];
         return {
           verdict,
           findings,
-          rationale: typeof (obj as any).rationale === 'string' ? (obj as any).rationale.slice(0, 200) : '',
+          rationale: typeof obj.rationale === 'string' ? obj.rationale.slice(0, 200) : '',
         };
       },
-    } as any, payload);
+    }, payload);
 
     const durationMs = Date.now() - startTime;
     if (!result?.success || !result.output) {

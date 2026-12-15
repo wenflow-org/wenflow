@@ -65,11 +65,17 @@ export const GRANULARITY_FACTOR = 1.5;
 export const PROCEDURAL_FACTOR = 1.5;
 export const HARD_FACTOR = 1.3;
 
+export interface SkillCallResult {
+  success: boolean;
+  output?: unknown;
+  error?: { code?: string; message?: string } | null;
+}
+
 export interface LoadDeps {
   findTraceKeys: (userId: string) => Promise<string[]>;
   readCache: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeCache: (args: Record<string, unknown>) => Promise<unknown>;
-  callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: any; error?: any }>;
+  callSkill: (input: Record<string, unknown>) => Promise<SkillCallResult>;
   /** 可选决策模型快路径（缺省走 judgeConceptLoadByDecisionModel；未配置/失败返回 null 回退 callSkill） */
   callDecision?: (batch: string[], now: Date, timeoutMs: number) => Promise<Record<string, ConceptLoadProfile> | null>;
 }
@@ -225,9 +231,11 @@ const defaultDeps: LoadDeps = {
   readCache: (projectionKey) => prisma.learner_projections.findUnique({
     where: { projectionKey },
     select: { payload: true },
-  }) as any,
-  writeCache: (args) => prisma.learner_projections.upsert(args as any) as any,
-  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-load'], input as any) as any,
+  }),
+  writeCache: (args) => prisma.learner_projections.upsert(
+    args as unknown as Parameters<typeof prisma.learner_projections.upsert>[0],
+  ),
+  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['profile-concept-load'], input),
   callDecision: (batch, now, timeoutMs) => judgeConceptLoadByDecisionModel(batch, now, { timeoutMs }),
 };
 
@@ -240,9 +248,9 @@ export function conceptLoadCacheKey(userId: string): string {
  * 不让一个慢网关把开课卡住（护栏：失败降级到规则，不阻塞主流程）。
  */
 async function callSkillWithTimeout(
-  call: () => Promise<{ success: boolean; output?: any; error?: any }>,
+  call: () => Promise<SkillCallResult>,
   timeoutMs: number,
-): Promise<{ success: boolean; output?: any; error?: any }> {
+): Promise<SkillCallResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -291,7 +299,7 @@ export function mapProfileToLoad(input: {
 
 /** 校验并整形 LLM 输出（越界键丢弃、枚举兜底） */
 export function normalizeJudgedProfiles(
-  raw: any,
+  raw: unknown,
   labels: Map<string, string>,
   now: Date,
 ): Record<string, ConceptLoadProfile> {
@@ -299,19 +307,25 @@ export function normalizeJudgedProfiles(
   const knowledgeTypeEnum = new Set(['factual', 'conceptual', 'procedural', 'metacognitive']);
   const difficultyEnum = new Set(['low', 'medium', 'high', 'unknown']);
   const profiles: Record<string, ConceptLoadProfile> = {};
-  for (const item of Array.isArray(raw?.concepts) ? raw.concepts : []) {
-    const key = normalizeConceptKey(String(item?.conceptKey || ''));
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const concepts = Array.isArray(source.concepts) ? source.concepts : [];
+  for (const item of concepts) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    const key = normalizeConceptKey(String(entry.conceptKey || ''));
     if (!key || !labels.has(key) || profiles[key]) continue;
-    const granularity = String(item?.granularity || '');
-    const knowledgeType = String(item?.knowledgeType || '');
-    const difficultyBand = String(item?.difficultyBand || '');
+    const granularity = String(entry.granularity || '');
+    const knowledgeType = String(entry.knowledgeType || '');
+    const difficultyBand = String(entry.difficultyBand || '');
     profiles[key] = {
       conceptKey: key,
       label: labels.get(key) as string,
       granularity: (granularityEnum.has(granularity) ? granularity : 'atomic') as ConceptGranularity,
       knowledgeType: (knowledgeTypeEnum.has(knowledgeType) ? knowledgeType : 'conceptual') as ConceptKnowledgeType,
       difficultyBand: (difficultyEnum.has(difficultyBand) ? difficultyBand : 'unknown') as ConceptDifficultyBand,
-      rationale: String(item?.rationale || '').slice(0, 80),
+      rationale: String(entry.rationale || '').slice(0, 80),
       source: 'llm',
       judgedAt: now.toISOString(),
     };
@@ -485,10 +499,15 @@ class ConceptLoadService {
         source: result.source,
       });
     })()
-      .catch((error: any) => {
+      .catch((error: unknown) => {
+        const message = error instanceof Error && error.message
+          ? error.message
+          : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+            ? error.message
+            : String(error);
         logger.warn('[concept-load] 课后预热失败（下节课回落规则版）', {
           userId,
-          error: error?.message || String(error),
+          error: message || String(error),
         });
       })
       .finally(() => {

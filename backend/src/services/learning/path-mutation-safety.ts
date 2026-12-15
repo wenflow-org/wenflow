@@ -82,18 +82,29 @@ export function isPathMutationConflictError(error: unknown): error is PathMutati
   return error instanceof PathMutationConflictError
     || (typeof error === 'object'
       && error !== null
-      && (error as any).status === 409
-      && typeof (error as any).code === 'string'
-      && (error as any).code.startsWith('PATH_'));
+      && (error as { status?: unknown }).status === 409
+      && typeof (error as { code?: unknown }).code === 'string'
+      && ((error as { code: string }).code).startsWith('PATH_'));
 }
 
-export function buildPathReplanSnapshot(milestone: any): PathReplanSnapshot {
+interface PathMutationMilestoneSnapshotInput {
+  id: string;
+  status: string;
+  updatedAt: Date | string;
+  subtasks?: Array<{
+    id: string;
+    status: string;
+    updatedAt: Date | string;
+  }> | null;
+}
+
+export function buildPathReplanSnapshot(milestone: PathMutationMilestoneSnapshotInput): PathReplanSnapshot {
   return {
     milestoneId: milestone.id,
     milestoneStatus: milestone.status,
     milestoneUpdatedAt: new Date(milestone.updatedAt),
     tasks: (milestone.subtasks || [])
-      .map((task: any) => ({
+      .map((task) => ({
         id: task.id,
         status: task.status,
         updatedAt: new Date(task.updatedAt),
@@ -103,13 +114,13 @@ export function buildPathReplanSnapshot(milestone: any): PathReplanSnapshot {
 }
 
 /** 构建多阶段重排快照（需按 stageNumber 升序传入） */
-export function buildPathReplanRangeSnapshot(milestones: any[]): PathReplanRangeSnapshot {
+export function buildPathReplanRangeSnapshot(milestones: PathMutationMilestoneSnapshotInput[]): PathReplanRangeSnapshot {
   const entries = (milestones || []).map((milestone) => ({
     milestoneId: milestone.id,
     milestoneStatus: milestone.status,
     milestoneUpdatedAt: new Date(milestone.updatedAt),
     tasks: (milestone.subtasks || [])
-      .map((task: any) => ({
+      .map((task) => ({
         id: task.id,
         status: task.status,
         updatedAt: new Date(task.updatedAt),
@@ -122,9 +133,32 @@ export function buildPathReplanRangeSnapshot(milestones: any[]): PathReplanRange
   };
 }
 
+/** 参与路径变更保护校验的最小事务客户端形状（兼容 Prisma.TransactionClient 与测试桩）。 */
+interface PathMutationClaimTxClient {
+  milestones: {
+    updateMany(args: unknown): Promise<unknown>;
+  };
+  subtasks: {
+    findMany(args: unknown): Promise<unknown>;
+  };
+}
+
+interface PathMutationSafetyTxClient {
+  subtasks: {
+    findMany(args: unknown): Promise<unknown>;
+  };
+  teaching_sessions: {
+    findMany(args: unknown): Promise<unknown>;
+    findFirst(args: unknown): Promise<unknown>;
+  };
+  learner_evidence: {
+    findFirst(args: unknown): Promise<unknown>;
+  };
+}
+
 /** 事务内校验多阶段快照未漂移（任一段/任务变化即冲突） */
 export async function claimPathReplanRangeSnapshot(
-  tx: any,
+  tx: PathMutationClaimTxClient,
   snapshot: PathReplanRangeSnapshot,
   now = new Date()
 ): Promise<void> {
@@ -150,7 +184,7 @@ export async function claimPathReplanRangeSnapshot(
         updatedAt: entry.milestoneUpdatedAt,
       },
       data: { updatedAt: now }
-    });
+    }) as { count: number };
     if (claimed.count !== 1) {
       throw new PathMutationConflictError(
         '阶段或任务状态已变化，请刷新后重新调整',
@@ -161,9 +195,9 @@ export async function claimPathReplanRangeSnapshot(
       where: { milestoneId: entry.milestoneId },
       select: { id: true, status: true, updatedAt: true },
       orderBy: { id: 'asc' }
-    });
+    }) as Array<{ id: string; status: string; updatedAt: Date | string }>;
     const unchanged = currentTasks.length === entry.tasks.length
-      && currentTasks.every((task: any, index: number) => {
+      && currentTasks.every((task, index: number) => {
         const previous = entry.tasks[index];
         return task.id === previous.id
           && task.status === previous.status
@@ -179,7 +213,7 @@ export async function claimPathReplanRangeSnapshot(
 }
 
 export async function claimPathReplanSnapshot(
-  tx: any,
+  tx: PathMutationClaimTxClient,
   snapshot: PathReplanSnapshot,
   now = new Date()
 ): Promise<void> {
@@ -197,7 +231,7 @@ export async function claimPathReplanSnapshot(
       updatedAt: snapshot.milestoneUpdatedAt,
     },
     data: { updatedAt: now }
-  });
+  }) as { count: number };
   if (claimed.count !== 1) {
     throw new PathMutationConflictError(
       '阶段或任务状态已变化，请刷新后重新调整',
@@ -209,9 +243,9 @@ export async function claimPathReplanSnapshot(
     where: { milestoneId: snapshot.milestoneId },
     select: { id: true, status: true, updatedAt: true },
     orderBy: { id: 'asc' }
-  });
+  }) as Array<{ id: string; status: string; updatedAt: Date | string }>;
   const unchanged = currentTasks.length === snapshot.tasks.length
-    && currentTasks.every((task: any, index: number) => {
+    && currentTasks.every((task, index: number) => {
       const previous = snapshot.tasks[index];
       return task.id === previous.id
         && task.status === previous.status
@@ -226,7 +260,7 @@ export async function claimPathReplanSnapshot(
 }
 
 export async function assertPathMutationSafe(
-  tx: any,
+  tx: PathMutationSafetyTxClient,
   pathId: string,
   kind: PathMutationKind,
   scope: PathMutationScope = {}
@@ -245,7 +279,7 @@ export async function assertPathMutationSafe(
       id: true,
       status: true
     }
-  });
+  }) as Array<{ id: string; status: string }>;
 
   // 追加式创建（append-tasks）：只创建、不删除/不覆盖 → 不适用"删除或覆盖"类保护；
   // 但自带两条自约束：① 必须限定到具体阶段；② 目标阶段必须为空（无任何任务）。
@@ -293,7 +327,7 @@ export async function assertPathMutationSafe(
         { learningPathId: pathId },
         ...(affectedTaskIds.length > 0 ? [{ taskId: { in: affectedTaskIds } }] : [])
       ];
-  const openSessions = sessionScope.length > 0
+  const openSessions = (sessionScope.length > 0
     ? await tx.teaching_sessions.findMany({
         where: {
           status: { in: [...OPEN_TEACHING_SESSION_STATUSES] },
@@ -308,30 +342,38 @@ export async function assertPathMutationSafe(
           updatedAt: true
         }
       })
-    : [];
+    : []) as Array<{
+      id: string;
+      taskId: string;
+      status: string;
+      revision: number;
+      topic: string | null;
+      updatedAt: Date | string | null;
+    }>;
 
   if (openSessions.length > 0) {
-    const taskIds = [...new Set(openSessions.map((s: any) => s.taskId))];
+    const taskIds = [...new Set(openSessions.map((s) => s.taskId))];
     // 命名说明：不可叫 tasks——外层已用同名变量装"路径下全部任务"，遮蔽会埋维护坑
     const taskTitleRows = taskIds.length > 0
       ? await tx.subtasks.findMany({
           where: { id: { in: taskIds } },
           select: { id: true, title: true }
-        })
+        }) as Array<{ id: string; title?: string | null }>
       : [];
-    const taskTitleById = new Map(taskTitleRows.map((t: any) => [t.id, t.title]));
+    const taskTitleRowsTyped = taskTitleRows;
+    const taskTitleById = new Map(taskTitleRowsTyped.map((t) => [t.id, t.title]));
     throw new PathMutationConflictError(
       '学习路径仍有未结束的课堂，请先结束课堂后再调整',
       'PATH_MUTATION_HAS_OPEN_SESSION',
       {
-        sessions: openSessions.map((s: any) => ({
+        sessions: openSessions.map((s) => ({
           sessionId: s.id,
           taskId: s.taskId,
           taskTitle: taskTitleById.get(s.taskId) || null,
           status: s.status,
           revision: s.revision,
           topic: s.topic || null,
-          updatedAt: s.updatedAt?.toISOString?.() || null
+          updatedAt: s.updatedAt instanceof Date ? s.updatedAt.toISOString() : null
         }))
       }
     );

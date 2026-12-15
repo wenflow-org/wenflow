@@ -16,6 +16,7 @@ import { parsePathGenerationStatus } from '../../../services/learning/learning.h
 import pathCoordinator, { type GoalPathRequest } from '../../../coordinators/path.coordinator';
 import goalConversationService from '../../../services/learning/goal-conversation.service';
 import { executeSkill, virtualLearnerPathEvaluatorDefinition } from '../../../skills';
+import type { VirtualLearnerPathEvaluatorOutput } from '../../../skills/simulation-path-evaluate';
 import { buildGoalPathVisibleSummary } from '../../../services/learning/goal-path-visible-summary';
 import { resolvePathRawGoalFromSession } from '../../../modules/virtual-lab/story-demand';
 import { safeJsonParse } from '../../../utils/safe-json';
@@ -246,9 +247,10 @@ export function buildGoalPathRequest(
       // 7 天×30 分钟估成 32h（F88），也会把 9.5h 的 PK 案例压成 1.5h（F71）。
       // 评测链路以卡上的 expectedHours 为 objective 锚，保证体量可比；
       // 真实用户链路不经过此函数。
-      const beforeObjective = (understandingForSummary.time_dimensions as any)?.objectiveScopeHours ?? null;
+      const existingTimeDimensions = understandingForSummary.time_dimensions as Record<string, unknown> | null | undefined;
+      const beforeObjective = existingTimeDimensions?.objectiveScopeHours ?? null;
       const merged = mergeScenarioBudgetIntoTimeDimensions(
-        (understandingForSummary.time_dimensions as Record<string, unknown> | null) || null,
+        existingTimeDimensions || null,
         scenarioBudget
       );
       if (merged) understandingForSummary.time_dimensions = merged;
@@ -528,7 +530,7 @@ export async function reviewPathProposal(ctx: SimulationOrchestrator, sessionId:
       learnerMemory: pathLearnerMemory,
       learnerState: mergeLearnerState(profile, (stageResults.path_review?.learnerState || stageResults.goal?.learnerState) as Partial<LearnerLatentState> | undefined, 'path', parseStoryContextFromStageResults(stageResults)),
       frictionBudget: getSessionFrictionBudget(session)
-    });
+    }) as VirtualLearnerPathEvaluatorOutput | null | undefined;
 
     if (!reactionOutput?.reaction) {
       throw new Error('虚拟用户 Path 评审结果无效');
@@ -537,8 +539,9 @@ export async function reviewPathProposal(ctx: SimulationOrchestrator, sessionId:
     // path-evaluator envelope 仅作观测；决策仍读 debug.internalDecision
     const pathReviewEnvelope = reactionOutput?.runtimeEnvelope || null;
     
-    const decision = ['accept', 'modify', 'reject'].includes(reactionOutput.debug?.internalDecision)
-      ? reactionOutput.debug.internalDecision as 'accept' | 'modify' | 'reject'
+    const decisionCandidate = reactionOutput.debug?.internalDecision;
+    const decision = decisionCandidate && ['accept', 'modify', 'reject'].includes(decisionCandidate)
+      ? decisionCandidate
       : 'accept';
     const visibleRequestedChanges = reactionOutput.visibleRequestedChanges || [];
     const biggestConcern = reactionOutput.debug?.visibleSignal || visibleRequestedChanges[0] || null;
@@ -756,9 +759,12 @@ async function maybeSimulatePathDislike(ctx: SimulationOrchestrator, sessionId: 
     const pathId = session.learningPathId;
     if (!pathId) return;
     const stageResults = parseStageResultsPayload(session.stageResults);
-    const pre = (stageResults.path_review || {}) as Record<string, any>;
+    const pre = stageResults.path_review || {};
+    const preReplan = pre.replan && typeof pre.replan === 'object'
+      ? pre.replan as Record<string, unknown>
+      : null;
     // 每条路径至多闹一次：该路径已因不满重规划过 → 情绪已释放
-    if (pre?.replan?.resultPathId === pathId) return;
+    if (preReplan?.resultPathId === pathId) return;
     const replanCount = await ctx.countSessionLogsByPhase(sessionId, 'path-replan');
     if (replanCount >= MAX_PATH_REPLANS) return;
     if (!PATH_DISLIKE_ENABLED) return;

@@ -460,3 +460,15 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 脚本类型同步 | ✅ `vision-context-acceptance.ts` 适配 `AgentOutputInternal` 收窄 |
 | `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
 | 定向测试 | ✅ 相关路由 3 suites / 69 tests、9 suites / 78 tests、skills/agents/learning 115 suites / 1,112 tests、simulation skills 5 suites / 46 tests 全部通过 |
+
+
+### 验证记录（2026-12-15 第十二批：生产代码 any 全清零 + 全配置 strict）
+
+| 项 | 结果 |
+|---|---|
+| 生产代码显式 any | ✅ 171 个生产文件全部清零；`eslint-any-frozen.json` 324 → **153**（仅剩测试文件） |
+| 类型级联修复 | ✅ 共享类型收窄（SkillExecutionResult / PromptCallSpec / 事件载荷）后 125 条级联类型错误全部收敛；`typecheck:build` / `typecheck:tests` / `typecheck:scripts` / `typecheck:tools` 均 0 error |
+| 严格模式全配置 | ✅ `tsconfig.scripts.json`、`tools/tsconfig.json` 均开启 `strict: true`，修复工具脚本 4 项错误 |
+| 仓库瘦身 | ✅ 本地归档 `WenFlow-Design-System/` 与 `prompts/backups/` 到 `doc/local/archive/`（不入库） |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（prompt-composer 拆出 helpers 控制行数预算） |
+| 定向测试 | ✅ 各分组相关 jest 全部通过（覆盖 23+28+29+33+24+32+30+15 个套件） |

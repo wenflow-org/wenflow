@@ -225,7 +225,7 @@ class DashboardGuidanceSnapshotService {
           ...skillInput,
           userId,
         });
-        copy = result.output;
+        copy = result.output as AdaptiveGuidanceCopyOutput;
         source = result.quality
           ? (result.quality === 'model' || result.quality === 'cache' ? 'model' : 'fallback')
           : result.cached ? 'fallback' : 'model';

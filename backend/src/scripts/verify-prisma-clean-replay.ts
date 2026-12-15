@@ -29,8 +29,11 @@ function prisma(args: string[]) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe']
     });
-  } catch (error: any) {
-    const details = String(error?.stderr || error?.stdout || error?.message || error).trim();
+  } catch (error) {
+    const failure = error && typeof error === 'object'
+      ? error as { stderr?: unknown; stdout?: unknown; message?: unknown }
+      : {};
+    const details = String(failure.stderr || failure.stdout || failure.message || error).trim();
     throw new Error(`prisma ${args.join(' ')} failed: ${details}`);
   }
 }
@@ -83,7 +86,7 @@ function assertMigrationLayout() {
 async function assertUserScopeUniqueIndex(filePath: string) {
   const database = await openDatabase(filePath);
   try {
-    const rows = await queryAll<any>(
+    const rows = await queryAll<{ name: string }>(
       database,
       "SELECT name FROM sqlite_master WHERE type='index' AND name='concept_edges_user_scope_unique'"
     );

@@ -3,7 +3,7 @@ import prisma from '../../../config/database';
 import { withTransaction } from '../../../utils/with-transaction';
 import { logger } from '../../../utils/logger';
 import { executeSkill } from '../../../skills';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
+import { stageDesignerDefinition, type StageDesignerExecutionOutput } from '../../../skills/path-task-design';
 import { getRequestContext, runWithContext } from '../../../gateway/api-gateway/context';
 import { assertGenerationRunFence, assertStageTasksPresent } from '../path-generation-status';
 import { clampStageTasksToHints, withPlanningHintsForPrompt } from '../path-planning-hints';
@@ -282,9 +282,9 @@ export async function redesignMilestoneTasks(
     },
   };
   // 【A/B 归因修复 2026-10-01】重排链路同样补 userId 上下文（变体分流 + 调用日志归因）
-  const stageResult = await runWithContext({ ...getRequestContext(), userId: path.userId }, () =>
+  const stageResult = (await runWithContext({ ...getRequestContext(), userId: path.userId }, () =>
     executeSkill(stageDesignerDefinition, stageDesignerInput)
-  );
+  )) as StageDesignerExecutionOutput | null | undefined;
 
   // 与生成链同口径：只钳单课分钟上界（学习者自己说的单次时长），课数不裁
   const newTasks = clampStageTasksToHints<ReplanTaskDraft>(

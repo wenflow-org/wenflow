@@ -99,7 +99,7 @@ router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async 
         after,
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -121,7 +121,7 @@ router.get('/outbox/dead', async (req: Request, res: Response, next) => {
       success: true,
       data: { deadCount, items }
     });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -142,9 +142,13 @@ router.post('/outbox/requeue-dead', validateBody(devtoolsOutboxRequeueBodySchema
       success: true,
       data: { requeued, eventType: eventType || 'all', force }
     });
-  } catch (error: any) {
-    if (error?.code === 'OUTBOX_DEAD_LETTER_ROOT_CAUSE') {
-      return next(new ConflictError(error.message || '死信重置失败'));
+  } catch (error) {
+    const detail = error && typeof error === 'object'
+      ? error as { code?: unknown; message?: unknown }
+      : {};
+    if (detail.code === 'OUTBOX_DEAD_LETTER_ROOT_CAUSE') {
+      const message = typeof detail.message === 'string' ? detail.message : undefined;
+      return next(new ConflictError(message || '死信重置失败'));
     }
     return next(error);
   }

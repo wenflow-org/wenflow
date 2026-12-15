@@ -49,10 +49,11 @@ async function latestAttempt(): Promise<{ ttftMs: number | null; hit: number | n
 
 async function runOnce(tag: string) {
   const result = await executeSkillWithResult(goalConversationAgentDefinition, FIXED_INPUT, {});
+  const debug: { structuredOutputValid?: unknown } | null | undefined = result.debug;
   const attempt = await latestAttempt();
   console.log(`[${tag}]`, {
     ok: result.success === true,
-    structuredOutputValid: (result as any)?.debug?.structuredOutputValid,
+    structuredOutputValid: debug?.structuredOutputValid,
     ttftMs: attempt?.ttftMs ?? 'n/a',
     promptCacheHitTokens: attempt?.hit ?? 'n/a',
     promptCacheMissTokens: attempt?.miss ?? 'n/a',

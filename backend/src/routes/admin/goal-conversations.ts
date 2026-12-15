@@ -22,6 +22,9 @@ import { AppError, BadRequestError, NotFoundError, isAppError } from '../../core
 
 const router = express.Router();
 
+type GoalConversationListWhere = Parameters<typeof findGoalConversationsForAdmin>[0];
+type GoalConversationUpdateData = Parameters<typeof updateGoalConversation>[1];
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -44,7 +47,7 @@ const goalConversationPatchBodySchema = z.object({
  * 获取所有目标对话列表（分页）
  * GET /api/admin/goal-conversations
  */
-router.get('/', async (req: any, res, next) => {
+router.get('/', async (req: express.Request, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.max(1, Math.min(1000, parseInt(req.query.limit as string) || 20));
@@ -58,7 +61,7 @@ router.get('/', async (req: any, res, next) => {
 
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: GoalConversationListWhere = {};
 
     if (status) {
       where.status = status;
@@ -72,7 +75,7 @@ router.get('/', async (req: any, res, next) => {
        includeTest=true 是**按 id 直查**（学习者详情打开虚拟账号的目标对话）用的逃生口，
        不是页面视角。虚拟学习者不进本页列表。 */
     if (!includeTest) {
-      where.users = scopeWhere;
+      where.users = scopeWhere as GoalConversationListWhere['users'];
     }
 
     const [conversations, total] = await Promise.all([
@@ -111,7 +114,7 @@ router.get('/', async (req: any, res, next) => {
  * 获取单个对话详情
  * GET /api/admin/goal-conversations/:id
  */
-router.get('/:id', async (req: any, res, next) => {
+router.get('/:id', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
 
@@ -139,7 +142,7 @@ router.get('/:id', async (req: any, res, next) => {
  * 更新对话状态
  * PATCH /api/admin/goal-conversations/:id
  */
-router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: any, res, next) => {
+router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
     const { status, collectedData } = req.body;
@@ -149,7 +152,7 @@ router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: 
       throw new BadRequestError(`status 仅支持 ${ALLOWED_STATUSES.join(' / ')}`);
     }
 
-    const updateData: any = {};
+    const updateData: GoalConversationUpdateData = {};
     if (status) {
       updateData.status = status;
     }
@@ -177,7 +180,7 @@ router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: 
  * 删除对话
  * DELETE /api/admin/goal-conversations/:id
  */
-router.delete('/:id', async (req: any, res, next) => {
+router.delete('/:id', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
 
@@ -201,7 +204,7 @@ router.delete('/:id', async (req: any, res, next) => {
  * 重新生成学习路径
  * POST /api/admin/goal-conversations/:id/regenerate-path
  */
-router.post('/:id/regenerate-path', async (req: any, res, next) => {
+router.post('/:id/regenerate-path', async (req: express.Request, res, next) => {
   try {
     const { id } = req.params;
     
@@ -249,7 +252,7 @@ router.post('/:id/regenerate-path', async (req: any, res, next) => {
  * 获取统计信息
  * GET /api/admin/goal-conversations/stats
  */
-router.get('/stats/overview', async (req: any, res, next) => {
+router.get('/stats/overview', async (req: express.Request, res, next) => {
   try {
     // 口径随页头三段器联动（2026-12-05）：scope 与 GET / 同一入口解析，
     // 否则分布条/完成率与列表不同源（这正是「表里 3 行、KPI 说 60 条」的成因）。
@@ -272,7 +275,7 @@ router.get('/stats/overview', async (req: any, res, next) => {
     // 按日期分组统计（口径修复：新增按创建日归集；「完成」按完成时间（completedAt）
     // 归集 = 当日实际完成数，而非「当日创建、查询时点已完成」；
     // 老数据兼容：completed 状态但 completedAt 为空时用 updatedAt 兜底）
-    const dailyStats: Record<string, any> = {};
+    const dailyStats: Record<string, { total: number; active: number; completed: number; cancelled: number }> = {};
     recentConversations.forEach(conv => {
       const date = conv.createdAt.toISOString().split('T')[0];
       if (!dailyStats[date]) {

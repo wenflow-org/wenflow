@@ -6,7 +6,7 @@ import { executeSkill } from '../../../skills';
 import { recordKcMappingDegradation } from './kc-mapping-degradation';
 import { runWithPathGenerationContext } from './generation-request-context';
 import { auditPathStageAgentsSandboxRefs } from './stage-sandbox-ref-audit';
-import { stageDesignerDefinition } from '../../../skills/path-task-design';
+import { stageDesignerDefinition, type StageDesignerExecutionOutput } from '../../../skills/path-task-design';
 import {
   applyGranularityBoundsToHints,
   clampHintsToOneSitting,
@@ -258,7 +258,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         ...(pathSchoolAnchor ? { schoolAnchor: pathSchoolAnchor } : {}),
       };
       if (!ctxState.stageSandboxSample) ctxState.stageSandboxSample = stageDesignerInput;
-      const stageResult = await executeSkill(stageDesignerDefinition, stageDesignerInput);
+      const stageResult = (await executeSkill(stageDesignerDefinition, stageDesignerInput)) as StageDesignerExecutionOutput | null | undefined;
 
       const rawStageTasks = Array.isArray(stageResult?.subtasks) ? stageResult.subtasks : [];
       // hints 执行：这里只钳**单课分钟上界**（subtaskMinutesRange[1]）。任务数上界裁剪自 2026-11-26 起

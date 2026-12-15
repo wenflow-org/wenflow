@@ -64,16 +64,16 @@ export interface LessonKnowledgeEnricherInput {
     stillLearning?: string[];
     unchangedMastered?: string[];
   } | null;
-  wrapup?: any;
+  wrapup?: unknown;
   /** 课堂契约报告（平台确定式）：与 wrapup 冲突时优先，missingKcs 视为仍未掌握 */
-  lessonReport?: any;
+  lessonReport?: unknown;
   taskContext?: {
     learningPathId?: string;
     taskId?: string;
   };
-  sessionEvidence?: any;
+  sessionEvidence?: unknown;
   visibleDialogueContext?: Array<{ role: string; content: string }>;
-  classroomEventHistory?: Array<Record<string, any>>;
+  classroomEventHistory?: Array<Record<string, unknown>>;
 }
 
 export interface LessonKnowledgeEnricherOutput {
@@ -110,12 +110,22 @@ function normalizeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function uniqueStrings(values: Array<string | null | undefined>): string[] {
+function uniqueStrings(values: readonly unknown[]): string[] {
   return Array.from(new Set(values.map((value) => normalizeText(value)).filter(Boolean)));
 }
 
 function safeArray<T>(value: T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [];
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? value as T
+    : fallback;
 }
 
 function clampConfidence(value: unknown): number {
@@ -193,11 +203,11 @@ function resolveConceptKey(rawKey: string, rawLabel: string, resolver: ConceptKe
  */
 function buildInputCorpus(input: LessonKnowledgeEnricherInput | undefined): string {
   const parts: string[] = [];
-  for (const item of safeArray(input?.knowledgeState)) parts.push(String((item as any)?.name || ''));
-  for (const message of safeArray((input as any)?.visibleDialogueContext)) parts.push(String((message as any)?.content || ''));
-  for (const event of safeArray((input as any)?.classroomEventHistory)) parts.push(JSON.stringify(event));
-  parts.push(JSON.stringify((input as any)?.wrapup ?? null));
-  parts.push(JSON.stringify((input as any)?.sessionEvidence ?? null));
+  for (const item of safeArray(input?.knowledgeState)) parts.push(String(item?.name || ''));
+  for (const message of safeArray(input?.visibleDialogueContext)) parts.push(String(message?.content || ''));
+  for (const event of safeArray(input?.classroomEventHistory)) parts.push(JSON.stringify(event));
+  parts.push(JSON.stringify(input?.wrapup ?? null));
+  parts.push(JSON.stringify(input?.sessionEvidence ?? null));
   return normalizedConceptLabel(parts.join('\n'));
 }
 
@@ -304,21 +314,16 @@ function familiarityAndReadinessFromBoard(state: { status: string; progress: num
 }
 
 function normalizeLedgerItem(
-  item: any,
+  item: unknown,
   resolver: ConceptKeyResolver,
   sourceContext: { pathId?: string; taskId?: string } = {},
-) {
-  const familiarity = ['seen', 'practiced', 'understood', 'stable'].includes(item?.familiarity)
-    ? item.familiarity
-    : 'seen';
-  const transferReadiness = ['low', 'medium', 'high'].includes(item?.transferReadiness)
-    ? item.transferReadiness
-    : 'low';
-  const misconceptionRisk = ['low', 'medium', 'high'].includes(item?.misconceptionRisk)
-    ? item.misconceptionRisk
-    : 'low';
-  const rawKey = normalizeText(item?.conceptKey) || normalizeText(item?.label) || '';
-  const rawLabel = normalizeText(item?.label) || rawKey;
+): LessonKnowledgeEnricherOutput['conceptLedger'][number] {
+  const record = asRecord(item);
+  const familiarity = pickEnum(record.familiarity, ['seen', 'practiced', 'understood', 'stable'] as const, 'seen');
+  const transferReadiness = pickEnum(record.transferReadiness, ['low', 'medium', 'high'] as const, 'low');
+  const misconceptionRisk = pickEnum(record.misconceptionRisk, ['low', 'medium', 'high'] as const, 'low');
+  const rawKey = normalizeText(record.conceptKey) || normalizeText(record.label) || '';
+  const rawLabel = normalizeText(record.label) || rawKey;
 
   /* 看板概念的状态字段由**看板 status/progress 确定性派生**（2026-11-09 真值核查）：
      真实 LLM 实测同一输入连跑三次，同一个概念的 familiarity 会给出 stable/practiced/understood
@@ -337,16 +342,15 @@ function normalizeLedgerItem(
     sourceTasks: sourceContext.taskId ? [sourceContext.taskId] : [],
     // 证据计数真实化：模型未给出时按 0（0 就是 0，不虚报）；仅接受有限非负数。
     // 注意：落库聚合时会被确定性倒排计数覆盖——本字段的模型自报值没有计数规则，不作为读数。
-    evidenceCount: Number.isFinite(Number(item?.evidenceCount)) ? Math.max(0, Number(item.evidenceCount)) : 0,
+    evidenceCount: Number.isFinite(Number(record.evidenceCount)) ? Math.max(0, Number(record.evidenceCount)) : 0,
   };
 }
 
-function normalizeTransferSignal(item: any, resolver: ConceptKeyResolver) {
-  const readiness = ['low', 'medium', 'high'].includes(item?.readiness)
-    ? item?.readiness
-    : 'low';
-  const rawKey = normalizeText(item?.conceptKey) || normalizeText(item?.label) || '';
-  const rawLabel = normalizeText(item?.label) || rawKey;
+function normalizeTransferSignal(item: unknown, resolver: ConceptKeyResolver): LessonKnowledgeEnricherOutput['transferSignals'][number] {
+  const record = asRecord(item);
+  const readiness = pickEnum(record.readiness, ['low', 'medium', 'high'] as const, 'low');
+  const rawKey = normalizeText(record.conceptKey) || normalizeText(record.label) || '';
+  const rawLabel = normalizeText(record.label) || rawKey;
   // 与台账同口径：看板概念的就绪度由看板状态派生，避免同一概念在台账与迁移信号里给出两档值。
   const boardState = resolveBoardState(rawKey, rawLabel, resolver);
   const derived = boardState ? familiarityAndReadinessFromBoard(boardState) : null;
@@ -354,23 +358,24 @@ function normalizeTransferSignal(item: any, resolver: ConceptKeyResolver) {
     conceptKey: resolveConceptKey(rawKey, rawLabel, resolver),
     label: rawLabel,
     readiness: derived?.transferReadiness ?? readiness,
-    confidence: clampConfidence(item?.confidence),
+    confidence: clampConfidence(record.confidence),
   };
 }
 
 function normalizeConfusionItem(
-  item: any,
+  item: unknown,
   resolver: ConceptKeyResolver,
 ): LessonKnowledgeEnricherOutput['recurringConfusions'][number] | null {
-  const rawKey = normalizeText(item?.conceptKey) || normalizeText(item?.label);
+  const record = asRecord(item);
+  const rawKey = normalizeText(record.conceptKey) || normalizeText(record.label);
   if (!rawKey) return null;
-  const rawLabel = normalizeText(item?.label) || rawKey;
+  const rawLabel = normalizeText(record.label) || rawKey;
   return {
     conceptKey: resolveConceptKey(rawKey, rawLabel, resolver),
     label: rawLabel,
-    pattern: normalizeText(item?.pattern) || normalizeText(item?.evidence),
-    confidence: clampConfidence(item?.confidence),
-    count: Math.max(1, Number.isFinite(Number(item?.count)) ? Math.round(Number(item.count)) : 1),
+    pattern: normalizeText(record.pattern) || normalizeText(record.evidence),
+    confidence: clampConfidence(record.confidence),
+    count: Math.max(1, Number.isFinite(Number(record.count)) ? Math.round(Number(record.count)) : 1),
   };
 }
 
@@ -413,16 +418,18 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
       };
     },
     normalizeOutput: (parsed, payload) => {
-      const obj = parsed && typeof parsed === 'object' ? parsed : {};
+      const obj: Record<string, unknown> = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       const resolver = buildConceptKeyResolver(payload?.knowledgeState);
       const corpus = buildInputCorpus(payload);
-      const ledger = safeArray(obj.conceptLedger)
+      const arrayOf = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+      const ledger = arrayOf(obj.conceptLedger)
         // 台账只收可追溯的概念（知识看板里有 / 输入文本里出现过）。
         // 模型凭空造的概念不进台账——它既无法核对，也会让「N 个概念」不可复现；
         // 若它确实值得记录，模型应放进 recurringConfusions（隐性概念线索，不受此过滤）。
-        .filter((item: any) => {
-          const rawKey = normalizeText(item?.conceptKey) || normalizeText(item?.label) || '';
-          const rawLabel = normalizeText(item?.label) || rawKey;
+        .filter((item) => {
+          const record = asRecord(item);
+          const rawKey = normalizeText(record.conceptKey) || normalizeText(record.label) || '';
+          const rawLabel = normalizeText(record.label) || rawKey;
           return isLedgerEligibleConcept(rawKey, rawLabel, resolver, corpus);
         })
         .map((item) => normalizeLedgerItem(item, resolver, {
@@ -430,17 +437,17 @@ export async function lessonKnowledgeEnricher(input: LessonKnowledgeEnricherInpu
           taskId: input.taskContext?.taskId,
         }))
         .filter((item) => item.conceptKey && item.label);
-      const signals = safeArray(obj.transferSignals)
+      const signals = arrayOf(obj.transferSignals)
         .map((item) => normalizeTransferSignal(item, resolver))
         .filter((item) => item.conceptKey && item.label);
-      const confusions = safeArray(obj.recurringConfusions)
+      const confusions = arrayOf(obj.recurringConfusions)
         .map((item) => normalizeConfusionItem(item, resolver))
         .filter((item): item is NonNullable<typeof item> => item !== null);
       return {
         // 模型漏输出/输出空数组 → 保持空数组（空即空，不注入伪置信度/伪台账）
         conceptLedger: ledger,
-        reusableFoundations: uniqueStrings(safeArray(obj.reusableFoundations)).slice(0, 16),
-        blockedFoundations: uniqueStrings(safeArray(obj.blockedFoundations)).slice(0, 16),
+        reusableFoundations: uniqueStrings(arrayOf(obj.reusableFoundations)).slice(0, 16),
+        blockedFoundations: uniqueStrings(arrayOf(obj.blockedFoundations)).slice(0, 16),
         transferSignals: signals,
         recurringConfusions: confusions,
         // 知识状态摘要：LLM 用自然语言浓缩本节课学习状态（LBM 式）；缺省时给空字符串，前端/预测器按空值处理

@@ -31,11 +31,25 @@ function writeRegistry(defaults: { chat: string; reasoning: string }): void {
   )
 }
 
-function prismaStub(record: Record<string, unknown>) {
+interface PlatformConfigRecord {
+  defaultModel: string | null
+  defaultReasoningModel: string | null
+  defaultEvaluationModel: string | null
+  chatModels?: string | null
+  reasoningModels?: string | null
+  lightModels?: string | null
+  defaultThinkingMode?: string | null
+}
+
+function prismaStub(record: PlatformConfigRecord) {
   const update = jest.fn().mockResolvedValue(undefined)
   return {
     update,
     prisma: {
+      skill_model_configs: {
+        findUnique: async () => null,
+        create: async () => undefined,
+      },
       platform_api_configs: {
         findUnique: async () => record,
         update,

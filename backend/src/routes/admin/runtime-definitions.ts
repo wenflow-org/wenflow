@@ -42,13 +42,20 @@ const skillDefMap = new Map(SKILL_RUNTIME_DEFINITIONS.map((def) => [def.id, def]
    services/orchestration-steps.service.ts 单一实现：健康中心「步骤解析」检查项与本端点
    同口径复用（health-center.service.ts 头注：禁止复制逻辑）。 */
 
+function readSchemaVersion(def: unknown): unknown {
+  if (def && typeof def === 'object' && 'schemaVersion' in def) {
+    return (def as { schemaVersion?: unknown }).schemaVersion ?? 1;
+  }
+  return 1;
+}
+
 function compileOrchestrator(def: (typeof ORCHESTRATOR_RUNTIME_DEFINITIONS)[number]) {
   return {
     id: def.id,
     displayName: def.displayName,
     description: def.description,
     category: def.category,
-    steps: (def.steps || []).map((step: any) => ({
+    steps: (def.steps || []).map((step) => ({
       ...step,
       resolved: resolveStepAgent(step.agentId, step),
     })),
@@ -84,7 +91,7 @@ router.get('/agents', async (_req: Request, res: Response) => {
         capabilities: def?.capabilities || [],
         defaultMaxTokens: def?.defaultMaxTokens ?? entry.defaultModelConfig?.maxTokens ?? null,
         defaultTemperature: def?.defaultTemperature ?? entry.defaultModelConfig?.temperature ?? null,
-        schemaVersion: (def as any)?.schemaVersion ?? 1,
+        schemaVersion: readSchemaVersion(def),
         source: def?.source || 'code',
         managedByCode: def?.managedByCode ?? true,
         parentAgentId: entry.agentMembers ? undefined : undefined,
@@ -147,8 +154,8 @@ router.get('/prompt-call-logs', async (req: Request, res: Response, next: NextFu
         pathId: row.pathId,
         userId: row.userId,
         conversationId: row.conversationId,
-        traceId: (row as any).traceId,
-        parentExecutionId: (row as any).parentExecutionId,
+        traceId: row.traceId,
+        parentExecutionId: row.parentExecutionId,
         promptAttemptCount: row.promptAttemptCount,
         llmRequestCount: row.llmRequestCount,
         finalLlmRequestId: row.finalLlmRequestId,

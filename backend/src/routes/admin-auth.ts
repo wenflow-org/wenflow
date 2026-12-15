@@ -131,7 +131,7 @@ router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchem
       },
       message: '登录成功',
     });
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof z.ZodError) {
       next(new BadRequestError(error.errors[0].message));
       return;
@@ -186,7 +186,7 @@ router.get('/me', adminAuthMiddleware, adminMiddleware, async (req: Request, res
       success: true,
       data: admin,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

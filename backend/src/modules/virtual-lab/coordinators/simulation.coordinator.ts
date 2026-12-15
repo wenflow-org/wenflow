@@ -15,6 +15,7 @@ import { withTransaction } from '../../../utils/with-transaction';
 import { type GoalPathRequest } from '../../../coordinators/path.coordinator';
 import aiTeachingOrchestrator from '../../../services/ai-teaching/AITeachingCoordinator';
 import { executeSkill, virtualLearnerGoalDialogueSimulatorDefinition } from '../../../skills';
+import type { GoalLearnerSimulationOutput } from '../../../skills/simulation-goal-dialogue';
 import { type FrictionBudget } from '../../../skills/virtual-learner-shared';
 import {
 } from '../../../modules/virtual-lab/story-demand';
@@ -31,6 +32,7 @@ import { now as clockNow } from '../../../core/clock';
 import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
 import type {
   SimulationMilestone,
+  SimulatorSkillOutput,
   StageResults,
   StuckClosureAttributionRecord,
   VirtualSessionWithProfile
@@ -750,14 +752,15 @@ class SimulationOrchestrator {  readonly id = COORDINATOR_ID;
           'use proposal_evaluation to judge proposal fit and task relevance'
         ]
       }
-    });
+    }) as (GoalLearnerSimulationOutput & SimulatorSkillOutput) | null | undefined;
 
+    const envelopeNextState = output?.runtimeEnvelope?.contextUpdate?.nextState as Record<string, unknown> | null | undefined;
     return {
       success: !!output?.reply,
       output,
       // simulation-refresh：优先 envelope.contextUpdate.nextState，再回退 output.learnerState
       learnerStateFromEnvelope:
-        output?.runtimeEnvelope?.contextUpdate?.nextState
+        envelopeNextState
         || output?.learnerState
         || null,
       runtimeEnvelope: output?.runtimeEnvelope || null,

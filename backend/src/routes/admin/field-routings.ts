@@ -107,7 +107,12 @@ function projectSkillSync(
   };
 }
 
-function parseJson<T = any>(value: string | null | undefined): T | null {
+type FieldDefinitionRow = Awaited<ReturnType<typeof listFieldDefinitionsByStage>>[number];
+type RoutingRow = Awaited<ReturnType<typeof listRoutingsByAgentsAndFields>>[number];
+type ContractRow = Awaited<ReturnType<typeof listAgentContractsByStage>>[number];
+type LockState = { systemLocked?: boolean | null; structureLocked?: boolean | null };
+
+function parseJson<T = unknown>(value: string | null | undefined): T | null {
   if (!value) return null;
   try {
     return JSON.parse(value) as T;
@@ -116,7 +121,7 @@ function parseJson<T = any>(value: string | null | undefined): T | null {
   }
 }
 
-function lockSummary(field: any, routing: any | null) {
+function lockSummary(field: LockState | null | undefined, routing: LockState | null | undefined) {
   const systemLocked = Boolean(field?.systemLocked) || Boolean(routing?.systemLocked);
   const structureLocked = systemLocked || Boolean(field?.structureLocked) || Boolean(routing?.structureLocked);
   let level: 'system-locked' | 'structure-locked' | 'fully-editable' = 'fully-editable';
@@ -125,7 +130,7 @@ function lockSummary(field: any, routing: any | null) {
   return { systemLocked, structureLocked, level };
 }
 
-function serializeField(row: any) {
+function serializeField(row: FieldDefinitionRow) {
   return {
     id: row.id,
     fieldId: row.fieldId,
@@ -153,7 +158,7 @@ function serializeField(row: any) {
   };
 }
 
-function serializeRouting(row: any) {
+function serializeRouting(row: RoutingRow) {
   return {
     id: row.id,
     agentId: row.agentId,
@@ -173,7 +178,7 @@ function serializeRouting(row: any) {
   };
 }
 
-function serializeContract(row: any) {
+function serializeContract(row: ContractRow) {
   return {
     id: row.id,
     agentId: row.agentId,
@@ -952,7 +957,7 @@ router.get('/changes', async (req: Request, res: Response) => {
   const fieldId = typeof req.query.fieldId === 'string' && req.query.fieldId.trim() ? req.query.fieldId.trim() : undefined;
   const agentId = typeof req.query.agentId === 'string' && req.query.agentId.trim() ? req.query.agentId.trim() : undefined;
 
-  let stageWhere: any = {};
+  let stageWhere: Parameters<typeof listNodeConfigChanges>[0] = {};
   if (stage) {
     const [contracts, fields] = await Promise.all([
       listAgentIdsByStage(stage),

@@ -29,7 +29,7 @@ import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';
 import { detectTeacherOverload } from '../../../modules/virtual-lab/cognitive-load';
 import { buildClassroomArtifactsText } from '../../../modules/virtual-lab/teacher-visible-content';
-import type { SimulationMilestone, StageResults, TeachingState } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationMilestone, SimulatorSkillOutput, StageResults, TeachingState } from '../../../modules/virtual-lab/vlab-types';
 import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
 import {
@@ -74,6 +74,7 @@ import {
   auditGroundingCompliance,
   clampLearnerStateToJudgment,
   reconcileKnowledgeBoardWithJudgment,
+  type JudgeGroundingLike,
   type LearningClosureDecision,
 } from './simulation.learn.steps';
 import { VirtualSessionLeaseBusyError } from './simulation.errors';
@@ -649,7 +650,7 @@ export async function executeLearningStep(
       message: lastAssistantMessage,
       tolerance: profile.profile?.cognitiveLoadTolerance ?? null,
     });
-    let epistemicGrounding: any = null;
+    let epistemicGrounding: JudgeGroundingLike = null;
     try {
       // P1-7：判决器内容失明——此前 payload 只有画像/任务/看板，判决器看不到"老师本轮讲了什么"，
       // 却要对"本轮能否做对当前这一步"下判决，模拟器又必须服从（simulator yaml:91）。
@@ -663,7 +664,7 @@ export async function executeLearningStep(
         })),
         lastTeacherMessage: lastAssistantMessage,
       };
-      const groundingRaw: any = await executeSkill(virtualLearnerEpistemicGroundingDefinition, {
+      const groundingRaw = await executeSkill(virtualLearnerEpistemicGroundingDefinition, {
         // 路由身份（2026-10-04）：扮演类技能以 VL 本人 userId 解析——user_api_configs 的
         // agnes 绑定（独立 RPM 桶）只在「调用链从用户自有 provider 起步」时生效，批跑以
         // admin 身份调用会永远回落平台 ds。技能内透传给 callPrompt 的 context.userId。
@@ -688,7 +689,10 @@ export async function executeLearningStep(
         ...(pendingCheckpoint ? { pendingCheckpoint } : {}),
         previousLearnerState: mergedLearnerState,
         ...(controlledError.forced ? { forcedCorrectness: controlledError } : {}),
-      });
+      }) as {
+        output?: { epistemicGrounding?: JudgeGroundingLike } | null;
+        epistemicGrounding?: JudgeGroundingLike;
+      } | null | undefined;
       epistemicGrounding = groundingRaw?.output?.epistemicGrounding || groundingRaw?.epistemicGrounding || null;
       // 判决器忽略编排层指令（比如旧版本 prompt 未同步）时兜底覆写，保证采样语义可测量。
       // targetConcept 为空时保留判决器自己定位的卡点/错误模式，别把具体性抹掉。
@@ -796,7 +800,7 @@ export async function executeLearningStep(
       turnIndex: runtimeTurns,
       turnBudget: LEARN_LEARNER_SOFT_TURN_BUDGET,
       frictionBudget: getSessionFrictionBudget(session),
-    }));
+    })) as SimulatorSkillOutput | null | undefined;
 
     const resolvedLearnState = resolveSimLearnerState(virtualReplyOutput);
     // P1-4：判决服从核验——virtualReplyResult 组装时对 blockedConcept 与 reply 做一致性检查。
@@ -905,7 +909,7 @@ export async function executeLearningStep(
       ? await ctx.resolveTeachingRevision(teachingSessionId, session.userId, learningState.teachingRevision)
       : undefined;
     
-    const turnState: Record<string, any> = { taskRuntime, sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, nextMilestoneIdx, nextTaskIdx, teachingSessionId, teachingRevision, learningState, stageResults, profile, virtualReplyResult, virtualReplyOutput, pendingCheckpoint, experimentArm, learnTurnBudget, startTime, extensionProbe, advisoryResponse, mergedLearnerState, clampedLearnState, groundingCompliance, controlledError, heldMisconception, overloadSignal, epistemicGrounding, memoryRecall, temporalContext, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask };
+    const turnState: Record<string, unknown> = { taskRuntime, sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, nextMilestoneIdx, nextTaskIdx, teachingSessionId, teachingRevision, learningState, stageResults, profile, virtualReplyResult, virtualReplyOutput, pendingCheckpoint, experimentArm, learnTurnBudget, startTime, extensionProbe, advisoryResponse, mergedLearnerState, clampedLearnState, groundingCompliance, controlledError, heldMisconception, overloadSignal, epistemicGrounding, memoryRecall, temporalContext, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask };
     const turnOutcome = await executeLearningSessionTurn(ctx, turnState);
     if (turnOutcome.earlyReturn) return turnOutcome.earlyReturn;
     return finalizeLearningStepOutcome(ctx, turnState);

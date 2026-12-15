@@ -98,7 +98,7 @@ router.get('/agent-overview', async (_req: Request, res: Response, next: NextFun
     const archetypeByAgent = new Map<string, string>();
     for (const agentId of agentIdList) {
       const file = fileByAgent.get(agentId);
-      const archetype = (file as any)?.archetype;
+      const archetype = file?.archetype;
       if (typeof archetype === 'string' && archetype.trim()) {
         archetypeByAgent.set(agentId, archetype.trim());
       }
@@ -144,8 +144,8 @@ router.get('/agent-overview', async (_req: Request, res: Response, next: NextFun
           kind: 'skill' as const,
           displayName,
           description: manifest?.description || file?.description || null,
-          archetype: (file as any)?.archetype || null,
-          promptContract: (file as any)?.promptContract || null,
+          archetype: file?.archetype || null,
+          promptContract: file?.promptContract || null,
           stage: AGENT_STAGE_MAP[agentId] || null,
           sources,
           health,

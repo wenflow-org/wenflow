@@ -12,6 +12,7 @@
  * 取真实墙钟；入口用 `assertDateSimulationAllowedForSession` 拒绝「黑盒会话 + 日期模拟」。
  */
 import prisma from '../../../config/database';
+import type { Prisma } from '@prisma/client';
 import { safeJsonParse } from '../../../utils/safe-json';
 import {
   getAppTimeZone,
@@ -113,19 +114,19 @@ export interface SimulatedDayDeps {
   getDailyQuota: (userId: string, options: { now: Date }) => Promise<ReviewDailyState>;
   getDueTraces: (userId: string, options: { now: Date; limit: number }) => Promise<Array<{ conceptKey: string }>>;
   getRetentionSnapshot: (userId: string, now: Date) => Promise<Array<{ stability: string; retention: number; lastSeenAt: Date | null }>>;
-  findTasks: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
-  findSessions: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
-  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, any>>>;
+  findTasks: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+  findSessions: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
+  findEvidence: (args: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>;
 }
 
 const defaultDeps: SimulatedDayDeps = {
   getAggregatedState: (userId, options) => learningStateService.getAggregatedState(userId, options),
   getDailyQuota: (userId, options) => reviewQuotaService.getDailyState(userId, options),
-  getDueTraces: (userId, options) => memoryTraceService.getDueTraces(userId, options) as any,
-  getRetentionSnapshot: (userId, now) => memoryTraceService.getRetentionSnapshot(userId, now) as any,
-  findTasks: (args) => prisma.subtasks.findMany(args as any) as any,
-  findSessions: (args) => prisma.teaching_sessions.findMany(args as any) as any,
-  findEvidence: (args) => prisma.learner_evidence.findMany(args as any) as any,
+  getDueTraces: (userId, options) => memoryTraceService.getDueTraces(userId, options),
+  getRetentionSnapshot: (userId, now) => memoryTraceService.getRetentionSnapshot(userId, now),
+  findTasks: (args) => prisma.subtasks.findMany(args as Prisma.subtasksFindManyArgs),
+  findSessions: (args) => prisma.teaching_sessions.findMany(args as Prisma.teaching_sessionsFindManyArgs),
+  findEvidence: (args) => prisma.learner_evidence.findMany(args as Prisma.learner_evidenceFindManyArgs),
 };
 
 /* ============ 纯函数（可单测） ============ */
@@ -523,10 +524,10 @@ export async function buildDayTimeline(
 /** 纯函数：按课表把时钟推进 days 个"上课日"（返回 null = 已到上限/课表为空）。 */
 export function planClockAdvance(
   clock: SimulationClockView,
-  rawClock: Record<string, any> | null | undefined,
+  rawClock: Record<string, unknown> | null | undefined,
   days: number,
   now: Date = new Date(),
-): { indexes: number[]; nextClock: Record<string, any> } | null {
+): { indexes: number[]; nextClock: Record<string, unknown> } | null {
   const want = Math.max(1, Math.trunc(days) || 1);
   const indexes = collectCourseDayIndexes(clock.baseDate, clock.dayIndex, clock.courseWeekdays, want, clock.timezone)
     // 上限只受模拟自身的天数约束（maxSimulatedDays），**不受真实时钟约束**：
@@ -535,7 +536,8 @@ export function planClockAdvance(
     .filter((index) => index <= clock.maxSimulatedDays);
   if (!indexes.length) return null;
 
-  const history = Array.isArray(rawClock?.history) ? [...rawClock!.history] : [];
+  const rawHistory = rawClock?.history;
+  const history: unknown[] = Array.isArray(rawHistory) ? [...rawHistory] : [];
   for (const index of indexes) {
     const win = resolveDayWindow(clock.baseDate, index, clock.timezone);
     history.push({
@@ -669,11 +671,11 @@ class SimulatedDayService {
         select: { profile: true },
       }).catch(() => null),
     ]);
-    const stageResults = safeJsonParse<Record<string, any>>(session.stageResults, {});
-    const profileData = safeJsonParse<Record<string, any>>(profile?.profile, {});
+    const stageResults = safeJsonParse<Record<string, unknown>>(session.stageResults, {});
+    const profileData = safeJsonParse<Record<string, unknown>>(profile?.profile, {});
     return resolveSimulationClock({
-      stageResultsClock: stageResults?.simulationClock ?? null,
-      profileClock: profileData?.simulationClock ?? null,
+      stageResultsClock: (stageResults?.simulationClock ?? null) as SimulationClockInput['stageResultsClock'],
+      profileClock: (profileData?.simulationClock ?? null) as SimulationClockInput['profileClock'],
       settings: settings.dateSimulation,
       sessionCreatedAt: session.createdAt,
       sessionStatus: session.status,
@@ -702,11 +704,11 @@ class SimulatedDayService {
     override?: TemporalContextOverride | null,
   ): Promise<TemporalContext | null> {
     const settings = await getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS }));
-    const stageResults = safeJsonParse<Record<string, any>>(session.stageResults, {});
-    const profileData = safeJsonParse<Record<string, any>>(session.virtual_learner_profiles?.profile, {});
+    const stageResults = safeJsonParse<Record<string, unknown>>(session.stageResults, {});
+    const profileData = safeJsonParse<Record<string, unknown>>(session.virtual_learner_profiles?.profile, {});
     const clock = resolveSimulationClock({
-      stageResultsClock: stageResults?.simulationClock ?? null,
-      profileClock: profileData?.simulationClock ?? null,
+      stageResultsClock: (stageResults?.simulationClock ?? null) as SimulationClockInput['stageResultsClock'],
+      profileClock: (profileData?.simulationClock ?? null) as SimulationClockInput['profileClock'],
       settings: settings.dateSimulation,
       sessionCreatedAt: session.createdAt,
     });

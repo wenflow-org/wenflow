@@ -1,5 +1,45 @@
-import type { DurableDomainEvent } from './contracts';
+import type { DurableDomainEvent, DurableEventType } from './contracts';
 import { notifyOutboxActivity } from './outbox-wake';
+
+type OutboxCreateInput = {
+  data: {
+    id: string;
+    eventType: string;
+    schemaVersion: number;
+    aggregateType: string;
+    aggregateId: string;
+    aggregateVersion: number | null;
+    userId: string | null;
+    source: string;
+    payload: string;
+    metadata: string | null;
+    status: string;
+    availableAt: Date;
+    scheduledAt: Date | null;
+    occurredAt: Date;
+  };
+};
+
+export interface OutboxTransactionClient {
+  domain_event_outbox: {
+    create(args: OutboxCreateInput): Promise<unknown>;
+  };
+}
+
+export interface OutboxRecord {
+  id: string;
+  eventType: string;
+  schemaVersion: number;
+  aggregateType: string;
+  aggregateId: string;
+  aggregateVersion?: number | null;
+  userId?: string | null;
+  source: string;
+  payload?: string | null;
+  metadata?: string | null;
+  occurredAt: Date;
+  scheduledAt?: Date | null;
+}
 
 /**
  * #106②（2026-10-19）：outbox 时间字段拆列。
@@ -22,7 +62,7 @@ export function resolveOutboxScheduledAt(
   return event.occurredAt.getTime() > now.getTime() ? event.occurredAt : null;
 }
 
-export async function enqueueDomainEvent(tx: any, event: DurableDomainEvent): Promise<void> {
+export async function enqueueDomainEvent(tx: OutboxTransactionClient, event: DurableDomainEvent): Promise<void> {
   const now = new Date();
   await tx.domain_event_outbox.create({
     data: {
@@ -47,18 +87,18 @@ export async function enqueueDomainEvent(tx: any, event: DurableDomainEvent): Pr
   notifyOutboxActivity();
 }
 
-export function mapOutboxRecord(record: any): DurableDomainEvent {
+export function mapOutboxRecord(record: OutboxRecord): DurableDomainEvent {
   return {
     id: record.id,
-    type: record.eventType,
+    type: record.eventType as DurableEventType,
     schemaVersion: record.schemaVersion,
-    aggregateType: record.aggregateType,
+    aggregateType: record.aggregateType as DurableDomainEvent['aggregateType'],
     aggregateId: record.aggregateId,
     aggregateVersion: record.aggregateVersion,
     userId: record.userId,
     source: record.source,
-    data: JSON.parse(record.payload || '{}'),
-    metadata: record.metadata ? JSON.parse(record.metadata) : null,
+    data: JSON.parse(record.payload || '{}') as DurableDomainEvent['data'],
+    metadata: record.metadata ? JSON.parse(record.metadata) as DurableDomainEvent['metadata'] : null,
     occurredAt: record.occurredAt,
     scheduledAt: record.scheduledAt ?? null
   };

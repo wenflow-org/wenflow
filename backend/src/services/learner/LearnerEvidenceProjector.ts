@@ -4,6 +4,11 @@ import type { DurableDomainEvent } from '../../events/contracts';
 
 const CONSUMER_ID = 'learner-evidence-projector-v1';
 
+/** 事件载荷为 Record<string, unknown>：精确收窄到 string | null，保持空串/缺失回落 null 的既有语义 */
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
 function projectionKey(event: DurableDomainEvent): string {
   return event.userId ? `learner:${event.userId}:events` : `aggregate:${event.aggregateType}:${event.aggregateId}`;
 }
@@ -27,10 +32,10 @@ export class LearnerEvidenceProjector {
           eventId: event.id,
           evidenceKey: event.type,
           userId: userId,
-          pathId: data.pathId || null,
-          milestoneId: data.milestoneId || null,
-          taskId: data.taskId || null,
-          sessionId: data.sessionId || null,
+          pathId: stringOrNull(data.pathId),
+          milestoneId: stringOrNull(data.milestoneId),
+          taskId: stringOrNull(data.taskId),
+          sessionId: stringOrNull(data.sessionId),
           evidenceType: event.type,
           payload: JSON.stringify(data),
           confidence: typeof data.confidence === 'number' ? data.confidence : 1,
@@ -51,7 +56,7 @@ export class LearnerEvidenceProjector {
           projectionKey: key,
           userId: userId,
           scope: 'events',
-          pathId: data.pathId || null,
+          pathId: stringOrNull(data.pathId),
           version: 1,
           payload: JSON.stringify(payload),
           lastEventId: event.id,

@@ -28,6 +28,12 @@ function decryptStoredApiKey(value: string | undefined): string | undefined {
   return value ? (decryptSecret(value, MCP_SECRET_CONTEXT) ?? value) : value;
 }
 
+function getErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object' || !('code' in error)) return '';
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : '';
+}
+
 /**
  * 外挂服务/供应商连接（LLM provider）。
  *
@@ -70,7 +76,11 @@ export interface IMcpToolConfig {
   transport?: 'http' | 'mcp';
   endpoint: string;
   apiKey?: string;
-  config?: Record<string, any>;
+  config?: {
+    timeout?: number;
+    toolsTtlMs?: number;
+    [key: string]: unknown;
+  };
   enabled: boolean;
   userAccessible?: boolean;
 }
@@ -201,15 +211,16 @@ export class McpGateway {
   /**
    * 替换环境变量
    */
-  private replaceEnvVars(obj: any): void {
+  private replaceEnvVars(obj: Record<string, unknown>): void {
     for (const key in obj) {
-      if (typeof obj[key] === 'string') {
-        obj[key] = obj[key].replace(/\$\{([^}]+)\}/g, (match, varName) => {
+      const value = obj[key];
+      if (typeof value === 'string') {
+        obj[key] = value.replace(/\$\{([^}]+)\}/g, (match, varName) => {
           const [name, defaultValue] = varName.split(':-');
           return process.env[name] || defaultValue || match;
         });
-      } else if (typeof obj[key] === 'object' && obj[key] !== null) {
-        this.replaceEnvVars(obj[key]);
+      } else if (typeof value === 'object' && value !== null) {
+        this.replaceEnvVars(value as Record<string, unknown>);
       }
     }
   }
@@ -229,7 +240,7 @@ export class McpGateway {
    * 1. `tools[]` 中 id 精确匹配（含已下线的本机进程条目——调用会显式报错）；
    * 2. `<serverId>:<toolName>`，且 serverId 命中一个 transport='mcp' 的条目时，走真 MCP 调用。
    */
-  async callTool(toolId: string, params: any, options: { signal?: AbortSignal } = {}): Promise<any> {
+  async callTool(toolId: string, params: unknown, options: { signal?: AbortSignal } = {}): Promise<unknown> {
     const tool = this.getTool(toolId);
     if (tool) {
       return this.callConfiguredTool(tool, params, { signal: options.signal });
@@ -260,14 +271,14 @@ export class McpGateway {
 
   async callConfiguredTool(
     tool: IMcpToolConfig,
-    params: any,
+    params: unknown,
     options: {
       privateNetworkPolicy?: 'runtime' | 'public-only';
       signal?: AbortSignal;
       /** transport='mcp' 时必填：服务端工具名 */
       mcpToolName?: string;
     } = {}
-  ): Promise<any> {
+  ): Promise<unknown> {
     if (!tool.enabled) {
       throw Object.assign(new Error(`工具 ${tool.id} 不存在或未启用`), {
         code: 'MCP_TOOL_DISABLED'
@@ -290,7 +301,7 @@ export class McpGateway {
 
     try {
       // 远程工具调用（apiKey 落盘为密文，调用时解密；明文/用户级已解密值幂等直通）
-      const response = await safeHttpRequest<any>(tool.endpoint, {
+      const response = await safeHttpRequest<unknown>(tool.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -310,14 +321,15 @@ export class McpGateway {
       }
 
       return response.data;
-    } catch (error: any) {
-      if (error?.code?.startsWith?.('MCP_')) throw error;
+    } catch (error: unknown) {
+      const code = getErrorCode(error);
+      if (code.startsWith('MCP_')) throw error;
       if (error instanceof UnsafeUrlError) {
         throw Object.assign(new Error('MCP 工具地址不允许访问'), {
           code: 'MCP_TOOL_ENDPOINT_FORBIDDEN'
         });
       }
-      if (error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT' || error?.code === 'ESOCKETTIMEDOUT') {
+      if (code === 'ECONNABORTED' || code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') {
         throw Object.assign(new Error('MCP 上游工具响应超时'), {
           code: 'MCP_UPSTREAM_TIMEOUT'
         });
@@ -386,8 +398,8 @@ export class McpGateway {
       const tools = await client.listTools();
       this.mcpToolsCache.set(server.id, { tools, fetchedAt: Date.now() });
       return tools;
-    } catch (error: any) {
-      if (error?.code?.startsWith?.('MCP_')) throw error;
+    } catch (error: unknown) {
+      if (getErrorCode(error).startsWith('MCP_')) throw error;
       throw Object.assign(new Error(`MCP server ${serverId} 工具发现失败`), {
         code: 'MCP_UPSTREAM_UNAVAILABLE'
       });
@@ -398,9 +410,9 @@ export class McpGateway {
   private async callMcpServerTool(
     server: IMcpToolConfig,
     toolName: string | undefined,
-    params: any,
+    params: unknown,
     options: { privateNetworkPolicy?: 'runtime' | 'public-only'; signal?: AbortSignal } = {}
-  ): Promise<any> {
+  ): Promise<unknown> {
     if (!toolName || !toolName.trim()) {
       throw Object.assign(
         new Error(`调用 MCP server ${server.id} 需指定工具名，形如 ${server.id}:<toolName>`),
@@ -418,18 +430,19 @@ export class McpGateway {
       const client = this.createMcpClient(server, options);
       await client.initialize();
       result = await client.callTool(toolName.trim(), args);
-    } catch (error: any) {
-      if (error?.code === 'MCP_ENDPOINT_FORBIDDEN') {
+    } catch (error: unknown) {
+      const code = getErrorCode(error);
+      if (code === 'MCP_ENDPOINT_FORBIDDEN') {
         throw Object.assign(new Error('MCP 工具地址不允许访问'), {
           code: 'MCP_TOOL_ENDPOINT_FORBIDDEN'
         });
       }
-      if (error?.code === 'MCP_UNAUTHORIZED') {
+      if (code === 'MCP_UNAUTHORIZED') {
         throw Object.assign(new Error('MCP server 鉴权失败'), {
           code: 'MCP_TOOL_CONFIG_INVALID'
         });
       }
-      if (error?.code?.startsWith?.('MCP_')) throw error;
+      if (code.startsWith('MCP_')) throw error;
       throw Object.assign(new Error('MCP 上游工具暂时不可用'), {
         code: 'MCP_UPSTREAM_UNAVAILABLE'
       });

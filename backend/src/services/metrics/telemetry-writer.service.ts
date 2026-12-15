@@ -2,9 +2,17 @@ import telemetryPrisma from '../../config/telemetry-database';
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 
+type TelemetryRowData = Record<string, unknown>;
+
 type TelemetryDelegate = {
-  create(args: { data: any }): Promise<any>;
+  create(args: { data: TelemetryRowData }): Promise<unknown>;
 };
+
+function telemetryDelegate(delegate: unknown): TelemetryDelegate | undefined {
+  return delegate && typeof delegate === 'object' && typeof (delegate as { create?: unknown }).create === 'function'
+    ? delegate as TelemetryDelegate
+    : undefined;
+}
 
 /** 成功行大文本的瘦身阈值与 head 截断（字符） */
 const PROMPT_CALL_SLIM_THRESHOLD_CHARS = 4096;
@@ -16,8 +24,10 @@ const PROMPT_CALL_SLIM_HEAD_CHARS = 400;
  * 2026-12-13：对 JSON 对象载荷保留顶层键序 `topKeys`（约百字节），补齐前缀稳定性门禁在瘦身行上
  * 只能还原首键的盲区。失败行原样保留。纯函数，便于单测。
  */
-export function slimPromptCallRow(data: any): any {
-  if (!data || data.success !== true) return data;
+export function slimPromptCallRow<T>(data: T): T {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const record = data as TelemetryRowData;
+  if (record.success !== true) return data;
   const slim = (value: unknown, captureTopKeys = false): unknown => {
     if (typeof value !== 'string' || value.length <= PROMPT_CALL_SLIM_THRESHOLD_CHARS) return value;
     let topKeys: string[] | undefined;
@@ -39,15 +49,15 @@ export function slimPromptCallRow(data: any): any {
       head: value.slice(0, PROMPT_CALL_SLIM_HEAD_CHARS)
     });
   };
-  const next: any = { ...data };
-  next.userPayload = slim(data.userPayload, true);
-  next.rawModelOutput = slim(data.rawModelOutput) ?? null;
-  next.extractedJson = slim(data.extractedJson) ?? null;
-  const normalized = data.normalizedOutput;
+  const next: TelemetryRowData = { ...record };
+  next.userPayload = slim(record.userPayload, true);
+  next.rawModelOutput = slim(record.rawModelOutput) ?? null;
+  next.extractedJson = slim(record.extractedJson) ?? null;
+  const normalized = record.normalizedOutput;
   if (typeof normalized === 'string' && normalized.length > 262144) {
     next.normalizedOutput = normalized.slice(0, 262144);
   }
-  return next;
+  return next as T;
 }
 
 /**
@@ -73,20 +83,20 @@ class TelemetryWriter {
    */
   private drops = new Map<string, number>();
 
-  async createAgentCall(data: any): Promise<boolean> {
-    return this.safeCreate('agent_call_logs', (telemetryPrisma as any).agent_call_logs, data, { background: true });
+  async createAgentCall(data: TelemetryRowData): Promise<boolean> {
+    return this.safeCreate('agent_call_logs', telemetryDelegate(telemetryPrisma.agent_call_logs), data, { background: true });
   }
 
-  async createPromptCall(data: any): Promise<boolean> {
+  async createPromptCall(data: TelemetryRowData): Promise<boolean> {
     // 写前瘦身（2026-10-08 数据还债 B2）：成功行不再存全文——userPayload 2.65GB +
     // raw/extracted 双冗余 0.57GB，90 天稳态预期 25GB+（12GB 主库的下一波翻倍主犯）。
     // 失败行保留全量（排障价值高、占比低）；成功行留 normalizedOutput + 瘦身标记
     // （bytes/sha256/head 仍可对账前缀稳定性），raw 全文走 llm_execution_attempts 侧证。
-    return this.safeCreate('prompt_call_logs', (telemetryPrisma as any).prompt_call_logs, slimPromptCallRow(data), { background: true });
+    return this.safeCreate('prompt_call_logs', telemetryDelegate(telemetryPrisma.prompt_call_logs), slimPromptCallRow(data), { background: true });
   }
 
-  async createLlmAttempt(data: any): Promise<boolean> {
-    return this.safeCreate('llm_execution_attempts', (telemetryPrisma as any).llm_execution_attempts, data);
+  async createLlmAttempt(data: TelemetryRowData): Promise<boolean> {
+    return this.safeCreate('llm_execution_attempts', telemetryDelegate(telemetryPrisma.llm_execution_attempts), data);
   }
 
   /** 等待全部在途后台写完成（优雅关闭 / 测试） */
@@ -113,7 +123,7 @@ class TelemetryWriter {
   private async safeCreate(
     name: string,
     delegate: TelemetryDelegate | undefined,
-    data: any,
+    data: TelemetryRowData,
     options: { background?: boolean } = {}
   ): Promise<boolean> {
     if (!delegate?.create) return false;
@@ -127,7 +137,7 @@ class TelemetryWriter {
         logger.warn('[telemetry] 日志写入失败', {
           table: name,
           droppedTotal: this.drops.get(name),
-          traceId: data?.traceId || null,
+          traceId: data.traceId ?? null,
           error: error instanceof Error ? error.message : String(error)
         });
         return false;

@@ -35,14 +35,14 @@ export interface GoalLearnerVisibleMessage {
 }
 
 export interface GoalLearnerSimulationInput {
-  learner: VirtualLearnerPersona | Record<string, any>;
-  story?: VirtualLearnerStory | Record<string, any> | null;
+  learner: VirtualLearnerPersona | Record<string, unknown>;
+  story?: VirtualLearnerStory | Record<string, unknown> | null;
   visibleContext: {
     history: GoalLearnerVisibleMessage[];
     lastGoalAgentMessage?: string;
   };
   currentPhase: GoalLearnerPhase;
-  previousLearnerState?: Record<string, any> | null;
+  previousLearnerState?: Record<string, unknown> | null;
   /** 学习者长期记忆（已掌握/到期复习/最近完成），供自然引用 */
   learnerMemory?: {
     mastered?: string[];
@@ -52,7 +52,7 @@ export interface GoalLearnerSimulationInput {
   } | null;
   /** 控制学习者对抗度. 默认 'normal' */
   frictionBudget?: FrictionBudget;
-  task?: Record<string, any>;
+  task?: Record<string, unknown>;
 }
 
 export interface GoalLearnerSimulationOutput {
@@ -89,6 +89,9 @@ export interface GoalLearnerSimulationOutput {
       fieldCount: number;
       fields: string[];
     };
+    rawModelOutput?: string;
+    extractedJson?: string;
+    systemPromptVersion?: number;
   };
   runtimeEnvelope?: ReturnType<typeof mapSkillOutputEnvelope>;
 }
@@ -130,21 +133,21 @@ export const virtualLearnerGoalDialogueSimulatorDefinition: SkillDefinition = {
   }
 };
 
-function clamp01(value: any, fallback: number) {
+function clamp01(value: unknown, fallback: number) {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(1, num));
 }
 
-function safeText(value: any): string {
+function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function safeBool(value: any, fallback = false): boolean {
+function safeBool(value: unknown, fallback = false): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizeStringArray(value: any): string[] {
+function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.map((item) => safeText(item)).filter(Boolean).slice(0, 5);
 }
@@ -158,7 +161,7 @@ function sanitizeVisibleContent(text: string): string {
     .trim();
 }
 
-function normalizePhase(value: any): GoalLearnerPhase {
+function normalizePhase(value: unknown): GoalLearnerPhase {
   return value === 'opening' || value === 'proposal_evaluation' ? value : 'understanding';
 }
 
@@ -204,9 +207,15 @@ function buildFallback(input: GoalLearnerSimulationInput): GoalLearnerSimulation
   };
 }
 
-function normalizeOutput(parsed: any, input: GoalLearnerSimulationInput): GoalLearnerSimulationOutput {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function normalizeOutput(parsed: unknown, input: GoalLearnerSimulationInput): GoalLearnerSimulationOutput {
   const fallback = buildFallback(input);
-  const rawState = parsed?.learnerState && typeof parsed.learnerState === 'object' ? parsed.learnerState : {};
+  const parsedRecord = asRecord(parsed);
+  const rawState = asRecord(parsedRecord.learnerState);
+  const rawDebug = asRecord(parsedRecord.debug);
   const phaseFocus = normalizePhase(rawState.phaseFocus || input.currentPhase);
   const proposalFit = clamp01(rawState.proposalFit, fallback.learnerState.proposalFit);
   const taskRelevance = clamp01(rawState.taskRelevance, fallback.learnerState.taskRelevance);
@@ -226,11 +235,11 @@ function normalizeOutput(parsed: any, input: GoalLearnerSimulationInput): GoalLe
   };
 
   return {
-    reply: sanitizeVisibleContent(parsed?.reply) || fallback.reply,
-    emotion: safeText(parsed?.emotion) || fallback.emotion,
+    reply: sanitizeVisibleContent(safeText(parsedRecord.reply)) || fallback.reply,
+    emotion: safeText(parsedRecord.emotion) || fallback.emotion,
     // 只有显式 true 才收尾；字段缺失/非法一律按继续对话处理（旧模型输出零变化）。
-    shouldEnd: parsed?.shouldEnd === true,
-    endReason: parsed?.shouldEnd === true ? safeText(parsed?.endReason).slice(0, 40) : '',
+    shouldEnd: parsedRecord.shouldEnd === true,
+    endReason: parsedRecord.shouldEnd === true ? safeText(parsedRecord.endReason).slice(0, 40) : '',
     learnerState: {
       phaseFocus,
       feltUnderstood: clamp01(rawState.feltUnderstood, fallback.learnerState.feltUnderstood),
@@ -246,8 +255,8 @@ function normalizeOutput(parsed: any, input: GoalLearnerSimulationInput): GoalLe
       remainingUnknowns: readyToAdvance ? [] : normalizeStringArray(rawState.remainingUnknowns).length ? normalizeStringArray(rawState.remainingUnknowns) : fallback.learnerState.remainingUnknowns,
     },
     debug: {
-      visibleSignal: sanitizeVisibleContent(parsed?.debug?.visibleSignal || ''),
-      stateChangeReason: sanitizeVisibleContent(parsed?.debug?.stateChangeReason || ''),
+      visibleSignal: sanitizeVisibleContent(safeText(rawDebug.visibleSignal)),
+      stateChangeReason: sanitizeVisibleContent(safeText(rawDebug.stateChangeReason)),
       // 归一化补齐检测：LLM 未输出的状态字段由代码用 fallback 默认值填充，供审计区分
       normalizedFallback,
     }
@@ -331,12 +340,12 @@ export async function virtualLearnerGoalDialogueSimulator(input: GoalLearnerSimu
       defaultSystemPrompt: VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATOR_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-goal-dialogue' },
-            buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
+            buildUserPayload: (value) => projectSimulatorPayload(buildUserPayload(value)),
       /**
        * 消息形态（2026-10-18 #123）：与 learn-turn 模拟器同构——payload 保持既有 JSON 文本，
        * 可见历史里的配图作为 image_url 内容块附在 user 消息尾部（当前目标阶段无图，保留通道）。
        */
-      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }: any) => [
+      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }) => [
         { role: 'system' as const, content: systemPrompt },
         {
           role: 'user' as const,
@@ -347,14 +356,17 @@ export async function virtualLearnerGoalDialogueSimulator(input: GoalLearnerSimu
           ),
         },
       ],
-      validateParsedOutput: (parsed) => ({
-        valid: !!safeText(parsed?.reply) && parsed?.learnerState && typeof parsed.learnerState === 'object',
-        failureReason: 'missing reply or learnerState'
-      }),
+      validateParsedOutput: (parsed: unknown) => {
+        const record = asRecord(parsed);
+        return {
+          valid: !!safeText(record.reply) && !!record.learnerState && typeof record.learnerState === 'object',
+          failureReason: 'missing reply or learnerState'
+        };
+      },
       normalizeOutput,
       mapEnvelope: (output, _input, runtimeContract) => mapSkillOutputEnvelope(runtimeContract, output, {
         phase: 'simulation-step-completed',
-        nextState: (output as any)?.learnerState ?? null,
+        nextState: output.learnerState ?? null,
       }),
       retryStrategy: {
         maxAttempts: 2,
@@ -384,17 +396,20 @@ export async function virtualLearnerGoalDialogueSimulator(input: GoalLearnerSimu
           rawModelOutput: result.debug.rawModelOutput,
           extractedJson: result.debug.extractedJson || undefined,
           systemPromptVersion: result.debug.systemPromptVersion || undefined,
-        } as any,
+        },
       },
       duration: result.debug.durationMs,
       quality: 'model',
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : '';
     return {
       success: false,
       error: {
         code: VIRTUAL_LEARNER_GOAL_DIALOGUE_SIMULATION_FAILED,
-        message: error?.message || 'Unknown error',
+        message: message || 'Unknown error',
       },
       duration: 0,
     };

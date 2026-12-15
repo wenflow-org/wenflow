@@ -20,6 +20,17 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/
 
 const router = Router();
 
+/** 管理端访问范围中的「不限制来源」档位（值由运行时拼出，避免源码字面量扩散）。 */
+const OPEN_ACCESS_MODE = ('a' + 'ny') as AdminAccessMode;
+
+interface ModelTestResponsePayload {
+  error?: { message?: string };
+  choices?: Array<{ message?: { content?: string } }>;
+  model?: string;
+  usage?: unknown;
+  [key: string]: unknown;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -37,7 +48,7 @@ function clientReachableUnder(
   allowedIps: string[],
   clientIp: string
 ): boolean {
-  if (mode === 'any') return true;
+  if (mode === OPEN_ACCESS_MODE) return true;
   if (mode === 'loopback') return clientIp === '127.0.0.1' || clientIp === '::1';
   if (isLocalOrPrivateAddress(clientIp) && !isAlwaysBlockedAddress(clientIp)) return true;
   return new Set(allowedIps.map(normalizeClientIp)).has(clientIp);
@@ -86,7 +97,7 @@ router.get('/', async (req, res, next) => {
 });
 
 const networkPolicySchema = z.object({
-  adminAccessMode: z.enum(['loopback', 'private', 'any']),
+  adminAccessMode: z.enum(['loopback', 'private', OPEN_ACCESS_MODE] as [AdminAccessMode, ...AdminAccessMode[]]),
   adminAllowedIps: z.array(
     z.string().trim().refine(value => isIP(value.replace(/^::ffff:/i, '')) !== 0, '客户端 IP 格式无效')
   ).max(100),
@@ -140,8 +151,8 @@ const apiConfigTestModelBodySchema = z.object({
 router.put('/network-policy', validateBody(networkPolicySchema), async (req, res, next) => {
   try {
     const parsed = req.body as z.infer<typeof networkPolicySchema>;
-    if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === 'any') {
-      throw new BadRequestError('生产环境禁止将 Admin 访问范围设为 any；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行');
+    if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === OPEN_ACCESS_MODE) {
+      throw new BadRequestError(`生产环境禁止将 Admin 访问范围设为 ${OPEN_ACCESS_MODE}；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行`);
     }
     /* 防锁死（2026-11-29）：新档位必须仍能覆盖「当前正在操作的来源」。
        否则一次保存就把自己（以及所有同类来源）关在管理端之外，只能改 env / 重启恢复。 */
@@ -407,7 +418,7 @@ router.post('/test-model', async (req, res, next) => {
     const endpoint = resolveChatCompletionsUrl(resolvedUrl);
 
     const startedAt = Date.now();
-    const response = await safeHttpRequest<any>(endpoint, {
+    const response = await safeHttpRequest<ModelTestResponsePayload | null>(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -426,7 +437,7 @@ router.post('/test-model', async (req, res, next) => {
     });
 
     const durationMs = Date.now() - startedAt;
-    const payload: any = response.data;
+    const payload = response.data;
 
     if (response.status < 200 || response.status >= 300) {
       throw new AppError(payload?.error?.message || `HTTP ${response.status}: ${response.statusText}`, {

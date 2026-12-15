@@ -21,6 +21,14 @@ import { AppError, BadRequestError, isAppError } from '../core/app-error';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
+interface ModelsListResponse {
+  data?: unknown;
+}
+
+interface ChatCompletionProbeResponse {
+  model?: string;
+}
+
 const router = express.Router();
 
 /**
@@ -238,7 +246,7 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
     const normalizedEndpoint = requestedEndpoint.replace(/\/+$/, '').replace(/\/v1$/, '');
 
     try {
-      const response = await safeHttpRequest<any>(`${normalizedEndpoint}/v1/models`, {
+      const response = await safeHttpRequest<ModelsListResponse>(`${normalizedEndpoint}/v1/models`, {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${resolvedApiKey}`,
@@ -256,7 +264,15 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
 
       const raw = response.data?.data;
       const models: string[] = Array.isArray(raw)
-        ? raw.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean)
+        ? (raw
+          .map((m: unknown) => (
+            typeof m === 'string'
+              ? m
+              : m && typeof m === 'object' && 'id' in m
+                ? (m as { id?: unknown }).id
+                : undefined
+          ))
+          .filter(Boolean) as string[])
         : [];
       if (!models.length) {
         throw new BadRequestError('端点未返回可用模型列表');
@@ -298,7 +314,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
         throw new BadRequestError('未提供 model，且系统未配置 AI_MODEL');
       }
 
-      const response = await safeHttpRequest<any>(resolveChatCompletionsUrl(normalizedEndpoint), {
+      const response = await safeHttpRequest<ChatCompletionProbeResponse>(resolveChatCompletionsUrl(normalizedEndpoint), {
         method: 'POST',
         body: {
           model: resolvedModel,

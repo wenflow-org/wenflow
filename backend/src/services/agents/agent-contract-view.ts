@@ -355,7 +355,7 @@ export async function validateSandboxPath(refPath: string): Promise<string | nul
     return `sandbox 路径 ${refPath} 缺少 agent 标识`;
   }
   const agentId = SANDBOX_AGENT_ALIASES[rawAgentId] || rawAgentId;
-  if (!TOP_LEVEL_AGENT_IDS.includes(agentId as any)) {
+  if (!(TOP_LEVEL_AGENT_IDS as readonly string[]).includes(agentId)) {
     return `sandbox 路径 ${refPath} 的 agent 不在顶层 5 agent 中`;
   }
   const key = rest.join('.');

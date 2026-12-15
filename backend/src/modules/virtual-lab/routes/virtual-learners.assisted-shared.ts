@@ -136,8 +136,8 @@ export async function runAssistedSessionMutationWithSimClock<T>(
     const profile = await findProfileJsonById(session.virtualProfileId).catch(() => null);
     const profileData = parseJson<Record<string, unknown>>(profile?.profile, {});
     const clock = resolveSimulationClock({
-      stageResultsClock: (stageResults as any).simulationClock ?? null,
-      profileClock: (profileData as any)?.simulationClock ?? null,
+      stageResultsClock: stageResults.simulationClock ?? null,
+      profileClock: profileData?.simulationClock ?? null,
       settings: settings.dateSimulation,
       sessionCreatedAt: session.createdAt,
     });
@@ -514,8 +514,8 @@ export async function runDayLearning(
       }
     }
     const budget = resolveSessionBudget({
-      stageResults: input.stageResults as any,
-      profileData: input.profileData as any,
+      stageResults: input.stageResults,
+      profileData: input.profileData,
     });
     const maxTurns = Math.max(1, budget.turnChunkPerLesson);
     const lessons = Math.max(1, Math.min(10, input.lessonsPerDay));

@@ -173,18 +173,18 @@ export function buildDefaultRuntimeContract(skillId: string, archetype = ''): Ru
   };
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
 export function normalizeRuntimeContract(
   value: unknown,
   options: { skillId: string; archetype?: string }
 ): RuntimeContract {
   const base = buildDefaultRuntimeContract(options.skillId, options.archetype || '');
-  const candidate = value && typeof value === 'object' ? value as any : {};
-  const businessState = candidate.businessState && typeof candidate.businessState === 'object'
-    ? candidate.businessState
-    : {};
-  const contextUpdate = candidate.contextUpdate && typeof candidate.contextUpdate === 'object'
-    ? candidate.contextUpdate
-    : {};
+  const candidate = asRecord(value);
+  const businessState = asRecord(candidate.businessState);
+  const contextUpdate = asRecord(candidate.contextUpdate);
   const phases = asStringArray(businessState.phases, base.businessState.phases);
   const terminalPhases = asStringArray(businessState.terminalPhases, base.businessState.terminalPhases)
     .filter((phase) => phases.includes(phase));

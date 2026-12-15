@@ -79,23 +79,57 @@ export function buildPathBackgroundContext(context: TeachingScenarioContext) {
   };
 }
 
+interface LearnerAnalysisSnapshot {
+  ktEstimate?: TeachingTurnOutput['analysis']['ktEstimate'];
+  emotionalState?: string | null;
+  selfAssessmentSignal?: string | null;
+  understanding?: number | null;
+  cognitiveLevel?: string | null;
+  confusionPoints?: string[] | null;
+  engagement?: number | null;
+  struggleDetected?: boolean;
+  [key: string]: unknown;
+}
+
 export function buildLearnerStateContext(
   context: TeachingScenarioContext,
-  teachingState: Record<string, any> | null | undefined,
-  latestAnalysis?: any,
+  teachingState: Record<string, unknown> | null | undefined,
+  latestAnalysis?: LearnerAnalysisSnapshot | null,
 ) {
-  const previous = teachingState?.learnerStateContext || {};
+  const rawPrevious = teachingState?.learnerStateContext;
+  const previous: Record<string, unknown> = rawPrevious && typeof rawPrevious === 'object'
+    ? rawPrevious as Record<string, unknown>
+    : {};
+  const previousFrustratedStreak = typeof previous.frustratedStreak === 'number' ? previous.frustratedStreak : 0;
   const ktEstimate = latestAnalysis?.ktEstimate;
   const frustratedStreak = latestAnalysis?.emotionalState === 'frustrated'
-    ? (previous.frustratedStreak ?? 0) + 1
+    ? previousFrustratedStreak + 1
     : 0;
-  const selfAssessmentSignal = latestAnalysis?.selfAssessmentSignal ?? previous.selfAssessmentSignal ?? null;
+  const previousSelfAssessmentSignal = typeof previous.selfAssessmentSignal === 'string'
+    ? previous.selfAssessmentSignal
+    : null;
+  const selfAssessmentSignal = latestAnalysis?.selfAssessmentSignal ?? previousSelfAssessmentSignal;
+  const previousUnderstanding = typeof previous.currentUnderstanding === 'number'
+    ? previous.currentUnderstanding
+    : null;
+  const previousCognitiveLevel = typeof previous.currentCognitiveLevel === 'string'
+    ? previous.currentCognitiveLevel
+    : null;
+  const previousConfusionPoints = Array.isArray(previous.currentConfusionPoints)
+    ? previous.currentConfusionPoints as string[]
+    : [];
+  const previousEmotionalState = typeof previous.emotionalState === 'string'
+    ? previous.emotionalState
+    : null;
+  const previousEngagement = typeof previous.engagement === 'number'
+    ? previous.engagement
+    : null;
   return {
-    currentUnderstanding: latestAnalysis?.understanding ?? previous.currentUnderstanding ?? null,
-    currentCognitiveLevel: latestAnalysis?.cognitiveLevel || previous.currentCognitiveLevel || null,
-    currentConfusionPoints: latestAnalysis?.confusionPoints || previous.currentConfusionPoints || [],
-    emotionalState: latestAnalysis?.emotionalState || previous.emotionalState || null,
-    engagement: latestAnalysis?.engagement ?? previous.engagement ?? null,
+    currentUnderstanding: latestAnalysis?.understanding ?? previousUnderstanding,
+    currentCognitiveLevel: latestAnalysis?.cognitiveLevel || previousCognitiveLevel,
+    currentConfusionPoints: latestAnalysis?.confusionPoints || previousConfusionPoints,
+    emotionalState: latestAnalysis?.emotionalState || previousEmotionalState,
+    engagement: latestAnalysis?.engagement ?? previousEngagement,
     struggleDetected: previous.struggleDetected === true,
     frustratedStreak,
     selfAssessmentSignal,
@@ -104,7 +138,7 @@ export function buildLearnerStateContext(
   };
 }
 
-export function extractTeachingStateMetrics(teachingState: Record<string, any> | null | undefined): LearningStateMetrics | null {
+export function extractTeachingStateMetrics(teachingState: Record<string, unknown> | null | undefined): LearningStateMetrics | null {
   return learningStateService.coerceMetrics(teachingState);
 }
 
@@ -144,8 +178,8 @@ export function deriveTeachingRuntimeSignals(context: TeachingScenarioContext) {
 export function buildTeachingControlContext(
   stage: LearnStage,
   context: TeachingScenarioContext,
-  learnerStateContext: Record<string, any>,
-  sessionArtifacts: Record<string, any>,
+  learnerStateContext: Record<string, unknown>,
+  sessionArtifacts: Record<string, unknown>,
 ) {
   const canTriggerPeer = stage === 'intervention' || learnerStateContext.struggleDetected === true;
   const runtimeSignals = deriveTeachingRuntimeSignals(context);
@@ -187,7 +221,7 @@ export function buildTeachingControlContext(
 export function buildClassroomEvent(
   type: string,
   summary: string,
-  payload: Record<string, any> = {},
+  payload: Record<string, unknown> = {},
 ) {
   return {
     type,
@@ -266,14 +300,20 @@ export function determineNextStage(params: {
 }
 
 export function buildClassroomContext(params: {
-  previousState: Record<string, any> | null | undefined;
+  previousState: Record<string, unknown> | null | undefined;
   stage: LearnStage;
   stageReason: string;
   teachingOutput?: TeachingTurnOutput | null;
   learnerMessage: string;
   context: TeachingScenarioContext;
   knowledgeState: TeachingKnowledgePointState[];
-  learnerStateContext: Record<string, any>;
+  learnerStateContext: {
+    currentConfusionPoints?: string[];
+    emotionalState?: string | null;
+    engagement?: number | null;
+    struggleDetected?: boolean;
+    [key: string]: unknown;
+  };
   peerTriggered?: boolean;
   peerMessage?: string;
 }) {
@@ -288,7 +328,10 @@ export function buildClassroomContext(params: {
     learnerStateContext,
     peerTriggered,
   } = params;
-  const previousClassroom = previousState?.classroomContext || {};
+  const rawPreviousClassroom = previousState?.classroomContext;
+  const previousClassroom = rawPreviousClassroom && typeof rawPreviousClassroom === 'object'
+    ? rawPreviousClassroom as { focus?: { currentKnowledgePoint?: string | null } }
+    : {};
   const currentFocus = teachingOutput?.knowledge?.currentPoint
     || previousClassroom?.focus?.currentKnowledgePoint
     || knowledgeState.find((point) => point.status === 'learning')?.name
@@ -352,8 +395,8 @@ export function buildClassroomContext(params: {
 }
 
 export function buildTeachingStateWithArtifacts(
-  teachingState: Record<string, any> | null | undefined,
-  sessionArtifacts: Record<string, any>
+  teachingState: Record<string, unknown> | null | undefined,
+  sessionArtifacts: Record<string, unknown>
 ) {
   return {
     ...(teachingState || {}),

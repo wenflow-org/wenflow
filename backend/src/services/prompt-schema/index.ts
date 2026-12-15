@@ -550,7 +550,7 @@ function extractWfBlocks(body: string): WfBlock[] {
 // 不再需要 wf-* 块这第二份重复声明。
 
 /** 把示例 JSON 的一个 value 推断为 WfField 的类型/枚举/语义 */
-function inferFieldFromValue(value: any): {
+function inferFieldFromValue(value: unknown): {
   valueType: string | null;
   enumValues?: string[];
   note: string;
@@ -577,7 +577,7 @@ function inferFieldFromValue(value: any): {
 }
 
 /** 递归遍历示例 JSON，产出扁平字段列表（点路径 + 数组用 [] 表示） */
-function flattenJsonSchema(obj: any, prefix: string, out: WfField[]): void {
+function flattenJsonSchema(obj: unknown, prefix: string, out: WfField[]): void {
   if (Array.isArray(obj)) {
     // 数组：取首元素作为元素结构样本
     if (obj.length > 0 && obj[0] && typeof obj[0] === 'object') {
@@ -586,9 +586,10 @@ function flattenJsonSchema(obj: any, prefix: string, out: WfField[]): void {
     return;
   }
   if (!obj || typeof obj !== 'object') return;
-  for (const key of Object.keys(obj)) {
+  const record = obj as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
     const path = prefix ? `${prefix}.${key}` : key;
-    const value = obj[key];
+    const value = record[key];
     const info = inferFieldFromValue(value);
     out.push({ path, valueType: info.valueType, enumValues: info.enumValues, note: info.note });
     // 递归嵌套对象/对象数组
@@ -607,7 +608,7 @@ function flattenJsonSchema(obj: any, prefix: string, out: WfField[]): void {
  * prompt 里的示例 JSON 含非法片段（a|b|c、0-1、1-6、注释、尾逗号），
  * 标准 JSON.parse 会失败，这里把这些“值模式”先转成带引号的字符串占位再 parse。
  */
-function lenientParseJson(jsonText: string): any | null {
+function lenientParseJson(jsonText: string): unknown {
   let s = jsonText
     .replace(/\/\/[^\n]*/g, '') // 行注释
     .replace(/\/\*[\s\S]*?\*\//g, ''); // 块注释

@@ -248,6 +248,19 @@ interface PathMilestoneLike {
   [key: string]: unknown;
 }
 
+interface PathPlanningRawOutput {
+  name: string;
+  summary?: unknown;
+  pathDeliverable?: unknown;
+  totalMilestones?: number;
+  estimatedHours?: unknown;
+  estimatedWeeks?: unknown;
+  cognitiveCore?: PathOutput['cognitiveCore'];
+  cognitiveDesign?: PathOutput['cognitiveDesign'];
+  topology?: unknown;
+  milestones?: Array<MilestoneOutput & PathMilestoneLike>;
+}
+
 const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
 const TOPOLOGY_CONFIDENCE_MIN = 0.75;
 
@@ -697,7 +710,8 @@ ${replan ? renderReplanSection(replan) : ''}
         buildUserPayload: () => decisionTopologyHint
           ? `${userPayload}\n\n【前置拓扑判定参考】独立判定建议 topology="${decisionTopologyHint}"；如无充分反证请优先采用，不要随意改报 subject 以豁免交付物与核心概念复用约束。`
           : userPayload,
-    normalizeOutput: (pathData) => {
+    normalizeOutput: (rawPathData) => {
+      const pathData = rawPathData as PathPlanningRawOutput;
       // estimatedHours 合法性收敛：非有限/负值/超合理上限 → 置 null（让下游 0 兜底）。
       // 保留 1 位小数：骨架期总学时是各阶段学时之和，此前取整会把 0.4h 的课标成 1h。
       const clampHours = (v: unknown): number | null => {
@@ -761,7 +775,7 @@ ${replan ? renderReplanSection(replan) : ''}
         budgetConservation: conservation.report,
         // materialRefs 在**这里**做逐字核对（normalizeOutput 拿得到 input 侧的投影资料）：
         // coerce 只影响契约校验，真正落库的是本函数的产物。
-        milestones: (Array.isArray(pathData.milestones) ? pathData.milestones : []).map((milestone: PathMilestoneLike) => {
+        milestones: (Array.isArray(pathData.milestones) ? pathData.milestones : []).map((milestone) => {
           if (!milestone || typeof milestone !== 'object') return milestone;
           const refs = normalizeMaterialRefs(milestone.materialRefs, promptMaterials);
           const next = { ...milestone };
@@ -777,13 +791,14 @@ ${replan ? renderReplanSection(replan) : ''}
     },
     coerceParsedForContract: (parsed: unknown) => coercePathPlanningParsed(parsed, promptMaterials),
     validateParsedOutput: (parsed) => {
+      const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       const base = validatePathPlanningOutput(parsed, expectedMilestones, expectedMilestoneRange, forcedMilestones);
       // 阶段数软提示（2026-12-09）：上游 milestoneRange / targetMilestones 已降级为 warning，
       // 这里把它记进日志供复盘——不消费掉等于白算，评审也就看不到「模型偏离了上游体量预期」。
       if (base.valid && Array.isArray(base.warnings) && base.warnings.length) {
         logger.info('[path-planning] 阶段数软提示（不重调）', {
           warnings: base.warnings,
-          milestones: Array.isArray(parsed?.milestones) ? parsed.milestones.length : 0,
+          milestones: Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0,
           hint: expectedMilestoneRange,
           triggerSource: (input.metadata?.replan as ReplanLike | undefined)?.triggerSource ?? null,
         });
@@ -796,7 +811,7 @@ ${replan ? renderReplanSection(replan) : ''}
       if (clarification && isClarificationEnforceEnabled()) {
         const audit = auditMilestoneRationales(readMilestonesForRationaleAudit(parsed), clarification, {
           // 拓扑策略：没有单一收口作品的拓扑（教材/多单元）不强制末阶段 serves=stopping。
-          requireStopping: resolvePathTopologyPolicy(parsed?.topology).requiresStoppingRationale,
+          requireStopping: resolvePathTopologyPolicy(parsedRecord.topology).requiresStoppingRationale,
         });
         if (!audit.ok) {
           return {

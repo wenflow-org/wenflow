@@ -134,7 +134,7 @@ export interface SessionOpeningScene {
     summary: string | null;
     retrievalCue: string | null;
     unresolved: string[];
-    /** 位置关系：same-milestone-prev-task / prev-milestone / same-task / last-any */
+    /** 位置关系：same-milestone-prev-task / prev-milestone / same-task / lastAny */
     relation?: string | null;
     sourceStage?: number | null;
     sourceTitle?: string | null;
@@ -177,7 +177,7 @@ export interface ProcessStudentMessageOptions {
    * 幂等账本存什么：默认存回合原始载荷（/messages、/continue 由调用方重放时投影）；
    * 检查点提交传入本函数，把载荷改写成检查点对外结果（{passed,feedback,revision}）。
    */
-  settlementResult?: (base: Record<string, any>) => Record<string, any>;
+  settlementResult?: (base: Record<string, unknown>) => object;
 }
 
 export class AITeachingOrchestrator {
@@ -400,7 +400,7 @@ export class AITeachingOrchestrator {
 
         const artifacts = (() => {
           // prisma select 返回的是 JSON 字符串（与 paused 巡检同口径先解析）
-          let teachingState: Record<string, any> | null = null;
+          let teachingState: Record<string, unknown> | null = null;
           try {
             teachingState = session.teachingState ? JSON.parse(String(session.teachingState)) : null;
           } catch {
@@ -477,7 +477,7 @@ export class AITeachingOrchestrator {
     });
 
     for (const session of pausedSessions) {
-      let teachingState: Record<string, any> | null = null;
+      let teachingState: Record<string, unknown> | null = null;
       try {
         teachingState = JSON.parse(session.teachingState || '{}');
       } catch {

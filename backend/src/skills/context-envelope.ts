@@ -86,7 +86,7 @@ function contextModeValue(value: unknown): RuntimeContextMode | undefined {
     : undefined;
 }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -183,13 +183,15 @@ export function mergeContextEnvelopes(
   return result;
 }
 
-function readLegacyContainer(input: any): Record<string, any>[] {
+function readLegacyContainer(input: unknown): Record<string, unknown>[] {
+  const root = isRecord(input) ? input : {};
+  const nestedInput = isRecord(root.input) ? root.input : {};
   return [
-    input?.context,
-    input?.input?.context,
-    input?.pluginContext,
-    input?.metadata,
-    input?.input?.metadata,
+    root.context,
+    nestedInput.context,
+    root.pluginContext,
+    root.metadata,
+    nestedInput.metadata,
   ].filter(isRecord);
 }
 

@@ -53,16 +53,22 @@ export const DEFAULT_SIMULATION_AGENT_CONFIG: SimulationAgentConfig = {
   goalReadyConfidenceThreshold: 0.85
 };
 
-function parseJsonSafe(raw: string | null | undefined): any | null {
+function parseJsonSafe(raw: string | null | undefined): unknown | null {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
 }
 
-function normalizeStringArray(value: any, fallback: string[]): string[] {
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function normalizeStringArray(value: unknown, fallback: string[]): string[] {
   if (!Array.isArray(value)) return fallback;
   const next = value
     .map((item) => typeof item === 'string' ? item.trim() : '')
@@ -70,15 +76,13 @@ function normalizeStringArray(value: any, fallback: string[]): string[] {
   return next.length > 0 ? next : fallback;
 }
 
-function normalizeBoolean(value: any, fallback: boolean): boolean {
+function normalizeBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizePathAgentInputConfig(value: any): PathAgentInputConfig {
-  const candidate = value && typeof value === 'object' ? value : {};
-  const normalizedInput = candidate.normalizedInput && typeof candidate.normalizedInput === 'object'
-    ? candidate.normalizedInput
-    : {};
+function normalizePathAgentInputConfig(value: unknown): PathAgentInputConfig {
+  const candidate = asRecord(value);
+  const normalizedInput = asRecord(candidate.normalizedInput);
 
   return {
     version: typeof candidate.version === 'string' && candidate.version.trim()
@@ -101,8 +105,8 @@ export async function getPathAgentInputConfig(): Promise<PathAgentInputConfig> {
     where: { agentName: PATH_AGENT_CONFIG_KEY }
   });
 
-  const parsed = parseJsonSafe(row?.extraConfig);
-  return normalizePathAgentInputConfig(parsed?.pathAgentInputConfig);
+  const parsed = asRecord(parseJsonSafe(row?.extraConfig));
+  return normalizePathAgentInputConfig(parsed.pathAgentInputConfig);
 }
 
 export async function savePathAgentInputConfig(config: PathAgentInputConfig): Promise<PathAgentInputConfig> {
@@ -112,7 +116,7 @@ export async function savePathAgentInputConfig(config: PathAgentInputConfig): Pr
     where: { agentName: PATH_AGENT_CONFIG_KEY }
   });
 
-  const parsedExtra = parseJsonSafe(existing?.extraConfig) || {};
+  const parsedExtra = asRecord(parseJsonSafe(existing?.extraConfig));
   const extraConfig = {
     ...parsedExtra,
     pathAgentInputConfig: normalized,
@@ -135,15 +139,15 @@ export async function savePathAgentInputConfig(config: PathAgentInputConfig): Pr
   return normalized;
 }
 
-function normalizeNumber(value: any, fallback: number, min?: number, max?: number): number {
+function normalizeNumber(value: unknown, fallback: number, min?: number, max?: number): number {
   if (typeof value !== 'number' || isNaN(value)) return fallback;
   if (min !== undefined && value < min) return fallback;
   if (max !== undefined && value > max) return fallback;
   return value;
 }
 
-function normalizeSimulationAgentConfig(value: any): SimulationAgentConfig {
-  const candidate = value && typeof value === 'object' ? value : {};
+function normalizeSimulationAgentConfig(value: unknown): SimulationAgentConfig {
+  const candidate = asRecord(value);
 
   return {
     version: typeof candidate.version === 'string' && candidate.version.trim()
@@ -162,8 +166,8 @@ export async function getSimulationAgentConfig(): Promise<SimulationAgentConfig>
     where: { agentName: SIMULATION_AGENT_CONFIG_KEY }
   });
 
-  const parsed = parseJsonSafe(row?.extraConfig);
-  return normalizeSimulationAgentConfig(parsed?.simulationAgentConfig);
+  const parsed = asRecord(parseJsonSafe(row?.extraConfig));
+  return normalizeSimulationAgentConfig(parsed.simulationAgentConfig);
 }
 
 export async function saveSimulationAgentConfig(config: SimulationAgentConfig): Promise<SimulationAgentConfig> {
@@ -173,7 +177,7 @@ export async function saveSimulationAgentConfig(config: SimulationAgentConfig): 
     where: { agentName: SIMULATION_AGENT_CONFIG_KEY }
   });
 
-  const parsedExtra = parseJsonSafe(existing?.extraConfig) || {};
+  const parsedExtra = asRecord(parseJsonSafe(existing?.extraConfig));
   const extraConfig = {
     ...parsedExtra,
     simulationAgentConfig: normalized,
@@ -208,7 +212,7 @@ export interface ActivePromptRow {
   version: number;
   variant?: string | null;
   trafficWeight?: number | null;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 /** 稳定分桶：sha1(agentId + '\n' + key) 前 8 hex → 0-99（同键永远落同桶） */
@@ -253,12 +257,14 @@ export function pickActivePromptRow<T extends ActivePromptRow>(
   return baseline ?? byVersionDesc[0];
 }
 
+type PromptRow = Awaited<ReturnType<typeof systemPrisma.agent_prompts.findMany>>[number];
+
 export class AgentConfigService {
   // 运行时 ACTIVE prompt 短 TTL 缓存：每轮 goal 调用会读 2 次 agent_prompts（handler + callPrompt），
   // 该缓存将 DB 读降到每 30s 一次；admin 发布/回滚/变体变更时经 clearCachedPrompt 立即失效，热更换语义不变。
   // 缓存的是该 agent 的 ACTIVE 行集合（基线与实验臂），分流在内存内按 selectionKey 现算。
   private readonly ACTIVE_PROMPT_CACHE_TTL_MS = 30_000;
-  private activePromptCache = new Map<string, { loadedAt: number; rows: any[] | null }>();
+  private activePromptCache = new Map<string, { loadedAt: number; rows: PromptRow[] | null }>();
 
   /**
    * 获取一个 agent 的实际生效 prompt（基线或按分流命中的实验变体）。
@@ -272,7 +278,7 @@ export class AgentConfigService {
   async getActivePrompt(agentId: string, selection: ActivePromptSelection = {}) {
     const now = Date.now();
     const cached = this.activePromptCache.get(agentId);
-    let rows: any[] | null;
+    let rows: PromptRow[] | null;
     if (cached && now - cached.loadedAt < this.ACTIVE_PROMPT_CACHE_TTL_MS) {
       rows = cached.rows;
     } else {

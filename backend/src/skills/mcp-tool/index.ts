@@ -34,7 +34,7 @@ export const mcpToolDefinition: SkillDefinition = {
     properties: {
       toolId: { type: 'string' },
       source: { type: 'string' },
-      result: { type: 'any' },
+      result: { type: 'unknown' },
     },
   },
   capabilities: ['mcp-tool-invocation', 'external-tool', 'user-configured-tool'],
@@ -219,9 +219,10 @@ export async function executeMcpTool(input: McpToolInput): Promise<SkillExecutio
     throw Object.assign(new Error(`平台 MCP 配置中不存在工具 ${toolId}`), {
       code: 'MCP_TOOL_NOT_FOUND',
     });
-  } catch (error: any) {
-    const code = error?.code && MCP_ERROR_MESSAGES[error.code]
-      ? error.code
+  } catch (error: unknown) {
+    const rawCode = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+    const code = typeof rawCode === 'string' && MCP_ERROR_MESSAGES[rawCode]
+      ? rawCode
       : 'MCP_TOOL_EXECUTION_FAILED';
     return {
       success: false,

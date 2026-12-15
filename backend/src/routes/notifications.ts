@@ -46,7 +46,7 @@ router.get('/', async (req: Request, res: Response, next) => {
         unread,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -60,7 +60,7 @@ router.post('/:id/read', async (req: Request, res: Response, next) => {
 
     await markNotificationRead(item.id);
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -71,7 +71,7 @@ router.post('/read-all', async (req: Request, res: Response, next) => {
     const userId = req.user!.userId;
     await markAllUserNotificationsRead(userId);
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

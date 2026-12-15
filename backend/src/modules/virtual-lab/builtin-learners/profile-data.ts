@@ -7,7 +7,19 @@
 
 import type { BuiltinLearnerPreset } from './loader';
 
-export function presetStory(preset: BuiltinLearnerPreset): Record<string, any> {
+export interface BuiltinLearnerProfileData {
+  [key: string]: unknown;
+  knownConcepts?: unknown;
+  struggleConcepts?: unknown;
+  recentCompleted?: unknown[];
+  runtimePrefs?: unknown;
+  selfAssessmentAccuracy?: unknown;
+  storyPool: Array<Record<string, unknown>>;
+  simulationBudget: Record<string, unknown>;
+  fixtureMaterials?: Array<{ file: string; note: string | null }>;
+}
+
+export function presetStory(preset: BuiltinLearnerPreset): Record<string, unknown> {
   return { ...preset.story, id: preset.story.id || `story_${preset.presetKey}` };
 }
 
@@ -52,23 +64,26 @@ export function unionStrings(a: unknown, b: unknown): string[] {
 }
 
 /** 首次创建：定义字段全量落库 */
-export function buildCreateProfileData(preset: BuiltinLearnerPreset): Record<string, any> {
+export function buildCreateProfileData(preset: BuiltinLearnerPreset): BuiltinLearnerProfileData {
   return {
     ...preset.personaSeed,
     ...(preset.budget ? { simulationBudget: { ...preset.budget } } : {}),
     ...(preset.fixtureMaterials?.length ? { fixtureMaterials: preset.fixtureMaterials.map((item) => ({ ...item })) } : {}),
     storyPool: [presetStory(preset)],
-  };
+  } as BuiltinLearnerProfileData;
 }
 
 /** 版本升级：以定义覆盖 persona，同时保留运行时产物（记忆 / 追加故事 / 已完成事项） */
 export function buildMergedProfileData(
   preset: BuiltinLearnerPreset,
-  existing: Record<string, any>,
-): Record<string, any> {
+  existing: Record<string, unknown>,
+): BuiltinLearnerProfileData {
   const story = presetStory(preset);
   const existingPool = Array.isArray(existing.storyPool) ? existing.storyPool : [];
-  const runtimeStories = existingPool.filter((s: any) => String(s?.id || '') !== String(story.id));
+  const runtimeStories = existingPool.filter((s) => {
+    const item = s && typeof s === 'object' ? s as Record<string, unknown> : {};
+    return String(item.id || '') !== String(story.id);
+  });
 
   return {
     ...preset.personaSeed,
@@ -83,5 +98,5 @@ export function buildMergedProfileData(
       ? { simulationBudget: { ...(existing.simulationBudget && typeof existing.simulationBudget === 'object' ? existing.simulationBudget : {}), ...preset.budget } }
       : {}),
     storyPool: [story, ...runtimeStories],
-  };
+  } as BuiltinLearnerProfileData;
 }

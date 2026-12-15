@@ -13,7 +13,7 @@ import systemPrisma from '../config/system-database';
 import { bootstrapFieldRoutings } from '../services/field-routing/field-routing-bootstrap.service';
 
 async function main() {
-  const result = await bootstrapFieldRoutings({ database: systemPrisma as any });
+  const result = await bootstrapFieldRoutings({ database: systemPrisma });
   console.log(
     JSON.stringify({
       success: true,

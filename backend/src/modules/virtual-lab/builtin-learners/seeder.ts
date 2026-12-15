@@ -153,7 +153,7 @@ async function syncOnePreset(client: PrismaLike, preset: BuiltinLearnerPreset): 
     } catch {
       return {};
     }
-  })() as Record<string, any>;
+  })() as Record<string, unknown>;
 
   // 定义回退（instance > definition）：不写任何字段，避免用旧定义静默降级新实例。
   // 处置入口：不变量检查器 I-version-ahead（error）→ 人工确认是回滚还是实例被手工改过。

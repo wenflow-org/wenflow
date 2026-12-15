@@ -16,7 +16,7 @@ import { executeSkill } from '../../../skills';
 import { runWithContext } from '../../../gateway/api-gateway/context';
 import { buildPathGenerationContext } from './generation-request-context';
 import { pathAgentDefinition } from '../../../skills/path-planning';
-import type { AgentInput } from '../../../agents/protocol';
+import type { AgentInput, AgentOutput } from '../../../agents/protocol';
 import { normalizeAgentOutput } from '../../../agents/output-normalizer';
 import { buildFramedNormalizedInput } from '../path-planning-hints';
 import { normalizePathDifficulty, type PathDifficulty } from '../path-difficulty';
@@ -258,10 +258,10 @@ async function analyzePathWithAgent(data: GeneratePathData): Promise<PathGenerat
       };
     }
 
-    const agentResult = await executeSkill(pathAgentDefinition, {
+    const agentResult = (await executeSkill(pathAgentDefinition, {
       input: agentInput,
       context: agentContext,
-    });
+    })) as AgentOutput;
 
     const normalizedPathResult = normalizeAgentOutput('skill:path-planning', agentResult);
     const pathPayload: unknown =

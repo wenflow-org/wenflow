@@ -38,6 +38,7 @@ type AchievementRecordWire = Omit<AchievementRecord, 'type' | 'earnedAt' | 'crea
 };
 /** 静态定义里 icon 在类型上是可选（运行时都有），契约按前端消费声明为必填。 */
 type AchievementDefWire = Omit<AchievementDef, 'icon'> & { icon?: string };
+type AchievementWhereInput = Parameters<typeof listAchievementRecordsForAdmin>[0];
 
 const router = express.Router();
 
@@ -115,7 +116,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
     const q = typeof req.query.q === 'string' && req.query.q.trim() ? String(req.query.q).trim() : undefined;
     const includeTest = String(req.query.includeTest || '') === 'true';
 
-    const where: any = {};
+    const where: AchievementWhereInput = {};
     if (userId) {
       // 兼容分支：前端仅在输入形如用户 id 时传 userId，仍走精确匹配
       where.userId = userId;
@@ -127,7 +128,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
     if (!includeTest) {
       // 默认 = 全部非虚拟账号（2026-10-21 拍板：测试账号只是行内备注，不再剔除）
       const accountWhere = await buildNonVirtualUserWhere();
-      where.users = where.users ? { AND: [where.users, accountWhere] } : accountWhere;
+      where.users = (where.users ? { AND: [where.users, accountWhere] } : accountWhere) as unknown as AchievementWhereInput['users'];
     }
 
     /* 服务端排序：白名单（earnedAt / xpReward）+ 方向；非法 400。

@@ -159,7 +159,24 @@ export async function checkAgentSandboxRefs(
 // 各业务链只提供原始 context，池形状由 provider 决定。
 // ============================================================
 
-export type SandboxPoolProvider = (context: any) => Record<string, Record<string, unknown>>;
+export type SandboxPoolProvider = (context: Record<string, unknown>) => Record<string, Record<string, unknown>>;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function asMessages(value: unknown): Array<{ role: string; content: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    return typeof record.role === 'string' && typeof record.content === 'string'
+      ? [{ role: record.role, content: record.content }]
+      : [];
+  });
+}
 
 const poolProviders = new Map<string, SandboxPoolProvider>();
 
@@ -184,7 +201,7 @@ export interface CheckFromContextOptions extends CheckAgentSandboxRefsOptions {
 export async function checkAgentSandboxRefsFromContext(
   skillId: string,
   agentAlias: string,
-  context: any,
+  context: Record<string, unknown>,
   options: CheckFromContextOptions = {}
 ): Promise<SandboxRefsCheckResult | null> {
   const provider = poolProviders.get(agentAlias);
@@ -207,7 +224,7 @@ export async function checkAgentSandboxRefsFromContext(
 
 /** goal 链：goal.conversation.service buildPreviousState + 可见历史 */
 export function buildGoalSandboxPool(
-  previousState: { understanding?: any; confirmedProposal?: any },
+  previousState: { understanding?: unknown; confirmedProposal?: unknown },
   history: Array<{ role: string; content: string }>
 ): Record<string, Record<string, unknown>> {
   const latestMessage = history.length > 0 ? history[history.length - 1]?.content : undefined;
@@ -309,30 +326,42 @@ export function buildPathSandboxPool(
 // ============================================================
 
 /** goal 链：调用方 context = { previousState, history } */
-registerSandboxPoolProvider('goal', (context) =>
-  buildGoalSandboxPool(context?.previousState || {}, context?.history || [])
-);
+registerSandboxPoolProvider('goal', (context) => {
+  const previousStateRaw = context?.previousState;
+  const previousState = previousStateRaw && typeof previousStateRaw === 'object' && !Array.isArray(previousStateRaw)
+    ? previousStateRaw as { understanding?: unknown; confirmedProposal?: unknown }
+    : {};
+  return buildGoalSandboxPool(previousState, asMessages(context?.history));
+});
 
 /** teaching 链：调用方 context = buildTeachingSandboxPool 的同名字段 */
-registerSandboxPoolProvider('teaching', (context) =>
-  buildTeachingSandboxPool({
-    sessionMessages: context?.sessionMessages || [],
-    sessionId: context?.sessionId || '',
-    mode: context?.mode || '',
-    topic: context?.topic,
+registerSandboxPoolProvider('teaching', (context) => {
+  const mode = typeof context?.mode === 'string' ? context.mode : '';
+  const sessionId = typeof context?.sessionId === 'string' ? context.sessionId : '';
+  const topic = typeof context?.topic === 'string' ? context.topic : undefined;
+  return buildTeachingSandboxPool({
+    sessionMessages: asMessages(context?.sessionMessages),
+    sessionId,
+    mode,
+    topic,
     learnerProjection: context?.learnerProjection,
     knowledgeState: context?.knowledgeState,
-    classroomContext: context?.classroomContext,
-    classroomEventContext: context?.classroomEventContext,
+    classroomContext: asRecord(context?.classroomContext),
+    classroomEventContext: asRecord(context?.classroomEventContext),
     teachingControlContext: context?.teachingControlContext,
-    scenario: context?.scenario,
-  })
-);
+    scenario: asRecord(context?.scenario),
+  });
+});
 
 /** path 链：调用方 context = { normalizedInputV1, injected? } */
-registerSandboxPoolProvider('path', (context) =>
-  buildPathSandboxPool(context?.normalizedInputV1 || {}, context?.injected || {})
-);
+registerSandboxPoolProvider('path', (context) => {
+  const normalizedInputV1 = context?.normalizedInputV1;
+  const injected = asRecord(context?.injected);
+  return buildPathSandboxPool(
+    normalizedInputV1 && typeof normalizedInputV1 === 'object' ? normalizedInputV1 : {},
+    injected
+  );
+});
 
 /**
  * simulation 链：调用方 context = { input }，仿真 skill 的输入字段即状态池
@@ -340,5 +369,5 @@ registerSandboxPoolProvider('path', (context) =>
  * 注意：simulation 是实验链，键为人工约定（seed 不建输入行），对账仅做运行时可见性。
  */
 registerSandboxPoolProvider('simulation', (context) => ({
-  simulation: context?.input || {},
+  simulation: asRecord(context?.input),
 }));

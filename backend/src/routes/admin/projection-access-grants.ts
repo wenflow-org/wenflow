@@ -36,7 +36,10 @@ function resolveGrantStatus(grant: { revokedAt?: Date | null; expiresAt: Date })
   return 'active';
 }
 
-function formatGrant(grant: any) {
+type ProjectionAccessGrantWithUser = Awaited<ReturnType<typeof listProjectionAccessGrantsWithUser>>[number];
+type ProjectionAccessGrantsWhereInput = Parameters<typeof listProjectionAccessGrantsWithUser>[0];
+
+function formatGrant(grant: ProjectionAccessGrantWithUser) {
   return {
     id: grant.id,
     userId: grant.userId,
@@ -56,7 +59,7 @@ function formatGrant(grant: any) {
   };
 }
 
-router.get('/', async (req: any, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
     const allowed = await checkIsAdmin(req.user?.userId);
     if (!allowed) {
@@ -67,7 +70,7 @@ router.get('/', async (req: any, res, next) => {
     const search = typeof req.query?.search === 'string' ? req.query.search.trim() : '';
     const userId = typeof req.query?.userId === 'string' ? req.query.userId.trim() : '';
     const now = new Date();
-    const where: any = {};
+    const where: ProjectionAccessGrantsWhereInput = {};
 
     if (userId) {
       where.userId = userId;
@@ -99,12 +102,12 @@ router.get('/', async (req: any, res, next) => {
         grants: grants.map(formatGrant)
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
 
-router.post('/:grantId/projection-token', async (req: any, res, next) => {
+router.post('/:grantId/projection-token', async (req, res, next) => {
   try {
     const operatorId = req.user?.userId;
     const allowed = await checkIsAdmin(operatorId);
@@ -152,7 +155,7 @@ router.post('/:grantId/projection-token', async (req: any, res, next) => {
         tokenExpiresIn: '30m'
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

@@ -13,21 +13,25 @@ export interface SessionFinalizationState {
   lastErrorCode?: string;
 }
 
+function asRecord(value: object | null | undefined): Record<string, unknown> {
+  return value ? value as Record<string, unknown> : {};
+}
+
 export function getSessionFinalizationState(
-  teachingState: Record<string, any> | null | undefined
+  teachingState: object | null | undefined
 ): SessionFinalizationState | null {
-  const value = teachingState?.finalization;
+  const value = asRecord(teachingState).finalization;
   return value && typeof value === 'object' ? value as SessionFinalizationState : null;
 }
 
 export function updateSessionFinalizationState(
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: object | null | undefined,
   action: FinalizeAction,
   operationId: string,
   step: 'sessionClosure' | 'taskCompletion' | 'reviewCompletion',
   status: FinalizationStepStatus,
   options: { errorCode?: string; completedAt?: string; requestedAt?: string } = {}
-): Record<string, any> {
+): Record<string, unknown> {
   const previous = getSessionFinalizationState(teachingState);
   const finalization: SessionFinalizationState = {
     sessionClosure: previous?.sessionClosure || 'not_started',
@@ -44,7 +48,7 @@ export function updateSessionFinalizationState(
   if (options.completedAt) finalization.lastCompletedAt = options.completedAt;
 
   return {
-    ...(teachingState || {}),
+    ...asRecord(teachingState),
     finalization
   };
 }
@@ -57,20 +61,20 @@ export function hasReliableSessionEvaluation(
 }
 
 export function mergeFinalTeachingState(
-  currentState: Record<string, any> | null,
-  finalMetrics: Record<string, any> | null,
-  sessionArtifacts: Record<string, any>
-): Record<string, any> {
-  const next: Record<string, any> = {
-    ...(currentState || {}),
-    ...(finalMetrics || {}),
-    sessionArtifacts
+  currentState: object | null,
+  finalMetrics: object | null,
+  sessionArtifacts: object
+): Record<string, unknown> {
+  const next: Record<string, unknown> = {
+    ...asRecord(currentState),
+    ...asRecord(finalMetrics),
+    sessionArtifacts: asRecord(sessionArtifacts) as Record<string, unknown>
   };
   // 结束态清理：不再需要待处理检查点（避免详情接口残留 + 阻断后续新会话状态回读）
   delete next.pendingCheckpoint;
   delete next.lastCheckpointTurn;
   if (next.sessionArtifacts && typeof next.sessionArtifacts === 'object') {
-    delete next.sessionArtifacts.pendingCheckpoint;
+    delete (next.sessionArtifacts as Record<string, unknown>).pendingCheckpoint;
   }
   return next;
 }

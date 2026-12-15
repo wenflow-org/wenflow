@@ -56,7 +56,7 @@ describe('extractJsonObject 容错链（2026-08-30 加入）', () => {
     const raw = JSON.stringify(JSON.stringify(inner));
     const result = extractJsonObject(raw);
     expect(result.parsed).toEqual(inner);
-    expect(result.parsed.reply).toBe(inner.reply);
+    expect((result.parsed as typeof inner).reply).toBe(inner.reply);
   });
 
   it('双重编码只解到对象为止，普通字符串保持原样', () => {

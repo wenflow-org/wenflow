@@ -131,7 +131,10 @@ describe('McpGateway 真 MCP server 分支（transport=mcp）', () => {
   })
 
   it('callTool 以 <serverId>:<toolName> 寻址调用并返回 content', async () => {
-    const result = await gateway.callTool('tavily:tavily_search', { query: 'x' })
+    const result = await gateway.callTool('tavily:tavily_search', { query: 'x' }) as {
+      structuredContent?: unknown
+      content: Array<{ text?: string }>
+    }
     expect(result.structuredContent).toEqual({ ok: true })
     expect(result.content[0].text).toContain('https://a.example')
 

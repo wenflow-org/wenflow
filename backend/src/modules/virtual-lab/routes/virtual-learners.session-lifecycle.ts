@@ -372,17 +372,18 @@ router.get('/', async (req: Request, res, next) => {
       // 日期模拟进度（只读）：优先会话时钟，其次画像级；供列表「模拟进度」列
       let simulation: { enabled: boolean; dayIndex: number; baseDate: string | null; autoAdvance: boolean } | null = null;
       {
-        let sr: Record<string, any> = {};
+        let sr: Record<string, unknown> = {};
         if (latestSession) {
           try { sr = JSON.parse(String(latestSession.stageResults || '{}')); } catch { /* 忽略 */ }
         }
-        const clock = sr?.simulationClock || (profileData as Record<string, any>)?.simulationClock || null;
+        const clock = sr?.simulationClock || (profileData as Record<string, unknown>)?.simulationClock || null;
         if (clock && typeof clock === 'object') {
+          const clockRecord = clock as Record<string, unknown>;
           simulation = {
-            enabled: clock.enabled === true,
-            dayIndex: Number(clock.dayIndex) || 0,
-            baseDate: typeof clock.baseDate === 'string' ? clock.baseDate : null,
-            autoAdvance: clock.autoAdvance === true,
+            enabled: clockRecord.enabled === true,
+            dayIndex: Number(clockRecord.dayIndex) || 0,
+            baseDate: typeof clockRecord.baseDate === 'string' ? clockRecord.baseDate : null,
+            autoAdvance: clockRecord.autoAdvance === true,
           };
         }
       }

@@ -6,6 +6,11 @@
  * 没有任何调用方，已于 2026-11-30 删除——查「N 条消息」的出题节奏会一无所获，这是有意的。
  */
 import { createHash } from 'crypto';
+import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
+import type { BranchState, ExitTicket, LessonContract, LessonReport } from './lesson-contract';
+import type { SupplementSlot } from './teaching-supplement.service';
+import type { ReviewPlan } from '../memory/review-plan.service';
+import type { BoardState } from './board-state';
 
 /**
  * 「不可观测」与「低理解度」是两件事（2026-11-01 走查修复）。
@@ -58,8 +63,32 @@ export function countEvidencedConfusions(analysis: unknown): number {
  */
 export const CHECKPOINT_MAX_ATTEMPTS = 2;
 
-export function parseSessionArtifacts(teachingState: Record<string, any> | null | undefined) {
-  return teachingState?.sessionArtifacts || {};
+export interface SessionArtifacts {
+  endReason?: string | null;
+  pausedAt?: string | null;
+  pausedDurationMs?: number | null;
+  allowWebSupplement?: boolean | null;
+  linkReadCount?: number | null;
+  resetAt?: string | null;
+  initialKnowledgeState?: TeachingKnowledgePointState[];
+  lessonContract?: LessonContract | null;
+  lessonReport?: LessonReport | null;
+  branchState?: BranchState | null;
+  exitTicket?: ExitTicket | null;
+  exitTicketHistory?: ExitTicket[];
+  supplement?: SupplementSlot | null;
+  memoryWarmup?: ReviewPlan | null;
+  board?: BoardState | null;
+  boardHistory?: unknown[];
+  pendingCheckpoint?: unknown;
+  pathBackgroundContext?: Record<string, unknown> | null;
+  frozenTeachingPrefix?: unknown;
+  completionTargets?: unknown[];
+  [key: string]: unknown;
+}
+
+export function parseSessionArtifacts(teachingState: Record<string, unknown> | null | undefined): SessionArtifacts {
+  return (teachingState?.sessionArtifacts || {}) as SessionArtifacts;
 }
 
 /* ────────────────────────── 概念归属（F1 修复轮 a，2026-10-06） ──────────────────────────

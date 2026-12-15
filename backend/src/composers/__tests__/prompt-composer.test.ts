@@ -330,7 +330,7 @@ describe('callPrompt runtime overrides', () => {
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
       normalizeOutput: parsed => parsed,
-      validateParsedOutput: parsed => parsed.value
+      validateParsedOutput: parsed => (parsed as { value?: string }).value
         ? { valid: true }
         : {
             valid: false,
@@ -448,7 +448,7 @@ describe('callPrompt runtime overrides', () => {
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
       normalizeOutput: parsed => parsed,
-      validateParsedOutput: parsed => parsed.value
+      validateParsedOutput: parsed => (parsed as { value?: string }).value
         ? { valid: true }
         : { valid: false, failureReason: 'value is required' },
       retryStrategy: { maxAttempts: 2, onValidationFail }
@@ -511,7 +511,7 @@ describe('callPrompt runtime overrides', () => {
       defaultSystemPrompt: 'default prompt',
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
-      normalizeOutput: parsed => parsed,
+      normalizeOutput: parsed => parsed as { value: string },
       mapEnvelope
     }
 

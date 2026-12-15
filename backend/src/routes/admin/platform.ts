@@ -10,6 +10,7 @@ import {
   isManifestAgent
 } from '../../services/agents/agent-manifest.service';
 import { getGateway } from '../../gateway';
+import type { EffectiveSkillRuntimeConfig } from '../../services/skill-registry/skill-runtime-contract.service';
 import {
   DEFAULT_PATH_AGENT_INPUT_CONFIG,
   getPathAgentInputConfig,
@@ -157,14 +158,46 @@ const inferRuntimeRole = (agentId: string, type?: string | null) => {
 
 const ensureAdmin = checkIsAdmin;
 
-const parseLogMetadata = (metadata: string | null): Record<string, any> => {
+const parseLogMetadata = (metadata: string | null): Record<string, unknown> => {
   if (!metadata) return {};
   try {
-    return JSON.parse(metadata);
+    const parsed: unknown = JSON.parse(metadata);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
   } catch {
     return {};
   }
 };
+
+function errorMessageOf(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
+interface TopologyNode {
+  id: string;
+  type: 'agent' | 'skill';
+  label: string;
+  description?: string | null;
+  monitoringGroup?: string | null;
+  memberCount?: number;
+  category?: string | null;
+  parentAgentId?: string;
+  ioContractVersion?: string | null;
+  noPromptFile?: boolean;
+  modelConfig?: Record<string, unknown> | null;
+}
+
+interface TopologyEdge {
+  id: string;
+  source: string;
+  target: string;
+  type: 'membership';
+}
 
 /** attempt.metadata 里的思考 token（2026-12-01）：缺失/非法一律 null，前端显示为「未记录」。 */
 function readAttemptReasoningTokens(metadata: string | null): number | null {
@@ -204,12 +237,12 @@ router.get('/settings/registration', async (req: Request, res: Response, next: N
       success: true,
       data: settings satisfies RegistrationSettings
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error.message || '获取设置失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '获取设置失败'), { status: 500, expose: true }));
   }
 });
 
@@ -243,12 +276,12 @@ router.put('/settings/registration', validateBody(registrationSettingsBodySchema
       success: true,
       data: settings satisfies RegistrationSettings
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error.message || '更新设置失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '更新设置失败'), { status: 500, expose: true }));
   }
 });
 
@@ -269,7 +302,7 @@ router.get('/manifest/diagnostics', async (req: Request, res: Response, next: Ne
       success: true,
       data
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -365,7 +398,7 @@ router.get('/overview/stats', async (req: Request, res: Response, next: NextFunc
     const data = await computation;
     runBackgroundTask('admin-log-triage', () => triageUnclassifiedFailuresAuto().catch(() => undefined));
     res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-platform] 获取平台概览失败', { error });
     next(new AppError('获取平台数据失败', { status: 500, expose: true }));
   }
@@ -382,7 +415,7 @@ router.get('/overview/closure', async (_req: Request, res: Response, next: NextF
   try {
     const data = await computeClosureCompletionSummary();
     res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-platform] 获取完课量收束观测失败', { error });
     next(new AppError('获取完课量收束观测失败', { status: 500, expose: true }));
   }
@@ -425,9 +458,9 @@ router.get('/agents/topology', async (req: Request, res: Response, next: NextFun
       }
     }
 
-    const nodes: any[] = [];
-    const edges: any[] = [];
-    const effectiveConfigCache = new Map<string, any>();
+    const nodes: TopologyNode[] = [];
+    const edges: TopologyEdge[] = [];
+    const effectiveConfigCache = new Map<string, EffectiveSkillRuntimeConfig>();
 
     /* 生效运行配置并行预解析（原在成员循环内串行 await，几十个 Skill 串成秒级；
        失败的条目留空 → 循环内回落 manifest 默认，与原行为一致） */
@@ -516,13 +549,13 @@ router.get('/agents/topology', async (req: Request, res: Response, next: NextFun
       data: { nodes, edges, summary }
     });
     topologyCache.set(topoCacheKey, { payload: { nodes, edges, summary }, cachedAt: Date.now() });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-topology] 加载拓扑失败', { error });
-    next(new AppError(error?.message || '加载拓扑失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '加载拓扑失败'), { status: 500, expose: true }));
   }
 });
 
@@ -542,12 +575,12 @@ router.put('/agents/:agentId/config', validateBody(pathAgentConfigBodySchema), a
 
     const config = await savePathAgentInputConfig(req.body || {});
     res.json({ success: true, data: { agentId, config } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error.message || '保存编排器配置失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '保存编排器配置失败'), { status: 500, expose: true }));
   }
 });
 
@@ -577,12 +610,12 @@ router.get('/settings/reliability', async (req: Request, res: Response, next: Ne
         }
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error.message || '获取 AI 可靠性设置失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '获取 AI 可靠性设置失败'), { status: 500, expose: true }));
   }
 });
 
@@ -636,12 +669,12 @@ router.put('/settings/reliability', validateBody(reliabilitySettingsBodySchema),
       logger.warn('[admin-platform] 可靠性配置使模型降级失效', { ...settings });
     }
     res.json({ success: true, data: { settings, hardLimits: getReliabilityHardLimits(), warnings } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error.message || '更新 AI 可靠性设置失败', { status: 500, expose: true }));
+    next(new AppError(errorMessageOf(error, '更新 AI 可靠性设置失败'), { status: 500, expose: true }));
   }
 });
 
@@ -664,7 +697,7 @@ router.get('/activity', async (req: Request, res: Response, next: NextFunction) 
     const data = await getPlatformActivityFeed({ limit, excludeTest });
     overviewStatsCache.set(cacheKey, { payload: data, cachedAt: Date.now() });
     res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-platform] 获取活动日志失败', { error });
     next(new AppError('获取活动日志失败', { status: 500, expose: true }));
   }
@@ -712,7 +745,7 @@ router.get('/teaching-sessions', async (req: Request, res: Response, next: NextF
       success: true,
       data,
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-platform] 获取教学会话调试数据失败', { error });
     next(new AppError('获取教学会话调试数据失败', { status: 500, expose: true }));
   }

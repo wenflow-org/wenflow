@@ -59,15 +59,34 @@ export const pathReviewerDefinition: SkillDefinition = {
   }
 };
 
-function normalizeIssues(raw: any): Array<{ dimension: string; severity: string; description: string; suggestion: string }> {
+export interface PathReviewerIssue {
+  dimension: string;
+  severity: string;
+  description: string;
+  suggestion: string;
+}
+
+export interface PathReviewerOutput {
+  [key: string]: unknown;
+  score: number;
+  dimensions: PathReviewDimensions;
+  issues: PathReviewerIssue[];
+  passed: boolean;
+  replanInstructions?: string | null;
+}
+
+function normalizeIssues(raw: unknown): PathReviewerIssue[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((item: any) => ({
-      dimension: typeof item?.dimension === 'string' && (PATH_REVIEW_DIMENSION_KEYS as readonly string[]).includes(item.dimension) ? item.dimension : 'clarity',
-      severity: ['low', 'medium', 'high'].includes(item?.severity) ? item.severity : 'medium',
-      description: typeof item?.description === 'string' ? item.description.trim().slice(0, 300) : '',
-      suggestion: typeof item?.suggestion === 'string' ? item.suggestion.trim().slice(0, 300) : '',
-    }))
+    .map((entry) => {
+      const item = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+      return {
+        dimension: typeof item.dimension === 'string' && (PATH_REVIEW_DIMENSION_KEYS as readonly string[]).includes(item.dimension) ? item.dimension : 'clarity',
+        severity: typeof item.severity === 'string' && ['low', 'medium', 'high'].includes(item.severity) ? item.severity : 'medium',
+        description: typeof item.description === 'string' ? item.description.trim().slice(0, 300) : '',
+        suggestion: typeof item.suggestion === 'string' ? item.suggestion.trim().slice(0, 300) : '',
+      };
+    })
     .filter((item) => item.description);
 }
 
@@ -76,7 +95,7 @@ function normalizeIssues(raw: any): Array<{ dimension: string; severity: string;
  * needsReplan（加权分不达标 ∨ severity=high ∨ fail 档）时必须带返工指令。
  * 失败即抛（callPrompt 会按 retryStrategy 重试）；重试耗尽后调用方记「证据不足」。
  */
-export function validatePathReviewerOutput(parsed: any) {
+export function validatePathReviewerOutput(parsed: unknown) {
   const verdict = validatePathReviewOutput(parsed);
   if (verdict.valid === false) {
     return { valid: false as const, failureReason: verdict.failureReason };
@@ -113,7 +132,7 @@ export interface PathReviewDecisionResult {
  * 全部通过时可直接短路跳过 chat LLM；未启用/异常返回 null，无缝回退 `callPrompt('skill:path-reviewer')`。
  */
 export async function judgePathReviewDimensionsByDecisionModel(
-  input: { pathPlan: any; goalContext?: any; prerequisiteTree?: any },
+  input: { pathPlan: unknown; goalContext?: unknown; prerequisiteTree?: unknown },
   options: {
     timeoutMs?: number;
     decideImpl?: (
@@ -133,14 +152,22 @@ export async function judgePathReviewDimensionsByDecisionModel(
   const startedAt = Date.now();
   const callDecide = options.decideImpl
     ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const plan = input.pathPlan || {};
+  const plan = input.pathPlan && typeof input.pathPlan === 'object'
+    ? input.pathPlan as Record<string, unknown>
+    : {};
+  const cognitiveCore = plan.cognitiveCore && typeof plan.cognitiveCore === 'object'
+    ? plan.cognitiveCore as { coreConcepts?: unknown }
+    : null;
   const milestones = Array.isArray(plan.milestones)
-    ? plan.milestones.slice(0, 12).map((m: any, idx: number) => ({
-        idx: idx + 1,
-        title: String(m?.title || ''),
-        goal: String(m?.goal || '').slice(0, 160),
-        rationale: m?.rationale || null,
-      }))
+    ? plan.milestones.slice(0, 12).map((entry, idx: number) => {
+        const m = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+        return {
+          idx: idx + 1,
+          title: String(m.title || ''),
+          goal: String(m.goal || '').slice(0, 160),
+          rationale: m.rationale || null,
+        };
+      })
     : [];
   const state = JSON.stringify({
     goalContext: input.goalContext ?? null,
@@ -149,8 +176,8 @@ export async function judgePathReviewDimensionsByDecisionModel(
       summary: String(plan.summary || '').slice(0, 240),
       topology: plan.topology || null,
       estimatedHours: plan.estimatedHours ?? null,
-      coreConcepts: Array.isArray(plan.cognitiveCore?.coreConcepts)
-        ? plan.cognitiveCore.coreConcepts.slice(0, 10)
+      coreConcepts: Array.isArray(cognitiveCore?.coreConcepts)
+        ? cognitiveCore.coreConcepts.slice(0, 10)
         : undefined,
       milestones,
     },
@@ -219,23 +246,24 @@ export async function judgePathReviewDimensionsByDecisionModel(
   }
 }
 
-export async function pathReviewer(input: any): Promise<SkillExecutionResult<any>> {
+export async function pathReviewer(input: unknown): Promise<SkillExecutionResult<PathReviewerOutput>> {
   const startedAt = Date.now();
   try {
-    const pathPlan = input?.pathPlan && typeof input.pathPlan === 'object' ? input.pathPlan : null;
+    const inputRecord = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    const pathPlan = inputRecord.pathPlan && typeof inputRecord.pathPlan === 'object' ? inputRecord.pathPlan : null;
     if (!pathPlan) {
       throw new Error('PATH_REVIEWER_INVALID_INPUT: pathPlan is required');
     }
     const decisionReview = await judgePathReviewDimensionsByDecisionModel({
       pathPlan,
-      goalContext: input?.goalContext,
-      prerequisiteTree: input?.prerequisiteTree,
+      goalContext: inputRecord.goalContext,
+      prerequisiteTree: inputRecord.prerequisiteTree,
     });
     if (decisionReview && decisionReview.passed) {
       const artifact = {
         score: decisionReview.score,
         dimensions: decisionReview.dimensions,
-        issues: [] as any[],
+        issues: [] as PathReviewerIssue[],
         passed: true,
         replanInstructions: null as string | null,
       };
@@ -254,39 +282,43 @@ export async function pathReviewer(input: any): Promise<SkillExecutionResult<any
         duration: Date.now() - startedAt,
       };
     }
-    const result = await callPrompt<any, { score: number; dimensions: any; issues: any[]; passed: boolean; replanInstructions?: string }>({
+    const result = await callPrompt<unknown, PathReviewerOutput>({
       agentId: 'skill:path-reviewer',
       defaultSystemPrompt: PATH_REVIEWER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'path-reviewer' },
       // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：prerequisiteTree(常量) 前置，pathPlan 后置
-      buildUserPayload: (payload) => (process.env.PAYLOAD_STABLE_PREFIX !== '0'
-        ? {
-            prerequisiteTree: payload.prerequisiteTree || null,
-            goalContext: payload.goalContext || null,
-            pathPlan: payload.pathPlan,
-          }
-        : {
-            pathPlan: payload.pathPlan,
-            goalContext: payload.goalContext || null,
-            prerequisiteTree: payload.prerequisiteTree || null,
-          }),
+      buildUserPayload: (payload) => {
+        const fields = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+        return process.env.PAYLOAD_STABLE_PREFIX !== '0'
+          ? {
+              prerequisiteTree: fields.prerequisiteTree || null,
+              goalContext: fields.goalContext || null,
+              pathPlan: fields.pathPlan,
+            }
+          : {
+              pathPlan: fields.pathPlan,
+              goalContext: fields.goalContext || null,
+              prerequisiteTree: fields.prerequisiteTree || null,
+            };
+      },
       normalizeOutput: (parsed, _payload) => {
         const verdict = validatePathReviewOutput(parsed);
         if (verdict.valid === false) {
           // 理论上 callPrompt 已用 validateParsedOutput 拦过一次；这里防归一化绕过校验。
           throw new Error(verdict.failureReason);
         }
+        const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
         const dims: PathReviewDimensions = verdict.dimensions;
         const finalScore = verdict.score;
         return {
           score: finalScore,
           dimensions: dims,
-          issues: normalizeIssues(parsed?.issues),
+          issues: normalizeIssues(parsedRecord.issues),
           // #172-6① + 2026-11-22 合取闸：passed 由平台确定性判定（加权分 + severity=high
           // 结构红线 + fail 档三合一，见 contract.ts），不采信模型自报 passed/score。
           passed: !verdict.needsReplan,
-          replanInstructions: typeof parsed?.replanInstructions === 'string' ? parsed.replanInstructions.trim() : null,
+          replanInstructions: typeof parsedRecord.replanInstructions === 'string' ? parsedRecord.replanInstructions.trim() : null,
         };
       },
       validateParsedOutput: (parsed) => validatePathReviewerOutput(parsed),
@@ -343,12 +375,15 @@ export async function pathReviewer(input: any): Promise<SkillExecutionResult<any
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : 'Unknown error';
     return {
       success: false,
       error: {
         code: 'PATH_REVIEWER_FAILED',
-        message: error?.message || 'Unknown error'
+        message
       },
       duration: 0,
     };

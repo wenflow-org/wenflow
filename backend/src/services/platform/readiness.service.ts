@@ -17,17 +17,17 @@ export interface ReadinessResult {
 }
 
 interface MainDatabase {
-  users: { findFirst(args: any): Promise<unknown> };
-  learning_paths: { findFirst(args: any): Promise<unknown> };
-  domain_event_outbox: { findFirst(args: any): Promise<unknown> };
+  users: { findFirst(args?: unknown): Promise<unknown> };
+  learning_paths: { findFirst(args?: unknown): Promise<unknown> };
+  domain_event_outbox: { findFirst(args?: unknown): Promise<unknown> };
 }
 
 interface SystemDatabase {
-  platform_api_configs: { findFirst(args: any): Promise<any> };
-  agent_prompts: { findMany(args: any): Promise<Array<{ agentId: string }>> };
-  agent_contracts: { count(args: any): Promise<number>; findMany(args?: any): Promise<Array<Record<string, any>>> };
-  field_definitions: { count(args: any): Promise<number>; findMany(args?: any): Promise<Array<Record<string, any>>> };
-  agent_field_routings: { count(args: any): Promise<number>; findMany(args?: any): Promise<Array<Record<string, any>>> };
+  platform_api_configs: { findFirst(args?: unknown): Promise<unknown> };
+  agent_prompts: { findMany(args?: unknown): Promise<Array<{ agentId: string }>> };
+  agent_contracts: { count(args?: unknown): Promise<number>; findMany(args?: unknown): Promise<Array<Record<string, unknown>>> };
+  field_definitions: { count(args?: unknown): Promise<number>; findMany(args?: unknown): Promise<Array<Record<string, unknown>>> };
+  agent_field_routings: { count(args?: unknown): Promise<number>; findMany(args?: unknown): Promise<Array<Record<string, unknown>>> };
   agent_registrations: { count(): Promise<number> };
   skill_registrations: { count(): Promise<number> };
 }
@@ -189,12 +189,14 @@ export class ReadinessService {
     }
   }
 
-  private hasValidAIConfiguration(config: any): boolean {
-    const endpoint = String(config?.apiUrl || process.env.AI_API_URL || '').trim();
+  private hasValidAIConfiguration(config: unknown): boolean {
+    const record = config && typeof config === 'object' ? config as Record<string, unknown> : {};
+    const endpoint = String(record.apiUrl || process.env.AI_API_URL || '').trim();
     let apiKey = '';
     try {
+      const rawApiKey = typeof record.apiKey === 'string' ? record.apiKey : undefined;
       apiKey = String(
-        decryptSecret(config?.apiKey, 'system.platform_api_configs.apiKey')
+        decryptSecret(rawApiKey, 'system.platform_api_configs.apiKey')
         || process.env.AI_API_KEY
         || ''
       ).trim();
@@ -204,7 +206,7 @@ export class ReadinessService {
     // #142：文档占位 key（sk-your-api-key 等）按「未配置」报 warning——旧判据只看非空，
     // 首部署照抄 .env.example 会把占位值报成 ok，而真实调用全部 401。
     if (isPlaceholderApiKey(apiKey)) return false;
-    const model = String(config?.defaultModel || process.env.AI_MODEL || '').trim();
+    const model = String(record.defaultModel || process.env.AI_MODEL || '').trim();
     if (!endpoint || !apiKey || !model) return false;
 
     try {

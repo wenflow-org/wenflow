@@ -766,7 +766,7 @@ await this.writeState(sessionId, {
       // 每片 = turnChunkPerLesson 个回合。跑满一片不代表失败，只代表一片结束；
       // 未收敛则继续下一片，直到收敛 / 撞成本护栏 / 无进展看门狗判定卡死。
       const currentState = AutopilotService.readState(session)
-      const profileData = safeJsonParse<Record<string, any>>(
+      const profileData = safeJsonParse<Record<string, unknown>>(
         (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
         {}
       )

@@ -233,10 +233,10 @@ export async function executeSimulatorSkill(runner: BlackboxRunnerHost, definiti
     const promptRuntimeOverride = shouldFreezeSimulatorRoute(definition.name, stage)
       ? runner.simulatorRuntime(snapshot, stage)
       : undefined
-    return runWithContext({
+    return (await runWithContext({
       ...parentContext,
       promptRuntimeOverride
-    }, () => executeSkill(definition, input))
+    }, () => executeSkill(definition, input))) as SimulatorSkillOutput
   }
 
   /**

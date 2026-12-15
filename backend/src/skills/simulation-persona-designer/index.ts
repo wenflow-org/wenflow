@@ -44,6 +44,82 @@ export const virtualLearnerPersonaDesignerDefinition: SkillDefinition = {
   }
 };
 
+const LEARNING_STYLES = ['reading', 'watching', 'doing', 'listening'] as const;
+const AVAILABLE_TIMES = ['minimal', 'moderate', 'abundant'] as const;
+const TECH_COMFORTS = ['low', 'medium', 'high'] as const;
+const MOTIVATION_TYPES = ['career', 'interest', 'necessity', 'social'] as const;
+const PERSONALITY_TRAIT_ENUMS = {
+  verbosity: ['terse', 'normal', 'verbose'],
+  enthusiasm: ['low', 'normal', 'high'],
+  confusionStyle: ['direct', 'hinting'],
+  patience: ['low', 'normal', 'high'],
+  questionStyle: ['none', 'clarifying', 'challenging'],
+  emotionalRange: ['flat', 'moderate', 'expressive'],
+} as const;
+
+type LearningStyle = typeof LEARNING_STYLES[number];
+type AvailableTime = typeof AVAILABLE_TIMES[number];
+type TechComfort = typeof TECH_COMFORTS[number];
+type MotivationType = typeof MOTIVATION_TYPES[number];
+type PersonalityTraits = {
+  [K in keyof typeof PERSONALITY_TRAIT_ENUMS]: typeof PERSONALITY_TRAIT_ENUMS[K][number];
+};
+
+export interface VirtualLearnerPersonaSeed {
+  nameHint: string;
+  age: number;
+  occupation: string;
+  education: string;
+  background: string;
+  knownConcepts: string[];
+  struggleConcepts: string[];
+  learningStyle: LearningStyle;
+  availableTime: AvailableTime;
+  techComfort: TechComfort;
+  corePersonality: string;
+  emotionalBaseline: string;
+  helpSeekingPattern: string;
+  adversarialPattern: string;
+  selfAwarenessPattern: string;
+  planningFollowThrough: string;
+  overloadReaction: string;
+  memoryRepairPattern: string;
+  behavioralProfileSummary: string;
+  metacognitiveProfile: string;
+  selfRegulationStyle: string;
+  cognitiveLoadTolerance: 'low' | 'normal' | 'high' | null;
+  motivationType: MotivationType;
+  personalityDrivers: string[];
+  emotionalTriggers: string[];
+  failurePatterns: string[];
+  personalityTraits: PersonalityTraits;
+  voiceSamples: string[];
+  priorAttempts?: string;
+  communicationStyle: string | null;
+  motivationOrientation: string | null;
+  resiliencePattern: string | null;
+  digitalLiteracy: string | null;
+  behaviorBoundaries: string[];
+  learningPreferences: string[];
+}
+
+export interface VirtualLearnerPersonaDesignerOutput {
+  personaSeed: VirtualLearnerPersonaSeed;
+  runtimeEnvelope?: unknown;
+  _debug?: {
+    rawModelOutput: string;
+    extractedJson: string | null;
+    userPayload: string;
+    systemPromptVersion: number | null;
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
 function sanitizeGeneratedText(value: string): string {
   return value
     .replace(/<[^>]+>/g, ' ')
@@ -55,26 +131,26 @@ function sanitizeGeneratedText(value: string): string {
     .trim();
 }
 
-function normalizeString(value: any): string | null {
+function normalizeString(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const sanitized = sanitizeGeneratedText(value);
   return sanitized || null;
 }
 
-function normalizeStringArray(value: any, fallback: string[] = []): string[] {
+function normalizeStringArray(value: unknown, fallback: string[] = []): string[] {
   if (!Array.isArray(value)) return fallback;
-  const next = value
-    .map((item) => normalizeString(item))
+  const next = (value as unknown[])
+    .map((item: unknown) => normalizeString(item))
     .filter((item): item is string => !!item);
   return next.length ? Array.from(new Set(next)) : fallback;
 }
 
-function normalizeConceptArray(value: any): string[] {
+function normalizeConceptArray(value: unknown): string[] {
   return normalizeStringArray(value).slice(0, 4);
 }
 
-function isAllowedEnum<T extends string>(value: any, allowed: T[]): value is T {
-  return allowed.includes(value);
+function isAllowedEnum<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return allowed.includes(value as T);
 }
 
 /**
@@ -97,8 +173,9 @@ const NON_STUDENT_CONTEXT = /家长|妈妈|爸爸|父母|陪读|家长群|老师
  * 只认身份侧的学段+学生标记，**不扫 background**：background 常出现「家长/老师提到小学」这类
  * 非本人学段语境（DB 实测 24 条 stage 命中里绝大多数是陪读妈妈/小学老师），扫 background 会误伤。
  */
-export function detectStudentStage(seed: any): '小学' | '初中' | '高中' | null {
-  const fields = [seed?.nameHint, seed?.occupation, seed?.education]
+export function detectStudentStage(seed: unknown): '小学' | '初中' | '高中' | null {
+  const seedRecord = asRecord(seed);
+  const fields = [seedRecord.nameHint, seedRecord.occupation, seedRecord.education]
     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
   if (!fields.length) return null;
   const idText = fields.join(' ');
@@ -121,11 +198,11 @@ export function detectStudentStage(seed: any): '小学' | '初中' | '高中' | 
  * 不夹值。无法识别学段（成人学习者/家长/教师）时不做年龄约束——去掉旧 [18,60] 硬夹后，
  * 退休返聘、老年自学者等真实身份的年龄得以保留。
  */
-export function validateStageAgeConsistency(seed: any): { valid: boolean; failureReason?: string } {
+export function validateStageAgeConsistency(seed: unknown): { valid: boolean; failureReason?: string } {
   const stage = detectStudentStage(seed);
   if (!stage) return { valid: true };
   const range = STAGE_AGE_RANGES.find((item) => item.stage === stage)!;
-  const age = Number(seed?.age);
+  const age = Number(asRecord(seed).age);
   if (!Number.isFinite(age)) return { valid: true }; // 数值缺失由既有 age must be a number 分支拦截
   if (age < range.min || age > range.max) {
     return {
@@ -160,8 +237,16 @@ const DEFAULT_RECENT_PERSONA_HINTS = [
   '优先拉开职业背景、时间条件和求助风格的分布',
 ];
 
-function validatePersonaOutput(parsed: any): { valid: boolean; failureReason?: string } {
-  const personaSeed = parsed?.personaSeed && typeof parsed.personaSeed === 'object' ? parsed.personaSeed : parsed;
+function validatePersonaOutput(parsed: unknown): { valid: boolean; failureReason?: string } {
+  const parsedRecord = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : null;
+  if (!parsedRecord) {
+    return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: personaSeed is required' };
+  }
+  const personaSeed = parsedRecord.personaSeed && typeof parsedRecord.personaSeed === 'object' && !Array.isArray(parsedRecord.personaSeed)
+    ? parsedRecord.personaSeed as Record<string, unknown>
+    : parsedRecord;
   if (!personaSeed || typeof personaSeed !== 'object') {
     return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: personaSeed is required' };
   }
@@ -206,15 +291,15 @@ function validatePersonaOutput(parsed: any): { valid: boolean; failureReason?: s
   }
 
   // 枚举字段：提供时必须合法；缺失时 normalize 兜底默认值
-  if (personaSeed.learningStyle !== undefined && !isAllowedEnum(personaSeed.learningStyle, ['reading', 'watching', 'doing', 'listening'])) {
+  if (personaSeed.learningStyle !== undefined && !isAllowedEnum(personaSeed.learningStyle, LEARNING_STYLES)) {
     return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: learningStyle is invalid' };
   }
 
-  if (personaSeed.availableTime !== undefined && !isAllowedEnum(personaSeed.availableTime, ['minimal', 'moderate', 'abundant'])) {
+  if (personaSeed.availableTime !== undefined && !isAllowedEnum(personaSeed.availableTime, AVAILABLE_TIMES)) {
     return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: availableTime is invalid' };
   }
 
-  if (personaSeed.techComfort !== undefined && !isAllowedEnum(personaSeed.techComfort, ['low', 'medium', 'high'])) {
+  if (personaSeed.techComfort !== undefined && !isAllowedEnum(personaSeed.techComfort, TECH_COMFORTS)) {
     return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: techComfort is invalid' };
   }
 
@@ -229,15 +314,7 @@ function validatePersonaOutput(parsed: any): { valid: boolean; failureReason?: s
   if (!traits || typeof traits !== 'object') {
     return { valid: false, failureReason: 'PERSONA_OUTPUT_INVALID: personalityTraits is required' };
   }
-  const traitEnums: Record<string, string[]> = {
-    verbosity: ['terse', 'normal', 'verbose'],
-    enthusiasm: ['low', 'normal', 'high'],
-    confusionStyle: ['direct', 'hinting'],
-    patience: ['low', 'normal', 'high'],
-    questionStyle: ['none', 'clarifying', 'challenging'],
-    emotionalRange: ['flat', 'moderate', 'expressive'],
-  };
-  for (const [field, allowed] of Object.entries(traitEnums)) {
+  for (const [field, allowed] of Object.entries(PERSONALITY_TRAIT_ENUMS)) {
     if (!isAllowedEnum((traits as Record<string, unknown>)[field], allowed)) {
       return { valid: false, failureReason: `PERSONA_OUTPUT_INVALID: personalityTraits.${field} is invalid` };
     }
@@ -251,7 +328,7 @@ function validatePersonaOutput(parsed: any): { valid: boolean; failureReason?: s
  * 吃 low|normal|high（含中文别名与"低——…"这类老散文的前缀）；散文/空 → null（未知，不收紧）。
  * 与「行为描述」（overloadReaction 散文）分工：这里只表达等级，供机器判定。
  */
-export function normalizeToleranceLevel(value: any): 'low' | 'normal' | 'high' | null {
+export function normalizeToleranceLevel(value: unknown): 'low' | 'normal' | 'high' | null {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return null;
   if (/^(low|低|极低)/i.test(text)) return 'low';
@@ -260,14 +337,17 @@ export function normalizeToleranceLevel(value: any): 'low' | 'normal' | 'high' |
   return null;
 }
 
-function normalizePersonaOutput(raw: any) {
-  const personaSeed = raw?.personaSeed && typeof raw.personaSeed === 'object' ? raw.personaSeed : raw || {};
+function normalizePersonaOutput(raw: unknown): VirtualLearnerPersonaDesignerOutput {
+  const rawRecord = asRecord(raw);
+  const personaSeed = rawRecord.personaSeed && typeof rawRecord.personaSeed === 'object' && !Array.isArray(rawRecord.personaSeed)
+    ? rawRecord.personaSeed as Record<string, unknown>
+    : rawRecord;
   const selfAwarenessPattern = normalizeString(personaSeed.selfAwarenessPattern);
   const planningFollowThroughRaw = normalizeString(personaSeed.planningFollowThrough);
   const overloadReactionRaw = normalizeString(personaSeed.overloadReaction);
 
   // 校验枚举 helper
-  const enumOrNull = <T extends string>(value: any, allowed: T[]): T | null =>
+  const enumOrNull = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
     (allowed.includes(value as T) ? (value as T) : null)
 
   // 必填字段智能兜底：LLM 偶发漏字段（尤其 adversarialPattern/occupation 这类"难"字段），
@@ -306,21 +386,21 @@ function normalizePersonaOutput(raw: any) {
   const struggleSet = new Set(struggleConcepts);
   const knownConcepts = normalizeConceptArray(personaSeed.knownConcepts)
     .filter((concept) => !struggleSet.has(concept));
-  const learningStyle = isAllowedEnum(personaSeed.learningStyle, ['reading', 'watching', 'doing', 'listening']) ? personaSeed.learningStyle : 'doing';
-  const availableTime = isAllowedEnum(personaSeed.availableTime, ['minimal', 'moderate', 'abundant']) ? personaSeed.availableTime : 'moderate';
-  const techComfort = isAllowedEnum(personaSeed.techComfort, ['low', 'medium', 'high']) ? personaSeed.techComfort : 'medium';
+  const learningStyle: LearningStyle = isAllowedEnum(personaSeed.learningStyle, LEARNING_STYLES) ? personaSeed.learningStyle : 'doing';
+  const availableTime: AvailableTime = isAllowedEnum(personaSeed.availableTime, AVAILABLE_TIMES) ? personaSeed.availableTime : 'moderate';
+  const techComfort: TechComfort = isAllowedEnum(personaSeed.techComfort, TECH_COMFORTS) ? personaSeed.techComfort : 'medium';
 
   // 补齐 scenario-designer 完整 schema 中的关键字段, 让两个 skill 互通
   // (LLM 没生成时 fallback 默认值, 让下游 simulator 至少能识别字段名)
-  const motivationType = enumOrNull(personaSeed.motivationType, ['career', 'interest', 'necessity', 'social'] as const) || 'career'
-  const personalityTraitsRaw = personaSeed.personalityTraits || {}
-  const personalityTraits = {
-    verbosity: enumOrNull(personalityTraitsRaw.verbosity, ['terse', 'normal', 'verbose'] as const) || 'normal',
-    enthusiasm: enumOrNull(personalityTraitsRaw.enthusiasm, ['low', 'normal', 'high'] as const) || 'normal',
-    confusionStyle: enumOrNull(personalityTraitsRaw.confusionStyle, ['direct', 'hinting'] as const) || 'direct',
-    patience: enumOrNull(personalityTraitsRaw.patience, ['low', 'normal', 'high'] as const) || 'normal',
-    questionStyle: enumOrNull(personalityTraitsRaw.questionStyle, ['none', 'clarifying', 'challenging'] as const) || 'clarifying',
-    emotionalRange: enumOrNull(personalityTraitsRaw.emotionalRange, ['flat', 'moderate', 'expressive'] as const) || 'moderate',
+  const motivationType: MotivationType = enumOrNull(personaSeed.motivationType, MOTIVATION_TYPES) || 'career'
+  const personalityTraitsRaw = asRecord(personaSeed.personalityTraits)
+  const personalityTraits: PersonalityTraits = {
+    verbosity: enumOrNull(personalityTraitsRaw.verbosity, PERSONALITY_TRAIT_ENUMS.verbosity) || 'normal',
+    enthusiasm: enumOrNull(personalityTraitsRaw.enthusiasm, PERSONALITY_TRAIT_ENUMS.enthusiasm) || 'normal',
+    confusionStyle: enumOrNull(personalityTraitsRaw.confusionStyle, PERSONALITY_TRAIT_ENUMS.confusionStyle) || 'direct',
+    patience: enumOrNull(personalityTraitsRaw.patience, PERSONALITY_TRAIT_ENUMS.patience) || 'normal',
+    questionStyle: enumOrNull(personalityTraitsRaw.questionStyle, PERSONALITY_TRAIT_ENUMS.questionStyle) || 'clarifying',
+    emotionalRange: enumOrNull(personalityTraitsRaw.emotionalRange, PERSONALITY_TRAIT_ENUMS.emotionalRange) || 'moderate',
   }
 
   return {
@@ -378,24 +458,25 @@ function normalizePersonaOutput(raw: any) {
 
 export { validatePersonaOutput, normalizePersonaOutput };
 
-export async function virtualLearnerPersonaDesigner(input: any): Promise<SkillExecutionResult<any>> {
+export async function virtualLearnerPersonaDesigner(input: unknown): Promise<SkillExecutionResult<VirtualLearnerPersonaDesignerOutput>> {
   try {
-    const result = await callPrompt<any, any>({
+    const result = await callPrompt<unknown, VirtualLearnerPersonaDesignerOutput>({
       agentId: 'skill:simulation-persona-designer',
       defaultSystemPrompt: VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-persona-designer' },
       // 稳定前缀（默认启用；PAYLOAD_STABLE_PREFIX=0 回退旧序）：candidatePersonas/preferredLevels 前置
       buildUserPayload: (payload) => {
+        const payloadRecord = asRecord(payload);
         const body = {
-          preferredLevels: normalizeStringArray(payload?.preferredLevels),
+          preferredLevels: normalizeStringArray(payloadRecord.preferredLevels),
           // 候选池可空：不传/空 → 自由生成（不再兜底固定 15 职业池，消除职业天花板）
-          candidatePersonas: normalizeStringArray(payload?.candidatePersonas),
-          recentPersonaHints: normalizeStringArray(payload?.recentPersonaHints, DEFAULT_RECENT_PERSONA_HINTS),
-          existingPersonaSeed: payload?.existingPersonaSeed && typeof payload.existingPersonaSeed === 'object' ? payload.existingPersonaSeed : undefined,
+          candidatePersonas: normalizeStringArray(payloadRecord.candidatePersonas),
+          recentPersonaHints: normalizeStringArray(payloadRecord.recentPersonaHints, DEFAULT_RECENT_PERSONA_HINTS),
+          existingPersonaSeed: payloadRecord.existingPersonaSeed && typeof payloadRecord.existingPersonaSeed === 'object' ? payloadRecord.existingPersonaSeed : undefined,
           // C3（2026-11-21）：编排层分层采样的硬坐标；提示词只负责围绕它构造自洽人物。
-          samplingDirectives: payload?.samplingDirectives && typeof payload.samplingDirectives === 'object'
-            ? payload.samplingDirectives
+          samplingDirectives: payloadRecord.samplingDirectives && typeof payloadRecord.samplingDirectives === 'object'
+            ? payloadRecord.samplingDirectives
             : undefined,
         };
         if (process.env.PAYLOAD_STABLE_PREFIX !== '0') {
@@ -440,12 +521,13 @@ export async function virtualLearnerPersonaDesigner(input: any): Promise<SkillEx
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error) {
+    const errorRecord = error && typeof error === 'object' ? error as { message?: unknown } : {};
     return {
       success: false,
       error: {
         code: 'VIRTUAL_LEARNER_PERSONA_DESIGN_FAILED',
-        message: error?.message || 'Unknown error',
+        message: typeof errorRecord.message === 'string' && errorRecord.message ? errorRecord.message : 'Unknown error',
       },
       duration: 0,
     };

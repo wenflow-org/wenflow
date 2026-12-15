@@ -573,7 +573,7 @@ async function judgeCase(c: StageCase, tasks: any[]): Promise<JudgeResult | null
     defaultSystemPrompt: JUDGE_SYSTEM_PROMPT,
     // 判官不注册在 skills.yaml：查不到 ACTIVE prompt / manifest 时走默认值，只靠 systemPromptOverride 注入。
     caller: { agentId: 'task-design-eval-judge', skillId: 'task-design-eval-judge' },
-    buildUserPayload: (input: object) => input,
+    buildUserPayload: (input) => input as object,
     normalizeOutput: (parsed) => parsed,
   };
   try {
