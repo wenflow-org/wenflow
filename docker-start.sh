@@ -111,6 +111,24 @@ generate_encryption_key() {
     fi
 }
 
+generate_admin_password() {
+    local raw
+    raw=$(generate_encryption_key | tr -dc 'A-Za-z0-9' | head -c 12)
+    if [ "${#raw}" -ne 12 ]; then
+        return 1
+    fi
+    printf 'Wf26%saA9' "$raw"
+}
+
+print_generated_admin_password() {
+    local admin_name
+    admin_name=$(get_env "INIT_ADMIN_NAME")
+    [ -z "$admin_name" ] && admin_name="admin"
+    echo -e "${YELLOW}> 首次自动生成的管理员凭据（已写入 backend/.env，请及时修改或妥善保存）:${NC}"
+    echo -e "    用户名: ${admin_name}"
+    echo -e "    密  码: ${GENERATED_ADMIN_PWD}"
+}
+
 is_placeholder() {
     local val="$1"
     [ -z "$val" ] && return 0
@@ -136,7 +154,7 @@ port_in_use() {
 # ==========================================
 
 NON_INTERACTIVE=false
-if [ -n "${JWT_SECRET:-}" ] || [ -n "${AI_API_KEY:-}" ]; then
+if [ -n "${JWT_SECRET:-}" ] || [ -n "${AI_API_KEY:-}" ] || [ -n "${INIT_ADMIN_PASSWORD:-}" ]; then
     NON_INTERACTIVE=true
     echo -e "${YELLOW}> 检测到环境变量传入，跳过交互提示${NC}"
     echo ""
@@ -239,13 +257,36 @@ if [ "$NON_INTERACTIVE" != true ]; then
             set_env "INIT_ADMIN_PASSWORD" "$input"
         else
             # 生产容器（NODE_ENV=production）留空不会创建管理员，自动生成强口令避免锁在门外
-            RAW_RAND=$(generate_encryption_key | tr -dc 'A-Za-z0-9' | head -c 12)
-            GENERATED_ADMIN_PWD="Wf26${RAW_RAND}aA9"
+            GENERATED_ADMIN_PWD=$(generate_admin_password) || {
+                echo -e "${RED}> 无法安全生成初始管理员口令（需要 openssl、/dev/urandom 或 node）${NC}" >&2
+                exit 1
+            }
             set_env "INIT_ADMIN_PASSWORD" "$GENERATED_ADMIN_PWD"
             echo -e "${GREEN}> 已自动生成初始管理员强口令${NC}"
+            print_generated_admin_password
         fi
     fi
     echo ""
+else
+    # 非交互模式同样不能留空：生产镜像会跳过创建管理员，导致首次部署无账号可登录。
+    EXISTING_ADMIN_PWD=$(get_env "INIT_ADMIN_PASSWORD")
+    if [ -z "$EXISTING_ADMIN_PWD" ]; then
+        if [ -n "${INIT_ADMIN_PASSWORD:-}" ]; then
+            set_env "INIT_ADMIN_PASSWORD" "$INIT_ADMIN_PASSWORD"
+            echo -e "${GREEN}> 非交互模式已使用环境变量 INIT_ADMIN_PASSWORD（写入 backend/.env，不回显）${NC}"
+        else
+            GENERATED_ADMIN_PWD=$(generate_admin_password) || {
+                echo -e "${RED}> 无法安全生成初始管理员口令（需要 openssl、/dev/urandom 或 node）${NC}" >&2
+                exit 1
+            }
+            set_env "INIT_ADMIN_PASSWORD" "$GENERATED_ADMIN_PWD"
+            echo -e "${GREEN}> 非交互模式已自动配置初始管理员强口令（首次登录后请及时修改）${NC}"
+            # 生成后立刻输出一次：即使随后镜像构建/健康检查失败退出，管理员仍能拿到首次登录凭据。
+            print_generated_admin_password
+        fi
+    elif [ -n "${INIT_ADMIN_PASSWORD:-}" ] && [ "$INIT_ADMIN_PASSWORD" != "$EXISTING_ADMIN_PWD" ]; then
+        echo -e "${YELLOW}> 环境变量 INIT_ADMIN_PASSWORD 与 backend/.env 已有值不同；保留已有口令，如需更换请直接编辑 backend/.env${NC}"
+    fi
 fi
 
 # ==========================================
