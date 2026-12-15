@@ -21,12 +21,14 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = join(root, 'backend');
 const frontendDir = join(root, 'frontend');
+const contractsDir = join(root, 'packages', 'contracts');
 const envPath = join(backendDir, '.env');
 const deep = process.argv.includes('--deep');
 
@@ -66,6 +68,14 @@ async function main() {
     } else {
       fail(`${name} 依赖缺失`, '', `cd ${name} && npm install（或直接 npm run dev，会自动装）`);
     }
+  }
+  // 契约包是 file: 链接依赖，npm 不会代装它自己的运行期依赖；后端 /schemas 启动即 require('zod')
+  const contractsRequire = createRequire(join(contractsDir, 'package.json'));
+  try {
+    contractsRequire.resolve('zod');
+    pass('contracts 运行时依赖已安装（zod）');
+  } catch {
+    fail('contracts 运行时依赖缺失', '无法从 packages/contracts 解析 zod', 'npm --prefix packages/contracts ci（或直接 npm run dev，会自动装）');
   }
 
   // ── backend/.env ──────────────────────────────────────────

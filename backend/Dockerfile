@@ -9,7 +9,8 @@ WORKDIR /app
 COPY backend/package.json backend/package-lock.json ./
 # 共享契约包以 file:../packages/contracts 被引用：WORKDIR=/app → 解析到 /packages/contracts
 COPY packages/contracts/ /packages/contracts/
-RUN npm ci
+# 链接依赖不会自动安装契约包自身依赖；schemas 子入口运行时 require('zod')，必须单独 npm ci
+RUN npm --prefix /packages/contracts ci && npm ci
 
 COPY backend/prisma/ ./prisma/
 RUN npx prisma generate
@@ -38,7 +39,8 @@ WORKDIR /app
 COPY --from=builder /app/package.json /app/package-lock.json ./
 # 运行时仍需契约包（dist 产物 require @wenflow/contracts）
 COPY packages/contracts/ /packages/contracts/
-RUN npm ci --omit=dev && npm cache clean --force
+# 同上：契约包运行期依赖必须装在 /packages/contracts/node_modules，不能只装 backend
+RUN npm --prefix /packages/contracts ci --omit=dev && npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist/ ./dist/
 COPY --from=builder /app/prisma/ ./prisma/

@@ -61,6 +61,9 @@ npm run dev
 ### 方式三：手动启动
 
 ```powershell
+# 共享契约包（前后端 file: 依赖；后端 /schemas 运行期需要 zod）
+npm --prefix packages/contracts ci
+
 # 后端
 cd backend
 npm ci

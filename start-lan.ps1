@@ -154,6 +154,7 @@ Write-Host "Starting WenFlow (LAN Mode)..." -ForegroundColor Cyan
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $backendPath = Join-Path $scriptDir 'backend'
 $frontendPath = Join-Path $scriptDir 'frontend'
+$contractsPath = Join-Path $scriptDir 'packages\contracts'
 $backendEnvPath = Join-Path $backendPath '.env'
 $setupScriptPath = Join-Path $scriptDir 'setup-env.ps1'
 
@@ -265,6 +266,7 @@ if ($newOrigins.Count -gt 0) {
     Write-Host "LAN IP already in CORS_ORIGIN: $localIP" -ForegroundColor DarkGray
 }
 
+Ensure-NpmDependencies -ProjectPath $contractsPath -ProjectName 'Contracts'
 Ensure-NpmDependencies -ProjectPath $backendPath -ProjectName 'Backend'
 Ensure-NpmDependencies -ProjectPath $frontendPath -ProjectName 'Frontend'
 

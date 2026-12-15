@@ -18,12 +18,14 @@ import { existsSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = join(root, 'backend');
 const prismaBin = join(backendDir, 'node_modules', 'prisma', 'build', 'index.js');
 const tsNodeBin = join(backendDir, 'node_modules', 'ts-node', 'dist', 'bin.js');
+const contractsRequire = createRequire(join(root, 'packages', 'contracts', 'package.json'));
 const keep = process.argv.includes('--keep');
 
 const ADMIN_NAME = 'admin';
@@ -101,6 +103,12 @@ async function login(baseUrl) {
 async function main() {
   if (!existsSync(prismaBin) || !existsSync(tsNodeBin)) {
     fail('依赖未安装', `先执行 cd backend && npm ci（缺 ${existsSync(prismaBin) ? 'ts-node' : 'prisma'}）`);
+    return;
+  }
+  try {
+    contractsRequire.resolve('zod');
+  } catch {
+    fail('契约包依赖未安装', '先在仓库根执行 npm --prefix packages/contracts ci（缺 zod；后端启动会失败）');
     return;
   }
 

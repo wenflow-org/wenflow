@@ -98,7 +98,7 @@ Requirement: **Node.js >= 22.23.4** (check with `node -v`).
 # 1) Clone and install dependencies (use npm ci, not npm install)
 git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
-npm ci && npm --prefix backend ci && npm --prefix frontend ci
+npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci
 
 # 2) One-command start (auto-creates backend/.env secrets, runs migrations, syncs prompts, starts services)
 npm run dev

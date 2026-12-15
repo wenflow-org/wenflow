@@ -2,7 +2,7 @@
   "name": "@wenflow/contracts",
   "version": "0.0.0",
   "private": true,
-  "description": "WenFlow 前后端共享契约：稳定错误码、响应信封与 DTO 类型（运行时零依赖）",
+  "description": "WenFlow 前后端共享契约：稳定错误码、响应信封与 DTO 类型（主入口零运行时依赖；/schemas 子入口依赖 zod）",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "exports": {
@@ -27,15 +27,7 @@
       ]
     }
   },
-  "peerDependencies": {
-    "zod": "^3.22.4"
-  },
-  "peerDependenciesMeta": {
-    "zod": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
+  "dependencies": {
     "zod": "^3.25.76"
   }
 }

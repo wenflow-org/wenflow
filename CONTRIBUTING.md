@@ -37,7 +37,7 @@ npm run dev
 
 依赖安装约定：
 
-- **一律使用 `npm ci`，不要使用 `npm install`。** 项目 lockfile 包含特定镜像来源的 optional / peer 条目（如 `@parcel/watcher`、`@bufbuild/protobuf`），`npm install` 会按当前解析结果重写 lockfile，并整批删除数百行条目。全量安装命令：`npm ci && npm --prefix backend ci && npm --prefix frontend ci`。
+- **一律使用 `npm ci`，不要使用 `npm install`。** 项目 lockfile 包含特定镜像来源的 optional / peer 条目（如 `@parcel/watcher`、`@bufbuild/protobuf`），`npm install` 会按当前解析结果重写 lockfile，并整批删除数百行条目。全量安装命令：`npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci`；`packages/contracts` 是前后端的 `file:` 共享依赖，漏装它会导致后端启动缺 `zod`。
 - npm 11.16+ 若提示 `allow-scripts ... not yet covered`，执行 `npm approve-scripts --allow-scripts-pending` 后重跑 `npm ci`。
 
 如需跳过 Prisma 初始化：PowerShell 用 `./start-dev.ps1 -SkipPrisma`，bash 用 `./start-dev.sh --skip-prisma`。注意该选项同时会跳过启动前的 core prompts 同步，仅适用于数据库与 prompts 已就绪的环境。

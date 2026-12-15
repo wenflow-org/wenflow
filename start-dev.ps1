@@ -452,6 +452,7 @@ Write-Host "Starting WenFlow..." -ForegroundColor Cyan
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $backendPath = Join-Path $scriptDir 'backend'
 $frontendPath = Join-Path $scriptDir 'frontend'
+$contractsPath = Join-Path $scriptDir 'packages\contracts'
 $backendEnvPath = Join-Path $backendPath '.env'
 $setupScriptPath = Join-Path $scriptDir 'setup-env.ps1'
 
@@ -509,6 +510,7 @@ if ($needsEnvSetup) {
 Assert-RequiredEnvConfiguration -EnvPath $backendEnvPath
 Assert-SafeSqliteDatabaseUrl -EnvPath $backendEnvPath
 
+Ensure-NpmDependencies -ProjectPath $contractsPath -ProjectName 'Contracts'
 Ensure-NpmDependencies -ProjectPath $backendPath -ProjectName 'Backend'
 Ensure-NpmDependencies -ProjectPath $frontendPath -ProjectName 'Frontend'
 

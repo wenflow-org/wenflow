@@ -98,7 +98,7 @@ cd wenflow
 # 1) 克隆仓库并安装依赖（请使用 npm ci，勿用 npm install）
 git clone https://github.com/wenflow-org/wenflow.git
 cd wenflow
-npm ci && npm --prefix backend ci && npm --prefix frontend ci
+npm ci && npm --prefix packages/contracts ci && npm --prefix backend ci && npm --prefix frontend ci
 
 # 2) 一键启动（自动生成 backend/.env 密钥、建库迁移、同步 Prompt 并拉起服务）
 npm run dev

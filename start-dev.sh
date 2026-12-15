@@ -30,6 +30,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
+CONTRACTS_DIR="$SCRIPT_DIR/packages/contracts"
 BACKEND_ENV="$BACKEND_DIR/.env"
 BACKEND_READY_URL="http://localhost:3001/readyz"
 FRONTEND_READY_URL="http://localhost:5173"
@@ -57,6 +58,7 @@ ensure_deps(){
     ( cd "$dir" && npm install )
   fi
 }
+ensure_deps "$CONTRACTS_DIR" "contracts"
 ensure_deps "$BACKEND_DIR" "backend"
 ensure_deps "$FRONTEND_DIR" "frontend"
 
