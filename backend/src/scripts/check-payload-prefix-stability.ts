@@ -14,11 +14,13 @@
  *
  * 用法：
  *   npm run prompts:payload-prefix:check               # 报告模式（默认，退出码恒 0）
- *   npm run prompts:payload-prefix:check -- --strict   # 严格模式：存在违规即退出码 1
+ *   npm run prompts:payload-prefix:check -- --strict   # 严格模式：任一声明 skill 无有效遥测或最新键序违规 → 退出码 1
  *
- * 说明：无遥测数据（如干净 CI）时跳过，退出码 0。
+ * 说明：干净空库没有真实遥测，strict 不能靠 SKIP 变成假绿；因此 strict 要求每个已声明
+ * skill 至少有 1 条可解析样本。`prompts:check:all` 不再包含 strict（干净 CI 不具备真实样本），
+ * 应在已有真实调用的环境中单独执行 strict。
  */
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import {
   PAYLOAD_STABILITY,
   isFirstKeyStable,
@@ -65,36 +67,51 @@ export function firstKeyOf(userPayload: unknown): string | undefined {
   return keyInfoOf(userPayload)?.keys[0];
 }
 
-async function main() {
-  const strict = process.argv.includes('--strict');
+export interface PayloadPrefixSample {
+  skillId: string;
+  /** 最新在前（与 DB createdAt desc 一致）；未知/缺失行会被忽略 */
+  payloads: readonly unknown[];
+}
 
+export interface PayloadPrefixEvaluation {
+  lines: string[];
+  violations: number;
+  missing: number;
+  withData: number;
+  exitCode: number;
+}
+
+/** 纯判定核心：按声明表单源遍历，samples 漏传某 skill 也按缺遥测计入 strict；便于覆盖空库/缺项/键序违规。 */
+export function evaluatePayloadPrefix(samples: readonly PayloadPrefixSample[], strict: boolean): PayloadPrefixEvaluation {
   const lines: string[] = [];
   let violations = 0;
+  let missing = 0;
+  let withData = 0;
 
   for (const issue of validateStabilityMap()) {
     lines.push(`[payload-prefix] FAIL(map) ${issue.skillId}: ${issue.detail}`);
     violations += 1;
   }
 
-  const skillIds = Object.keys(PAYLOAD_STABILITY);
-  let withData = 0;
+  const payloadsBySkill = new Map<string, readonly unknown[]>();
+  for (const sample of samples) payloadsBySkill.set(sample.skillId, sample.payloads);
 
-  for (const skillId of skillIds) {
-    const rows = await prisma.prompt_call_logs.findMany({
-      where: { agentId: `skill:${skillId}` },
-      orderBy: { createdAt: 'desc' },
-      take: TAKE,
-      select: { userPayload: true },
-    });
-    const infos = rows
-      .map((row) => keyInfoOf(row.userPayload))
+  for (const skillId of Object.keys(PAYLOAD_STABILITY)) {
+    const spec = PAYLOAD_STABILITY[skillId];
+    const infos = (payloadsBySkill.get(skillId) ?? [])
+      .map((payload) => keyInfoOf(payload))
       .filter((info): info is PayloadKeyInfo => Boolean(info));
     if (infos.length === 0) {
-      lines.push(`[payload-prefix] SKIP ${skillId}: 无可用遥测`);
+      missing += 1;
+      lines.push(
+        `[payload-prefix] ${strict ? 'FAIL(missing)' : 'SKIP'} ${skillId}: 无可用遥测` +
+          (strict ? '（strict 要求每个已声明 skill 至少有 1 条真实 payload）' : '')
+      );
       continue;
     }
+
     withData += 1;
-    const declared = PAYLOAD_STABILITY[skillId].stable;
+    const declared = spec.stable;
     const isOk = (info: PayloadKeyInfo) =>
       info.slim ? isFirstKeyStable(skillId, info.keys[0]) : isStablePrefix(skillId, info.keys);
     const stableCount = infos.filter(isOk).length;
@@ -108,11 +125,37 @@ async function main() {
     );
   }
 
-  for (const line of lines) console.log(line);
+  return {
+    lines,
+    violations,
+    missing,
+    withData,
+    exitCode: strict && (violations > 0 || missing > 0) ? 1 : 0,
+  };
+}
+
+async function main() {
+  const strict = process.argv.includes('--strict');
+  const skillIds = Object.keys(PAYLOAD_STABILITY);
+  const samples: PayloadPrefixSample[] = [];
+
+  for (const skillId of skillIds) {
+    // 独立遥测库配置 TELEMETRY_DATABASE_URL 时读遥测库；未拆库时 telemetryPrisma 复用主库。
+    const rows = await telemetryPrisma.prompt_call_logs.findMany({
+      where: { agentId: `skill:${skillId}` },
+      orderBy: { createdAt: 'desc' },
+      take: TAKE,
+      select: { userPayload: true },
+    });
+    samples.push({ skillId, payloads: rows.map((row) => row.userPayload) });
+  }
+
+  const evaluation = evaluatePayloadPrefix(samples, strict);
+  for (const line of evaluation.lines) console.log(line);
   console.log(
-    `[payload-prefix] 声明 ${skillIds.length} 项（有遥测 ${withData} 项）；违规=${violations}；模式=${strict ? 'strict' : 'report'}`
+    `[payload-prefix] 声明 ${skillIds.length} 项（有遥测 ${evaluation.withData} 项，缺遥测 ${evaluation.missing} 项）；违规=${evaluation.violations}；模式=${strict ? 'strict' : 'report'}`
   );
-  process.exitCode = strict && violations > 0 ? 1 : 0;
+  process.exitCode = evaluation.exitCode;
 }
 
 if (require.main === module) {
@@ -121,7 +164,7 @@ if (require.main === module) {
       console.error('[payload-prefix] 执行失败:', error instanceof Error ? error.message : String(error));
       process.exitCode = 1;
     })
-    .finally(() => {
-      void prisma.$disconnect();
+    .finally(async () => {
+      await telemetryPrisma.$disconnect();
     });
 }

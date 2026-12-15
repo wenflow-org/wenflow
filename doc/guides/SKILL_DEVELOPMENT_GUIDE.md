@@ -202,8 +202,9 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:yaml-scalar:check` | `prompts/core/*.yaml` 裸列表标量是否含 ` #`（防 YAML 将规则后半截误判为注释） | error |
 | `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
 | `prompts:fields-sync:check` | core fields ↔ 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
-| `prompts:payload-prefix:check:strict` | payload 稳定前缀护栏：真实遥测校验各 skill 最近 payload 首键仍在声明稳定段内（strict：违规即失败） | error |
 | `prompts:threshold-coupling:check` | 提示词文本 ↔ 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
+
+> `prompts:payload-prefix:check:strict` 依赖真实调用遥测（`prompt_call_logs`），不在干净空库的 `prompts:check:all` 中执行。发布后或本地已有实际对话/课堂样本时，单独在 `backend/` 运行；任一已声明 skill 没有可解析样本或最新载荷的稳定段键序违规，都会非零退出。无遥测环境可用报告模式 `npm run prompts:payload-prefix:check` 查看覆盖率。
 
 **字段级联动的含义**：平台原子 API 保证「core ⇔ 编排」成对出现（成对加/成对改/成对删），
 field-sync 的缺项/孤儿不应由平台操作产生；若门禁报缺项/孤儿，先查是否手工只改了一侧。

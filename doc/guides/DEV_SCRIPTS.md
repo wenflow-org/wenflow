@@ -119,7 +119,7 @@ node scripts/<名字>.mjs [参数]
 | `check-core-hash-parity.ts` | core ↔ 内存编译 ↔ DB 的 hash 对账 | `npm run prompts:core:check` |
 | `check-input-handoffs.ts` | inputs 声明 ↔ 字段路由 handoff 双向对账 + 声明边 ↔ 抽取器对账 | `prompts:check-handoff` / `:strict` |
 | `check-core-fields-sync.ts` | 产出字段 ↔ core fields 一致性 | `prompts:fields-sync:check` |
-| `check-payload-prefix-stability.ts` | 稳定键前置护栏（KV 前缀缓存） | `prompts:payload-prefix:check[:strict]` |
+| `check-payload-prefix-stability.ts` | 稳定键前置护栏（KV 前缀缓存）；strict 需真实遥测，缺任一 skill 样本即失败，不随空库 `prompts:check:all` 执行 | `prompts:payload-prefix:check[:strict]` |
 | `check-skills-file.ts` | Skill 注册表 `prompts/skills.yaml` 全量门禁 | `prompts:skills:check` |
 | `check-yaml-vocabulary.ts` | YAML 词表一致性 | `prompts:yaml:check` |
 | `check-data-source.ts` | `dataSource` 声明校验 | `prompts:data-source:check` |

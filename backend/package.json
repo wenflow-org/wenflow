@@ -72,7 +72,7 @@
     "prompts:strict-activation:check": "ts-node --transpile-only src/scripts/check-strict-activation.ts",
     "prompts:core-schema:check": "ts-node --transpile-only src/scripts/check-core-schema-compat.ts",
     "prompts:orchestration:sync": "ts-node src/scripts/field-routing-orchestration-sync.ts",
-    "prompts:check:all": "npm run prompts:lint && npm run prompts:check-handoff:strict && npm run prompts:snapshots:check && npm run prompts:drift-check && npm run retired:check && npm run prompts:skills:check && npm run prompts:data-source:check && npm run prompts:yaml:check && npm run prompts:yaml-scalar:check && npm run prompts:reachability:check && npm run prompts:fields-sync:check && npm run prompts:payload-prefix:check:strict && npm run prompts:threshold-coupling:check && npm run prompts:strict-activation:check && npm run prompts:core-schema:check",
+    "prompts:check:all": "npm run prompts:lint && npm run prompts:check-handoff:strict && npm run prompts:snapshots:check && npm run prompts:drift-check && npm run retired:check && npm run prompts:skills:check && npm run prompts:data-source:check && npm run prompts:yaml:check && npm run prompts:yaml-scalar:check && npm run prompts:reachability:check && npm run prompts:fields-sync:check && npm run prompts:threshold-coupling:check && npm run prompts:strict-activation:check && npm run prompts:core-schema:check",
     "prompts:check-handoff:strict": "ts-node --transpile-only src/scripts/check-input-handoffs.ts --strict",
     "prompts:core:check": "npm run runtime:validate && ts-node src/scripts/check-core-hash-parity.ts",
     "prompts:runtime-contract:check": "npm run runtime:validate && ts-node src/scripts/check-prompt-runtime-contract-metadata-parity.ts",
