@@ -11,7 +11,7 @@
 
 - [x] 0.1 SQLite PRAGMA 公共函数（已完成；本轮补 URL query 保留与遥测库锚点）
 - [x] 0.2 密钥轮换 AAD / provider_secrets（已完成；本轮补删列与 MCP 轮换）
-- [~] 0.3 Dry-run 死循环已修；**本轮补 dry-run 不执行 WAL checkpoint**（`log-retention.service.ts`）
+- [x] 0.3 Dry-run 死循环已修；`log-retention.service.ts:327` 确认 dry-run 不执行 WAL checkpoint（2026-12-15 复核）
 - [x] 0.4 SSRF TOCTOU + 2MB 流上限（已用 `safeHttpStreamRequest`）；新增 `skills.model-probe.ssrf.test.ts` 路由级单测（私网/metadata 均 400 且不发起上游请求）
 - [x] 0.5 Nginx 上传 11m / Permissions-Policy / fileFilter / 魔数；本轮补 `.html/.htm` 拒绝与 `/api ^~`
 - [x] 0.6 假绿灯：tsconfig `.zcode`、ESLint9、typecheck:tests、Docker migrate 已修；`vitest coverage.include` 已补 `composables/**`（仍过阈值）
@@ -25,7 +25,7 @@
 - [x] `teaching.material-supplement` 迁 durable 队列（2026-12-14）
 - [x] 队列 P0：心跳 catch / 租约毒丸 / stop 生效 / failed 幂等键复活
 - [ ] 精简 LeaseGuard 与 `wake-hanging-sessions` 补丁（队列已迁 8 个 jobType；仍剩 22 处 `runBackgroundTask`）
-- [~] 路由错误信封：801 → 385（56 文件冻结，裸 throw 13）；本批清零 announcements(12)、memory-review(21)、notifications(16)、learning-content(16)、audit-logs(1)、memory-traces(2)，测试 harness 补 `next` 渲染统一信封
+- [~] 路由错误信封：801 → **355**（54 文件冻结，裸 throw 13）；累计清零 announcements(12)、memory-review(21)、notifications(16)、learning-content(16)、audit-logs(1)、memory-traces(2)、api-config(15)、field-routings(15)；测试 harness 补 `next` 渲染统一信封
 - [x] `route-input:check` 改 handler 级判定，基线 0 豁免；补 11 个写接口 + 9 个空壳 schema
 - [x] contracts 后端真实消费：SSE / learning / goal / admin 四域 `import type` 接入
 
@@ -45,14 +45,14 @@
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [x] `no-explicit-any` 冻结：373 → 349（累计 23 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61 均清零并移除条目）
+- [x] `no-explicit-any` 冻结：373 → **347**（累计 25 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61、path-planning 39、teaching-checkpoint 38 均清零并移除条目）
 - [x] `tsconfig.build.json` 已开启 `strict: true`（187 项 `noImplicitAny` + 60 项其余 strict 子项全部清零）
 
 ### A4. Phase 4（Prompt 除外）
 
 - [x] `ExecutionChannel`（2026-12-14）
 - [x] `Clock` 抽象（`core/clock.ts` + 27 个生产文件迁移；兼容层保留）
-- [~] `virtual-lab` 物理收口到 `modules/virtual-lab` + `ENABLE_VIRTUAL_LAB`（进行中）
+- [~] `virtual-lab` 物理收口：13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` 已 `git mv` 进 `modules/virtual-lab/{routes,coordinators}`，门禁扫描范围同步扩围；`services/virtual-lab/**`（54 文件）仍待迁
 - [-] Prompt-as-Schema（Skill TS 契约、`prompts/core` 去 DSL、拆 `teaching-turn.yaml`、29 个脚本压 4 个）：**用户明确由外部负责，仅验证**
 
 ## B. 2026-12-14 外部审计项

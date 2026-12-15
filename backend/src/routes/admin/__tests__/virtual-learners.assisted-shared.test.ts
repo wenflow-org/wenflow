@@ -12,7 +12,7 @@ const mockFindLiveSessionsByProfiles = jest.fn()
 const mockDeleteSessionLeases = jest.fn()
 const mockAutopilotStop = jest.fn()
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     resolvePathReview: (...a: unknown[]) => mockResolvePathReview(...a),
@@ -52,7 +52,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { runDayLearning, stopLiveRunsForProfile } from '../virtual-learners.assisted-shared'
+import { runDayLearning, stopLiveRunsForProfile } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
   beforeEach(() => {

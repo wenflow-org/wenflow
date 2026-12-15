@@ -56,8 +56,15 @@ module.exports = [
 
   // routes 层数据库边界：禁止直接 import 数据库客户端；豁免清单由 boundaries:update 维护
   {
-    files: ['src/routes/**/*.ts'],
-    ignores: ['src/routes/**/__tests__/**', 'src/routes/**/*.test.ts', 'src/routes/**/*.spec.ts'],
+    files: ['src/routes/**/*.ts', 'src/modules/virtual-lab/routes/**/*.ts'],
+    ignores: [
+      'src/routes/**/__tests__/**',
+      'src/routes/**/*.test.ts',
+      'src/routes/**/*.spec.ts',
+      'src/modules/virtual-lab/routes/**/__tests__/**',
+      'src/modules/virtual-lab/routes/**/*.test.ts',
+      'src/modules/virtual-lab/routes/**/*.spec.ts',
+    ],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{

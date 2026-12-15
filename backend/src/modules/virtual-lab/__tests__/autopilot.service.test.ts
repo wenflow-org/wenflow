@@ -38,7 +38,7 @@ jest.mock('../../../config/database', () => ({
     $transaction: (fn: any, opts?: any) => mockTransaction(fn, opts)
   }
 }))
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: mockRunLeasedExclusive,

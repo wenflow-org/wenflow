@@ -2,7 +2,7 @@
 /**
  * 后端分层棘轮守卫（#76 / Phase 3.2.1）
  *
- * 背景：`src/services` 现 500+ 文件 / 14 万行，`routes/admin/virtual-learners.ts` 曾长到 4102 行
+ * 背景：`src/services` 现 500+ 文件 / 14 万行，`modules/virtual-lab/routes/virtual-learners.ts` 曾长到 4102 行
  * （已按声明簇拆成 4 个子文件，入口 42 行）。拆分本身不防复发——本守卫用「只降不升」规则防止：
  *
  * 规则 A（方向倒置，按目录声明）：每个扫描目录可在 `SCOPES[].forbid` 声明不得反向依赖的目录。

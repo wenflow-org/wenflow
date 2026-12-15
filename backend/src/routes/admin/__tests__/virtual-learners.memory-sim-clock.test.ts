@@ -47,7 +47,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
 }))
 
-import { registerProjectionRoutes } from '../virtual-learners.projections'
+import { registerProjectionRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.projections'
 import { getVirtualLabSettings } from '../../../services/virtual-lab/virtual-lab-settings.service'
 
 interface RouteLayer {

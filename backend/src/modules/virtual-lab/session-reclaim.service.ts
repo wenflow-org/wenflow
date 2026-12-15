@@ -523,7 +523,7 @@ export class VirtualSessionReclaimService {
 export const virtualSessionReclaimService = new VirtualSessionReclaimService({
   reviveStuckSession: async (sessionId) => {
     // 懒加载避免模块加载期拉起 coordinator 全链；startLearning:true 与 autopilot/一键全流程同口径
-    const { default: simulationCoordinator } = await import('../../coordinators/simulation.coordinator');
+    const { default: simulationCoordinator } = await import('./coordinators/simulation.coordinator');
     const review = await simulationCoordinator.resolvePathReview(sessionId, { startLearning: true });
     return review.success === true;
   },

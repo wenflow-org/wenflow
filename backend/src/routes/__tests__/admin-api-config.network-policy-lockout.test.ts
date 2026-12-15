@@ -45,6 +45,7 @@ jest.mock('../../services/security/runtime-network-policy.service', () => ({
 }))
 
 require('../admin/api-config')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -76,13 +77,19 @@ async function put(mode: 'loopback' | 'private' | 'any', ip: string, allowedIps:
   let index = 0
   while (index < handlers.length) {
     let advanced = false
+    let failed = false
     const step = (error?: unknown) => {
       advanced = true
-      if (error) throw error
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false)
+        res.status(payload.status).json(payload.body)
+        failed = true
+        return
+      }
       index += 1
     }
     await handlers[index](req, res, step)
-    if (!advanced) break
+    if (failed || !advanced) break
   }
   return res
 }
@@ -93,8 +100,8 @@ describe('PUT /network-policy 防锁死', () => {
   it('局域网来源改成「仅本机」→ 400，且不落库', async () => {
     const res = await put('loopback', '192.168.1.9')
     expect(res.statusCode).toBe(400)
-    expect(res.body.error).toContain('192.168.1.9')
-    expect(res.body.error).toContain('失去管理端访问')
+    expect(res.body.error.message).toContain('192.168.1.9')
+    expect(res.body.error.message).toContain('失去管理端访问')
     expect(updateRuntimeNetworkPolicy).not.toHaveBeenCalled()
   })
 
@@ -112,7 +119,7 @@ describe('PUT /network-policy 防锁死', () => {
   it('公网来源选「本机与局域网」但未放行自己 → 400', async () => {
     const res = await put('private', '203.0.113.5')
     expect(res.statusCode).toBe(400)
-    expect(res.body.error).toContain('203.0.113.5')
+    expect(res.body.error.message).toContain('203.0.113.5')
   })
 
   it('公网来源选「本机与局域网」且白名单包含自己 → 放行', async () => {

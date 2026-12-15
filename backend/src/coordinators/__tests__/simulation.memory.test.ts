@@ -54,7 +54,7 @@ jest.mock('../../modules/virtual-lab/learner-memory', () => {
 import {
   persistAssistedLearnerMemory,
   runAssistedMemoryCurator,
-} from '../simulation.memory'
+} from '../../modules/virtual-lab/coordinators/simulation.memory'
 
 function assistedSession(overrides: Record<string, unknown> = {}) {
   return {
@@ -235,7 +235,7 @@ describe('P2-9：本课看板通过 learningState 传递，不依赖逐回合画
   beforeEach(() => jest.clearAllMocks())
 
   it('buildAssistedKnowledgeSnapshot 合并 lessonKnowledgePoints（同名以本课为准）', async () => {
-    const { buildAssistedKnowledgeSnapshot } = await import('../simulation.memory')
+    const { buildAssistedKnowledgeSnapshot } = await import('../../modules/virtual-lab/coordinators/simulation.memory')
     const snapshot = buildAssistedKnowledgeSnapshot(
       { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' } as any,
       null,
@@ -253,7 +253,7 @@ describe('P2-9：本课看板通过 learningState 传递，不依赖逐回合画
   })
 
   it('画像 mastered 不得覆盖本课看板的降级状态（独立评审 P1：Map last-wins 方向反了）', async () => {
-    const { buildAssistedKnowledgeSnapshot } = await import('../simulation.memory')
+    const { buildAssistedKnowledgeSnapshot } = await import('../../modules/virtual-lab/coordinators/simulation.memory')
     const snapshot = buildAssistedKnowledgeSnapshot(
       { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' } as any,
       null,

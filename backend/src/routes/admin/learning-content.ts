@@ -22,7 +22,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
 import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../utils/test-account';
-import simulationCoordinator from '../../coordinators/simulation.coordinator';
+import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import type { LearningContentStats, LearningPathRow } from '@wenflow/contracts';

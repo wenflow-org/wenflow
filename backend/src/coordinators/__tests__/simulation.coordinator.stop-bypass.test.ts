@@ -62,7 +62,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('SimulationOrchestrator requestStopLearning（旁路紧急停止）', () => {
   let sessionRecord: any

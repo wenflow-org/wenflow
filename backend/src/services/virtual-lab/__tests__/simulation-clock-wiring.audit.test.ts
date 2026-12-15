@@ -20,7 +20,7 @@ const WIRED_MODULES = [
   'services/ai-teaching/teaching-turn-engine.context.ts',
   'services/ai-teaching/teaching-session-lifecycle.ts',
   'services/ai-teaching/teaching-session-ops.ts',
-  'coordinators/simulation.coordinator.ts',
+  'modules/virtual-lab/coordinators/simulation.coordinator.ts',
 ];
 
 describe('模拟时钟接线审计（防退化）', () => {
@@ -68,7 +68,7 @@ describe('模拟时钟接线审计（防退化）', () => {
     // 原断言钉的是「评审失败按 accept 兜底（review-failed-non-blocking）」；2026-10-01
     // 移除 Path 评审门禁后该分支整体消失，语义升级为「Path 生成即视为接受」。断言随之改钉
     // 新语义的代码标记，保持「评审不阻断 Learn」这一守卫意图不变。
-    const text = read('coordinators/simulation.path-phase.ts');
+    const text = read('modules/virtual-lab/coordinators/simulation.path-phase.ts');
     expect(text).toMatch(/review-gate-removed-auto-accept/);
   });
 

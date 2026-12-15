@@ -96,8 +96,8 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
-import { LEARN_EXTENSION_MAX_TURNS } from '../simulation.learn.steps'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
+import { LEARN_EXTENSION_MAX_TURNS } from '../../modules/virtual-lab/coordinators/simulation.learn.steps'
 import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSessionRepository'
 
 describe('#124 assisted 延伸学：正课收束 → 延伸课堂 → 结算', () => {

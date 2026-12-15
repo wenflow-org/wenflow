@@ -79,7 +79,7 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('H-3：收课解绑后并发步不终局会话', () => {
   let sessionRecord: any

@@ -38,6 +38,7 @@ jest.mock('../../services/security/runtime-network-policy.service', () => ({
 }))
 
 require('../admin/api-config')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   return {
@@ -50,6 +51,15 @@ function createResponse() {
     json(payload: any) {
       this.body = payload
       return this
+    }
+  }
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
     }
   }
 }
@@ -82,7 +92,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     const req: any = { body: { apiUrl: currentConfig.apiUrl, apiKey: '' } }
     const res = createResponse()
 
-    await routes['POST /test'](req, res)
+    await routes['POST /test'](req, res, createNext(res))
 
     expect(testConnection).toHaveBeenCalledWith(currentConfig.apiUrl, 'saved-secret')
     expect(res.statusCode).toBe(200)
@@ -93,7 +103,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     const req: any = { body: { apiUrl: 'https://other-provider.example/v1', apiKey: '' } }
     const res = createResponse()
 
-    await routes['POST /test'](req, res)
+    await routes['POST /test'](req, res, createNext(res))
 
     expect(testConnection).toHaveBeenCalledWith('https://other-provider.example/v1', '')
   })
@@ -109,7 +119,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
     expect(updateConfig).not.toHaveBeenCalled()
@@ -125,7 +135,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
     expect(updateConfig).not.toHaveBeenCalled()
@@ -141,7 +151,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['POST /test-model'](req, res)
+    await routes['POST /test-model'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
     expect(safeHttpRequest).not.toHaveBeenCalled()
@@ -161,7 +171,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(200)
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
@@ -182,7 +192,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
     expect(updateConfig).not.toHaveBeenCalled()
@@ -194,7 +204,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(200)
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
@@ -209,7 +219,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
     expect(updateConfig).not.toHaveBeenCalled()
@@ -224,7 +234,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(200)
     expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
@@ -239,7 +249,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(200)
     const payload = updateConfig.mock.calls[0][0]
@@ -255,10 +265,10 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(400)
-    expect(res.body.error).toContain('deepseek-v4.1-flash-JUDGE')
+    expect(res.body.error.message).toContain('deepseek-v4.1-flash-JUDGE')
     expect(updateConfig).not.toHaveBeenCalled()
   })
 
@@ -274,7 +284,7 @@ describe('Admin API 配置 Secret 绑定', () => {
     }
     const res = createResponse()
 
-    await routes['PUT /'](req, res)
+    await routes['PUT /'](req, res, createNext(res))
 
     expect(res.statusCode).toBe(200)
     expect(updateConfig).toHaveBeenCalled()

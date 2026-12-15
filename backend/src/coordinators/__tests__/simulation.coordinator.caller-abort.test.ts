@@ -63,9 +63,9 @@ jest.mock('../../services/ai-teaching/warmup-writeback', () => ({
   applyWarmupExtractionForSession: jest.fn(async () => undefined)
 }))
 // 本用例只覆盖「开下一课被打断」的收尾语义；画像/成果物回写另有测试，这里隔离掉数据库噪声。
-jest.mock('../simulation.memory', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.memory', () => ({
   __esModule: true,
-  ...jest.requireActual('../simulation.memory'),
+  ...jest.requireActual('../../modules/virtual-lab/coordinators/simulation.memory'),
   persistAssistedLearnerMemory: jest.fn(async () => undefined)
 }))
 jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
@@ -91,7 +91,7 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 import { runWithContext } from '../../gateway/api-gateway/context'
 
 describe('#137 caller_abort 非终局（开下一课被打断）', () => {

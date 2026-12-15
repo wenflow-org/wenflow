@@ -5,7 +5,7 @@
  * - 关闭时：不挂载 `/api/admin/virtual-learners`、不启动回收/日期模拟调度器、
  *   不执行启动恢复（不清理租约/收据、不注册 autopilot 周期对账）。
  * - 内部实现集中在 `src/modules/virtual-lab/**`；仍与既有域耦合的部分位于
- *   `src/services/virtual-lab`、`src/routes/admin/virtual-learners*`。本入口用惰性
+ *   `src/services/virtual-lab`、`src/modules/virtual-lab/routes/virtual-learners*`。本入口用惰性
  *   require 聚合，避免关闭时因 import 触发这些模块的顶层副作用。
  *
  * 事件消费者：当前该域没有独立的 durable consumer（虚拟课堂产生的 learner 事件走通用
@@ -55,7 +55,7 @@ export interface VirtualLabRecoveryDeps {
 /* eslint-disable @typescript-eslint/no-require-imports -- 入口必须按开关惰性加载真实实现：
  * 关闭 ENABLE_VIRTUAL_LAB 时不得因静态 import 触发路由/服务模块的顶层求值。 */
 function loadVirtualLearnersRouter(): Router {
-  return (require('../../routes/admin/virtual-learners') as typeof import('../../routes/admin/virtual-learners')).default;
+  return (require('./routes/virtual-learners') as typeof import('./routes/virtual-learners')).default;
 }
 
 function loadReclaimService(): VirtualLabReclaimServiceLike {

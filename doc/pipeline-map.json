@@ -1153,7 +1153,7 @@
       "codeEntry": [
         {
           "label": "仿真执行体（Goal/Path/Learn 驱动）",
-          "file": "backend/src/coordinators/simulation.execution.ts"
+          "file": "backend/src/modules/virtual-lab/coordinators/simulation.execution.ts"
         },
         {
           "label": "自动驾驶（后台长任务/并发/恢复）",
@@ -1168,7 +1168,7 @@
         {
           "id": "simulation-agent",
           "displayName": "Virtual Learner Simulation Agent",
-          "description": "正式黑盒链路为 Virtual Learner -> Goal Conversation -> Path Result -> AI Teaching；Path Review 仅用于 legacy assisted 调试。persona/scenario 设计为前置配置阶段（routes/admin/virtual-learners.ts），不在主链 steps 内；referee/auditor 已独立出仿真系统（2026-09-27 拍板）：评估走 routes/admin/session-audits.ts 独立面（POST /api/admin/session-audits/sessions/:id/evaluations，仅 mode=blackbox-api 实验会话），仿真核不调用、assisted autopilot 不自动执行。",
+          "description": "正式黑盒链路为 Virtual Learner -> Goal Conversation -> Path Result -> AI Teaching；Path Review 仅用于 legacy assisted 调试。persona/scenario 设计为前置配置阶段（modules/virtual-lab/routes/virtual-learners.ts），不在主链 steps 内；referee/auditor 已独立出仿真系统（2026-09-27 拍板）：评估走 routes/admin/session-audits.ts 独立面（POST /api/admin/session-audits/sessions/:id/evaluations，仅 mode=blackbox-api 实验会话），仿真核不调用、assisted autopilot 不自动执行。",
           "variableGraph": {
             "virtualLearnerSimulation": [
               "persona",

@@ -153,7 +153,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 ### 2.5 simulation-agent（Simulation 阶段）
 
-- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/coordinators/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
+- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/modules/virtual-lab/coordinators/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
 - **缘由（要解决什么）**：**虚拟学习者实验室是本项目核心的端到端验证手段**（"实验室保真度 = 产品的测量仪器"）。没有大量真实用户时，只有靠合成学习者把 Goal→Path→Learn 整条链跑起来，才能暴露链路缺陷、做 A/B、检验教学策略。
 - **为什么单独设 Agent**：它的目标函数与真实教学链**相反**——真实 Agent 服务学习者，simulation-agent 服务**平台自我验证**。它要在同一编排里驱动"虚拟学习者模拟 Skill"和"真实链路 Agent（goal-agent/path-agent/teaching-agent）"，并产出**独立旁路审计**（referee/actor-auditor）。这套编排既不能塞进 teaching，也不能塞进 profile。
 - **编排什么 Skill**（`simulation.definition.ts` steps）：
@@ -289,7 +289,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **一句话缘由**：生成**稳定人物身份**（人格底稿），且**明确不生成**故事/情境/任务——因为"story 必须服从 persona，而不是反过来"。
 - **关键输入/输出**：输入 `preferredLevels/candidatePersonas/recentPersonaHints/existingPersonaSeed`；输出 `personaSeed`（背景/人格/情绪基线/求助与对抗模式/过载反应/记忆修复模式/人格驱动/失败模式等）。
-- **设计意图/边界**：生成**稳定画像**而非当次任务设定；前置配置阶段（`routes/admin/virtual-learners.ts`），不在主链 steps。**契约差异（有意保留，非缺陷）**：core 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（`skills.yaml` notes）。
+- **设计意图/边界**：生成**稳定画像**而非当次任务设定；前置配置阶段（`modules/virtual-lab/routes/virtual-learners.ts`），不在主链 steps。**契约差异（有意保留，非缺陷）**：core 要求"必填字段具体非空、禁止安全兜底句"，而代码 normalize 会为缺失字段填默认值以保成功率——prompt 定质量下限，代码兜底是最后一道防线（`skills.yaml` notes）。
 - **依据**：core identity、`simulation.yaml`、`skills.yaml` notes。
 
 #### `simulation-scenario-designer`（虚拟学习者场景设计 Skill）

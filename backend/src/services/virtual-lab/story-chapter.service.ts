@@ -57,7 +57,7 @@ export type StoryPoolEntry = StoryLifecycle & {
 };
 
 /**
- * 学习史 → 故事 hints（从 routes/admin/virtual-learners.ts buildLearnerMemoryStoryHints 提取共享，
+ * 学习史 → 故事 hints（从 modules/virtual-lab/routes/virtual-learners.ts buildLearnerMemoryStoryHints 提取共享，
  * 两处（手动补生成 / 自动续章）同一份口径，避免漂移）。
  */
 export async function buildLearnerStoryHints(userId: string, opts: { limit?: number } = {}): Promise<string[]> {

@@ -80,7 +80,7 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('推进入口终态闸门（报告 #10：回收/失败后不得继续推进）', () => {
   let sessionRecord: any

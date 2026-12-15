@@ -4,13 +4,13 @@
  * 这个 Agent 是 SimulationOrchestrator 在 Agent Registry 中的代理。
  * 它让 SimulationOrchestrator 能够在 Admin "编排器管理" 页面中可见和可配置。
  *
- * 真正的编排逻辑在 coordinators/simulation.coordinator.ts
+ * 真正的编排逻辑在 modules/virtual-lab/coordinators/simulation.coordinator.ts
  */
 
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { AgentDefinition, AgentContext, AgentInput, AgentOutput } from '../protocol';
-import simulationOrchestrator from '../../coordinators/simulation.coordinator';
+import simulationOrchestrator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 
 async function runLeasedSimulationMutation<T>(
   sessionId: string,

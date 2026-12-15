@@ -88,7 +88,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: mockSimulationCoordinator
 }))
@@ -117,7 +117,7 @@ jest.mock('../../services/virtual-lab/virtual-lab-settings.service', () => {
   return { ...actual, getVirtualLabSettings: jest.fn() }
 })
 
-import router from '../admin/virtual-learners'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
 import { getSimulatedAsOf } from '../../services/virtual-lab/simulation-clock-context'
 import * as virtualLabSettings from '../../services/virtual-lab/virtual-lab-settings.service'
 

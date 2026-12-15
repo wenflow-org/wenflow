@@ -1,4 +1,4 @@
-import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions, buildLearnerBudgetLine, parseScenarioDeadline, resolveExpectPlan } from '../simulation.helpers';
+import { resolveScenarioBudget, buildTimeDimensionsFromBudget, mergeScenarioBudgetIntoTimeDimensions, buildLearnerBudgetLine, parseScenarioDeadline, resolveExpectPlan } from '../../modules/virtual-lab/coordinators/simulation.helpers';
 
 /**
  * 场景卡预算锚（XIAOCHEN-REVIEW-20261002 P0-2）：

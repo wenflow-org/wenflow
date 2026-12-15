@@ -7,7 +7,7 @@
  * 恒回落真实墙钟，同一张 memory_traces 出现双钟口径（M-15）。
  *
  * 这里把「会话级 clock > 画像级 clock > 全局 settings」的解析链（与
- * virtual-learners.assisted-shared / routes/admin/virtual-learners.projections 的同式实现
+ * virtual-learners.assisted-shared / modules/virtual-lab/routes/virtual-learners.projections 的同式实现
  * 同口径）下沉为服务层 helper，供后台执行入口绑钟。路由层文件不得反向 import
  * （layering 规则 A），故 projections 的同式实现保持独立、未做合并。
  *
@@ -66,7 +66,7 @@ export async function resolveSessionSimulatedNow(
 
 /**
  * 后台消费者用（如 review:completed 消费者）：按 VL 实例（userId）当前模拟时刻解析。
- * 与 routes/admin/virtual-learners.projections.ts resolveInstanceSimulatedNow 同链路：
+ * 与 modules/virtual-lab/routes/virtual-learners.projections.ts resolveInstanceSimulatedNow 同链路：
  * 画像级最近一条会话作会话级时钟锚点（会话级 clock > 画像级 > 全局 settings）。
  * 非 VL 用户 / 未启用日期模拟 / 解析失败 → null（调用方维持真实墙钟，行为零变化）。
  */

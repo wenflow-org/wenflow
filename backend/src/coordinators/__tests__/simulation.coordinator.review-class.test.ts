@@ -95,7 +95,7 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('#104 复习课：开课与收束', () => {
   let sessionRecord: Record<string, unknown> & { stageResults: string }

@@ -32,7 +32,7 @@ jest.mock('../../skills', () => ({
   virtualLearnerMemoryCuratorDefinition: {},
 }));
 
-import { persistProfileConcepts } from '../simulation.memory';
+import { persistProfileConcepts } from '../../modules/virtual-lab/coordinators/simulation.memory';
 
 beforeEach(() => {
   jest.clearAllMocks();

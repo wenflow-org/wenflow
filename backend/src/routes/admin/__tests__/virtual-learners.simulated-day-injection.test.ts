@@ -31,7 +31,7 @@ jest.mock('../../../services/virtual-lab/virtual-learner-profile.repo', () => ({
   findProfileJsonById: (...args: unknown[]) => mockFindProfileJsonById(...args),
 }))
 // 路由层依赖的共享 helper：本次只测入口护栏，不给它拖整条学习链
-jest.mock('../virtual-learners.assisted-shared', () => ({
+jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
   // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
   assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
@@ -53,7 +53,7 @@ jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
   return { ...actual, getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args) }
 })
 
-import { registerAssistedSimulationRoutes } from '../virtual-learners.assisted-simulation'
+import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation'
 import simulatedDayService, {
   resolveDayWindow,
   temporalContextFromClock,

@@ -61,13 +61,13 @@ jest.mock('../../events/outbox.repository', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../simulation.memory', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.memory', () => ({
   __esModule: true,
   persistAssistedLearnerMemory: mockPersistAssistedLearnerMemory,
   persistKnowledgeState: jest.fn()
 }))
 
-import { completeCheckpointedSimulationTask } from '../simulation.execution'
+import { completeCheckpointedSimulationTask } from '../../modules/virtual-lab/coordinators/simulation.execution'
 
 type FinalizeArgs = Parameters<typeof completeCheckpointedSimulationTask>
 

@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { INSTANCE_SESSION_WHERE } from './instance-scope';
 
 /**
- * 虚拟模拟会话仓储（routes/admin/virtual-learners.ts 的取数层）。
+ * 虚拟模拟会话仓储（modules/virtual-lab/routes/virtual-learners.ts 的取数层）。
  * 由 route 下沉：virtual_sessions / goal_conversations / admin_audit_logs /
  * virtual_experiment_leases 的直连集中于此；租约与事务编排仍留在路由/协调器。
  */

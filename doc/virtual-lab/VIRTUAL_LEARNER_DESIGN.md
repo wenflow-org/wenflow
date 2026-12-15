@@ -241,8 +241,8 @@ persona.availableTime / cognitiveLoadTolerance
 
 | 关注点 | 文件 |
 |---|---|
-| 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/routes/admin/virtual-learners.ts` |
-| 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
+| 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/modules/virtual-lab/routes/virtual-learners.ts` |
+| 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/modules/virtual-lab/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
 | 记忆三链统一 | `backend/src/virtual-lab/learner-memory.ts` |
 | 摩擦预算/隐性状态 | `backend/src/skills/virtual-learner-shared/schemas.ts` |
 | 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |

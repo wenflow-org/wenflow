@@ -265,7 +265,7 @@ function goSimSettings() {
   void router.push({ path: '/admin/virtual-learners', query: { open: 'settings' } })
 }
 
-/** 推进接口的回执形状（见 routes/admin/virtual-learners.assisted-simulation.ts） */
+/** 推进接口的回执形状（见 modules/virtual-lab/routes/virtual-learners.assisted-simulation.ts） */
 interface AdvanceResultDto {
   advancedDayIndexes?: number[]
   simulatedDay?: string
@@ -363,7 +363,7 @@ async function advance(days: number, runTasks = false) {
   actionNotice.value = ''
   try {
     const res = await adminVirtualLearnersApi.advanceVirtualSessionDay(props.sessionId, { days, runTasks })
-    /* 后端契约（routes/admin/virtual-learners.assisted-simulation.ts）：
+    /* 后端契约（modules/virtual-lab/routes/virtual-learners.assisted-simulation.ts）：
        「当天课程没跑成功」时仍返回 200，但带 `reverted:true` + `learning.error`（日期不推进、可重试）。
        不看响应体就会把「没推进」读成「推进成功」——这是运营最容易误判的一步。 */
     const payload = (res as { data?: { data?: AdvanceResultDto } } | undefined)?.data?.data

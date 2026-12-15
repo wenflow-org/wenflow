@@ -3,6 +3,56 @@
   "rule": "业务错误走 AppError + 全局 handler；路由内联 4xx/5xx 与 throw new Error 只降不升",
   "files": [
     {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-blackbox.ts",
+      "inlineErrorResponses": 16,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-ops.ts",
+      "inlineErrorResponses": 15,
+      "throwNewError": 1
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-path.ts",
+      "inlineErrorResponses": 2,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-shared.ts",
+      "inlineErrorResponses": 0,
+      "throwNewError": 6
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-simulation.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.assisted-teaching.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.projections.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.session-lifecycle.ts",
+      "inlineErrorResponses": 9,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.session-views.ts",
+      "inlineErrorResponses": 11,
+      "throwNewError": 0
+    },
+    {
+      "file": "src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts",
+      "inlineErrorResponses": 12,
+      "throwNewError": 0
+    },
+    {
       "file": "src/routes/adaptive-guidance.routes.ts",
       "inlineErrorResponses": 3,
       "throwNewError": 0
@@ -18,18 +68,8 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/api-config.ts",
-      "inlineErrorResponses": 15,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/content-review.ts",
       "inlineErrorResponses": 7,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/field-routings.ts",
-      "inlineErrorResponses": 15,
       "throwNewError": 0
     },
     {
@@ -135,56 +175,6 @@
     {
       "file": "src/routes/admin/users.ts",
       "inlineErrorResponses": 8,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-blackbox.ts",
-      "inlineErrorResponses": 16,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-ops.ts",
-      "inlineErrorResponses": 15,
-      "throwNewError": 1
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-path.ts",
-      "inlineErrorResponses": 2,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-shared.ts",
-      "inlineErrorResponses": 0,
-      "throwNewError": 6
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-simulation.ts",
-      "inlineErrorResponses": 12,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.assisted-teaching.ts",
-      "inlineErrorResponses": 9,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.projections.ts",
-      "inlineErrorResponses": 9,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.session-lifecycle.ts",
-      "inlineErrorResponses": 9,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.session-views.ts",
-      "inlineErrorResponses": 11,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/virtual-learners.story-drafts.ts",
-      "inlineErrorResponses": 12,
       "throwNewError": 0
     },
     {

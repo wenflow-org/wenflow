@@ -12,6 +12,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toErrorPayload } from '../../../core/app-error';
 
 const mockEnsureStageFieldRoutings = jest.fn();
 const mockPruneStageFieldRoutings = jest.fn();
@@ -95,6 +96,12 @@ function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
@@ -107,7 +114,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
       const before = fs.readFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'goal.yaml'), 'utf-8');
       const handler = getRouteHandler('/orchestration/:stage', 'put');
       const res = createResponse();
-      await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: { userId: 'u1' } }, res);
+      await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: { userId: 'u1' } }, res, res.next);
 
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json.mock.calls[0][0].error.code).toBe('ORCHESTRATION_READ_ONLY');
@@ -128,7 +135,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
     );
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].success).toBe(true);
@@ -155,7 +162,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
   it('保存语义不变：ensure（只建不更新）仍被调用，response 带 syncHint', async () => {
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: {} }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: MINIMAL_GOAL_YAML }, user: {} }, res, res.next);
     expect(mockEnsureStageFieldRoutings).toHaveBeenCalled();
     expect(res.json.mock.calls[0][0].data.syncHint).toContain('已有行属性修改需执行同步后生效');
   });
@@ -167,7 +174,7 @@ describe('编排文件 PUT 保存（P2 审计补强）', () => {
 
     const handler = getRouteHandler('/orchestration/:stage', 'put');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: { content: newContent }, user: { userId: 'u1' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     const onDisk = fs.readFileSync(filePath, 'utf-8');
@@ -189,7 +196,7 @@ describe('GET /orchestration/:stage 相关审计查询', () => {
     ]);
     const handler = getRouteHandler('/changes', 'get');
     const res = createResponse();
-    await handler({ query: { stage: 'goal' } }, res);
+    await handler({ query: { stage: 'goal' } }, res, res.next);
 
     const findWhere: any = (mockNodeConfigFindMany.mock.calls[0][0] as any)?.where;
     // stage 级审计（无 agentId/fieldId）按 targetTable+targetId 命中
@@ -206,7 +213,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
   it('未知 stage → 404', async () => {
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'nope' }, body: {}, user: {} }, res);
+    await handler({ params: { stage: 'nope' }, body: {}, user: {} }, res, res.next);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(mockPruneStageFieldRoutings).not.toHaveBeenCalled();
   });
@@ -220,7 +227,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
     });
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: {}, user: { userId: 'u1' } }, res);
+    await handler({ params: { stage: 'goal' }, body: {}, user: { userId: 'u1' } }, res, res.next);
 
     const [prisma, stageObj, opts] = mockPruneStageFieldRoutings.mock.calls[0];
     expect(prisma).toBeDefined();
@@ -243,7 +250,7 @@ describe('POST /orchestration/:stage/prune（孤儿行清理）', () => {
     });
     const handler = getRouteHandler('/orchestration/:stage/prune', 'post');
     const res = createResponse();
-    await handler({ params: { stage: 'goal' }, body: { dryRun: false }, user: {} }, res);
+    await handler({ params: { stage: 'goal' }, body: { dryRun: false }, user: {} }, res, res.next);
 
     const opts = mockPruneStageFieldRoutings.mock.calls[0][2];
     expect(opts).toEqual({ dryRun: false, actorId: 'admin' });

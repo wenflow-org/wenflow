@@ -83,7 +83,7 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator, isTeachingTurnHiccupError } from '../simulation.coordinator'
+import { SimulationOrchestrator, isTeachingTurnHiccupError } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('SimulationOrchestrator 教学回合抖动（新发现问题 #3）', () => {
   let sessionRecord: any

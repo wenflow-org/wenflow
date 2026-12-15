@@ -43,7 +43,7 @@ import {
   VirtualSessionDatabaseBusyError,
   VirtualSessionLeaseBusyError,
   VirtualSessionLeaseLostError
-} from '../simulation.coordinator'
+} from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 function deferred() {
   let resolve!: () => void

@@ -34,6 +34,33 @@ import {
 // board-state 不 import 本模块，无循环依赖。
 import { describeBoardForTeacher, markSupersededBoardFigures } from './board-state';
 
+/** 检查点历史行的松散存储形状（JSON 列，字段按写入时实际可能缺省） */
+type CheckpointHistoryRow = {
+  checkpointId?: unknown;
+  conceptName?: unknown;
+  conceptKey?: unknown;
+  passed?: unknown;
+  voided?: unknown;
+  skipped?: unknown;
+  judgedBy?: unknown;
+  attempts?: unknown;
+  submittedAt?: unknown;
+  title?: unknown;
+  question?: unknown;
+  options?: unknown;
+  understanding?: unknown;
+};
+
+function asCheckpointHistory(value: unknown): CheckpointHistoryRow[] {
+  return Array.isArray(value) ? (value as CheckpointHistoryRow[]) : [];
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 /**
  * 教学检查点纯函数域（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
  *
@@ -112,19 +139,19 @@ export interface CheckpointSubmitResult {
    */
   checkpoint?: TeachingCheckpoint | null;
   /** 契约四件套随提交回合下发：小测是拿证据的主通道；出站已剥离答案键 */
-  lessonContract?: Record<string, any> | null;
-  lessonReport?: Record<string, any> | null;
-  exitTicket?: Record<string, any> | null;
-  branch?: Record<string, any> | null;
+  lessonContract?: Record<string, unknown> | null;
+  lessonReport?: Record<string, unknown> | null;
+  exitTicket?: Record<string, unknown> | null;
+  branch?: Record<string, unknown> | null;
   /** 课堂阶段摘要（提交回合下发；缺了前端阶段条会回落到「协议未生效」） */
-  lessonPhase?: Record<string, any> | null;
+  lessonPhase?: Record<string, unknown> | null;
   /** 本回合同步产出的板书/结构图/配图（缺席则白板卡在旧 revision，直到刷新） */
-  figures?: any[];
+  figures?: unknown[];
   diagrams?: Array<{ engine: string; code: string; caption?: string | null }>;
   images?: Array<{ url: string; caption?: string | null; prompt?: string; kind?: string | null }>;
   /** 知识点与确认动作组 */
   knowledgePoint?: string | null;
-  knowledgePoints?: any[];
+  knowledgePoints?: unknown[];
   confirmCheck?: { prompt?: string; actions: Array<{ label: string; message: string }> } | null;
   /** 同伴伴学触发与完课信号 */
   peerTriggered?: boolean;
@@ -139,16 +166,18 @@ export interface CheckpointSubmitResult {
 export function shouldEmitCheckpoint(  session: {
     messages: Array<{
       role: string;
-      analysis?: any;
+      analysis?: unknown;
       /** 兼容真实 TeachingSessionMessage：字符串标签（不是对象） */
       knowledgePoint?: string | null;
       knowledgePoints?: Array<{ name?: unknown; status?: unknown; progress?: unknown }> | null;
     }>;
   },
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: Record<string, unknown> | null | undefined,
 ): boolean {
   if (getPendingCheckpoint(teachingState)) return false;
-  const stage = String(teachingState?.classroomContext?.stage?.current ?? '');
+  const classroomContext = asRecord(teachingState?.classroomContext);
+  const stageInfo = asRecord(classroomContext?.stage);
+  const stage = String(stageInfo?.current ?? '');
   if (stage === 'wrapup') return false;
   // 首个教学回合不出题（2026-11-08 p-π案例外评实证：学生选了「先讲要点，再拿例子练」，
   // 第一条教师回复就被编排层要求出题，学生什么都没学到先挨两道审讯题）。结构事实：
@@ -163,7 +192,7 @@ export function shouldEmitCheckpoint(  session: {
   // （scaffold/demonstrate），越懵越弹考题只会把挫败感拉满（CLT 反着用）。
   // 新口径：每个当前焦点最多出 1 道「通关证明」，且只在上一轮已基本走通、准备收口时出；
   // 过程验证交给隐性对话互动（co-create 判对即推进看板，见 teaching-turn 回合意图三分）。
-  const understanding = resolveUnderstandingReading(lastAnalysis.understanding);
+  const understanding = resolveUnderstandingReading(asRecord(lastAnalysis)?.understanding);
   const lastAssistant = [...session.messages].reverse().find((message) => message?.role === 'assistant');
   const points = Array.isArray(lastAssistant?.knowledgePoints) ? lastAssistant.knowledgePoints : [];
   const focusPoint = points.length > 0 ? points[points.length - 1] : null;
@@ -177,9 +206,9 @@ export function shouldEmitCheckpoint(  session: {
   // ② 单焦点一次：该焦点在本会话已经出过题（checkpointHistory 按概念归属匹配）→ 不再出。
   //    teachingState.lastCheckpointConcept 是发射时的归属兜底：历史行可能因旧数据无归属
   //    （2026-11-11 盘库真机：同一焦点出了 3 道唯一题），只看 history 会漏拦。
-  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
+  const history = asCheckpointHistory(teachingState?.checkpointHistory);
   const focusKey = normalizeForKeywordMatch(focusName);
-  if (focusKey && history.some((row: any) => {
+  if (focusKey && history.some((row) => {
     const rowName = String(row?.conceptName ?? row?.conceptKey ?? '');
     return rowName.length > 0 && normalizeForKeywordMatch(rowName) === focusKey;
   })) return false;
@@ -211,15 +240,15 @@ export const CHECKPOINT_RETRY_COOLDOWN_ASSISTANT_TURNS = 3;
 
 export function isCheckpointRetryCoolingDown(
   session: { messages: Array<{ role?: string; timestamp?: string | Date | null }> },
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: Record<string, unknown> | null | undefined,
   cooldownTurns: number = CHECKPOINT_RETRY_COOLDOWN_ASSISTANT_TURNS,
 ): boolean {
-  const history = Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [];
+  const history = asCheckpointHistory(teachingState?.checkpointHistory);
   const lastFailed = [...history]
     .reverse()
-    .find((row: any) => row && row.passed === false && row.voided !== true);
+    .find((row) => row && row.passed === false && row.voided !== true);
   if (!lastFailed?.submittedAt) return false;
-  const failedAt = new Date(lastFailed.submittedAt).getTime();
+  const failedAt = new Date(lastFailed.submittedAt as string | number | Date).getTime();
   if (!Number.isFinite(failedAt)) return false;
   const assistantTurnsAfter = (session.messages || []).filter((message) => {
     if (message?.role !== 'assistant' || !message.timestamp) return false;
@@ -247,33 +276,33 @@ export function isCheckpointRetryCoolingDown(
  */
 export function hasOnlyAlreadyFailedGaps(
   targets: unknown[],
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: Record<string, unknown> | null | undefined,
 ): boolean {
   const normalize = (value: unknown) => normalizeForKeywordMatch(String(value ?? ''));
   const normalizedTargets = [...new Set(targets.map(normalize).filter(Boolean))];
   if (normalizedTargets.length === 0) return false;
-  const history = (Array.isArray(teachingState?.checkpointHistory) ? teachingState.checkpointHistory : [])
-    .filter((row: any) => row && row.voided !== true && row.skipped !== true);
+  const history = asCheckpointHistory(teachingState?.checkpointHistory)
+    .filter((row) => row && row.voided !== true && row.skipped !== true);
 
-  const verdictOf = (row: any) => (row?.passed === true ? 'pass' : 'fail');
+  const verdictOf = (row: CheckpointHistoryRow) => (row?.passed === true ? 'pass' : 'fail');
   return normalizedTargets.every((target) => {
-    const rows = history.filter((row: any) => {
+    const rows = history.filter((row) => {
       const name = normalize(row.conceptName ?? row.conceptKey);
       return name.length > 0 && name === target && (row.judgedBy === 'code' || row.judgedBy === 'model-rubric' || row.judgedBy == null);
     });
     if (rows.length === 0) return false;
     // 只统计「最近一次答对之后」的失败（答对即翻案，与掌握聚合同一口径）
     const lastPassIndex = rows.map(verdictOf).lastIndexOf('pass');
-    const failuresAfterPass = rows.slice(lastPassIndex + 1).filter((row: any) => verdictOf(row) === 'fail');
+    const failuresAfterPass = rows.slice(lastPassIndex + 1).filter((row) => verdictOf(row) === 'fail');
     if (failuresAfterPass.length === 0) return false;
     // 同一道题重答到顶（attempts >= CHECKPOINT_MAX_ATTEMPTS）也算追过；
     // 否则以「换过几道不同的题」计：≥2 道仍错 = 本节不再追。
-    const exhaustedSameCheckpoint = failuresAfterPass.some((row: any) => {
+    const exhaustedSameCheckpoint = failuresAfterPass.some((row) => {
       const attempts = Number(row?.attempts);
       return Number.isFinite(attempts) && attempts >= CHECKPOINT_MAX_ATTEMPTS;
     });
     const distinctFailedCheckpoints = new Set(
-      failuresAfterPass.map((row: any) => String(row?.checkpointId ?? '').trim()).filter(Boolean),
+      failuresAfterPass.map((row) => String(row?.checkpointId ?? '').trim()).filter(Boolean),
     ).size;
     return exhaustedSameCheckpoint || distinctFailedCheckpoints >= CHECKPOINT_MAX_ATTEMPTS;
   });
@@ -304,19 +333,21 @@ export function normalizeCheckpointShape<T extends Pick<TeachingCheckpoint, 'typ
   } as T;
 }
 
-export function getPendingCheckpoint(teachingState: Record<string, any> | null | undefined): TeachingCheckpoint | null {
+export function getPendingCheckpoint(teachingState: Record<string, unknown> | null | undefined): TeachingCheckpoint | null {
+  const artifacts = parseSessionArtifacts(teachingState) as Record<string, unknown> | null | undefined;
   const raw = teachingState?.pendingCheckpoint
-    || parseSessionArtifacts(teachingState).pendingCheckpoint
+    || artifacts?.pendingCheckpoint
     || null;
   if (!raw) return null;
   // 存量脏题兜底（2026-12-04 深测 P0-2）：题面问「下面哪句」却没有选项/材料的历史卡，
   // 读侧直接视为不存在——刷新后卡消失，而不是把一张无法作答的卡永远挂在课堂上。
   // 出题出口已由 screenCheckpointOutput 拦截（含「声明选择题却无选项」）；读侧只拦
   // 「题面明确引用了材料却什么都没给」这一类，避免把测试夹具/存量畸形形状一并判死。
+  const rawFields = raw as { question?: unknown; options?: unknown; type?: unknown };
   const stemGap = resolveCheckpointStemGap({
-    question: (raw as any).question,
-    options: (raw as any).options,
-    declaredType: (raw as any).type,
+    question: rawFields.question,
+    options: rawFields.options,
+    declaredType: rawFields.type,
   });
   if (stemGap?.kind === 'missing-material') return null;
   return normalizeCheckpointShape(raw as TeachingCheckpoint);
@@ -397,7 +428,7 @@ export function isDuplicateCheckpointQuestion(history: unknown, candidate: Check
   const target = normalizeForKeywordMatch(question);
   const targetOptions = typeof candidate === 'string' ? null : optionFingerprint(candidate?.options);
   if (!target && !targetOptions) return false;
-  const rows = Array.isArray(history) ? history : [];
+  const rows = asCheckpointHistory(history);
   return rows.some((row) => {
     const asked = normalizeForKeywordMatch(row?.question ?? row?.title);
     if (target && asked.length > 0 && asked === target) return true;
@@ -465,7 +496,7 @@ export function summarizeCheckpointHistory(raw: unknown): {
   voided: number;
   recent: Array<{ title: string; passed: boolean; skipped?: boolean; understanding?: number }>;
 } | null {
-  const rows = Array.isArray(raw) ? raw : [];
+  const rows = asCheckpointHistory(raw);
   if (rows.length === 0) return null;
   // 作废行（control.voidCheckpoint，2026-11-07）：教师侧撤销的题**既非通过也非失败**。
   // 此前 voided 行无 skipped 标记 → 被算进 failed、并落进 recent 的 passed:false，而本摘要
@@ -576,7 +607,7 @@ export function buildCheckpointCodeArbitration(
 ): CheckpointCodeArbitration {
   const failed = new Set<string>();
   const judged = new Set<string>();
-  const rows = Array.isArray(history) ? history : [];
+  const rows = asCheckpointHistory(history);
   /** 概念 → 最新一次 code 裁决（checkpointHistory 按追加顺序落库，数组顺序即时间顺序） */
   const latest = new Map<string, { passed: boolean }>();
   for (const row of rows) {
@@ -965,9 +996,9 @@ export async function resolveCheckpointJudgement(
  * - `lessonFocus`：契约里的核心 KC 名（本课到底在教哪几点）。
  * 不取系统指标、答案键、其它学员数据。
  */
-export function buildJudgeContext(teachingState: Record<string, any> | null | undefined): JudgeContext | null {
+export function buildJudgeContext(teachingState: Record<string, unknown> | null | undefined): JudgeContext | null {
   if (!teachingState || typeof teachingState !== 'object') return null;
-  const artifacts = parseSessionArtifacts(teachingState) as Record<string, any>;
+  const artifacts = parseSessionArtifacts(teachingState) as Record<string, unknown>;
   const ctx: JudgeContext = {};
   try {
     // 延迟 import 避免模块循环（board-state 依赖 teaching-checkpoint 的同层工具）
@@ -980,17 +1011,22 @@ export function buildJudgeContext(teachingState: Record<string, any> | null | un
   } catch {
     // 板面描述失败不影响判分：少一份上下文也比整轮判不了强
   }
-  const background = artifacts.pathBackgroundContext as Record<string, any> | undefined;
+  const background = artifacts.pathBackgroundContext as Record<string, unknown> | undefined;
   // 材料来源按优先级：会话级 taskMaterial > 任务描述/验收标准 > 教学指引。
   // 2026-12-08 实测：pathBackgroundContext 里没有 taskMaterial 字段，真正的材料在
   // taskIntent.taskDescription / acceptanceCriteria 里；只认 taskMaterial 会永远取到空。
-  const intent = background?.taskIntent as Record<string, any> | undefined;
+  const intent = background?.taskIntent as {
+    taskMaterial?: unknown;
+    taskDescription?: unknown;
+    acceptanceCriteria?: unknown;
+  } | undefined;
+  const teachingGuidance = background?.teachingGuidance as { taskMaterial?: unknown } | undefined;
   const materialParts = [
-    (teachingState as Record<string, any>).taskMaterial,
+    teachingState.taskMaterial,
     intent?.taskMaterial,
     intent?.taskDescription,
     intent?.acceptanceCriteria,
-    background?.teachingGuidance?.taskMaterial,
+    teachingGuidance?.taskMaterial,
   ]
     .map((part) => (typeof part === 'string' ? part.trim() : ''))
     .filter(Boolean);
@@ -1019,11 +1055,12 @@ const CHECKPOINT_ANSWER_KEY_NAMES = ['correctOptionIds', 'expectedKeywords'] as 
  * 递归剥离答案键（结构无关）。返回**新对象**，但只在真的删了键的分支上重建节点，
  * 未命中的子树原样复用——既不修改入参（纯函数），也不为整棵树付出深拷贝代价。
  */
-function stripAnswerKeysDeep(value: any): any {
+function stripAnswerKeysDeep(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     let changed = false;
-    const next = value.map((item) => {
+    const items = value as unknown[];
+    const next = items.map((item) => {
       const stripped = stripAnswerKeysDeep(item);
       if (stripped !== item) changed = true;
       return stripped;
@@ -1031,13 +1068,13 @@ function stripAnswerKeysDeep(value: any): any {
     return changed ? next : value;
   }
   let changed = false;
-  const next: Record<string, any> = {};
+  const next: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
     if ((CHECKPOINT_ANSWER_KEY_NAMES as readonly string[]).includes(key)) {
       changed = true;
       continue;
     }
-    const item = value[key];
+    const item = (value as Record<string, unknown>)[key];
     const stripped = stripAnswerKeysDeep(item);
     if (stripped !== item) changed = true;
     next[key] = stripped;
@@ -1057,17 +1094,20 @@ function stripAnswerKeysDeep(value: any): any {
  * 读侧出口不止一个：`/detail`（teaching-session-ops.getSessionDetail）与
  * `/users/me/sessions`（routes/users.ts）都必须过这里——#240 的教训就是"只补一处"。
  */
-export function projectMessagesForClient<T extends Record<string, any>>(messages: T[]): T[] {
+export function projectMessagesForClient<T extends object>(messages: T[]): T[] {
   if (!Array.isArray(messages)) return messages;
   const withoutDebug = messages.map((message) => {
     if (!message || typeof message !== 'object') return message;
-    const { promptDebug, peerDebug, ...rest } = message as Record<string, any>;
+    const { promptDebug, peerDebug, ...rest } = message as unknown as Record<string, unknown>;
     void promptDebug;
     void peerDebug;
-    return rest as T;
+    return rest as unknown as T;
   });
   // 旧板版本只加 supersededBy 标记，不删 spec：前端据此折叠，离线审计仍拿到当时的真实快照。
-  return stripCheckpointAnswerKeys({ messages: markSupersededBoardFigures(withoutDebug) }).messages;
+  const marked = markSupersededBoardFigures(
+    withoutDebug as unknown as Array<{ figures?: Array<Record<string, unknown>> }>,
+  ) as unknown as T[];
+  return stripCheckpointAnswerKeys({ messages: marked }).messages;
 }
 
 /**
@@ -1079,7 +1119,7 @@ export function projectMessagesForClient<T extends Record<string, any>>(messages
  * `/detail` 早已剥离，这里补齐唯一遗漏的出口。
  */
 export function checkpointForMessageResult(
-  teachingState: Record<string, any> | null | undefined
+  teachingState: Record<string, unknown> | null | undefined
 ): TeachingCheckpoint | null {
   const stripped = stripCheckpointAnswerKeys({ pendingCheckpoint: getPendingCheckpoint(teachingState) });
   return stripped.pendingCheckpoint ?? null;
@@ -1094,11 +1134,11 @@ export function checkpointForMessageResult(
  * 答错后 `getPendingCheckpoint` 返回 null → `submitCheckpoint` 报"理解检查不存在或已处理"，
  * `checkpointHistory` 永远为空（DB 实测 220 会话仅 2 条）。
  */
-export function inheritTeachingState<T extends Record<string, any>>(
-  previousTeachingState: Record<string, any> | null | undefined,
+export function inheritTeachingState<T extends object>(
+  previousTeachingState: Record<string, unknown> | null | undefined,
   turnState: T
-): T & Record<string, any> {
-  return { ...(previousTeachingState || {}), ...turnState };
+): T & Record<string, unknown> {
+  return { ...(previousTeachingState || {}), ...turnState } as T & Record<string, unknown>;
 }
 
 /**
@@ -1112,7 +1152,7 @@ export function inheritTeachingState<T extends Record<string, any>>(
  * 学员自己的作答（`submittedOptionIds` / `selectedOptionIds`）、`passed`、`options` 全部保留
  * ——评估页回放小测要用这些。
  */
-export function stripCheckpointAnswerKeys<T extends Record<string, any> | null | undefined>(teachingState: T): T {
+export function stripCheckpointAnswerKeys<T extends object | null | undefined>(teachingState: T): T {
   if (!teachingState || typeof teachingState !== 'object') return teachingState;
   return stripAnswerKeysDeep(teachingState) as T;
 }

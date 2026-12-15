@@ -14,6 +14,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toErrorPayload } from '../../../core/app-error';
 
 jest.mock('../../../config/system-database', () => ({
   __esModule: true,
@@ -166,6 +167,12 @@ function createResponse() {
   const res: any = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
   return res;
 }
 
@@ -180,7 +187,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('一次返回 stage 下全部 skill 的投影（routings/fields/core.sync）', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'goal' } }, res);
+    await handler({ query: { stage: 'goal' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     const data = res.json.mock.calls[0][0].data;
@@ -219,9 +226,9 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     const singleHandler = getRouteHandler('/skill/:skillId');
 
     const batchRes = createResponse();
-    await batchHandler({ query: { stage: 'goal' } }, batchRes);
+    await batchHandler({ query: { stage: 'goal' } }, batchRes, batchRes.next);
     const singleRes = createResponse();
-    await singleHandler({ params: { skillId: 'zz-fixture-goal-a' } }, singleRes);
+    await singleHandler({ params: { skillId: 'zz-fixture-goal-a' } }, singleRes, singleRes.next);
 
     const batchItem = batchRes.json.mock.calls[0][0].data.skills.find(
       (s: any) => s.skillId === 'zz-fixture-goal-a',
@@ -235,7 +242,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('空 stage（有编排文件、无登记 skill）→ skills: []', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'teaching' } }, res);
+    await handler({ query: { stage: 'teaching' } }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     const data = res.json.mock.calls[0][0].data;
@@ -246,7 +253,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('未知 stage → 404', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'nonexistent' } }, res);
+    await handler({ query: { stage: 'nonexistent' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json.mock.calls[0][0].success).toBe(false);
@@ -255,7 +262,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
   it('缺 stage 参数 → 400', async () => {
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: {} }, res);
+    await handler({ query: {} }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json.mock.calls[0][0].success).toBe(false);
@@ -265,7 +272,7 @@ describe('GET /skill-batch（阶段级批量投影）', () => {
     fs.writeFileSync(path.join(process.env.ORCHESTRATION_DIR!, 'broken.yaml'), 'stage: [unclosed', 'utf-8');
     const handler = getRouteHandler('/skill-batch');
     const res = createResponse();
-    await handler({ query: { stage: 'broken' } }, res);
+    await handler({ query: { stage: 'broken' } }, res, res.next);
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json.mock.calls[0][0].success).toBe(false);
@@ -276,7 +283,7 @@ describe('GET /role-meta（编排文件弹窗的「字段角色」速查）', ()
   it('返回 promptRole 词表，且与阶段接口同源（不依赖阶段数据）', async () => {
     const handler = getRouteHandler('/role-meta');
     const res = createResponse();
-    await handler({ query: {} }, res);
+    await handler({ query: {} }, res, res.next);
 
     expect(res.status).not.toHaveBeenCalled();
     const meta = res.json.mock.calls[0][0].data.promptRoleMeta;

@@ -95,8 +95,8 @@ jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
-import { resolveLearnTurnBudget } from '../simulation.helpers'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
+import { resolveLearnTurnBudget } from '../../modules/virtual-lab/coordinators/simulation.helpers'
 import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSessionRepository'
 
 const recordLedgerSpy = jest.spyOn(teachingSessionRepository, 'recordDirectTaskCompletion')

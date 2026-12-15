@@ -16,7 +16,7 @@
  * `db` 参数供注入式服务（session-reclaim / log-retention 的 this.database）复用。
  */
 import prisma from '../../config/database';
-import type { SimulationLogEntry } from '../../coordinators/simulation.types';
+import type { SimulationLogEntry } from '../../modules/virtual-lab/coordinators/simulation.types';
 import { resolveSimulationLogMaxBytes } from './simulation-log-buffer';
 
 export interface VirtualSessionLogStoreClient {

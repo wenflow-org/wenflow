@@ -11,7 +11,7 @@
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
-import simulationCoordinator from '../../coordinators/simulation.coordinator';
+import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from './virtual-lab-settings.service';
 import { resolveSimulationClock, planClockAdvance, isAutoAdvancePaced } from './simulated-day.service';
 

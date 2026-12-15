@@ -5,8 +5,8 @@
  * 真实学生看得见前端渲染的 SVG/Mermaid，虚拟学习者的 visibleContext 只有文本；
  * 这里钉住「图面内容必须被文本化并附在教师消息后」，防再次退回盲人状态。
  */
-import { buildTeacherWhiteboardText, buildTeacherVisibleContent } from '../simulation.learn.steps';
-import { normalizeProcessTeachingTurn } from '../simulation.coordinator';
+import { buildTeacherWhiteboardText, buildTeacherVisibleContent } from '../../modules/virtual-lab/coordinators/simulation.learn.steps';
+import { normalizeProcessTeachingTurn } from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 
 describe('buildTeacherWhiteboardText', () => {
   it('没有图时返回空串（不污染教师原文）', () => {

@@ -78,7 +78,7 @@ import {
   resolveCheckpointSubmitAction,
   normalizeCheckpointSubmitTurn,
   buildCheckpointLearnerVisibleMessage
-} from '../simulation.coordinator'
+} from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 import { logger } from '../../utils/logger'
 
 describe('resolveCheckpointSubmitAction（纯决策）', () => {

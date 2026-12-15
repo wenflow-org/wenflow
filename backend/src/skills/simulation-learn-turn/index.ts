@@ -585,7 +585,7 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
 
 /**
  * 认知判决的完成门阈值（P1-5）：masteryProb 低于该值视为未掌握，不得结课。
- * 与 coordinators/simulation.learn.steps.ts 的同口径常量保持一致（两处均在授权面内）。
+ * 与 modules/virtual-lab/coordinators/simulation.learn.steps.ts 的同口径常量保持一致（两处均在授权面内）。
  */
 export const LEARN_JUDGE_COMPLETION_MASTERY_THRESHOLD = 0.5;
 

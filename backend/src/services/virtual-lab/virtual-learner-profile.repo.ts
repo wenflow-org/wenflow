@@ -4,7 +4,7 @@ import { withKeyedLock } from '../../utils/keyed-lock';
 import { INSTANCE_PROFILE_WHERE } from './instance-scope';
 
 /**
- * 虚拟学习者画像/账号仓储（routes/admin/virtual-learners.ts 的取数层）。
+ * 虚拟学习者画像/账号仓储（modules/virtual-lab/routes/virtual-learners.ts 的取数层）。
  * 由 route 下沉：DB 直连集中于此，路由层保留请求语义与业务编排；
  * 返回类型一律走推断（与原路由内联调用完全同型）。
  */

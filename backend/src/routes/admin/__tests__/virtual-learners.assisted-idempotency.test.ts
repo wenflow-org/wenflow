@@ -16,7 +16,7 @@ const mockExecuteAutoLearning = jest.fn()
 const mockFindSessionById = jest.fn()
 const mockFindProfileJsonById = jest.fn()
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: async (_sessionId: string, work: (assertLeaseOwned: () => Promise<void>) => Promise<any>) =>
@@ -48,8 +48,8 @@ jest.mock('../../../utils/logger', () => ({
 }))
 
 import express from 'express'
-import { registerAssistedTeachingRoutes } from '../virtual-learners.assisted-teaching'
-import { resetAssistedIdempotencyStore } from '../virtual-learners.assisted-shared'
+import { registerAssistedTeachingRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-teaching'
+import { resetAssistedIdempotencyStore } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 function buildRouter() {
   const router = express.Router()

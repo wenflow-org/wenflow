@@ -23,7 +23,10 @@ import { dirname, join, posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const ROUTES = join(ROOT, 'src/routes')
+const ROUTE_DIRS = [
+  join(ROOT, 'src/routes'),
+  join(ROOT, 'src/modules/virtual-lab/routes'),
+]
 const BASELINE_PATH = join(ROOT, 'route-error-envelope-baseline.json')
 // 429 是限流中间件/配额分支，不属于「业务错误应走 AppError」的收敛范围，排除。
 const INLINE_ERROR_RE = /\bres\.status\(\s*(?!429\b)[45]\d{2}\s*\)/g
@@ -46,7 +49,7 @@ function walk(dir, out = []) {
 
 function collect() {
   const files = []
-  for (const file of walk(ROUTES)) {
+  for (const dir of ROUTE_DIRS) for (const file of walk(dir)) {
     const source = readFileSync(file, 'utf8')
     const inlineErrorResponses = (source.match(INLINE_ERROR_RE) || []).length
     const throwNewError = (source.match(BARE_THROW_RE) || []).length

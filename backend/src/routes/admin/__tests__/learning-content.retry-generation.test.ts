@@ -43,7 +43,7 @@ jest.mock('../../../services/admin/learning-content.repo', () => ({
   }),
 }));
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: (...args: unknown[]) => mockRunLeasedExclusive(...args),

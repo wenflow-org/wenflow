@@ -18,6 +18,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { toErrorPayload } from '../../core/app-error';
 
 const mockCoreParseFail = { value: false };
 const mockOrchestrationValidateFail = { value: false };
@@ -254,7 +255,13 @@ async function postField(payload: Record<string, unknown>, skillId = 'goal-conve
 async function getSkillRoutings(skillId = 'goal-conversation') {
   const handler = getRouteHandler(fieldRoutingsRouter, '/skill/:skillId', 'get');
   const res = createResponse();
-  await handler({ params: { skillId } }, res);
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+  await handler({ params: { skillId } }, res, next);
   return { res, body: res.json.mock.calls[0]?.[0] };
 }
 

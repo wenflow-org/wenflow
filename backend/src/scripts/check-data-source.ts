@@ -104,22 +104,22 @@ const CALL_SITE_MANIFEST: Record<string, CallSite[]> = {
   ],
   'simulation-persona-designer': [
     { file: 'backend/src/modules/virtual-lab/learner-provisioning.ts', line: 172 },
-    { file: 'backend/src/routes/admin/virtual-learners.story-drafts.ts', line: 268 },
-    { file: 'backend/src/routes/admin/virtual-learners.story-drafts.ts', line: 353 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 268 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 353 },
   ],
   'simulation-scenario-designer': [
     { file: 'backend/src/modules/virtual-lab/learner-provisioning.ts', line: 242 },
-    { file: 'backend/src/routes/admin/virtual-learners.story-drafts.ts', line: 189 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 189 },
   ],
   'simulation-goal-dialogue': [
-    { file: 'backend/src/coordinators/simulation.coordinator.ts', line: 730 },
+    { file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 730 },
   ],
   'simulation-path-evaluate': [
-    { file: 'backend/src/coordinators/simulation.path-phase.ts', line: 510 },
+    { file: 'backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts', line: 510 },
   ],
   'simulation-learn-turn': [
-    { file: 'backend/src/coordinators/simulation.learn-phase.ts', line: 760 },
-    { file: 'backend/src/coordinators/simulation.learn-phase.turn.ts', line: 490 },
+    { file: 'backend/src/modules/virtual-lab/coordinators/simulation.learn-phase.ts', line: 760 },
+    { file: 'backend/src/modules/virtual-lab/coordinators/simulation.learn-phase.turn.ts', line: 490 },
   ],
   'simulation-referee': [
     { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 182 },
@@ -179,11 +179,11 @@ const SERVICE_READ_MAP: Record<string, Record<string, string[]>> = {
     'this.getExperimentSnapshot(': ['virtual_learner_profiles'],
     'learningStateService.': ['learning_metrics', 'teaching_sessions'],
   },
-  'backend/src/coordinators/simulation.coordinator.ts': {
+  'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts': {
     'this.getVirtualSession(': ['virtual_sessions', 'virtual_learner_profiles'],
     'this.getGoalConversation(': ['goal_conversations'],
   },
-  'backend/src/routes/admin/virtual-learners.ts': {
+  'backend/src/modules/virtual-lab/routes/virtual-learners.ts': {
     'buildRecentScenarioHints(': ['virtual_learner_profiles'],
     'ensureProfileStoryPool(': ['virtual_learner_profiles'],
   },
@@ -210,14 +210,14 @@ const CROSS_FILE_EVIDENCE: Record<string, Array<{ table: string; file: string; l
     { table: 'milestones', file: 'backend/src/services/learning/learning.service.ts', line: 4090 },
   ],
   'simulation-goal-dialogue': [
-    { table: 'virtual_sessions', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 587 },
-    { table: 'virtual_learner_profiles', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 590 },
-    { table: 'goal_conversations', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 602 },
-    { table: 'goal_conversations', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 1661 },
+    { table: 'virtual_sessions', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 587 },
+    { table: 'virtual_learner_profiles', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 590 },
+    { table: 'goal_conversations', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 602 },
+    { table: 'goal_conversations', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 1661 },
   ],
   'simulation-learn-turn': [
-    { table: 'milestones', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 2555 },
-    { table: 'subtasks', file: 'backend/src/coordinators/simulation.coordinator.ts', line: 2555 },
+    { table: 'milestones', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 2555 },
+    { table: 'subtasks', file: 'backend/src/modules/virtual-lab/coordinators/simulation.coordinator.ts', line: 2555 },
   ],
   'teaching-opening': [
     // 输入 = buildTeachingScenarioContext 产物（startSession 组装，非 generateOpening 自身）

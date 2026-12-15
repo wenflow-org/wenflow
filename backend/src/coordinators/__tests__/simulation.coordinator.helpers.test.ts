@@ -36,8 +36,8 @@ import {
   parseProfileData,
   resolveLearnerLoadProfile,
   buildLessonOpeningHistory
-} from '../simulation.helpers'
-import type { VirtualLearnerProfile } from '../simulation.types'
+} from '../../modules/virtual-lab/coordinators/simulation.helpers'
+import type { VirtualLearnerProfile } from '../../modules/virtual-lab/coordinators/simulation.types'
 import type { VirtualLearnerProfileRow } from '../../modules/virtual-lab/vlab-types'
 
 type Milestone = { title?: string; subtasks: Array<{ id: string; title?: string; status?: string }> }

@@ -95,7 +95,7 @@ const mockMergeStageResults: jest.Mock = jest.fn(async (_sessionId: string, patc
   const stageResults = JSON.parse(mockSessionState.session.stageResults || '{}');
   mockSessionState.session.stageResults = JSON.stringify({ ...stageResults, ...patch });
 });
-jest.mock('../virtual-learners.assisted-shared', () => ({
+jest.mock('../../../modules/virtual-lab/routes/virtual-learners.assisted-shared', () => ({
   __esModule: true,
   // assisted-shared 是重模块（会拉起 coordinator/学习链）；只补路由注册所需的 schema
   assistedCommandBodySchema: require('zod').z.object({}).passthrough(),
@@ -119,7 +119,7 @@ jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
   return { ...actual, getVirtualLabSettings: jest.fn(async () => actual.DEFAULT_VIRTUAL_LAB_SETTINGS) };
 });
 
-import { registerAssistedSimulationRoutes } from '../virtual-learners.assisted-simulation';
+import { registerAssistedSimulationRoutes } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-simulation';
 import simulatedDayService from '../../../services/virtual-lab/simulated-day.service';
 import { operationReceiptRequestHash } from '../../../services/virtual-lab/operation-receipt.service';
 

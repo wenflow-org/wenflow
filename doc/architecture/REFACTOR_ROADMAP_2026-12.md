@@ -177,11 +177,11 @@ npm run check:build
 
 ### 4.2 仿真实验室物理剥离
 
-- [~] 核心层两个抽象：
+- [x] 核心层两个抽象：
   - [x] `ExecutionChannel`（2026-12-14）：`gateway/api-gateway/execution-channel.ts` 派生 `kind/priority/quota`，替代网关 3 处 `sourceEntry === 'simulation'` 策略判断；`sourceEntry` 仅保留身份/遥测语义，限流与缓存行为不变。
   - [x] `Clock`（2026-12-14）：新增 `core/clock.ts`（`Clock`/`SystemClock`/AsyncLocalStorage 注入/`now()`），27 个生产文件从 `simulatedNowOr()` 迁到 `now()`；`simulation-clock-context.ts` 保留兼容导出（模拟钟固定时钟委派），无注入时等价真墙钟，返回拷贝避免污染。
 - [x] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置（`backend/src/config/routing-policy.ts` 导出 `USER_MODEL_PREFERRED_SKILLS` / `shouldPreferUserModel`；2026-12-14）。
-- [ ] `backend/src/virtual-lab/`、`coordinators/simulation.*`、`routes/admin/virtual-learners*` 收口至 `backend/src/modules/virtual-lab/`，由 `ENABLE_VIRTUAL_LAB` 单一入口可选挂载。
+- [~] 物理收口至 `backend/src/modules/virtual-lab/`：2026-12-15 已将 13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` `git mv` 到 `modules/virtual-lab/{routes,coordinators}`，更新全部 import / jest.mock / 门禁扫描范围（route-error、route-input、route-db-boundary、eslint 边界）；`ENABLE_VIRTUAL_LAB` 惰性入口保持；剩余 `services/virtual-lab/**`（54 文件）待迁。
 
 ---
 
@@ -400,3 +400,17 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,492 warnings ≤ 3,515；死链 0） |
 
 - 第六批提交 `a16ac80f8` 的远端 CI 9 个 job 全绿；随后再提交 `strict: true` 收尾。
+
+
+### 验证记录（2026-12-15 第七批：virtual-lab 物理收口 + 棘轮清理）
+
+| 项 | 结果 |
+|---|---|
+| virtual-lab 迁移 | ✅ 33 个实现文件 `git mv`（13 路由 → `modules/virtual-lab/routes`，20 协调器 → `modules/virtual-lab/coordinators`）；全部 import/jest.mock/路径锚点同步；门禁扫描扩至 `modules/virtual-lab/routes/**`；`route-error-envelope-baseline.json` 迁移路径映射，`eslint-any-frozen.json` 迁移 9 个条目路径 |
+| 路由错误信封 | ✅ 385 → **355**（54 文件 / 裸 throw 13）：`admin/api-config.ts` 15 → 0、`admin/field-routings.ts` 15 → 0；测试 harness 补 `next` 渲染 |
+| 显式 any 收敛 | ✅ `skills/path-planning/index.ts`（39）与 `services/ai-teaching/teaching-checkpoint.ts`（38）清零；冻结 349 → **347** |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 门禁 | ✅ boundaries 0 豁免、route-input 0 违规、route-error 355/13、telemetry 0、layering 通过 |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped；coverage-merge PASS（71.34/59.23/68.32/72.97） |
+| 前端全量 | ✅ 363 files / 3,208 tests 全绿 |
+| 构建 | ✅ `check:build` EXIT 0 |
