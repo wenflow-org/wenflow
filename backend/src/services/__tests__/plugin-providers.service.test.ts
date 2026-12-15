@@ -19,17 +19,17 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => findUnique(...args),
-      upsert: (...args: any[]) => upsert(...args),
+      findUnique: (...args: unknown[]) => findUnique(...args),
+      upsert: (...args: unknown[]) => upsert(...args),
     },
   },
 }));
 
 jest.mock('../security/provider-secrets.service', () => ({
-  resolveProviderApiKey: (...args: any[]) => resolveProviderApiKey(...args),
-  providerSecretSummary: (...args: any[]) => providerSecretSummary(...args),
-  setProviderSecret: (...args: any[]) => setProviderSecret(...args),
-  deleteProviderSecret: (...args: any[]) => deleteProviderSecret(...args),
+  resolveProviderApiKey: (...args: unknown[]) => resolveProviderApiKey(...args),
+  providerSecretSummary: (...args: unknown[]) => providerSecretSummary(...args),
+  setProviderSecret: (...args: unknown[]) => setProviderSecret(...args),
+  deleteProviderSecret: (...args: unknown[]) => deleteProviderSecret(...args),
 }));
 
 import {
@@ -63,14 +63,14 @@ describe('plugin-providers（插件外部服务配置）', () => {
     process.env.FETCH_PROVIDER = 'tinyfish,tavily';
     storedValue = null;
     ordersValue = null;
-    findUnique.mockImplementation(async (args: any) => {
+    findUnique.mockImplementation(async (args: { where?: { key?: string } }) => {
       const key = args?.where?.key;
       if (key === 'pluginProviderOrders') {
         return ordersValue ? { key, value: ordersValue } : null;
       }
       return storedValue ? { key: 'pluginProviders', value: storedValue } : null;
     });
-    upsert.mockImplementation(async (args: any) => {
+    upsert.mockImplementation(async (args: { where?: { key?: string }; update: { value: string } }) => {
       if (args?.where?.key === 'pluginProviderOrders') ordersValue = args.update.value;
       else storedValue = args.update.value;
       return {};
@@ -119,7 +119,7 @@ describe('plugin-providers（插件外部服务配置）', () => {
 
     expect(setProviderSecret).toHaveBeenCalledWith('plugin:web:tinyfish', 'secret-key-123', 'SEARCH_API_KEY');
     // 联网只剩密钥可写：没有非密钥字段，就不该给平台设置写出 provider 块
-    const providerUpsert = upsert.mock.calls.find((c: any[]) => c[0].where.key === 'pluginProviders')!;
+    const providerUpsert = upsert.mock.calls.find((c: [{ where: { key: string }; update: { value: string } }]) => c[0].where.key === 'pluginProviders')!;
     expect(JSON.parse(providerUpsert[0].update.value).web).toBeUndefined();
     // 密钥仍在环境变量里（mock 未返回 DB 密钥）
     expect(readPluginProviderSecret('web', 'tinyfish')).toBe('search-key-1234');

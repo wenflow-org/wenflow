@@ -158,7 +158,7 @@ describe('DashboardGuidanceSnapshotService', () => {
    */
   describe('backfillMissingForActiveUsers · 虚拟学习者不进回填（#186）', () => {
     beforeEach(() => {
-      findMany.mockImplementation(async (args: any) =>
+      findMany.mockImplementation(async (args: { where?: { isVirtualLearner?: boolean } } | undefined) =>
         [
           { id: 'virtual_1', isVirtualLearner: true },
           { id: 'u-real', isVirtualLearner: false },

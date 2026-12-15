@@ -8,11 +8,35 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface MockRouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: RouteHandler }>;
+  };
+}
+
+interface MockResponseBody {
+  data: {
+    items: Array<{ isVirtualLearner?: boolean; isTestAccount?: boolean; [key: string]: unknown }>;
+    conversations: Array<{ isVirtualLearner?: boolean; isTestAccount?: boolean; [key: string]: unknown }>;
+    users: Array<{ isTestAccount?: boolean; [key: string]: unknown }>;
+  };
+  error: { code?: string; message?: string };
+}
+
+interface MockResponse {
+  statusCode: number;
+  body: MockResponseBody;
+  status: jest.Mock;
+  json: (payload: unknown) => MockResponse;
+}
 
 // 真实用户口径的 id 扫描（utils/test-account 按 isTestAccountUser 判定）会先查一次 users：
 // 与业务侧列表查询共用同一个 findMany mock，按入参形状分流，业务断言仍取 mock.calls[0]
-let mockTestAccountRows: any[] = []
+let mockTestAccountRows: Array<Record<string, unknown>> = []
 
 const tsCount = jest.fn()
 const tsFindMany = jest.fn()
@@ -35,8 +59,8 @@ jest.mock('../../../config/database', () => ({
     subtasks: { findMany: jest.fn().mockResolvedValue([]) },
     goal_conversations: { count: gcCount, findMany: gcFindMany },
     users: {
-      count: (...args: any[]) => usersCount(...args),
-      findMany: (args: any) =>
+      count: (...args: unknown[]) => usersCount(...args),
+      findMany: (args: { select?: { isVirtualLearner?: boolean }; where?: unknown } | undefined) =>
         args?.select?.isVirtualLearner === true && !args?.where
           ? Promise.resolve(mockTestAccountRows)
           : usersFindMany(args),
@@ -66,25 +90,31 @@ import platformRouter from '../platform';
 import goalConversationsRouter from '../goal-conversations';
 import usersRouter from '../users';
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const stack = (router as { stack: MockRouterLayer[] }).stack;
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const routeStack = layer?.route?.stack;
+  if (!routeStack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  return routeStack[routeStack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined, status: jest.fn() };
-  res.status.mockReturnValue(res);
-  res.json = (payload: any) => {
-    res.body = payload;
-    return res;
+function createResponse(): MockResponse {
+  const res: MockResponse = {
+    statusCode: 200,
+    body: undefined as unknown as MockResponseBody,
+    status: jest.fn(),
+    json: (payload: unknown) => {
+      res.body = payload as MockResponseBody;
+      return res;
+    },
   };
+  res.status.mockReturnValue(res);
   return res;
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<MockResponse> {
   const res = createResponse();
   await handler(req, res, jest.fn());
   return res;
@@ -100,7 +130,7 @@ beforeEach(() => {
 
 
 describe('数据隔离（A3）：教学会话列表 GET /teaching-sessions', () => {
-  const sessionRow = (over: Record<string, any> = {}) => ({
+  const sessionRow = (over: Record<string, unknown> = {}) => ({
     id: 'ts-1',
     userId: 'u-real',
     taskId: null,
@@ -177,7 +207,7 @@ describe('数据隔离（A3）：教学会话列表 GET /teaching-sessions', () 
 });
 
 describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', () => {
-  const convRow = (over: Record<string, any> = {}) => ({
+  const convRow = (over: Record<string, unknown> = {}) => ({
     id: 'gc-1',
     userId: 'u-real',
     status: 'active',
@@ -232,7 +262,7 @@ describe('数据隔离（A3）：目标对话列表 GET /goal-conversations', ()
 });
 
 describe('数据隔离（A3）：用户列表 GET /users', () => {
-  const userRow = (over: Record<string, any> = {}) => ({
+  const userRow = (over: Record<string, unknown> = {}) => ({
     id: 'u-real',
     name: '真实',
     email: 'real@example.com',

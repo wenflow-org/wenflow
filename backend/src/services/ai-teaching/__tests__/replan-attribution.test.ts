@@ -6,6 +6,7 @@ import {
   type ReplanAttributionDeps,
 } from '../ReplanAttributionService';
 import { applyAttribution, type ReplanAdvisory } from '../ReplanAdvisoryService';
+import type { LearnerReplanSignal } from '../../../agents/profile-learner-model-agent/types';
 
 const advisory = (over: Partial<ReplanAdvisory> = {}): ReplanAdvisory => ({
   shouldSuggest: true,
@@ -140,14 +141,14 @@ describe('ReplanAttributionService.attribute（调用 + 降级）', () => {
     return { service: new ReplanAttributionService(deps), deps };
   }
 
-  const recall = {
+  const recall: LearnerReplanSignal = {
     shouldSuggest: true,
     priority: 'high',
     recommendation: 'slow_down',
     scope: 'next_milestone',
     rationale: '阈值版',
     reasonCodes: ['fragile_concepts', 'struggling_concepts'],
-  } as any;
+  };
 
   it('正常产出归因，且不把「阈值方向」的能力交出去（方向必须在允许集合内）', async () => {
     const { service, deps } = build();
@@ -177,7 +178,7 @@ describe('ReplanAttributionService.attribute（调用 + 降级）', () => {
   });
 
   it('超时 → 返回 null，不阻塞课后收束', async () => {
-    const { service } = build({ callSkill: jest.fn(() => new Promise(() => { /* 永不 resolve */ })) as any });
+    const { service } = build({ callSkill: jest.fn(() => new Promise<never>(() => { /* 永不 resolve */ })) as unknown as ReplanAttributionDeps['callSkill'] });
     const started = Date.now();
     expect(await service.attribute({ recall, evidence: [], timeoutMs: 30 })).toBeNull();
     expect(Date.now() - started).toBeLessThan(1000);

@@ -41,21 +41,43 @@ const mockDailyGroups = aggregateDailyTokenGroups as jest.Mock;
 const mockDailyCached = aggregateDailyCachedByModel as jest.Mock;
 const mockListUserIds = listUserIdsByScope as jest.Mock;
 
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+}
+
+interface TrendPoint {
+  date: string;
+  tokens: number;
+  failed: number;
+  usd?: number | null;
+  pricingKnown?: boolean;
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  if (!layer?.route?.stack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
 function createRequest(query: Record<string, unknown> = {}) {
-  return { query, user: { userId: 'admin-1' } } as any;
+  return { query, user: { userId: 'admin-1' } };
 }
 
 /** 分组聚合行（= SQL (skillId,userId,model) GROUP BY 的产出；prompt/completion 默认 80/20 拆分） */
@@ -205,9 +227,10 @@ describe('GET /token-cost/summary', () => {
     expect(body.data.trend).toHaveLength(7);
     expect(body.data.trend[0].date).toBe(addDaysToDayKey(dayKeyOf(new Date()), -6));
     expect(body.data.trend[body.data.trend.length - 1].date).toBe(dayKeyOf(new Date()));
-    const sum = body.data.trend.reduce((s: number, t: any) => s + t.tokens, 0);
+    const trend = body.data.trend as TrendPoint[];
+    const sum = trend.reduce((s: number, t: TrendPoint) => s + t.tokens, 0);
     expect(sum).toBe(300);
-    const failedDay = body.data.trend.find((t: any) => t.failed > 0);
+    const failedDay = trend.find((t: TrendPoint) => t.failed > 0);
     expect(failedDay).toBeDefined();
   });
 
@@ -262,7 +285,8 @@ describe('GET /token-cost/summary', () => {
     await handler(createRequest({ days: '7' }), res);
 
     const body = res.json.mock.calls[0][0];
-    const todayRow = body.data.trend.find((t: any) => t.date === today);
+    const trend = body.data.trend as TrendPoint[];
+    const todayRow = trend.find((t: TrendPoint) => t.date === today);
     expect(todayRow).toBeTruthy();
     // deepseek-v4-flash 在仓库单价表里有配置 → 当天金额是数字而非 null
     expect(typeof todayRow.usd).toBe('number');

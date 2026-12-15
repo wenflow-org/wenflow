@@ -43,7 +43,7 @@ describe('virtual-learner friction budget', () => {
   })
 
   it('未知 budget 回退默认档 normal', () => {
-    const decision = decideFrictionTrigger('unknown-budget' as any, () => 0)
+    const decision = decideFrictionTrigger('unknown-budget', () => 0)
     expect(decision.budget).toBe(DEFAULT_FRICTION_BUDGET)
     expect(decision.triggered).toBe(true) // rng=0 < 0.3
   })

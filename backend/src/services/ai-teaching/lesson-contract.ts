@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 课堂契约与自由支线（2026-11-19 课堂全面改造）。
  *
@@ -239,7 +238,10 @@ export function buildLessonContract(context: TeachingScenarioContext): LessonCon
   const fromKcs = (Array.isArray(context.taskKcs) ? context.taskKcs : [])
     .map((kc) => ({ kcId: String(kc.kcId || ''), name: String(kc.name || '') }));
   const fromSeeds = (Array.isArray(context.taskKnowledgeSeeds) ? context.taskKnowledgeSeeds : [])
-    .map((seed) => ({ kcId: String((seed as any)?.kcId || ''), name: String((seed as any)?.name || '') }));
+    .map((seed) => {
+      const record = seed as { kcId?: unknown; name?: unknown } | null | undefined;
+      return { kcId: String(record?.kcId || ''), name: String(record?.name || '') };
+    });
   const fallback = context.taskProfile?.coreConcept
     ? [{ kcId: '', name: String(context.taskProfile.coreConcept) }]
     : [];
@@ -562,13 +564,13 @@ export function collectLessonEvidence(input: {
       independent: source !== 'model-reference' && attempts <= 1,
       correct: true,
       at: String(ticket.answeredAt || ticket.askedAt || now),
-      turn: resolveTurnRef((ticket as any).turn, turn),
+      turn: resolveTurnRef((ticket as { turn?: unknown }).turn, turn),
     });
   }
   const history = Array.isArray(input.checkpointHistory) ? input.checkpointHistory : [];
   history.forEach((row, index) => {
     if (!row || typeof row !== 'object') return;
-    const record = row as Record<string, any>;
+    const record = row as Record<string, unknown>;
     if (record.passed !== true) return;
     const kc = matchKc(input.contract, record.conceptName ?? record.knowledgePoint ?? record.conceptKey, record.kcId);
     if (!kc) return;
@@ -622,7 +624,7 @@ export function collectLessonEvidence(input: {
   const points = Array.isArray(input.knowledgeState) ? input.knowledgeState : [];
   for (const point of points) {
     if (!point || typeof point !== 'object') continue;
-    const record = point as Record<string, any>;
+    const record = point as Record<string, unknown>;
     const mastered = record.status === 'mastered' || Number(record.progress) >= 80;
     if (!mastered) continue;
     const kc = matchKc(input.contract, record.name, record.kcId);
@@ -838,7 +840,7 @@ export interface LessonContractGate {  /** 建课时已冻结契约且未被环�
  * 结算入口（finalize / VL 收束）共用本函数，避免「一处拦一处漏」。
  */
 export function evaluateLessonContractGate(
-  teachingState: Record<string, any> | null | undefined,
+  teachingState: Record<string, unknown> | null | undefined,
 ): LessonContractGate {
   const artifacts = parseSessionArtifacts(teachingState);
   const contract = artifacts.lessonContract as LessonContract | undefined;

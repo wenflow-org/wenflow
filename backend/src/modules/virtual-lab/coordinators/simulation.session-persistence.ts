@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
@@ -98,7 +97,22 @@ import {
   executeFullSession as execPhaseExecuteFullSession,
 } from './simulation.execution';
 
-export async function addSessionLogImpl(this: any, sessionId: string, log: SimulationLogEntry) {
+type SimulationSessionPersistenceHost = {
+  assertCurrentSessionLeaseOwned(sessionId: string): Promise<void>;
+  getVirtualSession(sessionId: string): Promise<VirtualSessionWithProfile>;
+  addSessionLog(sessionId: string, log: SimulationLogEntry): Promise<void>;
+  persistTeachingPauseMarker(sessionId: string, error: unknown, options?: { code?: string }): Promise<void>;
+  updateSessionStatus(
+    sessionId: string,
+    status: string,
+    currentStage?: string,
+    goalConversationId?: string,
+    learningPathId?: string
+  ): Promise<void>;
+  updateStageResults(sessionId: string, stage: string, result: Record<string, unknown>): Promise<void>;
+};
+
+export async function addSessionLogImpl(this: SimulationSessionPersistenceHost, sessionId: string, log: SimulationLogEntry) {
     // 只取 id：确认会话存在即可（日志追加进子表，不再读/写 logs 大列）
     const session = await prisma.virtual_sessions.findUnique({
       where: { id: sessionId },
@@ -116,7 +130,7 @@ export async function addSessionLogImpl(this: any, sessionId: string, log: Simul
    * 统计会话日志里某个 phase 的条数。
    * 用于收敛护栏：`path-replan`（重规划次数）。
    */
-export async function countSessionLogsByPhaseImpl(this: any, sessionId: string, phase: string): Promise<number> {
+export async function countSessionLogsByPhaseImpl(this: SimulationSessionPersistenceHost, sessionId: string, phase: string): Promise<number> {
     const logs = await loadSessionLogs(sessionId);
     return logs.filter((entry) => entry?.phase === phase).length;
   }
@@ -127,7 +141,7 @@ export async function countSessionLogsByPhaseImpl(this: any, sessionId: string, 
    * 整包重写形成 O(n²) 写放大（单会话累计冗余写可达 MB 级）。
    * 子表化后每批 = 一次 INSERT，天然 O(新增)。
    */
-export async function addSessionLogsImpl(this: any, sessionId: string, entries: SimulationLogEntry[]) {
+export async function addSessionLogsImpl(this: SimulationSessionPersistenceHost, sessionId: string, entries: SimulationLogEntry[]) {
     if (!entries.length) return;
     const session = await prisma.virtual_sessions.findUnique({
       where: { id: sessionId },
@@ -139,7 +153,7 @@ export async function addSessionLogsImpl(this: any, sessionId: string, entries: 
     await appendSessionLogs(sessionId, entries);
   }
   
-export async function updateSessionStatusImpl(this: any, 
+export async function updateSessionStatusImpl(this: SimulationSessionPersistenceHost, 
     sessionId: string,
     status: string,
     currentStage?: string,
@@ -163,7 +177,7 @@ export async function updateSessionStatusImpl(this: any,
     });
   }
   
-export async function updateStageResultsImpl(this: any, sessionId: string, stage: string, result: Record<string, unknown>) {
+export async function updateStageResultsImpl(this: SimulationSessionPersistenceHost, sessionId: string, stage: string, result: Record<string, unknown>) {
     await this.assertCurrentSessionLeaseOwned(sessionId);
     // 事务内原子读-改-写，防止并发覆盖（step 更新 goal 与 advanceToPathGeneration 更新 path 同时写入）
     await withTransaction(async (tx) => {
@@ -189,7 +203,7 @@ export async function updateStageResultsImpl(this: any, sessionId: string, stage
    * 为什么不放 teaching：restart-learning 整包重写 teaching，归因会被覆盖；
    * resetSessionRuntime 只删显式列出的键，根部数组能活下来。
    */
-export async function appendStuckAttributionImpl(this: any, sessionId: string, entry: StuckClosureAttributionRecord) {
+export async function appendStuckAttributionImpl(this: SimulationSessionPersistenceHost, sessionId: string, entry: StuckClosureAttributionRecord) {
     await this.assertCurrentSessionLeaseOwned(sessionId);
     await withTransaction(async (tx) => {
       const session = await tx.virtual_sessions.findUnique({
@@ -212,7 +226,7 @@ export async function appendStuckAttributionImpl(this: any, sessionId: string, e
    * 旁路写入的标志会被旧快照静默抹掉（丢失更新）。此处让「最新写入的控制标志」获胜；
    * 读取失败时退回直接写入（与旧行为一致）。非原子，但窗口从「整个步骤时长」缩到毫秒级。
    */
-export async function updateTeachingStatePreservingControlFlagsImpl(this: any, sessionId: string, incoming: Record<string, unknown>) {
+export async function updateTeachingStatePreservingControlFlagsImpl(this: SimulationSessionPersistenceHost, sessionId: string, incoming: Record<string, unknown>) {
     try {
       const session = await this.getVirtualSession(sessionId);
       const latestTeaching = parseStageResultsPayload(session.stageResults).teaching || {};
@@ -229,7 +243,7 @@ export async function updateTeachingStatePreservingControlFlagsImpl(this: any, s
   }
 
   /** 上游 Learn 调用耗尽重试后的终态记录；checkpoint 恢复分支不会走这里。 */
-export async function persistLearningFailureImpl(this: any, sessionId: string, error: unknown, _logs: SimulationLogEntry[]) {
+export async function persistLearningFailureImpl(this: SimulationSessionPersistenceHost, sessionId: string, error: unknown, _logs: SimulationLogEntry[]) {
     // #137 最后防线：中止类错误（客户端断开 / 请求级取消 in-flight 上游）在任何调用点都不是
     // 「这节课坏了」，而是「这一段被打断了」。内层教学回合 catch 与最外层步骤 catch 已各自
     // 识别 abort-like，但「本课已结算、开下一课时中断」等路径由别的 catch 直接调本方法——
@@ -296,7 +310,7 @@ export async function persistLearningFailureImpl(this: any, sessionId: string, e
    *
    * 边界：**不写入任何教师 reply**，本方法只记录错误标记。
    */
-export async function persistTeachingPauseMarkerImpl(this: any, sessionId: string, error: unknown, options: { code?: string } = {}): Promise<void> {
+export async function persistTeachingPauseMarkerImpl(this: SimulationSessionPersistenceHost, sessionId: string, error: unknown, options: { code?: string } = {}): Promise<void> {
     const message = boundTaskCompletionError(error);
     const at = new Date().toISOString();
     try {
@@ -338,7 +352,7 @@ export async function persistTeachingPauseMarkerImpl(this: any, sessionId: strin
    * 无标记时**零写入**，保证正常成功路径与改动前逐字节一致；有标记时在本次步骤开始时清除，
    * 若本回合再次抖动则由 `persistTeachingPauseMarker` 重新写入，避免陈旧标记污染 harness 判定。
    */
-export async function clearTeachingPauseMarkerImpl(this: any, sessionId: string): Promise<void> {
+export async function clearTeachingPauseMarkerImpl(this: SimulationSessionPersistenceHost, sessionId: string): Promise<void> {
     try {
       await withTransaction(async (tx) => {
         const session = await tx.virtual_sessions.findUnique({
@@ -365,7 +379,7 @@ export async function clearTeachingPauseMarkerImpl(this: any, sessionId: string)
     }
   }
 
-export async function resetSessionRuntimeImpl(this: any, 
+export async function resetSessionRuntimeImpl(this: SimulationSessionPersistenceHost, 
     sessionId: string,
     options: {
       keepGoalConversation?: boolean;

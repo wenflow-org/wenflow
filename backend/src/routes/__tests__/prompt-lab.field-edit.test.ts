@@ -20,15 +20,36 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+type DbRow = Record<string, unknown>;
+
+interface AgentIdWhere { where: { agentId: string } }
+interface FieldLookupWhere { where: { stage: string; fieldId: string } }
+interface StageFieldKeyWhere { where: { stage_fieldId: { stage: string; fieldId: string } } }
+interface AgentFieldKeyWhere { where: { agentId_fieldId: { agentId: string; fieldId: string } } }
+interface StageWhere { where: { stage: string } }
+interface RowUpdateArgs { where: Record<string, unknown>; data: Record<string, unknown> }
+interface AgentRowCreateArgs { data: { agentId: string; [key: string]: unknown } }
+interface FieldRowCreateArgs { data: { stage: string; fieldId: string; [key: string]: unknown } }
+interface AgentFieldRowCreateArgs { data: { agentId: string; fieldId: string; [key: string]: unknown } }
+interface ConfigChangeCreateArgs { data: Record<string, unknown> }
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
 // ---- 内存假库（update/delete 语义 + managedByCode 保护） ----
 const dbTables = {
-  agent_contracts: new Map<string, Record<string, any>>(),
-  field_definitions: new Map<string, Record<string, any>>(),
-  agent_field_routings: new Map<string, Record<string, any>>(),
+  agent_contracts: new Map<string, DbRow>(),
+  field_definitions: new Map<string, DbRow>(),
+  agent_field_routings: new Map<string, DbRow>(),
 };
-const dbAudit: Array<Record<string, any>> = [];
+const dbAudit: DbRow[] = [];
 
-function seedRow(map: Map<string, Record<string, any>>, key: string, row: Record<string, any>): void {
+function seedRow(map: Map<string, DbRow>, key: string, row: DbRow): void {
   map.set(key, { ...row });
 }
 
@@ -43,59 +64,61 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     agent_contracts: {
-      findUnique: async ({ where }: any) => dbTables.agent_contracts.get(where.agentId) ?? null,
-      update: async ({ where, data }: any) => {
-        const row = dbTables.agent_contracts.get(where.agentId);
+      findUnique: async ({ where }: AgentIdWhere) => dbTables.agent_contracts.get(where.agentId) ?? null,
+      update: async ({ where, data }: RowUpdateArgs) => {
+        const row = dbTables.agent_contracts.get(where.agentId as string);
         if (!row) throw new Error('agent_contracts row not found');
         Object.assign(row, data);
         return row;
       },
-      create: async ({ data }: any) => {
+      create: async ({ data }: AgentRowCreateArgs) => {
         dbTables.agent_contracts.set(data.agentId, { ...data });
         return { ...data };
       },
     },
     field_definitions: {
-      findFirst: async ({ where }: any) =>
+      findFirst: async ({ where }: FieldLookupWhere) =>
         [...dbTables.field_definitions.values()].find((r) => r.stage === where.stage && r.fieldId === where.fieldId) ?? null,
-      findUnique: async ({ where }: any) =>
+      findUnique: async ({ where }: StageFieldKeyWhere) =>
         dbTables.field_definitions.get(`${where.stage_fieldId.stage}\u0000${where.stage_fieldId.fieldId}`) ?? null,
-      update: async ({ where, data }: any) => {
-        const key = `${where.stage_fieldId.stage}\u0000${where.stage_fieldId.fieldId}`;
+      update: async ({ where, data }: RowUpdateArgs) => {
+        const stageFieldId = where.stage_fieldId as { stage: string; fieldId: string };
+        const key = `${stageFieldId.stage}\u0000${stageFieldId.fieldId}`;
         const row = dbTables.field_definitions.get(key);
         if (!row) throw new Error('field_definitions row not found');
         Object.assign(row, data);
         return row;
       },
-      create: async ({ data }: any) => {
+      create: async ({ data }: FieldRowCreateArgs) => {
         const key = `${data.stage}\u0000${data.fieldId}`;
         dbTables.field_definitions.set(key, { ...data });
         return { ...data };
       },
-      delete: async ({ where }: any) => {
+      delete: async ({ where }: StageFieldKeyWhere) => {
         const key = `${where.stage_fieldId.stage}\u0000${where.stage_fieldId.fieldId}`;
         const row = dbTables.field_definitions.get(key);
         dbTables.field_definitions.delete(key);
         return row;
       },
-      findMany: async ({ where }: any) => [...dbTables.field_definitions.values()].filter((r) => r.stage === where.stage),
+      findMany: async ({ where }: StageWhere) => [...dbTables.field_definitions.values()].filter((r) => r.stage === where.stage),
     },
     agent_field_routings: {
-      findUnique: async ({ where }: any) =>
+      findUnique: async ({ where }: AgentFieldKeyWhere) =>
         dbTables.agent_field_routings.get(`${where.agentId_fieldId.agentId}\u0000${where.agentId_fieldId.fieldId}`) ?? null,
-      update: async ({ where, data }: any) => {
-        const key = `${where.agentId_fieldId.agentId}\u0000${where.agentId_fieldId.fieldId}`;
+      update: async ({ where, data }: RowUpdateArgs) => {
+        const agentIdFieldId = where.agentId_fieldId as { agentId: string; fieldId: string };
+        const key = `${agentIdFieldId.agentId}\u0000${agentIdFieldId.fieldId}`;
         const row = dbTables.agent_field_routings.get(key);
         if (!row) throw new Error('agent_field_routings row not found');
         Object.assign(row, data);
         return row;
       },
-      create: async ({ data }: any) => {
+      create: async ({ data }: AgentFieldRowCreateArgs) => {
         const key = `${data.agentId}\u0000${data.fieldId}`;
         dbTables.agent_field_routings.set(key, { ...data });
         return { ...data };
       },
-      delete: async ({ where }: any) => {
+      delete: async ({ where }: AgentFieldKeyWhere) => {
         const key = `${where.agentId_fieldId.agentId}\u0000${where.agentId_fieldId.fieldId}`;
         const row = dbTables.agent_field_routings.get(key);
         dbTables.agent_field_routings.delete(key);
@@ -104,7 +127,7 @@ jest.mock('../../config/system-database', () => ({
       findMany: async () => [...dbTables.agent_field_routings.values()],
     },
     node_config_changes: {
-      create: async ({ data }: any) => {
+      create: async ({ data }: ConfigChangeCreateArgs) => {
         dbAudit.push(data);
         return { id: data.id, ...data };
       },
@@ -256,7 +279,7 @@ let coreDir = '';
 let orchestrationDir = '';
 let promptsDir = '';
 let skillsFile = '';
-let promptLabRouter: any;
+let promptLabRouter: { stack: RouterLayer[] };
 let toErrorPayload: typeof import('../../core/app-error').toErrorPayload;
 
 beforeAll(() => {
@@ -324,15 +347,15 @@ beforeEach(() => {
 });
 
 function getRouteHandler(p: string, method: string) {
-  const layer = (promptLabRouter as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+  const layer = promptLabRouter.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -399,7 +422,7 @@ describe('PATCH /core/:skillId/field/:name 成功路径', () => {
     expect(fieldRow.description).toBe('测试标记字段（已修改）');
     const routingRow = dbTables.agent_field_routings.get('skill:goal-conversation\u0000test_flag')!;
     expect(routingRow.render).toBe('hidden');
-    expect(JSON.parse(routingRow.handoff)).toEqual(['path']);
+    expect(JSON.parse(routingRow.handoff as string)).toEqual(['path']);
     expect(data.dbSync.fieldsUpdated).toBeGreaterThanOrEqual(1);
     expect(data.dbSync.routingsUpdated).toBeGreaterThanOrEqual(1);
     expect(data.dbSync.skippedAdminRows).toEqual([]);
@@ -410,9 +433,9 @@ describe('PATCH /core/:skillId/field/:name 成功路径', () => {
     expect(audit.targetId).toBe('goal-conversation');
     expect(audit.fieldId).toBe('test_flag');
     expect(audit.actorId).toBe('u1');
-    const before = JSON.parse(audit.before);
+    const before = JSON.parse(audit.before as string);
     expect(before).toMatchObject({ promptRole: 'public-reply', render: 'visible', handoff: ['goal-agent'], desc: '测试标记字段' });
-    const after = JSON.parse(audit.after);
+    const after = JSON.parse(audit.after as string);
     expect(after).toMatchObject({ promptRole: 'soft-info', render: 'hidden', handoff: ['path'], desc: '测试标记字段（已修改）' });
   });
 
@@ -426,7 +449,7 @@ describe('PATCH /core/:skillId/field/:name 成功路径', () => {
     const orchText = readOrchestration();
     expect(orchText).toContain('    valueType: array<string>');
     expect(dbTables.field_definitions.get('goal\u0000test_flag')!.valueType).toBe('array<string>');
-    expect(JSON.parse(dbAudit[dbAudit.length - 1].after)).toMatchObject({ coreType: 'string[]', valueType: 'array<string>' });
+    expect(JSON.parse(dbAudit[dbAudit.length - 1].after as string)).toMatchObject({ coreType: 'string[]', valueType: 'array<string>' });
   });
 
   it('清除可选声明：persistKey/pathInRawOutput 传空 → 编排声明行移除、DB 落 null', async () => {
@@ -502,7 +525,7 @@ describe('PATCH /core/:skillId/field/:name 成功路径', () => {
     expect(adminRow.promptRole).toBe('public-reply'); // DB 受保护行不更新
     expect(routingRow.render).toBe('visible');
     expect(body.data.dbSync.skippedAdminRows.length).toBeGreaterThanOrEqual(2);
-    const keys = body.data.dbSync.skippedAdminRows.map((r: any) => r.key);
+    const keys = body.data.dbSync.skippedAdminRows.map((r: { key: string }) => r.key);
     expect(keys).toContain('goal/test_flag');
     expect(keys).toContain('skill:goal-conversation/test_flag');
   });
@@ -542,7 +565,7 @@ describe('PATCH /core/:skillId/field/:name 校验与回滚', () => {
   it('编排写盘失败 → 500，core 回滚原内容', async () => {
     const rawFsp = jest.requireActual<typeof import('fs/promises')>('fs/promises');
     const originalWriteFile = rawFsp.writeFile.bind(rawFsp);
-    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p: any, d: any, e: any) => {
+    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p, d, e) => {
       if (!String(p).endsWith('goal-conversation.yaml')) throw new Error('EIO: 模拟编排写盘失败');
       return originalWriteFile(p, d, e);
     });
@@ -604,7 +627,7 @@ describe('DELETE /core/:skillId/field/:name 成功路径', () => {
     expect(audit.changeType).toBe('skill-field-delete');
     expect(audit.fieldId).toBe('test_flag');
     expect(audit.after).toBeNull();
-    const before = JSON.parse(audit.before);
+    const before = JSON.parse(audit.before as string);
     expect(before).toMatchObject({
       name: 'test_flag',
       promptRole: 'public-reply',
@@ -626,7 +649,7 @@ describe('DELETE /core/:skillId/field/:name 成功路径', () => {
     expect(orchText).toContain('learner_profile.pace');
     // 复检无新缺项/孤儿
     expect(body.data.syncCheck.missing).toHaveLength(0);
-    expect(body.data.syncCheck.orphan.map((o: any) => o.coreField)).not.toContain('learner_profile');
+    expect(body.data.syncCheck.orphan.map((o: { coreField: string }) => o.coreField)).not.toContain('learner_profile');
   });
 
   it('嵌套末子：root 无剩余路由行 → 级联删除 core root 条目（无新孤儿）', async () => {
@@ -638,7 +661,7 @@ describe('DELETE /core/:skillId/field/:name 成功路径', () => {
     expect(coreText).not.toContain('  - name: learner_profile');
     const orchText = readOrchestration();
     expect(orchText).not.toContain('learner_profile');
-    expect(body.data.syncCheck.orphan.map((o: any) => o.coreField)).not.toContain('learner_profile');
+    expect(body.data.syncCheck.orphan.map((o: { coreField: string }) => o.coreField)).not.toContain('learner_profile');
   });
 
   it('managedByCode=false 覆盖行：文件照删，DB 行保留并报告 protectedRows', async () => {
@@ -715,7 +738,7 @@ outputMedia: json
   it('编排写盘失败 → 500，core 回滚原内容', async () => {
     const rawFsp = jest.requireActual<typeof import('fs/promises')>('fs/promises');
     const originalWriteFile = rawFsp.writeFile.bind(rawFsp);
-    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p: any, d: any, e: any) => {
+    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p, d, e) => {
       if (!String(p).endsWith('goal-conversation.yaml')) throw new Error('EIO: 模拟编排写盘失败');
       return originalWriteFile(p, d, e);
     });
@@ -746,7 +769,7 @@ describe('嵌套字段 PATCH', () => {
     expect(coreText).toContain('· pace（string）学习节奏');
     expect(readOrchestration()).toContain('    valueType: array<object>');
     expect(body.data.syncCheck.typeMismatch).toHaveLength(0);
-    expect(JSON.parse(dbAudit[dbAudit.length - 1].after)).toMatchObject({ coreType: 'object[]', desc: '学习目标画像（多目标）' });
+    expect(JSON.parse(dbAudit[dbAudit.length - 1].after as string)).toMatchObject({ coreType: 'object[]', desc: '学习目标画像（多目标）' });
   });
 
   it('嵌套字段幂等：提交一致 → changed=false', async () => {

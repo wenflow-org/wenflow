@@ -139,7 +139,11 @@ describe('Skill Prompt Contract v2', () => {
     // goal-conversation 已切换 v4 编译产物，frontmatter 不再携带 promptContract，两者统一从 manifest 对账
     for (const skillId of ['goal-conversation', 'teaching-turn']) {
       const raw = fs.readFileSync(path.resolve(__dirname, '../../../../prompts/manifests', `${skillId}.yaml`), 'utf-8')
-      const manifest = yaml.load(raw) as any
+      const manifest = yaml.load(raw) as {
+        archetype?: string
+        runtimeContract?: unknown
+        promptContract?: unknown
+      }
       const runtimeContract = manifest.runtimeContract === undefined
         ? undefined
         : normalizeRuntimeContract(manifest.runtimeContract, {

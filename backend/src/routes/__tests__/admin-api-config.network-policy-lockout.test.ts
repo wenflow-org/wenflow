@@ -5,10 +5,10 @@ export {}
  * 场景：管理员在局域网 / 公网来源上把档位切成「仅本机」，保存后自己立即失联。
  * 约束：新档位必须仍覆盖「当前请求来源」，否则 400，且不落库。
  */
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
-const updateRuntimeNetworkPolicy = jest.fn(async (input: any) => input)
+const updateRuntimeNetworkPolicy = jest.fn(async (input: unknown) => input)
 
 jest.mock('express', () => ({
   Router: () => ({
@@ -47,16 +47,20 @@ jest.mock('../../services/security/runtime-network-policy.service', () => ({
 require('../admin/api-config')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
+interface ErrorBody {
+  error: { message: string };
+}
+
 function createResponse() {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as ErrorBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ErrorBody
       return this
     }
   }

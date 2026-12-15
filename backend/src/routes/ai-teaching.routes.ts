@@ -736,7 +736,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBod
         sessionId,
         idempotencyKey,
         attemptToken,
-        result,
+        result: result as unknown as Record<string, unknown>,
         revision: readRevision(result),
       });
       return res.json({ success: true, data: result });

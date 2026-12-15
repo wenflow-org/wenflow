@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 const mockSave = jest.fn();
 const mockList = jest.fn();
 const mockRead = jest.fn();
@@ -10,36 +9,45 @@ const mockSemanticEnabled = jest.fn(() => true);
 
 jest.mock('../../services/materials/material-upload.service', () => ({
   __esModule: true,
-  saveUploadedMaterial: (...args: any[]) => mockSave(...args),
-  listMaterials: (...args: any[]) => mockList(...args),
-  readMaterial: (...args: any[]) => mockRead(...args),
-  deleteMaterial: (...args: any[]) => mockDelete(...args),
-  getMaterialLibraryStats: (...args: any[]) => mockStats(...args),
+  saveUploadedMaterial: (...args: unknown[]) => mockSave(...args),
+  listMaterials: (...args: unknown[]) => mockList(...args),
+  readMaterial: (...args: unknown[]) => mockRead(...args),
+  deleteMaterial: (...args: unknown[]) => mockDelete(...args),
+  getMaterialLibraryStats: (...args: unknown[]) => mockStats(...args),
 }));
 jest.mock('../../services/materials/material-semantic.service', () => ({
   __esModule: true,
   isMaterialSemanticEnabled: () => mockSemanticEnabled(),
-  recallMaterialChunks: (...args: any[]) => mockRecall(...args),
+  recallMaterialChunks: (...args: unknown[]) => mockRecall(...args),
 }));
 jest.mock('../../services/materials/material-usage.service', () => ({
   __esModule: true,
-  getMaterialUsageMap: (...args: any[]) => mockUsage(...args),
+  getMaterialUsageMap: (...args: unknown[]) => mockUsage(...args),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), info: jest.fn() } }));
 
 import router from '../materials.routes';
 import { toErrorPayload } from '../../core/app-error';
 
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
+
 function getRouteHandler(method: 'post' | 'get' | 'delete', routePath: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === routePath && item.route?.methods?.[method]
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = stack.find(
+    (item: RouteLayer) => item.route?.path === routePath && item.route?.methods?.[method]
   );
-  if (!layer) throw new Error(`Route not found: ${method} ${routePath}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method} ${routePath}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res: { status: jest.Mock; json: jest.Mock } = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -57,7 +65,7 @@ function createNext(res: ErrorResponse) {
 }
 
 function createRequest(overrides: Record<string, unknown> = {}) {
-  return { user: { userId: 'user-1' }, params: {}, body: {}, query: {}, ...overrides } as any;
+  return { user: { userId: 'user-1' }, params: {}, body: {}, query: {}, ...overrides };
 }
 
 beforeEach(() => {

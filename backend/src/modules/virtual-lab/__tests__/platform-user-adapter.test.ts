@@ -466,7 +466,7 @@ describe('PlatformUserAdapter 全流程（2026-11-30）', () => {
   })
 
   it('结算门禁 409 返回课堂观察（带服务端原文），不误判实验失败', async () => {
-    const request = jest.fn(async ({ method, url }: any) => {
+    const request = jest.fn(async ({ method, url }: { method: string; url: string }) => {
       if (method === 'POST' && url.endsWith('/finalize')) {
         throw new PlatformAdapterError('老师刚提了一个问题，先回应再结算', 409, {
           error: { code: 'FINALIZATION_OPEN_QUESTION', message: '老师刚提了一个问题，先回应再结算' }
@@ -493,7 +493,7 @@ describe('PlatformUserAdapter 全流程（2026-11-30）', () => {
   })
 
   it('回学习台快照：按 guidance 主路径与 in_progress 优先选下一节，并汇总状态/复习', async () => {
-    const request = jest.fn(async ({ url }: any) => {
+    const request = jest.fn(async ({ url }: { url: string }) => {
       const respond = (data: unknown) => ({ data: { success: true, data }, headers: {} })
       if (url.startsWith('/learning/stats')) {
         return respond({
@@ -557,7 +557,7 @@ describe('PlatformUserAdapter 全流程（2026-11-30）', () => {
   })
 
   it('回学习台单接口失败只记 errors，不阻断整场实验', async () => {
-    const request = jest.fn(async ({ url }: any) => {
+    const request = jest.fn(async ({ url }: { url: string }) => {
       if (url === '/learning/paths') throw new Error('paths down')
       return { data: { success: true, data: {} }, headers: {} }
     })
@@ -688,7 +688,7 @@ describe('PlatformUserAdapter 课堂可见内容（2026-11-30）', () => {
 
 describe('PlatformUserAdapter 路径生成失败恢复（2026-11-30）', () => {
   it('平台允许重试时返回可继续的路径观察，而不是终局 error', async () => {
-    const request = jest.fn(async ({ url }: any) => {
+    const request = jest.fn(async ({ url }: { url: string }) => {
       if (url.includes('/generation-status')) {
         return {
           data: {
@@ -727,7 +727,7 @@ describe('PlatformUserAdapter 路径生成失败恢复（2026-11-30）', () => {
   })
 
   it('平台不再允许重试时仍按 error 终态（与失败页一致）', async () => {
-    const request = jest.fn(async ({ url }: any) => {
+    const request = jest.fn(async ({ url }: { url: string }) => {
       if (url.includes('/generation-status')) {
         return {
           data: {
@@ -758,7 +758,7 @@ describe('PlatformUserAdapter 路径生成失败恢复（2026-11-30）', () => {
 
   it('重试动作与真人按钮同端点：core 走 PATCH /retry，stage_design 走 POST /retry-stage-design', async () => {
     const calls: Array<{ method: string; url: string; headers: Record<string, string> }> = []
-    const request = jest.fn(async (config: any) => {
+    const request = jest.fn(async (config: { method: string; url: string; headers: Record<string, string> }) => {
       calls.push(config)
       return { data: { success: true, data: { message: '已重新提交' } }, headers: {} }
     })

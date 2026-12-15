@@ -52,9 +52,9 @@ describe('campaign-outcomes · 阶段范围与功能证据', () => {
       stageData: { goal: true, path: true, teaching: false, completion: false },
     })
     expect(evidence.scoreIndependent).toBe(true)
-    expect(evidence.stages.find((item: any) => item.stage === 'teaching')?.missing)
+    expect(evidence.stages.find((item: { stage: string; missing?: string[] }) => item.stage === 'teaching')?.missing)
       .toEqual(expect.arrayContaining(['stage-not-observed']))
-    expect(evidence.checks.find((item: any) => item.code === 'declared-terminal-reached')?.ok).toBe(false)
+    expect(evidence.checks.find((item: { code: string; ok?: boolean }) => item.code === 'declared-terminal-reached')?.ok).toBe(false)
   })
 })
 
@@ -86,6 +86,6 @@ describe('campaign-outcomes · attempt preservation', () => {
       round: 2,
       findings: [],
     })
-    expect(attempts.map((item: any) => item.attempt)).toEqual([1, 2])
+    expect(attempts.map((item: { attempt: number }) => item.attempt)).toEqual([1, 2])
   })
 })

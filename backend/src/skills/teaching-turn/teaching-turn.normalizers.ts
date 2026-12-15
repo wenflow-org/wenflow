@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态模型输出归一化与校验 */
 import { logger } from '../../utils/logger';
 import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-strategy-selector';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
@@ -11,6 +10,12 @@ import { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import { ALLOWED_HELP_SEEKING_TYPES, ALLOWED_STUDENT_NEEDS, type TeachingHelpSeekingType, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
 import { evaluateAcceptanceCriteriaEvidence, evaluateCompletionByTaskProfile } from './index';
+
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord {
+  return value !== null && typeof value === 'object' ? (value as UnknownRecord) : {};
+}
 
 export const ALLOWED_COGNITIVE_LEVELS = ['remember', 'understand', 'apply', 'analyze', 'evaluate', 'create'] as const;
 export const ALLOWED_EMOTIONAL_STATES = ['positive', 'neutral', 'frustrated', 'confused', 'bored'] as const;
@@ -37,8 +42,8 @@ export function normalizeConceptName(value: string | null | undefined): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
-export function normalizeAllowedStrategy(value: string | undefined) {
-  return normalizeStrategy(value);
+export function normalizeAllowedStrategy(value: unknown) {
+  return normalizeStrategy(typeof value === 'string' ? value : undefined);
 }
 
 export function deriveFallbackStrategies(input: TeachingTurnInput): string[] {
@@ -62,11 +67,11 @@ export function filterOverlyBroadKnowledgePoints(points: TeachingTurnKnowledgePo
  * 这里把它们回填进 `knowledge`：正常嵌套形态优先，平铺键仅在嵌套缺失该键时兜底——
  * 避免因整块知识看板被静默丢弃而丢失课堂状态。不改变正常输出语义。
  */
-export function resolveKnowledgeBlock(parsed: Record<string, any>): Record<string, any> {
+export function resolveKnowledgeBlock(parsed: Record<string, unknown>): Record<string, unknown> {
   const nested = parsed.knowledge && typeof parsed.knowledge === 'object' && !Array.isArray(parsed.knowledge)
-    ? parsed.knowledge
+    ? parsed.knowledge as Record<string, unknown>
     : {};
-  const block: Record<string, any> = { ...nested };
+  const block: Record<string, unknown> = { ...nested };
   for (const key of KNOWLEDGE_SUBFIELD_KEYS) {
     if (block[key] === undefined && parsed[key] !== undefined) block[key] = parsed[key];
   }
@@ -74,15 +79,15 @@ export function resolveKnowledgeBlock(parsed: Record<string, any>): Record<strin
 }
 
 /** 导出以便回归测试（不可观测口径：understanding 的 null 必须原样保留到闸门层） */
-export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurnInput): TeachingTurnOutput {
+export function normalizeOutput(parsed: Record<string, unknown>, input: TeachingTurnInput): TeachingTurnOutput {
   const reply = typeof parsed.reply === 'string' && parsed.reply.trim()
     ? parsed.reply.trim()
     : '我们继续沿着这个主题往下学。';
 
-  const analysis = parsed.analysis && typeof parsed.analysis === 'object' ? parsed.analysis : {};
+  const analysis = asRecord(parsed.analysis);
   const knowledge = resolveKnowledgeBlock(parsed);
-  const pedagogy = parsed.pedagogy && typeof parsed.pedagogy === 'object' ? parsed.pedagogy : {};
-  const control = parsed.control && typeof parsed.control === 'object' ? parsed.control : {};
+  const pedagogy = asRecord(parsed.pedagogy);
+  const control = asRecord(parsed.control);
   const points = Array.isArray(knowledge.points) ? knowledge.points : [];
   const fallbackStrategies = deriveFallbackStrategies(input);
   // acceptance-evidence-evaluator（44 条正则）已退役且生产零消费；仅在显式开启
@@ -92,7 +97,7 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
   const taskCompletionEvidence = runRetiredEvaluator ? evaluateCompletionByTaskProfile(input) : null;
   const normalizedStrategies = Array.isArray(pedagogy.strategies)
     ? Array.from(new Set(pedagogy.strategies
-        .map((item: any) => normalizeAllowedStrategy(item))
+        .map((item: unknown) => normalizeAllowedStrategy(item))
         .filter(Boolean))) as string[]
     : [];
 
@@ -106,18 +111,22 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
   }
 
   let normalizedKnowledgePoints = filterOverlyBroadKnowledgePoints(
-    points.map((point: any) => ({
-      name: typeof point?.name === 'string' ? point.name : '',
-      // kcId 透传（不改写、不按名字推断）：模型没给就没有——写入侧据此回落自由文本名
-      ...(normalizeKcId(point?.kcId) ? { kcId: normalizeKcId(point?.kcId)! } : {}),
-      status: (ALLOWED_KNOWLEDGE_STATUSES as readonly string[]).includes(point?.status)
-        ? point.status
-        : 'pending',
-      progress: Number.isFinite(point?.progress)
-        ? Math.max(0, Math.min(100, Math.round(Number(point.progress))))
-        : 0,
-    }))
-      .filter((point: any) => point.name),
+    points.map((point: unknown): TeachingTurnKnowledgePoint => {
+      const pointRecord = asRecord(point);
+      return {
+        name: typeof pointRecord.name === 'string' ? pointRecord.name : '',
+        // kcId 透传（不改写、不按名字推断）：模型没给就没有——写入侧据此回落自由文本名
+        ...(normalizeKcId(pointRecord.kcId) ? { kcId: normalizeKcId(pointRecord.kcId)! } : {}),
+        status: typeof pointRecord.status === 'string'
+          && (ALLOWED_KNOWLEDGE_STATUSES as readonly string[]).includes(pointRecord.status)
+          ? pointRecord.status as TeachingTurnKnowledgePoint['status']
+          : 'pending',
+        progress: Number.isFinite(pointRecord.progress)
+          ? Math.max(0, Math.min(100, Math.round(Number(pointRecord.progress))))
+          : 0,
+      };
+    })
+      .filter((point) => point.name),
     input,
   );
 
@@ -157,8 +166,9 @@ export function normalizeOutput(parsed: Record<string, any>, input: TeachingTurn
   // 内容正确性第二刀（2026-10-08）：检查点出口的确定性筛查——题面/选项算式复算（带错题
   // 放行的伤害大于本轮不出题，命中即整题丢弃）+ 简答答案键泄漏检测（照抄可见文本即可
   // 骗过判分的要点剔除，全空降级为无标准键）。命中均打遥测，绝不阻塞课堂。
-  const screenedCheckpoint = typeof control.checkpoint?.question === 'string' && control.checkpoint.question.trim()
-    ? screenCheckpointOutput(control.checkpoint, reply, resolvedCurrentPoint)
+  const controlCheckpoint = asRecord(control.checkpoint);
+  const screenedCheckpoint = typeof controlCheckpoint.question === 'string' && controlCheckpoint.question.trim()
+    ? screenCheckpointOutput(controlCheckpoint, reply, resolvedCurrentPoint)
     : null;
   // 完成判定（2026-08-30 改为 LLM 语义判定）：
   // 此前用 acceptanceCriteria 关键词硬匹配（evaluateByCriteria/evaluateByProfile）拦截完成信号，
@@ -323,8 +333,11 @@ export function normalizeWarmupOutcomes(
   const items: NonNullable<TeachingTurnOutput['control']['warmupOutcomes']> = [];
   for (const raw of value) {
     if (!raw || typeof raw !== 'object') continue;
-    const entry = raw as Record<string, any>;
-    const index = Number.isInteger(entry.itemIndex) && entry.itemIndex >= 0 ? Number(entry.itemIndex) : undefined;
+    const entry = raw as Record<string, unknown>;
+    const rawIndex = entry.itemIndex;
+    const index = typeof rawIndex === 'number' && Number.isInteger(rawIndex) && rawIndex >= 0
+      ? rawIndex
+      : undefined;
     const conceptKey = typeof entry.conceptKey === 'string' ? entry.conceptKey.trim().slice(0, 200) : '';
     if (index === undefined && !conceptKey) continue;
     const recall = typeof entry.recall === 'string' ? entry.recall.trim().toLowerCase() : '';
@@ -353,7 +366,7 @@ export function normalizeWarmupOutcomes(
  * `correctOptionIds` 会把它们误判成「无键」而丢弃一道本来可判的题。这里统一收口，
  * 新写侧仍只输出 `correctOptionIds` / `expectedKeywords`。
  */
-export function readAnswerKeyValue(value: Record<string, any>, keys: readonly string[]): unknown {
+export function readAnswerKeyValue(value: Record<string, unknown>, keys: readonly string[]): unknown {
   for (const key of keys) {
     const raw = value?.[key];
     if (raw === undefined || raw === null) continue;
@@ -379,12 +392,18 @@ export const LEGACY_SHORT_ANSWER_KEY_FIELDS = [
 ] as const;
 
 /** 归一化可选检查点输出：question 必填、type/options 兜底校验 */
-export function normalizeCheckpoint(value: Record<string, any>): NonNullable<TeachingTurnOutput['control']['checkpoint']> {
+export function normalizeCheckpoint(value: Record<string, unknown>): NonNullable<TeachingTurnOutput['control']['checkpoint']> {
   const options = Array.isArray(value.options)
     ? value.options
-        .filter((option: any) => typeof option?.id === 'string' && typeof option?.text === 'string')
+        .filter((option: unknown) => {
+          const item = asRecord(option);
+          return typeof item.id === 'string' && typeof item.text === 'string';
+        })
         .slice(0, 5)
-        .map((option: any) => ({ id: option.id, text: option.text }))
+        .map((option: unknown) => {
+          const item = asRecord(option);
+          return { id: String(item.id), text: String(item.text) };
+        })
     : [];
   const wantsChoice = value.type === 'single_choice' || value.type === 'multi_choice';
   const type = wantsChoice && options.length >= 2
@@ -397,7 +416,7 @@ export function normalizeCheckpoint(value: Record<string, any>): NonNullable<Tea
   const rawChoiceKey = readAnswerKeyValue(value, LEGACY_CHOICE_KEY_FIELDS);
   const correctOptionIds = type !== 'short_answer' && Array.isArray(rawChoiceKey)
     ? Array.from(new Set(rawChoiceKey
-        .filter((id: any) => typeof id === 'string' && optionIds.has(id))
+        .filter((id: unknown): id is string => typeof id === 'string' && optionIds.has(id))
         .map((id: string) => id.trim())
         .filter(Boolean)))
     : [];
@@ -405,7 +424,7 @@ export function normalizeCheckpoint(value: Record<string, any>): NonNullable<Tea
   const rawShortAnswerKey = readAnswerKeyValue(value, LEGACY_SHORT_ANSWER_KEY_FIELDS);
   const expectedKeywords = type === 'short_answer' && Array.isArray(rawShortAnswerKey)
     ? rawShortAnswerKey
-        .filter((keyword: any) => typeof keyword === 'string' && keyword.trim())
+        .filter((keyword: unknown): keyword is string => typeof keyword === 'string' && Boolean(keyword.trim()))
         .map((keyword: string) => keyword.trim().slice(0, 40))
         .slice(0, 3)
     : [];
@@ -527,7 +546,7 @@ export type NormalizedCheckpoint = NonNullable<TeachingTurnOutput['control']['ch
  * 返回 null = 丢弃检查点（本轮不出题）。
  */
 export function screenCheckpointOutput(
-  value: Record<string, any>,
+  value: Record<string, unknown>,
   reply: string,
   conceptName?: string | null,
 ): NormalizedCheckpoint | null {
@@ -720,22 +739,32 @@ export function sanitizeKtEvidence(evidence: unknown): string | undefined {
   return t;
 }
 
+type NormalizedMisconception = NonNullable<TeachingTurnOutput['analysis']['misconceptions']>[number] & {
+  evidenceParaphrased?: boolean;
+};
+
 /** 归一化结构化误解台账（G-R-R Phase 1）：过滤缺证据项 + **evidence 逐字核对**，置信度收敛到 0|25|50|75|100 五档 */
-export function normalizeMisconceptions(value: any, learnerMessage = ''): { misconceptions?: NonNullable<TeachingTurnOutput['analysis']['misconceptions']> } {
+export function normalizeMisconceptions(value: unknown, learnerMessage = ''): { misconceptions?: NonNullable<TeachingTurnOutput['analysis']['misconceptions']> } {
   if (!Array.isArray(value) || value.length === 0) return {};
-  const mapped = value
-    .filter((item: any) => item && typeof item?.hypothesis === 'string' && item.hypothesis.trim())
+  const mapped: NormalizedMisconception[] = value
+    .filter((item: unknown) => {
+      const record = asRecord(item);
+      return typeof record.hypothesis === 'string' && Boolean(record.hypothesis.trim());
+    })
     .slice(0, 8)
-    .map((item: any) => ({
-      conceptKey: typeof item.conceptKey === 'string' ? item.conceptKey.trim().slice(0, 120) : '',
-      hypothesis: String(item.hypothesis).trim().slice(0, 300),
-      canonicalLabel: typeof item.canonicalLabel === 'string' && item.canonicalLabel.trim()
-        ? item.canonicalLabel.trim().slice(0, 200)
-        : null,
-      confidence: [0, 25, 50, 75, 100].includes(Number(item.confidence)) ? Number(item.confidence) : 50,
-      evidence: typeof item.evidence === 'string' ? item.evidence.trim().slice(0, 300) : '',
-      status: item.status === 'confirmed' || item.status === 'addressed' ? String(item.status) : 'suspected',
-    }));
+    .map((item: unknown) => {
+      const record = asRecord(item);
+      return {
+        conceptKey: typeof record.conceptKey === 'string' ? record.conceptKey.trim().slice(0, 120) : '',
+        hypothesis: String(record.hypothesis).trim().slice(0, 300),
+        canonicalLabel: typeof record.canonicalLabel === 'string' && record.canonicalLabel.trim()
+          ? record.canonicalLabel.trim().slice(0, 200)
+          : null,
+        confidence: [0, 25, 50, 75, 100].includes(Number(record.confidence)) ? Number(record.confidence) : 50,
+        evidence: typeof record.evidence === 'string' ? record.evidence.trim().slice(0, 300) : '',
+        status: record.status === 'confirmed' || record.status === 'addressed' ? String(record.status) : 'suspected',
+      };
+    });
   // 证据可定位性核对（2026-12-05 放宽为「逐字 或 转述窗口」）：
   //   - 逐字命中 → 照常保留；
   //   - 只有 ≥8 字窗口命中（模型改写过）→ 保留但标 evidenceParaphrased，台账可查；
@@ -744,7 +773,7 @@ export function normalizeMisconceptions(value: any, learnerMessage = ''): { misc
   // 学生句首（`EV: 这假设'获客渠道稳定'成立…` 对 `LM: 客户数从400涨到1000，这假设'获客渠道稳定'成立…`），
   // 引号内那段确实是逐字原话。这条证据是真的，只是不完整——丢弃等于把真证据当编造。
   const items = mapped
-    .map((item: any) => {
+    .map((item) => {
       const cause = classifyVerbatimMiss(item.evidence, learnerMessage);
       if (cause === null) return item;
       if (cause === 'paraphrased' && isLocatableEvidence(item.evidence, learnerMessage)) {
@@ -752,10 +781,10 @@ export function normalizeMisconceptions(value: any, learnerMessage = ''): { misc
       }
       return null;
     })
-    .filter((item: any): item is NonNullable<typeof item> => item !== null);
+    .filter((item): item is NormalizedMisconception => item !== null);
   if (items.length < mapped.length) {
     const causes = mapped
-      .map((item: any) => classifyVerbatimMiss(item.evidence, learnerMessage))
+      .map((item) => classifyVerbatimMiss(item.evidence, learnerMessage))
       .filter((cause): cause is VerbatimMissCause => cause !== null);
     const tally = causes.reduce<Record<string, number>>((acc, cause) => {
       acc[cause] = (acc[cause] || 0) + 1;
@@ -784,7 +813,7 @@ export function normalizeMisconceptions(value: any, learnerMessage = ''): { misc
  * 确实只有 5 帧——归因与事实相反。现在统一从**逐字核对通过**的 misconceptions 派生
  * （canonicalLabel 优先，其次 hypothesis），模型不再有免检通道；没有有证据的误解就不上屏。
  */
-export function resolveConfusionPoints(rawMisconceptions: any, learnerMessage: string): string[] {
+export function resolveConfusionPoints(rawMisconceptions: unknown, learnerMessage: string): string[] {
   const normalized = normalizeMisconceptions(rawMisconceptions, learnerMessage);
   if (!normalized.misconceptions?.length) return [];
   const derived = normalized.misconceptions
@@ -808,15 +837,21 @@ export function clipSignedPoint(point: string): string {
 }
 
 /** 归一化确认动作组（knowledge.confirmCheck）：恰好 2 个动作、字段限长；不合法返回空 */
-export function normalizeConfirmCheck(value: any, currentPoint?: string | null): { confirmCheck?: NonNullable<TeachingTurnOutput['knowledge']['confirmCheck']> } {
+export function normalizeConfirmCheck(value: unknown, currentPoint?: string | null): { confirmCheck?: NonNullable<TeachingTurnOutput['knowledge']['confirmCheck']> } {
   if (!value || typeof value !== 'object') return {};
-  const rawActions = Array.isArray(value.actions) ? value.actions : [];
+  const record = value as Record<string, unknown>;
+  const rawActions = Array.isArray(record.actions) ? record.actions : [];
   const pointLabel = clipSignedPoint(String(currentPoint || ''));
   const actions = rawActions
-    .filter((a: any) => a && typeof a?.label === 'string' && a.label.trim() && typeof a?.message === 'string' && a.message.trim())
+    .filter((action: unknown) => {
+      const entry = asRecord(action);
+      return typeof entry.label === 'string' && Boolean(entry.label.trim())
+        && typeof entry.message === 'string' && Boolean(entry.message.trim());
+    })
     .slice(0, 2)
-    .map((a: any, index: number) => {
-      const rawLabel = String(a.label).trim();
+    .map((action: unknown, index: number) => {
+      const entry = asRecord(action);
+      const rawLabel = String(entry.label).trim();
       const isGeneric = GENERIC_CONFIRM_LABEL_RE.test(rawLabel.replace(/\s/g, ''));
       // 顺序语义见 core：actions[0]=正面（认可继续）、actions[1]=反面（还需要帮助）
       const label = isGeneric && pointLabel
@@ -824,13 +859,13 @@ export function normalizeConfirmCheck(value: any, currentPoint?: string | null):
         : rawLabel;
       return {
         label: label.slice(0, 12),
-        message: String(a.message).trim().slice(0, 120),
+        message: String(entry.message).trim().slice(0, 120),
       };
     });
   if (actions.length !== 2) return {};
   return {
     confirmCheck: {
-      prompt: typeof value.prompt === 'string' ? value.prompt.trim().slice(0, 40) : '',
+      prompt: typeof record.prompt === 'string' ? record.prompt.trim().slice(0, 40) : '',
       actions,
     },
   };
@@ -842,44 +877,57 @@ export function normalizeConfirmCheck(value: any, currentPoint?: string | null):
  * 模型没回填就没有，写入侧回落自由文本名（见 memory-trace.service resolveConceptIdSafe）。
  * evidence 走 KT_MODEL_NARRATION_RE 黑名单（见 sanitizeKtEvidence）。
  */
-export function normalizeKtEstimate(value: any): { ktEstimate?: NonNullable<TeachingTurnOutput['analysis']['ktEstimate']> } {
+export function normalizeKtEstimate(value: unknown): { ktEstimate?: NonNullable<TeachingTurnOutput['analysis']['ktEstimate']> } {
   if (!value || typeof value !== 'object') return {};
-  const conceptMastery = Array.isArray(value.conceptMastery)
-    ? value.conceptMastery
-        .filter((item: any) => item && typeof item?.conceptKey === 'string' && item.conceptKey.trim())
+  const record = value as Record<string, unknown>;
+  const conceptMastery = Array.isArray(record.conceptMastery)
+    ? record.conceptMastery
+        .filter((item: unknown) => {
+          const entry = asRecord(item);
+          return typeof entry.conceptKey === 'string' && Boolean(entry.conceptKey.trim());
+        })
         .slice(0, 5)
-        .map((item: any) => {
-          const evidence = sanitizeKtEvidence(item.evidence);
+        .map((item: unknown) => {
+          const entry = asRecord(item);
+          const evidence = sanitizeKtEvidence(entry.evidence);
           return {
-            conceptKey: String(item.conceptKey).trim().slice(0, 120),
-            ...(normalizeKcId(item.kcId) ? { kcId: normalizeKcId(item.kcId)! } : {}),
-            mastery: Number.isFinite(Number(item.mastery)) ? Math.max(0, Math.min(1, Number(item.mastery))) : 0.5,
+            conceptKey: String(entry.conceptKey).trim().slice(0, 120),
+            ...(normalizeKcId(entry.kcId) ? { kcId: normalizeKcId(entry.kcId)! } : {}),
+            mastery: Number.isFinite(Number(entry.mastery)) ? Math.max(0, Math.min(1, Number(entry.mastery))) : 0.5,
             ...(evidence ? { evidence } : {}),
           };
         })
     : undefined;
   const result: NonNullable<TeachingTurnOutput['analysis']['ktEstimate']> = {};
   if (conceptMastery && conceptMastery.length > 0) result.conceptMastery = conceptMastery;
-  if (Number.isFinite(Number(value.currentTaskDifficulty))) {
-    result.currentTaskDifficulty = Math.max(0, Math.min(1, Number(value.currentTaskDifficulty)));
+  if (Number.isFinite(Number(record.currentTaskDifficulty))) {
+    result.currentTaskDifficulty = Math.max(0, Math.min(1, Number(record.currentTaskDifficulty)));
   }
-  if (typeof value.recommendation === 'string' && ['consolidate', 'advance', 'challenge', 'scaffold'].includes(value.recommendation)) {
-    result.recommendation = value.recommendation;
+  if (typeof record.recommendation === 'string' && ['consolidate', 'advance', 'challenge', 'scaffold'].includes(record.recommendation)) {
+    result.recommendation = record.recommendation;
   }
   return Object.keys(result).length > 0 ? { ktEstimate: result } : {};
 }
 
 /** 归一化 PF 解法尝试台账：过滤缺方法描述的项，outcome 收敛到四值 */
-export function normalizeRsmAttempts(value: any): { rsmAttempts?: NonNullable<TeachingTurnOutput['analysis']['rsmAttempts']> } {
+export function normalizeRsmAttempts(value: unknown): { rsmAttempts?: NonNullable<TeachingTurnOutput['analysis']['rsmAttempts']> } {
   if (!Array.isArray(value) || value.length === 0) return {};
   const items = value
-    .filter((item: any) => item && typeof item?.method === 'string' && item.method.trim())
+    .filter((item: unknown) => {
+      const entry = asRecord(item);
+      return typeof entry.method === 'string' && Boolean(entry.method.trim());
+    })
     .slice(0, 6)
-    .map((item: any) => ({
-      method: String(item.method).trim().slice(0, 200),
-      outcome: ['stuck', 'partial', 'wrong', 'success'].includes(item?.outcome) ? String(item.outcome) : 'partial',
-      evidence: typeof item?.evidence === 'string' ? item.evidence.trim().slice(0, 300) : '',
-    }));
+    .map((item: unknown) => {
+      const entry = asRecord(item);
+      return {
+        method: String(entry.method).trim().slice(0, 200),
+        outcome: typeof entry.outcome === 'string' && ['stuck', 'partial', 'wrong', 'success'].includes(entry.outcome)
+          ? String(entry.outcome)
+          : 'partial',
+        evidence: typeof entry.evidence === 'string' ? entry.evidence.trim().slice(0, 300) : '',
+      };
+    });
   return items.length > 0 ? { rsmAttempts: items } : {};
 }
 
@@ -889,7 +937,7 @@ export function normalizeRsmAttempts(value: any): { rsmAttempts?: NonNullable<Te
  * 历史自由文本仍然兼容（存量会话/夹具），按中文标签优先、英文参考词兜底的顺序归类；
  * 归不进去的一律丢弃——自由描述进不了统计也驱动不了软拦截，留着只会稀释信号。
  */
-export function normalizeHelpSeekingType(value: any): { helpSeekingType?: TeachingHelpSeekingType } {
+export function normalizeHelpSeekingType(value: unknown): { helpSeekingType?: TeachingHelpSeekingType } {
   if (typeof value !== 'string') return {};
   const raw = value.trim();
   if (!raw) return {};

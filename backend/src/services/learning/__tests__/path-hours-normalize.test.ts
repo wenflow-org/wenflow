@@ -31,7 +31,7 @@ describe('normalizePathHoursFromTasks', () => {
       ],
     };
 
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
 
     // 阶段1: (60+90+45)=195min = 3.25h → 3.3；阶段2: (120+90)=210min = 3.5h（阶段不再向上取整到 4h）
     expect(result.milestones[0].estimatedHours).toBe(3.3);
@@ -53,7 +53,7 @@ describe('normalizePathHoursFromTasks', () => {
         { id: 'm3', subtasks: [{ id: 't5', estimatedMinutes: 60 }, { id: 't6', estimatedMinutes: 90 }] },
       ],
     };
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
     // 45+60+45+75+60+90 = 375min = 6.25h → 6.3（旧实现 2+2+3 = 7）
     expect(result.estimatedHours).toBe(6.3);
   });
@@ -73,7 +73,7 @@ describe('normalizePathHoursFromTasks', () => {
         { id: 'm2', estimatedHours: 1, subtasks: [{ id: 't3', estimatedMinutes: 25 }] },
       ],
     };
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
     // m1: 55min = 0.92h → 0.9；m2: 25min = 0.42h → 0.4（旧口径各自进位成 1h + 1h）
     expect(result.milestones[0].estimatedHours).toBe(0.9);
     expect(result.milestones[1].estimatedHours).toBe(0.4);
@@ -89,7 +89,7 @@ describe('normalizePathHoursFromTasks', () => {
         { id: 'm2', estimatedHours: 6, subtasks: [] },
       ],
     };
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
     expect(result.estimatedHours).toBe(12);
     expect(result.milestones[0].estimatedHours).toBe(6);
     expect(result.estimatedHoursRaw).toBe(12);
@@ -110,7 +110,7 @@ describe('normalizePathHoursFromTasks', () => {
         { id: 'm2', estimatedHours: 20, subtasks: [] },
       ],
     };
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
     // m1: 60min → 1h；m2 无任务保留 20h；路径 = 1 + 20 = 21h
     expect(result.milestones[0].estimatedHours).toBe(1);
     expect(result.milestones[1].estimatedHours).toBe(20);
@@ -128,7 +128,7 @@ describe('normalizePathHoursFromTasks', () => {
         },
       ],
     };
-    const result = normalizePathHoursFromTasks(path as any);
+    const result = normalizePathHoursFromTasks(path);
     expect(result.milestones[0].estimatedHours).toBe(0.1);
     expect(result.estimatedHours).toBe(0.1);
   });

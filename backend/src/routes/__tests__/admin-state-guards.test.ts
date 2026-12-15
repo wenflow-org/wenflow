@@ -2,7 +2,7 @@
 // 公告重复发布/非发布态下线 → 409；路径重复下线/非下线态恢复 → 409。
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 
@@ -25,14 +25,14 @@ const updateAnnouncement = jest.fn()
 jest.mock('../../services/admin/announcement.repo', () => ({
   listAnnouncements: jest.fn(),
   createAnnouncement: jest.fn(),
-  updateAnnouncement: (...a: any[]) => updateAnnouncement(...a),
-  findAnnouncementById: (...a: any[]) => findAnnouncementById(...a),
+  updateAnnouncement: (...a: unknown[]) => updateAnnouncement(...a),
+  findAnnouncementById: (...a: unknown[]) => findAnnouncementById(...a),
   deleteAnnouncement: jest.fn(),
 }))
 
 const checkIsAdmin = jest.fn().mockResolvedValue(true)
 jest.mock('../../services/admin/admin-access.service', () => ({
-  checkIsAdmin: (...a: any[]) => checkIsAdmin(...a),
+  checkIsAdmin: (...a: unknown[]) => checkIsAdmin(...a),
 }))
 
 const findLearningPathById = jest.fn()
@@ -42,9 +42,9 @@ jest.mock('../../services/admin/learning-content.repo', () => ({
   findLearningPathsForAdmin: jest.fn(),
   countLearningPathsWhere: jest.fn(),
   findLearningPathDetail: jest.fn(),
-  findLearningPathById: (...a: any[]) => findLearningPathById(...a),
-  archiveLearningPath: (...a: any[]) => archiveLearningPath(...a),
-  restoreLearningPath: (...a: any[]) => restoreLearningPath(...a),
+  findLearningPathById: (...a: unknown[]) => findLearningPathById(...a),
+  archiveLearningPath: (...a: unknown[]) => archiveLearningPath(...a),
+  restoreLearningPath: (...a: unknown[]) => restoreLearningPath(...a),
   findLearningPathWithMilestoneCount: jest.fn(),
   deleteLearningPath: jest.fn(),
   getLearningContentStats: jest.fn(),
@@ -64,11 +64,11 @@ require('../admin/learning-content')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
-  const res: any = {
+  const res = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown,
     status(code: number) { res.statusCode = code; return res },
-    json(payload: any) { res.body = payload; return res },
+    json(payload: unknown) { res.body = payload; return res },
   }
   return res
 }
@@ -77,7 +77,7 @@ async function run(key: string, params: Record<string, unknown> = {}) {
   const stack = routes[key]
   if (!stack) throw new Error(`route not registered: ${key}`)
   const handler = stack[stack.length - 1]
-  const req: any = { params, body: {}, user: { userId: 'admin_test' }, query: {} }
+  const req = { params, body: {}, user: { userId: 'admin_test' }, query: {} }
   const res = createResponse()
   const next = (err?: unknown) => {
     if (err !== undefined) {

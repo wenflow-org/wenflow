@@ -1,4 +1,10 @@
-const mockPrisma: any = {
+interface MockPrisma {
+  users: { findUnique: jest.Mock }
+  learning_metrics: { findMany: jest.Mock }
+  teaching_sessions: { findMany: jest.Mock }
+}
+
+const mockPrisma: MockPrisma = {
   users: {
     findUnique: jest.fn()
   },
@@ -90,9 +96,13 @@ describe('LearningStateService display metric concurrency', () => {
     [10, 1],
     [11, 1.1]
   ])('converts display value %p to internal value %p without scale inference', async (display, internal) => {
-    const commitPreparedMetric = jest.spyOn(learningStateService as any, 'commitPreparedMetric')
+    const serviceInternals = learningStateService as unknown as {
+      commitPreparedMetric: (prepared: unknown) => Promise<void>
+      buildMetricCreateData: (...args: unknown[]) => Promise<{ sourceKey: string }>
+    }
+    const commitPreparedMetric = jest.spyOn(serviceInternals, 'commitPreparedMetric')
       .mockResolvedValue(undefined)
-    jest.spyOn(learningStateService as any, 'buildMetricCreateData').mockResolvedValue({
+    jest.spyOn(serviceInternals, 'buildMetricCreateData').mockResolvedValue({
       sourceKey: 'test-scale'
     })
 
@@ -186,7 +196,7 @@ describe('LearningStateService display metric concurrency', () => {
       calculatedAt: new Date('2026-07-19T00:02:00.000Z')
     }
     mockPrisma.users.findUnique.mockResolvedValue({ learningStateRevision: 7 })
-    mockPrisma.learning_metrics.findMany.mockImplementation(({ where }: any) => Promise.resolve(
+    mockPrisma.learning_metrics.findMany.mockImplementation(({ where }: { where: { calculatedAt: { lte: Date } } }) => Promise.resolve(
       [predecessor, future].filter((row) => row.calculatedAt <= where.calculatedAt.lte)
     ))
     const commit = jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue({

@@ -1,8 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 路由测试桩按 Express 动态分发，handler 签名无需精确 */
 // 运营可观测读侧路由测试：吞吐口径 / 空闲判定 / 参数夹取 / 洞察可靠性入参
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 const attemptsFindMany = jest.fn()
@@ -50,26 +49,42 @@ jest.mock('../../services/learner/insight-calibration.service', () => ({
 require('../admin/ops-observability')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
+interface ResponseBody {
+  success?: boolean
+  data: {
+    idle?: boolean
+    alert?: boolean
+    alertReason?: unknown
+    longestLowRun?: number
+    activeSessions?: number
+    activeLeases?: number
+    windowMinutes?: number
+    minRpm?: number
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
 function createResponse() {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as ResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ResponseBody
       return this
     }
   }
 }
 
 function httpReq(query: Record<string, unknown> = {}, body: Record<string, unknown> = {}) {
-  return { query, body, headers: {}, params: {} } as any
+  return { query, body, headers: {}, params: {} }
 }
 
-async function run(method: string, path: string, req: any) {
+async function run(method: string, path: string, req: unknown) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
   const next = jest.fn((error?: unknown) => {

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 拆分自 teaching-turn-engine.ts（冻结文件）的上下文装配层，any 基线平移，待上下文 DTO 专项收敛 */
 import { boardPresenceBeforeTurn, prepareTurnBoardContext } from './teaching-turn-engine.visuals';
 /**
  * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
@@ -16,12 +15,17 @@ import {
   buildBranchDirective,
   buildLessonContract,
   normalizeBranchState,
+  type BranchState,
   type ExitTicket,
   type LessonContract,
   type LessonReport,
 } from './lesson-contract';
 import { now } from '../../core/clock';
-import { parseSessionArtifacts } from './checkpoint-shared';
+import { parseSessionArtifacts, type SessionArtifacts } from './checkpoint-shared';
+import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
+import type { TeachingSessionMessage, TeachingSessionOperationClaim, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingScenarioContext } from './TeachingContextBuilder';
+import type { LessonPhaseTurnView } from './lesson-phase';
 import {
   promoteSupplementSlot,
   planStudentLinkRead,
@@ -33,6 +37,7 @@ import {
   getPendingCheckpoint,
   resolveAnchorProbeTarget,
   shouldEmitCheckpoint,
+  type TeachingCheckpoint,
 } from './teaching-checkpoint';
 import {
   resolveTurnMemoryWarmup,
@@ -58,8 +63,56 @@ import {
 } from './teaching-turn-preparation';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
 
-export async function assembleTurnContext(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, message, options, operationClaim, hasLearnerImages } = ctx;
+type PreviousTeachingState = Record<string, unknown> & {
+  classroomContext?: { stage?: { current?: LearnStage } } | null;
+  lessonPhase?: { phase?: unknown } | null;
+  checkpointHistory?: unknown[];
+};
+
+export type TeachingTurnContext = Record<string, unknown> & {
+  sessionId: string;
+  message: string;
+  options: ProcessStudentMessageOptions;
+  operationClaim: TeachingSessionOperationClaim;
+  hasLearnerImages: boolean;
+  evaluation?: Record<string, unknown>;
+  visualsCtx?: Record<string, unknown>;
+  schemaHypothesis?: unknown;
+};
+
+type TurnContextState = TeachingTurnContext & {
+  session: TeachingSessionRecord;
+  submittedCheckpoint: TeachingCheckpoint | null;
+  context: TeachingScenarioContext;
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: PreviousTeachingState;
+  sessionArtifacts: SessionArtifacts;
+  lessonContract: LessonContract;
+  previousLessonReport: LessonReport | undefined;
+  previousBranchState: BranchState;
+  isResumeContinue: boolean;
+  effectiveInitialKnowledgeState: ReturnType<typeof cloneKnowledgePoints>;
+  frozenKnowledgeState: ReturnType<typeof normalizeFrozenKnowledgeState>;
+  previousClassroomStage: LearnStage | undefined;
+  turnMemoryWarmup: ReturnType<typeof resolveTurnMemoryWarmup>;
+  supplementPromotion: ReturnType<typeof promoteSupplementSlot>;
+  lessonPhaseEnabled: boolean;
+  predictionReady: Promise<void>;
+  exitTicketTurn: Awaited<ReturnType<typeof gradePendingExitTicket>>;
+  exitTicketState: ExitTicket | null;
+  exitTicketHistory: ExitTicket[];
+  independentGapKcs: string[];
+  precheckPending: ReturnType<typeof startTurnPrecheck>;
+};
+
+type BoardTurnContext = Record<string, unknown> & {
+  phaseView: LessonPhaseTurnView | null;
+  previousCheckpointRows: Array<{ checkpointId?: string }>;
+};
+
+export async function assembleTurnContext(ctx: TeachingTurnContext): Promise<void> {
+  const c = ctx as unknown as TurnContextState;
+  const { sessionId, message, options, operationClaim, hasLearnerImages } = c;
     const session = operationClaim.session;
     const recovered = session.status === 'timeout';
     if (recovered) {
@@ -167,12 +220,13 @@ export async function assembleTurnContext(ctx: Record<string, any>): Promise<voi
     // 只记「这一轮判了什么」，不改任何课堂行为。
     trace: { sessionId, revision: session.revision + 1 },
   });
-  Object.assign(ctx, { session, recovered, submittedCheckpoint, context, predictionReady, lessonPhaseEnabled, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, precheckPending });
+  Object.assign(c, { session, recovered, submittedCheckpoint, context, predictionReady, lessonPhaseEnabled, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, precheckPending });
 }
 
-export async function resolveTurnPhaseAndContract(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketTurn, exitTicketState, exitTicketHistory, independentGapKcs, precheckPending } = ctx;
-  const boardCtx: Record<string, any> = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending };
+export async function resolveTurnPhaseAndContract(ctx: TeachingTurnContext): Promise<void> {
+  const c = ctx as unknown as TurnContextState;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, previousBranchState, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage, turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketTurn, exitTicketState, exitTicketHistory, independentGapKcs, precheckPending } = c;
+  const boardCtx = { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, previousClassroomStage: (previousTeachingState.classroomContext?.stage?.current as LearnStage | undefined), turnMemoryWarmup, supplementPromotion, lessonPhaseEnabled, predictionReady, submittedCheckpoint, exitTicketState, precheckPending } as unknown as BoardTurnContext;
   await prepareTurnBoardContext(boardCtx);
   const { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck } = boardCtx;
   const { board, boardForTurn } = boardCtx;
@@ -218,7 +272,7 @@ export async function resolveTurnPhaseAndContract(ctx: Record<string, any>): Pro
     : null;
 
   const submittedCheckpointAttempts = submittedCheckpoint
-    ? previousCheckpointRows.filter((row: any) => row?.checkpointId === submittedCheckpoint.id).length + 1
+    ? previousCheckpointRows.filter((row) => row?.checkpointId === submittedCheckpoint.id).length + 1
     : 0;
   const checkpointCorrectAnswer = describeCorrectAnswer(submittedCheckpoint);
   const exitTicketCorrectAnswer = exitTicketTurn.graded
@@ -235,5 +289,5 @@ export async function resolveTurnPhaseAndContract(ctx: Record<string, any>): Pro
     phaseChanged: !!phaseView
       && String(previousTeachingState.lessonPhase?.phase || '') !== String(phaseView.state.phase || ''),
   });
-  Object.assign(ctx, { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck, board, boardForTurn, linkPlan, anchorTarget, studentLinkOutcome, resumedEvent, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, schemaHypothesis });
+  Object.assign(c, { boardDesignFailures, boardDesignAttempts, phaseView, phaseState, storedBoard, taskChanged, boardLessonPlan, previousCheckpointRows, previousTeachingAssistantCount, visualOpportunity, taughtSoFar, isFirstTurnOfTask, boardViewForTurn, endIntent, precheck, promptPrecheck, board, boardForTurn, linkPlan, anchorTarget, studentLinkOutcome, resumedEvent, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, schemaHypothesis });
 }

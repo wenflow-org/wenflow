@@ -17,17 +17,22 @@ jest.mock('../../../composers/prompt-composer', () => ({
   callPrompt: mockCallPrompt,
 }));
 
-import { lessonKnowledgeEnricher } from '../index';
+import { lessonKnowledgeEnricher, type LessonKnowledgeEnricherInput } from '../index';
 
-const KNOWLEDGE_STATE = [
+const KNOWLEDGE_STATE: LessonKnowledgeEnricherInput['knowledgeState'] = [
   { name: '由线索唤起素材', status: 'mastered', progress: 95, kcId: 'kc-1b' },
   { name: '锚点之间的性质差异与勾连顺序', status: 'learning', progress: 60, kcId: 'kc-2a' },
 ];
 
+type CapturedPromptSpec = {
+  buildUserPayload: (input: unknown, runtime?: unknown) => unknown;
+  normalizeOutput: (parsed: unknown, payload: unknown) => unknown;
+};
+
 function mockModelOutput(output: unknown) {
   // callPrompt(spec, input)：第二参就是 handler 收到的真实输入，必须原样交给 normalizeOutput，
   // 否则「可追溯」过滤看不到对话/事件文本。
-  mockCallPrompt.mockImplementation(async (spec: any, payload: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: CapturedPromptSpec, payload: unknown) => ({
     success: true,
     output: spec.normalizeOutput(output, spec.buildUserPayload(payload, {})),
     runtimeEnvelope: {},
@@ -44,7 +49,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       transferSignals: [{ conceptKey: '由线索唤起素材', label: '由线索唤起素材', readiness: 'high', confidence: 0.8 }],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].conceptKey).toBe('kc-1b');
     expect(result.output?.transferSignals?.[0].conceptKey).toBe('kc-1b');
   });
@@ -56,7 +61,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       ],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].conceptKey).toBe('kc-2a');
   });
 
@@ -65,7 +70,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       conceptLedger: [{ conceptKey: 'kc-2a', label: '锚点之间的性质差异与勾连顺序', familiarity: 'practiced', transferReadiness: 'medium', misconceptionRisk: 'low', evidenceCount: 1 }],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].conceptKey).toBe('kc-2a');
   });
 
@@ -85,7 +90,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
     });
 
     const result = await lessonKnowledgeEnricher({
-      knowledgeState: KNOWLEDGE_STATE as any,
+      knowledgeState: KNOWLEDGE_STATE,
       taskContext: { learningPathId: 'lp_event_1', taskId: 'st_event_1' },
     });
     expect(result.output?.conceptLedger?.[0].sourcePaths).toEqual(['lp_event_1']);
@@ -106,7 +111,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       }],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].sourcePaths).toEqual([]);
     expect(result.output?.conceptLedger?.[0].sourceTasks).toEqual([]);
   });
@@ -118,9 +123,9 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
     });
 
     const result = await lessonKnowledgeEnricher({
-      knowledgeState: KNOWLEDGE_STATE as any,
+      knowledgeState: KNOWLEDGE_STATE,
       visibleDialogueContext: [{ role: 'user', content: '我分不清 Distinguish Clue-Material 这两个' }],
-    } as any);
+    });
     // 台账是「看板概念」的口径：看板外的概念不进台账，避免「N 个概念」随模型某次多抽而波动
     expect(result.output?.conceptLedger).toHaveLength(0);
     // 隐性概念线索仍保留（去空白 + 小写，模型换大小写也落到同一个键）
@@ -135,7 +140,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       ],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].familiarity).toBe('practiced');
     expect(result.output?.conceptLedger?.[0].transferReadiness).toBe('medium');
     // 模型仍保留它唯一该负责的自由判断
@@ -149,7 +154,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       ],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     expect(result.output?.conceptLedger?.[0].familiarity).toBe('stable');
     expect(result.output?.conceptLedger?.[0].transferReadiness).toBe('high');
   });
@@ -162,7 +167,7 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
       ],
     });
 
-    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE as any });
+    const result = await lessonKnowledgeEnricher({ knowledgeState: KNOWLEDGE_STATE });
     // 仍被认定为看板概念（不被丢弃），且状态取看板（learning/60 → practiced/medium）
     expect(result.output?.conceptLedger).toHaveLength(1);
     expect(result.output?.conceptLedger?.[0].familiarity).toBe('practiced');
@@ -175,9 +180,9 @@ describe('profile-lesson-enrich · conceptKey 稳定性', () => {
     });
 
     const result = await lessonKnowledgeEnricher({
-      knowledgeState: [] as any,
+      knowledgeState: [],
       visibleDialogueContext: [{ role: 'assistant', content: '我们来看某概念的实际用法' }],
-    } as any);
+    });
     expect(result.output?.conceptLedger?.[0].conceptKey).toBe('某概念');
   });
 });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 本轮板书意图（2026-10-27 改造）：在画板**之前**，先由代码决定「这一轮老师要让学生产出什么」。
  *
@@ -698,7 +697,7 @@ export function maskMismatchedBoardNumberLabels<T>(spec: T, bindings: ReadonlyAr
     list.push(binding.metric);
     byNumber.set(binding.number, list);
   }
-  const walk = (value: any, depth: number): any => {
+  const walk = (value: unknown, depth: number): unknown => {
     if (depth > 6) return value;
     if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1));
     if (value && typeof value === 'object') {
@@ -755,7 +754,7 @@ interface BoardContainerCounts {
 
 function boardContainersOf(spec: unknown): BoardContainerCounts {
   const out: BoardContainerCounts = { leftRows: 0, rightRows: 0, frames: 0, hasBlank: false };
-  const walk = (value: any, depth: number): void => {
+  const walk = (value: unknown, depth: number): void => {
     if (value === null || value === undefined || depth > 4) return;
     if (Array.isArray(value)) {
       for (const item of value) walk(item, depth + 1);
@@ -767,9 +766,12 @@ function boardContainersOf(spec: unknown): BoardContainerCounts {
     }
     if (typeof value !== 'object') return;
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if ((key === 'left' || key === 'right') && item && typeof item === 'object' && Array.isArray((item as any).rows)) {
-        if (key === 'left') out.leftRows = Math.max(out.leftRows, (item as any).rows.length);
-        else out.rightRows = Math.max(out.rightRows, (item as any).rows.length);
+      if (key === 'left' || key === 'right') {
+        const rows = item && typeof item === 'object' ? (item as { rows?: unknown }).rows : undefined;
+        if (Array.isArray(rows)) {
+          if (key === 'left') out.leftRows = Math.max(out.leftRows, rows.length);
+          else out.rightRows = Math.max(out.rightRows, rows.length);
+        }
       }
       if (key === 'frames' && Array.isArray(item)) out.frames = Math.max(out.frames, item.length);
       walk(item, depth + 1);

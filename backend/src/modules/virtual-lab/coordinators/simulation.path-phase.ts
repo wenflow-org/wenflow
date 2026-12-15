@@ -76,7 +76,6 @@ export async function waitForPathReady(ctx: SimulationOrchestrator,
   let milestoneCount = 0;
   let pathId = learningPathId;
   // 续期会让截止时间往后挪，因此用「无限循环 + 顶部显式判截止」而不是 while (Date.now() < deadline)
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     if (Date.now() >= deadline) {
       /* 续期条件：本窗口内确实观察到进度变化（两次相邻观察不同）+ 生成仍在进行 + 未超上限。
@@ -336,8 +335,12 @@ export async function advanceToPathGeneration(ctx: SimulationOrchestrator, sessi
     });
     
     const pathResult = await pathCoordinator.generateFromGoal(pathRequest);
+    const generatedPath = pathResult as unknown as {
+      id?: string;
+      path?: { id?: string; totalMilestones?: number };
+    };
     
-    const learningPathId = pathResult?.path?.id || pathResult?.id;
+    const learningPathId = generatedPath?.path?.id || generatedPath?.id;
     
     if (learningPathId) {
       await ctx.updateSessionStatus(
@@ -366,7 +369,7 @@ export async function advanceToPathGeneration(ctx: SimulationOrchestrator, sessi
       await ctx.updateStageResults(sessionId, 'path', {
         success: true,
         learningPathId,
-        totalMilestones: pathResult?.path?.totalMilestones
+        totalMilestones: generatedPath?.path?.totalMilestones
       });
     }
     

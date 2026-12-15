@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 /**
  * teaching-turn `visual` 块归一化（owner 口径 2026-09-23：「图片是一种特殊的文字」）。
  *
@@ -35,16 +34,33 @@ const basePayload = {
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function runWithVisual(raw: any): Promise<any> {
+interface NormalizedTeachingResult {
+  visual?: {
+    prompt?: string;
+    caption?: string | null;
+    kind?: string | null;
+  };
+  diagram?: {
+    engine?: string;
+    code?: string;
+    caption?: string | null;
+  };
+}
+
+interface PromptCallSpecLike {
+  normalizeOutput: (raw: unknown, input: TeachingTurnInput) => unknown;
+}
+
+async function runWithVisual(raw: unknown): Promise<NormalizedTeachingResult> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: PromptCallSpecLike) => ({
     success: true,
     output: spec.normalizeOutput(raw, input),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  return output.internal?.ext?.teaching as NormalizedTeachingResult;
 }
 
 describe('teaching-turn visual 归一化', () => {
@@ -77,16 +93,16 @@ describe('teaching-turn visual 归一化', () => {
 describe('teaching-turn diagram 归一化（2026-09-27 双通道重构）', () => {
   beforeEach(() => mockCallPrompt.mockReset());
 
-  async function runWithDiagram(raw: any): Promise<any> {
+  async function runWithDiagram(raw: unknown): Promise<NormalizedTeachingResult> {
     mockCallPrompt.mockReset();
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: PromptCallSpecLike) => ({
       success: true,
       output: spec.normalizeOutput({ ...basePayload, diagram: raw }, input),
       runtimeEnvelope: null,
       debug: {},
     }));
     const output = await teachingTurnAgentHandler(input);
-    return (output.internal?.ext as any)?.teaching;
+    return output.internal?.ext?.teaching as NormalizedTeachingResult;
   }
 
   it('mermaid 源码保留；剥 ```mermaid 围栏；engine 缺省归 mermaid', async () => {

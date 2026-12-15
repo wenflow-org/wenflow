@@ -63,13 +63,13 @@ describe('guardInternalScale（落库前后自检）', () => {
   });
 
   it('正常值原样通过，不告警', () => {
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as unknown as ReturnType<typeof logger.warn>);
     expect(guardInternalScale(inRange, 'test')).toEqual(inRange);
     expect(warn).not.toHaveBeenCalled();
   });
 
   it('越界值 → 告警（不静默）+ clamp 回权威刻度', () => {
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as unknown as ReturnType<typeof logger.warn>);
     const guarded = guardInternalScale({ lss: 40, ktl: 6, lf: -1, lsb: -90 }, 'write:test');
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('scale-guard');
@@ -83,11 +83,19 @@ describe('双向自检的接线位置', () => {
   });
 
   it('落库漏斗（buildMetricCreateData）：越界值被 clamp 后才落库', async () => {
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
-    const data = await (learningStateService as any).buildMetricCreateData(
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as unknown as ReturnType<typeof logger.warn>);
+    const serviceInternals = learningStateService as unknown as {
+      buildMetricCreateData: (
+        userId: string,
+        metrics: { lss: number; ktl: number; lf: number; lsb: number; timestamp: Date },
+        inputs: Record<string, unknown>,
+        options: { source?: string }
+      ) => Promise<{ lss: number; ktl: number; lf: number; lsb: number; sourceKey?: string | null }>
+    };
+    const data = await serviceInternals.buildMetricCreateData(
       'u1',
       { lss: 40, ktl: 6, lf: 1, lsb: 5, timestamp: new Date('2026-09-16T00:00:00Z') },
-      {} as any,
+      {},
       { source: 'test' }
     );
     expect(warn).toHaveBeenCalled();
@@ -97,7 +105,7 @@ describe('双向自检的接线位置', () => {
   });
 
   it('读取漏斗（PMC）：lss 异刻度 → 告警且归一；ktl/lf 由日负荷重放（允许 >10 的量）', async () => {
-    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined as unknown as ReturnType<typeof logger.warn>);
     (prisma.learning_metrics.findMany as jest.Mock).mockResolvedValue([
       { lss: 40, ktl: 30, lf: 10, calculatedAt: new Date('2026-09-16T00:00:00Z'), metadata: '{"committed":true}' },
     ]);

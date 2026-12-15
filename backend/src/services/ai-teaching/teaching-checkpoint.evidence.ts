@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { getAPIGateway } from '../../gateway/api-gateway';
@@ -302,7 +301,7 @@ export async function recordCheckpointAttemptEvidence(
  */
 export async function resolveAnchorProbeTarget(params: {
   userId: string;
-  teachingState: Record<string, any> | null | undefined;
+  teachingState: Record<string, unknown> | null | undefined;
   emitCheckpoint: boolean;
   learnerProjection: TeachingScenarioContext['learnerProjection'] | null | undefined;
   /** 全量已掌握概念 lastSeenAt（不受 recentConceptLedger 12 条截断；见 TeachingContextBuilder） */
@@ -372,7 +371,7 @@ export async function resolveAnchorProbeTarget(params: {
       hasPendingCheckpoint: getPendingCheckpoint(params.teachingState) !== null,
       turnsSinceLastProbe: deriveTurnsSinceLastProbe(
         params.messageCount,
-        params.teachingState?.lastCheckpointTurn,
+        params.teachingState?.lastCheckpointTurn as number,
       ),
       probesSinceLastFlag,
     });

@@ -19,7 +19,7 @@ import {
   collectHealthCenterScan,
   type HealthCenterDbAdapter,
 } from '../platform/health-center.service';
-import { runSkillReadinessChecks } from '../skill-registry/skills-readiness.service';
+import { runSkillReadinessChecks, type SkillsReadinessQueryAdapter } from '../skill-registry/skills-readiness.service';
 import { getSkillCompletion } from '../skill-registry/skill-completion.service';
 import { loadSkillsBookRaw } from '../skill-registry/skills-file';
 import { listRawManifestEntries } from '../agents/agent-manifest.service';
@@ -39,6 +39,11 @@ const EMPTY_DB: HealthCenterDbAdapter = {
   agent_field_routings: { findMany: jest.fn().mockResolvedValue([]) },
   node_config_changes: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
   prompt_call_logs: { findMany: jest.fn().mockResolvedValue([]) },
+};
+
+const EMPTY_READINESS_DB: SkillsReadinessQueryAdapter = {
+  agent_prompts: { findMany: jest.fn().mockResolvedValue([]) },
+  skill_registrations: { findMany: jest.fn().mockResolvedValue([]) },
 };
 
 beforeEach(() => {
@@ -115,7 +120,7 @@ describe('巡检聚合（health-center/summary）', () => {
   it('与现有端点一致：reconciliation 与 /skills/readiness 同源计数一致', async () => {
     const [summary, readiness] = await Promise.all([
       buildHealthCenterSummaryReport(EMPTY_DB),
-      runSkillReadinessChecks(EMPTY_DB as any),
+      runSkillReadinessChecks(EMPTY_READINESS_DB),
     ]);
 
     expect(summary.reconciliation.missingRegistration).toBe(readiness.checks.W2.missingRegistration.length);

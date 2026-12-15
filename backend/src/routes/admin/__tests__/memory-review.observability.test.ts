@@ -10,7 +10,61 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface ReviewUserRow {
+  userId: string
+  [key: string]: unknown
+}
+
+interface ReviewDuePreviewRow {
+  conceptKey: string
+  retention: number
+  [key: string]: unknown
+}
+
+interface ReviewViewData {
+  users: ReviewUserRow[]
+  totals: {
+    fragmentation: { duplicateLabelRatio: number; [key: string]: unknown }
+    [key: string]: unknown
+  }
+  sort: { key: string; order: string }
+  summary: Record<string, unknown>
+  duePreview: ReviewDuePreviewRow[]
+  duplicatedFamilies: Array<Record<string, unknown>>
+  reviewPlan: { backlogCount: number; relearnSuggestions: unknown[] }
+  audit: { mode?: string } | null
+  fragmentation: Record<string, unknown>
+  dueSort: { key: string; order: string }
+  appliedMerges: {
+    rollbackable: Array<Record<string, unknown>>
+    rolledBack: Array<Record<string, unknown>>
+    legacyWindowOnly: Array<Record<string, unknown>>
+  }
+  appliedAliasMerges: {
+    rollbackable: Array<Record<string, unknown>>
+  }
+  proposals: Array<Record<string, unknown>>
+  rejected: unknown
+  nodes: Array<Record<string, unknown>>
+  meta: { nodeCount: number }
+  applied: number
+  skipped: unknown[]
+  rolledBack: number
+  [key: string]: unknown
+}
+
+interface ReviewResponseBody {
+  data: ReviewViewData
+}
+
+interface MockResponse {
+  statusCode: number
+  body: ReviewResponseBody
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
 
 const usersFindUnique = jest.fn()
 const usersFindMany = jest.fn()
@@ -36,7 +90,7 @@ jest.mock('../../../utils/logger', () => ({
 
 const buildReviewPlan = jest.fn()
 jest.mock('../../../services/memory/review-plan.service', () => ({
-  reviewPlanService: { buildReviewPlan: (...args: any[]) => buildReviewPlan(...args) },
+  reviewPlanService: { buildReviewPlan: (...args: unknown[]) => buildReviewPlan(...args) },
 }))
 
 const getAudit = jest.fn()
@@ -55,7 +109,7 @@ jest.mock('../../../services/learner/ConceptConsolidatorService', () => ({
     if (!payload) return null
     try { return JSON.parse(payload) } catch { return null }
   },
-  classifyProposals: (proposals: any[]) => (proposals ?? []).map((p: any) => ({ ...p, track: 'review' })),
+  classifyProposals: (proposals: Array<Record<string, unknown>> | null | undefined) => (proposals ?? []).map((p) => ({ ...p, track: 'review' })),
   // 路由读侧的 computeFragmentationMetrics（repo，未 mock）依赖这个纯函数：
   // 给一个与实现同语义的替身（normalizeConceptKey + 小写/全半角折叠/去空白）
   conceptFormKey: (raw: unknown) => {
@@ -66,15 +120,15 @@ jest.mock('../../../services/learner/ConceptConsolidatorService', () => ({
     return s.toLowerCase().replace(/[\uFF01-\uFF5E]/g, (ch: string) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\s+/g, '')
   },
   conceptConsolidatorService: {
-    getAudit: (...args: any[]) => getAudit(...args),
-    consolidate: (...args: any[]) => consolidate(...args),
-    applyProposals: (...args: any[]) => applyProposals(...args),
-    rollbackMerge: (...args: any[]) => rollbackMerge(...args),
-    listAppliedMerges: (...args: any[]) => listAppliedMerges(...args),
-    listAppliedAliasMerges: (...args: any[]) => listAppliedAliasMerges(...args),
-    listCandidates: (...args: any[]) => listCandidates(...args),
-    applyConfirmed: (...args: any[]) => applyConfirmed(...args),
-    rejectProposals: (...args: any[]) => rejectProposals(...args),
+    getAudit: (...args: unknown[]) => getAudit(...args),
+    consolidate: (...args: unknown[]) => consolidate(...args),
+    applyProposals: (...args: unknown[]) => applyProposals(...args),
+    rollbackMerge: (...args: unknown[]) => rollbackMerge(...args),
+    listAppliedMerges: (...args: unknown[]) => listAppliedMerges(...args),
+    listAppliedAliasMerges: (...args: unknown[]) => listAppliedAliasMerges(...args),
+    listCandidates: (...args: unknown[]) => listCandidates(...args),
+    applyConfirmed: (...args: unknown[]) => applyConfirmed(...args),
+    rejectProposals: (...args: unknown[]) => rejectProposals(...args),
   },
 }))
 
@@ -92,28 +146,39 @@ const mergeRecord = (over: Record<string, unknown> = {}) => ({
   appliedAt: '2026-09-15T00:00:00Z', rolledBackAt: null, ...over,
 })
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: RouteHandler }>
+  }
+}
+
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const layer = (router as { stack: RouteLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  if (!layer || !layer.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
-  res.status = jest.fn((code: number) => {
-    res.statusCode = code
-    return res
-  })
-  res.json = (payload: any) => {
-    res.body = payload
-    return res
+function createResponse(): MockResponse {
+  const res: MockResponse = {
+    statusCode: 200,
+    body: undefined as unknown as ReviewResponseBody,
+    status: jest.fn((code: number) => {
+      res.statusCode = code
+      return res
+    }),
+    json: jest.fn((payload: unknown) => {
+      res.body = payload as ReviewResponseBody
+      return res
+    }),
   }
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: unknown): Promise<MockResponse> {
   const res = createResponse()
   const next = (err?: unknown) => {
     if (err !== undefined) {
@@ -198,7 +263,7 @@ describe('总览', () => {
     const res = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq })
     const body = res.body.data
 
-    expect(body.users.map((row: any) => row.userId)).toEqual(['u1', 'u2'])
+    expect(body.users.map((row) => row.userId)).toEqual(['u1', 'u2'])
     expect(body.users[0]).toMatchObject({ name: '小明', traces: 20, due: 9 })
     expect(body.users[0].audit).toMatchObject({ proposed: 4, autoApplicable: 2, ambiguous: 1, applied: 0, deleted: 0 })
     expect(body.users[1].audit).toBeNull() // 脏 payload 不影响其它行
@@ -317,7 +382,7 @@ describe('总览排序（2026-10-18：跨用户 5 列缺排序）', () => {
 
     const res = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'traces', order: 'asc' } })
     const body = res.body.data
-    expect(body.users.map((row: any) => row.userId)).toEqual(['u2', 'u3', 'u1'])
+    expect(body.users.map((row) => row.userId)).toEqual(['u2', 'u3', 'u1'])
     expect(body.sort).toEqual({ key: 'traces', order: 'asc' })
 
     const bad = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'oops', order: 'sideways' } })
@@ -338,7 +403,7 @@ describe('总览排序（2026-10-18：跨用户 5 列缺排序）', () => {
     ])
 
     const res = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'name', order: 'asc' } })
-    expect(res.body.data.users.map((row: any) => row.userId)).toEqual(['u2', 'u3', 'u1'])
+    expect(res.body.data.users.map((row) => row.userId)).toEqual(['u2', 'u3', 'u1'])
     expect(res.body.data.sort).toEqual({ key: 'name', order: 'asc' })
     // 展示行复用排序阶段取到的用户（不重复查一遍用户表）：虚拟列表 + 全量排序各一次
     expect(usersFindMany).toHaveBeenCalledTimes(2)
@@ -361,7 +426,7 @@ describe('总览排序（2026-10-18：跨用户 5 列缺排序）', () => {
       },
     ])
     const byProposed = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'proposed', order: 'desc' } })
-    expect(byProposed.body.data.users.map((r: any) => r.userId)).toEqual(['u2', 'u1'])
+    expect(byProposed.body.data.users.map((r) => r.userId)).toEqual(['u2', 'u1'])
     expect(byProposed.body.data.sort).toEqual({ key: 'proposed', order: 'desc' })
 
     const byScatter = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'scatter', order: 'desc' } })
@@ -389,13 +454,13 @@ describe('总览排序（2026-10-18：跨用户 5 列缺排序）', () => {
     ])
 
     const res = await run(getRouteHandler(memoryReviewRouter, '/', 'get'), { ...adminReq, query: { sort: 'lastReviewed', order: 'desc' } })
-    expect(res.body.data.users.map((row: any) => row.userId)).toEqual(['u2', 'u1', 'u3'])
+    expect(res.body.data.users.map((row) => row.userId)).toEqual(['u2', 'u1', 'u3'])
   })
 })
 
 describe('单用户明细', () => {
   it('同族重复分组 + 到期预览按记忆强度升序 + 温故计划', async () => {
-    usersFindUnique.mockImplementation(async (args: any) => (
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (
       args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1', name: '小明', email: null, isVirtualLearner: false }
     ))
     buildReviewPlan.mockResolvedValue({
@@ -422,12 +487,12 @@ describe('单用户明细', () => {
     const body = res.body.data
 
     expect(body.summary).toMatchObject({ traces: 4, due: 2, duplicatedFamilies: 1, duplicatedTraces: 2, neverExtracted: 1, withFsrsState: 0 })
-    expect(body.duePreview.map((row: any) => row.conceptKey)).toEqual(['CAP 定理', '离开前翻页立好'])
+    expect(body.duePreview.map((row) => row.conceptKey)).toEqual(['CAP 定理', '离开前翻页立好'])
     expect(body.duePreview[0].retention).toBeLessThan(body.duePreview[1].retention)
     expect(body.duplicatedFamilies[0]).toMatchObject({ family: '离开前翻页立好', size: 2 })
     expect(body.reviewPlan.backlogCount).toBe(7)
     expect(body.reviewPlan.relearnSuggestions).toHaveLength(1)
-    expect(body.audit.mode).toBe('observe')
+    expect(body.audit!.mode).toBe('observe')
     // outlet(D)：碎片率（重复 label 比率 / 未挂靠散键 / 待审队列深度）
     // 夹具行都没有 conceptId → 4 行全部未挂靠；同形族（冒号变体）2 行 → 比率 0.5
     expect(body.fragmentation).toMatchObject({
@@ -441,7 +506,7 @@ describe('单用户明细', () => {
   })
 
   it('到期预览按 dueSort/dueOrder 排序且**在截断前生效**（掌握降序能把默认被切掉的那条排到第一）；未知值回落默认并回显', async () => {
-    usersFindUnique.mockImplementation(async (args: any) => (
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (
       args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1', name: '小明', email: null, isVirtualLearner: false }
     ))
     buildReviewPlan.mockResolvedValue(null)
@@ -473,12 +538,12 @@ describe('单用户明细', () => {
     const base = await bodyOf({})
     expect(base.duePreview).toHaveLength(20)
     expect(base.duePreview[0].conceptKey).toBe('c0')
-    expect(base.duePreview.map((r: any) => r.conceptKey)).not.toContain('c20')
+    expect(base.duePreview.map((r) => r.conceptKey)).not.toContain('c20')
     expect(base.dueSort).toEqual({ key: 'retention', order: 'asc' })
 
     const byMastery = await bodyOf({ dueSort: 'mastery', dueOrder: 'desc' })
     expect(byMastery.duePreview[0].conceptKey).toBe('c20')
-    expect(byMastery.duePreview.map((r: any) => r.conceptKey)).not.toContain('c0')
+    expect(byMastery.duePreview.map((r) => r.conceptKey)).not.toContain('c0')
     expect(byMastery.dueSort).toEqual({ key: 'mastery', order: 'desc' })
 
     const byExtractions = await bodyOf({ dueSort: 'extractions', dueOrder: 'asc' })
@@ -493,7 +558,7 @@ describe('单用户明细', () => {
   })
 
   it('归并凭据按次留档展示：窗口外的旧归并也看得见、已回滚的单独列出', async () => {
-    usersFindUnique.mockImplementation(async (args: any) => (
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (
       args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1', name: '小明', email: null, isVirtualLearner: false }
     ))
     buildReviewPlan.mockResolvedValue(null)
@@ -519,21 +584,21 @@ describe('单用户明细', () => {
     const view = res.body.data.appliedMerges
 
     expect(listAppliedMerges).toHaveBeenCalledWith('u1', { includeRolledBack: true })
-    expect(view.rollbackable.map((m: any) => m.canonical)).toEqual(['已滚出窗口但仍可回滚'])
+    expect(view.rollbackable.map((m) => m.canonical)).toEqual(['已滚出窗口但仍可回滚'])
     expect(view.rollbackable[0].deletedRows).toBe(1)
-    expect(view.rolledBack.map((m: any) => m.canonical)).toEqual(['已经回滚过的'])
-    expect(view.legacyWindowOnly.map((m: any) => m.canonical)).toEqual(['窗口内的旧归并'])
+    expect(view.rolledBack.map((m) => m.canonical)).toEqual(['已经回滚过的'])
+    expect(view.legacyWindowOnly.map((m) => m.canonical)).toEqual(['窗口内的旧归并'])
 
     // alias 式归并（S3 非破坏）：凭据独立留档、独立视图暴露（UI 才能回滚），不混进破坏性归并视图
     const aliasView = res.body.data.appliedAliasMerges
     expect(listAppliedAliasMerges).toHaveBeenCalledWith('u1', { includeRolledBack: true })
-    expect(aliasView.rollbackable.map((m: any) => m.canonical)).toEqual(['走之前把书翻开'])
+    expect(aliasView.rollbackable.map((m) => m.canonical)).toEqual(['走之前把书翻开'])
     expect(aliasView.rollbackable[0].repointedRows).toBe(1)
-    expect(view.rollbackable.map((m: any) => m.canonical)).not.toContain('走之前把书翻开')
+    expect(view.rollbackable.map((m) => m.canonical)).not.toContain('走之前把书翻开')
   })
 
   it('用户不存在 → 404', async () => {
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : null))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : null))
     const res = await run(getRouteHandler(memoryReviewRouter, '/:userId', 'get'), { ...adminReq, params: { userId: 'nope' } })
     expect(res.statusCode).toBe(404)
   })
@@ -541,7 +606,7 @@ describe('单用户明细', () => {
 
 describe('执行 / 回滚归并', () => {
   beforeEach(() => {
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
   })
 
   it('apply：校验必填，批量执行确认名单（canonicals + ambiguous + drops → apply 引擎）', async () => {
@@ -579,7 +644,7 @@ describe('执行 / 回滚归并', () => {
     })
     expect(empty.statusCode).toBe(400)
 
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : null))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : null))
     const missingUser = await run(getRouteHandler(memoryReviewRouter, '/:userId/apply', 'post'), {
       ...adminReq, params: { userId: 'nope' }, body: { canonicals: ['a'] },
     })
@@ -631,7 +696,7 @@ describe('执行 / 回滚归并', () => {
 
 describe('outlet：候选读取（GET /:userId/candidates）', () => {
   beforeEach(() => {
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
   })
 
   it('双档分类 + 碎片率指标随候选返回（数据与 detail().audit 同源）', async () => {
@@ -683,7 +748,7 @@ describe('outlet：候选读取（GET /:userId/candidates）', () => {
     const denied = await run(getRouteHandler(memoryReviewRouter, '/:userId/candidates', 'get'), { ...adminReq, params: { userId: 'u1' } })
     expect(denied.statusCode).toBe(403)
 
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : null))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : null))
     const missing = await run(getRouteHandler(memoryReviewRouter, '/:userId/candidates', 'get'), { ...adminReq, params: { userId: 'nope' } })
     expect(missing.statusCode).toBe(404)
   })
@@ -691,7 +756,7 @@ describe('outlet：候选读取（GET /:userId/candidates）', () => {
 
 describe('重新观察', () => {
   it('只走 observe + force，不暴露执行', async () => {
-    usersFindUnique.mockImplementation(async (args: any) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
+    usersFindUnique.mockImplementation(async (args: { select?: { isAdmin?: boolean } }) => (args?.select?.isAdmin ? { isAdmin: true } : { id: 'u1' }))
     consolidate.mockResolvedValue(auditPayload)
 
     const res = await run(getRouteHandler(memoryReviewRouter, '/:userId/recompute', 'post'), { ...adminReq, params: { userId: 'u1' } })

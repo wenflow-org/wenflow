@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造最小状态载荷 */
 /**
  * 点名阶段「困惑回退」（2026-11-27 苏格拉底论证课）：
  *

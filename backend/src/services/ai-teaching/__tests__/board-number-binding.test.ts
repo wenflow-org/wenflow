@@ -33,7 +33,7 @@ describe('maskMismatchedBoardNumberLabels（板面数字错配遮蔽）', () => 
     };
     const { spec: next, masked } = maskMismatchedBoardNumberLabels(spec, bindings);
     expect(masked).toHaveLength(1);
-    const frames = (next as any).frames;
+    const frames = next.frames;
     expect(frames[0].items[0]).toBe('营业收入 ? 亿');
     expect(frames[1].items[0]).toBe('现金 ?');
   });
@@ -42,7 +42,7 @@ describe('maskMismatchedBoardNumberLabels（板面数字错配遮蔽）', () => 
     const spec = { frames: [{ label: '利润表', items: ['净利润 2298 亿'] }] };
     const { spec: next, masked } = maskMismatchedBoardNumberLabels(spec, bindings);
     expect(masked).toHaveLength(0);
-    expect((next as any).frames[0].items[0]).toBe('净利润 2298 亿');
+    expect(next.frames[0].items[0]).toBe('净利润 2298 亿');
   });
 
   it('豁免：教师未绑定该数字 → 不动', () => {

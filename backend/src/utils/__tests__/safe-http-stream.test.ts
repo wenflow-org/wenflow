@@ -31,7 +31,7 @@ const streamResponse = (status: number, body?: (stream: PassThrough) => void, he
     headers: { 'content-type': 'text/event-stream', ...headers },
     data: stream,
     body: stream
-  } as any
+  }
 }
 
 describe('safeHttpStreamRequest', () => {

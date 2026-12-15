@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * DELETE /:id/stories/:storyIndex 在用守卫（issue #90 方案 B）
  *
@@ -45,28 +44,51 @@ const STORIES = [
   { id: 'story_b', title: '故事二', storyTriggerEvent: 'trig_b', storyOutline: 'o2' },
 ]
 
+interface RouteHandler {
+  (req: unknown, res: unknown, next?: (err?: unknown) => void): unknown;
+}
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
 function getDeleteHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.delete)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle
-  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
+  const routerStack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = routerStack.find((item) => item.route?.path === path && item.route?.methods?.delete);
+  if (!layer?.route) throw new Error(`Route not found: ${path}`);
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next);
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+  next: (err?: unknown) => void;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
-  res.status.mockReturnValue(res)
-  res.json.mockReturnValue(res)
+  const res: MockResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: () => {},
+  };
+  res.status.mockReturnValue(res);
+  res.json.mockReturnValue(res);
   res.next = (err?: unknown) => {
     if (err !== undefined) {
-      const payload = toErrorPayload(err, false)
-      res.status(payload.status).json(payload.body)
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
     }
-  }
-  return res
+  };
+  return res;
 }
 
 function makeReq(storyIndex: string) {
-  return { params: { id: 'p-1', storyIndex }, body: {} } as any
+  return { params: { id: 'p-1', storyIndex }, body: {} };
 }
 
 function sessionWithStory(story: Record<string, unknown> | null) {
@@ -85,7 +107,7 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
       userId: 'u-1',
       profile: JSON.stringify({ storyPool: STORIES.map((s) => ({ ...s })) }),
     })
-    mockProfileUpdate.mockImplementation(async ({ data }: any) => ({ id: 'p-1', profile: data.profile }))
+    mockProfileUpdate.mockImplementation(async ({ data }: { data: { profile: string } }) => ({ id: 'p-1', profile: data.profile }))
     mockSessionFindMany.mockResolvedValue([])
   })
 
@@ -139,8 +161,8 @@ describe('DELETE /:id/stories/:storyIndex 在用守卫（#90）', () => {
     await getDeleteHandler('/:id/stories/:storyIndex')(makeReq('0'), res)
 
     expect(res.status).not.toHaveBeenCalledWith(409)
-    const saved = JSON.parse(mockProfileUpdate.mock.calls[0][0].data.profile)
-    expect(saved.storyPool.map((s: any) => s.id)).toEqual(['story_b'])
+    const saved = JSON.parse(mockProfileUpdate.mock.calls[0][0].data.profile) as { storyPool: Array<{ id: string }> }
+    expect(saved.storyPool.map((s) => s.id)).toEqual(['story_b'])
   })
 
   it('stageResults 解析失败/无 story 字段 → 不视为引用，不阻塞删除', async () => {

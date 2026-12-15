@@ -1,5 +1,7 @@
 import { validatePersonaOutput, normalizePersonaOutput, detectStudentStage, validateStageAgeConsistency } from '../index'
 
+type PersonaSeedFixture = ReturnType<typeof validPersonaSeed>
+
 function validPersonaSeed() {
   return {
     nameHint: '销售主管',
@@ -43,31 +45,31 @@ describe('simulation-persona-designer validate/normalize', () => {
   })
 
   it('缺少 emotionalTriggers / failurePatterns / personalityDrivers 时拒绝（与 canonical 对齐）', () => {
-    const seed = validPersonaSeed() as any
+    const seed = validPersonaSeed() as Partial<PersonaSeedFixture>
     delete seed.emotionalTriggers
     expect(validatePersonaOutput({ personaSeed: seed }).valid).toBe(false)
 
-    const seed2 = validPersonaSeed() as any
+    const seed2 = validPersonaSeed() as Partial<PersonaSeedFixture>
     seed2.failurePatterns = []
     expect(validatePersonaOutput({ personaSeed: seed2 }).valid).toBe(false)
 
-    const seed3 = validPersonaSeed() as any
+    const seed3 = validPersonaSeed() as Partial<PersonaSeedFixture>
     delete seed3.personalityDrivers
     expect(validatePersonaOutput({ personaSeed: seed3 }).valid).toBe(false)
   })
 
   it('voiceSamples 少于 2 句时拒绝（去 AI 腔的原话锚点）', () => {
-    const seed = validPersonaSeed() as any
+    const seed = validPersonaSeed() as Partial<PersonaSeedFixture>
     seed.voiceSamples = ['只有一句']
     expect(validatePersonaOutput({ personaSeed: seed }).valid).toBe(false)
   })
 
   it('缺少 personalityTraits / 子枚举非法时拒绝（A1：防止全部回落成默认客服腔）', () => {
-    const missing = validPersonaSeed() as any
+    const missing = validPersonaSeed() as Partial<PersonaSeedFixture>
     delete missing.personalityTraits
     expect(validatePersonaOutput({ personaSeed: missing }).valid).toBe(false)
 
-    const bad = validPersonaSeed() as any
+    const bad = validPersonaSeed()
     bad.personalityTraits.verbosity = 'chatty'
     expect(validatePersonaOutput({ personaSeed: bad }).valid).toBe(false)
   })

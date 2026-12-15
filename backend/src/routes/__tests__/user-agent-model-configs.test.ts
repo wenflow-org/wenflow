@@ -1,10 +1,17 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface MockResponse {
+  statusCode: number
+  body: unknown
+  status(code: number): MockResponse
+  json(payload: unknown): MockResponse
+}
 
 /** 依次执行路由中间件链：mock 捕获全部 handler，含 validateBody */
 function chain(handlers: RouteHandler[]): RouteHandler {
-  return (async (req: any, res: any, outerNext?: (err?: unknown) => unknown) => {
+  return (async (req: unknown, res: MockResponse, outerNext?: (err?: unknown) => unknown) => {
     for (const handler of handlers) {
       let advanced = false
       let forwarded: unknown
@@ -53,15 +60,15 @@ jest.mock('../../services/agents/user-agent-model-config.service', () => ({
 require('../user-agent-model-configs')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload
       return this
     }
@@ -82,7 +89,7 @@ describe('用户 Agent 模型配置', () => {
       apiKey: 'saved-secret',
       enabled: true
     })
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       params: { agentId: 'path-agent' },
       body: {
@@ -107,7 +114,7 @@ describe('用户 Agent 模型配置', () => {
       apiKey: 'saved-secret',
       enabled: true
     })
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       params: { agentId: 'path-agent' },
       body: { endpoint: null, apiKey: '', enabled: true }

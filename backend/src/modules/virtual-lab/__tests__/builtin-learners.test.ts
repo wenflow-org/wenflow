@@ -89,7 +89,7 @@ describe('builtin-learners 预制虚拟学习者', () => {
     expect(merged.runtimePrefs).toEqual({ frictionBudget: 'high' });
     expect(merged.selfAssessmentAccuracy).toBe('overconfident');
     // 预制故事被刷新，运行时追加的故事保留
-    const poolIds = merged.storyPool.map((s: any) => s.id);
+    const poolIds = merged.storyPool.map((s) => s.id);
     expect(poolIds).toContain(`story_${preset.presetKey}`);
     expect(poolIds).toContain('story_runtime_added');
   });

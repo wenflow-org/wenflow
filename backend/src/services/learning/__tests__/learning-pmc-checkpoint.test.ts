@@ -44,6 +44,14 @@ const rows = days.map((d, i) => mkRow(d, 3 + (i % 5)))
 const seedDay = days[24]
 const until = new Date(`${days[39]}T23:00:00+08:00`)
 
+type PmcServiceAccess = {
+  derivePmcState: (
+    userId: string,
+    options?: { pathId?: string | null; asOf?: Date },
+    preloaded?: unknown[],
+  ) => Promise<{ ktl: number; lf: number } | null>
+}
+
 describe('replayDailyPmc 种子续放 ≡ 全量重放（2b 核心不变量）', () => {
   const full = replayDailyPmc(rows, { until })
   const seedReplay = replayDailyPmc(rows.slice(0, 25), {
@@ -230,7 +238,7 @@ describe('derivePmcState 接入 checkpoint（全局非预取路径）', () => {
     })
     mockPrisma.learning_metrics.findMany.mockResolvedValue(rows.slice(31))
 
-    const metrics = await (service as any).derivePmcState('u1', {
+    const metrics = await (service as unknown as PmcServiceAccess).derivePmcState('u1', {
       asOf: new Date(`${days[39]}T23:00:00+08:00`),
     })
 
@@ -240,14 +248,14 @@ describe('derivePmcState 接入 checkpoint（全局非预取路径）', () => {
       .toBe(endOfDay(parseDayKeyStart(days[30])).getTime() + 1)
     // 种子续放与全量重放的收盘态一致
     const full = replayDailyPmc(rows, { until: new Date(`${days[39]}T23:00:00+08:00`) })
-    expect(metrics.ktl).toBeCloseTo(Math.round(full.latest!.ktl * 1000) / 1000, 6)
-    expect(metrics.lf).toBeCloseTo(Math.round(full.latest!.lf * 1000) / 1000, 6)
+    expect(metrics!.ktl).toBeCloseTo(Math.round(full.latest!.ktl * 1000) / 1000, 6)
+    expect(metrics!.lf).toBeCloseTo(Math.round(full.latest!.lf * 1000) / 1000, 6)
   })
 
   it('全局读满间隔 → 读路径滚动写回 checkpoint', async () => {
     mockPrisma.learning_metrics.findMany.mockResolvedValue(rows)
 
-    await (service as any).derivePmcState('u1', { asOf: new Date(`${days[39]}T23:00:00+08:00`) })
+    await (service as unknown as PmcServiceAccess).derivePmcState('u1', { asOf: new Date(`${days[39]}T23:00:00+08:00`) })
 
     expect(mockPrisma.learning_pmc_checkpoints.upsert).toHaveBeenCalledTimes(1)
     const call = mockPrisma.learning_pmc_checkpoints.upsert.mock.calls[0][0]
@@ -257,7 +265,7 @@ describe('derivePmcState 接入 checkpoint（全局非预取路径）', () => {
   it('路径维度读（pathId）不走 checkpoint：不读种子、不写回', async () => {
     mockPrisma.learning_metrics.findMany.mockResolvedValue(rows)
 
-    await (service as any).derivePmcState('u1', {
+    await (service as unknown as PmcServiceAccess).derivePmcState('u1', {
       pathId: 'p1',
       asOf: new Date(`${days[39]}T23:00:00+08:00`),
     })
@@ -269,7 +277,7 @@ describe('derivePmcState 接入 checkpoint（全局非预取路径）', () => {
   it('预取行路径不走 checkpoint（调用方已持全量行）', async () => {
     const preloaded = rows.map((r) => ({ ...r, pathId: null }))
 
-    const metrics = await (service as any).derivePmcState(
+    const metrics = await (service as unknown as PmcServiceAccess).derivePmcState(
       'u1',
       { asOf: new Date(`${days[39]}T23:00:00+08:00`) },
       preloaded,
@@ -294,11 +302,11 @@ describe('derivePmcState 接入 checkpoint（全局非预取路径）', () => {
     })
     mockPrisma.learning_metrics.findMany.mockResolvedValue([])
 
-    const metrics = await (service as any).derivePmcState('u1', {
+    const metrics = await (service as unknown as PmcServiceAccess).derivePmcState('u1', {
       asOf: new Date(`${days[34]}T23:00:00+08:00`),
     })
 
     expect(metrics).not.toBeNull()
-    expect(metrics.ktl).toBeCloseTo(5 * Math.pow(PMC_KTL_LAMBDA, 4), 3)
+    expect(metrics!.ktl).toBeCloseTo(5 * Math.pow(PMC_KTL_LAMBDA, 4), 3)
   })
 })

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- jest mock 调用项与动态 JSON 载荷无法索引 */
 /**
  * #170 回归：续章生长（growStoryChapter）与课后记忆回写并发时不得互相覆盖。
  *
@@ -36,7 +35,23 @@ import { withKeyedLock } from '../../../../utils/keyed-lock';
 /** 单行画像的内存替身：findUnique 每次返回**当前**值（模拟真实重读）。 */
 let row: { id: string; userId: string; profile: string };
 
-function currentProfile(): Record<string, any> {
+interface StoryEntry {
+  id?: string;
+  title?: string;
+  status?: string;
+  progressesFrom?: string;
+  [key: string]: unknown;
+}
+
+interface ProfileRecord {
+  nameHint?: string;
+  knownConcepts?: unknown[];
+  selfAssessmentAccuracy?: string;
+  storyPool: StoryEntry[];
+  [key: string]: unknown;
+}
+
+function currentProfile(): ProfileRecord {
   return JSON.parse(row.profile);
 }
 
@@ -61,8 +76,8 @@ beforeEach(() => {
     profile: JSON.stringify({ nameHint: '阿明', knownConcepts: [], storyPool: [{ id: 'story_1', title: '熬不动的夜班' }] }),
   };
   prismaMock.virtual_learner_profiles.findUnique.mockImplementation(async () => ({ ...row }));
-  prismaMock.virtual_learner_profiles.update.mockImplementation(async ({ data }: any) => {
-    if (typeof data?.profile === 'string') row.profile = data.profile;
+  prismaMock.virtual_learner_profiles.update.mockImplementation(async ({ data }: { data?: { profile?: unknown } }) => {
+    if (data && typeof data.profile === 'string') row.profile = data.profile;
     return { ...row };
   });
 });
@@ -89,8 +104,8 @@ describe('#170 growStoryChapter 与记忆回写并发', () => {
     expect(res.added).toBe(true);
     const saved = currentProfile();
     // 续章写入成功
-    expect(saved.storyPool.some((s: any) => s.progressesFrom === 'story_1')).toBe(true);
-    expect(saved.storyPool.find((s: any) => s.id === 'story_1').status).toBe('completed');
+    expect(saved.storyPool.some((s) => s.progressesFrom === 'story_1')).toBe(true);
+    expect(saved.storyPool.find((s) => s.id === 'story_1').status).toBe('completed');
     // 记忆回写没有被回滚
     expect(saved.knownConcepts).toEqual(['光合作用']);
     expect(saved.selfAssessmentAccuracy).toBe('overconfident');
@@ -120,7 +135,7 @@ describe('#170 growStoryChapter 与记忆回写并发', () => {
 
     expect(res).toEqual({ added: false, reason: 'successor-exists' });
     const saved = currentProfile();
-    expect(saved.storyPool.some((s: any) => s.id === 'story_dup')).toBe(false);
-    expect(saved.storyPool.filter((s: any) => s.progressesFrom === 'story_1')).toHaveLength(1);
+    expect(saved.storyPool.some((s) => s.id === 'story_dup')).toBe(false);
+    expect(saved.storyPool.filter((s) => s.progressesFrom === 'story_1')).toHaveLength(1);
   });
 });

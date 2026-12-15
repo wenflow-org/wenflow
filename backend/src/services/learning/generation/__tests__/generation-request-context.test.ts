@@ -9,14 +9,16 @@
  */
 export {}
 
-const runWithContextCalls: Array<{ context: any; }> = []
-let mockRunWithContextResult: any = undefined
+import type { RequestContext } from '../../../../gateway/api-gateway/context'
+
+const runWithContextCalls: Array<{ context: RequestContext; }> = []
+let mockRunWithContextResult: unknown = undefined
 
 jest.mock('../../../../gateway/api-gateway/context', () => {
   const actual = jest.requireActual('../../../../gateway/api-gateway/context')
   return {
     ...actual,
-    runWithContext: (context: any, _fn: () => any) => {
+    runWithContext: (context: RequestContext, _fn: () => unknown) => {
       runWithContextCalls.push({ context })
       return Promise.resolve(mockRunWithContextResult)
     },
@@ -54,7 +56,7 @@ describe('#248 路径生成写侧的 pathId 上下文', () => {
     await enrichLearningPathWithAnderson(
       'lp_stage_1',
       'pgr_1',
-      { userId: 'user-1', description: '目标', sourceConversationId: 'gc_1' } as any,
+      { userId: 'user-1', description: '目标', sourceConversationId: 'gc_1' },
       {}
     )
     expect(runWithContextCalls).toHaveLength(1)
@@ -73,7 +75,7 @@ describe('#248 路径生成写侧的 pathId 上下文', () => {
       generationRunId: 'pgr_core_1',
       description: '目标',
       sourceConversationId: 'gc_core_1',
-    } as any)).rejects.toThrow('GENERATION_RUN_REQUIRED')
+    })).rejects.toThrow('GENERATION_RUN_REQUIRED')
 
     expect(runWithContextCalls).toHaveLength(1)
     expect(runWithContextCalls[0].context.pathId).toBe('lp_core_1')

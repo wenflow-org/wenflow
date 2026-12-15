@@ -1,7 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 本模块全程在读写「动态形状」载荷：
-   wrapup JSON 列（历史行可能是字符串，键随版本演进）、LLM 运行信封（output.internal.ext.*）
-   与 Prisma JSON 输入转换。为这些形状写全量类型只会把 `any` 换成更长的断言，
-   故与仓库既有 94 处同类豁免（探针/测试/动态载荷模块）同口径。 */
 /**
  * 降级 wrapup 重生成（2026-10-11 补轮，用户令「补一轮」）
  *
@@ -21,6 +17,9 @@
  */
 import prisma from '../../config/database';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
+import type { AgentOutput } from '../../agents/protocol';
+import type { SessionWrapupArtifact, SessionWrapupResult } from '../../skills/teaching-wrapup';
+import type { Prisma } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { teachingSessionRepository, type TeachingSessionRecord } from './TeachingSessionRepository';
 import { buildTeachingScenarioContext } from './TeachingContextBuilder';
@@ -42,15 +41,17 @@ const REGEN_COOLDOWN_MS = 120_000;
 export type WrapupRegenOperator = { adminId?: string | null; adminName?: string | null };
 
 function isDegradedWrapup(wrapup: unknown): boolean {
-  const w = wrapup as Record<string, any> | null;
+  const w = wrapup as Record<string, unknown> | null;
   if (!w) return false;
   if (w.status === 'summary-only') return true;
-  const sources = w.sources as Record<string, string> | undefined;
+  const sources = (w.sources && typeof w.sources === 'object'
+    ? w.sources
+    : undefined) as Record<string, unknown> | undefined;
   return String(sources?.summary || '').includes('fallback') || sources?.evaluation === 'unavailable';
 }
 
 type RegenTarget =
-  | { session: TeachingSessionRecord; existing: Record<string, any> | null }
+  | { session: TeachingSessionRecord; existing: Record<string, unknown> | null }
   | { error: string }
   | { skipped: string };
 
@@ -63,7 +64,7 @@ async function resolveRegenTarget(sessionId: string): Promise<RegenTarget> {
   // repository 的 mapRecord 已把 wrapup 解析成对象（历史行也可能是字符串，双形态兼容）
   const existing = (typeof session.wrapup === 'string'
     ? (() => { try { return JSON.parse(session.wrapup as string); } catch { return null; } })()
-    : session.wrapup) as Record<string, any> | null;
+    : session.wrapup) as Record<string, unknown> | null;
   if (!isDegradedWrapup(existing)) return { skipped: 'wrapup 未退化，无需重生成' };
   const lastRegenAt = Date.parse(String(existing?.regeneratedAt || ''));
   if (Number.isFinite(lastRegenAt) && Date.now() - lastRegenAt < REGEN_COOLDOWN_MS) {
@@ -75,7 +76,7 @@ async function resolveRegenTarget(sessionId: string): Promise<RegenTarget> {
 async function runWrapupRegeneration(
   sessionId: string,
   session: TeachingSessionRecord,
-  existing: Record<string, any> | null,
+  existing: Record<string, unknown> | null,
   operator: WrapupRegenOperator
 ): Promise<{ regenerated: boolean; skipped?: string; error?: string }> {
   inFlight.add(sessionId);
@@ -140,14 +141,17 @@ async function runWrapupRegeneration(
       }),
     ]);
 
-    let output: any = null;
+    let output: AgentOutput | null = null;
     try {
-      output = await runAttempt(480_000);
+      output = await runAttempt(480_000) as AgentOutput;
     } catch (firstError) {
       logger.warn('[wrapup-regen] 首试失败，重试一次', { sessionId, firstAttemptError: firstError instanceof Error ? firstError.message : String(firstError) });
-      output = await runAttempt(240_000);
+      output = await runAttempt(240_000) as AgentOutput;
     }
-    const ext = output?.internal?.ext?.sessionWrapup;
+    const rawExt = output?.internal?.ext?.sessionWrapup;
+    const ext = rawExt && typeof rawExt === 'object'
+      ? rawExt as { result?: SessionWrapupResult; artifact?: SessionWrapupArtifact }
+      : null;
     const result = ext?.result;
     const artifact = ext?.artifact;
     if (!result || !artifact) return { regenerated: false, error: 'wrapup 技能未产出结果（ext 缺失）' };
@@ -175,7 +179,7 @@ async function runWrapupRegeneration(
           });
           if (claimed.count !== 1) throw new Error('TEACHING_LEARNING_STATE_STALE');
           await tx.learning_metrics.deleteMany({ where: { sourceKey: commit.sourceKey } });
-          await tx.learning_metrics.create({ data: commit.data as any });
+          await tx.learning_metrics.create({ data: commit.data as unknown as Prisma.learning_metricsUncheckedCreateInput });
         });
         finalState = commit.metrics;
       } catch (metricError) {
@@ -193,7 +197,7 @@ async function runWrapupRegeneration(
     const persistedWrapup = {
       ...artifact,
       duration: durationMinutes,
-      stateUpdate: finalState ?? (existing as any)?.stateUpdate ?? null,
+      stateUpdate: finalState ?? existing?.stateUpdate ?? null,
       summarySource: result.summarySource,
       evaluationSource: result.evaluationSource,
       runtimeEnvelope: output?.runtimeEnvelope || result?.runtimeEnvelope || null,
@@ -217,7 +221,7 @@ async function runWrapupRegeneration(
         targetId: sessionId,
         before: { status: existing?.status, summarySource: existing?.summarySource, evaluationSource: existing?.evaluationSource },
         after: { status: persistedWrapup.status, summarySource: persistedWrapup.summarySource, evaluationSource: persistedWrapup.evaluationSource },
-      } as any,
+      } as unknown as Prisma.admin_audit_logsUncheckedCreateInput,
     }).catch(() => []);
 
     logger.info('[wrapup-regen] 重生成完成', { sessionId, summarySource: persistedWrapup.summarySource, evaluationSource: persistedWrapup.evaluationSource, metricsBackfilled: !!finalState });

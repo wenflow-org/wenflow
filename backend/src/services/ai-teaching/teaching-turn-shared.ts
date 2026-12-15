@@ -102,7 +102,12 @@ export async function buildTeachingTurnInput(
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
-  const teachingState = session.teachingState || {};
+  type TeachingStateView = Record<string, unknown> & {
+    classroomContext?: Record<string, unknown> & { stage?: { current?: unknown } };
+    learnerStateContext?: Record<string, unknown> & { frustratedStreak?: unknown };
+    teachingControlContext?: Record<string, unknown>;
+  };
+  const teachingState = (session.teachingState || {}) as unknown as TeachingStateView;
   const classroomContext = teachingState.classroomContext || {};
   const learnerStateContext = teachingState.learnerStateContext || buildLearnerStateContext(context, teachingState);
   const teachingControlContext = teachingState.teachingControlContext || buildTeachingControlContext(

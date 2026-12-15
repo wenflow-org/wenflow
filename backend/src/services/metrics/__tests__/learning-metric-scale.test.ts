@@ -8,7 +8,21 @@
  * 难度/节奏自适应分支静默失效（见 tools/experiments/audit-learning-metrics-scale.ts）。
  */
 import { learningStateService } from '../../learning/learning-state.service';
+import type { LearningStateMetrics } from '../../learning/learning-state-types';
 import { updateLearningMetrics } from '../LearningMetricService';
+
+type DeriveCallback = Parameters<typeof learningStateService.commitDerivedDisplayMetrics>[1];
+type DeriveResult = Awaited<ReturnType<DeriveCallback>>;
+type SnapshotOptions = NonNullable<Parameters<typeof learningStateService.getCurrentStateSnapshot>[1]>;
+type CommitOptions = NonNullable<Parameters<typeof learningStateService.commitDerivedDisplayMetrics>[2]>;
+
+function makeMetrics(over: Partial<{ lss: number; ktl: number; lf: number; lsb: number }> = {}): LearningStateMetrics {
+  return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date(), ...over } as unknown as LearningStateMetrics;
+}
+
+function displayCommit(over: Partial<{ lss: number; ktl: number; lf: number; lsb: number; pathId?: string | null }> = {}): DeriveResult {
+  return { lss: 40, ktl: 0, lf: 0, lsb: 0, ...over } as unknown as DeriveResult;
+}
 
 describe('toInternalTenScale（量纲归一的唯一口径）', () => {
   it('0-10 原样保留；0-100 除以 10；越界 clamp', () => {
@@ -24,14 +38,14 @@ describe('toInternalTenScale（量纲归一的唯一口径）', () => {
 describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
   /** 捕获派生回调，直接用给定 previous 调用它（不落库） */
   async function captureDerive() {
-    let captured: ((previous: any) => any) | null = null;
-    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (
+    let captured: DeriveCallback | null = null;
+    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (
       _userId: string,
-      derive: (previous: any) => any,
+      derive: DeriveCallback,
     ) => {
       captured = derive;
-      return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
-    }) as any);
+      return makeMetrics();
+    });
     await updateLearningMetrics({
       userId: 'u1',
       taskId: 't1',
@@ -61,14 +75,14 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
   });
 
   it('0-100 的口径也能被正确收敛（不再依赖调用方统一）', async () => {
-    let captured: ((previous: any) => any) | null = null;
-    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (
+    let captured: DeriveCallback | null = null;
+    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (
       _userId: string,
-      derive: (previous: any) => any,
+      derive: DeriveCallback,
     ) => {
       captured = derive;
-      return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
-    }) as any);
+      return makeMetrics();
+    });
     await updateLearningMetrics({
       userId: 'u1', taskId: 't2', durationMinutes: 25, completed: true, lssScore: 40,
     });
@@ -76,14 +90,14 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
   });
 
   it('路径身份透传：入参 pathId → 派生输出带 pathId（多路径学习者才可能按路径读）', async () => {
-    let captured: ((previous: any) => any) | null = null;
-    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (
+    let captured: DeriveCallback | null = null;
+    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (
       _userId: string,
-      derive: (previous: any) => any,
+      derive: DeriveCallback,
     ) => {
       captured = derive;
-      return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
-    }) as any);
+      return makeMetrics();
+    });
     await updateLearningMetrics({
       userId: 'u1', taskId: 't9', pathId: 'lp-A', durationMinutes: 25, completed: true, subjectiveDifficulty: 6,
     });
@@ -91,21 +105,21 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
   });
 
   it('无路径身份时落 null（不编造路径）', async () => {
-    let captured: ((previous: any) => any) | null = null;
-    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (
+    let captured: DeriveCallback | null = null;
+    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (
       _userId: string,
-      derive: (previous: any) => any,
+      derive: DeriveCallback,
     ) => {
       captured = derive;
-      return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
-    }) as any);
+      return makeMetrics();
+    });
     await updateLearningMetrics({ userId: 'u1', taskId: 't10', durationMinutes: 25, completed: true });
     expect((await captured!(null)).pathId).toBeNull();
   });
 
   it('有前值时 EWMA 全程在同一刻度（前值 0-10 → display 50，与新值 40 收敛）', async () => {
     const derive = await captureDerive();
-    const result = await derive({ lss: 5, ktl: 5, lf: 5, lsb: 0, timestamp: new Date() });
+    const result = await derive(makeMetrics({ lss: 5, ktl: 5, lf: 5, lsb: 0 }));
     expect(result.ktl).toBeCloseTo(50 * 0.95 + 40 * 0.05, 5);
     expect(result.lf).toBeCloseTo(50 * 0.7 + 40 * 0.30, 5);
   });
@@ -113,11 +127,11 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
   it('subjectiveDifficulty=1（计算值 8）不再被 toInternalTenScale 误放大 10 倍成 80，保持单调性', async () => {
     const captureFor = async (subjectiveDifficulty: number) => {
       jest.restoreAllMocks();
-      let captured: ((prev: any) => any) | null = null;
-      jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (_uid: string, fn: any) => {
+      let captured: DeriveCallback | null = null;
+      jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (_uid: string, fn: DeriveCallback) => {
         captured = fn;
-        return { lss: 1, ktl: 1, lf: 1, lsb: 0, timestamp: new Date() } as any;
-      }) as any);
+        return makeMetrics();
+      });
       await updateLearningMetrics({
         userId: 'u1',
         taskId: `t-diff-${subjectiveDifficulty}`,
@@ -139,25 +153,27 @@ describe('updateLearningMetrics：LSS 不再被多除一个 10', () => {
 });
 
 describe('EWMA 前值按路径隔离（路径之间不互相污染）', () => {
-  const state = (ktl: number, lf: number) => ({ lss: 2, ktl, lf, lsb: ktl - lf, timestamp: new Date() });
+  const state = (ktl: number, lf: number): LearningStateMetrics => ({
+    lss: 2, ktl, lf, lsb: ktl - lf, timestamp: new Date(),
+  } as unknown as LearningStateMetrics);
 
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
   it('该路径有历史 → 前值取该路径，不读全局', async () => {
-    const snapshotCalls: any[] = [];
-    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation((async (
+    const snapshotCalls: SnapshotOptions[] = [];
+    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation(async (
       _userId: string,
-      options: any,
+      options: SnapshotOptions = {},
     ) => {
       snapshotCalls.push(options);
       return { revision: 1, metrics: state(3, 1) };
-    }) as any);
-    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(3, 1) as any);
+    });
+    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(3, 1));
 
-    const derive = jest.fn(() => ({ lss: 40, ktl: 0, lf: 0, lsb: 0, pathId: 'lp-A' }));
-    await learningStateService.commitDerivedDisplayMetrics('u1', derive as any, { pathId: 'lp-A' });
+    const derive = jest.fn(() => displayCommit({ pathId: 'lp-A' }));
+    await learningStateService.commitDerivedDisplayMetrics('u1', derive, { pathId: 'lp-A' });
 
     expect(snapshotCalls).toHaveLength(1);
     expect(snapshotCalls[0].pathId).toBe('lp-A');
@@ -165,20 +181,20 @@ describe('EWMA 前值按路径隔离（路径之间不互相污染）', () => {
   });
 
   it('该路径无历史 → 回退全局（冷启动继承，不从零开始）', async () => {
-    const snapshotCalls: any[] = [];
-    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation((async (
+    const snapshotCalls: SnapshotOptions[] = [];
+    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation(async (
       _userId: string,
-      options: any,
+      options: SnapshotOptions = {},
     ) => {
       snapshotCalls.push(options);
       return options.pathId === undefined
         ? { revision: 2, metrics: state(6, 5) }
         : { revision: 2, metrics: null };
-    }) as any);
-    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(6, 5) as any);
+    });
+    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(6, 5));
 
-    const derive = jest.fn(() => ({ lss: 40, ktl: 0, lf: 0, lsb: 0, pathId: 'lp-new' }));
-    await learningStateService.commitDerivedDisplayMetrics('u1', derive as any, { pathId: 'lp-new' });
+    const derive = jest.fn(() => displayCommit({ pathId: 'lp-new' }));
+    await learningStateService.commitDerivedDisplayMetrics('u1', derive, { pathId: 'lp-new' });
 
     expect(snapshotCalls).toHaveLength(2);
     expect(snapshotCalls[0].pathId).toBe('lp-new');
@@ -187,32 +203,32 @@ describe('EWMA 前值按路径隔离（路径之间不互相污染）', () => {
   });
 
   it('不传 pathId → 维持旧的全局读取（一次、不带维度）', async () => {
-    const snapshotCalls: any[] = [];
-    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation((async (
+    const snapshotCalls: SnapshotOptions[] = [];
+    jest.spyOn(learningStateService, 'getCurrentStateSnapshot').mockImplementation(async (
       _userId: string,
-      options: any,
+      options: SnapshotOptions = {},
     ) => {
       snapshotCalls.push(options);
       return { revision: 3, metrics: state(6, 5) };
-    }) as any);
-    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(6, 5) as any);
+    });
+    jest.spyOn(learningStateService, 'commitDisplayMetrics').mockResolvedValue(state(6, 5));
 
-    await learningStateService.commitDerivedDisplayMetrics('u1', (() => ({ lss: 40, ktl: 0, lf: 0, lsb: 0 })) as any);
+    await learningStateService.commitDerivedDisplayMetrics('u1', () => displayCommit());
 
     expect(snapshotCalls).toHaveLength(1);
     expect(snapshotCalls[0].pathId).toBeUndefined();
   });
 
   it('写入侧把 pathId 转交给服务层；无路径时不传（走全局）', async () => {
-    const optionsSeen: any[] = [];
-    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation((async (
+    const optionsSeen: CommitOptions[] = [];
+    jest.spyOn(learningStateService, 'commitDerivedDisplayMetrics').mockImplementation(async (
       _userId: string,
-      _derive: unknown,
-      options: any,
+      _derive: DeriveCallback,
+      options: CommitOptions = {},
     ) => {
       optionsSeen.push(options);
-      return state(1, 1) as any;
-    }) as any);
+      return state(1, 1);
+    });
 
     await updateLearningMetrics({ userId: 'u1', taskId: 't20', pathId: 'lp-A', durationMinutes: 25, completed: true });
     await updateLearningMetrics({ userId: 'u1', taskId: 't21', durationMinutes: 25, completed: true });

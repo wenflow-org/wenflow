@@ -9,6 +9,12 @@ import {
   stableStringify,
 } from '../path-quality-review-event';
 
+type UpsertArg = {
+  where?: Record<string, unknown>;
+  update?: Record<string, unknown>;
+  create: { payload: string; [key: string]: unknown };
+};
+
 describe('path:quality-review 事件（后台评审）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -23,7 +29,7 @@ describe('path:quality-review 事件（后台评审）', () => {
   });
 
   it('幂等登记：事件 id 由版本派生，upsert 空更新，不重复入队', async () => {
-    const upsert = jest.fn(async (_arg: any) => ({}));
+    const upsert = jest.fn(async (_arg: unknown) => ({}));
     const tx = { domain_event_outbox: { upsert } };
     const snapshot = { version: 1, pathPlan: { name: '路径' }, goalContext: { surfaceGoal: '目标' } };
 
@@ -39,7 +45,7 @@ describe('path:quality-review 事件（后台评审）', () => {
 
     expect(pathQualityReviewEventId('pgr_core_1')).toBe('pqr_pgr_core_1');
     expect(upsert).toHaveBeenCalledTimes(1);
-    const arg = upsert.mock.calls[0][0] as any;
+    const arg = upsert.mock.calls[0][0] as UpsertArg;
     expect(arg.where).toEqual({ id: 'pqr_pgr_core_1' });
     expect(arg.update).toEqual({});
     expect(arg.create).toMatchObject({
@@ -64,7 +70,7 @@ describe('path:quality-review 事件（后台评审）', () => {
   });
 
   it('试验分组只由显式 virtual-lab 标记决定', async () => {
-    const upsert = jest.fn(async (_arg: any) => ({}));
+    const upsert = jest.fn(async (_arg: unknown) => ({}));
     await enqueuePathQualityReviewEvent(
       { domain_event_outbox: { upsert } },
       {
@@ -78,7 +84,7 @@ describe('path:quality-review 事件（后台评审）', () => {
         experiment: { compareReplan: true },
       },
     );
-    const payload = JSON.parse((upsert.mock.calls[0][0] as any).create.payload);
+    const payload = JSON.parse((upsert.mock.calls[0][0] as UpsertArg).create.payload);
     expect(payload.mode).toBe('replan_experiment');
     expect(payload.requestedBy).toBe('virtual-lab');
     expect(payload.experiment).toEqual({ compareReplan: true });

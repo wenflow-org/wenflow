@@ -125,7 +125,7 @@ describe('simulation-goal-dialogue normalize', () => {
 
   it('shouldEnd 缺失/非布尔 → false（旧输出零变化，不误收尾）', () => {
     expect(normalizeOutput({ reply: '嗯，明白了。' }, input).shouldEnd).toBe(false)
-    expect(normalizeOutput({ reply: '嗯，明白了。', shouldEnd: 'yes' as any }, input).shouldEnd).toBe(false)
+    expect(normalizeOutput({ reply: '嗯，明白了。', shouldEnd: 'yes' }, input).shouldEnd).toBe(false)
     expect(normalizeOutput({ reply: '嗯，明白了。', shouldEnd: false, endReason: 'leaving' }, input).endReason).toBe('')
   })
 })

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * PUT /:id/stories/:storyIndex 故事级预算校验：
  * 显式传入的越界值返回 400（中文错误说明允许区间），不再静默 clamp；
@@ -40,15 +39,28 @@ import { toErrorPayload } from '../../core/app-error'
 
 const STORY = { id: 'story_a', title: '故事一', storyOutline: 'o', budget: { maxRetriesPerStep: 3 } }
 
+type RouteLayer = {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
 function getPutHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.put)
-  if (!layer) throw new Error(`Route not found: ${path}`)
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack
+  const layer = stack.find((item: RouteLayer) => item.route?.path === path && item.route?.methods?.put)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
   const handle = layer.route.stack[layer.route.stack.length - 1].handle
   return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res: { status: jest.Mock; json: jest.Mock; next: (err?: unknown) => void } = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: () => undefined,
+  }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   res.next = (err?: unknown) => {
@@ -61,7 +73,7 @@ function createResponse() {
 }
 
 function makeReq(body: Record<string, unknown>) {
-  return { params: { id: 'p-1', storyIndex: '0' }, body } as any
+  return { params: { id: 'p-1', storyIndex: '0' }, body }
 }
 
 describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
@@ -72,7 +84,7 @@ describe('PUT /:id/stories/:storyIndex 故事级预算校验', () => {
       userId: 'u-1',
       profile: JSON.stringify({ storyPool: [{ ...STORY, budget: { ...STORY.budget } }] }),
     })
-    mockProfileUpdate.mockImplementation(async ({ data }: any) => ({
+    mockProfileUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       id: 'p-1',
       profile: data.profile || '{}',
     }))

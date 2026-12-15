@@ -1,9 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 路由桩：handler/res 外观无类型导出 */
 // /auth/refresh 路由并发语义（#116 方案 A）：
 // concurrent → 200 且不清/不覆盖 Cookie（赢家 Cookie 保留）；reuse/unknown → 401 且清 Cookie
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 
@@ -70,28 +69,39 @@ import { signRefreshToken } from '../../utils/session-token'
 
 const USER_REFRESH_COOKIE = 'wenflow_refresh_token'
 
+interface TestResponseBody {
+  success?: boolean;
+  data?: unknown;
+  error: { message?: string; code?: string };
+}
+
+interface TestRequest {
+  cookies: Record<string, string>;
+  headers: Record<string, string>;
+}
+
 function createResponse() {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as TestResponseBody,
     cookie: jest.fn(),
     clearCookie: jest.fn(),
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as TestResponseBody
       return this
     }
   }
 }
 
-function createRequest() {
+function createRequest(): TestRequest {
   return {
     cookies: { [USER_REFRESH_COOKIE]: signRefreshToken('user-1', 0) },
     headers: {}
-  } as any
+  }
 }
 
 function createNext(res: ReturnType<typeof createResponse>) {
@@ -180,7 +190,7 @@ describe('/auth/refresh 并发语义（#116 方案 A）', () => {
   // #116 埋点：缺 Cookie = 请求没带凭证，与「带了但无效」可区分，便于定位代理/域名问题
   it('缺 refresh cookie：401 且带 REFRESH_COOKIE_MISSING 原因码', async () => {
     const handlers = routes['POST /refresh']
-    const req = { cookies: {}, headers: {} } as any
+    const req: TestRequest = { cookies: {}, headers: {} }
     const res = createResponse()
     await handlers[handlers.length - 1](req, res, createNext(res))
 

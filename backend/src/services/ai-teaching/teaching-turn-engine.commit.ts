@@ -1,10 +1,31 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 拆分自 teaching-turn-engine.ts（冻结文件）的上下文装配层，any 基线平移，待上下文 DTO 专项收敛 */
 import { logger } from '../../utils/logger';
 import { teachingSessionRepository } from './TeachingSessionRepository';
+import type {
+  TeachingKnowledgePointState,
+  TeachingSessionMessage,
+  TeachingSessionOperationClaim,
+  TeachingSessionRecord,
+} from './TeachingSessionRepository';
+import type { ProcessStudentMessageOptions } from './AITeachingCoordinator';
+import type { processStudentMessage } from './teaching-turn-engine';
 import { prepareCommitState } from './teaching-turn-engine.commit-state';
 import { applyCheckpointLifecycle } from './teaching-turn-engine.commit-checkpoint';
 import { finalizeCommitResult } from './teaching-turn-engine.commit-result';
 import { runCommitSideEffects } from './teaching-turn-engine.commit-effects';
+
+type ProcessStudentMessageResult = Awaited<ReturnType<typeof processStudentMessage>>;
+
+interface CommitTeachingTurnContext {
+  sessionId: string;
+  session: TeachingSessionRecord;
+  options: ProcessStudentMessageOptions;
+  operationClaim: TeachingSessionOperationClaim;
+  deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }>;
+  persistedMessages: TeachingSessionMessage[];
+  mergedKnowledge: TeachingKnowledgePointState[];
+  teachingState: Record<string, unknown>;
+  baseResult: ProcessStudentMessageResult;
+}
 
 /**
  * 教学回合原子提交（Phase 3.2.2 阶段化）：
@@ -14,12 +35,13 @@ import { runCommitSideEffects } from './teaching-turn-engine.commit-effects';
  * 事务边界、日志字段与返回语义与拆分前一致：状态先提交（committed=true），
  * 证据与异步副作用只在提交成功后执行，失败不回头影响已提交状态。
  */
-export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ result: any; committed: boolean }> {
+export async function commitTeachingTurn(ctx: Record<string, unknown>): Promise<{ result: ProcessStudentMessageResult; committed: boolean }> {
   await prepareCommitState(ctx);
-  applyCheckpointLifecycle(ctx);
+  applyCheckpointLifecycle(ctx as unknown as Parameters<typeof applyCheckpointLifecycle>[0]);
   finalizeCommitResult(ctx);
 
-  const { sessionId, session, options, operationClaim, deferredEvidence, persistedMessages, mergedKnowledge, teachingState, baseResult } = ctx;
+  const { sessionId, session, options, operationClaim, deferredEvidence, persistedMessages, mergedKnowledge, teachingState, baseResult } =
+    ctx as unknown as CommitTeachingTurnContext;
   let committed = false;
 
   await teachingSessionRepository.commitTurnState(sessionId, operationClaim.operationId, {
@@ -38,8 +60,8 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
             idempotencyKey: options.idempotencyKey,
             attemptToken: options.idempotencyAttemptToken,
             result: options.settlementResult
-              ? options.settlementResult(baseResult as unknown as Record<string, any>)
-              : baseResult as unknown as Record<string, any>,
+              ? options.settlementResult(baseResult as unknown as Record<string, unknown>) as Record<string, unknown>
+              : baseResult as unknown as Record<string, unknown>,
             revision: baseResult.revision,
           },
         }
@@ -64,6 +86,6 @@ export async function commitTeachingTurn(ctx: Record<string, any>): Promise<{ re
   }
 
   // 提交后旁路：假设推演判定、误解台账、ktEstimate EMA、课堂回合观测，均 best-effort。
-  await runCommitSideEffects(ctx, baseResult);
+  await runCommitSideEffects(ctx, baseResult as unknown as Record<string, unknown>);
   return { result: baseResult, committed };
 }

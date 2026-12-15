@@ -13,7 +13,7 @@
  * 所以这里 mock 也直接用 requireActual 真默认配置——路径一旦被改坏（如旧的
  * `goalFinalPayload.xxx` 文案），本套用例会立刻红。
  */
-import { buildGoalPathVisibleSummary, normalizeDeadlineDate } from '../goal-path-visible-summary';
+import { buildGoalPathVisibleSummary, normalizeDeadlineDate, type GoalPathVisibleSummary } from '../goal-path-visible-summary';
 
 jest.mock('../../agents/agent-config.service', () => {
   const actual = jest.requireActual('../../agents/agent-config.service');
@@ -28,6 +28,7 @@ jest.mock('../../../utils/logger', () => ({
 }));
 
 import pathOrchestrator from '../../../coordinators/path.coordinator';
+import type { NormalizedPathInputV1 } from '../../../coordinators/path.coordinator.types';
 
 describe('normalizeDeadlineDate（绝对日期归一化）', () => {
   it('YYYY-MM-DD 合法日期原样返回', () => {
@@ -99,8 +100,7 @@ describe('buildGoalPathVisibleSummary · deadline_date 透传（P0.1）', () => 
 });
 
 describe('path.coordinator · 模型绝对日期优先，正则启发式兜底（P0.1）', () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 探针/测试：visibleSummary 形状内在动态（对齐 path.coordinator.material.test 先例）
-  const baseVisible = (over: Record<string, unknown>): any => ({
+  const baseVisible = (over: Record<string, unknown>): GoalPathVisibleSummary => ({
     surfaceGoal: '三个月后考试',
     realProblem: '备考时间不够',
     resources: {
@@ -115,7 +115,7 @@ describe('path.coordinator · 模型绝对日期优先，正则启发式兜底�
     },
     successCriteria: null,
     confirmedProposal: null,
-  });
+  } as unknown as GoalPathVisibleSummary);
 
   it('有模型日期：deadline 精确落模型日期，不再按「三个月」相对推算', async () => {
     const result = await pathOrchestrator.previewNormalizedGoalInput({
@@ -185,8 +185,7 @@ describe('path.coordinator · 模型绝对日期优先，正则启发式兜底�
  * 归一化/透传层必须能识别，否则「有期限/无期限」在 visibleSummary 与 coordinator 两处漂移。
  */
 describe('R8 · time_dimensions.deadlineDate 镜像源', () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 探针/测试：visibleSummary 形状内在动态
-  const visibleWith = (over: Record<string, unknown>): any => ({
+  const visibleWith = (over: Record<string, unknown>): GoalPathVisibleSummary => ({
     surfaceGoal: '随便学学',
     realProblem: null,
     resources: {
@@ -201,7 +200,7 @@ describe('R8 · time_dimensions.deadlineDate 镜像源', () => {
     },
     successCriteria: null,
     confirmedProposal: null,
-  });
+  } as unknown as GoalPathVisibleSummary);
   it('visibleSummary：只有 time_dimensions.deadlineDate 也进 resources.deadlineDate 与 timeDimensions', () => {
     const visible = buildGoalPathVisibleSummary({
       understanding: {
@@ -242,7 +241,7 @@ describe('R8 · time_dimensions.deadlineDate 镜像源', () => {
         },
       },
     } as Parameters<typeof pathOrchestrator.previewNormalizedGoalInput>[0]);
-    const normalized = result.userProfile?.normalizedInput;
+    const normalized = result.userProfile?.normalizedInput as unknown as NormalizedPathInputV1 | null | undefined;
     expect(normalized?.timeDimensions?.objectiveScopeHours).toBe(18);
     expect(normalized?.timeDimensions?.deadlineDate).toBe('2027-01-05');
     expect(normalized?.timeDimensions?.timeModelVersion).toBe(2);
@@ -264,7 +263,7 @@ describe('R8 · time_dimensions.deadlineDate 镜像源', () => {
         },
       },
     } as Parameters<typeof pathOrchestrator.previewNormalizedGoalInput>[0]);
-    const normalized = result.userProfile?.normalizedInput;
+    const normalized = result.userProfile?.normalizedInput as unknown as NormalizedPathInputV1 | null | undefined;
     expect(normalized?.timeDimensions?.objectiveScopeHours).toBe(20);
     expect(normalized?.timeDimensions?.deadlineDate).toBeNull();
     expect(result.deadline).toBeUndefined();

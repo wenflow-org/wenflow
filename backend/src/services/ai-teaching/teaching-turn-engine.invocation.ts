@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 拆分自 teaching-turn-engine.ts（冻结文件）的上下文装配层，any 基线平移，待上下文 DTO 专项收敛 */
 /**
  * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
  *
@@ -44,10 +43,57 @@ import {
   extractTeachingPromptDebug,
 } from './teaching-turn-shared';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
-import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
+import type { TeachingKnowledgePointState, TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingTurnContext } from './teaching-turn-engine.context';
+import type { TeachingScenarioContext } from './TeachingContextBuilder';
+import type { SessionArtifacts } from './checkpoint-shared';
+import type { LessonContract, LessonReport } from './lesson-contract';
+import type { LessonPhaseTurnView } from './lesson-phase';
+import type { TeachingCheckpoint } from './teaching-checkpoint';
+import type { TeachingPrecheck } from './teaching-precheck.service';
+import type { VisualOpportunity } from './teaching-visual.cues';
+import type { BoardState } from './board-state';
+import type { AnchorProbePlan } from '../learner/anchor-probe';
+import type { StudentLinkOutcome, StudentLinkPlan } from './teaching-supplement.service';
 
-export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = ctx;
+interface InvokeTeachingSkillContext extends TeachingTurnContext {
+  session: TeachingSessionRecord;
+  context: TeachingScenarioContext;
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: Record<string, unknown> & {
+    classroomEventHistory?: unknown;
+    pendingCheckpoint?: unknown;
+  };
+  sessionArtifacts: SessionArtifacts;
+  lessonContract: LessonContract;
+  previousLessonReport: LessonReport | undefined;
+  isResumeContinue: boolean;
+  effectiveInitialKnowledgeState: unknown;
+  frozenKnowledgeState: TeachingKnowledgePointState[];
+  submittedCheckpoint: TeachingCheckpoint | null;
+  submittedCheckpointAttempts: number;
+  checkpointCorrectAnswer: string | null;
+  exitTicketVerdict: { passed: boolean; detail: string | null } | null;
+  exitTicketAttempts: number;
+  exitTicketCorrectAnswer: string | null;
+  phaseView: LessonPhaseTurnView | null;
+  promptPrecheck: TeachingPrecheck | null;
+  precheck: TeachingPrecheck | null;
+  schemaHypothesis: { active: boolean; sinceMessages?: number };
+  independentGapKcs: string[];
+  previousTeachingAssistantCount: number;
+  supplementPromotion: { slot: SupplementSlot | null; payload: ReturnType<typeof buildSupplementPayload> };
+  resumedEvent: unknown;
+  visualOpportunity: VisualOpportunity | null;
+  boardForTurn: BoardState | null;
+  anchorTarget: AnchorProbePlan | null;
+  linkPlan: StudentLinkPlan;
+  studentLinkOutcome: StudentLinkOutcome | null;
+}
+
+export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<void> {
+  const c = ctx as unknown as InvokeTeachingSkillContext;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = c;
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。

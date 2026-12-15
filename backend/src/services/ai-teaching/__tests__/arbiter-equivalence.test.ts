@@ -132,7 +132,7 @@ function buildCases(): Array<{ label: string; input: TurnPrecheckArbitrationInpu
               for (const lessonPhaseDirective of lessonPhaseDirectives) {
                 cases.push({
                   label: JSON.stringify({
-                    flags: precheck ? FLAG_KEYS.filter((key) => (precheck as any)[key] === true) : 'null',
+                    flags: precheck ? FLAG_KEYS.filter((key) => (precheck as unknown as Record<string, unknown>)[key] === true) : 'null',
                     baseEmitCheckpoint, hasTaskMaterial, baseMaterialVisibilityIssue,
                     verdictKind, activeHypothetical, lessonPhaseDirective,
                   }),

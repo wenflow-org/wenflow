@@ -16,16 +16,29 @@ const mockCallPrompt = jest.fn();
 const mockRecordDegradation = jest.fn();
 
 // 会话状态（整包读改写模拟）
-let conversationRecord: any;
+interface ConversationRecord {
+  id: string;
+  userId: string;
+  description: string;
+  stage: string;
+  status: string;
+  revision: number;
+  learningPathId: string | null;
+  collectedData: string;
+  messages?: string;
+  [key: string]: unknown;
+}
+
+let conversationRecord: ConversationRecord;
 
 const mockGoalFindFirst = jest.fn(async () => conversationRecord);
 const mockGoalFindUnique = jest.fn(async () => conversationRecord);
-const mockGoalUpdateMany = jest.fn(async ({ data }: any) => {
+const mockGoalUpdateMany = jest.fn(async ({ data }: { data?: { collectedData?: string; messages?: string; stage?: string } }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   if (data?.messages) conversationRecord.messages = data.messages;
   return { count: 1 };
 });
-const mockGoalUpdate = jest.fn(async ({ data }: any) => {
+const mockGoalUpdate = jest.fn(async ({ data }: { data?: { collectedData?: string } }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   return conversationRecord;
 });
@@ -33,7 +46,7 @@ const mockGoalUpdate = jest.fn(async ({ data }: any) => {
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: async (cb: any) => cb({
+    $transaction: async (cb: (tx: unknown) => unknown) => cb({
       goal_conversations: {
         findUnique: async () => conversationRecord,
         update: mockGoalUpdate,
@@ -49,7 +62,7 @@ jest.mock('../../../config/database', () => ({
     learning_paths: {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: any) => ({ id: data.id, status: 'generating' })),
+      create: jest.fn(async ({ data }: { data: { id: string } }) => ({ id: data.id, status: 'generating' })),
     },
   },
 }));
@@ -58,24 +71,24 @@ jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => mockPlatformSettingFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockPlatformSettingFindUnique(...args),
     },
   },
 }));
 
 jest.mock('../../../skills', () => ({
   __esModule: true,
-  executeSkill: (...args: any[]) => mockExecuteSkill(...args),
+  executeSkill: (...args: unknown[]) => mockExecuteSkill(...args),
 }));
 // 确认单通道不再调用任何语义裁决；保留 callPrompt/recordDegradation mock，
 // 防止任何旁路 LLM 调用打真网关（历史 fail-open 链用例已随裁决退役）。
 jest.mock('../../../composers/prompt-composer', () => ({
   ...jest.requireActual('../../../composers/prompt-composer'),
-  callPrompt: (...args: any[]) => mockCallPrompt(...args),
+  callPrompt: (...args: unknown[]) => mockCallPrompt(...args),
 }));
 jest.mock('../../../skills/degradation-telemetry', () => ({
   __esModule: true,
-  recordDegradation: (...args: any[]) => mockRecordDegradation(...args),
+  recordDegradation: (...args: unknown[]) => mockRecordDegradation(...args),
   degradationCause: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 jest.mock('../../../skills/goal-conversation', () => ({
@@ -85,27 +98,28 @@ jest.mock('../../../skills/goal-conversation', () => ({
 jest.mock('../../../coordinators/path.coordinator', () => ({
   __esModule: true,
   default: {
-    runGoalAsync: (...args: any[]) => mockRunGoalAsync(...args),
-    generateFromGoal: (...args: any[]) => mockGenerateFromGoal(...args),
+    runGoalAsync: (...args: unknown[]) => mockRunGoalAsync(...args),
+    generateFromGoal: (...args: unknown[]) => mockGenerateFromGoal(...args),
   },
 }));
 jest.mock('../../field-dispatcher', () => ({
   __esModule: true,
-  assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
+  assembleGoalHandoff: (...args: unknown[]) => mockAssembleGoalHandoff(...args),
 }));
 // 捕获交接源：确认轮之后 path 请求里的 visibleSummary 必须带上累计 needsMaterial
-const mockVisibleSummary = jest.fn((...args: any[]) => ({
-  needsMaterial: args[0]?.understanding?.needsMaterial ?? null,
+type VisibleSummaryInput = { understanding?: { needsMaterial?: unknown } } | undefined;
+const mockVisibleSummary = jest.fn((input?: VisibleSummaryInput) => ({
+  needsMaterial: input?.understanding?.needsMaterial ?? null,
 }));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,
-  buildGoalPathVisibleSummary: (...args: any[]) => mockVisibleSummary(...args),
+  buildGoalPathVisibleSummary: (...args: [input?: VisibleSummaryInput]) => mockVisibleSummary(...args),
 }));
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
   default: {
-    claimPathCoreGeneration: (...args: any[]) => mockClaimPathCoreGeneration(...args),
-    markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
+    claimPathCoreGeneration: (...args: unknown[]) => mockClaimPathCoreGeneration(...args),
+    markActiveGenerationFailed: (...args: unknown[]) => mockMarkActiveGenerationFailed(...args),
   },
 }));
 jest.mock('../../security/sandbox-resolver.service', () => ({
@@ -114,7 +128,7 @@ jest.mock('../../security/sandbox-resolver.service', () => ({
 }));
 jest.mock('../../../events/contracts', () => ({
   __esModule: true,
-  createDomainEvent: jest.fn((input: any) => input),
+  createDomainEvent: jest.fn((input: unknown) => input),
 }));
 jest.mock('../../../events/outbox.repository', () => ({
   __esModule: true,
@@ -129,7 +143,7 @@ import goalConversationService from '../goal-conversation.service';
 function buildAiResponse(overrides: {
   userVisible?: string;
   understanding?: Record<string, unknown>;
-  confirmedProposal?: any;
+  confirmedProposal?: unknown;
   stage?: string;
 }) {
   return {
@@ -216,7 +230,7 @@ describe('Goal 确认单通道（仅 UI 按钮 confirmProposal flag，不走打�
     expect(result.internal.core.stage).toBe('proposing');
     // 用户与 AI 消息都落库（普通回合链路）
     const persisted = JSON.parse(conversationRecord.collectedData);
-    const roles = persisted.messages.map((m: any) => m.role);
+    const roles = persisted.messages.map((m: { role: string }) => m.role);
     expect(roles).toEqual(expect.arrayContaining(['user', 'ai']));
   });
 

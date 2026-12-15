@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
 import learningStateService from '../services/learning/learning-state.service';
@@ -58,7 +57,7 @@ export const teachingMessagesUserLimiter = rateLimit({
   message: { success: false, error: { message: '消息发送过于频繁，请稍后重试', code: 'RATE_LIMITED', status: 429 } },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: any) => req.user?.userId || ipKeyGenerator(req.ip, 56),
+  keyGenerator: (req) => req.user?.userId || ipKeyGenerator(req.ip ?? '', 56),
 });
 
 /**
@@ -78,7 +77,7 @@ export const requireExpectedRevision = (value: unknown): number => {
   const revision = parseExpectedRevision(value);
   if (revision === undefined) {
     const error = new Error('缺少有效的课堂 revision');
-    (error as any).code = 'TEACHING_REVISION_REQUIRED';
+    (error as { code?: string }).code = 'TEACHING_REVISION_REQUIRED';
     throw error;
   }
   return revision;
@@ -156,7 +155,7 @@ export const requireIdempotencyKey = (value: unknown): string => {
       sample: typeof value === 'string' ? value.slice(0, 32) : typeof value,
     });
     const error = new Error('缺少有效的 Idempotency-Key');
-    (error as any).code = 'FINALIZATION_IDEMPOTENCY_KEY_REQUIRED';
+    (error as { code?: string }).code = 'FINALIZATION_IDEMPOTENCY_KEY_REQUIRED';
     throw error;
   }
   return key;
@@ -167,10 +166,10 @@ export const requireIdempotencyKey = (value: unknown): string => {
  * 调用方应立即 return；false 表示本次请求拿到了处理权，继续执行业务。
  */
 export const resolveIdempotentReservation = (
-  res: any,
+  res: Response,
   reservation: Awaited<ReturnType<typeof reserveTeachingOperation>>,
   wantsStream: boolean,
-  projectReplay?: (result: Record<string, any>) => Record<string, any>
+  projectReplay?: (result: Record<string, unknown>) => Record<string, unknown>
 ): boolean => {
   if (reservation.kind === 'in_flight') {
     res.setHeader('Retry-After', '2');
@@ -210,7 +209,7 @@ export const settleIdempotentOperation = async (
     idempotencyKey: string;
     /** reserve/takeover 返回的 fencing token；旧 attempt 的迟到结算写 0 行 */
     attemptToken?: string;
-    result?: Record<string, any>;
+    result?: Record<string, unknown>;
     revision?: number | null;
     errorCode?: string;
   }
@@ -241,11 +240,18 @@ export const settleIdempotentOperation = async (
   }
 };
 
-export const resolveTeachingError = (error: any, fallbackMessage: string): { status: number; code: string; message: string } => {
+export const resolveTeachingError = (error: unknown, fallbackMessage: string): { status: number; code: string; message: string } => {
+  const errorRecord = error && typeof error === 'object'
+    ? error as { status?: unknown; code?: unknown }
+    : null;
   const message = error instanceof Error ? error.message : String(error || fallbackMessage);
-  const hasExplicitClientStatus = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
-  let status = hasExplicitClientStatus ? error.status : 500;
-  let code = typeof error?.code === 'string' && error.code.trim().length > 0 ? error.code : 'INTERNAL_ERROR';
+  const hasExplicitClientStatus = typeof errorRecord?.status === 'number'
+    && Number.isInteger(errorRecord.status)
+    && errorRecord.status >= 400
+    && errorRecord.status < 500;
+  let status = hasExplicitClientStatus ? errorRecord.status as number : 500;
+  const rawCode = errorRecord?.code;
+  let code = typeof rawCode === 'string' && rawCode.trim().length > 0 ? rawCode : 'INTERNAL_ERROR';
 
   // 类型化错误码优先于中文文案启发式，避免修改错误提示语意外改变 HTTP 状态码契约
   if (hasExplicitClientStatus && code !== 'INTERNAL_ERROR') {
@@ -287,7 +293,7 @@ export const resolveTeachingError = (error: any, fallbackMessage: string): { sta
   return { status, code, message: status >= 500 ? fallbackMessage : message };
 };
 
-export const sendTeachingError = (res: any, error: any, fallbackMessage: string) => {
+export const sendTeachingError = (res: Response, error: unknown, fallbackMessage: string) => {
   const { status, code, message } = resolveTeachingError(error, fallbackMessage);
   const details = error instanceof AppError
     && error.details
@@ -307,7 +313,7 @@ export const sendTeachingError = (res: any, error: any, fallbackMessage: string)
 };
 
 /** 回合失败留痕（174-2）：此前时间线上只有 turn.committed。失败不推进 revision → 记基线 revision；流式/非流式共用。 */
-export const recordTurnFailed = (sessionId: string, revision: number, error: any, streamed: boolean) => {
+export const recordTurnFailed = (sessionId: string, revision: number, error: unknown, streamed: boolean) => {
   const { code, message } = resolveTeachingError(error, '处理消息失败');
   return recordSessionEvent({ sessionId, kind: 'turn.failed', actor: 'system', status: 'failed', revision, payload: { code, message, streamed } });
 };
@@ -325,7 +331,7 @@ export const sendValidationError = (_res: unknown, message: string) => {
  * 业务失败统一以 event: error 带内下发。
  * 事件名/载荷以 `@wenflow/contracts` 的 SSE DTO 为准（运行时不引入契约模块）。
  */
-export const writeSseEvent = (res: any, event: SseEventName, data: unknown) => {
+export const writeSseEvent = (res: Response, event: SseEventName, data: unknown) => {
   if (!res || res.destroyed || res.writableEnded) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 };
@@ -336,7 +342,7 @@ export const writeSseEvent = (res: any, event: SseEventName, data: unknown) => {
  * 与上层停滞看门狗（#128：健康慢回合此前在 90s 被看门狗整段误杀，CALLER_ABORTED）。
  */
 const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
-export const startSseHeartbeat = (res: any) => {
+export const startSseHeartbeat = (res: Response) => {
   const timer = setInterval(() => {
     if (!res || res.destroyed || res.writableEnded) return;
     res.write(': hb\n\n');
@@ -363,10 +369,12 @@ export const safeParseJson = (raw: string): unknown => {
 };
 
 /** 消息端点统一响应载荷（流式 final 事件与非流式 JSON 共用） */
-export const buildMessageResultData = (result: any, synthetic: boolean): Record<string, unknown> => {
+export const buildMessageResultData = (result: Record<string, unknown>, synthetic: boolean): Record<string, unknown> => {
   // 幂等重放可能读到旧账本行（改造前存的是已投影载荷）：这里必须容忍缺字段，
   // 否则升级后第一次重放旧 key 就 500。
-  const analysis = (result?.analysis && typeof result.analysis === 'object') ? result.analysis : {};
+  const analysis = (result?.analysis && typeof result.analysis === 'object')
+    ? result.analysis as Record<string, unknown>
+    : {};
   if (synthetic) {
     /**
      * 合成用户（全流程 VL）载荷：只给**学生在教室里真的看得见/用得上**的东西。
@@ -376,22 +384,23 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
      * 内部推理（analysis / strategies / promptDebug）仍然不下发；检查点/契约/终检
      * 统一走 `stripCheckpointAnswerKeys`，答案键不回流学习者。
      */
-    const syntheticCheckpoint = result.checkpoint ? stripCheckpointAnswerKeys(result.checkpoint) : null
-    const syntheticExitTicket = result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null
-    const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null
-    const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null
-    const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch) : null
+    const syntheticCheckpoint = result.checkpoint ? stripCheckpointAnswerKeys(result.checkpoint as object) : null
+    const syntheticExitTicket = result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket as object) : null
+    const syntheticLessonContract = result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract as object) : null
+    const syntheticLessonReport = result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport as object) : null
+    const syntheticBranch = result.branch ? stripCheckpointAnswerKeys(result.branch as object) : null
     /**
      * 收束确认面板（2026-12-10）：合成用户和真人看到的是同一张卡。
      * 此前白名单漏了这一项，虚拟学习者整局都收不到面板，runner 只能退回
      * 「自评做完 + 别问了」结算——等于没看卡就被扣成完成（走查实锤）。
      */
+    const closureProposal = result.closureProposal as Record<string, unknown> | null | undefined
     const syntheticClosureProposal = result.closureProposal
       ? {
-          kind: result.closureProposal.kind,
-          title: result.closureProposal.title,
-          lines: Array.isArray(result.closureProposal.lines) ? result.closureProposal.lines : [],
-          revision: result.closureProposal.revision,
+          kind: closureProposal?.kind,
+          title: closureProposal?.title,
+          lines: Array.isArray(closureProposal?.lines) ? closureProposal.lines : [],
+          revision: closureProposal?.revision,
         }
       : null
     return {
@@ -405,18 +414,24 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
       peerFollowUpQuestions: result.peerTriggered && Array.isArray(result.peerFollowUpQuestions) ? result.peerFollowUpQuestions : [],
       // 课堂白板：结构图 / 位置线图 / 配图（配图只给 url/caption/kind，不带生成 prompt 与服务商信息）
       images: Array.isArray(result.images)
-        ? result.images.map((image: any) => ({
-            url: image?.url,
-            caption: image?.caption ?? null,
-            kind: image?.kind ?? null,
-          })).filter((image: any) => typeof image.url === 'string' && image.url)
+        ? result.images.map((rawImage: unknown) => {
+            const image = (rawImage && typeof rawImage === 'object' ? rawImage : {}) as Record<string, unknown>;
+            return {
+              url: image.url,
+              caption: image.caption ?? null,
+              kind: image.kind ?? null,
+            };
+          }).filter((image) => typeof image.url === 'string' && image.url)
         : [],
       diagrams: Array.isArray(result.diagrams)
-        ? result.diagrams.map((diagram: any) => ({
-            engine: diagram?.engine,
-            code: diagram?.code,
-            caption: diagram?.caption ?? null,
-          })).filter((diagram: any) => typeof diagram.code === 'string' && diagram.code)
+        ? result.diagrams.map((rawDiagram: unknown) => {
+            const diagram = (rawDiagram && typeof rawDiagram === 'object' ? rawDiagram : {}) as Record<string, unknown>;
+            return {
+              engine: diagram.engine,
+              code: diagram.code,
+              caption: diagram.caption ?? null,
+            };
+          }).filter((diagram) => typeof diagram.code === 'string' && diagram.code)
         : [],
       figures: Array.isArray(result.figures) ? result.figures : [],
       // 持久白板的学生可见面（本轮未重发 figure 时仍要告诉学习者「板上有什么」）
@@ -439,15 +454,21 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
       schemaVersion: 'synthetic-user-v1'
     };
   }
+  const currentState = result.currentState as {
+    lss?: number;
+    ktl?: number;
+    lf?: number;
+    lsb?: number;
+  } | null | undefined;
   return {
     aiResponse: result.aiResponse,
     analysis: buildTurnAnalysisView(analysis),
     state: {
       // 0-10 内部尺度 → 0-100 展示尺度（与 /api/state/current 一致）
-      lss: Math.round((result.currentState?.lss ?? 0) * 10),
-      ktl: Math.round((result.currentState?.ktl ?? 0) * 10),
-      lf: Math.round((result.currentState?.lf ?? 0) * 10),
-      lsb: Math.round((result.currentState?.lsb ?? 0) * 10),
+      lss: Math.round((currentState?.lss ?? 0) * 10),
+      ktl: Math.round((currentState?.ktl ?? 0) * 10),
+      lf: Math.round((currentState?.lf ?? 0) * 10),
+      lsb: Math.round((currentState?.lsb ?? 0) * 10),
     },
     strategies: Array.isArray(result.strategies) ? result.strategies : [],
     knowledgePoint: result.knowledgePoint ?? null,
@@ -480,10 +501,10 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
     // 课堂契约/报告/终检/支线随回合下发（2026-11-22 走查实锤：前端本就读这四个字段更新
     // 契约卡与完成门，白名单漏列导致实时回合永远收不到，只能靠刷新后 /detail 补回）。
     // 答案键剥离与 /detail 的 teachingState 出口同一把深剥离，learners 侧不泄露裁决键。
-    lessonContract: result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract) : null,
-    lessonReport: result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport) : null,
-    exitTicket: result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket) : null,
-    branch: result.branch ? stripCheckpointAnswerKeys(result.branch) : null,
+    lessonContract: result.lessonContract ? stripCheckpointAnswerKeys(result.lessonContract as object) : null,
+    lessonReport: result.lessonReport ? stripCheckpointAnswerKeys(result.lessonReport as object) : null,
+    exitTicket: result.exitTicket ? stripCheckpointAnswerKeys(result.exitTicket as object) : null,
+    branch: result.branch ? stripCheckpointAnswerKeys(result.branch as object) : null,
     // 课堂阶段摘要（课堂阶段协议，2026-11-26）：学生端顶部阶段条消费；协议未生效为 null
     lessonPhase: result.lessonPhase ?? null,
     revision: result.revision,
@@ -492,8 +513,8 @@ export const buildMessageResultData = (result: any, synthetic: boolean): Record<
 
 /** 流式消息处理：SSE 逐字推送 aiResponse，final 事件带完整 MessageResult */
 export const handleStreamingMessage = async (
-  req: any,
-  res: any,
+  req: Request,
+  res: Response,
   sessionId: string,
   message: string,
   expectedRevision: number,
@@ -550,8 +571,10 @@ export const handleStreamingMessage = async (
     }
     writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
     writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
-  } catch (error: any) {
-    const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
+  } catch (error) {
+    const errorCode = error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : 'TEACHING_MESSAGE_FAILED';
     if (idempotencyKey) {
       await settleIdempotentOperation('fail', {
         sessionId,
@@ -571,8 +594,8 @@ export const handleStreamingMessage = async (
 
 /** 通用流式 Session 出口（开场白 / 伴学）：final 事件携带业务 data 整包 */
 export const handleStreamingSession = async (
-  req: any,
-  res: any,
+  req: Request,
+  res: Response,
   task: () => Promise<Record<string, unknown>>,
   sessionId?: string,
   /**
@@ -608,7 +631,7 @@ export const handleStreamingSession = async (
     const data = await task();
     writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
     writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
-  } catch (error: any) {
+  } catch (error) {
     const { status, code, message: errorMessage } = resolveTeachingError(error, '处理失败');
     writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
   } finally {

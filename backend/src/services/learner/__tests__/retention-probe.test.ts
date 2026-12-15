@@ -2,6 +2,7 @@
  * 延迟保持探针（2026-11-19）单测：
  * 窗口/散列、目标选择、到期判定、幂等排期、失败降级与答案键不下发。
  */
+import type { LessonReport } from '../../ai-teaching/lesson-contract';
 import {
   RETENTION_PROBE_FAILED_MASTERY,
   RETENTION_PROBE_MAX_HOURS,
@@ -100,7 +101,7 @@ describe('retentionProbeDelayHours / window', () => {
 describe('selectRetentionProbeConcepts', () => {
   it('优先独立证据 KC，再 mastered，再高进度 learning；去重、跳过占位、上限 3', () => {
     const picked = selectRetentionProbeConcepts({
-      lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句'] } as any,
+      lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句'] } as unknown as LessonReport,
       knowledgeState: [
         { name: '识别隐含前提', status: 'mastered', progress: 100 },
         { name: '已掌握点', status: 'mastered', progress: 100 },
@@ -129,7 +130,7 @@ describe('RetentionProbeService.scheduleForSession', () => {
       subject: '法律',
       topic: '违约金',
       taskTitle: '拆解条款',
-      lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句'] } as any,
+      lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句'] } as unknown as LessonReport,
       knowledgeState: [{ name: '已掌握点', status: 'mastered', progress: 100 }],
       lessonAt: T0,
     };
@@ -158,7 +159,7 @@ describe('RetentionProbeService.answer', () => {
       sessionId: 's1',
       pathId: 'p1',
       taskId: 't1',
-      lessonReport: { independentKcs: ['识别隐含前提'] } as any,
+      lessonReport: { independentKcs: ['识别隐含前提'] } as unknown as LessonReport,
       lessonAt: T0,
     });
     const row = Array.from(rows.values())[0];

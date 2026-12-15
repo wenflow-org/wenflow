@@ -41,7 +41,9 @@ function basePayload() {
 
 async function run(extra: Record<string, unknown>) {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: {
+    normalizeOutput: (payload: unknown, input: TeachingTurnInput) => unknown;
+  }) => ({
     success: true,
     output: spec.normalizeOutput({ ...basePayload(), ...extra }, INPUT),
     runtimeEnvelope: null,

@@ -133,7 +133,7 @@ describe('path-task-design 资料引用软校验', () => {
 });
 
 describe('path-task-design 材料语义判定（生成流程里的模型判定 + 带反馈重试）', () => {
-  function generationResult(subtasks: any[]) {
+  function generationResult(subtasks: Array<{ title: string; description: string; [key: string]: unknown }>) {
     return {
       success: true,
       output: { subtasks },

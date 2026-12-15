@@ -12,7 +12,33 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+interface TestRequest {
+  query: Record<string, unknown>
+}
+
+interface TestResponseBody {
+  data: {
+    logs: Array<{ id: string }>
+    stats: { latencyPercentiles: { p50: number; p99: number } }
+  }
+}
+
+interface TestResponse {
+  statusCode: number
+  body: TestResponseBody
+  status: jest.Mock
+  json: jest.Mock
+}
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: RouteHandler }>
+  }
+}
+
+type RouteHandler = (req: TestRequest, res: TestResponse, next: jest.Mock) => Promise<unknown> | unknown
 
 const findMany = jest.fn()
 const count = jest.fn()
@@ -54,28 +80,33 @@ import platformRouter, {
   refreshExecLogsCache,
 } from '../platform'
 
-function getRouteHandler(router: any, path: string, method: string): RouteHandler {
-  const layer = router.stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
+function getRouteHandler(router: unknown, path: string, method: string): RouteHandler {
+  const layer = (router as { stack: RouteLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
   )
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
-function createResponse() {
-  const res: any = { statusCode: 200, body: undefined }
+function createResponse(): TestResponse {
+  const res: TestResponse = {
+    statusCode: 200,
+    body: undefined as unknown as TestResponseBody,
+    status: jest.fn(),
+    json: jest.fn()
+  }
   res.status = jest.fn((code: number) => {
     res.statusCode = code
     return res
   })
-  res.json = (payload: any) => {
-    res.body = payload
+  res.json = jest.fn((payload: unknown) => {
+    res.body = payload as TestResponseBody
     return res
-  }
+  })
   return res
 }
 
-async function run(handler: RouteHandler, req: any): Promise<any> {
+async function run(handler: RouteHandler, req: TestRequest): Promise<TestResponse> {
   const res = createResponse()
   await handler(req, res, jest.fn())
   return res
@@ -121,7 +152,7 @@ beforeEach(() => {
 
 describe('执行日志缓存读路径（2026-10-04 性能批四段）', () => {
   it('冷键请求完成重算并填缓存；新鲜窗内第二次请求直接命中、零查询', async () => {
-    findMany.mockResolvedValue([makeRow('log-1')] as any)
+    findMany.mockResolvedValue([makeRow('log-1')])
 
     const res1 = await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), { query: { ...WARM_SHAPE_QUERY } })
     expect(res1.statusCode).toBe(200)
@@ -140,12 +171,12 @@ describe('执行日志缓存读路径（2026-10-04 性能批四段）', () => {
   })
 
   it('状态筛选只收窄列表：耗时窄列查询剔除 success/timeout 子句（失败态 P50/P99 不清空）', async () => {
-    findMany.mockResolvedValue([makeRow('log-fail')] as any)
+    findMany.mockResolvedValue([makeRow('log-fail')])
     await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), {
       query: { timeRange: 'week', status: 'failed' },
     })
 
-    const durationCall = findMany.mock.calls.find(([args]: any[]) => {
+    const durationCall = findMany.mock.calls.find(([args]: [{ select?: Record<string, unknown>; where: { success?: unknown; AND?: unknown } }]) => {
       const keys = Object.keys(args?.select ?? {})
       return keys.length === 1 && keys[0] === 'durationMs'
     })
@@ -156,7 +187,7 @@ describe('执行日志缓存读路径（2026-10-04 性能批四段）', () => {
   })
 
   it('过期但有旧值：SWR 立即返回旧值（不等重算），重算落地后下一次命中新值', async () => {
-    findMany.mockResolvedValue([makeRow('log-old')] as any)
+    findMany.mockResolvedValue([makeRow('log-old')])
     await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), { query: { ...WARM_SHAPE_QUERY } })
 
     __expireExecLogsCachesForTests()
@@ -179,10 +210,10 @@ describe('执行日志缓存读路径（2026-10-04 性能批四段）', () => {
   })
 
   it('周期刷新必须 force：TTL 内也重算替换（防定时刷新变 no-op）', async () => {
-    findMany.mockResolvedValue([makeRow('v1')] as any)
+    findMany.mockResolvedValue([makeRow('v1')])
     await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), { query: { ...WARM_SHAPE_QUERY } })
 
-    findMany.mockResolvedValue([makeRow('v2')] as any)
+    findMany.mockResolvedValue([makeRow('v2')])
     await refreshExecLogsCache()
 
     const res = await run(getRouteHandler(platformRouter, '/agents/logs', 'get'), { query: { ...WARM_SHAPE_QUERY } })

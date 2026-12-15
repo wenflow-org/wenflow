@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造 spec 载荷 */
 /**
  * 板书 × 课堂阶段协议（2026-11-26）。
  *
@@ -19,6 +18,35 @@ import {
   resolveBoardMaterial,
   revealBoardTo,
 } from '../board-lesson';
+
+interface MatrixCell {
+  r: number;
+  c?: number;
+  t?: string;
+  tone?: string;
+  [key: string]: unknown;
+}
+
+interface MatrixSpec {
+  cells: MatrixCell[];
+  rowLabels: string[];
+  rowRevealed: boolean[];
+  rowSegments?: number[];
+  [key: string]: unknown;
+}
+
+interface StripSpec {
+  frames: Array<{ label: string; items: string[]; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+function asMatrixSpec(spec: Record<string, unknown>): MatrixSpec {
+  return spec as unknown as MatrixSpec;
+}
+
+function asStripSpec(spec: Record<string, unknown>): StripSpec {
+  return spec as unknown as StripSpec;
+}
 
 const BIO_TABLE = {
   kind: 'matrix',
@@ -101,7 +129,7 @@ describe('board-lesson：按段露出（一块板管一节课）', () => {
 
   it('骨架态：只有行列名，格子全空', () => {
     const skeleton = revealBoardTo(board, 0);
-    const spec = skeleton.figure!.maskedSpec as any;
+    const spec = asMatrixSpec(skeleton.figure!.maskedSpec);
     expect(spec.cells).toEqual([]);
     expect(spec.rowRevealed).toEqual([false, false, false]);
     expect(spec.rowLabels).toEqual(BIO_TABLE.spec.rowLabels);
@@ -109,18 +137,18 @@ describe('board-lesson：按段露出（一块板管一节课）', () => {
   });
 
   it('讲一段露一行：第 2 段时前两行可见、第三行还不存在', () => {
-    const spec = revealBoardTo(board, 2).figure!.maskedSpec as any;
+    const spec = asMatrixSpec(revealBoardTo(board, 2).figure!.maskedSpec);
     expect(spec.rowRevealed).toEqual([true, true, false]);
-    expect(spec.cells.filter((cell: any) => cell.r === 2)).toEqual([]);
-    expect(spec.cells.filter((cell: any) => cell.r === 1).map((cell: any) => cell.t)).toEqual(['线粒体基质', '2 丙酮酸 + 6 H₂O', '6 CO₂ + 20[H]', '少量']);
+    expect(spec.cells.filter((cell) => cell.r === 2)).toEqual([]);
+    expect(spec.cells.filter((cell) => cell.r === 1).map((cell) => cell.t)).toEqual(['线粒体基质', '2 丙酮酸 + 6 H₂O', '6 CO₂ + 20[H]', '少量']);
   });
 
   it('全图态与完整板面一致；原板不被改动', () => {
-    const full = revealBoardTo(board, 3).figure!.maskedSpec as any;
+    const full = asMatrixSpec(revealBoardTo(board, 3).figure!.maskedSpec);
     expect(full.rowRevealed).toEqual([true, true, true]);
     expect(full.cells).toHaveLength(12);
-    expect((board.figure!.maskedSpec as any).rowRevealed).toBeUndefined();
-    expect((board.figure!.maskedSpec as any).cells).toHaveLength(12);
+    expect(asMatrixSpec(board.figure!.maskedSpec).rowRevealed).toBeUndefined();
+    expect(asMatrixSpec(board.figure!.maskedSpec).cells).toHaveLength(12);
   });
 
   it('不同露出程度是不同版本（否则「板没变不重发」会吞掉新一轮露出）', () => {
@@ -134,10 +162,10 @@ describe('board-lesson：按段露出（一块板管一节课）', () => {
       kind: 'state-strip',
       spec: { frames: [{ label: '答一', items: ['定义：勇敢是不退'] }, { label: '顶回', items: ['反例：持盾而退也勇敢'] }], frameSegments: [1, 2] },
     }, { conceal: 'takeaway' });
-    const skeleton = revealBoardTo(strip, 0).figure!.maskedSpec as any;
-    expect(skeleton.frames.map((frame: any) => frame.label)).toEqual(['答一', '顶回']);
+    const skeleton = asStripSpec(revealBoardTo(strip, 0).figure!.maskedSpec);
+    expect(skeleton.frames.map((frame) => frame.label)).toEqual(['答一', '顶回']);
     expect(skeleton.frames[0].items).toEqual([]);
-    const second = revealBoardTo(strip, 1).figure!.maskedSpec as any;
+    const second = asStripSpec(revealBoardTo(strip, 1).figure!.maskedSpec);
     expect(second.frames[0].items).toEqual(['定义：勇敢是不退']);
     expect(second.frames[1].items).toEqual([]);
   });
@@ -147,16 +175,16 @@ describe('board-lesson：按段露出（一块板管一节课）', () => {
      「居然」透出意外…）。改为按行数退化成一行一段，讲一段露一行。 */
   it('没有分段信息的板按行数隐式分段（不再一上来全露）', () => {
     const plain = openBoard('t', { kind: 'matrix', spec: { ...BIO_TABLE.spec, rowSegments: undefined, cells: BIO_TABLE.spec.cells.map((cell) => ({ r: cell.r, c: cell.c, t: cell.t })) } }, { conceal: 'takeaway' });
-    const rows = (plain.figure!.maskedSpec as any).rowLabels.length;
+    const rows = asMatrixSpec(plain.figure!.maskedSpec).rowLabels.length;
     expect(boardSegmentCount(plain.figure!.maskedSpec)).toBe(rows);
-    const first = revealBoardTo(plain, 1).figure!.maskedSpec as any;
+    const first = asMatrixSpec(revealBoardTo(plain, 1).figure!.maskedSpec);
     expect(first.rowRevealed[0]).toBe(true);
     expect(first.rowRevealed.slice(1).every((v: boolean) => v === false)).toBe(true);
-    expect(first.cells.filter((cell: any) => cell.r > 0)).toEqual([]);
+    expect(first.cells.filter((cell) => cell.r > 0)).toEqual([]);
     // 全段：整板可见，且原板不被改动
-    const full = revealBoardTo(plain, rows).figure!.maskedSpec as any;
+    const full = asMatrixSpec(revealBoardTo(plain, rows).figure!.maskedSpec);
     expect(full.rowRevealed.every((v: boolean) => v === true)).toBe(true);
-    expect((plain.figure!.maskedSpec as any).rowRevealed).toBeUndefined();
+    expect(asMatrixSpec(plain.figure!.maskedSpec).rowRevealed).toBeUndefined();
   });
 
   it('行数过多时不强行切段（每行一段会把板切得过碎）', () => {

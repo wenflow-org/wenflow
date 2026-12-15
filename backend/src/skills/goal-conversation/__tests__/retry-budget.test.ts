@@ -41,7 +41,7 @@ describe('Goal Conversation retry budget', () => {
 
     const result = await runWithContext({ retryBudget }, () => goalConversationAgentHandler(
       { goal: '学习 TypeScript', metadata: {} },
-      { userId: 'user-1', conversationHistory: [] } as any,
+      { userId: 'user-1', conversationHistory: [] },
       { maxFormatRetries: 2, systemPromptOverride: '测试提示词' }
     ))
 

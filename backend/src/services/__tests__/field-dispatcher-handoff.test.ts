@@ -36,7 +36,7 @@ const GOAL_SKILL_PATH_HANDOFF_FIELDS = GOAL_PATH_HANDOFF_ROUTINGS
   .filter((r) => r.agentId === 'skill:goal-conversation')
   .map((r) => r.fieldId);
 
-function buildGoalSkillOutput(overrides: Record<string, any> = {}) {
+function buildGoalSkillOutput(overrides: Record<string, unknown> = {}) {
   return {
     userVisible: '我已经了解你的目标了。',
     internal: {

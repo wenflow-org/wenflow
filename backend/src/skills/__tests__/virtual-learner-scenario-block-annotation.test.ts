@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：需要构造"字段缺失/枚举非法"的动态形状，绕过严格类型 */
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
@@ -12,8 +11,21 @@ import {
 } from '../simulation-scenario-designer'
 import { logger } from '../../utils/logger'
 
+interface ScenarioFixture {
+  story: {
+    goalSeed: {
+      primaryBlockType?: string;
+      recurrence?: string;
+      blockTypeEvidence?: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 /** 构造一份通过现有必填校验的最小场景（新标注字段缺失）。 */
-function validScenario(): any {
+function validScenario(): ScenarioFixture {
   return {
     personaSeed: {
       nameHint: '老王',

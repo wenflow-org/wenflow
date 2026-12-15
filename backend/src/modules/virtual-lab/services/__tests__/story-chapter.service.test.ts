@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 契约测试：jest mock 调用项无法索引、storyPool 载荷形状动态（对齐 simulation.memory.test.ts 先例） */
 /**
  * 多故事续章生长（story-chapter.service，2026-10-11 人物立体化）契约测试：
  * - growStoryChapter 幂等：同一 predecessor 已有续章 → 跳过；
@@ -26,14 +25,23 @@ jest.mock('../../../../utils/logger', () => ({ logger: { info: jest.fn(), warn: 
 import { growStoryChapter, onTeachingSessionCompleted, STORY_POOL_MAX, buildStoryDirectionHints, STORY_DIRECTION_MAX } from '../story-chapter.service';
 import { executeSkill } from '../../../../skills';
 
-function profileWith(pool: any[]) {
+interface StoryEntry {
+  id?: string;
+  title?: string;
+  status?: string;
+  progressesFrom?: string;
+  chapterIndex?: number;
+  [key: string]: unknown;
+}
+
+function profileWith(pool: StoryEntry[]) {
   return { id: 'p1', userId: 'u1', profile: JSON.stringify({ storyPool: pool, nameHint: '阿明' }) };
 }
 
-/** 取最近一次 update 写回的 storyPool（原型 mock 调用项类型无法索引，统一 any 化）。 */
-function savedPool(): any[] {
-  const calls = prismaMock.virtual_learner_profiles.update.mock.calls as any[];
-  return JSON.parse(calls[calls.length - 1][0].data.profile).storyPool;
+/** 取最近一次 update 写回的 storyPool（原型 mock 调用项类型无法索引）。 */
+function savedPool(): StoryEntry[] {
+  const calls = prismaMock.virtual_learner_profiles.update.mock.calls as unknown as Array<[{ data: { profile: string } }]>;
+  return JSON.parse(calls[calls.length - 1][0].data.profile).storyPool as StoryEntry[];
 }
 
 beforeEach(() => {
@@ -70,8 +78,8 @@ describe('growStoryChapter', () => {
     expect(res.added).toBe(true);
     expect(res.storyId).toBe('story_new');
     const saved = savedPool();
-    const prev = saved.find((s: any) => s.id === 'story_1');
-    const next = saved.find((s: any) => s.id === 'story_new');
+    const prev = saved.find((s) => s.id === 'story_1');
+    const next = saved.find((s) => s.id === 'story_new');
     expect(prev.status).toBe('completed');
     expect(next.status).toBe('pending');
     expect(next.progressesFrom).toBe('story_1');
@@ -110,7 +118,7 @@ describe('onTeachingSessionCompleted', () => {
     (executeSkill as jest.Mock).mockResolvedValue({ story: { id: 'story_b', title: 'B' } });
     await onTeachingSessionCompleted({ userId: 'u1', learningPathId: 'lp1', wrapupReliable: true });
     const saved = savedPool();
-    expect(saved.some((s: any) => s.id === 'story_b' && s.progressesFrom === 'story_a')).toBe(true);
+    expect(saved.some((s) => s.id === 'story_b' && s.progressesFrom === 'story_a')).toBe(true);
   });
 
   it('无虚拟会话 storyId → 回退取池内最早未完结故事', async () => {
@@ -123,7 +131,7 @@ describe('onTeachingSessionCompleted', () => {
     await onTeachingSessionCompleted({ userId: 'u1', learningPathId: 'lp1', wrapupReliable: true });
     const saved = savedPool();
     // story_b 已有前驱 story_a，故「未完结头」= story_b（无续章），在其后长 story_c
-    expect(saved.some((s: any) => s.id === 'story_c' && s.progressesFrom === 'story_b')).toBe(true);
+    expect(saved.some((s) => s.id === 'story_c' && s.progressesFrom === 'story_b')).toBe(true);
   });
 });
 

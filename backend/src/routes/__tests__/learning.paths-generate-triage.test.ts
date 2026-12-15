@@ -22,10 +22,10 @@ jest.mock('../../services/learning/learning.service', () => ({
   default: {},
 }));
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../middleware/api-rate-limit.middleware', () => ({
-  learningPathsPollingLimiter: (_req: any, _res: any, next: () => void) => next(),
+  learningPathsPollingLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
 jest.mock('../../coordinators/path.coordinator', () => ({
@@ -79,16 +79,26 @@ function conversationRow(overrides: {
   };
 }
 
+type RouteHandler = (...args: unknown[]) => unknown;
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: RouteHandler }>;
+  };
+}
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.post
   );
-  if (!layer) throw new Error(`Route not found: ${path}`);
+  if (!layer?.route || layer.route.stack.length === 0) throw new Error(`Route not found: ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = {
+  const res: { status: jest.Mock; json: jest.Mock } = {
     status: jest.fn(),
     json: jest.fn(),
   };

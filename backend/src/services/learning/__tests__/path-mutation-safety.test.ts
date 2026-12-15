@@ -12,7 +12,7 @@ import {
 function createTx(
   tasks: Array<{ id: string; status: string; updatedAt?: Date; title?: string }>,
   options: {
-    openSessions?: Array<Record<string, any>> | null;
+    openSessions?: Array<Record<string, unknown>> | null;
     completedSession?: { id: string } | null;
     completedEvidence?: { id: string } | null;
   } = {}
@@ -20,7 +20,7 @@ function createTx(
   const allTasks = tasks.map((t) => ({ title: null, ...t }));
   return {
     subtasks: {
-      findMany: jest.fn().mockImplementation((args: any) => {
+      findMany: jest.fn().mockImplementation((args: { where?: { id?: { in?: string[] } } }) => {
         // 若带 id: { in } 且非初始任务查询 → 返回任务标题
         if (args?.where?.id?.in) {
           const ids = args.where.id.in;
@@ -206,7 +206,7 @@ describe('path mutation safety', () => {
       .rejects.toMatchObject({ code: 'PATH_REPLAN_SNAPSHOT_CHANGED' });
   });
 
-  it('builds a range snapshot from consecutive milestones and rejects drift on any of them', async () => {
+  it('builds a range snapshot from consecutive milestones and rejects drift on each of them', async () => {
     const t0 = new Date('2026-07-19T12:00:00.000Z');
     const t1 = new Date('2026-07-20T12:00:00.000Z');
     const snapshot = buildPathReplanRangeSnapshot([

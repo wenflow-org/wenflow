@@ -37,7 +37,7 @@ function slotState(slot: Record<string, unknown> | null) {
 
 /** findUnique 按 select 形状分流：合并抢救读 teachingState、消息播种读 messages */
 function routeFindUnique(state: { teachingState?: string; messages?: unknown }) {
-  mockTx.teaching_sessions.findUnique.mockImplementation(async (args: any) => {
+  mockTx.teaching_sessions.findUnique.mockImplementation(async (args: { select?: { teachingState?: unknown; messages?: unknown } }) => {
     if (args?.select?.teachingState) return { teachingState: state.teachingState ?? null };
     if (args?.select?.messages) return { messages: state.messages ?? null };
     return null;
@@ -166,7 +166,7 @@ describe('commitTurnState 抢救合并（回写 vs 整包提交竞态）', () =>
 
     // 不读 teachingState 做合并（其余 findUnique 来自消息侧表播种，与本合并无关）
     expect(
-      mockTx.teaching_sessions.findUnique.mock.calls.some((call: any[]) => call[0]?.select?.teachingState)
+      mockTx.teaching_sessions.findUnique.mock.calls.some((call: [{ select?: { teachingState?: unknown } }]) => call[0]?.select?.teachingState)
     ).toBe(false);
   });
 });

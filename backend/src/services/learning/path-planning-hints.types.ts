@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态规划提示输入归一化 */
 import { paceSignalRangeConfig, timeHorizonPaceMapping, tightBudgetConfig } from '../../config/pedagogy.config';
 import { normalizePathDifficulty } from './path-difficulty';
 import { normalizeDeadlineDate } from './deadline-date';
@@ -18,18 +17,18 @@ export type TimeBudgetCadence = 'per_day' | 'per_week' | 'per_session' | 'flexib
  */
 export type SessionLengthSource = 'explicit' | 'estimated' | 'default' | 'unknown';
 
-export function normalizeString(value: any): string | null {
+export function normalizeString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-export function normalizeStringArray(value: any): string[] {
+export function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
     .map((item) => normalizeString(item))
     .filter((item): item is string => !!item);
 }
 
-export function normalizeCadence(value: any): TimeBudgetCadence | null {
+export function normalizeCadence(value: unknown): TimeBudgetCadence | null {
   return value === 'per_day'
     || value === 'per_week'
     || value === 'per_session'
@@ -49,14 +48,14 @@ export function normalizeSessionLengthSource(value: unknown): SessionLengthSourc
  */
 export function inferSessionLengthSource(
   timePerSession: string | null,
-  timeDimensions: Record<string, any> | null | undefined,
+  timeDimensions: Record<string, unknown> | null | undefined,
 ): SessionLengthSource {
-  const explicit = normalizeSessionLengthSource((timeDimensions as any)?.sessionsLengthSource);
+  const explicit = normalizeSessionLengthSource(timeDimensions?.sessionsLengthSource);
   if (explicit) return explicit;
   const text = timePerSession?.trim() ?? '';
   if (text && /(未提及|未明确|静默|最小档|默认|按最小|平台默认)/.test(text)) return 'default';
   if (text && parseSessionMinutes(text) !== null) return 'explicit';
-  const structured = Number((timeDimensions as any)?.sessionsLengthMin ?? (timeDimensions as any)?.sessionLengthMin);
+  const structured = Number(timeDimensions?.sessionsLengthMin ?? timeDimensions?.sessionLengthMin);
   if (Number.isFinite(structured) && structured > 0) return 'explicit';
   // 没有来源、没有原文、没有结构化时长：保持旧行为（pace 档位默认），不要凭空落 25。
   return 'unknown';
@@ -79,7 +78,7 @@ export function positiveFinite(value: unknown, max = Number.POSITIVE_INFINITY): 
  * 才算 R8；否则 v70 老数据经归一化后会被误判成 R8，丢掉既有的 totalWeeks 推导。
  * 老数据没有这三个键 ⇒ false，继续走既有推导（增量兼容）。
  */
-export function hasR8TimeShape(td: Record<string, any> | null | undefined): boolean {
+export function hasR8TimeShape(td: Record<string, unknown> | null | undefined): boolean {
   if (!td || typeof td !== 'object') return false;
   const version = Number(td.timeModelVersion);
   if (Number.isFinite(version) && version >= 2) return true;

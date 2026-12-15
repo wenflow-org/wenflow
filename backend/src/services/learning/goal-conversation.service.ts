@@ -771,10 +771,10 @@ async continueConversation(
   private buildPlaceholderPromptTemplatePayload(...args: Parameters<OmitThisParameter<typeof buildPlaceholderPromptTemplatePayloadImpl>>) { return buildPlaceholderPromptTemplatePayloadImpl.apply(this, args); }
   private generateLearningPath(...args: Parameters<OmitThisParameter<typeof generateLearningPathImpl>>) { return generateLearningPathImpl.apply(this, args); }
   private inferSubject(...args: Parameters<OmitThisParameter<typeof inferSubjectImpl>>) { return inferSubjectImpl.apply(this, args); }
-  regeneratePath(...args: Parameters<OmitThisParameter<typeof regeneratePathImpl>>) { return regeneratePathImpl.apply(this, args); }
+  regeneratePath(...args: Parameters<OmitThisParameter<typeof regeneratePathImpl>>) { return regeneratePathImpl.apply(this as unknown as ThisParameterType<typeof regeneratePathImpl>, args); }
   deleteConversation(...args: Parameters<OmitThisParameter<typeof deleteConversationImpl>>) { return deleteConversationImpl.apply(this, args); }
   getConversation(...args: Parameters<OmitThisParameter<typeof getConversationImpl>>) { return getConversationImpl.apply(this, args); }
-  quickGeneratePath(...args: Parameters<OmitThisParameter<typeof quickGeneratePathImpl>>) { return quickGeneratePathImpl.apply(this, args); }
+  quickGeneratePath(...args: Parameters<OmitThisParameter<typeof quickGeneratePathImpl>>) { return quickGeneratePathImpl.apply(this as unknown as ThisParameterType<typeof quickGeneratePathImpl>, args); }
 }
 export default new GoalConversationService();
 

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * H1 跳过路径留痕：submitCheckpoint(skip=true) 在提交成功后落一条
  * `checkpoint:attempt`（outcome=skipped），且不影响跳过主链（回执与状态清理不变）。
@@ -7,7 +6,7 @@
 const mockClaimOperation = jest.fn()
 const mockCommitTurnState = jest.fn()
 const mockReleaseOperation = jest.fn()
-const mockRecordCheckpointAttemptEvidence = jest.fn(async () => undefined)
+const mockRecordCheckpointAttemptEvidence = jest.fn(async (..._args: unknown[]) => undefined)
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -36,7 +35,7 @@ jest.mock('../teaching-checkpoint', () => {
   const actual = jest.requireActual('../teaching-checkpoint')
   return {
     ...actual,
-    recordCheckpointAttemptEvidence: (...args: any[]) => mockRecordCheckpointAttemptEvidence(...(args as [])),
+    recordCheckpointAttemptEvidence: (...args: unknown[]) => mockRecordCheckpointAttemptEvidence(...args),
   }
 })
 jest.mock('../TeachingSessionRepository', () => {
@@ -131,7 +130,13 @@ describe('skip 路径 H1 留痕', () => {
     const result = await submitCheckpoint('sess-1', 'cp-1', { skip: true }, 5)
 
     expect(result.passed).toBe(false)
-    const committed = (mockCommitTurnState.mock.calls[0][2] as any).teachingState
+    const committed = (mockCommitTurnState.mock.calls[0][2] as {
+      teachingState: {
+        pendingCheckpoint?: unknown
+        sessionArtifacts?: { pendingCheckpoint?: unknown }
+        checkpointHistory?: unknown
+      }
+    }).teachingState
     expect(committed.pendingCheckpoint).toBeUndefined()
     expect(committed.sessionArtifacts?.pendingCheckpoint).toBeUndefined()
     expect(committed.checkpointHistory).toEqual([

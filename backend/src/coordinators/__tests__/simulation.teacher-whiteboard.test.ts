@@ -90,7 +90,7 @@ describe('normalizeProcessTeachingTurn 透传图面', () => {
       promptDebug: null,
       diagrams: [{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '流程' }],
       figures: [{ engine: 'svg', kind: 'position-line', caption: '位置线', axis: { min: 0, max: 10 } }],
-    } as any);
+    } as unknown as Parameters<typeof normalizeProcessTeachingTurn>[0]);
 
     expect(normalized.diagrams).toEqual([{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '流程' }]);
     expect(normalized.figures).toHaveLength(1);

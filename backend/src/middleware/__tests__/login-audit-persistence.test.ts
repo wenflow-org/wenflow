@@ -21,8 +21,16 @@ import {
 
 const create = prisma.login_attempts.create as jest.Mock;
 
-function createResponse() {
-  const res: any = {
+interface ResponseLike {
+  locals: Record<string, unknown>;
+  statusCode: number;
+  body?: { error?: { code?: string } };
+  status(code: number): ResponseLike;
+  json(payload: { error?: { code?: string } }): ResponseLike;
+}
+
+function createResponse(): ResponseLike {
+  const res: ResponseLike = {
     locals: {},
     statusCode: 200,
     body: undefined,
@@ -30,7 +38,7 @@ function createResponse() {
       this.statusCode = code;
       return this;
     },
-    json(payload: unknown) {
+    json(payload: { error?: { code?: string } }) {
       this.body = payload;
       return this;
     }
@@ -95,9 +103,13 @@ describe('login_attempts 落库（登录审计）', () => {
     }
     create.mockClear();
 
-    const req: any = { body: { name: 'locked-user' }, ip: '127.0.0.1', headers: {} };
+    const req = { body: { name: 'locked-user' }, ip: '127.0.0.1', headers: {} };
     const res = createResponse();
-    loginRateLimitMiddleware(req, res, jest.fn());
+    loginRateLimitMiddleware(
+      req as unknown as Parameters<typeof loginRateLimitMiddleware>[0],
+      res as unknown as Parameters<typeof loginRateLimitMiddleware>[1],
+      jest.fn()
+    );
 
     expect(res.statusCode).toBe(429);
     expect(res.body.error.code).toBe('ACCOUNT_LOCKED');

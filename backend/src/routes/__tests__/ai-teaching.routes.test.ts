@@ -62,7 +62,7 @@ jest.mock('../../services/learner/retention-probe.service', () => ({
   retentionProbeService: mockRetentionProbeService,
 }));
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../services/learning/learning-state.service', () => ({ __esModule: true, default: {} }));
 jest.mock('../../services/learning/learning.service', () => ({ __esModule: true, default: mockLearningService }));
@@ -83,18 +83,69 @@ jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.
 
 import router from '../ai-teaching.routes';
 import { toErrorPayload } from '../../core/app-error';
-import { requestContextStorage, runWithContext } from '../../gateway/api-gateway/context';
+import { requestContextStorage, runWithContext, type RequestContext } from '../../gateway/api-gateway/context';
 // #251：往返用例直接遍历建议服务下发的选项键（不另抄一份枚举）
 import { ADVISORY_UI_OPTION_KEYS } from '../../services/ai-teaching/ReplanAdvisoryService';
 
+type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+type RouteRequest = {
+  headers?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+type ResponseLike = {
+  status: jest.Mock
+  json: jest.Mock
+  setHeader?: jest.Mock
+  flushHeaders?: jest.Mock
+  write?: jest.Mock
+  end?: jest.Mock
+  destroyed?: boolean
+  writableEnded?: boolean
+}
+
+type TestResponse = {
+  status: jest.Mock
+  json: jest.Mock
+  setHeader: jest.Mock
+  end: jest.Mock
+}
+
+type SseResponse = {
+  status: jest.Mock
+  json: jest.Mock
+  setHeader: jest.Mock
+  flushHeaders: jest.Mock
+  write: jest.Mock
+  end: jest.Mock
+  destroyed: boolean
+  writableEnded: boolean
+}
+
+type ActiveSessionDto = {
+  sessionId: string
+  activity: string
+  lastActiveAt: string
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post' = 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${path}`);
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? [];
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  const handle = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle;
+  if (!handle) throw new Error(`Route not found: ${path}`);
   // 2026-10-20 起 /messages、/continue、checkpoint 提交要求 Idempotency-Key：
   // 测试统一补默认值（个案可覆盖），断言仍按原 req 业务字段。
-  return (req: any, res: any, next?: any) => {
-    const headers = { ...(req?.headers || {}) };
+  return (req: RouteRequest, res: ResponseLike, next?: unknown) => {
+    const headers: Record<string, unknown> = { ...(req?.headers || {}) };
     // 缺 key 的 400 用例只在 finalize 上验证；其余写路由统一补默认 key。
     if (!headers['idempotency-key'] && path !== '/sessions/:sessionId/finalize') {
       headers['idempotency-key'] = 'test-idem-key';
@@ -103,8 +154,8 @@ function getRouteHandler(path: string, method: 'get' | 'post' = 'post') {
   };
 }
 
-function createResponse() {
-  const res: any = {
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     status: jest.fn(),
     json: jest.fn(),
     setHeader: jest.fn(),
@@ -115,7 +166,7 @@ function createResponse() {
   return res;
 }
 
-function createNext(res: ReturnType<typeof createResponse>) {
+function createNext(res: ResponseLike) {
   return (err?: unknown) => {
     if (err !== undefined) {
       const payload = toErrorPayload(err, false);
@@ -162,7 +213,7 @@ describe('ai-teaching routes', () => {
     });
     const handler = getRouteHandler('/sessions/:sessionId/messages');
     const writes: string[] = [];
-    const res: any = {
+    const res: SseResponse = {
       status: jest.fn(),
       json: jest.fn(),
       setHeader: jest.fn(),
@@ -698,7 +749,7 @@ describe('ai-teaching routes', () => {
 
     const handler = getRouteHandler('/sessions/:sessionId/messages');
     const writes: string[] = [];
-    const res: any = {
+    const res: SseResponse = {
       status: jest.fn(),
       json: jest.fn(),
       setHeader: jest.fn(),
@@ -738,7 +789,7 @@ describe('ai-teaching routes', () => {
 
     const handler = getRouteHandler('/sessions/:sessionId/messages');
     const writes: string[] = [];
-    const res: any = {
+    const res: SseResponse = {
       status: jest.fn(),
       json: jest.fn(),
       setHeader: jest.fn(),
@@ -825,7 +876,7 @@ describe('ai-teaching routes', () => {
     });
 
     const handler = getRouteHandler('/sessions/:sessionId/messages');
-    const res: any = {
+    const res: SseResponse = {
       status: jest.fn(),
       json: jest.fn(),
       setHeader: jest.fn(),
@@ -838,7 +889,7 @@ describe('ai-teaching routes', () => {
     res.status.mockReturnValue(res);
     res.json.mockReturnValue(res);
 
-    let observed: any = null;
+    let observed: RequestContext | null = null;
     await runWithContext({ userId: 'user-1' }, async () => {
       await handler({
         user: { userId: 'user-1' },
@@ -1379,17 +1430,17 @@ describe('ai-teaching routes', () => {
       const res = createResponse();
       await handler({ user: { userId: 'user-1' }, query: {} }, res);
 
-      const data = res.json.mock.calls[0][0].data;
+      const data = res.json.mock.calls[0][0].data as ActiveSessionDto[];
       expect(data).toHaveLength(4);
-      const live = data.find((s: any) => s.sessionId === 's_live');
-      const idle = data.find((s: any) => s.sessionId === 's_idle');
+      const live = data.find((s) => s.sessionId === 's_live')!;
+      const idle = data.find((s) => s.sessionId === 's_idle')!;
       expect(live.activity).toBe('active');
       expect(idle.activity).toBe('idle');
       // paused / timeout 不得缺席（缺陷修复回归）
-      expect(data.map((s: any) => s.sessionId)).toEqual(expect.arrayContaining(['s_paused', 's_timeout']));
+      expect(data.map((s) => s.sessionId)).toEqual(expect.arrayContaining(['s_paused', 's_timeout']));
       // 2026-11-04：已超时结束（endTime 非空）的课即便在恢复窗口内也归「空闲中」，不冒充进行中
-      expect(data.find((s: any) => s.sessionId === 's_timeout').activity).toBe('idle');
-      expect(data.find((s: any) => s.sessionId === 's_paused').activity).toBe('active');
+      expect(data.find((s) => s.sessionId === 's_timeout')!.activity).toBe('idle');
+      expect(data.find((s) => s.sessionId === 's_paused')!.activity).toBe('active');
       // lastActiveAt 必须原样透出（面板空闲档要显示「最近活跃多久前」）
       expect(new Date(live.lastActiveAt).getTime()).toBeCloseTo(hoursAgo(0.2).getTime(), -3);
       expect(new Date(idle.lastActiveAt).getTime()).toBeCloseTo(hoursAgo(199).getTime(), -3);
@@ -1435,7 +1486,7 @@ describe('ai-teaching routes', () => {
 
 describe('延迟保持探针路由（retention probes）', () => {
   const makeRes = () => {
-    const res: any = {
+    const res: ResponseLike = {
       status: jest.fn(),
       json: jest.fn(),
     };

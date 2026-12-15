@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
@@ -17,8 +16,8 @@ import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';
 import { detectTeacherOverload } from '../../../modules/virtual-lab/cognitive-load';
 import { buildClassroomArtifactsText } from '../../../modules/virtual-lab/teacher-visible-content';
-import type { SimulationMilestone, StageResults, TeachingState } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
+import type { SimulationMilestone, SimulationTask, SimulatorSkillOutput, StageResults, TeachingState, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem, VirtualLearnerProfile, LearnerLatentState } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
 import {
   isAbortLikeLearnError,
@@ -43,6 +42,7 @@ import {
   buildTeacherWhiteboardText,
   buildTeacherVisibleContent,
   reconcileKnowledgeBoardWithJudgment,
+  type JudgeGroundingLike,
   type LearningClosureDecision,
 } from './simulation.learn.steps';
 import { VirtualSessionLeaseBusyError } from './simulation.errors';
@@ -63,9 +63,80 @@ import type { SimulationOrchestrator } from './simulation.coordinator';
 import { stopTaskForUnmetLessonContract, stopTaskForLearnerExit, handleUnboundTeachingSession } from './simulation.learn-phase.closure';
 import { isTeachingTurnHiccupError } from './simulation.learn-phase';
 
-export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, state: Record<string, any>): Promise<{ earlyReturn?: any }> {
-  const { taskRuntime, sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, nextMilestoneIdx, nextTaskIdx, teachingSessionId, learningState, stageResults, profile, virtualReplyResult, virtualReplyOutput, pendingCheckpoint, experimentArm, learnTurnBudget, startTime, extensionProbe, advisoryResponse, mergedLearnerState, clampedLearnState, groundingCompliance, controlledError, heldMisconception, overloadSignal, epistemicGrounding, memoryRecall, temporalContext } = state;
-  let { teachingRevision, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask } = state;
+type TurnEarlyReturn = {
+  success: boolean;
+  userMessage?: string;
+  aiResponse?: string;
+  milestoneProgress?: Record<string, unknown>;
+  isPathCompleted?: boolean;
+  taskCompleted?: boolean;
+  currentTaskStopped?: boolean;
+  logs?: SimulationLogEntry[];
+  error?: string;
+};
+
+type LearnTurnState = {
+  taskRuntime: Record<string, unknown>;
+  sessionId: string;
+  session: VirtualSessionWithProfile;
+  logs: SimulationLogEntry[];
+  learningPath: unknown;
+  milestones: SimulationMilestone[];
+  currentMilestone: SimulationMilestone;
+  currentTask: SimulationTask;
+  currentMilestoneIdx: number;
+  currentTaskIdx: number;
+  nextMilestoneIdx: number;
+  nextTaskIdx: number;
+  teachingSessionId: string | null | undefined;
+  learningState: TeachingState;
+  stageResults: StageResults;
+  profile: VirtualLearnerProfile;
+  virtualReplyResult: {
+    userVisible: string;
+    learnerFeedback?: Record<string, unknown> | null;
+    learnerState?: Record<string, unknown> | null;
+    internal?: {
+      learnerState?: Record<string, unknown> | null;
+      learnerFeedback?: Record<string, unknown> | null;
+    };
+  };
+  virtualReplyOutput: SimulatorSkillOutput | null | undefined;
+  pendingCheckpoint: PendingTeachingCheckpoint | null | undefined;
+  experimentArm: unknown;
+  learnTurnBudget: unknown;
+  startTime: unknown;
+  extensionProbe: boolean;
+  advisoryResponse: string;
+  mergedLearnerState: LearnerLatentState | null | undefined;
+  clampedLearnState: Record<string, unknown> | null | undefined;
+  groundingCompliance: unknown;
+  controlledError: ReturnType<typeof decideControlledError>;
+  heldMisconception: HeldMisconception | null | undefined;
+  overloadSignal: ReturnType<typeof detectTeacherOverload>;
+  epistemicGrounding: JudgeGroundingLike;
+  memoryRecall: unknown;
+  temporalContext: unknown;
+  teachingRevision: number | undefined;
+  aiResponse: string;
+  learnerVisibleMessage: string;
+  lessonKnowledgePoints: Array<{ name: string; status: string; progress: number }>;
+  lessonDowngradedConcepts: Array<{ name: string; from: string; to: string }>;
+  teacherImages: ConversationHistoryItem['images'];
+  teacherWhiteboard: string | undefined;
+  learningStepError: string | null;
+  learningStepInterrupted: string | null;
+  learningStepPaused: string | null;
+  learningStepPauseCode: string | null;
+  closureDecision: LearningClosureDecision | null;
+  closureTrace: TeachingState['closureTrace'];
+  shouldStopCurrentTask: boolean;
+};
+
+export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, state: Record<string, unknown>): Promise<{ earlyReturn?: TurnEarlyReturn }> {
+  const turnState = state as unknown as LearnTurnState;
+  const { taskRuntime, sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, nextMilestoneIdx, nextTaskIdx, teachingSessionId, learningState, stageResults, profile, virtualReplyResult, virtualReplyOutput, pendingCheckpoint, experimentArm, learnTurnBudget, startTime, extensionProbe, advisoryResponse, mergedLearnerState, clampedLearnState, groundingCompliance, controlledError, heldMisconception, overloadSignal, epistemicGrounding, memoryRecall, temporalContext } = turnState;
+  let { teachingRevision, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask } = turnState;
   /** 学员在收束面板上选了「再练一会儿」：本轮不结算、也不按教师收束信号停课 */
   let closurePanelDeclined = false;
     if (teachingSessionId) {
@@ -498,7 +569,7 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
                 },
                 visibleContext: {
                   history: [
-                    ...historySource.slice(-6).map((item: any) => ({
+                    ...historySource.slice(-6).map((item) => ({
                       role: item.role === 'assistant' ? 'teacher' : 'learner',
                       content: String(item.content || ''),
                     })),
@@ -681,7 +752,7 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
                   advisoryResponse as 'keep' | 'later' | 'preview'
                 );
               } else if (advisoryResponse === 'adopt') {
-                const advisory = endResult.advisory as Record<string, any>;
+                const advisory = endResult.advisory as unknown as Record<string, unknown>;
                 const recommendation = String(advisory.recommendation || 'reinforce');
                 const targetStage = Number(advisory.targetStageNumber);
                 const stageParams = Number.isFinite(targetStage) && targetStage > 0

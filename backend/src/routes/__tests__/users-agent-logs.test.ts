@@ -1,8 +1,52 @@
 process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-thirty-two-characters';
 
 const routeOrder: string[] = [];
-type RouteHandler = (...args: any[]) => any;
+type RouteHandler = (...args: unknown[]) => unknown;
 const routes: Record<string, RouteHandler> = {};
+
+interface AgentLogItem {
+  id: string;
+  agentId: string;
+  groupCount: number;
+  groupItems: AgentLogItem[];
+  repLogId?: string;
+  phase?: string;
+  model?: string | null;
+  [key: string]: unknown;
+}
+
+interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+interface ResponseData {
+  logs?: AgentLogItem[];
+  pagination?: Pagination;
+  id: string;
+  agentId: string;
+  model: string | null;
+  groupCount: number;
+  groupItems: AgentLogItem[];
+}
+
+interface ResponseBody {
+  success?: boolean;
+  data?: ResponseData;
+  error?: { code?: string; message?: string };
+}
+
+interface MockResponse {
+  headers: Record<string, string>;
+  body: ResponseBody;
+  statusCode: number | undefined;
+  setHeader(name: string, value: string): void;
+  status(code: number): MockResponse;
+  send(payload: unknown): MockResponse;
+  json(payload: unknown): MockResponse;
+}
 
 jest.mock('express', () => ({
   __esModule: true,
@@ -48,11 +92,11 @@ import { listAgentManifest, listUserListedAgentIds } from '../../services/agents
 import '../users';
 import { toErrorPayload } from '../../core/app-error';
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
-    headers: {} as Record<string, string>,
-    body: undefined as any,
-    statusCode: undefined as number | undefined,
+    headers: {},
+    body: undefined as unknown as ResponseBody,
+    statusCode: undefined,
     setHeader(name: string, value: string) {
       this.headers[name] = value;
     },
@@ -60,18 +104,18 @@ function createResponse() {
       this.statusCode = code;
       return this;
     },
-    send(payload: any) {
-      this.body = payload;
+    send(payload: unknown) {
+      this.body = payload as ResponseBody;
       return this;
     },
-    json(payload: any) {
-      this.body = payload;
+    json(payload: unknown) {
+      this.body = payload as ResponseBody;
       return this;
     }
   };
 }
 
-function createNext(res: ReturnType<typeof createResponse>) {
+function createNext(res: MockResponse) {
   return (err?: unknown) => {
     if (err !== undefined) {
       const payload = toErrorPayload(err, false);
@@ -92,7 +136,7 @@ describe('users agent log routes', () => {
 
   it('导出使用与列表一致的筛选条件', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
-    const req: any = {
+    const req = {
       user: { userId: 'user-1' },
       query: {
         format: 'json',
@@ -150,14 +194,14 @@ describe('users agent log routes', () => {
       mkLog('t1', 'sess-x', 'skill:teaching-turn', '2026-09-04T09:05:00.000Z'),
     ]);
     agentLogMocks.count.mockResolvedValue(3);
-    const req: any = { user: { userId: 'user-1' }, query: {} };
+    const req = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
 
-    const logs = res.body?.data?.logs ?? [];
-    const goalItems = logs.filter((l: any) => String(l.agentId).includes('goal-conversation'));
-    const teachItems = logs.filter((l: any) => String(l.agentId).includes('teaching-turn'));
+    const logs: AgentLogItem[] = res.body?.data?.logs ?? [];
+    const goalItems = logs.filter((l) => String(l.agentId).includes('goal-conversation'));
+    const teachItems = logs.filter((l) => String(l.agentId).includes('teaching-turn'));
     // 同 goal 会话两轮折叠为 1 条 + groupCount=2，id 取稳定 groupKey
     expect(goalItems).toHaveLength(1);
     expect(goalItems[0].groupCount).toBe(2);
@@ -198,19 +242,19 @@ describe('users agent log routes', () => {
       },
     ]);
     agentLogMocks.count.mockResolvedValue(2);
-    const req: any = { user: { userId: 'user-1' }, query: { includeSystem: 'true' } };
+    const req = { user: { userId: 'user-1' }, query: { includeSystem: 'true' } };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
 
-    const logs = res.body?.data?.logs ?? [];
-    const goal = logs.find((l: any) => String(l.agentId).includes('goal-conversation'));
+    const logs: AgentLogItem[] = res.body?.data?.logs ?? [];
+    const goal = logs.find((l) => String(l.agentId).includes('goal-conversation'));
     expect(goal.model).toBe('deepseek-v4.1-flash');
   });
 
   it('默认口径按 manifest userListed 放行真实业务动作，排除内部 skill 与 0 行编排器（#219）', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
-    const req: any = { user: { userId: 'user-1' }, query: {} };
+    const req = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
@@ -247,7 +291,7 @@ describe('users agent log routes', () => {
   it('capabilityType 分组 = manifest 监控组全量成员；profile 不再恒空（#218）', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
     const agentIdsFor = async (capabilityType: string): Promise<string[]> => {
-      const req: any = { user: { userId: 'user-1' }, query: { format: 'json', capabilityType } };
+      const req = { user: { userId: 'user-1' }, query: { format: 'json', capabilityType } };
       await routes['GET /me/agent-logs/export'](req, createResponse(), jest.fn());
       return agentLogMocks.findMany.mock.calls.at(-1)?.[0]?.where?.agentId?.in as string[];
     };
@@ -295,7 +339,7 @@ describe('users agent log routes', () => {
   it('能力筛选 = 各自监控组的集合，互不重叠且不含平台底层 id（#218/#229）', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
     const request = async (query: Record<string, unknown>) => {
-      const req: any = { user: { userId: 'user-1' }, query: { format: 'json', ...query } };
+      const req = { user: { userId: 'user-1' }, query: { format: 'json', ...query } };
       const res = createResponse();
       await routes['GET /me/agent-logs/export'](req, res, createNext(res));
       return {
@@ -354,7 +398,7 @@ describe('users agent log routes', () => {
   it('显式能力筛选刻意放宽到默认视图之外：profile/system 含 userListed 默认集合看不到的成员（#218/#226 子项 3）', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
     const agentIdsFor = async (capabilityType: string): Promise<string[]> => {
-      const req: any = { user: { userId: 'user-1' }, query: { format: 'json', capabilityType } };
+      const req = { user: { userId: 'user-1' }, query: { format: 'json', capabilityType } };
       await routes['GET /me/agent-logs/export'](req, createResponse(), jest.fn());
       return agentLogMocks.findMany.mock.calls.at(-1)?.[0]?.where?.agentId?.in as string[];
     };
@@ -392,7 +436,7 @@ describe('users agent log routes', () => {
     agentLogMocks.findMany.mockResolvedValue([row]);
     const res = createResponse();
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: { capabilityType: 'profile' } } as any,
+      { user: { userId: 'user-1' }, query: { capabilityType: 'profile' } },
       res,
       createNext(res)
     );
@@ -400,10 +444,10 @@ describe('users agent log routes', () => {
     // 列表路径后面还会发模型补全查询（按 traceId/pathId 取网关行，where 不带 agentId），
     // 所以取「带 agentId.in 的那次」而不是最后一次 mock 调用。
     const mainCall = agentLogMocks.findMany.mock.calls
-      .find((call: any[]) => Array.isArray(call[0]?.where?.agentId?.in));
+      .find((call) => Array.isArray(call[0]?.where?.agentId?.in));
     expect(mainCall).toBeTruthy();
     expect(mainCall![0].where.agentId.in).toContain('skill:profile-learning-predict');
-    expect((res.body?.data?.logs ?? []).map((log: any) => log.agentId)).toContain('skill:profile-learning-predict');
+    expect((res.body?.data?.logs ?? []).map((log) => log.agentId)).toContain('skill:profile-learning-predict');
   });
 
   // #229：`?capabilityType=x` / `Teaching` / `PROFILE` / `tutoring2` 修前既不命中
@@ -414,7 +458,7 @@ describe('users agent log routes', () => {
     const callWith = async (capabilityType: unknown) => {
       const res = createResponse();
       await routes['GET /me/agent-logs'](
-        { user: { userId: 'user-1' }, query: { capabilityType } } as any,
+        { user: { userId: 'user-1' }, query: { capabilityType } },
         res,
         createNext(res)
       );
@@ -465,21 +509,21 @@ describe('users agent log routes', () => {
       mkPathStage('pa-stage-start', 'gc_abc', 'stageDesign', '2026-09-04T11:00:06.000Z'),
     ]);
     agentLogMocks.count.mockResolvedValue(3);
-    const req: any = { user: { userId: 'user-1' }, query: {} };
+    const req = { user: { userId: 'user-1' }, query: {} };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
 
-    const logs = res.body?.data?.logs ?? [];
+    const logs: AgentLogItem[] = res.body?.data?.logs ?? [];
     // 三段 path-agent 阶段流水同 sourceConversationId → 折成 1 条 path 组
-    const pathGroup = logs.filter((l: any) => String(l.agentId).includes('path-agent'));
+    const pathGroup = logs.filter((l) => String(l.agentId).includes('path-agent'));
     expect(pathGroup).toHaveLength(1);
     expect(pathGroup[0].groupCount).toBe(3);
     expect(pathGroup[0].id).toBe('path:gc_abc');
     // 组键查不到详情：代表调用真实 id 透出给前端「详情」用（2026-11-04）
     expect(pathGroup[0].repLogId).toBe('pa-core-start');
     // 明细保留 phase，供前端显示「主结构 / 阶段任务」
-    expect(pathGroup[0].groupItems.map((i: any) => i.phase)).toEqual(['core', 'core', 'stageDesign']);
+    expect(pathGroup[0].groupItems.map((i) => i.phase)).toEqual(['core', 'core', 'stageDesign']);
   });
 
   // #246：无 traceId 时的去重键退化成「同 agentId + 同秒即重复」，把「同一次调用重复落库」
@@ -512,20 +556,20 @@ describe('users agent log routes', () => {
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: {} } as any,
+      { user: { userId: 'user-1' }, query: {} },
       res,
       createNext(res)
     );
 
-    const logs = res.body?.data?.logs ?? [];
+    const logs: AgentLogItem[] = res.body?.data?.logs ?? [];
     // 修复前两条被去重成 1 行，items.length<=1 时组键不生效、只剩一条原始行（groupCount 缺失）；
     // 修复后应出现 path:gc_events 组且 groupCount=2。
-    const group = logs.find((l: any) => l.id === 'path:gc_events')
-      ?? logs.find((l: any) => String(l.agentId) === 'path-agent');
+    const group = logs.find((l) => l.id === 'path:gc_events')
+      ?? logs.find((l) => String(l.agentId) === 'path-agent');
     expect(group).toBeTruthy();
     // 两条都是真实事件：都被保留、groupCount 必须是 2
-    expect(group.groupCount).toBe(2);
-    expect(group.groupItems.map((i: any) => i.id).sort())
+    expect(group!.groupCount).toBe(2);
+    expect(group!.groupItems.map((i) => i.id).sort())
       .toEqual(['acl_core_done', 'acl_stage_start']);
   });
 
@@ -555,18 +599,18 @@ describe('users agent log routes', () => {
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: {} } as any,
+      { user: { userId: 'user-1' }, query: {} },
       res,
       createNext(res)
     );
 
-    const logs = res.body?.data?.logs ?? [];
-    const group = logs.find((l: any) => l.id === 'path:gc_dup')
-      ?? logs.find((l: any) => String(l.agentId) === 'path-agent');
+    const logs: AgentLogItem[] = res.body?.data?.logs ?? [];
+    const group = logs.find((l) => l.id === 'path:gc_dup')
+      ?? logs.find((l) => String(l.agentId) === 'path-agent');
     expect(group).toBeTruthy();
     // 两条同 phase/status 的真重复折成 1 条，加上 stageDesign 那条 → groupCount=2（不是 3）
-    expect(group.groupCount).toBe(2);
-    const ids = group.groupItems.map((i: any) => i.id);
+    expect(group!.groupCount).toBe(2);
+    const ids = group!.groupItems.map((i) => i.id);
     expect(ids).toContain('acl_other');
     expect(ids.filter((id: string) => id !== 'acl_other')).toHaveLength(1);
   });
@@ -578,7 +622,7 @@ describe('users agent log routes', () => {
     agentLogMocks.findMany.mockResolvedValue([]);
     const whereFor = async (query: Record<string, unknown>) => {
       await routes['GET /me/agent-logs/export'](
-        { user: { userId: 'user-1' }, query: { format: 'json', ...query } } as any,
+        { user: { userId: 'user-1' }, query: { format: 'json', ...query } },
         createResponse(),
         jest.fn()
       );
@@ -599,7 +643,7 @@ describe('users agent log routes', () => {
     agentLogMocks.findMany.mockResolvedValue([]);
     const whereFor = async (query: Record<string, unknown>) => {
       await routes['GET /me/agent-logs/export'](
-        { user: { userId: 'user-1' }, query: { format: 'json', ...query } } as any,
+        { user: { userId: 'user-1' }, query: { format: 'json', ...query } },
         createResponse(),
         jest.fn()
       );
@@ -622,7 +666,7 @@ describe('users agent log routes', () => {
 
   it('page 负值被钳制为 1（组起点=0），不向 Prisma 传负 skip', async () => {
     agentLogMocks.findMany.mockResolvedValue([]);
-    const req: any = { user: { userId: 'user-1' }, query: { page: '-5' } };
+    const req = { user: { userId: 'user-1' }, query: { page: '-5' } };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
@@ -658,7 +702,7 @@ describe('users agent log routes', () => {
       mkPathStage('pa3', '2026-09-04T11:00:02.000Z'),
       mkPathStage('pa4', '2026-09-04T11:00:03.000Z'),
     ]);
-    const req: any = { user: { userId: 'user-1' }, query: { page: '1', limit: '100' } };
+    const req = { user: { userId: 'user-1' }, query: { page: '1', limit: '100' } };
     const res = createResponse();
 
     await routes['GET /me/agent-logs'](req, res, createNext(res));
@@ -693,16 +737,16 @@ describe('users agent log routes', () => {
       mkPathStage('c2', 'gc_c', '2026-09-04T11:00:01.500Z'),
     ]);
 
-    const page1: any = { user: { userId: 'user-1' }, query: { page: '1', limit: '2' } };
+    const page1 = { user: { userId: 'user-1' }, query: { page: '1', limit: '2' } };
     const res1 = createResponse();
     await routes['GET /me/agent-logs'](page1, res1, jest.fn());
 
-    const page2: any = { user: { userId: 'user-1' }, query: { page: '2', limit: '2' } };
+    const page2 = { user: { userId: 'user-1' }, query: { page: '2', limit: '2' } };
     const res2 = createResponse();
     await routes['GET /me/agent-logs'](page2, res2, jest.fn());
 
-    const ids1 = (res1.body?.data?.logs ?? []).map((l: any) => l.id);
-    const ids2 = (res2.body?.data?.logs ?? []).map((l: any) => l.id);
+    const ids1 = (res1.body?.data?.logs ?? []).map((l) => l.id);
+    const ids2 = (res2.body?.data?.logs ?? []).map((l) => l.id);
     expect(ids1).toEqual(['path:gc_a', 'path:gc_b']);
     expect(ids2).toEqual(['path:gc_c']);
     // 两页无重复
@@ -712,7 +756,7 @@ describe('users agent log routes', () => {
   });
 
   it('列表返回的每个折叠组 id 都能被详情端点取到（#220：合成组键不再 404）', async () => {
-    const mkLog = (id: string, agentId: string, calledAt: string, metadata: Record<string, any>) => ({
+    const mkLog = (id: string, agentId: string, calledAt: string, metadata: Record<string, unknown>) => ({
       id,
       agentId,
       sourceEntry: 'platform',
@@ -733,7 +777,7 @@ describe('users agent log routes', () => {
     const listRes = createResponse();
     await routes['GET /me/agent-logs']({ user: { userId: 'user-1' }, query: {} }, listRes, jest.fn());
     const logs = listRes.body?.data?.logs ?? [];
-    expect(logs.map((l: any) => l.id).sort()).toEqual(['goal:gc_conv1', 'path:gc_path']);
+    expect(logs.map((l) => l.id).sort()).toEqual(['goal:gc_conv1', 'path:gc_path']);
 
     // 契约：列表里声明可查的 id（折叠组键），详情端点必须 200 且返回同一组
     for (const row of logs) {
@@ -750,8 +794,8 @@ describe('users agent log routes', () => {
       expect(detailRes.body?.data?.groupCount).toBe(row.groupCount);
       expect(detailRes.body?.data?.groupItems).toHaveLength(row.groupCount);
       // 组内明细与列表完全一致（真实子项 id 可直接用于单条详情）
-      expect(detailRes.body?.data?.groupItems.map((i: any) => i.id))
-        .toEqual(row.groupItems.map((i: any) => i.id));
+      expect(detailRes.body?.data?.groupItems.map((i) => i.id))
+        .toEqual(row.groupItems.map((i) => i.id));
       // 组键走会话反查，不再拿合成键去主键表查
       expect(agentLogMocks.findFirst).not.toHaveBeenCalled();
     }
@@ -763,7 +807,7 @@ describe('users agent log routes', () => {
       pathDetail,
       jest.fn()
     );
-    expect(pathDetail.body?.data?.groupItems.map((i: any) => i.phase)).toEqual(['core', 'stageDesign']);
+    expect(pathDetail.body?.data?.groupItems.map((i) => i.phase)).toEqual(['core', 'stageDesign']);
   });
 
   it('真实主键 id 的详情走主键查询，并带上列表的可见/筛选口径（#220/#245）', async () => {
@@ -783,9 +827,11 @@ describe('users agent log routes', () => {
       where: expect.objectContaining({
         id: 'acl_real',
         userId: 'user-1',
-        agentId: { in: expect.any(Array) }
+        agentId: { in: expect.anything() }
       })
     });
+    const findFirstArgs = agentLogMocks.findFirst.mock.calls[0][0];
+    expect(Array.isArray(findFirstArgs.where.agentId.in)).toBe(true);
     expect(agentLogMocks.findMany).not.toHaveBeenCalled();
     expect(res.body).toEqual({
       success: true,
@@ -826,15 +872,15 @@ describe('users agent log routes', () => {
     agentLogMocks.findMany.mockResolvedValue(rows);
     agentLogMocks.count.mockResolvedValue(24);
 
-    const first: any = createResponse();
+    const first = createResponse();
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: { page: '1', limit: '20' } } as any,
+      { user: { userId: 'user-1' }, query: { page: '1', limit: '20' } },
       first,
       jest.fn()
     );
-    const second: any = createResponse();
+    const second = createResponse();
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: { page: '2', limit: '20' } } as any,
+      { user: { userId: 'user-1' }, query: { page: '2', limit: '20' } },
       second,
       jest.fn()
     );
@@ -842,8 +888,8 @@ describe('users agent log routes', () => {
     // total = 折叠后条数（1），与实际可达记录数一致，不再虚报 24、也不再有第 2 页重复
     expect(first.body?.data?.pagination?.total).toBe(1);
     expect(first.body?.data?.pagination?.totalPages).toBe(1);
-    const ids1 = (first.body?.data?.logs ?? []).map((l: any) => l.id);
-    const ids2 = (second.body?.data?.logs ?? []).map((l: any) => l.id);
+    const ids1 = (first.body?.data?.logs ?? []).map((l) => l.id);
+    const ids2 = (second.body?.data?.logs ?? []).map((l) => l.id);
     expect(ids1).toEqual(['goal:gc_one']);
     expect(ids1.filter((id: string) => ids2.includes(id))).toEqual([]);
   });
@@ -865,20 +911,20 @@ describe('users agent log routes', () => {
     }));
     agentLogMocks.findMany.mockResolvedValue(rows);
 
-    const listRes: any = createResponse();
+    const listRes = createResponse();
     await routes['GET /me/agent-logs'](
-      { user: { userId: 'user-1' }, query: { page: '1', limit: '20' } } as any,
+      { user: { userId: 'user-1' }, query: { page: '1', limit: '20' } },
       listRes,
       jest.fn()
     );
-    const exportRes: any = createResponse();
+    const exportRes = createResponse();
     await routes['GET /me/agent-logs/export'](
-      { user: { userId: 'user-1' }, query: { format: 'json' } } as any,
+      { user: { userId: 'user-1' }, query: { format: 'json' } },
       exportRes,
       jest.fn()
     );
 
-    const exported = exportRes.body?.data ?? [];
+    const exported = (exportRes.body?.data ?? []) as unknown as AgentLogItem[];
     expect(exported).toHaveLength(listRes.body?.data?.pagination?.total);
     expect(exported).toHaveLength(1);
     expect(exported[0].id).toBe('goal:gc_one');
@@ -905,7 +951,7 @@ describe('users agent log routes', () => {
     agentLogMocks.findMany.mockResolvedValue(rows);
     const res = createResponse();
     await routes['GET /me/agent-logs/export'](
-      { user: { userId: 'user-1' }, query: { format: 'csv' } } as any,
+      { user: { userId: 'user-1' }, query: { format: 'csv' } },
       res,
       createNext(res)
     );

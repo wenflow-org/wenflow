@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto'
 import { createHash } from 'crypto'
 import prisma from '../../config/database'
@@ -142,21 +141,41 @@ import { degradedFlowHome as degradedFlowHomeImpl, compactTaskEvaluation as comp
 import { visibleHistory as visibleHistoryImpl, visibleLessonHistory as visibleLessonHistoryImpl, latestRefereeReport as latestRefereeReportImpl, latestActorAuditReport as latestActorAuditReportImpl, teachingSessionIds as teachingSessionIdsImpl, assertSyntheticUserBinding as assertSyntheticUserBindingImpl, displayPlatformMetrics as displayPlatformMetricsImpl, actorStateTimeline as actorStateTimelineImpl, displayActorMetric as displayActorMetricImpl, timelineText as timelineTextImpl, buildRefereeInput as buildRefereeInputImpl, buildRefereeStoryMeta as buildRefereeStoryMetaImpl, buildRefereeMetricCompleteness as buildRefereeMetricCompletenessImpl, buildActorAuditInput as buildActorAuditInputImpl, buildSharedAuditTrace as buildSharedAuditTraceImpl, compactTrace as compactTraceImpl, compactLearnerPrivateStateTrace as compactLearnerPrivateStateTraceImpl, resolveEvaluatorFingerprintMeta as resolveEvaluatorFingerprintMetaImpl, experimentFingerprintMeta as experimentFingerprintMetaImpl, reportFingerprint as reportFingerprintImpl, valueFingerprint as valueFingerprintImpl, sanitizeObservation as sanitizeObservationImpl, sanitizeDiagnostic as sanitizeDiagnosticImpl, sanitizeAuditValue as sanitizeAuditValueImpl } from './blackbox-runner.audit';
 import { getExperimentSnapshot as getExperimentSnapshotImpl, captureCurrentExperimentSnapshot as captureCurrentExperimentSnapshotImpl, captureSimulatorExperimentSnapshot as captureSimulatorExperimentSnapshotImpl, resolveSimulatorPrompts as resolveSimulatorPromptsImpl, sanitizeSimulatorRoute as sanitizeSimulatorRouteImpl, replaySafeEndpoint as replaySafeEndpointImpl, cloneExperimentSnapshot as cloneExperimentSnapshotImpl, assertReplayableExperimentSnapshot as assertReplayableExperimentSnapshotImpl, simulatorRuntime as simulatorRuntimeImpl, executeSimulatorSkill as executeSimulatorSkillImpl, executeSimulatorSkillWithRetry as executeSimulatorSkillWithRetryImpl, isRetryableSimulatorError as isRetryableSimulatorErrorImpl, isRecoverableExecutionFailure as isRecoverableExecutionFailureImpl, markSimulatorDegraded as markSimulatorDegradedImpl } from './blackbox-runner.snapshot';
 
+type BlackboxRunnerCommandsHost = BlackboxRunnerHost & {
+  readonly commandContexts: Map<string, CommandContext>;
+  readonly leaseContexts: Map<string, LeaseContext>;
+  readonly stageResultsMaxBytes: number;
+  serializeBoundedStageResults(state: StageResults, sessionId: string): string;
+  journalProjectionReceipt(
+    sessionId: string,
+    platformResult: PlatformInteractionResult,
+    action?: LearnerAction
+  ): Promise<{ projectionKey: string } | undefined>;
+  pendingProjectionReceipt(command: VirtualExperimentCommandRow): PendingProjectionReceipt | null;
+  recordCommandFailure(sessionId: string, commandId: string, error: unknown): Promise<void>;
+  assertCommandMatches(command: VirtualExperimentCommandRow, kind: string, request: unknown): void;
+  isReconciliationPendingCommand(command: VirtualExperimentCommandRow): boolean;
+  renewLease(context: LeaseContext): Promise<void>;
+  stopLeaseRenewal(context: LeaseContext): Promise<void>;
+  releaseCommandLease(sessionId: string, ownerId: string): Promise<void>;
+};
+
 const COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS
 const COMMAND_LEASE_RENEW_MS = VIRTUAL_SESSION_LEASE_RENEW_MS
 
-export async function persistImpl(this: any, 
+export async function persistImpl(this: unknown, 
     session: VirtualSessionRow,
     state: StageResults,
     result: PlatformInteractionResult,
     projectionCommandId?: string
   ) {
-    const fresh = await this.getSession(session.id)
+  const host = this as BlackboxRunnerCommandsHost;
+    const fresh = await host.getSession(session.id)
     const latestState = parseStageResults(fresh.stageResults, state)
     const projectedCommandIds = Array.isArray(latestState.blackbox?.projectedCommandIds)
       ? latestState.blackbox.projectedCommandIds : []
     if (projectionCommandId && projectedCommandIds.includes(projectionCommandId)) return result
-    this.assertMutableSession(fresh)
+    host.assertMutableSession(fresh)
     const previousControl = latestState.blackbox?.control || {}
     const control = Object.fromEntries(
       Object.entries({ ...previousControl, ...result.control }).filter(([, value]) => value !== undefined)
@@ -165,7 +184,7 @@ export async function persistImpl(this: any,
     // 单调轨迹序号（#176-1）：publicTrace 做首尾保留压缩后长度会封顶，
     // 不能再拿 publicTrace.length 当序号（会回绕/重复）。序号持久在 nextState 里，
     // 老会话没有该字段时以当前长度为首个基线。
-    const previousTraceSequence = this.currentTraceSequence(latestState)
+    const previousTraceSequence = host.currentTraceSequence(latestState)
     const publicTraceSequence = previousTraceSequence + 1
     const retainedTrace = latestState.blackbox?.publicTrace || []
     const stageObservationCounts = {
@@ -178,12 +197,12 @@ export async function persistImpl(this: any,
     const observedAt = new Date().toISOString()
     // 写入侧归一化（#176-1）：存 sanitize 后的观测（读侧历史数据仍会在读时再 sanitize），
     // 并把两条轨迹压到首尾保留上限，避免整行随命令数无界增长。
-    const publicTrace = this.compactTrace([...(latestState.blackbox?.publicTrace || []), {
+    const publicTrace = host.compactTrace([...(latestState.blackbox?.publicTrace || []), {
       timestamp: observedAt,
-      observation: this.sanitizeObservation(result.observation),
+      observation: host.sanitizeObservation(result.observation),
       control: result.control
     }], BLACKBOX_TRACE_ENTRY_LIMIT, BLACKBOX_TRACE_HEAD_KEEP)
-    const refereeTrace = this.compactTrace([...(latestState.blackbox?.refereeTrace || []), {
+    const refereeTrace = host.compactTrace([...(latestState.blackbox?.refereeTrace || []), {
       timestamp: observedAt,
       traceId: result.control.rawTraceId || null,
       diagnostic: result.diagnostic || null
@@ -252,7 +271,7 @@ export async function persistImpl(this: any,
     const completedTasks = typeof control.completedTasks === 'number'
       ? control.completedTasks
       : completedTaskIncrement ? (fresh.completedTasks || 0) + completedTaskIncrement : fresh.completedTasks || 0
-    await this.assertCurrentLease(session.id)
+    await host.assertCurrentLease(session.id)
     await prisma.virtual_sessions.update({
       where: { id: session.id },
       data: {
@@ -264,7 +283,7 @@ export async function persistImpl(this: any,
         currentStage: abandoned || completed ? 'completed' : failed ? 'error' : result.observation.stage,
         status: abandoned ? 'abandoned' : completed ? 'completed' : failed ? 'failed' : 'running',
         completedAt: abandoned || completed || failed ? new Date() : null,
-        stageResults: this.serializeBoundedStageResults(nextState, session.id),
+        stageResults: host.serializeBoundedStageResults(nextState, session.id),
         updatedAt: new Date()
       }
     })
@@ -275,7 +294,7 @@ export async function persistImpl(this: any,
    * 当前轨迹序号（#176-1）：publicTrace 封顶后长度不再是序号，读持久在 nextState 里的
    * 单调计数器；老会话没有该字段时以当时的 publicTrace.length 作为基线。
    */
-export function currentTraceSequenceImpl(this: any, state: StageResults): number {
+export function currentTraceSequenceImpl(this: unknown, state: StageResults): number {
     const persisted = state.blackbox?.publicTraceSequence
     return Number.isFinite(persisted)
       ? Math.floor(Number(persisted))
@@ -288,8 +307,9 @@ export function currentTraceSequenceImpl(this: any, state: StageResults): number
    * 常规路径（首尾保留已生效）直接序列化返回；只有当整行仍超过预算时才逐级收紧两条轨迹，
    * 并 warn 一次留痕。收紧只作用于**落库内容**，调用方内存里的 nextState 不受影响。
    */
-export function serializeBoundedStageResultsImpl(this: any, state: StageResults, sessionId: string): string {
-    const budget = this.stageResultsMaxBytes
+export function serializeBoundedStageResultsImpl(this: unknown, state: StageResults, sessionId: string): string {
+  const host = this as BlackboxRunnerCommandsHost;
+    const budget = host.stageResultsMaxBytes
     const serialized = JSON.stringify(state)
     if (Buffer.byteLength(serialized, 'utf8') <= budget) return serialized
     let bounded = state
@@ -299,8 +319,8 @@ export function serializeBoundedStageResultsImpl(this: any, state: StageResults,
         ...state,
         blackbox: {
           ...(state.blackbox || {}),
-          publicTrace: this.compactTrace(state.blackbox?.publicTrace || [], head + tail, head),
-          refereeTrace: this.compactTrace(state.blackbox?.refereeTrace || [], head + tail, head)
+          publicTrace: host.compactTrace(state.blackbox?.publicTrace || [], head + tail, head),
+          refereeTrace: host.compactTrace(state.blackbox?.refereeTrace || [], head + tail, head)
         }
       }
       boundedSerialized = JSON.stringify(bounded)
@@ -316,29 +336,31 @@ export function serializeBoundedStageResultsImpl(this: any, state: StageResults,
     return boundedSerialized
   }
 
-export async function projectPlatformResultImpl(this: any, 
+export async function projectPlatformResultImpl(this: unknown, 
     session: VirtualSessionRow,
     state: StageResults,
     result: PlatformInteractionResult,
     action?: LearnerAction
   ) {
+  const host = this as BlackboxRunnerCommandsHost;
     try {
-      const projection = await this.journalProjectionReceipt(session.id, result, action)
-      return await this.persist(session, state, result, projection?.projectionKey)
+      const projection = await host.journalProjectionReceipt(session.id, result, action)
+      return await host.persist(session, state, result, projection?.projectionKey)
     } catch (error: unknown) {
       if (error instanceof BlackboxReconciliationPendingError) throw error
       if (error instanceof BlackboxLeaseLostError) throw error
       if (error instanceof BlackboxDatabaseBusyError) throw error
-      throw this.reconciliationPendingError(error)
+      throw host.reconciliationPendingError(error)
     }
   }
 
-export async function journalProjectionReceiptImpl(this: any, 
+export async function journalProjectionReceiptImpl(this: unknown, 
     sessionId: string,
     platformResult: PlatformInteractionResult,
     action?: LearnerAction
   ) {
-    const context = this.commandContexts.get(sessionId)
+  const host = this as BlackboxRunnerCommandsHost;
+    const context = host.commandContexts.get(sessionId)
     if (!context || context.kind === 'observe' && action) return undefined
     const projectionKey = `${context.commandRowId}:${++context.projectionSequence}`
     const commandResult = context.kind === 'step'
@@ -353,7 +375,7 @@ export async function journalProjectionReceiptImpl(this: any,
       commandResult
     }
     try {
-      await this.assertCurrentLease(sessionId)
+      await host.assertCurrentLease(sessionId)
       await prisma.virtual_experiment_commands.update({
         where: { id: context.commandRowId },
         data: { resultJson: JSON.stringify(receipt) }
@@ -365,12 +387,13 @@ export async function journalProjectionReceiptImpl(this: any,
       }
     } catch (error: unknown) {
       if (error instanceof BlackboxLeaseLostError || error instanceof BlackboxDatabaseBusyError) throw error
-      throw this.reconciliationPendingError(error)
+      throw host.reconciliationPendingError(error)
     }
   }
 
-export async function journalCheckpointReceiptImpl(this: any, sessionId: string, checkpoint: TaskCompletionCheckpoint) {
-    const context = this.commandContexts.get(sessionId)
+export async function journalCheckpointReceiptImpl(this: unknown, sessionId: string, checkpoint: TaskCompletionCheckpoint) {
+  const host = this as BlackboxRunnerCommandsHost;
+    const context = host.commandContexts.get(sessionId)
     if (!context) return undefined
     const projectionKey = `${context.commandRowId}:${++context.projectionSequence}`
     const receipt: PendingProjectionReceipt = {
@@ -381,7 +404,7 @@ export async function journalCheckpointReceiptImpl(this: any, sessionId: string,
       checkpoint
     }
     try {
-      await this.assertCurrentLease(sessionId)
+      await host.assertCurrentLease(sessionId)
       await prisma.virtual_experiment_commands.update({
         where: { id: context.commandRowId },
         data: { resultJson: JSON.stringify(receipt) }
@@ -389,16 +412,16 @@ export async function journalCheckpointReceiptImpl(this: any, sessionId: string,
       return { commandRowId: context.commandRowId, projectionKey }
     } catch (error: unknown) {
       if (error instanceof BlackboxLeaseLostError || error instanceof BlackboxDatabaseBusyError) throw error
-      throw this.reconciliationPendingError(error)
+      throw host.reconciliationPendingError(error)
     }
   }
 
-export function projectionSequenceImpl(this: any, projectionKey: string) {
+export function projectionSequenceImpl(this: unknown, projectionKey: string) {
     const suffix = Number(projectionKey.split(':').at(-1))
     return Number.isInteger(suffix) && suffix > 0 ? suffix : 0
   }
 
-export function reconciliationPendingErrorImpl(this: any, error: unknown) {
+export function reconciliationPendingErrorImpl(this: unknown, error: unknown) {
     const detail = String(asErrorLike(error).message || '虚拟会话持久化失败').slice(0, 500)
     return new BlackboxReconciliationPendingError(
       `平台操作已完成，但黑盒会话持久化失败，请使用相同 Idempotency-Key 重试对账：${detail}`,
@@ -413,13 +436,14 @@ export function reconciliationPendingErrorImpl(this: any, error: unknown) {
    * 操作——与同 key 重试的对账路径完全一致，幂等语义不变。
    * 无完整回执（checkpoint / 未终局 step）返回 false，保持「请使用原 Idempotency-Key 重试」语义。
    */
-export async function tryResolveOrderingBarrierImpl(this: any, sessionId: string, command: VirtualExperimentCommandRow): Promise<boolean> {
-    const receipt = this.pendingProjectionReceipt(command)
+export async function tryResolveOrderingBarrierImpl(this: unknown, sessionId: string, command: VirtualExperimentCommandRow): Promise<boolean> {
+  const host = this as BlackboxRunnerCommandsHost;
+    const receipt = host.pendingProjectionReceipt(command)
     if (!receipt || receipt.receiptKind !== 'result' || receipt.finalProjection !== true) return false
     try {
-      const session = await this.getSession(sessionId)
+      const session = await host.getSession(sessionId)
       const state = parseStageResults(session.stageResults)
-      await this.persist(session, state, receipt.platformResult, receipt.projectionKey)
+      await host.persist(session, state, receipt.platformResult, receipt.projectionKey)
       await prisma.virtual_experiment_commands.update({
         where: { id: command.id },
         data: {
@@ -439,16 +463,17 @@ export async function tryResolveOrderingBarrierImpl(this: any, sessionId: string
       if (error instanceof BlackboxLeaseLostError || error instanceof BlackboxDatabaseBusyError) throw error
       const reconciliationError = error instanceof BlackboxReconciliationPendingError
         ? error
-        : this.reconciliationPendingError(error)
-      await this.recordCommandFailure(sessionId, command.id, reconciliationError)
+        : host.reconciliationPendingError(error)
+      await host.recordCommandFailure(sessionId, command.id, reconciliationError)
       throw reconciliationError
     }
   }
 
-export async function completeCommandImpl(this: any, sessionId: string, commandId: string, result: unknown) {
+export async function completeCommandImpl(this: unknown, sessionId: string, commandId: string, result: unknown) {
+  const host = this as BlackboxRunnerCommandsHost;
     const resultJson = JSON.stringify(result)
     try {
-      await this.assertCurrentLease(sessionId)
+      await host.assertCurrentLease(sessionId)
       await prisma.virtual_experiment_commands.update({
         where: { id: commandId },
         data: {
@@ -466,7 +491,8 @@ export async function completeCommandImpl(this: any, sessionId: string, commandI
     }
   }
 
-export async function recordCommandFailureImpl(this: any, sessionId: string, commandId: string, error: unknown) {
+export async function recordCommandFailureImpl(this: unknown, sessionId: string, commandId: string, error: unknown) {
+  const host = this as BlackboxRunnerCommandsHost;
     if (error instanceof BlackboxLeaseLostError) return
     let current: VirtualExperimentCommandRow | null = null
     try {
@@ -476,9 +502,9 @@ export async function recordCommandFailureImpl(this: any, sessionId: string, com
     }
     if (current?.status === 'completed') return
     if (error instanceof BlackboxReconciliationPendingError) {
-      if (!this.pendingProjectionReceipt(current)) return
+      if (!host.pendingProjectionReceipt(current)) return
     }
-    await this.assertCurrentLease(sessionId)
+    await host.assertCurrentLease(sessionId)
     try {
       await prisma.virtual_experiment_commands.update({
         where: { id: commandId },
@@ -502,14 +528,15 @@ export async function recordCommandFailureImpl(this: any, sessionId: string, com
     }
   }
 
-export function assertMutableSessionImpl(this: any, session: VirtualSessionRow) {
+export function assertMutableSessionImpl(this: unknown, session: VirtualSessionRow) {
     if (TERMINAL_SESSION_STATUSES.has(session.status)) {
       throw new BlackboxRunStateError('当前黑盒实验已经结束，不能继续修改', 'BLACKBOX_RUN_TERMINAL')
     }
   }
 
-export function reuseCommandImpl<T = any>(this: any, command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } {
-    this.assertCommandMatches(command, kind, request)
+export function reuseCommandImpl<T = unknown>(this: unknown, command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } {
+  const host = this as BlackboxRunnerCommandsHost;
+    host.assertCommandMatches(command, kind, request)
     if (command.status === 'completed' && command.resultJson) {
       return { result: safeJsonParse(command.resultJson, null) as T, reused: true }
     }
@@ -523,14 +550,15 @@ export function reuseCommandImpl<T = any>(this: any, command: VirtualExperimentC
     throw new BlackboxRunStateError('相同黑盒命令正在执行或结果待对账', 'BLACKBOX_COMMAND_IN_PROGRESS')
   }
 
-export function assertCommandMatchesImpl(this: any, command: VirtualExperimentCommandRow, kind: string, request: unknown) {
+export function assertCommandMatchesImpl(this: unknown, command: VirtualExperimentCommandRow, kind: string, request: unknown) {
     if (command.kind !== kind || command.requestJson !== JSON.stringify(request ?? null)) {
       throw new BlackboxRunStateError('Idempotency-Key 已用于其他黑盒命令', 'BLACKBOX_COMMAND_ID_REUSED')
     }
   }
 
-export function isReconciliationPendingCommandImpl(this: any, command: VirtualExperimentCommandRow): boolean {
-    if (this.pendingProjectionReceipt(command)) return true
+export function isReconciliationPendingCommandImpl(this: unknown, command: VirtualExperimentCommandRow): boolean {
+  const host = this as BlackboxRunnerCommandsHost;
+    if (host.pendingProjectionReceipt(command)) return true
     return command?.status === 'failed'
       && safeJsonParse<{ code?: string }>(command.errorJson, {}).code === 'BLACKBOX_RECONCILIATION_PENDING'
   }
@@ -540,8 +568,9 @@ export function isReconciliationPendingCommandImpl(this: any, command: VirtualEx
    * 命令回执丢失 → 会话不可恢复：落终态 abandoned（不重放平台副作用），并写 refereeTrace + 日志留痕。
    * 只改变会话生命周期，不让任何被中断的命令"看起来成功了"。
    */
-export async function markSessionLostCommandImpl(this: any, sessionId: string, commandId: string): Promise<void> {
-    const session = await this.getSession(sessionId)
+export async function markSessionLostCommandImpl(this: unknown, sessionId: string, commandId: string): Promise<void> {
+  const host = this as BlackboxRunnerCommandsHost;
+    const session = await host.getSession(sessionId)
     if (TERMINAL_SESSION_STATUSES.has(session.status)) return
     const state = parseStageResults(session.stageResults)
     const blackbox = (state.blackbox = state.blackbox || {})
@@ -574,9 +603,10 @@ export async function markSessionLostCommandImpl(this: any, sessionId: string, c
   }
 
   /** 崩溃残留判定（报告 #39）：processing、无平台回执、静默超过 stale 阈值（此时租约必然已过期，持有进程已死） */
-export function isCrashStaleCommandImpl(this: any, command: VirtualExperimentCommandRow, now = Date.now()): boolean {
+export function isCrashStaleCommandImpl(this: unknown, command: VirtualExperimentCommandRow, now = Date.now()): boolean {
+  const host = this as BlackboxRunnerCommandsHost;
     if (!command || command.status !== 'processing') return false
-    if (this.pendingProjectionReceipt(command)) return false
+    if (host.pendingProjectionReceipt(command)) return false
     const updatedAt = command.updatedAt instanceof Date
       ? command.updatedAt.getTime()
       : Number(command.updatedAt)
@@ -590,8 +620,9 @@ export function isCrashStaleCommandImpl(this: any, command: VirtualExperimentCom
    * 此处将该命令**命令级**落 failed（retryable=false、code=BLACKBOX_CRASH_STALE_SELF_HEAL），
    * 不重放、不猜测平台副作用，会话保活；操作方换新 Idempotency-Key 即可继续。
    */
-export async function selfHealCrashStaleCommandImpl(this: any, sessionId: string, command: VirtualExperimentCommandRow): Promise<void> {
-    await this.assertCurrentLease(sessionId)
+export async function selfHealCrashStaleCommandImpl(this: unknown, sessionId: string, command: VirtualExperimentCommandRow): Promise<void> {
+  const host = this as BlackboxRunnerCommandsHost;
+    await host.assertCurrentLease(sessionId)
     await prisma.virtual_experiment_commands.update({
       where: { id: command.id },
       data: {
@@ -612,16 +643,17 @@ export async function selfHealCrashStaleCommandImpl(this: any, sessionId: string
     })
   }
 
-export function isRetryableFailedCommandImpl(this: any, command: VirtualExperimentCommandRow): boolean {
+export function isRetryableFailedCommandImpl(this: unknown, command: VirtualExperimentCommandRow): boolean {
     if (command?.status !== 'failed') return false
     return safeJsonParse<{ retryable?: unknown }>(command.errorJson, {}).retryable === true
   }
 
-export function isCommandOrderingBarrierImpl(this: any, command: VirtualExperimentCommandRow): boolean {
-    return command?.status === 'processing' || this.isReconciliationPendingCommand(command)
+export function isCommandOrderingBarrierImpl(this: unknown, command: VirtualExperimentCommandRow): boolean {
+  const host = this as BlackboxRunnerCommandsHost;
+    return command?.status === 'processing' || host.isReconciliationPendingCommand(command)
   }
 
-export function pendingProjectionReceiptImpl(this: any, command: VirtualExperimentCommandRow): PendingProjectionReceipt | null {
+export function pendingProjectionReceiptImpl(this: unknown, command: VirtualExperimentCommandRow): PendingProjectionReceipt | null {
     // 显式带类型：fallback 传 null 时会推成 null 类型，后续按字段逐个校验的分支就成了 never
     const receipt = safeJsonParse<Record<string, unknown> | null>(command?.resultJson, null)
     if (receipt?.projectionPending !== true || typeof receipt.projectionKey !== 'string'
@@ -633,7 +665,7 @@ export function pendingProjectionReceiptImpl(this: any, command: VirtualExperime
     return null
   }
 
-export async function acquireCommandLeaseImpl(this: any, sessionId: string, ownerId: string): Promise<Date> {
+export async function acquireCommandLeaseImpl(this: unknown, sessionId: string, ownerId: string): Promise<Date> {
     const now = new Date()
     const expiresAt = new Date(now.getTime() + COMMAND_LEASE_MS)
     try {
@@ -656,7 +688,7 @@ export async function acquireCommandLeaseImpl(this: any, sessionId: string, owne
     }
   }
 
-export async function releaseCommandLeaseImpl(this: any, sessionId: string, ownerId: string) {
+export async function releaseCommandLeaseImpl(this: unknown, sessionId: string, ownerId: string) {
     try {
       await prisma.virtual_experiment_leases.deleteMany({ where: { sessionId, ownerId } })
     } catch (error) {
@@ -665,7 +697,8 @@ export async function releaseCommandLeaseImpl(this: any, sessionId: string, owne
     }
   }
 
-export function startLeaseRenewalImpl(this: any, sessionId: string, ownerId: string, expiresAt: Date): LeaseContext {
+export function startLeaseRenewalImpl(this: unknown, sessionId: string, ownerId: string, expiresAt: Date): LeaseContext {
+  const host = this as BlackboxRunnerCommandsHost;
     const context: LeaseContext = {
       sessionId,
       ownerId,
@@ -674,31 +707,33 @@ export function startLeaseRenewalImpl(this: any, sessionId: string, ownerId: str
       failureError: null
     }
     context.timer = setInterval(() => {
-      void this.renewLease(context).catch(() => undefined)
+      void host.renewLease(context).catch(() => undefined)
     }, COMMAND_LEASE_RENEW_MS)
     context.timer.unref?.()
-    this.leaseContexts.set(sessionId, context)
+    host.leaseContexts.set(sessionId, context)
     return context
   }
 
-export async function stopLeaseRenewalImpl(this: any, context: LeaseContext) {
+export async function stopLeaseRenewalImpl(this: unknown, context: LeaseContext) {
+  const host = this as BlackboxRunnerCommandsHost;
     if (context.timer) clearInterval(context.timer)
     try {
       await context.renewal
     } finally {
-      if (this.leaseContexts.get(context.sessionId) === context) this.leaseContexts.delete(context.sessionId)
+      if (host.leaseContexts.get(context.sessionId) === context) host.leaseContexts.delete(context.sessionId)
     }
   }
 
-export async function cleanupLeaseImpl(this: any, context: LeaseContext, primaryError: unknown) {
+export async function cleanupLeaseImpl(this: unknown, context: LeaseContext, primaryError: unknown) {
+  const host = this as BlackboxRunnerCommandsHost;
     let cleanupError: unknown
     try {
-      await this.stopLeaseRenewal(context)
+      await host.stopLeaseRenewal(context)
     } catch (error) {
       cleanupError = error
     }
     try {
-      await this.releaseCommandLease(context.sessionId, context.ownerId)
+      await host.releaseCommandLease(context.sessionId, context.ownerId)
     } catch (error) {
       if (!cleanupError) cleanupError = error
     }
@@ -711,7 +746,7 @@ export async function cleanupLeaseImpl(this: any, context: LeaseContext, primary
     if (!primaryError) throw cleanupError
   }
 
-export async function renewLeaseImpl(this: any, context: LeaseContext) {
+export async function renewLeaseImpl(this: unknown, context: LeaseContext) {
     const renewal = context.renewal.then(async () => {
       if (context.failureError) throw context.failureError
       for (let attempt = 0; ; attempt += 1) {
@@ -751,8 +786,9 @@ export async function renewLeaseImpl(this: any, context: LeaseContext) {
     await context.renewal
   }
 
-export async function assertCurrentLeaseImpl(this: any, sessionId: string) {
-    const context = this.leaseContexts.get(sessionId)
-    if (context) await this.renewLease(context)
+export async function assertCurrentLeaseImpl(this: unknown, sessionId: string) {
+  const host = this as BlackboxRunnerCommandsHost;
+    const context = host.leaseContexts.get(sessionId)
+    if (context) await host.renewLease(context)
   }
 

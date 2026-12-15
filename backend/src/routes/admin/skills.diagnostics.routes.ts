@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { getGateway } from '../../gateway';
@@ -100,7 +99,7 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
 
     // 1) resolve 真实路由（继承 skill_model_configs / agent / platform）
     const routerInstance = new APIRouter();
-    const route = await routerInstance.resolve({ skillId: name }, (req as any).user?.userId);
+    const route = await routerInstance.resolve({ skillId: name }, req.user?.userId);
 
     // 2) 加载 ACTIVE prompt（与 gateway 同源，编译产物优先）
     const agentId = `skill:${name}`;
@@ -147,7 +146,7 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
       maxTokens: declaredMaxTokens,
     });
 
-    const requestBody: Record<string, any> = {
+    const requestBody: Record<string, unknown> = {
       model: route.model,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -169,7 +168,12 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
     let content = '';
     let reasoning = '';
     let finish = '';
-    let usage: any = null;
+    interface ProbeUsage {
+      completion_tokens?: number;
+      prompt_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    }
+    let usage: ProbeUsage | null = null;
     let firstContentAt: number | null = null;
     let firstReasonAt: number | null = null;
     let upstreamStatus = 0;
@@ -193,7 +197,10 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
         const data = line.slice(5).trim();
         if (data === '[DONE]') { sseDone = true; break; }
         try {
-          const evt = JSON.parse(data);
+          const evt = JSON.parse(data) as {
+            choices?: Array<{ delta?: { content?: unknown; reasoning_content?: unknown }; finish_reason?: unknown }>;
+            usage?: ProbeUsage;
+          };
           const delta = evt.choices?.[0]?.delta;
           if (delta) {
             if (typeof delta.content === 'string' && delta.content) {
@@ -229,15 +236,18 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
         onChunk: consumeChunk,
       });
       upstreamStatus = streamResult.status;
-    } catch (error: any) {
+    } catch (error: unknown) {
       const timedOut = error instanceof SafeHttpTimeoutError;
       const tooLarge = error instanceof SafeHttpBodyLimitError;
+      const errorMessage = error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message || '')
+        : '';
       throw new AppError(
         timedOut
           ? `上游 ${timeoutMs}ms 内未响应（超时）`
           : tooLarge
             ? `上游响应超过 ${Math.round(PROBE_MAX_RESPONSE_BYTES / 1024 / 1024)}MB 上限`
-            : error?.message || '上游请求失败',
+            : errorMessage || '上游请求失败',
         {
           status: timedOut ? 504 : 502,
           expose: true,
@@ -308,12 +318,15 @@ router.post('/:name/model-probe', validateBody(modelProbeBodySchema), async (req
         contentPreview: content.slice(0, 400),
       },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (isAppError(error)) {
       next(error);
       return;
     }
-    next(new AppError(error?.message || '模型延迟探测失败', {
+    const errorMessage = error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '')
+      : '';
+    next(new AppError(errorMessage || '模型延迟探测失败', {
       status: 500,
       expose: true,
       details: { durationMs: Date.now() - startedAt },

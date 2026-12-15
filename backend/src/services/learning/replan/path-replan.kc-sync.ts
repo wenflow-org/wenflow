@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 路径重排的 KC 同步域（#168 / #192）。
  *
@@ -234,8 +233,9 @@ export function recordReplanTaskSidecars(
     sync.materialRefsByTask[subtaskId] = taskData.materialRefs;
   }
   // 任务 → 课堂材料本体（2026-11-18）：与 description 分离，课堂优先读它
-  if (typeof (taskData as any).materialPayload === 'string' && (taskData as any).materialPayload.trim()) {
-    sync.materialPayloadsByTask[subtaskId] = (taskData as any).materialPayload.trim().slice(0, 6000);
+  const materialPayload = (taskData as { materialPayload?: unknown }).materialPayload;
+  if (typeof materialPayload === 'string' && materialPayload.trim()) {
+    sync.materialPayloadsByTask[subtaskId] = materialPayload.trim().slice(0, 6000);
   }
   // 任务 → 迷思预判：规范化后按 subtaskId 落进 aiPromptTemplate.misconceptionHints.byTask
   if (Array.isArray(taskData.anticipatedMisconceptions) && taskData.anticipatedMisconceptions.length) {

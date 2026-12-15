@@ -284,7 +284,9 @@ export async function regeneratePathCoreFromStoredGoal(
     sourceConversationId,
     existingPathId: path.id,
     generationRunId: runId,
-    userProfile: adjustments ? { replan: { mode: 'regenerate-user', reason: adjustments, sourcePathId: path.id } } : {}
+    userProfile: (adjustments
+      ? { replan: { mode: 'regenerate-user', reason: adjustments, sourcePathId: path.id } }
+      : {}) as unknown as Parameters<typeof pathOrchestrator.runAsync>[0]['userProfile']
   }, { failureAction })
 
   return { runId, mode: 'fallback' }

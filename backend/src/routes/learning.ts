@@ -377,7 +377,7 @@ router.post('/paths/generate', llmGenerateUserLimiter, validateBody(generatePath
       subject: data.subject,
       deadline: data.deadline ? new Date(data.deadline) : undefined,
       deadlineText: data.deadlineText,
-      userProfile: data.userProfile,
+      userProfile: data.userProfile as unknown as Parameters<typeof pathOrchestrator.generate>[0]['userProfile'],
       goalTriage
     });
 
@@ -444,7 +444,19 @@ router.get('/paths/:pathId', async (req, res, next) => {
           status: path.status,
           canStartLearning: path.canStartLearning,
           learningBlockedReason: path.learningBlockedReason || null,
-          milestones: (path.milestones || []).map((milestone) => ({
+          milestones: ((path.milestones || []) as unknown as Array<{
+            id: string;
+            stageNumber: number;
+            title?: string | null;
+            description?: string | null;
+            subtasks?: Array<{
+              id: string;
+              title?: string | null;
+              description?: string | null;
+              status?: string | null;
+              order?: number | null;
+            }> | null;
+          }>).map((milestone) => ({
             id: milestone.id,
             stageNumber: milestone.stageNumber,
             title: milestone.title,

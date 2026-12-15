@@ -401,7 +401,9 @@ export async function requestPathReplan(data: PathReplanRequest) {
   const targetMilestone = downstreamTargets && downstreamTargets.length > 0
     ? downstreamTargets[0]
     : resolveStageReplanTarget(path, explicitStage || null);
-  const replanSnapshot = targetMilestone ? buildPathReplanSnapshot(targetMilestone) : null;
+  const replanSnapshot = targetMilestone
+    ? buildPathReplanSnapshot(targetMilestone as unknown as Parameters<typeof buildPathReplanSnapshot>[0])
+    : null;
 
   if (!targetMilestone || !replanSnapshot) {
     if (data.previewOnly) {

@@ -2,6 +2,19 @@ import { createHash } from 'crypto'
 import { APIGateway } from '../index'
 import { runWithContext } from '../context'
 import { createRetryBudget } from '../retry-budget'
+import type { ExecutionContext } from '../types'
+
+type GatewayDouble = {
+  cache: { getRoute: jest.Mock; setRoute: jest.Mock }
+  executor: { execute: jest.Mock }
+  router: { resolve: jest.Mock }
+  execute: APIGateway['execute']
+  resolveRoute: APIGateway['resolveRoute']
+}
+
+function createGateway(): GatewayDouble {
+  return new APIGateway() as unknown as GatewayDouble
+}
 
 function route(apiKey = 'secret') {
   return {
@@ -22,7 +35,7 @@ function route(apiKey = 'secret') {
 
 describe('APIGateway route overrides', () => {
   it('保留当前凭证并应用冻结的 endpoint 与 model', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route()), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
     const fingerprint = createHash('sha256').update(JSON.stringify('secret')).digest('hex')
@@ -49,7 +62,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('可信快照可显式保留平台 Endpoint 的运行时私网策略', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route()), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
 
@@ -67,7 +80,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('快照不能放宽用户 Endpoint 的公网策略', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = {
       getRoute: jest.fn().mockReturnValue({ ...route(), privateNetworkPolicy: 'public-only' }),
       setRoute: jest.fn()
@@ -84,7 +97,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('Provider 或凭证漂移时拒绝静默切换', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route('changed-secret')), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn() }
     const fingerprint = createHash('sha256').update(JSON.stringify('secret')).digest('hex')
@@ -99,7 +112,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('忽略调用方直接放入 ExecutionContext 的 routeOverride', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route()), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
 
@@ -108,7 +121,7 @@ describe('APIGateway route overrides', () => {
         endpoint: 'https://attacker.example/v1',
         model: 'attacker-model'
       }
-    } as any)
+    } as unknown as ExecutionContext)
 
     expect(gateway.executor.execute).toHaveBeenCalledWith(expect.objectContaining({
       endpoint: 'https://current.example/v1',
@@ -117,7 +130,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('将旧 skill:* caller 归一为父 Agent 与 Skill 双身份', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(null), setRoute: jest.fn() }
     gateway.router = { resolve: jest.fn().mockResolvedValue(route()) }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
@@ -135,7 +148,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('显式上下文未提供预算时继承当前请求的重试预算', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route()), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
     const retryBudget = createRetryBudget()
@@ -154,7 +167,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('从 Context Envelope 继承 session 与 locale telemetry', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(route()), setRoute: jest.fn() }
     gateway.executor = { execute: jest.fn().mockResolvedValue({ id: 'ok' }) }
 
@@ -180,7 +193,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('resolveRoute 与 execute 使用相同的父 Agent 归一化', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(null), setRoute: jest.fn() }
     gateway.router = { resolve: jest.fn().mockResolvedValue(route()) }
 
@@ -194,7 +207,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('显式 Agent 调用不继承环境中的无关 Skill', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(null), setRoute: jest.fn() }
     gateway.router = { resolve: jest.fn().mockResolvedValue(route()) }
 
@@ -209,7 +222,7 @@ describe('APIGateway route overrides', () => {
   })
 
   it('resolveRoute 未显式传 userId 时不继承环境用户', async () => {
-    const gateway = new APIGateway() as any
+    const gateway = createGateway()
     gateway.cache = { getRoute: jest.fn().mockReturnValue(null), setRoute: jest.fn() }
     gateway.router = { resolve: jest.fn().mockResolvedValue(route()) }
 

@@ -6,7 +6,13 @@ jest.mock('bcryptjs', () => ({
 import bcrypt from 'bcryptjs'
 import { initializeAdmin } from '../init-admin.service'
 
-function database(existing: any = null) {
+interface ExistingUser {
+  id?: string
+  role?: string
+  isAdmin?: boolean
+}
+
+function database(existing: ExistingUser | null = null) {
   return {
     users: {
       findFirst: jest.fn()

@@ -8,10 +8,10 @@ jest.mock('../../services/learning/learning.service', () => ({
   default: mockLearningService,
 }));
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 jest.mock('../../middleware/api-rate-limit.middleware', () => ({
-  learningPathsPollingLimiter: (_req: any, _res: any, next: () => void) => next(),
+  learningPathsPollingLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 // warn 必须在 mock 内：模块加载链上 prompt-files/loader.ts 的缺文件告警走 logger.warn
 // （如退役技能 triage-judge 无编译产物 .md 时），mock 缺 warn 会让整个套件加载失败。
@@ -26,14 +26,31 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 
 import router from '../learning';
 
-function getRouteHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.get);
-  if (!layer) throw new Error(`Route not found: ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+type RouteHandler = (req: unknown, res: unknown, next: unknown) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
 }
 
-function createResponse() {
-  const res: any = {
+function getRouteHandler(path: string): RouteHandler {
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? []
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.get);
+  const handler = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle
+  if (!handler) throw new Error(`Route not found: ${path}`);
+  return handler;
+}
+
+type TestResponse = {
+  status: jest.Mock
+  json: jest.Mock
+}
+
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     status: jest.fn(),
     json: jest.fn(),
   };

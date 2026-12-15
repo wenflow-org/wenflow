@@ -12,7 +12,7 @@
  *  - 真的有任务（阶段非空）→ 仍判「已完成」，不得放宽（防修过头）；
  *  - 生成在途（processing 未过期）→ 仍不可重试，避免叠加第二次生成。
  */
-const mockPrisma: any = {
+const mockPrisma = {
   learning_paths: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   path_generation_runs: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   milestones: { findMany: jest.fn(), count: jest.fn() },
@@ -137,6 +137,11 @@ describe('getPathGenerationRetry：#241 零任务路径的可重试判定', () =
   });
 });
 
+interface LearningServiceTestInternals {
+  createAndClaimGenerationRun: (...args: unknown[]) => Promise<unknown>;
+  updatePathGenerationStatus: (...args: unknown[]) => Promise<void>;
+}
+
 describe('retryPathEnrichment：#241 零任务路径走追加式补齐', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -144,8 +149,8 @@ describe('retryPathEnrichment：#241 零任务路径走追加式补齐', () => {
     mockPrisma.path_generation_runs.findFirst.mockResolvedValue(STAGE_RUN());
     mockPrisma.milestones.findMany.mockResolvedValue([{ id: 'm-1' }, { id: 'm-2' }]);
     mockPrisma.users.findUnique.mockResolvedValue(null);
-    jest.spyOn(learningService as any, 'createAndClaimGenerationRun').mockResolvedValue({ id: 'run-append' });
-    jest.spyOn(learningService as any, 'updatePathGenerationStatus').mockResolvedValue(undefined);
+    jest.spyOn(learningService as unknown as LearningServiceTestInternals, 'createAndClaimGenerationRun').mockResolvedValue({ id: 'run-append' });
+    jest.spyOn(learningService as unknown as LearningServiceTestInternals, 'updatePathGenerationStatus').mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -161,7 +166,7 @@ describe('retryPathEnrichment：#241 零任务路径走追加式补齐', () => {
       runId: 'run-append',
     });
 
-    const createRun = (learningService as any).createAndClaimGenerationRun as jest.Mock;
+    const createRun = (learningService as unknown as LearningServiceTestInternals).createAndClaimGenerationRun as unknown as jest.Mock;
     expect(createRun).toHaveBeenCalledWith(
       'lp-empty',
       'stageDesign',

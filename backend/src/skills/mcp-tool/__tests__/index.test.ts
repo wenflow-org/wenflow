@@ -239,7 +239,7 @@ describe('mcp-tool capability', () => {
   })
 
   it('拒绝非对象工具参数', async () => {
-    const result = await executeMcpTool({ toolId: 'search', params: [] as any })
+    const result = await executeMcpTool({ toolId: 'search', params: [] as unknown as Record<string, unknown> })
 
     expect(result).toEqual(expect.objectContaining({
       success: false,
@@ -249,7 +249,7 @@ describe('mcp-tool capability', () => {
   })
 
   it('拒绝 null 工具参数', async () => {
-    const result = await executeMcpTool({ toolId: 'search', params: null as any })
+    const result = await executeMcpTool({ toolId: 'search', params: null as unknown as Record<string, unknown> })
 
     expect(result).toEqual(expect.objectContaining({
       success: false,

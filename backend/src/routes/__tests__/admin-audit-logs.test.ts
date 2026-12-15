@@ -1,7 +1,32 @@
 // P3 审计日志查询路由测试：scope 分表 / timeRange 组装 / keyword 搜索 / 分页 / stats 计数 / success 解析 / 参数校验
 export {}
 
-type RouteHandler = (...args: any[]) => any
+interface AdminRequest {
+  query: Record<string, unknown>
+  headers: Record<string, string>
+  body: Record<string, unknown>
+  params: Record<string, unknown>
+}
+
+interface ErrorPayload {
+  message: string
+  code?: string
+  status?: number
+}
+
+interface TestResponseBody {
+  error: ErrorPayload
+  [key: string]: unknown
+}
+
+interface TestResponse {
+  statusCode: number
+  body: TestResponseBody
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+type RouteHandler = (req: AdminRequest, res: TestResponse, next: (err?: unknown) => void) => unknown
 
 const routes: Record<string, RouteHandler[]> = {}
 const auditFindMany = jest.fn()
@@ -46,26 +71,26 @@ jest.mock('../../utils/logger', () => ({
 require('../admin/audit-logs')
 const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
-function createResponse() {
+function createResponse(): TestResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as TestResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as TestResponseBody
       return this
     }
   }
 }
 
-function adminReq(query: Record<string, unknown> = {}) {
-  return { query, headers: {}, body: {}, params: {} } as any
+function adminReq(query: Record<string, unknown> = {}): AdminRequest {
+  return { query, headers: {}, body: {}, params: {} }
 }
 
-async function run(method: string, path: string, req: any) {
+async function run(method: string, path: string, req: AdminRequest) {
   const res = createResponse()
   const handlers = routes[`${method} ${path}`]
   const next = jest.fn((err?: unknown) => {

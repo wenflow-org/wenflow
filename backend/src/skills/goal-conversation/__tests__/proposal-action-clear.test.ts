@@ -39,20 +39,20 @@ describe('proposalAction=clear', () => {
       { surface_goal: '想学 Excel 数据整理' },
       {
         previousStage: 'proposing',
-        previousState: { confirmedProposal: previousProposal } as any,
+        previousState: { confirmedProposal: previousProposal },
       },
     );
 
     expect(result.internal.core.stage).toBe('understanding');
-    expect((result.internal.ext as any).goalConversation.confirmedProposal).toBeNull();
-    expect((result.internal.ext as any).goalConversation.proposalAction).toBe('clear');
+    expect(result.internal.ext.goalConversation.confirmedProposal).toBeNull();
+    expect(result.internal.ext.goalConversation.proposalAction).toBe('clear');
   });
 
   it('显式 clear 时即使模型写 proposing 也回落 understanding', () => {
     const result = parseGoalConversationResponse(
       payload({ state: { stage: 'proposing', confidence: 0.9 } }),
       undefined,
-      { previousStage: 'proposing', previousState: { confirmedProposal: previousProposal } as any },
+      { previousStage: 'proposing', previousState: { confirmedProposal: previousProposal } },
     );
 
     expect(result.internal.core.stage).toBe('understanding');

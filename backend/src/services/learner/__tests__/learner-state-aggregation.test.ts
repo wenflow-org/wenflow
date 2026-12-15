@@ -11,6 +11,22 @@ import prisma from '../../../config/database';
 import learningStateService, { computeDayLoadFatigueBonus } from '../../learning/learning-state.service';
 import { derivePacing, deriveLearningControlState, deriveReplanSignal } from '../LearnerSnapshotService';
 import { replayDailyPmc } from '../../learning/learning-load-pmc.service';
+import type { LearningStateCommittedSnapshot } from '../../learning/learning-state-types';
+import type {
+  LearnerDynamicState,
+  LearnerKnowledgeMemory,
+  LearnerLearningControlState,
+} from '../../../agents/profile-learner-model-agent/types';
+
+type LearningStateServicePrivate = {
+  listCommittedSnapshots: (
+    userId: string,
+    since?: Date,
+    excludedSourceKey?: string,
+    asOf?: Date,
+    pathId?: string | null,
+  ) => Promise<LearningStateCommittedSnapshot[]>;
+};
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -55,19 +71,19 @@ describe('getAggregatedState（PMC 日负荷模型）', () => {
     pathId,
     metrics: { lss, ktl, lf, lsb: ktl - lf, timestamp: new Date(iso) },
     calculatedAt: new Date(iso),
-  });
+  }) as unknown as LearningStateCommittedSnapshot;
 
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
   it('全局 = 跨路径 PMC（同日多课求和），perPath 给各路径分解，dayLoad 只作观测不再加成', async () => {
-    jest.spyOn(learningStateService as any, 'listCommittedSnapshots').mockResolvedValue([
+    jest.spyOn(learningStateService as unknown as LearningStateServicePrivate, 'listCommittedSnapshots').mockResolvedValue([
       snapshot('lp-A', '2026-09-16T01:00:00Z', 2, 2, 2),
       snapshot('lp-B', '2026-09-16T02:00:00Z', 4, 4, 4),
     ]);
     // 同日两节课（lp-A + lp-B）→ 日负荷求和；findMany 按 where.pathId 分流
-    (prisma.learning_metrics.findMany as jest.Mock).mockImplementation(({ where }: any) => {
+    (prisma.learning_metrics.findMany as jest.Mock).mockImplementation(({ where }: { where?: { pathId?: string } }) => {
       const rows = [
         { lss: 2, ktl: 1, lf: 1, calculatedAt: new Date('2026-09-16T01:00:00Z'), metadata: '{"committed":true}', pathId: 'lp-A' },
         { lss: 4, ktl: 2, lf: 2, calculatedAt: new Date('2026-09-16T02:00:00Z'), metadata: '{"committed":true}', pathId: 'lp-B' },
@@ -100,7 +116,7 @@ describe('getAggregatedState（PMC 日负荷模型）', () => {
   });
 
   it('没有状态行 → null（调用方自行回退）', async () => {
-    jest.spyOn(learningStateService as any, 'listCommittedSnapshots').mockResolvedValue([]);
+    jest.spyOn(learningStateService as unknown as LearningStateServicePrivate, 'listCommittedSnapshots').mockResolvedValue([]);
     (prisma.learning_metrics.findMany as jest.Mock).mockResolvedValue([]);
     expect(await learningStateService.getAggregatedState('u1')).toBeNull();
   });
@@ -113,7 +129,7 @@ describe('getCurrentState 支持 asOf（PMC 读侧：行过滤按 asOf）', () =
 
   it('asOf = 该行时刻 → 只读该时刻之前的行；晚于该时刻的行被过滤', async () => {
     const at = new Date('2026-07-01T09:00:00Z');
-    const findSpy = (prisma.learning_metrics.findMany as jest.Mock).mockImplementation(({ where }: any) => {
+    const findSpy = (prisma.learning_metrics.findMany as jest.Mock).mockImplementation(({ where }: { where?: { calculatedAt?: { lte?: Date } } }) => {
       const rows = [
         { lss: 5, ktl: 1, lf: 1, calculatedAt: new Date('2026-07-01T09:00:00Z'), metadata: '{"committed":true}' },
         { lss: 9, ktl: 9, lf: 9, calculatedAt: new Date('2026-07-05T09:00:00Z'), metadata: '{"committed":true}' },
@@ -134,15 +150,15 @@ describe('deriveReplanSignal（层级对齐：加速资格不看"任一路径最
   const knowledgeMemory = {
     globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: ['概念A', '概念B'] },
     globalBackground: { blockedFoundations: [] },
-  } as any;
+  } as unknown as LearnerKnowledgeMemory;
 
   it('全局 lss 很高（别的路径的难课）但本路径不在 recover → 仍可判"可以加速"', () => {
     const signal = deriveReplanSignal({
       dynamicState: {
         metrics: { lss: 9, ktl: 7, lf: 2, lsb: 5 },   // 全局 lss 9 来自"任一路径最近一课最难"
         recentTrend: 'stable', fatigueRisk: 'low',
-      } as any,
-      learningControlState: { paceMode: 'push' } as any,
+      } as unknown as LearnerDynamicState,
+      learningControlState: { paceMode: 'push' } as unknown as LearnerLearningControlState,
       knowledgeMemory,
     });
     expect(signal.recommendation).toBe('accelerate');
@@ -153,8 +169,8 @@ describe('deriveReplanSignal（层级对齐：加速资格不看"任一路径最
       dynamicState: {
         metrics: { lss: 2, ktl: 7, lf: 2, lsb: 5 },
         recentTrend: 'stable', fatigueRisk: 'low',
-      } as any,
-      learningControlState: { paceMode: 'recover' } as any,
+      } as unknown as LearnerDynamicState,
+      learningControlState: { paceMode: 'recover' } as unknown as LearnerLearningControlState,
       knowledgeMemory,
     });
     expect(signal.recommendation).not.toBe('accelerate');
@@ -165,8 +181,8 @@ describe('deriveReplanSignal（层级对齐：加速资格不看"任一路径最
       dynamicState: {
         metrics: { lss: 2, ktl: 4, lf: 5, lsb: -1 },
         recentTrend: 'stable', fatigueRisk: 'medium',
-      } as any,
-      learningControlState: { paceMode: 'steady', reviewPriority: 'medium' } as any,
+      } as unknown as LearnerDynamicState,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'medium' } as unknown as LearnerLearningControlState,
       knowledgeMemory,
     });
     expect(signal.reasonCodes).toContain('lsb_negative');
@@ -189,16 +205,16 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
     globalBackground: { blockedFoundations: ['b1'] },
     currentPath: { prerequisiteGaps: [{ severity: 'high' }], progress: { totalTasks: 18, completedTasks: 18 } },
     ...over,
-  }) as any;
+  }) as unknown as LearnerKnowledgeMemory;
   const dyn = (over: Record<string, unknown> = {}) => ({
     metrics: { lss: 4, ktl: 6, lf: 5, lsb: 1 },
     recentTrend: 'stable', fatigueRisk: 'medium',
     ...over,
-  }) as any;
+  }) as unknown as LearnerDynamicState;
 
   it('路径全部完成（18/18）+ 存在脆弱/阻塞信号 → 不再报 high/resequence', () => {
     const signal = deriveReplanSignal({
-      dynamicState: dyn(), learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as any,
+      dynamicState: dyn(), learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km(),
     });
     expect(signal.shouldSuggest).toBe(false);
@@ -209,7 +225,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
   it('路径未完成（10/18）+ 结构性风险（前置缺口）→ 仍报 high/resequence（正当重排）', () => {
     const signal = deriveReplanSignal({
       dynamicState: dyn(),
-      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as any,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km({ currentPath: { prerequisiteGaps: [{ severity: 'high' }], progress: { totalTasks: 18, completedTasks: 10 } } }),
     });
     expect(signal.shouldSuggest).toBe(true);
@@ -220,7 +236,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
   it('接近完成（17/18）且无结构性风险 → 不再报 high（不打断收尾）', () => {
     const signal = deriveReplanSignal({
       dynamicState: dyn(),
-      learningControlState: { paceMode: 'steady', reviewPriority: 'medium' } as any,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'medium' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km({
         globalBackground: { blockedFoundations: [] },
         globalSignals: { fragileConcepts: ['c1'], strugglingConcepts: [], masteredConcepts: [] },
@@ -239,7 +255,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
   it('无 currentPath 但学习者级疲劳/失衡 → 仍报 high（不因缺进度信息而漏报）', () => {
     const signal = deriveReplanSignal({
       dynamicState: dyn({ metrics: { lss: 4, ktl: 6, lf: 7, lsb: -1 } }),
-      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as any,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km({ currentPath: undefined }),
     });
     expect(signal.shouldSuggest).toBe(true);
@@ -249,7 +265,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
   it('F3：只有脆弱点（无结构性证据）→ 不虚报 high，也不再凭 reviewPriority 派生发 medium（发补强需卡点达量/趋势下滑）', () => {
     const signal = deriveReplanSignal({
       dynamicState: dyn(),
-      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as any,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km({ currentPath: { prerequisiteGaps: [], progress: { totalTasks: 18, completedTasks: 2 } } }),
     });
     // reviewPriority='high' 是 fragile>0 的派生（饱和通道），不再是 medium 的触发源：
@@ -262,7 +278,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
   it('无 currentPath + 一跳前置缺口（真结构性风险）→ high/resequence', () => {
     const signal = deriveReplanSignal({
       dynamicState: dyn(),
-      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as any,
+      learningControlState: { paceMode: 'steady', reviewPriority: 'high' } as unknown as LearnerLearningControlState,
       knowledgeMemory: km({
         currentPath: { prerequisiteGaps: [{ severity: 'high' }], progress: { totalTasks: 18, completedTasks: 2 } },
       }),
@@ -273,7 +289,7 @@ describe('deriveReplanSignal · 完成度归一（I-11：已完成路径不再�
 });
 
 describe('deriveLearningControlState（单课压力起作用的地方 = 课内）', () => {
-  const dynamicState = (overrides: Partial<any> = {}) => ({
+  const dynamicState = (overrides: Partial<LearnerDynamicState> = {}): LearnerDynamicState => ({
     metrics: { lss: 2, ktl: 3, lf: 1, lsb: 2 },
     recentTrend: 'stable',
     fatigueRisk: 'low',
@@ -283,15 +299,15 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
     recommendedInteraction: { hintTiming: 'delayed', encouragement: 'medium', challenge: 'medium' },
     ...overrides,
   });
-  const knowledgeMemory = (overrides: Partial<any> = {}) => ({
+  const knowledgeMemory = (overrides: Record<string, unknown> = {}) => ({
     globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: [] },
     globalBackground: { blockedFoundations: [] },
     ...overrides,
-  }) as any;
+  }) as unknown as LearnerKnowledgeMemory;
 
   it('本节课所在路径高压（lss 命中 high 档 9）→ 课内降档，但不影响全局节奏', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState() as any,
+      dynamicState: dynamicState(),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 9, ktl: 3, lf: 1, lsb: 2 },
     });
@@ -304,7 +320,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('良性吃力（mid 档中点 6）不触发 recover——mid≠高压（2026-11-23 复核）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState() as any,
+      dynamicState: dynamicState(),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 6, ktl: 3, lf: 1, lsb: 2 },
     });
@@ -315,7 +331,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('课内状态正常时用课内基线判断（不被别的路径的高负荷拖降档）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 6, lf: 7, lsb: -1 } }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 6, lf: 7, lsb: -1 } }),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 2, ktl: 4, lf: 2, lsb: 2 },
     });
@@ -325,7 +341,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('全局疲劳高时仍然进入 recover（疲劳是学习者级信号，不能被路径级掩盖）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 3, lf: 7, lsb: -4 }, fatigueRisk: 'high' }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 3, lf: 7, lsb: -4 }, fatigueRisk: 'high' }),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 2, ktl: 4, lf: 1, lsb: 3 },
     });
@@ -335,7 +351,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('近期弃课/崩溃硬信号 → 即使指标很好也强制 recover（P0-2）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 }, recentTrend: 'improving' }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 }, recentTrend: 'improving' }),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 },
       distressRecover: true,
@@ -352,7 +368,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('高位学霸（趋势 stable、ACWR 已回落）也能进 push——不只看 improving 斜率（2026-11-23 复核）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 }, recentTrend: 'stable' }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 }, recentTrend: 'stable' }),
       knowledgeMemory: knowledgeMemory(),
       lessonMetrics: { lss: 2, ktl: 8, lf: 2, lsb: 6 },
     });
@@ -363,8 +379,8 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('PMC 刻度下的高位学霸（ktl 未到 6，但有 ≥2 个掌握证据）同样可 push（2026-11-23 复核）', () => {
     const control = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 3.2, lf: 2, lsb: 1.2 }, recentTrend: 'stable' }) as any,
-      knowledgeMemory: knowledgeMemory({ globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: ['a', 'b'] } }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 2, ktl: 3.2, lf: 2, lsb: 1.2 }, recentTrend: 'stable' }),
+      knowledgeMemory: knowledgeMemory({ globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: ['a', 'b'] } }),
       lessonMetrics: { lss: 2, ktl: 3.2, lf: 2, lsb: 1.2 },
     });
     expect(control.paceMode).toBe('push');
@@ -373,14 +389,14 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 
   it('无课内状态（本路径还没历史）→ 不借用别的路径的单课压力降档；疲劳信号仍生效', () => {
     const stressOnly = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 3, lf: 1, lsb: 2 } }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 3, lf: 1, lsb: 2 } }),
       knowledgeMemory: knowledgeMemory(),
     });
     // LSS 是会话级量：没有"本路径"上下文时不能拿全局（可能是别的路径的难课）来降档
     expect(stressOnly.paceMode).toBe('steady');
 
     const fatigued = deriveLearningControlState({
-      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 3, lf: 7, lsb: -4 }, fatigueRisk: 'high' }) as any,
+      dynamicState: dynamicState({ metrics: { lss: 7, ktl: 3, lf: 7, lsb: -4 }, fatigueRisk: 'high' }),
       knowledgeMemory: knowledgeMemory(),
     });
     expect(fatigued.paceMode).toBe('recover'); // 疲劳是学习者级信号，不受路径上下文限制
@@ -388,7 +404,7 @@ describe('deriveLearningControlState（单课压力起作用的地方 = 课内�
 });
 
 describe('deriveLearningControlState · 严重度判据（#59/#60 第 5 条）', () => {
-  const dyn = (overrides: Partial<any> = {}) => ({
+  const dyn = (overrides: Partial<LearnerDynamicState> = {}): LearnerDynamicState => ({
     metrics: { lss: 2, ktl: 3, lf: 1, lsb: 2 },
     recentTrend: 'stable',
     fatigueRisk: 'low',
@@ -402,12 +418,12 @@ describe('deriveLearningControlState · 严重度判据（#59/#60 第 5 条）',
     globalSignals: { fragileConcepts: [], strugglingConcepts: [], masteredConcepts: [], severeStrugglingConcepts: [], ...signals },
     globalBackground: { blockedFoundations: [] },
     currentPath: { prerequisiteGaps: [] },
-  }) as any;
+  }) as unknown as LearnerKnowledgeMemory;
 
   it('只有 fragile（非高危）→ reviewPriority 不升到 high、checkpointNeed 不升到 high', () => {
     const control = deriveLearningControlState({
-      dynamicState: dyn() as any,
-      knowledgeMemory: memory({ fragileConcepts: ['刚学一半的概念'] }) as any,
+      dynamicState: dyn(),
+      knowledgeMemory: memory({ fragileConcepts: ['刚学一半的概念'] }),
     });
     expect(control.reviewPriority).toBe('low');
     expect(control.checkpointNeed).toBe('medium');
@@ -415,8 +431,8 @@ describe('deriveLearningControlState · 严重度判据（#59/#60 第 5 条）',
 
   it('高危卡点（severeStruggling>0）→ reviewPriority/checkpointNeed 都 high', () => {
     const control = deriveLearningControlState({
-      dynamicState: dyn() as any,
-      knowledgeMemory: memory({ severeStrugglingConcepts: ['真没学会'] }) as any,
+      dynamicState: dyn(),
+      knowledgeMemory: memory({ severeStrugglingConcepts: ['真没学会'] }),
     });
     expect(control.reviewPriority).toBe('high');
     expect(control.checkpointNeed).toBe('high');
@@ -424,8 +440,8 @@ describe('deriveLearningControlState · 严重度判据（#59/#60 第 5 条）',
 
   it('普通卡点（struggling=1）→ reviewPriority medium，不误报 high', () => {
     const control = deriveLearningControlState({
-      dynamicState: dyn() as any,
-      knowledgeMemory: memory({ strugglingConcepts: ['一节课没跟上'] }) as any,
+      dynamicState: dyn(),
+      knowledgeMemory: memory({ strugglingConcepts: ['一节课没跟上'] }),
     });
     expect(control.reviewPriority).toBe('medium');
   });

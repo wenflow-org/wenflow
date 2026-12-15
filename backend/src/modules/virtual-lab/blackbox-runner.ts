@@ -513,7 +513,7 @@ export class BlackboxVirtualLearnerRunner {
         throw new BlackboxRunStateError('当前还没有可观察的 Path，请先执行 Goal 动作', 'BLACKBOX_PATH_NOT_AVAILABLE')
       }
       const result = await adapter.getPath(pathId)
-      return this.projectPlatformResult(session, state, result)
+      return await this.projectPlatformResult(session, state, result) as unknown as PlatformInteractionResult
     })
   }
 

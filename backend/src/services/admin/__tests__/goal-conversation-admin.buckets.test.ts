@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试桩：模拟 prisma/服务行形状不追求类型精度（仓库探针脚本同惯例） */
 /**
  * 目标对话状态分桶（2026-11-02 P2-2）。
  *
@@ -74,12 +73,12 @@ describe('goal-conversation-admin.repo 列表摘要乱码兜底', () => {
       ])
       .mockResolvedValueOnce([]); // extras 查询（turns/constraints）
 
-    const out = await findGoalConversationsForAdmin({}, 0, 15);
-    const byId = Object.fromEntries(out.map((r: any) => [r.id, r.summary]));
+    const out = (await findGoalConversationsForAdmin({}, 0, 15)) as unknown as Array<{ id: string; summary: string }>;
+    const byId = Object.fromEntries(out.map((r) => [r.id, r.summary]));
 
     expect(byId.a).toBe('可读目标 A');
     expect(byId.b).toBe('—');
     expect(byId.c).toBe('正常可读目标');
-    expect(out.some((r: any) => r.summary.includes('\uFFFD'))).toBe(false);
+    expect(out.some((r) => r.summary.includes('\uFFFD'))).toBe(false);
   });
 });

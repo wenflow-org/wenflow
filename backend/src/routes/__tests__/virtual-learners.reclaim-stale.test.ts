@@ -21,15 +21,36 @@ jest.mock('../../modules/virtual-lab/session-reclaim.service', () => ({
 import router from '../../modules/virtual-lab/routes/virtual-learners'
 import { toErrorPayload } from '../../core/app-error'
 
+type RouteHandler = (req: unknown, res: unknown, next: (err?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean | undefined>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  const stack = (router as unknown as { stack?: RouteLayer[] }).stack ?? []
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  const handle = layer?.route?.stack?.[layer.route.stack.length - 1]?.handle
+  if (!handle) throw new Error(`Route not found: ${path}`)
   return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+type ReclaimResponse = {
+  status: jest.Mock
+  json: jest.Mock
+  next: (err?: unknown) => void
+}
+
+function createResponse(): ReclaimResponse {
+  const res: ReclaimResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+    next: () => {},
+  }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   res.next = (err?: unknown) => {
@@ -49,7 +70,7 @@ describe('POST /sessions/reclaim-stale（僵尸虚拟会话回收）', () => {
 
   it('默认 dryRun=true（干跑确认清单），不落地任何状态', async () => {
     const handler = getPostHandler('/sessions/reclaim-stale')
-    const req: any = { body: {} }
+    const req = { body: {} }
     const res = createResponse()
 
     await handler(req, res)
@@ -63,7 +84,7 @@ describe('POST /sessions/reclaim-stale（僵尸虚拟会话回收）', () => {
 
   it('dryRun=false 执行落地标记', async () => {
     const handler = getPostHandler('/sessions/reclaim-stale')
-    const req: any = { body: { dryRun: false } }
+    const req = { body: { dryRun: false } }
     const res = createResponse()
 
     await handler(req, res)
@@ -73,7 +94,7 @@ describe('POST /sessions/reclaim-stale（僵尸虚拟会话回收）', () => {
 
   it('profileIds 透传：批量清理卡死只回收选中虚拟人的会话', async () => {
     const handler = getPostHandler('/sessions/reclaim-stale')
-    const req: any = { body: { dryRun: true, profileIds: ['p-1', 'p-2'] } }
+    const req = { body: { dryRun: true, profileIds: ['p-1', 'p-2'] } }
     const res = createResponse()
 
     await handler(req, res)
@@ -85,7 +106,7 @@ describe('POST /sessions/reclaim-stale（僵尸虚拟会话回收）', () => {
   it('失败时返回 500 与错误信息', async () => {
     mockRunReclaimOnce.mockRejectedValue(new Error('reclaim failed'))
     const handler = getPostHandler('/sessions/reclaim-stale')
-    const req: any = { body: {} }
+    const req = { body: {} }
     const res = createResponse()
 
     await handler(req, res)

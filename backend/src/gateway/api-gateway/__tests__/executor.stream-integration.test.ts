@@ -24,7 +24,7 @@ import { createRetryBudget } from '../retry-budget'
 describe('APIExecutor streaming integration (real transport)', () => {
   let server: Server
   let baseUrl: string
-  const seenBodies: any[] = []
+  const seenBodies: Record<string, unknown>[] = []
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -108,7 +108,7 @@ describe('APIExecutor streaming integration (real transport)', () => {
     await new Promise<void>((resolve) => emptyThenOk.listen(0, '127.0.0.1', resolve))
     const address = emptyThenOk.address() as { port: number }
     const emptyUrl = `http://127.0.0.1:${address.port}`
-    jest.spyOn(APIExecutor.prototype as any, 'delay').mockResolvedValue(undefined)
+    jest.spyOn(APIExecutor.prototype as unknown as { delay: (ms: number, signal?: AbortSignal) => Promise<void> }, 'delay').mockResolvedValue(undefined)
 
     const response = await new APIExecutor().execute(
       {

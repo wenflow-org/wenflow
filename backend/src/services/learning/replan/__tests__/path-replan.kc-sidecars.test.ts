@@ -9,7 +9,7 @@
  * 病灶：重建只写 linkedConceptId/Name，teaching 侧 `resolveTaskKcsFromPath` 对新任务恒为空，
  * 资料引用/迷思预判丢失，模板里堆积无主 sidecar 键（旧 subtaskId）。
  */
-const mockTx: any = {
+const mockTx = {
   learning_paths: { findUnique: jest.fn(), update: jest.fn(async () => ({})) },
   subtasks: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
   milestones: { update: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
@@ -19,12 +19,12 @@ const mockPrisma = { learning_paths: { findUnique: jest.fn() } };
 const mockExecuteSkill = jest.fn();
 const mockExecuteSkillWithResult = jest.fn();
 const mockResolveMany = jest.fn();
-const mockMaterializePathGraph = jest.fn(async () => ({}));
+const mockMaterializePathGraph = jest.fn(async (..._args: unknown[]) => ({}));
 
 jest.mock('../../../../config/database', () => ({ __esModule: true, default: mockPrisma, prisma: mockPrisma }));
 jest.mock('../../../../utils/with-transaction', () => ({
   __esModule: true,
-  withTransaction: (cb: (tx: any) => Promise<unknown>) => cb(mockTx),
+  withTransaction: (cb: (tx: unknown) => Promise<unknown>) => cb(mockTx),
 }));
 jest.mock('../../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -61,7 +61,7 @@ jest.mock('../../../learner/concept-registry.service', () => ({
 jest.mock('../../../learner/concept-graph.service', () => ({
   __esModule: true,
   conceptGraphService: {
-    materializePathGraph: (...args: unknown[]) => (mockMaterializePathGraph as any)(...args),
+    materializePathGraph: (...args: unknown[]) => mockMaterializePathGraph(...args),
     RELATION_PREREQUISITE: 'prerequisite',
     RELATION_PART_OF: 'part_of',
   },
@@ -140,9 +140,35 @@ function makePath() {
   };
 }
 
-function writtenTemplate(): Record<string, any> {
-  const calls = mockTx.learning_paths.update.mock.calls as any[];
-  return JSON.parse(calls[calls.length - 1][0].data.aiPromptTemplate);
+interface WrittenTemplate {
+  materialRefs: { byTask: Record<string, unknown> };
+  misconceptionHints: { byTask: Record<string, unknown> };
+  taskAdjustability: { byTask: Record<string, unknown> };
+  stageDesigns: Record<string, unknown>;
+  kcAnnotation: {
+    conceptKcs: Array<{ kcId: string; name?: string; [key: string]: unknown }>;
+    taskKcLinks: Array<{
+      taskId?: string;
+      taskKey?: string;
+      taskTitle?: string;
+      linkedKCs: string[];
+      [key: string]: unknown;
+    }>;
+    kcGraph?: Record<string, unknown>;
+  };
+  [key: string]: unknown;
+}
+
+interface WrittenSubtaskData {
+  id: string;
+  title?: string;
+  conceptId?: string;
+  [key: string]: unknown;
+}
+
+function writtenTemplate(): WrittenTemplate {
+  const calls = mockTx.learning_paths.update.mock.calls as unknown as Array<[{ data: { aiPromptTemplate: string } }]>;
+  return JSON.parse(calls[calls.length - 1]![0].data.aiPromptTemplate);
 }
 
 beforeEach(() => {
@@ -193,9 +219,9 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     } as never);
 
     // ① canonical conceptId（事务外预解析后写入）
-    const createCalls = mockTx.subtasks.create.mock.calls as any[];
+    const createCalls = mockTx.subtasks.create.mock.calls as unknown as Array<[{ data: WrittenSubtaskData }]>;
     expect(createCalls).toHaveLength(1);
-    const created = createCalls[0][0].data;
+    const created = createCalls[0]![0].data;
     expect(created.title).toBe('新任务一');
     expect(created.conceptId).toBe('kc_photo');
     const newId = created.id;
@@ -217,8 +243,8 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     expect(template.kcAnnotation.taskKcLinks).toEqual([
       { taskKey: 'replan-1-1', taskTitle: '新任务一', linkedKCs: ['kc_photo'], taskId: newId },
     ]);
-    expect(template.kcAnnotation.conceptKcs.some((kc: any) => kc.kcId === 'kc_photo')).toBe(true);
-    expect(template.kcAnnotation.taskKcLinks.some((link: any) => link.taskId === 'old_task')).toBe(false);
+    expect(template.kcAnnotation.conceptKcs.some((kc) => kc.kcId === 'kc_photo')).toBe(true);
+    expect(template.kcAnnotation.taskKcLinks.some((link) => link.taskId === 'old_task')).toBe(false);
 
     // ③b 跨阶段复用：前序阶段既有 KC 随 path-kc-mapping 输入下发（2026-12-11）
     expect(mockExecuteSkillWithResult.mock.calls[0][1].existingKcs).toEqual([
@@ -248,13 +274,14 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
       reason: '调整',
     } as never);
 
-    const created = (mockTx.subtasks.create.mock.calls as any[])[0][0].data;
+    const createCalls = mockTx.subtasks.create.mock.calls as unknown as Array<[{ data: WrittenSubtaskData }]>;
+    const created = createCalls[0]![0].data;
     const template = writtenTemplate();
     expect(created.conceptId).toBe('kc_photo');
     expect(template.materialRefs.byTask[created.id]).toBeDefined();
     // 无 KC 输出 → 保留原标注（不回滚成 null），但被删任务的死链仍要清掉
-    expect(template.kcAnnotation.conceptKcs.some((kc: any) => kc.kcId === 'kc_old')).toBe(true);
-    expect(template.kcAnnotation.taskKcLinks.some((link: any) => link.taskId === 'old_task')).toBe(false);
+    expect(template.kcAnnotation.conceptKcs.some((kc) => kc.kcId === 'kc_old')).toBe(true);
+    expect(template.kcAnnotation.taskKcLinks.some((link) => link.taskId === 'old_task')).toBe(false);
     expect(mockMaterializePathGraph).not.toHaveBeenCalled();
   });
 });

@@ -15,7 +15,7 @@ const mockDashboardGet = jest.fn()
 const mockLearningStateGet = jest.fn()
 
 jest.mock('../../middleware/auth.middleware', () => ({
-  authMiddleware: (_req: any, _res: any, next: () => void) => next(),
+  authMiddleware: (_req: unknown, _res: unknown, next: () => void) => next(),
 }))
 jest.mock('../../services/learner/DashboardGuidanceSnapshotService', () => ({
   dashboardGuidanceSnapshotService: { get: mockDashboardGet },
@@ -35,14 +35,24 @@ import router from '../adaptive-guidance.routes'
 import { GUIDANCE_VIEWS } from '../../skills/profile-adaptive-copy/views'
 import { toErrorPayload } from '../../core/app-error'
 
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (req: unknown, res: unknown, next: (err?: unknown) => void) => unknown }>
+  }
+}
+
 function getCopyHandler() {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === '/copy' && item.route?.methods?.get)
-  if (!layer) throw new Error('Route not found: /copy')
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find(
+    (item) => item.route?.path === '/copy' && item.route?.methods?.get
+  )
+  if (!layer?.route) throw new Error('Route not found: /copy')
   return layer.route.stack[layer.route.stack.length - 1].handle
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res

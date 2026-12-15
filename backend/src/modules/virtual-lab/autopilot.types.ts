@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../config/database'
 import { logger } from '../../utils/logger'
 import { withTransaction } from '../../utils/with-transaction'

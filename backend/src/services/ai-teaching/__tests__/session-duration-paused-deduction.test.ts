@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试夹具：session 只用时长计算需要的字段 */
 /**
  * #172-4 暂停时长被计入学习时长（回归）。
  *
@@ -22,7 +21,7 @@ function buildSession(overrides: {
   startTime: Date;
   endTime?: Date | null;
   messages?: Array<{ role: 'user' | 'assistant'; timestamp: string }>;
-  artifacts?: Record<string, any>;
+  artifacts?: Record<string, unknown>;
 }): TeachingSessionRecord {
   return {
     id: 'sess_paused_172_4',

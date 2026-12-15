@@ -86,7 +86,7 @@ describe('parsePathCognitiveDesign', () => {
         },
       },
     }));
-    expect((design as any)?.topology).toBe('builder');
-    expect((design as any)?.domainAnchors?.canonicalArtifacts).toEqual(['执行轨迹 Trace']);
+    expect(design?.topology).toBe('builder');
+    expect(design?.domainAnchors?.canonicalArtifacts).toEqual(['执行轨迹 Trace']);
   });
 });

@@ -9,7 +9,6 @@
  * 修复口径（B）：降级时把 confidence 重算进 proposing 档（0.75~0.94，上界严格低于 ready 下界
  * 0.95，两档不重叠），并同步改写 data / runtimeNextState / runtimeEnvelope 三处副本。
  */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const mockExecuteSkill = jest.fn();
 const mockRunGoalAsync = jest.fn();
 const mockGenerateFromGoal = jest.fn();
@@ -18,17 +17,35 @@ const mockMarkActiveGenerationFailed = jest.fn();
 const mockAssembleGoalHandoff = jest.fn();
 const mockPlatformSettingFindUnique = jest.fn();
 
-let conversationRecord: any;
+interface ConversationRecord {
+  id: string;
+  userId: string;
+  description: string;
+  stage: string;
+  status: string;
+  revision: number;
+  learningPathId: string | null;
+  collectedData: string;
+  messages?: unknown;
+}
+
+interface GoalUpdateData {
+  collectedData?: string;
+  messages?: unknown;
+  stage?: string;
+}
+
+let conversationRecord: ConversationRecord = undefined as unknown as ConversationRecord;
 
 const mockGoalFindFirst = jest.fn(async () => conversationRecord);
 const mockGoalFindUnique = jest.fn(async () => conversationRecord);
-const mockGoalUpdateMany = jest.fn(async ({ data }: any) => {
+const mockGoalUpdateMany = jest.fn(async ({ data }: { data?: GoalUpdateData }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   if (data?.messages) conversationRecord.messages = data.messages;
   if (data?.stage) conversationRecord.stage = data.stage;
   return { count: 1 };
 });
-const mockGoalUpdate = jest.fn(async ({ data }: any) => {
+const mockGoalUpdate = jest.fn(async ({ data }: { data?: GoalUpdateData }) => {
   if (data?.collectedData) conversationRecord.collectedData = data.collectedData;
   return conversationRecord;
 });
@@ -36,7 +53,7 @@ const mockGoalUpdate = jest.fn(async ({ data }: any) => {
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: async (cb: any) => cb({
+    $transaction: async (cb: (tx: unknown) => unknown) => cb({
       goal_conversations: {
         findUnique: async () => conversationRecord,
         update: mockGoalUpdate,
@@ -52,7 +69,7 @@ jest.mock('../../../config/database', () => ({
     learning_paths: {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: any) => ({ id: data.id, status: 'generating' })),
+      create: jest.fn(async ({ data }: { data: { id: string } }) => ({ id: data.id, status: 'generating' })),
     },
   },
 }));
@@ -61,14 +78,14 @@ jest.mock('../../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => mockPlatformSettingFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockPlatformSettingFindUnique(...args),
     },
   },
 }));
 
 jest.mock('../../../skills', () => ({
   __esModule: true,
-  executeSkill: (...args: any[]) => mockExecuteSkill(...args),
+  executeSkill: (...args: unknown[]) => mockExecuteSkill(...args),
 }));
 jest.mock('../../../skills/goal-conversation', () => ({
   __esModule: true,
@@ -77,13 +94,13 @@ jest.mock('../../../skills/goal-conversation', () => ({
 jest.mock('../../../coordinators/path.coordinator', () => ({
   __esModule: true,
   default: {
-    runGoalAsync: (...args: any[]) => mockRunGoalAsync(...args),
-    generateFromGoal: (...args: any[]) => mockGenerateFromGoal(...args),
+    runGoalAsync: (...args: unknown[]) => mockRunGoalAsync(...args),
+    generateFromGoal: (...args: unknown[]) => mockGenerateFromGoal(...args),
   },
 }));
 jest.mock('../../field-dispatcher', () => ({
   __esModule: true,
-  assembleGoalHandoff: (...args: any[]) => mockAssembleGoalHandoff(...args),
+  assembleGoalHandoff: (...args: unknown[]) => mockAssembleGoalHandoff(...args),
 }));
 jest.mock('../../learning/goal-path-visible-summary', () => ({
   __esModule: true,
@@ -92,8 +109,8 @@ jest.mock('../../learning/goal-path-visible-summary', () => ({
 jest.mock('../../learning/learning.service', () => ({
   __esModule: true,
   default: {
-    claimPathCoreGeneration: (...args: any[]) => mockClaimPathCoreGeneration(...args),
-    markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
+    claimPathCoreGeneration: (...args: unknown[]) => mockClaimPathCoreGeneration(...args),
+    markActiveGenerationFailed: (...args: unknown[]) => mockMarkActiveGenerationFailed(...args),
   },
 }));
 jest.mock('../../security/sandbox-resolver.service', () => ({
@@ -102,7 +119,7 @@ jest.mock('../../security/sandbox-resolver.service', () => ({
 }));
 jest.mock('../../../events/contracts', () => ({
   __esModule: true,
-  createDomainEvent: jest.fn((input: any) => input),
+  createDomainEvent: jest.fn((input: unknown) => input),
 }));
 jest.mock('../../../events/outbox.repository', () => ({
   __esModule: true,

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../../utils/logger';
 import prisma from '../../../config/database';
@@ -17,8 +16,8 @@ import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { writeProfileConceptsAfterLesson } from '../../../modules/virtual-lab/learner-memory';
 import { detectTeacherOverload } from '../../../modules/virtual-lab/cognitive-load';
 import { buildClassroomArtifactsText } from '../../../modules/virtual-lab/teacher-visible-content';
-import type { SimulationMilestone, StageResults, TeachingState } from '../../../modules/virtual-lab/vlab-types';
-import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem } from './simulation.types';
+import type { SimulationMilestone, SimulationTask, StageResults, TeachingState, VirtualSessionWithProfile } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationContext, SimulationLogEntry, ConversationHistoryItem, VirtualLearnerProfile } from './simulation.types';
 import { LEARN_AUTO_TURN_CAP } from './simulation.constants';
 import {
   buildLearningProgressSnapshot,
@@ -82,9 +81,97 @@ import type { PendingTeachingCheckpoint } from './simulation.coordinator';
 import type { SimulationOrchestrator } from './simulation.coordinator';
 
 
+type ClosureStepResult = {
+  success: boolean;
+  userMessage?: string;
+  aiResponse?: string;
+  milestoneProgress?: Record<string, unknown>;
+  isPathCompleted?: boolean;
+  taskCompleted?: boolean;
+  currentTaskStopped?: boolean;
+  logs?: SimulationLogEntry[];
+  error?: string;
+};
+
+type HandleTimeboxState = {
+  sessionId: string;
+  session: VirtualSessionWithProfile;
+  logs: SimulationLogEntry[];
+  learningPath?: unknown;
+  milestones: SimulationMilestone[];
+  currentMilestone?: unknown;
+  currentTask: SimulationTask;
+  currentMilestoneIdx?: unknown;
+  currentTaskIdx?: unknown;
+  learningState: TeachingState;
+  stageResults?: unknown;
+  profile?: unknown;
+  runtimeTurns: number;
+  learnTurnBudget: number;
+  experimentArm?: unknown;
+  advisoryResponse?: unknown;
+  taskRuntime: Record<string, unknown>;
+};
+
+type HandleUnboundState = {
+  sessionId: string;
+  logs: SimulationLogEntry[];
+  learningState?: unknown;
+  currentTask: SimulationTask;
+  currentMilestone: SimulationMilestone;
+  virtualReplyResult: { userVisible?: string };
+  aiResponse: string;
+};
+
+type FinalizeState = {
+  sessionId: string;
+  session?: unknown;
+  logs: SimulationLogEntry[];
+  learningPath?: unknown;
+  milestones: SimulationMilestone[];
+  currentMilestone?: unknown;
+  currentTask: SimulationTask;
+  nextMilestoneIdx: number;
+  nextTaskIdx: number;
+  teachingSessionId: string | null | undefined;
+  teachingRevision: number | undefined;
+  learningState: TeachingState;
+  stageResults: StageResults;
+  profile: VirtualLearnerProfile;
+  virtualReplyResult: {
+    userVisible: string;
+    learnerState?: Record<string, unknown> | null;
+    learnerFeedback?: Record<string, unknown> | null;
+    internal?: {
+      learnerState?: Record<string, unknown> | null;
+      learnerFeedback?: Record<string, unknown> | null;
+    };
+  };
+  aiResponse: string;
+  learnerVisibleMessage: string | null | undefined;
+  lessonKnowledgePoints: Array<{ name: string; status: string; progress: number }>;
+  lessonDowngradedConcepts: Array<{ name: string; from: string; to: string }>;
+  teacherImages: ConversationHistoryItem['images'];
+  teacherWhiteboard: string | undefined;
+  learningStepError: string | null;
+  learningStepInterrupted: string | null;
+  learningStepPaused: string | null;
+  learningStepPauseCode: string | null;
+  closureDecision: LearningClosureDecision | null;
+  closureTrace: TeachingState['closureTrace'];
+  shouldStopCurrentTask: boolean;
+  startTime?: unknown;
+  taskRuntime?: unknown;
+  heldMisconception?: unknown;
+  controlledError?: unknown;
+  overloadSignal?: unknown;
+  epistemicGrounding?: unknown;
+  groundingCompliance?: unknown;
+};
+
 export const stopTaskForUnmetLessonContract = async (ctx: SimulationOrchestrator, sessionId: string, logs: SimulationLogEntry[], input: {
     teachingSessionId: string;
-    gateSession: { revision?: number | null; teachingState?: Record<string, any> | null } | null;
+    gateSession: { revision?: number | null; teachingState?: Record<string, unknown> | null } | null;
     gate: LessonContractGate;
     trigger: 'learner-loop-break' | 'timebox' | 'stuck';
     taskRuntime: Record<string, unknown>;
@@ -232,8 +319,8 @@ export const stopTaskForLearnerExit = async (ctx: SimulationOrchestrator, sessio
     };
   };
 
-export async function handleTimeboxSkipIfReached(ctx: SimulationOrchestrator, state: Record<string, any>): Promise<any> {
-  const { sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, learningState, stageResults, profile, runtimeTurns, learnTurnBudget, experimentArm, advisoryResponse, taskRuntime } = state;
+export async function handleTimeboxSkipIfReached(ctx: SimulationOrchestrator, state: Record<string, unknown>): Promise<ClosureStepResult | null> {
+  const { sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, currentMilestoneIdx, currentTaskIdx, learningState, stageResults, profile, runtimeTurns, learnTurnBudget, experimentArm, advisoryResponse, taskRuntime } = state as unknown as HandleTimeboxState;
     if (runtimeTurns >= learnTurnBudget) {
       // 课堂契约完成门（2026-11-19 真课实证的旁路）：timebox-skip 原先无条件结算任务，
       // 契约未达成也会把 task 标完成。契约未达成时改为「停课不结算」，下一次进入同一 task
@@ -377,9 +464,9 @@ export async function handleTimeboxSkipIfReached(ctx: SimulationOrchestrator, st
   return null;
 }
 
-export async function handleUnboundTeachingSession(ctx: SimulationOrchestrator, state: Record<string, any>): Promise<any> {
-  const { sessionId, logs, learningState, currentTask, currentMilestone, virtualReplyResult } = state;
-  let { aiResponse } = state;
+export async function handleUnboundTeachingSession(ctx: SimulationOrchestrator, state: Record<string, unknown>): Promise<ClosureStepResult> {
+  const { sessionId, logs, learningState, currentTask, currentMilestone, virtualReplyResult } = state as unknown as HandleUnboundState;
+  let { aiResponse } = state as unknown as HandleUnboundState;
       // H-3（夜间审计）：本步没有可驱动的教学会话。典型场景：并行的上一步刚按 non-convergence
       // 收课（endSession + teachingSessionId=null，设计内保留现场等 restart-learning），本步随后
       // 进来。「无绑定教学会话」是收课后的正常中间态，不是上游失败——不能像下方 learningStepError
@@ -429,8 +516,8 @@ export async function handleUnboundTeachingSession(ctx: SimulationOrchestrator, 
       };
 }
 
-export async function finalizeLearningStepOutcome(ctx: SimulationOrchestrator, state: Record<string, any>): Promise<any> {
-  const { sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, nextMilestoneIdx, nextTaskIdx, teachingSessionId, teachingRevision, learningState, stageResults, profile, virtualReplyResult, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask, startTime, taskRuntime, heldMisconception, controlledError, overloadSignal, epistemicGrounding, groundingCompliance } = state;
+export async function finalizeLearningStepOutcome(ctx: SimulationOrchestrator, state: Record<string, unknown>): Promise<ClosureStepResult> {
+  const { sessionId, session, logs, learningPath, milestones, currentMilestone, currentTask, nextMilestoneIdx, nextTaskIdx, teachingSessionId, teachingRevision, learningState, stageResults, profile, virtualReplyResult, aiResponse, learnerVisibleMessage, lessonKnowledgePoints, lessonDowngradedConcepts, teacherImages, teacherWhiteboard, learningStepError, learningStepInterrupted, learningStepPaused, learningStepPauseCode, closureDecision, closureTrace, shouldStopCurrentTask, startTime, taskRuntime, heldMisconception, controlledError, overloadSignal, epistemicGrounding, groundingCompliance } = state as unknown as FinalizeState;
     if (learningStepPaused) {
       await ctx.persistTeachingPauseMarker(sessionId, learningStepPaused, { code: learningStepPauseCode || undefined });
       await ctx.addSessionLogs(sessionId, logs);

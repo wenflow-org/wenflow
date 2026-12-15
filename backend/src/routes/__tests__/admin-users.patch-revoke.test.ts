@@ -2,7 +2,7 @@
  * PATCH /api/admin/users/:id 会话吊销边界（审计 P1）：
  * 只有实际改密才允许吊销管理员/用户会话；仅改 name/xp/email 等资料字段不得把用户踢下线。
  */
-type Handler = (req: any, res: any, next: (error?: unknown) => void) => Promise<unknown> | unknown
+type Handler = (req: unknown, res: unknown, next: (error?: unknown) => void) => Promise<unknown> | unknown
 
 function chain(handlers: Handler[]): Handler {
   return async (req, res, outerNext?: (err?: unknown) => unknown) => {
@@ -103,13 +103,13 @@ import '../admin/users'
 
 function createResponse() {
   return {
-    body: undefined as any,
+    body: undefined as unknown,
     statusCode: undefined as number | undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload
       return this
     },

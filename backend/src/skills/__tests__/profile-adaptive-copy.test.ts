@@ -4,7 +4,12 @@ jest.mock('../../composers/prompt-composer', () => ({
   callPrompt: mockCallPrompt,
 }))
 
-import { adaptiveGuidanceCopy, buildFallback } from '../profile-adaptive-copy'
+import { adaptiveGuidanceCopy, buildFallback, type AdaptiveGuidanceCopyOutput } from '../profile-adaptive-copy'
+
+interface AdaptivePromptSpec {
+  buildUserPayload: (input: unknown, runtime: Record<string, unknown>) => string
+  normalizeOutput: (parsed: unknown, payload: unknown) => AdaptiveGuidanceCopyOutput
+}
 
 const INPUT = {
   view: 'dashboard' as const,
@@ -39,7 +44,7 @@ describe('adaptiveGuidanceCopy', () => {
   })
 
   it('sends the canonical payload keys the prompt input spec declares', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => {
       const payload = JSON.parse(spec.buildUserPayload(INPUT, {}))
       expect(Object.keys(payload).sort()).toEqual(['advisory', 'learner', 'learningState', 'path', 'view', 'wrapup'])
       expect(payload.view).toBe('dashboard')
@@ -51,7 +56,7 @@ describe('adaptiveGuidanceCopy', () => {
   })
 
   it('consumes exactly the todayActions element schema declared in the prompt', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput(PROMPT_ALIGNED_LLM_OUTPUT, INPUT),
       debug: {},
@@ -66,7 +71,7 @@ describe('adaptiveGuidanceCopy', () => {
   })
 
   it('applies per-item defaults when the model drifts to the retired label-only schema', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput({
         ...PROMPT_ALIGNED_LLM_OUTPUT,
@@ -118,7 +123,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
   ]
 
   it('把调用方的 view 透传给模型载荷（learning-state 不再被写成 dashboard）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => {
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => {
       const payload = JSON.parse(spec.buildUserPayload(LS_INPUT, {}))
       expect(payload.view).toBe('learning-state')
       return {
@@ -135,7 +140,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
   })
 
   it('learning-state：裁掉指向本页自身的 todayActions（自指深链）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput({ ...PROMPT_ALIGNED_LLM_OUTPUT, todayActions: SELF_LINK_ACTIONS }, LS_INPUT),
       debug: {},
@@ -147,7 +152,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
   })
 
   it('learning-state：模型只给自指动作时，回落本视图兜底动作（不把列表裁成空）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput({
         ...PROMPT_ALIGNED_LLM_OUTPUT,
@@ -163,7 +168,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
   })
 
   it('dashboard：to=learning-state 的「查看学习状态」是合法动作，不受 learning-state 过滤影响', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput({ ...PROMPT_ALIGNED_LLM_OUTPUT, todayActions: SELF_LINK_ACTIONS }, INPUT),
       debug: {},
@@ -201,7 +206,7 @@ describe('adaptiveGuidanceCopy · 视图口径（#187）', () => {
   })
 
   it('非空态：正常路径动作不被空态兜底改写', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any) => ({
+    mockCallPrompt.mockImplementation(async (spec: AdaptivePromptSpec) => ({
       success: true,
       output: spec.normalizeOutput(PROMPT_ALIGNED_LLM_OUTPUT, INPUT),
       debug: {},

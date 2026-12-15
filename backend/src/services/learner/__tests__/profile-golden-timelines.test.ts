@@ -31,6 +31,12 @@ import { readPreviousLessonReport } from '../../ai-teaching/teaching-context-rec
 import { lessonKnowledgeEnricher } from '../../../skills/profile-lesson-enrich/index';
 import { learningPredictor } from '../../../skills/profile-learning-predict/index';
 
+type CapturedPromptSpec = {
+  buildUserPayload: (input: unknown, runtime?: unknown) => unknown;
+  normalizeOutput: (parsed: unknown, input: unknown) => unknown;
+};
+type LearnerSnapshotInput = Parameters<typeof learnerProjectionService.toReviewProjection>[0];
+
 const fixturesDir = path.resolve(__dirname, 'fixtures', 'golden-timelines');
 const loadFixture = (id: string) =>
   JSON.parse(fs.readFileSync(path.join(fixturesDir, `${id}.json`), 'utf8'));
@@ -38,21 +44,21 @@ const loadFixture = (id: string) =>
 /** 通过 mock callPrompt 捕获 skill spec（与各 skill 自身单测同一模式） */
 async function capturePredictPayload(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   let captured: Record<string, unknown> = {};
-  mockCallPrompt.mockImplementationOnce(async (spec: any, p: any) => {
-    captured = spec.buildUserPayload(p);
+  mockCallPrompt.mockImplementationOnce(async (spec: CapturedPromptSpec, p: Record<string, unknown>) => {
+    captured = spec.buildUserPayload(p) as Record<string, unknown>;
     return { success: true, output: spec.normalizeOutput({ stallRisk: 0.5 }, p), debug: { durationMs: 1 } };
   });
-  await learningPredictor(payload as any);
+  await learningPredictor(payload as unknown as Parameters<typeof learningPredictor>[0]);
   return captured;
 }
 
 async function captureEnrichNormalize(modelOutput: unknown, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   let captured: Record<string, unknown> = {};
-  mockCallPrompt.mockImplementationOnce(async (spec: any, p: any) => {
-    captured = spec.normalizeOutput(modelOutput, p);
+  mockCallPrompt.mockImplementationOnce(async (spec: CapturedPromptSpec, p: Record<string, unknown>) => {
+    captured = spec.normalizeOutput(modelOutput, p) as Record<string, unknown>;
     return { success: true, output: captured, debug: { durationMs: 1 } };
   });
-  await lessonKnowledgeEnricher(payload as any);
+  await lessonKnowledgeEnricher(payload as unknown as Parameters<typeof lessonKnowledgeEnricher>[0]);
   return captured;
 }
 
@@ -77,13 +83,13 @@ describe('profile golden timelines（确定性层）', () => {
     });
 
     it('评审投影：三数组全空、currentPath=null；文案投影：全局背景空且不携带 knowledgeStateSummary（信息隔离）', () => {
-      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as any);
+      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       expect(review.knowledgeDigest.mastered).toEqual([]);
       expect(review.knowledgeDigest.fragile).toEqual([]);
       expect(review.knowledgeDigest.struggling).toEqual([]);
       expect(review.knowledgeDigest.currentPath).toBeNull();
 
-      const guidance = learnerProjectionService.toGuidanceProjection(fixture.learnerSnapshot as any) as any;
+      const guidance = learnerProjectionService.toGuidanceProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       const bg = guidance.learnerSnapshot.knowledgeMemory.globalBackground;
       expect(bg.reusableFoundations).toEqual([]);
       expect(bg.blockedFoundations).toEqual([]);
@@ -123,14 +129,14 @@ describe('profile golden timelines（确定性层）', () => {
       const keys = Object.keys(payload);
       expect(keys.slice(0, 3)).toEqual(['fatigueSignal', 'knowledgeStateSummary', 'taskContext']);
       expect(keys[3]).toBe('contractGaps');
-      expect((payload.contractGaps as any).met).toBe(false);
-      expect((payload.contractGaps as any).missingKcs).toHaveLength(2);
+      expect((payload.contractGaps as { met?: boolean }).met).toBe(false);
+      expect((payload.contractGaps as { missingKcs?: unknown[] }).missingKcs).toHaveLength(2);
     });
 
     it('评审投影：缺口概念出现在 struggling；文案投影：不携带 knowledgeStateSummary', () => {
-      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as any);
+      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       expect(review.knowledgeDigest.struggling).toContain('数组的 map 与 for 循环的区别');
-      const guidance = learnerProjectionService.toGuidanceProjection(fixture.learnerSnapshot as any) as any;
+      const guidance = learnerProjectionService.toGuidanceProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       expect(guidance.learnerSnapshot.knowledgeMemory.globalBackground).not.toHaveProperty('knowledgeStateSummary');
     });
 
@@ -168,7 +174,7 @@ describe('profile golden timelines（确定性层）', () => {
     });
 
     it('评审投影 learnerDigest：lf=9 / fatigue=high / pacing=recover（文案层的减负依据）', () => {
-      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as any);
+      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       expect(review.learnerDigest.metrics.lf).toBe(9);
       expect(review.learnerDigest.fatigue).toBe('high');
       expect(review.learnerDigest.pacing).toBe('recover');
@@ -191,7 +197,7 @@ describe('profile golden timelines（确定性层）', () => {
     });
 
     it('评审投影：该概念已进 mastered、struggling 清空；契约 met=true 且无缺口', () => {
-      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as any);
+      const review = learnerProjectionService.toReviewProjection(fixture.learnerSnapshot as unknown as LearnerSnapshotInput);
       expect(review.knowledgeDigest.mastered).toContain('深拷贝与浅拷贝的边界');
       expect(review.knowledgeDigest.struggling).toEqual([]);
       const gaps = readPreviousLessonReport(fixture.previousSession);

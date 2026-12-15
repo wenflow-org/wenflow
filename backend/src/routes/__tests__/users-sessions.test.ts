@@ -1,7 +1,42 @@
 process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-thirty-two-characters';
 
-type RouteHandler = (...args: any[]) => any;
+type RouteHandler = (...args: unknown[]) => unknown;
 const routes: Record<string, RouteHandler> = {};
+
+interface MockResponse {
+  headers: Record<string, string>;
+  body: unknown;
+  setHeader(name: string, value: string): void;
+  json(payload: unknown): MockResponse;
+  send(payload: unknown): MockResponse;
+}
+
+interface SessionRow {
+  id: string;
+  durationMinutes: number;
+  [key: string]: unknown;
+}
+
+interface ParsedSessionState {
+  pendingCheckpoint: { question?: string; options?: unknown; [key: string]: unknown };
+  lastRuntimeEnvelope: { artifact: { control: { checkpoint: Record<string, unknown> } } };
+  classroomContext: { risk: { confusionPoints: string[] } };
+  checkpointHistory: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+interface SessionDetailRow {
+  messages: string;
+  parsedState: ParsedSessionState;
+  teachingState: string;
+  durationMinutes: number;
+  [key: string]: unknown;
+}
+
+interface SessionsBody {
+  data: SessionDetailRow[];
+  total?: number;
+}
 
 jest.mock('express', () => ({
   __esModule: true,
@@ -42,18 +77,18 @@ jest.mock('../../services/ai-teaching/teaching-session-message-store', () => ({
 
 import '../users';
 
-function createResponse() {
+function createResponse(): MockResponse {
   return {
-    headers: {} as Record<string, string>,
-    body: undefined as any,
+    headers: {},
+    body: undefined,
     setHeader(name: string, value: string) {
       this.headers[name] = value;
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload;
       return this;
     },
-    send(payload: any) {
+    send(payload: unknown) {
       this.body = payload;
       return this;
     },
@@ -61,7 +96,7 @@ function createResponse() {
 }
 
 async function callSessions(query: Record<string, unknown>) {
-  const req: any = { user: { userId: 'user-1' }, query };
+  const req = { user: { userId: 'user-1' }, query };
   const res = createResponse();
   await routes['GET /me/sessions'](req, res, jest.fn());
   return res;
@@ -107,7 +142,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
       { id: 's2', taskId: null, status: 'completed', duration: 42, startTime: new Date('2026-01-02T00:00:00Z'), endTime: new Date('2026-01-02T05:00:00Z'), teachingState: null },
     ]);
     const res = await callSessions({});
-    const items = (res.body as any).data as Array<{ id: string; durationMinutes: number }>;
+    const items = (res.body as { data: SessionRow[] }).data;
     expect(items.find((i) => i.id === 's1')?.durationMinutes).toBe(30); // 17 天 → 封顶 30
     expect(items.find((i) => i.id === 's2')?.durationMinutes).toBe(42); // 有 duration 列则优先
   });
@@ -134,7 +169,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     const res = await callSessions({});
     expect(mockLoadMessages).toHaveBeenCalledWith(['p1']);
     // 旁表也没有消息 → 仍按「无学习证据 = 0」，不许猜
-    expect(((res.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(0);
+    expect((res.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(0);
 
     // 有 duration 的会话直接走列值，不做多余查询
     mockLoadMessages.mockClear();
@@ -153,7 +188,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     ]);
     const res2 = await callSessions({});
     expect(mockLoadMessages).not.toHaveBeenCalled();
-    expect(((res2.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(42);
+    expect((res2.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(42);
   });
 
   it('fields=calendar 只回聚合列：不下发课堂正文，也不查任务标题', async () => {
@@ -173,7 +208,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     ]);
     teachingSessionMocks.count.mockResolvedValue(1);
     const res = await callSessions({ limit: '500', fields: 'calendar' });
-    const items = (res.body as any).data as Array<Record<string, any>>;
+    const items = (res.body as { data: Array<Record<string, unknown>> }).data;
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       id: 'c1', taskId: 't1',
@@ -183,7 +218,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     });
     // 学习台/学习状态/个人中心只用日期×时长：任务标题与课堂正文都不该再进响应
     expect(subtaskMocks.findMany).not.toHaveBeenCalled();
-    expect((res.body as any).total).toBe(1);
+    expect((res.body as { total?: number }).total).toBe(1);
   });
 
   it('fields=calendar：无 duration 且无任何消息的会话 → 0 分钟（空会话不计学习日）', async () => {
@@ -206,7 +241,7 @@ describe('GET /me/sessions（学习历史：分页 + 内部会话过滤）', () 
     mockLoadMessages.mockResolvedValue(new Map([['empty', null]]));
 
     const res = await callSessions({ limit: '500', fields: 'calendar' });
-    expect(((res.body as any).data as Array<{ durationMinutes: number }>)[0].durationMinutes).toBe(0);
+    expect((res.body as { data: SessionRow[] }).data[0].durationMinutes).toBe(0);
   });
 });
 
@@ -272,7 +307,7 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     ]);
 
     const res = await callSessions({});
-    const body = res.body as any;
+    const body = res.body as SessionsBody;
     expect(countAnswerKeys(body)).toBe(0);
     const row = body.data[0];
     expect(row.parsedState.pendingCheckpoint).not.toHaveProperty('correctOptionIds');
@@ -294,7 +329,7 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
 
     const res = await callSessions({});
     expect(countAnswerKeys(res.body)).toBe(0);
-    const row = (res.body as any).data[0];
+    const row = (res.body as SessionsBody).data[0];
     expect(row.messages).not.toMatch(/correctOptionIds|expectedKeywords|promptDebug/);
   });
 
@@ -323,7 +358,7 @@ describe('GET /me/sessions：检查点答案键绝不下发（#240）', () => {
     ]);
 
     const res = await callSessions({});
-    const row = (res.body as any).data[0];
+    const row = (res.body as SessionsBody).data[0];
     expect(row.durationMinutes).toBe(42);
     // 学习历史页用它拼摘要（frontend/src/views/learner/V2LearningHistory.vue:301）
     const parsedMessages = JSON.parse(row.messages);

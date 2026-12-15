@@ -7,7 +7,7 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({}),
 }))
 
-import { judgeWrapupMetricTiersByDecisionModel, sessionWrapupAgent } from '../teaching-wrapup'
+import { judgeWrapupMetricTiersByDecisionModel, sessionWrapupAgent, type SessionWrapupInput } from '../teaching-wrapup'
 
 const MINIMAL_INPUT = {
   messages: [
@@ -42,7 +42,7 @@ const MINIMAL_INPUT = {
 describe('teaching-wrapup payload snapshot parity', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockCallPrompt.mockImplementation((spec: any) => {
+    mockCallPrompt.mockImplementation((_spec: unknown) => {
       return Promise.resolve({
         success: false,
         error: { code: 'SESSION_WRAPUP_FAILED', message: 'force failure path' },
@@ -52,7 +52,7 @@ describe('teaching-wrapup payload snapshot parity', () => {
   })
 
   it('payload carries the tagged sections the prompt input spec declares', async () => {
-    await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
+    await sessionWrapupAgent.generate(MINIMAL_INPUT as unknown as SessionWrapupInput)
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     const [spec] = mockCallPrompt.mock.calls[0]
@@ -85,7 +85,7 @@ describe('teaching-wrapup payload snapshot parity', () => {
    * 有数据 → 分区出现并带 concept/retrievability，规则允许引用 1-2 条。
    */
   it('reviewHints 缺失 → 该分区整段不出现（不写 null，不提示模型去编）', async () => {
-    await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
+    await sessionWrapupAgent.generate(MINIMAL_INPUT as unknown as SessionWrapupInput)
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(MINIMAL_INPUT, {})
     expect(payload).not.toContain('【记忆保持率提示】')
@@ -103,14 +103,14 @@ describe('teaching-wrapup payload snapshot parity', () => {
         ],
       },
     }
-    await sessionWrapupAgent.generate(input as any)
+    await sessionWrapupAgent.generate(input as unknown as SessionWrapupInput)
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
     expect(payload).toContain('【记忆保持率提示】[{"concept":"词法作用域","retrievability":0.72},{"concept":"闭包","retrievability":0.41}]')
   })
 
   it('transcript numbers messages and maps roles to 学生/教师', async () => {
-    await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
+    await sessionWrapupAgent.generate(MINIMAL_INPUT as unknown as SessionWrapupInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(MINIMAL_INPUT, {})
@@ -121,9 +121,9 @@ describe('teaching-wrapup payload snapshot parity', () => {
   })
 
   it('missing learningState renders as 无', async () => {
-    const input = { ...MINIMAL_INPUT }
-    delete (input as any).learningState
-    await sessionWrapupAgent.generate(input as any)
+    const input: Partial<typeof MINIMAL_INPUT> = { ...MINIMAL_INPUT }
+    delete input.learningState
+    await sessionWrapupAgent.generate(input as unknown as SessionWrapupInput)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -144,7 +144,7 @@ describe('teaching-wrapup 纯重试+明确失败：evaluation 缺失形态', () 
       debug: { attempts: [], extractedJson: null, rawModelOutput: '' },
     }))
 
-    const result = await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
+    const result = await sessionWrapupAgent.generate(MINIMAL_INPUT as unknown as SessionWrapupInput)
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     expect(result.summarySource).toBe('fallback')
@@ -174,7 +174,7 @@ describe('teaching-wrapup 纯重试+明确失败：evaluation 缺失形态', () 
       debug: { attempts: [], extractedJson: null, rawModelOutput: '' },
     }))
 
-    const result = await sessionWrapupAgent.generate(MINIMAL_INPUT as any)
+    const result = await sessionWrapupAgent.generate(MINIMAL_INPUT as unknown as SessionWrapupInput)
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     expect(result.summarySource).toBe('model')
@@ -193,7 +193,7 @@ describe('judgeWrapupMetricTiersByDecisionModel', () => {
         sessionLf: { choice: 'mid', confidence: 0.8 },
       },
     })
-    const res = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, { decideImpl })
+    const res = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as unknown as SessionWrapupInput, { decideImpl })
     expect(res).toEqual({
       sessionKtl: 9,
       sessionLss: 2.5,
@@ -211,13 +211,13 @@ describe('judgeWrapupMetricTiersByDecisionModel', () => {
       sessionInfo: { ...MINIMAL_INPUT.sessionInfo, userMessageCount: 0, assistantMessageCount: 0 },
       sessionEvidence: undefined,
     }
-    const res = await judgeWrapupMetricTiersByDecisionModel(zeroInput as any, { decideImpl })
+    const res = await judgeWrapupMetricTiersByDecisionModel(zeroInput as unknown as SessionWrapupInput, { decideImpl })
     expect(res).toBeNull()
     expect(decideImpl).not.toHaveBeenCalled()
   })
 
   it('非法档位或调用异常时返回 null（无缝回退主总结模型）', async () => {
-    const badChoice = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, {
+    const badChoice = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as unknown as SessionWrapupInput, {
       decideImpl: jest.fn().mockResolvedValue({
         answers: {
           sessionKtl: { choice: 'invalid-tier' },
@@ -228,7 +228,7 @@ describe('judgeWrapupMetricTiersByDecisionModel', () => {
     })
     expect(badChoice).toBeNull()
 
-    const threw = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as any, {
+    const threw = await judgeWrapupMetricTiersByDecisionModel(MINIMAL_INPUT as unknown as SessionWrapupInput, {
       decideImpl: jest.fn().mockRejectedValue(new Error('timeout')),
     })
     expect(threw).toBeNull()

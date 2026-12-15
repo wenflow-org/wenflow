@@ -22,13 +22,44 @@ import * as path from 'path';
 const mockCoreParseFail = { value: false };
 const mockOrchestrationValidateFail = { value: false };
 
+type DbRow = Record<string, unknown>;
+
+interface AgentIdWhere { where: { agentId: string } }
+interface AgentUpsertArgs {
+  where: { agentId: string };
+  create: { agentId: string; [key: string]: unknown };
+}
+interface FieldLookupWhere { where: { stage: string; fieldId: string } }
+interface StageFieldKeyWhere { where: { stage_fieldId: { stage: string; fieldId: string } } }
+interface StageFieldUpsertArgs {
+  where: { stage_fieldId: { stage: string; fieldId: string } };
+  create: { stage: string; fieldId: string; [key: string]: unknown };
+}
+interface StageWhere { where: { stage: string } }
+interface AgentFieldKeyWhere { where: { agentId_fieldId: { agentId: string; fieldId: string } } }
+interface AgentFieldUpsertArgs {
+  where: { agentId_fieldId: { agentId: string; fieldId: string } };
+  create: { agentId: string; fieldId: string; [key: string]: unknown };
+}
+interface ConfigChangeCreateArgs {
+  data: Record<string, unknown>;
+}
+
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
 // ---- 内存假库（ensureStageFieldRoutings 只建不更新语义） ----
 const dbTables = {
-  agent_contracts: new Map<string, Record<string, any>>(),
-  field_definitions: new Map<string, Record<string, any>>(),
-  agent_field_routings: new Map<string, Record<string, any>>(),
+  agent_contracts: new Map<string, DbRow>(),
+  field_definitions: new Map<string, DbRow>(),
+  agent_field_routings: new Map<string, DbRow>(),
 };
-const dbAudit: Array<Record<string, any>> = [];
+const dbAudit: DbRow[] = [];
 
 function resetDb(): void {
   dbTables.agent_contracts.clear();
@@ -41,8 +72,8 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     agent_contracts: {
-      findUnique: async ({ where }: any) => dbTables.agent_contracts.get(where.agentId) ?? null,
-      upsert: async ({ where, create }: any) => {
+      findUnique: async ({ where }: AgentIdWhere) => dbTables.agent_contracts.get(where.agentId) ?? null,
+      upsert: async ({ where, create }: AgentUpsertArgs) => {
         const existing = dbTables.agent_contracts.get(where.agentId);
         if (existing) return existing;
         dbTables.agent_contracts.set(where.agentId, create);
@@ -50,23 +81,23 @@ jest.mock('../../config/system-database', () => ({
       },
     },
     field_definitions: {
-      findFirst: async ({ where }: any) =>
+      findFirst: async ({ where }: FieldLookupWhere) =>
         [...dbTables.field_definitions.values()].find((r) => r.stage === where.stage && r.fieldId === where.fieldId) ?? null,
-      findUnique: async ({ where }: any) =>
+      findUnique: async ({ where }: StageFieldKeyWhere) =>
         dbTables.field_definitions.get(`${where.stage_fieldId.stage}\u0000${where.stage_fieldId.fieldId}`) ?? null,
-      upsert: async ({ where, create }: any) => {
+      upsert: async ({ where, create }: StageFieldUpsertArgs) => {
         const key = `${where.stage_fieldId.stage}\u0000${where.stage_fieldId.fieldId}`;
         const existing = dbTables.field_definitions.get(key);
         if (existing) return existing;
         dbTables.field_definitions.set(key, create);
         return create;
       },
-      findMany: async ({ where }: any) => [...dbTables.field_definitions.values()].filter((r) => r.stage === where.stage),
+      findMany: async ({ where }: StageWhere) => [...dbTables.field_definitions.values()].filter((r) => r.stage === where.stage),
     },
     agent_field_routings: {
-      findUnique: async ({ where }: any) =>
+      findUnique: async ({ where }: AgentFieldKeyWhere) =>
         dbTables.agent_field_routings.get(`${where.agentId_fieldId.agentId}\u0000${where.agentId_fieldId.fieldId}`) ?? null,
-      upsert: async ({ where, create }: any) => {
+      upsert: async ({ where, create }: AgentFieldUpsertArgs) => {
         const key = `${where.agentId_fieldId.agentId}\u0000${where.agentId_fieldId.fieldId}`;
         const existing = dbTables.agent_field_routings.get(key);
         if (existing) return existing;
@@ -76,7 +107,7 @@ jest.mock('../../config/system-database', () => ({
       findMany: async () => [...dbTables.agent_field_routings.values()],
     },
     node_config_changes: {
-      create: async ({ data }: any) => {
+      create: async ({ data }: ConfigChangeCreateArgs) => {
         dbAudit.push(data);
         return { id: data.id, ...data };
       },
@@ -185,8 +216,8 @@ let coreDir = '';
 let orchestrationDir = '';
 let promptsDir = '';
 let skillsFile = '';
-let promptLabRouter: any;
-let fieldRoutingsRouter: any;
+let promptLabRouter: { stack: RouterLayer[] };
+let fieldRoutingsRouter: { stack: RouterLayer[] };
 let toErrorPayload: typeof import('../../core/app-error').toErrorPayload;
 
 beforeAll(() => {
@@ -231,16 +262,16 @@ beforeEach(() => {
   fs.writeFileSync(path.join(orchestrationDir, 'goal.yaml'), FIXTURE_ORCHESTRATION, 'utf-8');
 });
 
-function getRouteHandler(router: any, p: string, method: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+function getRouteHandler(router: { stack: RouterLayer[] }, p: string, method: string) {
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
@@ -398,7 +429,7 @@ describe('POST /core/:skillId/field 成功路径', () => {
     expect(audit.targetId).toBe('goal-conversation');
     expect(audit.fieldId).toBe('test_flag');
     expect(audit.before).toBeNull();
-    expect(JSON.parse(audit.after)).toMatchObject({ fieldId: 'test_flag', coreType: 'string', promptRole: 'public-reply' });
+    expect(JSON.parse(audit.after as string)).toMatchObject({ fieldId: 'test_flag', coreType: 'string', promptRole: 'public-reply' });
     expect(audit.actorId).toBe('u1');
 
     // 备份
@@ -556,7 +587,7 @@ describe('POST /core/:skillId/field 幂等与校验失败回滚', () => {
   it('编排写盘失败 → 500 ORCHESTRATION_WRITE_FAILED，core 回滚原内容', async () => {
     const rawFsp = jest.requireActual<typeof import('fs/promises')>('fs/promises');
     const originalWriteFile = rawFsp.writeFile.bind(rawFsp);
-    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p: any, d: any, e: any) => {
+    const spy = jest.spyOn(rawFsp, 'writeFile').mockImplementation(async (p, d, e) => {
       if (!String(p).endsWith('goal-conversation.yaml')) throw new Error('EIO: 模拟编排写盘失败');
       return originalWriteFile(p, d, e);
     });
@@ -619,7 +650,7 @@ describe('GET /skill/:skillId 集成（POST 后读取）', () => {
     expect(data.stage).toBe('goal');
     expect(data.agentId).toBe('skill:goal-conversation');
 
-    const routing = data.routings.find((r: any) => r.fieldId === 'integration_field');
+    const routing = data.routings.find((r: { fieldId: string }) => r.fieldId === 'integration_field');
     expect(routing).toBeDefined();
     expect(routing.render).toBe('hidden');
     expect(routing.handoff).toEqual(['goal-agent']);
@@ -627,7 +658,7 @@ describe('GET /skill/:skillId 集成（POST 后读取）', () => {
     expect(routing.accumulate).toBe(true);
     expect(routing.visibilityPreset).toBe('agent-internal');
 
-    const field = data.fields.find((f: any) => f.fieldId === 'integration_field');
+    const field = data.fields.find((f: { fieldId: string }) => f.fieldId === 'integration_field');
     expect(field).toBeDefined();
     expect(field.valueType).toBe('array<string>');
     expect(field.persistKey).toBe('integrationKey');
@@ -635,7 +666,7 @@ describe('GET /skill/:skillId 集成（POST 后读取）', () => {
 
     // core 状态投影
     expect(data.core.exists).toBe(true);
-    expect(data.core.fields.some((f: any) => f.name === 'integration_field')).toBe(true);
+    expect(data.core.fields.some((f: { name: string }) => f.name === 'integration_field')).toBe(true);
     expect(data.core.sync.state).toBe('ok');
     expect(data.core.sync.missing).toHaveLength(0);
     expect(data.core.sync.typeMismatch).toHaveLength(0);

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * referee.ts --mode=export-md.ts —— 把 mini-batch 某批的真实课堂逐轮导出为人类可读 Markdown，
  * 供教育视角 / 学员体验视角的子代理评审（2026-11-14 交流体验专项取证）。
@@ -31,19 +30,19 @@ const outDir = path.join(runRoot, 'review-md');
 const CONTENT_CLIP = Math.max(400, Number(arg('content-clip', '1600')) || 1600);
 
 /** 通用 spec 文本抽取（与 judge 脚本同思路，轻量版）：把图型 spec 里的可读文本收出来 */
-function specTexts(spec: any, limit = 20): string[] {
+function specTexts(spec: unknown, limit = 20): string[] {
   if (!spec || typeof spec !== 'object') return [];
   const out: string[] = [];
-  const walk = (value: any, depth: number) => {
+  const walk = (value: unknown, depth: number) => {
     if (depth > 5 || out.length >= limit) return;
     if (typeof value === 'string') {
       const t = value.trim();
       if (t && t.length <= 120 && !/^(#[0-9a-f]{3,8}|left|right|center|top|bottom)$/i.test(t)) out.push(t);
       return;
     }
-    if (Array.isArray(value)) { value.forEach(v => walk(v, depth + 1)); return; }
+    if (Array.isArray(value)) { (value as unknown[]).forEach(v => walk(v, depth + 1)); return; }
     if (value && typeof value === 'object') {
-      for (const [k, v] of Object.entries(value)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
         if (['palette', 'tone', 'engine', 'source', 'id', 'focusId'].includes(k)) continue;
         walk(v, depth + 1);
       }
@@ -66,8 +65,14 @@ export async function main() {
   walk(path.join(runRoot, 'classrooms'));
 
   for (const file of judgeFiles.sort()) {
-    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const tsId: string = record.teachingSessionId;
+    const record = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      teachingSessionId?: string;
+      caseId?: unknown;
+      turnCount?: unknown;
+      taskTitle?: unknown;
+      report?: { verdict?: unknown; scores?: { overall?: unknown } };
+    };
+    const tsId: string = record.teachingSessionId as string;
     if (!tsId) continue;
     const turnCount = Number(record.turnCount || 0);
     if (turnCount < 3) {
@@ -84,11 +89,18 @@ export async function main() {
     });
 
     // 板书 revision → 可见面文本（轻量摘要）
-    let boardHistory: Array<{ revision: number; spec: any }> = [];
+    let boardHistory: Array<{ revision: number; spec: unknown }> = [];
     try {
-      const state = ts.teachingState ? JSON.parse(ts.teachingState) : null;
+      const state = ts.teachingState
+        ? JSON.parse(ts.teachingState) as { sessionArtifacts?: { boardHistory?: unknown } } | null
+        : null;
       const h = state?.sessionArtifacts?.boardHistory;
-      if (Array.isArray(h)) boardHistory = h.map((e: any) => ({ revision: Number(e.revision), spec: e.spec }));
+      if (Array.isArray(h)) {
+        boardHistory = (h as Array<{ revision?: unknown; spec?: unknown }>).map((e) => ({
+          revision: Number(e.revision),
+          spec: e.spec,
+        }));
+      }
     } catch { /* ignore */ }
     const revText = (rev: number | undefined) => {
       if (!Number.isFinite(Number(rev))) return null;
@@ -106,16 +118,21 @@ export async function main() {
     lines.push('');
     let seq = 0;
     for (const m of messages) {
-      let payload: any = {};
-      try { payload = JSON.parse(m.payload || '{}'); } catch { payload = {}; }
+      let payload: Record<string, unknown> = {};
+      try { payload = JSON.parse(m.payload || '{}') as Record<string, unknown>; } catch { payload = {}; }
       const isLearner = payload.role === 'user';
       const content = clip(payload.content, CONTENT_CLIP);
-      if (!content && !payload.figures?.length) continue;
+      const figures = payload.figures;
+      if (!content && !(Array.isArray(figures) && figures.length)) continue;
       const who = isLearner ? '学习者' : '教师';
       lines.push(`## 轮 ${seq} · ${who}`);
       if (content) lines.push(content);
       if (!isLearner) {
-        const rev = Number(payload.boardState?.revision);
+        const payloadView = payload as {
+          boardState?: { revision?: unknown };
+          analysis?: { question?: unknown };
+        };
+        const rev = Number(payloadView.boardState?.revision);
         const boardText = revText(rev);
         if (boardText) lines.push(`\n**[板书 rev${rev}]** ${clip(boardText, 700)}`);
         if (Array.isArray(payload.figures) && payload.figures.length) {
@@ -124,7 +141,7 @@ export async function main() {
             if (texts.length) lines.push(`\n**[图文 ${fig?.kind ?? '?'}]** ${clip(texts.join('｜'), 400)}`);
           }
         }
-        const question = payload.question ?? payload.analysis?.question;
+        const question = payload.question ?? payloadView.analysis?.question;
         if (question) lines.push(`\n**[提问]** ${clip(question, 300)}`);
       }
       lines.push('');

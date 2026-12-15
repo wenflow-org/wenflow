@@ -6,6 +6,11 @@ import { buildPromptFriendlyNormalizedInput } from '../index';
  * 这里把"必须真正进入提示词"钉住。
  */
 type PromptFriendly = { normalizedInput: Record<string, unknown> };
+type ClarificationShape = {
+  core?: { evidence?: unknown };
+  stopping?: { statement?: string };
+  constraints?: { timePerSessionMin?: number };
+};
 type LearningContextShape = {
   hasLearningHistory: boolean;
   masteredConcepts: string[];
@@ -174,7 +179,7 @@ describe('path-planning 输入构造：学习证据必须真正进入提示词',
       }),
     );
 
-    const clarification = built.normalizedInput.clarification as any;
+    const clarification = built.normalizedInput.clarification as ClarificationShape | undefined;
     expect(clarification?.stopping?.statement).toBe('能对一条真实交互记录说出卡点来源并给出讲解改法');
     expect(clarification?.constraints?.timePerSessionMin).toBe(30);
     expect(clarification?.core?.evidence).toEqual(['想把诊断弄懂']);

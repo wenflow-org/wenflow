@@ -38,22 +38,50 @@ jest.mock('../../services/materials/material-store', () => ({
 import router, { buildTimeline, teachingSessionHistoryOf } from '../admin/session-console';
 import { toErrorPayload } from '../../core/app-error';
 
+interface RouterLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+interface MockResponse {
+  status: jest.Mock;
+  json: jest.Mock;
+}
+
+interface TimelineEntry {
+  kind: string;
+  time: string;
+  title?: string;
+  detail?: string;
+  [key: string]: unknown;
+}
+
+interface MaterialView {
+  id?: string;
+  name?: string;
+}
+
 function getRouteHandler(path: string, method: 'get' | 'post') {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.[method]);
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  const handle = layer.route.stack[layer.route.stack.length - 1].handle;
-  return (req: unknown, res: ReturnType<typeof createResponse>, next?: (err?: unknown) => void) =>
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack;
+  const layer = stack.find((item) => item.route?.path === path && item.route?.methods?.[method]);
+  const routeStack = layer?.route?.stack;
+  if (!routeStack) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  const handle = routeStack[routeStack.length - 1].handle;
+  return (req: unknown, res: MockResponse, next?: (err?: unknown) => void) =>
     handle(req, res, next ?? createNext(res));
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
-function createNext(res: ReturnType<typeof createResponse>) {
+function createNext(res: MockResponse) {
   return (err?: unknown) => {
     if (err !== undefined) {
       const payload = toErrorPayload(err, false);
@@ -315,14 +343,14 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     expect(data.evaluation.avgConfidence).toBeCloseTo(0.8, 1);
 
     // 时间线：goal 消息 / path 里程碑 / teaching 消息 / evidence / wrapup 齐全且升序
-    const timeline = data.timeline;
+    const timeline = data.timeline as TimelineEntry[];
     expect(timeline.length).toBeGreaterThanOrEqual(5);
-    const kinds = new Set(timeline.map((t: any) => t.kind));
+    const kinds = new Set(timeline.map((t) => t.kind));
     expect(kinds.has('goal')).toBe(true);
     expect(kinds.has('path')).toBe(true);
     expect(kinds.has('teaching')).toBe(true);
     expect(kinds.has('evidence')).toBe(true);
-    const times = timeline.map((t: any) => t.time);
+    const times = timeline.map((t) => t.time);
     expect([...times].sort()).toEqual(times);
   });
 
@@ -436,9 +464,9 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     const handler = getRouteHandler('/:sessionId', 'get');
     const res = createResponse();
     await handler({ params: { sessionId: 'gc_1' } }, res);
-    let materials = res.json.mock.calls[0][0].data.materials;
-    expect(materials.map((m: any) => m.id)).toEqual(['mat_a']);
-    expect(materials.map((m: any) => m.name)).not.toContain('MZ/T 218 适老化文档.md');
+    let materials = res.json.mock.calls[0][0].data.materials as MaterialView[];
+    expect(materials.map((m) => m.id)).toEqual(['mat_a']);
+    expect(materials.map((m) => m.name)).not.toContain('MZ/T 218 适老化文档.md');
 
     // 旧快照（无 materialRefs）：无从判断 → 退回全量
     mockPrisma.learning_paths.findUnique.mockResolvedValue({
@@ -449,7 +477,7 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     });
     const res2 = createResponse();
     await handler({ params: { sessionId: 'gc_1' } }, res2);
-    materials = res2.json.mock.calls[0][0].data.materials;
+    materials = res2.json.mock.calls[0][0].data.materials as MaterialView[];
     expect(materials).toHaveLength(3);
     // 夹具回位：后面的用例按空仓断言
     mockListMaterials.mockReturnValue([]);
@@ -570,7 +598,7 @@ describe('GET /api/admin/session-console/:sessionId', () => {
     expect(data.teaching.messageCount).toBe(2); // 侧表内 user 角色条数
     expect(data.teaching.messages[0].content).toContain('产业园选址');
     // 时间线：课堂消息按 teaching 源进入（修复前这一源断供）；末尾那条是 wrapup 的「会话总结已生成」
-    const teachingEntries = data.timeline.filter((t: any) => t.kind === 'teaching');
+    const teachingEntries = (data.timeline as TimelineEntry[]).filter((t) => t.kind === 'teaching');
     expect(teachingEntries).toHaveLength(4);
     expect(teachingEntries[0].detail).toContain('产业园选址');
     expect(teachingEntries[2].title).toBe('学习者消息');
@@ -988,7 +1016,7 @@ describe('teachingSessionHistoryOf：总结以库里的 wrapup 为准', () => {
       { id: 'ts_2', taskId: 'task_1', status: 'completed', startTime: '2026-12-12T08:15:33.409Z', wrapup: '{"status":"summary-only"}' },
       { id: 'ts_3', taskId: 'task_1', status: 'completed', startTime: '2026-12-12T08:10:00.000Z', wrapup: '{}' },
     ]);
-    expect(rows.map((r: any) => [r.teachingSessionId, r.hasWrapup])).toEqual([
+    expect(rows.map((r) => [r.teachingSessionId, r.hasWrapup])).toEqual([
       ['ts_1', false],
       ['ts_2', true],
       ['ts_3', false],

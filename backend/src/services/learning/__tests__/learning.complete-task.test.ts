@@ -1,4 +1,4 @@
-const mockPrisma: any = {
+const mockPrisma = {
   subtasks: {
     findUnique: jest.fn()
   },
@@ -54,7 +54,50 @@ interface TaskState {
   userId: string
   status: string
   estimatedMinutes: number
+  completedAt?: Date | null
 }
+
+interface MilestoneState {
+  id: string
+  learningPathId: string
+  stageNumber: number
+  status: string
+  unlockedAt: Date | null
+  completedAt?: Date | null
+}
+
+interface PathState {
+  id: string
+  status: string
+  completedMilestones: number
+  updatedAt?: Date
+}
+
+interface OutboxEvent {
+  eventType: string
+  payload: string
+  occurredAt?: Date
+  [key: string]: unknown
+}
+
+interface TxMock {
+  subtasks: { updateMany: jest.Mock; count: jest.Mock; findUnique: jest.Mock }
+  users: { update: jest.Mock }
+  milestones: { updateMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock; count: jest.Mock }
+  learning_paths: { update: jest.Mock; updateMany: jest.Mock }
+  domain_event_outbox: { create: jest.Mock }
+}
+
+interface ServiceWithPrivateRestore {
+  restorePathAfterMutationConflict(
+    pathId: string,
+    runId: string,
+    error: unknown,
+    options?: { runStatus?: 'cancelled' | 'failed'; retryAllowed?: boolean; errorCode?: string }
+  ): Promise<void>
+}
+
+const serviceWithPrivate = learningService as unknown as ServiceWithPrivateRestore
 
 // 本套件断言的是 eager（一次性全量）语义；渐进式默认开启后未来阶段留空是正常状态。
 // 渐进式路径另有 progressive-design.test.ts 覆盖；这里显式关掉开关保留 eager 回归。
@@ -68,14 +111,14 @@ describe('LearningService.completeTask milestone progression', () => {
     { id: 'task-2', title: '任务二', milestoneId: 'milestone-1', userId, status: 'in_progress', estimatedMinutes: 30 },
     { id: 'task-3', title: '任务三', milestoneId: 'milestone-2', userId, status: 'todo', estimatedMinutes: 30 }
   ]
-  const milestones: any[] = [
+  const milestones: MilestoneState[] = [
     { id: 'milestone-1', learningPathId: pathId, stageNumber: 1, status: 'active', unlockedAt: new Date('2026-07-17T08:00:00.000Z') },
     { id: 'milestone-2', learningPathId: pathId, stageNumber: 2, status: 'locked', unlockedAt: null }
   ]
-  const path: any = { id: pathId, status: 'active', completedMilestones: 0 }
-  const outbox: any[] = []
+  const path: PathState = { id: pathId, status: 'active', completedMilestones: 0 }
+  const outbox: OutboxEvent[] = []
   let xp = 0
-  let tx: any
+  let tx: TxMock
 
   function taskRecord(id: string) {
     const task = tasks.find(item => item.id === id)!
@@ -107,7 +150,7 @@ describe('LearningService.completeTask milestone progression', () => {
     outbox.length = 0
     xp = 0
 
-    mockPrisma.subtasks.findUnique.mockImplementation(async ({ where }: any) => taskRecord(where.id))
+    mockPrisma.subtasks.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => taskRecord(where.id))
     mockPrisma.users.findUnique.mockResolvedValue({ isVirtualLearner: false })
     mockUpdateLearningMetrics.mockResolvedValue(null)
     mockAchievementCheck.mockResolvedValue([])
@@ -123,13 +166,13 @@ describe('LearningService.completeTask milestone progression', () => {
 
     tx = {
       subtasks: {
-        updateMany: jest.fn(async ({ where, data }: any) => {
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string; userId: string }; data: Record<string, unknown> }) => {
           const task = tasks.find(item => item.id === where.id && item.userId === where.userId)!
           if (!task || task.status === 'completed') return { count: 0 }
           Object.assign(task, data)
           return { count: 1 }
         }),
-        count: jest.fn(async ({ where }: any) => {
+        count: jest.fn(async ({ where }: { where: { milestoneId?: string; milestones?: { learningPathId?: string } } }) => {
           if (where.milestoneId) {
             return tasks.filter(task => task.milestoneId === where.milestoneId && task.status !== 'completed').length
           }
@@ -139,42 +182,42 @@ describe('LearningService.completeTask milestone progression', () => {
           }
           return 0
         }),
-        findUnique: jest.fn(async ({ where }: any) => taskRecord(where.id))
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => taskRecord(where.id))
       },
       users: {
-        update: jest.fn(async ({ data }: any) => {
+        update: jest.fn(async ({ data }: { data: { xp: { increment: number } } }) => {
           xp += data.xp.increment
           return { id: userId, xp }
         })
       },
       milestones: {
-        updateMany: jest.fn(async ({ where, data }: any) => {
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string; learningPathId?: string; status?: { not?: string } }; data: Record<string, unknown> }) => {
           const milestone = milestones.find(item => item.id === where.id)!
           if (!milestone || (where.learningPathId && milestone.learningPathId !== where.learningPathId)) return { count: 0 }
           if (where.status?.not === 'completed' && milestone.status === 'completed') return { count: 0 }
           Object.assign(milestone, data)
           return { count: 1 }
         }),
-        findFirst: jest.fn(async ({ where }: any) => milestones
+        findFirst: jest.fn(async ({ where }: { where: { learningPathId: string; stageNumber: { gt: number }; status: string } }) => milestones
           .filter(item => item.learningPathId === where.learningPathId && item.stageNumber > where.stageNumber.gt && item.status === where.status)
           .sort((a, b) => a.stageNumber - b.stageNumber)[0] || null),
-        update: jest.fn(async ({ where, data }: any) => {
+        update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
           const milestone = milestones.find(item => item.id === where.id)!
           Object.assign(milestone, data)
           return milestone
         }),
-        count: jest.fn(async ({ where }: any) => milestones
+        count: jest.fn(async ({ where }: { where: { learningPathId: string; status: string | { not?: string } } }) => milestones
           .filter(item => item.learningPathId === where.learningPathId
             && (typeof where.status === 'string'
               ? item.status === where.status
               : !where.status?.not || item.status !== where.status.not)).length)
       },
       learning_paths: {
-        update: jest.fn(async ({ data }: any) => {
+        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
           Object.assign(path, data)
           return path
         }),
-        updateMany: jest.fn(async ({ where, data }: any) => {
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string; userId?: string; status?: { not?: string } }; data: Record<string, unknown> }) => {
           if (path.id !== where.id || (where.userId && where.userId !== userId)) return { count: 0 }
           if (where.status?.not === 'completed' && path.status === 'completed') return { count: 0 }
           Object.assign(path, data)
@@ -182,13 +225,13 @@ describe('LearningService.completeTask milestone progression', () => {
         })
       },
       domain_event_outbox: {
-        create: jest.fn(async ({ data }: any) => {
+        create: jest.fn(async ({ data }: { data: OutboxEvent }) => {
           outbox.push(data)
           return data
         })
       }
     }
-    mockPrisma.$transaction.mockImplementation(async (callback: any) => callback(tx))
+    mockPrisma.$transaction.mockImplementation(async (callback: (tx: TxMock) => Promise<unknown>) => callback(tx))
   })
 
   it('关闭当前里程碑、解锁下一里程碑，并在最后任务后完成路径', async () => {
@@ -296,7 +339,7 @@ describe('LearningService.completeTask milestone progression', () => {
     await learningService.completeTask({ taskId: 'task-2', userId, asOf })
 
     // subtask 完成时间（驱动完成类 evidence / 学习指标 / 时间线聚合）
-    expect((tasks[1] as any).completedAt).toEqual(asOf)
+    expect(tasks[1].completedAt).toEqual(asOf)
     // 里程碑关闭时间
     expect(milestones[0].completedAt).toEqual(asOf)
     // learning_paths.updatedAt 是**运维/审计列**（管理端列表排序/停滞判定/重试新鲜度都读它）：
@@ -314,7 +357,7 @@ describe('LearningService.completeTask milestone progression', () => {
     await learningService.completeTask({ taskId: 'task-2', userId })
 
     const after = Date.now()
-    const at = new Date((tasks[1] as any).completedAt).getTime()
+    const at = new Date(tasks[1].completedAt!).getTime()
     expect(at).toBeGreaterThanOrEqual(before - 1000)
     expect(at).toBeLessThanOrEqual(after + 1000)
   })
@@ -409,9 +452,9 @@ describe('LearningService.completeTask milestone progression', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
     }
-    mockPrisma.$transaction.mockImplementationOnce(async (callback: any) => callback(restoreTx))
+    mockPrisma.$transaction.mockImplementationOnce(async (callback: (tx: unknown) => Promise<unknown>) => callback(restoreTx))
 
-    await (learningService as any).restorePathAfterMutationConflict('path-1', 'new-run', {
+    await serviceWithPrivate.restorePathAfterMutationConflict('path-1', 'new-run', {
       status: 409,
       code: 'PATH_MUTATION_HAS_LEARNING_PROGRESS',
       message: 'blocked'
@@ -453,9 +496,9 @@ describe('LearningService.completeTask milestone progression', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
     }
-    mockPrisma.$transaction.mockImplementationOnce(async (callback: any) => callback(restoreTx))
+    mockPrisma.$transaction.mockImplementationOnce(async (callback: (tx: unknown) => Promise<unknown>) => callback(restoreTx))
 
-    await (learningService as any).restorePathAfterMutationConflict(
+    await serviceWithPrivate.restorePathAfterMutationConflict(
       'path-1',
       'new-run',
       new Error('provider unavailable'),
@@ -509,9 +552,9 @@ describe('LearningService.completeTask milestone progression', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       }
     }
-    mockPrisma.$transaction.mockImplementationOnce(async (callback: any) => callback(restoreTx))
+    mockPrisma.$transaction.mockImplementationOnce(async (callback: (tx: unknown) => Promise<unknown>) => callback(restoreTx))
 
-    await (learningService as any).restorePathAfterMutationConflict(
+    await serviceWithPrivate.restorePathAfterMutationConflict(
       'path-1',
       'new-run',
       new Error('provider unavailable'),
