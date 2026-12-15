@@ -124,7 +124,7 @@ if (backendSrc) {
     '--prefix backend run preset:invariants');
 }
 if (docs) {
-  steps.push('node scripts/check-doc-dead-links.mjs');
+  steps.push('node scripts/check-doc-dead-links.mjs', 'docs:format:check');
 }
 
 function runAll() {
