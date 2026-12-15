@@ -12,6 +12,7 @@ import { findSessionById } from '../../services/virtual-lab/virtual-session.repo
 import { sendVirtualSessionError } from './virtual-session-http';
 import { runAssistedSessionMutation } from './virtual-learners.assisted-shared';
 import { parseLearningProgress, parseStoryContext } from './virtual-learners.projections';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 
 /** POST /sessions/:sessionId/accept-path 请求体：force=true 才强制接受（缺省/其他值保持原行为）。 */
 const acceptPathBodySchema = z.object({
@@ -241,7 +242,7 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res) => {
     logger.error('查询路径状态失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '查询路径状态失败'
+      error: asErrorLike(error).message || '查询路径状态失败'
     });
   }
 });

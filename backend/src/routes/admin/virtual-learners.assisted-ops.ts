@@ -21,7 +21,8 @@ import { validateCards as validateCardDocument, importCards as importCardDocumen
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../../services/virtual-lab/card-library-load.service';
 import { cardLibraryAdminService, CardDeleteError } from '../../services/virtual-lab/card-library-admin.service';
 import { sendVirtualSessionError } from './virtual-session-http';
-import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import type { LeaseClientLike, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { createSessionForProfile, parseJson } from '../../modules/virtual-lab/session-factory';
 import { regenerateWrapup } from '../../services/ai-teaching/teaching-wrapup-regen';
 import { parseLearningProgress, parseStageResults } from './virtual-learners.projections';
@@ -103,7 +104,7 @@ router.get('/sessions/:sessionId/logs', async (req: Request, res, next) => {
     logger.error('获取模拟会话日志失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '获取模拟会话日志失败'
+      error: asErrorLike(error).message || '获取模拟会话日志失败'
     });
   }
 });
@@ -132,7 +133,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
       const teachingSessionIds: string[] = [];
       await assertLeaseOwned();
       await withTransaction(async tx => {
-        await assertLeaseOwned(tx);
+        await assertLeaseOwned(tx as unknown as LeaseClientLike);
         const teachingSessionScopes: Prisma.teaching_sessionsWhereInput[] = [];
         const teachingSessionId = parseLearningProgress(leasedSession).teachingSessionId;
         if (teachingSessionId) teachingSessionScopes.push({ id: String(teachingSessionId) });
@@ -253,7 +254,7 @@ router.delete('/sessions/:sessionId', async (req: Request, res, next) => {
         });
       } catch (error) {
         logger.warn('[virtual-learners] 会话级联删除审计写入失败', {
-          error: error?.message || String(error),
+          error: asErrorLike(error).message || String(error),
           sessionId
         });
       }
@@ -423,7 +424,7 @@ router.get('/regression/compare-sessions', async (req: Request, res, next) => {
     logger.error('对比 session 失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '对比 session 失败'
+      error: asErrorLike(error).message || '对比 session 失败'
     });
   }
 });
@@ -542,13 +543,14 @@ router.post('/batch-delete', validateBody(batchDeleteBodySchema), async (req: Re
         });
         deleted.push(id);
       } catch (error) {
-        if (error?.code === 'VIRTUAL_PROFILE_REAL_USER_PROTECTED') {
+        const err = asErrorLike(error);
+        if (err.code === 'VIRTUAL_PROFILE_REAL_USER_PROTECTED') {
           skipped.push(id);
-        } else if (error?.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
+        } else if (err.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
           // 不存在属于「无需处理」而非失败，归入 skipped 保持语义一致
           skipped.push(id);
         } else {
-          errors.push({ id, error: error.message || '删除失败' });
+          errors.push({ id, error: err.message || '删除失败' });
         }
       }
     }
@@ -571,7 +573,7 @@ router.post('/batch-delete', validateBody(batchDeleteBodySchema), async (req: Re
       return;
     }
     logger.error('批量删除虚拟学习者失败:', error);
-    res.status(500).json({ success: false, error: error?.message || '批量删除失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '批量删除失败' });
   }
 });
 

@@ -90,7 +90,9 @@ async function ensureAdmin(userId?: string) {
  * review 档建议数（近形/语义近义，需人判断）+ ambiguous 对数 + 散键清理建议数。
  * auto 档不进队列（预闸门自动执行，无需人工）。
  */
-function pendingReviewQueueDepth(audit: ConceptConsolidationAudit | null): number {
+function pendingReviewQueueDepth(
+  audit: Pick<ConceptConsolidationAudit, 'proposals' | 'ambiguous' | 'dropCandidates'> | null
+): number {
   if (!audit) return 0;
   const reviewProposals = classifyProposals(audit.proposals ?? []).filter((item) => item.track === 'review');
   return reviewProposals.length + (audit.ambiguous?.length ?? 0) + (audit.dropCandidates?.length ?? 0);
@@ -681,7 +683,7 @@ router.get('/:userId/candidates', async (req, res, next) => {
       listUserMemoryTraces(userId),
     ]);
     const auditForDepth = candidates
-      ? { proposals: candidates.proposals, ambiguous: candidates.ambiguous, dropCandidates: candidates.dropCandidates, rejected: candidates.rejected } as ConceptConsolidationAudit
+      ? { proposals: candidates.proposals, ambiguous: candidates.ambiguous, dropCandidates: candidates.dropCandidates, rejected: candidates.rejected }
       : null;
     res.json({
       success: true,

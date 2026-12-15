@@ -38,6 +38,7 @@ import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
 import { safeJsonParse } from '../../utils/safe-json';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../modules/virtual-lab/session-factory';
 import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
 import {
@@ -231,7 +232,7 @@ router.post('/', validateBody(createVirtualLearnerBodySchema), async (req: Reque
     logger.error('创建虚拟用户失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '创建虚拟用户失败'
+      error: asErrorLike(error).message || '创建虚拟用户失败'
     });
   }
 });
@@ -476,7 +477,7 @@ router.get('/', async (req: Request, res) => {
     logger.error('获取虚拟用户列表失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '获取虚拟用户列表失败'
+      error: asErrorLike(error).message || '获取虚拟用户列表失败'
     });
   }
 });
@@ -561,7 +562,7 @@ router.get('/stats', async (req: Request, res) => {
     });
   } catch (error) {
     logger.error('获取虚拟实验运行统计失败:', error);
-    res.status(500).json({ success: false, error: error.message || '获取虚拟实验运行统计失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟实验运行统计失败' });
   }
 });
 
@@ -580,7 +581,7 @@ router.get('/settings', async (_req: Request, res) => {
     res.json({ success: true, data: { settings, rpm: stats.virtualLearner } });
   } catch (error) {
     logger.error('读取虚拟学习者设置失败:', error);
-    res.status(500).json({ success: false, error: error.message || '读取虚拟学习者设置失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取虚拟学习者设置失败' });
   }
 });
 
@@ -605,7 +606,7 @@ router.put('/settings', validateBody(virtualLabSettingsBodySchema), async (req: 
       return;
     }
     logger.error('更新虚拟学习者设置失败:', error);
-    res.status(500).json({ success: false, error: error.message || '更新虚拟学习者设置失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '更新虚拟学习者设置失败' });
   }
 });
 
@@ -651,7 +652,7 @@ router.get('/:id', async (req: Request, res, next) => {
     logger.error('获取虚拟用户详情失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '获取虚拟用户详情失败'
+      error: asErrorLike(error).message || '获取虚拟用户详情失败'
     });
   }
 });
@@ -762,7 +763,7 @@ router.put('/:id', validateBody(updateVirtualLearnerBodySchema), async (req: Req
     logger.error('更新虚拟用户画像失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '更新虚拟用户画像失败'
+      error: asErrorLike(error).message || '更新虚拟用户画像失败'
     });
   }
 });
@@ -804,24 +805,25 @@ router.delete('/:id', async (req: Request, res, next) => {
       data: { cleanup: manifest }
     });
   } catch (error) {
-    if (error?.code === 'VIRTUAL_PROFILE_REAL_USER_PROTECTED') {
+    const err = asErrorLike(error);
+    if (err.code === 'VIRTUAL_PROFILE_REAL_USER_PROTECTED') {
       logger.warn('拒绝删除非虚拟学习者', {
         profileId: req.params.id,
         operatorId: req.user?.userId ?? null
       });
       return res.status(409).json({
         success: false,
-        error: error.message,
-        code: error.code
+        error: err.message,
+        code: err.code
       });
     }
-    if (error?.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
-      return next(new NotFoundError(error.message));
+    if (err.code === 'VIRTUAL_PROFILE_NOT_FOUND') {
+      return next(new NotFoundError(err.message));
     }
     logger.error('删除虚拟用户失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '删除虚拟用户失败'
+      error: err.message || '删除虚拟用户失败'
     });
   }
 });
@@ -856,12 +858,13 @@ router.post('/:id/start-session', validateBody(startSessionBodySchema), async (r
       next(error);
       return;
     }
-    const status = Number(error?.status) || 500;
+    const err = asErrorLike(error);
+    const status = Number(err.status) || 500;
     if (status >= 500) logger.error('启动模拟会话失败:', error);
     res.status(status).json({
       success: false,
-      error: error.message || '启动模拟会话失败',
-      ...(error?.code ? { code: error.code } : {})
+      error: err.message || '启动模拟会话失败',
+      ...(err.code ? { code: err.code } : {})
     });
   }
 });

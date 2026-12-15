@@ -162,7 +162,7 @@ npm run check:build
    - [x] `services/` 根目录 54 个扁平文件已归入领域子目录（2026-12-15）：`git mv` 保留历史，新增 `agents/` `plugins/` `security/` `platform/` `db/`，5 个 camelCase 文件改 kebab-case，379 个文件 import 同步；根目录 0 个 .ts，tsc/layering/boundaries/services 546 套件全绿。
 3. [ ] **406 个 `no-explicit-any` 豁免清零**
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
-   - `tsconfig.build.json` 已开启 `noImplicitAny: true`（2026-12-15：35 个文件 187 项隐式 any 清零，`typecheck:backend` 通过）；`strict: true` 其余子项待迁移。
+   - `tsconfig.build.json` 已开启 `strict: true`（2026-12-15：先清零 35 个文件 187 项隐式 any，再清零 14 个文件 60 项其余 strict 子项；`typecheck:backend` / `typecheck:tests` / `check:build` 全绿）。
 
 ---
 
@@ -394,6 +394,9 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 项 | 结果 |
 |---|---|
 | 显式 any 清零 | ✅ `prompt-ops/simulated-eval-engine.ts`（61）与 `modules/virtual-lab/platform-user-adapter.ts`（61）清零；`eslint-any-frozen.json` 351 → **349** |
-| `noImplicitAny` | ✅ `tsconfig.build.json` 开启 `noImplicitAny: true`；35 个文件 187 项隐式 any 修复清零（learner / ai-teaching / learning generation / virtual-lab / coordinators / routes / prompt-lab / admin），`typecheck:backend` 通过 |
+| 严格模式 | ✅ `tsconfig.build.json` 开启 `strict: true`：先清零 35 个文件 187 项 `noImplicitAny`，再清零 14 个文件 60 项其余 strict 子项（virtual-learners 路由 / v4-aux-skills / coordinators / learning）；`typecheck:backend` / `typecheck:tests` 通过 |
+| 未改行为验证 | ✅ 后端全量 950 suites / 9,169 passed / 4 skipped；`blackbox-runner.test.ts` 89 passed；相关 eslint 0 errors |
 | 死脚本清理 | ✅ 追加删除 3 个零引用脚本（`content-correctness-review.ts` / `publish-core-api.cjs` / `versioned-probe.ts`），累计 21 个；`legacyRedirects` 核对项已在清单标记完成 |
 | `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,492 warnings ≤ 3,515；死链 0） |
+
+- 第六批提交 `a16ac80f8` 的远端 CI 9 个 job 全绿；随后再提交 `strict: true` 收尾。

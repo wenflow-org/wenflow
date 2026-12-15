@@ -163,7 +163,7 @@ class LearningStateGuidanceService {
         source = 'fallback';
         logger.warn('[learning-state-guidance] skill failed, using static copy', {
           userId,
-          error: error?.message || String(error),
+          error: error instanceof Error ? error.message : String(error),
         });
       }
 

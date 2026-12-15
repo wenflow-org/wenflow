@@ -13,6 +13,7 @@ import { virtualSessionReclaimService } from '../../modules/virtual-lab/session-
 import { findSessionById, findSessionsForTerminate } from '../../services/virtual-lab/virtual-session.repo';
 import { createSessionForProfile, SIMULATION_FRICTION_BUDGETS, parseJson } from '../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { validateBody } from '../../core/validation';
 import {
@@ -83,12 +84,13 @@ router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBody
     const autopilot = await startSessionAutopilot(session.id, autopilotChoice.skip);
     res.json({ success: true, data: { ...session, autopilot } });
   } catch (error) {
-    const status = Number(error?.status) || 500;
+    const err = asErrorLike(error);
+    const status = Number(err.status) || 500;
     if (status >= 500) logger.error('启动黑盒模拟会话失败:', error);
     res.status(status).json({
       success: false,
-      error: error.message || '启动黑盒模拟会话失败',
-      ...(error?.code ? { code: error.code } : {})
+      error: err.message || '启动黑盒模拟会话失败',
+      ...(err.code ? { code: err.code } : {})
     });
   }
 });
@@ -243,7 +245,7 @@ router.get('/sessions/:sessionId/autopilot', async (req: Request, res) => {
     res.json({ success: true, data: AutopilotService.readState(session) });
   } catch (error) {
     logger.error('读取全自动状态失败:', error);
-    res.status(500).json({ success: false, error: error.message || '读取全自动状态失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取全自动状态失败' });
   }
 });
 
@@ -261,7 +263,7 @@ router.post('/sessions/reclaim-stale', validateBody(reclaimStaleBodySchema), asy
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('僵尸虚拟会话回收失败:', error);
-    res.status(500).json({ success: false, error: error?.message || '僵尸虚拟会话回收失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '僵尸虚拟会话回收失败' });
   }
 });
 
@@ -310,7 +312,7 @@ router.post('/sessions/terminate', validateBody(terminateSessionsBodySchema), as
     res.json({ success: true, data: result });
   } catch (error) {
     logger.error('批量终止虚拟会话失败:', error);
-    res.status(500).json({ success: false, error: error?.message || '批量终止虚拟会话失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '批量终止虚拟会话失败' });
   }
 });
 }

@@ -29,6 +29,7 @@ import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
 import { safeJsonParse } from '../../utils/safe-json';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, createSessionForProfile, SIMULATION_FRICTION_BUDGETS } from '../../modules/virtual-lab/session-factory';
 import {
   parseStoryContext,
@@ -237,7 +238,7 @@ router.get('/sessions/:sessionId', async (req: Request, res) => {
     logger.error('获取模拟会话详情失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || '获取模拟会话详情失败'
+      error: asErrorLike(error).message || '获取模拟会话详情失败'
     });
   }
 });
@@ -256,7 +257,7 @@ router.get('/sessions/:sessionId/simulation-clock', async (req: Request, res) =>
     res.json({ success: true, data: clock });
   } catch (error) {
     logger.error('读取模拟时钟失败:', error);
-    res.status(500).json({ success: false, error: error.message || '读取模拟时钟失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取模拟时钟失败' });
   }
 });
 
@@ -288,7 +289,7 @@ router.get('/sessions/:sessionId/day-timeline', async (req: Request, res) => {
     res.json({ success: true, data: timeline });
   } catch (error) {
     logger.error('读取按天时间线失败:', error);
-    res.status(500).json({ success: false, error: error.message || '读取按天时间线失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '读取按天时间线失败' });
   }
 });
 
@@ -335,7 +336,7 @@ router.post('/:id/projection-token', validateBody(projectionTokenBodySchema), as
     });
   } catch (error) {
     logger.error('创建前台投影 token 失败:', error)
-    res.status(500).json({ success: false, error: error.message || '创建前台投影 token 失败' })
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '创建前台投影 token 失败' })
   }
 })
 }

@@ -1,12 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    // 2026-12-05 起业务代码（本配置的覆盖范围：不含测试与 src/scripts）按 strictNullChecks 检查。
-    // 2026-12-15 起再开 noImplicitAny（187 项历史隐式 any 已清零）；strict 剩余子项逐步迁移。
+    // 2026-12-15 起业务代码（本配置的覆盖范围：不含测试与 src/scripts）按 strict 全量检查。
     // 放在这里而不是基座 tsconfig.json：测试与脚本尚未迁移，IDE / ts-jest 对它们仍按宽松口径。
     // `npm run typecheck`（tsconfig.typecheck.json）继承本配置，所以这道门是生效的。
-    "strictNullChecks": true,
-    "noImplicitAny": true
+    "strict": true
   },
   "exclude": [
     "node_modules",

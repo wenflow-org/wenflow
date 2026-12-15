@@ -94,7 +94,10 @@ export interface GoalConversationRejudgeDeps {
     extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }
   ) => Promise<void>;
   getGoalExt: (internal: unknown) => { quickReplies?: unknown; confirmedProposal?: unknown };
-  updateCollectedData: (conversationId: string, aiResponse: unknown) => Promise<void>;
+  updateCollectedData: (
+    conversationId: string,
+    aiResponse: { userVisible: string; internal: unknown; runtimeEnvelope?: unknown }
+  ) => Promise<void>;
   buildConfirmedResult: (
     conversationId: string,
     data: Record<string, unknown>,

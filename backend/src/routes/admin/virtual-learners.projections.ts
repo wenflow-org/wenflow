@@ -20,6 +20,7 @@ import { resolveSimulationClock } from '../../services/virtual-lab/simulated-day
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab/virtual-lab-settings.service';
 import type { SimulationLogEntry } from '../../coordinators/simulation.types';
 import type { StageResults, VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { parseJson, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';
 import { canReadTeachingSession } from './virtual-learners.teaching-detail-access';
 
@@ -771,7 +772,7 @@ router.get('/:id/stories', async (req: Request, res) => {
     })
   } catch (error) {
     logger.error('获取虚拟学习者故事摘要失败:', error)
-    res.status(500).json({ success: false, error: error.message || '获取虚拟学习者故事摘要失败' })
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟学习者故事摘要失败' })
   }
 })
 
@@ -846,7 +847,7 @@ router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => 
     });
   } catch (error) {
     logger.error('获取虚拟会话授课详情失败:', error);
-    res.status(500).json({ success: false, error: error.message || '获取虚拟会话授课详情失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '获取虚拟会话授课详情失败' });
   }
 });
 }

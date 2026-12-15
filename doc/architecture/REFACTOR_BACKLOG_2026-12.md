@@ -46,7 +46,7 @@
 - [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
 - [x] `no-explicit-any` 冻结：373 → 349（累计 23 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61 均清零并移除条目）
-- [~] `tsconfig.build.json` 已开启 `noImplicitAny`（187 项隐式 any 清零）；`strict` 其余子项待迁移
+- [x] `tsconfig.build.json` 已开启 `strict: true`（187 项 `noImplicitAny` + 60 项其余 strict 子项全部清零）
 
 ### A4. Phase 4（Prompt 除外）
 

@@ -624,7 +624,9 @@ export class BlackboxVirtualLearnerRunner {
   private completeCommand(...args: Parameters<OmitThisParameter<typeof completeCommandImpl>>) { return completeCommandImpl.apply(this, args); }
   private recordCommandFailure(...args: Parameters<OmitThisParameter<typeof recordCommandFailureImpl>>) { return recordCommandFailureImpl.apply(this, args); }
   private assertMutableSession(...args: Parameters<OmitThisParameter<typeof assertMutableSessionImpl>>) { return assertMutableSessionImpl.apply(this, args); }
-  private reuseCommand<T>(command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } { return reuseCommandImpl.call(this, command, kind, request); }
+  private reuseCommand<T>(command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } {
+    return reuseCommandImpl.call(this, command, kind, request) as { result: T; reused: boolean };
+  }
   private assertCommandMatches(...args: Parameters<OmitThisParameter<typeof assertCommandMatchesImpl>>) { return assertCommandMatchesImpl.apply(this, args); }
   private isReconciliationPendingCommand(...args: Parameters<OmitThisParameter<typeof isReconciliationPendingCommandImpl>>) { return isReconciliationPendingCommandImpl.apply(this, args); }
   private markSessionLostCommand(...args: Parameters<OmitThisParameter<typeof markSessionLostCommandImpl>>) { return markSessionLostCommandImpl.apply(this, args); }

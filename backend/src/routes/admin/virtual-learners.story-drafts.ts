@@ -22,6 +22,7 @@ import { attachMaterialsToLearner } from '../../services/virtual-lab/card-import
 import { anchorPersonaIdentity } from '../../services/virtual-lab/persona-identity-anchor';
 import { parseJson, normalizeStoryPoolData, ensureProfileStoryPool, isSameStory } from '../../modules/virtual-lab/session-factory';
 import type { VirtualSessionRow } from '../../modules/virtual-lab/vlab-types';
+import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
 import { parseStoryContext } from './virtual-learners.projections';
 import { buildSamplingDirectives } from '../../modules/virtual-lab/learner-sampling';
 import { BadRequestError, NotFoundError, isAppError } from '../../core/app-error';
@@ -302,7 +303,7 @@ router.post('/generate-persona', validateBody(generatePersonaBodySchema), async 
     logger.error('AI生成虚拟学习者身份失败:', error);
     res.status(500).json({
       success: false,
-      error: error.message || 'AI生成虚拟学习者身份失败',
+      error: asErrorLike(error).message || 'AI生成虚拟学习者身份失败',
     });
   }
 });
@@ -380,7 +381,7 @@ router.post('/:id/draft-profile', async (req: Request, res, next) => {
       return;
     }
     logger.error('增强画像生成失败:', error);
-    res.status(500).json({ success: false, error: error.message || '增强画像生成失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '增强画像生成失败' });
   }
 });
 
@@ -418,7 +419,7 @@ router.post('/:id/draft-stories', validateBody(draftStoriesBodySchema), async (r
       return;
     }
     logger.error('增强故事生成失败:', error);
-    res.status(500).json({ success: false, error: error.message || '增强故事生成失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '增强故事生成失败' });
   }
 });
 
@@ -597,7 +598,7 @@ router.put('/:id/stories/:storyIndex', validateBody(updateStoryBodySchema), asyn
       return;
     }
     logger.error('更新故事状态失败:', error);
-    res.status(500).json({ success: false, error: error.message || '更新故事状态失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '更新故事状态失败' });
   }
 });
 
@@ -659,7 +660,7 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
       return;
     }
     logger.error('删除故事失败:', error);
-    res.status(500).json({ success: false, error: error.message || '删除故事失败' });
+    res.status(500).json({ success: false, error: asErrorLike(error).message || '删除故事失败' });
   }
 });
 }
