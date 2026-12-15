@@ -24,6 +24,7 @@ import { learnerProfileService } from '../services/learner/LearnerProfileService
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
 import type { DurableEventType } from '../events/contracts';
 import {
+  registerVirtualLabBackgroundJobHandlers,
   runVirtualLabStartupRecovery as runVirtualLabStartupRecoveryEntry,
   startVirtualLabSchedulers,
 } from '../modules/virtual-lab';
@@ -42,7 +43,6 @@ import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators
 import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
 import { registerCoreRecoveryBackgroundJobHandlers } from '../services/learning/generation/core-recovery.jobs';
 import { registerDownstreamReplanBackgroundJobHandlers } from '../services/learning/replan/path-replan.service';
-import { registerStoryDraftBackgroundJobHandlers } from '../modules/virtual-lab/routes/virtual-learners.story-drafts';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/jobs/background-task-tracker.service';
 import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { AssertActive } from './seeds';
@@ -61,7 +61,7 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   registerPathGenerationBackgroundJobHandlers();
   registerCoreRecoveryBackgroundJobHandlers();
   registerDownstreamReplanBackgroundJobHandlers();
-  registerStoryDraftBackgroundJobHandlers();
+  registerVirtualLabBackgroundJobHandlers();
   registerFollowupBackgroundJobHandlers();
   backgroundJobWorker.start();
   backgroundJobFollowupWorker.start();

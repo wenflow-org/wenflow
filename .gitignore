@@ -234,6 +234,8 @@ doc/*
 !doc/pipeline-map.json
 !doc/images/
 !doc/architecture/
+# 改造路线图/积压清单属于过程材料：仅本地保留，不随仓库发布
+doc/architecture/REFACTOR_*.md
 !doc/guides/
 !doc/admin/
 !doc/virtual-lab/

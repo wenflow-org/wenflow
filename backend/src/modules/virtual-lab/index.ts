@@ -3,7 +3,7 @@
  *
  * 目标：bootstrap 只依赖本入口，`ENABLE_VIRTUAL_LAB` 是唯一的可选挂载开关。
  * - 关闭时：不挂载 `/api/admin/virtual-learners`、不启动回收/日期模拟调度器、
- *   不执行启动恢复（不清理租约/收据、不注册 autopilot 周期对账）。
+ *   不执行启动恢复（不清理租约/收据、不注册 autopilot 周期对账）、不注册后台队列 handler。
  * - 内部实现集中在 `src/modules/virtual-lab/**`；仍与既有域耦合的部分位于
  *   `src/modules/virtual-lab/services`、`src/modules/virtual-lab/routes/virtual-learners*`。本入口用惰性
  *   require 聚合，避免关闭时因 import 触发这些模块的顶层副作用。
@@ -81,6 +81,10 @@ function loadRunFastReclaimOnce(): () => Promise<unknown> {
   return () => reclaim.runFastReclaimOnce();
 }
 
+function loadRegisterStoryDraftBackgroundJobHandlers(): () => void {
+  return (require('./routes/virtual-learners.story-drafts') as typeof import('./routes/virtual-learners.story-drafts')).registerStoryDraftBackgroundJobHandlers;
+}
+
 /** 当前周期调度器是否由本入口启动（用于关闭时只停自己启动的部分）。 */
 let activeReclaim: VirtualLabReclaimServiceLike | null = null;
 /** 当前 autopilot 周期对账是否由本入口启动。 */
@@ -98,6 +102,16 @@ export function mountVirtualLabRoutes(
   if (!isVirtualLabEnabled()) return false;
   const router = options.router ?? loadVirtualLearnersRouter();
   app.use('/api/admin/virtual-learners', ...middleware, router);
+  return true;
+}
+
+/**
+ * 注册虚拟实验室域的后台队列 handler（durable followup 泳道）。
+ * 关闭开关时不加载路由模块、不注册；返回是否注册。
+ */
+export function registerVirtualLabBackgroundJobHandlers(): boolean {
+  if (!isVirtualLabEnabled()) return false;
+  loadRegisterStoryDraftBackgroundJobHandlers()();
   return true;
 }
 
