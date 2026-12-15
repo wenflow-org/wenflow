@@ -82,6 +82,25 @@ describe('teaching-schema-hypothesis', () => {
     expect(resolveSchemaHypothesisState(baseInput({ sessionId: 's4', previousRevision: 8 })).active).toBe(false);
   });
 
+  it('信号超过 TTL 后失效（无下一回合的 session 不会永久占住 Map）', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      enqueueSchemaHypothesisDetection({
+        sessionId: 's-ttl',
+        revision: 8,
+        learnerMessage: '现在改成财务先审',
+        teacherReply: '可以改',
+        boardPresent: true,
+      }, { decideImpl: hitDecision });
+      await wait();
+
+      nowSpy.mockReturnValue(1_000_000 + 31 * 60 * 1000);
+      expect(resolveSchemaHypothesisState(baseInput({ sessionId: 's-ttl', previousRevision: 8 })).active).toBe(false);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('上一回合已持久化的假设态在 TTL 内延续，并保留起始消息数', () => {
     const state = resolveSchemaHypothesisState(baseInput({
       previousState: { activeHypothetical: { active: true, sinceMessages: 6 } },

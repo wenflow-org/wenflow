@@ -70,6 +70,8 @@ describe('ReadinessService', () => {
     expect(result.checks).toEqual({
       mainDatabase: 'ok',
       systemDatabase: 'ok',
+      telemetryDatabase: 'skipped',
+      migrations: 'skipped',
       corePrompts: 'ok',
       aiConfiguration: 'ok',
       fieldRouting: 'ok',
@@ -217,5 +219,47 @@ describe('ReadinessService', () => {
     expect(result.ready).toBe(false)
     expect(main.users.findFirst).not.toHaveBeenCalled()
     expect(system.agent_prompts.findMany).not.toHaveBeenCalled()
+  })
+
+  it('遥测库不可读时 not ready（第三库纳入就绪）', async () => {
+    const { main, system } = createDatabases()
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockRejectedValue(new Error('no such table')) },
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.telemetryDatabase).toBe('failed')
+  })
+
+  it('迁移历史有未完成/回滚行时 not ready', async () => {
+    const { main, system } = createDatabases()
+    const okRaw = jest.fn().mockResolvedValue([{ total: 3, pending: 0 }])
+    const raw = jest.fn().mockResolvedValue([{ total: 3, pending: 1 }])
+    Object.assign(main, { $queryRawUnsafe: okRaw })
+    Object.assign(system, { $queryRawUnsafe: raw })
+    const result = await new ReadinessService(main, system).check()
+
+    expect(result.ready).toBe(false)
+    expect(result.checks.migrations).toBe('failed')
+  })
+
+  it('三库迁移历史完整时 migrations=ok', async () => {
+    const { main, system } = createDatabases()
+    Object.assign(main, { $queryRawUnsafe: jest.fn().mockResolvedValue([{ total: 3, pending: 0 }]) })
+    Object.assign(system, { $queryRawUnsafe: jest.fn().mockResolvedValue([{ total: 2, pending: 0 }]) })
+    const telemetry = {
+      agent_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      prompt_call_logs: { findFirst: jest.fn().mockResolvedValue(null) },
+      llm_execution_attempts: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue([{ total: 1, pending: 0 }]),
+    }
+    const result = await new ReadinessService(main, system, 2000, () => false, telemetry).check()
+
+    expect(result.ready).toBe(true)
+    expect(result.checks.telemetryDatabase).toBe('ok')
+    expect(result.checks.migrations).toBe('ok')
   })
 })

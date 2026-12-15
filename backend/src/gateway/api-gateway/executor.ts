@@ -32,9 +32,8 @@ import {
   buildRetryBudgetError,
   decideRetry,
   delayWithAbort,
-  disableThinkingForRetry,
-  resolveBackoffMs,
-  shouldDisableThinkingOnRetry
+  planThinkingRetryRequest,
+  resolveBackoffMs
 } from './thinking-retry-policy';
 import {
   attachGatewayMetadata,
@@ -192,8 +191,13 @@ export class APIExecutor {
           retryBudget,
           transportMaxAttempts
         });
-        if (decision.willRetry && shouldDisableThinkingOnRetry(executionError.code)) {
-          currentRequest = disableThinkingForRetry(currentRequest);
+        if (decision.willRetry) {
+          // 能关思考的模型：重试关思考（历史行为）；关不掉思考的模型（canDisableThinking:false）：
+          // 不再发无效的 disabled，截断类错误改为追加推理预算（见 thinking-retry-policy）。
+          currentRequest = planThinkingRetryRequest(executionError.code, currentRequest, {
+            modelId: currentRequest.model || route.model,
+            fallbackMaxTokens: route.maxTokens
+          });
         }
         const completedAt = new Date();
         const backoffMs = decision.willRetry

@@ -42,9 +42,20 @@ function formatCsvValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * Excel 公式注入中和：与 admin/export.ts 的 csvCell 同口径。单元格以 = + - @ Tab CR 开头时，
+ * 表格软件会把它当公式执行（例如上游错误原文 / 用户模型名以 = 开头）；非纯数字前缀单引号。
+ * 必须在 RFC 4180 引号包裹**之前**处理，否则前缀会落在引号内而失效。
+ */
+function neutralizeFormula(field: string): string {
+  const looksNumeric = /^[+-]?\d+(\.\d+)?%?$/.test(field);
+  return !looksNumeric && /^[=+\-@\t\r]/.test(field) ? `'${field}` : field;
+}
+
 /** RFC 4180 转义：字段含逗号/双引号/换行时整体加引号，内部双引号翻倍。 */
 function escapeCsvField(field: string): string {
-  return /[",\r\n]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field;
+  const safe = neutralizeFormula(field);
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /**

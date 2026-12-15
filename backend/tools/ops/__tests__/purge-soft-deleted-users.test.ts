@@ -61,7 +61,13 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
     'llm_execution_attempts',
     'domain_event_outbox',
     'prediction_records',
-    'misconception_ledger'
+    'misconception_ledger',
+    'learning_pmc_checkpoints',
+    'concept_edges',
+    'concept_aliases',
+    'concepts',
+    'user_sessions',
+    'login_attempts'
   ];
 
   interface MockTableModel {
@@ -158,5 +164,29 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
     // 主库 mock 每表 2 行 + 遥测库 3 行
     expect(result.tableTotals.agent_call_logs).toBe(5);
     expect(result.perUser.u1.agent_call_logs).toBe(5);
+  });
+
+  it('apply 时按 userId 清理无 FK 学习记忆/会话表，并清理资料目录', async () => {
+    const database = makeDatabase();
+    const purgeMaterials = jest.fn().mockReturnValue(3);
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: false }, database, undefined, { purgeMaterials });
+
+    for (const table of ['learning_pmc_checkpoints', 'concept_edges', 'concept_aliases', 'concepts', 'user_sessions', 'login_attempts']) {
+      expect(database[table].deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u1'] } } });
+      expect(result.tableTotals[table]).toBe(2);
+    }
+    expect(purgeMaterials).toHaveBeenCalledWith('u1');
+    expect(result.materialsDeleted).toEqual({ u1: 3 });
+  });
+
+  it('dry-run 不删除资料文件', async () => {
+    const database = makeDatabase();
+    const purgeMaterials = jest.fn().mockReturnValue(3);
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: true }, database, undefined, { purgeMaterials });
+
+    expect(purgeMaterials).not.toHaveBeenCalled();
+    expect(result.materialsDeleted).toEqual({});
   });
 });

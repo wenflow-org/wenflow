@@ -9,6 +9,10 @@ export interface ReadinessResult {
   checks: {
     mainDatabase: 'ok' | 'failed';
     systemDatabase: 'ok' | 'failed';
+    /** 第三库：独立遥测库（未分库时复用主库）。未注入客户端时 skipped（兼容旧调用方） */
+    telemetryDatabase: 'ok' | 'failed' | 'skipped';
+    /** 三库 _prisma_migrations 是否都已完成（无未完成/回滚行）。客户端无 raw 能力时 skipped */
+    migrations: 'ok' | 'failed' | 'skipped';
     corePrompts: 'ok' | 'failed';
     aiConfiguration: 'ok' | 'warning';
     fieldRouting: 'ok' | 'failed';
@@ -32,6 +36,20 @@ interface SystemDatabase {
   skill_registrations: { count(): Promise<number> };
 }
 
+/** 遥测三表的最小探活面（独立遥测库或复用主库的 PrismaClient 均满足） */
+interface TelemetryDatabase {
+  agent_call_logs: { findFirst(args?: unknown): Promise<unknown> };
+  prompt_call_logs: { findFirst(args?: unknown): Promise<unknown> };
+  llm_execution_attempts: { findFirst(args?: unknown): Promise<unknown> };
+}
+
+interface MigrationProbeClient {
+  $queryRawUnsafe?: (query: string) => Promise<unknown>;
+}
+
+/** 迁移历史存在且没有未完成/已回滚行；total=0 也判失败（缺少 migration 历史）。 */
+const MIGRATION_STATE_SQL = "SELECT COUNT(*) AS total, SUM(CASE WHEN finished_at IS NULL OR rolled_back_at IS NOT NULL THEN 1 ELSE 0 END) AS pending FROM _prisma_migrations";
+
 const CRITICAL_PROMPT_IDS = [
   'skill:goal-conversation',
   'skill:path-planning',
@@ -45,13 +63,16 @@ export class ReadinessService {
     private readonly mainDatabase: MainDatabase,
     private readonly systemDatabase: SystemDatabase,
     private readonly timeoutMs = 2000,
-    private readonly isDraining: () => boolean = () => false
+    private readonly isDraining: () => boolean = () => false,
+    private readonly telemetryDatabase?: TelemetryDatabase | null
   ) {}
 
   async check(): Promise<ReadinessResult> {
     const checks: ReadinessResult['checks'] = {
       mainDatabase: 'failed',
       systemDatabase: 'failed',
+      telemetryDatabase: this.telemetryDatabase ? 'failed' : 'skipped',
+      migrations: 'skipped',
       corePrompts: 'failed',
       aiConfiguration: 'warning',
       fieldRouting: 'failed',
@@ -62,13 +83,17 @@ export class ReadinessService {
 
     await this.withTimeout(Promise.all([
       this.checkMainDatabase(checks),
-      this.checkSystemDatabase(checks)
+      this.checkSystemDatabase(checks),
+      this.checkTelemetryDatabase(checks),
+      this.checkMigrations(checks)
     ])).catch(() => undefined);
 
     // AI 配置可选：缺失仅置 warning，不计入整体 readiness（其余五项为硬条件）
     return {
       ready: checks.mainDatabase === 'ok'
         && checks.systemDatabase === 'ok'
+        && checks.telemetryDatabase !== 'failed'
+        && checks.migrations !== 'failed'
         && checks.corePrompts === 'ok'
         && checks.fieldRouting === 'ok'
         && checks.gatewayRegistry === 'ok',
@@ -137,6 +162,55 @@ export class ReadinessService {
       this.runSkillReadinessWarnings().catch(() => undefined);
     } catch {
       checks.systemDatabase = 'failed';
+    }
+  }
+
+  /** 第三库探活：遥测库缺表/未迁移/不可读时不能对外宣称 ready。 */
+  private async checkTelemetryDatabase(checks: ReadinessResult['checks']) {
+    const database = this.telemetryDatabase;
+    if (!database) {
+      checks.telemetryDatabase = 'skipped';
+      return;
+    }
+    try {
+      await Promise.all([
+        database.agent_call_logs.findFirst({ select: { id: true } }),
+        database.prompt_call_logs.findFirst({ select: { id: true } }),
+        database.llm_execution_attempts.findFirst({ select: { id: true } }),
+      ]);
+      checks.telemetryDatabase = 'ok';
+    } catch {
+      checks.telemetryDatabase = 'failed';
+    }
+  }
+
+  /**
+   * 三库迁移状态：_prisma_migrations 存在、至少一行、且无未完成/已回滚记录。
+   * 客户端不提供 $queryRawUnsafe（单测桩/旧注入）时 skipped，不改变既有就绪口径。
+   */
+  private async checkMigrations(checks: ReadinessResult['checks']) {
+    const clients = [
+      this.mainDatabase,
+      this.systemDatabase,
+      ...(this.telemetryDatabase ? [this.telemetryDatabase] : []),
+    ] as unknown as MigrationProbeClient[];
+    if (clients.some(client => typeof client.$queryRawUnsafe !== 'function')) {
+      checks.migrations = 'skipped';
+      return;
+    }
+    try {
+      for (const client of clients) {
+        const rows = await client.$queryRawUnsafe!(MIGRATION_STATE_SQL) as Array<Record<string, unknown>>;
+        const row = rows?.[0] ?? {};
+        const total = Number(row.total ?? 0);
+        const pending = Number(row.pending ?? 0);
+        if (!Number.isFinite(total) || total <= 0 || pending > 0) {
+          throw new Error('migration state invalid');
+        }
+      }
+      checks.migrations = 'ok';
+    } catch {
+      checks.migrations = 'failed';
     }
   }
 

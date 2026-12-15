@@ -33,6 +33,7 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
   const adminAllowlistRisk = assessAdminAllowlistRisk({
     trustProxy: trustProxySetting,
     adminAccessMode: process.env.ADMIN_ACCESS_MODE,
+    nodeEnvironment: process.env.NODE_ENV,
   });
   if (adminAllowlistRisk.spoofable && adminAllowlistRisk.reason) {
     if (process.env.NODE_ENV === 'production') throw new Error(`[安全] ${adminAllowlistRisk.reason}`);

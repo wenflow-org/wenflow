@@ -50,6 +50,21 @@ export const STREAM_MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 
 const PREVIEW_LIMIT_BYTES = 4096;
 
+/** 流式 delta.content 归一（T6-03）：兼容 content-part 数组（[{type:'text',text}] / {text}），非文本部件忽略。 */
+function extractDeltaText(content: unknown): string | undefined {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return undefined;
+  const text = content.map((part: unknown) => {
+    if (typeof part === 'string') return part;
+    if (!part || typeof part !== 'object') return '';
+    const record = part as { type?: unknown; text?: unknown };
+    const type = typeof record.type === 'string' ? record.type.toLowerCase() : '';
+    if (type && type !== 'text' && type !== 'output_text') return '';
+    return typeof record.text === 'string' ? record.text : '';
+  }).join('');
+  return text;
+}
+
 export type TimeoutLimiter = 'per-attempt' | 'stream-watchdog';
 
 export interface TimeoutOrigin {
@@ -288,7 +303,7 @@ export function createStreamAccumulator(options: {
     const envelope = asRecord(parsed);
     const choice = asRecord(firstElement(envelope.choices));
     const deltaBody = asRecord(choice.delta);
-    const delta = typeof deltaBody.content === 'string' ? deltaBody.content : undefined;
+    const delta = extractDeltaText(deltaBody.content);
     if (delta !== undefined) {
       if (state.ttftMs === undefined) state.ttftMs = Date.now() - options.startAt;
       state.content += delta;

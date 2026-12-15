@@ -128,11 +128,11 @@ export class ApplicationLifecycle {
       }
     };
 
-    try {
-      await Promise.resolve(resources.stopSchedulers());
-    } catch (error) {
-      errors.push({ stage: 'schedulers', message: this.errorMessage(error) });
-    }
+    // 调度器停机也受关机截止时间约束：stopSchedulers 内部会 await 在途后台任务
+    // （backgroundJobWorker.stop() → inFlight，可能是 10–20s+ 的 LLM 调用）。
+    // 若在此无界 await，deadline 计时先耗尽，后续 http/outbox/db 阶段的 waitFor 全部跳过，
+    // 进程要等 handler 跑完才退出，实际关机时长越过 SHUTDOWN_DEADLINE_MS。
+    await waitFor('schedulers', invoke(() => resources.stopSchedulers()));
 
     const teachingStop = capture(invoke(resources.teaching ? () => resources.teaching!.stop() : undefined));
     const trackedBackgroundDrain = capture(invoke(

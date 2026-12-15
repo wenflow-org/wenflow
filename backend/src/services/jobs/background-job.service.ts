@@ -276,7 +276,8 @@ export async function recoverExpiredBackgroundJobLeases(now = new Date()): Promi
   for (const row of expired) {
     if (row.attempts >= row.maxAttempts) {
       const result = await prisma.background_jobs.updateMany({
-        where: { id: row.id, status: 'running' },
+        // 重新校验租约仍过期：findMany 之后 heartbeat 可能刚续租，不能把活着的任务判死。
+        where: { id: row.id, status: 'running', lockedUntil: { lt: now } },
         data: {
           status: 'failed',
           finishedAt: now,
@@ -289,7 +290,7 @@ export async function recoverExpiredBackgroundJobLeases(now = new Date()): Promi
       continue;
     }
     const result = await prisma.background_jobs.updateMany({
-      where: { id: row.id, status: 'running' },
+      where: { id: row.id, status: 'running', lockedUntil: { lt: now } },
       data: {
         status: 'pending',
         lockedUntil: null,
@@ -316,6 +317,119 @@ export async function cancelBackgroundJob(id: string): Promise<boolean> {
 
 export async function getBackgroundJob(id: string) {
   return prisma.background_jobs.findUnique({ where: { id } });
+}
+
+/* ------------------------------------------------------------------ *
+ * 管理端运维：失败/取消任务的可见与重排（审计 B-07）。
+ * 队列此前只有写入与 worker 消费，没有任何管理端读/重排入口：failed 行再无
+ * 出队机会，运营只能改库。这里补最小集合（列表 + 重排；取消复用 cancelBackgroundJob）。
+ * ------------------------------------------------------------------ */
+
+export interface BackgroundJobListFilter {
+  status?: BackgroundJobStatus;
+  jobType?: string;
+  /** 1..200，默认 50 */
+  limit?: number;
+}
+
+/** 管理端列表行：不返回 payloadJson（可能很大且含业务数据），只看排障必需列。 */
+export interface BackgroundJobAdminRow {
+  id: string;
+  jobType: string;
+  dedupeKey: string | null;
+  status: BackgroundJobStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextRunAt: Date;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  lockedUntil: Date | null;
+  heartbeatAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const BACKGROUND_JOB_ADMIN_SELECT = {
+  id: true,
+  jobType: true,
+  dedupeKey: true,
+  status: true,
+  attempts: true,
+  maxAttempts: true,
+  nextRunAt: true,
+  startedAt: true,
+  finishedAt: true,
+  lockedUntil: true,
+  heartbeatAt: true,
+  lastError: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export async function listBackgroundJobs(filter: BackgroundJobListFilter = {}) {
+  const limit = Math.min(200, Math.max(1, Math.floor(Number(filter.limit) || 50)));
+  const where = {
+    ...(filter.status ? { status: filter.status } : {}),
+    ...(filter.jobType ? { jobType: filter.jobType } : {}),
+  };
+  const [items, grouped] = await Promise.all([
+    prisma.background_jobs.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      select: BACKGROUND_JOB_ADMIN_SELECT,
+    }),
+    prisma.background_jobs.groupBy({ by: ['status'], _count: { _all: true } }),
+  ]);
+  const counts: Record<BackgroundJobStatus, number> = {
+    pending: 0, running: 0, completed: 0, failed: 0, cancelled: 0,
+  };
+  for (const row of grouped as Array<{ status?: string; _count?: { _all?: number } }>) {
+    const status = row.status as BackgroundJobStatus | undefined;
+    if (status && status in counts) counts[status] = Number(row._count?._all ?? 0);
+  }
+  return { items: items as unknown as BackgroundJobAdminRow[], counts, limit };
+}
+
+export type BackgroundJobRequeueResult =
+  | { ok: true; job: BackgroundJobAdminRow }
+  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_requeueable'; status: string };
+
+/**
+ * 重新排队：只允许 failed（耗尽重试/永久失败）与 cancelled（人工取消）行。
+ * - 重置 attempts=0，给足新一轮重试预算；清空 lastError/finishedAt/租约字段；
+ * - pending/running/completed 拒绝：pending 已在队列里；running 需等租约过期由
+ *   recoverExpiredBackgroundJobLeases 回收（避免与执行中的 worker 抢写）；
+ *   completed 重跑会产生重复副作用。
+ * 用 status 作为 updateMany 的 CAS 条件，避免与其它管理端/worker 并发时双重重排。
+ */
+export async function requeueBackgroundJob(id: string, now = new Date()): Promise<BackgroundJobRequeueResult> {
+  const row = await prisma.background_jobs.findUnique({ where: { id } });
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (row.status !== 'failed' && row.status !== 'cancelled') {
+    return { ok: false, reason: 'not_requeueable', status: String(row.status) };
+  }
+  const result = await prisma.background_jobs.updateMany({
+    where: { id, status: row.status },
+    data: {
+      status: 'pending',
+      attempts: 0,
+      nextRunAt: now,
+      lockedUntil: null,
+      lockOwner: null,
+      heartbeatAt: null,
+      lastError: null,
+      startedAt: null,
+      finishedAt: null,
+      updatedAt: now,
+    },
+  });
+  if (result.count !== 1) return { ok: false, reason: 'not_requeueable', status: String(row.status) };
+  const job = await prisma.background_jobs.findUnique({ where: { id }, select: BACKGROUND_JOB_ADMIN_SELECT });
+  if (!job) return { ok: false, reason: 'not_found' };
+  return { ok: true, job: job as unknown as BackgroundJobAdminRow };
 }
 
 export function parseBackgroundJobPayload<T = unknown>(payloadJson: string): T {

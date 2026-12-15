@@ -104,6 +104,31 @@ describe('POST /api/materials', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'm1', name: '笔记.txt' } });
   });
 
+  it('S-6：并发解析超过上限 → 429 且不调用 save；完成后恢复可上传', async () => {
+    const resolvers: Array<(value: unknown) => void> = [];
+    mockSave.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    const makeReq = () => createRequest({ file: { originalname: 'a.txt', buffer: Buffer.from('x') } });
+    const r1 = createResponse();
+    const r2 = createResponse();
+    const p1 = getRouteHandler('post', '/')(makeReq(), r1, createNext(r1));
+    const p2 = getRouteHandler('post', '/')(makeReq(), r2, createNext(r2));
+    const r3 = createResponse();
+    await getRouteHandler('post', '/')(makeReq(), r3, createNext(r3));
+    expect(r3.status).toHaveBeenCalledWith(429);
+    expect(r3.json).toHaveBeenCalledWith({
+      success: false,
+      error: { message: '资料解析任务较多，请稍后重试', code: 'MATERIAL_PARSE_BUSY', status: 429 },
+    });
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    resolvers.forEach((resolve) => resolve({ ok: true, record: { id: 'm1', name: 'a.txt' } }));
+    await Promise.all([p1, p2]);
+    mockSave.mockResolvedValue({ ok: true, record: { id: 'm2', name: 'b.txt' } });
+    const r4 = createResponse();
+    await getRouteHandler('post', '/')(makeReq(), r4, createNext(r4));
+    expect(r4.status).not.toHaveBeenCalledWith(429);
+    expect(r4.json).toHaveBeenCalledWith({ success: true, data: { id: 'm2', name: 'b.txt' } });
+  });
+
   it('被拒收 → 400 且带机器可判的 reason', async () => {
     mockSave.mockResolvedValue({ ok: false, reason: 'no_text_layer', message: '没有可提取的文本' });
     const res = createResponse();

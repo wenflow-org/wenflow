@@ -513,13 +513,16 @@ export function isKcMentioned(kcName: string, taughtText: string): boolean {
 
 export function matchKc(contract: LessonContract, rawName: unknown, rawKcId?: unknown): LessonCoreKc | null {
   const kcId = String(rawKcId ?? '').trim();
+  const name = normalizeName(rawName);
+  const exact = name ? contract.coreKcs.find((kc) => normalizeName(kc.name) === name) : null;
   if (kcId) {
     const byId = contract.coreKcs.find((kc) => kc.kcId === kcId);
-    if (byId) return byId;
+    // T7-02：kcId 与概念名指向不同 KC 时，以**契约内精确命中的名字**为准——模型常把相邻 KC 的
+    // kcId 抄错（如 conceptName=「观察与推测分离」却带 kc-1），旧实现先按 id 命中会把证据记到错误 KC。
+    // 名字没有精确命中其他 KC 时才信任 kcId（允许同一 KC 的合理改名/缩写）。
+    if (byId && (!exact || exact.kcId === byId.kcId)) return byId;
   }
-  const name = normalizeName(rawName);
   if (!name) return null;
-  const exact = contract.coreKcs.find((kc) => normalizeName(kc.name) === name);
   if (exact) return exact;
   // 模型在看板/检查点里常把 KC 写长或写短（「识别工具返回」vs「识别工具返回的观察结果」）：
   // 中文短语用包含关系兜底（双方至少 3 字），避免契约因命名漂移永远达不成。

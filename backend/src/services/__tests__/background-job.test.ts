@@ -224,6 +224,22 @@ describe('background-job 队列', () => {
     expect(await heartbeatBackgroundJob(job.id, 'other-worker')).toBe(false);
     expect(await heartbeatBackgroundJob(job.id, WORKER)).toBe(true);
   });
+
+  test('已被 heartbeat 续租的任务不被过期回收（防止重复执行）', async () => {
+    const now = new Date();
+    const job = await enqueueBackgroundJob({ jobType: 'demo.renewed', nextRunAt: now });
+    await claimNextBackgroundJob({ workerId: WORKER, leaseMs: 1_000, now });
+    // 旧租约到期前续租：lockedUntil 被推迟到 now+5000。
+    expect(await heartbeatBackgroundJob(job.id, WORKER, { leaseMs: 5_000, now: new Date(now.getTime() + 500) })).toBe(true);
+
+    // 原租约本应在 now+2000 过期，但续租后仍有效 → 回收不应命中。
+    const recovered = await recoverExpiredBackgroundJobLeases(new Date(now.getTime() + 2_000));
+
+    expect(recovered).toBe(0);
+    const row = await getBackgroundJob(job.id);
+    expect(row?.status).toBe('running');
+    expect(row?.lockOwner).toBe(WORKER);
+  });
 });
 
 describe('background-job worker', () => {

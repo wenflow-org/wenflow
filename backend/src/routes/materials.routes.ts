@@ -29,6 +29,14 @@ import {
 
 const router = express.Router();
 
+/**
+ * S-6：单进程内同时进行的资料解析上限（单实例部署下即全局上限）。
+ * officeparser 是进程内 CPU/内存密集解析（超时已 abort，但 PDF 单页炸弹等仍会占用一段时间）；
+ * 不设闸门时并发上传可同时压满事件循环。超过上限直接 429 提示稍后重试，不在进程内排队堆内存。
+ */
+export const MAX_CONCURRENT_MATERIAL_PARSES = 2;
+let activeMaterialParses = 0;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
@@ -86,11 +94,20 @@ router.post('/', receiveSingleFile, async (req: Request, res: Response, next: Ne
     if (!file?.buffer) {
       throw new BadRequestError('没有收到文件');
     }
-    const result = await saveUploadedMaterial({
-      userId,
-      originalName: decodeUploadName(file.originalname || ''),
-      buffer: file.buffer,
-    });
+    if (activeMaterialParses >= MAX_CONCURRENT_MATERIAL_PARSES) {
+      throw new AppError('资料解析任务较多，请稍后重试', { status: 429, code: 'MATERIAL_PARSE_BUSY', expose: true });
+    }
+    activeMaterialParses += 1;
+    let result;
+    try {
+      result = await saveUploadedMaterial({
+        userId,
+        originalName: decodeUploadName(file.originalname || ''),
+        buffer: file.buffer,
+      });
+    } finally {
+      activeMaterialParses = Math.max(0, activeMaterialParses - 1);
+    }
     if (!result.ok) {
       throw new BadRequestError(result.message, { reason: result.reason });
     }

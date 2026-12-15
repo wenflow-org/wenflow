@@ -128,6 +128,47 @@ export function fenceLearnerMessage(text: string): string {
  * 为什么不在落库时围栏：学生会话消息是"原始证据"，必须保留原文供人工复核与前端展示；
  * 围栏只作用于"喂给模型的那一份"（见 AITeachingCoordinator.processStudentMessage）。
  */
+/**
+ * 非消息类不可信文本的围栏（T7-01）：上传资料 / 章节摘录 / 网页摘录（补充材料、学生贴的链接）
+ * 与学习消息同口径——命中注入信号才非破坏性转义并包进 UNTRUSTED 边界；正常文本原样返回
+ * （identity，保持 payload 字节与 KV 前缀缓存稳定）。
+ */
+export function fenceUntrustedText(text: string): string {
+  if (typeof text !== 'string' || !text.trim()) return text;
+  const fenced = fenceLearnerInput(text);
+  return fenced.suspicious ? fenced.content : text;
+}
+
+/**
+ * 递归围栏对象/数组里的可疑字符串（材料载荷是纯 JSON 数据）。
+ * 未命中任何注入信号时返回**原引用**（零拷贝、零变更）；只处理 plain object，不碰类实例/Buffer。
+ */
+export function fenceUntrustedValue<T>(value: T, seen = new WeakSet<object>()): T {
+  if (typeof value === 'string') return fenceUntrustedText(value) as unknown as T;
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value as object)) return value;
+  seen.add(value as object);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const fenced = fenceUntrustedValue(item, seen);
+      if (fenced !== item) changed = true;
+      return fenced;
+    });
+    return (changed ? next : value) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const fenced = fenceUntrustedValue(item, seen);
+    if (fenced !== item) changed = true;
+    next[key] = fenced;
+  }
+  return (changed ? next : value) as unknown as T;
+}
+
 export function fenceLearnerMessagesForModel<T extends { role?: string; content?: string }>(messages: T[]): T[] {
   if (!Array.isArray(messages)) return messages;
   return messages.map((message) => {

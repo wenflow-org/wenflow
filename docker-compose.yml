@@ -1,3 +1,9 @@
+# 固定默认 compose 项目名（T6-02）：主数据卷实际名 = <project>_wenflow_data。
+# 若项目名随克隆目录名变化（如 wenflow-main），docker-compose.operations.yml 的
+# 外部卷 `wenflow_wenflow_data` 就找不到主卷。可用 COMPOSE_PROJECT_NAME 覆盖，
+# 但操作备份时必须使用同一个值。
+name: ${COMPOSE_PROJECT_NAME:-wenflow}
+
 services:
   migrate:
     build:

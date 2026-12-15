@@ -1,18 +1,20 @@
 import { createHash, randomBytes } from 'crypto'
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import sqlite3 from 'sqlite3'
 import {
   backupSqliteOnline,
   createDatabaseBackup,
+  restoreDatabaseBackup,
   verifyDatabaseBackup
 } from '../database-backup'
 import {
   closeDatabase,
   executeSql,
   openDatabase,
-  queryAll
+  queryAll,
+  validateSqliteDatabase
 } from '../sqlite-database'
 
 const MAIN_TABLES = ['users', 'learning_paths', 'path_generation_runs', 'domain_event_outbox', 'learner_projections']
@@ -198,6 +200,119 @@ describe('database backup', () => {
     await mkdir(futureMigration, { recursive: true })
     await writeFile(join(futureMigration, 'migration.sql'), '-- future migration\n')
 
+    await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
+  })
+
+  it('T9-01：当前代码新增 migration 后仍能备份旧迁移状态的库，且 manifest 只记录已应用迁移', async () => {
+    const futureMigration = join(backendRoot, 'prisma', 'migrations', '20990101000000_future')
+    await mkdir(futureMigration, { recursive: true })
+    await writeFile(join(futureMigration, 'migration.sql'), '-- future migration\n')
+    const futureSystemMigration = join(backendRoot, 'prisma', 'system', 'migrations', '20990101000000_system_future')
+    await mkdir(futureSystemMigration, { recursive: true })
+    await writeFile(join(futureSystemMigration, 'migration.sql'), '-- system future migration\n')
+
+    const result = await createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })
+
+    expect(result.manifest.databases.map((database) => database.migrations.length)).toEqual([1, 1])
+    expect(result.manifest.databases[0].migrations[0].name).not.toContain('future')
+    await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
+  })
+
+  it('T9-01：库中已应用迁移领先/偏离当前代码时仍拒绝备份', async () => {
+    const extra = join(backendRoot, 'prisma', 'migrations', '20990101000000_unknown')
+    await mkdir(extra, { recursive: true })
+    await writeFile(join(extra, 'migration.sql'), '-- unknown migration\n')
+    const futureMigration = join(backendRoot, 'prisma', 'migrations', '20990101000001_future')
+    await mkdir(futureMigration, { recursive: true })
+    await writeFile(join(futureMigration, 'migration.sql'), '-- future migration\n')
+    const database = await openDatabase(mainPath, sqlite3.OPEN_READWRITE)
+    try {
+      await executeSql(database, `INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name, started_at, applied_steps_count) VALUES ('unknown', '${'a'.repeat(64)}', CURRENT_TIMESTAMP, '20990101000000_unknown', CURRENT_TIMESTAMP, 1)`)
+    } finally {
+      await closeDatabase(database)
+    }
+
+    await expect(createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })).rejects.toThrow(/migration/)
+  })
+
+  it('T9-02：轮换新增 Key 并保留旧 Key 后旧备份仍可 verify；删掉旧 Key 才失败并指明 keyId', async () => {
+    const result = await createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })
+    const newKey = randomBytes(32).toString('base64')
+    process.env.SECRET_ENCRYPTION_KEYS = `v1:${key},v2:${newKey}`
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'v2'
+    await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
+
+    process.env.SECRET_ENCRYPTION_KEYS = `v2:${newKey}`
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'v2'
+    await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).rejects.toThrow(/v1/)
+  })
+
+  it('T9-04：restore 覆盖被删/破坏的库、清理陈旧 WAL，并拒绝角色不一致与未确认调用', async () => {
+    const result = await createDatabaseBackup({
+      backendRoot,
+      projectRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      outputRoot: backupRoot,
+      confirmQuiesced: true,
+      skipPermissionAudit: true
+    })
+    await rm(mainPath, { force: true })
+    await writeFile(`${mainPath}-wal`, 'stale-wal')
+    await writeFile(systemPath, 'corrupted')
+
+    await expect(restoreDatabaseBackup({
+      backupDirectory: result.backupDirectory,
+      backendRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      confirmQuiesced: false
+    })).rejects.toThrow(/confirm-quiesced/)
+
+    await expect(restoreDatabaseBackup({
+      backupDirectory: result.backupDirectory,
+      backendRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      telemetryDatabaseUrl: `file:${telemetryPath}`,
+      confirmQuiesced: true
+    })).rejects.toThrow(/不一致/)
+
+    const restored = await restoreDatabaseBackup({
+      backupDirectory: result.backupDirectory,
+      backendRoot,
+      databaseUrl: `file:${mainPath}`,
+      systemDatabaseUrl: `file:${systemPath}`,
+      confirmQuiesced: true
+    })
+    expect(restored.restored.map((item) => item.role)).toEqual(['main', 'system'])
+    await expect(lstat(`${mainPath}-wal`)).rejects.toThrow()
+    await expect(validateSqliteDatabase(mainPath, 'main', backendRoot, result.manifest.databases[0].migrations))
+      .resolves.toMatchObject({ journalMode: expect.any(String) })
     await expect(verifyDatabaseBackup(result.backupDirectory, backendRoot)).resolves.toEqual(result.manifest)
   })
 })

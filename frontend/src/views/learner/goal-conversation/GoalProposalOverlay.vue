@@ -27,7 +27,7 @@
       :proposal="reviewProposal"
       :readonly-review="readOnlyReview"
       :confirming="confirming"
-      :error="confirmError ? '确认失败' : ''"
+      :error="confirmError ? (confirmErrorText || '确认失败，请重试。') : ''"
       :material-count="materialCount"
       @close="dismissProposalX"
       @confirm="doConfirm"
@@ -145,6 +145,8 @@ const props = defineProps<{
   readOnlyReview: boolean;
   confirming: boolean;
   confirmError: boolean;
+  /** 确认失败的具体原因（服务端 409 原文 / 超时等）；空则用通用文案。 */
+  confirmErrorText: string;
   materialCount: number;
   proposalSnapshot: GoalProposal | null;
   genWaitText: string;

@@ -191,7 +191,7 @@ ADMIN_ALLOWED_IPS=
 
 ### 5.3 忘记密码与登录排查
 
-- **忘记密码**：不要删除数据库。应先备份主库与数据库加密 Keyring，通过受控维护脚本为目标管理员写入新的 bcrypt 哈希，吊销其现有会话并审计恢复记录。尚未创建任何管理员时，可设置 `INIT_ADMIN_PASSWORD` 后重启，或运行 `node create-admin.js`。
+- **忘记密码**：不要删除数据库。应先备份主库与数据库加密 Keyring，通过受控维护脚本为目标管理员写入新的 bcrypt 哈希，吊销其现有会话并审计恢复记录。尚未创建任何管理员时，可设置 `INIT_ADMIN_PASSWORD` 后重启，或在 `backend` 目录运行 `node scripts/create-admin.js`（脚本读取 `backend/.env`，依赖与后端一致使用 `bcryptjs`；未配置口令时仅 `NODE_ENV=development|test` 可回退内置默认口令）。
 - **启动无管理员**：检查 `INIT_ADMIN_NAME` / `INIT_ADMIN_PASSWORD`、库内是否已存在管理员及后端数据库/Prisma 日志。
 - **反代后登录异常**：核对 `CORS_ORIGIN`、`TRUST_PROXY` 与后端端口暴露情况。首次登录后应立即修改默认密码，严禁将 `backend/.env` 提交至仓库。安全与泄露响应要求见 [`SECURITY.md`](../../SECURITY.md)。
 

@@ -27,6 +27,12 @@ const tables = [
   'memory_traces',
   'prediction_records',
   'misconception_ledger',
+  'learning_pmc_checkpoints',
+  'concepts',
+  'concept_aliases',
+  'concept_edges',
+  'user_sessions',
+  'login_attempts',
   'virtual_quick_learn_runs',
   'goal_scheduling_ledger',
   'domain_event_outbox',
@@ -115,6 +121,12 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(db.memory_traces.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.prediction_records.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.misconception_ledger.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.learning_pmc_checkpoints.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.concepts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.concept_aliases.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.concept_edges.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.user_sessions.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.login_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.agent_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.prompt_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.llm_execution_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })

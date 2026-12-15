@@ -103,6 +103,15 @@ const MODEL_ENTRIES: CapabilityConsumerEntry[] = [
     consumers: ['gateway/api-gateway/thinking-policy.ts#reasoningReserveTokens'],
   },
   {
+    field: 'model.canDisableThinking',
+    kind: 'runtime',
+    consumers: [
+      'gateway/api-gateway/thinking-policy.ts#canDisableThinking',
+      'gateway/api-gateway/thinking-retry-policy.ts#canDisableThinking',
+    ],
+    note: 'false = 上游忽略 thinking:{type:disabled} 仍会推理（LP-5）：预算照常预留、重试改追加预算',
+  },
+  {
     field: 'model.maxParallelRequests',
     kind: 'runtime',
     consumers: ['gateway/api-gateway/model-concurrency.ts#maxParallelRequests'],

@@ -57,9 +57,31 @@ const COORDINATOR_ID = 'path-agent';
 const PATH_GENERATION_TRANSIENT_ERROR
   = /status (408|410|425|429|5\d\d)|RATE_LIMITED|provider_timeout|PROVIDER_TIMEOUT|network|ECONN|ETIMEDOUT|socket hang up|aborted|content safety screening|PATH_PLANNING_META_ONLY_PATH/i;
 
+/**
+ * 网关已明确归类为「重试也不会好」的错误码。消息里出现 "status 429" 不代表都该重试：
+ * 429 + quota/balance 文本被分类为 QUOTA_EXHAUSTED（retryable=false），后台队列若只看
+ * 消息正则会把额度/计费耗尽当瞬态重试 5 次。
+ */
+const PATH_GENERATION_NON_RETRYABLE_CODES = new Set([
+  'QUOTA_EXHAUSTED',
+  'AUTH_INVALID',
+  'NON_JSON_RESPONSE',
+  'INVALID_RESPONSE_SCHEMA',
+  'INVALID_JSON_RESPONSE',
+  'PROVIDER_CONFIGURATION_ERROR',
+  'NETWORK_POLICY_BLOCKED',
+  'RESPONSE_BODY_LIMIT_EXCEEDED',
+  'CALLER_ABORTED',
+  'RETRY_BUDGET_EXHAUSTED'
+]);
+
 export function isProviderTransientPathError(error: unknown): boolean {
   if (!error) return false;
-  if ((error as { retryable?: unknown }).retryable === true) return true;
+  const record = error as { retryable?: unknown; code?: unknown };
+  if (record.retryable === true) return true;
+  if (typeof record.code === 'string' && PATH_GENERATION_NON_RETRYABLE_CODES.has(record.code)) return false;
+  // 网关/技能层已显式给出 retryable=false：尊重分类，不再用消息正则翻案。
+  if (record.retryable === false) return false;
   return PATH_GENERATION_TRANSIENT_ERROR.test(String((error as Error)?.message ?? ''));
 }
 
@@ -648,4 +670,3 @@ export default pathCoordinator;
 function normalizeSchoolAnchorForV1(raw: unknown): { textbook: string | null; examScope: string | null; schoolPace: string | null } | null {
   return normalizeSchoolAnchorShape(raw);
 }
-

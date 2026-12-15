@@ -32,6 +32,43 @@ export function normalizeKcId(value: unknown): string | undefined {
   return trimmed ? trimmed.slice(0, 120) : undefined;
 }
 
+/** 本课契约声明的 KC（scenario.taskKcs，path-kc-mapping 产出）：kcId + name 用于校验模型回填。 */
+interface DeclaredKc { kcId: string; name: string }
+
+/** 返回 null = 本课未声明 kcId（不收紧，旧行为）；空字符串/非字符串忽略。 */
+function declaredKcList(input: TeachingTurnInput): DeclaredKc[] | null {
+  const taskKcs = Array.isArray(input.scenario?.taskKcs) ? input.scenario.taskKcs : [];
+  const list: DeclaredKc[] = [];
+  for (const kc of taskKcs) {
+    const id = normalizeKcId((kc as { kcId?: unknown } | null)?.kcId);
+    if (!id) continue;
+    const name = String((kc as { name?: unknown } | null)?.name ?? '').trim();
+    list.push({ kcId: id, name });
+  }
+  return list.length > 0 ? list : null;
+}
+
+function normalizeKcName(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * 模型回填的 kcId 只有命中本课 taskKcs 才保留；伪造/串台的 kcId 直接丢弃（T7-02）。
+ * 与 matchKc 同口径：当同条记录的名字精确命中**另一个**声明 KC 时，以名字为准（丢弃冲突 kcId）。
+ */
+function acceptDeclaredKcId(value: unknown, declared: DeclaredKc[] | null, rawName?: unknown): string | undefined {
+  const kcId = normalizeKcId(value);
+  if (!kcId) return undefined;
+  if (!declared) return kcId;
+  if (!declared.some((kc) => kc.kcId === kcId)) return undefined;
+  const name = normalizeKcName(rawName);
+  if (name) {
+    const exact = declared.find((kc) => normalizeKcName(kc.name) === name);
+    if (exact && exact.kcId !== kcId) return undefined;
+  }
+  return kcId;
+}
+
 
 /**
  * Phase 2 internal canonical sidecar.
@@ -89,6 +126,7 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   const pedagogy = asRecord(parsed.pedagogy);
   const control = asRecord(parsed.control);
   const points = Array.isArray(knowledge.points) ? knowledge.points : [];
+  const declaredKcs = declaredKcList(input);
   const fallbackStrategies = deriveFallbackStrategies(input);
   // acceptance-evidence-evaluator（44 条正则）已退役且生产零消费；仅在显式开启
   // ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1 时计算观测信号，默认不再每轮空跑 44 条正则。
@@ -113,10 +151,12 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   let normalizedKnowledgePoints = filterOverlyBroadKnowledgePoints(
     points.map((point: unknown): TeachingTurnKnowledgePoint => {
       const pointRecord = asRecord(point);
+      // T7-02：kcId 必须属于本课 taskKcs；伪造/串台 id 丢弃（按名字匹配），绝不写入错误身份键。
+      const acceptedKcId = acceptDeclaredKcId(pointRecord.kcId, declaredKcs, pointRecord.name);
       return {
         name: typeof pointRecord.name === 'string' ? pointRecord.name : '',
-        // kcId 透传（不改写、不按名字推断）：模型没给就没有——写入侧据此回落自由文本名
-        ...(normalizeKcId(pointRecord.kcId) ? { kcId: normalizeKcId(pointRecord.kcId)! } : {}),
+        // kcId 透传（不改写、不按名字推断）：模型没给或不在契约内就没有——写入侧回落自由文本名
+        ...(acceptedKcId ? { kcId: acceptedKcId } : {}),
         status: typeof pointRecord.status === 'string'
           && (ALLOWED_KNOWLEDGE_STATUSES as readonly string[]).includes(pointRecord.status)
           ? pointRecord.status as TeachingTurnKnowledgePoint['status']
@@ -224,7 +264,7 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
       understanding: resolveUnderstandingReading(analysis.understanding),
       confusionPoints: resolveConfusionPoints(analysis.misconceptions, lastLearnerMessage),
       ...(normalizeMisconceptions(analysis.misconceptions, lastLearnerMessage)),
-      ...(normalizeKtEstimate(analysis.ktEstimate)),
+      ...(normalizeKtEstimate(analysis.ktEstimate, declaredKcs)),
       ...(normalizeRsmAttempts(analysis.rsmAttempts)),
       ...(normalizeHelpSeekingType(analysis.helpSeekingType)),
       // 学生诉求分型（2026-11-19）：白名单投影，非法值不落键（引擎回退 answer）。
@@ -877,7 +917,10 @@ export function normalizeConfirmCheck(value: unknown, currentPoint?: string | nu
  * 模型没回填就没有，写入侧回落自由文本名（见 memory-trace.service resolveConceptIdSafe）。
  * evidence 走 KT_MODEL_NARRATION_RE 黑名单（见 sanitizeKtEvidence）。
  */
-export function normalizeKtEstimate(value: unknown): { ktEstimate?: NonNullable<TeachingTurnOutput['analysis']['ktEstimate']> } {
+export function normalizeKtEstimate(
+  value: unknown,
+  declaredKcs: DeclaredKc[] | null = null,
+): { ktEstimate?: NonNullable<TeachingTurnOutput['analysis']['ktEstimate']> } {
   if (!value || typeof value !== 'object') return {};
   const record = value as Record<string, unknown>;
   const conceptMastery = Array.isArray(record.conceptMastery)
@@ -890,9 +933,10 @@ export function normalizeKtEstimate(value: unknown): { ktEstimate?: NonNullable<
         .map((item: unknown) => {
           const entry = asRecord(item);
           const evidence = sanitizeKtEvidence(entry.evidence);
+          const acceptedKcId = acceptDeclaredKcId(entry.kcId, declaredKcs, entry.conceptKey);
           return {
             conceptKey: String(entry.conceptKey).trim().slice(0, 120),
-            ...(normalizeKcId(entry.kcId) ? { kcId: normalizeKcId(entry.kcId)! } : {}),
+            ...(acceptedKcId ? { kcId: acceptedKcId } : {}),
             mastery: Number.isFinite(Number(entry.mastery)) ? Math.max(0, Math.min(1, Number(entry.mastery))) : 0.5,
             ...(evidence ? { evidence } : {}),
           };

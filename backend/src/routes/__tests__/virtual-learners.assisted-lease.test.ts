@@ -81,6 +81,13 @@ jest.mock('../../config/database', () => ({
     // 删除覆盖补漏（2d205f9b）：两表也纳入级联，mock 需提供对应委托
     prediction_records: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     misconception_ledger: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    // C-02 补漏：无 users 外键的用户级表纳入清理，mock 需提供对应委托
+    learning_pmc_checkpoints: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    concept_edges: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    concept_aliases: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    concepts: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    user_sessions: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    login_attempts: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     admin_audit_logs: { create: mockAdminAuditLogCreate },
     $transaction: mockTransaction
   }
@@ -262,6 +269,13 @@ describe('assisted virtual learner route leases', () => {
       projection_access_grants: { deleteMany: mockProjectionGrantDeleteMany },
       prediction_records: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       misconception_ledger: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      // C-02 补漏：无 users 外键的用户级表纳入清理，mock 需提供对应委托
+      learning_pmc_checkpoints: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      concept_edges: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      concept_aliases: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      concepts: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      user_sessions: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      login_attempts: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       admin_audit_logs: { create: mockAdminAuditLogCreate }
     }))
   })

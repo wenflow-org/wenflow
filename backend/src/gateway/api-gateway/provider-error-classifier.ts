@@ -184,6 +184,31 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
 }
 
+/**
+ * 把 assistant message.content 归一为纯文本（T6-03）。
+ * OpenAI 兼容实现可能回 content-part 数组（[{ type:'text', text }] 或 { text }），
+ * 直接按 string 判会把合法响应打成非重试 INVALID_RESPONSE_SCHEMA。
+ * 兼容 type: text / output_text 以及仅带 text 的部件；图片/工具等非文本部件忽略。
+ */
+export function extractAssistantContentText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map((part: unknown) => {
+    if (typeof part === 'string') return part;
+    const record = asRecord(part);
+    const type = typeof record.type === 'string' ? record.type.toLowerCase() : '';
+    if (type && type !== 'text' && type !== 'output_text') return '';
+    return typeof record.text === 'string' ? record.text : '';
+  }).join('');
+}
+
+/** 响应是否带了 reasoning 字段（OpenRouter 的 reasoning / reasoning_details、DeepSeek 的 reasoning_content）。 */
+function hasReasoningOutput(message: Record<string, unknown>): boolean {
+  return (typeof message.reasoning_content === 'string' && message.reasoning_content.trim() !== '')
+    || (typeof message.reasoning === 'string' && message.reasoning.trim() !== '')
+    || (Array.isArray(message.reasoning_details) && message.reasoning_details.length > 0);
+}
+
 /** 解析并校验完整 JSON chat completion 信封（缓冲路径与流式 JSON 回退共用） */
 export function parseChatResponseBody(
   responseText: string,
@@ -218,22 +243,35 @@ export function parseChatResponseBody(
     }
     const firstChoice = asRecord(parsedResponse.choices[0]);
     const message = asRecord(firstChoice.message);
-    const content = message.content;
-    if (typeof content !== 'string' || !content.trim()) {
+    const content = extractAssistantContentText(message.content);
+    if (!content.trim()) {
       // 语义失败单列：思考/输出预算耗尽导致 content 为空（finish_reason=length）。
       // 可重试，且重试时关闭思考（定向调整，而非整包翻倍 maxTokens）。
-      const truncated = String(firstChoice.finish_reason || '') === 'length';
+      const finishReason = String(firstChoice.finish_reason || '');
+      const truncated = finishReason === 'length';
+      // T6-03：finish_reason 非 length 但正文为空、只有 reasoning 字段（content:null + reasoning），
+      // 不能当非重试协议错误晾给用户；单独归类为可重试的“只有思考没有正文”，让重试预算兜一层。
+      const reasoningOnly = !truncated && hasReasoningOutput(message);
       throw new GatewayExecutionError(
         truncated
           ? `API returned empty content with finish_reason=length (reasoning consumed the output budget) from ${requestUrl}. Body preview: ${truncate(responseText, 300)}`
+          : reasoningOnly
+            ? `API returned reasoning-only output without assistant content (finish_reason=${finishReason || 'unknown'}); upstream may have omitted final text from ${requestUrl}. Body preview: ${truncate(responseText, 300)}`
           : `API returned an invalid chat completion envelope from ${requestUrl}. Body preview: ${truncate(responseText, 300)}`,
         {
           category: 'protocol',
-          code: truncated ? 'TRUNCATED_EMPTY_OUTPUT' : 'INVALID_RESPONSE_SCHEMA',
+          code: truncated ? 'TRUNCATED_EMPTY_OUTPUT' : reasoningOnly ? 'REASONING_ONLY_EMPTY_OUTPUT' : 'INVALID_RESPONSE_SCHEMA',
           statusCode, requestUrl, contentType,
-          retryable: truncated
+          retryable: truncated || reasoningOnly
         }
       );
+    }
+    // 数组形态归一出 string，下游（usage/日志/业务层）统一按 string 读取。
+    if (typeof message.content !== 'string') {
+      (parsedResponse.choices[0] as { message?: { content?: unknown } }).message = {
+        ...message,
+        content
+      };
     }
     if (String(firstChoice.finish_reason || '') === 'length') {
       // 缓冲路径同款判定（见流式路径注释）：200 + 有内容 + finish_reason=length 是被

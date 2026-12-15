@@ -21,6 +21,8 @@ export interface ModelPreset {
   maxOutputTokens?: number
   defaultMaxTokens?: number
   reasoningReserveTokens?: number
+  /** false = 上游忽略 thinking:{type:disabled} 仍会推理（见 models.config.ts ModelDefinition） */
+  canDisableThinking?: boolean
   maxParallelRequests?: number
   pricing?: ModelPricing
 }
@@ -57,8 +59,15 @@ const PRESETS: readonly PresetEntry[] = [
     pricing: { inputPer1M: 0.03, outputPer1M: 0.15 },
   },
   {
+    // 2026-12-15 实测修订：agnes-2.5-flash 默认就思考（返回 reasoning_content），
+    // 不能再按「不思考」预设；推理预留/上限与 llm-providers.json 保持同一口径。
     match: /^agnes-2\.5-flash$/i,
-    supportsThinking: false,
+    supportsThinking: true,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 65536,
+    defaultMaxTokens: 32768,
+    reasoningReserveTokens: 8192,
+    canDisableThinking: false,
     pricing: { inputPer1M: 0.03, outputPer1M: 0.15 },
   },
   {

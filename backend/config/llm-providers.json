@@ -48,12 +48,18 @@
         "agnes-2.5-flash": {
           "label": "Agnes 2.5 Flash",
           "tier": "chat",
-          "supportsThinking": false,
+          "supportsThinking": true,
+          "reasoningEfforts": ["low", "medium", "high"],
           "vision": false,
+          "maxOutputTokens": 65536,
+          "defaultMaxTokens": 32768,
+          "reasoningReserveTokens": 8192,
+          "canDisableThinking": false,
           "pricing": {
             "inputPer1M": 0.03,
             "outputPer1M": 0.15
-          }
+          },
+          "description": "2026-12-15 实测修订：此前误声明 supportsThinking=false。直连 newapi 返回 reasoning_content（max_tokens=32 时 completion=27 / reasoning=24、正文为空），它默认就会思考。补 supportsThinking、推理预留 8192 与输出上限（沿用 agnes-3.0 同族上限）；低预算调用按「声明输出 + 预留」发送。canDisableThinking=false：发 thinking:{type:'disabled'} 仍会推理，重试改走追加预算（见 thinking-retry-policy）。⚠️ reasoningEfforts 三档是对齐同族/muse 的通用档位，尚未逐档直连实测；若上游拒档请按实测收紧。"
         },
         "muse-ember-1.1": {
           "label": "muse-ember-1.1",
@@ -63,11 +69,12 @@
           "maxOutputTokens": 131072,
           "defaultMaxTokens": 32768,
           "reasoningReserveTokens": 8192,
+          "canDisableThinking": false,
           "pricing": {
             "inputPer1M": 0.05,
             "outputPer1M": 0.2
           },
-          "description": "2026-12-10 补全能力声明：此前只写 tier，导致平台按「未声明=不思考」处理，不发 thinking/reasoning_effort、也不做推理预算预留。实测它默认就思考（一句话判分也烧 366–398 reasoning token）且与正文共享 max_tokens——简答判分器把 400 预算写死时 reasoning 吃满、正文为空（finish_reason=length → TRUNCATED_EMPTY_OUTPUT）。声明 supportsThinking 后，thinking-policy 会按 reasoningReserveTokens 为推理额外预留，从机制上避免同类空输出。reasoningEfforts 三档均实测被上游接受。vision 未声明（探针未拿到可确认的正向结果，不猜）。⚠️ 并发：免费档上游硬限 1 requests in flight（实测 2 并发两个都 429）。**故不要给本模型声明 maxParallelRequests**——试过填 1，本地闸门会立即拒绝，而教学回合内部本就有合法并行（teaching-turn + observer + 画像预测），重试预算瞬间打空变成硬 500，比让上游 429 后按退避重试更差。结论：本模型只适合串行负载；教学主链停在 muse 上时平台实际并发上限为 1。"
+          "description": "2026-12-10 补全能力声明：此前只写 tier，导致平台按「未声明=不思考」处理，不发 thinking/reasoning_effort、也不做推理预算预留。实测它默认就思考（一句话判分也烧 366–398 reasoning token）且与正文共享 max_tokens——简答判分器把 400 预算写死时 reasoning 吃满、正文为空（finish_reason=length → TRUNCATED_EMPTY_OUTPUT）。声明 supportsThinking 后，thinking-policy 会按 reasoningReserveTokens 为推理额外预留，从机制上避免同类空输出。reasoningEfforts 三档均实测被上游接受。vision 未声明（探针未拿到可确认的正向结果，不猜）。⚠️ 并发：免费档上游硬限 1 requests in flight（实测 2 并发两个都 429）。**故不要给本模型声明 maxParallelRequests**——试过填 1，本地闸门会立即拒绝，而教学回合内部本就有合法并行（teaching-turn + observer + 画像预测），重试预算瞬间打空变成硬 500，比让上游 429 后按退避重试更差。结论：本模型只适合串行负载；教学主链停在 muse 上时平台实际并发上限为 1。2026-12-15 实测补充：canDisableThinking=false——发 thinking:{type:'disabled'} 仍返回 reasoning tokens（max_tokens=32 时 reasoning=30、content 空），重试不再发无效 disabled，改由 thinking-retry-policy 追加推理预算。"
         },
         "meta/muse-ember-1.1:free": {
           "label": "meta/muse-ember-1.1:free",
@@ -77,11 +84,12 @@
           "maxOutputTokens": 131072,
           "defaultMaxTokens": 65536,
           "reasoningReserveTokens": 16384,
+          "canDisableThinking": false,
           "pricing": {
             "inputPer1M": 0.05,
             "outputPer1M": 0.2
           },
-          "description": "与 muse-ember-1.1 是同一上游（OpenRouter 式限定名），能力声明必须一致：此前这条只写 tier，平台按「未声明=不思考」处理，既不预留推理预算、未声明输出预算时还落回 8192 全局兜底。muse 默认就思考，8192 里被推理吃掉一截后正文容易不够（实测 400 预算时 reasoning 398、正文为空，finish_reason=length）。默认输出预算按用户要求抬高到 65536（裸名 32768 的两倍），推理预留 16384，合计 81920 仍在 131072 硬上限内；预算是上限不是开销，不思考时不多花。免费档并发仍限 1，不要声明 maxParallelRequests。"
+          "description": "与 muse-ember-1.1 是同一上游（OpenRouter 式限定名），能力声明必须一致：此前这条只写 tier，平台按「未声明=不思考」处理，既不预留推理预算、未声明输出预算时还落回 8192 全局兜底。muse 默认就思考，8192 里被推理吃掉一截后正文容易不够（实测 400 预算时 reasoning 398、正文为空，finish_reason=length）。默认输出预算按用户要求抬高到 65536（裸名 32768 的两倍），推理预留 16384，合计 81920 仍在 131072 硬上限内；预算是上限不是开销，不思考时不多花。免费档并发仍限 1，不要声明 maxParallelRequests。2026-12-15 实测补充：canDisableThinking=false——与 muse-ember-1.1 同形，thinking:{type:'disabled'} 不生效（reasoning=30、content 空），重试改为追加推理预算。"
         }
       },
       "enabled": true

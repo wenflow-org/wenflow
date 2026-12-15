@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 目标规划会话状态管理：由问流后端 goal-conversation skill 驱动。
  * 只负责交互与展示：会话由后端真实 skill 处理，本地仅做视图恢复（localStorage），不新增任何落库逻辑。
  */
@@ -56,6 +56,9 @@ let generation = 0;
 let currentAbort: AbortController | null = null;
 /** 用户主动点击「停止生成」：中止后置 failed 提供重试入口（区别于离页中止的静默） */
 let userStopped = false;
+/** 最近一次逻辑发送的幂等键：同一 action + 文本 + 会话的失败重试复用同一 key（服务端重放），
+ *  避免丢响应/超时后重试变成一次全新的模型回合（重复追加消息/重复生成）。 */
+let lastRunKey: { key: string; action: 'start' | 'reply' | 'confirm' | 'supplement'; text: string; conversationId: string } | null = null;
 
 /* 占位值判据：必须是「整个值就是占位符」才过滤，不能命中正文里的普通词。
    2026-11-17 真机：方案第 2 阶段原文引「知而不行，只是未知」，旧 /未知/ 子串匹配
@@ -116,6 +119,8 @@ const learningPath = ref<{ id: string; status?: string } | null>(null);
 const completionNote = ref('');
 const sending = ref(false);
 const failed = ref<'start' | 'reply' | 'confirm' | 'supplement' | 'resume' | ''>('');
+/** 最近一次失败的用户可读原因（如服务端 409 原文）：确认失败由方案面板展示，不丢原文。 */
+const failedMessage = ref('');
 const resumeErrorStatus = ref<number | null>(null);
 /** 只按服务端明确配置错误或已知传输标记区分原因，未知失败不推断为断网。 */
 const failureKind = ref<'configuration' | 'transport' | 'timeout' | ''>('');
@@ -364,10 +369,12 @@ const GOAL_SEND_TOTAL_TIMEOUT_MS = 600_000;
 async function run(
   action: 'start' | 'reply' | 'confirm' | 'supplement',
   text: string,
+  retryKey?: string,
 ) {
   const gen = generation;
   sending.value = true;
   failed.value = '';
+  failedMessage.value = '';
   stopped.value = '';
   failureKind.value = '';
   lastPayload.value = text;
@@ -406,9 +413,10 @@ async function run(
     if (abort.signal.aborted) onAbort();
     request.then(resolve, reject).finally(() => abort.signal.removeEventListener('abort', onAbort));
   });
-  const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  const idempotencyKey = retryKey || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
-    : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    : `goal-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+  lastRunKey = { key: idempotencyKey, action, text, conversationId: conversationId.value };
   try {
     let env: GoalConversationEnvelope | null = null;
     try {
@@ -458,6 +466,7 @@ async function run(
     if (gen !== generation) return;
     if (timedOut || userStopped) {
       failed.value = action;
+      failedMessage.value = userStopped ? '' : '等待已超时，可以重试。';
       if (userStopped) stopped.value = action;
       else failureKind.value = 'timeout';
       const partial = streamingText.value.trim();
@@ -485,6 +494,12 @@ async function run(
       return;
     }
     failed.value = action;
+    {
+      const business = e as { message?: string; response?: { data?: { error?: { message?: string } | string } } };
+      const body = business.response?.data?.error;
+      const msg = typeof body === 'string' ? body : body?.message || business.message;
+      failedMessage.value = typeof msg === 'string' ? msg.trim() : '';
+    }
     if (action !== 'start' && action !== 'supplement' && action !== 'confirm') {
       // 确认失败由方案面板内的错误条 + 重试承接：这里再落一条失败气泡，同屏会出现
       // 两个「重试」（2026-12-11 C 端移动走查）。
@@ -516,6 +531,16 @@ function stop() {
   currentAbort = null;
 }
 
+/**
+ * 离页卸载专用中止：只断开在途请求，不置 userStopped，也不写 failed/stopped。
+ * 否则组件卸载后模块级状态残留「已停止」，用户返回同一会话 URL 时输入框会被锁住。
+ * run 的 catch 会把取消当静默收尾（finally 复位 sending/streamingText）。
+ */
+function abortForUnmount() {
+  currentAbort?.abort();
+  currentAbort = null;
+}
+
 async function send(text: string, skipUserPush = false) {
   const t = text.trim();
   if (!t || sending.value || stopped.value) return;
@@ -531,12 +556,12 @@ async function send(text: string, skipUserPush = false) {
   }
 }
 
-async function confirm() {
+async function confirm(retryKey?: string) {
   if (!conversationId.value || sending.value || stopped.value) return;
   const label = '确认并生成路径';
   pushMessage({ role: 'user', content: label, time: nowTime() });
   setGoalConversationMsgs(JSON.stringify(messages.value.slice(-60)));
-  await run('confirm', label);
+  await run('confirm', label, retryKey);
 }
 
 async function supplement(text: string) {
@@ -544,6 +569,16 @@ async function supplement(text: string) {
   if (!conversationId.value || !t || sending.value || stopped.value) return;
   pushMessage({ role: 'user', content: t, time: nowTime() });
   await run('supplement', t);
+}
+
+/** 失败重试时复用的幂等键：仅当仍是同一次逻辑发送（同 action/文本/会话）才复用。 */
+function getRetryKey(): string | undefined {
+  const action = failed.value;
+  if (!action || action === 'resume' || !lastRunKey) return undefined;
+  if (lastRunKey.action !== action) return undefined;
+  if (lastRunKey.text !== lastPayload.value) return undefined;
+  if (lastRunKey.conversationId !== conversationId.value) return undefined;
+  return lastRunKey.key;
 }
 
 async function retry() {
@@ -558,12 +593,11 @@ async function retry() {
     await resume();
     return;
   }
+  const nextAction = action === 'start' ? 'start' : action === 'confirm' ? 'confirm' : action === 'supplement' ? 'supplement' : 'reply';
+  const retryKey = getRetryKey();
   // 去掉失败提示消息再重试
   messages.value = messages.value.filter((m) => !m.failed);
-  await run(
-    action === 'start' ? 'start' : action === 'confirm' ? 'confirm' : action === 'supplement' ? 'supplement' : 'reply',
-    lastPayload.value,
-  );
+  await run(nextAction, lastPayload.value, retryKey);
 }
 
 async function resume(): Promise<boolean> {
@@ -636,6 +670,8 @@ function reset(clearStorage = true) {
   completionNote.value = '';
   freshKeys.value = [];
   failed.value = '';
+  failedMessage.value = '';
+  lastRunKey = null;
   stopped.value = '';
   failureKind.value = '';
   lastPayload.value = '';
@@ -684,6 +720,7 @@ export function useGoalLive() {
     sending,
     streamingText,
     failed,
+    failedMessage,
     startFailureMessage,
     resumeErrorStatus,
     stopped,
@@ -694,11 +731,13 @@ export function useGoalLive() {
     confirm,
     supplement,
     retry,
+    getRetryKey,
     resume,
     resumeById,
     hasSession,
     reset,
     resetView,
-    stop
+    stop,
+    abortForUnmount
   });
 }

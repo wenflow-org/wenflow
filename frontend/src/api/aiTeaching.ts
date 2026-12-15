@@ -818,7 +818,11 @@ export const aiTeachingAPI = {
               serverError: true
             }));
           } else {
-            reject(new Error('未收到最终结果'));
+            // 已收到部分流内容后「正常 EOF 但无 final」：必须与异常断开同口径标 partialStream，
+            // 否则调用方的自动重试会误判为可安全重发、把已上屏的半截回复删掉。
+            const noFinal = new Error('未收到最终结果') as Error & { partialStream?: boolean };
+            if (receivedAnything) noFinal.partialStream = true;
+            reject(noFinal);
           }
         },
         (error) => {
@@ -891,7 +895,9 @@ export const aiTeachingAPI = {
               serverError: true
             }));
           } else {
-            reject(new Error('未收到最终结果'));
+            const noFinal = new Error('未收到最终结果') as Error & { partialStream?: boolean };
+            if (receivedAnything) noFinal.partialStream = true;
+            reject(noFinal);
           }
         },
         (error) => {
@@ -1197,9 +1203,34 @@ export const aiTeachingAPI = {
   ): Promise<CheckpointSubmitResult> {
     return new Promise<CheckpointSubmitResult>((resolve, reject) => {
       let result: CheckpointSubmitResult | null = null;
-      let serverError: string | null = null;
+      let serverError: { code?: string; status?: number; message: string } | null = null;
       let receivedAnything = false;
       let settled = false;
+      const settleReject = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      /** 流正常收尾（含 EOF 无 done）：有结果就 resolve，有带内 error 就报错，否则按是否收到内容决定是否可回退。 */
+      const settleOnStreamEnd = () => {
+        if (settled) return;
+        if (serverError) {
+          settleReject(Object.assign(new Error(serverError.message), {
+            code: serverError.code,
+            status: serverError.status,
+            serverError: true
+          }));
+          return;
+        }
+        if (result) {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+          return;
+        }
+        const noFinal = Object.assign(new Error('未收到最终结果'), { transport: !receivedAnything });
+        settleReject(noFinal);
+      };
       streamSsePost(
         `/ai-teaching/sessions/${sessionId}/checkpoints/${checkpointId}/submit/stream`,
         { ...payload, revision },
@@ -1233,29 +1264,33 @@ export const aiTeachingAPI = {
               result = (finalPayload?.data ?? finalPayload) as CheckpointSubmitResult;
             } else if (event === 'error') {
               const errorPayload = data as SseErrorEventPayload | null;
-              serverError = String(errorPayload?.message || '提交失败');
+              serverError = {
+                code: errorPayload?.code,
+                status: errorPayload?.status,
+                message: String(errorPayload?.message || '提交失败')
+              };
+              // 带内 error 是终态（后端写 error 后直接 end，不会再有 done）：立即拒绝，
+              // 否则 promise 挂到上层 90s 看门狗才因 abort 收场，错误原文也被吞掉。
+              settleReject(Object.assign(new Error(serverError.message), {
+                code: serverError.code,
+                status: serverError.status,
+                serverError: true
+              }));
             } else if (event === 'done') {
-              if (settled) return;
-              settled = true;
-              if (serverError) {
-                reject(Object.assign(new Error(serverError), { serverError: true }));
-                return;
-              }
-              if (result) {
-                resolve(result);
-                return;
-              }
-              reject(Object.assign(new Error('提交失败'), { serverError: true }));
+              settleOnStreamEnd();
             }
           },
         }
-      ).catch((error) => {
-        if (settled) return;
-        settled = true;
-        reject(Object.assign(error instanceof Error ? error : new Error('提交失败'), {
-          transport: !receivedAnything,
-        }));
-      });
+      ).then(
+        () => settleOnStreamEnd(),
+        (error) => {
+          if (settled) return;
+          settled = true;
+          reject(Object.assign(error instanceof Error ? error : new Error('提交失败'), {
+            transport: !receivedAnything,
+          }));
+        }
+      );
     });
   }
 };

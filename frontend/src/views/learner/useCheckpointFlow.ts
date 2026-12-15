@@ -435,6 +435,11 @@ export function useCheckpointFlow(
           /* 看门狗/传输中断且一条判定都没到：先按数据库对账——判分回合可能已经完成，
              只是最后一段流丢了。对上了就直接展示已落库的答案与判词，不再让用户
              「刷新一下才看得到」；没对上才落回可重试的失败态。 */
+          // 服务端带内 error（已即时拒绝）保留原文，别把真实原因吞成通用「再试一次」。
+          const serverMessage = (e as { serverError?: boolean; message?: string })?.serverError === true
+            && typeof e?.message === 'string' && e.message.trim()
+            ? e.message.trim()
+            : '';
           checkpointFeedback.value = '正在同步判分结果…';
           const recovered = await onStallReconcile?.();
           if (recovered) {
@@ -442,7 +447,7 @@ export function useCheckpointFlow(
             clearDraft();
             toast.info('已同步判分结果');
           } else {
-            checkpointFeedback.value = '提交失败，再试一次';
+            checkpointFeedback.value = serverMessage ? `提交失败：${serverMessage}` : '提交失败，再试一次';
           }
         }
       }

@@ -47,8 +47,25 @@ async function resolveConceptIdSafe(userId: string, conceptKey: string): Promise
  * - `rethrowOnError=true`：把错误抛给调用方，让调用方用**自己的 source** 打降级标记并把
  *   "数据不全"带进下游（真实教学侧两处出口用这个，避免把降级计到共享读函数名下）。
  */
+/**
+ * 读取面最小客户端（真实 prisma 与交互式事务客户端 tx 同形）。
+ * SQLite 为 connection_limit=1：事务内必须用 tx，用全局 prisma 会等不到唯一连接，
+ * 直到事务超时报 P2028（见 utils/with-transaction.ts 与 TeachingSessionRepository 注释）。
+ */
+export interface ActiveMisconceptionLookupClient {
+  misconception_ledger: {
+    findMany(args: {
+      where: { userId: string; conceptKey: { in: string[] }; status: { not: string } };
+      orderBy: { lastSeenAt: 'desc' };
+      take: number;
+    }): Promise<MisconceptionRow[]>;
+  };
+}
+
 export interface ActiveMisconceptionLookupOptions {
   rethrowOnError?: boolean;
+  /** 事务内调用必须传 tx；缺省用全局 prisma（仅事务外安全） */
+  db?: ActiveMisconceptionLookupClient;
 }
 
 export interface MisconceptionInput {
@@ -374,7 +391,8 @@ export async function getActiveForConcepts(
 ): Promise<MisconceptionRow[]> {
   if (!conceptKeys || conceptKeys.length === 0) return [];
   try {
-    return await prisma.misconception_ledger.findMany({
+    const client = options.db ?? (prisma as unknown as ActiveMisconceptionLookupClient);
+    return await client.misconception_ledger.findMany({
       where: {
         userId,
         conceptKey: { in: conceptKeys },

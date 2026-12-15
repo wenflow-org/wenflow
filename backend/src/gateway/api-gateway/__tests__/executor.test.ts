@@ -818,6 +818,86 @@ describe('APIExecutor P1：重试耗尽与截断空输出', () => {
     expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
     expect(safeHttpRequestMock.mock.calls[1][1].body.thinking).toEqual({ type: 'disabled' })
   })
+
+  it('LP-5：canDisableThinking:false 的模型空输出重试不发 disabled，改追加推理预算（LP-2 默认模式也先预留）', async () => {
+    definitionMock.mockImplementation((id: string) => (id === 'muse-ember-1.1' ? {
+      id,
+      supportsThinking: true,
+      canDisableThinking: false,
+      reasoningReserveTokens: 8192,
+      reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 131072
+    } : undefined))
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-muse-empty',
+        model: 'muse-ember-1.1',
+        choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }]
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-muse-ok',
+        model: 'muse-ember-1.1',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    spyDelay()
+
+    const museRoute: ResolvedRoute = { ...route, model: 'muse-ember-1.1' }
+    const response = await new APIExecutor().execute(
+      museRoute,
+      { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32 },
+      { traceId: 'trace-muse-no-disable' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    const first = safeHttpRequestMock.mock.calls[0][1].body
+    const second = safeHttpRequestMock.mock.calls[1][1].body
+    // 首趟：default 模式也预留推理预算（32 + 8192），但不显式发 thinking
+    expect(first.thinking).toBeUndefined()
+    expect(first.max_tokens).toBe(32 + 8192)
+    // 重试：不再发无效的 disabled，声明预算 +1 reserve → wire 32 + 2×8192
+    expect(second.thinking).toBeUndefined()
+    expect(second.max_tokens).toBe(32 + 8192 + 8192)
+  })
+
+  it('LP-5：路由显式 disabled + 关不掉思考的模型（agnes-2.5）：不发 disabled，仍预留并在重试追加预算', async () => {
+    definitionMock.mockImplementation((id: string) => (id === 'agnes-2.5-flash' ? {
+      id,
+      supportsThinking: true,
+      canDisableThinking: false,
+      reasoningReserveTokens: 8192,
+      reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 65536
+    } : undefined))
+    safeHttpRequestMock
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-agnes-empty',
+        model: 'agnes-2.5-flash',
+        choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }]
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'completion-agnes-ok',
+        model: 'agnes-2.5-flash',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      }))
+    spyDelay()
+
+    const agnesRoute: ResolvedRoute = { ...route, model: 'agnes-2.5-flash', thinkingMode: 'disabled' }
+    const response = await new APIExecutor().execute(
+      agnesRoute,
+      { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32 },
+      { traceId: 'trace-agnes-disabled' }
+    )
+
+    expect(response.choices[0].message.content).toBe('ok')
+    expect(safeHttpRequestMock).toHaveBeenCalledTimes(2)
+    const first = safeHttpRequestMock.mock.calls[0][1].body
+    const second = safeHttpRequestMock.mock.calls[1][1].body
+    expect(first.thinking).toBeUndefined()
+    expect(first.max_tokens).toBe(32 + 8192)
+    expect(second.thinking).toBeUndefined()
+    expect(second.max_tokens).toBe(32 + 8192 + 8192)
+  })
 })
 
 describe('APIExecutor：截断判失败的语义（2026-12-09）', () => {

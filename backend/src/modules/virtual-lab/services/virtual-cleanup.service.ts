@@ -46,6 +46,12 @@ export interface CascadeDeleteManifest {
   memoryTraces: number;
   predictionRecords: number;
   misconceptionLedger: number;
+  learningPmcCheckpoints: number;
+  concepts: number;
+  conceptAliases: number;
+  conceptEdges: number;
+  userSessions: number;
+  loginAttempts: number;
   quickLearnRuns: number;
   goalSchedulingLedger: number;
   domainEventOutbox: number;
@@ -89,6 +95,12 @@ type CleanupDatabase = Pick<
   | 'memory_traces'
   | 'prediction_records'
   | 'misconception_ledger'
+  | 'learning_pmc_checkpoints'
+  | 'concepts'
+  | 'concept_aliases'
+  | 'concept_edges'
+  | 'user_sessions'
+  | 'login_attempts'
   | 'goal_scheduling_ledger'
   | 'domain_event_outbox'
   | 'agent_call_logs'
@@ -173,6 +185,12 @@ export class VirtualCleanupService {
         memoryTraces: 0,
         predictionRecords: 0,
         misconceptionLedger: 0,
+        learningPmcCheckpoints: 0,
+        concepts: 0,
+        conceptAliases: 0,
+        conceptEdges: 0,
+        userSessions: 0,
+        loginAttempts: 0,
         quickLearnRuns: 0,
         goalSchedulingLedger: 0,
         domainEventOutbox: 0,
@@ -190,6 +208,13 @@ export class VirtualCleanupService {
         result.memoryTraces = (await tx.memory_traces.deleteMany({ where: { userId } })).count;
         result.predictionRecords = (await tx.prediction_records.deleteMany({ where: { userId } })).count;
         result.misconceptionLedger = (await tx.misconception_ledger.deleteMany({ where: { userId } })).count;
+        // 以下同样是没有 users 外键的用户级数据：漏掉会随账号物理删除成为永久孤儿。
+        result.learningPmcCheckpoints = (await tx.learning_pmc_checkpoints.deleteMany({ where: { userId } })).count;
+        result.conceptEdges = (await tx.concept_edges.deleteMany({ where: { userId } })).count;
+        result.conceptAliases = (await tx.concept_aliases.deleteMany({ where: { userId } })).count;
+        result.concepts = (await tx.concepts.deleteMany({ where: { userId } })).count;
+        result.userSessions = (await tx.user_sessions.deleteMany({ where: { userId } })).count;
+        result.loginAttempts = (await tx.login_attempts.deleteMany({ where: { userId } })).count;
         result.goalSchedulingLedger = (await tx.goal_scheduling_ledger.deleteMany({ where: { userId } })).count;
         result.domainEventOutbox = (await tx.domain_event_outbox.deleteMany({ where: { userId } })).count;
         result.agentCallLogs = (await tx.agent_call_logs.deleteMany({ where: { userId } })).count;
@@ -262,6 +287,12 @@ export class VirtualCleanupService {
       deletedMemoryTraces: manifest.memoryTraces,
       deletedPredictionRecords: manifest.predictionRecords,
       deletedMisconceptions: manifest.misconceptionLedger,
+      deletedLearningPmcCheckpoints: manifest.learningPmcCheckpoints,
+      deletedConcepts: manifest.concepts,
+      deletedConceptAliases: manifest.conceptAliases,
+      deletedConceptEdges: manifest.conceptEdges,
+      deletedUserSessions: manifest.userSessions,
+      deletedLoginAttempts: manifest.loginAttempts,
       deletedLogs: manifest.agentCallLogs + manifest.promptCallLogs,
       deletedLlmAttempts: manifest.llmExecutionAttempts,
       deletedMaterials: manifest.materialsDeleted,

@@ -280,6 +280,12 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 5. 再次运行 `npm run secrets:audit`，确认 `pending=0` 且 `failed=0`。
 6. 完成备份恢复验证后再部署或重启服务；旧 Key 只能在确认所有历史密文和备份都不再需要后删除。
 
+启动期 Keyring 连续性校验（T9-03）：后端会在运行目录（本地默认 `backend/.runtime/keyring-fingerprint.json`，容器为 `WENFLOW_RUNTIME_DIR` 下的同类标记）记录**曾经用过的 Key 指纹**（只有 `sha256:` 指纹，不含密钥原文）。之后重启时若 `SECRET_ENCRYPTION_KEYS` 缺少任一历史 Key（或同 keyId 的值变了），进程会拒绝启动并打印缺失的 keyId、标记文件路径与修复命令，而不是带着解不开的密文继续运行、让 `/readyz` 误报「AI 未配置」。
+
+- 轮换时按上面步骤**保留旧 Key** 即可正常启动，并与 T9-02 的备份校验兼容。
+- 完成 `secrets:migrate` 并确认所有密文已迁到新 Key 后，若要真正删除旧 Key：先删除该标记文件，或仅以 `WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1` 启动一次（启动后会把标记更新为当前 Keyring，之后不再需要该开关）。
+- 数据卷保留但 `backend/.env` 丢失时，`docker-start.sh` 会生成全新 Keyring；此时启动会被上述校验拦截并列出缺失 keyId——请用备份中的旧 `SECRET_ENCRYPTION_KEYS`（或旧 `.env`）恢复，而不是继续用新 Key 初始化。
+
 数据库和 Keyring 备份必须位于 Git 工作区之外。Windows 可使用专用目录并限制 ACL：
 
 ```powershell
@@ -327,7 +333,26 @@ docker compose -f docker-compose.operations.yml run --rm backup
 docker compose start backend
 ```
 
-独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。`backup` service 只读挂载现有主数据卷，并将备份写入独立宿主目录；`COMPOSE_PROJECT_NAME` 必须与常规部署一致。不要把 `/app/backups` 映射回 `wenflow_data`。
+独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。两个 compose 文件的默认项目名都已固定为 `wenflow`，主数据卷默认名因此是 `wenflow_wenflow_data`，与 operations 外部卷默认值一致；若自定义 `COMPOSE_PROJECT_NAME`，备份/还原命令必须使用同一个值。若此前是从非 `wenflow` 目录启动的旧部署，请继续用当时的目录名作为 `COMPOSE_PROJECT_NAME`（否则会指向新卷），或先确认数据已迁移再切换。`backup` service 在 `stop backend` 后以读写方式短时挂载现有主数据卷（SQLite 主库/系统库固定为 WAL 模式，需要可写目录创建 `-shm`；备份程序只用只读连接读库），并将备份写入独立宿主目录。不要把 `/app/backups` 映射回 `wenflow_data`。
+
+不要在数据卷仍保留时删除/重建 `backend/.env`：`docker-start.sh` 会为新 `.env` 生成新的 `SECRET_ENCRYPTION_KEYS`（`v1`），旧库里的加密密钥将无法解密且不会在启动时被阻止。先备份 `.env` 或至少保留旧 `SECRET_ENCRYPTION_KEYS`。
+
+#### 从备份还原（停写窗口）
+
+还原会覆盖当前 SQLite 库文件，**必须先停止后端**；工具先执行与 `verify` 相同的完整校验（SHA-256、完整性、外键、表归属、migration、Keyring），随后逐库写入临时文件、清掉旧库遗留的 `-wal`/`-shm`/`-journal` 并原子替换。备份包含的库（2 或 3 个）必须与当前 `DATABASE_URL` / `SYSTEM_DATABASE_URL` / `TELEMETRY_DATABASE_URL` 配置一致，否则拒绝（避免三库部署只还原两库）；当前 `SECRET_ENCRYPTION_KEYS` 必须仍包含备份 manifest 所需的历史密钥。
+
+```bash
+# 本地（需先构建 dist；会覆盖 backend/prisma 下当前配置的库）
+npm run database:restore -- '/path/to/backups/<backup-id>' --confirm-quiesced
+
+# Docker：停后端 → 用同一数据卷跑一次性还原 → 启动后端
+docker compose stop backend
+docker compose -f docker-compose.operations.yml run --rm --entrypoint node backup dist/operations/database-backup.cli.js restore /app/backups/<backup-id> --confirm-quiesced
+docker compose start backend
+curl -fsS http://127.0.0.1:${NGINX_PORT:-80}/readyz
+```
+
+还原后 Observability/遥测库以 manifest 中记录的同一组库为准；若备份 manifest 没有 telemetry 条目而当前已配置 `TELEMETRY_DATABASE_URL`，需先移除该变量（或改用含三库的备份）。还原前建议先对当前库再做一次备份。
 
 应用提供只读权限审计和显式修复命令：
 

@@ -44,6 +44,7 @@ import adminModelRegistryRoutes from '../routes/admin/model-registry';
 import adminModelProvidersRoutes from '../routes/admin/model-providers';
 import adminInfraModelsRoutes from '../routes/admin/infra-models';
 import adminSessionConsoleRoutes from '../routes/admin/session-console';
+import adminSessionFinalizationRecoveryRoutes from '../routes/admin/session-finalization-recovery';
 import adminProjectionAccessGrantsRoutes from '../routes/admin/projection-access-grants';
 import adminFeedbackRoutes from '../routes/admin/feedback';
 import adminMcpRoutes from '../routes/admin/mcp';
@@ -51,6 +52,7 @@ import adminPluginsRoutes from '../routes/admin/plugins';
 import adminHealthCenterRoutes from '../routes/admin/health-center';
 import adminGlossaryRoutes from '../routes/admin/glossary';
 import adminDevtoolsRoutes from '../routes/admin/devtools';
+import adminBackgroundJobsRoutes from '../routes/admin/background-jobs';
 import adminAchievementsRoutes from '../routes/admin/achievements';
 import adminLearningContentRoutes from '../routes/admin/learning-content';
 import adminExportRoutes from '../routes/admin/export';
@@ -181,6 +183,9 @@ export function registerRoutes(app: express.Express): void {
   app.use('/api/admin/sessions', ...adminRouteMiddleware, adminSessionsRoutes);
   // 真实会话控制台同构端点：只读 GET，解析 teaching_sessions / goal_conversations（挂独立路径避免与 admin_sessions 冲突）
   app.use('/api/admin/session-console', ...adminRouteMiddleware, adminSessionConsoleRoutes);
+  // 结算失败恢复（POST /api/admin/session-recovery/:sessionId/retry-finalization）独立前缀，
+  // 不复用 session-console 挂载点（同前缀双 router 会被权限矩阵判成链重复）。
+  app.use('/api/admin/session-recovery', ...adminRouteMiddleware, adminSessionFinalizationRecoveryRoutes);
   // 审计日志查询：仅 GET 只读端点，挂载时不经过 adminAuditMiddleware（审计查询本身不入审计，
   // 中间件对 GET 同样落库），其余鉴权中间件照常
   app.use('/api/admin/audit-logs', adminAccessRestrictMiddleware, adminAuthMiddleware, adminMiddleware, acpContextMiddleware('admin'), adminAuditLogsRoutes);
@@ -204,6 +209,8 @@ export function registerRoutes(app: express.Express): void {
   app.use('/api/admin/glossary', ...adminRouteMiddleware, adminGlossaryRoutes);
   // 运维工具（时间推进模拟 / outbox 死信重放）：独立子资源前缀，避免再挂一条 /api/admin catch-all
   app.use('/api/admin/devtools', ...adminRouteMiddleware, adminDevtoolsRoutes);
+  // 后台任务队列运维（failed 可见 / 重排 / 取消）：durable 队列此前没有管理端读入口
+  app.use('/api/admin/background-jobs', ...adminRouteMiddleware, adminBackgroundJobsRoutes);
   // 成就管理（成就定义 / 解锁记录 / 发放与撤回）：管理权限 + 审计中间件挂载
   app.use('/api/admin/achievements', ...adminRouteMiddleware, adminAchievementsRoutes);
   // 内容管理（学习路径治理）：管理权限 + 审计中间件挂载

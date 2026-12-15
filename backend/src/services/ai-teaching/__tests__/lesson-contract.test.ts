@@ -9,6 +9,7 @@ import {
   collectLessonEvidence,
   evaluateLessonContract,
   evaluateLessonContractGate,
+  matchKc,
   normalizeBranchState,
   normalizeStudentNeed,
   parseExitTicketSubmission,
@@ -355,6 +356,24 @@ describe('课末独立终检（exit ticket）', () => {
       { type: 'single_choice', options },
       '选 B。因为 y=ax^2+bx+c 里，a、b、c 都还没定。',
     )).toEqual({ selectedOptionIds: ['B'] });
+  });
+});
+
+describe('T7-02：kcId 与概念名冲突不串台', () => {
+  const contract = buildLessonContract(context());
+
+  it('名字精确命中另一 KC 时以名字为准，不被抄错的 kcId 带走', () => {
+    // 模型把 kc-1（识别工具返回）的 kcId 抄到「解释 ReAct 往返」上：证据必须记到名字对应的 kc-2。
+    expect(matchKc(contract, '解释 ReAct 往返', 'kc-1')?.name).toBe('解释 ReAct 往返');
+  });
+
+  it('名字没有精确命中其他 KC 时仍信任合法 kcId（允许同一 KC 的合理改名/缩写）', () => {
+    expect(matchKc(contract, 'ReAct 往返机制解释', 'kc-2')?.name).toBe('解释 ReAct 往返');
+  });
+
+  it('伪造 kcId 不命中任何 KC，按名字回退', () => {
+    expect(matchKc(contract, '识别工具返回', 'kc-9')?.name).toBe('识别工具返回');
+    expect(matchKc(contract, '完全没见过的概念', 'kc-9')).toBeNull();
   });
 });
 

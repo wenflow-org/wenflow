@@ -13,6 +13,8 @@ const ALL_OK: ReadinessResult = {
   checks: {
     mainDatabase: 'ok',
     systemDatabase: 'ok',
+    telemetryDatabase: 'ok',
+    migrations: 'ok',
     corePrompts: 'ok',
     aiConfiguration: 'ok',
     fieldRouting: 'ok',

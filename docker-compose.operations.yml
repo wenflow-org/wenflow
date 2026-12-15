@@ -1,10 +1,16 @@
+# 与 docker-compose.yml 同一默认项目名，确保外部卷名默认解析为 wenflow_wenflow_data（T6-02）。
+name: ${COMPOSE_PROJECT_NAME:-wenflow}
+
 services:
   backup:
     build:
       context: .
       dockerfile: backend/Dockerfile
     volumes:
-      - wenflow_data:/app/data:ro
+      # 不能只读挂载（T6-01）：运行时主库/系统库被 PRAGMA journal_mode=WAL 固定为 WAL 模式，
+      # 即使后端已优雅停止，SQLite 仍需要可写目录来创建/读写 -shm（共享内存索引）。
+      # 备份服务只通过 OPEN_READONLY 连接读库，不会写业务数据；后端已先 stop backend。
+      - wenflow_data:/app/data
       - ${WENFLOW_BACKUP_HOST_DIR:?Set WENFLOW_BACKUP_HOST_DIR}:/app/backups
     env_file:
       - backend/.env

@@ -14,8 +14,10 @@ jest.mock('../../../config/database', () => ({
 
 import {
   __clearMaterialUsageCacheForTests,
+  __getMaterialUsageCacheSizeForTests,
   extractMaterialUsageFromTemplate,
   getMaterialUsageMap,
+  MATERIAL_USAGE_CACHE_MAX_ENTRIES,
   summarizeMaterialUsage,
 } from '../material-usage.service';
 
@@ -207,5 +209,16 @@ describe('getMaterialUsageMap 缓存', () => {
     expect(mockAggregate).not.toHaveBeenCalled();
     expect(second.get('m1')).toBeDefined();
     expect(second).not.toBe(first); // 无缓存，各自独立结果
+  });
+
+  it('容量上限：不同 userId 超过上限时淘汰最旧条目，Map 不无界增长', async () => {
+    mockAggregate.mockResolvedValue({ _max: { updatedAt: null }, _count: { _all: 0 } });
+    mockFindMany.mockResolvedValue([]);
+
+    for (let i = 0; i < MATERIAL_USAGE_CACHE_MAX_ENTRIES + 5; i += 1) {
+      await getMaterialUsageMap(`u-${i}`);
+    }
+
+    expect(__getMaterialUsageCacheSizeForTests()).toBeLessThanOrEqual(MATERIAL_USAGE_CACHE_MAX_ENTRIES);
   });
 });

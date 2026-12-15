@@ -78,6 +78,16 @@ describe('admin allowlist × trust proxy', () => {
     expect(assessAdminAllowlistRisk({ trustProxy: true, adminAccessMode: 'any' }).spoofable).toBe(false)
   })
 
+  it('生产环境 ADMIN_ACCESS_MODE=any 会被降级为 private，跳数代理下仍判定可伪造', () => {
+    expect(assessAdminAllowlistRisk({ trustProxy: 1, adminAccessMode: 'any', nodeEnvironment: 'production' }).spoofable).toBe(true)
+    expect(assessAdminAllowlistRisk({ trustProxy: true, adminAccessMode: 'any', nodeEnvironment: 'production' }).spoofable).toBe(true)
+  })
+
+  it('非生产环境 ADMIN_ACCESS_MODE=any 仍按不限制来源处理', () => {
+    expect(assessAdminAllowlistRisk({ trustProxy: 1, adminAccessMode: 'any', nodeEnvironment: 'development' }).spoofable).toBe(false)
+    expect(assessAdminAllowlistRisk({ trustProxy: 1, adminAccessMode: 'any', nodeEnvironment: 'test' }).spoofable).toBe(false)
+  })
+
   it('未设置 ADMIN_ACCESS_MODE 按 private 处理（默认收紧）', () => {
     expect(assessAdminAllowlistRisk({ trustProxy: true, adminAccessMode: undefined }).spoofable).toBe(true)
     expect(assessAdminAllowlistRisk({ trustProxy: true, adminAccessMode: null }).spoofable).toBe(true)

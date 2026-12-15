@@ -38,7 +38,7 @@ import { clamp01 } from '../memory/actr';
 import { fsrsSchedule, fsrsStateFromLegacy, FSRS_MIN_STABILITY, type FsrsGradeCode, type FsrsMemoryState } from '../memory/fsrs';
 import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
-import { getActiveForConcepts } from './misconception-ledger.service';
+import { getActiveForConcepts, type ActiveMisconceptionLookupClient } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { getSimulatedAsOf, runWithSimulatedClock } from '../../modules/virtual-lab/services/simulation-clock-context';
 import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
@@ -309,7 +309,12 @@ export class ReviewCompletedConsumer {
         let activeMisconceptions: Awaited<ReturnType<typeof getActiveForConcepts>> = [];
         let misconceptionLookupDegraded = false;
         try {
-          activeMisconceptions = await getActiveForConcepts(userId, [conceptKey], 1, { rethrowOnError: true });
+          // SQLite connection_limit=1：本回调已持有唯一连接，必须复用 tx；
+          // 用全局 prisma 会等不到连接直到事务超时（P2028）。
+          activeMisconceptions = await getActiveForConcepts(userId, [conceptKey], 1, {
+            rethrowOnError: true,
+            db: tx as unknown as ActiveMisconceptionLookupClient,
+          });
         } catch (error) {
           misconceptionLookupDegraded = true;
           degradedItems += 1;

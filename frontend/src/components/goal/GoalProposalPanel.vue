@@ -40,7 +40,7 @@
       </div>
 
       <div v-if="error && !readonly && !readonlyReview" class="errorbar">
-        确认失败，请重试。<button type="button" class="errorbar__retry" @click="$emit('retry')">重试</button>
+        {{ error }}<button type="button" class="errorbar__retry" @click="$emit('retry')">重试</button>
       </div>
 
       <div v-if="materialCount" class="proposal__note">

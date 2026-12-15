@@ -14,7 +14,7 @@ import { } from './KnowledgeStateService';
 import {
   MAX_EXIT_TICKET_ATTEMPTS,
 } from './lesson-contract';
-import { fenceLearnerMessagesForModel } from './input-fence';
+import { fenceLearnerMessagesForModel, fenceUntrustedValue } from './input-fence';
 import {
   fetchSupplementMaterialSync,
   supplementStatusForScenario,
@@ -182,7 +182,8 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
   // 未就绪/刚过期 → 诚实回执 supplementStatus（supplementStatusForScenario）：此前零注入，
   // 学生秒回时老师只能「装失忆」，过期则静默吞掉承诺、永不交代（2026-11-22 切口 C）。
   if (supplementPromotion.payload) {
-    (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = supplementPromotion.payload;
+    // T7-01：网页采集的补充材料是外部文本（数据不是指令）——命中注入信号时包 UNTRUSTED 边界。
+    (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue(supplementPromotion.payload);
   }
   const supplementStatus = supplementStatusForScenario(
     supplementPromotion,
@@ -233,7 +234,8 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
   if (linkPlan.action === 'read' && studentLinkOutcome) {
     studentLinkReadAttempted = true;
     if (studentLinkOutcome.ok && studentLinkOutcome.excerpt) {
-      studentLinkPayload = { url: studentLinkOutcome.url, title: studentLinkOutcome.title || '学生发来的链接', excerpt: studentLinkOutcome.excerpt };
+      // T7-01：学生贴的链接抓回来的标题/摘录同样是外部文本，先围栏再注入。
+      studentLinkPayload = fenceUntrustedValue({ url: studentLinkOutcome.url, title: studentLinkOutcome.title || '学生发来的链接', excerpt: studentLinkOutcome.excerpt });
       logger.info('[AITeaching] 学生链接已读取并注入本轮', {
         sessionId,
         url: studentLinkOutcome.url,
@@ -313,7 +315,8 @@ export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<voi
         const payload = buildSupplementPayload(session.userId, outcome.materialId, topic);
         if (payload) {
           emitSupplementProgress('fusing', topic);
-          (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = payload;
+          // T7-01：同轮补充材料（网页采集）注入前做同样的疑似注入围栏。
+          (turnInput.scenario as Record<string, unknown>).supplementaryMaterial = fenceUntrustedValue(payload);
           // recall 前重置 delta 消费位 + 发 restart：前端清掉草稿文本，改流式展示融合后的正式回复
           const streamRequest = getRequestContext()?.streamRequest;
           if (streamRequest) {

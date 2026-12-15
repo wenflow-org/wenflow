@@ -11,13 +11,20 @@
  */
 import { computed, nextTick } from 'vue';
 import request from '@/utils/api';
-import { aiTeachingAPI, type MessageResult } from '@/api/aiTeaching';
+import { aiTeachingAPI, createTeachingIdempotencyKey, type MessageResult } from '@/api/aiTeaching';
 import { useOpeningSceneViews } from './learningScene';
 import { classifyResume, type ResumeAction } from './resumeDispatch';
 import { nowTime } from './learningChat';
 import type { LearningPageRuntime } from './learningPageRuntime';
 import type { LearningPageStage } from './useLearningPageStage';
 import type { LearningPageSession } from './useLearningPageSession';
+
+/**
+ * 续讲幂等键：同一会话同一 revision 的重试（传输失败/用户再点一次）复用同一 key，
+ * 服务端若已提交则只重放结果，不再另起一轮续讲。revision 变化 = 请求体已变，必须换 key。
+ * 放模块级：组件卸载重进后仍能复用上一次失败请求的 key。
+ */
+let lastContinueKey: { sessionId: string; revision: number; key: string } | null = null;
 
 export function useLearningPageResume(
   rt: LearningPageRuntime,
@@ -200,10 +207,17 @@ export function useLearningPageResume(
     }
     try {
       let r: MessageResult;
+      const continueKey = lastContinueKey
+        && lastContinueKey.sessionId === s.sessionId
+        && lastContinueKey.revision === s.revision
+        ? lastContinueKey.key
+        : createTeachingIdempotencyKey('cont');
+      lastContinueKey = { sessionId: s.sessionId, revision: s.revision, key: continueKey };
       try {
         rt.streamAbort = new AbortController();
         r = await aiTeachingAPI.streamContinueSession(s.sessionId, s.revision, {
           signal: rt.streamAbort.signal,
+          idempotencyKey: continueKey,
           onDelta: (delta) => {
             // 覆盖语义：第一个 delta 就把半截气泡清空并接管，之后所有增量长在同一条上
             if (overwrite && streamingBubbleIndex.value < 0) {
@@ -235,11 +249,18 @@ export function useLearningPageResume(
         if (!(streamError as { transport?: boolean })?.transport) throw streamError;
         if (streamingBubbleIndex.value >= 0 && !overwrite) msgs.value.splice(streamingBubbleIndex.value, 1);
         streamingBubbleIndex.value = -1;
-        const streamRes = await request.post(`/ai-teaching/sessions/${s.sessionId}/continue`, { revision: s.revision }, { timeout: 120000 });
+        // 非流式回退与流式请求共用同一 Idempotency-Key：/continue 强制要求该头
+        // （requireIdempotencyKey），缺失会直接 400，回退通道等于死路。
+        const streamRes = await request.post(
+          `/ai-teaching/sessions/${s.sessionId}/continue`,
+          { revision: s.revision },
+          { timeout: 120000, headers: { 'Idempotency-Key': continueKey } }
+        );
         r = (streamRes.data?.data || streamRes.data) as unknown as MessageResult;
       } finally {
         rt.streamAbort = null;
       }
+      if (lastContinueKey?.key === continueKey) lastContinueKey = null;
       session.value.revision = r.revision ?? s.revision + 1;
       const aiMsg = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
       await links.applyTurnResult(r, aiMsg);

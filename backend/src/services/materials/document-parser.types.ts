@@ -38,6 +38,19 @@ export const PARSE_TIMEOUT_MS = 20_000;
 /** 单文件大小上限（字节）。 */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+/**
+ * ZIP 解压防线（S-6）：单个文件解压后的总字节 / 条目数 / 表格单元格上限，传给 officeparser
+ * 的 decompressionLimits。10MB 上传的解压展开不设限时，几百 KB 的 ZIP 炸弹可膨胀到 GB 级；
+ * 默认 64MB 足够覆盖正常课件（图片本身已压缩，不会再膨胀），并可按部署覆盖字节上限。
+ */
+export const DEFAULT_MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+export const MAX_ZIP_ENTRIES = 5_000;
+export const MAX_TABLE_CELLS = 200_000;
+export function resolveMaxUncompressedBytes(): number {
+  const raw = Number(process.env.MATERIAL_MAX_UNCOMPRESSED_BYTES);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_MAX_UNCOMPRESSED_BYTES;
+}
+
 /** 存储正文的长度上限（防超大文件撑爆磁盘；超出按截断处理并留 warning）。 */
 export const MAX_STORED_MARKDOWN_CHARS = 400_000;
 
@@ -52,6 +65,7 @@ export type DocumentRejectReason =
   | 'no_text_layer'
   | 'empty_document'
   | 'file_too_large'
+  | 'decompression_limit'
   | 'quota_exceeded'
   | 'timeout'
   | 'format_mismatch'
@@ -116,10 +130,47 @@ function startsWithMagic(buffer: Buffer, magic: Buffer): boolean {
   return buffer.byteLength >= magic.byteLength && buffer.subarray(0, magic.byteLength).equals(magic);
 }
 
+/** UTF-16 BOM（LE: FF FE / BE: FE FF）：文本文件含 NUL 但仍是合法纯文本（Windows 记事本“Unicode”）。 */
+function hasUtf16Bom(buffer: Buffer): boolean {
+  return buffer.byteLength >= 2
+    && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff));
+}
+
 /** 文本类扩展名：二进制内容（含 NUL）不允许伪装成 txt/md/csv/html 进解析器 */
 function looksBinary(buffer: Buffer): boolean {
+  // UTF-16 BOM 文本天然含 NUL，不能按含 NUL 判二进制（T7-03）。
+  if (hasUtf16Bom(buffer)) return false;
   const sample = buffer.subarray(0, Math.min(buffer.byteLength, 512));
   return sample.includes(0x00);
+}
+
+/**
+ * 纯文本解码（T7-03）：按 BOM 识别 UTF-16LE/BE 与 UTF-8 BOM；非法 UTF-8 时回退 GBK。
+ * 返回去掉 BOM 的字符串；旧实现只走 UTF-8，会把 UTF-16 文本判成二进制、把 GBK 中文解成乱码。
+ */
+export function decodePlainTextBuffer(buffer: Buffer): string {
+  if (!Buffer.isBuffer(buffer) || buffer.byteLength === 0) return '';
+  if (buffer.byteLength >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString('utf16le').replace(/^\uFEFF/, '');
+  }
+  if (buffer.byteLength >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    // Node 无 utf16be 解码：两两交换字节后按 utf16le 读。
+    const body = Buffer.from(buffer.subarray(2));
+    for (let i = 0; i + 1 < body.length; i += 2) {
+      const swapped = body[i];
+      body[i] = body[i + 1];
+      body[i + 1] = swapped;
+    }
+    return body.toString('utf16le').replace(/^\uFEFF/, '');
+  }
+  const utf8 = buffer.toString('utf8').replace(/^\uFEFF/, '');
+  if (!utf8.includes('\uFFFD')) return utf8;
+  // 非法 UTF-8 字节序列：中文文本常见 GBK/GB18030；TextDecoder 不可用时回退原 UTF-8（含替换符）。
+  try {
+    return new TextDecoder('gbk').decode(buffer).replace(/^\uFEFF/, '');
+  } catch {
+    return utf8;
+  }
 }
 
 /**
@@ -172,6 +223,8 @@ export function rejectMessageFor(reason: DocumentRejectReason): string {
       return '这份文件几乎是空的，没读到可用内容';
     case 'file_too_large':
       return `文件太大，单个文件不超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`;
+    case 'decompression_limit':
+      return '文件内部结构过大（解压后内容或条目数超出限制），已拒绝处理；请精简/压缩文件后重试';
     case 'format_mismatch':
       return '文件内容与扩展名不符（可能被改过后缀或已损坏），请确认文件类型后重新上传';
     case 'quota_exceeded':

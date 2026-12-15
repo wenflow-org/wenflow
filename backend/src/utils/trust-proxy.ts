@@ -56,10 +56,17 @@ export interface AdminAllowlistRisk {
 export function assessAdminAllowlistRisk(params: {
   trustProxy: TrustProxySetting;
   adminAccessMode?: string | null;
+  /** 运行环境；用于与 runtime-network-policy 的生产门禁同口径（生产会把 any 降级为 private）。 */
+  nodeEnvironment?: string | null;
 }): AdminAllowlistRisk {
-  const mode = params.adminAccessMode === 'loopback' || params.adminAccessMode === 'any'
+  const rawMode = params.adminAccessMode === 'loopback' || params.adminAccessMode === 'any'
     ? params.adminAccessMode
     : 'private';
+  // 生产环境 refreshRuntimeNetworkPolicy 会把 ADMIN_ACCESS_MODE=any 降级为 private
+  // （runtime-network-policy.service.ts applyProductionAccessGuard）。启动检查必须按**生效后的档位**
+  // 评估，否则生产 `any + TRUST_PROXY=<跳数>` 会先被判成「白名单不生效」而不抛错，随后又被降级为
+  // private，出现可被 X-Forwarded-For 伪造的 IP 白名单（这是本函数要拦的组合）。
+  const mode = params.nodeEnvironment === 'production' && rawMode === 'any' ? 'private' : rawMode;
   if (mode === 'any') return { spoofable: false, reason: null };
   const setting = params.trustProxy;
   const trustsArbitraryUpstream = setting === true || (typeof setting === 'number' && setting > 0);

@@ -321,6 +321,7 @@
       :read-only-review="readOnlyReview"
       :confirming="confirming"
       :confirm-error="confirmError"
+      :confirm-error-text="confirmErrorText"
       :material-count="materialCount"
       :proposal-snapshot="proposalSnapshot"
       :gen-wait-text="genWaitText"
@@ -363,7 +364,7 @@ const {
   startFailed, stoppedWaitText, stoppedRetryLabel, entryPlaceholder,
   terminalLocked, chatPlaceholder,
   phase, confirming, proposalSnapshot, readOnlyReview, reviewVisible, reviewProposal,
-  confirmError, proposalDismissed, proposalReviewRequested, showProposal,
+  confirmError, confirmErrorText, proposalDismissed, proposalReviewRequested, showProposal,
   chatWaitText, genWaitText, doConfirm, dismissProposalX, openReadOnlyReview,
   onOverlayBackdrop, openProposalReview, goPaths, supplementViaChat, continueSupplementalGoal,
   doneFields, defaultFields, todoFields, todoHeadLabel,

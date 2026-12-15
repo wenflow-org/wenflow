@@ -86,7 +86,27 @@ function scanCurrent() {
   return findings
 }
 
+/**
+ * 浅克隆（git clone --depth / CI 默认）里 git log --all 只能看到截断后的历史。
+ * 此时报告 findings:0 会把「看不到」伪装成「没有泄漏」——基线里的历史凭据正好在 graft 之前。
+ * 因此历史模式必须 fail-closed：要求完整历史（CI 的 quality-check.yml 已配 fetch-depth: 0）。
+ */
+function assertFullHistoryAvailable() {
+  let shallow = '';
+  try {
+    shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8' }).trim();
+  } catch (error) {
+    console.error(`[secret-scan] history scan refused: unable to determine whether this clone is shallow (${error instanceof Error ? error.message : String(error)}).`);
+    process.exit(1);
+  }
+  if (shallow === 'true') {
+    console.error('[secret-scan] history scan refused: this is a shallow clone, so full history cannot be verified. Run `git fetch --unshallow` (or clone without --depth) and retry.');
+    process.exit(1);
+  }
+}
+
 function scanHistory() {
+  assertFullHistoryAvailable();
   // `--no-textconv`：Git for Windows 会按 .gitattributes 调用 astextplain/docx2txt 渲染二进制 diff，
   // 本机未装 docx2txt 时 execFileSync 直接抛错；历史扫描只看文本行，不需要 textconv。
   // 全仓历史 patch 实测已超过 256MB，maxBuffer 必须是有限但足够的上限，否则 ENOBUFS 冒充扫描失败。

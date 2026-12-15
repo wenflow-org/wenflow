@@ -150,6 +150,13 @@ export interface ModelDefinition {
    */
   reasoningReserveTokens?: number;
   /**
+   * 上游是否真的执行 `thinking:{type:'disabled'}`（默认 true = 标准 OpenAI 行为）。
+   * 2026-12-15 实测 newapi 上 agnes-2.5-flash / muse-ember-1.1 接受该字段但仍默认思考
+   * （reasoning tokens 照烧、小预算下正文仍为空）——这类模型声明 false 后，
+   * thinking-retry-policy 不再把「关思考重试」当兜底（见 doc/MODEL_GATEWAY_DESIGN.md §4.5）。
+   */
+  canDisableThinking?: boolean;
+  /**
    * 本地并发上限（同模型同时进行的上游请求数）。未配置 = 不限（默认）。
    * 超限与上游 429 同构，交回统一退避链路；见 doc/MODEL_GATEWAY_DESIGN.md §4.6。
    */
@@ -281,7 +288,9 @@ function buildEmbeddedFallback(): RegistrySnapshot {
     },
     {
       id: 'agnes-2.5-flash', label: 'Agnes 2.5 Flash', tier: 'chat', provider: 'agnes', providerId: 'platform',
-      supportsThinking: false,
+      supportsThinking: true, reasoningEfforts: ['low', 'medium', 'high'],
+      maxOutputTokens: 65536, defaultMaxTokens: 32768,
+      reasoningReserveTokens: 8192, canDisableThinking: false,
       description: '轻量快速模型（同族旧档）'
     }
   ];
@@ -416,6 +425,7 @@ function parseModelEntry(providerId: string, providerName: string, endpoint: { b
     ...(b.maxOutputTokens != null ? { maxOutputTokens: asNumber(b.maxOutputTokens, 'maxOutputTokens', where) } : {}),
     ...(b.defaultMaxTokens != null ? { defaultMaxTokens: asNumber(b.defaultMaxTokens, 'defaultMaxTokens', where) } : {}),
     ...(b.reasoningReserveTokens != null ? { reasoningReserveTokens: asNumber(b.reasoningReserveTokens, 'reasoningReserveTokens', where) } : {}),
+    ...(typeof b.canDisableThinking === 'boolean' ? { canDisableThinking: b.canDisableThinking } : {}),
     ...(b.maxParallelRequests != null ? { maxParallelRequests: asNumber(b.maxParallelRequests, 'maxParallelRequests', where) } : {}),
     ...(b.pricing != null ? { pricing: asPricing(b.pricing, where) } : {}),
     ...(typeof b.description === 'string' && b.description.trim() ? { description: b.description.trim() } : {}),

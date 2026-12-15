@@ -15,15 +15,19 @@
  * 选型依据（实测）：officeparser 纯 JS、无原生依赖、无外发；结构保留与 markitdown 持平或更好
  * （pptx 标题 27/24 对 27/25），且**无文本层样本快 36 倍**（3.7s 对 133.7s）。
  */
-import { parseOffice } from 'officeparser';
+import { parseOffice, type SupportedFileType } from 'officeparser';
 import {
   MAX_ANCHORS,
   MAX_STORED_MARKDOWN_CHARS,
+  MAX_TABLE_CELLS,
   MAX_UPLOAD_BYTES,
+  MAX_ZIP_ENTRIES,
   PARSE_TIMEOUT_MS,
   PLAIN_TEXT_EXTS,
   classifyDocumentExtension,
+  decodePlainTextBuffer,
   detectDocumentFormatMismatch,
+  resolveMaxUncompressedBytes,
   evaluateTextLayer,
   gatePageCountForFormat,
   getDocumentExt,
@@ -178,14 +182,30 @@ function reject(ext: string, reason: DocumentRejectReason, format = ''): ParsedD
   };
 }
 
-function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T> {
+/**
+ * 超时并**主动取消**（S-6）：旧实现只 race 不取消，超时后 officeparser 的 ZIP 解压 / PDF 逐页解析
+ * 仍在后台吃 CPU/内存。officeparser v8 支持 abortSignal（ZIP 解压期间、PDF 页间检查），
+ * 到点先 abort 再让调用方拿到 PARSE_TIMEOUT。
+ */
+function withTimeout<T>(task: Promise<T>, timeoutMs: number, controller?: AbortController): Promise<T> {
   return new Promise<T>((resolve, rejectPromise) => {
-    const timer = setTimeout(() => rejectPromise(new Error('PARSE_TIMEOUT')), timeoutMs);
+    const timer = setTimeout(() => {
+      try { controller?.abort(); } catch { /* ignore */ }
+      rejectPromise(new Error('PARSE_TIMEOUT'));
+    }, timeoutMs);
     task.then(
       (value) => { clearTimeout(timer); resolve(value); },
       (error) => { clearTimeout(timer); rejectPromise(error); }
     );
   });
+}
+
+/** 从 officeparser 错误提取 ZIP 解压上限相关错误码（ZIP 炸弹命中）。 */
+function decompressionLimitCode(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const issue = (error as { officeIssue?: { code?: unknown } }).officeIssue;
+  const code = issue && typeof issue.code === 'string' ? issue.code : '';
+  return code === 'ZIP_SIZE_LIMIT_EXCEEDED' || code === 'ZIP_ENTRY_COUNT_LIMIT_EXCEEDED' ? code : null;
 }
 
 /**
@@ -206,7 +226,7 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
 
   // 纯文本直读（officeparser 不接 txt/md）
   if ((PLAIN_TEXT_EXTS as readonly string[]).includes(ext)) {
-    const text = Buffer.isBuffer(file) ? file.toString('utf-8') : '';
+    const text = Buffer.isBuffer(file) ? decodePlainTextBuffer(file) : '';
     const evaluated = evaluateTextLayer({ charCount: text.length, pageCount: null });
     if (!evaluated.ok) return reject(ext, evaluated.reason as DocumentRejectReason, 'text');
     // Markdown 从 ATX 标题建锚点；其余纯文本保持无锚点（下游 pack 回退到正文行）
@@ -226,13 +246,26 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
   }
 
   const warnings: string[] = [];
+  // S-6：ZIP 解压上限 + 超时主动 abort（officeparser v8 在解压/页间检查 abortSignal）。
+  const abortController = new AbortController();
+  const parseConfig = {
+    // 扩展名已由 classifyDocumentExtension + 魔数双重确认：显式给 fileType 跳过 file-type 自动探测，
+    // 否则低 decompressionLimits 下 ZIP 类型探测自身会因限额失败而退化成 IMPROPER_BUFFERS，掩盖真实原因。
+    fileType: ext.replace('.', '') as SupportedFileType,
+    abortSignal: abortController.signal,
+    decompressionLimits: {
+      maxUncompressedBytes: resolveMaxUncompressedBytes(),
+      maxZipEntries: MAX_ZIP_ENTRIES,
+      maxTableCells: MAX_TABLE_CELLS,
+    },
+  };
   let ast: AstLike;
   try {
-    ast = (await withTimeout(parseOffice(file), PARSE_TIMEOUT_MS)) as AstLike;
+    ast = (await withTimeout(parseOffice(file, parseConfig), PARSE_TIMEOUT_MS, abortController)) as AstLike;
   } catch (error) {
     const reason: DocumentRejectReason = error instanceof Error && error.message === 'PARSE_TIMEOUT'
       ? 'timeout'
-      : 'parse_failed';
+      : decompressionLimitCode(error) ? 'decompression_limit' : 'parse_failed';
     return reject(ext, reason);
   }
 
@@ -246,13 +279,13 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
 
   let markdown = '';
   try {
-    markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('md')), PARSE_TIMEOUT_MS));
+    markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('md')), PARSE_TIMEOUT_MS, abortController));
   } catch {
     markdown = '';
   }
   if (!markdown) {
     try {
-      markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('text')), PARSE_TIMEOUT_MS));
+      markdown = unwrapToResult(await withTimeout(Promise.resolve(ast?.to?.('text')), PARSE_TIMEOUT_MS, abortController));
     } catch {
       markdown = '';
     }
@@ -260,7 +293,7 @@ export async function parseDocument(file: Buffer | string, filename: string): Pr
 
   let anchors: DocumentAnchor[] = [];
   try {
-    const chunks = await withTimeout(Promise.resolve(ast?.to?.('chunks')), PARSE_TIMEOUT_MS);
+    const chunks = await withTimeout(Promise.resolve(ast?.to?.('chunks')), PARSE_TIMEOUT_MS, abortController);
     anchors = extractAnchors((chunks as Record<string, unknown>)?.value ?? chunks);
   } catch {
     anchors = [];

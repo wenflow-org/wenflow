@@ -23,10 +23,25 @@ export const SCHEMA_HYPOTHESIS_TTL_TURNS = 6;
 interface PendingSignal {
   revision: number;
   active: boolean;
+  /** 写入时刻：信号只在短窗口内有效，session 没有下一回合时由 TTL 清扫，防 Map 无界增长。 */
+  createdAt: number;
 }
 
 /** 进程内待取信号：key=sessionId。晚到即丢（与 turn_observations 同口径）。 */
 const pendingSignals = new Map<string, PendingSignal>();
+const PENDING_SIGNAL_TTL_MS = 30 * 60 * 1000;
+const PENDING_SIGNAL_MAX_ENTRIES = 1000;
+
+function prunePendingSignals(now: number): void {
+  for (const [key, signal] of pendingSignals) {
+    if (now - signal.createdAt > PENDING_SIGNAL_TTL_MS) pendingSignals.delete(key);
+  }
+  while (pendingSignals.size >= PENDING_SIGNAL_MAX_ENTRIES) {
+    const oldestKey = pendingSignals.keys().next().value as string | undefined;
+    if (oldestKey === undefined) break;
+    pendingSignals.delete(oldestKey);
+  }
+}
 
 export interface SchemaHypothesisDetectionInput {
   sessionId: string;
@@ -66,7 +81,9 @@ export function enqueueSchemaHypothesisDetection(
   }, { decideImpl: options.decideImpl ?? decide, timeoutMs })
     .then((result) => {
       if (result?.schemaChangeRequest !== true) return;
-      pendingSignals.set(input.sessionId, { revision: input.revision, active: true });
+      const now = Date.now();
+      prunePendingSignals(now);
+      pendingSignals.set(input.sessionId, { revision: input.revision, active: true, createdAt: now });
       logger.info('[teaching-schema-hypothesis] 检测到改结构请求（异步，下一回合生效）', {
         sessionId: input.sessionId,
         revision: input.revision,
@@ -109,7 +126,8 @@ export function resolveSchemaHypothesisState(input: SchemaHypothesisStateInput):
   const signal = pendingSignals.get(input.sessionId);
   if (signal) {
     pendingSignals.delete(input.sessionId);
-    if (signal.revision === input.previousRevision && signal.active) {
+    if (signal.revision === input.previousRevision && signal.active
+      && Date.now() - signal.createdAt <= PENDING_SIGNAL_TTL_MS) {
       return { active: true, sinceMessages: input.messageCount };
     }
   }

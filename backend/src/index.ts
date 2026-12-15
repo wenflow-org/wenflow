@@ -63,7 +63,13 @@ const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST?.trim() || '127.0.0.1';
 
 const lifecycle = new ApplicationLifecycle();
-const readinessService = new ReadinessService(prisma, systemPrisma, 2000, () => lifecycle.isDraining());
+const readinessService = new ReadinessService(
+  prisma,
+  systemPrisma,
+  2000,
+  () => lifecycle.isDraining(),
+  telemetryPrisma
+);
 const shutdownDeadlineMs = resolveShutdownDeadlineMs(process.env.SHUTDOWN_DEADLINE_MS);
 
 const app = createHttpApp({ lifecycle, readinessService });

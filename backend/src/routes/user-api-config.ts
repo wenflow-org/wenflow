@@ -18,6 +18,7 @@ import { getModelDefaults, isRetiredModelId } from '../config/models.config';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
 import { AppError, BadRequestError, isAppError } from '../core/app-error';
+import { logger } from '../utils/logger';
 
 const SECRET_CONTEXT = 'main.user_api_configs.apiKey';
 
@@ -73,7 +74,7 @@ router.get('/platform-default', async (req, res, next) => {
       next(error);
       return;
     }
-    console.error('[user-api-config] 获取平台默认配置失败:', error);
+    logger.error('[user-api-config] 获取平台默认配置失败:', error);
     next(new AppError('获取平台默认配置失败，请稍后重试', { status: 500, expose: true }));
   }
 });
@@ -258,7 +259,7 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
       });
 
       if (response.status < 200 || response.status >= 300) {
-        console.error('[user-api-config] 获取模型列表失败:', `HTTP ${response.status}: ${response.statusText}`);
+        logger.error('[user-api-config] 获取模型列表失败:', { status: response.status, statusText: response.statusText });
         throw new BadRequestError('获取模型列表失败，请检查端点与密钥配置');
       }
 
@@ -281,7 +282,9 @@ router.post('/models', validateBody(userApiConfigProbeBodySchema), async (req, r
       res.json({ success: true, data: { models } });
     } catch (error) {
       if (isAppError(error)) throw error;
-      console.error('[user-api-config] 获取模型列表失败:', error);
+      // 走 winston（secretRedactionFormat 会脱敏 Bearer/sk-/JWT）：console.error 直接打印
+      // AxiosError，其 config.headers.Authorization 携带解密后的用户 API Key，会明文进 stdout。
+      logger.error('[user-api-config] 获取模型列表失败:', error);
       throw new BadRequestError('获取模型列表失败，请检查端点与密钥配置');
     }
   } catch (error) {
@@ -331,7 +334,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
       });
 
       if (response.status < 200 || response.status >= 300) {
-        console.error('[user-api-config] 测试连接失败:', `HTTP ${response.status}: ${response.statusText}`);
+        logger.error('[user-api-config] 测试连接失败:', { status: response.status, statusText: response.statusText });
         throw new BadRequestError('连接失败，请检查端点与密钥配置');
       }
       
@@ -342,7 +345,7 @@ router.post('/test', validateBody(userApiConfigProbeBodySchema), async (req, res
       });
     } catch (error) {
       if (isAppError(error)) throw error;
-      console.error('[user-api-config] 测试连接失败:', error);
+      logger.error('[user-api-config] 测试连接失败:', error);
       throw new BadRequestError('连接失败，请检查端点与密钥配置');
     }
   } catch (error) {

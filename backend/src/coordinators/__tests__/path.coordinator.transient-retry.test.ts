@@ -35,4 +35,20 @@ describe('isProviderTransientPathError（路径生成瞬态判定）', () => {
     expect(isProviderTransientPathError(null)).toBe(false);
     expect(isProviderTransientPathError(undefined)).toBe(false);
   });
+
+  it('显式 retryable=false / QUOTA_EXHAUSTED 等已分类错误不被 429 消息正则误判为瞬态', () => {
+    // 429 + quota 体：executor 已分类为 QUOTA_EXHAUSTED retryable=false。
+    expect(isProviderTransientPathError({
+      code: 'QUOTA_EXHAUSTED',
+      retryable: false,
+      message: 'API request failed with status 429: {"error":{"message":"You exceeded your current quota"}}',
+    })).toBe(false);
+    expect(isProviderTransientPathError({
+      code: 'AUTH_INVALID',
+      retryable: false,
+      message: 'API request failed with status 429: quota text in body (edge)',
+    })).toBe(false);
+    // 未被显式分类的 429 仍按瞬态重试。
+    expect(isProviderTransientPathError(new Error('API request failed with status 429: too many requests'))).toBe(true);
+  });
 });

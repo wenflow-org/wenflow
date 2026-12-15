@@ -83,7 +83,15 @@ export async function validateSqliteDatabase(
   filePath: string,
   role: DatabaseRole,
   backendRoot: string,
-  expectedMigrationsOverride?: MigrationRecord[]
+  expectedMigrationsOverride?: MigrationRecord[],
+  options: {
+    /**
+     * 升级前备份（T9-01）：库的已应用迁移只要求是当前代码迁移列表的前缀（库落后于代码），
+     * 让「git pull → 备份旧库 → prisma migrate deploy」的标准升级流程可行。
+     * 默认 false：verify / 还原仍需与期望迁移逐条全等；库领先于代码（多于期望）始终拒绝。
+     */
+    allowPendingMigrations?: boolean;
+  } = {}
 ): Promise<{ migrations: MigrationRecord[]; journalMode: string }> {
   const database = await openDatabase(filePath);
   try {
@@ -117,11 +125,20 @@ export async function validateSqliteDatabase(
       SELECT migration_name, checksum, finished_at, rolled_back_at, applied_steps_count
       FROM _prisma_migrations
     `);
-    if (applied.length !== expectedMigrations.length) {
+    if (applied.length > expectedMigrations.length) {
+      throw new Error(`${role} 数据库 migration 数量超出当前代码（库领先于代码，请先升级代码）`);
+    }
+    if (applied.length !== expectedMigrations.length && !options.allowPendingMigrations) {
       throw new Error(`${role} 数据库 migration 数量与当前代码不一致`);
     }
-    const appliedByName = new Map(applied.map(row => [row.migration_name, row]));
-    for (const expected of expectedMigrations) {
+    const appliedByName = new Map(applied.map(row => [String(row.migration_name), row]));
+    if (appliedByName.size !== applied.length) {
+      throw new Error(`${role} 数据库 migration 历史包含重复项`);
+    }
+    // 已应用迁移必须逐条等于期望迁移列表的前缀：名称 / checksum / 完成状态 / 步骤数全部核对。
+    // 允许前缀时（allowPendingMigrations），库里多出来的未知迁移会因长度/名称对不上而失败。
+    const expectedForApplied = expectedMigrations.slice(0, applied.length);
+    for (const expected of expectedForApplied) {
       const actual = appliedByName.get(expected.name);
       if (!actual || actual.checksum !== expected.checksum
         || !actual.finished_at || actual.rolled_back_at || Number(actual.applied_steps_count) <= 0) {
@@ -130,7 +147,8 @@ export async function validateSqliteDatabase(
     }
     const journal = await queryAll<{ journal_mode?: string }>(database, 'PRAGMA journal_mode');
     return {
-      migrations: expectedMigrations,
+      // 备份 manifest 记录库中真实已应用的迁移（而非当前代码里尚未应用的）。
+      migrations: expectedForApplied,
       journalMode: String(journal[0]?.journal_mode || 'unknown').toLowerCase()
     };
   } finally {

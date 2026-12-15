@@ -8,7 +8,7 @@
  *
  * 安全与成本：
  * - 默认 **dry-run**，只打印计划，不发请求；必须显式 `--live`（或 LIVE_LLM=1）才花钱；
- * - 每次调用 max_tokens ≤ 64，默认模型优先选最便宜的已注册 chat 模型；
+ * - 每次请求声明的 max_tokens ≤ 256（默认 32）；推理模型的网关请求会再叠加 reasoningReserveTokens，报告逐条记录实际 wire 值；
  * - 全部用例合计约 5 次调用、几百 token，成本可忽略；
  * - 不写业务表（callPrompt 会写 prompt_call_logs 遥测，这是正常调用链行为）。
  *
@@ -40,6 +40,10 @@ interface CaseResult {
   durationMs: number;
   usage?: { prompt?: number; completion?: number; total?: number };
   responseModel?: string | null;
+  /** 实际发到上游的 max_tokens（gateway 用例从 onWireRequest 捕获；composer 未捕获） */
+  sentMaxTokens?: number;
+  /** 实际发到上游的 thinking.type（未发 = null） */
+  sentThinking?: string | null;
   prompt: string;
   answerPreview: string;
   detail?: string;
@@ -125,32 +129,46 @@ interface WireSnapshot {
   roles: string[];
   hasSystem: boolean;
   firstUserPreview: string;
+  maxTokens?: number;
+  thinking?: string | null;
 }
 
 async function gatewayCall(
   model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  maxTokens: number,
   extra: Record<string, unknown> = {}
 ): Promise<{ content: string; responseModel: string | null; usage?: CaseResult['usage']; raw: any; wire?: WireSnapshot }> {
   let wireBody: any = null;
-  const response: any = await getAPIGateway().execute(
-    {
-      model,
-      temperature: 0,
-      max_tokens: 32,
-      messages,
-      ...extra,
-    } as any,
-    { skillId: 'live-contract-smoke', action: 'gateway-call' } as any,
-    {
-      traceId: `live-smoke-${randomUUID()}`,
-      // 探针不要用生产重试预算：429 时网关内部连打 4 次只会更快耗光免费额度。
-      // 单次尝试 + 本脚本的 10s 退避重试，对上游更友好，也更容易定位真实契约问题。
-      retryBudget: createRetryBudget({ maxTransportRetries: 0, maxUpstreamAttempts: 1 }),
-      // 测试缝：直接拿到最终请求体，断言 wire format 不再靠猜
-      onWireRequest: (body: any) => { wireBody = body; },
-    } as any
-  );
+  let response: any;
+  try {
+    response = await getAPIGateway().execute(
+      {
+        model,
+        temperature: 0,
+        max_tokens: maxTokens,
+        messages,
+        ...extra,
+      } as any,
+      { skillId: 'live-contract-smoke', action: 'gateway-call' } as any,
+      {
+        traceId: `live-smoke-${randomUUID()}`,
+        // 探针不要用生产重试预算：429 时网关内部连打 4 次只会更快耗光免费额度。
+        // 单次尝试 + 本脚本的 10s 退避重试，对上游更友好，也更容易定位真实契约问题。
+        retryBudget: createRetryBudget({ maxTransportRetries: 0, maxUpstreamAttempts: 1 }),
+        // 测试缝：直接拿到最终请求体，断言 wire format 不再靠猜
+        onWireRequest: (body: any) => { wireBody = body; },
+      } as any
+    );
+  } catch (error) {
+    // 失败时也把已发出的 wire 预算挂到 error 上，报告照样能显示「实际发了多少」
+    if (wireBody) {
+      const wireInfo = error as { sentMaxTokens?: number; sentThinking?: string | null };
+      if (typeof wireBody.max_tokens === 'number') wireInfo.sentMaxTokens = wireBody.max_tokens;
+      wireInfo.sentThinking = wireBody.thinking?.type ?? null;
+    }
+    throw error;
+  }
   const wire: WireSnapshot | undefined = wireBody
     ? {
         roles: Array.isArray(wireBody.messages) ? wireBody.messages.map((m: any) => String(m?.role)) : [],
@@ -160,6 +178,8 @@ async function gatewayCall(
             (Array.isArray(wireBody.messages) ? wireBody.messages.find((m: any) => m?.role === 'user')?.content : '') ?? ''
           )
         ),
+        maxTokens: typeof wireBody.max_tokens === 'number' ? wireBody.max_tokens : undefined,
+        thinking: wireBody.thinking?.type ?? null,
       }
     : undefined;
   return {
@@ -172,12 +192,14 @@ async function gatewayCall(
 }
 
 function errorResult(name: string, hard: boolean, prompt: string, error: unknown): CaseResult {
-  const record = (error ?? {}) as { message?: string; code?: string };
+  const record = (error ?? {}) as { message?: string; code?: string; sentMaxTokens?: number; sentThinking?: string | null };
   return {
     name,
     hard,
     status: 'error',
     durationMs: 0,
+    ...(typeof record.sentMaxTokens === 'number' ? { sentMaxTokens: record.sentMaxTokens } : {}),
+    ...(record.sentThinking !== undefined ? { sentThinking: record.sentThinking } : {}),
     prompt,
     answerPreview: '',
     detail: `${record.code ? `${record.code}: ` : ''}${record.message || String(error)}`.slice(0, 240),
@@ -219,7 +241,7 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
       const { value, durationMs } = await timed(() => withTransientRetry(() => gatewayCall(model, [
         { role: 'system', content: `You are a contract probe. ${prompt}` },
         { role: 'user', content: 'Reply now.' },
-      ])));
+      ], maxTokens)));
       const ok = systemArrived(value.content) && value.wire?.hasSystem === false;
       results.push({
         name: 'gateway.system_contract',
@@ -228,6 +250,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         durationMs,
         usage: value.usage,
         responseModel: value.responseModel,
+        sentMaxTokens: value.wire?.maxTokens,
+        sentThinking: value.wire?.thinking ?? null,
         prompt,
         answerPreview: preview(value.content),
         detail: ok
@@ -249,7 +273,7 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         { role: 'user', content: 'What is the secret word?' },
         { role: 'assistant', content: 'I will answer on the next turn.' },
         { role: 'user', content: 'Now answer with the secret word only.' },
-      ])));
+      ], maxTokens)));
       const ok = value.content.toUpperCase().includes(SECRET);
       results.push({
         name: 'gateway.history_secret',
@@ -258,6 +282,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         durationMs,
         usage: value.usage,
         responseModel: value.responseModel,
+        sentMaxTokens: value.wire?.maxTokens,
+        sentThinking: value.wire?.thinking ?? null,
         prompt,
         answerPreview: preview(value.content),
         detail: ok
@@ -276,7 +302,7 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
     try {
       const { value, durationMs } = await timed(() => withTransientRetry(() => gatewayCall(model, [
         { role: 'user', content: prompt },
-      ], { stream: true })));
+      ], maxTokens, { stream: true })));
       const ok = value.content.trim().length > 0;
       results.push({
         name: 'gateway.stream',
@@ -285,6 +311,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         durationMs,
         usage: value.usage,
         responseModel: value.responseModel,
+        sentMaxTokens: value.wire?.maxTokens,
+        sentThinking: value.wire?.thinking ?? null,
         prompt,
         answerPreview: preview(value.content),
         detail: ok ? '流式请求被上游接受并聚合返回内容' : '流式返回空内容',
@@ -301,7 +329,7 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
     try {
       const { value, durationMs } = await timed(() => withTransientRetry(() => gatewayCall(model, [
         { role: 'user', content: prompt },
-      ], { response_format: { type: 'json_object' }, top_p: 0.9 })));
+      ], maxTokens, { response_format: { type: 'json_object' }, top_p: 0.9 })));
       let parsedOk = false;
       try {
         const parsed = JSON.parse(value.content);
@@ -314,6 +342,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         durationMs,
         usage: value.usage,
         responseModel: value.responseModel,
+        sentMaxTokens: value.wire?.maxTokens,
+        sentThinking: value.wire?.thinking ?? null,
         prompt,
         answerPreview: preview(value.content),
         detail: parsedOk ? 'response_format 与 top_p 均被接受，返回合法 JSON' : '参数被接受但输出不是目标 JSON',
@@ -326,6 +356,8 @@ async function runCases(args: ParsedArgs, model: string): Promise<CaseResult[]> 
         hard: false,
         status: unsupported ? 'unsupported' : 'error',
         durationMs: 0,
+        ...(typeof error?.sentMaxTokens === 'number' ? { sentMaxTokens: error.sentMaxTokens } : {}),
+        ...(error?.sentThinking !== undefined ? { sentThinking: error.sentThinking } : {}),
         prompt,
         answerPreview: '',
         detail: message.slice(0, 240),
@@ -425,14 +457,14 @@ function renderMarkdown(args: ParsedArgs, model: string, results: CaseResult[], 
     tier: getModelDefinition(model)?.tier ?? null,
     supportsThinking: getModelDefinition(model)?.supportsThinking ?? null,
   })}）`);
-  lines.push(`- max_tokens：${args.maxTokens}`);
+  lines.push(`- max_tokens 参数：${args.maxTokens}（gateway 用例实际发出的 wire 值见下表 sent 列：声明预算 + reasoningReserveTokens，受模型硬上限约束；composer 未捕获）`);
   lines.push(`- 结论：${hardFailed.length === 0 ? '**PASS**（硬用例全过）' : `**FAIL**（${hardFailed.length} 个硬用例未过）`}`);
   lines.push(`- 用量：${totalTokens} tokens，估算 $${totalCost.toFixed(6)}`);
   lines.push('');
-  lines.push('| 用例 | 类型 | 状态 | 耗时 | tokens | 响应模型 | 回答预览 |');
-  lines.push('|---|---|---|---|---|---|---|');
+  lines.push('| 用例 | 类型 | 状态 | 耗时 | tokens | wire max_tokens | wire thinking | 响应模型 | 回答预览 |');
+  lines.push('|---|---|---|---|---|---|---|---|---|');
   for (const r of results) {
-    lines.push(`| ${r.name} | ${r.hard ? '硬' : '软'} | ${r.status} | ${r.durationMs}ms | ${r.usage?.total ?? '—'} | ${r.responseModel ?? '—'} | ${r.answerPreview.replace(/\|/g, '\\|') || '—'} |`);
+    lines.push(`| ${r.name} | ${r.hard ? '硬' : '软'} | ${r.status} | ${r.durationMs}ms | ${r.usage?.total ?? '—'} | ${r.sentMaxTokens ?? '—'} | ${r.sentThinking ?? '—'} | ${r.responseModel ?? '—'} | ${r.answerPreview.replace(/\|/g, '\\|') || '—'} |`);
   }
   lines.push('');
   lines.push('## 明细');
@@ -440,6 +472,7 @@ function renderMarkdown(args: ParsedArgs, model: string, results: CaseResult[], 
     lines.push(`### ${r.name} — ${r.status}`);
     lines.push(`- 提示：${r.prompt}`);
     lines.push(`- 说明：${r.detail ?? '—'}`);
+    lines.push(`- 实际 wire：max_tokens=${r.sentMaxTokens ?? '未捕获'}，thinking=${r.sentThinking ?? '未发送/未捕获'}`);
     lines.push(`- 回答：${r.answerPreview || '—'}`);
     lines.push('');
   }
@@ -448,6 +481,7 @@ function renderMarkdown(args: ParsedArgs, model: string, results: CaseResult[], 
   lines.push('- `gateway.history_secret`：验证 system + 多轮 user/assistant 的顺序没有被打乱。');
   lines.push('- `composer.full_path`：走完整 composer（systemOverride → buildMessages → gateway → 遥测），覆盖 topP/maxTokens 解析链。');
   lines.push('- `gateway.json_and_topp` 为软用例：上游明确报参数不支持时记 unsupported，不判失败。');
+  lines.push('- 报告里的 **wire max_tokens / wire thinking** 来自 `onWireRequest`，是网关最终真正发出去的值（`--max-tokens` 只是声明预算；推理模型会叠加 reasoningReserveTokens）。composer 未捕获 wire 时显示 —。');
   return lines.join('\n');
 }
 
@@ -481,6 +515,7 @@ async function main(): Promise<void> {
       status: r.status,
       ms: r.durationMs,
       tokens: r.usage?.total ?? '—',
+      sentMaxTokens: r.sentMaxTokens ?? '—',
       model: r.responseModel ?? '—',
       answer: r.answerPreview,
     })));

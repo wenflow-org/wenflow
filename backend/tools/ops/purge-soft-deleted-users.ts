@@ -37,8 +37,14 @@
 import 'dotenv/config';
 import prisma from '../../src/config/database';
 import telemetryPrisma, { disconnectTelemetryDatabase, isTelemetryDatabaseSplit } from '../../src/config/telemetry-database';
+import { purgeOwnerMaterials } from '../../src/services/materials/material-store';
 
-/** 10 张无 FK 表：无外键约束，users 级联删除不会波及，必须先手动清 userId 行 */
+/**
+ * 无 FK 表：无外键约束（或有 FK 但指向同样无 users 外键的父表），users 级联删除不会波及，
+ * 必须先手动清 userId 行。
+ * 注意：concepts / concept_aliases / concept_edges / learning_pmc_checkpoints 是用户级学习记忆，
+ * user_sessions / login_attempts 是会话与登录审计——均无 users 外键，漏一张就会在硬删后残留。
+ */
 const FK_LESS_TABLES = [
   'memory_traces',
   'learner_evidence',
@@ -49,7 +55,13 @@ const FK_LESS_TABLES = [
   'llm_execution_attempts',
   'domain_event_outbox',
   'prediction_records',
-  'misconception_ledger'
+  'misconception_ledger',
+  'learning_pmc_checkpoints',
+  'concept_edges',
+  'concept_aliases',
+  'concepts',
+  'user_sessions',
+  'login_attempts'
 ] as const;
 
 /**
@@ -108,6 +120,8 @@ export interface PurgeResult {
   tableTotals: Record<string, number>;
   /** 每用户每表行数 */
   perUser: Record<string, Record<string, number>>;
+  /** 每用户删除的资料文件数（磁盘目录 data/uploads/materials/<userId>；dry-run 为空） */
+  materialsDeleted: Record<string, number>;
 }
 
 /** purge 所需的数据库访问面（可注入，便于单测断言删除调用） */
@@ -138,7 +152,8 @@ export interface PurgeTelemetryDatabase {
 export async function purgeSoftDeletedUsers(
   args: PurgeArgs,
   database: PurgeDatabase = prisma as unknown as PurgeDatabase,
-  telemetryDatabase?: PurgeTelemetryDatabase
+  telemetryDatabase?: PurgeTelemetryDatabase,
+  options: { purgeMaterials?: (ownerKey: string) => number } = {}
 ): Promise<PurgeResult> {
   const { before, ids, dryRun } = args;
 
@@ -155,7 +170,7 @@ export async function purgeSoftDeletedUsers(
 
   if (targets.length === 0) {
     console.log('[purge] 无匹配的已软删用户（已清理或过滤条件无命中）');
-    return { targetCount: 0, virtualSkipped: 0, tableTotals: {}, perUser: {} };
+    return { targetCount: 0, virtualSkipped: 0, tableTotals: {}, perUser: {}, materialsDeleted: {} };
   }
 
   // 虚拟学习者保护：跳过并告警，绝不物理清除（虚拟学习者保持物理删除口径，不应出现在软删列表中）
@@ -170,7 +185,7 @@ export async function purgeSoftDeletedUsers(
   }
   if (purgeTargets.length === 0) {
     console.log('[purge] 目标全部为虚拟学习者账号，无可清理用户');
-    return { targetCount: 0, virtualSkipped: virtualIds.size, tableTotals: {}, perUser: {} };
+    return { targetCount: 0, virtualSkipped: virtualIds.size, tableTotals: {}, perUser: {}, materialsDeleted: {} };
   }
 
   const userIds = purgeTargets.map((t) => t.id);
@@ -221,6 +236,23 @@ export async function purgeSoftDeletedUsers(
     }
   }
 
+  // ③b 磁盘资料（data/uploads/materials/<userId>/）：无 FK 可级联，必须在 DB 删除成功后显式清理。
+  // 与虚拟学习者级联删除（virtual-cleanup）同一口径：事务/DB 落定后再删文件，失败只告警不阻断。
+  const materialsDeleted: Record<string, number> = {};
+  if (!dryRun) {
+    const purgeMaterials = options.purgeMaterials ?? purgeOwnerMaterials;
+    for (const userId of userIds) {
+      try {
+        materialsDeleted[userId] = purgeMaterials(userId);
+      } catch (error) {
+        materialsDeleted[userId] = 0;
+        console.warn(`[purge] ${userId} 资料目录清理失败（不阻断其余清理）`, {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+
   // ④ 输出统计
   console.log(
     `[purge] mode=${dryRun ? 'dry-run' : 'apply'}${dryRun ? '（只统计未删除；加 --apply 执行清除）' : ''}` +
@@ -234,14 +266,16 @@ export async function purgeSoftDeletedUsers(
       .filter(([, count]) => count > 0)
       .map(([table, count]) => `${table}=${count}`)
       .join(' ');
-    console.log(`  ${t.id}（${t.email || t.name}）deletedAt=${t.deletedAt.toISOString()}${t.deletedBy ? ` deletedBy=${t.deletedBy}` : ''}${detail ? ` · ${detail}` : ''}`);
+    const materialDetail = materialsDeleted[t.id] !== undefined ? ` · materials=${materialsDeleted[t.id]}` : '';
+    console.log(`  ${t.id}（${t.email || t.name}）deletedAt=${t.deletedAt.toISOString()}${t.deletedBy ? ` deletedBy=${t.deletedBy}` : ''}${detail ? ` · ${detail}` : ''}${materialDetail}`);
   }
 
   return {
     targetCount: purgeTargets.length,
     virtualSkipped: virtualIds.size,
     tableTotals,
-    perUser
+    perUser,
+    materialsDeleted
   };
 }
 

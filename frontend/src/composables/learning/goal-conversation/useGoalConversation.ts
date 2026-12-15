@@ -199,7 +199,8 @@ export function useGoalConversation() {
     viewport.narrowMq?.removeEventListener('change', viewport.onNarrowChange);
     // 离页中止在途 SSE：旧实现只停轮询、不 abort 生成，切到学习台后请求仍跑到
     // 90s 停滞 / 10min 总闸，服务端把这轮生成跑完（计费+占槽位），结果写进已卸载实例。
-    live.stop();
+    // 离页只用「卸载中止」：不置 userStopped/failed，避免返回同一会话时残留「已停止」锁住输入框。
+    live.abortForUnmount();
     // 离页/刷新前把在途草稿落盘（防抖窗口内未落的那一版）
     inputApi.stopDraftTimer();
     inputApi.saveDraft();
@@ -218,6 +219,7 @@ export function useGoalConversation() {
     proposal.proposalSnapshot.value = null;
     proposal.readOnlyReview.value = false;
     proposal.confirmError.value = false;
+    proposal.confirmErrorText.value = '';
     inputApi.input.value = '';
     // 挂载列表归零（资料跟路径生成走）：新目标干净起步，旧资料不会静默跟到下一次生成
     materials.attachedMaterials.value = [];
@@ -298,6 +300,7 @@ export function useGoalConversation() {
     reviewVisible: proposal.reviewVisible,
     reviewProposal: proposal.reviewProposal,
     confirmError: proposal.confirmError,
+    confirmErrorText: proposal.confirmErrorText,
     proposalDismissed: proposal.proposalDismissed,
     proposalReviewRequested: proposal.proposalReviewRequested,
     showProposal: proposal.showProposal,

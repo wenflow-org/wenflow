@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 全新部署健康中心自检：空库 → 双库迁移 → 冷启动 → 管理员登录 → 断言健康中心全绿。
+ * 全新部署健康中心自检：空库 → 三库迁移（主/系统/遥测）→ 冷启动 → 管理员登录 → 断言健康中心全绿。
  *
  * 为什么要有它：本地健康中心是绿的，可能只是因为我们这台机器的库攒了历史状态。
  * 别人 git clone 后 `npm run dev`，健康中心必须同样全绿——这只能靠「从空库真起一次」
@@ -119,12 +119,16 @@ async function main() {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const logPath = join(workDir, 'backend.log');
+  // 独立遥测库：必须用绝对 file URL（telemetry CLI 按 prisma/telemetry 解析相对路径，
+  // 运行期遥测客户端按 backend/prisma 解析——两侧锚点不同，相对路径会分裂成两个文件）。
+  const telemetryDbPath = join(workDir, 'telemetry.db').replace(/\\/g, '/');
   const env = {
     ...process.env,
     NODE_ENV: 'development',
     PORT: String(port),
     DATABASE_URL: `file:./${base}/main.db`,
     SYSTEM_DATABASE_URL: `file:../${base}/system.db`,
+    TELEMETRY_DATABASE_URL: `file:${telemetryDbPath}`,
     JWT_SECRET: process.env.JWT_SECRET || randomBytes(48).toString('base64'),
     SECRET_ENCRYPTION_CURRENT_KEY_ID: 'fresh-health',
     SECRET_ENCRYPTION_KEYS: `fresh-health:${randomBytes(32).toString('base64')}`,
@@ -145,9 +149,10 @@ async function main() {
   let child = null;
   let logFd = null;
   try {
-    log(`空库迁移（${base}）`);
+    log(`空库三库迁移（${base}）`);
     run(process.execPath, [prismaBin, 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'], env);
     run(process.execPath, [prismaBin, 'migrate', 'deploy', '--schema', 'prisma/system/schema.prisma'], env);
+    run(process.execPath, [prismaBin, 'migrate', 'deploy', '--schema', 'prisma/telemetry/schema.prisma'], env);
 
     log(`冷启动（port ${port}）`);
     logFd = openSync(logPath, 'a');

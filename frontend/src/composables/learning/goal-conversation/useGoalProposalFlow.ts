@@ -93,26 +93,33 @@ export function useGoalProposalFlow(
      也不报秒数（2026-11-06 用户裁定）。超时档改说「可停止等待、稍后查看」，
      与停止语义（只中止本页等待，不取消后台任务）一致。 */
   const confirmError = ref(false);
+  /** 确认失败的用户可读原因（服务端 409 原文 / 超时 / 网络）：不再只剩笼统「确认失败」。 */
+  const confirmErrorText = ref('');
   /** 确认提交中（2026-12-05）：弹窗不卸载，主按钮原位变加载态。
      此前 doConfirm 先切 phase='generating'、回包后再落回 'preview'——而 confirmed 回包
      已清空 live.proposal，preview 分支无内容可渲染，浮层整块消失，等 learningPath 落地
      才被 watcher 重新拉起，这是「闪一下窗口」的根因。 */
   async function doConfirm() {
     if (live.sending || confirming.value) return;
+    // 同一逻辑确认的失败重试复用上一轮幂等键：服务端若已受理则只重放结果，避免重复建路。
+    const retryKey = confirmError.value ? live.getRetryKey() : undefined;
     confirmError.value = false;
+    confirmErrorText.value = '';
     // 生成/完成面板取代审阅卡（浮层从审阅态切到进度态，不被 dismissed 拦住）
     autoOpenDone.value = true;
     proposalDismissed.value = false;
     phase.value = 'preview';
     confirming.value = true;
     try {
-      await live.confirm();
+      await live.confirm(retryKey);
       // 成功后不再回 preview：路径已创建（骨架可能仍在生成），统一进 done 面板。
       // 回包到 learningPath 落地之间只有这一种状态，浮层全程不卸载。
       phase.value = 'done';
       proposalReviewRequested.value = false;
-    } catch {
+    } catch (e) {
       confirmError.value = true;
+      const detail = (live.failedMessage || (e instanceof Error ? e.message : '') || '').trim();
+      confirmErrorText.value = detail || '确认失败，请重试。';
       proposalReviewRequested.value = true;
     } finally {
       confirming.value = false;
@@ -223,6 +230,7 @@ export function useGoalProposalFlow(
     reviewVisible,
     reviewProposal,
     confirmError,
+    confirmErrorText,
     proposalDismissed,
     proposalReviewRequested,
     showProposal,

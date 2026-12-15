@@ -37,10 +37,14 @@ Update a baseline only in the same change that removes debt; never regenerate on
 5. Scan the current tree and all reachable Git refs again.
 6. Do not test a suspected leaked credential by sending a live API request from a developer machine.
 
-Known historical credential fingerprints requiring provider-side revocation and verification:
+Known historical credential fingerprints requiring provider-side revocation and verification
+(same five entries as the history allowlist in `.secret-scan-baseline.json`; all must be revoked/rotated):
 
 - `fcbc76263741`
 - `b940ad0f5a28`
+- `17c55e919064`
+- `fe378c96ef44`
+- `4800af1fb4d4`
 
 ## Database Backups
 

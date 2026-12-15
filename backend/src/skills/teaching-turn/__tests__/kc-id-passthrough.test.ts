@@ -113,19 +113,41 @@ describe('teaching-turn 归一化 · kcId 透传（#94 写入侧稳定键）', (
     expect(teaching.analysis.ktEstimate.recommendation).toBe('scaffold');
   });
 
-  it('非法 kcId（非字符串/空白/超长）被丢弃或截断，不污染稳定键', async () => {
+  it('非法 kcId（非字符串/空白/超长）与不在 taskKcs 的伪造 kcId 一律丢弃，不污染稳定键（T7-02）', async () => {
     const teaching = await runWithKnowledge({
       currentPoint: '光反应',
       points: [
         { name: '光反应', kcId: 123, status: 'learning', progress: 60 },
         { name: '暗反应', kcId: '   ', status: 'learning', progress: 20 },
         { name: '卡尔文循环', kcId: 'x'.repeat(300), status: 'learning', progress: 10 },
+        { name: '暗反应', kcId: 'kc-9z', status: 'learning', progress: 30 },
       ],
     });
 
     const points = teaching.knowledge.points;
     expect(points[0]).not.toHaveProperty('kcId');
     expect(points[1]).not.toHaveProperty('kcId');
-    expect(points[2].kcId).toHaveLength(120);
+    expect(points[2]).not.toHaveProperty('kcId');
+    // kc-9z 不在本课 scenario.taskKcs（kc-1a / kc-2b）里：是伪造/串台键，必须丢弃（按名字回落）
+    expect(points[3]).not.toHaveProperty('kcId');
+  });
+
+  it('ktEstimate 的 kcId 同样要求属于 taskKcs；串台的 kcId 被丢弃', async () => {
+    const teaching = await runWithKnowledge(
+      { currentPoint: '光反应', points: [] },
+      {
+        ktEstimate: {
+          conceptMastery: [
+            { conceptKey: '暗反应', kcId: 'kc-1a', mastery: 0.4, evidence: '学生把暗反应说成光反应' },
+            { conceptKey: '光反应', kcId: 'kc-2b', mastery: 0.5, evidence: '串台键' },
+            { conceptKey: '光反应', kcId: 'kc-1a', mastery: 0.6, evidence: '合法键' },
+          ],
+        },
+      },
+    );
+    const kt = teaching.analysis.ktEstimate.conceptMastery;
+    expect(kt[0]).not.toHaveProperty('kcId');
+    expect(kt[1]).not.toHaveProperty('kcId');
+    expect(kt[2].kcId).toBe('kc-1a');
   });
 });

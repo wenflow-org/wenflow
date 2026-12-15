@@ -10,6 +10,7 @@
  * 不 import executor.ts；只依赖 GatewayExecutionError / RetryBudget 类型。
  */
 import { GatewayExecutionError } from './failure-classification';
+import { getModelDefinition } from '../../config/models.config';
 import type { RetryBudget } from './retry-budget';
 import type { ChatRequest } from './types';
 
@@ -29,8 +30,41 @@ const RETRY_DISABLE_THINKING_CODES: ReadonlySet<string> = new Set([
   'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT', 'ATTEMPT_TIMEOUT'
 ]);
 
-export function shouldDisableThinkingOnRetry(errorCode: string | null | undefined): boolean {
-  return RETRY_DISABLE_THINKING_CODES.has(String(errorCode || ''));
+/**
+ * 只有「预算被推理吃光」的截断类失败，在模型关不掉思考时才值得加预算重试。
+ * ATTEMPT_TIMEOUT 加预算只会让一次慢请求可能跑更久，保持原样重试（不关思考、不抬预算）。
+ */
+const RETRY_RAISE_BUDGET_CODES: ReadonlySet<string> = new Set([
+  'TRUNCATED_EMPTY_OUTPUT', 'TRUNCATED_OUTPUT'
+]);
+
+/**
+ * 模型是否真的能靠 `thinking:{type:'disabled'}` 关掉思考。
+ * 未登记 / 未声明该字段 → true（保持历史行为：重试可关思考）；
+ * 声明 `canDisableThinking:false` → false（2026-12-15 实测 newapi 上 agnes-2.5-flash /
+ * muse-ember-1.1 接受 disabled 但仍返回 reasoning tokens，正文照样被吃空）。
+ */
+export function canDisableThinking(modelId: string | null | undefined): boolean {
+  const id = String(modelId || '').trim();
+  if (!id) return true;
+  return getModelDefinition(id)?.canDisableThinking !== false;
+}
+
+export function shouldDisableThinkingOnRetry(
+  errorCode: string | null | undefined,
+  modelId?: string | null
+): boolean {
+  return RETRY_DISABLE_THINKING_CODES.has(String(errorCode || '')) && canDisableThinking(modelId);
+}
+
+/**
+ * 模型关不掉思考、且失败是截断/正文为空 → 重试不再发无效的 disabled，改为追加推理预算。
+ */
+export function shouldRaiseThinkingBudgetOnRetry(
+  errorCode: string | null | undefined,
+  modelId?: string | null
+): boolean {
+  return RETRY_RAISE_BUDGET_CODES.has(String(errorCode || '')) && !canDisableThinking(modelId);
 }
 
 /**
@@ -39,6 +73,55 @@ export function shouldDisableThinkingOnRetry(errorCode: string | null | undefine
  */
 export function disableThinkingForRetry(request: ChatRequest): ChatRequest {
   return { ...request, thinking: { type: 'disabled' }, reasoning_effort: undefined };
+}
+
+/**
+ * 关不掉思考的模型（canDisableThinking:false）的定向重试：**不**发 disabled，改为把
+ * 调用方声明的输出预算抬高一个 reasoningReserveTokens。真正上线时 thinking-policy 还会
+ * 再叠一次推理预留并以 maxOutputTokens 封顶，所以一次重试的 wire 预算 = 原预算 + 2×reserve
+ * （受硬上限约束）；每次重试最多 +1 个 reserve，不做无上限翻倍。
+ *
+ * 例：muse-ember-1.1（reserve=8192）max_tokens=32 首趟实际发 8224，仍 TRUNCATED_EMPTY_OUTPUT
+ * 时重试改发 16416（不再发 thinking:{type:'disabled'}）。
+ */
+export function raiseThinkingBudgetForRetry(
+  request: ChatRequest,
+  modelId?: string | null,
+  fallbackMaxTokens?: number
+): ChatRequest {
+  const id = String(modelId || request.model || '').trim();
+  const model = id ? getModelDefinition(id) : undefined;
+  const reserve = model?.reasoningReserveTokens ?? 0;
+  if (!model?.supportsThinking || reserve <= 0) return request;
+  const baseline = typeof request.max_tokens === 'number' && Number.isFinite(request.max_tokens)
+    ? request.max_tokens
+    : fallbackMaxTokens;
+  if (typeof baseline !== 'number' || !Number.isFinite(baseline) || baseline <= 0) return request;
+  // wire 预算 = 声明预算 + reserve（由 thinking-policy 叠加）→ 声明预算最多抬到 hardCap - reserve
+  const declaredCap = typeof model.maxOutputTokens === 'number'
+    ? Math.max(baseline, model.maxOutputTokens - reserve)
+    : Infinity;
+  const next = Math.min(baseline + reserve, declaredCap);
+  if (next <= baseline) return request;
+  return { ...request, max_tokens: next };
+}
+
+/**
+ * 语义失败重试时的请求调整入口（executor 用）：
+ * - 能关思考的模型 → 关思考（历史行为）；
+ * - 关不掉思考的模型 → 截断类错误加预算；超时类错误不动（原样再试）。
+ */
+export function planThinkingRetryRequest(
+  errorCode: string | null | undefined,
+  request: ChatRequest,
+  options: { modelId?: string | null; fallbackMaxTokens?: number } = {}
+): ChatRequest {
+  const modelId = options.modelId || request.model;
+  if (shouldDisableThinkingOnRetry(errorCode, modelId)) return disableThinkingForRetry(request);
+  if (shouldRaiseThinkingBudgetOnRetry(errorCode, modelId)) {
+    return raiseThinkingBudgetForRetry(request, modelId, options.fallbackMaxTokens);
+  }
+  return request;
 }
 
 export interface RetryDecision {

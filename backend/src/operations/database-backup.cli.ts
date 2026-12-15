@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { existsSync } from 'fs';
 import { resolve } from 'path';
-import { createDatabaseBackup, verifyDatabaseBackup } from './database-backup';
+import { createDatabaseBackup, restoreDatabaseBackup, verifyDatabaseBackup } from './database-backup';
 
 if (process.platform !== 'win32') process.umask(0o077);
 
@@ -42,7 +42,26 @@ async function main() {
     console.log(JSON.stringify({ success: true, backupDirectory: resolve(backupDirectory), manifest }));
     return;
   }
-  throw new Error('用法: database-backup.cli create --confirm-quiesced [--output ABSOLUTE_DIR] | verify BACKUP_DIR');
+  if (command === 'restore') {
+    const backupDirectory = process.argv[3];
+    if (!backupDirectory) throw new Error('请提供备份目录');
+    const result = await restoreDatabaseBackup({
+      backupDirectory,
+      backendRoot,
+      databaseUrl: process.env.DATABASE_URL,
+      systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      telemetryDatabaseUrl: process.env.TELEMETRY_DATABASE_URL,
+      confirmQuiesced: process.argv.includes('--confirm-quiesced')
+    });
+    console.log(JSON.stringify({
+      success: true,
+      backupDirectory: result.backupDirectory,
+      restored: result.restored,
+      manifest: result.manifest
+    }));
+    return;
+  }
+  throw new Error('用法: database-backup.cli create --confirm-quiesced [--output ABSOLUTE_DIR] | verify BACKUP_DIR | restore BACKUP_DIR --confirm-quiesced');
 }
 
 main().catch(error => {

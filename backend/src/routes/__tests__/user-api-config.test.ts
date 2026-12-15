@@ -91,6 +91,7 @@ jest.mock('../../services/platform/api-config.service', () => ({
 jest.mock('../../utils/safe-http', () => ({ safeHttpRequest }))
 
 require('../user-api-config')
+const { logger: appLogger } = require('../../utils/logger') as { logger: { error: (...args: unknown[]) => unknown } }
 
 import { runWithContext } from '../../gateway/api-gateway/context'
 
@@ -245,6 +246,28 @@ describe('用户 API 配置连接测试', () => {
     expect(res.body.error.message).toContain('已下线')
     expect(create).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('传输层错误走 logger（脱敏通道）而不是 console.error，避免 AxiosError 携带 Authorization 明文上屏（S-1）', async () => {
+    const transportError = new Error('socket hang up')
+    safeHttpRequest.mockRejectedValue(transportError)
+    const loggerSpy = jest.spyOn(appLogger, 'error').mockImplementation((() => undefined) as unknown as typeof appLogger.error)
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const req = {
+        user: { userId: 'user-1' },
+        body: { endpoint: 'https://provider.example/v1', apiKey: 'user-secret', model: 'test-model' }
+      }
+      const res = createResponse()
+      const next = jest.fn()
+      await routes['POST /test'](req, res, next)
+      expect(res.statusCode).toBe(400)
+      expect(loggerSpy).toHaveBeenCalledWith('[user-api-config] 测试连接失败:', transportError)
+      expect(consoleSpy).not.toHaveBeenCalled()
+    } finally {
+      loggerSpy.mockRestore()
+      consoleSpy.mockRestore()
+    }
   })
 
   it('用户自有端点的未注册模型名照旧透传（不误伤 BYOK）', async () => {

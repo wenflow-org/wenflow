@@ -5,6 +5,7 @@ import learningStateService from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
 import { AppError, UnauthorizedError, ValidationError } from '../core/app-error';
+import { gatewayErrorHttpStatus } from '../utils/gateway-http-status';
 import learningService from '../services/learning/learning.service';
 import {
   isTeachingSessionConflictError,
@@ -256,6 +257,13 @@ export const resolveTeachingError = (error: unknown, fallbackMessage: string): {
   // 类型化错误码优先于中文文案启发式，避免修改错误提示语意外改变 HTTP 状态码契约
   if (hasExplicitClientStatus && code !== 'INTERNAL_ERROR') {
     return { status, code, message };
+  }
+
+  // 网关已分类错误（429/配额/鉴权/地址配置/超时/非 JSON）：按语义状态码与可操作文案透出，
+  // 不能被下方中文文案启发式吞成 500 + 通用 fallback。仅「未识别」的错误继续回落 500。
+  const gateway = gatewayErrorHttpStatus(error);
+  if (gateway) {
+    return gateway;
   }
 
   if (isTeachingSessionConflictError(error)) {
