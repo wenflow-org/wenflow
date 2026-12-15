@@ -368,6 +368,9 @@ export NGINX_PORT
 echo ""
 echo -e "${CYAN}${BOLD}> 构建并启动 Docker 容器...${NC}"
 echo ""
+# 先停掉本项目已有容器再重建：后端运行时持有 SQLite，若 migrate 因 .env/镜像变化被重建，
+# 会与在跑的后端抢锁并报 database is locked。down 不删除数据卷；这里只停本项目容器/网络。
+docker compose down --remove-orphans
 docker compose up -d --build
 
 # ==========================================

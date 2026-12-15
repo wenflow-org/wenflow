@@ -107,7 +107,7 @@ cd backend
 ./docker-start.sh
 ```
 
-说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后执行 `docker compose up -d --build`。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口；非交互模式下若 `INIT_ADMIN_PASSWORD` 未设置，脚本会自动生成并写入强口令，**生成后立即打印一次并在结尾汇总**（即使随后构建/就绪检查失败也能拿到首次登录凭据）；经环境变量传入的口令只写入 `.env`、不在日志回显，也不会被误标为自动生成。
+说明：该脚本会检查 Docker/Compose v2，自动生成 `JWT_SECRET` 与加密密钥环，并交互引导设置管理员口令（留空可自动生成强口令）与可选 `AI_API_KEY`（回车可跳过，启动后进 `/admin` 管理后台界面配置），适配 nginx 端口与 `FRONTEND_URL`/`CORS_ORIGIN` 后先停止本项目已有容器（保留数据卷），再执行 `docker compose up -d --build`，避免重建 migrate 时与运行中的后端争抢 SQLite 锁。支持环境变量非交互传入（`JWT_SECRET`、`AI_API_KEY`、`SECRET_ENCRYPTION_KEYS` 等），也支持 `NGINX_PORT` 覆盖默认 80 端口；非交互模式下若 `INIT_ADMIN_PASSWORD` 未设置，脚本会自动生成并写入强口令，**生成后立即打印一次并在结尾汇总**（即使随后构建/就绪检查失败也能拿到首次登录凭据）；经环境变量传入的口令只写入 `.env`、不在日志回显，也不会被误标为自动生成。
 
 Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
 
