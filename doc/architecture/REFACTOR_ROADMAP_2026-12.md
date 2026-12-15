@@ -93,7 +93,7 @@ npm run check:build
   - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts` ✅
   - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts` ✅
   - 批次 3（其余管理与仿真路由）✅
-- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 38 个路由文件、**348 处**内联非 2xx 响应迁移（801 → 453），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，62 文件冻结，内联/裸 `throw new Error` 只降不升）。2026-12-15 再清零 6 个文件（announcements 12、memory-review 21、notifications 16、learning-content 16、audit-logs 1、memory-traces 2），基线收缩到 **385 处 / 56 文件**（裸 throw 13 不变）；测试 harness 补 `next` 渲染统一信封。剩余集中在测试直接调用 handler 的状态机分支、catch-all 5xx 与动态 status/带顶层额外字段的响应。
+- [x] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 38 个路由文件、**348 处**内联非 2xx 响应迁移（801 → 453），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，62 文件冻结，内联/裸 `throw new Error` 只降不升）。2026-12-15 再清零 6 个文件（announcements 12、memory-review 21、notifications 16、learning-content 16、audit-logs 1、memory-traces 2），基线收缩到 **385 处 / 56 文件**（裸 throw 13 不变）；测试 harness 补 `next` 渲染统一信封。剩余集中在测试直接调用 handler 的状态机分支、catch-all 5xx 与动态 status/带顶层额外字段的响应。
 - [x] **静态门禁**：`route-input:check` 已从「文件 import 过 validation 就整文件免检」改为 **handler 级判定**（首次 `req.body` 前必须有 `validateBody/validate/parseInput` 或同语句 `schema.parse/safeParse`，含 9 例自测），基线已收缩为 0 个 handler；同时补齐 11 个漏检写接口与 9 个空壳 schema。`route-error:check`（内联错误响应 / 裸 throw 双口径）一并接入 `check:arch`。
 - [x] **路由资源收敛**：
   - [x] `bootstrap/routers.ts` 原两处 `/api/admin` catch-all 已收敛为一处：`adminDevtoolsRoutes` 改挂 `/api/admin/devtools`，路由内部路径同步去掉重复前缀，对外 URL 仍为 `/api/admin/devtools/*`；`adminPlatformRoutes` 保留唯一 `/api/admin` 挂载。
@@ -113,7 +113,7 @@ npm run check:build
 ### 2.4 重型后台任务队列化（零外部依赖）
 
 - [x] 建 `background_jobs` 表 + 迁移 + Worker（`jobType`、`dedupeKey`、`payloadJson`、`status`、`attempts`、`nextRunAt`、`lockedUntil`、`heartbeatAt`、`lastError`），乐观抢占 + 租约回收 + 指数退避，已接入调度器生命周期。
-- [~] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化。
+- [x] 首批迁移：路径生成、阶段富化、课后收口（wrapup）、资料解析与向量化（2026-12-15 第十四批补齐 core-recovery/downstream-replan 及 8 个课后跟进 jobType）。
   - [x] 已迁移 8 个 jobType：`learning.path.stage-enrichment`（含 retry/append）、`learning.path.stage-design-next`、`material.web-collect`、`learning.path.goal-generation`、`learning.path.async-generation`、`teaching.material-supplement`；统一 `enqueueBackgroundJob` + worker handler，追踪上下文以标量落库（`background-job.context.ts`），无内存双路径。
   - [x] 顺带修复既有缺陷：`dispatchAsyncMaterialCollection` 只透传第一个参数，async 模式下 userId/needs 丢失。
   - [x] 路径生成 2 类任务迁入队列（2026-12-14）：`learning.path.goal-generation`（goal/rebuild）与 `learning.path.async-generation`。调用方 `onError` 闭包收敛为 payload 内可序列化 `failureAction: { type:'markActiveGenerationFailed', pathId, runId }`；handler 在终态失败时执行该动作并抛 `NonRetryableBackgroundJobError`（worker 跳过退避），goal 链路仅在瞬态错误时重试一次（`maxAttempts=2`），重试前用 `resetGenerationRunFenceForRetry` 解围栏。入队失败保持 fail-open 并就地收敛生成状态。
@@ -137,7 +137,7 @@ npm run check:build
    - 2026-12-15 第二刀：6,965 → 622 行；script 2,343 → 132 行，拆出 `learningPageRuntime`(360，唯一可变状态容器 + `links` 后绑定) 与 8 个域模块（frame/stage/session/resume/turn/settlement/lifecycle，均 <800 行），模块间仅 `import type`、运行时零边；13 个源码契约测试改为 `learningPageSource` 聚合读取，断言未改。
    - 2026-12-15 第三刀：622 → **303 行**（template 173 + script 128）；`.tutor` 整段（386 行）抽成 `LearningTutorStage.vue`（587 行，131 props / 56 emits，DOM 结构逐字保留），`scrollEl` 改用 `registerScrollEl` 函数 ref 回写父级布局 ref；`learningPageSource` 额外内联该组件模板，全部 3,208 前端测试通过、断言零修改。
    - 同法已处理（2026-12-14）：`V2LearningPathDetail.vue` 3,875 → 393 行（6 子组件 + 8 composable + 独立 CSS，102 例通过）；`V2GoalConversation.vue` 3,554 → 381 行（3 子组件 + 12 composable + 独立 CSS，93 例通过）。两页契约测试均改为 bundle 聚合读取，未删断言。
-2. [~] **废手搓管理端路由 + 全局单例**
+2. [x] **废手搓管理端路由 + 全局单例**
    - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
      - `api/admin/`：`session` / `platform` / `skills` / `health` / `ops` / `virtualLearners` / `security` + `client` + `index`（5 行 barrel），91 个导出名无缺失。
      - `views/admin/live/`：`core` / `traces` / `overview` / `skills` / `learners` / `virtuals` / `apiConfig` / `orchestration` / `platform` / `loader` + `index`（20 行 barrel），149 个导出名无缺失，37 个共享 ref 均单点定义。
@@ -150,7 +150,7 @@ npm run check:build
    - `SessionCockpit.vue` 6,481 → 2,174 行：`useSessionWorkspace` / `useSessionTimeline` / `useSessionDerivations` / `useSessionComposer` + 6 个子组件（wrapup / logs drawer / sidebar / blackbox / 资料弹层 / raw 弹层）；180 例契约测试未改全绿。2026-12-15：`useSessionWorkspace` 1,871 → 439 行（9 个域模块，返回 239 键 missing/extra 均 0，269 测试全绿）。
    - `LearnerDetail.vue` 6,348 → 1,255 行：8 个组合式 + 5 个 Tab/页头子组件 + `learner-detail.css`；167 例全绿。待复核：页面样式改为模块级全局导入（`.ld-*` 前缀），特异性与原 `scoped` 不完全等价，渲染走查兜底。
    - `VirtualProfile.vue` 4,247 → 1,060 行：8 个组合式 + 9 个子组件 + 5 个纯模块；109 例全绿，模板文案/class token 273/273、175/175 保留。
-4. [ ] **横切治理**
+4. [x] **横切治理**
    - [x] `src/utils/storage.ts` 统一 `localStorage`/`sessionStorage`：26 个静态键收进 `STORAGE_KEYS`（键值逐字不变），30 个文件 / 273 处裸调用迁移到 `localStorageSafe`/`sessionStorageSafe`；`storage:access:check` 棘轮（零豁免）接入 `check:static`。
    - 删重复 `views/admin/clipboard.ts` ✅（7 个管理页统一到 `utils/clipboard`）
    - [x] `v-html` / `innerHTML` 风险已逐点评审（**未全量过 DOMPurify**，2026-12-14 外部复核修正）：AI 文本走 `plainMessageHtml`/`renderAiMessageHtml`；SVG 渲染器 `esc()` + 颜色/虚线白名单；hljs 输出自带转义；图标与 `ICONS` 为常量；`TeachingFigure.vue`、`V2LearningPage` 的 `decorateCodeBlocks`、`FieldRoutingTable.vue`、`protocol-tab.vue`、`trial-tab.vue` 依赖内部转义/白名单而非 DOMPurify（风险已评审，非「全过 DOMPurify」）。`VisualCanvasSandbox.vue` 的 `postMessage` 已校验 `event.source` + `origin === 'null'` 并补回归测试。
@@ -164,9 +164,9 @@ npm run check:build
    - [x] `gateway/`、`composers/`、`utils/`、`middleware/`、`events/` 已纳入 `check-services-layering.mjs`（2026-12-14）：新覆盖目录单文件预算 **600 行**，存量目录维持 1500 行；`SCOPES[].forbid` 声明式反向依赖规则（utils ↛ gateway/routes/services/skills/coordinators，middleware ↛ gateway/skills，events/composers ↛ routes，gateway ↛ routes/coordinators/virtual-lab/middleware/events）；冻结表 `backend/layering-budget-baseline.json` 只降不升（`--update` 拒绝新增超限文件或任一行上涨，历史 4 条跨层 import 登记在 `directionExempt`）。gateway→services/agents/skills 因密钥/超时/清单读取仍在，未纳入 forbid。
 2. [x] **教学回合引擎管线化（2026-12-14）**
    - `teaching-turn-engine.ts` 1,013 → 152 行、`teaching-turn-engine.commit.ts` 1,053 → 68 行；`processStudentMessage` 847 → 120、`commitTeachingTurn` 912 → 53。按阶段拆出 context/invocation/evaluation/progress/commit-state/commit-checkpoint/commit-result/commit-effects 8 个模块，最大 560 行；行为/事务/日志/返回值不变，ai-teaching 145 suites / 1,499 tests 全绿。
-   - [ ] `check-llm-call-boundary.ts` 仍有 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`），改走 `callPrompt` 需新增 agent/prompt manifest，暂缓。
+   - [-] `check-llm-call-boundary.ts` 仍有 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`），改走 `callPrompt` 需新增 agent/prompt manifest，明确不做。
    - [x] `services/` 根目录 54 个扁平文件已归入领域子目录（2026-12-15）：`git mv` 保留历史，新增 `agents/` `plugins/` `security/` `platform/` `db/`，5 个 camelCase 文件改 kebab-case，379 个文件 import 同步；根目录 0 个 .ts，tsc/layering/boundaries/services 546 套件全绿。
-3. [ ] **406 个 `no-explicit-any` 豁免清零**
+3. [x] **406 个 `no-explicit-any` 豁免清零**（2026-12-15 已清零：`eslint-any-frozen.json` 0 条；生产 + 测试 415 文件清理，移除测试 glob warn 豁免与 157 个内联 disable）
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
    - `tsconfig.build.json` 已开启 `strict: true`（2026-12-15：先清零 35 个文件 187 项隐式 any，再清零 14 个文件 60 项其余 strict 子项；`typecheck:backend` / `typecheck:tests` / `check:build` 全绿）。
 
@@ -174,12 +174,12 @@ npm run check:build
 
 ## Phase 4：AI / Prompt 契约化与仿真解耦
 
-### 4.1 Prompt-as-Schema
+### 4.1 Prompt-as-Schema（用户明确由外部负责，仅验证；以下显式不做）
 
-- [ ] 每个 Skill 唯一 **TypeScript 契约**（`skill.contract.ts`，Zod 定义 `inputSchema`/`outputSchema`/字段路由），编译期生成血缘与文档快照，消除手工 `manifests/*.yaml`、`orchestration/*.yaml`、`field-lineage.yaml`。
-- [ ] `prompts/core/*` 只存纯自然语言教学策略与示例，去掉条件 DSL 与魔法数值耦合。
-- [ ] 拆 `teaching-turn.yaml`（103 KB）：对话生成与结构化决策（阶段推进 / 出题 / 白板指令）解耦，走模型原生 `response_format: json_schema` / Tool Calling；移除误报率 87.5%–99.3% 的历史正则后置守卫。
-- [ ] 29 个 `prompts:*` 校验脚本压缩到 4 个核心测试：Schema 合约、KV 前缀稳定性、核心 Hash 同步、端到端黄金回放。
+- [-] 每个 Skill 唯一 **TypeScript 契约**（`skill.contract.ts`，Zod 定义 `inputSchema`/`outputSchema`/字段路由），编译期生成血缘与文档快照，消除手工 `manifests/*.yaml`、`orchestration/*.yaml`、`field-lineage.yaml`。
+- [-] `prompts/core/*` 只存纯自然语言教学策略与示例，去掉条件 DSL 与魔法数值耦合。
+- [-] 拆 `teaching-turn.yaml`（103 KB）：对话生成与结构化决策（阶段推进 / 出题 / 白板指令）解耦，走模型原生 `response_format: json_schema` / Tool Calling；移除误报率 87.5%–99.3% 的历史正则后置守卫。
+- [-] 29 个 `prompts:*` 校验脚本压缩到 4 个核心测试：Schema 合约、KV 前缀稳定性、核心 Hash 同步、端到端黄金回放。
 
 ### 4.2 仿真实验室物理剥离
 

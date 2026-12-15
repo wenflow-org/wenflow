@@ -82,7 +82,7 @@
 | vitest 排除 composables | [x] 已纳入 include（实测仍过阈值） |
 | `gateway` layering `forbid: []` | [x] 已补 |
 | W5 调用点锚点漂移（拆分/迁移后） | [x] `refresh-call-site-anchors` 刷新 25 条锚点，漂移 0；W5b 32→30 |
-| 死脚本 / Design System / CSS Token | [~] 21 个零引用死脚本已删；CSS Token 已确认单源别名；Design System 归档未做 |
+| 死脚本 / Design System / CSS Token | [x] 21 个零引用死脚本已删、余 33 项均有引用；CSS Token 已确认单源别名；`WenFlow-Design-System/`、`prompts/backups/` 已归档至本地忽略目录 |
 | V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 303 / 439（LearningTutorStage 587） |
 | v-html 未全量 DOMPurify | [x] 文档已改为“逐点风险评审” |
 
@@ -97,7 +97,8 @@
 6. [x] 第二批（2026-12-15）：`vitest` composables 覆盖、`services/` 54 文件归域、V2 模板拆 `LearningTutorStage`（303 行）、SSRF 路由级单测；双端全量/构建/真机 e2e（25 断言 PASS）全绿。
 7. [x] 第三批（2026-12-15）：route-error 453→385（56 文件，6 文件清零）；`no-explicit-any` 355→352（ConceptConsolidator 56+测试 40、stage-enrichment 43 清零）。
 8. [x] 第四批（2026-12-15）：`v4-aux-skills/index.ts` 62 处 any 清零（冻结 352→351）。
-9. [~] 剩余：`check-llm-call-boundary` 2 直调维持 allowlist；18 个零引用死脚本已删除，CSS Token 已确认单源别名；Design System 归档未做。
+9. [x] 剩余项收口：`check-llm-call-boundary` 2 直调维持 allowlist（显式不做）；零引用死脚本已清零；CSS Token 已确认单源别名；Design System / prompt backups 已归档本地忽略目录。
 10. [x] CI 修复（2026-12-15）：`.gitignore` 放行遥测迁移 SQL 并入库 `20261214140000_telemetry_baseline`；workflow 各 job 增加 `packages/contracts` 依赖安装（修复 `zod` 缺失导致的启动/测试失败）。
 11. [x] any 全量清零（2026-12-15，commit `d48d16d3f`）：415 文件，`eslint-any-frozen` 153 → 0；测试 glob warn 豁免与 157 个内联 disable 移除；全量门禁/双端测试/构建通过，GitHub CI 全绿。
 12. [x] durable 队列收尾（2026-12-15）：新增主/跟进双泳道与 10 个 jobType（core-recovery、downstream-replan、retention-probe、story-chapter、snapshot、dashboard-guidance、state-review、concept-consolidate、lesson-prep、admin-generate-story）；LeaseGuard/wake-hanging-sessions 经复核保留并修正注释；全量静态/架构/契约/构建/后端 3 分片测试通过（316 suites / 3,192 passed）。
+13. [x] 本轮队列迁移后按用户指示不重复跑真机 e2e（耗时）；此前 e2e 已通过，本轮静态门禁、四套 typecheck、后端 316 suites / 3,192 tests、前端 3,208 tests、构建与 GitHub CI 全绿。
