@@ -21,9 +21,9 @@ import { withTransaction } from '../../../utils/with-transaction';
 import { parsePathPromptTemplate } from '../learning.helpers';
 import type { DurableDomainEvent } from '../../../events/contracts';
 import {
-  PATH_QUALITY_REVIEW_EVENT_TYPE,
   PATH_REVIEW_REVIEWER_KIND,
   hashPathReviewSnapshot,
+  isPathQualityReviewEvent,
   type PathQualityReviewEventData,
   type PathReviewReviewerKind,
 } from '../../../events/path-quality-review-event';
@@ -330,8 +330,8 @@ async function maybeRunExperiment(params: {
  * 失败会向上抛给 outbox（按既有退避/死信策略重试）；任何路径内容/状态都不在错误路径上修改。
  */
 export async function observePathQualityReview(event: DurableDomainEvent): Promise<void> {
-  if (event.type !== PATH_QUALITY_REVIEW_EVENT_TYPE) return;
-  const data = event.data as PathQualityReviewEventData;
+  if (!isPathQualityReviewEvent(event)) return;
+  const data: PathQualityReviewEventData = event.data;
   if (!data?.pathId || !data.reviewedGenerationRunId) {
     logger.warn('[path-review-observer] 事件载荷缺少 pathId/version，忽略', { eventId: event.id });
     return;

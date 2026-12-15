@@ -26,7 +26,7 @@ router.get('/', async (req, res, next) => {
     const userId = req.user!.userId;
     const configs = await userAgentModelConfigService.getAllByUser(userId);
     res.json({ success: true, data: toSecretSafeResponse(configs) });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -41,7 +41,7 @@ router.get('/:agentId', async (req, res, next) => {
     const userId = req.user!.userId;
     const config = await userAgentModelConfigService.get(userId, req.params.agentId);
     res.json({ success: true, data: toSecretSafeResponse(config || { enabled: false }) });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -73,13 +73,17 @@ router.put('/:agentId', validateBody(agentModelConfigBodySchema), async (req, re
       && !(typeof body.apiKey === 'string' && body.apiKey.trim())) {
       throw new BadRequestError('更换 endpoint 时必须提供新的 apiKey');
     }
-    const input = preserveConfiguredSecret(body, endpointChanged ? { ...existing, apiKey: null } as any : existing as any);
+    const existingRecord = existing as unknown as Record<string, unknown> | null;
+    const input = preserveConfiguredSecret<Record<string, unknown>>(
+      body as Record<string, unknown>,
+      endpointChanged ? { ...existingRecord, apiKey: null } : existingRecord
+    );
     if (endpointChanged && !(typeof body.apiKey === 'string' && body.apiKey.trim())) {
       input.apiKey = null;
     }
     const config = await userAgentModelConfigService.upsert(userId, req.params.agentId, input);
     res.json({ success: true, data: toSecretSafeResponse(config), message: '配置已更新' });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -94,7 +98,7 @@ router.delete('/:agentId', async (req, res, next) => {
     const userId = req.user!.userId;
     await userAgentModelConfigService.delete(userId, req.params.agentId);
     res.json({ success: true, message: '已恢复使用系统默认配置' });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

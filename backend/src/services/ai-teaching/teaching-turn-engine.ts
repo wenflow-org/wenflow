@@ -58,10 +58,10 @@ export async function processStudentMessage(
   peerTriggered: boolean;
   peerMessage?: string;
   peerStrategy?: string | null;
-  lessonPhase?: Record<string, any> | null;
-  supplementaryMaterial?: Record<string, any> | null;
-  promptDebug?: any;
-  peerDebug?: any;
+  lessonPhase?: Record<string, unknown> | null;
+  supplementaryMaterial?: Record<string, unknown> | null;
+  promptDebug?: unknown;
+  peerDebug?: unknown;
   shouldConfirmEnd?: boolean;
   endReason?: 'completion-candidate' | 'learner-requested-end' | null;
   autoEnded?: boolean;
@@ -117,7 +117,7 @@ export async function processStudentMessage(
   const deferredEvidence: Array<{ kind: string; write: () => Promise<unknown> }> = [];
 
   try {
-    const turnCtx: Record<string, any> = {
+    const turnCtx: Parameters<typeof assembleTurnContext>[0] = {
       sessionId,
       message,
       options,

@@ -1,6 +1,18 @@
 // 成就系统定义
 // Achievement Types and Unlock Logic
 
+export interface AchievementStats {
+  completedTasks?: number;
+  currentStreak?: number;
+  completedPaths?: number;
+  totalPaths?: number;
+  masteredConcepts?: number;
+  weekCompletionRate?: number;
+  timeEfficiency?: number;
+  /** 兼容旧统计对象透传字段（成就判定不读取） */
+  ktl?: number;
+}
+
 export interface AchievementDefinition {
   id: string;
   type: 'milestone' | 'streak' | 'completion' | 'mastery' | 'social';
@@ -11,7 +23,7 @@ export interface AchievementDefinition {
   requirement: {
     type: 'task_count' | 'streak_days' | 'path_completion' | 'mastered_concepts' | 'custom';
     value: number | string;
-    condition?: (stats: any) => boolean;
+    condition?: (stats: AchievementStats) => boolean;
   };
 }
 
@@ -119,7 +131,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     requirement: {
       type: 'custom',
       value: 'all_paths_complete',
-      condition: (stats: any) => stats.completedPaths === stats.totalPaths && stats.totalPaths > 0
+      condition: (stats: AchievementStats) => stats.completedPaths === stats.totalPaths && (stats.totalPaths ?? 0) > 0
     }
   },
 
@@ -171,7 +183,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     requirement: {
       type: 'custom',
       value: 'perfect_week',
-      condition: (stats: any) => stats.weekCompletionRate === 1.0
+      condition: (stats: AchievementStats) => stats.weekCompletionRate === 1.0
     }
   },
   {
@@ -183,7 +195,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     requirement: {
       type: 'custom',
       value: 'speed',
-      condition: (stats: any) => stats.timeEfficiency >= 1.5
+      condition: (stats: AchievementStats) => (stats.timeEfficiency ?? 0) >= 1.5
     }
   }
 ];
@@ -193,15 +205,7 @@ export class AchievementSystem {
   /**
    * 检查并解锁成就
    */
-  static checkAchievements(stats: {
-    completedTasks: number;
-    currentStreak: number;
-    completedPaths: number;
-    totalPaths: number;
-    masteredConcepts: number;
-    weekCompletionRate?: number;
-    timeEfficiency?: number;
-  }): AchievementDefinition[] {
+  static checkAchievements(stats: AchievementStats): AchievementDefinition[] {
     const unlocked: AchievementDefinition[] = [];
 
     for (const achievement of ACHIEVEMENTS) {
@@ -218,22 +222,22 @@ export class AchievementSystem {
    */
   private static isAchievementUnlocked(
     achievement: AchievementDefinition,
-    stats: any
+    stats: AchievementStats
   ): boolean {
     const { requirement } = achievement;
 
     switch (requirement.type) {
       case 'task_count':
-        return stats.completedTasks >= requirement.value;
+        return (stats.completedTasks ?? 0) >= Number(requirement.value);
 
       case 'streak_days':
-        return stats.currentStreak >= requirement.value;
+        return (stats.currentStreak ?? 0) >= Number(requirement.value);
 
       case 'path_completion':
-        return stats.completedPaths >= requirement.value;
+        return (stats.completedPaths ?? 0) >= Number(requirement.value);
 
       case 'mastered_concepts':
-        return (stats.masteredConcepts ?? 0) >= requirement.value;
+        return (stats.masteredConcepts ?? 0) >= Number(requirement.value);
 
       case 'custom':
         return requirement.condition?.(stats) || false;
@@ -248,7 +252,7 @@ export class AchievementSystem {
    */
   static getAchievementProgress(
     achievement: AchievementDefinition,
-    stats: any
+    stats: AchievementStats
   ): { current: number; total: number; percentage: number } {
     const { requirement } = achievement;
     let current = 0;

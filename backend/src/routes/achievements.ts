@@ -20,7 +20,7 @@ router.get('/all', async (req, res, next) => {
       success: true,
       data: achievements
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

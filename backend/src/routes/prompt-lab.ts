@@ -59,6 +59,15 @@ import { updateSkillFieldInCoreAndOrchestration } from '../services/prompt-lab/s
 import { deleteSkillFieldFromCoreAndOrchestration } from '../services/prompt-lab/skill-field-delete';
 import promptLabVariantsRouter from './prompt-lab-variants';
 
+function errorMessageForLog(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return String(error);
+}
+
 const router = Router();
 router.use(rejectPromptLabFileMutation);
 
@@ -532,8 +541,8 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
-      } catch (cacheErr: any) {
-        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      } catch (cacheErr) {
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: errorMessageForLog(cacheErr) });
       }
 
       // 操作审计：发布成功快照版本信息（不含 systemPrompt 全文）
@@ -939,8 +948,8 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
         agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
-      } catch (cacheErr: any) {
-        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      } catch (cacheErr) {
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: errorMessageForLog(cacheErr) });
       }
 
       setAuditAfter(res, {

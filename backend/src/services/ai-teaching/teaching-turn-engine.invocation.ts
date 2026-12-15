@@ -26,6 +26,7 @@ import {
 } from './teaching-supplement.service';
 import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 import { getRequestContext } from '../../gateway/api-gateway/context';
+import type { AgentOutput } from '../../agents/protocol';
 import { CHECKPOINT_MAX_ATTEMPTS } from './checkpoint-shared';
 import {
   isCheckpointRetryCoolingDown,
@@ -223,7 +224,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
   // releaseOperation，于是「租约已释放但仍在烧 token」，并发新请求会与幽灵回合双花同一份预算。
   const turnStartedAt = Date.now();
   // let（非 const）：补充材料同轮复调（下方 sync 块）成功时会把整个回合结果换成本轮二次调用产出
-  let turnResult = await withTimeoutSignal(
+  let turnResult = (await withTimeoutSignal(
     (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
       contextEnvelope: {
         schemaVersion: 'context-envelope/v1',
@@ -236,7 +237,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
     }),
     300_000,
     'TEACHING_TURN_TIMEOUT: 教学回合执行超过 300 秒'
-  );
+  )) as AgentOutput;
   if (!turnResult.success) {
     throw new Error(typeof turnResult.error === 'string' ? turnResult.error : turnResult.error?.message || 'TEACHING_TURN_FAILED');
   }
@@ -274,7 +275,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
             streamRequest.onStream?.({ type: 'restart', attempt: 2 });
           }
           try {
-            const recallResult = await withTimeoutSignal(
+            const recallResult = (await withTimeoutSignal(
               (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
                 contextEnvelope: {
                   schemaVersion: 'context-envelope/v1',
@@ -285,7 +286,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
               }),
               300_000,
               'SUPPLEMENT_RECALL_TIMEOUT: 补充材料融合重调超时'
-            );
+            )) as AgentOutput;
             if (recallResult.success) {
               const fused = extractTeachingOutput(recallResult);
               if (fused?.reply) {

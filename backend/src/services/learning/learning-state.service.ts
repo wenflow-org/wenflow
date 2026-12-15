@@ -22,6 +22,7 @@ export * from './learning-state-types';
 export * from './learning-state-advisor';
 
 import prisma from '../../config/database';
+import type { Prisma } from '@prisma/client';
 import { withTransaction } from '../../utils/with-transaction';
 import { logger } from '../../utils/logger';
 // 时钟域：状态写入侧早已用模拟时刻（simulatedNowOr），读取侧的自然衰减必须同口径——
@@ -130,7 +131,7 @@ export class LearningStateService {
     return committedMetricWhere(userId, since, excludedSourceKey, asOf, pathId, includeSynthetic);
   }
 
-  coerceMetrics(input: any, fallbackTimestamp: Date = now()): LearningStateMetrics | null {
+  coerceMetrics(input: unknown, fallbackTimestamp: Date = now()): LearningStateMetrics | null {
     return coerceMetricsInternal(input, fallbackTimestamp);
   }
 
@@ -195,7 +196,7 @@ export class LearningStateService {
       return committedSnapshots;
     }
 
-    const sessionWhere: Record<string, any> = {
+    const sessionWhere: Prisma.teaching_sessionsWhereInput = {
       userId,
       status: 'completed',
       wrapup: { not: null },
@@ -762,7 +763,7 @@ export class LearningStateService {
     options: LearningStateMetricPersistOptions = {}
   ): Promise<void> {
     const data = await this.buildMetricCreateData(userId, metrics, inputs, options);
-    await prisma.learning_metrics.create({ data: data as any });
+    await prisma.learning_metrics.create({ data: data as Prisma.learning_metricsUncheckedCreateInput });
   }
 
   private async buildMetricCreateData(
@@ -770,7 +771,7 @@ export class LearningStateService {
     metrics: LearningStateMetrics,
     _inputs: LSSInputs,
     options: LearningStateMetricPersistOptions = {}
-  ): Promise<Record<string, any>> {
+  ): Promise<Prisma.learning_metricsUncheckedCreateInput> {
     // 2026-10-24 架构优化批 2c：停写 lssHistory。该列唯一真实消费者就是这里的继承链本身
     // （每写一行都 findFirst 上一行、解 JSON、push/slice 再存回），而读侧 getLearningHistory
     // 早已改为从已提交行按 getTrendsSince 现算——继承链只贡献写放大与 O(1) 查询成本。
@@ -835,7 +836,7 @@ export class LearningStateService {
       if (prepared.data.sourceKey) {
         await tx.learning_metrics.deleteMany({ where: { sourceKey: prepared.data.sourceKey } });
       }
-      await tx.learning_metrics.create({ data: prepared.data as any });
+      await tx.learning_metrics.create({ data: prepared.data as Prisma.learning_metricsUncheckedCreateInput });
     }, { label: 'learning-state.commitPreparedMetric' });
   }
 

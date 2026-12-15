@@ -11,6 +11,7 @@ import { applyTurnVisualsPipeline } from './teaching-turn-engine.visuals';
  */
 import { logger } from '../../utils/logger';
 import { executeSkill, peerAgentDefinition } from '../../skills';
+import type { PeerAgentHandlerResult } from '../../skills/teaching-peer-reinforcement';
 import { } from './KnowledgeStateService';
 import { peerTriggerService } from './PeerTriggerService';
 import { CHECKPOINT_MAX_ATTEMPTS } from './checkpoint-shared';
@@ -145,7 +146,7 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
       peerHistory,
     };
     try {
-      const peerResult = await executeSkill(peerAgentDefinition, {
+      const peerResult = (await executeSkill(peerAgentDefinition, {
         input: peerInput,
         context: {
           userId: session.userId,
@@ -157,11 +158,12 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
           principal: { userId: session.userId },
           session: { sessionId: session.id, conversationId: session.id, taskId: session.taskId },
         },
-      });
-      peerMessage = peerResult.internal?.ext?.peer?.message || peerResult.userVisible || '';
-      // 伴学策略与后续追问一并透传（供前端展示「正在用什么学法」与快选追问）
+      })) as PeerAgentHandlerResult;
       const peerExt = peerResult.internal?.ext?.peer || null;
-      peerStrategy = peerExt?.strategy || null;
+      const peerMessageFromExt = typeof peerExt?.message === 'string' ? peerExt.message : '';
+      peerMessage = peerMessageFromExt || peerResult.userVisible || '';
+      // 伴学策略与后续追问一并透传（供前端展示「正在用什么学法」与快选追问）
+      peerStrategy = typeof peerExt?.strategy === 'string' && peerExt.strategy ? peerExt.strategy : null;
       peerFollowUpQuestions = Array.isArray(peerExt?.followUpQuestions)
         ? peerExt.followUpQuestions.filter((q: unknown) => typeof q === 'string' && q.trim())
         : [];

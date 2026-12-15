@@ -64,11 +64,14 @@ export async function handleLearnerEvent(event: DurableDomainEvent): Promise<voi
     // 证据投影仍照做（幂等）；纯路径任务（无 sessionId）不在此列，仍由本消费者刷新。
     const isTeachingTaskCompletion = event.type === 'task:completed' && !!data.sessionId;
     if (!isTeachingTaskCompletion && !PROFILE_ONLY_EVENT_TYPES.has(event.type)) {
+      const pathId = typeof data.pathId === 'string' && data.pathId ? data.pathId : undefined;
+      const milestoneId = typeof data.milestoneId === 'string' && data.milestoneId ? data.milestoneId : undefined;
+      const taskId = typeof data.taskId === 'string' && data.taskId ? data.taskId : undefined;
       await learnerSnapshotRefreshService.refresh({
         userId: event.userId,
-        pathId: data.pathId || undefined,
-        milestoneId: data.milestoneId || undefined,
-        taskId: data.taskId || undefined,
+        pathId,
+        milestoneId,
+        taskId,
         scope: data.pathId ? (data.taskId ? 'teaching' : 'path') : 'global',
         lastEventId: event.id,
         lastEventAt: event.occurredAt,

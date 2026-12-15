@@ -42,6 +42,15 @@ type HealthCenterFixSuccessWire = Omit<Extract<HealthCenterFixResult, { fixed: b
   after: HealthCenterItemWire;
 };
 
+function resolveErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
+
 const router = Router();
 
 /* 一键修复：id（检查项）必填，沿用 String().trim() 口径。 */
@@ -62,8 +71,8 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterReport(db, { skipCache: refresh });
     res.json({ success: true, data: report satisfies HealthCenterReportWire });
-  } catch (error: any) {
-    next(new AppError(error?.message || 'health center check failed', { status: 500, expose: true }));
+  } catch (error: unknown) {
+    next(new AppError(resolveErrorMessage(error, 'health center check failed'), { status: 500, expose: true }));
   }
 });
 
@@ -77,8 +86,8 @@ router.get('/summary', async (req: Request, res: Response, next: NextFunction) =
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await getHealthCenterSummaryReport(db, { skipCache: refresh });
     res.json({ success: true, data: report satisfies HealthCenterSummaryReportWire });
-  } catch (error: any) {
-    next(new AppError(error?.message || 'health center summary failed', { status: 500, expose: true }));
+  } catch (error: unknown) {
+    next(new AppError(resolveErrorMessage(error, 'health center summary failed'), { status: 500, expose: true }));
   }
 });
 
@@ -106,8 +115,8 @@ router.post('/fix', validateBody(healthCenterFixBodySchema), async (req: Request
     }
 
     res.json({ success: true, data: result satisfies HealthCenterFixSuccessWire });
-  } catch (error: any) {
-    next(new AppError(error?.message || 'health fix failed', { status: 500, expose: true }));
+  } catch (error: unknown) {
+    next(new AppError(resolveErrorMessage(error, 'health fix failed'), { status: 500, expose: true }));
   }
 });
 

@@ -12,6 +12,33 @@ import { buildGoalPathVisibleSummary } from './goal-path-visible-summary'
 import { resolveLearnerLoadProfileFromCollectedData } from './learner-load-profile'
 import { assertExistingPathGoalTriageAllowed } from './goal-triage-evidence'
 import learningService from './learning.service'
+import type { GoalFinalPayload, GoalPathRequest } from '../../coordinators/path.coordinator'
+
+interface StoredGoalFinalPayload extends Partial<GoalFinalPayload> {
+  [key: string]: unknown
+  materialIds?: unknown
+}
+
+export interface ParsedPromptTemplate extends Record<string, unknown> {
+  goalFinalPayload?: StoredGoalFinalPayload | null
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function readClarification(value: unknown): unknown {
+  const record = asRecord(value)
+  return record ? record.clarification : undefined
+}
+
+function readMaterials(value: unknown): unknown {
+  const record = asRecord(value)
+  const resources = record ? asRecord(record.resources) : null
+  return resources ? resources.materials : undefined
+}
 
 export interface RegenerablePath {
   id: string
@@ -28,11 +55,11 @@ export interface RegenerablePath {
   deadlineText?: string | null
 }
 
-export function parsePromptTemplate(aiPromptTemplate?: string | null): Record<string, any> | null {
+export function parsePromptTemplate(aiPromptTemplate?: string | null): ParsedPromptTemplate | null {
   if (!aiPromptTemplate) return null
   try {
-    const parsed = JSON.parse(aiPromptTemplate)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    const parsed: unknown = JSON.parse(aiPromptTemplate)
+    return parsed && typeof parsed === 'object' ? parsed as ParsedPromptTemplate : null
   } catch {
     return null
   }
@@ -42,24 +69,28 @@ export function extractStoredSourceConversationId(aiPromptTemplate?: string | nu
   if (!aiPromptTemplate) return undefined
 
   try {
-    const parsed = JSON.parse(aiPromptTemplate)
-    const handoffInputId = typeof parsed?.goalFinalPayload?.sourceConversationId === 'string'
-      ? parsed.goalFinalPayload.sourceConversationId
+    const parsed: unknown = JSON.parse(aiPromptTemplate)
+    const root = asRecord(parsed)
+    const goalFinalPayload = root ? asRecord(root.goalFinalPayload) : null
+    const handoffInputId = typeof goalFinalPayload?.sourceConversationId === 'string'
+      ? goalFinalPayload.sourceConversationId
       : null
     if (handoffInputId) return handoffInputId
 
-    const normalizedInputId = typeof parsed?.normalizedInput?.sourceConversationId === 'string'
-      ? parsed.normalizedInput.sourceConversationId
+    const normalizedInput = root ? asRecord(root.normalizedInput) : null
+    const normalizedInputId = typeof normalizedInput?.sourceConversationId === 'string'
+      ? normalizedInput.sourceConversationId
       : null
     if (normalizedInputId) return normalizedInputId
 
-    const generationStatusId = typeof parsed?.generationStatus?.sourceConversationId === 'string'
-      ? parsed.generationStatus.sourceConversationId
+    const generationStatus = root ? asRecord(root.generationStatus) : null
+    const generationStatusId = typeof generationStatus?.sourceConversationId === 'string'
+      ? generationStatus.sourceConversationId
       : null
     if (generationStatusId) return generationStatusId
 
-    const directId = typeof parsed?.sourceConversationId === 'string'
-      ? parsed.sourceConversationId
+    const directId = typeof root?.sourceConversationId === 'string'
+      ? root.sourceConversationId
       : null
     if (directId) return directId
   } catch {
@@ -75,20 +106,22 @@ export function extractStoredSourceConversationId(aiPromptTemplate?: string | nu
  * 同一条路径的资料集在其生命周期内保持稳定（重扫会因资料库变化悄悄换掉路径资料）。
  * 模板没有资料 pack（或全无 materialId）时返回 undefined：不携带字段 = 沿用存量自动语义。
  */
-export function extractPathMaterialIds(parsed: Record<string, any> | null | undefined): string[] | undefined {
+export function extractPathMaterialIds(parsed: ParsedPromptTemplate | null | undefined): string[] | undefined {
   if (!parsed) return undefined
   const candidates = [
-    parsed?.sceneFraming?.normalizedInput?.resources?.materials,
-    parsed?.normalizedInput?.resources?.materials,
-    parsed?.normalizedInputSnapshot?.resources?.materials,
+    readMaterials(asRecord(parsed.sceneFraming)?.normalizedInput),
+    readMaterials(parsed.normalizedInput),
+    readMaterials(parsed.normalizedInputSnapshot),
   ]
   for (const list of candidates) {
     if (!Array.isArray(list)) continue
     const ids: string[] = []
     for (const entry of list) {
-      const materialId = typeof entry?.pack?.materialId === 'string'
-        ? entry.pack.materialId
-        : (typeof entry?.materialId === 'string' ? entry.materialId : null)
+      const entryRecord = asRecord(entry)
+      const pack = entryRecord ? asRecord(entryRecord.pack) : null
+      const materialId = typeof pack?.materialId === 'string'
+        ? pack.materialId
+        : (typeof entryRecord?.materialId === 'string' ? entryRecord.materialId : null)
       if (materialId && !ids.includes(materialId)) ids.push(materialId)
     }
     if (ids.length > 0) return ids
@@ -108,11 +141,14 @@ export function buildStoredGoalPathRequest(path: RegenerablePath, adjustments?: 
 
   // 澄清契约（2026-11-24）：重试/重生成沿用原契约。此前只带 visibleSummary + 旧身份标签，
   // 契约在重生成时被丢掉 ⇒ rationale 闸门失效、路径退回无契约旧轨。
-  const clarification = (goalFinalPayload as any).clarification
-    ?? parsed?.sceneFraming?.normalizedInput?.clarification
-    ?? parsed?.normalizedInput?.clarification
-    ?? parsed?.normalizedInput?.normalizedInput?.clarification
+  const normalizedInput = asRecord(parsed?.normalizedInput)
+  const clarification = (
+    goalFinalPayload.clarification
+    ?? readClarification(asRecord(parsed?.sceneFraming)?.normalizedInput)
+    ?? readClarification(parsed?.normalizedInput)
+    ?? readClarification(normalizedInput?.normalizedInput)
     ?? null
+  ) as GoalPathRequest['clarification']
 
   return {
     userId: path.userId,
@@ -155,14 +191,15 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
     return null
   }
 
-  let collectedData: Record<string, any> = {}
+  let collectedData: Record<string, unknown> = {}
   try {
-    collectedData = JSON.parse(conversation.collectedData || '{}')
+    collectedData = asRecord(JSON.parse(conversation.collectedData || '{}')) ?? {}
   } catch {
     collectedData = {}
   }
 
   const messages = Array.isArray(collectedData.messages) ? collectedData.messages : []
+  const understanding = asRecord(collectedData.understanding)
 
   return {
     userId: conversation.userId,
@@ -177,18 +214,23 @@ export async function buildGoalPathRequestFromConversation(path: RegenerablePath
       collected: collectedData.collected || {},
     }),
     conversationHistory: messages
-      .map((message: any) => ({
-        role: message?.role === 'user' ? 'user' : 'assistant',
-        content: typeof message?.content === 'string' ? message.content : ''
-      }))
+      .map((message: unknown) => {
+        const entry = asRecord(message)
+        return {
+          role: entry?.role === 'user' ? 'user' : 'assistant',
+          content: typeof entry?.content === 'string' ? entry.content : ''
+        }
+      })
       .filter((message: { role: string; content: string }) => message.content),
     finalUserVisible: typeof collectedData.finalUserVisible === 'string' ? collectedData.finalUserVisible : undefined,
-    structuredData: (collectedData as any)?.structuredData || null,
+    structuredData: (collectedData.structuredData || null) as GoalPathRequest['structuredData'],
     learnerLoadProfile: resolveLearnerLoadProfileFromCollectedData(collectedData),
     // 澄清契约（2026-11-24）：会话存档里有就沿用，重生成不得退回无契约旧轨。
-    ...((collectedData as any)?.clarification ? { clarification: (collectedData as any).clarification } : {}),
-    prerequisiteCheckResults: Array.isArray(collectedData.understanding?.prerequisiteCheckResults)
-      ? collectedData.understanding.prerequisiteCheckResults
+    ...(collectedData.clarification
+      ? { clarification: collectedData.clarification as GoalPathRequest['clarification'] }
+      : {}),
+    prerequisiteCheckResults: Array.isArray(understanding?.prerequisiteCheckResults)
+      ? understanding.prerequisiteCheckResults as GoalPathRequest['prerequisiteCheckResults']
       : null,
     // 重生成锁快照：沿用原路径注入的资料集（显式口径），不再重新扫库
     ...(extractPathMaterialIds(parsePromptTemplate(path.aiPromptTemplate))

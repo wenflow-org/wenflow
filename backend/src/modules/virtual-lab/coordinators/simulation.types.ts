@@ -94,6 +94,7 @@ export interface KnowledgePointState {
 }
 
 export interface LearnerLatentState {
+  [key: string]: unknown;
   understandingLevel?: number;
   perceivedDifficulty?: number;
   confusionLevel?: number;
@@ -146,56 +147,80 @@ export interface GoalConcernPool {
   hidden: string[];
 }
 
+export interface SimulationLogPayload {
+  [key: string]: unknown;
+  welcomeMessage?: unknown;
+  reply?: unknown;
+  aiResponse?: unknown;
+  currentTask?: unknown;
+  currentMilestone?: unknown;
+  emotion?: unknown;
+  userVisible?: unknown;
+  learnerState?: Record<string, unknown> | null;
+  learnerFeedback?: Record<string, unknown> | null;
+}
+
+export interface SimulationGoalState {
+  [key: string]: unknown;
+  stage?: string;
+  collectedData?: unknown;
+  understanding?: {
+    [key: string]: unknown;
+    background?: Record<string, unknown> | null;
+    pain_points?: unknown;
+  } | null;
+  confidence?: number;
+  missingFields?: string[];
+  concernPool?: GoalConcernPool;
+  disclosedConcerns?: string[];
+}
+
+export interface SimulationStoryContext {
+  [key: string]: unknown;
+  storyId?: string | null;
+  title?: string;
+  storyTitle?: string;
+  subject?: string;
+  pathTitle?: string | null;
+  pathSummary?: string | null;
+  sourceType?: string | null;
+  outline?: string;
+  triggerEvent?: string;
+  visibleOpening?: string;
+  hiddenDetails?: string[];
+  misdiagnosis?: string;
+  pressurePoints?: string[];
+  behaviorHooks?: string[];
+  problemKnowledge?: {
+    domainFamiliarity?: 'low' | 'medium' | 'high';
+    knownConcepts?: string[];
+    struggleConcepts?: string[];
+    selfAssessment?: string;
+    hiddenGaps?: string[];
+  };
+  goalSeed?: unknown;
+  disclosurePlan?: unknown;
+}
+
+export interface SimulationLearningState {
+  [key: string]: unknown;
+  currentMilestone?: string;
+  currentTask?: unknown;
+  currentContent?: unknown;
+  milestoneProgress?: number;
+  totalMilestones?: number;
+}
+
 export interface SimulationContext {
   profile: VirtualLearnerProfile;
   conversationHistory: ConversationHistoryItem[];
   currentStage: 'goal' | 'path' | 'teaching';
   lastAssistantMessage?: string;
-  storyContext?: {
-    storyId?: string | null;
-    title?: string;
-    /** 故事主标题（wrapup 等消费方使用） */
-    storyTitle?: string;
-    /** 故事主题词（wrapup 等消费方使用） */
-    subject?: string;
-    pathTitle?: string | null;
-    pathSummary?: string | null;
-    sourceType?: string | null;
-    outline?: string;
-    triggerEvent?: string;
-    visibleOpening?: string;
-    hiddenDetails?: string[];
-    misdiagnosis?: string;
-    pressurePoints?: string[];
-    behaviorHooks?: string[];
-    problemKnowledge?: {
-      domainFamiliarity?: 'low' | 'medium' | 'high';
-      knownConcepts?: string[];
-      struggleConcepts?: string[];
-      selfAssessment?: string;
-      hiddenGaps?: string[];
-    };
-    goalSeed?: any;
-    disclosurePlan?: any;
-  } | null;
+  storyContext?: SimulationStoryContext | null;
   learnerState?: LearnerLatentState;
   knowledgeState?: KnowledgePointState[];
-  goalState?: {
-    stage?: string;
-    collectedData?: any;
-    understanding?: any;
-    confidence?: number;
-    missingFields?: string[];
-    concernPool?: GoalConcernPool;
-    disclosedConcerns?: string[];
-  };
-  learningState?: {
-    currentMilestone?: string;
-    currentTask?: any;
-    currentContent?: any;
-    milestoneProgress?: number;
-    totalMilestones?: number;
-  };
+  goalState?: SimulationGoalState;
+  learningState?: SimulationLearningState;
 }
 
 export interface SimulationLogEntry {
@@ -203,8 +228,8 @@ export interface SimulationLogEntry {
   phase: 'virtual-reply' | 'virtual-leave' | 'goal-response' | 'stage-transition' | 'path-review' | 'path-replan' | 'path-replan-completed' | 'path-replan-guard' | 'path-regenerate' | 'path-enrichment-not-ready' | 'teaching-reply' | 'teaching-response' | 'teaching-start' | 'teaching-interrupted' | 'closure-attribution' | 'error';
   durationMs?: number;
   details: {
-    input?: any;
-    output?: any;
+    input?: SimulationLogPayload;
+    output?: SimulationLogPayload;
     error?: string;
   };
 }

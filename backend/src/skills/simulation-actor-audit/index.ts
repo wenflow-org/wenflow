@@ -36,20 +36,37 @@ function stringList(value: unknown, limit = 12) {
   return Array.isArray(value) ? value.map(item => text(item, 160)).filter(Boolean).slice(0, limit) : []
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
+}
+
+function unknownArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : fallback
+}
+
 function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput['evidence'] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  return value.flatMap((item: any, position: number) => {
-    const source = EVIDENCE_SOURCES.includes(item?.source) ? item.source as ActorAuditEvidenceSource : null
+  return value.flatMap((item: unknown, position: number) => {
+    const record = asRecord(item)
+    const rawSource = record.source
+    const source = typeof rawSource === 'string' && (EVIDENCE_SOURCES as readonly string[]).includes(rawSource)
+      ? rawSource as ActorAuditEvidenceSource
+      : null
     if (!source) return []
-    if (item?.index != null && typeof item.index !== 'number') return []
-    const index = item?.index ?? null
-    if (source === 'publicTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.publicTrace.length)) return []
+    const rawIndex = record.index
+    if (rawIndex != null && typeof rawIndex !== 'number') return []
+    const index: number | null = typeof rawIndex === 'number' ? rawIndex : null
+    if (source === 'publicTrace' && (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= input.publicTrace.length)) return []
     if (source !== 'publicTrace' && index !== null) return []
-    const path = normalizeAuditEvidencePath(source, text(item?.path, 180))
-    const root = source === 'publicTrace' ? input.publicTrace[index!] : input[source]
+    const path = normalizeAuditEvidencePath(source, text(record.path, 180))
+    const root = source === 'publicTrace' ? input.publicTrace[index as number] : input[source]
     if (!path || !hasAuditEvidenceValue(source, root, path)) return []
-    const id = text(item?.id, 40) || `AE${position + 1}`
+    const id = text(record.id, 40) || `AE${position + 1}`
     if (seen.has(id)) return []
     seen.add(id)
     return [{
@@ -57,19 +74,21 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerActorAuditInput)
       source,
       index,
       path,
-      timestamp: text(item?.timestamp, 64) || null,
-      excerpt: text(item?.excerpt, 500),
-      interpretation: text(item?.interpretation, 600)
+      timestamp: text(record.timestamp, 64) || null,
+      excerpt: text(record.excerpt, 500),
+      interpretation: text(record.interpretation, 600)
     }]
   }).slice(0, 40)
 }
 
-export function normalizeActorAuditOutput(parsed: any, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput {
-  const evidence = normalizeEvidence(parsed?.evidence, input)
+export function normalizeActorAuditOutput(parsed: unknown, input: VirtualLearnerActorAuditInput): VirtualLearnerActorAuditOutput {
+  const parsedRecord = asRecord(parsed)
+  const evidence = normalizeEvidence(parsedRecord.evidence, input)
   const evidenceIds = new Set(evidence.map(item => item.id))
   const danglingEvidenceRefs: string[] = []
-  const findings = (Array.isArray(parsed?.findings) ? parsed.findings : []).flatMap((item: any, index: number) => {
-    const rawRefs = stringList(item?.evidenceIds)
+  const findings = unknownArray(parsedRecord.findings).flatMap((item: unknown, index: number) => {
+    const record = asRecord(item)
+    const rawRefs = stringList(record.evidenceIds)
     const refs = rawRefs.filter(id => evidenceIds.has(id))
     for (const id of rawRefs) {
       if (!evidenceIds.has(id)) danglingEvidenceRefs.push(id)
@@ -79,35 +98,35 @@ export function normalizeActorAuditOutput(parsed: any, input: VirtualLearnerActo
       return []
     }
     return [{
-      code: text(item?.code, 80) || `ACTOR_FINDING_${index + 1}`,
-      severity: ['critical', 'major', 'minor', 'info'].includes(item?.severity) ? item.severity : 'minor',
-      category: ['persona', 'story', 'disclosure', 'friction', 'state', 'behavior', 'trace'].includes(item?.category)
-        ? item.category : 'trace',
-      title: text(item?.title, 180) || '未命名发现',
-      detail: text(item?.detail, 1000),
+      code: text(record.code, 80) || `ACTOR_FINDING_${index + 1}`,
+      severity: pickEnum(record.severity, ['critical', 'major', 'minor', 'info'] as const, 'minor'),
+      category: pickEnum(record.category, ['persona', 'story', 'disclosure', 'friction', 'state', 'behavior', 'trace'] as const, 'trace'),
+      title: text(record.title, 180) || '未命名发现',
+      detail: text(record.detail, 1000),
       evidenceIds: refs
     }]
   }).slice(0, 24) as VirtualLearnerActorAuditOutput['findings']
   const findingCodes = new Set(findings.map(item => item.code))
   const danglingFindingCodes: string[] = []
-  const recommendations = (Array.isArray(parsed?.recommendations) ? parsed.recommendations : []).flatMap((item: any) => {
-    const action = text(item?.action, 500)
+  const recommendations = unknownArray(parsedRecord.recommendations).flatMap((item: unknown) => {
+    const record = asRecord(item)
+    const action = text(record.action, 500)
     if (!action) return []
-    const rawCodes = stringList(item?.findingCodes)
+    const rawCodes = stringList(record.findingCodes)
     const validCodes = rawCodes.filter(code => findingCodes.has(code))
     for (const code of rawCodes) {
       if (!findingCodes.has(code)) danglingFindingCodes.push(code)
     }
     return [{
-      priority: ['P0', 'P1', 'P2', 'P3'].includes(item?.priority) ? item.priority : 'P2',
+      priority: pickEnum(record.priority, ['P0', 'P1', 'P2', 'P3'] as const, 'P2'),
       action,
-      rationale: text(item?.rationale, 700),
+      rationale: text(record.rationale, 700),
       findingCodes: validCodes
     }]
   }).slice(0, 16) as VirtualLearnerActorAuditOutput['recommendations']
 
   const hasStory = !!input.story && Object.keys(input.story).length > 0
-  const rawScores = parsed?.scores || {}
+  const rawScores = asRecord(parsedRecord.scores)
   const required = new Set([
     'personaConsistency',
     'frictionCalibration',
@@ -219,10 +238,13 @@ export async function virtualLearnerActorAuditor(input: VirtualLearnerActorAudit
     requireActivePrompt: true,
     caller: { skillId: 'simulation-actor-audit' },
         buildUserPayload: value => value,
-    validateParsedOutput: parsed => ({
-      valid: !!parsed?.scores && Array.isArray(parsed?.findings) && Array.isArray(parsed?.evidence),
-      failureReason: 'missing scores/findings/evidence'
-    }),
+    validateParsedOutput: parsed => {
+      const record = asRecord(parsed)
+      return {
+        valid: !!record.scores && Array.isArray(record.findings) && Array.isArray(record.evidence),
+        failureReason: 'missing scores/findings/evidence'
+      }
+    },
     softValidateParsedOutput: (parsed) => normalizeActorAuditOutput(parsed, input).integrity?.valid
       ? { valid: true }
       : { valid: false, failureReason: '角色审计分数或证据无效。至少引用一项输入中的实际字段，且每条发现都须引用有效证据。' },

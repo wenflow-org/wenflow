@@ -20,6 +20,8 @@ import {
   findUserAgentLogById,
   markOnboardingCompleted,
 } from '../services/users/user.repo';
+import type { AgentLogCollapsedRow, AgentLogGroupRow } from '../services/users/agent-log-grouping';
+import type { TeachingSessionMessage } from '../services/ai-teaching/TeachingSessionRepository';
 import {
   parseAgentLogGroupId,
   collapseAgentLogGroups,
@@ -85,13 +87,20 @@ function createAgentLogValidationError(message: string): AppError {
  * @param capabilityType 已经过 parseCapabilityTypeQuery 校验归一化的值（undefined = 不按能力筛）。
  *   不在这里再解析原始 query：分支只认合法键，未知值在路由层已被 400 拒绝。
  */
-function buildAgentLogWhere(userId: string, query: any, capabilityType?: string) {
+interface AgentLogRouteWhere {
+  userId: string;
+  agentId?: string | { in: string[] };
+  success?: boolean;
+  calledAt?: { gte?: Date; lte?: Date };
+}
+
+function buildAgentLogWhere(userId: string, query: express.Request['query'], capabilityType?: string): AgentLogRouteWhere {
   const agentId = query.agentId as string;
   const success = query.success as string;
   const includeSystem = query.includeSystem as string;
   const startDate = query.startDate as string;
   const endDate = query.endDate as string;
-  const where: any = { userId };
+  const where: AgentLogRouteWhere = { userId };
 
   const capabilityAgents = buildCapabilityAgentMap();
 
@@ -334,7 +343,11 @@ router.get('/me/sessions', async (req, res, next) => {
     const includeInternal = req.query.includeInternal === '1' || req.query.includeInternal === 'true';
 
     // 构建查询条件
-    const where: any = { userId };
+    const where: {
+      userId: string;
+      status?: { notIn: string[] };
+      startTime?: { gte?: Date; lte?: Date };
+    } = { userId };
     if (!includeInternal) {
       where.status = { notIn: ['superseded'] };
     }
@@ -368,14 +381,14 @@ router.get('/me/sessions', async (req, res, next) => {
         .filter((session) => !(Number(session.duration) > 0))
         .map((session) => session.id);
       const [messagesById, legacyRows]: [
-        Map<string, any>,
+        Map<string, TeachingSessionMessage[] | null>,
         Array<{ id: string; messages: string | null; teachingState: string | null }>
       ] = needIds.length
         ? await Promise.all([
             loadTeachingMessagesForIds(needIds),
             findTeachingSessionLegacyEstimates(needIds)
           ])
-        : [new Map<string, any>(), []];
+        : [new Map<string, TeachingSessionMessage[] | null>(), []];
       const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
       const calendarSessions = sessions.map((session) => {
         const legacy = legacyById.get(session.id);
@@ -432,7 +445,7 @@ router.get('/me/sessions', async (req, res, next) => {
 
     const enrichedSessions = durationSessions.map((session) => {
       const task = session.taskId ? taskMap.get(session.taskId) : null;
-      let parsedState: any = null;
+      let parsedState: unknown = null;
 
       if (session.teachingState) {
         try {
@@ -447,7 +460,7 @@ router.get('/me/sessions', async (req, res, next) => {
       // （存量行 promptDebug 里的模型原始输出）都会把当下这道待答题的答案带给学习者。
       // `/detail` 修好后这里成了唯一剩下的 learner 明文出口（实测 19/39 会话命中）。
       // 注意 `...session` 会把原始字符串列一起带出去，因此必须在返回值里显式覆盖这两个字段。
-      const safeState = parsedState ? stripCheckpointAnswerKeys(parsedState) : null;
+      const safeState = parsedState ? stripCheckpointAnswerKeys(parsedState as Record<string, unknown> | null) : null;
       const safeMessages = (() => {
         const raw = session.messages;
         if (!raw) return raw;
@@ -511,17 +524,17 @@ router.get('/me/sessions', async (req, res, next) => {
    #248：path: 组的代表行是无 traceId 的 path-agent 阶段流水，traceId 键在这批行上不存在；
    再按 rows 的 metadata.pathId 集合补一次网关行（listAgentLogModelRowsByPathIds），同一批
    补数行喂给 traceId 与 pathId 两条索引。 */
-async function buildAgentLogView(userId: string, rows: any[]): Promise<any[]> {
+async function buildAgentLogView(userId: string, rows: AgentLogGroupRow[]): Promise<AgentLogCollapsedRow[]> {
   const [modelRows, pathModelRows] = await Promise.all([
     listAgentLogModelRowsByTraceIds(userId, collectAgentLogTraceIds(rows)),
     listAgentLogModelRowsByPathIds(userId, collectAgentLogPathIds(rows)),
   ]);
-  const rowsById = new Map<string, any>();
+  const rowsById = new Map<string, AgentLogGroupRow>();
   for (const row of rows) {
     rowsById.set(String(row.id), row);
   }
   return collapseAgentLogGroups(rows, [...modelRows, ...pathModelRows]).map((group) => {
-    const items: any[] = Array.isArray(group.groupItems) ? group.groupItems : [];
+    const items = Array.isArray(group.groupItems) ? group.groupItems : [];
     // 单行/未归组的行：id 本身就是真实主键（服务只在折叠组上覆盖 id），无需补代表 id
     if (items.length === 0) return group;
     const rep = items

@@ -159,7 +159,7 @@ export async function generateStoryForProfile(
   profile: { id: string; userId: string | null; profile: string; learningGoal: string },
   options: { sampleType?: string; direction?: unknown } = {}
 ): Promise<{ result: Record<string, unknown> | null; storyPool: Array<Record<string, unknown>>; storyCreated: boolean }> {
-  const { profileData } = await ensureProfileStoryPool(profile as any);
+  const { profileData } = await ensureProfileStoryPool(profile);
   const existingStoryPool = Array.isArray(profileData.storyPool)
     ? (profileData.storyPool as Array<Record<string, unknown>>)
     : [];
@@ -196,7 +196,9 @@ export async function generateStoryForProfile(
     targetStoryCount: 1,
   });
 
-  const newStory = result?.story;
+  const resultRecord = result && typeof result === 'object' ? result as Record<string, unknown> : null;
+  const rawStory = resultRecord?.story;
+  const newStory = rawStory && typeof rawStory === 'object' ? rawStory as Record<string, unknown> : null;
   let storyPool = existingStoryPool;
   if (newStory) {
     // 新故事从 pending 起：模型输出偶尔自带 status，直接展开会把没跑过的故事写成「已完成」
@@ -209,7 +211,7 @@ export async function generateStoryForProfile(
     await updateStoryPoolLocked(profile.id, storyPool);
   }
   return {
-    result: (result || null) as Record<string, unknown> | null,
+    result: resultRecord,
     storyPool,
     storyCreated: !!newStory,
   };
@@ -353,8 +355,9 @@ router.post('/:id/draft-profile', async (req: Request, res, next) => {
       existingPersonaSeed: personaSeedInput,
     });
 
-    const anchored = anchorPersonaIdentity(result?.personaSeed, personaSeedInput);
-    const personaSeed = result?.personaSeed ? anchored.personaSeed : null;
+    const resultRecord = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+    const anchored = anchorPersonaIdentity(resultRecord.personaSeed, personaSeedInput);
+    const personaSeed = resultRecord.personaSeed ? anchored.personaSeed : null;
     if (!personaSeed) {
       return next(new AppError('增强画像生成失败', { status: 500, expose: true }));
     }
@@ -479,7 +482,7 @@ router.post('/:id/generate-story', validateBody(generateStoryBodySchema), async 
         }
       }
     }, { virtualProfileId: id });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

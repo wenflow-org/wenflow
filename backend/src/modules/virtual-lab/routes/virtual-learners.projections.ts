@@ -207,7 +207,9 @@ function buildLearningConversationRoundsProjection(logs: SimulationLogEntry[] = 
         peerMessage: output?.peerMessage ? String(output.peerMessage) : null,
         learnerState: pendingLearner.learnerState,
         learnerFeedback: pendingLearner.learnerFeedback,
-        closureDecision: output?.closureDecision && typeof output.closureDecision === 'object' ? output.closureDecision : null,
+        closureDecision: output?.closureDecision && typeof output.closureDecision === 'object'
+          ? output.closureDecision as Record<string, unknown>
+          : null,
         emotion: pendingLearner.emotion,
       });
       pendingLearner = null;
@@ -546,11 +548,15 @@ async function resolveInstanceSimulatedNow(profile: { id: string; profile: strin
       findLatestSessionForProfile(profile.id).catch(() => null),
       getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS })),
     ]);
-    const stageResults = parseJson<Record<string, any>>(session?.stageResults ?? null, {});
-    const profileData = parseJson<Record<string, any>>(profile.profile, {});
+    const stageResults = parseJson<Record<string, unknown>>(session?.stageResults ?? null, {});
+    const profileData = parseJson<Record<string, unknown>>(profile.profile, {});
+    type SimulationClockSlot = NonNullable<Parameters<typeof resolveSimulationClock>[0]['stageResultsClock']>;
+    const asClockSlot = (value: unknown): SimulationClockSlot | null => (
+      value && typeof value === 'object' ? value as SimulationClockSlot : null
+    );
     const clock = resolveSimulationClock({
-      stageResultsClock: (stageResults as any)?.simulationClock ?? null,
-      profileClock: (profileData as any)?.simulationClock ?? null,
+      stageResultsClock: asClockSlot(stageResults.simulationClock),
+      profileClock: asClockSlot(profileData.simulationClock),
       settings: settings.dateSimulation,
       sessionCreatedAt: session?.createdAt ?? profile.createdAt,
     });

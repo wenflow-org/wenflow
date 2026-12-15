@@ -131,7 +131,7 @@ export function selfExtractLearnerMemory(
  * 取该 task 最近一个 teaching 轨迹条目；找不到时回退到整条轨迹最后一个 teaching 条目。
  */
 export function extractSelfStateFromTrace(
-  trace: Array<Record<string, any>> | null | undefined,
+  trace: Array<Record<string, unknown>> | null | undefined,
   taskId?: string | null,
 ): SelfReportedLearnerState | null {
   if (!Array.isArray(trace) || trace.length === 0) return null;
@@ -142,9 +142,9 @@ export function extractSelfStateFromTrace(
     ? [...teaching].reverse().find((entry) => String(entry?.taskId || '') === String(taskId))
     : undefined;
   const latest = target || teaching[teaching.length - 1];
-  const state = (latest?.state && typeof latest.state === 'object' ? latest.state : {}) as Record<string, any>;
+  const state = (latest?.state && typeof latest.state === 'object' ? latest.state : {}) as Record<string, unknown>;
   const feedback = (state.learnerFeedback && typeof state.learnerFeedback === 'object'
-    ? state.learnerFeedback : {}) as Record<string, any>;
+    ? state.learnerFeedback : {}) as Record<string, unknown>;
 
   return {
     conceptName: typeof state.conceptName === 'string' ? state.conceptName
@@ -396,17 +396,17 @@ async function writeProfileConceptsAfterLessonLocked(
     // 纯降级（无新掌握/新卡点）也必须落库，否则 knownConcepts 的移除永远写不进去
     if (mastered.size === 0 && struggling.size === 0 && downgradedNames.size === 0) return;
 
-    const profileData = safeJsonParse<Record<string, any>>(profile.profile, {});
-    const existingKnown = Array.isArray(profileData.knownConcepts) ? profileData.knownConcepts : [];
-    const existingStruggle = Array.isArray(profileData.struggleConcepts) ? profileData.struggleConcepts : [];
+    const profileData = safeJsonParse<Record<string, unknown>>(profile.profile, {});
+    const existingKnown: unknown[] = Array.isArray(profileData.knownConcepts) ? profileData.knownConcepts : [];
+    const existingStruggle: unknown[] = Array.isArray(profileData.struggleConcepts) ? profileData.struggleConcepts : [];
     const survivingKnown = downgradedNames.size > 0
       ? existingKnown.filter((name: unknown) => !downgradedNames.has(String(name).trim()))
       : existingKnown;
-    const knownConcepts = Array.from(new Set([...survivingKnown, ...mastered]));
+    const knownConcepts: unknown[] = Array.from(new Set<unknown>([...survivingKnown, ...mastered]));
     // 跨表去重（最终防线）：同名概念不得同时进 known 与 struggle（pcl_f9826524 同名双表实录）
     const knownSet = new Set<string>(knownConcepts.map((name) => String(name).trim()));
-    const struggleConcepts = Array.from(
-      new Set([...existingStruggle, ...struggling].filter((c) => !knownSet.has(String(c).trim())))
+    const struggleConcepts: unknown[] = Array.from(
+      new Set<unknown>([...existingStruggle, ...struggling].filter((c) => !knownSet.has(String(c).trim())))
     );
 
     // 逐项比较（不能只比长度：跨表去重可能等长替换，如 ['a','b'] → ['b','c']）
@@ -416,15 +416,15 @@ async function writeProfileConceptsAfterLessonLocked(
     /* #94：durable 修法是按 kcId 键控。已知概念名不变时也补写稳定 id，
        让后续消费者不必再靠自由文本对概念身份。只写 profile JSON，不动前端形状。 */
     const idByConcept = await resolveConceptIds(userId, [...knownConcepts, ...struggleConcepts]);
-    const existingKnownIds = Array.isArray(profileData.knownConceptIds) ? profileData.knownConceptIds : [];
-    const existingStruggleIds = Array.isArray(profileData.struggleConceptIds) ? profileData.struggleConceptIds : [];
+    const existingKnownIds: unknown[] = Array.isArray(profileData.knownConceptIds) ? profileData.knownConceptIds : [];
+    const existingStruggleIds: unknown[] = Array.isArray(profileData.struggleConceptIds) ? profileData.struggleConceptIds : [];
     const idsOf = (names: unknown[]) => Array.from(new Set(
       names
         .map((name) => idByConcept.get(String(name).trim()))
         .filter((id): id is string => Boolean(id))
     ));
-    const knownConceptIds = Array.from(new Set([...existingKnownIds, ...idsOf(knownConcepts)]));
-    const struggleConceptIds = Array.from(new Set([...existingStruggleIds, ...idsOf(struggleConcepts)]));
+    const knownConceptIds: unknown[] = Array.from(new Set<unknown>([...existingKnownIds, ...idsOf(knownConcepts)]));
+    const struggleConceptIds: unknown[] = Array.from(new Set<unknown>([...existingStruggleIds, ...idsOf(struggleConcepts)]));
 
     if (
       sameList(knownConcepts, existingKnown)
@@ -509,10 +509,10 @@ export async function buildLearnerMemorySnapshot(
   ]);
   if (!profile) return degraded.length ? { ...empty, degraded } : empty;
 
-  const profileData = safeJsonParse<Record<string, any>>(profile.profile, {});
-  const knownConcepts = Array.isArray(profileData.knownConcepts) ? profileData.knownConcepts : [];
-  const struggleConcepts = Array.isArray(profileData.struggleConcepts) ? profileData.struggleConcepts : [];
-  const recentCompletedRaw = Array.isArray(profileData.recentCompleted) ? profileData.recentCompleted : [];
+  const profileData = safeJsonParse<Record<string, unknown>>(profile.profile, {});
+  const knownConcepts: unknown[] = Array.isArray(profileData.knownConcepts) ? profileData.knownConcepts : [];
+  const struggleConcepts: unknown[] = Array.isArray(profileData.struggleConcepts) ? profileData.struggleConcepts : [];
+  const recentCompletedRaw: unknown[] = Array.isArray(profileData.recentCompleted) ? profileData.recentCompleted : [];
 
   // memory_traces 到期点优先（比画像 struggleConcepts 更「现在时」）
   const dueNames = new Set(dueTraces.map((t) => t.conceptKey));
@@ -531,9 +531,9 @@ export async function buildLearnerMemorySnapshot(
     .map((name: string) => ({ name, status: 'learning' as const }));
 
   const recentCompleted = recentCompletedRaw
-    .filter((item: any): item is Record<string, any> => !!item && typeof item === 'object')
+    .filter((item: unknown): item is Record<string, unknown> => !!item && typeof item === 'object')
     .slice(0, 6)
-    .map((item: Record<string, any>) => ({
+    .map((item: Record<string, unknown>) => ({
       taskId: typeof item.taskId === 'string' ? item.taskId : null,
       title: typeof item.title === 'string' ? item.title : '未命名事项',
       artifactType: typeof item.artifactType === 'string' ? item.artifactType : null,
@@ -546,21 +546,27 @@ export async function buildLearnerMemorySnapshot(
         : [],
       masteredEvidence: Array.isArray(item.masteredEvidence)
         ? item.masteredEvidence
-            .filter((e: any) => e && typeof e.name === 'string' && e.name.trim())
-            .map((e: any) => ({
-              name: e.name,
-              evidence: typeof e.evidence === 'string' ? e.evidence : '',
-              confidence: Number.isFinite(Number(e.confidence)) ? Number(e.confidence) : null,
-            }))
+            .filter((e: unknown) => !!e && typeof e === 'object' && typeof (e as { name?: unknown }).name === 'string' && !!(e as { name: string }).name.trim())
+            .map((e: unknown) => {
+              const record = e as Record<string, unknown>;
+              return {
+              name: record.name as string,
+              evidence: typeof record.evidence === 'string' ? record.evidence : '',
+              confidence: Number.isFinite(Number(record.confidence)) ? Number(record.confidence) : null,
+              };
+            })
         : [],
       struggleEvidence: Array.isArray(item.struggleEvidence)
         ? item.struggleEvidence
-            .filter((e: any) => e && typeof e.name === 'string' && e.name.trim())
-            .map((e: any) => ({
-              name: e.name,
-              blocker: typeof e.blocker === 'string' ? e.blocker : '',
-              severity: typeof e.severity === 'string' ? e.severity : '',
-            }))
+            .filter((e: unknown) => !!e && typeof e === 'object' && typeof (e as { name?: unknown }).name === 'string' && !!(e as { name: string }).name.trim())
+            .map((e: unknown) => {
+              const record = e as Record<string, unknown>;
+              return {
+              name: record.name as string,
+              blocker: typeof record.blocker === 'string' ? record.blocker : '',
+              severity: typeof record.severity === 'string' ? record.severity : '',
+              };
+            })
         : [],
     }));
 
@@ -631,8 +637,9 @@ export function parseSelfCalibrationVerdict(
   const NEGATION_GAP = /^[\s，,、和与或也且而且乃至及很太严重过于完全任何大]{0,14}$/;
   const CONJUNCTION_GAP = /^[\s，,、和与或也及]{1,4}$/;
 
-  const collect = (words: string[]): Array<{ word: string; start: number; end: number; negated?: boolean }> => {
-    const hits: Array<{ word: string; start: number; end: number; negated?: boolean }> = [];
+  type CalibrationHit = { word: string; start: number; end: number; negated?: boolean };
+  const collect = (words: string[]): CalibrationHit[] => {
+    const hits: CalibrationHit[] = [];
     for (const word of words) {
       let from = 0;
       for (;;) {
@@ -652,7 +659,7 @@ export function parseSelfCalibrationVerdict(
   const underHits = collect(UNDER_WORDS);
   const allHits = [...overHits, ...underHits].sort((a, b) => a.start - b.start);
 
-  const isNegated = (hit: { start: number; end: number }): boolean => {
+  const isNegated = (hit: CalibrationHit): boolean => {
     for (const neg of NEGATIONS) {
       let from = 0;
       for (;;) {
@@ -664,7 +671,7 @@ export function parseSelfCalibrationVerdict(
       }
     }
     // 「没有明显高估或低估」：后一个方向词共享前一个的否定
-    const position = allHits.indexOf(hit as any);
+    const position = allHits.indexOf(hit);
     if (position > 0) {
       const previous = allHits[position - 1];
       const between = text.slice(previous.end, hit.start);
@@ -744,8 +751,8 @@ async function recordCompletedArtifactLocked(input: {
   try {
     const profile = await prisma.virtual_learner_profiles.findUnique({ where: { userId: input.userId } });
     if (!profile) return;
-    const profileData = safeJsonParse<Record<string, any>>(profile.profile, {});
-    const existing = Array.isArray(profileData.recentCompleted) ? profileData.recentCompleted : [];
+    const profileData = safeJsonParse<Record<string, unknown>>(profile.profile, {});
+    const existing: unknown[] = Array.isArray(profileData.recentCompleted) ? profileData.recentCompleted : [];
 
     const curatedMastered = Array.isArray(input.memoryCurated?.mastered)
       ? input.memoryCurated!.mastered!.filter((m) => m && typeof m.name === 'string' && m.name.trim())
@@ -797,7 +804,10 @@ async function recordCompletedArtifactLocked(input: {
     };
     const next = [
       entry,
-      ...existing.filter((item: any) => !item || item?.taskId !== input.taskId),
+      ...existing.filter((item: unknown) => {
+        if (!item || typeof item !== 'object') return true;
+        return (item as { taskId?: unknown }).taskId !== input.taskId;
+      }),
     ].slice(0, 12);
     profileData.recentCompleted = next;
 

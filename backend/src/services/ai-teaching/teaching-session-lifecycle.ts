@@ -14,6 +14,7 @@ import { logger } from '../../utils/logger';
 import { executeSkill, sessionWrapupAgentDefinition } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { SessionWrapupArtifact } from '../../skills/teaching-wrapup';
+import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
 import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, stripUnfoundedProblemAdvice } from '../../skills/teaching-wrapup';
 import type { ReviewPlan } from '../memory/review-plan.service';
 import { createDomainEvent } from '../../events/contracts';
@@ -201,7 +202,7 @@ export function logAbnormalSessionClosure(input: {
  */
 export function buildReplanAttributionEvidence(input: {
   wrapup: SessionWrapupArtifact;
-  learnerReplanProjection: any;
+  learnerReplanProjection: LearnerReplanProjection | null;
   nextMilestoneTitle?: string | null;
 }): ReplanAttributionEvidence[] {
   const { wrapup, learnerReplanProjection, nextMilestoneTitle } = input;
@@ -211,29 +212,30 @@ export function buildReplanAttributionEvidence(input: {
     if (trimmed) evidence.push({ id, kind, text: trimmed.slice(0, 120) });
   };
 
-  const topicSummary = (wrapup as any)?.summary?.topicSummary ?? (wrapup as any)?.topicSummary;
+  const topicSummary = wrapup.summary?.topicSummary
+    ?? (wrapup as unknown as { topicSummary?: unknown }).topicSummary;
   push('wrapup:summary', 'session_summary', String(topicSummary || ''));
-  const unresolved = Array.isArray((wrapup as any)?.progress?.stillLearning)
-    ? (wrapup as any).progress.stillLearning
+  const unresolved = Array.isArray(wrapup.progress?.stillLearning)
+    ? wrapup.progress.stillLearning
     : [];
   push('wrapup:still-learning', 'still_learning', unresolved.slice(0, 4).join('、'));
   // 本节已学会名单（2026-11-08 外评 #3）：归因只看不稳一路时，会产出与评估数据
   // 「2/2 已学会」当面打架的文案（「几个关键点还没稳」vs「全部学会」）。把已学会
   // 一起给到归因器，理由必须写清这种张力（哪几个是本课新学会、哪些旧点仍挂着）。
-  const newlyMastered = Array.isArray((wrapup as any)?.progress?.newlyMastered)
-    ? (wrapup as any).progress.newlyMastered
+  const newlyMastered = Array.isArray(wrapup.progress?.newlyMastered)
+    ? wrapup.progress.newlyMastered
     : [];
   push('wrapup:mastered', 'newly_mastered', newlyMastered.slice(0, 4).join('、'));
-  const confusions = Array.isArray((wrapup as any)?.evidence?.topConfusionPoints)
-    ? (wrapup as any).evidence.topConfusionPoints
+  const confusions = Array.isArray(wrapup.evidence?.topConfusionPoints)
+    ? wrapup.evidence.topConfusionPoints
     : [];
   push('wrapup:confusions', 'confusions', confusions.slice(0, 4).join('、'));
-  const movedToReview = Array.isArray((wrapup as any)?.progress?.movedToReview)
-    ? (wrapup as any).progress.movedToReview
+  const movedToReview = Array.isArray(wrapup.progress?.movedToReview)
+    ? wrapup.progress.movedToReview
     : [];
   push('wrapup:moved-to-review', 'moved_to_review', movedToReview.slice(0, 4).join('、'));
 
-  const evaluation = (wrapup as any)?.evaluation;
+  const evaluation = wrapup.evaluation;
   if (evaluation) {
     push('signal:metrics', 'session_metrics',
       `sessionKtl=${evaluation.sessionKtl ?? '—'} sessionLss=${evaluation.sessionLss ?? '—'} sessionLf=${evaluation.sessionLf ?? '—'}`);
@@ -246,7 +248,7 @@ export function buildReplanAttributionEvidence(input: {
   push('signal:struggling', 'struggling_concepts',
     (learnerReplanProjection?.mastery?.strugglingConcepts ?? []).slice(0, 6).join('、'));
   push('signal:gaps', 'prerequisite_gaps',
-    (learnerReplanProjection?.risk?.prerequisiteGaps ?? []).slice(0, 4).map((gap: any) => `${gap.label}( ${gap.severity} )`).join('、'));
+    (learnerReplanProjection?.risk?.prerequisiteGaps ?? []).slice(0, 4).map((gap) => `${gap.label}( ${gap.severity} )`).join('、'));
   push('path:next-milestone', 'next_milestone', String(nextMilestoneTitle || ''));
   return evidence;
 }

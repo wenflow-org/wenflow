@@ -38,6 +38,9 @@ router.use(authMiddleware);
 
 const SALT_ROUNDS = 10;
 
+type UsersWhereInput = Parameters<typeof findUsersForAdminList>[0];
+type UsersUpdateData = Parameters<typeof updateUser>[0]['data'];
+
 // 创建用户：email/password/name 必填；role 白名单、currentLevel 默认 beginner、xp 数字转换。
 // isAdmin 保持宽松（handler 里按 `=== true || === 'true'` 严格判定），避免把旧客户端传的
 // 字符串/数字直接判成 400。
@@ -115,7 +118,7 @@ router.get('/', async (req, res, next) => {
     const skip = (pageNum - 1) * limitNum;
 
     // Phase 2：status=deleted 反转为「仅已删账号」（恢复入口/已删列表）；其余维持默认隐藏
-    const where: any = status === 'deleted' ? { deletedAt: { not: null } } : { deletedAt: null };
+    const where: UsersWhereInput = status === 'deleted' ? { deletedAt: { not: null } } : { deletedAt: null };
 
     // 账号列表 = 全部非虚拟账号（2026-10-21 用户拍板「没有测试，测试只是备注」）：
     // 虚拟学习者是无凭据的仿真身份，归虚拟学习者域，不进本页；
@@ -126,8 +129,9 @@ router.get('/', async (req, res, next) => {
     }
 
     // 搜索条件（与测试视角的 OR 块用 AND 组合——直接写 where.OR 会互覆，测试+搜索变全量搜索）
-    if (search) {
-      const searchOr: any = [{ name: { contains: search } }, { email: { contains: search } }];
+    const searchText = typeof search === 'string' ? search : '';
+    if (searchText) {
+      const searchOr: UsersWhereInput[] = [{ name: { contains: searchText } }, { email: { contains: searchText } }];
       if (where.OR) {
         where.AND = [{ OR: where.OR }, { OR: searchOr }];
         delete where.OR;
@@ -164,7 +168,7 @@ router.get('/', async (req, res, next) => {
         }
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -187,7 +191,7 @@ router.get('/:id', async (req, res, next) => {
       success: true,
       data: user
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -268,7 +272,7 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
       success: true,
       data: user
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -315,7 +319,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
       }
     }
 
-    const data: any = {
+    const data: UsersUpdateData = {
       ...(name !== undefined && { name: String(name) }),
       ...(email !== undefined && { email: String(email) }),
       ...(typeof isAdmin === 'boolean' && { isAdmin, role: isAdmin ? 'admin' : 'user' }),
@@ -368,7 +372,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
       success: true,
       data: updated
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -402,7 +406,7 @@ router.post('/:id/unlock-login', async (req, res, next) => {
       success: true,
       data: { id: user.id, name: user.name, email: user.email }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -417,7 +421,7 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     }
 
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
-    if (!(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every((item: any) => typeof item === 'string'))) {
+    if (!(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every((item: unknown) => typeof item === 'string'))) {
       throw new BadRequestError('ids 必须是 1-100 个用户 ID 字符串的数组');
     }
 
@@ -464,7 +468,7 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
         deletedCount: result.count
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -517,7 +521,7 @@ router.patch('/:id/role', validateBody(updateUserRoleBodySchema), async (req, re
       success: true,
       data: updated
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -576,7 +580,7 @@ router.delete('/:id', async (req, res, next) => {
       success: true,
       message: '删除成功'
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -622,7 +626,7 @@ router.post('/:id/restore', async (req, res, next) => {
       success: true,
       data: restored
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

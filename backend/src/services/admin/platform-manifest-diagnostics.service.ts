@@ -15,24 +15,25 @@ type OutputContractBucket = 'v1' | 'legacy' | 'mixed' | 'unknown';
 
 const LEGACY_OUTPUT_KEYS = ['goalConversation', 'path', 'progress', 'output'];
 
-const parseOutputPayload = (raw: string | null): any | null => {
+const parseOutputPayload = (raw: string | null): unknown | null => {
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
   }
 };
 
-const classifyOutputContract = (payload: any): OutputContractBucket => {
+const classifyOutputContract = (payload: unknown): OutputContractBucket => {
   if (!payload || typeof payload !== 'object') {
     return 'unknown';
   }
 
-  const hasLegacy = LEGACY_OUTPUT_KEYS.some((key) => payload[key] !== undefined);
+  const record = payload as Record<string, unknown>;
+  const hasLegacy = LEGACY_OUTPUT_KEYS.some((key) => record[key] !== undefined);
   const hasV1 =
-    payload.schemaVersion === 'agent-output-v1' ||
-    (typeof payload.userVisible === 'string' && payload.internal && typeof payload.internal === 'object');
+    record.schemaVersion === 'agent-output-v1' ||
+    (typeof record.userVisible === 'string' && record.internal && typeof record.internal === 'object');
 
   if (hasV1 && hasLegacy) return 'mixed';
   if (hasV1) return 'v1';

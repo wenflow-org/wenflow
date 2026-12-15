@@ -189,8 +189,12 @@ class GoalConversationService {
   }
 
 
-  private throwStructuredOutputInvalid(result: any): never {
-    const error: any = new Error('STRUCTURED_OUTPUT_INVALID');
+  private throwStructuredOutputInvalid(result: unknown): never {
+    const error = new Error('STRUCTURED_OUTPUT_INVALID') as Error & {
+      status?: number;
+      code?: string;
+      result?: unknown;
+    };
     error.status = 422;
     error.code = 'STRUCTURED_OUTPUT_INVALID';
     error.result = result;
@@ -205,7 +209,7 @@ class GoalConversationService {
    * 分母 = channel 计数。全程只写 collectedData，不另建表。
    */
   private recordConfirmationMetering(
-    currentData: Record<string, any>,
+    currentData: Record<string, unknown>,
     channel: 'flag' | 'text' | 'flag-vetoed-by-text',
     refusalVetoed: boolean,
     userReply: string
@@ -230,7 +234,7 @@ class GoalConversationService {
       learningPathId?: string | null;
       learningPath?: { id: string; status?: string } | null;
       appendMessage?: { role: 'user' | 'ai'; content: string } | Array<{ role: 'user' | 'ai'; content: string }>;
-      mutateCollectedData?: (data: Record<string, any>) => void;
+      mutateCollectedData?: (data: Record<string, unknown>) => void;
       /** 传值 = revision 条件更新（CAS）；失配返回 false 且不写入（审计 §1.4） */
       expectedRevision?: number;
     } = {}
@@ -247,7 +251,7 @@ class GoalConversationService {
         // 路径一并清除，会永留在 collectedData 里，把后续「内容相同」的消息误判为重试而不追加。
         // 只对「落用户消息的 lifecycle 写入」清（appendMessage.role === 'user' 即回合提交）；
         // 否决计量 / ready 回落等中途 lifecycle 写入不清，避免打断失败回合的重试去重。
-        mutateCollectedData: (data: Record<string, any>) => {
+        mutateCollectedData: (data: Record<string, unknown>) => {
           const appended = options.appendMessage
             ? (Array.isArray(options.appendMessage) ? options.appendMessage : [options.appendMessage])
             : [];
@@ -293,7 +297,7 @@ class GoalConversationService {
    */
   private buildConfirmedResult(
     conversationId: string,
-    data: Record<string, any>,
+    data: Record<string, unknown>,
     learningPath: {
       id: string;
       status?: string;
@@ -325,8 +329,8 @@ class GoalConversationService {
         },
         ext: {
           goalConversation: buildGoalConversationExt({
-            understanding: data.understanding,
-            collected: data.collected,
+            understanding: data.understanding as Record<string, unknown> | null | undefined,
+            collected: data.collected as Record<string, unknown> | null | undefined,
             clarification: data.clarification,
           })
         }
@@ -335,7 +339,7 @@ class GoalConversationService {
   }
 
   /** 并发确认的落败方：读最新状态，返回赢家已绑定的路径（不再创建/绑定任何新路径） */
-  private async resolveConcurrentConfirmation(conversationId: string, fallbackData: Record<string, any>) {
+  private async resolveConcurrentConfirmation(conversationId: string, fallbackData: Record<string, unknown>) {
     const latest = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
     const latestData = latest?.collectedData ? JSON.parse(latest.collectedData) : fallbackData;
     const winnerPath = latest?.learningPathId
@@ -436,7 +440,7 @@ class GoalConversationService {
         logger.warn('开始对话结构化输出失败，状态未更新', {
           conversationId: conversation.id,
           userId,
-          attemptCount: aiResponse?.debug?.attemptCount || 0
+          attemptCount: (aiResponse as { debug?: { attemptCount?: number } } | null | undefined)?.debug?.attemptCount || 0
         });
         this.throwStructuredOutputInvalid(withConversationId(aiResponse, conversation.id));
       }
@@ -578,7 +582,7 @@ async continueConversation(
         const answerOnlyTriage = resolveResponseTriageFromCollectedData(collected);
         const answerOnlyGate = (answerOnlyTriage?.mode === 'answer_only'
           || answerOnlyTriage?.mode === 'answer_then_hook') && proposalConfirmable;
-        const answerOnlyNudges = Number((collected as any)?.answerOnlyNudges || 0);
+        const answerOnlyNudges = Number(collected?.answerOnlyNudges || 0);
         // 按钮 flag 的判据只看「有没有可确认的方案」，不再要求 stage==='proposing'
         const flagConfirmWanted = options?.confirmProposal === true
           && proposalConfirmable;
@@ -635,7 +639,7 @@ async continueConversation(
         logger.warn('继续对话结构化输出失败，状态未更新', {
           conversationId,
           userId,
-          attemptCount: aiResponse?.debug?.attemptCount || 0,
+          attemptCount: (aiResponse as { debug?: { attemptCount?: number } } | null | undefined)?.debug?.attemptCount || 0,
           previousStage: conversation.stage
         });
         this.throwStructuredOutputInvalid(responseWithConversationId);
@@ -684,8 +688,8 @@ async continueConversation(
       // （见上方 confirmProposal 硬规则路径）。模型自报 ready、或 completed 但带提案，一律回落 proposing。
       // completed 且无提案是 answer-only / not_judgeable 的合法收口：它不生成路径，直接结束会话。
       const hasConfirmedProposal = Boolean(
-        (goalExt as any)?.confirmedProposal
-        || (persistedData as any)?.confirmedProposal
+        goalExt?.confirmedProposal
+        || persistedData?.confirmedProposal
       );
       if (stage === 'completed' && !hasConfirmedProposal) {
         await this.updateConversationLifecycle(conversationId, 'completed', {
@@ -710,8 +714,14 @@ async continueConversation(
           completedAt: null,
           mutateCollectedData: (data) => {
             syncDegradedGoalStage(data, 'proposing');
-            for (const target of [data, data.runtimeNextState, data.runtimeEnvelope?.contextUpdate?.nextState]) {
-              if (target && typeof target === 'object') target.confidence = degradedConfidence;
+            const runtimeEnvelope = data.runtimeEnvelope;
+            const nextState = runtimeEnvelope && typeof runtimeEnvelope === 'object'
+              ? (runtimeEnvelope as { contextUpdate?: { nextState?: unknown } }).contextUpdate?.nextState
+              : undefined;
+            for (const target of [data, data.runtimeNextState, nextState]) {
+              if (target && typeof target === 'object') {
+                (target as Record<string, unknown>).confidence = degradedConfidence;
+              }
             }
           }
         });

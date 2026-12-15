@@ -107,9 +107,9 @@ router.get('/users', async (req: Request, res: Response, next) => {
        2026-12-05 口径走查：本条注释当时写着「改用 buildRealUserWhere()」，但代码实际仍是
        buildNonVirtualUserWhere——注释承诺的排除从未生效，CSV 里混着 66 个测试账号。
        现在按注释落地：与统计口径同源（buildRealUserWhere），deletedAt 叠加在外层。 */
-    const where: any = includeTest
+    const where: Parameters<typeof listExportUsers>[0] = includeTest
       ? { deletedAt: null }
-      : await buildRealUserWhere({ deletedAt: null });
+      : await buildRealUserWhere({ deletedAt: null }) as Parameters<typeof listExportUsers>[0];
 
     const users = await listExportUsers(where, MAX_ROWS);
 
@@ -121,7 +121,7 @@ router.get('/users', async (req: Request, res: Response, next) => {
       users.map((u) => [u.id, u.name, u.email, u.role, u.isAdmin ? '是' : '否', u.isVirtualLearner ? '是' : '否', u.xp, u.currentLevel, u.createdAt.toISOString(), u.lastLoginAt?.toISOString() || ''])
     );
     sendCsv(res, `users-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出用户失败', { error });
     next(error);
   }
@@ -142,7 +142,7 @@ router.get('/agent-logs', async (req: Request, res: Response, next) => {
       logs.map((l) => [l.id, l.agentId, l.userId, l.sourceEntry, l.traceId || '', l.success ? '是' : '否', l.durationMs, l.errorCode || '', l.errorCategory || '', l.error || '', l.model || '', l.promptTokens ?? '', l.completionTokens ?? '', l.calledAt.toISOString()])
     );
     sendCsv(res, `agent-logs-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出执行日志失败', { error });
     next(error);
   }
@@ -162,7 +162,7 @@ router.get('/teaching-sessions', async (req: Request, res: Response, next) => {
       sessions.map((s) => [s.id, s.userId, s.taskId, s.subject, s.topic, s.taskType, s.mode, s.status, s.duration ?? '', s.startTime.toISOString(), s.endTime?.toISOString() || ''])
     );
     sendCsv(res, `teaching-sessions-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出教学会话失败', { error });
     next(error);
   }
@@ -182,7 +182,7 @@ router.get('/feedback', async (req: Request, res: Response, next) => {
       items.map((f) => [f.id, f.userId, f.sessionId, f.agentId, f.rating, f.difficulty ?? '', f.comment || '', f.status, f.createdAt.toISOString()])
     );
     sendCsv(res, `feedback-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出反馈失败', { error });
     next(error);
   }
@@ -202,7 +202,7 @@ router.get('/goal-conversations', async (req: Request, res: Response, next) => {
       items.map((g) => [g.id, g.userId, g.status, g.stage, g.description || '', g.createdAt.toISOString(), g.updatedAt.toISOString()])
     );
     sendCsv(res, `goal-conversations-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出目标对话失败', { error });
     next(error);
   }
@@ -221,7 +221,7 @@ router.get('/audit-logs', async (req: Request, res: Response, next) => {
       logs.map((l) => [l.id, l.adminName || '', l.action, l.targetType || '', l.targetId || '', l.method, l.path, l.statusCode, l.success ? '是' : '否', l.ip || '', l.durationMs ?? '', l.createdAt.toISOString()])
     );
     sendCsv(res, `audit-logs-${Date.now()}.csv`, csv);
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('[admin-export] 导出审计日志失败', { error });
     next(error);
   }

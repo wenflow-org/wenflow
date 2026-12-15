@@ -283,7 +283,7 @@ export async function getUnifiedSkillStats(
 
   const since = rangeToSince(range);
   const promptAgentIds = shortIds.map((id) => `skill:${id}`);
-  const promptWhere: any = { agentId: { in: promptAgentIds }, ...PROMPT_UPSTREAM_EXCLUSION };
+  const promptWhere: Prisma.prompt_call_logsWhereInput = { agentId: { in: promptAgentIds }, ...PROMPT_UPSTREAM_EXCLUSION };
   if (since) promptWhere.createdAt = { gte: since };
 
   const [promptGroups, promptSuccessGroups, prefixedGroups, metadataFallbackRows] = await Promise.all([

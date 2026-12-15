@@ -318,11 +318,16 @@ class APIConfigService {
           error: errorMsg 
         };
       }
-    } catch (error: any) {
-      logger.error('API 连接测试错误:', error.message);
+    } catch (error: unknown) {
+      const message = error instanceof Error
+        ? error.message
+        : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+          ? (error as { message: string }).message
+          : String(error);
+      logger.error('API 连接测试错误:', message);
       return { 
         success: false, 
-        error: error.message 
+        error: message 
       };
     }
   }

@@ -647,7 +647,7 @@ export class BlackboxVirtualLearnerRunner {
   private endExtensionSession(...args: Parameters<OmitThisParameter<typeof endExtensionSessionImpl>>) { return endExtensionSessionImpl.apply(this, args); }
   private completeCurrentTask(...args: Parameters<OmitThisParameter<typeof completeCurrentTaskImpl>>) { return completeCurrentTaskImpl.apply(this, args); }
   private degradedFlowHome(message: string): FlowHomeSnapshot { return degradedFlowHomeImpl(this as unknown as BlackboxRunnerHost, message) }
-  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this as unknown as BlackboxRunnerHost, evaluation) }
+  private compactTaskEvaluation(evaluation: Record<string, unknown> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this as unknown as BlackboxRunnerHost, evaluation) }
   private numberOrNull(value: unknown): number | null { return numberOrNullImpl(this as unknown as BlackboxRunnerHost, value) }
   private compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
     errors: Array<{ endpoint: string; message: string }>
@@ -665,7 +665,7 @@ export class BlackboxVirtualLearnerRunner {
     state: StageResults,
     teachingSessionId: string,
     task: { title: string; linkedConcept?: string | null; acceptanceCriteria?: string | null } | null,
-    trace: Array<Record<string, any>> | null
+    trace: Array<Record<string, unknown>> | null
   ): Promise<{
     masteredConcepts: Array<{ name: string; evidence: string; confidence: number }>;
     struggleConcepts: Array<{ name: string; blocker: string; severity: string }>;
@@ -674,7 +674,7 @@ export class BlackboxVirtualLearnerRunner {
     memoryDelta: string;
     transferEvidence: import('../../skills/simulation-memory-curate').TransferEvidence[];
   } | null> { return runMemoryCuratorImpl(this as unknown as BlackboxRunnerHost, session, state, teachingSessionId, task, trace) }
-  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> { return buildFallbackTurnSequenceImpl(this as unknown as BlackboxRunnerHost, teachingSessionId) }
+  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, unknown>>> { return buildFallbackTurnSequenceImpl(this as unknown as BlackboxRunnerHost, teachingSessionId) }
   private buildLearnerKnowledgeSnapshot(
     visibleTask: LearnerObservation['visibleTask'] | undefined
   ): Array<{ name: string; status: string; progress: number }> { return buildLearnerKnowledgeSnapshotImpl(this as unknown as BlackboxRunnerHost, visibleTask) }

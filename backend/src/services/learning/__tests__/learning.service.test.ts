@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import {
   assertGenerationRunFence,
   assertStageTasksPresent,
@@ -93,7 +94,7 @@ describe('path generation status', () => {
       }
     };
 
-    await expect(assertGenerationRunFence(tx, 'path-1', 'old-run')).rejects.toThrow('GENERATION_RUN_FENCED');
+    await expect(assertGenerationRunFence(tx as unknown as Prisma.TransactionClient, 'path-1', 'old-run')).rejects.toThrow('GENERATION_RUN_FENCED');
     expect(tx.learning_paths.findFirst).toHaveBeenCalledWith({
       where: { id: 'path-1', activeGenerationRunId: 'old-run' },
       select: { id: true }
@@ -133,7 +134,7 @@ describe('path generation status', () => {
       $transaction: jest.fn(async (callback: any) => callback(tx))
     };
 
-    const run = await createAndClaimPathGenerationRun(prisma, {
+    const run = await createAndClaimPathGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'new-run',
       pathId: 'path-1',
       phase: 'core',
@@ -181,7 +182,7 @@ describe('path generation status', () => {
     const guardError = new Error('blocked');
     const guard = jest.fn().mockRejectedValue(guardError);
 
-    await expect(createAndClaimPathGenerationRun(prisma, {
+    await expect(createAndClaimPathGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'new-run',
       pathId: 'path-1',
       phase: 'core',
@@ -217,7 +218,7 @@ describe('path generation status', () => {
     };
     const prisma = { $transaction: jest.fn(async (callback: any) => callback(tx)) };
 
-    await expect(createAndClaimPathGenerationRun(prisma, {
+    await expect(createAndClaimPathGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'retry-run',
       pathId: 'path-1',
       phase: 'stageDesign',
@@ -246,7 +247,7 @@ describe('path generation status', () => {
       $transaction: jest.fn(async (callback: any) => callback(tx))
     };
 
-    await expect(claimExpiredGenerationRun(prisma, {
+    await expect(claimExpiredGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'expired-run',
       pathId: 'path-1',
       expiredAt,
@@ -296,7 +297,7 @@ describe('path generation status', () => {
       $transaction: jest.fn(async (callback: any) => callback(tx))
     };
 
-    await expect(claimExpiredGenerationRun(prisma, {
+    await expect(claimExpiredGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'renewed-run',
       pathId: 'path-1',
       expiredAt: new Date('2026-07-16T12:00:00.000Z')
@@ -321,7 +322,7 @@ describe('path generation status', () => {
     };
     const prisma = { $transaction: jest.fn(async (callback: any) => callback(tx)) };
 
-    await expect(claimExpiredGenerationRun(prisma, {
+    await expect(claimExpiredGenerationRun(prisma as unknown as Prisma.TransactionClient, {
       runId: 'expired-run',
       pathId: 'path-1',
       expiredAt,

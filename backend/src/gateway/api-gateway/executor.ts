@@ -54,6 +54,11 @@ import {
 import { generateGatewayTraceId } from './executor-types';
 import type { AttemptRecord, RequestResult } from './executor-types';
 
+type ChatResponseWithRouteMeta = ChatResponse & {
+  _routeThinkingMode?: string;
+  ttftMs?: number;
+};
+
 export { foldSystemMessagesIntoUser, resolveSystemPromptFoldPolicy } from './wire-format';
 export type { WirePrefixFingerprint } from './executor-types';
 export { computeWirePrefixFingerprint, resolveCacheSessionKey, resolveSessionAffinityValue } from './prefix-cache-policy';
@@ -333,7 +338,7 @@ export class APIExecutor {
       }
 
       const parsedResponse = this.parseChatResponseBody(responseText, requestUrl, contentType, response.status);
-      (parsedResponse as any)._routeThinkingMode = route.thinkingMode || 'default';
+      (parsedResponse as ChatResponseWithRouteMeta)._routeThinkingMode = route.thinkingMode || 'default';
 
       return {
         response: parsedResponse,
@@ -444,7 +449,7 @@ export class APIExecutor {
         if (isJson) {
           // provider 忽略了 stream 参数并返回完整 JSON：回退缓冲解析
           parsedResponse = this.parseChatResponseBody(fullText, requestUrl, contentType, statusCode);
-          (parsedResponse as any)._routeThinkingMode = route.thinkingMode || 'default';
+          (parsedResponse as ChatResponseWithRouteMeta)._routeThinkingMode = route.thinkingMode || 'default';
         } else {
           parsedResponse = buildSseChatResponse({
             snapshot,
@@ -454,8 +459,8 @@ export class APIExecutor {
             routeModel: route.model,
             requestModel: requestBody.model
           });
-          (parsedResponse as any)._routeThinkingMode = route.thinkingMode || 'default';
-          if (snapshot.ttftMs !== undefined) (parsedResponse as any).ttftMs = snapshot.ttftMs;
+          (parsedResponse as ChatResponseWithRouteMeta)._routeThinkingMode = route.thinkingMode || 'default';
+          if (snapshot.ttftMs !== undefined) (parsedResponse as ChatResponseWithRouteMeta).ttftMs = snapshot.ttftMs;
         }
 
         return {

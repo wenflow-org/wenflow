@@ -85,6 +85,11 @@ async function ensureAdmin(userId?: string) {
   return checkIsAdmin(userId);
 }
 
+function parseAmbiguousPair(item: unknown): { a: string; b: string } {
+  const record = item && typeof item === 'object' ? item as { a?: unknown; b?: unknown } : {};
+  return { a: String(record.a || '').trim(), b: String(record.b || '').trim() };
+}
+
 /**
  * 待审队列深度（outlet D，任务书拍板口径）：人审队列待办条数 =
  * review 档建议数（近形/语义近义，需人判断）+ ambiguous 对数 + 散键清理建议数。
@@ -452,7 +457,7 @@ router.get('/', async (req, res, next) => {
         }),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -651,7 +656,7 @@ router.get('/:userId', async (req, res, next) => {
         },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -703,7 +708,7 @@ router.get('/:userId/candidates', async (req, res, next) => {
         },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -734,7 +739,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
       : [];
     const ambiguous = Array.isArray(req.body?.ambiguous)
       ? req.body.ambiguous
-        .map((item: any) => ({ a: String(item?.a || '').trim(), b: String(item?.b || '').trim() }))
+        .map(parseAmbiguousPair)
         .filter((item: { a: string; b: string }) => item.a && item.b)
       : [];
     const drops = Array.isArray(req.body?.drops)
@@ -749,7 +754,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
     }
     const result = await conceptConsolidatorService.applyConfirmed(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -775,7 +780,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
       : [];
     const ambiguous = Array.isArray(req.body?.ambiguous)
       ? req.body.ambiguous
-        .map((item: any) => ({ a: String(item?.a || '').trim(), b: String(item?.b || '').trim() }))
+        .map(parseAmbiguousPair)
         .filter((item: { a: string; b: string }) => item.a && item.b)
       : [];
     const drops = Array.isArray(req.body?.drops)
@@ -788,7 +793,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
     if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rejectProposals(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -819,7 +824,7 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
     if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rollbackMerge(userId, canonicals);
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -847,7 +852,7 @@ router.post('/:userId/recompute', async (req, res, next) => {
       force: true,
     });
     res.json({ success: true, data: { audit } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

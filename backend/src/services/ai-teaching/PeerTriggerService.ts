@@ -73,7 +73,7 @@ export class PeerTriggerService {
     const recentAnalyses = session.messages
       .filter((message) => message.role === 'assistant' && message.analysis)
       .slice(-windowSize)
-      .map((message) => message.analysis as any);
+      .flatMap((message) => (message.analysis ? [message.analysis] : []));
 
     if (recentAnalyses.length >= windowSize) {
       // 只统计**有读数**的回合（2026-11-01 修复）：null/缺失是「本轮不可观测」，不是「理解度 0」——
@@ -99,7 +99,7 @@ export class PeerTriggerService {
     const recentAssistant = session.messages
       .filter((message) => message.role === 'assistant')
       .slice(-window);
-    return recentAssistant.some((message) => Boolean((message as any).peerMessage));
+    return recentAssistant.some((message) => Boolean(message.peerMessage));
   }
 }
 

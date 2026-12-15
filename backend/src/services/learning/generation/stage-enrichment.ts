@@ -773,7 +773,7 @@ async function enrichLearningPathWithAndersonInner(
           subtasks: kcParams.subtasks,
           prerequisiteTree: scopedPrerequisiteTree,
         });
-        stageKc = kcResult?.success && kcResult?.output ? kcResult.output : null;
+        stageKc = kcResult?.success && kcResult?.output ? kcResult.output as KcAnnotation : null;
       } catch (kcError) {
         kcMappingError = kcError instanceof Error ? kcError.message : String(kcError);
         logger.warn('[stage-enrichment] 渐进 KC 映射失败（best-effort）', {

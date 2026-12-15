@@ -314,7 +314,7 @@ export class VirtualSessionReclaimService {
       }
       // stageResults 解析一次，hold / teaching.paused / autopilot 三个判定共用
       // （旧口径对同一份可能很大的 JSON 各 JSON.parse 一遍）
-      let stageState: Record<string, any> = {};
+      let stageState: Record<string, unknown> = {};
       try {
         const parsed = JSON.parse(session.stageResults || '{}');
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) stageState = parsed;
@@ -325,7 +325,8 @@ export class VirtualSessionReclaimService {
       const hold = stageState.hold;
       let holdActive = false;
       if (hold && typeof hold === 'object') {
-        holdActive = !(typeof hold.until === 'string' && new Date(hold.until).getTime() <= now.getTime());
+        const holdUntil = (hold as { until?: unknown }).until;
+        holdActive = !(typeof holdUntil === 'string' && new Date(holdUntil).getTime() <= now.getTime());
       } else {
         holdActive = hold != null; // 兼容裸 true / 字符串等简写
       }
@@ -336,7 +337,10 @@ export class VirtualSessionReclaimService {
       }
       // 管理员主动暂停的会话没有写入是预期行为，不应被当作僵尸回收
       // （否则暂停超阈值后被置 failed，resume 永远 409）。跳过并计入 skippedPaused。
-      const teachingPaused = stageState.teaching?.paused === true;
+      const teaching = stageState.teaching;
+      const teachingPaused = teaching && typeof teaching === 'object'
+        ? (teaching as { paused?: unknown }).paused === true
+        : false;
       if (teachingPaused) {
         result.skippedPaused += 1;
         skippedSessions.push({ ...entry, skipReason: 'paused' });
@@ -344,7 +348,10 @@ export class VirtualSessionReclaimService {
       }
       // 仍有在途自动化（autopilot running/queued）→ 有驱动，跳过（短周期收敛尤其需要这层保护）
       const autopilot = stageState.autopilot;
-      const autopilotActive = autopilot?.status === 'running' || autopilot?.status === 'queued';
+      const autopilotStatus = autopilot && typeof autopilot === 'object'
+        ? (autopilot as { status?: unknown }).status
+        : undefined;
+      const autopilotActive = autopilotStatus === 'running' || autopilotStatus === 'queued';
       if (autopilotActive) {
         result.skippedActiveAutopilot += 1;
         skippedSessions.push({ ...entry, skipReason: 'active-autopilot' });
@@ -419,7 +426,7 @@ export class VirtualSessionReclaimService {
    *  返回 false = CAS 未命中（读取后被并发推进/改写），本轮放弃，避免覆盖活写入。 */
   private async reclaimSession(session: SessionRow, staleMs: number, now: Date, thresholdMs: number, reason: string): Promise<boolean> {
     const reclaimedAt = now.toISOString();
-    let stageResults: any = {};
+    let stageResults: Record<string, unknown> = {};
     try {
       stageResults = JSON.parse(session.stageResults || '{}');
     } catch {
@@ -433,10 +440,12 @@ export class VirtualSessionReclaimService {
       previousStatus: session.status
     };
     // autopilot 状态同步收口（与批量终止同款）：避免「已回收」但仍显示「自动运行中」
-    if (stageResults.autopilot && typeof stageResults.autopilot === 'object') {
-      stageResults.autopilot.status = 'stopped';
-      stageResults.autopilot.completedAt = reclaimedAt;
-      stageResults.autopilot.lastError = '僵尸会话自动回收';
+    const stageAutopilot = stageResults.autopilot;
+    if (stageAutopilot && typeof stageAutopilot === 'object') {
+      const autopilotRecord = stageAutopilot as Record<string, unknown>;
+      autopilotRecord.status = 'stopped';
+      autopilotRecord.completedAt = reclaimedAt;
+      autopilotRecord.lastError = '僵尸会话自动回收';
     }
 
     const before = { status: session.status, currentStage: session.currentStage, updatedAt: session.updatedAt.toISOString(), staleMs };

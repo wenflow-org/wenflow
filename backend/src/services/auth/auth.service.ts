@@ -1,6 +1,7 @@
 // 认证服务
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import type { SignOptions } from 'jsonwebtoken';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import {
@@ -67,7 +68,7 @@ export class ResetTokenInvalidError extends Error {
 }
 
 class AuthService {
-  private JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+  private JWT_EXPIRES_IN: SignOptions['expiresIn'] = (process.env.JWT_EXPIRES_IN || '7d') as SignOptions['expiresIn'];
 
   constructor() {
     if (!process.env.JWT_SECRET) {
@@ -320,7 +321,7 @@ class AuthService {
 
   // 生成旧版单 token（保留供 verifyToken 等场景使用）
   private generateToken(payload: JWTPayload): string {
-    return signSessionToken(payload, 'user', this.JWT_EXPIRES_IN as any);
+    return signSessionToken(payload, 'user', this.JWT_EXPIRES_IN);
   }
 
   // 忘记密码：生成一次性重置令牌（tokenHash 落库，明文仅经 provider 发送）

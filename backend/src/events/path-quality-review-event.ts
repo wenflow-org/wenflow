@@ -13,7 +13,6 @@
  * 与 `review:completed`（复习结算）和 `stageResults.path_review`（虚拟学员对方案的反应）
  * 语义不同：本事件只表达**平台路径质量**，不写学员证据/掌握度，也不改路径状态。
  */
-import type { DurableDomainEvent } from './contracts';
 import { notifyOutboxActivity } from './outbox-wake';
 import { createHash } from 'crypto';
 
@@ -142,6 +141,8 @@ export async function enqueuePathQualityReviewEvent(
   notifyOutboxActivity();
 }
 
-export function isPathQualityReviewEvent(event: DurableDomainEvent): event is DurableDomainEvent<PathQualityReviewEventData> {
+export function isPathQualityReviewEvent<T extends { type: string; data: unknown }>(
+  event: T,
+): event is T & { type: typeof PATH_QUALITY_REVIEW_EVENT_TYPE; data: PathQualityReviewEventData } {
   return event?.type === PATH_QUALITY_REVIEW_EVENT_TYPE;
 }

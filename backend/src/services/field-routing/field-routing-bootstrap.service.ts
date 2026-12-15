@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../../generated/system-client';
+import type { Prisma, PrismaClient } from '../../generated/system-client';
 import { randomUUID } from 'crypto';
 import { getCanonicalAgentId, getAgentManifest } from '../agents/agent-manifest.service';
 import {
@@ -253,7 +253,7 @@ export async function ensureStageFieldRoutings(
 
 export interface FieldRoutingRowDeleteReport {
   /** 实际删除的 DB 行（全量快照，供审计 before） */
-  deletedRows: Array<{ table: 'field_definitions' | 'agent_field_routings'; key: string; row: Record<string, any> }>;
+  deletedRows: Array<{ table: 'field_definitions' | 'agent_field_routings'; key: string; row: Record<string, unknown> }>;
   /** managedByCode=false 覆盖行（受保护，仅报告不删） */
   protectedRows: Array<{ table: string; key: string }>;
   /** 文件声明存在但 DB 无行（无需删除） */
@@ -541,7 +541,7 @@ export interface StagePruneCandidate {
   table: 'agent_contracts' | 'field_definitions' | 'agent_field_routings';
   key: string;
   /** 被删行全量（审计 before 与响应清单的数据源） */
-  row: Record<string, any>;
+  row: Record<string, unknown>;
 }
 
 export interface StagePruneReport {
@@ -651,14 +651,14 @@ export async function pruneStageFieldRoutings(
       report.auditIds.push(auditId);
 
       if (candidate.table === 'agent_contracts') {
-        await prisma.agent_contracts.delete({ where: { agentId: candidate.row.agentId } });
+        await prisma.agent_contracts.delete({ where: { agentId: String(candidate.row.agentId) } });
       } else if (candidate.table === 'field_definitions') {
         await prisma.field_definitions.delete({
-          where: { stage_fieldId: { stage: stage.stage, fieldId: candidate.row.fieldId } },
+          where: { stage_fieldId: { stage: stage.stage, fieldId: String(candidate.row.fieldId) } },
         });
       } else {
         await prisma.agent_field_routings.delete({
-          where: { agentId_fieldId: { agentId: candidate.row.agentId, fieldId: candidate.row.fieldId } },
+          where: { agentId_fieldId: { agentId: String(candidate.row.agentId), fieldId: String(candidate.row.fieldId) } },
         });
       }
       report.deletedCount += 1;
@@ -692,13 +692,13 @@ export interface FieldRoutingDriftReport {
 
 type SystemDbLike = {
   agent_contracts: {
-    findMany(args?: any): Promise<Array<Record<string, any>>>;
+    findMany(args?: Prisma.agent_contractsFindManyArgs): Promise<Array<Record<string, unknown>>>;
   };
   field_definitions: {
-    findMany(args?: any): Promise<Array<Record<string, any>>>;
+    findMany(args?: Prisma.field_definitionsFindManyArgs): Promise<Array<Record<string, unknown>>>;
   };
   agent_field_routings: {
-    findMany(args?: any): Promise<Array<Record<string, any>>>;
+    findMany(args?: Prisma.agent_field_routingsFindManyArgs): Promise<Array<Record<string, unknown>>>;
   };
 };
 

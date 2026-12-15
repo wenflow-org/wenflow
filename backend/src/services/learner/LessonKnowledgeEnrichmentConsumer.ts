@@ -4,7 +4,7 @@ import type { DurableDomainEvent } from '../../events/contracts';
 import { executeSkill } from '../../skills';
 import { lessonKnowledgeEnricherDefinition, type LessonKnowledgeEnricherOutput } from '../../skills/profile-lesson-enrich';
 import { mapOutboxRecord } from '../../events/outbox.repository';
-import { LESSON_ENRICHMENT_EVENT_TYPE, type LessonEnrichmentEventData } from '../../events/lesson-enrichment-event';
+import { LESSON_ENRICHMENT_EVENT_TYPE } from '../../events/lesson-enrichment-event';
 import { learnerProfileService } from './LearnerProfileService';
 import { learnerSnapshotRefreshService } from './LearnerSnapshotRefreshService';
 import { projectWrapupForPrompt } from './wrapup-prompt-projection';
@@ -12,6 +12,22 @@ import { runKcPromotionForLesson } from './KcPromotionService';
 import { logger } from '../../utils/logger';
 
 const CONSUMER_ID = 'lesson-knowledge-enrichment-v1';
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+function stringOrUndefined(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function asLessonKnowledgeEnricherOutput(value: unknown): LessonKnowledgeEnricherOutput | null {
+  return value && typeof value === 'object' ? (value as LessonKnowledgeEnricherOutput) : null;
+}
 
 export class LessonKnowledgeEnrichmentConsumer {
   /**
@@ -23,7 +39,9 @@ export class LessonKnowledgeEnrichmentConsumer {
    */
   async handleEnrichmentEvent(event: DurableDomainEvent): Promise<void> {
     if (event.type !== LESSON_ENRICHMENT_EVENT_TYPE) return;
-    const lessonEventId = (event.data as LessonEnrichmentEventData | undefined)?.lessonEventId;
+    const enrichmentData = asRecord(event.data);
+    const rawLessonEventId = enrichmentData?.lessonEventId;
+    const lessonEventId = typeof rawLessonEventId === 'string' ? rawLessonEventId : undefined;
     if (!lessonEventId) {
       logger.warn('[lesson-knowledge-enrichment] 增强事件缺少源事件引用，跳过', { eventId: event.id });
       return;
@@ -49,15 +67,18 @@ export class LessonKnowledgeEnrichmentConsumer {
     const userId = lessonEvent.userId;
     if (!userId) return;
     const data = lessonEvent.data || {};
+    const pathId = stringOrUndefined(data.pathId);
+    const milestoneId = stringOrUndefined(data.milestoneId);
+    const taskId = stringOrUndefined(data.taskId);
     learnerProfileService.clear(userId);
     // #176-2：增强证据刚落库，旧画像算出的快照缓存与画像缓存一起失效，随后立刻重算。
     learnerSnapshotRefreshService.invalidate(userId);
     await learnerSnapshotRefreshService.refresh({
       userId,
-      pathId: data.pathId || undefined,
-      milestoneId: data.milestoneId || undefined,
-      taskId: data.taskId || undefined,
-      scope: data.pathId ? (data.taskId ? 'teaching' : 'path') : 'global',
+      pathId,
+      milestoneId,
+      taskId,
+      scope: pathId ? (taskId ? 'teaching' : 'path') : 'global',
       lastEventId: event.id,
       lastEventAt: event.occurredAt,
     });
@@ -74,12 +95,15 @@ export class LessonKnowledgeEnrichmentConsumer {
     if (receipt) return;
 
     const data = event.data || {};
+    const wrapupSource = asRecord(data.wrapup);
+    const sessionStructure = asRecord(wrapupSource?.sessionStructure);
+    const sessionStructureHistory = sessionStructure?.classroomEventHistory;
     const knowledgeState = Array.isArray(data.knowledgeState) ? data.knowledgeState : [];
     const visibleDialogueContext = Array.isArray(data.visibleDialogueContext) ? data.visibleDialogueContext : [];
     const classroomEventHistory = Array.isArray(data.classroomEventHistory)
       ? data.classroomEventHistory
-      : Array.isArray(data.wrapup?.sessionStructure?.classroomEventHistory)
-        ? data.wrapup.sessionStructure.classroomEventHistory
+      : Array.isArray(sessionStructureHistory)
+        ? sessionStructureHistory
         : [];
     // 断链修复 P0-5：任务的可迁移目标（由 lesson:completed 事件携带）
     const transferGoal = typeof data.transferGoal === 'string' && data.transferGoal.trim()
@@ -97,7 +121,6 @@ export class LessonKnowledgeEnrichmentConsumer {
     // 载荷是 buildUserPayload=(payload)=>payload 恒等透传 → persistedWrapup 里 shadowDeterministic
     // （源码自述「不被任何消费方读取」）/closureAudit/extensionObservability/sources 等审计块
     // 全部原样发给模型。改为走共用投影（与 guidance 侧同一份清单，防漂移）。
-    const wrapupSource = data.wrapup && typeof data.wrapup === 'object' ? (data.wrapup as Record<string, unknown>) : null;
     const { debug: _wrapupDebug, ...wrapupWithoutDebug } = (wrapupSource || {}) as Record<string, unknown>;
     const projectedWrapup = wrapupSource ? projectWrapupForPrompt(wrapupWithoutDebug) : null;
     // 全部键都被投影剔除时按「无 wrapup」处理（与改造前的 null 语义一致）
@@ -107,17 +130,22 @@ export class LessonKnowledgeEnrichmentConsumer {
     // 隔离语义：enricher 失败 → 不写证据、不写 receipt → 抛错给 outbox worker
     // （指数退避重投，MAX_ATTEMPTS=8 后 dead）；证据 ID 固定 + receipt 与证据同事务 → 重投幂等安全。
     // 快照/投影链不受影响：enricher 未写证据仅少一层 enrichment，确定性基底照常；快照读路径自愈重建。
+    const wrapupProgress = asRecord(wrapupSource?.progress);
+    const pathId = stringOrNull(data.pathId);
+    const milestoneId = stringOrNull(data.milestoneId);
+    const taskId = stringOrNull(data.taskId);
+    const sessionId = stringOrNull(data.sessionId);
     let enriched: LessonKnowledgeEnricherOutput | null = null;
     try {
-      enriched = await executeSkill(lessonKnowledgeEnricherDefinition, {
+      enriched = asLessonKnowledgeEnricherOutput(await executeSkill(lessonKnowledgeEnricherDefinition, {
         transferGoal,
         knowledgeState,
-        knowledgeDelta: data.wrapup?.progress
+        knowledgeDelta: wrapupProgress
           ? {
-              newlyMastered: data.wrapup.progress.newlyMastered || [],
-              movedToReview: data.wrapup.progress.movedToReview || [],
-              stillLearning: data.wrapup.progress.stillLearning || [],
-              unchangedMastered: data.wrapup.progress.unchangedMastered || []
+              newlyMastered: wrapupProgress.newlyMastered || [],
+              movedToReview: wrapupProgress.movedToReview || [],
+              stillLearning: wrapupProgress.stillLearning || [],
+              unchangedMastered: wrapupProgress.unchangedMastered || []
             }
           : null,
         wrapup: wrapupPayload,
@@ -126,7 +154,7 @@ export class LessonKnowledgeEnrichmentConsumer {
         sessionEvidence: data.performance || null,
         visibleDialogueContext,
         classroomEventHistory,
-      });
+      }));
     } catch (error) {
       logger.warn('[lesson-knowledge-enrichment] 课后知识增强失败，跳过本课证据写入（outbox 将退避重投）', {
         eventId: event.id,
@@ -161,10 +189,10 @@ export class LessonKnowledgeEnrichmentConsumer {
             eventId: event.id,
             evidenceKey: 'lesson:session-knowledge-distiller:v1',
             userId: userId,
-            pathId: data.pathId || null,
-            milestoneId: data.milestoneId || null,
-            taskId: data.taskId || null,
-            sessionId: data.sessionId || null,
+            pathId,
+            milestoneId,
+            taskId,
+            sessionId,
             evidenceType: 'session-knowledge-distilled',
             payload: JSON.stringify(sessionKnowledge || {}),
             occurredAt: event.occurredAt
@@ -174,10 +202,10 @@ export class LessonKnowledgeEnrichmentConsumer {
             eventId: event.id,
             evidenceKey: 'lesson:dialogue-concept-extractor:v1',
             userId: userId,
-            pathId: data.pathId || null,
-            milestoneId: data.milestoneId || null,
-            taskId: data.taskId || null,
-            sessionId: data.sessionId || null,
+            pathId,
+            milestoneId,
+            taskId,
+            sessionId,
             evidenceType: 'dialogue-concepts-extracted',
             payload: JSON.stringify(dialogueKnowledge || {}),
             occurredAt: event.occurredAt
@@ -196,8 +224,8 @@ export class LessonKnowledgeEnrichmentConsumer {
     // 用户 KC 升格判定（2026-12-03）：独立于增强证据事务，失败 fail-closed、不回滚上面的证据。
     await runKcPromotionForLesson({
       userId: userId,
-      pathId: data.pathId || null,
-      sessionId: data.sessionId || null,
+      pathId,
+      sessionId,
       eventId: event.id,
       occurredAt: event.occurredAt,
     });

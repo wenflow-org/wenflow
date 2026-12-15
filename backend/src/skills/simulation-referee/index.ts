@@ -40,22 +40,23 @@ function stringList(value: unknown, limit = 12) {
 function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput['evidence'] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  return value.flatMap((item: any, position: number) => {
-    const source = ['publicTrace', 'refereeTrace', 'control', 'experimentSummary', 'storyMeta', 'metricCompleteness'].includes(item?.source)
+  return value.flatMap((entry, position: number) => {
+    const item = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
+    const source = typeof item.source === 'string' && ['publicTrace', 'refereeTrace', 'control', 'experimentSummary', 'storyMeta', 'metricCompleteness'].includes(item.source)
       ? item.source as VirtualLearnerRefereeOutput['evidence'][number]['source']
       : null
     if (!source) return []
-    if (item?.index != null && typeof item.index !== 'number') return []
-    const index = item?.index ?? null
+    if (item.index != null && typeof item.index !== 'number') return []
+    const index = typeof item.index === 'number' ? item.index : null
     if (source === 'publicTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.publicTrace.length)) return []
     if (source === 'refereeTrace' && (!Number.isInteger(index) || index! < 0 || index! >= input.refereeTrace.length)) return []
     const indexed = source === 'publicTrace' || source === 'refereeTrace'
     if (!indexed && index !== null) return []
-    const path = normalizeAuditEvidencePath(source, text(item?.path, 180))
+    const path = normalizeAuditEvidencePath(source, text(item.path, 180))
     const root = source === 'publicTrace' ? input.publicTrace[index!]
       : source === 'refereeTrace' ? input.refereeTrace[index!] : input[source]
     if (!path || !hasAuditEvidenceValue(source, root, path)) return []
-    const id = text(item?.id, 40) || `E${position + 1}`
+    const id = text(item.id, 40) || `E${position + 1}`
     if (seen.has(id)) return []
     seen.add(id)
     return [{
@@ -63,20 +64,24 @@ function normalizeEvidence(value: unknown, input: VirtualLearnerRefereeInput): V
       source,
       index,
       path,
-      timestamp: text(item?.timestamp, 64) || null,
-      traceId: text(item?.traceId, 120) || null,
-      excerpt: text(item?.excerpt, 500),
-      interpretation: text(item?.interpretation, 600)
+      timestamp: text(item.timestamp, 64) || null,
+      traceId: text(item.traceId, 120) || null,
+      excerpt: text(item.excerpt, 500),
+      interpretation: text(item.interpretation, 600)
     }]
   }).slice(0, 40)
 }
 
-export function normalizeRefereeOutput(parsed: any, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput {
-  const evidence = normalizeEvidence(parsed?.evidence, input)
+export function normalizeRefereeOutput(parsed: unknown, input: VirtualLearnerRefereeInput): VirtualLearnerRefereeOutput {
+  const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+  const readObject = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const evidence = normalizeEvidence(parsedRecord.evidence, input)
   const evidenceIds = new Set(evidence.map(item => item.id))
   const danglingEvidenceRefs: string[] = []
-  const findings = (Array.isArray(parsed?.findings) ? parsed.findings : []).flatMap((item: any, index: number) => {
-    const rawRefs = stringList(item?.evidenceIds)
+  const findings = (Array.isArray(parsedRecord.findings) ? parsedRecord.findings : []).flatMap((entry, index: number) => {
+    const item = readObject(entry);
+    const rawRefs = stringList(item.evidenceIds)
     const refs = rawRefs.filter(id => evidenceIds.has(id))
     for (const id of rawRefs) {
       if (!evidenceIds.has(id)) danglingEvidenceRefs.push(id)
@@ -85,38 +90,39 @@ export function normalizeRefereeOutput(parsed: any, input: VirtualLearnerReferee
       if (!rawRefs.length) danglingEvidenceRefs.push(`finding:${index + 1}:missing-reference`)
       return []
     }
-    const severity = ['critical', 'major', 'minor', 'info'].includes(item?.severity) ? item.severity : 'minor'
-    const category = ['goal', 'path', 'teaching', 'control', 'boundary', 'completion', 'trace', 'data'].includes(item?.category)
+    const severity = typeof item.severity === 'string' && ['critical', 'major', 'minor', 'info'].includes(item.severity) ? item.severity : 'minor'
+    const category = typeof item.category === 'string' && ['goal', 'path', 'teaching', 'control', 'boundary', 'completion', 'trace', 'data'].includes(item.category)
       ? item.category : 'trace'
     return [{
-      code: text(item?.code, 80) || `FINDING_${index + 1}`,
+      code: text(item.code, 80) || `FINDING_${index + 1}`,
       severity,
       category,
-      title: text(item?.title, 180) || '未命名发现',
-      detail: text(item?.detail, 1000),
+      title: text(item.title, 180) || '未命名发现',
+      detail: text(item.detail, 1000),
       evidenceIds: refs
     }]
   }).slice(0, 24) as VirtualLearnerRefereeOutput['findings']
   const findingCodes = new Set(findings.map(item => item.code))
   const danglingFindingCodes: string[] = []
-  const recommendations = (Array.isArray(parsed?.recommendations) ? parsed.recommendations : []).flatMap((item: any) => {
-    const action = text(item?.action, 500)
+  const recommendations = (Array.isArray(parsedRecord.recommendations) ? parsedRecord.recommendations : []).flatMap((entry) => {
+    const item = readObject(entry);
+    const action = text(item.action, 500)
     if (!action) return []
-    const rawCodes = stringList(item?.findingCodes)
+    const rawCodes = stringList(item.findingCodes)
     const validCodes = rawCodes.filter(code => findingCodes.has(code))
     for (const code of rawCodes) {
       if (!findingCodes.has(code)) danglingFindingCodes.push(code)
     }
     return [{
-      priority: ['P0', 'P1', 'P2', 'P3'].includes(item?.priority) ? item.priority : 'P2',
+      priority: typeof item.priority === 'string' && ['P0', 'P1', 'P2', 'P3'].includes(item.priority) ? item.priority : 'P2',
       action,
-      rationale: text(item?.rationale, 700),
+      rationale: text(item.rationale, 700),
       findingCodes: validCodes
     }]
   }).slice(0, 16) as VirtualLearnerRefereeOutput['recommendations']
 
   const coverage = input.experimentSummary.stageCoverage
-  const rawScores = parsed?.scores || {}
+  const rawScores = readObject(parsedRecord.scores)
   const requiredKeys = [
     'controlConsistency',
     'boundaryIntegrity',
@@ -281,10 +287,13 @@ export async function virtualLearnerReferee(input: VirtualLearnerRefereeInput): 
       storyMeta: value.storyMeta ?? null,
       metricCompleteness: value.metricCompleteness ?? null,
     }),
-    validateParsedOutput: parsed => ({
-      valid: !!parsed?.scores && Array.isArray(parsed?.findings) && Array.isArray(parsed?.evidence),
-      failureReason: 'missing scores/findings/evidence'
-    }),
+    validateParsedOutput: parsed => {
+      const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
+      return {
+        valid: !!record?.scores && Array.isArray(record.findings) && Array.isArray(record.evidence),
+        failureReason: 'missing scores/findings/evidence'
+      };
+    },
     softValidateParsedOutput: (parsed) => {
       const integrity = normalizeRefereeOutput(parsed, input).integrity
       if (integrity?.valid) return { valid: true }

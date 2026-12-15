@@ -230,7 +230,7 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res, next) =
           stages: learningPath.stages || learningPath.milestones,
           totalStages: learningPath.totalStages || learningPath.totalMilestones,
           // 路径体量（goal 层 scope_size 决定）：供前端展示体量徽章 + 里程碑/子任务目标
-          planningHints: (learningPath as any).processDetail?.framing?.normalizedInput?.planningHints ?? null
+          planningHints: (learningPath as unknown as { processDetail?: { framing?: { normalizedInput?: { planningHints?: unknown } } } }).processDetail?.framing?.normalizedInput?.planningHints ?? null
         },
         pathGeneration,
         pathContext

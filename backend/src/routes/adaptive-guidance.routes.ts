@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { learningStateGuidanceService } from '../services/learner/LearningStateGuidanceService';
@@ -11,7 +11,7 @@ const router = Router();
 
 router.use(authMiddleware);
 
-router.get('/copy', async (req: any, res, next) => {
+router.get('/copy', async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -67,9 +67,14 @@ router.get('/copy', async (req: any, res, next) => {
           }
         : null,
     });
-  } catch (error: any) {
-    logger.error('[adaptive-guidance] copy failed', { error: error?.message || String(error) });
-    return next(new AppError(error?.message || '生成引导文案失败', { status: 500, expose: true }));
+  } catch (error) {
+    const message = error instanceof Error && error.message
+      ? error.message
+      : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message
+        ? error.message
+        : String(error);
+    logger.error('[adaptive-guidance] copy failed', { error: message });
+    return next(new AppError(message || '生成引导文案失败', { status: 500, expose: true }));
   }
 });
 

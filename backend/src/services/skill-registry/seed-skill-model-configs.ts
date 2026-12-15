@@ -20,6 +20,42 @@
 import { logger } from '../../utils/logger';
 import { getModelDefaults, getProviderCatalog, resolvesToRegisteredModel } from '../../config/models.config';
 
+
+interface PlatformApiConfigSeedRow {
+  defaultModel: string | null;
+  defaultReasoningModel: string | null;
+  defaultEvaluationModel: string | null;
+  chatModels?: string | null;
+  reasoningModels?: string | null;
+  lightModels?: string | null;
+  defaultThinkingMode?: string | null;
+}
+
+export interface SkillModelSeedPrisma {
+  skill_model_configs: {
+    findUnique(args: {
+      where: { skillId: string };
+      select: { skillId: true };
+    }): Promise<{ skillId: string } | null>;
+    create(args: { data: Record<string, unknown> }): Promise<unknown>;
+  };
+  platform_api_configs: {
+    findUnique(args: {
+      where: { id: string };
+      select: {
+        defaultModel?: true;
+        defaultReasoningModel?: true;
+        defaultEvaluationModel?: true;
+        chatModels?: true;
+        reasoningModels?: true;
+        lightModels?: true;
+        defaultThinkingMode?: true;
+      };
+    }): Promise<PlatformApiConfigSeedRow | null>;
+    update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
+  };
+}
+
 interface SkillModelSeedEntry {
   skillId: string;
   /** 空串 = 继承平台默认模型；也可写逻辑别名（chat / reasoning / light），不要写具体模型 id */
@@ -87,7 +123,7 @@ export const PLATFORM_DEFAULT_THINKING: { thinkingMode: string; reasoningEffort:
  * 平台 level 也只在值仍为 'default' 时才升级为 'disabled'（不覆盖 admin 已改的值）。
  */
 export async function seedSkillModelConfigsIfEmpty(
-  systemPrisma: any,
+  systemPrisma: SkillModelSeedPrisma,
 ): Promise<{ seeded: number; platformUpdated: boolean }> {
   let seeded = 0;
 
@@ -194,7 +230,7 @@ function firstRegisteredModelId(tier: 'chat' | 'reasoning'): string | null {
  * 运行期同样会调用本函数：目录热重载（手改 llm-providers.json、供应商删/停用）后由
  * api-gateway 在解析前重跑，见 router.ts resolve()。
  */
-export async function normalizePlatformModelDefaults(systemPrisma: any): Promise<number> {
+export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSeedPrisma): Promise<number> {
   try {
     const platform = await systemPrisma.platform_api_configs.findUnique({
       where: { id: 'platform' },

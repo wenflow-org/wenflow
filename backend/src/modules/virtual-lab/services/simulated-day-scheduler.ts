@@ -13,7 +13,7 @@ import { logger } from '../../../utils/logger';
 import { safeJsonParse } from '../../../utils/safe-json';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from './virtual-lab-settings.service';
-import { resolveSimulationClock, planClockAdvance, isAutoAdvancePaced } from './simulated-day.service';
+import { resolveSimulationClock, planClockAdvance, isAutoAdvancePaced, type SimulationClockInput } from './simulated-day.service';
 
 /** 在会话租约内推进单个会话 1 个上课日；返回是否推进成功。 */
 async function advanceOne(sessionId: string, now: Date): Promise<boolean> {
@@ -23,18 +23,20 @@ async function advanceOne(sessionId: string, now: Date): Promise<boolean> {
       select: { id: true, status: true, stageResults: true, createdAt: true, virtualProfileId: true },
     });
     if (!session || !['running', 'created'].includes(session.status)) return false;
-    const stageResults = safeJsonParse<Record<string, any>>(session.stageResults, {});
-    const rawClock = stageResults?.simulationClock;
-    if (rawClock?.enabled !== true || rawClock?.autoAdvance !== true) return false;
+    const stageResults = safeJsonParse<Record<string, unknown>>(session.stageResults, {});
+    const rawClockValue = stageResults?.simulationClock;
+    if (!rawClockValue || typeof rawClockValue !== 'object') return false;
+    const rawClock = rawClockValue as Record<string, unknown>;
+    if (rawClock.enabled !== true || rawClock.autoAdvance !== true) return false;
 
     const settings = await getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS }));
     const profile = await prisma.virtual_learner_profiles
       .findUnique({ where: { id: session.virtualProfileId }, select: { profile: true } })
       .catch(() => null);
-    const profileData = safeJsonParse<Record<string, any>>(profile?.profile, {});
+    const profileData = safeJsonParse<Record<string, unknown>>(profile?.profile, {});
     const clock = resolveSimulationClock({
-      stageResultsClock: rawClock,
-      profileClock: profileData?.simulationClock ?? null,
+      stageResultsClock: rawClock as SimulationClockInput['stageResultsClock'],
+      profileClock: (profileData?.simulationClock ?? null) as SimulationClockInput['profileClock'],
       settings: settings.dateSimulation,
       sessionCreatedAt: session.createdAt,
     });

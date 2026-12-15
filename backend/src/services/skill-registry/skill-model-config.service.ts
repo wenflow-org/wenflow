@@ -5,6 +5,7 @@ import { getAPIGateway } from '../../gateway/api-gateway';
 import { randomUUID as uuidv4 } from 'crypto';
 import { isExtraCapabilitySkill } from './skill-component-catalog';
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto';
+import type { SkillRegistration } from '../../gateway/registries/skill-registry';
 
 const SECRET_CONTEXT = 'system.skill_model_configs.apiKey';
 // 与路由读取上限对齐(router 解析 requestTimeoutMs 上限 600s;此前写 300 读 600,skill 永远配不出平台默认的 10 分钟)
@@ -37,7 +38,7 @@ export interface SkillModelConfig {
 }
 
 class SkillModelConfigService {
-  private buildDefaultConfig(skill: any): SkillModelConfig {
+  private buildDefaultConfig(skill: SkillRegistration): SkillModelConfig {
     const skillId = skill.definition.name;
     const displayName = skill.definition.displayName;
     const status = skill.definition.status;
@@ -58,7 +59,7 @@ class SkillModelConfigService {
     } satisfies SkillModelConfig;
   }
 
-  private async ensurePersistedDefaultConfig(skill: any): Promise<SkillModelConfig> {
+  private async ensurePersistedDefaultConfig(skill: SkillRegistration): Promise<SkillModelConfig> {
     const skillId = skill.definition.name;
     const defaultConfig = this.buildDefaultConfig(skill);
 
@@ -104,7 +105,7 @@ class SkillModelConfigService {
       const gateway = getGateway();
       const skills = gateway.matchSkills({});
 
-      const mergedConfigs = await Promise.all(skills.map(async (skill: any) => {
+      const mergedConfigs = await Promise.all(skills.map(async (skill: SkillRegistration) => {
         const skillId = skill.definition.name;
         const displayName = skill.definition.displayName;
         const status = skill.definition.status;

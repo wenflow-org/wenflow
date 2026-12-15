@@ -17,6 +17,7 @@ import {
   resolveDayWindow,
   shouldAdvanceSimulationClock,
   assertDateSimulationAllowedForSession,
+  type SimulationClockInput,
 } from '../services/simulated-day.service';
 import { runWithSimulatedClock } from '../services/simulation-clock-context';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
@@ -171,6 +172,7 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
 
     const result = await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const stageResults = parseJson<StageResults>(session.stageResults, {});
+      const stageClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
       const nextStageResults = {
         ...stageResults,
         simulationConfig: {
@@ -195,7 +197,7 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
         },
         ...(simulationClock ? {
           simulationClock: {
-            ...((stageResults as any).simulationClock || {}),
+            ...stageClock,
             ...(simulationClock.baseDate ? { baseDate: String(simulationClock.baseDate).slice(0, 10) } : {}),
             ...(typeof simulationClock.enabled === 'boolean' ? { enabled: simulationClock.enabled } : {}),
             ...(typeof simulationClock.autoAdvance === 'boolean' ? { autoAdvance: simulationClock.autoAdvance } : {}),
@@ -214,7 +216,7 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
       success: true,
       data: {
         simulationConfig: result.simulationConfig,
-        simulationClock: (result as any).simulationClock ?? null,
+        simulationClock: (result as { simulationClock?: unknown }).simulationClock ?? null,
       }
     });
   } catch (error) {
@@ -237,7 +239,7 @@ router.post('/sessions/:sessionId/simulation-clock/reset', validateBody(simulati
 
     await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const stageResults = parseJson<StageResults>(session.stageResults, {});
-      const prevClock = ((stageResults as any).simulationClock || {}) as Record<string, unknown>;
+      const prevClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
       const nextClock: Record<string, unknown> = {
         ...prevClock,
         dayIndex: 0,
@@ -293,20 +295,18 @@ router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchem
     const result = await runAssistedSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const settings = await getVirtualLabSettings().catch(() => ({ ...DEFAULT_VIRTUAL_LAB_SETTINGS }));
       const stageResults = parseJson<StageResults>(session.stageResults, {});
-      const rawClock = (stageResults as any).simulationClock || {};
+      const rawClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
       const profile = await findProfileJsonById(session.virtualProfileId)
         .catch(() => null);
       const profileData = parseJson<Record<string, unknown>>(profile?.profile, {});
       const clock = resolveSimulationClock({
-        stageResultsClock: rawClock,
-        profileClock: (profileData as any)?.simulationClock ?? null,
+        stageResultsClock: rawClock as unknown as SimulationClockInput['stageResultsClock'],
+        profileClock: (profileData.simulationClock ?? null) as unknown as SimulationClockInput['profileClock'],
         settings: settings.dateSimulation,
         sessionCreatedAt: session.createdAt,
       });
       if (!clock.enabled) {
-        const err: any = new Error('日期模拟未开启，请先在「日期模拟」设置中开启');
-        err.statusCode = 409;
-        throw err;
+        throw Object.assign(new Error('日期模拟未开启，请先在「日期模拟」设置中开启'), { statusCode: 409 });
       }
       const commandId = getAdvanceDayCommandId(req);
       const receiptKey = {
@@ -331,10 +331,10 @@ router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchem
       const plan = planClockAdvance(clock, rawClock, days);
       if (!plan) {
         const why = explainPlanFailure(clock, days);
-        const err: any = new Error(why.message);
-        err.statusCode = 409;
-        err.code = `SIM_DAY_${why.reason.toUpperCase()}`;
-        throw err;
+        throw Object.assign(new Error(why.message), {
+          statusCode: 409,
+          code: `SIM_DAY_${why.reason.toUpperCase()}`,
+        });
       }
       const lastIndex = plan.indexes[plan.indexes.length - 1];
       const dayWindow = resolveDayWindow(clock.baseDate, lastIndex, clock.timezone);

@@ -9,7 +9,7 @@ import { teachingSessionRepository } from '../../../services/ai-teaching/Teachin
 import { evaluateLessonContractGate, type LessonContractGate } from '../../../services/ai-teaching/lesson-contract';
 import { sessionFinalizationService } from '../../../services/ai-teaching/SessionFinalizationService';
 import { executeSkill, virtualLearnerLearnTurnSimulatorDefinition, virtualLearnerEpistemicGroundingDefinition } from '../../../skills';
-import type { HeldMisconception } from '../../../skills/simulation-learn-turn';
+import type { HeldMisconception, LearnLearnerSimulationOutput } from '../../../skills/simulation-learn-turn';
 import { sessionWrapupAgent, type SessionWrapupInput } from '../../../skills/teaching-wrapup';
 import simulatedDayService from '../services/simulated-day.service';
 import { safeJsonParse } from '../../../utils/safe-json';
@@ -524,7 +524,7 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
                   revision: closurePanel.revision,
                 },
               })
-            );
+            ) as LearnLearnerSimulationOutput | null | undefined;
             accepted = panelDecision?.acceptClosure === true;
             // 走查留痕（2026-12-10）：面板表态是结算的唯一依据，但模型可能给出
             // 「debug 说接受、acceptClosure 却是 false」的自相矛盾输出——把两者都记下来，

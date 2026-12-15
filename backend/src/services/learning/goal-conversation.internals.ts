@@ -24,6 +24,7 @@ import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
 import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
+import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
 import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
@@ -470,7 +471,7 @@ export async function callAIImpl(this: any,
           principal: { userId: userId || 'anonymous' },
           session: { sessionId: conversationId, conversationId },
         },
-      });
+      }) as GoalConversationAgentResult;
 
         logger.debug('AI响应', {
         contextMode,

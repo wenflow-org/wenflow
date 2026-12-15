@@ -344,7 +344,7 @@ export async function resolveLlmCallParams(
         // 通道级结构化输出默认（platform_api_configs.defaultResponseFormat）
         responseFormat: route.responseFormat ?? null,
         // skill 级覆盖（paramOverrides JSON）经 ResolvedRoute 透传，供 skill-override 层
-        skillParamOverrides: (route as any).skillParamOverrides ?? null,
+        skillParamOverrides: route.skillParamOverrides ?? null,
       };
     } catch {
       routeFallback = null;
@@ -373,7 +373,7 @@ export function hoistLlmParamsFromContext(
     temperature?: number;
     top_p?: number;
     max_tokens?: number;
-    [key: string]: any;
+    [key: string]: unknown;
   },
   context?: {
     model?: string;
@@ -382,7 +382,7 @@ export function hoistLlmParamsFromContext(
     top_p?: number;
     maxTokens?: number;
     max_tokens?: number;
-    [key: string]: any;
+    [key: string]: unknown;
   } | null
 ): {
   model?: string;

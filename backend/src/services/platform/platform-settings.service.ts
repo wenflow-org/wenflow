@@ -58,8 +58,9 @@ async function readLegacyRegistrationSetting(): Promise<boolean | null> {
     const raw = await fs.readFile(legacySettingsPath, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<PlatformSettings>;
     return parseBoolean(parsed.registrationEnabled);
-  } catch (error: any) {
-    if (error?.code === 'ENOENT') return null;
+  } catch (error: unknown) {
+    const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+    if (code === 'ENOENT') return null;
     throw new PlatformSettingsUnavailableError('旧平台设置无法读取');
   }
 }

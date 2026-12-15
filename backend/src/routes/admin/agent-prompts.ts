@@ -42,7 +42,7 @@ router.get('/', async (req: Request, res: Response, next) => {
   try {
     const { agentId, status } = req.query;
 
-    const where: any = {};
+    const where: Parameters<typeof listAgentPrompts>[0] = {};
     if (agentId) {
       where.agentId = { in: resolveAgentPromptIds(agentId as string) };
     }
@@ -53,7 +53,7 @@ router.get('/', async (req: Request, res: Response, next) => {
     const prompts = await listAgentPrompts(where);
 
     // 按 agentId 分组
-    const grouped = prompts.reduce((acc: any, prompt) => {
+    const grouped = prompts.reduce<Record<string, typeof prompts>>((acc, prompt) => {
       if (!acc[prompt.agentId]) {
         acc[prompt.agentId] = [];
       }

@@ -5,9 +5,9 @@
 
 import { callPrompt } from '../../composers/prompt-composer';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
-import { PromptCallSpec } from '../../composers/types';
+import { PromptCallSpec, type PromptDebugTrace } from '../../composers/types';
 import { logger } from '../../utils/logger';
-import type { AgentDefinition } from '../../agents/protocol';
+import type { AgentDefinition, AgentType } from '../../agents/protocol';
 import { adaptToRuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { buildSkillOutcome, noneTransition, type SkillOutcome } from '../outcome';
 
@@ -153,7 +153,7 @@ export interface PeerDiscussionOutput {
   message: string;
   strategy: string;
   followUpQuestions?: string[];
-  promptDebug?: any;
+  promptDebug?: PromptDebugTrace<PeerModelArtifact> | null;
   inputEcho?: PeerDiscussionInput;
   runtimeEnvelope?: ReturnType<typeof adaptToRuntimeEnvelope>;
   /** model 主路径（2026-08-11 移除本地 fallback 降级，失败改抛错冒泡） */
@@ -412,8 +412,14 @@ export async function executePeerDiscussion(input: PeerDiscussionInput): Promise
       source: 'model',
     };
     return result;
-  } catch (e: any) {
-    error = e instanceof Error ? e : new Error(e.message);
+  } catch (e: unknown) {
+    error = e instanceof Error
+      ? e
+      : new Error(
+        e && typeof e === 'object' && 'message' in e
+          ? String((e as { message?: unknown }).message ?? '')
+          : String(e)
+      );
     // 2026-08-11 移除模板话术降级（策略模板在会话中冒充"同伴已回复"）：
     // 失败显式抛错冒泡，由调用方 AITeachingCoordinator.ts:1498-1519 try/catch 容错跳过。
     logger.error(`[PeerReinforcementSkill] 讨论生成失败：${error.message}`);
@@ -428,12 +434,36 @@ export async function executePeerDiscussion(input: PeerDiscussionInput): Promise
   }
 }
 
-export async function peerAgentHandler(input: any, context: any): Promise<any> {
+export interface PeerAgentHandlerResult {
+  success: boolean;
+  userVisible: string;
+  runtimeEnvelope?: ReturnType<typeof adaptToRuntimeEnvelope> | null;
+  error: { code: string; message: string };
+  internal: {
+    core?: { stage?: string; confidence?: number; isCompleted?: boolean; [key: string]: unknown };
+    ext: { peer: Record<string, unknown> };
+    strategy?: string;
+    followUpQuestions?: string[];
+    output?: PeerDiscussionOutput;
+  };
+  renderHints?: { component?: string; followUpQuestions?: string[] };
+  schemaVersion: string;
+  metadata: {
+    agentId: string;
+    agentName: string;
+    agentType: AgentType;
+    confidence: number;
+    generatedAt: string;
+  };
+}
+
+export async function peerAgentHandler(input: unknown, context: unknown): Promise<PeerAgentHandlerResult> {
   const startTime = Date.now();
   let success = false;
+  const discussionInput = input as PeerDiscussionInput;
 
   try {
-    const result = await executePeerDiscussion(input);
+    const result = await executePeerDiscussion(discussionInput);
     success = true;
 
     peerAgentDefinition.stats.callCount++;
@@ -462,7 +492,7 @@ export async function peerAgentHandler(input: any, context: any): Promise<any> {
             strategy: result.strategy,
             followUpQuestions: result.followUpQuestions || [],
             promptDebug: result.promptDebug || null,
-            input: result.inputEcho || input,
+            input: result.inputEcho || discussionInput,
             runtimeEnvelope: result.runtimeEnvelope,
             // 内部协议 sidecar；coordinator 继续读 message 等公开字段
             skillOutcome,
@@ -484,8 +514,8 @@ export async function peerAgentHandler(input: any, context: any): Promise<any> {
         confidence: 0.8,
         generatedAt: new Date().toISOString(),
       },
-    };
-  } catch (error: any) {
+    } as unknown as PeerAgentHandlerResult;
+  } catch (error: unknown) {
     peerAgentDefinition.stats.callCount++;
     peerAgentDefinition.stats.successRate = 
       (peerAgentDefinition.stats.successRate * (peerAgentDefinition.stats.callCount - 1)) 
@@ -496,7 +526,11 @@ export async function peerAgentHandler(input: any, context: any): Promise<any> {
       userVisible: '同伴回复生成失败，请稍后重试。',
       error: {
         code: 'PEER_AGENT_FAILED',
-        message: error?.message || 'PeerReinforcementSkill execution failed'
+        message: error instanceof Error
+          ? error.message
+          : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+            ? (error as { message: string }).message
+            : 'PeerReinforcementSkill execution failed'
       },
       schemaVersion: 'agent-output-v1',
       metadata: {
@@ -506,7 +540,7 @@ export async function peerAgentHandler(input: any, context: any): Promise<any> {
         confidence: 0,
         generatedAt: new Date().toISOString(),
       }
-    };
+    } as unknown as PeerAgentHandlerResult;
   } finally {
     const duration = Date.now() - startTime;
     peerAgentDefinition.stats.avgLatency = 

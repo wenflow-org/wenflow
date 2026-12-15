@@ -84,7 +84,7 @@ export function agentIdToFileBase(agentId: string): string {
 }
 
 interface ParsedFrontmatter {
-  meta: Record<string, any>;
+  meta: Record<string, unknown>;
   body: string;
 }
 
@@ -94,7 +94,7 @@ function parseFrontmatter(raw: string): ParsedFrontmatter {
   if (!match) {
     return { meta: {}, body: normalized.trim() };
   }
-  const meta = (yaml.load(match[1]) as Record<string, any>) || {};
+  const meta = (yaml.load(match[1]) as Record<string, unknown>) || {};
   return { meta, body: match[2].trim() };
 }
 
@@ -103,7 +103,7 @@ function parseFrontmatter(raw: string): ParsedFrontmatter {
  * 供 prompt-lab 镜像合并、恢复脚本等只需要 meta 的场景复用；
  * 无 frontmatter 时返回空对象。
  */
-export function parsePromptFrontmatterMeta(raw: string): Record<string, any> {
+export function parsePromptFrontmatterMeta(raw: string): Record<string, unknown> {
   return parseFrontmatter(raw).meta;
 }
 
@@ -127,13 +127,13 @@ function compilePromptFileFromCore(agentId: string): PromptFile | null {
   return parsePromptFile(artifactPath, compiled.prompt);
 }
 
-function toNumberOrUndefined(value: any): number | undefined {
+function toNumberOrUndefined(value: unknown): number | undefined {
   if (value === null || value === undefined || value === '') return undefined;
   const num = Number(value);
   return Number.isFinite(num) ? num : undefined;
 }
 
-function toStringArrayOrUndefined(value: any): string[] | undefined {
+function toStringArrayOrUndefined(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.map((v) => String(v).trim()).filter(Boolean);
 }
@@ -367,7 +367,7 @@ export function loadPromptFile(agentId: string): PromptFile | null {
 
 /** 将 PromptFile 元数据 + 正文序列化回 .md 文本（供导出/回写脚本使用） */
 export function serializePromptFile(file: Omit<PromptFile, 'filePath'>): string {
-  const meta: Record<string, any> = {
+  const meta: Record<string, unknown> = {
     agentId: file.agentId,
     name: file.name,
   };

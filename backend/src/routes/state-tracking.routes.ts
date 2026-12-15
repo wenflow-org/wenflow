@@ -1,5 +1,5 @@
 // 学习状态追踪路由
-import express from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import learningStateService from '../services/learning/learning-state.service';
 import type { LearningStateWarning } from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
@@ -15,7 +15,7 @@ router.use(authMiddleware);
  * 获取当前学习状态
  * GET /state/current
  */
-router.get('/current', async (req: any, res, next) => {
+router.get('/current', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
 
@@ -49,7 +49,7 @@ router.get('/current', async (req: any, res, next) => {
         suggestion
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[state-tracking-route] 获取当前学习状态失败', { error });
     next(error);
   }
@@ -60,7 +60,7 @@ router.get('/current', async (req: any, res, next) => {
  * GET /state/trends?days=7
  * GET /state/trends?range=all
  */
-router.get('/trends', async (req: any, res, next) => {
+router.get('/trends', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
     const days = parseInt(req.query.days as string, 10) || 30;
@@ -85,7 +85,7 @@ router.get('/trends', async (req: any, res, next) => {
           : trendWindow.range.requestedDays
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[state-tracking-route] 获取学习趋势失败', { error });
     next(error);
   }
@@ -95,7 +95,7 @@ router.get('/trends', async (req: any, res, next) => {
  * 获取学习预警
  * GET /state/warnings
  */
-router.get('/warnings', async (req: any, res, next) => {
+router.get('/warnings', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
 
@@ -113,7 +113,7 @@ router.get('/warnings', async (req: any, res, next) => {
         criticalCount: warnings.filter((w: LearningStateWarning) => w.level === 'critical').length
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[state-tracking-route] 获取学习预警失败', { error });
     next(error);
   }

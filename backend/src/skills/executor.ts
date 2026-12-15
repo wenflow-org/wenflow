@@ -25,7 +25,26 @@ import {
   type ToolExecutionInfo,
 } from './tool-execution-hooks';
 
-export type SkillHandler = (input: any) => Promise<any>;
+/**
+ * Skill handler 函数类型：输入形状由各 handler 自行声明，统一入口只要求可调用。
+ * bivarianceHack 允许具体入参的 handler 赋给该类型（与 skills/index.ts 同口径）。
+ */
+export type SkillHandler = {
+  bivarianceHack(input: unknown): Promise<unknown>;
+}['bivarianceHack'];
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+function errorField(error: unknown, key: string): unknown {
+  return asRecord(error)[key];
+}
+
+function errorStringField(error: unknown, key: string): string | undefined {
+  const value = errorField(error, key);
+  return typeof value === 'string' ? value : undefined;
+}
 
 function normalizeSkillId(definition: SkillDefinition | { id?: string; name?: string }): string {
   const rawId = definition.id || definition.name;
@@ -37,11 +56,11 @@ function normalizeSkillId(definition: SkillDefinition | { id?: string; name?: st
  * 是否为「调用方主动取消」（HTTP 断开 / 前端切页 / withTimeoutSignal 超时取消）。
  * 这类错误不代表 Skill 逻辑失败，不应计入技能成功率，也不应触发重试。
  */
-function isCallerAbort(error: any): boolean {
+function isCallerAbort(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  if (String(error.code || '') === 'CALLER_ABORTED') return true;
-  if (String(error.name || '') === 'AbortError') return true;
-  return /aborted by caller/i.test(String(error.message || ''));
+  if (String(errorField(error, 'code') || '') === 'CALLER_ABORTED') return true;
+  if (String(errorField(error, 'name') || '') === 'AbortError') return true;
+  return /aborted by caller/i.test(String(errorField(error, 'message') || ''));
 }
 
 /**
@@ -52,12 +71,12 @@ function isCallerAbort(error: any): boolean {
  * 不再维护第二份清单；网关终止错误 `RETRY_BUDGET_EXHAUSTED` 会继承最后一次真实失败的
  * category，故本判定同样覆盖它。认证/配额/协议/配置类失败仍照常计入。
  */
-function isUpstreamFailure(error: any): boolean {
+function isUpstreamFailure(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
-  return isUpstreamFailureCategory(error.category);
+  return isUpstreamFailureCategory(errorField(error, 'category') as Parameters<typeof isUpstreamFailureCategory>[0]);
 }
 
-function summarizeSkillPayload(value: any, depth = 0): any {
+function summarizeSkillPayload(value: unknown, depth = 0): unknown {
   if (depth > 3) return '[max-depth]';
   if (value == null) return value;
   if (typeof value === 'string') {
@@ -84,37 +103,40 @@ function summarizeSkillPayload(value: any, depth = 0): any {
 
 function summarizeSkillLogPayload(
   skillId: string,
-  value: any,
+  value: unknown,
   direction: 'input' | 'output'
-): any {
+): unknown {
+  const record = asRecord(value);
   if (skillId === 'mcp-tool') {
     if (direction === 'input') {
       return {
-        toolId: typeof value?.toolId === 'string' ? value.toolId : null,
+        toolId: typeof record.toolId === 'string' ? record.toolId : null,
         params: '[REDACTED]'
       };
     }
-    const result = value?.result;
+    const result = record.result;
     return {
-      toolId: typeof value?.toolId === 'string' ? value.toolId : null,
-      source: typeof value?.source === 'string' ? value.source : null,
+      toolId: typeof record.toolId === 'string' ? record.toolId : null,
+      source: typeof record.source === 'string' ? record.source : null,
       resultType: result === null ? 'null' : Array.isArray(result) ? 'array' : typeof result
     };
   }
   return redactLogValue(summarizeSkillPayload(value));
 }
 
-function normalizeHandlerResult(result: any, durationMs: number): SkillExecutionResult {
-  if (result && typeof result === 'object' && typeof result.success === 'boolean') {
-    if (!result.success) {
-      const error = result.error;
+function normalizeHandlerResult(result: unknown, durationMs: number): SkillExecutionResult {
+  const candidate = asRecord(result);
+  if (result && typeof result === 'object' && typeof candidate.success === 'boolean') {
+    if (!candidate.success) {
+      const error = candidate.error;
+      const errorRecord = asRecord(error);
       return {
         success: false,
         error: typeof error === 'object' && error
           ? {
-              code: error.code || 'SKILL_EXECUTION_FAILED',
-              message: error.message || 'Skill execution failed',
-              details: error.details,
+              code: String(errorRecord.code || 'SKILL_EXECUTION_FAILED'),
+              message: String(errorRecord.message || 'Skill execution failed'),
+              details: errorRecord.details,
             }
           : {
               code: 'SKILL_EXECUTION_FAILED',
@@ -124,18 +146,18 @@ function normalizeHandlerResult(result: any, durationMs: number): SkillExecution
       };
     }
 
-    if (Object.prototype.hasOwnProperty.call(result, 'output')) {
+    if (Object.prototype.hasOwnProperty.call(candidate, 'output')) {
       // quality 是 canonical 降级标记；cached 为兼容派生字段，双向桥接
-      const quality = result.quality ?? (result.cached === true ? 'fallback' : undefined);
-      const cached = result.cached ?? (quality === 'fallback' || quality === 'failed' ? true : undefined);
+      const quality = (candidate.quality ?? (candidate.cached === true ? 'fallback' : undefined)) as SkillExecutionResult['quality'];
+      const cached = candidate.cached ?? (quality === 'fallback' || quality === 'failed' ? true : undefined);
       return {
         success: true,
-        output: result.output,
+        output: candidate.output,
         duration: durationMs,
-        cached,
-        runtimeEnvelope: result.runtimeEnvelope,
+        cached: cached as boolean | undefined,
+        runtimeEnvelope: candidate.runtimeEnvelope as SkillExecutionResult['runtimeEnvelope'],
         quality,
-        ...(result.debug !== undefined ? { debug: result.debug } : {}),
+        ...(candidate.debug !== undefined ? { debug: candidate.debug as SkillExecutionResult['debug'] } : {}),
       };
     }
   }
@@ -148,27 +170,30 @@ function normalizeHandlerResult(result: any, durationMs: number): SkillExecution
 }
 
 function resolveExecutionUserId(
-  input: any,
+  input: unknown,
   inheritedUserId?: string,
   explicitContextEnvelope?: unknown
 ): string | undefined {
   if (inheritedUserId) return inheritedUserId;
   const explicitUserId = normalizeContextEnvelope(explicitContextEnvelope)?.principal?.userId;
   if (explicitUserId) return explicitUserId;
+  const record = asRecord(input);
+  const nestedInput = asRecord(record.input);
   const candidates = [
-    input?.context?.userId,
-    input?.input?.context?.userId,
-    input?.pluginContext?.userId,
-    input?.metadata?.userId,
-    input?.input?.metadata?.userId,
-    input?.userId,
+    asRecord(record.context).userId,
+    asRecord(nestedInput.context).userId,
+    asRecord(record.pluginContext).userId,
+    asRecord(record.metadata).userId,
+    asRecord(nestedInput.metadata).userId,
+    record.userId,
   ];
-  return candidates.find((value) => typeof value === 'string' && value.trim())?.trim();
+  const found = candidates.find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+  return found?.trim();
 }
 
 export async function executeSkillHandler(
   definition: SkillDefinition | { id?: string; name?: string },
-  input: any,
+  input: unknown,
   handler: SkillHandler,
   options: SkillExecutionOptions = {}
 ): Promise<SkillExecutionResult> {
@@ -270,7 +295,7 @@ export async function executeSkillHandler(
   return runWithContext(executionContext, async () => {
     logger.debug('[skill-executor] 开始执行', {
       skillId,
-      inputSummary: summarizeSkillLogPayload(skillId, input, 'input'),
+      inputSummary: summarizeSkillLogPayload(skillId, input, 'input') as string,
     });
 
     try {
@@ -290,7 +315,7 @@ export async function executeSkillHandler(
         executionLogId,
         sessionId: executionContext.sessionId,
         input,
-        inputSummary: summarizeSkillLogPayload(skillId, input, 'input'),
+        inputSummary: summarizeSkillLogPayload(skillId, input, 'input') as string,
       };
       const veto = await runBeforeToolHooks(hookInfo);
       if (veto) {
@@ -343,10 +368,10 @@ export async function executeSkillHandler(
       });
 
       return result;
-    } catch (error: any) {
+    } catch (error) {
       const durationMs = Date.now() - startedAt;
       if (error && typeof error === 'object') {
-        error.skillDurationMs = durationMs;
+        (error as { skillDurationMs?: number }).skillDurationMs = durationMs;
       }
       // 调用方取消 / 上游基础设施故障不算技能失败：仍记 span 供观测，但不计入 successRate，
       // 否则客户端超时/切页、单次上游 5xx（含无可用渠道的目录外模型）会把技能成功率拉低
@@ -364,17 +389,17 @@ export async function executeSkillHandler(
         durationMs,
         false,
         skillId === 'mcp-tool'
-          ? error?.code || 'MCP_TOOL_EXECUTION_FAILED'
-          : error?.message || String(error),
-        error?.code,
-        typeof error?.category === 'string' ? error.category : undefined
+          ? String(errorField(error, 'code') || 'MCP_TOOL_EXECUTION_FAILED')
+          : String(errorField(error, 'message') || String(error)),
+        errorStringField(error, 'code'),
+        errorStringField(error, 'category')
       );
       logger.error('[skill-executor] 执行失败', {
         skillId,
         durationMs,
         error: skillId === 'mcp-tool'
-          ? error?.code || 'MCP_TOOL_EXECUTION_FAILED'
-          : error?.message || String(error),
+          ? String(errorField(error, 'code') || 'MCP_TOOL_EXECUTION_FAILED')
+          : String(errorField(error, 'message') || String(error)),
       });
       await runErrorToolHooks({
         skillId,
@@ -429,12 +454,12 @@ async function recordSkillStats(skillId: string, success: boolean, durationMs: n
         updatedAt: new Date()
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.warn('[skill-executor] 更新 Skill 统计失败', {
       skillId,
       success,
       durationMs,
-      error: error?.message || String(error)
+      error: errorStringField(error, 'message') || String(error)
     });
   }
 }
@@ -444,8 +469,8 @@ async function recordSkillSpan(
   skillId: string,
   ctx: ReturnType<typeof getRequestContext>,
   parentSkillId: string | undefined,
-  input: any,
-  output: any,
+  input: unknown,
+  output: unknown,
   durationMs: number,
   success: boolean,
   errorMessage?: string,

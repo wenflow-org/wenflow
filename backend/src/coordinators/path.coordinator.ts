@@ -117,16 +117,16 @@ import {
 class PathCoordinator {
   readonly id = COORDINATOR_ID;
 
-  private getValueByPath(source: Record<string, any>, path: string): any {
-    return path.split('.').reduce((acc: any, key: string) => {
+  private getValueByPath(source: Record<string, unknown>, path: string): unknown {
+    return path.split('.').reduce<unknown>((acc, key: string) => {
       if (acc && typeof acc === 'object') {
-        return acc[key];
+        return (acc as Record<string, unknown>)[key];
       }
       return undefined;
     }, source);
   }
 
-  private pickFirstDefined(source: Record<string, any>, paths: string[]): any {
+  private pickFirstDefined(source: Record<string, unknown>, paths: string[]): unknown {
     for (const path of paths) {
       const value = this.getValueByPath(source, path);
       if (value !== undefined && value !== null && !(typeof value === 'string' && !value.trim())) {
@@ -136,18 +136,18 @@ class PathCoordinator {
     return undefined;
   }
 
-  private normalizeString(value: any): string | null {
+  private normalizeString(value: unknown): string | null {
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 
-  private normalizeStringArray(value: any): string[] {
+  private normalizeStringArray(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
     return value
       .map((item) => this.normalizeString(item))
       .filter((item): item is string => !!item);
   }
 
-  private normalizeCadence(value: any): GoalPathTimeBudgetCadence | null {
+  private normalizeCadence(value: unknown): GoalPathTimeBudgetCadence | null {
     return value === 'per_day'
       || value === 'per_week'
       || value === 'per_session'
@@ -163,29 +163,30 @@ class PathCoordinator {
    * R8 的 objectiveScopeHours/deadlineDate 必须从两条来源都能到 path 层。
    */
   private normalizeTimeDimensionsForV1(
-    raw: any,
+    raw: unknown,
     fallbackDeadlineDate: string | null = null,
   ): NormalizedPathInputV1['timeDimensions'] {
     if (!raw || typeof raw !== 'object') {
       // 即使没有 time_dimensions，也允许 deadline 从 understanding.deadline_date 单向下沉。
       return fallbackDeadlineDate ? { deadlineDate: fallbackDeadlineDate } : null;
     }
-    const num = (v: any): number | null =>
+    const record = raw as Record<string, unknown>;
+    const num = (v: unknown): number | null =>
       Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
-    const sessionSource = (v: any): 'explicit' | 'estimated' | 'default' | null =>
+    const sessionSource = (v: unknown): 'explicit' | 'estimated' | 'default' | null =>
       v === 'explicit' || v === 'estimated' || v === 'default' ? v : null;
     const td = {
-      totalWeeks: num(raw.totalWeeks),
-      estimatedHours: num(raw.estimatedHours),
-      sessionsPerWeek: num(raw.sessionsPerWeek),
-      sessionsLengthMin: clampSessionLength(num(raw.sessionsLengthMin) ?? num(raw.sessionLengthMin)),
-      sessionsLengthSource: sessionSource(raw.sessionsLengthSource ?? raw.sessionLengthSource),
-      totalSessions: num(raw.totalSessions),
-      calendarCapacityHours: num(raw.calendarCapacityHours),
-      scopeAnchorHours: num(raw.scopeAnchorHours),
-      objectiveScopeHours: num(raw.objectiveScopeHours),
-      deadlineDate: normalizeDeadlineDate(raw.deadlineDate) ?? fallbackDeadlineDate,
-      timeModelVersion: num(raw.timeModelVersion),
+      totalWeeks: num(record.totalWeeks),
+      estimatedHours: num(record.estimatedHours),
+      sessionsPerWeek: num(record.sessionsPerWeek),
+      sessionsLengthMin: clampSessionLength(num(record.sessionsLengthMin) ?? num(record.sessionLengthMin)),
+      sessionsLengthSource: sessionSource(record.sessionsLengthSource ?? record.sessionLengthSource),
+      totalSessions: num(record.totalSessions),
+      calendarCapacityHours: num(record.calendarCapacityHours),
+      scopeAnchorHours: num(record.scopeAnchorHours),
+      objectiveScopeHours: num(record.objectiveScopeHours),
+      deadlineDate: normalizeDeadlineDate(record.deadlineDate) ?? fallbackDeadlineDate,
+      timeModelVersion: num(record.timeModelVersion),
     };
     return Object.values(td).some((v) => v !== null) ? td : null;
   }
@@ -197,20 +198,20 @@ class PathCoordinator {
    * currentPainPoint）保持既有派生逻辑。
    */
   private buildNormalizedInputV1(
-    handoffFields: Record<string, any> | null,
+    handoffFields: Record<string, unknown> | null,
     visibleSummary: GoalPathVisibleSummary | null | undefined,
     rawGoal: string | null | undefined,
     learnerLoadProfile: LearnerLoadProfile | null = null,
     triageHint: TriageHint | null = null,
     clarification: ClarificationContract | null = null
   ): NormalizedPathInputV1 {
-    const pick = (handoffKey: string): any => {
+    const pick = (handoffKey: string): unknown => {
       const value = handoffFields?.[handoffKey];
       return value === undefined || value === null ? undefined : value;
     };
-    const str = (handoffKey: string, fallback: any): string | null =>
+    const str = (handoffKey: string, fallback: unknown): string | null =>
       this.normalizeString(pick(handoffKey)) ?? this.normalizeString(fallback);
-    const arr = (handoffKey: string, fallback: any): string[] =>
+    const arr = (handoffKey: string, fallback: unknown): string[] =>
       pick(handoffKey) !== undefined
         ? this.normalizeStringArray(pick(handoffKey))
         : this.normalizeStringArray(fallback);
@@ -643,7 +644,7 @@ export default pathCoordinator;
 
 
 /** V1 形状的校内锚（与 visibleSummary 同口径，避免重复 import 命名冲突） */
-function normalizeSchoolAnchorForV1(raw: any): { textbook: string | null; examScope: string | null; schoolPace: string | null } | null {
+function normalizeSchoolAnchorForV1(raw: unknown): { textbook: string | null; examScope: string | null; schoolPace: string | null } | null {
   return normalizeSchoolAnchorShape(raw);
 }
 

@@ -446,7 +446,14 @@ export async function mapAndPersistKcAnnotation(params: KcAnnotationParams): Pro
   let kcAnnotation: KcAnnotation | null = null;
   try {
     const runSkill: (definition: unknown, input: unknown) => Promise<KcSkillResult> =
-      callSkill ?? ((definition, input) => executeSkillWithResult(definition as SkillDefinition, input));
+      callSkill ?? (async (definition, input) => {
+        const result = await executeSkillWithResult(definition as SkillDefinition, input);
+        return {
+          success: result.success,
+          output: result.output as KcAnnotation | null | undefined,
+          quality: result.quality,
+        };
+      });
     const kcResult = await runSkill(kcMapperDefinition, {
       cognitiveCore,
       milestones: milestones.map((m) => ({

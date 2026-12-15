@@ -4,7 +4,7 @@
  * 提供学习状态追踪相关接口
  */
 
-import express from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware';
 import {
   getLearningMetrics,
@@ -17,9 +17,9 @@ import { AppError } from '../core/app-error';
 const router = express.Router();
 
 // 获取当前学习指标
-router.get('/current', authMiddleware, async (req: any, res, next: express.NextFunction) => {
+router.get('/current', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const metrics = await getLearningMetrics(userId);
 
@@ -47,9 +47,9 @@ router.get('/current', authMiddleware, async (req: any, res, next: express.NextF
 });
 
 // 获取学习历史数据（用于图表）
-router.get('/history', authMiddleware, async (req: any, res, next: express.NextFunction) => {
+router.get('/history', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const history = await getLearningHistory(userId);
 
@@ -64,9 +64,9 @@ router.get('/history', authMiddleware, async (req: any, res, next: express.NextF
 });
 
 // 获取学习状态建议
-router.get('/advice', authMiddleware, async (req: any, res, next: express.NextFunction) => {
+router.get('/advice', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const metrics = await getLearningMetrics(userId);
 

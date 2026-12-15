@@ -70,32 +70,51 @@ const agentConfigBodySchema = z.object({
   codeRepositoryId: z.unknown().optional()
 }).passthrough();
 
-function validateAgentConfigInput(body: any): string | null {
+function validateAgentConfigInput(body: unknown): string | null {
   if (body === null || typeof body !== 'object') {
     return '请求体格式无效';
   }
-  if (body.model !== undefined && body.model !== null && typeof body.model !== 'string') {
+  const input = body as Record<string, unknown>;
+  if (input.model !== undefined && input.model !== null && typeof input.model !== 'string') {
     return 'model 必须是字符串';
   }
-  if (body.temperature !== undefined && body.temperature !== null) {
-    const t = Number(body.temperature);
+  if (input.temperature !== undefined && input.temperature !== null) {
+    const t = Number(input.temperature);
     if (!Number.isFinite(t) || t < 0 || t > 2) {
       return 'temperature 必须是 0-2 之间的数值';
     }
   }
-  if (body.maxTokens !== undefined && body.maxTokens !== null) {
-    const m = Number(body.maxTokens);
+  if (input.maxTokens !== undefined && input.maxTokens !== null) {
+    const m = Number(input.maxTokens);
     if (!Number.isInteger(m) || m < 1 || m > 131072) {
       return 'maxTokens 必须是 1-131072 之间的整数';
     }
   }
-  if (body.systemPrompt !== undefined && body.systemPrompt !== null && typeof body.systemPrompt !== 'string') {
+  if (input.systemPrompt !== undefined && input.systemPrompt !== null && typeof input.systemPrompt !== 'string') {
     return 'systemPrompt 必须是字符串';
   }
-  if (typeof body.systemPrompt === 'string' && body.systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS) {
+  if (typeof input.systemPrompt === 'string' && input.systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS) {
     return `systemPrompt 过长（最多 ${MAX_SYSTEM_PROMPT_CHARS} 字符）`;
   }
   return null;
+}
+
+interface UserAgentListItem {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  lifecycleStatus: string;
+  agentName: string;
+  enabled: boolean;
+  sourceType: string;
+  userConfigId?: string;
+  isSystem: boolean;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  systemPrompt: string;
+  version: string;
 }
 
 // 获取 Agent 列表（平台托管）
@@ -108,7 +127,7 @@ router.get('/', async (req, res, next) => {
     const userAgents = await listUserAgentConfigs(userId);
     
     // 合并数据
-    let agents: any[] = [];
+    let agents: UserAgentListItem[] = [];
     
     if (filter === 'custom') {
       // 托管模式下不提供用户自定义 Agent
@@ -124,7 +143,7 @@ router.get('/', async (req, res, next) => {
 
       agents = published
         .filter(oa => oa.lifecycleStatus === 'published')
-        .map((oa: any) => {
+        .map((oa) => {
         const userConfig = userAgents.find(ua => ua.agentName === oa.id);
         return {
           ...oa,
@@ -151,7 +170,7 @@ router.get('/', async (req, res, next) => {
 
       const systemAgents = published
         .filter(oa => oa.lifecycleStatus === 'published')
-        .map((oa: any) => {
+        .map((oa) => {
         const userConfig = userAgents.find(ua => ua.agentName === oa.id);
         return {
           ...oa,
@@ -265,7 +284,7 @@ router.post('/', validateBody(agentConfigBodySchema), async (req, res, next) => 
       });
     } else {
       // 创建新配置
-      const data: any = {
+      const data: Parameters<typeof createUserAgentConfig>[0]['data'] = {
         id: uuidv4(),
         agentName,
         sourceType: 'PLATFORM',

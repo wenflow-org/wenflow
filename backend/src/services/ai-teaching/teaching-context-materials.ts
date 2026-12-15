@@ -68,15 +68,22 @@ export function resolveSchoolAnchorForTeaching(
     getSceneFramingNormalizedInput(parsed.sceneFraming),
     resolvePersistedNormalizedInput(parsed),
     snapshot,
-    (snapshot as any)?.normalizedInput,
+    snapshot?.normalizedInput,
   ];
   for (const candidate of candidates) {
-    const lp = (candidate as any)?.learnerProfile;
+    const candidateRecord = candidate && typeof candidate === 'object' && !Array.isArray(candidate)
+      ? candidate as Record<string, unknown>
+      : null;
+    const lp = candidateRecord?.learnerProfile;
     if (!lp || typeof lp !== 'object') continue;
-    const background = typeof lp.backgroundExperience === 'string' && lp.backgroundExperience.trim()
-      ? lp.backgroundExperience.trim() : null;
-    const baselineEvidence = typeof lp.currentBaseline?.evidence === 'string' && lp.currentBaseline.evidence.trim()
-      ? lp.currentBaseline.evidence.trim() : null;
+    const learnerProfile = lp as {
+      backgroundExperience?: unknown;
+      currentBaseline?: { evidence?: unknown } | null;
+    };
+    const background = typeof learnerProfile.backgroundExperience === 'string' && learnerProfile.backgroundExperience.trim()
+      ? learnerProfile.backgroundExperience.trim() : null;
+    const baselineEvidence = typeof learnerProfile.currentBaseline?.evidence === 'string' && learnerProfile.currentBaseline.evidence.trim()
+      ? learnerProfile.currentBaseline.evidence.trim() : null;
     if (background || baselineEvidence) return { background, baselineEvidence };
   }
   return null;
@@ -103,10 +110,16 @@ export function resolveEntryStateForTeaching(
     getSceneFramingNormalizedInput(parsed.sceneFraming),
     resolvePersistedNormalizedInput(parsed),
     snapshot,
-    (snapshot as any)?.normalizedInput,
+    snapshot?.normalizedInput,
   ];
   for (const candidate of candidates) {
-    const value = (candidate as any)?.learnerProfile?.entryState;
+    const candidateRecord = candidate && typeof candidate === 'object' && !Array.isArray(candidate)
+      ? candidate as Record<string, unknown>
+      : null;
+    const learnerProfile = candidateRecord?.learnerProfile;
+    const value = learnerProfile && typeof learnerProfile === 'object'
+      ? (learnerProfile as Record<string, unknown>).entryState
+      : undefined;
     if (value === 'focused' || value === 'exploratory') return value;
   }
   return null;
@@ -144,7 +157,7 @@ export function resolvePathMaterialsForTeaching(aiPromptTemplate: string | null 
     getSceneFramingNormalizedInput(parsed.sceneFraming),
     resolvePersistedNormalizedInput(parsed),
     snapshot,
-    (snapshot as any)?.normalizedInput,
+    snapshot?.normalizedInput,
   ];
   for (const candidate of candidates) {
     const materials = extractPromptMaterials({ normalizedInput: candidate }, TEACHING_MATERIAL_LIMITS);
@@ -235,9 +248,12 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
   try {
     const parsed = parsePathPromptTemplate(params.aiPromptTemplate || null);
     const byTask = parsed?.materialRefs && typeof parsed.materialRefs === 'object'
-      ? (parsed.materialRefs as Record<string, any>).byTask
+      ? (parsed.materialRefs as Record<string, unknown>).byTask
       : null;
-    const refs: any[] = byTask && typeof byTask === 'object' ? (byTask[params.taskId] || []) : [];
+    const refsValue = byTask && typeof byTask === 'object'
+      ? (byTask as Record<string, unknown>)[params.taskId] || []
+      : [];
+    const refs: unknown[] = Array.isArray(refsValue) ? refsValue : [];
 
     // 无任何结构化引用：交给语义召回兜底（仅当启用 + 有查询词），否则维持旧行为返回 null
     if (!Array.isArray(refs) || refs.length === 0) {
@@ -251,12 +267,17 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
 
     const excerpts: ActiveTaskMaterialExcerpt[] = [];
     const seenMaterials = new Set<string>();
-    for (const ref of refs) {
+    for (const rawRef of refs) {
       if (excerpts.length >= maxExcerpts) break;
-      let materialId = typeof ref?.materialId === 'string' ? ref.materialId : '';
+      const ref = rawRef && typeof rawRef === 'object'
+        ? rawRef as Record<string, unknown>
+        : {};
+      const sectionTitle = typeof ref.sectionTitle === 'string' ? ref.sectionTitle : null;
+      const quote = typeof ref.quote === 'string' ? ref.quote : null;
+      let materialId = typeof ref.materialId === 'string' ? ref.materialId : '';
       // 批次 C：联网引用（materialId=null）按 sourceUrl 反查用户库——批次 A 入库/备课补采的
       // 联网资料全文已落库，可像附件一样取章节窗口（存量纯联网路径的引用从此可取回）
-      if (!materialId && typeof ref?.sourceUrl === 'string' && ref.sourceUrl.trim()) {
+      if (!materialId && typeof ref.sourceUrl === 'string' && ref.sourceUrl.trim()) {
         const webRecord = findWebRecordBySourceUrl(params.userId, ref.sourceUrl);
         if (webRecord) materialId = webRecord.id;
       }
@@ -266,7 +287,7 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
       if (!found) continue;
       let window = extractSectionWindow(
         found.markdown,
-        { sectionTitle: ref.sectionTitle || null, quote: ref.quote || null },
+        { sectionTitle: sectionTitle || null, quote: quote || null },
         maxCharsPerExcerpt
       );
       // 结构化取回退化到「全文开头」= 标题/引文都没在这份资料里命中 →
@@ -305,8 +326,8 @@ export async function resolveActiveTaskMaterialExcerpts(params: {
         materialId,
         materialName: found.record.name,
         sectionId: typeof ref.sectionId === 'string' && ref.sectionId ? ref.sectionId : null,
-        sectionTitle: typeof ref.sectionTitle === 'string' ? ref.sectionTitle : null,
-        quote: typeof ref.quote === 'string' ? ref.quote : null,
+        sectionTitle,
+        quote,
         anchor: window.anchor,
         excerpt: window.excerpt,
       });
@@ -392,8 +413,14 @@ export function resolveTaskMaterialPayloadForTeaching(
   taskId: string | null | undefined,
 ): string | null {
   if (!taskId) return null;
-  const parsed = parsePathPromptTemplate(aiPromptTemplate || null) as any;
-  const payload = parsed?.taskMaterials?.byTask?.[taskId];
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  const taskMaterials = parsed?.taskMaterials;
+  const byTask = taskMaterials && typeof taskMaterials === 'object' && !Array.isArray(taskMaterials)
+    ? (taskMaterials as Record<string, unknown>).byTask
+    : null;
+  const payload = byTask && typeof byTask === 'object' && !Array.isArray(byTask)
+    ? (byTask as Record<string, unknown>)[taskId]
+    : undefined;
   return typeof payload === 'string' && payload.trim() ? payload.trim().slice(0, 6000) : null;
 }
 
@@ -408,8 +435,14 @@ export function resolveVerifiedFactsForTeaching(
   taskId: string | null | undefined,
 ): string[] | null {
   if (!taskId) return null;
-  const parsed = parsePathPromptTemplate(aiPromptTemplate || null) as any;
-  const raw = parsed?.taskMaterials?.verifiedFactsByTask?.[taskId];
+  const parsed = parsePathPromptTemplate(aiPromptTemplate || null);
+  const taskMaterials = parsed?.taskMaterials;
+  const verifiedFactsByTask = taskMaterials && typeof taskMaterials === 'object' && !Array.isArray(taskMaterials)
+    ? (taskMaterials as Record<string, unknown>).verifiedFactsByTask
+    : null;
+  const raw = verifiedFactsByTask && typeof verifiedFactsByTask === 'object' && !Array.isArray(verifiedFactsByTask)
+    ? (verifiedFactsByTask as Record<string, unknown>)[taskId]
+    : undefined;
   if (!Array.isArray(raw)) return null;
   const facts = raw
     .map((item: unknown) => String(item ?? '').trim())
