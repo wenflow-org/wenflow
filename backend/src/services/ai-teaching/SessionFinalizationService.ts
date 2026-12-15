@@ -265,7 +265,7 @@ export class SessionFinalizationService {
       // 判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
       // 幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
       if (completedSession.status === 'completed') {
-        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error) => {
+        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error: unknown) => {
           logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
         });
       }

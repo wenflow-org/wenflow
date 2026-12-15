@@ -169,7 +169,7 @@ export async function endSession(
   // #69：正常收束理由也可能对应「40 秒只说了两句话就点完成」的空课，必须靠结构信号识别——
   // 学生回合数取真实 user 消息（排除检查点合成消息），时长取收束时刻与 startTime 之差。
   const closureMessages = Array.isArray(session.messages) ? session.messages : [];
-  const closureUserTurns = closureMessages.filter((message) => message.role === 'user' && !message.checkpoint).length;
+  const closureUserTurns = closureMessages.filter((message: TeachingSessionMessage) => message.role === 'user' && !message.checkpoint).length;
   const closureEndedAt = session.endTime instanceof Date ? session.endTime : now();
   const closureDurationSeconds = Math.max(0, (closureEndedAt.getTime() - new Date(session.startTime).getTime()) / 1000);
   const abnormalClosure = isAbnormalSessionClosure({
@@ -227,7 +227,7 @@ export async function endSession(
   });
   const reviewHints = await loadRetrievabilityHints(session.userId);
 
-  const userMessageCount = session.messages.filter((message) => message.role === 'user').length;
+  const userMessageCount = session.messages.filter((message: TeachingSessionMessage) => message.role === 'user').length;
   let wrapupOutput: any = null;
   let wrapupLearnerGoal: string | null = null;
   try {
@@ -261,7 +261,7 @@ export async function endSession(
     const runWrapupAttempt = (timeoutMs: number) => Promise.race([
       executeSkill(sessionWrapupAgentDefinition, {
     input: {
-      messages: session.messages.map((message) => ({
+      messages: session.messages.map((message: TeachingSessionMessage) => ({
         role: message.role,
         content: message.content,
         timestamp: new Date(message.timestamp),
@@ -272,8 +272,8 @@ export async function endSession(
         subject: session.subject,
         topic: session.topic,
         durationMinutes,
-        userMessageCount: session.messages.filter((message) => message.role === 'user').length,
-        assistantMessageCount: session.messages.filter((message) => message.role === 'assistant').length,
+        userMessageCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'user').length,
+        assistantMessageCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'assistant').length,
         taskType: session.taskType,
         taskTitle: context.taskTitle,
         taskDescription: context.taskDescription,
@@ -388,11 +388,11 @@ export async function endSession(
       const downgradedNames = new Set(negativeAdjusted.downgraded);
       const buckets = wrapupArtifact.progress;
       if (buckets) {
-        buckets.newlyMastered = (buckets.newlyMastered || []).filter((name) => !downgradedNames.has(name));
-        buckets.unchangedMastered = (buckets.unchangedMastered || []).filter((name) => !downgradedNames.has(name));
+        buckets.newlyMastered = (buckets.newlyMastered || []).filter((name: string) => !downgradedNames.has(name));
+        buckets.unchangedMastered = (buckets.unchangedMastered || []).filter((name: string) => !downgradedNames.has(name));
         buckets.stillLearning = [
           ...(buckets.stillLearning || []),
-          ...negativeAdjusted.downgraded.filter((name) => !(buckets.stillLearning || []).includes(name)),
+          ...negativeAdjusted.downgraded.filter((name: string) => !(buckets.stillLearning || []).includes(name)),
         ];
       }
       logger.warn('[AITeaching] 收束 mastery 与课内负证据相悖，已降档', {
@@ -433,11 +433,11 @@ export async function endSession(
         const buckets = wrapupArtifact.progress;
         if (buckets) {
           const demoted = new Set(demotedNames);
-          buckets.newlyMastered = (buckets.newlyMastered || []).filter((name) => !demoted.has(name));
-          buckets.unchangedMastered = (buckets.unchangedMastered || []).filter((name) => !demoted.has(name));
+          buckets.newlyMastered = (buckets.newlyMastered || []).filter((name: string) => !demoted.has(name));
+          buckets.unchangedMastered = (buckets.unchangedMastered || []).filter((name: string) => !demoted.has(name));
           buckets.stillLearning = [
             ...(buckets.stillLearning || []),
-            ...demotedNames.filter((name) => !(buckets.stillLearning || []).includes(name)),
+            ...demotedNames.filter((name: string) => !(buckets.stillLearning || []).includes(name)),
           ];
         }
       }
@@ -531,7 +531,7 @@ export async function endSession(
   // 此前这类会话会以 low 档 + confidence=0.1 落一条"假课"，部分池化后虽回到中性，
   // 但仍是一条不存在的学习事件——直接不写，保持 PMC 序列干净。
   const hasRealStudentTurn = session.messages.some(
-    (message) => message.role === 'user' && !message.checkpoint && !message.peer,
+    (message: TeachingSessionMessage) => message.role === 'user' && !message.checkpoint && !message.peer,
   );
   const zeroEvidenceEvaluation = Boolean(evaluationResult)
     && !hasRealStudentTurn
@@ -565,7 +565,7 @@ export async function endSession(
       lf: finalState?.lf ?? 0,
       lsb: finalState?.lsb ?? 0,
       evaluationSource: (evaluationResult?.source || 'unavailable') as 'model' | 'ai-fallback' | 'failed' | 'unavailable',
-      messageCount: session.messages.filter((message) => message.role === 'user').length,
+      messageCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'user').length,
       avgUnderstanding: sessionEvidence.avgUnderstanding ?? 0,
       avgCognitiveLevel: lastAnalyzedMessage?.analysis?.cognitiveLevel || 'understand',
       duration: durationMinutes,
@@ -602,7 +602,7 @@ export async function endSession(
           sourceTaskId: session.taskId,
           sourcePathId: session.learningPathId || null,
           observedAt: new Date().toISOString(),
-          turnCount: session.messages.filter((message) => message.role === 'assistant').length,
+          turnCount: session.messages.filter((message: TeachingSessionMessage) => message.role === 'assistant').length,
           sessionLss: evaluationResult?.evaluation?.sessionLss ?? null,
           sessionLf: evaluationResult?.evaluation?.sessionLf ?? null,
           // 本课已掌握的知识点（延伸段学到的内容也在此状态里），供后续与路径比对
@@ -754,7 +754,7 @@ export async function endSession(
         // 只带 role/content：下游唯一消费者是 profile-lesson-enrich，其输入类型
         // （skills/profile-lesson-enrich/index.ts:66）只有这两键；曾额外带 analysis，
         // 抽取后无人读取，只是把每回合的判读块重复塞进事件的持久化载荷（#200 清理）。
-        visibleDialogueContext: session.messages.slice(-16).map((message) => ({
+        visibleDialogueContext: session.messages.slice(-16).map((message: TeachingSessionMessage) => ({
           role: message.role,
           content: message.content,
         })),

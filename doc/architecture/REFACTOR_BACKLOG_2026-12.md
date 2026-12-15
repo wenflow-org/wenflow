@@ -35,8 +35,8 @@
 - [x] `V2LearningPathDetail.vue` 3,875 → 393
 - [x] `V2GoalConversation.vue` 3,554 → 381
 - [x] `SessionCockpit` 的 `useSessionWorkspace.ts` 1,871 → 439（9 个域模块，返回 239 键零变化；269 测试全绿）
-- [ ] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（待文档标记收口）
-- [~] 横切治理：CSS Token 已确认 `--wf-*` 单源别名体系（无第二语言需折）；`WenFlow-Design-System/`（6.92MB）归档未做；`backend/scripts/` 18 个零引用死脚本已删除（2026-12-15），其余待确认
+- [x] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（已核对收口）
+- [~] 横切治理：CSS Token 已确认 `--wf-*` 单源别名体系（无第二语言需折）；`WenFlow-Design-System/`（6.92MB）归档未做；`backend/scripts/` 累计 21 个零引用死脚本已删除（2026-12-15），其余待确认
 - [x] `vitest` 覆盖率 include 补 `src/composables/**`（2026-12-15 实测 65.66/57.96/61.02/68.61，阈值 64/56/60/67 通过；页面测试已间接覆盖新拆组合式）
 - [x] `gateway` layering 增加 `forbid`（routes/coordinators/virtual-lab/middleware/events）；gateway→services/agents/skills 因密钥/超时/清单读取保留
 
@@ -45,8 +45,8 @@
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [x] `no-explicit-any` 冻结：373 → 351（累计 21 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62 均清零并移除条目）
-- [ ] `tsconfig.build.json` 分步开 `noImplicitAny` → `strict`
+- [x] `no-explicit-any` 冻结：373 → 349（累计 23 个文件清零；ConceptConsolidatorService 56 + 测试 40、stage-enrichment 43、v4-aux-skills 62、simulated-eval-engine 61、platform-user-adapter 61 均清零并移除条目）
+- [~] `tsconfig.build.json` 已开启 `noImplicitAny`（187 项隐式 any 清零）；`strict` 其余子项待迁移
 
 ### A4. Phase 4（Prompt 除外）
 
@@ -80,7 +80,7 @@
 | vitest 排除 composables | [x] 已纳入 include（实测仍过阈值） |
 | `gateway` layering `forbid: []` | [x] 已补 |
 | W5 调用点锚点漂移（拆分/迁移后） | [x] `refresh-call-site-anchors` 刷新 25 条锚点，漂移 0；W5b 32→30 |
-| 死脚本 / Design System / CSS Token | [~] 18 个零引用死脚本已删；CSS Token 已确认单源别名；Design System 归档未做 |
+| 死脚本 / Design System / CSS Token | [~] 21 个零引用死脚本已删；CSS Token 已确认单源别名；Design System 归档未做 |
 | V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 303 / 439（LearningTutorStage 587） |
 | v-html 未全量 DOMPurify | [x] 文档已改为“逐点风险评审” |
 

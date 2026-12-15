@@ -639,7 +639,7 @@ router.delete('/:id/stories/:storyIndex', async (req: Request, res, next) => {
       });
     }
 
-    const updatedStoryPool = storyPool.filter((_, i: number) => i !== index);
+    const updatedStoryPool = storyPool.filter((_: unknown, i: number) => i !== index);
 
     const normalizedUpdated = normalizeStoryPoolData({
       ...profileData,

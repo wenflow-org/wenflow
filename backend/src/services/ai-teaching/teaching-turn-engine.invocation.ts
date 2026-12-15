@@ -43,6 +43,7 @@ import {
   extractTeachingPromptDebug,
 } from './teaching-turn-shared';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
+import type { TeachingKnowledgePointState } from './TeachingSessionRepository';
 
 export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<void> {
   const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = ctx;
@@ -67,7 +68,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
     messages: fenceLearnerMessagesForModel(updatedMessages),
     // 模型可见的看板投影（F1 修复轮 b）：evidenceSource 是服务端权威标注，只落库不进提示词
     //（提示词载荷与修复前逐字节一致，也避免模型回显该字段）。
-    knowledgeState: frozenKnowledgeState.map((point) => ({
+    knowledgeState: frozenKnowledgeState.map((point: TeachingKnowledgePointState) => ({
       name: point.name,
       status: point.status,
       progress: point.progress,

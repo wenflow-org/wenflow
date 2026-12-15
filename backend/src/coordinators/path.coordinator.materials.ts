@@ -690,7 +690,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // 附件是主线：用户上传的资料优先进入路径（本地读盘，无网络、无 LLM）
     const uploadedPacks = await this.resolveUploadedMaterialPacks(input.userId, gatedSelected);
     const uploadedMaterialIds = new Set(
-      uploadedPacks.map((pack) => pack.pack?.materialId).filter((id): id is string => !!id)
+      uploadedPacks.map((pack: MaterialPackResult) => pack.pack?.materialId).filter((id: string | null | undefined): id is string => !!id)
     );
     // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
     // 显式**非空**挂载（materialIds 列表）时**不触发联网采集**：列表即本次路径的资料全集，
@@ -702,7 +702,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     const collectedPacks = (webCollectionAllowed
       ? (await this.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
       : []).filter(
-      (pack) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
+      (pack: MaterialPackResult) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
     );
     const materialPacks = [...uploadedPacks, ...collectedPacks];
 

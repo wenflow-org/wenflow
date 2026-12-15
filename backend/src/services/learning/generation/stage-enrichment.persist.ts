@@ -80,6 +80,33 @@ import {
 import { listEmptyMilestoneIds } from './retry-policy';
 import { buildStageMutationScope } from './stage-enrichment';
 
+interface StagePersistTask {
+  taskKey?: string;
+  title?: string | null;
+  description?: string | null;
+  type?: string | null;
+  estimatedMinutes?: number | null;
+  acceptanceHint?: string | null;
+  linkedConcept?: string | null;
+  knowledgeType?: string | null;
+  cognitiveLevel?: string | null;
+  transferable?: boolean | null;
+  [key: string]: unknown;
+}
+
+interface StageDesignOutputLike {
+  milestoneId: string;
+  stageNumber: number;
+  subtasks?: StagePersistTask[];
+}
+
+interface StageMaterialAuditLike {
+  stageNumber: number;
+  refs: number;
+  combinedRefs: number;
+  materialSupplement?: ZeroRefSupplementAudit;
+}
+
 export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promise<void> {
     const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, existingStageTitles, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignerBaseInput, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, stageTaskSummaries, buildStageHints, triggerSource, startTime, inFlightStageItemIds, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = ctx;
     await withTransaction(async (tx) => {
@@ -107,7 +134,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
         if (!appendOnly) {
           await tx.subtasks.deleteMany({ where: { milestoneId: milestone.id } });
         }
-        const stageOutput = stageDesignOutputs.find((item) => item.milestoneId === milestone.id);
+        const stageOutput = stageDesignOutputs.find((item: StageDesignOutputLike) => item.milestoneId === milestone.id);
         const stageTasks = stageOutput?.subtasks || [];
         // R6-1 filler 观测（只观测不阻断）：R5 容量扩容后评审实证 filler ~10-15%
         //（同对象第三遍、同卡三遍、循环多跑轮次、回锅填空四模式）。强删会误伤合法
@@ -219,11 +246,11 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
       // #55：路径级对账要的是「计划」而不是回写后的任务汇总——必须在循环前从骨架锚取
       // （循环内 tx.milestones.update 之后 learningPath.milestones 仍是旧值，语义上也是锚）。
       const plannedAnchorHours = allMilestones.reduce(
-        (sum, milestone) => sum + (Number(milestone.estimatedHours) || 0),
+        (sum: number, milestone: { estimatedHours?: number | null }) => sum + (Number(milestone.estimatedHours) || 0),
         0,
       );
       for (const milestone of learningPath.milestones) {
-        const stageOutput = stageDesignOutputs.find((item) => item.milestoneId === milestone.id);
+        const stageOutput = stageDesignOutputs.find((item: StageDesignOutputLike) => item.milestoneId === milestone.id);
         const stageTasks = stageOutput?.subtasks || [];
         const stageTotalMinutes = (stageTasks as Array<{ estimatedMinutes?: number }>)
           .reduce((sum, t) => sum + (Number(t?.estimatedMinutes) || 0), 0);
@@ -532,23 +559,23 @@ export async function persistStageEnrichmentTx(ctx: Record<string, any>): Promis
                       refScope: 'task',
                       stages: [...stageMaterialAudit].sort((a, b) => a.stageNumber - b.stageNumber),
                       zeroRefStages: stageMaterialAudit
-                        .filter((item) => item.refs === 0)
-                        .map((item) => item.stageNumber)
-                        .sort((a, b) => a - b),
+                        .filter((item: StageMaterialAuditLike) => item.refs === 0)
+                        .map((item: StageMaterialAuditLike) => item.stageNumber)
+                        .sort((a: number, b: number) => a - b),
                       // 里程碑级 + 任务级（与 collectRefs / milestoneRefs 度量同口径）的零引用阶段。
                       // 旧读数只报任务级，复算时误以为能从路径对象对出 issue 里的 3/74——见 #119。
                       zeroCombinedRefStages: stageMaterialAudit
-                        .filter((item) => item.combinedRefs === 0)
-                        .map((item) => item.stageNumber)
-                        .sort((a, b) => a - b),
+                        .filter((item: StageMaterialAuditLike) => item.combinedRefs === 0)
+                        .map((item: StageMaterialAuditLike) => item.stageNumber)
+                        .sort((a: number, b: number) => a - b),
                       // 零引用补课审计（#119 优化项 1）：闸是否被消耗 + 逐阶段补课结果。
                       // `attempted=false` 表示未发起调用（无窗口章节/已满/闸已耗尽），
                       // `gateUsed=false` 表示本路径的补课额度未被消耗（下次生成还有机会）。
-                      ...(stageMaterialAudit.some((item) => item.materialSupplement)
+                      ...(stageMaterialAudit.some((item: StageMaterialAuditLike) => item.materialSupplement)
                         ? {
                             zeroRefSupplement: {
                               gateUsed: zeroRefSupplementGate.used,
-                              stages: stageMaterialAudit.flatMap((item) => (item.materialSupplement
+                              stages: stageMaterialAudit.flatMap((item: StageMaterialAuditLike) => (item.materialSupplement
                                 ? [{ stageNumber: item.stageNumber, ...item.materialSupplement }]
                                 : [])),
                             },

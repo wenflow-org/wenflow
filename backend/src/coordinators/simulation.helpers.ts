@@ -325,7 +325,8 @@ export function buildProgressAfterTaskCompletion(milestones: SimulationMilestone
     (milestone?.subtasks || []).map((task: SimulationTask) => ({ milestone, milestoneIdx, task }))
   );
   const completedTaskIdx = flattenedTasks.findIndex((item) => item.task.id === completedTaskId);
-  const isRunnable = (item) => item.task.id !== completedTaskId && item.task.status !== 'completed';
+  const isRunnable = (item: { milestone: SimulationMilestone; milestoneIdx: number; task: SimulationTask }) =>
+    item.task.id !== completedTaskId && item.task.status !== 'completed';
   const nextTask = flattenedTasks.find((item, index: number) => index > completedTaskIdx && isRunnable(item))
     || flattenedTasks.find(isRunnable)
     || null;

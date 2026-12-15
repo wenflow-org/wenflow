@@ -30,6 +30,7 @@ import { recordDegradation } from '../../skills/degradation-telemetry';
 import {
   ensureCheckpointQuestionVisible,
 } from './teaching-turn-preparation';
+import type { TeachingSessionMessage } from './TeachingSessionRepository';
 
 export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
   const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
@@ -61,8 +62,8 @@ export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
     const candidateRecallOnLabeled = checkpointCandidate && !anchorTarget
       ? isCheckpointAnswerAlreadyGiven(checkpointCandidate, [
         ...updatedMessages
-          .filter((m) => m?.role === 'assistant')
-          .map((m) => String((m as { content?: unknown }).content ?? '')),
+          .filter((m: TeachingSessionMessage) => m?.role === 'assistant')
+          .map((m: TeachingSessionMessage) => String((m as { content?: unknown }).content ?? '')),
         teachingOutput.reply,
         // 布题轮板书面（修复批 10-D1，交流体验评审 §19.2#1 答案提前暴露）：本轮随消息下发的
         // 板面/配图也算「教师已贴标签的面」——u04 实证板书挂「净占用现金 830」而教师四轮追问
@@ -194,7 +195,7 @@ export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
       if (phaseView?.targetKc) {
         const declaredConcept = String(checkpointCandidate.conceptName ?? '').trim();
         const declaredIsGap = phaseView.gapKcs
-          .some((name) => normalizeForKeywordMatch(name) === normalizeForKeywordMatch(declaredConcept));
+          .some((name: string) => normalizeForKeywordMatch(name) === normalizeForKeywordMatch(declaredConcept));
         if (!declaredIsGap) checkpointCandidate.conceptName = phaseView.targetKc;
       }
       checkpointEmittedThisTurn = true;
@@ -289,7 +290,7 @@ export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
       const understanding = resolveUnderstandingReading(rawUnderstanding);
       const currentPoint = effectiveTeachingOutput.knowledge.currentPoint?.trim().toLowerCase();
       const modelDerivedPassed = completionReady || !!currentPoint && mergedKnowledge.some(
-        (point) => point.name.trim().toLowerCase() === currentPoint && point.status === 'mastered'
+        (point: { name: string; status: string }) => point.name.trim().toLowerCase() === currentPoint && point.status === 'mastered'
       );
       // 独立传感器优先（2026-09-17；2026-11-08 分级判分）：有答案键就按裁决通道——code（答案键
       // 确定性/词面全命中）或 model-rubric（简答词面未全命中后的模型语义复核）——否则退回模型
@@ -316,7 +317,7 @@ export function applyCheckpointLifecycle(ctx: Record<string, any>): void {
         // 此前历史行只留题干，课后报告无法还原 A/B/C/D 与学员选了哪一项。
         // 答案键仍属服务端数据，读侧由 stripCheckpointAnswerKeys 统一剥离，不下发客户端。
         ...(submittedCheckpoint.options?.length
-          ? { options: submittedCheckpoint.options.map((option) => ({ id: option.id, text: option.text })) }
+          ? { options: submittedCheckpoint.options.map((option: { id: string; text: string }) => ({ id: option.id, text: option.text })) }
           : {}),
         ...(submittedCheckpoint.correctOptionIds?.length
           ? { correctOptionIds: submittedCheckpoint.correctOptionIds.map(String) }

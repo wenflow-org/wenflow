@@ -653,7 +653,19 @@ router.get('/:id/stories', async (req: Request, res) => {
     }
 
     const { profileData, storyPool } = await ensureProfileStoryPool(profile);
-    const stories = storyPool.map((story, index: number) => {
+    type StoryProjectionItem = {
+      id?: string;
+      title?: string;
+      storyOutline?: string;
+      outline?: string;
+      storyTriggerEvent?: string;
+      triggerEvent?: string;
+      [key: string]: unknown;
+    };
+    type StoryProjectionStats = {
+      stats: { goalCount: number; pathCount: number; learnCount: number };
+    };
+    const stories = storyPool.map((story: StoryProjectionItem, index: number) => {
       const runs = Array.isArray(profile.sessions)
         ? profile.sessions
             .filter((session: VirtualSessionRow) => {
@@ -751,9 +763,9 @@ router.get('/:id/stories', async (req: Request, res) => {
         summary: {
           storyCount: stories.length,
           runCount: Array.isArray(profile.sessions) ? profile.sessions.length : 0,
-          goalCount: stories.reduce((sum: number, item) => sum + (item.stats.goalCount || 0), 0),
-          pathCount: stories.reduce((sum: number, item) => sum + (item.stats.pathCount || 0), 0),
-          learnCount: stories.reduce((sum: number, item) => sum + (item.stats.learnCount || 0), 0),
+          goalCount: stories.reduce((sum: number, item: StoryProjectionStats) => sum + (item.stats.goalCount || 0), 0),
+          pathCount: stories.reduce((sum: number, item: StoryProjectionStats) => sum + (item.stats.pathCount || 0), 0),
+          learnCount: stories.reduce((sum: number, item: StoryProjectionStats) => sum + (item.stats.learnCount || 0), 0),
         }
       }
     })
@@ -783,7 +795,7 @@ router.get('/sessions/:sessionId/teaching-detail', async (req: Request, res) => 
       : [];
     const archivedTeachingSessionIds = new Set<string>(
       teachingHistory
-        .map((entry) => typeof entry?.teachingSessionId === 'string' ? String(entry.teachingSessionId) : '')
+        .map((entry: { teachingSessionId?: unknown }) => typeof entry?.teachingSessionId === 'string' ? String(entry.teachingSessionId) : '')
         .filter(Boolean)
     );
     const teachingSessionId = requestedTeachingSessionId || currentTeachingSessionId;

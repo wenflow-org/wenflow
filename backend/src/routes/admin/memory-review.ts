@@ -512,7 +512,7 @@ router.get('/:userId', async (req, res, next) => {
     ]);
     // 归并凭据视图（按次留档，权威）：界面据此判断"还能不能回滚"，
     // 而不是看审计 blob 的滚动窗口——窗口外的旧归并同样可以回滚。
-    const mergeCredentials = await conceptConsolidatorService
+    const mergeCredentials: AppliedConceptMerge[] = await conceptConsolidatorService
       .listAppliedMerges(userId, { includeRolledBack: true })
       .catch(() => [] as AppliedConceptMerge[]);
     const toMergeView = (merge: AppliedConceptMerge) => ({
@@ -534,7 +534,7 @@ router.get('/:userId', async (req, res, next) => {
     };
 
     // alias 式归并（S3 非破坏策略）：凭据独立留档，回滚语义不同（还原 conceptId + 删别名，不重建行）
-    const aliasCredentials = await conceptConsolidatorService
+    const aliasCredentials: AppliedConceptAliasMerge[] = await conceptConsolidatorService
       .listAppliedAliasMerges(userId, { includeRolledBack: true })
       .catch(() => [] as AppliedConceptAliasMerge[]);
     const toAliasView = (merge: AppliedConceptAliasMerge) => ({

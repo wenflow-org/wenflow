@@ -113,14 +113,32 @@ router.get('/sessions/:sessionId/path-status', async (req: Request, res) => {
     const learningProgress = parseLearningProgress(session);
     const firstMilestone = learningPath.milestones?.[0] || null;
     const firstTask = firstMilestone?.subtasks?.[0] || null;
+    type PathStatusTask = {
+      id?: string;
+      title?: string | null;
+      order?: number | null;
+      knowledgeType?: string | null;
+      cognitiveLevel?: string | null;
+      displayLabel?: string | null;
+      coreConcept?: string | null;
+      learningObjectives?: unknown;
+      linkedConceptName?: string | null;
+      [key: string]: unknown;
+    };
+    type PathStatusMilestone = {
+      stageNumber?: number | null;
+      title?: string | null;
+      subtasks?: PathStatusTask[];
+      [key: string]: unknown;
+    };
     const activeTask = learningPath.milestones
-      ?.flatMap((milestone, milestoneIndex: number) => (milestone.subtasks || []).map((task, taskIndex: number) => ({
+      ?.flatMap((milestone: PathStatusMilestone, milestoneIndex: number) => (milestone.subtasks || []).map((task: PathStatusTask, taskIndex: number) => ({
         ...task,
         milestone,
         milestoneIndex,
         taskIndex
       })))
-      ?.find((task) => task.id === learningProgress.currentTaskId)
+      ?.find((task: PathStatusTask) => task.id === learningProgress.currentTaskId)
       || null;
     const contextTask = activeTask || firstTask;
     const contextMilestone = activeTask?.milestone || firstMilestone;

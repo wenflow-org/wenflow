@@ -1,6 +1,7 @@
 // 学习状态追踪路由
 import express from 'express';
 import learningStateService from '../services/learning/learning-state.service';
+import type { LearningStateWarning } from '../services/learning/learning-state.service';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { logger } from '../utils/logger';
 import { UnauthorizedError } from '../core/app-error';
@@ -109,7 +110,7 @@ router.get('/warnings', async (req: any, res, next) => {
       data: {
         warnings,
         hasWarnings: warnings.length > 0,
-        criticalCount: warnings.filter(w => w.level === 'critical').length
+        criticalCount: warnings.filter((w: LearningStateWarning) => w.level === 'critical').length
       }
     });
   } catch (error: any) {

@@ -158,7 +158,8 @@ export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQuali
   const evidence = normalizeEvidence(parsed?.evidence, input);
   const evidenceIds = new Set(evidence.map(item => item.id));
   const findings = (Array.isArray(parsed?.findings) ? parsed.findings : []).flatMap((item: any, index: number) => {
-    const refs = (Array.isArray(item?.evidenceIds) ? item.evidenceIds : []).map((id: unknown) => text(id, 40)).filter(id => evidenceIds.has(id));
+    const evidenceIdList: unknown[] = Array.isArray(item?.evidenceIds) ? item.evidenceIds : [];
+    const refs = evidenceIdList.map((id: unknown) => text(id, 40)).filter((id: string) => evidenceIds.has(id));
     if (!refs.length) return [];
     if (!SEVERITIES.includes(item?.severity)) return [];
     const category = CATEGORIES.includes(item?.category) ? item.category : 'boundary';
@@ -179,7 +180,7 @@ export function normalizeClassroomJudgeOutput(parsed: any, input: ClassroomQuali
       priority: ['P0', 'P1', 'P2', 'P3'].includes(item?.priority) ? item.priority : 'P2',
       action,
       rationale: text(item?.rationale, 700),
-      findingCodes: (Array.isArray(item?.findingCodes) ? item.findingCodes : []).map((code: unknown) => text(code, 80)).filter(code => findingCodes.has(code)),
+      findingCodes: (Array.isArray(item?.findingCodes) ? item.findingCodes as unknown[] : []).map((code: unknown) => text(code, 80)).filter((code: string) => findingCodes.has(code)),
     }];
   }).slice(0, 16) as ClassroomQualityJudgeOutput['recommendations'];
 

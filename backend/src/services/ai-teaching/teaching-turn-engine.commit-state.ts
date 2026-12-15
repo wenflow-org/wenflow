@@ -167,7 +167,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
           // 有待回捞点却没报结构化结果 → 可能是"这轮刚问、学生还没答"（正常），也可能是真丢样本。
           // 只在**学生确有机会作答**时告警：该点此前已被问过（askedAt）且其后有学生发言。
           const askedEarlier = (persistedWarmupPlan.items || []).filter((item: any) => item?.askedAt && !item?.outcome?.status);
-          const hadAnswerChance = askedEarlier.some((item) => (session.messages || []).some((message) => {
+          const hadAnswerChance = askedEarlier.some((item: { askedAt?: unknown }) => (session.messages || []).some((message: { role?: unknown; timestamp?: unknown }) => {
             if (message?.role !== 'user') return false;
             const at = Date.parse(String(message.timestamp || ''));
             return Number.isFinite(at) && at > Date.parse(String(item.askedAt));

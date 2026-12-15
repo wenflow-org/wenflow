@@ -120,7 +120,7 @@ export async function executeLearningSessionTurn(ctx: SimulationOrchestrator, st
         // 降级跨回合累积：同一概念最终被重新掌握时，画像回写里 mastered 会把它重新并回去，
         // 因此这里只记录"本课发生过降级"，不在这里判定最终状态。
         if (boardReconciliation.downgraded.length > 0) {
-          const merged = new Map(lessonDowngradedConcepts.map((item) => [item.name, item]));
+          const merged = new Map(lessonDowngradedConcepts.map((item: { name: string; from: string; to: string }) => [item.name, item]));
           for (const item of boardReconciliation.downgraded) merged.set(item.name, item);
           lessonDowngradedConcepts = Array.from(merged.values());
         }

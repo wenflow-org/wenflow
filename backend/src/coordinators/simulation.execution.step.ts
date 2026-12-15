@@ -472,7 +472,7 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
           stage: goalResult.internal.core.stage,
           confidence: goalResult.internal.core.confidence,
           responseTriageMode: goalResponseTriage?.mode ?? null,
-          quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+          quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map((q: string | { text: string }) =>
             typeof q === 'string' ? q : q.text
           ) || []
         }
@@ -542,7 +542,7 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
           userVisible: goalResult.userVisible,
           stage: goalResult.internal.core.stage,
           confidence: goalResult.internal.core.confidence,
-          quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+          quickReplies: goalResult.internal.ext?.goalConversation?.quickReplies?.map((q: string | { text: string }) =>
             typeof q === 'string' ? q : q.text
           ),
         },
@@ -606,7 +606,7 @@ export async function executeSingleStep(ctx: SimulationOrchestrator, input: Simu
       goalReady
     });
     
-    const goalQuickReplies = goalResult.internal.ext?.goalConversation?.quickReplies?.map(q =>
+    const goalQuickReplies = goalResult.internal.ext?.goalConversation?.quickReplies?.map((q: string | { text: string }) =>
       typeof q === 'string' ? q : q.text
     );
 

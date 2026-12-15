@@ -110,17 +110,17 @@ export async function judgeSemanticFreeze(
       // 声明 failurePolicy=retry（manifest）→ 落到实现：非法 verdict 时重试一次
       retryStrategy: {
         maxAttempts: 2,
-        onValidationFail: ({ failureReason }) =>
+        onValidationFail: ({ failureReason }: { failureReason: string }) =>
           `上次输出不合法（${failureReason}）。请只输出一个 JSON 对象，verdict 必须是 equivalent | uncertain | divergent 三者之一。`,
       },
-      validateParsedOutput: (parsed) => ({
+      validateParsedOutput: (parsed: unknown) => ({
         valid:
           Boolean(parsed) &&
           typeof parsed === 'object' &&
           VALID_VERDICTS.includes((parsed as any).verdict),
         failureReason: 'judge verdict 必须是 equivalent | uncertain | divergent',
       }),
-      normalizeOutput: (parsed) => {
+      normalizeOutput: (parsed: unknown) => {
         const obj = parsed && typeof parsed === 'object' ? parsed : {};
         const verdict = VALID_VERDICTS.includes((obj as any).verdict) ? (obj as any).verdict : 'uncertain';
         const findings = Array.isArray((obj as any).findings)

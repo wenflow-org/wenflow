@@ -481,7 +481,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         if (!demand.text) throw new Error('虚拟学习者缺少 Goal 开场信息：请绑定故事诉求或画像长期倾向')
         action = { type: 'chat', text: demand.text }
       } else if (latest.stage === 'goal') {
-        const history = this.visibleHistory(state).map((item) => ({
+        const history = this.visibleHistory(state).map((item: VisibleMessage) => ({
           role: item.role === 'platform' ? 'goal_agent' : 'learner',
           content: item.content
         }))
@@ -575,7 +575,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         // 与 assisted 链路同口径：模型只看最近 6 条可见消息；turnIndex 仍按本课全量计。
         // 配图（images）随消息保留：模拟器模型声明 vision 时由 buildVisionContent 转成
         // image_url 内容块——黑盒 VL 因此能和真人一样"看见"课堂配图，而不只是读图注。
-        const history = lessonHistory.slice(-6).map((item) => ({
+        const history = lessonHistory.slice(-6).map((item: VisibleMessage) => ({
           role: item.role === 'platform' ? 'teacher' : 'learner',
           content: item.content,
           ...(item.images?.length ? { images: item.images } : {})
@@ -594,7 +594,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             // 不要用 knowledgeSnapshot：它含画像 struggling/dueReview，会把旧课卡点
             // 重新算进本轮概念域，让受控错误的域过滤失效（独立评审 P1-5）。
           ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0),
-          turnIndex: lessonHistory.filter((item) => item.role === 'learner').length,
+          turnIndex: lessonHistory.filter((item: VisibleMessage) => item.role === 'learner').length,
           resolveMisconception: (concept) => {
             const hit = findMisconceptionFor(concept)
             return hit ? { statement: hit.statement, why: hit.why ?? null, source: hit.source ?? null } : null
@@ -602,7 +602,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
         })
         // 稳定误区（2026-11-21）：与 assisted 同口径——受控错误命中真人误区后跨轮持有，
         // 最多 3 轮；老师在反例轮说服后，模型输出 null 即修正。
-        const lessonTurn = lessonHistory.filter((item) => item.role === 'learner').length
+        const lessonTurn = lessonHistory.filter((item: VisibleMessage) => item.role === 'learner').length
         const teachingPrivate = state.blackbox?.learnerPrivateState?.teaching as Record<string, unknown> | undefined
         const previousHeld = teachingPrivate?.heldMisconception as
           | { concept: string; statement: string; why?: string | null; source?: string | null; createdTurn?: number }
@@ -703,7 +703,7 @@ export async function autoStepImpl(this: any, sessionId: string, operatorId: str
             knowledgeSnapshot,
             overloadSignal,
             ...(heldMisconception ? { heldMisconception } : {}),
-            turnIndex: lessonHistory.filter((item) => item.role === 'learner').length,
+            turnIndex: lessonHistory.filter((item: VisibleMessage) => item.role === 'learner').length,
             turnBudget: 18,
             ...(await this.buildLearnerMemoryContextForSimulator(session.userId, sessionId, history.length)),
             epistemicGrounding,

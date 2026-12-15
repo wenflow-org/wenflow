@@ -14,7 +14,87 @@ import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation
 import { resolveStorySessionDemand } from '../../modules/virtual-lab/story-demand';
 import { findProfileById } from '../../services/virtual-lab/virtual-learner-profile.repo';
 import { findAgentPromptById, findAgentPromptByVersion, findActiveAgentPrompt } from '../admin/prompt-ops.repo';
-export function extractJson(text: string): any {
+type UnknownRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null;
+}
+
+function asUnknownArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? (value as unknown[]) : [];
+}
+
+function readErrorMessage(error: unknown): unknown {
+  return isRecord(error) ? error.message : undefined;
+}
+
+function hasReadyToProceed(state: unknown): boolean {
+  return isRecord(state) && state.readyToProceed === true;
+}
+
+/** 模拟学习者 / 故事上下文的动态载荷（来自 DB JSON 或 skill 输出） */
+export type SimLearner = Record<string, unknown>;
+export type SimStory = Record<string, unknown> | null;
+
+export interface SimulatedEvalInput {
+  learner: SimLearner;
+  story: SimStory;
+  demandText: string;
+  source: string;
+}
+
+export interface EvalCaseMessage {
+  role: string;
+  content: string;
+  [key: string]: unknown;
+}
+
+export interface EvalCaseItem {
+  messages: EvalCaseMessage[];
+  previousState?: unknown;
+  inputPayload?: unknown;
+  expectations?: unknown;
+  [key: string]: unknown;
+}
+
+export interface GoalCoreFields {
+  stage?: string;
+  emotion?: string;
+  need?: unknown;
+  understanding?: unknown;
+  real_problem?: unknown;
+  confirmedProposal?: unknown;
+  confidence?: number;
+  goalReadiness?: unknown;
+  [key: string]: unknown;
+}
+
+export interface SkillEvalResult {
+  userVisible?: string;
+  internal?: { core?: GoalCoreFields | null } | null;
+  debug?: { structuredOutputValid?: boolean } | null;
+  [key: string]: unknown;
+}
+
+export interface SimTranscriptEntry {
+  round: number;
+  role: 'goal_agent' | 'learner';
+  content: string;
+  checks?: Record<string, boolean>;
+  stage?: string | null;
+  fields?: Record<string, unknown> | null;
+  degraded?: boolean;
+  error?: string;
+  emotion?: unknown;
+  learnerState?: unknown;
+  [key: string]: unknown;
+}
+
+interface PromptRawParsed {
+  parsed: unknown | null;
+}
+
+export function extractJson(text: string): unknown {
   if (!text) return null;
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidate = fenced ? fenced[1] : text;
@@ -49,18 +129,19 @@ interface SimEvalConfig {
   convergeRequires: string[];
 }
 
-export function extractSimConfig(expectations: any): SimEvalConfig | null {
-  if (!expectations || expectations.mode !== 'simulated') return null;
+export function extractSimConfig(expectations: unknown): SimEvalConfig | null {
+  if (!expectations || !isRecord(expectations) || expectations.mode !== 'simulated') return null;
+  const frictionBudget = expectations.frictionBudget;
   return {
     mode: 'simulated',
     scenario: typeof expectations.scenario === 'string' ? expectations.scenario : undefined,
     personaId: typeof expectations.personaId === 'string' ? expectations.personaId : undefined,
     dialogueRounds: Math.max(0, Math.min(5, Number(expectations.dialogueRounds) || 1)),
-    frictionBudget: SIM_EVAL_FRICTION_OPTIONS.includes(expectations.frictionBudget)
-      ? (expectations.frictionBudget as SimEvalConfig['frictionBudget'])
+    frictionBudget: typeof frictionBudget === 'string' && (SIM_EVAL_FRICTION_OPTIONS as readonly string[]).includes(frictionBudget)
+      ? (frictionBudget as SimEvalConfig['frictionBudget'])
       : 'normal',
     convergeRequires: Array.isArray(expectations.convergeRequires)
-      ? expectations.convergeRequires.map((s: any) => String(s).trim()).filter(Boolean)
+      ? expectations.convergeRequires.map((s: unknown) => String(s).trim()).filter(Boolean)
       : [],
   };
 }
@@ -72,32 +153,34 @@ export function extractSimConfig(expectations: any): SimEvalConfig | null {
 export async function resolveSimulatedEvalInput(sim: {
   personaId?: string;
   scenario?: string;
-}): Promise<{ learner: any; story: any; demandText: string; source: string }> {
-  let personaSeed: any = null;
-  let story: any = null;
+}): Promise<SimulatedEvalInput> {
+  let personaSeed: SimLearner | null = null;
+  let story: SimStory = null;
 
   if (sim.personaId) {
     const profile = await findProfileById(sim.personaId);
     if (!profile) throw new Error(`模拟学习者 ${sim.personaId} 不存在`);
-    const profileData = safeParse<any>(profile.profile, {});
+    const profileData = safeParse<unknown>(profile.profile, {});
+    const profileRecord = isRecord(profileData) ? profileData : null;
     personaSeed =
-      profileData?.personaSeed && typeof profileData.personaSeed === 'object'
-        ? profileData.personaSeed
-        : (profileData || null);
-    const storyPool = Array.isArray(profileData?.storyPool) ? profileData.storyPool : [];
-    story = storyPool[0] || null;
+      profileRecord?.personaSeed && isRecord(profileRecord.personaSeed)
+        ? profileRecord.personaSeed
+        : ((profileData as SimLearner) || null);
+    const storyPool = Array.isArray(profileRecord?.storyPool) ? profileRecord.storyPool : [];
+    story = (storyPool[0] as SimStory) || null;
   }
 
   if (!personaSeed && sim.scenario?.trim()) {
     try {
       // executeSkill 返回 output 本身（personaSeed 顶层）
-      const personaOut: any = await executeSkill(virtualLearnerPersonaDesignerDefinition, {
+      const personaOut: unknown = await executeSkill(virtualLearnerPersonaDesignerDefinition, {
         recentPersonaHints: [sim.scenario.trim()],
       });
-      personaSeed = personaOut?.personaSeed || null;
-    } catch (e: any) {
+      const personaRecord = isRecord(personaOut) ? personaOut : null;
+      personaSeed = (personaRecord?.personaSeed as SimLearner) || null;
+    } catch (e: unknown) {
       logger.warn('[prompt-ops] persona-designer 生成失败，使用最小人设兜底', {
-        error: e?.message,
+        error: readErrorMessage(e),
       });
       personaSeed = {
         nameHint: '模拟学生',
@@ -134,7 +217,7 @@ export interface SimulatedEvalPartition<TCase> {
   keptCases: TCase[];
   /** 与 keptCases 下标一一对应 */
   keptSimConfigs: Array<SimEvalConfig | null>;
-  keptSimInputs: Array<{ learner: any; story: any } | null>;
+  keptSimInputs: Array<{ learner: SimLearner; story: SimStory } | null>;
   skipped: Array<{ caseId: string; caseName: string; reason: string }>;
 }
 
@@ -146,20 +229,15 @@ export interface SimulatedEvalPartition<TCase> {
 export async function partitionSimulatedEvalCases<TCase extends {
   id: string;
   name: string;
-  messages: any[];
-  expectations: any;
+  messages: EvalCaseMessage[];
+  expectations: unknown;
 }>(
   cases: TCase[],
-  resolveInput: (sim: { personaId?: string; scenario?: string }) => Promise<{
-    learner: any;
-    story: any;
-    demandText: string;
-    source: string;
-  }>,
+  resolveInput: (sim: { personaId?: string; scenario?: string }) => Promise<SimulatedEvalInput>,
 ): Promise<SimulatedEvalPartition<TCase>> {
   const keptCases: TCase[] = [];
   const keptSimConfigs: Array<SimEvalConfig | null> = [];
-  const keptSimInputs: Array<{ learner: any; story: any } | null> = [];
+  const keptSimInputs: Array<{ learner: SimLearner; story: SimStory } | null> = [];
   const skipped: Array<{ caseId: string; caseName: string; reason: string }> = [];
 
   for (let ci = 0; ci < cases.length; ci += 1) {
@@ -174,44 +252,56 @@ export async function partitionSimulatedEvalCases<TCase extends {
     try {
       const input = await resolveInput({ personaId: sim.personaId, scenario: sim.scenario });
       // 用模拟出的学生诉求替换首条 user 消息
-      const firstUser = item.messages.find((m: any) => m.role === 'user');
+      const firstUser = item.messages.find((m) => m.role === 'user');
       if (firstUser) firstUser.content = input.demandText;
       else item.messages.unshift({ role: 'user', content: input.demandText });
-      item.expectations = { ...(item.expectations || {}), ...sim };
+      item.expectations = {
+        ...(isRecord(item.expectations) ? item.expectations : {}),
+        ...sim,
+      } as TCase['expectations'];
       keptCases.push(item);
       keptSimConfigs.push(sim);
       keptSimInputs.push({ learner: input.learner, story: input.story });
-    } catch (e: any) {
-      skipped.push({ caseId: item.id, caseName: item.name, reason: e?.message || '模拟输入解析失败' });
+    } catch (e: unknown) {
+      skipped.push({
+        caseId: item.id,
+        caseName: item.name,
+        reason: (readErrorMessage(e) || '模拟输入解析失败') as string,
+      });
     }
   }
   return { keptCases, keptSimConfigs, keptSimInputs, skipped };
 }
 
 /** goal-conversation 的字段检查（既有逻辑提取，供单轮/多轮共用） */
-export function computeGoalChecks(result: any, expectations: any): Record<string, boolean> {
-  const userVisible = String(result?.userVisible || '');
+export function computeGoalChecks(result: unknown, expectations: unknown): Record<string, boolean> {
+  const resultRecord = isRecord(result) ? result : {};
+  const expectationsRecord = isRecord(expectations) ? expectations : {};
+  const debug = isRecord(resultRecord.debug) ? resultRecord.debug : null;
+  const internal = isRecord(resultRecord.internal) ? resultRecord.internal : null;
+  const core = internal && isRecord(internal.core) ? internal.core : null;
+  const userVisible = String(resultRecord.userVisible || '');
   const checks: Record<string, boolean> = {
-    structuredOutputValid: result?.debug?.structuredOutputValid === true,
-    stageValid: !!result?.internal?.core?.stage,
+    structuredOutputValid: debug?.structuredOutputValid === true,
+    stageValid: !!core?.stage,
   };
-  if (Array.isArray(expectations.mustIncludeFields)) {
-    for (const field of expectations.mustIncludeFields) {
+  if (Array.isArray(expectationsRecord.mustIncludeFields)) {
+    for (const field of asUnknownArray(expectationsRecord.mustIncludeFields)) {
       checks[`mustInclude:${field}`] = JSON.stringify(result).includes(String(field));
     }
   }
-  if (Array.isArray(expectations.mustContainText)) {
-    for (const phrase of expectations.mustContainText) {
+  if (Array.isArray(expectationsRecord.mustContainText)) {
+    for (const phrase of asUnknownArray(expectationsRecord.mustContainText)) {
       checks[`mustContain:${phrase}`] = userVisible.includes(String(phrase));
     }
   }
-  if (Array.isArray(expectations.mustNotInclude)) {
-    for (const phrase of expectations.mustNotInclude) {
+  if (Array.isArray(expectationsRecord.mustNotInclude)) {
+    for (const phrase of asUnknownArray(expectationsRecord.mustNotInclude)) {
       checks[`mustNotInclude:${phrase}`] = !userVisible.includes(String(phrase));
     }
   }
-  if (typeof expectations.expectedStage === 'string' && expectations.expectedStage) {
-    checks.expectedStage = result?.internal?.core?.stage === expectations.expectedStage;
+  if (typeof expectationsRecord.expectedStage === 'string' && expectationsRecord.expectedStage) {
+    checks.expectedStage = core?.stage === expectationsRecord.expectedStage;
   }
   return checks;
 }
@@ -226,8 +316,8 @@ export function deriveGoalSimPhase(
 }
 
 /** 提取 goal 输出的结构化字段明细（评估核心），只保留展示所需键 */
-export function pickGoalCoreFields(core: any): Record<string, unknown> | null {
-  if (!core || typeof core !== 'object') return null;
+export function pickGoalCoreFields(core: unknown): Record<string, unknown> | null {
+  if (!isRecord(core)) return null;
   const out: Record<string, unknown> = {};
   for (const k of ['stage', 'emotion', 'need', 'understanding', 'real_problem', 'confirmedProposal', 'confidence', 'goalReadiness']) {
     const v = core[k];
@@ -237,8 +327,8 @@ export function pickGoalCoreFields(core: any): Record<string, unknown> | null {
 }
 
 /** 虚拟学习者人设摘要（供结果区展示"输入"侧） */
-export function pickPersonaSummary(learner: any): Record<string, unknown> | null {
-  if (!learner || typeof learner !== 'object') return null;
+export function pickPersonaSummary(learner: unknown): Record<string, unknown> | null {
+  if (!isRecord(learner)) return null;
   const out: Record<string, unknown> = {};
   for (const k of ['nameHint', 'age', 'occupation', 'background', 'knownConcepts', 'struggleConcepts', 'learningStyle', 'availableTime', 'motivationType', 'adversarialPattern']) {
     const v = learner[k];
@@ -255,31 +345,31 @@ export function pickPersonaSummary(learner: any): Record<string, unknown> | null
  */
 export async function runSimulatedGoalLoop(params: {
   systemPrompt: string;
-  caseItem: any;
+  caseItem: EvalCaseItem;
   simConfig: SimEvalConfig;
-  simInput: { learner: any; story: any };
+  simInput: { learner: SimLearner; story: SimStory };
 }): Promise<{
-  transcript: any[];
-  result: any;
-  parsed: any;
+  transcript: SimTranscriptEntry[];
+  result: SkillEvalResult | null;
+  parsed: unknown | null;
   checks: Record<string, boolean>;
   passed: boolean;
   studentTurns: number;
   converged: boolean;
 }> {
   const { systemPrompt, caseItem, simConfig, simInput } = params;
-  const expectations = caseItem.expectations || {};
+  const expectations = isRecord(caseItem.expectations) ? caseItem.expectations : {};
   const { dialogueRounds, frictionBudget, convergeRequires } = simConfig;
 
-  const transcript: any[] = [];
+  const transcript: SimTranscriptEntry[] = [];
   const allAgentReplies: string[] = [];
   const checks: Record<string, boolean> = {};
-  let previousLearnerState: any = null;
-  let finalResult: any = null;
-  let finalParsed: any = null;
+  let previousLearnerState: unknown = null;
+  let finalResult: SkillEvalResult | null = null;
+  let finalParsed: unknown | null = null;
   let studentTurns = 0;
 
-  let currentMessages: any[] = (caseItem.messages || []).map((m: any) => ({
+  let currentMessages: EvalCaseMessage[] = (caseItem.messages || []).map((m) => ({
     role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
     content: String(m.content || ''),
   }));
@@ -304,11 +394,11 @@ export async function runSimulatedGoalLoop(params: {
       fields: pickGoalCoreFields(finalResult?.internal?.core),
     });
 
-    if (round > 1 && previousLearnerState?.readyToProceed === true) break;
+    if (round > 1 && hasReadyToProceed(previousLearnerState)) break;
     if (round >= dialogueRounds) break;
 
     // executeSkill 返回 output 本身（reply/emotion/learnerState），失败 throw
-    let simOut: any = null;
+    let simOut: unknown = null;
     try {
       simOut = await executeSkill(virtualLearnerGoalDialogueSimulatorDefinition, {
         learner: simInput.learner,
@@ -326,24 +416,25 @@ export async function runSimulatedGoalLoop(params: {
         previousLearnerState,
         frictionBudget,
       });
-    } catch (e: any) {
-      const err = String(e?.message || e || 'simulator-failed');
+    } catch (e: unknown) {
+      const err = String(readErrorMessage(e) || e || 'simulator-failed');
       logger.warn('[prompt-ops] goal-dialogue-simulator 调用失败', { error: err });
       transcript.push({ round, role: 'learner', content: '[模拟器失败，提前结束]', degraded: true, error: err });
       break;
     }
-    const learnerReply = String(simOut?.reply || '').trim();
+    const simOutRecord = isRecord(simOut) ? simOut : null;
+    const learnerReply = String(simOutRecord?.reply || '').trim();
     if (!learnerReply) {
       transcript.push({ round, role: 'learner', content: '[模拟器失败，提前结束]', degraded: true, error: 'empty learner reply' });
       break;
     }
-    previousLearnerState = simOut?.learnerState || null;
+    previousLearnerState = simOutRecord?.learnerState || null;
     studentTurns += 1;
     transcript.push({
       round,
       role: 'learner',
       content: learnerReply,
-      emotion: simOut?.emotion || null,
+      emotion: simOutRecord?.emotion || null,
       learnerState: previousLearnerState,
     });
     currentMessages = [...currentMessages, { role: 'user' as const, content: learnerReply }];
@@ -359,18 +450,18 @@ export async function runSimulatedGoalLoop(params: {
   // 全局文字期望：任意助手回复命中即过（多轮对话语义）
   const joined = allAgentReplies.join('\n');
   if (Array.isArray(expectations.mustContainText)) {
-    for (const phrase of expectations.mustContainText) {
+    for (const phrase of asUnknownArray(expectations.mustContainText)) {
       checks[`allTurns:mustContain:${phrase}`] = joined.includes(String(phrase));
     }
   }
   if (Array.isArray(expectations.mustNotInclude)) {
-    for (const phrase of expectations.mustNotInclude) {
+    for (const phrase of asUnknownArray(expectations.mustNotInclude)) {
       checks[`allTurns:mustNotInclude:${phrase}`] = !joined.includes(String(phrase));
     }
   }
   // 收敛门禁（仅配置时参与）
   const converged =
-    previousLearnerState?.readyToProceed === true ||
+    hasReadyToProceed(previousLearnerState) ||
     (finalResult?.internal?.core?.stage === 'confirmed' && dialogueRounds > 1);
   if (convergeRequires.length) {
     for (const field of convergeRequires) {
@@ -385,55 +476,65 @@ export async function runSimulatedGoalLoop(params: {
 export async function runSkillEvalCase(params: {
   skillId: string;
   systemPrompt: string;
-  caseItem: { messages: any[]; previousState?: any; inputPayload?: any };
-  input?: any;
-}): Promise<{ result: any; parsed: any }> {
+  caseItem: EvalCaseItem;
+  input?: unknown;
+}): Promise<{ result: SkillEvalResult; parsed: unknown | null }> {
   const { skillId, systemPrompt, caseItem, input } = params;
-  const lastUser = [...caseItem.messages].reverse().find((m: any) => m.role === 'user');
+  const lastUser = [...caseItem.messages].reverse().find((m) => m.role === 'user');
   const userInput = String(lastUser?.content || '');
-  const history = caseItem.messages.slice(0, -1).map((m: any) => ({ role: m.role, content: m.content }));
+  const history = caseItem.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content }));
   const previousState = caseItem.previousState || {};
+  const previousStateRecord = isRecord(previousState) ? previousState : null;
 
   if (skillId === 'skill:goal-conversation') {
-    const result = await executeSkill(goalConversationAgentDefinition, {
+    const result: unknown = await executeSkill(goalConversationAgentDefinition, {
       input: userInput,
       userId: 'admin-prompt-ops',
       conversationHistory: history,
-      previousUnderstanding: previousState?.understanding || {},
-      previousStage: previousState?.stage || 'understanding',
+      previousUnderstanding: previousStateRecord?.understanding || {},
+      previousStage: previousStateRecord?.stage || 'understanding',
       previousState,
       maxFormatRetries: 2,
       systemPromptOverride: systemPrompt,
     });
-    return { result, parsed: null };
+    return { result: result as SkillEvalResult, parsed: null };
   }
 
   // path / stage：用 callPrompt 直接评估被指定版本的 prompt（不依赖 ACTIVE）
   if (skillId === 'skill:path-planning') {
+    const previousBaseline = isRecord(previousStateRecord?.currentBaseline)
+      ? previousStateRecord.currentBaseline
+      : null;
+    const previousResources = isRecord(previousStateRecord?.resources)
+      ? previousStateRecord.resources
+      : null;
     const promptInput = input || caseItem.inputPayload || {
       type: 'path',
       goal: userInput,
-      currentLevel: previousState?.currentBaseline?.level || 'beginner',
-      metadata: { availableTime: previousState?.resources?.timeBudget || null },
-      confirmedProposal: previousState?.confirmedProposal || null,
+      currentLevel: previousBaseline?.level || 'beginner',
+      metadata: { availableTime: previousResources?.timeBudget || null },
+      confirmedProposal: previousStateRecord?.confirmedProposal || null,
       conversationHistory: history,
     };
+    const promptInputRecord: UnknownRecord = isRecord(promptInput) ? promptInput : {};
     // 若调用方指定期望里程碑数（等同 coordinator 的 targetMilestones 注入），拼进 user 文本强制
-    const expectedFromInput = Number.isInteger((promptInput as any)?.expectedMilestones)
-      ? (promptInput as any).expectedMilestones
+    const expectedMilestonesCandidate = promptInputRecord.expectedMilestones;
+    const expectedFromInput = typeof expectedMilestonesCandidate === 'number' && Number.isInteger(expectedMilestonesCandidate)
+      ? expectedMilestonesCandidate
       : null;
     const milestoneDirective = expectedFromInput !== null
       ? `\n\n【结构规模硬约束】本次规划必须且只能输出恰好 ${expectedFromInput} 个 milestone（数量精确，不是范围建议，不得增减）。`
       : '';
     // userPayload 复用 generatePath 的文本模板（goal + 结构化输入），指令作为前缀注入
-    const userPayloadText = `原始学习目标：${promptInput.goal || userInput}
+    const promptMetadata = isRecord(promptInputRecord.metadata) ? promptInputRecord.metadata : null;
+    const userPayloadText = `原始学习目标：${String(promptInputRecord.goal || userInput)}
 ${milestoneDirective}
 
 路径前置清洗结果（高优先级参考输入）：
 ${JSON.stringify({
-  learnerProfile: { currentBaseline: { level: promptInput.currentLevel || 'beginner' } },
-  resources: { timeBudget: promptInput.metadata?.availableTime || null },
-  confirmedProposal: promptInput.confirmedProposal || null,
+  learnerProfile: { currentBaseline: { level: promptInputRecord.currentLevel || 'beginner' } },
+  resources: { timeBudget: promptMetadata?.availableTime || null },
+  confirmedProposal: promptInputRecord.confirmedProposal || null,
   planningHints: {
     targetMilestones: expectedFromInput,
     milestoneRange: expectedFromInput !== null ? [expectedFromInput, expectedFromInput] : null,
@@ -441,21 +542,24 @@ ${JSON.stringify({
 }, null, 2)}
 
 【重要】请把以上清洗结果视为上游已整理好的正式输入，据此设计路径。`;
-    const promptResult = await callPrompt<any, any>({
+    const promptResult = await callPrompt<UnknownRecord, PromptRawParsed>({
       agentId: 'skill:path-planning',
       defaultSystemPrompt: systemPrompt,
       requireActivePrompt: false,
       caller: { agentId: 'path-agent', skillId: 'path-planning' },
       buildUserPayload: () => userPayloadText,
-      parseRawOutput: (raw) => {
+      parseRawOutput: (raw: string) => {
         const parsed = extractJson(raw);
         return { parsed, extractedJson: parsed ? JSON.stringify(parsed) : null };
       },
-      normalizeOutput: (parsed) => ({ parsed }),
+      normalizeOutput: (parsed: unknown) => ({ parsed }),
       validateParsedOutput: () => ({ valid: true }),
       retryStrategy: { maxAttempts: 2 },
-    }, { ...promptInput, systemPromptOverride: systemPrompt });
-    return { result: promptResult, parsed: promptResult?.output?.parsed || null };
+    }, { ...promptInputRecord, systemPromptOverride: systemPrompt });
+    return {
+      result: promptResult as unknown as SkillEvalResult,
+      parsed: promptResult?.output?.parsed || null,
+    };
   }
 
   if (skillId === 'skill:path-task-design') {
@@ -473,49 +577,58 @@ ${JSON.stringify({
         keyPoints: [{ text: '示例要点', cite: '第一章 概述' }],
       }],
     };
+    const promptInputRecord: UnknownRecord = isRecord(promptInput) ? promptInput : {};
     // 若调用方指定期望子任务数（等同 coordinator 的 targetSubtasksPerStage 注入），
     // 写进 normalizedInput.planningHints 供 prompt 强制读取
-    const expectedFromInput = Number.isInteger((promptInput as any)?.expectedSubtaskCount)
-      ? (promptInput as any).expectedSubtaskCount
+    const expectedSubtaskCandidate = promptInputRecord.expectedSubtaskCount;
+    const expectedFromInput = typeof expectedSubtaskCandidate === 'number' && Number.isInteger(expectedSubtaskCandidate)
+      ? expectedSubtaskCandidate
       : null;
+    const rawNormalizedInput = promptInputRecord.normalizedInput;
+    const normalizedInputRecord = isRecord(rawNormalizedInput) ? rawNormalizedInput : null;
+    const existingPlanningHints = normalizedInputRecord?.planningHints;
+    const existingPlanningHintsRecord = isRecord(existingPlanningHints) ? existingPlanningHints : null;
     const enrichedNormalizedInput =
-      promptInput.normalizedInput && typeof promptInput.normalizedInput === 'object'
+      rawNormalizedInput && typeof rawNormalizedInput === 'object'
         ? {
-            ...promptInput.normalizedInput,
+            ...(normalizedInputRecord || {}),
             planningHints: expectedFromInput !== null
               ? {
-                  ...(promptInput.normalizedInput.planningHints || {}),
+                  ...(existingPlanningHintsRecord || {}),
                   targetSubtasksPerStage: expectedFromInput,
                   subtasksPerStageRange: [expectedFromInput, expectedFromInput],
                 }
-              : (promptInput.normalizedInput.planningHints || null),
+              : (existingPlanningHints || null),
           }
         : expectedFromInput !== null
           ? { planningHints: { targetSubtasksPerStage: expectedFromInput, subtasksPerStageRange: [expectedFromInput, expectedFromInput] } }
           : null;
-    const promptResult = await callPrompt<any, any>({
+    const promptResult = await callPrompt<UnknownRecord, PromptRawParsed>({
       agentId: 'skill:path-task-design',
       defaultSystemPrompt: systemPrompt,
       requireActivePrompt: false,
       caller: { skillId: 'path-task-design' },
       buildUserPayload: () => ({
-        milestone: promptInput.milestone,
-        previousMilestone: promptInput.previousMilestone || null,
-        cognitiveCore: promptInput.cognitiveCore,
+        milestone: promptInputRecord.milestone,
+        previousMilestone: promptInputRecord.previousMilestone || null,
+        cognitiveCore: promptInputRecord.cognitiveCore,
         normalizedInput: enrichedNormalizedInput,
-        materials: promptInput.materials || null,
-        repairHints: promptInput.repairHints || null,
+        materials: promptInputRecord.materials || null,
+        repairHints: promptInputRecord.repairHints || null,
         __promptOverridden: true,
       }),
-      parseRawOutput: (raw) => {
+      parseRawOutput: (raw: string) => {
         const parsed = extractJson(raw);
         return { parsed, extractedJson: parsed ? JSON.stringify(parsed) : null };
       },
-      normalizeOutput: (parsed) => ({ parsed }),
+      normalizeOutput: (parsed: unknown) => ({ parsed }),
       validateParsedOutput: () => ({ valid: true }),
       retryStrategy: { maxAttempts: 2 },
-    }, { ...promptInput, systemPromptOverride: systemPrompt });
-    return { result: promptResult, parsed: promptResult?.output?.parsed || null };
+    }, { ...promptInputRecord, systemPromptOverride: systemPrompt });
+    return {
+      result: promptResult as unknown as SkillEvalResult,
+      parsed: promptResult?.output?.parsed || null,
+    };
   }
 
   throw new Error(`不支持的评估 skill: ${skillId}`);
@@ -527,43 +640,45 @@ ${JSON.stringify({
  */
 export async function runSkillChecks(params: {
   skillId: string;
-  parsed: any;
-  expectations: any;
-  caseItem: { messages: any[]; previousState?: any; inputPayload?: any };
-}): Promise<{ checks: Record<string, boolean>; parsed: any }> {
-  const { skillId, parsed, expectations, caseItem } = params;
+  parsed: unknown;
+  expectations: unknown;
+  caseItem: EvalCaseItem;
+}): Promise<{ checks: Record<string, boolean>; parsed: unknown }> {
+  const { skillId, parsed, expectations } = params;
   const checks: Record<string, boolean> = {};
 
   if (skillId === 'skill:goal-conversation') {
     return { checks, parsed };
   }
 
-  const expect = expectations || {};
+  const expect = isRecord(expectations) ? expectations : {};
   if (!parsed) {
     checks.parsed = false;
     return { checks, parsed };
   }
   checks.parsed = true;
+  const parsedRecord = isRecord(parsed) ? parsed : {};
 
   if (skillId === 'skill:path-planning') {
     const expectedMilestones = typeof expect.expectedMilestones === 'number' ? expect.expectedMilestones : null;
     const validation = validatePathPlanningOutput(parsed, expectedMilestones);
     checks.contractValid = validation.valid;
-    checks.milestoneCount = Array.isArray(parsed.milestones) ? parsed.milestones.length : 0;
+    const milestoneCount = Array.isArray(parsedRecord.milestones) ? parsedRecord.milestones.length : 0;
+    checks.milestoneCount = milestoneCount as unknown as boolean;
     if (expectedMilestones !== null) {
-      checks.milestoneCountMatchesExpected = checks.milestoneCount === expectedMilestones;
+      checks.milestoneCountMatchesExpected = milestoneCount === expectedMilestones;
     }
-    checks.namePresent = typeof parsed.name === 'string' && parsed.name.trim().length > 0;
-    checks.milestonesPresent = Array.isArray(parsed.milestones) && parsed.milestones.length > 0;
-    checks.cognitiveCorePresent = !!parsed.cognitiveCore;
+    checks.namePresent = typeof parsedRecord.name === 'string' && parsedRecord.name.trim().length > 0;
+    checks.milestonesPresent = Array.isArray(parsedRecord.milestones) && parsedRecord.milestones.length > 0;
+    checks.cognitiveCorePresent = !!parsedRecord.cognitiveCore;
     if (Array.isArray(expect.mustIncludeFields)) {
-      for (const field of expect.mustIncludeFields) {
+      for (const field of asUnknownArray(expect.mustIncludeFields)) {
         checks[`mustInclude:${field}`] = JSON.stringify(parsed).includes(String(field));
       }
     }
     // 人话检查：输出中必须出现的文字（覆盖 name/title/描述等自然语言内容）
     if (Array.isArray(expect.mustContainText)) {
-      for (const phrase of expect.mustContainText) {
+      for (const phrase of asUnknownArray(expect.mustContainText)) {
         checks[`mustContain:${phrase}`] = JSON.stringify(parsed).includes(String(phrase));
       }
     }
@@ -572,19 +687,20 @@ export async function runSkillChecks(params: {
   if (skillId === 'skill:path-task-design') {
     const validation = validateStageDesignerOutput(parsed);
     checks.contractValid = validation.valid;
-    checks.subtaskCount = Array.isArray(parsed.subtasks) ? parsed.subtasks.length : 0;
+    const subtaskCount = Array.isArray(parsedRecord.subtasks) ? parsedRecord.subtasks.length : 0;
+    checks.subtaskCount = subtaskCount as unknown as boolean;
     if (typeof expect.expectedSubtaskCount === 'number') {
-      checks.subtaskCountMatchesExpected = checks.subtaskCount === expect.expectedSubtaskCount;
+      checks.subtaskCountMatchesExpected = subtaskCount === expect.expectedSubtaskCount;
     }
-    checks.subtasksPresent = Array.isArray(parsed.subtasks) && parsed.subtasks.length > 0;
+    checks.subtasksPresent = Array.isArray(parsedRecord.subtasks) && parsedRecord.subtasks.length > 0;
     if (Array.isArray(expect.mustIncludeFields)) {
-      for (const field of expect.mustIncludeFields) {
+      for (const field of asUnknownArray(expect.mustIncludeFields)) {
         checks[`mustInclude:${field}`] = JSON.stringify(parsed).includes(String(field));
       }
     }
     // 人话检查：输出中必须出现的文字
     if (Array.isArray(expect.mustContainText)) {
-      for (const phrase of expect.mustContainText) {
+      for (const phrase of asUnknownArray(expect.mustContainText)) {
         checks[`mustContain:${phrase}`] = JSON.stringify(parsed).includes(String(phrase));
       }
     }
@@ -595,41 +711,42 @@ export async function runSkillChecks(params: {
 
 export async function resolvePrompt(
   canonicalAgentId: string,
-  payload: any
+  payload: unknown
 ): Promise<{
   systemPrompt: string;
   source: 'custom' | 'version' | 'active';
   promptVersion: number | null;
   model: string | null;
 }> {
-  if (typeof payload.customPrompt === 'string' && payload.customPrompt.trim()) {
+  const payloadRecord: UnknownRecord = isRecord(payload) ? payload : {};
+  if (typeof payloadRecord.customPrompt === 'string' && payloadRecord.customPrompt.trim()) {
     return {
-      systemPrompt: payload.customPrompt,
+      systemPrompt: payloadRecord.customPrompt,
       source: 'custom',
       promptVersion: null,
-      model: payload.model || null,
+      model: (payloadRecord.model as string) || null,
     };
   }
 
-  if (typeof payload.promptVersionId === 'string' && payload.promptVersionId) {
-    const row = await findAgentPromptById(payload.promptVersionId);
-    if (!row) throw new Error(`promptVersionId ${payload.promptVersionId} 不存在`);
+  if (typeof payloadRecord.promptVersionId === 'string' && payloadRecord.promptVersionId) {
+    const row = await findAgentPromptById(payloadRecord.promptVersionId);
+    if (!row) throw new Error(`promptVersionId ${payloadRecord.promptVersionId} 不存在`);
     return {
       systemPrompt: row.systemPrompt,
       source: 'version',
       promptVersion: row.version,
-      model: payload.model || null,
+      model: (payloadRecord.model as string) || null,
     };
   }
 
-  if (typeof payload.promptVersion === 'number') {
-    const row = await findAgentPromptByVersion(canonicalAgentId, payload.promptVersion);
-    if (!row) throw new Error(`promptVersion ${payload.promptVersion} 不存在`);
+  if (typeof payloadRecord.promptVersion === 'number') {
+    const row = await findAgentPromptByVersion(canonicalAgentId, payloadRecord.promptVersion);
+    if (!row) throw new Error(`promptVersion ${payloadRecord.promptVersion} 不存在`);
     return {
       systemPrompt: row.systemPrompt,
       source: 'version',
       promptVersion: row.version,
-      model: payload.model || null,
+      model: (payloadRecord.model as string) || null,
     };
   }
 
@@ -639,7 +756,7 @@ export async function resolvePrompt(
     systemPrompt: active.systemPrompt,
     source: 'active',
     promptVersion: active.version,
-    model: payload.model || null,
+    model: (payloadRecord.model as string) || null,
   };
 }
 

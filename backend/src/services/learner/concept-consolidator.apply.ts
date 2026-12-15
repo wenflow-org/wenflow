@@ -348,7 +348,7 @@ export async function applyKeyMergeImpl(this: any,
             },
           });
         }
-        await this.appendAppliedToAuditIn(tx, userId, (audit) => ({
+        await this.appendAppliedToAuditIn(tx, userId, (audit: ConceptConsolidationAudit) => ({
           ...audit,
           mode: 'apply',
           generatedAt: appliedAt,
@@ -387,7 +387,7 @@ export async function applyKeyMergeImpl(this: any,
     } catch (error) {
       // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
-        const replayed = await confirmConcurrentReplay.call(this, async (tx) => {
+        const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {
           const committed = await tx.findEvidenceCredential({
             where: { eventId_evidenceKey: { eventId, evidenceKey } },
             select: { id: true, payload: true },
@@ -518,7 +518,7 @@ export async function applyKeyDropImpl(this: any,
             },
           });
         }
-        await this.appendAppliedToAuditIn(tx, userId, (audit) => ({
+        await this.appendAppliedToAuditIn(tx, userId, (audit: ConceptConsolidationAudit) => ({
           ...audit,
           mode: 'apply',
           generatedAt: appliedAt,
@@ -540,7 +540,7 @@ export async function applyKeyDropImpl(this: any,
     } catch (error) {
       // 并发重放：凭据唯一约束冲突 → 事务整体回滚 → 核实后按已执行返回
       if (ConceptConsolidatorService.isUniqueViolation(error)) {
-        const replayed = await confirmConcurrentReplay.call(this, async (tx) => {
+        const replayed = await confirmConcurrentReplay.call(this, async (tx: ConsolidationTx) => {
           const committed = await tx.findEvidenceCredential({
             where: { eventId_evidenceKey: { eventId, evidenceKey } },
             select: { id: true, payload: true },
@@ -581,7 +581,7 @@ export async function applyConfirmedImpl(this: any,
     drops: Array<{ conceptKey: string; status: string; applied: boolean }>;
     audit: ConceptConsolidationAudit | null;
   }> {
-    const audit = await this.getAudit(userId);
+    const audit: ConceptConsolidationAudit | null = await this.getAudit(userId);
     const skipped: string[] = [];
     const pairs: Array<{ fromKey: string; toKey: string }> = [];
     const dropKeys: Array<{ conceptKey: string; reason: string }> = [];
@@ -631,7 +631,7 @@ export async function applyConfirmedImpl(this: any,
     }
 
     // 从待办清单移除已到终态的建议/对/散键（部分完成的建议只移除完成的别名）
-    const latest = await this.getAudit(userId);
+    const latest: ConceptConsolidationAudit | null = await this.getAudit(userId);
     if (latest && (merges.length > 0 || drops.length > 0)) {
       const donePairs = new Set(merges.filter((item) => terminal.has(item.status)).map((item) => `${item.fromKey}\u0001${item.toKey}`));
       const doneDrops = new Set(drops.filter((item) => terminal.has(item.status)).map((item) => item.conceptKey));

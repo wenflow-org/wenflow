@@ -390,7 +390,7 @@ export function computeSessionEvidence(session: TeachingSessionRecord) {  // 排
   const loadBandCounts = { under: 0, flow: 0, hint: 0, overload: 0, unknown: 0 };
   let loadBandTotal = 0;
   for (const message of analyzedMessages) {
-    const band = message.analysis?.loadBand;
+    const band: unknown = message.analysis?.loadBand;
     if (band === 'under' || band === 'flow' || band === 'hint' || band === 'overload' || band === 'unknown') {
       loadBandCounts[band] += 1;
       loadBandTotal += 1;

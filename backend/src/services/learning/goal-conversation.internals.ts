@@ -121,7 +121,7 @@ export async function reopenCompletedWithoutPathImpl(this: any,
       status: 'active',
       completedAt: null,
       expectedRevision: conversation.revision,
-      mutateCollectedData: (data) => {
+      mutateCollectedData: (data: Record<string, unknown>) => {
         clearGoalTerminal(data);
         data.reopenedAt = new Date().toISOString();
       },
@@ -189,7 +189,7 @@ export async function advanceConfirmedProposalImpl(this: any,
               ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
               { role: 'ai' as const, content: buildHardBlockMessage(hardBlockTriage) },
             ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData[RESPONSE_TRIAGE_KEY] = hardBlockTriage;
           delete currentData[RESPONSE_TRIAGE_PENDING_KEY];
           markGoalTerminal(currentData, 'hard_blocked');
@@ -221,7 +221,7 @@ export async function advanceConfirmedProposalImpl(this: any,
           ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
           { role: 'ai' as const, content: gatedVisible },
         ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData[RESPONSE_TRIAGE_KEY] = storedTriage;
           currentData[RESPONSE_TRIAGE_PENDING_KEY] = pendingTriage;
         },
@@ -264,7 +264,7 @@ export async function advanceConfirmedProposalImpl(this: any,
           ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
           { role: 'ai', content: prompt },
         ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData.confirmedProposal = null;
           clearGoalTerminal(currentData);
         },

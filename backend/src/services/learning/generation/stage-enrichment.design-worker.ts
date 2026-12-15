@@ -94,7 +94,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
     const processStageDesign = async (stageIndex: number): Promise<void> => {
       const milestone = learningPath.milestones[stageIndex];
       // 全局位次（渐进/追加下 stageIndex 恒从 0 起）：末阶段、前序阶段、阶段地图都按全量路径算。
-      const globalStageIndex = Math.max(0, allMilestones.findIndex((item) => item.id === milestone.id));
+      const globalStageIndex = Math.max(0, allMilestones.findIndex((item: { id: string }) => item.id === milestone.id));
       const stageStartedAt = new Date();
       const stageItemId = createGenerationId('pgsi');
       inFlightStageItemIds.add(stageItemId);
@@ -207,7 +207,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         pathStageMap: {
           stageCount: allMilestones.length,
           currentStageNumber: milestone.stageNumber,
-          stages: allMilestones.map((m) => ({
+          stages: allMilestones.map((m: { stageNumber: number; title: string }) => ({
             stageNumber: m.stageNumber,
             title: m.title,
             // 2026-11-24：不向任务设计暴露每阶段学时；阶段位次/分工/概念边界足够。
@@ -229,7 +229,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
           allPreviousStageTasks: (() => {
             const stages = allMilestones
               .slice(0, globalStageIndex)
-              .map((m) => ({
+              .map((m: { id: string; stageNumber: number }) => ({
                 stageNumber: m.stageNumber,
                 tasks: (stageTaskSummaries.get(m.id)
                   || (Array.isArray((m as any).subtasks)
@@ -238,13 +238,13 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
                   .map((t: any) => t.title)
                   .filter(Boolean),
               }))
-              .filter((s) => s.tasks.length > 0);
+              .filter((s: { tasks: string[] }) => s.tasks.length > 0);
             // 注入留痕（2026-10-27）：agent_call_logs 输入截断无法验证，显式打日志供夜批核对
             logger.info('[stage-dedup-source] allPreviousStageTasks 已注入', {
               pathId: learningPath.id,
               stageNumber: milestone.stageNumber,
               sourceStages: stages.length,
-              sourceTasks: stages.reduce((n, s) => n + s.tasks.length, 0),
+              sourceTasks: stages.reduce((n: number, s: { tasks: string[] }) => n + s.tasks.length, 0),
             });
             return stages;
           })(),
@@ -269,7 +269,7 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
       }
       // 代码覆写留痕：模型的原始产出被哪条确定性规则改动过。只记录、随 stageDesigns 落库，
       // 供复盘「这一段是模型自己排的，还是代码改的」——此前只有日志，落库后无从核对。
-      const minutesCappedCount = rawStageTasks.filter((task, index) => (
+      const minutesCappedCount = rawStageTasks.filter((task: { estimatedMinutes?: unknown }, index: number) => (
         Number((task as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
         && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes) > 0
         && Number((stageTasks[index] as { estimatedMinutes?: unknown })?.estimatedMinutes)
@@ -358,15 +358,15 @@ export function createStageDesignWorker(ctx: Record<string, any>): (stageIndex: 
         ? [
             ...allMilestones
               .slice(0, globalStageIndex)
-              .flatMap((m) => (Array.isArray((m as any).subtasks) ? (m as any).subtasks : []))
+              .flatMap((m: { subtasks?: unknown[] }) => (Array.isArray(m.subtasks) ? m.subtasks : []))
               .map((task: any) => ({
                 title: task.title,
                 type: task.taskType ?? null,
                 description: task.description ?? null,
               })),
             ...stageDesignOutputs
-              .filter((stage) => stage.stageNumber < milestone.stageNumber)
-              .flatMap((stage) => stage.subtasks as Array<Record<string, unknown>>),
+              .filter((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.stageNumber < milestone.stageNumber)
+              .flatMap((stage: { stageNumber: number; subtasks: Array<Record<string, unknown>> }) => stage.subtasks as Array<Record<string, unknown>>),
           ]
         : [];
       const actionRepeat = globalStageIndex > 0

@@ -370,7 +370,7 @@ export function buildMilestonesView(milestones: any[]): Array<Record<string, unk
     .map((m) => {
       const tasks = (Array.isArray(m.subtasks) ? m.subtasks : [])
         .slice()
-        .sort((a, b) => (a.order || 0) - (b.order || 0))
+        .sort((a: { order?: number | null }, b: { order?: number | null }) => (a.order || 0) - (b.order || 0))
         .map((t: any) => ({
           id: t.id,
           title: t.title || '未命名任务',

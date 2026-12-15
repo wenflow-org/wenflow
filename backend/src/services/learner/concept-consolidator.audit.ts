@@ -96,7 +96,7 @@ export async function rejectProposalsImpl(this: any,
     userId: string,
     items: { canonicals?: string[]; ambiguous?: Array<{ a: string; b: string }>; drops?: string[] } = {},
   ): Promise<{ rejected: number; skipped: string[]; audit: ConceptConsolidationAudit | null }> {
-    const audit = await this.getAudit(userId);
+    const audit: ConceptConsolidationAudit | null = await this.getAudit(userId);
     const skipped: string[] = [];
     if (!audit) {
       return { rejected: 0, skipped: [
@@ -188,7 +188,7 @@ export async function listAppliedDropsImpl(this: any,
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
     });
-    const drops = rows.flatMap((row: Record<string, any>) => {
+    const drops: AppliedKeyDrop[] = rows.flatMap((row: { payload?: string | null }) => {
       try {
         const parsed = JSON.parse(String(row.payload)) as AppliedKeyDrop;
         return parsed?.dropId ? [parsed] : [];
@@ -351,13 +351,13 @@ export async function rollbackMergeImpl(this: any,
     userId: string,
     canonicals: string[],
   ): Promise<{ audit: ConceptConsolidationAudit | null; rolledBack: number; skipped: string[] }> {
-    const audit = await this.getAudit(userId);
+    const audit: ConceptConsolidationAudit | null = await this.getAudit(userId);
     const wanted = new Set(canonicals.map((item) => String(item || '').trim()).filter(Boolean));
     if (wanted.size === 0) return { audit, rolledBack: 0, skipped: [] };
 
     // 凭据来源：① 按次留档（权威，长期有效，不被审计滚动窗口挤掉）
     //           ② 审计 blob 里的近期视图（兼容本改动之前执行过的归并）
-    const durable = await this.listAppliedMerges(userId).catch((error) => {
+    const durable: AppliedConceptMerge[] = await this.listAppliedMerges(userId).catch((error: unknown) => {
       logger.warn('[profile-concept-consolidate] 读取归并凭据失败，回退到审计内视图', {
         userId,
         error: error instanceof Error ? error.message : String(error),
@@ -371,7 +371,7 @@ export async function rollbackMergeImpl(this: any,
     );
     // outlet：key 级散键清理凭据（concept:drop:applied）与 merge 凭据同构
     //（deletedRows=被删痕迹行、extras 带误解/信念还原点）→ 并入同一回滚路径
-    const durableDropRows = await this.deps.findMerges({
+    const durableDropRows: Array<{ payload?: string | null }> = await this.deps.findMerges({
       where: { userId, evidenceType: KEY_DROP_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
@@ -380,7 +380,7 @@ export async function rollbackMergeImpl(this: any,
         userId,
         error: error instanceof Error ? error.message : String(error),
       });
-      return [] as Array<Record<string, any>>;
+      return [] as Array<{ payload?: string | null }>;
     });
     const durableDropTargets = durableDropRows
       .map((row) => parseMergeRecord(row.payload))
@@ -407,7 +407,7 @@ export async function rollbackMergeImpl(this: any,
     ];
 
     // alias 凭据（非破坏策略）：同样按 canonical 匹配，回滚语义不同（还原 conceptId + 删别名）
-    const durableAliases = await this.listAliasMerges(userId).catch((error) => {
+    const durableAliases: AppliedConceptAliasMerge[] = await this.listAliasMerges(userId).catch((error: unknown) => {
       logger.warn('[profile-concept-consolidate] 读取 alias 凭据失败', {
         userId,
         error: error instanceof Error ? error.message : String(error),
@@ -619,7 +619,7 @@ export async function listAppliedMergesImpl(this: any,
     userId: string,
     options: { includeRolledBack?: boolean } = {}
   ): Promise<Array<AppliedConceptMerge & { extras?: Record<string, unknown> }>> {
-    const rows = await this.deps.findMerges({
+    const rows: Array<{ payload?: string | null }> = await this.deps.findMerges({
       where: { userId, evidenceType: MERGE_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },
@@ -770,7 +770,7 @@ export async function recordAliasMergeImpl(this: any, userId: string, merge: App
 
   /** 读 alias 凭据（回滚的权威来源） */
 export async function listAliasMergesImpl(this: any, userId: string): Promise<AppliedConceptAliasMerge[]> {
-    const rows = await this.deps.findAliasMerges({
+    const rows: Array<{ payload?: string | null }> = await this.deps.findAliasMerges({
       where: { userId, evidenceType: ALIAS_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'desc' },
       take: 500,
@@ -787,7 +787,7 @@ export async function listAppliedAliasMergesImpl(this: any,
     userId: string,
     options: { includeRolledBack?: boolean } = {},
   ): Promise<AppliedConceptAliasMerge[]> {
-    const rows = await this.deps.findAliasMerges({
+    const rows: Array<{ payload?: string | null }> = await this.deps.findAliasMerges({
       where: { userId, evidenceType: ALIAS_RECORD_EVIDENCE_TYPE },
       orderBy: { occurredAt: 'asc' },
       select: { payload: true },

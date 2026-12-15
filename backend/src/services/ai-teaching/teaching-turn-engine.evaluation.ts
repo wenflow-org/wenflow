@@ -131,7 +131,7 @@ export async function evaluateTurnPostSkill(ctx: Record<string, any>): Promise<v
       // 老师本轮回复原文（2026-09-25 对齐调整）：让伴学看见老师刚说了什么——
       // 老师刚提问等学生答 → 不代答不提前给提示；老师搁置某话题 → 不再追。此前只埋在 6 条窗口里，压不过【学生消息】的锚定。
       tutorLatestReply: teachingOutput.reply,
-      tutorContext: updatedMessages.slice(-6).map((item) => ({
+      tutorContext: updatedMessages.slice(-6).map((item: TeachingSessionMessage) => ({
         role: item.role,
         content: item.content,
       })),

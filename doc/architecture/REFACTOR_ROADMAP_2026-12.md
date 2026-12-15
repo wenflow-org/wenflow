@@ -162,7 +162,7 @@ npm run check:build
    - [x] `services/` 根目录 54 个扁平文件已归入领域子目录（2026-12-15）：`git mv` 保留历史，新增 `agents/` `plugins/` `security/` `platform/` `db/`，5 个 camelCase 文件改 kebab-case，379 个文件 import 同步；根目录 0 个 .ts，tsc/layering/boundaries/services 546 套件全绿。
 3. [ ] **406 个 `no-explicit-any` 豁免清零**
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
-   - `tsconfig.build.json` 分步开严格项：`noImplicitAny: true` → `strict: true`。
+   - `tsconfig.build.json` 已开启 `noImplicitAny: true`（2026-12-15：35 个文件 187 项隐式 any 清零，`typecheck:backend` 通过）；`strict: true` 其余子项待迁移。
 
 ---
 
@@ -387,3 +387,13 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | CI 契约依赖 | ✅ `quality-check.yml` 各后端 job 增加 `packages/contracts` 的 `npm ci` 并缓存其 lock，修复 CI 上 `Cannot find module 'zod'`（后端测试分片 / fresh deploy 启动失败） |
 | `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,499 warnings；死链 0） |
 | 远端 CI | ✅ 提交 `bd6a1e61f` + `b8d424b77`：Quality / Fresh deploy / Backend shards 1–3 / Integration / Frontend / Coverage merge / Build 共 9 个 job 全绿 |
+
+
+### 验证记录（2026-12-15 第六批：显式 any 收敛 + noImplicitAny 开启）
+
+| 项 | 结果 |
+|---|---|
+| 显式 any 清零 | ✅ `prompt-ops/simulated-eval-engine.ts`（61）与 `modules/virtual-lab/platform-user-adapter.ts`（61）清零；`eslint-any-frozen.json` 351 → **349** |
+| `noImplicitAny` | ✅ `tsconfig.build.json` 开启 `noImplicitAny: true`；35 个文件 187 项隐式 any 修复清零（learner / ai-teaching / learning generation / virtual-lab / coordinators / routes / prompt-lab / admin），`typecheck:backend` 通过 |
+| 死脚本清理 | ✅ 追加删除 3 个零引用脚本（`content-correctness-review.ts` / `publish-core-api.cjs` / `versioned-probe.ts`），累计 21 个；`legacyRedirects` 核对项已在清单标记完成 |
+| `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,492 warnings ≤ 3,515；死链 0） |

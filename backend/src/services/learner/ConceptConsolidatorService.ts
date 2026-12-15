@@ -498,10 +498,10 @@ class ConceptConsolidatorService {
     });
     // 执行策略：alias（默认，非破坏：登记别名 + 改指 conceptId）/ merge（历史破坏性归并，仅用于回滚旧凭据）
     const strategy = options.strategy ?? 'alias';
-    const appliedAlias = mode === 'apply' && strategy === 'alias'
+    const appliedAlias: AppliedConceptAliasMerge[] = mode === 'apply' && strategy === 'alias'
       ? await this.executeAliasMerges(userId, validated.proposals, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
-    const applied = mode === 'apply' && strategy === 'merge'
+    const applied: AppliedConceptMerge[] = mode === 'apply' && strategy === 'merge'
       ? await this.executeMerges(userId, validated.proposals, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
 
@@ -589,10 +589,10 @@ class ConceptConsolidatorService {
 
     // 默认 alias（非破坏）；merge 仅用于回滚历史破坏性凭据的场景
     const strategy = options.strategy ?? 'alias';
-    const appliedAlias = strategy === 'alias'
+    const appliedAlias: AppliedConceptAliasMerge[] = strategy === 'alias'
       ? await this.executeAliasMerges(userId, executable, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
-    const applied = strategy === 'merge'
+    const applied: AppliedConceptMerge[] = strategy === 'merge'
       ? await this.executeMerges(userId, executable, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
     const next: ConceptConsolidationAudit = {

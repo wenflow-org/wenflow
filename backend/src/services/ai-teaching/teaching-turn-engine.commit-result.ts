@@ -48,7 +48,7 @@ export function finalizeCommitResult(ctx: Record<string, any>): void {
           revision: session.revision + 1,
           lessonReport,
           exitTicket: exitTicketState,
-          coveredKcs: mergedKnowledge.filter((point) => point.status === 'mastered').map((point) => point.name),
+          coveredKcs: mergedKnowledge.filter((point: { name: string; status: string }) => point.status === 'mastered').map((point: { name: string }) => point.name),
         })
       : null;
     teachingState.closureProposal = closureProposalForTurn;

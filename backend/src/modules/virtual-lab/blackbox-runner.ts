@@ -64,6 +64,7 @@ import { getRequestContext, runWithContext } from '../../gateway/api-gateway/con
 import { getAPIGateway } from '../../gateway/api-gateway'
 import { agentConfigService } from '../../services/agents/agent-config.service'
 import { learningStateService } from '../../services/learning/learning-state.service'
+import type { LearningStateSessionTimelineEntry } from '../../services/learning/learning-state-types'
 import { logger } from '../../utils/logger'
 import { ensureFixtureMaterialsForVirtualSession } from './fixture-materials'
 import {
@@ -589,7 +590,7 @@ export class BlackboxVirtualLearnerRunner {
           scale: 'display-100',
           status: platformTimelineStatus,
           errorCode: platformTimelineStatus === 'unavailable' ? 'PLATFORM_STATE_TIMELINE_UNAVAILABLE' : null,
-          entries: platformTimeline.map((entry) => ({
+          entries: platformTimeline.map((entry: LearningStateSessionTimelineEntry) => ({
             teachingSessionId: entry.teachingSessionId,
             taskId: entry.taskId,
             pathId: entry.pathId,

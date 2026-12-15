@@ -425,7 +425,7 @@ export async function executeBlackboxStageLoopImpl(this: any, sessionId: string,
         return
       }
 
-      const base = baselineTaskId ?? obs.taskId
+      const base: string | null = baselineTaskId ?? obs.taskId
       const stage = obs.stage
       await this.writeState(sessionId, { lastStage: stage, waitingSince: null })
 

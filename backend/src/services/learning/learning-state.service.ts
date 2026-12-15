@@ -71,7 +71,7 @@ export class LearningStateService {
   private readonly committedMetricVersion = COMMITTED_METRIC_VERSION;
 
   /** 读侧实例：依赖经闭包注入（调用时解析 this.xxx，保住本类方法上的 spy 可见性） */
-  private readonly reads = new LearningStateReadService({
+  private readonly reads: LearningStateReadService = new LearningStateReadService({
     listCommittedSnapshots: (...args) => this.listCommittedSnapshots(...args),
     restoreMetrics: (input, asOf) => this.restoreMetrics(input, asOf),
     toDisplayMetrics: (metrics) => this.toDisplayMetrics(metrics),

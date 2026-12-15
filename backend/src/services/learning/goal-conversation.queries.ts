@@ -141,7 +141,7 @@ export async function regeneratePathImpl(this: any,
       await this.updateConversationLifecycle(conversationId, 'proposing', {
         status: 'active',
         completedAt: null,
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData.understanding = understanding;
         }
       });
@@ -181,7 +181,7 @@ export async function regeneratePathImpl(this: any,
           ? { id: learningPath.id, status: learningPath.status }
           : null,
         mutateCollectedData: learningPath?.id
-          ? (currentData) => markGoalTerminal(currentData, 'path_bound')
+          ? (currentData: Record<string, unknown>) => markGoalTerminal(currentData, 'path_bound')
           : undefined,
       });
 
