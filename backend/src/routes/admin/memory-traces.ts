@@ -1,5 +1,5 @@
 import express from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { listAdminMemoryTraces } from '../../services/memory/memory-trace.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { fsrsRetrievability, type FsrsMemoryState } from '../../services/memory/fsrs';

@@ -14,19 +14,19 @@ jest.mock('../../../config/system-database', () => ({
   },
 }))
 
-jest.mock('../../provider-secrets.service', () => ({
+jest.mock('../../security/provider-secrets.service', () => ({
   setProviderSecret: jest.fn(async () => undefined),
   deleteProviderSecret: jest.fn(async () => undefined),
   providerSecretSummary: jest.fn(async () => ({ keySource: 'db', keyHint: 'sk-…' })),
   resolveProviderApiKey: jest.fn(async () => null),
 }))
 
-jest.mock('../../apiConfig.service', () => ({
+jest.mock('../../platform/api-config.service', () => ({
   __esModule: true,
   default: { getConfig: jest.fn(async () => ({ apiUrl: '', apiKey: '' })) },
 }))
 
-jest.mock('../../plugin-providers.service', () => ({
+jest.mock('../../plugins/plugin-providers.service', () => ({
   readPluginChannelOrder: jest.fn(() => ['startlux']),
   readPluginProviderField: jest.fn((_plugin: string, _provider: string, key: string) => {
     if (key === 'url') return 'https://legacy.example/v1/systemone'
@@ -37,8 +37,8 @@ jest.mock('../../plugin-providers.service', () => ({
 }))
 
 import systemPrisma from '../../../config/system-database'
-import apiConfigService from '../../apiConfig.service'
-import { resolveProviderApiKey, setProviderSecret } from '../../provider-secrets.service'
+import apiConfigService from '../../platform/api-config.service'
+import { resolveProviderApiKey, setProviderSecret } from '../../security/provider-secrets.service'
 import {
   getInfraModelsView,
   migrateDecisionConfigFromPlugin,

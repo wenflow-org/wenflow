@@ -11,8 +11,8 @@
 
 import pathOrchestrator, { resolveMilestonesForRationaleAudit } from '../path.coordinator'
 
-jest.mock('../../services/agentConfig.service', () => {
-  const actual = jest.requireActual('../../services/agentConfig.service')
+jest.mock('../../services/agents/agent-config.service', () => {
+  const actual = jest.requireActual('../../services/agents/agent-config.service')
   return {
     getPathAgentInputConfig: jest.fn(async () => actual.DEFAULT_PATH_AGENT_INPUT_CONFIG),
   }

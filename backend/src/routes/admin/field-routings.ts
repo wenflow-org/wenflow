@@ -35,11 +35,11 @@ import {
   type OrchestrationStage,
   type RenderValue,
 } from '../../services/field-routing/orchestration-file';
-import { PROMPT_ROLE_META } from '../../services/yaml-vocabulary';
+import { PROMPT_ROLE_META } from '../../services/prompt-lab/yaml-vocabulary';
 import { getGateTelemetryOverview } from '../../services/gates';
-import { loadStagePulse } from '../../services/stage-pulse';
-import { getCanonicalAgentId, getAgentManifest } from '../../services/agent-manifest.service';
-import { writeNodeConfigChangeToSystemDb, summarizeTextDigest } from '../../services/node-config-change-audit';
+import { loadStagePulse } from '../../services/ai-teaching/stage-pulse';
+import { getCanonicalAgentId, getAgentManifest } from '../../services/agents/agent-manifest.service';
+import { writeNodeConfigChangeToSystemDb, summarizeTextDigest } from '../../services/platform/node-config-change-audit';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { analyzeCoreFieldsSync, type CoreFieldsSyncSkillReport } from '../../services/prompt-manifest/check-core-fields-sync';
 import { loadCoreFile } from '../../services/prompt-lab/core-file-loader';

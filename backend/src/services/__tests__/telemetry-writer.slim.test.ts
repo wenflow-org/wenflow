@@ -1,4 +1,4 @@
-import { slimPromptCallRow } from '../telemetry-writer.service';
+import { slimPromptCallRow } from '../metrics/telemetry-writer.service';
 import { keyInfoOf } from '../../scripts/check-payload-prefix-stability';
 
 describe('slimPromptCallRow（成功行写前瘦身，2026-10-08 数据还债 B2）', () => {

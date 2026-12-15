@@ -25,7 +25,7 @@ jest.mock('../fetch/providers', () => ({
   }),
 }));
 
-import { probePluginProvider } from '../plugin-provider-probe.service';
+import { probePluginProvider } from '../plugins/plugin-provider-probe.service';
 
 beforeEach(() => {
   for (const fn of [searchMock, fetchMock]) fn.mockReset();

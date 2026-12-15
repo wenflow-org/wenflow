@@ -1,9 +1,9 @@
 import telemetryPrisma from '../../config/telemetry-database';
 import systemPrisma from '../../config/system-database';
-import { getAgentCatalog } from '../agent-catalog.service';
-import { listAgentManifest, getCanonicalAgentId } from '../agent-manifest.service';
+import { getAgentCatalog } from '../agents/agent-catalog.service';
+import { listAgentManifest, getCanonicalAgentId } from '../agents/agent-manifest.service';
 import { loadSkillsBookRaw, getActiveSkillIds } from '../skill-registry/skills-file';
-import { analyzeW2 } from '../skills-readiness.service';
+import { analyzeW2 } from '../skill-registry/skills-readiness.service';
 
 /**
  * Agent Manifest 一致性诊断（GET /api/admin/manifest/diagnostics 的数据层）。

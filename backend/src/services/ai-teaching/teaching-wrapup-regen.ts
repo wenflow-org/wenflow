@@ -32,7 +32,7 @@ import { aggregateSessionEvaluationFromMessages, buildSessionEvaluationShadow } 
 import { hasReliableSessionEvaluation } from './SessionFinalizationPolicy';
 import { learningStateService, type LearningStateMetrics } from '../learning/learning-state.service';
 import { loadRetrievabilityHints } from './teaching-session-lifecycle';
-import { startBackgroundTask } from '../background-task-tracker.service';
+import { startBackgroundTask } from '../jobs/background-task-tracker.service';
 
 const inFlight = new Set<string>();
 

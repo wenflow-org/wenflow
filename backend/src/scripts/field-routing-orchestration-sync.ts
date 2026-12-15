@@ -14,7 +14,7 @@
 import 'dotenv/config';
 import systemPrisma from '../config/system-database';
 import { loadOrchestrationFiles } from '../services/field-routing/orchestration-file';
-import { syncStageFieldRoutingsFromFile } from '../services/field-routing-bootstrap.service';
+import { syncStageFieldRoutingsFromFile } from '../services/field-routing/field-routing-bootstrap.service';
 
 async function main() {
   const stages = loadOrchestrationFiles();

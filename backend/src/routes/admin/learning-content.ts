@@ -3,7 +3,7 @@
 // 功能：全局学习路径列表（含统计）/ 路径详情 / 下线与恢复（内容治理）/
 //       低质量路径标记 / 路径删除（级联子表由外键处理）
 import express, { Request, Response, NextFunction } from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { ForbiddenError, isAppError, NotFoundError } from '../../core/app-error';
 import {
   findLearningPathsForAdmin,

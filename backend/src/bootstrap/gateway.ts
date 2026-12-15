@@ -11,13 +11,13 @@ import { createGateway, EduClawGateway } from '../gateway';
 import { registerOfficialAgents } from '../agents';
 import { allSkillDefinitions, skillHandlers } from '../skills';
 import { PURGED_SKILLS } from '../skills/retired-skills';
-import { validateManifest, listTopLevelAgents } from '../services/agent-manifest.service';
+import { validateManifest, listTopLevelAgents } from '../services/agents/agent-manifest.service';
 import { loadSkillsFile } from '../services/skill-registry/skills-file';
 import {
   loadInfraModelConfig,
   migrateDecisionConfigFromPlugin,
 } from '../services/embedding/infra-config.service';
-import { loadPluginProviderConfig } from '../services/plugin-providers.service';
+import { loadPluginProviderConfig } from '../services/plugins/plugin-providers.service';
 import {
   collectDecisionStartupInspection,
   decisionStartupLogMeta,

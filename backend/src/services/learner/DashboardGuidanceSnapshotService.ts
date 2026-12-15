@@ -12,7 +12,7 @@ import stateTrackingService from '../learning/learning-state.service';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'

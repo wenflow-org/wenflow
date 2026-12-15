@@ -5,15 +5,15 @@ import { getGateway } from '../../gateway';
 import { validateBody } from '../../core/validation';
 import { APIRouter } from '../../gateway/api-gateway/router';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
-import { AgentConfigService } from '../../services/agentConfig.service';
-import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { AgentConfigService } from '../../services/agents/agent-config.service';
+import { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import {
   getUnifiedSkillStats,
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
   toLegacySkillRuntimeStats,
   type SkillStatsRange,
-} from '../../services/skill-runtime-contract.service';
+} from '../../services/skill-registry/skill-runtime-contract.service';
 import { STAGE_DESIGNER_PROMPT } from '../../skills/path-task-design';
 import { buildThinkingPolicy, type ReasoningEffort, type ThinkingMode } from '../../gateway/api-gateway/thinking-policy';
 import {
@@ -22,7 +22,7 @@ import {
   safeHttpStreamRequest,
   validateExternalUrl,
 } from '../../utils/safe-http';
-import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/resolve-llm-call-params';
+import { GLOBAL_DEFAULT_MAX_TOKENS } from '../../services/agents/resolve-llm-call-params';
 import { ADAPTIVE_GUIDANCE_COPY_PROMPT } from '../../skills/profile-adaptive-copy';
 import { VIRTUAL_LEARNER_PERSONA_DESIGNER_PROMPT } from '../../skills/simulation-persona-designer';
 import { VIRTUAL_LEARNER_SCENARIO_DESIGNER_PROMPT } from '../../skills/simulation-scenario-designer';
@@ -33,8 +33,8 @@ import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee'
 import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
 import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
 import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
-import { checkSkillsReadinessFromSystemDb } from '../../services/skills-readiness.service';
-import { analyzeW2, isRetiredSkill } from '../../services/skills-readiness.service';
+import { checkSkillsReadinessFromSystemDb } from '../../services/skill-registry/skills-readiness.service';
+import { analyzeW2, isRetiredSkill } from '../../services/skill-registry/skills-readiness.service';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { getSkillCompletion } from '../../services/skill-registry/skill-completion.service';
 import { listSkillRegistrationNames } from '../../services/skill-registry/skill-registration.service';
@@ -44,16 +44,16 @@ import {
   listActiveAgentPromptAgentIds,
   listActiveAgentPrompts,
   pickActivePromptPerAgent,
-} from '../../services/agent-prompt.service';
+} from '../../services/agents/agent-prompt.service';
 import {
   scaffoldSkill,
   getScaffoldMeta,
   ScaffoldInputError,
   ScaffoldConflictError,
 } from '../../services/skill-registry/skill-scaffold.service';
-import { listRawManifestEntries } from '../../services/agent-manifest.service';
+import { listRawManifestEntries } from '../../services/agents/agent-manifest.service';
 import { loadOrchestrationFiles } from '../../services/field-routing/orchestration-file';
-import { writeNodeConfigChangeToSystemDb } from '../../services/node-config-change-audit';
+import { writeNodeConfigChangeToSystemDb } from '../../services/platform/node-config-change-audit';
 
 import {
   SKILL_FALLBACK_PROMPTS,

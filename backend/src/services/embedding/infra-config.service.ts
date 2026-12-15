@@ -9,7 +9,7 @@
  * 三者都按平台模型能力管理（provider/endpoint/key/model/timeout），不是独立插件流程。
  */
 import systemPrisma from '../../config/system-database';
-import apiConfigService from '../apiConfig.service';
+import apiConfigService from '../platform/api-config.service';
 import { logger } from '../../utils/logger';
 import {
   INFRA_PROVIDER_IDS,
@@ -31,7 +31,7 @@ import {
   providerSecretSummary,
   resolveProviderApiKey,
   setProviderSecret,
-} from '../provider-secrets.service';
+} from '../security/provider-secrets.service';
 
 export interface InfraModelRuntimeEntry extends InfraModelEntry {
   apiKey: string;

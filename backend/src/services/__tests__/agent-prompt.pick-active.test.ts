@@ -3,7 +3,7 @@
  * Skill 列表「Prompt 版本」列、详情 hero、运行时定义 activePrompt 共用 pickActivePromptPerAgent，
  * 规则必须与 AgentConfigService.getActivePrompt（不传 selection）一致：取 ACTIVE 基线最高版本。
  */
-import { pickActivePromptPerAgent } from '../agent-prompt.service';
+import { pickActivePromptPerAgent } from '../agents/agent-prompt.service';
 
 interface Row {
   agentId: string;

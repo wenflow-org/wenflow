@@ -12,7 +12,7 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
 import simulationCoordinator from '../../coordinators/simulation.coordinator';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../virtual-lab-settings.service';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from './virtual-lab-settings.service';
 import { resolveSimulationClock, planClockAdvance, isAutoAdvancePaced } from './simulated-day.service';
 
 /** 在会话租约内推进单个会话 1 个上课日；返回是否推进成功。 */

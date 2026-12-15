@@ -19,7 +19,7 @@ jest.mock('../../services/jobs/background-job.context', () => ({
   __esModule: true,
   captureBackgroundJobContext: () => ({ userId: 'user-1' }),
 }))
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   getPathAgentInputConfig: jest.fn()
 }))
 // #227：既有路径的凭证解析要读 DB（路径行 + 关联目标会话），本文件只测后台任务生命周期，

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { resolvesToRegisteredModel } from '../../config/models.config';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import { resolveChatCompletionsUrl } from '../../gateway/api-gateway/chat-protocol-adapter';
@@ -14,7 +14,7 @@ import {
   AdminAccessMode,
   getRuntimeNetworkPolicy,
   updateRuntimeNetworkPolicy
-} from '../../services/runtime-network-policy.service';
+} from '../../services/security/runtime-network-policy.service';
 import { endpointsMatch, resolveEndpointBoundSecret } from '../../utils/endpoint-identity';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 

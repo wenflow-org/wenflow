@@ -34,14 +34,14 @@ jest.mock('../../services/skill-registry/skills-file', () => ({
   loadSkillsBookRaw: jest.fn(() => ({ version: 1, skills: [] })),
 }));
 
-jest.mock('../../services/agent-manifest.service', () => ({
+jest.mock('../../services/agents/agent-manifest.service', () => ({
   getCanonicalAgentId: jest.fn((id: string) => (id.startsWith('skill:') ? id : `skill:${id}`)),
   getAgentManifest: jest.fn(() => undefined),
   getAgentOfSkill: jest.fn(() => null),
   listRawManifestEntries: jest.fn(() => []),
 }));
 
-jest.mock('../../services/skill-runtime-contract.service', () => ({
+jest.mock('../../services/skill-registry/skill-runtime-contract.service', () => ({
   getUnifiedSkillStats: jest.fn(async () => new Map()),
   resolveEffectiveSkillRuntimeConfig: jest.fn(async () => ({
     skillId: 'x',

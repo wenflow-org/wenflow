@@ -17,7 +17,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   listVirtualLearnerIds,
   listExcludedUserIds,

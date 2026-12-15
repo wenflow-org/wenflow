@@ -1,6 +1,6 @@
 import { logger } from '../../utils/logger';
 import { reconcileGoalConversationOutput } from './output-consistency';
-import { agentConfigService } from '../../services/agentConfig.service';
+import { agentConfigService } from '../../services/agents/agent-config.service';
 import { mergeStateDelta } from './delta-merge';
 import { coerceGoalContractParsed } from './contract-coerce';
 import {

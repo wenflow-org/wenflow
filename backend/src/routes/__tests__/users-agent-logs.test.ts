@@ -43,7 +43,7 @@ jest.mock('../../services/learner/LearnerSnapshotRefreshService', () => ({
 }));
 
 import { parseDayKeyRange } from '../../services/time/day-boundary';
-import { listAgentManifest, listUserListedAgentIds } from '../../services/agent-manifest.service';
+import { listAgentManifest, listUserListedAgentIds } from '../../services/agents/agent-manifest.service';
 
 import '../users';
 

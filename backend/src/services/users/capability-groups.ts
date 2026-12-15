@@ -28,7 +28,7 @@
 import {
   listAgentManifest,
   type MonitoringGroupName,
-} from '../agent-manifest.service';
+} from '../agents/agent-manifest.service';
 
 /** capabilityType（前端「活动类型」筛选键）→ manifest 监控组 */
 export const CAPABILITY_MONITORING_GROUPS: Record<string, MonitoringGroupName> = {

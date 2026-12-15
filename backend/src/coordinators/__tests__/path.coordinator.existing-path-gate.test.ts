@@ -26,7 +26,7 @@ jest.mock('../../services/jobs/background-job.context', () => ({
   __esModule: true,
   captureBackgroundJobContext: () => ({}),
 }));
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   getPathAgentInputConfig: jest.fn()
 }));
 jest.mock('../../config/database', () => ({

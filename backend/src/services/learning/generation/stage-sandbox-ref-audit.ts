@@ -11,7 +11,7 @@
  * （prerequisiteTree，`object?`）恒不参与对账。现在两个调用点共用本函数，可选口径只在
  * 这里写一次，不再有「某个调用点漏传」的空间。
  */
-import { buildPathSandboxPool, checkAgentSandboxRefs } from '../../sandbox-resolver.service';
+import { buildPathSandboxPool, checkAgentSandboxRefs } from '../../security/sandbox-resolver.service';
 
 export interface PathStageSandboxAuditInput {
   pathId: string;

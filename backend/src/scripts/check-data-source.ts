@@ -200,7 +200,7 @@ const CROSS_FILE_EVIDENCE: Record<string, Array<{ table: string; file: string; l
     { table: 'goal_conversations', file: 'backend/src/services/learning/goal-conversation.service.ts', line: 808 },
     // path 输入配置：path.coordinator 侧 getPathAgentInputConfig
     { table: 'agent_lab_configs', file: 'backend/src/coordinators/path.coordinator.ts', line: 371 },
-    { table: 'agent_lab_configs', file: 'backend/src/services/agentConfig.service.ts', line: 101 },
+    { table: 'agent_lab_configs', file: 'backend/src/services/agents/agent-config.service.ts', line: 101 },
   ],
   'path-task-design': [
     // learning_paths + 内嵌 milestones（+subtasks）读出 aiPromptTemplate/cognitiveDesign/sceneFraming

@@ -6,7 +6,7 @@
  */
 const getPluginStates = jest.fn();
 
-jest.mock('../../services/plugin-states.service', () => ({
+jest.mock('../../services/plugins/plugin-states.service', () => ({
   getPluginStates: (...args: any[]) => getPluginStates(...args),
 }));
 

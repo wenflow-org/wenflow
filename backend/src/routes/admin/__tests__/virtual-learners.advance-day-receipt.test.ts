@@ -114,8 +114,8 @@ jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   },
 }));
 
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service');
+jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service');
   return { ...actual, getVirtualLabSettings: jest.fn(async () => actual.DEFAULT_VIRTUAL_LAB_SETTINGS) };
 });
 

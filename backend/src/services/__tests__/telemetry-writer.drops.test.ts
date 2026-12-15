@@ -21,7 +21,7 @@ jest.mock('../../utils/logger', () => ({
 }));
 
 import prisma from '../../config/database';
-import { telemetryWriter } from '../telemetry-writer.service';
+import { telemetryWriter } from '../metrics/telemetry-writer.service';
 
 type MockedDelegate = { create: jest.Mock };
 const db = prisma as unknown as Record<string, MockedDelegate | undefined>;

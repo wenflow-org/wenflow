@@ -52,7 +52,7 @@ jest.mock('../../services/ai-teaching/AITeachingCoordinator', () => ({
   __esModule: true,
   default: {}
 }))
-jest.mock('../../services/agentConfig.service', () => ({
+jest.mock('../../services/agents/agent-config.service', () => ({
   getSimulationAgentConfig: jest.fn().mockResolvedValue({ maxRounds: 10 })
 }))
 jest.mock('../../skills', () => ({

@@ -82,7 +82,7 @@ jest.mock('../../../services/users/user.repo', () => ({
   listLearnerIds: jest.fn(async () => [{ id: 'u1' }]),
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: jest.fn(async () => true),
 }));
 

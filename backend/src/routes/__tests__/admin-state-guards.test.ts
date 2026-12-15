@@ -31,7 +31,7 @@ jest.mock('../../services/admin/announcement.repo', () => ({
 }))
 
 const checkIsAdmin = jest.fn().mockResolvedValue(true)
-jest.mock('../../services/admin-access.service', () => ({
+jest.mock('../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...a: any[]) => checkIsAdmin(...a),
 }))
 

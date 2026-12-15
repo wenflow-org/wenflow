@@ -13,16 +13,16 @@ import {
   buildHealthCenterSummaryReport,
   getHealthCenterSummaryReport,
   resetHealthCenterSummaryCache,
-} from '../health-center-summary.service';
+} from '../platform/health-center-summary.service';
 import {
   buildHealthCenterReport,
   collectHealthCenterScan,
   type HealthCenterDbAdapter,
-} from '../health-center.service';
-import { runSkillReadinessChecks } from '../skills-readiness.service';
+} from '../platform/health-center.service';
+import { runSkillReadinessChecks } from '../skill-registry/skills-readiness.service';
 import { getSkillCompletion } from '../skill-registry/skill-completion.service';
 import { loadSkillsBookRaw } from '../skill-registry/skills-file';
-import { listRawManifestEntries } from '../agent-manifest.service';
+import { listRawManifestEntries } from '../agents/agent-manifest.service';
 
 jest.mock('../../skills/degradation-telemetry', () => ({
   readDegradationEvents: jest.fn(async () => []),

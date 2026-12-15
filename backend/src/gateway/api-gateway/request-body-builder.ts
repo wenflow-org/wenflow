@@ -15,7 +15,7 @@ import { providerSupportsSystemRole, resolveModelRef, supportsVision } from '../
 import { renderWireMessages, resolveSystemPromptFoldPolicy } from './wire-format';
 import { applyThinkingPolicyToBody } from './chat-protocol-adapter';
 import { applyPromptCachePolicy, buildCacheAffinityHeaders } from './prefix-cache-policy';
-import { hoistLlmParamsFromContext } from '../../services/resolve-llm-call-params';
+import { hoistLlmParamsFromContext } from '../../services/agents/resolve-llm-call-params';
 import { messagesHaveImages } from './types';
 import type { ChatRequest, ExecutionContext, ResolvedRoute } from './types';
 

@@ -9,7 +9,7 @@ const mockPromptCallCreate = jest.fn();
 jest.mock('../../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ execute: mockGatewayExecute }),
 }));
-jest.mock('../../../services/agentConfig.service', () => ({
+jest.mock('../../../services/agents/agent-config.service', () => ({
   agentConfigService: {
     getActivePrompt: async () => ({ systemPrompt: '你是老师。', version: 1, metadata: {} }),
   },

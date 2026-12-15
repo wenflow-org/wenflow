@@ -51,7 +51,7 @@ jest.mock('../../../coordinators/simulation.coordinator', () => ({
   },
 }));
 
-jest.mock('../../../services/admin-access.service', () => ({
+jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockCheckIsAdmin(...args),
 }));
 

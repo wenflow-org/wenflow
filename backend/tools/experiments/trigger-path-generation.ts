@@ -10,7 +10,7 @@
  */
 import 'dotenv/config';
 import prisma from '../../src/config/database';
-import { backgroundTaskTracker } from '../../src/services/background-task-tracker.service';
+import { backgroundTaskTracker } from '../../src/services/jobs/background-task-tracker.service';
 import goalConversationService from '../../src/services/learning/goal-conversation.service';
 import { CAPACITY_DEFAULTS } from '../../src/services/learning/capacity-authority';
 

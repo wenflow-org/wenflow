@@ -36,7 +36,7 @@ jest.mock('../../../services/field-dispatcher', () => ({ clearRoutingCache: jest
 
 jest.mock('../../../services/prompt-composer', () => ({ clearSupplementRenderCache: jest.fn() }));
 
-jest.mock('../../../services/field-routing-bootstrap.service', () => ({
+jest.mock('../../../services/field-routing/field-routing-bootstrap.service', () => ({
   detectFieldRoutingDrift: jest.fn(async () => ({ driftCount: 0, items: [] })),
   ensureStageFieldRoutings: (...args: unknown[]) => mockEnsureStageFieldRoutings(...args),
   syncStageFieldRoutingsFromFile: jest.fn(async () => ({})),

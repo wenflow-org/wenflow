@@ -19,8 +19,8 @@ import { writeMaterial } from '../../services/materials/material-store'
 
 // 2026-10-08：原手写 mock 用 `goalFinalPayload.xxx` 旧路径（与内部 source 形状不匹配，
 // pick() 全落空）；改为 requireActual 真默认配置，与现网（agent_lab_configs 为空）一致。
-jest.mock('../../services/agentConfig.service', () => {
-  const actual = jest.requireActual('../../services/agentConfig.service')
+jest.mock('../../services/agents/agent-config.service', () => {
+  const actual = jest.requireActual('../../services/agents/agent-config.service')
   return {
     getPathAgentInputConfig: jest.fn(async () => actual.DEFAULT_PATH_AGENT_INPUT_CONFIG),
   }
@@ -43,13 +43,13 @@ jest.mock('../../skills/path-material-collect', () => ({
 }))
 
 // 联网插件开关（2026-12-10）：path 侧直调采集，不经 executeSkill 的 plugin-gate，必须自检。
-jest.mock('../../services/plugin-states.service', () => ({
+jest.mock('../../services/plugins/plugin-states.service', () => ({
   isPluginEnabledSync: jest.fn(() => true),
 }))
 
 import pathOrchestrator from '../path.coordinator'
 import { collectMaterialForGoal } from '../../skills/path-material-collect'
-import { isPluginEnabledSync } from '../../services/plugin-states.service'
+import { isPluginEnabledSync } from '../../services/plugins/plugin-states.service'
 import { logger } from '../../utils/logger'
 
 const collectMock = collectMaterialForGoal as jest.Mock

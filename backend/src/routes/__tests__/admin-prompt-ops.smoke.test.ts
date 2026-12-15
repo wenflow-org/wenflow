@@ -48,7 +48,7 @@ jest.mock('../../composers/prompt-files/loader', () => ({
   loadPromptFile: () => null,
 }))
 
-jest.mock('../../services/agent-manifest.service', () => ({
+jest.mock('../../services/agents/agent-manifest.service', () => ({
   getCanonicalAgentId: (id: string) => id,
   // 模块加载时 field-routing 校验会用它确认 handoff 目标存在；返回真值即可，不派生真实成员
   getAgentManifest: (id: string) => ({ id }),

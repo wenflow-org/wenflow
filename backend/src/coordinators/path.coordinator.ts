@@ -37,7 +37,7 @@ import {
 import {
   getPathAgentInputConfig,
   type PathAgentInputConfig
-} from '../services/agentConfig.service';
+} from '../services/agents/agent-config.service';
 import type { GoalPathTimeBudgetCadence, GoalPathVisibleSummary } from '../services/learning/goal-path-visible-summary';
 import { normalizeSchoolAnchorShape, normalizeSkillNature, normalizePlatformJudgment } from '../services/learning/goal-path-visible-summary';
 import { normalizeDeadlineDate } from '../services/learning/deadline-date';

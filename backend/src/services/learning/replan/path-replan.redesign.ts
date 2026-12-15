@@ -49,7 +49,7 @@ import {
   resetReplanSyncCollectors,
   resolveReplanCanonicalConceptId,
 } from './path-replan.kc-sync';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import {
   createAndClaimGenerationRun,
   failGenerationRun,

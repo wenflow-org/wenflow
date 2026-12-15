@@ -13,7 +13,7 @@ import {
   OFFICIAL_AGENT_DEFINITIONS,
   getAgentLifecycleStatus,
   isOfficialAgent
-} from '../services/agent-catalog.service';
+} from '../services/agents/agent-catalog.service';
 import { decryptSecret, encryptSecret } from '../utils/secret-crypto';
 import { logger } from '../utils/logger';
 import { requireUser } from '../middleware/require-user';

@@ -19,7 +19,7 @@ jest.mock('../LearnerStateSummaryService', () => ({
 }))
 jest.mock('../LearnerSnapshotRefreshService', () => ({ learnerSnapshotRefreshService: {} }))
 jest.mock('../../learning/learning-state.service', () => ({ __esModule: true, default: {} }))
-jest.mock('../../background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
+jest.mock('../../jobs/background-task-tracker.service', () => ({ runBackgroundTask: jest.fn() }))
 jest.mock('../../../utils/logger', () => ({
   logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))

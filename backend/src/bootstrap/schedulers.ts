@@ -10,7 +10,7 @@
 import { logger } from '../utils/logger';
 import learningService from '../services/learning/learning.service';
 import { reconcileTaskCompletionMetric } from '../services/metrics/LearningMetricService';
-import { startRpmLimitSync } from '../services/rpm-limit-config.service';
+import { startRpmLimitSync } from '../services/agents/rpm-limit-config.service';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { DurableEventConsumerRegistry } from '../events/consumer-registry';
 import { DurableOutboxWorker } from '../events/outbox.worker';
@@ -28,16 +28,16 @@ import {
   startVirtualLabSchedulers,
 } from '../modules/virtual-lab';
 import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-scheduler';
-import { auditCleanupService } from '../services/audit-cleanup.service';
-import { logRetentionService } from '../services/log-retention.service';
-import { ttlCleanupService } from '../services/ttl-cleanup.service';
+import { auditCleanupService } from '../services/platform/audit-cleanup.service';
+import { logRetentionService } from '../services/platform/log-retention.service';
+import { ttlCleanupService } from '../services/platform/ttl-cleanup.service';
 import { backgroundJobWorker } from '../services/jobs/background-job.worker';
 import { registerLearningPathBackgroundJobHandlers } from '../services/jobs/handlers/learning-path.jobs';
 import { registerTeachingMaterialBackgroundJobHandlers } from '../services/jobs/handlers/teaching-material.jobs';
 import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators/path.coordinator.materials';
 import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
-import { backgroundTaskTracker, runBackgroundTask } from '../services/background-task-tracker.service';
-import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
+import { backgroundTaskTracker, runBackgroundTask } from '../services/jobs/background-task-tracker.service';
+import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { AssertActive } from './seeds';
 
 const ENRICHMENT_RETRY_POLL_INTERVAL_MS = 60 * 1000;

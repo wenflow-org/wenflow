@@ -19,8 +19,8 @@ jest.mock('../../utils/logger', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn() }
 }))
 
-import { deriveTeachingSessionProgress } from '../../services/teaching-session-progress.service'
-import type { SessionProgress } from '../../services/teaching-session-progress.service'
+import { deriveTeachingSessionProgress } from '../../services/ai-teaching/teaching-session-progress.service'
+import type { SessionProgress } from '../../services/ai-teaching/teaching-session-progress.service'
 
 const milestone = (id: string, pathId: string, order = 0) => ({
   id,

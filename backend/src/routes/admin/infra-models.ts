@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { embedTexts, rerankDocuments, EmbeddingError } from '../../services/embedding';
 import { resolveInfraModelsBaseUrl, type InfraModelKind } from '../../services/embedding/infra-config';
 import { inferModelType } from '../../config/model-type';
-import apiConfigService from '../../services/apiConfig.service';
+import apiConfigService from '../../services/platform/api-config.service';
 import { decide } from '../../services/decision';
 import {
   InfraConfigError,

@@ -2,7 +2,7 @@ import {
   buildDefaultSkillPromptContract,
   lintDeclaredSkillPromptContract,
   normalizeSkillPromptContract,
-} from '../skill-prompt-contract'
+} from '../skill-registry/skill-prompt-contract'
 import { loadAllPromptFiles } from '../../composers/prompt-files/loader'
 import { normalizeRuntimeContract } from '../prompt-lab/runtime-contract'
 import fs from 'fs'

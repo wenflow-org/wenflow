@@ -12,7 +12,7 @@
 import dotenv from 'dotenv';
 import systemPrisma from '../src/config/system-database';
 import { loadOrchestrationFiles } from '../src/services/field-routing/orchestration-file';
-import { pruneStageFieldRoutings } from '../src/services/field-routing-bootstrap.service';
+import { pruneStageFieldRoutings } from '../src/services/field-routing/field-routing-bootstrap.service';
 
 dotenv.config();
 

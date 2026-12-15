@@ -10,7 +10,7 @@
  * 2. 失败数按 success=false 统计，不把 null 当失败；
  * 3. 阶段名册由调用方传入（不在服务内硬编码），编排变更不会静默失准。
  */
-import { loadStagePulse } from '../stage-pulse'
+import { loadStagePulse } from '../ai-teaching/stage-pulse'
 
 /** 构造 prisma 桩：groupBy 与 findMany 各返回一批行 */
 function stubPrisma(groupRows: Array<{ agentId: string; n: number }>, rawRows: Array<{ agentId: string; success: boolean | null; calledAt: Date }>) {

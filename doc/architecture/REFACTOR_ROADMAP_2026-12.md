@@ -41,12 +41,13 @@ npm run check:build
   - `dryRun=true` 直接 `count` 后返回；补 `LOG_RETENTION_DRY_RUN=1` 测试。
 - [x] **0.4 模型探测 SSRF TOCTOU + 无上限流缓冲**
   - 改用 `safeHttpStreamRequest()`（IP 钉选、防重定向泄漏）+ `PROBE_MAX_RESPONSE_BYTES`（2MB）。
+  - 2026-12-15：补路由级单测 `skills.model-probe.ssrf.test.ts`（本机/metadata 地址均 400 且不调用 `safeHttpStreamRequest`）。
 - [x] **0.5 Docker Nginx 与上传限制对齐**
   - `nginx.docker.conf`：`location /api/materials` 单独 `client_max_body_size 11m`，其余保持 2m；`location /` 补 `Permissions-Policy`。
   - `materials.routes.ts`：multer `fileFilter` 拒绝不支持扩展名/危险 MIME，解析层补 magic-byte 检查。
 - [x] **0.6 测试/类型/部署「假绿灯」**
   - `frontend/tsconfig.json` exclude `src/.zcode`。
-  - `frontend/vitest.config.ts` 把 `views/learner/**`、`components/**`、`stores/**`、`api/**` 纳入 `coverage.include`，按实测设下限。
+  - `frontend/vitest.config.ts` 把 `views/learner/**`、`components/**`、`stores/**`、`api/**`、`composables/**` 纳入 `coverage.include`，按实测设下限（2026-12-15 纳入 composables 后实测 65.66/57.96/61.02/68.61，仍过 64/56/60/67）。
   - `docker-start.sh` 用 `openssl rand` / `/dev/urandom` 生成密钥；`docker-compose.yml` 移除多余 `./backend/src:/backend/src:ro`；`SECURITY.md` 与扫描基线对齐。
 
 ---
@@ -125,9 +126,10 @@ npm run check:build
 
 ### 3.1 前端
 
-1. [x] **`V2LearningPage.vue` 7,963 行 → 622 行（script 132）**
+1. [x] **`V2LearningPage.vue` 7,963 行 → 303 行（script 128）**
    - 2026-12-14 第一刀：7,964 → 6,965 行，10 个 `<style scoped>` 合并为 1 个；拆出 `useTeachingSession`(651) / `useClassroomBoard`(159) / `useExtensionChat`(77) / `useTeachingLayout`(199)，以及 `ClosureCard` / `ReadyBanner` / `GapsDrawer` / `MistakesDrawer` / `SupplementPreviewModal` / `VisualZoomModal` 6 个子组件。
-   - 2026-12-15 第二刀：6,965 → 622 行；script 2,343 → 132 行，拆出 `learningPageRuntime`(360，唯一可变状态容器 + `links` 后绑定) 与 8 个域模块（frame/stage/session/resume/turn/settlement/lifecycle，均 <800 行），模块间仅 `import type`、运行时零边；13 个源码契约测试改为 `learningPageSource` 聚合读取，断言未改。模板 490 行为硬下限（13 个子组件已拆，剩余是 props/事件接线），`<400` 需再提 `LearningTutorStage.vue` 专项，本轮不做。
+   - 2026-12-15 第二刀：6,965 → 622 行；script 2,343 → 132 行，拆出 `learningPageRuntime`(360，唯一可变状态容器 + `links` 后绑定) 与 8 个域模块（frame/stage/session/resume/turn/settlement/lifecycle，均 <800 行），模块间仅 `import type`、运行时零边；13 个源码契约测试改为 `learningPageSource` 聚合读取，断言未改。
+   - 2026-12-15 第三刀：622 → **303 行**（template 173 + script 128）；`.tutor` 整段（386 行）抽成 `LearningTutorStage.vue`（587 行，131 props / 56 emits，DOM 结构逐字保留），`scrollEl` 改用 `registerScrollEl` 函数 ref 回写父级布局 ref；`learningPageSource` 额外内联该组件模板，全部 3,208 前端测试通过、断言零修改。
    - 同法已处理（2026-12-14）：`V2LearningPathDetail.vue` 3,875 → 393 行（6 子组件 + 8 composable + 独立 CSS，102 例通过）；`V2GoalConversation.vue` 3,554 → 381 行（3 子组件 + 12 composable + 独立 CSS，93 例通过）。两页契约测试均改为 bundle 聚合读取，未删断言。
 2. [~] **废手搓管理端路由 + 全局单例**
    - [x] `live.ts`（2,880 行 / 50 个模块级 ref）与 `adminApi.ts`（2,492 行）按域拆分，`live.ts` / `adminApi.ts` 保留薄 barrel，调用方 117+ 处 import 不变；单例 ref 不复制、不改成 Pinia（避免语义漂移）。
@@ -157,7 +159,7 @@ npm run check:build
 2. [x] **教学回合引擎管线化（2026-12-14）**
    - `teaching-turn-engine.ts` 1,013 → 152 行、`teaching-turn-engine.commit.ts` 1,053 → 68 行；`processStudentMessage` 847 → 120、`commitTeachingTurn` 912 → 53。按阶段拆出 context/invocation/evaluation/progress/commit-state/commit-checkpoint/commit-result/commit-effects 8 个模块，最大 560 行；行为/事务/日志/返回值不变，ai-teaching 145 suites / 1,499 tests 全绿。
    - [ ] `check-llm-call-boundary.ts` 仍有 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`），改走 `callPrompt` 需新增 agent/prompt manifest，暂缓。
-   - [ ] `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`。
+   - [x] `services/` 根目录 54 个扁平文件已归入领域子目录（2026-12-15）：`git mv` 保留历史，新增 `agents/` `plugins/` `security/` `platform/` `db/`，5 个 camelCase 文件改 kebab-case，379 个文件 import 同步；根目录 0 个 .ts，tsc/layering/boundaries/services 546 套件全绿。
 3. [ ] **406 个 `no-explicit-any` 豁免清零**
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
    - `tsconfig.build.json` 分步开严格项：`noImplicitAny: true` → `strict: true`。
@@ -234,7 +236,7 @@ npm run check:build
 | 指标 | 值 |
 |---|---|
 | 含 `req.body` 但未接 Zod 的路由文件 | 1（helper 文件，路由层已校验） |
-| `V2LearningPage.vue` | 622 行（script 132；较基线 −7,341） |
+| `V2LearningPage.vue` | 303 行（script 128；较基线 −7,660；`LearningTutorStage.vue` 587） |
 | `useSessionWorkspace.ts` | 439 行（9 个域模块） |
 | `SessionCockpit.vue` | 2,174 行（较基线 −4,307） |
 | `LearnerDetail.vue` | 1,255 行（较基线 −5,093） |
@@ -335,6 +337,20 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 
 **外部 Prompt 迁移（结构化条件规则）验收**：`prompts:check` / `prompts:core:check` / `prompts:runtime-contract:check` 全绿；规则以 `{when, scope?, text}` 声明并由 loader 编译为 `〔when:…; scope:…〕` 标记。同步适配两处过期断言：`checkpoint-verdict-feedback-opening`（改为读取结构化规则并比对编译产物）与 `bubble-typography-1205`（按新措辞校验允许/禁用清单，仍锁排版纪律）。**未修改任何 prompt 内容**。
 
-**遗留**：`vitest` 覆盖率仍排除 `src/composables/**`（新拆 composable 在盲区，补测需单独一轮避免阈值骤降）；`services/` 根目录 53 个扁平文件未归域；`route-error` 基线 453/13；高密度 `any`（v4-aux-skills / ConceptConsolidator / stage-enrichment）留专项；V2 页 `<400` 需再拆 `LearningTutorStage.vue`。
+**遗留**：`route-error` 基线 453/13；高密度 `any`（v4-aux-skills / ConceptConsolidator / stage-enrichment）留专项；`check-llm-call-boundary` 2 个直调暂缓；`vitest composables` 盲区、`services/` 归域、V2 `<400` 已在第二批完成（见下）。
 
 本轮提交：`846d76cb9`（439 files，+28555/−21751），已推送 `origin develop`。
+
+### 验证记录（2026-12-15 第二批：services 归域 / V2 模板拆分 / 覆盖率盲区 / SSRF 路由测试）
+
+| 项 | 结果 |
+|---|---|
+| `services/` 归域 | ✅ 54 个根文件 `git mv` 到领域目录（新增 agents/plugins/security/platform/db），5 个改 kebab-case，379 文件 import 同步，根目录 0 个 .ts |
+| `V2LearningPage.vue` | ✅ 622 → 303 行（`LearningTutorStage.vue` 587 行，131 props/56 emits，`scrollEl` 走 register 回调） |
+| `vitest` composables 覆盖 | ✅ `src/composables/**` 纳入 include，实测 65.66/57.96/61.02/68.61（阈值 64/56/60/67） |
+| SSRF 路由级单测 | ✅ `skills.model-probe.ssrf.test.ts`：本机/metadata 均 400 且不调用 `safeHttpStreamRequest` |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（含 capability-consumer 路径同步） |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 14 skipped（3 分片）；`coverage-merge PASS`（71.33/59.21/68.32/72.96） |
+| 前端全量 | ✅ 363 files / 3,208 tests；coverage thresholds 通过 |
+| 构建 | ✅ `check:build` EXIT 0 |
+| 真机 e2e（第二批） | ✅ `teaching-longcourse-e2e` EXIT 0：25 条断言全 PASS；goal 3 轮 → path ready → 第一课 6 回合收束/重放 → 第二课 3 回合；`REPORT.md` 结论 PASS |

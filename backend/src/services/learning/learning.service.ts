@@ -1,7 +1,7 @@
 // 学习服务
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { enqueueBackgroundJob } from '../jobs/background-job.service';
 import { captureBackgroundJobContext } from '../jobs/background-job.context';
 import type { PathEnrichmentJobPayload } from '../jobs/handlers/learning-path.jobs';

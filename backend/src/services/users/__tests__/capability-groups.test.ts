@@ -10,7 +10,7 @@
  * 刻意允许超出默认视图（userListed）。本文件直接锁住该口径的最小回归面。
  */
 import { buildCapabilityAgentMap } from '../capability-groups';
-import { listAgentManifest, listUserListedAgentIds } from '../../agent-manifest.service';
+import { listAgentManifest, listUserListedAgentIds } from '../../agents/agent-manifest.service';
 
 describe('#218 Profile 能力组非空（能力筛选刻意放宽到默认视图之外）', () => {
   it('buildCapabilityAgentMap().profile 非空且包含 skill:profile-learning-predict', () => {

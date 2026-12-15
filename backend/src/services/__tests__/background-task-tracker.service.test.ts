@@ -2,7 +2,7 @@ import {
   BackgroundTaskRejectedError,
   BackgroundTaskTracker,
   runBackgroundTask
-} from '../background-task-tracker.service'
+} from '../jobs/background-task-tracker.service'
 import { requestContextStorage } from '../../gateway/api-gateway/context'
 
 describe('BackgroundTaskTracker', () => {

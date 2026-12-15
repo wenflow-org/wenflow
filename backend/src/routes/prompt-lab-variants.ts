@@ -17,7 +17,7 @@ import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError } f
 import { logger } from '../utils/logger';
 import { withSystemTransaction } from '../utils/with-transaction';
 import { getAPIGateway } from '../gateway/api-gateway';
-import { agentConfigService } from '../services/agentConfig.service';
+import { agentConfigService } from '../services/agents/agent-config.service';
 import { compileCoreFile } from '../services/prompt-lab/core-compiler';
 import { resolveCoreSnapshot } from '../services/prompt-lab/core-version-snapshot';
 import { writeTextPreservingEol } from '../utils/write-text-preserving-eol';

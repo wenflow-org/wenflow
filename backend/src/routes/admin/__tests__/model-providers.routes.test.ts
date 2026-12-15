@@ -54,7 +54,7 @@ jest.mock('../../../utils/safe-http', () => ({
   safeHttpRequest: (...args: unknown[]) => mockSafeHttpRequest(...args)
 }));
 
-jest.mock('../../../services/apiConfig.service', () => ({
+jest.mock('../../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     testConnection: (...args: unknown[]) => mockTestConnection(...args),
@@ -63,7 +63,7 @@ jest.mock('../../../services/apiConfig.service', () => ({
 }));
 
 import router from '../model-providers';
-import { invalidateProviderSecretCache } from '../../../services/provider-secrets.service';
+import { invalidateProviderSecretCache } from '../../../services/security/provider-secrets.service';
 import { reloadLlmProvidersIfChanged } from '../../../config/models.config';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-providers-route-test-'));

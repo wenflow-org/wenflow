@@ -18,7 +18,7 @@ import {
   assertDateSimulationAllowedForSession,
 } from '../../services/virtual-lab/simulated-day.service';
 import { runWithSimulatedClock } from '../../services/virtual-lab/simulation-clock-context';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab-settings.service';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../services/virtual-lab/virtual-lab-settings.service';
 import { SIMULATION_FRICTION_BUDGETS, parseJson } from '../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../modules/virtual-lab/vlab-types';
 import { sendVirtualSessionError } from './virtual-session-http';

@@ -7,14 +7,14 @@ const mockGetReport = jest.fn();
 const mockRunFix = jest.fn();
 const mockGetSummary = jest.fn();
 
-jest.mock('../../../services/health-center.service', () => ({
+jest.mock('../../../services/platform/health-center.service', () => ({
   createHealthCenterDbAdapter: () => ({}),
   buildHealthCenterFixDeps: () => ({}),
   getHealthCenterReport: (...args: unknown[]) => mockGetReport(...args),
   runHealthCenterFix: (...args: unknown[]) => mockRunFix(...args),
 }));
 
-jest.mock('../../../services/health-center-summary.service', () => ({
+jest.mock('../../../services/platform/health-center-summary.service', () => ({
   getHealthCenterSummaryReport: (...args: unknown[]) => mockGetSummary(...args),
 }));
 

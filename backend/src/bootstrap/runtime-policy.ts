@@ -7,9 +7,9 @@
 import { existsSync } from 'fs';
 import { resolve } from 'path';
 import { logger } from '../utils/logger';
-import { auditSensitivePaths, SensitivePath } from '../services/sensitive-storage-permissions.service';
+import { auditSensitivePaths, SensitivePath } from '../services/security/sensitive-storage-permissions.service';
 import { resolveSqlitePath } from '../utils/runtime-paths';
-import { refreshRuntimeNetworkPolicy } from '../services/runtime-network-policy.service';
+import { refreshRuntimeNetworkPolicy } from '../services/security/runtime-network-policy.service';
 import type { AssertActive } from './seeds';
 
 export async function auditSensitiveStoragePermissions(assertActive: AssertActive): Promise<void> {

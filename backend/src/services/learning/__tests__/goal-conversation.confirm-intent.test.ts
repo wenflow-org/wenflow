@@ -108,7 +108,7 @@ jest.mock('../../learning/learning.service', () => ({
     markActiveGenerationFailed: (...args: any[]) => mockMarkActiveGenerationFailed(...args),
   },
 }));
-jest.mock('../../sandbox-resolver.service', () => ({
+jest.mock('../../security/sandbox-resolver.service', () => ({
   __esModule: true,
   checkAgentSandboxRefsFromContext: jest.fn(async () => undefined),
 }));

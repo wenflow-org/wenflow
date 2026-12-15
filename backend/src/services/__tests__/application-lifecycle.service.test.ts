@@ -2,7 +2,7 @@ import type { Server } from 'http'
 import {
   ApplicationLifecycle,
   resolveShutdownDeadlineMs
-} from '../application-lifecycle.service'
+} from '../platform/application-lifecycle.service'
 
 function server(options: { close?: (callback: (error?: Error) => void) => void } = {}) {
   return {

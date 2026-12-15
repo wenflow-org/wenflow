@@ -17,7 +17,7 @@ import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-run
 import { sendVirtualSessionError } from './virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
 import { findRecentAuditableSessions } from '../../services/virtual-lab/virtual-session.repo';
-import { startBackgroundTask } from '../../services/background-task-tracker.service';
+import { startBackgroundTask } from '../../services/jobs/background-task-tracker.service';
 import { beginAuditJob, finishAuditJob, readAuditJob } from '../../services/virtual-lab/session-audit-jobs';
 
 const router = Router();

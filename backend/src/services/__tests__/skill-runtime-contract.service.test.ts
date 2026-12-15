@@ -35,16 +35,16 @@ jest.mock('../../gateway/api-gateway', () => ({
   getAPIGateway: () => ({ resolveRoute: mockResolveRoute }),
 }))
 
-jest.mock('../reliability-settings.service', () => ({
+jest.mock('../agents/reliability-settings.service', () => ({
   getPlatformReliabilitySettings: (...args: any[]) => mockGetPlatformReliability(...args),
 }))
 
-jest.mock('../skillModelConfig.service', () => ({
+jest.mock('../skill-registry/skill-model-config.service', () => ({
   __esModule: true,
   default: { get: (...args: any[]) => mockSkillConfigGet(...args) },
 }))
 
-jest.mock('../agent-manifest.service', () => ({
+jest.mock('../agents/agent-manifest.service', () => ({
   getCanonicalAgentId: (id: string) =>
     String(id || '').startsWith('skill:') ? id : `skill:${String(id || '').replace(/^skill:/, '')}`,
   getAgentOfSkill: () => ({ id: 'goal-agent', name: '目标 Agent' }),
@@ -59,7 +59,7 @@ import {
   getSkillSampleInput,
   resolveEffectiveSkillRuntimeConfig,
   __clearMetadataSkillIdSniffForTests,
-} from '../skill-runtime-contract.service'
+} from '../skill-registry/skill-runtime-contract.service'
 
 /** 2026-10-04 性能批后 $queryRaw 有三种形态：①前缀行 GROUP BY 聚合 ②metadata 兜底嗅探 ③兜底明细 */
 let aggRows: any[] = []

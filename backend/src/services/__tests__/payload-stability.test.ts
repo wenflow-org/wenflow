@@ -3,7 +3,7 @@ import {
   isFirstKeyStable,
   isStablePrefix,
   validateStabilityMap,
-} from '../payload-stability';
+} from '../ai-teaching/payload-stability';
 
 describe('payload 稳定前缀 SSOT', () => {
   it('声明表自洽：每项 stable 非空且无重复键', () => {

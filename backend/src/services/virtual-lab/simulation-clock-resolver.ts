@@ -19,7 +19,7 @@ import { logger } from '../../utils/logger';
 import { safeJsonParse } from '../../utils/safe-json';
 import { resolveSimulationClock } from './simulated-day.service';
 import { findLatestSessionForProfile } from './virtual-session.repo';
-import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../virtual-lab-settings.service';
+import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from './virtual-lab-settings.service';
 
 async function resolveSimulatedNowFromParts(parts: {
   stageResultsClock: unknown;

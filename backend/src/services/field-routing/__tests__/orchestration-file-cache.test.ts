@@ -13,7 +13,7 @@ import * as os from 'os';
 import * as path from 'path';
 import yaml from 'js-yaml';
 import { parseOrchestrationFile } from '../orchestration-file';
-import { clearYamlFileCache } from '../../yaml-file-cache';
+import { clearYamlFileCache } from '../../prompt-lab/yaml-file-cache';
 
 const MINIMAL_STAGE = `stage: test
 displayName: Test

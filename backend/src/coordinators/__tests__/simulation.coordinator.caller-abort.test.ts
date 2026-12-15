@@ -68,7 +68,7 @@ jest.mock('../simulation.memory', () => ({
   ...jest.requireActual('../simulation.memory'),
   persistAssistedLearnerMemory: jest.fn(async () => undefined)
 }))
-jest.mock('../../services/agentConfig.service', () => ({ getSimulationAgentConfig: jest.fn() }))
+jest.mock('../../services/agents/agent-config.service', () => ({ getSimulationAgentConfig: jest.fn() }))
 jest.mock('../../skills', () => ({
   executeSkill: jest.fn(),
   virtualLearnerGoalDialogueSimulatorDefinition: {},

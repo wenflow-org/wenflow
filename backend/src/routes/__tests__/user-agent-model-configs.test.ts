@@ -38,7 +38,7 @@ jest.mock('express', () => ({
   })
 }))
 
-jest.mock('../../services/userAgentModelConfig.service', () => ({
+jest.mock('../../services/agents/user-agent-model-config.service', () => ({
   __esModule: true,
   default: {
     get,

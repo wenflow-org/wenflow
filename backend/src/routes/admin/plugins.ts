@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { PLUGIN_CATALOG, isKnownPluginId, pluginNameOf } from '../../config/plugin-catalog';
 import { isPluginConfigId } from '../../config/plugin-providers';
-import { getPluginStates, setPluginEnabled } from '../../services/plugin-states.service';
+import { getPluginStates, setPluginEnabled } from '../../services/plugins/plugin-states.service';
 import {
   PluginProviderConfigError,
   getPluginProviderConfig,
   getPluginProviderConfigs,
   savePluginProviderConfig,
-} from '../../services/plugin-providers.service';
-import { probePluginProvider } from '../../services/plugin-provider-probe.service';
+} from '../../services/plugins/plugin-providers.service';
+import { probePluginProvider } from '../../services/plugins/plugin-provider-probe.service';
 import { setAuditAction, setAuditAfter } from '../../middleware/audit-context';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';

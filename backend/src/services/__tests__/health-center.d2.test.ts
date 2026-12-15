@@ -11,7 +11,7 @@ jest.mock('../prompt-manifest/check-prompt-runtime-contract-metadata-parity', ()
   queryActivePromptRuntimeContractMetadataRows: async () => [],
 }))
 
-import { buildHealthCenterReport, resetHealthCenterCache, type HealthCenterDbAdapter } from '../health-center.service'
+import { buildHealthCenterReport, resetHealthCenterCache, type HealthCenterDbAdapter } from '../platform/health-center.service'
 
 const EMPTY_DB: HealthCenterDbAdapter = {
   agent_prompts: { findMany: jest.fn().mockResolvedValue([]) },

@@ -7,7 +7,7 @@ import { Request, Response } from 'express';
 import { listActiveAgentPromptsFull, groupDraftCountsByAgent, listActiveAgentPromptsBrief } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
 import { loadAllPromptFiles } from '../../composers/prompt-files/loader';
-import { getAgentManifest } from '../../services/agent-manifest.service';
+import { getAgentManifest } from '../../services/agents/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
 import { resolveRuntimeContractsForAgents } from '../../services/prompt-lab/resolve-runtime-contract';
 
@@ -330,7 +330,7 @@ router.get('/skill-rules-overview', async (_req: Request, res: Response) => {
 // ============================================================
 router.get('/sandbox-view', async (_req: Request, res: Response) => {
   try {
-    const { buildAllAgentSandboxViews, SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } = await import('../../services/agent-contract-view');
+    const { buildAllAgentSandboxViews, SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } = await import('../../services/agents/agent-contract-view');
     const views = await buildAllAgentSandboxViews();
     res.json({
       success: true,

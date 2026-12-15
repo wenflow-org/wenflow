@@ -1,9 +1,9 @@
 import express from 'express';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import {
   listProjectionAccessGrantsWithUser,
   findProjectionAccessGrantWithUser,
-} from '../../services/projection-access-grant.service';
+} from '../../services/learner/projection-access-grant.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { signProjectionToken } from '../../utils/projection-token';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../core/app-error';

@@ -63,7 +63,7 @@ import { teachingTurnAgentDefinition, teachingTurnAgentHandler } from '../skills
 import { peerAgentDefinition, peerAgentHandler } from '../skills/teaching-peer-reinforcement';
 import { sessionWrapupAgentDefinition, sessionWrapupAgentHandler } from '../skills/teaching-wrapup';
 import { simulationOrchestratorAgentDefinition, simulationOrchestratorAgentHandler } from './simulation-agent';
-import { getAgentManifest } from '../services/agent-manifest.service';
+import { getAgentManifest } from '../services/agents/agent-manifest.service';
 import { logger } from '../utils/logger';
 
 export const allAgentDefinitions: AgentDefinition[] = [

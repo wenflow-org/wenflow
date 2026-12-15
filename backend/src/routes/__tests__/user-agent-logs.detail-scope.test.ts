@@ -90,7 +90,7 @@ jest.mock('../../services/learning/learning.helpers', () => ({
   normalizeSessionDurationMinutes: jest.fn((v: any) => v),
 }))
 
-jest.mock('../../services/agent-manifest.service', () => ({
+jest.mock('../../services/agents/agent-manifest.service', () => ({
   __esModule: true,
   listUserListedAgentIds: jest.fn(() => USER_LISTED),
   listAgentManifest: jest.fn(() => [

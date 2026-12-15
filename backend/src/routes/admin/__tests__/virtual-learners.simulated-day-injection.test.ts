@@ -48,8 +48,8 @@ jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   },
 }))
 // 只替换读库的设置读取，其余（DEFAULT_VIRTUAL_LAB_SETTINGS 等）用真实实现
-jest.mock('../../../services/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../../services/virtual-lab-settings.service')
+jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../../services/virtual-lab/virtual-lab-settings.service')
   return { ...actual, getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args) }
 })
 
@@ -60,7 +60,7 @@ import simulatedDayService, {
   resolveSimulationClock,
 } from '../../../services/virtual-lab/simulated-day.service'
 import { runWithSimulatedClock, getSimulatedAsOf } from '../../../services/virtual-lab/simulation-clock-context'
-import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab-settings.service'
+import { DEFAULT_VIRTUAL_LAB_SETTINGS } from '../../../services/virtual-lab/virtual-lab-settings.service'
 
 const BASE_DATE = '2026-09-14' // 周一
 const SETTINGS = {

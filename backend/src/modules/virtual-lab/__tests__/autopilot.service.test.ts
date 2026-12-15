@@ -69,7 +69,7 @@ jest.mock('../../../services/virtual-lab/simulation-clock-resolver', () => ({
 }))
 
 // 并发设置固定为测试值，禁止本套件加载 system 库配置或读取运行时凭据。
-jest.mock('../../../services/virtual-lab-settings.service', () => ({
+jest.mock('../../../services/virtual-lab/virtual-lab-settings.service', () => ({
   DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT: 10,
   getRuntimeVirtualLabSettings: jest.fn(async () => ({ autopilotConcurrencyLimit: 10 })),
 }))

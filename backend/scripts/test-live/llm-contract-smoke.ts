@@ -28,7 +28,7 @@ import { getModelDefinition, MODEL_MAP } from '../../src/config/models.config';
 import { callPrompt } from '../../src/composers/prompt-composer';
 import type { PromptCallSpec } from '../../src/composers/types';
 import prisma from '../../src/config/database';
-import { telemetryWriter } from '../../src/services/telemetry-writer.service';
+import { telemetryWriter } from '../../src/services/metrics/telemetry-writer.service';
 import { createRetryBudget } from '../../src/gateway/api-gateway/retry-budget';
 
 type CaseStatus = 'pass' | 'fail' | 'unsupported' | 'error';

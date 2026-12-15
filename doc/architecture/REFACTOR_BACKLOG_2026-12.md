@@ -12,9 +12,9 @@
 - [x] 0.1 SQLite PRAGMA 公共函数（已完成；本轮补 URL query 保留与遥测库锚点）
 - [x] 0.2 密钥轮换 AAD / provider_secrets（已完成；本轮补删列与 MCP 轮换）
 - [~] 0.3 Dry-run 死循环已修；**本轮补 dry-run 不执行 WAL checkpoint**（`log-retention.service.ts`）
-- [x] 0.4 SSRF TOCTOU + 2MB 流上限（已用 `safeHttpStreamRequest`）；[ ] 路由级单测仍缺
+- [x] 0.4 SSRF TOCTOU + 2MB 流上限（已用 `safeHttpStreamRequest`）；新增 `skills.model-probe.ssrf.test.ts` 路由级单测（私网/metadata 均 400 且不发起上游请求）
 - [x] 0.5 Nginx 上传 11m / Permissions-Policy / fileFilter / 魔数；本轮补 `.html/.htm` 拒绝与 `/api ^~`
-- [~] 0.6 假绿灯：tsconfig `.zcode`、ESLint9、typecheck:tests 已完成；**Docker migrate 本轮修**；[ ] `vitest coverage.include` 仍未补 `composables/**`
+- [x] 0.6 假绿灯：tsconfig `.zcode`、ESLint9、typecheck:tests、Docker migrate 已修；`vitest coverage.include` 已补 `composables/**`（仍过阈值）
 - [ ] 1.1 仓库瘦身：`backend/src/scripts/` 133 个脚本迁 `tools/ops|eval`；109 个未引用脚本处置；`prompts/backups/`（7 个）与 1.23GB `outputs/` 清理；`.gitignore` 补齐
 - [x] 1.2 axios 1.22 / @types/node 22 前后端一致；ESLint 9；测试类型检查（`typecheck:tests`、本轮 `typecheck:scripts`）
 - [x] 1.3 启动入口收敛、`check:static/contracts/arch` 拆分
@@ -31,20 +31,20 @@
 
 ### A2. Phase 3 前端
 
-- [x] `V2LearningPage.vue` 6,965 → 622（script 2,343 → 132；模板 490 行为硬下限，13 个子组件已拆；13 个契约测试聚合）
+- [x] `V2LearningPage.vue` 6,965 → 303（script 128；模板 173：`.tutor` 整段抽成 `LearningTutorStage.vue` 587 行，131 props/56 events，scrollEl 走 register 回调；13 个契约测试聚合，未改断言）
 - [x] `V2LearningPathDetail.vue` 3,875 → 393
 - [x] `V2GoalConversation.vue` 3,554 → 381
 - [x] `SessionCockpit` 的 `useSessionWorkspace.ts` 1,871 → 439（9 个域模块，返回 239 键零变化；269 测试全绿）
 - [ ] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（待文档标记收口）
 - [ ] 横切治理：CSS 4 套 Token（`--mk-*` / `--wf-*` / `--color-*`）折叠、`WenFlow-Design-System/`（6.92MB）归档、`backend/scripts/` 约 28 个无引用脚本清理
-- [ ] `vitest` 覆盖率 include 补 `src/composables/**`（当前新拆 composable 全在盲区；需同步补测试，避免阈值骤降）
+- [x] `vitest` 覆盖率 include 补 `src/composables/**`（2026-12-15 实测 65.66/57.96/61.02/68.61，阈值 64/56/60/67 通过；页面测试已间接覆盖新拆组合式）
 - [x] `gateway` layering 增加 `forbid`（routes/coordinators/virtual-lab/middleware/events）；gateway→services/agents/skills 因密钥/超时/清单读取保留
 
 ### A3. Phase 3.2 后端
 
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [ ] `check-llm-call-boundary` 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`）——改 `callPrompt` 需新增 manifest，暂缓
-- [ ] `services/` 根目录 53 个扁平文件归入领域子目录，统一 `kebab-case.service.ts`
+- [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
 - [x] `no-explicit-any` 冻结：373 → 355（清理 18 个文件，全部降到 0，typecheck/lint/jest 通过）；v4-aux-skills(70)、stage-enrichment(44)、ConceptConsolidator(56) 属泛型 plumbing，留专项
 - [ ] `tsconfig.build.json` 分步开 `noImplicitAny` → `strict`
 
@@ -77,11 +77,11 @@
 | `stage-design-next` 幂等键终态锁死 | [x] failed 原位复活 |
 | `route-input:check` 整文件逃逸 | [x] handler 级判定 + 0 基线 |
 | contracts 仅前端单向 | [x] 后端四域接入 |
-| vitest 排除 composables | [ ] 未做 |
+| vitest 排除 composables | [x] 已纳入 include（实测仍过阈值） |
 | `gateway` layering `forbid: []` | [x] 已补 |
 | W5 调用点锚点漂移（拆分/迁移后） | [x] `refresh-call-site-anchors` 刷新 25 条锚点，漂移 0；W5b 32→30 |
 | 死脚本 / Design System / CSS Token | [ ] 未做 |
-| V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 622 / 439（script 132） |
+| V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 303 / 439（LearningTutorStage 587） |
 | v-html 未全量 DOMPurify | [x] 文档已改为“逐点风险评审” |
 
 ## C. 今夜的执行顺序（2026-12-15 已完成 1–4）
@@ -92,4 +92,5 @@
 4. [x] 真机 e2e + 真实 LLM（隔离 DB）：EXIT 0（goal 3 轮 → path ready → 6 回合收束 → 跨课 3 回合）。
    - 环境坑：隔离库快照缺 `20261214150000_background_jobs` 迁移，先 `prisma migrate deploy` 才跑通；本地 `dev.db` 同样滞后，重启 `npm run dev` 会自动补齐。
 5. [x] 已提交并推送 `origin develop`：`846d76cb9`（439 files，+28555/−21751）。
-6. [ ] 若仍有时间：`vitest` composables 覆盖 → services 扁平文件归域 → CSS Token/死脚本清理（均需单独一轮，避免阈值/契约骤变）。
+6. [x] 第二批（2026-12-15）：`vitest` composables 覆盖、`services/` 54 文件归域、V2 模板拆 `LearningTutorStage`（303 行）、SSRF 路由级单测；双端全量/构建/真机 e2e（25 断言 PASS）全绿。
+7. [ ] 剩余：route-error 基线（453/13）继续下降、高密度 `any`、死脚本/CSS Token 整理。

@@ -6,7 +6,7 @@ import { computeStageCoverage, normalizeObservedStage } from './run-outcome';
 import { checkpointFallbackRate } from './blackbox-checkpoint';
 import { resolveStorySessionDemand } from './story-demand';
 import { learningStateService } from '../../services/learning/learning-state.service';
-import { agentConfigService } from '../../services/agentConfig.service';
+import { agentConfigService } from '../../services/agents/agent-config.service';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import type { ResolvedRoute } from '../../gateway/api-gateway';
 import type { SkillDefinition } from '../../skills/protocol';

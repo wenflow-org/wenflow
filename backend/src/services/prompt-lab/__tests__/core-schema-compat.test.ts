@@ -7,7 +7,7 @@
  *  - 需认领：删字段 / 枚举声明退化（校验不失败，但老消费者会静默读空）
  *  - 破坏历史：加必填 / 收严 / 枚举收窄 / 类型变更（老日志会开始判失败）
  */
-import type { CoreFieldDeclaration } from '../../skill-output-validator';
+import type { CoreFieldDeclaration } from '../../skill-registry/skill-output-validator';
 import {
   buildSkillSchemaInventory,
   diffFieldSchema,

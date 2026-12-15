@@ -18,10 +18,10 @@ import { rejectPromptOpsRuntimeMutation } from '../../middleware/prompt-file-tru
 import { randomUUID } from 'crypto';
 import { listAllActiveAgentPrompts, findEnabledEvalCasesByIds, listEnabledEvalCasesByAgent, createEvalRun } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
-import { getCanonicalAgentId } from '../../services/agent-manifest.service';
+import { getCanonicalAgentId } from '../../services/agents/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
-import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agent-manifest.service';
-import { promptHotReloadService } from '../../services/prompt-hot-reload.service';
+import { listTopLevelAgents, listSkillsOfAgent } from '../../services/agents/agent-manifest.service';
+import { promptHotReloadService } from '../../services/prompt-lab/prompt-hot-reload.service';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 

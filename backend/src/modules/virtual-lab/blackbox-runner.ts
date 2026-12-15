@@ -62,7 +62,7 @@ import {
 } from '../../skills'
 import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context'
 import { getAPIGateway } from '../../gateway/api-gateway'
-import { agentConfigService } from '../../services/agentConfig.service'
+import { agentConfigService } from '../../services/agents/agent-config.service'
 import { learningStateService } from '../../services/learning/learning-state.service'
 import { logger } from '../../utils/logger'
 import { ensureFixtureMaterialsForVirtualSession } from './fixture-materials'

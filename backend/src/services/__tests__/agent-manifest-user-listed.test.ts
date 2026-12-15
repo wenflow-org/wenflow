@@ -9,7 +9,7 @@
  * 这里锁住白名单本身：新增业务 skill 需显式标 userListed 并同步本契约；0 行的展示身份
  * （goal-agent / teaching-agent）不得再回到默认口径。
  */
-import { listAgentManifest, listUserListedAgentIds } from '../agent-manifest.service';
+import { listAgentManifest, listUserListedAgentIds } from '../agents/agent-manifest.service';
 
 describe('#219 默认列表口径 userListed', () => {
   const listed = listUserListedAgentIds();

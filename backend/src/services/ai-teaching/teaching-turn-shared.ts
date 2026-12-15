@@ -244,7 +244,7 @@ export async function buildTeachingTurnInput(
   // L2 声明化装配（只读对账）：状态池形状由 sandbox-resolver 的 teaching provider 声明，
   // 本链只提供原始 context。缺键打 warn，不阻断。
   try {
-    const { checkAgentSandboxRefsFromContext } = await import('../sandbox-resolver.service');
+    const { checkAgentSandboxRefsFromContext } = await import('../security/sandbox-resolver.service');
     await checkAgentSandboxRefsFromContext(
       'teaching-turn',
       'teaching',

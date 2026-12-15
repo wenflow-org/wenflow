@@ -22,7 +22,7 @@
 
 import express, { Request, Response } from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
-import { listAgentManifest } from '../../services/agent-manifest.service';
+import { listAgentManifest } from '../../services/agents/agent-manifest.service';
 import {
   accumulateCost,
   createCostBucket,

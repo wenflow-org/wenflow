@@ -8,7 +8,7 @@ import {
   countAuditLogs,
   findAuditLogs,
   type AuditLogScope,
-} from '../../services/audit-log.service';
+} from '../../services/platform/audit-log.service';
 import { startOfDay } from '../../services/time/day-boundary';
 
 const router = Router();

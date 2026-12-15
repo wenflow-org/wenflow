@@ -18,7 +18,7 @@ jest.mock('express', () => ({
   })
 }))
 
-jest.mock('../../services/apiConfig.service', () => ({
+jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     getConfig: jest.fn(),
@@ -39,7 +39,7 @@ jest.mock('../../utils/safe-http', () => ({
   isAlwaysBlockedAddress: (ip: string) => ip === '0.0.0.0' || ip === '169.254.169.254'
 }))
 
-jest.mock('../../services/runtime-network-policy.service', () => ({
+jest.mock('../../services/security/runtime-network-policy.service', () => ({
   getRuntimeNetworkPolicy: jest.fn(() => ({ adminAccessMode: 'private', adminAllowedIps: [] })),
   updateRuntimeNetworkPolicy
 }))

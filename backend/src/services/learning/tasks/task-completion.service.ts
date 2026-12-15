@@ -17,7 +17,7 @@ import achievementService from '../../achievements/achievement.service';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
 import { learnerProgressService } from '../../learner/LearnerProgressService';
 import { createDomainEvent } from '../../../events/contracts';

@@ -2,7 +2,7 @@
 import { createHash } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../background-task-tracker.service';
+import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { normalizeConceptKey } from '../memory/memory-trace.service';

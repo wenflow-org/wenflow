@@ -16,7 +16,7 @@ jest.mock('../../embedding/infra-config.service', () => ({
   getInfraModelConfigSync: (...args: unknown[]) => getInfraModelConfigSync(...args),
 }));
 
-jest.mock('../../plugin-providers.service', () => ({
+jest.mock('../../plugins/plugin-providers.service', () => ({
   readPluginProviderField: (...args: unknown[]) => readPluginProviderField(...args),
   readPluginProviderSecret: (...args: unknown[]) => readPluginProviderSecret(...args),
   readPluginChannelOrder: (...args: unknown[]) => readPluginChannelOrder(...args),

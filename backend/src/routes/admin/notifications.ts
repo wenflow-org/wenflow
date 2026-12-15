@@ -3,7 +3,7 @@
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { checkIsAdmin } from '../../services/admin-access.service';
+import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { findUserIdOnly, listLearnerIds } from '../../services/users/user.repo';
 import {
   listNotificationsForAdmin,

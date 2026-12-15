@@ -22,7 +22,7 @@ import {
   HEALTH_CENTER_FIXABLE_IDS,
   type HealthCenterDbAdapter,
   type HealthCenterFixDeps,
-} from '../health-center.service';
+} from '../platform/health-center.service';
 
 const BASE_ENUM = [
   'file:core.yaml',

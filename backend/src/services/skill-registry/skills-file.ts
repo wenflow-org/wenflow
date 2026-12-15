@@ -25,9 +25,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import yaml from 'js-yaml';
 import { loadOrchestrationFiles } from '../field-routing/orchestration-file';
-import { listRawManifestEntries } from '../agent-manifest.service';
+import { listRawManifestEntries } from '../agents/agent-manifest.service';
 import { PURGED_SKILLS, ALL_RETIRED_SKILLS } from '../../skills/retired-skills';
-import { cachedFileParse, clearYamlFileCache } from '../yaml-file-cache';
+import { cachedFileParse, clearYamlFileCache } from '../prompt-lab/yaml-file-cache';
 
 /** 仓库根目录（backend/src/services/skill-registry 上溯 4 级），用于解析 handlerRef/coreFile */
 export const REPO_ROOT = path.resolve(__dirname, '../../../../');

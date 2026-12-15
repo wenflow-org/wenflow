@@ -16,7 +16,7 @@ jest.mock('../../../config/database', () => ({
   default: { agent_call_logs: { create: jest.fn() }, llm_execution_attempts: { create: jest.fn() } },
 }));
 
-jest.mock('../../../services/agentRequestTimeout.service', () => ({
+jest.mock('../../../services/agents/agent-request-timeout.service', () => ({
   getDefaultAIRequestTimeoutMs: () => 5000,
 }));
 

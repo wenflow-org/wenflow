@@ -2,12 +2,12 @@ import prisma from '../../config/database';
 import systemPrisma from '../../config/system-database';
 import { logger } from '../../utils/logger';
 import { CallerInfo, ResolvedRoute } from './types';
-import { getAgentRequestTimeoutInfo } from '../../services/agentRequestTimeout.service';
+import { getAgentRequestTimeoutInfo } from '../../services/agents/agent-request-timeout.service';
 import { decryptSecret, SecretCryptoError } from '../../utils/secret-crypto';
 import { endpointsMatch } from '../../utils/endpoint-identity';
 import { selectModelForAlias } from './model-alias';
 import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
-import { resolveProviderApiKey } from '../../services/provider-secrets.service';
+import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
 import { shouldPreferUserModel } from '../../config/routing-policy';
 

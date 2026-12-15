@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger';
 import { ResolvedRoute, ChatRequest, ChatResponse, ExecutionContext } from './types';
-import { getDefaultAIRequestTimeoutMs } from '../../services/agentRequestTimeout.service';
+import { getDefaultAIRequestTimeoutMs } from '../../services/agents/agent-request-timeout.service';
 import { getModelMaxParallelRequests, releaseSlot, tryAcquireSlot } from './model-concurrency';
 import { safeHttpRequest, safeHttpStreamRequest } from '../../utils/safe-http';
 import { isEncryptedSecret } from '../../utils/secret-crypto';

@@ -25,7 +25,7 @@ jest.mock('../../config/system-database', () => ({
   },
 }));
 
-jest.mock('../provider-secrets.service', () => ({
+jest.mock('../security/provider-secrets.service', () => ({
   resolveProviderApiKey: (...args: any[]) => resolveProviderApiKey(...args),
   providerSecretSummary: (...args: any[]) => providerSecretSummary(...args),
   setProviderSecret: (...args: any[]) => setProviderSecret(...args),
@@ -42,7 +42,7 @@ import {
   resetPluginProviderConfigCache,
   savePluginProviderConfig,
   PluginProviderConfigError,
-} from '../plugin-providers.service';
+} from '../plugins/plugin-providers.service';
 
 const ENV_KEYS = ['SEARCH_API_KEY', 'FETCH_API_KEY', 'TAVILY_API_KEY', 'EXA_API_KEY', 'STARTLUX_DECISION_API_KEY', 'IMAGE_API_KEY', 'SEARCH_PROVIDER', 'FETCH_PROVIDER', 'DECISION_PROVIDER'];
 const originalEnv: Record<string, string | undefined> = {};

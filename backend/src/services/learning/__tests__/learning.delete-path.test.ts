@@ -21,7 +21,7 @@ jest.mock('../../learner/LearnerSnapshotRefreshService', () => ({
   learnerSnapshotRefreshService: { refresh: jest.fn() },
 }));
 jest.mock('../../learner/LearnerProgressService', () => ({ learnerProgressService: {} }));
-jest.mock('../../background-task-tracker.service', () => ({
+jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (_name: string, task: () => Promise<unknown>) => {
     void task().catch(() => undefined);
   },

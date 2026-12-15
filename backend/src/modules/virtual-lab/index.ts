@@ -14,7 +14,7 @@
  */
 import type express from 'express';
 import type { RequestHandler, Router } from 'express';
-import type { ApplicationLifecycle } from '../../services/application-lifecycle.service';
+import type { ApplicationLifecycle } from '../../services/platform/application-lifecycle.service';
 import { logger } from '../../utils/logger';
 import { isVirtualLabEnabled } from '../../config/virtual-lab';
 

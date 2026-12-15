@@ -13,7 +13,7 @@ import {
   listConfigDrivenStageHandoffs,
   type FieldRoutingRow,
 } from '../field-dispatcher';
-import { getAgentOfSkill, getCanonicalAgentId } from '../agent-manifest.service';
+import { getAgentOfSkill, getCanonicalAgentId } from '../agents/agent-manifest.service';
 import { extractConditionPaths } from './conditional-rules';
 import { coreRuleText, isStructuredCoreRule, type CoreFile, type CoreInputRef } from './core-file-loader';
 import type { GateIssue } from './core-compiler';
@@ -84,7 +84,7 @@ export async function checkInputRefHandoff(
 
 /** sandbox: 路径对账：对照沙盘路径注册表（AgentContractView 动态推导 + 静态补充键） */
 async function checkSandboxPath(path: string, ref: string): Promise<GateIssue | null> {
-  const { validateSandboxPath } = await import('../agent-contract-view');
+  const { validateSandboxPath } = await import('../agents/agent-contract-view');
   const error = await validateSandboxPath(path);
   if (error) {
     return { code: 'sandbox-path-unregistered', message: `「${ref}」${error}（advisory）` };

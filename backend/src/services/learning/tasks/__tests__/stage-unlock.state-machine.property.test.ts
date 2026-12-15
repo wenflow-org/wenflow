@@ -193,7 +193,7 @@ jest.mock('../../../learner/ConceptConsolidatorService', () => ({
   conceptConsolidatorService: { refreshInBackground: jest.fn() },
 }));
 
-jest.mock('../../../background-task-tracker.service', () => ({
+jest.mock('../../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: jest.fn(),
 }));
 

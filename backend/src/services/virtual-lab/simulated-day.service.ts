@@ -41,7 +41,7 @@ import {
   DEFAULT_VIRTUAL_LAB_SETTINGS,
   getVirtualLabSettings,
   type VirtualLabDateSimulationSettings,
-} from '../virtual-lab-settings.service';
+} from './virtual-lab-settings.service';
 import { recordDegradation, degradationCause, type DegradationTelemetry } from '../../skills/degradation-telemetry';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -14,8 +14,8 @@ import { parseAllowedOrigins, isSameOriginRequest } from '../config/allowed-orig
 import { resolveTrustProxySetting, assessAdminAllowlistRisk } from '../utils/trust-proxy';
 import { adminApiLimiter, globalApiLimiter, writeApiLimiter } from '../middleware/api-rate-limit.middleware';
 import { csrfMiddleware } from '../middleware/csrf.middleware';
-import type { ApplicationLifecycle } from '../services/application-lifecycle.service';
-import type { ReadinessService } from '../services/readiness.service';
+import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
+import type { ReadinessService } from '../services/platform/readiness.service';
 import { toErrorPayload } from '../core/app-error';
 
 export interface HttpAppDeps {

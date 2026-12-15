@@ -7,7 +7,7 @@
  * 这是「声明与模型写法不一致」类问题的正反向保险：改 coerce 会红灯，改 core 声明也会红灯。
  */
 import { loadCoreFile } from '../../../services/prompt-lab/core-file-loader';
-import { validateSkillOutputFields, loadCoreFieldDeclarations } from '../../../services/skill-output-validator';
+import { validateSkillOutputFields, loadCoreFieldDeclarations } from '../../../services/skill-registry/skill-output-validator';
 import { coerceGoalContractParsed } from '../contract-coerce';
 
 const SKILL_AGENT_ID = 'skill:goal-conversation';

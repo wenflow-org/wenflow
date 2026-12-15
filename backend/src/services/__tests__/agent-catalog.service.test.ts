@@ -9,7 +9,7 @@ jest.mock('fs/promises', () => ({
 }))
 
 import { logger } from '../../utils/logger'
-import { getAgentCatalog } from '../agent-catalog.service'
+import { getAgentCatalog } from '../agents/agent-catalog.service'
 
 describe('agent-catalog：BOM 容错与失败留痕', () => {
   beforeEach(() => {

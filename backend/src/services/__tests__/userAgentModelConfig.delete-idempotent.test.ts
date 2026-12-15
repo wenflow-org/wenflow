@@ -14,7 +14,7 @@ jest.mock('../../gateway/api-gateway', () => ({
 }))
 jest.mock('../../utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
-import userAgentModelConfigService from '../userAgentModelConfig.service'
+import userAgentModelConfigService from '../agents/user-agent-model-config.service'
 
 beforeEach(() => jest.clearAllMocks())
 

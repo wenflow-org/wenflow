@@ -5,7 +5,7 @@
  * - manifest skill 正常路径 → 200 + completion 字段（全部 skill 响应扩展）
  * - manifest kind=agent → 400（行为不变）
  */
-import type { AgentManifestEntry } from '../../services/agent-manifest.service';
+import type { AgentManifestEntry } from '../../services/agents/agent-manifest.service';
 import type { SkillCompletionReport } from '../../services/skill-registry/skill-completion.service';
 
 const manifestFixture: AgentManifestEntry = {
@@ -60,13 +60,13 @@ jest.mock('../../services/skill-registry/skills-file', () => ({
   })),
 }));
 
-jest.mock('../../services/agent-manifest.service', () => ({
+jest.mock('../../services/agents/agent-manifest.service', () => ({
   getCanonicalAgentId: jest.fn((id: string) => (id.startsWith('skill:') ? id : `skill:${id}`)),
   getAgentManifest: jest.fn((id: string) => (id === 'skill:goal-conversation' ? manifestFixture : undefined)),
   getAgentOfSkill: jest.fn(() => null),
 }));
 
-jest.mock('../../services/skill-runtime-contract.service', () => ({
+jest.mock('../../services/skill-registry/skill-runtime-contract.service', () => ({
   getUnifiedSkillStats: jest.fn(async () => new Map()),
   resolveEffectiveSkillRuntimeConfig: jest.fn(async () => ({
     skillId: 'goal-conversation',
@@ -192,7 +192,7 @@ describe('workbench-meta：404 降级与 completion 扩展', () => {
   });
 
   it('注册表未注册该 Skill（外挂能力 / scaffold 期）→ 简介回落 manifest', async () => {
-    const { getAgentManifest: mockGetAgentManifest } = require('../../services/agent-manifest.service');
+    const { getAgentManifest: mockGetAgentManifest } = require('../../services/agents/agent-manifest.service');
     mockGetAgentManifest.mockReturnValueOnce({
       ...manifestFixture,
       id: 'skill:not-in-registry',
@@ -206,7 +206,7 @@ describe('workbench-meta：404 降级与 completion 扩展', () => {
   });
 
   it('manifest kind=agent → 400（Agent 编排器不用 Skill 工作台）', async () => {
-    const { getAgentManifest: mockGetAgentManifest } = require('../../services/agent-manifest.service');
+    const { getAgentManifest: mockGetAgentManifest } = require('../../services/agents/agent-manifest.service');
     mockGetAgentManifest.mockReturnValueOnce({
       ...manifestFixture,
       id: 'goal-agent',

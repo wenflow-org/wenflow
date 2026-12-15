@@ -28,7 +28,7 @@ import {
   readStudentLink,
   type SupplementSlot,
 } from './teaching-supplement.service';
-import { isPluginEnabledSync } from '../plugin-states.service';
+import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 import {
   getPendingCheckpoint,
   resolveAnchorProbeTarget,

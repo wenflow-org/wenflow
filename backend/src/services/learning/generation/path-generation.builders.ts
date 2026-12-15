@@ -57,7 +57,7 @@ import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefr
 import { resolvePathTopologyPolicy } from '../path-topology-policy';
 import { learnerProjectionService } from '../../learner/LearnerProjectionService';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
-import { runBackgroundTask } from '../../background-task-tracker.service';
+import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
 import { getLearningPath } from '../queries/path-views.queries';
 import {
   createAndClaimGenerationRun,

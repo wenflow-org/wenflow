@@ -12,7 +12,7 @@
  * 断言语义不变：仍是同一批文案 / class / 选择器与相对顺序，只是不再要求它们
  * 物理上位于同一个 .vue 文件。
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -182,6 +182,12 @@ function componentMap(): Map<string, string> {
   for (const file of files) {
     const tag = basename(file, '.vue');
     map.set(tag, sfcParts(read(file)).template);
+  }
+  /* 课堂主体舞台（2026-12-15 第二刀）：`.tutor` 主体外迁到 learner 根目录，与 learning/ 子组件
+     同样按使用位置原地内联，历史模板断言（.tutor 直接孩子、resume-line 等）才继续命中。 */
+  const tutorStage = resolve(learnerDir, 'LearningTutorStage.vue');
+  if (existsSync(tutorStage)) {
+    map.set('LearningTutorStage', sfcParts(read(tutorStage)).template);
   }
   return map;
 }

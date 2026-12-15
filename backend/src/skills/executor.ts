@@ -1,9 +1,9 @@
 import systemPrisma from '../config/system-database';
 import { getRequestContext, runWithContext } from '../gateway/api-gateway/context';
-import { getAgentOfSkill } from '../services/agent-manifest.service';
+import { getAgentOfSkill } from '../services/agents/agent-manifest.service';
 import { logger } from '../utils/logger';
 import { redactLogValue } from '../utils/secret-redaction';
-import { telemetryWriter } from '../services/telemetry-writer.service';
+import { telemetryWriter } from '../services/metrics/telemetry-writer.service';
 import { SkillDefinition, SkillExecutionResult } from './protocol';
 import type { SkillExecutionOptions } from './protocol';
 import {
@@ -13,7 +13,7 @@ import {
 import {
   createRuntimeRetryBudget,
   getEffectiveLogicalRetryLimit
-} from '../services/reliability-settings.service';
+} from '../services/agents/reliability-settings.service';
 import { getSkillReliabilityProfile } from '../config/skill-reliability-profiles';
 import { isUpstreamFailureCategory } from '../gateway/api-gateway/upstream-failure';
 import {

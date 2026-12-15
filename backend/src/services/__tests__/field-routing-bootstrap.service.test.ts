@@ -1,7 +1,7 @@
-import * as service from '../field-routing-bootstrap.service'
+import * as service from '../field-routing/field-routing-bootstrap.service'
 import { loadOrchestrationFiles, type OrchestrationStage } from '../field-routing/orchestration-file'
 
-jest.mock('../node-config-change-audit', () => ({
+jest.mock('../platform/node-config-change-audit', () => ({
   writeNodeConfigChange: jest.fn(async () => 'audit-id'),
 }))
 
@@ -121,7 +121,7 @@ describe('field routing bootstrap', () => {
   })
 
   it('对账清理：无残留行时不删除、不写审计', async () => {
-    const { writeNodeConfigChange } = jest.requireMock('../node-config-change-audit')
+    const { writeNodeConfigChange } = jest.requireMock('../platform/node-config-change-audit')
     ;(writeNodeConfigChange as jest.Mock).mockClear()
     const database: any = {
       field_definitions: {

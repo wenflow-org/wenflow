@@ -20,7 +20,7 @@ import 'dotenv/config';
 import fs from 'fs';
 import path from 'path';
 import prisma from '../../src/config/database';
-import { backgroundTaskTracker } from '../../src/services/background-task-tracker.service';
+import { backgroundTaskTracker } from '../../src/services/jobs/background-task-tracker.service';
 import goalConversationService from '../../src/services/learning/goal-conversation.service';
 import pathOrchestrator from '../../src/coordinators/path.coordinator';
 import { normalizePathHoursFromTasks } from '../../src/services/learning/learning.helpers';

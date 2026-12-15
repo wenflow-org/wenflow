@@ -15,7 +15,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { listAgentManifest } from '../../services/agent-manifest.service';
+import { listAgentManifest } from '../../services/agents/agent-manifest.service';
 
 const VUE_PATH = path.resolve(__dirname, '../../../../frontend/src/views/user/AgentLogs.vue');
 const CAPABILITY_GROUPS = ['Goal', 'Path', 'Teaching', 'Profile'];

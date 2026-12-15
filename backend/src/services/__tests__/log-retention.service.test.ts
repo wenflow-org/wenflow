@@ -42,7 +42,7 @@ jest.mock('../../utils/logger', () => ({
   logger: mockLogger
 }))
 
-jest.mock('../background-task-tracker.service', () => ({
+jest.mock('../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: mockRunBackgroundTask
 }))
 
@@ -56,7 +56,7 @@ import {
   resolveLogRetentionDays,
   resolveLogRetentionIntervalMs,
   resolveTableRetentionDays
-} from '../log-retention.service'
+} from '../platform/log-retention.service'
 
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000
 const FIXED_NOW = new Date('2026-08-11T12:00:00.000Z')

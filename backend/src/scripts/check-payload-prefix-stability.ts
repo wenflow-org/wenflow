@@ -24,7 +24,7 @@ import {
   isFirstKeyStable,
   isStablePrefix,
   validateStabilityMap,
-} from '../services/payload-stability';
+} from '../services/ai-teaching/payload-stability';
 
 const TAKE = Number(process.env.PAYLOAD_PREFIX_TAKE || 30);
 

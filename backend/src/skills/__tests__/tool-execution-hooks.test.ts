@@ -22,7 +22,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), debug: jest.fn(), error: jest.fn(), warn: jest.fn() }
 }))
 
-jest.mock('../../services/reliability-settings.service', () => ({
+jest.mock('../../services/agents/reliability-settings.service', () => ({
   createRuntimeRetryBudget: jest.fn().mockResolvedValue({
     limits: { maxLogicalRetries: 0, maxTransportAttempts: 1, maxUpstreamAttempts: 1, defaultRequestTimeoutMs: 1000 },
     usedLogicalRetries: 0,

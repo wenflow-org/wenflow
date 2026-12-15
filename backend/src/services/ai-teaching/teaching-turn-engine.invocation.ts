@@ -24,7 +24,7 @@ import {
   type SupplementSlot,
   type SupplementSyncOutcome,
 } from './teaching-supplement.service';
-import { isPluginEnabledSync } from '../plugin-states.service';
+import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 import { getRequestContext } from '../../gateway/api-gateway/context';
 import { CHECKPOINT_MAX_ATTEMPTS } from './checkpoint-shared';
 import {

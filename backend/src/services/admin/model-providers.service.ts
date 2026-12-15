@@ -33,7 +33,7 @@ import {
   deleteProviderSecret,
   providerSecretSummary,
   setProviderSecret
-} from '../provider-secrets.service';
+} from '../security/provider-secrets.service';
 import { logger } from '../../utils/logger';
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
