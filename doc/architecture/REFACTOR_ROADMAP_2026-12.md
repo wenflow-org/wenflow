@@ -386,3 +386,4 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 遥测迁移入库 | ✅ `.gitignore` 放行 `backend/prisma/telemetry/migrations/**`；`20261214140000_telemetry_baseline/migration.sql` 已入库；`prisma:migrate:verify-clean` PASS（26/7/1） |
 | CI 契约依赖 | ✅ `quality-check.yml` 各后端 job 增加 `packages/contracts` 的 `npm ci` 并缓存其 lock，修复 CI 上 `Cannot find module 'zod'`（后端测试分片 / fresh deploy 启动失败） |
 | `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,499 warnings；死链 0） |
+| 远端 CI | ✅ 提交 `bd6a1e61f` + `b8d424b77`：Quality / Fresh deploy / Backend shards 1–3 / Integration / Frontend / Coverage merge / Build 共 9 个 job 全绿 |
