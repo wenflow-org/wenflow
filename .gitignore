@@ -55,6 +55,7 @@ backend/prisma/.fresh-health-*/
 # Prisma migrations are source code and must be committed.
 !backend/prisma/migrations/**
 !backend/prisma/system/migrations/**
+!backend/prisma/telemetry/migrations/**
 
 # Prisma generated clients (built locally/in CI via prisma:generate)
 backend/src/generated/
@@ -63,6 +64,7 @@ backend/src/generated/
 *.sql
 !backend/prisma/migrations/**/*.sql
 !backend/prisma/system/migrations/**/*.sql
+!backend/prisma/telemetry/migrations/**/*.sql
 !backend/prisma/legacy-migrations/**/*.sql
 backups/
 backup_*.sql

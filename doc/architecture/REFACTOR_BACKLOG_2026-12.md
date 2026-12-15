@@ -36,7 +36,7 @@
 - [x] `V2GoalConversation.vue` 3,554 → 381
 - [x] `SessionCockpit` 的 `useSessionWorkspace.ts` 1,871 → 439（9 个域模块，返回 239 键零变化；269 测试全绿）
 - [ ] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（待文档标记收口）
-- [ ] 横切治理：CSS 4 套 Token（`--mk-*` / `--wf-*` / `--color-*`）折叠、`WenFlow-Design-System/`（6.92MB）归档、`backend/scripts/` 约 28 个无引用脚本清理
+- [~] 横切治理：CSS Token 已确认 `--wf-*` 单源别名体系（无第二语言需折）；`WenFlow-Design-System/`（6.92MB）归档未做；`backend/scripts/` 18 个零引用死脚本已删除（2026-12-15），其余待确认
 - [x] `vitest` 覆盖率 include 补 `src/composables/**`（2026-12-15 实测 65.66/57.96/61.02/68.61，阈值 64/56/60/67 通过；页面测试已间接覆盖新拆组合式）
 - [x] `gateway` layering 增加 `forbid`（routes/coordinators/virtual-lab/middleware/events）；gateway→services/agents/skills 因密钥/超时/清单读取保留
 
@@ -80,7 +80,7 @@
 | vitest 排除 composables | [x] 已纳入 include（实测仍过阈值） |
 | `gateway` layering `forbid: []` | [x] 已补 |
 | W5 调用点锚点漂移（拆分/迁移后） | [x] `refresh-call-site-anchors` 刷新 25 条锚点，漂移 0；W5b 32→30 |
-| 死脚本 / Design System / CSS Token | [ ] 未做 |
+| 死脚本 / Design System / CSS Token | [~] 18 个零引用死脚本已删；CSS Token 已确认单源别名；Design System 归档未做 |
 | V2LearningPage 仍 6,965 / useSessionWorkspace 1,871 | [x] 303 / 439（LearningTutorStage 587） |
 | v-html 未全量 DOMPurify | [x] 文档已改为“逐点风险评审” |
 
@@ -95,4 +95,5 @@
 6. [x] 第二批（2026-12-15）：`vitest` composables 覆盖、`services/` 54 文件归域、V2 模板拆 `LearningTutorStage`（303 行）、SSRF 路由级单测；双端全量/构建/真机 e2e（25 断言 PASS）全绿。
 7. [x] 第三批（2026-12-15）：route-error 453→385（56 文件，6 文件清零）；`no-explicit-any` 355→352（ConceptConsolidator 56+测试 40、stage-enrichment 43 清零）。
 8. [x] 第四批（2026-12-15）：`v4-aux-skills/index.ts` 62 处 any 清零（冻结 352→351）。
-9. [ ] 剩余：`check-llm-call-boundary` 2 直调维持 allowlist；死脚本/CSS Token 整理（CSS 已确认 --wf-* 单源别名体系，无第二语言需折；死脚本未删除）。
+9. [~] 剩余：`check-llm-call-boundary` 2 直调维持 allowlist；18 个零引用死脚本已删除，CSS Token 已确认单源别名；Design System 归档未做。
+10. [x] CI 修复（2026-12-15）：`.gitignore` 放行遥测迁移 SQL 并入库 `20261214140000_telemetry_baseline`；workflow 各 job 增加 `packages/contracts` 依赖安装（修复 `zod` 缺失导致的启动/测试失败）。

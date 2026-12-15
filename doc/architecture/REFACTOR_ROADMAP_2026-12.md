@@ -376,3 +376,13 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 后端全量 | ✅ 950 suites / 9,169 passed / 14 skipped；`coverage-merge PASS`（71.34/59.24/68.31/72.97） |
 | 构建 | ✅ `check:build` EXIT 0 |
 | 真机 e2e（第四批） | ✅ `teaching-longcourse-e2e` EXIT 0（0 条 FAIL；报告 `outputs/e2e-longcourse-20261215-110113`） |
+
+
+### 验证记录（2026-12-15 第五批：死脚本清理 + CI 修复）
+
+| 项 | 结果 |
+|---|---|
+| 死脚本清理 | ✅ 删除 18 个零引用脚本（`audit-*` / `judge-*` / `probe-*` / campaign 系列等），`git grep` 无引用残留 |
+| 遥测迁移入库 | ✅ `.gitignore` 放行 `backend/prisma/telemetry/migrations/**`；`20261214140000_telemetry_baseline/migration.sql` 已入库；`prisma:migrate:verify-clean` PASS（26/7/1） |
+| CI 契约依赖 | ✅ `quality-check.yml` 各后端 job 增加 `packages/contracts` 的 `npm ci` 并缓存其 lock，修复 CI 上 `Cannot find module 'zod'`（后端测试分片 / fresh deploy 启动失败） |
+| `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,499 warnings；死链 0） |
