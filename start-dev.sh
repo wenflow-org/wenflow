@@ -32,8 +32,8 @@ BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 CONTRACTS_DIR="$SCRIPT_DIR/packages/contracts"
 BACKEND_ENV="$BACKEND_DIR/.env"
-BACKEND_READY_URL="http://localhost:3001/readyz"
-FRONTEND_READY_URL="http://localhost:5173"
+BACKEND_READY_URL="http://127.0.0.1:3001/readyz"
+FRONTEND_READY_URL="http://127.0.0.1:5173"
 
 c_reset="\033[0m"; c_cyan="\033[0;36m"; c_green="\033[0;32m"; c_yellow="\033[1;33m"; c_red="\033[0;31m"
 info(){ printf "${c_cyan}%s${c_reset}\n" "$*"; }
@@ -52,21 +52,22 @@ info "检查并自动补齐 backend/.env（密钥与本地默认项） ..."
 node "$SCRIPT_DIR/scripts/setup-env.mjs" --auto || die "自动初始化 backend/.env 失败，可手动运行: npm run env:setup"
 
 ensure_deps(){
-  local dir="$1" name="$2"
-  if [ ! -d "$dir/node_modules" ]; then
-    warn "$name 依赖缺失，执行 npm install ..."
-    ( cd "$dir" && npm install )
+  local dir="$1" name="$2" probe="$3"
+  if [ -d "$dir/node_modules" ] && ( cd "$dir" && node -e 'require.resolve(process.argv[1])' "$probe" >/dev/null 2>&1 ); then
+    return 0
   fi
+  info "$name 依赖缺失或不完整，执行 npm ci ..."
+  ( cd "$dir" && npm ci ) || die "$name 依赖安装失败；请修复上方 npm ci 报错后重试"
 }
-ensure_deps "$CONTRACTS_DIR" "contracts"
-ensure_deps "$BACKEND_DIR" "backend"
-ensure_deps "$FRONTEND_DIR" "frontend"
+ensure_deps "$CONTRACTS_DIR" "contracts" "zod"
+ensure_deps "$BACKEND_DIR" "backend" "ts-node/register"
+ensure_deps "$FRONTEND_DIR" "frontend" "vite"
 
 if [ "$SKIP_PRISMA" -eq 0 ]; then
   info "生成 Prisma Client 并部署迁移 ..."
   ( cd "$BACKEND_DIR" && npm run prisma:prepare )
   info "同步 core prompts ..."
-  ( cd "$BACKEND_DIR" && npm run prompts:sync-core ) || warn "prompts:sync-core 失败，继续启动（可稍后手动重跑）"
+  ( cd "$BACKEND_DIR" && npm run prompts:sync-core ) || die "prompts:sync-core 失败；修复后再启动，避免旧提示词静默生效"
 fi
 
 port_in_use(){
@@ -95,23 +96,32 @@ wait_ready(){
 }
 
 PIDS=()
+kill_tree(){
+  local parent="$1" child
+  if command -v pgrep >/dev/null 2>&1; then
+    for child in $(pgrep -P "$parent" 2>/dev/null || true); do
+      kill_tree "$child"
+    done
+  fi
+  kill "$parent" 2>/dev/null || true
+}
 cleanup(){
   warn "正在停止 WenFlow 开发进程 ..."
   for pid in ${PIDS[@]+"${PIDS[@]}"}; do
-    kill "$pid" 2>/dev/null || true
+    kill_tree "$pid"
   done
   wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
 info "启动后端 (http://localhost:3001) ..."
-( cd "$BACKEND_DIR" && npm run dev:server ) &
+( cd "$BACKEND_DIR" && npm run dev:server -- --foreground ) &
 PIDS+=("$!")
 
 if wait_ready "$BACKEND_READY_URL"; then
-  ok "后端就绪：http://localhost:3001/health"
+  ok "后端就绪：http://127.0.0.1:3001/health"
 else
-  warn "后端在 120s 内未就绪，请查看上方日志"
+  die "后端在 120s 内未就绪，请查看上方日志"
 fi
 
 info "启动前端 (http://localhost:5173) ..."
@@ -119,12 +129,12 @@ info "启动前端 (http://localhost:5173) ..."
 PIDS+=("$!")
 
 if wait_ready "$FRONTEND_READY_URL"; then
-  ok "前端就绪：http://localhost:5173"
+  ok "前端就绪：http://127.0.0.1:5173"
 else
-  warn "前端在 120s 内未就绪，请查看上方日志"
+  die "前端在 120s 内未就绪，请查看上方日志"
 fi
 
-AI_CONFIGURED="$(node -e "fetch('http://localhost:3001/readyz').then(r=>r.json()).then(d=>process.stdout.write(d?.checks?.aiConfiguration==='ok'?'1':'0')).catch(()=>process.stdout.write('0'))")"
+AI_CONFIGURED="$(node -e "fetch('http://127.0.0.1:3001/readyz').then(r=>r.json()).then(d=>process.stdout.write(d?.checks?.aiConfiguration==='ok'?'1':'0')).catch(()=>process.stdout.write('0'))")"
 LAUNCH_URL="http://localhost:5173"
 if [ "$AI_CONFIGURED" != "1" ]; then
   LAUNCH_URL="http://localhost:5173/admin/overview"

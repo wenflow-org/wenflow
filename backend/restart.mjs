@@ -13,6 +13,7 @@
  *
  * 用法：
  *   node backend/restart.mjs [--port=3011] [--skip-type-check] [--ready-timeout=180]
+ *   node backend/restart.mjs --foreground [--port=3011]   # 一键开发脚本托管用：子进程不 detach，随父进程树退出
  *   node backend/restart.mjs --watch  [--port=3011] [--skip-type-check] [--ready-timeout=180]
  *   node backend/restart.mjs --stop   [--port=3011]
  *   node backend/restart.mjs --status [--port=3011]
@@ -69,6 +70,7 @@ const SKIP_TYPE_CHECK = arg('skip-type-check', false) === true;
 const MODE_STOP = arg('stop', false) === true;
 const MODE_STATUS = arg('status', false) === true;
 const MODE_WATCH = arg('watch', false) === true;
+const MODE_FOREGROUND = arg('foreground', false) === true;
 
 // 就绪窗口（秒）：本机冷启动要跑技能完成度诊断文件扫描、Token 成本缓存预热、管理端冷读预热等，
 // 偶尔 90~100s 才就绪；窗口偏紧会对「其实已起来」的服务误报超时。默认抬到 180s，可用 --ready-timeout 覆盖。
@@ -326,14 +328,49 @@ if (oldPid) {
 }
 
 // 3) 启动（独立进程；PORT 必须显式传给子进程——index.ts 读 process.env.PORT，缺省 3001）
-const child = spawnBackendChild({ detached: true });
+// --foreground 供 start-dev 等一键脚本托管：不 detach，父进程树被清理时后端一并退出。
+const child = spawnBackendChild({ detached: !MODE_FOREGROUND });
 log(`已启动 PID=${child.pid}，日志 ${LOG_FILE}`);
+
+let childExit = null;
+child.once('exit', (code, signal) => {
+  childExit = { code, signal };
+});
 
 // 4) readyz 轮询
 const ready = await waitForReady();
 if (ready) {
-  log(`就绪：http://127.0.0.1:${PORT} （日志 ${LOG_FILE}）`);
-  process.exit(0);
+  if (!MODE_FOREGROUND) {
+    log(`就绪：http://127.0.0.1:${PORT} （日志 ${LOG_FILE}）`);
+    process.exit(0);
+  }
+  log(`就绪：http://127.0.0.1:${PORT} （前台托管中，日志 ${LOG_FILE}）`);
+  const stopChild = (signal) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      // Windows 无 POSIX 信号语义：child.kill() 直接终止子进程。
+      if (process.platform === 'win32') child.kill();
+      else child.kill(signal);
+    } catch {
+      /* 子进程已退出 */
+    }
+  };
+  process.on('SIGINT', () => stopChild('SIGINT'));
+  process.on('SIGTERM', () => stopChild('SIGTERM'));
+  process.on('SIGHUP', () => stopChild('SIGHUP'));
+  if (childExit) process.exit(childExit.code ?? 1);
+  const exit = await new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  process.exit(exit.code ?? (exit.signal ? 1 : 0));
 }
 console.error(`[restart] 超时未就绪——查看 ${LOG_FILE} / ${LOG_FILE}.err`);
+if (MODE_FOREGROUND) {
+  try {
+    if (child.exitCode === null && child.signalCode === null) {
+      if (process.platform === 'win32') child.kill();
+      else child.kill('SIGTERM');
+    }
+  } catch {
+    /* ignore */
+  }
+}
 process.exit(1);

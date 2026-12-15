@@ -104,24 +104,51 @@ function Ensure-NpmDependencies {
         [Parameter(Mandatory = $true)]
         [string]$ProjectPath,
         [Parameter(Mandatory = $true)]
-        [string]$ProjectName
+        [string]$ProjectName,
+        [Parameter(Mandatory = $true)]
+        [string]$ProbeModule
     )
 
     $nodeModulesPath = Join-Path $ProjectPath 'node_modules'
-    if (Test-Path $nodeModulesPath) {
+    $depsReady = Test-Path $nodeModulesPath
+    if ($depsReady) {
+        Push-Location $ProjectPath
+        try {
+            & node -e 'require.resolve(process.argv[1])' $ProbeModule *> $null
+            $depsReady = ($LASTEXITCODE -eq 0)
+        } catch {
+            $depsReady = $false
+        } finally {
+            Pop-Location
+        }
+    }
+    if ($depsReady) {
         return
     }
 
-    Write-Host "$ProjectName dependencies missing, running npm install..." -ForegroundColor Yellow
+    Write-Host "$ProjectName dependencies missing or incomplete, running npm ci..." -ForegroundColor Yellow
     Push-Location $ProjectPath
     try {
-        npm install
+        npm ci
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "npm install failed in $ProjectName" -ForegroundColor Red
+            Write-Host "npm ci failed in $ProjectName" -ForegroundColor Red
             exit $LASTEXITCODE
         }
     } finally {
         Pop-Location
+    }
+}
+
+function Stop-LaunchedProcess {
+    param([System.Diagnostics.Process]$Process)
+
+    if ($null -eq $Process) { return }
+    try {
+        if (-not $Process.HasExited) {
+            & taskkill.exe /PID $Process.Id /T /F 2>$null | Out-Null
+        }
+    } catch {
+        # 启动进程可能已自行退出；清理失败不覆盖原始启动错误
     }
 }
 
@@ -300,6 +327,7 @@ function Ensure-NginxReady {
         [string]$ServerName,
         [Parameter(Mandatory = $true)]
         [string]$FrontendDistPath,
+        [string]$ListenAddress = '127.0.0.1',
         [int]$BackendPort = 3001
     )
 
@@ -349,11 +377,23 @@ http {
     scgi_temp_path        temp/scgi;
 
     server {
-        listen       80;
+        listen       __LISTEN_ADDRESS__:80;
         server_name  __SERVER_NAME__;
+
+        client_max_body_size 2m;
 
         root __FRONTEND_DIST__;
         index index.html;
+
+        location ^~ /api/materials {
+            client_max_body_size 11m;
+            proxy_pass http://127.0.0.1:__BACKEND_PORT__;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_read_timeout 300s;
+        }
 
         location /api {
             proxy_pass http://127.0.0.1:__BACKEND_PORT__;
@@ -395,6 +435,7 @@ http {
 
     $configContent = $configTemplate
     $configContent = $configContent.Replace('__MIME_TYPES__', $mimeTypesPath)
+    $configContent = $configContent.Replace('__LISTEN_ADDRESS__', $ListenAddress)
     $configContent = $configContent.Replace('__SERVER_NAME__', "$ServerName localhost 127.0.0.1")
     $configContent = $configContent.Replace('__FRONTEND_DIST__', $frontendDistNginxPath)
     $configContent = $configContent.Replace('__BACKEND_PORT__', [string]$BackendPort)
@@ -510,9 +551,27 @@ if ($needsEnvSetup) {
 Assert-RequiredEnvConfiguration -EnvPath $backendEnvPath
 Assert-SafeSqliteDatabaseUrl -EnvPath $backendEnvPath
 
-Ensure-NpmDependencies -ProjectPath $contractsPath -ProjectName 'Contracts'
-Ensure-NpmDependencies -ProjectPath $backendPath -ProjectName 'Backend'
-Ensure-NpmDependencies -ProjectPath $frontendPath -ProjectName 'Frontend'
+if ($Lan) {
+    $lanAdminPassword = Read-EnvValue -Path $backendEnvPath -Key 'INIT_ADMIN_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($lanAdminPassword)) {
+        Write-Host ''
+        Write-Host '==============================================================' -ForegroundColor Red
+        Write-Host '  [安全提示] 尚未设置 INIT_ADMIN_PASSWORD' -ForegroundColor Red
+        Write-Host '  -Lan 会把前端、API 与管理后台开放到局域网；当前开发环境会用' -ForegroundColor Yellow
+        Write-Host '  文档公开的内置默认管理员口令创建账号，同网段设备可直接登录。' -ForegroundColor Yellow
+        Write-Host '  建议先在 backend/.env 设置强口令并重启；首次登录后请立即改密。' -ForegroundColor Yellow
+        Write-Host '==============================================================' -ForegroundColor Red
+        $lanAnswer = Read-Host '仍要以当前配置开启局域网监听吗？(y/N)'
+        if ($lanAnswer -notmatch '^[Yy]') {
+            Write-Host '已取消启动。请先在 backend/.env 设置 INIT_ADMIN_PASSWORD。' -ForegroundColor Yellow
+            exit 1
+        }
+    }
+}
+
+Ensure-NpmDependencies -ProjectPath $contractsPath -ProjectName 'Contracts' -ProbeModule 'zod'
+Ensure-NpmDependencies -ProjectPath $backendPath -ProjectName 'Backend' -ProbeModule 'ts-node/register'
+Ensure-NpmDependencies -ProjectPath $frontendPath -ProjectName 'Frontend' -ProbeModule 'vite'
 
 if (-not $SkipPrisma) {
     Ensure-PrismaReady -BackendPath $backendPath
@@ -521,6 +580,7 @@ if (-not $SkipPrisma) {
     Write-Host "Skipping Prisma setup due to -SkipPrisma" -ForegroundColor DarkYellow
 }
 
+$lanActive = $false
 if ($Lan) {
     $localIP = Get-LocalIPAddress -PreferredIP $LanIP
     if ([string]::IsNullOrWhiteSpace($localIP)) {
@@ -543,6 +603,8 @@ if ($Lan) {
         } else {
             Write-Host "LAN IP already in CORS_ORIGIN: $localIP" -ForegroundColor DarkGray
         }
+        # 默认只监听回环；只有显式 -Lan 且取得局域网地址时，才在拉起子进程的瞬间临时注入监听地址。
+        $lanActive = $true
     }
 }
 
@@ -565,45 +627,59 @@ if (-not $UseNginx) {
     Assert-PortAvailable -Port 80 -Purpose 'Nginx gateway'
 }
 
-Write-Host "Starting backend on port 3001..." -ForegroundColor Green
-Start-Process -FilePath 'powershell' -ArgumentList '-NoExit', '-Command', 'npm run dev:server' -WorkingDirectory $backendPath | Out-Null
-
-Write-Host "Waiting for backend health check..." -ForegroundColor Yellow
-$backendReady = Test-ServiceReady -Url 'http://localhost:3001/readyz'
-if ($backendReady) {
-    Write-Host "Backend is ready." -ForegroundColor Green
-} else {
-    Write-Host "Backend did not become ready in time. Check the backend window for errors." -ForegroundColor Yellow
-    if ($UseNginx) {
-        Write-Host "Stopping Nginx startup because the backend is unavailable. Otherwise the domain would serve the frontend but return 502 for /api requests." -ForegroundColor Red
-        exit 1
-    }
-}
-
+# -UseNginx 的前端构建 / Nginx 可执行文件解析放在拉起后端之前：
+# 这些预检失败时尚未启动任何后端进程，不会留下占端口的孤儿。
+$nginxExecutable = $null
+$nginxRuntimeDir = $null
+$nginxConfigFile = $null
+$frontendDistPath = $null
 if ($UseNginx) {
-    Ensure-FrontendBuild -FrontendPath $frontendPath
-
     $nginxExecutable = Resolve-NginxExecutable -PreferredPath $NginxExePath
+    Ensure-FrontendBuild -FrontendPath $frontendPath
     $nginxRuntimeDir = Join-Path $scriptDir 'runtime\nginx'
     $nginxConfigFile = 'wenflow.nginx.conf'
     $frontendDistPath = Join-Path $frontendPath 'dist'
-
     if (-not (Test-Path $frontendDistPath)) {
         Write-Host "Frontend dist folder missing: $frontendDistPath" -ForegroundColor Red
         exit 1
     }
+}
 
-    Ensure-NginxReady -NginxExecutable $nginxExecutable -RuntimeDir $nginxRuntimeDir -ConfigFileName $nginxConfigFile -ServerName $serverName -FrontendDistPath $frontendDistPath -BackendPort 3001
+Write-Host "Starting backend on port 3001..." -ForegroundColor Green
+# 只在该子进程创建时注入 HOST，随后立即恢复调用者环境；--foreground 让后端留在本进程树内便于失败清理。
+$previousHost = [Environment]::GetEnvironmentVariable('HOST', 'Process')
+if ($lanActive) { [Environment]::SetEnvironmentVariable('HOST', '0.0.0.0', 'Process') }
+try {
+    $backendProc = Start-Process -FilePath 'powershell' -ArgumentList '-NoExit', '-Command', 'npm run dev:server -- --foreground' -WorkingDirectory $backendPath -PassThru
+} finally {
+    [Environment]::SetEnvironmentVariable('HOST', $previousHost, 'Process')
+}
 
-    Write-Host "Waiting for Nginx health check..." -ForegroundColor Yellow
-    $nginxReady = Test-ServiceReady -Url 'http://127.0.0.1/readyz'
-    if ($nginxReady) {
+Write-Host "Waiting for backend health check..." -ForegroundColor Yellow
+$backendReady = Test-ServiceReady -Url 'http://127.0.0.1:3001/readyz'
+if ($backendReady) {
+    Write-Host "Backend is ready." -ForegroundColor Green
+} else {
+    Write-Host "Backend did not become ready in time. Check the backend window for errors." -ForegroundColor Red
+    Stop-LaunchedProcess -Process $backendProc
+    exit 1
+}
+
+if ($UseNginx) {
+    $nginxReady = $false
+    try {
+        $nginxListenAddress = if ($lanActive) { '0.0.0.0' } else { '127.0.0.1' }
+        Ensure-NginxReady -NginxExecutable $nginxExecutable -RuntimeDir $nginxRuntimeDir -ConfigFileName $nginxConfigFile -ServerName $serverName -FrontendDistPath $frontendDistPath -ListenAddress $nginxListenAddress -BackendPort 3001
+
+        Write-Host "Waiting for Nginx health check..." -ForegroundColor Yellow
+        $nginxReady = Test-ServiceReady -Url 'http://127.0.0.1/readyz'
+        if (-not $nginxReady) {
+            Write-Host "Nginx health check failed. See runtime/nginx/logs/error.log" -ForegroundColor Red
+        }
+        if (-not $nginxReady) { exit 1 }
         Write-Host "Nginx gateway is ready." -ForegroundColor Green
-    } else {
-        Write-Host "Nginx health check failed. See runtime/nginx/logs/error.log" -ForegroundColor Yellow
-    }
 
-    $aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://localhost:3001/readyz' } else { $false }
+    $aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://127.0.0.1:3001/readyz' } else { $false }
     $browserUrl = "http://$serverName"
     if ($serverName -eq 'localhost') {
         $browserUrl = 'http://localhost'
@@ -624,21 +700,37 @@ if ($UseNginx) {
     if (-not $aiConfigured) {
         Write-Host "`n[Onboarding] AI model provider is not configured yet. Complete setup in Admin UI: $browserUrl/admin/overview" -ForegroundColor Yellow
     }
-    exit 0
+        exit 0
+    } finally {
+        if (-not $nginxReady) {
+            # 原路径在 Nginx 校验/启动/健康检查失败时只 exit，会遗留后端（前台托管后仍在本次进程树内）。
+            try { & $nginxExecutable -s quit -p "$nginxRuntimeDir\" -c $nginxConfigFile *> $null } catch { }
+            Stop-LaunchedProcess -Process $backendProc
+        }
+    }
 }
 
 Write-Host "Starting frontend on port 5173..." -ForegroundColor Green
-Start-Process -FilePath 'powershell' -ArgumentList '-NoExit', '-Command', 'npm run dev' -WorkingDirectory $frontendPath | Out-Null
+$previousViteHost = [Environment]::GetEnvironmentVariable('VITE_DEV_HOST', 'Process')
+if ($lanActive) { [Environment]::SetEnvironmentVariable('VITE_DEV_HOST', '0.0.0.0', 'Process') }
+try {
+    $frontendProc = Start-Process -FilePath 'powershell' -ArgumentList '-NoExit', '-Command', 'npm run dev' -WorkingDirectory $frontendPath -PassThru
+} finally {
+    [Environment]::SetEnvironmentVariable('VITE_DEV_HOST', $previousViteHost, 'Process')
+}
 
 Write-Host "Waiting for frontend dev server..." -ForegroundColor Yellow
-$frontendReady = Test-ServiceReady -Url 'http://localhost:5173'
+$frontendReady = Test-ServiceReady -Url 'http://127.0.0.1:5173'
 if ($frontendReady) {
     Write-Host "Frontend is ready." -ForegroundColor Green
 } else {
-    Write-Host "Frontend did not become ready in time. Check the frontend window for errors." -ForegroundColor Yellow
+    Write-Host "Frontend did not become ready in time. Check the frontend window for errors." -ForegroundColor Red
+    Stop-LaunchedProcess -Process $frontendProc
+    Stop-LaunchedProcess -Process $backendProc
+    exit 1
 }
 
-$aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://localhost:3001/readyz' } else { $false }
+$aiConfigured = if ($backendReady) { Test-BackendAiConfigured -ReadyzUrl 'http://127.0.0.1:3001/readyz' } else { $false }
 $launchUrl = if ($aiConfigured) { 'http://localhost:5173' } else { 'http://localhost:5173/admin/overview' }
 
 if (-not $NoBrowser) {

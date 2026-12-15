@@ -75,4 +75,5 @@ USER wenflow
 
 EXPOSE 3001
 ENV NODE_ENV=production
+ENV HOST=0.0.0.0
 ENTRYPOINT ["sh", "./docker-entrypoint.sh"]

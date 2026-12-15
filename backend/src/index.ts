@@ -57,7 +57,10 @@ import {
 // 环境与安全配置装配（保持原 import 期 fail-fast 语义：缺少/弱 JWT_SECRET 直接终止进程）
 bootstrapEnvironment();
 
-const PORT = process.env.PORT || 3001;
+const PORT = Number(process.env.PORT) || 3001;
+// 一律默认只监听回环；容器（Dockerfile/Compose）显式设 HOST=0.0.0.0 供 Nginx 代理。
+// 局域网调试由 start-dev.ps1 -Lan 仅对子进程临时覆盖 HOST；裸机如需对外监听须在 .env 显式设置。
+const HOST = process.env.HOST?.trim() || '127.0.0.1';
 
 const lifecycle = new ApplicationLifecycle();
 const readinessService = new ReadinessService(prisma, systemPrisma, 2000, () => lifecycle.isDraining());
@@ -84,7 +87,7 @@ function assertStartupActive() {
 function bindHttpServer(): Promise<Server> {
   return new Promise<Server>((resolveServer, reject) => {
     const onError = (error: Error) => reject(error);
-    const server = app.listen(PORT, () => {
+    const server = app.listen(PORT, HOST, () => {
       server.off('error', onError);
       resolveServer(server);
     });

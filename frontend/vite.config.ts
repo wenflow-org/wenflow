@@ -1,8 +1,13 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, 'VITE_');
+  const devHost = env.VITE_DEV_HOST || '127.0.0.1';
+  const devApiTarget = env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3001';
+
+  return {
   // element-plus 已整体移除（markup 与样式面先清零，本批删依赖、解析器与分包），仅保留 vue 插件
   plugins: [vue()],
   resolve: {
@@ -52,11 +57,13 @@ export default defineConfig({
     }
   },
   server: {
-    host: '0.0.0.0',
+    // 默认只监听本机回环；LAN 真机调试由 `npm run dev -- -Lan` / VITE_DEV_HOST=0.0.0.0 显式开放。
+    host: devHost,
     port: 5173,
+    strictPort: true,
     proxy: {
       '/api': {
-        target: process.env.VITE_DEV_API_TARGET || 'http://localhost:3001',
+        target: devApiTarget,
         changeOrigin: false,
         /* 2026-11-29：把真实来源写进 X-Forwarded-For，后端配 TRUST_PROXY=127.0.0.1 后
            「管理后台访问范围（入站）」才能看到局域网来源，否则所有请求都被当成本机代理。 */
@@ -73,4 +80,5 @@ export default defineConfig({
       }
     }
   }
+  };
 });

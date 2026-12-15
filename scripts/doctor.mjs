@@ -66,7 +66,7 @@ async function main() {
     if (existsSync(join(dir, 'node_modules'))) {
       pass(`${name} 依赖已安装`);
     } else {
-      fail(`${name} 依赖缺失`, '', `cd ${name} && npm install（或直接 npm run dev，会自动装）`);
+      fail(`${name} 依赖缺失`, '', `cd ${name} && npm ci（或直接 npm run dev，会自动装）`);
     }
   }
   // 契约包是 file: 链接依赖，npm 不会代装它自己的运行期依赖；后端 /schemas 启动即 require('zod')
