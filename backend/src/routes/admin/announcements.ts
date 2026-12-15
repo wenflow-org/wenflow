@@ -13,7 +13,13 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
 import { normalizeNoticeTitle, noticeTitleError } from '../../utils/notice-title';
-import { BadRequestError, isAppError } from '../../core/app-error';
+import {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  isAppError,
+} from '../../core/app-error';
 
 /**
  * Admin · 平台公告管理
@@ -91,14 +97,14 @@ async function shapeWithCreatorNames(items: Array<Record<string, unknown>>) {
 }
 
 /** GET / — 全部公告（新→旧） */
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (_req: Request, res: Response, next) => {
   try {
     const items = await listAnnouncements();
     const shaped = await shapeWithCreatorNames(items as unknown as Array<Record<string, unknown>>);
     res.json({ success: true, data: { items: shaped } });
   } catch (error) {
     logger.error('[admin-announcements] list failed:', error);
-    res.status(500).json({ success: false, error: '获取公告列表失败' });
+    next(new AppError('获取公告列表失败', { status: 500 }));
   }
 });
 
@@ -109,7 +115,7 @@ router.post('/', validateBody(announcementCreateBodySchema), async (req: Request
     // 标题长度契约（50 字，与站内通知共用 utils/notice-title）：超限直接 400，不静默截断
     const titleIssue = noticeTitleError(title);
     if (titleIssue) {
-      return res.status(400).json({ success: false, error: titleIssue });
+      throw new BadRequestError(titleIssue);
     }
     if (!body || !String(body).trim()) {
       throw new BadRequestError('正文必填');
@@ -146,19 +152,19 @@ router.post('/', validateBody(announcementCreateBodySchema), async (req: Request
       return;
     }
     logger.error('[admin-announcements] create failed:', error);
-    res.status(500).json({ success: false, error: '创建公告失败' });
+    next(new AppError('创建公告失败', { status: 500 }));
   }
 });
 
 /** PUT /:id/publish — 发布。状态机守卫（2026-10-10 权限批运行时实锤后补齐，MIMOSA C2）：
     已在发布态 → 409（重复发布此前 200 并刷新 publishedAt，纯审计噪声）。
     草稿与已下线都可再发布（重发是有意流程，前端发布钮在非 published 均可见）。 */
-router.put('/:id/publish', async (req: Request, res: Response) => {
+router.put('/:id/publish', async (req: Request, res: Response, next) => {
   try {
     const existing = await findAnnouncementById(req.params.id);
-    if (!existing) return res.status(404).json({ success: false, error: '公告不存在' });
+    if (!existing) throw new NotFoundError('公告不存在');
     if (existing.status === 'published') {
-      return res.status(409).json({ success: false, error: '公告已在发布状态，无需重复发布' });
+      throw new ConflictError('公告已在发布状态，无需重复发布');
     }
     // 操作审计：发布前快照旧实体
     setAuditAction(res, 'announcement-publish', { targetType: 'announcement', targetId: req.params.id });
@@ -171,19 +177,23 @@ router.put('/:id/publish', async (req: Request, res: Response) => {
     setAuditAfter(res, updated);
     res.json({ success: true, data: shape(updated as unknown as Record<string, unknown>) });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-announcements] publish failed:', error);
-    res.status(500).json({ success: false, error: '发布公告失败' });
+    next(new AppError('发布公告失败', { status: 500 }));
   }
 });
 
 /** PUT /:id/archive — 下线。状态机守卫（2026-10-10，MIMOSA C2）：仅发布中可下线，
     其余（已下线重复操作/草稿）→ 409；前端下线钮本就只在 published 行可见。 */
-router.put('/:id/archive', async (req: Request, res: Response) => {
+router.put('/:id/archive', async (req: Request, res: Response, next) => {
   try {
     const existing = await findAnnouncementById(req.params.id);
-    if (!existing) return res.status(404).json({ success: false, error: '公告不存在' });
+    if (!existing) throw new NotFoundError('公告不存在');
     if (existing.status !== 'published') {
-      return res.status(409).json({ success: false, error: '仅发布中的公告可下线' });
+      throw new ConflictError('仅发布中的公告可下线');
     }
     // 操作审计：下线前快照旧实体
     setAuditAction(res, 'announcement-archive', { targetType: 'announcement', targetId: req.params.id });
@@ -196,8 +206,12 @@ router.put('/:id/archive', async (req: Request, res: Response) => {
     setAuditAfter(res, updated);
     res.json({ success: true, data: shape(updated as unknown as Record<string, unknown>) });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-announcements] archive failed:', error);
-    res.status(500).json({ success: false, error: '下线公告失败' });
+    next(new AppError('下线公告失败', { status: 500 }));
   }
 });
 
@@ -207,7 +221,7 @@ router.put('/:id', validateBody(announcementUpdateBodySchema), async (req: Reque
     const { title, body, severity, expiresAt, audience } = req.body || {};
     const titleIssue = noticeTitleError(title);
     if (titleIssue) {
-      return res.status(400).json({ success: false, error: titleIssue });
+      throw new BadRequestError(titleIssue);
     }
     if (!body || !String(body).trim()) {
       throw new BadRequestError('正文必填');
@@ -236,18 +250,22 @@ router.put('/:id', validateBody(announcementUpdateBodySchema), async (req: Reque
       return;
     }
     logger.error('[admin-announcements] update failed:', error);
-    res.status(500).json({ success: false, error: '编辑公告失败' });
+    next(new AppError('编辑公告失败', { status: 500 }));
   }
 });
 
 /** DELETE /:id — 删除 */
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (req: Request, res: Response, next) => {
   try {
     await deleteAnnouncement(req.params.id);
     res.json({ success: true });
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('[admin-announcements] delete failed:', error);
-    res.status(500).json({ success: false, error: '删除公告失败' });
+    next(new AppError('删除公告失败', { status: 500 }));
   }
 });
 

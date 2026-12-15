@@ -93,7 +93,7 @@ npm run check:build
   - 批次 1（核心 C 端）：`ai-teaching.routes.ts`、`goal-conversation.ts`、`user-agents.ts`、`user-mcp.ts` ✅
   - 批次 2（高危管理配置）：`admin/model-providers.ts`、`admin/infra-models.ts`、`admin/users.ts`、`admin/plugins.ts` ✅
   - 批次 3（其余管理与仿真路由）✅
-- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 38 个路由文件、**348 处**内联非 2xx 响应迁移（801 → 453），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，62 文件冻结，内联/裸 `throw new Error` 只降不升）。剩余 453 处主要集中在：①测试直接调用 handler 并断言 `res.statusCode` 的状态机分支（改 throw 会断测试契约）；②catch-all 5xx 与动态 status/带顶层额外字段的响应；③其余低频路由文件。后续按目录继续清零，门禁保证不反弹。
+- [~] **错误收敛**：全局 `AppError` + `toErrorPayload` 已接管错误信封；`ADMIN_SESSION_REVOKED` 稳定错误码已落地。2026-12-14 已完成 38 个路由文件、**348 处**内联非 2xx 响应迁移（801 → 453），并新增 `route-error:check` 棘轮（`backend/route-error-envelope-baseline.json`，62 文件冻结，内联/裸 `throw new Error` 只降不升）。2026-12-15 再清零 6 个文件（announcements 12、memory-review 21、notifications 16、learning-content 16、audit-logs 1、memory-traces 2），基线收缩到 **385 处 / 56 文件**（裸 throw 13 不变）；测试 harness 补 `next` 渲染统一信封。剩余集中在测试直接调用 handler 的状态机分支、catch-all 5xx 与动态 status/带顶层额外字段的响应。
 - [x] **静态门禁**：`route-input:check` 已从「文件 import 过 validation 就整文件免检」改为 **handler 级判定**（首次 `req.body` 前必须有 `validateBody/validate/parseInput` 或同语句 `schema.parse/safeParse`，含 9 例自测），基线已收缩为 0 个 handler；同时补齐 11 个漏检写接口与 9 个空壳 schema。`route-error:check`（内联错误响应 / 裸 throw 双口径）一并接入 `check:arch`。
 - [x] **路由资源收敛**：
   - [x] `bootstrap/routers.ts` 原两处 `/api/admin` catch-all 已收敛为一处：`adminDevtoolsRoutes` 改挂 `/api/admin/devtools`，路由内部路径同步去掉重复前缀，对外 URL 仍为 `/api/admin/devtools/*`；`adminPlatformRoutes` 保留唯一 `/api/admin` 挂载。
@@ -247,9 +247,9 @@ npm run check:build
 | `teaching-turn.yaml` | 35,190 字节（2026-12-15 外部重写为结构化规则） |
 | `prompts:*` 脚本 | 30 个 |
 | `backend/src/scripts/*.ts` | 58 个 |
-| 后端 lint warning 上限 | 3,515（棘轮；本轮实测 3,507） |
+| 后端 lint warning 上限 | 3,515（棘轮；2026-12-15 实测 3,499） |
 | 后端路由测试 | 87 suites / 806 tests 全绿 |
-| 路由内联非 2xx 响应 | 535 处 / 73 文件（`route-error-envelope-baseline.json` 冻结；起始 801） |
+| 路由内联非 2xx 响应 | 385 处 / 56 文件（`route-error-envelope-baseline.json` 冻结；起始 801；裸 throw 13） |
 | 共享契约域 | 4 / 4（auth、sse+ai-teaching、learning+goal、admin 聚合） |
 | 持久化后台任务 | 8 个已迁移（含 goal/async 路径生成与 teaching.material-supplement；failureAction 可序列化） |
 
@@ -337,7 +337,7 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 
 **外部 Prompt 迁移（结构化条件规则）验收**：`prompts:check` / `prompts:core:check` / `prompts:runtime-contract:check` 全绿；规则以 `{when, scope?, text}` 声明并由 loader 编译为 `〔when:…; scope:…〕` 标记。同步适配两处过期断言：`checkpoint-verdict-feedback-opening`（改为读取结构化规则并比对编译产物）与 `bubble-typography-1205`（按新措辞校验允许/禁用清单，仍锁排版纪律）。**未修改任何 prompt 内容**。
 
-**遗留**：`route-error` 基线 453/13；高密度 `any`（v4-aux-skills / ConceptConsolidator / stage-enrichment）留专项；`check-llm-call-boundary` 2 个直调暂缓；`vitest composables` 盲区、`services/` 归域、V2 `<400` 已在第二批完成（见下）。
+**遗留**：`route-error` 基线 385/13（第三批再清零 6 文件后）；高密度 `any` 仅剩 `v4-aux-skills/index.ts`(62) 专项；`check-llm-call-boundary` 2 个直调暂缓；`vitest composables` 盲区、`services/` 归域、V2 `<400`、ConceptConsolidator/stage-enrichment 类型收敛均已完成。
 
 本轮提交：`846d76cb9`（439 files，+28555/−21751），已推送 `origin develop`。
 
@@ -354,3 +354,14 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 前端全量 | ✅ 363 files / 3,208 tests；coverage thresholds 通过 |
 | 构建 | ✅ `check:build` EXIT 0 |
 | 真机 e2e（第二批） | ✅ `teaching-longcourse-e2e` EXIT 0：25 条断言全 PASS；goal 3 轮 → path ready → 第一课 6 回合收束/重放 → 第二课 3 回合；`REPORT.md` 结论 PASS |
+
+### 验证记录（2026-12-15 第三批：错误信封收敛 / any 类型收敛）
+
+| 项 | 结果 |
+|---|---|
+| 路由错误信封 | ✅ 453 → **385**（56 文件冻结，裸 throw 13 不变）；清零 announcements / memory-review / notifications / learning-content / audit-logs / memory-traces 6 个文件，测试 harness 补 `next` 渲染统一信封 |
+| `no-explicit-any` | ✅ 冻结 355 → **352**；`ConceptConsolidatorService.ts`(56) + 同名测试(40)、`stage-enrichment.ts`(43) 显式 any 清零；仅剩 `v4-aux-skills/index.ts`(62) 专项 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（lint 0 error / 3,499 warnings ≤ 3,515） |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 14 skipped（3 分片）；`coverage-merge PASS`（71.36/59.24/68.32/72.99） |
+| 构建 | ✅ `check:build` EXIT 0 |
+| 真机 e2e（第三批） | ✅ `teaching-longcourse-e2e` EXIT 0（0 条 FAIL；报告 `outputs/e2e-longcourse-20261215-101302`） |

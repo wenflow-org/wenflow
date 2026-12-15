@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14",
+  "generatedAt": "2026-12-15",
   "rule": "业务错误走 AppError + 全局 handler；路由内联 4xx/5xx 与 throw new Error 只降不升",
   "files": [
     {
@@ -18,18 +18,8 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/announcements.ts",
-      "inlineErrorResponses": 12,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/api-config.ts",
       "inlineErrorResponses": 15,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/audit-logs.ts",
-      "inlineErrorResponses": 1,
       "throwNewError": 0
     },
     {
@@ -58,23 +48,8 @@
       "throwNewError": 0
     },
     {
-      "file": "src/routes/admin/learning-content.ts",
-      "inlineErrorResponses": 16,
-      "throwNewError": 0
-    },
-    {
       "file": "src/routes/admin/mcp.ts",
       "inlineErrorResponses": 15,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/memory-review.ts",
-      "inlineErrorResponses": 21,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/memory-traces.ts",
-      "inlineErrorResponses": 2,
       "throwNewError": 0
     },
     {
@@ -85,11 +60,6 @@
     {
       "file": "src/routes/admin/model-registry.ts",
       "inlineErrorResponses": 1,
-      "throwNewError": 0
-    },
-    {
-      "file": "src/routes/admin/notifications.ts",
-      "inlineErrorResponses": 16,
       "throwNewError": 0
     },
     {

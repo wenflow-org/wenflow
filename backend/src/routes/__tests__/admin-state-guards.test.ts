@@ -61,6 +61,7 @@ jest.mock('../../utils/test-account', () => ({ buildRealUserWhere: jest.fn().moc
 
 require('../admin/announcements')
 require('../admin/learning-content')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 function createResponse() {
   const res: any = {
@@ -78,7 +79,13 @@ async function run(key: string, params: Record<string, unknown> = {}) {
   const handler = stack[stack.length - 1]
   const req: any = { params, body: {}, user: { userId: 'admin_test' }, query: {} }
   const res = createResponse()
-  await handler(req, res)
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
+  await handler(req, res, next)
   return res
 }
 

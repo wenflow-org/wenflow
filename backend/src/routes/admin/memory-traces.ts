@@ -3,6 +3,7 @@ import { checkIsAdmin } from '../../services/admin/admin-access.service';
 import { listAdminMemoryTraces } from '../../services/memory/memory-trace.service';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { fsrsRetrievability, type FsrsMemoryState } from '../../services/memory/fsrs';
+import { AppError, ForbiddenError, isAppError } from '../../core/app-error';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -17,11 +18,11 @@ router.use(authMiddleware);
  * - limit?: 返回条数（默认 50，上限 200）
  * - includeVirtual?: 'true' 时包含虚拟学习者（默认排除）
  */
-router.get('/', async (req, res) => {
+router.get('/', async (req, res, next) => {
   try {
     const allowed = await checkIsAdmin(req.user?.userId);
     if (!allowed) {
-      return res.status(403).json({ success: false, error: { message: '需要管理员权限' } });
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.query.userId as string | undefined;
@@ -50,8 +51,12 @@ router.get('/', async (req, res) => {
     });
 
     return res.json({ success: true, data: { total: rows.length, rows } });
-  } catch (error: any) {
-    return res.status(500).json({ success: false, error: { message: error.message || '获取记忆痕迹失败' } });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error && error.message ? error.message : '获取记忆痕迹失败', { status: 500 }));
   }
 });
 

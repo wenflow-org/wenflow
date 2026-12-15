@@ -25,7 +25,7 @@
 - [x] `teaching.material-supplement` 迁 durable 队列（2026-12-14）
 - [x] 队列 P0：心跳 catch / 租约毒丸 / stop 生效 / failed 幂等键复活
 - [ ] 精简 LeaseGuard 与 `wake-hanging-sessions` 补丁（队列已迁 8 个 jobType；仍剩 22 处 `runBackgroundTask`）
-- [~] 路由错误信封：801 → 453（62 文件冻结）；剩余集中在“测试直接调用 handler 断言 status”的分支与 catch-all 5xx，继续按目录下降
+- [~] 路由错误信封：801 → 385（56 文件冻结，裸 throw 13）；本批清零 announcements(12)、memory-review(21)、notifications(16)、learning-content(16)、audit-logs(1)、memory-traces(2)，测试 harness 补 `next` 渲染统一信封
 - [x] `route-input:check` 改 handler 级判定，基线 0 豁免；补 11 个写接口 + 9 个空壳 schema
 - [x] contracts 后端真实消费：SSE / learning / goal / admin 四域 `import type` 接入
 
@@ -45,7 +45,7 @@
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [ ] `check-llm-call-boundary` 2 个业务层直调（`teaching-checkpoint.ts`、`subtask-material-completeness.ts`）——改 `callPrompt` 需新增 manifest，暂缓
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [x] `no-explicit-any` 冻结：373 → 355（清理 18 个文件，全部降到 0，typecheck/lint/jest 通过）；v4-aux-skills(70)、stage-enrichment(44)、ConceptConsolidator(56) 属泛型 plumbing，留专项
+- [x] `no-explicit-any` 冻结：373 → 352（累计 20 个文件清零；本批 ConceptConsolidatorService 56 + 其测试 40、stage-enrichment 43 清零，对应冻结条目移除）；仅剩 `v4-aux-skills/index.ts`(62) 留专项
 - [ ] `tsconfig.build.json` 分步开 `noImplicitAny` → `strict`
 
 ### A4. Phase 4（Prompt 除外）
@@ -93,4 +93,5 @@
    - 环境坑：隔离库快照缺 `20261214150000_background_jobs` 迁移，先 `prisma migrate deploy` 才跑通；本地 `dev.db` 同样滞后，重启 `npm run dev` 会自动补齐。
 5. [x] 已提交并推送 `origin develop`：`846d76cb9`（439 files，+28555/−21751）。
 6. [x] 第二批（2026-12-15）：`vitest` composables 覆盖、`services/` 54 文件归域、V2 模板拆 `LearningTutorStage`（303 行）、SSRF 路由级单测；双端全量/构建/真机 e2e（25 断言 PASS）全绿。
-7. [ ] 剩余：route-error 基线（453/13）继续下降、高密度 `any`、死脚本/CSS Token 整理。
+7. [x] 第三批（2026-12-15）：route-error 453→385（56 文件，6 文件清零）；`no-explicit-any` 355→352（ConceptConsolidator 56+测试 40、stage-enrichment 43 清零）。
+8. [ ] 剩余：`v4-aux-skills` 62 处 any 专项、`check-llm-call-boundary` 2 直调、死脚本/CSS Token 整理（CSS 已确认 --wf-* 单源别名体系，无第二语言需折）。
