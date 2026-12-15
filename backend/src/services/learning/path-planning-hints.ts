@@ -87,12 +87,12 @@ export function derivePlanningHints(
   narrowScopeSignal?: boolean | null
 ): PlanningHints {
   // R8：deadlineDate 是唯一日历权威；有截止时按截止日定节奏档，无截止时不把相对周期当硬约束。
-  const r8TimeShape = hasR8TimeShape(timeDimensions as Record<string, any> | null | undefined);
+  const r8TimeShape = hasR8TimeShape(timeDimensions as Record<string, unknown> | null | undefined);
   const objectiveScopeHoursNum = positiveFinite(
-    (timeDimensions as any)?.objectiveScopeHours,
+    timeDimensions?.objectiveScopeHours,
     MAX_OBJECTIVE_SCOPE_HOURS,
   );
-  const deadlineDate = normalizeDeadlineDate((timeDimensions as any)?.deadlineDate);
+  const deadlineDate = normalizeDeadlineDate(timeDimensions?.deadlineDate);
   const deadlineWeeks = inferWeeksUntilDeadline(deadlineDate);
   // 注意：deadlineDate 已给但已过期时 deadlineWeeks 也是 null；此时应取最紧档，而不是回退宽松档。
   const paceSignal: PlanningPaceSignal = deadlineDate !== null
@@ -215,7 +215,7 @@ export function derivePlanningHints(
   // 正则只认阿拉伯数字 → 回退默认档 [30,120]，本该 [45,120]，整条路径排了 90min 课）。
   // 解析实现与默认值统一在 services/learning/capacity-authority.ts（#106）。
   const parsedSessionMinutes = parseSessionMinutes(timePerSession);
-  const sessionLengthSource = inferSessionLengthSource(timePerSession, timeDimensions as Record<string, any> | null | undefined);
+  const sessionLengthSource = inferSessionLengthSource(timePerSession, timeDimensions as Record<string, unknown> | null | undefined);
 
   // 2026-09-28 R2（rw-school-15 案例：20min 早读被排 30min 课）：上界不得突破会话时长——
   // 「每步一次坐完」的硬约束优先于「任务别太小」的下限偏好。
@@ -502,10 +502,10 @@ export function derivePlanningHints(
   // objective 存在时预算**直接取 objective×1.5**；日历/节奏乘法（estimatedHoursTotalPreScope）
   // 只进 budgetDerivation.legacyArithmeticHours 做诊断，不再参与 min/floor（R8 核心）。
   // legacy 锚（含 R7-4 污染检测/双证据兜底）只在 objective 缺失时启用，既有语义原样保留。
-  const scopeAnchorHoursNum = positiveFinite((timeDimensions as any)?.scopeAnchorHours);
+  const scopeAnchorHoursNum = positiveFinite(timeDimensions?.scopeAnchorHours);
   const anchorPresent = scopeAnchorHoursNum !== null;
-  const calendarCapacityNum = positiveFinite((timeDimensions as any)?.calendarCapacityHours);
-  const estimatedHoursSeed = Number((timeDimensions as any)?.estimatedHours);
+  const calendarCapacityNum = positiveFinite(timeDimensions?.calendarCapacityHours);
+  const estimatedHoursSeed = Number(timeDimensions?.estimatedHours);
   // 体量证据：自报学时优先；缺失时用课次算术（totalSessions×单次分钟）——两者都没有才算无证据
   // （独立审查 H2：此前 estH 缺失被无条件当成「日历驱动」，会把 60h 真实课表砍到 15h）。
   const hoursEvidence = Number.isFinite(estimatedHoursSeed) && estimatedHoursSeed > 0

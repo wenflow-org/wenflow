@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from 'crypto';
 import {
   GOAL_MATERIAL_ATTACH_LIMIT,
@@ -110,7 +109,35 @@ interface GoalConversationOptions {
  * 4. 用户参与：方案轮廓先确认，再生成详细路径
  */
 
-export async function regeneratePathImpl(this: any, 
+type GeneratedLearningPathResult = {
+  id?: string;
+  status?: string;
+  name?: string;
+  [key: string]: unknown;
+} | null;
+
+type GoalConversationQueriesHost = {
+  updateConversationLifecycle(
+    conversationId: string,
+    stage: 'understanding' | 'proposing' | 'ready' | 'completed',
+    options?: {
+      status?: string;
+      completedAt?: Date | null;
+      learningPathId?: string | null;
+      learningPath?: { id: string; status?: string } | null;
+      appendMessage?: { role: 'user' | 'ai'; content: string } | Array<{ role: 'user' | 'ai'; content: string }>;
+      mutateCollectedData?: (data: Record<string, unknown>) => void;
+      expectedRevision?: number;
+    }
+  ): Promise<boolean>;
+  generateLearningPath(
+    conversation: unknown,
+    aiResponse: unknown,
+    systemPromptOverrides?: GoalConversationOptions['systemPromptOverrides']
+  ): Promise<GeneratedLearningPathResult>;
+};
+
+export async function regeneratePathImpl(this: GoalConversationQueriesHost, 
     conversationId: string,
     userId: string,
     adjustments?: string,
@@ -141,7 +168,7 @@ export async function regeneratePathImpl(this: any,
       await this.updateConversationLifecycle(conversationId, 'proposing', {
         status: 'active',
         completedAt: null,
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData.understanding = understanding;
         }
       });
@@ -181,7 +208,7 @@ export async function regeneratePathImpl(this: any,
           ? { id: learningPath.id, status: learningPath.status }
           : null,
         mutateCollectedData: learningPath?.id
-          ? (currentData) => markGoalTerminal(currentData, 'path_bound')
+          ? (currentData: Record<string, unknown>) => markGoalTerminal(currentData, 'path_bound')
           : undefined,
       });
 
@@ -217,7 +244,7 @@ export async function regeneratePathImpl(this: any,
   /**
    * 删除/重置对话（允许用户重新开始）
    */
-export async function deleteConversationImpl(this: any, conversationId: string, userId: string) {
+export async function deleteConversationImpl(this: unknown, conversationId: string, userId: string) {
     try {
       const conversation = await prisma.goal_conversations.findFirst({
         where: { id: conversationId, userId }
@@ -245,7 +272,7 @@ export async function deleteConversationImpl(this: any, conversationId: string, 
   /**
    * 获取对话会话详情
    */
-export async function getConversationImpl(this: any, conversationId: string, userId: string) {
+export async function getConversationImpl(this: unknown, conversationId: string, userId: string) {
     const conversation = await prisma.goal_conversations.findFirst({
       where: { id: conversationId, userId }
     });
@@ -327,7 +354,7 @@ export async function getConversationImpl(this: any, conversationId: string, use
   /**
    * 快速生成学习路径（跳过对话，用于测试）- 新格式返回
    */
-export async function quickGeneratePathImpl(this: any, userId: string, params: {
+export async function quickGeneratePathImpl(this: GoalConversationQueriesHost, userId: string, params: {
     goal: string;
     level: string;
     timePerDay: string;
@@ -365,7 +392,7 @@ export async function quickGeneratePathImpl(this: any, userId: string, params: {
     };
 
     // 直接调用生成学习路径（使用新格式）
-    const pathResult = await this.generateLearningPath(mockConversation as any, {
+    const pathResult = await this.generateLearningPath(mockConversation, {
       userVisible: '快速生成学习路径完成！',
       internal: {
         core: {

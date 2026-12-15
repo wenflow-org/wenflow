@@ -28,8 +28,16 @@ import {
 } from './sqlite-database';
 
 interface BackupLike {
-  step(pages: number, callback: (error: any, done: boolean) => void): void;
+  step(pages: number, callback: (error: unknown, done: boolean) => void): void;
   finish(callback: () => void): void;
+}
+
+type DatabaseWithBackup = sqlite3.Database & {
+  backup(destinationPath: string, callback: (error: Error | null) => void): BackupLike;
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
 export interface BackupDatabaseManifest {
@@ -117,7 +125,7 @@ export async function backupSqliteOnline(
   let backupFinished = false;
   try {
     backup = await new Promise<BackupLike>((resolveBackup, reject) => {
-      const instance: BackupLike = (database as any).backup(destinationPath, (error: Error | null) => {
+      const instance: BackupLike = (database as DatabaseWithBackup).backup(destinationPath, (error: Error | null) => {
         if (error) reject(error);
         else resolveBackup(instance);
       });
@@ -127,13 +135,14 @@ export async function backupSqliteOnline(
       if (Date.now() >= deadline) throw new Error('SQLite 在线备份超时');
       try {
         completed = await new Promise<boolean>((resolveStep, reject) => {
-          backup!.step(pagesPerStep, (error: any, done: boolean) => {
+          backup!.step(pagesPerStep, (error, done) => {
             if (error) reject(error);
             else resolveStep(done);
           });
         });
-      } catch (error: any) {
-        if (error?.errno !== sqlite3.BUSY && error?.errno !== sqlite3.LOCKED) throw error;
+      } catch (error) {
+        const errno = (error as { errno?: unknown } | null)?.errno;
+        if (errno !== sqlite3.BUSY && errno !== sqlite3.LOCKED) throw error;
         await sleep(50);
       }
     }
@@ -264,37 +273,45 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   }
 }
 
-function assertSafeManifest(manifest: any): asserts manifest is DatabaseBackupManifest {
-  if (!manifest || manifest.schemaVersion !== 'wenflow-sqlite-backup/v1'
-    || manifest.method !== 'sqlite-online-backup' || manifest.pairAtomic !== false
-    || !Array.isArray(manifest.databases)
-    || (manifest.databases.length !== 2 && manifest.databases.length !== 3)) {
+function assertSafeManifest(manifest: unknown): asserts manifest is DatabaseBackupManifest {
+  const candidate = asRecord(manifest);
+  if (!manifest || typeof manifest !== 'object' || candidate.schemaVersion !== 'wenflow-sqlite-backup/v1'
+    || candidate.method !== 'sqlite-online-backup' || candidate.pairAtomic !== false
+    || !Array.isArray(candidate.databases)
+    || (candidate.databases.length !== 2 && candidate.databases.length !== 3)) {
     throw new Error('备份 manifest 格式无效');
   }
-  const roles = new Set(manifest.databases.map((database: any) => database.role));
-  if (!roles.has('main') || !roles.has('system') || roles.size !== manifest.databases.length) {
+  const roles = new Set(candidate.databases.map((database) => asRecord(database).role));
+  if (!roles.has('main') || !roles.has('system') || roles.size !== candidate.databases.length) {
     throw new Error('备份 manifest 缺少主库或 System DB');
   }
-  for (const database of manifest.databases) {
-    if (!['main', 'system', 'telemetry'].includes(database.role)
-      || database.file !== `${database.role}.db`
-      || !/^[a-f0-9]{64}$/.test(database.sha256)
-      || !Number.isSafeInteger(database.bytes) || database.bytes <= 0
-      || !Array.isArray(database.migrations) || database.migrations.length === 0
-      || database.migrations.some((migration: any) =>
-        !migration || typeof migration.name !== 'string' || !/^\d{14}_[A-Za-z0-9_-]+$/.test(migration.name)
-        || typeof migration.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(migration.checksum))) {
+  for (const database of candidate.databases) {
+    const row = asRecord(database);
+    if (!['main', 'system', 'telemetry'].includes(String(row.role))
+      || row.file !== `${String(row.role)}.db`
+      || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256)
+      || typeof row.bytes !== 'number' || !Number.isSafeInteger(row.bytes) || row.bytes <= 0
+      || !Array.isArray(row.migrations) || row.migrations.length === 0
+      || row.migrations.some((migration) => {
+        const entry = asRecord(migration);
+        return !migration || typeof entry.name !== 'string' || !/^\d{14}_[A-Za-z0-9_-]+$/.test(entry.name)
+          || typeof entry.checksum !== 'string' || !/^[a-f0-9]{64}$/.test(entry.checksum);
+      })) {
       throw new Error('备份 manifest 数据库条目无效');
     }
   }
-  if (!manifest.keyring || manifest.keyring.exported !== false
-    || typeof manifest.keyring.currentKeyId !== 'string' || !manifest.keyring.currentKeyId
-    || !Array.isArray(manifest.keyring.keys) || manifest.keyring.keys.length === 0
-    || manifest.keyring.keys.some((key: any) =>
-      !key || typeof key.keyId !== 'string'
-      || typeof key.fingerprint !== 'string'
-      || !/^sha256:[a-f0-9]{64}$/.test(key.fingerprint))
-    || !manifest.keyring.keys.some((key: any) => key.keyId === manifest.keyring.currentKeyId)) {
+  const keyring = asRecord(candidate.keyring);
+  const keys = Array.isArray(keyring.keys) ? keyring.keys : [];
+  if (!candidate.keyring || keyring.exported !== false
+    || typeof keyring.currentKeyId !== 'string' || !keyring.currentKeyId
+    || !Array.isArray(keyring.keys) || keys.length === 0
+    || keys.some((key) => {
+      const entry = asRecord(key);
+      return !key || typeof entry.keyId !== 'string'
+        || typeof entry.fingerprint !== 'string'
+        || !/^sha256:[a-f0-9]{64}$/.test(entry.fingerprint);
+    })
+    || !keys.some((key) => asRecord(key).keyId === keyring.currentKeyId)) {
     throw new Error('备份 manifest Keyring 指纹无效');
   }
 }

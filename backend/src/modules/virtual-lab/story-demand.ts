@@ -28,8 +28,25 @@ function asText(value: unknown): string {
   return value.trim();
 }
 
-function pickGoalSeed(story: any): { surfaceGoal: string; realProblem: string } {
-  const seed = story?.goalSeed && typeof story.goalSeed === 'object' ? story.goalSeed : null;
+interface StoryDemandRecord {
+  storyId?: unknown;
+  id?: unknown;
+  visibleOpening?: unknown;
+  triggerEvent?: unknown;
+  storyTriggerEvent?: unknown;
+  outline?: unknown;
+  storyOutline?: unknown;
+  goalSeed?: unknown;
+  surfaceGoal?: unknown;
+  realProblem?: unknown;
+}
+
+function asStoryRecord(value: unknown): StoryDemandRecord | null {
+  return value && typeof value === 'object' ? value as StoryDemandRecord : null;
+}
+
+function pickGoalSeed(story: StoryDemandRecord | null): { surfaceGoal: string; realProblem: string } {
+  const seed = asStoryRecord(story?.goalSeed);
   return {
     surfaceGoal: asText(seed?.surfaceGoal),
     realProblem: asText(seed?.realProblem),
@@ -41,10 +58,10 @@ function pickGoalSeed(story: any): { surfaceGoal: string; realProblem: string } 
  * 优先级：可见开场 → 故事表面目标 → 真实问题 → 触发事件/大纲 → 画像长期倾向（兜底）。
  */
 export function resolveStorySessionDemand(params: {
-  story?: any | null;
+  story?: unknown | null;
   profileLearningGoal?: string | null;
 }): StoryDemandResolution {
-  const story = params.story && typeof params.story === 'object' ? params.story : null;
+  const story = asStoryRecord(params.story);
   const storyId = asText(story?.storyId || story?.id) || null;
   const { surfaceGoal, realProblem } = pickGoalSeed(story);
 

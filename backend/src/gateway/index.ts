@@ -13,12 +13,18 @@ import { getAPIGateway } from './api-gateway';
 import { getRequestContext, runWithContext } from './api-gateway/context';
 import { logger } from '../utils/logger';
 import {
+  AgentDefinition,
   AgentInput,
   AgentOutput,
   AgentContext,
   AgentExecutionRequest,
   AgentExecutionResult
 } from '../agents/protocol';
+import type { SkillDefinition, SkillExecutionOptions, SkillExecutionResult } from '../skills/protocol';
+import type { SkillHandler } from '../skills/executor';
+import type { AgentMatchRule, AgentRegistration } from './registries/agent-registry';
+import type { SkillMatchRule, SkillRegistration } from './registries/skill-registry';
+import type { ChatRequest } from './api-gateway/types';
 import { normalizeAgentOutput } from '../agents/output-normalizer';
 import { executeSkillHandler } from '../skills/executor';
 import { assertSkillPluginEnabled } from '../skills/plugin-gate';
@@ -65,8 +71,8 @@ export class EduClawGateway {
     };
 
     // 初始化组件
-    this.agentRegistry = new AgentRegistry(systemPrisma as any);
-    this.skillRegistry = new SkillRegistry(systemPrisma as any);
+    this.agentRegistry = new AgentRegistry(systemPrisma);
+    this.skillRegistry = new SkillRegistry(systemPrisma);
   }
 
   // ============ Agent 相关方法 ============
@@ -75,7 +81,7 @@ export class EduClawGateway {
    * 注册 Agent
    */
   async registerAgent(
-    definition: any,
+    definition: AgentDefinition,
     handler?: (input: AgentInput, context: AgentContext) => Promise<AgentOutput>
   ): Promise<string> {
     return this.agentRegistry.register(definition, handler);
@@ -84,14 +90,14 @@ export class EduClawGateway {
   /**
    * 匹配 Agent
    */
-  matchAgents(rule: any): any[] {
+  matchAgents(rule: AgentMatchRule): AgentRegistration[] {
     return this.agentRegistry.match(rule);
   }
 
   /**
    * 获取 Agent
    */
-  getAgent(agentId: string): any {
+  getAgent(agentId: string): AgentRegistration | undefined {
     return this.agentRegistry.get(agentId);
   }
 
@@ -100,28 +106,28 @@ export class EduClawGateway {
   /**
    * 注册 Skill
    */
-  async registerSkill(definition: any, handler?: (input: any) => Promise<any>): Promise<string> {
+  async registerSkill(definition: SkillDefinition, handler?: SkillHandler): Promise<string> {
     return this.skillRegistry.register(definition, handler);
   }
 
   /**
    * 获取 Skill
    */
-  getSkill(skillName: string): any {
+  getSkill(skillName: string): SkillRegistration | undefined {
     return this.skillRegistry.get(skillName);
   }
 
   /**
    * 匹配 Skill
    */
-  matchSkills(rule: any): any[] {
+  matchSkills(rule: SkillMatchRule): SkillRegistration[] {
     return this.skillRegistry.match(rule);
   }
 
   /**
    * 执行 Skill
    */
-  async executeSkill(skillName: string, input: any, options?: import('../skills/protocol').SkillExecutionOptions): Promise<any> {
+  async executeSkill(skillName: string, input: unknown, options?: SkillExecutionOptions): Promise<SkillExecutionResult> {
     const registration = this.skillRegistry.get(skillName);
 
     if (!registration) {
@@ -142,8 +148,11 @@ export class EduClawGateway {
         : await executeSkillHandler(registration.definition, input, registration.handler);
       this.skillRegistry.recordExecution(skillName, true, result.duration);
       return result;
-    } catch (error: any) {
-      this.skillRegistry.recordExecution(skillName, false, error?.skillDurationMs || 0);
+    } catch (error) {
+      const durationMs = error && typeof error === 'object'
+        ? Number((error as { skillDurationMs?: unknown }).skillDurationMs) || 0
+        : 0;
+      this.skillRegistry.recordExecution(skillName, false, durationMs);
       throw error;
     }
   }
@@ -153,7 +162,7 @@ export class EduClawGateway {
   /**
    * AI 聊天（通过 APIGateway）
    */
-  async chat(messages: any[], options?: { temperature?: number; maxTokens?: number; agentId?: string; userId?: string }): Promise<string> {
+  async chat(messages: ChatRequest['messages'], options?: { temperature?: number; maxTokens?: number; agentId?: string; userId?: string }): Promise<string> {
     const gateway = getAPIGateway();
     const caller = {
       agentId: options?.agentId || 'gateway',

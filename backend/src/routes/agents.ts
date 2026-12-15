@@ -2,15 +2,16 @@
  * Agent API 路由（仅保留 /list，供前端模型配置页使用）
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { getGateway } from '../gateway';
+import { AppError, isAppError } from '../core/app-error';
 
 const router = Router();
 
 /**
  * 获取所有 Agent 列表
  */
-router.get('/list', async (_req: Request, res: Response) => {
+router.get('/list', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const gateway = getGateway();
     const agents = gateway.matchAgents({});
@@ -29,10 +30,11 @@ router.get('/list', async (_req: Request, res: Response) => {
       }))
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'Unknown error', { status: 500, expose: true }));
   }
 });
 

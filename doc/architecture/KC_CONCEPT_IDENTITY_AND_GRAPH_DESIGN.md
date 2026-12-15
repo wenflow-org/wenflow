@@ -250,7 +250,7 @@ const gaps = upstream.filter((node) => isWeak(traceByConceptId.get(node.conceptI
 | 能力 | 位置 |
 |---|---|
 | 可丢弃学习者端到端驱动（断点续跑/不烧日/自动清理） | `src/scripts/simulate-learner-e2e.ts` |
-| 纯函数判定层（就绪/退避/终局分类） | `src/services/virtual-lab/run-harness.ts` |
+| 纯函数判定层（就绪/退避/终局分类） | `src/modules/virtual-lab/services/run-harness.ts` |
 | 逐日推进（重放业务时间戳，不 mock 时钟） | `POST /api/admin/virtual-learners/sessions/:id/advance-day`（`virtual-learners.assisted-simulation.ts`） |
 | 模拟时钟读取 | `GET .../simulation-clock`（`virtual-learners.session-lifecycle.ts`） |
 | **每日只读聚合（核心观测量）** | `GET .../day-timeline`（`virtual-learners.session-lifecycle.ts`）→ `dayLoad` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota` / `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}` |

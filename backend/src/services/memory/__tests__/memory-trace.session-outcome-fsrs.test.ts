@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * FSRS 通电（2026-10-07，P1-10 根因）：
  * - `recordSessionOutcome` 对有证据的看板项传 `fsrsGrade` → 经 `fsrsSchedule` 写原生四元组；
@@ -12,48 +11,87 @@ const mockFindUnique = jest.fn()
 const mockUpsert = jest.fn()
 let nowIso = '2026-10-07T02:00:00.000Z'
 
+interface MockPrismaClient {
+  memory_traces: { findUnique: jest.Mock; upsert: jest.Mock };
+  learner_evidence: { findMany: jest.Mock; create: jest.Mock; createMany: jest.Mock };
+  $transaction?: (fn: (client: MockPrismaClient) => unknown) => unknown;
+}
+
+type TraceRow = {
+  [key: string]: unknown;
+  id?: string;
+  userId?: string;
+  conceptKey?: string;
+  masteryScore?: number;
+  stability?: string;
+  lastSeenAt: string | number | Date;
+  dueAt: string | number | Date;
+  extractionCount?: number;
+  fsrsStability?: number | null;
+  fsrsDifficulty?: number | null;
+  fsrsLapses?: number | null;
+  fsrsReps?: number | null;
+  source?: string;
+};
+
+type EvidenceCreateArgs = { data?: Record<string, unknown> };
+
+type UpsertArgs = {
+  create: Record<string, unknown>;
+  update: Record<string, unknown>;
+};
+
+function mockDb(): MockPrismaClient {
+  return (jest.requireMock('../../../config/database') as { default: MockPrismaClient }).default;
+}
+
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   // findMany：证据幂等预查（2026-10-13 修「一条冲突整批丢」）默认无已存在行
   // create：有 sessionId 时逐行落证据（确定性 id 即并发幂等门，2026-12-02）；
   // $transaction：生产实现把证据插入与痕迹更新放在同一事务里，测试直接以同一 client 回调执行。
   default: (() => {
-    const client: any = {
+    const client: MockPrismaClient = {
       memory_traces: { findUnique: mockFindUnique, upsert: mockUpsert },
       learner_evidence: {
         findMany: jest.fn(async () => []),
-        create: jest.fn(async (args: any) => args?.data ?? {}),
+        create: jest.fn(async (args: EvidenceCreateArgs) => args?.data ?? {}),
         createMany: jest.fn(async () => ({ count: 0 })),
       },
     };
-    client.$transaction = (fn: any) => fn(client);
+    client.$transaction = (fn) => fn(client);
     return client;
   })(),
 }))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
-jest.mock('../../virtual-lab/simulation-clock-context', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulation-clock-context', () => ({
   simulatedNowOr: () => new Date(nowIso),
 }))
 jest.mock('../../learner/concept-registry.service', () => ({
   conceptRegistryService: { resolveConcept: jest.fn().mockResolvedValue(null) },
 }))
 
-import { memoryTraceService } from '../memory-trace.service'
+import { memoryTraceService, type SessionKnowledgeOutcome } from '../memory-trace.service'
 
 /** 最小内存痕迹存储：把 upsert 的 create/update 语义落到一行，支撑连续两节模拟调度 */
-function installStatefulStore(initial: any | null) {
-  let row = initial
+function installStatefulStore(initial: TraceRow | null) {
+  let row = initial as TraceRow
   mockFindUnique.mockImplementation(async () => row)
-  mockUpsert.mockImplementation(async (args: any) => {
+  mockUpsert.mockImplementation(async (args: UpsertArgs) => {
     if (!row) {
-      row = { ...args.create, id: 'mt-test' }
+      row = { ...args.create, id: 'mt-test' } as TraceRow
     } else {
-      const next: any = { ...row }
+      const next: TraceRow = { ...row }
       for (const [key, value] of Object.entries(args.update)) {
-        if (value && typeof value === 'object' && (value as any).increment !== undefined) {
-          next[key] = (next[key] ?? 0) + (value as any).increment
+        if (value && typeof value === 'object') {
+          const increment = (value as { increment?: unknown }).increment
+          if (increment !== undefined) {
+            next[key] = ((next[key] as number | null | undefined) ?? 0) + (increment as number)
+          } else {
+            next[key] = value
+          }
         } else if (value !== undefined) {
           next[key] = value
         }
@@ -104,19 +142,19 @@ describe('recordSessionOutcome：有证据项写原生 FSRS 四元组（P1-10）
   })
 
   it('pending / review / 无进度（progress=0）/ 非法状态 → 不写任何 fsrs* 键（宁缺勿滥）', async () => {
-    const cases: Array<{ status: any; progress: number }> = [
+    const cases: Array<{ status: string; progress: number }> = [
       { status: 'pending', progress: 0 },
       { status: 'pending', progress: 60 },   // 未开始的概念不该被记成复习失败
       { status: 'review', progress: 50 },    // 到期复习点由复习事件链单一写入
       { status: 'mastered', progress: 0 },   // 有状态无进度变化
       { status: 'learning', progress: 0 },
-      { status: 'bogus' as any, progress: 80 },
+      { status: 'bogus', progress: 80 },
     ]
     for (const item of cases) {
       jest.clearAllMocks()
       mockFindUnique.mockResolvedValue(null)
       mockUpsert.mockResolvedValue({})
-      await memoryTraceService.recordSessionOutcome('u1', [{ name: `c-${item.status}-${item.progress}`, ...item }], 'derived')
+      await memoryTraceService.recordSessionOutcome('u1', [{ name: `c-${item.status}-${item.progress}`, status: item.status as SessionKnowledgeOutcome['status'], progress: item.progress }], 'derived')
       const args = mockUpsert.mock.calls[0][0]
       // create 分支的既有行为：无 grade 时四列显式写 null（逐字不变）；update 分支则完全不带键
       expect(args.create.fsrsStability).toBeNull()
@@ -141,8 +179,8 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
   })
 
   it('逐项落证据（去重同名、confidence 0.6、挂 sessionId/pathId、payload 带 grade）', async () => {
-    const create = jest.fn(async (args: any) => args?.data ?? {})
-    const db = (jest.requireMock('../../../config/database') as any).default
+    const create = jest.fn(async (args: EvidenceCreateArgs) => args?.data ?? {})
+    const db = mockDb()
     db.learner_evidence.create = create
     mockFindUnique.mockResolvedValue(null)
     mockUpsert.mockResolvedValue({})
@@ -158,9 +196,9 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
     )
     expect(count).toBe(3)
     expect(create).toHaveBeenCalledTimes(2)
-    const rows = create.mock.calls.map((call: any[]) => call[0].data)
+    const rows = create.mock.calls.map((call) => call[0].data as { evidenceKey?: string; payload: string })
     expect(rows).toHaveLength(2) // 同名概念只留一行
-    const closure = rows.find((r: any) => r.evidenceKey === 'session:outcome:闭包')
+    const closure = rows.find((r) => r.evidenceKey === 'session:outcome:闭包')!
     expect(closure).toEqual(expect.objectContaining({
       evidenceType: 'session:outcome',
       userId: 'u1',
@@ -170,16 +208,16 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
     }))
     const payload = JSON.parse(closure.payload)
     expect(payload).toEqual(expect.objectContaining({ conceptKey: '闭包', status: 'mastered', fsrsGrade: 4 }))
-    const pending = rows.find((r: any) => r.evidenceKey === 'session:outcome:词法作用域')
+    const pending = rows.find((r) => r.evidenceKey === 'session:outcome:词法作用域')!
     expect(JSON.parse(pending.payload).fsrsGrade).toBeNull() // 无证据项 grade=null（宁缺勿滥镜像）
   })
 
   it('同会话已有 outcome 证据：后续回合只更新掌握度，不再累计 extractionCount、不重复落证据', async () => {
-    const create = jest.fn(async (args: any) => args?.data ?? {})
+    const create = jest.fn(async (args: EvidenceCreateArgs) => args?.data ?? {})
     const findMany = jest.fn(async () => [
       { id: 'lev_out_sess-9_闭包', evidenceKey: 'session:outcome:闭包' },
     ])
-    const db = (jest.requireMock('../../../config/database') as any).default
+    const db = mockDb()
     db.learner_evidence.create = create
     db.learner_evidence.findMany = findMany
     mockFindUnique.mockResolvedValue({
@@ -205,15 +243,15 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
   })
 
   it('并发写入者已落证据（P2002）→ 本次不计数、不推进 FSRS，证据插入失败不连坐其它概念', async () => {
-    const create = jest.fn(async (args: any) => {
+    const create = jest.fn(async (args: EvidenceCreateArgs) => {
       if (args?.data?.evidenceKey === 'session:outcome:闭包') {
-        const error: any = new Error('Unique constraint failed')
+        const error = new Error('Unique constraint failed') as Error & { code?: string }
         error.code = 'P2002'
         throw error
       }
       return args?.data ?? {}
     })
-    const db = (jest.requireMock('../../../config/database') as any).default
+    const db = mockDb()
     db.learner_evidence.create = create
     db.learner_evidence.findMany = jest.fn(async () => [])
     mockFindUnique.mockResolvedValue(null)
@@ -228,19 +266,19 @@ describe('recordSessionOutcome：session:outcome 证据补齐（B2 第二步，�
       'derived', 'accurate', 'path-1', 'sess-9',
     )
     expect(create).toHaveBeenCalledTimes(2)
-    const closureArgs = mockUpsert.mock.calls.find((call: any[]) =>
+    const closureArgs = mockUpsert.mock.calls.find((call) =>
       call[0].where.userId_conceptKey.conceptKey === '闭包')[0]
     // 输掉唯一键竞争的一次：只更新掌握度
     expect(closureArgs.update).not.toHaveProperty('extractionCount')
     expect(closureArgs.update).not.toHaveProperty('fsrsStability')
     // 另一个概念照常落库/计数（不被 P2002 连坐）
-    const otherArgs = mockUpsert.mock.calls.find((call: any[]) =>
+    const otherArgs = mockUpsert.mock.calls.find((call) =>
       call[0].where.userId_conceptKey.conceptKey === '词法作用域')[0]
     expect(otherArgs.update).toHaveProperty('extractionCount')
   })
 
   it('证据落库失败不阻断痕迹回写（返回 count 照常）', async () => {
-    const db = (jest.requireMock('../../../config/database') as any).default
+    const db = mockDb()
     db.learner_evidence.createMany = jest.fn(async () => { throw new Error('db busy') })
     mockFindUnique.mockResolvedValue(null)
     mockUpsert.mockResolvedValue({})
@@ -326,7 +364,7 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
   })
 
   it('证据普通写库失败（非 P2002）时不推进 FSRS，串行重试成功时只推进一次', async () => {
-    const dbMock = jest.requireMock('../../../config/database').default as any
+    const dbMock = mockDb()
     const createMock = dbMock.learner_evidence.create as jest.Mock
     const findManyMock = dbMock.learner_evidence.findMany as jest.Mock
     const getRow = installStatefulStore(null)
@@ -334,7 +372,12 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     findManyMock.mockResolvedValue([])
     createMock
       .mockRejectedValueOnce(new Error('SQLITE_BUSY'))
-      .mockImplementationOnce(async (args: any) => args?.data ?? {})
+      .mockImplementationOnce(async (args: unknown) => {
+        if (args && typeof args === 'object' && 'data' in args) {
+          return (args as { data?: unknown }).data ?? {};
+        }
+        return {};
+      })
 
     // 第 1 次：证据写库普通失败 → 不得推进 FSRS，也不得累计 extractionCount
     await memoryTraceService.recordSessionOutcome(

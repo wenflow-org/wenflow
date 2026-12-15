@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { Prisma, content_feedback } from '@prisma/client';
 import prisma from '../../config/database';
 import { loadTeachingMessages } from '../ai-teaching/teaching-session-message-store';
 import { logger } from '../../utils/logger';
@@ -63,7 +64,9 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return normalized || null;
 }
 
-function mapFeedback(record: any) {
+type FeedbackRecord = content_feedback & { users?: { email: string; name: string } | null };
+
+function mapFeedback(record: FeedbackRecord) {
   return {
     id: record.id,
     userId: record.userId,
@@ -299,7 +302,7 @@ export class FeedbackCollectionService {
      *  默认 = 全部非虚拟账号（2026-10-21 拍板：测试账号只是行内备注） */
     includeTest?: boolean;
   }) {
-    const where: Record<string, any> = {
+    const where: Prisma.content_feedbackWhereInput = {
       ...(input.maxRating ? { rating: { lte: input.maxRating } } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.userId ? { userId: input.userId } : {}),
@@ -307,7 +310,7 @@ export class FeedbackCollectionService {
     };
     // 显式 userId 查询（详情定位）不套用户域口径，避免自我矛盾
     if (!input.userId && !input.includeTest) {
-      where.users = await buildNonVirtualUserWhere();
+      where.users = await buildNonVirtualUserWhere() as Prisma.content_feedbackWhereInput['users'];
     }
     const [items, total] = await Promise.all([
       prisma.content_feedback.findMany({

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #240：`GET /api/ai-teaching/sessions/:id/detail` 把检查点答案键下发给学生。
  *
@@ -67,7 +66,7 @@ const CHECKPOINT = {
 }
 
 /** 真实行形状（dev.db 实测：pending 已剥、lastRuntimeEnvelope 仍为 ["B"]）。 */
-function makeSession(pendingCheckpoint: any, withLegacyPromptDebug: boolean) {
+function makeSession(pendingCheckpoint: typeof CHECKPOINT, withLegacyPromptDebug: boolean) {
   return {
     id: 'sess-1',
     userId: 'user-1',
@@ -147,11 +146,30 @@ beforeEach(() => {
   mockGetCurrentState.mockResolvedValue(null)
 })
 
+interface SessionDetailTestShape {
+  pendingCheckpoint: Record<string, unknown> | null
+  messages: Array<Record<string, unknown>>
+  state: {
+    lastRuntimeEnvelope: {
+      artifact: {
+        control: { checkpoint: Record<string, unknown> }
+        reply: string
+      }
+    }
+    pendingCheckpoint: Record<string, unknown> | null
+    sessionArtifacts: {
+      pendingCheckpoint: Record<string, unknown> | null
+      endReason: string
+    }
+    checkpointHistory: Array<Record<string, unknown>>
+  }
+}
+
 describe('getSessionDetail：答案键绝不下发（#240）', () => {
   it('state.lastRuntimeEnvelope.artifact.control.checkpoint 剥离（主路径）', async () => {
     mockGetById.mockResolvedValue(makeSession({ ...CHECKPOINT }, false))
 
-    const detail: any = await getSessionDetail('sess-1', 'user-1')
+    const detail = await getSessionDetail('sess-1', 'user-1') as unknown as SessionDetailTestShape
 
     const envCheckpoint = detail.state.lastRuntimeEnvelope.artifact.control.checkpoint
     expect(envCheckpoint.question).toBe(CHECKPOINT.question)
@@ -163,7 +181,7 @@ describe('getSessionDetail：答案键绝不下发（#240）', () => {
   it('存量 messages[].promptDebug 整个信封不出现在响应里（第二路径）', async () => {
     mockGetById.mockResolvedValue(makeSession({ ...CHECKPOINT }, true))
 
-    const detail: any = await getSessionDetail('sess-1', 'user-1')
+    const detail = await getSessionDetail('sess-1', 'user-1') as unknown as SessionDetailTestShape
 
     // 为什么整份剔除而不是只剥键：存量行里 rawModelOutput / extractedJson 是模型原始输出的
     // **字符串**，嵌着 control.checkpoint.correctOptionIds，按键名递归删不掉字符串里的副本。
@@ -187,7 +205,7 @@ describe('getSessionDetail：答案键绝不下发（#240）', () => {
   it('待答题另有未剥副本时（pendingCheckpoint 未剥）出口同样为 0', async () => {
     mockGetById.mockResolvedValue(makeSession({ ...CHECKPOINT }, true))
 
-    const detail: any = await getSessionDetail('sess-1', 'user-1')
+    const detail = await getSessionDetail('sess-1', 'user-1') as unknown as SessionDetailTestShape
     expect(detail.pendingCheckpoint).not.toHaveProperty('correctOptionIds')
     expect(detail.state.pendingCheckpoint).not.toHaveProperty('correctOptionIds')
     expect(detail.state.sessionArtifacts.pendingCheckpoint).not.toHaveProperty('correctOptionIds')
@@ -196,7 +214,7 @@ describe('getSessionDetail：答案键绝不下发（#240）', () => {
   it('回放所需字段保留：学员选择、对错、选项、题面（只剥答案键）', async () => {
     mockGetById.mockResolvedValue(makeSession({ ...CHECKPOINT }, true))
 
-    const detail: any = await getSessionDetail('sess-1', 'user-1')
+    const detail = await getSessionDetail('sess-1', 'user-1') as unknown as SessionDetailTestShape
 
     expect(detail.state.checkpointHistory[0]).toEqual({
       checkpointId: 'cp-0',

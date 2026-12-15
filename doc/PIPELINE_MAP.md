@@ -161,7 +161,7 @@ flowchart LR
 - **Agent**：`simulation-agent` — Virtual Learner Simulation Agent
 - **编排声明**：`prompts/orchestration/simulation.yaml`（22 字段 / 32 条路由）
 - **代码入口**：
-  - 仿真执行体（Goal/Path/Learn 驱动）：`backend/src/coordinators/simulation.execution.ts`
+  - 仿真执行体（Goal/Path/Learn 驱动）：`backend/src/modules/virtual-lab/coordinators/simulation.execution.ts`
   - 自动驾驶（后台长任务/并发/恢复）：`backend/src/modules/virtual-lab/autopilot.service.ts`
   - 旁路裁判/保真审计入口：`backend/src/routes/admin/session-audits.ts`
 

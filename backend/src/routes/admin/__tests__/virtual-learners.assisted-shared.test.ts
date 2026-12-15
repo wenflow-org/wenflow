@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * #154：advance-day 的当天学习（runDayLearning）在课堂被解绑（LEARN_CLASSROOM_UNBOUND）时
  * 应像 batch 驱动一样重开本课再试，而不是见 !success 直接 break（→ started:false → 时钟回滚、逐日空转）。
@@ -12,7 +11,7 @@ const mockFindLiveSessionsByProfiles = jest.fn()
 const mockDeleteSessionLeases = jest.fn()
 const mockAutopilotStop = jest.fn()
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     resolvePathReview: (...a: unknown[]) => mockResolvePathReview(...a),
@@ -20,7 +19,7 @@ jest.mock('../../../coordinators/simulation.coordinator', () => ({
     restartLearningPhase: (...a: unknown[]) => mockRestartLearningPhase(...a)
   }
 }))
-jest.mock('../../../services/virtual-lab/virtual-session.repo', () => ({
+jest.mock('../../../modules/virtual-lab/services/virtual-session.repo', () => ({
   __esModule: true,
   findSessionById: jest.fn(),
   findSessionStageFields: (...a: unknown[]) => mockFindSessionStageFields(...a),
@@ -34,11 +33,11 @@ jest.mock('../../../modules/virtual-lab/autopilot.service', () => ({
   __esModule: true,
   autopilotService: { stop: (...a: unknown[]) => mockAutopilotStop(...a) }
 }))
-jest.mock('../../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   resolveSimulationClock: jest.fn(),
   resolutionEnteredLearn: () => true,
-  summarizeDayLearning: (attempts: any[]) => {
+  summarizeDayLearning: (attempts: Array<{ success?: boolean; error?: unknown }>) => {
     const chunks = attempts.filter((a) => a?.success === true).length
     if (chunks > 0) return { started: true, chunks }
     return { started: false, chunks: 0, error: attempts.find((a) => a?.error)?.error || 'none' }
@@ -52,7 +51,7 @@ jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { runDayLearning, stopLiveRunsForProfile } from '../virtual-learners.assisted-shared'
+import { runDayLearning, stopLiveRunsForProfile } from '../../../modules/virtual-lab/routes/virtual-learners.assisted-shared'
 
 describe('#154 advance-day 当天学习：解绑课堂自动续课', () => {
   beforeEach(() => {

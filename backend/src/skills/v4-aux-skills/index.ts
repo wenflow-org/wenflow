@@ -989,7 +989,9 @@ export const auxSkillDefinitions: SkillDefinition[] = Object.values(META)
   .filter((meta) => !isRetiredAuxSkill(meta.skillId))
   .map(definition);
 
-type AuxSkillHandler = (input: unknown) => Promise<SkillExecutionResult<unknown>>;
+type AuxSkillHandler = {
+  bivarianceHack(input: unknown): Promise<SkillExecutionResult<unknown>>;
+}['bivarianceHack'];
 
 const AUX_SKILL_HANDLER_TABLE: Record<AuxSkillId, AuxSkillHandler> = {
   'teaching-opening': teachingOpeningGeneratorHandler,

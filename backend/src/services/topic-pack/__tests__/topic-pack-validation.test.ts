@@ -40,7 +40,7 @@ jest.mock('../../../config/telemetry-database', () => ({ __esModule: true, defau
 jest.mock('../../../modules/virtual-lab/session-factory', () => ({
   createSessionForProfile: (...args: unknown[]) => mockCreateSession(...args),
 }));
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: mockCoordinator,
 }));

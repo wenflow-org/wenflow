@@ -188,9 +188,9 @@ async function buildTeachingScenarioContextImpl(
   );
   const frozenTeachingPrefix = (() => {
     if (options?.forceLearnerSnapshotRefresh || previousSession?.status !== 'active') return null;
-    const raw = (previousSession.teachingState as { sessionArtifacts?: { frozenTeachingPrefix?: any } } | null | undefined)
+    const raw: unknown = (previousSession.teachingState as { sessionArtifacts?: { frozenTeachingPrefix?: unknown } } | null | undefined)
       ?.sessionArtifacts?.frozenTeachingPrefix;
-    if (!raw || typeof raw !== 'object' || String(raw.taskId || '') !== String(task.id)) return null;
+    if (!raw || typeof raw !== 'object' || String((raw as { taskId?: unknown }).taskId || '') !== String(task.id)) return null;
     return raw as {
       taskId: string;
       learnerProjectionStable?: Record<string, unknown>;
@@ -210,8 +210,8 @@ async function buildTeachingScenarioContextImpl(
     // 任务级难度：由学习者状态（课内=本路径、全局=总负担）确定档位，代码判定、可审计（不用 LLM）
     taskDifficulty: decideTaskDifficulty({
       baselineLevel: resolveBaselineLevel({
-        cognitiveLoad: (task as any).cognitiveLoad,
-        cognitiveLevel: (task as any).cognitiveLevel,
+        cognitiveLoad: task.cognitiveLoad,
+        cognitiveLevel: task.cognitiveLevel,
       }),
       globalMetrics: learnerSnapshot.dynamicState.metrics,
       lessonMetrics: learnerSnapshot.dynamicState.lessonMetrics ?? null,
@@ -269,8 +269,9 @@ async function buildTeachingScenarioContextImpl(
   const prerequisiteAnchor = primaryConcepts.length > 0
     ? primaryConcepts
     : [normalizeConcept(resolvedConcept.name)].filter((name): name is string => !!name);
-  const suspectedPrerequisites = Array.isArray((learnerSnapshot.profile as any)?.narratives?.suspectedPrerequisites)
-    ? ((learnerSnapshot.profile as any).narratives.suspectedPrerequisites as unknown[])
+  const suspectedPrerequisitesRaw = learnerSnapshot.profile?.narratives?.suspectedPrerequisites;
+  const suspectedPrerequisites = Array.isArray(suspectedPrerequisitesRaw)
+    ? suspectedPrerequisitesRaw
       .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
       .slice(0, 2)
     : [];
@@ -287,7 +288,7 @@ async function buildTeachingScenarioContextImpl(
   const canStartLearning = previousSession?.status === 'active'
     ? true
     : path.status === 'active';
-  const learningSignalRaw = (learnerSnapshot.profile as any)?.narratives?.learningSignal;
+  const learningSignalRaw = learnerSnapshot.profile?.narratives?.learningSignal;
   const learningSignal = typeof learningSignalRaw === 'string' && learningSignalRaw.trim()
     ? learningSignalRaw.trim()
     : null;
@@ -313,9 +314,9 @@ async function buildTeachingScenarioContextImpl(
   const behavioralProfile = await fetchBehavioralProfile(userId, previousSession);
   const milestone = task.milestones;
   const taskProfile = {
-    knowledgeType: (task as any).knowledgeType || null,
-    cognitiveLevel: (task as any).cognitiveLevel || null,
-    displayLabel: (task as any).displayLabel || null,
+    knowledgeType: task.knowledgeType || null,
+    cognitiveLevel: task.cognitiveLevel || null,
+    displayLabel: task.displayLabel || null,
     learningObjectives: primaryConcepts,
     coreConcept: resolvedConcept.name,
     linkedConceptId: resolvedConcept.id,
@@ -378,9 +379,9 @@ async function buildTeachingScenarioContextImpl(
     return merged.length > 0 ? merged : null;
   });
   const orderedTasks = Array.isArray(milestone?.subtasks) ? milestone.subtasks : [];
-  const currentTaskOrder = typeof (task as any).order === 'number'
-    ? (task as any).order
-    : Math.max(1, orderedTasks.findIndex((item: any) => item.id === task.id) + 1);
+  const currentTaskOrder = typeof task.order === 'number'
+    ? task.order
+    : Math.max(1, orderedTasks.findIndex((item) => item.id === task.id) + 1);
 
   // 前序学习上下文：按路径位置接续（同阶段前一任务 → 上一阶段 → 同任务历史 → 最近任意）
   // 同一活跃课 Turn 2+ 若已冻结，直接复用首轮快照，避免中途后台事件刷新打断 KV 前缀缓存。
@@ -511,7 +512,7 @@ async function buildTeachingScenarioContextImpl(
     taskProfile,
     currentTaskContext: {
       description: task.description || null,
-      acceptanceCriteria: (task as any).acceptanceCriteria || null,
+      acceptanceCriteria: task.acceptanceCriteria || null,
     },
     // 2026-11-25 去时间化：任务分钟不再进课堂契约。它是生成期的估算，不是学习者给的
     // 硬约束；带进课堂会让模型到点收束，把一场完整争论切成两半。
@@ -607,7 +608,7 @@ async function buildTeachingScenarioContextImpl(
     knowledgeStateSummary: learnerSnapshot.knowledgeMemory.globalBackground.knowledgeStateSummary,
     taskContext: {
       title: task.title,
-      knowledgeType: (task as any).knowledgeType,
+      knowledgeType: task.knowledgeType,
       learningObjectives: primaryConcepts,
     },
     hardEvidence,
@@ -651,6 +652,31 @@ const PREDICTION_TIMEOUT_COOLDOWN_MS = 10 * 60 * 1000;
 /** 失败冷却登记（进程内，`userId:taskId` → 冷却截止时刻；多实例各自维护，最坏只是多试几次） */
 const predictionFailureCooldown = new Map<string, number>();
 
+function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController();
+  const listeners = new Map<AbortSignal, () => void>();
+  const cleanup = () => {
+    for (const [signal, listener] of listeners) signal.removeEventListener('abort', listener);
+    listeners.clear();
+  };
+  const abortFrom = (signal: AbortSignal) => {
+    cleanup();
+    controller.abort((signal as { reason?: unknown }).reason);
+  };
+  for (const signal of signals) {
+    if (signal.aborted) {
+      abortFrom(signal);
+      return controller.signal;
+    }
+  }
+  for (const signal of signals) {
+    const listener = () => abortFrom(signal);
+    listeners.set(signal, listener);
+    signal.addEventListener('abort', listener, { once: true });
+  }
+  return controller.signal;
+}
+
 /** 登记一次预测失败，短时内不再重试（清理过期项，避免 Map 无界增长）；`cooldownMs` 缺省用通用冷却 */
 function markPredictionFailure(cooldownKey: string, cooldownMs: number = PREDICTION_FAILURE_COOLDOWN_MS): void {
   const now = Date.now();
@@ -676,7 +702,7 @@ export async function buildLearnerPrediction(
   sessionId: string | undefined,
   opts: {
     fatigueSignal?: 'low' | 'medium' | 'high';
-    taskContext: { title: string; knowledgeType?: string; learningObjectives?: string[] };
+    taskContext: { title: string; knowledgeType?: string | null; learningObjectives?: string[] };
     /**
      * 最近一次课后知识状态摘要（issue #194）：由调用方从**画像快照**
      * （knowledgeMemory.globalBackground.knowledgeStateSummary）取，不再由本函数直查 learner_evidence。
@@ -751,7 +777,7 @@ export async function buildLearnerPrediction(
     // 故把客户端断开信号并入，否则「切页/断开即时取消」在本调用点会退化为仅守住本地超时。
     const parentSignal = getRequestContext().abortSignal;
     const abortSignal = parentSignal
-      ? AbortSignal.any([parentSignal, controller.signal])
+      ? combineAbortSignals([parentSignal, controller.signal])
       : controller.signal;
     predictionStartedAt = Date.now();
     const prediction = (await executeSkill(learningPredictorDefinition, process.env.PAYLOAD_STABLE_PREFIX !== '0'
@@ -923,19 +949,30 @@ export async function fetchBehavioralProfile(
         .map((session) => messagesById.get(session.id) ?? (Array.isArray(session.messages) ? session.messages : [])),
       ...(currentSession && Array.isArray(currentSession.messages) ? [currentSession.messages] : []),
     ];
-    const allAnalysis: any[] = [];
+    const allAnalysis: Array<{
+      understanding?: unknown;
+      loadIndex?: unknown;
+      engagement?: unknown;
+      emotionalState?: unknown;
+      helpSeekingType?: unknown;
+    }> = [];
     for (const msgs of orderedMessageLists) {
-      for (const msg of msgs as any[]) {
-        if (msg?.role === 'assistant' && msg?.analysis) allAnalysis.push(msg.analysis);
+      for (const msg of msgs) {
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) continue;
+        const msgRecord = msg as Record<string, unknown>;
+        if (msgRecord.role === 'assistant' && msgRecord.analysis) {
+          const analysis = msgRecord.analysis;
+          allAnalysis.push(typeof analysis === 'object' ? analysis as Record<string, unknown> : {});
+        }
       }
     }
     if (allAnalysis.length === 0) return null;
 
     const avg = (vals: number[]) => vals.reduce((a, b) => a + b, 0) / vals.length || 0;
-    const understandings = allAnalysis.map((a) => a.understanding).filter((v) => Number.isFinite(v));
-    const loadIndices = allAnalysis.map((a) => a.loadIndex).filter((v) => Number.isFinite(v));
-    const engagements = allAnalysis.map((a) => a.engagement).filter((v) => Number.isFinite(v));
-    const emotions = allAnalysis.map((a) => a.emotionalState).filter((v) => typeof v === 'string');
+    const understandings = allAnalysis.map((a) => a.understanding).filter((v): v is number => Number.isFinite(v));
+    const loadIndices = allAnalysis.map((a) => a.loadIndex).filter((v): v is number => Number.isFinite(v));
+    const engagements = allAnalysis.map((a) => a.engagement).filter((v): v is number => Number.isFinite(v));
+    const emotions = allAnalysis.map((a) => a.emotionalState).filter((v): v is string => typeof v === 'string');
     const frustratedCount = emotions.filter((e) => e === 'frustrated').length;
 
     const ktEmaRows = await prisma.memory_traces.findMany({

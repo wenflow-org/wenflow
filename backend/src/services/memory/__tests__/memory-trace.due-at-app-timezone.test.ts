@@ -17,7 +17,7 @@ jest.mock('../../../config/database', () => ({
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }))
-jest.mock('../../virtual-lab/simulation-clock-context', () => ({
+jest.mock('../../../modules/virtual-lab/services/simulation-clock-context', () => ({
   simulatedNowOr: () => new Date('2026-12-08T02:00:00.000Z'),
 }))
 

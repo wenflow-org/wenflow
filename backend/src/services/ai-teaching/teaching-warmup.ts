@@ -128,10 +128,14 @@ export function pendingWarmupForModel(plan: ReviewPlan | null | undefined): Revi
  * 计划持久化在 `sessionArtifacts.memoryWarmup`（开课建立、随回合合并结果），这里必须回填。
  */
 export function resolveTurnMemoryWarmup(
-  sessionArtifacts: Record<string, any> | null | undefined,
+  sessionArtifacts: Record<string, unknown> | null | undefined,
 ): ReviewPlan | null {
   const persisted = sessionArtifacts?.memoryWarmup;
-  return persisted && Array.isArray(persisted.items) && persisted.items.length > 0 ? persisted : null;
+  if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) return null;
+  const candidate = persisted as Partial<ReviewPlan> & { items?: ReviewPlanItem[] };
+  return Array.isArray(candidate.items) && candidate.items.length > 0
+    ? candidate as ReviewPlan
+    : null;
 }
 
 /**

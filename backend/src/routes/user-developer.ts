@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import {
   listProjectionAccessGrants,
@@ -8,7 +8,7 @@ import {
 } from '../services/learner/projection-access-grant.service';
 import { logger } from '../utils/logger';
 import { validateBody } from '../core/validation';
-import { BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';
+import { AppError, BadRequestError, ForbiddenError, NotFoundError, isAppError } from '../core/app-error';
 
 const router = express.Router();
 const DEFAULT_GRANT_TTL_MINUTES = 24 * 60;
@@ -34,19 +34,19 @@ const accessGrantBodySchema = z.object({
   expiresInMinutes: z.coerce.number().positive('expiresAt 格式无效').optional(),
 }).passthrough().default({});
 
-function normalizeProjectionScope(value: any): 'dashboard' | 'full' {
+function normalizeProjectionScope(value: unknown): 'dashboard' | 'full' {
   // 安全加固：用户自建 grant 仅允许 dashboard 范围；full 仅管理员可授予
   return value === 'full' ? 'full' : 'dashboard';
 }
 
-function rejectFullScope(value: any): string | null {
+function rejectFullScope(value: unknown): string | null {
   if (value === 'full') {
     return 'full 范围仅支持管理员授予，请使用仅学习台（dashboard）范围';
   }
   return null;
 }
 
-function serializeScopeDefinition(value: any): string | null {
+function serializeScopeDefinition(value: unknown): string | null {
   if (value === null || value === undefined || value === '') {
     return null;
   }
@@ -56,7 +56,7 @@ function serializeScopeDefinition(value: any): string | null {
     return trimmed || null;
   }
 
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? null;
 }
 
 function parseScopeDefinition(value: string | null | undefined) {
@@ -83,7 +83,9 @@ function resolveGrantStatus(grant: { revokedAt?: Date | null; expiresAt: Date })
   return 'active';
 }
 
-function formatGrant(grant: any) {
+type ProjectionAccessGrant = NonNullable<Awaited<ReturnType<typeof findUserProjectionAccessGrant>>>;
+
+function formatGrant(grant: ProjectionAccessGrant) {
   return {
     id: grant.id,
     userId: grant.userId,
@@ -101,17 +103,20 @@ function formatGrant(grant: any) {
   };
 }
 
-function parseExpiresAt(body: any) {
-  if (typeof body?.expiresAt === 'string' && body.expiresAt.trim()) {
-    const parsed = new Date(body.expiresAt);
+function parseExpiresAt(body: unknown) {
+  const record = body && typeof body === 'object' && !Array.isArray(body)
+    ? body as Record<string, unknown>
+    : {};
+  if (typeof record.expiresAt === 'string' && record.expiresAt.trim()) {
+    const parsed = new Date(record.expiresAt);
     if (!Number.isNaN(parsed.getTime())) {
       return parsed;
     }
     return null;
   }
 
-  if (body?.expiresInMinutes !== undefined) {
-    const expiresInMinutes = Number(body.expiresInMinutes);
+  if (record.expiresInMinutes !== undefined) {
+    const expiresInMinutes = Number(record.expiresInMinutes);
     if (!Number.isFinite(expiresInMinutes) || expiresInMinutes <= 0) {
       return null;
     }
@@ -122,20 +127,20 @@ function parseExpiresAt(body: any) {
   return new Date(Date.now() + DEFAULT_GRANT_TTL_MINUTES * 60 * 1000);
 }
 
-function ensureDirectUserSession(req: any) {
+function ensureDirectUserSession(req: Request) {
   if (req.user?.projection?.active) {
     throw new ForbiddenError('投影视角下不允许管理 access grant');
   }
 }
 
-router.get('/access-grants', async (req: any, res, next) => {
+router.get('/access-grants', async (req: Request, res: Response, next: NextFunction) => {
   try {
     ensureDirectUserSession(req);
 
-    const userId = req.user?.userId;
+    const userId = req.user?.userId as string;
     const status = typeof req.query?.status === 'string' ? req.query.status.trim() : '';
     const now = new Date();
-    const where: any = { userId };
+    const where: Parameters<typeof listProjectionAccessGrants>[0] = { userId };
 
     if (status === 'active') {
       where.revokedAt = null;
@@ -155,21 +160,18 @@ router.get('/access-grants', async (req: any, res, next) => {
         grants: grants.map(formatGrant)
       }
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 查询 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '查询 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('查询 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: any, res, next) => {
+router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     ensureDirectUserSession(req);
 
-    const userId = req.user?.userId;
+    const userId = req.user?.userId as string;
     const expiresAt = parseExpiresAt(req.body);
     if (!expiresAt) {
       throw new BadRequestError('expiresAt 格式无效');
@@ -206,10 +208,7 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
     // 安全加固：full 范围仅管理员可授予（防止用户自授过高权限投影许可）
     const fullScopeError = rejectFullScope(req.body?.scope);
     if (fullScopeError) {
-      return res.status(400).json({
-        success: false,
-        error: { message: fullScopeError }
-      });
+      throw new BadRequestError(fullScopeError);
     }
 
     const grant = await createProjectionAccessGrant({
@@ -224,21 +223,18 @@ router.post('/access-grants', validateBody(accessGrantBodySchema), async (req: a
       success: true,
       data: formatGrant(grant)
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 创建 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '创建 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('创建 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
-router.post('/access-grants/:grantId/revoke', async (req: any, res, next) => {
+router.post('/access-grants/:grantId/revoke', async (req: Request, res: Response, next: NextFunction) => {
   try {
     ensureDirectUserSession(req);
 
-    const userId = req.user?.userId;
+    const userId = req.user?.userId as string;
     const grantId = req.params.grantId;
 
     const existing = await findUserProjectionAccessGrant(grantId, userId);
@@ -259,13 +255,10 @@ router.post('/access-grants/:grantId/revoke', async (req: any, res, next) => {
       success: true,
       data: formatGrant(grant)
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (isAppError(error)) return next(error);
     logger.error('[user-developer] 撤销 access grant 失败:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: '撤销 access grant 失败，请稍后重试' }
-    });
+    next(new AppError('撤销 access grant 失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

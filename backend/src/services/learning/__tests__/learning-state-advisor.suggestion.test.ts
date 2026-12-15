@@ -9,6 +9,7 @@
  * - 状态良好 = 恢复良好（ACWR≤0.85）且本节压力低（lss<5）
  */
 import { generateSuggestion } from '../learning-state-advisor';
+import type { LearningStateMetrics } from '../learning-state-types';
 
 const metrics = (lss: number, ktl: number, lf: number) => ({
   lss,
@@ -18,7 +19,7 @@ const metrics = (lss: number, ktl: number, lf: number) => ({
   totalSessions: 10,
   totalMessages: 100,
   avgSessionDuration: 20,
-} as any);
+} as unknown as LearningStateMetrics);
 
 describe('generateSuggestion · 与 classifyLoad 同源', () => {
   it('ACWR 高档（2.33）→ 需要休息', () => {

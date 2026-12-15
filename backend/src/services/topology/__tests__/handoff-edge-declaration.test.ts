@@ -52,7 +52,7 @@ describe('#185 调用归属与声明边同步', () => {
     ['无向配对（默认）', {}],
     ['有向边（--directed）', { undirected: false }],
   ] as const)('%s口径下该运行边不再判 usedButUndeclared', (_label, options) => {
-    const comparison = compareDeclaredVsUsed(declaredEdges(), runtimeEdge(), options as any);
+    const comparison = compareDeclaredVsUsed(declaredEdges(), runtimeEdge(), options);
 
     expect(comparison.usedButUndeclared.map((edge) => edge.key)).toEqual([]);
     expect(comparison.matchedEdgeCount).toBe(1);

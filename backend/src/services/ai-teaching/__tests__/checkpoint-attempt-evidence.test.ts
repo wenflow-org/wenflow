@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * H1 检查点尝试留痕（checkpoint:attempt）单测：
  *  - skipped / attempts_exhausted / unresolved 三类终局各落一行，payload 带 outcome（到顶带 attempts）；
@@ -7,15 +6,15 @@
  *
  * 只 mock 外部协作者（DB/logger/邻接域模块），被测的留痕实现走真实代码。
  */
-const mockUpsert = jest.fn(async (..._args: any[]) => undefined)
-const mockFindUnique = jest.fn(async (..._args: any[]) => null)
+const mockUpsert = jest.fn(async (..._args: unknown[]) => undefined as unknown)
+const mockFindUnique = jest.fn(async (..._args: unknown[]) => null as unknown)
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     learner_evidence: {
-      upsert: (...args: any[]) => mockUpsert(...(args as [])),
-      findUnique: (...args: any[]) => mockFindUnique(...(args as [])),
+      upsert: (...args: unknown[]) => mockUpsert(...args),
+      findUnique: (...args: unknown[]) => mockFindUnique(...args),
     },
   },
 }))
@@ -47,8 +46,14 @@ jest.mock('../../../skills/degradation-telemetry', () => ({
 
 import { recordCheckpointAttemptEvidence } from '../teaching-checkpoint'
 
-const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as any
-const checkpoint = { id: 'cp-1', type: 'short_answer', title: '理解检查', question: 'q' } as any
+const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as unknown as Parameters<typeof recordCheckpointAttemptEvidence>[0]
+const checkpoint = { id: 'cp-1', type: 'short_answer', title: '理解检查', question: 'q' } as unknown as Parameters<typeof recordCheckpointAttemptEvidence>[1]
+
+interface UpsertArg {
+  where: { eventId_evidenceKey: { eventId: string; evidenceKey: string } };
+  create: { id: string; payload: string; [key: string]: unknown };
+  update: { confidence: number; payload: string; [key: string]: unknown };
+}
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -60,7 +65,7 @@ describe('checkpoint:attempt 留痕（H1）', () => {
     await recordCheckpointAttemptEvidence(session, checkpoint, { outcome: 'skipped' })
 
     expect(mockUpsert).toHaveBeenCalledTimes(1)
-    const arg = mockUpsert.mock.calls[0][0] as any
+    const arg = mockUpsert.mock.calls[0][0] as UpsertArg
     expect(arg.where.eventId_evidenceKey).toEqual({
       eventId: 'checkpoint-attempt:cp-1',
       evidenceKey: 'checkpoint:attempt:cp-1',
@@ -88,7 +93,7 @@ describe('checkpoint:attempt 留痕（H1）', () => {
   it('attempts_exhausted：payload 带累计作答次数', async () => {
     await recordCheckpointAttemptEvidence(session, checkpoint, { outcome: 'attempts_exhausted', attempts: 27 })
 
-    const arg = mockUpsert.mock.calls[0][0] as any
+    const arg = mockUpsert.mock.calls[0][0] as UpsertArg
     expect(JSON.parse(arg.create.payload)).toEqual(expect.objectContaining({
       checkpointId: 'cp-1',
       outcome: 'attempts_exhausted',
@@ -99,7 +104,7 @@ describe('checkpoint:attempt 留痕（H1）', () => {
   it('unresolved：收尾未作答同样留痕（outcome 正确）', async () => {
     await recordCheckpointAttemptEvidence(session, checkpoint, { outcome: 'unresolved' })
 
-    const arg = mockUpsert.mock.calls[0][0] as any
+    const arg = mockUpsert.mock.calls[0][0] as UpsertArg
     expect(JSON.parse(arg.create.payload).outcome).toBe('unresolved')
   })
 

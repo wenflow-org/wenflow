@@ -1,5 +1,5 @@
-import { buildGoalStepResult, isRepetitiveLearnerReply } from '../simulation.goal.steps';
-import type { ConversationHistoryItem } from '../simulation.types';
+import { buildGoalStepResult, isRepetitiveLearnerReply } from '../../modules/virtual-lab/coordinators/simulation.goal.steps';
+import type { ConversationHistoryItem } from '../../modules/virtual-lab/coordinators/simulation.types';
 
 const learner = (content: string): ConversationHistoryItem => ({ role: 'user', content });
 const agent = (content: string): ConversationHistoryItem => ({ role: 'assistant', content });

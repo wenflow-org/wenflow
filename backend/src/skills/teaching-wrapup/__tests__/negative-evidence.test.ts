@@ -1,6 +1,13 @@
 import { downgradeMasteredOnNegativeEvidence, capMasteredOnInsufficientEvidence, verifyKnowledgeEvidence, stripUnfoundedProblemAdvice } from '../index'
 import type { SessionWrapupSummary } from '../index'
 
+type KnowledgeItemWithFlags = SessionWrapupSummary['knowledgeItems'][number] & {
+  negativeEvidenceDowngraded?: boolean
+  recallEvidenceDowngraded?: boolean
+  lessonEvidenceMissing?: boolean
+  singlePassEvidenceCapped?: boolean
+}
+
 /**
  * 修复批 6（WRAPUP_MASTERY_OVERCLAIM 课堂聚类 major×8）：收束标 mastered 的点必须核对
  * 课内客观反面记录——检查点未通过/跳过（其后无更晚通过）或误解记录命中 → 降档封顶 79。
@@ -32,7 +39,7 @@ describe('downgradeMasteredOnNegativeEvidence', () => {
       { checkpointHistory: HISTORY },
     )
     expect(result.downgraded).toEqual(['核对基本条款一致性'])
-    const item = result.summary.knowledgeItems[0] as any
+    const item = result.summary.knowledgeItems[0] as KnowledgeItemWithFlags
     expect(item.status).toBe('learning')
     expect(item.progress).toBeLessThanOrEqual(79)
     expect(item.negativeEvidenceDowngraded).toBe(true)
@@ -156,7 +163,7 @@ describe('capMasteredOnInsufficientEvidence', () => {
       },
     )
     expect(result.recallDowngraded).toEqual(['期限起算口径'])
-    const item = result.summary.knowledgeItems[0] as any
+    const item = result.summary.knowledgeItems[0] as KnowledgeItemWithFlags
     expect(item.status).toBe('learning')
     expect(item.progress).toBeLessThanOrEqual(79)
     expect(item.recallEvidenceDowngraded).toBe(true)
@@ -182,8 +189,8 @@ describe('capMasteredOnInsufficientEvidence', () => {
       { checkpointHistory: [{ conceptName: '应收账款方向', passed: true, submittedAt: '2026-11-14T10:00:00Z' }] },
     )
     expect(result.unverifiedDowngraded).toEqual(['合成净额'])
-    expect((result.summary.knowledgeItems[0] as any).status).toBe('learning')
-    expect((result.summary.knowledgeItems[0] as any).lessonEvidenceMissing).toBe(true)
+    expect((result.summary.knowledgeItems[0] as KnowledgeItemWithFlags).status).toBe('learning')
+    expect((result.summary.knowledgeItems[0] as KnowledgeItemWithFlags).lessonEvidenceMissing).toBe(true)
   })
 
   it('Gate B 不误伤：零行但 evidence 有实质产出句 → 原样', () => {
@@ -201,7 +208,7 @@ describe('capMasteredOnInsufficientEvidence', () => {
       { checkpointHistory: [{ conceptName: '识别多副本', passed: true, submittedAt: '2026-11-14T10:00:00Z' }] },
     )
     expect(result.singlePassCapped).toEqual(['识别多副本'])
-    const item = result.summary.knowledgeItems[0] as any
+    const item = result.summary.knowledgeItems[0] as KnowledgeItemWithFlags
     expect(item.status).toBe('mastered')
     expect(item.progress).toBe(89)
     expect(item.singlePassEvidenceCapped).toBe(true)
@@ -215,7 +222,7 @@ describe('capMasteredOnInsufficientEvidence', () => {
     expect(result.recallDowngraded).toEqual([])
     expect(result.unverifiedDowngraded).toEqual([])
     expect(result.singlePassCapped).toEqual([])
-    expect(capMasteredOnInsufficientEvidence(undefined as any, {})).toEqual({
+    expect(capMasteredOnInsufficientEvidence(undefined as unknown as SessionWrapupSummary, {})).toEqual({
       summary: undefined,
       recallDowngraded: [],
       unverifiedDowngraded: [],
@@ -238,10 +245,10 @@ describe('verifyKnowledgeEvidence teacher-supplied（批 11-③）', () => {
   it('evidence 整句逐字命中教师消息（≥12 字）→ teacherSupplied 降级，复述回声不救', () => {
     const result = verifyKnowledgeEvidence(
       summaryWith([{ name: '同行业模糊表述', status: 'mastered', progress: 95, evidence: '合同里凡是能解释出两种意思的词，解释权都不在你手里' }]),
-      MESSAGES as any,
+      MESSAGES,
     )
     expect(result.teacherSupplied).toEqual(['同行业模糊表述'])
-    const item = result.summary.knowledgeItems[0] as any
+    const item = result.summary.knowledgeItems[0] as KnowledgeItemWithFlags
     expect(item.status).toBe('learning')
     expect(item.teacherSuppliedEvidence).toBe(true)
   })
@@ -249,7 +256,7 @@ describe('verifyKnowledgeEvidence teacher-supplied（批 11-③）', () => {
   it('不误伤：学员自己的产出句（非教师逐字）照常回链', () => {
     const result = verifyKnowledgeEvidence(
       summaryWith([{ name: '起算点判断', status: 'mastered', progress: 88, evidence: '学员自己判了：起算点含糊，属于要写死的' }]),
-      MESSAGES as any,
+      MESSAGES,
     )
     expect(result.teacherSupplied).toEqual([])
     expect(result.unverified).toBe(0)
@@ -258,7 +265,7 @@ describe('verifyKnowledgeEvidence teacher-supplied（批 11-③）', () => {
   it('短 evidence（<12 字归一）不做教师逐字判定，走原窗口逻辑', () => {
     const result = verifyKnowledgeEvidence(
       summaryWith([{ name: '口径复述', status: 'learning', progress: 60, evidence: '解释权' }]),
-      MESSAGES as any,
+      MESSAGES,
     )
     expect(result.teacherSupplied).toEqual([])
   })
@@ -269,8 +276,8 @@ describe('verifyKnowledgeEvidence teacher-supplied（批 11-③）', () => {
 describe('stripUnfoundedProblemAdvice', () => {
   it('病历单形态：零负证据课 + 改进建议带问题指控 → 剥离', () => {
     const summary = summaryWith([{ name: '试用期上限口径', status: 'mastered', progress: 88, evidence: '学员当场答对' }]);
-    (summary as any).evaluationHighlights.improvements = ['在无历史合同的情境下，需更主动地确认「唯一性约束」的适用边界'];
-    (summary as any).actionPlan = ['下一课用新情形独立验证本节口径'];
+    summary.evaluationHighlights.improvements = ['在无历史合同的情境下，需更主动地确认「唯一性约束」的适用边界'];
+    summary.actionPlan = ['下一课用新情形独立验证本节口径'];
     const result = stripUnfoundedProblemAdvice(summary, { checkpointHistory: [] });
     expect(result.stripped.length).toBe(1);
     expect(result.summary.evaluationHighlights.improvements).toEqual([]);
@@ -278,7 +285,7 @@ describe('stripUnfoundedProblemAdvice', () => {
 
   it('有课内负证据（检查点未过/误解命中）→ 问题指控合法，不剥离', () => {
     const summary = summaryWith([{ name: '试用期上限口径', status: 'mastered', progress: 88, evidence: '后来答对了' }]);
-    (summary as any).evaluationHighlights.improvements = ['「混淆了档位与上限」这一点需要注意'];
+    summary.evaluationHighlights.improvements = ['「混淆了档位与上限」这一点需要注意'];
     const result = stripUnfoundedProblemAdvice(summary, {
       checkpointHistory: [{ conceptName: '试用期上限口径', passed: false, submittedAt: '2026-11-14T10:00:00Z' }],
     });
@@ -288,12 +295,12 @@ describe('stripUnfoundedProblemAdvice', () => {
 
   it('误解命中也算负证据 → 不剥离；零负证据课 actionPlan 剥指控条且保底留 1 条', () => {
     const summary = summaryWith([{ name: 'X', status: 'learning', progress: 50, evidence: '在学' }]);
-    (summary as any).actionPlan = ['需要注意容易混淆的档位', '下一课做间隔迁移微挑战'];
+    summary.actionPlan = ['需要注意容易混淆的档位', '下一课做间隔迁移微挑战'];
     const result1 = stripUnfoundedProblemAdvice(summary, { misconceptionConceptNames: ['档位判断'] });
     expect(result1.stripped).toEqual([]);
     expect(result1.summary.actionPlan).toHaveLength(2);
     const z = summaryWith([{ name: 'Y', status: 'learning', progress: 50, evidence: '在学' }]);
-    (z as any).actionPlan = ['需要注意容易混淆的档位', '下一课做间隔迁移微挑战'];
+    z.actionPlan = ['需要注意容易混淆的档位', '下一课做间隔迁移微挑战'];
     const result3 = stripUnfoundedProblemAdvice(z, { checkpointHistory: [] });
     expect(result3.stripped.length).toBe(1);
     expect(result3.summary.actionPlan).toEqual(['下一课做间隔迁移微挑战']);

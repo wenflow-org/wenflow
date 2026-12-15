@@ -59,6 +59,15 @@ import { updateSkillFieldInCoreAndOrchestration } from '../services/prompt-lab/s
 import { deleteSkillFieldFromCoreAndOrchestration } from '../services/prompt-lab/skill-field-delete';
 import promptLabVariantsRouter from './prompt-lab-variants';
 
+function errorMessageForLog(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return String(error);
+}
+
 const router = Router();
 router.use(rejectPromptLabFileMutation);
 
@@ -144,13 +153,17 @@ const promptLabRollbackBodySchema = z.object({
  * GET /api/prompt-lab/manifest/:skillId
  * 获取 Prompt Lab manifest
  */
-router.get('/manifest/:skillId', async (req, res) => {
+router.get('/manifest/:skillId', async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const { exists, manifest } = await loadManifest(skillId, '');
     res.json({ success: true, exists, data: manifest });
   } catch (error) {
-    res.status(500).json({ error: '读取 manifest 失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取 manifest 失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -158,7 +171,7 @@ router.get('/manifest/:skillId', async (req, res) => {
  * PUT /api/prompt-lab/manifest/:skillId
  * 保存 Prompt Lab manifest
  */
-router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), async (req, res) => {
+router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const incoming = req.body?.manifest ?? req.body ?? {};
@@ -212,7 +225,11 @@ router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), asyn
     const savedManifest = await writeManifest(skillId, nextManifest, '');
     res.json({ success: true, data: savedManifest });
   } catch (error) {
-    res.status(500).json({ error: '保存 manifest 失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('保存 manifest 失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -220,11 +237,15 @@ router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), asyn
  * GET /api/prompt-lab/compile-spec
  * 获取编译约定文档（v4 五块约定，由平台常量生成）
  */
-router.get('/compile-spec', async (req, res) => {
+router.get('/compile-spec', async (req, res, next) => {
   try {
     res.json({ success: true, data: buildV4CompileSpecText() });
   } catch (error) {
-    res.status(500).json({ error: '读取失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -241,7 +262,10 @@ router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async
       throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
     }
     if (!loaded.core) {
-      return res.status(400).json({ error: '核心文件 schema 不合法', diagnostics: loaded.diagnostics });
+      throw new AppError('核心文件 schema 不合法', {
+        status: 400,
+        details: { diagnostics: loaded.diagnostics },
+      });
     }
 
     const coreVersion = await nextCoreVersion(`skill:${skillId}`);
@@ -277,7 +301,7 @@ router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async
       return;
     }
     console.error('Core compile error:', error);
-    res.status(500).json({ error: '编译失败', details: (error as Error).message });
+    next(new AppError('编译失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -300,7 +324,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
       }
       if (!loaded.core) {
-        return res.status(400).json({ error: '核心文件 schema 不合法', diagnostics: loaded.diagnostics });
+        throw new AppError('核心文件 schema 不合法', {
+          status: 400,
+          details: { diagnostics: loaded.diagnostics },
+        });
       }
       const core = loaded.core;
 
@@ -332,7 +359,10 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         ...(gates.fieldFreeze as Array<unknown>)
       ];
       if (structuralIssues.length > 0) {
-        return res.status(422).json({ error: '守门检查未通过，已阻断发布', gates, issues: structuralIssues });
+        throw new AppError('守门检查未通过，已阻断发布', {
+          status: 422,
+          details: { gates, issues: structuralIssues },
+        });
       }
 
       // 字段结构变更以 ACTIVE 版本的 coreSnapshot 为基准，而不是磁盘当前 core。
@@ -354,13 +384,16 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       }
       const developerApproval = normalizeDeveloperApproval(req.body?.developerApproval);
       if (classification.level !== 'safe' && !developerApproval) {
-        return res.status(422).json({
-          error: classification.level === 'blocked'
+        throw new AppError(
+          classification.level === 'blocked'
             ? '字段删除或类型变更必须先同步消费者，并提供开发确认引用后才能发布'
             : '新增字段必须经开发确认消费者接入后才能发布',
-          code: 'STRUCTURAL_CHANGE_REQUIRES_DEVELOPER_APPROVAL',
-          classification,
-        });
+          {
+            status: 422,
+            code: 'STRUCTURAL_CHANGE_REQUIRES_DEVELOPER_APPROVAL',
+            details: { classification },
+          },
+        );
       }
 
       // 发布不可绕过含义冻结；结构审批未完成时不消耗 LLM judge 调用。
@@ -371,19 +404,20 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         semanticDecision = decideSemanticGate(semantic, { confirmUncertain: req.body?.confirmUncertain === true });
         gates.semanticDecision = semanticDecision;
         if (semanticDecision === 'block-divergent') {
-          return res.status(422).json({
-            error: '含义冻结未通过：编译产物与核心文件语义不等价，已阻断发布',
-            gates,
-            issues: semantic.findings
+          throw new AppError('含义冻结未通过：编译产物与核心文件语义不等价，已阻断发布', {
+            status: 422,
+            details: { gates, issues: semantic.findings },
           });
         }
         if (semanticDecision === 'needs-confirm') {
-          return res.status(409).json({
-            error: '含义冻结判定不确定，需人工确认（确认无误后以 confirmUncertain: true 重新发布）',
-            code: 'SEMANTIC_UNCERTAIN',
-            gates,
-            judgement: semantic
-          });
+          throw new AppError(
+            '含义冻结判定不确定，需人工确认（确认无误后以 confirmUncertain: true 重新发布）',
+            {
+              status: 409,
+              code: 'SEMANTIC_UNCERTAIN',
+              details: { gates, judgement: semantic },
+            },
+          );
         }
       }
 
@@ -507,8 +541,8 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
         agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
-      } catch (cacheErr: any) {
-        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      } catch (cacheErr) {
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: errorMessageForLog(cacheErr) });
       }
 
       // 操作审计：发布成功快照版本信息（不含 systemPrompt 全文）
@@ -540,7 +574,7 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
       return;
     }
     console.error('Core publish error:', error);
-    res.status(500).json({ error: '发布失败', details: (error as Error).message });
+    next(new AppError('发布失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -548,7 +582,7 @@ router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async
  * GET /api/prompt-lab/core-list
  * v4 工作台：核心文件清单（含与现行 prompt 的哈希对账状态）
  */
-router.get('/core-list', async (req, res) => {
+router.get('/core-list', async (req, res, next) => {
   try {
     const scan = scanCoreFiles();
     const items = await Promise.all(scan.files.map(async (core) => {
@@ -570,7 +604,11 @@ router.get('/core-list', async (req, res) => {
     }));
     res.json({ success: true, items, diagnostics: scan.diagnostics });
   } catch (error) {
-    res.status(500).json({ error: '读取核心文件清单失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取核心文件清单失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -611,7 +649,7 @@ router.get('/core/:skillId', async (req, res, next) => {
       next(error);
       return;
     }
-    res.status(500).json({ error: '读取核心文件失败', details: (error as Error).message });
+    next(new AppError('读取核心文件失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -633,7 +671,10 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
     if (mode === 'form') {
       const normalized = normalizeCoreFormInput(formCore, skillId);
       if (!normalized.ok) {
-        return res.status(400).json({ error: '表单数据无法矫正为核心文件形状', diagnostics: normalized.diagnostics });
+        throw new AppError('表单数据无法矫正为核心文件形状', {
+          status: 400,
+          details: { diagnostics: normalized.diagnostics },
+        });
       }
       // 保留原文件头部注释块（M1 基准血缘等人工信息）
       const existingRaw = await fs.readFile(filePath, 'utf-8').catch(() => '');
@@ -652,7 +693,10 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
 
     const parsed = parseCoreFile(filePath, yamlText);
     if (!parsed.core) {
-      return res.status(400).json({ error: '核心文件 schema 不合法', diagnostics: parsed.diagnostics });
+      throw new AppError('核心文件 schema 不合法', {
+        status: 400,
+        details: { diagnostics: parsed.diagnostics },
+      });
     }
 
     const agentId = `skill:${skillId}`;
@@ -700,7 +744,7 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
       next(error);
       return;
     }
-    res.status(500).json({ error: '保存核心文件失败', details: (error as Error).message });
+    next(new AppError('保存核心文件失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -708,7 +752,7 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
  * POST /api/admin/prompt-lab/core/:skillId/field
  * 原子加字段（M1）：双文件联动 + 落库 + 复检 + 审计，见 addSkillFieldToCoreAndOrchestration。
  */
-router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), async (req, res) => {
+router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), async (req, res, next) => {
   const skillId = assertValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
@@ -718,15 +762,16 @@ router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), a
       res.json({ success: true, data: result });
     } catch (error) {
       if (error instanceof SkillFieldAddError) {
-        return res.status(error.status).json({
-          success: false,
+        next(new AppError(error.message, {
+          status: error.status,
           code: error.code,
-          error: { message: error.message },
-          ...(error.extra ?? {}),
-        });
+          details: error.extra,
+          expose: true,
+        }));
+        return;
       }
       console.error('Skill field add error:', error);
-      res.status(500).json({ success: false, error: { message: '加字段失败', details: (error as Error).message } });
+      next(new AppError('加字段失败', { status: 500, details: (error as Error).message, expose: true }));
     }
   });
 });
@@ -735,7 +780,7 @@ router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), a
  * PATCH /api/admin/prompt-lab/core/:skillId/field/:name
  * 原子改字段：双文件联动 + 回滚 + 落库 update 语义 + 审计 + 复检。
  */
-router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySchema), async (req, res) => {
+router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySchema), async (req, res, next) => {
   const skillId = assertValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
@@ -745,15 +790,16 @@ router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySc
       res.json({ success: true, data: result });
     } catch (error) {
       if (error instanceof SkillFieldEditError) {
-        return res.status(error.status).json({
-          success: false,
+        next(new AppError(error.message, {
+          status: error.status,
           code: error.code,
-          error: { message: error.message },
-          ...(error.extra ?? {}),
-        });
+          details: error.extra,
+          expose: true,
+        }));
+        return;
       }
       console.error('Skill field update error:', error);
-      res.status(500).json({ success: false, error: { message: '改字段失败', details: (error as Error).message } });
+      next(new AppError('改字段失败', { status: 500, details: (error as Error).message, expose: true }));
     }
   });
 });
@@ -762,7 +808,7 @@ router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySc
  * DELETE /api/admin/prompt-lab/core/:skillId/field/:name
  * 原子删字段：双文件联动删除 + 回滚 + 落库删除 + 审计 + 复检。
  */
-router.delete('/core/:skillId/field/:name', async (req, res) => {
+router.delete('/core/:skillId/field/:name', async (req, res, next) => {
   const skillId = assertValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
@@ -772,15 +818,16 @@ router.delete('/core/:skillId/field/:name', async (req, res) => {
       res.json({ success: true, data: result });
     } catch (error) {
       if (error instanceof SkillFieldEditError) {
-        return res.status(error.status).json({
-          success: false,
+        next(new AppError(error.message, {
+          status: error.status,
           code: error.code,
-          error: { message: error.message },
-          ...(error.extra ?? {}),
-        });
+          details: error.extra,
+          expose: true,
+        }));
+        return;
       }
       console.error('Skill field delete error:', error);
-      res.status(500).json({ success: false, error: { message: '删字段失败', details: (error as Error).message } });
+      next(new AppError('删字段失败', { status: 500, details: (error as Error).message, expose: true }));
     }
   });
 });
@@ -789,7 +836,7 @@ router.delete('/core/:skillId/field/:name', async (req, res) => {
  * GET /api/prompt-lab/core/:skillId/versions
  * v4 工作台：发布版本历史
  */
-router.get('/core/:skillId/versions', async (req, res) => {
+router.get('/core/:skillId/versions', async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     const rows = await listCoreVersionHistory(`skill:${skillId}`);
@@ -801,7 +848,11 @@ router.get('/core/:skillId/versions', async (req, res) => {
     }));
     res.json({ success: true, skillId, versions });
   } catch (error) {
-    res.status(500).json({ error: '读取版本历史失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取版本历史失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -897,8 +948,8 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
         agentConfigService.clearCachedPrompt(skillId);
         getAPIGateway().invalidateCache(undefined, undefined, skillId);
         getAPIGateway().invalidateCache(undefined, agentId);
-      } catch (cacheErr: any) {
-        logger.warn('Failed to invalidate prompt/gateway cache:', { error: cacheErr?.message || String(cacheErr) });
+      } catch (cacheErr) {
+        logger.warn('Failed to invalidate prompt/gateway cache:', { error: errorMessageForLog(cacheErr) });
       }
 
       setAuditAfter(res, {
@@ -917,7 +968,7 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
       return;
     }
     console.error('Rollback error:', error);
-    res.status(500).json({ error: '回滚失败', details: (error as Error).message });
+    next(new AppError('回滚失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -925,12 +976,16 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
  * GET /api/prompt-lab/core/:skillId/lineage
  * v4 工作台：字段血缘（静态注册表 ∪ 全仓 core inputs 声明推导）
  */
-router.get('/core/:skillId/lineage', async (req, res) => {
+router.get('/core/:skillId/lineage', async (req, res, next) => {
   try {
     const skillId = assertValidSkillId(req.params.skillId);
     res.json({ success: true, skillId, lineage: getFieldLineageWithDeclarations(skillId) });
   } catch (error) {
-    res.status(500).json({ error: '读取字段血缘失败', details: (error as Error).message });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError('读取字段血缘失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 
@@ -941,7 +996,7 @@ router.use(promptLabVariantsRouter);
  * GET /api/prompt-lab/examples
  * 获取示例配置列表
  */
-router.get('/examples', async (req, res) => {
+router.get('/examples', async (req, res, next) => {
   try {
     // 内置示例（历史 compiler-skill/examples 目录引用已随 v4 退役移除）
     const builtInExamples = [
@@ -971,11 +1026,12 @@ router.get('/examples', async (req, res) => {
     });
 
   } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('Get examples error:', error);
-    res.status(500).json({
-      error: '获取示例失败',
-      details: (error as Error).message
-    });
+    next(new AppError('获取示例失败', { status: 500, details: (error as Error).message, expose: true }));
   }
 });
 

@@ -49,7 +49,10 @@ describe('path-planning payload snapshot parity', () => {
   })
 
   it('payload carries the tagged sections the prompt input spec declares', async () => {
-    await pathAgentHandler(BASE_INPUT as any, { userId: 'user-1' } as any)
+    await pathAgentHandler(
+      BASE_INPUT as unknown as Parameters<typeof pathAgentHandler>[0],
+      { userId: 'user-1' } as unknown as Parameters<typeof pathAgentHandler>[1],
+    )
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     const [spec] = mockCallPrompt.mock.calls[0]
@@ -86,7 +89,7 @@ describe('path-planning payload snapshot parity', () => {
           learnerReplanProjection: { mastered: ['表格基础'] },
         },
       },
-    } as any, { userId: 'user-1' } as any)
+    } as unknown as Parameters<typeof pathAgentHandler>[0], { userId: 'user-1' } as unknown as Parameters<typeof pathAgentHandler>[1])
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload({}, {})
@@ -109,7 +112,7 @@ describe('path-planning payload snapshot parity', () => {
           confirmedProposal: { learningDirection: '财务数据分析', firstDeliverable: '财报解读' },
         },
       },
-    } as any, { userId: 'user-1' } as any)
+    } as unknown as Parameters<typeof pathAgentHandler>[0], { userId: 'user-1' } as unknown as Parameters<typeof pathAgentHandler>[1])
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload({}, {})

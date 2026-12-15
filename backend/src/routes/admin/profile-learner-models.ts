@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 import express from 'express';
 import { authMiddleware } from '../../middleware/auth.middleware';
 import { learnerSnapshotRefreshService } from '../../services/learner/LearnerSnapshotRefreshService';
@@ -8,7 +7,7 @@ import { profileAggregator } from '../../agents/profile-learner-model-agent/prof
 import learningStateService from '../../services/learning/learning-state.service';
 import { dayKeyOf } from '../../services/time/day-boundary';
 import { checkIsAdmin } from '../../services/admin/admin-access.service';
-import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../services/virtual-lab/simulated-clock-scope';
+import { withUserSimulatedClock as withLearnerSimulatedClock } from '../../modules/virtual-lab/services/simulated-clock-scope';
 import { parseExcludeTest, parseUserScope } from '../../utils/test-account';
 import { buildCalibrationDetail, type CalibrationDetailItem } from './profile-learner-models.calibration';
 import { z } from 'zod';
@@ -26,6 +25,19 @@ const recomputeLearnerModelBodySchema = z.object({
   pathId: z.unknown().optional(),
   scope: z.unknown().optional(),
 }).passthrough().default({});
+
+interface DomainEvidencePayload {
+  stageNumbers?: unknown;
+  stageNumber?: unknown;
+  taskCount?: unknown;
+  milestoneCount?: unknown;
+  conceptKeys?: unknown;
+  pathTitle?: unknown;
+  title?: unknown;
+  understanding?: { surface_goal?: unknown; [key: string]: unknown } | null;
+  surfaceGoal?: unknown;
+  [key: string]: unknown;
+}
 
 /** 安全解析 JSON 文本（learner_evidence.payload 等），失败返回 null */
 function safeJsonParse<T>(raw: string | null | undefined): T | null {
@@ -67,7 +79,7 @@ router.get('/', async (req, res, next) => {
     });
 
     return res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -170,7 +182,7 @@ router.get('/:userId', async (req, res, next) => {
           : null,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -189,7 +201,7 @@ router.post('/:userId/recompute', validateBody(recomputeLearnerModelBodySchema),
     );
 
     return res.json({ success: true, data: snapshot, message: '学习者模型已重算' });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -232,10 +244,10 @@ router.get('/:userId/evidence', async (req, res, next) => {
        不同阶段不会被折叠。
        排序与折叠共用同一口径：先折叠再排名，阶段号不会因为被折叠的行而跳号。 */
     const generatedSignature = (e: { pathId: string | null; payload: string | null }) => {
-      const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      const payload = safeJsonParse<DomainEvidencePayload>(e.payload) || {};
       return [
         e.pathId || '',
-        Array.isArray(payload?.stageNumbers) ? [...payload.stageNumbers].map(Number).sort().join(',') : '',
+        Array.isArray(payload?.stageNumbers) ? [...(payload.stageNumbers as unknown[])].map(Number).sort().join(',') : '',
         String(payload?.taskCount ?? ''),
         String(payload?.milestoneCount ?? ''),
       ].join('|');
@@ -266,9 +278,9 @@ router.get('/:userId/evidence', async (req, res, next) => {
     }
 
     const domainEvidence = domainItemsDeduped.map((e) => {
-      const payload = safeJsonParse<Record<string, any>>(e.payload) || {};
+      const payload = safeJsonParse<DomainEvidencePayload>(e.payload) || {};
       const declaredStages = Array.isArray(payload?.stageNumbers)
-        ? payload.stageNumbers.map(Number).filter((n: number) => Number.isFinite(n))
+        ? (payload.stageNumbers as unknown[]).map(Number).filter((n: number) => Number.isFinite(n))
         : [];
       let stageText = '';
       if (declaredStages.length) {
@@ -346,7 +358,7 @@ router.get('/:userId/evidence', async (req, res, next) => {
         calibrationDetails,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });
@@ -395,7 +407,7 @@ router.get('/:userId/predictions', async (req, res, next) => {
         })),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     return next(error);
   }
 });

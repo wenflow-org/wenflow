@@ -18,7 +18,7 @@ import { prisma } from '../../config/database';
 import { executeSkill } from '../../skills';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
 import { virtualLearnerScenarioDesignerDefinition } from '../../skills/simulation-scenario-designer';
-import { ensureCardKey } from '../../services/virtual-lab/card-import.service';
+import { ensureCardKey } from './services/card-import.service';
 import { buildSamplingDirectives, type SamplingDirectives } from './learner-sampling';
 import { logger } from '../../utils/logger';
 
@@ -178,8 +178,12 @@ export async function generateAndApplyPersona(
     ...(opts.studentHints?.length ? { recentPersonaHints: opts.studentHints } : {}),
   });
 
-  const personaSeed = result?.personaSeed || result?.profile || result;
-  if (!personaSeed || typeof personaSeed !== 'object' || !String(personaSeed.nameHint || '').trim()) {
+  const resultRecord = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const rawPersonaSeed = resultRecord.personaSeed || resultRecord.profile || result;
+  const personaSeed = rawPersonaSeed && typeof rawPersonaSeed === 'object'
+    ? rawPersonaSeed as Record<string, unknown>
+    : null;
+  if (!personaSeed || !String(personaSeed.nameHint || '').trim()) {
     if (opts.requireComplete) {
       throw new Error('personaSeed 缺 nameHint/background，重试');
     }
@@ -234,7 +238,9 @@ export async function generateAndApplyStory(
   if (!profile) return false;
 
   const profileData = JSON.parse(profile.profile || '{}') as Record<string, unknown>;
-  const existingStoryPool: any[] = Array.isArray(profileData.storyPool) ? profileData.storyPool : [];
+  const existingStoryPool: Array<Record<string, unknown>> = Array.isArray(profileData.storyPool)
+    ? profileData.storyPool as Array<Record<string, unknown>>
+    : [];
 
   // 兜底补全（与 routes 和 batch-job 共用）
   const personaSeedForStory = ensurePersonaFallbacks(profileData, profile.learningGoal);
@@ -246,7 +252,12 @@ export async function generateAndApplyStory(
     existingStoryPool,
   });
 
-  const newStory = result?.story ?? result?.output?.story;
+  const resultRecord = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const outputRecord = resultRecord.output && typeof resultRecord.output === 'object'
+    ? resultRecord.output as Record<string, unknown>
+    : {};
+  const rawStory = resultRecord.story ?? outputRecord.story;
+  const newStory = rawStory && typeof rawStory === 'object' ? rawStory as Record<string, unknown> : null;
   if (!newStory) {
     logger.warn('[learner-provisioning] story generation returned no story', { profileId });
     return false;

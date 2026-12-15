@@ -10,6 +10,7 @@ import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
 import { BadRequestError, isAppError, NotFoundError } from '../../core/app-error';
+import type { SkillModelConfig } from '../../services/skill-registry/skill-model-config.service';
 
 const router = Router();
 
@@ -131,31 +132,38 @@ function validateParamOverrides(raw: unknown):
  * 生成参数默认仍由 File-as-Truth（agent_prompts ACTIVE）提供，被覆盖时以覆盖为准，
  * 生效值与来源以 GET /:skillId 的 generationParams.sources 投影为准。
  */
-function pickEditableConfig(body: any) {
+function pickEditableConfig(body: Record<string, unknown>): Partial<SkillModelConfig> {
   return {
-    tier: body?.tier,
-    model: body?.model,
-    thinkingMode: body?.thinkingMode,
-    reasoningEffort: body?.reasoningEffort,
-    endpoint: body?.endpoint,
-    apiKey: body?.apiKey,
-    paramOverrides: body?.paramOverrides ?? undefined,
-    requestTimeoutMs: body?.requestTimeoutMs,
-    maxLogicalRetries: body?.maxLogicalRetries,
-    enabled: body?.enabled,
+    tier: body?.tier as string | undefined,
+    model: body?.model as string | null | undefined,
+    thinkingMode: body?.thinkingMode as string | null | undefined,
+    reasoningEffort: body?.reasoningEffort as string | null | undefined,
+    endpoint: body?.endpoint as string | null | undefined,
+    apiKey: body?.apiKey as string | null | undefined,
+    paramOverrides: (body?.paramOverrides ?? undefined) as string | null | undefined,
+    requestTimeoutMs: body?.requestTimeoutMs as number | null | undefined,
+    maxLogicalRetries: body?.maxLogicalRetries as number | null | undefined,
+    enabled: body?.enabled as boolean | undefined,
   };
+}
+
+function errorMessage(error: unknown): string {
+  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  return String(error);
 }
 
 router.get('/', async (req, res, next) => {
   try {
     const configs = await skillModelConfigService.getAll();
     // 幽灵行标注：skill: 前缀行是展示名，运行时按裸 skillId 读取，写它无效
-    const data = toSecretSafeResponse(configs).map((c: any) => ({
+    const data = toSecretSafeResponse(configs).map((c) => ({
       ...c,
       ghost: typeof c.skillId === 'string' && c.skillId.startsWith(GHOST_PREFIX),
     }));
     res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -228,7 +236,7 @@ router.get('/coverage', async (req, res, next) => {
         skills,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -261,10 +269,7 @@ router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), as
         body.thinkingMode !== undefined ? 'thinkingMode' : '',
       ].filter(Boolean);
       if (conflicting.length) {
-        return res.status(400).json({
-          success: false,
-          error: `清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`,
-        });
+        throw new BadRequestError(`清空模型覆盖不能同时修改 ${conflicting.join('、')}，请分开提交`);
       }
     }
     if (endpoint) {
@@ -287,20 +292,20 @@ router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), as
     setAuditBefore(res, before);
 
     const results: Array<{ skillId: string; ok: boolean; error?: string }> = [];
-    const after: any[] = [];
+    const after: SkillModelConfig[] = [];
     for (const skillId of skillIds) {
       try {
         // 只清模型：其余字段（thinking/超时/覆盖参数/独立通道）保持原样，
         // 否则「跟随平台默认」会顺手抹掉行为差异配置。
-        const input: any = clearModel
+        const input: Partial<SkillModelConfig> = clearModel
           ? { model: null }
           : pickEditableConfig({ ...body, skillIdChecked: true });
         if (paramOverridesValue !== undefined) input.paramOverrides = paramOverridesValue;
         const saved = await skillModelConfigService.upsert(skillId, input);
         after.push(saved);
         results.push({ skillId, ok: true });
-      } catch (e: any) {
-        results.push({ skillId, ok: false, error: e.message });
+      } catch (e) {
+        results.push({ skillId, ok: false, error: errorMessage(e) });
       }
     }
     setAuditAfter(res, after);
@@ -323,7 +328,7 @@ router.post('/bulk-apply', validateBody(bulkApplySkillModelConfigBodySchema), as
           ? '已清空模型覆盖，改为跟随平台默认'
           : '批量套用完成',
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -361,7 +366,7 @@ router.get('/:skillId', async (req, res, next) => {
         routingOnly: false,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -402,10 +407,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     }
     // 幽灵行治理：skill: 前缀行运行时不可见（按裸 skillId 读取），写入它只会造出哑配置
     if (req.params.skillId.startsWith(GHOST_PREFIX)) {
-      return res.status(400).json({
-        success: false,
-        error: `skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`
-      });
+      throw new BadRequestError(`skillId 不允许 '${GHOST_PREFIX}' 前缀（前缀行是展示名，运行时读取裸 skillId 行；请改用裸名写入）`);
     }
     const endpointProvided = Object.prototype.hasOwnProperty.call(body, 'endpoint');
     if (endpointProvided && body.endpoint !== null && typeof body.endpoint !== 'string') {
@@ -426,7 +428,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
     }
     // endpoint scheme 校验（2026-09-28 教训：无 scheme 会在 executor 拼 URL 时炸 NETWORK_POLICY_BLOCKED）
     if (finalEndpoint && !hasValidScheme(finalEndpoint)) {
-      return res.status(400).json({ success: false, error: 'endpoint 必须带 http/https scheme（如 http://host:30001）' });
+      throw new BadRequestError('endpoint 必须带 http/https scheme（如 http://host:30001）');
     }
 
     // 参数覆盖校验
@@ -439,9 +441,9 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
 
     // 保存告警（视觉绑定提示等）；2026-11-04 之前这里还挂着兜底链校验的告警
     const warnings: string[] = [];
-    const input = preserveConfiguredSecret(
+    const input = preserveConfiguredSecret<Partial<SkillModelConfig>>(
       pickEditableConfig(body),
-      endpointChanged ? { ...existing, apiKey: null } as any : existing as any
+      endpointChanged ? { ...(existing ?? {}), apiKey: null } : existing
     );
     if (endpointChanged && !(typeof body.apiKey === 'string' && body.apiKey.trim())) {
       input.apiKey = null;
@@ -481,7 +483,7 @@ router.put('/:skillId', validateBody(updateSkillModelConfigBodySchema), async (r
       },
       message: '配置已更新（paramOverrides 同表管理；生效值见 generationParams.sources）',
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -494,7 +496,7 @@ router.delete('/:skillId', async (req, res, next) => {
   try {
     await skillModelConfigService.delete(req.params.skillId);
     res.json({ success: true, message: '配置已删除' });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 延迟保持探针（2026-11-19）
  *
@@ -17,9 +16,9 @@
 import crypto from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf } from '../virtual-lab/simulation-clock-context';
+import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context';
 import { now as clockNow } from '../../core/clock';
-import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
 import { executeSkill, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import type { LessonReport } from '../ai-teaching/lesson-contract';
@@ -262,10 +261,12 @@ export function toRetentionProbePublicView(probe: RetentionProbeRecord): Retenti
   };
 }
 
-function coerceQuestion(raw: any, conceptName: string): RetentionProbeQuestion | null {
-  const out = raw?.output ?? raw;
+function coerceQuestion(raw: unknown, conceptName: string): RetentionProbeQuestion | null {
+  const holder = raw !== null && typeof raw === 'object' ? raw as { output?: unknown } : null;
+  const out = holder?.output ?? raw;
   const question = parseAssessmentQuestion(out);
-  if (!question || normalizeConceptKey(out.conceptName) !== normalizeConceptKey(conceptName)) return null;
+  const outRecord = out !== null && typeof out === 'object' ? out as { conceptName?: unknown } : null;
+  if (!question || normalizeConceptKey(outRecord?.conceptName) !== normalizeConceptKey(conceptName)) return null;
   return { ...question, conceptName };
 }
 
@@ -327,13 +328,17 @@ const defaultDeps: RetentionProbeDeps = {
   generateQuestion: async (input) => {
     const definition = auxSkillDefinitionMap['teaching-retention-probe'];
     if (!definition) return null;
-    const result: any = await executeSkill(definition, {
+    const result = await executeSkill(definition, {
       subject: input.subject,
       topic: input.topic,
       taskTitle: input.taskTitle,
       coreKcs: [{ name: input.conceptName, hasIndependentEvidence: true }],
       recentDialogue: input.priorQuestions.slice(-8).map((content) => ({ role: 'assistant', content })),
-    } as any);
+    }) as {
+      success?: boolean;
+      error?: string | { message?: string } | null;
+      output?: unknown;
+    } | null | undefined;
     if (result?.success === false) {
       throw new Error(typeof result.error === 'string' ? result.error : result.error?.message || 'RETENTION_PROBE_FAILED');
     }

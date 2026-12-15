@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   findLearningPathById,
   findMilestonesByPathId,
@@ -29,6 +28,10 @@ export function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object';
+}
+
 export interface ConsoleMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -55,35 +58,43 @@ export function normalizeRole(role: string | null | undefined): 'user' | 'assist
  *  监控页「Learn 课堂」恒显示「该课堂暂未记录可展示消息」、回合记录只剩 Goal 半边、时间线缺课堂条目。
  *  全库 827/827 会话都有侧表行（10788 条消息），即修复前这条读法对**所有**有消息的会话都是假的。 */
 export function teachingMessages(raw: unknown, limit = 60): ConsoleMessage[] {
-  const messages = Array.isArray(raw)
-    ? (raw as any[])
-    : parseJsonSafe<any[]>(raw as string | null | undefined, []);
+  const messages: unknown[] = Array.isArray(raw)
+    ? raw
+    : parseJsonSafe<unknown[]>(raw as string | null | undefined, []);
   return messages
-    .filter((m: any) => typeof m?.content === 'string' && m.content.trim())
+    .filter((m) => isRecord(m) && typeof m.content === 'string' && !!m.content.trim())
     .slice(-limit)
-    .map((m: any) => ({
-      role: normalizeRole(m.role),
-      content: String(m.content).trim(),
-      time: typeof m.timestamp === 'string' ? m.timestamp : null,
-      ...(Array.isArray(m.figures) && m.figures.length ? { figures: m.figures } : {}),
-      ...(Array.isArray(m.diagrams) && m.diagrams.length ? { diagrams: m.diagrams } : {}),
-      ...(typeof m.checkpointId === 'string' && m.checkpointId.trim() ? { checkpointId: m.checkpointId } : {}),
-    }));
+    .map((m) => {
+      const item = m as Record<string, unknown>;
+      const figures = item.figures;
+      const diagrams = item.diagrams;
+      return {
+        role: normalizeRole(typeof item.role === 'string' ? item.role : null),
+        content: String(item.content).trim(),
+        time: typeof item.timestamp === 'string' ? item.timestamp : null,
+        ...(Array.isArray(figures) && figures.length ? { figures } : {}),
+        ...(Array.isArray(diagrams) && diagrams.length ? { diagrams } : {}),
+        ...(typeof item.checkpointId === 'string' && item.checkpointId.trim() ? { checkpointId: item.checkpointId } : {}),
+      };
+    });
 }
 
 /** goal_conversations.collectedData.messages → {role,content,time}（role 含 ai，归一为 assistant） */
 export function goalMessages(conversation: { messages: string | null; collectedData: string | null }): ConsoleMessage[] {
-  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const data = parseJsonSafe<Record<string, unknown>>(conversation.collectedData, {});
   const fromCollected = Array.isArray(data.messages) ? data.messages : [];
-  const fromColumn = parseJsonSafe<any[]>(conversation.messages, []);
-  const messages = fromCollected.length ? fromCollected : fromColumn;
+  const fromColumn = parseJsonSafe<unknown[]>(conversation.messages, []);
+  const messages: unknown[] = fromCollected.length ? fromCollected : fromColumn;
   return messages
-    .filter((m: any) => typeof m?.content === 'string' && m.content.trim())
-    .map((m: any) => ({
-      role: normalizeRole(m.role),
-      content: String(m.content).trim(),
-      time: typeof m.time === 'string' ? m.time : null,
-    }));
+    .filter((m) => isRecord(m) && typeof m.content === 'string' && !!m.content.trim())
+    .map((m) => {
+      const item = m as Record<string, unknown>;
+      return {
+        role: normalizeRole(typeof item.role === 'string' ? item.role : null),
+        content: String(item.content).trim(),
+        time: typeof item.time === 'string' ? item.time : null,
+      };
+    });
 }
 
 export function goalStageReady(stage: string | null | undefined, status: string | null | undefined): boolean {
@@ -93,7 +104,7 @@ export function goalStageReady(stage: string | null | undefined, status: string 
 }
 
 export function goalConfidence(conversation: { collectedData: string | null }): number | null {
-  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const data = parseJsonSafe<Record<string, unknown>>(conversation.collectedData, {});
   const value = typeof data.confidence === 'number' ? data.confidence : null;
   return value !== null && Number.isFinite(value) ? value : null;
 }
@@ -105,11 +116,11 @@ export function goalConfidence(conversation: { collectedData: string | null }): 
  * （不猜测、不补默认值）；understanding 缺失或全部字段为空时返回 null，前端不渲染。
  */
 export function goalUnderstandingView(conversation: { collectedData: string | null }) {
-  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const data = parseJsonSafe<Record<string, unknown>>(conversation.collectedData, {});
   const u = data?.understanding;
-  if (!u || typeof u !== 'object') return null;
+  if (!isRecord(u)) return null;
 
-  const td = u.time_dimensions && typeof u.time_dimensions === 'object' ? u.time_dimensions : null;
+  const td = isRecord(u.time_dimensions) ? u.time_dimensions : null;
   const timeDimensions = td
     ? {
         timeModelVersion: typeof td.timeModelVersion === 'number' ? td.timeModelVersion : null,
@@ -120,18 +131,18 @@ export function goalUnderstandingView(conversation: { collectedData: string | nu
       }
     : null;
 
-  const nm = u.needsMaterial && typeof u.needsMaterial === 'object' ? u.needsMaterial : null;
+  const nm = isRecord(u.needsMaterial) ? u.needsMaterial : null;
   const needsMaterial = nm
     ? {
         kind: typeof nm.kind === 'string' ? nm.kind : null,
         title: typeof nm.title === 'string' ? nm.title : null,
         why: typeof nm.why === 'string' ? nm.why : null,
-        queries: Array.isArray(nm.queries) ? nm.queries.map(String).filter(Boolean) : [],
+        queries: Array.isArray(nm.queries) ? (nm.queries as unknown[]).map(String).filter(Boolean) : [],
         origin: typeof nm.origin === 'string' ? nm.origin : null,
       }
     : null;
 
-  const sc = u.success_criteria && typeof u.success_criteria === 'object' ? u.success_criteria : null;
+  const sc = isRecord(u.success_criteria) ? u.success_criteria : null;
   const successCriteria = sc
     ? {
         observableResult:
@@ -144,10 +155,10 @@ export function goalUnderstandingView(conversation: { collectedData: string | nu
     : null;
 
   const constraints = Array.isArray(u.constraints_and_boundaries)
-    ? u.constraints_and_boundaries.map(String).filter(Boolean)
+    ? (u.constraints_and_boundaries as unknown[]).map(String).filter(Boolean)
     : [];
 
-  const ar = u.available_resources && typeof u.available_resources === 'object' ? u.available_resources : null;
+  const ar = isRecord(u.available_resources) ? u.available_resources : null;
   const availableResources = ar
     ? {
         timeBudget: typeof ar.time_budget === 'string' ? ar.time_budget : null,
@@ -171,10 +182,10 @@ export function goalUnderstandingView(conversation: { collectedData: string | nu
  * 后端不另做一套字段裁剪，避免两端结构漂移。
  */
 export function goalProposalView(conversation: { collectedData: string | null }) {
-  const data = parseJsonSafe<any>(conversation.collectedData, {});
+  const data = parseJsonSafe<Record<string, unknown>>(conversation.collectedData, {});
   const proposal = data?.confirmedProposal;
   if (!proposal || typeof proposal !== 'object') return null;
-  const c = data?.lastConfirmation && typeof data.lastConfirmation === 'object' ? data.lastConfirmation : null;
+  const c = isRecord(data.lastConfirmation) ? data.lastConfirmation : null;
   const confirmation = c
     ? {
         at: typeof c.at === 'string' ? c.at : null,
@@ -186,33 +197,40 @@ export function goalProposalView(conversation: { collectedData: string | null })
 }
 
 export function knowledgePointStates(raw: string | null | undefined): Array<Record<string, unknown>> {
-  const list = parseJsonSafe<any[]>(raw, []);
-  return list.map((item: any) => ({
-    name: item?.name || null,
-    status: item?.status || 'unknown',
-    progress: typeof item?.progress === 'number' ? item.progress : null,
-  }));
+  const list = parseJsonSafe<unknown[]>(raw, []);
+  return list.map((value) => {
+    const item = isRecord(value) ? value : {};
+    return {
+      name: item.name || null,
+      status: item.status || 'unknown',
+      progress: typeof item.progress === 'number' ? item.progress : null,
+    };
+  });
 }
 
 /** 会话评估 → 控制台视图（2026-11-24）：运营需要看到 LLM 档位、证据与置信度，而不只是最终负荷行。 */
-export function evaluationView(raw: any) {
-  if (!raw || typeof raw !== 'object') return null;
+export function evaluationView(raw: unknown) {
+  if (!isRecord(raw)) return null;
   const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const tiers = raw.metricTiers;
+  const evidence = raw.metricEvidence;
+  const metricMetadata = raw.metricMetadata;
   return {
     sessionLss: num(raw.sessionLss),
     sessionKtl: num(raw.sessionKtl),
     sessionLf: num(raw.sessionLf),
     confidence: num(raw.confidence),
     reasoning: typeof raw.reasoning === 'string' ? raw.reasoning : null,
-    tiers: raw.metricTiers && typeof raw.metricTiers === 'object' ? raw.metricTiers : null,
-    evidence: raw.metricEvidence && typeof raw.metricEvidence === 'object' ? raw.metricEvidence : null,
-    metricMetadata: raw.metricMetadata && typeof raw.metricMetadata === 'object' ? raw.metricMetadata : null,
+    tiers: tiers && typeof tiers === 'object' ? tiers : null,
+    evidence: evidence && typeof evidence === 'object' ? evidence : null,
+    metricMetadata: metricMetadata && typeof metricMetadata === 'object' ? metricMetadata : null,
   };
 }
 
 /** 结课时生效的控制态快照（2026-11-24）：paceMode 等此前只在 learner 当前页可见，历史会话看不到。 */
-export function controlStateView(raw: any) {
-  if (!raw || typeof raw !== 'object') return null;
+export function controlStateView(raw: unknown) {
+  if (!isRecord(raw)) return null;
+  const controlFlags = raw.controlFlags;
   return {
     paceMode: raw.paceMode ?? null,
     challengeLevelCap: raw.challengeLevelCap ?? null,
@@ -221,16 +239,17 @@ export function controlStateView(raw: any) {
     checkpointNeed: raw.checkpointNeed ?? null,
     shouldAvoidNewConcepts: raw.shouldAvoidNewConcepts === true,
     shouldPreferConsolidation: raw.shouldPreferConsolidation === true,
-    controlFlags: raw.controlFlags && typeof raw.controlFlags === 'object' ? raw.controlFlags : null,
+    controlFlags: controlFlags && typeof controlFlags === 'object' ? controlFlags : null,
   };
 }
 
 /** 影子评估（LLM vs 确定性聚合）→ 控制台视图；含硬事件腿，便于运营观察 |Δ|。 */
-export function shadowEvaluationView(raw: any) {
-  if (!raw || typeof raw !== 'object') return null;
+export function shadowEvaluationView(raw: unknown) {
+  if (!isRecord(raw)) return null;
   const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
-  const det = raw.deterministic && typeof raw.deterministic === 'object' ? raw.deterministic : null;
-  const llm = raw.llm && typeof raw.llm === 'object' ? raw.llm : null;
+  const det = isRecord(raw.deterministic) ? raw.deterministic : null;
+  const llm = isRecord(raw.llm) ? raw.llm : null;
+  const delta = raw.delta;
   if (!det) return null;
   return {
     formulaVersion: raw.formulaVersion ?? null,
@@ -252,13 +271,14 @@ export function shadowEvaluationView(raw: any) {
       confidence: num(llm.confidence),
       tiers: llm.tiers ?? null,
     } : null,
-    delta: raw.delta && typeof raw.delta === 'object' ? raw.delta : null,
+    delta: delta && typeof delta === 'object' ? delta : null,
   };
 }
 
 export function wrapupView(raw: string | null | undefined) {
-  const wrapup = parseJsonSafe<any>(raw, null);
-  if (!wrapup || typeof wrapup !== 'object') return null;
+  const wrapup = parseJsonSafe<unknown>(raw, null);
+  if (!isRecord(wrapup)) return null;
+  const stateUpdate = wrapup.stateUpdate;
   return {
     status: wrapup.status || null,
     summary: wrapup.summary || null,
@@ -268,13 +288,13 @@ export function wrapupView(raw: string | null | undefined) {
        evaluation / stateUpdate / shadowDeterministic / controlStateSnapshot 全被裁掉，
        运营只能看到负荷行，看不到"这节课判了什么档、池化后落了什么状态、控制面切到了哪"。 */
     evaluation: evaluationView(wrapup.evaluation),
-    stateUpdate: wrapup.stateUpdate && typeof wrapup.stateUpdate === 'object'
+    stateUpdate: isRecord(stateUpdate)
       ? {
-          lss: typeof wrapup.stateUpdate.lss === 'number' ? wrapup.stateUpdate.lss : null,
-          ktl: typeof wrapup.stateUpdate.ktl === 'number' ? wrapup.stateUpdate.ktl : null,
-          lf: typeof wrapup.stateUpdate.lf === 'number' ? wrapup.stateUpdate.lf : null,
-          lsb: typeof wrapup.stateUpdate.lsb === 'number' ? wrapup.stateUpdate.lsb : null,
-          timestamp: wrapup.stateUpdate.timestamp ?? null,
+          lss: typeof stateUpdate.lss === 'number' ? stateUpdate.lss : null,
+          ktl: typeof stateUpdate.ktl === 'number' ? stateUpdate.ktl : null,
+          lf: typeof stateUpdate.lf === 'number' ? stateUpdate.lf : null,
+          lsb: typeof stateUpdate.lsb === 'number' ? stateUpdate.lsb : null,
+          timestamp: stateUpdate.timestamp ?? null,
         }
       : null,
     controlState: controlStateView(wrapup.controlStateSnapshot),
@@ -292,19 +312,23 @@ export function wrapupView(raw: string | null | undefined) {
  *  分别写什么，判分是否合理无从对照。答案键（correctOptionIds / expectedKeywords）仍不下发：
  *  这里只透出选项文本与学员所选，与 stripCheckpointAnswerKeys 的既有口径一致。 */
 export function checkpointHistoryView(raw: string | null | undefined) {
-  const state = parseJsonSafe<any>(raw, null);
-  const hist = state && Array.isArray(state.checkpointHistory) ? state.checkpointHistory : [];
+  const state = parseJsonSafe<unknown>(raw, null);
+  const hist: unknown[] = isRecord(state) && Array.isArray(state.checkpointHistory) ? state.checkpointHistory : [];
   return hist
-    .filter((cp: any) => cp && typeof cp === 'object')
-    .map((cp: any) => {
+    .filter((cp) => isRecord(cp))
+    .map((cpValue) => {
+      const cp = cpValue as Record<string, unknown>;
       const options = (Array.isArray(cp.options) ? cp.options : [])
-        .filter((option: any) => option && typeof option === 'object')
-        .map((option: any) => ({
-          id: option.id != null ? String(option.id) : null,
-          text: option.text != null ? String(option.text) : null,
-        }));
+        .filter((option) => isRecord(option))
+        .map((optionValue) => {
+          const option = optionValue as Record<string, unknown>;
+          return {
+            id: option.id != null ? String(option.id) : null,
+            text: option.text != null ? String(option.text) : null,
+          };
+        });
       // 新行写 selectedOptionIds；存量行可能只有 submittedOptionIds
-      const selectedRaw = Array.isArray(cp.selectedOptionIds)
+      const selectedRaw: unknown[] = Array.isArray(cp.selectedOptionIds)
         ? cp.selectedOptionIds
         : (Array.isArray(cp.submittedOptionIds) ? cp.submittedOptionIds : []);
       const selectedOptionIds = selectedRaw.map(String);
@@ -329,9 +353,9 @@ export function checkpointHistoryView(raw: string | null | undefined) {
  *  延伸进行中的回合进度此前只活在虚拟会话 stageResults，真实会话只透出终态观测；
  *  真人延伸课若上线，座舱「延伸中」条需要这一跳。 */
 export function extensionRuntimeView(raw: string | null | undefined) {
-  const state = parseJsonSafe<any>(raw, null);
-  const runtime = state && typeof state === 'object' ? (state as any).extensionRuntime : null;
-  if (!runtime || runtime.active !== true) return null;
+  const state = parseJsonSafe<unknown>(raw, null);
+  const runtime = isRecord(state) ? state.extensionRuntime : null;
+  if (!isRecord(runtime) || runtime.active !== true) return null;
   return {
     active: true,
     turns: Number(runtime.turns || 0),
@@ -341,7 +365,7 @@ export function extensionRuntimeView(raw: string | null | undefined) {
 
 /** teachingState.lessonPhase → 控制台只读阶段与支架弹性视图 */
 export function lessonPhaseView(raw: string | null | undefined) {
-  const state = parseJsonSafe<any>(raw, null);
+  const state = parseJsonSafe<Record<string, unknown> | null>(raw, null);
   const normalized = normalizeLessonPhaseState(state?.lessonPhase);
   if (!normalized) return null;
   return {
@@ -363,15 +387,17 @@ export function lessonPhaseView(raw: string | null | undefined) {
 }
 
 /** 里程碑/子任务 → 与虚拟 path-status 对齐的里程碑视图 */
-export function buildMilestonesView(milestones: any[]): Array<Record<string, unknown>> {
+export function buildMilestonesView(milestones: unknown[]): Array<Record<string, unknown>> {
   return milestones
+    .map((value) => value as Record<string, unknown>)
     .slice()
-    .sort((a, b) => (a.stageNumber || 0) - (b.stageNumber || 0))
+    .sort((a, b) => ((a.stageNumber as number | undefined) || 0) - ((b.stageNumber as number | undefined) || 0))
     .map((m) => {
       const tasks = (Array.isArray(m.subtasks) ? m.subtasks : [])
+        .map((value) => value as Record<string, unknown>)
         .slice()
-        .sort((a, b) => (a.order || 0) - (b.order || 0))
-        .map((t: any) => ({
+        .sort((a, b) => ((a.order as number | undefined) || 0) - ((b.order as number | undefined) || 0))
+        .map((t) => ({
           id: t.id,
           title: t.title || '未命名任务',
           status: t.status || 'todo',
@@ -392,44 +418,46 @@ export function buildMilestonesView(milestones: any[]): Array<Record<string, unk
     });
 }
 
-export async function resolvePathView(path: any) {
+export async function resolvePathView(path: unknown) {
   if (!path) return null;
-  const milestones = await findMilestonesByPathId(path.id);
+  const pathRecord = path as Record<string, unknown>;
+  const milestones = await findMilestonesByPathId(pathRecord.id as string);
   const totalTasks = milestones.reduce((sum, m) => sum + m.subtasks.length, 0);
   const completedTasks = milestones.reduce(
     (sum, m) => sum + m.subtasks.filter((t) => t.status === 'completed').length,
     0
   );
   return {
-    id: path.id,
-    title: path.title || path.name || null,
-    description: path.description || null,
-    difficulty: path.difficulty || null,
-    estimatedHours: path.estimatedHours ?? null,
+    id: pathRecord.id,
+    title: pathRecord.title || pathRecord.name || null,
+    description: pathRecord.description || null,
+    difficulty: pathRecord.difficulty || null,
+    estimatedHours: pathRecord.estimatedHours ?? null,
     /* 截止日（2026-10-28 数据审计）：库里 17 条路径带 deadline/deadlineText，
        此前端视图不带 → 座舱路径头与「无截止」路径无法区分 */
-    deadline: path.deadline || null,
-    deadlineText: path.deadlineText || null,
-    status: path.status || null,
-    totalMilestones: path.totalMilestones || milestones.length || 0,
-    completedMilestones: path.completedMilestones || 0,
+    deadline: pathRecord.deadline || null,
+    deadlineText: pathRecord.deadlineText || null,
+    status: pathRecord.status || null,
+    totalMilestones: pathRecord.totalMilestones || milestones.length || 0,
+    completedMilestones: pathRecord.completedMilestones || 0,
     totalTasks,
     completedTasks,
     milestones: buildMilestonesView(milestones),
-    createdAt: path.createdAt || null,
+    createdAt: pathRecord.createdAt || null,
     /* 重排留痕（2026-12-05 教学建议归位）：路径被采纳建议后真正重排过才写 replanReason。
        前端要回答「那条建议后来怎么了」，光看学习者点没点「确认」不够——
        点了确认但重排没发生，和重排真的发生了，是两件事。 */
-    replanReason: path.replanReason || null,
+    replanReason: pathRecord.replanReason || null,
   };
 }
 
 /** learner_evidence 质量/评估摘要：按 evidenceType 聚合 + 置信度 + 最近时刻 */
-export function buildEvaluationSummary(evidence: any[]) {
+export function buildEvaluationSummary(evidence: unknown[]) {
   if (!evidence.length) return null;
   const byType = new Map<string, { count: number; confidenceSum: number }>();
-  for (const item of evidence) {
-    const type = item.evidenceType || 'evidence';
+  for (const rawItem of evidence) {
+    const item = rawItem as Record<string, unknown>;
+    const type = (item.evidenceType as string) || 'evidence';
     const entry = byType.get(type) || { count: 0, confidenceSum: 0 };
     entry.count += 1;
     entry.confidenceSum += typeof item.confidence === 'number' ? item.confidence : 1;
@@ -442,12 +470,15 @@ export function buildEvaluationSummary(evidence: any[]) {
       avgConfidence: count ? Number((confidenceSum / count).toFixed(3)) : null,
     }))
     .sort((a, b) => b.count - a.count);
-  const latest = evidence[evidence.length - 1];
+  const latest = evidence[evidence.length - 1] as Record<string, unknown> | undefined;
   return {
     total: evidence.length,
     types,
     avgConfidence: evidence.length
-      ? Number((evidence.reduce((s, e) => s + (typeof e.confidence === 'number' ? e.confidence : 1), 0) / evidence.length).toFixed(3))
+      ? Number((evidence.reduce<number>((s, rawItem) => {
+          const e = rawItem as Record<string, unknown>;
+          return s + (typeof e.confidence === 'number' ? e.confidence : 1);
+        }, 0) / evidence.length).toFixed(3))
       : null,
     latestAt: latest?.occurredAt || null,
   };
@@ -469,8 +500,8 @@ export interface TimelineEntry {
  * 既读不出发生了什么，也会停在半句（截断处的字符串不可解析）。这里按事件类型取关键字段；
  * 整包 payload 仍随 TimelineEntry.raw 下发，折叠在「原文」里供排查。
  */
-function evidenceDetail(type: string, payload: any): string {
-  const p = payload && typeof payload === 'object' ? payload : {};
+function evidenceDetail(type: string, payload: unknown): string {
+  const p = isRecord(payload) ? payload : {};
   switch (type) {
     case 'path:created': {
       const title = String(p.pathTitle || p.title || '').trim();
@@ -487,7 +518,8 @@ function evidenceDetail(type: string, payload: any): string {
     case 'path:completed':
       return '路径已完成';
     case 'goal:understanding:updated': {
-      const goal = String(p.understanding?.surface_goal || p.surfaceGoal || '').trim();
+      const understanding = isRecord(p.understanding) ? p.understanding : null;
+      const goal = String(understanding?.surface_goal || p.surfaceGoal || '').trim();
       return goal ? `目标：${goal}` : '目标理解已更新';
     }
     case 'session:outcome': {
@@ -538,17 +570,18 @@ function pushTimeline(list: TimelineEntry[], entry: TimelineEntry | null) {
 }
 
 export function buildTimeline(params: {
-  goalConversation?: any;
-  pathView?: any;
+  goalConversation?: unknown;
+  pathView?: unknown;
   teachingMessages?: ConsoleMessage[];
-  evidence?: any[];
-  wrapup?: any;
+  evidence?: unknown[];
+  wrapup?: unknown;
 }): TimelineEntry[] {
   const timeline: TimelineEntry[] = [];
-  const { goalConversation, pathView, teachingMessages, evidence, wrapup } = params;
+  const { goalConversation, pathView, evidence, wrapup } = params;
+  const teachingMessagesList = params.teachingMessages;
 
   if (goalConversation) {
-    for (const message of goalMessages(goalConversation)) {
+    for (const message of goalMessages(goalConversation as { messages: string | null; collectedData: string | null })) {
       pushTimeline(timeline, {
         time: message.time as string,
         kind: 'goal',
@@ -559,29 +592,31 @@ export function buildTimeline(params: {
   }
 
   if (pathView) {
+    const pv = pathView as Record<string, unknown>;
+    const milestones = pv.milestones as Array<Record<string, unknown>>;
     pushTimeline(timeline, {
-      time: pathView.createdAt,
+      time: pv.createdAt as string,
       kind: 'path',
       title: '学习路径已生成',
-      detail: pathView.title || pathView.id,
+      detail: String(pv.title || pv.id || ''),
     });
-    for (const milestone of pathView.milestones) {
+    for (const milestone of milestones) {
       pushTimeline(timeline, {
-        time: milestone.startedAt,
+        time: milestone.startedAt as string,
         kind: 'path',
         title: `M${milestone.stageNumber} 里程碑开始`,
         detail: String(milestone.title || ''),
       });
       pushTimeline(timeline, {
-        time: milestone.completedAt,
+        time: milestone.completedAt as string,
         kind: 'path',
         title: `M${milestone.stageNumber} 里程碑完成`,
         detail: String(milestone.title || ''),
       });
-      for (const task of milestone.tasks as any[]) {
+      for (const task of milestone.tasks as Array<Record<string, unknown>>) {
         if (task.completedAt) {
           pushTimeline(timeline, {
-            time: task.completedAt,
+            time: task.completedAt as string,
             kind: 'path',
             title: '任务完成',
             detail: String(task.title || ''),
@@ -591,7 +626,7 @@ export function buildTimeline(params: {
     }
   }
 
-  for (const message of teachingMessages || []) {
+  for (const message of teachingMessagesList || []) {
     pushTimeline(timeline, {
       time: message.time as string,
       kind: 'teaching',
@@ -600,29 +635,33 @@ export function buildTimeline(params: {
     });
   }
 
-  for (const item of evidence || []) {
+  for (const rawItem of evidence || []) {
+    const item = rawItem as Record<string, unknown>;
     const type = String(item.evidenceType || 'evidence');
-    const payload = parseJsonSafe<any>(item.payload, {});
+    const payload = parseJsonSafe<unknown>(item.payload as string | null | undefined, {});
     /* path:generated 的 payload 记录「生成那一刻」的首批规模（渐进式生成常见
        taskCount=3 / milestoneCount=1），路径随后会补齐到 3 个里程碑。
        证据主行直接读历史 payload 会与同屏「路径」卡片的当前规模打架（2026-11-30 用户走查）；
        这里改用当前 pathView 的规模，原始 payload 仍保留在「原文」里可追溯。 */
     let detail = evidenceDetail(type, payload);
     if (type === 'path:generated' && pathView) {
-      const totalTasks = (pathView.milestones || []).reduce(
-        (n: number, m: any) => n + (Array.isArray(m.tasks) ? m.tasks.length : 0),
+      const pv = pathView as Record<string, unknown>;
+      const pathMilestones = (pv.milestones || []) as Array<Record<string, unknown>>;
+      const totalTasks = pathMilestones.reduce(
+        (n: number, m) => n + (Array.isArray(m.tasks) ? m.tasks.length : 0),
         0,
       );
-      const totalMilestones = typeof pathView.totalMilestones === 'number'
-        ? pathView.totalMilestones
-        : (pathView.milestones || []).length;
+      const totalMilestones = typeof pv.totalMilestones === 'number'
+        ? pv.totalMilestones
+        : pathMilestones.length;
       const parts: string[] = [];
       if (totalTasks) parts.push(`${totalTasks} 个任务`);
       if (totalMilestones) parts.push(`${totalMilestones} 个里程碑`);
       detail = parts.length ? `当前 ${parts.join(' / ')}` : detail;
     }
+    const occurredAt = item.occurredAt as Date | null | undefined;
     pushTimeline(timeline, {
-      time: item.occurredAt ? item.occurredAt.toISOString() : null,
+      time: occurredAt ? occurredAt.toISOString() : null,
       kind: 'evidence',
       title: type,
       detail,
@@ -630,9 +669,10 @@ export function buildTimeline(params: {
     });
   }
 
-  if (wrapup?.generatedAt) {
+  const wrapupRecord = wrapup as { generatedAt?: unknown } | null | undefined;
+  if (wrapupRecord?.generatedAt) {
     pushTimeline(timeline, {
-      time: wrapup.generatedAt,
+      time: wrapupRecord.generatedAt as string,
       kind: 'teaching',
       title: '会话总结已生成',
       detail: '',
@@ -654,29 +694,30 @@ export function buildTimeline(params: {
  * 返回 null = 没有快照 / 旧快照不带 materialRefs（无从判断），调用方退回全量；
  * 返回空集合 = 路径生成过且明确没用任何资料，此时不该再列出账号里的其它文档。
  */
-export function referencedMaterialKeys(path: any): Set<string> | null {
-  const raw = path?.aiPromptTemplate;
+export function referencedMaterialKeys(path: unknown): Set<string> | null {
+  const pathRecord = path as { aiPromptTemplate?: unknown } | null | undefined;
+  const raw = pathRecord?.aiPromptTemplate;
   if (typeof raw !== 'string' || !raw.trim()) return null;
-  let parsed: any;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
     return null;
   }
-  const refs = parsed?.materialRefs;
-  if (!refs || typeof refs !== 'object') return null;
+  const refs = isRecord(parsed) ? parsed.materialRefs : null;
+  if (!isRecord(refs)) return null;
   const keys = new Set<string>();
-  const collect = (list: any) => {
+  const collect = (list: unknown) => {
     if (!Array.isArray(list)) return;
     for (const ref of list) {
-      if (!ref || typeof ref !== 'object') continue;
-      if (ref.materialId) keys.add(`id:${ref.materialId}`);
-      if (ref.sourceUrl) keys.add(`url:${ref.sourceUrl}`);
-      if (ref.sourceTitle) keys.add(`title:${ref.sourceTitle}`);
+      if (!isRecord(ref)) continue;
+      if (ref.materialId) keys.add(`id:${ref.materialId as string}`);
+      if (ref.sourceUrl) keys.add(`url:${ref.sourceUrl as string}`);
+      if (ref.sourceTitle) keys.add(`title:${ref.sourceTitle as string}`);
     }
   };
-  for (const list of Object.values(refs.byStage || {}) as any[]) collect(list);
-  for (const list of Object.values(refs.byTask || {}) as any[]) collect(list);
+  for (const list of Object.values((refs.byStage || {}) as Record<string, unknown>)) collect(list);
+  for (const list of Object.values((refs.byTask || {}) as Record<string, unknown>)) collect(list);
   return keys;
 }
 
@@ -729,9 +770,15 @@ export function materialSummaries(userId: string | null | undefined, referenced:
  * 路由层查询已 include users(id/name/email)，这里只做投影；缺用户时给 null，
  * 绝不拿会话 id 冒充学习者 id（前端据此决定是否渲染入口）。
  */
-export function learnerBlock(row: any) {
-  const user = row?.users || null;
-  const id = String(row?.userId || user?.id || '');
+export function learnerBlock(row: unknown) {
+  const rowRecord = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
+  const rawUser = rowRecord.users;
+  const user = (rawUser && typeof rawUser === 'object' ? rawUser : null) as {
+    id?: unknown;
+    name?: unknown;
+    email?: unknown;
+  } | null;
+  const id = String(rowRecord.userId || user?.id || '');
   if (!id) return null;
   return {
     id,

@@ -40,8 +40,8 @@ import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/mem
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
 import { getActiveForConcepts } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import { getSimulatedAsOf, runWithSimulatedClock } from '../virtual-lab/simulation-clock-context';
-import { resolveUserSimulatedNow } from '../virtual-lab/simulation-clock-resolver';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../modules/virtual-lab/services/simulation-clock-context';
+import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
 import { inferReviewProvenance, resolveActorTypeForUser } from './evidence-provenance';
 
 const CONSUMER_ID = 'review-completed-consumer-v1';
@@ -119,6 +119,23 @@ const EMPTY_APPLY_SUMMARY: ReviewApplySummary = {
   skippedNegativeInterval: 0,
 };
 
+type ReviewEventData = Omit<ReviewCompletedPayload, 'sessionId' | 'reviewItems' | 'mode'> & {
+  sessionId?: string;
+  mode?: string;
+  reviewItems: ReviewCompletedItem[];
+};
+
+/** 事件载荷在持久化层是 Record<string, unknown>：按审查过的形状精确收窄，回归到 ReviewCompletedPayload 语义 */
+function parseReviewEventData(value: unknown): ReviewEventData {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return {
+    sessionId: typeof record.sessionId === 'string' ? record.sessionId : undefined,
+    mode: typeof record.mode === 'string' ? record.mode : undefined,
+    reviewAttemptId: typeof record.reviewAttemptId === 'string' ? record.reviewAttemptId : null,
+    reviewItems: Array.isArray(record.reviewItems) ? (record.reviewItems as ReviewCompletedItem[]) : [],
+  };
+}
+
 function parseEvidenceAttemptId(payload: string | null | undefined): string {
   try {
     const parsed = payload ? JSON.parse(payload) : null;
@@ -174,7 +191,7 @@ export class ReviewCompletedConsumer {
     // 且 event.userId 的类型收窄进不了下方的事务回调。
     const userId = event.userId;
     if (!userId) return EMPTY_APPLY_SUMMARY;
-    const data = (event.data || {}) as ReviewCompletedPayload;
+    const data = parseReviewEventData(event.data);
     const items = Array.isArray(data.reviewItems) ? data.reviewItems : [];
     if (items.length === 0) return { ...EMPTY_APPLY_SUMMARY, totalItems: 0 };
 

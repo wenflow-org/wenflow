@@ -40,7 +40,7 @@ import {
   shouldBreakClosureLoop,
   LEARN_CLOSURE_LOOP_BREAK_TURNS,
   LEARN_JUDGE_COMPLETION_MASTERY_THRESHOLD,
-} from '../simulation.learn.steps'
+} from '../../modules/virtual-lab/coordinators/simulation.learn.steps'
 import { buildLearnerMemorySnapshot } from '../../modules/virtual-lab/learner-memory'
 
 const teacherDone = {

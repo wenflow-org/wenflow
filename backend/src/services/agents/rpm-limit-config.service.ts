@@ -14,7 +14,7 @@ import {
   type RpmLimiterStats
 } from '../../gateway/api-gateway/rpm-limiter';
 import { getRuntimeReliabilitySettings } from './reliability-settings.service';
-import { getRuntimeVirtualLabSettings } from '../virtual-lab/virtual-lab-settings.service';
+import { getRuntimeVirtualLabSettings } from '../../modules/virtual-lab/services/virtual-lab-settings.service';
 import { logger } from '../../utils/logger';
 
 export const RPM_LIMIT_SYNC_INTERVAL_MS = 30_000;

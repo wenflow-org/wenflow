@@ -48,7 +48,13 @@ describe('outbox-wake（入队唤醒 + 防抖）', () => {
 });
 
 describe('DurableOutboxWorker 自适应轮询（架构优化批 #5）', () => {
-  const mockPrisma: any = {
+  const mockPrisma: {
+    domain_event_outbox: {
+      findMany: jest.Mock
+      findFirst: jest.Mock
+      updateMany: jest.Mock
+    }
+  } = {
     domain_event_outbox: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
@@ -74,7 +80,7 @@ describe('DurableOutboxWorker 自适应轮询（架构优化批 #5）', () => {
   });
 
   it('start 后退避：空转序列 1s→2s→…封顶 30s；入队唤醒把间隔拍回 1s', async () => {
-    const worker = new DurableOutboxWorker({ dispatch: jest.fn() } as any);
+    const worker = new DurableOutboxWorker({ dispatch: jest.fn() } as unknown);
     // 不真跑 setTimeout 链：直接驱动 tick 观察内部 nextDelayMs 演化
     const delayOf = () => (worker as unknown as { nextDelayMs: number }).nextDelayMs;
     expect(delayOf()).toBe(1000);
@@ -93,7 +99,7 @@ describe('DurableOutboxWorker 自适应轮询（架构优化批 #5）', () => {
 
   it('start() 注册唤醒监听、stop() 注销且停调度', async () => {
     jest.useFakeTimers();
-    const worker = new DurableOutboxWorker({ dispatch: jest.fn() } as any);
+    const worker = new DurableOutboxWorker({ dispatch: jest.fn() } as unknown);
     worker.start();
     // start 立即跑一轮（immediate）+ 注册监听
     expect(mockPrisma.domain_event_outbox.findMany).toHaveBeenCalled();

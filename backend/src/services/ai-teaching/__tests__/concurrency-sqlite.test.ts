@@ -14,7 +14,7 @@ jest.setTimeout(30000);
 const backendRoot = resolve(__dirname, '..', '..', '..', '..');
 const baselineMigration = '20260717000000_main_baseline';
 
-function run(database: sqlite3.Database, sql: string, params: any[] = []): Promise<number> {
+function run(database: sqlite3.Database, sql: string, params: unknown[] = []): Promise<number> {
   return new Promise((resolveRun, reject) => {
     database.run(sql, params, function onRun(error) {
       if (error) reject(error);
@@ -85,7 +85,13 @@ async function claimSessionFinalization(
 ): Promise<boolean> {
   await executeSql(database, 'BEGIN IMMEDIATE;');
   try {
-    const rows = await queryAll<any>(database, `
+    const rows = await queryAll<{
+      revision: number;
+      status: string;
+      operationId: string | null;
+      operationLeaseExpiresAt: string | null;
+      teachingState: string | null;
+    }>(database, `
       SELECT revision, status, operationId, operationLeaseExpiresAt, teachingState
       FROM teaching_sessions WHERE id = ?
     `, [sessionId]);
@@ -98,7 +104,7 @@ async function claimSessionFinalization(
       await executeSql(database, 'COMMIT;');
       return false;
     }
-    const state = JSON.parse(current.teachingState || '{}');
+    const state = JSON.parse(current.teachingState || '{}') as { finalization?: Record<string, unknown> };
     state.finalization = {
       sessionClosure: 'processing',
       taskCompletion: 'not_started',
@@ -250,13 +256,13 @@ describe('Teaching SQLite concurrency and migrations', () => {
       expectedRevision: 1
     })).resolves.toBe(true);
 
-    const state = await queryAll<any>(setup, `
+    const state = await queryAll<{ learningStateRevision: number }>(setup, `
       SELECT learningStateRevision FROM users WHERE id = 'user-1'
     `);
-    const metrics = await queryAll<any>(setup, `
+    const metrics = await queryAll<{ count: number }>(setup, `
       SELECT COUNT(*) AS count FROM learning_metrics WHERE sourceKey LIKE 'teaching-wrapup:%'
     `);
-    const sessions = await queryAll<any>(setup, `
+    const sessions = await queryAll<{ count: number }>(setup, `
       SELECT COUNT(*) AS count FROM teaching_sessions WHERE status = 'completed' AND wrapup IS NOT NULL
     `);
     expect(state[0].learningStateRevision).toBe(2);
@@ -279,7 +285,7 @@ describe('Teaching SQLite concurrency and migrations', () => {
     ]);
 
     expect(claims.filter(Boolean)).toHaveLength(1);
-    const session = await queryAll<any>(setup, `
+    const session = await queryAll<{ status: string; operationId: string | null; operationKind: string | null; teachingState: string }>(setup, `
       SELECT status, operationId, operationKind, teachingState
       FROM teaching_sessions WHERE id = 'session-1'
     `);
@@ -313,13 +319,13 @@ describe('Teaching SQLite concurrency and migrations', () => {
       expectedRevision: 0
     })).rejects.toThrow('SESSION_FENCE_FAILED');
 
-    const state = await queryAll<any>(database, `
+    const state = await queryAll<{ learningStateRevision: number }>(database, `
       SELECT learningStateRevision FROM users WHERE id = 'user-1'
     `);
-    const metrics = await queryAll<any>(database, `
+    const metrics = await queryAll<{ count: number }>(database, `
       SELECT COUNT(*) AS count FROM learning_metrics WHERE sourceKey = 'teaching-wrapup:session-1'
     `);
-    const session = await queryAll<any>(database, `
+    const session = await queryAll<{ status: string; operationId: string | null }>(database, `
       SELECT status, operationId FROM teaching_sessions WHERE id = 'session-1'
     `);
     expect(state[0].learningStateRevision).toBe(0);

@@ -57,12 +57,14 @@ export interface ReviewQuotaDeps {
   write: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
+type LearnerProjectionUpsertArgs = Parameters<typeof prisma.learner_projections.upsert>[0];
+
 const defaultDeps: ReviewQuotaDeps = {
   read: (projectionKey) => prisma.learner_projections.findUnique({
     where: { projectionKey },
     select: { payload: true },
-  }) as any,
-  write: (args) => prisma.learner_projections.upsert(args as any) as any,
+  }),
+  write: (args) => prisma.learner_projections.upsert(args as unknown as LearnerProjectionUpsertArgs),
 };
 
 /** 当日额度上限：env 可覆盖（`REVIEW_DAILY_LOAD_LIMIT`），非法值回落默认 */

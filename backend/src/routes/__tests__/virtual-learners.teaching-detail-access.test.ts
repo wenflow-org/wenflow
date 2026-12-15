@@ -1,4 +1,4 @@
-import { canReadTeachingSession } from '../admin/virtual-learners.teaching-detail-access';
+import { canReadTeachingSession } from '../../modules/virtual-lab/routes/virtual-learners.teaching-detail-access';
 
 const base = {
   currentId: 't-current',

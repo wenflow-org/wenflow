@@ -32,11 +32,21 @@ jest.mock('../../../config/system-database', () => ({
   },
 }));
 
-let router: any;
+import { toErrorPayload } from '../../../core/app-error';
+
+interface RouteLayer {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+}
+
+let router: { stack: RouteLayer[] };
 
 beforeAll(() => {
   jest.isolateModules(() => {
-    router = require('../runtime-definitions').default;
+    router = require('../runtime-definitions').default as { stack: RouteLayer[] };
   });
 });
 
@@ -45,18 +55,27 @@ afterEach(() => {
 });
 
 function getRouteHandler(p: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === p && item.route?.methods?.[method],
+  const layer = router.stack.find(
+    (item) => item.route?.path === p && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
+  if (!layer || !layer.route) throw new Error(`Route not found: ${method.toUpperCase()} ${p}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
 }
 
 function makeRow(overrides: Record<string, unknown> = {}) {
@@ -239,7 +258,7 @@ describe('GET /prompt-call-logs 大文本裁剪', () => {
     const handler = getRouteHandler('/prompt-call-logs');
     const res = createResponse();
     // 若没有 try/catch，这里会 reject（等价于生产里的进程关停）
-    await expect(handler({ query: {} }, res)).resolves.toBeUndefined();
+    await expect(handler({ query: {} }, res, createNext(res))).resolves.toBeUndefined();
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json.mock.calls[0][0]).toMatchObject({ success: false });
   });

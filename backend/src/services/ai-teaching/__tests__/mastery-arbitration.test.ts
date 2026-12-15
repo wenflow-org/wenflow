@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * F1 掌握聚合仲裁（修复轮三，R1 finding A2「代码裁决的检查点失败不进任何掌握聚合」+
  * R2 判定#8/High1「失败证据跨课不可见 + 占位键」）修复的先失败后通过测试：
@@ -13,17 +12,17 @@
  *
  * 只 mock 外部协作者（DB/logger/邻接域），被测实现走真实代码。
  */
-const mockCreate = jest.fn(async (..._args: any[]) => undefined)
-const mockUpsert = jest.fn(async (..._args: any[]) => undefined)
-const mockFindUnique = jest.fn(async (..._args: any[]) => null)
+const mockCreate = jest.fn(async (..._args: unknown[]) => undefined)
+const mockUpsert = jest.fn(async (..._args: unknown[]) => undefined)
+const mockFindUnique = jest.fn(async (..._args: unknown[]) => null)
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     learner_evidence: {
-      create: (...args: any[]) => mockCreate(...(args as [])),
-      upsert: (...args: any[]) => mockUpsert(...(args as [])),
-      findUnique: (...args: any[]) => mockFindUnique(...(args as [])),
+      create: (...args: unknown[]) => mockCreate(...args),
+      upsert: (...args: unknown[]) => mockUpsert(...args),
+      findUnique: (...args: unknown[]) => mockFindUnique(...args),
     },
   },
 }))
@@ -70,7 +69,8 @@ import {
 } from '../teaching-knowledge-state'
 import { rerouteMisconceptionConceptKey } from '../../learner/misconception-ledger.service'
 
-const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as any
+type EvidenceSession = Parameters<typeof recordCheckpointResultEvidence>[0]
+const session = { id: 'sess-1', userId: 'user-1', learningPathId: 'path-1', taskId: 'task-1' } as unknown as EvidenceSession
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -103,7 +103,7 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
   })
 
   it('checkpoint:result 证据 payload 带概念归属字段（此前全库 0/5955）', async () => {
-    const checkpoint = {
+    const checkpoint: Parameters<typeof recordCheckpointResultEvidence>[1] = {
       id: 'cp-att-1',
       type: 'single_choice',
       title: '理解检查',
@@ -111,7 +111,7 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
       conceptName: '叶绿体的结构与功能',
       conceptKey: 'cpt_abc123',
       conceptSource: 'derived' as const,
-    } as any
+    }
     await recordCheckpointResultEvidence(session, checkpoint, {
       passed: false,
       judgedBy: 'code',
@@ -122,7 +122,7 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
     // #173-1②：稳定 eventId + upsert（不再 create，重试不叠加）
     expect(mockCreate).not.toHaveBeenCalled()
     expect(mockUpsert).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as any).create.payload)
+    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as { create: { payload: string } }).create.payload)
     expect(payload).toEqual(expect.objectContaining({
       checkpointId: 'cp-att-1',
       passed: false,
@@ -134,7 +134,7 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
   })
 
   it('checkpoint:attempt 证据 payload 同样带概念归属字段（attempts_exhausted 终局）', async () => {
-    const checkpoint = {
+    const checkpoint: Parameters<typeof recordCheckpointAttemptEvidence>[1] = {
       id: 'cp-att-2',
       type: 'single_choice',
       title: '理解检查',
@@ -142,11 +142,11 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
       conceptName: '光合呼吸净收支',
       conceptKey: 'cpt_def456',
       conceptSource: 'derived' as const,
-    } as any
+    }
     await recordCheckpointAttemptEvidence(session, checkpoint, { outcome: 'attempts_exhausted', attempts: 2 })
 
     expect(mockUpsert).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as any).create.payload)
+    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as { create: { payload: string } }).create.payload)
     expect(payload).toEqual(expect.objectContaining({
       checkpointId: 'cp-att-2',
       outcome: 'attempts_exhausted',
@@ -158,14 +158,14 @@ describe('F1-a 检查点概念归属（发出与证据写入带键）', () => {
   })
 
   it('无归属的检查点（存量形态）：证据 payload 不带概念字段（保持历史形状）', async () => {
-    const checkpoint = { id: 'cp-old', type: 'short_answer', title: '理解检查', question: 'q' } as any
+    const checkpoint: Parameters<typeof recordCheckpointResultEvidence>[1] = { id: 'cp-old', type: 'short_answer', title: '理解检查', question: 'q' }
     await recordCheckpointResultEvidence(session, checkpoint, {
       passed: true,
       judgedBy: 'model-reference',
       detail: null,
       submission: {},
     })
-    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as any).create.payload)
+    const payload = JSON.parse((mockUpsert.mock.calls[0][0] as { create: { payload: string } }).create.payload)
     expect(payload.conceptKey).toBeUndefined()
     expect(payload.conceptName).toBeUndefined()
     expect(payload.conceptSource).toBeUndefined()

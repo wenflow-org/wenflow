@@ -183,7 +183,7 @@ describe('SessionFinalizationService', () => {
     expect(endCallArgs[5]).toBeUndefined()
     expect(mockCompleteTask).toHaveBeenCalled()
     expect(result.status).toBe('completed')
-    expect((result as any).taskCompletion).toEqual({ status: 'completed', alreadyCompleted: false })
+    expect((result as unknown as { taskCompletion?: unknown }).taskCompletion).toEqual({ status: 'completed', alreadyCompleted: false })
   })
 
   it('任务写入后仍是 todo → 终态不一致（#52 ③）：落 finalization_failed 且不提交完成步骤', async () => {
@@ -709,7 +709,7 @@ describe('SessionFinalizationService', () => {
 
     expect(mockCompleteTask).toHaveBeenCalledTimes(1)
     expect(result.status).toBe('completed')
-    expect((result as any).taskCompletion).toEqual({ status: 'completed', alreadyCompleted: false })
+    expect((result as unknown as { taskCompletion?: unknown }).taskCompletion).toEqual({ status: 'completed', alreadyCompleted: false })
     // 本次 auto-end 关的课：sessionClosedBeforeCompletion 仍按顶部快照取 false（既有语义不变）
     expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({
       sessionClosedBeforeCompletion: false

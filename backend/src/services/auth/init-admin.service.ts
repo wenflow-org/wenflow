@@ -1,11 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
+import type { Prisma } from '@prisma/client';
 
 interface AdminDatabase {
   users: {
-    findFirst(args: any): Promise<any>;
-    create(args: any): Promise<any>;
+    findFirst(args: Prisma.usersFindFirstArgs): Promise<{ id: string } | null>;
+    create(args: Prisma.usersCreateArgs): Promise<unknown>;
   };
 }
 

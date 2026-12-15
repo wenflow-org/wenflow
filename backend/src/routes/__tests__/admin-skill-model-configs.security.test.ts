@@ -1,9 +1,16 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+type TestResponse = {
+  statusCode: number
+  body: unknown
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
 
 function chain(handlers: RouteHandler[]): RouteHandler {
-  return (async (req: any, res: any, outerNext?: (err?: unknown) => unknown) => {
+  return (async (req: unknown, res: TestResponse, outerNext?: (err?: unknown) => unknown) => {
     for (const handler of handlers) {
       let advanced = false; let failed = false; let forwarded: unknown;
       await handler(req, res, (err?: unknown) => {
@@ -13,11 +20,8 @@ function chain(handlers: RouteHandler[]): RouteHandler {
       if (failed) {
         if (outerNext) return outerNext(forwarded);
         // 模拟全局错误中间件：AppError → 统一错误信封（测试只关心 400）
-        const status = (forwarded as { status?: number } | null)?.status ?? 500;
-        res.status(status).json({
-          success: false,
-          error: { message: (forwarded as { message?: string } | null)?.message, status },
-        });
+        const payload = toErrorPayload(forwarded, false);
+        res.status(payload.status).json(payload.body);
         return;
       }
       if (!advanced) return;
@@ -53,17 +57,23 @@ jest.mock('../../services/agents/reliability-settings.service', () => ({
   getPlatformReliabilitySettings
 }))
 
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 require('../admin/skill-model-configs')
 
-function createResponse() {
+type MockRequest = {
+  params: Record<string, string>
+  body: Record<string, unknown>
+}
+
+function createResponse(): TestResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
+    json(payload: unknown) {
       this.body = payload
       return this
     }
@@ -83,7 +93,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
       endpoint: 'https://saved-provider.example/v1',
       apiKey: 'saved-secret'
     })
-    const req: any = {
+    const req: MockRequest = {
       params: { skillId: 'path-planning' },
       body: { endpoint: 'https://new-provider.example/v1', apiKey: '' }
     }
@@ -97,7 +107,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
 
   it('独立 Skill 密钥必须绑定显式 Endpoint', async () => {
     get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
-    const req: any = {
+    const req: MockRequest = {
       params: { skillId: 'path-planning' },
       body: { apiKey: 'new-secret' }
     }
@@ -111,7 +121,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
 
   it('拒绝超出安全范围的 Logical Retry 覆盖', async () => {
     get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
-    const req: any = {
+    const req: MockRequest = {
       params: { skillId: 'path-planning' },
       body: { maxLogicalRetries: 3 }
     }
@@ -125,7 +135,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
 
   it('拒绝超过运行时硬上限的 Skill 超时', async () => {
     get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
-    const req: any = {
+    const req: MockRequest = {
       params: { skillId: 'path-planning' },
       body: { requestTimeoutMs: 600000 }
     }
@@ -139,7 +149,7 @@ describe('Admin Skill 模型配置 Secret 绑定', () => {
 
   it('Skill 不能提高平台 Logical Retry 上限', async () => {
     get.mockResolvedValue({ skillId: 'path-planning', endpoint: null, apiKey: null })
-    const req: any = {
+    const req: MockRequest = {
       params: { skillId: 'path-planning' },
       body: { maxLogicalRetries: 2 }
     }

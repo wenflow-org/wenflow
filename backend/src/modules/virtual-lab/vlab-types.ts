@@ -4,6 +4,7 @@
  * stageResults JSON 的已知段在此强类型化，未知键透传（index signature）。
  */
 import type {
+  Prisma,
   virtual_sessions,
   virtual_learner_profiles,
   virtual_experiment_commands
@@ -271,7 +272,9 @@ export interface StageResults {
 /** 租约客户端最小结构（生产为 prisma；测试可传 mock） */
 export type LeaseClientLike = {
   virtual_experiment_leases: {
-    updateMany: (args: object) => Promise<{ count: number }>;
+    updateMany: (
+      args: Prisma.virtual_experiment_leasesUpdateManyArgs
+    ) => Promise<{ count: number }>;
   };
 };
 

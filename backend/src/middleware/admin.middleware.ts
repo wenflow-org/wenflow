@@ -130,7 +130,7 @@ export const adminMiddleware = async (
     }
 
     next();
-  } catch (error: any) {
+  } catch (error) {
     /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
        JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」，
        前端把「令牌还没生效」当成服务故障。classifyTokenError 用 instanceof 分类。 */

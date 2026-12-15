@@ -89,7 +89,13 @@ async function main(): Promise<void> {
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
 
   // 注意：executeSkill 直接返回 output（不带 {success,output} 包装）
-  const review: any = (result && (result.output ?? result)) || {};
+  const review = (result || {}) as {
+    score?: unknown;
+    passed?: unknown;
+    dimensions?: Record<string, unknown>;
+    issues?: Array<Record<string, unknown>>;
+    replanInstructions?: string;
+  };
   console.log(`[eval] 耗时 ${elapsed}s｜score=${review.score} passed=${review.passed}`);
   console.log('[eval] 五维评分:', JSON.stringify(review.dimensions || {}));
   for (const issue of (review.issues || []).slice(0, 5)) {

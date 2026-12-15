@@ -262,13 +262,16 @@ const authenticate = async (
         };
         next();
         return;
-      } catch (atError: any) {
+      } catch (atError: unknown) {
+        const errorName = atError && typeof atError === 'object' && 'name' in atError
+          ? (atError as { name?: unknown }).name
+          : undefined;
         // Access token invalid/expired — fall through to try refresh token
-        if (atError.name !== 'TokenExpiredError' && atError.name !== 'JsonWebTokenError') {
+        if (errorName !== 'TokenExpiredError' && errorName !== 'JsonWebTokenError') {
           throw atError;
         }
         // If access token expired, try silent refresh
-        if (atError.name !== 'TokenExpiredError') {
+        if (errorName !== 'TokenExpiredError') {
           return res.status(401).json({
             success: false,
             error: { message: '无效的Token', code: 'INVALID_TOKEN' }
@@ -332,17 +335,22 @@ const authenticate = async (
 
       next();
       return;
-    } catch (rtError: any) {
+    } catch {
       return res.status(401).json({
         success: false,
         error: { message: '会话已过期，请重新登录' }
       });
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     /* 令牌类失败一律 401（2026-12-09 修）：原来只按 name 认 TokenExpiredError /
        JsonWebTokenError，`nbf` 在未来的 NotBeforeError 不匹配，落到末尾 500「认证失败」。
        capability 那句保留：投影令牌的失败文案不进 jwt 错误类，靠文案兜。 */
     const kind = classifyTokenError(error);
+    const errorMessage = error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : String(error ?? '');
     if (kind === 'expired') {
       return res.status(401).json({
         success: false,
@@ -357,7 +365,7 @@ const authenticate = async (
       });
     }
 
-    if (kind === 'invalid' || String(error.message || '').includes('capability')) {
+    if (kind === 'invalid' || errorMessage.includes('capability')) {
       return res.status(401).json({
         success: false,
         error: { message: '无效的Token', code: 'INVALID_TOKEN' }

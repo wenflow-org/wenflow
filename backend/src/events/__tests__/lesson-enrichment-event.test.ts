@@ -19,18 +19,20 @@ import {
   lessonEnrichmentEventId,
 } from '../lesson-enrichment-event'
 import { createDomainEvent } from '../contracts'
+import type { DurableEventType } from '../contracts'
 
-const buildLessonEvent = (overrides: Record<string, unknown> = {}) => createDomainEvent<Record<string, unknown>>({
-  id: 'evt_lesson_completed_session-1',
-  type: 'lesson:completed',
-  aggregateType: 'lesson',
-  aggregateId: 'session-1',
-  userId: 'user-1',
-  source: 'ai-teaching',
-  data: { pathId: 'path-1', taskId: 'task-1' },
-  occurredAt: new Date('2026-09-01T00:00:00Z'),
-  ...overrides,
-} as any)
+const buildLessonEvent = (overrides: Partial<{ type: DurableEventType; userId: string | null }> = {}) =>
+  createDomainEvent<Record<string, unknown>>({
+    id: 'evt_lesson_completed_session-1',
+    type: 'lesson:completed',
+    aggregateType: 'lesson',
+    aggregateId: 'session-1',
+    userId: 'user-1',
+    source: 'ai-teaching',
+    data: { pathId: 'path-1', taskId: 'task-1' },
+    occurredAt: new Date('2026-09-01T00:00:00Z'),
+    ...overrides,
+  })
 
 describe('enqueueLessonEnrichmentEvent（课后增强拆为独立事件）', () => {
   beforeEach(() => {

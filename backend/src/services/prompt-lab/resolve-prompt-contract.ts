@@ -44,7 +44,7 @@ export function extractPromptContractFromPromptMetadata(
   options: ResolvePromptContractOptions = {}
 ): SkillPromptContract | null {
   if (metadata == null) return null;
-  let parsed: any = metadata;
+  let parsed: unknown = metadata;
   if (typeof metadata === 'string') {
     try {
       parsed = JSON.parse(metadata);
@@ -52,7 +52,14 @@ export function extractPromptContractFromPromptMetadata(
       return null;
     }
   }
-  const candidate = parsed?.promptLab?.promptContract;
+  const parsedRecord = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : null;
+  const promptLab = parsedRecord?.promptLab;
+  const promptLabRecord = promptLab && typeof promptLab === 'object' && !Array.isArray(promptLab)
+    ? promptLab as Record<string, unknown>
+    : null;
+  const candidate = promptLabRecord?.promptContract;
   if (!candidate || typeof candidate !== 'object') return null;
   return normalizeSkillPromptContract(candidate, {
     skillId: toSkillId(agentId),
@@ -113,9 +120,17 @@ export async function resolvePromptContract(
       const raw = await fs.readFile(filePath, 'utf-8');
       parsed = (yaml.load(raw) || {}) as Record<string, unknown>;
       promptManifestParsedCache.set(skillId, parsed);
-    } catch (error: any) {
-      if (error?.code !== 'ENOENT') {
-        console.warn(`[resolvePromptContract] failed for ${skillId}:`, error?.message || error);
+    } catch (error: unknown) {
+      const errorCode = error && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+      if (errorCode !== 'ENOENT') {
+        const errorMessage = error instanceof Error
+          ? error.message
+          : error && typeof error === 'object' && 'message' in error && (error as { message?: unknown }).message
+            ? (error as { message?: unknown }).message
+            : undefined;
+        console.warn(`[resolvePromptContract] failed for ${skillId}:`, errorMessage || error);
       }
       promptManifestParsedCache.set(skillId, null);
       parsed = null;

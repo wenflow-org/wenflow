@@ -90,6 +90,7 @@ jest.mock('../../services/learning/open-session-clearance.service', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from '../../services/learning/path-generation-gate';
 
 const WEDDING = '三个月后在婚礼上自弹自唱一首民谣吉他';
@@ -121,6 +122,15 @@ function createResponse(): MockResponse {
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: MockResponse) {
+  return jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  });
 }
 
 /** 有已完成任务（无 in_progress）→ 触发 rebuild-all 分支 */
@@ -203,7 +213,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
     mockFindUnique.mockResolvedValue(shellPath());
     const handler = getRouteHandler('post', '/paths/:pathId/regenerate');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
 
     await handler({
       user: { userId: 'user-1' },
@@ -221,7 +231,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
     expect(mockRunRebuildFromGoalAsync).not.toHaveBeenCalled();
     expect(mockRunAsync).not.toHaveBeenCalled();
     expect(mockRunGoalAsync).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('旧数据空壳路径（aiPromptTemplate=null）同样 422', async () => {
@@ -233,7 +243,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
       user: { userId: 'user-1' },
       params: { pathId: 'lp_shell' },
       body: { mode: 'rebuild-all' },
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -276,7 +286,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
       user: { userId: 'user-1' },
       params: { pathId: 'lp_goal' },
       body: { mode: 'rebuild-all' },
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalledWith(409);
     expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp_goal', null, { allowCompleted: true });
@@ -310,7 +320,7 @@ describe('POST /paths/:pathId/regenerate?mode=rebuild-all 的 goal 闸门（#227
       user: { userId: 'user-1' },
       params: { pathId: 'lp_shell' },
       body: { mode: 'rebuild-all', sourceConversationId: 'gc-wedding' },
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalledWith(422);
     expect(mockRunAsync).toHaveBeenCalledTimes(1);
@@ -340,7 +350,7 @@ describe('PATCH /paths/:pathId/retry 的 goal 闸门（#227）', () => {
       user: { userId: 'user-1' },
       params: { pathId: 'lp_shell' },
       body: {},
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -360,7 +370,7 @@ describe('PATCH /paths/:pathId/retry 的 goal 闸门（#227）', () => {
       user: { userId: 'user-1' },
       params: { pathId: 'lp_goal' },
       body: {},
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalledWith(422);
     expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp_goal', null);
@@ -377,7 +387,12 @@ describe('PATCH /paths/:pathId/retry 的 goal 闸门（#227）', () => {
     mockFindUnique.mockResolvedValue({ ...goalGeneratedPath(), status: 'failed' });
     mockGetPathGenerationRetry.mockResolvedValue({ allowed: true, retryType: 'stageDesign', expectedActiveGenerationRunId: 'run-0' });
     mockRetryPathEnrichment.mockRejectedValue(new Error('学习路径主结构尚未完成，暂不能继续生成阶段任务'));
-    const next = jest.fn();
+    const next = jest.fn((error?: unknown) => {
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false);
+        res.status(payload.status).json(payload.body);
+      }
+    });
     const handler = getRouteHandler('patch', '/paths/:pathId/retry');
     const res = createResponse();
 
@@ -390,9 +405,13 @@ describe('PATCH /paths/:pathId/retry 的 goal 闸门（#227）', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({
       success: false,
-      error: { message: '学习路径主结构尚未完成，暂不能继续生成阶段任务' },
+      error: {
+        message: '学习路径主结构尚未完成，暂不能继续生成阶段任务',
+        code: 'BAD_REQUEST',
+        status: 400,
+      },
     });
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 });
 
@@ -404,7 +423,12 @@ describe('PATCH /paths/:pathId/retry 的 goal 闸门（#227）', () => {
 describe('#241：两个重试入口对零任务路径同口径', () => {
   const invoke = async (method: 'patch' | 'post', path: string) => {
     const res = createResponse();
-    const next = jest.fn();
+    const next = jest.fn((error?: unknown) => {
+      if (error !== undefined) {
+        const payload = toErrorPayload(error, false);
+        res.status(payload.status).json(payload.body);
+      }
+    });
     await getRouteHandler(method, path)({
       user: { userId: 'user-1' },
       params: { pathId: 'lp_goal' },
@@ -461,8 +485,8 @@ describe('#241：两个重试入口对零任务路径同口径', () => {
     expect(post.res.status).toHaveBeenCalledWith(400);
     expect(patch.res.json.mock.calls[0][0].error.message).toContain('无需重试');
     expect(post.res.json.mock.calls[0][0].error.message).toContain('无需重试');
-    expect(patch.next).not.toHaveBeenCalled();
-    expect(post.next).not.toHaveBeenCalled();
+    expect(patch.next).toHaveBeenCalled();
+    expect(post.next).toHaveBeenCalled();
   });
 });
 
@@ -503,7 +527,7 @@ describe('既有路径闸门：会话状态与存量占位（#227 复核）', ()
       user: { userId: 'user-1' },
       params: { pathId: 'lp_shell' },
       body: { mode: 'rebuild-all' },
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -535,7 +559,7 @@ describe('既有路径闸门：会话状态与存量占位（#227 复核）', ()
       user: { userId: 'user-1' },
       params: { pathId: 'lp_legacy_failed' },
       body: {},
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).not.toHaveBeenCalledWith(422);
     expect(mockClaimPathCoreGeneration).toHaveBeenCalled();
@@ -560,7 +584,7 @@ describe('既有路径闸门：会话状态与存量占位（#227 复核）', ()
       user: { userId: 'user-1' },
       params: { pathId: 'lp_shell' },
       body: {},
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(422);
     expect(mockClaimPathCoreGeneration).not.toHaveBeenCalled();
@@ -588,7 +612,7 @@ describe('POST /paths 的 201 响应不泄露内部模板（#227 复核）', () 
     await handler({
       user: { userId: 'user-1' },
       body: { name: '婚礼弹唱计划', description: WEDDING },
-    }, res, jest.fn());
+    }, res, createNext(res));
 
     expect(res.status).toHaveBeenCalledWith(201);
     const body = res.json.mock.calls[0][0];

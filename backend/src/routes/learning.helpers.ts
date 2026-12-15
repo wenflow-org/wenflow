@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -32,6 +31,8 @@ import {
 import { conceptGraphService } from '../services/learner/concept-graph.service';
 import { requestPathKcRetry } from '../services/learning/generation/kc-retry';
 import { setRequestContext, getRequestContext } from '../gateway/api-gateway/context';
+import { AppError, isAppError } from '../core/app-error';
+import type { LearningPath } from '@wenflow/contracts';
 
 
 // ---- G5：LLM 计费端点按用户维度限速（额度可经环境变量调整）----
@@ -62,38 +63,53 @@ export const withPathContext = (req: express.Request, pathId?: string | null, co
   });
 };
 
-export const sendPathMutationConflict = (res: express.Response, error: unknown) => {
-  if (!isPathMutationConflictError(error)) return false;
+export const toPathMutationConflictError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.status === 409 && error.code.startsWith('PATH_') ? error : null;
+  }
+  if (!isPathMutationConflictError(error)) return null;
 
   const conflict = error as { message: string; code: string; details?: unknown };
-  res.status(409).json({
-    success: false,
-    error: {
-      message: conflict.message,
-      code: conflict.code,
-      status: 409,
-      ...(conflict.details ? { details: conflict.details } : {})
-    }
+  return new AppError(conflict.message, {
+    status: 409,
+    code: conflict.code,
+    ...(conflict.details ? { details: conflict.details } : {})
   });
-  return true;
 };
 
 /** goal 层闸门的两种拒绝（#217/#222/#227）：均 422（语义错误而非服务端故障），文案原样透出。 */
-export const sendGoalTriageRejection = (res: express.Response, error: any): boolean => {
-  if (error?.code !== 'GOAL_TRIAGE_REQUIRED' && error?.code !== 'GOAL_NOT_JUDGEABLE') return false;
-  res.status(422).json({
-    success: false,
-    error: {
-      message: error.message,
-      code: error.code,
-      ...(error.triage ? { responseTriage: error.triage } : {})
-    }
+export const toGoalTriageRejectionError = (error: unknown): AppError | null => {
+  if (isAppError(error)) {
+    return error.code === 'GOAL_TRIAGE_REQUIRED' || error.code === 'GOAL_NOT_JUDGEABLE' ? error : null;
+  }
+  if (!error || typeof error !== 'object') return null;
+  const rejection = error as { code?: unknown; message?: string; triage?: unknown };
+  if (rejection.code !== 'GOAL_TRIAGE_REQUIRED' && rejection.code !== 'GOAL_NOT_JUDGEABLE') return null;
+  return new AppError(rejection.message ?? '请求参数校验失败', {
+    status: 422,
+    code: rejection.code,
+    ...(rejection.triage ? { details: { responseTriage: rejection.triage } } : {})
   });
-  return true;
 };
 
-export const stripPathGenerationInternals = (path: any) => {
-  if (!path || typeof path !== 'object') return path;
+/**
+ * 兼容旧调用点：冲突/分诊拒绝统一转成 AppError 交给路由的 next（由全局错误处理器出信封）。
+ * 路由注册处负责把本文件抛出的 AppError 转为 next(err)，调用方不再手写错误响应。
+ */
+export const sendPathMutationConflict = (_res: express.Response, error: unknown): boolean => {
+  const appError = toPathMutationConflictError(error);
+  if (!appError) return false;
+  throw appError;
+};
+
+export const sendGoalTriageRejection = (_res: express.Response, error: unknown): boolean => {
+  const appError = toGoalTriageRejectionError(error);
+  if (!appError) return false;
+  throw appError;
+};
+
+export const stripPathGenerationInternals = <T>(path: T): LearningPath => {
+  if (!path || typeof path !== 'object') return path as LearningPath;
   const {
     aiPromptTemplate: _aiPromptTemplate,
     processDetail: _processDetail,
@@ -101,9 +117,9 @@ export const stripPathGenerationInternals = (path: any) => {
     activeGenerationRunId: _activeGenerationRunId,
     generationRun: _generationRun,
     ...safePath
-  } = path;
+  } = path as Record<string, unknown>;
   if (safePath.generationStatus && typeof safePath.generationStatus === 'object') {
-    const { core, stageDesign, updatedAt } = safePath.generationStatus;
+    const { core, stageDesign, updatedAt } = safePath.generationStatus as Record<string, unknown>;
     safePath.generationStatus = { core, stageDesign, updatedAt };
   }
   // 保留 generationRun 的轻量子集（含阶段进度/重试信息），供前端 normalizeGenerationLifecycle 首帧准确推断；
@@ -114,7 +130,7 @@ export const stripPathGenerationInternals = (path: any) => {
     const {
       runId, phase, status, progress, completedItems, totalItems,
       error, errorCode, retryType, retryAllowed,
-    } = _generationRun;
+    } = _generationRun as Record<string, unknown>;
     const subset: Record<string, unknown> = {
       runId, phase, status, progress, completedItems, totalItems,
       error, errorCode, retryType, retryAllowed,
@@ -126,7 +142,7 @@ export const stripPathGenerationInternals = (path: any) => {
       safePath.generationRun = filtered;
     }
   }
-  return safePath;
+  return safePath as unknown as LearningPath;
 };
 
 // 所有学习路由都需要认证
@@ -157,10 +173,10 @@ export const generatePathSchema = z.object({
     learningGoal: z.string().max(4096).optional(),
     deadline: z.string().optional(),
     deadlineText: z.string().optional(),
-    problemContext: z.any().optional(),
-    priorKnowledge: z.array(z.any()).optional(),
+    problemContext: z.unknown().optional(),
+    priorKnowledge: z.array(z.unknown()).optional(),
     daysPerWeek: z.number().min(1).max(7).optional(),
-    confirmedProposal: z.record(z.any()).optional(),
+    confirmedProposal: z.record(z.unknown()).optional(),
     conversationHistory: z.array(z.object({ role: z.string(), content: z.string() })).optional()
   }).optional()
 });
@@ -192,7 +208,7 @@ export const replanPathSchema = z.object({
   mode: z.enum(['new_version', 'overwrite', 'compress']).optional(),
   stageNumber: z.number().int().positive().optional(),
   fromStageNumber: z.number().int().positive().optional(),
-  evidence: z.record(z.any()).optional(),
+  evidence: z.record(z.unknown()).optional(),
   requireConfirmation: z.boolean().optional(),
   previewOnly: z.boolean().optional(),
   clearedSessionIds: z.array(z.string()).optional()
@@ -281,7 +297,7 @@ export async function assertLessonContractMetForTaskCompletion(input: {
   if (!session) return;
   if (session.userId !== input.userId) return;
   if (session.mode === 'review' || session.mode === 'extension') return;
-  const gate = evaluateLessonContractGate(session.teachingState as Record<string, any> | null);
+  const gate = evaluateLessonContractGate(session.teachingState as Record<string, unknown> | null);
   if (!gate.enforced || gate.met) return;
   const error = new Error(
     `本课还有目标没完成：${gate.reasons.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`

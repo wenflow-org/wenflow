@@ -13,7 +13,7 @@ import {
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../virtual-lab/simulation-clock-context';
+import { simulatedNowOr } from '../../modules/virtual-lab/services/simulation-clock-context';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
@@ -35,7 +35,7 @@ import {
   TEACHING_OPERATION_RENEW_MS,
 } from '../../modules/virtual-lab/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
-import { recordSessionEvent } from './session-events.service';
+import { recordSessionEvent, type SessionEventClient } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';
 
 /**
@@ -52,6 +52,35 @@ export {
   FINALIZATION_LEASE_RENEW_MS,
 };
 const RECOVERABLE_SESSION_STATUSES = ['active', 'paused', 'timeout'] as const;
+
+function isRecoverableSessionStatus(status: string): boolean {
+  return (RECOVERABLE_SESSION_STATUSES as readonly string[]).includes(status);
+}
+
+interface TeachingSessionArtifactsSupplement {
+  status?: string | null;
+  requestedAt?: string | null;
+  materialId?: string | null;
+  sourceUrl?: string | null;
+  [key: string]: unknown;
+}
+
+interface TeachingSessionArtifactsPatch {
+  endReason?: unknown;
+  supplement?: TeachingSessionArtifactsSupplement | null;
+  [key: string]: unknown;
+}
+
+interface TeachingSessionStatePatch {
+  sessionArtifacts?: TeachingSessionArtifactsPatch | null;
+  [key: string]: unknown;
+}
+
+function readTeachingStatePatch(value: unknown): TeachingSessionStatePatch | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as TeachingSessionStatePatch
+    : null;
+}
 
 import {
   TeachingSessionConflictError,
@@ -134,7 +163,7 @@ export class TeachingSessionRepository {
           }
 
           const recoveryExpired = recoveryWindowMs !== undefined
-            && RECOVERABLE_SESSION_STATUSES.includes(existing.status as any)
+            && isRecoverableSessionStatus(existing.status)
             && existing.updatedAt < new Date(now.getTime() - recoveryWindowMs);
           const initializingLeaseExpired = existing.status === 'initializing'
             && (!existing.operationLeaseExpiresAt || existing.operationLeaseExpiresAt <= now);
@@ -221,7 +250,7 @@ export class TeachingSessionRepository {
     payload: {
       messages: TeachingSessionMessage[];
       knowledgeState: TeachingKnowledgePointState[];
-      teachingState: Record<string, any>;
+      teachingState: Record<string, unknown>;
     }
   ): Promise<TeachingSessionRecord> {
     // 原子化（2026-10-20）：状态转 active 与开场消息落侧表必须同事务——此前先更新行、
@@ -272,7 +301,7 @@ export class TeachingSessionRepository {
           openingMessages: payload.messages.length,
           knowledgePoints: payload.knowledgeState.length,
         },
-      }, tx as any);
+      }, tx as unknown as SessionEventClient);
     }, { label: 'teaching.completeInitialization' });
 
     const session = await this.getById(sessionId);
@@ -369,7 +398,7 @@ export class TeachingSessionRepository {
     sessionId: string,
     userId: string,
     action: AdvisoryResponseAction
-  ): Promise<{ status: 'ok' | 'not_found' | 'no_advisory'; advisory?: Record<string, any> }> {
+  ): Promise<{ status: 'ok' | 'not_found' | 'no_advisory'; advisory?: Record<string, unknown> }> {
     const session = await this.getById(sessionId);
     if (!session || session.userId !== userId) {
       return { status: 'not_found' };
@@ -519,7 +548,7 @@ export class TeachingSessionRepository {
     });
     for (const record of records) {
       const session = await mapRecordHydrated(record, { lazy: true });
-      const artifacts = (session.teachingState as Record<string, any> | null)?.sessionArtifacts;
+      const artifacts = readTeachingStatePatch(session.teachingState)?.sessionArtifacts;
       const finalization = getSessionFinalizationState(session.teachingState);
       if (artifacts?.endReason === 'task-completed' && finalization?.taskCompletion !== 'completed') {
         return session;
@@ -667,7 +696,7 @@ export class TeachingSessionRepository {
       /** 消息快照基线（claim 时侧表行数）：校验一致后仅落 slice(baseCount) 的新增 */
       messagesBaseCount: number;
       knowledgeState: TeachingKnowledgePointState[];
-      teachingState?: Record<string, any> | null;
+      teachingState?: Record<string, unknown> | null;
       taskId?: string;
       userId?: string;
       markTaskInProgress?: boolean;
@@ -681,7 +710,7 @@ export class TeachingSessionRepository {
         idempotencyKey: string;
         /** reserve/takeover 返回的 fencing token：旧 attempt 的迟到结算写 0 行 */
         attemptToken?: string;
-        result: Record<string, any>;
+        result: Record<string, unknown>;
         revision?: number | null;
       } | null;
       /**
@@ -698,10 +727,11 @@ export class TeachingSessionRepository {
     await withTransaction(async (tx) => {
       // 补充槽 materialId 抢救合并（报告 #28）：仅在外发状态存在「待回写的 requested 槽位」时
       // 多读一次当前行走窄合并——等待窗口外零成本；把并发回写的 id 并入本次整包写入。
+      const incomingSupplement = readTeachingStatePatch(payload.teachingState)?.sessionArtifacts?.supplement;
       if (
         payload.teachingState
-        && (payload.teachingState as any)?.sessionArtifacts?.supplement?.status === 'requested'
-        && !(payload.teachingState as any)?.sessionArtifacts?.supplement?.materialId
+        && incomingSupplement?.status === 'requested'
+        && !incomingSupplement.materialId
       ) {
         const currentRow = await tx.teaching_sessions.findUnique({
           where: { id: sessionId },
@@ -798,7 +828,7 @@ export class TeachingSessionRepository {
           operationId,
           idempotencyKey: payload.settlement?.idempotencyKey ?? null,
         },
-      }, tx as any);
+      }, tx as unknown as SessionEventClient);
     });
   }
 
@@ -818,7 +848,7 @@ export class TeachingSessionRepository {
         where: { id: sessionId },
         select: { teachingState: true },
       });
-      const teachingState = parseJsonSafe(row?.teachingState ?? null, null as Record<string, any> | null);
+      const teachingState = parseJsonSafe<TeachingSessionStatePatch | null>(row?.teachingState ?? null, null);
       const slot = teachingState?.sessionArtifacts?.supplement;
       if (!teachingState || !slot || slot.status !== 'requested') return false;
       if (String(slot.requestedAt || '') !== String(request.requestedAt || '')) return false;
@@ -882,7 +912,7 @@ export class TeachingSessionRepository {
     operationId: string,
     payload: {
       status: string;
-      teachingState?: Record<string, any> | null;
+      teachingState?: Record<string, unknown> | null;
       endTime?: Date | null;
       duration?: number | null;
       clearOpenKey?: boolean;

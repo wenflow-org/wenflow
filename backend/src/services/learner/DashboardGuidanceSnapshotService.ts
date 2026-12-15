@@ -12,7 +12,7 @@ import stateTrackingService from '../learning/learning-state.service';
 import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { enqueueDashboardGuidanceRefreshJob } from '../jobs/followup-tasks';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'
@@ -140,11 +140,14 @@ class DashboardGuidanceSnapshotService {
   }
 
   refreshInBackground(userId: string, trigger: DashboardGuidanceTrigger): void {
-    runBackgroundTask(
-      'dashboard-guidance.refresh',
-      () => this.refresh(userId, trigger),
-      { userId, trigger }
-    );
+    // 迁移前是进程内 runBackgroundTask：重启即丢。入队失败 fail-open（下个触发点会再刷）。
+    void enqueueDashboardGuidanceRefreshJob(userId, trigger).catch((error) => {
+      logger.warn('[dashboard-guidance] 后台刷新入队失败（fail-open）', {
+        userId,
+        trigger,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   private async performRefresh(
@@ -225,7 +228,7 @@ class DashboardGuidanceSnapshotService {
           ...skillInput,
           userId,
         });
-        copy = result.output;
+        copy = result.output as AdaptiveGuidanceCopyOutput;
         source = result.quality
           ? (result.quality === 'model' || result.quality === 'cache' ? 'model' : 'fallback')
           : result.cached ? 'fallback' : 'model';

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 拆分自 teaching-turn-engine.ts（冻结文件）的上下文装配层，any 基线平移，待上下文 DTO 专项收敛 */
 /**
  * 教学回合引擎（架构审计 §5 行动 #2：AITeachingCoordinator 按领域拆分）
  *
@@ -26,6 +25,7 @@ import {
 } from './teaching-supplement.service';
 import { isPluginEnabledSync } from '../plugins/plugin-states.service';
 import { getRequestContext } from '../../gateway/api-gateway/context';
+import type { AgentOutput } from '../../agents/protocol';
 import { CHECKPOINT_MAX_ATTEMPTS } from './checkpoint-shared';
 import {
   isCheckpointRetryCoolingDown,
@@ -43,9 +43,57 @@ import {
   extractTeachingPromptDebug,
 } from './teaching-turn-shared';
 import { emitSupplementProgress } from './teaching-turn-engine.progress';
+import type { TeachingKnowledgePointState, TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingTurnContext } from './teaching-turn-engine.context';
+import type { TeachingScenarioContext } from './TeachingContextBuilder';
+import type { SessionArtifacts } from './checkpoint-shared';
+import type { LessonContract, LessonReport } from './lesson-contract';
+import type { LessonPhaseTurnView } from './lesson-phase';
+import type { TeachingCheckpoint } from './teaching-checkpoint';
+import type { TeachingPrecheck } from './teaching-precheck.service';
+import type { VisualOpportunity } from './teaching-visual.cues';
+import type { BoardState } from './board-state';
+import type { AnchorProbePlan } from '../learner/anchor-probe';
+import type { StudentLinkOutcome, StudentLinkPlan } from './teaching-supplement.service';
 
-export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = ctx;
+interface InvokeTeachingSkillContext extends TeachingTurnContext {
+  session: TeachingSessionRecord;
+  context: TeachingScenarioContext;
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: Record<string, unknown> & {
+    classroomEventHistory?: unknown;
+    pendingCheckpoint?: unknown;
+  };
+  sessionArtifacts: SessionArtifacts;
+  lessonContract: LessonContract;
+  previousLessonReport: LessonReport | undefined;
+  isResumeContinue: boolean;
+  effectiveInitialKnowledgeState: unknown;
+  frozenKnowledgeState: TeachingKnowledgePointState[];
+  submittedCheckpoint: TeachingCheckpoint | null;
+  submittedCheckpointAttempts: number;
+  checkpointCorrectAnswer: string | null;
+  exitTicketVerdict: { passed: boolean; detail: string | null } | null;
+  exitTicketAttempts: number;
+  exitTicketCorrectAnswer: string | null;
+  phaseView: LessonPhaseTurnView | null;
+  promptPrecheck: TeachingPrecheck | null;
+  precheck: TeachingPrecheck | null;
+  schemaHypothesis: { active: boolean; sinceMessages?: number };
+  independentGapKcs: string[];
+  previousTeachingAssistantCount: number;
+  supplementPromotion: { slot: SupplementSlot | null; payload: ReturnType<typeof buildSupplementPayload> };
+  resumedEvent: unknown;
+  visualOpportunity: VisualOpportunity | null;
+  boardForTurn: BoardState | null;
+  anchorTarget: AnchorProbePlan | null;
+  linkPlan: StudentLinkPlan;
+  studentLinkOutcome: StudentLinkOutcome | null;
+}
+
+export async function invokeTeachingSkill(ctx: TeachingTurnContext): Promise<void> {
+  const c = ctx as unknown as InvokeTeachingSkillContext;
+  const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousLessonReport, isResumeContinue, effectiveInitialKnowledgeState, frozenKnowledgeState, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = c;
   const turnInput = await buildTeachingTurnInput({
     ...session,
     // 断线续讲：把 session-resumed 追加进本轮可见事件（非续讲回合不带该键，行为不变）。
@@ -67,7 +115,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
     messages: fenceLearnerMessagesForModel(updatedMessages),
     // 模型可见的看板投影（F1 修复轮 b）：evidenceSource 是服务端权威标注，只落库不进提示词
     //（提示词载荷与修复前逐字节一致，也避免模型回显该字段）。
-    knowledgeState: frozenKnowledgeState.map((point) => ({
+    knowledgeState: frozenKnowledgeState.map((point: TeachingKnowledgePointState) => ({
       name: point.name,
       status: point.status,
       progress: point.progress,
@@ -222,7 +270,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
   // releaseOperation，于是「租约已释放但仍在烧 token」，并发新请求会与幽灵回合双花同一份预算。
   const turnStartedAt = Date.now();
   // let（非 const）：补充材料同轮复调（下方 sync 块）成功时会把整个回合结果换成本轮二次调用产出
-  let turnResult = await withTimeoutSignal(
+  let turnResult = (await withTimeoutSignal(
     (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
       contextEnvelope: {
         schemaVersion: 'context-envelope/v1',
@@ -235,7 +283,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
     }),
     300_000,
     'TEACHING_TURN_TIMEOUT: 教学回合执行超过 300 秒'
-  );
+  )) as AgentOutput;
   if (!turnResult.success) {
     throw new Error(typeof turnResult.error === 'string' ? turnResult.error : turnResult.error?.message || 'TEACHING_TURN_FAILED');
   }
@@ -273,7 +321,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
             streamRequest.onStream?.({ type: 'restart', attempt: 2 });
           }
           try {
-            const recallResult = await withTimeoutSignal(
+            const recallResult = (await withTimeoutSignal(
               (signal) => executeSkill(teachingTurnAgentDefinition, turnInput, {
                 contextEnvelope: {
                   schemaVersion: 'context-envelope/v1',
@@ -284,7 +332,7 @@ export async function invokeTeachingSkill(ctx: Record<string, any>): Promise<voi
               }),
               300_000,
               'SUPPLEMENT_RECALL_TIMEOUT: 补充材料融合重调超时'
-            );
+            )) as AgentOutput;
             if (recallResult.success) {
               const fused = extractTeachingOutput(recallResult);
               if (fused?.reply) {

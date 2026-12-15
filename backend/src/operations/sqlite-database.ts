@@ -47,7 +47,7 @@ export function closeDatabase(database: sqlite3.Database): Promise<void> {
   });
 }
 
-export function queryAll<T = any>(database: sqlite3.Database, sql: string, params: any[] = []): Promise<T[]> {
+export function queryAll<T = unknown>(database: sqlite3.Database, sql: string, params: unknown[] = []): Promise<T[]> {
   return new Promise((resolve, reject) => {
     database.all<T>(sql, params, (error, rows) => error ? reject(error) : resolve(rows));
   });
@@ -87,14 +87,14 @@ export async function validateSqliteDatabase(
 ): Promise<{ migrations: MigrationRecord[]; journalMode: string }> {
   const database = await openDatabase(filePath);
   try {
-    const integrity = await queryAll<any>(database, 'PRAGMA integrity_check');
+    const integrity = await queryAll<{ integrity_check?: string }>(database, 'PRAGMA integrity_check');
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') {
       throw new Error(`${role} 数据库 integrity_check 失败`);
     }
     const foreignKeys = await queryAll(database, 'PRAGMA foreign_key_check');
     if (foreignKeys.length > 0) throw new Error(`${role} 数据库 foreign_key_check 失败`);
 
-    const tables = new Set((await queryAll<any>(
+    const tables = new Set((await queryAll<{ name: string }>(
       database,
       "SELECT name FROM sqlite_master WHERE type='table'"
     )).map(row => String(row.name)));
@@ -107,7 +107,13 @@ export async function validateSqliteDatabase(
     if (!tables.has('_prisma_migrations')) throw new Error(`${role} 数据库缺少 migration 历史`);
 
     const expectedMigrations = expectedMigrationsOverride || await readExpectedMigrations(backendRoot, role);
-    const applied = await queryAll<any>(database, `
+    const applied = await queryAll<{
+      migration_name: string;
+      checksum: unknown;
+      finished_at: unknown;
+      rolled_back_at: unknown;
+      applied_steps_count: unknown;
+    }>(database, `
       SELECT migration_name, checksum, finished_at, rolled_back_at, applied_steps_count
       FROM _prisma_migrations
     `);
@@ -122,7 +128,7 @@ export async function validateSqliteDatabase(
         throw new Error(`${role} 数据库 migration 历史或 checksum 不一致`);
       }
     }
-    const journal = await queryAll<any>(database, 'PRAGMA journal_mode');
+    const journal = await queryAll<{ journal_mode?: string }>(database, 'PRAGMA journal_mode');
     return {
       migrations: expectedMigrations,
       journalMode: String(journal[0]?.journal_mode || 'unknown').toLowerCase()

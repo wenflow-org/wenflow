@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import {
@@ -18,6 +18,7 @@ import { adminLoginRateLimitMiddleware, recordLoginAttempt } from '../middleware
 import { signSessionToken, verifySessionToken } from '../utils/session-token';
 import { setAuthCookie, clearAuthCookie, resolveAuthToken } from '../utils/auth-cookie';
 import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, NotFoundError, isAppError } from '../core/app-error';
 
 const ADMIN_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_SHORT_MS = 24 * 60 * 60 * 1000;
@@ -36,7 +37,7 @@ const loginBodySchema = z.object({
 });
 
 // 管理员登录
-router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchema), async (req: Request, res: Response) => {
+router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { name, password, remember } = req.body as z.infer<typeof loginBodySchema>;
     const clientIP = (req.ip || 'unknown').toString();
@@ -52,14 +53,7 @@ router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchem
 
     if (!admin || !isValidPassword) {
       recordLoginAttempt(name, clientIP, false, 'admin', 'invalid_credentials');
-      return res.status(401).json({
-        success: false,
-        error: {
-          message: '用户名或密码错误',
-          code: 'INVALID_CREDENTIALS',
-          status: 401,
-        },
-      });
+      throw new AppError('用户名或密码错误', { status: 401, code: 'INVALID_CREDENTIALS' });
     }
 
     // 生成 JWT Token（管理员专用）：记住登录签发 7 天，否则签发 24 小时短会话；
@@ -137,25 +131,18 @@ router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchem
       },
       message: '登录成功',
     });
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: error.errors[0].message,
-          status: 400,
-        },
-      });
+      next(new BadRequestError(error.errors[0].message));
+      return;
+    }
+    if (isAppError(error)) {
+      next(error);
+      return;
     }
 
     logger.error('管理员登录失败:', error);
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '登录失败',
-        status: 500,
-      },
-    });
+    next(new AppError('登录失败', { status: 500, expose: true }));
   }
 });
 
@@ -186,34 +173,26 @@ router.post('/logout', async (req: Request, res: Response) => {
 });
 
 // 获取当前管理员信息
-router.get('/me', adminAuthMiddleware, adminMiddleware, async (req: Request, res: Response) => {
+router.get('/me', adminAuthMiddleware, adminMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     // 软删管理员视为不存在（与不存在同样返回 404，不泄露删除状态）
     const admin = await findCurrentAdminProfile(req.user!.userId);
 
     if (!admin?.isAdmin) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          message: '用户不存在',
-          status: 404,
-        },
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     res.json({
       success: true,
       data: admin,
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     logger.error('获取管理员信息失败:', error);
-    res.status(500).json({
-      success: false,
-      error: {
-        message: '服务器错误',
-        status: 500,
-      },
-    });
+    next(new AppError('服务器错误', { status: 500, expose: true }));
   }
 });
 

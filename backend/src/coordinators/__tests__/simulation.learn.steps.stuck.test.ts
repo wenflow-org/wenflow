@@ -13,7 +13,7 @@ import {
   LEARN_STUCK_TRACE_WINDOW,
   STUCK_ATTRIBUTION_CAP,
   type ClosureTraceEntry,
-} from '../simulation.learn.steps';
+} from '../../modules/virtual-lab/coordinators/simulation.learn.steps';
 
 const entry = (turn: number, teacherReady: boolean, judgeFalse: boolean, mastery: number | null): ClosureTraceEntry => ({
   turn,

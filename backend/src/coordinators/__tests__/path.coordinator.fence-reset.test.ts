@@ -4,9 +4,9 @@ import prisma from '../../config/database';
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (ops: any[]) => Promise.all(ops.map((op: any) => op))),
-    learning_paths: { updateMany: jest.fn(async (args: any) => ({ count: 1 })) },
-    path_generation_runs: { updateMany: jest.fn(async (args: any) => ({ count: 1 })) },
+    $transaction: jest.fn(async (ops: unknown[]) => Promise.all(ops.map((op: unknown) => op))),
+    learning_paths: { updateMany: jest.fn(async (args: unknown) => ({ count: 1 })) },
+    path_generation_runs: { updateMany: jest.fn(async (args: unknown) => ({ count: 1 })) },
   },
 }));
 jest.mock('../../config/telemetry-database', () => ({ __esModule: true, default: {} }));

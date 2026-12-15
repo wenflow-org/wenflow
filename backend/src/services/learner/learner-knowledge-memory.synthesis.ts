@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { conceptRegistryService } from './concept-registry.service';
@@ -45,11 +44,65 @@ import {
 } from './learner-knowledge-memory.helpers';
 export * from './learner-knowledge-memory.helpers';
 
-export async function buildLearnerKnowledgeMemorySynthesis(params: {
+interface SynthesisTask {
+  id: string;
+  title: string;
+  status: string;
+  order: number;
+  linkedConceptName?: string | null;
+  coreConcept?: string | null;
+  learningObjectives?: string | null;
+  conceptId?: string | null;
+}
+
+interface SynthesisMilestone {
+  id: string;
+  stageNumber: number;
+  title: string;
+  goal?: string | null;
+  status: string;
+  subtasks: SynthesisTask[];
+}
+
+interface SynthesisPath {
+  id: string;
+  title?: string | null;
+  name?: string | null;
+  deadline?: Date | string | null;
+  createdAt?: Date | string | null;
+  milestones: SynthesisMilestone[];
+}
+
+interface ConceptStateRow {
+  state: LearnerConceptState;
+  allSignals: ConceptSignal[];
+  isGhost: boolean;
+}
+
+interface LearnerKnowledgeMemorySynthesisParams {
   recentEvidence: LearnerRecentEvidence[];
   pathConfusions: LearnerRecurringConfusion[];
-  [key: string]: any;
-}): Promise<LearnerKnowledgeMemory> {
+  input: BuildInput;
+  path: SynthesisPath | null;
+  resolvedPath: SynthesisPath | null;
+  conceptStateRows: ConceptStateRow[];
+  conceptSignals: Map<string, ConceptSignal[]>;
+  traceNow: number;
+  allTasks: Array<{ milestone: SynthesisMilestone; task: SynthesisTask }>;
+  ledgerEvidenceCount: (keys: Iterable<string>) => number;
+  struggleCountByKey: Map<string, number>;
+  enrichedLedger: LearnerBackgroundConceptLedgerItem[];
+  enrichedConfusions: LearnerRecurringConfusion[];
+  enrichedTransferSignals: LearnerTransferSignal[];
+  enrichedBlockedFoundations: string[];
+  enrichedReusableFoundations: string[];
+  enrichedKnowledgeStateSummary?: string;
+  pathReusableFoundations: string[];
+  pathBlockedFoundations: string[];
+  [key: string]: unknown;
+}
+
+export async function buildLearnerKnowledgeMemorySynthesis(params: LearnerKnowledgeMemorySynthesisParams): Promise<LearnerKnowledgeMemory> {
   const {
     input,
     path,
@@ -218,7 +271,9 @@ export async function buildLearnerKnowledgeMemorySynthesis(params: {
       : undefined;
 
     const currentTask = currentMilestone?.subtasks.find((task) => task.id === input.taskId);
-    const currentTaskOrder = currentTask ? currentMilestone.subtasks.findIndex((task) => task.id === currentTask.id) + 1 : undefined;
+    const currentTaskOrder = currentTask && currentMilestone
+      ? currentMilestone.subtasks.findIndex((task) => task.id === currentTask.id) + 1
+      : undefined;
 
     const completedPrerequisiteTasks = allTasks
       .filter(({ milestone, task }) => {

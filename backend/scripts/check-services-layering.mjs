@@ -2,7 +2,7 @@
 /**
  * 后端分层棘轮守卫（#76 / Phase 3.2.1）
  *
- * 背景：`src/services` 现 500+ 文件 / 14 万行，`routes/admin/virtual-learners.ts` 曾长到 4102 行
+ * 背景：`src/services` 现 500+ 文件 / 14 万行，`modules/virtual-lab/routes/virtual-learners.ts` 曾长到 4102 行
  * （已按声明簇拆成 4 个子文件，入口 42 行）。拆分本身不防复发——本守卫用「只降不升」规则防止：
  *
  * 规则 A（方向倒置，按目录声明）：每个扫描目录可在 `SCOPES[].forbid` 声明不得反向依赖的目录。
@@ -61,6 +61,13 @@ export const SCOPES = Object.freeze([
   { dir: 'agents', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   { dir: 'coordinators', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   // Phase 4.2：virtual-lab 已物理迁入 src/modules/virtual-lab，沿用原存量目录预算。
+  // virtual-lab services 保持原 services 层的反向依赖约束（不得 import routes/middleware）。
+  {
+    dir: 'modules/virtual-lab/services',
+    budget: LEGACY_BUDGET,
+    forbid: ['routes', 'middleware'],
+    strictGrowth: false
+  },
   { dir: 'modules', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   // 网关是执行基础层：不得反向依赖路由/编排/仿真/中间件/事件。
   // gateway → services/agents/skills 的历史边仍存在（secrets/超时/清单读取），本轮不强行清零。
@@ -258,6 +265,11 @@ function selftest() {
   const serviceViolations = findDirectionViolations([serviceFile], () => `import x from '../routes/learning';\nimport y from '../middleware/auth';\nimport z from './ok';`)
   cases.push(['services→routes 导入被识别', serviceViolations.length === 2])
   cases.push(['services→middleware 导入被识别', serviceViolations.some((x) => x.to === 'middleware')])
+  const virtualLabServiceViolations = findDirectionViolations(
+    [join(SRC, 'modules', 'virtual-lab', 'services', 'x.ts')],
+    () => `import a from '../../../routes/x';\nimport z from '../../learner-memory';`
+  )
+  cases.push(['virtual-lab services→routes 导入被识别', virtualLabServiceViolations.length === 1])
   const clean = findDirectionViolations([join(SRC, 'services', 'b.ts')], () => `import z from '../utils/logger';`)
   cases.push(['services 同层/工具导入不误报', clean.length === 0])
 
@@ -342,7 +354,12 @@ export function appendGrowNote(note, previous, next, head = headShort(), now = n
 function main() {
   if (SELFTEST) return selftest()
 
-  const filesByScope = new Map(SCOPES.map((scope) => [scope.dir, walkSources(join(SRC, scope.dir))]))
+  const filesByScope = new Map(
+    SCOPES.map((scope) => {
+      const files = walkSources(join(SRC, scope.dir)).filter((file) => scopeFor(file) === scope)
+      return [scope.dir, files]
+    })
+  )
   const allFiles = SCOPES.flatMap((scope) => filesByScope.get(scope.dir))
   const baseline = loadBaseline()
   const previous = baseline.oversize || {}

@@ -1,6 +1,6 @@
 import { RpmLimiter } from '../rpm-limiter';
 import { normalizePlatformReliabilitySettings } from '../../../services/agents/reliability-settings.service';
-import { normalizeVirtualLabSettings } from '../../../services/virtual-lab/virtual-lab-settings.service';
+import { normalizeVirtualLabSettings } from '../../../modules/virtual-lab/services/virtual-lab-settings.service';
 
 /** acquire() 返回 null 只代表超时/abort；本套件里「取到即必须非空」的调用统一收窄 */
 function mustRelease(release: (() => void) | null): () => void {

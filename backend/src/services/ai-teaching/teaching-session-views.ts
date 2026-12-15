@@ -4,7 +4,7 @@
  * 学生可见的「发现卡点」chip 只认后者。放这里而不是留在路由里，是因为 ai-teaching 路由已超过
  * 分层棘轮的行数上限（只许缩短）。
  */
-export function buildTurnAnalysisView(analysis: Record<string, any>) {
+export function buildTurnAnalysisView(analysis: Record<string, unknown>) {
   return {
     cognitiveLevel: analysis.cognitiveLevel ?? null,
     levelScore: analysis.levelScore ?? null,
@@ -52,7 +52,7 @@ import type { TeachingScenarioContext } from './TeachingContextBuilder';
  */
 function resolveOpenPauseDurationMs(
   session: TeachingSessionRecord,
-  sessionArtifacts: Record<string, any>,
+  sessionArtifacts: Record<string, unknown>,
 ): number {
   if (typeof sessionArtifacts.pausedAt !== 'string') return 0;
   const pausedAtMs = new Date(sessionArtifacts.pausedAt).getTime();
@@ -73,7 +73,7 @@ function resolveOpenPauseDurationMs(
 }
 
 export function computeEffectiveDurationMinutes(session: TeachingSessionRecord) {
-  const sessionArtifacts = parseSessionArtifacts(session.teachingState);
+  const sessionArtifacts: Record<string, unknown> = parseSessionArtifacts(session.teachingState);
   let pausedDurationMs = Number(sessionArtifacts.pausedDurationMs || 0);
   if (!Number.isFinite(pausedDurationMs) || pausedDurationMs < 0) pausedDurationMs = 0;
 
@@ -185,10 +185,7 @@ export function buildDeterministicOpening(context: TeachingScenarioContext): Tea
  * summary-only wrapup（不调 LLM），结构对齐 applyTimeoutWrapupFallback，
  * 保证 endSession 收束流程继续，不落入 finalization_failed。
  */
-export function buildEndWrapupFallback(session: TeachingSessionRecord, durationMinutes: number): {
-  result: any;
-  artifact: any;
-} {
+export function buildEndWrapupFallback(session: TeachingSessionRecord, durationMinutes: number) {
   const knowledgePoints = cloneKnowledgePoints(session.knowledgeState);
   const mastered = knowledgePoints.filter((p) => p.status === 'mastered').map((p) => p.name);
   const learning = knowledgePoints.filter((p) => p.status === 'learning').map((p) => p.name);
@@ -390,7 +387,7 @@ export function computeSessionEvidence(session: TeachingSessionRecord) {  // 排
   const loadBandCounts = { under: 0, flow: 0, hint: 0, overload: 0, unknown: 0 };
   let loadBandTotal = 0;
   for (const message of analyzedMessages) {
-    const band = message.analysis?.loadBand;
+    const band: unknown = message.analysis?.loadBand;
     if (band === 'under' || band === 'flow' || band === 'hint' || band === 'overload' || band === 'unknown') {
       loadBandCounts[band] += 1;
       loadBandTotal += 1;
@@ -448,16 +445,22 @@ export function computeSessionEvidence(session: TeachingSessionRecord) {  // 排
     .slice(0, 4)
     .map(([label]) => label);
   const completionCandidateSeen = !!session.messages.find((message) => message.analysis?.completionCandidate === true)
-    || !!(session.teachingState as any)?.completionCandidate;
+    || !!(session.teachingState as Record<string, unknown> | null)?.completionCandidate;
 
   // 解法尝试台账（2026-09-17 起被消费；此前 teaching-turn 每轮产出 rsmAttempts 却没人读，审计 §5.2 P2 尾巴）。
   // 只取最近 5 条，交给 wrapup 做"方法层面"的整合（哪种方法有效、为什么）。
   const rsmAttempts = analyzedMessages
-    .flatMap((message) => Array.isArray(message.analysis?.rsmAttempts) ? message.analysis!.rsmAttempts : [])
-    .filter((attempt: any) => attempt && typeof attempt.method === 'string' && attempt.method.trim())
+    .flatMap<unknown>((message) => Array.isArray(message.analysis?.rsmAttempts)
+      ? message.analysis!.rsmAttempts as unknown[]
+      : [])
+    .filter((attempt): attempt is { method: string; outcome?: unknown; evidence?: unknown } => {
+      if (!attempt || typeof attempt !== 'object') return false;
+      const method = (attempt as { method?: unknown }).method;
+      return typeof method === 'string' && !!method.trim();
+    })
     .slice(-5)
-    .map((attempt: any) => ({
-      method: String(attempt.method).trim().slice(0, 200),
+    .map((attempt) => ({
+      method: attempt.method.trim().slice(0, 200),
       outcome: typeof attempt.outcome === 'string' ? attempt.outcome.trim().slice(0, 200) : '',
       evidence: typeof attempt.evidence === 'string' ? attempt.evidence.trim().slice(0, 200) : '',
     }));
@@ -516,14 +519,14 @@ const STUDENT_EVALUATION_INTERNAL_KEYS = [
   'confidence',
 ] as const;
 
-export function projectWrapupForStudent(wrapup: any): any {
+export function projectWrapupForStudent<T>(wrapup: T): T {
   if (!wrapup || typeof wrapup !== 'object' || Array.isArray(wrapup)) return wrapup;
-  const projected: Record<string, any> = { ...wrapup };
+  const projected: Record<string, unknown> = { ...(wrapup as Record<string, unknown>) };
   for (const key of STUDENT_WRAPUP_INTERNAL_KEYS) delete projected[key];
   if (projected.evaluation && typeof projected.evaluation === 'object' && !Array.isArray(projected.evaluation)) {
-    const evaluation = { ...projected.evaluation };
+    const evaluation = { ...(projected.evaluation as Record<string, unknown>) };
     for (const key of STUDENT_EVALUATION_INTERNAL_KEYS) delete evaluation[key];
     projected.evaluation = evaluation;
   }
-  return projected;
+  return projected as T;
 }

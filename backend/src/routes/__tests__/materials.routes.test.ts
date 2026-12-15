@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态（对齐 verify-from-zero 先例） */
 const mockSave = jest.fn();
 const mockList = jest.fn();
 const mockRead = jest.fn();
@@ -10,42 +9,63 @@ const mockSemanticEnabled = jest.fn(() => true);
 
 jest.mock('../../services/materials/material-upload.service', () => ({
   __esModule: true,
-  saveUploadedMaterial: (...args: any[]) => mockSave(...args),
-  listMaterials: (...args: any[]) => mockList(...args),
-  readMaterial: (...args: any[]) => mockRead(...args),
-  deleteMaterial: (...args: any[]) => mockDelete(...args),
-  getMaterialLibraryStats: (...args: any[]) => mockStats(...args),
+  saveUploadedMaterial: (...args: unknown[]) => mockSave(...args),
+  listMaterials: (...args: unknown[]) => mockList(...args),
+  readMaterial: (...args: unknown[]) => mockRead(...args),
+  deleteMaterial: (...args: unknown[]) => mockDelete(...args),
+  getMaterialLibraryStats: (...args: unknown[]) => mockStats(...args),
 }));
 jest.mock('../../services/materials/material-semantic.service', () => ({
   __esModule: true,
   isMaterialSemanticEnabled: () => mockSemanticEnabled(),
-  recallMaterialChunks: (...args: any[]) => mockRecall(...args),
+  recallMaterialChunks: (...args: unknown[]) => mockRecall(...args),
 }));
 jest.mock('../../services/materials/material-usage.service', () => ({
   __esModule: true,
-  getMaterialUsageMap: (...args: any[]) => mockUsage(...args),
+  getMaterialUsageMap: (...args: unknown[]) => mockUsage(...args),
 }));
 jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), info: jest.fn() } }));
 
 import router from '../materials.routes';
+import { toErrorPayload } from '../../core/app-error';
+
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
 
 function getRouteHandler(method: 'post' | 'get' | 'delete', routePath: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === routePath && item.route?.methods?.[method]
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = stack.find(
+    (item: RouteLayer) => item.route?.path === routePath && item.route?.methods?.[method]
   );
-  if (!layer) throw new Error(`Route not found: ${method} ${routePath}`);
+  if (!layer?.route) throw new Error(`Route not found: ${method} ${routePath}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res: { status: jest.Mock; json: jest.Mock } = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
+type ErrorResponse = { status: (code: number) => { json: (payload: unknown) => unknown } };
+
+function createNext(res: ErrorResponse) {
+  return (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 function createRequest(overrides: Record<string, unknown> = {}) {
-  return { user: { userId: 'user-1' }, params: {}, body: {}, query: {}, ...overrides } as any;
+  return { user: { userId: 'user-1' }, params: {}, body: {}, query: {}, ...overrides };
 }
 
 beforeEach(() => {
@@ -55,16 +75,19 @@ beforeEach(() => {
 describe('POST /api/materials', () => {
   it('未认证 → 401', async () => {
     const res = createResponse();
-    await getRouteHandler('post', '/')(createRequest({ user: undefined }), res);
+    await getRouteHandler('post', '/')(createRequest({ user: undefined }), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(401);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('没带文件 → 400', async () => {
     const res = createResponse();
-    await getRouteHandler('post', '/')(createRequest(), res);
+    await getRouteHandler('post', '/')(createRequest(), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ success: false, error: '没有收到文件' });
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: { message: '没有收到文件', code: 'BAD_REQUEST', status: 400 },
+    });
   });
 
   it('解析成功 → 200 返回记录', async () => {
@@ -72,7 +95,8 @@ describe('POST /api/materials', () => {
     const res = createResponse();
     await getRouteHandler('post', '/')(
       createRequest({ file: { originalname: 'notes.txt', buffer: Buffer.from('x') } }),
-      res
+      res,
+      createNext(res)
     );
     expect(mockSave).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user-1', originalName: 'notes.txt' })
@@ -85,13 +109,18 @@ describe('POST /api/materials', () => {
     const res = createResponse();
     await getRouteHandler('post', '/')(
       createRequest({ file: { originalname: 'scan.pdf', buffer: Buffer.from('x') } }),
-      res
+      res,
+      createNext(res)
     );
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({
       success: false,
-      error: '没有可提取的文本',
-      data: { reason: 'no_text_layer' },
+      error: {
+        message: '没有可提取的文本',
+        code: 'BAD_REQUEST',
+        status: 400,
+        details: { reason: 'no_text_layer' },
+      },
     });
   });
 });
@@ -101,7 +130,7 @@ describe('GET /api/materials', () => {
     mockList.mockReturnValue([{ id: 'm1' }]);
     mockStats.mockReturnValue({ total: 1, uploadCount: 1, webCount: 0, totalBytes: 12, quotaBytes: 100 });
     const res = createResponse();
-    await getRouteHandler('get', '/')(createRequest(), res);
+    await getRouteHandler('get', '/')(createRequest(), res, createNext(res));
     expect(mockList).toHaveBeenCalledWith('user-1');
     expect(mockStats).toHaveBeenCalledWith('user-1');
     expect(mockUsage).not.toHaveBeenCalled();
@@ -123,7 +152,7 @@ describe('GET /api/materials', () => {
       ])
     );
     const res = createResponse();
-    await getRouteHandler('get', '/')(createRequest({ query: { usage: '1' } }), res);
+    await getRouteHandler('get', '/')(createRequest({ query: { usage: '1' } }), res, createNext(res));
     expect(mockUsage).toHaveBeenCalledWith('user-1');
     expect(res.json).toHaveBeenCalledWith({
       success: true,
@@ -142,14 +171,14 @@ describe('DELETE /api/materials/:id', () => {
   it('不存在 → 404', () => {
     mockDelete.mockReturnValue(false);
     const res = createResponse();
-    getRouteHandler('delete', '/:id')(createRequest({ params: { id: 'nope' } }), res);
+    getRouteHandler('delete', '/:id')(createRequest({ params: { id: 'nope' } }), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(404);
   });
 
   it('删除成功 → 200（侧车清理已收口在 store 层，路由不再单独调用）', () => {
     mockDelete.mockReturnValue(true);
     const res = createResponse();
-    getRouteHandler('delete', '/:id')(createRequest({ params: { id: 'm1' } }), res);
+    getRouteHandler('delete', '/:id')(createRequest({ params: { id: 'm1' } }), res, createNext(res));
     expect(mockDelete).toHaveBeenCalledWith('user-1', 'm1');
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'm1' } });
   });
@@ -158,7 +187,7 @@ describe('DELETE /api/materials/:id', () => {
 describe('GET /api/materials/:id/recall（单资料语义召回）', () => {
   it('缺查询词 → 400', async () => {
     const res = createResponse();
-    await getRouteHandler('get', '/:id/recall')(createRequest({ params: { id: 'm1' }, query: {} }), res);
+    await getRouteHandler('get', '/:id/recall')(createRequest({ params: { id: 'm1' }, query: {} }), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(400);
     expect(mockRecall).not.toHaveBeenCalled();
   });
@@ -168,7 +197,8 @@ describe('GET /api/materials/:id/recall（单资料语义召回）', () => {
     const res = createResponse();
     await getRouteHandler('get', '/:id/recall')(
       createRequest({ params: { id: 'm1' }, query: { q: '健康', topK: '3' } }),
-      res
+      res,
+      createNext(res)
     );
     expect(mockRecall).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user-1', query: '健康', materialIds: ['m1'], topK: 3 })
@@ -183,14 +213,14 @@ describe('GET /api/materials/:id/recall（单资料语义召回）', () => {
 describe('GET /api/materials/recall（跨库语义召回）', () => {
   it('缺查询词 → 400', async () => {
     const res = createResponse();
-    await getRouteHandler('get', '/recall')(createRequest({ query: {} }), res);
+    await getRouteHandler('get', '/recall')(createRequest({ query: {} }), res, createNext(res));
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it('命中 → 200（不限定 materialIds）', async () => {
     mockRecall.mockResolvedValue([{ materialId: 'm2', chunkId: 'c-2', text: 'B', score: 0.5 }]);
     const res = createResponse();
-    await getRouteHandler('get', '/recall')(createRequest({ query: { q: '光合作用' } }), res);
+    await getRouteHandler('get', '/recall')(createRequest({ query: { q: '光合作用' } }), res, createNext(res));
     expect(mockRecall).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', query: '光合作用', topK: 6 }));
     expect(res.json).toHaveBeenCalledWith({
       success: true,
@@ -202,7 +232,7 @@ describe('GET /api/materials/recall（跨库语义召回）', () => {
     mockSemanticEnabled.mockReturnValue(false);
     mockRecall.mockResolvedValue([]);
     const res = createResponse();
-    await getRouteHandler('get', '/recall')(createRequest({ query: { q: 'x' } }), res);
+    await getRouteHandler('get', '/recall')(createRequest({ query: { q: 'x' } }), res, createNext(res));
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { enabled: false, hits: [] } });
   });
 });

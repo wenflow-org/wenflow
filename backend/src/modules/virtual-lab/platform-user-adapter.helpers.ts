@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态 HTTP/SSE 响应载荷类型 */
-import axios, { type AxiosInstance } from 'axios';
+import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
 import { randomUUID } from 'crypto';
 import type { LearnerAction, LearnerObservation, PlatformInteractionResult } from './contracts';
 
@@ -8,7 +7,7 @@ export type PlatformUserCredential =
   | { kind: 'bearer'; token: string }
 
 export interface PlatformHttpTransport {
-  request<T = any>(config: {
+  request<T = unknown>(config: {
     method: 'GET' | 'POST' | 'PATCH'
     url: string
     data?: unknown
@@ -150,17 +149,28 @@ export class PlatformAdapterError extends Error {
 export function createAxiosTransport(baseURL: string, timeoutMs: number): PlatformHttpTransport {
   const client: AxiosInstance = axios.create({ baseURL: baseURL.replace(/\/$/, ''), timeout: timeoutMs })
   return {
-    async request<T>(config: any) {
+    async request<T>(config: { method: 'GET' | 'POST' | 'PATCH'; url: string; data?: unknown; headers: Record<string, string> }) {
       try {
-        const response = await client.request<T>(config)
-        return { data: response.data, headers: response.headers as any }
-      } catch (error: any) {
-        const payload = error?.response?.data
-        const nested = payload?.error
+        const response = await client.request<T>(config as AxiosRequestConfig)
+        return { data: response.data, headers: response.headers as unknown as Record<string, unknown> | undefined }
+      } catch (error: unknown) {
+        const errorLike = error as {
+          response?: { status?: number; data?: unknown };
+          message?: string;
+        } | null | undefined;
+        const payload = errorLike?.response?.data;
+        const nested = payload !== null && typeof payload === 'object'
+          ? (payload as { error?: unknown }).error
+          : undefined;
+        const nestedMessage = nested !== null && typeof nested === 'object'
+          ? (nested as { message?: unknown }).message
+          : undefined;
         const message = typeof nested === 'string'
           ? nested
-          : nested?.message || error?.message || '平台请求失败'
-        throw new PlatformAdapterError(message, error?.response?.status, payload)
+          : nestedMessage
+            ? String(nestedMessage)
+            : errorLike?.message || '平台请求失败';
+        throw new PlatformAdapterError(message, errorLike?.response?.status, payload)
       }
     }
   }
@@ -171,8 +181,10 @@ export function traceIdFrom(headers?: Record<string, unknown>) {
   return typeof value === 'string' ? value : undefined
 }
 
-export function unwrap<T = any>(response: any): T {
-  return response?.data?.data ?? response?.data
+export function unwrap<T = unknown>(response: unknown): T {
+  const outer = (response as { data?: { data?: T } | T } | null | undefined)?.data
+  const inner = (outer as unknown as { data?: T } | null | undefined)?.data
+  return (inner ?? outer) as T
 }
 
 export function requireTeachingRevision(value: unknown, operation: string): number {

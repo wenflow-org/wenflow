@@ -60,7 +60,7 @@ jest.mock('../../config/system-database', () => ({
   default: {
     agent_prompts: { findMany: jest.fn(async () => []) },
     agent_contracts: { findUnique: jest.fn(async () => null) },
-    node_config_changes: { create: jest.fn(async (args: any) => ({ id: 'audit-1', ...args.data })) },
+    node_config_changes: { create: jest.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'audit-1', ...args.data })) },
   },
 }));
 
@@ -69,6 +69,7 @@ jest.mock('../../config/database', () => ({ __esModule: true, default: {} }));
 jest.mock('../../gateway', () => ({ getGateway: jest.fn(() => null) }));
 
 import router from '../admin/skills';
+import { toErrorPayload } from '../../core/app-error';
 import { ScaffoldInputError, ScaffoldConflictError } from '../../services/skill-registry/skill-scaffold.service';
 
 const completionFixture: SkillCompletionReport = {
@@ -84,25 +85,50 @@ const completionFixture: SkillCompletionReport = {
   warnings: [],
 };
 
-function getRouteHandler(path: string, method = 'get') {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method],
+type RouteHandler = (req: unknown, res: unknown, next?: (error?: unknown) => void) => unknown
+
+interface RouteLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: RouteHandler }>
+  }
+}
+
+interface RouterLike {
+  stack: RouteLayer[]
+}
+
+function getRouteHandler(path: string, method = 'get'): RouteHandler {
+  const stack = (router as unknown as RouterLike).stack
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method],
   );
-  if (!layer) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
-  return layer.route.stack[layer.route.stack.length - 1].handle;
+  const routeStack = layer?.route?.stack;
+  if (!routeStack || routeStack.length === 0) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
+  return routeStack[routeStack.length - 1].handle;
 }
 
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
+function createNext(res: ReturnType<typeof createResponse>) {
+  return (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  };
+}
+
 async function callScaffold(body: unknown) {
   const handler = getRouteHandler('/scaffold', 'post');
   const res = createResponse();
-  await handler({ body }, res);
+  await handler({ body }, res, createNext(res));
   return res;
 }
 
@@ -146,7 +172,7 @@ describe('skills scaffold 端点', () => {
     expect(body.data.generated).toHaveLength(2);
     expect(body.data.note).toContain('SC_NOT_IMPLEMENTED');
     // P2：响应 snippets 含 manifest 条目模板（F12 登记指引）
-    expect(body.data.snippets.some((s: any) => s.title.includes('agent-manifest.service.ts'))).toBe(true);
+    expect(body.data.snippets.some((s: { title: string }) => s.title.includes('agent-manifest.service.ts'))).toBe(true);
     expect(mockScaffoldSkill).toHaveBeenCalledWith(
       expect.objectContaining({ skillId: 'test-scaffold-demo', kind: 'mainline' }),
     );
@@ -155,7 +181,7 @@ describe('skills scaffold 端点', () => {
   it('创建成功时写 node_config_changes 审计（changeType=skill-scaffold，targetId=skillId，before=null，after=生成物摘要）', async () => {
     const res = await callScaffold({ skillId: 'test-scaffold-demo', kind: 'mainline', stage: 'goal', parentAgent: 'goal-agent' });
     expect(res.status).not.toHaveBeenCalled();
-    const systemDb = (jest.requireMock('../../config/system-database') as any).default;
+    const systemDb = (jest.requireMock('../../config/system-database') as unknown as { default: { node_config_changes: { create: jest.Mock } } }).default;
     const createMock = systemDb.node_config_changes.create as jest.Mock;
     expect(createMock).toHaveBeenCalledTimes(1);
     const [call] = createMock.mock.calls;
@@ -179,8 +205,8 @@ describe('skills scaffold 端点', () => {
     expect(res.status).toHaveBeenCalledWith(409);
     const body = res.json.mock.calls[0][0];
     expect(body.success).toBe(false);
-    expect(body.data.completion.status).toBe('handler-ready');
-    const systemDb = (jest.requireMock('../../config/system-database') as any).default;
+    expect(body.error.details.completion.status).toBe('handler-ready');
+    const systemDb = (jest.requireMock('../../config/system-database') as unknown as { default: { node_config_changes: { create: jest.Mock } } }).default;
     expect(systemDb.node_config_changes.create).not.toHaveBeenCalled();
   });
 

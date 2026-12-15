@@ -10,11 +10,11 @@ jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
     prompt_call_logs: {
-      groupBy: (...args: any[]) => mockPromptGroupBy(...args),
-      findMany: (...args: any[]) => mockPromptFindMany(...args),
+      groupBy: (...args: unknown[]) => mockPromptGroupBy(...args),
+      findMany: (...args: unknown[]) => mockPromptFindMany(...args),
     },
     // 2026-09-30 性能批：归属统计改走 $queryRaw（json_extract 单扫），tagged template 直接收 (strings, ...values)
-    $queryRaw: (...args: any[]) => mockAgentQueryRaw(...args),
+    $queryRaw: (...args: unknown[]) => mockAgentQueryRaw(...args),
   },
 }))
 
@@ -27,7 +27,7 @@ jest.mock('../../config/telemetry-database', () => ({
 jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
-    agent_prompts: { findFirst: (...args: any[]) => mockPromptFindFirst(...args) },
+    agent_prompts: { findFirst: (...args: unknown[]) => mockPromptFindFirst(...args) },
   },
 }))
 
@@ -36,12 +36,12 @@ jest.mock('../../gateway/api-gateway', () => ({
 }))
 
 jest.mock('../agents/reliability-settings.service', () => ({
-  getPlatformReliabilitySettings: (...args: any[]) => mockGetPlatformReliability(...args),
+  getPlatformReliabilitySettings: (...args: unknown[]) => mockGetPlatformReliability(...args),
 }))
 
 jest.mock('../skill-registry/skill-model-config.service', () => ({
   __esModule: true,
-  default: { get: (...args: any[]) => mockSkillConfigGet(...args) },
+  default: { get: (...args: unknown[]) => mockSkillConfigGet(...args) },
 }))
 
 jest.mock('../agents/agent-manifest.service', () => ({
@@ -62,12 +62,12 @@ import {
 } from '../skill-registry/skill-runtime-contract.service'
 
 /** 2026-10-04 性能批后 $queryRaw 有三种形态：①前缀行 GROUP BY 聚合 ②metadata 兜底嗅探 ③兜底明细 */
-let aggRows: any[] = []
-let fallbackRows: any[] = []
+let aggRows: Array<Record<string, unknown>> = []
+let fallbackRows: Array<Record<string, unknown>> = []
 let sniffHit = false
 function installRawQueryRouter() {
-  mockAgentQueryRaw.mockImplementation((strings: any) => {
-    const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+  mockAgentQueryRaw.mockImplementation((strings: unknown) => {
+    const sql = Array.isArray(strings) ? (strings as unknown[]).join('?') : String(strings)
     if (sql.includes('AS "n"')) return Promise.resolve(aggRows)
     if (sql.includes('LIMIT 1')) return Promise.resolve(sniffHit ? [{ one: 1 }] : [])
     return Promise.resolve(fallbackRows)
@@ -185,7 +185,7 @@ describe('skill-runtime-contract.service', () => {
       })
     )
     // 聚合 SQL 走 agentId 精确 IN（同一 skill 至多两分组），不带 metadata 取出
-    const aggCall = mockAgentQueryRaw.mock.calls.find((c: any) => String(c[0].join('?')).includes('AS "n"'))
+    const aggCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0].join('?')).includes('AS "n"'))
     expect(String(aggCall?.[0]?.join('?'))).toContain('GROUP BY')
     expect(String(aggCall?.[0]?.join('?'))).not.toContain('json_extract')
   })
@@ -244,7 +244,7 @@ describe('skill-runtime-contract.service', () => {
       })
     )
     // 嗅探与兜底都走过 $queryRaw：一次 LIMIT 1 嗅探 + 一次明细兜底
-    const sqls = mockAgentQueryRaw.mock.calls.map((c: any) => String(c[0].join('?')))
+    const sqls = mockAgentQueryRaw.mock.calls.map((c) => String(c[0].join('?')))
     expect(sqls.some((s: string) => s.includes('LIMIT 1'))).toBe(true)
     expect(sqls.some((s: string) => s.includes('json_extract'))).toBe(true)
   })
@@ -256,7 +256,7 @@ describe('skill-runtime-contract.service', () => {
     const map = await getUnifiedSkillStats(['path-planning'], '7d')
 
     expect(map.get('path-planning')?.callCount).toBe(0)
-    const sqls = mockAgentQueryRaw.mock.calls.map((c: any) => String(c[0].join('?')))
+    const sqls = mockAgentQueryRaw.mock.calls.map((c) => String(c[0].join('?')))
     expect(sqls.some((s: string) => s.includes('LIMIT 1'))).toBe(true)
     expect(sqls.some((s: string) => s.includes('json_extract'))).toBe(false)
   })
@@ -362,7 +362,7 @@ describe('skill-runtime-contract.service', () => {
     // agent_call_logs：前缀聚合 SQL 内联同口径剔除谓词——按 category 判（单一真源），
     // errorCode 分支仅在 errorCategory 为空（skill 层旧行）时回退，避免把 category='protocol'
     // 的真实失败静默化（TRUNCATED_EMPTY_OUTPUT 反复重试 → RETRY_BUDGET_EXHAUSTED）。
-    const aggCall = mockAgentQueryRaw.mock.calls.find((c: any) => String(c[0]?.join?.('?')).includes('AS "n"'))
+    const aggCall = mockAgentQueryRaw.mock.calls.find((c) => String(c[0]?.join?.('?')).includes('AS "n"'))
     const aggSql = JSON.stringify(aggCall?.slice(1))
     expect(aggSql).toContain('errorCategory')
     expect(aggSql).toContain('IS NULL')

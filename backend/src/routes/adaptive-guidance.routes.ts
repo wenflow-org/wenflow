@@ -1,20 +1,21 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { dashboardGuidanceSnapshotService } from '../services/learner/DashboardGuidanceSnapshotService';
 import { learningStateGuidanceService } from '../services/learner/LearningStateGuidanceService';
 import { GUIDANCE_VIEWS, isGuidanceView } from '../skills/profile-adaptive-copy/views';
 import authService from '../services/auth/auth.service';
 import { logger } from '../utils/logger';
+import { AppError, BadRequestError, UnauthorizedError } from '../core/app-error';
 
 const router = Router();
 
 router.use(authMiddleware);
 
-router.get('/copy', async (req: any, res) => {
+router.get('/copy', async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
-      return res.status(401).json({ success: false, error: '未登录' });
+      return next(new UnauthorizedError('未登录'));
     }
 
     const requested = typeof req.query.view === 'string' ? req.query.view : 'dashboard';
@@ -27,12 +28,7 @@ router.get('/copy', async (req: any, res) => {
     // 视图白名单与 skill 声明同源（skills/profile-adaptive-copy/views.ts）：声明几个视图就受理几个，
     // 不再出现「声明 4 个 / 实际 1 个可达」或反向的假声明。
     if (!isGuidanceView(requested)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          message: `adaptive-guidance/copy 仅支持 ${GUIDANCE_VIEWS.join(' / ')} 视图`,
-        },
-      });
+      return next(new BadRequestError(`adaptive-guidance/copy 仅支持 ${GUIDANCE_VIEWS.join(' / ')} 视图`));
     }
 
     if (requested === 'learning-state') {
@@ -71,9 +67,14 @@ router.get('/copy', async (req: any, res) => {
           }
         : null,
     });
-  } catch (error: any) {
-    logger.error('[adaptive-guidance] copy failed', { error: error?.message || String(error) });
-    return res.status(500).json({ success: false, error: error?.message || '生成引导文案失败' });
+  } catch (error) {
+    const message = error instanceof Error && error.message
+      ? error.message
+      : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message
+        ? error.message
+        : String(error);
+    logger.error('[adaptive-guidance] copy failed', { error: message });
+    return next(new AppError(message || '生成引导文案失败', { status: 500, expose: true }));
   }
 });
 

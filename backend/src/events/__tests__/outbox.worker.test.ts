@@ -1,5 +1,51 @@
-const records: any[] = []
-const mockPrisma: any = {
+type OutboxRecord = {
+  id: string
+  eventType: string
+  schemaVersion: number
+  aggregateType: string
+  aggregateId: string
+  aggregateVersion: number | null
+  userId: string
+  source: string
+  payload: string
+  metadata: string | null
+  status: 'pending' | 'processing' | 'published' | 'dead'
+  attemptCount: number
+  availableAt: Date
+  scheduledAt: Date | null
+  lockedAt: Date | null
+  lockOwner: string | null
+  occurredAt: Date
+  createdAt: Date
+}
+
+type FindManyWhere = {
+  eventType?: { in?: string[]; notIn?: string[] }
+}
+
+type FindFirstWhere = {
+  eventType: string | { in?: string[] }
+  userId: string
+  status: { in: string[] }
+}
+
+type UpdateManyWhere = {
+  id?: string
+  lockOwner?: string | null
+  status?: string
+  OR?: unknown[]
+}
+
+const anyDate = { asymmetricMatch: (actual: unknown) => actual instanceof Date }
+
+const records: OutboxRecord[] = []
+const mockPrisma: {
+  domain_event_outbox: {
+    findMany: jest.Mock
+    findFirst: jest.Mock
+    updateMany: jest.Mock
+  }
+} = {
   domain_event_outbox: {
     findMany: jest.fn(),
     findFirst: jest.fn(),
@@ -14,16 +60,18 @@ jest.mock('../../utils/logger', () => ({
 
 import { DurableOutboxWorker } from '../outbox.worker'
 import { runWithContext, getRequestContext } from '../../gateway/api-gateway/context'
-import type { DurableEventType } from '../contracts'
+import type { DurableEventType, DurableDomainEvent } from '../contracts'
 
 /** 课后增强泳道（#144）：与生产装配一致——只拾取增强事件、并发执行 */
 const ENRICHMENT_EVENT_TYPES: ReadonlySet<DurableEventType> = new Set(['lesson:knowledge-enrichment'])
+
+type WorkerRegistry = ConstructorParameters<typeof DurableOutboxWorker>[0]
 
 describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     records.length = 0
-    mockPrisma.domain_event_outbox.findMany.mockImplementation(async ({ where }: any = {}) => {
+    mockPrisma.domain_event_outbox.findMany.mockImplementation(async ({ where }: { where?: FindManyWhere } = {}) => {
       const typeFilter = where?.eventType
       return records
         .filter(record => record.status === 'pending'
@@ -39,16 +87,20 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
           || a.createdAt.getTime() - b.createdAt.getTime()
           || a.id.localeCompare(b.id))
     })
-    mockPrisma.domain_event_outbox.findFirst.mockImplementation(async ({ where }: any) => records
-      .filter(record => (Array.isArray(where.eventType?.in)
-          ? where.eventType.in.includes(record.eventType)
-          : record.eventType === where.eventType)
-        && record.userId === where.userId
-        && where.status.in.includes(record.status))
+    mockPrisma.domain_event_outbox.findFirst.mockImplementation(async ({ where }: { where: FindFirstWhere }) => records
+      .filter(record => {
+        const typeFilter = where.eventType;
+        const matchesType = typeof typeFilter === 'string'
+          ? record.eventType === typeFilter
+          : Array.isArray(typeFilter?.in) && typeFilter.in.includes(record.eventType);
+        return matchesType
+          && record.userId === where.userId
+          && where.status.in.includes(record.status);
+      })
       .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()
         || a.createdAt.getTime() - b.createdAt.getTime()
         || a.id.localeCompare(b.id))[0] || null)
-    mockPrisma.domain_event_outbox.updateMany.mockImplementation(async ({ where, data }: any) => {
+    mockPrisma.domain_event_outbox.updateMany.mockImplementation(async ({ where, data }: { where: UpdateManyWhere; data: Record<string, unknown> }) => {
       const record = records.find(item => item.id === where.id)
       if (!record) return { count: 0 }
       if (where.lockOwner && record.lockOwner !== where.lockOwner) return { count: 0 }
@@ -68,20 +120,20 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     )
     const dispatched: string[] = []
     const registry = {
-      dispatch: jest.fn(async (event: any) => {
+      dispatch: jest.fn(async (event: DurableDomainEvent) => {
         dispatched.push(event.id)
         if (event.id === 'old-user-1') throw new Error('temporary failure')
       })
     }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     expect(dispatched).toEqual(['old-user-1', 'user-2-event'])
     expect(records.find(record => record.id === 'old-user-1')).toEqual(expect.objectContaining({
       status: 'pending',
       attemptCount: 1,
-      availableAt: expect.any(Date)
+      availableAt: anyDate
     }))
     expect(records.find(record => record.id === 'new-user-1')?.status).toBe('pending')
     expect(records.find(record => record.id === 'user-2-event')?.status).toBe('published')
@@ -101,13 +153,13 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     )
     const dispatched: string[] = []
     const registry = {
-      dispatch: jest.fn(async (event: any) => {
+      dispatch: jest.fn(async (event: DurableDomainEvent) => {
         dispatched.push(event.id)
         if (event.id === 'old-lesson-1') throw new Error('temporary failure')
       })
     }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     // 队首退避 → 同用户后一课被阻塞；另一用户不受影响
@@ -124,10 +176,10 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     )
     const dispatched: string[] = []
     const registry = {
-      dispatch: jest.fn(async (event: any) => { dispatched.push(event.id) })
+      dispatch: jest.fn(async (event: DurableDomainEvent) => { dispatched.push(event.id) })
     }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     // 只消费更早的 lesson；更晚的 task 让位（旧实现按 eventType:userId 分键，会两个都消费）
@@ -150,7 +202,7 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
       })
     }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     expect(registry.dispatch).toHaveBeenCalledTimes(1)
@@ -175,7 +227,7 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     records.push(buildRecord('path-event', 'user-1', base, 'path:completed', 7))
     const registry = { dispatch: jest.fn().mockRejectedValue(new Error('permanent')) }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     expect(records[0]).toEqual(expect.objectContaining({ status: 'dead', attemptCount: 8 }))
@@ -190,16 +242,16 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
       buildRecord('sched-future', 'user-c', new Date(base.getTime() + 2000), 'task:completed', 0, future)
     )
     const dispatched: string[] = []
-    const registry = { dispatch: jest.fn(async (event: any) => { dispatched.push(event.id) }) }
+    const registry = { dispatch: jest.fn(async (event: DurableDomainEvent) => { dispatched.push(event.id) }) }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     await worker.runOnce()
 
     expect(dispatched).toEqual(['plain-now', 'sched-due'])
     expect(records.find(record => record.id === 'sched-future')?.status).toBe('pending')
 
     // 排期到点（把 scheduledAt 拨到过去）后即可拾取
-    const scheduled = records.find(record => record.id === 'sched-future')
+    const scheduled = records.find(record => record.id === 'sched-future')!
     scheduled.scheduledAt = new Date(Date.now() - 1000)
     await worker.runOnce()
 
@@ -226,7 +278,7 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
       })
     }
 
-    const worker = new DurableOutboxWorker(registry as any)
+    const worker = new DurableOutboxWorker(registry as unknown as WorkerRegistry)
     // 模拟「请求处理中入队 → 响应已关闭」：请求上下文已中止，唤醒才轮到 worker
     controller.abort()
     await runWithContext(
@@ -248,12 +300,12 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
       buildRecord('task-after', 'user-1', new Date(base.getTime() + 1000), 'task:completed')
     )
     const registry = {
-      dispatch: jest.fn(async (event: any) => {
+      dispatch: jest.fn(async (event: DurableDomainEvent) => {
         if (event.type === 'lesson:knowledge-enrichment') throw new Error('llm timeout')
       })
     }
-    const main = new DurableOutboxWorker(registry as any, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
-    const enrichment = new DurableOutboxWorker(registry as any, {
+    const main = new DurableOutboxWorker(registry as unknown as WorkerRegistry, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
+    const enrichment = new DurableOutboxWorker(registry as unknown as WorkerRegistry, {
       includeEventTypes: ENRICHMENT_EVENT_TYPES,
       concurrency: 3,
       ownsWakeListener: false
@@ -286,7 +338,7 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     )
     let lessonDispatches = 0
     const registry = {
-      dispatch: jest.fn(async (event: any) => {
+      dispatch: jest.fn(async (event: DurableDomainEvent) => {
         if (event.type === 'lesson:completed') {
           lessonDispatches += 1
           return
@@ -294,8 +346,8 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
         throw new Error('llm timeout')
       })
     }
-    const main = new DurableOutboxWorker(registry as any, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
-    const enrichment = new DurableOutboxWorker(registry as any, {
+    const main = new DurableOutboxWorker(registry as unknown as WorkerRegistry, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
+    const enrichment = new DurableOutboxWorker(registry as unknown as WorkerRegistry, {
       includeEventTypes: ENRICHMENT_EVENT_TYPES,
       concurrency: 1,
       ownsWakeListener: false
@@ -334,8 +386,8 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
       records.push(buildRecord('enr-stuck', 'user-1', base, 'lesson:knowledge-enrichment'))
       const registry = { dispatch: jest.fn().mockRejectedValue(new Error('llm timeout')) }
 
-      const main = new DurableOutboxWorker(registry as any, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
-      const enrichment = new DurableOutboxWorker(registry as any, {
+      const main = new DurableOutboxWorker(registry as unknown as WorkerRegistry, { excludeEventTypes: ENRICHMENT_EVENT_TYPES })
+      const enrichment = new DurableOutboxWorker(registry as unknown as WorkerRegistry, {
         includeEventTypes: ENRICHMENT_EVENT_TYPES,
         concurrency: 3,
         ownsWakeListener: false
@@ -376,12 +428,12 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
     const started: string[] = []
     const gates: Array<() => void> = []
     const registry = {
-      dispatch: jest.fn((event: any) => new Promise<void>((resolve) => {
+      dispatch: jest.fn((event: DurableDomainEvent) => new Promise<void>((resolve) => {
         started.push(event.id)
         gates.push(() => resolve())
       }))
     }
-    const enrichment = new DurableOutboxWorker(registry as any, {
+    const enrichment = new DurableOutboxWorker(registry as unknown as WorkerRegistry, {
       includeEventTypes: ENRICHMENT_EVENT_TYPES,
       concurrency: 3,
       ownsWakeListener: false
@@ -404,7 +456,7 @@ describe('DurableOutboxWorker 同用户有序 + 泳道分离', () => {
   })
 
   it('#145：并发泳道不允许承载有序事件（构造期拒绝，避免绕过同用户队首保护）', () => {
-    expect(() => new DurableOutboxWorker({ dispatch: jest.fn() } as any, {
+    expect(() => new DurableOutboxWorker({ dispatch: jest.fn() } as unknown as WorkerRegistry, {
       includeEventTypes: new Set<DurableEventType>(['lesson:knowledge-enrichment', 'lesson:completed']),
       concurrency: 3
     })).toThrow(/并发泳道不得承载有序事件类型/)
@@ -418,7 +470,7 @@ function buildRecord(
   eventType = 'task:completed',
   attemptCount = 0,
   scheduledAt: Date | null = null
-) {
+): OutboxRecord {
   return {
     id,
     eventType,

@@ -1,6 +1,25 @@
 // 学习服务 - 模块级类型声明（自 learning.service.ts 抽离，行为保持不变）
 import type { PathGenerationPhase } from './path-generation-status';
+import type { GoalPathVisibleSummary } from './goal-path-visible-summary';
+import type { ClarificationContract } from './goal-clarification-contract';
+import type { LearnerReplanProjection } from '../../agents/profile-learner-model-agent/types';
 import { NEW_PATH_TASK_TYPES } from './learning.constants';
+
+/** goal 层确认的方案轮廓快照（兼容历史 snake_case 字段）。 */
+export interface PathConfirmedProposalSnapshot {
+  [key: string]: unknown;
+  learningDirection?: string | null;
+  firstDeliverable?: string | null;
+  keyStages?: string[];
+  outOfScope?: string[];
+  scopeSize?: string | null;
+  learning_direction?: string | null;
+  first_deliverable?: string | null;
+  key_stages?: string[];
+  out_of_scope?: string[];
+  scope_size?: string | null;
+  scopeSizeRaw?: string | null;
+}
 
 export interface CreateGoalData {
   userId: string;
@@ -25,23 +44,23 @@ export interface GeneratePathData {
     currentSkillLevel?: string;
     timePerDay?: string;
     learningGoal?: string;
-    problemContext?: any;
-    priorKnowledge?: any[];
+    problemContext?: unknown;
+    priorKnowledge?: unknown[];
     daysPerWeek?: number;
     totalWeeks?: number;
-    structuredData?: any;
-    confirmedProposal?: any;
+    structuredData?: unknown;
+    confirmedProposal?: PathConfirmedProposalSnapshot | null;
     conversationHistory?: Array<{ role: string; content: string }>;
-    normalizedInput?: any;
+    normalizedInput?: PathSceneFramingNormalizedInput | null;
     goalFinalPayload?: GoalToPathHandoffSnapshot;
-    pathSceneFraming?: any;
-    pathSceneFramingInput?: any;
+    pathSceneFraming?: PathSceneFraming;
+    pathSceneFramingInput?: PathSceneFramingNormalizedInput | null;
     pathSceneFramingRaw?: string | null;
     replan?: {
       mode?: 'new_version' | 'overwrite';
       triggerSource?: string;
       sourcePathId?: string;
-      learnerReplanProjection?: any;
+      learnerReplanProjection?: LearnerReplanProjection;
       freezeCompletedTaskIds?: string[];
       /** 显式整条重建（用户主动选择「重新来一遍」）：放行 replace-path 的已完成任务保护 */
       forceReplace?: boolean;
@@ -56,7 +75,7 @@ export interface GeneratePathData {
       previousPlan?: {
         name?: string | null;
         summary?: string | null;
-        cognitiveCore?: any;
+        cognitiveCore?: unknown;
         milestones?: Array<{ title?: string | null; goal?: string | null }>;
       };
     };
@@ -87,7 +106,7 @@ export interface PathReplanRequest {
   stageNumber?: number;
   /** 后续阶段重排：从该未学阶段（含）起连续重排到末尾。缺省 = 当前活动阶段（单阶段，原行为）。 */
   fromStageNumber?: number;
-  evidence?: Record<string, any>;
+  evidence?: Record<string, unknown>;
   requireConfirmation?: boolean;
   /** 预览模式：只产出诊断建议（signal/projection）并返回 awaiting-confirmation，
    *  无论 shouldSuggest 与否都不执行；供「AI 诊断 → 用户确认后再调整」的两段式交互使用。 */
@@ -106,8 +125,8 @@ export interface PathGenerationLogPayload {
   durationMs?: number;
   error?: string;
   errorCode?: string;
-  input?: Record<string, any>;
-  output?: Record<string, any>;
+  input?: Record<string, unknown>;
+  output?: Record<string, unknown>;
 }
 
 export interface PathGenerationStatusPatch {
@@ -122,7 +141,7 @@ export interface PathGenerationStatusPatch {
   /** 追加式补齐（append-tasks）的独立预算：replace 被课堂证据永久拦下时另走此通道 */
   stageDesignAppendCount?: number;
   lastStageDesignRetryAt?: string | null;
-  scene?: Record<string, any> | null;
+  scene?: Record<string, unknown> | null;
 }
 
 export interface ParsedPathGenerationStatus {
@@ -137,17 +156,20 @@ export interface ParsedPathGenerationStatus {
   /** 追加式补齐（append-tasks）的独立预算 */
   stageDesignAppendCount?: number;
   lastStageDesignRetryAt?: string | null;
-  scene?: Record<string, any> | null;
+  scene?: Record<string, unknown> | null;
 }
 
 export interface PathSceneFramingNormalizedInput {
+  [key: string]: unknown;
   version?: string | null;
   learnerProfile?: {
+    [key: string]: unknown;
     surfaceGoal?: string | null;
     currentBaseline?: {
-      level?: string | null;
+      [key: string]: unknown;
+      level?: string;
       evidence?: string | null;
-    };
+    } | null;
     motivation?: string | null;
     urgency?: string | null;
     backgroundExperience?: string | null;
@@ -156,29 +178,36 @@ export interface PathSceneFramingNormalizedInput {
     constraintsAndBoundaries?: string[];
   };
   problemSpace?: {
+    [key: string]: unknown;
     realProblem?: string | null;
     scenario?: string | null;
     currentPainPoint?: string | null;
   };
   resources?: {
+    [key: string]: unknown;
     timeBudget?: string | null;
     timeBudgetCadence?: string | null;
     timePerWeek?: string | null;
     timePerSession?: string | null;
     timeHorizon?: string | null;
     deadlineText?: string | null;
+    /** 外部资料采集结果（goal→path 资料包） */
+    materials?: unknown;
   };
   successCriteria?: {
+    [key: string]: unknown;
     observableResult?: string | null;
     acceptanceCheck?: string | null;
   };
   confirmedProposal?: {
+    [key: string]: unknown;
     learningDirection?: string | null;
     firstDeliverable?: string | null;
     keyStages?: string[];
     outOfScope?: string[];
   } | null;
   planningHints?: {
+    [key: string]: unknown;
     paceSignal?: 'compact' | 'standard' | 'extended' | null;
     milestoneRange?: [number, number] | number[];
     conceptRange?: [number, number] | number[];
@@ -186,6 +215,17 @@ export interface PathSceneFramingNormalizedInput {
     subtaskMinutesRange?: [number, number] | number[];
     maxWeeks?: number | null;
   } | null;
+  /** 外部资料挂载（顶层透传形态） */
+  materials?: unknown;
+  /** 澄清契约（2026-11-20 Phase 2）：随 normalizedInput 透传 */
+  clarification?: ClarificationContract | null;
+  /** 前置知识探测结果（goal 层透传，供 prerequisiteTree.knownConcepts 校准） */
+  prerequisiteCheckResults?: Array<{
+    probeId?: string;
+    targetConcept?: string;
+    userAnswer?: string;
+    isCorrect?: boolean;
+  }> | null;
 }
 
 export interface PathSceneFraming {
@@ -216,14 +256,14 @@ export interface GoalToPathHandoffSnapshot {
   existingPathId: string | null;
   rawGoal: string;
   finalUserVisible: string | null;
-  visibleSummary: any;
+  visibleSummary: GoalPathVisibleSummary | null;
   conversationHistory: Array<{ role: string; content: string }>;
   /** 前置知识探测结果（goal 层透传，供 prerequisiteTree.knownConcepts 校准） */
   prerequisiteCheckResults?: Array<{ probeId?: string; targetConcept?: string; userAnswer?: string; isCorrect?: boolean }> | null;
   /** goal→path 配置式值流转字段（持久化以支持异步生成/重试/重生成） */
-  goalHandoffFields?: Record<string, any> | null;
+  goalHandoffFields?: Record<string, unknown> | null;
   /** 澄清契约（2026-11-24）：重试/重生成沿用原契约，避免退回无契约旧轨 */
-  clarification?: any | null;
+  clarification?: ClarificationContract | null;
 }
 
 export interface PathCognitiveConcept {
@@ -304,7 +344,7 @@ export interface PathNormalizedInputSnapshot {
   existingPathId: string | null;
   skillLevel: string | null;
   timePerDay: string | null;
-  confirmedProposal: any;
+  confirmedProposal: PathConfirmedProposalSnapshot | null;
   conversationHistory: Array<{ role: string; content: string }>;
   normalizedInput: PathSceneFramingNormalizedInput | null;
 }
@@ -320,8 +360,8 @@ export interface PathStageTraceItem {
   durationMs: number;
   error: string | null;
   errorCode: string | null;
-  input: Record<string, any> | null;
-  output: Record<string, any> | null;
+  input: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
   calledAt: string;
 }
 

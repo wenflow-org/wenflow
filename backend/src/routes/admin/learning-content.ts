@@ -22,10 +22,24 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditBefore, setAuditAfter } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
 import { buildListScopeWhere, parseExcludeTest, parseUserScope } from '../../utils/test-account';
-import simulationCoordinator from '../../coordinators/simulation.coordinator';
+import simulationCoordinator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 import { regeneratePathCoreFromStoredGoal } from '../../services/learning/path-regeneration.service';
 import { isPathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import type { LearningContentStats, LearningPathRow } from '@wenflow/contracts';
+
+type LearningPathsWhereInput = Parameters<typeof findLearningPathsForAdmin>[0];
+
+function errorCode(error: unknown): string | undefined {
+  return error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined;
+}
+
+function errorMessage(error: unknown): string | undefined {
+  return error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+    ? (error as { message: string }).message
+    : undefined;
+}
 
 const router = express.Router();
 
@@ -69,7 +83,7 @@ router.get('/paths', async (req: Request, res: Response, next: NextFunction) => 
     // 此前只能拉全库再前端过滤，治理面越大越不成立）
     const userId = typeof req.query.userId === 'string' && req.query.userId.trim() ? String(req.query.userId).trim() : undefined;
 
-    const where: any = {};
+    const where: LearningPathsWhereInput = {};
     if (status) where.status = status;
     if (subject) where.subject = subject;
     if (userId) where.userId = userId;
@@ -82,7 +96,7 @@ router.get('/paths', async (req: Request, res: Response, next: NextFunction) => 
     }
     // 默认 = 真实账号；2026-12-05 页面改用三档 scope（real|test|all）。
     // includeTest=1 是按 id 直查虚拟账号路径的逃生口（学习者详情），不是页面视角。
-    if (!includeTest) where.users = await buildListScopeWhere(req.query);
+    if (!includeTest) where.users = await buildListScopeWhere(req.query) as LearningPathsWhereInput['users'];
 
     const [paths, total] = await Promise.all([
       findLearningPathsForAdmin(where, skip, limit),
@@ -120,7 +134,7 @@ router.get('/paths', async (req: Request, res: Response, next: NextFunction) => 
         pagination: { total, page, limit },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -144,7 +158,7 @@ router.get('/paths/:id', async (req: Request, res: Response, next: NextFunction)
     // 反查失败不挡详情：conversationId 为 null 时前端走「未关联对话」空态
     const conversationId = await findPathConversationId(path.id).catch(() => null);
     res.json({ success: true, data: { ...path, conversationId } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -175,7 +189,7 @@ router.post('/paths/:id/archive', async (req: Request, res: Response, next: Next
     setAuditAfter(res, { status: 'archived', pathId: path.id, title: path.title });
 
     res.json({ success: true, data: { id: path.id, status: 'archived' } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -205,7 +219,7 @@ router.post('/paths/:id/restore', async (req: Request, res: Response, next: Next
     setAuditAfter(res, { status: 'active', pathId: path.id, title: path.title });
 
     res.json({ success: true, data: { id: path.id, status: 'active' } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -240,15 +254,17 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response, n
         setAuditAction(res, 'learning-content.retry-generation', { targetType: 'learning-path', targetId: path.id });
         setAuditAfter(res, { pathId: path.id, title: path.title, retryType: 'core', runId: run.runId, mode: run.mode, success: true });
         return res.json({ success: true, data: { success: true, retryType: 'core', runId: run.runId, mode: run.mode } });
-      } catch (fallbackError: any) {
+      } catch (fallbackError) {
         const conflict = isPathMutationConflictError(fallbackError);
         // #227：goal 层闸门拒绝（路径自身既无判定产物、也无来源会话凭证）是语义错误，
         // 与学员端入口一致按 422 透出，别再伪装成服务端 500。
-        const triageRejected = fallbackError?.code === 'GOAL_TRIAGE_REQUIRED'
-          || fallbackError?.code === 'GOAL_NOT_JUDGEABLE';
+        const failureCode = errorCode(fallbackError);
+        const failureMessage = errorMessage(fallbackError);
+        const triageRejected = failureCode === 'GOAL_TRIAGE_REQUIRED'
+          || failureCode === 'GOAL_NOT_JUDGEABLE';
         const status = conflict ? 409 : (triageRejected ? 422 : 500);
-        logger.warn('[admin-learning-content] 无虚拟会话，回退主结构重建失败', { pathId: path.id, error: fallbackError?.message });
-        const message = status < 500 ? (fallbackError?.message || '重试路径生成失败') : '重试路径生成失败';
+        logger.warn('[admin-learning-content] 无虚拟会话，回退主结构重建失败', { pathId: path.id, error: failureMessage });
+        const message = status < 500 ? (failureMessage || '重试路径生成失败') : '重试路径生成失败';
         next(new AppError(message, { status }));
         return;
       }
@@ -263,7 +279,7 @@ router.post('/paths/:id/retry-generation', async (req: Request, res: Response, n
     setAuditAfter(res, { pathId: path.id, title: path.title, sessionId: session.id, retryType: result.retryType ?? null, runId: result.runId ?? null, success: result.success });
 
     res.json({ success: result.success, data: result, error: result.error });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -290,7 +306,7 @@ router.delete('/paths/:id', async (req: Request, res: Response, next: NextFuncti
     logger.info('[admin-learning-content] 删除学习路径', { adminId: req.user?.userId, pathId: path.id });
 
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -325,7 +341,7 @@ router.get('/stats', async (req: Request, res: Response, next: NextFunction) => 
         totalTasks,
       } satisfies LearningContentStatsWire,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

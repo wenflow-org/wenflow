@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 记忆回写接线包（审计 P1-1/P1-2/P1-3 + P2-32）单元测试
  *
@@ -54,9 +53,37 @@ jest.mock('../../modules/virtual-lab/learner-memory', () => {
 import {
   persistAssistedLearnerMemory,
   runAssistedMemoryCurator,
-} from '../simulation.memory'
+} from '../../modules/virtual-lab/coordinators/simulation.memory'
 
-function assistedSession(overrides: Record<string, unknown> = {}) {
+import type { SimulationTask, VirtualSessionWithProfile } from '../../modules/virtual-lab/vlab-types'
+
+type TestSession = VirtualSessionWithProfile & { stageResults: string };
+
+interface RecordedArtifactArg {
+  selfState: {
+    conceptualMastery: number | null;
+    selfReportedTaskDone: boolean | null;
+    conceptName: string | null;
+  };
+  memoryCurated: {
+    mastered: Array<{ name: string; evidence: string; confidence: number }>;
+    struggling: Array<{ name: string; blocker: string; severity: string }>;
+  };
+}
+
+interface WriteProfileArg {
+  curatedConcepts: {
+    mastered: Array<{ name: string; evidence: string; confidence: number }>;
+    struggling: string[];
+  };
+  selfState: {
+    conceptName?: string | null;
+    selfReportedTaskDone?: boolean | null;
+  };
+  downgraded?: Array<{ name: string; from?: string; to?: string }> | null;
+}
+
+function assistedSession(overrides: Record<string, unknown> = {}): TestSession {
   return {
     id: 'vs1',
     userId: 'u1',
@@ -76,16 +103,16 @@ function assistedSession(overrides: Record<string, unknown> = {}) {
       learningGoal: '学会剪辑',
     },
     ...overrides,
-  } as any
+  } as unknown as TestSession
 }
 
-const task = {
+const task: SimulationTask = {
   id: 't1',
   title: '探店视频初剪',
   linkedConcept: '剪辑节奏',
   acceptanceCriteria: '剪出 30 秒卡点',
   taskType: 'project',
-} as any
+}
 
 describe('P1-1：executeSkill 已解包，不得再检查 .success', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -131,17 +158,19 @@ describe('P1-3：收束轮 learnerState / learnerFeedback 挂到最后一轮 tur
 
     await runAssistedMemoryCurator(session, learningState, task)
 
-    const input = mockExecuteSkill.mock.calls[0][1] as any
+    const input = mockExecuteSkill.mock.calls[0][1] as {
+      turnSequence: Array<{ turn: number; learnerState?: unknown; learnerFeedback?: unknown }>;
+    }
     const turns = input.turnSequence
     expect(turns).toHaveLength(2)
     expect(turns[0].learnerState).toBeUndefined()
     expect(turns[0].learnerFeedback).toBeUndefined()
-    expect(turns.at(-1).learnerState).toEqual(expect.objectContaining({ conceptualMastery: 0.5, wantsHint: true }))
-    expect(turns.at(-1).learnerFeedback).toEqual(expect.objectContaining({
+    expect(turns[turns.length - 1].learnerState).toEqual(expect.objectContaining({ conceptualMastery: 0.5, wantsHint: true }))
+    expect(turns[turns.length - 1].learnerFeedback).toEqual(expect.objectContaining({
       selfReportedTaskDone: false, confidence: 0.4, remainingBlockers: ['白平衡'],
     }))
     // P2-32：assisted 链无绝对轮号（conversationHistory 上游已 trim 到 ≤6），turn 即窗口内序号
-    expect(turns.map((t: any) => t.turn)).toEqual([1, 2])
+    expect(turns.map((t) => t.turn)).toEqual([1, 2])
   })
 })
 
@@ -159,7 +188,7 @@ describe('P1-2：mastery 来自 curator confidence，不再写死 0.85', () => {
     await persistAssistedLearnerMemory('vs1', assistedSession(), task)
 
     expect(mockRecordCompletedArtifact).toHaveBeenCalledTimes(1)
-    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as any
+    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as RecordedArtifactArg
     expect(arg.selfState.conceptualMastery).toBe(0.55)
     expect(arg.selfState.conceptualMastery).not.toBe(0.85)
     expect(arg.selfState.selfReportedTaskDone).toBe(false)
@@ -179,7 +208,7 @@ describe('P1-2：mastery 来自 curator confidence，不再写死 0.85', () => {
 
     await persistAssistedLearnerMemory('vs1', session, task)
 
-    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as any
+    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as RecordedArtifactArg
     expect(arg.selfState.selfReportedTaskDone).toBe(false)
     expect(arg.selfState.conceptualMastery).toBe(0.9)
   })
@@ -200,7 +229,7 @@ describe('P1-2：mastery 来自 curator confidence，不再写死 0.85', () => {
 
     await persistAssistedLearnerMemory('vs1', assistedSession(), task)
 
-    const writeArg = mockWriteProfileConcepts.mock.calls[0][2] as any
+    const writeArg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
     expect(writeArg.curatedConcepts.mastered).toEqual([
       { name: '剪辑节奏', evidence: 'a', confidence: 0.8 },
       { name: '转场', evidence: 'b', confidence: 0.75 },
@@ -222,7 +251,7 @@ describe('P2-32：evidence/confidence/severity 随名单落库', () => {
 
     await persistAssistedLearnerMemory('vs1', assistedSession(), task)
 
-    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as any
+    const arg = mockRecordCompletedArtifact.mock.calls[0][0] as RecordedArtifactArg
     expect(arg.memoryCurated.mastered[0]).toEqual(expect.objectContaining({
       name: '剪辑节奏', evidence: '第23轮自己发现的', confidence: 0.8,
     }))
@@ -235,9 +264,9 @@ describe('P2-9：本课看板通过 learningState 传递，不依赖逐回合画
   beforeEach(() => jest.clearAllMocks())
 
   it('buildAssistedKnowledgeSnapshot 合并 lessonKnowledgePoints（同名以本课为准）', async () => {
-    const { buildAssistedKnowledgeSnapshot } = await import('../simulation.memory')
+    const { buildAssistedKnowledgeSnapshot } = await import('../../modules/virtual-lab/coordinators/simulation.memory')
     const snapshot = buildAssistedKnowledgeSnapshot(
-      { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' } as any,
+      { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' },
       null,
       [
         { name: '设置一页宽缩放', status: 'mastered', progress: 95 },
@@ -253,9 +282,9 @@ describe('P2-9：本课看板通过 learningState 传递，不依赖逐回合画
   })
 
   it('画像 mastered 不得覆盖本课看板的降级状态（独立评审 P1：Map last-wins 方向反了）', async () => {
-    const { buildAssistedKnowledgeSnapshot } = await import('../simulation.memory')
+    const { buildAssistedKnowledgeSnapshot } = await import('../../modules/virtual-lab/coordinators/simulation.memory')
     const snapshot = buildAssistedKnowledgeSnapshot(
-      { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' } as any,
+      { id: 't1', title: '一页宽', linkedConcept: '设置一页宽缩放' },
       null,
       [{ name: '识别叠字版面', status: 'learning', progress: 40 }]
     )
@@ -275,9 +304,9 @@ describe('记忆回写不把任务标题当概念名（画像先验卫生）', (
       linkedConcept: undefined,
       title: '把三个导出层入口写成照着点就行的极简清单',
     }
-    await persistAssistedLearnerMemory('vs1', assistedSession(), taskWithoutConcept as any)
+    await persistAssistedLearnerMemory('vs1', assistedSession(), taskWithoutConcept)
 
-    const arg = mockWriteProfileConcepts.mock.calls[0][2] as any
+    const arg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
     expect(arg.selfState.conceptName).toBeNull()
   })
 
@@ -288,9 +317,9 @@ describe('记忆回写不把任务标题当概念名（画像先验卫生）', (
       linkedConcept: '设置一页宽缩放',
       title: '把三个导出层入口写成照着点就行的极简清单',
     }
-    await persistAssistedLearnerMemory('vs1', assistedSession(), taskWithConcept as any)
+    await persistAssistedLearnerMemory('vs1', assistedSession(), taskWithConcept)
 
-    const arg = mockWriteProfileConcepts.mock.calls[0][2] as any
+    const arg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
     expect(arg.selfState.conceptName).toBe('设置一页宽缩放')
   })
 })
@@ -311,7 +340,7 @@ describe('结算回写使用最新 learningState（独立评审 P1）', () => {
 
     await persistAssistedLearnerMemory('vs1', assistedSession(), task, fresh)
 
-    const arg = mockWriteProfileConcepts.mock.calls[0][2] as any
+    const arg = mockWriteProfileConcepts.mock.calls[0][2] as WriteProfileArg
     // 降级名单透传到画像回写（否则 knownConcepts 的 union-only 语义会让降级失效）
     expect(arg.downgraded).toEqual([{ name: '剪辑节奏', from: 'mastered', to: 'learning' }])
     expect(arg.selfState.selfReportedTaskDone).toBe(true)

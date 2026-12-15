@@ -262,4 +262,46 @@ describe('background-job worker', () => {
     worker.start();
     expect(worker.registeredJobTypes()).toEqual([]);
   });
+
+  test('includeJobTypes 泳道只抢自己的 jobType', async () => {
+    const seen: string[] = [];
+    const followup = new BackgroundJobWorker({
+      workerId: 'followup-worker',
+      tickMs: 60_000,
+      includeJobTypes: ['demo.followup'],
+    }).register('demo.followup', async () => {
+      seen.push('followup');
+    });
+
+    const mainJob = await enqueueBackgroundJob({ jobType: 'demo.main' });
+    const followupJob = await enqueueBackgroundJob({ jobType: 'demo.followup' });
+
+    await followup.tick();
+
+    expect(seen).toEqual(['followup']);
+    expect((await getBackgroundJob(mainJob.id))?.status).toBe('pending');
+    expect((await getBackgroundJob(followupJob.id))?.status).toBe('completed');
+  });
+
+  test('excludeJobTypes 主泳道跳过课后跟进任务', async () => {
+    const seen: string[] = [];
+    const main = new BackgroundJobWorker({
+      workerId: 'main-worker',
+      tickMs: 60_000,
+      excludeJobTypes: ['demo.followup'],
+    }).register('demo.main', async () => {
+      seen.push('main');
+    }).register('demo.followup', async () => {
+      seen.push('followup');
+    });
+
+    const followupJob = await enqueueBackgroundJob({ jobType: 'demo.followup' });
+    const mainJob = await enqueueBackgroundJob({ jobType: 'demo.main' });
+
+    await main.tick();
+
+    expect(seen).toEqual(['main']);
+    expect((await getBackgroundJob(followupJob.id))?.status).toBe('pending');
+    expect((await getBackgroundJob(mainJob.id))?.status).toBe('completed');
+  });
 });

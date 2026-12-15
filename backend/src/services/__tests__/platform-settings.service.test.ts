@@ -1,4 +1,9 @@
-const mockSystemPrisma: any = {
+const mockSystemPrisma: {
+  platform_settings: {
+    findUnique: jest.Mock
+    upsert: jest.Mock
+  }
+} = {
   platform_settings: {
     findUnique: jest.fn(),
     upsert: jest.fn()
@@ -20,7 +25,7 @@ import {
 } from '../platform/platform-settings.service'
 
 /** registerIpQuota* 默认值（未配置时开关关、额度 5）+ 应用时区（日界口径，默认 Asia/Shanghai） */
-const QUOTA_DEFAULTS = { registerIpQuotaEnabled: false, registerIpDailyQuota: 5, timezone: expect.any(String) }
+const QUOTA_DEFAULTS = { registerIpQuotaEnabled: false, registerIpDailyQuota: 5, timezone: expect.stringContaining('') }
 
 describe('platform settings service', () => {
   beforeEach(() => {

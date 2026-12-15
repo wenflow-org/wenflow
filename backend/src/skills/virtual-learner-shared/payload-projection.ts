@@ -62,10 +62,10 @@ export function projectSimulatorPayload<T>(value: T): T {
   return walk(value) as T;
 }
 
-function walk(value: any): any {
+function walk(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(walk);
   if (!value || typeof value !== 'object') return value;
-  const out: Record<string, any> = {};
+  const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     if (key === 'storyPool') {
       const history = projectStoryPoolToHistory(child);

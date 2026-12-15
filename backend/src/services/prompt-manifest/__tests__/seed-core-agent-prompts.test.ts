@@ -6,6 +6,7 @@ import {
 } from '../seed-core-agent-prompts';
 import type { PromptFile } from '../../../composers/prompt-files/loader';
 import { computeCoreHash, loadCoreFile } from '../../prompt-lab/core-file-loader';
+import type { CoreFile } from '../../prompt-lab/core-file-loader';
 
 function makePromptFile(runtimeContract?: unknown): PromptFile {
   return {
@@ -268,7 +269,7 @@ describe('checkCoreSyncFreezeGuard', () => {
       ],
     };
     const issues = checkCoreSyncFreezeGuard('skill:teaching-turn', () => ({
-      core: brokenCore as any,
+      core: brokenCore as unknown as CoreFile,
       diagnostics: [],
     }));
     expect(issues.length).toBeGreaterThan(0);

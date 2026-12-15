@@ -42,7 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockTx.teaching_sessions.updateMany.mockResolvedValue({ count: 1 });
   mockTx.teaching_sessions.update.mockResolvedValue({});
-  mockTx.teaching_sessions.findUnique.mockImplementation(async (args: any) => {
+  mockTx.teaching_sessions.findUnique.mockImplementation(async (args: { select?: { revision?: unknown; messages?: unknown } }) => {
     if (args?.select?.revision) return { revision: 7 };
     if (args?.select?.messages) return { messages: null };
     return null;
@@ -60,7 +60,7 @@ describe('commitTurnState 复用开课语义（#216）', () => {
     const data = mockTx.teaching_sessions.updateMany.mock.calls[0][0].data;
     expect(data.revision).toBeUndefined();
 
-    const event = (mockTx.session_events.create.mock.calls as any)[0][0].data;
+    const event = (mockTx.session_events.create.mock.calls as unknown as Array<[{ data: { kind: string; revision?: number } }]>)[0][0].data;
     expect(event.kind).toBe('session.resumed');
     expect(event.revision).toBe(7);
   });
@@ -71,7 +71,7 @@ describe('commitTurnState 复用开课语义（#216）', () => {
     const data = mockTx.teaching_sessions.updateMany.mock.calls[0][0].data;
     expect(data.revision).toEqual({ increment: 1 });
 
-    const event = (mockTx.session_events.create.mock.calls as any)[0][0].data;
+    const event = (mockTx.session_events.create.mock.calls as unknown as Array<[{ data: { kind: string; revision?: number } }]>)[0][0].data;
     expect(event.kind).toBe('turn.committed');
   });
 });

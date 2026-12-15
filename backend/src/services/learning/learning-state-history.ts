@@ -56,11 +56,23 @@ export function committedMetricWhere(
   };
 }
 
-export function parseMetricMetadata(raw: string | null | undefined): Record<string, any> | null {
+export interface LearningMetricMetadata {
+  sessionId?: unknown;
+  summarySource?: unknown;
+  evaluationSource?: unknown;
+  sources?: {
+    summary?: unknown;
+    evaluation?: unknown;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
+}
+
+export function parseMetricMetadata(raw: string | null | undefined): LearningMetricMetadata | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    return parsed && typeof parsed === 'object' ? parsed as LearningMetricMetadata : null;
   } catch {
     return null;
   }
@@ -83,15 +95,16 @@ export function extractSnapshotTimestamp(value: unknown, fallback: Date): Date {
 
 /** 宽松复原：任意输入 → 归一后的 LearningStateMetrics（字段缺失/非法 → null） */
 export function coerceMetricsInternal(
-  input: any,
+  input: unknown,
   fallbackTimestamp: Date
 ): LearningStateMetrics | null {
   if (!input || typeof input !== 'object') return null;
+  const record = input as Record<string, unknown>;
 
-  const rawLss = typeof input.lss === 'number' ? input.lss : null;
-  const rawKtl = typeof input.ktl === 'number' ? input.ktl : null;
-  const rawLf = typeof input.lf === 'number' ? input.lf : null;
-  const rawLsb = typeof input.lsb === 'number' ? input.lsb : null;
+  const rawLss = typeof record.lss === 'number' ? record.lss : null;
+  const rawKtl = typeof record.ktl === 'number' ? record.ktl : null;
+  const rawLf = typeof record.lf === 'number' ? record.lf : null;
+  const rawLsb = typeof record.lsb === 'number' ? record.lsb : null;
 
   if (rawLss === null || rawKtl === null || rawLf === null || rawLsb === null) {
     return null;
@@ -102,7 +115,7 @@ export function coerceMetricsInternal(
     ktl: toInternalTenScale(rawKtl),
     lf: toInternalTenScale(rawLf),
     lsb: toInternalBalance(rawLsb),
-    timestamp: extractSnapshotTimestamp(input.timestamp, fallbackTimestamp),
+    timestamp: extractSnapshotTimestamp(record.timestamp, fallbackTimestamp),
   };
 }
 

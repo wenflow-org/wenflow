@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID as uuidv4 } from 'crypto'
 import { createHash } from 'crypto'
 import prisma from '../../config/database'
@@ -145,12 +144,52 @@ import { getExperimentSnapshot as getExperimentSnapshotImpl, captureCurrentExper
 const COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS
 const COMMAND_LEASE_RENEW_MS = VIRTUAL_SESSION_LEASE_RENEW_MS
 
-export function assertActionAllowedImpl(this: any, 
+function completionCtx(self: unknown): CompletionRunnerContext {
+  return self as CompletionRunnerContext;
+}
+
+interface CompletionRunnerContext {
+  currentTaskCompletionCheckpoint(control: PlatformControlReceipt): TaskCompletionCheckpoint | null;
+  checkpointTeachingRevision(primary: unknown, fallback: unknown): number | null;
+  persistTaskCompletionCheckpointAfterExternal(
+    sessionId: string,
+    state: StageResults,
+    checkpoint: TaskCompletionCheckpoint,
+  ): Promise<void>;
+  taskCompletionRetryResult(
+    control: PlatformControlReceipt,
+    checkpoint: TaskCompletionCheckpoint,
+    latestObservation: LearnerObservation | undefined,
+    teachingEndResult: PlatformInteractionResult | null,
+    error: unknown,
+    taskCompleted?: boolean,
+  ): PlatformInteractionResult;
+  compactTaskEvaluation(evaluation: Record<string, unknown> | null): Record<string, unknown> | null;
+  persistLearnerMemoryAfterTask(
+    session: VirtualSessionRow,
+    taskId: string,
+    teachingSessionId: string,
+    state: StageResults,
+  ): Promise<void>;
+  degradedFlowHome(message: string): FlowHomeSnapshot;
+  compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
+    errors: Array<{ endpoint: string; message: string }>;
+  };
+  completedTaskPathResult(
+    pathResult: PlatformInteractionResult,
+    taskResult: PlatformInteractionResult | null,
+    teachingEndResult: PlatformInteractionResult | null,
+    checkpoint: TaskCompletionCheckpoint,
+    flowHome?: Record<string, unknown>,
+  ): PlatformInteractionResult;
+}
+
+export function assertActionAllowedImpl(this: unknown, 
     action: LearnerAction,
     latestObservation: LearnerObservation | undefined,
     control: PlatformControlReceipt
   ) {
-    const completionCheckpoint = this.currentTaskCompletionCheckpoint(control)
+    const completionCheckpoint = completionCtx(this).currentTaskCompletionCheckpoint(control)
     if (action.type === 'confirm_complete' && completionCheckpoint) return
 
     if (!latestObservation) {
@@ -189,7 +228,7 @@ export function assertActionAllowedImpl(this: any,
    * 课堂不结算任务（后端 finalize 只接受 end_only），学到的新概念照常进记忆/画像；
    * wrapup 侧留 extensionObservability，用于后续「延伸学了什么 vs 后续路径」的对照观测。
    */
-export async function startExtensionSessionImpl(this: any, 
+export async function startExtensionSessionImpl(this: unknown, 
     session: VirtualSessionRow,
     state: StageResults,
     adapter: PlatformUserAdapter,
@@ -221,7 +260,7 @@ export async function startExtensionSessionImpl(this: any,
    * 延伸课收束（#124）：end_only 结算延伸课，刷新路径并把控制面切回「路径选下一任务」。
    * 收束失败也回路径（fail-open）：延伸课是观测段，不能把整条学习路径卡死在这里。
    */
-export async function endExtensionSessionImpl(this: any, 
+export async function endExtensionSessionImpl(this: unknown, 
     session: VirtualSessionRow,
     state: StageResults,
     adapter: PlatformUserAdapter,
@@ -269,7 +308,7 @@ export async function endExtensionSessionImpl(this: any,
     }
   }
 
-export async function completeCurrentTaskImpl(this: any, 
+export async function completeCurrentTaskImpl(this: unknown, 
     session: VirtualSessionRow,
     state: StageResults,
     adapter: PlatformUserAdapter,
@@ -284,7 +323,7 @@ export async function completeCurrentTaskImpl(this: any,
       throw new BlackboxRunStateError('当前教学任务缺少完成所需的平台标识', 'BLACKBOX_COMPLETION_NOT_READY')
     }
 
-    let checkpoint = this.currentTaskCompletionCheckpoint(control)
+    let checkpoint = completionCtx(this).currentTaskCompletionCheckpoint(control)
     let taskResult: PlatformInteractionResult | null = null
     const supportsAtomicFinalize = typeof adapter.finalizeTask === 'function'
     if (checkpoint?.status !== 'task_completed') {
@@ -297,11 +336,11 @@ export async function completeCurrentTaskImpl(this: any,
         checkpoint = {
           taskId,
           teachingSessionId,
-          teachingRevision: this.checkpointTeachingRevision(ended.control?.teachingRevision, control.teachingRevision),
+          teachingRevision: completionCtx(this).checkpointTeachingRevision(ended.control?.teachingRevision, control.teachingRevision),
           status: 'teaching_finalized',
           updatedAt: new Date().toISOString()
         }
-        await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
+        await completionCtx(this).persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
       }
 
       try {
@@ -363,13 +402,13 @@ export async function completeCurrentTaskImpl(this: any,
         checkpoint = {
           taskId,
           teachingSessionId,
-          teachingRevision: this.checkpointTeachingRevision(previousRevision, control.teachingRevision),
+          teachingRevision: completionCtx(this).checkpointTeachingRevision(previousRevision, control.teachingRevision),
           status: 'teaching_finalized',
           updatedAt: new Date().toISOString(),
           lastError: String(asErrorLike(error).message || '任务完成同步失败').slice(0, 1000)
         }
-        await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
-        return this.taskCompletionRetryResult(control, checkpoint, latestObservation, taskResult, error)
+        await completionCtx(this).persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
+        return completionCtx(this).taskCompletionRetryResult(control, checkpoint, latestObservation, taskResult, error)
       }
 
       // 课后评价页（真实学生结算后看到的反馈页）：读一次，确认页面数据可读并留证。
@@ -381,7 +420,7 @@ export async function completeCurrentTaskImpl(this: any,
             ...taskResult,
             diagnostic: {
               ...(taskResult.diagnostic || {}),
-              postClassEvaluation: this.compactTaskEvaluation(evaluation)
+              postClassEvaluation: completionCtx(this).compactTaskEvaluation(evaluation)
             }
           }
         } catch (evaluationError: unknown) {
@@ -396,7 +435,7 @@ export async function completeCurrentTaskImpl(this: any,
       // 任务真正结算后：虚拟学习者记忆回写（画像概念 + 成果物登记），best-effort。
       // 放在结算 try 之外：记忆回写失败不能把「平台已完成结算」误记成待重试。
       try {
-        await this.persistLearnerMemoryAfterTask(session, taskId, teachingSessionId, state)
+        await completionCtx(this).persistLearnerMemoryAfterTask(session, taskId, teachingSessionId, state)
       } catch (memoryError: unknown) {
         logger.warn('[Blackbox] 任务结算后记忆回写失败（不阻断完成主链）', {
           sessionId: session.id,
@@ -408,7 +447,7 @@ export async function completeCurrentTaskImpl(this: any,
       checkpoint = {
         taskId,
         teachingSessionId,
-        teachingRevision: this.checkpointTeachingRevision(
+        teachingRevision: completionCtx(this).checkpointTeachingRevision(
           taskResult.control?.teachingRevision,
           checkpoint?.teachingRevision ?? control.teachingRevision
         ),
@@ -417,21 +456,21 @@ export async function completeCurrentTaskImpl(this: any,
       }
       // 注意：检查点落库失败必须向上抛（BlackboxReconciliationPendingError），
       // 不能被上面的结算 catch 吞成「可重试结果」——否则命令回执会丢对账信号。
-      await this.persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
+      await completionCtx(this).persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
     }
 
     // 回学习台（真实用户每节课后的动作）：与路径刷新并行读取，失败不阻断路径推进。
     const homePromise = typeof adapter.getFlowHome === 'function'
-      ? adapter.getFlowHome().catch((error: unknown) => this.degradedFlowHome(
+      ? adapter.getFlowHome().catch((error: unknown) => completionCtx(this).degradedFlowHome(
           `/flow-home:${String(asErrorLike(error).message || error).slice(0, 200)}`
         ))
-      : Promise.resolve(this.degradedFlowHome('adapter-missing-flow-home'))
+      : Promise.resolve(completionCtx(this).degradedFlowHome('adapter-missing-flow-home'))
     let pathResult: PlatformInteractionResult
     try {
       pathResult = await adapter.getPath(learningPathId)
     } catch (error: unknown) {
       await homePromise
-      return this.taskCompletionRetryResult(
+      return completionCtx(this).taskCompletionRetryResult(
         control,
         checkpoint,
         latestObservation,
@@ -441,7 +480,7 @@ export async function completeCurrentTaskImpl(this: any,
       )
     }
     const home = await homePromise
-    const flowHome = this.compactFlowHome(home)
+    const flowHome = completionCtx(this).compactFlowHome(home)
 
     // 当前路径全部完成且学习台上还有另一条可学路径：像真实用户一样回看板后切过去。
     // 切换次数有上限：历史遗留路径不应把一场实验拖成长跑。
@@ -494,7 +533,7 @@ export async function completeCurrentTaskImpl(this: any,
       }
     }
 
-    return this.completedTaskPathResult(pathResult, taskResult, null, checkpoint, flowHome)
+    return completionCtx(this).completedTaskPathResult(pathResult, taskResult, null, checkpoint, flowHome)
   }
 
   /** 学习台快照读取失败时的降级结构（不阻断完课主链） */

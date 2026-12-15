@@ -100,7 +100,11 @@ export interface ChatRequest {
   /** 请求上游以 SSE 流式返回（需同时提供 ExecutionContext.onStreamChunk 才生效） */
   stream?: boolean;
   stream_options?: { include_usage?: boolean };
-  [key: string]: any;
+  top_p?: number;
+  thinking?: { type: 'enabled' | 'disabled' };
+  reasoning_effort?: string;
+  prompt_cache_key?: string;
+  [key: string]: unknown;
 }
 
 export interface ChatResponse {
@@ -130,7 +134,7 @@ export interface ChatResponse {
     /** 本次执行是否走了流式（上游 SSE）路径 */
     streamed: boolean;
   };
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface ExecutionContext {
@@ -153,6 +157,8 @@ export interface ExecutionContext {
   logicalRetryLimit?: number;
   sourceEntry?: 'user' | 'test' | 'admin' | 'platform' | 'arena' | 'lab' | 'simulation' | 'system-canary';
   callerAgent?: string;
+  agentId?: string;
+  skillId?: string;
   userRole?: 'admin' | 'user' | 'tester' | 'viewer';
   experimentId?: string;
   runId?: string;
@@ -166,7 +172,7 @@ export interface ExecutionContext {
    * 用途：断言 wire format 与参数，不必依赖上游行为间接推断。
    */
   onWireRequest?: (body: ChatRequest) => void;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface GatewayExecutionMetrics {

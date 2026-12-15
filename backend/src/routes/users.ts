@@ -20,6 +20,8 @@ import {
   findUserAgentLogById,
   markOnboardingCompleted,
 } from '../services/users/user.repo';
+import type { AgentLogCollapsedRow, AgentLogGroupRow } from '../services/users/agent-log-grouping';
+import type { TeachingSessionMessage } from '../services/ai-teaching/TeachingSessionRepository';
 import {
   parseAgentLogGroupId,
   collapseAgentLogGroups,
@@ -45,7 +47,7 @@ import { loadTeachingMessagesForIds } from '../services/ai-teaching/teaching-ses
 import { projectMessagesForClient, stripCheckpointAnswerKeys } from '../services/ai-teaching/teaching-checkpoint';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
+import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../core/app-error';
 
 // 与 auth.service 等价的假哈希：密码比对失败时保持恒定时间，防时序探测
 const INVALID_LOGIN_PASSWORD_HASH = '$2b$10$OAioDMuBkv4OiDj1OPaJse/r3xbZoGaxLWtBNBD6VSlBa5T4nwkdG';
@@ -77,24 +79,28 @@ const userDeactivateBodySchema = z.object({
 // services/users/capability-groups：能力筛选 = manifest 监控组全量成员（#218：与默认
 // userListed 白名单解耦，否则 Profile 组无 userListed 成员时筛选恒空）。
 
-function sendAgentLogValidationError(res: any, message: string) {
-  return res.status(400).json({
-    success: false,
-    error: { message, code: 'VALIDATION_ERROR', status: 400 }
-  });
+function createAgentLogValidationError(message: string): AppError {
+  return new AppError(message, { status: 400, code: 'VALIDATION_ERROR' });
 }
 
 /**
  * @param capabilityType 已经过 parseCapabilityTypeQuery 校验归一化的值（undefined = 不按能力筛）。
  *   不在这里再解析原始 query：分支只认合法键，未知值在路由层已被 400 拒绝。
  */
-function buildAgentLogWhere(userId: string, query: any, capabilityType?: string) {
+interface AgentLogRouteWhere {
+  userId: string;
+  agentId?: string | { in: string[] };
+  success?: boolean;
+  calledAt?: { gte?: Date; lte?: Date };
+}
+
+function buildAgentLogWhere(userId: string, query: express.Request['query'], capabilityType?: string): AgentLogRouteWhere {
   const agentId = query.agentId as string;
   const success = query.success as string;
   const includeSystem = query.includeSystem as string;
   const startDate = query.startDate as string;
   const endDate = query.endDate as string;
-  const where: any = { userId };
+  const where: AgentLogRouteWhere = { userId };
 
   const capabilityAgents = buildCapabilityAgentMap();
 
@@ -337,7 +343,11 @@ router.get('/me/sessions', async (req, res, next) => {
     const includeInternal = req.query.includeInternal === '1' || req.query.includeInternal === 'true';
 
     // 构建查询条件
-    const where: any = { userId };
+    const where: {
+      userId: string;
+      status?: { notIn: string[] };
+      startTime?: { gte?: Date; lte?: Date };
+    } = { userId };
     if (!includeInternal) {
       where.status = { notIn: ['superseded'] };
     }
@@ -371,14 +381,14 @@ router.get('/me/sessions', async (req, res, next) => {
         .filter((session) => !(Number(session.duration) > 0))
         .map((session) => session.id);
       const [messagesById, legacyRows]: [
-        Map<string, any>,
+        Map<string, TeachingSessionMessage[] | null>,
         Array<{ id: string; messages: string | null; teachingState: string | null }>
       ] = needIds.length
         ? await Promise.all([
             loadTeachingMessagesForIds(needIds),
             findTeachingSessionLegacyEstimates(needIds)
           ])
-        : [new Map<string, any>(), []];
+        : [new Map<string, TeachingSessionMessage[] | null>(), []];
       const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
       const calendarSessions = sessions.map((session) => {
         const legacy = legacyById.get(session.id);
@@ -435,7 +445,7 @@ router.get('/me/sessions', async (req, res, next) => {
 
     const enrichedSessions = durationSessions.map((session) => {
       const task = session.taskId ? taskMap.get(session.taskId) : null;
-      let parsedState: any = null;
+      let parsedState: unknown = null;
 
       if (session.teachingState) {
         try {
@@ -450,7 +460,7 @@ router.get('/me/sessions', async (req, res, next) => {
       // （存量行 promptDebug 里的模型原始输出）都会把当下这道待答题的答案带给学习者。
       // `/detail` 修好后这里成了唯一剩下的 learner 明文出口（实测 19/39 会话命中）。
       // 注意 `...session` 会把原始字符串列一起带出去，因此必须在返回值里显式覆盖这两个字段。
-      const safeState = parsedState ? stripCheckpointAnswerKeys(parsedState) : null;
+      const safeState = parsedState ? stripCheckpointAnswerKeys(parsedState as Record<string, unknown> | null) : null;
       const safeMessages = (() => {
         const raw = session.messages;
         if (!raw) return raw;
@@ -514,17 +524,17 @@ router.get('/me/sessions', async (req, res, next) => {
    #248：path: 组的代表行是无 traceId 的 path-agent 阶段流水，traceId 键在这批行上不存在；
    再按 rows 的 metadata.pathId 集合补一次网关行（listAgentLogModelRowsByPathIds），同一批
    补数行喂给 traceId 与 pathId 两条索引。 */
-async function buildAgentLogView(userId: string, rows: any[]): Promise<any[]> {
+async function buildAgentLogView(userId: string, rows: AgentLogGroupRow[]): Promise<AgentLogCollapsedRow[]> {
   const [modelRows, pathModelRows] = await Promise.all([
     listAgentLogModelRowsByTraceIds(userId, collectAgentLogTraceIds(rows)),
     listAgentLogModelRowsByPathIds(userId, collectAgentLogPathIds(rows)),
   ]);
-  const rowsById = new Map<string, any>();
+  const rowsById = new Map<string, AgentLogGroupRow>();
   for (const row of rows) {
     rowsById.set(String(row.id), row);
   }
   return collapseAgentLogGroups(rows, [...modelRows, ...pathModelRows]).map((group) => {
-    const items: any[] = Array.isArray(group.groupItems) ? group.groupItems : [];
+    const items = Array.isArray(group.groupItems) ? group.groupItems : [];
     // 单行/未归组的行：id 本身就是真实主键（服务只在折叠组上覆盖 id），无需补代表 id
     if (items.length === 0) return group;
     const rep = items
@@ -547,7 +557,7 @@ router.get('/me/agent-logs', async (req, res, next) => {
     // #229：capabilityType 先校验（未知值 400 + 列出允许值），再进 where 构造；
     // 绝不把未识别的筛选键当「无筛选」放过去（那会退化成 includeSystem 级别的全量日志）。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const where = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     // #214 分页/总数须与「dedupe→会话折叠」后的组同口径：原始行数≠折叠组数。
@@ -586,7 +596,7 @@ router.get('/me/agent-logs/export', async (req, res, next) => {
     const format = (req.query.format as string) || 'json';
     // #229：导出口径与列表一致，同样拒绝未知 capabilityType（否则导出会绕过校验漏出全量日志）。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const where = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     // 2026-11-04：与列表同一折叠视图导出，避免页面记录数与导出记录数两套口径（12 vs 24）
@@ -627,7 +637,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
     // #229：详情（组键与真实主键两条分支）都带同一组筛选（前端 buildFilterParams 复用），
     // 未知 capabilityType 一律拒绝，否则 where 会退化成 { userId } 的全量取数。
     const capability = parseCapabilityTypeQuery(req.query.capabilityType);
-    if (capability.error) return sendAgentLogValidationError(res, capability.error);
+    if (capability.error) return next(createAgentLogValidationError(capability.error));
     const scopeWhere = buildAgentLogWhere(userId, req.query, capability.capabilityType);
 
     const groupId = parseAgentLogGroupId(logId);
@@ -635,10 +645,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
       const logs = await listUserAgentLogsForGrouping(scopeWhere);
       const group = (await buildAgentLogView(userId, logs)).find((entry) => entry.id === logId);
       if (!group) {
-        return res.status(404).json({
-          success: false,
-          error: { message: '日志不存在' }
-        });
+        throw new NotFoundError('日志不存在');
       }
       return res.json({
         success: true,
@@ -649,10 +656,7 @@ router.get('/me/agent-logs/:logId', async (req, res, next) => {
     const log = await findUserAgentLogById(logId, userId, scopeWhere);
 
     if (!log) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '日志不存在' }
-      });
+      throw new NotFoundError('日志不存在');
     }
 
     // #225：详情解析的是**代表行的真实主键**，而同一行在列表里是折叠组（带 groupCount/
@@ -707,7 +711,7 @@ router.post('/me/onboarding', async (req, res, next) => {
     await markOnboardingCompleted(requireUser(req).userId);
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ success: false, error: { message: '标记引导完成失败' } });
+    next(new AppError('标记引导完成失败', { status: 500, expose: true }));
   }
 });
 

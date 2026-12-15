@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 渐进式 stage 设计（活的 path 批次 D，2026-09-25）。
  *
@@ -121,17 +120,17 @@ export function extractLessonReportSignals(
   };
   const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase();
   for (const session of sessions) {
-    let teachingState: Record<string, any> | null = null;
+    let teachingState: Record<string, unknown> | null = null;
     try {
       const raw = session?.teachingState;
       teachingState = typeof raw === 'string'
-        ? JSON.parse(raw)
-        : (raw && typeof raw === 'object' ? raw as Record<string, any> : null);
+        ? JSON.parse(raw) as unknown as Record<string, unknown>
+        : (raw && typeof raw === 'object' ? raw as Record<string, unknown> : null);
     } catch {
       teachingState = null;
     }
-    const artifacts = parseSessionArtifacts(teachingState) as Record<string, any>;
-    const report = artifacts.lessonReport as Record<string, any> | undefined;
+    const artifacts = parseSessionArtifacts(teachingState);
+    const report = artifacts.lessonReport;
     if (!report) continue;
     for (const name of Array.isArray(report.missingKcs) ? report.missingKcs : []) {
       pushUnique(contractGapSet, name);
@@ -144,7 +143,7 @@ export function extractLessonReportSignals(
       const name = typeof kc?.name === 'string' ? kc.name.trim() : '';
       if (name && !independentNames.has(normalize(name))) pushUnique(weakKcSet, name);
     }
-    const exitTicket = report.exitTicket as Record<string, any> | undefined;
+    const exitTicket = report.exitTicket;
     if (exitTicket?.asked === true && exitTicket?.passed !== true) {
       pushUnique(exitTicketGapSet, exitTicket.conceptName);
     }
@@ -235,7 +234,7 @@ export async function buildPreviousStageOutcome(
       // 一份概念清单后自行猜测该加速还是减速。
       ...((): Partial<PreviousStageOutcome> => {
         // 快照是学习者 agent 的账本投影，这三块由不同写入方维护，这里只取需要的字段
-        // （形状未知时按 unknown 收窄，避免 as any 把类型检查整段关掉）。
+        // （形状未知时按 unknown 收窄，避免宽泛断言把类型检查整段关掉）。
         const snapshotView = (snapshot || {}) as {
           replanSignal?: { recommendation?: unknown; reasonCodes?: unknown[] };
           dynamicState?: { fatigueRisk?: unknown };

@@ -59,10 +59,10 @@ describe('I6-2 学时对账留痕：skill 产出 → analysis → 生成记录�
   });
 
   it('analysis 透传该字段（否则落库断在第二跳）', () => {
-    expect(CORE).toContain('budgetConservation: (path as any)?.budgetConservation');
+    expect(CORE).toContain('budgetConservation: path.budgetConservation || null');
   });
 
   it('生成记录 _generation 落库该字段（否则断在第三跳）', () => {
-    expect(CORE).toContain('budgetConservation: (analysis as any)?.budgetConservation');
+    expect(CORE).toContain('budgetConservation: analysis.budgetConservation || null');
   });
 });

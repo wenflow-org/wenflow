@@ -17,7 +17,12 @@ jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPro
 
 import { stageDesigner } from '../index';
 
-type CapturedSpec = { spec: any; payload: any };
+interface PromptSpec {
+  normalizeOutput: (output: Record<string, unknown>, payload: unknown) => unknown;
+  buildUserPayload: (payload: unknown, options: Record<string, unknown>) => Record<string, unknown>;
+}
+
+type CapturedSpec = { spec: PromptSpec; payload: unknown };
 
 let captured: CapturedSpec | null = null;
 
@@ -62,7 +67,7 @@ const ORIGINAL_KEYS = [
 
 async function buildUserPayload(input: Record<string, unknown>): Promise<Record<string, unknown>> {
   captured = null;
-  mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+  mockCallPrompt.mockImplementation(async (spec: PromptSpec, payload: unknown) => {
     captured = { spec, payload };
     return {
       success: true,
@@ -130,7 +135,8 @@ describe('#249 path-task-design 载荷：allPreviousStageTasks 必须过白名�
 
   it('原有行为不变：normalizedInput 的嵌套 materials 仍被剥离', async () => {
     const built = await buildUserPayload(INPUT);
-    expect((built.normalizedInput as any).resources.materials).toBeUndefined();
+    const normalizedInput = built.normalizedInput as { resources: { materials?: unknown } };
+    expect(normalizedInput.resources.materials).toBeUndefined();
     expect(built.materials).toEqual(INPUT.materials);
   });
 });

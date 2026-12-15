@@ -5,8 +5,8 @@
  * 真实学生看得见前端渲染的 SVG/Mermaid，虚拟学习者的 visibleContext 只有文本；
  * 这里钉住「图面内容必须被文本化并附在教师消息后」，防再次退回盲人状态。
  */
-import { buildTeacherWhiteboardText, buildTeacherVisibleContent } from '../simulation.learn.steps';
-import { normalizeProcessTeachingTurn } from '../simulation.coordinator';
+import { buildTeacherWhiteboardText, buildTeacherVisibleContent } from '../../modules/virtual-lab/coordinators/simulation.learn.steps';
+import { normalizeProcessTeachingTurn } from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 
 describe('buildTeacherWhiteboardText', () => {
   it('没有图时返回空串（不污染教师原文）', () => {
@@ -90,7 +90,7 @@ describe('normalizeProcessTeachingTurn 透传图面', () => {
       promptDebug: null,
       diagrams: [{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '流程' }],
       figures: [{ engine: 'svg', kind: 'position-line', caption: '位置线', axis: { min: 0, max: 10 } }],
-    } as any);
+    } as unknown as Parameters<typeof normalizeProcessTeachingTurn>[0]);
 
     expect(normalized.diagrams).toEqual([{ engine: 'mermaid', code: 'graph TD; A-->B', caption: '流程' }]);
     expect(normalized.figures).toHaveLength(1);

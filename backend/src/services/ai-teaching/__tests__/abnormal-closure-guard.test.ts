@@ -28,6 +28,7 @@ const mockRefreshLearnerStateReview = jest.fn();
 const mockRefreshConceptConsolidator = jest.fn();
 const mockWarmConceptLoad = jest.fn();
 const mockPrepareNextLesson = jest.fn();
+const mockEnqueueLessonPrep = jest.fn((_input?: unknown) => Promise.resolve({}));
 const mockRecordSessionOutcome = jest.fn();
 const mockMarkMisconceptionsAddressed = jest.fn();
 const mockRecordChurnRiskAtFinalize = jest.fn();
@@ -125,6 +126,11 @@ jest.mock('../../memory/concept-load.service', () => ({
 }));
 jest.mock('../lesson-prep.service', () => ({
   lessonPrepService: { prepareNextLesson: mockPrepareNextLesson },
+}));
+jest.mock('../../jobs/followup-tasks', () => ({
+  enqueueRetentionProbeScheduleJob: jest.fn(async () => ({})),
+  enqueueStoryChapterJob: jest.fn(async () => ({})),
+  enqueueLessonPrepNextLessonJob: (input: unknown) => mockEnqueueLessonPrep(input),
 }));
 jest.mock('../../memory/memory-trace.service', () => ({
   memoryTraceService: { recordSessionOutcome: mockRecordSessionOutcome },
@@ -343,7 +349,7 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
     expect(mockRefreshLearnerStateReview).not.toHaveBeenCalled();
     expect(mockRefreshConceptConsolidator).not.toHaveBeenCalled();
     expect(mockWarmConceptLoad).not.toHaveBeenCalled();
-    expect(mockPrepareNextLesson).not.toHaveBeenCalled();
+    expect(mockEnqueueLessonPrep).not.toHaveBeenCalled();
   });
 
   it('路径调整的一键清场（operationId=abandon:）不落弃课控制信号', async () => {
@@ -389,7 +395,7 @@ describe('弃跑/非正常终态收束：只闭合状态机，不写正式轨', 
     // 评审带上课的路径：评审落在这条路径的键下，下节课才读得到这节课的诊断洞察
     expect(mockRefreshLearnerStateReview).toHaveBeenCalledTimes(1);
     expect(mockRefreshLearnerStateReview).toHaveBeenCalledWith('user-1', 'path-1');
-    expect(mockPrepareNextLesson).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueLessonPrep).toHaveBeenCalledTimes(1);
   });
 
   it('status=discarded 的防御分支同样不写正式轨', async () => {

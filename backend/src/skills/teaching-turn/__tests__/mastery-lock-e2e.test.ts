@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试：LLM 载荷形状内在动态 */
 /**
  * 口头掌握锁的**端到端**接线（2026-12-09 切 on 模式后补）。
  *
@@ -19,7 +18,12 @@ const mockCallPrompt = jest.fn();
 
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
-import { teachingTurnAgentHandler, type TeachingTurnInput } from '../index';
+import {
+  teachingTurnAgentHandler,
+  type TeachingTurnInput,
+  type TeachingTurnKnowledgePoint,
+  type TeachingTurnOutput,
+} from '../index';
 
 const LEARNER_UTTERANCE = '我懂了，这些核心内容我已经掌握了，可以继续了';
 
@@ -66,20 +70,20 @@ const basePayload = {
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function run(payload: any, input: TeachingTurnInput): Promise<any> {
+async function run(payload: unknown, input: TeachingTurnInput): Promise<TeachingTurnOutput> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: { normalizeOutput: (parsed: unknown, input: TeachingTurnInput) => TeachingTurnOutput }) => ({
     success: true,
     output: spec.normalizeOutput(payload, input),
     runtimeEnvelope: null,
     debug: {},
   }));
-  const output: any = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  const output = await teachingTurnAgentHandler(input);
+  return output.internal?.ext?.teaching as TeachingTurnOutput;
 }
 
 /** 归一化后的知识点数组（与真课落库位置一致：internal.ext.teaching.knowledge.points） */
-function pointsOf(teaching: any): any[] {
+function pointsOf(teaching: TeachingTurnOutput): TeachingTurnKnowledgePoint[] {
   return teaching?.knowledge?.points ?? [];
 }
 
@@ -87,27 +91,27 @@ describe('masteryClaim 硬闸端到端（precheck → controls → normalize）'
   it('controls.lockMasteryPromotion=true：本轮新增的 mastered 被压回 learning，progress 封顶 75', async () => {
     const teaching = await run(basePayload, {
       ...baseInput,
-      controls: { ...(baseInput.controls ?? {}), lockMasteryPromotion: true } as any,
+      controls: { ...(baseInput.controls ?? {}), lockMasteryPromotion: true },
     });
     const points = pointsOf(teaching);
 
     expect(points.length).toBeGreaterThan(0);
-    const kc1 = points.find((p: any) => p.name === '识别约束方向' || p.kcId === 'kc-1');
+    const kc1 = points.find((p) => p.name === '识别约束方向' || p.kcId === 'kc-1');
     expect(kc1).toBeDefined();
-    expect(kc1.status).toBe('learning');
-    expect(Number(kc1.progress)).toBeLessThanOrEqual(75);
+    expect(kc1!.status).toBe('learning');
+    expect(Number(kc1!.progress)).toBeLessThanOrEqual(75);
   });
 
   it('锁不误伤：本轮之前已 mastered 的点保持 mastered', async () => {
     const teaching = await run(basePayload, {
       ...baseInput,
-      controls: { ...(baseInput.controls ?? {}), lockMasteryPromotion: true } as any,
+      controls: { ...(baseInput.controls ?? {}), lockMasteryPromotion: true },
     });
     const points = pointsOf(teaching);
 
-    const kc0 = points.find((p: any) => p.name === '识别尖括号参数' || p.kcId === 'kc-0');
+    const kc0 = points.find((p) => p.name === '识别尖括号参数' || p.kcId === 'kc-0');
     expect(kc0).toBeDefined();
-    expect(kc0.status).toBe('mastered');
+    expect(kc0!.status).toBe('mastered');
   });
 
   it('没有锁时（判定缺席 / 非 masteryClaim 回合）模型自己的 mastered 结论不被动', async () => {
@@ -115,9 +119,9 @@ describe('masteryClaim 硬闸端到端（precheck → controls → normalize）'
     const points = pointsOf(teaching);
 
     expect(points.length).toBeGreaterThan(0);
-    const kc1 = points.find((p: any) => p.name === '识别约束方向' || p.kcId === 'kc-1');
+    const kc1 = points.find((p) => p.name === '识别约束方向' || p.kcId === 'kc-1');
     expect(kc1).toBeDefined();
     // 对照组：确认上面两条的差异确实来自锁，而不是归一化本来就压 mastered
-    expect(kc1.status).toBe('mastered');
+    expect(kc1!.status).toBe('mastered');
   });
 });

@@ -88,7 +88,7 @@ jest.mock('../../config/database', () => ({
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
-jest.mock('../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: mockSimulationCoordinator
 }))
@@ -112,31 +112,55 @@ jest.mock('../../modules/virtual-lab/blackbox-runner', () => ({
   }
 }))
 // 模拟钟包装只读设置（会话级 clock 缺省回落到 settings.dateSimulation）→ 测试注入默认值，免触真 system.db
-jest.mock('../../services/virtual-lab/virtual-lab-settings.service', () => {
-  const actual = jest.requireActual('../../services/virtual-lab/virtual-lab-settings.service')
+jest.mock('../../modules/virtual-lab/services/virtual-lab-settings.service', () => {
+  const actual = jest.requireActual('../../modules/virtual-lab/services/virtual-lab-settings.service')
   return { ...actual, getVirtualLabSettings: jest.fn() }
 })
 
-import router from '../admin/virtual-learners'
-import { getSimulatedAsOf } from '../../services/virtual-lab/simulation-clock-context'
-import * as virtualLabSettings from '../../services/virtual-lab/virtual-lab-settings.service'
+import router from '../../modules/virtual-lab/routes/virtual-learners'
+import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context'
+import * as virtualLabSettings from '../../modules/virtual-lab/services/virtual-lab-settings.service'
+import { toErrorPayload } from '../../core/app-error'
+
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
+}
+
+interface MockResponse {
+  statusCode?: number
+  status: jest.Mock
+  json: jest.Mock
+  next: (err?: unknown) => void
+}
 
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.post)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.post)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
 function getDeleteHandler(path: string) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path && item.route?.methods?.delete)
-  if (!layer) throw new Error(`Route not found: ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+  const layer = (router as unknown as { stack: RouterLayer[] }).stack.find((item) => item.route?.path === path && item.route?.methods?.delete)
+  if (!layer?.route) throw new Error(`Route not found: ${path}`)
+  const handle = layer.route.stack[layer.route.stack.length - 1].handle
+  return (req: unknown, res: { next: (err?: unknown) => void }) => handle(req, res, res.next)
 }
 
-function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+function createResponse(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn(), next: () => undefined }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
+  res.next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   return res
 }
 
@@ -156,7 +180,7 @@ describe('assisted virtual learner route leases', () => {
       stageResults: '{}'
     })
     mockRunLeasedExclusive.mockImplementation(
-      async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<any>) => work(jest.fn())
+      async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<unknown>) => work(jest.fn())
     )
     mockExecuteLearningStep.mockResolvedValue({ success: true })
     mockExecuteAutoLearning.mockResolvedValue({ success: true, totalSteps: 1 })
@@ -202,8 +226,8 @@ describe('assisted virtual learner route leases', () => {
     ]) {
       mockDeleteMany.mockResolvedValue({ count: 0 })
     }
-    mockBlackboxRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: () => Promise<any>) => work())
-    mockTransaction.mockImplementation(async (work: (tx: any) => Promise<any>) => work({
+    mockBlackboxRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: () => Promise<unknown>) => work())
+    mockTransaction.mockImplementation(async (work: (tx: unknown) => Promise<unknown>) => work({
       virtual_learner_profiles: {
         findUnique: mockVirtualProfileFindUnique,
         delete: mockVirtualProfileDelete
@@ -292,8 +316,11 @@ describe('assisted virtual learner route leases', () => {
     expect(res.status).toHaveBeenCalledWith(409)
     expect(res.json).toHaveBeenCalledWith({
       success: false,
-      error: '该账号不是虚拟学习者，禁止级联删除',
-      code: 'VIRTUAL_PROFILE_REAL_USER_PROTECTED'
+      error: {
+        message: '该账号不是虚拟学习者，禁止级联删除',
+        code: 'VIRTUAL_PROFILE_REAL_USER_PROTECTED',
+        status: 409,
+      },
     })
     expect(mockTransaction).not.toHaveBeenCalled()
     expect(mockUserDelete).not.toHaveBeenCalled()
@@ -306,7 +333,8 @@ describe('assisted virtual learner route leases', () => {
 
     await handler({ params: { sessionId: 'session-1' }, body: {} }, res)
 
-    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', expect.any(Function))
+    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', expect.anything())
+    expect(typeof mockRunLeasedExclusive.mock.calls[0][1]).toBe('function')
     expect(mockVirtualSessionFindUnique).toHaveBeenCalledWith({ where: { id: 'session-1' } })
     expect(mockExecuteLearningStep).toHaveBeenCalledWith('session-1')
     expect(res.json).toHaveBeenCalledWith({
@@ -323,7 +351,8 @@ describe('assisted virtual learner route leases', () => {
     await handler({ params: { sessionId: 'session-1' }, body: { maxMilestones: 4 } }, res)
 
     expect(mockRunLeasedExclusive).toHaveBeenCalledTimes(1)
-    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', expect.any(Function))
+    expect(mockRunLeasedExclusive).toHaveBeenCalledWith('session-1', expect.anything())
+    expect(typeof mockRunLeasedExclusive.mock.calls[0][1]).toBe('function')
     expect(mockExecuteAutoLearning).toHaveBeenCalledWith('session-1', { maxMilestones: 4, maxTurns: 40 })
   })
 
@@ -493,7 +522,7 @@ describe('assisted virtual learner route leases', () => {
         })
       })
     mockRunLeasedExclusive.mockImplementation(
-      async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<any>) => work(assertLeaseOwned)
+      async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<unknown>) => work(assertLeaseOwned)
     )
     const handler = getPostHandler('/sessions/:sessionId/teaching-step')
     const res = createResponse()
@@ -581,7 +610,7 @@ describe('assisted virtual learner route leases', () => {
       stageResults: JSON.stringify({ experiment: { mode: 'blackbox-api' } })
     }
     mockVirtualSessionFindUnique.mockResolvedValue(session)
-    mockRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<any>) => work(jest.fn()))
+    mockRunLeasedExclusive.mockImplementation(async (_sessionId: string, work: (assertLeaseOwned: () => void) => Promise<unknown>) => work(jest.fn()))
     const handler = getDeleteHandler('/sessions/:sessionId')
     const res = createResponse()
 
@@ -589,16 +618,17 @@ describe('assisted virtual learner route leases', () => {
 
     expect(mockRunLeasedExclusive).toHaveBeenCalledWith(
       'session-1',
-      expect.any(Function),
+      expect.anything(),
       { skipFinalLeaseCheck: true }
     )
+    expect(typeof mockRunLeasedExclusive.mock.calls[0][1]).toBe('function')
     expect(mockVirtualSessionFindUnique).toHaveBeenCalledTimes(2)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
     expect(mockLearningPathFindFirst).toHaveBeenCalledWith({
       where: { id: 'path-1', userId: 'user-1' },
       select: { id: true }
     })
-    expect(mockAssertPathMutationSafe).toHaveBeenCalledWith(expect.any(Object), 'path-1', 'delete-path')
+    expect(mockAssertPathMutationSafe).toHaveBeenCalledWith(expect.objectContaining({}), 'path-1', 'delete-path')
     expect(mockGoalConversationDeleteMany).toHaveBeenCalledWith({
       where: { id: 'goal-1', userId: 'user-1' }
     })

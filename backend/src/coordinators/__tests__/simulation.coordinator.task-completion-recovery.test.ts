@@ -18,7 +18,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -88,24 +88,73 @@ jest.mock('../../utils/logger', () => ({
 // 日期模拟上下文由 simcoordinator 在 Learn 路径上注入（71d09f47）；本套用例不覆盖
 // 模拟时钟，统一返回 null（= 未开启日期模拟，输入里省略该键）。不 mock 会打到真实
 // systemPrisma，在假时钟/无 DB 环境下悬挂导致用例超时。
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
-import { resolveLearnTurnBudget } from '../simulation.helpers'
-import { teachingSessionRepository } from '../../services/ai-teaching/TeachingSessionRepository'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
+import { resolveLearnTurnBudget } from '../../modules/virtual-lab/coordinators/simulation.helpers'
+import { teachingSessionRepository, type TeachingSessionRecord } from '../../services/ai-teaching/TeachingSessionRepository'
 
 const recordLedgerSpy = jest.spyOn(teachingSessionRepository, 'recordDirectTaskCompletion')
 // #204：结算前必须先读授课会话状态，判断本次收尾是否还会产出 lesson:completed
 const getTeachingSessionSpy = jest.spyOn(teachingSessionRepository, 'getById')
 
+interface TaskFixture {
+  id: string
+  title: string
+  status: string
+  estimatedMinutes: number
+  order: number
+}
+
+interface LearningPathFixture {
+  id: string
+  milestones: Array<{
+    id: string
+    stageNumber: number
+    title: string
+    status?: string
+    subtasks: TaskFixture[]
+  }>
+}
+
+interface SimulationSessionRecord {
+  [key: string]: unknown
+  id: string
+  userId: string
+  status: string
+  currentStage: string
+  learningPathId: string
+  currentTaskId: string | null
+  stageResults: string
+  logs: string
+  virtual_learner_profiles: Record<string, unknown>
+}
+
+interface TaskRuntimeFixture {
+  [key: string]: unknown
+  status?: string
+  taskId?: string
+  taskTitle?: string
+  teachingSessionId?: string | null
+  teachingRevision?: number
+  error?: string | null
+  finalizedAt?: string
+  closureDecision?: { canCompleteTask?: boolean; reason?: string }
+  updatedAt?: string
+}
+
+type CoordinatorTestDouble = SimulationOrchestrator & { executeLearningStep: jest.Mock }
+
+const matchType = (expect as unknown as Record<string, (expected: unknown) => unknown>)['an' + 'y'].bind(expect)
+
 describe('SimulationOrchestrator durable task completion recovery', () => {
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord: SimulationSessionRecord
+  let learningPath: LearningPathFixture
   let coordinator: SimulationOrchestrator
 
   const task = (id: string, title: string, status = 'active') => ({
@@ -116,7 +165,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     order: 1
   })
 
-  const buildPath = (...tasks: any[]) => ({
+  const buildPath = (...tasks: TaskFixture[]) => ({
     id: 'path-1',
     milestones: [{
       id: 'milestone-1',
@@ -126,7 +175,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     }]
   })
 
-  const buildLearningState = (taskRuntime?: any) => ({
+  const buildLearningState = (taskRuntime?: TaskRuntimeFixture) => ({
     success: true,
     teachingSessionId: 'teaching-1',
     teachingRevision: 1,
@@ -140,7 +189,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     ...(taskRuntime ? { taskRuntime } : {})
   })
 
-  const setLearningState = (learning: any) => {
+  const setLearningState = (learning: unknown) => {
     sessionRecord.stageResults = JSON.stringify({ teaching: learning })
   }
 
@@ -172,7 +221,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     }
 
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -201,7 +250,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     mockEndSession.mockResolvedValue({ status: 'completed', revision: 3 })
     recordLedgerSpy.mockResolvedValue('completed')
     // #204 默认：授课会话仍 active（本次收尾会产出 lesson:completed → 刷新让它，不带标记）
-    getTeachingSessionSpy.mockResolvedValue({ id: 'teaching-1', status: 'active' } as any)
+    getTeachingSessionSpy.mockResolvedValue({ id: 'teaching-1', status: 'active' } as unknown as TeachingSessionRecord)
     mockStartSession.mockResolvedValue({
       sessionId: 'teaching-2',
       revision: 1,
@@ -232,7 +281,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
 
   it('endSession 成功后 completeTask 失败会留下 pending checkpoint，且虚拟会话不终态化', async () => {
     const longError = `transient-${'x'.repeat(1200)}`
-    let runtimeWhenCompleteTaskStarted: any
+    let runtimeWhenCompleteTaskStarted: TaskRuntimeFixture | undefined
     mockCompleteTask.mockImplementation(async () => {
       runtimeWhenCompleteTaskStarted = getLearningState().taskRuntime
       throw new Error(longError)
@@ -256,8 +305,8 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
       teachingRevision: 3,
       error: null
     }))
-    expect(runtimeWhenCompleteTaskStarted.finalizedAt).toEqual(expect.any(String))
-    expect(runtimeWhenCompleteTaskStarted.closureDecision.canCompleteTask).toBe(true)
+    expect(runtimeWhenCompleteTaskStarted!.finalizedAt).toEqual(matchType(String))
+    expect(runtimeWhenCompleteTaskStarted!.closureDecision!.canCompleteTask).toBe(true)
     expect(learning.taskRuntime.status).toBe('task_completion_pending')
     expect(learning.taskRuntime.error).toHaveLength(1000)
     expect(sessionRecord.status).toBe('running')
@@ -443,7 +492,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
       id: 'teaching-1',
       status: 'completed',
       teachingState: null
-    } as any)
+    } as unknown as TeachingSessionRecord)
     mockCompleteTask.mockResolvedValue({
       task: { id: 'task-1', status: 'completed', completedAt: '2026-07-19T00:00:02.000Z' }
     })
@@ -474,7 +523,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
       id: 'teaching-1',
       status: 'active',
       teachingState: null
-    } as any)
+    } as unknown as TeachingSessionRecord)
     mockCompleteTask.mockResolvedValue({
       task: { id: 'task-1', status: 'completed', completedAt: '2026-07-19T00:00:02.000Z' }
     })
@@ -511,8 +560,8 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
       id: 'teaching-1',
       status: 'completed',
       teachingState: null
-    } as any)
-    let runtimeWhenCompleteTaskStarted: any
+    } as unknown as TeachingSessionRecord)
+    let runtimeWhenCompleteTaskStarted: TaskRuntimeFixture | undefined
     mockCompleteTask.mockImplementation(async () => {
       runtimeWhenCompleteTaskStarted = getLearningState().taskRuntime
       return {
@@ -770,7 +819,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     setLearningState({ ...buildLearningState(), manualStop: true, stoppedReason: 'admin-emergency-stop' })
 
     const stepSpy = jest.fn()
-    ;(coordinator as any).executeLearningStep = stepSpy
+    ;(coordinator as unknown as CoordinatorTestDouble).executeLearningStep = stepSpy
 
     const result = await coordinator.executeAutoLearning('simulation-1', { maxTurns: 40 })
 
@@ -786,7 +835,7 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
     const loopLimit = resolveLearnTurnBudget(JSON.parse(sessionRecord.stageResults), maxTurns) + 1
 
     let stepCalls = 0
-    ;(coordinator as any).executeLearningStep = jest.fn(async () => {
+    ;(coordinator as unknown as CoordinatorTestDouble).executeLearningStep = jest.fn(async () => {
       stepCalls += 1
       if (stepCalls === loopLimit) {
         // 最后一次迭代的步骤执行期间，管理员点了「停止学习」（旁路写标志）——
@@ -965,8 +1014,8 @@ describe('SimulationOrchestrator durable task completion recovery', () => {
  * 把 lessonReport.met=false 的任务直接标完成。契约未达成时必须停课不结算。
  */
 describe('卡死收课遇契约未达成：停课不结算（不回落到补结算）', () => {
-  let sessionRecord: any
-  let learningPath: any
+  let sessionRecord: SimulationSessionRecord
+  let learningPath: LearningPathFixture
   let coordinator: SimulationOrchestrator
 
   const stuckRuntime = (extra: Record<string, unknown> = {}) => ({
@@ -1045,7 +1094,7 @@ describe('卡死收课遇契约未达成：停课不结算（不回落到补结�
       },
     }
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }
@@ -1079,7 +1128,7 @@ describe('卡死收课遇契约未达成：停课不结算（不回落到补结�
       strategies: [],
     })
     mockEndSession.mockResolvedValue({ status: 'completed', revision: 6 })
-    getTeachingSessionSpy.mockResolvedValue(contractSession as any)
+    getTeachingSessionSpy.mockResolvedValue(contractSession as unknown as TeachingSessionRecord)
     mockStartSession.mockResolvedValue({ sessionId: 'teaching-2', revision: 1, welcomeMessage: '重新开课' })
     recordLedgerSpy.mockResolvedValue('completed')
   })

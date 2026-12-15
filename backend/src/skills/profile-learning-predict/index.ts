@@ -161,7 +161,7 @@ export async function learningPredictor(
       return ordered;
     },
     normalizeOutput: (parsed) => {
-      const obj = parsed && typeof parsed === 'object' ? parsed : {};
+      const obj: Record<string, unknown> = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
       const stallRisk = clamp(obj.stallRisk, 0.5);
 
       // P1-13：枚举仅作机器判定，模型自由描述原文透传为 toneDetail/depthDetail。

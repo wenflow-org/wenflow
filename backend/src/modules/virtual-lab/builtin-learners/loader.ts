@@ -16,6 +16,33 @@ import { createHash } from 'crypto';
 import yaml from 'js-yaml';
 import { logger } from '../../../utils/logger';
 
+export interface BuiltinLearnerPersonaSeed extends Record<string, unknown> {
+  nameHint?: string;
+  availableTime?: string;
+  knownConcepts?: string[];
+  struggleConcepts?: string[];
+  personalityTraits?: Record<string, unknown>;
+}
+
+export interface BuiltinLearnerStoryGoalSeed extends Record<string, unknown> {
+  surfaceGoal?: string;
+  goalType?: string;
+}
+
+export interface BuiltinLearnerStory extends Record<string, unknown> {
+  id?: string;
+  title?: string;
+  visibleOpening?: string;
+  goalSeed?: BuiltinLearnerStoryGoalSeed;
+}
+
+export interface BuiltinLearnerBudget extends Record<string, unknown> {
+  turnChunkPerLesson?: number;
+  maxRetriesPerStep?: number;
+  noProgressChunkLimit?: number;
+  costCeiling?: number | null;
+}
+
 export interface BuiltinLearnerPreset {
   presetKey: string;
   presetVersion: number;
@@ -29,11 +56,11 @@ export interface BuiltinLearnerPreset {
    * 形状：`[{ file: 'text/xxx.pptx', note?: '...' }]`（file 为仓库内相对路径）。
    */
   fixtureMaterials: Array<{ file: string; note: string | null }>;
-  personaSeed: Record<string, any>;
-  story: Record<string, any>;
+  personaSeed: BuiltinLearnerPersonaSeed;
+  story: BuiltinLearnerStory;
   consistencyNotes: string[];
   /** 会话预算（成本护栏/分片回合/重试），随定义同步进 profile.simulationBudget */
-  budget: Record<string, any> | null;
+  budget: BuiltinLearnerBudget | null;
   /** 定义内容哈希（不含 presetVersion），用于漂移检测 */
   contentHash: string;
 }
@@ -86,13 +113,13 @@ function asNonBlankString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function normalizePreset(
   raw: unknown,
-  defaultBudget: Record<string, any> | null
+  defaultBudget: BuiltinLearnerBudget | null
 ): { preset?: BuiltinLearnerPreset; diagnostics: BuiltinLearnerPresetLoadResult['diagnostics'] } {
   const diagnostics: BuiltinLearnerPresetLoadResult['diagnostics'] = [];
   if (!isRecord(raw)) {
@@ -112,15 +139,21 @@ function normalizePreset(
     return { diagnostics };
   }
 
-  if (!isRecord(raw.personaSeed) || !asNonBlankString(raw.personaSeed.nameHint)) {
+  const personaSeed = isRecord(raw.personaSeed)
+    ? raw.personaSeed as BuiltinLearnerPersonaSeed
+    : null;
+  if (!personaSeed || !asNonBlankString(personaSeed.nameHint)) {
     diagnostics.push({ presetKey, code: 'missing-personaSeed', message: '缺少 personaSeed.nameHint' });
     return { diagnostics };
   }
-  if (!isRecord(raw.story) || !asNonBlankString(raw.story.title)) {
+  const story = isRecord(raw.story)
+    ? raw.story as BuiltinLearnerStory
+    : null;
+  if (!story || !asNonBlankString(story.title)) {
     diagnostics.push({ presetKey, code: 'missing-story', message: '缺少 story.title' });
     return { diagnostics };
   }
-  if (!asNonBlankString(raw.story.visibleOpening)) {
+  if (!asNonBlankString(story.visibleOpening)) {
     diagnostics.push({ presetKey, code: 'missing-visibleOpening', message: '缺少 story.visibleOpening（Goal 开场依赖）' });
     return { diagnostics };
   }
@@ -142,10 +175,10 @@ function normalizePreset(
     scope: asNonBlankString(raw.scope) || 'in_scope',
     coverageAxes: Array.isArray(raw.coverageAxes) ? raw.coverageAxes.map((v: unknown) => String(v)) : [],
     fixtureMaterials,
-    personaSeed: raw.personaSeed,
-    story: raw.story,
+    personaSeed,
+    story,
     consistencyNotes: Array.isArray(raw.consistencyNotes) ? raw.consistencyNotes.map((v: unknown) => String(v)) : [],
-    budget: isRecord(raw.budget) ? raw.budget : defaultBudget,
+    budget: isRecord(raw.budget) ? raw.budget as BuiltinLearnerBudget : defaultBudget,
     contentHash: '',
   };
   preset.contentHash = computePresetContentHash(preset);
@@ -164,7 +197,7 @@ export function loadBuiltinLearnerPresets(): BuiltinLearnerPresetLoadResult {
     };
   }
 
-  let doc: any;
+  let doc: unknown;
   try {
     doc = yaml.load(fs.readFileSync(BUILTIN_LEARNERS_FILE, 'utf8'));
   } catch (error) {
@@ -176,10 +209,13 @@ export function loadBuiltinLearnerPresets(): BuiltinLearnerPresetLoadResult {
   }
 
   const diagnostics: BuiltinLearnerPresetLoadResult['diagnostics'] = [];
-  const rawPresets = Array.isArray(doc?.presets) ? doc.presets : [];
+  const docRecord = isRecord(doc) ? doc : {};
+  const rawPresets = Array.isArray(docRecord.presets) ? docRecord.presets : [];
   const presets: BuiltinLearnerPreset[] = [];
   const seen = new Set<string>();
-  const defaultBudget = isRecord(doc?.defaultBudget) ? (doc.defaultBudget as Record<string, any>) : null;
+  const defaultBudget = isRecord(docRecord.defaultBudget)
+    ? docRecord.defaultBudget as BuiltinLearnerBudget
+    : null;
 
   for (const raw of rawPresets) {
     const parsed = normalizePreset(raw, defaultBudget);
@@ -197,5 +233,5 @@ export function loadBuiltinLearnerPresets(): BuiltinLearnerPresetLoadResult {
     logger.warn('[builtin-learners] 预制条目校验告警', d);
   }
 
-  return { version: Number(doc?.version) || 1, presets, diagnostics };
+  return { version: Number(docRecord.version) || 1, presets, diagnostics };
 }

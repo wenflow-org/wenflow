@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 终局语义收敛回归（全量测试报告 #10）：僵尸回收（abandoned）/失败的会话不得再被任何
  * 「推进」入口继续驱动——报告证据为 62 个会话在回收 20~30 分钟后仍写 path-review/stage-transition
@@ -26,7 +25,7 @@ jest.mock('../../config/database', () => ({
       createMany: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({}))
     },
-    $transaction: async (callback: (tx: any) => Promise<any>) => callback({
+    $transaction: async (callback: (tx: Record<string, unknown>) => Promise<unknown>) => callback({
       virtual_sessions: {
         findUnique: mockVirtualSessionFindUnique,
         update: mockVirtualSessionUpdate
@@ -73,17 +72,17 @@ jest.mock('../../services/learning/goal-path-visible-summary', () => ({ buildGoa
 jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
-jest.mock('../../services/virtual-lab/simulated-day.service', () => ({
+jest.mock('../../modules/virtual-lab/services/simulated-day.service', () => ({
   __esModule: true,
   default: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   simulatedDayService: { getTemporalContext: jest.fn().mockResolvedValue(null) },
   temporalContextFromClock: jest.fn(() => null)
 }))
 
-import { SimulationOrchestrator } from '../simulation.coordinator'
+import { SimulationOrchestrator } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 describe('推进入口终态闸门（报告 #10：回收/失败后不得继续推进）', () => {
-  let sessionRecord: any
+  let sessionRecord: Record<string, unknown>
   let coordinator: SimulationOrchestrator
 
   const reclaimedStageResults = () => JSON.stringify({
@@ -122,11 +121,11 @@ describe('推进入口终态闸门（报告 #10：回收/失败后不得继续�
     jest.clearAllMocks()
     coordinator = new SimulationOrchestrator()
     // 探针：任何 path/日志写入都要能被断言到
-    jest.spyOn(coordinator, 'updateStageResults').mockImplementation(mockUpdateStageResults as any)
-    jest.spyOn(coordinator, 'addSessionLog').mockImplementation(mockAddSessionLog as any)
-    jest.spyOn(coordinator, 'addSessionLogs').mockImplementation(mockAddSessionLogs as any)
+    jest.spyOn(coordinator, 'updateStageResults').mockImplementation(mockUpdateStageResults as unknown as typeof coordinator.updateStageResults)
+    jest.spyOn(coordinator, 'addSessionLog').mockImplementation(mockAddSessionLog as unknown as typeof coordinator.addSessionLog)
+    jest.spyOn(coordinator, 'addSessionLogs').mockImplementation(mockAddSessionLogs as unknown as typeof coordinator.addSessionLogs)
     mockVirtualSessionFindUnique.mockImplementation(async () => sessionRecord)
-    mockVirtualSessionUpdate.mockImplementation(async ({ data }: any) => {
+    mockVirtualSessionUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined) sessionRecord[key] = value
       }

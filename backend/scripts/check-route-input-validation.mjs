@@ -28,7 +28,10 @@ import { dirname, join, posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const ROUTES = join(ROOT, 'src', 'routes')
+const ROUTE_DIRS = [
+  join(ROOT, 'src', 'routes'),
+  join(ROOT, 'src', 'modules', 'virtual-lab', 'routes'),
+]
 const BASELINE_PATH = join(ROOT, 'route-input-validation-baseline.json')
 
 const rel = (p) => posix.join(...relative(ROOT, p).split(/[\\/]/))
@@ -333,7 +336,7 @@ export function analyzeSource(source, fileLabel = '<memory>') {
 /** @returns {{ file: string, violations: ReturnType<typeof analyzeSource> }[]} */
 function collectViolations() {
   const result = []
-  for (const file of walk(ROUTES)) {
+  for (const dir of ROUTE_DIRS) for (const file of walk(dir)) {
     const source = readFileSync(file, 'utf8')
     const violations = analyzeSource(source, rel(file))
     if (violations.length > 0) result.push({ file: rel(file), violations })
@@ -356,7 +359,7 @@ function formatBaseline(entries) {
   return {
     generatedAt: new Date().toISOString().slice(0, 10),
     rule:
-      'src/routes/** 的每个 handler 在首次读取 req.body 前必须调用 validateBody/validate/parseInput 或等价的 schema.parse/safeParse；按 handler 只降不升',
+      'src/routes/** 与 src/modules/virtual-lab/routes/** 的每个 handler 在首次读取 req.body 前必须调用 validateBody/validate/parseInput 或等价的 schema.parse/safeParse；按 handler 只降不升',
     handlers: [...entries]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map(({ id, file, method, path, line, bodyAccesses }) => ({

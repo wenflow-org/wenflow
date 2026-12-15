@@ -3,7 +3,10 @@ const mockCallPrompt = jest.fn();
 jest.mock('../../../composers/prompt-composer', () => ({ callPrompt: mockCallPrompt }));
 
 import { lessonKnowledgeEnricher } from '../index';
-import type { LessonKnowledgeEnricherInput } from '../index';
+import type { LessonKnowledgeEnricherInput, LessonKnowledgeEnricherOutput } from '../index';
+import type { PromptCallSpec } from '../../../composers/types';
+
+type EnrichSpec = PromptCallSpec<LessonKnowledgeEnricherInput, LessonKnowledgeEnricherOutput>;
 
 const input: LessonKnowledgeEnricherInput = {
   // 2026-11-09：台账新增「可追溯」硬约束——概念必须在知识看板或输入文本里出现，
@@ -56,7 +59,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('模型输出空数组 → 输出保持空数组，不注入伪置信度/伪台账', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput({}, payload);
       return { success: true, output: normalized, debug: { durationMs: 5 } };
     });
@@ -75,7 +78,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
   });
 
   it('knowledgeStateSummary 原样保留（trim），非字符串 → 空字符串', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput(
         { knowledgeStateSummary: '  学习者已掌握 CSV 结构，合并聚合仍脆弱。建议下一任务先复习分组聚合。  ' },
         payload
@@ -88,7 +91,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
       '学习者已掌握 CSV 结构，合并聚合仍脆弱。建议下一任务先复习分组聚合。'
     );
 
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput({ knowledgeStateSummary: 42 }, payload);
       return { success: true, output: normalized, debug: { durationMs: 5 } };
     });
@@ -97,7 +100,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
   });
 
   it('模型产出的 confidence 原样保留（不覆盖为 0.8/0.65 等伪值）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput({
         conceptLedger: [
           { conceptKey: 'A', label: 'A', familiarity: 'stable', transferReadiness: 'high', misconceptionRisk: 'low', evidenceCount: 3 },
@@ -117,7 +120,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
   });
 
   it('部分字段缺失时仅做字段级归一化（confidence 缺省 clamp，不注入整段伪数组）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput({
         conceptLedger: [{ conceptKey: 'A', label: 'A' }],
         transferSignals: [{ conceptKey: 'A', label: 'A', readiness: 'high' }],
@@ -134,7 +137,7 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
   });
 
   it('evidenceCount 缺失/非法时按 0 处理（不虚报为 1）', async () => {
-    mockCallPrompt.mockImplementation(async (spec: any, payload: any) => {
+    mockCallPrompt.mockImplementation(async (spec: EnrichSpec, payload: LessonKnowledgeEnricherInput) => {
       const normalized = spec.normalizeOutput({
         conceptLedger: [
           { conceptKey: 'A', label: 'A', evidenceCount: undefined },
@@ -147,6 +150,6 @@ describe('profile-lesson-enrich normalize（不注入伪值）', () => {
 
     const result = await lessonKnowledgeEnricher(input);
 
-    expect(result.output?.conceptLedger?.map((c: any) => c.evidenceCount)).toEqual([0, 0, 0]);
+    expect(result.output?.conceptLedger?.map((c) => c.evidenceCount)).toEqual([0, 0, 0]);
   });
 });

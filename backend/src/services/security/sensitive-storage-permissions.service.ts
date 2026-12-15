@@ -49,10 +49,13 @@ export async function auditSensitivePaths(
           details: `mode=${mode.toString(8).padStart(3, '0')}`
         });
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const code = error && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
       findings.push({
         path: target.path,
-        status: error?.code === 'ENOENT' ? 'missing' : 'error',
+        status: code === 'ENOENT' ? 'missing' : 'error',
         details: error instanceof Error ? error.message : String(error)
       });
     }

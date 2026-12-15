@@ -40,7 +40,7 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
   return Math.min(max, Math.max(min, Math.round(num)))
 }
 
-function isRecord(value: unknown): value is Record<string, any> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -49,18 +49,17 @@ function isRecord(value: unknown): value is Record<string, any> {
  * 故事级 `stageResults.story.budget` 覆盖画像级 `profileData.simulationBudget`。
  */
 export function resolveSessionBudget(params: {
-  stageResults?: Record<string, any> | null
-  profileData?: Record<string, any> | null
+  stageResults?: object | null
+  profileData?: object | null
 }): ResolvedSessionBudget {
   const stageResults = isRecord(params.stageResults) ? params.stageResults : {}
   const profileData = isRecord(params.profileData) ? params.profileData : {}
 
-  const storyBudget = isRecord(stageResults.story) && isRecord((stageResults.story as Record<string, any>).budget)
-    ? ((stageResults.story as Record<string, any>).budget as Record<string, any>)
-    : null
-  const profileBudget = isRecord(profileData.simulationBudget) ? (profileData.simulationBudget as Record<string, any>) : null
-  const runtimePrefs = isRecord(profileData.runtimePrefs) ? (profileData.runtimePrefs as Record<string, any>) : {}
-  const simulationConfig = isRecord(stageResults.simulationConfig) ? (stageResults.simulationConfig as Record<string, any>) : {}
+  const story = isRecord(stageResults.story) ? stageResults.story : null
+  const storyBudget = story && isRecord(story.budget) ? story.budget : null
+  const profileBudget = isRecord(profileData.simulationBudget) ? profileData.simulationBudget : null
+  const runtimePrefs = isRecord(profileData.runtimePrefs) ? profileData.runtimePrefs : {}
+  const simulationConfig = isRecord(stageResults.simulationConfig) ? stageResults.simulationConfig : {}
 
   const source: ResolvedSessionBudget['source'] = storyBudget ? 'story' : profileBudget ? 'profile' : 'default'
   const budget = storyBudget || profileBudget || {}
@@ -104,11 +103,11 @@ export function resolveSessionBudget(params: {
  * 知识推进时看板计数必然变化；「未完成就切走且零知识增量」本就应判为无净进展。
  */
 export function computeLearnProgressSignature(
-  stageResults: Record<string, any> | null | undefined,
+  stageResults: object | null | undefined,
   counters: { completedTasks?: number | null } = {}
 ): string {
-  const teaching = isRecord(stageResults) && isRecord((stageResults as Record<string, any>).teaching)
-    ? ((stageResults as Record<string, any>).teaching as Record<string, any>)
+  const teaching = isRecord(stageResults) && isRecord(stageResults.teaching)
+    ? stageResults.teaching
     : {}
   const kp = Array.isArray(teaching.knowledgeState) ? teaching.knowledgeState : []
   let mastered = 0

@@ -4,7 +4,7 @@
  * 提供 Skill 管理、监控、测试等功能
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { getGateway } from '../../gateway';
 import { getRequestContext, runWithContext } from '../../gateway/api-gateway/context';
 import { APIRouter } from '../../gateway/api-gateway/router';
@@ -55,7 +55,7 @@ import { loadOrchestrationFiles } from '../../services/field-routing/orchestrati
 import { writeNodeConfigChangeToSystemDb } from '../../services/platform/node-config-change-audit';
 import { z } from 'zod';
 import { validateBody } from '../../core/validation';
-import { AppError, isAppError, NotFoundError } from '../../core/app-error';
+import { AppError, BadRequestError, ConflictError, isAppError, NotFoundError, ServiceUnavailableError } from '../../core/app-error';
 
 const router = Router();
 
@@ -97,7 +97,7 @@ import {
 export { warmSkillListStatsCache } from './skills.helpers';
 import { registerSkillDiagnosticRoutes } from './skills.diagnostics.routes';
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const gateway = getGateway();
     const skills = gateway.matchSkills({});
@@ -143,10 +143,11 @@ router.get('/', async (req: Request, res: Response) => {
       data: skillList
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown error'
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'Unknown error', { status: 500, expose: true }));
   }
 });
 
@@ -154,15 +155,16 @@ router.get('/', async (req: Request, res: Response) => {
  * GET /api/admin/skills/scaffold/meta
  * scaffold 表单元数据：kind/stage 枚举 + manifest kind=agent 条目（parentAgent 下拉数据源）。
  */
-router.get('/scaffold/meta', async (_req: Request, res: Response) => {
+router.get('/scaffold/meta', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const meta = getScaffoldMeta();
     res.json({ success: true, data: meta });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: { message: error instanceof Error ? error.message : 'scaffold meta 加载失败' },
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'scaffold meta 加载失败', { status: 500, expose: true }));
   }
 });
 
@@ -176,21 +178,17 @@ router.get('/scaffold/meta', async (_req: Request, res: Response) => {
  *   条目与生成物齐备 → 409 already-exists；条目在但缺生成物 → 200 completed（补齐缺失）。
  * 响应：{ success, data: { skillId, kind, status, generated, completion, snippets, note } }
  */
-router.post('/scaffold', validateBody(scaffoldSkillBodySchema), async (req: Request, res: Response) => {
+router.post('/scaffold', validateBody(scaffoldSkillBodySchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (process.env.SKILLS_FILE_DISABLED === '1') {
-      return res.status(503).json({
-        success: false,
-        error: { message: 'SKILLS_FILE_DISABLED=1 过渡开关打开，户口簿未加载，拒绝写盘（无人校验）' },
-      });
+      throw new ServiceUnavailableError('SKILLS_FILE_DISABLED=1 过渡开关打开，户口簿未加载，拒绝写盘（无人校验）');
     }
     const outcome = await scaffoldSkill(req.body || {});
     if (outcome.status === 'already-exists') {
-      return res.status(409).json({
-        success: false,
-        error: { message: `skillId "${outcome.skillId}" 已存在（skills.yaml 有条目且生成物齐备）；如需补齐缺失生成物请直接重放本请求` },
-        data: { skillId: outcome.skillId, completion: outcome.completion },
-      });
+      throw new ConflictError(
+        `skillId "${outcome.skillId}" 已存在（skills.yaml 有条目且生成物齐备）；如需补齐缺失生成物请直接重放本请求`,
+        { skillId: outcome.skillId, completion: outcome.completion }
+      );
     }
     // P2 审计补强：scaffold 写 node_config_changes（changeType='skill-scaffold'，targetId=skillId，
     // before=null，after=生成物清单摘要）——审计失败不阻断写盘结果
@@ -219,15 +217,18 @@ router.post('/scaffold', validateBody(scaffoldSkillBodySchema), async (req: Requ
     res.json({ success: true, data: outcome });
   } catch (error) {
     if (error instanceof ScaffoldInputError) {
-      return res.status(400).json({ success: false, error: { message: error.message } });
+      next(new BadRequestError(error.message));
+      return;
     }
     if (error instanceof ScaffoldConflictError) {
-      return res.status(409).json({ success: false, error: { message: error.message } });
+      next(new ConflictError(error.message));
+      return;
     }
-    res.status(500).json({
-      success: false,
-      error: { message: error instanceof Error ? error.message : 'scaffold 执行失败' },
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : 'scaffold 执行失败', { status: 500, expose: true }));
   }
 });
 
@@ -325,20 +326,23 @@ router.post('/:name/test', validateBody(skillTestBodySchema), async (req: Reques
       error instanceof TypeError
       || /cannot read propert|is not a function|of undefined|of null/i.test(message);
     if (looksLikeInputShapeError) {
-      return res.status(422).json({
-        success: false,
-        error: {
-          message: `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
-          code: 'SKILL_TRIAL_INPUT_SHAPE'
-        },
-        stack: process.env.NODE_ENV === 'development' ? (error instanceof Error ? error.stack : undefined) : undefined
-      });
+      const stack = process.env.NODE_ENV === 'development' && error instanceof Error ? error.stack : undefined;
+      next(new AppError(
+        `输入可能缺少该 Skill 运行所需字段（如 skill:/sandbox: 注入字段）。请对照「协议」页的输入声明补全后重试。原始错误：${message}`,
+        {
+          status: 422,
+          code: 'SKILL_TRIAL_INPUT_SHAPE',
+          ...(stack !== undefined ? { details: { stack } } : {})
+        }
+      ));
+      return;
     }
-    res.status(500).json({
-      success: false,
-      error: message,
-      stack: process.env.NODE_ENV === 'development' ? (error instanceof Error ? error.stack : undefined) : undefined
-    });
+    const stack = process.env.NODE_ENV === 'development' && error instanceof Error ? error.stack : undefined;
+    next(new AppError(message, {
+      status: 500,
+      expose: true,
+      ...(stack !== undefined ? { details: { stack } } : {})
+    }));
   }
 });
 
@@ -422,7 +426,7 @@ router.post('/:name/trial', validateBody(skillTrialBodySchema), async (req: Requ
       ));
       return;
     }
-    res.status(500).json({ success: false, error: message });
+    next(new AppError(message, { status: 500, expose: true }));
   }
 });
 
@@ -441,7 +445,7 @@ registerSkillDiagnosticRoutes(router);
  *
  * 同时接受老 id（如 'teaching-turn-agent'）通过 alias 解析。
  */
-router.get('/:skillId/workbench-meta', async (req: Request, res: Response) => {
+router.get('/:skillId/workbench-meta', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const rawSkillId = req.params.skillId;
     const { getAgentManifest, getAgentOfSkill, getCanonicalAgentId } = await import('../../services/agents/agent-manifest.service');
@@ -466,17 +470,11 @@ router.get('/:skillId/workbench-meta', async (req: Request, res: Response) => {
           },
         });
       }
-      return res.status(404).json({
-        success: false,
-        error: { message: `Skill "${rawSkillId}" 不在 manifest 中` }
-      });
+      throw new NotFoundError(`Skill "${rawSkillId}" 不在 manifest 中`);
     }
 
     if (manifest.kind === 'agent') {
-      return res.status(400).json({
-        success: false,
-        error: { message: `"${canonicalId}" 是 Agent（编排器），不应使用 Skill 工作台。请前往 Agent 拓扑视图。` }
-      });
+      throw new BadRequestError(`"${canonicalId}" 是 Agent（编排器），不应使用 Skill 工作台。请前往 Agent 拓扑视图。`);
     }
 
     const parentAgent = getAgentOfSkill(canonicalId);
@@ -591,12 +589,14 @@ router.get('/:skillId/workbench-meta', async (req: Request, res: Response) => {
         }
       }
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
     console.error('[skill-workbench-meta] failed:', error);
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'workbench meta load failed' }
-    });
+    const message = error instanceof Error && error.message ? error.message : 'workbench meta load failed';
+    next(new AppError(message, { status: 500, expose: true }));
   }
 });
 
@@ -607,7 +607,7 @@ router.get('/:skillId/workbench-meta', async (req: Request, res: Response) => {
  * 全量逐 skill 状态 + 完成度状态机投影 + 差集标记（unregistered / active-missing），
  * 另附注册表幽灵残留（户口簿无登记）清单。前端 Skills.vue 对账面板唯一数据源。
  */
-router.get('/reconciliation', async (req: Request, res: Response) => {
+router.get('/reconciliation', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const book = loadSkillsBookRaw();
     const manifestSkillIds = new Set(
@@ -715,11 +715,13 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
         orphanAliasExempt: orphanAliasExempt.map((name) => ({ name })),
       },
     });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'skills reconciliation failed' },
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    const message = error instanceof Error && error.message ? error.message : 'skills reconciliation failed';
+    next(new AppError(message, { status: 500, expose: true }));
   }
 });
 
@@ -730,16 +732,18 @@ router.get('/reconciliation', async (req: Request, res: Response) => {
  * 默认返回 60s 缓存；?refresh=1 时总是重算（按需正确性优先）。
  * 结构：{ checks: { W1..W5 }, generatedAt }，与 readiness.service 启动异步通道同一份报告。
  */
-router.get('/readiness', async (req: Request, res: Response) => {
+router.get('/readiness', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
     const report = await checkSkillsReadinessFromSystemDb({ skipCache: refresh });
     res.json({ success: true, data: report });
-  } catch (error: any) {
-    res.status(500).json({
-      success: false,
-      error: { message: error?.message || 'skills readiness check failed' }
-    });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    const message = error instanceof Error && error.message ? error.message : 'skills readiness check failed';
+    next(new AppError(message, { status: 500, expose: true }));
   }
 });
 

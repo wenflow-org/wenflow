@@ -9,7 +9,38 @@
 
 export {}
 
-type RouteHandler = (...args: any[]) => any
+type RouteHandler = (...args: unknown[]) => unknown
+
+interface GroupItem {
+  id: string
+  agentId: string
+}
+
+interface AgentLogEntry {
+  id: string
+  groupCount: number
+  groupItems: GroupItem[]
+  model?: string | null
+  repLogId?: string
+}
+
+interface AgentLogScope {
+  userId?: string
+  agentId?: string | { in?: unknown[] }
+  success?: boolean
+  calledAt?: { gte?: Date; lte?: Date }
+}
+
+interface ResponseBody {
+  success?: boolean
+  data: {
+    logs: AgentLogEntry[]
+    id: string
+    model: string | null
+    groupCount: number
+    groupItems: GroupItem[]
+  }
+}
 
 const routes: Record<string, RouteHandler> = {}
 
@@ -22,7 +53,7 @@ const listAgentLogModelRowsByTraceIds = jest.fn()
 const listAgentLogModelRowsByPathIds = jest.fn()
 const findUserAgentLogById = jest.fn()
 
-function makeRow(id: string, agentId: string, calledAt: string, metadata: Record<string, any>, traceId?: string) {
+function makeRow(id: string, agentId: string, calledAt: string, metadata: Record<string, unknown>, traceId?: string) {
   return {
     id,
     userId: USER_ID,
@@ -72,7 +103,7 @@ jest.mock('../../services/users/user.repo', () => ({
 
 jest.mock('../../middleware/projection-access.middleware', () => ({
   __esModule: true,
-  rejectProjectionAccess: jest.fn(() => (_req: any, _res: any, next: any) => next()),
+  rejectProjectionAccess: jest.fn(() => (_req: unknown, _res: unknown, next: () => void) => next()),
 }))
 
 jest.mock('../../services/learner/LearnerSnapshotRefreshService', () => ({
@@ -87,7 +118,7 @@ jest.mock('../../services/learner/level.util', () => ({
 
 jest.mock('../../services/learning/learning.helpers', () => ({
   __esModule: true,
-  normalizeSessionDurationMinutes: jest.fn((v: any) => v),
+  normalizeSessionDurationMinutes: jest.fn((v: unknown) => v),
 }))
 
 jest.mock('../../services/agents/agent-manifest.service', () => ({
@@ -106,32 +137,36 @@ jest.mock('../../services/ai-teaching/teaching-session-message-store', () => ({
 }))
 
 require('../users')
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
+
+type AgentLogRow = ReturnType<typeof makeRow>
 
 /** 假 prisma：按 buildAgentLogWhere 的产物筛行（agentId 白名单/单值、success、日期区间、userId） */
-function matchesScope(row: any, scope: any): boolean {
+function matchesScope(row: AgentLogRow, scope: unknown): boolean {
   if (!scope || typeof scope !== 'object') return true
-  if (scope.userId && row.userId !== scope.userId) return false
-  if (scope.agentId) {
-    if (typeof scope.agentId === 'string') {
-      if (row.agentId !== scope.agentId) return false
-    } else if (Array.isArray(scope.agentId.in) && !scope.agentId.in.includes(row.agentId)) {
+  const filter = scope as AgentLogScope
+  if (filter.userId && row.userId !== filter.userId) return false
+  if (filter.agentId) {
+    if (typeof filter.agentId === 'string') {
+      if (row.agentId !== filter.agentId) return false
+    } else if (Array.isArray(filter.agentId.in) && !filter.agentId.in.includes(row.agentId)) {
       return false
     }
   }
-  if (typeof scope.success === 'boolean' && row.success !== scope.success) return false
-  if (scope.calledAt) {
-    const at = (row.calledAt as Date).getTime()
-    if (scope.calledAt.gte && at < scope.calledAt.gte.getTime()) return false
-    if (scope.calledAt.lte && at > scope.calledAt.lte.getTime()) return false
+  if (typeof filter.success === 'boolean' && row.success !== filter.success) return false
+  if (filter.calledAt) {
+    const at = row.calledAt.getTime()
+    if (filter.calledAt.gte && at < filter.calledAt.gte.getTime()) return false
+    if (filter.calledAt.lte && at > filter.calledAt.lte.getTime()) return false
   }
   return true
 }
 
-const descByCalledAt = (a: any, b: any) => b.calledAt.getTime() - a.calledAt.getTime()
+const descByCalledAt = (a: AgentLogRow, b: AgentLogRow) => b.calledAt.getTime() - a.calledAt.getTime()
 
 /** 让列表/详情共用同一批行（与真实 repo 一样按 where 过滤、按时间倒序返回） */
-function useRows(rows: any[]) {
-  listUserAgentLogsForGrouping.mockImplementation(async (where: any) =>
+function useRows(rows: AgentLogRow[]) {
+  listUserAgentLogsForGrouping.mockImplementation(async (where: unknown) =>
     rows.filter((row) => matchesScope(row, where)).slice().sort(descByCalledAt))
   // #230：模型补数行按「已选 traceId + api-gateway」取，不受默认口径白名单约束
   // （网关行不在 USER_LISTED 里，默认取数集不含它，模型名只能靠这次补数回来）。
@@ -143,28 +178,35 @@ function useRows(rows: any[]) {
   listAgentLogModelRowsByPathIds.mockImplementation(async (userId: string, pathIds: string[]) =>
     rows.filter((row) => {
       if (row.userId !== userId || row.agentId !== 'api-gateway') return false
-      let metadata: any = {}
-      try { metadata = JSON.parse(row.metadata || '{}') } catch { metadata = {} }
+      let metadata: Record<string, unknown> = {}
+      try { metadata = JSON.parse(row.metadata || '{}') as Record<string, unknown> } catch { metadata = {} }
       return pathIds.includes(String(metadata.pathId ?? ''))
     }))
 }
 
-function createResponse() {
+interface TestResponse {
+  statusCode: number
+  body: ResponseBody
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+function createResponse(): TestResponse {
   return {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as ResponseBody,
     status(code: number) {
       this.statusCode = code
       return this
     },
-    json(payload: any) {
-      this.body = payload
+    json(payload: unknown) {
+      this.body = payload as ResponseBody
       return this
     },
   }
 }
 
-async function callList(query: any) {
+async function callList(query: Record<string, unknown>) {
   const res = createResponse()
   const next = jest.fn()
   await routes['GET /me/agent-logs']({ user: { userId: USER_ID }, query }, res, next)
@@ -172,15 +214,19 @@ async function callList(query: any) {
   return res
 }
 
-async function callDetail(logId: string, query: any) {
+async function callDetail(logId: string, query: Record<string, unknown>) {
   const res = createResponse()
-  const next = jest.fn()
+  const next = (err?: unknown) => {
+    if (err !== undefined) {
+      const payload = toErrorPayload(err, false)
+      res.status(payload.status).json(payload.body)
+    }
+  }
   await routes['GET /me/agent-logs/:logId'](
     { user: { userId: USER_ID }, params: { logId }, query },
     res,
     next
   )
-  expect(next).not.toHaveBeenCalled()
   return res
 }
 
@@ -205,10 +251,10 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
   it('默认口径：同一条折叠行的 groupCount / groupItems / model 与列表一致，且不漏出内部 skill', async () => {
     useRows(CONVERSION_AGENTS_FIXTURE)
     const listRes = await callList({})
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-path-1')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-path-1')!
     expect(listRow).toBeTruthy()
     expect(listRow.groupCount).toBe(2)
-    expect(listRow.groupItems.map((item: any) => item.agentId)).toEqual(['skill:path-planning', 'skill:path-planning'])
+    expect(listRow.groupItems.map((item: GroupItem) => item.agentId)).toEqual(['skill:path-planning', 'skill:path-planning'])
     // #230：模型名只写在 api-gateway 行（不在默认白名单里、不在本次取数集内），
     // 默认口径也必须按已选 traceId 把它补回来，否则「模型」列恒为 null。
     expect(listRow.model).toBe('claude-x')
@@ -218,13 +264,13 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
     const detail = detailRes.body.data
     expect(detail.groupCount).toBe(listRow.groupCount)
     expect(detail.groupItems).toHaveLength(listRow.groupItems.length)
-    expect(detail.groupItems.map((item: any) => item.id)).toEqual(listRow.groupItems.map((item: any) => item.id))
-    expect(detail.groupItems.map((item: any) => item.agentId))
+    expect(detail.groupItems.map((item: GroupItem) => item.id)).toEqual(listRow.groupItems.map((item: GroupItem) => item.id))
+    expect(detail.groupItems.map((item: GroupItem) => item.agentId))
       .toEqual(['skill:path-planning', 'skill:path-planning'])
     expect(detail.model).toBe(listRow.model)
 
     // 两处对 DB 用的是同一个 where（不是各拼一份）
-    const whereArgs = listUserAgentLogsForGrouping.mock.calls.map((call: any[]) => call[0])
+    const whereArgs = listUserAgentLogsForGrouping.mock.calls.map((call: unknown[]) => call[0])
     expect(whereArgs).toHaveLength(2)
     expect(whereArgs[1]).toEqual(whereArgs[0])
   })
@@ -232,7 +278,7 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
   it('includeSystem=true：网关行不带会话 id，详情仍能补回同一个模型名', async () => {
     useRows(CONVERSION_AGENTS_FIXTURE)
     const listRes = await callList({ includeSystem: 'true' })
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-path-1')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-path-1')!
     expect(listRow.groupCount).toBe(4)
     expect(listRow.model).toBe('claude-x')
 
@@ -254,23 +300,23 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
     ])
 
     const listRes = await callList({})
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-a')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-a')!
     expect(listRow).toBeTruthy()
     expect(listRow.groupCount).toBe(2)
 
     const detailRes = await callDetail('path:conv-a', {})
     const detail = detailRes.body.data
     expect(detail.groupCount).toBe(listRow.groupCount)
-    expect(detail.groupItems.map((item: any) => item.id))
-      .toEqual(listRow.groupItems.map((item: any) => item.id))
-    expect(detail.groupItems.map((item: any) => item.id)).not.toContain('a1')
+    expect(detail.groupItems.map((item: GroupItem) => item.id))
+      .toEqual(listRow.groupItems.map((item: GroupItem) => item.id))
+    expect(detail.groupItems.map((item: GroupItem) => item.id)).not.toContain('a1')
   })
 
   it('详情带上与列表相同的 agentId 筛选时同样收敛', async () => {
     useRows(CONVERSION_AGENTS_FIXTURE)
     const query = { agentId: 'skill:path-planning' }
     const listRes = await callList(query)
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-path-1')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-path-1')!
 
     const detailRes = await callDetail('path:conv-path-1', query)
     expect(detailRes.body.data.groupCount).toBe(listRow.groupCount)
@@ -307,7 +353,7 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
 
     const listRes = await callList({})
     const listRow = listRes.body.data.logs.find((log: { id: string; model?: string | null }) =>
-      log.id === 'acl_turn')
+      log.id === 'acl_turn')!
     expect(listRow).toBeTruthy()
     expect(listRow.model).toBe('deepseek-v4.1-flash')
 
@@ -326,14 +372,14 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
   it('#225 经列表给出的 repLogId 查详情，groupCount/groupItems/model 与列表逐项相同', async () => {
     useRows(CONVERSION_AGENTS_FIXTURE)
     const listRes = await callList({})
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-path-1')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-path-1')!
     expect(listRow.groupCount).toBe(2)
     expect(listRow.repLogId).toBe('acl_p1')
 
     // 真实 repo 的 findFirst：同一个 where 下按 id 取行（scope 由 buildAgentLogWhere 传入）
-    findUserAgentLogById.mockImplementation(async (logId: string, userId: string, scope: any) => {
+    findUserAgentLogById.mockImplementation(async (logId: string, userId: string, scope: unknown) => {
       const rows = await listUserAgentLogsForGrouping(scope)
-      return rows.find((row: any) => row.id === logId && row.userId === userId) ?? null
+      return rows.find((row: AgentLogRow) => row.id === logId && row.userId === userId) ?? null
     })
 
     const detailRes = await callDetail(listRow.repLogId, {})
@@ -341,7 +387,7 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
     const detail = detailRes.body.data
     // 修复前这两项都是 undefined（主键分支只回原始行）
     expect(detail.groupCount).toBe(listRow.groupCount)
-    expect(detail.groupItems.map((item: any) => item.id)).toEqual(listRow.groupItems.map((item: any) => item.id))
+    expect(detail.groupItems.map((item: GroupItem) => item.id)).toEqual(listRow.groupItems.map((item: GroupItem) => item.id))
     expect(detail.model).toBe(listRow.model)
     expect(detail.id).toBe(listRow.repLogId)
   })
@@ -366,7 +412,7 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
     ])
 
     const listRes = await callList({})
-    const listRow = listRes.body.data.logs.find((log: any) => log.id === 'path:conv-flow')
+    const listRow = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'path:conv-flow')!
     expect(listRow).toBeTruthy()
     expect(listRow.groupCount).toBe(2)
     // 修复前这里恒为 null（整组没有 traceId，补数键不存在）
@@ -389,9 +435,9 @@ describe('#225 agent-logs 详情与列表共用折叠管线', () => {
     ])
 
     const listRes = await callList({})
-    const goal = listRes.body.data.logs.find((log: any) => log.id === 'goal:gc_m')
+    const goal = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'goal:gc_m')!
     expect(goal.model).toBe('m-goal')
-    const plain = listRes.body.data.logs.find((log: any) => log.id === 'acl_plain')
+    const plain = listRes.body.data.logs.find((log: AgentLogEntry) => log.id === 'acl_plain')!
     expect(plain.model).toBeNull()
   })
 })

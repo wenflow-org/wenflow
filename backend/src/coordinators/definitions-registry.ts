@@ -34,7 +34,7 @@ import { goalAgentRuntimeDefinition } from './goal.definition';
 import { pathAgentRuntimeDefinition as pathOrchestratorRuntimeDefinition } from './path.definition';
 import { AITeachingCoordinatorRuntimeDefinition } from './ai-teaching.definition';
 import { learnerAgentRuntimeDefinition } from './learner.definition';
-import { simulationAgentRuntimeDefinition } from './simulation.definition';
+import { simulationAgentRuntimeDefinition } from '../modules/virtual-lab/coordinators/simulation.definition';
 
 export const SKILL_RUNTIME_DEFINITIONS = [
   pathAgentRuntimeDefinition,

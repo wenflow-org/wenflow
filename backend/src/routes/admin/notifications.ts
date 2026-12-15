@@ -28,6 +28,8 @@ router.use(authMiddleware);
 
 const ensureAdmin = checkIsAdmin;
 
+type NotificationListWhere = Parameters<typeof listNotificationsForAdmin>[0];
+
 /** 契约描述 JSON（ISO 字符串）；序列化前 Prisma 行仍是 Date，这里只放宽时间字段。 */
 type NotificationItemWire = Omit<NotificationItem, 'readAt' | 'createdAt'> & {
   readAt: Date | string | null;
@@ -70,7 +72,7 @@ router.get('/', async (req: Request, res: Response, next) => {
     const kind = typeof req.query.kind === 'string' && req.query.kind.trim() ? String(req.query.kind).trim() : undefined;
     const unreadOnly = String(req.query.unreadOnly || '') === 'true';
 
-    const where: any = {};
+    const where: NotificationListWhere = {};
     if (userId) where.userId = userId;
     if (kind) where.kind = kind;
     if (unreadOnly) where.isRead = false;
@@ -116,7 +118,7 @@ router.get('/', async (req: Request, res: Response, next) => {
         unreadTotal,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -178,7 +180,7 @@ router.post('/', validateBody(notificationSendBodySchema), async (req: Request, 
 
     logger.info('[admin-notifications] 发送通知', { adminId: req.user?.userId, scope, targetCount: targetIds.length });
     res.json({ success: true, data: { sent: targetIds.length } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -206,7 +208,7 @@ router.patch('/:id/read', async (req: Request, res: Response, next) => {
     await markNotificationRead(item.id);
     setAuditAfter(res, { isRead: true });
     res.json({ success: true, data: { id: item.id, isRead: true } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -231,7 +233,7 @@ router.delete('/:id', async (req: Request, res: Response, next) => {
 
     await deleteNotification(req.params.id);
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

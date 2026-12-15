@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内省 express router/mock 形状（对齐同目录既有豁免先例） */
 /**
  * POST /paths/:id/retry-generation —— 重试路径生成（failed/停滞运营救援）契约测试
  *
@@ -43,7 +42,7 @@ jest.mock('../../../services/admin/learning-content.repo', () => ({
   }),
 }));
 
-jest.mock('../../../coordinators/simulation.coordinator', () => ({
+jest.mock('../../../modules/virtual-lab/coordinators/simulation.coordinator', () => ({
   __esModule: true,
   default: {
     runLeasedExclusive: (...args: unknown[]) => mockRunLeasedExclusive(...args),
@@ -81,22 +80,38 @@ jest.mock('../../../utils/test-account', () => ({
 import router from '../learning-content';
 import { toErrorPayload } from '../../../core/app-error';
 
+type RouteLayer = {
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean | undefined>;
+    stack: Array<{ handle: (...args: unknown[]) => unknown }>;
+  };
+};
+
 function getPostHandler(path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.post
+  const stack = (router as unknown as { stack: RouteLayer[] }).stack;
+  const layer = stack.find(
+    (item: RouteLayer) => item.route?.path === path && item.route?.methods?.post
   );
-  if (!layer) throw new Error(`POST route not found: ${path}`);
+  if (!layer?.route) throw new Error(`POST route not found: ${path}`);
   return layer.route.stack[layer.route.stack.length - 1].handle;
 }
 
+interface ErrorResponse {
+  status: (code: number) => { json: (payload: unknown) => unknown };
+}
+
 function createResponse() {
-  const res: any = { status: jest.fn(), json: jest.fn() };
+  const res: { status: jest.Mock; json: jest.Mock } & ErrorResponse = {
+    status: jest.fn(),
+    json: jest.fn(),
+  };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
   return res;
 }
 
-function createNext(res: any) {
+function createNext(res: ErrorResponse) {
   return (err?: unknown) => {
     if (err !== undefined) {
       const payload = toErrorPayload(err, false);
@@ -105,7 +120,7 @@ function createNext(res: any) {
   };
 }
 
-function createRequest(overrides: Record<string, any> = {}) {
+function createRequest(overrides: Record<string, unknown> = {}) {
   return {
     user: { userId: 'admin-1' },
     params: { id: 'path-1' },

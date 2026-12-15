@@ -28,7 +28,7 @@ jest.mock('../../utils/logger', () => ({
 jest.mock('../../skills', () => ({ executeSkill: jest.fn(), virtualLearnerPathEvaluatorDefinition: {} }))
 jest.mock('../path.coordinator', () => ({ __esModule: true, default: {} }))
 
-import { waitForPathReady, buildGoalPathRequest } from '../simulation.path-phase'
+import { waitForPathReady, buildGoalPathRequest } from '../../modules/virtual-lab/coordinators/simulation.path-phase'
 import { logger } from '../../utils/logger'
 
 const ctx = { getVirtualSession: (...a: unknown[]) => mockGetVirtualSession(...a) } as never

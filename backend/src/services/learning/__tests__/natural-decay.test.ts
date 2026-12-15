@@ -6,7 +6,7 @@
  * 期望值全部用 day-boundary 的 helper 构造——口径是显式的，机器在哪个时区都一样。
  */
 import learningStateService from '../learning-state.service';
-import { runWithSimulatedClock } from '../../virtual-lab/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context';
 import { getAppTimeZone, dayKeyOf, startOfDay, dayDiffInDays, DAY_BOUNDARY_DAY_MS } from '../../time/day-boundary';
 
 /** 本地日 + 小时 → 绝对时刻（例：localAt('2026-08-01', 9) = 本地 08-01 09:00） */

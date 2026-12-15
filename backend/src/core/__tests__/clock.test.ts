@@ -4,7 +4,7 @@ import {
   isSimulatedClockActive,
   runWithSimulatedClock,
   simulatedNowOr,
-} from '../../services/virtual-lab/simulation-clock-context';
+} from '../../modules/virtual-lab/services/simulation-clock-context';
 
 function fixedClock(at: Date): Clock {
   return { now: () => new Date(at.getTime()) };

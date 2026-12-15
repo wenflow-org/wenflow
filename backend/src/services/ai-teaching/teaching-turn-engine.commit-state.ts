@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
 import { enqueueTeachingMaterialSupplementJob } from '../jobs/handlers/teaching-material.jobs';
 import { } from './KnowledgeStateService';
@@ -21,13 +20,87 @@ import {
   buildPathBackgroundContext,
   extractTeachingStateMetrics,
 } from './teaching-classroom-flow';
+import type { TeachingScenarioContext } from './TeachingContextBuilder';
+import type { TeachingSessionMessage, TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type {
+  BranchDecision,
+  ExitTicket,
+  LessonContract,
+  LessonContractEvaluation,
+  LessonEvidence,
+} from './lesson-contract';
+import type { ClosureGateDecision } from './teaching-closure';
+import type { EndIntentVerdict } from './student-intent';
+import type { BoardState } from './board-state';
+import type { TeachingTurnEvaluation } from './teaching-turn-evaluation';
 
 import { normalizeTaskTypeForMetrics } from './AITeachingCoordinator';
 import { learningStateService } from '../learning/learning-state.service';
 
-export async function prepareCommitState(ctx: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
-  const { boardForTurn } = ctx;
+interface RawTeachingOutputLike {
+  control?: {
+    warmupOutcomes?: unknown[];
+    supplement?: { topic?: string | null; query?: string | null } | null;
+  } | null;
+}
+
+interface CommitStateContext {
+  sessionId: string;
+  session: TeachingSessionRecord;
+  message: string;
+  context: TeachingScenarioContext;
+  updatedMessages: TeachingSessionMessage[];
+  previousTeachingState: Record<string, unknown>;
+  sessionArtifacts: ReturnType<typeof parseSessionArtifacts>;
+  lessonContract: LessonContract;
+  exitTicketState: ExitTicket | null;
+  exitTicketHistory: ExitTicket[];
+  supplementPromotion: { slot: SupplementSlot | null };
+  effectiveInitialKnowledgeState: unknown;
+  studentLinkReadAttempted: boolean;
+  turnRuntimeEnvelope: { businessState?: { phase?: string | null } | null } | null | undefined;
+  rawTeachingOutput: RawTeachingOutputLike | null | undefined;
+  supplementSyncSlot: SupplementSlot | null;
+  evaluation: { dialogueEvidence: unknown };
+  peerTriggered: boolean;
+  effectiveLearnerMessage: string;
+  peerRuntimeEnvelope: unknown;
+  learnerStateContext: unknown;
+  classroomContext: unknown;
+  classroomEvents: unknown[];
+  stageHistory: unknown;
+  teachingControlContext: unknown;
+  assistantMessage: TeachingSessionMessage;
+  teachingOutput: TeachingTurnOutput;
+  effectiveTeachingOutput: TeachingTurnOutput;
+  board: BoardState | null;
+  boardDesignFailures: unknown;
+  completionReady: boolean;
+  lastCorrectionNotes: unknown;
+  contractEvaluation: LessonContractEvaluation;
+  lessonEvidence: LessonEvidence[];
+  branchDecision: BranchDecision;
+  teachingTurns: number;
+  envelopeCompletionSignal: boolean;
+  completionAlignment: TeachingTurnEvaluation['completionAlignment'];
+  lessonPhaseEnabled: boolean;
+  rawPoints: TeachingTurnOutput['knowledge']['points'];
+  warmupOutcomes: TeachingTurnEvaluation['warmupOutcomes'];
+  pendingItems: number;
+  completionTargets: unknown;
+  endIntent: EndIntentVerdict;
+  correctionNotesChanged: boolean;
+  mergedCorrectionNotes: unknown;
+  closureGate: ClosureGateDecision;
+  closureRepeatStreak: number;
+  forcedCompletionLoopBreak: boolean;
+  masteryDegrade: TeachingTurnEvaluation['masteryDegrade'];
+}
+
+export async function prepareCommitState(ctx: Record<string, unknown>): Promise<void> {
+  const typedCtx = ctx as unknown as CommitStateContext;
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, lastCorrectionNotes, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = typedCtx;
   const lessonReport = buildLessonReport({
     contract: lessonContract,
     evaluation: contractEvaluation,
@@ -47,7 +120,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
   
   const currentState = learningStateService.calculateRuntimeState(previousMetrics, {
     difficulty: Math.max(1, Math.min(10, teachingOutput.analysis.levelScore + 2)),
-    cognitiveLoad: Math.max(1, Math.min(10, (1 - teachingOutput.analysis.understanding + 0.3) * 8)),
+    cognitiveLoad: Math.max(1, Math.min(10, (1 - (teachingOutput.analysis.understanding as number) + 0.3) * 8)),
     efficiency: teachingOutput.analysis.engagement,
     timeSpent: 1,
     expectedTime: 15,
@@ -57,10 +130,12 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
 
   const persistedWarmupPlan =
     parseSessionArtifacts(session.teachingState).memoryWarmup || context.memoryWarmup;
-  let effectiveWarmupOutcomes = warmupOutcomes;
+  type WarmupOutcome = TeachingTurnEvaluation['warmupOutcomes'][number];
+  type RecoveredWarmupOutcome = { conceptKey: string; recall: string };
+  let effectiveWarmupOutcomes: Array<WarmupOutcome | RecoveredWarmupOutcome> = warmupOutcomes;
   if (persistedWarmupPlan && warmupOutcomes.length === 0 && pendingItems > 0) {
-    const askedEarlier = (persistedWarmupPlan.items || []).filter((item: any) => item?.askedAt && !item?.outcome?.status);
-    const answeredCandidates = askedEarlier.filter((item: any) => (session.messages || []).some((msg: any) => {
+    const askedEarlier = (persistedWarmupPlan.items || []).filter((item) => item?.askedAt && !item?.outcome?.status);
+    const answeredCandidates = askedEarlier.filter((item) => (session.messages || []).some((msg) => {
       if (msg?.role !== 'user') return false;
       const at = Date.parse(String(msg.timestamp || ''));
       return Number.isFinite(at) && at > Date.parse(String(item.askedAt));
@@ -68,7 +143,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
     const targetItem = answeredCandidates[0];
     const learnerReplyText = String(effectiveLearnerMessage || message || '').trim();
     if (targetItem?.conceptKey && learnerReplyText) {
-      const lastAssistant = [...(session.messages || [])].reverse().find((m: any) => m?.role === 'assistant');
+      const lastAssistant = [...(session.messages || [])].reverse().find((m) => m?.role === 'assistant');
       const recoveredRecall = await judgeWarmupRecallByDecisionModel({
         conceptName: String(targetItem.label || targetItem.conceptKey),
         teacherPrompt: String(lastAssistant?.content || ''),
@@ -85,7 +160,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
     }
   }
 
-  const turnState: Record<string, any> = {
+  const turnState: Record<string, unknown> = {
     ...currentState,
     analysis: effectiveTeachingOutput.analysis,
     strategies: effectiveTeachingOutput.pedagogy.strategies,
@@ -141,14 +216,14 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
       exitTicket: exitTicketState,
       exitTicketHistory,
       // 认知对话建构语义证据（2026-12-14）：自然对话中的实质原话证据，跨回合持久化
-      dialogueEvidence: ctx.evaluation.dialogueEvidence,
+      dialogueEvidence: evaluation.dialogueEvidence,
       // 课内温故：① 标记"模型真的问出来了"（含 review/pending——问过 ≠ 有结果）
       // ② 合并实测结果；计划其余部分原样保留（含负担预算与积压计数）
       ...(() => {
         if (!persistedWarmupPlan) return {};
         const asked = markWarmupAsked(persistedWarmupPlan, rawPoints, new Date().toISOString());
         const merged = effectiveWarmupOutcomes.length > 0
-          ? mergeWarmupOutcomes(asked, effectiveWarmupOutcomes, new Date().toISOString())
+          ? mergeWarmupOutcomes(asked, effectiveWarmupOutcomes as WarmupOutcome[], new Date().toISOString())
           : asked;
         // 采样率可观测（2026-09-17）：结构化通道是温故结果的唯一可靠来源，
         // 因此"模型报了几条 / 代码落地几条 / 丢弃几条"必须留痕——否则丢样本只能靠事后猜。
@@ -161,12 +236,12 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
             extracted: warmupOutcomes.length,
             settled,
             dropped: reported - warmupOutcomes.length,
-            recalls: rawTeachingOutput.control.warmupOutcomes.map((entry: any) => entry?.recall ?? null),
+            recalls: rawTeachingOutput.control.warmupOutcomes.map((entry) => (entry as { recall?: unknown } | null | undefined)?.recall ?? null),
           });
         } else if (pendingItems > 0 && effectiveWarmupOutcomes.length === 0) {
           // 有待回捞点却没报结构化结果 → 可能是"这轮刚问、学生还没答"（正常），也可能是真丢样本。
           // 只在**学生确有机会作答**时告警：该点此前已被问过（askedAt）且其后有学生发言。
-          const askedEarlier = (persistedWarmupPlan.items || []).filter((item: any) => item?.askedAt && !item?.outcome?.status);
+          const askedEarlier = (persistedWarmupPlan.items || []).filter((item) => item?.askedAt && !item?.outcome?.status);
           const hadAnswerChance = askedEarlier.some((item) => (session.messages || []).some((message) => {
             if (message?.role !== 'user') return false;
             const at = Date.parse(String(message.timestamp || ''));
@@ -237,7 +312,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
         if (existing && String(existing.taskId || '') === String(session.taskId)) return existing;
         const proj = context.learnerProjection;
         if (!proj || typeof proj !== 'object') return existing ?? null;
-        const { liveState: _live, taskDifficulty: _diff, ...learnerProjectionStable } = proj as Record<string, unknown>;
+        const { liveState: _live, taskDifficulty: _diff, ...learnerProjectionStable } = proj as unknown as Record<string, unknown>;
         return {
           taskId: String(session.taskId),
           learnerProjectionStable,
@@ -261,7 +336,7 @@ export async function prepareCommitState(ctx: Record<string, any>): Promise<void
     };
     // 继承上一回合顶层状态后再覆盖本回合字段：否则 pendingCheckpoint / lastCheckpointTurn /
     // checkpointHistory 会在每次重建时丢失（18 号报告 N2）。
-    const teachingState: Record<string, any> = inheritTeachingState(previousTeachingState, turnState);
+    const teachingState: Record<string, unknown> = inheritTeachingState(previousTeachingState, turnState);
     // 纠正语境持久化（修复批 7）：teachingState 本体在此才构建，误解假设名单在此落
     if (correctionNotesChanged) {
       teachingState.lastCorrectionNotes = mergedCorrectionNotes;

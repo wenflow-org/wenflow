@@ -31,12 +31,12 @@ describe('delta-merge：mergeStateDelta（§5.4 缺席=不变 / null=清空 / �
 
   it('嵌套对象深合并，不丢兄弟键', () => {
     const merged = mergeStateDelta(previous, { available_resources: { time_budget: '每周8小时' } });
-    expect((merged as any).available_resources).toEqual({ time_horizon: '1个月', time_budget: '每周8小时' });
+    expect(merged.available_resources).toEqual({ time_horizon: '1个月', time_budget: '每周8小时' });
   });
 
   it('数组整体替换而非追加', () => {
     const merged = mergeStateDelta(previous, { constraints_and_boundaries: ['不熬夜', '不加班'] });
-    expect((merged as any).constraints_and_boundaries).toEqual(['不熬夜', '不加班']);
+    expect(merged.constraints_and_boundaries).toEqual(['不熬夜', '不加班']);
   });
 
   it('delta 缺席/为 null 时返回 previous 副本（不共享引用）', () => {
@@ -49,7 +49,7 @@ describe('delta-merge：mergeStateDelta（§5.4 缺席=不变 / null=清空 / �
 
   it('嵌套 null 清空只删子键', () => {
     const merged = mergeStateDelta(previous, { available_resources: { time_horizon: null } });
-    expect((merged as any).available_resources).toEqual({ time_budget: '每周5小时' });
+    expect(merged.available_resources).toEqual({ time_budget: '每周5小时' });
   });
 });
 

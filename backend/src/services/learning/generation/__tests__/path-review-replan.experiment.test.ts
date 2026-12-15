@@ -6,9 +6,12 @@ jest.mock('../../../../skills', () => ({
 import {
   MAX_PATH_REPLAN_DEPTH,
   runPathReviewComparisonExperiment,
+  type AnalyzePathFn,
   type PathReviewInvocationResult,
   type PathReviewSnapshotV1,
 } from '../path-review-replan';
+
+type AnalyzePathData = Parameters<AnalyzePathFn>[0];
 
 const SNAPSHOT: PathReviewSnapshotV1 = {
   version: 1,
@@ -74,7 +77,7 @@ describe('runPathReviewComparisonExperiment（显式虚拟试验分组）', () =
   });
 
   it('低分且有返工指令 → 最多一次重规划 + 再评审，原方案与返工方案都保留', async () => {
-    const analyzePath = jest.fn(async (_data: any) => REPLANNED_ANALYSIS);
+    const analyzePath = jest.fn(async (_data: AnalyzePathData) => REPLANNED_ANALYSIS);
     const review = jest.fn()
       .mockResolvedValueOnce(output(0.55, false, '把 milestone-2 的过渡补出来'))
       .mockResolvedValueOnce(output(0.82, true));
@@ -115,7 +118,7 @@ describe('runPathReviewComparisonExperiment（显式虚拟试验分组）', () =
   });
 
   it('返工后再次低分 → 不进行第二次重规划（深度上限 1）', async () => {
-    const analyzePath = jest.fn(async (_data: any) => REPLANNED_ANALYSIS);
+    const analyzePath = jest.fn(async (_data: AnalyzePathData) => REPLANNED_ANALYSIS);
     const review = jest.fn()
       .mockResolvedValueOnce(output(0.5, false, '补过渡'))
       .mockResolvedValueOnce(output(0.6, false, '仍需补过渡'));
@@ -163,7 +166,7 @@ describe('runPathReviewComparisonExperiment（显式虚拟试验分组）', () =
   });
 
   it('重规划结果为空 → 保留原方案', async () => {
-    const analyzePath = jest.fn(async (_data: any) => ({}));
+    const analyzePath = jest.fn(async (_data: AnalyzePathData) => ({}));
     const review = jest.fn(async () => output(0.5, false, '补过渡'));
     const result = await runPathReviewComparisonExperiment({
       data: DATA,

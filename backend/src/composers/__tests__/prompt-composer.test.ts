@@ -330,7 +330,7 @@ describe('callPrompt runtime overrides', () => {
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
       normalizeOutput: parsed => parsed,
-      validateParsedOutput: parsed => parsed.value
+      validateParsedOutput: parsed => (parsed as { value?: string }).value
         ? { valid: true }
         : {
             valid: false,
@@ -375,7 +375,7 @@ describe('callPrompt runtime overrides', () => {
       .mockResolvedValueOnce({
         choices: [{ index: 0, message: { role: 'assistant', content: '{"value":"ok"}' }, finish_reason: 'stop' }]
       })
-    const softValidate = jest.fn((parsed: any) => parsed.value === 'ok'
+    const softValidate = jest.fn((parsed: unknown) => (parsed as { value?: string }).value === 'ok'
       ? { valid: true }
       : {
           valid: false,
@@ -448,7 +448,7 @@ describe('callPrompt runtime overrides', () => {
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
       normalizeOutput: parsed => parsed,
-      validateParsedOutput: parsed => parsed.value
+      validateParsedOutput: parsed => (parsed as { value?: string }).value
         ? { valid: true }
         : { valid: false, failureReason: 'value is required' },
       retryStrategy: { maxAttempts: 2, onValidationFail }
@@ -511,7 +511,7 @@ describe('callPrompt runtime overrides', () => {
       defaultSystemPrompt: 'default prompt',
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
-      normalizeOutput: parsed => parsed,
+      normalizeOutput: parsed => parsed as { value: string },
       mapEnvelope
     }
 
@@ -665,8 +665,8 @@ describe('callPrompt runtime overrides', () => {
       defaultSystemPrompt: 'default prompt',
       caller: { skillId: 'test' },
       buildUserPayload: () => 'payload',
-      normalizeOutput: (parsed: any) => parsed
-    } as any
+      normalizeOutput: (parsed: unknown) => parsed
+    } as PromptCallSpec<Record<string, never>, unknown>
 
     beforeEach(() => {
       mockGetActivePrompt.mockResolvedValue(null)
@@ -678,7 +678,7 @@ describe('callPrompt runtime overrides', () => {
       expect(mockGatewayExecute).toHaveBeenCalledWith(
         expect.objectContaining({ stream: true }),
         expect.anything(),
-        expect.not.objectContaining({ onStreamChunk: expect.any(Function) })
+        expect.not.objectContaining({ onStreamChunk: expect.anything() })
       )
     })
 
@@ -698,7 +698,7 @@ describe('callPrompt runtime overrides', () => {
         systemPrompt: 'active prompt',
         metadata: { promptLab: { promptContract: MARKDOWN_CONTRACT } }
       })
-      mockGatewayExecute.mockImplementation(async (_request: any, _caller: any, ctx: any) => {
+      mockGatewayExecute.mockImplementation(async (_request: unknown, _caller: unknown, ctx: { onStreamChunk?: (text: string) => void } | undefined) => {
         ctx?.onStreamChunk?.('你')
         ctx?.onStreamChunk?.('好')
         return {
@@ -714,8 +714,10 @@ describe('callPrompt runtime overrides', () => {
       expect(mockGatewayExecute).toHaveBeenCalledWith(
         expect.objectContaining({ stream: true }),
         expect.anything(),
-        expect.objectContaining({ onStreamChunk: expect.any(Function) })
+        expect.objectContaining({ onStreamChunk: expect.anything() })
       )
+      const streamCtx = mockGatewayExecute.mock.calls[0][2] as { onStreamChunk?: unknown }
+      expect(typeof streamCtx.onStreamChunk).toBe('function')
       expect(onStream).toHaveBeenCalledWith({ type: 'delta', text: '你' })
       expect(onStream).toHaveBeenCalledWith({ type: 'delta', text: '好' })
       expect(streamRequest.consumed).toBe(true)
@@ -739,7 +741,7 @@ describe('callPrompt runtime overrides', () => {
       expect(mockGatewayExecute).toHaveBeenCalledWith(
         expect.objectContaining({ stream: true }),
         expect.anything(),
-        expect.not.objectContaining({ onStreamChunk: expect.any(Function) })
+        expect.not.objectContaining({ onStreamChunk: expect.anything() })
       )
       expect(onStream).not.toHaveBeenCalled()
       expect(streamRequest.consumed).toBeUndefined()
@@ -764,7 +766,7 @@ describe('callPrompt 传输层有界重试（修复批 5a）', () => {
       requireActivePrompt: true,
       caller: { skillId: 'test-transport' },
       buildUserPayload: () => ({ input: true }),
-      normalizeOutput: (parsed: any) => parsed,
+      normalizeOutput: (parsed: unknown) => parsed,
       ...(transportMaxRetries === undefined ? {} : { retryStrategy: { maxAttempts: 1, transportMaxRetries } }),
     }
   }
@@ -832,8 +834,8 @@ describe('callPrompt 传输层有界重试（修复批 5a）', () => {
 
     const spec = {
       ...baseSpec(1),
-      validateParsedOutput: (parsed: any) => (
-        parsed && typeof parsed === 'object' && parsed.reply
+      validateParsedOutput: (parsed: unknown) => (
+        parsed && typeof parsed === 'object' && (parsed as { reply?: unknown }).reply
           ? { valid: true as const }
           : { valid: false as const, failureReason: 'REPLY_MISSING' }
       ),

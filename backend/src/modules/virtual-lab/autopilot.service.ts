@@ -10,18 +10,18 @@
  * 状态持久化在 stageResults.autopilot（前端驾驶舱直接读取展示）。
  */
 import prisma from '../../config/database'
-import { appendSessionLogs } from '../../services/virtual-lab/virtual-session-log-store'
+import { appendSessionLogs } from './services/virtual-session-log-store'
 import { logger } from '../../utils/logger'
 import { withTransaction } from '../../utils/with-transaction'
 import { runWithContext } from '../../gateway/api-gateway/context'
 import { asErrorLike } from './vlab-types'
-import simulationCoordinator from '../../coordinators/simulation.coordinator'
+import simulationCoordinator from './coordinators/simulation.coordinator'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { safeJsonParse } from '../../utils/safe-json'
 import { resolveSessionBudget, computeLearnProgressSignature } from './session-budget'
-import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from '../../services/virtual-lab/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from '../../services/virtual-lab/simulation-clock-resolver'
-import { runWithSimulatedClock } from '../../services/virtual-lab/simulation-clock-context'
+import { getRuntimeVirtualLabSettings, DEFAULT_AUTOPILOT_CONCURRENCY_LIMIT } from './services/virtual-lab-settings.service'
+import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
+import { runWithSimulatedClock } from './services/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
 
 import {
@@ -117,7 +117,7 @@ export class AutopilotService {
    * （复核注记：教学 revision 存于 `teaching_sessions` 而非 `stageResults`，本函数也不触碰 revision，
    * 故「revision 回滚触发 STALE 终局」是此前不实的描述，已在此更正。）
    *
-   * 现改为与同族一致的**事务内读改写**（范式见 `routes/admin/virtual-learners.assisted-shared.ts`
+   * 现改为与同族一致的**事务内读改写**（范式见 `modules/virtual-lab/routes/virtual-learners.assisted-shared.ts`
    * 的 `mergeSessionStageResults`）：读与写在同一事务里，别的写者要么在之前（本次读到新值）、
    * 要么在之后（覆盖本键之外的内容不受影响）。注意只替换 `autopilot` 这一个顶层键，
    * 其它键一律沿用事务内读到的最新值。
@@ -766,7 +766,7 @@ await this.writeState(sessionId, {
       // 每片 = turnChunkPerLesson 个回合。跑满一片不代表失败，只代表一片结束；
       // 未收敛则继续下一片，直到收敛 / 撞成本护栏 / 无进展看门狗判定卡死。
       const currentState = AutopilotService.readState(session)
-      const profileData = safeJsonParse<Record<string, any>>(
+      const profileData = safeJsonParse<Record<string, unknown>>(
         (session as { virtual_learner_profiles?: { profile?: string } }).virtual_learner_profiles?.profile,
         {}
       )

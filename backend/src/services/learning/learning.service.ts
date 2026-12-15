@@ -1,7 +1,6 @@
 // 学习服务
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
 import { enqueueBackgroundJob } from '../jobs/background-job.service';
 import { captureBackgroundJobContext } from '../jobs/background-job.context';
 import type { PathEnrichmentJobPayload } from '../jobs/handlers/learning-path.jobs';
@@ -12,8 +11,7 @@ import {
   resolveGenerationRetry,
   type PathGenerationRollbackSnapshotV1,
 } from './path-generation-status';
-import {
-} from './path-mutation-safety';
+import type { PathMutationKind, PathMutationScope } from './path-mutation-safety';
 
 // Path 任务画像 Skills
 
@@ -23,6 +21,7 @@ import {
   type GeneratePathData,
   type PathReplanRequest,
   type ParsedPathGenerationStatus,
+  type PathGenerationStatusPatch,
   type CompleteTaskData,
 } from './learning.types';
 import {
@@ -71,6 +70,7 @@ import {
 } from './generation/path-generation.core';
 import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
 import { ownerContextOverride } from './generation/owner-context';
+import { enqueueCoreRecoveryJob } from './generation/core-recovery.jobs';
 import { MANUAL_PATH_PROMPT_TEMPLATE } from './path-generation-gate';
 import {
   markTaskInProgress,
@@ -87,23 +87,23 @@ class LearningService {
     phase: 'core' | 'stageDesign',
     retryType: 'core' | 'stageDesign' | null = null,
     totalItems = 0,
-    mutationKind?: any,
+    mutationKind?: PathMutationKind,
     expectedActiveGenerationRunId?: string | null,
-    mutationScope: any = {}
-  ): Promise<any> {
+    mutationScope: PathMutationScope = {}
+  ): Promise<Awaited<ReturnType<typeof createAndClaimGenerationRunImpl>>> {
     return createAndClaimGenerationRunImpl(pathId, phase, retryType, totalItems, mutationKind, expectedActiveGenerationRunId, mutationScope);
   }
 
   private async updatePathGenerationStatus(
     pathId: string,
-    patch: any,
+    patch: PathGenerationStatusPatch,
     runId?: string,
     expectedRunStatus: 'processing' | 'failed' = 'processing'
   ): Promise<void> {
     return updatePathGenerationStatusImpl(pathId, patch, runId, expectedRunStatus);
   }
 
-  private getEnrichmentRetryReferenceTime(path: { updatedAt: Date }, generationStatus: any): number {
+  private getEnrichmentRetryReferenceTime(path: { updatedAt: Date }, generationStatus: ParsedPathGenerationStatus | null): number {
     return getEnrichmentRetryReferenceTimeImpl(path, generationStatus);
   }
 
@@ -127,8 +127,8 @@ class LearningService {
   /** 追加式补齐的目标阶段（无则空数组）：生成在途时返回空（避免与在途生成重复）。 */
   private async resolveAppendMilestoneIds(
     pathId: string,
-    generationStatus: any,
-    activeRun: any,
+    generationStatus: ParsedPathGenerationStatus | null,
+    activeRun: Awaited<ReturnType<typeof getActiveGenerationRun>>,
     pathUpdatedAt: Date
   ): Promise<string[]> {
     if (isAppendBlockedByInFlightGeneration(generationStatus, activeRun, pathUpdatedAt)) return [];
@@ -434,12 +434,12 @@ class LearningService {
               createdPlaceholder: inputSnapshot.createdPlaceholder,
               deadline: inputSnapshot.deadline ? new Date(inputSnapshot.deadline) : undefined
             };
-            runBackgroundTask(
-              'learning.path.core-recovery',
-              () => this.generateLearningPath(recoveredInput),
-              { pathId: run.learningPathId, runId: replacement.id },
-              await this.ownerContextOverride(recoveredInput.userId)
-            );
+            await enqueueCoreRecoveryJob({
+              pathId: run.learningPathId,
+              runId: replacement.id,
+              data: recoveredInput,
+              contextOverride: await this.ownerContextOverride(recoveredInput.userId),
+            });
           } catch (error) {
             logger.warn('核心路径生成输入快照不可恢复', {
               pathId: run.learningPathId,

@@ -28,14 +28,14 @@ jest.mock('../../../agents', () => ({
   agentHandlers: { 'skill:profile-learner-model': jest.fn() },
 }));
 
-function makeEntry(overrides: Partial<Record<string, unknown>> = {}): SkillEntry {
+function makeEntry(overrides: Partial<SkillEntry> = {}): SkillEntry {
   return {
     skillId: 'goal-conversation',
     kind: 'mainline',
     stage: 'goal',
     handlerRef: 'backend/src/skills/goal-conversation/index.ts',
     coreFile: 'prompts/core/goal-conversation.yaml',
-    ...(overrides as any),
+    ...overrides,
   };
 }
 
@@ -43,7 +43,7 @@ function makeBook(entries: SkillEntry[]): SkillsBook {
   return { version: 1, skills: entries };
 }
 
-function makeCore(overrides: Partial<Record<string, unknown>> = {}): CoreFile {
+function makeCore(overrides: Partial<CoreFile> = {}): CoreFile {
   return {
     skillId: 'goal-conversation',
     baseVersion: 1,
@@ -53,14 +53,23 @@ function makeCore(overrides: Partial<Record<string, unknown>> = {}): CoreFile {
     rules: ['按协议输出。'],
     fields: [{ name: 'reply', type: 'string', optional: false, desc: '回复', turn: true }],
     constraints: [],
-    params: { temperature: 0.7, maxTokens: 2000, failurePolicy: 'retry-once' },
+    params: { temperature: 0.7, maxTokens: 2000, failurePolicy: 'retry-once' } as unknown as CoreFile['params'],
     deltaOutput: false,
     outputMedia: 'json',
-    ...(overrides as any),
+    ...overrides,
   };
 }
 
-function makeStage(overrides: Partial<Record<string, unknown>> = {}): OrchestrationStage {
+interface TestStageRouting {
+  agentId: string;
+  fieldId: string;
+  valueType?: string;
+  dest?: string;
+}
+
+type StageOverrides = Partial<Omit<OrchestrationStage, 'routings'>> & { routings?: TestStageRouting[] };
+
+function makeStage(overrides: StageOverrides = {}): OrchestrationStage {
   return {
     stage: 'goal',
     contracts: [{ agentId: 'skill:goal-conversation' }],
@@ -68,8 +77,8 @@ function makeStage(overrides: Partial<Record<string, unknown>> = {}): Orchestrat
       { agentId: 'skill:goal-conversation', fieldId: 'reply', valueType: 'string', dest: 'output' },
     ],
     fields: [{ fieldId: 'reply', valueType: 'string' }],
-    ...(overrides as any),
-  };
+    ...overrides,
+  } as unknown as OrchestrationStage;
 }
 
 /** 全绿输入（live 正例基线） */
@@ -272,7 +281,7 @@ describe('skill-completion：阻断与回退（反例）', () => {
   });
 
   it('platform-direct / none 注册豁免：未落注册表也可达 handler-ready', () => {
-    for (const registrationPoint of ['platform-direct', 'none']) {
+    for (const registrationPoint of ['platform-direct', 'none'] as const) {
       const entry = makeEntry({ skillId: 'semantic-freeze-judge', registrationPoint });
       const report = computeCompletionState({
         ...makeFullInput(entry),

@@ -213,7 +213,7 @@ describe('无板指代在 spec 上是软失败（#252）', () => {
   });
 
   it('其它失败原因不受影响：硬校验照旧失败、软校验不重复报', () => {
-    const missingAnalysis = { reply: '好，我们继续。' } as any;
+    const missingAnalysis = { reply: '好，我们继续。' };
     const hard = teachingTurnPromptSpec.validateParsedOutput!(missingAnalysis, productionBoardlessInput);
     expect(hard.valid).toBe(false);
     const soft = teachingTurnPromptSpec.softValidateParsedOutput!(missingAnalysis, productionBoardlessInput);

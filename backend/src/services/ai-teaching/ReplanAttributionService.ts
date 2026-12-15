@@ -39,11 +39,15 @@ export interface ReplanAttribution {
 }
 
 export interface ReplanAttributionDeps {
-  callSkill: (input: Record<string, unknown>) => Promise<{ success: boolean; output?: any; error?: any }>;
+  callSkill: (input: Record<string, unknown>) => Promise<{
+    success: boolean;
+    output?: unknown;
+    error?: { code?: string; message?: string } | null;
+  }>;
 }
 
 const defaultDeps: ReplanAttributionDeps = {
-  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['teaching-replan-attribution'], input as any) as any,
+  callSkill: (input) => executeSkillWithResult(auxSkillDefinitionMap['teaching-replan-attribution'], input),
 };
 
 /** 系统真正能执行的方向：与 ReplanAdvisoryService 的 UI options 保持一致 */
@@ -54,28 +58,29 @@ export const EXECUTABLE_RECOMMENDATIONS = ['keep', 'reinforce', 'slow_down', 're
  * 纯函数，便于单测。
  */
 export function normalizeAttribution(
-  raw: any,
+  raw: unknown,
   context: { reasonCodes: string[]; allowedRecommendations: string[]; evidenceIds: string[] },
 ): ReplanAttribution | null {
   if (!raw || typeof raw !== 'object') return null;
-  const reasonCode = String(raw.primaryReasonCode || '').trim();
-  const recommendation = String(raw.recommendation || '').trim();
-  const reason = String(raw.reason || '').trim().slice(0, 60);
+  const record = raw as Record<string, unknown>;
+  const reasonCode = String(record.primaryReasonCode || '').trim();
+  const recommendation = String(record.recommendation || '').trim();
+  const reason = String(record.reason || '').trim().slice(0, 60);
   if (!reason) return null;
   const knownEvidence = new Set(context.evidenceIds);
-  const evidenceRefs = (Array.isArray(raw.evidenceRefs) ? raw.evidenceRefs : [])
-    .map((item: any) => String(item || '').trim())
+  const evidenceRefs = (Array.isArray(record.evidenceRefs) ? record.evidenceRefs : [])
+    .map((item: unknown) => String(item || '').trim())
     .filter((id: string) => id && knownEvidence.has(id))
     .slice(0, 4);
-  const rawClaim = String(raw.claim || '').trim().slice(0, 80);
+  const rawClaim = String(record.claim || '').trim().slice(0, 80);
   const source: ReplanAttribution = {
     primaryReasonCode: context.reasonCodes.includes(reasonCode) ? reasonCode : (context.reasonCodes[0] || ''),
     // 方向必须在"系统真能执行"且"本轮允许"的交集里；不在就给 keep（宁可不动）
     recommendation: context.allowedRecommendations.includes(recommendation) ? recommendation : 'keep',
     reason,
     claim: rawClaim,
-    checkOn: raw.checkOn === 'next_task' ? 'next_task' : 'next_lesson',
-    expect: String(raw.expect || '').trim().slice(0, 40),
+    checkOn: record.checkOn === 'next_task' ? 'next_task' : 'next_lesson',
+    expect: String(record.expect || '').trim().slice(0, 40),
     evidenceRefs,
     source: 'llm',
   };

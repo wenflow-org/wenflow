@@ -10,13 +10,75 @@ import bcrypt from 'bcryptjs';
 import prisma from '../../config/database';
 import blackboxVirtualLearnerRunner from './blackbox-runner';
 import { withKeyedLock } from '../../utils/keyed-lock';
-import { appendSessionLogs } from '../../services/virtual-lab/virtual-session-log-store';
-import { cleanDisplayName } from '../../services/virtual-lab/card-display-name';
+import { appendSessionLogs } from './services/virtual-session-log-store';
+import { cleanDisplayName } from './services/card-display-name';
+import type { StageResults, VirtualSessionRow } from './vlab-types';
 
 export const SIMULATION_FRICTION_BUDGETS = ['none', 'low', 'normal', 'high', 'stress_test'] as const;
 export type SimulationFrictionBudget = typeof SIMULATION_FRICTION_BUDGETS[number];
 
-export function parseJson<T = any>(value: string | null | undefined, fallback: T): T {
+export interface StoryPoolEntry {
+  id?: string;
+  storyId?: string;
+  title?: string;
+  storyTitle?: string;
+  storyTriggerEvent?: string;
+  triggerEvent?: string;
+  sourceType?: string | null;
+  storyOutline?: string;
+  outline?: string;
+  visibleOpening?: string;
+  hiddenDetails?: unknown;
+  misdiagnosis?: string;
+  pressurePoints?: unknown;
+  behaviorHooks?: unknown;
+  problemKnowledge?: unknown;
+  goalSeed?: unknown;
+  disclosurePlan?: unknown;
+  budget?: unknown;
+  status?: string;
+  createdAt?: string;
+  [key: string]: unknown;
+}
+
+export interface StoryPoolProfileSource {
+  id?: string | null;
+  userId?: string | null;
+  profile?: string | null;
+}
+
+export interface NormalizedStoryPool {
+  changed: boolean;
+  profileData: Record<string, unknown> & { storyPool: StoryPoolEntry[] };
+  storyPool: StoryPoolEntry[];
+}
+
+export interface CreateSessionForProfileOptions {
+  storyId?: string;
+  storyIndex?: number;
+  frictionBudget?: SimulationFrictionBudget;
+  blackboxOperatorId?: string;
+  experimentId?: string | null;
+  parentRunId?: string | null;
+  actorProfileOverride?: Record<string, unknown> | null;
+  storyContextOverride?: Record<string, unknown> | null;
+  hasStoryContextOverride?: boolean;
+  experimentSnapshotOverride?: Record<string, unknown> | null;
+  /**
+   * 开放专题包（2026-12-07）：验课时把包 id 绑到模拟会话。
+   * 落到 `stageResults.simulationConfig.topicPackId`，主讲链路（simulation.execution.step）
+   * 据此把 topicPackId 传给 startConversation —— 模拟学习者因此走与 C 端入口完全相同的
+   * 专题注入路径（边界声明 + 包内资料全集），而不是另开一条「验课专用」分支。
+   */
+  topicPackId?: string | null;
+}
+
+export interface CreatedVirtualSession extends VirtualSessionRow {
+  storyContext: Record<string, unknown> | null | undefined;
+  experiment: StageResults['experiment'] | null;
+}
+
+export function parseJson<T = unknown>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
   try {
     return JSON.parse(value) as T;
@@ -25,7 +87,7 @@ export function parseJson<T = any>(value: string | null | undefined, fallback: T
   }
 }
 
-function normalizeText(value: any) {
+function normalizeText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -44,26 +106,29 @@ const AUTHOR_ANNOTATION_KEYS = [
   'expect', 'group', 'focus', 'webSource', 'privateMaterialBrief',
 ] as const;
 
-export function stripAuthorAnnotations(goalSeed: any): any {
+export function stripAuthorAnnotations(goalSeed: unknown): Record<string, unknown> | null {
   if (!goalSeed || typeof goalSeed !== 'object') return null;
-  const rest = { ...goalSeed };
+  const rest = { ...(goalSeed as Record<string, unknown>) };
   for (const key of AUTHOR_ANNOTATION_KEYS) delete rest[key];
   return rest;
 }
 
-function normalizeStoryId(value: any) {
+function normalizeStoryId(value: unknown) {
   return normalizeText(value).toLowerCase();
 }
 
-export function normalizeStoryPoolData(profileData: any) {
-  const rawStoryPool = Array.isArray(profileData?.storyPool) ? profileData.storyPool : [];
+export function normalizeStoryPoolData(
+  profileData: Record<string, unknown> | null | undefined,
+): NormalizedStoryPool {
+  const storyPoolField = profileData?.storyPool;
+  const rawStoryPool: unknown[] = Array.isArray(storyPoolField) ? storyPoolField : [];
   const usedIds = new Set<string>();
   let changed = false;
 
-  const storyPool = rawStoryPool
-    .filter((story: any) => story && typeof story === 'object')
-    .map((story: any, index: number) => {
-      const nextStory = { ...story };
+  const storyPool: StoryPoolEntry[] = rawStoryPool
+    .filter((story: unknown): story is StoryPoolEntry => !!story && typeof story === 'object')
+    .map((story: StoryPoolEntry, index: number): StoryPoolEntry => {
+      const nextStory: StoryPoolEntry = { ...story };
       const rawId = normalizeStoryId(story.id);
 
       if (!rawId || usedIds.has(rawId)) {
@@ -82,20 +147,23 @@ export function normalizeStoryPoolData(profileData: any) {
       return nextStory;
     });
 
+  const baseProfileData: Record<string, unknown> = profileData && typeof profileData === 'object' ? profileData : {};
   return {
     changed,
     profileData: {
-      ...(profileData && typeof profileData === 'object' ? profileData : {}),
+      ...baseProfileData,
       storyPool,
     },
     storyPool,
   };
 }
 
-export async function ensureProfileStoryPool(profile: any) {
+export async function ensureProfileStoryPool(
+  profile: StoryPoolProfileSource | null | undefined,
+): Promise<NormalizedStoryPool> {
   const profileId = profile?.id;
-  const fallbackNormalized = () => normalizeStoryPoolData(parseJson<any>(profile?.profile, {}));
-  if (!profileId) return fallbackNormalized();
+  const fallbackNormalized = () => normalizeStoryPoolData(parseJson<Record<string, unknown>>(profile?.profile, {}));
+  if (!profileId || !profile) return fallbackNormalized();
 
   // #170：与课后记忆回写（`vlab-profile:<userId>` 锁）共用同一行画像 JSON。
   // 锁内重新读取画像再归一化 storyPool，避免拿锁外的旧快照整包写回、回滚同期写入的记忆字段。
@@ -110,7 +178,7 @@ export async function ensureProfileStoryPool(profile: any) {
       where: { id: profileId },
       select: { profile: true },
     });
-    const normalized = normalizeStoryPoolData(parseJson<any>(fresh?.profile ?? profile?.profile, {}));
+    const normalized = normalizeStoryPoolData(parseJson<Record<string, unknown>>(fresh?.profile ?? profile?.profile, {}));
 
     if (normalized.changed) {
       await prisma.virtual_learner_profiles.update({
@@ -124,14 +192,17 @@ export async function ensureProfileStoryPool(profile: any) {
   });
 }
 
-export function buildStorySignature(story: any) {
+export function buildStorySignature(story: StoryPoolEntry | null | undefined) {
   return {
     title: normalizeText(story?.title || story?.storyTitle),
     triggerEvent: normalizeText(story?.storyTriggerEvent || story?.triggerEvent),
   };
 }
 
-export function isSameStory(story: any, sessionStory: any) {
+export function isSameStory(
+  story: StoryPoolEntry | null | undefined,
+  sessionStory: StoryPoolEntry | null | undefined,
+): boolean {
   if (!story || !sessionStory) return false;
 
   const storyId = normalizeStoryId(story.id || story.storyId);
@@ -153,17 +224,21 @@ export function isSameStory(story: any, sessionStory: any) {
     && storySignature.triggerEvent === sessionSignature.triggerEvent;
 }
 
-export function getStoryPool(profile: any) {
-  const profileData = parseJson<any>(profile?.profile, {});
+export function getStoryPool(profile: StoryPoolProfileSource | null | undefined): StoryPoolEntry[] {
+  const profileData = parseJson<Record<string, unknown>>(profile?.profile, {});
   return normalizeStoryPoolData(profileData).storyPool;
 }
 
-export function pickStoryFromPool(profile: any, storyId?: string, storyIndex?: number) {
+export function pickStoryFromPool(
+  profile: StoryPoolProfileSource | null | undefined,
+  storyId?: string,
+  storyIndex?: number,
+): StoryPoolEntry | null {
   const stories = getStoryPool(profile);
   if (!stories.length) return null;
 
   if (storyId) {
-    const matched = stories.find((story: any) => story.id === storyId);
+    const matched = stories.find((story) => story.id === storyId);
     if (matched) return matched;
   }
 
@@ -175,8 +250,11 @@ export function pickStoryFromPool(profile: any, storyId?: string, storyIndex?: n
   return stories[0];
 }
 
-export function createStorySelectionError(message: string, code: string) {
-  const error: any = new Error(message);
+export function createStorySelectionError(
+  message: string,
+  code: string,
+): Error & { status: number; code: string } {
+  const error = new Error(message) as Error & { status: number; code: string };
   error.status = 400;
   error.code = code;
   return error;
@@ -196,12 +274,13 @@ export function createStorySelectionError(message: string, code: string) {
 async function ensureProfileOwner(profile: { id: string; userId: string | null; learningGoal: string | null; profile: string | null }): Promise<string> {
   if (profile.userId) return profile.userId;
 
-  const parsed = parseJson<Record<string, any>>(profile.profile, {});
-  const seed = (parsed.personaSeed || {}) as Record<string, any>;
+  const parsed = parseJson<Record<string, unknown>>(profile.profile, {});
+  const seed = (parsed.personaSeed || {}) as Record<string, unknown>;
+  const scenarioCard = (seed.scenarioCard || {}) as Record<string, unknown>;
   const rawName = String(
     seed.nickname
     || seed.nameHint
-    || seed.scenarioCard?.learnerName
+    || scenarioCard.learnerName
     || parsed.cardKey
     || profile.learningGoal
     || '虚拟学习者'
@@ -230,26 +309,8 @@ async function ensureProfileOwner(profile: { id: string; userId: string | null; 
 
 export async function createSessionForProfile(
   profileId: string,
-  options: {
-    storyId?: string;
-    storyIndex?: number;
-    frictionBudget?: SimulationFrictionBudget;
-    blackboxOperatorId?: string;
-    experimentId?: string | null;
-    parentRunId?: string | null;
-    actorProfileOverride?: Record<string, unknown> | null;
-    storyContextOverride?: Record<string, unknown> | null;
-    hasStoryContextOverride?: boolean;
-    experimentSnapshotOverride?: Record<string, any> | null;
-    /**
-     * 开放专题包（2026-12-07）：验课时把包 id 绑到模拟会话。
-     * 落到 `stageResults.simulationConfig.topicPackId`，主讲链路（simulation.execution.step）
-     * 据此把 topicPackId 传给 startConversation —— 模拟学习者因此走与 C 端入口完全相同的
-     * 专题注入路径（边界声明 + 包内资料全集），而不是另开一条「验课专用」分支。
-     */
-    topicPackId?: string | null;
-  } = {}
-): Promise<any | null> {
+  options: CreateSessionForProfileOptions = {}
+): Promise<CreatedVirtualSession | null> {
   const profile = await prisma.virtual_learner_profiles.findUnique({
     where: { id: profileId }
   });
@@ -297,6 +358,9 @@ export async function createSessionForProfile(
       'STORY_NOT_FOUND'
     );
   }
+  const storyBudget = !hasStoryOverride && story && story.budget && typeof story.budget === 'object'
+    ? story.budget as { maxRetriesPerStep?: unknown; maxRetriesTotal?: unknown }
+    : null;
   const storyContext = hasStoryOverride ? options.storyContextOverride : (story
     ? {
         storyId: story.id || null,
@@ -313,31 +377,33 @@ export async function createSessionForProfile(
         goalSeed: stripAuthorAnnotations(story.goalSeed),
         disclosurePlan: story.disclosurePlan || null,
         // 故事级预算覆盖（可选）：单步重试 / 会话总 AI 调用上限；缺省继承角色级
-        budget: story.budget && typeof story.budget === 'object'
+        budget: storyBudget
           ? {
-              ...(Number.isFinite(Number(story.budget.maxRetriesPerStep)) ? { maxRetriesPerStep: Math.min(20, Math.max(1, Math.round(Number(story.budget.maxRetriesPerStep)))) } : {}),
-              ...(Number.isFinite(Number(story.budget.maxRetriesTotal)) ? { maxRetriesTotal: Math.min(1000, Math.max(1, Math.round(Number(story.budget.maxRetriesTotal)))) } : {})
+              ...(Number.isFinite(Number(storyBudget.maxRetriesPerStep)) ? { maxRetriesPerStep: Math.min(20, Math.max(1, Math.round(Number(storyBudget.maxRetriesPerStep)))) } : {}),
+              ...(Number.isFinite(Number(storyBudget.maxRetriesTotal)) ? { maxRetriesTotal: Math.min(1000, Math.max(1, Math.round(Number(storyBudget.maxRetriesTotal)))) } : {})
             }
           : undefined,
       }
     : null);
 
   // 难度默认链：本次请求指定 > 画像运行偏好 > 全局 normal
-  const profilePrefs = (parseJson<Record<string, any>>(profile.profile, {}).runtimePrefs || {}) as Record<string, any>;
-  const defaultFriction = SIMULATION_FRICTION_BUDGETS.includes(profilePrefs.frictionBudget)
-    ? profilePrefs.frictionBudget
+  const profilePrefs = (parseJson<Record<string, unknown>>(profile.profile, {}).runtimePrefs || {}) as Record<string, unknown>;
+  const rawFrictionBudget = profilePrefs.frictionBudget;
+  const defaultFriction: SimulationFrictionBudget = typeof rawFrictionBudget === 'string'
+    && (SIMULATION_FRICTION_BUDGETS as readonly string[]).includes(rawFrictionBudget)
+    ? rawFrictionBudget as SimulationFrictionBudget
     : 'normal';
   const frictionBudget = options.frictionBudget || defaultFriction;
   // 每课回合上限初始值：画像运行偏好（三级驾驶舱可对会话临时覆盖）
   const turnCapPerLesson = Number.isFinite(Number(profilePrefs.turnCapPerLesson))
     ? Math.min(100, Math.max(1, Math.round(Number(profilePrefs.turnCapPerLesson))))
     : undefined;
-  const actorProfile = options.actorProfileOverride || {
-    profile: parseJson<any>(profile.profile, {}),
+  const actorProfile: Record<string, unknown> = options.actorProfileOverride || {
+    profile: parseJson<Record<string, unknown>>(profile.profile, {}),
     learningGoal: profile.learningGoal,
-    knownConcepts: parseJson<any[]>(profile.knownConcepts, []),
-    struggleConcepts: parseJson<any[]>(profile.struggleConcepts, []),
-    personalityTraits: parseJson<any>(profile.personalityTraits, {})
+    knownConcepts: parseJson<unknown[]>(profile.knownConcepts, []),
+    struggleConcepts: parseJson<unknown[]>(profile.struggleConcepts, []),
+    personalityTraits: parseJson<Record<string, unknown>>(profile.personalityTraits, {})
   };
   const blackboxState = options.blackboxOperatorId
     ? await blackboxVirtualLearnerRunner.createExperimentState({
@@ -350,7 +416,7 @@ export async function createSessionForProfile(
         experimentSnapshotOverride: options.experimentSnapshotOverride || null
       })
     : {};
-  const stageResultsObject = {
+  const stageResultsObject: StageResults = {
     ...(storyContext ? {
       story: storyContext,
       learnerContext: actorProfile.profile,
@@ -400,5 +466,5 @@ export async function createSessionForProfile(
     });
   });
 
-  return { ...session, storyContext, experiment: (stageResultsObject as any).experiment || null };
+  return { ...session, storyContext, experiment: stageResultsObject.experiment || null };
 }

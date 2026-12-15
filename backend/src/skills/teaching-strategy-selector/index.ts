@@ -103,8 +103,9 @@ export async function teachingStrategySelector(
         break
     }
     return { success: true, output: result, duration: Date.now() - startedAt }
-  } catch (error: any) {
-    return { success: false, error: { code: 'SELECTOR_FAILED', message: error?.message || '策略选择失败' }, duration: Date.now() - startedAt }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : undefined
+    return { success: false, error: { code: 'SELECTOR_FAILED', message: message || '策略选择失败' }, duration: Date.now() - startedAt }
   }
 }
 

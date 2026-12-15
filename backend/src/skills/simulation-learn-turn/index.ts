@@ -3,7 +3,7 @@ import {
   SkillExecutionResult,
 } from '../protocol';
 import { callPrompt } from '../../composers/prompt-composer';
-import { mapSkillOutputEnvelope } from '../../services/prompt-lab/envelope-adapter';
+import { mapSkillOutputEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import { loadPromptFile } from '../../composers/prompt-files/loader';
 import {
   type VirtualLearnerPersona,
@@ -45,14 +45,14 @@ export interface LearnLearnerVisibleMessage {
 }
 
 export interface LearnLearnerSimulationInput {
-  learner: VirtualLearnerPersona | Record<string, any>;
-  story?: VirtualLearnerStory | Record<string, any> | null;
+  learner: VirtualLearnerPersona | Record<string, unknown>;
+  story?: VirtualLearnerStory | Record<string, unknown> | null;
   visibleContext: {
     history: LearnLearnerVisibleMessage[];
     lastTeacherMessage?: string;
   };
   currentPhase: LearnLearnerPhase;
-  previousLearnerState?: Record<string, any> | null;
+  previousLearnerState?: Record<string, unknown> | null;
   currentTask?: {
     title?: string | null;
     milestoneTitle?: string | null;
@@ -214,37 +214,55 @@ export interface LearnLearnerSimulationOutput {
   };
 }
 
+/** skill 运行时输入：在业务输入之外可携带编排层路由用户（不进入 LLM payload） */
+export type LearnLearnerSimulationRequest = LearnLearnerSimulationInput & {
+  routingUserId?: string;
+};
 
-function clamp01(value: any, fallback: number) {
+export interface LearnLearnerSimulationDebugPayload {
+  rawModelOutput: string;
+  extractedJson: string | null;
+  userPayload: string;
+  systemPromptVersion: number | null;
+}
+
+export interface LearnLearnerSimulationRuntimeOutput extends LearnLearnerSimulationOutput {
+  runtimeEnvelope?: RuntimeEnvelope;
+  _debug: LearnLearnerSimulationDebugPayload;
+}
+
+
+function clamp01(value: unknown, fallback: number) {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(1, num));
 }
 
-function safeText(value: any): string {
+function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function safeBool(value: any, fallback = false): boolean {
+function safeBool(value: unknown, fallback = false): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizeStringArray(value: any): string[] {
+function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.map((item) => safeText(item)).filter(Boolean).slice(0, 5);
 }
 
-function normalizeHeldMisconception(value: any): HeldMisconception | null {
+function normalizeHeldMisconception(value: unknown): HeldMisconception | null {
   if (!value || typeof value !== 'object') return null;
-  const concept = safeText(value.concept);
-  const statement = safeText(value.statement);
+  const record = value as Record<string, unknown>;
+  const concept = safeText(record.concept);
+  const statement = safeText(record.statement);
   if (!concept || !statement) return null;
   return {
     concept,
     statement,
-    ...(safeText(value.why) ? { why: safeText(value.why) } : {}),
-    ...(safeText(value.source) ? { source: safeText(value.source) } : {}),
-    ...(Number.isFinite(Number(value.createdTurn)) ? { createdTurn: Number(value.createdTurn) } : {}),
+    ...(safeText(record.why) ? { why: safeText(record.why) } : {}),
+    ...(safeText(record.source) ? { source: safeText(record.source) } : {}),
+    ...(Number.isFinite(Number(record.createdTurn)) ? { createdTurn: Number(record.createdTurn) } : {}),
   };
 }
 
@@ -267,7 +285,7 @@ function buildFeedbackFromState(state: LearnLearnerSimulationOutput['learnerStat
   };
 }
 
-function sanitizeVisibleContent(text: string): string {
+function sanitizeVisibleContent(text: unknown): string {
   return safeText(text)
     .replace(/<[^>]+>/g, ' ')
     .replace(/\r\n/g, '\n')
@@ -277,11 +295,11 @@ function sanitizeVisibleContent(text: string): string {
 }
 
 /** 剥离学生回复开头的「理解检查：」模板前缀（检查点作答被整段回显的 harness 工件，评审 2026-10-10）。 */
-function stripCheckpointEchoPrefix(reply: string): string {
+function stripCheckpointEchoPrefix(reply: unknown): string {
   return String(reply || '').replace(/^\s*理解检查\s*[:：]\s*/, '');
 }
 
-function normalizePhase(value: any): LearnLearnerPhase {
+function normalizePhase(value: unknown): LearnLearnerPhase {
   return value === 'blocked' || value === 'verifying' || value === 'ready_to_close' ? value : 'trying';
 }
 
@@ -413,19 +431,20 @@ function buildFallback(input: LearnLearnerSimulationInput): LearnLearnerSimulati
  * 避免模型编造 id 导致提交被判"选项无效"。
  */
 function normalizeCheckpointAnswer(
-  raw: any,
+  raw: unknown,
   checkpoint: LearnLearnerSimulationInput['pendingCheckpoint']
 ): LearnLearnerSimulationOutput['checkpointAnswer'] {
   if (!checkpoint) return undefined;
   const validIds = new Set((checkpoint.options || []).map((option) => option.id));
-  const selected = Array.isArray(raw?.selectedOptionIds)
-    ? raw.selectedOptionIds
-        .map((item: any) => safeText(item))
-        .filter((id: string) => validIds.has(id))
+  const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const selected = Array.isArray(record.selectedOptionIds)
+    ? (record.selectedOptionIds as unknown[])
+        .map((item) => safeText(item))
+        .filter((id) => validIds.has(id))
         .slice(0, 4)
     : [];
-  const answerText = safeText(raw?.answerText).slice(0, 200);
-  const confidence = typeof raw?.confidence === 'number' ? clamp01(raw.confidence, 0.5) : undefined;
+  const answerText = safeText(record.answerText).slice(0, 200);
+  const confidence = typeof record.confidence === 'number' ? clamp01(record.confidence, 0.5) : undefined;
   if (!selected.length && !answerText) return undefined;
   return {
     ...(selected.length ? { selectedOptionIds: selected } : {}),
@@ -434,10 +453,21 @@ function normalizeCheckpointAnswer(
   };
 }
 
-function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): LearnLearnerSimulationOutput {
+function normalizeOutput(parsed: unknown, input: LearnLearnerSimulationInput): LearnLearnerSimulationOutput {
   const fallback = buildFallback(input);
-  const rawState = parsed?.learnerState && typeof parsed.learnerState === 'object' ? parsed.learnerState : {};
-  const rawFeedback = parsed?.learnerFeedback && typeof parsed.learnerFeedback === 'object' ? parsed.learnerFeedback : {};
+  const parsedRecord = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+  const rawStateValue = parsedRecord.learnerState;
+  const rawState = rawStateValue && typeof rawStateValue === 'object'
+    ? rawStateValue as Record<string, unknown>
+    : {};
+  const rawFeedbackValue = parsedRecord.learnerFeedback;
+  const rawFeedback = rawFeedbackValue && typeof rawFeedbackValue === 'object'
+    ? rawFeedbackValue as Record<string, unknown>
+    : {};
+  const rawDebugValue = parsedRecord.debug;
+  const rawDebug = rawDebugValue && typeof rawDebugValue === 'object'
+    ? rawDebugValue as Record<string, unknown>
+    : {};
   const normalizedFallback = {
     fieldCount: LEARN_STATE_FIELDS.filter((field) => !(field in rawState)).length
       + LEARN_FEEDBACK_FIELDS.filter((field) => !(field in rawFeedback)).length,
@@ -507,7 +537,7 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
   // 延伸意愿（#124）：只有「已达标 + 无卡点」时才成立——它是达标后的深入兴趣，不是继续纠缠的借口
   const wantsExtension = safeBool(rawFeedback.wantsExtension, fallbackFeedback.wantsExtension)
     && selfReportedTaskDone;
-  const checkpointAnswer = normalizeCheckpointAnswer(parsed?.checkpointAnswer, input.pendingCheckpoint);
+  const checkpointAnswer = normalizeCheckpointAnswer(parsedRecord.checkpointAnswer, input.pendingCheckpoint);
 
   // 离场语义（2026-12-10 改）：**不再用「说下课」表达学完**。
   // 教师给出完成信号时，平台会下发结构化收束面板，虚拟学习者像真人一样看面板决定接受/再练；
@@ -517,8 +547,8 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
   // 硬边界：① 有待答检查点不许走；② 延伸意愿成立时不许走；③ 时间/挫败必须真的到门槛。
   const exitReasons = ['time-up', 'frustrated', 'not-helpful', 'other'] as const;
   type ExitReason = typeof exitReasons[number];
-  let shouldEnd = safeBool(parsed?.shouldEnd, false);
-  const rawEndReason = safeText(parsed?.endReason);
+  let shouldEnd = safeBool(parsedRecord.shouldEnd, false);
+  const rawEndReason = safeText(parsedRecord.endReason);
   // 旧载荷/旧提示词可能仍输出 task-done：一律视为「不离开」，交给收束面板。
   if (rawEndReason === 'task-done') shouldEnd = false;
   let endReason: ExitReason | null = shouldEnd
@@ -541,7 +571,7 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
   // 它回答的是「这张面板符不符合我的需要」，不是「我要不要离开」——所以 acceptClosure=true 时
   // 不允许再附带 shouldEnd（真要离开是另一回事，下一轮再说）。
   const acceptClosure = input.closurePanel?.visible === true
-    && safeBool(parsed?.acceptClosure, false)
+    && safeBool(parsedRecord.acceptClosure, false)
     && !input.pendingCheckpoint
     && !wantsExtension;
   if (acceptClosure) shouldEnd = false;
@@ -549,12 +579,12 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
   return {
     // 「理解检查：」模板前缀剥离（2026-10-10 逐字稿评审）：作答检查点时模型会整段回显题面
     // 模板，该前缀属 harness 工件，不应出现在学生可见消息里（评审 6 节逐字稿中 3 节可见）。
-    reply: cropReply(stripCheckpointEchoPrefix(parsed?.reply || fallback.reply), phaseFocus, {
+    reply: cropReply(stripCheckpointEchoPrefix(parsedRecord.reply || fallback.reply), phaseFocus, {
       teacherMessage: input.visibleContext?.lastTeacherMessage,
       hasCheckpoint: !!input.pendingCheckpoint,
       verbosity: resolveLearnerVerbosity(input.learner),
     }),
-    emotion: safeText(parsed?.emotion) || fallback.emotion,
+    emotion: safeText(parsedRecord.emotion) || fallback.emotion,
     learnerState,
     learnerFeedback: {
       selfReportedTaskDone,
@@ -570,8 +600,8 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
     endReason,
     acceptClosure,
     debug: {
-      visibleSignal: sanitizeVisibleContent(parsed?.debug?.visibleSignal || ''),
-      stateChangeReason: sanitizeVisibleContent(parsed?.debug?.stateChangeReason || ''),
+      visibleSignal: sanitizeVisibleContent(rawDebug.visibleSignal || ''),
+      stateChangeReason: sanitizeVisibleContent(rawDebug.stateChangeReason || ''),
       // 归一化补齐检测：LLM 未输出的状态字段由代码用 fallback 默认值填充，供审计区分
       normalizedFallback,
       // P1-5：判决完成门拦截留痕（判决缺失/放行时为 undefined，不写盘）
@@ -585,7 +615,7 @@ function normalizeOutput(parsed: any, input: LearnLearnerSimulationInput): Learn
 
 /**
  * 认知判决的完成门阈值（P1-5）：masteryProb 低于该值视为未掌握，不得结课。
- * 与 coordinators/simulation.learn.steps.ts 的同口径常量保持一致（两处均在授权面内）。
+ * 与 modules/virtual-lab/coordinators/simulation.learn.steps.ts 的同口径常量保持一致（两处均在授权面内）。
  */
 export const LEARN_JUDGE_COMPLETION_MASTERY_THRESHOLD = 0.5;
 
@@ -684,16 +714,16 @@ function buildUserPayload(input: LearnLearnerSimulationInput) {
 
   // learner 里的概念数组逐回合被画像回写（persistProfileConcepts），放进稳定前缀会从
   // 第 4 个键起打断 KV 缓存；剥到尾部 conceptProgress（数据不丢，位置后移）
-  const learnerSrc = (input.learner && typeof input.learner === 'object' ? input.learner : {}) as Record<string, any>;
+  const learnerSrc = (input.learner && typeof input.learner === 'object' ? input.learner : {}) as Record<string, unknown>;
   const { knownConcepts, struggleConcepts, ...learnerRest } = learnerSrc;
   const learnerProfileSrc = learnerRest.profile && typeof learnerRest.profile === 'object'
-    ? { ...(learnerRest.profile as Record<string, any>) }
+    ? { ...(learnerRest.profile as Record<string, unknown>) }
     : null;
   if (learnerProfileSrc) {
     delete learnerProfileSrc.knownConcepts;
     delete learnerProfileSrc.struggleConcepts;
   }
-  const stableLearner: Record<string, any> = { ...learnerRest };
+  const stableLearner: Record<string, unknown> = { ...learnerRest };
   if (learnerProfileSrc) stableLearner.profile = learnerProfileSrc;
   const conceptProgress = {
     knownConcepts: Array.isArray(knownConcepts) ? knownConcepts : [],
@@ -844,14 +874,15 @@ export const virtualLearnerLearnTurnSimulatorDefinition: SkillDefinition = {
   }
 };
 
-export async function virtualLearnerLearnTurnSimulator(input: any): Promise<SkillExecutionResult<any>> {
+export async function virtualLearnerLearnTurnSimulator(input: LearnLearnerSimulationRequest): Promise<SkillExecutionResult<LearnLearnerSimulationRuntimeOutput>> {
+  const promptInput = (input || {}) as LearnLearnerSimulationInput;
   try {
-    const result = await callPrompt<any, any>({
+    const result = await callPrompt<LearnLearnerSimulationInput, LearnLearnerSimulationOutput>({
       agentId: 'skill:simulation-learn-turn',
       defaultSystemPrompt: VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-learn-turn' },
-            buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
+            buildUserPayload: (value) => projectSimulatorPayload(buildUserPayload(value)),
       /**
        * 消息形态（2026-10-18 #123 + 2026-12-13 前缀缓存深化）：
        * - PAYLOAD_STABLE_PREFIX!=0 且载荷具备稳定核心键（personaAnchorHint + learner）时，
@@ -860,7 +891,7 @@ export async function virtualLearnerLearnTurnSimulator(input: any): Promise<Skil
        * - 可见历史里的课堂配图作为 image_url 内容块附在 user 消息尾部；
        * - 生效模型未声明 vision 时，prompt-composer 会摘掉图片块并告警（纯文本回退）。
        */
-      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }: any) => {
+      buildMessages: ({ input: value, systemPrompt, userPayload, retryMessage }) => {
         let systemContent = systemPrompt;
         let userText = userPayload;
         if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
@@ -900,13 +931,16 @@ export async function virtualLearnerLearnTurnSimulator(input: any): Promise<Skil
           },
         ];
       },
-      validateParsedOutput: (parsed: any) => {
-        const replyOk = typeof parsed?.reply === 'string' && parsed.reply.trim().length > 0
-        const stateOk = parsed?.learnerState && typeof parsed.learnerState === 'object'
+      validateParsedOutput: (parsed: unknown) => {
+        const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+        const reply = record.reply;
+        const replyOk = typeof reply === 'string' && reply.trim().length > 0;
+        const learnerState = record.learnerState;
+        const stateOk = Boolean(learnerState && typeof learnerState === 'object');
         return {
           valid: replyOk && stateOk,
           failureReason: !replyOk ? 'missing reply' : 'missing learnerState'
-        }
+        };
       },
       normalizeOutput,
       mapEnvelope: (output, _input, runtimeContract) => mapSkillOutputEnvelope(runtimeContract, output, {
@@ -920,7 +954,7 @@ export async function virtualLearnerLearnTurnSimulator(input: any): Promise<Skil
         transportMaxRetries: 1,
         onValidationFail: ({ failureReason }) => `上一次输出失败：${failureReason}。请只返回一个完整、可解析的 JSON 对象；不要 markdown，不要代码块，不要解释；所有字符串必须闭合。`
       },
-    }, input || {}, { userId: (input as any)?.routingUserId || undefined });
+    }, promptInput, { userId: input?.routingUserId || undefined });
 
     if (!result.success || !result.output) {
       // 失败显式传播：不产出伪 learnerState/伪 selfReportedTaskDone（与 catch 路径统一 success:false 语义）
@@ -948,12 +982,15 @@ export async function virtualLearnerLearnTurnSimulator(input: any): Promise<Skil
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const rawMessage = error && typeof error === 'object' && 'message' in error
+      ? (error as { message?: unknown }).message
+      : undefined;
     return {
       success: false,
       error: {
         code: VIRTUAL_LEARNER_LEARN_TURN_SIMULATION_FAILED,
-        message: error?.message || 'Unknown error',
+        message: rawMessage ? String(rawMessage) : 'Unknown error',
       },
       duration: 0,
     };

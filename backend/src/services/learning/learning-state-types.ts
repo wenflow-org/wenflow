@@ -214,7 +214,7 @@ export interface PreparedLearningStateMetricCommit {
   expectedRevision: number;
   sourceKey: string;
   metrics: LearningStateMetrics;
-  data: Record<string, any>;
+  data: Record<string, unknown> & { sourceKey?: string | null };
 }
 
 export class LearningStateRevisionConflictError extends Error {

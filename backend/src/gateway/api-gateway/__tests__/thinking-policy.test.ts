@@ -1,4 +1,5 @@
 import { buildThinkingPolicy } from '../thinking-policy'
+import type { ThinkingPolicyInput } from '../thinking-policy'
 
 describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   it('模型不支持思考时一律不发 thinking / reasoning_effort', () => {
@@ -19,7 +20,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
   })
 
   it('thinkingMode 非 enabled/disabled（如 default）时不显式发 thinking', () => {
-    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default' as any })
+    const policy = buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'default' } as unknown as ThinkingPolicyInput)
     expect(policy.thinking).toBeUndefined()
   })
 
@@ -33,7 +34,7 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
     ).toBeUndefined()
     // 非法 effort 值不发
     expect(
-      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'maxx' as any }).reasoningEffort
+      buildThinkingPolicy({ modelId: 'deepseek-v4.1-flash', thinkingMode: 'enabled', reasoningEffort: 'maxx' }).reasoningEffort
     ).toBeUndefined()
   })
 

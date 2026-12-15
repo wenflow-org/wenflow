@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../utils/logger';
 import prisma from '../config/database';
 import { enqueueBackgroundJob } from '../services/jobs/background-job.service';
@@ -58,8 +57,36 @@ import { normalizeDeadlineDate } from '../services/learning/deadline-date';
 import { isDeadlineExplicitlyUnspecified, deriveRelativeDeadline, parseAbsoluteDeadline } from '../services/learning/deadline-text';
 import { resolveCapacity, clampSessionLength } from '../services/learning/capacity-authority';
 import type { MaterialNeed, MaterialPackResult } from '../skills/path-material-collect/types';
+import type { PathSceneFramingNormalizedInput } from '../services/learning/learning.types';
 
 import type { NormalizedPathInputV1, GoalPathRequest, PathGenerationInput, GoalFinalPayload } from './path.coordinator.types';
+
+interface PathMaterialsHost {
+  dispatchAsyncMaterialCollection: (
+    collector: typeof import('../skills/path-material-collect'),
+    userId: string,
+    needs: MaterialNeed[],
+    placeholders: MaterialPackResult[]
+  ) => void;
+  widenCollectedWebPacks: (userId: string, results: MaterialPackResult[]) => Promise<MaterialPackResult[]>;
+  buildNormalizedInputV1: (
+    handoffFields: Record<string, unknown> | null,
+    visibleSummary: GoalPathVisibleSummary | null | undefined,
+    rawGoal: string | null | undefined,
+    learnerLoadProfile: LearnerLoadProfile | null,
+    triageHint: TriageHint | null,
+    clarification: ClarificationContract | null
+  ) => NormalizedPathInputV1;
+  resolveUploadedMaterialPacks: (userId: unknown, records?: MaterialRecord[], limit?: number) => Promise<MaterialPackResult[]>;
+  resolveMaterialPacks: (userId: unknown, needsMaterial: unknown, mode: 'sync' | 'async') => Promise<MaterialPackResult[] | null>;
+  pickFirstDefined: (source: Record<string, unknown>, paths: string[]) => unknown;
+  normalizeString: (value: unknown) => string | null;
+  getValueByPath: (source: Record<string, unknown>, path: string) => unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
 
 export function isMaterialCollectionEnabled(): boolean {
   return process.env.MATERIAL_COLLECTION_DISABLED !== '1';
@@ -104,7 +131,8 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout
       try { onTimeout?.(); } catch { /* abort 失败不影响 fail-open */ }
       reject(new Error(`MATERIAL_COLLECTION_TIMEOUT:${timeoutMs}ms`));
     }, timeoutMs);
-    if (typeof (timer as any).unref === 'function') (timer as any).unref();
+    const unrefTimer = timer as unknown as { unref?: () => void };
+    if (typeof unrefTimer.unref === 'function') unrefTimer.unref();
     promise.then(
       (value) => { clearTimeout(timer); resolve(value); },
       (error) => { clearTimeout(timer); reject(error); }
@@ -114,7 +142,7 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout
 
 
 
-export function admitCollectedWebPackImpl(this: any, result: MaterialPackResult): MaterialPackResult {
+export function admitCollectedWebPackImpl(this: unknown, result: MaterialPackResult): MaterialPackResult {
     if (!result?.pack || result.status !== 'partial') return result;
     const covered = Array.isArray(result.coverage?.covered) ? result.coverage.covered.length : 0;
     const missing = Array.isArray(result.coverage?.missing) ? result.coverage.missing.length : 0;
@@ -193,7 +221,7 @@ export async function widenCollectedWebPackWithLibrary(
     };
   }
 
-export async function widenCollectedWebPackImpl(this: any, userId: string, result: MaterialPackResult): Promise<MaterialPackResult> {
+export async function widenCollectedWebPackImpl(this: unknown, userId: string, result: MaterialPackResult): Promise<MaterialPackResult> {
     return widenCollectedWebPackWithLibrary(userId, result);
   }
 
@@ -208,11 +236,12 @@ export async function widenCollectedWebPackImpl(this: any, userId: string, resul
    *   - 依赖：动态 import path-material-collect，避免把 search/fetch/prompt 依赖注入 path.coordinator 的静态图；
    *   - 超时/失败：fail-open，绝不阻塞路径生成。
    */
-export async function resolveMaterialPacksImpl(this: any, 
+export async function resolveMaterialPacksImpl(this: unknown, 
     userId: unknown,
     needsMaterial: unknown,
     mode: 'sync' | 'async' = 'sync'
   ): Promise<MaterialPackResult[] | null> {
+    const host = this as PathMaterialsHost;
     if (!needsMaterial) return null;
     if (!isMaterialCollectionEnabled()) return null;
 
@@ -290,7 +319,7 @@ export async function resolveMaterialPacksImpl(this: any,
           `${ASYNC_COLLECT_MARKER}:${normalizeTitleForMatch(String(need?.title || ''))}`,
         ],
       }));
-      this.dispatchAsyncMaterialCollection(collector, collectorUserId, pendingNeeds, placeholders);
+      host.dispatchAsyncMaterialCollection(collector, collectorUserId, pendingNeeds, placeholders);
       return results.length > 0 ? [...results, ...placeholders] : placeholders;
     }
 
@@ -305,7 +334,7 @@ export async function resolveMaterialPacksImpl(this: any,
       );
       // 首采与库优复用同口径（见 widenCollectedWebPacks）：否则同一份资料第一次生成只有
       // 5 章节/6 要点，第二次却能看到 24/24——路径质量取决于缓存状态而非资料本身。
-      const collected = await this.widenCollectedWebPacks(
+      const collected = await host.widenCollectedWebPacks(
         collectorUserId,
         Array.isArray(collectedRaw) ? collectedRaw : []
       );
@@ -340,7 +369,7 @@ export async function resolveMaterialPacksImpl(this: any,
    * 每次 path 生成请求都是独立业务动作（库优先只按“本次是否已入库”跳过），因此**不设 dedupeKey**——
    * 用固定 key 会把后续生成对同一标题的再次采集永久挡掉。
    */
-export function dispatchAsyncMaterialCollectionImpl(this: any, 
+export function dispatchAsyncMaterialCollectionImpl(this: unknown, 
     _collector: typeof import('../skills/path-material-collect'),
     userId: string,
     needs: MaterialNeed[],
@@ -473,7 +502,7 @@ export function registerMaterialCollectionBackgroundJobHandlers(): void {
   const handler: BackgroundJobHandler<MaterialWebCollectJobPayload> = runMaterialWebCollectionJob;
   registerBackgroundJobHandler(MATERIAL_WEB_COLLECT_JOB_TYPE, handler);
 }
-export async function patchPathsWithAsyncMaterialsImpl(this: any, userId: string, patches: AsyncMaterialPatch[]): Promise<void> {
+export async function patchPathsWithAsyncMaterialsImpl(this: unknown, userId: string, patches: AsyncMaterialPatch[]): Promise<void> {
     try {
       await patchPathsWithAsyncMaterials(userId, patches);
     } catch (error) {
@@ -484,11 +513,12 @@ export async function patchPathsWithAsyncMaterialsImpl(this: any, userId: string
     }
   }
 
-export async function buildNormalizedGoalInputImpl(this: any, 
+export async function buildNormalizedGoalInputImpl(this: unknown, 
     input: GoalPathRequest,
     config: PathAgentInputConfig,
     collectionMode: 'sync' | 'async' = 'sync'
   ): Promise<PathGenerationInput> {
+    const host = this as PathMaterialsHost;
     const goalFinalPayload: GoalFinalPayload = {
       sourceConversationId: input.sourceConversationId,
       existingPathId: input.existingPathId,
@@ -506,7 +536,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
       goalHandoffFields: input.goalHandoffFields || undefined,
     };
 
-    const source = {
+    const source: Record<string, unknown> = {
       rawGoal: goalFinalPayload.rawGoal,
       visibleSummary: goalFinalPayload.visibleSummary || null,
       understanding: {
@@ -546,7 +576,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     };
 
     const visibleSummary = goalFinalPayload.visibleSummary;
-    const normalizedInputV1 = this.buildNormalizedInputV1(
+    const normalizedInputV1 = host.buildNormalizedInputV1(
       goalFinalPayload.goalHandoffFields || null,
       visibleSummary,
       goalFinalPayload.rawGoal,
@@ -574,20 +604,24 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // 偷偷发起公网搜索（Case 2 实证：一句 learningDirection 被截成「这条路径先聚焦一件事：让模型从学」
     // 当检索词，抓回一篇大模型训练技术文，整条教育心理学路径被绑架）。联网备课的唯一触发权威
     // 是 goal 显式产出的 needsMaterial（或用户显式挂载的资料）；path 侧不再有第二判断。
-    const needsMaterial = (goalFinalPayload.goalHandoffFields as any)?.['understanding.needsMaterial']
-      ?? (goalFinalPayload.goalHandoffFields as any)?.needsMaterial
-      ?? (visibleSummary as any)?.needsMaterial
+    const handoffFields = goalFinalPayload.goalHandoffFields ?? undefined;
+    const visibleSummaryRecord = visibleSummary as unknown as Record<string, unknown> | null | undefined;
+    const needsMaterial = handoffFields?.['understanding.needsMaterial']
+      ?? handoffFields?.needsMaterial
+      ?? visibleSummaryRecord?.needsMaterial
       ?? null;
     // 附件理解摘要（path-material-brief）惰性就绪：path 是长流程，值得等 brief（有预算上限）——
     // path-planning 拿到 brief 的 naturalDivisions/目录后才知道「这一堆怎么切分学习」。
     // fail-open：生成失败/超时的附件照常以 pack 进路径（brief=null），下次生成再补。
     const uploadUserId = typeof input.userId === 'string' ? input.userId.trim() : '';
+    const goalFinalPayloadRecord = goalFinalPayload as unknown as Record<string, unknown>;
+    const understandingRecord = asRecord(goalFinalPayloadRecord.understanding);
     const materialSelectionQuery = [
-      (goalFinalPayload as any)?.understanding?.surface_goal,
-      (goalFinalPayload as any)?.understanding?.real_problem,
-      (visibleSummary as any)?.surfaceGoal,
-      (visibleSummary as any)?.realProblem,
-      (visibleSummary as any)?.confirmedProposal?.goal,
+      understandingRecord.surface_goal,
+      understandingRecord.real_problem,
+      visibleSummary?.surfaceGoal,
+      visibleSummary?.realProblem,
+      asRecord(visibleSummary?.confirmedProposal).goal,
     ]
       .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
       .join(' ');
@@ -710,9 +744,9 @@ export async function buildNormalizedGoalInputImpl(this: any,
     }
 
     // 附件是主线：用户上传的资料优先进入路径（本地读盘，无网络、无 LLM）
-    const uploadedPacks = await this.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
+    const uploadedPacks = await host.resolveUploadedMaterialPacks(input.userId, gatedSelected, packLimit);
     const uploadedMaterialIds = new Set(
-      uploadedPacks.map((pack) => pack.pack?.materialId).filter((id): id is string => !!id)
+      uploadedPacks.map((pack: MaterialPackResult) => pack.pack?.materialId).filter((id: string | null | undefined): id is string => !!id)
     );
     // 联网采集只用于补信息（goal 声明 needsMaterial 才触发）。
     // 显式**非空**挂载（materialIds 列表）时**不触发联网采集**：列表即本次路径的资料全集，
@@ -722,9 +756,9 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // （2026-12-12 走查：needsMaterial 已声明，库中 0 条联网资料，路径无任何资料引用）。
     const webCollectionAllowed = explicitMaterialIds === null || explicitMaterialIds.length === 0;
     const collectedPacks = (webCollectionAllowed
-      ? (await this.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
+      ? (await host.resolveMaterialPacks(input.userId, needsMaterial, collectionMode) || [])
       : []).filter(
-      (pack) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
+      (pack: MaterialPackResult) => !(pack.pack?.materialId && uploadedMaterialIds.has(pack.pack.materialId))
     );
     const materialPacks = [...uploadedPacks, ...collectedPacks];
 
@@ -746,7 +780,8 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // materials 由本处统一合入（附件在前、联网在后），下游 path-planning 按序消费。
     const framedNormalizedInput = buildFramedNormalizedInput(normalizedInputV1) || normalizedInputV1;
     if (materialPacks.length > 0 && framedNormalizedInput && typeof framedNormalizedInput === 'object') {
-      framedNormalizedInput.resources = { ...(framedNormalizedInput.resources || {}), materials: materialPacks };
+      const framedRecord = framedNormalizedInput as unknown as { resources?: Record<string, unknown> };
+      framedRecord.resources = { ...(framedRecord.resources || {}), materials: materialPacks };
     }
     // 专题标记与边界声明：投影层按 `topicPackId` 升到 12 份档位，path-planning 按 `topicScope.exclude` 守硬边界。
     // 普通请求两个键都不写 → 提示词载荷与今天逐键相同。
@@ -773,16 +808,16 @@ export async function buildNormalizedGoalInputImpl(this: any,
       }
     })();
 
-    const description = this.pickFirstDefined(source, config.normalizedInput.descriptionSources)
+    const description = (host.pickFirstDefined(source, config.normalizedInput.descriptionSources)
       || normalizedInputV1.problemSpace.realProblem
       || normalizedInputV1.learnerProfile.surfaceGoal
-      || goalFinalPayload.rawGoal;
+      || goalFinalPayload.rawGoal) as string;
     // 目标学科优先（2026-11-23 槽位拆分）：subject 是路径的学科身份，不能被子目标/应用背景顶替
-    const subject = this.normalizeString(visibleSummary?.targetDiscipline)
-      || this.pickFirstDefined(source, config.normalizedInput.subjectSources);
-    const skillLevel = this.pickFirstDefined(source, config.normalizedInput.skillLevelSources)
+    const subject = host.normalizeString(visibleSummary?.targetDiscipline)
+      || host.pickFirstDefined(source, config.normalizedInput.subjectSources);
+    const skillLevel = (host.pickFirstDefined(source, config.normalizedInput.skillLevelSources)
       || normalizedInputV1.learnerProfile.currentBaseline.level
-      || 'beginner';
+      || 'beginner') as string;
     // #106：可用时间统一由 capacity-authority 定权威与兜底（不再由协调器按配置链自行拼接，
     // 也不再出现 1 小时 这类第四处默认值）。优先级顺序（understanding → collected →
     // visibleSummary）也由 resolver 持有，协调器只提供结构化输入。
@@ -790,19 +825,19 @@ export async function buildNormalizedGoalInputImpl(this: any,
       timeDimensions: normalizedInputV1.timeDimensions ?? null,
       understanding: {
         available_resources: {
-          time_budget: this.getValueByPath(source, 'understanding.available_resources.time_budget'),
-          time_per_session: this.getValueByPath(source, 'understanding.available_resources.time_per_session'),
+          time_budget: host.getValueByPath(source, 'understanding.available_resources.time_budget'),
+          time_per_session: host.getValueByPath(source, 'understanding.available_resources.time_per_session'),
         },
         background: {
-          available_time: this.getValueByPath(source, 'understanding.background.available_time'),
+          available_time: host.getValueByPath(source, 'understanding.background.available_time'),
         },
       },
-      collected: { timePerDay: this.getValueByPath(source, 'collected.timePerDay') },
+      collected: { timePerDay: host.getValueByPath(source, 'collected.timePerDay') },
       visibleSummary: {
         resources: {
-          timeBudget: this.getValueByPath(source, 'visibleSummary.resources.timeBudget'),
-          timePerWeek: this.getValueByPath(source, 'visibleSummary.resources.timePerWeek'),
-          timePerSession: this.getValueByPath(source, 'visibleSummary.resources.timePerSession'),
+          timeBudget: host.getValueByPath(source, 'visibleSummary.resources.timeBudget'),
+          timePerWeek: host.getValueByPath(source, 'visibleSummary.resources.timePerWeek'),
+          timePerSession: host.getValueByPath(source, 'visibleSummary.resources.timePerSession'),
         },
       },
       // 已归一的扁平值仅作最后兜底（与结构化来源同值时不会改变结果）
@@ -810,7 +845,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
       timePerSession: normalizedInputV1.resources.timePerSession,
     });
     const availableTime = capacity.display;
-    const deadlineRaw = this.pickFirstDefined(source, config.normalizedInput.deadlineTextSources);
+    const deadlineRaw = host.pickFirstDefined(source, config.normalizedInput.deadlineTextSources);
 
     let deadline: Date | undefined;
     let deadlineText: string | undefined;
@@ -821,7 +856,7 @@ export async function buildNormalizedGoalInputImpl(this: any,
     // 保留为「无模型日期时的兜底」，行为与原先一致。
     // R8：handoff 的 understanding.deadline_date 优先，其次 visibleSummary，再次 timeDimensions.deadlineDate（镜像）。
     const modelDeadlineDate = normalizeDeadlineDate(
-      this.getValueByPath(source, 'understanding.deadline_date')
+      host.getValueByPath(source, 'understanding.deadline_date')
         ?? visibleSummary?.resources?.deadlineDate
         ?? normalizedInputV1.timeDimensions?.deadlineDate,
     );
@@ -864,10 +899,10 @@ export async function buildNormalizedGoalInputImpl(this: any,
         timePerDay: availableTime,
         // structuredData 的 routings 声明 handoff:[path]（goal-agent 行），
         // 配置式交接取用优先、旧直连字段回退——与同函数内 needsMaterial 同款取用顺序。
-        structuredData: (goalFinalPayload.goalHandoffFields as any)?.['structuredData'] ?? input.structuredData ?? null,
+        structuredData: handoffFields?.['structuredData'] ?? input.structuredData ?? null,
         confirmedProposal: config.normalizedInput.includeConfirmedProposal ? input.visibleSummary?.confirmedProposal || null : null,
         conversationHistory: config.normalizedInput.includeConversationHistory ? input.conversationHistory || [] : [],
-        normalizedInput: framedNormalizedInput,
+        normalizedInput: framedNormalizedInput as unknown as PathSceneFramingNormalizedInput,
         goalFinalPayload: {
           source: 'goal',
           mode: 'generate',

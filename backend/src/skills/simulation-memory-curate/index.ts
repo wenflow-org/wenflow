@@ -41,7 +41,7 @@ export interface MemoryCuratorTurn {
 }
 
 export interface MemoryCuratorInput {
-  persona?: Record<string, any> | null
+  persona?: Record<string, unknown> | null
   turnSequence?: MemoryCuratorTurn[] | null
   currentTask?: {
     title?: string | null
@@ -77,6 +77,12 @@ function text(value: unknown, limit = 400): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : ''
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
 function clamp01(value: unknown, fallback = 0.5): number {
   const num = Number(value)
   if (!Number.isFinite(num)) return fallback
@@ -102,14 +108,15 @@ function normalizeTransferKind(value: unknown): TransferKind {
 function normalizeTransferEvidence(value: unknown): TransferEvidence[] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  return value.flatMap((item: any) => {
-    const concept = text(item?.concept, 80)
+  return value.flatMap((item: unknown) => {
+    const record = asRecord(item)
+    const concept = text(record.concept, 80)
     if (!concept || seen.has(concept)) return []
     seen.add(concept)
     return [{
       concept,
-      kind: normalizeTransferKind(item?.kind),
-      evidence: text(item?.evidence, 300),
+      kind: normalizeTransferKind(record.kind),
+      evidence: text(record.evidence, 300),
     }]
   }).slice(0, 10)
 }
@@ -121,14 +128,15 @@ function conceptKey(value: string): string {
 function normalizeMastered(value: unknown): MemoryCuratorOutput['masteredConcepts'] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  return value.flatMap((item: any) => {
-    const name = text(item?.name, 80)
+  return value.flatMap((item: unknown) => {
+    const record = asRecord(item)
+    const name = text(record.name, 80)
     if (!name || seen.has(name)) return []
     seen.add(name)
     return [{
       name,
-      evidence: text(item?.evidence, 300),
-      confidence: clamp01(item?.confidence, 0.6),
+      evidence: text(record.evidence, 300),
+      confidence: clamp01(record.confidence, 0.6),
     }]
   }).slice(0, 10)
 }
@@ -136,14 +144,15 @@ function normalizeMastered(value: unknown): MemoryCuratorOutput['masteredConcept
 function normalizeStruggle(value: unknown): MemoryCuratorOutput['struggleConcepts'] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  return value.flatMap((item: any) => {
-    const name = text(item?.name, 80)
+  return value.flatMap((item: unknown) => {
+    const record = asRecord(item)
+    const name = text(record.name, 80)
     if (!name || seen.has(name)) return []
     seen.add(name)
     return [{
       name,
-      blocker: text(item?.blocker, 300),
-      severity: clampSeverity(item?.severity),
+      blocker: text(record.blocker, 300),
+      severity: clampSeverity(record.severity),
     }]
   }).slice(0, 10)
 }
@@ -220,13 +229,14 @@ export function buildMemoryCuratorFallback(input: MemoryCuratorInput): MemoryCur
 }
 
 export function normalizeMemoryCuratorOutput(
-  parsed: any,
+  parsed: unknown,
   input: MemoryCuratorInput,
 ): MemoryCuratorOutput {
+  const source = asRecord(parsed)
   const fallback = buildMemoryCuratorFallback(input)
-  const transferEvidence = normalizeTransferEvidence(parsed?.transferEvidence)
+  const transferEvidence = normalizeTransferEvidence(source.transferEvidence)
   const transferByConcept = new Map(transferEvidence.map((item) => [conceptKey(item.concept), item]))
-  const mastered = normalizeMastered(parsed?.masteredConcepts).map((item) => {
+  const mastered = normalizeMastered(source.masteredConcepts).map((item) => {
     // 远迁移门（2026-11-21；2026-12-07 补漏）：只有 own_words/new_context/reverse_explain
     // 才允许保留高 confidence。**缺条目等同 none**——模型漏写 transferEvidence（或整个字段缺席）
     // 时，旧实现 `transfer?.kind === 'none'` 恒为假、不压分，confidence 0.9 会直接落成已掌握，
@@ -236,20 +246,20 @@ export function normalizeMemoryCuratorOutput(
     const kind = transfer?.kind ?? 'none'
     return kind !== 'none' ? item : (item.confidence > 0.6 ? { ...item, confidence: 0.6 } : item)
   })
-  const struggle = normalizeStruggle(parsed?.struggleConcepts)
+  const struggle = normalizeStruggle(source.struggleConcepts)
   // 合法空数组 = 「本课无新增掌握/无新增卡点」的明确判决，原样采信（外部评审 P1.5）：
   // 旧实现把 length>0 当有效性判断，模型返回空数组会被换成自评伪掌握（0.7 信心），
   // 直接违背「完成 ≠ 掌握、证据不足宁缺毋滥」的契约。仅字段缺失/类型错才回退 fallback。
-  const masteredGiven = Array.isArray(parsed?.masteredConcepts)
-  const struggleGiven = Array.isArray(parsed?.struggleConcepts)
+  const masteredGiven = Array.isArray(source.masteredConcepts)
+  const struggleGiven = Array.isArray(source.struggleConcepts)
   return {
     masteredConcepts: masteredGiven ? mastered : fallback.masteredConcepts,
     struggleConcepts: struggleGiven ? struggle : fallback.struggleConcepts,
     transferEvidence,
-    selfCalibration: text(parsed?.selfCalibration, 300) || fallback.selfCalibration,
+    selfCalibration: text(source.selfCalibration, 300) || fallback.selfCalibration,
     // 结构化判决优先；模型漏给/给错时回落到 fallback（画像先验或 unknown），不再靠散文猜。
-    selfCalibrationBias: normalizeCalibrationBias(parsed?.selfCalibrationBias, fallback.selfCalibrationBias),
-    memoryDelta: text(parsed?.memoryDelta, 300) || fallback.memoryDelta,
+    selfCalibrationBias: normalizeCalibrationBias(source.selfCalibrationBias, fallback.selfCalibrationBias),
+    memoryDelta: text(source.memoryDelta, 300) || fallback.memoryDelta,
   }
 }
 
@@ -301,11 +311,14 @@ export async function virtualLearnerMemoryCurator(
       existingKnown: Array.isArray(value.existingKnown) ? value.existingKnown.slice(0, 30) : [],
       existingStruggle: Array.isArray(value.existingStruggle) ? value.existingStruggle.slice(0, 30) : [],
     }),
-    validateParsedOutput: (parsed) => ({
-      valid: !!parsed && typeof parsed === 'object' && Array.isArray(parsed?.masteredConcepts)
-        && Array.isArray(parsed?.struggleConcepts),
-      failureReason: 'missing masteredConcepts/struggleConcepts',
-    }),
+    validateParsedOutput: (parsed) => {
+      const record = asRecord(parsed);
+      return {
+        valid: !!parsed && typeof parsed === 'object' && Array.isArray(record.masteredConcepts)
+          && Array.isArray(record.struggleConcepts),
+        failureReason: 'missing masteredConcepts/struggleConcepts',
+      };
+    },
     normalizeOutput: normalizeMemoryCuratorOutput,
     retryStrategy: {
       maxAttempts: 2,

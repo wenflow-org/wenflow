@@ -84,7 +84,7 @@ describe('assembleLearningState · 无 active 路径不清零（#155）', () => 
     expect(assembled!.primaryPath?.id).toBe('p1');
     expect(assembled!.learnerSnapshot).toBeTruthy();
     // 回退路径被并入 paths，payload 口径自洽
-    expect(assembled!.paths.map((p: any) => p.id)).toContain('p1');
+    expect(assembled!.paths.map((p) => p.id)).toContain('p1');
     // 回退查询排除 abandoned
     expect(prisma.learning_paths.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'u1', status: { not: 'abandoned' } } }),
@@ -214,7 +214,7 @@ describe('assembleLearningState · 进度口径统一到主路径（#188）', ()
 
   it('tasks 只数主路径（不再是全路径总和），并显式声明口径', async () => {
     const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
-    const tasks = assembled!.learningState.tasks as any;
+    const tasks = assembled!.learningState.tasks;
 
     expect(tasks.scope).toBe('primary-path');
     expect(tasks.total).toBe(4);          // 修复前 = 7（A+B）
@@ -226,7 +226,7 @@ describe('assembleLearningState · 进度口径统一到主路径（#188）', ()
 
   it('同一载荷内 tasks 派生值与 summary.path.progressPercent 同口径', async () => {
     const assembled = await assembleLearningState('u1', { snapshotScope: 'path' });
-    const tasks = assembled!.learningState.tasks as any;
+    const tasks = assembled!.learningState.tasks;
     const summary = learnerStateSummaryService.build({
       learnerSnapshot: assembled!.learnerSnapshot,
       learningState: assembled!.learningState,

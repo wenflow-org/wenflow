@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 教学回合上下文/模型产出的动态形状，字段由上游契约与运行时校验兜底 */
 /**
  * 教学回合的阶段协议解析（2026-11-27 从 teaching-turn-engine.ts 拆出）。
  *
@@ -45,7 +44,7 @@ export interface TurnPhaseParams {
   isResumeContinue: boolean;
   submittedCheckpoint: TeachingCheckpoint | null;
   checkpointJudgement: ProcessStudentMessageOptions['checkpointJudgement'];
-  previousTeachingState: Record<string, any>;
+  previousTeachingState: Record<string, unknown>;
   previousCheckpointRows: unknown[];
   endIntentIsEnd: boolean;
   /** 学生是否明确要求跳过讲解直接练/考：由调用方按裁决来源定好（student-intent.ts），这里不再看词面 */
@@ -61,12 +60,16 @@ export interface TurnPhaseParams {
  * 避免轻微卡壳（答错 1 次）过早触发降级而砍掉合意困难。
  */
 export function deriveInSessionOverload(params: {
-  previousTeachingState: Record<string, any>;
+  previousTeachingState: Record<string, unknown>;
   context: TeachingScenarioContext;
   precheck?: TeachingPrecheck | null;
 }): boolean {
-  const frustratedStreak = Number(params.previousTeachingState?.learnerStateContext?.frustratedStreak ?? 0);
-  const struggleDetected = params.previousTeachingState?.learnerStateContext?.struggleDetected === true;
+  const rawLearnerState = params.previousTeachingState?.learnerStateContext;
+  const learnerState = rawLearnerState && typeof rawLearnerState === 'object'
+    ? rawLearnerState as Record<string, unknown>
+    : null;
+  const frustratedStreak = Number(learnerState?.frustratedStreak ?? 0);
+  const struggleDetected = learnerState?.struggleDetected === true;
   const fatigueHigh = params.context.learnerProjection?.liveState?.fatigueRisk === 'high';
   const distress = params.precheck?.emotionalDistress === true;
   return distress || frustratedStreak >= 2 || (fatigueHigh && (struggleDetected || frustratedStreak >= 1));

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from 'crypto';
 import {
   GOAL_MATERIAL_ATTACH_LIMIT,
@@ -24,8 +23,9 @@ import { logger } from '../../utils/logger';
 import { withTransaction } from '../../utils/with-transaction';
 import { executeSkill } from '../../skills';
 import { goalConversationAgentDefinition } from '../../skills/goal-conversation';
+import type { GoalConversationAgentResult } from '../../skills/goal-conversation';
 import { collectGoalUploadedMaterialSummaries, clearGoalMaterialRankCache } from './goal-material-summaries.service';
-import { topicOwnerKey } from '../topic-pack/topic-pack.contract';
+import { topicOwnerKey, type TopicScopeDeclaration } from '../topic-pack/topic-pack.contract';
 import pathOrchestrator, { GoalPathRequest } from '../../coordinators/path.coordinator';
 import { buildGoalPathVisibleSummary } from './goal-path-visible-summary';
 import { derivePlannedOutline, deriveTriageHint, type LearnerLoadProfile, type TriageHint } from './path-planning-hints';
@@ -70,8 +70,8 @@ import {
 } from './goal-conversation.exit';
 import { getPathCompletionProjection } from './goal-conversation.path-projection';
 import { buildGoalConversationExt } from './goal-conversation.ext';
-import { buildClarificationShadowObservation } from './goal-clarification-contract';
-import { enforceClarificationConfirmationGate, enforceClarificationGate } from './goal-clarification-gate';
+import { buildClarificationShadowObservation, type ClarificationContract } from './goal-clarification-contract';
+import { enforceClarificationConfirmationGate, enforceClarificationGate, type GoalGateResponse } from './goal-clarification-gate';
 import learningService from './learning.service';
 import { bindGeneratingPath, kickPathGeneration, rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 import { createDomainEvent } from '../../events/contracts';
@@ -101,6 +101,135 @@ interface GoalConversationOptions {
   materialIds?: string[];
 }
 
+interface GoalMessageRecord {
+  role?: string;
+  content?: string;
+  time?: string;
+  meta?: Record<string, number>;
+  quickReplies?: unknown;
+  [key: string]: unknown;
+}
+
+interface StructuredGoalDataRecord {
+  learner?: { identity?: unknown; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+type GoalConversationData = {
+  messages?: GoalMessageRecord[];
+  collected?: Record<string, unknown>;
+  confidence?: number;
+  understanding?: Record<string, unknown>;
+  clarification?: unknown;
+  clarificationContractVersion?: number;
+  confirmedProposal?: Record<string, unknown> | null;
+  structuredData?: StructuredGoalDataRecord | null;
+  confidenceScores?: unknown;
+  motivationSignal?: unknown;
+  miFrames?: unknown;
+  stage?: string;
+  runtimeEnvelope?: unknown;
+  runtimeNextState?: unknown;
+  questions_to_ask?: unknown;
+  nextAction?: unknown;
+  proposalAction?: unknown;
+  convergenceWindowStartUserTurn?: number;
+  learningPath?: unknown;
+  pendingUserTurn?: unknown;
+  /** 专题边界快照（2026-12-07）：会话创建时写入，后续整包读改写时原样保留 */
+  topicScope?: TopicScopeDeclaration | null;
+  [key: string]: unknown;
+};
+
+type GoalConversationRow = {
+  id: string;
+  userId?: string;
+  description?: string;
+  stage?: string;
+  collectedData?: string | null;
+  learningPathId?: string | null;
+  revision?: number;
+  materialIds?: string | null;
+  /** 开放专题包归属（2026-12-07）：会话从专题入口发起时绑定的包 id，普通会话为空 */
+  topicPackId?: string | null;
+};
+
+interface GoalConversationEnvelope {
+  userVisible: string;
+  internal: {
+    core: {
+      conversationId?: string | null;
+      stage: string;
+      confidence: number;
+      isCompleted: boolean;
+      learningPath?: { id: string; status?: string } | null;
+      terminalKind?: string;
+      [key: string]: unknown;
+    };
+    ext?: {
+      goalConversation: {
+        understanding: Record<string, unknown>;
+        confirmedProposal?: Record<string, unknown> | null;
+        nextQuestions: unknown[];
+        quickReplies: unknown[];
+        collected?: Record<string, unknown>;
+        responseTriage?: ResponseTriage;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+}
+
+interface GoalConversationInternalsThis {
+  MAX_FORMAT_RETRIES: number;
+  resolveResponseTriageEnforcementMode(): Promise<ResponseTriageEnforcementMode>;
+  updateConversationLifecycle(
+    conversationId: string,
+    stage: 'understanding' | 'proposing' | 'ready' | 'completed',
+    options?: {
+      status?: string;
+      completedAt?: Date | null;
+      expectedRevision?: number;
+      appendMessage?: { role: 'user' | 'ai'; content: string } | Array<{ role: 'user' | 'ai'; content: string }>;
+      mutateCollectedData?: (data: Record<string, unknown>) => void;
+      learningPathId?: string | null;
+      learningPath?: { id: string; status?: string } | null;
+    }
+  ): Promise<boolean>;
+  buildConfirmedResult(
+    conversationId: string,
+    data: GoalConversationData,
+    learningPath: {
+      id: string;
+      status?: string;
+      lifecycle?: string | null;
+      canStartLearning?: boolean | null;
+    } | null
+  ): GoalConversationEnvelope;
+  rejudgeDeps(): GoalConversationRejudgeDeps;
+  recordConfirmationMetering(
+    currentData: Record<string, unknown>,
+    channel: 'flag' | 'text' | 'flag-vetoed-by-text',
+    refusalVetoed: boolean,
+    userReply: string
+  ): void;
+  resolveConcurrentConfirmation(conversationId: string, fallbackData: GoalConversationData): Promise<GoalConversationEnvelope>;
+  inferSubject(goal: string): string;
+  buildPlaceholderPromptTemplatePayload(
+    conversation: GoalConversationRow,
+    aiResponse: unknown,
+    existingPathId: string
+  ): unknown;
+  buildGoalPathRequest(
+    conversation: GoalConversationRow,
+    aiResponse: unknown,
+    existingPathId?: string,
+    systemPromptOverrides?: GoalConversationOptions['systemPromptOverrides']
+  ): Promise<GoalPathRequest>;
+}
+
 
 /**
  * 问题穿透对话系统设计 V2：
@@ -111,18 +240,19 @@ interface GoalConversationOptions {
  * 4. 用户参与：方案轮廓先确认，再生成详细路径
  */
 
-export async function reopenCompletedWithoutPathImpl(this: any, 
-    conversation: any,
-    completedData: Record<string, any>,
+export async function reopenCompletedWithoutPathImpl(this: unknown,
+    conversation: GoalConversationRow,
+    completedData: GoalConversationData,
     userId: string
   ) {
+    const self = this as unknown as GoalConversationInternalsThis;
     const hasProposal = Boolean(completedData?.confirmedProposal);
     const nextStage = hasProposal ? 'proposing' : 'understanding';
-    await this.updateConversationLifecycle(conversation.id, nextStage, {
+    await self.updateConversationLifecycle(conversation.id, nextStage, {
       status: 'active',
       completedAt: null,
       expectedRevision: conversation.revision,
-      mutateCollectedData: (data) => {
+      mutateCollectedData: (data: Record<string, unknown>) => {
         clearGoalTerminal(data);
         data.reopenedAt = new Date().toISOString();
       },
@@ -141,14 +271,15 @@ export async function reopenCompletedWithoutPathImpl(this: any,
 
 
   /** 确认推进（UI flag / 打字裁决两通道共用出口）。saveUserTurn 控制用户消息是否由 appendMessage 落库（两通道都是回合前未落 → true）。 */
-export async function advanceConfirmedProposalImpl(this: any, 
+export async function advanceConfirmedProposalImpl(this: unknown,
     conversationId: string,
-    conversation: any,
+    conversation: GoalConversationRow,
     userReply: string,
     options: GoalConversationOptions | undefined,
-    data: Record<string, any>,
+    data: GoalConversationData,
     saveUserTurn: boolean,
-  ): Promise<any> {
+  ): Promise<GoalConversationEnvelope> {
+    const self = this as unknown as GoalConversationInternalsThis;
     const understanding = data.understanding || {};
 
     // 幂等快路径（审计 §1.4）：该对话已确认过（并发重试/双击的第二次请求）→
@@ -156,7 +287,7 @@ export async function advanceConfirmedProposalImpl(this: any,
     if (conversation.learningPathId) {
       const existingPath = await getPathCompletionProjection(conversation.learningPathId);
       if (existingPath) {
-        return this.buildConfirmedResult(conversationId, data, {
+        return self.buildConfirmedResult(conversationId, data, {
           id: existingPath.id,
           status: existingPath.status,
           lifecycle: existingPath.lifecycle,
@@ -169,7 +300,7 @@ export async function advanceConfirmedProposalImpl(this: any,
     //    把分诊结论作为待确认项写回 collectedData.responseTriagePending，保持可手动推进。
     //    再次确认（responseTriagePending 已存在）即放行，走下方原路径生成逻辑。
     //    默认 advisory 下此分支不进入，现有行为零变化。
-    const triageMode = await this.resolveResponseTriageEnforcementMode();
+    const triageMode = await self.resolveResponseTriageEnforcementMode();
     const storedTriage = resolveResponseTriageFromCollectedData(data);
     const triagePending = (data as Record<string, unknown>)[RESPONSE_TRIAGE_PENDING_KEY];
 
@@ -184,19 +315,19 @@ export async function advanceConfirmedProposalImpl(this: any,
     if (isHardBlockResponseTriage(hardBlockTriage, understanding)) {
       // #213：拒绝文案随终局落库（user 回合 + ai 拒绝回合同笔原子写入）。此前文案
       // 只进返回值，重载后用户只看到自己那句确认，无从知道为什么没生成路径。
-      await this.updateConversationLifecycle(conversationId, 'completed', {
+      await self.updateConversationLifecycle(conversationId, 'completed', {
         status: 'completed',
             appendMessage: [
               ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
               { role: 'ai' as const, content: buildHardBlockMessage(hardBlockTriage) },
             ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData[RESPONSE_TRIAGE_KEY] = hardBlockTriage;
           delete currentData[RESPONSE_TRIAGE_PENDING_KEY];
           markGoalTerminal(currentData, 'hard_blocked');
         },
       });
-      logger.info('[goal-conversation] 分诊硬阻断：不生成学习路径', { conversationId, mode: hardBlockTriage.mode, confidence: hardBlockTriage.confidence, platformJudgment: (understanding as any)?.platform_judgment ?? (understanding as any)?.platformJudgment ?? null });
+      logger.info('[goal-conversation] 分诊硬阻断：不生成学习路径', { conversationId, mode: hardBlockTriage.mode, confidence: hardBlockTriage.confidence, platformJudgment: understanding?.platform_judgment ?? understanding?.platformJudgment ?? null });
       return buildHardBlockResult({ conversationId, understanding, confidence: data.confidence || 0, collected: data.collected || {} }, hardBlockTriage);
     }
 
@@ -215,14 +346,14 @@ export async function advanceConfirmedProposalImpl(this: any,
       };
       const gatedLine = buildTriageAdvisoryLine(pendingTriage).trim();
       const gatedVisible = `${gatedLine}\n\n若仍希望直接生成学习路径，请再次确认；也可以先补充说明，我们再一起调整方向。`;
-      await this.updateConversationLifecycle(conversationId, 'proposing', {
+      await self.updateConversationLifecycle(conversationId, 'proposing', {
         status: 'active',
         // #213：gated 提示同样落库（旧模式只落 user 回合，重载后提示消失）。
         appendMessage: [
           ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
           { role: 'ai' as const, content: gatedVisible },
         ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData[RESPONSE_TRIAGE_KEY] = storedTriage;
           currentData[RESPONSE_TRIAGE_PENDING_KEY] = pendingTriage;
         },
@@ -259,13 +390,13 @@ export async function advanceConfirmedProposalImpl(this: any,
     });
     if (clarification.blocked && clarification.prompt) {
       const prompt = clarification.prompt;
-      await this.updateConversationLifecycle(conversationId, 'understanding', {
+      await self.updateConversationLifecycle(conversationId, 'understanding', {
         status: 'active',
         appendMessage: [
           ...(saveUserTurn ? [{ role: 'user' as const, content: userReply }] : []),
           { role: 'ai', content: prompt },
         ],
-        mutateCollectedData: (currentData) => {
+        mutateCollectedData: (currentData: Record<string, unknown>) => {
           currentData.confirmedProposal = null;
           clearGoalTerminal(currentData);
         },
@@ -280,7 +411,7 @@ export async function advanceConfirmedProposalImpl(this: any,
     }
 
     try {
-      const { bound, placeholderPath, runId, seedResult } = await bindGeneratingPath(this.rejudgeDeps(), {
+      const { bound, placeholderPath, runId, seedResult } = await bindGeneratingPath(self.rejudgeDeps(), {
         conversation,
         data,
         appendMessage: saveUserTurn ? { role: 'user', content: userReply } : undefined,
@@ -288,7 +419,7 @@ export async function advanceConfirmedProposalImpl(this: any,
         // 同意计量落库（拍板 #2，2026-10-08）：flag=按钮通道 / text=自然语言确认（UI 标志 or 模型 confirmIntent）；
         // 计数口径 SELECT json_extract(collectedData,'$.lastConfirmation.channel'), COUNT(*)
         onBound: (currentData) => {
-          this.recordConfirmationMetering(
+          self.recordConfirmationMetering(
             currentData,
             options?.confirmProposal === true ? 'flag' : 'text',
             false,
@@ -301,10 +432,10 @@ export async function advanceConfirmedProposalImpl(this: any,
 
       if (!bound) {
         // 落败方：bindGeneratingPath 已删除本请求的占位路径（#212），直接复用赢家已绑定的路径
-        return this.resolveConcurrentConfirmation(conversationId, data);
+        return self.resolveConcurrentConfirmation(conversationId, data);
       }
 
-      await kickPathGeneration(this.rejudgeDeps(), {
+      await kickPathGeneration(self.rejudgeDeps(), {
         conversation,
         seedResult,
         pathId: placeholderPath.id,
@@ -337,10 +468,12 @@ export async function advanceConfirmedProposalImpl(this: any,
     }
   }
 
-export async function createGeneratingPlaceholderPathImpl(this: any, conversation: any, aiResponse: any) {
-    const understanding = getGoalExt(aiResponse.internal).understanding || {};
-    const realGoal = understanding.real_problem || conversation.description;
-    const subject = this.inferSubject(realGoal);
+export async function createGeneratingPlaceholderPathImpl(this: unknown, conversation: GoalConversationRow, aiResponse: unknown) {
+    const self = this as unknown as GoalConversationInternalsThis;
+    const response = aiResponse as GoalConversationAgentResult;
+    const understanding = getGoalExt(response.internal).understanding || {};
+    const realGoal = (understanding.real_problem as string | undefined) || (conversation.description as string);
+    const subject = self.inferSubject(realGoal);
     // description 面向学习者（生成失败时这条占位会长期留在列表/学习台）：
     // real_problem 是第三人称内部分析（实测「…他都拿不准…本人…」），学习者口径取 surface_goal
     // （用户原话），无则退回对话描述（2026-10-12 走查）
@@ -353,15 +486,15 @@ export async function createGeneratingPlaceholderPathImpl(this: any, conversatio
     // 标题不掺状态词，失败态也不会自相矛盾。
     const title = '个性化学习路径';
     const pathId = `lp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    const promptTemplatePayload = this.buildPlaceholderPromptTemplatePayload(conversation, aiResponse, pathId);
+    const promptTemplatePayload = self.buildPlaceholderPromptTemplatePayload(conversation, response, pathId);
 
     return prisma.learning_paths.create({
       data: {
         id: pathId,
-        userId: conversation.userId,
+        userId: conversation.userId as string,
         title,
         name: title,
-        description: learnerFacingDescription,
+        description: learnerFacingDescription as string,
         subject,
         status: 'generating',
         difficulty: 'beginner',
@@ -378,14 +511,15 @@ export async function createGeneratingPlaceholderPathImpl(this: any, conversatio
   /**
    * 调用AI生成回复
    */
-export async function callAIImpl(this: any, 
+export async function callAIImpl(this: unknown,
     conversationId: string,
     userInput: string,
     isFirst: boolean,
     userId?: string,
     options?: GoalConversationOptions,
     callOptions?: { excludeTrailingUserInput?: boolean }
-  ) {
+  ): Promise<GoalGateResponse> {
+    const self = this as unknown as GoalConversationInternalsThis;
     const startTime = Date.now();
 
     try {
@@ -397,17 +531,17 @@ export async function callAIImpl(this: any,
         throw new Error(`目标会话不存在: ${conversationId}`);
       }
 
-      const data = JSON.parse(conversation.collectedData || '{}');
+      const data = JSON.parse(conversation.collectedData || '{}') as GoalConversationData;
       // 显式挂载资料（资料跟路径生成走）：列非 null（含 []）=显式口径，summaries 只取挂载项；
       // null=存量/VL 语义，继续按资料库自动排序选取。
       const explicitMaterialIds = parseConversationMaterialIds(conversation.materialIds);
-      const rawHistory = data.messages || [];
+      const rawHistory: GoalMessageRecord[] = data.messages || [];
       // 落库/调用解耦（#160）：本轮用户消息在 callAI 之前已落库，若原样当历史喂入，
       // 同一句输入会既走 input 又出现在历史最后一条（重复喂给模型）。调用方声明后剔除。
-      const history = callOptions?.excludeTrailingUserInput
-        ? stripTrailingUserInput(rawHistory, userInput)
+      const history: GoalMessageRecord[] = callOptions?.excludeTrailingUserInput
+        ? stripTrailingUserInput(rawHistory, userInput) as GoalMessageRecord[]
         : rawHistory;
-      const previousState = buildPreviousState(data, conversation.stage);
+      const previousState = buildPreviousState(data, conversation.stage as string);
       const previousUnderstanding = previousState.understanding || data.understanding || {};
 
       // 契约 contextMode：'full'（全量 + state-first）/ 'recent'（仅最近 RECENT_CONTEXT_LIMIT 条）。
@@ -419,7 +553,7 @@ export async function callAIImpl(this: any,
       // 本链只提供原始 context（previousState + 可见历史）。缺键打 warn，不阻断。
       try {
         const { checkAgentSandboxRefsFromContext } = await import('../security/sandbox-resolver.service');
-        const historyItems = selectedHistory.map((msg: any) => ({
+        const historyItems = selectedHistory.map((msg) => ({
           role: msg.role === 'user' ? 'user' : 'assistant',
           content: String(msg.content || ''),
         }));
@@ -444,14 +578,14 @@ export async function callAIImpl(this: any,
       const aiResponse = await executeSkill(goalConversationAgentDefinition, {
         input: userInput,
         userId: userId || 'anonymous',
-        conversationHistory: selectedHistory.map((msg: any) => ({
+        conversationHistory: selectedHistory.map((msg) => ({
           role: msg.role === 'user' ? 'user' : 'assistant',
-          content: msg.content
+          content: msg.content as string
         })),
         previousUnderstanding,
         previousStage: previousState.stage || data.stage || conversation.stage,
         previousState,
-        maxFormatRetries: this.MAX_FORMAT_RETRIES,
+        maxFormatRetries: self.MAX_FORMAT_RETRIES,
         confirmProposal: options?.confirmProposal === true,
         systemPromptOverride: options?.systemPromptOverrides?.goalAgent,
         // 已上传资料清单（元信息 + 理解摘要）：让 goal-agent 知道用户提供了什么、资料讲什么，
@@ -464,7 +598,7 @@ export async function callAIImpl(this: any,
           ...(conversation.topicPackId ? { topicOwnerKey: topicOwnerKey(conversation.topicPackId) } : {})
         }),
         // 专题边界（2026-12-07）：会话创建时快照在 collectedData.topicScope，供模型跳过泛化澄清。
-        topicScope: (data as any)?.topicScope || null
+        topicScope: data.topicScope || null
       }, {
         // 会话标识进 envelope（与教学链 A6 同模式）：此前只有 SSE 流式路由在 ALS 注入
         // conversationId，非流式路径（API 直连/驱动）恒 null → prompt_call_logs 缺值、
@@ -474,7 +608,7 @@ export async function callAIImpl(this: any,
           principal: { userId: userId || 'anonymous' },
           session: { sessionId: conversationId, conversationId },
         },
-      });
+      }) as GoalConversationAgentResult;
 
         logger.debug('AI响应', {
         contextMode,
@@ -489,10 +623,13 @@ export async function callAIImpl(this: any,
         structuredOutputValid: getStructuredOutputValid(aiResponse)
       });
 
-      return aiResponse;
+      return aiResponse as unknown as GoalGateResponse;
 
-    } catch (error: any) {
-      if (error?.message === 'STRUCTURED_OUTPUT_INVALID' || error?.code === 'STRUCTURED_OUTPUT_INVALID') {
+    } catch (error) {
+      const errorLike = error && typeof error === 'object'
+        ? error as { message?: unknown; code?: unknown }
+        : null;
+      if (errorLike?.message === 'STRUCTURED_OUTPUT_INVALID' || errorLike?.code === 'STRUCTURED_OUTPUT_INVALID') {
         throw error;
       }
       logger.error('AI调用失败:', error);
@@ -504,7 +641,7 @@ export async function callAIImpl(this: any,
    * 保存消息到历史
    */
 
-export async function saveMessageImpl(this: any, conversationId: string, role: string, content: string, meta?: Record<string, number> | null, extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }) {
+export async function saveMessageImpl(this: unknown, conversationId: string, role: string, content: string, meta?: Record<string, number> | null, extra?: { quickReplies?: unknown; idempotentUserTurn?: boolean }) {
     // 乐观锁：messages/collectedData 是整包 JSON 读改写，同一会话的并发提交
     // （双击/重试）会互相覆盖丢消息。以 revision 条件更新，冲突时重读重放。
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -515,10 +652,11 @@ export async function saveMessageImpl(this: any, conversationId: string, role: s
         throw new Error(`目标会话不存在: ${conversationId}`);
       }
 
-      const data = JSON.parse(conversation.collectedData || '{}');
+      const data = JSON.parse(conversation.collectedData || '{}') as GoalConversationData;
       data.messages = data.messages || [];
+      const messages = data.messages;
       const sanitizedContent = sanitizeVisibleContent(content);
-      const lengthBeforeIdempotency = data.messages.length;
+      const lengthBeforeIdempotency = messages.length;
       let shouldAppend = true;
       if (extra?.idempotentUserTurn && role === 'user') {
         shouldAppend = resolveUserTurnAppend(data, sanitizedContent);
@@ -526,11 +664,11 @@ export async function saveMessageImpl(this: any, conversationId: string, role: s
       if (!shouldAppend) {
         // 本回合用户消息此前已落库（重试）：无需追加；仅当同时丢弃了上一回合未交付的
         // AI 回复、确实改动了 messages 时才需要写回。
-        if (data.messages.length === lengthBeforeIdempotency) return;
+        if (messages.length === lengthBeforeIdempotency) return;
       } else {
         // P2-14：快捷补充随消息持久化（渲染时随历史消息一起回来，刷新不再只剩输入框）
         const quickReplies = normalizeQuickReplies(extra?.quickReplies);
-        data.messages.push({
+        messages.push({
           role,
           content: sanitizedContent,
           time: new Date().toISOString(),
@@ -545,7 +683,7 @@ export async function saveMessageImpl(this: any, conversationId: string, role: s
         where: { id: conversationId, revision: conversation.revision },
         data: {
           collectedData: JSON.stringify(data),
-          messages: JSON.stringify(data.messages),
+          messages: JSON.stringify(messages),
           revision: { increment: 1 }
         }
       });
@@ -557,11 +695,11 @@ export async function saveMessageImpl(this: any, conversationId: string, role: s
   /**
    * 更新收集的数据 - 问题穿透模式（新格式）
    */
-export async function updateCollectedDataImpl(this: any, conversationId: string, aiResponse: {
+export async function updateCollectedDataImpl(this: unknown, conversationId: string, aiResponse: {
     userVisible: string;
-    internal: any;
-    runtimeEnvelope?: any;
-  }): Promise<any> {
+    internal: unknown;
+    runtimeEnvelope?: unknown;
+  }): Promise<GoalConversationData> {
     // 乐观锁：与 saveMessage 同理，防止并发回合互相覆盖 collectedData
     for (let attempt = 0; attempt < 3; attempt++) {
     const conversation = await prisma.goal_conversations.findUnique({
@@ -571,7 +709,7 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
       throw new Error(`目标会话不存在: ${conversationId}`);
     }
 
-    const data = JSON.parse(conversation.collectedData || '{}');
+    const data = JSON.parse(conversation.collectedData || '{}') as GoalConversationData;
 
     const core = getCore(aiResponse.internal);
     const goalExt = getGoalExt(aiResponse.internal);
@@ -592,7 +730,7 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     // 需要用户显式知情时走 gated 模式（那是产品化的确认闸门，不是静默附加）。
     const responseTriage = triageGoalResponse({
       ...data.understanding,
-      clarification: (data as Record<string, unknown>).clarification,
+      clarification: data.clarification,
     });
     data[RESPONSE_TRIAGE_KEY] = responseTriage;
 
@@ -600,9 +738,10 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     data.stage = stage;
 
     // 统一运行契约：落盘最近一次 envelope 快照（state-refresh nextState）
-    if (aiResponse.runtimeEnvelope) {
-      data.runtimeEnvelope = aiResponse.runtimeEnvelope;
-      const nextState = aiResponse.runtimeEnvelope?.contextUpdate?.nextState;
+    const runtimeEnvelope = aiResponse.runtimeEnvelope as { contextUpdate?: { nextState?: unknown } } | null | undefined;
+    if (runtimeEnvelope) {
+      data.runtimeEnvelope = runtimeEnvelope;
+      const nextState = runtimeEnvelope?.contextUpdate?.nextState;
       if (nextState && typeof nextState === 'object') {
         data.runtimeNextState = nextState;
       }
@@ -633,7 +772,7 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     // understanding——否则顶部步骤条写「澄清问题」、底部已弹出确认条，用户不知道是该继续答
     // 还是点确认。首轮 proposal 是允许的（exploratory 首轮可直接给起步提案），不走此补丁。
     const userMessageCount = Array.isArray(data.messages)
-      ? data.messages.filter((m: any) => m?.role === 'user').length
+      ? data.messages.filter((m) => m?.role === 'user').length
       : 0;
     // 显式清空（用户大幅转向）：旧草稿已在上面被置 null；这里跳过自动提升，并把收敛
     // 窗口起点重置到当前轮，避免第 6 轮转向后被立即判“超时”。一次会话只允许一次重置
@@ -716,21 +855,22 @@ export async function updateCollectedDataImpl(this: any, conversationId: string,
     }
   }
 
-export async function buildGoalPathRequestImpl(this: any, 
-    conversation: any,
-    aiResponse: any,
+export async function buildGoalPathRequestImpl(this: unknown,
+    conversation: GoalConversationRow,
+    aiResponse: unknown,
     existingPathId?: string,
     systemPromptOverrides?: GoalConversationOptions['systemPromptOverrides']
   ): Promise<GoalPathRequest> {
-    const data = JSON.parse(conversation.collectedData);
-    const goalExt = getGoalExt(aiResponse.internal);
+    const data = JSON.parse(conversation.collectedData as string) as GoalConversationData;
+    const response = aiResponse as GoalConversationAgentResult;
+    const goalExt = getGoalExt(response.internal);
     const understanding = goalExt.understanding || data.understanding || {};
     const confirmedProposal = goalExt.confirmedProposal ?? data.confirmedProposal ?? null;
     // 响应分诊（纯函数）：透传进 GoalPathRequest.responseTriage（仅类型/透传，不改 path 生成逻辑）。
     const responseTriage = resolveResponseTriageFromCollectedData(data)
       || triageGoalResponse({
         ...understanding,
-        clarification: goalExt.clarification ?? (data as Record<string, unknown>).clarification,
+        clarification: goalExt.clarification ?? data.clarification,
       });
     // 路径体量分诊（2026-10-29）：把 understanding 的阻塞类型 × 复现性翻译成 Path 层
     // 真正消费的 `{ transferable, recurrence }`。此前只算 responseTriage（mode 轴），
@@ -740,11 +880,11 @@ export async function buildGoalPathRequestImpl(this: any,
     );
     const conversationHistory = Array.isArray(data.messages)
       ? data.messages
-          .map((message: any) => ({
+          .map((message) => ({
             role: message?.role === 'user' ? 'user' : 'assistant',
             content: typeof message?.content === 'string' ? message.content : ''
           }))
-          .filter((message: { role: string; content: string }) => message.content)
+          .filter((message) => message.content)
       : [];
 
     // 配置式值流转（P1 试点）：按 routings 表 goal 阶段（goal-agent 及其下辖 skill）交付行
@@ -768,9 +908,9 @@ export async function buildGoalPathRequestImpl(this: any,
         collected: data.collected || {},
       }),
       // goal skill 产出的结构化画像透传（learner.identity/learning_context 等），供 path-planning scenario 判定
-      structuredData: (data as any)?.structuredData || null,
+      structuredData: (data.structuredData || null) as Record<string, unknown> | null,
       conversationHistory,
-      finalUserVisible: aiResponse.userVisible || null,
+      finalUserVisible: response.userVisible || null,
       // 虚拟学习者负荷画像（会话创建时写入 collectedData）；真实用户缺失 → null，
       // path.coordinator 的体量推导与今天完全一致。
       learnerLoadProfile: resolveLearnerLoadProfileFromCollectedData(data),
@@ -780,22 +920,23 @@ export async function buildGoalPathRequestImpl(this: any,
       // 响应分诊结论（advisory 默认；path 侧仅类型透传，不改变生成逻辑）
       responseTriage,
       // 澄清契约（2026-11-20 Phase 2）：Goal 的第一性产物，Path 直接读它而不是身份标签。
-      clarification: goalExt.clarification ?? (data as any)?.clarification ?? null,
+      clarification: (goalExt.clarification ?? data.clarification ?? null) as ClarificationContract | null,
       // 体量分诊（transferable × recurrence）：path.coordinator 写进 normalizedInput.triage，
       // 由 derivePlanningHints 消费；缺失时下游行为与今天完全一致。
       triageHint,
       // 开放专题包（2026-12-07）：会话归属 + 边界声明快照（创建时写入 collectedData.topicScope）。
       // 未携带 topicPackId 的普通会话两个键都不出现，载荷与今天逐键相同。
       ...(conversation.topicPackId ? { topicPackId: String(conversation.topicPackId) } : {}),
-      ...((data as any)?.topicScope ? { topicScope: (data as any).topicScope } : {}),
+      ...(data.topicScope ? { topicScope: data.topicScope } : {}),
       systemPromptOverrides: systemPromptOverrides?.pathAgent
         ? { pathAgent: systemPromptOverrides.pathAgent }
         : undefined,
     };
   }
 
-export async function buildPlaceholderPromptTemplatePayloadImpl(this: any, conversation: any, aiResponse: any, existingPathId: string) {
-    const goalPathRequest = await this.buildGoalPathRequest(conversation, aiResponse, existingPathId);
+export async function buildPlaceholderPromptTemplatePayloadImpl(this: unknown, conversation: GoalConversationRow, aiResponse: unknown, existingPathId: string) {
+    const self = this as unknown as GoalConversationInternalsThis;
+    const goalPathRequest = await self.buildGoalPathRequest(conversation, aiResponse, existingPathId);
 
     return {
       source: 'goal',
@@ -819,13 +960,14 @@ export async function buildPlaceholderPromptTemplatePayloadImpl(this: any, conve
   /**
    * 生成学习路径 - 基于真问题（新格式：从 internal 读取数据）
    */
-export async function generateLearningPathImpl(this: any, 
-    conversation: any,
-    aiResponse: any,
+export async function generateLearningPathImpl(this: unknown,
+    conversation: GoalConversationRow,
+    aiResponse: unknown,
     systemPromptOverrides?: GoalConversationOptions['systemPromptOverrides']
   ) {
+    const self = this as unknown as GoalConversationInternalsThis;
     try {
-      const request = await this.buildGoalPathRequest(
+      const request = await self.buildGoalPathRequest(
         conversation,
         aiResponse,
         conversation.learningPathId || undefined,
@@ -853,7 +995,7 @@ export async function generateLearningPathImpl(this: any,
       }
       const learningPath = await pathOrchestrator.generateFromGoal(request);
 
-      const goalExt = getGoalExt(aiResponse.internal);
+      const goalExt = getGoalExt((aiResponse as { internal?: unknown }).internal);
       const understanding = goalExt.understanding || {};
       const structuredData = goalExt.structuredData || null;
 
@@ -876,7 +1018,7 @@ export async function generateLearningPathImpl(this: any,
   /**
     * 推断学科
     */
-export function inferSubjectImpl(this: any, goal: string): string {
+export function inferSubjectImpl(this: unknown, goal: string): string {
     if (!goal) return '综合';
     
     const keywords = {

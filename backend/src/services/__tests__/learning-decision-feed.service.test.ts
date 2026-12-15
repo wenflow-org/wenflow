@@ -2,11 +2,13 @@ import { LearningDecisionFeedService } from '../learner/LearningDecisionFeedServ
 
 const service = new LearningDecisionFeedService()
 
+type DecisionFeedInput = Parameters<LearningDecisionFeedService['build']>[0]
+
 const baseInput = () => ({
-  paths: [] as any[],
-  sessions: [] as any[],
-  learnerSnapshot: null as any,
-  summary: null as any
+  paths: [] as DecisionFeedInput['paths'],
+  sessions: [] as DecisionFeedInput['sessions'],
+  learnerSnapshot: null as DecisionFeedInput['learnerSnapshot'],
+  summary: null as DecisionFeedInput['summary']
 })
 
 describe('LearningDecisionFeedService', () => {
@@ -100,7 +102,7 @@ describe('LearningDecisionFeedService', () => {
       knowledgeMemory: {
         globalSignals: { fragileConcepts: ['列表索引'], strugglingConcepts: ['循环边界'] }
       }
-    }
+    } as unknown as DecisionFeedInput['learnerSnapshot']
 
     const cards = service.build(input)
     const card = cards.find((c) => c.kind === 'concept-watch')
@@ -144,7 +146,7 @@ describe('LearningDecisionFeedService', () => {
     const input = baseInput()
     input.summary = {
       global: { stateLevel: 'recover', fatigueLevel: 'high', warningLevel: 'warning', hasWarnings: true }
-    }
+    } as unknown as DecisionFeedInput['summary']
 
     const cards = service.build(input)
     const card = cards.find((c) => c.kind === 'pace')
@@ -159,7 +161,7 @@ describe('LearningDecisionFeedService', () => {
     const input = baseInput()
     input.summary = {
       global: { stateLevel: 'recover', fatigueLevel: 'low', warningLevel: 'warning', hasWarnings: true }
-    }
+    } as unknown as DecisionFeedInput['summary']
 
     const cards = service.build(input)
     expect(cards.some((c) => c.kind === 'pace')).toBe(false)
@@ -169,7 +171,7 @@ describe('LearningDecisionFeedService', () => {
     const input = baseInput()
     input.summary = {
       global: { stateLevel: 'balanced', fatigueLevel: 'low', warningLevel: 'critical', hasWarnings: true }
-    }
+    } as unknown as DecisionFeedInput['summary']
 
     const cards = service.build(input)
     expect(cards.some((c) => c.kind === 'pace')).toBe(true)

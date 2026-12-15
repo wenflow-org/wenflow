@@ -47,7 +47,7 @@ import {
 import { logger } from '../../utils/logger';
 import { normalizeConceptKey } from '../../services/memory/memory-trace.service';
 import { reviewPlanService } from '../../services/memory/review-plan.service';
-import { resolveUserSimulatedNow } from '../../services/virtual-lab/simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
 import {
   conceptConsolidatorService,
   CONSOLIDATION_AUDIT_PROJECTION_SCOPE,
@@ -85,12 +85,19 @@ async function ensureAdmin(userId?: string) {
   return checkIsAdmin(userId);
 }
 
+function parseAmbiguousPair(item: unknown): { a: string; b: string } {
+  const record = item && typeof item === 'object' ? item as { a?: unknown; b?: unknown } : {};
+  return { a: String(record.a || '').trim(), b: String(record.b || '').trim() };
+}
+
 /**
  * 待审队列深度（outlet D，任务书拍板口径）：人审队列待办条数 =
  * review 档建议数（近形/语义近义，需人判断）+ ambiguous 对数 + 散键清理建议数。
  * auto 档不进队列（预闸门自动执行，无需人工）。
  */
-function pendingReviewQueueDepth(audit: ConceptConsolidationAudit | null): number {
+function pendingReviewQueueDepth(
+  audit: Pick<ConceptConsolidationAudit, 'proposals' | 'ambiguous' | 'dropCandidates'> | null
+): number {
   if (!audit) return 0;
   const reviewProposals = classifyProposals(audit.proposals ?? []).filter((item) => item.track === 'review');
   return reviewProposals.length + (audit.ambiguous?.length ?? 0) + (audit.dropCandidates?.length ?? 0);
@@ -450,7 +457,7 @@ router.get('/', async (req, res, next) => {
         }),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -512,7 +519,7 @@ router.get('/:userId', async (req, res, next) => {
     ]);
     // 归并凭据视图（按次留档，权威）：界面据此判断"还能不能回滚"，
     // 而不是看审计 blob 的滚动窗口——窗口外的旧归并同样可以回滚。
-    const mergeCredentials = await conceptConsolidatorService
+    const mergeCredentials: AppliedConceptMerge[] = await conceptConsolidatorService
       .listAppliedMerges(userId, { includeRolledBack: true })
       .catch(() => [] as AppliedConceptMerge[]);
     const toMergeView = (merge: AppliedConceptMerge) => ({
@@ -534,7 +541,7 @@ router.get('/:userId', async (req, res, next) => {
     };
 
     // alias 式归并（S3 非破坏策略）：凭据独立留档，回滚语义不同（还原 conceptId + 删别名，不重建行）
-    const aliasCredentials = await conceptConsolidatorService
+    const aliasCredentials: AppliedConceptAliasMerge[] = await conceptConsolidatorService
       .listAppliedAliasMerges(userId, { includeRolledBack: true })
       .catch(() => [] as AppliedConceptAliasMerge[]);
     const toAliasView = (merge: AppliedConceptAliasMerge) => ({
@@ -649,7 +656,7 @@ router.get('/:userId', async (req, res, next) => {
         },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -681,7 +688,7 @@ router.get('/:userId/candidates', async (req, res, next) => {
       listUserMemoryTraces(userId),
     ]);
     const auditForDepth = candidates
-      ? { proposals: candidates.proposals, ambiguous: candidates.ambiguous, dropCandidates: candidates.dropCandidates, rejected: candidates.rejected } as ConceptConsolidationAudit
+      ? { proposals: candidates.proposals, ambiguous: candidates.ambiguous, dropCandidates: candidates.dropCandidates, rejected: candidates.rejected }
       : null;
     res.json({
       success: true,
@@ -701,7 +708,7 @@ router.get('/:userId/candidates', async (req, res, next) => {
         },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -732,7 +739,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
       : [];
     const ambiguous = Array.isArray(req.body?.ambiguous)
       ? req.body.ambiguous
-        .map((item: any) => ({ a: String(item?.a || '').trim(), b: String(item?.b || '').trim() }))
+        .map(parseAmbiguousPair)
         .filter((item: { a: string; b: string }) => item.a && item.b)
       : [];
     const drops = Array.isArray(req.body?.drops)
@@ -747,7 +754,7 @@ router.post('/:userId/apply', validateBody(memoryReviewSelectionBodySchema), asy
     }
     const result = await conceptConsolidatorService.applyConfirmed(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -773,7 +780,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
       : [];
     const ambiguous = Array.isArray(req.body?.ambiguous)
       ? req.body.ambiguous
-        .map((item: any) => ({ a: String(item?.a || '').trim(), b: String(item?.b || '').trim() }))
+        .map(parseAmbiguousPair)
         .filter((item: { a: string; b: string }) => item.a && item.b)
       : [];
     const drops = Array.isArray(req.body?.drops)
@@ -786,7 +793,7 @@ router.post('/:userId/reject', validateBody(memoryReviewSelectionBodySchema), as
     if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rejectProposals(userId, { canonicals, ambiguous, drops });
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -817,7 +824,7 @@ router.post('/:userId/rollback', validateBody(memoryReviewRollbackBodySchema), a
     if (!user) throw new NotFoundError('用户不存在');
     const result = await conceptConsolidatorService.rollbackMerge(userId, canonicals);
     res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
@@ -845,7 +852,7 @@ router.post('/:userId/recompute', async (req, res, next) => {
       force: true,
     });
     res.json({ success: true, data: { audit } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;

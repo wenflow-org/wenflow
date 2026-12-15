@@ -22,10 +22,17 @@ export interface EpistemicGrounding {
 }
 
 export interface EpistemicGroundingInput {
-  learner: Record<string, any>;
-  currentTask?: { title?: string | null; description?: string | null } | null;
+  learner: Record<string, unknown>;
+  currentTask?: {
+    title?: string | null;
+    description?: string | null;
+    milestoneTitle?: string | null;
+    acceptanceCriteria?: string | null;
+  } | null;
   knowledgeSnapshot?: Array<{ name: string; status?: string; progress?: number }>;
-  previousLearnerState?: Record<string, any> | null;
+  previousLearnerState?: Record<string, unknown> | null;
+  /** 派生调用路由身份（调用链用于解析用户自有 provider） */
+  routingUserId?: string;
   /** 编排层受控错误指令（decideControlledError 采样命中时传入，判决必须服从） */
   forcedCorrectness?: { forced: boolean; targetConcept: string | null; hint: string | null } | null;
   /** 工作记忆超载信号（2026-11-21）：overloaded=true 时判决必须为未接住 */
@@ -49,19 +56,23 @@ export interface EpistemicGroundingInput {
   } | null;
 }
 
-function clamp01(value: any, fallback: number): number {
+function clamp01(value: unknown, fallback: number): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(1, num));
 }
 
-function safeText(value: any): string {
+function safeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeGrounding(parsed: any): EpistemicGrounding {
-  const g = parsed?.epistemicGrounding && typeof parsed.epistemicGrounding === 'object'
-    ? parsed.epistemicGrounding
+function normalizeGrounding(parsed: unknown): EpistemicGrounding {
+  const parsedRecord = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown>
+    : {};
+  const rawGrounding = parsedRecord.epistemicGrounding;
+  const g = rawGrounding && typeof rawGrounding === 'object' && !Array.isArray(rawGrounding)
+    ? rawGrounding as Record<string, unknown>
     : {};
   return {
     sampledCorrectness: typeof g.sampledCorrectness === 'boolean' ? g.sampledCorrectness : false,
@@ -97,16 +108,16 @@ function buildUserPayload(input: EpistemicGroundingInput) {
   // 2026-11-08 全 skill 缓存调查修正：概念数组此前被放在**索引 2/3**（注释却写"移到 payload 尾部"，
   // 与实现不符），每一个概念数组一变就把其后的 knowledgeSnapshot/previousLearnerState/visibleContext
   // 的 KV 前缀全部打断。现真正下沉到易变尾部，稳定段由 2 键扩到 3 键（learner→currentTask→knowledgeSnapshot）。
-  const learnerSrc = (input.learner && typeof input.learner === 'object' ? input.learner : {}) as Record<string, any>;
+  const learnerSrc: Record<string, unknown> = input.learner && typeof input.learner === 'object' ? input.learner : {};
   const { knownConcepts, struggleConcepts, ...learnerRest } = learnerSrc;
   const learnerProfileSrc = learnerRest.profile && typeof learnerRest.profile === 'object'
-    ? { ...(learnerRest.profile as Record<string, any>) }
+    ? { ...(learnerRest.profile as Record<string, unknown>) }
     : null;
   if (learnerProfileSrc) {
     delete learnerProfileSrc.knownConcepts;
     delete learnerProfileSrc.struggleConcepts;
   }
-  const stableLearner: Record<string, any> = { ...learnerRest };
+  const stableLearner: Record<string, unknown> = { ...learnerRest };
   if (learnerProfileSrc) stableLearner.profile = learnerProfileSrc;
   // P1-7：可见对话上下文（逐回合变化）放尾部缓存区，稳定画像仍前置
   const visibleContext = buildVisibleContextProjection(input.visibleContext);
@@ -161,17 +172,32 @@ export const virtualLearnerEpistemicGroundingDefinition: SkillDefinition = {
   }
 };
 
-export async function virtualLearnerEpistemicGrounding(input: any): Promise<SkillExecutionResult<any>> {
+export interface EpistemicGroundingResultBody {
+  epistemicGrounding: EpistemicGrounding;
+}
+
+export interface EpistemicGroundingOutput extends EpistemicGroundingResultBody {
+  _debug: {
+    rawModelOutput: string;
+    extractedJson: string | null;
+    userPayload: string;
+    systemPromptVersion: number | null;
+  };
+}
+
+export async function virtualLearnerEpistemicGrounding(
+  input: EpistemicGroundingInput
+): Promise<SkillExecutionResult<EpistemicGroundingOutput>> {
   try {
-    const result = await callPrompt<any, any>({
+    const result = await callPrompt<EpistemicGroundingInput, EpistemicGroundingResultBody>({
       agentId: 'skill:simulation-epistemic-grounding',
       defaultSystemPrompt: VIRTUAL_LEARNER_EPISTEMIC_GROUNDING_PROMPT,
       requireActivePrompt: true,
       caller: { skillId: 'simulation-epistemic-grounding' },
-      buildUserPayload: (value: any) => projectSimulatorPayload(buildUserPayload(value)),
+      buildUserPayload: (value) => projectSimulatorPayload(buildUserPayload(value)),
       // 2026-12-13 前缀缓存深化：将本任务恒定的 learner(洁)/currentTask 并入 system 尾部，
       // 逐回合变化的 knowledgeSnapshot/previousLearnerState/概念数组/visibleContext 留在 user。
-      buildMessages: ({ systemPrompt, userPayload, retryMessage }: any) => {
+      buildMessages: ({ systemPrompt, userPayload, retryMessage }) => {
         let systemContent = systemPrompt;
         let userText = userPayload;
         if (process.env.PAYLOAD_STABLE_PREFIX !== '0' && typeof userPayload === 'string') {
@@ -197,20 +223,26 @@ export async function virtualLearnerEpistemicGrounding(input: any): Promise<Skil
           { role: 'user' as const, content: retryMessage ? `${userText}\n\n${retryMessage}` : userText },
         ];
       },
-      validateParsedOutput: (parsed: any) => {
-        const g = parsed?.epistemicGrounding;
-        const ok = g && typeof g === 'object' && typeof g.sampledCorrectness === 'boolean';
+      validateParsedOutput: (parsed: unknown) => {
+        const record = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? parsed as Record<string, unknown>
+          : null;
+        const g = record?.epistemicGrounding;
+        const ok = Boolean(
+          g && typeof g === 'object' && !Array.isArray(g)
+          && typeof (g as Record<string, unknown>).sampledCorrectness === 'boolean'
+        );
         return {
           valid: ok,
           failureReason: ok ? undefined : 'missing epistemicGrounding.sampledCorrectness',
         };
       },
-      normalizeOutput: (parsed: any) => ({ epistemicGrounding: normalizeGrounding(parsed) }),
+      normalizeOutput: (parsed: unknown): EpistemicGroundingResultBody => ({ epistemicGrounding: normalizeGrounding(parsed) }),
       retryStrategy: {
         maxAttempts: 2,
         onValidationFail: ({ failureReason }) => `上一次输出失败：${failureReason}。请只返回一个完整、可解析的 JSON 对象；不要 markdown，不要代码块，不要解释。`,
       },
-    }, input || {}, { userId: (input as any)?.routingUserId || undefined });
+    }, input || ({} as EpistemicGroundingInput), { userId: input?.routingUserId || undefined });
 
     if (!result.success || !result.output) {
       return {
@@ -236,12 +268,17 @@ export async function virtualLearnerEpistemicGrounding(input: any): Promise<Skil
       },
       duration: result.debug.durationMs,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error
+      ? error.message
+      : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
+        ? (error as { message: string }).message
+        : '';
     return {
       success: false,
       error: {
         code: VIRTUAL_LEARNER_EPISTEMIC_GROUNDING_FAILED,
-        message: error?.message || 'Unknown error',
+        message: errorMessage || 'Unknown error',
       },
       duration: 0,
     };

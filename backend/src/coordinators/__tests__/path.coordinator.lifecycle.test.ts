@@ -129,7 +129,7 @@ describe('PathCoordinator background lifecycle', () => {
   })
 
   it('runRebuildFromGoalAsync 把 replan 拆成独立可序列化字段', () => {
-    const replan = { mode: 'overwrite', forceReplace: true, reason: '重来' }
+    const replan = { mode: 'overwrite' as const, forceReplace: true, reason: '重来' }
     pathCoordinator.runRebuildFromGoalAsync({
       userId: 'user-1',
       rawGoal: '学习 TypeScript',

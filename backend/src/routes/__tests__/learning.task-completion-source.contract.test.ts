@@ -41,6 +41,7 @@ jest.mock('../../services/learning/path-mutation-safety', () => ({
 }));
 
 import router from '../learning';
+import { toErrorPayload } from '../../core/app-error';
 
 type RouteHandler = (req: unknown, res: unknown, next: (error?: unknown) => void) => Promise<void>;
 
@@ -67,6 +68,15 @@ function createResponse() {
   status.mockReturnValue(res);
   json.mockReturnValue(res);
   return res;
+}
+
+function createNext(res: ReturnType<typeof createResponse>) {
+  return jest.fn((error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false);
+      res.status(payload.status).json(payload.body);
+    }
+  });
 }
 
 type CompletionSourcePayload = { taskId: string; userId: string; completionSource: string };
@@ -256,7 +266,7 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
   const invoke = async (request: Record<string, unknown>) => {
     const handler = getPostHandler('/tasks/:taskId/complete');
     const res = createResponse();
-    const next = jest.fn();
+    const next = createNext(res);
     await handler(request, res, next);
     return { res, next };
   };
@@ -273,7 +283,7 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     const { res, next } = await invoke(baseRequest());
 
     expect(mockLearningService.completeTask).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({
       success: false,
@@ -318,7 +328,7 @@ describe('课堂契约门：任务结算与课堂 finalize 同源（2026-11-19�
     expect(mockGetTeachingSessionById).toHaveBeenCalledWith('teaching-vl');
     expect(mockLearningService.completeTask).not.toHaveBeenCalled();
     expect(mockRecordDirectTaskCompletion).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(409);
   });
 

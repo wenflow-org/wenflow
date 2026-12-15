@@ -430,7 +430,7 @@ router.get('/summary', async (req: Request, res: Response, next) => {
         trend: data.trend,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost summary 失败:', error);
     next(error);
   }
@@ -445,7 +445,7 @@ router.get('/by-skill', async (req: Request, res: Response, next) => {
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.bySkill } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-skill 失败:', error);
     next(error);
   }
@@ -491,7 +491,7 @@ router.get('/by-user', async (req: Request, res: Response, next) => {
     const items = matched.slice(0, limit);
 
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-user 失败:', error);
     next(error);
   }
@@ -506,7 +506,7 @@ router.get('/by-model', async (req: Request, res: Response, next) => {
     const scope = parseScope(req.query.scope);
     const data = await loadTokenDataCached(days, scope);
     res.json({ success: true, pricingStatus: data.pricingStatus, data: { days, scope, items: data.byModel } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('token-cost by-model 失败:', error);
     next(error);
   }

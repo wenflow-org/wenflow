@@ -23,6 +23,7 @@ import {
 } from '../services/mcp/user-mcp-config.service';
 import { requireUser } from '../middleware/require-user';
 import { validateBody } from '../core/validation';
+import { AppError, BadRequestError, NotFoundError } from '../core/app-error';
 
 const PROVIDERS_CONTEXT = USER_MCP_SECRET_CONTEXTS.providers;
 const TOOLS_CONTEXT = USER_MCP_SECRET_CONTEXTS.tools;
@@ -50,22 +51,39 @@ const MCP_EXECUTION_ERROR_MESSAGES: Record<string, string> = {
   SKILL_DISABLED: '该能力已被当前用户禁用'
 };
 
-function parseSecretJson(value: string | null, context: string, fallback: any) {
+type UserMcpConfigUpdateData = Parameters<typeof updateUserMcpConfig>[0]['data'];
+type UserMcpConfigCreateData = Parameters<typeof createUserMcpConfig>[0]['data'];
+type UserMcpProviderProbeStatus = {
+  id: string;
+  name: string;
+  status: 'online' | 'offline';
+  responseTime: number | null;
+};
+
+function parseSecretJson<T>(value: string | null, context: string, fallback: T): T {
   return parseUserMcpSecretJsonSafe(value, context, fallback);
 }
 
-function serializeSecretJson(value: any, context: string) {
+function serializeSecretJson(value: unknown, context: string): string {
   return serializeUserMcpSecretJson(value, context);
 }
 
-function sendUserMcpValidationError(error: any, res: express.Response): boolean {
-  if (!USER_MCP_VALIDATION_CODES.has(error?.code)) return false;
-  res.status(error.status || 400).json({
+function readErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object') return '';
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : '';
+}
+
+function sendUserMcpValidationError(error: unknown, res: express.Response): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const detail = error as { code?: unknown; status?: number; message?: string; details?: unknown };
+  if (typeof detail.code !== 'string' || !USER_MCP_VALIDATION_CODES.has(detail.code)) return false;
+  res.status(detail.status || 400).json({
     success: false,
     error: {
-      code: error.code,
-      message: error.message,
-      ...(error.details ? { details: error.details } : {})
+      code: detail.code,
+      message: detail.message,
+      ...(detail.details ? { details: detail.details } : {})
     }
   });
   return true;
@@ -185,7 +203,7 @@ router.put('/', validateBody(userMcpConfigBodySchema), async (req, res, next) =>
     const nextFallbackEnabled = fallbackEnabled ?? config?.fallbackEnabled ?? true;
 
     if (config) {
-      const data: any = { updatedAt: new Date() };
+      const data: UserMcpConfigUpdateData = { updatedAt: new Date() };
       if (providers !== undefined) data.providers = serializeSecretJson(mergedProviders, PROVIDERS_CONTEXT);
       if (tools !== undefined) data.tools = serializeSecretJson(mergedTools, TOOLS_CONTEXT);
       if (routingStrategy !== undefined) data.routingStrategy = nextRoutingStrategy;
@@ -196,7 +214,7 @@ router.put('/', validateBody(userMcpConfigBodySchema), async (req, res, next) =>
         data
       });
     } else {
-      const data: any = {
+      const data: UserMcpConfigCreateData = {
         id: uuidv4(),
         providers: serializeSecretJson(mergedProviders, PROVIDERS_CONTEXT),
         tools: serializeSecretJson(mergedTools, TOOLS_CONTEXT),
@@ -221,7 +239,7 @@ router.put('/', validateBody(userMcpConfigBodySchema), async (req, res, next) =>
         healthCheck: toSecretSafeResponse(mergedHealthCheck)
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     if (sendUserMcpValidationError(error, res)) return;
     next(error);
   }
@@ -269,7 +287,7 @@ router.post('/providers', validateBody(userMcpProviderBodySchema), async (req, r
     provider = preserveNestedSecretsById([provider], providers)[0];
 
     // 检查是否已存在
-    const existingIndex = providers.findIndex((s: any) => (
+    const existingIndex = providers.findIndex((s) => (
       String(s.id || '').trim().toLowerCase() === provider.id.toLowerCase()
     ));
     if (existingIndex >= 0) {
@@ -290,7 +308,7 @@ router.post('/providers', validateBody(userMcpProviderBodySchema), async (req, r
         }
       });
     } else {
-      const data: any = {
+      const data: UserMcpConfigCreateData = {
         id: uuidv4(),
         providers: serializeSecretJson(providers, PROVIDERS_CONTEXT),
         tools: serializeSecretJson([], TOOLS_CONTEXT),
@@ -309,7 +327,7 @@ router.post('/providers', validateBody(userMcpProviderBodySchema), async (req, r
       success: true,
       data: { providers: toSecretSafeResponse(providers) }
     });
-  } catch (error: any) {
+  } catch (error) {
     if (sendUserMcpValidationError(error, res)) return;
     next(error);
   }
@@ -324,15 +342,12 @@ router.delete('/providers/:id', async (req, res, next) => {
     const config = await findUserMcpConfig(userId);
 
     if (!config || !config.providers) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '配置不存在' }
-      });
+      throw new NotFoundError('配置不存在');
     }
 
     let providers = normalizeStoredUserMcpProviders(parseSecretJson(config.providers, PROVIDERS_CONTEXT, []));
     const normalizedId = id.trim().toLowerCase();
-    providers = providers.filter((s: any) => String(s.id || '').trim().toLowerCase() !== normalizedId);
+    providers = providers.filter((s) => String(s.id || '').trim().toLowerCase() !== normalizedId);
 
     await updateUserMcpConfig({
       where: { userId },
@@ -369,9 +384,9 @@ router.post('/tools/:id/execute', validateBody(userMcpToolExecuteBodySchema), as
       data: result.output,
       metadata: { duration: result.duration },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (req.aborted || res.destroyed) return;
-    const rawCode = typeof error?.code === 'string' ? error.code : '';
+    const rawCode = readErrorCode(error);
     const code = Object.prototype.hasOwnProperty.call(MCP_EXECUTION_ERROR_MESSAGES, rawCode)
       ? rawCode
       : 'MCP_TOOL_EXECUTION_FAILED';
@@ -410,10 +425,7 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
     const { endpoint, apiKey } = req.body;
 
     if (!endpoint) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '需要提供 endpoint' }
-      });
+      return next(new BadRequestError('需要提供 endpoint'));
     }
 
     try {
@@ -422,19 +434,19 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
         name: 'connection-test',
         endpoint
       }])[0].endpoint.replace(/\/$/, '');
-      const headers: any = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (apiKey) {
         headers['Authorization'] = `Bearer ${apiKey}`;
       }
 
-      const response = await safeHttpRequest<any>(`${normalizedEndpoint}/models`, {
+      const response = await safeHttpRequest<{ data?: unknown[] }>(`${normalizedEndpoint}/models`, {
         headers,
         timeoutMs: 5000,
         privateNetworkPolicy: 'public-only'
       });
 
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        throw new AppError(`HTTP ${response.status}: ${response.statusText}`, { status: 400 });
       }
 
       res.json({
@@ -444,13 +456,8 @@ router.post('/test-connection', validateBody(userMcpTestConnectionBodySchema), a
           models: response.data.data?.length || 0
         }
       });
-    } catch (error: any) {
-      res.status(400).json({
-        success: false,
-        error: {
-          message: '连接失败'
-        }
-      });
+    } catch {
+      return next(new AppError('连接失败', { status: 400 }));
     }
   } catch (error) {
     next(error);
@@ -475,9 +482,9 @@ router.get('/status', async (req, res, next) => {
     const providers = normalizeStoredUserMcpProviders(parseSecretJson(config.providers, PROVIDERS_CONTEXT, []));
     // 安全加固：并发探测上限（分片串行），防止 /status 被用作并发出站请求放大面
     const MAX_CONCURRENT_STATUS_CHECKS = 5;
-    const probeServer = async (provider: any) => {
+    const probeServer = async (provider: UserMcpProviderConfig): Promise<UserMcpProviderProbeStatus> => {
       try {
-        const headers: any = { 'Content-Type': 'application/json' };
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (provider.apiKey) {
           headers['Authorization'] = `Bearer ${provider.apiKey}`;
         }
@@ -489,7 +496,7 @@ router.get('/status', async (req, res, next) => {
           privateNetworkPolicy: 'public-only'
         });
         if (response.status < 200 || response.status >= 300) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          throw new AppError(`HTTP ${response.status}: ${response.statusText}`, { status: 400 });
         }
         const duration = Date.now() - startTime;
 
@@ -509,7 +516,7 @@ router.get('/status', async (req, res, next) => {
       }
     };
 
-    const statuses: any[] = [];
+    const statuses: UserMcpProviderProbeStatus[] = [];
     for (let i = 0; i < providers.length; i += MAX_CONCURRENT_STATUS_CHECKS) {
       const chunk = providers.slice(i, i + MAX_CONCURRENT_STATUS_CHECKS);
       statuses.push(...(await Promise.all(chunk.map(probeServer))));

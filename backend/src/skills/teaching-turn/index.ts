@@ -479,10 +479,11 @@ function hasRealBoard(input: TeachingTurnInput): boolean {
   return !context.includes(NO_BOARD_CONTEXT_MARKER);
 }
 
-export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput) {
+export function validateTeachingTurnOutput(parsed: unknown, input: TeachingTurnInput) {
   if (!parsed || typeof parsed !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_OUTPUT_NOT_OBJECT' };
   }
+  const output = parsed as Record<string, unknown>;
 
   // reply 缺失在这里仍返回失败原因，但由 validateParsedOutput/softValidateParsedOutput 降级
   // 为软失败（2026-12-07 真人测试）：模型偶发只回 analysis+control 就停，硬失败两次后整轮
@@ -490,23 +491,24 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // 下一句「明白了…」直接被吞，重发才接上）。与 #252「无板指代」同一条纪律——宁可降级也要
   // 保住学员输入：先带「必须包含 reply」指令重试；最后一次仍缺就按 normalizeOutput 的中性
   // 兜底句继续（回合照常提交，下一轮可正常接话），并留遥测。
-  if (typeof parsed.reply !== 'string' || !parsed.reply.trim()) {
+  if (typeof output.reply !== 'string' || !output.reply.trim()) {
     return { valid: false, failureReason: 'TEACHING_TURN_REPLY_MISSING' };
   }
 
   // Q9 契约漂移容错：knowledge 缺失时允许其子字段平铺在顶层（见 resolveKnowledgeBlock），
   // 避免模型把 knowledge 拆平时整轮被判缺块丢弃。
-  const hasNestedKnowledge = !!parsed.knowledge
-    && typeof parsed.knowledge === 'object'
-    && !Array.isArray(parsed.knowledge);
-  const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => parsed[key] !== undefined);
-  if (!parsed.analysis || typeof parsed.analysis !== 'object'
+  const knowledge = output.knowledge;
+  const hasNestedKnowledge = !!knowledge
+    && typeof knowledge === 'object'
+    && !Array.isArray(knowledge);
+  const hasFlatKnowledge = KNOWLEDGE_SUBFIELD_KEYS.some((key) => output[key] !== undefined);
+  if (!output.analysis || typeof output.analysis !== 'object'
     || (!hasNestedKnowledge && !hasFlatKnowledge)
-    || !parsed.control || typeof parsed.control !== 'object') {
+    || !output.control || typeof output.control !== 'object') {
     return { valid: false, failureReason: 'TEACHING_TURN_REQUIRED_BLOCK_MISSING' };
   }
 
-  const reply = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+  const reply = typeof output.reply === 'string' ? output.reply.trim() : '';
   // #163（缺口③）：此前这里用「模型自称完成 + input.knowledge.points 全 mastered」派生
   // `completionLanguageAllowed`。但课中 points 含冻结的 pending 点，该门禁几乎恒 false，
   // 且这里的 mastered 读数发生在知识合并之前（引擎后续会以「冻结目标集」与 soft 收口重判）——
@@ -514,7 +516,7 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // 改为**信任模型自己的完成信号**（与收束判据完全同源）：`control.isCompletionCandidate=true`
   // 即放行收束措辞，其正确性由引擎的冻结目标集 / soft 收口门禁兜底（虚假完成仍会被 soft-AND 拦）。
   // 收窄后的 `PREMATURE_COMPLETION_LANGUAGE` 只捕获会被硬门禁误伤的边界，不会放大检查成本。
-  const rawCompletionCandidate = parsed.control?.isCompletionCandidate === true;
+  const rawCompletionCandidate = (output.control as { isCompletionCandidate?: unknown } | null)?.isCompletionCandidate === true;
   const hasPrematureCompletionLanguage = PREMATURE_COMPLETION_LANGUAGE.some((pattern) => pattern.test(reply));
   const completionLanguageAllowed = rawCompletionCandidate;
 
@@ -534,9 +536,11 @@ export function validateTeachingTurnOutput(parsed: any, input: TeachingTurnInput
   // #244：本轮模型「自称出了图」不算数——无板回合的 figure/diagram 会在引擎里被删掉
   // （teaching-turn-engine 的「无 boardContext ⇒ 丢弃模型输出的 figure/diagram」闸），
   // reply 却已按「有图」写完，学生屏幕上一片空白。所以只在本轮**真有板**时承认自出图。
-  const emittedVisualThisTurn = hasRealBoard(input) && !!(parsed.figure || parsed.diagram
-    || (Array.isArray(parsed.figures) && parsed.figures.length)
-    || (Array.isArray(parsed.diagrams) && parsed.diagrams.length));
+  const emittedVisualThisTurn = hasRealBoard(input) && !!(
+    output.figure || output.diagram
+    || (Array.isArray(output.figures) && output.figures.length)
+    || (Array.isArray(output.diagrams) && output.diagrams.length)
+  );
   if (!hasRealBoard(input) && !emittedVisualThisTurn && BOARD_DEIXIS_RE.test(reply)) {
     return { valid: false, failureReason: 'TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD' };
   }
@@ -795,11 +799,11 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   // 历史外移为真 message（前缀缓存修正，2026-09-25；实验依据见 buildTeachingTurnMessages）
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed, input) => normalizeOutput(parsed, input),
+  normalizeOutput: (parsed, input) => normalizeOutput(parsed as unknown as Record<string, unknown>, input),
   // Q9 契约漂移容错：core fields 契约校验前把平铺的 knowledge 子字段收敛回 knowledge 对象，
   // 不改变最终业务形态（最终形态仍由 normalizeOutput 决定）。
   coerceParsedForContract: (parsed) => (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed) }
+    ? { ...parsed, knowledge: resolveKnowledgeBlock(parsed as unknown as Record<string, unknown>) }
     : parsed),
   // #252：无板指代（TEACHING_TURN_BOARD_DEIXIS_WITHOUT_BOARD）从硬失败降为**软**失败。
   // 硬失败时两次改写都救不回来就整轮 throw → 接口 500，而引擎只在成功路径提交回合状态，
@@ -905,9 +909,13 @@ const teachingAnalysisPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingTurn
   buildUserPayload: (input) => buildAnalysisOnlyPayload(input),
   prepareSystemPrompt: (systemPrompt) => splitConditionalRules(systemPrompt).stable,
   buildMessages: (args) => buildTeachingTurnMessages(args),
-  normalizeOutput: (parsed) => ({ ...parsed }),
+  normalizeOutput: (parsed) => ({ ...(parsed as Record<string, unknown>) } as unknown as TeachingTurnOutput),
   validateParsedOutput: (parsed) => {
-    if (!parsed || typeof parsed !== 'object' || !parsed.analysis || typeof parsed.analysis !== 'object') {
+    if (!parsed || typeof parsed !== 'object') {
+      return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
+    }
+    const candidate = parsed as { analysis?: unknown };
+    if (!candidate.analysis || typeof candidate.analysis !== 'object') {
       return { valid: false, failureReason: 'TEACHING_TURN_ANALYSIS_MISSING' };
     }
     return { valid: true };

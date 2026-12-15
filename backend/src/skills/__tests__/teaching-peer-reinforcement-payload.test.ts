@@ -32,7 +32,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
   })
 
   it('payload carries the tagged sections the prompt input spec declares', async () => {
-    await executePeerDiscussion(MINIMAL_INPUT as any)
+    await executePeerDiscussion(MINIMAL_INPUT)
 
     expect(mockCallPrompt).toHaveBeenCalledTimes(1)
     const [spec] = mockCallPrompt.mock.calls[0]
@@ -53,7 +53,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
       topic: '闭包',
       strategy: 'debate' as const,
       tutorContext: [],
-    } as any)
+    })
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload({ topic: '闭包', strategy: 'debate', tutorContext: [] }, {})
@@ -65,7 +65,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
   })
 
   it('strategy instruction follows the selected strategy', async () => {
-    await executePeerDiscussion({ topic: '闭包', strategy: 'counterexample', tutorContext: [] } as any)
+    await executePeerDiscussion({ topic: '闭包', strategy: 'counterexample', tutorContext: [] })
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload({ topic: '闭包', strategy: 'counterexample', tutorContext: [] }, {})
@@ -80,7 +80,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
    */
   it('loadIndex / emotionalState 进入载荷（高负荷共情分支可达）', async () => {
     const input = { ...MINIMAL_INPUT, loadIndex: 0.82, emotionalState: 'frustrated' }
-    await executePeerDiscussion(input as any)
+    await executePeerDiscussion(input)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -91,7 +91,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
 
   it('loadIndex / emotionalState 缺失或为 null 时不出现对应分区', async () => {
     const input = { ...MINIMAL_INPUT, loadIndex: null, emotionalState: null }
-    await executePeerDiscussion(input as any)
+    await executePeerDiscussion(input)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})
@@ -109,7 +109,7 @@ describe('teaching-peer-reinforcement payload snapshot parity', () => {
       ...MINIMAL_INPUT,
       tutorLatestReply: '先不急着看代码——你先用自己的话说说，闭包到底把什么"关"住了？',
     }
-    await executePeerDiscussion(input as any)
+    await executePeerDiscussion(input)
 
     const [spec] = mockCallPrompt.mock.calls[0]
     const payload = spec.buildUserPayload(input, {})

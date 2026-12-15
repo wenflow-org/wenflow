@@ -260,7 +260,7 @@ async function judgeField(params: {
     // 判官不注册在 skills.yaml：agentId 查不到 ACTIVE prompt / manifest 时由契约解析走默认值，
     // 且没有同名 core 文件 → 不触发字段契约校验。只靠 systemPromptOverride 注入判官要求。
     caller: { agentId: 'field-direction-eval-judge', skillId: 'field-direction-eval-judge' },
-    buildUserPayload: (input: string | object) => input,
+    buildUserPayload: (input) => input as string | object,
     normalizeOutput: (parsed) => parsed,
   };
   let result: Awaited<ReturnType<typeof callPrompt>>;
@@ -330,7 +330,7 @@ async function runOnce(params: {
     agentId: `skill:${params.fixture.skillId}`,
     defaultSystemPrompt: prepared.systemPrompt,
     caller: { agentId: `skill:${params.fixture.skillId}`, skillId: params.fixture.skillId },
-    buildUserPayload: (input: string | object) => input,
+    buildUserPayload: (input) => input as string | object,
     normalizeOutput: (parsed) => parsed,
   };
   // 供应商偶发空流 / 连接中断会直接 reject：记为该轮失败并继续下一轮，

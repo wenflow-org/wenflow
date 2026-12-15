@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 认知判决器 payload 注入（审计 P1-7 / EG-1）单元测试
  *
@@ -23,7 +22,11 @@ const baseInput: EpistemicGroundingInput = {
   previousLearnerState: null,
 }
 
-async function capturedPayload(input: EpistemicGroundingInput): Promise<Record<string, any>> {
+type CapturedPayload = Record<string, unknown> & {
+  visibleContext: { lastTeacherMessage?: string; history?: unknown[] };
+};
+
+async function capturedPayload(input: EpistemicGroundingInput): Promise<CapturedPayload> {
   mockCallPrompt.mockResolvedValue({
     success: true,
     output: { epistemicGrounding: { sampledCorrectness: true, blockedConcept: null, errorPattern: null, masteryProb: 0.7 } },

@@ -11,14 +11,15 @@
  * 方法、同一租约），仅路径与归属面不同。
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { logger } from '../../utils/logger';
+import { AppError, isAppError } from '../../core/app-error';
 import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
 import { sendVirtualSessionError } from './virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
-import { findRecentAuditableSessions } from '../../services/virtual-lab/virtual-session.repo';
+import { findRecentAuditableSessions } from '../../modules/virtual-lab/services/virtual-session.repo';
 import { startBackgroundTask } from '../../services/jobs/background-task-tracker.service';
-import { beginAuditJob, finishAuditJob, readAuditJob } from '../../services/virtual-lab/session-audit-jobs';
+import { beginAuditJob, finishAuditJob, readAuditJob } from '../../modules/virtual-lab/services/session-audit-jobs';
 
 const router = Router();
 
@@ -111,7 +112,7 @@ router.get('/sessions/:sessionId/reports', async (req: Request, res: Response) =
  * 标「已有报告 / 未生成」——已有报告点开走 GET /sessions/:id/reports 直接读，
  * 未生成才走 POST 的幂等生成（不重复计费）。
  */
-router.get('/sessions', async (req: Request, res: Response) => {
+router.get('/sessions', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const raw = Number(req.query.limit)
     const limit = Math.min(50, Math.max(1, Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 20))
@@ -155,8 +156,12 @@ router.get('/sessions', async (req: Request, res: Response) => {
 
     res.json({ success: true, data: { sessions } })
   } catch (error) {
+    if (isAppError(error)) {
+      next(error)
+      return
+    }
     logger.error('读取最近可评审会话失败:', error)
-    res.status(500).json({ success: false, error: { message: '读取最近可评审会话失败' } })
+    next(new AppError('读取最近可评审会话失败', { status: 500, expose: true }))
   }
 });
 

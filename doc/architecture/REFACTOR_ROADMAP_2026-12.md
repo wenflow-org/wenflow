@@ -118,7 +118,13 @@ npm run check:build
   - [x] 顺带修复既有缺陷：`dispatchAsyncMaterialCollection` 只透传第一个参数，async 模式下 userId/needs 丢失。
   - [x] 路径生成 2 类任务迁入队列（2026-12-14）：`learning.path.goal-generation`（goal/rebuild）与 `learning.path.async-generation`。调用方 `onError` 闭包收敛为 payload 内可序列化 `failureAction: { type:'markActiveGenerationFailed', pathId, runId }`；handler 在终态失败时执行该动作并抛 `NonRetryableBackgroundJobError`（worker 跳过退避），goal 链路仅在瞬态错误时重试一次（`maxAttempts=2`），重试前用 `resetGenerationRunFenceForRetry` 解围栏。入队失败保持 fail-open 并就地收敛生成状态。
   - [x] `teaching.material-supplement` 已迁入队列（2026-12-14）：回合提交只 enqueue，采集/回写在 `services/jobs/handlers/teaching-material.jobs.ts`；`maxAttempts=1` 且 handler 内 warn 后正常返回，保持 fail-open；dedupeKey 用 sessionId + requestedAt。
-- [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁（随剩余任务迁移一起做）。
+- [x] 队列收尾（2026-12-15）：worker 支持 `includeJobTypes` / `excludeJobTypes`，拆成主泳道 + 课后跟进泳道（LLM 长任务不占路径生成队头）。新增迁移：
+  - `learning.path.core-recovery`（过期 core run 的自动 replacement，输入快照随 payload 落库）
+  - `learning.path.downstream-replan`（多阶段重排；handler 保留原有 heartbeat/fence/失败落库）
+  - 课后跟进泳道 `retention-probe.schedule` / `virtual-lab.story-chapter` / `learner-snapshot.task-completed` / `dashboard-guidance.refresh` / `profile-state-review.refresh` / `profile-concept-consolidate.observe` / `lesson-prep.next-lesson`（handler 在 `services/jobs/handlers/learner-followup.jobs.ts`，全部 fail-open）
+  - `virtual-lab.admin-generate-story`（handler 因依赖路由模块私有的 `generateStoryForProfile`，在 `virtual-learners.story-drafts.ts` 内注册；执行期重读画像，入队失败回写 failed）
+  - 剩余进程内 `runBackgroundTask` 仅启动预热（`bootstrap/schedulers.ts` 5 处）、维护定时器（日志保留/审计/TTL）与管理端日志 triage：都是进程内缓存或幂等清理，沿用定时器更简单，**有意不迁移**。
+- [x] LeaseGuard / `wake-hanging-sessions` 复核结论（不精简）：`TeachingOperationLeaseGuard` 与 `FinalizationLeaseGuard` fencing 的是同步教学回合 / 收束请求的 `teaching_sessions.operationId`（2–3 分钟租约，防长 LLM 回合被抢占），与 `background_jobs` 行租约是两套东西；`wake-hanging-sessions.ts` 保留为 dry-run 优先的手动运维工具，自动恢复已覆盖启动孤儿回收、空闲超时收束、失败收束重试。
 
 ---
 
@@ -162,7 +168,7 @@ npm run check:build
    - [x] `services/` 根目录 54 个扁平文件已归入领域子目录（2026-12-15）：`git mv` 保留历史，新增 `agents/` `plugins/` `security/` `platform/` `db/`，5 个 camelCase 文件改 kebab-case，379 个文件 import 同步；根目录 0 个 .ts，tsc/layering/boundaries/services 546 套件全绿。
 3. [ ] **406 个 `no-explicit-any` 豁免清零**
    - 棘轮：改到即清；每周清 1 个高密度目录（`skills/v4-aux-skills`、`stage-enrichment`、`ConceptConsolidatorService`）。
-   - `tsconfig.build.json` 分步开严格项：`noImplicitAny: true` → `strict: true`。
+   - `tsconfig.build.json` 已开启 `strict: true`（2026-12-15：先清零 35 个文件 187 项隐式 any，再清零 14 个文件 60 项其余 strict 子项；`typecheck:backend` / `typecheck:tests` / `check:build` 全绿）。
 
 ---
 
@@ -177,11 +183,11 @@ npm run check:build
 
 ### 4.2 仿真实验室物理剥离
 
-- [~] 核心层两个抽象：
+- [x] 核心层两个抽象：
   - [x] `ExecutionChannel`（2026-12-14）：`gateway/api-gateway/execution-channel.ts` 派生 `kind/priority/quota`，替代网关 3 处 `sourceEntry === 'simulation'` 策略判断；`sourceEntry` 仅保留身份/遥测语义，限流与缓存行为不变。
   - [x] `Clock`（2026-12-14）：新增 `core/clock.ts`（`Clock`/`SystemClock`/AsyncLocalStorage 注入/`now()`），27 个生产文件从 `simulatedNowOr()` 迁到 `now()`；`simulation-clock-context.ts` 保留兼容导出（模拟钟固定时钟委派），无注入时等价真墙钟，返回拷贝避免污染。
 - [x] 移除 `router.ts` 硬编码 `LEARN_DIALOGUE_SKILLS`，改标准路由策略配置（`backend/src/config/routing-policy.ts` 导出 `USER_MODEL_PREFERRED_SKILLS` / `shouldPreferUserModel`；2026-12-14）。
-- [ ] `backend/src/virtual-lab/`、`coordinators/simulation.*`、`routes/admin/virtual-learners*` 收口至 `backend/src/modules/virtual-lab/`，由 `ENABLE_VIRTUAL_LAB` 单一入口可选挂载。
+- [x] 物理收口至 `backend/src/modules/virtual-lab/`：2026-12-15 已将 13 个 `routes/admin/virtual-learners*` 与 20 个 `coordinators/simulation*` `git mv` 到 `modules/virtual-lab/{routes,coordinators}`；随后将 `services/virtual-lab/**`（54 文件，含 25 个测试）`git mv` 到 `modules/virtual-lab/services`，更新全部 import / jest.mock / 路径锚点 / 基线 / 门禁扫描范围（route-error、route-input、route-db-boundary、telemetry-boundary、layering、eslint 边界）；`ENABLE_VIRTUAL_LAB` 惰性入口保持。
 
 ---
 
@@ -386,3 +392,111 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 遥测迁移入库 | ✅ `.gitignore` 放行 `backend/prisma/telemetry/migrations/**`；`20261214140000_telemetry_baseline/migration.sql` 已入库；`prisma:migrate:verify-clean` PASS（26/7/1） |
 | CI 契约依赖 | ✅ `quality-check.yml` 各后端 job 增加 `packages/contracts` 的 `npm ci` 并缓存其 lock，修复 CI 上 `Cannot find module 'zod'`（后端测试分片 / fresh deploy 启动失败） |
 | `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,499 warnings；死链 0） |
+| 远端 CI | ✅ 提交 `bd6a1e61f` + `b8d424b77`：Quality / Fresh deploy / Backend shards 1–3 / Integration / Frontend / Coverage merge / Build 共 9 个 job 全绿 |
+
+
+### 验证记录（2026-12-15 第六批：显式 any 收敛 + noImplicitAny 开启）
+
+| 项 | 结果 |
+|---|---|
+| 显式 any 清零 | ✅ `prompt-ops/simulated-eval-engine.ts`（61）与 `modules/virtual-lab/platform-user-adapter.ts`（61）清零；`eslint-any-frozen.json` 351 → **349** |
+| 严格模式 | ✅ `tsconfig.build.json` 开启 `strict: true`：先清零 35 个文件 187 项 `noImplicitAny`，再清零 14 个文件 60 项其余 strict 子项（virtual-learners 路由 / v4-aux-skills / coordinators / learning）；`typecheck:backend` / `typecheck:tests` 通过 |
+| 未改行为验证 | ✅ 后端全量 950 suites / 9,169 passed / 4 skipped；`blackbox-runner.test.ts` 89 passed；相关 eslint 0 errors |
+| 死脚本清理 | ✅ 追加删除 3 个零引用脚本（`content-correctness-review.ts` / `publish-core-api.cjs` / `versioned-probe.ts`），累计 21 个；`legacyRedirects` 核对项已在清单标记完成 |
+| `check:static` / `check:arch` | ✅ 全部 EXIT 0（lint 0 error / 3,492 warnings ≤ 3,515；死链 0） |
+
+- 第六批提交 `a16ac80f8` 的远端 CI 9 个 job 全绿；随后再提交 `strict: true` 收尾。
+
+
+### 验证记录（2026-12-15 第七批：virtual-lab 物理收口 + 棘轮清理）
+
+| 项 | 结果 |
+|---|---|
+| virtual-lab 迁移 | ✅ 33 个实现文件 `git mv`（13 路由 → `modules/virtual-lab/routes`，20 协调器 → `modules/virtual-lab/coordinators`）；全部 import/jest.mock/路径锚点同步；门禁扫描扩至 `modules/virtual-lab/routes/**`；`route-error-envelope-baseline.json` 迁移路径映射，`eslint-any-frozen.json` 迁移 9 个条目路径 |
+| 路由错误信封 | ✅ 385 → **355**（54 文件 / 裸 throw 13）：`admin/api-config.ts` 15 → 0、`admin/field-routings.ts` 15 → 0；测试 harness 补 `next` 渲染 |
+| 显式 any 收敛 | ✅ `skills/path-planning/index.ts`（39）与 `services/ai-teaching/teaching-checkpoint.ts`（38）清零；冻结 349 → **347** |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 门禁 | ✅ boundaries 0 豁免、route-input 0 违规、route-error 355/13、telemetry 0、layering 通过 |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped；coverage-merge PASS（71.34/59.23/68.32/72.97） |
+| 前端全量 | ✅ 363 files / 3,208 tests 全绿 |
+| 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第八批：virtual-lab 服务收口 + 错误信封/any 续降）
+
+| 项 | 结果 |
+|---|---|
+| virtual-lab services | ✅ `services/virtual-lab/**` 54 个文件（29 实现 + 25 测试）`git mv` 至 `modules/virtual-lab/services`；全部引用/路径锚点/文档同步；`check-telemetry-db-boundary` 与 `check-services-layering` 扫描范围扩至新目录并保留原约束 |
+| 路由错误信封 | ✅ 355 → **284**（50 文件 / 裸 throw 13）：`prompt-lab.ts` 23→0、`materials.routes.ts` 17→0、`goal-conversation.ts` 16→0、`admin/mcp.ts` 15→0；测试 harness 补 `next` 渲染 |
+| 显式 any 收敛 | ✅ `learning/generation/path-generation.core.ts`（36）与 `learner/assemble-learning-state.ts`（32）清零；冻结 347 → **345**；`budget-trail-persistence.test.ts` 静态断言同步新类型代码 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 门禁 | ✅ boundaries 0 豁免、route-input 0 违规、route-error 284/13、telemetry 0、layering 通过（含 selftest） |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped（3 分片）；coverage-merge PASS（71.31/59.24/68.31/72.92） |
+| 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第九批：错误信封与 any 规模清零）
+
+| 项 | 结果 |
+|---|---|
+| 路由错误信封 | ✅ 284 → **117**（34 文件 / 裸 throw 10）：`virtual-learners` 8 个路由 93 inline + 1 throw 清零；`admin/skills` 15→0、`admin/platform` 11→0、`routes/auth` 10→0、`admin/users` 8→0、`admin/goal-conversations` 9→0、`user-api-config` 7+2 throw→0、`admin/achievements` 7→0、`admin/content-review` 7→0 |
+| 显式 any 收敛 | ✅ `learning.helpers.ts`（32）、`path-replan.service.ts`（29）、`session-factory.ts`（30）、`teaching-session-ops.ts`（27）清零；冻结 345 → **341**；session-factory 两个测试补非空守卫 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0；`typecheck:tests` 0 error |
+| 定向测试 | ✅ virtual-learners 25 suites / 204 tests；skills/auth/platform/users 等 10 suites / 83 tests；goal-conversations 等 4 suites / 28 tests；learning 129 suites / 1,218 tests；virtual-lab 相关 44 suites / 523 tests；全部通过 |
+| 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第十批：路由错误响应统一处理清零 + any 续降）
+
+| 项 | 结果 |
+|---|---|
+| 路由错误响应统一处理 | ✅ 117 → **0**（基线 0 个文件，内联 0 / 裸 throw 0）：清零最后 34 个路由/helper 文件（virtual-learners 2、admin 13、routes 19），测试 harness 统一用 `toErrorPayload` 渲染 |
+| 显式 any 收敛 | ✅ 冻结 341 → **335**：`teaching-context-knowledge.ts`(26)、`teaching-context-recap.ts`(19)、`skills/goal-conversation/index.ts`(24)、`skills/path-task-design/index.ts`(24)、`skills/simulation-learn-turn/index.ts`(24)、`platform-agent-logs.service.ts`(19) 清零；同步修正 `material-delivery` 测试空值收窄 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0；`typecheck:tests` 0 error |
+| 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped（3 分片）；coverage-merge PASS（71.27/59.25/68.34/72.88） |
+| 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第十一批：测试 strict 收口 + any 续降）
+
+| 项 | 结果 |
+|---|---|
+| 测试严格模式 | ✅ `tsconfig.tests.json` 开启 `strict: true`；清零剩余 3 项 strict 子项（`virtual-learners.memory-sim-clock.test.ts` 路由 layer 读取）；`typecheck:tests` 通过 |
+| 显式 any 收敛 | ✅ 冻结 335 → **324**：`ai-teaching.routes.ts`(33)、`goal-conversation.ts`(20)、`admin/prompt-ops.ts`(20)、`learning.ts`(19)、`user-mcp.ts`(17)、`learning.types.ts`(20)、`agents/protocol.ts`(18)、`skills/index.ts`(18)、`simulation-path-evaluate/index.ts`(19)、`simulation-scenario-designer/index.ts`(19)、`path-kc-mapping/index.ts`(18) 清零 |
+| 脚本类型同步 | ✅ `vision-context-acceptance.ts` 适配 `AgentOutputInternal` 收窄 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 定向测试 | ✅ 相关路由 3 suites / 69 tests、9 suites / 78 tests、skills/agents/learning 115 suites / 1,112 tests、simulation skills 5 suites / 46 tests 全部通过 |
+
+
+### 验证记录（2026-12-15 第十二批：生产代码 any 全清零 + 全配置 strict）
+
+| 项 | 结果 |
+|---|---|
+| 生产代码显式 any | ✅ 171 个生产文件全部清零；`eslint-any-frozen.json` 324 → **153**（仅剩测试文件） |
+| 类型级联修复 | ✅ 共享类型收窄（SkillExecutionResult / PromptCallSpec / 事件载荷）后 125 条级联类型错误全部收敛；`typecheck:build` / `typecheck:tests` / `typecheck:scripts` / `typecheck:tools` 均 0 error |
+| 严格模式全配置 | ✅ `tsconfig.scripts.json`、`tools/tsconfig.json` 均开启 `strict: true`，修复工具脚本 4 项错误 |
+| 仓库瘦身 | ✅ 本地归档 `WenFlow-Design-System/` 与 `prompts/backups/` 到 `doc/local/archive/`（不入库） |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（prompt-composer 拆出 helpers 控制行数预算） |
+| 定向测试 | ✅ 各分组相关 jest 全部通过（覆盖 23+28+29+33+24+32+30+15 个套件） |
+
+
+### 验证记录（2026-12-15 第十三批：显式 any 全量清零 / 四配置 strict）
+
+| 项 | 结果 |
+|---|---|
+| 显式 any | ✅ 415 文件（生产 + 测试）清理完成；`eslint-any-frozen.json` 153 → **0**；移除测试 glob warn 豁免与 157 个内联 `no-explicit-any` disable；`check:static` ESLint 0 error |
+| 类型级联修复 | ✅ 四套 tsconfig（build/tests/scripts/tools）均 `strict: true` 且 0 error；共享类型收窄后的调用方全部用局部结构类型/`unknown` 窄化收口 |
+| 门禁 | ✅ `check:static` / `check:arch` / `check:contracts` / `check:build` EXIT 0 |
+| 全量测试 | ✅ 后端 316 suites / 3,192 passed（8 skipped）；前端 363 files / 3,208 tests；coverage-merge PASS（71.23/59.10/68.43/72.86） |
+| CI | ✅ GitHub Actions Quality Check `d48d16d3f` 全绿（9 jobs） |
+
+### 验证记录（2026-12-15 第十四批：durable 队列收尾 / 双泳道 / 剩余项收口）
+
+| 项 | 结果 |
+|---|---|
+| 队列双泳道 | ✅ `BackgroundJobWorker` 支持 `includeJobTypes` / `excludeJobTypes`；主泳道排除 followup 类型，新增 `backgroundJobFollowupWorker`（batchSize=1）并在启动/停机生命周期接线 |
+| 新增 durable jobType | ✅ 10 个：`learning.path.core-recovery`、`learning.path.downstream-replan`、`retention-probe.schedule`、`virtual-lab.story-chapter`、`learner-snapshot.task-completed`、`dashboard-guidance.refresh`、`profile-state-review.refresh`、`profile-concept-consolidate.observe`、`lesson-prep.next-lesson`、`virtual-lab.admin-generate-story`（含 payload 可序列化、dedupe、context 捕获、fail-open handler） |
+| 保留进程内 | ✅ 仅启动预热 5 处、维护定时器 3 处、管理端日志 triage 2 处（有意保留并在文档写明） |
+| LeaseGuard / wake 脚本 | ✅ 复核后保留：fencing 同步教学回合/收束（非队列租约）；`wake-hanging-sessions` 留作手动 dry-run 工具；修正 `background-job.service.ts` 误导注释 |
+| 门禁 | ✅ `check:static` / `check:arch` / `check:contracts` / `check:build` EXIT 0 |
+| 全量测试 | ✅ 后端 316 suites / 3,192 passed（8 skipped）；coverage-merge PASS（71.20/59.06/68.33/72.82）；定向新增 followup/worker 泳道 29 tests |

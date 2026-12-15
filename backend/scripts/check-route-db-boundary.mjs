@@ -34,7 +34,10 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const SRC = join(ROOT, 'src')
-const ROUTES = join(SRC, 'routes')
+const ROUTE_DIRS = [
+  join(SRC, 'routes'),
+  join(SRC, 'modules', 'virtual-lab', 'routes'),
+]
 const BASELINE_PATH = join(ROOT, 'eslint-boundary-baseline.json')
 const EXEMPT_PATH = join(ROOT, 'eslint-boundary-exempt.json')
 
@@ -128,7 +131,7 @@ function countDirectCalls(text, fromFile) {
 function scanViolations() {
   const violations = new Set()
   const counts = {}
-  for (const abs of walk(ROUTES)) {
+  for (const dir of ROUTE_DIRS) for (const abs of walk(dir)) {
     const text = readFileSync(abs, 'utf8')
     IMPORT_RE.lastIndex = 0
     let m
@@ -144,7 +147,7 @@ function scanViolations() {
 }
 
 const NOTE =
-  'ESLint 数据库边界基线（棘轮：只降不升）。src/routes/**（不含测试）禁止直接 import ' +
+  'ESLint 数据库边界基线（棘轮：只降不升）。src/routes/** 与 src/modules/virtual-lab/routes/**（不含测试）禁止直接 import ' +
   'config/database、config/system-database、generated/system-client、@prisma/client；' +
   'violations 为存量豁免文件，occurrences 为每文件数据库直连调用处数——两者都只能收缩，' +
   '只能用 `npm --prefix backend run boundaries:update` 下调，禁止新增。'

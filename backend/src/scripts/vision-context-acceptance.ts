@@ -108,7 +108,10 @@ async function runTeacherArm(withImage: boolean): Promise<ArmResult> {
     controls: { mode: 'tutor' },
   };
   const output = await teachingTurnAgentHandler(input as unknown as Parameters<typeof teachingTurnAgentHandler>[0]);
-  const reply: string = output?.userVisible || output?.internal?.ext?.teaching?.reply || '';
+  const teaching = output?.internal?.ext?.teaching as { reply?: unknown } | undefined;
+  const reply: string = output?.userVisible
+    || (typeof teaching?.reply === 'string' ? teaching.reply : '')
+    || '';
   return { arm: withImage ? 'with-image' : 'text-only', reply, verdict: grade(reply) };
 }
 

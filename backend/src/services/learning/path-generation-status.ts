@@ -1,4 +1,5 @@
-import { runWithTransaction } from '../../utils/with-transaction';
+import type { Prisma } from '@prisma/client';
+import { runWithTransaction, type TransactionHost } from '../../utils/with-transaction';
 import { PATH_GENERATION_LEASE_MS } from '../../modules/virtual-lab/lease-protocol';
 
 export type PathGenerationPhase = 'core' | 'stageDesign';
@@ -233,7 +234,7 @@ export function getSafeGenerationErrorMessage(
 }
 
 export async function assertGenerationRunFence(
-  tx: any,
+  tx: Prisma.TransactionClient,
   pathId: string,
   runId: string,
   expectedStatus: PathGenerationRunStatus = 'processing'
@@ -255,7 +256,7 @@ export async function assertGenerationRunFence(
 }
 
 export async function createAndClaimPathGenerationRun(
-  prisma: any,
+  prisma: Prisma.TransactionClient,
   input: {
     runId: string;
     pathId: string;
@@ -263,12 +264,12 @@ export async function createAndClaimPathGenerationRun(
     retryType?: PathGenerationRetryType | null;
     totalItems?: number;
     now?: Date;
-    guard?: (tx: any) => Promise<void>;
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
     expectedActiveGenerationRunId?: string | null;
   }
 ) {
   const now = input.now || new Date();
-  return runWithTransaction(prisma, async (tx: any) => {
+  return runWithTransaction(prisma as unknown as TransactionHost<Prisma.TransactionClient>, async (tx) => {
     const path = await tx.learning_paths.findUnique({
       where: { id: input.pathId },
       select: {
@@ -410,7 +411,7 @@ export async function createAndClaimPathGenerationRun(
 }
 
 export async function claimExpiredGenerationRun(
-  prisma: any,
+  prisma: Prisma.TransactionClient,
   input: {
     runId: string;
     pathId: string;
@@ -423,7 +424,7 @@ export async function claimExpiredGenerationRun(
   }
 ): Promise<ExpiredGenerationRunClaimOutcome> {
   const now = input.now || new Date();
-  return runWithTransaction(prisma, async (tx: any) => {
+  return runWithTransaction(prisma as unknown as TransactionHost<Prisma.TransactionClient>, async (tx) => {
     const path = await tx.learning_paths.findUnique({
       where: { id: input.pathId },
       select: {

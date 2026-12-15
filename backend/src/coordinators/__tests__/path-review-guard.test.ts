@@ -1,4 +1,4 @@
-import { shouldForceAcceptPathReview } from '../simulation.coordinator';
+import { shouldForceAcceptPathReview } from '../../modules/virtual-lab/coordinators/simulation.coordinator';
 
 /**
  * Path 评审 ↔ 重规划 收敛护栏（issue: 死循环）

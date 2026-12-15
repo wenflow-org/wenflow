@@ -12,7 +12,7 @@
  * - `now()` 返回**新 Date**（按毫秒复制），调用方 `setHours/setDate` 等原地修改
  *   不会污染注入时钟的共享时刻。
  *
- * 虚拟学习者兼容层见 `services/virtual-lab/simulation-clock-context.ts`。
+ * 虚拟学习者兼容层见 `modules/virtual-lab/services/simulation-clock-context.ts`。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 

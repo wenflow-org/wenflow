@@ -103,6 +103,37 @@ function makeSession(publicTrace: Trace[] = [], refereeTrace: unknown[] = []) {
   }
 }
 
+type SessionFixture = ReturnType<typeof makeSession>;
+
+interface TestRunner {
+  getSession: (sessionId: string) => Promise<SessionFixture>;
+  persist: (session: SessionFixture, state: unknown, input: unknown, key?: string) => Promise<string>;
+  persistPrivateState: (
+    session: SessionFixture,
+    state: unknown,
+    stage: string,
+    privateState: unknown,
+    extra: unknown
+  ) => Promise<unknown>;
+  buildSharedAuditTrace: (
+    session: SessionFixture,
+    state: unknown
+  ) => {
+    summary: {
+      stageCoverageSource: string;
+      stageCoverage: { path?: boolean };
+      observedStageCounts: { path?: number };
+      publicTraceCount: number;
+    };
+  };
+  stageResultsMaxBytes: number;
+}
+
+interface SessionHolder {
+  readonly current: SessionFixture;
+  setStageResults(stageResults: string): void;
+}
+
 /** 一条"正常大小"的教学观测（含路径/任务/检查点），单条约 4 KB */
 function observation(index: number, contentLength = 900) {
   return {
@@ -132,13 +163,13 @@ function observation(index: number, contentLength = 900) {
   }
 }
 
-function installSession(runner: any, session: ReturnType<typeof makeSession>) {
-  let current = session
-  runner.getSession = jest.fn(async () => current)
-  ;(prisma.virtual_sessions.update as jest.Mock).mockImplementation(async ({ data }: any) => {
-    current = { ...current, ...data }
-    return current
-  })
+function installSession(runner: TestRunner, session: SessionFixture) {
+  let current = session;
+  runner.getSession = jest.fn(async () => current);
+  ;(prisma.virtual_sessions.update as jest.Mock).mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    current = { ...current, ...data } as SessionFixture;
+    return current;
+  });
   return {
     get current() {
       return current
@@ -151,8 +182,8 @@ function installSession(runner: any, session: ReturnType<typeof makeSession>) {
 
 /** 直接驱动写路径：persist 是 append 轨迹的唯一落点 */
 async function persistOnce(
-  runner: any,
-  holder: { current: any; setStageResults: (value: string) => void },
+  runner: TestRunner,
+  holder: SessionHolder,
   index: number,
   options: { resetPrivateState?: boolean } = {}
 ) {
@@ -174,7 +205,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   })
 
   it('跑 N 条命令后 stageResults 字节低于护栏阈值，且首条观测与最新观测都在', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner
     // 造一段"历史遗留"的大轨迹：老实现下会一路追加到无界（> 2 MB）
     const legacy: Trace[] = Array.from({ length: 400 }, (_, i) => ({
       timestamp: `2026-07-14T10:00:${String(i % 60).padStart(2, '0')}.000Z`,
@@ -212,7 +243,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   }, 120000)
 
   it('轨迹封顶后序号仍单调递增（不回绕、不重复）', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner
     const holder = installSession(runner, makeSession())
 
     const commands = 260
@@ -241,7 +272,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   }, 120000)
 
   it('原子累计阶段覆盖，保留被压缩的中段并跳过回执重放', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner();
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner;
     const holder = installSession(runner, makeSession());
     const append = (stage: string, key?: string) => runner.persist(holder.current, JSON.parse(holder.current.stageResults), {
       observation: { stage, visibleMessages: [], availableActions: ['chat'] }, control: {},
@@ -260,7 +291,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   });
 
   it('私有状态轨迹的序号也走单调计数器（不再取 publicTrace.length）', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner
     const legacy: Trace[] = Array.from({ length: 400 }, (_, i) => ({
       timestamp: '2026-07-14T10:00:00.000Z',
       observation: observation(i) as unknown as Record<string, unknown>,
@@ -297,7 +328,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   })
 
   it('写入侧就做 sanitize：visiblePath/visibleTask 有上限，visibleCheckpoint 不被裁掉', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner
     const holder = installSession(runner, makeSession())
 
     const huge = {
@@ -354,7 +385,7 @@ describe('#176-1 黑盒轨迹增长治理', () => {
   })
 
   it('整行超过字节护栏时压缩轨迹并 warn 留痕', async () => {
-    const runner: any = new BlackboxVirtualLearnerRunner()
+    const runner = new BlackboxVirtualLearnerRunner() as unknown as TestRunner
     runner.stageResultsMaxBytes = 64 * 1024
     const legacy: Trace[] = Array.from({ length: 60 }, (_, i) => ({
       timestamp: `2026-07-14T10:00:00.000Z`,

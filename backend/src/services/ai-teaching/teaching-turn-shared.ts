@@ -102,7 +102,12 @@ export async function buildTeachingTurnInput(
   } = {},
 ): Promise<TeachingTurnInput> {
   const compression = teachingContextCompressionService.compress(session.messages);
-  const teachingState = session.teachingState || {};
+  type TeachingStateView = Record<string, unknown> & {
+    classroomContext?: Record<string, unknown> & { stage?: { current?: unknown } };
+    learnerStateContext?: Record<string, unknown> & { frustratedStreak?: unknown };
+    teachingControlContext?: Record<string, unknown>;
+  };
+  const teachingState = (session.teachingState || {}) as unknown as TeachingStateView;
   const classroomContext = teachingState.classroomContext || {};
   const learnerStateContext = teachingState.learnerStateContext || buildLearnerStateContext(context, teachingState);
   const teachingControlContext = teachingState.teachingControlContext || buildTeachingControlContext(
@@ -337,17 +342,27 @@ export async function buildTeachingTurnInput(
   };
 }
 
-export function extractTeachingOutput(agentOutput: any): TeachingTurnOutput {
-  return (
-    agentOutput?.internal?.ext?.teachingTurnOutcome?.artifact
-    || agentOutput?.internal?.ext?.teaching
-  ) as TeachingTurnOutput;
+function readAgentOutputExt(agentOutput: unknown): Record<string, unknown> | undefined {
+  if (!agentOutput || typeof agentOutput !== 'object') return undefined;
+  const internal = (agentOutput as { internal?: unknown }).internal;
+  if (!internal || typeof internal !== 'object') return undefined;
+  const ext = (internal as { ext?: unknown }).ext;
+  return ext && typeof ext === 'object' ? ext as Record<string, unknown> : undefined;
 }
 
-export function extractPeerDebug(agentOutput: any) {
-  return agentOutput?.internal?.ext?.peer || null;
+export function extractTeachingOutput(agentOutput: unknown): TeachingTurnOutput {
+  const ext = readAgentOutputExt(agentOutput);
+  const outcome = ext?.teachingTurnOutcome;
+  const artifact = outcome && typeof outcome === 'object'
+    ? (outcome as { artifact?: unknown }).artifact
+    : undefined;
+  return (artifact || ext?.teaching) as TeachingTurnOutput;
 }
 
-export function extractTeachingPromptDebug(agentOutput: any) {
-  return agentOutput?.internal?.ext?.promptDebug || null;
+export function extractPeerDebug(agentOutput: unknown): unknown {
+  return readAgentOutputExt(agentOutput)?.peer || null;
+}
+
+export function extractTeachingPromptDebug(agentOutput: unknown): unknown {
+  return readAgentOutputExt(agentOutput)?.promptDebug || null;
 }

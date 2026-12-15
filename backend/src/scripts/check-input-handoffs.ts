@@ -36,7 +36,7 @@ import systemPrisma from '../config/system-database';
 
 async function main() {
   // 检查前先同步字段路由表到 DB（避免 CI 中种子步骤与检查步骤脱节）
-  await bootstrapFieldRoutings({ database: systemPrisma as any });
+  await bootstrapFieldRoutings({ database: systemPrisma });
   const strict = process.argv.includes('--strict');
   const { files } = scanCoreFiles();
   const issues: Array<{ skillId: string; issue: GateIssue }> = [];

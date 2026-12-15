@@ -3,7 +3,7 @@
 // - 只读；按真实 sessionId 解析 teaching_sessions 或 goal_conversations
 // - 响应对齐虚拟会话 stageResults/runtime/stageStatus/bindings 契约，前端双模式共用渲染
 // - 无 stageResults 字段（blackbox/simulationConfig/评审）给 null → 前端优雅降级隐藏
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import {
   findLearningPathById,
   findMilestonesByPathId,
@@ -18,10 +18,40 @@ import {
   findVirtualSessionOwner,
 } from '../../services/admin/session-console.repo';
 import { logger } from '../../utils/logger';
+import { AppError, NotFoundError, isAppError } from '../../core/app-error';
 import { hydrateTeachingSessionMessages } from '../../services/ai-teaching/teaching-session-message-store';
 import { listMaterials, readMaterial } from '../../services/materials/material-store';
 
 const router = Router();
+
+type TeachingSessionWithUser = NonNullable<Awaited<ReturnType<typeof findTeachingSessionWithUser>>>;
+type GoalConversationWithUser = NonNullable<Awaited<ReturnType<typeof findGoalConversationWithUser>>>;
+
+export interface TeachingSessionHistoryRow {
+  id: string;
+  taskId?: string | null;
+  status?: string | null;
+  startTime?: Date | string | null;
+  endTime?: Date | string | null;
+  updatedAt?: Date | string | null;
+  createdAt?: Date | string | null;
+  wrapup?: string | null;
+  advisory?: string | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function errorMessageOf(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) return message;
+  }
+  return fallback;
+}
 
 import {
   TERMINAL_TEACHING_STATUSES,
@@ -53,7 +83,7 @@ import {
 } from './session-console.builders';
 
 /** teaching_sessions → 控制台同构载荷 */
-async function buildTeachingConsole(session: any) {
+async function buildTeachingConsole(session: TeachingSessionWithUser) {
   // 消息子表水合：侧表权威的会话覆写内存 messages 字段（旧会话原样读列）
   await hydrateTeachingSessionMessages(session);
   const [goalConversation, path, evidence, task, sessionLoadMetric] = await Promise.all([
@@ -76,13 +106,13 @@ async function buildTeachingConsole(session: any) {
   const knowledgeState = knowledgePointStates(session.knowledgeState);
   const currentTaskTitle = task?.title || null;
   const currentMilestoneTitle = pathView?.milestones.find(
-    (m: any) => m.stageNumber === session.milestoneId
+    (m) => m.stageNumber === session.milestoneId
   )?.title
     || null;
   const totalMilestones = pathView?.totalMilestones ?? null;
 
   // 本节课负荷聚合（analysis.loadIndex 聚合）。null = 本节无负荷证据（旧会话 / 弃跑课不写）。
-  const sessionLoadMeta = parseJsonSafe<Record<string, any>>(sessionLoadMetric?.metadata, {});
+  const sessionLoadMeta = parseJsonSafe<Record<string, unknown>>(sessionLoadMetric?.metadata, {});
   const sessionLoad = sessionLoadMetric
     ? {
         mean: sessionLoadMetric.value,
@@ -145,7 +175,7 @@ async function buildTeachingConsole(session: any) {
       extensionRuntime: extensionRuntimeView(session.teachingState),
       lessonPhase: lessonPhaseView(session.teachingState),
       wrapup,
-      advisory: parseJsonSafe<any>(session.advisory, null),
+      advisory: parseJsonSafe<unknown>(session.advisory, null),
       messages,
     },
     evaluation,
@@ -230,17 +260,17 @@ async function buildTeachingConsole(session: any) {
  *  （重开又立即收尾），前端按终态推断会把空会话当成「有总结的那条」。是否真有总结只有
  *  库里的 wrapup 列说得准，这里直接投影布尔值；startTime 供总结正文标注出处课堂。
  */
-export function teachingSessionHistoryOf(sessions: any[], pathHasReplan = false) {
-  return (sessions || []).map((s: any) => {
-    const advisory = parseJsonSafe<any>(s.advisory, null)
+export function teachingSessionHistoryOf(sessions: TeachingSessionHistoryRow[], pathHasReplan = false) {
+  return (sessions || []).map((s) => {
+    const advisory = asRecord(parseJsonSafe<unknown>(s.advisory, null))
     const hasAdvisory = !!(advisory && advisory.shouldSuggest === true)
-    const wrapup = parseJsonSafe<any>(s.wrapup, null)
+    const wrapup = asRecord(parseJsonSafe<unknown>(s.wrapup, null))
     return {
       teachingSessionId: s.id,
       taskId: s.taskId,
       taskTitle: null,
       status: s.status,
-      hasWrapup: !!wrapup && typeof wrapup === 'object' && Object.keys(wrapup).length > 0,
+      hasWrapup: !!wrapup && Object.keys(wrapup).length > 0,
       startTime: s.startTime || null,
       hasAdvisory,
       ...(hasAdvisory
@@ -267,16 +297,16 @@ export function teachingSessionHistoryOf(sessions: any[], pathHasReplan = false)
  * 绝不把「无记录」推断成「已忽略」——那是把沉默当否决。
  */
 export function advisoryStatusOf(
-  advisory: any,
+  advisory: Record<string, unknown> | null | undefined,
   pathHasReplan: boolean,
 ): 'pending' | 'adopted' | 'adopt_pending' | 'dismissed' {
-  const action = String(advisory?.learnerResponse?.action || '')
+  const action = String(asRecord(advisory?.learnerResponse)?.action || '')
   if (action === 'adopt') return pathHasReplan ? 'adopted' : 'adopt_pending'
   if (action === 'keep') return 'dismissed'
   return 'pending'
 }
 
-async function buildGoalConsole(conversation: any) {
+async function buildGoalConsole(conversation: GoalConversationWithUser) {
   const [path, teachingSessions, evidence] = await Promise.all([
     conversation.learningPathId
       ? findLearningPathById(conversation.learningPathId)
@@ -357,7 +387,7 @@ async function buildGoalConsole(conversation: any) {
           extensionRuntime: extensionRuntimeView(latestTeaching.teachingState),
           lessonPhase: lessonPhaseView(latestTeaching.teachingState),
           wrapup,
-          advisory: parseJsonSafe<any>(latestTeaching.advisory, null),
+          advisory: parseJsonSafe<unknown>(latestTeaching.advisory, null),
           messages,
           sessionCount: teachingSessions.length,
         }
@@ -425,7 +455,7 @@ async function buildGoalConsole(conversation: any) {
 // 列表载荷刻意不含正文（单份可达 10 万字），全文点开才读：按会话反查归属用户后再读盘，
 // 不接受任意 userId 入参（资料读权限收在会话边界内）；store 内已有 userId 清洗与资料 id
 // UUID 校验（防目录穿越）。超长截断并标记，前端提示。
-router.get('/material/:sessionId/:materialId', async (req: any, res) => {
+router.get('/material/:sessionId/:materialId', async (req: Request, res, next) => {
   try {
     const { sessionId, materialId } = req.params;
     const [teachingSession, goalConversation, virtualSession] = await Promise.all([
@@ -435,17 +465,11 @@ router.get('/material/:sessionId/:materialId', async (req: any, res) => {
     ]);
     const owner = teachingSession || goalConversation || virtualSession;
     if (!owner) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '会话不存在（非教学会话、目标对话或虚拟会话）', status: 404 },
-      });
+      throw new NotFoundError('会话不存在（非教学会话、目标对话或虚拟会话）');
     }
     const found = readMaterial(String(owner.userId || ''), String(materialId || ''));
     if (!found) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '资料不存在或不属于该会话的学习者', status: 404 },
-      });
+      throw new NotFoundError('资料不存在或不属于该会话的学习者');
     }
     const MAX_MATERIAL_CHARS = 200_000;
     const full = found.markdown;
@@ -461,16 +485,14 @@ router.get('/material/:sessionId/:materialId', async (req: any, res) => {
         truncated,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) return next(error);
     logger.error('[admin-session-console] 读取学习者资料全文失败', { error });
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '读取学习者资料全文失败', status: 500 },
-    });
+    return next(new AppError(errorMessageOf(error, '读取学习者资料全文失败'), { status: 500, expose: true }));
   }
 });
 
-router.get('/:sessionId', async (req: any, res) => {
+router.get('/:sessionId', async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
 
@@ -479,25 +501,20 @@ router.get('/:sessionId', async (req: any, res) => {
       findGoalConversationWithUser(sessionId),
     ]);
 
-    let data: Record<string, unknown>;
+    let data: unknown;
     if (teachingSession) {
       data = await buildTeachingConsole(teachingSession);
     } else if (goalConversation) {
       data = await buildGoalConsole(goalConversation);
     } else {
-      return res.status(404).json({
-        success: false,
-        error: { message: '会话不存在（非教学会话或目标对话）', status: 404 },
-      });
+      throw new NotFoundError('会话不存在（非教学会话或目标对话）');
     }
 
     res.json({ success: true, data });
-  } catch (error: any) {
+  } catch (error) {
+    if (isAppError(error)) return next(error);
     logger.error('[admin-session-console] 获取真实会话控制台数据失败', { error });
-    res.status(500).json({
-      success: false,
-      error: { message: error.message || '获取真实会话控制台数据失败', status: 500 },
-    });
+    return next(new AppError(errorMessageOf(error, '获取真实会话控制台数据失败'), { status: 500, expose: true }));
   }
 });
 

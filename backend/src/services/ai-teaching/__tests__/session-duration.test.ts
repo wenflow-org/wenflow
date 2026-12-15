@@ -6,6 +6,7 @@
  * 口径：消息间隔 > 20 分钟视为离开；首条消息前/最后活动后的收尾窗各封顶 10 分钟。
  */
 import { computeEffectiveDurationMinutes } from '../teaching-session-views';
+import type { TeachingSessionRecord } from '../teaching-session-repository.types';
 
 const MIN = 60 * 1000;
 
@@ -27,7 +28,7 @@ function sessionWith(input: {
     endTime: end,
     teachingState: {},
     messages,
-  } as any;
+  } as unknown as TeachingSessionRecord;
 }
 
 describe('computeEffectiveDurationMinutes：挂机不计入学习时长', () => {

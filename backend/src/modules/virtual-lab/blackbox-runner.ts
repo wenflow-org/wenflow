@@ -64,6 +64,7 @@ import { getRequestContext, runWithContext } from '../../gateway/api-gateway/con
 import { getAPIGateway } from '../../gateway/api-gateway'
 import { agentConfigService } from '../../services/agents/agent-config.service'
 import { learningStateService } from '../../services/learning/learning-state.service'
+import type { LearningStateSessionTimelineEntry } from '../../services/learning/learning-state-types'
 import { logger } from '../../utils/logger'
 import { ensureFixtureMaterialsForVirtualSession } from './fixture-materials'
 import {
@@ -512,7 +513,7 @@ export class BlackboxVirtualLearnerRunner {
         throw new BlackboxRunStateError('当前还没有可观察的 Path，请先执行 Goal 动作', 'BLACKBOX_PATH_NOT_AVAILABLE')
       }
       const result = await adapter.getPath(pathId)
-      return this.projectPlatformResult(session, state, result)
+      return await this.projectPlatformResult(session, state, result) as unknown as PlatformInteractionResult
     })
   }
 
@@ -589,7 +590,7 @@ export class BlackboxVirtualLearnerRunner {
           scale: 'display-100',
           status: platformTimelineStatus,
           errorCode: platformTimelineStatus === 'unavailable' ? 'PLATFORM_STATE_TIMELINE_UNAVAILABLE' : null,
-          entries: platformTimeline.map((entry) => ({
+          entries: platformTimeline.map((entry: LearningStateSessionTimelineEntry) => ({
             teachingSessionId: entry.teachingSessionId,
             taskId: entry.taskId,
             pathId: entry.pathId,
@@ -623,7 +624,9 @@ export class BlackboxVirtualLearnerRunner {
   private completeCommand(...args: Parameters<OmitThisParameter<typeof completeCommandImpl>>) { return completeCommandImpl.apply(this, args); }
   private recordCommandFailure(...args: Parameters<OmitThisParameter<typeof recordCommandFailureImpl>>) { return recordCommandFailureImpl.apply(this, args); }
   private assertMutableSession(...args: Parameters<OmitThisParameter<typeof assertMutableSessionImpl>>) { return assertMutableSessionImpl.apply(this, args); }
-  private reuseCommand<T>(command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } { return reuseCommandImpl.call(this, command, kind, request); }
+  private reuseCommand<T>(command: VirtualExperimentCommandRow, kind: string, request: unknown): { result: T; reused: boolean } {
+    return reuseCommandImpl.call(this, command, kind, request) as { result: T; reused: boolean };
+  }
   private assertCommandMatches(...args: Parameters<OmitThisParameter<typeof assertCommandMatchesImpl>>) { return assertCommandMatchesImpl.apply(this, args); }
   private isReconciliationPendingCommand(...args: Parameters<OmitThisParameter<typeof isReconciliationPendingCommandImpl>>) { return isReconciliationPendingCommandImpl.apply(this, args); }
   private markSessionLostCommand(...args: Parameters<OmitThisParameter<typeof markSessionLostCommandImpl>>) { return markSessionLostCommandImpl.apply(this, args); }
@@ -644,7 +647,7 @@ export class BlackboxVirtualLearnerRunner {
   private endExtensionSession(...args: Parameters<OmitThisParameter<typeof endExtensionSessionImpl>>) { return endExtensionSessionImpl.apply(this, args); }
   private completeCurrentTask(...args: Parameters<OmitThisParameter<typeof completeCurrentTaskImpl>>) { return completeCurrentTaskImpl.apply(this, args); }
   private degradedFlowHome(message: string): FlowHomeSnapshot { return degradedFlowHomeImpl(this as unknown as BlackboxRunnerHost, message) }
-  private compactTaskEvaluation(evaluation: Record<string, any> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this as unknown as BlackboxRunnerHost, evaluation) }
+  private compactTaskEvaluation(evaluation: Record<string, unknown> | null): Record<string, unknown> | null { return compactTaskEvaluationImpl(this as unknown as BlackboxRunnerHost, evaluation) }
   private numberOrNull(value: unknown): number | null { return numberOrNullImpl(this as unknown as BlackboxRunnerHost, value) }
   private compactFlowHome(home: FlowHomeSnapshot): Record<string, unknown> & {
     errors: Array<{ endpoint: string; message: string }>
@@ -662,7 +665,7 @@ export class BlackboxVirtualLearnerRunner {
     state: StageResults,
     teachingSessionId: string,
     task: { title: string; linkedConcept?: string | null; acceptanceCriteria?: string | null } | null,
-    trace: Array<Record<string, any>> | null
+    trace: Array<Record<string, unknown>> | null
   ): Promise<{
     masteredConcepts: Array<{ name: string; evidence: string; confidence: number }>;
     struggleConcepts: Array<{ name: string; blocker: string; severity: string }>;
@@ -671,7 +674,7 @@ export class BlackboxVirtualLearnerRunner {
     memoryDelta: string;
     transferEvidence: import('../../skills/simulation-memory-curate').TransferEvidence[];
   } | null> { return runMemoryCuratorImpl(this as unknown as BlackboxRunnerHost, session, state, teachingSessionId, task, trace) }
-  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, any>>> { return buildFallbackTurnSequenceImpl(this as unknown as BlackboxRunnerHost, teachingSessionId) }
+  private async buildFallbackTurnSequence(teachingSessionId: string): Promise<Array<Record<string, unknown>>> { return buildFallbackTurnSequenceImpl(this as unknown as BlackboxRunnerHost, teachingSessionId) }
   private buildLearnerKnowledgeSnapshot(
     visibleTask: LearnerObservation['visibleTask'] | undefined
   ): Array<{ name: string; status: string; progress: number }> { return buildLearnerKnowledgeSnapshotImpl(this as unknown as BlackboxRunnerHost, visibleTask) }

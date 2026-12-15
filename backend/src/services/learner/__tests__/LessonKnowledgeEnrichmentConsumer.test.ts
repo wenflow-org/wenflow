@@ -32,6 +32,11 @@ jest.mock('../LearnerSnapshotRefreshService', () => ({
 import { LessonKnowledgeEnrichmentConsumer } from '../LessonKnowledgeEnrichmentConsumer';
 import { createDomainEvent } from '../../../events/contracts';
 
+interface MockTx {
+  domain_event_inbox: { findUnique: jest.Mock; create: jest.Mock };
+  learner_evidence: { createMany: jest.Mock };
+}
+
 /** outbox 行：源 lesson:completed（增强事件只带 id，消费时按 id 回查） */
 const buildSourceRow = (overrides: Record<string, unknown> = {}) => ({
   id: 'evt-lesson-src',
@@ -90,7 +95,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handle(createDomainEvent({
       id: 'evt-lesson',
@@ -125,7 +130,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       ])
     });
     const evidenceRows = tx.learner_evidence.createMany.mock.calls[0][0].data;
-    expect(evidenceRows.every((row: any) => !('confidence' in row))).toBe(true);
+    expect(evidenceRows.every((row: Record<string, unknown>) => !('confidence' in row))).toBe(true);
     expect(tx.domain_event_inbox.create).toHaveBeenCalledTimes(1);
   });
 
@@ -145,7 +150,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handle(createDomainEvent({
       id: 'evt-lesson-wrapup-projection',
@@ -174,7 +179,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       }
     }) as never);
 
-    const skillInput = executeSkill.mock.calls[0][1] as Record<string, any>;
+    const skillInput = executeSkill.mock.calls[0][1] as Record<string, unknown>;
     // 收束语义保留
     expect(skillInput.wrapup).toEqual({
       summary: '本节完成了闭包复述',
@@ -205,7 +210,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handle(createDomainEvent({
       id: 'evt-lesson-wrapup-all-dropped',
@@ -223,7 +228,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       }
     }) as never);
 
-    expect((executeSkill.mock.calls[0][1] as Record<string, any>).wrapup).toBeNull();
+    expect((executeSkill.mock.calls[0][1] as Record<string, unknown>).wrapup).toBeNull();
   });
 
   it('transferGoal 缺失/为空时不传给 skill（老事件兼容）', async () => {
@@ -242,7 +247,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handle(createDomainEvent({
       id: 'evt-lesson-no-transfer',
@@ -284,7 +289,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     const lessonReport = {
       met: false,
@@ -371,7 +376,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handleEnrichmentEvent(buildEnrichmentEvent());
 
@@ -379,7 +384,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
     expect(executeSkill).toHaveBeenCalledTimes(1);
     // inbox receipt 与证据 id 仍以**源事件 id** 为键：重投幂等语义与旧实现一致
     const evidenceRows = tx.learner_evidence.createMany.mock.calls[0][0].data;
-    expect(evidenceRows.every((row: any) => row.eventId === 'evt-lesson-src')).toBe(true);
+    expect(evidenceRows.every((row: { eventId?: string }) => row.eventId === 'evt-lesson-src')).toBe(true);
     expect(tx.domain_event_inbox.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ eventId: 'evt-lesson-src' })
     });
@@ -398,7 +403,7 @@ describe('LessonKnowledgeEnrichmentConsumer', () => {
       },
       learner_evidence: { createMany: jest.fn().mockResolvedValue({ count: 2 }) }
     };
-    transaction.mockImplementation(async (callback: any) => callback(tx));
+    transaction.mockImplementation(async (callback: (tx: MockTx) => unknown) => callback(tx));
 
     await new LessonKnowledgeEnrichmentConsumer().handleEnrichmentEvent(buildEnrichmentEvent());
 

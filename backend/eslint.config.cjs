@@ -3,7 +3,7 @@
  *
  * 迁移只换配置形态，不改变既有规则口径：
  * - 基础：eslint:recommended + @typescript-eslint/recommended
- * - no-explicit-any 默认 error；测试放宽为 warn；存量 406 个文件冻结为 off
+ * - no-explicit-any 全量 error；存量冻结清单已于 2026-12-15 清零
  * - no-unused-vars 仅 warn（`_` 前缀参数忽略）
  * - no-console 关闭（后端日志/脚本大量使用）
  */
@@ -47,17 +47,45 @@ module.exports = [
   },
 
   {
+    // scripts 下的 .mjs 运行在 Node ESM（npm run lint 只扫 src/**/*.ts，此块用于直接 lint 脚本时提供 Node globals）。
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: 'module',
+      globals: { ...globals.node },
+    },
+  },
+
+  {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+
+  {
     files: TEST_GLOBS,
     rules: {
       '@typescript-eslint/no-require-imports': 'off',
-      '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
 
   // routes 层数据库边界：禁止直接 import 数据库客户端；豁免清单由 boundaries:update 维护
   {
-    files: ['src/routes/**/*.ts'],
-    ignores: ['src/routes/**/__tests__/**', 'src/routes/**/*.test.ts', 'src/routes/**/*.spec.ts'],
+    files: ['src/routes/**/*.ts', 'src/modules/virtual-lab/routes/**/*.ts'],
+    ignores: [
+      'src/routes/**/__tests__/**',
+      'src/routes/**/*.test.ts',
+      'src/routes/**/*.spec.ts',
+      'src/modules/virtual-lab/routes/**/__tests__/**',
+      'src/modules/virtual-lab/routes/**/*.test.ts',
+      'src/modules/virtual-lab/routes/**/*.spec.ts',
+    ],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
@@ -88,9 +116,9 @@ module.exports = [
     rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': 'off' },
   },
 
-  // 存量 any 冻结（ratchet：只减不增）。清理某文件后从 eslint-any-frozen.json 删除对应条目。
-  {
-    files: ANY_FROZEN,
-    rules: { '@typescript-eslint/no-explicit-any': 'off' },
-  },
+  // 存量 any 冻结（棘轮：只减不增）。2026-12-15 已全部清零，保留空清单兼容旧流程；
+  // 若未来恢复冻结需非空 files，避免 ESLint flat config 拒绝空数组。
+  ...(ANY_FROZEN.length > 0
+    ? [{ files: ANY_FROZEN, rules: { '@typescript-eslint/no-explicit-any': 'off' } }]
+    : []),
 ];

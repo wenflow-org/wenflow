@@ -337,7 +337,7 @@ describe('stripCheckpointAnswerKeys：结构无关剥离（#240 泄漏回归）'
       question: '说说你判断的依据',
       expectedKeywords: ['\\d{1,2}', '因为'],
     };
-    const safe: Record<string, any> = stripCheckpointAnswerKeys({
+    const safe = stripCheckpointAnswerKeys({
       // 顶层 pending 已被消费 → 不存在
       sessionArtifacts: { pendingCheckpoint: shortAnswer },
     });
@@ -349,7 +349,7 @@ describe('stripCheckpointAnswerKeys：结构无关剥离（#240 泄漏回归）'
   });
 
   it('历史行 attempts 里嵌的检查点快照也剥离', () => {
-    const safe: Record<string, any> = stripCheckpointAnswerKeys({
+    const safe = stripCheckpointAnswerKeys({
       checkpointHistory: [
         {
           checkpointId: 'cp-0',

@@ -73,7 +73,7 @@ import { createHash } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { runBackgroundTask } from '../jobs/background-task-tracker.service';
+import { enqueueProfileConceptConsolidateJob } from '../jobs/followup-tasks';
 import { executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import { conceptRegistryService } from './concept-registry.service';
@@ -293,8 +293,6 @@ function asParsedConsolidationOutput(value: unknown): ParsedConsolidationOutput 
 }
 
 class ConceptConsolidatorService {
-  private inflight = new Map<string, Promise<ConceptConsolidationAudit | null>>();
-
   constructor(private readonly deps: ConceptConsolidatorDeps = defaultDeps) {}
 
   /** 读取最近一次审计（供后台看准确率）。读不到或载荷损坏一律按「没有审计」处理；预闸门不走这里。 */
@@ -498,10 +496,10 @@ class ConceptConsolidatorService {
     });
     // 执行策略：alias（默认，非破坏：登记别名 + 改指 conceptId）/ merge（历史破坏性归并，仅用于回滚旧凭据）
     const strategy = options.strategy ?? 'alias';
-    const appliedAlias = mode === 'apply' && strategy === 'alias'
+    const appliedAlias: AppliedConceptAliasMerge[] = mode === 'apply' && strategy === 'alias'
       ? await this.executeAliasMerges(userId, validated.proposals, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
-    const applied = mode === 'apply' && strategy === 'merge'
+    const applied: AppliedConceptMerge[] = mode === 'apply' && strategy === 'merge'
       ? await this.executeMerges(userId, validated.proposals, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
 
@@ -589,10 +587,10 @@ class ConceptConsolidatorService {
 
     // 默认 alias（非破坏）；merge 仅用于回滚历史破坏性凭据的场景
     const strategy = options.strategy ?? 'alias';
-    const appliedAlias = strategy === 'alias'
+    const appliedAlias: AppliedConceptAliasMerge[] = strategy === 'alias'
       ? await this.executeAliasMerges(userId, executable, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
-    const applied = strategy === 'merge'
+    const applied: AppliedConceptMerge[] = strategy === 'merge'
       ? await this.executeMerges(userId, executable, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
     const next: ConceptConsolidationAudit = {
@@ -672,21 +670,14 @@ class ConceptConsolidatorService {
   private revertAliasMerge(...args: Parameters<OmitThisParameter<typeof revertAliasMergeImpl>>) { return revertAliasMergeImpl.apply(this, args); }
   private executeMerges(...args: Parameters<OmitThisParameter<typeof executeMergesImpl>>) { return executeMergesImpl.apply(this, args); }
   refreshInBackground(userId: string): void {
-    const pending = this.inflight.get(userId);
-    if (pending) return;
-    const task = this.consolidate(userId, { mode: 'observe' })
-      .catch((error: unknown) => {
-        const message = error && typeof error === 'object' && 'message' in error
-          ? String((error as { message?: unknown }).message || String(error))
-          : String(error);
-        logger.warn('[profile-concept-consolidate] background run failed', { userId, error: message });
-        return null;
-      })
-      .finally(() => {
-        if (this.inflight.get(userId) === task) this.inflight.delete(userId);
-      });
-    this.inflight.set(userId, task);
-    runBackgroundTask('profile-concept-consolidate.observe', () => task, { userId });
+    // 迁移前是进程内 runBackgroundTask（inflight Map 去重）：重启即丢。
+    // 现入 durable 队列课后跟进泳道（周内分钟桶去重 + 教学会话归属上下文）。
+    void enqueueProfileConceptConsolidateJob(userId).catch((error: unknown) => {
+      const message = error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message || String(error))
+        : String(error);
+      logger.warn('[profile-concept-consolidate] 后台观察入队失败（fail-open）', { userId, error: message });
+    });
   }
 }
 

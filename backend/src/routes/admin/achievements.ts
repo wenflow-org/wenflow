@@ -21,6 +21,7 @@ import { ACHIEVEMENTS } from '../../services/achievements/achievement-system';
 import achievementService from '../../services/achievements/achievement.service';
 import { withTransaction } from '../../utils/with-transaction';
 import {
+  AppError,
   BadRequestError,
   ConflictError,
   ForbiddenError,
@@ -37,8 +38,13 @@ type AchievementRecordWire = Omit<AchievementRecord, 'type' | 'earnedAt' | 'crea
 };
 /** 静态定义里 icon 在类型上是可选（运行时都有），契约按前端消费声明为必填。 */
 type AchievementDefWire = Omit<AchievementDef, 'icon'> & { icon?: string };
+type AchievementWhereInput = Parameters<typeof listAchievementRecordsForAdmin>[0];
 
 const router = express.Router();
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 router.use(authMiddleware);
 
@@ -85,13 +91,13 @@ router.get('/definitions', async (req: Request, res: Response, next) => {
         unlockCount: countMap.get(`${a.type}-${a.name}`) || 0,
       })) satisfies AchievementDefWire[],
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-achievements] 获取成就定义失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '获取成就定义失败', status: 500 } });
+    next(new AppError(errorMessage(error, '获取成就定义失败'), { status: 500, expose: true }));
   }
 });
 
@@ -110,7 +116,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
     const q = typeof req.query.q === 'string' && req.query.q.trim() ? String(req.query.q).trim() : undefined;
     const includeTest = String(req.query.includeTest || '') === 'true';
 
-    const where: any = {};
+    const where: AchievementWhereInput = {};
     if (userId) {
       // 兼容分支：前端仅在输入形如用户 id 时传 userId，仍走精确匹配
       where.userId = userId;
@@ -122,7 +128,7 @@ router.get('/records', async (req: Request, res: Response, next) => {
     if (!includeTest) {
       // 默认 = 全部非虚拟账号（2026-10-21 拍板：测试账号只是行内备注，不再剔除）
       const accountWhere = await buildNonVirtualUserWhere();
-      where.users = where.users ? { AND: [where.users, accountWhere] } : accountWhere;
+      where.users = (where.users ? { AND: [where.users, accountWhere] } : accountWhere) as unknown as AchievementWhereInput['users'];
     }
 
     /* 服务端排序：白名单（earnedAt / xpReward）+ 方向；非法 400。
@@ -130,11 +136,11 @@ router.get('/records', async (req: Request, res: Response, next) => {
     const ACH_SORT_FIELDS = ['earnedAt', 'xpReward'] as const;
     const sortRaw = typeof req.query.sort === 'string' && req.query.sort ? req.query.sort : 'earnedAt';
     if (!(ACH_SORT_FIELDS as readonly string[]).includes(sortRaw)) {
-      return res.status(400).json({ success: false, error: { message: `非法 sort 参数: ${sortRaw}（可选值: ${ACH_SORT_FIELDS.join('/')}）`, status: 400 } });
+      throw new BadRequestError(`非法 sort 参数: ${sortRaw}（可选值: ${ACH_SORT_FIELDS.join('/')}）`);
     }
     const orderRaw = typeof req.query.order === 'string' && req.query.order ? req.query.order : 'desc';
     if (orderRaw !== 'asc' && orderRaw !== 'desc') {
-      return res.status(400).json({ success: false, error: { message: `非法 order 参数: ${orderRaw}（可选值: asc/desc）`, status: 400 } });
+      throw new BadRequestError(`非法 order 参数: ${orderRaw}（可选值: asc/desc）`);
     }
     const order: 'asc' | 'desc' = orderRaw === 'asc' ? 'asc' : 'desc';
     const orderBy = sortRaw === 'xpReward'
@@ -167,13 +173,13 @@ router.get('/records', async (req: Request, res: Response, next) => {
         pagination: { total, page, limit },
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-achievements] 获取解锁记录失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '获取解锁记录失败', status: 500 } });
+    next(new AppError(errorMessage(error, '获取解锁记录失败'), { status: 500, expose: true }));
   }
 });
 
@@ -226,13 +232,13 @@ router.post('/grant', validateBody(achievementGrantBodySchema), async (req: Requ
 
     logger.info('[admin-achievements] 管理员手动发放成就', { adminId: req.user?.userId, userId, achievementId: def.id });
     res.json({ success: true, data: { id: record.id, title: def.name, xpReward: def.xpReward } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-achievements] 发放成就失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '发放成就失败', status: 500 } });
+    next(new AppError(errorMessage(error, '发放成就失败'), { status: 500, expose: true }));
   }
 });
 
@@ -264,13 +270,13 @@ router.post('/revoke', validateBody(achievementRevokeBodySchema), async (req: Re
 
     logger.info('[admin-achievements] 管理员撤回成就', { adminId: req.user?.userId, recordId, userId: record.userId });
     res.json({ success: true });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-achievements] 撤回成就失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '撤回成就失败', status: 500 } });
+    next(new AppError(errorMessage(error, '撤回成就失败'), { status: 500, expose: true }));
   }
 });
 
@@ -293,13 +299,13 @@ router.post('/recheck', validateBody(achievementRecheckBodySchema), async (req: 
     setAuditAfter(res, { userId, unlocked: unlocked.map((a) => a.id) });
 
     res.json({ success: true, data: { unlocked: unlocked.map((a) => ({ id: a.id, name: a.name, xpReward: a.xpReward })) } });
-  } catch (error: any) {
+  } catch (error) {
     if (isAppError(error)) {
       next(error);
       return;
     }
     logger.error('[admin-achievements] 重跑成就检查失败', { error });
-    res.status(500).json({ success: false, error: { message: error.message || '重跑成就检查失败', status: 500 } });
+    next(new AppError(errorMessage(error, '重跑成就检查失败'), { status: 500, expose: true }));
   }
 });
 

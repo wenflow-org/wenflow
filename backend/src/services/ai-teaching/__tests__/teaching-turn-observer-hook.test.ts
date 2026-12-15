@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * teaching-observer 的引擎接线（2026-11-30 shadow 双写）：
  * 回合观测只能在 `commitTurnState` **成功之后**入队，且入队是同步的（调用方不 await）。

@@ -5,6 +5,7 @@
  */
 
 import { PrismaClient } from '../../generated/system-client';
+import type { SkillHandler } from '../../skills/executor';
 import {
   SkillDefinition,
   SkillCategory,
@@ -24,7 +25,7 @@ export interface SkillMatchRule {
 export interface SkillRegistration {
   name: string;
   definition: SkillDefinition;
-  handler?: (input: any) => Promise<any>;
+  handler?: SkillHandler;
   endpoint?: string;
   registeredAt: Date;
   lastCalledAt?: Date;
@@ -53,7 +54,7 @@ export class SkillRegistry {
    */
   async register(
     definition: SkillDefinition,
-    handler?: (input: any) => Promise<any>
+    handler?: SkillHandler
   ): Promise<string> {
     const registration: SkillRegistration = {
       name: definition.name,

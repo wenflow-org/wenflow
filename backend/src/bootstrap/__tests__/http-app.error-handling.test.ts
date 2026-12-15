@@ -29,10 +29,23 @@ function buildApp(): express.Express {
   return app;
 }
 
+interface ErrorResponseBody {
+  success?: boolean;
+  ok?: boolean;
+  body?: unknown;
+  error: {
+    status?: number;
+    code?: string;
+    stack?: unknown;
+    message?: string;
+    details?: unknown;
+  };
+}
+
 async function request(
   app: express.Express,
   init: { method: string; path: string; body?: string }
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: ErrorResponseBody }> {
   const server = app.listen(0);
   await new Promise<void>(resolve => server.once('listening', () => resolve()));
   const { port } = server.address() as AddressInfo;
@@ -42,7 +55,7 @@ async function request(
       headers: { 'content-type': 'application/json' },
       body: init.body
     });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: await response.json() as ErrorResponseBody };
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }

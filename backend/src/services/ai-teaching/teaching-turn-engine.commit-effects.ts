@@ -1,18 +1,45 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '../../utils/logger';
 import { enqueueSchemaHypothesisDetection, shouldDetectSchemaHypothesis } from './teaching-schema-hypothesis';
 import { } from './KnowledgeStateService';
 import { memoryTraceService } from '../memory/memory-trace.service';
 import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner/misconception-ledger.service';
-import { resolveCheckpointConceptAttribution } from './checkpoint-shared';
+import { resolveCheckpointConceptAttribution, type CheckpointConceptAttribution } from './checkpoint-shared';
+import type { TeachingSessionRecord } from './TeachingSessionRepository';
+import type { TeachingTurnOutput } from '../../skills/teaching-turn';
 
 import { enqueueTurnObservation } from './teaching-observer.service';
 
-export async function runCommitSideEffects(ctx: Record<string, any>, baseResult: Record<string, any>): Promise<void> {
-  const { sessionId, session, message, options, context, hasLearnerImages, operationClaim, deferredEvidence, isResumeContinue, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, previousBranchState, previousLessonReport, exitTicketTurn, exitTicketState, exitTicketHistory, exitTicketAttempts, exitTicketVerdict, exitTicketGradedThisTurn, exitTicketFormatMiss, contractGap, contractGapDirective, independentGapKcs, turnMemoryWarmup, supplementPromotion, effectiveInitialKnowledgeState, frozenKnowledgeState, linkPlan, resumedEvent, submittedCheckpoint, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketCorrectAnswer, turnInput, supplementStatus, deferWholeStructureFigure, opportunityForTurn, studentLinkPayload, studentLinkStatus, studentLinkReadAttempted, turnStartedAt, turnResult, turnRuntimeEnvelope, rawTeachingOutput, promptDebug, supplementSyncOutcome, supplementSyncSlot, supplementSyncPayload, evaluation, previousClassroomStage, peerTriggered, effectiveLearnerMessage, peerMessage, peerStrategy, peerFollowUpQuestions, peerDebug, peerRuntimeEnvelope, nextStageDecision, learnerStateContext, classroomContext, classroomEvents, stageHistory, lastStage, teachingControlContext, narratedReply, deliveredSupplement, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, boardDesignAttempts, phaseView, phaseState, completionReady, visualIntent, boardAttached, boardAttachmentReason, figureGateResult, boardReachesStudent, lastCorrectionNotes, storedBoard, taskChanged, boardLessonPlan, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade, mergedKnowledge, studentNeed, recovered, checkpointAttempt, completionPath, avgTargetProgress, anchorTarget } = ctx;
-  const { boardForTurn } = ctx;
-  const schemaHypothesis = ctx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
-  const checkpointCandidate = ctx.checkpointCandidate;
+interface CommitSideEffectsContext {
+  sessionId: string;
+  session: TeachingSessionRecord;
+  message: string;
+  options: { checkpointId?: string | null };
+  context: { taskMode?: string | null };
+  isResumeContinue: boolean;
+  submittedCheckpoint: {
+    conceptKey?: string | null;
+    conceptName?: string | null;
+    conceptSource?: 'derived' | null;
+  } | null;
+  effectiveLearnerMessage: string;
+  assistantMessage: { content?: string | null } | null | undefined;
+  boardForTurn: { figure?: unknown } | null | undefined;
+  teachingOutput: TeachingTurnOutput;
+  effectiveTeachingOutput: TeachingTurnOutput;
+  schemaHypothesis?: unknown;
+  checkpointCandidate?: unknown;
+}
+
+export async function runCommitSideEffects(
+  ctx: Record<string, unknown>,
+  baseResult: Record<string, unknown>,
+): Promise<void> {
+  const typedCtx = ctx as unknown as CommitSideEffectsContext;
+  const baseRevision = baseResult.revision as number;
+  const baseAiResponse = baseResult.aiResponse as string;
+  const { sessionId, session, message, options, context, isResumeContinue, submittedCheckpoint, effectiveLearnerMessage, assistantMessage, teachingOutput, effectiveTeachingOutput, boardForTurn } = typedCtx;
+  const schemaHypothesis = typedCtx.schemaHypothesis as { active: boolean; sinceMessages?: number } | undefined;
+  const checkpointCandidate = typedCtx.checkpointCandidate;
     // 回合提交后异步判定「学员是否在要求改结构」（2026-12-04 路线 A）：不 await、不阻塞回复；
     // 命中结果由下一回合取走。判定时机（假设态已生效 / 本轮有检查点 → 跳过）见 shouldDetectSchemaHypothesis。
     if (shouldDetectSchemaHypothesis(schemaHypothesis, !!checkpointCandidate)) {
@@ -25,7 +52,7 @@ export async function runCommitSideEffects(ctx: Record<string, any>, baseResult:
     // 无检查点回合退到当前教学点），真键原样，无归属可挂 → 丢弃（宁缺勿错挂）。
     // 本回合的概念归属（检查点归属优先，无检查点回落到当前教学点）：误解与 ktEstimate
     // 两条写入通道共用——占位键的改挂目标必须同源，否则同一回合两处落到不同概念。
-    const checkpointConceptAttribution = (submittedCheckpoint?.conceptKey
+    const checkpointConceptAttribution: CheckpointConceptAttribution | null = (submittedCheckpoint?.conceptKey
       ? {
           conceptName: submittedCheckpoint.conceptName ?? '',
           conceptKey: submittedCheckpoint.conceptKey,
@@ -76,9 +103,9 @@ export async function runCommitSideEffects(ctx: Record<string, any>, baseResult:
     // 结果另表落库、不写 teachingState（那是整包 JSON + operationId 门禁）。
     enqueueTurnObservation({
       sessionId,
-      revision: baseResult.revision,
+      revision: baseRevision,
       learnerMessage: message,
-      teacherReply: baseResult.aiResponse,
+      teacherReply: baseAiResponse,
       priorMessages: session.messages,
       taskMode: context.taskMode ?? null,
       isResumeContinue,

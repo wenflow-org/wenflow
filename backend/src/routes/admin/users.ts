@@ -38,6 +38,9 @@ router.use(authMiddleware);
 
 const SALT_ROUNDS = 10;
 
+type UsersWhereInput = Parameters<typeof findUsersForAdminList>[0];
+type UsersUpdateData = Parameters<typeof updateUser>[0]['data'];
+
 // 创建用户：email/password/name 必填；role 白名单、currentLevel 默认 beginner、xp 数字转换。
 // isAdmin 保持宽松（handler 里按 `=== true || === 'true'` 严格判定），避免把旧客户端传的
 // 字符串/数字直接判成 400。
@@ -115,7 +118,7 @@ router.get('/', async (req, res, next) => {
     const skip = (pageNum - 1) * limitNum;
 
     // Phase 2：status=deleted 反转为「仅已删账号」（恢复入口/已删列表）；其余维持默认隐藏
-    const where: any = status === 'deleted' ? { deletedAt: { not: null } } : { deletedAt: null };
+    const where: UsersWhereInput = status === 'deleted' ? { deletedAt: { not: null } } : { deletedAt: null };
 
     // 账号列表 = 全部非虚拟账号（2026-10-21 用户拍板「没有测试，测试只是备注」）：
     // 虚拟学习者是无凭据的仿真身份，归虚拟学习者域，不进本页；
@@ -126,8 +129,9 @@ router.get('/', async (req, res, next) => {
     }
 
     // 搜索条件（与测试视角的 OR 块用 AND 组合——直接写 where.OR 会互覆，测试+搜索变全量搜索）
-    if (search) {
-      const searchOr: any = [{ name: { contains: search } }, { email: { contains: search } }];
+    const searchText = typeof search === 'string' ? search : '';
+    if (searchText) {
+      const searchOr: UsersWhereInput[] = [{ name: { contains: searchText } }, { email: { contains: searchText } }];
       if (where.OR) {
         where.AND = [{ OR: where.OR }, { OR: searchOr }];
         delete where.OR;
@@ -164,7 +168,7 @@ router.get('/', async (req, res, next) => {
         }
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -180,17 +184,14 @@ router.get('/:id', async (req, res, next) => {
     const user = await findUserDetailForAdmin(userId, includeDeleted);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     res.json({
       success: true,
       data: user
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -271,7 +272,7 @@ router.post('/', validateBody(createUserBodySchema), async (req, res, next) => {
       success: true,
       data: user
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -318,7 +319,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
       }
     }
 
-    const data: any = {
+    const data: UsersUpdateData = {
       ...(name !== undefined && { name: String(name) }),
       ...(email !== undefined && { email: String(email) }),
       ...(typeof isAdmin === 'boolean' && { isAdmin, role: isAdmin ? 'admin' : 'user' }),
@@ -371,7 +372,7 @@ router.patch('/:id', validateBody(updateUserBodySchema), async (req, res, next) 
       success: true,
       data: updated
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -405,7 +406,7 @@ router.post('/:id/unlock-login', async (req, res, next) => {
       success: true,
       data: { id: user.id, name: user.name, email: user.email }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -420,7 +421,7 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     }
 
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
-    if (!(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every((item: any) => typeof item === 'string'))) {
+    if (!(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every((item: unknown) => typeof item === 'string'))) {
       throw new BadRequestError('ids 必须是 1-100 个用户 ID 字符串的数组');
     }
 
@@ -431,13 +432,10 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
     // 虚拟学习者保护：虚拟用户由虚拟学习者管理模块维护，不允许在此直接删除
     const virtualProfiles = await findVirtualLearnerUserIds(ids);
     if (virtualProfiles.length > 0) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'VIRTUAL_LEARNER_PROTECTED',
-          message: `以下用户是虚拟学习者底层账号，请在「虚拟学习者管理」中处理：${virtualProfiles.map((p) => p.userId).join(', ')}`
-        }
-      });
+      throw new AppError(
+        `以下用户是虚拟学习者底层账号，请在「虚拟学习者管理」中处理：${virtualProfiles.map((p) => p.userId).join(', ')}`,
+        { status: 409, code: 'VIRTUAL_LEARNER_PROTECTED' }
+      );
     }
 
     // 最后管理员保护：删除管理员前统计删除后的剩余管理员数量（软删管理员不计入）
@@ -470,7 +468,7 @@ router.post('/batch-delete', validateBody(batchDeleteUsersBodySchema), async (re
         deletedCount: result.count
       }
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -523,7 +521,7 @@ router.patch('/:id/role', validateBody(updateUserRoleBodySchema), async (req, re
       success: true,
       data: updated
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -539,10 +537,7 @@ router.delete('/:id', async (req, res, next) => {
 
     const userId = req.params.id;
     if (userId === operatorId) {
-      return res.status(400).json({
-        success: false,
-        error: { message: '不能删除当前登录管理员账号' }
-      });
+      throw new BadRequestError('不能删除当前登录管理员账号');
     }
 
     const target = await findUserDeleteTarget(userId);
@@ -553,13 +548,7 @@ router.delete('/:id', async (req, res, next) => {
 
     // 已软删账号重复删除：409 幂等语义，与 404 区分
     if (target.deletedAt) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'ALREADY_DELETED',
-          message: '用户已被删除'
-        }
-      });
+      throw new AppError('用户已被删除', { status: 409, code: 'ALREADY_DELETED' });
     }
 
     // 最后管理员保护：删除管理员前统计删除后的剩余管理员数量（软删管理员不计入）
@@ -567,12 +556,9 @@ router.delete('/:id', async (req, res, next) => {
     if (target.isAdmin) {
       const remainingAdmins = await countActiveAdmins() - 1;
       if (remainingAdmins < 1) {
-        return res.status(409).json({
-          success: false,
-          error: {
-            code: 'LAST_ADMIN_PROTECTED',
-            message: '系统至少需要保留 1 名管理员，无法删除最后的管理员'
-          }
+        throw new AppError('系统至少需要保留 1 名管理员，无法删除最后的管理员', {
+          status: 409,
+          code: 'LAST_ADMIN_PROTECTED'
         });
       }
     }
@@ -594,7 +580,7 @@ router.delete('/:id', async (req, res, next) => {
       success: true,
       message: '删除成功'
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -605,7 +591,7 @@ router.post('/:id/restore', async (req, res, next) => {
     const operatorId = req.user?.userId;
     const permission = await requireAdmin(operatorId);
     if (!permission.ok) {
-      return res.status(403).json(permission.response);
+      throw new ForbiddenError('需要管理员权限');
     }
 
     const userId = req.params.id;
@@ -613,21 +599,12 @@ router.post('/:id/restore', async (req, res, next) => {
     const target = await findUserRestoreTarget(userId);
 
     if (!target) {
-      return res.status(404).json({
-        success: false,
-        error: { message: '用户不存在' }
-      });
+      throw new NotFoundError('用户不存在');
     }
 
     // 未软删账号重复恢复：409 幂等语义（与 DELETE 的 ALREADY_DELETED 对称）
     if (!target.deletedAt) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'NOT_DELETED',
-          message: '用户未被删除'
-        }
-      });
+      throw new AppError('用户未被删除', { status: 409, code: 'NOT_DELETED' });
     }
 
     // 身份保留策略（Phase 1 决策）：软删不释放 email/name，恢复无需查重
@@ -649,7 +626,7 @@ router.post('/:id/restore', async (req, res, next) => {
       success: true,
       data: restored
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });

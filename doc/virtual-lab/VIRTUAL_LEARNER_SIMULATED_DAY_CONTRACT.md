@@ -58,13 +58,13 @@
 // - 写：simulationClock.dayIndex++ / simulatedNow=endOfDay(baseDate+dayIndex) / history.push({...})
 // - runTasks=true 时：在模拟时钟上下文内用 baseDate+dayIndex 作为业务时间戳跑当天分配任务（重放）
 ```
-> 实现位于 `backend/src/routes/admin/virtual-learners.assisted-simulation.ts`（经 `virtual-learners.assisted-runtime.ts` 挂载），接受 `days` 与 `runTasks` 参数。
+> 实现位于 `backend/src/modules/virtual-lab/routes/virtual-learners.assisted-simulation.ts`（经 `virtual-learners.assisted-runtime.ts` 挂载），接受 `days` 与 `runTasks` 参数。
 
 ---
 
 ## 四、时间注入点（`asOf/now`）
 
-8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/virtual-lab/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
+8 处时间读取点统一经环境模拟钟 `simulatedNowOr()` 注入（`backend/src/modules/virtual-lab/services/simulation-clock-context.ts`），无模拟上下文时回落真实时钟，现网行为不变。
 
 | # | 位置 | 契约要求 | 实现机制 |
 |---|---|---|---|

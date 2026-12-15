@@ -45,8 +45,8 @@ describe('withMaterialRefs', () => {
       ],
       MATERIALS,
     );
-    expect(out[0].materialRefs[0].quote).toBe('先给结论，再给依据');
-    expect(out[0].materialRefs[0].sectionTitle).toBe('第一章 结论先行');
+    expect(out[0].materialRefs?.[0]?.quote).toBe('先给结论，再给依据');
+    expect(out[0].materialRefs?.[0]?.sectionTitle).toBe('第一章 结论先行');
     expect(out[1].materialRefs).toBeUndefined();
   });
 
@@ -63,6 +63,7 @@ describe('stripNestedMaterials', () => {
       learnerProfile: { surfaceGoal: 'g' },
       resources: { timeBudget: '每周5小时', materials: MATERIALS },
     });
+    if (!out) throw new Error('stripNestedMaterials 应返回对象');
     expect(out.resources.materials).toBeUndefined();
     expect(out.resources.timeBudget).toBe('每周5小时');
     expect(out.learnerProfile.surfaceGoal).toBe('g');

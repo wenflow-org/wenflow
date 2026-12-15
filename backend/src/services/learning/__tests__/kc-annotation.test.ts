@@ -259,7 +259,7 @@ describe('bindKcLinksToSubtaskIds（issue #179：稳定键 taskKey 绑真实任�
 
 describe('跨阶段 existingKcs 语义复用透传（2026-12-11）', () => {
   it('template 含前序阶段 kcAnnotation 时，自动提取并透传 existingKcs 给 skill', async () => {
-    let capturedInput: any = null;
+    let capturedInput: { existingKcs?: unknown } | null = null;
     await mapAndPersistKcAnnotation({
       pathId: 'lp_stage2',
       userId: 'u_1',
@@ -278,7 +278,7 @@ describe('跨阶段 existingKcs 语义复用透传（2026-12-11）', () => {
       milestones: [{ stageNumber: 2, title: '基础解系' }],
       subtasks: [{ taskKey: 'task-2-0', title: '闭卷写极大无关组与基础解系' }],
       callSkill: async (_def, input) => {
-        capturedInput = input;
+        capturedInput = input as { existingKcs?: unknown };
         return { success: true, output: { conceptKcs: [], taskKcLinks: [] } };
       },
       persist: async () => {},
@@ -311,7 +311,7 @@ describe('跨阶段 existingKcs 语义复用透传（2026-12-11）', () => {
       ],
     );
     expect(coerced.taskKcLinks[0].linkedKCs).toEqual(['kc-1b', 'kc-2a']);
-    expect(coerced.kcGraph.nodes.map((n: any) => n.kcId).sort()).toEqual(['kc-1b', 'kc-2a']);
+    expect(coerced.kcGraph.nodes.map((n) => n.kcId).sort()).toEqual(['kc-1b', 'kc-2a']);
     expect(coerced.kcGraph.edges).toEqual([{ from: 'kc-1b', to: 'kc-2a', relation: 'prerequisite' }]);
   });
 });

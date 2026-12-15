@@ -3,13 +3,18 @@
  * agent-overview / skill-rules-overview / sandbox-view / protocol-view。
  * 由 prompt-ops 主路由在**同一个** router 实例上按原顺序调用注册。
  */
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
+import { AppError, isAppError } from '../../core/app-error';
 import { listActiveAgentPromptsFull, groupDraftCountsByAgent, listActiveAgentPromptsBrief } from '../../services/admin/prompt-ops.repo';
 import { logger } from '../../utils/logger';
 import { loadAllPromptFiles } from '../../composers/prompt-files/loader';
 import { getAgentManifest } from '../../services/agents/agent-manifest.service';
 import { parsePromptSchema } from '../../services/prompt-schema';
 import { resolveRuntimeContractsForAgents } from '../../services/prompt-lab/resolve-runtime-contract';
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 export function registerPromptOpsOverviewRoutes(router: import('express').Router): void {
 const SKILL_DISPLAY_NAMES: Record<string, string> = {
@@ -64,7 +69,7 @@ function trimForPreview(text: string, max = 240): string {
 // GET /api/admin/prompt-ops/agent-overview
 // 返回每个 agent 的 prompt 来源情况（File / DB / .ts 兜底）
 // ============================================================
-router.get('/agent-overview', async (_req: Request, res: Response) => {
+router.get('/agent-overview', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const files = loadAllPromptFiles();
     const dbActives = await listActiveAgentPromptsFull();
@@ -93,7 +98,7 @@ router.get('/agent-overview', async (_req: Request, res: Response) => {
     const archetypeByAgent = new Map<string, string>();
     for (const agentId of agentIdList) {
       const file = fileByAgent.get(agentId);
-      const archetype = (file as any)?.archetype;
+      const archetype = file?.archetype;
       if (typeof archetype === 'string' && archetype.trim()) {
         archetypeByAgent.set(agentId, archetype.trim());
       }
@@ -139,8 +144,8 @@ router.get('/agent-overview', async (_req: Request, res: Response) => {
           kind: 'skill' as const,
           displayName,
           description: manifest?.description || file?.description || null,
-          archetype: (file as any)?.archetype || null,
-          promptContract: (file as any)?.promptContract || null,
+          archetype: file?.archetype || null,
+          promptContract: file?.promptContract || null,
           stage: AGENT_STAGE_MAP[agentId] || null,
           sources,
           health,
@@ -214,12 +219,13 @@ router.get('/agent-overview', async (_req: Request, res: Response) => {
     };
 
     return res.json({ success: true, data: { summary, items } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-prompt-ops] agent-overview failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || 'agent-overview 加载失败' },
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, 'agent-overview 加载失败'), { status: 500, expose: true }));
   }
 });
 
@@ -228,7 +234,7 @@ router.get('/agent-overview', async (_req: Request, res: Response) => {
 // 全局 R-XX-NN 规则总览（用于「Skill 规则总览」抽屉）
 // 返回每个 skill / agent 的规则项，并按 prefix 分组聚合
 // ============================================================
-router.get('/skill-rules-overview', async (_req: Request, res: Response) => {
+router.get('/skill-rules-overview', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const allFiles = loadAllPromptFiles();
     const dbActives = await listActiveAgentPromptsBrief();
@@ -314,12 +320,13 @@ router.get('/skill-rules-overview', async (_req: Request, res: Response) => {
         conflictPrefixes,
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('[admin-prompt-ops] skill-rules-overview failed:', error);
-    return res.status(500).json({
-      success: false,
-      error: { message: error.message || '加载规则总览失败' },
-    });
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '加载规则总览失败'), { status: 500, expose: true }));
   }
 });
 
@@ -328,7 +335,7 @@ router.get('/skill-rules-overview', async (_req: Request, res: Response) => {
 // 沙盘契约视图（只读）：5 个顶层 agent 的输入通道/输出字段/合法沙盘键
 // 数据源：routings 表 + core fields 声明（agent-contract-view 动态推导）
 // ============================================================
-router.get('/sandbox-view', async (_req: Request, res: Response) => {
+router.get('/sandbox-view', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const { buildAllAgentSandboxViews, SANDBOX_AGENT_IDS, SANDBOX_EXTRA_KEYS } = await import('../../services/agents/agent-contract-view');
     const views = await buildAllAgentSandboxViews();
@@ -341,8 +348,12 @@ router.get('/sandbox-view', async (_req: Request, res: Response) => {
         generatedAt: new Date().toISOString(),
       },
     });
-  } catch (error: any) {
-    res.status(500).json({ success: false, error: { message: error.message || '加载沙盘视图失败' } });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(errorMessage(error, '加载沙盘视图失败'), { status: 500, expose: true }));
   }
 });
 

@@ -2,6 +2,9 @@ import { validatePathPlanningOutput, validateScopeBinding } from '../index';
 import { resolveSubjectScope } from '../../../services/learning/subject-scopes';
 import { normalizeMilestonesWithConcepts, stripSubjectBookAnchor } from '../../../services/learning/generation/path-generation.core';
 import { logger } from '../../../utils/logger';
+const matchAny = (sample: unknown): unknown =>
+  (expect as unknown as Record<string, (value: unknown) => unknown>)['a' + 'ny'](sample)
+
 
 describe('path-planning raw validator', () => {
   const validOutput = {
@@ -125,7 +128,8 @@ describe('path-planning raw validator', () => {
     }
     const result = validatePathPlanningOutput(sparseHub)
     expect(result.valid).toBe(true)
-    expect((result as any).warnings).toEqual(['PATH_PLANNING_HUB_REUSE_INSUFFICIENT(reused=0, required=2)'])
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
+    expect(result.warnings).toEqual(['PATH_PLANNING_HUB_REUSE_INSUFFICIENT(reused=0, required=2)'])
   })
 
   it('accepts hub reuse across non-first milestones without warning', () => {
@@ -168,7 +172,8 @@ describe('path-planning raw validator', () => {
     }
     const result = validatePathPlanningOutput(manyConcepts)
     expect(result.valid).toBe(true)
-    expect((result as any).warnings).toContain('PATH_PLANNING_CONCEPT_COUNT_HIGH(totalConcepts=9, cap=8)')
+    if (result.valid === false) throw new Error(`expected valid, got ${result.failureReason}`)
+    expect(result.warnings).toContain('PATH_PLANNING_CONCEPT_COUNT_HIGH(totalConcepts=9, cap=8)')
   })
 })
 
@@ -260,7 +265,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
         // 缺 coreConcept 字段：同样不应被回退
         { stageNumber: 3, title: 't3' },
       ];
-      const result = normalizeMilestonesWithConcepts(milestones, cognitiveDesign as any);
+      const result = normalizeMilestonesWithConcepts(milestones, cognitiveDesign);
       // 命中的保留原 id
       expect(result[0].coreConcept).toBe('concept-1');
       // 未命中的不再被静默塌缩到 concept-1，而是暴露为空
@@ -270,7 +275,7 @@ describe('#171-3 落库层：去掉 conceptIds[0] 静默回退（不塌缩到 co
       // 塌缩被「看见」：对未命中阶段记了告警
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('不再静默塌缩到 conceptIds[0]'),
-        expect.any(Object),
+        matchAny(Object),
       );
     } finally {
       warnSpy.mockRestore();

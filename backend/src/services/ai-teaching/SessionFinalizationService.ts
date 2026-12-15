@@ -236,8 +236,8 @@ export class SessionFinalizationService {
     // 放在 complete_review 分支之前：延伸课调 complete_review 同样必须被拒。
     if (session.mode === 'extension' && input.action !== 'end_only') {
       const error = new Error('延伸课堂不结算任务；结束时请使用「结束学习」（end_only）');
-      (error as any).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
-      (error as any).status = 409;
+      (error as { code?: string; status?: number }).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
+      (error as { code?: string; status?: number }).status = 409;
       throw error;
     }
 
@@ -265,7 +265,7 @@ export class SessionFinalizationService {
       // 判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
       // 幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
       if (completedSession.status === 'completed') {
-        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error) => {
+        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error: unknown) => {
           logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
         });
       }
@@ -341,8 +341,8 @@ export class SessionFinalizationService {
 
     if (session.mode === 'review') {
       const error = new Error('复习课堂不能完成原任务');
-      (error as any).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
-      (error as any).status = 409;
+      (error as { code?: string; status?: number }).code = 'FINALIZATION_ACTION_MODE_MISMATCH';
+      (error as { code?: string; status?: number }).status = 409;
       throw error;
     }
     const activeFinalization = session.operationId
@@ -382,8 +382,8 @@ export class SessionFinalizationService {
       // 必然抛 FINALIZATION_SESSION_NOT_CLOSED，而此刻 /end 也已无法再用 → 永久卡死（#239）。
       if (ended.status !== 'completed') {
         const error = new Error('课堂收束尚未完成，请稍后重试');
-        (error as any).code = 'FINALIZATION_SESSION_NOT_CLOSED';
-        (error as any).status = 409;
+        (error as { code?: string; status?: number }).code = 'FINALIZATION_SESSION_NOT_CLOSED';
+        (error as { code?: string; status?: number }).status = 409;
         throw error;
       }
       // auto-end 已把 session.revision 前进（end 消耗一次乐观锁）：后续 claim 若仍拿客户端
@@ -409,7 +409,7 @@ export class SessionFinalizationService {
       };
     }
     if (claim.status === 'completed') {
-      const replayedTaskCompletion = claim.result?.taskCompletion;
+      const replayedTaskCompletion = claim.result?.taskCompletion as { alreadyCompleted?: boolean } | undefined;
       return this.completedResponse(claim.session, operationId, {
         status: 'completed',
         alreadyCompleted: replayedTaskCompletion?.alreadyCompleted !== false
@@ -580,7 +580,7 @@ export class SessionFinalizationService {
     rating: 'again' | 'hard' | 'good' | 'easy';
   }>> {
     try {
-      const points = Array.isArray(session.knowledgeState)
+      const points: unknown[] = Array.isArray(session.knowledgeState)
         ? session.knowledgeState
         : (() => {
             try {
@@ -590,11 +590,22 @@ export class SessionFinalizationService {
               return [];
             }
           })();
-      const progressed = points.filter(
-        (p: any) => p && typeof p.name === 'string' && p.status && p.status !== 'review' && p.status !== 'pending'
-      );
+      const progressed = points.filter((entry): entry is {
+        name: string;
+        status: string;
+        progress?: unknown;
+        kcId?: unknown;
+      } => {
+        if (!entry || typeof entry !== 'object') return false;
+        const p = entry as Record<string, unknown>;
+        return typeof p.name === 'string'
+          && typeof p.status === 'string'
+          && p.status !== ''
+          && p.status !== 'review'
+          && p.status !== 'pending';
+      });
       if (progressed.length === 0) return [];
-      const items = progressed.map((p: any) => {
+      const items = progressed.map((p) => {
         const progress = Number(p.progress) || 0;
         const mappedStatus = p.status === 'mastered' || p.status === 'learning' || p.status === 'pending' || p.status === 'review'
           ? p.status

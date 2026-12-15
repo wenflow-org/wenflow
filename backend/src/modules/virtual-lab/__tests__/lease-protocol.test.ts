@@ -52,7 +52,7 @@ describe('isLeaseDatabaseBusyError', () => {
 
 describe('#106 单源化守卫（源码）', () => {
   const blackbox = readFileSync('src/modules/virtual-lab/blackbox-runner.ts', 'utf8');
-  const constants = readFileSync('src/coordinators/simulation.constants.ts', 'utf8');
+  const constants = readFileSync('src/modules/virtual-lab/coordinators/simulation.constants.ts', 'utf8');
 
   it('黑盒 runner 不再复制租约常量与 DB_BUSY 判定', () => {
     expect(blackbox).not.toContain('const COMMAND_LEASE_MS = 10 * 60 * 1000');

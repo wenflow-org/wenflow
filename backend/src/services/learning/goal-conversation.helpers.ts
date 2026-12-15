@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 动态对话状态与 AI 响应载荷 */
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
 import { derivePlannedOutline } from './path-planning-hints';
@@ -122,22 +121,28 @@ export function sanitizeVisibleContent(text: string): string {
  */
 export function hasAiReplyInCollectedData(conversation: { collectedData: string | null }): boolean {
   try {
-    const data = JSON.parse(conversation.collectedData || '{}');
-    const messages = Array.isArray(data.messages) ? data.messages : [];
-    return messages.some((m: any) => m?.role === 'ai' || m?.role === 'assistant');
+    const data = JSON.parse(conversation.collectedData || '{}') as Record<string, unknown> | null;
+    const messages = Array.isArray(data?.messages) ? data.messages : [];
+    return messages.some((m: unknown) => {
+      const role = (m as { role?: unknown } | null | undefined)?.role;
+      return role === 'ai' || role === 'assistant';
+    });
   } catch {
     return false;
   }
 }
 
 
-export function getCore(internal: any): { stage: string; confidence: number; isCompleted: boolean; conversationId?: string | null; learningPath?: any } {
-  const core = internal?.core || {};
+export function getCore(internal: unknown): { stage: string; confidence: number; isCompleted: boolean; conversationId?: string | null; learningPath?: unknown } {
+  const internalRecord = (internal && typeof internal === 'object' ? internal : {}) as Record<string, unknown>;
+  const core = (internalRecord.core && typeof internalRecord.core === 'object'
+    ? internalRecord.core
+    : {}) as Record<string, unknown>;
   return {
-    stage: core.stage || 'understanding',
+    stage: (core.stage || 'understanding') as string,
     confidence: typeof core.confidence === 'number' ? core.confidence : 0,
     isCompleted: !!core.isCompleted,
-    conversationId: core.conversationId ?? null,
+    conversationId: (core.conversationId ?? null) as string | null,
     learningPath: core.learningPath || null,
   };
 }
@@ -146,40 +151,53 @@ export function getCore(internal: any): { stage: string; confidence: number; isC
  * 预览口径修正（走查 P7）：给 confirmedProposal 附加生成口径的
  * `plannedMilestones` 与清洗后的 `previewStages`。
  */
-export function withPlannedOutline(confirmedProposal: any): any {
+export function withPlannedOutline<T>(confirmedProposal: T): T {
   if (!confirmedProposal || typeof confirmedProposal !== 'object') return confirmedProposal;
-  const { plannedMilestones, milestoneRange, stages } = derivePlannedOutline(confirmedProposal);
-  return { ...confirmedProposal, plannedMilestones, milestoneRange, previewStages: stages };
+  const proposal = confirmedProposal as Record<string, unknown>;
+  const { plannedMilestones, milestoneRange, stages } = derivePlannedOutline(proposal);
+  return { ...proposal, plannedMilestones, milestoneRange, previewStages: stages } as unknown as T;
 }
 
-export function getGoalExt(internal: any): {
-  understanding: any;
-  nextQuestions: string[];
-  quickReplies?: any[];
-  collected: any;
-  structuredData?: any;
-  confirmedProposal?: any;
-  confidenceScores?: any;
-  motivationSignal?: any;
-  miFrames?: any;
-  clarification?: any;
+interface StructuredGoalDataShape {
+  learner?: { identity?: unknown; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export function getGoalExt(internal: unknown): {
+  understanding: Record<string, unknown>;
+  nextQuestions: unknown[];
+  quickReplies?: unknown[];
+  collected: Record<string, unknown>;
+  structuredData?: StructuredGoalDataShape | null;
+  confirmedProposal?: Record<string, unknown> | null;
+  confidenceScores?: unknown;
+  motivationSignal?: unknown;
+  miFrames?: unknown;
+  clarification?: unknown;
   nextAction?: 'ask' | 'propose' | 'close';
   proposalAction?: 'keep' | 'update' | 'clear';
 } {
-  const ext = internal?.ext?.goalConversation || {};
+  const internalRecord = (internal && typeof internal === 'object' ? internal : {}) as Record<string, unknown>;
+  const extRecord = internalRecord.ext;
+  const goalConversation = extRecord && typeof extRecord === 'object'
+    ? (extRecord as Record<string, unknown>).goalConversation
+    : undefined;
+  const ext = (goalConversation && typeof goalConversation === 'object'
+    ? goalConversation
+    : {}) as Record<string, unknown>;
   return {
-    understanding: ext.understanding || {},
+    understanding: (ext.understanding || {}) as Record<string, unknown>,
     nextQuestions: Array.isArray(ext.nextQuestions) ? ext.nextQuestions : [],
     quickReplies: Array.isArray(ext.quickReplies) ? ext.quickReplies : undefined,
-    collected: ext.collected || {},
-    structuredData: ext.structuredData,
-    confirmedProposal: withPlannedOutline(ext.confirmedProposal),
+    collected: (ext.collected || {}) as Record<string, unknown>,
+    structuredData: ext.structuredData as StructuredGoalDataShape | null | undefined,
+    confirmedProposal: withPlannedOutline(ext.confirmedProposal) as Record<string, unknown> | null | undefined,
     confidenceScores: ext.confidenceScores,
     motivationSignal: ext.motivationSignal,
     miFrames: ext.miFrames,
     clarification: ext.clarification,
-    nextAction: ext.nextAction,
-    proposalAction: ext.proposalAction,
+    nextAction: ext.nextAction as 'ask' | 'propose' | 'close' | undefined,
+    proposalAction: ext.proposalAction as 'keep' | 'update' | 'clear' | undefined,
   };
 }
 
@@ -190,7 +208,7 @@ export function getGoalExt(internal: any): {
 export function logClarificationShadow(
   conversationId: string,
   stage: string,
-  goalExt: { clarification?: any; nextAction?: string; confirmedProposal?: any }
+  goalExt: { clarification?: unknown; nextAction?: string; confirmedProposal?: unknown }
 ): void {
   const observation = buildClarificationShadowObservation({
     conversationId,
@@ -203,82 +221,95 @@ export function logClarificationShadow(
   logger.warn('[goal-clarification-shadow] 本应拦截的提案（未改变用户可见行为）', observation);
 }
 
-export function getStructuredOutputValid(aiResponse: any): boolean {
-  return aiResponse?.debug?.structuredOutputValid === true;
+export function getStructuredOutputValid(aiResponse: unknown): boolean {
+  const debug = (aiResponse as { debug?: { structuredOutputValid?: unknown } } | null | undefined)?.debug;
+  return debug?.structuredOutputValid === true;
 }
 
 /** 优先 runtimeEnvelope.businessState.phase，否则 internal.core.stage */
-export function resolveStageFromResponse(aiResponse: any): string {
-  const phase = aiResponse?.runtimeEnvelope?.businessState?.phase;
+export function resolveStageFromResponse(aiResponse: unknown): string {
+  const phase = (aiResponse as { runtimeEnvelope?: { businessState?: { phase?: unknown } } } | null | undefined)
+    ?.runtimeEnvelope?.businessState?.phase;
   if (typeof phase === 'string' && (GOAL_STAGES as readonly string[]).includes(phase)) {
     return phase;
   }
-  return getCore(aiResponse?.internal).stage;
+  return getCore((aiResponse as { internal?: unknown } | null | undefined)?.internal).stage;
 }
 
-export function resolveConfidenceFromResponse(aiResponse: any): number {
-  const envelopeConf = aiResponse?.runtimeEnvelope?.businessState?.confidence;
+export function resolveConfidenceFromResponse(aiResponse: unknown): number {
+  const envelopeConf = (aiResponse as { runtimeEnvelope?: { businessState?: { confidence?: unknown } } } | null | undefined)
+    ?.runtimeEnvelope?.businessState?.confidence;
   if (typeof envelopeConf === 'number' && Number.isFinite(envelopeConf)) return envelopeConf;
-  return getCore(aiResponse?.internal).confidence;
+  return getCore((aiResponse as { internal?: unknown } | null | undefined)?.internal).confidence;
 }
 
-export function buildPreviousState(data: any, fallbackStage: string) {
-  const next = data?.runtimeNextState && typeof data.runtimeNextState === 'object'
-    ? data.runtimeNextState
-    : (data?.runtimeEnvelope?.contextUpdate?.nextState && typeof data.runtimeEnvelope.contextUpdate.nextState === 'object'
-      ? data.runtimeEnvelope.contextUpdate.nextState
-      : null);
+export function buildPreviousState(data: unknown, fallbackStage: string) {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const runtimeNextState = d.runtimeNextState;
+  const runtimeEnvelope = d.runtimeEnvelope && typeof d.runtimeEnvelope === 'object'
+    ? d.runtimeEnvelope as Record<string, unknown>
+    : undefined;
+  const envelopeNextState = runtimeEnvelope?.contextUpdate && typeof runtimeEnvelope.contextUpdate === 'object'
+    ? (runtimeEnvelope.contextUpdate as Record<string, unknown>).nextState
+    : undefined;
+  const next = (runtimeNextState && typeof runtimeNextState === 'object'
+    ? runtimeNextState
+    : (envelopeNextState && typeof envelopeNextState === 'object'
+      ? envelopeNextState
+      : null)) as Record<string, unknown> | null;
 
   if (next) {
     return {
       // 172-1：stage 只认持久化权威源；runtimeNextState.stage 是模型自报值副本，不能反向覆盖降级结果
-      stage: resolveAuthoritativeGoalStage(data, fallbackStage),
-      confidence: typeof next.confidence === 'number' ? next.confidence : (typeof data?.confidence === 'number' ? data.confidence : 0),
-      understanding: next.understanding || data?.understanding || {},
-      collected: next.collected || data?.collected || {},
-      structuredData: next.structuredData !== undefined ? next.structuredData : (data?.structuredData ?? null),
-      confirmedProposal: next.confirmedProposal !== undefined ? next.confirmedProposal : (data?.confirmedProposal ?? null),
-      confidenceScores: next.confidenceScores !== undefined ? next.confidenceScores : (data?.confidenceScores ?? null),
+      stage: resolveAuthoritativeGoalStage(data as Record<string, unknown> | null | undefined, fallbackStage),
+      confidence: typeof next.confidence === 'number' ? next.confidence : (typeof d.confidence === 'number' ? d.confidence : 0),
+      understanding: next.understanding || d.understanding || {},
+      collected: next.collected || d.collected || {},
+      structuredData: next.structuredData !== undefined ? next.structuredData : (d.structuredData ?? null),
+      confirmedProposal: next.confirmedProposal !== undefined ? next.confirmedProposal : (d.confirmedProposal ?? null),
+      confidenceScores: next.confidenceScores !== undefined ? next.confidenceScores : (d.confidenceScores ?? null),
       // 收敛窗口起点：proposalAction=clear 时由 updateCollectedData 写入；0/null=未重置。
-      convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
-        ? data.convergenceWindowStartUserTurn
+      convergenceWindowStartUserTurn: typeof d.convergenceWindowStartUserTurn === 'number'
+        ? d.convergenceWindowStartUserTurn
         : null,
-      motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
-      miFrames: data?.miFrames ?? data?.mi_frames ?? null,
-      motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
-      mi_frames: data?.mi_frames ?? data?.miFrames ?? null,
+      motivationSignal: d.motivationSignal ?? d.motivation_signal ?? null,
+      miFrames: d.miFrames ?? d.mi_frames ?? null,
+      motivation_signal: d.motivation_signal ?? d.motivationSignal ?? null,
+      mi_frames: d.mi_frames ?? d.miFrames ?? null,
     };
   }
 
   return {
-    stage: data?.stage || fallbackStage || 'understanding',
-    confidence: typeof data?.confidence === 'number' ? data.confidence : 0,
-    understanding: data?.understanding || {},
-    collected: data?.collected || {},
-    structuredData: data?.structuredData ?? null,
-    confirmedProposal: data?.confirmedProposal ?? null,
-    confidenceScores: data?.confidenceScores ?? null,
-    convergenceWindowStartUserTurn: typeof data?.convergenceWindowStartUserTurn === 'number'
-      ? data.convergenceWindowStartUserTurn
+    stage: (d.stage || fallbackStage || 'understanding') as string,
+    confidence: typeof d.confidence === 'number' ? d.confidence : 0,
+    understanding: d.understanding || {},
+    collected: d.collected || {},
+    structuredData: d.structuredData ?? null,
+    confirmedProposal: d.confirmedProposal ?? null,
+    confidenceScores: d.confidenceScores ?? null,
+    convergenceWindowStartUserTurn: typeof d.convergenceWindowStartUserTurn === 'number'
+      ? d.convergenceWindowStartUserTurn
       : null,
-    motivationSignal: data?.motivationSignal ?? data?.motivation_signal ?? null,
-    miFrames: data?.miFrames ?? data?.mi_frames ?? null,
-    motivation_signal: data?.motivation_signal ?? data?.motivationSignal ?? null,
-    mi_frames: data?.mi_frames ?? data?.miFrames ?? null,
+    motivationSignal: d.motivationSignal ?? d.motivation_signal ?? null,
+    miFrames: d.miFrames ?? d.mi_frames ?? null,
+    motivation_signal: d.motivation_signal ?? d.motivationSignal ?? null,
+    mi_frames: d.mi_frames ?? d.miFrames ?? null,
   };
 }
 
-export function withConversationId(result: any, conversationId: string) {
+export function withConversationId<T>(result: T, conversationId: string): T {
+  const r = (result ?? {}) as Record<string, unknown>;
+  const internal = (r.internal ?? {}) as Record<string, unknown>;
   return {
-    ...result,
-    runtimeEnvelope: result?.runtimeEnvelope || null,
+    ...r,
+    runtimeEnvelope: r.runtimeEnvelope || null,
     internal: {
-      ...(result?.internal || {}),
+      ...internal,
       core: {
-        ...(result?.internal?.core || {}),
+        ...((internal.core ?? {}) as Record<string, unknown>),
         conversationId,
       },
-      ext: result?.internal?.ext || {
+      ext: internal.ext || {
         goalConversation: {
           understanding: {},
           nextQuestions: [],
@@ -286,23 +317,24 @@ export function withConversationId(result: any, conversationId: string) {
         },
       },
     },
-  };
+  } as unknown as T;
 }
 
-export function toServiceResult(aiResponse: any, conversationId: string, overrides?: {
+export function toServiceResult(aiResponse: unknown, conversationId: string, overrides?: {
   stage?: string;
   confidence?: number;
   isCompleted?: boolean;
-  learningPath?: any;
+  learningPath?: unknown;
   userVisible?: string;
   /** 显式终局类型（answer_only / no_path / hard_blocked / path_bound） */
   terminalKind?: GoalTerminalKind;
   /** 持久化快照回填（#159） */
-  fallbackGoalExt?: { confirmedProposal?: any; structuredData?: any; confidenceScores?: any } | null;
+  fallbackGoalExt?: { confirmedProposal?: unknown; structuredData?: unknown; confidenceScores?: unknown } | null;
 }) {
+  const ai = (aiResponse ?? {}) as Record<string, unknown>;
   const stage = overrides?.stage || resolveStageFromResponse(aiResponse);
   const confidence = typeof overrides?.confidence === 'number' ? overrides.confidence : resolveConfidenceFromResponse(aiResponse);
-  const goalExt = getGoalExt(aiResponse?.internal);
+  const goalExt = getGoalExt(ai.internal);
   const fallback = overrides?.fallbackGoalExt || null;
   const resolvedGoalExt = {
     ...goalExt,
@@ -312,8 +344,8 @@ export function toServiceResult(aiResponse: any, conversationId: string, overrid
   };
   logClarificationShadow(conversationId, stage, resolvedGoalExt);
   return {
-    userVisible: overrides?.userVisible ?? aiResponse?.userVisible ?? '',
-    runtimeEnvelope: aiResponse?.runtimeEnvelope || null,
+    userVisible: overrides?.userVisible ?? (ai.userVisible as string | undefined) ?? '',
+    runtimeEnvelope: ai.runtimeEnvelope || null,
     internal: {
       core: {
         conversationId,
@@ -338,10 +370,11 @@ export function toServiceResult(aiResponse: any, conversationId: string, overrid
 }
 
 /** 导师上一条回复的尾部摘录（确认裁决输入）：取 collectedData.messages 最后一条 ai 的内容尾段。 */
-export function lastAssistantExcerpt(data: any): string {
-  const messages = Array.isArray(data?.messages) ? data.messages : [];
+export function lastAssistantExcerpt(data: unknown): string {
+  const source = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const messages = Array.isArray(source.messages) ? source.messages : [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i];
+    const m = messages[i] as { role?: unknown; content?: unknown } | null | undefined;
     if (m?.role === 'ai' && typeof m.content === 'string' && m.content.trim()) {
       return m.content.slice(-300);
     }
@@ -353,8 +386,8 @@ export function lastAssistantExcerpt(data: any): string {
  * 剔除历史末尾那条与「本轮即将发送的输入」完全相同的用户消息（#160 落库/调用解耦的配套）。
  * 只认最后一条、且必须同角色同（清洗后）内容；不匹配时原样返回，不复制数组。
  */
-export function stripTrailingUserInput(history: any[], userInput: string): any[] {
-  const last = history[history.length - 1];
+export function stripTrailingUserInput(history: unknown[], userInput: string): unknown[] {
+  const last = history[history.length - 1] as { role?: unknown; content?: unknown } | null | undefined;
   if (last && last.role === 'user' && String(last.content ?? '') === sanitizeVisibleContent(userInput)) {
     return history.slice(0, -1);
   }
@@ -392,12 +425,13 @@ export function hashTurnReply(content: string): string {
 /**
  * 回合级幂等（#160）：判定本次用户消息要不要追加；返回 false 表示本回合的用户消息此前已落库。
  */
-export function resolveUserTurnAppend(data: Record<string, any>, sanitizedContent: string): boolean {
+export function resolveUserTurnAppend(data: Record<string, unknown>, sanitizedContent: string): boolean {
   const replyHash = hashTurnReply(sanitizedContent);
   const pending = data.pendingUserTurn as { replyHash?: string } | undefined;
   if (pending && pending.replyHash === replyHash) {
-    const last = data.messages[data.messages.length - 1];
-    if (last && (last.role === 'ai' || last.role === 'assistant')) data.messages.pop();
+    const messages = data.messages as Array<Record<string, unknown>>;
+    const last = messages[messages.length - 1];
+    if (last && (last.role === 'ai' || last.role === 'assistant')) messages.pop();
     return false;
   }
   data.pendingUserTurn = { replyHash };
@@ -409,13 +443,16 @@ export function resolveUserTurnAppend(data: Record<string, any>, sanitizedConten
  */
 export function writeProposalTriageSnapshot(
   stage: 'understanding' | 'proposing' | 'ready' | 'completed',
-  data: Record<string, any>
+  data: Record<string, unknown>
 ): void {
   if (stage !== 'proposing') return;
   if (data[RESPONSE_TRIAGE_KEY] || data[RESPONSE_TRIAGE_PENDING_KEY]) return;
+  const understanding = (data.understanding && typeof data.understanding === 'object'
+    ? data.understanding
+    : {}) as Record<string, unknown>;
   const proposalTriage = triageGoalResponse({
-    ...data.understanding,
-    clarification: (data as Record<string, unknown>).clarification,
+    ...understanding,
+    clarification: data.clarification,
   });
   if (proposalTriage) data[RESPONSE_TRIAGE_KEY] = proposalTriage;
 }

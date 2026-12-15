@@ -5,7 +5,13 @@ import type {
   LearnerObservation,
   PlatformInteractionResult,
 } from './contracts'
-import { buildClassroomArtifactsText, buildLearnerVisibleTurnContent, sanitizeVisibleImages } from './teacher-visible-content'
+import {
+  buildClassroomArtifactsText,
+  buildLearnerVisibleTurnContent,
+  sanitizeVisibleImages,
+  type ClassroomArtifactsSource,
+  type TeacherWhiteboardSource,
+} from './teacher-visible-content'
 
 import {
   type PlatformUserCredential,
@@ -23,6 +29,153 @@ import {
   requireTeachingRevision,
 } from './platform-user-adapter.helpers';
 export * from './platform-user-adapter.helpers';
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined
+}
+
+interface TeachingSessionDetailPayload {
+  revision?: unknown
+}
+
+interface GoalConversationCore {
+  conversationId?: string
+  stage?: string
+  isCompleted?: boolean
+  hardBlocked?: boolean
+  terminalKind?: string
+  learningPath?: { id?: string } | null
+  learningPathId?: string
+  confirmedProposal?: unknown
+}
+
+interface GoalConversationEnvelope {
+  userVisible?: string
+  schemaVersion?: unknown
+  control?: GoalConversationCore | null
+  internal?: {
+    core?: GoalConversationCore | null
+    ext?: {
+      goalConversation?: {
+        confirmedProposal?: unknown
+      } | null
+    } | null
+  } | null
+  renderHints?: {
+    quickReplies?: unknown
+  } | null
+}
+
+interface PathTaskPayload {
+  id: string
+  title: string
+  description?: string | null
+  status?: string
+  subtasks?: PathTaskPayload[] | null
+}
+
+interface PathMilestonePayload {
+  title: string
+  description?: string | null
+  status?: string
+  subtasks?: PathTaskPayload[] | null
+}
+
+interface LearningPathPayload {
+  id?: string
+  title?: string
+  name?: string
+  description?: string | null
+  summary?: string | null
+  status?: string
+  canStartLearning?: boolean
+  learningBlockedReason?: string
+  generationStatus?: unknown
+  milestones?: PathMilestonePayload[] | null
+}
+
+interface PathGenerationStatusPayload {
+  lifecycle?: unknown
+  phase?: unknown
+  status?: unknown
+  canStartLearning?: unknown
+  retryAllowed?: unknown
+  retryType?: unknown
+}
+
+interface RetryPathPayload {
+  message?: unknown
+}
+
+interface ClosureProposalPayload {
+  title?: string
+  lines?: string[]
+  revision?: number
+}
+
+interface TeachingResponsePayload extends TeacherWhiteboardSource, ClassroomArtifactsSource {
+  welcomeMessage?: string
+  topic?: string
+  subject?: string
+  sessionId?: string
+  revision?: number
+  aiResponse?: string
+  shouldConfirmEnd?: boolean
+  autoEnded?: boolean
+  isCompletion?: boolean
+  analysis?: unknown
+  state?: unknown
+  strategies?: unknown[]
+  checkpoint?: unknown
+  closureProposal?: ClosureProposalPayload | null
+  feedback?: string
+  hint?: string
+  passed?: boolean
+}
+
+interface FinalizePayload {
+  status?: string
+  revision?: number
+  pollAfterMs?: number
+  finalization?: {
+    sessionClosure?: unknown
+    taskCompletion?: unknown
+    lastErrorCode?: string
+    lastError?: string
+  } | null
+  taskCompletion?: { status?: string } | null
+  wrapup?: unknown
+  lessonReport?: unknown
+}
+
+interface FlowStatsPayload {
+  time?: { totalMinutes?: unknown; activeLearningDays?: unknown } | null
+  tasks?: { completed?: unknown; total?: unknown; inProgress?: unknown } | null
+}
+
+interface FlowStatePayload {
+  lss?: unknown
+  ktl?: unknown
+  lf?: unknown
+  lsb?: unknown
+  verdict?: unknown
+}
+
+interface FlowReviewPayload {
+  items?: unknown
+  backlogCount?: unknown
+}
+
+interface FlowAchievementPayload {
+  unlocked?: unknown
+}
+
+interface FlowGuidancePayload {
+  summary?: {
+    path?: { pathId?: unknown; taskTitle?: unknown } | null
+    global?: { primaryAction?: unknown } | null
+  } | null
+}
 
 export class PlatformUserAdapter {
   private readonly transport: PlatformHttpTransport
@@ -55,30 +208,31 @@ export class PlatformUserAdapter {
 
   private async resolveTeachingRevision(sessionId: string, revision?: number | null): Promise<number> {
     if (Number.isInteger(revision) && Number(revision) >= 0) return Number(revision)
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'GET',
       url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/detail`,
       headers: await this.headers()
     })
-    const detail = unwrap<any>(response)
-    if (!Number.isInteger(detail?.revision) || Number(detail.revision) < 0) {
+    const detail = unwrap<TeachingSessionDetailPayload | null | undefined>(response)
+    const revisionValue = detail?.revision
+    if (!Number.isInteger(revisionValue) || Number(revisionValue) < 0) {
       throw new PlatformAdapterError('平台未返回有效的课堂 revision')
     }
-    return Number(detail.revision)
+    return Number(revisionValue)
   }
 
   async startGoal(text: string): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: '/goal-conversation/start',
       data: { input: { text }, contextMode: 'recent' },
       headers: await this.headers()
     })
-    return this.goalResult(unwrap(response), text, traceIdFrom(response.headers))
+    return this.goalResult(unwrap<GoalConversationEnvelope | null | undefined>(response), text, traceIdFrom(response.headers))
   }
 
   async replyGoal(conversationId: string, action: Extract<LearnerAction, { type: 'chat' | 'confirm_proposal' }>): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/goal-conversation/${encodeURIComponent(conversationId)}/reply`,
       data: {
@@ -88,16 +242,17 @@ export class PlatformUserAdapter {
       },
       headers: await this.headers()
     })
-    return this.goalResult(unwrap(response), action.text, traceIdFrom(response.headers))
+    return this.goalResult(unwrap<GoalConversationEnvelope | null | undefined>(response), action.text, traceIdFrom(response.headers))
   }
 
-  private goalResult(envelope: any, learnerText: string, traceId?: string): PlatformInteractionResult {
-    const core = envelope?.control || envelope?.internal?.core || {}
+  private goalResult(envelope: GoalConversationEnvelope | null | undefined, learnerText: string, traceId?: string): PlatformInteractionResult {
+    const core: GoalConversationCore = envelope?.control || envelope?.internal?.core || {}
     const platformText = String(envelope?.userVisible || '')
-    const visibleChoices = Array.isArray(envelope?.renderHints?.quickReplies)
-      ? envelope.renderHints.quickReplies
-          .map((item: any) => typeof item === 'string' ? item : item?.text)
-          .filter((item: any) => typeof item === 'string' && item.trim())
+    const rawQuickReplies: unknown = envelope?.renderHints?.quickReplies
+    const visibleChoices: string[] = Array.isArray(rawQuickReplies)
+      ? rawQuickReplies
+          .map((item: unknown) => typeof item === 'string' ? item : recordOf(item)?.text)
+          .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)
       : []
     const proposal = envelope?.internal?.ext?.goalConversation?.confirmedProposal
       || envelope?.control?.confirmedProposal
@@ -114,12 +269,12 @@ export class PlatformUserAdapter {
       || visibleChoices.some((item: string) => /确认|生成路径|可以|开始/.test(item))
     const learningPathId = core.learningPath?.id || core.learningPathId || undefined
     const noPath = !learningPathId && (!!core.isCompleted || core.hardBlocked === true
-      || ['answer_only', 'no_path', 'hard_blocked'].includes(core.terminalKind))
-    const terminalKind = learningPathId ? 'path_bound' : noPath
+      || (typeof core.terminalKind === 'string' && ['answer_only', 'no_path', 'hard_blocked'].includes(core.terminalKind)))
+    const terminalKind: 'path_bound' | 'no_path' | 'hard_blocked' | 'answer_only' | undefined = learningPathId ? 'path_bound' : noPath
       ? (core.hardBlocked === true || core.terminalKind === 'hard_blocked' ? 'hard_blocked'
         : core.terminalKind === 'answer_only' ? 'answer_only' : 'no_path')
       : undefined
-    const stage = learningPathId ? 'path' : 'goal'
+    const stage: 'path' | 'goal' = learningPathId ? 'path' : 'goal'
     return {
       observation: {
         stage,
@@ -149,20 +304,20 @@ export class PlatformUserAdapter {
   }
 
   async getPath(pathId: string): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'GET',
       url: `/learning/paths/${encodeURIComponent(pathId)}`,
       headers: await this.headers()
     })
-    const path = unwrap<any>(response)
+    const path = unwrap<LearningPathPayload | null | undefined>(response)
     const milestones = Array.isArray(path?.milestones) ? path.milestones : []
-    const tasks = milestones.flatMap((item: any) => item.subtasks || [])
-    const activeTasks = milestones.find((item: any) => item.status === 'active')?.subtasks || tasks
-    const firstTask = activeTasks.find((item: any) => item.status === 'todo')
-      || activeTasks.find((item: any) => item.status === 'in_progress')
-      || tasks.find((item: any) => item.status !== 'completed')
-    const runCompleted = tasks.length > 0 && tasks.every((item: any) => item.status === 'completed')
-    const completedTasks = tasks.filter((item: any) => item.status === 'completed').length
+    const tasks = milestones.flatMap((item) => item.subtasks || [])
+    const activeTasks = milestones.find((item) => item.status === 'active')?.subtasks || tasks
+    const firstTask = activeTasks.find((item) => item.status === 'todo')
+      || activeTasks.find((item) => item.status === 'in_progress')
+      || tasks.find((item) => item.status !== 'completed')
+    const runCompleted = tasks.length > 0 && tasks.every((item) => item.status === 'completed')
+    const completedTasks = tasks.filter((item) => item.status === 'completed').length
     const pathReady = path?.canStartLearning === true
     /**
      * 生成失败判定与真人页面同口径（2026-11-30）：
@@ -185,7 +340,7 @@ export class PlatformUserAdapter {
         title: path?.title || path?.name || '学习路径',
         description: path?.description || path?.summary || null,
         status: path?.status || null,
-        milestones: milestones.map((item: any) => ({ title: item.title, description: item.description || null }))
+        milestones: milestones.map((item) => ({ title: item.title, description: item.description || null }))
       },
       visibleTask: firstTask ? { id: firstTask.id, title: firstTask.title, description: firstTask.description || null } : undefined,
       availableActions: runCompleted
@@ -232,12 +387,12 @@ export class PlatformUserAdapter {
    */
   async getPathGenerationStatus(pathId: string): Promise<PathGenerationStatus | null> {
     try {
-      const response = await this.transport.request<any>({
+      const response = await this.transport.request<unknown>({
         method: 'GET',
         url: `/learning/paths/${encodeURIComponent(pathId)}/generation-status`,
         headers: await this.headers()
       })
-      const data = unwrap<any>(response) || {}
+      const data: PathGenerationStatusPayload = unwrap<PathGenerationStatusPayload | null | undefined>(response) || {}
       return {
         lifecycle: typeof data.lifecycle === 'string' ? data.lifecycle : null,
         phase: typeof data.phase === 'string' ? data.phase : null,
@@ -257,7 +412,7 @@ export class PlatformUserAdapter {
    */
   async retryPath(pathId: string, retryType?: string | null): Promise<{ message: string }> {
     const stageDesign = retryType === 'stage_design'
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: stageDesign ? 'POST' : 'PATCH',
       url: `/learning/paths/${encodeURIComponent(pathId)}/${stageDesign ? 'retry-stage-design' : 'retry'}`,
       headers: {
@@ -265,17 +420,17 @@ export class PlatformUserAdapter {
         'Idempotency-Key': `vl-path-retry-${pathId}-${randomUUID()}`
       }
     })
-    const data = unwrap<any>(response)
+    const data = unwrap<RetryPathPayload | null | undefined>(response)
     return { message: typeof data?.message === 'string' ? data.message : '已提交重新生成' }
   }
 
   async startTeaching(taskId: string): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/ai-teaching/tasks/${encodeURIComponent(taskId)}/session`,
       headers: await this.headers()
     })
-    const result = unwrap<any>(response)
+    const result = unwrap<TeachingResponsePayload | null | undefined>(response)
     // 开课页同样有知识看板（学生屏幕左侧），把看板内容一起给学习者
     const boardText = buildClassroomArtifactsText({ knowledgePoints: result?.knowledgePoints })
     const visibleText = `${result?.welcomeMessage || ''}${boardText}`
@@ -302,12 +457,12 @@ export class PlatformUserAdapter {
    * 与 startTeaching 的差别只在端点与语义；观察面同构，便于模拟器继续按人设陪学。
    */
   async startExtensionSession(taskId: string): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/ai-teaching/tasks/${encodeURIComponent(taskId)}/extension-session`,
       headers: await this.headers()
     })
-    const result = unwrap<any>(response)
+    const result = unwrap<TeachingResponsePayload | null | undefined>(response)
     const visibleText = result?.welcomeMessage || ''
     return {
       observation: {
@@ -336,13 +491,13 @@ export class PlatformUserAdapter {
       : 'reason' in action ? action.reason
       : action.type
     const expectedRevision = await this.resolveTeachingRevision(sessionId, revision)
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/messages`,
       data: { message, revision: expectedRevision },
       headers: { ...(await this.headers()), 'Idempotency-Key': `vl-msg-${randomUUID()}` }
     })
-    const result = unwrap<any>(response)
+    const result = unwrap<TeachingResponsePayload | null | undefined>(response)
     const platformText = result?.aiResponse || ''
     const shouldConfirmEnd = result?.shouldConfirmEnd === true
     const nextRevision = requireTeachingRevision(result?.revision, 'Teaching 消息')
@@ -352,7 +507,7 @@ export class PlatformUserAdapter {
      * 同伴发言、补充材料都在屏幕上。这些信息必须随本轮可见内容进入学习者的上下文，
      * 否则黑盒 VL 会「看不见图 / 不知道这节还要覆盖什么 / 遇到小测也当没看见」。
      */
-    const visibleTurnText = buildLearnerVisibleTurnContent(platformText, result)
+    const visibleTurnText = buildLearnerVisibleTurnContent(platformText, result || {})
     const visualImages = this.visionImagesFromPlatform(result)
     return {
       observation: {
@@ -469,19 +624,19 @@ export class PlatformUserAdapter {
             : { answerText: action.answer }),
           revision: expectedRevision,
         }
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/checkpoints/${encodeURIComponent(action.checkpointId)}/submit`,
       data: payload,
       headers: { ...(await this.headers()), 'Idempotency-Key': `vl-cp-${action.checkpointId}-${randomUUID()}` }
     })
-    const result = unwrap<any>(response)
+    const result = unwrap<TeachingResponsePayload | null | undefined>(response)
     const feedback = typeof result?.feedback === 'string' ? result.feedback : ''
     const nextRevision = requireTeachingRevision(result?.revision, '检查点提交')
     // 小测提交同样是「一整个回合」：可能换题、更新看板/契约/终检，也会带白板/配图/同伴。
     const visibleTurnText = buildLearnerVisibleTurnContent(
       [feedback, typeof result?.hint === 'string' ? `提示：${result.hint}` : ''].filter(Boolean).join('\n'),
-      result
+      result || {}
     )
     const visibleCheckpoint = this.checkpointFromPlatform(result?.checkpoint)
     const canConfirm = result?.isCompletion === true
@@ -542,7 +697,7 @@ export class PlatformUserAdapter {
     learnerReason?: string
   ): Promise<PlatformInteractionResult> {
     const expectedRevision = await this.resolveTeachingRevision(sessionId, revision)
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/finalize`,
       data: {
@@ -555,14 +710,14 @@ export class PlatformUserAdapter {
         'Idempotency-Key': `simulation-finalize-${randomUUID()}`
       }
     })
-    let result = unwrap<any>(response)
+    let result = unwrap<FinalizePayload | null | undefined>(response)
     if (result?.status === 'processing') {
-      const statusResponse = await this.transport.request<any>({
+      const statusResponse = await this.transport.request<unknown>({
         method: 'GET',
         url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/finalization`,
         headers: await this.headers()
       })
-      result = unwrap<any>(statusResponse)
+      result = unwrap<FinalizePayload | null | undefined>(statusResponse)
     }
     if (result?.status !== 'completed') {
       throw new PlatformAdapterError('平台 Teaching 结束仍在处理或已失败')
@@ -607,7 +762,7 @@ export class PlatformUserAdapter {
     teachingSessionId?: string | null,
     teachingRevision?: number | null
   ): Promise<PlatformInteractionResult> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'POST',
       url: `/learning/tasks/${encodeURIComponent(taskId)}/complete`,
       data: teachingSessionId
@@ -621,7 +776,7 @@ export class PlatformUserAdapter {
     return {
       observation: { stage: 'path', visibleMessages: [], availableActions: [], lastActionResult: { status: 'success', visibleMessage: '当前任务已完成' } },
       control: { taskId, platformStage: 'task-completed', taskCompleted: true, rawTraceId: traceIdFrom(response.headers) },
-      diagnostic: { task: unwrap(response) }
+      diagnostic: { task: unwrap<unknown>(response) }
     }
   }
 
@@ -641,9 +796,9 @@ export class PlatformUserAdapter {
     reason: 'manual-end' | 'task-completed' = 'manual-end'
   ): Promise<PlatformInteractionResult> {
     const expectedRevision = await this.resolveTeachingRevision(sessionId, revision)
-    let result: any
+    let result: FinalizePayload | null | undefined
     try {
-      const response = await this.transport.request<any>({
+      const response = await this.transport.request<unknown>({
         method: 'POST',
         url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/finalize`,
         data: { action: 'complete_task', reason, revision: expectedRevision },
@@ -653,7 +808,7 @@ export class PlatformUserAdapter {
           'Idempotency-Key': `vl-finalize-${sessionId}-${expectedRevision}`
         }
       })
-      result = unwrap<any>(response)
+      result = unwrap<FinalizePayload | null | undefined>(response)
     } catch (error) {
       const payload = (error as PlatformAdapterError)?.payload as
         | { error?: { code?: string; message?: string } } | undefined
@@ -694,12 +849,12 @@ export class PlatformUserAdapter {
     const deadline = Date.now() + finalizeBudgetMs
     while (result?.status === 'processing' && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, Number(result?.pollAfterMs) || 1500))
-      const statusResponse = await this.transport.request<any>({
+      const statusResponse = await this.transport.request<unknown>({
         method: 'GET',
         url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/finalization`,
         headers: await this.headers()
       })
-      result = unwrap<any>(statusResponse)
+      result = unwrap<FinalizePayload | null | undefined>(statusResponse)
     }
 
     const taskCompleted = result?.finalization?.taskCompletion === 'completed'
@@ -713,8 +868,9 @@ export class PlatformUserAdapter {
         { error: { code: result?.finalization?.lastErrorCode || 'FINALIZATION_NOT_COMPLETED' } }
       )
     }
-    const nextRevision = Number.isInteger(result?.revision)
-      ? Number(result.revision)
+    const resultRevision = result?.revision
+    const nextRevision = Number.isInteger(resultRevision)
+      ? Number(resultRevision)
       : expectedRevision
     return {
       observation: {
@@ -742,18 +898,18 @@ export class PlatformUserAdapter {
   }
 
   /** 课后评价页（真实学生结算后会进入；VL 用它确认评价数据真的可读） */
-  async getLatestTaskEvaluation(taskId: string): Promise<Record<string, any> | null> {
-    const response = await this.transport.request<any>({
+  async getLatestTaskEvaluation(taskId: string): Promise<Record<string, unknown> | null> {
+    const response = await this.transport.request<unknown>({
       method: 'GET',
       url: `/ai-teaching/tasks/${encodeURIComponent(taskId)}/evaluation/latest`,
       headers: await this.headers()
     })
-    return unwrap<Record<string, any> | null>(response)
+    return unwrap<Record<string, unknown> | null>(response)
   }
 
   /** 课堂当前详情（门禁恢复 / revision 对齐用；不进入学习者可见上下文） */
   async getTeachingSessionDetail(sessionId: string): Promise<Record<string, unknown> | null> {
-    const response = await this.transport.request<any>({
+    const response = await this.transport.request<unknown>({
       method: 'GET',
       url: `/ai-teaching/sessions/${encodeURIComponent(sessionId)}/detail`,
       headers: await this.headers()
@@ -771,7 +927,7 @@ export class PlatformUserAdapter {
     const headers = await this.headers()
     const read = async <T>(endpoint: string): Promise<{ value: T | null; error: string | null }> => {
       try {
-        const response = await this.transport.request<any>({ method: 'GET', url: endpoint, headers })
+        const response = await this.transport.request<unknown>({ method: 'GET', url: endpoint, headers })
         return { value: (unwrap<T>(response) ?? null), error: null }
       } catch (error) {
         return {
@@ -781,15 +937,15 @@ export class PlatformUserAdapter {
       }
     }
     const [stats, paths, sessions, state, reviewPlan, reviewDue, retentionDue, achievements, guidance] = await Promise.all([
-      read<Record<string, any>>('/learning/stats'),
-      read<Array<Record<string, any>>>('/learning/paths'),
-      read<Array<Record<string, any>>>('/users/me/sessions?limit=20'),
-      read<Record<string, any>>('/state/current'),
-      read<Record<string, any>>('/ai-teaching/review/plan'),
-      read<Record<string, any>>('/ai-teaching/review/due'),
-      read<Record<string, any>>('/ai-teaching/retention/probes/due'),
-      read<Array<Record<string, any>>>('/achievements/all'),
-      read<Record<string, any>>('/adaptive-guidance/copy'),
+      read<FlowStatsPayload>('/learning/stats'),
+      read<Array<Record<string, unknown>>>('/learning/paths'),
+      read<Array<Record<string, unknown>>>('/users/me/sessions?limit=20'),
+      read<FlowStatePayload>('/state/current'),
+      read<FlowReviewPayload>('/ai-teaching/review/plan'),
+      read<FlowReviewPayload>('/ai-teaching/review/due'),
+      read<FlowReviewPayload>('/ai-teaching/retention/probes/due'),
+      read<Array<FlowAchievementPayload>>('/achievements/all'),
+      read<FlowGuidancePayload>('/adaptive-guidance/copy'),
     ])
     const errors = [
       ['/learning/stats', stats.error],
@@ -806,9 +962,7 @@ export class PlatformUserAdapter {
       .map(([endpoint, message]) => ({ endpoint, message }))
 
     const pathRefs = this.normalizeFlowPaths(paths.value)
-    const primaryPathId = this.stringOrNull(
-      (guidance.value?.summary as Record<string, any> | undefined)?.path?.pathId
-    )
+    const primaryPathId = this.stringOrNull(guidance.value?.summary?.path?.pathId)
     const nextTask = this.selectFlowNextTask(pathRefs, primaryPathId)
     const statsValue = stats.value || null
     const stateValue = state.value || null
@@ -859,27 +1013,29 @@ export class PlatformUserAdapter {
         : null,
       guidance: guidance.value ? {
         pathId: primaryPathId,
-        primaryAction: this.stringOrNull((guidance.value?.summary as Record<string, any> | undefined)?.global?.primaryAction),
-        taskTitle: this.stringOrNull((guidance.value?.summary as Record<string, any> | undefined)?.path?.taskTitle),
+        primaryAction: this.stringOrNull(guidance.value?.summary?.global?.primaryAction),
+        taskTitle: this.stringOrNull(guidance.value?.summary?.path?.taskTitle),
       } : null,
       errors,
     }
   }
 
-  private normalizeFlowPaths(raw: Array<Record<string, any>> | null): FlowPathRef[] {
+  private normalizeFlowPaths(raw: Array<Record<string, unknown>> | null): FlowPathRef[] {
     if (!Array.isArray(raw)) return []
     return raw.map((path) => {
-      const lifecycle = (path?.generationLifecycle || {}) as Record<string, any>
-      const milestones = Array.isArray(path?.milestones)
+      const lifecycle = recordOf(path?.generationLifecycle) || {}
+      const rawMilestones: unknown[] = Array.isArray(path?.milestones)
         ? path.milestones
         : Array.isArray(path?.weeks) ? path.weeks : []
-      const tasks: FlowTaskRef[] = milestones.flatMap((milestone: Record<string, any>) => {
-        const rows = Array.isArray(milestone?.subtasks)
+      const tasks: FlowTaskRef[] = rawMilestones.flatMap((milestoneValue) => {
+        const milestone = recordOf(milestoneValue) || {}
+        const rawRows: unknown[] = Array.isArray(milestone?.subtasks)
           ? milestone.subtasks
           : Array.isArray(milestone?.tasks) ? milestone.tasks : []
-        return rows
-          .filter((task: Record<string, any>) => typeof task?.id === 'string' && task.id)
-          .map((task: Record<string, any>) => ({
+        return rawRows
+          .map((taskValue) => recordOf(taskValue) || {})
+          .filter((task) => typeof task?.id === 'string' && task.id)
+          .map((task) => ({
             id: String(task.id),
             title: String(task.title || task.displayLabel || ''),
             status: String(task.status || 'todo'),

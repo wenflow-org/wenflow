@@ -77,7 +77,7 @@ describe('LearningStateGuidanceService（#187 视图口径）', () => {
     // 关键断言：view 不再是硬编码的 'dashboard'，也不再借用 dashboard 快照
     expect(executeSkillWithResult).toHaveBeenCalledTimes(1)
     const [definition, input] = (executeSkillWithResult as jest.Mock).mock.calls[0]
-    expect((definition as any).name).toBe('profile-adaptive-copy')
+    expect((definition as { name?: string }).name).toBe('profile-adaptive-copy')
     expect(input.view).toBe('learning-state')
     expect(input.userId).toBe('u1')
 

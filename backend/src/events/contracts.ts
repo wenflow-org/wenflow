@@ -19,7 +19,7 @@ export type DurableEventType =
    */
   | 'path:quality-review';
 
-export interface DurableDomainEvent<T = Record<string, any>> {
+export interface DurableDomainEvent<T = Record<string, unknown>> {
   id: string;
   type: DurableEventType;
   schemaVersion: number;
@@ -29,7 +29,7 @@ export interface DurableDomainEvent<T = Record<string, any>> {
   userId?: string | null;
   source: string;
   data: T;
-  metadata?: Record<string, any> | null;
+  metadata?: Record<string, unknown> | null;
   occurredAt: Date;
   /**
    * 排期（#106②，2026-10-19）：事件何时可以被消费，NULL = 无排期、立即可用。

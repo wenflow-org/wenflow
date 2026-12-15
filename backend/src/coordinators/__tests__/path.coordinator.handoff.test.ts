@@ -10,6 +10,7 @@
  */
 
 import pathOrchestrator, { resolveMilestonesForRationaleAudit } from '../path.coordinator'
+import type { GoalPathRequest, NormalizedPathInputV1 } from '../path.coordinator.types'
 
 jest.mock('../../services/agents/agent-config.service', () => {
   const actual = jest.requireActual('../../services/agents/agent-config.service')
@@ -75,13 +76,13 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       goalHandoffFields: HANDOFF_FIELDS,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const withoutHandoff = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const ni = withHandoff.userProfile.normalizedInput
     const niOld = withoutHandoff.userProfile.normalizedInput
@@ -110,12 +111,12 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       learnerLoadProfile: { availableTime: 'minimal', loadTolerance: '低——步骤一多就烦' },
-    } as any)
+    } as unknown as GoalPathRequest)
     const baseInput = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const tightened = tightenedInput.userProfile.normalizedInput
     const base = baseInput.userProfile.normalizedInput
@@ -138,12 +139,12 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       triageHint: { transferable: false, recurrence: 'oneoff' },
-    } as any)
+    } as unknown as GoalPathRequest)
     const baseInput = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const tightened = tightenedInput.userProfile.normalizedInput
     const base = baseInput.userProfile.normalizedInput
@@ -167,7 +168,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
         'understanding.real_problem': '每次汇报被追问逻辑就乱，缺问题框架',
         // 其余字段缺失 → 回退 visibleSummary
       },
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const ni = partial.userProfile.normalizedInput
     expect(ni.problemSpace.realProblem).toBe('每次汇报被追问逻辑就乱，缺问题框架')
@@ -180,7 +181,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
     const bare = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const ni = bare.userProfile.normalizedInput
     expect(ni.learnerProfile.surfaceGoal).toBe('想学会向上汇报')
@@ -198,13 +199,13 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       prerequisiteCheckResults: probes,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const withoutProbes = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     expect(withProbes.userProfile.normalizedInput.prerequisiteCheckResults).toEqual(probes)
     // 真实用户无探测结果 → 不注入（行为与今天一致）
@@ -222,15 +223,15 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       adjustments: '第二阶段太难了，想先补基础',
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const without = await pathOrchestrator.previewNormalizedGoalInput({
       userId: 'user-1',
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
-    } as any)
+    } as unknown as GoalPathRequest)
 
-    expect(withAdjustments.userProfile.normalizedInput.understanding?.adjustments).toBe('第二阶段太难了，想先补基础')
+    expect((withAdjustments.userProfile.normalizedInput as unknown as NormalizedPathInputV1).understanding?.adjustments).toBe('第二阶段太难了，想先补基础')
     expect(without.userProfile.normalizedInput.understanding ?? null).toBeNull()
   })
 
@@ -246,7 +247,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
         'understanding.available_resources.time_budget': 'HANDOFF 每周2小时',
         'understanding.pain_points': ['HANDOFF 痛点A'],
       },
-    } as any)
+    } as unknown as GoalPathRequest)
 
     const ni = result.userProfile.normalizedInput
     expect(ni.problemSpace.realProblem).toBe('HANDOFF 版本的真问题')
@@ -269,7 +270,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       goalHandoffFields: {
         structuredData: { learner: { identity: '交接新值' } },
       },
-    } as any)
+    } as unknown as GoalPathRequest)
 
     expect(viaHandoff.userProfile.structuredData).toEqual({ learner: { identity: '交接新值' } })
 
@@ -279,7 +280,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想学会向上汇报',
       visibleSummary: VISIBLE_SUMMARY,
       structuredData: { learner: { identity: '直连旧值' } },
-    } as any)
+    } as unknown as GoalPathRequest)
     expect(withoutHandoff.userProfile.structuredData).toEqual({ learner: { identity: '直连旧值' } })
   })
 
@@ -310,10 +311,11 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
       rawGoal: '想弄清学习科学与 CLT 的关系',
       visibleSummary: VISIBLE_SUMMARY,
       clarification: CLARIFICATION,
-    } as any)
+    } as unknown as GoalPathRequest)
 
     expect(normalized.clarification).toEqual(CLARIFICATION)
-    expect((normalized.userProfile?.normalizedInput as any)?.clarification).toEqual(CLARIFICATION)
+    const normalizedInput = normalized.userProfile?.normalizedInput as { clarification?: unknown } | undefined
+    expect(normalizedInput?.clarification).toEqual(CLARIFICATION)
   })
 
   it('默认配置 + 契约缺第一站信息 → 生成前抛 CLARIFICATION_REQUIRED（无需显式开开关）', async () => {
@@ -334,7 +336,7 @@ describe('path.coordinator normalizedInputV1 配置式装配', () => {
         rawGoal: '想弄清学习科学与 CLT 的关系',
         visibleSummary: VISIBLE_SUMMARY,
         clarification: incomplete,
-      } as any)).rejects.toMatchObject({ code: 'CLARIFICATION_REQUIRED' })
+      } as unknown as GoalPathRequest)).rejects.toMatchObject({ code: 'CLARIFICATION_REQUIRED' })
     } finally {
       if (previous === undefined) delete process.env.GOAL_CLARIFICATION_ENFORCE
       else process.env.GOAL_CLARIFICATION_ENFORCE = previous

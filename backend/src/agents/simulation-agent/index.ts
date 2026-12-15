@@ -4,13 +4,21 @@
  * 这个 Agent 是 SimulationOrchestrator 在 Agent Registry 中的代理。
  * 它让 SimulationOrchestrator 能够在 Admin "编排器管理" 页面中可见和可配置。
  *
- * 真正的编排逻辑在 coordinators/simulation.coordinator.ts
+ * 真正的编排逻辑在 modules/virtual-lab/coordinators/simulation.coordinator.ts
  */
 
 import { randomUUID as uuidv4 } from 'crypto';
 import { logger } from '../../utils/logger';
 import { AgentDefinition, AgentContext, AgentInput, AgentOutput } from '../protocol';
-import simulationOrchestrator from '../../coordinators/simulation.coordinator';
+import simulationOrchestrator from '../../modules/virtual-lab/coordinators/simulation.coordinator';
+
+interface SimulationOperationResult {
+  success?: boolean;
+  error?: string;
+  currentStage?: string;
+  totalRounds?: number;
+  lastResult?: unknown;
+}
 
 async function runLeasedSimulationMutation<T>(
   sessionId: string,
@@ -109,7 +117,7 @@ export async function simulationOrchestratorAgentHandler(
       };
     }
 
-    let result: any;
+    let result: SimulationOperationResult;
 
     if (operationType === 'single-step') {
       result = await runLeasedSimulationMutation(sessionId, () =>
@@ -121,7 +129,7 @@ export async function simulationOrchestratorAgentHandler(
       );
     } else if (operationType === 'auto-loop') {
       const maxRounds = input.metadata?.maxRounds || 20;
-      result = await runLeasedSimulationMutation(sessionId, () =>
+      const rounds = await runLeasedSimulationMutation(sessionId, () =>
         simulationOrchestrator.executeAutoLoop(
           { sessionId, userId, mode: 'auto-loop' },
           { maxRounds }
@@ -129,8 +137,8 @@ export async function simulationOrchestratorAgentHandler(
       );
       result = {
         success: true,
-        totalRounds: result.length,
-        lastResult: result[result.length - 1]
+        totalRounds: rounds.length,
+        lastResult: rounds[rounds.length - 1]
       };
     } else if (operationType === 'advance-path') {
       result = await runLeasedSimulationMutation(sessionId, () =>
@@ -162,7 +170,7 @@ export async function simulationOrchestratorAgentHandler(
       success: result?.success ?? true,
       userVisible: result?.success
         ? `模拟操作 ${operationType} 执行成功`
-        : `模拟操作 ${operationType} 执行失败: ${result?.error || '未知错误'}`,
+        : `模拟操作 ${operationType} 执行失败: ${String(result?.error || '未知错误')}`,
       internal: {
         core: {
           stage: result?.currentStage || 'unknown',
@@ -180,17 +188,21 @@ export async function simulationOrchestratorAgentHandler(
         generatedAt: new Date().toISOString()
       }
     };
-  } catch (error: any) {
+  } catch (error) {
     const duration = Date.now() - startTime;
+    const message = error && typeof error === 'object'
+      && typeof (error as { message?: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : String(error);
     logger.error('[simulation-agent] 执行失败', {
       traceId,
-      error: error.message,
+      error: message,
       duration
     });
 
     return {
       success: false,
-      error: { code: 'ORCHESTRATOR_ERROR', message: error.message },
+      error: { code: 'ORCHESTRATOR_ERROR', message },
       schemaVersion: 'agent-output-v1',
       metadata: {
         agentId: 'simulation-agent',

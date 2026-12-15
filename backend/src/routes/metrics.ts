@@ -4,7 +4,7 @@
  * 提供学习状态追踪相关接口
  */
 
-import express from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware';
 import {
   getLearningMetrics,
@@ -12,13 +12,14 @@ import {
   generateLearningStateAdvice,
 } from '../services/metrics/LearningMetricService';
 import { logger } from '../utils/logger';
+import { AppError } from '../core/app-error';
 
 const router = express.Router();
 
 // 获取当前学习指标
-router.get('/current', authMiddleware, async (req: any, res) => {
+router.get('/current', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const metrics = await getLearningMetrics(userId);
 
@@ -41,17 +42,14 @@ router.get('/current', authMiddleware, async (req: any, res) => {
     });
   } catch (error) {
     logger.error('[metrics-route] failed to get current metrics', { error });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get learning metrics',
-    });
+    next(new AppError('Failed to get learning metrics', { status: 500, expose: true }));
   }
 });
 
 // 获取学习历史数据（用于图表）
-router.get('/history', authMiddleware, async (req: any, res) => {
+router.get('/history', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const history = await getLearningHistory(userId);
 
@@ -61,17 +59,14 @@ router.get('/history', authMiddleware, async (req: any, res) => {
     });
   } catch (error) {
     logger.error('[metrics-route] failed to get learning history', { error });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get learning history',
-    });
+    next(new AppError('Failed to get learning history', { status: 500, expose: true }));
   }
 });
 
 // 获取学习状态建议
-router.get('/advice', authMiddleware, async (req: any, res) => {
+router.get('/advice', authMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.user.userId;
+    const userId = req.user?.userId as string;
 
     const metrics = await getLearningMetrics(userId);
 
@@ -91,10 +86,7 @@ router.get('/advice', authMiddleware, async (req: any, res) => {
     });
   } catch (error) {
     logger.error('[metrics-route] failed to get learning advice', { error });
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get learning advice',
-    });
+    next(new AppError('Failed to get learning advice', { status: 500, expose: true }));
   }
 });
 

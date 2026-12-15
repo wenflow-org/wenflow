@@ -1,9 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 测试内构造精简教学上下文 */
 import { deriveInSessionOverload, deriveScaffoldFaded } from '../teaching-turn-phase';
 import type { TeachingScenarioContext } from '../TeachingContextBuilder';
 import type { LessonContract } from '../lesson-contract';
+import type { TeachingPrecheck } from '../teaching-precheck.service';
 
-function makeContext(overrides: Record<string, any> = {}): TeachingScenarioContext {
+function makeContext(overrides: Record<string, unknown> = {}): TeachingScenarioContext {
   return {
     entryState: 'focused',
     learningState: { lss: 2, ktl: 8, lf: 3, lsb: 5 },
@@ -48,7 +48,7 @@ describe('deriveInSessionOverload', () => {
     expect(deriveInSessionOverload({
       previousTeachingState: {},
       context: makeContext(),
-      precheck: { emotionalDistress: true } as any,
+      precheck: { emotionalDistress: true } as unknown as TeachingPrecheck,
     })).toBe(true);
   });
 

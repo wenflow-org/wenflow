@@ -49,7 +49,7 @@ describe('TeachingSessionRepository.recordAdvisoryResponse（#35 轻埋点）', 
       rationale: '连续两次卡在同一考点',
       learnerResponse: { action: 'keep' },
     });
-    expect(typeof result.advisory?.learnerResponse.at).toBe('string');
+    expect(typeof (result.advisory as { learnerResponse: { at: string } } | undefined)?.learnerResponse.at).toBe('string');
     expect(mockPrisma.teaching_sessions.update).toHaveBeenCalledTimes(1);
     const updateArg = mockPrisma.teaching_sessions.update.mock.calls[0][0];
     expect(updateArg.where).toEqual({ id: 'session-1' });
@@ -66,9 +66,9 @@ describe('TeachingSessionRepository.recordAdvisoryResponse（#35 轻埋点）', 
     const preview = await teachingSessionRepository.recordAdvisoryResponse('session-1', 'user-1', 'preview');
     const adopt = await teachingSessionRepository.recordAdvisoryResponse('session-1', 'user-1', 'adopt');
 
-    expect(later.advisory?.learnerResponse.action).toBe('later');
-    expect(preview.advisory?.learnerResponse.action).toBe('preview');
-    expect(adopt.advisory?.learnerResponse.action).toBe('adopt');
+    expect((later.advisory as { learnerResponse: { action: string } } | undefined)?.learnerResponse.action).toBe('later');
+    expect((preview.advisory as { learnerResponse: { action: string } } | undefined)?.learnerResponse.action).toBe('preview');
+    expect((adopt.advisory as { learnerResponse: { action: string } } | undefined)?.learnerResponse.action).toBe('adopt');
     expect(mockPrisma.teaching_sessions.update).toHaveBeenCalledTimes(3);
   });
 

@@ -43,7 +43,7 @@ import {
   type HarnessArgs,
   type RunStageScopeName,
   type RunState,
-} from '../services/virtual-lab/run-harness';
+} from '../modules/virtual-lab/services/run-harness';
 
 // 拟真人设（--realistic-persona）会带真实摩擦（犹豫、追问、离场再回来），
 // 14 步在 2026-11-11 的合同/盘库案例已用到 13 步；留出余量避免把「慢但正常」误判为未收敛。

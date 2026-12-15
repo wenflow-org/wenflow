@@ -1,7 +1,7 @@
 /**
  * 虚拟实验租约协议共享定义（#106 第一批，2026-10-18）
  *
- * 背景：`coordinators/simulation.constants.ts`（assisted 会话租约）与
+ * 背景：`modules/virtual-lab/coordinators/simulation.constants.ts`（assisted 会话租约）与
  * `virtual-lab/blackbox-runner.ts`（黑盒命令租约）原本各自复制了一份
  * TTL / 续租间隔 / 重试退避 / DB_BUSY 判定。两者共用同一张
  * `virtual_experiment_leases` 表，参数分叉会让「改一处漏一处」变成静默的租约语义漂移。

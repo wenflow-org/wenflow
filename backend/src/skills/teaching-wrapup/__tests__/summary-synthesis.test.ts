@@ -26,7 +26,7 @@ function summaryWithoutLegacyFields(overrides: Record<string, unknown> = {}) {
 
 describe('normalizeSummaryConstants：兼容字段后端合成', () => {
   it('缺失三字段时从 canonical 字段合成，并注入 summaryVersion', () => {
-    const summary = normalizeSummaryConstants(summaryWithoutLegacyFields()) as Record<string, any>;
+    const summary = normalizeSummaryConstants(summaryWithoutLegacyFields()) as Record<string, unknown>;
     expect(summary.summaryVersion).toBe('v2');
     expect(summary.practiceAdvice).toContain('1. 换一份新合同再判一次期限');
     expect(summary.learningEvaluation).toContain('亮点：能独立定位期限条款');
@@ -40,14 +40,14 @@ describe('normalizeSummaryConstants：兼容字段后端合成', () => {
       practiceAdvice: '模型自己写的练习建议',
       learningEvaluation: '模型自己写的评价',
       knowledgeSummary: '模型自己写的掌握总结',
-    })) as Record<string, any>;
+    })) as Record<string, unknown>;
     expect(summary.practiceAdvice).toBe('模型自己写的练习建议');
     expect(summary.learningEvaluation).toBe('模型自己写的评价');
     expect(summary.knowledgeSummary).toBe('模型自己写的掌握总结');
   });
 
   it('知识点为空时给中性兜底，避免 isSummary 因空串以外的缺失失败', () => {
-    const summary = normalizeSummaryConstants(summaryWithoutLegacyFields({ knowledgeItems: [] })) as Record<string, any>;
+    const summary = normalizeSummaryConstants(summaryWithoutLegacyFields({ knowledgeItems: [] })) as Record<string, unknown>;
     expect(summary.knowledgeSummary).toBe('本节暂无可评估的知识点。');
   });
 });

@@ -97,17 +97,25 @@ export async function getLearningPath(pathId: string) {
       || resolvePersistedNormalizedInput(pathTemplate);
     // 资料引用（materialRefs）：byStage 键=阶段号、byTask 键=subtaskId（生成期已逐字核对）
     const materialRefsRaw = pathTemplate?.materialRefs && typeof pathTemplate.materialRefs === 'object'
-      ? pathTemplate.materialRefs as Record<string, any>
+      ? pathTemplate.materialRefs as Record<string, unknown>
       : null;
-    const materialRefsByStage: Record<string, any[]> = materialRefsRaw?.byStage || {};
-    const materialRefsByTask: Record<string, any[]> = materialRefsRaw?.byTask || {};
+    const byStageRaw = materialRefsRaw?.byStage;
+    const byTaskRaw = materialRefsRaw?.byTask;
+    const materialRefsByStage: Record<string, unknown[]> = byStageRaw && typeof byStageRaw === 'object'
+      ? byStageRaw as Record<string, unknown[]>
+      : {};
+    const materialRefsByTask: Record<string, unknown[]> = byTaskRaw && typeof byTaskRaw === 'object'
+      ? byTaskRaw as Record<string, unknown[]>
+      : {};
     // 任务级 KC 胶囊（2026-11-18 方向五）：taskKcLinks 已按 taskId 绑到 subtasks.id；
     // kcId → name/taxonomy 从 conceptKcs（优先）与 kcGraph.nodes 建索引。
     const kcMetaById = new Map<string, { kcId: string; name: string; taxonomy: string }>();
-    const kcAnnotation = (pathTemplate as any)?.kcAnnotation;
+    const kcAnnotation = pathTemplate?.kcAnnotation;
     for (const item of Array.isArray(kcAnnotation?.conceptKcs) ? kcAnnotation.conceptKcs : []) {
-      for (const kc of Array.isArray(item?.kcs) ? item.kcs : []) {
-        if (!kc || typeof kc.kcId !== 'string') continue;
+      for (const rawKc of Array.isArray(item?.kcs) ? item.kcs : []) {
+        if (!rawKc || typeof rawKc !== 'object') continue;
+        const kc = rawKc as Record<string, unknown>;
+        if (typeof kc.kcId !== 'string') continue;
         kcMetaById.set(kc.kcId, {
           kcId: kc.kcId,
           name: typeof kc.name === 'string' ? kc.name : kc.kcId,
@@ -115,8 +123,14 @@ export async function getLearningPath(pathId: string) {
         });
       }
     }
-    for (const node of Array.isArray(kcAnnotation?.kcGraph?.nodes) ? kcAnnotation.kcGraph.nodes : []) {
-      if (!node || typeof node.kcId !== 'string' || kcMetaById.has(node.kcId)) continue;
+    const kcGraph = kcAnnotation?.kcGraph;
+    const kcGraphNodes = kcGraph && typeof kcGraph === 'object' && !Array.isArray(kcGraph)
+      ? (kcGraph as Record<string, unknown>).nodes
+      : null;
+    for (const rawNode of Array.isArray(kcGraphNodes) ? kcGraphNodes : []) {
+      if (!rawNode || typeof rawNode !== 'object') continue;
+      const node = rawNode as Record<string, unknown>;
+      if (typeof node.kcId !== 'string' || kcMetaById.has(node.kcId)) continue;
       kcMetaById.set(node.kcId, {
         kcId: node.kcId,
         name: typeof node.name === 'string' ? node.name : node.kcId,
@@ -124,37 +138,45 @@ export async function getLearningPath(pathId: string) {
       });
     }
     const kcIdsByTaskId = new Map<string, string[]>();
-    for (const link of Array.isArray(kcAnnotation?.taskKcLinks) ? kcAnnotation.taskKcLinks : []) {
-      const taskId = typeof link?.taskId === 'string' ? link.taskId : null;
-      const ids = Array.isArray(link?.linkedKCs) ? link.linkedKCs
-        : Array.isArray(link?.linkedKC) ? link.linkedKC
-        : Array.isArray(link?.kcIds) ? link.kcIds
+    for (const rawLink of Array.isArray(kcAnnotation?.taskKcLinks) ? kcAnnotation.taskKcLinks : []) {
+      if (!rawLink || typeof rawLink !== 'object') continue;
+      const link = rawLink as Record<string, unknown>;
+      const taskId = typeof link.taskId === 'string' ? link.taskId : null;
+      const ids = Array.isArray(link.linkedKCs) ? link.linkedKCs
+        : Array.isArray(link.linkedKC) ? link.linkedKC
+        : Array.isArray(link.kcIds) ? link.kcIds
         : null;
       if (!taskId || !ids) continue;
       kcIdsByTaskId.set(taskId, ids.map((id: unknown) => String(id || '')).filter(Boolean));
     }
-    const adjustabilityByTaskRaw = (pathTemplate as any)?.taskAdjustability?.byTask;
+    const adjustabilityByTaskRaw = pathTemplate?.taskAdjustability?.byTask;
     const adjustabilityByTask = adjustabilityByTaskRaw && typeof adjustabilityByTaskRaw === 'object'
       ? adjustabilityByTaskRaw as Record<string, unknown>
       : {};
-    const attachMaterialRefs = (milestones: any[]) => (Array.isArray(milestones) ? milestones : []).map((milestone: any) => ({
-      ...milestone,
-      materialRefs: materialRefsByStage[String(milestone?.stageNumber ?? milestone?.stage ?? '')] || undefined,
-      subtasks: Array.isArray(milestone?.subtasks)
-        ? milestone.subtasks.map((task: any) => ({
-            ...task,
-            materialRefs: materialRefsByTask[String(task?.id)] || undefined,
-            // 知识组件胶囊：前端直接渲染，不再二次请求概念图
-            kcs: (kcIdsByTaskId.get(String(task?.id)) || [])
-              .map((kcId) => kcMetaById.get(kcId) || { kcId, name: kcId, taxonomy: 'conceptual' }),
-            // 可调整性：core=骨干课，flexible=时间紧时可跳过（前端「只看主干」过滤）
-            adjustability: adjustabilityByTask[String(task?.id)] === 'flexible' ? 'flexible' : 'core',
-          }))
-        : milestone?.subtasks,
-    }));
+    const attachMaterialRefs = (milestones: Array<Record<string, unknown>>) =>
+      (Array.isArray(milestones) ? milestones : []).map((milestone) => ({
+        ...milestone,
+        materialRefs: materialRefsByStage[String(milestone?.stageNumber ?? milestone?.stage ?? '')] || undefined,
+        subtasks: Array.isArray(milestone?.subtasks)
+          ? milestone.subtasks.map((rawTask) => {
+              const task = rawTask && typeof rawTask === 'object'
+                ? rawTask as Record<string, unknown>
+                : {};
+              return {
+                ...task,
+                materialRefs: materialRefsByTask[String(task?.id)] || undefined,
+                // 知识组件胶囊：前端直接渲染，不再二次请求概念图
+                kcs: (kcIdsByTaskId.get(String(task?.id)) || [])
+                  .map((kcId) => kcMetaById.get(kcId) || { kcId, name: kcId, taxonomy: 'conceptual' }),
+                // 可调整性：core=骨干课，flexible=时间紧时可跳过（前端「只看主干」过滤）
+                adjustability: adjustabilityByTask[String(task?.id)] === 'flexible' ? 'flexible' : 'core',
+              };
+            })
+          : milestone?.subtasks,
+      }));
     const activeRun = await getActiveGenerationRun(path.id, path.activeGenerationRunId);
     const taskCount = pathWithActualMinutes.milestones.reduce(
-      (sum: number, milestone: any) => sum + ((milestone.subtasks || []).length),
+      (sum: number, milestone: { subtasks?: unknown[] }) => sum + ((milestone.subtasks || []).length),
       0
     );
     const accessState = getPathLearningAccessState(
@@ -190,7 +212,7 @@ export async function getLearningPath(pathId: string) {
       // 路径拓扑（2026-11-18）：前端展示拓扑徽标；旧路径缺省时不显示。
       // 交付物取法随策略下发（2026-11-25）：前端不再自己写 topology === 'builder'。
       ...(() => {
-        const topology = (pathTemplate as any)?.pathTopology || (pathTemplate as any)?.cognitiveCore?.topology || null;
+        const topology = pathTemplate?.pathTopology || pathTemplate?.cognitiveCore?.topology || null;
         return {
           pathTopology: topology,
           deliverableFromLastStage: resolvePathTopologyPolicy(topology).deliverableFromLastStage,
@@ -200,7 +222,7 @@ export async function getLearningPath(pathId: string) {
       // 2026-11-25：优先取规划层合成的 pathDeliverable（覆盖全部阶段的核心能力）；
       // 它缺省时才回退到目标确认时的 firstDeliverable——后者是提案期的近端成果，
       // 实测会只写第一阶段（经济）或漏掉中间阶段（高数），不能当整条路径的总成果。
-      firstDeliverable: (pathTemplate as any)?.pathDeliverable
+      firstDeliverable: pathTemplate?.pathDeliverable
         || pathMaterialsNormalizedInput?.confirmedProposal?.firstDeliverable
         || null,
       adjustmentPolicy: parsePathAdjustmentPolicy(path.aiPromptTemplate),
@@ -536,9 +558,9 @@ export async function getUserLearningPaths(userId: string) {
     });
 
     return paths.map(path => {
-      const allTasks = path.milestones.flatMap((m: any) => m.subtasks || []);
+      const allTasks = path.milestones.flatMap((m) => m.subtasks || []);
       const totalTaskCount = allTasks.length;
-      const completedTaskCount = allTasks.filter((t: any) => t.status === 'completed').length;
+      const completedTaskCount = allTasks.filter((t) => t.status === 'completed').length;
       const learningProgress = buildPathLearningProgress(path.milestones);
       const accessState = getPathLearningAccessState(
         path.status,

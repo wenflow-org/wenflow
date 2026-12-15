@@ -182,7 +182,7 @@
 
 | 变量 | 读取点 |
 | --- | --- |
-| `AUTOPILOT_CONCURRENCY_LIMIT` | backend/src/services/virtual-lab-settings.service.ts |
+| `AUTOPILOT_CONCURRENCY_LIMIT` | backend/src/modules/virtual-lab/services/virtual-lab-settings.service.ts |
 | `AUTOPILOT_PATH_WAIT_LIMIT_MS` | backend/src/virtual-lab/autopilot.types.ts |
 | `BLACKBOX_FLOW_MAX_PATH_SWITCHES` | backend/src/virtual-lab/blackbox-runner.errors.ts |
 | `BLACKBOX_PATH_MAX_RETRIES` | backend/src/virtual-lab/blackbox-runner.errors.ts |
@@ -190,12 +190,12 @@
 | `VIRTUAL_LAB_FINALIZE_TIMEOUT_MS` | backend/src/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/virtual-lab/builtin-learners/loader.ts |
-| `VIRTUAL_LEARNER_PROXY_CONFIRM` | backend/src/coordinators/simulation.execution.step.ts |
+| `VIRTUAL_LEARNER_PROXY_CONFIRM` | backend/src/modules/virtual-lab/coordinators/simulation.execution.step.ts |
 | `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/rpm-limit-config.service.ts |
-| `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/services/virtual-lab/operation-receipt.service.ts |
-| `VIRTUAL_PATH_MAX_REPLANS` | backend/src/coordinators/simulation.path-phase.ts |
+| `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
+| `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
 | `VIRTUAL_PATH_REVIEW_EXPERIMENT` ⚠ | backend/src/services/learning/generation/path-generation.core.ts |
-| `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/services/virtual-lab/simulated-day-scheduler.ts |
+| `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
 | `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_HOURS` | backend/src/virtual-lab/session-reclaim.service.ts |

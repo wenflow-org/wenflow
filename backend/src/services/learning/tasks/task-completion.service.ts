@@ -17,8 +17,7 @@ import achievementService from '../../achievements/achievement.service';
 import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
 import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
 import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
-import { runBackgroundTask } from '../../jobs/background-task-tracker.service';
-import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { enqueueLearnerSnapshotTaskCompletedJob } from '../../jobs/followup-tasks';
 import { learnerProgressService } from '../../learner/LearnerProgressService';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -457,13 +456,22 @@ export async function completeTask(data: CompleteTaskData) {
     // 否则该次收尾对投影键 0 次刷新（快照静默陈旧至 getLatest 的 10 分钟兜底）。
     // 注意 alreadyCompleted 早退（下面）也在其列：重进补结算时任务可能已由上一跳写完成。
     const scheduleEagerSnapshotRefresh = () => {
-      runBackgroundTask('learner-snapshot.task-completed', () => learnerSnapshotRefreshService.refresh({
+      // 迁移前是进程内 runBackgroundTask：重启即丢。DB-only 的投影刷新放进课后跟进泳道，
+      // 入队失败 fail-open（该投影键仍有 getLatest 的 10 分钟兜底）。
+      void enqueueLearnerSnapshotTaskCompletedJob({
         userId: data.userId,
         pathId: subtask.milestones?.learningPathId || pathId || undefined,
         taskId: data.taskId,
         milestoneId: subtask.milestoneId,
         scope: 'teaching',
-      }), { userId: data.userId, taskId: data.taskId });
+        sessionId: data.sessionId ?? null,
+      }).catch((error) => {
+        logger.warn('[learning] 教学快照补刷入队失败（fail-open）', {
+          userId: data.userId,
+          taskId: data.taskId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
     };
 
     if (completionResult.alreadyCompleted) {

@@ -7,8 +7,8 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_settings: {
-      findUnique: (...args: any[]) => findUnique(...args),
-      upsert: (...args: any[]) => upsert(...args),
+      findUnique: (...args: unknown[]) => findUnique(...args),
+      upsert: (...args: unknown[]) => upsert(...args),
     },
   },
 }));

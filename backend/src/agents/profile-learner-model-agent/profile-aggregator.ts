@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 边界解析 LLM/JSON 动态载荷，形状由上游契约与运行时校验兜底 */
 /**
  * 学习者模型聚合器
  * 
@@ -467,7 +466,7 @@ export class ProfileAggregator {
     const merged = { ...DEFAULT_COGNITIVE };
     for (const [key, value] of Object.entries(data)) {
       if (value !== undefined && value !== null) {
-        (merged as any)[key] = value;
+        (merged as unknown as Record<string, unknown>)[key] = value;
         changes.push(`cognitive.${key}: ${value}`);
       }
     }
@@ -620,7 +619,7 @@ export class ProfileAggregator {
         motivation?: string;
         backgroundExperience?: string;
         painPoints?: string[];
-        learningSignal?: any;
+        learningSignal?: unknown;
         currentLevel?: string;
         availableTime?: string;
       };
@@ -803,10 +802,13 @@ export class ProfileAggregator {
     return strengths;
   }
   
-  private inferProgress(metricsOrTrends: any): 'improving' | 'stable' | 'declining' {
+  private inferProgress(metricsOrTrends: unknown): 'improving' | 'stable' | 'declining' {
     if (!metricsOrTrends) return 'stable';
     if (Array.isArray(metricsOrTrends)) {
-      const valid = metricsOrTrends.filter((item) => item && typeof item.lsb === 'number');
+      const valid = (metricsOrTrends as unknown[]).filter((item: unknown): item is { lsb: number } => {
+        const record = item as { lsb?: unknown } | null | undefined;
+        return !!item && typeof record?.lsb === 'number';
+      });
       if (valid.length < 2) return 'stable';
       const recentWindow = valid.slice(-2);
       const previousWindow = valid.slice(Math.max(0, valid.length - 4), Math.max(0, valid.length - 2));
@@ -824,8 +826,9 @@ export class ProfileAggregator {
       if (delta < -0.6) return 'declining';
       return 'stable';
     }
-    if (metricsOrTrends.trend > 0.1) return 'improving';
-    if (metricsOrTrends.trend < -0.1) return 'declining';
+    const trend = (metricsOrTrends as { trend?: number }).trend as number;
+    if (trend > 0.1) return 'improving';
+    if (trend < -0.1) return 'declining';
     return 'stable';
   }
   

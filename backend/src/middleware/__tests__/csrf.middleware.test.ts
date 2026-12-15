@@ -1,17 +1,21 @@
+import type { Request, Response } from 'express'
 import { csrfMiddleware } from '../csrf.middleware'
 
-function createReq(overrides: Record<string, unknown> = {}) {
+function createReq(overrides: Record<string, unknown> = {}): Request {
   return {
     method: 'POST',
     headers: {},
     ...overrides
-  } as any
+  } as unknown as Request
 }
 
 function createRes() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+  const res = {
+    status: jest.fn(),
+    json: jest.fn()
+  }
   res.status.mockReturnValue(res)
-  return res
+  return res as unknown as Response & { status: jest.Mock; json: jest.Mock }
 }
 
 describe('csrfMiddleware（CSRF 缺来源头拒绝）', () => {

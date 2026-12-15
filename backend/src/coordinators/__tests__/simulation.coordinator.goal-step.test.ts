@@ -88,7 +88,7 @@ jest.mock('../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }))
 
-import { SimulationOrchestrator, VirtualSessionLeaseLostError } from '../simulation.coordinator'
+import { SimulationOrchestrator, VirtualSessionLeaseLostError } from '../../modules/virtual-lab/coordinators/simulation.coordinator'
 
 function deferred() {
   let resolve!: () => void

@@ -73,6 +73,14 @@ import {
 import { SKILL_RUNTIME_DEFINITIONS } from '../../coordinators/definitions-registry';
 import { collectUnresolvedOrchestrationSteps } from '../agents/orchestration-steps.service';
 import type { CoreAgentPromptEnsureResult } from '../prompt-manifest/seed-core-agent-prompts';
+import type { Prisma as SystemPrisma } from '../../generated/system-client';
+import type { Prisma as MainPrisma } from '@prisma/client';
+import type { ActivePromptRuntimeContractMetadataRow } from '../prompt-manifest/check-prompt-runtime-contract-metadata-parity';
+
+export interface HealthCenterPromptRow extends ActivePromptRuntimeContractMetadataRow {
+  coreHash?: string | null;
+  coreVersion?: number | null;
+}
 
 // ============================================================
 // 类型（基准元数据 schema，DRIFT_BASELINE_SURVEY §4.1）
@@ -130,20 +138,20 @@ export interface HealthCenterReport {
 
 export interface HealthCenterDbAdapter {
   agent_prompts: {
-    findMany: (args?: any) => Promise<any[]>;
+    findMany: (args?: SystemPrisma.agent_promptsFindManyArgs) => Promise<HealthCenterPromptRow[]>;
   };
   skill_registrations: {
-    findMany: (args?: any) => Promise<Array<{ name: string }>>;
+    findMany: (args?: SystemPrisma.skill_registrationsFindManyArgs) => Promise<Array<{ name: string; updatedAt?: Date | string | null }>>;
   };
-  agent_contracts: { findMany: (args?: any) => Promise<Array<Record<string, any>>> };
-  field_definitions: { findMany: (args?: any) => Promise<Array<Record<string, any>>> };
-  agent_field_routings: { findMany: (args?: any) => Promise<Array<Record<string, any>>> };
+  agent_contracts: { findMany: (args?: SystemPrisma.agent_contractsFindManyArgs) => Promise<Array<Record<string, unknown>>> };
+  field_definitions: { findMany: (args?: SystemPrisma.field_definitionsFindManyArgs) => Promise<Array<Record<string, unknown>>> };
+  agent_field_routings: { findMany: (args?: SystemPrisma.agent_field_routingsFindManyArgs) => Promise<Array<Record<string, unknown>>> };
   node_config_changes: {
-    create: (args: any) => Promise<unknown>;
+    create: (args: { data: Record<string, unknown> }) => Promise<unknown>;
   };
   /** 运行时 prompt 漂移遥测（主库 prompt_call_logs）；缺省时 runtime 项标记不可用 */
   prompt_call_logs?: {
-    findMany: (args?: any) => Promise<Array<{ agentId: string; createdAt?: Date | string | null }>>;
+    findMany: (args?: MainPrisma.prompt_call_logsFindManyArgs) => Promise<Array<{ agentId: string; createdAt?: Date | string | null }>>;
   };
 }
 
@@ -273,11 +281,11 @@ export interface HealthCenterScanData {
   activeRows: CoreHashParityActiveRow[];
   registrations: Array<{ name: string; updatedAt?: Date | string | null }>;
   driftReport: FieldRoutingDriftReport;
-  parityActiveRows: Array<Record<string, any>>;
+  parityActiveRows: ActivePromptRuntimeContractMetadataRow[];
   overrideRows: [
-    Array<Record<string, any>>,
-    Array<Record<string, any>>,
-    Array<Record<string, any>>,
+    Array<Record<string, unknown>>,
+    Array<Record<string, unknown>>,
+    Array<Record<string, unknown>>,
   ];
   runtimeDriftRows: {
     rows: Array<{ agentId: string; createdAt?: Date | string | null }>;
@@ -463,7 +471,7 @@ export function assembleHealthCenterItems(data: HealthCenterScanData): HealthCen
   const overrideRowsAll = [...overrideRows[0], ...overrideRows[1], ...overrideRows[2]];
   const overrideDetail = truncateDetailWithNote(
     overrideRowsAll.map((row) => {
-      const key = row.agentId ?? `${row.stage ?? ''}/${row.fieldId ?? ''}`;
+      const key = row.agentId ?? `${String(row.stage ?? '')}/${String(row.fieldId ?? '')}`;
       const table =
         row.agentId !== undefined && row.displayName !== undefined
           ? 'agent_contracts'
@@ -833,11 +841,11 @@ export function createHealthCenterDbAdapter(): HealthCenterDbAdapter {
 /** 组装一键修复依赖（与路由层解耦，保持原实现与行为不变） */
 export function buildHealthCenterFixDeps(): HealthCenterFixDeps {
   return {
-    ensureCoreAgentPromptsSync: () => ensureCoreAgentPrompts(systemPrisma as any, 'sync'),
+    ensureCoreAgentPromptsSync: () => ensureCoreAgentPrompts(systemPrisma, 'sync'),
     syncAllFieldRoutings: async () => {
       const reports: FieldRoutingFullSyncReport[] = [];
       for (const stage of loadOrchestrationFiles()) {
-        reports.push(await syncStageFieldRoutingsFromFile(systemPrisma as any, stage));
+        reports.push(await syncStageFieldRoutingsFromFile(systemPrisma, stage));
       }
       return reports;
     },

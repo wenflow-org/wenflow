@@ -1,3 +1,4 @@
+import type { Prisma, agent_call_logs, llm_execution_attempts } from '@prisma/client';
 import telemetryPrisma from '../../config/telemetry-database';
 import { timeoutErrorSignals } from './failure-classification';
 
@@ -23,17 +24,57 @@ import { timeoutErrorSignals } from './failure-classification';
 
 /** 统计八件套：[total, success, timeout, error, bySource, canary, byAgentErrors, latencyPercentiles] */
 export type AgentLogErrorByAgent = { agentId: string; count: number };
+export type AgentLogSourceCount = { sourceEntry: string; _count: { _all: number } };
 /** 全窗口延迟分位（毫秒；窗口内无已结束调用时为 null） */
 export type AgentLogLatencyPercentiles = { p50: number | null; p99: number | null };
-export type AgentLogStatsTuple = [number, number, number, number, any[], number, AgentLogErrorByAgent[], AgentLogLatencyPercentiles];
+export type AgentLogStatsTuple = [number, number, number, number, AgentLogSourceCount[], number, AgentLogErrorByAgent[], AgentLogLatencyPercentiles];
+export type AgentLogPageTuple = [
+  AgentLogRow[],
+  number,
+  number,
+  number,
+  number,
+  AgentLogSourceCount[],
+  number,
+  AgentLogErrorByAgent[],
+  AgentLogLatencyPercentiles,
+];
+
+/** 列表行取数投影（与下方 select 字段一一对应） */
+export interface AgentLogRow {
+  id: string;
+  agentId: string;
+  callerAgent: string | null;
+  sourceEntry: string;
+  success: boolean;
+  error: string | null;
+  errorCode: string | null;
+  errorCategory: string | null;
+  triageCategory: string | null;
+  traceId: string | null;
+  durationMs: number;
+  calledAt: Date;
+  metadata: string | null;
+  executionLayer: string | null;
+  providerId: string | null;
+  providerType: string | null;
+  routeSource: string | null;
+  model: string | null;
+  statusCode: number | null;
+  attemptCount: number | null;
+  maxAttempts: number | null;
+  finishReason: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
 
 /** 列表行取数（实时，行窗口受 limit 限制，代价与窗口无关） */
 export async function fetchAgentLogRows(params: {
-  where: any;
+  where: Prisma.agent_call_logsWhereInput;
   skip: number;
   limitNum: number;
-  logOrderBy: any;
-}): Promise<any[]> {
+  logOrderBy: Prisma.agent_call_logsOrderByWithRelationInput[];
+}): Promise<AgentLogRow[]> {
   const { where, skip, limitNum, logOrderBy } = params;
   // select 裁剪：列表仅消费下列字段（input/output 由详情接口按需拉取，不在列表传输）
   return telemetryPrisma.agent_call_logs.findMany({
@@ -74,17 +115,17 @@ export async function fetchAgentLogRows(params: {
 }
 
 export async function fetchAgentLogStats(params: {
-  where: any;
-  canaryWhere?: any;
+  where: Prisma.agent_call_logsWhereInput;
+  canaryWhere?: Prisma.agent_call_logsWhereInput;
   /** 统计口径 where（2026-10-04 性能批二段）：默认视图 = where 去掉「排除 canary」子句，
    *  canarySourceEntry='system-canary' → total/success/bySource 与 canary 计数由**同一次
    *  groupBy 扫描**派生（JS 剔除 canary 分组），省掉第二趟全窗索引走查。
    *  显式 sourceEntry 筛选时两者均为缺省（统计不过滤、canary 计 0，与原语义一致）。 */
-  statsWhere?: any;
+  statsWhere?: Prisma.agent_call_logsWhereInput;
   canarySourceEntry?: string | null;
   /** 延迟分位专用 where（2026-12-02）：路由层剔除状态筛选后的同窗口口径。
    *  不传时沿用 where（兼容预热/测试调用）。 */
-  latencyWhere?: any;
+  latencyWhere?: Prisma.agent_call_logsWhereInput;
 }): Promise<AgentLogStatsTuple> {
   const { where, canaryWhere, statsWhere, canarySourceEntry, latencyWhere } = params;
   const canaryFiltered = canaryWhere != null && canarySourceEntry != null;
@@ -95,8 +136,8 @@ export async function fetchAgentLogStats(params: {
      卡顿的关键依据，筛成「仅失败」时 P50/P99 不能变成空集。 */
   // durationMs 是非空列（schema: Int @default(0)）——不能用 `not: null`（真实 Prisma 会抛
   // Argument `not` must not be null，整条 stats 500）；gte: 0 与前端样本口径的「非负」一致。
-  const durationWhere: any = { ...(latencyWhere ?? where), durationMs: { gte: 0 } };
-  if (canaryFiltered && !latencyWhere) {
+  const durationWhere: Prisma.agent_call_logsWhereInput = { ...(latencyWhere ?? where), durationMs: { gte: 0 } };
+  if (canaryFiltered && canarySourceEntry != null && !latencyWhere) {
     durationWhere.AND = [...(Array.isArray(durationWhere.AND) ? durationWhere.AND : []), { sourceEntry: { not: canarySourceEntry } }];
   }
   const [sourceSuccessGroups, failedRows, durationRows] = await Promise.all([
@@ -179,20 +220,20 @@ function percentileOfSorted(sorted: number[], q: number): number | null {
 
 /** 兼容组合（行 + 统计）：未接缓存的调用方（测试/其他入口）仍可用单函数形态 */
 export async function fetchAgentLogPage(params: {
-  where: any;
+  where: Prisma.agent_call_logsWhereInput;
   skip: number;
   limitNum: number;
-  logOrderBy: any;
-  canaryWhere?: any;
-  statsWhere?: any;
+  logOrderBy: Prisma.agent_call_logsOrderByWithRelationInput[];
+  canaryWhere?: Prisma.agent_call_logsWhereInput;
+  statsWhere?: Prisma.agent_call_logsWhereInput;
   canarySourceEntry?: string | null;
-}): Promise<[any[], number, number, number, number, any[], number, AgentLogErrorByAgent[], AgentLogLatencyPercentiles]> {
+}): Promise<AgentLogPageTuple> {
   const { where, skip, limitNum, logOrderBy, canaryWhere, statsWhere, canarySourceEntry } = params;
   const [logs, stats] = await Promise.all([
     fetchAgentLogRows({ where, skip, limitNum, logOrderBy }),
     fetchAgentLogStats({ where, canaryWhere, statsWhere, canarySourceEntry }),
   ]);
-  return [logs, ...stats] as [any[], number, number, number, number, any[], number, AgentLogErrorByAgent[], AgentLogLatencyPercentiles];
+  return [logs, ...stats] as AgentLogPageTuple;
 }
 
 /**
@@ -207,7 +248,7 @@ function matchesTimeoutCondition(log: { errorCode: string | null; errorCategory?
   return timeoutErrorSignals.some((signal) => errorText.includes(signal));
 }
 
-export async function fetchAgentLogWithAttempts(id: string): Promise<{ log: any; attempts: any[] } | null> {
+export async function fetchAgentLogWithAttempts(id: string): Promise<{ log: agent_call_logs; attempts: llm_execution_attempts[] } | null> {
   const log = await telemetryPrisma.agent_call_logs.findUnique({ where: { id } });
   if (!log) {
     return null;

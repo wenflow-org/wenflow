@@ -27,6 +27,7 @@ describe('stripAuthorAnnotations（作者侧标注对模拟者不可见）', () 
     };
 
     const out = stripAuthorAnnotations(goalSeed);
+    if (!out) throw new Error('stripAuthorAnnotations 应返回对象');
 
     expect(out).toEqual({
       domain: '数字办公',

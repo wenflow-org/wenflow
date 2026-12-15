@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * 共享白板防复读 · **引擎真实入参**回归（issue #243）。
  *
@@ -159,7 +158,7 @@ function boardMessage(revision: number) {
   }
 }
 
-function sessionRecord(board: BoardState, messages: any[]) {
+function sessionRecord(board: BoardState, messages: unknown[]) {
   return {
     id: 'sess-board-1',
     userId: 'user-1',
@@ -179,7 +178,12 @@ function sessionRecord(board: BoardState, messages: any[]) {
   }
 }
 
-function claim(session: any) {
+interface ClaimSession {
+  id: string;
+  messages: unknown[];
+}
+
+function claim(session: ClaimSession) {
   return { operationId: 'op-1', session, messagesBaseCount: session.messages.length }
 }
 
@@ -203,16 +207,29 @@ function turnSkillResult(reply = '那你先说说，光反应给暗反应送的�
   }
 }
 
+interface MessageFigure {
+  board?: boolean;
+  boardRevision?: number;
+  kind?: string;
+  spec?: { title?: string };
+  [key: string]: unknown;
+}
+
+interface PersistedMessage {
+  figures: MessageFigure[];
+  [key: string]: unknown;
+}
+
 /** 跑一轮，返回本轮落库的 assistant 消息（含它实际下发的 figures） */
-async function runTurn(session: any, studentText: string) {
+async function runTurn(session: ClaimSession, studentText: string) {
   // 同一条用例里连续跑多轮：清掉上一轮的提交痕，下面的断言只读本轮
   mockCommitTurnState.mockClear()
   mockClaimOperation.mockResolvedValue(claim(session))
   await processStudentMessage(session.id, studentText, { operationClaim: claim(session) as never })
-  const payload = mockCommitTurnState.mock.calls[0][2] as any
+  const payload = mockCommitTurnState.mock.calls[0][2] as { messages: PersistedMessage[] }
   return {
-    persisted: payload.messages as any[],
-    assistant: payload.messages[payload.messages.length - 1] as any,
+    persisted: payload.messages,
+    assistant: payload.messages[payload.messages.length - 1],
   }
 }
 
@@ -248,13 +265,13 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
     // persisted 是全量快照，直接摊平会把前几轮的同一条消息重复计入）
     const sent = [first, second, third]
       .flatMap((turn) => (Array.isArray(turn.assistant?.figures) ? turn.assistant.figures : []))
-      .filter((figure: any) => figure?.board === true)
+      .filter((figure) => figure?.board === true)
     expect(sent).toHaveLength(1)
     expect(sent[0].boardRevision).toBe(1)
   })
 
   it('真的换板（revision 递增）照常下发', async () => {
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
       boardMessage(1),
       { role: 'user', content: '哦懂了', timestamp: new Date(Date.now() - 30_000).toISOString() },
@@ -266,7 +283,7 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
   })
 
   it('本轮模型自己出了图 → 不得二次挂板（既有行为不变）', async () => {
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
       boardMessage(1),
       { role: 'user', content: '再说说', timestamp: new Date(Date.now() - 30_000).toISOString() },
@@ -315,11 +332,11 @@ describe('#243 白板防复读：引擎真实入参下守卫必须生效', () =>
  */
 describe('#244 看板指代守卫：引擎真实入参', () => {
   const realValidator = jest.requireActual('../../../skills/teaching-turn')
-    .validateTeachingTurnOutput as (parsed: any, input: any) => { valid: boolean; failureReason?: string }
+    .validateTeachingTurnOutput as (parsed: unknown, input: import('../../../skills/teaching-turn').TeachingTurnInput) => { valid: boolean; failureReason?: string }
   const DEIXIS_REPLY = '左边那栏是你原来的问法，右边第 4 条给了个答案。'
 
   function capturedTurnInput() {
-    const call = mockTurnSkill.mock.calls[0] as unknown as [unknown, any]
+    const call = mockTurnSkill.mock.calls[0] as unknown as [unknown, import('../../../skills/teaching-turn').TeachingTurnInput]
     return call[1]
   }
 
@@ -371,7 +388,7 @@ describe('#244 看板指代守卫：引擎真实入参', () => {
     })
     expect(degenerate.figure).not.toBeNull()
 
-    const previous: any[] = [
+    const previous: unknown[] = [
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
     ]
     const { assistant } = await runTurn(sessionRecord(degenerate, previous), '这题怎么想？')
@@ -415,13 +432,13 @@ describe('visual-canvas 引擎接线（BOARD_VISUAL_CANVAS=1）', () => {
       { role: 'user', content: '开始吧', timestamp: new Date(Date.now() - 120_000).toISOString() },
     ])
     // 本用例验证「无旧板 → 生成式白板新建」，清掉 sessionArtifacts.board
-    ;(session.teachingState as any).sessionArtifacts = {}
+    ;(session.teachingState as { sessionArtifacts?: unknown }).sessionArtifacts = {}
 
     const { assistant } = await runTurn(session, '光反应给暗反应送什么？')
 
     expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1)
     expect(mockDesignVisualCanvasBoard.mock.calls[0][0].task.verifiedFacts)
       .toEqual(['光反应给暗反应提供 ATP 与 NADPH'])
-    expect(assistant.figures?.some((f: any) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
+    expect(assistant.figures?.some((f) => f.kind === 'visual-canvas' && f.board === true)).toBe(true)
   })
 })

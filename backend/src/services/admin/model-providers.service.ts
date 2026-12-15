@@ -770,7 +770,8 @@ export async function addModel(providerId: string, input: ModelInput): Promise<E
   const entry = requireProvider(root, providerId);
   const modelId = String(input.id ?? '').trim();
   assertModelId(modelId, `供应商「${providerId}」`);
-  if ((entry.models ?? {})[modelId]) {
+  const entryModels = (entry.models ?? {}) as Record<string, unknown>;
+  if (entryModels[modelId]) {
     throw new RegistryEditError(`供应商「${providerId}」下已有模型「${modelId}」。`, 409, 'conflict');
   }
   const next = cloneRoot(root);

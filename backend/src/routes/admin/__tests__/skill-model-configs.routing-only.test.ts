@@ -9,30 +9,30 @@ const mockScanPromptFiles = jest.fn()
 jest.mock('../../../services/skill-registry/skill-model-config.service', () => ({
   __esModule: true,
   default: {
-    get: (...args: any[]) => mockGet(...args),
-    upsert: (...args: any[]) => mockUpsert(...args),
-    delete: (...args: any[]) => mockDelete(...args),
-    getAll: (...args: any[]) => mockGetAll(...args),
+    get: (...args: unknown[]) => mockGet(...args),
+    upsert: (...args: unknown[]) => mockUpsert(...args),
+    delete: (...args: unknown[]) => mockDelete(...args),
+    getAll: (...args: unknown[]) => mockGetAll(...args),
   },
 }))
 
 jest.mock('../../../composers/prompt-files/loader', () => ({
   // 2026-11-30 权威源切到 core.yaml：路由改读权威集合，mock 两个入口都指向同一桩
-  scanAuthoritativePromptFiles: (...args: any[]) => mockScanPromptFiles(...args),
-  scanPromptFiles: (...args: any[]) => mockScanPromptFiles(...args),
+  scanAuthoritativePromptFiles: (...args: unknown[]) => mockScanPromptFiles(...args),
+  scanPromptFiles: (...args: unknown[]) => mockScanPromptFiles(...args),
 }))
 
 jest.mock('../../../services/agents/reliability-settings.service', () => ({
-  getPlatformReliabilitySettings: (...args: any[]) => mockGetPlatformReliability(...args),
+  getPlatformReliabilitySettings: (...args: unknown[]) => mockGetPlatformReliability(...args),
 }))
 
 jest.mock('../../../services/agents/resolve-llm-call-params', () => ({
-  resolveLlmCallParams: (...args: any[]) => mockResolveLlmCallParams(...args),
+  resolveLlmCallParams: (...args: unknown[]) => mockResolveLlmCallParams(...args),
 }))
 
 jest.mock('../../../utils/secret-redaction', () => ({
-  preserveConfiguredSecret: (input: any) => input,
-  toSecretSafeResponse: (value: any) => value,
+  preserveConfiguredSecret: (input: unknown) => input,
+  toSecretSafeResponse: (value: unknown) => value,
 }))
 
 /* 覆盖矩阵要报「运行时真正用的模型」：未配模型的 Skill 取平台默认模型（与 api-gateway 同一解析链） */
@@ -43,18 +43,48 @@ jest.mock('../../../services/platform/api-config.service', () => ({
   },
 }))
 
+const { toErrorPayload } = require('../../../core/app-error') as typeof import('../../../core/app-error')
 import router from '../skill-model-configs'
 
-function getHandler(method: 'get' | 'put' | 'post', path: string) {
-  const layer = (router as any).stack.find(
-    (item: any) => item.route?.path === path && item.route?.methods?.[method]
-  )
-  if (!layer) throw new Error(`route not found: ${method} ${path}`)
-  return layer.route.stack[layer.route.stack.length - 1].handle
+interface RouterLayer {
+  route?: {
+    path?: string
+    methods?: Record<string, boolean>
+    stack?: Array<{ handle: (...args: unknown[]) => unknown }>
+  }
 }
 
-function createRes() {
-  const res: any = { status: jest.fn(), json: jest.fn() }
+interface MockResponse {
+  status: jest.Mock
+  json: jest.Mock
+}
+
+interface CoverageSkill {
+  skillId: string
+  source?: string
+  effectiveModel?: string
+  inherited?: boolean
+  [key: string]: unknown
+}
+
+function getHandler(method: 'get' | 'put' | 'post', path: string) {
+  const stack = (router as unknown as { stack: RouterLayer[] }).stack
+  const layer = stack.find(
+    (item) => item.route?.path === path && item.route?.methods?.[method]
+  )
+  const routeStack = layer?.route?.stack
+  if (!routeStack) throw new Error(`route not found: ${method} ${path}`)
+  const handle = routeStack[routeStack.length - 1].handle
+  return (req: unknown, res: MockResponse) => handle(req, res, (error?: unknown) => {
+    if (error !== undefined) {
+      const payload = toErrorPayload(error, false)
+      res.status(payload.status).json(payload.body)
+    }
+  })
+}
+
+function createRes(): MockResponse {
+  const res: MockResponse = { status: jest.fn(), json: jest.fn() }
   res.status.mockReturnValue(res)
   res.json.mockReturnValue(res)
   return res
@@ -84,7 +114,7 @@ describe('skill-model-configs routing-only write path', () => {
       endpoint: null,
       apiKey: null,
     })
-    mockUpsert.mockImplementation(async (_id: string, data: any) => ({
+    mockUpsert.mockImplementation(async (_id: string, data: Record<string, unknown>) => ({
       skillId: 'goal-conversation',
       enabled: true,
       ...data,
@@ -176,7 +206,7 @@ describe('skill-model-configs routing-only write path', () => {
      传了就只是被忽略；这条守住「别把字段又悄悄接回来」。 */
   it('兜底链字段已下线：传未注册候选也不报错，也不会写进配置', async () => {
     mockGet.mockResolvedValue({ skillId: 'goal-conversation', enabled: true, model: 'deepseek-v4.1-flash', apiKey: null })
-    mockUpsert.mockImplementation(async (_id: string, data: any) => ({ skillId: 'goal-conversation', ...data }))
+    mockUpsert.mockImplementation(async (_id: string, data: Record<string, unknown>) => ({ skillId: 'goal-conversation', ...data }))
     const handler = getHandler('put', '/:skillId')
     const res = createRes()
     await handler(
@@ -194,7 +224,7 @@ describe('skill-model-configs routing-only write path', () => {
      未自带 endpoint 的 skill 也不再被禁止钉目录外模型，值原样保存。 */
   it('#177 已下线：允许未自带 endpoint 的 skill 钉目录外模型', async () => {
     mockGet.mockResolvedValue({ skillId: 'goal-conversation', enabled: true, model: null, endpoint: null, apiKey: null })
-    mockUpsert.mockImplementation(async (_id: string, data: any) => ({ skillId: 'goal-conversation', ...data }))
+    mockUpsert.mockImplementation(async (_id: string, data: Record<string, unknown>) => ({ skillId: 'goal-conversation', ...data }))
     const handler = getHandler('put', '/:skillId')
     const res = createRes()
     await handler(
@@ -208,7 +238,7 @@ describe('skill-model-configs routing-only write path', () => {
 
   it('自带 endpoint 的 skill 允许钉该独立通道的模型（不受平台目录约束）', async () => {
     mockGet.mockResolvedValue({ skillId: 'goal-conversation', enabled: true, model: null, endpoint: null, apiKey: null })
-    mockUpsert.mockImplementation(async (_id: string, data: any) => ({ skillId: 'goal-conversation', ...data }))
+    mockUpsert.mockImplementation(async (_id: string, data: Record<string, unknown>) => ({ skillId: 'goal-conversation', ...data }))
     const handler = getHandler('put', '/:skillId')
     const res = createRes()
     await handler(
@@ -254,12 +284,12 @@ describe('bulk-apply：清空模型覆盖（跟随平台默认）', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockGet.mockResolvedValue({ skillId: 'a', model: 'deepseek-v4.1-flash' })
-    mockUpsert.mockImplementation(async (skillId: string, input: any) => ({ skillId, ...input }))
+    mockUpsert.mockImplementation(async (skillId: string, input: Record<string, unknown>) => ({ skillId, ...input }))
   })
 
   it('clearModel 只把 model 置空，不碰通道 / 思考 / 参数', async () => {
     const handler = getHandler('post', '/bulk-apply')
-    const req: any = { body: { skillIds: ['a', 'b'], clearModel: true } }
+    const req = { body: { skillIds: ['a', 'b'], clearModel: true } }
     const res = createRes()
     await handler(req, res)
     expect(mockUpsert).toHaveBeenCalledTimes(2)
@@ -275,7 +305,7 @@ describe('bulk-apply：清空模型覆盖（跟随平台默认）', () => {
   it('clearModel 与设置模型 / 通道互斥（避免结果取决于字段顺序）', async () => {
     const handler = getHandler('post', '/bulk-apply')
     const res = createRes()
-    await handler({ body: { skillIds: ['a'], clearModel: true, model: 'agnes-3.0-flash' } } as any, res)
+    await handler({ body: { skillIds: ['a'], clearModel: true, model: 'agnes-3.0-flash' } }, res)
     expect(mockUpsert).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(400)
   })
@@ -285,7 +315,7 @@ describe('bulk-apply：清空模型覆盖（跟随平台默认）', () => {
   it('#177 已下线：未提供 endpoint 也允许批量套用目录外模型', async () => {
     const handler = getHandler('post', '/bulk-apply')
     const res = createRes()
-    await handler({ body: { skillIds: ['a', 'b'], model: 'totally-unknown-model' } } as any, res)
+    await handler({ body: { skillIds: ['a', 'b'], model: 'totally-unknown-model' } }, res)
     expect(res.status).not.toHaveBeenCalledWith(400)
     expect(mockUpsert).toHaveBeenCalledTimes(2)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -324,15 +354,16 @@ describe('coverage 覆盖矩阵（拍板 #9：平台默认白名单）', () => {
       'simulation-actor-audit', 'simulation-referee',
     ])
     // skills 列表仍含全部 5 个（白名单成员可见，source 仍如实标 platform-default）
-    const byId = new Map<string, any>(payload.data.skills.map((s: any) => [s.skillId, s]))
-    expect(byId.get('simulation-referee').source).toBe('platform-default')
-    expect(byId.get('goal-conversation').source).toBe('skill-channel')
+    const skills = payload.data.skills as CoverageSkill[]
+    const byId = new Map<string, CoverageSkill>(skills.map((s) => [s.skillId, s]))
+    expect(byId.get('simulation-referee')!.source).toBe('platform-default')
+    expect(byId.get('goal-conversation')!.source).toBe('skill-channel')
     /* 2026-11-10 用户「模型配置是什么，就是什么」：未配模型的 Skill 也报出实际生效的模型，
        不再让前端显示「平台默认」占位。inherited 只用于说明「未单独配置」。 */
-    expect(byId.get('simulation-referee').effectiveModel).toBe('platform-default-model')
-    expect(byId.get('simulation-referee').inherited).toBe(true)
-    expect(byId.get('goal-conversation').effectiveModel).toBe('deepseek-v4.1-flash')
-    expect(byId.get('goal-conversation').inherited).toBe(false)
+    expect(byId.get('simulation-referee')!.effectiveModel).toBe('platform-default-model')
+    expect(byId.get('simulation-referee')!.inherited).toBe(true)
+    expect(byId.get('goal-conversation')!.effectiveModel).toBe('deepseek-v4.1-flash')
+    expect(byId.get('goal-conversation')!.inherited).toBe(false)
   })
 
   it('白名单技能一旦补了配置行即移出 allowlisted（名单只登记「确实走平台默认」的成员）', async () => {

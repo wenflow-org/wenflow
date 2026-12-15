@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 探针/测试：LLM I/O 与 JSON 载荷形状内在动态 */
 /**
  * 卡点 chip 只认有证据的误解（2026-11-12 收口）。
  *
@@ -43,16 +42,25 @@ const basePayload = {
   control: { isCompletionCandidate: false, shouldTriggerPeer: false },
 };
 
-async function runWithAnalysis(analysis: any): Promise<any> {
+interface TeachingTurnOutputLike {
+  analysis?: {
+    confusionPoints?: string[];
+    misconceptions?: unknown[];
+  };
+}
+
+async function runWithAnalysis(analysis: Record<string, unknown>): Promise<TeachingTurnOutputLike> {
   mockCallPrompt.mockReset();
-  mockCallPrompt.mockImplementation(async (spec: any) => ({
+  mockCallPrompt.mockImplementation(async (spec: {
+    normalizeOutput: (parsed: Record<string, unknown>, input: TeachingTurnInput) => unknown;
+  }) => ({
     success: true,
     output: spec.normalizeOutput({ ...basePayload, analysis: { ...basePayload.analysis, ...analysis } }, input),
     runtimeEnvelope: null,
     debug: {},
   }));
   const output = await teachingTurnAgentHandler(input);
-  return (output.internal?.ext as any)?.teaching;
+  return ((output.internal?.ext as { teaching?: TeachingTurnOutputLike } | null | undefined)?.teaching) as TeachingTurnOutputLike;
 }
 
 describe('confusionPoints 只从有证据的误解派生', () => {

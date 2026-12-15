@@ -19,7 +19,7 @@ import { goalAgentRuntimeDefinition } from '../../coordinators/goal.definition';
 import { pathAgentRuntimeDefinition } from '../../coordinators/path.definition';
 import { AITeachingCoordinatorRuntimeDefinition } from '../../coordinators/ai-teaching.definition';
 import { learnerAgentRuntimeDefinition } from '../../coordinators/learner.definition';
-import { simulationAgentRuntimeDefinition } from '../../coordinators/simulation.definition';
+import { simulationAgentRuntimeDefinition } from '../../modules/virtual-lab/coordinators/simulation.definition';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const PROMPTS_DIR = path.join(ROOT, 'prompts');
@@ -87,7 +87,7 @@ const CODE_ENTRY: Record<string, Array<{ label: string; file: string }>> = {
     { label: '长期记忆写回', file: 'backend/src/modules/virtual-lab/learner-memory.ts' },
   ],
   simulation: [
-    { label: '仿真执行体（Goal/Path/Learn 驱动）', file: 'backend/src/coordinators/simulation.execution.ts' },
+    { label: '仿真执行体（Goal/Path/Learn 驱动）', file: 'backend/src/modules/virtual-lab/coordinators/simulation.execution.ts' },
     { label: '自动驾驶（后台长任务/并发/恢复）', file: 'backend/src/modules/virtual-lab/autopilot.service.ts' },
     { label: '旁路裁判/保真审计入口', file: 'backend/src/routes/admin/session-audits.ts' },
   ],

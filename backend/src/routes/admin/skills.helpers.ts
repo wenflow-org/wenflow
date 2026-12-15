@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router, Request, Response } from 'express';
 import { getGateway } from '../../gateway';
 import { APIRouter } from '../../gateway/api-gateway/router';
@@ -101,7 +100,19 @@ export function normalizePromptText(value: string | null | undefined): string {
     : '';
 }
 
-export function buildGeneratedSkillPrompt(skill: any, name: string): string {
+type GeneratedSkillDefinition = {
+  displayName?: string;
+  name?: string;
+  description?: string;
+  capabilities?: string[];
+  inputSchema?: unknown;
+  outputSchema?: unknown;
+};
+
+export function buildGeneratedSkillPrompt(
+  skill: { definition?: GeneratedSkillDefinition } | null | undefined,
+  name: string
+): string {
   const definition = skill?.definition || {};
   const capabilities = Array.isArray(definition.capabilities) && definition.capabilities.length
     ? definition.capabilities.join('、')

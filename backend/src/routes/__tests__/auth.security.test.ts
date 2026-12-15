@@ -1,11 +1,40 @@
 export {}
 
-type RouteHandler = (...args: any[]) => any
+interface AuthRequest {
+  body: Record<string, unknown>
+  ip?: string
+  headers?: Record<string, string>
+}
+
+interface ErrorPayload {
+  message: string
+  code: string
+  status: number
+  retryAfterHours?: number
+}
+
+interface TestResponseBody {
+  success?: boolean
+  error: ErrorPayload
+  [key: string]: unknown
+}
+
+interface TestResponse {
+  statusCode: number
+  body: TestResponseBody
+  cookie: jest.Mock
+  status(code: number): TestResponse
+  json(payload: unknown): TestResponse
+}
+
+type RouteHandler = (req: AuthRequest, res: TestResponse, next: (error?: unknown) => void) => unknown
+
+const { toErrorPayload } = require('../../core/app-error') as typeof import('../../core/app-error')
 
 const routes: Record<string, RouteHandler[]> = {}
 
 /** 按真实 Express 顺序执行中间件链（含 validateBody），直到某环节响应 */
-async function invoke(key: string, req: any, res: any, next: (error?: unknown) => void) {
+async function invoke(key: string, req: AuthRequest, res: TestResponse, _next: (error?: unknown) => void) {
   for (const handler of routes[key]) {
     let advanced = false
     let forwarded: unknown
@@ -16,7 +45,11 @@ async function invoke(key: string, req: any, res: any, next: (error?: unknown) =
       }
       advanced = true
     })
-    if (forwarded !== undefined) return next(forwarded)
+    if (forwarded !== undefined) {
+      const payload = toErrorPayload(forwarded, false)
+      res.status(payload.status).json(payload.body)
+      return
+    }
     if (!advanced) return
   }
 }
@@ -93,20 +126,21 @@ jest.mock('../../services/auth/register-quota.service', () => ({
 
 require('../auth')
 
-function createResponse() {
-  return {
+function createResponse(): TestResponse {
+  const res: TestResponse = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown as TestResponseBody,
     cookie: jest.fn(),
     status(code: number) {
-      this.statusCode = code
-      return this
+      res.statusCode = code
+      return res
     },
-    json(payload: any) {
-      this.body = payload
-      return this
+    json(payload: unknown) {
+      res.body = payload as TestResponseBody
+      return res
     }
   }
+  return res
 }
 
 describe('普通登录路由安全边界', () => {
@@ -119,7 +153,7 @@ describe('普通登录路由安全边界', () => {
 
   it('无效凭据直接返回统一 401，而不是进入全局 500 错误处理', async () => {
     login.mockRejectedValue(new MockInvalidCredentialsError())
-    const req: any = {
+    const req: AuthRequest = {
       body: { name: 'alice', password: 'wrong-password' },
       ip: '127.0.0.1',
       headers: {}
@@ -143,7 +177,7 @@ describe('普通登录路由安全边界', () => {
 
   it('管理员关闭注册时返回 403', async () => {
     getPlatformSettings.mockResolvedValue({ registrationEnabled: false })
-    const req: any = { body: { name: 'alice', password: 'password1' } }
+    const req: AuthRequest = { body: { name: 'alice', password: 'password1' } }
     const res = createResponse()
     const next = jest.fn()
 
@@ -157,7 +191,7 @@ describe('普通登录路由安全边界', () => {
 
   it('单 IP 达到每日注册上限时返回 429 配额超限（R6），不调用注册服务', async () => {
     assertWithinDailyQuota.mockRejectedValue(new MockIpRegisterQuotaExceededError())
-    const req: any = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9' }
+    const req: AuthRequest = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9' }
     const res = createResponse()
     const next = jest.fn()
 
@@ -180,7 +214,7 @@ describe('普通登录路由安全边界', () => {
 
   it('配额内注册成功后落库成功记录（含 IP 与用户名）', async () => {
     register.mockResolvedValue({ token: 'token-1', user: { id: 'u-1', name: 'alice' } })
-    const req: any = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9', headers: {} }
+    const req: AuthRequest = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9', headers: {} }
     const res = createResponse()
     const next = jest.fn()
 
@@ -195,7 +229,7 @@ describe('普通登录路由安全边界', () => {
   it('平台未显式配置配额开关时默认不限额（与 /registration-status 同口径）', async () => {
     getPlatformSettings.mockResolvedValue({ registrationEnabled: true })
     register.mockResolvedValue({ token: 'token-1', user: { id: 'u-1', name: 'alice' } })
-    const req: any = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9', headers: {} }
+    const req: AuthRequest = { body: { name: 'alice', password: 'password1' }, ip: '10.0.0.9', headers: {} }
     const res = createResponse()
     const next = jest.fn()
 

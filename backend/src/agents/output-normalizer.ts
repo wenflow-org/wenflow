@@ -6,20 +6,25 @@ function asErrorMessage(error: AgentOutput['error']): string | undefined {
   return error.message;
 }
 
-export function normalizeAgentOutput(agentId: string, raw: any): AgentOutput {
-  const base: AgentOutput = {
-    ...(raw || {}),
-    success: !!raw?.success,
-    schemaVersion: raw?.schemaVersion || 'agent-output-v1'
-  };
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+export function normalizeAgentOutput(agentId: string, raw: unknown): AgentOutput {
+  const rawRecord = asRecord(raw);
+  const base = {
+    ...(raw as Partial<AgentOutput> | null | undefined),
+    success: !!rawRecord.success,
+    schemaVersion: (rawRecord.schemaVersion as string | undefined) || 'agent-output-v1'
+  } as AgentOutput;
 
   // 保留 generatedProfile 字段（虚拟用户画像生成）
-  if (raw?.generatedProfile) {
+  if (rawRecord.generatedProfile) {
     return {
       ...base,
       userVisible: base.userVisible || '画像已生成',
-      internal: base.internal || { generatedProfile: raw.generatedProfile },
-      generatedProfile: raw.generatedProfile
+      internal: base.internal || { generatedProfile: rawRecord.generatedProfile },
+      generatedProfile: rawRecord.generatedProfile as Record<string, unknown>
     };
   }
 
@@ -27,35 +32,45 @@ export function normalizeAgentOutput(agentId: string, raw: any): AgentOutput {
     return base;
   }
 
-  if (raw?.goalConversation) {
+  if (rawRecord.goalConversation) {
+    const goalConversation = asRecord(rawRecord.goalConversation);
+    const goalConversationInternal = asRecord(goalConversation.internal);
     return {
       ...base,
-      userVisible: raw.goalConversation.userVisible,
-      internal: raw.goalConversation.internal,
+      userVisible: goalConversation.userVisible as string | undefined,
+      internal: goalConversation.internal as AgentOutput['internal'],
       renderHints: {
-        ...(raw.goalConversation.internal?.quickReplies ? { quickReplies: raw.goalConversation.internal.quickReplies } : {})
+        ...(goalConversationInternal.quickReplies ? {
+          quickReplies: goalConversationInternal.quickReplies as Array<{ text: string; icon?: string }>
+        } : {})
       }
     };
   }
 
-  if (raw?.output && typeof raw.output === 'object') {
+  if (rawRecord.output && typeof rawRecord.output === 'object') {
+    const output = asRecord(rawRecord.output);
     const visibleFromOutput =
-      raw.output.message ||
-      raw.output.reasoning ||
-      raw.output.topicSummary ||
-      raw.output.learningEvaluation;
+      output.message ||
+      output.reasoning ||
+      output.topicSummary ||
+      output.learningEvaluation;
 
     return {
       ...base,
-      userVisible: base.userVisible || visibleFromOutput,
-      internal: base.internal || { output: raw.output }
+      userVisible: base.userVisible || visibleFromOutput as string | undefined,
+      internal: base.internal || { output: rawRecord.output }
     };
   }
 
-  if (raw?.path) {
+  if (rawRecord.path) {
+    const pathRecord = asRecord(rawRecord.path);
+    const milestones = pathRecord.milestones;
+    const milestoneCount = milestones && typeof milestones === 'object' && 'length' in milestones
+      ? (milestones as { length?: unknown }).length
+      : undefined;
     return {
       ...base,
-      userVisible: base.userVisible || `学习路径已生成：${raw.path?.name || '未命名路径'}`,
+      userVisible: base.userVisible || `学习路径已生成：${pathRecord.name || '未命名路径'}`,
       internal: base.internal || {
         core: {
           stage: 'completed',
@@ -64,11 +79,11 @@ export function normalizeAgentOutput(agentId: string, raw: any): AgentOutput {
         },
         ext: {
           path: {
-            path: raw.path,
-            totalMilestones: raw.path?.milestones?.length || raw.path?.totalMilestones || 0
+            path: rawRecord.path,
+            totalMilestones: (milestoneCount as number) || (pathRecord.totalMilestones as number) || 0
           }
         },
-        path: raw.path
+        path: rawRecord.path
       },
       renderHints: {
         component: 'learning-path'
@@ -76,27 +91,29 @@ export function normalizeAgentOutput(agentId: string, raw: any): AgentOutput {
     };
   }
 
-  if (raw?.progress) {
-    const reasoning = raw.progress?.metrics?.reasoning;
-    const suggestion = raw.progress?.metrics?.suggestion;
+  if (rawRecord.progress) {
+    const progressRecord = asRecord(rawRecord.progress);
+    const metrics = asRecord(progressRecord.metrics);
+    const reasoning = metrics.reasoning as string | undefined;
+    const suggestion = metrics.suggestion as string | undefined;
     return {
       ...base,
       userVisible: base.userVisible || reasoning || suggestion || '学习进度已更新',
-      internal: base.internal || { progress: raw.progress },
+      internal: base.internal || { progress: rawRecord.progress },
       renderHints: {
         component: 'progress-report'
       }
     };
   }
 
-  if (raw?.profile || raw?.learner) {
-    const learnerPayload = raw?.learner || {
-      profile: raw.profile,
-      changes: raw.changes,
-      personalization: raw.personalization,
-      config: raw.config,
-      promptEnhancement: raw.promptEnhancement,
-      contentHints: raw.contentHints
+  if (rawRecord.profile || rawRecord.learner) {
+    const learnerPayload = rawRecord.learner || {
+      profile: rawRecord.profile,
+      changes: rawRecord.changes,
+      personalization: rawRecord.personalization,
+      config: rawRecord.config,
+      promptEnhancement: rawRecord.promptEnhancement,
+      contentHints: rawRecord.contentHints
     };
     return {
       ...base,

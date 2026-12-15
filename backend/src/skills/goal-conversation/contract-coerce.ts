@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- 模型输出的动态 JSON 形状，收敛后仍由 core fields 契约校验兜底 */
 /**
  * core fields 契约校验前的等价变体收敛（coerceParsedForContract）。
  *
@@ -25,7 +24,7 @@
  * 且每轮刷一条表外键日志。
  */
 
-function isPlainObject(value: unknown): value is Record<string, any> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -43,9 +42,9 @@ function coerceStringArrayField(container: unknown, key: string): unknown {
 
 function coerceClarification(clarification: unknown): unknown {
   if (!isPlainObject(clarification)) return clarification;
-  let next: Record<string, any> = clarification;
+  let next: Record<string, unknown> = clarification;
 
-  next = coerceStringArrayField(next, 'assumptions') as Record<string, any>;
+  next = coerceStringArrayField(next, 'assumptions') as Record<string, unknown>;
   if (isPlainObject(next.core)) {
     next = { ...next, core: coerceStringArrayField(next.core, 'evidence') };
   }
@@ -60,7 +59,7 @@ function coerceClarification(clarification: unknown): unknown {
   if (Array.isArray(next.unknowns)) {
     next = {
       ...next,
-      unknowns: next.unknowns.map((unknown: unknown) => coerceStringArrayField(unknown, 'discriminates')),
+      unknowns: next.unknowns.map((item: unknown) => coerceStringArrayField(item, 'discriminates')),
     };
   }
   return next;
@@ -68,7 +67,7 @@ function coerceClarification(clarification: unknown): unknown {
 
 function coerceUnderstanding(understanding: unknown): unknown {
   if (!isPlainObject(understanding)) return understanding;
-  let next: Record<string, any> = coerceStringArrayField(understanding, 'suspected_prerequisites') as Record<string, any>;
+  let next: Record<string, unknown> = coerceStringArrayField(understanding, 'suspected_prerequisites') as Record<string, unknown>;
   if (isPlainObject(next.needsMaterial)) {
     next = { ...next, needsMaterial: coerceStringArrayField(next.needsMaterial, 'queries') };
   }
@@ -107,7 +106,7 @@ function coerceQuickReplies(value: unknown): string[] {
 /** 逐层重建带 clarification / understanding 的容器（顶层 / state / goalConversation）。 */
 function rebuildContainer(container: unknown): unknown {
   if (!isPlainObject(container)) return container;
-  let next: Record<string, any> = container;
+  let next: Record<string, unknown> = container;
   if (next.clarification !== undefined) next = { ...next, clarification: coerceClarification(next.clarification) };
   if (next.understanding !== undefined) next = { ...next, understanding: coerceUnderstanding(next.understanding) };
   return next;
@@ -135,7 +134,7 @@ function stripDisallowedStateKeys(state: unknown): unknown {
 }
 
 /** 顶层同名键同样要清：解析归一有 `...topLevel` 展开，会把它带进 collectedData。 */
-function stripDisallowedTopLevelKeys(parsed: Record<string, any>): Record<string, any> {
+function stripDisallowedTopLevelKeys(parsed: Record<string, unknown>): Record<string, unknown> {
   if (!DISALLOWED_MODEL_STATE_KEYS.some((key) => key in parsed)) return parsed;
   const next = { ...parsed };
   for (const key of DISALLOWED_MODEL_STATE_KEYS) delete next[key];
@@ -154,8 +153,8 @@ const NESTED_SOURCES: ReadonlyArray<{ key: string; path: readonly string[] }> = 
   { key: 'quickReplies', path: ['state', 'quickReplies'] },
 ];
 
-function readPath(parsed: Record<string, any>, path: readonly string[]): unknown {
-  let cursor: any = parsed;
+function readPath(parsed: Record<string, unknown>, path: readonly string[]): unknown {
+  let cursor: unknown = parsed;
   for (const key of path) {
     if (!isPlainObject(cursor)) return undefined;
     cursor = cursor[key];
@@ -171,7 +170,7 @@ function readPath(parsed: Record<string, any>, path: readonly string[]): unknown
  * missing-required → 整轮重试。上提不改变下游读到的值（解析层本来取的就是这一个），
  * 只是让契约看到同一份数据。
  */
-function hoistTopLevelFields(parsed: Record<string, any>): Record<string, any> {
+function hoistTopLevelFields(parsed: Record<string, unknown>): Record<string, unknown> {
   let next = parsed;
   for (const { key, path } of NESTED_SOURCES) {
     if (next[key] !== undefined && next[key] !== null) continue;
@@ -188,9 +187,9 @@ function hoistTopLevelFields(parsed: Record<string, any>): Record<string, any> {
  * 未命中的字段原样透传（表外键、time_dimensions、motivation_signal 等都不能动）；
  * `callPrompt` 会用收敛后的形态做契约校验**并落库**，所以这里修掉的形态问题不会在下游重现。
  */
-export function coerceGoalContractParsed<T = any>(parsed: T): T {
+export function coerceGoalContractParsed<T = unknown>(parsed: T): T {
   if (!isPlainObject(parsed)) return parsed;
-  let next: Record<string, any> = { ...parsed };
+  let next: Record<string, unknown> = { ...parsed };
 
   // 顺序敏感：先上提（否则会先用空数组覆盖掉 state 里的 quickReplies），再逐层收敛。
   next = hoistTopLevelFields(next);
@@ -198,11 +197,11 @@ export function coerceGoalContractParsed<T = any>(parsed: T): T {
   next.quickReplies = coerceQuickReplies(next.quickReplies);
   if (next.state !== undefined) next = { ...next, state: stripDisallowedStateKeys(next.state) };
 
-  next = rebuildContainer(next) as Record<string, any>;
+  next = rebuildContainer(next) as Record<string, unknown>;
   if (next.state !== undefined) next = { ...next, state: rebuildContainer(next.state) };
   if (next.goalConversation !== undefined) {
     next = { ...next, goalConversation: rebuildContainer(next.goalConversation) };
   }
 
-  return next as T;
+  return next as unknown as T;
 }
