@@ -1,7 +1,7 @@
 # 运行期环境变量登记（未进 .env.example 的部分）
 
-> 📌 类型：活规范（未进示例文件的运行期环境变量登记与风险分级）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：生产代码读取但未进 .env.example 的运行期开关登记：危险开关、行为开关与分组明细。
+> 类型：活规范（未进示例文件的运行期环境变量登记与风险分级）｜索引见 [doc/README.md](../README.md)。
+> 摘要：生产代码读取但未进 .env.example 的运行期开关登记：危险开关、行为开关与分组明细。
 
 > 生成于 2026-12-08 审计：扫描 `backend/src/**`（排除测试）里 `process.env.X` 的读取点，
 > 与 `backend/.env.example`、`backend/.env.production.example` 的声明做差集。

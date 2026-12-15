@@ -1,6 +1,6 @@
 # 全管线提示词正文汇编（按场景归档）
 
-> 📌 生成物｜全部提示词原文汇编（由 `pipeline:map` 生成，勿手改）
+> 类型：生成物｜全部提示词原文汇编（由 `pipeline:map` 生成，勿手改）
 >
 > 本文件由 `npm --prefix backend run pipeline:map` 生成，**不要手改**；唯一正文源是 `prompts/core/*.yaml`。
 > 每篇给出所属场景 / Agent / 类型 / 路径 / 参数，然后原样嵌入 core YAML。

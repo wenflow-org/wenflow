@@ -1,7 +1,7 @@
 # 模型 / 网关配置设计（以模型为中心）
 
-> 📌 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：模型网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则。
+> 类型：活规范（网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则）｜索引见 [doc/README.md](../README.md)。
+> 摘要：模型网关 SSOT：模型注册表、路由解析、生成参数、可靠性与传输层的现行规则。
 
 > 适用范围：`backend/src/gateway/**`、`backend/src/config/models.config.ts`、`backend/src/services/resolve-llm-call-params.ts`、平台/技能/Agent 三层模型配置
 > 关联文档：`doc/architecture/SKILL_PROTOCOL_V4.md`（skill 运行时契约）、`prompts/manifests/README.md`（Prompt 元数据真相源）

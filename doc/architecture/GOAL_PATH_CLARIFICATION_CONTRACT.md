@@ -1,7 +1,7 @@
 # Goal 与 Path 的澄清契约
 
-> 📌 类型：活规范（澄清契约的字段、服务端门控与 Path 消费方式；提示词细则以 [`goal-conversation.yaml`](../../prompts/core/goal-conversation.yaml)、[`path-planning.yaml`](../../prompts/core/path-planning.yaml) 为准）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：Goal 与 Path 的澄清契约：字段定义、服务端门控与 Path 对契约的消费方式。
+> 类型：活规范（澄清契约的字段、服务端门控与 Path 消费方式；提示词细则以 [`goal-conversation.yaml`](../../prompts/core/goal-conversation.yaml)、[`path-planning.yaml`](../../prompts/core/path-planning.yaml) 为准）｜索引见 [doc/README.md](../README.md)。
+> 摘要：Goal 与 Path 的澄清契约：字段定义、服务端门控与 Path 对契约的消费方式。
 
 ## 0. 一句话结论
 

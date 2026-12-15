@@ -1,7 +1,7 @@
 # KC 概念身份与知识图谱设计
 
-> 📌 类型：活规范（概念身份注册表、概念边表与调控接入的现行规则）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：概念身份注册表、概念边表与调控接入的现行设计规则，含验证方案与明确不做边界。
+> 类型：活规范（概念身份注册表、概念边表与调控接入的现行规则）｜索引见 [doc/README.md](../README.md)。
+> 摘要：概念身份注册表、概念边表与调控接入的现行设计规则，含验证方案与明确不做边界。
 
 > 关联：`doc/architecture/LEARNER_STATE_AND_EVALUATION.md`（调控分工纪律）、`doc/virtual-lab/VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT.md`（跨日模拟契约）、`doc/architecture/LEARNER_MODEL_ARCHITECTURE.md`
 

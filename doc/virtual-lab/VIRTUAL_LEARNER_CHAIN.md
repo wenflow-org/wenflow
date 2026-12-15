@@ -1,7 +1,7 @@
 # 虚拟学习者链路（Source of Truth）
 
-> 📌 类型：活规范（故事 → Goal → Path 的链路契约与当次诉求优先级）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：虚拟学习者从故事到 Goal、再到 Path 的链路契约与当次诉求优先级。
+> 类型：活规范（故事 → Goal → Path 的链路契约与当次诉求优先级）｜索引见 [doc/README.md](../README.md)。
+> 摘要：虚拟学习者从故事到 Goal、再到 Path 的链路契约与当次诉求优先级。
 
 ## 1. 顶层模型
 

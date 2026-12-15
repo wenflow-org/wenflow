@@ -1,7 +1,7 @@
 # 学习者模型架构设计
 
-> 📌 类型：活规范（定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径的架构定义。
+> 类型：活规范（定义学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径）｜索引见 [doc/README.md](../README.md)。
+> 摘要：学习者快照契约、信号作用域、多路径边界、刷新时机与 Admin 观察口径的架构定义。
 >
 > **文档分工**：本文聚焦**数据契约、信号作用域、快照与投影架构**（what / where）；状态融合、诊断层、`profile-state-review`、BKT、难度裁决与校准闭环见 [`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md)；概念身份与图谱物化细节见 [`KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md`](./KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md)。
 

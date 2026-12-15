@@ -1,7 +1,7 @@
 # Prompt 缓存优化设计
 
-> 📌 类型：活规范（prompt 缓存架构、稳态缓存率预期、运维配置与遥测护栏）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：平台 LLM 调用链的 prompt 缓存架构、各技能稳态缓存率预期、输出预算与运维配置。
+> 类型：活规范（prompt 缓存架构、稳态缓存率预期、运维配置与遥测护栏）｜索引见 [doc/README.md](../README.md)。
+> 摘要：平台 LLM 调用链的 prompt 缓存架构、各技能稳态缓存率预期、输出预算与运维配置。
 
 - 范围：平台 LLM 调用链的 prompt 缓存架构、各技能稳态缓存率预期、输出预算与运维配置
 - 口径权威：本文缓存率一律采用 `Σ promptCacheHitTokens / Σ promptTokens`（下称 hit/pt），见 §3.1

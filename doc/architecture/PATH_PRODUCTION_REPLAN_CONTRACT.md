@@ -1,7 +1,7 @@
 # 路径生产与重排契约
 
-> 📌 类型：活规范（路径生产与 replan / regenerate 重调的输入输出约定、重调模式与拦截规则）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：路径生产与 replan/regenerate 重调的输入输出约定、重调模式与拦截规则。
+> 类型：活规范（路径生产与 replan / regenerate 重调的输入输出约定、重调模式与拦截规则）｜索引见 [doc/README.md](../README.md)。
+> 摘要：路径生产与 replan/regenerate 重调的输入输出约定、重调模式与拦截规则。
 
 ## 1. 适用范围
 

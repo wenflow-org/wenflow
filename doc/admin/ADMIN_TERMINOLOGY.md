@@ -1,7 +1,7 @@
 # Admin 运营台术语规范
 
-> 📌 类型：活规范（管理端术语、禁用叫法与术语守卫规则）｜索引见 [doc/README.md](../README.md)。
-> 🧭 摘要：管理端运营文案与术语的唯一规范：目标原则、权威术语表、禁用叫法清单与自动化治理规则。
+> 类型：活规范（管理端术语、禁用叫法与术语守卫规则）｜索引见 [doc/README.md](../README.md)。
+> 摘要：管理端运营文案与术语的唯一规范：目标原则、权威术语表、禁用叫法清单与自动化治理规则。
 
 > 本文是 WenFlow 管理端运营文案与术语的单源规范。`frontend/src/views/admin/terms.ts`、`statusText.ts` 与自动化守卫 `backend/src/services/__tests__/terminology-guard.test.ts` 均以本文为准。索引见 [doc/README.md](../README.md)。
 
