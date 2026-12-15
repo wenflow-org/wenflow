@@ -7,7 +7,7 @@
  * - 学习状态查询
  */
 
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import aiTeachingCoordinator from '../services/ai-teaching/AITeachingCoordinator';
@@ -51,6 +51,18 @@ import {
 } from '../services/ai-teaching/ReplanAdvisoryService';
 
 const router = Router();
+
+/** 错误对象上的 code 字段（保持旧有可选链读取语义，避免手写宽类型）。 */
+const readErrorCode = (error: unknown, fallback: string): string => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : fallback;
+};
+
+/** 从业务结果中安全读取数字 revision（缺失/非数字回落 null）。 */
+const readRevision = (value: unknown): number | null => {
+  const revision = (value as { revision?: unknown } | null | undefined)?.revision;
+  return typeof revision === 'number' ? revision : null;
+};
 
 import {
   teachingMessagesUserLimiter,
@@ -176,7 +188,7 @@ router.use(authMiddleware);
  * 开始授课会话
  * POST /api/ai-teaching/tasks/:taskId/session
  */
-router.post('/tasks/:taskId/session', validateBody(startTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/tasks/:taskId/session', validateBody(startTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -331,7 +343,7 @@ router.post('/tasks/:taskId/session', validateBody(startTeachingSessionBodySchem
         ...(req.user?.projection?.grantSource === 'synthetic' ? { schemaVersion: 'synthetic-user-v1' } : {}),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('开始授课会话失败:', error);
     return sendTeachingError(res, error, '开始会话失败');
   }
@@ -341,7 +353,7 @@ router.post('/tasks/:taskId/session', validateBody(startTeachingSessionBodySchem
  * 暂停授课会话
  * POST /api/ai-teaching/sessions/:sessionId/pause
  */
-router.post('/sessions/:sessionId/pause', validateBody(pauseTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/pause', validateBody(pauseTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -361,7 +373,7 @@ router.post('/sessions/:sessionId/pause', validateBody(pauseTeachingSessionBodyS
     );
 
     res.json({ success: true, data: { sessionId, status: 'paused', revision } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('暂停授课会话失败:', error);
     return sendTeachingError(res, error, '暂停会话失败');
   }
@@ -371,7 +383,7 @@ router.post('/sessions/:sessionId/pause', validateBody(pauseTeachingSessionBodyS
  * 恢复暂停的授课会话（页面切回可见时调用）
  * POST /api/ai-teaching/sessions/:sessionId/resume
  */
-router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -388,7 +400,7 @@ router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBod
     );
 
     res.json({ success: true, data: { sessionId, status: 'active', revision } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('恢复授课会话失败:', error);
     return sendTeachingError(res, error, '恢复会话失败');
   }
@@ -399,7 +411,7 @@ router.post('/sessions/:sessionId/resume', validateBody(resumeTeachingSessionBod
  * POST /api/ai-teaching/sessions/:sessionId/advisory-response
  * 轻量记账：只写 advisory.learnerResponse{action,at}，不触发任何调整执行（真动作走 replan 链）。
  */
-router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryResponseBodySchema), async (req: any, res, next) => {
+router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryResponseBodySchema), async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -427,7 +439,7 @@ router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryRespo
     dashboardGuidanceSnapshotService.refreshInBackground(userId, 'manual');
 
     res.json({ success: true, data: { sessionId, action, advisory: result.advisory } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('记录调整建议处置失败:', error);
     return sendTeachingError(res, error, '记录调整建议处置失败');
   }
@@ -437,7 +449,7 @@ router.post('/sessions/:sessionId/advisory-response', validateBody(advisoryRespo
  * 重置授课会话
  * POST /api/ai-teaching/sessions/:sessionId/reset
  */
-router.post('/sessions/:sessionId/reset', validateBody(resetTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/reset', validateBody(resetTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -454,7 +466,7 @@ router.post('/sessions/:sessionId/reset', validateBody(resetTeachingSessionBodyS
     );
 
     res.json({ success: true, data: { sessionId, status: 'discarded', revision } });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('重置授课会话失败:', error);
     return sendTeachingError(res, error, '重置会话失败');
   }
@@ -464,7 +476,7 @@ router.post('/sessions/:sessionId/reset', validateBody(resetTeachingSessionBodyS
  * 处理学生消息（核心 API）
  * POST /api/ai-teaching/sessions/:sessionId/messages
  */
-router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -540,8 +552,8 @@ router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySch
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
       return res.json({ success: true, data });
-    } catch (error: any) {
-      const errorCode = typeof error?.code === 'string' ? error.code : 'TEACHING_MESSAGE_FAILED';
+    } catch (error) {
+      const errorCode = readErrorCode(error, 'TEACHING_MESSAGE_FAILED');
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
@@ -552,7 +564,7 @@ router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySch
       await recordTurnFailed(sessionId, expectedRevision, error, false);
       throw error;
     }
-  } catch (error: any) {
+  } catch (error) {
     logger.error('处理消息失败:', error);
     return sendTeachingError(res, error, '处理消息失败');
   }
@@ -563,7 +575,7 @@ router.post('/sessions/:sessionId/messages', validateBody(teachingMessageBodySch
  * 无学生新输入，后端直接跑一个纯续讲回合并返回 AI 接续开场白（SSE 流式）。
  * POST /api/ai-teaching/sessions/:sessionId/continue  body: { revision }
  */
-router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -624,12 +636,12 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
         });
         writeSseEvent(res, 'final', data satisfies SseFinalEventPayload);
         writeSseEvent(res, 'done', {} satisfies SseDoneEventPayload);
-      } catch (error: any) {
+      } catch (error) {
         await settleIdempotentOperation('fail', {
           sessionId,
           idempotencyKey,
           attemptToken,
-          errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
+          errorCode: readErrorCode(error, 'RESUME_CONTINUE_FAILED'),
         });
         const { status, code, message: errorMessage } = resolveTeachingError(error, '恢复续讲失败');
         writeSseEvent(res, 'error', { status, code, message: errorMessage } satisfies SseErrorEventPayload);
@@ -656,16 +668,16 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
         revision: typeof data.revision === 'number' ? data.revision : null,
       });
       return res.json({ success: true, data });
-    } catch (error: any) {
+    } catch (error) {
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
         attemptToken,
-        errorCode: typeof error?.code === 'string' ? error.code : 'RESUME_CONTINUE_FAILED',
+        errorCode: readErrorCode(error, 'RESUME_CONTINUE_FAILED'),
       });
       throw error;
     }
-  } catch (error: any) {
+  } catch (error) {
     logger.error('恢复续讲失败:', error);
     return sendTeachingError(res, error, '恢复续讲失败');
   }
@@ -675,7 +687,7 @@ router.post('/sessions/:sessionId/continue', validateBody(continueTeachingSessio
  * 提交理解检查
  * POST /api/ai-teaching/sessions/:sessionId/checkpoints/:checkpointId/submit
  */
-router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBody(checkpointSubmitBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBody(checkpointSubmitBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -725,19 +737,19 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBod
         idempotencyKey,
         attemptToken,
         result,
-        revision: typeof (result as any)?.revision === 'number' ? (result as any).revision : null,
+        revision: readRevision(result),
       });
       return res.json({ success: true, data: result });
-    } catch (error: any) {
+    } catch (error) {
       await settleIdempotentOperation('fail', {
         sessionId,
         idempotencyKey,
         attemptToken,
-        errorCode: typeof error?.code === 'string' ? error.code : 'CHECKPOINT_SUBMIT_FAILED',
+        errorCode: readErrorCode(error, 'CHECKPOINT_SUBMIT_FAILED'),
       });
       throw error;
     }
-  } catch (error: any) {
+  } catch (error) {
     logger.error('提交理解检查失败:', error);
     return sendTeachingError(res, error, '提交理解检查失败');
   }
@@ -753,7 +765,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit', validateBod
  *
  * POST /api/ai-teaching/sessions/:sessionId/checkpoints/:checkpointId/submit/stream
  */
-router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', validateBody(checkpointSubmitStreamBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', validateBody(checkpointSubmitStreamBodySchema), async (req: Request, res) => {
   const userId = req.user?.userId;
   if (!userId) {
     return sendUnauthorized(res);
@@ -772,7 +784,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', vali
 
   try {
     await teachingSessionRepository.assertOwnership(sessionId, userId);
-  } catch (error: any) {
+  } catch (error) {
     // 鉴权/归属失败要在 SSE 头之前返回 JSON，客户端才能按普通错误处理
     return sendTeachingError(res, error, '无权访问该会话');
   }
@@ -812,15 +824,15 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', vali
           idempotencyKey,
           attemptToken,
           result: data,
-          revision: typeof (data as any)?.revision === 'number' ? (data as any).revision : null,
+          revision: readRevision(data),
         });
         return data;
-      } catch (error: any) {
+      } catch (error) {
         await settleIdempotentOperation('fail', {
           sessionId,
           idempotencyKey,
           attemptToken,
-          errorCode: typeof error?.code === 'string' ? error.code : 'CHECKPOINT_SUBMIT_FAILED',
+          errorCode: readErrorCode(error, 'CHECKPOINT_SUBMIT_FAILED'),
         });
         throw error;
       }
@@ -838,7 +850,7 @@ router.post('/sessions/:sessionId/checkpoints/:checkpointId/submit/stream', vali
  * POST /api/ai-teaching/sessions/:sessionId/end
  * 收敛为 /finalize(end_only) 的薄封装：稳定幂等 key + 统一 202 轮询契约
  */
-router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchema), async (req: any, res) => {
+router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchema), async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) {
@@ -867,7 +879,7 @@ router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchem
       success: true,
       data: result,
     });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('结束会话失败:', error);
     return sendTeachingError(res, error, '结束会话失败');
   }
@@ -877,7 +889,7 @@ router.post('/sessions/:sessionId/end', validateBody(endTeachingSessionBodySchem
  * 可靠课堂结束与任务完成
  * POST /api/ai-teaching/sessions/:sessionId/finalize
  */
-router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessionBodySchema), async (req: any, res, next) => {
+router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessionBodySchema), async (req: Request, res, next) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);
@@ -917,7 +929,7 @@ router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessio
       ...(req.body?.confirmOpenQuestion === true ? { confirmOpenQuestion: true } : {})
     });
     return res.status(result.status === 'processing' ? 202 : 200).json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('Finalization 失败:', error);
     if (isAppError(error)) return next(error);
     return sendTeachingError(res, error, '课堂结束处理失败');
@@ -928,13 +940,13 @@ router.post('/sessions/:sessionId/finalize', validateBody(finalizeTeachingSessio
  * 查询当前 Finalization 状态
  * GET /api/ai-teaching/sessions/:sessionId/finalization
  */
-router.get('/sessions/:sessionId/finalization', async (req: any, res) => {
+router.get('/sessions/:sessionId/finalization', async (req: Request, res) => {
   try {
     const userId = req.user?.userId;
     if (!userId) return sendUnauthorized(res);
     const result = await sessionFinalizationService.getStatus(req.params.sessionId, userId);
     return res.json({ success: true, data: result });
-  } catch (error: any) {
+  } catch (error) {
     logger.error('查询 Finalization 状态失败:', error);
     return sendTeachingError(res, error, '查询课堂结束状态失败');
   }

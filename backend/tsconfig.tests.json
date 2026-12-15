@@ -4,14 +4,14 @@
   // 背景：tsconfig.build.json 排除了 `**/*.test.ts`，jest 默认又是 isolatedModules 只转译，
   // 因此测试里对生产类型的漂移（重命名字段、mock 形状过期、断言后按可空使用）此前没有门禁能发现。
   //
-  // 口径：strictNullChecks=true，与业务代码（tsconfig.build.json 的覆盖范围）同级；
-  // 基座 tsconfig.json 其余宽松项沿用（noImplicitAny 等），测试夹具仍可写隐式 any。
-  // 存量 39 个文件 / 135 处严格口径问题已于 2026-12-14 清零，本配置无 exclude 债务清单——
+  // 口径：strict=true，与业务代码（tsconfig.build.json）同级。
+  // 存量 39 个文件 / 135 处严格口径问题已于 2026-12-14 清零；
+  // 2026-12-15 再收口剩余 3 项 strict 子项，本配置无 exclude 债务清单——
   // 新增测试在严格口径报错即红门禁，不要为过门禁往 exclude 里加文件。
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "strictNullChecks": true,
+    "strict": true,
     "incremental": true,
     "tsBuildInfoFile": "./node_modules/.cache/typecheck-tests.tsbuildinfo"
   },

@@ -11,6 +11,25 @@ export type AgentType = 'path' | 'content' | 'tutor' | 'progress' | 'profile' | 
 // Agent 分类
 export type AgentCategory = 'standard' | 'custom' | 'simulation';
 
+/** path 生成链路透传的归一化输入快照（仅声明 Agent 层读取的字段）。 */
+export interface AgentInputNormalizedInput {
+  [key: string]: unknown;
+  learnerProfile?: {
+    surfaceGoal?: string | null;
+    currentBaseline?: {
+      level?: string;
+      evidence?: string | null;
+    } | null;
+    painPoints?: string[];
+    targetDiscipline?: string;
+  } | null;
+  problemSpace?: {
+    realProblem?: string | null;
+    scenario?: string | null;
+    currentPainPoint?: string | null;
+  } | null;
+}
+
 // Agent 输入 Schema
 export interface AgentInput {
   // 需求类型
@@ -38,14 +57,72 @@ export interface AgentInput {
   metadata?: {
     userId?: string;
     sessionId?: string;
-    [key: string]: any;
+    traceId?: string;
+    action?: string;
+    learningPathId?: string;
+    milestoneId?: string;
+    taskId?: string;
+    mode?: 'global' | 'path' | 'teaching';
+    maxRounds?: number;
+    source?: unknown;
+    /** 上一轮 Goal 对话状态快照 */
+    previousState?: {
+      stage?: string;
+      confidence?: number;
+      understanding?: Record<string, unknown>;
+      collected?: Record<string, unknown>;
+      structuredData?: Record<string, unknown> | null;
+      confirmedProposal?: Record<string, unknown> | null;
+      confidenceScores?: Record<string, unknown> | null;
+      motivationSignal?: Record<string, unknown> | null;
+      miFrames?: Record<string, unknown> | null;
+    } | null;
+    /** 上一轮累积的理解数据 */
+    previousUnderstanding?: {
+      confidence?: number;
+      [key: string]: unknown;
+    } | null;
+    previousStage?: string;
+    confirmProposal?: boolean;
+    uploadedMaterials?: unknown;
+    replan?: unknown;
+    normalizedInput?: AgentInputNormalizedInput | null;
+    clarification?: unknown;
+    deadline?: Date;
+    deadlineText?: string;
+    totalWeeks?: number;
+    availableTime?: string | null;
+    goalFinalPayload?: unknown;
+    conversationHistory?: unknown[];
+    [key: string]: unknown;
   };
   
   // 新增：完整数据包（用于路径生成）
-  structuredData?: any;
-  confirmedProposal?: any;
-  confidenceScores?: any;
-  conversationHistory?: any[];
+  structuredData?: unknown;
+  confirmedProposal?: unknown;
+  confidenceScores?: unknown;
+  conversationHistory?: Array<{ role: string; content: string }>;
+}
+
+/** Agent 内部结构化输出：只声明协议层与既有消费方读取的槽位，具体业务形状由各 Skill 自述。 */
+export interface AgentOutputInternal {
+  core?: unknown;
+  ext?: {
+    [key: string]: unknown;
+    path?: {
+      [key: string]: unknown;
+      path?: unknown;
+    } | null;
+    goalConversation?: unknown;
+    learner?: unknown;
+  } | null;
+  path?: unknown;
+  progress?: unknown;
+  generatedProfile?: unknown;
+  output?: unknown;
+  learner?: unknown;
+  result?: unknown;
+  totalMilestones?: unknown;
 }
 
 // Agent 输出 Schema
@@ -57,13 +134,13 @@ export interface AgentOutput {
   userVisible?: string;
 
   // 内部结构化输出（统一协议）
-  internal?: Record<string, any>;
+  internal?: AgentOutputInternal;
 
   // 渲染提示（统一协议）
   renderHints?: {
     component?: string;
     quickReplies?: Array<{ text: string; icon?: string }>;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 
   // 协议版本
@@ -73,7 +150,7 @@ export interface AgentOutput {
   error?: string | {
     code: string;
     message: string;
-    details?: any;
+    details?: unknown;
   };
   
   // 学习路径输出（skill:path-planning）
@@ -128,13 +205,13 @@ export interface AgentOutput {
   };
 
   // 虚拟学习者画像输出
-  generatedProfile?: Record<string, any>;
+  generatedProfile?: Record<string, unknown>;
 
   // 虚拟学习者回复
   userReply?: string;
 
   // 虚拟学习者潜在状态（simulation）
-  learnerState?: Record<string, any>;
+  learnerState?: Record<string, unknown>;
 
 // 统一运行契约 envelope（可选，逐步接入）
   runtimeEnvelope?: {
@@ -156,7 +233,7 @@ export interface AgentOutput {
   };
 
 // 调试信息（可选）
-  debug?: Record<string, any>;
+  debug?: Record<string, unknown>;
 }
 
 // 对话消息
@@ -309,10 +386,10 @@ export interface AgentDefinition {
   publishes: string[];
   
   // 输入 Schema
-  inputSchema: Record<string, any>;
+  inputSchema: Record<string, unknown>;
   
   // 输出 Schema
-  outputSchema: Record<string, any>;
+  outputSchema: Record<string, unknown>;
   
   // 端点（如果是远程 Agent）
   endpoint?: string;
@@ -346,7 +423,9 @@ export interface AgentContext {
     progress?: ProgressMetrics;
   };
   metadata?: {
-    [key: string]: any;
+    traceId?: string;
+    pathAgentSystemPromptOverride?: string;
+    [key: string]: unknown;
   };
 }
 
@@ -369,7 +448,7 @@ export interface AgentExecutionResult {
   error?: {
     code: string;
     message: string;
-    details?: any;
+    details?: unknown;
   };
   duration: number; // ms
   tokensUsed?: number;
@@ -455,7 +534,7 @@ export interface AgentCollaborationMessage {
   from: string;
   to: string;
   type: 'request' | 'notify' | 'response';
-  payload: any;
+  payload: unknown;
   correlationId?: string;
   timestamp: string;
 }
@@ -464,11 +543,11 @@ export interface AgentCollaborationMessage {
 export interface AgentCollaborator {
   agentId: string;
   
-  onProfileUpdate(profile: any): Promise<void>;
+  onProfileUpdate(profile: unknown): Promise<void>;
   
   onSignalDetected(signal: LearningSignal, context: AgentContext): Promise<void>;
   
-  onPathAdjusted(pathId: string, adjustments: any[]): Promise<void>;
+  onPathAdjusted(pathId: string, adjustments: unknown[]): Promise<void>;
   
   onContentAdjusted(taskId: string, adjustment: string): Promise<void>;
   

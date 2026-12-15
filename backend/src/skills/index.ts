@@ -238,8 +238,19 @@ export const allSkillDefinitions: SkillDefinition[] = [
   },
 ];
 
+/**
+ * Skill handler 函数类型：输入形状由各 handler 自行声明，统一入口只要求可调用。
+ * bivarianceHack 允许具体入参的 handler 赋给该表（与 v4-aux-skills 同口径）。
+ */
+export type SkillHandler = {
+  bivarianceHack(input: unknown): Promise<unknown>;
+}['bivarianceHack'];
+
+/** 核心 LLM 能力单元中带包装参数的 handler 入参形状 */
+type WrappedAgentInput = { input: unknown; context?: unknown };
+
 // Skill 名称映射
-export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
+export const skillHandlers: Record<string, SkillHandler> = {
   'path-task-design': stageDesignerFn,
   'profile-adaptive-copy': adaptiveGuidanceCopyFn,
   'profile-lesson-enrich': lessonKnowledgeEnricherFn,
@@ -261,15 +272,18 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
   'decision-gate': executeDecisionGateFn,
   'path-material-collect': executeMaterialCollectorFn,
   'teaching-classroom-judge': executeClassroomQualityJudgeFn,
-  'teaching-observer': (input: any) => observeTurnFn(input),
-  'path-material-brief': (input: any) => generateMaterialBriefFn(input),
+  'teaching-observer': (input: Parameters<typeof observeTurnFn>[0]) => observeTurnFn(input),
+  'path-material-brief': (input: Parameters<typeof generateMaterialBriefFn>[0]) => generateMaterialBriefFn(input),
   ...auxSkillHandlers,
   // 核心 LLM 能力单元（原 agents/，已迁入 skills/）
-  'goal-conversation': (input: any) => runGoalConversationAgent(input),
-  'path-planning': (input: any) => pathAgentHandler(input.input, (input as any).context),
-  'teaching-turn': (input: any) => teachingTurnAgentHandler(input),
-  'teaching-wrapup': (input: any) => sessionWrapupAgentHandler(input.input, (input as any).context),
-  'teaching-peer-reinforcement': (input: any) => peerAgentHandler(input.input, (input as any).context),
+  'goal-conversation': (input: Parameters<typeof runGoalConversationAgent>[0]) => runGoalConversationAgent(input),
+  'path-planning': (input: {
+    input: Parameters<typeof pathAgentHandler>[0];
+    context: Parameters<typeof pathAgentHandler>[1];
+  }) => pathAgentHandler(input.input, input.context),
+  'teaching-turn': (input: Parameters<typeof teachingTurnAgentHandler>[0]) => teachingTurnAgentHandler(input),
+  'teaching-wrapup': (input: WrappedAgentInput) => sessionWrapupAgentHandler(input.input, input.context),
+  'teaching-peer-reinforcement': (input: WrappedAgentInput) => peerAgentHandler(input.input, input.context),
 };
 
 /**
@@ -279,13 +293,13 @@ export const skillHandlers: Record<string, (input: any) => Promise<any>> = {
  * 活跃守卫要求注册集与退役名单互斥——但保留 executeSkillWithResult 直调入口：
  * eval-triage-judge / replay-path-planning 等离线脚本依赖（退役 ≠ 删代码）。
  */
-export const executableSkillHandlers: Record<string, (input: any) => Promise<any>> = {
+export const executableSkillHandlers: Record<string, SkillHandler> = {
   ...skillHandlers,
   ...auxRetiredSkillHandlers,
 };
 
 import { executeSkillHandler } from './executor';
-import type { SkillExecutionOptions } from './protocol';
+import type { SkillExecutionOptions, SkillExecutionResult } from './protocol';
 
 /**
  * 执行 Skill 并返回完整结果（含 quality/debug/runtimeEnvelope）。
@@ -293,9 +307,9 @@ import type { SkillExecutionOptions } from './protocol';
  */
 export async function executeSkillWithResult(
   definition: SkillDefinition | { id?: string; name?: string },
-  input: any,
+  input: unknown,
   options: SkillExecutionOptions = {}
-): Promise<any> {
+): Promise<SkillExecutionResult> {
   const rawId = (definition.id || definition.name) as string;
   const skillId = executableSkillHandlers[rawId] ? rawId : rawId.replace(/^skill:/, '');
   // 插件启停（2026-10-24）：停用插件 = 成员能力不执行；调用方按各自失败策略继续。
@@ -322,9 +336,9 @@ export async function executeSkillWithResult(
  */
 export async function executeSkill(
   definition: SkillDefinition | { id?: string; name?: string },
-  input: any,
+  input: unknown,
   options: SkillExecutionOptions = {}
-): Promise<any> {
+): Promise<SkillExecutionResult['output']> {
   const result = await executeSkillWithResult(definition, input, options);
   return result.output;
 }

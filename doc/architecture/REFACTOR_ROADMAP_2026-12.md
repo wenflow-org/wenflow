@@ -449,3 +449,14 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0；`typecheck:tests` 0 error |
 | 后端全量 | ✅ 950 suites / 9,169 passed / 4 skipped（3 分片）；coverage-merge PASS（71.27/59.25/68.34/72.88） |
 | 构建 | ✅ `check:build` EXIT 0 |
+
+
+### 验证记录（2026-12-15 第十一批：测试 strict 收口 + any 续降）
+
+| 项 | 结果 |
+|---|---|
+| 测试严格模式 | ✅ `tsconfig.tests.json` 开启 `strict: true`；清零剩余 3 项 strict 子项（`virtual-learners.memory-sim-clock.test.ts` 路由 layer 读取）；`typecheck:tests` 通过 |
+| 显式 any 收敛 | ✅ 冻结 335 → **324**：`ai-teaching.routes.ts`(33)、`goal-conversation.ts`(20)、`admin/prompt-ops.ts`(20)、`learning.ts`(19)、`user-mcp.ts`(17)、`learning.types.ts`(20)、`agents/protocol.ts`(18)、`skills/index.ts`(18)、`simulation-path-evaluate/index.ts`(19)、`simulation-scenario-designer/index.ts`(19)、`path-kc-mapping/index.ts`(18) 清零 |
+| 脚本类型同步 | ✅ `vision-context-acceptance.ts` 适配 `AgentOutputInternal` 收窄 |
+| `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0 |
+| 定向测试 | ✅ 相关路由 3 suites / 69 tests、9 suites / 78 tests、skills/agents/learning 115 suites / 1,112 tests、simulation skills 5 suites / 46 tests 全部通过 |

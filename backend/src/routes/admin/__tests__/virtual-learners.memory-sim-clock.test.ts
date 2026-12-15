@@ -54,8 +54,9 @@ interface RouteLayer {
   route?: { path?: string; methods?: Record<string, boolean | undefined>; stack: Array<{ handle: (req: unknown, res: unknown, next: unknown) => unknown }> }
 }
 
-function getRouteHandler(router: { stack: RouteLayer[] }, path: string, method: string) {
-  const layer = router.stack.find(
+function getRouteHandler(router: unknown, path: string, method: string) {
+  const layers = (router as { stack: RouteLayer[] }).stack
+  const layer = layers.find(
     (item) => item.route?.path === path && item.route?.methods?.[method]
   )
   if (!layer || !layer.route) throw new Error(`Route not found: ${method.toUpperCase()} ${path}`)

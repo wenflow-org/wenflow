@@ -86,6 +86,22 @@ type TaskWire = Omit<
   learningPath?: TaskLearningPathWire | null;
 };
 
+function readErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+function readErrorCode(error: unknown): string | undefined {
+  if (error && typeof error === 'object') {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  return undefined;
+}
+
 const router = express.Router();
 
 import {
@@ -143,7 +159,7 @@ router.get('/paths', learningPathsPollingLimiter, async (req, res, next) => {
       success: true,
       data: paths satisfies LearningPath[]
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -176,7 +192,7 @@ router.post('/goals', validateBody(createGoalSchema), async (req, res, next) => 
       success: true,
       data: goal
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -193,7 +209,7 @@ router.get('/goals', async (req, res, next) => {
       success: true,
       data: goals
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -243,7 +259,7 @@ router.patch('/goals/:goalId', validateBody(updateGoalBodySchema), async (req, r
     });
 
     res.json({ success: true, data: goal });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -254,7 +270,7 @@ router.get('/schedule/today', async (req, res, next) => {
     const userId = requireUser(req).userId;
     const schedule = await learningService.getTodaySchedule(userId);
     res.json({ success: true, data: schedule });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -291,7 +307,7 @@ router.post('/schedule/plan', validateBody(schedulePlanBodySchema), async (req, 
 
       let plannedTasks: string[] | undefined;
       if (item.plannedTasks !== undefined) {
-        if (!Array.isArray(item.plannedTasks) || item.plannedTasks.some((task: any) => typeof task !== 'string')) {
+        if (!Array.isArray(item.plannedTasks) || item.plannedTasks.some((task: unknown) => typeof task !== 'string')) {
           throw new BadRequestError('plannedTasks 需为字符串数组');
         }
         plannedTasks = item.plannedTasks;
@@ -302,7 +318,7 @@ router.post('/schedule/plan', validateBody(schedulePlanBodySchema), async (req, 
 
     const results = await learningService.planTodaySchedule(userId, plan);
     res.json({ success: true, data: results });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -326,7 +342,7 @@ router.post('/paths', validateBody(createPathSchema), async (req, res, next) => 
       success: true,
       data: stripPathGenerationInternals(path) satisfies LearningPath
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
@@ -369,7 +385,7 @@ router.post('/paths/generate', llmGenerateUserLimiter, validateBody(generatePath
       success: true,
       data: result
     });
-  } catch (error: any) {
+  } catch (error) {
     // 分诊闸门的两种拒绝：均 422（语义错误而非服务端故障），文案原样透出。
     const triageError = toGoalTriageRejectionError(error);
     if (triageError) return next(triageError);
@@ -428,12 +444,12 @@ router.get('/paths/:pathId', async (req, res, next) => {
           status: path.status,
           canStartLearning: path.canStartLearning,
           learningBlockedReason: path.learningBlockedReason || null,
-          milestones: (path.milestones || []).map((milestone: any) => ({
+          milestones: (path.milestones || []).map((milestone) => ({
             id: milestone.id,
             stageNumber: milestone.stageNumber,
             title: milestone.title,
             description: milestone.description,
-            subtasks: (milestone.subtasks || []).map((task: any) => ({
+            subtasks: (milestone.subtasks || []).map((task) => ({
               id: task.id,
               title: task.title,
               description: task.description,
@@ -449,9 +465,10 @@ router.get('/paths/:pathId', async (req, res, next) => {
       success: true,
       data: responsePath
     });
-  } catch (error: any) {
-    if (error.message === '学习路径不存在') {
-      return next(new NotFoundError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '学习路径不存在') {
+      return next(new NotFoundError(message));
     }
 
     next(error);
@@ -464,12 +481,15 @@ router.post('/paths/:pathId/kc-retry', async (req, res, next) => {
   try {
     await requestPathKcRetry(req.params.pathId, requireUser(req).userId);
     return res.status(202).json({ success: true, data: { accepted: true } });
-  } catch (error: any) {
-    const status = Number(error?.status) || 500;
+  } catch (error) {
+    const errorRecord = error && typeof error === 'object'
+      ? error as { status?: unknown; code?: unknown }
+      : null;
+    const status = Number(errorRecord?.status) || 500;
     if (status >= 500) return next(error);
-    return next(new AppError(error.message, {
+    return next(new AppError(readErrorMessage(error), {
       status,
-      ...(error.code ? { code: String(error.code) } : {})
+      ...(errorRecord?.code ? { code: String(errorRecord.code) } : {})
     }));
   }
 });
@@ -479,12 +499,13 @@ router.get('/paths/:pathId/generation-status', learningPathsPollingLimiter, asyn
   try {
     const data = await learningService.getPathGenerationLifecycle(req.params.pathId, requireUser(req).userId);
     res.json({ success: true, data: data satisfies GenerationLifecycleDTOWire });
-  } catch (error: any) {
-    if (error.message === '学习路径不存在') {
-      return next(new NotFoundError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '学习路径不存在') {
+      return next(new NotFoundError(message));
     }
-    if (error.message === '无权访问此学习路径') {
-      return next(new ForbiddenError(error.message));
+    if (message === '无权访问此学习路径') {
+      return next(new ForbiddenError(message));
     }
     next(error);
   }
@@ -546,13 +567,14 @@ router.delete('/paths/:pathId', async (req, res, next) => {
       success: true,
       message: '学习路径已删除'
     });
-  } catch (error: any) {
-    if (error.message === '学习路径不存在') {
-      return next(new NotFoundError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '学习路径不存在') {
+      return next(new NotFoundError(message));
     }
 
-    if (error.message === '无权删除此学习路径') {
-      return next(new ForbiddenError(error.message));
+    if (message === '无权删除此学习路径') {
+      return next(new ForbiddenError(message));
     }
 
     const conflictError = toPathMutationConflictError(error);
@@ -574,13 +596,14 @@ router.get('/tasks/:taskId', async (req, res, next) => {
       success: true,
       data: task satisfies TaskWire
     });
-  } catch (error: any) {
-    if (error.message === '任务不存在') {
-      return next(new NotFoundError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '任务不存在') {
+      return next(new NotFoundError(message));
     }
 
-    if (error.message === '无权访问此任务') {
-      return next(new ForbiddenError(error.message));
+    if (message === '无权访问此任务') {
+      return next(new ForbiddenError(message));
     }
 
     next(error);
@@ -600,21 +623,22 @@ router.post('/paths/:pathId/retry-stage-design', llmGenerateUserLimiter, async (
       data: result,
       message: '正在继续生成阶段任务'
     });
-  } catch (error: any) {
-    if (error.message === '学习路径不存在') {
-      return next(new NotFoundError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '学习路径不存在') {
+      return next(new NotFoundError(message));
     }
 
-    if (error.message === '无权访问此学习路径') {
-      return next(new ForbiddenError(error.message));
+    if (message === '无权访问此学习路径') {
+      return next(new ForbiddenError(message));
     }
 
     if (
-      error.message === '学习路径主结构尚未完成，暂不能继续生成阶段任务'
-      || error.message === '阶段任务仍在生成中，请稍后查看'
-      || error.message === '阶段任务已经准备完成，无需重试'
+      message === '学习路径主结构尚未完成，暂不能继续生成阶段任务'
+      || message === '阶段任务仍在生成中，请稍后查看'
+      || message === '阶段任务已经准备完成，无需重试'
     ) {
-      return next(new BadRequestError(error.message));
+      return next(new BadRequestError(message));
     }
 
     const conflictError = toPathMutationConflictError(error);
@@ -678,14 +702,15 @@ router.post('/tasks/:taskId/complete', validateBody(completeTaskSchema), async (
           }
         : task
     });
-  } catch (error: any) {
-    if (error.message === '无权访问此任务') {
-      return next(new ForbiddenError(error.message));
+  } catch (error) {
+    const message = readErrorMessage(error);
+    if (message === '无权访问此任务') {
+      return next(new ForbiddenError(message));
     }
 
     // 课堂契约门：业务性拒绝（不是服务端错误），按 409 交给全局信封，避免落进 500。
-    if (error.code === 'LESSON_CONTRACT_NOT_MET') {
-      return next(new AppError(error.message, { status: 409, code: 'LESSON_CONTRACT_NOT_MET' }));
+    if (readErrorCode(error) === 'LESSON_CONTRACT_NOT_MET') {
+      return next(new AppError(message, { status: 409, code: 'LESSON_CONTRACT_NOT_MET' }));
     }
 
     const conflictError = toPathMutationConflictError(error);
@@ -706,7 +731,7 @@ router.get('/stats', async (req, res, next) => {
       success: true,
       data: stats satisfies LearningStats
     });
-  } catch (error: any) {
+  } catch (error) {
     next(error);
   }
 });
