@@ -31,11 +31,18 @@ import { startDeadlinePaceScheduler } from '../services/learner/deadline-pace-sc
 import { auditCleanupService } from '../services/platform/audit-cleanup.service';
 import { logRetentionService } from '../services/platform/log-retention.service';
 import { ttlCleanupService } from '../services/platform/ttl-cleanup.service';
-import { backgroundJobWorker } from '../services/jobs/background-job.worker';
+import {
+  backgroundJobFollowupWorker,
+  backgroundJobWorker,
+} from '../services/jobs/background-job.worker';
 import { registerLearningPathBackgroundJobHandlers } from '../services/jobs/handlers/learning-path.jobs';
 import { registerTeachingMaterialBackgroundJobHandlers } from '../services/jobs/handlers/teaching-material.jobs';
+import { registerFollowupBackgroundJobHandlers } from '../services/jobs/handlers/learner-followup.jobs';
 import { registerMaterialCollectionBackgroundJobHandlers } from '../coordinators/path.coordinator.materials';
 import { registerPathGenerationBackgroundJobHandlers } from '../coordinators/path-generation.jobs';
+import { registerCoreRecoveryBackgroundJobHandlers } from '../services/learning/generation/core-recovery.jobs';
+import { registerDownstreamReplanBackgroundJobHandlers } from '../services/learning/replan/path-replan.service';
+import { registerStoryDraftBackgroundJobHandlers } from '../modules/virtual-lab/routes/virtual-learners.story-drafts';
 import { backgroundTaskTracker, runBackgroundTask } from '../services/jobs/background-task-tracker.service';
 import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { AssertActive } from './seeds';
@@ -52,7 +59,12 @@ export function startMaintenanceSchedulers(lifecycle: ApplicationLifecycle): voi
   registerTeachingMaterialBackgroundJobHandlers();
   registerMaterialCollectionBackgroundJobHandlers();
   registerPathGenerationBackgroundJobHandlers();
+  registerCoreRecoveryBackgroundJobHandlers();
+  registerDownstreamReplanBackgroundJobHandlers();
+  registerStoryDraftBackgroundJobHandlers();
+  registerFollowupBackgroundJobHandlers();
   backgroundJobWorker.start();
+  backgroundJobFollowupWorker.start();
   // 出站 RPM 限流配置对齐（平台全局 + 虚拟学习者专属两条通道）：平台级配置，始终启动
   startRpmLimitSync();
   // 虚拟实验室域（可选挂载）：ENABLE_VIRTUAL_LAB 关闭时不启动回收/日期模拟调度器

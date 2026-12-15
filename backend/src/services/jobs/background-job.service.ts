@@ -6,7 +6,12 @@ import { logger } from '../../utils/logger';
  * 重型后台任务队列（Phase 2.4）。
  *
  * 背景：此前 23 处 `runBackgroundTask()` + 158 处裸 `.catch()` 全部跑在进程内存里，
- * 重启即丢，只能靠零散 LeaseGuard 与 wake-hanging-sessions 补丁兜底。
+ * 重启即丢。这些「生成/采集/课后跟进」类任务现在按语义分流：
+ * 短任务进主泳道（路径阶段设计/材料/教学补充），LLM 长任务进 followup 泳道（见 worker）。
+ *
+ * 注意：`TeachingOperationLeaseGuard` / `FinalizationLeaseGuard` 保护的是**同步教学回合 /
+ * 收束请求**的会话租约（fencing `teaching_sessions.operationId`），与本队列行级租约无关，
+ * 不要因为本队列已承接后台任务就删它们。
  *
  * 语义（单进程 SQLite，无外部 MQ）：
  * - 入队：`enqueue()` 写一行 pending；`dedupeKey` 相同则复用已有行（幂等）。
@@ -49,6 +54,8 @@ export interface ClaimBackgroundJobOptions {
   leaseMs?: number;
   /** 只抢这些 jobType（缺省 = 全部） */
   jobTypes?: readonly string[];
+  /** 排除这些 jobType（用于让主泳道跳过课后跟进类任务） */
+  excludeJobTypes?: readonly string[];
   now?: Date;
 }
 
@@ -135,6 +142,7 @@ export async function claimNextBackgroundJob(options: ClaimBackgroundJobOptions)
         status: 'pending',
         nextRunAt: { lte: now },
         ...(options.jobTypes?.length ? { jobType: { in: [...options.jobTypes] } } : {}),
+        ...(options.excludeJobTypes?.length ? { jobType: { notIn: [...options.excludeJobTypes] } } : {}),
       },
       orderBy: [{ nextRunAt: 'asc' }, { createdAt: 'asc' }],
     });

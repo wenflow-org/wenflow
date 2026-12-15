@@ -1,0 +1,214 @@
+import { logger } from '../../../utils/logger';
+import { runWithBackgroundJobContext } from '../background-job.context';
+import {
+  registerFollowupBackgroundJobHandler,
+  type BackgroundJobHandler,
+} from '../background-job.worker';
+import {
+  DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
+  LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
+  LESSON_PREP_NEXT_LESSON_JOB_TYPE,
+  PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
+  PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
+  RETENTION_PROBE_SCHEDULE_JOB_TYPE,
+  STORY_CHAPTER_JOB_TYPE,
+} from '../background-job.constants';
+import type {
+  DashboardGuidanceRefreshJobPayload,
+  LearnerSnapshotTaskCompletedJobPayload,
+  LessonPrepNextLessonJobPayload,
+  ProfileConceptConsolidateJobPayload,
+  ProfileStateReviewRefreshJobPayload,
+  RetentionProbeScheduleJobPayload,
+  StoryChapterJobPayload,
+} from '../followup-tasks';
+import { retentionProbeService } from '../../learner/retention-probe.service';
+import { learnerSnapshotRefreshService } from '../../learner/LearnerSnapshotRefreshService';
+import { dashboardGuidanceSnapshotService } from '../../learner/DashboardGuidanceSnapshotService';
+import { learnerStateReviewService } from '../../learner/LearnerStateReviewService';
+import { conceptConsolidatorService } from '../../learner/ConceptConsolidatorService';
+import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
+import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
+
+/**
+ * 课后跟进泳道的 handler（Phase 2.4 收尾）。
+ *
+ * 这些任务都是「结课/完课后 best-effort 的 LLM 级跟进」：原来跑在进程内存 Promise 上，
+ * 重启即丢；迁入 durable 队列后由独立泳道消费，不与路径生成抢队头。
+ *
+ * 语义与迁移前一致：
+ * - 全部失败都只 warn、正常返回（fail-open），不落 failed 告警；maxAttempts=1–2 仅兜 DB busy。
+ * - 有教学会话归属的任务在 `runWithTeachingSession` 里执行，LLM 成本仍归到那节课。
+ */
+
+const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    try {
+      await retentionProbeService.scheduleForSession({
+        ...payload,
+        lessonAt: new Date(payload.lessonAt),
+      });
+    } catch (error) {
+      logger.warn('[background-jobs] 保持探针排期失败（fail-open）', {
+        sessionId: payload.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (payload) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    try {
+      const { onTeachingSessionCompleted } = await import(
+        '../../../modules/virtual-lab/services/story-chapter.service'
+      );
+      await onTeachingSessionCompleted({
+        userId: payload.userId,
+        learningPathId: payload.learningPathId,
+        wrapupReliable: payload.wrapupReliable,
+      });
+    } catch (error) {
+      logger.warn('[background-jobs] 故事续章生成失败（fail-open）', {
+        userId: payload.userId,
+        sessionId: payload.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleLearnerSnapshotTaskCompleted: BackgroundJobHandler<
+  LearnerSnapshotTaskCompletedJobPayload
+> = async (payload) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    try {
+      await learnerSnapshotRefreshService.refresh({
+        userId: payload.userId,
+        pathId: payload.pathId,
+        taskId: payload.taskId,
+        milestoneId: payload.milestoneId,
+        scope: payload.scope,
+      });
+    } catch (error) {
+      logger.warn('[background-jobs] 教学快照刷新失败（fail-open）', {
+        userId: payload.userId,
+        taskId: payload.taskId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefreshJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const run = () => dashboardGuidanceSnapshotService.refresh(payload.userId, payload.trigger);
+    try {
+      if (payload.teachingSessionId) {
+        await runWithTeachingSession(payload.teachingSessionId, run);
+      } else {
+        await run();
+      }
+    } catch (error) {
+      logger.warn('[background-jobs] 首页引导快照刷新失败（fail-open）', {
+        userId: payload.userId,
+        trigger: payload.trigger,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRefreshJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const run = () => learnerStateReviewService.refresh(payload.userId, payload.pathId ?? null);
+    try {
+      if (payload.teachingSessionId) {
+        await runWithTeachingSession(payload.teachingSessionId, run);
+      } else {
+        await run();
+      }
+    } catch (error) {
+      logger.warn('[background-jobs] 学习者状态评审刷新失败（fail-open）', {
+        userId: payload.userId,
+        pathId: payload.pathId ?? null,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsolidateJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const run = () => conceptConsolidatorService.consolidate(payload.userId, { mode: 'observe' });
+    try {
+      if (payload.teachingSessionId) {
+        await runWithTeachingSession(payload.teachingSessionId, run);
+      } else {
+        await run();
+      }
+    } catch (error) {
+      logger.warn('[background-jobs] 概念身份归并观察失败（fail-open）', {
+        userId: payload.userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPayload> = async (
+  payload
+) => {
+  await runWithBackgroundJobContext(payload.context, async () => {
+    const run = () =>
+      lessonPrepService.prepareNextLesson({
+        userId: payload.userId,
+        pathId: payload.pathId,
+        completedTaskId: payload.completedTaskId,
+      });
+    try {
+      if (payload.teachingSessionId) {
+        await runWithTeachingSession(payload.teachingSessionId, run);
+      } else {
+        await run();
+      }
+    } catch (error) {
+      logger.warn('[background-jobs] n+1 备课资料腿失败（fail-open）', {
+        userId: payload.userId,
+        completedTaskId: payload.completedTaskId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+};
+
+/** 由 bootstrap 调用；未注册时 worker 对对应 jobType 直接落 failed（宁可显式失败）。 */
+export function registerFollowupBackgroundJobHandlers(): void {
+  registerFollowupBackgroundJobHandler(RETENTION_PROBE_SCHEDULE_JOB_TYPE, handleRetentionProbeSchedule);
+  registerFollowupBackgroundJobHandler(STORY_CHAPTER_JOB_TYPE, handleStoryChapter);
+  registerFollowupBackgroundJobHandler(
+    LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
+    handleLearnerSnapshotTaskCompleted
+  );
+  registerFollowupBackgroundJobHandler(
+    DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
+    handleDashboardGuidanceRefresh
+  );
+  registerFollowupBackgroundJobHandler(
+    PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
+    handleProfileStateReviewRefresh
+  );
+  registerFollowupBackgroundJobHandler(
+    PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
+    handleProfileConceptConsolidate
+  );
+  registerFollowupBackgroundJobHandler(LESSON_PREP_NEXT_LESSON_JOB_TYPE, handleLessonPrepNextLesson);
+}

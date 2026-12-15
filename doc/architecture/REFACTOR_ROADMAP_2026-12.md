@@ -118,7 +118,13 @@ npm run check:build
   - [x] 顺带修复既有缺陷：`dispatchAsyncMaterialCollection` 只透传第一个参数，async 模式下 userId/needs 丢失。
   - [x] 路径生成 2 类任务迁入队列（2026-12-14）：`learning.path.goal-generation`（goal/rebuild）与 `learning.path.async-generation`。调用方 `onError` 闭包收敛为 payload 内可序列化 `failureAction: { type:'markActiveGenerationFailed', pathId, runId }`；handler 在终态失败时执行该动作并抛 `NonRetryableBackgroundJobError`（worker 跳过退避），goal 链路仅在瞬态错误时重试一次（`maxAttempts=2`），重试前用 `resetGenerationRunFenceForRetry` 解围栏。入队失败保持 fail-open 并就地收敛生成状态。
   - [x] `teaching.material-supplement` 已迁入队列（2026-12-14）：回合提交只 enqueue，采集/回写在 `services/jobs/handlers/teaching-material.jobs.ts`；`maxAttempts=1` 且 handler 内 warn 后正常返回，保持 fail-open；dedupeKey 用 sessionId + requestedAt。
-- [ ] 迁移后统一崩溃恢复与重试退避，精简零散 LeaseGuard 与 `wake-hanging-sessions` 补丁（随剩余任务迁移一起做）。
+- [x] 队列收尾（2026-12-15）：worker 支持 `includeJobTypes` / `excludeJobTypes`，拆成主泳道 + 课后跟进泳道（LLM 长任务不占路径生成队头）。新增迁移：
+  - `learning.path.core-recovery`（过期 core run 的自动 replacement，输入快照随 payload 落库）
+  - `learning.path.downstream-replan`（多阶段重排；handler 保留原有 heartbeat/fence/失败落库）
+  - 课后跟进泳道 `retention-probe.schedule` / `virtual-lab.story-chapter` / `learner-snapshot.task-completed` / `dashboard-guidance.refresh` / `profile-state-review.refresh` / `profile-concept-consolidate.observe` / `lesson-prep.next-lesson`（handler 在 `services/jobs/handlers/learner-followup.jobs.ts`，全部 fail-open）
+  - `virtual-lab.admin-generate-story`（handler 因依赖路由模块私有的 `generateStoryForProfile`，在 `virtual-learners.story-drafts.ts` 内注册；执行期重读画像，入队失败回写 failed）
+  - 剩余进程内 `runBackgroundTask` 仅启动预热（`bootstrap/schedulers.ts` 5 处）、维护定时器（日志保留/审计/TTL）与管理端日志 triage：都是进程内缓存或幂等清理，沿用定时器更简单，**有意不迁移**。
+- [x] LeaseGuard / `wake-hanging-sessions` 复核结论（不精简）：`TeachingOperationLeaseGuard` 与 `FinalizationLeaseGuard` fencing 的是同步教学回合 / 收束请求的 `teaching_sessions.operationId`（2–3 分钟租约，防长 LLM 回合被抢占），与 `background_jobs` 行租约是两套东西；`wake-hanging-sessions.ts` 保留为 dry-run 优先的手动运维工具，自动恢复已覆盖启动孤儿回收、空闲超时收束、失败收束重试。
 
 ---
 
@@ -472,3 +478,25 @@ P2 状态：2.1 完成；2.2 子资源前缀完成（含旧 URL rewrite）、错
 | 仓库瘦身 | ✅ 本地归档 `WenFlow-Design-System/` 与 `prompts/backups/` 到 `doc/local/archive/`（不入库） |
 | `check:static` / `check:arch` / `check:contracts` | ✅ 全部 EXIT 0（prompt-composer 拆出 helpers 控制行数预算） |
 | 定向测试 | ✅ 各分组相关 jest 全部通过（覆盖 23+28+29+33+24+32+30+15 个套件） |
+
+
+### 验证记录（2026-12-15 第十三批：显式 any 全量清零 / 四配置 strict）
+
+| 项 | 结果 |
+|---|---|
+| 显式 any | ✅ 415 文件（生产 + 测试）清理完成；`eslint-any-frozen.json` 153 → **0**；移除测试 glob warn 豁免与 157 个内联 `no-explicit-any` disable；`check:static` ESLint 0 error |
+| 类型级联修复 | ✅ 四套 tsconfig（build/tests/scripts/tools）均 `strict: true` 且 0 error；共享类型收窄后的调用方全部用局部结构类型/`unknown` 窄化收口 |
+| 门禁 | ✅ `check:static` / `check:arch` / `check:contracts` / `check:build` EXIT 0 |
+| 全量测试 | ✅ 后端 316 suites / 3,192 passed（8 skipped）；前端 363 files / 3,208 tests；coverage-merge PASS（71.23/59.10/68.43/72.86） |
+| CI | ✅ GitHub Actions Quality Check `d48d16d3f` 全绿（9 jobs） |
+
+### 验证记录（2026-12-15 第十四批：durable 队列收尾 / 双泳道 / 剩余项收口）
+
+| 项 | 结果 |
+|---|---|
+| 队列双泳道 | ✅ `BackgroundJobWorker` 支持 `includeJobTypes` / `excludeJobTypes`；主泳道排除 followup 类型，新增 `backgroundJobFollowupWorker`（batchSize=1）并在启动/停机生命周期接线 |
+| 新增 durable jobType | ✅ 10 个：`learning.path.core-recovery`、`learning.path.downstream-replan`、`retention-probe.schedule`、`virtual-lab.story-chapter`、`learner-snapshot.task-completed`、`dashboard-guidance.refresh`、`profile-state-review.refresh`、`profile-concept-consolidate.observe`、`lesson-prep.next-lesson`、`virtual-lab.admin-generate-story`（含 payload 可序列化、dedupe、context 捕获、fail-open handler） |
+| 保留进程内 | ✅ 仅启动预热 5 处、维护定时器 3 处、管理端日志 triage 2 处（有意保留并在文档写明） |
+| LeaseGuard / wake 脚本 | ✅ 复核后保留：fencing 同步教学回合/收束（非队列租约）；`wake-hanging-sessions` 留作手动 dry-run 工具；修正 `background-job.service.ts` 误导注释 |
+| 门禁 | ✅ `check:static` / `check:arch` / `check:contracts` / `check:build` EXIT 0 |
+| 全量测试 | ✅ 后端 316 suites / 3,192 passed（8 skipped）；coverage-merge PASS（71.20/59.06/68.33/72.82）；定向新增 followup/worker 泳道 29 tests |

@@ -15,16 +15,18 @@
 - [x] 0.4 SSRF TOCTOU + 2MB 流上限（已用 `safeHttpStreamRequest`）；新增 `skills.model-probe.ssrf.test.ts` 路由级单测（私网/metadata 均 400 且不发起上游请求）
 - [x] 0.5 Nginx 上传 11m / Permissions-Policy / fileFilter / 魔数；本轮补 `.html/.htm` 拒绝与 `/api ^~`
 - [x] 0.6 假绿灯：tsconfig `.zcode`、ESLint9、typecheck:tests、Docker migrate 已修；`vitest coverage.include` 已补 `composables/**`（仍过阈值）
-- [ ] 1.1 仓库瘦身：`backend/src/scripts/` 133 个脚本迁 `tools/ops|eval`；109 个未引用脚本处置；`prompts/backups/`（7 个）与 1.23GB `outputs/` 清理；`.gitignore` 补齐
+- [x] 1.1 仓库瘦身收口：`WenFlow-Design-System/`（6.92MB）与 `prompts/backups/` 已移动到本地忽略目录 `doc/local/archive/`（不入库）；`outputs/` 已由 `.gitignore` 忽略（本地产物）；`backend/scripts/` 累计清理 21+ 个零引用死脚本，现余 33 项均被 package/文档/门禁引用；CSS Token 已确认 `--wf-*` 单源别名（无第二语言需折）
+- [x] 1.1 仓库瘦身：零引用脚本已清理；`backend/src/scripts/` 中仍被运行时/门禁/运维引用的脚本保留原目录（迁 `tools/ops|eval` 无收益且改动面大，显式不做）；本地归档与 `.gitignore` 补齐完成
 - [x] 1.2 axios 1.22 / @types/node 22 前后端一致；ESLint 9；测试类型检查（`typecheck:tests`、本轮 `typecheck:scripts`）
 - [x] 1.3 启动入口收敛、`check:static/contracts/arch` 拆分
-- [ ] 1.1 残留：`WenFlow-Design-System/` 7.4MB 未归档；`backend/scripts/` 约 28 个无引用脚本；前端 4 套 CSS Token
+- [x] 1.1 残留收口：`WenFlow-Design-System/` 已归档到本地忽略目录；`backend/scripts/` 清点 33 项均有引用（零引用死脚本已清零）；前端 CSS Token 已确认单源别名
 
 ### A1. P2 收尾
 
 - [x] `teaching.material-supplement` 迁 durable 队列（2026-12-14）
 - [x] 队列 P0：心跳 catch / 租约毒丸 / stop 生效 / failed 幂等键复活
-- [ ] 精简 LeaseGuard 与 `wake-hanging-sessions` 补丁（队列已迁 8 个 jobType；仍剩 22 处 `runBackgroundTask`）
+- [x] 队列收尾（2026-12-15）：主泳道 / 课后跟进双泳道；新增 9 个 jobType——`learning.path.core-recovery`、`learning.path.downstream-replan`、`retention-probe.schedule`、`virtual-lab.story-chapter`、`learner-snapshot.task-completed`、`dashboard-guidance.refresh`、`profile-state-review.refresh`、`profile-concept-consolidate.observe`、`lesson-prep.next-lesson`、`virtual-lab.admin-generate-story`（handler 在路由模块内注册）。剩余进程内 `runBackgroundTask` 仅启动预热/维护定时器/管理端日志 triage（进程内缓存与幂等清理，有意保留）
+- [x] LeaseGuard 结论（不再精简）：`TeachingOperationLeaseGuard` / `FinalizationLeaseGuard` fencing 的是同步教学回合/收束请求的 `teaching_sessions.operationId`，与 `background_jobs` 行租约无关；`wake-hanging-sessions` 保留为手动运维工具（自动恢复链路已覆盖启动回收/超时收束/重试），不接入启动即全量收束
 - [x] 路由错误信封：801 → **0**（基线 0 文件，内联 0 处 / 裸 throw 0 处）；本批清零最后 34 个文件（virtual-learners / skills / platform / auth / users / goal-conversations / prompt-lab / materials / ai-teaching 等），测试 harness 统一用 `toErrorPayload` 渲染 `next` 信封
 - [x] `route-input:check` 改 handler 级判定，基线 0 豁免；补 11 个写接口 + 9 个空壳 schema
 - [x] contracts 后端真实消费：SSE / learning / goal / admin 四域 `import type` 接入
@@ -36,7 +38,7 @@
 - [x] `V2GoalConversation.vue` 3,554 → 381
 - [x] `SessionCockpit` 的 `useSessionWorkspace.ts` 1,871 → 439（9 个域模块，返回 239 键零变化；269 测试全绿）
 - [x] `legacyRedirects.ts`：74 条别名已单跳；`prompt-workbench → skill-workbench` 为场景渲染，无需再拍平（已核对收口）
-- [~] 横切治理：CSS Token 已确认 `--wf-*` 单源别名体系（无第二语言需折）；`WenFlow-Design-System/`（6.92MB）归档未做；`backend/scripts/` 累计 21 个零引用死脚本已删除（2026-12-15），其余待确认
+- [x] 横切治理：CSS Token 已确认 `--wf-*` 单源别名体系（无第二语言需折）；`WenFlow-Design-System/` 已归档本地忽略目录 `doc/local/archive/`；`backend/scripts/` 累计 21 个零引用死脚本已删除，现余均被引用
 - [x] `vitest` 覆盖率 include 补 `src/composables/**`（2026-12-15 实测 65.66/57.96/61.02/68.61，阈值 64/56/60/67 通过；页面测试已间接覆盖新拆组合式）
 - [x] `gateway` layering 增加 `forbid`（routes/coordinators/virtual-lab/middleware/events）；gateway→services/agents/skills 因密钥/超时/清单读取保留
 
@@ -45,7 +47,7 @@
 - [x] `processStudentMessage` / `commitTeachingTurn` 管线化：1,013→152、1,053→68；8 个阶段模块
 - [-] 维持 allowlist：`teaching-checkpoint.ts`（rubric judge）与 `subtask-material-completeness.ts`（material semantic judge）是带自定义 messages + skillId 路由的裁判子调用，已在 `check-llm-call-boundary.ts` 的 `ALLOWED_DIRECT_CALLERS` 登记；改 `callPrompt` 需新增 prompt manifest 且改变调用语义，不强行迁移
 - [x] `services/` 根目录 54 个扁平文件归入领域子目录（`git mv` + 379 文件 import 同步；新增 agents/plugins/security/platform/db；5 个 camelCase 改 kebab-case；根目录 0 个 .ts；tsc/layering/boundaries/services 546 套件全绿）
-- [~] `no-explicit-any` 冻结：373 → **153**（生产代码 171 个文件全部清零，仅剩 153 个测试文件；本批清零 171 个生产文件并修复共享类型收紧后的 125 条级联类型错误）
+- [x] `no-explicit-any` **373 → 0**（生产 + 测试全量清零；`eslint-any-frozen.json` 已清空，`no-explicit-any` 对全部文件为 error，157 个内联 disable 一并移除；移除测试 glob 的 warn 豁免）
 - [x] `tsconfig.build.json` / `tsconfig.tests.json` / `tsconfig.scripts.json` / `tools/tsconfig.json` 均已开启 `strict: true`（业务代码 187+60 项、测试 3 项、脚本/工具 4 项全部清零）
 
 ### A4. Phase 4（Prompt 除外）
@@ -97,3 +99,5 @@
 8. [x] 第四批（2026-12-15）：`v4-aux-skills/index.ts` 62 处 any 清零（冻结 352→351）。
 9. [~] 剩余：`check-llm-call-boundary` 2 直调维持 allowlist；18 个零引用死脚本已删除，CSS Token 已确认单源别名；Design System 归档未做。
 10. [x] CI 修复（2026-12-15）：`.gitignore` 放行遥测迁移 SQL 并入库 `20261214140000_telemetry_baseline`；workflow 各 job 增加 `packages/contracts` 依赖安装（修复 `zod` 缺失导致的启动/测试失败）。
+11. [x] any 全量清零（2026-12-15，commit `d48d16d3f`）：415 文件，`eslint-any-frozen` 153 → 0；测试 glob warn 豁免与 157 个内联 disable 移除；全量门禁/双端测试/构建通过，GitHub CI 全绿。
+12. [x] durable 队列收尾（2026-12-15）：新增主/跟进双泳道与 10 个 jobType（core-recovery、downstream-replan、retention-probe、story-chapter、snapshot、dashboard-guidance、state-review、concept-consolidate、lesson-prep、admin-generate-story）；LeaseGuard/wake-hanging-sessions 经复核保留并修正注释；全量静态/架构/契约/构建/后端 3 分片测试通过（316 suites / 3,192 passed）。

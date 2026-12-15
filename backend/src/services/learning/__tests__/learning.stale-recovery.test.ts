@@ -35,7 +35,7 @@ const mockPrisma: MockPrisma = {
   },
   $transaction: jest.fn()
 }
-const mockRunBackgroundTask = jest.fn()
+const mockEnqueueCoreRecoveryJob = jest.fn()
 
 // 本套件测的是 eager（一次性全量）恢复语义；渐进式默认开启后，空白未来阶段是正常状态，
 // 这些断言不再适用。显式关掉开关，保留 eager 路径的回归覆盖。
@@ -53,7 +53,9 @@ jest.mock('../../learner/DashboardGuidanceSnapshotService', () => ({
 }))
 jest.mock('../../learner/LearnerProjectionService', () => ({ learnerProjectionService: {} }))
 jest.mock('../../learner/LearnerProgressService', () => ({ learnerProgressService: {} }))
-jest.mock('../../jobs/background-task-tracker.service', () => ({ runBackgroundTask: mockRunBackgroundTask }))
+jest.mock('../generation/core-recovery.jobs', () => ({
+  enqueueCoreRecoveryJob: mockEnqueueCoreRecoveryJob
+}))
 jest.mock('../../../skills', () => ({ executeSkill: jest.fn() }))
 jest.mock('../../../skills/path-task-design', () => ({ stageDesignerDefinition: {} }))
 jest.mock('../../../skills/path-planning', () => ({ pathAgentDefinition: {} }))
@@ -168,16 +170,18 @@ describe('LearningService stale core recovery', () => {
       }, 1)
     ])
     jest.spyOn(internals, 'createAndClaimGenerationRun').mockResolvedValue({ id: 'replacement-run' })
-    const generate = jest.spyOn(learningService, 'generateLearningPath').mockResolvedValue({} as unknown as Awaited<ReturnType<typeof learningService.generateLearningPath>>)
 
     await learningService.recoverStaleGeneratingPaths()
-    const replacementTask = mockRunBackgroundTask.mock.calls[0][1]
-    await replacementTask()
 
-    expect(generate).toHaveBeenCalledWith(expect.objectContaining({
-      existingPathId: 'path-1',
-      generationRunId: 'replacement-run',
-      createdPlaceholder: false
+    // 重试随 durable payload 落库（handler 在执行时反序列化），不再把闭包丢进进程内存
+    expect(mockEnqueueCoreRecoveryJob).toHaveBeenCalledWith(expect.objectContaining({
+      pathId: 'path-1',
+      runId: 'replacement-run',
+      data: expect.objectContaining({
+        existingPathId: 'path-1',
+        generationRunId: 'replacement-run',
+        createdPlaceholder: false
+      })
     }))
   })
 
@@ -206,7 +210,7 @@ describe('LearningService stale core recovery', () => {
     }))
     expect(completedPath).toEqual(expect.objectContaining({ status: 'completed' }))
     expect(createReplacement).not.toHaveBeenCalled()
-    expect(mockRunBackgroundTask).not.toHaveBeenCalled()
+    expect(mockEnqueueCoreRecoveryJob).not.toHaveBeenCalled()
   })
 
   it('preserves usable core content when an older run has no rollback snapshot', async () => {
@@ -226,7 +230,7 @@ describe('LearningService stale core recovery', () => {
       data: expect.objectContaining({ status: 'failed' })
     }))
     expect(createReplacement).not.toHaveBeenCalled()
-    expect(mockRunBackgroundTask).not.toHaveBeenCalled()
+    expect(mockEnqueueCoreRecoveryJob).not.toHaveBeenCalled()
   })
 
   it('scans all active generated paths for stage-design retries', async () => {

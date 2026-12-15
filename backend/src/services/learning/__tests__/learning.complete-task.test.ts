@@ -36,6 +36,15 @@ jest.mock('../../learner/DashboardGuidanceSnapshotService', () => ({
 jest.mock('../../jobs/background-task-tracker.service', () => ({
   runBackgroundTask: (_name: string, task: () => Promise<unknown>) => { void task().catch(() => undefined) }
 }))
+jest.mock('../../jobs/followup-tasks', () => ({
+  enqueueLearnerSnapshotTaskCompletedJob: (input: Record<string, unknown>) => {
+    mockSnapshotRefresh(input)
+    return Promise.resolve({})
+  },
+  enqueueDashboardGuidanceRefreshJob: jest.fn(async () => ({})),
+  enqueueProfileStateReviewRefreshJob: jest.fn(async () => ({})),
+  enqueueProfileConceptConsolidateJob: jest.fn(async () => ({})),
+}))
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
