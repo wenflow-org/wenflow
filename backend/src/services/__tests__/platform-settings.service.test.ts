@@ -10,6 +10,8 @@ const mockSystemPrisma: {
   }
 }
 const readFile = jest.fn()
+const { existsSync } = jest.requireActual('fs') as typeof import('fs')
+const path = jest.requireActual('path') as typeof import('path')
 
 jest.mock('../../config/system-database', () => ({ __esModule: true, default: mockSystemPrisma }))
 jest.mock('fs/promises', () => ({
@@ -52,6 +54,18 @@ describe('platform settings service', () => {
       where: { key: 'registrationEnabled' },
       create: expect.objectContaining({ value: 'true' })
     }))
+  })
+
+  it('旧 JSON 回退路径指向包根 config/platform-settings.json（ts-node 与 dist 同构）', async () => {
+    mockSystemPrisma.platform_settings.findUnique.mockResolvedValue(null)
+    readFile.mockResolvedValue(JSON.stringify({ registrationEnabled: true }))
+    mockSystemPrisma.platform_settings.upsert.mockResolvedValue({})
+
+    await getPlatformSettings()
+
+    const expected = path.resolve(__dirname, '../../../config/platform-settings.json')
+    expect(readFile).toHaveBeenCalledWith(expected, 'utf-8')
+    expect(existsSync(expected)).toBe(true)
   })
 
   it('设置存储不可用时失败关闭，不默认开放注册', async () => {

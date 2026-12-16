@@ -35,7 +35,13 @@ export class PlatformSettingsUnavailableError extends Error {
 }
 
 const REGISTRATION_SETTING_KEY = 'registrationEnabled';
-const legacySettingsPath = path.join(__dirname, '../../config/platform-settings.json');
+/* 旧设置文件在包根 config/ 下（backend/config/platform-settings.json）：
+   - ts-node 运行：__dirname = backend/src/services/platform，上三级到 backend；
+   - dist 运行：__dirname = backend/dist/services/platform，上三级到 backend；
+   - Docker 运行时 backend/config 被 COPY 到 /app/config，同样成立。
+   原先只上两级会解析到 src/config 或 dist/config，文件不存在，导致全新库
+   （platform_settings 尚无 registrationEnabled 行）读取注册设置 503。 */
+const legacySettingsPath = path.join(__dirname, '../../../config/platform-settings.json');
 
 function parseBoolean(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value;
