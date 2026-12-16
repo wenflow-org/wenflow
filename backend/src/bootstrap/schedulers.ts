@@ -229,9 +229,11 @@ export function runDashboardGuidanceBackfill(): void {
 }
 
 /**
- * Token 成本缓存预热 + 周期刷新（2026-10-04 页面加载性能批）：延迟 20s 算一次默认口径进 5min TTL 缓存，
+ * Token 成本缓存预热 + 周期刷新（2026-10-04 页面加载性能批）：延迟 90s 算一次默认口径进 5min TTL 缓存，
  * 此后每 4 分钟后台刷新（< 5min TTL）→ 成本分析页恒命中缓存，消除 TTL 边界上的重算停顿（实测冷算 9.7s）；
  * 失败静默（用户访问成本分析页时自然重算，口径/新鲜度约束不变）。
+ * 2026-12-16：首次预热从 20s 错峰到 90s，与 overview 预热(25s)/冷读预热(65s) 分开，
+ * 避免 SQLite 单连接下多个重算任务同时排队阻塞用户请求。
  */
 export function runTokenCostCacheWarmup(): void {
   const refresh = (logFirst = false) => {
@@ -241,7 +243,7 @@ export function runTokenCostCacheWarmup(): void {
       if (logFirst) logger.info('Token 成本缓存预热完成', { days: 7, tokens: data.totals.tokens });
     });
   };
-  const timer = setTimeout(() => refresh(true), 20_000);
+  const timer = setTimeout(() => refresh(true), 90_000);
   timer.unref?.();
   const interval = setInterval(() => refresh(false), 4 * 60 * 1000);
   interval.unref?.();
@@ -275,6 +277,7 @@ export function runOverviewStatsCacheWarmup(): void {
  *   把 60 分钟新鲜度窗内到期的 281 人投影分批重建挪到后台（冷首触实测 ~2s）。
  */
 export function runAdminPageColdWarmup(): void {
+  // 65s 错峰：避开 overview 预热（25s 起，冷算可达 20s+）与 token 成本预热（90s 起）。
   const timer = setTimeout(() => {
     runBackgroundTask('admin.pages.cold-warmup', async () => {
       const [{ warmSkillListStatsCache }, { warmExecLogsStatsCache }, { learnerSnapshotRefreshService }] = await Promise.all([
@@ -287,17 +290,18 @@ export function runAdminPageColdWarmup(): void {
       await learnerSnapshotRefreshService.listForAdmin({ limit: 500 });
       logger.info('管理端页面冷读预热完成');
     });
-  }, 30_000);
+  }, 65_000);
   timer.unref?.();
 
-  // 执行日志默认视图缓存保活：60s force 刷新（读路径 SWR 兜底，条目 180s 才过期）；
-  // 夜批争抢下重算可长达数秒，force+SWR 保证用户请求永不为重算等待
+  // 执行日志默认视图缓存保活：120s force 刷新（读路径 SWR 兜底，条目 180s 才过期）；
+  // 夜批争抢下重算可长达数秒，force+SWR 保证用户请求永不为重算等待。
+  // 2026-12-16：60s→120s 降低后台重算占单连接的频率，仍早于 180s 过期留出重算窗口。
   const refresh = setInterval(() => {
     runBackgroundTask('admin.exec-logs.cache-refresh', async () => {
       const { refreshExecLogsCache } = await import('../routes/admin/platform');
       await refreshExecLogsCache();
     });
-  }, 60_000);
+  }, 120_000);
   refresh.unref?.();
 }
 
