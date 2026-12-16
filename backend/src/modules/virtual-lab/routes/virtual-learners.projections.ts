@@ -384,7 +384,9 @@ function buildSessionLearnerStateProjection(session: VirtualSessionRow, stageRes
   };
 }
 
-function buildSessionKnowledgeProjection(stageResults: StageResults, logs: SimulationLogEntry[] = [], teachingSession?: TeachingSessionRecord) {
+type TeachingRuntimeSummary = Pick<TeachingSessionRecord, 'knowledgeState' | 'teachingState' | 'messages'>;
+
+function buildSessionKnowledgeProjection(stageResults: StageResults, logs: SimulationLogEntry[] = [], teachingSession?: TeachingRuntimeSummary) {
   const learningState = stageResults.teaching || {};
   const learningConversation = Array.isArray(learningState.conversationHistory) ? learningState.conversationHistory : [];
   const latestLearningResponse = [...logs].reverse().find((log) => log?.phase === 'teaching-response')?.details?.output || {};
@@ -422,7 +424,7 @@ function buildSessionKnowledgeProjection(stageResults: StageResults, logs: Simul
   };
 }
 
-export function buildSessionRuntime(session: VirtualSessionRow, teachingSession?: TeachingSessionRecord) {
+export function buildSessionRuntime(session: VirtualSessionRow, teachingSession?: TeachingRuntimeSummary) {
   const storyContext = parseStoryContext(session);
   const stageResults = parseStageResults(session);
   const logs = parseLogs(session);

@@ -393,6 +393,35 @@ export class TeachingSessionRepository {
     return session;
   }
 
+  /**
+   * 管理端虚拟会话运行时投影所需的轻量授课摘要：知识状态 + 课堂状态 + 最近一条带
+   * knowledgePoint 的消息。不水合整条消息历史（原先 getById 每次读全量 messages + 子表）。
+   */
+  async getRuntimeSummaryById(sessionId: string): Promise<Pick<TeachingSessionRecord, 'knowledgeState' | 'teachingState' | 'messages'> | null> {
+    const row = await prisma.teaching_sessions.findUnique({
+      where: { id: sessionId },
+      select: { messages: true, knowledgeState: true, teachingState: true },
+    });
+    if (!row) return null;
+    const knowledgeState = parseJsonSafe<TeachingKnowledgePointState[]>(row.knowledgeState, []);
+    const teachingState = parseJsonSafe<Record<string, unknown> | null>(row.teachingState, null);
+    const legacyMessages = parseJsonSafe<TeachingSessionMessage[]>(row.messages, []);
+    let messages: TeachingSessionMessage[] = legacyMessages;
+    if (!messages.some((message) => message?.knowledgePoint)) {
+      const recentRows = await prisma.teaching_session_messages.findMany({
+        where: { sessionId },
+        orderBy: { id: 'desc' },
+        take: 5,
+        select: { payload: true },
+      });
+      const recent = recentRows
+        .map((r) => parseJsonSafe<TeachingSessionMessage | null>(r.payload, null))
+        .filter((m): m is TeachingSessionMessage => !!m);
+      messages = [...messages, ...recent];
+    }
+    return { knowledgeState, teachingState, messages };
+  }
+
   /** 只读状态/归属检查：不读 messages 大列、不水合消息子表（状态轮询等高频读点用）。 */
   async getByIdLight(sessionId: string): Promise<TeachingSessionRecord | null> {
     const row = await prisma.teaching_sessions.findUnique({

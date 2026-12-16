@@ -8,12 +8,13 @@ import { subPage, setSubPageLabel, setSubPageFrom } from '@/views/admin/store'
 import { errMsg } from '@/views/admin/live'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
-import { parseLogEntry, virtualLogPhaseZh } from '@/views/admin/sessionLog'
+import { parseLogEntry } from '@/views/admin/sessionLog'
 import { useSafePolling } from '@/composables/useSafePolling'
-import { asRecord, firstText, formatLogTime } from '@/views/admin/cockpitFormat'
+import { asRecord, firstText, formatLogTime, scoreText } from '@/views/admin/cockpitFormat'
 import { timelineKindLabel } from '@/views/admin/cockpitTraces'
 import { LOG_WINDOW, type CockpitLogEntry } from '@/views/admin/useCockpitLogs'
 import { buildLessonWrapup } from '@/views/admin/cockpitWrapup'
+import { mapVirtualLogEntries } from './virtualLogEntries'
 
 export interface TimelineEntry {
   time: string
@@ -55,13 +56,6 @@ export function useWorkspaceLoad(deps: {
   const teachingDetailLoading = ref(false)
   /** 当前查看课时的 wrapup 总结数据 */
   const lessonWrapup = computed(() => buildLessonWrapup(teachingDetail.value))
-
-  /** 单课 wrapup 的 LSS/KTL 读数：后端可能是 0–10 或 0–100，页面统一按 0–100 整数展示。 */
-  function scoreText(v: number | null): string {
-    if (v == null) return '—'
-    const n = Number(v)
-    return String(Math.round(Math.abs(n) <= 10 ? n * 10 : n))
-  }
 
   /** P1#7 课时健康读数：真实模式且有总结时上提首屏（理解/参与/LSS/KTL/困惑点）。
       口径=当前查看课时单课读数（前端唯一可得），会话级聚合需后端，title 如实说明。 */
@@ -179,8 +173,13 @@ export function useWorkspaceLoad(deps: {
       const m = String(simCfg.model || '')
       simModel.value = m
       parseBlackbox()
+      // getVirtualSession 响应已包含水合后的 logs；仅在缺失时回落单独日志端点。
+      const embeddedLogs = Array.isArray(session.value?.logs)
+        ? session.value.logs as Record<string, unknown>[]
+        : null
+      if (embeddedLogs) applyVirtualLogItems(embeddedLogs)
       await Promise.all([
-        loadLogs(),
+        embeddedLogs ? Promise.resolve() : loadLogs(),
         loadSimClock(id),
         isBlackbox.value ? Promise.resolve() : loadPathStatus(),
         isBlackbox.value ? Promise.resolve() : loadTeachingDetail()
@@ -219,6 +218,13 @@ export function useWorkspaceLoad(deps: {
     'dialogue-concepts-extracted': '对话概念抽取',
     'anchor:result': '锚点结果',
     'churn:risk': '流失风险'
+  }
+
+  /** 把虚拟会话日志条目写入日志面板（loadLogs 与轮询复用，避免同一份 logs 重复请求）。 */
+  function applyVirtualLogItems(items: Record<string, unknown>[]) {
+    rawLogs.value = items
+    appendLogs(mapVirtualLogEntries(items.slice(-LOG_WINDOW)))
+    logsFailed.value = false
   }
 
   async function loadLogs() {
@@ -306,22 +312,7 @@ export function useWorkspaceLoad(deps: {
       if (!items.length && Array.isArray(session.value?.logs)) {
         items = session.value.logs as Record<string, unknown>[]
       }
-      rawLogs.value = items
-      appendLogs(items.slice(-LOG_WINDOW).map((l: Record<string, unknown>) => {
-        const view = parseLogEntry(l)
-        /* 阶段徽章中文化（2026-10-18）：虚拟日志 phase 是后端枚举（virtual-reply / goal-response…），
-           此前主视觉位直接露英文；筛选项同源取自这里，所以筛选也一并变中文 */
-        const phase = virtualLogPhaseZh(view.phase)
-        const stamp = String(l.timestamp || l.createdAt || '')
-        return {
-          id: String(l.id ?? l.messageId ?? ''),
-          at: stamp,
-          time: formatLogTime(stamp),
-          text: view.text || phase,
-          view: { ...view, phase }
-        }
-      }))
-      logsFailed.value = false
+      applyVirtualLogItems(items)
     } catch {
       // 失败保留旧日志，标记降级并给出重试入口（不把「无日志」误读为空）
       if (sessionId.value !== id) return
@@ -433,8 +424,8 @@ export function useWorkspaceLoad(deps: {
       }
       const id = sessionId.value
       if (!id) return
-      await loadLogs()
       if (isRealMode.value) {
+        await loadLogs()
         try {
           const res = await adminVirtualLearnersApi.getRealSessionConsole(id)
           if (sessionId.value !== id) return
@@ -450,6 +441,12 @@ export function useWorkspaceLoad(deps: {
         if (sessionId.value !== id) return
         session.value = res.data?.data ?? res.data ?? {}
         parseBlackbox()
+        // 会话详情已携带 logs：轮询复用同一响应，不再额外请求 /logs。
+        const embeddedLogs = Array.isArray(session.value?.logs)
+          ? session.value.logs as Record<string, unknown>[]
+          : null
+        if (embeddedLogs) applyVirtualLogItems(embeddedLogs)
+        else await loadLogs()
         if (isBlackbox.value) {
           pathStatus.value = null
           teachingDetail.value = null

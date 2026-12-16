@@ -53,7 +53,10 @@ export default defineConfig(({ mode }) => {
           if (!id.includes('node_modules')) return undefined;
           if (/[\\/]node_modules[\\/](vue|vue-router|pinia|@vue)[\\/]/.test(id)) return 'vendor-vue';
           if (/[\\/]node_modules[\\/](markdown-it|dompurify)[\\/]/.test(id)) return 'vendor-markdown';
-          if (/[\\/]node_modules[\\/](markdown-it-texmath|katex|highlight\.js)[\\/]/.test(id)) return 'vendor-rich-content';
+          // KaTeX（数学公式）与 highlight.js（代码高亮）继续拆开：只用代码高亮的课堂气泡
+          // 页面不再下载整套 KaTeX；管理端 MarkdownRenderer 才同时加载两者。
+          if (/[\/]node_modules[\/](markdown-it-texmath|katex)[\/]/.test(id)) return 'vendor-katex';
+          if (/[\/]node_modules[\/]highlight\.js[\/]/.test(id)) return 'vendor-highlight';
           return undefined;
         }
       }

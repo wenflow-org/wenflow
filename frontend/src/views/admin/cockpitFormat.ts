@@ -284,3 +284,10 @@ export function wrapupCardIcon(label: string): unknown {
   }
   return map[label] || ClipboardList
 }
+
+/** 单课 wrapup 的 LSS/KTL 读数：后端可能 0–10 或 0–100，展示统一按 0–100 整数。 */
+export function scoreText(v: number | null): string {
+  if (v == null) return '—'
+  const n = Number(v)
+  return String(Math.round(Math.abs(n) <= 10 ? n * 10 : n))
+}

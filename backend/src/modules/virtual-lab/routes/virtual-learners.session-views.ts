@@ -199,10 +199,10 @@ router.get('/sessions/:sessionId', async (req: Request, res, next) => {
       ];
     }
 
-    let teachingSession: Awaited<ReturnType<typeof teachingSessionRepository.getById>> | null = null;
+    let teachingSession: Awaited<ReturnType<typeof teachingSessionRepository.getRuntimeSummaryById>> | null = null;
     const teachingSessionId = stageResults?.teaching?.teachingSessionId;
     if (typeof teachingSessionId === 'string' && teachingSessionId.trim()) {
-      teachingSession = await teachingSessionRepository.getById(teachingSessionId.trim());
+      teachingSession = await teachingSessionRepository.getRuntimeSummaryById(teachingSessionId.trim());
     }
 
     const conversations = buildSessionConversations(session, logs, goalConversation);
