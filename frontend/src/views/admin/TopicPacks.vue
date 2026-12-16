@@ -432,7 +432,9 @@
             <h3 class="mk-card__title">验课</h3>
             <span class="mk-card__head-right">
               <span v-if="validationRun" class="mk-card__meta">
-                {{ validationRun.status === 'running' ? '跑批中，稍后自动刷新' : validationRun.status === 'completed' ? '已完成' : '失败' }}
+                {{ validationRun.status === 'running'
+                  ? (validationPollStopped ? '状态刷新已停止' : '跑批中，稍后自动刷新')
+                  : validationRun.status === 'completed' ? '已完成' : '失败' }}
                 <template v-if="validationRun.finishedAt"> · {{ formatTime(validationRun.finishedAt) }}</template>
               </span>
               <button
@@ -494,7 +496,11 @@
                   </tbody>
                 </table>
               </div>
-              <p v-else-if="validationRun.status === 'running'" class="tp-sec__empty">正在跑，通常要几分钟；跑完会自动刷新。</p>
+              <p v-else-if="validationRun.status === 'running' && !validationPollStopped" class="tp-sec__empty">正在跑，通常要几分钟；跑完会自动刷新。</p>
+              <div v-else-if="validationRun.status === 'running' && validationPollStopped" class="tp-poll-stopped" role="alert">
+                <p class="tp-danger">连续 {{ VALIDATION_POLL_MAX_FAILURES }} 次获取验课状态失败，自动刷新已停止；后台跑批可能仍在继续。</p>
+                <button type="button" class="mk-btn mk-btn--sm" @click="retryValidationPolling">重试刷新</button>
+              </div>
             </template>
           </div>
         </section>
@@ -790,7 +796,11 @@ interface ValidationRun {
 }
 const validationRun = ref<ValidationRun | null>(null)
 const validationStarting = ref(false)
+/** 连续取验课状态失败到上限后停止轮询：页面必须显示「已停止」并可手动重试，不能永远停在「跑批中」。 */
+const validationPollStopped = ref(false)
 let validationFailures = 0
+/** 轮询代数：停表时自增，使在途旧回调失效（切分区/卸载/换方向后不再续订定时器）。 */
+let validationPollSeq = 0
 /** 验课卡里的一行读数：路径就绪 / 边界命中 / 引用资料 / 成本。 */
 const validationStats = computed<MkStatItem[]>(() => {
   const s = validationRun.value?.summary
@@ -828,7 +838,7 @@ const validationStats = computed<MkStatItem[]>(() => {
 const validationTabCount = computed(() => {
   const run = validationRun.value
   if (!run) return '未验'
-  if (run.status === 'running') return '跑批中'
+  if (run.status === 'running') return validationPollStopped.value ? '刷新停止' : '跑批中'
   if (run.status === 'failed') return '失败'
   const s = run.summary
   return s ? `${s.pathReady}/${s.personaCount}` : '—'
@@ -841,7 +851,7 @@ const heroFacts = computed(() => {
   const s = run?.summary
   // 批级失败（run.error、无 summary）也要写「失败」，不能因为没读数就退回「—」当成没验过
   const validation = run?.status === 'running'
-    ? '跑批中'
+    ? (validationPollStopped.value ? '刷新停止' : '跑批中')
     : run?.status === 'failed'
       ? '失败'
       : s ? `${s.pathReady} / ${s.personaCount} 就绪` : '—'
@@ -976,10 +986,25 @@ function validationStatusText(status: ValidationPersonaResult['status']): string
 }
 
 function stopValidationPolling() {
+  validationPollSeq += 1
   if (validationTimer) {
     clearTimeout(validationTimer)
     validationTimer = null
   }
+}
+
+/** 重置失败计数与停止态：启动新验课、回填最近一轮、切回验课分区、手动重试时调用。 */
+function resetValidationPollState() {
+  validationFailures = 0
+  validationPollStopped.value = false
+}
+
+/** 连续失败停表后的「重试刷新」：只重新拉取状态，不重跑验课。 */
+function retryValidationPolling() {
+  const run = validationRun.value
+  if (!detail.value || !run || run.status !== 'running' || !run.id) return
+  resetValidationPollState()
+  void pollValidation(run.id)
 }
 
 /** 接口返回 `{ success, data }` 信封时取 data；拿到的已经是数据本身（或什么都没有）就原样返回。 */
@@ -993,14 +1018,16 @@ async function pollValidation(runId: string) {
   stopValidationPolling()
   if (!detail.value) return
   const packId = detail.value.id
+  const seq = validationPollSeq
   validationTimer = setTimeout(async () => {
     try {
       const run = unwrapData<ValidationRun>(await adminTopicPacksApi.validationRun(packId, runId))
       // 取到的不是运行记录就当这一轮没取到，交给下面的重试，而不是当成「跑完了」
       if (!run || typeof run.status !== 'string') throw new Error('验课状态返回异常')
+      if (seq !== validationPollSeq) return
       if (!detail.value || detail.value.id !== packId) return
       validationRun.value = run
-      validationFailures = 0
+      resetValidationPollState()
       if (run.status === 'running') {
         void pollValidation(runId)
       } else {
@@ -1008,10 +1035,16 @@ async function pollValidation(runId: string) {
         else toast.error('验课失败')
       }
     } catch {
-      // 单次轮询失败不弹错（网络抖动常见），下一轮继续。工作台常驻打开，不再有「关抽屉即停」
-      // 兜底：连续失败到上限就停，避免接口持续报错时无限轮询。
+      // 单次轮询失败不弹错（网络抖动常见），下一轮继续；到上限后必须亮出停止态与重试钮，
+      // 不再静默停表、让界面永远显示「跑批中/会自动刷新」。
+      if (seq !== validationPollSeq) return
+      if (!detail.value || detail.value.id !== packId) return
       validationFailures += 1
-      if (validationFailures < VALIDATION_POLL_MAX_FAILURES) void pollValidation(runId)
+      if (validationFailures >= VALIDATION_POLL_MAX_FAILURES) {
+        validationPollStopped.value = true
+        return
+      }
+      void pollValidation(runId)
     }
   }, 4000)
 }
@@ -1037,7 +1070,7 @@ async function startValidation() {
       summary: null,
     }
     toast.success('已启动验课，跑完会自动刷新')
-    validationFailures = 0
+    resetValidationPollState()
     void pollValidation(runId)
   } catch (error) {
     toast.error(errorMessage(error, '验课启动失败'))
@@ -1275,6 +1308,7 @@ async function openDetail(id: string) {
   closeMenu()
   stopValidationPolling()
   validationRun.value = null
+  resetValidationPollState()
   try {
     const res = await adminTopicPacksApi.detail(id)
     const next = res?.data?.data || res?.data || null
@@ -1302,13 +1336,15 @@ async function loadLatestValidation(id: string = detail.value?.id || '') {
     const list = res?.data?.data || res?.data || []
     const latest = Array.isArray(list) ? (list[0] as ValidationRun | undefined) : undefined
     validationRun.value = latest || null
-    if (latest?.status === 'running' && latest.id) {
-      validationFailures = 0
+    resetValidationPollState()
+    // 只有停在验课分区时才起表；在资料池/范围分区时由 activeTab watch 等切回来再续。
+    if (latest?.status === 'running' && latest.id && activeTab.value === 'validation') {
       void pollValidation(latest.id)
     }
   } catch {
     if (detail.value?.id !== id) return
     validationRun.value = null
+    resetValidationPollState()
   }
 }
 
@@ -1318,6 +1354,7 @@ function closeDetail() {
   materials.value = []
   materialsError.value = false
   validationRun.value = null
+  resetValidationPollState()
 }
 
 /** 列表里点开某个方向：在工作台里看；主方向解析回来时也不抢它的位置。 */
@@ -1343,6 +1380,7 @@ function backToMain() {
 /** 离开工作台回到列表：验课轮询随之停止，回来时重新回填；页头菜单一并收起。 */
 function leaveWorkspace() {
   stopValidationPolling()
+  resetValidationPollState()
   closeMenu()
   view.value = 'list'
 }
@@ -1744,8 +1782,28 @@ onMounted(() => {
   void reload(1)
 })
 
-// 离页停轮询：验课跑批在服务端继续，页面不再持有定时器
-onBeforeUnmount(stopValidationPolling)
+// 切走验课分区立即停表（在途回调也由代数失效）；切回来且仍在跑时再续。停表失败态不自动清，
+// 必须由用户点「重试刷新」明确恢复。
+watch(activeTab, (tab) => {
+  if (tab !== 'validation') {
+    stopValidationPolling()
+    return
+  }
+  const run = validationRun.value
+  if (run?.status === 'running' && run.id && !validationPollStopped.value) {
+    resetValidationPollState()
+    void pollValidation(run.id)
+  }
+})
+
+// 离页停轮询并清理全部定时器：验课跑批在服务端继续，页面不再持有定时器。
+onBeforeUnmount(() => {
+  stopValidationPolling()
+  if (searchTimer) {
+    window.clearTimeout(searchTimer)
+    searchTimer = undefined
+  }
+})
 
 watch(liveRefreshSeq, () => {
   void Promise.all([loadStats(), reload(), detail.value ? openDetailRefresh() : Promise.resolve()])
@@ -2092,6 +2150,23 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   font-size: var(--mk-admin-fs-body, 13px);
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+/* 轮询连续失败停表：明确告诉用户在等什么、后台还在跑，并给唯一明确恢复动作 */
+.tp-poll-stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wf-space-2) var(--wf-space-3);
+  margin-top: var(--wf-space-2);
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--mk-red) 28%, transparent);
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--mk-red) 5%, transparent);
+}
+.tp-poll-stopped p {
+  margin: 0;
+  font-size: var(--mk-admin-fs-body, 13px);
+  line-height: 1.5;
 }
 /* Token 明细跟在读数行下面，与第一格读数左对齐 */
 .tp-validate-tokens {

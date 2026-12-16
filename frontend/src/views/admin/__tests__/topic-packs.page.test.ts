@@ -83,6 +83,7 @@ vi.mock('../live', async () => {
 })
 
 import TopicPacks from '../TopicPacks.vue'
+import { liveRefreshSeq } from '../live'
 
 const PACK = {
   id: 'pack-1',
@@ -1407,6 +1408,107 @@ describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换�
     await flushPromises()
     expect(mocks.confirm).toHaveBeenCalledTimes(2)
     expect(mocks.setAccessCode).toHaveBeenCalledWith('pack-1', '')
+    w.unmount()
+  })
+})
+
+describe('验课轮询：连续失败停表可见可重试 + 切分区/卸载清理 + 顶栏刷新单次（2026-12-16）', () => {
+  it('连续 5 次取状态失败：停止轮询并显示停止态/重试；点重试成功后恢复', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      mocks.startValidation.mockResolvedValue({ data: { success: true, data: { runId: 'run-9', personae: [] } } })
+      mocks.validationRun.mockRejectedValue(new Error('network down'))
+      const w = await mountPage()
+      await openFirstRow(w)
+      await openTab(w, '验课')
+      await buttonByText(w, '一键验课')!.trigger('click')
+      await flushPromises()
+      for (let i = 0; i < 5; i += 1) {
+        await vi.advanceTimersByTimeAsync(4000)
+        await flushPromises()
+      }
+      expect(mocks.validationRun).toHaveBeenCalledTimes(5)
+      const card = w.find('.mk-card[aria-label="验课"]')
+      expect(card.text()).toContain('状态刷新已停止')
+      expect(card.find('.tp-poll-stopped').text()).toContain('连续 5 次获取验课状态失败')
+      expect(card.text()).not.toContain('跑完会自动刷新')
+      expect(buttonByText(w, '重试刷新')).toBeTruthy()
+      // 停表后不再有任何定时轮询
+      await vi.advanceTimersByTimeAsync(20000)
+      await flushPromises()
+      expect(mocks.validationRun).toHaveBeenCalledTimes(5)
+
+      // 手动重试：恢复轮询并在下一次成功时展示完成
+      mocks.validationRun.mockReset()
+      mocks.validationRun.mockResolvedValue({
+        data: {
+          success: true,
+          data: {
+            id: 'run-9', packId: 'pack-1', status: 'completed', finishedAt: '2026-12-14T08:10:00.000Z',
+            summary: { personaCount: 2, pathReady: 2, canaryHits: 0, personasWithRefs: 1, totalUsd: 0.12 },
+            results: [],
+          },
+        },
+      })
+      await buttonByText(w, '重试刷新')!.trigger('click')
+      await flushPromises()
+      expect(w.find('.mk-card[aria-label="验课"]').text()).not.toContain('状态刷新已停止')
+      await vi.advanceTimersByTimeAsync(4000)
+      await flushPromises()
+      expect(mocks.validationRun).toHaveBeenCalledTimes(1)
+      expect(mocks.toastSuccess).toHaveBeenLastCalledWith('验课完成')
+      expect(w.find('.mk-card[aria-label="验课"]').text()).toContain('已完成')
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('切走验课分区/卸载即清定时器，切回仍在跑时续订', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      mocks.startValidation.mockResolvedValue({ data: { success: true, data: { runId: 'run-9', personae: [] } } })
+      mocks.validationRun.mockResolvedValue({
+        data: { success: true, data: { id: 'run-9', packId: 'pack-1', status: 'running', finishedAt: null, summary: null, results: [] } },
+      })
+      const w = await mountPage()
+      await openFirstRow(w)
+      await openTab(w, '验课')
+      await buttonByText(w, '一键验课')!.trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(4000)
+      await flushPromises()
+      expect(mocks.validationRun).toHaveBeenCalledTimes(1)
+
+      await openTab(w, '资料池')
+      await vi.advanceTimersByTimeAsync(16000)
+      await flushPromises()
+      expect(mocks.validationRun, '切走验课分区后不再轮询').toHaveBeenCalledTimes(1)
+
+      await openTab(w, '验课')
+      await vi.advanceTimersByTimeAsync(4000)
+      await flushPromises()
+      expect(mocks.validationRun, '切回验课分区后继续轮询').toHaveBeenCalledTimes(2)
+
+      const callsBeforeUnmount = mocks.validationRun.mock.calls.length
+      w.unmount()
+      await vi.advanceTimersByTimeAsync(16000)
+      await flushPromises()
+      expect(mocks.validationRun, '卸载后不再轮询').toHaveBeenCalledTimes(callsBeforeUnmount)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('liveRefreshSeq 顶栏广播：组件自身重拉一次（供 OpsHub 去重后仍生效）', async () => {
+    const w = await mountPage()
+    await openFirstRow(w)
+    const listCalls = mocks.list.mock.calls.length
+    const statsCalls = mocks.stats.mock.calls.length
+    liveRefreshSeq.value += 1
+    await flushPromises()
+    expect(mocks.list.mock.calls.length).toBe(listCalls + 1)
+    expect(mocks.stats.mock.calls.length).toBe(statsCalls + 1)
     w.unmount()
   })
 })

@@ -636,7 +636,7 @@ export interface FinalizationResult {
   lessonReport?: LessonReport | null;
   advisory?: ReplanAdvisory | null;
   reviewItems?: unknown[];
-  projectionStatus?: 'pending' | 'not_started';
+  projectionStatus?: 'completed' | 'pending' | 'not_started';
 }
 
 function finalizationKey() {

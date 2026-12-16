@@ -510,7 +510,8 @@ async function goGoal() {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: var(--wf-shadow-raised);
+  /* 2026-12-16 P3 收口：静态 AI 气泡不是悬浮层/弹层，0 阴影 */
+  box-shadow: none;
 }
 /* 原型 wf-pavatar：24px / radius 8 / 白底 + line 描边 */
 .ob__bubble--ai img {

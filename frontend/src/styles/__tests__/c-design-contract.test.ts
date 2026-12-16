@@ -486,3 +486,34 @@ describe('契约 1.2：卡片材质统一（2026-12-16 一致性）', () => {
     }
   });
 });
+
+describe('契约 1.2 收口：卡片式行动行/AI 气泡去投影与登录演示面板首屏可见（2026-12-16 P3）', () => {
+  it('卡片式行动行 .kp-act hover 与静态 AI 气泡不再投影（阴影只留浮层/控件/Toast）', () => {
+    const lp = read('views/learner/learning/styles/V2LearningPage.part-03.css');
+    const kpAct = ruleBody(lp, '.learn .kp-act', 'transition');
+    expect(decl(kpAct, 'transition'), '.kp-act 过渡仍含 box-shadow').not.toContain('box-shadow');
+    const kpHover = ruleBody(lp, '.learn .kp-act:hover', 'border-color');
+    expect(decl(kpHover, 'box-shadow'), '.kp-act:hover 仍有投影').toBeNull();
+
+    const obBubble = ruleBody(read('views/learner/V2Onboarding.vue'), '.ob__bubble--ai', 'box-shadow');
+    expect(decl(obBubble, 'box-shadow'), '.ob__bubble--ai 应去投影').toBe('none');
+    const goalBubble = ruleBody(
+      read('views/learner/goal-conversation/styles/goal-conversation.part-02.css'),
+      '.goal .msg--ai .msg__bubble',
+      'border'
+    );
+    expect(decl(goalBubble, 'box-shadow'), '.goal .msg--ai .msg__bubble 应去投影').toBe('none');
+  });
+
+  it('登录/注册右侧「目标信息」演示字段首屏即可见，不再 opacity:0 等 1.3–2.6s 才显形（U-03）', () => {
+    const demo = read('components/ui/AuthGoalDemo.vue');
+    const field = ruleBody(demo, '.anim-field', 'opacity');
+    expect(decl(field, 'opacity'), '字段规则初始 opacity 不应为 0（否则面板先空白）').toBe('1');
+    // 面板内容是真实演示字段（5 条：3 已完成 + 1 正在问 + 1 待补充），不是空占位
+    expect((demo.match(/class="demo__field/g) ?? []).length).toBeGreaterThanOrEqual(5);
+    expect(demo).toContain('想解决的问题');
+    expect(demo).toContain('期望周期');
+    // 入场动画仍保留，但起始可见度不低于 0.7
+    expect(demo).toMatch(/@keyframes auth-field-in \{[\s\S]*?opacity: 0\.72;/);
+  });
+});

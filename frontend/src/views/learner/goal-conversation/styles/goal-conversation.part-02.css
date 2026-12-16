@@ -435,13 +435,13 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片/弹层 */
   background: var(--surface); color: var(--ink);
 }
-/* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px + shadow-sm，
-   替换原 #f2f6fc 灰蓝无边气泡 */
+/* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px；2026-12-16 P3 收口：
+   静态气泡不是悬浮控件/弹层，去投影（阴影只留给悬浮/弹层/模态/Toast）。 */
 .goal .msg--ai .msg__bubble {
   background: var(--surface);
   border: 1px solid var(--line);
   border-top-left-radius: 4px; /* 圆角阶梯：内芯尾角 */
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 /* W 头像已全断面退役（2026-11-06 走查）：气泡与快选、输入框共用同一条左缘 */
 .goal .msg--ai { max-width: 92%; }

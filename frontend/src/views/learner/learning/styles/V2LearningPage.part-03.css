@@ -384,7 +384,8 @@
   color: var(--ink);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.4;
   cursor: pointer;
-  transition: border-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+  /* 2026-12-16 P3 收口：卡片式行动行 hover 不再投影，过渡只留边框/按压反馈 */
+  transition: border-color 0.16s ease, transform 0.12s ease;
 }
 .learn .kp-act__mark {
   flex: 0 0 auto;
@@ -410,8 +411,7 @@
 }
 .learn .kp-act:hover {
   border-color: color-mix(in srgb, var(--blue) 40%, transparent);
-  /* 中性抬升（raised 档）替代原 rgba(23,32,51,.08) 自定义值；抬升的 translateY(-1px) 已删 */
-  box-shadow: var(--wf-shadow-raised);
+  /* 2026-12-16 P3 收口：卡片式行 hover 只换边框色，不再加 raised 投影（与 C 端卡片 0 阴影一致） */
 }
 .learn .kp-act:hover .kp-act__go { color: var(--blue); transform: translateX(2px); }
 .learn .kp-act:active { transform: scale(0.99); }

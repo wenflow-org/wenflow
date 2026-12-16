@@ -150,9 +150,11 @@ const isDark = useIsDark();
   animation-delay: var(--d, 0ms);
 }
 .anim-field {
-  opacity: 0;
-  transform: translateX(-6px);
-  animation: auth-field-in 0.45s ease forwards;
+  /* U-03：字段首帧即可见（不再 opacity:0 等 1.3–2.6s 才显形），避免登录页右栏在首屏
+     只剩「标题 + 进度条」的空白面板；仍保留轻微位移与由暗到亮的入场动画。 */
+  opacity: 1;
+  transform: none;
+  animation: auth-field-in 0.4s ease both;
   animation-delay: var(--d, 0ms);
 }
 .anim-field .mark--done {
@@ -161,7 +163,10 @@ const isDark = useIsDark();
   transform: scale(0.4);
 }
 @keyframes auth-rise { to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes auth-field-in { to { opacity: 1; transform: translateX(0); } }
+@keyframes auth-field-in {
+  from { opacity: 0.72; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 @keyframes auth-pop { to { transform: scale(1); } }
 
 /* 整卡入场：上浮回正 + 进度条充能（reduced-motion 下瞬显）。

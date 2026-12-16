@@ -122,7 +122,9 @@ async function refreshActive() {
     else if (tab.value === 'achievements') achievementsRef.value?.refresh?.()
     else if (tab.value === 'announce') announceRef.value?.refresh?.()
     else if (tab.value === 'inapp') notifRef.value?.reload?.()
-    else if (tab.value === 'topic') topicRef.value?.refresh?.()
+    /* 平台方向（TopicPacks）自己 watch(liveRefreshSeq) 重拉：宿主不再经 topicRef 再刷一遍，
+       否则同一次顶栏刷新会打两次请求。它独立挂载时也靠自己的 watch，不依赖宿主；
+       这里只需保证 tab=topic 时不重复调 topicRef。 */
     /* 页级读数带在每个页签都可见（2026-10-18），所以待办域始终可刷：
        当前页签面板先刷，再补一次读数带——失败态下重试钮必须真的重拉读数带。 */
     await loadWorkbench()

@@ -110,15 +110,43 @@ import V2AuthLayout from './V2AuthLayout.vue';
 const router = useRouter();
 const route = useRoute();
 
-const hasToken = computed(() => {
-  const token = typeof route.query.token === 'string' ? route.query.token : '';
-  return Boolean(token && token.length >= 20);
-});
+function firstQueryString(value: unknown): string {
+  if (Array.isArray(value)) return firstQueryString(value[0]);
+  return typeof value === 'string' ? value : '';
+}
+
+/** 重置令牌兼容：现行邮件链接放 ?token=；旧式链接/#token=… 或 #/reset-password?token=… 放 hash。 */
+function readResetToken(rawQuery: unknown, rawHash: unknown): string {
+  const fromQuery = firstQueryString(rawQuery);
+  if (fromQuery) return fromQuery;
+  const hash = typeof rawHash === 'string' ? rawHash.replace(/^#/, '') : '';
+  if (!hash) return '';
+  const queryAt = hash.indexOf('?');
+  const search = queryAt >= 0 ? hash.slice(queryAt + 1) : hash;
+  try {
+    return new URLSearchParams(search).get('token')?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
+const resetToken = computed(() => readResetToken(route.query.token, route.hash).trim());
+const hasToken = computed(() => resetToken.value.length >= 20);
 
 /* 有 token 但长度不过：显式告知链接无效，而不是悄悄换成找回表单 */
-const tokenRejected = computed(() => {
-  const token = typeof route.query.token === 'string' ? route.query.token : '';
-  return Boolean(token) && token.length < 20;
+const tokenRejected = computed(() => resetToken.value.length > 0 && resetToken.value.length < 20);
+
+/** 回跳目标只接站内绝对路径（// 与外部 origin 一律丢弃），口径与登录/注册/引导一致。 */
+const safeRedirect = computed(() => {
+  const raw = firstQueryString(route.query.redirect);
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  try {
+    const target = new URL(raw, window.location.origin);
+    if (target.origin !== window.location.origin) return null;
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return null;
+  }
 });
 
 const submitting = ref(false);
@@ -170,9 +198,10 @@ async function submit() {
   submitting.value = true;
   try {
     if (hasToken.value) {
-      await authAPI.resetPassword(String(route.query.token), form.newPassword);
+      await authAPI.resetPassword(resetToken.value, form.newPassword);
       toast.success('密码已重置，请使用新密码登录');
-      await router.replace('/login');
+      // 找回密码是从登录页（带 redirect）进来的：重置成功回登录要保留原回跳目标，不能掉回默认首页。
+      await router.replace(safeRedirect.value ? { path: '/login', query: { redirect: safeRedirect.value } } : '/login');
     } else {
       const result = await authAPI.forgotPassword(form.name.trim());
       // 保留账号存在条件以避免账号枚举；只有真实邮件通道可用时才承诺“已发送”。

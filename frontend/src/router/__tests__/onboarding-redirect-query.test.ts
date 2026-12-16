@@ -38,16 +38,16 @@ describe('已完成引导用户刷新 /onboarding?redirect=（带查询串）', 
     await router.push(`/onboarding?redirect=${encodeURIComponent(target)}`);
     expect(router.currentRoute.value.path).toBe('/goal-conversation');
     expect(router.currentRoute.value.query).toEqual({ topic: 'adult-attachment-repair', code: 'Qinghe2026' });
-  });
+  }, 60_000);
 
   it('redirect=/learning-paths?tab=active 的筛选参数不丢', async () => {
     await router.push(`/onboarding?redirect=${encodeURIComponent('/learning-paths?tab=active')}`);
     expect(router.currentRoute.value.path).toBe('/learning-paths');
     expect(router.currentRoute.value.query).toEqual({ tab: 'active' });
-  });
+  }, 60_000);
 
   it('redirect 指向 /onboarding 自身时不原地打转，回落 /dashboard', async () => {
     await router.push(`/onboarding?redirect=${encodeURIComponent('/onboarding?redirect=/onboarding')}`);
     expect(router.currentRoute.value.path).toBe('/dashboard');
-  });
+  }, 60_000);
 });

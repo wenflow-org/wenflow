@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   stats: { byStatus: { active: 1, completed: 0, failed: 0, archived: 0 } } as Record<string, unknown>,
   announcements: [] as Array<Record<string, unknown>>,
   liveFailures: {} as Record<string, string>,
+  topicRefresh: vi.fn(),
 }))
 
 vi.mock('@/api/adminApi', () => ({
@@ -58,10 +59,19 @@ vi.mock('../store', async () => {
   const { ref } = await import('vue')
   return { intent: {}, dataSource: ref('live'), isLive: ref(true) }
 })
+/* 平台方向子页在此文件用轻桩：只验证宿主收到 liveRefreshSeq 时不再调它的 refresh（避免双取数）；
+   子页自身消费 liveRefreshSeq 的行为由 topic-packs.page.test.ts 覆盖。 */
+vi.mock('../TopicPacks.vue', () => ({
+  default: {
+    name: 'TopicPacks',
+    template: '<div class="topic-stub" />',
+    methods: { refresh: h.topicRefresh },
+  },
+}))
 
 import OpsHub from '../OpsHub.vue'
 import Feedback from '../Feedback.vue'
-import { liveAnnouncements, liveFailures } from '../live'
+import { liveAnnouncements, liveFailures, liveRefreshSeq } from '../live'
 
 beforeEach(() => {
   h.stats = { byStatus: { active: 1, completed: 0, failed: 0, archived: 0 } }
@@ -122,6 +132,19 @@ describe('运营中心：页签切换的 URL 口径', () => {
 
     expect(router.currentRoute.value.query.tab).toBe('announce')
     expect(router.currentRoute.value.query.status).toBeUndefined()
+    w.unmount()
+  })
+})
+
+describe('运营中心：平台方向页签的顶栏刷新只由 TopicPacks 自身消费', () => {
+  it('liveRefreshSeq 广播时宿主不再经 topicRef.refresh 重复取数', async () => {
+    h.topicRefresh.mockClear()
+    const { w } = await mountAt('/admin/ops-hub?tab=topic')
+    await flushPromises()
+    expect(w.find('.topic-stub').exists()).toBe(true)
+    liveRefreshSeq.value += 1
+    await flushPromises()
+    expect(h.topicRefresh, '宿主不得再经 topicRef 触发第二遍平台方向取数').not.toHaveBeenCalled()
     w.unmount()
   })
 })
