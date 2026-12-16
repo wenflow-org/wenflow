@@ -68,6 +68,16 @@ function errorMessageForLog(error: unknown): string {
   return String(error);
 }
 
+// F-06：非法 skillId 属于客户端参数错误（400），且响应不得回显原始输入。
+// 服务层 assertValidSkillId 抛普通 Error；这里收口成 BadRequestError，避免落到 500 + details 回显。
+function requireValidSkillId(value: unknown): string {
+  try {
+    return assertValidSkillId(value);
+  } catch {
+    throw new BadRequestError('skillId 非法：仅允许字母、数字和连字符');
+  }
+}
+
 const router = Router();
 router.use(rejectPromptLabFileMutation);
 
@@ -155,7 +165,7 @@ const promptLabRollbackBodySchema = z.object({
  */
 router.get('/manifest/:skillId', async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const { exists, manifest } = await loadManifest(skillId, '');
     res.json({ success: true, exists, data: manifest });
   } catch (error) {
@@ -173,7 +183,7 @@ router.get('/manifest/:skillId', async (req, res, next) => {
  */
 router.put('/manifest/:skillId', validateBody(promptLabManifestBodySchema), async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const incoming = req.body?.manifest ?? req.body ?? {};
 
     const { manifest: currentManifest } = await loadManifest(skillId, '');
@@ -256,7 +266,7 @@ router.get('/compile-spec', async (req, res, next) => {
  */
 router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.body?.skillId);
+    const skillId = requireValidSkillId(req.body?.skillId);
     const loaded = loadCoreFile(skillId);
     if (!loaded) {
       throw new NotFoundError(`核心文件不存在: prompts/core/${skillId}.yaml`);
@@ -314,7 +324,7 @@ router.post('/compile-core', validateBody(promptLabCompileCoreBodySchema), async
  */
 router.post('/publish-core', validateBody(promptLabPublishCoreBodySchema), async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.body?.skillId);
+    const skillId = requireValidSkillId(req.body?.skillId);
     const agentId = `skill:${skillId}`;
     // H2：同 skill 的发布按 agentId 串行化（进程内互斥），
     // 防止并发发布算出相同 coreVersion/version 撞 @@unique([agentId, version]) 返回 500。
@@ -618,7 +628,7 @@ router.get('/core-list', async (req, res, next) => {
  */
 router.get('/core/:skillId', async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const filePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
     let raw: string;
     try {
@@ -663,7 +673,7 @@ router.get('/core/:skillId', async (req, res, next) => {
  */
 router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const { content, mode, core: formCore } = req.body || {};
     const filePath = path.join(CORE_FILES_DIR, `${skillId}.yaml`);
 
@@ -753,7 +763,7 @@ router.put('/core/:skillId', validateBody(promptLabCoreSaveBodySchema), async (r
  * 原子加字段（M1）：双文件联动 + 落库 + 复检 + 审计，见 addSkillFieldToCoreAndOrchestration。
  */
 router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), async (req, res, next) => {
-  const skillId = assertValidSkillId(req.params.skillId);
+  const skillId = requireValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
       const result = await addSkillFieldToCoreAndOrchestration(skillId, req.body ?? {}, {
@@ -781,7 +791,7 @@ router.post('/core/:skillId/field', validateBody(promptLabFieldAddBodySchema), a
  * 原子改字段：双文件联动 + 回滚 + 落库 update 语义 + 审计 + 复检。
  */
 router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySchema), async (req, res, next) => {
-  const skillId = assertValidSkillId(req.params.skillId);
+  const skillId = requireValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
       const result = await updateSkillFieldInCoreAndOrchestration(skillId, String(req.params.name), req.body ?? {}, {
@@ -809,7 +819,7 @@ router.patch('/core/:skillId/field/:name', validateBody(promptLabFieldEditBodySc
  * 原子删字段：双文件联动删除 + 回滚 + 落库删除 + 审计 + 复检。
  */
 router.delete('/core/:skillId/field/:name', async (req, res, next) => {
-  const skillId = assertValidSkillId(req.params.skillId);
+  const skillId = requireValidSkillId(req.params.skillId);
   await serializeFieldAdd(skillId, async () => {
     try {
       const result = await deleteSkillFieldFromCoreAndOrchestration(skillId, String(req.params.name), {
@@ -838,7 +848,7 @@ router.delete('/core/:skillId/field/:name', async (req, res, next) => {
  */
 router.get('/core/:skillId/versions', async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const rows = await listCoreVersionHistory(`skill:${skillId}`);
     const versions = rows.map((row) => ({
       ...row,
@@ -862,7 +872,7 @@ router.get('/core/:skillId/versions', async (req, res, next) => {
  */
 router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema), async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     const version = Number(req.body?.version);
     if (!Number.isInteger(version) || version < 1) {
       throw new BadRequestError('缺少有效 version');
@@ -978,7 +988,7 @@ router.post('/core/:skillId/rollback', validateBody(promptLabRollbackBodySchema)
  */
 router.get('/core/:skillId/lineage', async (req, res, next) => {
   try {
-    const skillId = assertValidSkillId(req.params.skillId);
+    const skillId = requireValidSkillId(req.params.skillId);
     res.json({ success: true, skillId, lineage: getFieldLineageWithDeclarations(skillId) });
   } catch (error) {
     if (isAppError(error)) {

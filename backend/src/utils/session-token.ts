@@ -23,6 +23,9 @@ export interface SessionTokenPayload extends JwtPayload {
   jti?: string;
   // 用户域令牌吊销版本：改密/管理员重置密码时递增，旧 token 校验不通过
   tokenVersion?: number;
+  // F-03：用户域会话 ID（对应 user_sessions.id）。access token 带 sid 时，认证链会校验
+  // 该会话未被登出/吊销；缺省为兼容修复前已签发的旧 token（无 sid 走旧路径）。
+  sid?: string;
 }
 
 const getJwtSecret = (): string => {
@@ -153,10 +156,11 @@ export const verifySessionToken = (
 export const signAccessToken = (
   userId: string,
   name: string,
-  tokenVersion: number
+  tokenVersion: number,
+  sessionId?: string
 ): string =>
   signSessionToken(
-    { userId, name, tokenVersion, purpose: 'access' },
+    { userId, name, tokenVersion, purpose: 'access', ...(sessionId ? { sid: sessionId } : {}) },
     'user',
     ACCESS_TOKEN_EXPIRES_IN
   );
@@ -168,10 +172,11 @@ export const signAccessToken = (
  *  前一设备的会话行，登出/吊销互相影响）。部署从零验收 2026-10-09 P1 实证。 */
 export const signRefreshToken = (
   userId: string,
-  tokenVersion: number
+  tokenVersion: number,
+  sessionId?: string
 ): string =>
   signSessionToken(
-    { userId, tokenVersion, purpose: 'refresh', jti: randomUUID() },
+    { userId, tokenVersion, purpose: 'refresh', jti: randomUUID(), ...(sessionId ? { sid: sessionId } : {}) },
     'user',
     REFRESH_TOKEN_EXPIRES_IN
   );

@@ -6,7 +6,7 @@ import {
 } from '../../services/feedback/feedback-collection.service';
 import { logger } from '../../utils/logger';
 import { validateBody, validateQuery } from '../../core/validation';
-import { AppError, BadRequestError, NotFoundError, ValidationError } from '../../core/app-error';
+import { AppError, BadRequestError, NotFoundError, ValidationError, isAppError } from '../../core/app-error';
 
 const router = Router();
 
@@ -33,6 +33,11 @@ function sendError(next: (error?: unknown) => void, error: unknown, fallback: st
     return next(new ValidationError(error.errors[0]?.message || '请求格式无效'));
   }
   if (error instanceof FeedbackCollectionError) {
+    return next(error);
+  }
+  // F-06：路由内抛出的 NotFoundError/BadRequestError 等业务错误必须原样映射为 404/400，
+  // 不能被兜底改写成 500（此前 GET /:feedbackId 不存在时返回 500）。
+  if (isAppError(error)) {
     return next(error);
   }
   logger.error(fallback, error);

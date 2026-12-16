@@ -45,13 +45,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function errorMessageOf(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object') {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message) return message;
-  }
-  return fallback;
-}
 
 import {
   TERMINAL_TEACHING_STATUSES,
@@ -488,7 +481,7 @@ router.get('/material/:sessionId/:materialId', async (req: Request, res, next) =
   } catch (error) {
     if (isAppError(error)) return next(error);
     logger.error('[admin-session-console] 读取学习者资料全文失败', { error });
-    return next(new AppError(errorMessageOf(error, '读取学习者资料全文失败'), { status: 500, expose: true }));
+    return next(new AppError('读取学习者资料全文失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -514,7 +507,7 @@ router.get('/:sessionId', async (req: Request, res, next) => {
   } catch (error) {
     if (isAppError(error)) return next(error);
     logger.error('[admin-session-console] 获取真实会话控制台数据失败', { error });
-    return next(new AppError(errorMessageOf(error, '获取真实会话控制台数据失败'), { status: 500, expose: true }));
+    return next(new AppError('获取真实会话控制台数据失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 

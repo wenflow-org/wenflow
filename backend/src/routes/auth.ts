@@ -14,10 +14,11 @@ import {
   setRefreshCookie,
   clearRefreshCookie,
   resolveRefreshToken,
+  resolveAuthToken,
   THIRTY_DAYS_MS,
 } from '../utils/auth-cookie';
-import { verifyRefreshToken, classifyTokenError } from '../utils/session-token';
-import { rotateUserSession, revokeUserSessionByToken } from '../services/auth/user-session.service';
+import { verifyRefreshToken, verifyAccessToken, classifyTokenError } from '../utils/session-token';
+import { rotateUserSession, revokeUserSessionByToken, revokeUserSessionById } from '../services/auth/user-session.service';
 import { logger } from '../utils/logger';
 import {
   registerQuotaService,
@@ -292,6 +293,19 @@ router.post('/logout', async (req, res) => {
   if (refreshTokenCookie) {
     await revokeUserSessionByToken(refreshTokenCookie);
   }
+  // F-03：登出请求也携带 access 时按 sid 一并吊销当前会话（覆盖只带 access、refresh 已过期的客户端）。
+  // 只吊销该 access 绑定的单设备会话，不影响同用户其它设备；无效/过期 access 静默忽略。
+  const accessTokenForLogout = resolveAuthToken(req, 'user');
+  if (accessTokenForLogout) {
+    try {
+      const accessPayload = verifyAccessToken(accessTokenForLogout);
+      if (typeof accessPayload.sid === 'string' && accessPayload.sid) {
+        await revokeUserSessionById(accessPayload.sid, accessPayload.userId);
+      }
+    } catch {
+      /* 过期/无效 access 不影响登出；refresh 吊销与清 Cookie 照常 */
+    }
+  }
   clearAuthCookie(res, 'user');
   clearRefreshCookie(res);
   res.status(200).json({
@@ -354,10 +368,12 @@ router.post('/refresh', async (req, res, next) => {
     }
 
     // 签发新的 token pair（rotation）
+    // F-03：轮换沿用原会话 sid（refresh payload 携带；修复前旧 refresh 无 sid 时保持无 sid 兼容路径）
     const { accessToken, refreshToken: newRefreshToken } = authService.generateTokenPair(
       userRecord.id,
       userRecord.name,
-      userRecord.tokenVersion ?? 0
+      userRecord.tokenVersion ?? 0,
+      payload.sid
     );
 
     // 会话轮换（安全审计 M2）：旧令牌登记换新 + 重用检测。

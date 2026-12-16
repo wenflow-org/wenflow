@@ -260,6 +260,12 @@ router.patch('/goals/:goalId', validateBody(updateGoalBodySchema), async (req, r
 
     res.json({ success: true, data: goal });
   } catch (error) {
+    // F-06：服务层对“不存在或不属于当前用户”的目标抛普通 Error('学习目标不存在')，
+    // 直接 next 会被兜底成 500；这里按业务语义映射为 404（归属校验仍由服务层完成）。
+    if (error instanceof Error && error.message === '学习目标不存在') {
+      next(new NotFoundError('学习目标不存在'));
+      return;
+    }
     next(error);
   }
 });

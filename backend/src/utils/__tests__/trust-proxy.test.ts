@@ -1,4 +1,6 @@
 import express from 'express'
+import fs from 'fs'
+import path from 'path'
 import type { Server } from 'http'
 import { resolveTrustProxySetting, assessAdminAllowlistRisk } from '../trust-proxy'
 
@@ -51,6 +53,27 @@ describe('trust proxy boundary', () => {
     const result = await requestClientIp('127.0.0.1', '192.168.1.20')
     expect(result.ip).toBe('192.168.1.20')
     expect(result.ips).toEqual(['192.168.1.20'])
+  })
+
+  it('F-04：代理追加真实客户端后，客户端伪造的最左 XFF 不会成为 req.ip', async () => {
+    // 模拟 nginx `$proxy_add_x_forwarded_for` 的链：客户端自带 6.6.6.6，代理追加真实客户端
+    const result = await requestClientIp('127.0.0.1', '6.6.6.6, 203.0.113.5')
+    expect(result.ip).toBe('203.0.113.5')
+    // 即使伪造值写成受信回环，仍取最右未受信的 real client
+    const loopbackSpoof = await requestClientIp('127.0.0.1', '127.0.0.1, 203.0.113.5')
+    expect(loopbackSpoof.ip).toBe('203.0.113.5')
+  })
+})
+
+describe('F-04：nginx 代理层 XFF 覆盖加固', () => {
+  it('nginx.docker.conf 所有 X-Forwarded-For 均以 $remote_addr 覆盖，不再追加客户端值', () => {
+    const conf = fs.readFileSync(path.resolve(__dirname, '../../../../nginx.docker.conf'), 'utf8')
+    const xffLines = conf.split(/\r?\n/).filter((line) => /proxy_set_header\s+X-Forwarded-For\b/.test(line))
+    expect(xffLines.length).toBeGreaterThan(0)
+    for (const line of xffLines) {
+      expect(line.trim()).toBe('proxy_set_header X-Forwarded-For $remote_addr;')
+    }
+    expect(conf.split(/\r?\n/).some((line) => !line.trim().startsWith('#') && line.includes('$proxy_add_x_forwarded_for'))).toBe(false)
   })
 })
 

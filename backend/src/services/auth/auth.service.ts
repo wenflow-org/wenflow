@@ -82,10 +82,11 @@ class AuthService {
   generateTokenPair(
     userId: string,
     name: string,
-    tokenVersion: number
+    tokenVersion: number,
+    sessionId?: string
   ): { accessToken: string; refreshToken: string } {
-    const accessToken = signAccessToken(userId, name, tokenVersion);
-    const refreshToken = signRefreshToken(userId, tokenVersion);
+    const accessToken = signAccessToken(userId, name, tokenVersion, sessionId);
+    const refreshToken = signRefreshToken(userId, tokenVersion, sessionId);
     return { accessToken, refreshToken };
   }
 
@@ -128,13 +129,15 @@ class AuthService {
         }
       });
 
-      // 生成 JWT
+      // 生成 JWT（F-03：预生成会话 id 并写入令牌 sid / user_sessions.id，登出可即时吊销 access）
+      const sessionId = randomUUID();
       const { accessToken, refreshToken } = this.generateTokenPair(
         user.id,
         user.name,
-        user.tokenVersion || 0
+        user.tokenVersion || 0,
+        sessionId
       );
-      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0);
+      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0, sessionId);
       // 登录时机顺带惰性清理过期会话（不等待、失败内部自吞）
       void pruneUserSessions();
 
@@ -198,13 +201,15 @@ class AuthService {
         data: { lastLoginAt: new Date() }
       });
 
-      // 生成 JWT（携带 tokenVersion，供改密/重置后吊销旧令牌）
+      // 生成 JWT（携带 tokenVersion 供改密/重置吊销；F-03：同带 sid 绑定当前 user_sessions 行，登出可吊销 access）
+      const sessionId = randomUUID();
       const { accessToken, refreshToken } = this.generateTokenPair(
         user.id,
         user.name,
-        user.tokenVersion || 0
+        user.tokenVersion || 0,
+        sessionId
       );
-      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0);
+      await registerUserSession(user.id, refreshToken, user.tokenVersion || 0, sessionId);
       // 登录时机顺带惰性清理过期会话（不等待、失败内部自吞）
       void pruneUserSessions();
 

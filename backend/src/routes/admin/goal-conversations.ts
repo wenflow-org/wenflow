@@ -25,9 +25,6 @@ const router = express.Router();
 type GoalConversationListWhere = Parameters<typeof findGoalConversationsForAdmin>[0];
 type GoalConversationUpdateData = Parameters<typeof updateGoalConversation>[1];
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
 
 /** PATCH /:id：status 枚举与 handler 的 ALLOWED_STATUSES 一致（文案一致）；collectedData 原样落库。 */
 const goalConversationPatchBodySchema = z.object({
@@ -106,7 +103,7 @@ router.get('/', async (req: express.Request, res, next) => {
       return;
     }
     logger.error('获取目标对话列表失败:', error);
-    next(new AppError(errorMessage(error, '获取对话列表失败'), { status: 500, expose: true }));
+    next(new AppError('获取对话列表失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -134,7 +131,7 @@ router.get('/:id', async (req: express.Request, res, next) => {
       return;
     }
     logger.error('获取对话详情失败:', error);
-    next(new AppError(errorMessage(error, '获取对话详情失败'), { status: 500, expose: true }));
+    next(new AppError('获取对话详情失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -172,7 +169,7 @@ router.patch('/:id', validateBody(goalConversationPatchBodySchema), async (req: 
       return;
     }
     logger.error('更新对话失败:', error);
-    next(new AppError(errorMessage(error, '更新对话失败'), { status: 500, expose: true }));
+    next(new AppError('更新对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -196,7 +193,7 @@ router.delete('/:id', async (req: express.Request, res, next) => {
       return;
     }
     logger.error('删除对话失败:', error);
-    next(new AppError(errorMessage(error, '删除对话失败'), { status: 500, expose: true }));
+    next(new AppError('删除对话失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -244,7 +241,7 @@ router.post('/:id/regenerate-path', async (req: express.Request, res, next) => {
       return;
     }
     logger.error('重新生成学习路径失败:', error);
-    next(new AppError(errorMessage(error, '重新生成学习路径失败'), { status: 500, expose: true }));
+    next(new AppError('重新生成学习路径失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
@@ -316,7 +313,7 @@ router.get('/stats/overview', async (req: express.Request, res, next) => {
       return;
     }
     logger.error('获取统计信息失败:', error);
-    next(new AppError(errorMessage(error, '获取统计信息失败'), { status: 500, expose: true }));
+    next(new AppError('获取统计信息失败，请稍后重试', { status: 500, expose: true }));
   }
 });
 
