@@ -1527,7 +1527,7 @@ const groupedScenes = computed(() => {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* 大屏内容居中限宽见 admin-theme.css 末尾的「高分屏内容区限宽」块：
+/* 大屏内容居中限宽见 main.css 吸收的 admin 壳层杂项块（原 admin-theme.css）：
    本文件是 scoped，`:root { --mshell-container }` 会编译成 `:root[data-v-x]`
    而永不命中 <html>（2026-11-07 实测：写完上限仍读到 none）。 */
 

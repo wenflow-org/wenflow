@@ -14,7 +14,6 @@ import {
   setAdminProtectedLocationResolver
 } from './api/adminApi';
 import './styles/main.css';
-import './styles/admin-theme.css';
 import './views/learner/v2.css';          // V2 设计系统（全局加载，防止路由切换闪烁）
 
 // rAF 停帧兜底必须在任何 Vue 过渡/动画挂载前安装（遮挡/失焦面板下 rAF 不出帧时，

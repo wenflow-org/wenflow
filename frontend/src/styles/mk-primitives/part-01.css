@@ -3,8 +3,8 @@
    设计语言源：newui/UI-分支优化设计（v3，见 doc/admin/ADMIN_VISUAL_LAYER_SPEC.md）——
    页头/KPI/状态条/卡片/表格/描边胶囊/分布条词汇，规格取值以该 spec 为准。 */
 
-/* --mk-* token 全局定义已上移至 src/styles/main.css（:root）：保证 admin-surface 兼容映射、
-   admin-theme EP 覆写与 Teleport 到 body 的覆盖层全局可用。本文件只保留组件类。 */
+/* --mk-* token 全局定义已上移至 src/styles/main.css（:root）：保证体系 B 兼容映射、
+   admin 壳层杂项（原 admin-theme）与 Teleport 到 body 的覆盖层全局可用。本文件只保留组件类。 */
 
 /* 页面容器内边距 token（唯一来源）：基础档 = 原型 .view 的 20/20/48；
    响应式档位只覆写这四个 token，不再逐档重写 padding 简写——

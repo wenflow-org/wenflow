@@ -381,6 +381,22 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     expect(hits, '仍在引用阴影/动效旧令牌：' + hits.slice(0, 6).join(', ')).toEqual([]);
     expect(readFileSync(resolve(SRC, 'components/AnnouncementBanner.vue'), 'utf8')).toContain('var(--wf-shadow-raised)');
   });
+
+  it('历史过渡样式文件退场：admin-surface / admin-theme 已吸收进 main.css，不再单独 import', () => {
+    expect(existsSync(resolve(SRC, 'styles/admin-surface.css')), 'admin-surface.css 应已删除').toBe(false);
+    expect(existsSync(resolve(SRC, 'styles/admin-theme.css')), 'admin-theme.css 应已删除').toBe(false);
+    const main = readFileSync(resolve(SRC, 'styles/main.css'), 'utf8');
+    expect(main, 'main.css 仍 @import admin-surface').not.toContain("@import './admin-surface.css'");
+    expect(main, '体系 B 兼容映射未吸收').toContain('--bg-hover: #f6f9ff');
+    expect(main, '暗色别名未成对吸收').toContain('--brand-soft: rgba(91, 141, 239, 0.16)');
+    expect(main, 'admin 壳层杂项未吸收').toContain('.admin-session-validation-card');
+    expect(main, 'body.admin-route 横向裁切未吸收').toContain('body.admin-route { overflow-x: clip; }');
+    const mainTs = readFileSync(resolve(SRC, 'main.ts'), 'utf8');
+    expect(mainTs, 'main.ts 仍单独 import admin-theme.css').not.toContain('admin-theme.css');
+    const probe = readFileSync(resolve(REPO, 'frontend/scripts/wf-token-probe.mjs'), 'utf8');
+    expect(probe, 'token probe 级联模型未同步').not.toContain("file: 'admin-surface.css'");
+    expect(probe).not.toContain("file: 'admin-theme.css'");
+  });
 });
 
 describe('契约 1.2/1.3：控件单一化与数字排版（2026-12-16 核对）', () => {

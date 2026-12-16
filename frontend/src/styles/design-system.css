@@ -207,7 +207,7 @@
      过渡动画（→ tokens.css 别名层）
      原为 Fluent 曲线 cubic-bezier(.4,0,.2,1) + 150/280/400ms，
      与规范 120/200/320ms + cubic-bezier(.16,1,.3,1) 双重不符。
-     （admin-surface.css 曾把 --transition-normal 越权覆盖为 0.22s ease，
+     （原 admin-surface.css 曾把 --transition-normal 越权覆盖为 0.22s ease，
      该覆盖已随 batch C 删除。）
      --transition-slow / --transition-bounce 零消费已删（bounce 并入 normal）。
      ========================================== */
@@ -263,7 +263,7 @@
      · --neutral-* 十一档改用实测收敛的暗色坡道（-50 #202124、-100 #141415、
        -200 #36373c、-600 #afb1b6、-900 #efeff0 …）
    其余 --bg-* / --text-* / --border-* / --shadow-* 覆写保留（它们是语义角色层，
-   不在 --wf-* 别名链上），但其中被 admin-surface.css 越权覆盖的部分已在该文件登记。
+   不在 --wf-* 别名链上），原被 admin-surface.css 越权覆盖的部分现随该文件吸收进 main.css（无越权覆盖）。
    --shadow-* 的三档收敛已于 batch C 在亮/暗两块同步完成（见各自注释）。
    ========================================== */
 
