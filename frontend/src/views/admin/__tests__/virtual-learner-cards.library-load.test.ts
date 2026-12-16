@@ -10,11 +10,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
-const { openSubPageMock, cardsIndexMock, libraryInfoMock, libraryLoadMock } = vi.hoisted(() => ({
+const {
+  openSubPageMock,
+  cardsIndexMock,
+  libraryInfoMock,
+  libraryLoadMock,
+  cleanupPreviewMock,
+  cleanupExecMock,
+  batchDeleteMock,
+} = vi.hoisted(() => ({
   openSubPageMock: vi.fn(),
   cardsIndexMock: vi.fn(),
   libraryInfoMock: vi.fn(),
   libraryLoadMock: vi.fn(),
+  cleanupPreviewMock: vi.fn(),
+  cleanupExecMock: vi.fn(),
+  batchDeleteMock: vi.fn(),
 }));
 
 vi.mock('vue-router', () => ({
@@ -44,7 +55,15 @@ vi.mock('@/api/adminApi', () => ({
     cardsClone: vi.fn(),
     cardsLibraryInfo: libraryInfoMock,
     cardsLibraryLoad: libraryLoadMock,
+    cardsCleanupPreview: cleanupPreviewMock,
+    cardsCleanup: cleanupExecMock,
+    cardsBatchDelete: batchDeleteMock,
   },
+}));
+vi.mock('../useConfirm', () => ({
+  askConfirm: vi.fn(async () => true),
+  doneConfirm: vi.fn(),
+  failConfirm: vi.fn(),
 }));
 vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock('../live', async () => {
@@ -173,5 +192,45 @@ describe('卡库加载内置卡库（2026-12-04 不再预制）', () => {
     const header = w.findAll('button').map((b) => b.text())
     expect(header.some((t) => t.includes('同步预置卡库'))).toBe(false)
     w.unmount()
+  })
+
+  it('库内总数高于内置卡库时展示「旧版退场卡」提醒与清理入口，并支持批量删除选中卡', async () => {
+    libraryInfoMock.mockImplementation(async () => ({ data: { data: { available: true, total: 60 } } }));
+    cardsIndexMock.mockImplementation(async () => ({
+      data: {
+        data: {
+          cards: [
+            {
+              profileId: 'p-1', userId: null, cardKey: 'golden-1', name: '卡一',
+              goal: '目标一', opening: '开场白一', knowledgeLevel: 'beginner', tags: ['A'], preset: false, sourceKind: 'synthetic', email: null,
+            },
+            {
+              profileId: 'p-2', userId: null, cardKey: 'golden-2', name: '卡二',
+              goal: '目标二', opening: '开场白二', knowledgeLevel: 'intermediate', tags: ['B'], preset: false, sourceKind: 'synthetic', email: null,
+            },
+          ],
+          summary: { total: 100, builtin: 0, custom: 0, derived: 0 },
+        },
+      },
+    }));
+    batchDeleteMock.mockResolvedValue({ data: { data: { deleted: ['p-1'], skipped: [], errors: [] } } });
+
+    const w = await mountPage();
+    expect(w.text()).toContain('当前库内共 100 张卡，现行内置卡库为 60 张');
+
+    // 进入批量模式并选中第一张卡，触发批量删除
+    const pickBtn = w.findAll('button').find((b) => b.text() === '批量选择');
+    expect(pickBtn).toBeDefined();
+    await pickBtn!.trigger('click');
+    const checkbox = w.find('.vlc-card__pick input[type="checkbox"]');
+    await checkbox.setValue(true);
+    await flushPromises();
+
+    const batchDelBtn = w.findAll('button').find((b) => b.text() === '批量删除');
+    expect(batchDelBtn).toBeDefined();
+    await batchDelBtn!.trigger('click');
+    await flushPromises();
+    expect(batchDeleteMock).toHaveBeenCalledWith(['p-1']);
+    w.unmount();
   })
 })

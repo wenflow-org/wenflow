@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../card-library-load.service';
+import { getBundledCardLibraryInfo, getBundledCardKeys, loadBundledCardLibrary } from '../card-library-load.service';
 import { importCards } from '../card-import.service';
 
 jest.mock('../card-import.service', () => ({ importCards: jest.fn() }));
@@ -75,5 +75,20 @@ describe('loadBundledCardLibrary', () => {
     expect(mockImportCards).not.toHaveBeenCalled();
     expect(report.parseError).toContain('精简部署');
     expect(report.summary).toBeNull();
+  });
+
+  it('显式传 { update: true } 时覆盖同步内置卡库', async () => {
+    mockImportCards.mockResolvedValue({ parseError: null, results: [], summary: { total: 2, created: 0, updated: 2, skipped: 0, failed: 0 } });
+    const report = await loadBundledCardLibrary(tempFile(JSON.stringify({ cards: CARDS })), { update: true });
+
+    const [, , opts] = mockImportCards.mock.calls[0];
+    expect(opts).toEqual({ enrich: false, update: true });
+    expect(report.summary?.updated).toBe(2);
+  });
+
+  it('getBundledCardKeys 解析内置 cardKey 集合，文件缺失返回空集', () => {
+    const keys = getBundledCardKeys(tempFile(JSON.stringify({ cards: CARDS })));
+    expect(keys).toEqual(new Set(['golden-a', 'frontier-b']));
+    expect(getBundledCardKeys(missingFile()).size).toBe(0);
   });
 });

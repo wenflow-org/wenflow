@@ -45,13 +45,44 @@
           class="mk-btn mk-btn--sm mk-btn--quiet"
           :title="`把内置卡库里卡库还缺的 ${libraryInfo.total} 张补齐：已有的跳过，重复点不会产生重复卡`"
           :disabled="libraryLoading"
-          @click="doLoadLibrary"
+          @click="doLoadLibrary()"
         >
           <!-- 忙碌态走共用 <MkLoading inline>（规则 5）：按钮内手写「加载中…」会被守卫拦下，
                MkLoading 的根节点是 span，正是为放进 button 承载忙碌态而定的 -->
           <MkLoading v-if="libraryLoading" inline text="同步中…" />
           <template v-else>同步预置卡库</template>
         </button>
+        <!-- 低频管理动作收进 ⋯ 更多（2026-12-16）：覆盖刷新内置卡库 / 清理或清空卡表。
+             空库时仅在内置库可用时提供入口，有卡时始终可清理旧卡或清表重建。 -->
+        <div v-if="wallCards.length || libraryInfo?.available" class="mk-menu vlc-more">
+          <button
+            type="button"
+            class="mk-menu__btn"
+            aria-label="卡库维护菜单"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            @click.stop="toggleMenu('cards-lib')"
+          >⋯</button>
+          <div v-if="menuOpen" class="mk-menu__pop" role="menu" aria-label="卡库维护菜单" :style="popStyle" @click.stop>
+            <button
+              v-if="libraryInfo?.available && wallCards.length"
+              type="button"
+              class="mk-menu__item"
+              role="menuitem"
+              :disabled="libraryLoading"
+              title="按当前内置卡库覆盖刷新同 cardKey 身份卡的人设、故事池与随卡资料"
+              @click="doOverwriteSync"
+            >覆盖刷新内置卡库</button>
+            <button
+              v-if="wallCards.length"
+              type="button"
+              class="mk-menu__item mk-menu__item--danger"
+              role="menuitem"
+              title="按范围清理历史旧卡，或清空全部无实例身份卡"
+              @click="openCleanup('all')"
+            >清理 / 清空卡库…</button>
+          </div>
+        </div>
       </template>
     </MkPageHead>
 
@@ -126,6 +157,14 @@
         <!-- 真路由跳转用 RouterLink（2026-11-02）：此前是 href="#" + @click.prevent，假地址——
              中键打不开新标签、悬停看不到落点、读屏读到的是「#」 -->
         <RouterLink to="/admin/virtual-learners" class="mk-link">去虚拟学习者 →</RouterLink>
+      </div>
+      <!-- 卡库总数多于内置卡库总数时（如老库仍留着 100 张旧卡，现行内置仅 60 张），提示可一键清理旧版退场卡并同步 -->
+      <div v-if="hasExtraStaleNotice" class="vlc-created mk-alert mk-alert--info" role="status">
+        <span>当前库内共 {{ summary?.total }} 张卡，现行内置卡库为 {{ libraryInfo?.total }} 张（可能留有旧版退场卡）。</span>
+        <span class="vlc-stale-acts">
+          <button type="button" class="mk-link" @click="openCleanup('stale_bundled', true)">一键清理旧卡并同步 →</button>
+          <button type="button" class="mk-link vlc-stale-close" @click="staleNoticeDismissed = true">知道了</button>
+        </span>
       </div>
 
       <!-- 卡墙加载态：用 MkSkeleton variant="cards" 原语（表格骨架自带 .mk-card 边框会与
@@ -381,6 +420,12 @@
       <button type="button" class="mk-link mk-batchbar__cancel" @click="exitPickMode">取消选择</button>
       <button
         type="button"
+        class="mk-btn mk-btn--danger"
+        :disabled="batchDeleting"
+        @click="doBatchDelete"
+      >{{ batchDeleting ? '删除中…' : '批量删除' }}</button>
+      <button
+        type="button"
         class="mk-btn mk-btn--primary"
         @click="openDerive"
       >派生学习者</button>
@@ -390,6 +435,8 @@
     <VirtualLearnerCreate ref="produceRef" @produced="onProduced" />
     <!-- 从卡创建虚拟学习者（身份池主操作） -->
     <CardDeriveDialog ref="deriveRef" @created="onDerived" />
+    <!-- 卡库清理 / 清空卡表（按范围干跑预览 + 可选重同步） -->
+    <CardLibraryCleanupModal ref="cleanupRef" @done="onCleaned" />
   </div>
 </template>
 
@@ -408,11 +455,14 @@ import MkSubTabs from '@/components/mk/MkSubTabs.vue'
 import Pagination from './Pagination.vue'
 import VirtualLearnerCreate from './VirtualLearnerCreate.vue'
 import CardDeriveDialog from './CardDeriveDialog.vue'
+import CardLibraryCleanupModal, { type CardCleanupScope } from './CardLibraryCleanupModal.vue'
 import { cardDisplayTitle, shortCardKey, cardTier, compareTier, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText } from './cardDisplay'
 import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
 import { plainMathText } from './plainText'
 import { openSubPage } from './store'
 import { errMsg, liveRefreshSeq } from './live'
+import { askConfirm } from './useConfirm'
+import { useRowMenu } from './useRowMenu'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
 
@@ -733,6 +783,7 @@ interface BundledLibraryLoadResult {
 
 const libraryLoading = ref(false)
 const libraryInfo = ref<BundledLibraryInfo | null>(null)
+const staleNoticeDismissed = ref(false)
 /** 预置卡库是否还有缺口（2026-12-05 走查）：库内卡数已达到预置总量时，
  *  「同步预置卡库」常驻顶栏只是误触风险（它做的是幂等补缺，没有缺口就没有意义）。
  *  数量取自索引 summary 的 total（与预置总数同口径：一张卡一行）。 */
@@ -741,6 +792,36 @@ const libraryNeedsSync = computed(() => {
   if (!total) return false
   return (summary.value?.total ?? 0) < total
 })
+/** 库内总数明显超过内置卡库总数（如升级精简后库里还留着老版退场卡）时给出温和梳理提示 */
+const hasExtraStaleNotice = computed(() => {
+  const total = libraryInfo.value?.total ?? 0
+  if (!libraryInfo.value?.available || !total || staleNoticeDismissed.value) return false
+  return (summary.value?.total ?? 0) > total
+})
+
+const { menuOpen, toggleMenu, closeMenu, popStyle } = useRowMenu()
+const cleanupRef = ref<InstanceType<typeof CardLibraryCleanupModal> | null>(null)
+function openCleanup(scope: CardCleanupScope = 'all', resyncDefault = false) {
+  closeMenu()
+  cleanupRef.value?.open(scope, resyncDefault)
+}
+function onCleaned() {
+  exitPickMode()
+  void loadIndex()
+}
+
+async function doOverwriteSync() {
+  closeMenu()
+  const total = libraryInfo.value?.total ?? 0
+  const ok = await askConfirm({
+    title: '覆盖刷新内置卡库',
+    message: `将用当前内置卡库（${total} 张）覆盖更新同 cardKey 身份卡的人设、故事池与随卡资料（已有卡若被改过将被覆盖）。`,
+    confirmText: '覆盖刷新',
+    danger: false,
+  })
+  if (!ok) return
+  await doLoadLibrary(true)
+}
 
 async function loadLibraryInfo() {
   try {
@@ -753,14 +834,15 @@ async function loadLibraryInfo() {
   }
 }
 
-async function doLoadLibrary() {
+async function doLoadLibrary(update = false) {
   libraryLoading.value = true
   try {
-    const res = await adminVirtualLearnersApi.cardsLibraryLoad()
+    const res = await adminVirtualLearnersApi.cardsLibraryLoad(update ? { update: true } : undefined)
     const d = (res.data?.data ?? res.data) as BundledLibraryLoadResult | undefined
     const s = d?.summary
+    const updatedPart = s?.updated ? ` · 更新 ${s.updated}` : ''
     const message = s
-      ? `内置卡库已加载：新增 ${s.created} · 跳过 ${s.skipped}${s.failed ? ` · 失败 ${s.failed}` : ''}`
+      ? `内置卡库已加载：新增 ${s.created}${updatedPart} · 跳过 ${s.skipped}${s.failed ? ` · 失败 ${s.failed}` : ''}`
       : '内置卡库已加载'
     if (s?.failed) toast.warning(message)
     else toast.success(message)
@@ -985,6 +1067,41 @@ function openDeriveFor(c: { profileId: string }) {
 
 /** 创建成功：清勾选 + 回刷，并在卡墙顶部留一条持久结果条（实例不在卡墙上，
  *  toast 一闪而过后人找不到刚建的去哪了）。 */
+const batchDeleting = ref(false)
+async function doBatchDelete() {
+  const ids = [...selected.value]
+  if (!ids.length || batchDeleting.value) return
+  const ok = await askConfirm({
+    title: '删除选中身份卡',
+    message: `确认删除选中的 ${ids.length} 张身份卡？\n仅会删除无账号且未派生实例的卡，随卡资料一并删除，不可撤销。`,
+    confirmText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  batchDeleting.value = true
+  try {
+    const res = await adminVirtualLearnersApi.cardsBatchDelete(ids)
+    const d = (res.data?.data ?? res.data ?? {}) as {
+      deleted?: string[]
+      skipped?: Array<{ profileId: string; reason: string }>
+      errors?: Array<{ profileId: string; error: string }>
+    }
+    const delN = d.deleted?.length ?? 0
+    const skipN = d.skipped?.length ?? 0
+    const errN = d.errors?.length ?? 0
+    const msg = `已删除 ${delN} 张卡${skipN ? ` · 受保护跳过 ${skipN} 张` : ''}${errN ? ` · 失败 ${errN} 张` : ''}`
+    if (errN) toast.warning(msg)
+    else if (delN > 0) toast.success(msg)
+    else toast.info(msg)
+    exitPickMode()
+    await loadIndex()
+  } catch (e) {
+    toast.error(errMsg(e) || '批量删除失败')
+  } finally {
+    batchDeleting.value = false
+  }
+}
+
 const lastCreated = ref(0)
 function onDerived(created: Array<{ profileId: string }>) {
   lastCreated.value = created.length
@@ -1333,4 +1450,7 @@ watch(liveRefreshSeq, () => {
 .vlc-empty__alt {
   margin-top: 4px;
 }
+.vlc-more { margin-left: 2px; }
+.vlc-stale-acts { display: inline-flex; align-items: center; gap: var(--wf-space-3); flex-wrap: wrap; }
+.vlc-stale-close { color: var(--mk-muted); }
 </style>

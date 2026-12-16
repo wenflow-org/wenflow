@@ -211,6 +211,16 @@
           <div class="cd-story__meta">
             <span v-for="b in storyMeta(s)" :key="b.text" class="mk-badge mk-badge--muted" :title="b.title">{{ b.text }}</span>
           </div>
+          <details v-if="hasStoryDeep(s)" class="cd-story__deep">
+            <summary>故事大纲、隐藏误区与披露计划</summary>
+            <div class="cd-story__deep-body">
+              <p v-if="s.storyOutline"><b>故事大纲：</b>{{ plainMathText(s.storyOutline) }}</p>
+              <p v-if="s.triggerEvent"><b>触发事件：</b>{{ plainMathText(s.triggerEvent) }}</p>
+              <p v-if="s.misdiagnosis"><b>典型误诊：</b>{{ plainMathText(s.misdiagnosis) }}</p>
+              <p v-if="s.hiddenDetails?.length"><b>隐藏细节：</b>{{ s.hiddenDetails.map((x) => plainMathText(x)).join('；') }}</p>
+              <p v-if="s.disclosurePlan && Object.keys(s.disclosurePlan).length"><b>披露计划：</b>{{ formatDisclosure(s.disclosurePlan) }}</p>
+            </div>
+          </details>
         </article>
         <!-- 后台生成态（2026-12-01）：入库秒回后故事在服务端异步生成。
              三种状态各有明确出口，不再用「无故事池。」把「还没生成」读成「没有」。 -->
@@ -375,7 +385,12 @@ interface CardDetail {
   stories: Array<{
     title: string | null
     opening: string | null
+    storyOutline?: string | null
+    triggerEvent?: string | null
     followUps: string[]
+    hiddenDetails?: string[]
+    misdiagnosis?: string | null
+    disclosurePlan?: Record<string, unknown> | null
     domain: string | null
     intentType: string | null
     schoolAnchor: string | null
@@ -591,9 +606,9 @@ const cardKeyText = computed(() => {
    现在按信息角色拆成：基础属性 4 列网格 / 叙事通栏 / 心理与表达 + 学习机制双栏 / 其余档案。
    标签只认后端 PERSONA_FACT_LABELS 的中文名；没有的字段自然不占位。 */
 const BASIC_LABELS = ['年龄', '职业', '教育背景', '学习风格', '学习风格偏好', '动机类型', '可用时间', '技术熟练度', '数字素养'] as const
-const NARRATIVE_LABELS = ['背景', '既往尝试'] as const
-const PSYCH_LABELS = ['核心性格', '沟通风格', '动机', '动机取向', '情绪基线', '复原力模式', '抗辩模式'] as const
-const LEARN_LABELS = ['自我认知模式', '元认知档案', '认知负荷容忍', '自我调节风格', '求助模式', '记忆修复模式', '计划执行力', '过载反应'] as const
+const NARRATIVE_LABELS = ['背景', '既往尝试', '口语原话样本'] as const
+const PSYCH_LABELS = ['核心性格', '表达与性格六维', '沟通风格', '动机', '动机取向', '情绪基线', '复原力模式', '抗辩模式'] as const
+const LEARN_LABELS = ['自我认知模式', '元认知档案', '认知负荷容忍', '自我调节风格', '求助模式', '记忆修复模式', '计划执行力', '过载反应', '已有基础', '卡点概念', '典型踩坑模式'] as const
 
 const allPersonaFacts = computed(() => d.value?.personaFacts || [])
 const factMap = computed(() => new Map(allPersonaFacts.value.map((f) => [f.label, f])))
@@ -770,11 +785,36 @@ function storyMeta(s: CardDetail['stories'][number]): Array<{ text: string; titl
     // horizon 是「周期」的自然语言写法，horizonDays 是同一个量的天数——两句一起说就是复读
     if (k === 'horizonDays' && hasHorizon) continue
     if (k === 'horizon') { out.push({ text: `周期：${String(v)}`, title: '周期' }); continue }
+    if (k === 'deadline' && typeof v === 'object') {
+      const dl = v as Record<string, unknown>
+      const dlText = [dl.text, dl.daysLeft != null ? `剩${dl.daysLeft}天` : dl.date].filter(Boolean).join(' · ')
+      if (dlText) out.push({ text: `截止：${dlText}`, title: `硬截止约束（${dl.kind || 'deadline'}）` })
+      continue
+    }
     const meta = BUDGET_LABEL[k]
-    if (!meta) { out.push({ text: `${k} ${String(v)}`, title: k }); continue }
+    if (!meta) { out.push({ text: `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`, title: k }); continue }
     out.push({ text: `${meta.label} ${String(v)}${meta.unit}`, title: `${meta.label}：${String(v)}${meta.unit}` })
   }
   return out
+}
+function hasStoryDeep(s: CardDetail['stories'][number]): boolean {
+  return !!(
+    s.storyOutline
+    || s.triggerEvent
+    || s.misdiagnosis
+    || (s.hiddenDetails && s.hiddenDetails.length)
+    || (s.disclosurePlan && Object.keys(s.disclosurePlan).length)
+  )
+}
+function formatDisclosure(plan: Record<string, unknown>): string {
+  const parts: string[] = []
+  if (plan.idealProbe) parts.push(`理想探针：${String(plan.idealProbe)}`)
+  if (plan.turnToReveal) parts.push(`第 ${String(plan.turnToReveal)} 轮浮出`)
+  if (Array.isArray(plan.stages) && plan.stages.length) {
+    parts.push(`阶段规则：${plan.stages.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' / ')}`)
+  }
+  if (!parts.length) return JSON.stringify(plan)
+  return plainMathText(parts.join('；'))
 }
 function materialIcon(kind: string): string {
   const map: Record<string, string> = { book: '书', course: '课', syllabus: '纲', note: '记' }
@@ -980,4 +1020,11 @@ watch(liveRefreshSeq, () => { void load() })
   word-break: break-all;
 }
 .mono { font-family: var(--mk-mono); }
+.cd-story__deep { margin-top: 4px; font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.cd-story__deep summary { cursor: pointer; user-select: none; color: var(--mk-blue-text); }
+.cd-story__deep-body {
+  display: grid; gap: 4px; margin-top: 6px; padding: 8px 10px;
+  border-radius: var(--wf-radius-md); background: var(--mk-surface-2); color: var(--mk-ink);
+}
+.cd-story__deep-body p { margin: 0; line-height: 1.5; }
 </style>

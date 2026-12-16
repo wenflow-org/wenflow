@@ -1,7 +1,13 @@
 /**
  * 卡库删除守卫（2026-12-12）：只删无账号、未被派生的自建/导入模板卡。
  */
-import { CardDeleteError, CardLibraryAdminService, assertCardDeletable } from '../card-library-admin.service';
+import {
+  CardDeleteError,
+  CardLibraryAdminService,
+  assertCardDeletable,
+  selectLibraryClearTargets,
+  type CardAdminRow,
+} from '../card-library-admin.service';
 import type { CascadeDeleteManifest } from '../virtual-cleanup.service';
 
 const base = {
@@ -71,5 +77,106 @@ describe('CardLibraryAdminService.deleteCustomCard', () => {
     });
     await expect(service.deleteCustomCard('card-1')).rejects.toMatchObject({ statusCode: 409 });
     expect(cleanup.cascadeDeleteProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('selectLibraryClearTargets & CardLibraryAdminService 清理/批量删除', () => {
+  const synthCurrent: CardAdminRow = {
+    id: 'c-syn-keep',
+    userId: null,
+    presetKey: null,
+    source: 'synthetic',
+    profile: JSON.stringify({ cardKey: 'golden-a', isSyntheticSource: true, personaSeed: { nickname: '新卡A', scenarioCard: { sourceKind: 'synthetic' } } }),
+  };
+  const synthStale: CardAdminRow = {
+    id: 'c-syn-old',
+    userId: null,
+    presetKey: null,
+    source: 'synthetic',
+    profile: JSON.stringify({ cardKey: 'golden-B08-retired', isSyntheticSource: true, personaSeed: { nickname: '退场旧卡', scenarioCard: { sourceKind: 'synthetic' } } }),
+  };
+  const customFree: CardAdminRow = {
+    id: 'c-cus-free',
+    userId: null,
+    presetKey: null,
+    source: 'custom',
+    profile: JSON.stringify({ cardKey: 'custom-1', personaSeed: { nickname: '自建无实例卡' } }),
+  };
+  const customProtected: CardAdminRow = {
+    id: 'c-cus-prot',
+    userId: null,
+    presetKey: null,
+    source: 'custom',
+    profile: JSON.stringify({ cardKey: 'custom-2', personaSeed: { nickname: '已被派生卡' } }),
+  };
+  const derivedInst: CardAdminRow = {
+    id: 'inst-1',
+    userId: 'u-inst-1',
+    presetKey: null,
+    source: 'custom',
+    profile: JSON.stringify({ cardKey: 'vl-inst', derivedFrom: { profileId: 'c-cus-prot' } }),
+  };
+  const builtinPreset: CardAdminRow = {
+    id: 'preset-1',
+    userId: null,
+    presetKey: 'p-1',
+    source: 'builtin',
+    profile: JSON.stringify({ cardKey: 'preset-1' }),
+  };
+
+  const rows = [synthCurrent, synthStale, customFree, customProtected, derivedInst, builtinPreset];
+  const bundledKeys = new Set(['golden-a']);
+
+  it('按 scope 精准区分可清除与受派生实例保护的卡', () => {
+    const all = selectLibraryClearTargets(rows, { scope: 'all', bundledKeys });
+    expect(all.totalTemplateCards).toBe(4);
+    expect(all.deletable.map((x) => x.profileId)).toEqual(['c-syn-keep', 'c-syn-old', 'c-cus-free']);
+    expect(all.protectedCards.map((x) => x.profileId)).toEqual(['c-cus-prot']);
+
+    const stale = selectLibraryClearTargets(rows, { scope: 'stale_bundled', bundledKeys });
+    expect(stale.deletable.map((x) => x.profileId)).toEqual(['c-syn-old']);
+
+    const custom = selectLibraryClearTargets(rows, { scope: 'custom', bundledKeys });
+    expect(custom.deletable.map((x) => x.profileId)).toEqual(['c-cus-free']);
+    expect(custom.protectedCards.map((x) => x.profileId)).toEqual(['c-cus-prot']);
+  });
+
+  it('clearCards 只清理 deletable 并将受保护卡计入 skippedProtectedCount', async () => {
+    const cascadeDeleteProfile = jest.fn(async (id: string) => ({ profileId: id } as CascadeDeleteManifest));
+    const service = new CardLibraryAdminService({
+      profiles: {
+        findUnique: async () => null,
+        count: async () => 0,
+        findMany: async () => rows,
+      },
+      cleanup: { cascadeDeleteProfile },
+      getBundledKeys: () => bundledKeys,
+    });
+
+    const out = await service.clearCards('all', { adminId: 'a1' });
+    expect(out.deletedCount).toBe(3);
+    expect(out.skippedProtectedCount).toBe(1);
+    expect(cascadeDeleteProfile).toHaveBeenCalledTimes(3);
+    expect(out.deletedIds).toEqual(['c-syn-keep', 'c-syn-old', 'c-cus-free']);
+  });
+
+  it('batchDeleteCards 放行可删模板卡并跳过受保护/实例卡', async () => {
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const cascadeDeleteProfile = jest.fn(async (id: string) => ({ profileId: id } as CascadeDeleteManifest));
+    const service = new CardLibraryAdminService({
+      profiles: {
+        findUnique: async (args: unknown) => byId.get((args as { where: { id: string } }).where.id) ?? null,
+        count: async (args: unknown) => {
+          const contains = ((args as { where: { profile: { contains: string } } }).where.profile.contains);
+          return contains.includes('c-cus-prot') ? 1 : 0;
+        },
+      },
+      cleanup: { cascadeDeleteProfile },
+    });
+
+    const out = await service.batchDeleteCards(['c-cus-free', 'c-cus-prot', 'derived-missing']);
+    expect(out.deleted).toEqual(['c-cus-free']);
+    expect(out.skipped.map((x) => x.profileId)).toEqual(['c-cus-prot', 'derived-missing']);
+    expect(out.errors).toEqual([]);
   });
 });

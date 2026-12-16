@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { parseCardDocument, validateCard, resolveCardKey, ensureCardKey, buildCardWallEntries, buildCardTaskGroups, storyIdOf, cleanDisplayName, deriveCardNickname, stripWaveTags, mergeEnrichedPersonaSeed, cardOwnerKey, cardToProfile, type LearnerCard } from '../card-import.service';
 
 function emptyIndex() {
@@ -432,7 +434,7 @@ describe('card-import：buildCardTaskGroups / storyIdOf（派生前勾任务的�
       ],
     }),
     tags: null, learningGoal: '机器学习基础', knowledgeLevel: 'beginner',
-    knownConcepts: null, struggleConcepts: null, presetKey: null, notes: null, createdAt: new Date(),
+    knownConcepts: null, struggleConcepts: null, personalityTraits: null, presetKey: null, notes: null, createdAt: new Date(),
     // users.name / email 在 Prisma schema 里非空（关联账号必有），夹具不能用 null 蒙混
     users: { name: '甲', email: 'jia@example.com' },
     ...over,
@@ -554,5 +556,108 @@ describe('card-import：validateCard 的时间口径', () => {
   it('普通卡 cardToProfile 默认 expectPlan=true（存量卡行为不变）', () => {
     const profile = cardToProfile(card()) as { personaSeed: { scenarioCard: { expectPlan: boolean } } };
     expect(profile.personaSeed.scenarioCard.expectPlan).toBe(true);
+  });
+
+  it('富人设与双层故事字段（personalityTraits / hiddenDetails / disclosurePlan / stories[]）无损保留并抬升到顶层', () => {
+    const richCard: LearnerCard = {
+      ...card(),
+      knowledgeLevel: 'intermediate',
+      persona: {
+        nameHint: '大二工科生小林',
+        age: 19,
+        occupation: '本科二年级学生',
+        background: '线性代数能算矩阵乘法但证明题卡壳',
+        availableTime: 'moderate',
+        cognitiveLoadTolerance: 'low',
+        overloadReaction: '一次给超过两个定义就会愣住要求退回上一步',
+        personalityTraits: {
+          verbosity: 'terse',
+          enthusiasm: 'normal',
+          confusionStyle: 'hinting',
+          patience: 'normal',
+          questionStyle: 'clarifying',
+          emotionalRange: 'flat',
+        },
+        knownConcepts: ['矩阵乘法', '行列式展开'],
+        struggleConcepts: ['向量组秩', '线性相关几何意义'],
+      },
+      story: {
+        title: '向量组秩的几何意义',
+        sourceType: 'study',
+        storyOutline: '期末统考前做证明题毫无头绪',
+        triggerEvent: '昨晚刷真题连错三道证明',
+        visibleOpening: '我行列式都会算，一到证明向量组线性相关就完全不知道从哪下手。',
+        followUps: ['能算出矩阵的秩，但不知道秩和方程组解有什么关系。', '能自己讲清楚证明题为什么这么设。', '只有周末能整块学，平时每次最多半小时。'],
+        hiddenDetails: ['只背过极大无关组定义，从没画过二维三维投影'],
+        misdiagnosis: '以为是多刷几套证明题模板就能过',
+        pressurePoints: ['被直接抛一堆抽象定理'],
+        behaviorHooks: ['先问具体二维例子'],
+        disclosurePlan: { opening: '直接问证明题怎么下手', idealProbe: '先问秩和方程组解空间的关系' },
+        goalSeed: { domain: '线性代数前四章', budget: { dailyMinutes: 30, horizonDays: 30, expectedHours: 6 } },
+      },
+      stories: [
+        {
+          id: 'story-1',
+          title: '向量组秩的几何意义',
+          visibleOpening: '我行列式都会算，一到证明向量组线性相关就完全不知道从哪下手。',
+          hiddenDetails: ['只背过极大无关组定义'],
+          goalSeed: { domain: '线性代数前四章', budget: { dailyMinutes: 30, horizonDays: 30, expectedHours: 6 } },
+        },
+        {
+          id: 'story-2',
+          title: '特征值与相似对角化衔接',
+          visibleOpening: '前面秩刚理顺，特征值这章又把几何意义搞丢了。',
+          goalSeed: { domain: '特征值与二次型', budget: { dailyMinutes: 30, horizonDays: 21, expectedHours: 4 } },
+        },
+      ],
+    };
+    const profile = cardToProfile(richCard) as Record<string, unknown>;
+    expect(profile.cognitiveLoadTolerance).toBe('low');
+    expect(profile.personalityTraits).toEqual(richCard.persona?.personalityTraits);
+    expect(profile.overloadReaction).toBe('一次给超过两个定义就会愣住要求退回上一步');
+    expect(profile.knownConcepts).toEqual(['矩阵乘法', '行列式展开']);
+    const pool = profile.storyPool as Array<Record<string, unknown>>;
+    expect(pool).toHaveLength(2);
+    expect(pool[0].hiddenDetails).toEqual(['只背过极大无关组定义']);
+    expect(pool[1].id).toBe('story-2');
+    expect(pool[1].title).toBe('特征值与相似对角化衔接');
+  });
+});
+
+describe('系统内置 60 张认知体系卡库文档全量校验', () => {
+  const CARDS_DIR = path.resolve(__dirname, '../../../../../../virtual-learners/cards');
+
+  it('golden-100 (36) / frontier-100 (24) / virtual-learners-200 (60) 全量通过 validateCard 且无非合成告警', () => {
+    const goldenRaw = fs.readFileSync(path.join(CARDS_DIR, 'golden-100.json'), 'utf8');
+    const frontierRaw = fs.readFileSync(path.join(CARDS_DIR, 'frontier-100.json'), 'utf8');
+    const allRaw = fs.readFileSync(path.join(CARDS_DIR, 'virtual-learners-200.json'), 'utf8');
+
+    const golden = parseCardDocument(goldenRaw, 'json');
+    const frontier = parseCardDocument(frontierRaw, 'json');
+    const all = parseCardDocument(allRaw, 'json');
+
+    expect(golden.parseError).toBeUndefined();
+    expect(frontier.parseError).toBeUndefined();
+    expect(all.parseError).toBeUndefined();
+    expect(golden.cards).toHaveLength(36);
+    expect(frontier.cards).toHaveLength(24);
+    expect(all.cards).toHaveLength(60);
+
+    const reports = all.cards.map((c) => validateCard(c, emptyIndex()));
+    const errors = reports.filter((r) => r.errors.length > 0);
+    const unexpectedWarnings = reports.filter((r) => r.warnings.some((w) => !w.includes('合成来源')));
+    expect(errors).toEqual([]);
+    expect(unexpectedWarnings).toEqual([]);
+
+    // 确认每张卡均可正常转成完整 profile 且无损保留人设行为字段与多阶段故事池
+    for (const c of all.cards) {
+      const profile = cardToProfile(c) as Record<string, unknown>;
+      expect(profile.personalityTraits).toBeDefined();
+      expect(profile.cognitiveLoadTolerance).toBeDefined();
+      expect(Array.isArray(profile.storyPool)).toBe(true);
+      if (c.eval?.expect !== 'triage') {
+        expect(c.eval?.expect).not.toBe('answer_only');
+      }
+    }
   });
 });

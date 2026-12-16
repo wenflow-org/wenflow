@@ -57,21 +57,49 @@ export function getBundledCardLibraryInfo(filePath: string = BUNDLED_CARDS_FILE)
   }
 }
 
+/** 读取内置卡库里的 cardKey 集合（用于检测历史退场旧卡）；文件缺失时返回空集合。 */
+export function getBundledCardKeys(filePath: string = BUNDLED_CARDS_FILE): Set<string> {
+  const { content } = readBundledCards(filePath);
+  if (!content) return new Set();
+  try {
+    const doc = JSON.parse(content) as unknown;
+    const cards = Array.isArray(doc)
+      ? doc
+      : (doc && typeof doc === 'object' && Array.isArray((doc as { cards?: unknown }).cards)
+        ? (doc as { cards: unknown[] }).cards
+        : []);
+    const keys = new Set<string>();
+    for (const item of cards) {
+      const k = item && typeof item === 'object' ? (item as { cardKey?: unknown }).cardKey : null;
+      if (typeof k === 'string' && k.trim()) keys.add(k.trim());
+    }
+    return keys;
+  } catch {
+    return new Set();
+  }
+}
+
 /**
- * 加载内置卡库（幂等补缺）。返回 importCards 的完整结果，前端据此报「新增 / 跳过 / 失败」。
- * 文件缺失或解析失败时返回 parseError，由路由转成 4xx，让「没有可加载的卡库」是一个明确结果。
+ * 加载内置卡库（默认 update=false 幂等补缺；显式传 update=true 时覆盖刷新已存在同 cardKey 卡）。
+ * 返回 importCards 的完整结果，前端据此报「新增 / 更新 / 跳过 / 失败」。
  */
-export async function loadBundledCardLibrary(filePath: string = BUNDLED_CARDS_FILE) {
+export async function loadBundledCardLibrary(
+  filePath: string = BUNDLED_CARDS_FILE,
+  opts: { update?: boolean } = {},
+) {
   const { content, reason } = readBundledCards(filePath);
   if (!content) {
     return { parseError: reason || '未找到内置卡库文件', results: [], summary: null };
   }
-  const report = await importCards(content, 'json', { enrich: false, update: false });
+  const update = opts.update === true;
+  const report = await importCards(content, 'json', { enrich: false, update });
   logger.info('[card-library] 内置卡库加载完成', {
     file: filePath,
+    update,
     parseError: report.parseError || null,
     total: report.summary?.total ?? null,
     created: report.summary?.created ?? null,
+    updated: report.summary?.updated ?? null,
     skipped: report.summary?.skipped ?? null,
     failed: report.summary?.failed ?? null
   });

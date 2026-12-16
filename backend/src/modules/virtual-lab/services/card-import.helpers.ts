@@ -19,6 +19,30 @@ export interface LearnerCardMaterial {
   outline?: string[];
 }
 
+export interface LearnerCardStory {
+  id?: string;
+  title?: string;
+  sourceType?: string;
+  storyOutline?: string;
+  triggerEvent?: string;
+  visibleOpening?: string;
+  followUps?: string[];
+  hiddenDetails?: string[];
+  misdiagnosis?: string;
+  pressurePoints?: string[];
+  behaviorHooks?: string[];
+  problemKnowledge?: Record<string, unknown>;
+  disclosurePlan?: Record<string, unknown>;
+  /**
+   * 场景锚。`goalSeed.budget` 的时间字段分两层（2026-12-10 时间模型）：
+   *   - 参考量（学习者自报，估不准，只喂 Goal 开场当估摸说）：
+   *     `expectedHours` 内容体量、`dailyMinutes` 日常可用、`horizonDays` 日历窗口；
+   *   - 硬约束（可选，确定且拖不得）：`deadline { kind: exam|deadline|usage|none, text, date, daysLeft }`。
+   * 参考量与窗口容量不必相等；只有「内容体量 > 窗口容量」才算排不进的告警。
+   */
+  goalSeed?: Record<string, unknown>;
+}
+
 export interface LearnerCard {
   cardKey: string;
   version?: number;
@@ -34,19 +58,9 @@ export interface LearnerCard {
   nickname?: string;
   account?: { displayName?: string; emailPrefix?: string };
   persona?: Record<string, unknown>;
-  story?: {
-    visibleOpening?: string;
-    followUps?: string[];
-    /**
-     * 场景锚。`goalSeed.budget` 的时间字段分两层（2026-12-10 时间模型）：
-     *   - 参考量（学习者自报，估不准，只喂 Goal 开场当估摸说）：
-     *     `expectedHours` 内容体量、`dailyMinutes` 日常可用、`horizonDays` 日历窗口；
-     *   - 硬约束（可选，确定且拖不得）：`deadline { kind: exam|deadline|usage|none, text, date, daysLeft }`。
-     * 参考量与窗口容量不必相等；只有「内容体量 > 窗口容量」才算排不进的告警。
-     */
-    goalSeed?: Record<string, unknown>;
-    title?: string;
-  };
+  story?: LearnerCardStory;
+  /** 可选多故事轨（如跨日/长程连续故事）；缺省时按单故事 [story] 导入 */
+  stories?: LearnerCardStory[];
   source?: { kind?: 'web' | 'synthetic'; ref?: string; note?: string };
   tags?: string[];
   knowledgeLevel?: string;
@@ -61,7 +75,7 @@ export interface LearnerCard {
    * 评测标注（只在文件里供跑批脚本使用，不进入运行时上下文）。
    * `expect='triage'` 的分诊负样本应同时声明 `story.goalSeed.expectPlan=false`（校验会提醒）。
    */
-  eval?: { expect?: string; group?: string; focus?: string; label?: string; webSource?: unknown };
+  eval?: { expect?: string; group?: string; focus?: string; label?: string; tier?: string; targetCapabilities?: string[]; webSource?: unknown; simScript?: unknown };
 }
 
 export interface CardReport {
@@ -195,14 +209,61 @@ export function validateCard(card: LearnerCard, existing: { byKey: Map<string, s
   return { cardKey: key || null, status: warnings.length ? 'warn' : 'ok', errors, warnings };
 }
 
+const LIFTED_PERSONA_FIELDS = [
+  'availableTime',
+  'cognitiveLoadTolerance',
+  'personalityTraits',
+  'overloadReaction',
+  'emotionalBaseline',
+  'emotionalTriggers',
+  'helpSeekingPattern',
+  'adversarialPattern',
+  'failurePatterns',
+  'memoryRepairPattern',
+  'learningStyle',
+  'techComfort',
+  'motivationType',
+  'knownConcepts',
+  'struggleConcepts',
+  'voiceSamples',
+] as const;
+
 export function normalizeProfileShape(profile: Record<string, unknown>): Record<string, unknown> {
-  // 与创建路由同款：把 personaSeed 里的 availableTime/cognitiveLoadTolerance 抬到顶层（下游读顶层）
+  // 与创建路由同款：把 personaSeed 里的关键行为/认知/人设字段抬到顶层（下游 simulator 与 load profile 读顶层）
   const normalized: Record<string, unknown> = { ...profile };
   const seed = (profile.personaSeed || {}) as Record<string, unknown>;
-  for (const field of ['availableTime', 'cognitiveLoadTolerance'] as const) {
+  for (const field of LIFTED_PERSONA_FIELDS) {
     if (normalized[field] === undefined && seed[field] !== undefined) normalized[field] = seed[field];
   }
   return normalized;
+}
+
+function toStoryPoolEntry(
+  s: LearnerCardStory,
+  index: number,
+  fallbackDomain: string,
+  materials: Array<{ kind: string; title: string }>,
+): Record<string, unknown> {
+  const gs = (s.goalSeed || {}) as Record<string, unknown>;
+  const storyBudget = (gs.budget || {}) as Record<string, unknown>;
+  const explicitHooks = Array.isArray(s.behaviorHooks) && s.behaviorHooks.length ? s.behaviorHooks : null;
+  return {
+    id: (typeof s.id === 'string' && s.id.trim()) ? s.id.trim() : `story-${index + 1}`,
+    title: s.title || fallbackDomain,
+    ...(s.sourceType ? { sourceType: s.sourceType } : {}),
+    ...(s.storyOutline ? { storyOutline: s.storyOutline } : {}),
+    ...(s.triggerEvent ? { triggerEvent: s.triggerEvent } : {}),
+    visibleOpening: s.visibleOpening,
+    ...(Array.isArray(s.followUps) && s.followUps.length ? { followUps: s.followUps } : {}),
+    ...(Array.isArray(s.hiddenDetails) && s.hiddenDetails.length ? { hiddenDetails: s.hiddenDetails } : {}),
+    ...(s.misdiagnosis ? { misdiagnosis: s.misdiagnosis } : {}),
+    ...(Array.isArray(s.pressurePoints) && s.pressurePoints.length ? { pressurePoints: s.pressurePoints } : {}),
+    behaviorHooks: explicitHooks ?? (s.followUps || []),
+    ...(s.problemKnowledge && typeof s.problemKnowledge === 'object' ? { problemKnowledge: s.problemKnowledge } : {}),
+    ...(s.disclosurePlan && typeof s.disclosurePlan === 'object' ? { disclosurePlan: s.disclosurePlan } : {}),
+    goalSeed: materials.length ? { ...gs, materials } : gs,
+    budget: storyBudget,
+  };
 }
 
 export function cardToProfile(card: LearnerCard): Record<string, unknown> {
@@ -227,16 +288,10 @@ export function cardToProfile(card: LearnerCard): Record<string, unknown> {
     // 自带资料（2026-10-02）：goal 对话/教师据此知道「学习者在学这本书/这门课」
     ...(materials.length ? { materials } : {}),
   };
+  const rawStories = Array.isArray(card.stories) && card.stories.length ? card.stories : [story];
   return normalizeProfileShape({
     personaSeed: { ...(card.nickname ? { nickname: String(card.nickname).trim() } : {}), ...persona, scenarioCard },
-    storyPool: [{
-      id: 'story-1',
-      title: story.title || domain,
-      visibleOpening: story.visibleOpening,
-      behaviorHooks: story.followUps || [],
-      goalSeed: materials.length ? { ...goalSeed, materials } : goalSeed,
-      budget,
-    }],
+    storyPool: rawStories.map((s, idx) => toStoryPoolEntry(s, idx, domain, materials)),
     cardKey: card.cardKey,
     cardVersion: card.version || 1,
     isSyntheticSource: card.source?.kind === 'synthetic',

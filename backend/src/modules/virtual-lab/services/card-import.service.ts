@@ -473,6 +473,7 @@ export async function cloneCardsToLearners(items: CloneCardItem[], note?: string
           knowledgeLevel: row.knowledgeLevel || 'beginner',
           knownConcepts: row.knownConcepts,
           struggleConcepts: row.struggleConcepts,
+          personalityTraits: row.personalityTraits ?? null,
           simulationTemperature: 0.8,
           tags: JSON.stringify([cardKey, ...carriedTags]),
           notes: note || row.notes || null,
@@ -516,7 +517,12 @@ export interface CardDetail {
   stories: Array<{
     title: string | null;
     opening: string | null;
+    storyOutline: string | null;
+    triggerEvent: string | null;
     followUps: string[];
+    hiddenDetails: string[];
+    misdiagnosis: string | null;
+    disclosurePlan: Record<string, unknown> | null;
     domain: string | null;
     intentType: string | null;
     schoolAnchor: string | null;
@@ -591,7 +597,14 @@ export async function getCardDetail(profileId: string): Promise<CardDetail | nul
       return {
         title: (s.title as string) || null,
         opening: (s.visibleOpening as string) || null,
+        storyOutline: (s.storyOutline as string) || null,
+        triggerEvent: (s.triggerEvent as string) || null,
         followUps: (s.behaviorHooks as string[]) || [],
+        hiddenDetails: Array.isArray(s.hiddenDetails) ? (s.hiddenDetails as unknown[]).map(String) : [],
+        misdiagnosis: (s.misdiagnosis as string) || null,
+        disclosurePlan: (s.disclosurePlan && typeof s.disclosurePlan === 'object')
+          ? (s.disclosurePlan as Record<string, unknown>)
+          : null,
         domain: (gs.domain as string) || (sc.domain as string) || null,
         intentType: (gs.intentType as string) || (sc.intentType as string) || null,
         schoolAnchor: (gs.schoolAnchor as string) || (sc.schoolAnchor as string) || null,
@@ -645,11 +658,23 @@ export async function importCards(content: string, format: 'yaml' | 'json', opts
     try {
       let profile = cardToProfile(card);
       if (opts.enrich) profile = await enrichProfile(card, profile);
+      const knownConceptsJson = Array.isArray(card.persona?.knownConcepts)
+        ? JSON.stringify(card.persona.knownConcepts)
+        : null;
+      const struggleConceptsJson = Array.isArray(card.persona?.struggleConcepts)
+        ? JSON.stringify(card.persona.struggleConcepts)
+        : null;
+      const personalityTraitsJson = card.persona?.personalityTraits && typeof card.persona.personalityTraits === 'object'
+        ? JSON.stringify(card.persona.personalityTraits)
+        : null;
       if (report.status === 'exists' && report.existingProfileId && opts.update) {
         await updateProfileFields(report.existingProfileId, {
           profile: JSON.stringify(profile),
           learningGoal: String((card.story?.goalSeed?.domain as string) || (card.persona?.background as string) || card.cardKey),
           knowledgeLevel: card.knowledgeLevel || 'beginner',
+          knownConcepts: knownConceptsJson,
+          struggleConcepts: struggleConceptsJson,
+          personalityTraits: personalityTraitsJson,
           tags: JSON.stringify([card.cardKey, ...(card.tags || [])]),
           notes: card.notes || card.source?.note || null,
         });
@@ -673,8 +698,9 @@ export async function importCards(content: string, format: 'yaml' | 'json', opts
           id: profileId, userId: null, profile: JSON.stringify(profile),
           learningGoal: String((card.story?.goalSeed?.domain as string) || (card.persona?.background as string) || card.cardKey),
           knowledgeLevel: card.knowledgeLevel || 'beginner',
-          knownConcepts: card.persona?.knownConcepts ? JSON.stringify(card.persona.knownConcepts) : null,
-          struggleConcepts: card.persona?.struggleConcepts ? JSON.stringify(card.persona.struggleConcepts) : null,
+          knownConcepts: knownConceptsJson,
+          struggleConcepts: struggleConceptsJson,
+          personalityTraits: personalityTraitsJson,
           simulationTemperature: 0.8,
           tags: JSON.stringify([card.cardKey, ...(card.tags || [])]),
           notes: card.notes || card.source?.note || null,

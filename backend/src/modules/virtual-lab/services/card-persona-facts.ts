@@ -89,13 +89,61 @@ export function buildPersonaFacts(
     if (value) valueByKey.set(k, value);
   }
   const facts: PersonaFact[] = [];
+  const rawByKey = new Map<string, unknown>();
   for (const [k, v] of merged) {
+    rawByKey.set(k, v);
     if (v == null || typeof v === 'object') continue;
     const value = String(v).trim();
     if (!value) continue;
     const aliasOf = DERIVED_ALIAS[k];
     if (aliasOf && value === valueByKey.get(aliasOf)) continue;
     facts.push({ label: PERSONA_FACT_LABELS[k] || k, value: value.length > 200 ? `${value.slice(0, 200)}…` : value });
+  }
+
+  const TRAIT_DIM_LABELS: Record<string, string> = {
+    verbosity: '话量',
+    enthusiasm: '热情',
+    confusionStyle: '困惑表达',
+    patience: '耐心',
+    questionStyle: '提问方式',
+    emotionalRange: '情绪幅度',
+  };
+  const TRAIT_VAL_LABELS: Record<string, string> = {
+    terse: '简短', normal: '适中', verbose: '详细',
+    low: '低', high: '高',
+    direct: '直说', hinting: '含蓄暗示',
+    none: '几乎不问', clarifying: '澄清追问', challenging: '质疑挑刺',
+    flat: '平静', moderate: '适度', expressive: '外露',
+  };
+  const traits = rawByKey.get('personalityTraits');
+  if (traits && typeof traits === 'object' && !Array.isArray(traits)) {
+    const parts = Object.entries(traits as Record<string, unknown>)
+      .map(([k, v]) => {
+        const dk = TRAIT_DIM_LABELS[k];
+        const dv = TRAIT_VAL_LABELS[String(v || '')] || String(v || '');
+        return dk && dv ? `${dk}·${dv}` : '';
+      })
+      .filter(Boolean);
+    if (parts.length) {
+      facts.push({ label: '表达与性格六维', value: parts.join(' / ') });
+    }
+  }
+
+  const ARRAY_FACT_LABELS: Array<[string, string]> = [
+    ['knownConcepts', '已有基础'],
+    ['struggleConcepts', '卡点概念'],
+    ['failurePatterns', '典型踩坑模式'],
+    ['voiceSamples', '口语原话样本'],
+  ];
+  for (const [key, label] of ARRAY_FACT_LABELS) {
+    const val = rawByKey.get(key);
+    if (!Array.isArray(val) || !val.length) continue;
+    const items = val.map((x) => String(x || '').trim()).filter(Boolean);
+    if (!items.length) continue;
+    const joined = key === 'voiceSamples'
+      ? items.map((s) => `「${s}」`).join('  ')
+      : items.join(' · ');
+    facts.push({ label, value: joined.length > 260 ? `${joined.slice(0, 260)}…` : joined });
   }
   return facts;
 }

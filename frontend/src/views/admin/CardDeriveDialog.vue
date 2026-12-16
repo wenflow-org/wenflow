@@ -73,7 +73,7 @@
                     <span class="cdd-card__line">
                       <span class="cdd-card__title" :title="pickerTitle(c)">{{ pickerTitle(c) }}</span>
                       <span class="cdd-card__meta">
-                        <span v-if="pickerBadge(c)" class="cdd-card__badge">{{ pickerBadge(c) }}</span>
+                        <span v-if="pickerBadgeFor(c)" class="cdd-card__badge">{{ pickerBadgeFor(c) }}</span>
                         <span v-if="pickerKey(c)" class="cdd-card__key mono" :title="c.cardKey">{{ pickerKey(c) }}</span>
                       </span>
                     </span>
@@ -177,26 +177,13 @@ import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { errMsg, markVirtualsMutated } from './live'
 import { useEscape } from './useEscape'
 import { useMaskClose, useOverlay } from './useOverlay'
-import { cardDisplayTitle, cardTier, compareTier, shortCardKey, tierLabel } from './cardDisplay'
-import { isInternalTag, isPlaceholderCardKey } from './cardTags'
-import { plainMathText } from './plainText'
+import { cardTier, compareTier, tierLabel } from './cardDisplay'
+import { pickerTitle, pickerSummary, pickerBadge as pickerBadgeModel, pickerKey, type PickerCard } from './cardDeriveModel'
 import { toast } from '@/utils/toast'
 
 interface Task { id: string; title: string; opening: string | null }
 interface TaskGroup { profileId: string; name: string; tasks: Task[] }
 interface CreatedItem { profileId: string; userId: string; name: string; cardKey: string; taskCount: number }
-/** 选卡候选项：带上卡库同一套来源 / 档位字段，列表才能像卡墙一样筛 */
-interface PickerCard {
-  profileId: string
-  name: string
-  goal?: string
-  summary?: string
-  cardKey?: string
-  tags?: string[]
-  preset?: boolean
-  sourceKind?: string | null
-}
-
 const emit = defineEmits<{ (e: 'created', created: CreatedItem[]): void }>()
 
 const open = ref(false)
@@ -253,35 +240,7 @@ const filteredPickerCards = computed(() => {
       .some((v) => String(v).toLowerCase().includes(kw))
   })
 })
-/** 选卡行标题：角色名。名字以「想…」开头时剥掉前缀（“想学 vlog 剪辑的下班族”→“学 vlog 剪辑的下班族”），
- *  这张卡的完整目标下沉到第二行副描述。
- *  2026-12-04 排版修复：此前把「想解决 X」与整句 goal 合并后塞进标题位，导致同一列表里
- *  「短角色名 + 一句目标」和「整句长目标」两种体例混排，行内节奏会断。
- *  注意这里不派生人名（personaDisplayName）：100 张卡的检索列表里全是两个字的人名反而无法辨认。 */
-function pickerTitle(c: PickerCard) {
-  return cardDisplayTitle(plainMathText(c.name), plainMathText(c.goal || c.summary || ''))
-}
-/** 灰字副行：目标描述。与标题是同一句时不重复印第二遍 */
-function pickerSummary(c: PickerCard) {
-  const title = pickerTitle(c)
-  const s = plainMathText(String(c.summary || c.goal || '').trim())
-  if (!s) return ''
-  const norm = (v: string) => v.replace(/\s+/g, '')
-  return norm(s) === norm(title) ? '' : s
-}
-/** 运营读得懂的来源 + 档位；不印内部枚举 */
-function pickerBadge(c: PickerCard): string {
-  const tier = cardTier(c.tags || [])
-  return [pickerSourceLabel(c), tier ? tierLabel(tier) : ''].filter(Boolean).join(' · ')
-}
-/** 卡号只在真有识别度时显示：builtin / preset:… / hash:… / vl-<profileId 前缀> 都是开发态 */
-function pickerKey(c: PickerCard): string {
-  const key = String(c.cardKey || '').trim()
-  if (!key || isPlaceholderCardKey(key) || isInternalTag(key)) return ''
-  if (/^vl-[0-9a-z]{6,}$/i.test(key)) return ''
-  return shortCardKey(key)
-}
-
+function pickerBadgeFor(c: PickerCard) { return pickerBadgeModel(c, pickerSourceLabel) }
 /** 至少留了 1 个任务的卡才会被创建（0 任务的卡后端也会拒，挡在前面省一轮往返） */
 const derivable = computed(() => groups.value.filter((g) => pickedCount(g.profileId) > 0))
 const footNote = computed(() => (pickerCards.value.length ? '' : derivable.value.length ? '' : '每张卡至少要留下 1 个故事'))
