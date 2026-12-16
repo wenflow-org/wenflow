@@ -161,7 +161,7 @@
     "helmet": "^7.1.0",
     "js-yaml": "^4.3.1",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "officeparser": "^8.0.0",
     "openai": "^4.26.0",
     "prisma": "^5.22.0",
@@ -193,8 +193,12 @@
     "typescript": "^5.3.3"
   },
   "overrides": {
-    "tar": ">=7.5.21",
-    "follow-redirects": "^1.16.1",
+    "tar": "^8.1.9",
+    "follow-redirects": "^1.16.3",
+    "body-parser": "^1.20.9",
+    "qs": "^6.16.3",
+    "semver": "^7.8.6",
+    "undici": "^6.29.2",
     "ip-address": "^10.7.4"
   }
 }

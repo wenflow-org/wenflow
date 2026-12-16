@@ -31,7 +31,7 @@
     "@wenflow/contracts": "file:../packages/contracts",
     "axios": "^1.22.0",
     "dayjs": "^1.11.10",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "echarts": "^6.1.0",
     "highlight.js": "^11.11.1",
     "html2canvas-pro": "^2.0.2",
@@ -65,6 +65,6 @@
     "vue-tsc": "^2.2.12"
   },
   "overrides": {
-    "follow-redirects": "^1.16.1"
+    "follow-redirects": "^1.16.3"
   }
 }
