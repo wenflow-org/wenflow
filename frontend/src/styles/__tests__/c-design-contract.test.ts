@@ -477,4 +477,12 @@ describe('契约 1.2：卡片材质统一（2026-12-16 一致性）', () => {
       expect(dark2, sel + ' 仍有暗色卡片投影').not.toContain("html[data-theme='dark'] ." + sel);
     }
   });
+
+  it('路径详情的两个弹层模态卡不被 .card 平面化吞掉阴影（调路径/路径说明）', () => {
+    const css = read('views/learner/path-detail/styles/path-detail.part-01.css');
+    for (const sel of ['.detail-portal .side-modal.card', '.detail-portal .adjust-dialog.card']) {
+      const rule = ruleBody(css, sel, 'box-shadow');
+      expect(decl(rule, 'box-shadow'), sel + ' 应保留模态阴影').toBe('var(--wf-shadow-modal)');
+    }
+  });
 });

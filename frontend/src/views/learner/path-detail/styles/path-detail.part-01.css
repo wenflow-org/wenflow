@@ -38,6 +38,15 @@
   border-radius: var(--wf-radius-xl);
   box-shadow: none;
 }
+/* 2026-12-16 封板审计回归：上面这条平面规则会连带命中 Teleport 到 .detail-portal 的两个
+   模态本体（路径说明 .side-modal、调整路径 .adjust-dialog 都带 .card）。它们是弹层，
+   按 DESIGN_SYSTEM_CONTRACT 必须保留模态阴影；用更高优先级（0,3,0）单独恢复。 */
+.detail-portal .side-modal.card {
+  box-shadow: var(--wf-shadow-modal);
+}
+.detail-portal .adjust-dialog.card {
+  box-shadow: var(--wf-shadow-modal);
+}
 :is(.detail, .detail-portal) .kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 /* 状态标签（2026-11-06 §1 标签规范）：非点击类标签禁「全圆胶囊 + 大内边距」，
    收敛为紧凑小方签——高 22px、内边距 1px 6px、半径 6px（--wf-radius-sm）、
