@@ -3,7 +3,9 @@ import { enqueueTeachingMaterialSupplementJob } from '../jobs/handlers/teaching-
 import { } from './KnowledgeStateService';
 import {
   buildLessonReport,
+  isOverloadRelaxedLessonPhase,
 } from './lesson-contract';
+import type { LessonPhaseTurnView } from './lesson-phase';
 import { judgeWarmupRecallByDecisionModel } from './teaching-turn-decision.service';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import {
@@ -54,6 +56,8 @@ interface CommitStateContext {
   context: TeachingScenarioContext;
   updatedMessages: TeachingSessionMessage[];
   previousTeachingState: Record<string, unknown>;
+  /** 本轮阶段视图（resolveTurnPhaseView 的产出；过载降级标记随本轮 state 一起下发） */
+  phaseView: LessonPhaseTurnView | null;
   sessionArtifacts: ReturnType<typeof parseSessionArtifacts>;
   lessonContract: LessonContract;
   exitTicketState: ExitTicket | null;
@@ -102,7 +106,11 @@ interface CommitStateContext {
 
 export async function prepareCommitState(ctx: Record<string, unknown>): Promise<void> {
   const typedCtx = ctx as unknown as CommitStateContext;
-  const { sessionId, session, message, context, updatedMessages, previousTeachingState, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, lastCorrectionNotes, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = typedCtx;
+  const { sessionId, session, message, context, updatedMessages, previousTeachingState, phaseView, sessionArtifacts, lessonContract, exitTicketState, exitTicketHistory, supplementPromotion, effectiveInitialKnowledgeState, studentLinkReadAttempted, turnRuntimeEnvelope, rawTeachingOutput, supplementSyncSlot, evaluation, peerTriggered, effectiveLearnerMessage, peerRuntimeEnvelope, learnerStateContext, classroomContext, classroomEvents, stageHistory, teachingControlContext, assistantMessage, teachingOutput, effectiveTeachingOutput, board, boardDesignFailures, completionReady, lastCorrectionNotes, contractEvaluation, lessonEvidence, branchDecision, teachingTurns, envelopeCompletionSignal, completionAlignment, lessonPhaseEnabled, rawPoints, warmupOutcomes, pendingItems, completionTargets, endIntent, correctionNotesChanged, mergedCorrectionNotes, closureGate, closureRepeatStreak, forcedCompletionLoopBreak, masteryDegrade } = typedCtx;
+  // 2026-12-16 契约联动：过载降级（本轮刚触发或前轮已落库）是系统主动放宽负荷的合法信号，
+  // 报告 met 按放宽口径落库；否则 lessonReport.met=false 会继续让 finalize 契约门 409。
+  const overloadDowngraded = isOverloadRelaxedLessonPhase(phaseView?.state)
+    || isOverloadRelaxedLessonPhase(previousTeachingState.lessonPhase);
   const lessonReport = buildLessonReport({
     contract: lessonContract,
     evaluation: contractEvaluation,
@@ -110,6 +118,7 @@ export async function prepareCommitState(ctx: Record<string, unknown>): Promise<
     branchState: branchDecision.state,
     teachingTurns,
     exitTicket: exitTicketState,
+    overloadDowngraded,
   });
 
   const persistedMessages = [...updatedMessages, assistantMessage];

@@ -1335,6 +1335,60 @@ describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换�
     }
   })
 
+  it('导入部分失败：打开新方向后仍把 failed 逐条列在资料面板，不被 openDetail 清空', async () => {
+    const imported = {
+      ...PACK,
+      id: 'pack-imported',
+      slug: 'imported',
+      title: '导入方向',
+      status: 'draft',
+      entryEnabled: false,
+      materialCount: 2,
+    }
+    primeList([PACK, imported], 2)
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: {
+        data: {
+          ...(id === 'pack-imported' ? imported : PACK),
+          scopeInclude: [],
+          scopeExclude: [],
+          hasAccessCode: false,
+        },
+      },
+    }))
+    mocks.materials.mockResolvedValue({ data: { data: { items: [] } } })
+    mocks.importPack.mockResolvedValue({
+      data: {
+        data: {
+          packId: 'pack-imported',
+          slug: 'imported',
+          title: '导入方向',
+          added: ['好资料.md'],
+          updated: [],
+          removed: [],
+          failed: [{ name: '坏资料.pdf', reason: '解析失败' }],
+          checksumMismatch: 1,
+        },
+      },
+    })
+
+    const w = await mountPage()
+    const input = w.find('input[type="file"][accept*="json"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [{ text: async () => JSON.stringify({ format: 'topic-pack', version: 1, pack: { title: '导入方向' }, materials: [] }) }],
+      configurable: true,
+    })
+    await input.trigger('change')
+    for (let i = 0; i < 5; i += 1) await flushPromises()
+
+    expect(mocks.importPack).toHaveBeenCalledTimes(1)
+    expect(w.find('.tp-workspace').exists()).toBe(true)
+    expect(w.text()).toContain('坏资料.pdf：解析失败')
+    expect(w.find('.tp-sync-msg').text()).toContain('失败 1')
+    expect(mocks.toastError).toHaveBeenCalledWith('已导入 1 份，1 份未入库，失败原因已列在资料面板')
+    w.unmount()
+  })
+
   it('已设口令时留空点「设置口令」不会当场清掉口令：先确认，取消则不清', async () => {
     mocks.detail.mockResolvedValue({ data: { data: { ...PACK, scopeInclude: [], scopeExclude: [], hasAccessCode: true } } })
     mocks.setAccessCode.mockResolvedValue({ data: { success: true } })

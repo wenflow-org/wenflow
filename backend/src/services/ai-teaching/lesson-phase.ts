@@ -590,6 +590,10 @@ export function resolveLessonPhaseTurn(
       );
       const needsContractRepair = state.phase === 'close'
         && state.contractRepairUsed !== true
+        // 2026-12-16：过载降级是系统主动放宽课内负荷的合法信号——不能再借 close 补证把
+        // 已降为 compact 的课升回 full（会重新加回 integrate/audit 检查槽，抵消负荷保护），
+        // 也不再重开 transfer。由 lesson-contract 的过载放宽口径 + finalize 门同源认账。
+        && state.overloadDowngraded !== true
         && ctx.contract != null
         && evaluation != null
         && evaluation.met === false
@@ -602,7 +606,7 @@ export function resolveLessonPhaseTurn(
       if (needsContractRepair) {
         // 缺口 >1 个 KC（compact 只有 1 个 transfer 检查槽）时升回 full 并重开 integrate：
         // integrate→transfer→audit 共 3 个检查槽；否则只重开 transfer。contractRepairUsed
-        // 保证只发生一次（之后必停在 close），不会无限循环。
+        // 保证只发生一次（之后必停在 close），不会无限循环。过载降级的课不走本分支（见上）。
         const neededKcs = new Set([...(evaluation!.missingKcs || []), ...gapKcs]);
         const escalateToFull = state.profile === 'compact' && neededKcs.size > 1;
         const repairEntry: LessonPhase = escalateToFull ? 'integrate' : 'transfer';

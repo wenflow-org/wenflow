@@ -128,7 +128,7 @@ model topic_pack_validation_runs {
   不校验「exclude 必须与 include 不重叠」——运营可以先划大范围再排除子项。
 - 状态机：`draft` 进入 `active` 后进入 `archived`；`active` 与 `archived` 都可回退 `draft` 重新编辑；
   非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
-- 口令：≥ 4 位，`bcrypt` 存哈希；只在「按链接进入」时校验，部署默认专题不校验（见 §6.3）；后台不经手明文。
+- 口令：≥ 4 位，`bcrypt` 存哈希；显式 `topicPackId` 与入口链接都校验口令，部署默认专题不校验（见 §6.3）；后台不经手明文。
 
 ---
 
@@ -214,13 +214,17 @@ model topic_pack_validation_runs {
 
 | 优先级 | 引用 | 口令 |
 |---|---|---|
-| 1 | 请求显式带 `topicPackId`（兼容保留，Web 端不再上送） | 不校验 |
+| 1 | 请求显式带 `topicPackId`（兼容保留，Web 端不再上送） | **校验**：包设了口令就必须带对的 `topicCode`（无口令包不受影响） |
 | 2 | 入口链接 `?topic=<slug>`，随请求体 `topicSlug` / `topicCode` 透传 | 包设了口令就必须带对的 `?code=` |
 | 3 | 部署默认专题 `DEFAULT_TOPIC_PACK_SLUG` | **不校验** |
 
 - 都不成立 = 普通会话，不向学习者报错；未配默认专题且请求不带引用时不触 DB，行为与引入专题前逐键相同。
 - 部署默认专题不校验口令：它是运营在部署配置里的显式决定，且学习者端已没有输入口令的地方。
-  口令只保护「按链接进入」——链接必须自带 `?code=`，否则这条链接按下一级引用走。
+- 口令保护显式 `topicPackId` 与入口链接两条引用通道：显式 id 对应的包设了口令时，同样必须带对的
+  `topicCode`；缺/错口令**不绑定该包**，按后续优先级回落（链接 `topicSlug` + `topicCode` → 部署默认 →
+  普通会话）。入口链接必须自带 `?code=`，否则同样按下一级引用走。
+- 验课与虚拟学习者直调 service 走 `resolveTopicPackForValidation`，不经过 `resolveLearnerTopicPack`，
+  因此不受入口口令影响（可在开放前验课）。
 - 默认包同样必须 `active + entryEnabled`：运营在后台关掉该包的「启用」或「入口」，新会话即静默回到
   通用目标页。`DEFAULT_TOPIC_PACK_SLUG` 只决定「用哪个包」，每次请求读取，后台页头会标明它。
 - **只挂在 HTTP 入口**：虚拟学习者与验课直调 service，不经过这条路由，不受默认专题影响。
@@ -450,7 +454,7 @@ S3 是边界硬约束的主场景：排除项「竞赛题」「高级职称内�
 | `views/admin/__tests__/topic-packs.page.test.ts` | B 端页面：列表合并状态格/页头读数/空态/失败态、新建校验与提交、分区页签与上线检查、「⋯」菜单、三源工具栏与来源标注、验课结果回填与失败如实展示 |
 | `views/learner/__tests__/useGoalLive.topic-ref.test.ts` | 链接引用只在 start 透传、无口令不发明文键、挂载列表始终显式、回复/确认不带引用 |
 | `views/learner/__tests__/v2goal-conversation.topic-ref.test.ts` | 页面无任何专题界面、三个回访入口照常显示、URL 引用先于 `?seed=` 同步 |
-| `services/topic-pack/__tests__/topic-pack-learner-entry.test.ts` | 三级引用的优先级、口令只管链接、未配默认专题不触 DB、读数接口带默认 slug |
+| `services/topic-pack/__tests__/topic-pack-learner-entry.test.ts` | 三级引用的优先级、显式 id 与链接都校验口令、缺/错口令回落、未配默认专题不触 DB、读数接口带默认 slug |
 | `services/learning/__tests__/goal-conversation.topic-material-base.test.ts` | 回复回传 `[]` 不冲掉包内底座、个人资料在前、验课通道口径不变、普通会话零变化 |
 | `services/learning/__tests__/goal-conversation.learner-materials.test.ts` | 合并纯函数：去重保序、个人资料不被挤掉、截到 12 份 |
 | `routes/__tests__/goal-conversation.routes.contract.test.ts` | `/start` 把解析出的专题 id 下传、解析不出不带专题、非法形态按未提供 |

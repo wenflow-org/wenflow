@@ -206,6 +206,16 @@ export interface LessonReport extends LessonContractEvaluation {
     judgedBy: string | null;
     question: string | null;
   };
+  /**
+   * 过载降级放宽（2026-12-16）：系统因学生过载主动把课从 full 降为 compact 后，
+   * 不再用原始硬契约/补考把课强拉回 full；此时 met 按放宽口径为 true。
+   * independentCount / requiredIndependent / missingKcs 等证据事实仍如实保留，便于解释。
+   */
+  overloadDowngraded?: boolean;
+  /** 本报告的完成结论实际依赖过载放宽时才为 true（原本正常门槛不 met，放宽后 met）；0 证据仍 false 时不写。 */
+  relaxedByOverload?: boolean;
+  /** 过载放宽后的有效独立证据门槛（min(requiredIndependent, 1)，下限 0）；原始 requiredIndependent 仍保留。 */
+  effectiveRequiredIndependent?: number;
 }
 
 const DEFAULT_BUDGETS: LessonBranchBudgets = {
@@ -733,6 +743,8 @@ export function buildLessonReport(input: {
   teachingTurns: number;
   /** 最近一次课末终检（未发题时缺省）；一旦发过题，未通过即视为契约未达成 */
   exitTicket?: ExitTicket | null;
+  /** 系统已因过载降级（persisted lessonPhase.overloadDowngraded / 本轮 phaseView）：契约门按合法放宽处理 */
+  overloadDowngraded?: boolean;
   now?: string;
 }): LessonReport {
   const ticket = input.exitTicket && typeof input.exitTicket === 'object' ? input.exitTicket : null;
@@ -743,6 +755,22 @@ export function buildLessonReport(input: {
   // T6 防死锁：终检两次都不通过（额度耗尽）后，该通道视为已关闭——契约看独立证据本身，
   // 不再让一条无法重开的终检把结算永久钉在 409。待作答/还有重试额度时仍照旧拦。
   const ticketExhausted = ticket?.status === 'failed' && ticketSequence >= MAX_EXIT_TICKET_ATTEMPTS;
+  const normalMet = input.evaluation.met && (!ticketAsked || ticketPassed || ticketExhausted);
+  // 过载降级只放宽「最低门槛」，不是无条件 met：仍要求 ≥1 个独立证据 + 达到 minTurns；
+  // 忽略 missingKcs（不要求覆盖所有 KC）与终检未通过/待答。原始 evaluation/counts 不伪造。
+  const relaxed = input.overloadDowngraded === true
+    ? evaluateOverloadRelaxedContract({
+        contract: input.contract,
+        evaluation: input.evaluation,
+        teachingTurns: input.teachingTurns,
+      })
+    : null;
+  const relaxedMet = relaxed?.met === true;
+  const met = relaxed ? (input.evaluation.met || relaxedMet) : normalMet;
+  // 语义选择：overloadDowngraded = 课堂已因系统判定过载而降级的事实（总是记）；
+  // relaxedByOverload = 放宽实际改变了结论（正常口径不 met → 放宽后 met）才写；
+  // effectiveRequiredIndependent = 过载下的有效门槛，只要降级就写（供 UI 与审计解释）。
+  const relaxedByOverload = relaxed !== null && met && !normalMet;
   const reasons = [...input.evaluation.reasons];
   if (ticketAsked && !ticketPassed && !ticketExhausted) {
     // detail 里可能带「正确 A」这类答案键（teaching-checkpoint 生成），只留服务端审计；
@@ -753,8 +781,15 @@ export function buildLessonReport(input: {
   }
   return {
     ...input.evaluation,
-    // 结课报告口径：课末终检一旦发出，就是完成前的最后一道验证——未通过/未作答不算达成。
-    met: input.evaluation.met && (!ticketAsked || ticketPassed || ticketExhausted),
+    // 结课报告口径：正常课堂终检未通过/未作答不算达成；过载降级时按上面的最低门槛放宽，
+    // 忽略终检/缺失 KC（见 relaxed）。原始 independentCount/requiredIndependent/missingKcs/
+    // reasons/evidence 仍如实保留，不冒充已达标。
+    met,
+    ...(relaxed ? {
+      overloadDowngraded: true,
+      ...(relaxedByOverload ? { relaxedByOverload: true } : {}),
+      effectiveRequiredIndependent: relaxed.effectiveRequiredIndependent,
+    } : {}),
     reasons,
     generatedAt: input.now || new Date().toISOString(),
     teachingTurns: input.teachingTurns,
@@ -863,6 +898,38 @@ export interface LessonContractGate {  /** 建课时已冻结契约且未被环�
   reasons: string[];
 }
 
+/** 过载降级标记读取（纯对象判定）：lessonPhase 顶层记录，报告/门禁/完成门共用同一口径。 */
+export function isOverloadRelaxedLessonPhase(value: unknown): boolean {
+  return !!value && typeof value === 'object'
+    && (value as { overloadDowngraded?: unknown }).overloadDowngraded === true;
+}
+
+/**
+ * 过载降级下的最低完成门槛（2026-12-16 复核后的收窄口径）：
+ * - effectiveRequiredIndependent = clamp(min(requiredIndependent ?? contract.minIndependentEvidence, 1), 0, 1)
+ *   （过载课堂最多只要求 1 个独立证据；required 为 0 时不为负）
+ * - met = independentCount >= effectiveRequiredIndependent && teachingTurns >= contract.minTurns
+ * - 忽略 missingKcs 与 exitTicket 未通过/待答：过载课堂不要求覆盖所有 KC，也不再加考终检。
+ * 这是纯判定函数，不改写 evaluation/evidence，也不虚构计数；调用方继续保留原始计数与 reasons。
+ */
+export function evaluateOverloadRelaxedContract(input: {
+  contract: Pick<LessonContract, 'minIndependentEvidence' | 'minTurns'>;
+  evaluation: { independentCount?: unknown; requiredIndependent?: unknown } | null | undefined;
+  teachingTurns?: unknown;
+}): { met: boolean; effectiveRequiredIndependent: number } {
+  const requested = Number(input.evaluation?.requiredIndependent ?? input.contract.minIndependentEvidence ?? 0);
+  const effectiveRequiredIndependent = Math.max(0, Math.min(Number.isFinite(requested) ? requested : 0, 1));
+  const independentCount = Number(input.evaluation?.independentCount);
+  const teachingTurns = Number(input.teachingTurns);
+  const minTurnsRaw = Number(input.contract.minTurns);
+  const minTurns = Number.isFinite(minTurnsRaw) ? Math.max(0, minTurnsRaw) : 0;
+  return {
+    met: (Number.isFinite(independentCount) ? independentCount : 0) >= effectiveRequiredIndependent
+      && (Number.isFinite(teachingTurns) ? teachingTurns : 0) >= minTurns,
+    effectiveRequiredIndependent,
+  };
+}
+
 /**
  * 从已落库的 teachingState 读「契约完成门」（纯读，无 IO）。
  *
@@ -880,9 +947,20 @@ export function evaluateLessonContractGate(
     && Array.isArray(contract.coreKcs)
     && contract.coreKcs.length > 0
     && process.env.LESSON_CONTRACT_ENFORCE !== '0';
+  // 2026-12-16：过载降级是系统主动放宽课内负荷的合法信号；直接读 lessonPhase 而不是只信旧报告，
+  // 这样修复前已落库（report.met=false、无 overload 字段）的过载课也能按同一最低门槛结算。
+  // 复核收窄：旧报告 fallback 不再无条件 met —— 0 独立证据/未达 minTurns 仍必须拦；enforced 语义不变。
+  const overloadDowngraded = isOverloadRelaxedLessonPhase(teachingState?.lessonPhase);
+  const relaxedMet = overloadDowngraded && contract
+    ? evaluateOverloadRelaxedContract({
+        contract,
+        evaluation: report,
+        teachingTurns: report?.teachingTurns,
+      }).met
+    : false;
   return {
     enforced,
-    met: report?.met === true,
+    met: report?.met === true || relaxedMet,
     reasons: Array.isArray(report?.reasons) ? report.reasons : [],
   };
 }

@@ -941,11 +941,25 @@ async function onImportFile(event: Event) {
     const res = await adminTopicPacksApi.importPack(bundle)
     const data = res?.data?.data || res?.data || {}
     const added = Array.isArray(data.added) ? data.added.length : 0
-    const failed = Array.isArray(data.failed) ? data.failed.length : 0
+    const failedItems: Array<{ name: string; reason: string }> = Array.isArray(data.failed)
+      ? data.failed.map((item: { name?: unknown; reason?: unknown } | null) => ({
+          name: typeof item?.name === 'string' && item.name ? item.name : '未命名资料',
+          reason: typeof item?.reason === 'string' && item.reason ? item.reason : '未知原因',
+        }))
+      : []
+    const failed = failedItems.length
     if (failed) toast.error(`已导入 ${added} 份，${failed} 份未入库，失败原因已列在资料面板`)
     else toast.success(`已导入 ${added} 份资料，新方向为草稿状态`)
     await reload(1)
-    if (data.packId) openFromList(String(data.packId))
+    if (data.packId) {
+      await openFromList(String(data.packId))
+      // openDetail 开头会清空同步结果：必须等新方向详情就绪后再回填导入失败明细，
+      // 否则 toast 说的「失败原因已列在资料面板」实际是一片空白。
+      if (failedItems.length) {
+        syncFailed.value = failedItems
+        syncMessage.value = `已导入 ${added} 份 · 失败 ${failedItems.length}`
+      }
+    }
   } catch (error) {
     toast.error((error as { message?: string })?.message || '导入失败')
   } finally {
@@ -1311,7 +1325,7 @@ function openFromList(id: string) {
   pickedId.value = id
   stayOnList.value = false
   view.value = 'direction'
-  void openDetail(id)
+  return openDetail(id)
 }
 
 /** 回到主方向；没定位到主方向时退回列表。 */

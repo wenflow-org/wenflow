@@ -1,4 +1,9 @@
-import { appendClosureFollowUp, buildClosureAudit, evaluateSessionClosable } from '../teaching-closure'
+import {
+  appendClosureFollowUp,
+  buildClosureAudit,
+  COMPLETION_GATE_RELEASE_KEY,
+  evaluateSessionClosable,
+} from '../teaching-closure'
 
 /**
  * #51 P-25：endSession 前机械门禁。放弃/异常终态豁免；检查点到顶后允许带错收束。
@@ -218,6 +223,61 @@ describe('evaluateSessionClosable', () => {
         teachingState: { checkpointHistory: [{ passed: false, attempts: 1, judgedBy }] },
       }).code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
     }
+  })
+
+  /* 2026-12-16：引擎按同题到顶 / 全会话到顶 / 循环打断把完成信号放行（completionGateRelease /
+     旧键 closureLoopBreakReleased）时，pendingCheckpoint 与末问门都已同源认账；唯独末次检查
+     答错但还有重答机会这一条仍硬拦 → 引擎放完成、用户点结算又 409。这里补同源口径。 */
+  it('末次检查失败且还有重答机会 + 引擎释放（三种 release / 旧键）→ 放行；无释放仍 409', () => {
+    for (const release of ['same-question-cap', 'absolute-cap', 'forced-loop-break'] as const) {
+      expect(evaluateSessionClosable({
+        ...base,
+        teachingState: {
+          checkpointHistory: [{ passed: false, attempts: 1 }],
+          [COMPLETION_GATE_RELEASE_KEY]: release,
+        },
+      })).toEqual({ closable: true })
+    }
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: [{ passed: false, attempts: 1 }], closureLoopBreakReleased: true },
+    })).toEqual({ closable: true })
+    for (const noRelease of [undefined, 'not-a-release']) {
+      const decision = evaluateSessionClosable({
+        ...base,
+        teachingState: {
+          checkpointHistory: [{ passed: false, attempts: 1 }],
+          ...(noRelease ? { [COMPLETION_GATE_RELEASE_KEY]: noRelease } : {}),
+        },
+      })
+      expect(decision.closable).toBe(false)
+      expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+    }
+  })
+
+  it('末次检查失败不靠派生 backstop 放行：预算耗尽宽限但无 engine release 仍 409（与未答检查点同口径）', () => {
+    const decision = evaluateSessionClosable({
+      ...base,
+      teachingState: {
+        checkpointHistory: [{ passed: false, attempts: 1 }],
+        completionDeferrals: 6,
+        completionCapGraceUsed: true,
+        awaitingLearnerResponse: true,
+      },
+    })
+    expect(decision.closable).toBe(false)
+    expect(decision.code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+  })
+
+  it('engineReleased 不改变 allowOpenQuestion / waiveOpenQuestion 的对象边界：释放可放行，未释放时 allow/waive 仍各自按原口径', () => {
+    const lastFailed = [{ passed: false, attempts: 1 }]
+    expect(evaluateSessionClosable({ ...base, teachingState: { checkpointHistory: lastFailed }, allowOpenQuestion: true }).closable).toBe(true)
+    expect(evaluateSessionClosable({ ...base, teachingState: { checkpointHistory: lastFailed }, waiveOpenQuestion: true }).code).toBe('FINALIZATION_LAST_CHECKPOINT_FAILED')
+    expect(evaluateSessionClosable({
+      ...base,
+      teachingState: { checkpointHistory: lastFailed, [COMPLETION_GATE_RELEASE_KEY]: 'same-question-cap' },
+      waiveOpenQuestion: true,
+    }).closable).toBe(true)
   })
 
   it('放弃/异常终态一律放行（未答完不等于缺陷）', () => {

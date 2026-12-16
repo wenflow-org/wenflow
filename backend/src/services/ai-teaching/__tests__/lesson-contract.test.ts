@@ -9,6 +9,7 @@ import {
   collectLessonEvidence,
   evaluateLessonContract,
   evaluateLessonContractGate,
+  evaluateOverloadRelaxedContract,
   matchKc,
   normalizeBranchState,
   normalizeStudentNeed,
@@ -195,12 +196,18 @@ describe('证据账本与契约完成', () => {
 
 describe('evaluateLessonContractGate（结算入口共用门）', () => {
   const contract = buildLessonContract(context());
-  const teachingState = (reportMet: boolean | null) => ({
+  const teachingState = (reportMet: boolean | null, overrides: { independentCount?: number; requiredIndependent?: number; teachingTurns?: number } = {}) => ({
     sessionArtifacts: {
       lessonContract: contract,
       ...(reportMet === null
         ? {}
-        : { lessonReport: { met: reportMet, reasons: reportMet ? [] : ['还要 1 次独立作答（提示和支线不算，当前 1/2）'] } }),
+        : { lessonReport: {
+            met: reportMet,
+            independentCount: overrides.independentCount ?? (reportMet ? 1 : 0),
+            requiredIndependent: overrides.requiredIndependent ?? contract.minIndependentEvidence,
+            teachingTurns: overrides.teachingTurns ?? contract.minTurns,
+            reasons: reportMet ? [] : ['还要 1 次独立作答（提示和支线不算，当前 1/2）'],
+          } }),
     },
   });
 
@@ -227,6 +234,81 @@ describe('evaluateLessonContractGate（结算入口共用门）', () => {
   it('LESSON_CONTRACT_ENFORCE=0 应急开关关闭硬门', () => {
     process.env.LESSON_CONTRACT_ENFORCE = '0';
     expect(evaluateLessonContractGate(teachingState(false)).enforced).toBe(false);
+  });
+
+  it('过载旧报告 fallback：有足够独立证据 + 足够回合 → 放宽 met（兼容修复前落库，保留原始 reasons）', () => {
+    const gate = evaluateLessonContractGate({
+      ...teachingState(false, { independentCount: 1, requiredIndependent: 2, teachingTurns: 5 }),
+      lessonPhase: { phase: 'close', profile: 'compact', overloadDowngraded: true },
+    });
+    expect(gate).toMatchObject({ enforced: true, met: true });
+    // 原始 evidence 事实仍保留（不伪造「已达标」），只是 gate 按放宽门槛放行
+    expect(gate.reasons[0]).toContain('独立作答');
+    // 无过载标记 / 标记为 false 时原有硬门不放松：1/2 仍不 met
+    expect(evaluateLessonContractGate({
+      ...teachingState(false, { independentCount: 1, requiredIndependent: 2, teachingTurns: 5 }),
+      lessonPhase: { phase: 'close', overloadDowngraded: false },
+    }).met).toBe(false);
+    expect(evaluateLessonContractGate(teachingState(false)).met).toBe(false);
+  });
+
+  it('过载旧报告 fallback 收窄：0 独立证据 / 未达 minTurns 仍不 met（不能无条件放宽）', () => {
+    const overloaded = (overrides: { independentCount: number; requiredIndependent: number; teachingTurns: number }) => ({
+      ...teachingState(false, overrides),
+      lessonPhase: { phase: 'close', profile: 'compact', overloadDowngraded: true },
+    });
+    // 0/2 证据：即使过载、回合足够 → 不放宽
+    expect(evaluateLessonContractGate(overloaded({ independentCount: 0, requiredIndependent: 2, teachingTurns: 8 })).met).toBe(false);
+    // 1/2 证据但回合不足 → 不放宽
+    expect(evaluateLessonContractGate(overloaded({ independentCount: 1, requiredIndependent: 2, teachingTurns: 2 })).met).toBe(false);
+    // 旧报告缺 counts/turns 字段（NaN→0）→ 不放宽
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: { met: false, reasons: ['未达成'] } },
+      lessonPhase: { overloadDowngraded: true },
+    }).met).toBe(false);
+    // required=0（契约无硬性独立证据门槛）时，回合达标即可按放宽 met（下限 0）
+    expect(evaluateLessonContractGate(overloaded({ independentCount: 0, requiredIndependent: 0, teachingTurns: 8 }))).toMatchObject({ enforced: true, met: true });
+  });
+
+  it('过载降级不放宽 enforced 语义：无契约仍不启用硬门，应急开关仍可关闭', () => {
+    const overloaded = {
+      ...teachingState(false),
+      lessonPhase: { phase: 'close', overloadDowngraded: true },
+    };
+    expect(evaluateLessonContractGate({ lessonPhase: { overloadDowngraded: true } }).enforced).toBe(false);
+    process.env.LESSON_CONTRACT_ENFORCE = '0';
+    expect(evaluateLessonContractGate(overloaded).enforced).toBe(false);
+  });
+});
+
+describe('evaluateOverloadRelaxedContract（过载最低门槛，2026-12-16 复核）', () => {
+  const contract = { minIndependentEvidence: 2, minTurns: 3 };
+
+  it('effectiveRequiredIndependent = min(requiredIndependent ?? contract.minIndependentEvidence, 1)，下限 0', () => {
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 1, requiredIndependent: 2 }, teachingTurns: 3 }))
+      .toEqual({ met: true, effectiveRequiredIndependent: 1 });
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 1, requiredIndependent: 3 }, teachingTurns: 3 }).effectiveRequiredIndependent).toBe(1);
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 1 }, teachingTurns: 3 }).effectiveRequiredIndependent).toBe(1);
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 0, requiredIndependent: 0 }, teachingTurns: 3 }))
+      .toEqual({ met: true, effectiveRequiredIndependent: 0 });
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 0, requiredIndependent: -2 }, teachingTurns: 3 }).effectiveRequiredIndependent).toBe(0);
+  });
+
+  it('1 个独立证据 + 足够回合 → met；0 证据或回合不足 → false', () => {
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 1, requiredIndependent: 2 }, teachingTurns: 3 }).met).toBe(true);
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 0, requiredIndependent: 2 }, teachingTurns: 9 }).met).toBe(false);
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: { independentCount: 1, requiredIndependent: 2 }, teachingTurns: 2 }).met).toBe(false);
+  });
+
+  it('忽略 missingKcs 与 exit ticket 字段：只认独立证据数 + 回合（课堂过载不要求覆盖所有 KC）', () => {
+    const evaluation = {
+      independentCount: 1, requiredIndependent: 2, met: false,
+      missingKcs: ['识别柠檬酸循环场所'], coveredKcs: ['识别糖酵解场所'],
+      exitTicket: { asked: true, passed: false, attempts: 1 },
+    };
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation, teachingTurns: 6 }).met).toBe(true);
+    const noEvidence = { ...evaluation, independentCount: 0 };
+    expect(evaluateOverloadRelaxedContract({ contract, evaluation: noEvidence, teachingTurns: 6 }).met).toBe(false);
   });
 });
 

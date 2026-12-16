@@ -125,7 +125,7 @@ import { processStudentMessage } from '../teaching-turn-engine'
 import { isDuplicateCheckpointQuestion, judgeCheckpointAnswer } from '../teaching-checkpoint'
 import { evaluateSessionClosable } from '../teaching-closure'
 import { normalizeLessonPhaseState } from '../lesson-phase'
-import type { LessonContract } from '../lesson-contract'
+import { evaluateLessonContractGate, type LessonContract } from '../lesson-contract'
 
 const CHECKPOINT = {
   id: 'cp-1',
@@ -425,6 +425,117 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     expect(committed.sessionArtifacts?.lessonReport?.met).toBe(true)
     expect(committed.sessionArtifacts?.lessonReport?.exitTicket).toMatchObject({ passed: false, sequence: 2 })
     expect(committed.sessionArtifacts?.exitTicket).toMatchObject({ status: 'failed', sequence: 2 })
+  })
+
+  it('P1-7 修订：过载降级后 close 不再升 full；报告 / 引擎完成门 / 契约 gate 同源按过载放宽 met', async () => {
+    const contract: LessonContract = {
+      version: 1,
+      coreKcs: [
+        { kcId: 'kc-1', name: '识别糖酵解场所' },
+        { kcId: 'kc-2', name: '识别柠檬酸循环场所' },
+      ],
+      minIndependentEvidence: 2,
+      minTurns: 3,
+      timeBudgetMin: null,
+      branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+    }
+    const summary = '这节课我用自己的话讲清了糖酵解和柠檬酸循环两条主线，以及它们各自的场所。'
+    const session = sessionRecord({
+      messages: [
+        ...MESSAGES_WITH_ANALYSIS,
+        { role: 'assistant', content: '最后把这两条主线用一句话串起来。', timestamp: new Date().toISOString(), analysis: { understanding: 0.85, engagement: 0.7 } },
+      ],
+      teachingState: {
+        checkpointHistory: [{
+          checkpointId: 'cp-1', question: '糖酵解发生在哪里？', passed: true, judgedBy: 'code', attempts: 1,
+          conceptName: '识别糖酵解场所', answeredAt: '2026-12-16T00:00:00.000Z',
+        }],
+        classroomContext: { stage: { current: 'teaching' } },
+        // 系统此前已判定过载：full → compact。此时只有 1/2 独立证据，原始 evaluation.met=false。
+        lessonPhase: phaseState('close', {
+          profile: 'compact', phaseTurns: 1, totalTurns: 8, checksInPhase: 1,
+          overloadDowngraded: true, contractRepairUsed: false, passedPhases: ['transfer'],
+        }),
+        sessionArtifacts: { lessonContract: contract },
+      },
+    })
+    mockClaimOperation.mockResolvedValue(claim(session))
+    mockTurnSkill.mockResolvedValue(turnSkillResult('好，这一节就收在这里。', {}))
+
+    await processStudentMessage('sess-1', summary, {
+      operationClaim: claim(session) as never,
+    })
+
+    const committed = committedAt(0).teachingState as Record<string, unknown> & {
+      completionCandidate?: boolean;
+      lessonPhase?: { phase?: string; profile?: string; overloadDowngraded?: boolean; contractRepairUsed?: boolean };
+      sessionArtifacts?: {
+        lessonReport?: { met?: boolean; overloadDowngraded?: boolean; relaxedByOverload?: boolean; effectiveRequiredIndependent?: number; independentCount?: number; requiredIndependent?: number };
+        exitTicket?: unknown;
+      };
+    }
+    // 旧实现：contractBlocked=true → 完成信号被拦，并触发课末终检；过载降级被原始硬契约抵销。
+    expect(committed.completionCandidate).toBe(true)
+    expect(committed.lessonPhase).toMatchObject({ phase: 'close', profile: 'compact', overloadDowngraded: true, contractRepairUsed: false })
+    expect(committed.sessionArtifacts?.lessonReport).toMatchObject({
+      met: true, overloadDowngraded: true, relaxedByOverload: true, effectiveRequiredIndependent: 1,
+      independentCount: 1, requiredIndependent: 2,
+    })
+    // 契约已按过载合法放宽，不再为补证强发课末终检（避免继续加负荷/失败后再被拉回补证）。
+    expect(committed.sessionArtifacts?.exitTicket ?? null).toBeNull()
+    // finalize 用的共享门同源认账：enforced 仍为真，但过载放宽后 met=true。
+    expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: true })
+  })
+
+  it('P1-7 复核：过载 + 0 独立证据 → 不放宽；completionCandidate=false、report met=false、gate 仍拦（终检也不强发）', async () => {
+    const contract: LessonContract = {
+      version: 1,
+      coreKcs: [
+        { kcId: 'kc-1', name: '识别糖酵解场所' },
+        { kcId: 'kc-2', name: '识别柠檬酸循环场所' },
+      ],
+      minIndependentEvidence: 2,
+      minTurns: 3,
+      timeBudgetMin: null,
+      branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+    }
+    const summary = '这节课我用自己的话讲清了糖酵解和柠檬酸循环两条主线，以及它们各自的场所。'
+    const session = sessionRecord({
+      messages: [
+        ...MESSAGES_WITH_ANALYSIS,
+        { role: 'assistant', content: '最后把这两条主线用一句话串起来。', timestamp: new Date().toISOString(), analysis: { understanding: 0.85, engagement: 0.7 } },
+      ],
+      teachingState: {
+        checkpointHistory: [], // 0 独立证据 → 过载也不能 met
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('close', {
+          profile: 'compact', phaseTurns: 1, totalTurns: 8, checksInPhase: 1,
+          overloadDowngraded: true, contractRepairUsed: false, passedPhases: ['transfer'],
+        }),
+        sessionArtifacts: { lessonContract: contract },
+      },
+    })
+    mockClaimOperation.mockResolvedValue(claim(session))
+    mockTurnSkill.mockResolvedValue(turnSkillResult('好，这一节就收在这里。', {}))
+
+    await processStudentMessage('sess-1', summary, { operationClaim: claim(session) as never })
+
+    const committed = committedAt(0).teachingState as Record<string, unknown> & {
+      completionCandidate?: boolean;
+      sessionArtifacts?: {
+        lessonReport?: { met?: boolean; overloadDowngraded?: boolean; relaxedByOverload?: boolean; effectiveRequiredIndependent?: number; independentCount?: number; requiredIndependent?: number };
+        exitTicket?: unknown;
+      };
+    }
+    expect(committed.completionCandidate).toBe(false)
+    expect(committed.sessionArtifacts?.lessonReport).toMatchObject({
+      met: false, overloadDowngraded: true, effectiveRequiredIndependent: 1,
+      independentCount: 0, requiredIndependent: 2,
+    })
+    expect(committed.sessionArtifacts?.lessonReport?.relaxedByOverload).not.toBe(true)
+    // 过载下不强制发终检，但 0 证据仍被原始完成门拦住
+    expect(committed.sessionArtifacts?.exitTicket ?? null).toBeNull()
+    expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: false })
   })
 
   it('P0-6：全会话绝对上限（6 次 + 宽限已用）→ completionGateRelease=absolute-cap 落库，evaluateSessionClosable 含 pendingCheckpoint 同源通过', async () => {

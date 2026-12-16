@@ -267,6 +267,13 @@ export async function syncFromLocalDir(
   }
   const within = await isWithinAnyRoot(realDir, roots);
   if (!within) throw new TopicPackError('目录不在允许范围内', 403);
+  // 传文件路径时 realpath 会成功，但后面 readdir 抛 ENOTDIR 会被路由当成 500。
+  // 在进入扫描前按目录校验，给出可行动的 400（不是白名单 403，也不落 500）。
+  const dirStat = await fs.stat(realDir).catch(() => null);
+  if (!dirStat) throw new TopicPackError('目录不存在或不可访问', 400);
+  if (!dirStat.isDirectory()) {
+    throw new TopicPackError('请填写目录路径，不支持直接传文件', 400);
+  }
 
   const dirSlash = realDir.replace(/\\/g, '/');
   const { files, truncated } = await listLocalDirFiles(realDir);

@@ -1,12 +1,13 @@
 /**
  * 学习者入口解析（专题对学习者无感，2026-12-13）。
  *
- * 会话归属由 /start 路由在服务端决定：取第一个成立的引用——显式 topicPackId →
+ * 会话归属由 /start 路由在服务端决定：取第一个成立的引用——显式 topicPackId（同样校验口令）→
  * 入口链接的 slug + 口令 → 部署默认专题（DEFAULT_TOPIC_PACK_SLUG）。学习者端不解析、
  * 不展示任何专题界面，所以这里有两条口径不能破：
  * 1. 解析不出必须返回 null（普通会话）；请求不带引用且未配默认专题时不触 DB，
  *    没有专题的部署行为与改动前逐键相同；
- * 2. 部署默认专题不校验口令（学习者端已没有输入口令的地方），「按链接进入」照旧校验。
+ * 2. 部署默认专题不校验口令（学习者端已没有输入口令的地方）；显式 id 与「按链接进入」
+ *    都校验口令，缺/错口令不绑定该包并按后续优先级回落。
  */
 import bcrypt from 'bcryptjs';
 
@@ -104,6 +105,44 @@ describe('resolveLearnerTopicPack', () => {
     const resolved = await resolveLearnerTopicPack({ topicPackId: 'pack-closed' });
 
     expect(resolved?.scope.id).toBe('pack-default');
+  });
+
+  it('显式 topicPackId 指向带口令的包：缺口令或错口令都不绑定（未配默认 → 普通会话）', async () => {
+    seedPack(packRow({ id: 'pack-gated', slug: 'gated', accessCodeHash: codeHash }));
+
+    expect(await resolveLearnerTopicPack({ topicPackId: 'pack-gated' })).toBeNull();
+    expect(await resolveLearnerTopicPack({ topicPackId: 'pack-gated', topicCode: 'wrong' })).toBeNull();
+  });
+
+  it('显式 topicPackId 指向带口令的包：带对 topicCode 才绑定', async () => {
+    seedPack(packRow({ id: 'pack-gated', slug: 'gated', accessCodeHash: codeHash }));
+    seedMaterials(['m-gated']);
+
+    const resolved = await resolveLearnerTopicPack({ topicPackId: 'pack-gated', topicCode: ' ab12 ' });
+
+    expect(resolved?.scope.id).toBe('pack-gated');
+    expect(resolved?.materialIds).toEqual(['m-gated']);
+  });
+
+  it('显式 id 缺口令/错口令：继续回落 slug + code 对应的包', async () => {
+    seedPack(packRow({ id: 'pack-gated', slug: 'gated', accessCodeHash: codeHash }));
+    seedPack(packRow({ id: 'pack-link', slug: 'linked' }));
+    seedMaterials(['m-link']);
+
+    const resolved = await resolveLearnerTopicPack({ topicPackId: 'pack-gated', topicSlug: 'linked' });
+
+    expect(resolved?.scope.id).toBe('pack-link');
+    expect(resolved?.materialIds).toEqual(['m-link']);
+  });
+
+  it('显式 id 缺口令/错口令：没有可用链接时回落到部署默认专题', async () => {
+    seedPack(packRow({ id: 'pack-gated', slug: 'gated', accessCodeHash: codeHash }));
+    seedPack(packRow({ id: 'pack-default', slug: 'deployment' }));
+    process.env.DEFAULT_TOPIC_PACK_SLUG = 'deployment';
+    seedMaterials(['m-default']);
+
+    expect((await resolveLearnerTopicPack({ topicPackId: 'pack-gated' }))?.scope.id).toBe('pack-default');
+    expect((await resolveLearnerTopicPack({ topicPackId: 'pack-gated', topicCode: 'wrong' }))?.scope.id).toBe('pack-default');
   });
 
   it('入口链接的 slug：未设口令时直接绑定', async () => {

@@ -1,4 +1,4 @@
-﻿import express, { Request, Response, NextFunction } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authMiddleware } from '../middleware/auth.middleware';
@@ -352,8 +352,9 @@ function getMaterialIds(body: unknown): string[] | undefined {
 
 /**
  * 专题引用（学习者对专题无感，2026-12-13）：三个字段都只做形态清洗，归属由
- * `resolveLearnerTopicPack` 判定——显式 topicPackId → 入口链接的 topicSlug + topicCode →
- * 部署默认专题，取第一个成立的。非法形态按未提供处理，不让脏参数把会话变成 500。
+ * `resolveLearnerTopicPack` 判定——显式 topicPackId（包设了口令也须带对 topicCode）→
+ * 入口链接的 topicSlug + topicCode → 部署默认专题，取第一个成立的。
+ * 非法形态按未提供处理，不让脏参数把会话变成 500。
  */
 function getTopicPackId(body: unknown): string | undefined {
   const raw = asRecord(body).topicPackId;

@@ -22,6 +22,7 @@
       <p v-if="lessonContract && contractCoreKcs.length" class="finish__contract">
         本课重点：独立完成 {{ contractCoveredCount }}/{{ contractCoreKcs.length }}
         <template v-if="lessonReport"> · 独立证据：{{ independentProgressLabel }}</template>
+        <template v-if="lessonReport?.overloadDowngraded"> · 已按负荷保护放宽完成要求</template>
         <template v-if="contractParkingLot.length"> · 课后待探索 {{ contractParkingLot.length }} 个问题</template>
       </p>
       <!-- 结课卡点名待自测的要点（仅强考核/备考模式展示） -->

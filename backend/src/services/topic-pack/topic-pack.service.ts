@@ -327,7 +327,9 @@ async function toTopicPackBinding(row: TopicPackBindingRow): Promise<TopicPackBi
  * （`DEFAULT_TOPIC_PACK_SLUG`）。都不成立返回 null，调用方按普通会话处理，不向学习者报错。
  *
  * 部署默认专题不校验口令：它是运营在部署配置里的显式决定，且学习者端已没有输入口令的地方；
- * 口令只保护「按链接进入」这一种方式。默认包同样必须 active + 入口开启。
+ * 显式 id 与入口链接都校验口令（包设了口令就必须带对的 `topicCode`；无口令包不受影响）。
+ * 显式 id 缺/错口令时不绑定该包，按后续优先级继续回落（链接 slug+口令 → 默认 → 普通）。
+ * 默认包同样必须 active + 入口开启。验课/虚拟学习者直调 service，不经过本函数、不受口令影响。
  * 请求不带专题引用且未配置默认专题时，本函数不触 DB。
  */
 export async function resolveLearnerTopicPack(ref: {
@@ -335,7 +337,8 @@ export async function resolveLearnerTopicPack(ref: {
   topicSlug?: unknown;
   topicCode?: unknown;
 } = {}): Promise<TopicPackBinding | null> {
-  const explicit = await resolveEntryTopicPack(ref.topicPackId);
+  // 显式 `topicPackId` 兼容通道同样受入口口令保护：缺/错口令返回 null 后继续走链接/默认回落。
+  const explicit = await resolveEntryTopicPack(ref.topicPackId, ref.topicCode, true);
   if (explicit) return explicit;
   const candidates = [
     { slug: normalizeSlug(ref.topicSlug), requireCode: true },
@@ -373,15 +376,20 @@ export async function resolveTopicPackMaterialIds(packId: string): Promise<strin
 
 /**
  * 解析入口传来的 topicPackId：存在、active、entryEnabled 三者齐备才认。
+ * 默认不校验口令（内部调用方由入口先解析；goal-conversation.service 的验课/直调路径复用此口径）。
+ * `enforceAccessCode=true` 时按学习者入口口径校验 `accessCode`（显式 id 引用走这里）。
  * 返回声明（含资料 id）；不满足返回 null（调用方按普通会话处理，不报错）。
  */
 export async function resolveEntryTopicPack(
-  topicPackId: unknown
+  topicPackId: unknown,
+  accessCode?: unknown,
+  enforceAccessCode = false
 ): Promise<{ scope: TopicScopeDeclaration; materialIds: string[] } | null> {
   const id = typeof topicPackId === 'string' ? topicPackId.trim() : '';
   if (!id) return null;
   const row = await findTopicPackById(id);
   if (!row || !isEntryOpen(row)) return null;
+  if (enforceAccessCode && row.accessCodeHash && !(await verifyAccessCode(row.id, accessCode))) return null;
   return {
     scope: {
       id: row.id,

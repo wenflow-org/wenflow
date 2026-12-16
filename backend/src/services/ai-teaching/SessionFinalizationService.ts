@@ -21,6 +21,7 @@ import { applyWarmupExtractionForSession, enqueueReviewCompletedEvent } from './
 import { isAbnormalSessionClosure } from './teaching-session-lifecycle';
 import { recordDistressAbandonEvidence } from '../learner/distress-signal';
 import { evaluateSessionClosable } from './teaching-closure';
+import { evaluateLessonContractGate } from './lesson-contract';
 import { computeEffectiveDurationMinutes, hasLearnerTurn } from './teaching-session-views';
 import { parseSessionArtifacts } from './checkpoint-shared';
 import { mapKnowledgeStatusToMastery } from '../memory/memory-trace.service';
@@ -187,24 +188,18 @@ export class SessionFinalizationService {
     const session = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
     // 课堂契约门（2026-11-19）：完成结算不能绕过契约——模型/前端/手动点击都必须等
     // 「核心 KC 有证据 + 独立证据达标 + 回合数够」。退出（end_only）与复习课不走此门。
-    const contractArtifacts = parseSessionArtifacts(session.teachingState);
-    const contract = contractArtifacts.lessonContract as { coreKcs?: unknown[] } | undefined;
-    if (
-      input.action === 'complete_task'
-      && session.mode !== 'review'
-      && Array.isArray(contract?.coreKcs)
-      && contract.coreKcs.length > 0
-      && process.env.LESSON_CONTRACT_ENFORCE !== '0'
-    ) {
-      const report = contractArtifacts.lessonReport as { met?: boolean; reasons?: string[] } | undefined;
-      if (!report || report.met !== true) {
-        const error = new Error(
-          `本课还有目标没完成：${report?.reasons?.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`,
-        );
-        (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
-        (error as { status?: number }).status = 409;
-        throw error;
-      }
+    // 2026-12-16：与 VL / learning.helpers 等结算入口共用 evaluateLessonContractGate 同一口径，
+    // 不再各读一份 report.met。enforced 仍只认建课时冻结契约 + LESSON_CONTRACT_ENFORCE≠0；
+    // 过载降级（lessonPhase.overloadDowngraded=true）是系统主动放宽负荷的合法信号，门内按
+    // 契约放宽认账（含修复前已落库的旧报告）；复习课仍不走此门，错误码/文案保持原样。
+    const contractGate = evaluateLessonContractGate(session.teachingState);
+    if (input.action === 'complete_task' && session.mode !== 'review' && contractGate.enforced && !contractGate.met) {
+      const error = new Error(
+        `本课还有目标没完成：${contractGate.reasons.join('；') || '还没有足够的课堂表现'}。可以继续作答或查看检查点，也可以提前结束（不计入完成）。`,
+      );
+      (error as { code?: string; status?: number }).code = 'LESSON_CONTRACT_NOT_MET';
+      (error as { status?: number }).status = 409;
+      throw error;
     }
     // #51 P-25：机械收束门禁——末问未答 / 检查点未闭合时先拒绝结算（放弃/异常终态豁免）
     const closable = evaluateSessionClosable({
@@ -291,7 +286,14 @@ export class SessionFinalizationService {
         // 2026-11-23 P0-2：学习者主动弃课 → 落一条控制面信号（不进学习指标）。
         // 「一键清场」也用 learner-abandoned，但 operationId 前缀是 abandon:，属管理员动作，排除。
         const administrativeClearance = operationId.startsWith('abandon:');
-        if (input.endReason === 'learner-abandoned' && !administrativeClearance) {
+        // 迟到 learner-abandoned beacon 打到已 completed/abandoned 的会话：repo 幂等返回原终态，
+        // 但若这里仍写控制面信号，已完成的课会被记上一条「弃课」证据。只在会话仍非终态时记录。
+        if (
+          input.endReason === 'learner-abandoned'
+          && !administrativeClearance
+          && session.status !== 'completed'
+          && session.status !== 'abandoned'
+        ) {
           await recordDistressAbandonEvidence({
             userId: session.userId,
             sessionId: session.id,

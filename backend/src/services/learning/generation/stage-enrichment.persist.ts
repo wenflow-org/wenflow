@@ -199,6 +199,36 @@ export function resolveKcAnnotationToPersist(params: {
 }
 
 /**
+ * P0 回归（2026-12-16）：`kcAnnotationToWrite` 必须在 `bindKcLinksToSubtaskIds` 之后计算。
+ * 旧实现事务前先取快照、事务内绑定 `ctxState.kcAnnotation`，但落盘仍写旧快照 →
+ * `taskKcLinks` 只剩 `taskKey`、`taskId` 丢失，读侧只能退回可能被改写的标题匹配。
+ * 这里把「先按 taskKey 绑真实 subtaskId，再按渐进/追加/兜底语义决定写什么」收成一个纯函数，
+ * 调用方在子任务创建完、`subtaskIdByTaskKey` 填满之后调用；事务重试时也会按本轮新 id 重绑。
+ */
+export function resolveBoundKcAnnotationForPersistence(params: {
+  progressive: boolean;
+  appendOnly: boolean;
+  nextKcAnnotation: KcAnnotation | null | undefined;
+  preservedKcAnnotation?: KcAnnotation | null;
+  previousKcAnnotation?: unknown;
+  subtaskIdByTaskKey: Map<string, string>;
+}): { boundKcAnnotation: KcAnnotation | null; kcAnnotationToWrite: KcAnnotation | null } {
+  const boundKcAnnotation = params.nextKcAnnotation
+    ? (bindKcLinksToSubtaskIds(params.nextKcAnnotation, params.subtaskIdByTaskKey) ?? null)
+    : null;
+  return {
+    boundKcAnnotation,
+    kcAnnotationToWrite: resolveKcAnnotationToPersist({
+      progressive: params.progressive,
+      appendOnly: params.appendOnly,
+      nextKcAnnotation: boundKcAnnotation,
+      preservedKcAnnotation: params.preservedKcAnnotation,
+      previousKcAnnotation: params.previousKcAnnotation,
+    }),
+  };
+}
+
+/**
  * P0-3：progressive/appendOnly 的 stageDesigns 是逐阶段追加的快照，
  * 落盘必须合并旧+新；eager replace 仍旧整体替换（旧阶段任务已被删除）。
  */
@@ -238,13 +268,6 @@ export function buildStageDesignSuccessGeneration(
 export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Promise<void> {
     const typedCtx = ctx as unknown as StageEnrichmentContext;
     const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
-    const kcAnnotationToWrite = resolveKcAnnotationToPersist({
-      progressive,
-      appendOnly,
-      nextKcAnnotation: ctxState.kcAnnotation,
-      preservedKcAnnotation,
-      previousKcAnnotation: parsedTemplate?.kcAnnotation,
-    });
     const stageDesignsToWrite = mergeStageDesignSnapshots({
       progressive,
       appendOnly,
@@ -466,9 +489,19 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
       // 自然语言（落库前经 sanitizeUserFacingText），同名任务更无法在标题上区分。落库前按模型
       // 逐字回显的 taskKey 把链路绑到真实 subtasks.id 上，读侧即可按 id 精确匹配，标题退为兜底键。
       // 未回显 taskKey 的链接（旧标注 / 模型漏回显）原样保留，由读侧回退标题并集。
-      if (ctxState.kcAnnotation) {
-        ctxState.kcAnnotation = bindKcLinksToSubtaskIds(ctxState.kcAnnotation, subtaskIdByTaskKey);
-      }
+      // P0 回归（2026-12-16）：kcAnnotationToWrite 必须在这里（绑定之后）计算，不能再在事务前
+      // 预取旧快照，否则写回的 taskKcLinks 只有 taskKey 没有 taskId。事务重试时 subtaskIdByTaskKey
+      // 会重新填充，这里也随每次尝试重新绑定，确保 taskId 是最终创建的那批 subtask。
+      const kcPersistValues = resolveBoundKcAnnotationForPersistence({
+        progressive,
+        appendOnly,
+        nextKcAnnotation: ctxState.kcAnnotation,
+        preservedKcAnnotation,
+        previousKcAnnotation: parsedTemplate?.kcAnnotation,
+        subtaskIdByTaskKey,
+      });
+      ctxState.kcAnnotation = kcPersistValues.boundKcAnnotation;
+      const kcAnnotationToWrite = kcPersistValues.kcAnnotationToWrite;
       // 路径总学时 = 全部任务分钟一次换算（2026-11-11 R9）：逐阶段 round 再相加会把
       // 375min 算成 6.4h（1.7+1.7+1.3+1.7），与任务明细对不上。
       pathNormalizedHours = pathTotalMinutes > 0

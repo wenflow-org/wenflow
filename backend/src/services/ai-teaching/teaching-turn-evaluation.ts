@@ -24,6 +24,8 @@ import {
 import {
   collectLessonEvidence,
   evaluateLessonContract,
+  evaluateOverloadRelaxedContract,
+  isOverloadRelaxedLessonPhase,
   MAX_EXIT_TICKET_ATTEMPTS,
   normalizeBranchState,
   normalizeStudentNeed,
@@ -97,7 +99,7 @@ export interface TeachingTurnEvaluationParams {
   exitTicketFormatMiss: boolean;
   exitTicketState: ExitTicket | null;
   exitTicketHistory: ExitTicket[];
-  phaseView: { state: { phase: string; profile?: string }; completionDue: boolean } | null;
+  phaseView: { state: { phase: string; profile?: string; overloadDowngraded?: boolean }; completionDue: boolean } | null;
   boardForTurn: BoardState | null;
   taughtSoFar: string;
   turnRuntimeEnvelope: { businessState?: { phase?: string | null; isTerminal?: boolean } } | null;
@@ -120,6 +122,11 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   if (!rawTeachingOutput) {
     throw new Error('TEACHING_OUTPUT_MISSING');
   }
+  // 2026-12-16 契约联动：过载降级（本轮刚触发或前轮已落库）＝系统主动放宽负荷的合法信号，
+  // 契约完成门/终检门都认账，否则降级后仍被原始硬契约挡住，或又被终检/补证拉回 full。
+  // 注意只放宽「完成」门；contractEvaluation 仍如实算缺口/独立证据数，报告与 UI 不造假。
+  const overloadRelaxedForContract = isOverloadRelaxedLessonPhase(phaseView?.state)
+    || isOverloadRelaxedLessonPhase(previousTeachingState.lessonPhase);
   // 课内温故结果回收：**首选**模型的结构化结果 control.warmupOutcomes（2026-09-17 起），
   // 兼容它仍按「计划里的原名字」写进 knowledge.points 的老行为。
   // 必须在 reconcileTeachingKnowledgeState 的 slice(0,5) 截断**之前**从原始输出里摘——
@@ -330,7 +337,13 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   const contractEnforced = !!persistedContract
     && persistedContract.coreKcs?.length > 0
     && process.env.LESSON_CONTRACT_ENFORCE !== '0';
-  const contractBlocked = contractEnforced && !contractEvaluation.met;
+  // 复核收窄（2026-12-16）：过载不是无条件 met —— 用同一最低门槛（≥1 个独立证据 + 达到 minTurns，
+  // 忽略 missingKcs/终检）。overload + 0 独立证据仍被 contractBlocked 拦住；exit ticket 仍按过载不强制发。
+  const overloadRelaxedMet = overloadRelaxedForContract
+    ? evaluateOverloadRelaxedContract({ contract: lessonContract, evaluation: contractEvaluation, teachingTurns }).met
+    : false;
+  const effectiveContractMet = contractEvaluation.met || overloadRelaxedMet;
+  const contractBlocked = contractEnforced && !effectiveContractMet;
 
   // 课末独立终检（2026-11-19）：收束信号出现时，先过一道与课内检查点分离的终检题；
   // - 未发过/上一题失败 → 生成新题（每题都是新情境），本轮不完成；
@@ -348,7 +361,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     exitTicketBlocked = true;
   }
   // 认知对话模式（dialogue profile）不强制弹出课末选择题终检；exam/full/compact 保持原终检流程。
-  if (contractEnforced && rawCompletionSignal && !isDialogueLesson) {
+  if (contractEnforced && rawCompletionSignal && !isDialogueLesson && !overloadRelaxedForContract) {
     if (exitTicketPending) {
       exitTicketBlocked = true;
     } else if (!exitTicketPassed && exitTicketAttempts < MAX_EXIT_TICKET_ATTEMPTS) {

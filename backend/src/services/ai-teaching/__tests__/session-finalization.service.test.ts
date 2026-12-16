@@ -538,6 +538,27 @@ describe('SessionFinalizationService', () => {
     expect(mockRecordDistressAbandonEvidence).not.toHaveBeenCalled()
   })
 
+  it('已 completed 会话迟到 learner-abandoned beacon：不写弃课证据，原终态不被覆盖', async () => {
+    const alreadyCompleted = completedSession({ status: 'completed', wrapup: { status: 'complete' }, revision: 6 })
+    mockRepository.assertOwnership.mockResolvedValue(alreadyCompleted)
+    mockRepository.abandonSessionFinalization.mockResolvedValue(alreadyCompleted)
+
+    const result = await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end:session-1:6',
+      revision: 6,
+      endReason: 'learner-abandoned',
+    })
+
+    expect(mockRecordDistressAbandonEvidence).not.toHaveBeenCalled()
+    expect(mockEndSession).not.toHaveBeenCalled()
+    expect(result.status).toBe('completed')
+    const payload = result as Extract<typeof result, { status: 'completed' }>
+    expect(payload.session.status).toBe('completed')
+  })
+
   it('complete_review：正常收束 → 复习结果入队 review:completed（路径逐字不变）', async () => {
     const reviewSession = completedSession({
       mode: 'review',

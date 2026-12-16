@@ -5,6 +5,7 @@
 import { buildStageKcMappingInput } from '../stage-enrichment';
 import {
   resolveKcAnnotationToPersist,
+  resolveBoundKcAnnotationForPersistence,
   mergeStageDesignSnapshots,
   buildStageDesignSuccessGeneration,
 } from '../stage-enrichment.persist';
@@ -143,5 +144,66 @@ describe('P1-1：渐进 KC 映射入参携带 existingKcs', () => {
       template: {},
     });
     expect(input).not.toHaveProperty('existingKcs');
+  });
+});
+
+/**
+ * P0 回归（2026-12-16）：stage-enrichment.persist 曾把 kcAnnotationToWrite 在事务前算好，
+ * bindKcLinksToSubtaskIds 的结果只写回 ctxState、没进落盘值 → taskKcLinks.taskId 丢失。
+ * 纯函数同源测试：必须先绑定真实 subtaskId，再按渐进/追加语义决定写回值。
+ */
+describe('P0 回归：KC 标注落盘前先绑定 taskKcLinks.taskId', () => {
+  const unbound = {
+    version: 2,
+    conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc-1', name: '前序能力' }] }],
+    taskKcLinks: [
+      { taskKey: 'task-1-0', linkedKCs: ['kc-1'] },
+      { taskKey: 'task-legacy-missing', linkedKCs: ['kc-9'] },
+    ],
+    kcGraph: { nodes: [{ kcId: 'kc-1', name: '前序能力' }], edges: [] },
+  };
+
+  it('绑定后再 resolve：写入值的 taskKcLinks 保留真实 taskId（旧实现只写 taskKey）', () => {
+    const { boundKcAnnotation, kcAnnotationToWrite } = resolveBoundKcAnnotationForPersistence({
+      progressive: false,
+      appendOnly: false,
+      nextKcAnnotation: unbound,
+      subtaskIdByTaskKey: new Map([['task-1-0', 'st_real_1']]),
+    });
+    expect(kcAnnotationToWrite?.taskKcLinks?.[0]).toMatchObject({ taskKey: 'task-1-0', taskId: 'st_real_1' });
+    expect(boundKcAnnotation?.taskKcLinks?.[0]).toEqual(kcAnnotationToWrite?.taskKcLinks?.[0]);
+    // 查不到 taskKey 的链接原样保留（读侧仍走标题兜底）；输入快照不被原地改写
+    expect(kcAnnotationToWrite?.taskKcLinks?.[1]).toEqual({ taskKey: 'task-legacy-missing', linkedKCs: ['kc-9'] });
+    expect(unbound.taskKcLinks[0]).not.toHaveProperty('taskId');
+  });
+
+  it('事务重试换了新 subtaskId：再次绑定以最新一批 id 为准，不残留上一次尝试的 taskId', () => {
+    const first = resolveBoundKcAnnotationForPersistence({
+      progressive: false, appendOnly: false, nextKcAnnotation: unbound,
+      subtaskIdByTaskKey: new Map([['task-1-0', 'st_attempt_1']]),
+    });
+    const retried = resolveBoundKcAnnotationForPersistence({
+      progressive: false, appendOnly: false, nextKcAnnotation: first.boundKcAnnotation,
+      subtaskIdByTaskKey: new Map([['task-1-0', 'st_attempt_2']]),
+    });
+    expect(first.kcAnnotationToWrite?.taskKcLinks?.[0]?.taskId).toBe('st_attempt_1');
+    expect(retried.kcAnnotationToWrite?.taskKcLinks?.[0]?.taskId).toBe('st_attempt_2');
+  });
+
+  it('本轮无新标注时保持原兜底：progressive 保留既有标注，纯 eager 仍写 null', () => {
+    const progressive = resolveBoundKcAnnotationForPersistence({
+      progressive: true, appendOnly: false, nextKcAnnotation: null,
+      preservedKcAnnotation: previousKcAnnotation as never,
+      previousKcAnnotation: previousKcAnnotation as never,
+      subtaskIdByTaskKey: new Map([['task-1-0', 'st_real_1']]),
+    });
+    expect(progressive.boundKcAnnotation).toBeNull();
+    expect(progressive.kcAnnotationToWrite).toBe(previousKcAnnotation);
+    expect(resolveBoundKcAnnotationForPersistence({
+      progressive: false, appendOnly: false, nextKcAnnotation: null,
+      preservedKcAnnotation: previousKcAnnotation as never,
+      previousKcAnnotation: previousKcAnnotation as never,
+      subtaskIdByTaskKey: new Map(),
+    }).kcAnnotationToWrite).toBeNull();
   });
 });

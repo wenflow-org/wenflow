@@ -19,6 +19,7 @@ jest.mock('../../services/topic-pack/topic-pack.service', () => ({
   resolveLearnerTopicPack: (...args: unknown[]) => mockResolveLearnerTopicPack(...args),
 }));
 
+import bcrypt from 'bcryptjs';
 import router from '../goal-conversation';
 import { PathMutationConflictError } from '../../services/learning/path-mutation-safety';
 import { toErrorPayload } from '../../core/app-error';
@@ -611,6 +612,47 @@ describe('POST /start 与真实解析器的粘合（隔离库）', () => {
     const res = createResponse();
     await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, res);
 
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('显式 topicPackId 指向带口令的包：缺口令不绑定，带对 topicCode 才绑定', async () => {
+    const accessCodeHash = await bcrypt.hash('ab12', 4);
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true, accessCodeHash },
+    });
+
+    const handler = getRouteHandler('/start');
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicPackId: 'pack-route-1' } }, createResponse());
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledTimes(1);
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+
+    mockRequirementOrchestrator.start.mockClear();
+    await handler(
+      { user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicPackId: 'pack-route-1', topicCode: 'ab12' } },
+      createResponse(),
+    );
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
+      topicPackId: 'pack-route-1',
+    }));
+  });
+
+  it('链接 slug 指向带口令的包：缺口令不绑定，带对 topicCode 才绑定', async () => {
+    const accessCodeHash = await bcrypt.hash('ab12', 4);
+    await prisma.topic_packs.create({
+      data: { id: 'pack-route-1', slug: 'route-link', title: '路由专题', status: 'active', entryEnabled: true, accessCodeHash },
+    });
+
+    const handler = getRouteHandler('/start');
+    await handler({ user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link' } }, createResponse());
+    expect(mockRequirementOrchestrator.start.mock.calls[0][2].topicPackId).toBeUndefined();
+
+    mockRequirementOrchestrator.start.mockClear();
+    await handler(
+      { user: { userId: 'user-1' }, body: { input: { text: '学习' }, topicSlug: 'route-link', topicCode: 'ab12' } },
+      createResponse(),
+    );
     expect(mockRequirementOrchestrator.start).toHaveBeenCalledWith('user-1', '学习', expect.objectContaining({
       topicPackId: 'pack-route-1',
     }));

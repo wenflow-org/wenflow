@@ -286,7 +286,12 @@ export function evaluateSessionClosable(input: {
       // 避免把「记复习清单 → 收课」这条合法收束路径重新焊死。
       // allowOpenQuestion（复习课有界收束 / end_only 主动退出）同样放行：
       // 退出通道不该被「先答题」挡住，否则真人只能关页走 abandoned 豁免。
+      // 2026-12-16 P0-6 同源收尾：引擎已按同题到顶 / 全会话到顶 / 循环打断释放完成信号
+      // （engineReleased）时，末次检查尚有重答机会也不能再拦——否则引擎刚放行、用户点结算
+      // 又 409 FINALIZATION_LAST_CHECKPOINT_FAILED。与上方 pendingCheckpoint 门同一释放口径；
+      // 注意 waiveOpenQuestion 只豁免末问，不单独豁免客观答错，只有 engineReleased 才放行。
       if (!input.allowOpenQuestion
+        && !engineReleased
         && Number.isFinite(attempts) && attempts < CLOSURE_CHECKPOINT_MAX_ATTEMPTS) {
         return {
           closable: false,

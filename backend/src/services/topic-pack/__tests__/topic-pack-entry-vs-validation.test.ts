@@ -68,6 +68,14 @@ describe('专题包解析：入口通道 vs 验课通道', () => {
     expect(resolved?.materialIds).toEqual(['m-1', 'm-2']);
   });
 
+  it('验课通道：设了口令也照常注入（不经过 resolveLearnerTopicPack，验课无需口令）', async () => {
+    mockPrisma.topic_packs.findUnique.mockResolvedValue(packRow({ status: 'active', entryEnabled: true, accessCodeHash: 'hash' }));
+    mockPrisma.topic_pack_materials.findMany.mockResolvedValue([{ materialId: 'm-1' }]);
+    const resolved = await resolveTopicPackForValidation('pack-1');
+    expect(resolved?.scope.id).toBe('pack-1');
+    expect(resolved?.materialIds).toEqual(['m-1']);
+  });
+
   it('验课通道：归档包不注入（下线内容不再验）', async () => {
     mockPrisma.topic_packs.findUnique.mockResolvedValue(packRow({ status: 'archived' }));
     expect(await resolveTopicPackForValidation('pack-1')).toBeNull();

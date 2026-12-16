@@ -18,6 +18,7 @@ import {
 } from '@/api/aiTeaching';
 import { nowTime } from './learningChat';
 import { resolveClosureGateCopy, shouldShowFinishGapBanner } from './closureGate';
+import { formatIndependentProgressLabel, isOverloadRelaxedReport, resolveEffectiveRequiredIndependent } from './lessonProgress';
 import { useKnowledgePanel } from './learningKp';
 import type { LearningPageFrame } from './useLearningPageFrame';
 import type { LearningPageRuntime, SettleGate, TaskDetailPayload } from './learningPageRuntime';
@@ -524,7 +525,14 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   )
   /* 完成受阻（2026-11-22 走查）：不再笼统说「检查与证据」，按契约账本列出真实缺口——
      缺哪几类（重点覆盖 / 独立作答 / 课末题）各说各的，学员才知道下一步做什么。 */
+  /* 2026-12-16 过载降级复核：系统主动放宽课内负荷后，报告按最低门槛（≥1 独立证据 + 够回合，
+     忽略缺失 KC / 终检 pending·failed）判 met；缺口提示与独立证据分母必须同口径，不能再逼学员补原门槛。 */
+  const overloadRelaxed = computed(() => isOverloadRelaxedReport(lessonReport.value));
+  const effectiveIndependentRequired = computed(() =>
+    resolveEffectiveRequiredIndependent(lessonReport.value, lessonContract.value?.minIndependentEvidence)
+  );
   const exitTicketUnpassed = computed(() => {
+    if (overloadRelaxed.value) return false;
     const et = lessonReport.value?.exitTicket;
     return et?.asked === true && et.passed !== true;
   });
@@ -532,12 +540,12 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
     const items: string[] = [];
     const report = lessonReport.value;
     const coreKcs = lessonContract.value?.coreKcs || [];
-    if (coreKcs.length) {
+    if (!overloadRelaxed.value && coreKcs.length) {
       const covered = new Set(report?.coveredKcs || []);
       const missing = coreKcs.filter((kc) => !covered.has(kc.name)).length;
       if (missing > 0) items.push(`还有 ${missing} 个重点需要练习`);
     }
-    const required = report?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
+    const required = effectiveIndependentRequired.value;
     const got = report?.independentCount ?? 0;
     if (required > 0 && got < required) items.push(`还需要独立完成 ${required - got} 个知识点`);
     const minTurns = lessonContract.value?.minTurns ?? 0;
@@ -582,10 +590,10 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
      超额时不写分数、改「达标线」措辞——数据照实（计数不减不藏），只是不再伪装成进度条。 */
   const independentProgressLabel = computed(() => {
     const done = lessonReport.value?.independentCount ?? 0;
-    const required = lessonReport.value?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence ?? 0;
-    return done > required && required > 0
-      ? `${done} 个知识点（达标线 ${required}）`
-      : `${done}/${required} 个知识点`;
+    // 过载放宽时用报告的有效门槛（通常 1），避免 met=true 但条上仍写 1/2 的矛盾；
+    // 没有放宽时保持原回退链。原始 requiredIndependent 仍留在报告里供审计。
+    const required = effectiveIndependentRequired.value;
+    return formatIndependentProgressLabel(done, required);
   });
   const contractParkingLot = computed(() => branchInfo.value?.parkingLot || lessonReport.value?.parkingLot || []);
 

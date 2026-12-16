@@ -344,6 +344,61 @@ describe('startConversation', () => {
     expect(materialWrites()).toContainEqual(['pk-1', 'pk-2']);
   });
 
+  it('复用未完成会话但本次不带专题：清掉上一次失败尝试的 topicPackId/topicScope，不沿用旧包资料', async () => {
+    seedConversation({
+      topicPackId: 'pack-1',
+      materialIds: JSON.stringify(['pk-1', 'pk-2']),
+      collectedData: JSON.stringify({
+        messages: [{ role: 'user', content: '随便聊聊' }],
+        collected: { pace: 'slow' },
+        topicScope: { id: 'pack-1', title: '旧专题' },
+      }),
+    });
+
+    await expect(
+      goalConversationService.startConversation('user-1', '随便聊聊', { materialIds: [] })
+    ).rejects.toThrow(STOP);
+
+    const reuseData = mockGoalUpdate.mock.calls
+      .map(([args]) => args.data as ConversationWrite | undefined)
+      .find((data) => data && Object.prototype.hasOwnProperty.call(data, 'topicPackId'));
+    expect(reuseData).toBeTruthy();
+    expect(reuseData!.topicPackId).toBeNull();
+    expect(reuseData!.materialIds).toBe('[]');
+    const collected = JSON.parse(reuseData!.collectedData || '{}');
+    expect(collected.topicScope).toBeUndefined();
+    expect(collected.collected).toEqual({ pace: 'slow' });
+  });
+
+  it('复用未完成会话 + 专题 + 负荷画像：一次写同时保留 topicScope 与 learnerLoadProfile', async () => {
+    seedConversation({
+      topicPackId: null,
+      materialIds: '[]',
+      collectedData: JSON.stringify({
+        messages: [{ role: 'user', content: '随便聊聊' }],
+        collected: { pace: 'slow' },
+      }),
+    });
+
+    await expect(
+      goalConversationService.startConversation('user-1', '随便聊聊', {
+        topicPackId: 'pack-1',
+        materialIds: [],
+        learnerLoadProfile: { availableTime: 'minimal', loadTolerance: 'low' },
+      })
+    ).rejects.toThrow(STOP);
+
+    const reuseData = mockGoalUpdate.mock.calls
+      .map(([args]) => args.data as ConversationWrite | undefined)
+      .find((data) => data && Object.prototype.hasOwnProperty.call(data, 'topicPackId'));
+    expect(reuseData).toBeTruthy();
+    expect(reuseData!.topicPackId).toBe('pack-1');
+    const collected = JSON.parse(reuseData!.collectedData || '{}');
+    expect(collected.topicScope?.exclude).toEqual(['竞赛题']);
+    expect(collected.learnerLoadProfile).toEqual({ availableTime: 'minimal', loadTolerance: 'low' });
+    expect(collected.collected).toEqual({ pace: 'slow' });
+  });
+
   it('没有专题：回传列表原样落库', async () => {
     conversationRecord = null;
 

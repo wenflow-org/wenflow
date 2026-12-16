@@ -196,6 +196,12 @@ export interface LessonReport {
   independentKcs: string[];
   independentCount: number;
   requiredIndependent: number;
+  /** 2026-12-16 过载降级（系统主动放宽课内负荷）：课堂已降级的事实标记 */
+  overloadDowngraded?: boolean;
+  /** 本报告的完成结论实际依赖过载放宽时才为 true（原本不 met → 放宽后 met） */
+  relaxedByOverload?: boolean;
+  /** 过载放宽后的有效独立证据门槛（min(requiredIndependent,1)，下限 0）；原始 requiredIndependent 仍保留 */
+  effectiveRequiredIndependent?: number;
   reasons: string[];
   generatedAt: string;
   teachingTurns: number;

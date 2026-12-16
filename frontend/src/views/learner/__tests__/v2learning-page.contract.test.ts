@@ -118,6 +118,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 const gateCopySource = readFileSync(resolve(here, '../closureGate.ts'), 'utf8');
 
 describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留', () => {
+  it('过载降级时缺口提示/终检口径与放宽门槛同源（不再用原 requiredIndependent 或未过终检逼学员）', () => {
+    expect(source).toContain('isOverloadRelaxedReport');
+    expect(source).toContain('const overloadRelaxed = computed');
+    // 过载课堂不要求覆盖所有 KC、不把终检 pending/failed 算成必须补的缺口
+    expect(source).toContain('if (!overloadRelaxed.value && coreKcs.length)');
+    expect(source).toContain('if (overloadRelaxed.value) return false;');
+    // 缺口项与进度条都走 effectiveIndependentRequired
+    expect(source).toContain('const required = effectiveIndependentRequired.value');
+    // 结课浮层保留覆盖度事实，同时明确是负荷保护放宽，避免与 met 读成矛盾
+    expect(source).toContain('已按负荷保护放宽完成要求');
+  });
+
   it('学生端不再渲染契约横栏（自由支线/已验证/独立答对数）', () => {
     // 2026-11-25 学生端减法：契约遥测只留管理端与结课浮层，课堂主屏不展示
     expect(source).not.toContain('class="contract"');
@@ -133,7 +145,9 @@ describe('V2LearningPage 课堂契约：学生端撤卡片、结课浮层保留'
     // 措辞，不再读出 2/1 这类像出错的超额分数）；required/minIndependentEvidence 回退链
     // 移进 computed，结课浮层统一消费它。
     expect(source).toContain('independentProgressLabel');
-    expect(source).toContain('lessonReport.value?.requiredIndependent ?? lessonContract.value?.minIndependentEvidence');
+    // 2026-12-16 过载降级复核：有效门槛优先走 effectiveRequiredIndependent，旧回退链移进 lessonProgress 纯函数
+    expect(source).toContain('resolveEffectiveRequiredIndependent(lessonReport.value, lessonContract.value?.minIndependentEvidence)');
+    expect(source).toContain('effectiveIndependentRequired.value');
     expect(source).toContain('contractCoveredCount');
   });
 

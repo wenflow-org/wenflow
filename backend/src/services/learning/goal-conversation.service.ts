@@ -24,7 +24,6 @@ import {
   GOAL_TOPIC_MATERIAL_ATTACH_LIMIT,
   sanitizeMaterialIdsInput,
   mergeLearnerMaterialIds,
-  mergeTopicScopeIntoCollectedData,
   parseConversationMaterialIds,
   sanitizeVisibleContent,
   hasAiReplyInCollectedData,
@@ -154,37 +153,6 @@ interface GoalConversationOptions {
 class GoalConversationService {
   private readonly MAX_FORMAT_RETRIES = 2;
 
-
-  /**
-   * 把负荷画像合并进既有会话的 `collectedData`（复用未完成会话时补写）。
-   * 整包读改写、只新增顶层键；不改 revision（不干扰 saveMessage/updateCollectedData 的 CAS）。
-   * 失败不阻断会话创建（画像只是体量推导的增强信号）。
-   */
-  private async persistLoadProfileIntoConversation(
-    conversationId: string,
-    profile: LearnerLoadProfile
-  ): Promise<void> {
-    try {
-      const current = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
-      if (!current) return;
-      let data: Record<string, unknown>;
-      try {
-        data = JSON.parse(current.collectedData || '{}');
-      } catch {
-        data = {};
-      }
-      data.learnerLoadProfile = profile;
-      await prisma.goal_conversations.update({
-        where: { id: conversationId },
-        data: { collectedData: JSON.stringify(data) }
-      });
-    } catch (error) {
-      logger.warn('写入会话负荷画像失败（不影响会话创建）', {
-        conversationId,
-        error: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
 
   /**
    * 分诊执行模式（平台设置 platform_settings.responseTriageMode，默认 advisory）。
@@ -421,22 +389,35 @@ class GoalConversationService {
           initialGoal,
           existingConversationId: conversation.id
         });
-        if (loadProfile) {
-          await this.persistLoadProfileIntoConversation(conversation.id, loadProfile);
+        // 复用必须与新建同口径：本次请求没有专题时，上一次失败尝试留下的 topicPackId /
+        // topicScope / 包资料不能被沿用（否则普通会话会继续按旧专题注入，属跨请求归属污染）。
+        // 首次失败尝试可能已建行但还没有 AI 回复，故只需按本次入口解析结果重写归属列。
+        let reuseCollected: Record<string, unknown> | null = null;
+        try {
+          const parsed = JSON.parse(conversation.collectedData || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) reuseCollected = parsed as Record<string, unknown>;
+        } catch {
+          reuseCollected = null;
         }
-        if (attachedMaterialIds || topicPackId) {
-          await prisma.goal_conversations.update({
-            where: { id: conversation.id },
-            data: {
-              ...(attachedMaterialIds ? { materialIds: JSON.stringify(attachedMaterialIds) } : {}),
-              ...(topicPackId ? { topicPackId } : {}),
-              // 复用分支必须补边界快照：只改列不写 collectedData，path 交接会读不到 topicScope。
-              ...(entryPack
-                ? { collectedData: mergeTopicScopeIntoCollectedData(conversation.collectedData, entryPack.scope) }
-                : {})
-            }
-          });
+        // 负荷画像与专题边界必须合并在同一次 collectedData 写里：此前先补 profile 再拿旧
+        // collectedData 写 topicScope，会把刚写入的 learnerLoadProfile 覆盖丢失（验课重试触发）。
+        const hasStaleTopicScope = !!reuseCollected && Object.prototype.hasOwnProperty.call(reuseCollected, 'topicScope');
+        let nextCollectedData: string | undefined;
+        if (loadProfile || entryPack || hasStaleTopicScope) {
+          const next = reuseCollected ?? {};
+          if (loadProfile) next.learnerLoadProfile = loadProfile;
+          if (entryPack) next.topicScope = entryPack.scope;
+          else delete next.topicScope;
+          nextCollectedData = JSON.stringify(next);
         }
+        await prisma.goal_conversations.update({
+          where: { id: conversation.id },
+          data: {
+            materialIds: attachedMaterialIds !== undefined ? JSON.stringify(attachedMaterialIds) : null,
+            topicPackId: topicPackId ?? null,
+            ...(nextCollectedData !== undefined ? { collectedData: nextCollectedData } : {})
+          }
+        });
       } else {
         conversation = await prisma.goal_conversations.create({
           data: {
@@ -900,4 +881,3 @@ export async function generateLearningPathFromConversation(conversationId: strin
 
   return learningPath;
 }
-

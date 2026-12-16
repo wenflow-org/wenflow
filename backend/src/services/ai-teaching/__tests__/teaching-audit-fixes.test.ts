@@ -21,7 +21,7 @@ jest.mock('../../../skills', () => ({
 import { resolveDialogueEvidence } from '../checkpoint-shared'
 import {
   buildLessonContract, buildLessonReport, collectLessonEvidence, evaluateLessonContract, matchKc,
-  MAX_EXIT_TICKET_ATTEMPTS, normalizeBranchState,
+  evaluateLessonContractGate, MAX_EXIT_TICKET_ATTEMPTS, normalizeBranchState,
   type ExitTicket, type LessonContract, type LessonEvidence, type LessonReport,
 } from '../lesson-contract'
 import {
@@ -136,7 +136,9 @@ function closeState(overrides: Record<string, unknown> = {}): LessonPhaseState {
     passedPhases: ['transfer'],
     challengesUpheld: 0,
     targetedKcs: [KCS[0].name],
-    overloadDowngraded: true,
+    // 这些用例测「正常 compact 的补证重开」：未发生过载降级。
+    // 过载降级的放宽口径单独在 P1-7（2026-12-16 修订）覆盖。
+    overloadDowngraded: false,
     advanceCounts: {},
     lastAdvance: null,
     advances: [],
@@ -365,7 +367,7 @@ describe('P0-6 收口门禁同源：引擎释放理由必须被 evaluateSessionC
 describe('P0-6 close 补证恢复：契约未达 + 终检不可用不再不可逆锁死', () => {
   const failed2 = () => failedTicket(2)
 
-  it('compact 缺口 >1 + 终检失败耗尽 → close 重开 integrate 并升 full（3 个检查槽），requiredIndependent 不降', () => {
+  it('正常 compact（未过载）缺口 >1 + 终检失败耗尽 → close 重开 integrate 并升 full（3 个检查槽），requiredIndependent 不降', () => {
     const state = closeState()
     const contract = contractOf({ minIndependentEvidence: 2 })
     const view = resolveLessonPhaseTurn(state, phaseContext({
@@ -380,7 +382,8 @@ describe('P0-6 close 补证恢复：契约未达 + 终检不可用不再不可�
     })
     expect(view.state.lastAdvance).toMatchObject({ from: 'close', to: 'integrate', reason: 'contract_repair' })
     expect(view.emitCheckpoint).toBe(true)
-    // 契约门槛不因过载降级/补证而下调：仍要求 2 个独立证据（3 KC 的 ceil(3/2)）
+    // 正常 compact 的补证不降契约门槛：仍要求 2 个独立证据（3 KC 的 ceil(3/2)）；
+    // 过载降级的放宽走报告/门禁口径，另见 P1-7 修订用例。
     const evaluation = evaluateLessonContract({ contract, evidence: [indepEvidence('kc-1', KCS[0].name)], teachingTurns: 12 })
     expect(evaluation.requiredIndependent).toBe(2)
     // 升回 full 后能拿到 integrate/transfer/audit 三个新检查槽位（旧实现停在 close，零槽位）
@@ -667,8 +670,8 @@ describe('P1-7 KC 名宽松匹配与终检出题', () => {
   })
 })
 
-describe('P1-7 过载降级联动：砍了检查点不降契约，靠 close repair 升回 full 补足 3 个检查槽', () => {
-  it('full 3KC/required 2：integrate 阶段过载 → compact 仅剩 transfer 1 槽 → 1/2 → 终检耗尽 → close repair 升回 full 重开 integrate，再补 1 个独立证据后 met（requiredIndependent 仍=2）', () => {
+describe('P1-7 过载降级联动（2026-12-16 修订）：过载降级是契约合法放宽，close 不再升回 full', () => {
+  it('full 3KC/required 2：integrate 过载 → compact 仅剩 transfer 1 槽 → close 不升 full / 不 contract_repair；报告按过载放宽 met，门禁同源', () => {
     const contract = contractOf({ minIndependentEvidence: 2 })
     const inIntegrate = normalizeLessonPhaseState({
       version: 1, profile: 'full', phase: 'integrate', phaseTurns: 0, totalTurns: 6, segment: 3, segments: SEGMENTS,
@@ -691,46 +694,133 @@ describe('P1-7 过载降级联动：砍了检查点不降契约，靠 close repa
     }))!
     // 从 transfer 的下一个阶段是 close（compact 没有 audit）
     expect(toClose.state.phase).toBe('close')
-    // 这时契约 1/2 未达：过载降级没有下调 requiredIndependent
+    // 原始口径仍是 1/2 未达（不伪造证据；requiredIndependent 不降）
     const midEvaluation = evaluateLessonContract({ contract, evidence: transferEvidence, teachingTurns: 9 })
     expect(midEvaluation).toMatchObject({ met: false, independentCount: 1, requiredIndependent: 2 })
-    // 第 3 步：终检通道也耗尽（failed sequence=2）→ close repair 升 full 重开 integrate
-    const repaired = resolveLessonPhaseTurn({ ...toClose.state, phase: 'close', phaseTurns: 4, totalTurns: 10 }, phaseContext({
+    // 第 3 步：终检通道也耗尽（failed sequence=2）；旧实现会 close repair 升 full 重开 integrate，
+    // 抵消系统主动做的过载降级。新口径：过载降级后不再补证重开、不升回 full。
+    const atClose = { ...toClose.state, phaseTurns: 4, totalTurns: 10 }
+    expect(atClose.overloadDowngraded).toBe(true)
+    const repaired = resolveLessonPhaseTurn(atClose, phaseContext({
       contract, teachingTurns: 10, evidence: transferEvidence,
-      exitTicketState: failedTicket(2), exitTicketAttempts: 2,
+      exitTicketState: failedTicket(2), exitTicketAttempts: 2, inSessionOverload: true,
     }))!
-    expect(repaired.state).toMatchObject({ phase: 'integrate', profile: 'full', contractRepairUsed: true })
-    expect(repaired.state.lastAdvance).toMatchObject({ from: 'close', to: 'integrate', reason: 'contract_repair' })
-    expect(repaired.emitCheckpoint).toBe(true)
-    // 升 full 后的序列：integrate → transfer → audit 三个检查槽（旧实现停在 close，零槽位）
-    const fullSequence = resolveLessonPhaseTurn(
-      { ...repaired.state, phase: 'transfer', phaseTurns: 1, totalTurns: 12 },
-      phaseContext({ contract, teachingTurns: 12, evidence: transferEvidence }),
-    )!
-    expect(fullSequence.state.phase).toBe('transfer')
-    // transfer 没答对也能 advance 到 audit 再得一槽（checksInPhase>=1）
-    const toAudit = resolveLessonPhaseTurn(
-      { ...repaired.state, phase: 'transfer', phaseTurns: 1, totalTurns: 12, checksInPhase: 1 },
-      phaseContext({ contract, teachingTurns: 12, evidence: transferEvidence }),
-    )!
-    expect(toAudit.state.phase).toBe('audit')
-    expect(toAudit.emitCheckpoint).toBe(true)
-    // 第 4 步：补到第 2 个独立证据 + KC3 的覆盖证据（覆盖可以非独立）→ 契约 met；requiredIndependent 仍=2
-    const finalEvidence = [
-      ...transferEvidence,
+    expect(repaired.state).toMatchObject({ phase: 'close', profile: 'compact', overloadDowngraded: true, contractRepairUsed: false })
+    expect(repaired.state.lastAdvance?.reason).not.toBe('contract_repair')
+    expect(repaired.state.advanceCounts.contract_repair ?? 0).toBe(0)
+    expect(repaired.state.advances.filter((item) => item.reason === 'contract_repair')).toHaveLength(0)
+    expect(repaired.emitCheckpoint).toBe(false)
+    // 停在 close 仍按正常收束判定（交给过载放宽后的契约门，不再死循环/升 full）
+    expect(repaired.completionDue).toBe(true)
+
+    // 第 4 步：报告/门禁同源。原始 evaluation.met=false 时，不传过载标志的报告仍必须 false（保护不误删）；
+    // 传 overloadDowngraded=true 才 met=true，并留解释字段；证据计数/理由保持真实。
+    const rawReport = buildLessonReport({
+      contract, evaluation: midEvaluation, evidence: transferEvidence,
+      branchState: normalizeBranchState(undefined), teachingTurns: 10,
+      exitTicket: failedTicket(2), now: '2026-12-16T00:05:00.000Z',
+    })
+    expect(rawReport.met).toBe(false)
+    const relaxedReport = buildLessonReport({
+      contract, evaluation: midEvaluation, evidence: transferEvidence,
+      branchState: normalizeBranchState(undefined), teachingTurns: 10,
+      exitTicket: failedTicket(2), overloadDowngraded: true, now: '2026-12-16T00:05:00.000Z',
+    })
+    expect(relaxedReport).toMatchObject({
+      met: true, overloadDowngraded: true, relaxedByOverload: true, effectiveRequiredIndependent: 1,
+      independentCount: 1, requiredIndependent: 2, missingKcs: [KCS[1].name, KCS[2].name],
+    })
+    // 放宽后仍只有 1 个独立证据：不伪造原始计数；报告用 relaxedByOverload/effectiveRequiredIndependent 解释
+    expect(relaxedReport.reasons.join('；')).toContain('独立作答')
+
+    // 新报告 + lessonPhase：gate 通过；旧报告（无 overload 字段）只要 lessonPhase.overloadDowngraded=true 也通过；
+    // 同一份旧报告在无过载标记的课仍被拦（证明放宽只认系统过载信号，不是删保护）。
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: relaxedReport },
+      lessonPhase: repaired.state,
+    })).toMatchObject({ enforced: true, met: true })
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: rawReport },
+      lessonPhase: repaired.state,
+    })).toMatchObject({ enforced: true, met: true })
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: rawReport },
+      lessonPhase: { ...repaired.state, overloadDowngraded: false },
+    })).toMatchObject({ enforced: true, met: false })
+  })
+
+  it('复核收窄：过载最低门槛仍要 1 个独立证据 + 足够回合；终检 pending/failed 在门槛内仍放宽，0 证据/回合不足不放宽', () => {
+    const contract = contractOf({ minIndependentEvidence: 2 })
+    const evidence = [indepEvidence('kc-1', KCS[0].name)]
+    const evaluation = evaluateLessonContract({ contract, evidence, teachingTurns: 6 })
+    expect(evaluation).toMatchObject({ met: false, independentCount: 1, requiredIndependent: 2 })
+    const base = { contract, evaluation, evidence, branchState: normalizeBranchState(undefined), teachingTurns: 6 }
+    const pending = failedTicket(1, { status: 'pending', passed: undefined, answeredAt: undefined })
+    const failed = failedTicket(1) // 第 1 次终检失败、仍有重答机会（原口径必拦；过载下忽略终检门槛）
+    const relaxedPending = buildLessonReport({ ...base, exitTicket: pending, overloadDowngraded: true })
+    expect(relaxedPending).toMatchObject({
+      met: true, overloadDowngraded: true, relaxedByOverload: true, effectiveRequiredIndependent: 1,
+      independentCount: 1, requiredIndependent: 2,
+    })
+    // 原始终检待答仍留痕在 reasons（未伪造已通过），但过载下忽略终检门槛
+    expect(relaxedPending.reasons.join('；')).toContain('课末终检待作答')
+    const relaxedFailed = buildLessonReport({ ...base, exitTicket: failed, overloadDowngraded: true })
+    expect(relaxedFailed).toMatchObject({
+      met: true, overloadDowngraded: true, relaxedByOverload: true, effectiveRequiredIndependent: 1,
+      independentCount: 1, requiredIndependent: 2,
+    })
+    // 非过载对照：pending/failed 仍按原终检口径拦（保护未删）
+    expect(buildLessonReport({ ...base, exitTicket: pending }).met).toBe(false)
+    expect(buildLessonReport({ ...base, exitTicket: failed }).met).toBe(false)
+
+    // 0 独立证据：过载也不放宽（report false；仍写 effective 门槛与原始 0 计数，不写 relaxedByOverload）
+    const zeroEvaluation = evaluateLessonContract({ contract, evidence: [], teachingTurns: 6 })
+    const zeroReport = buildLessonReport({ ...base, evaluation: zeroEvaluation, evidence: [], exitTicket: failed, overloadDowngraded: true })
+    expect(zeroReport).toMatchObject({ met: false, overloadDowngraded: true, effectiveRequiredIndependent: 1, independentCount: 0, requiredIndependent: 2 })
+    expect(zeroReport.relaxedByOverload).not.toBe(true)
+
+    // 1 证据但回合不足：不放宽
+    const shortEvaluation = evaluateLessonContract({ contract, evidence, teachingTurns: 2 })
+    const shortReport = buildLessonReport({ ...base, evaluation: shortEvaluation, evidence, teachingTurns: 2, exitTicket: pending, overloadDowngraded: true })
+    expect(shortReport.met).toBe(false)
+
+    // 旧报告 fallback（只靠 lessonPhase 标记）同门槛：0 证据 / 回合不足 → gate 仍 false
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: zeroReport },
+      lessonPhase: { phase: 'close', overloadDowngraded: true },
+    }).met).toBe(false)
+    expect(evaluateLessonContractGate({
+      sessionArtifacts: { lessonContract: contract, lessonReport: shortReport },
+      lessonPhase: { phase: 'close', overloadDowngraded: true },
+    }).met).toBe(false)
+    // 过载 + 1 证据 + 6 回合（pending/failed 均可）→ gate met
+    for (const report of [relaxedPending, relaxedFailed]) {
+      expect(evaluateLessonContractGate({
+        sessionArtifacts: { lessonContract: contract, lessonReport: report },
+        lessonPhase: { phase: 'close', overloadDowngraded: true },
+      })).toMatchObject({ enforced: true, met: true })
+    }
+  })
+
+  it('relaxedByOverload 只在实际依赖放宽时写：正常已 met+终检通过 → 不写；已 met 但终检 pending → 写（忽略终检）', () => {
+    const contract = contractOf({ minIndependentEvidence: 2 })
+    const fullEvidence = [
+      indepEvidence('kc-1', KCS[0].name),
       indepEvidence('kc-2', KCS[1].name),
       indepEvidence('kc-3', KCS[2].name, { independent: false, source: 'model-reference', evidenceId: 'checkpoint:kc-3' }),
     ]
-    const finalEvaluation = evaluateLessonContract({ contract, evidence: finalEvidence, teachingTurns: 12 })
-    expect(finalEvaluation).toMatchObject({ met: true, independentCount: 2, requiredIndependent: 2 })
-    expect(finalEvaluation.missingKcs).toEqual([])
-    const finalReport = buildLessonReport({
-      contract, evaluation: finalEvaluation, evidence: finalEvidence,
-      branchState: normalizeBranchState(undefined), teachingTurns: 12,
-      exitTicket: failedTicket(2), now: '2026-12-15T00:05:00.000Z',
-    })
-    // 终检耗尽 + 契约已补齐 → 报告 met（与 finalize 契约门同源）
-    expect(finalReport.met).toBe(true)
+    const evaluation = evaluateLessonContract({ contract, evidence: fullEvidence, teachingTurns: 6 })
+    expect(evaluation).toMatchObject({ met: true, independentCount: 2, requiredIndependent: 2 })
+    const base = { contract, evaluation, evidence: fullEvidence, branchState: normalizeBranchState(undefined), teachingTurns: 6, overloadDowngraded: true }
+    // 原始口径已 met 且终检通过 → 过载未改变完成结论：只有事实标记 + 有效门槛，不写 relaxedByOverload
+    const alreadyMet = buildLessonReport({ ...base, exitTicket: failedTicket(1, { status: 'passed', passed: true, attempts: 1 }) })
+    expect(alreadyMet).toMatchObject({ met: true, overloadDowngraded: true, effectiveRequiredIndependent: 1 })
+    expect(alreadyMet.relaxedByOverload).not.toBe(true)
+    expect(alreadyMet.independentCount).toBe(2)
+    expect(alreadyMet.requiredIndependent).toBe(2)
+    // 原始 evaluation 已 met，但终检 pending 本会拦 → 过载忽略终检才 met：写 relaxedByOverload
+    const ticketRescued = buildLessonReport({ ...base, exitTicket: failedTicket(1, { status: 'pending', passed: undefined, answeredAt: undefined }) })
+    expect(ticketRescued).toMatchObject({ met: true, overloadDowngraded: true, relaxedByOverload: true, effectiveRequiredIndependent: 1 })
   })
 })
 

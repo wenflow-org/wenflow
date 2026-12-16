@@ -278,6 +278,15 @@ describe('满员时更新已有资料（upload / mcp）：不占新名额，不�
 const itOnWindows = process.platform === 'win32' ? it : it.skip;
 
 describe('syncFromLocalDir：路径写法变化', () => {
+  it('传文件路径（而非目录）：按 400 业务错误拒绝，不落 500', async () => {
+    await makeDir('kb');
+    await writeFile('kb', 'x.md', '正文');
+
+    await expect(sync('kb/x.md')).rejects.toMatchObject({ name: 'TopicPackError', status: 400 });
+    await expect(sync(path.join(root, 'kb', 'x.md'))).rejects.toMatchObject({ name: 'TopicPackError', status: 400 });
+    expect(rows).toHaveLength(0);
+  });
+
   itOnWindows('路径只变了大小写：认回原记录，不重复入库也不重写', async () => {
     const kb = await makeDir('kb');
     await writeFile(kb, 'x.md', 'X 的正文');
