@@ -9,7 +9,6 @@
  */
 import { computed, ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
-import { sessionStorageSafe } from '@/utils/storage';
 import {
   aiTeachingAPI,
   createTeachingIdempotencyKey,
@@ -17,6 +16,8 @@ import {
   type TeachingMessageImage,
 } from '@/api/aiTeaching';
 import { CHAT_IMAGE_RULES, compressChatImage } from '@/utils/imageCompress';
+import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
+import { markInflight, clearInflight, readInflight } from './teachingInflight';
 import { toast } from '@/utils/toast';
 import {
   isAutoRetryableSendError,
@@ -82,7 +83,6 @@ const SEND_FALLBACK_TIMEOUT_MS = 90_000;
    就恢复用户气泡并给出重发入口；确认送达（收到 final）即清除。
    选前端留痕而非后端「先落用户消息」：回合同样是运营基线写入（messagesBaseCount + revision
    CAS），拆成两段写会破坏基线不变量，风险远大于收益。 */
-const INFLIGHT_KEY_PREFIX = 'wf.learn.inflight.';interface InflightMarker { text: string; revision: number; ts: number; key?: string; imageCount?: number }
 /** 发送失败的已知形状（Axios 包装 + 流式错误标记）；其余字段在使用点按需收窄 */
 interface SessionErrorPayload { code?: string; message?: string }
 interface SessionErrorShape {
@@ -92,23 +92,6 @@ interface SessionErrorShape {
   turnTimedOut?: boolean;
   response?: { status?: number; data?: { error?: SessionErrorPayload | string } };
 }
-function markInflight(sessionId: string, text: string, revision: number, idempotencyKey: string, imageCount = 0) {
-  try {
-    sessionStorageSafe.setItem(INFLIGHT_KEY_PREFIX + sessionId, JSON.stringify({ text, revision, ts: Date.now(), key: idempotencyKey, imageCount } satisfies InflightMarker));
-  } catch { /* 隐私模式/配额不足：留痕失败不阻断发送 */ }
-}
-function clearInflight(sessionId: string) {
-  try { sessionStorageSafe.removeItem(INFLIGHT_KEY_PREFIX + sessionId); } catch { /* ignore */ }
-}
-function readInflight(sessionId: string): InflightMarker | null {
-  try {
-    const raw = sessionStorageSafe.getItem(INFLIGHT_KEY_PREFIX + sessionId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as InflightMarker;
-    return parsed && typeof parsed.text === 'string' ? parsed : null;
-  } catch { return null; }
-}
-
 export function useTeachingSession(deps: TeachingSessionDeps) {
   const {
     session, msgs, typing, input, completed, finalizing, resumedNotice,
@@ -334,6 +317,14 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
     images: TeachingMessageImage[] = []
   ): Promise<MessageResult> {
     if (!session.value) throw Object.assign(new Error('会话不存在'), { cancelled: true });
+    /* 流式 delta 批处理：多个网络 chunk 合并为每帧一次响应式更新，避免历史消息 Markdown 重算。 */
+    const deltaBatcher = createStreamingDeltaBatcher((delta) => {
+      const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
+      if (m?.role === 'ai') {
+        m.text += delta;
+        if (nearBottom.value) void scrollDown();
+      }
+    });
     try {
       const streamCtrl = new AbortController();
       setStreamAbort(streamCtrl);
@@ -350,20 +341,16 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
           if (!delta) return;
           onActivity();
           // 首个 delta 到达时才建 AI 气泡，避免 JSON 输出（无 delta）产生空气泡
-          let m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
+          const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
           if (!m || m.role !== 'ai') {
             pushMsg({ role: 'ai', text: '', time: nowTime() });
             streamingBubbleIndex.value = msgs.value.length - 1;
-            m = msgs.value[streamingBubbleIndex.value];
           }
-          if (m) {
-            m.text += delta;
-            // 仅贴底时自动跟随（用户上翻看旧内容时不打断）
-            if (nearBottom.value) void scrollDown();
-          }
+          deltaBatcher.push(delta);
         },
         onRestart: () => {
           onActivity();
+          deltaBatcher.reset();
           const m = streamingBubbleIndex.value >= 0 ? msgs.value[streamingBubbleIndex.value] : undefined;
           if (m?.role === 'ai') m.text = '';
         },
@@ -375,9 +362,11 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
           else if (stage === 'reading-link') supplementSearching.value = '你发来的链接';
         },
       });
+      deltaBatcher.flush();
       supplementSearching.value = '';
       return result;
     } catch (streamError) {
+      deltaBatcher.reset();
       supplementSearching.value = '';
       // 用户停止 / 看门狗中止：不再走回退（否则会把「已取消」变成一次新请求）
       if (stopRequested || (streamError as { cancelled?: boolean })?.cancelled) {
@@ -397,6 +386,7 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
         ...(images.length ? { images } : {}),
       });
     } finally {
+      deltaBatcher.reset();
       setStreamAbort(null);
     }
   }

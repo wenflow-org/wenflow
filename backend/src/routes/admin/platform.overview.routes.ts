@@ -12,6 +12,7 @@ import { AppError, ForbiddenError, isAppError, NotFoundError } from '../../core/
 import {
   OVERVIEW_STATS_TTL_MS,
   overviewStatsCache,
+  overviewStatsCacheKey,
   overviewStatsInflight,
   TOPOLOGY_CACHE_TTL_MS,
   topologyCache,
@@ -70,7 +71,7 @@ export function registerPlatformOverviewRoutes(router: express.Router): void {
       /* 业务量口径（2026-12-05）：excludeTest 与五张业务列表页同一个解析入口
          （parseExcludeTest 缺省 true）。缓存键必须带口径——两种口径的数据不能互相顶替。 */
       const excludeTest = parseExcludeTest(req.query?.excludeTest);
-      const cacheKey = `overview-stats:${excludeTest ? 'real' : 'nonvirtual'}`;
+      const cacheKey = overviewStatsCacheKey(excludeTest);
       const wantsFresh = req.query?.fresh === '1';
       if (!wantsFresh) {
         const cached = overviewStatsCache.get(cacheKey);

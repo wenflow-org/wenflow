@@ -58,12 +58,18 @@ export function clearOverviewStatsCache(): void {
   clearOverviewAllTimeCache();
 }
 
+/** 概览统计缓存键（与路由读取、后台预热共用，避免 key 口径漂移）。 */
+export function overviewStatsCacheKey(excludeTest: boolean): string {
+  return `overview-stats:${excludeTest ? 'real' : 'nonvirtual'}`;
+}
+
 /** 预热/后台刷新（schedulers 装配调用）：把总览重算成本搬离用户请求路径。
  *  按 4 分钟节奏刷新（< 5min 主 TTL）→ 请求恒命中缓存；内部同时填服务层两个长缓存子层。
- *  失败静默（调用方 runBackgroundTask 记账），请求路径仍会按需重算，无功能依赖。 */
+ *  预热口径与路由默认口径一致（parseExcludeTest 缺省 true → real），失败静默（调用方记账）。 */
 export async function warmOverviewStatsCache(): Promise<void> {
-  const data = await computeOverviewStats(false);
-  overviewStatsCache.set('overview-stats', { payload: data, cachedAt: Date.now() });
+  const excludeTest = true;
+  const data = await computeOverviewStats(false, excludeTest);
+  overviewStatsCache.set(overviewStatsCacheKey(excludeTest), { payload: data, cachedAt: Date.now() });
 }
 
 /* ===== 执行日志缓存（2026-10-04 性能批三段/四段） =====

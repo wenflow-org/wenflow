@@ -45,12 +45,15 @@ export default defineConfig(({ mode }) => {
       output: {
         // 函数形式分包:对象形式会把 Vite 的 __vitePreload 助手卷进具名分块,
         // 导致入口被 modulepreload mermaid/vendor-content(首屏强载 ~1MB 无关 JS)。
-        // mermaid/katex 不再具名:mermaid 本就是动态 import 自然独立成块(且按图类型再拆),
-        // katex 由默认算法收敛进共享 chunk,均不进首屏。
+        // mermaid 动态 import 自然独立成块并按图类型再拆，不进首屏。
+        // 2026-12-16 性能：把 base markdown（markdown-it + dompurify，纯气泡渲染用）与
+        // 重型内容渲染（katex/texmath/highlight 语言包）拆开——Goal 等只用 sanitize 的页面
+        // 不再下载整套 KaTeX/highlight（原 vendor-content 525KB）。
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (/[\\/]node_modules[\\/](vue|vue-router|pinia|@vue)[\\/]/.test(id)) return 'vendor-vue';
-          if (/[\\/]node_modules[\\/](markdown-it|markdown-it-texmath|dompurify|highlight\.js)[\\/]/.test(id)) return 'vendor-content';
+          if (/[\\/]node_modules[\\/](markdown-it|dompurify)[\\/]/.test(id)) return 'vendor-markdown';
+          if (/[\\/]node_modules[\\/](markdown-it-texmath|katex|highlight\.js)[\\/]/.test(id)) return 'vendor-rich-content';
           return undefined;
         }
       }

@@ -14,6 +14,7 @@ import { parseAllowedOrigins, isSameOriginRequest } from '../config/allowed-orig
 import { resolveTrustProxySetting, assessAdminAllowlistRisk } from '../utils/trust-proxy';
 import { adminApiLimiter, globalApiLimiter, writeApiLimiter } from '../middleware/api-rate-limit.middleware';
 import { csrfMiddleware } from '../middleware/csrf.middleware';
+import { httpCompressionMiddleware } from '../middleware/http-compression.middleware';
 import type { ApplicationLifecycle } from '../services/platform/application-lifecycle.service';
 import type { ReadinessService } from '../services/platform/readiness.service';
 import { toErrorPayload } from '../core/app-error';
@@ -136,6 +137,9 @@ export function createHttpApp({ lifecycle, readinessService }: HttpAppDeps): exp
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     next();
   });
+
+  // 大 JSON/文本响应启用 gzip（管理端记录流/概览等载荷可达数百 KB；SSE 自动跳过）
+  app.use(httpCompressionMiddleware);
 
   // /health 保留兼容并明确作为 liveness。
   const livezHandler = (req: express.Request, res: express.Response) => {

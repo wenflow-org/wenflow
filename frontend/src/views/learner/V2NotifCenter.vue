@@ -33,7 +33,7 @@
             :class="{ 'nc__tab--on': tab === 'notif' }"
             :aria-selected="tab === 'notif'"
             :tabindex="tab === 'notif' ? 0 : -1"
-            @click="tab = 'notif'"
+            @click="selectTab('notif')"
           >通知<template v-if="unread"> · {{ unread }} 未读</template></button>
           <button
             type="button"
@@ -42,7 +42,7 @@
             :class="{ 'nc__tab--on': tab === 'tasks' }"
             :aria-selected="tab === 'tasks'"
             :tabindex="tab === 'tasks' ? 0 : -1"
-            @click="tab = 'tasks'"
+            @click="selectTab('tasks')"
           >AI 任务<template v-if="busyItems.length"> · {{ busyItems.length }} 进行中</template></button>
         </div>
 
@@ -257,6 +257,7 @@ import { getAgentLogs } from '@/api/userCustom';
 import { agentLabelOf } from './agent-labels';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
 import { SHOW_USER_AGENT_LOGS } from '@/views/user/settings-features';
+import { absoluteTime, openSessionDetail, idleSessionDetail } from './v2NotifCenter.helpers';
 
 const router = useRouter();
 
@@ -279,10 +280,12 @@ interface FeedGroup { key: 'failed' | 'done'; label: string; items: FeedEvent[] 
 const open = ref(false);
 /** 通知 / AI 任务两枚页签：方向键在行内切换并移动焦点 */
 function onTabKeydown(e: KeyboardEvent): void {
-  onTabRowKeydown(e, (i) => { tab.value = i === 0 ? 'notif' : 'tasks' })
+  onTabRowKeydown(e, (i) => { selectTab(i === 0 ? 'notif' : 'tasks') })
 }
 
 const tab = ref<'notif' | 'tasks'>('notif');
+/** 用户是否手动选过页签：刷新回来后只在未手动选择时重算默认落点 */
+let tabTouched = false;
 const rootRef = ref<HTMLElement | null>(null);
 const bellRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
@@ -373,18 +376,6 @@ function openFeedLink(link: string, e: MouseEvent) {
   e.preventDefault();
   open.value = false;
   void router.push(link);
-}
-
-/** 相对时间的绝对口径（title）：YYYY-MM-DD HH:mm；接受 ISO 字符串或毫秒数 */
-function absoluteTime(t?: string | number | null): string {
-  if (t === null || t === undefined || t === '' || t === 0) return '';
-  const d = new Date(t);
-  if (Number.isNaN(d.getTime())) return '';
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getFullYear()}-${mm}-${dd} ${hh}:${mi}`;
 }
 
 /* ---------- AI 任务（原 V2TaskCenter 逻辑） ---------- */
@@ -520,34 +511,6 @@ async function collectOpenSessions(): Promise<void> {
   }
 }
 
-/** 会话条目副文：起始时刻 + 已进行轮次（都来自接口，不猜测状态） */
-function openSessionDetail(s: ActiveSessionInfo): string {
-  const parts: string[] = [];
-  const started = s.startTime ? new Date(s.startTime) : null;
-  if (started && !Number.isNaN(started.getTime())) {
-    const hh = String(started.getHours()).padStart(2, '0');
-    const mm = String(started.getMinutes()).padStart(2, '0');
-    parts.push(`始于 ${hh}:${mm}`);
-  }
-  if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
-  return parts.join(' · ') || '尚未开始对话';
-}
-
-/**
- * 空闲档副文：说清"多久没动了"——这是空闲与进行中的唯一差别所在。
- * 服务端给的 lastActiveAt 是每会话最近一条消息时间；缺失时退回起始时刻口径。
- */
-function idleSessionDetail(s: ActiveSessionInfo): string {
-  const parts: string[] = [];
-  if (s.lastActiveAt) {
-    const t = new Date(s.lastActiveAt);
-    if (!Number.isNaN(t.getTime())) parts.push(`最近活跃 ${timeAgo(s.lastActiveAt)}`);
-  }
-  if (!parts.length) parts.push(openSessionDetail(s));
-  else if (s.messageCount) parts.push(`已 ${s.messageCount} 轮`);
-  return parts.join(' · ');
-}
-
 /** 进行中：服务端判定的 activity（缺字段按 active，保持旧接口行为不变） */
 const liveSessions = computed(() => openSessions.value.filter((s) => s.activity !== 'idle'));
 /** 空闲中：最近活跃已超过断线恢复窗口，课还在、可以接着上 */
@@ -555,32 +518,41 @@ const idleSessions = computed(() => openSessions.value.filter((s) => s.activity 
 async function refresh() {
   if (refreshing.value) return;
   refreshing.value = true;
-  const prevBusy = busy;
-  const prevCount = busyItems.value.length;
-  busyItems.value = [];
-  // 未读角标刷新挂在同一轮询上：轮询本来就在跑（忙 12s/闲 60s），不另起定时器。
-  // 记录流只在面板打开时拉：agent-logs 实测 55KB / ~1.1s，此前每页挂载都拉一次，
-  // 而铃铛闭合时它根本不可见（未读红点由 /notifications 单独驱动）。
-  await Promise.allSettled([
-    collectBusy(),
-    collectOpenSessions(),
-    refreshUnread(),
-    ...(open.value ? [feedRefresh()] : [])
-  ]);
-  // busy 只认后台任务（路径生成）：课堂是"有东西可继续"，不是"有东西在跑"，
-  // 更不该按 12s 快轮询去追它（会话状态不会秒级变化）
-  busy = busyItems.value.length > 0;
-  if (open.value && busy !== prevBusy && !busy && prevCount > 0) await feedRefresh();
-  lastSync.value = Date.now();
-  refreshing.value = false;
+  try {
+    // 2026-12-16 性能：面板闭合时只刷新轻量未读角标；路径概览 / 活跃课堂 / 记录流
+    // 等重请求只在面板真正打开时拉取，避免每个学习者页面挂载后常驻重复请求。
+    if (!open.value) {
+      await refreshUnread();
+      lastSync.value = Date.now();
+      // 轻量刷新期间用户可能已经打开面板：继续走完整刷新，避免漏掉任务数据。
+      if (!open.value) return;
+    }
+    const prevBusy = busy;
+    const prevCount = busyItems.value.length;
+    busyItems.value = [];
+    // 未读角标刷新挂在同一轮询上：轮询本来就在跑（忙 12s/闲 60s），不另起定时器。
+    // 记录流只在面板打开时拉：agent-logs 实测 55KB / ~1.1s，此前每页挂载都拉一次，
+    // 而铃铛闭合时它根本不可见（未读红点由 /notifications 单独驱动）。
+    await Promise.allSettled([
+      collectBusy(),
+      collectOpenSessions(),
+      refreshUnread(),
+      ...(open.value ? [feedRefresh()] : [])
+    ]);
+    // busy 只认后台任务（路径生成）：课堂是"有东西可继续"，不是"有东西在跑"，
+    // 更不该按 12s 快轮询去追它（会话状态不会秒级变化）
+    busy = busyItems.value.length > 0;
+    if (open.value && busy !== prevBusy && !busy && prevCount > 0) await feedRefresh();
+    lastSync.value = Date.now();
+  } finally {
+    refreshing.value = false;
+  }
 }
-let feedLoadedAt = 0;
 async function feedRefresh() {
   feedLoading.value = true;
   try {
     const res = await getAgentLogs({ limit: 30, includeSystem: false });
     feedAll = toFeed(unwrapLogs(res));
-    feedLoadedAt = Date.now();
     feedApplyWindow();
     feedError.value = false;
   } catch {
@@ -589,11 +561,6 @@ async function feedRefresh() {
   } finally {
     feedLoading.value = false;
   }
-}
-/** 面板打开时的懒加载：空列表或距上次成功超过 60s 才补拉，避免每次点开都打接口 */
-function ensureFeed() {
-  if (feedAll.length && Date.now() - feedLoadedAt < 60_000) return;
-  void feedRefresh();
 }
 function feedApplyWindow() {
   feed.value = feedAll.slice(0, PAGE_SIZE + manualCursor).map(withPathSubject);
@@ -625,16 +592,30 @@ function closePanel() {
   open.value = false;
   void nextTick(() => bellRef.value?.focus({ preventScroll: true }));
 }
-function toggle() {
-  if (open.value) { closePanel(); return; }
-  syncPanelTop();
-  open.value = true;
+function selectTab(next: 'notif' | 'tasks') {
+  tabTouched = true;
+  tab.value = next;
+}
+function pickDefaultTab() {
+  if (tabTouched) return;
   /* 默认落哪一栏（2026-11-11 走查）：铃铛首先是通知入口。有未读通知就先看通知；
      没有未读时才让有内容的 AI 任务优先；两者都空则停在通知空态（给出学习入口）。 */
   const tasksHaveContent = busyItems.value.length > 0 || openSessions.value.length > 0 || feed.value.length > 0;
   tab.value = unread.value > 0 ? 'notif' : (tasksHaveContent ? 'tasks' : 'notif');
+}
+function toggle() {
+  if (open.value) { closePanel(); return; }
+  syncPanelTop();
+  open.value = true;
+  tabTouched = false;
+  pickDefaultTab();
   if (!notifItems.value.length) void notifLoad();
-  ensureFeed();
+  // 打开时触发一次完整刷新（路径概览 / 活跃课堂 / 记录流），数据回来后重算默认页签，
+  // 并按最新 busy 状态重排轮询节奏。
+  void refresh().then(() => {
+    if (open.value) pickDefaultTab();
+    schedulePoll();
+  });
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
 }
 function onDocClick(e: MouseEvent) {

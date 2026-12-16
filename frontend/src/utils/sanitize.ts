@@ -24,6 +24,32 @@ export function renderAiMessageHtml(text: string | null | undefined): string {
   return DOMPurify.sanitize(rendered, SANITIZE_CONFIG) as unknown as string;
 }
 
+const HTML_CACHE_LIMIT = 120;
+const HTML_CACHE_MAX_TEXT_LENGTH = 50_000;
+const htmlCache = new Map<string, string>();
+
+/**
+ * 带 LRU 缓存的 renderAiMessageHtml（管理端座舱等轮询页面用：同一批消息每轮重渲染时
+ * 避免重复跑 markdown + DOMPurify；按内容短键缓存，超长内容不缓存防止内存膨胀）。
+ */
+export function renderAiMessageHtmlCached(text: string | null | undefined): string {
+  const key = text || '';
+  if (key.length > HTML_CACHE_MAX_TEXT_LENGTH) return renderAiMessageHtml(key);
+  const hit = htmlCache.get(key);
+  if (hit !== undefined) {
+    htmlCache.delete(key);
+    htmlCache.set(key, hit);
+    return hit;
+  }
+  const html = renderAiMessageHtml(key);
+  htmlCache.set(key, html);
+  if (htmlCache.size > HTML_CACHE_LIMIT) {
+    const oldest = htmlCache.keys().next().value;
+    if (oldest !== undefined) htmlCache.delete(oldest);
+  }
+  return html;
+}
+
 const TRAILING_ASK_RE = /[?？]|(?:你来|请你|试着|答一句|说一句|写一句|写两条|挑出|压成一句|选一个|先说说|判断一下|说说看|回想一下)/;
 
 /**

@@ -701,6 +701,14 @@ export async function getTaskDetail(taskId: string, userId?: string) {
       }
     }
 
+    // 任务详情只下发学习台需要的路径元数据；aiPromptTemplate 含完整生成过程（单行可达数百 KB），
+    // 留在服务端用于计算 accessState，绝不随任务详情重复序列化（性能：学习台/评估轮询高频调用）。
+    let learningPathForResponse: Omit<NonNullable<typeof learningPath>, 'aiPromptTemplate'> | null = null;
+    if (learningPath) {
+      const { aiPromptTemplate: _aiPromptTemplate, ...pathWithoutTemplate } = learningPath;
+      learningPathForResponse = pathWithoutTemplate;
+    }
+
     return {
       ...subtask,
       hasTeachingWrapup: !!latestTeachingSession,
@@ -708,14 +716,14 @@ export async function getTaskDetail(taskId: string, userId?: string) {
       latestWrapupStatus,
       week: subtask.milestones,
       milestone: subtask.milestones,
-      learningPath: learningPath
+      learningPath: learningPathForResponse
         ? {
-            ...learningPath,
+            ...learningPathForResponse,
             generationStatus: accessState.generationStatus,
             canStartLearning: accessState.canStartLearning,
             learningBlockedReason: accessState.learningBlockedReason
           }
-        : learningPath,
+        : learningPathForResponse,
     };
   } catch (error) {
     logger.error('获取任务详情失败:', error);

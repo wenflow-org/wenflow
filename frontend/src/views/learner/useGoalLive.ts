@@ -25,6 +25,8 @@ import {
 } from '@/api/goalConversation';
 // 气泡时间标签单一实现（nowTime / formatMsgTime 同源），见 learningChat.ts 注释
 import { nowTime, formatMsgTime } from './learningChat';
+import { createStreamingDeltaBatcher } from '@/utils/streamingDeltaBatcher';
+import { pickText, classifyFailure, isFailedEnvelope } from './goalLiveHelpers';
 
 export interface LiveMessage {
   role: 'user' | 'ai';
@@ -59,24 +61,6 @@ let userStopped = false;
 /** 最近一次逻辑发送的幂等键：同一 action + 文本 + 会话的失败重试复用同一 key（服务端重放），
  *  避免丢响应/超时后重试变成一次全新的模型回合（重复追加消息/重复生成）。 */
 let lastRunKey: { key: string; action: 'start' | 'reply' | 'confirm' | 'supplement'; text: string; conversationId: string } | null = null;
-
-/* 占位值判据：必须是「整个值就是占位符」才过滤，不能命中正文里的普通词。
-   2026-11-17 真机：方案第 2 阶段原文引「知而不行，只是未知」，旧 /未知/ 子串匹配
-   把整条阶段当占位符删掉 → 面板写「3 个阶段」却只列出 2 个（gc_1794910169154_01o30g0）。 */
-const INVALID_PATTERN = /^(?:待确认|待收集|未知|尚未(?:确定|提供)?|不确定|暂无|没有发现|未提供|unknown|n\/?a)[\s。.!！?？]*$/i;
-
-function pickText(...candidates: unknown[]): string {
-  for (const c of candidates) {
-    if (typeof c === 'string') {
-      const t = c.trim();
-      if (t && !INVALID_PATTERN.test(t)) return t;
-    }
-  }
-  return '';
-}
-
-
-/* 时间标签实现已统一到 learningChat.ts（nowTime / formatMsgTime），此处不再保留副本。 */
 
 /** 硬阻断拒绝文案的稳定识别标记（初判「这类目标当前不会生成学习路径」与重判「这次仍不会
     生成学习路径」两版都含此句）。#213：完成态无路径只有硬阻断一种正常终局需要展示原因。 */
@@ -132,15 +116,6 @@ const startFailureMessage = computed(() => {
   return `${receipt}请重试。`;
 });
 
-function classifyFailure(error: unknown): typeof failureKind.value {
-  const e = error as { serverError?: boolean; transport?: boolean; message?: string; response?: { data?: { error?: { message?: string } | string } } } | null;
-  const body = e?.response?.data?.error;
-  const serverMessage = e?.serverError ? e.message : typeof body === 'string' ? body : body?.message;
-  // 该明确错误文本由现有模型路由透出；HTTP 500 / 普通 message 不足以证明配置缺失。
-  if (serverMessage && /^(?:AI model is not configured|AI 模型尚未配置|未配置 AI 模型)[。.!！]?$/i.test(serverMessage.trim())) return 'configuration';
-  if (!e?.serverError && !e?.response && (e?.transport || e?.message === '暂时无法连接服务，请稍后重试。')) return 'transport';
-  return '';
-}
 /** 最近一次「用户主动停止」的动作：与 failed 并行记录。主动中止不是故障，
     视图据此显示「已停止」而非「连接失败」（failed 仍置位以保留重试入口） */
 const stopped = ref<'start' | 'reply' | 'confirm' | 'supplement' | ''>('');
@@ -245,12 +220,6 @@ const stageIndex = computed(() => {
 });
 
 const proposal = computed(() => normalizeGoalProposal(confirmedProposal.value, understanding.value));
-/** 恢复信封是否代表一次失败（结构化输出连续校验失败等），用于补上重试入口 */
-function isFailedEnvelope(env: GoalConversationEnvelope): boolean {
-  const state = env.runtimeEnvelope?.businessState;
-  return state?.status === 'failed' || state?.reason === 'STRUCTURED_OUTPUT_INVALID';
-}
-
 function applyEnvelope(env: GoalConversationEnvelope, opts: { userText?: string; replaceMessages?: boolean; markFailed?: boolean } = {}, gen = generation) {
   // 会话代次不一致：会话已被重置，丢弃过期响应
   if (gen !== generation) return;
@@ -407,8 +376,13 @@ async function run(
   const abortRef = abort;
   deadlineTimer = window.setTimeout(killTurn, GOAL_SEND_TOTAL_TIMEOUT_MS);
   armWatchdog();
+  /* 流式 UI 批处理：SSE 可能每几十毫秒来电一次，合并为每帧一次 streamingText 更新，
+     避免整页每 chunk 重跑 Markdown + DOMPurify + 贴底布局。 */
+  const deltaBatcher = createStreamingDeltaBatcher((delta) => {
+    if (gen === generation) streamingText.value += delta;
+  });
   const onDelta = (t: string) => {
-    if (gen === generation) streamingText.value += t;
+    if (gen === generation) deltaBatcher.push(t);
     armWatchdog();
   };
   currentAbort = abort;
@@ -481,6 +455,7 @@ async function run(
       failedMessage.value = userStopped ? '' : '等待已超时，可以重试。';
       if (userStopped) stopped.value = action;
       else failureKind.value = 'timeout';
+      deltaBatcher.flush();
       const partial = streamingText.value.trim();
       // 打 failed 标记：重试（重新运行时过滤失败气泡；有会话时改走快照回读整页替换）不残留旧片段
       if (partial) pushMessage({ role: 'ai', content: partial, time: nowTime(), failed: true });
@@ -527,6 +502,7 @@ async function run(
   } finally {
     if (watchdog) window.clearTimeout(watchdog);
     window.clearTimeout(deadlineTimer);
+    deltaBatcher.reset();
     // 仅当前代次负责收尾 sending，避免过期 run 的 finally 打断新会话的进行中状态
     if (gen === generation) {
       sending.value = false;
