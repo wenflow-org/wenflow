@@ -38,8 +38,10 @@ describe('role-meta 接口', () => {
     const api = read('src/api/admin/skills.ts');
     expect(api).toMatch(/getRoleMeta: async \(\) => adminAxios\.get\('\/admin\/prompts\/field-routings\/role-meta'\)/);
     const route = read('../backend/src/routes/admin/field-routings.ts');
+    const handlers = read('../backend/src/routes/admin/field-routings.read.handlers.ts');
     expect(route).toMatch(/router\.get\('\/role-meta'/);
-    expect(route).toMatch(/promptRoleMeta: PROMPT_ROLE_META/);
+    // 2026-12-16 路由拆分：handler 迁入 read.handlers，响应字段仍由词表常量产出
+    expect(handlers).toMatch(/promptRoleMeta: PROMPT_ROLE_META/);
   });
 });
 
