@@ -13,13 +13,14 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 import { readLearningPageSource } from '../../test-utils/learningPageSource';
+import { readEvaluationPageSource } from '../../test-utils/evaluationPageSource';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string) => readFileSync(resolve(here, path), 'utf8');
 
 const sandbox = read('../../components/VisualCanvasSandbox.vue');
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
-const evaluation = read('../LearningEvaluationPage.vue');
+const evaluation = readEvaluationPageSource();
 const teachingFigure = read('../../components/TeachingFigure.vue');
 const learningPage = readLearningPageSource();
 

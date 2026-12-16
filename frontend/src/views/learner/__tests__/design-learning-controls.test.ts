@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cssPx } from '../../../test-utils/cssPx';
 import { readCssBundle } from '../../../test-utils/cssBundle';
+import { readEvaluationPageSource } from '../../../test-utils/evaluationPageSource';
 
 vi.mock('@/api/materials', () => ({
   getMaterialLibrary: vi.fn(),
@@ -44,7 +45,7 @@ const goalCss = readCssBundle(resolve(here, '../goal-conversation/goal-conversat
 const gapsDrawer = read('../learning/GapsDrawer.vue');
 const feedback = read('../../../components/learning/SessionFeedbackPanel.vue');
 const completion = read('../../../components/CompletionCard.vue');
-const evaluation = read('../../LearningEvaluationPage.vue');
+const evaluation = readEvaluationPageSource();
 const notif = read('../V2NotifCenter.vue');
 const paths = read('../V2LearningPaths.vue');
 const pathDetail = readCssBundle(resolve(here, '../path-detail/path-detail.css'));

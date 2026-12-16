@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readDataFlowGraphSource } from '../../../test-utils/dataFlowGraphSource'
 
 const root = process.cwd()
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
@@ -28,7 +29,7 @@ describe('Batch 3 4K 字号', () => {
     const users = read('src/views/admin/Users.vue')
     expect(users).toMatch(/@media \(min-width: 3400px\) \{\s*\.ul-email \{ max-width: 440px; \}/)
 
-    const dfg = read('src/views/admin/DataFlowGraph.vue')
+    const dfg = readDataFlowGraphSource()
     expect(dfg).toMatch(/@media \(min-width: 3400px\) \{[\s\S]*?\.dfg-step__var \{ font-size: 17px; \}/)
     expect(dfg).toMatch(/@media \(min-width: 3400px\) \{[\s\S]*?\.dfg-pill__idx \{ width: 24px; height: 24px; font-size: 17px; \}/)
 

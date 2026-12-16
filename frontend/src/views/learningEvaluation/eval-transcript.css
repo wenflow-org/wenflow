@@ -1,0 +1,341 @@
+
+.evaluation-transcript-item--checkpoint .evaluation-transcript-item__main {
+  border-radius: var(--wf-radius-xl);
+  border-color: color-mix(in srgb, var(--green) 22%, var(--line));
+}
+
+/* 伴学在老师回合里的插话：挂在老师主文下方，不另起一条对话计数 */
+/* 1.2：伴学插话保留蓝色淡底 + 1px 边区分来源，不做 3px 左竖条装饰。 */
+.evaluation-transcript-peer {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line));
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+}
+
+.evaluation-transcript-peer__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--blue-ink);
+}
+
+.evaluation-transcript-peer__body {
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.evaluation-transcript-peer__body :deep(.markdown-renderer),
+.evaluation-transcript-peer__body :deep(.markdown-renderer > p) {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.evaluation-transcript-item__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-3);
+  min-width: 0; /* article 单轨 grid：子项 min-width:auto 会让表格 max-content 顶破轨道（走查 2026-11-05） */
+}
+
+.evaluation-transcript-item__meta strong {
+  font-size: calc(13px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.evaluation-transcript-item__meta span {
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--muted);
+}
+
+.evaluation-transcript-item__body {
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1.8;
+  color: var(--muted);
+  min-width: 0; /* article 单轨 grid：子项 min-width:auto 会让表格 max-content 顶破轨道（走查 2026-11-05） */
+}
+
+/* 白板更新提示：图和正文同列，先给一个小标签再落图，和座舱/课堂页同一读法 */
+.evaluation-transcript-item__body :deep(strong),
+.evaluation-transcript-item__body :deep(b) {
+  font-weight: 600;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+[data-theme='dark'] .evaluation-transcript-item__body :deep(strong),
+[data-theme='dark'] .evaluation-transcript-item__body :deep(b) {
+  color: #f8fafc;
+  background: rgba(96, 165, 250, 0.16);
+}
+.evaluation-transcript-item__body :deep(blockquote) {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 2.5px solid color-mix(in srgb, var(--blue, #3b82f6) 55%, var(--line));
+  background: color-mix(in srgb, var(--line) 24%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.evaluation-transcript-item__body :deep(ul),
+.evaluation-transcript-item__body :deep(ol) {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+.evaluation-transcript-item__body :deep(li) {
+  margin: 0 0 6px;
+}
+.evaluation-transcript-board-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 0 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--muted);
+}
+
+.evaluation-transcript-board-label span:first-child {
+  font-weight: 700;
+  color: var(--blue-deep);
+}
+
+.evaluation-transcript-board-label span:last-child {
+  color: var(--faint);
+}
+
+/* 旧版白板只留作审计快照：默认不重画错误画面，明确告知已被后续版本替代 */
+.evaluation-transcript-superseded {
+  margin: 4px 0 8px;
+  padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* 小测回放卡（只读）：高亮学生所选 + 通过/未通过判定；正确答案服务端不下发，不展示 */
+.evaluation-transcript-checkpoint {
+  display: grid;
+  gap: 10px;
+}
+
+.evaluation-transcript-checkpoint__q {
+  margin: 0;
+  font-size: calc(14px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.evaluation-transcript-checkpoint__options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.evaluation-transcript-checkpoint__opt {
+  display: flex;
+  align-items: baseline;
+  gap: var(--wf-space-2);
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: var(--wf-radius-md);
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--muted);
+}
+
+.evaluation-transcript-checkpoint__opt.is-picked {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--ink);
+}
+
+.evaluation-transcript-checkpoint__opt-id {
+  flex: none;
+  font-weight: 700;
+  font-size: calc(12px * var(--mk-fs-scale));
+}
+
+.evaluation-transcript-checkpoint__verdict {
+  margin: 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+}
+
+.evaluation-transcript-checkpoint__verdict.is-pass { color: var(--green); }
+.evaluation-transcript-checkpoint__verdict.is-fail { color: var(--red); }
+
+.evaluation-transcript-empty {
+  padding: 20px;
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
+  color: var(--muted);
+  font-size: calc(14px * var(--mk-fs-scale));
+  text-align: center;
+}
+
+/* ---- responsive ---- */
+@media (max-width: 1100px) {
+  .evaluation-shell {
+    width: calc(100% - 48px);
+  }
+}
+
+@media (max-width: 1100px) {
+  .evaluation-shell {
+    width: calc(100% - 28px);
+  }
+
+  .evaluation-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .evaluation-transcript-card {
+    padding: 22px 20px;
+  }
+
+  .evaluation-transcript-card__head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* 移动端头部瘦身：390 下原本 213px（标题 59 + 动作 96 + 内边距 40），压到约 150px。
+     动作按钮是一方 .btn-ghost/.btn-primary（旧 :deep(.el-button) 覆写已随 EP 移除一并删掉，
+     它本来就不匹配任何元素——按钮此前一直是 41px 高、字号 14px 的自适应换行版）。 */
+  .evaluation-page {
+    padding: 14px 0 40px;
+  }
+
+  .evaluation-head {
+    padding: 12px 16px;
+    gap: 10px;
+    border-radius: var(--wf-radius-xl);
+  }
+
+  .evaluation-head h1 {
+    font-size: calc(19px * var(--mk-fs-scale));
+    line-height: 1.25;
+  }
+
+  .evaluation-head__ai-note {
+    margin-top: 3px;
+  }
+
+  .evaluation-shell :deep(.completion-summary) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .evaluation-shell :deep(.metrics-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .evaluation-shell :deep(.metrics-grid--three) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  /* 降级横幅密度：18px 横向内边距在 375 下占掉 36px，收到与卡片一致的 14 */
+  .evaluation-degraded { padding: 10px 14px; }
+}
+
+@media (max-width: 640px) {
+  /* 头部动作收进 ⋮ 子菜单：390 下三枚按钮换行堆叠，把头部撑到 154px 且主次不清；
+     桌面（>640）仍是并排按钮，行为不变（2026-09-25 用户反馈） */
+  .evaluation-head__actions {
+    display: none;
+  }
+
+  .evaluation-head :deep(.imm-menu) {
+    display: inline-flex;
+  }
+
+  /* ⋮ 拉回标题行：≤1100 块把头部改成纵向堆叠，窄屏改回一行（标题 + ⋮）更紧凑 */
+  .evaluation-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .evaluation-transcript-item {
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .evaluation-transcript-item__main {
+    padding: 12px 14px;
+  }
+
+  .evaluation-transcript-item__meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .evaluation-shell :deep(.completion-summary) {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .evaluation-page {
+    background: var(--surface);
+    padding: 0;
+    min-height: auto;
+  }
+
+  .evaluation-shell {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .evaluation-head__actions {
+    display: none;
+  }
+
+  .evaluation-head :deep(.imm-menu) {
+    display: none;
+  }
+
+  .evaluation-ctabar {
+    display: none !important;
+  }
+
+  .evaluation-head {
+    border: none;
+    box-shadow: none;
+    padding: 0 0 16px;
+  }
+
+  .evaluation-head,
+  .evaluation-degraded,
+  .evaluation-shell :deep(.completion-card),
+  .evaluation-shell :deep(.session-feedback),
+  .evaluation-transcript-card,
+  .evaluation-transcript-item {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .evaluation-loading,
+  .evaluation-error {
+    display: none;
+  }
+
+  .evaluation-transcript-card .evaluation-transcript-toggle {
+    display: none;
+  }
+}

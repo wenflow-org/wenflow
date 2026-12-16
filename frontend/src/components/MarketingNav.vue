@@ -72,68 +72,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Moon, Sun } from 'lucide-vue-next'
-import { useIsDark } from '@/composables/useIsDark';
-import { applyDocumentTheme, writeTheme } from '@/utils/theme';
-
-const isDark = useIsDark();
-import { useRoute } from 'vue-router'
+import { useMarketingNav } from './useMarketingNav'
 
 const props = defineProps<{ loggedIn: boolean }>()
-
-const route = useRoute()
-const menuOpen = ref(false)
-/* 顶栏只在离开页首后浮出实底：首页/愿景都滚 window */
-const scrolled = ref(false)
-function updateScrolled() {
-  scrolled.value = (window.scrollY || 0) > 4
-}
-
-/* 主题切换：与用户侧唯一事实源同一套读写（v2_theme + 兼容 key），
-   公开页此前没有任何切换入口（原型 wf-pnav 带降噪图标钮） */
-function toggleTheme() {
-  const next = !isDark.value
-  applyDocumentTheme(next ? 'dark' : 'light')
-  writeTheme(next ? 'dark' : 'light')
-}
-
-const primaryPath = computed(() => (props.loggedIn ? '/goal-conversation' : '/register'))
-const secondaryPath = computed(() => (props.loggedIn ? '/dashboard' : '/login'))
-const primaryLabel = computed(() => (props.loggedIn ? '规划新目标' : '从一个问题开始'))
-const secondaryLabel = computed(() => (props.loggedIn ? '回到学习台' : '登录'))
-
-function closeMenu() {
-  menuOpen.value = false
-}
-
-/* 已在首页时点击「首页」→ 平滑回到顶部 */
-function onNavHome() {
-  if (route.path === '/') {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-  closeMenu()
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && menuOpen.value) closeMenu()
-}
-
-watch(menuOpen, (open) => {
-  document.body.style.overflow = open ? 'hidden' : ''
-})
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
-  window.addEventListener('scroll', updateScrolled, { passive: true })
-  updateScrolled()
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('scroll', updateScrolled)
-  document.body.style.overflow = ''
-})
+const {
+  isDark, route, menuOpen, scrolled, toggleTheme,
+  primaryPath, secondaryPath, primaryLabel, secondaryLabel, closeMenu, onNavHome,
+} = useMarketingNav(props)
 </script>
 
 <style scoped>

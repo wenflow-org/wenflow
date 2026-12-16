@@ -1,0 +1,496 @@
+/* 收窄档折回单列栈（= 改动前的形态）：列容器退场，卡片直接按 DOM 序排进单列，
+   走廊回到右侧内边距 84。连线无需分档——renderEdges 按「是不是同一列」自适配。
+   用**容器查询**而不是媒体查询：本布局的可用宽度取决于面板（侧栏展开/折叠差 220px），
+   视口断点会在 1280 视口下把三列压成 231px 宽还不折（实测）。容器 = .dfg-view，
+   容器尺寸取的是未缩放的视口宽，所以滚轮缩放不影响这条断点。 */
+@container (max-width: 720px) {
+  .dfg-pipe { padding-right: 24px; min-width: 0; }
+  .dfg-cols { grid-template-columns: minmax(0, 1fr); width: 100%; row-gap: 14px; }
+  .dfg-col { display: contents; }
+  /* 窄档：车道改纵向叠（相位列 → 上下堆），卡片撑满宽度。
+     2026-12-10 由 grid 改 flex 后不再需要 1fr 覆写——车道是独立 flex 容器，不会横向溢出。 */
+  .dfg-steps, .dfg-steps.has-rows { flex-direction: column; gap: 14px; }
+  .dfg-lane-col, .dfg-steps.has-rows > .dfg-lane-col { flex-direction: column; width: 100%; gap: 14px; }
+  .dfg-step, .dfg-gate { width: 100%; }
+  .dfg-gate-anchor { width: 100%; }
+  /* 单列栈：相位头仍是整行宽（grid-column: 1 / -1 照旧成立），卡片各占一行，
+     相位语义反而更清楚——不需要额外处理。 */
+}
+.dfg-pipe.is-dimmed { opacity: 1; }
+/* 缩放读数（工具栏右端）：定宽 + 等宽数字，比例变化时按钮与左邻元素不跳 */
+.dfg-zoom__val { min-width: 56px; font-variant-numeric: tabular-nums; }
+/* 「适配宽度」比百分比按钮低一档视觉权重：它是辅助动作，不该和搜索/开关抢注意力 */
+.dfg-zoom__fit { color: var(--mk-faint); font-weight: 600; }
+.dfg-zoom__fit:hover { color: var(--mk-blue-text); }
+.dfg-edges {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  /* 锚点已退到卡片外框再外加 6px；连线层沉到卡片下面，任何坐标误差都不会盖住文字 */
+  pointer-events: none; z-index: 1;
+  /* 同 .orch-odg-svg：别让 main.css 的全局 max-width:100% 把连线层按容器宽度等比缩放 */
+  max-width: none;
+}
+
+/* 连线默认实线（2026-12-09）：十几条并排时虚线流动会退化成噪点，
+   流动只留给选中/悬停的那条。 */
+.dfg-edges path:not(.dfg-edges__tip) { stroke-dasharray: none; }
+.dfg-edges path.is-hot { stroke-dasharray: 5 4; animation: dfg-flow 0.9s linear infinite; }
+/* 运行时对象边（step.feeds）：虚线 + 静默色，与实线字段路由一眼分开 */
+.dfg-edges path.is-object { stroke-dasharray: 4 5; }
+@keyframes dfg-flow { to { stroke-dashoffset: -9; } }
+/* 尊重系统偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .dfg-edges path:not(.dfg-edges__tip),
+  .dfg-edges path.is-hot { animation: none; stroke-dasharray: none; }
+}
+
+/* 长程端口徽标（跨多卡不画线，点击滚动聚焦） */
+.dfg-step__port {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-blue-text);
+  background: var(--mk-graph-port-bg); border: 1px solid var(--mk-graph-port-line); border-radius: 999px;
+  padding: 1px 7px; cursor: pointer; max-width: 160px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin: 0; font-family: inherit; line-height: inherit; appearance: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.dfg-step__port:hover { background: var(--mk-graph-port-bg-hover); box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-blue) 18%, transparent); }
+.dfg-step__port b { font-variant-numeric: tabular-nums; }
+html[data-theme='dark'] .dfg-step__port { background: var(--mk-graph-port-bg); border-color: var(--mk-graph-port-line); color: var(--mk-graph-port-ink); }
+html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-bg-hover); }
+
+/* 滚动聚焦闪烁（点击端口徽标后目标卡闪两下） */
+.dfg-step.is-flash, .dfg-gate.is-flash { animation: dfg-flash 0.7s ease 2; }
+@keyframes dfg-flash {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  45% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--mk-blue) 45%, transparent); }
+}
+
+/* 进出闸口卡（对齐总览 .orch-node--base：炭灰底 + 顶边 2px 底座色） */
+.dfg-gate {
+  position: relative; z-index: 2;
+  border: 1px solid var(--mk-line);
+  border-top: 2px solid var(--mk-role-base);
+  border-radius: var(--wf-radius-lg);
+  background: var(--mk-surface);
+  padding: 12px 14px 14px;
+  transition: border-color 0.15s ease;
+}
+.dfg-gate:hover {
+  border-color: var(--mk-blue);
+  border-top-color: var(--mk-role-base);
+}
+.dfg-gate--exit { background: var(--mk-surface); }
+.dfg-gate__head { display: flex; align-items: center; gap: 9px; }
+.dfg-gate__icon {
+  width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--wf-radius-sm); color: var(--mk-graph-on-accent); font-size: var(--mk-fs-micro); font-weight: 800; flex-shrink: 0;
+  /* 2026-09-27 admin 走查：白字压 --hz 实心底最低仅 3.74:1（path 青 #0d9488）<4.5:1，
+     底色混入 --mk-ink 加深为同色相深档（白字对青升到约 5.6:1、最差的琥珀约 5.0:1，白字本身不动） */
+  background: color-mix(in srgb, var(--hz) 70%, var(--mk-ink));
+}
+.dfg-gate__title { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.dfg-gate__title strong { font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink); }
+/* 卡题即「切到对端阶段」入口（2026-10-13 删掉顶部概览条后，把唯一不能丢的跳转能力挪到卡题上）：
+   与相邻的 <strong> 同字号同粗细，只加 hover 提示，不抢标题位；justify-self:start 让下划线只压文字、
+   不铺满整行（.dfg-gate__title 是 grid，默认 stretch 会把按钮拉到整列宽）。 */
+.dfg-gate__src {
+  justify-self: start;
+  display: inline-flex; align-items: baseline; gap: 4px; min-width: 0;
+  font: inherit; font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink);
+  background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+}
+.dfg-gate__src:hover { color: var(--mk-blue-text); text-decoration: underline; text-underline-offset: 2px; }
+/* 2026-12-09：卡题右侧的 ↗ 撤了（用户「执行日志还带个箭头干嘛」的同一类问题）——
+   switchStage 是本页内切阶段，不是新标签页/站外，外链箭头在这里是空承诺。
+   去哪一端由卡题的「入口/出口 · 阶段名」本文与 title 说明。 */
+.dfg-gate__count {
+  flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted);
+  background: var(--mk-graph-badge-bg); padding: 2px 9px; border-radius: var(--wf-radius-xs); font-variant-numeric: tabular-nums;
+}
+/* 悬空入口标记（2026-12-10）：如实说「移交未落线」，不用告警色——目标可能在旁路里，也可能本阶段没声明消费方 */
+/* 编排层汇总出口（2026-12-10）：它只有「回传了多少字段」这一条信息，占 300px 会把
+   5 列布局整体拉宽（实测 1280 视口下 74% → 56%）。收成胶囊宽度，和 02 的「分发」同款。 */
+.dfg-step.is-legacy { opacity: 0.62; }
+.dfg-step.is-legacy:hover { opacity: 0.92; }
+.dfg-step__badge--legacy {
+  background: transparent;
+  color: var(--mk-faint);
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 40%, transparent);
+  font-weight: 600;
+}
+/* 汇总卡宽度（2026-12-10 用户「这么明显的 bug」）：168px 装不下「回传编排层」+「22 字段」，
+   标题被挤成一行一个字（实测 100% 下竖排 5 行、卡高一半是标题）。216px 刚好一行放下。 */
+.dfg-gate--exit.is-sink { width: 216px; }
+.dfg-gate--exit.is-sink .dfg-gate__title strong { white-space: nowrap; }
+.dfg-gate--exit.is-sink .dfg-gate__head { flex-wrap: wrap; row-gap: 4px; }
+.dfg-gate__sink {
+  margin: 8px 0 0; padding: 0 2px;
+  font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-faint);
+}
+.dfg-gate__dangling {
+  flex: none; font-size: var(--mk-fs-micro); color: var(--mk-faint);
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 34%, transparent);
+  padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+}
+.dfg-gate .dfg-groups { margin-top: 9px; }
+
+/* 名册差集条（2026-12-10）：画布下方、缩放层之外，解释「页签 N 个 ≠ 画布 M 个」。
+   一行胶囊列表，不用面板：它不是画布的一部分，只是对名册的交代。 */
+.dfg-extra {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 16px 12px; padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--mk-line) 70%, transparent);
+  font-size: var(--mk-fs-micro); color: var(--mk-faint);
+}
+.dfg-extra__toggle {
+  display: flex; align-items: baseline; gap: 8px; align-self: flex-start;
+  background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+  font: inherit; color: var(--mk-faint);
+}
+.dfg-extra__toggle:hover .dfg-extra__label { color: var(--mk-ink); }
+.dfg-extra__chev { color: var(--mk-muted); }
+.dfg-extra__label { font-weight: 800; color: var(--mk-muted); }
+.dfg-extra__hint { color: var(--mk-faint); }
+.dfg-extra__list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px; margin: 0; padding: 0; list-style: none; width: 100%;
+}
+.dfg-extra__item {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: 5px 9px; border-radius: var(--wf-radius-xs);
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 28%, transparent);
+  background: var(--mk-surface);
+}
+.dfg-extra__head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.dfg-extra__name--link {
+  border: 0; background: transparent; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-align: left;
+}
+.dfg-extra__name--link:hover { color: var(--mk-blue-text); text-decoration: underline; text-underline-offset: 2px; }
+.dfg-extra__tag {
+  flex: none; margin-left: auto; padding: 0 5px; border-radius: 999px;
+  font-size: 10px; line-height: 15px; white-space: nowrap;
+  color: var(--mk-muted); border: 1px solid color-mix(in srgb, var(--mk-muted) 30%, transparent);
+}
+.dfg-extra__tag.is-none {
+  color: var(--mk-amber);
+  border-color: color-mix(in srgb, var(--mk-amber) 45%, transparent);
+  background: color-mix(in srgb, var(--mk-amber) 10%, transparent);
+}
+.dfg-extra__name { color: var(--mk-muted); font-weight: 700; white-space: nowrap; }
+.dfg-extra__id { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); color: var(--mk-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dfg-extra__desc {
+  color: var(--mk-faint); font-size: var(--mk-fs-micro); line-height: 1.45;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+
+/* 步骤卡（对齐总览 .orch-node--trunk：炭灰底 + 顶边 2px 主干色） */
+.dfg-step {
+  position: relative; z-index: 2;
+  border: 1px solid var(--mk-line);
+  border-top: 2px solid var(--mk-role-trunk);
+  border-radius: var(--wf-radius-lg);
+  background: var(--mk-surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+.dfg-step:hover {
+  border-color: var(--mk-blue);
+  border-top-color: var(--mk-role-trunk);
+}
+.dfg-step.is-sidecar {
+  border: 1px dashed color-mix(in srgb, var(--mk-role-bypass) 55%, var(--mk-line));
+  background: var(--mk-surface);
+}
+.dfg-step--gate {
+  border-style: dashed;
+  border-top: 2px dashed var(--mk-role-base);
+  background: var(--mk-surface);
+}
+/* 桥接闸口胶囊（2026-12-09 用户走查降级）：确定性的组装/分发层，不是 LLM 节点。
+   原先它和两张核心 Skill 卡同宽同高（300px 重型卡），既抢焦点又把 5 卡并排的链路撑到横向溢出。
+   现在收成 156px 的窄胶囊：视觉语言对齐总览页走廊上的移交胶囊（.orch-edge-pill）——
+   同一个「链路中段的一个动作」，不该在两张图里长成两副样子。
+   胶囊只报「步号 / 名称 / 分发 / N 字段」，字段清单进抽屉（openGate）。 */
+.dfg-pill {
+  position: relative;
+  z-index: 2;
+  width: 156px;             /* .dfg-steps 的列宽是 300px：胶囊自己窄一圈，两侧留出走廊呼吸 */
+  justify-self: start;
+}
+.dfg-pill__btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px dashed color-mix(in srgb, var(--hz) 42%, var(--mk-line));
+  border-radius: var(--wf-radius-xl);
+  background: var(--mk-surface);
+  color: var(--mk-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dfg-pill__btn:hover {
+  border-color: var(--mk-blue);
+  background: var(--mk-blue-bg);
+}
+.dfg-pill__btn:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.dfg-pill__top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dfg-pill__idx {
+  flex-shrink: 0;
+  width: 18px; height: 18px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hz) 16%, var(--mk-graph-node-bg));
+  color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink));
+  font-size: 10px; font-weight: 800; line-height: 1;
+}
+.dfg-pill__name {
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  font-weight: 800;
+  color: var(--mk-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dfg-pill__meta { display: flex; align-items: center; gap: 6px; padding-left: 24px; }
+.dfg-pill__badge {
+  font-size: var(--mk-fs-micro); font-weight: 700;
+  color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink));
+}
+.dfg-pill__count {
+  font-size: var(--mk-fs-micro); font-weight: 600;
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme='dark'] .dfg-pill__btn { background: var(--mk-graph-canvas); }
+html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
+
+/* 闸口抽屉 */
+.dfg-gate-detail__badge {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--wf-radius-xs);
+  background: var(--mk-blue-bg);
+  color: var(--mk-blue-text);
+  font-size: var(--mk-fs-micro);
+  font-weight: 700;
+  vertical-align: middle;
+}
+.dfg-gate-detail__hint {
+  margin: 0 0 10px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.6;
+  color: var(--mk-muted);
+}
+
+.dfg-step--bare {
+  border: 1px dashed var(--mk-line);
+  border-top: 2px solid var(--mk-muted);
+  background: var(--mk-surface);
+}
+/* 紧凑中间态（2026-12-10）：把连续几步代码服务折成一张卡。
+   组内按执行序列行（序号 + 名字 + 一句话职责），不画芯片——它们没有字段路由。 */
+.dfg-group-steps {
+  margin: 0;
+  padding: 2px 12px 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dfg-group-steps__item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+}
+.dfg-group-steps__idx {
+  flex: none;
+  width: 14px;
+  color: var(--mk-faint);
+  font-variant-numeric: tabular-nums;
+}
+.dfg-group-steps__name {
+  flex: none;
+  color: var(--mk-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dfg-group-steps__sum {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-faint);
+}
+/* 代码服务说明行：这类步骤没有字段契约，卡头只放得下名称与触发条件，
+   「拿到什么 → 做了什么」另起一行说清（归一化/装配/投影都靠这句看懂）。 */
+.dfg-step__summary {
+  margin: 0;
+  padding: 0 12px 8px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.55;
+  color: var(--mk-muted);
+}
+.dfg-step--bare.is-unresolved { border-color: color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line)); }
+/* aux：按设计不进字段路由的旁挂 skill（teaching-opening / teaching-exit-ticket）。
+   与 orphan 的区别：orphan 是「该登记的没登记」（可能有问题），aux 是「登记口径如此」（正常）。
+   所以 aux 不借琥珀（那是异常色），走中性虚边 + 一枚「旁挂」徽章；产物去向写在卡内说明行。 */
+.dfg-step--bare.is-aux {
+  border-color: color-mix(in srgb, var(--mk-muted) 30%, var(--mk-line));
+  border-top-color: color-mix(in srgb, var(--mk-muted) 55%, var(--mk-line));
+  background: var(--mk-surface);
+}
+.dfg-step__badge--aux {
+  background: var(--mk-graph-badge-bg);
+  color: var(--mk-muted);
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 38%, transparent);
+}
+.dfg-step__auxnote {
+  color: var(--mk-faint);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  padding-top: 2px;
+  /* 一句话说完，不靠 -webkit-line-clamp 硬裁：
+     实测该属性在本卡（display:flow-root 的 <p>）里不生效，文字会被切在行中间
+     → 看起来像渲染 bug。文案本身已收到 20 字级（见 orchestratorCopy.AUX_PRODUCT_NOTE），
+     这里只兜底「极窄档不撑破卡」：允许换行，不溢出即可。 */
+  overflow-wrap: anywhere;
+}
+.dfg-step__auxnote::before {
+  content: '↳ ';
+  color: color-mix(in srgb, var(--mk-muted) 70%, transparent);}
+/* 输入来源行（2026-12-10）：与产物行同字号，但箭头朝内、颜色更浅——
+   它解释「为什么没有入边」，不是第二条产物。 */
+.dfg-step__auxconsume {
+  padding-top: 0;
+}
+.dfg-step__auxconsume::before {
+  content: '↲ ';
+}
+/* 运行时对象行（2026-12-09）：代码服务的真实产物（pendingCheckpoint / exitTicket / scenario…）。
+   虚线框 + 等宽字，与实线字段芯片很清楚地区分开——它不是路由字段，别让人去别处找它的去向。 */
+.dfg-step__llmname {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mk-blue-text) 32%, transparent);
+  background: color-mix(in srgb, var(--mk-blue) 8%, transparent);
+  color: color-mix(in srgb, var(--mk-blue-text) 80%, var(--mk-muted));
+}
+.dfg-step__feed {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 34%, transparent);
+  color: var(--mk-muted);
+}
+.dfg-step__vars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 12px 9px;
+  font-size: var(--mk-fs-micro);
+}
+.dfg-step__varslabel {
+  flex-shrink: 0;
+  color: var(--mk-faint);
+  font-weight: 700;
+}
+.dfg-step__var {
+  min-width: 0;
+  padding: 0 5px;
+  border: 1px dashed color-mix(in srgb, var(--mk-muted) 34%, transparent);
+  border-radius: var(--wf-radius-xs);
+  color: var(--mk-muted);
+  font-family: var(--mk-mono);
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* orphan：已注册但无字段契约的 Skill（调用统计是真实健康信号，需要标记）
+   2026-12-05 收尾第 3 轮降饱和：原 40% 红边 + 12% 红底在有 7 步的阶段里是一整块暗红卡片，
+   在同屏十几个中性卡中间显得像致命错误，而它实际是「这个 Skill 不走字段路由」的说明性事实。
+   现在走中性底 + 低饱和描边，异常语义仍由「无字段路由」徽章承担。 */
+.dfg-step--bare.is-orphan {
+  border-color: color-mix(in srgb, var(--mk-amber) 35%, var(--mk-line));
+  border-top-color: var(--mk-amber);
+  background: var(--mk-surface);
+}
+.dfg-step--bare.is-orphan .dfg-step__badge--warn { background: color-mix(in srgb, var(--mk-amber) 12%, var(--mk-graph-node-top)); }
+.dfg-step__head {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 10px 12px 2px;
+  background: transparent;
+  border-bottom: 0;
+}
+.dfg-step--bare .dfg-step__head { border-bottom: 0; padding: 9px 12px 2px; }
+/* 第二行：agentId / 触发 / 循环。运行注脚，不是告警；单行截断，全文留在 title */
+.dfg-step__sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 2px 12px 8px;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-faint);
+}
+.dfg-step--bare .dfg-step__summary { padding: 0 12px 9px; line-height: 1.5; }
+.dfg-step__idx {
+  width: 21px; height: 21px; display: inline-flex; align-items: center; justify-content: center;
+  /* 序号方对齐原型 .odg-col__no（软底 + 彩色字，非实心块）：--hz 软底 12% + 同色相深档字，
+     与下方 .dfg-step__badge--gate 同一混色；原实心 --hz + 白字在浅色 --hz（青 #0d9488）仅 3.74:1 */
+  border-radius: var(--wf-radius-sm);
+  background: color-mix(in srgb, var(--hz) 12%, var(--mk-graph-node-bg));
+  color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink));
+  font-size: var(--mk-fs-micro); font-weight: 800; flex-shrink: 0;
+}
+.dfg-step--gate .dfg-step__idx { border-radius: 50%; }
+/* 「旁路」两字放不进 21px 方框，改成自适应小胶囊 */
+.dfg-step.is-sidecar .dfg-step__idx { width: auto; min-width: 21px; padding: 0 5px; border-radius: 999px; white-space: nowrap; }
+/* min-width:0 + overflow-wrap:anywhere（2026-12-09）：卡宽锁死 300px 后，
+   `AITeachingCoordinator.submitCheckpoint` 这类没有断点的长机器名会把卡头撑出边框外。
+   现在机器名在卡内折行，最多两行，超出仍走 title。 */
+.dfg-step__name {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--mk-fs-body); font-weight: 800; color: var(--mk-ink);
+}
+/* 卡题可点（进 Skill 详情）：蓝字 = 可交互，其余排版与相邻纯文本卡题一致 */
+.dfg-step__name--link {
+  padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit;
+  color: var(--mk-blue-text); cursor: pointer; text-align: left;
+}
+.dfg-step__name--link:hover { text-decoration: underline; }
+.dfg-step__badge {
+  padding: 1px 7px; border-radius: var(--wf-radius-xs); background: var(--mk-graph-badge-bg); color: var(--mk-muted);
+  font-size: var(--mk-fs-micro); font-weight: 800;
+}
+.dfg-step__badge--gate { background: color-mix(in srgb, var(--hz) 14%, var(--mk-graph-node-bg)); color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink)); }
+.dfg-step__badge--svc { background: var(--mk-graph-tag-bg); color: var(--mk-muted); }
+.dfg-step__badge--cross { background: var(--mk-graph-badge-cross-bg); color: var(--fam-classroom); }
+.dfg-step__badge--warn { background: var(--mk-amber-bg); color: var(--mk-amber); }
+/* 卡变窄后这里不能再当「被压缩的那个」（2026-10-13）：原先 flex:1 + min-width:0 会把
+   skill id 直接截成「sk…」——而 skill id 正是运营要对号入座的东西。改 0 1 auto + max-width:100%：
+   卡头本就 flex-wrap，放不下时整枚 id 折到下一行（下一行独占约整卡宽，不再截断）；
+   只有 id 长过整卡时才落回省略号。spacer 仍把触发/循环条件推到行尾。 */
+.dfg-step__agent { font-size: var(--mk-fs-micro); color: var(--mk-faint); flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dfg-step__spacer { flex: 1; }
+/* 触发/循环（2026-12-09）：降为卡头下方一行灰字，单行截断 + title 全文 */
+.dfg-step__cond {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mk-faint);
+  font-weight: 600;
+}

@@ -18,6 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readLearningPageSource } from '../../test-utils/learningPageSource';
+import { readEvaluationPageSource } from '../../test-utils/evaluationPageSource';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /* 源码按行解析的断言（下面的 '}\n' / '\n}\n' 切片）必须先归一换行：仓库
@@ -26,7 +27,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const card = read('../../components/CompletionCard.vue');
-const page = read('../LearningEvaluationPage.vue');
+const page = readEvaluationPageSource();
 const feedback = read('../../components/learning/SessionFeedbackPanel.vue');
 const learn = readLearningPageSource();
 

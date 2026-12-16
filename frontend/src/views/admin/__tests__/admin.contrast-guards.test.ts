@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readCssBundle } from '../../../test-utils/cssBundle'
+import { readDataFlowGraphSource } from '../../../test-utils/dataFlowGraphSource'
 
 const root = process.cwd()
 const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8'))
@@ -46,7 +47,7 @@ describe('内容型弱化不再用容器 opacity', () => {
 
 describe('暗色与控件的固定配色', () => {
   it('连线图暗色闸口图标：深底薄染 + 浅字，不再白字压亮色', () => {
-    const dfg = read('src/views/admin/DataFlowGraph.vue')
+    const dfg = readDataFlowGraphSource()
     // 暗色覆写用 30% 角色色薄染深底并配浅字；亮色仍是 70% 混墨深底 + 白字。
     expect(dfg).toContain('background: color-mix(in srgb, var(--hz) 30%, var(--mk-graph-gate)); color: var(--mk-graph-node-ink)')
     expect(dfg).not.toContain('.dfg-gate__icon { background: var(--hz); }')
@@ -103,10 +104,11 @@ describe('P2 对比度收口', () => {
   })
 
   it('暗色文字链接走 blue-text，不再用 --mk-blue', () => {
-    for (const f of ['StageFlowBoard.vue', 'StageFieldTable.vue', 'DataFlowGraph.vue']) {
+    for (const f of ['StageFlowBoard.vue', 'StageFieldTable.vue']) {
       const src = read(`src/views/admin/${f}`)
       expect(src).not.toMatch(/[^-]color: var\(--mk-blue\);/)
     }
+    expect(readDataFlowGraphSource()).not.toMatch(/[^-]color: var\(--mk-blue\);/)
   })
 
   it('学习页：坐标轴、角色词、轨迹绿都过 AA', () => {

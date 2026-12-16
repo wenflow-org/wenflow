@@ -17,7 +17,8 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const orchestrator = readFileSync(resolve(here, '../Orchestrator.vue'), 'utf8');
-const dataFlow = readFileSync(resolve(here, '../DataFlowGraph.vue'), 'utf8');
+import { readDataFlowGraphSource } from '../../../test-utils/dataFlowGraphSource';
+const dataFlow = readDataFlowGraphSource();
 
 describe('字段流转画布：浅色下结构与描边可读', () => {
   it('节点卡描边不再直接用发丝线色，混入 muted 墨色', () => {
@@ -33,7 +34,7 @@ describe('字段流转画布：浅色下结构与描边可读', () => {
 
   it('血缘画布的折叠分组连线用 muted 墨色，默认 0.8 可见', () => {
     expect(dataFlow).toContain('--dfg-edge-quiet: var(--mk-muted);');
-    expect(dataFlow).toMatch(/const baseOp = edgeFaded\.value \? \(quiet \? 0\.8 : 0\.55\) : 0/);
+    expect(dataFlow).toMatch(/const baseOp = edgeFaded(?:\.value)? \? \(quiet \? 0\.8 : 0\.55\) : 0/);
     expect(dataFlow).toMatch(/op: 0\.8, dotOp: 0\.9, highlight: false, dimmed: false, quiet: true/);
   });
 });

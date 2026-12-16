@@ -24,7 +24,14 @@ const REPO = resolve(SRC, '../..');
 const read = (rel: string) => {
   const abs = resolve(SRC, rel);
   // 2026-12-16 拆包后：三份大 CSS 的入口只有 @import，源码断言必须读展开后的整表
-  return rel.endsWith('.css') ? readCssBundle(abs) : readFileSync(abs, 'utf8');
+  if (rel.endsWith('.css')) return readCssBundle(abs);
+  const source = readFileSync(abs, 'utf8');
+  if (!rel.endsWith('.vue')) return source;
+  // SFC 样式拆到外部文件（<style scoped src>）时，源码断言按原样展开
+  return source.replace(/<style([^>]*?)\ssrc="([^"]+)"([^>]*)><\/style>/g, (_m, pre, src, post) => {
+    const css = readCssBundle(resolve(dirname(abs), src));
+    return `<style${pre}${post}>${css}</style>`;
+  });
 };
 
 /** 剥注释（HTML 注释 / 块注释 / 行注释），避免把“说明里写的旧值”当违规。 */

@@ -444,7 +444,7 @@ export type GateRuntimeStatus = 'active' | 'idle' | 'disabled' | 'not-configured
 export interface GateTelemetryItem {
   id: string
   stage: string
-  kind: 'code-gate' | 'decision-gate'
+  kind: 'code-gate' | 'decision-gate' | 'llm-judge' | 'rerank-gate'
   label: string
   description: string
   status: GateRuntimeStatus
@@ -650,7 +650,7 @@ const stageGates = computed(() => {
   return props.gateOverview.gates.filter((g) => g.stage === props.stage?.id)
 })
 const codeGateCount = computed(() => stageGates.value.filter((g) => g.kind === 'code-gate').length)
-const decisionGates = computed(() => stageGates.value.filter((g) => g.kind === 'decision-gate'))
+const decisionGates = computed(() => stageGates.value.filter((g) => g.kind !== 'code-gate'))
 
 const packetFields = computed(() => {
   if (!props.packet || !props.stageFlow) return []

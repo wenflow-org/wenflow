@@ -1,0 +1,394 @@
+/* 移动端信息密度：390 下整页 7293px（≈8.6 屏）。报告页在手机上主要是"扫"而不是"读"，
+   所以压的是留白、行高和"一行一个字段"的排布，正文不再低于 12.5px、可点区域不再低于 32px。
+
+   放在文件末尾是必需的：≤900 / ≤640 两个媒体块在文件中间，同权重下后出现者胜，
+   密度规则写在那两个块里会被它们自己的 padding/字号覆写吃掉（学习页/详情页已踩过两次）。 */
+@media (max-width: 1100px) {
+  .evaluation-shell {
+    gap: 14px;
+  }
+
+  /* ---- 报告卡 ---- */
+  .evaluation-shell :deep(.completion-card) {
+    padding: 14px 12px;
+  }
+
+  .evaluation-shell :deep(.completion-header) {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+  }
+
+  .evaluation-shell :deep(.completion-title) {
+    font-size: calc(17px * var(--mk-fs-scale));
+  }
+
+  .evaluation-shell :deep(.completion-header .completion-icon--header) {
+    width: 20px;
+    height: 20px;
+    font-size: calc(20px * var(--mk-fs-scale));
+  }
+
+  /* 概要：桌面是 4 列卡片，窄屏堆成 4 行时每行只有"标签一行 + 值一行"（266px）。
+     改成标签/值同行的清单，标签定宽 58px 对齐成两栏 → 4 行 ≈128px */
+  .evaluation-shell :deep(.completion-summary) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding: 11px 12px;
+    margin-bottom: 12px;
+  }
+
+  .evaluation-shell :deep(.summary-item) {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .evaluation-shell :deep(.summary-label) {
+    flex: 0 0 58px;
+    margin-bottom: 0;
+  }
+
+  .evaluation-shell :deep(.summary-value) {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: calc(14px * var(--mk-fs-scale));
+  }
+
+  .evaluation-shell :deep(.completion-section) {
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+
+  .evaluation-shell :deep(.section-title) {
+    margin-bottom: 8px;
+    font-size: calc(14px * var(--mk-fs-scale));
+  }
+
+  .evaluation-shell :deep(.section-content) {
+    font-size: calc(13px * var(--mk-fs-scale));
+    line-height: 1.65;
+  }
+
+  .evaluation-shell :deep(.section-hint),
+  .evaluation-shell :deep(.section-attribution) {
+    font-size: calc(12.5px * var(--mk-fs-scale));
+    line-height: 1.55;
+  }
+
+  /* 指标卡（2026-11-06 屏效比）：本节表现 3 项 = 一行 3 列，长期状态 4 项 = 2×2。
+     此前这里把两者都堆成 1 列「标签/值/说明三行」的紧凑行——7 个指标 7 行，实测 ~850px，
+     光看数字就要滑近两个手机屏。说明已收进卡片右上角 ⓘ，框内不再留常驻长句。 */
+  .evaluation-shell :deep(.metrics-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--wf-space-2);
+  }
+
+  .evaluation-shell :deep(.metrics-grid--three) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .evaluation-shell :deep(.metric-card) {
+    padding: 8px 8px 7px;
+  }
+
+  .evaluation-shell :deep(.metric-value) {
+    margin-top: 2px;
+    font-size: calc(18px * var(--mk-fs-scale));
+    line-height: 1.15;
+    gap: var(--wf-space-1);
+  }
+
+  .evaluation-shell :deep(.metric-label) {
+    padding-right: 14px;
+  }
+
+  .evaluation-shell :deep(.metric-badge) {
+    padding: 1px 5px;
+  }
+
+  .evaluation-shell :deep(.knowledge-list) {
+    gap: var(--wf-space-2);
+  }
+
+  .evaluation-shell :deep(.knowledge-item) {
+    padding: 8px 10px;
+  }
+
+  .evaluation-shell :deep(.knowledge-evidence) {
+    margin-top: 4px;
+    font-size: calc(12px * var(--mk-fs-scale));
+    line-height: 1.45;
+  }
+
+  .evaluation-shell :deep(.ordered-list),
+  .evaluation-shell :deep(.evaluation-line) {
+    font-size: calc(12.5px * var(--mk-fs-scale));
+    line-height: 1.55;
+  }
+
+  .evaluation-shell :deep(.ordered-list li) {
+    margin-bottom: 4px;
+  }
+
+  /* 建议确认：三个决策按钮由"竖排三行"改两列网格 + 主按钮整行（省一行 ≈42px），
+     高度仍是 34px 的触达尺寸 */
+  .evaluation-shell :deep(.advisory-options) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--wf-space-2);
+    margin-top: 8px;
+  }
+
+  .evaluation-shell :deep(.advisory-options .completion-btn) {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .evaluation-shell :deep(.advisory-options .completion-btn--primary) {
+    grid-column: 1 / -1;
+  }
+
+  /* 去掉复读的「查看调整建议」后只剩两颗：主按钮若仍整行，旁边会空出半格。
+     两钮并排各占一列，既对齐又不多占一行。 */
+  .evaluation-shell :deep(.advisory-options--pair .completion-btn--primary) {
+    grid-column: auto;
+  }
+
+  .evaluation-shell :deep(.completion-actions) {
+    gap: var(--wf-space-2);
+  }
+
+  /* ---- 当堂对话：长文正文 14px/1.8 是这一块的主要开销，行高压到 1.65 ---- */
+  .evaluation-transcript-card {
+    padding: 14px 12px;
+    gap: var(--wf-space-3);
+  }
+
+  .evaluation-transcript-card__kicker {
+    margin-bottom: 2px;
+  }
+
+  .evaluation-transcript-card__head h2 {
+    font-size: calc(18px * var(--mk-fs-scale));
+  }
+
+  .evaluation-transcript-list {
+    gap: 10px;
+  }
+
+  .evaluation-transcript-item {
+    max-width: 100%;
+    padding: 0;
+    gap: var(--wf-space-2);
+  }
+
+  .evaluation-transcript-item__main {
+    padding: 10px 12px;
+    border-radius: var(--wf-radius-lg);
+  }
+
+  .evaluation-transcript-avatar {
+    width: 28px;
+    height: 28px;
+    margin-top: 15px;
+    font-size: var(--mk-fs-micro);
+  }
+
+  /* 说话人 + 时间在 390/320 下都放得下一行（≤640 的竖排是白占一行 × 每条消息） */
+  .evaluation-transcript-item__meta {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--wf-space-2);
+  }
+
+  .evaluation-transcript-item__meta strong {
+    font-size: calc(12.5px * var(--mk-fs-scale));
+  }
+
+  .evaluation-transcript-item__body {
+    font-size: calc(13.5px * var(--mk-fs-scale));
+    line-height: 1.65;
+  }
+
+  /* 正文实际字号由 MarkdownRenderer 自带样式决定（16px/1.8，外层 13.5px 被它盖住），
+     长讲解按 12.5px/1.6 排：一屏多读 4–5 行，且不触碰 12.5px 的下限 */
+  .evaluation-transcript-card .evaluation-transcript-item__body :deep(.markdown-renderer) {
+    font-size: calc(12.5px * var(--mk-fs-scale));
+    line-height: 1.6;
+  }
+
+  .evaluation-transcript-item__meta strong {
+    font-size: calc(12px * var(--mk-fs-scale));
+  }
+
+  .evaluation-transcript-item__meta span {
+    font-size: calc(12px * var(--mk-fs-scale));
+  }
+
+  .evaluation-transcript-card .evaluation-transcript-toggle {
+    min-height: 44px;
+    font-size: calc(12px * var(--mk-fs-scale));
+  }
+
+  /* 卡片头改回一行（标题左、条数右）：≤900 的竖排白占 26px，390/320 都放得下 */
+  .evaluation-transcript-card__head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* 加载/错误/空态：桌面 60px 上下留白（本层此前没覆盖到），移动端收到 32（基线 ≤32）；
+     .spin 36→28 与 .evaluation-transcript-empty 20→14 同理。 */
+  .evaluation-loading,
+  .evaluation-error {
+    padding: 32px 16px;
+  }
+  .spin { font-size: calc(28px * var(--mk-fs-scale)); }
+  .evaluation-transcript-empty { padding: 14px; }
+}
+
+/* ---------- 移动端吸底动作条（≤640，批7 2026-09-25） ----------
+   完成任务/继续练习原本在完成卡末尾，滚到反馈/对话区（约 2 屏后）无法直接决策。
+   固定右下、避开 iOS 底部横条（safe-area）；桌面不渲染该条（display:none 基线）。 */
+.evaluation-ctabar { display: none; }
+
+@media (max-width: 640px) {
+  /* 吸底动作条高约 56px + bottom 10px + safe-area → 页面尾部预留 */
+  .evaluation-page { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .evaluation-ctabar {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    /* 两钮（已结算）或三钮（未结算）都要成立：flex 等分比固定三列稳，
+       未结算时「完成任务」靠 flex-grow 占更宽，已结算时两钮各半。
+       （原 grid 三列在只有两颗键时把第二颗塞进 auto 列、第三列空着，已删） */
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    /* 「友好而平」：吸底浮条原先是 94% 半透明 + backdrop-filter: blur(10px) 的磨砂玻璃。
+       玻璃在滚动的长报告上会拖出残影；改为实底 --wf-bg-elevated，
+       靠 overlay 档中性投影 + 1px 描边表达「浮在正文之上」，不再依赖模糊。 */
+    background: var(--wf-bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--wf-radius-xl);
+    box-shadow: var(--wf-shadow-overlay);
+  }
+}
+
+/* 按钮档位（2026-11-06 走查）：原来三颗全是 surface 底 + muted 字，一眼看过去像三颗禁用键，
+   手机上尤其分不清该点哪个。现在统一 44 高 / 8px 圆角 / 10px 间距，主操作实心品牌蓝。 */
+.evaluation-ctabar__btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: calc(13px * var(--mk-fs-scale));
+  font-weight: 700;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
+}
+.evaluation-ctabar__btn:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--blue) 40%, transparent);
+  color: var(--blue-deep);
+}
+.evaluation-ctabar__btn:not(:disabled):active { transform: scale(0.98); }
+.evaluation-ctabar__btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.evaluation-ctabar__btn:disabled { opacity: 0.55; cursor: default; }
+.evaluation-ctabar__btn--link { flex: 0 0 auto; border-color: transparent; background: none; color: var(--muted); }
+.evaluation-ctabar__btn--link:not(:disabled):hover { border-color: transparent; color: var(--ink); }
+.evaluation-ctabar__btn--primary {
+  flex: 1.15 1 0;
+  border-color: transparent;
+  /* 主按钮实心化：去掉 linear-gradient 与配套的蓝色发光投影，
+     层级由浮条自身的 overlay 投影承担，按钮不再自己发光。 */
+  background: var(--blue);
+  color: var(--text-on-primary);
+}
+.evaluation-ctabar__btn--primary:not(:disabled):hover {
+  border-color: transparent;
+  background: var(--blue-deep);
+  color: var(--text-on-primary);
+}
+.evaluation-mistakes-card {
+  margin: 16px 0;
+  padding: 18px 20px;
+  border-radius: var(--wf-radius-xl, 16px);
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
+  background: var(--surface);
+}
+.evaluation-mistakes-card__head h2 {
+  margin: 0 0 12px;
+  font-size: calc(17px * var(--mk-fs-scale));
+  color: var(--ink);
+}
+.evaluation-mistakes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.evaluation-mistakes-item {
+  padding: 10px 12px;
+  border-radius: var(--wf-radius-lg);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
+}
+.evaluation-mistakes-item__q { margin: 0 0 4px; font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; color: var(--ink); }
+.evaluation-mistakes-item__a { margin: 0 0 6px; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--red, #dc2626); }
+/* 推断来源标注（2026-12-08 外部走查 P0-2）：比正文弱一档、不与作答同色，
+   让读者一眼分清「这是学员的原话」与「这是从对话里推的」。 */
+.evaluation-mistakes-item__inferred { color: var(--muted, #6b7280); font-size: calc(11.5px * var(--mk-fs-scale)); }
+.evaluation-mistakes-item__jump {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+.evaluation-review-plan {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.evaluation-review-plan__title {
+  margin: 0 0 8px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--muted);
+}
+.evaluation-review-plan__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.evaluation-review-plan__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--wf-space-3);
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--ink);
+}
+.evaluation-review-plan__date {
+  color: var(--blue-deep);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+}

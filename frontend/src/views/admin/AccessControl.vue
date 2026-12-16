@@ -152,7 +152,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave } from 'vue-router'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import RegistrationSettingsPanel from './RegistrationSettingsPanel.vue'
-import { Network, ShieldCheck, ShieldOff, TriangleAlert, Laptop, Globe } from 'lucide-vue-next'
+import { TriangleAlert } from 'lucide-vue-next'
+import {
+  ADMIN_OPTIONS,
+  OUTBOUND_OPTIONS,
+  isLoopbackIp,
+  isPrivateIp,
+  sameList,
+  splitLines,
+  type AdminMode,
+  type OutboundMode,
+} from './networkPolicyModel'
 import { toast } from '@/utils/toast'
 import { liveApiConfig as cfg, liveFailures, liveSaveNetworkPolicy, loadLiveData, errMsg } from './live'
 import { askConfirm } from './useConfirm'
@@ -161,12 +171,6 @@ import { askConfirm } from './useConfirm'
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 /* ---------- 入站访问范围（谁能打开管理后台） ---------- */
-type AdminMode = 'loopback' | 'private' | 'any'
-const ADMIN_OPTIONS: ReadonlyArray<{ id: AdminMode; label: string; icon: typeof Network; desc: string }> = [
-  { id: 'loopback', label: '仅本机', icon: Laptop, desc: '只允许服务器本机访问管理端' },
-  { id: 'private', label: '本机与局域网', icon: Network, desc: '内网设备可访问，公网拒绝' },
-  { id: 'any', label: '公网开放', icon: Globe, desc: '任意来源可访问，建议同时配 IP 白名单' },
-]
 const adminModeDraft = ref<AdminMode>('private')
 const adminIpsDraft = ref('')
 const adminIpsExpanded = ref(false)
@@ -199,23 +203,15 @@ const adminClientIp = computed(() => cfg.value?.networkPolicy?.clientIp || '')
 const adminClientIpText = computed(() => {
   const ip = adminClientIp.value
   if (!ip) return '未知'
-  return ip === '127.0.0.1' || ip === '::1' ? `本机（${ip}）` : ip
+  return isLoopbackIp(ip) ? `本机（${ip}）` : ip
 })
 const adminIps = computed(() => splitLines(adminIpsDraft.value))
-/** 本地/内网判定（与后端 isLocalOrPrivateAddress 同口径的常用段；仅用于前端提前警示，
-    真正的拦截在后端 PUT，避免前端漏判时保存成功却失联） */
-function isPrivateIp(ip: string): boolean {
-  if (ip === '127.0.0.1' || ip === '::1') return true
-  if (/^10\./.test(ip) || /^192\.168\./.test(ip)) return true
-  const m = ip.match(/^172\.(\d+)\./)
-  return !!m && Number(m[1]) >= 16 && Number(m[1]) <= 31
-}
 /** 所选档位是否会把「当前正在操作的来源」挡在外面 */
 const adminLockoutRisk = computed(() => {
   const ip = adminClientIp.value
   if (!ip) return false
   if (adminModeDraft.value === 'any') return false
-  if (adminModeDraft.value === 'loopback') return !(ip === '127.0.0.1' || ip === '::1')
+  if (adminModeDraft.value === 'loopback') return !isLoopbackIp(ip)
   return !isPrivateIp(ip) && !adminIps.value.includes(ip)
 })
 
@@ -225,8 +221,6 @@ const policy = reactive({
   privateNetworkHosts: [] as string[],
 })
 const saving = ref(false)
-/** 出站档位（草稿）：由 allowPrivateNetwork + 白名单推导出「禁止内网」这一显式档 */
-type OutboundMode = 'all' | 'whitelist' | 'deny'
 const outboundMode = ref<OutboundMode>('all')
 /** 入表策略按档位归一：禁止内网 = 不放行内网且白名单清空（服务端就是这样判的） */
 const effectiveOutbound = computed(() => ({
@@ -238,10 +232,6 @@ const configFailed = computed(() => !!liveFailures.value.apiConfig)
 /** 从未读到 networkPolicy 且当前失败：选项区不能渲染默认档冒充当前生效值 */
 const configUnknown = computed(() => configFailed.value && !cfg.value?.networkPolicy)
 
-/** 列表字段按元素比：改回原值（含只增删空行）不算改动 */
-function sameList(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i])
-}
 /** 脏值 = 出站现值与已保存 networkPolicy 逐项不等（改回原值即不再算改动） */
 const policyDirty = computed(() => {
   const saved = cfg.value?.networkPolicy
@@ -270,9 +260,6 @@ function applyPolicy(): void {
 }
 watch(() => cfg.value, applyPolicy, { immediate: true })
 
-function splitLines(s: string): string[] {
-  return s.split('\n').map((x) => x.trim()).filter(Boolean)
-}
 function retryLoad(): void {
   void loadLiveData()
 }
@@ -290,38 +277,6 @@ const outboundEmptyWarn = computed(
 )
 const saveBlocked = computed(() => outboundEmptyWarn.value)
 
-/** 出站三档：图标 + 场景化标签 + 一句影响 + 选中时的警示，键序固定供方向键用。
- *  2026-11-11：标签从「全部放行 / 仅公网」改成场景说法——运营要判断的是
- *  「能不能连局域网里的 Ollama / 本地知识库」，不是抽象的网络档位。 */
-const OUTBOUND_OPTIONS: ReadonlyArray<{
-  id: OutboundMode
-  label: string
-  icon: typeof Network
-  desc: string
-  warn: string
-}> = [
-  {
-    id: 'all',
-    label: '允许内网与本地服务',
-    icon: Network,
-    desc: '可连接局域网 / 本机的模型与知识库',
-    warn: '出站目标可信时才保持这一档',
-  },
-  {
-    id: 'whitelist',
-    label: '仅白名单',
-    icon: ShieldCheck,
-    desc: '公网照常，内网只放行清单里的 Host / IP',
-    warn: '',
-  },
-  {
-    id: 'deny',
-    label: '仅限公共互联网',
-    icon: ShieldOff,
-    desc: '禁止向内网 / 本机发请求，公网照常',
-    warn: '保存后白名单会清空',
-  },
-]
 function setOutbound(mode: OutboundMode): void {
   if (configUnknown.value) return
   if (outboundMode.value === mode) return

@@ -25,7 +25,9 @@
     "tokens:literals:baseline": "node scripts/check-token-literals.mjs --update",
     "format": "prettier --write src/",
     "storage:access:check": "node scripts/check-storage-access.mjs",
-    "storage:access:update": "node scripts/check-storage-access.mjs --update"
+    "storage:access:update": "node scripts/check-storage-access.mjs --update",
+    "filesize:check": "node scripts/check-file-size.mjs",
+    "filesize:update": "node scripts/check-file-size.mjs --update"
   },
   "dependencies": {
     "@wenflow/contracts": "file:../packages/contracts",
