@@ -55,8 +55,8 @@ Known historical credential fingerprints requiring provider-side revocation and 
 
 ## Dependency Advisories
 
-- 2026-12-16: upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and pinned overrides `tar` 8.1.9, `follow-redirects` 1.16.3, `body-parser` 1.20.9, `qs` 6.17.2, `semver` 7.8.6, `undici` 6.29.2. `npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
-- Remaining high advisory: GHSA-mrhx-c7xc-m3w5 (`zod < 4.6.6`, fixed only in `zod@4.6.7`, a major upgrade). It accounts for all three remaining high entries (backend `zod`, contracts `zod`, and `openai` flagged transitively through `zod`). Upgrading requires source changes across backend and contracts; it is tracked separately and mitigated by request-size limits and input validation. Re-run `npm audit --omit=dev` after any dependency change.
+- 2026-12-16 (round 1): upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and pinned overrides `tar` 8.1.9, `follow-redirects` 1.16.3, `body-parser` 1.20.9, `qs` 6.17.2, `semver` 7.8.6, `undici` 6.29.2. `npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
+- 2026-12-16 (round 2): upgraded `zod` 3.25.76 to 4.6.7 in `backend` and `packages/contracts`, removed the unused `openai` dependency (the only transitive consumer of zod 3), and migrated zod 4 breaking usages (`required_error` / `invalid_type_error` / `errorMap` to `error`, `ZodError.errors` to `.issues`, strict unknown-key messages via the object error map, `z.record(key, value)`, `.default({})` to `.prefault({})`) across backend source and the runtime env validator. `npm audit --omit=dev` now reports **0 vulnerabilities** in `backend`, `frontend` and `packages/contracts`; backend typecheck, full tests, quality gate, build and health:fresh were re-run after the migration. Re-run after any dependency change.
 
 ## Database Backups
 
