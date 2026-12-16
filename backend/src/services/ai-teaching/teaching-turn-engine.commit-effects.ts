@@ -6,6 +6,7 @@ import { recordMisconceptions, rerouteMisconceptionConceptKey } from '../learner
 import { resolveCheckpointConceptAttribution, type CheckpointConceptAttribution } from './checkpoint-shared';
 import type { TeachingSessionRecord } from './TeachingSessionRepository';
 import type { TeachingTurnOutput } from '../../skills/teaching-turn';
+import type { TeachingPrecheck } from './teaching-precheck.service';
 
 import { enqueueTurnObservation } from './teaching-observer.service';
 
@@ -28,6 +29,8 @@ interface CommitSideEffectsContext {
   effectiveTeachingOutput: TeachingTurnOutput;
   schemaHypothesis?: unknown;
   checkpointCandidate?: unknown;
+  /** 本回合 precheck（visuals/context 阶段已得到）；schema-hypothesis 命中时直接复用。 */
+  precheck?: TeachingPrecheck | null;
 }
 
 export async function runCommitSideEffects(
@@ -43,7 +46,14 @@ export async function runCommitSideEffects(
     // 回合提交后异步判定「学员是否在要求改结构」（2026-12-04 路线 A）：不 await、不阻塞回复；
     // 命中结果由下一回合取走。判定时机（假设态已生效 / 本轮有检查点 → 跳过）见 shouldDetectSchemaHypothesis。
     if (shouldDetectSchemaHypothesis(schemaHypothesis, !!checkpointCandidate)) {
-      enqueueSchemaHypothesisDetection({ sessionId, revision: session.revision + 1, learnerMessage: String(effectiveLearnerMessage || message || ''), teacherReply: String(assistantMessage?.content || ''), boardPresent: !!boardForTurn?.figure });
+      enqueueSchemaHypothesisDetection({
+        sessionId,
+        revision: session.revision + 1,
+        learnerMessage: String(effectiveLearnerMessage || message || ''),
+        teacherReply: String(assistantMessage?.content || ''),
+        boardPresent: !!boardForTurn?.figure,
+        preTurnPrecheck: typedCtx.precheck ?? null,
+      });
     }
 
     // 误解台账（G-R-R Phase 2）：异步记录本轮结构化误解，best-effort 不阻断回合。

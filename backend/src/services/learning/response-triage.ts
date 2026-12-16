@@ -40,8 +40,14 @@ import {
   deriveGoalRoute,
   normalizeClarificationContract,
 } from './goal-clarification-contract';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import {
+  isJudgeGatewayConfigured,
+  registerJudge,
+  runJudge,
+  type JudgeDefinition,
+} from '../decision';
 import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
+import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
 
 export const PRIMARY_BLOCK_TYPES = [
   'capability',
@@ -697,6 +703,58 @@ export interface SupportNeedDecisionOptions {
 const SUPPORT_NEED_CONFIDENCE_MIN = 0.75;
 const SUPPORT_NEED_TIMEOUT_MS = 1800;
 
+interface SupportNeedJudgeInput {
+  realProblem: string;
+  painPoints: string;
+  constraints: string;
+}
+
+interface SupportNeedJudgeOutput {
+  choice: string;
+  confidence: number;
+}
+
+const supportNeedJudge: JudgeDefinition<SupportNeedJudgeInput, SupportNeedJudgeOutput> = {
+  id: 'response-triage-support-need-decision',
+  label: '响应分诊支持需求判定',
+  stage: 'goal',
+  policy: { timeoutMs: SUPPORT_NEED_TIMEOUT_MS, failMode: 'open' },
+  buildRequest(input) {
+    return {
+      state: {
+        realProblem: input.realProblem,
+        painPoints: input.painPoints,
+        constraints: input.constraints,
+      },
+      questions: {
+        support_need: {
+          type: 'choice',
+          question: '除知识/技能学习外，用户当前的核心阻塞是否需要额外的情绪支持或现实条件转介？',
+          instructions: '仅当明确存在情绪恐惧/面子/冲突主导时选 emotional；明确存在权限/审批/设备/外部资源阻塞时选 referral；否则选 none。',
+          criteria: {
+            none: '学习路径本身足以解决，无需额外情绪或现实条件转介',
+            emotional: '情绪调节、焦虑、恐惧或人际面子阻力明显，需先稳住情绪',
+            referral: '现实条件、权限审批、设备或他人配合阻塞，需先解决外部问题',
+          },
+        },
+      },
+    };
+  },
+  parse(response) {
+    const ans = response.answers.support_need;
+    const choice = typeof ans?.choice === 'string' ? ans.choice : '';
+    const probs = ans?.probabilities && typeof ans.probabilities === 'object'
+      ? Object.values(ans.probabilities).map(Number).filter(Number.isFinite)
+      : [];
+    const confidence = probs.length > 0
+      ? Math.max(...probs)
+      : (typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0);
+    return { choice, confidence };
+  },
+};
+
+registerJudge(supportNeedJudge);
+
 /**
  * 响应分诊第二轴（support_need）决策模型适配器（Strict Fail-Open）：
  * 仅当 `RESPONSE_TRIAGE_DECISION=1` 或显式注入 `options.decideImpl` 时调用决策模型；
@@ -727,52 +785,75 @@ export async function resolveSupportNeedWithDecision(
   if (!text) return fallback();
 
   const useDecision = Boolean(options?.decideImpl)
-    || (process.env.RESPONSE_TRIAGE_DECISION === '1' && isDecisionEnabled() && isDecisionConfigured());
+    || (process.env.RESPONSE_TRIAGE_DECISION === '1'
+      && await isJudgeGatewayConfigured('response-triage-support-need-decision'));
   if (!useDecision) return fallback();
 
-  const decideFn = options?.decideImpl ?? decide;
+  const startedAt = Date.now();
   try {
-    const response = await decideFn(
+    const outcome = await runJudge<SupportNeedJudgeInput, SupportNeedJudgeOutput>(
+      'response-triage-support-need-decision',
       {
-        state: {
-          realProblem: input.realProblem ?? '',
-          painPoints: input.painPoints ?? '',
-          constraints: Array.isArray(input.constraints) ? input.constraints.join('；') : (input.constraints ?? ''),
-        },
-        questions: {
-          support_need: {
-            type: 'choice',
-            question: '除知识/技能学习外，用户当前的核心阻塞是否需要额外的情绪支持或现实条件转介？',
-            instructions: '仅当明确存在情绪恐惧/面子/冲突主导时选 emotional；明确存在权限/审批/设备/外部资源阻塞时选 referral；否则选 none。',
-            criteria: {
-              none: '学习路径本身足以解决，无需额外情绪或现实条件转介',
-              emotional: '情绪调节、焦虑、恐惧或人际面子阻力明显，需先稳住情绪',
-              referral: '现实条件、权限审批、设备或他人配合阻塞，需先解决外部问题',
-            },
-          },
-        },
+        realProblem: input.realProblem ?? '',
+        painPoints: input.painPoints ?? '',
+        constraints: Array.isArray(input.constraints) ? input.constraints.join('；') : (input.constraints ?? ''),
       },
-      { timeoutMs: options?.timeoutMs ?? SUPPORT_NEED_TIMEOUT_MS, signal: options?.signal },
+      {
+        timeoutMs: options?.timeoutMs ?? SUPPORT_NEED_TIMEOUT_MS,
+        signal: options?.signal,
+        decideImpl: options?.decideImpl,
+      },
     );
-
-    const ans = response?.answers?.support_need;
-    const choice = typeof ans?.choice === 'string' ? ans.choice : '';
-    const probs = ans?.probabilities && typeof ans.probabilities === 'object'
-      ? Object.values(ans.probabilities).map(Number).filter(Number.isFinite)
-      : [];
-    const confidence = probs.length > 0
-      ? Math.max(...probs)
-      : (typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0);
+    if (!outcome.ok || !outcome.value) {
+      recordGateTelemetry(gateVerdict({
+        gate: 'response-triage-support-need-decision',
+        action: 'pass',
+        confidence: 0,
+        reason: 'support-need-error-fallback',
+        fallback: fallbackOf(outcome.error ?? new Error(outcome.reason || 'judge-error')),
+        provider: outcome.provider,
+        model: outcome.model,
+        latencyMs: Date.now() - startedAt,
+      }), { log: 'always' });
+      return fallback();
+    }
+    const { choice, confidence } = outcome.value;
 
     if ((choice === 'none' || choice === 'emotional' || choice === 'referral') && confidence >= SUPPORT_NEED_CONFIDENCE_MIN) {
+      recordGateTelemetry(gateVerdict({
+        gate: 'response-triage-support-need-decision',
+        action: 'pass',
+        confidence,
+        reason: `support-need-${choice}`,
+        provider: outcome.provider,
+        model: outcome.model,
+        latencyMs: Date.now() - startedAt,
+      }), { log: 'anomaly' });
       return {
         supportNeed: choice,
         source: 'decision',
         confidence: Number(confidence.toFixed(3)),
       };
     }
+    recordGateTelemetry(gateVerdict({
+      gate: 'response-triage-support-need-decision',
+      action: 'pass',
+      confidence,
+      reason: 'low-confidence-fallback',
+      provider: outcome.provider,
+      model: outcome.model,
+      latencyMs: Date.now() - startedAt,
+    }), { log: 'anomaly' });
     return fallback();
-  } catch {
+  } catch (error) {
+    recordGateTelemetry(gateVerdict({
+      gate: 'response-triage-support-need-decision',
+      action: 'pass',
+      confidence: 0,
+      reason: 'support-need-error-fallback',
+      fallback: fallbackOf(error),
+      latencyMs: Date.now() - startedAt,
+    }), { log: 'always' });
     return fallback();
   }
 }

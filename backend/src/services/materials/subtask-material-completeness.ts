@@ -28,9 +28,16 @@
 import { getAPIGateway } from '../../gateway/api-gateway';
 import type { ChatMessage } from '../../gateway/api-gateway';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../decision/types';
-import { fallbackOf, gateVerdict, recordGateTelemetry } from '../gates';
+import {
+  registerJudge,
+  runJudge,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type DecisionResponse,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../decision';
+import { gateVerdict, recordGateTelemetry } from '../gates';
 
 /** 材料承诺：数字 + 量词 + 具体材料名词（限制名词表，避免把「3 个阶段」「2 个要点」当材料） */
 const MATERIAL_PROMISE_RE =
@@ -309,8 +316,76 @@ function classifyJudgeFault(error: unknown): 'UPSTREAM_EMPTY' | 'PARSE_FAILED' |
 
 const DECISION_MATERIAL_MISSING_THRESHOLD = 0.80;
 
+interface StageMaterialCompletenessJudgeInput {
+  facts: SubtaskMaterialFacts[];
+  stageTitle?: string;
+}
+
+interface StageMaterialCompletenessJudgeOutput {
+  violations: string[];
+  maxProb: number;
+}
+
+const stageMaterialCompletenessJudge: JudgeDefinition<
+  StageMaterialCompletenessJudgeInput,
+  StageMaterialCompletenessJudgeOutput
+> = {
+  id: 'stage-material-completeness-decision',
+  label: '子任务材料完整性',
+  stage: 'path',
+  description: '判定子任务携带材料是否足以独立作答。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest(input: StageMaterialCompletenessJudgeInput): DecisionRequest {
+    const { facts, stageTitle } = input;
+    const compactTasks = facts.map((f) => ({
+      index: f.index,
+      title: f.title,
+      description: f.description.slice(0, 240),
+      acceptanceHint: f.acceptanceHint.slice(0, 120),
+      hasMaterialRefs: f.hasMaterialRefs,
+      materialPayloadChars: f.materialPayloadChars,
+      materialPayloadPreview: f.materialPayloadPreview,
+      hasDeclaredSource: f.hasDeclaredSource,
+    }));
+    const questions: DecisionRequest['questions'] = {};
+    for (let i = 0; i < facts.length; i += 1) {
+      const f = facts[i];
+      questions[`t${i}_missing`] = {
+        type: 'noul',
+        instructions:
+          `任务 ${f.index}「${f.title}」是否明确承诺向学习者提供一批（≥2 份）具体材料（句子/题目/案例/数据/原文），`
+          + '却没有提供材料本体（materialPayloadChars=0、无 materialRefs、且未说明来自学习者手头或前序产出）？'
+          + '只让观察/思考/比较、仅承诺 1 份材料、或语义不确定时必须给低概率。',
+      };
+    }
+    return {
+      state: JSON.stringify({ stage: stageTitle || null, tasks: compactTasks }, null, 2),
+      questions,
+    };
+  },
+  parse(response: JudgeResponseLike, input: StageMaterialCompletenessJudgeInput): StageMaterialCompletenessJudgeOutput {
+    const violations: string[] = [];
+    const probs: number[] = [];
+    input.facts.forEach((f, i) => {
+      const noul = response?.answers?.[`t${i}_missing`]?.noul;
+      if (typeof noul === 'number' && Number.isFinite(noul)) {
+        probs.push(noul);
+        if (noul >= DECISION_MATERIAL_MISSING_THRESHOLD) {
+          violations.push(
+            `任务 ${f.index}「${f.title}」：语义判定承诺了具体材料但未提供材料本体`,
+          );
+        }
+      }
+    });
+    const maxProb = probs.length > 0 ? Math.max(...probs) : 0;
+    return { violations, maxProb };
+  },
+};
+
+registerJudge(stageMaterialCompletenessJudge);
+
 /**
- * 可选决策模型快路径（System One）：
+ * 可选决策模型快路径（统一判定层）：
  * 对阶段内每个子任务用 1×noul 判「是否承诺了具体材料却未给出本体」，取代额外的 chat LLM 调用。
  * 未启用、未配置或异常时返回 null，无缝回退 `defaultMaterialJudgeCall`。
  */
@@ -326,90 +401,53 @@ export async function assessStageMaterialCompletenessByDecisionModel(
   } = {},
 ): Promise<StageMaterialCompletenessResult | null> {
   if (facts.length === 0) return { valid: true };
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'stage-material-completeness-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
 
-  const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const compactTasks = facts.map((f) => ({
-    index: f.index,
-    title: f.title,
-    description: f.description.slice(0, 240),
-    acceptanceHint: f.acceptanceHint.slice(0, 120),
-    hasMaterialRefs: f.hasMaterialRefs,
-    materialPayloadChars: f.materialPayloadChars,
-    materialPayloadPreview: f.materialPayloadPreview,
-    hasDeclaredSource: f.hasDeclaredSource,
-  }));
-  const questions: DecisionRequest['questions'] = {};
-  for (let i = 0; i < facts.length; i += 1) {
-    const f = facts[i];
-    questions[`t${i}_missing`] = {
-      type: 'noul',
-      instructions:
-        `任务 ${f.index}「${f.title}」是否明确承诺向学习者提供一批（≥2 份）具体材料（句子/题目/案例/数据/原文），`
-        + '却没有提供材料本体（materialPayloadChars=0、无 materialRefs、且未说明来自学习者手头或前序产出）？'
-        + '只让观察/思考/比较、仅承诺 1 份材料、或语义不确定时必须给低概率。',
-    };
-  }
-
-  try {
-    const response = await callDecide(
-      {
-        state: JSON.stringify({ stage: options.stageTitle || null, tasks: compactTasks }, null, 2),
-        questions,
-      },
-      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
-    );
-    const violations: string[] = [];
-    const probs: number[] = [];
-    for (let i = 0; i < facts.length; i += 1) {
-      const noul = response?.answers?.[`t${i}_missing`]?.noul;
-      if (typeof noul === 'number' && Number.isFinite(noul)) {
-        probs.push(noul);
-        if (noul >= DECISION_MATERIAL_MISSING_THRESHOLD) {
-          violations.push(
-            `任务 ${facts[i].index}「${facts[i].title}」：语义判定承诺了具体材料但未提供材料本体`,
-          );
-        }
-      }
-    }
-    const maxProb = probs.length > 0 ? Math.max(...probs) : 0;
-    recordGateTelemetry({
-      ...gateVerdict({
-        gate: 'stage-material-completeness-decision',
-        action: violations.length > 0 ? 'escalate' : 'pass',
-        confidence: violations.length > 0 ? maxProb : 1 - maxProb,
-        reason: violations.length > 0 ? 'missing-material-detected' : 'all-sufficient',
-      }),
-      latencyMs: Date.now() - startedAt,
-      hitCount: violations.length,
-    });
-    if (violations.length === 0) return { valid: true };
-    return {
-      valid: false,
-      failureReason: `MATERIAL_BODY_MISSING_STAGE: 语义判定：有 ${violations.length} 个任务承诺了具体材料却没给材料本体`,
-      violations,
-    };
-  } catch (error) {
+  const outcome = await runJudge<StageMaterialCompletenessJudgeInput, StageMaterialCompletenessJudgeOutput>(
+    'stage-material-completeness-decision',
+    { facts, stageTitle: options.stageTitle },
+    { timeoutMs: options.timeoutMs, decideImpl: options.decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+    const fb = outcome.reason === 'timeout'
+      ? 'timeout'
+      : outcome.reason === 'disabled'
+        ? 'disabled'
+        : outcome.reason === 'not-configured'
+          ? 'not-configured'
+          : 'error';
     recordGateTelemetry({
       ...gateVerdict({
         gate: 'stage-material-completeness-decision',
         action: 'pass',
         confidence: 0,
-        fallback: fallbackOf(error),
-        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+        fallback: fb,
+        reason: fb === 'disabled' || fb === 'not-configured'
+          ? fb
+          : (outcome.error instanceof Error ? outcome.error.message.slice(0, 120) : String(outcome.error ?? outcome.reason)),
       }),
-      latencyMs: Date.now() - startedAt,
+      latencyMs: outcome.latencyMs,
     });
     return null;
   }
+
+  const { violations, maxProb } = outcome.value;
+  recordGateTelemetry({
+    ...gateVerdict({
+      gate: 'stage-material-completeness-decision',
+      action: violations.length > 0 ? 'escalate' : 'pass',
+      confidence: violations.length > 0 ? maxProb : 1 - maxProb,
+      reason: violations.length > 0 ? 'missing-material-detected' : 'all-sufficient',
+    }),
+    latencyMs: outcome.latencyMs,
+    hitCount: violations.length,
+  });
+  if (violations.length === 0) return { valid: true };
+  return {
+    valid: false,
+    failureReason: `MATERIAL_BODY_MISSING_STAGE: 语义判定：有 ${violations.length} 个任务承诺了具体材料却没给材料本体`,
+    violations,
+  };
 }
 
 /**

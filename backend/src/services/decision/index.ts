@@ -1,13 +1,11 @@
 /**
- * 决策模型公开入口（外挂能力 decision-gate）。
+ * 决策/判定能力公开入口。
  *
- * 用法：
+ * 旧调用（SystemOne 决策模型）：
  *   import { decide, isDecisionConfigured } from '../services/decision';
- *   const { answers } = await decide({
- *     state: { 材料: '…', 问题: '…' },
- *     questions: { answerable: { type: 'noul', instructions: '这段材料能否回答该问题？' } },
- *   });
- *   const p = answers.answerable.noul;
+ *
+ * 统一判定层（推荐新调用点使用）：
+ *   import { runJudge, registerJudge } from '../services/decision';
  */
 
 export * from './types';
@@ -22,3 +20,33 @@ export {
   DEFAULT_DECISION_PROVIDER_ORDER,
   IMPLEMENTED_DECISION_PROVIDERS,
 } from './providers';
+export * from './judge.types';
+export {
+  registerJudge,
+  getJudge,
+  listJudges,
+  resetJudgeRegistryForTests,
+} from './judge.registry';
+export {
+  runJudge,
+  runJudgeDefinition,
+  resolveJudgePolicy,
+  classifyJudgeFailure,
+  isJudgeGatewayConfiguredSync,
+  isJudgeGatewayConfigured,
+} from './judge.service';
+export {
+  buildJudgeCallLogRow,
+  shouldPersistJudgeCall,
+  persistJudgeCall,
+  recordJudgeCall,
+  type JudgeCallLogRow,
+  type JudgeCallLogAdapter,
+} from './judge-call-log.service';
+export {
+  buildChatJudgeMessages,
+  parseChatJudgeOutput,
+  isChatJudgeConfigured,
+  isChatJudgeConfiguredSync,
+  decideByChatModel,
+} from './providers/chat-structured';

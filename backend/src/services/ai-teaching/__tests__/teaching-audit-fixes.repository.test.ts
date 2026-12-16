@@ -25,7 +25,7 @@ jest.mock('../teaching-session-message-store', () => ({
   hydrateTeachingSessionMessages: async (records: unknown) => records,
   TeachingMessageBaseStaleError: class TeachingMessageBaseStaleError extends Error {},
 }))
-jest.mock('../../../modules/virtual-lab/services/simulation-clock-context', () => ({
+jest.mock('../../../core/clock', () => ({
   simulatedNowOr: () => FROZEN_NOW,
 }))
 

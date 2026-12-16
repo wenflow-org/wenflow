@@ -738,6 +738,34 @@ model teaching_precheck_logs {
   @@index([mode, createdAt])
 }
 
+/// 统一判定层调用留痕（2026-12-16）：Judge Gateway 每次实际尝试（attempts 非空）落一行。
+///
+/// 动机：统一判定层此前只有进程内计数 + 结构化日志，重启即归零；各业务门又各自留痕。
+/// 本表只记录判定元信息（judgeId/mode/ok/reason/provider/model/latency/attempts），
+/// 不存输入原文与模型全文；写库失败仅 debug，不影响主链。测试环境（NODE_ENV=test）默认关闭。
+model judge_call_logs {
+  id           Int      @id @default(autoincrement())
+  judgeId      String
+  mode         String
+  ok           Boolean  @default(false)
+  reason       String?
+  provider     String?
+  model        String?
+  latencyMs    Int      @default(0)
+  /// provider 尝试轨迹（如 ["systemone#1","chat#1"]）的 JSON 数组
+  attempts     String?
+  errorMessage String?
+  sessionId    String?
+  userId       String?
+  pathId       String?
+  createdAt    DateTime @default(now())
+
+  @@index([judgeId, createdAt])
+  @@index([ok, createdAt])
+  @@index([createdAt])
+  @@index([sessionId, createdAt])
+}
+
 /// 教学写操作幂等账本（2026-10-20）：/messages、/continue、checkpoint 提交共用。
 /// 与 session_finalization_operations 同形（key+requestHash+resultJson），但生命周期短：
 /// 成功结果保留供同 key 重放；失败/超时允许同 key 重试。requestHash 不同 = 同 key 复用于

@@ -16,8 +16,17 @@
  */
 import crypto from 'crypto';
 import { logger } from '../../utils/logger';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
-import type { DecisionAnswer, DecisionCallOptions, DecisionRequest } from '../decision/types';
+import {
+  isJudgeGatewayConfigured,
+  isJudgeGatewayConfiguredSync,
+  registerJudge,
+  runJudge,
+  type DecisionAnswer,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../decision';
 import { gateVerdict, recordGateTelemetry } from '../gates';
 import { updateRecord, type MaterialFitScoreEntry, type MaterialRecord } from './material-store';
 import { materialSelectionText } from './material-selection.service';
@@ -39,7 +48,7 @@ export interface MaterialFitGateOptions {
   threshold?: number;
   /** 单次决策请求超时；缺省 MATERIAL_FIT_GATE_TIMEOUT_MS（4s）。 */
   timeoutMs?: number;
-  /** 测试注入；缺省 services/decision.decide。 */
+  /** 测试注入；缺省统一判定层（systemone → chat）。 */
   decideImpl?: MaterialFitDecideFn;
   /** 测试注入；缺省把判决写回资料记录（updateRecord）。 */
   persistScoreImpl?: MaterialFitScorePersister;
@@ -48,7 +57,7 @@ export interface MaterialFitGateOptions {
 export type MaterialFitDecideFn = (
   request: DecisionRequest,
   options?: Pick<DecisionCallOptions, 'timeoutMs' | 'signal'>,
-) => Promise<{ answers: Record<string, DecisionAnswer>; model?: string }>;
+) => Promise<JudgeResponseLike>;
 
 export type MaterialFitScorePersister = (
   record: MaterialRecord,
@@ -160,7 +169,7 @@ export function isMaterialFitGateEnabled(): boolean {
   // 单测默认不触网：与 material-quality-gate 同口径的双保险。
   const inTestRuntime = process.env.NODE_ENV === 'test' || Boolean(process.env.JEST_WORKER_ID);
   if (inTestRuntime && process.env.MATERIAL_FIT_GATE_FORCE !== '1') return false;
-  return !isDisabled() && isDecisionEnabled() && isDecisionConfigured();
+  return !isDisabled() && isJudgeGatewayConfiguredSync();
 }
 
 function readCached(query: string, record: MaterialRecord): ScoreEntry | null {
@@ -193,39 +202,133 @@ function probability(answer: DecisionAnswer | undefined): number | null {
   return typeof answer?.noul === 'number' && Number.isFinite(answer.noul) ? answer.noul : null;
 }
 
+interface MaterialFitJudgeInput {
+  query: string;
+  record: MaterialRecord;
+}
+
+interface MaterialFitJudgeOutput {
+  goalFit: number;
+  subjectMatch: number | null;
+  model?: string;
+}
+
+const materialFitJudge: JudgeDefinition<MaterialFitJudgeInput, MaterialFitJudgeOutput> = {
+  id: 'material-fit',
+  label: '资料与目标契合度',
+  stage: 'path',
+  description: '判定资料是否匹配当前学习目标；默认 fail-closed（不契合即淘汰）。',
+  policy: { timeoutMs: 4_000, failMode: 'closed' },
+  buildRequest(input: MaterialFitJudgeInput): DecisionRequest {
+    return {
+      state: [
+        `学习目标：${truncate(input.query, 500)}`,
+        `资料标题：${input.record.name}`,
+        `资料摘要：${truncate(materialSelectionText(input.record), 900)}`,
+      ].join('\n'),
+      questions: {
+        goal_fit: {
+          type: 'noul',
+          instructions:
+            '这份资料是否直接服务于这个学习目标？同一学科/考试/技术栈、能支撑目标中的具体内容才给高概率；'
+            + '只有泛化词（如学习、方法、管理）重叠、或讲的是相邻但不同主题，给低概率。',
+        },
+        subject_match: {
+          type: 'noul',
+          instructions:
+            '这份资料的学科/领域是否与学习目标一致？跨学科、面向教师/研究者而非学习者的分析文章给低概率。',
+        },
+      },
+    };
+  },
+  parse(response: JudgeResponseLike): MaterialFitJudgeOutput {
+    const goalFit = probability(response.answers?.goal_fit);
+    if (goalFit === null) throw new Error('决策模型未返回 goal_fit');
+    const subjectMatch = probability(response.answers?.subject_match);
+    // 绝对门看「目标相关」与「学科一致」的短板：任何一项低都不该注入。
+    const effective = subjectMatch === null ? goalFit : Math.min(goalFit, subjectMatch);
+    return { goalFit: effective, subjectMatch, model: response.model };
+  },
+};
+
+registerJudge(materialFitJudge);
+
+interface MaterialFitBatchJudgeInput {
+  query: string;
+  records: MaterialRecord[];
+}
+
+interface MaterialFitBatchJudgeOutput {
+  scores: Record<string, { goalFit: number; subjectMatch: number | null }>;
+}
+
+const GOAL_FIT_INSTRUCTIONS =
+  '这份资料是否直接服务于这个学习目标？同一学科/考试/技术栈、能支撑目标中的具体内容才给高概率；'
+  + '只有泛化词（如学习、方法、管理）重叠、或讲的是相邻但不同主题，给低概率。';
+const SUBJECT_MATCH_INSTRUCTIONS =
+  '这份资料的学科/领域是否与学习目标一致？跨学科、面向教师/研究者而非学习者的分析文章给低概率。';
+
+/**
+ * 批量判定（2026-12-16）：一次模型调用判多份资料（最多 MAX_RECORDS_PER_CALL=8），
+ * 把路径生成时的 N 次外部往返压成 1 次；单份资料仍走上面的 material-fit 判定（保持旧口径/测试注入形状）。
+ */
+const materialFitBatchJudge: JudgeDefinition<MaterialFitBatchJudgeInput, MaterialFitBatchJudgeOutput> = {
+  id: 'material-fit-batch',
+  label: '资料与目标契合度（批量）',
+  stage: 'path',
+  description: '一次调用对多份候选资料批量判定目标相关性与学科一致性。',
+  policy: { timeoutMs: 8_000, failMode: 'closed' },
+  buildRequest(input: MaterialFitBatchJudgeInput): DecisionRequest {
+    const questions: DecisionRequest['questions'] = {};
+    input.records.forEach((record, index) => {
+      questions[`goal_fit_${index}`] = { type: 'noul', instructions: GOAL_FIT_INSTRUCTIONS };
+      questions[`subject_match_${index}`] = { type: 'noul', instructions: SUBJECT_MATCH_INSTRUCTIONS };
+    });
+    return {
+      state: [
+        `学习目标：${truncate(input.query, 500)}`,
+        ...input.records.map((record, index) =>
+          `资料 ${index}：\n标题：${record.name}\n摘要：${truncate(materialSelectionText(record), 900)}`),
+      ].join('\n\n'),
+      questions,
+    };
+  },
+  parse(response: JudgeResponseLike, input: MaterialFitBatchJudgeInput): MaterialFitBatchJudgeOutput {
+    const scores: MaterialFitBatchJudgeOutput['scores'] = {};
+    input.records.forEach((record, index) => {
+      const goalFit = probability(response.answers?.[`goal_fit_${index}`]);
+      if (goalFit === null) return;
+      const subjectMatch = probability(response.answers?.[`subject_match_${index}`]);
+      const effective = subjectMatch === null ? goalFit : Math.min(goalFit, subjectMatch);
+      scores[record.id] = { goalFit: effective, subjectMatch };
+    });
+    if (Object.keys(scores).length === 0) {
+      throw new Error('决策模型未返回任何 goal_fit');
+    }
+    return { scores };
+  },
+};
+
+registerJudge(materialFitBatchJudge);
+
 async function scoreRecord(
   query: string,
   record: MaterialRecord,
-  decideImpl: MaterialFitDecideFn,
+  decideImpl: MaterialFitDecideFn | undefined,
   timeoutMs: number,
 ): Promise<{ goalFit: number; subjectMatch: number | null; model?: string }> {
-  const response = await decideImpl({
-    state: [
-      `学习目标：${truncate(query, 500)}`,
-      `资料标题：${record.name}`,
-      `资料摘要：${truncate(materialSelectionText(record), 900)}`,
-    ].join('\n'),
-    questions: {
-      goal_fit: {
-        type: 'noul',
-        instructions:
-          '这份资料是否直接服务于这个学习目标？同一学科/考试/技术栈、能支撑目标中的具体内容才给高概率；'
-          + '只有泛化词（如学习、方法、管理）重叠、或讲的是相邻但不同主题，给低概率。',
-      },
-      subject_match: {
-        type: 'noul',
-        instructions:
-          '这份资料的学科/领域是否与学习目标一致？跨学科、面向教师/研究者而非学习者的分析文章给低概率。',
-      },
-    },
-  }, { timeoutMs });
-
-  const goalFit = probability(response.answers?.goal_fit);
-  if (goalFit === null) throw new Error('决策模型未返回 goal_fit');
-  const subjectMatch = probability(response.answers?.subject_match);
-  // 绝对门看「目标相关」与「学科一致」的短板：任何一项低都不该注入。
-  const effective = subjectMatch === null ? goalFit : Math.min(goalFit, subjectMatch);
-  return { goalFit: effective, subjectMatch, model: response.model };
+  const outcome = await runJudge<MaterialFitJudgeInput, MaterialFitJudgeOutput>(
+    'material-fit',
+    { query, record },
+    { timeoutMs, decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    throw new Error(`material-fit 判定失败：${outcome.reason || 'error'}`);
+  }
+  return {
+    ...outcome.value,
+    model: outcome.model || outcome.value.model,
+  };
 }
 
 export async function applyMaterialFitGate(
@@ -240,35 +343,71 @@ export async function applyMaterialFitGate(
   if (records.length === 0) return empty('empty');
   if (!String(options.query || '').trim()) return empty('empty-query');
   if (isDisabled()) return empty('disabled');
-  if (!options.decideImpl && !isMaterialFitGateEnabled()) return empty('not-configured');
+  if (!options.decideImpl && !(await isJudgeGatewayConfigured('material-fit'))) return empty('not-configured');
 
-  const decideImpl: MaterialFitDecideFn = options.decideImpl
-    ?? ((request, callOptions) => decide(request, callOptions) as Promise<{ answers: Record<string, DecisionAnswer>; model?: string }>);
   const timeoutMs = options.timeoutMs ?? readTimeoutMs();
+  const batchTimeoutMs = options.timeoutMs ?? Math.max(timeoutMs, 8_000);
   const persistImpl = options.persistScoreImpl ?? defaultPersister;
   const scores: Record<string, number> = {};
   const failed: string[] = [];
   const targets = records.slice(0, MAX_RECORDS_PER_CALL);
+  const pending: MaterialRecord[] = [];
 
-  await Promise.all(targets.map(async (record) => {
+  for (const record of targets) {
     const cached = readCached(options.query, record);
     if (cached) {
       scores[record.id] = cached.goalFit;
-      return;
+      continue;
     }
-    try {
-      const result = await scoreRecord(options.query, record, decideImpl, timeoutMs);
-      scores[record.id] = result.goalFit;
-      writeCached(options.query, record, result);
-      persistScore(options.query, record, { goalFit: result.goalFit, subjectMatch: result.subjectMatch }, persistImpl);
-    } catch (error) {
-      failed.push(record.id);
-      logger.warn('[material-fit] 单份资料适配判定失败', {
-        material: record.name,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    pending.push(record);
+  }
+
+  const acceptResult = (record: MaterialRecord, result: { goalFit: number; subjectMatch: number | null }): void => {
+    scores[record.id] = result.goalFit;
+    writeCached(options.query, record, result);
+    persistScore(options.query, record, { goalFit: result.goalFit, subjectMatch: result.subjectMatch }, persistImpl);
+  };
+  const recordFailure = (record: MaterialRecord, error: unknown): void => {
+    failed.push(record.id);
+    logger.warn('[material-fit] 单份资料适配判定失败', {
+      material: record.name,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  };
+  const scoreIndividually = async (list: MaterialRecord[]): Promise<void> => {
+    await Promise.all(list.map(async (record) => {
+      try {
+        acceptResult(record, await scoreRecord(options.query, record, options.decideImpl, timeoutMs));
+      } catch (error) {
+        recordFailure(record, error);
+      }
+    }));
+  };
+
+  if (pending.length === 1) {
+    await scoreIndividually(pending);
+  } else if (pending.length > 1) {
+    const outcome = await runJudge<MaterialFitBatchJudgeInput, MaterialFitBatchJudgeOutput>(
+      'material-fit-batch',
+      { query: options.query, records: pending },
+      { timeoutMs: batchTimeoutMs, decideImpl: options.decideImpl }
+    );
+    if (outcome.ok && outcome.value) {
+      const missing: MaterialRecord[] = [];
+      for (const record of pending) {
+        const entry = outcome.value.scores[record.id];
+        if (entry) acceptResult(record, entry);
+        else missing.push(record);
+      }
+      // 批量只回了部分答案：缺的那些单独补判，保持「单份失败不拖死其余」的旧语义。
+      if (missing.length > 0) await scoreIndividually(missing);
+    } else if (outcome.reason === 'timeout') {
+      // 批量已超时：不再逐份重试，避免把路径生成拖成 N×timeout。
+      for (const record of pending) recordFailure(record, new Error(`material-fit 批量判定超时：${outcome.latencyMs}ms`));
+    } else {
+      await scoreIndividually(pending);
     }
-  }));
+  }
 
   // 已配置但一份都没判出来：默认宁可不挂；显式 env 可回退放行。
   if (Object.keys(scores).length === 0 && failed.length > 0) {

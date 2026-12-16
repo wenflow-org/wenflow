@@ -20,7 +20,13 @@
  */
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../decision';
+import {
+  isDecisionEnabled,
+  isJudgeGatewayConfigured,
+  registerJudge,
+  runJudge,
+} from '../decision';
+import type { JudgeDefinition } from '../decision';
 import { fallbackOf, gateVerdict, recordGateTelemetry, type GateFallback } from '../gates';
 import { conceptRegistryService } from './concept-registry.service';
 import { normalizeConceptKey } from '../memory/concept-key';
@@ -71,6 +77,60 @@ const MAX_BACKBONE_LABELS = 40;
 const DECISION_TIMEOUT_MS = 8000;
 
 type BackboneConcept = { id: string; label: string };
+
+interface KcPromotionJudgeInput {
+  candidate: {
+    source: 'misconception_ledger';
+    status: string;
+    confidence: number;
+    occurrenceCount: number;
+    conceptKey: string;
+    label: string | null;
+    hypothesis: string;
+    evidence: string | null;
+  };
+  backboneKcs: string[];
+  taskContext: string;
+}
+
+interface KcPromotionJudgeOutput {
+  realGap: number;
+  covered: number;
+}
+
+const kcPromotionJudge: JudgeDefinition<KcPromotionJudgeInput, KcPromotionJudgeOutput> = {
+  id: 'kc-promotion-decision',
+  label: '用户 KC 升格判定',
+  stage: 'profile',
+  policy: { timeoutMs: DECISION_TIMEOUT_MS, failMode: 'closed' },
+  buildRequest(input) {
+    return {
+      state: {
+        candidate: input.candidate,
+        backbone_kcs: input.backboneKcs,
+        task_context: input.taskContext,
+      },
+      questions: {
+        real_gap: {
+          type: 'noul',
+          instructions: '候选是否代表一个真实、独立可测的知识断层（会影响后续任务验收），而不是一次性口误、兴趣支线或已解决的问题？',
+        },
+        covered: {
+          type: 'noul',
+          instructions: '这个断层是否已经被 backbone_kcs 中的某个 KC 覆盖（应挂到该 KC 下作为补丁，而不是新建节点）？',
+        },
+      },
+    };
+  },
+  parse(response) {
+    return {
+      realGap: response.answers.real_gap?.noul ?? 0,
+      covered: response.answers.covered?.noul ?? 0,
+    };
+  },
+};
+
+registerJudge(kcPromotionJudge);
 
 export function resolveKcPromotionMode(isVirtual: boolean): KcPromotionMode {
   const mode = process.env.KC_PROMOTION_MODE;
@@ -369,7 +429,7 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
     prisma.users.findUnique({ where: { id: input.userId }, select: { isVirtualLearner: true } }),
   ]);
   const mode = resolveKcPromotionMode(Boolean(user?.isVirtualLearner));
-  const decisionReady = isDecisionEnabled() && isDecisionConfigured();
+  const decisionReady = await isJudgeGatewayConfigured('kc-promotion-decision');
   const summary = emptySummary();
   summary.candidates = candidates.length;
 
@@ -410,8 +470,9 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
         decision.parentConceptId = deterministic.parentConceptId;
       } else {
         try {
-          const response = await decide({
-            state: {
+          const outcome = await runJudge<KcPromotionJudgeInput, KcPromotionJudgeOutput>(
+            'kc-promotion-decision',
+            {
               candidate: {
                 source: 'misconception_ledger',
                 status: candidate.status,
@@ -422,32 +483,48 @@ export async function evaluateLessonKcPromotion(input: KcPromotionLessonInput): 
                 hypothesis: candidate.hypothesis,
                 evidence: candidate.evidence,
               },
-              backbone_kcs: backbone.map((b) => b.label),
-              task_context: path?.title || input.pathId,
+              backboneKcs: backbone.map((b) => b.label),
+              taskContext: path?.title || input.pathId,
             },
-            questions: {
-              real_gap: {
-                type: 'noul',
-                instructions: '候选是否代表一个真实、独立可测的知识断层（会影响后续任务验收），而不是一次性口误、兴趣支线或已解决的问题？',
-              },
-              covered: {
-                type: 'noul',
-                instructions: '这个断层是否已经被 backbone_kcs 中的某个 KC 覆盖（应挂到该 KC 下作为补丁，而不是新建节点）？',
-              },
-            },
-          }, { timeoutMs: DECISION_TIMEOUT_MS });
-          decision = resolvePromotionAction({
-            status: candidate.status,
-            occurrenceCount: candidate.occurrenceCount,
-            confidence: candidate.confidence,
-            realGap: response.answers.real_gap?.noul ?? 0,
-            covered: response.answers.covered?.noul ?? 0,
-            mode: 'decision',
-          });
-          decision.provider = response.provider;
-          decision.model = response.model;
-          decision.latencyMs = Date.now() - started;
-          decision.parentConceptId = candidate.conceptId ?? deterministic.parentConceptId;
+            { timeoutMs: DECISION_TIMEOUT_MS }
+          );
+          if (outcome.ok && outcome.value) {
+            decision = resolvePromotionAction({
+              status: candidate.status,
+              occurrenceCount: candidate.occurrenceCount,
+              confidence: candidate.confidence,
+              realGap: outcome.value.realGap,
+              covered: outcome.value.covered,
+              mode: 'decision',
+            });
+            decision.provider = outcome.provider;
+            decision.model = outcome.model;
+            decision.latencyMs = Date.now() - started;
+            decision.parentConceptId = candidate.conceptId ?? deterministic.parentConceptId;
+          } else if (
+            outcome.reason === 'disabled'
+            || outcome.reason === 'not-configured'
+            || outcome.reason === 'off'
+          ) {
+            decision = resolvePromotionAction({
+              status: candidate.status,
+              occurrenceCount: candidate.occurrenceCount,
+              confidence: candidate.confidence,
+              realGap: 1,
+              covered: deterministic.covered ? 1 : 0,
+              mode: 'deterministic-fallback',
+            });
+            decision.fallback = outcome.reason === 'disabled' ? 'disabled' : 'not-configured';
+            decision.parentConceptId = deterministic.parentConceptId;
+          } else {
+            decision = {
+              action: 'hold', reason: 'decision-unavailable', realGap: null, covered: null,
+              confidence: 0, mode: 'decision',
+              fallback: fallbackOf(outcome.error ?? new Error(outcome.reason || 'judge-error')),
+              latencyMs: Date.now() - started,
+            };
+            summary.fallbacks += 1;
+          }
         } catch (error) {
           decision = {
             action: 'hold', reason: 'decision-unavailable', realGap: null, covered: null,

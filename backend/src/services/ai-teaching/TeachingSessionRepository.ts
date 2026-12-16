@@ -13,7 +13,7 @@ import {
 import { createHash, randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
-import { simulatedNowOr } from '../../modules/virtual-lab/services/simulation-clock-context';
+import { simulatedNowOr } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
@@ -33,7 +33,7 @@ import {
   FINALIZATION_LEASE_RENEW_MS,
   TEACHING_OPERATION_LEASE_MS,
   TEACHING_OPERATION_RENEW_MS,
-} from '../../modules/virtual-lab/lease-protocol';
+} from '../../core/lease-protocol';
 import { completeTeachingOperation } from './TeachingMessageIdempotencyService';
 import { recordSessionEvent, type SessionEventClient } from './session-events.service';
 import type { AdvisoryResponseAction } from './ReplanAdvisoryService';

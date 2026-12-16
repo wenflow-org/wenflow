@@ -24,9 +24,16 @@ import { assessPlanningSourceHonesty } from '../../services/learning/generation/
 import { recordDegradation } from '../degradation-telemetry';
 import { resolvePathTopologyPolicy } from '../../services/learning/path-topology-policy';
 import type { PathTopology } from '../../services/learning/learning.types';
-import { decide, isDecisionConfigured, isDecisionEnabled } from '../../services/decision';
-import type { DecisionCallOptions, DecisionRequest, DecisionResponse } from '../../services/decision/types';
-import { fallbackOf, gateVerdict, recordGateTelemetry } from '../../services/gates';
+import {
+  registerJudge,
+  runJudge,
+  type DecisionCallOptions,
+  type DecisionRequest,
+  type DecisionResponse,
+  type JudgeDefinition,
+  type JudgeResponseLike,
+} from '../../services/decision';
+import { gateVerdict, recordGateTelemetry } from '../../services/gates';
 import {
   auditMilestoneRationales,
   isClarificationEnforceEnabled,
@@ -264,14 +271,67 @@ interface PathPlanningRawOutput {
 const PATH_TOPOLOGIES: readonly PathTopology[] = ['exploratory', 'builder', 'exam', 'diagnostic', 'subject'];
 const TOPOLOGY_CONFIDENCE_MIN = 0.75;
 
+interface PathTopologyJudgeInput {
+  goal: string;
+  subject?: string;
+  context?: string;
+  level?: string;
+}
+
+interface PathTopologyJudgeOutput {
+  choice: string;
+  confidence: number;
+}
+
+const pathTopologyJudge: JudgeDefinition<PathTopologyJudgeInput, PathTopologyJudgeOutput> = {
+  id: 'path-planning-topology-decision',
+  label: '路径拓扑分类',
+  stage: 'path',
+  description: '判定路径适用 diagnostic / subject / builder 拓扑形态。',
+  policy: { timeoutMs: 8_000, failMode: 'open' },
+  buildRequest(input: PathTopologyJudgeInput): DecisionRequest {
+    const state = [
+      `原始目标=${String(input.goal || '').slice(0, 400)}`,
+      input.subject ? `学科主题=${input.subject}` : '',
+      input.level ? `目标水平=${input.level}` : '',
+      input.context ? `应用场景=${input.context.slice(0, 200)}` : '',
+    ].filter(Boolean).join('\n');
+    return {
+      state,
+      questions: {
+        topology: {
+          type: 'choice',
+          question: '这个学习目标最符合哪一种路径拓扑类型？',
+          criteria: {
+            exploratory: '探索认知/建立视角/概念图谱型学习，无固定工程产物或考试大纲',
+            builder: '动手构建/项目产出/实操交付型学习，以可运行作品或实操交付为终点',
+            exam: '备考/考证/刷题提分型学习，有明确考纲与题型验收',
+            diagnostic: '排障/复盘/解决具体卡点或真实问题型学习',
+            subject: '完整学科体系/教材章节系统学习（非单点目标）',
+          },
+        },
+      },
+    };
+  },
+  parse(response: JudgeResponseLike): PathTopologyJudgeOutput {
+    const ans = response.answers?.topology;
+    return {
+      choice: typeof ans?.choice === 'string' ? ans.choice : '',
+      confidence: typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0,
+    };
+  },
+};
+
+registerJudge(pathTopologyJudge);
+
 /**
- * 可选决策模型前置拓扑分类（System One）：
+ * 可选决策模型前置拓扑分类（System One / 统一判定层）：
  * 在 path-planning 生成路径之前独立判定 topology（exploratory|builder|exam|diagnostic|subject），
  * 防止规划 LLM 随意自报 `subject` 以自我豁免交付物与核心概念复用契约。
  * 未启用、未配置、置信度 < 0.75 或异常一律返回 null，完全不影响原有规划链。
  */
 export async function classifyPathTopologyByDecisionModel(
-  input: { goal: string; subject?: string; context?: string; level?: string },
+  input: PathTopologyJudgeInput,
   options: {
     timeoutMs?: number;
     decideImpl?: (
@@ -280,84 +340,60 @@ export async function classifyPathTopologyByDecisionModel(
     ) => Promise<Pick<DecisionResponse, 'answers' | 'model' | 'provider'>>;
   } = {},
 ): Promise<PathTopology | null> {
-  if (!options.decideImpl && (!isDecisionEnabled() || !isDecisionConfigured())) {
-    const fb = !isDecisionEnabled() ? 'disabled' : 'not-configured';
-    recordGateTelemetry(
-      gateVerdict({ gate: 'path-planning-topology-decision', action: 'pass', confidence: 0, reason: fb, fallback: fb }),
-    );
-    return null;
-  }
-
-  const startedAt = Date.now();
-  const callDecide = options.decideImpl
-    ?? ((req: DecisionRequest, callOpts?: DecisionCallOptions) => decide(req, callOpts));
-  const state = [
-    `原始目标=${String(input.goal || '').slice(0, 400)}`,
-    input.subject ? `学科主题=${input.subject}` : '',
-    input.level ? `目标水平=${input.level}` : '',
-    input.context ? `应用场景=${input.context.slice(0, 200)}` : '',
-  ].filter(Boolean).join('\n');
-
-  try {
-    const response = await callDecide(
-      {
-        state,
-        questions: {
-          topology: {
-            type: 'choice',
-            question: '这个学习目标最符合哪一种路径拓扑类型？',
-            criteria: {
-              exploratory: '探索认知/建立视角/概念图谱型学习，无固定工程产物或考试大纲',
-              builder: '动手构建/项目产出/实操交付型学习，以可运行作品或实操交付为终点',
-              exam: '备考/考证/刷题提分型学习，有明确考纲与题型验收',
-              diagnostic: '排障/复盘/解决具体卡点或真实问题型学习',
-              subject: '完整学科体系/教材章节系统学习（非单点目标）',
-            },
-          },
-        },
-      },
-      options.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
-    );
-    const ans = response?.answers?.topology;
-    const choice = ans?.choice;
-    const confidence = typeof ans?.confidence === 'number' && Number.isFinite(ans.confidence) ? ans.confidence : 0;
-    const valid = typeof choice === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(choice);
-    if (!valid || confidence < TOPOLOGY_CONFIDENCE_MIN) {
-      recordGateTelemetry({
-        ...gateVerdict({
-          gate: 'path-planning-topology-decision',
-          action: 'pass',
-          confidence,
-          reason: valid ? 'below-confidence-threshold' : 'invalid-topology-choice',
-        }),
-        latencyMs: Date.now() - startedAt,
-      });
-      return null;
-    }
-
-    recordGateTelemetry({
-      ...gateVerdict({
-        gate: 'path-planning-topology-decision',
-        action: 'pass',
-        confidence,
-        reason: `topology:${choice}`,
-      }),
-      latencyMs: Date.now() - startedAt,
-    });
-    return choice as PathTopology;
-  } catch (error) {
+  const outcome = await runJudge<PathTopologyJudgeInput, PathTopologyJudgeOutput>(
+    'path-planning-topology-decision',
+    input,
+    { timeoutMs: options.timeoutMs, decideImpl: options.decideImpl }
+  );
+  if (!outcome.ok || !outcome.value) {
+    if (outcome.reason === 'observe' || outcome.reason === 'off') return null;
+    const fb = outcome.reason === 'timeout'
+      ? 'timeout'
+      : outcome.reason === 'disabled'
+        ? 'disabled'
+        : outcome.reason === 'not-configured'
+          ? 'not-configured'
+          : 'error';
     recordGateTelemetry({
       ...gateVerdict({
         gate: 'path-planning-topology-decision',
         action: 'pass',
         confidence: 0,
-        fallback: fallbackOf(error),
-        reason: error instanceof Error ? error.message.slice(0, 120) : String(error),
+        fallback: fb,
+        reason: fb === 'disabled' || fb === 'not-configured'
+          ? fb
+          : (outcome.error instanceof Error ? outcome.error.message.slice(0, 120) : String(outcome.error ?? outcome.reason)),
       }),
-      latencyMs: Date.now() - startedAt,
+      latencyMs: outcome.latencyMs,
     });
     return null;
   }
+
+  const { choice, confidence } = outcome.value;
+  const valid = typeof choice === 'string' && (PATH_TOPOLOGIES as readonly string[]).includes(choice);
+  if (!valid || confidence < TOPOLOGY_CONFIDENCE_MIN) {
+    recordGateTelemetry({
+      ...gateVerdict({
+        gate: 'path-planning-topology-decision',
+        action: 'pass',
+        confidence,
+        reason: valid ? 'below-confidence-threshold' : 'invalid-topology-choice',
+      }),
+      latencyMs: outcome.latencyMs,
+    });
+    return null;
+  }
+
+  recordGateTelemetry({
+    ...gateVerdict({
+      gate: 'path-planning-topology-decision',
+      action: 'pass',
+      confidence,
+      reason: `topology:${choice}`,
+    }),
+    latencyMs: outcome.latencyMs,
+  });
+  return choice as PathTopology;
 }
 
 /**

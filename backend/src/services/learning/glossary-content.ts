@@ -8,7 +8,7 @@
  * - 词条人话与文档的互引：DRIFT_EXPLAINED.md §5（漂移通俗解释）、orchestration/_README.md（运营阅读指南）
  */
 
-import { PROMPT_ROLE_META, PROMPT_ROLES } from '../prompt-lab/yaml-vocabulary';
+import { PROMPT_ROLE_META, PROMPT_ROLES } from '../../core/yaml-vocabulary';
 
 // ============================================================
 // 完成度五档（status 枚举源自 skill-completion.service.ts COMPLETION_STATES）

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { runWithTransaction, type TransactionHost } from '../../utils/with-transaction';
-import { PATH_GENERATION_LEASE_MS } from '../../modules/virtual-lab/lease-protocol';
+import { PATH_GENERATION_LEASE_MS } from '../../core/lease-protocol';
 import { isProgressiveStageDesignEnabled } from './generation/progressive-design';
 
 export type PathGenerationPhase = 'core' | 'stageDesign';
