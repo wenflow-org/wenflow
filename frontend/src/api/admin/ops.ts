@@ -244,3 +244,90 @@ export const adminContentReviewApi = {
     return adminAxios.post('/admin/content-review/label', payload)
   },
 }
+
+// ============================================================
+// 运维工具：后台任务队列（B-07）与结算失败重试（B-08）
+// 后端：backend/src/routes/admin/background-jobs.ts
+//       backend/src/routes/admin/session-finalization-recovery.ts
+// ============================================================
+
+export type AdminBackgroundJobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+/** 管理端队列行（后端不回 payloadJson）：排障必需列 + 最近错误。 */
+export interface AdminBackgroundJobRow {
+  id: string;
+  jobType: string;
+  dedupeKey: string | null;
+  status: AdminBackgroundJobStatus;
+  attempts: number;
+  maxAttempts: number;
+  nextRunAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  lockedUntil: string | null;
+  heartbeatAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminBackgroundJobCounts {
+  pending: number;
+  running: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+}
+
+export interface AdminBackgroundJobList {
+  items: AdminBackgroundJobRow[];
+  counts: AdminBackgroundJobCounts;
+  limit: number;
+}
+
+export interface AdminBackgroundJobListParams {
+  status?: AdminBackgroundJobStatus;
+  jobType?: string;
+  limit?: number;
+}
+
+/**
+ * 后台任务队列运维（B-07）：列表 + 状态计数、重排 failed/cancelled、取消 pending。
+ * 业务门禁由后端以 404/409 给出（非 failed/cancelled、running 等），调用方原样展示 message/code。
+ */
+export const adminBackgroundJobsApi = {
+  list: async (params?: AdminBackgroundJobListParams) => {
+    return adminAxios.get<{ success: boolean; data: AdminBackgroundJobList }>('/admin/background-jobs', { params });
+  },
+  /** 重排 failed / cancelled 行（attempts 归零）；409 时返回当前状态说明 */
+  requeue: async (id: string) => {
+    return adminAxios.post<{ success: boolean; data: { id: string; status: AdminBackgroundJobStatus; job: AdminBackgroundJobRow } }>(
+      `/admin/background-jobs/${encodeURIComponent(id)}/requeue`,
+    );
+  },
+  /** 取消 pending 行；running 需等租约过期回收（后端 409 带原因） */
+  cancel: async (id: string) => {
+    return adminAxios.post<{ success: boolean; data: { id: string; status: AdminBackgroundJobStatus } }>(
+      `/admin/background-jobs/${encodeURIComponent(id)}/cancel`,
+    );
+  },
+};
+
+export interface AdminFinalizationRetryResult {
+  action: 'end_only' | 'complete_task' | 'complete_review' | string;
+  endReason: string;
+  operationId: string;
+  result: { status?: string; operationId?: string; [key: string]: unknown } | null;
+}
+
+/**
+ * 结算失败人工重试（B-08）：按持久化失败步骤重驱同一 finalize。
+ * 没有可恢复失败 → 409；会话不存在 → 404；契约门等业务拒绝原样透出 code/message。
+ */
+export const adminSessionRecoveryApi = {
+  retryFinalization: async (sessionId: string) => {
+    return adminAxios.post<{ success: boolean; data: AdminFinalizationRetryResult }>(
+      `/admin/session-recovery/${encodeURIComponent(sessionId)}/retry-finalization`,
+    );
+  },
+};

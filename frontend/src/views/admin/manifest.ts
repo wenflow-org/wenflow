@@ -17,7 +17,7 @@
  * - 学习业务：目标对话 / 学习路径 / 教学会话 / 学习状态 / 复习积压（跨用户待复习榜）
  * - 仿真评测：学习者卡库（输入）/ 虚拟学习者（运行态）/ 会话评审报告（产出）
  * - 引擎编排：字段流转 / Skill 目录
- * - 观测排查：健康中心 / 执行日志 / 成本分析
+ * - 观测排查：健康中心 / 执行日志 / 成本分析 / 运维工具（2026-12-16 补 B-07/B-08 人工处置面）
  * - 系统与安全：用户账号 / 审计日志 / 系统设置（外部接入与联网搜索在首页签内）
  *
  * 已下线场景（URL 由 router 改投，不占侧栏）：feedback / ops-achievements / messages /
@@ -29,7 +29,7 @@ import type { Component } from 'vue'
 import {
   Activity, BookOpen, CircleDollarSign, ClipboardCheck, FlaskConical, HeartPulse, History, IdCard,
   LayoutDashboard, Megaphone, MessagesSquare, Route, ScrollText, Settings,
-  ShieldCheck, Sparkles, Target, Users, Workflow,
+  ShieldCheck, Sparkles, Target, Users, Workflow, Wrench,
 } from 'lucide-vue-next'
 
 export interface AdminSceneDef {
@@ -76,6 +76,8 @@ export const ADMIN_SCENES: AdminSceneDef[] = [
   { id: 'health-center', label: '健康中心', group: '观测排查', glyph: '康', icon: HeartPulse, keywords: ['健康', '检查', '一致性', '漂移'] },
   { id: 'execution-logs', label: '执行日志', group: '观测排查', glyph: '志', icon: ScrollText, keywords: ['日志', '失败', '链路', '调用'] },
   { id: 'token-cost', label: '成本分析', group: '观测排查', glyph: '费', icon: CircleDollarSign, keywords: ['成本', 'Token', '用量', '单价'] },
+  // 运维工具（2026-12-16，D-02）：后台任务队列重排/取消（B-07）+ 结算失败重试（B-08）的人工处置面
+  { id: 'ops-tools', label: '运维工具', group: '观测排查', glyph: '维', icon: Wrench, keywords: ['后台任务', '任务队列', '队列', '重排', '重新排队', '取消任务', '结算', '重试', 'finalization', 'retry'] },
   // 系统与安全：账号 → 审计 → 设置（设置内含外部接入与联网搜索）
   { id: 'people', label: '用户账号', group: '系统与安全', glyph: '人', icon: Users, keywords: ['用户', '账号', '角色', '密码', '注册', '访问'] },
   { id: 'audit-logs', label: '审计日志', group: '系统与安全', glyph: '审', icon: ShieldCheck, keywords: ['审计', '登录', '操作记录'] },

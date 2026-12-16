@@ -104,6 +104,17 @@
             title="跳到执行日志，按这条会话筛选"
             @click="goExecLogs"
           >执行日志</button>
+          <!-- 结算失败人工重试入口（B-08，2026-12-16）：仅在明确 finalization_failed 的会话上出现，
+               打开运维工具并预填会话 ID（不自动提交，由运营在面板里确认重试）。其他失败步骤
+               （如 completed 后 taskCompletion=failed）不在座舱载荷里，走运维工具手动输入会话 ID。
+               正常会话不出现，保持原有只读出口列表。 -->
+          <button
+            v-if="retryableFinalization"
+            type="button"
+            class="mk-btn"
+            title="这条会话的结算停在失败态：打开运维工具并预填会话 ID，按失败步骤重试结算"
+            @click="goFinalizationRetry"
+          >结算重试</button>
           <!-- 返回钮撤（2026-11-09 头部降噪）：壳层面包屑左侧那颗「‹」与它同目标同语义，
                右上角再来一枚大按钮是同一动作的第二处摆法；返回目标与 tip 由面包屑承载。 -->
         </template>
@@ -950,6 +961,7 @@
 
 
 <script setup lang="ts">
+import { computed, getCurrentInstance } from 'vue'
 import { Check } from 'lucide-vue-next'
 import { stageLabel } from './cockpitFormat'
 import { lessonStateLabel } from './cockpitLessons'
@@ -1008,6 +1020,21 @@ const {
    taskSessionStates, teachingDetailFailed, teachingDetailLoading, timeoutReadout, unifiedTimeline, viewedLesson, wrapupEmptyHint, wrapupLessonDisabled,
    wrapupLessonRows, wrapupLessonTitle, wrapupSourceBadge, wrapupSourceLine,
 } = ws
+
+/* 结算失败人工重试入口（B-08）：只在 finalization_failed 明确可恢复时露出；
+   用实例上的 $router 而非 setup 期 useRouter()，保证无 router 的只读测试挂载不产生注入告警。 */
+const componentInstance = getCurrentInstance()
+const retryableFinalization = computed(() => String(session.value?.status || '') === 'finalization_failed')
+
+function goFinalizationRetry() {
+  const id = String(sessionId.value || '').trim()
+  const target = { path: '/admin/ops-tools', ...(id ? { query: { sessionId: id } } : {}) }
+  const router = (componentInstance?.appContext.config.globalProperties as {
+    $router?: { push: (to: typeof target) => Promise<unknown> }
+  } | undefined)?.$router
+  if (router) void router.push(target)
+  else window.location.assign(target.path + (id ? '?sessionId=' + encodeURIComponent(id) : ''))
+}
 
 const {
    checkpointAnswerText, checkpointJudgedByLabel, checkpointTypeLabel, goalConfirmAnchorIndex, goalConfirmed,

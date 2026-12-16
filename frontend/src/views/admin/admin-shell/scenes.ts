@@ -98,6 +98,8 @@ const SessionAudit = asyncPage(() => import('../SessionAudit.vue'));
  * 学习者详情「记忆与复习 / 记忆调度」页签，?userId= 旧深链由总览页转发过去 */
 const MemoryReview = asyncPage(() => import('../MemoryReviewOverview.vue'));
 const HealthCenter = asyncPage(() => import('../HealthCenter.vue'));
+// 运维工具（2026-12-16，D-02/B-07+B-08）：后台任务队列重排/取消 + 结算失败人工重试
+const OpsTools = asyncPage(() => import('../OpsTools.vue'));
 
 /**
  * 场景 id → 一级页面组件。
@@ -107,6 +109,7 @@ const HealthCenter = asyncPage(() => import('../HealthCenter.vue'));
 export const SCENE_COMPONENTS: Readonly<Record<string, Component>> = {
   'overview': Overview,
   'health-center': HealthCenter,
+  'ops-tools': OpsTools,
   'people': People,
   'learner-state': LearnerState,
   'teaching-sessions': TeachingSessions,
@@ -218,6 +221,7 @@ const SCENE_DETAIL_VIEWS: Record<string, readonly SubPageView[]> = {
   'health-center': ['skill', 'session', 'session-real'],
   'execution-logs': ['skill', 'session', 'session-real', 'virtual', 'learner', 'path'],
   'token-cost': ['skill'],
+  'ops-tools': [],
   people: ['user', 'learner', 'session', 'session-real', 'path', 'skill', 'card', 'virtual'],
   'audit-logs': ['learner', 'session', 'session-real'],
   'system-settings': [],
