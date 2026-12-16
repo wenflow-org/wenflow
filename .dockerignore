@@ -38,6 +38,7 @@ screenshots
 outputs
 .zcode
 frontend/src/.zcode
+audit-reports
 WenFlow-Design-System*
 data
 .tmp-*
