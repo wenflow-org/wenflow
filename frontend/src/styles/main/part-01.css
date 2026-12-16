@@ -1,0 +1,435 @@
+/* main.css 拆包 part-01/03（2026-12-17，按原顺序；原 main.css 第 27–461 行）：设计令牌 / 别名 / 组件对。 */
+/* ==========================================
+   体系 B 兼容映射（原 styles/admin-surface.css，2026-12-16 Phase 3 吸收进 main.css）
+   --bg-* / --text-* / --border-default / --brand-soft 仍供用户侧与 learning-components 取值；
+   值转引 --mk-*，无 mk 等价项保留原字面量（视觉不变）。位置在 design-system.css 之后，
+   覆盖其同名旧别名；吸收前后用 frontend/scripts/wf-token-probe.mjs 快照对比 0 变化。
+   ========================================== */
+:root {
+  --bg-surface: var(--mk-surface);
+  --bg-body: var(--mk-bg);
+  --bg-hover: #f6f9ff;
+  --text-primary: var(--mk-ink);
+  --text-secondary: var(--mk-muted);
+  --text-muted: var(--mk-muted);
+  --text-tertiary: #64748b;
+  --border-default: var(--mk-line);
+  --brand-soft: #eef5ff;
+}
+
+/* 暗色档必须与亮色档成对：--bg-hover / --text-tertiary / --brand-soft 不随 --mk-* 翻转，
+   --text-secondary 引用 design-system 暗色 --neutral-700（#bfc1c4）。 */
+[data-theme="dark"],
+.dark {
+  --bg-hover: #2a2b2d;
+  --text-secondary: var(--neutral-700);
+  --text-tertiary: #7a7e85;
+  --brand-soft: rgba(91, 141, 239, 0.16);
+}
+
+:root {
+  /* 原生控件配色：浅色为默认；深色由下方 html[data-theme='dark'] 覆盖。
+     否则 <button>/滚动条/表单在深色主题下仍按 UA 浅色渲染（buttontext=纯黑）。 */
+  color-scheme: light;
+
+  /* 层级 token：抽屉/弹窗/菜单统一 z-index，避免散落硬编码。
+     critical：全屏兜底层（会话校验遮罩/启动失败卡），必须盖过一切业务弹层与 toast */
+  --mk-z-menu: 60;
+  --mk-z-drawer: 240;
+  --mk-z-sidebar: 220;
+  --mk-z-modal: 300;
+  /* 二次确认：从弹层内部发起时（如「注册设置」关注册 / 开配额）必须压在自己那一层之上，
+     否则确认框与弹层同为 300、DOM 顺序靠后的弹层会把确认框盖住（2026-11-11 真浏览器发现）。 */
+  --mk-z-confirm: 340;
+  --mk-z-critical: 500;
+  /* Toast：压在所有业务覆盖层之上、critical 兜底层之下（2026-10-06 审核）：
+     此前 ToastHost 硬编码 9999，脱离本词汇表。取 450（> modal 300、< critical 500），
+     与上方「critical 必须盖过一切业务弹层与 toast」的不变量一致。
+     （tokens.css 另有一套规范层 --wf-z-*，本文件是业务层词汇，两者分工见
+      design-system.css 的说明。） */
+  --mk-z-toast: 450;
+  /* 行内 popover（useRowMenu 的 ⋯ 菜单等，2026-10-06 审核 #205）：层数此前只以内联
+     TS 字面量存在（zIndex: 120），原语里的 --mk-z-menu(60) 在行内菜单上恒被覆盖。
+     登记为独立档：行内浮层需高于同页静态内容与菜单层、低于抽屉/弹窗。
+     菜单若嵌在抽屉内，120 在该抽屉的层叠上下文里依然够用。 */
+  --mk-z-popover: 120;
+
+  /* 抽屉宽度档 token：所有右侧详情抽屉统一走此阶梯
+     （sm 480 → base 560 → md 640 → lg 700 → xl 880 → xxl 1040），4K 各升一档。
+     不再允许组件各自定义抽屉宽度（唯一来源）。
+     2026-12-09 抽屉审计补了两档：此前「编排检视器 480」「座舱排障 640」写成字面量，
+     与 base/lg 并列时看不出是同一阶梯上的近邻档，改宽度时只能逐个 file 找。 */
+  --mk-drawer-w-sm: 480px;
+  --mk-drawer-w: 560px;
+  --mk-drawer-w-md: 640px;
+  --mk-drawer-w-lg: 700px;
+  --mk-drawer-w-xl: 880px;
+  --mk-drawer-w-xxl: 1040px;
+  /* 弹窗宽度档：常规 480→620→760→900；宽版恒比常规高一档 720→860→1000→1160 */
+  --mk-modal-w: 480px;
+  --mk-modal-w-lg: 620px;
+  --mk-modal-w-xl: 760px;
+  --mk-modal-w-xxl: 900px;
+  --mk-modal-w-wide: 720px;
+  --mk-modal-w-wide-lg: 860px;
+  --mk-modal-w-wide-xl: 1000px;
+  --mk-modal-w-wide-xxl: 1160px;
+
+  /* 颜色/字体 token（2026-10-02 归一）：Admin 与用户侧统一交互蓝 #2f6ae0，
+     暗色档 #5b8def 不变；hover/pressed 收敛 #1f57cc。
+     ---- 别名层，非第二套语言 ----
+     本块不再是设计语言的定义处。设计语言全部落 tokens.css 的 --wf-* 唯一层，
+     这里只保留两类：
+       · 调用别名：--mk-* → var(--wf-*)，供全仓既有调用名继续工作（含 admin-redesign /
+         Teleport 组件 / 大量 scoped 块）。改设计值时只改 tokens.css 一处。
+       · 例外字面量：与规范值**有意不同**或规范无对应物的（如语义文字色的对比度取舍、
+         业务徽章 tint、图形页档位）。每条都在注释里登记了原因与归属批次。
+     映射全表见 tokens.css 末尾「别名层映射表」。 */
+  --mk-ink: var(--wf-text-primary);
+  --mk-muted: var(--wf-text-muted);
+  /* 表格数值/百分比的中性深灰（2026-12-03 用户走查「复习积压 95% 不要发虚」）：
+     比 --mk-muted 深半档，保证 13px 数字在白底上仍是正文级读数，而非说明文字。 */
+  --mk-ink-soft: #475569;
+  /* 日志类表格的两级文字色（2026-12-03 三页收口）：每张表只有一个主语列用 primary + 600，
+     其余列一律 400；辅助列（时间 / 类型 / Trace / IP / 操作者）只降亮度、不缩字号。 */
+  --mk-table-primary: var(--mk-ink);
+  --mk-table-secondary: var(--mk-muted);
+  --mk-faint: #5f6f8c;              /* 弱化文字：规范无对应物（--wf-text-disabled #adb5bd
+                                       对比度过低），保留待规范补「弱化文字」档 */
+  --mk-faint-soft: #5b6572;         /* 弱化文字更浅档（详情页元信息/表格说明等零星硬编码收敛） */
+  --mk-line: var(--wf-border-default);
+  --mk-bg: var(--wf-bg-body);
+  --mk-surface: var(--wf-bg-surface);
+  --mk-surface-2: #fafbfc;          /* 次级表面（2026-12-03 材质收口）：从 #eef2fa 提到
+                                       接近白面，避免白卡内大面积灰块形成「第三层材质」。
+                                       胶囊 / hover / 进度轨另用专用 token，不靠这一档。 */
+  --mk-blue: var(--wf-color-primary);
+  /* 2026-11-09 全站巡检 准则5：--mk-blue 在暗色档被「主按钮蓝底白字」钉死在 #2f6ae0，
+     而它同时被大量文字/链接前景色复用——深底上仅 3.26:1（AA 需 4.5）。
+     拆出「前景蓝」token：浅色档与 --mk-blue 同值（不改现有观感），
+     暗色档在 dark 块覆盖为 --mk-accent-deep(#7aa2ff，6.5:1)。
+     规则：文字/链接/图标前景用 --mk-blue-text；实心底、描边、焦点环仍用 --mk-blue。 */
+  --mk-blue-text: var(--mk-blue);
+  /* 绿色文字基线：白底 5.0:1。文字级要更深用 v2.css 的 --green-ink；
+     不要自造更亮的绿当文字色（如规范 --wf-color-success #31b16f 仅 2.75:1，走查 2026-09-27）。
+     规范缺「语义文字色」这一档，故 --mk-green/amber/red 保留字面量。
+     填充底色（配白字）另有 --mk-green-fill，见下方「实心语义底色」。 */
+  --mk-green: #15803d;
+  --mk-green-bg: #ecfdf5;
+  --mk-amber: #b45309;
+  --mk-amber-bg: #fffbeb;
+  --mk-red: #c81e1e;
+  --mk-red-bg: #fef2f2;
+  /* 2026-12-16 旧令牌退场：虚拟学习者八色头像板 --mk-vl-avatar-0…7 与其消费方
+     components/mk/vlAvatar.ts 均已零引用删除（列表/详情统一语义紫）。 */
+  --mk-blue-bg: #eff6ff;         /* 胶囊底（浅）：徽章/幽灵按钮/空态动作。规范用
+                                    color-mix(primary 10%)，与本值非同一表达式 → 批次 D */
+  --mk-blue-bg-strong: #dbeafe;  /* 胶囊底（深）：上述元素的悬停档 */
+  /* ---- 语义三色 + 触发点缀（2026-12-05 编排页调色收口）----
+     Quiet UI 的「安静」是**容器**安静，不是全站去色。这里锁死三支低饱和语义色相，
+     供编排页（总览架构图 + 阶段连线图 + 三层机制卡）表达「这是哪一类角色」：
+       blue    主干流程 / 主 LLM
+       emerald 共享底座 / 代码硬闸 / 出口移交
+       violet  旁路仿真 / 可选决策门
+       amber   仅触发·循环·截断这类机制点缀（极少量）
+     用法铁律（三条，别越界）：
+       1. 只出现在「角标底色 10–14% 透明」「2px 细色条」「色点 / 半透明连线」三处；
+       2. 不做实心高饱和大色块，不给整张大卡套粗霓虹边框；
+       3. 明暗两档各自定值——暗色档是「微光」而不是把浅色值搬过去。
+     浅色档取 600 级（白底上做文字仍 ≥4.5:1），暗色档取 400 级（深底上才亮得起来）。 */
+  --mk-role-trunk: #2563eb;        /* 主干 / 主 LLM · blue-600 */
+  --mk-role-trunk-ink: #1d4ed8;    /* 主干文字档（比底色再深一级，保证 4.5:1） */
+  --mk-role-base: #047857;         /* 底座 / 硬闸 / 出口 · emerald-700 */
+  --mk-role-base-ink: #047857;
+  --mk-role-bypass: #7c3aed;       /* 旁路 / 决策门 · violet-600 */
+  --mk-role-bypass-ink: #6d28d9;
+  --mk-role-trigger: #b45309;      /* 触发 / 循环 / 截断 · amber-700 */
+  --mk-role-trigger-ink: #b45309;
+  /* 角标底与描边：透明度写在 token 里，组件直接 var() 用，不再逐处 color-mix 各写一档 */
+  --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 26%, transparent);
+  /* ---- 组件级表面/悬停对（亮色档；暗色档见 html[data-theme='dark'] 同名 token）----
+     这批取代 shared.css 里「亮色硬编码 + html[data-theme='dark'] 补丁段」的双份维护：
+     原来一个颜色写在两处、且补丁块靠选择器权重生效（曾把错误态图标底压成灰色）。
+     全部按「现有值原样提升」生成，零色差。 */
+  --mk-surface-3: #f0f2f5;            /* 中性徽章底（muted / control-signal / render-hidden） */
+  --mk-table-head-bg: #ffffff;        /* 原型 .tbl thead th：白面（=surface），表头只靠底线分层 */
+  --mk-table-row-line: #eef1f7;
+  --mk-table-row-hover-bg: #f6f9ff;
+  --mk-menu-btn-hover-bg: #eef2fa;
+  --mk-menu-item-hover-bg: #f0f5ff;
+  --mk-pills-bg: #eef2fa;
+  --mk-minibar-bg: #eef2fa;
+  --mk-hover-surface: #eff6ff;        /* 文字链/返回/图标按钮的悬停面 */
+  --mk-btn-hover-bg: #f6f9ff;
+  --mk-blue-hover: var(--wf-color-primary-dark);
+  /* 主按钮悬停：原字面量 #1f57cc 与 --wf-color-primary-dark（hover/pressed 档）同值，
+     改指令牌（暗色档仍保留本仓实测的 #6a9cf3 提亮覆写，见 dark 块登记）。 */
+  /* ---- 徽章族配色（每个变体一套；亮色档；暗色档见 dark 块同名 token）----
+     与上一组同源：原为「亮色硬编码 + 暗色补丁」，现集中成对定义。按变体命名，
+     因为这些是各变体专有的 tint（4 种绿、3 种 slate 面等近邻值无法无损合并）。 */
+  --mk-badge-info-bg: #eff6ff;
+  /* info 徽章文字：亮色用交互蓝；暗色档提亮（见 dark 块），
+     否则 --mk-blue(#5b8def) 压在蓝 tint 底上仅 3.5–4.5:1（审计 VS1 蓝字小字组）。 */
+  --mk-badge-info-fg: var(--mk-blue);
+  --mk-badge-virtual-line: #cbd5e1;
+  --mk-badge-deleted-bg: #e5e7eb;
+  --mk-badge-deleted-fg: #4b5563;
+  --mk-badge-hidden-bg: #f4f0ff;      /* role-hidden-inference */
+  --mk-badge-hidden-fg: #7c3aed;
+  --mk-badge-proposal-bg: #effcf9;    /* role-proposal-output */
+  --mk-badge-visible-bg: #e8f7ef;     /* render-visible */
+  --mk-badge-handoff-bg: #eef2ff;     /* flow-handoff */
+  --mk-badge-internal-bg: #fdf2f8;    /* flow-internal */
+  --mk-badge-internal-fg: #be185d;
+  --mk-badge-accumulate-bg: #f0fdf4;  /* flow-accumulate */
+  /* ---- 按钮族 / 提示族 ---- */
+  --mk-ghost-line: #d6e4ff;
+  --mk-ghost-fg: #1f57cc;
+  --mk-btn-ok-bg: #ecfdf5;
+  --mk-btn-ok-line: #bbf7d0;
+  --mk-btn-ok-fg: #15803d;
+  --mk-btn-ok-bg-hover: #d1fae5;
+  --mk-btn-ok-line-hover: #86efac;
+  --mk-toast-info-fg: var(--mk-blue);
+  /* toast 成对 token（2026-10-05 修复「暗色档取色未成对」）：
+     toast 是「深底浅字胶囊」——底色与文字色必须各自成对、不随主题翻转，
+     否则暗色下 --mk-ink 变浅、--wf-text-inverse 变深，整套 toast 会翻成亮底暗字。
+     固定底的错误档文字也必须固定浅色（原用 --wf-text-inverse，暗色下近黑压深红仅 2.14:1）。 */
+  --mk-toast-bg: var(--mk-ink);        /* 亮色：深墨 #1a2a44 */
+  --mk-toast-fg: var(--wf-text-inverse); /* 亮色：#ffffff */
+  /* ---- 其余组件对 ---- */
+  --mk-on-fill: #ffffff;              /* 深色/饱和实心底上的文字（各主题同值，无需暗色档） */
+  --mk-pill-active-bg: #ffffff;
+  --mk-pill-active-fg: var(--mk-blue);
+  --mk-pill-count-active-fg: var(--mk-accent-deep);
+  --mk-meta-link-on-fg: var(--mk-blue);
+  --mk-search-clear-bg: #e2e8f0;
+  --mk-search-clear-fg: var(--mk-muted);
+  --mk-meta-link-on-bg: rgba(47, 106, 224, 0.12);
+  --mk-input-disabled-bg: #f4f6fa;
+  --mk-btn-disabled-bg: #eceff4;
+  --mk-modal-close-bg: #f0f2f5;
+  --mk-modal-close-hover-bg: var(--mk-drawer-close-hover-bg);
+  --mk-drawer-close-bg: #f1f5fb;
+  --mk-drawer-close-hover-bg: #e2eaf7;
+  --mk-card-foot-bg: #fafbfe;
+  --mk-card-foot-line: var(--mk-line); /* 暗色档独立于 --mk-line（原补丁值 #2f3239） */
+  --mk-card-line: var(--mk-line);      /* 卡片描边（VS4）：暗色档独立提亮，见下 dark 块 */
+  /* 输入框描边（VS6）：--mk-line 对白卡面仅 1.19:1，控件范围读不出来（走查 2026-10-08）。
+     输入框单独提深一档到 #d7dde8（对 #ffffff ≈1.36:1，比 1.19:1 的发丝线实一档；
+     再深会与聚焦蓝环抢层级，且整片描边一起变亮会压掉卡片边界）。暗色档见下 dark 块。 */
+  --mk-input-line: #d7dde8;
+  /* （--mk-batchbar-bg / --mk-batchbar-line 零消费已删：.mk-batchbar 类实际用的是
+     var(--mk-surface) 与手写 rgba 边框色，从未引用这两枚。） */
+  --mk-alert-ok-bg: rgba(16, 185, 129, 0.1);
+  --mk-alert-ok-fg: #1a7f4b;
+  --mk-alert-info-bg: #f4f7fc;
+  --mk-alert-info-fg: var(--mk-muted);
+  --mk-skeleton-from: #eef2fa;
+  --mk-skeleton-to: #f7f9fc;
+  /* 排序表头悬停 / 搜索清除悬停 / 激活链悬停（原 shared.css 里仅亮色、无暗色档的 3 处；
+     暗色档按本文件既有惯例取值：蓝调叠加 / 深一档表面） */
+  --mk-search-clear-hover-bg: #cbd5e1;
+  --mk-link-active-hover-bg: #e2ecff;
+  /* ---- 会话校验遮罩 + EP 覆写调色板（原 admin-theme.css 的硬编码；亮暗成对或同值）---- */
+  --mk-overlay-bg: #f3f6fa;
+  --mk-overlay-card-line: #dbe3ef;
+  --mk-overlay-fg: #172033;
+  --mk-overlay-sub: #5a687d;
+  --mk-overlay-btn-bg: #ffffff;
+  --mk-overlay-btn-line: #cbd6e5;
+  --mk-overlay-btn-fg: #34445b;
+  --mk-overlay-btn-hover-bg: #f7f9fc;
+  --mk-overlay-btn-hover-line: #9eb2cf;
+  /* ---- 壳层（Shell 侧栏/面包屑）专用档 ---- */
+  --mk-side-bg: #ffffff;              /* 侧栏底 */
+  --mk-side-line: #e1e8f2;            /* 侧栏右缘线（比 --mk-line 深半档，压住内容区） */
+  --mk-side-inset: #eef2fa;           /* 侧栏内嵌面：badge/glyph/分组底 */
+  --mk-side-hover: #f6f9ff;           /* 侧栏悬停面 */
+  /* （--mk-side-item-fg 零消费已删：全仓 grep 无 var() 引用。） */
+  --mk-red-bg-strong: #fee2e2;        /* 告警徽章底（比 --mk-red-bg 深一档） */
+  /* 实体头头像的识别底色（明暗同值，沿用既有表现）。
+     （--mk-entity-avatar-user-from 零消费已删：batch D 把头像渐变改平涂后只剩 -to 端被引用。） */
+  --mk-entity-avatar-user-to: #43b0d8;
+  /* 实心语义底色（配白字）：与 --mk-red/green/amber 分离——后两者暗色下被提亮供文字用，
+     直接当背景会让白字对比不足。实心底在明暗两态都保持“深底”，保障白字 ≥4.5:1。 */
+  --mk-red-fill: #dc2626;
+  --mk-red-fill-strong: #b91c1c;
+  --mk-green-fill: #15803d;
+  --mk-amber-fill: #b45309;
+  --mk-blue-fill: #2f6ae0;
+  /* 紫色实心底（配白字）：补齐 fill 族。此前「掌握」档的成就图标拿
+     --mk-badge-hidden-fg 当背景用，浅色主题恰好是 #7c3aed（白字 5.70:1）看不出问题，
+     暗色主题该令牌变 #c4b5fd（淡紫）→ 白字只剩 1.85:1。填族照旧明暗同值。 */
+  --mk-violet-fill: #7c3aed;
+  /* 实心蓝底的悬停档（配白字）：明暗两态都用「更深」的一档。
+     不能用 --mk-blue-hover——它在暗色档被有意提亮成 #6a9cf3（供文字 hover），
+     当背景会让白字对比掉到 2.6:1（审计 VS1「主按钮 3.23」同族）。 */
+  --mk-blue-fill-hover: #1f57cc;
+  /* 等宽型号指向规范档（--wf-font-mono，与 --mk-sans 同一写法）。2026-11-02 字体检查前
+     这里写的是一份独立型号串，第二档 Cascadia Code 与规范档的 Fira Code 不一致：
+     本机两档后备都没装，于是管理台组件落到 Cascadia Code、走设计系统基座的落到 Consolas，
+     同一界面两种等宽。规范档现已采用本机实测更优的 Cascadia Code，故改为反向别名。 */
+  --mk-mono: var(--wf-font-mono);
+  /* 唯一的键盘焦点环（focus-visible）：全站控件同一圈。此前按钮/输入/胶囊各写各的
+     ring（0 0 0 2px / 3px、不同透明度），焦点态也是"语言"的一部分。
+     注意与 tokens.css --wf-focus-ring 的区别：规范那枚是**纯颜色**令牌（亮 20% / 暗 32%），
+     本仓这枚是**合成环**（3px 宽度 + 亮 18% / 暗 32%），形状不同故不合并。
+     透明度 18% vs 规范的 20% 待 batch D 统一确认。 */
+  --mk-focus-ring: 0 0 0 3px rgba(47, 106, 224, 0.18);
+
+  /* 设计 token：字体栈 / 强调色 / 代码块 / 圆角 / 阴影 */
+  --mk-sans: var(--wf-font-sans);
+  --mk-accent-deep: var(--wf-color-primary-dark);
+  --mk-purple: var(--wf-color-accent);
+  --mk-teal: #0f766e;            /* 规范无对应物（辅色是清新青 #43b0d8，此处是深青文字色） */
+  --mk-red-strong: #b91c1c;
+  --mk-code-bg: #0d1420;
+  --mk-code-fg: #8ba3c7;
+  --mk-code-border: #1c2a40;
+  /* 圆角：唯一阶梯 4 / 6 / 8 / 12 / 16 / 999（tokens.css 的 --wf-radius-*）。
+     2026-12-16 半径族旧令牌全量退场：全前端 180 个文件 / 1066 处 var(--mk-radius-*) 已改为
+     直连 --wf-radius-*（原 --mk-radius-modal → --wf-radius-overlay）；这里的 7 个别名定义
+     已删除，圆角不再经 main.css 中转。 */
+  /* 阴影 / 动效旧令牌（2026-12-16 退场）：原先这里的 9 个别名定义已删——
+     --mk-shadow-sm/pop/drawer/modal 与 --mk-dur-fast/dur/ease-out 全前端 77 个文件 / 628 处
+     改为直连 --wf-shadow-raised/overlay/modal、--wf-duration-fast/normal、--wf-ease-out。
+     阴影仍为三档中性（raised / overlay / modal；原 drawer 并入 overlay）；慢档直接用
+     --wf-duration-slow。reduce-motion 兜底仍是文件末尾的全局 @media。 */
+
+  /* 业务徽章档位色（完成度五档 / 角色 / 流转 / 锁定 / core），供 mk-badge--* 扩展档引用 */
+
+  /* 字号阶梯 token（A 组设计改进）：全站字号单一来源，替代散落 9~20px 硬编码。
+     基础正文 14px；辅助/说明文案下限 12px。4K 档仍由 shared.css 媒体查询放大。
+     （--mk-fs-11 / -14 / -15 零消费已删：文本一律走下方三个角色 token，
+     展示型字号走 -12_5 / -16 / -18 / -20 存量档。）
+     注：--mk-fs-12: 12px 必须保留——守卫规则 8 的引用正则不含下划线，
+     var(--mk-fs-12_5) 会被截断成 --mk-fs-12 参与查字典，删了它 V2KnowledgeMap
+     等处的 -12_5 引用会被误判「未定义」。 */
+  --mk-fs-12: 12px;
+  --mk-fs-12_5: 12.5px;
+  /* --mk-fs-13 零消费已删（2026-10-06 审核 §主题 6）：它是「档外字号」的供货源，
+     Orchestrator 节点名 / MkGraphExplorer 芯片曾引用它，同屏出现第 4 个文本档。
+     两处改走 --mk-fs-micro 后本 token 已无引用者。 */
+  --mk-fs-16: 16px;
+  --mk-fs-18: 18px;
+  --mk-fs-20: 20px;
+
+  /* 文本档角色 token（2026-09-24 档位收敛）：SPEC §1「同一视口内 ≤3 个字号档」。
+     文本只有三级角色，各级在各响应式档位由 mk-primitives 覆写这三个 token：
+       micro    次级说明 / 表头 / 徽章 / 小按钮 / 字段标签
+       body     正文 / 表格 / 卡片标题 / 控件 / 链接 / 输入
+       emphasis 页头标题 / 空态主标题 / 覆盖层标题
+     页面**只引用角色**，不写半像素值（13.5/14.5/15.5 这类半步值是层级被打散的根源）。
+     展示型字号（KPI 数字、实体名、图标字符）不属文本档，仍按各自 display 档位放大。
+     三枚现改指 --wf-fs-*（原为同值字面量双写；12/14/15 与 tokens.css 逐字相同）。 */
+  --mk-fs-micro: var(--wf-fs-micro);
+  --mk-fs-body: var(--wf-fs-body);
+  --mk-fs-emphasis: var(--wf-fs-emphasis);
+  /* 展示档（2026-12-03）：不属于三级文本角色，但必须有同一把尺。
+       display  页头 / hero / 对话框标题（原 22/22.5/23/24/26 各自为政）
+       metric   KPI / 大读数（原 26/27/28/29/31/35 焊死在 MkKpi 媒体查询里）
+     与文本档同档位放大，4K 下页名不再比 KPI 小一大截。 */
+  --mk-fs-display: 24px;
+  --mk-fs-metric: 26px;
+  /* 后台四档排版（2026-12-03 用户拍板）：列表/表格不再各自混用 11/12/13/14px。
+        kpi    KPI 大数字        24 / 600 / tabular-nums
+        page   页面标题           20 / 600
+        body   表格主行 / 正文 / 卡片标题 / 操作 / 时间 / 百分比 / 空值   13
+        aux    表头 / KPI 标签 / 第二行副文 / 筛选胶囊 / 搜索框 / 微徽章 / 分页   12
+     1440 / 1920 两档保持窄字号带（不放大），只在 2560 / 3400 两档按比例抬，
+     避免同一张表在 1080p 与 2K 上出现 13 / 14 / 15 三种主行字号。 */
+  --mk-admin-fs-kpi: 24px;
+  --mk-admin-fs-page: 20px;
+  --mk-admin-fs-body: 13px;
+  --mk-admin-fs-aux: 12px;
+  /* 工具条控件高度（2026-12-06 全站视觉走查）：整页控件高度此前是各原语各自写死
+     （按钮 3px 上下衬自然撑高、下拉 32、胶囊 32、搜索框 32、分页 30），在 1280/1920
+     勉强同高，到 2560/3400 字号抬而高度不抬，就散成 28/32/34/42/50 五档——
+     同一行里按钮比下拉高一头，粗体字还在 28px 的框里被裁。
+     现在控件高度与字号同源：这一档 32（= 字号 12/13 的行盒 + 上下衬）。
+     档位覆写只改这一个 token，所有控件一起抬，不再各写各的。 */
+  --mk-ctrl-h: 32px;
+  /* 表单控件高度（2026-12-06 全站走查）：原 .mk-field__input 只靠 8px 上下衬撑高，
+     高度是「字号行盒算出来的」——基准 37.6、2560 档 46、3400 档 51；
+     而同一行里的 .mk-select--block 写死 36。于是表单里输入框与下拉框在 1080p 差 1.6px、
+     在 4K 差 15px，边框上下不对齐，读作控件样式分裂。
+     比工具条档高 4（表单行比工具条松一档），两处同源同比抬：38 / 46 / 52。 */
+  --mk-field-h: 38px;
+  /* 字级档位倍率（双端共用，2026-12-03）：与 micro 档 12→12.5→13→14→16 逐档同比，
+     给尚未收敛到三个角色 token 的用户侧字号用——views/learner 等处的写死字号写作
+     `font-size: calc(Npx * var(--mk-fs-scale))`：基准档（<1440）恒为原值，之上随档放大。
+     角色 token 是首选；倍率只是存量写死字号的过渡写法，不再是第二套阶梯。 */
+  --mk-fs-scale: 1;
+  /* 档位覆写放在本文件（全局加载）而非 mk-primitives.css（2026-10-06 审核 §主题 6）：
+     后者只被 AdminConsole.vue（及其懒加载的二级页）懒加载，于是 /admin/login 这类
+     独立路由停在基准值 12/14/15，1440→1920 之间整页不放大——同视口比同域其它页
+     少半像素档。基准值本就在本文件，档位覆写与它同处才是单一来源。 */
+}
+
+/* 1440px 中间档：文本档只有三级角色（SPEC §1），本档只覆写这三个 token。 */
+@media (min-width: 1440px) {
+  :root {
+    --mk-fs-micro: 12.5px;
+    --mk-fs-body: 14.5px;
+    --mk-fs-emphasis: 15.5px;
+    --mk-fs-metric: 27px;
+    --mk-fs-scale: calc(12.5 / 12);
+  }
+}
+
+/* 1920px 档（D4 补丁：最低标准 1920×1080 全屏时落在 1440 档，字号/间距偏小）。 */
+@media (min-width: 1920px) {
+  :root {
+    --mk-fs-micro: 13px;
+    --mk-fs-body: 15px;
+    --mk-fs-emphasis: 16px;
+    --mk-fs-metric: 28px;
+    --mk-fs-scale: calc(13 / 12);
+  }
+}
+
+/* 2560px+ 档：退除 CSS zoom 后的单轴温和字级阶梯，不再叠乘 zoom。 */
+@media (min-width: 2560px) {
+  :root {
+    /* 控件高度随字号同源抬一档：micro 14 的行盒 23.1 + 上下衬 → 40。
+       此前这一档只抬字号不抬高度，粗体 14px 挤在 28px 的页头按钮里被裁。 */
+    --mk-ctrl-h: 40px;
+    --mk-field-h: 46px;
+    --mk-fs-micro: 14px;
+    --mk-fs-body: 16px;
+    --mk-fs-emphasis: 17.5px;
+    --mk-fs-display: 26px;
+    --mk-fs-metric: 30px;
+    --mk-fs-scale: calc(14 / 12);
+    --mk-admin-fs-kpi: 28px;
+    --mk-admin-fs-page: 23px;
+    --mk-admin-fs-body: 14px;
+    --mk-admin-fs-aux: 13px;
+  }
+}
+
+/* 3400px+（4K@100%）：再抬一档。退除 zoom 后 4K 只落到 2560 档，
+   14/16px 在 3840 宽画布上明显偏小；这里用同一套单轴 token 放大，
+   不重新引入 zoom（避免坐标漂移与 1.2dppx 断崖）。 */
+/* 2026-12-13 全量审计 Batch 3：只看字号不够，4K@100% 的表格主行仍走
+   --mk-admin-fs-body 16px，比同屏角色正文 18px 还小一档，页面里同时出现
+   14 / 16 / 18 / 20 四个文本档。这里把 admin 两档并回角色档：
+   body 20 = 角色正文，aux 17 = 角色 micro；表格主行、表头、副文同一把尺。
+   控件高 46 / 表单高 52 已按 20px 行盒（30px）留足上下衬，无需再抬。 */
+@media (min-width: 3400px) {
+  :root {
+    --mk-ctrl-h: 46px;
+    --mk-field-h: 52px;
+    --mk-fs-micro: 17px;
+    --mk-fs-body: 20px;
+    --mk-fs-emphasis: 22px;
+    --mk-fs-display: 32px;
+    --mk-fs-metric: 38px;
+    --mk-fs-scale: calc(17 / 12);
+    --mk-admin-fs-kpi: 38px;
+    --mk-admin-fs-page: 30px;
+    --mk-admin-fs-body: 20px;
+    --mk-admin-fs-aux: 17px;
+  }
+}

@@ -5,15 +5,15 @@
  * 断言仍应比较「实际渲染尺寸」，而不是锁住某一种写法；本工具从 tokens.css /
  * main.css 读取 token 真实值，测试只表达语义（如 8px 间距、8px 控件圆角）。
  */
-import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { readCssBundle } from './cssBundle'
 
 const SOURCES = ['../styles/tokens.css', '../styles/main.css'] as const
 
 function loadTokens(): Record<string, string> {
   const map: Record<string, string> = {}
   for (const rel of SOURCES) {
-    const css = readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+    const css = readCssBundle(fileURLToPath(new URL(rel, import.meta.url)))
     for (const match of css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
       map[match[1]] = match[2].trim()
     }

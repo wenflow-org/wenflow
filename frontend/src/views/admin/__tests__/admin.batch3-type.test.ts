@@ -9,13 +9,14 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readDataFlowGraphSource } from '../../../test-utils/dataFlowGraphSource'
+import { readCssBundle } from '../../../test-utils/cssBundle'
 
 const root = process.cwd()
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
 
 describe('Batch 3 4K 字号', () => {
   it('3400+ 字号并回三角色档，admin body/aux 同源', () => {
-    const css = read('src/styles/main.css')
+    const css = readCssBundle(resolve(root, 'src/styles/main.css'))
     const block = css.match(/@media \(min-width: 3400px\) \{[\s\S]*?\n\}/)?.[0] ?? ''
     expect(block).toMatch(/--mk-fs-micro:\s*17px/)
     expect(block).toMatch(/--mk-fs-body:\s*20px/)

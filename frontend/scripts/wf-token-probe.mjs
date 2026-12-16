@@ -17,8 +17,8 @@
  * 加载顺序（Vite 内联 @import 后的真实源码顺序，后声明覆盖先声明）
  * --------------------------------------------------------------
  * 2026-12-16 Phase 3：admin-surface.css 与 admin-theme.css 已吸收进 main.css（两文件已删）。
- * 吸收位置等价：体系 B 别名 :root/[dark] 块落在 main.css 顶部 import 之后、mk :root 之前；
- * admin 壳层杂项（会话校验遮罩等）落在 main.css 末尾（原先 main.ts 在 main.css 后单独加载）。
+ * 2026-12-17：main.css 超 500 行棘轮后按原顺序拆为 main/part-01..03.css，入口仅保留 @import；
+ * 吸收的体系 B 别名在 part-01 顶部，admin 壳层杂项在 part-03 末尾，级联顺序保持不变。
  *
  *   1. tokens.css             :root            main.css 顶部 @import
  *   2. tokens.css             [dark] / .dark
@@ -66,8 +66,14 @@ const SOURCE_ORDER = [
   { file: 'design-system.css', scope: 'root' },
   { file: 'design-system.css', scope: 'dark' },
   { file: 'learning-components.css', scope: 'root' },
-  { file: 'main.css', scope: 'root' },
-  { file: 'main.css', scope: 'dark' },
+  // 2026-12-17：main.css 入口拆成 main/part-01..03.css 三个连续模块；
+  // 保持原模型「先全部 :root，再全部 dark」的顺序，避免拆分改变覆盖关系。
+  { file: 'main/part-01.css', scope: 'root' },
+  { file: 'main/part-02.css', scope: 'root' },
+  { file: 'main/part-03.css', scope: 'root' },
+  { file: 'main/part-01.css', scope: 'dark' },
+  { file: 'main/part-02.css', scope: 'dark' },
+  { file: 'main/part-03.css', scope: 'dark' },
 ]
 
 const ROOT_RE = /:root\s*\{/g

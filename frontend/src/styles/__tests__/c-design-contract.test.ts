@@ -333,7 +333,7 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
   it('旧令牌退场：62 个零引用旧定义不再回流到 main.css / design-system.css', () => {
     const retired = ["--color-primary-light","--mk-badge-virtual-bg","--mk-badge-virtual-fg","--mk-batchbar-danger-fg","--mk-batchbar-danger-hover-bg","--mk-graph-attempt-bg","--mk-graph-attempt-fail-bg","--mk-graph-bar-err-a","--mk-graph-bar-err-b","--mk-graph-bar-ok-a","--mk-graph-bar-ok-b","--mk-graph-bar-warn-a","--mk-graph-bar-warn-b","--mk-graph-blue-kind-ink","--mk-graph-chip-blue-bg","--mk-graph-down","--mk-graph-end-b","--mk-graph-err-ink","--mk-graph-err-strong-ink","--mk-graph-fact-bg","--mk-graph-journey-b","--mk-graph-line-soft","--mk-graph-notice-bg","--mk-graph-notice-ink","--mk-graph-notice-line","--mk-graph-pill-on-bg","--mk-graph-pills-bg","--mk-graph-pipe-bg","--mk-graph-row-hover-bg","--mk-graph-row-line","--mk-graph-row-open-bg","--mk-graph-start-b","--mk-graph-summary-bg","--mk-graph-track-bg","--mk-graph-verdict-bg","--mk-pre-fg","--mk-rec-core","--mk-rec-draft","--mk-rec-handler","--mk-rec-live","--mk-rec-synced","--mk-role-base-bg","--mk-role-base-line","--mk-role-bypass-bg","--mk-role-bypass-line","--mk-role-trigger-bg","--mk-role-trigger-line","--mk-role-trunk-bg","--mk-space-5","--mk-space-6","--mk-surface-deep","--mk-toast-error-bg","--mk-toast-error-fg","--mk-vl-avatar-0","--mk-vl-avatar-1","--mk-vl-avatar-2","--mk-vl-avatar-3","--mk-vl-avatar-4","--mk-vl-avatar-5","--mk-vl-avatar-6","--mk-vl-avatar-7","--text-disabled"];
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    const main = stripComments(read('styles/main.css'));
     const design = stripComments(readFileSync(resolve(SRC, 'styles/design-system.css'), 'utf8'));
     for (const t of retired) {
       const re = new RegExp('^[ \\t]*' + esc(t) + '\\s*:', 'm');
@@ -343,7 +343,7 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
   });
 
   it('半径族旧令牌全量退场：--mk-radius-* 不再定义，前端源码/测试不再引用', () => {
-    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    const main = stripComments(read('styles/main.css'));
     expect(main, 'main.css 仍定义 --mk-radius-* 别名').not.toMatch(/^[ \t]*--mk-radius-/m);
     const hits: string[] = [];
     const visit = (dir: string) => {
@@ -364,7 +364,7 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
   });
 
   it('阴影/动效族旧令牌全量退场：--mk-shadow-* / --mk-dur-* / --mk-ease-out 不再定义，前端不再引用', () => {
-    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    const main = stripComments(read('styles/main.css'));
     expect(main, 'main.css 仍定义阴影/动效旧别名').not.toMatch(/^[ \t]*--mk-(?:shadow|dur|ease)[-\w]*\s*:/m);
     const hits: string[] = [];
     const visit = (dir: string) => {
@@ -385,7 +385,7 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
   it('历史过渡样式文件退场：admin-surface / admin-theme 已吸收进 main.css，不再单独 import', () => {
     expect(existsSync(resolve(SRC, 'styles/admin-surface.css')), 'admin-surface.css 应已删除').toBe(false);
     expect(existsSync(resolve(SRC, 'styles/admin-theme.css')), 'admin-theme.css 应已删除').toBe(false);
-    const main = readFileSync(resolve(SRC, 'styles/main.css'), 'utf8');
+    const main = read('styles/main.css');
     expect(main, 'main.css 仍 @import admin-surface').not.toContain("@import './admin-surface.css'");
     expect(main, '体系 B 兼容映射未吸收').toContain('--bg-hover: #f6f9ff');
     expect(main, '暗色别名未成对吸收').toContain('--brand-soft: rgba(91, 141, 239, 0.16)');
