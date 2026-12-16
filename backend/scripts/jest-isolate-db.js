@@ -12,8 +12,14 @@
  * 把各库地址指到本进程专用的临时目录，一个 jest 进程一组库文件。库带迁移后的表结构但不带数据，
  * 与 CI「先 migrate deploy 再跑测试」同口径（有单测会真的查表，空库跑不过）。做法是迁移一次做成
  * 模板（node_modules/.cache，不入库），每个进程启动时拷贝一份；迁移文件一变，模板按内容指纹重建。
- * 需要带数据的真实库的测试要么是门控的集成测试（RUN_DB_INTEGRATION_TESTS=1，保持原行为），
- * 要么自建临时库。
+ * 需要带数据的真实库的测试要么是门控的集成测试，要么自建临时库。
+ *
+ * 集成测试默认安全（2026-12-16，T-02）：RUN_DB_INTEGRATION_TESTS=1 本身**不再**等于放行
+ * .env 主库（旧行为会让本地裸跑 npm run test:integration 直接打开 dev.db/system.db）。
+ * 现在 RUN=1 时也只有满足以下任一条件才 keep，否则仍隔离到进程临时库：
+ *   - 显式同时提供 DATABASE_URL 与 SYSTEM_DATABASE_URL，且两者都不是本地默认的
+ *     dev.db/system.db（例如 CI 的 ci-main.db/ci-system.db，或显式隔离库绝对路径）；
+ *   - 显式设置 ALLOW_DB_INTEGRATION_ON_MAIN=1（明确接受在 .env 主库上跑集成测试）。
  *
  * 日志目录同理（2026-12-06）：utils/logger.ts 在模块顶层就建目录、挂文件 transport，单测里的每条
  * warn/info 都会写进 backend/logs 的正式日志。正式日志 17.2 万行里有 5.0 万行不带请求上下文，其中
@@ -57,9 +63,38 @@ function toFileUrl(file) {
   return `file:${file.replace(/\\/g, '/')}`;
 }
 
+/** 本地默认开发库地址（.env 口径：主库 file:./dev.db，System 库 file:../system.db；含旧写法）。 */
+const DEFAULT_LOCAL_DEV_DB_URLS = new Set([
+  'file:./dev.db',
+  'file:dev.db',
+  'file:./prisma/dev.db',
+  'file:prisma/dev.db',
+  'file:../system.db',
+  'file:./system.db',
+  'file:system.db',
+  'file:./prisma/system.db',
+  'file:prisma/system.db',
+]);
+
+/** 纯判定：是否指向本地默认 dev.db/system.db（忽略查询串/反斜杠/大小写）。 */
+function isDefaultLocalDevDbUrl(value) {
+  const normalized = String(value ?? '').trim().replace(/\\/g, '/').split(/[?#]/, 1)[0].toLowerCase();
+  return normalized !== '' && DEFAULT_LOCAL_DEV_DB_URLS.has(normalized);
+}
+
 /** 纯决策：'isolate'（改指临时库）或 'keep'（调用方自己的地址，不动）。 */
 function decideDatabaseEnv(env) {
-  if (env.RUN_DB_INTEGRATION_TESTS === '1') return 'keep';
+  if (env.RUN_DB_INTEGRATION_TESTS === '1') {
+    // 显式 opt-in：明确接受在主库上跑集成测试
+    if (env.ALLOW_DB_INTEGRATION_ON_MAIN === '1') return 'keep';
+    const main = String(env.DATABASE_URL ?? '').trim();
+    const system = String(env.SYSTEM_DATABASE_URL ?? '').trim();
+    // 只给了一个地址时另一个仍会从 .env 落回主库：不满足“默认安全”，继续隔离
+    if (!main || !system) return 'isolate';
+    // 任一个仍指向本地默认 dev.db/system.db → 不 keep
+    if (isDefaultLocalDevDbUrl(main) || isDefaultLocalDevDbUrl(system)) return 'isolate';
+    return 'keep';
+  }
   if (env.DATABASE_URL !== undefined || env.SYSTEM_DATABASE_URL !== undefined) return 'keep';
   return 'isolate';
 }
@@ -200,6 +235,7 @@ module.exports = {
   DIR_PREFIX,
   SAME_PROCESS_TOLERANCE_MS,
   SCHEMAS,
+  isDefaultLocalDevDbUrl,
   decideDatabaseEnv,
   decideLogDirEnv,
   createIsolatedDatabaseEnv,

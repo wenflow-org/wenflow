@@ -71,6 +71,15 @@ export interface FinalizeSessionInput {
   confirmOpenQuestion?: boolean;
 }
 
+/**
+ * 收束后的学习者投影状态（2026-12-16，投影状态口径修复）。
+ * - not_started：会话尚未 completed（含 abandoned 等终态），本来就不会产生完成投影；
+ * - pending：会话已 completed，但完成事件尚未被学习者投影消费者落库；
+ * - completed：learner_evidence 已有该会话的完成事件行（证据投影与 learner_projections 在同一事务写入）。
+ * 注意：仅表示「投影是否已落库」，不表示 LLM 增强等异步扩展步骤是否完成。
+ */
+export type FinalizationProjectionStatus = 'not_started' | 'pending' | 'completed';
+
 function finalizationState(session: TeachingSessionRecord): SessionFinalizationState | null {
   const stored = getSessionFinalizationState(session.teachingState);
   if (stored) return stored;
@@ -307,7 +316,13 @@ export class SessionFinalizationService {
           input.sessionId,
           input.endReason || 'learner-abandoned',
         );
-        await resetTaskAfterEndOnly(abandonedSession?.taskId || session.taskId, abandonedSession?.userId || session.userId);
+        // 迟到 abandon 守卫（2026-12-16）：对已 completed/abandoned 的会话，abandonSessionFinalization
+        // 幂等返回原终态；此时不能再 resetTaskAfterEndOnly——它不是一次真正的「弃课收尾」，
+        // 否则可能把已结算任务（或重启后的 in_progress 任务）错误复位为 todo。
+        const wasTerminal = session.status === 'completed' || session.status === 'abandoned';
+        if (!wasTerminal && abandonedSession?.status === 'abandoned') {
+          await resetTaskAfterEndOnly(abandonedSession.taskId || session.taskId, abandonedSession.userId || session.userId);
+        }
         return this.completedResponse(abandonedSession, operationId, {
           // taskCompletion='skipped'（批 21，CRIT_METRICS_MISMATCH u04 reeval22 critical）：结算确实被
           // 跳过，对 abandon 课声称 completed 会让 runner trace 与 control 台账（taskCompleted=false）
@@ -527,11 +542,31 @@ export class SessionFinalizationService {
       finalization: state,
       wrapup: session.wrapup,
       advisory: session.advisory,
-      projectionStatus: session.status === 'completed' ? 'pending' : 'not_started'
+      projectionStatus: await this.resolveProjectionStatus(session)
     };
   }
 
-  private completedResponse(
+  /**
+   * 投影状态真实口径（2026-12-16）：旧实现把 completed 会话的 projectionStatus 恒写 'pending'，
+   * 收束 10 分钟后 DB 里投影/证据已落库仍返回 pending。现在以该会话的完成事件是否已进入
+   * learner_evidence（LearnerEvidenceProjector 与 learner_projections 同事务写入）为准；
+   * 读取失败时保守回落 pending（不误报 completed，也不影响收束响应）。
+   */
+  private async resolveProjectionStatus(session: TeachingSessionRecord): Promise<FinalizationProjectionStatus> {
+    if (session.status !== 'completed') return 'not_started';
+    try {
+      const projected = await prisma.learner_evidence.findFirst({
+        where: { sessionId: session.id, evidenceType: { in: ['lesson:completed', 'task:completed'] } },
+        select: { id: true }
+      });
+      return projected ? 'completed' : 'pending';
+    } catch (error) {
+      logger.warn('[SessionFinalization] 读取投影状态失败，按 pending 返回', { sessionId: session.id, error });
+      return 'pending';
+    }
+  }
+
+  private async completedResponse(
     session: TeachingSessionRecord,
     operationId: string,
     taskCompletion: { status: 'completed' | 'skipped'; alreadyCompleted: boolean }
@@ -552,7 +587,7 @@ export class SessionFinalizationService {
       lessonReport: parseSessionArtifacts(session.teachingState).lessonReport || null,
       advisory: session.advisory,
       reviewItems: [],
-      projectionStatus: 'pending' as const,
+      projectionStatus: await this.resolveProjectionStatus(session),
       finalization: finalizationState(session)
     };
   }

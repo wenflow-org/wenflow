@@ -15,6 +15,11 @@ const mockCompleteTask = jest.fn()
 const mockApplyWarmupExtractionForSession = jest.fn()
 const mockEnqueueReviewCompletedEvent = jest.fn()
 const mockRecordDistressAbandonEvidence = jest.fn()
+const mockPrisma = {
+  teaching_sessions: { count: jest.fn() },
+  subtasks: { updateMany: jest.fn() },
+  learner_evidence: { findFirst: jest.fn() },
+}
 
 jest.mock('../TeachingSessionRepository', () => ({
   FinalizationOperationError: class FinalizationOperationError extends Error {},
@@ -36,6 +41,7 @@ jest.mock('../warmup-writeback', () => ({
   applyWarmupExtractionForSession: mockApplyWarmupExtractionForSession,
   enqueueReviewCompletedEvent: mockEnqueueReviewCompletedEvent,
 }))
+jest.mock('../../../config/database', () => ({ __esModule: true, default: mockPrisma }))
 
 import { SessionFinalizationService } from '../SessionFinalizationService'
 
@@ -79,6 +85,9 @@ describe('SessionFinalizationService', () => {
     mockApplyWarmupExtractionForSession.mockResolvedValue(undefined)
     mockEnqueueReviewCompletedEvent.mockResolvedValue(undefined)
     mockRecordDistressAbandonEvidence.mockResolvedValue(undefined)
+    mockPrisma.teaching_sessions.count.mockResolvedValue(0)
+    mockPrisma.subtasks.updateMany.mockResolvedValue({ count: 0 })
+    mockPrisma.learner_evidence.findFirst.mockResolvedValue(null)
   })
 
   it('任务完成失败时只标记 taskCompletion 失败，不调用 Wrapup', async () => {
@@ -520,6 +529,9 @@ describe('SessionFinalizationService', () => {
       sessionId: 'session-1',
       endReason: 'learner-abandoned',
     })
+    // 真正的 abandon（active → abandoned）仍要复位任务；迟到终态才跳过
+    expect(mockPrisma.teaching_sessions.count).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.subtasks.updateMany).toHaveBeenCalledTimes(1)
   })
 
   it('路径调整的一键清场（operationId=abandon:）不落弃课控制信号', async () => {
@@ -557,6 +569,30 @@ describe('SessionFinalizationService', () => {
     expect(result.status).toBe('completed')
     const payload = result as Extract<typeof result, { status: 'completed' }>
     expect(payload.session.status).toBe('completed')
+    // 迟到 abandon 守卫：已 completed 会话不再 resetTaskAfterEndOnly（不查开放会话、不复位任务）
+    expect(mockPrisma.teaching_sessions.count).not.toHaveBeenCalled()
+    expect(mockPrisma.subtasks.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('已 abandoned 会话再次迟到 learner-abandoned beacon：幂等返回，不重复复位任务', async () => {
+    const alreadyAbandoned = completedSession({ status: 'abandoned', wrapup: null, revision: 6 })
+    mockRepository.assertOwnership.mockResolvedValue(alreadyAbandoned)
+    mockRepository.abandonSessionFinalization.mockResolvedValue(alreadyAbandoned)
+
+    const result = await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end:session-1:6',
+      revision: 6,
+      endReason: 'learner-abandoned',
+    })
+
+    expect(mockRecordDistressAbandonEvidence).not.toHaveBeenCalled()
+    expect(mockPrisma.teaching_sessions.count).not.toHaveBeenCalled()
+    expect(mockPrisma.subtasks.updateMany).not.toHaveBeenCalled()
+    const payload = result as Extract<typeof result, { status: 'completed' }>
+    expect(payload.session.status).toBe('abandoned')
   })
 
   it('complete_review：正常收束 → 复习结果入队 review:completed（路径逐字不变）', async () => {
@@ -880,5 +916,66 @@ describe('SessionFinalizationService', () => {
     })
 
     expect(mockCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ actualMinutes: 7 }))
+  })
+
+  // ── 投影状态真实口径（2026-12-16）──────────────────────────────────────────
+  it('getStatus：completed 且完成事件已落 learner_evidence → projectionStatus=completed', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(completedSession({ status: 'completed', revision: 6 }))
+    mockPrisma.learner_evidence.findFirst.mockResolvedValue({ id: 'lev_evt_lesson_completed_session-1' })
+
+    const result = await service.getStatus('session-1', 'user-1')
+
+    expect(result.projectionStatus).toBe('completed')
+    expect(mockPrisma.learner_evidence.findFirst).toHaveBeenCalledWith({
+      where: { sessionId: 'session-1', evidenceType: { in: ['lesson:completed', 'task:completed'] } },
+      select: { id: true },
+    })
+  })
+
+  it('getStatus：completed 但投影尚未落库 → projectionStatus=pending', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(completedSession({ status: 'completed', revision: 6 }))
+    mockPrisma.learner_evidence.findFirst.mockResolvedValue(null)
+
+    const result = await service.getStatus('session-1', 'user-1')
+
+    expect(result.projectionStatus).toBe('pending')
+  })
+
+  it('getStatus：投影查询失败时保守回落 pending，不让状态接口报错', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(completedSession({ status: 'completed', revision: 6 }))
+    mockPrisma.learner_evidence.findFirst.mockRejectedValue(new Error('db down'))
+
+    const result = await service.getStatus('session-1', 'user-1')
+
+    expect(result.projectionStatus).toBe('pending')
+  })
+
+  it('getStatus：未 completed 的会话 projectionStatus=not_started，且不查询证据表', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(completedSession({ status: 'abandoned', wrapup: null, revision: 6 }))
+
+    const result = await service.getStatus('session-1', 'user-1')
+
+    expect(result.projectionStatus).toBe('not_started')
+    expect(mockPrisma.learner_evidence.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('finalize 响应：completed 会话投影已落库时返回 completed，而非恒 pending', async () => {
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'end-op', revision: 5 })
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(completedSession({ status: 'completed', revision: 5 }))
+    mockPrisma.learner_evidence.findFirst.mockResolvedValue({ id: 'lev_evt_lesson_completed_session-1' })
+
+    const result = await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end-op',
+      revision: 4,
+      endReason: 'manual-end',
+    })
+
+    const payload = result as Extract<typeof result, { status: 'completed' }>
+    expect(payload.projectionStatus).toBe('completed')
   })
 })

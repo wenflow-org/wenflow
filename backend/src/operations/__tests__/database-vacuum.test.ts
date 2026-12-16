@@ -24,7 +24,28 @@ async function createBloatyDatabase(filePath: string): Promise<void> {
   }
 }
 
+/**
+ * 钩子超时（2026-12-16，T-01）：beforeAll 要串行造 3 个 4000 行再清空的 SQLite 库，
+ * 全量并发跑（其它 agent 的后端/Vite/测试同时占用磁盘与 CPU）时实测会超过 jest 默认 10s，
+ * 导致 6 条用例级联超时并让 afterAll 的 rm 撞上 EBUSY。这里只给本 suite 的钩子充足预算
+ * （60s），不改全项目默认 timeout；清理改为退避重试，减少 Windows 句柄未释放的残留。
+ */
+const VACUUM_HOOK_TIMEOUT_MS = 60_000;
+
+async function removeTempRoot(root: string): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      await rm(root, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 9) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
 describe('database-vacuum', () => {
+  jest.setTimeout(VACUUM_HOOK_TIMEOUT_MS);
   let tempRoot: string;
   let mainPath: string;
   let systemPath: string;
@@ -43,13 +64,13 @@ describe('database-vacuum', () => {
     envBackup.SYSTEM_DATABASE_URL = process.env.SYSTEM_DATABASE_URL;
     process.env.DATABASE_URL = `file:${mainPath}`;
     process.env.SYSTEM_DATABASE_URL = `file:${systemPath}`;
-  });
+  }, VACUUM_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     process.env.DATABASE_URL = envBackup.DATABASE_URL;
     process.env.SYSTEM_DATABASE_URL = envBackup.SYSTEM_DATABASE_URL;
-    await rm(tempRoot, { recursive: true, force: true });
-  });
+    await removeTempRoot(tempRoot);
+  }, VACUUM_HOOK_TIMEOUT_MS);
 
   it('spaceReport 识别碎片（freelist > 0）', async () => {
     const { databaseSpaceStatus } = await import('../database-vacuum');

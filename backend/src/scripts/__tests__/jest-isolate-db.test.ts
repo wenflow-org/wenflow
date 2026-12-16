@@ -4,7 +4,7 @@ import path from 'path';
 
 /**
  * jest 库地址隔离的口径（backend/scripts/jest-isolate-db.js，见其头部注释）。
- * 决策的三条分支各对应一个真实调用方：本地裸跑 jest、CI 预设 ci-*.db、门控的 DB 集成测试。
+ * 决策分支对应真实调用方：本地裸跑 jest、CI 预设 ci-*.db、门控的 DB 集成测试（默认安全隔离）。
  * apply / claim / ensure 用注入的 env 对象、临时目录和迁移函数，不碰本进程的 process.env、
  * 真实临时目录和真实迁移模板。
  */
@@ -88,9 +88,49 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       expect(isolateDb.decideDatabaseEnv({ SYSTEM_DATABASE_URL: 'file:./ci-system.db' })).toBe('keep');
     });
 
-    it('门控的 DB 集成测试保持原行为；只认 RUN_DB_INTEGRATION_TESTS=1，与门控条件一致', () => {
-      expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: '1' })).toBe('keep');
+    it('门控集成测试默认也隔离：RUN_DB_INTEGRATION_TESTS=1 本身不再放行 .env 主库', () => {
+      expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: '1' })).toBe('isolate');
       expect(isolateDb.decideDatabaseEnv({ RUN_DB_INTEGRATION_TESTS: 'true' })).toBe('isolate');
+      // 显式指向本地默认 dev.db / system.db 仍不放行（防手滑把 .env 值带进来）
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./dev.db',
+        SYSTEM_DATABASE_URL: 'file:../system.db'
+      })).toBe('isolate');
+      // 只给一个地址：另一个仍会落回 .env 主库，不满足默认安全
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db'
+      })).toBe('isolate');
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./dev.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      })).toBe('isolate');
+    });
+
+    it('门控集成测试仅在显式非默认库或 ALLOW_DB_INTEGRATION_ON_MAIN=1 时保留', () => {
+      // CI：workflow 级 env 预置 ci-*.db
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      })).toBe('keep');
+      // 显式隔离库绝对路径（本轮审计的 isolated-db 用法）
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:E:/audit/isolated-db/main.db',
+        SYSTEM_DATABASE_URL: 'file:E:/audit/isolated-db/system.db'
+      })).toBe('keep');
+      // 明确 opt-in 才允许在主库上跑
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        ALLOW_DB_INTEGRATION_ON_MAIN: '1'
+      })).toBe('keep');
+      expect(isolateDb.decideDatabaseEnv({
+        RUN_DB_INTEGRATION_TESTS: '1',
+        ALLOW_DB_INTEGRATION_ON_MAIN: 'true'
+      })).toBe('isolate');
     });
   });
 
@@ -283,6 +323,31 @@ describe('jest 库地址隔离（jest-isolate-db）', () => {
       expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => { throw new Error('must not run'); } })).toBe(false);
       expect(env).toEqual({ DATABASE_URL: 'file:./ci-main.db', SYSTEM_DATABASE_URL: 'file:./ci-system.db' });
       expect(fs.readdirSync(tmpBase)).toEqual([]);
+    });
+
+    it('RUN_DB_INTEGRATION_TESTS=1 但未提供显式非默认库：行为上真的落到临时库（不触主库）', () => {
+      const templateDir = fs.mkdtempSync(path.join(tmpBase, 'template-'));
+      for (const { file } of isolateDb.SCHEMAS) fs.writeFileSync(path.join(templateDir, file), 'migrated');
+      const env: Record<string, string | undefined> = { RUN_DB_INTEGRATION_TESTS: '1' };
+
+      expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => templateDir })).toBe(true);
+      const dir = path.join(tmpBase, `${isolateDb.DIR_PREFIX}${process.pid}`);
+      expect(env.DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/main.db`);
+      expect(env.SYSTEM_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/system.db`);
+      expect(env.TELEMETRY_DATABASE_URL).toBe(`file:${dir.replace(/\\/g, '/')}/telemetry.db`);
+      expect(env.DATABASE_URL).not.toContain('dev.db');
+    });
+
+    it('RUN_DB_INTEGRATION_TESTS=1 + ci-*.db：保留调用方地址', () => {
+      const env: Record<string, string | undefined> = {
+        RUN_DB_INTEGRATION_TESTS: '1',
+        DATABASE_URL: 'file:./ci-main.db',
+        SYSTEM_DATABASE_URL: 'file:./ci-system.db'
+      };
+
+      expect(isolateDb.applyDatabaseEnv(env, { tmpBase, ensureTemplate: () => { throw new Error('must not run'); } })).toBe(false);
+      expect(env.DATABASE_URL).toBe('file:./ci-main.db');
+      expect(env.SYSTEM_DATABASE_URL).toBe('file:./ci-system.db');
     });
   });
 

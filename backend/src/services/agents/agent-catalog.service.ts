@@ -22,7 +22,9 @@ type AgentCatalog = Record<string, AgentCatalogRecord>;
 
 export const OFFICIAL_AGENT_DEFINITIONS: AgentDefinition[] = getOfficialAgentDefinitionsForUsers();
 
-const catalogPath = path.join(__dirname, '../../config/agent-catalog.json');
+// 目录文件在包根 config/（backend/config/agent-catalog.json）：src/services/agents 与
+// dist/services/agents 都要上三级才到 backend；上两级会落到 src/config 或 dist/config（F-02）。
+const catalogPath = path.join(__dirname, '../../../config/agent-catalog.json');
 
 function buildDefaultCatalog(): AgentCatalog {
   const now = new Date().toISOString();

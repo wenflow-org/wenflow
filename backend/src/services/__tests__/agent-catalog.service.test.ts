@@ -1,3 +1,6 @@
+import { existsSync } from 'fs'
+import path from 'path'
+
 const readFile = jest.fn()
 const writeFile = jest.fn()
 
@@ -26,6 +29,10 @@ describe('agent-catalog：BOM 容错与失败留痕', () => {
     const catalog = await getAgentCatalog()
 
     expect(catalog['fake-agent']).toEqual(record)
+    // F-02：必须读包根 backend/config/agent-catalog.json（不是 src/config 或 dist/config）
+    const expectedPath = path.resolve(__dirname, '..', '..', '..', 'config', 'agent-catalog.json')
+    expect(readFile).toHaveBeenCalledWith(expectedPath, 'utf-8')
+    expect(existsSync(expectedPath)).toBe(true)
   })
 
   it('损坏的 JSON 不抛错，回退默认目录但记录错误（不再静默）', async () => {
