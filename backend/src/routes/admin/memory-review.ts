@@ -70,12 +70,12 @@ const memoryReviewSelectionBodySchema = z.object({
   canonicals: z.array(z.unknown()).optional(),
   ambiguous: z.array(z.unknown()).optional(),
   drops: z.array(z.unknown()).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* rollback：只消费 canonicals。 */
 const memoryReviewRollbackBodySchema = z.object({
   canonicals: z.array(z.unknown()).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 到期清单预览的可排序键（与界面列一一对应：记忆强度 / 掌握 / 提取次数 / 到期） */
 const DUE_SORT_KEYS = ['retention', 'mastery', 'extractions', 'due'] as const;

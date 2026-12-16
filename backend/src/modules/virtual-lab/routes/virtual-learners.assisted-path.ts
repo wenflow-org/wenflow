@@ -18,7 +18,7 @@ import { AppError, NotFoundError, isAppError } from '../../../core/app-error';
 /** POST /sessions/:sessionId/accept-path 请求体：force=true 才强制接受（缺省/其他值保持原行为）。 */
 const acceptPathBodySchema = z.object({
   force: z.boolean().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerAssistedPathRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L2696–L3164 =====

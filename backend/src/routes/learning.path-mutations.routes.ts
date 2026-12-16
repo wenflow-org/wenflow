@@ -77,7 +77,7 @@ import { asErrorLike } from '../modules/virtual-lab/vlab-types';
  */
 const pathRetryBodySchema = z.object({
   sourceConversationId: z.string().max(200).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 const pathRegenerateBodySchema = z.object({
   sourceConversationId: z.string().max(200).optional(),
@@ -85,17 +85,17 @@ const pathRegenerateBodySchema = z.object({
   mode: z.enum(['rebuild-all']).optional(),
   fromStageNumber: z.number().int().positive().optional(),
   clearedSessionIds: z.array(z.string().max(200)).max(200).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 const abandonOpenSessionsBodySchema = z.object({
   fromStageNumber: z.number().int().positive().optional(),
   stageNumber: z.number().int().positive().optional(),
   sessionIds: z.array(z.string().max(200)).max(200).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 const replanRollbackBodySchema = z.object({
   snapshotId: z.string().trim().max(200).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerLearningPathMutationRoutes(router: express.Router): void {
 router.patch('/paths/:pathId/retry', validateBody(pathRetryBodySchema), async (req, res, next) => {

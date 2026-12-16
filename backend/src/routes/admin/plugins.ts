@@ -22,13 +22,12 @@ const router = Router();
  */
 const pluginProviderConfigBodySchema = z.object({
   providers: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 插件启停：enabled 必须是布尔值（与原 400 文案一致）。 */
 const pluginToggleBodySchema = z.object({
   enabled: z.boolean({
-    required_error: 'enabled 必须是布尔值',
-    invalid_type_error: 'enabled 必须是布尔值',
+    error: (iss) => (iss.input === undefined ? 'enabled 必须是布尔值' : 'enabled 必须是布尔值'),
   }),
 }).passthrough();
 

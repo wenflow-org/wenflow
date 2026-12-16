@@ -48,7 +48,7 @@ const createUserBodySchema = z.object({
   email: z.string().min(1, 'email、password、name 为必填项'),
   password: z.string().min(1, 'email、password、name 为必填项'),
   name: z.string().min(1, 'email、password、name 为必填项'),
-  role: z.enum(['user', 'admin'], { errorMap: () => ({ message: 'role 仅支持 user / admin' }) }).default('user'),
+  role: z.enum(['user', 'admin'], { error: 'role 仅支持 user / admin' }).default('user'),
   currentLevel: z.string().default('beginner'),
   xp: z.coerce.number().default(0),
   isAdmin: z.union([z.boolean(), z.string(), z.number()]).optional(),
@@ -62,7 +62,7 @@ const updateUserBodySchema = z.object({
   currentLevel: z.string().optional(),
   xp: z.coerce.number().optional(),
   password: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 // 批量删除：1-100 个用户 ID 字符串。
 const batchDeleteUsersBodySchema = z.object({
@@ -74,7 +74,7 @@ const batchDeleteUsersBodySchema = z.object({
 
 // 兼容旧接口：角色只能是 admin / user。
 const updateUserRoleBodySchema = z.object({
-  role: z.enum(['admin', 'user'], { errorMap: () => ({ message: 'role 仅支持 admin 或 user' }) }),
+  role: z.enum(['admin', 'user'], { error: 'role 仅支持 admin 或 user' }),
 }).passthrough();
 
 function validatePasswordRule(password: string): string | null {

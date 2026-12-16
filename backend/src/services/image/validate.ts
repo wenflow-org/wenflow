@@ -23,44 +23,44 @@ const MAX_N = 4;
 const imageRequestSchema = z
   .object({
     prompt: z
-      .string({ required_error: 'prompt 必填', invalid_type_error: 'prompt 必须是字符串' })
+      .string({ error: (iss) => (iss.input === undefined ? 'prompt 必填' : 'prompt 必须是字符串') })
       .trim()
       .min(1, 'prompt 不能为空')
       .max(MAX_PROMPT_CHARS, `prompt 不能超过 ${MAX_PROMPT_CHARS} 个字符`),
     model: z
-      .string({ invalid_type_error: 'model 必须是字符串' })
+      .string({ error: 'model 必须是字符串' })
       .trim()
       .min(1, 'model 不能为空')
       .max(128, 'model 不能超过 128 个字符')
       .optional(),
     size: z
-      .string({ invalid_type_error: 'size 必须是字符串' })
+      .string({ error: 'size 必须是字符串' })
       .trim()
       .regex(/^([1-4]K|\d{2,5}x\d{2,5})$/i, 'size 必须是档位 1K/2K/3K/4K 或形如 1024x1024')
       .optional(),
     ratio: z
       .enum(IMAGE_RATIOS, {
-        errorMap: () => ({ message: 'ratio 仅支持 1:1/3:4/4:3/16:9/9:16/2:3/3:2/21:9' }),
+        error: 'ratio 仅支持 1:1/3:4/4:3/16:9/9:16/2:3/3:2/21:9',
       })
       .optional(),
     n: z
-      .number({ invalid_type_error: 'n 必须是数字' })
+      .number({ error: 'n 必须是数字' })
       .int('n 必须是整数')
       .min(1, 'n 不能小于 1')
       .max(MAX_N, `n 不能超过 ${MAX_N}`)
       .optional(),
     responseFormat: z
       .enum(['url', 'b64_json'], {
-        errorMap: () => ({ message: 'responseFormat 仅支持 url 或 b64_json' }),
+        error: 'responseFormat 仅支持 url 或 b64_json',
       })
       .optional(),
     purpose: z
-      .string({ invalid_type_error: 'purpose 必须是字符串' })
+      .string({ error: 'purpose 必须是字符串' })
       .trim()
       .max(2000, 'purpose 不能超过 2000 个字符')
       .optional(),
-  })
-  .strict('文生图参数包含不支持的字段');
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? '文生图参数包含不支持的字段' : undefined })
+  .strict();
 
 /** 校验并归一化；不合法时抛 ImageError('IMAGE_REQUEST_INVALID') */
 export function normalizeImageRequest(input: ImageRequest): ImageRequest {

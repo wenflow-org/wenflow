@@ -52,18 +52,17 @@ const updateSkillModelConfigBodySchema = z.object({
   thinkingMode: z.unknown().optional(),
   reasoningEffort: z.unknown().optional(),
   endpoint: z.string({
-    required_error: ENDPOINT_TYPE_MESSAGE,
-    invalid_type_error: ENDPOINT_TYPE_MESSAGE,
+    error: (iss) => (iss.input === undefined ? ENDPOINT_TYPE_MESSAGE : ENDPOINT_TYPE_MESSAGE),
   }).nullable().optional(),
   apiKey: z.unknown().optional(),
   paramOverrides: z.unknown().optional(),
-  requestTimeoutMs: z.number({ invalid_type_error: REQUEST_TIMEOUT_MESSAGE })
+  requestTimeoutMs: z.number({ error: REQUEST_TIMEOUT_MESSAGE })
     .int(REQUEST_TIMEOUT_MESSAGE)
     .min(10_000, REQUEST_TIMEOUT_MESSAGE)
     .max(300_000, REQUEST_TIMEOUT_MESSAGE)
     .nullable()
     .optional(),
-  maxLogicalRetries: z.number({ invalid_type_error: MAX_LOGICAL_RETRIES_MESSAGE })
+  maxLogicalRetries: z.number({ error: MAX_LOGICAL_RETRIES_MESSAGE })
     .int(MAX_LOGICAL_RETRIES_MESSAGE)
     .min(0, MAX_LOGICAL_RETRIES_MESSAGE)
     .max(2, MAX_LOGICAL_RETRIES_MESSAGE)
@@ -72,7 +71,7 @@ const updateSkillModelConfigBodySchema = z.object({
   enabled: z.unknown().optional(),
   temperature: z.unknown().optional(),
   maxTokens: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** endpoint 必须带 scheme（executor.resolveChatCompletionsUrl 才能拼出合法 URL） */
 function hasValidScheme(endpoint: string): boolean {

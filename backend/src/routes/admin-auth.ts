@@ -133,7 +133,7 @@ router.post('/login', adminLoginRateLimitMiddleware, validateBody(loginBodySchem
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      next(new BadRequestError(error.errors[0].message));
+      next(new BadRequestError(error.issues[0].message));
       return;
     }
     if (isAppError(error)) {

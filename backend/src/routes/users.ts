@@ -59,19 +59,18 @@ const router = express.Router();
  * 请求体本身可缺省，用 default({}) 保持空体可继续（不做任何更新）。
  */
 const userProfileBodySchema = z.object({
-  name: z.string({ invalid_type_error: 'name 必须为字符串' })
+  name: z.string({ error: 'name 必须为字符串' })
     .trim()
     .min(1, 'name 不能为空')
     .max(64, 'name 不能超过 64 字符')
     .regex(/^[\p{L}\p{N}_-]+$/u, '用户名仅支持字母、数字、下划线和连字符')
     .optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /me/deactivate：password 必须是字符串；为空与密码比对仍由 handler 判定。 */
 const userDeactivateBodySchema = z.object({
   password: z.string({
-    required_error: '请输入密码以确认注销',
-    invalid_type_error: '请输入密码以确认注销'
+    error: (iss) => (iss.input === undefined ? '请输入密码以确认注销' : '请输入密码以确认注销')
   })
 }).passthrough();
 

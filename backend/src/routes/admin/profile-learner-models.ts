@@ -24,7 +24,7 @@ router.use(authMiddleware);
 const recomputeLearnerModelBodySchema = z.object({
   pathId: z.unknown().optional(),
   scope: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 interface DomainEvidencePayload {
   stageNumbers?: unknown;

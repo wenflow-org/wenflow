@@ -70,7 +70,7 @@ const modelProbeBodySchema = z.object({
   reasoningEffort: z.string().optional(),
   testInput: z.string().optional(),
   timeoutMs: z.coerce.number().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerSkillDiagnosticRoutes(router: Router): void {
 /**

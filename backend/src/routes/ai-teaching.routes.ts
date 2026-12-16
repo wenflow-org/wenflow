@@ -96,14 +96,13 @@ import { AppError, ValidationError, isAppError } from '../core/app-error';
  *   actualMinutes 范围）仍留在 handler，避免改变既有错误码/文案。
  */
 const teachingRevisionSchema = z.number({
-  required_error: '缺少有效的课堂 revision',
-  invalid_type_error: '缺少有效的课堂 revision'
+  error: (iss) => (iss.input === undefined ? '缺少有效的课堂 revision' : '缺少有效的课堂 revision')
 }).int('缺少有效的课堂 revision').min(0, '缺少有效的课堂 revision');
 
 const startTeachingSessionBodySchema = z.object({
   // 闭卷模式开关：仅显式 false 生效；缺省/其它值沿用「允许联网补充」
   allowWebSupplement: z.boolean().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 const pauseTeachingSessionBodySchema = z.object({
   // 非 'pagehide' / 'hidden' 一律回落 'manual'
@@ -118,8 +117,7 @@ const resumeTeachingSessionBodySchema = z.object({
 const advisoryResponseBodySchema = z.object({
   // 白名单仍由 handler 用 ADVISORY_RESPONSE_ACTIONS 判定（INVALID_ADVISORY_ACTION）
   action: z.string({
-    required_error: '无效的建议处置动作',
-    invalid_type_error: '无效的建议处置动作'
+    error: (iss) => (iss.input === undefined ? '无效的建议处置动作' : '无效的建议处置动作')
   })
 }).passthrough();
 
@@ -129,7 +127,7 @@ const resetTeachingSessionBodySchema = z.object({
 
 const teachingMessageBodySchema = z.object({
   // message 与 images 至少一项非空：联合判定与 400 文案仍由 handler 产出
-  message: z.string({ invalid_type_error: '缺少消息内容' }).optional(),
+  message: z.string({ error: '缺少消息内容' }).optional(),
   meta: z.unknown().optional(),
   images: z.array(z.unknown()).optional(),
   revision: teachingRevisionSchema
@@ -159,11 +157,11 @@ const endTeachingSessionBodySchema = z.object({
 
 const finalizeTeachingSessionBodySchema = z.object({
   action: z.enum(['end_only', 'complete_task', 'complete_review'], {
-    errorMap: () => ({ message: '缺少有效的 Finalization action' })
+    error: '缺少有效的 Finalization action'
   }),
-  actualMinutes: z.number({ invalid_type_error: 'actualMinutes 无效' })
+  actualMinutes: z.number({ error: 'actualMinutes 无效' })
     .finite('actualMinutes 无效').min(0, 'actualMinutes 无效').optional(),
-  subjectiveDifficulty: z.number({ invalid_type_error: 'subjectiveDifficulty 无效' })
+  subjectiveDifficulty: z.number({ error: 'subjectiveDifficulty 无效' })
     .finite('subjectiveDifficulty 无效').min(1, 'subjectiveDifficulty 无效')
     .max(10, 'subjectiveDifficulty 无效').optional(),
   reason: z.string().optional(),

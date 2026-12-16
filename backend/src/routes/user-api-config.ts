@@ -38,20 +38,20 @@ const router = express.Router();
  */
 const userApiConfigBodySchema = z.object({
   endpoint: z.union([z.string(), z.null()], {
-    invalid_type_error: 'endpoint 必须是字符串或 null'
+    error: 'endpoint 必须是字符串或 null'
   }).optional(),
   apiKey: z.string().nullable().optional(),
   chatModel: z.string().nullable().optional(),
   reasoningModel: z.string().nullable().optional(),
   enabled: z.boolean().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /models、POST /test 请求体：endpoint 必填性/连通性由 handler 判定（含业务文案），此处只约束类型。 */
 const userApiConfigProbeBodySchema = z.object({
   endpoint: z.string().optional(),
   apiKey: z.string().nullable().optional(),
   model: z.string().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /**
  * 已下线模型回显归一（2026-10-19 用户拍板清理）：库里存量配置可能仍存 deepseek-v4-flash/pro，

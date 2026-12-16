@@ -24,13 +24,13 @@ const devtoolsAdvanceTimeBodySchema = z.object({
   userId: optionalTrimmedString,
   days: z.coerce.number().catch(1).transform((value) => Math.max(1, Math.min(365, Math.round(value)))),
   pathId: optionalTrimmedString,
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* 死信重放：eventType 可选非空字符串；force 只有显式 true 才生效（其余一律 false）。 */
 const devtoolsOutboxRequeueBodySchema = z.object({
   eventType: optionalTrimmedString,
   force: z.preprocess((value) => value === true, z.boolean()),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 router.post('/advance-time', validateBody(devtoolsAdvanceTimeBodySchema), async (req: Request, res: Response, next) => {
   try {

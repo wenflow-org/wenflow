@@ -86,14 +86,12 @@ const GOAL_INPUT_MAX_CHARS = 4096;
 const goalStartBodySchema = z.object({
   input: z.object({
     text: z.string({
-      required_error: '学习目标不能为空',
-      invalid_type_error: '学习目标不能为空'
+      error: (iss) => (iss.input === undefined ? '学习目标不能为空' : '学习目标不能为空')
     }).trim()
       .min(1, '学习目标不能为空')
       .max(GOAL_INPUT_MAX_CHARS, `学习目标不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
   }, {
-    required_error: '学习目标不能为空',
-    invalid_type_error: '学习目标不能为空'
+    error: (iss) => (iss.input === undefined ? '学习目标不能为空' : '学习目标不能为空')
   }).passthrough(),
   contextMode: z.string().optional(),
   materialIds: z.array(z.unknown()).optional(),
@@ -103,14 +101,12 @@ const goalStartBodySchema = z.object({
 const goalReplyBodySchema = z.object({
   input: z.object({
     text: z.string({
-      required_error: '回复内容不能为空',
-      invalid_type_error: '回复内容不能为空'
+      error: (iss) => (iss.input === undefined ? '回复内容不能为空' : '回复内容不能为空')
     }).trim()
       .min(1, '回复内容不能为空')
       .max(GOAL_INPUT_MAX_CHARS, `回复内容不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`)
   }, {
-    required_error: '回复内容不能为空',
-    invalid_type_error: '回复内容不能为空'
+    error: (iss) => (iss.input === undefined ? '回复内容不能为空' : '回复内容不能为空')
   }).passthrough(),
   contextMode: z.string().optional(),
   confirmProposal: z.boolean().optional(),
@@ -120,8 +116,7 @@ const goalReplyBodySchema = z.object({
 
 const goalRegenerateBodySchema = z.object({
   adjustments: z.string({
-    required_error: '补充内容不能为空',
-    invalid_type_error: '补充内容不能为空'
+    error: (iss) => (iss.input === undefined ? '补充内容不能为空' : '补充内容不能为空')
   }).trim()
     .min(1, '补充内容不能为空')
     .max(GOAL_INPUT_MAX_CHARS, `调整说明不能超过 ${GOAL_INPUT_MAX_CHARS} 字符`),

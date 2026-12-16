@@ -121,13 +121,13 @@ const userMcpProviderBodySchema = z.object({
 const userMcpTestConnectionBodySchema = z.object({
   endpoint: z.string().optional(),
   apiKey: z.string().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 const userMcpToolExecuteBodySchema = z.object({
   // params 的「必须是对象」判定仍由 capability runtime（MCP_TOOL_PARAMS_INVALID）负责；
   // 无请求体时按原语义等价于 params 缺省（{}），故 default({})
   params: z.unknown().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 // 获取用户 MCP 配置
 router.get('/', async (req, res, next) => {

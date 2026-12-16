@@ -32,7 +32,7 @@ const accessGrantBodySchema = z.object({
   purpose: z.string().trim().max(MAX_PURPOSE_CHARS, 'purpose 过长（最多 200 字符）').optional(),
   expiresAt: z.string().optional(),
   expiresInMinutes: z.coerce.number().positive('expiresAt 格式无效').optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 function normalizeProjectionScope(value: unknown): 'dashboard' | 'full' {
   // 安全加固：用户自建 grant 仅允许 dashboard 范围；full 仅管理员可授予

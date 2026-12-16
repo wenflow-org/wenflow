@@ -227,24 +227,24 @@ const generatePersonaBodySchema = z.object({
   candidatePersonas: z.unknown().optional(),
   existingPersonaSeed: z.unknown().optional(),
   sampleType: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /:id/materials：materials 非空校验（400 文案）保留在 handler，元素形状由 attachMaterials 处理。 */
 const materialsBodySchema = z.object({
   materials: z.array(z.unknown()).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /:id/draft-stories：sampleType/direction 均可选。 */
 const draftStoriesBodySchema = z.object({
   sampleType: z.string().optional(),
   direction: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /:id/generate-story：后台生成同样只接受 sampleType/direction。 */
 const generateStoryBodySchema = z.object({
   sampleType: z.string().optional(),
   direction: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** PUT /:id/stories/:storyIndex：所有字段可选，类型守卫与预算范围 400 文案保留在 handler。 */
 const updateStoryBodySchema = z.object({
@@ -255,7 +255,7 @@ const updateStoryBodySchema = z.object({
   pressurePoints: z.array(z.unknown()).optional(),
   problemKnowledge: z.unknown().optional(),
   budget: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /**
  * 管理端故事生成 handler（durable followup 泳道）。

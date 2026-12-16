@@ -80,11 +80,11 @@ const scaffoldSkillBodySchema = z.object({
 const skillTestBodySchema = z.object({
   skill: z.unknown().optional(),
   sandbox: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 const skillTrialBodySchema = z.object({
   input: z.unknown().optional(),
   overrides: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 import {
   SKILL_FALLBACK_PROMPTS,

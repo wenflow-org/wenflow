@@ -97,18 +97,18 @@ const simulationConfigBodySchema = z.object({
   experimentArm: z.unknown().nullish(),
   extensionProbe: z.boolean().nullable().optional(),
   advisoryResponse: z.unknown().nullish(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/simulation-clock/reset 请求体：可选重设 baseDate。 */
 const simulationClockResetBodySchema = z.object({
   baseDate: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/advance-day 请求体：days 缺省 1、runTasks 缺省 false，范围由 handler 校验。 */
 const advanceDayBodySchema = assistedCommandBodySchema.extend({
   days: z.coerce.number().default(1),
   runTasks: z.boolean().default(false),
-}).default({});
+}).prefault({});
 
 export function registerAssistedSimulationRoutes(router: Router): void {
 /**

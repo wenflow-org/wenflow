@@ -18,7 +18,7 @@ const manualLogTriageBodySchema = z.object({
     const parsed = Number(value);
     return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 50) : undefined;
   }, z.number().optional()),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 async function manualLogTriageHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

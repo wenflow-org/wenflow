@@ -84,7 +84,7 @@ router.use(rejectPromptLabFileMutation);
 /* manifest 保存：兼容 { manifest } 包裹与直接提交 manifest 两种形态；逐层合并仍由 handler 完成。 */
 const promptLabManifestBodySchema = z.object({
   manifest: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* 编译预览：skillId 必填，合法性仍由 assertValidSkillId；两个开关沿用 === false / === true。 */
 const promptLabCompileCoreBodySchema = z.object({
@@ -109,7 +109,7 @@ const promptLabCoreSaveBodySchema = z.object({
   content: z.unknown().optional(),
   mode: z.unknown().optional(),
   core: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* 字段原子新增：name/type 必填；role/render/visibilityPreset 走受控词表。
    交叉规则（如 enum 需 options、handoff 语义）仍由 service 校验并映射 400/422。 */
@@ -152,7 +152,7 @@ const promptLabFieldEditBodySchema = z.object({
   persistKey: z.string().max(200).nullish(),
   pathInRawOutput: z.string().max(500).nullish(),
   turn: z.boolean().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* 回滚：version 沿用 Number() + 正整数校验。 */
 const promptLabRollbackBodySchema = z.object({

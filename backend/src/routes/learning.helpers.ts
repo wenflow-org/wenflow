@@ -176,7 +176,7 @@ export const generatePathSchema = z.object({
     problemContext: z.unknown().optional(),
     priorKnowledge: z.array(z.unknown()).optional(),
     daysPerWeek: z.number().min(1).max(7).optional(),
-    confirmedProposal: z.record(z.unknown()).optional(),
+    confirmedProposal: z.record(z.string(), z.unknown()).optional(),
     conversationHistory: z.array(z.object({ role: z.string(), content: z.string() })).optional()
   }).optional()
 });
@@ -208,7 +208,7 @@ export const replanPathSchema = z.object({
   mode: z.enum(['new_version', 'overwrite', 'compress']).optional(),
   stageNumber: z.number().int().positive().optional(),
   fromStageNumber: z.number().int().positive().optional(),
-  evidence: z.record(z.unknown()).optional(),
+  evidence: z.record(z.string(), z.unknown()).optional(),
   requireConfirmation: z.boolean().optional(),
   previewOnly: z.boolean().optional(),
   clearedSessionIds: z.array(z.string()).optional()

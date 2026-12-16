@@ -95,7 +95,7 @@ function parseKeyring(serialized) {
 
 const runtimeEnvironmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production'], {
-    errorMap: () => ({ message: 'NODE_ENV 只能是 development / test / production（注意大小写）' })
+    error: 'NODE_ENV 只能是 development / test / production（注意大小写）'
   }).optional(),
 
   PORT: z.string().trim().superRefine((value, ctx) => {
@@ -105,7 +105,7 @@ const runtimeEnvironmentSchema = z.object({
   }).optional(),
 
   DATABASE_URL: z.string({
-    required_error: 'DATABASE_URL 未配置或为空（本地示例 file:./dev.db，生产示例 postgresql://user:pass@host:5432/wenflow）'
+    error: 'DATABASE_URL 未配置或为空（本地示例 file:./dev.db，生产示例 postgresql://user:pass@host:5432/wenflow）'
   })
     .refine(value => CONNECTION_STRING.test(value.trim()),
       'DATABASE_URL 不是合法连接串（示例 file:./dev.db 或 postgresql://user:pass@host:5432/db）')
@@ -113,7 +113,7 @@ const runtimeEnvironmentSchema = z.object({
       'DATABASE_URL 使用了旧嵌套路径；当前本地路径应为 file:./dev.db'),
 
   SYSTEM_DATABASE_URL: z.string({
-    required_error: 'SYSTEM_DATABASE_URL 未配置或为空（本地示例 file:../system.db，生产示例 postgresql://user:pass@host:5432/wenflow_system）'
+    error: 'SYSTEM_DATABASE_URL 未配置或为空（本地示例 file:../system.db，生产示例 postgresql://user:pass@host:5432/wenflow_system）'
   })
     .refine(value => CONNECTION_STRING.test(value.trim()),
       'SYSTEM_DATABASE_URL 不是合法连接串（示例 file:../system.db 或 postgresql://user:pass@host:5432/db）')
@@ -121,7 +121,7 @@ const runtimeEnvironmentSchema = z.object({
       'SYSTEM_DATABASE_URL 使用了旧歧义路径；当前本地路径应为 file:../system.db'),
 
   JWT_SECRET: z.string({
-    required_error: 'JWT_SECRET 未配置或为空；生成：openssl rand -base64 32'
+    error: 'JWT_SECRET 未配置或为空；生成：openssl rand -base64 32'
   }).superRefine((value, ctx) => {
     const secret = value.trim();
     if (secret.length < 32) {
@@ -140,12 +140,12 @@ const runtimeEnvironmentSchema = z.object({
   }),
 
   SECRET_ENCRYPTION_CURRENT_KEY_ID: z.string({
-    required_error: 'SECRET_ENCRYPTION_CURRENT_KEY_ID 未配置或为空（须指向 SECRET_ENCRYPTION_KEYS 中的一把密钥）'
+    error: 'SECRET_ENCRYPTION_CURRENT_KEY_ID 未配置或为空（须指向 SECRET_ENCRYPTION_KEYS 中的一把密钥）'
   }).refine(value => ENCRYPTION_KEY_ID.test(value.trim()),
     'SECRET_ENCRYPTION_CURRENT_KEY_ID 格式无效（字母数字开头，允许 _ . -，最长 64 位）'),
 
   SECRET_ENCRYPTION_KEYS: z.string({
-    required_error: 'SECRET_ENCRYPTION_KEYS 未配置或为空（keyId:32字节Base64，多把密钥用逗号分隔）'
+    error: 'SECRET_ENCRYPTION_KEYS 未配置或为空（keyId:32字节Base64，多把密钥用逗号分隔）'
   }).superRefine((value, ctx) => {
     for (const problem of parseKeyring(value).problems) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });

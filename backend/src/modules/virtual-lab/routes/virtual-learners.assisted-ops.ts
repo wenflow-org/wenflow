@@ -37,18 +37,18 @@ const regressionRunBodySchema = z.object({
     goalAgent: z.string().optional(),
     pathAgent: z.string().optional(),
   }).passthrough().nullish(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /batch-delete：profileIds 至少一个/单批上限由 handler 校验（元素按 String 映射）。 */
 const batchDeleteBodySchema = z.object({
   profileIds: z.array(z.unknown()).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /cards/validate：content 必填语义与空内容 400 文案由 handler 保留；format 缺省 yaml。 */
 const cardValidateBodySchema = z.object({
   content: z.string().optional(),
   format: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /cards/import：content 必填语义由 handler 保留；enrich/update 仅 === true 生效。 */
 const cardImportBodySchema = z.object({
@@ -56,13 +56,13 @@ const cardImportBodySchema = z.object({
   format: z.string().optional(),
   enrich: z.boolean().optional(),
   update: z.boolean().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /cards/clone：items/note 可选，选择校验与条数上限由 handler 保留。 */
 const cardCloneBodySchema = z.object({
   items: z.array(z.unknown()).optional(),
   note: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerAssistedOpsRoutes(router: Router): void {
 /**

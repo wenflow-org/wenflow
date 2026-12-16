@@ -55,7 +55,7 @@ const fieldRoutingPatchBodySchema = z.object({
   accumulate: z.unknown().optional(),
   visibilityPreset: z.unknown().optional(),
   notes: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /* 编排文件整文件保存：content 必须是字符串（空白串仍由 handler 报「必填」）。 */
 const orchestrationSaveBodySchema = z.object({
@@ -65,7 +65,7 @@ const orchestrationSaveBodySchema = z.object({
 /* 孤儿行清理：只有显式 dryRun=false 才真正删除，其余（含缺省/字符串）一律演练。 */
 const orchestrationPruneBodySchema = z.object({
   dryRun: z.preprocess((value) => value !== false, z.boolean()),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 // ============================================================
 // skill 维度投影共享实现（GET /skill/:skillId 单 skill 端点与

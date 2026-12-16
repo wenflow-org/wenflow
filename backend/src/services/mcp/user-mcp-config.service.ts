@@ -53,8 +53,7 @@ const MCP_TOOL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 function createMcpEndpointSchema(subject: '供应商' | '工具') {
   return z.string({
-    required_error: `${subject} endpoint 必填`,
-    invalid_type_error: `${subject} endpoint 必须是字符串`,
+    error: (iss) => (iss.input === undefined ? `${subject} endpoint 必填` : `${subject} endpoint 必须是字符串`),
   }).trim().min(1, `${subject} endpoint 不能为空`)
     .max(2048, `${subject} endpoint 不能超过 2048 个字符`)
     .superRefine((value, ctx) => {
@@ -91,96 +90,89 @@ function createMcpEndpointSchema(subject: '供应商' | '工具') {
 
 const mcpProviderSchema = z.object({
   id: z.string({
-    required_error: '供应商 id 必填',
-    invalid_type_error: '供应商 id 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '供应商 id 必填' : '供应商 id 必须是字符串'),
   }).trim().min(1, '供应商 id 不能为空').max(64, '供应商 id 不能超过 64 个字符')
     .regex(MCP_TOOL_ID_PATTERN, '供应商 id 只能包含字母、数字、点、下划线、冒号和连字符')
     .transform(value => value.toLowerCase()),
   name: z.string({
-    required_error: '供应商 name 必填',
-    invalid_type_error: '供应商 name 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '供应商 name 必填' : '供应商 name 必须是字符串'),
   }).trim().min(1, '供应商 name 不能为空').max(100, '供应商 name 不能超过 100 个字符'),
   type: z.enum(['openai', 'anthropic', 'openai-compatible'], {
-    errorMap: () => ({ message: '供应商 type 仅支持 openai、anthropic 或 openai-compatible' }),
+    error: '供应商 type 仅支持 openai、anthropic 或 openai-compatible',
   }).optional(),
   endpoint: createMcpEndpointSchema('供应商'),
-  apiKey: z.string({ invalid_type_error: '供应商 apiKey 必须是字符串' })
+  apiKey: z.string({ error: '供应商 apiKey 必须是字符串' })
     .max(8192, '供应商 apiKey 不能超过 8192 个字符')
     .optional(),
   models: z.array(
-    z.string({ invalid_type_error: '供应商 model 必须是字符串' })
+    z.string({ error: '供应商 model 必须是字符串' })
       .trim().min(1, '供应商 model 不能为空').max(200, '供应商 model 不能超过 200 个字符')
   ).max(200, '供应商 models 不能超过 200 项').optional(),
-  defaultModel: z.string({ invalid_type_error: '供应商 defaultModel 必须是字符串' })
+  defaultModel: z.string({ error: '供应商 defaultModel 必须是字符串' })
     .trim().min(1, '供应商 defaultModel 不能为空').max(200, '供应商 defaultModel 不能超过 200 个字符')
     .optional(),
-  priority: z.number({ invalid_type_error: '供应商 priority 必须是数字' })
+  priority: z.number({ error: '供应商 priority 必须是数字' })
     .int('供应商 priority 必须是整数').min(0, '供应商 priority 不能小于 0')
     .max(10_000, '供应商 priority 不能超过 10000').optional(),
-  enabled: z.boolean({ invalid_type_error: '供应商 enabled 必须是布尔值' }).optional(),
+  enabled: z.boolean({ error: '供应商 enabled 必须是布尔值' }).optional(),
   config: z.object({
-    temperature: z.number({ invalid_type_error: '供应商 config.temperature 必须是数字' })
+    temperature: z.number({ error: '供应商 config.temperature 必须是数字' })
       .min(0, '供应商 config.temperature 不能小于 0')
       .max(2, '供应商 config.temperature 不能超过 2')
       .optional(),
-    maxTokens: z.number({ invalid_type_error: '供应商 config.maxTokens 必须是数字' })
+    maxTokens: z.number({ error: '供应商 config.maxTokens 必须是数字' })
       .int('供应商 config.maxTokens 必须是整数')
       .min(1, '供应商 config.maxTokens 不能小于 1')
       .max(2_000_000, '供应商 config.maxTokens 不能超过 2000000')
       .optional(),
-    timeout: z.number({ invalid_type_error: '供应商 config.timeout 必须是数字' })
+    timeout: z.number({ error: '供应商 config.timeout 必须是数字' })
       .int('供应商 config.timeout 必须是整数')
       .min(100, '供应商 config.timeout 不能小于 100 毫秒')
       .max(MAX_MCP_TOOL_TIMEOUT_MS, `服务器 config.timeout 不能超过 ${MAX_MCP_TOOL_TIMEOUT_MS} 毫秒`)
       .optional(),
-  }).strict('供应商 config 包含不支持的字段').optional(),
-}).strict('供应商包含不支持的字段');
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? '供应商 config 包含不支持的字段' : undefined }).strict().optional(),
+}, { error: (iss) => iss.code === 'unrecognized_keys' ? '供应商包含不支持的字段' : undefined }).strict();
 
 const mcpToolSchema = z.object({
   id: z.string({
-    required_error: '工具 id 必填',
-    invalid_type_error: '工具 id 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '工具 id 必填' : '工具 id 必须是字符串'),
   }).trim().min(1, '工具 id 不能为空').max(64, '工具 id 不能超过 64 个字符')
     .regex(MCP_TOOL_ID_PATTERN, '工具 id 只能包含字母、数字、点、下划线、冒号和连字符')
     .transform(value => value.toLowerCase()),
   name: z.string({
-    required_error: '工具 name 必填',
-    invalid_type_error: '工具 name 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '工具 name 必填' : '工具 name 必须是字符串'),
   }).trim().min(1, '工具 name 不能为空').max(100, '工具 name 不能超过 100 个字符'),
   description: z.string({
-    required_error: '工具 description 必填',
-    invalid_type_error: '工具 description 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '工具 description 必填' : '工具 description 必须是字符串'),
   }).trim().max(1000, '工具 description 不能超过 1000 个字符'),
   type: z.string({
-    required_error: '工具 type 必填',
-    invalid_type_error: '工具 type 必须是字符串',
+    error: (iss) => (iss.input === undefined ? '工具 type 必填' : '工具 type 必须是字符串'),
   }).trim().min(1, '工具 type 不能为空').max(64, '工具 type 不能超过 64 个字符')
     .regex(MCP_TOOL_ID_PATTERN, '工具 type 只能包含字母、数字、点、下划线、冒号和连字符'),
   /** 'http'（默认，通用 HTTP 端点）/ 'mcp'（真 MCP server，工具运行时发现） */
   transport: z.enum(['http', 'mcp'], {
-    errorMap: () => ({ message: '工具 transport 仅支持 http 或 mcp' }),
+    error: '工具 transport 仅支持 http 或 mcp',
   }).optional(),
   endpoint: createMcpEndpointSchema('工具'),
-  apiKey: z.string({ invalid_type_error: '工具 apiKey 必须是字符串' })
+  apiKey: z.string({ error: '工具 apiKey 必须是字符串' })
     .max(8192, '工具 apiKey 不能超过 8192 个字符')
     .optional(),
   config: z.object({
-    timeout: z.number({ invalid_type_error: '工具 config.timeout 必须是数字' })
+    timeout: z.number({ error: '工具 config.timeout 必须是数字' })
       .int('工具 config.timeout 必须是整数')
       .min(100, '工具 config.timeout 不能小于 100 毫秒')
       .max(MAX_MCP_TOOL_TIMEOUT_MS, `工具 config.timeout 不能超过 ${MAX_MCP_TOOL_TIMEOUT_MS} 毫秒`)
       .optional(),
-    toolsTtlMs: z.number({ invalid_type_error: '工具 config.toolsTtlMs 必须是数字' })
+    toolsTtlMs: z.number({ error: '工具 config.toolsTtlMs 必须是数字' })
       .int('工具 config.toolsTtlMs 必须是整数')
       .min(0, '工具 config.toolsTtlMs 不能小于 0')
       .max(86_400_000, '工具 config.toolsTtlMs 不能超过 86400000')
       .optional(),
-  }).strict('工具 config 包含不支持的字段').optional(),
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? '工具 config 包含不支持的字段' : undefined }).strict().optional(),
   enabled: z.boolean({
-    required_error: '工具 enabled 必填',
-    invalid_type_error: '工具 enabled 必须是布尔值',
+    error: (iss) => (iss.input === undefined ? '工具 enabled 必填' : '工具 enabled 必须是布尔值'),
   }),
-}).strict('工具包含不支持的字段').transform(tool => ({
+}, { error: (iss) => iss.code === 'unrecognized_keys' ? '工具包含不支持的字段' : undefined }).strict().transform(tool => ({
   id: tool.id,
   name: tool.name,
   description: tool.description,
@@ -249,18 +241,18 @@ const runtimeMcpToolSchema = z.object({
 }));
 
 const mcpHealthCheckSchema = z.object({
-  enabled: z.boolean({ invalid_type_error: 'healthCheck.enabled 必须是布尔值' }).optional(),
-  interval: z.number({ invalid_type_error: 'healthCheck.interval 必须是数字' })
+  enabled: z.boolean({ error: 'healthCheck.enabled 必须是布尔值' }).optional(),
+  interval: z.number({ error: 'healthCheck.interval 必须是数字' })
     .int('healthCheck.interval 必须是整数')
     .min(1000, 'healthCheck.interval 不能小于 1000 毫秒')
     .max(86_400_000, 'healthCheck.interval 不能超过 86400000 毫秒')
     .optional(),
-  timeout: z.number({ invalid_type_error: 'healthCheck.timeout 必须是数字' })
+  timeout: z.number({ error: 'healthCheck.timeout 必须是数字' })
     .int('healthCheck.timeout 必须是整数')
     .min(100, 'healthCheck.timeout 不能小于 100 毫秒')
     .max(MAX_MCP_TOOL_TIMEOUT_MS, `healthCheck.timeout 不能超过 ${MAX_MCP_TOOL_TIMEOUT_MS} 毫秒`)
     .optional(),
-  headers: z.record(z.string().max(8192, 'healthCheck.headers 值不能超过 8192 个字符')).optional(),
+  headers: z.record(z.string(), z.string().max(8192, 'healthCheck.headers 值不能超过 8192 个字符')).optional(),
   auth: z.object({
     type: z.string().trim().max(64).optional(),
     username: z.string().max(512).optional(),
@@ -271,19 +263,19 @@ const mcpHealthCheckSchema = z.object({
     clientSecret: z.string().max(8192).optional(),
     accessKeyId: z.string().max(8192).optional(),
     secretAccessKey: z.string().max(8192).optional(),
-  }).strict('healthCheck.auth 包含不支持的字段').optional(),
-  env: z.record(z.string().max(8192, 'healthCheck.env 值不能超过 8192 个字符')).optional(),
-}).strict('healthCheck 包含不支持的字段');
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? 'healthCheck.auth 包含不支持的字段' : undefined }).strict().optional(),
+  env: z.record(z.string(), z.string().max(8192, 'healthCheck.env 值不能超过 8192 个字符')).optional(),
+}, { error: (iss) => iss.code === 'unrecognized_keys' ? 'healthCheck 包含不支持的字段' : undefined }).strict();
 
 const userMcpConfigUpdateSchema = z.object({
   providers: z.unknown().optional(),
   tools: z.unknown().optional(),
   routingStrategy: z.enum(['priority', 'latency', 'round-robin'], {
-    errorMap: () => ({ message: 'routingStrategy 仅支持 priority、latency 或 round-robin' }),
+    error: 'routingStrategy 仅支持 priority、latency 或 round-robin',
   }).optional(),
-  fallbackEnabled: z.boolean({ invalid_type_error: 'fallbackEnabled 必须是布尔值' }).optional(),
+  fallbackEnabled: z.boolean({ error: 'fallbackEnabled 必须是布尔值' }).optional(),
   healthCheck: mcpHealthCheckSchema.nullable().optional(),
-}).strict('MCP 配置包含不支持的字段');
+}, { error: (iss) => iss.code === 'unrecognized_keys' ? 'MCP 配置包含不支持的字段' : undefined }).strict();
 
 type UserMcpValidationIssue = {
   path: string;
@@ -324,7 +316,7 @@ function assertNoEncryptedSecretInput(value: unknown, root: string, code: string
 }
 
 function formatValidationIssue(issue: z.ZodIssue, root: string): UserMcpValidationIssue {
-  const suffix = issue.path.map(part => typeof part === 'number' ? `[${part}]` : `.${part}`).join('');
+  const suffix = issue.path.map(part => typeof part === 'number' ? `[${part}]` : `.${String(part)}`).join('');
   return { path: `${root}${suffix}`, message: issue.message };
 }
 

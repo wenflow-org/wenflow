@@ -57,24 +57,21 @@ import { AppError } from '../core/app-error';
 /** 延迟保持探针作答：answer 必填且为字符串（空串由 handler 判定，文案一致）。 */
 const retentionAnswerBodySchema = z.object({
   answer: z.string({
-    required_error: '缺少 answer',
-    invalid_type_error: '缺少 answer'
+    error: (iss) => (iss.input === undefined ? '缺少 answer' : '缺少 answer')
   })
 }).passthrough();
 
 /** 开始复习课：taskId 必填且为字符串（归属/任务状态校验仍在 handler/service）。 */
 const reviewSessionBodySchema = z.object({
   taskId: z.string({
-    required_error: '缺少 taskId',
-    invalid_type_error: '缺少 taskId'
+    error: (iss) => (iss.input === undefined ? '缺少 taskId' : '缺少 taskId')
   })
 }).passthrough();
 
 /** 伴学消息：message 必填且为字符串；纯空白判定仍在 handler（400 文案一致）。 */
 const peerMessageBodySchema = z.object({
   message: z.string({
-    required_error: '缺少消息内容',
-    invalid_type_error: '缺少消息内容'
+    error: (iss) => (iss.input === undefined ? '缺少消息内容' : '缺少消息内容')
   })
 }).passthrough();
 

@@ -16,10 +16,10 @@ const router = Router();
  */
 const agentModelConfigBodySchema = z.object({
   endpoint: z.union([z.string(), z.null()], {
-    invalid_type_error: 'endpoint 必须是字符串或 null'
+    error: 'endpoint 必须是字符串或 null'
   }).optional(),
   apiKey: z.string().nullable().optional()
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 router.get('/', async (req, res, next) => {
   try {

@@ -33,35 +33,35 @@ const startBlackboxSessionBodySchema = z.object({
   storyIndex: z.number().optional(),
   frictionBudget: z.string().optional(),
   autopilot: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/blackbox-action：动作字段 + 幂等键/期望轨迹数。 */
 const blackboxActionRequestBodySchema = blackboxActionBodySchema.extend({
   commandId: z.string().optional(),
   expectedTraceCount: z.coerce.number().optional(),
-}).default({});
+}).prefault({});
 
 /** POST /sessions/:sessionId/blackbox-step|observe：只读幂等键与期望轨迹数。 */
-const blackboxCommandRequestBodySchema = blackboxCommandBodySchema.default({});
+const blackboxCommandRequestBodySchema = blackboxCommandBodySchema.prefault({});
 
 /** POST /sessions/:sessionId/autopilot/start：target 缺省 final，maxTurns 由 handler 钳制。 */
 const autopilotStartBodySchema = z.object({
   target: z.string().optional(),
   maxTurns: z.coerce.number().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/reclaim-stale：dryRun 缺省 true，profileIds 可选。 */
 const reclaimStaleBodySchema = z.object({
   dryRun: z.boolean().optional(),
   profileIds: z.array(z.unknown()).optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/terminate：sessionIds/profileIds 至少一个由 handler 校验，dryRun 缺省 true。 */
 const terminateSessionsBodySchema = z.object({
   sessionIds: z.array(z.unknown()).optional(),
   profileIds: z.array(z.unknown()).optional(),
   dryRun: z.boolean().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerAssistedBlackboxRoutes(router: Router): void {
 router.post('/:id/start-blackbox-session', validateBody(startBlackboxSessionBodySchema), async (req: Request, res, next) => {

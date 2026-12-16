@@ -76,7 +76,7 @@ const createVirtualLearnerBodySchema = z.object({
   personalityTraits: z.unknown().optional(),
   tags: z.unknown().optional(),
   notes: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** PUT /settings：两个整数校验 400 文案由 handler 保留；其余设置（含 dateSimulation）透传。 */
 const virtualLabSettingsBodySchema = z.object({
@@ -92,7 +92,7 @@ const virtualLabSettingsBodySchema = z.object({
     courseWeekdays: z.array(z.coerce.number()).optional(),
     lessonsPerDay: z.coerce.number().optional(),
   }).passthrough().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** PUT /:id：所有字段可选，且仅按 handler 既有 typeof 守卫决定是否更新。 */
 const updateVirtualLearnerBodySchema = z.object({
@@ -110,7 +110,7 @@ const updateVirtualLearnerBodySchema = z.object({
   notes: z.unknown().optional(),
   simulationBudget: z.unknown().optional(),
   runtimePrefs: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /:id/start-session：故事选择可选；frictionBudget/autopilot 的 400 文案由 handler 保留。 */
 const startSessionBodySchema = z.object({
@@ -118,7 +118,7 @@ const startSessionBodySchema = z.object({
   storyIndex: z.number().optional(),
   frictionBudget: z.string().optional(),
   autopilot: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerSessionLifecycleRoutes(router: Router): void {
 // ===== 原 virtual-learners.ts L1391–L2209 =====

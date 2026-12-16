@@ -57,21 +57,19 @@ router.use(authMiddleware);
 /** 注册开关：字段全可选；数值沿用 Number() 口径（字符串数字可接受），范围 0-100。 */
 const registrationSettingsBodySchema = z.object({
   registrationEnabled: z.boolean({
-    required_error: 'registrationEnabled 必须是布尔值',
-    invalid_type_error: 'registrationEnabled 必须是布尔值',
+    error: (iss) => (iss.input === undefined ? 'registrationEnabled 必须是布尔值' : 'registrationEnabled 必须是布尔值'),
   }).optional(),
   registerIpQuotaEnabled: z.boolean({
-    required_error: 'registerIpQuotaEnabled 必须是布尔值',
-    invalid_type_error: 'registerIpQuotaEnabled 必须是布尔值',
+    error: (iss) => (iss.input === undefined ? 'registerIpQuotaEnabled 必须是布尔值' : 'registerIpQuotaEnabled 必须是布尔值'),
   }).optional(),
   registerIpDailyQuota: z.coerce.number({
-    invalid_type_error: 'registerIpDailyQuota 必须是 0-100 的整数',
+    error: 'registerIpDailyQuota 必须是 0-100 的整数',
   })
     .int('registerIpDailyQuota 必须是 0-100 的整数')
     .min(0, 'registerIpDailyQuota 必须是 0-100 的整数')
     .max(100, 'registerIpDailyQuota 必须是 0-100 的整数')
     .optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 路径编排器输入配置：各来源数组可缺省（service 会回落默认值），出现时必须是字符串数组。 */
 const pathAgentConfigBodySchema = z.object({
@@ -85,11 +83,11 @@ const pathAgentConfigBodySchema = z.object({
     includeConfirmedProposal: z.boolean().optional(),
     includeConversationHistory: z.boolean().optional(),
   }).passthrough().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 可靠性设置：所有字段必填；范围（依赖运行时硬上限）仍在 handler 内校验。 */
 const reliabilityIntegerField = (field: string) => z
-  .number({ invalid_type_error: `${field} 必须是整数` })
+  .number({ error: `${field} 必须是整数` })
   .int(`${field} 必须是整数`);
 
 const reliabilitySettingsBodySchema = z.object({
@@ -101,8 +99,7 @@ const reliabilitySettingsBodySchema = z.object({
   maxRetryAfterMs: reliabilityIntegerField('maxRetryAfterMs'),
   platformRpmLimit: reliabilityIntegerField('platformRpmLimit'),
   jitterEnabled: z.boolean({
-    required_error: 'jitterEnabled 必须是布尔值',
-    invalid_type_error: 'jitterEnabled 必须是布尔值',
+    error: (iss) => (iss.input === undefined ? 'jitterEnabled 必须是布尔值' : 'jitterEnabled 必须是布尔值'),
   }),
 }).passthrough();
 

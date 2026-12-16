@@ -25,16 +25,16 @@ import {
 const startLearningBodySchema = z.object({
   taskId: z.string().optional(),
   mode: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/teaching-step 请求体：仅幂等键 commandId。 */
-const teachingStepBodySchema = assistedCommandBodySchema.default({});
+const teachingStepBodySchema = assistedCommandBodySchema.prefault({});
 
 /** POST /sessions/:sessionId/auto-learning 请求体：maxMilestones=10 / maxTurns=40 缺省，范围由 handler 校验。 */
 const autoLearningBodySchema = assistedCommandBodySchema.extend({
   maxMilestones: z.coerce.number().default(10),
   maxTurns: z.coerce.number().default(40),
-}).default({});
+}).prefault({});
 
 /** POST /sessions/:sessionId/run-full 请求体：回合/里程碑默认值与三个流程开关，均可缺省。 */
 const runFullBodySchema = z.object({
@@ -43,18 +43,18 @@ const runFullBodySchema = z.object({
   continueOnTaskComplete: z.boolean().default(true),
   autoAdvanceToPath: z.boolean().default(true),
   autoAdvanceToLearning: z.boolean().default(true),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/restart-learning 请求体：taskId 可选。 */
 const restartLearningBodySchema = z.object({
   taskId: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/hold 请求体：reason 截断 200 字、until 非法时间静默忽略均由 handler 处理。 */
 const holdBodySchema = z.object({
   reason: z.string().optional(),
   until: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerAssistedTeachingRoutes(router: Router): void {
 /**

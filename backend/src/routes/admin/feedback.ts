@@ -30,7 +30,7 @@ const updateBodySchema = z.object({
 
 function sendError(next: (error?: unknown) => void, error: unknown, fallback: string) {
   if (error instanceof z.ZodError) {
-    return next(new ValidationError(error.errors[0]?.message || '请求格式无效'));
+    return next(new ValidationError(error.issues[0]?.message || '请求格式无效'));
   }
   if (error instanceof FeedbackCollectionError) {
     return next(error);

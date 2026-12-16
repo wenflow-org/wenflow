@@ -27,20 +27,20 @@ const infraModelsUpdateBodySchema = z.object({
   rerank: z.unknown().optional(),
   decision: z.unknown().optional(),
   required: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 拉取清单：kind 只认三种，未知值按 embedding 处理（与 infraKindOf 同语义）。 */
 const infraModelsPullBodySchema = z.object({
   kind: z.enum(['embedding', 'rerank', 'decision']).optional().catch('embedding'),
   endpoint: z.unknown().optional(),
   apiKey: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 连通性测试：kind 同上；model 仅字符串生效，非字符串按未指定处理（handler 保留 typeof 判定）。 */
 const infraModelsTestBodySchema = z.object({
   kind: z.enum(['embedding', 'rerank', 'decision']).optional().catch('embedding'),
   model: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 只接受三种已知 kind；未知值按 embedding 处理（保持旧客户端兼容）。 */
 function infraKindOf(value: unknown): InfraModelKind {

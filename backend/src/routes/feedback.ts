@@ -32,7 +32,7 @@ const messageFeedbackBodySchema = z.object({
 
 function sendFeedbackError(next: (error?: unknown) => void, error: unknown, fallback: string) {
   if (error instanceof z.ZodError) {
-    return next(new ValidationError(error.errors[0]?.message || '反馈格式无效'));
+    return next(new ValidationError(error.issues[0]?.message || '反馈格式无效'));
   }
   if (error instanceof FeedbackCollectionError) {
     return next(error);

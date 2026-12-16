@@ -20,7 +20,7 @@ const MAX_URLS = 10;
 const MAX_SELECTORS = 20;
 
 const httpUrlSchema = z
-  .string({ required_error: 'url 必填', invalid_type_error: 'url 必须是字符串' })
+  .string({ error: (iss) => (iss.input === undefined ? 'url 必填' : 'url 必须是字符串') })
   .trim()
   .min(1, 'url 不能为空')
   .max(2048, 'url 不能超过 2048 个字符')
@@ -41,40 +41,40 @@ const selectorListSchema = z
 const fetchRequestSchema = z
   .object({
     urls: z
-      .array(httpUrlSchema, { required_error: 'urls 必填', invalid_type_error: 'urls 必须是数组' })
+      .array(httpUrlSchema, { error: (iss) => (iss.input === undefined ? 'urls 必填' : 'urls 必须是数组') })
       .min(1, 'urls 至少 1 条')
       .max(MAX_URLS, `urls 不能超过 ${MAX_URLS} 条`),
     format: z
       .enum(['markdown', 'html', 'json'], {
-        errorMap: () => ({ message: 'format 仅支持 markdown、html 或 json' }),
+        error: 'format 仅支持 markdown、html 或 json',
       })
       .optional(),
     includeSelectors: selectorListSchema,
     excludeSelectors: selectorListSchema,
-    ttl: z.number({ invalid_type_error: 'ttl 必须是数字' }).int('ttl 必须是整数').min(0, 'ttl 不能小于 0').optional(),
+    ttl: z.number({ error: 'ttl 必须是数字' }).int('ttl 必须是整数').min(0, 'ttl 不能小于 0').optional(),
     perUrlTimeoutMs: z
-      .number({ invalid_type_error: 'perUrlTimeoutMs 必须是数字' })
+      .number({ error: 'perUrlTimeoutMs 必须是数字' })
       .int('perUrlTimeoutMs 必须是整数')
       .min(1, 'perUrlTimeoutMs 不能小于 1')
       .max(120_000, 'perUrlTimeoutMs 不能超过 120000')
       .optional(),
-    purpose: z.string({ invalid_type_error: 'purpose 必须是字符串' }).trim().max(2000, 'purpose 不能超过 2000 个字符').optional(),
+    purpose: z.string({ error: 'purpose 必须是字符串' }).trim().max(2000, 'purpose 不能超过 2000 个字符').optional(),
     // 查询定向抽取（2026-09-22）：provider 支持则只返回与查询相关的片段；不支持时忽略该字段
-    query: z.string({ invalid_type_error: 'query 必须是字符串' }).trim().min(1, 'query 不能为空').max(500, 'query 不能超过 500 个字符').optional(),
+    query: z.string({ error: 'query 必须是字符串' }).trim().min(1, 'query 不能为空').max(500, 'query 不能超过 500 个字符').optional(),
     chunksPerSource: z
-      .number({ invalid_type_error: 'chunksPerSource 必须是数字' })
+      .number({ error: 'chunksPerSource 必须是数字' })
       .int('chunksPerSource 必须是整数')
       .min(1, 'chunksPerSource 不能小于 1')
       .max(5, 'chunksPerSource 不能超过 5')
       .optional(),
-    extractDepth: z.enum(['basic', 'advanced'], { invalid_type_error: 'extractDepth 只能是 basic/advanced' }).optional(),
-    links: z.boolean({ invalid_type_error: 'links 必须是布尔值' }).optional(),
-    imageLinks: z.boolean({ invalid_type_error: 'imageLinks 必须是布尔值' }).optional(),
-    ifNoneMatch: z.string({ invalid_type_error: 'ifNoneMatch 必须是字符串' }).trim().min(1, 'ifNoneMatch 不能为空').max(512, 'ifNoneMatch 不能超过 512 个字符').optional(),
-    ifModifiedSince: z.string({ invalid_type_error: 'ifModifiedSince 必须是字符串' }).trim().min(1, 'ifModifiedSince 不能为空').max(128, 'ifModifiedSince 不能超过 128 个字符').optional(),
-    includeValidators: z.boolean({ invalid_type_error: 'includeValidators 必须是布尔值' }).optional(),
-  })
-  .strict('抓取参数包含不支持的字段')
+    extractDepth: z.enum(['basic', 'advanced'], { error: 'extractDepth 只能是 basic/advanced' }).optional(),
+    links: z.boolean({ error: 'links 必须是布尔值' }).optional(),
+    imageLinks: z.boolean({ error: 'imageLinks 必须是布尔值' }).optional(),
+    ifNoneMatch: z.string({ error: 'ifNoneMatch 必须是字符串' }).trim().min(1, 'ifNoneMatch 不能为空').max(512, 'ifNoneMatch 不能超过 512 个字符').optional(),
+    ifModifiedSince: z.string({ error: 'ifModifiedSince 必须是字符串' }).trim().min(1, 'ifModifiedSince 不能为空').max(128, 'ifModifiedSince 不能超过 128 个字符').optional(),
+    includeValidators: z.boolean({ error: 'includeValidators 必须是布尔值' }).optional(),
+  }, { error: (iss) => iss.code === 'unrecognized_keys' ? '抓取参数包含不支持的字段' : undefined })
+  .strict()
   .superRefine((value, ctx) => {
     if ((value.ifNoneMatch || value.ifModifiedSince) && value.urls.length > 1) {
       ctx.addIssue({

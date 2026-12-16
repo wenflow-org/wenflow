@@ -29,7 +29,7 @@ type GoalConversationUpdateData = Parameters<typeof updateGoalConversation>[1];
 /** PATCH /:id：status 枚举与 handler 的 ALLOWED_STATUSES 一致（文案一致）；collectedData 原样落库。 */
 const goalConversationPatchBodySchema = z.object({
   status: z.enum(['active', 'completed', 'cancelled', 'discarded'], {
-    errorMap: () => ({ message: 'status 仅支持 active / completed / cancelled / discarded' })
+    error: 'status 仅支持 active / completed / cancelled / discarded'
   }).optional(),
   collectedData: z.unknown().optional()
 }).passthrough();

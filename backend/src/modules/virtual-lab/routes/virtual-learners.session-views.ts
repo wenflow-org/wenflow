@@ -49,7 +49,7 @@ const projectionTokenBodySchema = z.object({
   storyId: z.string().optional(),
   virtualSessionId: z.string().optional(),
   scope: z.string().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 // ===== 原 virtual-learners.ts L113–L137 =====
 /**

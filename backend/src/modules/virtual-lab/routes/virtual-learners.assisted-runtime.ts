@@ -33,12 +33,12 @@ import { registerAssistedSimulationRoutes } from './virtual-learners.assisted-si
 import { registerAssistedOpsRoutes } from './virtual-learners.assisted-ops';
 
 /** POST /sessions/:sessionId/step：仅幂等键 commandId（Idempotency-Key 头优先）。 */
-const stepBodySchema = assistedCommandBodySchema.default({});
+const stepBodySchema = assistedCommandBodySchema.prefault({});
 
 /** POST /sessions/:sessionId/auto：maxRounds 缺省 20，1..50 由 handler 校验。 */
 const autoLoopBodySchema = z.object({
   maxRounds: z.coerce.number().default(20),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 export function registerAssistedRuntimeRoutes(router: Router): void {
 // ===== 基础驾驶（step / auto / advance-path） =====

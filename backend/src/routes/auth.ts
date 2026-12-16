@@ -32,7 +32,7 @@ const router = express.Router();
 
 interface ZodValidationErrorLike {
   name: 'ZodError';
-  errors?: Array<{ message?: string }>;
+  issues?: Array<{ message?: string }>;
 }
 
 function isZodValidationError(error: unknown): error is ZodValidationErrorLike {
@@ -233,7 +233,7 @@ router.post('/register', validateBody(registerSchema), async (req, res, next) =>
     });
   } catch (error) {
     if (isZodValidationError(error)) {
-      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
 
     // 用户名冲突以 409 返回（统一业务错误码，消除 500/201 的枚举差异）
@@ -273,7 +273,7 @@ router.post('/login', loginRateLimitMiddleware, validateBody(loginSchema), async
     });
   } catch (error) {
     if (isZodValidationError(error)) {
-      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
 
     if (error instanceof InvalidCredentialsError && loginName) {
@@ -478,7 +478,7 @@ router.post('/change-password', authMiddleware, changePasswordLimiter, async (re
     });
   } catch (error) {
     if (isZodValidationError(error)) {
-      return next(new ValidationError(error.errors?.[0]?.message || '数据验证失败', error.errors));
+      return next(new ValidationError(error.issues?.[0]?.message || '数据验证失败', error.issues));
     }
     if (error instanceof InvalidCredentialsError) {
       // 注意：这里不能返回 401——前端拦截器会把任何 401 当作会话失效强制登出。
@@ -549,7 +549,7 @@ router.post('/reset-password', resetPasswordLimiter, validateBody(resetPasswordB
     // 本 handler 自带兜底 500：业务错误必须原样交给全局处理器，不能被兜底改写成 500。
     if (error instanceof AppError) return next(error);
     if (isZodValidationError(error)) {
-      return next(new ValidationError('数据验证失败', error.errors));
+      return next(new ValidationError('数据验证失败', error.issues));
     }
     if (error instanceof ResetTokenInvalidError) {
       return next(new AppError(error.message, { status: 400, code: error.code }));

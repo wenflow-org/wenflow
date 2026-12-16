@@ -135,7 +135,7 @@ const updateGoalBodySchema = z.object({
   priority: z.coerce.number().finite().nullish(),
   plannedMinutesPerDay: z.coerce.number().min(0).max(1440).nullish(),
   cognitiveBandwidth: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 今日计划写入：数组上限 20 项、budgetMinutes 0-1440、plannedTasks 字符串数组。 */
 const schedulePlanBodySchema = z.object({

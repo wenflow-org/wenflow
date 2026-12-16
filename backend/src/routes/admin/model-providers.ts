@@ -43,8 +43,8 @@ const providerFieldsSchema = {
   supportsSystemRole: z.boolean().nullish(),
 };
 
-const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
-const updateProviderBodySchema = z.object(providerFieldsSchema).passthrough().default({});
+const createProviderBodySchema = z.object(providerFieldsSchema).passthrough().prefault({});
+const updateProviderBodySchema = z.object(providerFieldsSchema).passthrough().prefault({});
 
 const modelFieldsSchema = {
   id: z.string().trim().min(1).max(200).optional(),
@@ -69,19 +69,19 @@ const modelFieldsSchema = {
   description: z.string().max(2000).nullish(),
 };
 
-const addProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
-const updateProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().default({});
+const addProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().prefault({});
+const updateProviderModelBodySchema = z.object(modelFieldsSchema).passthrough().prefault({});
 
 /** 批量引入：非数组与缺省都按空数组处理（与旧 `Array.isArray(...) ? ... : []` 一致）。 */
 const bulkAddProviderModelsBodySchema = z.object({
   models: z.array(z.unknown()).optional().catch([]).default([]),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /** 连通性测试：modelId / prompt 仅接受字符串者，非字符串按缺省处理（同旧 String(...) 前判空）。 */
 const testProviderBodySchema = z.object({
   modelId: z.unknown().optional(),
   prompt: z.unknown().optional(),
-}).passthrough().default({});
+}).passthrough().prefault({});
 
 /**
  * 模型供应商注册表编辑接口（2026-10-18 BYOK 编辑器）。
