@@ -1,0 +1,606 @@
+/* 分片来源：frontend/src/views/learner/learning/V2LearningPage.css（拆分前原始顺序段；课堂页样式（V2LearningPage）） */
+
+.learn__menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-4);
+  padding: 6px 12px; border-radius: var(--mk-radius-md);
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 500; line-height: 1.4; color: var(--ink);
+  cursor: pointer; white-space: nowrap;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.learn__menu-lead { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
+.learn__menu-lead--switch { align-items: flex-start; }
+.learn__menu-lead--switch .learn__menu-icon { margin-top: 2px; }
+.learn__menu-copy { display: grid; gap: 1px; min-width: 0; }
+.learn__menu-copy .learn__menu-meta { line-height: 1.35; }
+.learn__menu-item[role='switch'] { gap: var(--wf-space-3); white-space: normal; }
+.learn__menu-icon { flex: none; color: var(--faint); transition: color 0.15s ease; }
+.learn__menu-meta { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 400; color: var(--faint); }
+/* 标准 Toggle（2026-12-05 课堂走查）：原来是「已开启」蓝底胶囊，读起来像只读状态标。
+   现在形状本身承担状态：滑块靠右 = 开。轨道 34×18、滑块 14 圆，落在控件档半径内。
+   2026-12-11 走查：状态字与「下节生效」并排塞在标题右侧，把菜单撑到开关溢出弹层；
+   改为标题下第二行「下节生效 · 已开启」，开关独占右侧。 */
+.learn__menu-switch {
+  flex: 0 0 auto;
+  position: relative;
+  display: inline-block;
+  width: 34px; height: 18px;
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-surface-2);
+  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__menu-switch-knob {
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+  /* 描边档（SPEC §0.5「阴影三档」里的 inset）：滑块靠一圈内描边和轨道分开，
+     不用自写投影——彩色/自写投影这条门禁是只降不升的。 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
+  transition: transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__menu-switch--on { background: var(--blue); }
+.learn__menu-switch--on .learn__menu-switch-knob { transform: translateX(16px); }
+.learn__menu-item:hover { background: color-mix(in srgb, var(--surface) 95%, var(--ink)); color: var(--ink); }
+.learn__menu-item:hover .learn__menu-icon { color: var(--ink); }
+.learn__menu-item--danger { color: var(--red-ink); }
+.learn__menu-item--danger .learn__menu-icon { color: var(--red-ink); }
+.learn__menu-item--danger:hover { background: color-mix(in srgb, var(--wf-color-danger) 10%, transparent); color: var(--red-ink); }
+.learn__menu-item--danger:hover .learn__menu-icon { color: var(--red-ink); }
+.learn .checkpoint__option {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  /* 44 → 36（2026-11-06 走查）：选项是最重复的一块，四个选项就是 176px 直接砍到 144 */
+  min-height: 36px; padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md);
+  font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color .14s ease, background .14s ease, color .14s ease, transform .14s ease;
+}
+.learn .checkpoint__option:not(.checkpoint__option--lock):hover { border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
+.learn .checkpoint__option:not(.checkpoint__option--lock):active { transform: scale(0.98); }
+.learn .checkpoint__option:focus-within { outline: 2px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
+/* 原生 radio/checkbox 保留在 DOM（a11y + 测试），视觉交给字母方块 */
+.learn .checkpoint__option input {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  margin: 0; opacity: 0; cursor: inherit;
+}
+.learn .checkpoint__key {
+  flex: 0 0 auto;
+  display: grid; place-items: center;
+  width: 22px; height: 22px;
+  border-radius: var(--mk-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, transparent);
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.learn .checkpoint__text { flex: 1; min-width: 0; line-height: 1.5; }
+.learn .checkpoint__option--on {
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+}
+.learn .checkpoint__option--on .checkpoint__key { background: var(--blue); border-color: transparent; color: var(--text-on-primary); }
+/* 裁决落地：被选中的那项标绿 / 标红（原型 .is-correct / .is-wrong） */
+.learn .checkpoint__option--ok {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 9%, var(--surface));
+  color: var(--green-ink); font-weight: 700;
+}
+.learn .checkpoint__option--wrong {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 9%, var(--surface));
+  color: var(--red-ink); font-weight: 700;
+}
+.learn .checkpoint__option--ok .checkpoint__key,
+.learn .checkpoint__option--wrong .checkpoint__key { background: color-mix(in srgb, currentColor 16%, transparent); border-color: transparent; color: inherit; }
+.learn .checkpoint__option--lock { cursor: default; opacity: .92; }
+.learn .checkpoint__feedback {
+  font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  border-radius: var(--mk-radius-lg); padding: 9px 12px;
+}
+.learn .checkpoint__feedback--ok { color: var(--green-ink); background: var(--wf-color-success-bg); }
+/* 判分进度：与按钮文案「看一下…」配合，说明为什么输入框和跳过都被锁住 */
+.learn .checkpoint__pending {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; color: var(--muted);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5;
+}
+/* 反馈正文走 markdown（2026-10-08 用户侧走查 #19）：段/列表间距对齐 AI 气泡，
+   行内 code 用 currentColor 淡底（琥珀/绿两态自动跟随），不再把 `\d{2}` 原样露出。 */
+.learn .checkpoint__feedback p { margin: 0 0 8px; }
+.learn .checkpoint__feedback p:last-child { margin-bottom: 0; }
+.learn .checkpoint__feedback ul,
+.learn .checkpoint__feedback ol { margin: 4px 0; padding-left: 18px; }
+.learn .checkpoint__feedback code {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  padding: 1px 5px; border-radius: var(--mk-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale));
+}
+.learn .checkpoint__feedback strong { font-weight: 800; }
+.learn .msg__retry {
+  margin-left: 8px; padding: 2px 8px;
+  color: var(--red-ink); font-weight: 800; text-decoration: none;
+  cursor: pointer; border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+  border-radius: var(--mk-radius-md);
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale));
+}
+/* 本课材料卡：独立引用，不与老师口述混在同一个气泡里 */
+.learn .msg__material {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md);
+  background: var(--mk-surface-2);
+}
+.learn .msg__material-head {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+}
+.learn .msg__material-body {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+/* 旧资料正文限高滚动：展开后也不再无限拉长气泡（触屏/键盘都能在框内读） */
+.learn .msg__material-scroll {
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.learn .msg__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.learn .msg__bubble--html {
+  line-height: 1.75;
+}
+.learn .msg__bubble--html p { margin: 0 0 14px; }
+.learn .msg__bubble--html p:last-child { margin-bottom: 0; }
+/* 气泡内的排版层级（2026-12-11 升级：兼顾 Quiet 温度与 3 秒扫读层次——
+   核心词轻底纹提亮、短列表与轻引用拉开呼吸感、末尾提问句自动锚定）。 */
+
+/* 结论 / 关键词：字重 600 + 极淡局部强调底纹，0.5 秒跳出视线 */
+.learn .msg__bubble--html strong,
+.learn .msg__bubble--html b {
+  font-weight: 600;
+  color: var(--mk-ink);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+/* 暗色的强调规则必须走 :deep()：v-html 注入的 <strong> 不带 scopeId，
+   普通写法编译成 `strong[data-v-x]` 永远匹配不上（这条以前就是这么失效的）。 */
+[data-theme='dark'] .learn .msg__bubble--html strong,
+[data-theme='dark'] .learn .msg__bubble--html b {
+  color: #f8fafc;
+  font-weight: 600;
+  background: rgba(96, 165, 250, 0.16);
+}
+
+/* 斜体：中文没有真斜体，靠字重与色阶表达，不硬用 oblique（会把汉字挤成歪的） */
+.learn .msg__bubble--html em,
+.learn .msg__bubble--html i {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* 短列表（2–3 条并列对比）：项间距 6px、段前后 12px，清晰分点扫读 */
+.learn .msg__bubble--html ul,
+.learn .msg__bubble--html ol {
+  margin: 12px 0;
+  padding-left: 20px;
+}
+.learn .msg__bubble--html li { margin: 0 0 6px; }
+.learn .msg__bubble--html li:last-child { margin-bottom: 0; }
+.learn .msg__bubble--html ul > li { list-style: disc outside; }
+.learn .msg__bubble--html ol > li { list-style: decimal outside; }
+.learn .msg__bubble--html li::marker { color: color-mix(in srgb, var(--blue, #3b82f6) 65%, var(--faint)); }
+
+/* 轻引用：引用材料原句 / 学生原话。强调左线 + 极淡底色，一眼区隔素材与老师讲解 */
+.learn .msg__bubble--html blockquote {
+  margin: 12px 0;
+  padding: 6px 12px;
+  border-left: 2.5px solid color-mix(in srgb, var(--blue, #3b82f6) 55%, var(--line));
+  background: color-mix(in srgb, var(--line) 24%, transparent);
+  border-radius: 0 6px 6px 0;
+  color: var(--muted);
+}
+[data-theme='dark'] .learn .msg__bubble--html blockquote {
+  background: rgba(148, 163, 184, 0.08);
+  border-left-color: rgba(96, 165, 250, 0.55);
+}
+.learn .msg__bubble--html blockquote p { margin: 0 0 6px; }
+.learn .msg__bubble--html blockquote p:last-child { margin-bottom: 0; }
+
+/* 末尾「轮到你了」提问/行动收束段：轻分隔线 + 左侧强调竖线，让学生 0.5 秒锁定作答目标 */
+.learn .msg__bubble--html p.wf-turn-ask {
+  margin-top: 16px;
+  padding: 8px 12px;
+  border-left: 2.5px solid var(--blue, #3b82f6);
+  background: color-mix(in srgb, var(--blue, #3b82f6) 7%, transparent);
+  border-radius: 0 8px 8px 0;
+  color: var(--mk-ink);
+  font-weight: 500;
+}
+[data-theme='dark'] .learn .msg__bubble--html p.wf-turn-ask {
+  border-left-color: #60a5fa;
+  background: rgba(96, 165, 250, 0.11);
+  color: #f1f5f9;
+}
+
+/* 分隔线：提示词里禁用了，这里兜住存量历史消息——细且淡，不抢视线 */
+.learn .msg__bubble--html hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+/* 标题：提示词禁用 ###，但历史消息里可能有。压到段落字号、只靠字重区分，
+   避免老消息顶着「AI 报告」的大标题视觉。 */
+.learn .msg__bubble--html h1,
+.learn .msg__bubble--html h2,
+.learn .msg__bubble--html h3,
+.learn .msg__bubble--html h4 {
+  margin: 14px 0 6px;
+  font-size: inherit;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--mk-ink);
+}
+.learn .msg__bubble--html h1:first-child,
+.learn .msg__bubble--html h2:first-child,
+.learn .msg__bubble--html h3:first-child,
+.learn .msg__bubble--html h4:first-child { margin-top: 0; }
+.learn .msg__bubble--html code {
+  background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep);
+  padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale));
+}
+/* ---------- 代码面板（原型 .wf-code） ----------
+   恒深不随主题切换：底/字/描边与 --tok-* 逐值搬运自原型 :root（任务清单第 1 条要求与原型
+   同款调色板，故这组十六进制是原型 token 的等价搬运，不改用主题 token，避免暗色下换底）。 */
+.learn .msg__bubble--html {
+  --code-bg: #1c2233;
+  --code-fg: #e8eefc;
+  --code-head: color-mix(in srgb, #ffffff 7%, transparent);
+  --tok-kw: #c792ea;
+  --tok-fn: #82aaff;
+  --tok-str: #c3e88d;
+  --tok-num: #f78c6c;
+  --tok-var: #e8eefc;
+  --tok-comment: #7b8399;
+}
+/* mermaid 由宿主在消息 DOM 更新后异步替换为 SVG：窄屏横向滚动，不撑破气泡 */
+.learn .msg__bubble--html .mermaid {
+  margin: 8px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.learn .msg__bubble--html .mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.learn .msg__bubble--html pre {
+  margin: 0;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border-radius: var(--mk-radius-xs); padding: 10px 12px; /* 圆角阶梯：代码块 = 内芯档 */
+  font-family: var(--mk-mono);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.7;
+  overflow-x: auto; white-space: pre; tab-size: 2;
+}
+.learn .msg__bubble--html pre code { background: transparent; color: inherit; padding: 0; font-size: inherit; }
+/* 深色下内联 code 的蓝底规则会盖过上面那条（选择器多一层属性）：面板内再钉一次 */
+.learn .msg__bubble--html .codeblock pre code { background: transparent; color: inherit; padding: 0; font-size: inherit; }
+/* 装饰壳：语言头 + 复制键（由 decorateCodeBlocks 包出来，见 <script>） */
+.learn .msg__bubble--html .codeblock {
+  margin: 10px 0 0;
+  border-radius: var(--mk-radius-xs); /* 圆角阶梯：代码块 = 内芯档 */
+  overflow: hidden;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid color-mix(in srgb, #ffffff 8%, transparent);
+}
+.learn .msg__bubble--html .codeblock pre { margin: 0; border-radius: 0; border: 0; }
+.learn .msg__bubble--html .codeblock__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
+  padding: 4px 6px 4px 11px;
+  background: var(--code-head);
+  /* font 简写：与原型 .wf-code__head 同款 600/12px 头条字（含语言名与复制键；11px 已收口到 12 下限） */
+  font: 600 calc(12px * var(--mk-fs-scale))/1.4 "PingFang SC", "Microsoft YaHei", Inter, system-ui, sans-serif;
+  letter-spacing: .03em;
+  color: color-mix(in srgb, #ffffff 60%, transparent);
+}
+.learn .msg__bubble--html .codeblock__lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learn .msg__bubble--html .codeblock__copy {
+  border: 0; background: none; cursor: pointer; color: inherit;
+  font: 600 calc(12px * var(--mk-fs-scale))/1 "PingFang SC", "Microsoft YaHei", Inter, system-ui, sans-serif;
+  padding: 5px 8px; border-radius: var(--mk-radius-sm); min-height: 26px;
+  transition: background .14s ease, color .14s ease;
+}
+.learn .msg__bubble--html .codeblock__copy:hover { background: color-mix(in srgb, #ffffff 12%, transparent); color: var(--mk-on-fill); }
+/* 语法高亮 token（highlight.js 类名 → 原型 --tok-* 四色） */
+.learn .msg__bubble--html .hljs-keyword,
+.learn .msg__bubble--html .hljs-selector-tag,
+.learn .msg__bubble--html .hljs-literal,
+.learn .msg__bubble--html .hljs-type,
+.learn .msg__bubble--html .hljs-doctag,
+.learn .msg__bubble--html .hljs-name { color: var(--tok-kw); }
+.learn .msg__bubble--html .hljs-built_in,
+.learn .msg__bubble--html .hljs-title,
+.learn .msg__bubble--html .hljs-title.class_,
+.learn .msg__bubble--html .hljs-title.function_,
+.learn .msg__bubble--html .hljs-section,
+.learn .msg__bubble--html .hljs-selector-class,
+.learn .msg__bubble--html .hljs-selector-id,
+.learn .msg__bubble--html .hljs-attr,
+.learn .msg__bubble--html .hljs-attribute,
+.learn .msg__bubble--html .hljs-property,
+.learn .msg__bubble--html .hljs-variable,
+.learn .msg__bubble--html .hljs-template-variable,
+.learn .msg__bubble--html .hljs-params { color: var(--tok-fn); }
+.learn .msg__bubble--html .hljs-string,
+.learn .msg__bubble--html .hljs-addition,
+.learn .msg__bubble--html .hljs-regexp,
+.learn .msg__bubble--html .hljs-meta .hljs-string { color: var(--tok-str); }
+.learn .msg__bubble--html .hljs-number,
+.learn .msg__bubble--html .hljs-symbol,
+.learn .msg__bubble--html .hljs-bullet,
+.learn .msg__bubble--html .hljs-link,
+.learn .msg__bubble--html .hljs-meta { color: var(--tok-num); }
+.learn .msg__bubble--html .hljs-comment,
+.learn .msg__bubble--html .hljs-quote { color: var(--tok-comment); font-style: italic; }
+.learn .msg__bubble--html .hljs-emphasis { font-style: italic; }
+.learn .msg__bubble--html .hljs-strong { font-weight: 700; }
+/* MessageActions 定位容器 */
+.learn .msg__content--actions { position: relative; }
+/* meta 行与操作条同行（左 meta / 右操作条），配合组件的 visibility 占位隐藏：
+   hover 出现/消失时布局零跳动 */
+.learn .msg__content--actions {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: dense;
+}
+.learn .msg__content--actions > .msg__bubble,
+.learn .msg__content--actions > .msg__replies,
+.learn /* 教学配图/结构图/位置线图/补充材料必须跨满两列：
+   否则会落进 minmax(0,1fr) 的第一列，在窄屏被挤成 159px（2026-10-18 实测） */
+.msg__content--actions > .msg__visuals,
+.learn .msg__content--actions > .teaching-diagram,
+.learn .msg__content--actions > .teaching-figure,
+.learn .msg__content--actions > .msg__supplement { grid-column: 1 / -1; }
+.learn .msg__content--actions > .msg-actions {
+  grid-column: 2;
+  align-self: center;
+  margin-top: 0;
+}
+.learn .msg__content--actions > .msg__meta { grid-column: 1; align-self: center; }
+
+.learn .msg__bubble--relative { position: relative; }
+
+/* ---------- 快捷回复（原型 .wf-replies：裸按钮列表，无白面板、无面板头） ---------- */
+.learn .replies {
+  display: flex; flex-direction: column; gap: var(--wf-space-2);
+  margin: 8px 14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+/* 开场行动线（2026-11-26）：question 与快选紧贴开场气泡，跟着消息流走；
+   不再挂在输入框上方（那里看起来像格式说明，且和开场白隔了半屏）。 */
+.learn .opening-line { display: grid; gap: var(--wf-space-2); margin-top: -6px; }
+.learn .opening-line__question {
+  margin: 0;
+  padding: 2px 0 2px 10px;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.7;
+  color: var(--muted);
+  border-left: 2px solid color-mix(in srgb, var(--blue) 30%, transparent);
+}
+.learn .opening-line__row { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
+/* 暗色：底/字已令牌化自动翻转，原字面量覆写退役 */
+/* 快捷选项回归横向紧凑排（2026-11-06 走查）：此前是 width:100% 的竖排长条——
+   3 个 8 字选项各占一条近 1000px 的整行，右侧 85% 全是空，光这一块就吃掉 ~160px 高度。
+   现在与「目标规划」页同一套写法：flex-wrap 的短签，一行排得下就一行。 */
+.learn .replies__row { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--wf-space-2); }
+.learn .reply {
+  display: inline-flex; align-items: center;
+  width: fit-content; max-width: 100%;
+  min-height: 32px;
+  text-align: left;
+  padding: 0 14px;
+  border-radius: var(--mk-radius-md);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+  color: var(--blue-deep);
+  font: inherit; font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.4;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+/* 蓝点前缀与下划线感一并撤除（用户点名）：短签本身就是按钮，不需要再画一个项目符号 */
+.learn .reply__text { min-width: 0; }
+.learn .reply:hover {
+  background: color-mix(in srgb, var(--blue) 11%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 46%, transparent);
+}
+.learn .reply:active:not(:disabled) { transform: scale(0.98); }
+.learn .reply:disabled { cursor: default; opacity: .55; }
+
+/* 开课准备/失败：与正文同列的全高状态页（2026-12-11 走查）
+   原来是一张 560px 小卡飘在整屏空灰里，1920 下像弹窗没关干净。现在状态页吃满
+   与课堂正文相同的 880/960 列宽和高度，视觉上就是「课堂正在打开」，不是浮层。 */
+.learn__stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  padding: 14px 16px 0;
+}
+@media (min-width: 1024px) {
+  .learn__stage { padding: 22px 30px 0; }
+}
+@media (min-width: 1280px) {
+  .learn__stage { max-width: 960px; }
+}
+.learn .stage-card {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) 0 0; /* 圆角阶梯：卡片 */
+  box-shadow: none;
+  padding: 44px 40px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  overflow: auto;
+}
+/* 加载态：顶部状态行 + 与正文同构的课堂骨架（阶段条 / 气泡 / 板书 / 输入栏） */
+.learn .stage-card--loading {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  justify-items: stretch;
+  gap: 20px;
+  text-align: left;
+}
+.learn .stage-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  min-width: 0;
+  text-align: left;
+}
+.learn .stage-status .spinner {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+  flex: 0 0 auto;
+}
+.learn .stage-status h2 {
+  margin: 0;
+  font-size: calc(17px * var(--mk-fs-scale));
+  font-weight: 600;
+}
+.learn .stage-card--loading .stage-card__actions {
+  justify-content: flex-start;
+  margin-top: 0;
+  margin-left: auto;
+}
+/* 骨架三行：阶段条 / 主区（气泡 + 板书）/ 输入栏 */
+.learn .stage-skel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  min-height: 0;
+}
+.learn .stage-skel__lessonbar { display: flex; align-items: center; gap: 10px; }
+.learn .stage-skel__lessonbar i { width: 74px; height: 10px; border-radius: var(--mk-radius-pill); }
+.learn .stage-skel__lessonbar i:nth-child(1) { width: 46px; }
+.learn .stage-skel__lessonbar span {
+  width: 92px; height: 22px; margin-left: auto;
+  border-radius: var(--mk-radius-pill);
+}
+.learn .stage-skel__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: 18px;
+  min-height: 0;
+}
+.learn .stage-skel__chat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.learn .stage-skel__msg {
+  display: grid;
+  gap: 8px;
+  width: min(88%, 520px);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-md) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.learn .stage-skel__msg--user {
+  align-self: flex-end;
+  width: min(60%, 340px);
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+}
+.learn .stage-skel__msg i { height: 10px; border-radius: var(--mk-radius-sm); }
+.learn .stage-skel__composer { display: flex; align-items: center; gap: 10px; }
+.learn .stage-skel__composer i {
+  flex: 1;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+.learn .stage-skel__composer b { width: 42px; height: 42px; border-radius: var(--mk-radius-md); }
+.learn .stage-board {
+  align-self: stretch;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-lg);
+  background: var(--canvas);
+}
+.learn .stage-skel__lessonbar i,
+.learn .stage-skel__lessonbar span,
+.learn .stage-skel__msg i,
+.learn .stage-skel__composer b,
+.learn .stage-board__eyebrow,
+.learn .stage-board__title,
+.learn .stage-board__rows i {
+  border-radius: var(--mk-radius-sm);
+  background: linear-gradient(90deg, var(--mk-surface-2) 25%, var(--surface) 50%, var(--mk-surface-2) 75%);
+  background-size: 200% 100%;
+  animation: v2lp-stage-shimmer 1.4s ease infinite;
+}
+.learn .stage-board__eyebrow { width: 44px; height: 8px; border-radius: var(--mk-radius-sm); }
+.learn .stage-board__title { width: 72%; height: 14px; border-radius: var(--mk-radius-sm); }
+.learn .stage-board__canvas {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px dashed color-mix(in srgb, var(--line) 82%, var(--blue) 18%);
+  border-radius: var(--mk-radius-lg);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+.learn .stage-board__canvas i {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--blue) 30%);
+  background: color-mix(in srgb, var(--blue) 4%, var(--surface));
+}

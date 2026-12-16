@@ -16,11 +16,16 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cssPx } from '../../test-utils/cssPx';
+import { readCssBundle } from '../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(here, '../..');
 const REPO = resolve(SRC, '../..');
-const read = (rel: string) => readFileSync(resolve(SRC, rel), 'utf8');
+const read = (rel: string) => {
+  const abs = resolve(SRC, rel);
+  // 2026-12-16 拆包后：三份大 CSS 的入口只有 @import，源码断言必须读展开后的整表
+  return rel.endsWith('.css') ? readCssBundle(abs) : readFileSync(abs, 'utf8');
+};
 
 /** 剥注释（HTML 注释 / 块注释 / 行注释），避免把“说明里写的旧值”当违规。 */
 function stripComments(source: string): string {
@@ -257,5 +262,66 @@ describe('契约 4：成就卡片平面化与共享规范文档', () => {
     expect(content).toContain('frontend/src/styles/__tests__/c-design-contract.test.ts');
     expect(content).toContain('--wf-radius-md');
     expect(content).toContain('MkCheckbox');
+  });
+});
+
+describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）', () => {
+  const SPLITS = [
+    { entry: 'views/learner/learning/V2LearningPage.css', dir: 'views/learner/learning/styles', parts: 6, marker: '.learn .kp-btn' },
+    { entry: 'views/learner/goal-conversation/goal-conversation.css', dir: 'views/learner/goal-conversation/styles', parts: 4, marker: '.goal .chat__jump' },
+    { entry: 'styles/mk-primitives.css', dir: 'styles/mk-primitives', parts: 5, marker: '.mk-pillselect__txt' },
+  ];
+
+  it('三份超长 CSS 改为「入口仅 @import + 按原顺序拆片」，入口不再承载规则', () => {
+    for (const split of SPLITS) {
+      const raw = readFileSync(resolve(SRC, split.entry), 'utf8');
+      expect(raw.length, split.entry + ' 入口应只保留拆包说明与 @import').toBeLessThan(4096);
+      const body = stripComments(raw)
+        .replace(/^[ \t]*@import[^\n]*\n?/gm, '')
+        .trim();
+      expect(body, split.entry + ' 入口不应再写规则').toBe('');
+      const imports = [...raw.matchAll(/^[ \t]*@import\s+['"]([^'"]+)['"]\s*;/gm)].map((m) => m[1]);
+      expect(imports.length, split.entry + ' 的 @import 数').toBe(split.parts);
+      const partNames = readdirSync(resolve(SRC, split.dir)).filter((n) => n.endsWith('.css')).sort();
+      expect(partNames.length, split.dir + ' 分片数').toBe(split.parts);
+      for (const imp of imports) {
+        expect(partNames, split.entry + ' 引用了不存在的分片 ' + imp).toContain(imp.split('/').pop());
+      }
+      for (const name of partNames) {
+        const bytes = readFileSync(resolve(SRC, split.dir, name)).length;
+        expect(bytes, name + ' 单片仍过大').toBeLessThan(50 * 1024);
+      }
+      // 整表（展开 @import）仍能看到原分片里的选择器；直接读入口文件则会丢
+      expect(read(split.entry), split.entry + ' 整表缺规则').toContain(split.marker);
+      expect(raw, split.entry + ' 入口直读不应含规则体').not.toContain(split.marker + ' {');
+    }
+  });
+
+  it('六份共享整表读取点统一走 readCssBundle（避免拆包后源码断言空转）', () => {
+    for (const rel of [
+      'test-utils/learningPageSource.ts',
+      'test-utils/goalConversationBundle.ts',
+      'views/learner/__tests__/design-learning-controls.test.ts',
+      'styles/__tests__/c-design-contract.test.ts',
+      'views/admin/__tests__/admin.contrast-guards.test.ts',
+      'views/admin/__tests__/admin.layout-4k.test.ts',
+      'views/admin/__tests__/admin.font-scale.test.ts',
+      'components/mk/__tests__/MkPillSelect.test.ts',
+      'styles/__tests__/reduced-motion-guard.test.ts',
+    ]) {
+      expect(readFileSync(resolve(SRC, rel), 'utf8'), rel).toContain('readCssBundle');
+    }
+  });
+
+  it('旧令牌退场：62 个零引用旧定义不再回流到 main.css / design-system.css', () => {
+    const retired = ["--color-primary-light","--mk-badge-virtual-bg","--mk-badge-virtual-fg","--mk-batchbar-danger-fg","--mk-batchbar-danger-hover-bg","--mk-graph-attempt-bg","--mk-graph-attempt-fail-bg","--mk-graph-bar-err-a","--mk-graph-bar-err-b","--mk-graph-bar-ok-a","--mk-graph-bar-ok-b","--mk-graph-bar-warn-a","--mk-graph-bar-warn-b","--mk-graph-blue-kind-ink","--mk-graph-chip-blue-bg","--mk-graph-down","--mk-graph-end-b","--mk-graph-err-ink","--mk-graph-err-strong-ink","--mk-graph-fact-bg","--mk-graph-journey-b","--mk-graph-line-soft","--mk-graph-notice-bg","--mk-graph-notice-ink","--mk-graph-notice-line","--mk-graph-pill-on-bg","--mk-graph-pills-bg","--mk-graph-pipe-bg","--mk-graph-row-hover-bg","--mk-graph-row-line","--mk-graph-row-open-bg","--mk-graph-start-b","--mk-graph-summary-bg","--mk-graph-track-bg","--mk-graph-verdict-bg","--mk-pre-fg","--mk-rec-core","--mk-rec-draft","--mk-rec-handler","--mk-rec-live","--mk-rec-synced","--mk-role-base-bg","--mk-role-base-line","--mk-role-bypass-bg","--mk-role-bypass-line","--mk-role-trigger-bg","--mk-role-trigger-line","--mk-role-trunk-bg","--mk-space-5","--mk-space-6","--mk-surface-deep","--mk-toast-error-bg","--mk-toast-error-fg","--mk-vl-avatar-0","--mk-vl-avatar-1","--mk-vl-avatar-2","--mk-vl-avatar-3","--mk-vl-avatar-4","--mk-vl-avatar-5","--mk-vl-avatar-6","--mk-vl-avatar-7","--text-disabled"];
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    const design = stripComments(readFileSync(resolve(SRC, 'styles/design-system.css'), 'utf8'));
+    for (const t of retired) {
+      const re = new RegExp('^[ \\t]*' + esc(t) + '\\s*:', 'm');
+      expect(re.test(main) || re.test(design), t + ' 已退场却重新定义').toBe(false);
+    }
+    expect(main).toContain('--mk-space-4');
   });
 });

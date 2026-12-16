@@ -227,13 +227,13 @@
                       class="mk-badge mk-badge--sm mk-badge--self"
                     >当前账号</span>
                   </div>
-                  <!-- 原型 celluser meta 模式：等级（XP 细节进悬停）。
+                  <!-- 原型 celluser meta 模式：等级（成长值细节进悬停；2026-12-16 管理端 X 口径统一改称成长值）。
                        2026-10-23 走查：路径条数不再在副行复述——同一读数已在「路径 / 课堂」列
                        给全且可排序，副行只说等级。
                        等级词汇单点（learner-profile.ts）：统一「L2 · 进阶」并存格式 -->
                   <span
                     class="mk-cell-sub"
-                    :title="u.xp === 0 ? '尚无经验值' : `${u.xp} XP · 距 L${levelFromXp(u.xp) + 1} 还需 ${xpToNext(u.xp)}`"
+                    :title="u.xp === 0 ? '尚无成长值' : `${u.xp} 成长值 · 距 L${levelFromXp(u.xp) + 1} 还需 ${xpToNext(u.xp)}`"
                   >{{ levelBadgeZh(u.xp, u.currentLevel) }}</span>
                 </div>
               </div>
@@ -723,7 +723,7 @@ function exportSelected() {
     if (/^[=+\-@]/.test(s)) s = `'${s}`
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const header = ['姓名', '邮箱', '角色', '等级/XP', '路径（条）/课堂（节）', '注册时间', '最后登录', '类型']
+  const header = ['姓名', '邮箱', '角色', '等级/成长值', '路径（条）/课堂（节）', '注册时间', '最后登录', '类型']
   const lines = rows.map((u) =>
     [
       esc(u.name),

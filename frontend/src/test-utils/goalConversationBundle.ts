@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'vue/compiler-sfc';
 
+import { readCssBundle } from './cssBundle';
+
 export interface GoalTplNode {
   type: number;
   tag?: string;
@@ -114,7 +116,7 @@ function buildBundle() {
   const componentSources = COMPONENT_ORDER.map((tag) => read(COMPONENT_FILES[tag]));
   const viewSources = VIEW_ORDER.map(read);
   const composableSources = COMPOSABLE_ORDER.map(read);
-  const cssSource = read(CSS_FILE);
+  const cssSource = readCssBundle(CSS_FILE);
 
   const mainParsed = parseSfc(MAIN_FILE);
   const componentRoots = new Map<string, GoalTplNode | undefined>();

@@ -95,12 +95,15 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     expect(w.find('.ff-legend').exists()).toBe(false);
   });
 
-  it('分档依据收进标题旁 ⓘ，不再常驻图表上方', async () => {
+  it('分档依据收进标题旁 ⓘ，不再常驻图表上方；说明只讲三档人话', async () => {
     const w = await mountState([{ startTime: new Date().toISOString(), durationMinutes: 30 }]);
     expect(w.find('.ff-legend').exists(), '图表上方的说明行又回来了').toBe(false);
     const help = w.find('.legend');
     expect(help.exists()).toBe(true);
-    expect(help.text()).toContain('疲劳÷负荷');
+    expect(help.text()).toContain('整体状态');
+    // 2026-12-16 设计契约·人话化：公式与阈值留在代码/注释，不直出给用户
+    expect(help.text()).not.toMatch(/疲劳\s*[÷/]\s*负荷/);
+    expect(help.text()).not.toMatch(/0\.85|1\.15|−100|0–100/);
   });
 
   it('没有可执行建议时不渲染「采用建议 / 保持原计划」按钮', async () => {
@@ -118,9 +121,10 @@ describe('V2LearningState 中文指标标签（P3-3）', () => {
     expect(text).toContain('需要减量');
   });
 
-  it('页面可见文本无英文内部指标词直出', async () => {
+  it('页面可见文本无英文内部指标词直出，也不直出公式与分档阈值', async () => {
     const w = await mountState();
     const text = w.text();
     expect(text).not.toMatch(/fitness|fatigue/i);
+    expect(text).not.toMatch(/疲劳\s*[÷/]\s*负荷|≤0\.85|≥1\.15|−100|0–100/);
   });
 });

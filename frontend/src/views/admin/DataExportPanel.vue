@@ -116,7 +116,7 @@ interface ExportDef {
 /* 卡片描述统一「含 A、B、C 及 D」的自然句式（§7.2）：去掉「会话：」「反馈：」这类
    冒号前缀与「A / B / C」斜杠罗列；卡片标题已经说明导出的是哪张表，描述只讲字段。 */
 const exportDefs: ExportDef[] = [
-  { key: 'users', label: '用户', desc: '含基础账号信息、角色等级、XP 及注册登录记录（不含虚拟学习者）' },
+  { key: 'users', label: '用户', desc: '含基础账号信息、角色等级、成长值及注册登录记录（不含虚拟学习者）' },
   { key: 'teaching-sessions', label: '教学会话', desc: '含学科、主题、任务类型、模式、状态、时长及起止时间' },
   { key: 'feedback', label: '用户反馈', desc: '含评分、难度、评论、处理状态及提交时间' },
   { key: 'goal-conversations', label: '目标对话', desc: '含状态、阶段、描述及创建与更新时间' },

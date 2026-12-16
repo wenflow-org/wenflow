@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'vue/compiler-sfc';
 
+import { readCssBundle } from './cssBundle';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const learnerDir = resolve(here, '../views/learner');
 const learningDir = resolve(learnerDir, 'learning');
@@ -245,7 +247,7 @@ export function readLearningPageSource(): string {
   }
 
   const script = [main.script, ...componentScripts, ...orderedComposables().map(read)].join('\n');
-  const styles = [read(resolve(learningDir, 'V2LearningPage.css')), ...componentStyles].join('\n');
+  const styles = [readCssBundle(resolve(learningDir, 'V2LearningPage.css')), ...componentStyles].join('\n');
 
   return `<template>\n${template}\n</template>\n<script setup lang="ts">\n${script}\n</script>\n<style scoped>\n${styles}\n</style>\n`;
 }

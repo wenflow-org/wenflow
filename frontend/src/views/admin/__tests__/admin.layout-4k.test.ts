@@ -10,9 +10,10 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readCssBundle } from '../../../test-utils/cssBundle'
 
 const root = process.cwd()
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8'))
 
 describe('4K 可读栏宽', () => {
   it('≥3000 时整页收在 2800px 并居中', () => {

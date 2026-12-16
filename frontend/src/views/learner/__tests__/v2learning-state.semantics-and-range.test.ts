@@ -115,16 +115,25 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
     w.unmount();
   });
 
-  it('分档说明收进 ⓘ（疲劳÷负荷），主画面不再铺固定分数线', async () => {
+  it('分档说明收进 ⓘ，只讲三档人话；主画面不再铺固定分数线，也不直出疲劳÷负荷公式与阈值', async () => {
     const w = mount(V2LearningState, { global: { stubs: { 'router-link': true } } });
     await flushPromises();
     expect(w.find('.ff-legend').exists(), '图表上方的说明行又回来了').toBe(false);
     const help = w.find('.legend').text();
-    expect(help).toContain('≤0.85 精力充沛');
-    expect(help).toContain('0.85–1.15 最优训练区');
-    expect(help).toContain('≥1.15 需要减量');
+    expect(help).toContain('综合近期疲劳与长期负荷');
+    expect(help).toContain('精力充沛');
+    expect(help).toContain('最优训练区');
+    expect(help).toContain('需要减量');
     expect(help).toContain('四项为最近一次状态读数');
     expect(help).not.toContain('<20 需要休息');
+    // 2026-12-16 设计契约·人话化：阈值/公式/量纲不再直出
+    expect(help).not.toMatch(/疲劳\s*[÷/]\s*负荷|≤0\.85|0\.85–1\.15|≥1\.15|−100|0–100/);
+    // 读屏口径同样不读公式与阈值，只读三档人话
+    const chart = w.find('.ff-chart');
+    expect(chart.exists()).toBe(true);
+    const aria = chart.attributes('aria-label') ?? '';
+    expect(aria).toContain('精力充沛');
+    expect(aria).not.toMatch(/疲劳\s*[÷/]\s*负荷|0\.85|1\.15/);
     w.unmount();
   });
 

@@ -94,7 +94,7 @@ describe('OpsAchievements 子页签 URL', () => {
     const table = w.find('.oa-defs-table');
     expect(table.exists()).toBe(true);
     expect(table.findAll('thead th').map((th) => th.text())).toEqual([
-      '成就', '类别', '触发条件', '奖励 XP', '已解锁', '操作',
+      '成就', '类别', '触发条件', '奖励成长值', '已解锁', '操作',
     ]);
     const row = table.find('tbody tr');
     expect(row.find('.ach-icon--mono').exists()).toBe(true);

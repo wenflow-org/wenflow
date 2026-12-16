@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cssPx } from '../../../test-utils/cssPx';
+import { readCssBundle } from '../../../test-utils/cssBundle';
 
 vi.mock('@/api/materials', () => ({
   getMaterialLibrary: vi.fn(),
@@ -36,10 +37,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
 
-const learningCss = read('../learning/V2LearningPage.css');
+const learningCss = readCssBundle(resolve(here, '../learning/V2LearningPage.css'));
 const library = read('../V2Library.vue');
 const state = read('../V2LearningState.vue');
-const goalCss = read('../goal-conversation/goal-conversation.css');
+const goalCss = readCssBundle(resolve(here, '../goal-conversation/goal-conversation.css'));
 const gapsDrawer = read('../learning/GapsDrawer.vue');
 const feedback = read('../../../components/learning/SessionFeedbackPanel.vue');
 const completion = read('../../../components/CompletionCard.vue');

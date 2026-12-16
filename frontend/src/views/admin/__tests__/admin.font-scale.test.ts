@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { readCssBundle } from '../../../test-utils/cssBundle'
 
 const root = process.cwd()
 
@@ -36,7 +37,7 @@ describe('管理端字体刻度', () => {
   })
 
   it('表头与分段控件选中项是真实可见的 600', () => {
-    const primitives = readFileSync(resolve(root, 'src/styles/mk-primitives.css'), 'utf8')
+    const primitives = readCssBundle(resolve(root, 'src/styles/mk-primitives.css'))
     const th = primitives.match(/\.mk-table th \{[\s\S]*?\n\}/)
     expect(th?.[0]).toContain('font-weight: 600')
     const scopeOn = primitives.match(/\.mk-scope__item--on \{[\s\S]*?\n\}/)
@@ -44,7 +45,7 @@ describe('管理端字体刻度', () => {
   })
 
   it('中文小标题不再用英文 eyebrow 的 0.06em 跟踪', () => {
-    const primitives = readFileSync(resolve(root, 'src/styles/mk-primitives.css'), 'utf8')
+    const primitives = readCssBundle(resolve(root, 'src/styles/mk-primitives.css'))
     const section = primitives.match(/\.mk-section__title \{[\s\S]*?\n\}/)
     expect(section?.[0]).toContain('letter-spacing: 0.02em')
   })

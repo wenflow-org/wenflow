@@ -1,0 +1,495 @@
+/* 分片来源：frontend/src/views/learner/learning/V2LearningPage.css（拆分前原始顺序段；课堂页样式（V2LearningPage）） */
+
+/* 卡点签（2026-11-06 走查）：全圆胶囊 → 6px 小圆角提示条 + 前置 ⚡，
+   与同屏的引用微签/小测选项同一套小圆角语言 */
+.learn .msg__chip--confuse {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wf-color-warning) 20%, transparent);
+  border-radius: var(--mk-radius-sm);
+  margin-top: 6px; margin-bottom: 8px;
+}
+.learn .msg__chip--confuse svg { flex: none; }
+
+/* 本回合仍在生成（流式中、final 未到）——消息流尾部的轻量状态 chip，诚实口径见模板注释 */
+.learn .msg__turnstate { padding: 2px 0 6px; }
+.learn .msg__chip--turnstate { color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--line); margin-bottom: 8px; font-weight: 600; }
+.learn .msg__chip--turnstate i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--faint);
+  animation: v2lp-learn-typing 1.2s ease-in-out infinite;
+}
+
+/* ---------- 伴学浮窗（问流伴学 · 平台蓝，dock 式不占主对话区） ---------- */
+/* 移动端浮窗遮罩：只在小屏出现，盖住主课堂输入区，避免双输入框/双免责声明叠罗汉 */
+.learn .peer-backdrop { display: none; }
+.learn .peerdock {
+  position: fixed; right: 22px; bottom: 132px; z-index: 60;
+  /* bottom 抬升避开底部输入区（composer ≈104px + 间距 28px），
+     否则 dock 内容高时（长消息）覆盖发送按钮 */
+  width: min(340px, calc(100vw - 32px));
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: 440px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
+  /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay
+     （悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
+  box-shadow: var(--wf-shadow-overlay);
+  overflow: hidden;
+}
+.learn .peer-pop-enter-active { transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.learn .peer-pop-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
+.learn .peer-pop-enter-from,
+.learn .peer-pop-leave-to { opacity: 0; transform: translateY(16px) scale(0.96); }
+.learn .peerdock__head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 14px;
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--blue) 14%, var(--line));
+}
+/* 伴学头像：平台蓝实底 + 白色对话图标，与导师问流同一套品牌色 */
+.learn .peerdock__avatar {
+  width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--blue);
+  display: grid; place-items: center;
+}
+.learn .peerdock__avatar-icon { color: var(--wf-text-on-primary); }
+.learn .peerdock__title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.learn .peerdock__name { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; white-space: nowrap; }
+.learn .peerdock__name strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); white-space: nowrap; }
+.learn .peerdock__status {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 副标题一行、超出省略（2026-12-05 课堂走查）：给文字单独一元素接 ellipsis，
+   flex 容器上的 text-overflow 对匿名文本不生效，之前是硬裁切。 */
+.learn .peerdock__status-text {
+  min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.learn .peerdock__status-dot {
+  flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--wf-color-success);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--wf-color-success) 18%, transparent);
+}
+/* 收起键：原生 button（键盘可聚焦、Enter/Space 触发——原 span 无 tabindex，键盘用户
+   开窗后只能用鼠标收起）；热区 36px（原 24px 对拇指偏小）。视觉仍是 12px 图标。 */
+.learn .peerdock__min {
+  flex: 0 0 auto;
+  width: 32px; height: 32px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  padding: 0;
+  color: var(--muted); cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .peerdock__min:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--ink); }
+.learn .peerdock__min:active:not(:disabled) { transform: scale(0.98); }
+.learn .peerdock__scroll {
+  overflow-y: auto; padding: 14px 12px 12px;
+  display: grid; gap: 10px; align-content: start;
+  background: var(--canvas);
+  /* 顶部 8px 渐隐：滚到底时上一条消息不会被硬切成半截 */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.learn .peerdock__empty {
+  padding: 18px 14px;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6;
+  color: var(--muted); text-align: center;
+}
+.learn .peerdock__msg { display: grid; gap: 3px; justify-items: start; max-width: 100%; }
+.learn .peerdock__msg--me { justify-items: end; }
+.learn .peerdock__bubble {
+  max-width: 100%; padding: 9px 12px;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6;
+  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface)); color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
+}
+.learn .peerdock__msg--me .peerdock__bubble {
+  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  /* 实色 --blue（原 var(--blue,·)→var(--blue-deep,·) 渐变退役；--blue 挂在 :root，无需 fallback） */
+  background: var(--blue);
+  color: var(--text-on-primary); border: 0;
+}
+.learn .peerdock__bubble p { margin: 0 0 6px; }
+.learn .peerdock__bubble p:last-child { margin-bottom: 0; }
+.learn .peerdock__bubble--typing { display: inline-flex; gap: var(--wf-space-1); align-items: center; }
+.learn .peerdock__bubble--typing i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--faint);
+  animation: v2lp-learn-typing 1.2s ease-in-out infinite;
+}
+.learn .peerdock__bubble--typing i:nth-child(2) { animation-delay: 0.15s; }
+.learn .peerdock__bubble--typing i:nth-child(3) { animation-delay: 0.3s; }
+/* .peerdock__meta / .peerdock__strategy / .peerdock__msg > small / .peerdock__ai-note 已删
+   （2026-11-06 走查）：伴学策略名已在浮窗副标题「随时找我聊卡点 · 类比迁移」里，每条消息
+   再挂一枚琥珀色胶囊 + 「伴学 · 19:31」时间戳是同一信息的三四遍；小窗本就矮，
+   一屏的 1/4 被这些重复标签与免责声明吃掉。 */
+/* 伴学追问快选：紧凑按钮（2026-11-06 走查）——原来是与气泡同形的大圆角长条，
+   分不清「这是消息还是能点的东西」；现在横排、8px 小圆角、带 ↳ 前缀，一眼是按钮 */
+.learn .peerdock__follows {
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  gap: 6px; margin-top: 4px; padding: 0 2px; width: 100%;
+}
+.learn .peerdock__follow {
+  text-align: left;
+  max-width: 100%; padding: 4px 10px;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; color: var(--blue-deep);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-radius: var(--mk-radius-md);
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .peerdock__follow::before { content: '↳'; margin-right: 5px; color: var(--faint); }
+[data-theme='dark'] .learn .peerdock__follow {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-ink);
+}
+.learn .peerdock__follow:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); border-color: color-mix(in srgb, var(--blue) 50%, var(--line)); }
+.learn .peerdock__follow:active:not(:disabled) { transform: scale(0.98); }
+.learn .peerdock__follow:disabled { opacity: 0.5; cursor: default; }
+/* 输入条（2026-11-06 走查）：与主界面同形——发送键内嵌在输入盒右端，圆形成一颗图标钮 */
+.learn .peerdock__input {
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.learn .peerdock__input input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px;
+  font: inherit; font-size: calc(13px * var(--mk-fs-scale));
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .peerdock__input input:focus { border-color: color-mix(in srgb, var(--blue) 50%, transparent); box-shadow: var(--mk-focus-ring); }
+/* 发送键与主界面同一套材质（2026-12-05 课堂走查）：此前这里是「蓝底 + disabled 时整颗
+   opacity: .45」——禁用态还是一颗半透明蓝球，而主输入栏的禁用态是中性灰底浅箭头。
+   同一个「发送」动作在两处长得不一样，浮窗看起来像另一个产品。现在两态都对齐
+   composer__send：可用 = 平台蓝实底白箭头，不可用 = 中性灰底浅箭头（不再是褪色蓝）。 */
+.learn .peerdock__send {
+  flex: 0 0 auto;
+  width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center;
+  /* 2026-12-16 设计契约：发送是主操作，走 8px 控件档（不再 32 圆形图标钮）。 */
+  border: 0; border-radius: var(--mk-radius-md);
+  color: var(--text-on-primary); background: var(--blue);
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .peerdock__send:hover:not(:disabled) { filter: brightness(1.06); }
+.learn .peerdock__send:active:not(:disabled) { transform: scale(0.98); }
+.learn .peerdock__send:disabled {
+  background: var(--mk-surface-2);
+  color: var(--faint);
+  opacity: 1;
+  cursor: default;
+}
+/* 伴学悬浮球：平台蓝，和课堂主按钮同一套品牌色 */
+.learn .peerfab {
+  position: fixed; right: 22px; bottom: 22px; z-index: 59;
+  min-width: 52px; height: 52px; padding: 0 14px 0 12px;
+  /* 2026-12-16 设计契约：52px 带文字标签的悬浮操作钮属操作按钮档 → 8px；小圆形纯图标钮才保留 50%。 */
+  border: 0; border-radius: var(--mk-radius-md);
+  background: var(--blue);
+  /* 原 0 14px 32px rgba(239,125,31,.4) 橙色发光改为 overlay 中性档：
+     FAB 常驻压在滚动内容之上，确实需要抬升才能读出来，这是规范允许的例外；
+     但颜色必须中性，彩色光晕一律不行。 */
+  box-shadow: var(--wf-shadow-overlay);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+/* hover 不再抬升也不换投影（两态已无差别），按压反馈留给 :active */
+.learn .peerfab:active { transform: scale(0.98); }
+.learn .peerfab__icon { color: var(--wf-text-on-primary); flex: 0 0 auto; }
+.learn .peerfab__label {
+  color: var(--wf-text-on-primary); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.02em;
+  line-height: 1;
+}
+.learn .peerfab__dot {
+  position: absolute; top: 1px; right: 1px;
+  width: 13px; height: 13px; border-radius: 50%;
+  background: var(--red); border: 2px solid var(--wf-text-on-primary);
+}
+.learn .peerfab__hint {
+  position: absolute; right: calc(100% + 8px); top: 50%;
+  transform: translateY(-50%);
+  max-width: 190px;
+  padding: 6px 10px;
+  border-radius: var(--mk-radius-md);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  box-shadow: var(--wf-shadow-raised);
+  color: var(--ink); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.learn .peerfab__hint::after {
+  content: ''; position: absolute; right: -5px; top: 50%; transform: translateY(-50%) rotate(45deg);
+  width: 8px; height: 8px; background: var(--surface);
+  border-top: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-right: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+}
+/* 浮窗遮罩：宽度档从 640 提到 1023（2026-11-06 走查）——图 7 那种「伴学直接压在
+   蓝色小测卡上、两个亮边框打架」的场景出现在手机宽度，而 641–1023 这档此前完全没有遮罩 */
+@media (max-width: 1023px) {
+  .learn .peer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 78;
+    background: var(--wf-overlay);
+  }
+}
+@media (max-width: 640px) {
+  .learn .peerdock {
+    left: 10px; right: 10px; bottom: 8px; width: auto; z-index: 80;
+    max-height: 64dvh;
+    border-radius: var(--mk-radius-xl);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* 移动端伴学面板收密度（2026-11-20 用户反馈「UI 太大」）：
+     页头和气泡不再按桌面/平板尺寸铺满，头像缩一档、标题与状态并成一行；
+     角色标签由悬浮球和标题「问流伴学」承担，窄屏不再重复。 */
+  .learn .peerdock__head { padding: 8px 12px; gap: var(--wf-space-2); }
+  .learn .peerdock__avatar { width: 28px; height: 28px; }
+  .learn .peerdock__title { display: flex; align-items: center; gap: 6px; }
+  .learn .peerdock__name strong { font-size: calc(13px * var(--mk-fs-scale)); }
+  .learn .peerdock__status { flex: 1 1 auto; min-width: 0; }
+  .learn .peerdock__scroll { padding: 10px 10px 8px; gap: var(--wf-space-2); }
+  .learn .peerdock__bubble { padding: 7px 10px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.55; }
+  .learn .peerdock__follow { padding: 3px 8px; }
+  .learn .peerdock__input { padding: 6px 8px; }
+  .learn .peerfab { right: 12px; bottom: calc(104px + env(safe-area-inset-bottom, 0px)); height: 44px; min-width: 44px; padding: 0 12px 0 9px; z-index: 79; }
+  /* 小测待答时不再让悬浮球抢卡片宽度：入口收进小测操作行（问伴学），
+     卡片恢复满宽，桌面端仍保留右下角浮窗入口 */
+  .learn .peerfab--quiz { display: none; }
+  /* 结算门禁常驻在输入区上方，右下角悬浮球会压住「继续学习」按钮（2026-11-20 移动端走查）。
+     门禁是阻塞操作，收起伴学球；关掉提示后它会自动回来。 */
+  .learn .peerfab--gate { display: none; }
+  /* 结束提示条同样占据输入区上方，悬浮球原地会压住「完成本节」；
+     抬到提示条之上而不是收起——收课后伴学入口仍需可用 */
+  .learn .peerfab--ready { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
+  /* 与「提交」同高（2026-11-20 用户反馈「一大一小」）：
+     移动端全局把 .btn-primary 抬到 44 触控档，这里若仍留 36 就会在并排时矮一截。 */
+  .learn .checkpoint__actions .checkpoint__peer {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 0 14px;
+    /* 同卡同色系（2026-11-06 走查）：小测卡已全部转蓝，这颗「问伴学」不再单独用紫 */
+    border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+    border-radius: var(--mk-radius-md);
+    background: transparent; color: var(--blue-deep);
+    font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
+  }
+  .learn .checkpoint__actions .checkpoint__peer:active { transform: scale(.98); }
+  /* 最后一条消息给右下角伴学球留出空间，避免压住复制键/输入框上沿。
+     2026-12-05 视觉复核：这条与 ≤900 档的 `.tutor__scroll { padding: 14px … }` 同权重、
+     且被后者（文件位置更靠后）整条覆盖，78px 预留实际从没生效——最后一条消息的
+     「复制」键一直压在伴学球下面。两处都按 78px 收口。 */
+  .learn .tutor__scroll { padding-bottom: 78px; gap: var(--wf-space-3); }
+  /* 触屏操作条常显，40px 点击盒在消息流里会撑出一段空白（2026-11-20 用户反馈「消息间隔太大」）：
+     点击盒尺寸不动，用上下负边距把占位收回到 ~28px，图标仍落在气泡下沿外侧。
+     选择器带 .tutor 前缀，压过后面基础档的 margin-top: 0。 */
+  .learn .tutor .msg__content--actions > .msg-actions { margin-top: -8px; margin-bottom: -8px; }
+  .learn .peerfab__hint { max-width: 150px; }
+}
+/* 平板档（641–1100）伴学球与发送键重叠（2026-12-05 视觉复核实锤）：
+   这一档输入区是通栏的，发送键就贴在右端；伴学球用桌面档的 bottom:22px 原地不动，
+   于是一整颗 74×52 的球正好扣在 40×40 的发送键上（641/700/768/820 实测命中测试
+   均返回 peerfab），点发送实际点开的是伴学窗。≤640 早就把球抬到 104px 避开输入区，
+   这一档漏了。按同一思路抬到输入盒之上（板/说话条更高时仍由各自的修饰类再抬）。 */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .learn .peerfab { bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+}
+/* 窄屏（平板/小窗）：dock 收窄并抬高，避免与底部输入区重叠（长消息上探场景） */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .learn .peerdock { width: min(300px, calc(100vw - 24px)); right: 12px; bottom: 140px; max-height: 380px; }
+}
+.learn .msg__code {
+  margin: 8px 0 0;
+  background: #182338;
+  color: #d6e4ff;
+  border-radius: var(--mk-radius-lg);
+  padding: 12px 14px;
+  font-family: var(--mk-mono);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6;
+  overflow-x: auto;
+}
+.learn .msg__bubble--typing { display: inline-flex; gap: 5px; align-items: center; padding: 14px 16px; }
+.learn .msg__bubble--typing i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--faint);
+  animation: v2lp-learn-typing 1.2s ease-in-out infinite;
+}
+.learn .msg__bubble--typing i:nth-child(2) { animation-delay: .15s; }
+.learn .msg__bubble--typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes v2lp-learn-typing { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+/* ---------- 知识点操作 ---------- */
+.learn .kp-actions {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  display: grid; gap: 9px;
+}
+.learn .kp-actions__label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint); }
+.learn .kp-actions__row { display: flex; gap: 10px; flex-wrap: wrap; }
+/* 自我评估二选一：掌握 ✓ 绿实心 / 未理解 ✗ 琥珀描边——语义色一眼可辨 */
+.learn .kp-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 0 16px;
+  border-radius: var(--mk-radius-md); border: 1px solid transparent;
+  font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
+  cursor: pointer; transition: transform 0.15s ease, background 0.15s ease;
+}
+/* 原 .kp-btn:hover 的 translateY(-1px) 已删（hover 不得抬升），按压走 :active */
+.learn .kp-btn:active { transform: scale(0.98); }
+.learn .kp-btn__icon { font-size: calc(14px * var(--mk-fs-scale)); line-height: 1; }
+.learn .kp-btn--mastered {
+  color: var(--mk-on-fill);
+  /* 批次 D：135deg 绿渐变 → 纯色 #15803d。
+     不用 --wf-color-success-dark（#28965a，白字 3.75:1 不足 AA）：
+     #15803d 对白字 6.13:1 达标，且它就是本仓既有的 --mk-green / --mk-green-fill
+     实心绿档（白底文字基线 5.0:1 的那一族），不是新造的颜色。
+     掌握态是实心绿本身够醒目，不需要外发光。 */
+  background: var(--mk-green-fill);
+}
+.learn .kp-btn--retry {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  border-color: color-mix(in srgb, var(--amber) 32%, transparent);
+}
+.learn .kp-btn--retry:hover { background: color-mix(in srgb, var(--amber) 18%, transparent); }
+
+/* 动态确认（teaching-turn 输出 confirmCheck）：行动台式卡片按钮，与开场行动台同语言（白卡/蓝主色） */
+.learn .kp-actions--dynamic {
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+}
+.learn .kp-actions__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); padding: 0 2px 9px; }
+.learn .kp-actions__kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: 0.04em; color: var(--blue-deep); }
+.learn .kp-actions__row--stack { display: grid; grid-template-columns: 1fr; gap: 7px; }
+.learn .kp-act {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+.learn .kp-act__mark {
+  flex: 0 0 auto;
+  display: grid; place-items: center;
+  width: 22px; height: 22px;
+  /* 22px 图标底：7px 圆角是档外值（规范最小档 6px），→ --wf-radius-sm；
+    批次 D 另把 135deg 绿/橙渐变改为平涂，底色选对白字达 AA 的一档：
+    ok #15803d（6.13:1）/ retry #d97706（4.52:1）。
+    原渐变起点 --green(#15803d) 与 --amber(#f4aa46) 对白字只有 5.0:1 / 1.97:1，
+    后者不达标——22px 方块里的 12px 字按正文标准判。 */
+  border-radius: var(--wf-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800;
+  color: #fff; /* on-fill 白字：--mk-green-fill/--wf 实底橙族暂无配白令牌（规范缺口 §7.5.2） */
+}
+.learn .kp-act--ok .kp-act__mark { background: var(--mk-green-fill); }
+.learn .kp-act--retry .kp-act__mark { background: #d97706; /* 规范缺口：待 --wf-color-*-fill 补档（§7.5.2 登记） */ }
+.learn .kp-act__text { flex: 1; min-width: 0; }
+.learn .kp-act__go {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-weight: 800;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.learn .kp-act:hover {
+  border-color: color-mix(in srgb, var(--blue) 40%, transparent);
+  /* 中性抬升（raised 档）替代原 rgba(23,32,51,.08) 自定义值；抬升的 translateY(-1px) 已删 */
+  box-shadow: var(--wf-shadow-raised);
+}
+.learn .kp-act:hover .kp-act__go { color: var(--blue); transform: translateX(2px); }
+.learn .kp-act:active { transform: scale(0.99); }
+/* 暗色：底/描边已令牌化（raised 档自动翻转），原逐条字面量覆写退役 */
+
+/* ---------- 检查点（原型 .wf-checkpoint：紫框卡 + 11.5px 标签 + 44px 选项 + 对/错态） ---------- */
+/* 小测卡（2026-11-06 走查）：紫 → 品牌蓝。此前外框/选中态用 --accent（紫），
+   而卡片里的「提交」是 btn-primary（蓝）——紫框配蓝钮，同屏两套交互色。
+   高度同步压缩：内边距 13/14 → 12/14、行距 8 → 6，选项 44 → 36。 */
+.learn .checkpoint {
+  /* 与上方「发现卡点」chip 留出呼吸位：小测卡紧贴时会把 chip 下沿压掉一截 */
+  margin: 8px 14px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface));
+  border-radius: var(--mk-radius-modal);
+  display: grid; gap: 6px;
+}
+.learn .checkpoint--attention {
+  animation: v2lp-cp-attention 1.6s ease;
+  border-color: color-mix(in srgb, var(--wf-color-warning) 60%, transparent);
+}
+@keyframes v2lp-cp-attention {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wf-color-warning) 0%, transparent); }
+  35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--wf-color-warning) 28%, transparent); }
+}
+.learn .checkpoint__head { display: grid; gap: 6px; }
+/* 头部一行：左「小测」签、右「跳过」——把原来独占一行的跳过收进标题行 */
+.learn .checkpoint__head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.learn .checkpoint__skip {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint);
+  padding: 4px 6px; margin-right: -6px;
+  border-radius: var(--mk-radius-sm);
+  cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .checkpoint__skip:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.learn .checkpoint__skip:active:not(:disabled) { transform: scale(0.98); }
+.learn .checkpoint__head strong { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; }
+.learn .checkpoint__head code { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale)); }
+/* 标签是纯文字（原型 .wf-checkpoint__label 不做胶囊），蓝字 + 字距 */
+.learn .checkpoint__voided {
+  margin: 6px 0 0;
+  font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted);
+}
+.learn .checkpoint__badge {
+  width: fit-content;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .05em;
+  color: var(--blue-deep);
+  padding: 0; border: 0; background: none;
+}
+.learn .checkpoint__input {
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-lg);
+  padding: 10px 12px;
+  /* 学生答题写的是自然语言，跟全站正文；等宽只给代码/ID */
+  font-family: var(--mk-sans);
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--ink);
+  resize: none; outline: none;
+  background: var(--surface);
+  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .checkpoint__input:focus {
+  border-color: var(--blue);
+  box-shadow: var(--mk-focus-ring);
+}
+.learn .checkpoint__actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.learn .checkpoint__peer { display: none; }
+
+/* ---------- 完课入口 ----------
+   整宽 .lesson-cta（原型 #wfFinishLesson：快捷回复之后、输入条之前）2026-10-06 退役：
+   压在输入流上方。完课入口最终收敛到顶栏「完成本节」一处（.learn__finishbtn）。 */
+
+/* ---------- 输入区（对齐原型 .wf-composer：760 居中收纳盒 + focus-within 光环） ---------- */
+.learn .composer {
+  display: grid; gap: 6px; justify-items: center;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+}

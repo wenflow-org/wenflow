@@ -59,7 +59,7 @@
                 <th scope="col" class="ach-c-def-name">成就</th>
                 <th scope="col" class="ach-c-def-type">类别</th>
                 <th scope="col" class="ach-c-def-cond">触发条件</th>
-                <th scope="col" class="mk-num ach-c-def-xp">奖励 XP</th>
+                <th scope="col" class="mk-num ach-c-def-xp">奖励成长值</th>
                 <th scope="col" class="mk-num ach-c-def-unlocked">已解锁</th>
                 <th scope="col" class="mk-th--right mk-c-act ach-c-def-act">操作</th>
               </tr>
@@ -146,7 +146,7 @@
                 class="mk-th--right mk-th--sortable ach-c-xp"
                 :aria-sort="achSortState('xpReward')"
                 @click="toggleAchSort('xpReward')"
-              ><button type="button" class="mk-th__btn" @click.stop="toggleAchSort('xpReward')">XP<span class="mk-th__caret" aria-hidden="true"></span></button></th>
+              ><button type="button" class="mk-th__btn" @click.stop="toggleAchSort('xpReward')">成长值<span class="mk-th__caret" aria-hidden="true"></span></button></th>
               <th
                 scope="col"
                 class="mk-th--sortable ach-c-earned"
@@ -238,9 +238,9 @@
                        弹窗原先直出原文——同一个条件在两处两种写法。 -->
                   <span class="mk-cell-sub">{{ formatRecordDescription(grantTarget?.description) }}</span>
                 </div>
-                <!-- XP 标签与成就定义卡的 .oa-xp 同款（2026-11-02 评审：同一枚奖励标签
+                <!-- 成长值标签与成就定义卡的 .oa-xp 同款（2026-11-02 评审：同一枚奖励标签；XP → 成长值）
                      在定义页是蓝、在发放弹窗是绿） -->
-                <span class="oa-xp" :title="`奖励经验值 ${grantTarget?.xpReward} XP`">+{{ grantTarget?.xpReward }} XP</span>
+                <span class="oa-xp" :title="`奖励成长值 ${grantTarget?.xpReward}`">+{{ grantTarget?.xpReward }} 成长值</span>
               </div>
               <!-- 2026-11-02 评审曾补一句「由发起入口确定，不可更换」防误读；2026-11-29 走查删除：
                    从成就卡点进来就是发这一枚，身份卡不挂单选控件，不需要额外说明。 -->
@@ -274,10 +274,10 @@
             <!-- 统一关闭路径：发放中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeGrant">取消</button>
             <button type="button" class="mk-btn mk-btn--primary" :disabled="!grantUserId || granting" @click="confirmGrant">
-              <!-- 按钮直说这次会发多少经验：原先写死「+XP」，读不出数值（2026-11-02 评审）。
+              <!-- 按钮直说这次会发多少成长值：原先写死「+XP」，读不出数值（2026-11-02 评审；XP → 成长值）。
                    分隔改用中点（2026-12-05 走查）：全角括号在等宽按钮里左右留白不匀，
-                   右端明显比左端宽；「确认发放 · +10 XP」两段之间只需一个视觉停顿。 -->
-              {{ granting ? '发放中…' : `确认发放 · +${grantTarget?.xpReward ?? 0} XP` }}
+                   右端明显比左端宽；两段之间只需一个视觉停顿。 -->
+              {{ granting ? '发放中…' : `确认发放 · +${grantTarget?.xpReward ?? 0} 成长值` }}
             </button>
           </div>
         </div>
@@ -742,7 +742,7 @@ onMounted(() => {
 .oa-defs-table .ach-c-def-unlocked { width: 10%; }
 .oa-defs-table .ach-c-def-act { width: 17%; }
 /* 4K（2026-12-12 多分辨率走查）：百分比在 3840 下仍把「操作」撑到 ~595px（列里只有一枚「…」），
-   奖励 XP / 已解锁也各占 200+。宽屏改短列定宽，剩余宽度全部给触发条件。 */
+   奖励成长值 / 已解锁也各占 200+。宽屏改短列定宽，剩余宽度全部给触发条件。 */
 @media (min-width: 2200px) {
   .oa-defs-table .ach-c-def-name { width: 26%; }
   .oa-defs-table .ach-c-def-type { width: 160px; }
@@ -853,7 +853,7 @@ onMounted(() => {
   .ac-none { font-size: var(--mk-fs-emphasis); }
 }
 
-/* XP 列 chip（批E）：沿用 Users 等级色阶语义（奖励值蓝调胶囊） */
+/* 成长值列 chip（批E）：沿用 Users 等级色阶语义（奖励值蓝调胶囊） */
 .oa-xp {
   display: inline-block;
   padding: 1px 8px;

@@ -1,0 +1,145 @@
+/* 分片来源：frontend/src/views/learner/goal-conversation/goal-conversation.css（拆分前原始顺序段；目标规划页样式（goal-conversation）） */
+
+
+
+/* logo 头像 */
+
+
+.goal .login-gate__logo {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border-radius: var(--mk-radius-modal);
+  box-shadow: var(--mk-shadow-pop); /* 弹层档 */
+}
+
+
+/* 暗色模式适配（scoped 确保优先级与组件样式一致） */
+/* AI 气泡：暗色档用 --bubble-ai-bg（半透明深底）。只限 .msg--ai ——
+   用户气泡已是 var(--blue)→var(--blue-deep) 渐变（令牌暗色自适配），
+   整类覆写会把蓝渐变压回灰底（2026-09-30 对齐原型时改为白/蓝双态气泡）。 */
+[data-theme='dark'] .goal .msg--ai .msg__bubble {
+  background: var(--bubble-ai-bg);
+  color: var(--ink);
+}
+[data-theme='dark'] .goal .msg--ai .msg__bubble b, [data-theme='dark'] .goal .msg--ai .msg__bubble strong {
+  color: var(--blue-deep);
+}
+/* .proposal__row / .pstep 暗色档（2026-09-30）：底色已改令牌派生
+   （surface 92%+ink、var(--surface)），--mk-surface/--mk-ink 暗色自动翻转，
+   原「白 3% 覆写」与逐主题字面量已冗余，随死 CSS 一并移除。 */
+/* 暗色适配（scoped 确保优先级与组件样式一致）
+   底色/描边/阴影已全部令牌化（--surface/--line/--bubble-ai-bg/--mk-shadow-* 与
+   color-mix(--ink/--amber/--blue) 派生），随 [data-theme='dark'] 自动翻转——
+   原逐条暗色字面量覆写（rgba 纯黑/纯白影、琥珀底、shimmer 白纱）整块退役。 */
+
+/* 初始态内容列的中间档（2026-11-09 全站巡检 准则1 + DPI 缩放专项）
+   问题：.entry__hero / .entry__cards / .entry .composer--entry 三处都钉 640，而 .entry 容器
+   在 1024–1679 是 1080；实测 1280 下容器 1080、内容仅 640（两侧各空 220），1366/1536 同样
+   空 220/360，属「单列拉面条 + 中间空洞」。v2.css 的 960 拓宽只在 ≥1680 生效，中间整段是空档。
+   修法：紧接本块给出连续档 clamp(640px, 62vw, 960px)——1280 → 794、1366 → 847、1536 → 952、
+   1680 起由 v2.css 的 960 接管（上下档衔接，不出现跳变）。对话态 .work 的双栏口径不受影响。 */
+@media (min-width: 1024px) and (max-width: 1679.98px) {
+  .goal .entry__hero, .goal .entry__cards, .goal .entry > .resume, .goal .entry > .errorbar, .goal .entry .composer--entry, .goal .entry .recent, .goal .entry__hero p { max-width: clamp(640px, 62vw, 960px); }
+  .goal .entry .composer--entry .composer__box, .goal .entry .composer--entry .composer__hint { max-width: none; }
+}
+
+/* 桌面阅读宽度：>1100 对话内容限 ~760px 居中（同课堂页批10） */
+@media (min-width: 1101px) {
+  .goal .chat__scroll > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  .goal .composer__box { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  /* 提示行跟输入框同一列：输入框收在 760 而 hint 仍通栏时，hint 右侧内容（计数/AI 声明）
+     会比输入框右缘多出 (列宽−760)/2 —— 1920 实测 26px，看起来像多伸出来一截。
+     width:100% + 同款左右 auto 让两端都与输入框对齐（与课堂页 .composer__hint 同法）。 */
+  .goal .composer__hint { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+  /* 完成态浮层只有「查看我的路径」一个下一步：动作行撑满卡片宽、主按钮独占余宽。
+     原先动作行按内容宽（247px）居中在 620px 卡片里，主钮 142、次钮 93，左右各空 ~187px，
+     下一步在视觉上没有重心（2026-10-08 用户侧走查 1440 实测）。桌面专属——窄屏浮层本就窄。 */
+  .goal .proposal__actions--center { width: 100%; }
+  .goal.v2-page .proposal__actions--center .btn-primary { flex: 1; justify-content: center; }
+}
+
+/* 4K zoom 档（≥2000，zoom 1.15/1.3）动作行收回对话框比例：flex:1 撑满 620 卡
+   再叠 zoom，主钮渲染出 650px+ 的色块（2026-10-09 用户反馈「按钮太大了」）。
+   行宽封顶 460 设计 px（随 zoom 等比、与卡片保持同倍率），主钮在行内仍 flex:1 保重心。 */
+@media (min-width: 2000px) {
+  .goal .proposal__actions--center { max-width: 460px; margin-inline: auto; }
+}
+
+@media (max-width: 1100px) {
+  /* 窄屏阶段导航一行放不下「澄清问题 + 已收集 5/7」（390 实测该行只有 ~11px 余量，
+     与右上「目标信息」按钮共享）。移动端计数已由面板角标承担，这里隐藏随行计数。 */
+}
+
+/* 沉浸式顶栏（2026-11-05 屏效比第 5 刀·大胆档）：goal tab ≤768 撤品牌栏——
+   dock 已高亮「目标规划」表达位置，步骤条带吸顶承担阶段语境，顶部再省 65px；
+   铃铛/头像菜单（含主题切换）在「学习台」tab 与设置页仍可达，本页为纯沉浸对话。
+   平板竖屏 769-1100 保留导航（该档是移动布局但已接近桌面导航尺寸）。 */
+@media (max-width: 768px) {
+  /* 只在真正进入会话后撤品牌栏：入口态没有步骤条带，撤掉顶栏会让空态顶部
+     只剩一块无标识的空白（2026-12-11 C 端移动走查）。 */
+  .goal.goal:not(.goal--entry) .v2nav-bar { display: none; }
+  /* 步条带成为吸顶：不透明画布底 + 发丝线下缘，气泡从下方穿过时边界不生硬 */
+  .goal .chat__head {
+    background: var(--canvas);
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* PC 入口态（2026-12-11 用户走查）：textarea 独占首行、回形针/发送落到底部，
+   三者不在一条中线上——占位文字在上沿、图标在下沿，读作一张空壳大卡。
+   桌面空间足够，改回单行：附件在左、文字居中、发送在右，盒子高度收到 ~68。
+   移动档继续保留下半行动作区（拇指可达），不受这条影响。 */
+@media (min-width: 1101px) {
+  .goal .entry .composer--entry .composer__box {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 68px;
+    padding: 10px 14px;
+  }
+  .goal .entry .composer--entry .composer__textarea {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 44px;
+    /* 单行档必须把行盒垂直居中：textarea 的文字默认贴顶，height 44 + line-height 24 时
+       占位符比左右 44px 图标高约 10px（2026-12-13 用户实拍「基本的输入框都没对齐」）。
+       上下各 9px 内衬 + 24px 行盒 < 44px，既居中又不会因 0.4px 溢出冒出滚动条。 */
+    padding: 9px 0;
+    align-self: center;
+  }
+  .goal .entry .composer--entry .composer__attach { order: 0; align-self: center; }
+  .goal .entry .composer--entry .composer__send { order: 2; align-self: center; }
+}
+
+/* PC 方案确认（2026-12-11 用户走查）：确认面板 620px 居中在视口，
+   而输入框 760px 居中在右侧聊天列，左右各差 154px。把确认面板对齐到聊天列，
+   并同宽到 760——「下方确认」与输入框现在共用同一条左右边界。 */
+@media (min-width: 1101px) {
+  .goal .overlay .proposal.proposal--confirm {
+    /* 预览卡只跟输入框同宽，仍在视口居中；不要再按左栏宽度右移。
+       1101–1799 760 / 1800+ 900 / 2200+ 960 / 2800+ 1040，与 .composer__box 同档。
+       2026-12-11 复查：上一版加了 left:154px 对齐聊天列，结果在 1920/4K 下整张预览
+       明显偏右；用户要的是「同宽」，不是「贴到输入框左缘」。 */
+    --gc-proposal-w: 760px;
+    width: min(var(--gc-proposal-w), calc(100vw - 48px));
+  }
+}
+@media (min-width: 1800px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 900px; }
+}
+@media (min-width: 2200px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 960px; }
+}
+@media (min-width: 2800px) {
+  .goal .overlay .proposal.proposal--confirm { --gc-proposal-w: 1040px; }
+}
+
+/* 内部滚动层统一隐去原生滚动槽（2026-11-05 去肥胖化补 / 2026-11-06 审计 §6）：
+   目标面板浮层 / 方案预览浮层 / 生成进度文本 / 入口叙事块都自带 overflow，Windows Chromium
+   会在内容右缘画一条 15px 经典滚动槽（灰杠 + 上下箭头）——它把行内文字挤窄一截，还会和
+   面板自己的渐隐遮罩叠成「双边框」，读起来像内容没对齐。与 .chat__scroll 同一口径
+   （审计允许「隐藏或极简化」，这里取更干净的隐藏：内容外缘不被滚动槽再切一刀，
+   滚轮 / 触控 / 键盘滚动、焦点滚入视野均不变）。 */
+.goal .panel, .goal .panel__body, .goal .proposal__body, .goal .proposal--center, .goal .entry { scrollbar-width: none; }
+.goal .panel::-webkit-scrollbar, .goal .panel__body::-webkit-scrollbar, .goal .proposal__body::-webkit-scrollbar, .goal .proposal--center::-webkit-scrollbar, .goal .entry::-webkit-scrollbar { width: 0; height: 0; }

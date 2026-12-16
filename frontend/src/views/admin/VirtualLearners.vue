@@ -1401,7 +1401,7 @@ function onBatchReclaim(ids: string[]) {
 .vl-running :deep(.vl-running__chip) { min-height: 24px; }
 
 /* 名称列头像已撤（2026-11-08 用户走查：卡库派生的名字多以「想解决…」开头，首字头像恒为「想」，
-   一排重复方块无辨识度）。mk/vlAvatar.ts 与 --mk-vl-avatar-* 仍由学习者卡库消费，保留 */
+   一排重复方块无辨识度）。mk/vlAvatar.ts 与 --mk-vl-avatar-* 均已零引用退场（2026-12-16 旧令牌清理） */
 /* 名称列可点击进二级（整行不再监听点击，避免多选勾选时误触） */
 .vl-cell--click {
   cursor: pointer;

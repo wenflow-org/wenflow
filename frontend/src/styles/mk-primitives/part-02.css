@@ -1,0 +1,522 @@
+/* 分片来源：frontend/src/styles/mk-primitives.css（拆分前原始顺序段；Admin 共享原语（mk-primitives）） */
+
+/* 表头行高统一 44px（2026-10-27 表头复核）：可排序列里含 24px 的排序按钮，
+   非排序列只有文字行盒——同一批页面量出 41 / 45 / 46 三档，切页时表头一跳一跳。
+   固定高度后，有没有排序列都是同一条基线，40px 行盒 + 上下 2px 由内容居中承担。 */
+.mk-table thead th { height: var(--mk-list-head-h); }
+/* 中宽档统一收单元格内衬（原先目标对话 / 虚拟学习者 / Skill 三页各写一份同样的
+   @media(max-width:1599px) 覆盖，其余页 16px）——表格页同一宽度下左右内衬必须一致，
+   否则同样的列数在不同页里疏密不同。 */
+@media (max-width: 1599px) {
+  .mk-table th,
+  .mk-table td { padding-inline: 12px; }
+}
+
+/* ----- 可排序表头（useTableSort） -----
+   整格可点（th 上的 @click）+ 内层按钮负责键盘/AT，箭头由 aria-sort 驱动。
+   箭头随文本行内、不设固定宽度：fixed 表仍由 colgroup 定宽，不改变既有列宽。
+   原型 sortmark 语义：只有排序列显示 ▲/▼（品牌色），非排序列无箭头无 hover 底色。 */
+.mk-table th.mk-th--sortable { cursor: pointer; user-select: none; }
+/* 激活的排序列只把箭头转蓝，文字保持与其它表头同一档浅灰（2026-12-02 用户走查：
+   「复习积压」的 `待复习 ▾` 单独涂黑，与其余四页的浅灰表头不一致）。
+   排序状态由右侧蓝色三角表达，不再靠文字变黑。 */
+.mk-table th.mk-th--sortable[aria-sort='ascending'],
+.mk-table th.mk-th--sortable[aria-sort='descending'] { color: var(--mk-muted); }
+.mk-th__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* 排序按钮的盒高原来等于表头文字行高（21px），低于 24px 的鼠标可点下限；
+     补纵向内边距到 24px，表头单元格自身的 padding 负责视觉位置，观感不变 */
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.mk-th__caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 5px solid currentColor;
+  /* 可排序列常驻淡箭头（2026-10-27 表头复核）：原为 opacity: 0、只悬停可见 0.35——
+     用户在表头扫一眼看不出哪列能排，只能靠一个个点过去试。成熟体系（Carbon / Ant）
+     都常驻排序指示器：静止即淡显，悬停加重，激活转主色。 */
+  /* 2026-12-13 对比度复核：28% 的淡箭头实测 1.56:1，低于非文本 3:1。
+     80% 时约 3.4:1，静止仍比表头文字轻，但「这列可排」一眼可见；悬停回满。 */
+  opacity: 0.8;
+  transition: opacity 0.12s;
+}
+.mk-table th.mk-th--sortable:hover .mk-th__caret { opacity: 1; }
+/* 非激活态给「双向」指示器（2026-12-05 走查）：单向下箭头在静止时读起来就是「该列已降序」。
+   站内通知的「状态」「发送时间」两列同时挂着淡下箭头，看起来像两列同时在降序，实际只有
+   最后一列生效。未排序时改成上下两枚三角（↕ 语义），方向不再暗示；激活后才收成单向箭头。
+   用伪元素叠一枚反向三角，不增加 DOM，也不影响 aria-sort 语义。 */
+.mk-table th.mk-th--sortable:not([aria-sort='ascending']):not([aria-sort='descending']) .mk-th__caret::after {
+  content: '';
+  display: block;
+  width: 0;
+  height: 0;
+  margin-top: 2px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+.mk-table th.mk-th--sortable[aria-sort='ascending'] .mk-th__caret,
+.mk-table th.mk-th--sortable[aria-sort='descending'] .mk-th__caret {
+  opacity: 1;
+  color: var(--mk-blue-text);
+}
+.mk-table th.mk-th--sortable[aria-sort='descending'] .mk-th__caret {
+  border-bottom: 0;
+  border-top: 5px solid currentColor;
+}
+.mk-table td {
+  /* 与表头同档（原型 .tbl td 10px 16px）：头与体的左右内边距必须一致，
+     否则每列的表头文字与单元格文字错开 4px，整表像没对齐 */
+  padding: var(--mk-list-row-py) var(--mk-list-cell-x);
+  border-bottom: 1px solid var(--mk-table-row-line);
+  vertical-align: middle;
+  /* 四档排版：表格主行统一 13px / 400，第一列给 600 作整表唯一锚点。
+     此前 td 不写字号、继承页面正文（14/15px），页面再各自给时间/百分比/空值写
+     micro（12px），同一行就出现 14/13/12/11 四档。 */
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 400;
+  /* 等宽数字：数字列即使宽度不一，各位也对齐成一条竖线，扫读时不再左右跳。
+     这是表格的默认值（不是可选修饰），原先只有 .mk-num 单元格有，于是
+     未包 .mk-num 的数字列（余额/耗时/条数）退出等宽，整列看起来"歪"。 */
+  font-variant-numeric: tabular-nums;
+}
+/* 主列锚点：第一列 600，其余列 400（四档排版）。 */
+.mk-table tbody td:first-child { font-weight: 600; }
+.mk-table tr:last-child td { border-bottom: none; }
+.mk-table tbody tr { transition: background 0.12s; }
+/* 行高下限：主行 + 副行（.mk-cell-main + .mk-cell-sub）是多数表的标准形态，
+   但副行按数据条件渲染——短标题没有副行时整行只剩一行文字，同一张表里相邻行
+   高低差 15px（2026-10-26 有数据走查：目标对话 4 行 49px、11 行 64px，看起来像排版坏了）。
+   给行一个下限，内容多少都不塌；真实多行内容仍可把行撑高。 */
+.mk-table tbody td { height: var(--mk-list-row-h); }
+.mk-table tbody tr:hover { background: var(--mk-table-row-hover-bg); }
+.mk-table--click tbody tr { cursor: pointer; }
+/* 行点击契约的键盘半边（此前 GC 页私有 focus-visible 拷贝，2026-10-03 并入）：
+   tr[tabindex] 聚焦时描边提示当前位置 */
+.mk-table--click tbody tr:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; }
+/* fixed 档：列宽由 <colgroup> 决定，且**每列都给宽度**（文本列用 --mk-col-text），
+   使表格铺满容器时余量按各列宽度权重摊到所有列，而不是全堆进某一列（避免出现超宽空列）。
+   内容确实很宽时由各列截断上限兜底。 */
+.mk-table--fixed { table-layout: fixed; }
+/* dense 档：字段配置类密集表（12/10 列）——原 sfr__table / frt__table 独立类并入（表统一批次，行高 ≈28px） */
+.mk-table--dense th,
+.mk-table--dense td { padding: var(--mk-list-dense-py) var(--mk-list-dense-x); }
+.mk-table--dense td { font-size: var(--mk-admin-fs-body); }
+
+/* 单元格不换行档（原型 .tbl td nowrap）：自动布局下整表按内容自然分宽、单行呈现。
+   2026-10-05 CM6：GoalConversations / LearnerCenter / TeachingSessions / OpsAchievements / Users
+   五处页私有 `.mk-table td { white-space: nowrap }` 拷贝收敛为本修饰类（表格加 .mk-table--nowrap）。
+   需要换行的长文本仍走 span 级 .mk-cell-text--wrap / -webkit-line-clamp（white-space:normal
+   定义在内层 span 上，优先级高于 td 继承，换行契约不受影响）。 */
+.mk-table--nowrap td { white-space: nowrap; }
+
+/* 行内 ⋯ 菜单：低频/危险操作收进菜单，避免与高频操作平铺 */
+.mk-menu { position: relative; display: inline-flex; }
+.mk-menu__btn {
+  border: 1px solid transparent;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--mk-radius-sm);
+  color: var(--mk-faint);
+  font: inherit;
+  font-size: var(--mk-fs-body);
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.mk-menu__btn:hover { background: var(--mk-menu-btn-hover-bg); color: var(--mk-ink); }
+.mk-menu__pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: var(--mk-z-menu);
+  min-width: 148px;
+  padding: 4px;
+  display: grid;
+  gap: 2px;
+  background: var(--mk-surface);
+  /* 弹层与底下的卡片同为 --mk-surface：暗色下 --mk-line 只有 1.36:1，菜单压在卡上时
+     会被读成「卡片被切掉一块」。与 .mk-listbox-pop / 卡片同用 --mk-card-line
+     （暗色 3.25:1），亮色两枚同值、观感不变。 */
+  border: 1px solid var(--mk-card-line);
+  border-radius: var(--mk-radius-xl);
+  box-shadow: var(--mk-shadow-pop);
+  transform-origin: top right;
+  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.mk-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--mk-radius-sm);
+  background: transparent;
+  color: var(--mk-muted);
+  font: inherit;
+  font-size: var(--mk-admin-fs-body);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.mk-menu__item:hover { background: var(--mk-menu-item-hover-bg); color: var(--mk-ink); }
+/* 禁用项（2026-11-11 管理台困惑测试 #42）：此前没有 disabled 样式，禁用项与可点项同色同指针。 */
+.mk-menu__item:disabled { color: var(--mk-faint); cursor: not-allowed; }
+.mk-menu__item:disabled:hover { background: transparent; color: var(--mk-faint); }
+/* 暗色下弹层与页面底色只差一档，菜单像「页面被切掉一块」（2026-11-02 评审：
+   行尾菜单只靠一圈细边勾边界）。弹层取次级表面，比卡面再亮一档。 */
+html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
+.mk-menu__item--danger { color: var(--mk-red, #dc2626); }
+.mk-menu__item--danger:hover { background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); }
+.mk-menu__sep { height: 1px; margin: 3px 4px; background: var(--mk-line); }
+/* ----- 筛选弹层（工具栏右侧「列」旁的 .mk-btn--sm + Filter 图标）-----
+   把放不进主栏的次级筛选（搜索 / 状态下拉 / 时间下拉）收进弹层，主栏只留 chips——
+   原型工具栏右侧即此形态（.btn--sm），本原语是它的实现：点击展开、遮罩吞外点、
+   Esc 关闭（页内 useEscape，见各页）。面板视觉与 .mk-menu__pop 同一套。
+   2026-10-04 提升为共享原语（第二处使用者「教学会话」出现时，原为 Users.vue 页面私有）。 */
+.mk-adv { position: relative; display: inline-flex; }
+.mk-adv__mask { position: fixed; inset: 0; z-index: var(--mk-z-menu); }
+/* 弹层内字段 = 标签(小字) + 控件 纵排（教学会话判例 ts-adv__field，2026-10-05 执行日志/审计日志/
+   技能三页收编下拉时提升共享；标签用 .mk-cell-sub，控件用 .mk-filter__select / .mk-filter__input） */
+.mk-adv__field { display: grid; gap: 4px; justify-items: start; }
+.mk-adv__pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: var(--mk-z-menu);
+  min-width: 280px;
+  padding: 12px;
+  display: grid;
+  gap: var(--wf-space-2);
+  justify-items: start;
+  background: var(--mk-surface);
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-radius-xl);
+  box-shadow: var(--mk-shadow-pop);
+  transform-origin: top right;
+  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+/* 2026-11-04 390 窄屏走查：弹层锚在卡头右组内的触发钮（.mk-adv 只有按钮宽）上，right:0 +
+   min-width:280 从按钮右缘（实测 x=256）向左顶出视口（popLeft=-24，标签/输入框左缘被裁，
+   页面无横向滚动可补：scrollWidth=clientWidth）。窄屏把锚点提到卡头右组本身——右组撑满
+   工具条宽度、又在视口内，弹层左右贴齐它并放开 min-width，任何窄屏宽度下都落在视口内；
+   宽屏（>900）仍是贴触发钮右缘的浮层形态。 */
+@media (max-width: 900px) {
+  .mk-card__head-right { position: relative; }
+  .mk-adv { position: static; }
+  .mk-adv__pop { left: 0; right: 0; min-width: 0; }
+}
+
+/* 表格横向滚动容器：窄屏多列表不溢出，粘性表头仍可用 */
+.mk-table-scroll { overflow-x: auto; }
+.mk-table-scroll .mk-table th { position: sticky; top: 0; z-index: 1; }
+/* 触控热区不在这里给通配规则（2026-12-03 多分辨率走查 P2-3 的返工）：曾按
+   `.mk-table .mk-link / .mk-user-link` 统一加「纵向内边距 + 负外边距」，但页面私有规则
+   （如 `.ul-nameline__link { padding: 0 }`）与本规则同特异性且后加载，只压掉了内边距、
+   负外边距还在——盒子比内容矮 16px，姓名上移、压住行线。内边距与负外边距必须成对生效，
+   所以热区一律写在各组件自己的基础规则旁边（Users / MkLearnerCell / Skills / ExecLogs）。 */
+/* 表格横向滚动提示（2026-12-03 多分辨率走查 P2-4）：手机上多列表只露得出前几列，触屏不显示
+   滚动条，右侧被裁的「最后登录 / 操作」列没有任何线索。滚动容器右缘挂一层渐隐遮罩，滚到头前
+   56px 内淡出；位置由 CSS 滚动驱动动画跟随，不需要 JS 逐表观察。
+   写法：遮罩层比容器宽 36px——藏在 0 位（渐隐段落在容器外）= 没有提示；左移 36px = 渐隐落在
+   右缘 36px。内容没溢出时滚动时间线不激活、动画不生效，停在 0 位；不支持滚动驱动动画的浏览器
+   整块 @supports 不生效，表格照常。页面自带 mask 的滚动区要叠这一层，见 Users.vue .ul-tablewrap。 */
+@supports (animation-timeline: scroll()) {
+  .mk-table-scroll {
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-size: calc(100% + 36px) 100%;
+    -webkit-mask-position: 0 0;
+    mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+    mask-repeat: no-repeat;
+    mask-size: calc(100% + 36px) 100%;
+    mask-position: 0 0;
+    animation: mk-scroll-hint-right linear both;
+    animation-timeline: scroll(x self);
+    animation-range: calc(100% - 56px) 100%;
+  }
+  @keyframes mk-scroll-hint-right {
+    from {
+      -webkit-mask-position: -36px 0;
+      mask-position: -36px 0;
+    }
+  }
+  /* fill 布局（卡高固定、表格区内滚、分页器吸底）再叠一层底部渐隐（2026-12-03 走查 P2-5）：
+     2K 学习路径 / 720 用户账号滚到顶部时最后一行被卡在滚动区下缘、紧接着就是分页条，
+     看上去像被分页条压掉半截。底部留白 16px（见下方 fill 规则）+ 渐隐，让「还有内容」
+     显式可见；滚到底时渐隐正好落在 16px 留白上，不裁任何字形。判例同 LearnerCenter
+     .lc-tablewrap（2026-11-09 审计 #1）。两层遮罩用 intersect 求交，右缘提示照旧。
+
+     2026-12-05 渐隐从 12px 加深到 44px：12px 只够盖住行线，半截的字形照样硬切在边界上
+     （目标对话 / 学习路径 / 学习状态三页实测：1280×720 下滚动区 400px、行高 64~84px，
+     静止只露出 5 行，第 6 行被分页条拦腰切 28~47px）。44px 大于半行高，
+     被切的那一行会整体读作「渐隐中的下一行」，而不是「被裁掉的一行」。
+     不动布局：这三页每页 15 行、靠分页器吸底翻页，改成整页滚动会把分页器推到
+     1323px（视口 720），翻页要额外滚一次——那不是修复，是把问题换个地方。 */
+  .mk-card--fill > .mk-table-scroll {
+    -webkit-mask-image:
+      linear-gradient(to bottom, black 0, black calc(100% - 44px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-size: 100% 100%, calc(100% + 36px) 100%;
+    -webkit-mask-position: 0 0, 0 0;
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(to bottom, black 0, black calc(100% - 44px), transparent 100%),
+      linear-gradient(to right, black calc(100% - 36px), transparent);
+    mask-repeat: no-repeat;
+    mask-size: 100% 100%, calc(100% + 36px) 100%;
+    mask-position: 0 0, 0 0;
+    mask-composite: intersect;
+    animation: mk-scroll-hint-right-fill linear both;
+    animation-timeline: scroll(x self);
+    animation-range: calc(100% - 56px) 100%;
+  }
+  @keyframes mk-scroll-hint-right-fill {
+    from {
+      -webkit-mask-position: 0 0, -36px 0;
+      mask-position: 0 0, -36px 0;
+    }
+  }
+}
+
+.mk-cell-main { display: grid; gap: 1px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.mk-cell-main strong { display: block; max-width: var(--mk-cell-main-max); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 通知 / 公告标题：管理表、用户端横幅、通知中心统一单行省略。
+   完整标题仍在 DOM 文本里（读屏可读），调用方再挂 title 供鼠标悬停查看。 */
+/* .notice-title 已移入 styles/mk-shared-primitives.css（用户端横幅/通知中心同用，必须全局加载）。 */
+.mk-cell-sub { color: var(--mk-faint); font-size: var(--mk-admin-fs-aux); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 表格主行单值（时间 / 相对时间 / 百分比 / 条数）：13px 正文档。
+   与 .mk-cell-sub（第二行副文 12px）分开，避免「时间 12px、旁边姓名 13px」的同排落差。 */
+.mk-cell-value { color: var(--mk-muted); font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 副行 = 次级标识（邮箱 / 短 id）+ 行内备注（如「测试」）。
+   备注放副行而不放姓名行：窄身份列里它会吃掉 50px 姓名宽度（2026-10-24 用户走查
+   「几个页面的 pill 都把字体压住了」的修法）。 */
+.mk-cell-subline { display: flex; align-items: center; gap: var(--wf-space-1); min-width: 0; }
+.mk-cell-subline > .mk-cell-sub { min-width: 0; }
+.mk-cell-subline > .mk-badge { flex: none; }
+/* 数字列：不换行、右对齐、不被挤压（固定列宽规范）。
+   字体跟页面正文走——数字对齐由 tabular-nums 保证，不需要第二套等宽字体；
+   等宽只留给 id / 代码 / HTTP 方法这类机器串（2026-10-23 用户走查「整那么多不一样字体」）。 */
+.mk-num { font-size: var(--mk-admin-fs-body); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; min-width: 48px; }
+/* 数字列表头必须显式右对齐：.mk-table th 的 text-align:left（特异性 0,1,1）压过 .mk-num（0,1,0），
+   否则表头靠左、数字靠右各站一边——全站所有 <th class="mk-num"> 都受影响。 */
+.mk-table th.mk-num { text-align: right; }
+/* 右对齐数字列的右邻是左对齐文字列时，两者视觉粘连（「62%」紧贴「间隔到期」、「1」紧贴「—」）。
+   右对齐本身没有错（数字列要竖向对齐），缺的是列间缓冲：给「跟在数字列后面的单元格」补一段左内衬。
+   用相邻选择器精确定位，不动数字列自身的右内衬，也不影响两侧都是数字列的排布。 */
+.mk-table td.mk-num + td { padding-left: 24px; }
+/* ----- 率值计量格（条形 + 数值，同一行；2026-11-09 设计语言收敛）-----
+   同一页两张表都在说「记忆强度」这一个字段，却各写一套：一张是「左条 + 右百分比」横排、
+   左对齐；另一张是「上百分比 + 下短条」上下堆叠、右对齐——相距 150px 的两种读法。
+   收进原语：横排（条子吃剩余宽度、数值固定槽右对齐），左对齐落在单元格里。
+   数值槽固定宽度，上下行的小数/整数混排时条子右端不抖。 */
+.mk-meter { display: inline-flex; align-items: center; gap: 8px; width: 100%; min-width: 96px; }
+.mk-meter__bar { flex: 1 1 auto; }
+.mk-meter__val {
+  flex: none;
+  min-width: 40px;
+  text-align: right;
+  /* 数值列统一 400 + tabular-nums（2026-12-02 用户走查）：原 700 让「记忆强度 95%」
+     比相邻的待复习/痕迹更黑；颜色与「学习路径」等表内百分比同档（次级灰），
+     条子承担强弱表达，数值不再靠加粗/变黑抢视线。
+     2026-12-03 再收：`<em>` 的斜体撤掉，字号从 12 抬到 13，颜色用中性深灰
+     （--mk-ink-soft），与「记忆痕迹」等主行读数同一档。 */
+  font-size: var(--mk-admin-fs-body);
+  font-style: normal;
+  font-weight: 400;
+  color: var(--mk-ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mk-meter__val--warn { color: var(--mk-amber); }
+.mk-meter__val--muted { font-weight: 400; color: var(--mk-faint); }
+/* fixed 表里列宽即契约，min-width 反而越权：min-width 48 + 单元格左右 padding 24 = 72px，
+   把 56px 的 --mk-col-num 列撑溢出 16px，右对齐的数字因此越过本列右缘 ~4px、
+   挤进邻列的 padding——多个数字列并排时列间隙看起来忽宽忽窄。 */
+.mk-table--fixed .mk-num,
+.mk-table--fixed .mk-actions { min-width: 0; }
+/* 空值占位（—）的唯一形态：faint 色、常态字重、继承所在单元格字号。
+   2026-10-27 用户「这种横线都不一样」：此前教学会话的时长空值走 <b>（700 粗体 + 正文色），
+   其它页是单字重 mk-na——同一条横线两种粗细/颜色。空值一律用 .mk-na，不得套 <b>/<strong>，
+   也不得在页面里另写 width/color。 */
+.mk-na {
+  color: var(--mk-faint);
+  font-weight: 400;
+  font-style: normal;
+  font-size: var(--mk-admin-fs-body);
+  font-variant-numeric: tabular-nums;
+}
+/* 表格里可能落在 <b> / .ul-ps b 内：提高一级特异性，保证空值永远是常态字重。
+   选择器落到 td 内，压过 `tbody td:first-child` 的 600（空值不参与主列加粗）。 */
+.mk-table .mk-na { font-weight: 400; }
+.mk-table td .mk-na { font-weight: 400; }
+.mk-table tbody td:first-child .mk-na { font-weight: 400; }
+/* 操作列：全站同一列宽 / 右对齐 / 控件间距（2026-10-27 用户「操作列各自为战」）。
+   页面不再各写 gc-/oc-/lc-/mr-c-act 宽度。 */
+.mk-c-act { width: 140px; }
+/* 操作列：不换行、不被挤压；可见动作与 ⋯ 垂直居中 */
+.mk-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; white-space: nowrap; min-width: 72px; }
+/* 表格行内文字动作：比卡头文字链更紧的内衬（表格里可点区域不宜占满 16px 横距），
+   使「详情 / 干预 / 重试生成」都能落在统一 140px 操作列内。 */
+.mk-actions .mk-link { padding-inline: 6px; }
+.mk-actions--left { justify-content: flex-start; }
+.mk-actions .mk-menu__btn { flex-shrink: 0; }
+/* 带图标的一级文字动作（如虚拟学习者的运行/暂停）：图标与文字保持 4px 间距 */
+.mk-actions .mk-link svg { margin-right: 4px; }
+
+/* ----- 列宽工具类（doc/admin/ADMIN_VISUAL_LAYER_SPEC.md §8） -----
+   只写宽度 + 截断行为；字体/对齐仍归 .mono/.mk-num/.mk-badge，职责不重叠。
+   th/td 同生效（HTML auto 表设 th 即可；grid 行式表直接在 grid-template-columns 引用 token）。
+   4K 三档覆盖值见本文件底部 4K 段（一处变量覆盖，杜绝逐页复制）。 */
+.mk-col--id { width: var(--mk-col-id); }
+.mk-col--time { width: var(--mk-col-time); }
+.mk-col--time-full { width: var(--mk-col-time-full); }
+.mk-col--datetime { width: var(--mk-col-datetime); }
+.mk-col--text { width: var(--mk-col-text); }
+.mk-col--text-sm { width: var(--mk-col-text-sm); }
+.mk-col--badge { width: var(--mk-col-badge); }
+.mk-col--num { width: var(--mk-col-num); }
+.mk-col--num-wide { width: var(--mk-col-num-wide); }
+.mk-col--model { width: var(--mk-col-model); }
+.mk-col--model-wide { width: var(--mk-col-model-wide); }
+.mk-col--actions { width: var(--mk-col-actions); }
+.mk-col--actions-wide { width: var(--mk-col-actions-wide); }
+/* 弹性列：只设 min/max（auto 布局下保留 1fr 语义；宽屏上限 --mk-col-flex-max 防白区） */
+.mk-col--flex { min-width: var(--mk-col-flex-min); max-width: var(--mk-col-flex-max); }
+/* 截断三件套：全站截断上限统一引用 token（消灭散落 260/340/460/180/220px 五处硬编码） */
+.mk-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 表格长文本单元格：max-width 约束 + 截断 + title tooltip 配合使用。
+   display 必须显式给 inline-block：裸 inline 元素上 max-width/overflow 不生效
+   （截断契约空转，2026-10-03 实测 OpsContent 主题列即此形态）；
+   .mk-cell-main strong 用法由 .mk-cell-main strong 的 display:block 高特异性接管，不受影响 */
+.mk-cell-text { display: inline-block; vertical-align: middle; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-cell-text--lg { max-width: 480px; }
+/* 换行格（原型 `.tbl td.wrap { white-space: normal; min-width: 220px }`）：
+   单行 nowrap 会把长句切到读不出意思（虚拟学习者「长期倾向」46 字被切成 ~19 字）；
+   两行截断保留语义骨架。同时把该列的 min-content 从「整句宽」降为「最长词宽」，
+   该列不再独吞宽度（虚拟学习者「长期倾向」列 352 → 252px）。
+   min/max 都要给：只给 max 会被 auto 布局压到比 nowrap 时更窄（实测 154px）。
+   沿用原型：min 220px；max 320px = 与 .mk-cell-text 同档。
+   复合选择器必备：用在主体列（.mk-cell-main > strong）时，.mk-cell-main strong（0,1,1）
+   的 display:block + nowrap + max-width 会压过单类 .mk-cell-text--wrap（0,1,0），
+   两行契约整个空转——复合档 (0,2,0) 抬回来（目标对话摘要格判例，2026-10-03）。 */
+.mk-cell-text--wrap,
+.mk-cell-main .mk-cell-text--wrap {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.45;
+  min-width: 220px;
+  max-width: 320px;
+}
+
+/* 高分辨率（2026-12-12 走查）：截断上限原先写死 320/340px，而 1920 起首列已宽到 550px+、
+   2560 下 735px，正文仍只占旧宽度——长标题被无谓截断、右侧半格空白。这里按视口放宽上限
+   （仍远低于整列宽，保证单行可读），列宽本身由各页 `width: min(%, max)` 收口。 */
+@media (min-width: 1920px) {
+  :root { --mk-cell-main-max: 420px; }
+  .mk-cell-text { max-width: min(100%, 420px); }
+  .mk-cell-text--lg { max-width: min(100%, 620px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 480px); }
+}
+@media (min-width: 2000px) {
+  .mk-cell-text { max-width: min(100%, 520px); }
+  .mk-cell-text--lg { max-width: min(100%, 720px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 560px); }
+}
+@media (min-width: 3400px) {
+  /* 4K 档字号 18px：上限按字宽同比放大（40 字 ≈ 720px），否则列宽 1000+ 时又只剩半格 */
+  :root { --mk-cell-main-max: 620px; }
+  .mk-cell-text { max-width: min(100%, 720px); }
+  .mk-cell-text--lg { max-width: min(100%, 920px); }
+  .mk-cell-text--wrap,
+  .mk-cell-main .mk-cell-text--wrap { max-width: min(100%, 720px); }
+}
+
+/* ----- 徽标 -----
+   基类与跨端语义色（ok/warn/bad/muted/info/sm/test/deleted）已移入
+   styles/mk-shared-primitives.css：用户端图谱状态徽章与模型强度标记同用。
+   管理端专属变体（virtual/self/default/default-soft 及下方 role/flow/lock/rec 族）仍在本文件。 */
+/* 默认 / 当前生效项（2026-11-09 设计语言收敛）：全站唯一一枚「这一个是默认」的实心主色徽章。
+   此前同一个语义在「对话模型」卡是蓝底胶囊，在「向量 / 重排模型」卡却是裸白字——
+   因为 ModelProvidersPanel 的 .mpp-default-chip 只写在它自己的 scoped 块里，
+   InfraModelsPanel 复用同名类却拿不到样式，元素只剩 .mk-badge 的空壳。
+   统一收进原语：凡「默认 / 当前 / 推荐」这类「被选中」语义，一律用 --default，
+   不再允许各页自造同义 class。 */
+.mk-badge--default { background: var(--mk-blue-fill, #2f6ae0); color: var(--mk-on-fill); }
+/* 静音版「默认」（2026-12-03 模型与接入页收口）：同义语义，但不抢主操作。
+   只换底色/前景，形状与 .mk-badge 一致；用在模型清单这类一行多枚状态徽章的密集表里。 */
+.mk-badge--default-soft {
+  background: var(--mk-blue-bg);
+  border-color: color-mix(in srgb, var(--mk-blue) 24%, transparent);
+  color: var(--mk-blue-text);
+}
+
+/* ----- 可选卡片（2026-11-09 设计语言收敛）-----
+   全站「点一下选中这张卡」的统一语法：默认描边 = 卡线；选中 = 蓝描边 + 淡蓝底。
+   此前有三套互不兼容的写法：
+     · 数据导出 .exp-item--on   → 蓝描边 + --mk-blue-bg；
+     · 虚拟学习者 .vlc-card--selected → 蓝描边 + --mk-blue-bg（与上者同形，只是名字不同）；
+     · 访问与注册 .ac-opt--on   → 蓝描边 + --mk-surface-2（选中在暗色档几乎看不出来）。
+   统一收进本原语，页面只保留自己的排版（栅格跨列、单选点、复选框），不再自造选中色。
+   注意：提示/风险不许借用本原语的描边通道（见 AccessControl 2026-11-09 注释）。 */
+.mk-choice { border-color: var(--mk-card-line); }
+.mk-choice--on { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
+
+/* ----- 迷你进度条（进度量化统一表达：控制台评估维度条 / Goal 置信度条共用，ADMIN_DEEP_SESSION_AUDIT 4.3） ----- */
+.mk-minibar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  /* 2026-10-02：99 → 999。语义是「胶囊」，阶梯唯一值是 999px（守卫 RADIUS_OK 不含 99px）。
+     6px 高的条上 99px 与 999px 都被 clamp 到 3px，**渲染零差别**，改的是记法不是观感。
+     此处此前在守卫规则 14 的视野外——规则 14 只扫 .vue 的 scoped 块，
+     src/styles/*.css 整片没进过圆角检查（见 ADMIN_VISUAL_LAYER_SPEC §7.5.6）。 */
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-minibar-bg);
+  overflow: hidden;
+}
+.mk-minibar__fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--mk-radius-pill);
+  background: var(--mk-blue);
+  transition: width 0.15s ease;
+}
+.mk-minibar__fill[data-tone='ok'] { background: var(--mk-green); }
+.mk-minibar__fill[data-tone='warn'] { background: var(--mk-amber); }
+.mk-minibar__fill[data-tone='bad'] { background: var(--mk-red); }
+
+/* ---- 状态分布条（newui 原型 stageband/sbl；此前 TS/OC/MR 三页逐字 scoped 拷贝，
+   2026-10-03 收敛为全局原语。段条 = 胶囊分色带 + 左聚图例（色块+名+计数）；
+   可点档 .sbl--link / 选中档 .sbl--on 由列表页按需挂。 ---- */
+.stageband { display: flex; gap: 2px; height: 12px; border-radius: var(--mk-radius-pill); overflow: hidden; background: var(--mk-surface-3); }
+.stageband > span { display: block; height: 100%; transition: width var(--mk-dur) var(--mk-ease-out); }
+/* 紧凑档：卡内构成条（8px）。两档 = md 12 / sm 8，**只此两档**——
+   自搓高度是 OpsHub .ow-state__seg 与原型分叉的四项之一，收编后不要再在页面上发明新高度。 */
+.stageband--sm { height: 8px; }
+.stageband__legend { display: flex; flex-wrap: wrap; gap: var(--wf-space-2) 28px; margin-top: 14px; }
+.sbl { display: flex; align-items: center; gap: 8px; font-size: var(--mk-fs-micro); }

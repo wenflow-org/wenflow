@@ -36,7 +36,6 @@
 
   /* 主色系 - 友好蓝。唯一交互色。 */
   --color-primary: var(--wf-color-primary);
-  --color-primary-light: var(--wf-color-primary-light);
   --color-primary-dark: var(--wf-color-primary-dark);
 
   /* 警示色系 - 柔和红 */
@@ -136,7 +135,6 @@
   --text-primary: var(--mk-ink);
   --text-secondary: var(--neutral-700);
   --text-muted: var(--mk-muted);
-  --text-disabled: var(--neutral-500);
   --text-inverse: var(--neutral-50);
   --text-on-primary: #FFFFFF;
   /* 已删除（死别名清理）：--text-on-success / -warning / -danger 及 *-light / -info-light
@@ -289,7 +287,6 @@
   --text-primary: var(--mk-ink);
   --text-secondary: var(--neutral-700);
   --text-muted: var(--mk-muted);
-  --text-disabled: var(--neutral-500);
   --text-inverse: var(--neutral-950);
   /* 2026-11-05 用户终裁「主按钮蓝底白字」：暗色档 primary 同步收深（见 tokens.css 品牌交互色注释），
      白字对 #2f6ae0 达 4.9:1 AA；原 #141415 暗字 pairing 已废 */

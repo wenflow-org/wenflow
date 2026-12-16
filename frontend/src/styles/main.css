@@ -1,4 +1,4 @@
-﻿/* ========================================
+/* ========================================
    mk- 设计 token（admin-redesign 唯一 token 源）
    --mk-* 全局定义（不限于 admin 页）：admin-surface 兼容映射 /
    admin-theme EP 覆写 / Teleport 组件均依赖全局可用
@@ -120,18 +120,8 @@
   --mk-amber-bg: #fffbeb;
   --mk-red: #c81e1e;
   --mk-red-bg: #fef2f2;
-  /* ---- 虚拟学习者「身份哈希八色」头像色板（单源；彩底白字对比度已调 ≥4.5:1，走查 2026-09-27）----
-     消费方仅剩学习者卡库（VirtualLearnerCards .vlc-avatar--N）——
-     2026-10-15 用户拍板：VirtualLearners 列表 / VirtualProfile 详情已改用语义色（虚拟学习者=紫）。
-     哈希映射在 components/mk/vlAvatar.ts。 */
-  --mk-vl-avatar-0: #2563eb; /* 蓝 */
-  --mk-vl-avatar-1: #7c3aed; /* 紫 */
-  --mk-vl-avatar-2: #047857; /* 绿 */
-  --mk-vl-avatar-3: #b45309; /* 琥珀 */
-  --mk-vl-avatar-4: #dc2626; /* 红 */
-  --mk-vl-avatar-5: #0e7490; /* 青 */
-  --mk-vl-avatar-6: #db2777; /* 粉 */
-  --mk-vl-avatar-7: #64748b; /* 灰 */
+  /* 2026-12-16 旧令牌退场：虚拟学习者八色头像板 --mk-vl-avatar-0…7 与其消费方
+     components/mk/vlAvatar.ts 均已零引用删除（列表/详情统一语义紫）。 */
   --mk-blue-bg: #eff6ff;         /* 胶囊底（浅）：徽章/幽灵按钮/空态动作。规范用
                                     color-mix(primary 10%)，与本值非同一表达式 → 批次 D */
   --mk-blue-bg-strong: #dbeafe;  /* 胶囊底（深）：上述元素的悬停档 */
@@ -156,14 +146,7 @@
   --mk-role-trigger: #b45309;      /* 触发 / 循环 / 截断 · amber-700 */
   --mk-role-trigger-ink: #b45309;
   /* 角标底与描边：透明度写在 token 里，组件直接 var() 用，不再逐处 color-mix 各写一档 */
-  --mk-role-trunk-bg: color-mix(in srgb, var(--mk-role-trunk) 10%, transparent);
   --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 26%, transparent);
-  --mk-role-base-bg: color-mix(in srgb, var(--mk-role-base) 10%, transparent);
-  --mk-role-base-line: color-mix(in srgb, var(--mk-role-base) 26%, transparent);
-  --mk-role-bypass-bg: color-mix(in srgb, var(--mk-role-bypass) 10%, transparent);
-  --mk-role-bypass-line: color-mix(in srgb, var(--mk-role-bypass) 26%, transparent);
-  --mk-role-trigger-bg: color-mix(in srgb, var(--mk-role-trigger) 10%, transparent);
-  --mk-role-trigger-line: color-mix(in srgb, var(--mk-role-trigger) 22%, transparent);
   /* ---- 组件级表面/悬停对（亮色档；暗色档见 html[data-theme='dark'] 同名 token）----
      这批取代 shared.css 里「亮色硬编码 + html[data-theme='dark'] 补丁段」的双份维护：
      原来一个颜色写在两处、且补丁块靠选择器权重生效（曾把错误态图标底压成灰色）。
@@ -188,8 +171,6 @@
   /* info 徽章文字：亮色用交互蓝；暗色档提亮（见 dark 块），
      否则 --mk-blue(#5b8def) 压在蓝 tint 底上仅 3.5–4.5:1（审计 VS1 蓝字小字组）。 */
   --mk-badge-info-fg: var(--mk-blue);
-  --mk-badge-virtual-bg: #f1f5f9;
-  --mk-badge-virtual-fg: #5b6572;
   --mk-badge-virtual-line: #cbd5e1;
   --mk-badge-deleted-bg: #e5e7eb;
   --mk-badge-deleted-fg: #4b5563;
@@ -216,8 +197,6 @@
      固定底的错误档文字也必须固定浅色（原用 --wf-text-inverse，暗色下近黑压深红仅 2.14:1）。 */
   --mk-toast-bg: var(--mk-ink);        /* 亮色：深墨 #1a2a44 */
   --mk-toast-fg: var(--wf-text-inverse); /* 亮色：#ffffff */
-  --mk-toast-error-bg: #8f2233;        /* 固定深红底（明暗同值） */
-  --mk-toast-error-fg: #ffffff;        /* 固定深红底 → 恒浅字 */
   /* ---- 其余组件对 ---- */
   --mk-on-fill: #ffffff;              /* 深色/饱和实心底上的文字（各主题同值，无需暗色档） */
   --mk-pill-active-bg: #ffffff;
@@ -242,8 +221,6 @@
   --mk-input-line: #d7dde8;
   /* （--mk-batchbar-bg / --mk-batchbar-line 零消费已删：.mk-batchbar 类实际用的是
      var(--mk-surface) 与手写 rgba 边框色，从未引用这两枚。） */
-  --mk-batchbar-danger-fg: #ffffff;
-  --mk-batchbar-danger-hover-bg: var(--mk-red-strong);
   --mk-alert-ok-bg: rgba(16, 185, 129, 0.1);
   --mk-alert-ok-fg: #1a7f4b;
   --mk-alert-info-bg: #f4f7fc;
@@ -264,7 +241,6 @@
   --mk-overlay-btn-fg: #34445b;
   --mk-overlay-btn-hover-bg: #f7f9fc;
   --mk-overlay-btn-hover-line: #9eb2cf;
-  --mk-surface-deep: #1c1e23;         /* 深一档面板（仅暗色段使用，明暗同值） */
   /* ---- 壳层（Shell 侧栏/面包屑）专用档 ---- */
   --mk-side-bg: #ffffff;              /* 侧栏底 */
   --mk-side-line: #e1e8f2;            /* 侧栏右缘线（比 --mk-line 深半档，压住内容区） */
@@ -272,7 +248,6 @@
   --mk-side-hover: #f6f9ff;           /* 侧栏悬停面 */
   /* （--mk-side-item-fg 零消费已删：全仓 grep 无 var() 引用。） */
   --mk-red-bg-strong: #fee2e2;        /* 告警徽章底（比 --mk-red-bg 深一档） */
-  --mk-graph-pipe-bg: none;           /* 图形页流水线画布底：亮色无底，暗色给纵向渐变 */
   /* 实体头头像的识别底色（明暗同值，沿用既有表现）。
      （--mk-entity-avatar-user-from 零消费已删：batch D 把头像渐变改平涂后只剩 -to 端被引用。） */
   --mk-entity-avatar-user-to: #43b0d8;
@@ -312,7 +287,6 @@
   --mk-code-bg: #0d1420;
   --mk-code-fg: #8ba3c7;
   --mk-code-border: #1c2a40;
-  --mk-pre-fg: #d3d7dd;           /* 代码井前景（prompt/JSON/预 文本块硬编码收敛） */
   /* 圆角：唯一阶梯 4 / 6 / 8 / 12 / 16 / 999（tokens.css）。
      batch C（2026-10-02）收口完毕，7 档全部转为别名：
        lg 10 → 12、xl 12 → 16 —— 关闭 SPEC §0.5 登记的「暂留档」。
@@ -349,11 +323,6 @@
   --mk-ease-out: var(--wf-ease-out);
 
   /* 业务徽章档位色（完成度五档 / 角色 / 流转 / 锁定 / core），供 mk-badge--* 扩展档引用 */
-  --mk-rec-draft: #6b7280;
-  --mk-rec-handler: #b45309;
-  --mk-rec-core: #1f57cc;
-  --mk-rec-synced: #0f766e;
-  --mk-rec-live: #15803d;
 
   /* 字号阶梯 token（A 组设计改进）：全站字号单一来源，替代散落 9~20px 硬编码。
      基础正文 14px；辅助/说明文案下限 12px。4K 档仍由 shared.css 媒体查询放大。
@@ -492,14 +461,12 @@
 
 :root {
   /* 间距阶梯 token（A 组设计改进）：替代散落 10/12/14/16/18px 硬编码。
-     改指 --wf-space-*（原为同值字面量双写）；--mk-space-7 零消费已删，
+     改指 --wf-space-*（原为同值字面量双写）；--mk-space-7 零消费已删，--mk-space-5/6 零消费已删（2026-12-16），
      -8 按 tokens.css 别名映射表转接（8 → space-12）。 */
   --mk-space-1: var(--wf-space-1);
   --mk-space-2: var(--wf-space-2);
   --mk-space-3: var(--wf-space-3);
   --mk-space-4: var(--wf-space-4);
-  --mk-space-5: var(--wf-space-5);
-  --mk-space-6: var(--wf-space-6);
   --mk-space-8: var(--wf-space-12);
 
   /* 列表尺度（2026-12-03）：表头/行高/单元格内衬单一来源。
@@ -553,49 +520,25 @@
   --mk-graph-node-bg: #ffffff;         /* 节点/芯片底（journey node / chip / chip--more / 卡头混色基） */
   --mk-graph-node-top: #ffffff;        /* 节点/卡头渐变浅端基色 */
   --mk-graph-gate: #ffffff;            /* 进出闸口卡混色基色 */
-  --mk-graph-summary-bg: #ffffff;      /* 链路概要卡底 */
   --mk-graph-line: #e6ebf4;            /* 画布描边 / 分隔线 */
-  --mk-graph-line-soft: #eef2f8;       /* 卡头分隔线（浅档基色） */
-  --mk-graph-row-line: #f0f2f5;        /* 瀑布行分隔线 */
   --mk-graph-toolbar-b: #f6f8fc;       /* 工具栏收束底（渐变退役后的平涂档；-a 零消费已删） */
   --mk-graph-journey-a: #f8fafd;       /* 旅程条渐变起 / 出口闸口混色基 */
-  --mk-graph-journey-b: #f4f7fc;       /* 旅程条渐变止 */
-  --mk-graph-start-b: #f3f9f4;         /* 起点节点渐变止 */
-  --mk-graph-end-b: #f7f4fe;           /* 终点节点渐变止 */
   --mk-graph-node-ink: #1a2a44;        /* 卡内主文字 */
   --mk-graph-on-accent: #ffffff;       /* 实心强调底上的白字（图标/序号/移交芯片） */
   --mk-graph-blue-ink: #2f6ae0;        /* 蓝色强调文字 */
   --mk-graph-blue-ink-hover: #2f6ae0;  /* 蓝色强调文字（悬停） */
   --mk-graph-flow-soft-ink: #1f57cc;   /* 淡蓝芯片文字 */
-  --mk-graph-blue-kind-ink: #2f6ae0;   /* 瀑布「流程」类型文字 */
   --mk-graph-accent-purple-ink: #7c3aed; /* 紫色强调文字（跨阶段 / 终点） */
   --mk-graph-flag-purple-ink: #7c3aed;   /* 内部信令旗标文字 */
   --mk-graph-warn-ink: #b45309;          /* 警示文字（条件 / 累积 / 警告徽章） */
-  --mk-graph-err-ink: #dc2626;           /* 错误文字（瀑布错误码 / 失败事实） */
-  --mk-graph-err-strong-ink: #dc2626;    /* 保存失败提示文字 */
-  --mk-graph-notice-ink: #b45309;        /* 提示条文字 */
-  --mk-graph-down: #8aa6d8;              /* 下游节点描边强调色 */
   --mk-graph-flow-out: #8aa6d8;          /* 数据旅程「移交」芯片底 */
   --mk-graph-port-ink: #2f6ae0;          /* 长程端口徽标文字 */
-  --mk-graph-bar-ok-a: #6aa0ff;          /* 瀑布成功条渐变起 */
-  --mk-graph-bar-ok-b: #3d7cff;          /* 瀑布成功条渐变止 */
-  --mk-graph-bar-warn-a: #fcd34d;        /* 瀑布警告条渐变起 */
-  --mk-graph-bar-warn-b: #f59e0b;        /* 瀑布警告条渐变止 */
-  --mk-graph-bar-err-a: #f87171;         /* 瀑布失败条渐变起 */
-  --mk-graph-bar-err-b: #dc2626;         /* 瀑布失败条渐变止 */
   --mk-graph-badge-bg: #eef2fa;          /* 中性徽章底（闸口计数 / 步骤徽章） */
   --mk-graph-tag-bg: #f0f2f5;            /* 中性标签底（服务/Skill 类型 / 调用类型） */
-  --mk-graph-fact-bg: #f0f2f5;           /* 瀑布事实标签底（gw / fact） */
-  --mk-graph-track-bg: #f3f5fa;          /* 瀑布轨道底 */
-  --mk-graph-chip-blue-bg: #eff6ff;      /* 蓝色芯片底（chip--more:hover / chip__to） */
   --mk-graph-hover-bg: #eff6ff;          /* 图例项悬停底 */
-  --mk-graph-row-open-bg: #fafbff;       /* 瀑布行展开底 */
-  --mk-graph-row-hover-bg: #f6f9ff;      /* 瀑布行悬停底 */
   --mk-graph-flow-bg: #f0f5ff;           /* 数据旅程 / 保存消息底 */
   --mk-graph-flow-soft-bg: #dbeafe;      /* 淡蓝芯片底 */
   --mk-graph-stage-hover-bg: #dbeafe;    /* 阶段链接悬停底 */
-  --mk-graph-pills-bg: #f1f5f9;          /* 分段选择器槽底 */
-  --mk-graph-pill-on-bg: #ffffff;        /* 分段选择器选中底 */
   /* 数据范围分段器（2026-12-05）：全站「真实 / 测试 / 全部」共用，亮色档走中性灰阶梯。
      暗色档见 html.dark 块（那里才是主用场景）。刻意不用语义色：这是「换个范围看」，
      不是状态；染绿/染蓝会让一颗常规筛选成为全屏最亮的元素——正是本次要拆掉的问题。 */
@@ -613,11 +556,6 @@
   --mk-graph-port-bg: #eef4ff;           /* 长程端口徽标底 */
   --mk-graph-port-bg-hover: #dbe9ff;     /* 长程端口徽标悬停底 */
   --mk-graph-port-line: #d8e5fb;         /* 长程端口徽标描边 */
-  --mk-graph-attempt-bg: #ffffff;        /* 重试时间线条目底 */
-  --mk-graph-attempt-fail-bg: #fffafa;   /* 重试失败条目底 */
-  --mk-graph-notice-bg: #fff8ec;         /* 提示条底 */
-  --mk-graph-notice-line: rgba(217, 119, 6, 0.35); /* 提示条描边 */
-  --mk-graph-verdict-bg: #fef8f8;        /* 失败结论条底 */
   /* （--mk-graph-flow-line 零消费已删：数据旅程描边实际画在页面 scoped 里。） */
 }
 
@@ -686,14 +624,7 @@ html[data-theme='dark'] {
   --mk-role-trigger: #fbbf24;      /* amber-400 */
   --mk-role-trigger-ink: #fcd34d;
   /* 暗色档的角标底提高一档（10% → 13%）：深底上等比例透明度看起来比浅色档更弱 */
-  --mk-role-trunk-bg: color-mix(in srgb, var(--mk-role-trunk) 13%, transparent);
   --mk-role-trunk-line: color-mix(in srgb, var(--mk-role-trunk) 28%, transparent);
-  --mk-role-base-bg: color-mix(in srgb, var(--mk-role-base) 13%, transparent);
-  --mk-role-base-line: color-mix(in srgb, var(--mk-role-base) 28%, transparent);
-  --mk-role-bypass-bg: color-mix(in srgb, var(--mk-role-bypass) 13%, transparent);
-  --mk-role-bypass-line: color-mix(in srgb, var(--mk-role-bypass) 28%, transparent);
-  --mk-role-trigger-bg: color-mix(in srgb, var(--mk-role-trigger) 12%, transparent);
-  --mk-role-trigger-line: color-mix(in srgb, var(--mk-role-trigger) 24%, transparent);
   --mk-green: #4ade80;
   --mk-green-bg: rgba(74, 222, 128, 0.14);
   --mk-amber: #fbbf24;
@@ -723,8 +654,6 @@ html[data-theme='dark'] {
   /* 徽章族 / 按钮族 / 其余组件对的暗色档（与 :root 同名） */
   --mk-badge-info-bg: rgba(91, 141, 239, 0.18);
   --mk-badge-info-fg: #9db8f5;   /* 暗色提亮：压蓝 tint 底 ≥5:1（同 --mk-toast-info-fg 一族） */
-  --mk-badge-virtual-bg: #2a2b2f;
-  --mk-badge-virtual-fg: #a2a5a9;
   --mk-badge-virtual-line: #3f4146;
   --mk-badge-deleted-bg: #2e3035;
   --mk-badge-deleted-fg: #a2a5a9;
@@ -748,7 +677,6 @@ html[data-theme='dark'] {
      固定深红底上的文字固定浅红（原用 --wf-text-inverse 近黑，2.14:1 不可读）。 */
   --mk-toast-bg: #212834;
   --mk-toast-fg: #f0f4f8;
-  --mk-toast-error-fg: #ffc2cb;
   --mk-pill-active-bg: rgba(91, 141, 239, 0.22);
   --mk-pill-active-fg: #9db8f5;
   --mk-pill-count-active-fg: #9db8f5;
@@ -767,8 +695,6 @@ html[data-theme='dark'] {
   --mk-card-foot-line: #303846;
   --mk-batchbar-bg: #161b22;
   --mk-batchbar-line: #303846;
-  --mk-batchbar-danger-fg: #f87171;
-  --mk-batchbar-danger-hover-bg: rgba(248, 113, 113, 0.26);
   --mk-alert-ok-bg: rgba(74, 222, 128, 0.12);
   --mk-alert-ok-fg: #6ee7a0;
   --mk-alert-info-bg: #131923;
@@ -794,26 +720,18 @@ html[data-theme='dark'] {
   --mk-side-inset: #19202b;
   --mk-side-hover: #1d2532;
   --mk-red-bg-strong: rgba(220, 38, 38, 0.28);
-  --mk-graph-pipe-bg: linear-gradient(180deg, var(--mk-graph-canvas), #0d1117);
   --mk-purple: #a78bfa;          /* 规范暗色 accent 为 #a98fff，值不同 → batch D */
   --mk-teal: #2dd4bf;
   --mk-red-strong: #f87171;
   --mk-code-bg: #0a0e14;
   --mk-code-fg: #c3cedd;
   --mk-code-border: #263040;
-  --mk-pre-fg: #dde4ee;         /* 暗色代码井前景：中性灰白 */
   --mk-close-bg: #262e3b;
   /* --mk-shadow-sm / --mk-shadow-modal 的暗色覆写已删：:root 里是 var(--wf-shadow-raised)
      / var(--wf-shadow-modal)，由 tokens.css 暗色块自动翻转，值与原先字面量逐字相同。 */
   --mk-focus-ring: 0 0 0 3px rgba(91, 141, 239, 0.32);
   /* 暗色档的 pop / drawer 覆写已删：:root 里是 var(--wf-shadow-overlay)，
      由 tokens.css 暗色块自动翻转（0 16px 40px rgba(0,0,0,.6)）。 */
-  --mk-rec-draft: #45474a;
-  --mk-rec-handler: #b45309;
-  --mk-rec-core: #5b8def;
-  --mk-rec-synced: #0f766e;
-  --mk-rec-live: #15803d;   /* 与亮色同值：实心底 + 白字按 §7.5.2 定死 #15803d（6.13:1）。
-                               曾为 #16a34a（白字仅 3.28:1，不达 AA），2026-10-03 渲染层审计改回。 */
 
   /* 图形页 token 暗色覆写（值 = 通透深炭冷灰阶梯）。
      on-accent / err-ink / notice-ink / down / bar-* / attempt-bg 暗色不变，故不在此覆写。 */
@@ -824,20 +742,13 @@ html[data-theme='dark'] {
   --mk-graph-node-bg: #161b22;
   --mk-graph-node-top: #161b22;
   --mk-graph-gate: #0f141c;
-  --mk-graph-summary-bg: #11161e;
   --mk-graph-line: #283140;
-  --mk-graph-line-soft: #283140;
-  --mk-graph-row-line: #283140;
   --mk-graph-toolbar-b: #161b22;
   --mk-graph-journey-a: #19191a;
-  --mk-graph-journey-b: #161718;
-  --mk-graph-start-b: #14261c;
-  --mk-graph-end-b: #1e1e20;
   --mk-graph-node-ink: #d7d8da;
   --mk-graph-blue-ink: #9db8f5;
   --mk-graph-blue-ink-hover: #c7d8ff;
   --mk-graph-flow-soft-ink: #9db8f5;
-  --mk-graph-blue-kind-ink: #93b4f5;
   --mk-graph-accent-purple-ink: #c4b5fd;
   --mk-graph-flag-purple-ink: #d8b4fe;
   --mk-graph-warn-ink: #fcd34d;
@@ -845,23 +756,14 @@ html[data-theme='dark'] {
      但亮色档 #dc2626 压暗面卡 #202124 实测 3.33:1（小字 AA 需 4.5:1）——失败定位的
      核心信息恰是暗色下最难读的一列（.wf-row__errcode / .wf-fact--bad 共用本令牌）。
      #f87171 = 暗色 --mk-red，对暗面实测 5.82:1。 */
-  --mk-graph-err-ink: #f87171;
-  --mk-graph-err-strong-ink: #fca5a5;
   --mk-graph-flow-out: #343537;
   --mk-graph-port-ink: #8fb3ff;
   --mk-graph-badge-bg: #2d2d2f;
   --mk-graph-tag-bg: #2d2d2f;
-  --mk-graph-fact-bg: #202122;
-  --mk-graph-track-bg: #202122;
-  --mk-graph-chip-blue-bg: #252627;
   --mk-graph-hover-bg: #252627;
-  --mk-graph-row-open-bg: #252627;
-  --mk-graph-row-hover-bg: #252627;
   --mk-graph-flow-bg: #252627;
   --mk-graph-flow-soft-bg: #252627;
   --mk-graph-stage-hover-bg: rgba(91, 141, 239, 0.26);
-  --mk-graph-pills-bg: #202122;
-  --mk-graph-pill-on-bg: #393a3c;
   /* 数据范围分段器暗色档（2026-12-05 用户定稿）：靠明度差，不用亮色。
      槽 #121418 比页面底(#141415)再深半级 → 读作「嵌进去的一条槽」；
      滑块 #27272a 只比槽亮一档 + 10% 白描边 → 激活项被读出来但不发光。
@@ -880,10 +782,6 @@ html[data-theme='dark'] {
   --mk-graph-port-bg: #252627;
   --mk-graph-port-bg-hover: #313235;
   --mk-graph-port-line: #393a3c;
-  --mk-graph-attempt-fail-bg: #241a1a;
-  --mk-graph-notice-bg: rgba(251, 191, 36, 0.1);
-  --mk-graph-notice-line: rgba(251, 191, 36, 0.3);
-  --mk-graph-verdict-bg: rgba(248, 113, 113, 0.1);
 }
 
 /* 现代化增强包 */

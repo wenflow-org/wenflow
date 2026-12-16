@@ -11,9 +11,10 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readCssBundle } from '../../../test-utils/cssBundle'
 
 const root = process.cwd()
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8'))
 
 describe('内容型弱化不再用容器 opacity', () => {
   it('执行日志刷新：保留角标与 aria-busy，整表不降透明', () => {

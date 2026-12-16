@@ -1,0 +1,470 @@
+/* 分片来源：frontend/src/views/learner/learning/V2LearningPage.css（拆分前原始顺序段；课堂页样式（V2LearningPage）） */
+/* 课堂页样式表（2026-12-14 从 V2LearningPage.vue 的 <style scoped> 等价迁移）。
+ * 所有选择器以 .learn（页面根）作命名空间，导入后不影响其他路由；
+ * 原 :deep(x) 改为普通后代选择器（本表已全局生效，无需穿透 scope）。
+ */
+/* 锁视口高度：整页不滚动、tutor 内部滚动、composer 常驻底部（原先只有窄屏锁，桌面档 tutor 随内容长高把输入区顶出首屏）。
+   flex:0 0 auto 必须显式——.learn 同时带 .v2-page，需压过其全局 flex:1 拉伸，否则 height 会被拉到内容高度。 */
+.learn { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; display: flex; flex-direction: column; background: var(--canvas); }
+
+/* ---------- 头部 ---------- */
+.learn__head {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--wf-space-3);
+  padding: 12px 24px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border-bottom: 1px solid var(--line);
+  /* position+z-index 建立堆叠上下文：若不设会按文档顺序排，位于其后的 .tutor 将盖住「⋯」弹层。显式提升，让头部与菜单弹层始终在对话框之上。 */
+  position: relative;
+  z-index: 50;
+}
+/* 返回钮：纯图标 32×32 / 8px（2026-11-06 走查）。原来它是一串「‹ 返回路径详情」文字，
+   与右侧两行标题只隔 18px，两条信息黏成一坨；现在是图标 + 标题左侧一条细竖线，
+   标题有了明确左边界，页头右侧的三颗控件也统一到 32/8 这一档。 */
+.learn__back {
+  width: 32px; height: 32px; flex: 0 0 auto;
+  display: inline-grid; place-items: center;
+  padding: 0;
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  background: var(--surface); color: var(--muted);
+  cursor: pointer;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__back:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
+.learn__back:active:not(:disabled) { transform: scale(0.98); }
+.learn__title { display: grid; gap: 3px; min-width: 0; border-left: 1px solid var(--line); padding-left: 16px; }
+.learn__title strong { font-size: calc(15px * var(--mk-fs-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.learn__title small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.learn__head-right { display: flex; align-items: center; gap: 10px; position: relative; }
+.learn__state-link {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 4px 11px; border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.learn__state-link:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 6%, transparent); }
+/* 知识点入口（头部精简：原型顶栏没有常驻状态胶囊，侧栏入口收成一颗轻量 chip） */
+/* 头部右侧三件套统一成 32 高 / 8px 小圆角矩形（2026-11-06 走查）：
+   此前是「深灰圆胶囊 + 蓝圆胶囊 + 绿色裸字 + 44px 大方块」四种长相并排。
+   触屏档在 ≤900 的媒体块里统一抬到 36（触控下沿）。 */
+.learn__kpbtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  padding: 0 11px; border-radius: var(--mk-radius-md);
+  height: 32px;
+  cursor: pointer; white-space: nowrap;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__kpbtn:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); border-color: color-mix(in srgb, var(--blue) 44%, transparent); }
+.learn__kpbtn[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 52%, transparent);
+}
+.learn__kpbtn:active:not(:disabled) { transform: scale(0.98); }
+.learn__kpbtn b { font-weight: 800; font-variant-numeric: tabular-nums; }
+/* 假设推演态：确定性状态回执，不抢主按钮权重；小屏只留「假设版」 */
+.learn__hypo {
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
+  font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
+  color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
+  border-radius: var(--mk-radius-pill); padding: 0 10px; height: 26px; white-space: nowrap;
+}
+.learn__hypo::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--amber); flex: none;
+}
+/* 结课入口：常驻头部、低于知识点入口权重；副文案在 title 里给「可计入进度」 */
+.learn__finishbtn {
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  padding: 0 12px; height: 32px; cursor: pointer; white-space: nowrap;
+  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn__finishbtn:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 5%, var(--surface)); color: var(--blue-deep); }
+.learn__finishbtn:active:not(:disabled) { transform: scale(0.98); }
+/* 窄屏用的短标签；桌面保留完整「完成本节」 */
+.learn__finishbtn-short { display: none; }
+/* 连接态：降为纯文字（原型顶栏只有一行状态字，不再挂绿胶囊） */
+.learn__live {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--green-ink);
+}
+.learn__head-right .imm-menu__btn {
+  /* 与左右两颗按钮同档（组件默认 44 是给无标题页面的触控档；本页头部已有 32 档基准线） */
+  width: 32px; height: 32px; border-radius: var(--mk-radius-md); font-size: calc(15px * var(--mk-fs-scale)); padding: 0 0 1px;
+}
+.learn__head-right .imm-menu__btn:active { background: color-mix(in srgb, var(--blue) 10%, var(--surface)); transform: scale(.97); }
+/* boot 失败态 (P2-25 核查 2026-10-04)：红字显式失败——正文已显「本节暂时开不了课」，
+   顶栏不再绿显「连接中」假装还在连接 */
+.learn__live--err { color: var(--red-ink); }
+.learn__live--locked { color: var(--amber-ink); }
+/* ---------- 布局（原型 .wf-screen：单列、gap 14、≥1024 定宽 880 居中） ----------
+   原型的课堂屏没有左侧栏：知识点从常驻列降级成「头部入口 + 浮窗」。 */
+.learn__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 18px;
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+}
+@media (min-width: 1024px) {
+  .learn__body { padding: 22px 30px 36px; }
+}
+
+/* ---------- 桌面常驻板书区（2026-11-26 空间邻近 d≈0.79） ----------
+   有整课板书的任务课：宽屏「左板右聊」，老师讲哪一行、板上那一行同时亮；
+   板书只在聊天流里会往下滚出视野，讲解句与所指对象就分屏了。
+   窄屏保持单列，板书入口仍走阶段条里的「板书」弹层（不挤压对话高度）。 */
+.learn .boardrail { display: none; }
+@media (min-width: 1200px) {
+  /* 选择器写满三节：v2.css 的 `.v2-page.learn .learn__body`（≥1280）权重更高，
+     否则 1440 的列宽会被旧 1120 帽覆盖（2026-10-29 同类事故）。 */
+  .v2-page.learn .learn__body.learn__body--with-board {
+    max-width: 1520px;
+    display: grid;
+    grid-template-columns: 440px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: var(--wf-space-5);
+    align-items: stretch;
+  }
+  /* 宽屏板书已常驻在左栏：阶段条右侧的「板书」弹层入口是重复动作，
+     而且未按状态（空心方框）容易被读成「没勾选」——板课时隐藏。 */
+  .learn__body--with-board .lessonbar__board { display: none; }
+  /* 阶段条通栏：它自己就是滚动区的顶栏，不能被内容列的 880 上限截成一条缝。 */
+  .learn__body--with-board .tutor__scroll > .lessonbar { max-width: none; }
+  .learn__body--with-board .tutor { height: 100%; min-height: 0; }
+  /* 页头与加宽后的正文列对齐：500 规则按 900 列居中，正文放到 1520 后会左移一截。 */
+  .v2-page.learn .learn__head.learn__head--with-board {
+    padding-left: max(30px, calc((100% - 1520px) / 2 + 30px));
+    padding-right: max(30px, calc((100% - 1520px) / 2 + 30px));
+  }
+  /* 外宽放到 1520 后，内容列同步放到 880，开场气泡与快选共用同一 880 基线。 */
+  .learn__body--with-board .tutor__scroll > *,
+.learn__body--with-board .tutor__scroll--intro .msg--ai,
+.learn__body--with-board .tutor__scroll--intro .replies,
+.learn__body--with-board .composer__box,
+.learn__body--with-board .tutor > .oscene,
+.learn__body--with-board .tutor > .resume-line,
+.learn__body--with-board .tutor > .tutor__offline,
+.learn__body--with-board .tutor__scroll > .tutor__resume,
+.learn__body--with-board .tutor > .replies,
+.learn__body--with-board .tutor > .gate,
+.learn__body--with-board .tutor > .ready,
+.learn__body--with-board .tutor > .checkpoint {
+    max-width: 880px;
+  }
+  .learn__body--with-board .boardrail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--wf-space-2);
+    /* 视觉顺序：板书在左、对话在右（DOM 仍保持对话在前，窄屏单列不受影响）。 */
+    order: -1;
+    position: sticky;
+    top: 14px;
+    max-height: calc((100dvh - 140px) / var(--vp-zoom, 1));
+    min-height: 0;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--mk-radius-modal);
+    background: var(--surface);
+    /* 嵌套滚动修复（2026-12-05 课堂走查）：此前这里是 `overflow: auto`，里面材料区和板书区
+       又各带一个 `overflow-y: auto`——三层滚动条互相挤压，材料展开后板书标题被外层的滚动
+       起点横着切掉半截。外壳不再滚：整栏高度由 max-height 定死，滚动只发生在下面两个
+       具名区域里，各自 `overscroll-behavior: contain` 不把滚动传染给页面。 */
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  /* 同一块板不在聊天流里重复一次：宽屏以常驻区为准 */
+  .learn__body--with-board .board-inline { display: none; }
+  /* 宽屏材料已固定在左栏，不在开场聊天气泡里再占一屏 */
+  .learn__body--with-board .msg__material,
+.learn__body--with-board .msg__material-toggle { display: none; }
+}
+.learn .boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); font-size: calc(12px * var(--mk-fs-scale)); }
+.learn .boardrail__head-right { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
+.learn .boardrail__title { font-weight: 700; color: var(--muted); letter-spacing: .02em; flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 顶栏「材料」开合（2026-12-05 走查）：与「放大」同为一行的小控件，靠 --on 表示展开态。
+   原来这一位是材料条内部的一行二级标题 + 一颗文字链按钮，同一件事占了左栏两行。 */
+.learn .boardrail__tab {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(11.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .boardrail__tab:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.learn .boardrail__tab--on {
+  border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+  color: var(--blue-deep);
+}
+.learn .boardrail__expand-btn {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue-deep);
+  font: inherit;
+  font-size: calc(11.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  cursor: pointer;
+}
+.learn .boardrail__expand-btn:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.learn .boardrail__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
+/* 2026-12-04 外部深测 P2-12：板书 SVG 不带高度夹取，宽屏下会溢出 body 压住左栏下面的材料条
+   （命中测试落在 SVG 上，点其它东西误触发放大浮层）。给 body 限高内滚：SVG 再高也只在自己
+   的滚动区里。（2026-12-05 起下方「点条目追问」整块已删，这条限高的作用对象换成材料条。） */
+/* 板书区：高度由 flex 分配，不再自带 max-height（2026-12-05 课堂走查）。
+   原来这里写死 `max-height: min(52vh, 560px)`，材料区又另写死 `min(24vh, 220px)`——
+   两个硬上限在左栏总高不够时打架：外层先截一刀、内层再截一刀，板书标题正好落在
+   被截的位置，横着切掉半截而且没有任何滚动提示。现在两者都 `flex: 0 1 auto` /
+   `flex: 1 1 auto` + `min-height: 0`，由外壳按剩余空间统一分配，只有一个滚动区在长。 */
+.learn .boardrail__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 2026-12-09 去 scrollbar-width: thin（三处同改）：Chromium 里一旦非 auto，
+     `::-webkit-scrollbar` 整族失配，v2.css 给 .v2-page * 画的 4px 半透明滑块就落空，
+     退回 10px 原生槽；Firefox 由 v2.css 的 @supports(-moz-appearance) 显式 thin。 */
+  position: relative;
+}
+.learn .boardrail__body .teaching-figure { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow-x: auto; }
+.learn .boardrail__body svg { max-width: 100%; height: auto; display: block; }
+/* 材料容器也是左栏的 flex 子项（2026-12-05 课堂走查）：要能收缩，否则内容一长就顶住
+   板书区，把板面挤成一条缝；min-height: 0 是 flex 里允许子项缩到内容以下的前提。 */
+.learn .boardrail__material { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); min-height: 0; flex: 0 1 auto; }
+/* 有板书时材料退成左栏里的裸滚动区（2026-12-05 走查）：一块板已经是张卡，
+   材料再套一层描边就成了「卡里的卡」，还把可用高度吃掉两圈内衬。 */
+.learn .boardrail__material--compact {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* 材料正文滚动区：与板书区按 flex 分配左栏剩余高度（2026-12-05 课堂走查看板 rail 注释）。
+   展开材料时它优先拿高度（`flex-basis: auto` 且 `flex-shrink: 1`），板书区见缝插针；
+   两者都不会再被外层重复截一刀。 */
+.learn .boardrail__material-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+/* 与板书同屏时材料只占三分之一上下（板书才是这一屏的对照物）：用 flex-basis 说比例，
+   不再写死 220px 硬上限——硬上限会和板书区的硬上限在矮视口上互相打架。 */
+.learn .boardrail__material-scroll--cowork {
+  flex: 1 1 34%;
+}
+.learn .boardrail__material-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.learn .boardrail__material-body { margin: 0; font-family: inherit; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.65; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+
+/* ---------- 知识点浮窗（锚在阶段条下方，不占对话布局高度） ---------- */
+.learn .kp {
+  position: absolute;
+  top: calc(100% + 8px);
+  /* 定位框是阶段条：整条通栏（负边距 + 内边距）。left 只是无 JS 测量时的兜底，
+     实际开合时由 kpLeft 贴着入口按钮并夹在阶段条内容列内（2026-12-13 用户截图走查）。 */
+  left: var(--tutor-pad-x, 14px);
+  z-index: 70;
+  width: min(380px, calc(100vw - 28px));
+  /* 浮窗挂在滚动容器里，高度还要扣掉页头 + 阶段条（~140），否则矮视口底部会被滚区裁掉 */
+  max-height: min(72dvh, 620px, calc(100dvh - 150px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--wf-space-3);
+  padding: 14px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-modal);
+  background: var(--surface);
+  box-shadow: var(--mk-shadow-modal);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(.985);
+  transform-origin: top left;
+  pointer-events: none;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s;
+}
+.learn .kp.kp--open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition: opacity .16s ease, transform .16s ease, visibility 0s;
+}
+.learn .kp__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
+  /* font 简写必须写在 font-size 之前：它会把字体重置为继承值，写在后面就把字号一起
+     打回 16px。这个顺序错误让「本节知识点」按 16px 渲染，需要 80px 而卡头只给 67px，
+     折成两行把卡头从 20px 撑到 48px（2026-09-26 用户侧对齐走查）。 */
+  font: inherit;
+  font-size: calc(13px * var(--mk-fs-scale));
+  border: 0; background: transparent; padding: 0; margin: 0;
+  color: inherit; text-align: left; cursor: pointer;
+}
+/* 头部信息组（2026-09-26 用户「0/2已掌握进行中1 太丑，数据平摊着」）：
+   左 = 掌握度小圆环 + 标题，右 = 语义色胶囊（掌握绿 / 进行中蓝，全空灰显），
+   数据不再是裸文字平铺。 */
+.learn .kp__head-main { display: inline-flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
+.learn .kp__head-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+/* 读数纯文字（2026-11-06 走查）：胶囊底 + ▾ 在「本体按钮已写 0/2」的前提下是第三遍复读 */
+.learn .kp__chip {
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1; white-space: nowrap;
+  color: var(--muted);
+}
+.learn .kp__chip--mastered { color: var(--green-ink); }
+/* 0 态转蓝（原来靠胶囊底色表达「进行中」，现在靠文字色） */
+.learn .kp__chip--mastered.kp__chip--empty { color: var(--blue-ink); }
+.learn .kp__chip--mastered.kp__chip--empty.kp__chip--none { color: var(--faint); }
+/* 窄屏遮罩：面板 z-index 70，遮罩压在它下面一层 */
+.learn .kp-mask { display: none; }
+@media (max-width: 1023px) {
+  .learn .kp-mask {
+    display: block;
+    position: fixed; inset: 0; z-index: 69;
+    background: var(--wf-overlay);
+  }
+}
+.learn .kp__body { display: flex; flex-direction: column; gap: var(--wf-space-3); min-height: 0; }
+.learn .kp__anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--mk-radius-lg);
+  border: 1px solid var(--line);
+  background: var(--mk-surface-2);
+}
+.learn .kp__anchor-label { font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); letter-spacing: .02em; }
+.learn .kp__anchor-q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.45; color: var(--ink); }
+.learn .kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: var(--wf-space-1); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
+.learn .kp__bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
+.learn .kp__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.learn .kp__need {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: var(--mk-radius-pill);
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  color: var(--amber-ink);
+  font-weight: 700;
+}
+/* 视图切换（列表/图谱）：左对齐 fit-content 紧凑分段器（2026-12-16 设计契约：外轨 12 / 项 8 / 总高 36）。
+   走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复）；选中态逻辑不变。 */
+.learn .kp__views { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--mk-radius-lg); background: var(--mk-surface-2); align-self: flex-start; }
+.learn .kp__view {
+  display: inline-flex; align-items: center; height: 30px;
+  border: 0; background: transparent; cursor: pointer; padding: 0 12px; border-radius: var(--mk-radius-md); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .kp__view:hover:not(.kp__view--on) { color: var(--ink); }
+.learn .kp__view:active:not(:disabled) { transform: scale(0.98); }
+.learn .kp__view--on { background: var(--surface); color: var(--blue-deep); box-shadow: var(--wf-shadow-raised); }
+.learn .kp__hint { margin: 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint); }
+.learn .kp__hint--err { color: var(--red-ink); }
+.learn .kp__hint--sel { color: var(--ink); }
+/* 通向「知识图谱」聚合页的桥：学习页这里只画当前路径，想看全部路径要去聚合页 */
+.learn .kp__more { margin-left: 6px; color: var(--mk-blue-text); text-decoration: none; white-space: nowrap; }
+.learn .kp__more:hover { text-decoration: underline; }
+.learn .kp__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-1); }
+/* 图谱视图：同一张浮窗临时加宽（2026-12-14 用户要求真图）——380px 里 5 个概念的长标签
+   会压在连线上，540px 才铺得开；窄屏仍按视口收敛，不会横向溢出。 */
+.learn .kp--graph { width: min(540px, calc(100vw - 28px)); }
+.learn .kp--graph .mk-graph { width: 100%; }
+.learn .kp__item {
+  display: grid; grid-template-columns: 20px 1fr; gap: 9px;
+  padding: 8px;
+  border-radius: var(--mk-radius-lg);
+  border: 1px solid transparent;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.learn .kp__item--current { background: color-mix(in srgb, var(--blue) 6%, transparent); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
+.learn .kp__mark {
+  width: 18px; height: 18px; border-radius: 50%;
+  margin-top: 2px;
+  border: 2px dashed color-mix(in srgb, var(--blue) 15%, var(--line));
+  display: grid; place-items: center;
+}
+.learn .kp__item--done .kp__mark { background: var(--green); border: 0; color: var(--mk-on-fill); }
+.learn .kp__item--current .kp__mark { border: 2px solid var(--blue); border-style: solid; }
+.learn .kp__name strong { display: block; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.45; }
+.learn .kp__name small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.learn .kp__item--current .kp__name small { color: var(--blue-deep); font-weight: 700; }
+.learn .kp__time { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* ---------- 导师对话 ---------- */
+.learn .tutor {
+  position: relative;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--mk-radius-modal);
+  overflow: hidden;
+  /* 单列布局：tutor 吃掉 .learn__body 的全部高度（2026-10-08 起正文只剩它一个），
+     高度由 flex 决定 —— 不再写死 vh 上限。 */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.learn .tutor__scroll {
+  --tutor-pad-x: 20px;
+  flex: 1; overflow-y: auto;
+  padding: 20px var(--tutor-pad-x);
+  /* 轮次间距 18 → 13（2026-12-05 课堂走查）：18px 的列表 gap 叠上气泡自身 12px 内衬，
+     两段话之间目测 30px 上下，比段落行距宽出一大截——单屏只装得下一两轮，读起来断层、
+     得频繁滚屏。13px 与气泡内衬合计约 25px，仍能把「一轮」和「下一轮」分开。 */
+  display: flex; flex-direction: column; gap: 13px;
+}
+/* 有阶段条/板书时，顶部留白交给 .tutor，而不是滚动区自己的 padding：
+   sticky 条按 scrollport 顶部吸附，滚动区 padding 会在条上方留一条透明带，
+   滚过去的正文就从缝里露出半行字（2026-11-26 目检）。 */
+.learn .tutor--phase { padding-top: 10px; }
+/* 两节写满：≤640 档的 `.tutor__scroll { padding: 14px }` 在文件后面，单类名压不住它。 */
+.learn .tutor .tutor__scroll--phase { padding-top: 0; }
+/* 消息从上方开始、向下生长：桌面**刻意不做贴底**（同目标对话页）。
+   2026-10-05 曾把窄屏那条贴底规则提到基础档，结果短会话整段对话吊在对话区底部、
+   看起来像从下往上长；2026-10-06 用户否掉，回退为窄屏专属（见 ≤1100 档）。 */
+
+/* 消息空态（批20）：居中轻提示，不抢开场卡 */
+.learn .tutor__empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--faint);
+}
+.learn .tutor__empty strong { font-size: calc(15px * var(--mk-fs-scale)); color: var(--muted); }
+.learn .tutor__empty p { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); }
+
+/* 首屏开场构图：顶部自然起排并让开场白、材料卡与快选按钮对齐同一阅读列，消除左偏错位。 */
+.learn .tutor__scroll--intro { justify-content: flex-start; padding-top: 28px; }
+.learn .tutor__scroll--intro .msg--ai,
+.learn .tutor__scroll--intro .replies { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
+.learn .tutor__scroll--intro .msg--ai .msg__content { width: 100%; }
+.learn .tutor__scroll--intro .msg--ai .msg__bubble { width: 100%; max-width: none; }
+.learn .msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
+.learn .msg__material-collapse { border: 0; background: transparent; color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer; padding: 0; }
+.learn .msg__material-collapse:hover { color: var(--blue-deep); }
+.learn .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-md); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }

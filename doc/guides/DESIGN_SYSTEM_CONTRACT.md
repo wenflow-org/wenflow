@@ -7,7 +7,7 @@
 
 ## 1. 令牌与圆角阶梯
 
-圆角只允许 4 / 6 / 8 / 12 / 16 / 999 / 50%（圆形）。新代码统一引用 `--wf-radius-*`；存量 `--mk-radius-*` 是等值别名，CSS 拆分与旧令牌退场单列，不在本批做。
+圆角只允许 4 / 6 / 8 / 12 / 16 / 999 / 50%（圆形）。新代码统一引用 `--wf-radius-*`；存量 `--mk-radius-*` 是等值别名。三份超长 CSS 已拆包、62 个零引用旧令牌已退场（见 §4 后续批）；其余存量 `--mk-*` 按页面渐进迁移，不新造。
 
 | 用途 | Token | 值 | 说明 |
 |---|---|---|---|
@@ -37,15 +37,24 @@ C 端主界面禁用以下游戏化表达：
 
 - `Lv.1` 等等级、`XP` / 经验值奖励文案；
 - `知识小成`、`知识大成`、`知识宗师`、`学习达人`、`月度冠军` 等称号；
-- `🔥` 与「点亮连续记录」式催办表达。
+- 火焰表情符号与「点亮连续记录」式催办表达。
 
 替代语境是「严肃的个人认知工作台」：用学习天数、本周/近 7 天时长、已掌握概念、学习里程碑、今日建议来组织信息。后端成就定义改名时保留旧 id 与旧解锁记录（按稳定记录 id 兼容），不做重复发放。
+
+补充口径（2026-12-16 后续批）：
+
+- C 端不直出模型公式、阈值与量纲。学习状态页只讲三档人话（精力充沛 / 最优训练区 / 需要减量）与当天安排建议；`疲劳÷负荷`、0.85/1.15 阈值与 −100~+100 / 0–100 量纲只留代码与注释，图例、指标提示与读屏 `aria-label` 同步收口。
+- 管理端面向运营的积分/奖励统一称「成长值」（原「XP / 经验值」）：`OpsAchievements` 表头/排序/发放弹窗与按钮、`Users` 列头与悬停、CSV 表头及导出说明。底层字段 `xp` / `xpReward` 与代码类名不改；C 端仍禁 `XP`。
 
 ## 4. 当前落地与守卫
 
 - 首批范围（2026-12-16）：C 端账户/认证/营销页与学习页的主控件圆角、`CapabilityShell`/学习页/资料库分段与页签、C 端 checkbox 原语、Profile 的 Lv/XP 与成就页 XP 文案、五个成就称号及后端旧记录兼容。
 - 设计守卫：`frontend/src/styles/__tests__/c-design-contract.test.ts`（圆角/控件/禁词/A11y 静态断言）；`MkCheckbox` 行为测试 `frontend/src/components/mk/__tests__/MkCheckbox.test.ts`。
-- 不在首批：CSS 拆包、`--mk-*`/`--ink` 等旧令牌全面退场、管理端表格原生 checkbox 迁移、营销页整体视觉重做。
+- 2026-12-16 后续批（已落地）：
+  - 大 CSS 拆包：`views/learner/learning/V2LearningPage.css`（约 163KB / 3200 行）→ 入口仅 `@import` + 6 片（26–29KB）；`views/learner/goal-conversation/goal-conversation.css`（约 104KB）→ 入口 + 4 片；`styles/mk-primitives.css`（约 151KB）→ 入口 + 5 片。分片按原顶层规则顺序内联，级联等价；需要整表文本的测试/工具统一用 `frontend/src/test-utils/cssBundle.ts` 的 `readCssBundle` 展开 `@import`。
+  - 旧令牌退场：从 `styles/main.css` 删除 60 个零引用 `--mk-*`（99 行，含暗色重复定义），从 `styles/design-system.css` 删除 `--color-primary-light` / `--text-disabled`（3 行）；共 62 个令牌名、102 行，退役清单锁在 `c-design-contract.test.ts` 契约 5。`--wf-*` 唯一真源与既有在用 `--mk-*` 不动。
+  - 学习状态页口径人话化、管理端「成长值」称谓见 §3 补充口径。
+- 不在本批：`--mk-*`/`--ink`/`.uc-*` 等旧令牌全面退场；`V2LearningState.vue`（约 166KB 内联样式）、`learner-detail.css`（约 73KB）、`path-detail.css`（约 68KB）、`v2.css`（约 55KB）等其余大文件的拆包；管理端表格原生 checkbox 迁移；营销页整体视觉重做。
 
 ---
 
