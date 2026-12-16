@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 .mk-mp__search {
   width: 100%;

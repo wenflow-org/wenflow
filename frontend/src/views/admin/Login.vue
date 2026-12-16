@@ -304,7 +304,7 @@ onMounted(() => {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   overflow: hidden;
 }
 
@@ -581,11 +581,11 @@ onMounted(() => {
 .cpreview__ico svg { display: block; }
 @media (prefers-reduced-motion: no-preference) {
   .auth__card {
-    animation: admin-auth-in 0.45s var(--mk-ease-out) both;
+    animation: admin-auth-in 0.45s var(--wf-ease-out) both;
   }
   .errorbar,
   .field__error {
-    animation: admin-alert-in 0.18s var(--mk-ease-out) both;
+    animation: admin-alert-in 0.18s var(--wf-ease-out) both;
   }
 }
 @keyframes admin-auth-in {
@@ -635,7 +635,7 @@ onMounted(() => {
 /* ===== 深色模式（data-theme=dark）：卡片阴影随变量反转（.auth__demo-side 底色走
    --mk-surface-2，明暗自动翻转，无需覆写） ===== */
 [data-theme='dark'] .auth__card {
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 
 @media (max-width: 760px) {

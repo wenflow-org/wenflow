@@ -273,8 +273,8 @@ body.admin-route pre { border: 0; }
   font-size: var(--mk-fs-body);
   font-weight: 700;
   /* 2026-10-01：删去 fallback 字面量 `0 12px 32px rgba(15,23,42,.16)`——那是三档之外的
-     第四档（12/32），且 --mk-shadow-pop 在 main.css :root 恒有定义，fallback 永不生效。 */
-  box-shadow: var(--mk-shadow-pop);
+     第四档（12/32），且 --wf-shadow-overlay 在 main.css :root 恒有定义，fallback 永不生效。 */
+  box-shadow: var(--wf-shadow-overlay);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -329,9 +329,9 @@ body.admin-route pre { border: 0; }
   border-radius: var(--wf-radius-lg);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   font-size: var(--mk-fs-body);
-  animation: mk-bar-in var(--mk-dur) var(--mk-ease-out);
+  animation: mk-bar-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 /* 内联档（2026-12-06）：列表勾选后在卡头原筛选栏位置展开，不再固定悬浮——
    去掉定位/浮起外框，与表格工具栏同一行，避让底部分页器与批量结果条。 */

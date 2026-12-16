@@ -97,7 +97,7 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   inset: 0;
   pointer-events: auto;
   background: var(--wf-overlay);
-  animation: admin-drawer-fade var(--mk-dur-fast) var(--mk-ease-out);
+  animation: admin-drawer-fade var(--wf-duration-fast) var(--wf-ease-out);
 }
 @keyframes admin-drawer-fade { from { opacity: 0; } to { opacity: 1; } }
 .admin-drawer__panel {
@@ -116,8 +116,8 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   overflow: hidden;
   background: var(--mk-surface);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-drawer);
-  animation: admin-drawer-in var(--mk-dur) var(--mk-ease-out);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: admin-drawer-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 @keyframes admin-drawer-in {
   from { transform: translateX(28px); opacity: 0; }

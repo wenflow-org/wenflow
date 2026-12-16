@@ -104,10 +104,10 @@ const runAction = (item: ToastItem) => {
   font-size: calc(13.5px * var(--mk-fs-scale));
   line-height: 1.5;
   /* 阴影降到「浮层档」（2026-11-02 用户走查：右上角通知在亮/暗两色下都拖着一圈重影）。
-     原引 --mk-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
+     原引 --wf-shadow-modal 是给模态/抽屉那类大面积弹层准备的（亮 0 24 64/.22、暗 0 24 64/.7），
      挂在 340px 宽的小卡上，暗色里就是一团黑雾、多张还互相叠加。
      toast 是「浮在内容之上的小卡」，对应 §0.5 的浮层（pop）档。 */
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   pointer-events: auto;
 }
 
@@ -204,15 +204,15 @@ const runAction = (item: ToastItem) => {
   box-shadow: var(--mk-focus-ring);
 }
 
-/* 右上角浮层：入场上滑 + 自右，离场上滑淡出（.22s --mk-ease-out） */
+/* 右上角浮层：入场上滑 + 自右，离场上滑淡出（.22s --wf-ease-out） */
 .toast-slide-enter-active {
-  transition: opacity 0.22s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    transform 0.22s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 0.22s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.22s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .toast-slide-leave-active {
-  transition: opacity 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    transform 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .toast-slide-enter-from {
@@ -226,7 +226,7 @@ const runAction = (item: ToastItem) => {
 }
 
 .toast-slide-move {
-  transition: transform 0.2s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform 0.2s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 @media (prefers-reduced-motion: reduce) {

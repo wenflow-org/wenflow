@@ -65,7 +65,7 @@
   height: var(--mk-ctrl-h);
   box-sizing: border-box;
   line-height: 1.4;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 下拉筛选：固定最小宽度，避免选中不同长度选项时 select 宽度跳动导致布局抖动。
    另给原生箭头留专属空档（1.75em，随字号缩放）：Chrome 的固有宽度把「文字 + 箭头」
@@ -325,7 +325,7 @@ html[data-theme='dark'] .mk-card__note { color: var(--mk-muted); }
   padding: 4px 8px;
   border-radius: var(--wf-radius-sm);
   white-space: nowrap;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-link:hover { background: var(--mk-hover-surface); }
 /* 2026-11-09 全站巡检 准则5（深色模式对比度）：--mk-blue 在暗色档被「主按钮蓝底白字」
@@ -543,7 +543,7 @@ html[data-theme='dark'] .mk-link,
   font-size: var(--mk-fs-body);
   font-weight: 700;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-empty__action:hover:not(:disabled) { background: var(--mk-blue-fill-hover); }
 /* 次级引导动作（2026-12-05）：子页签空态不该和页头唯一主操作抢焦点。

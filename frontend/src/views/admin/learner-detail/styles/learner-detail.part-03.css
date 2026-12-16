@@ -76,7 +76,7 @@
   display: block;
   height: 100%;
   border-radius: var(--wf-radius-pill);
-  transition: width 0.2s var(--mk-ease-out);
+  transition: width 0.2s var(--wf-ease-out);
 }
 .ld-ev__confbar.is-ok { background: var(--mk-green); }
 .ld-ev__confbar.is-warn { background: var(--mk-amber); }

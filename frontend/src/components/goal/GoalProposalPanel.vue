@@ -119,10 +119,10 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   background: var(--mk-surface);
   border: 1px solid color-mix(in srgb, var(--mk-blue) 22%, transparent);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   display: flex;
   flex-direction: column;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .proposal--embedded {
   width: 100%;
@@ -156,7 +156,7 @@ const eyebrowText = computed(() => props.eyebrow || (props.readonly || props.rea
   font-size: calc(17px * var(--mk-fs-scale));
   line-height: 1;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background 0.15s ease, color 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .proposal__x:hover { color: var(--mk-ink); background: color-mix(in srgb, var(--mk-ink) 12%, var(--mk-surface)); }
 .proposal__x:active:not(:disabled) { transform: scale(0.98); }

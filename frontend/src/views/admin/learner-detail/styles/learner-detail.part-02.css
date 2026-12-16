@@ -87,7 +87,7 @@
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-lg);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   line-height: 1.5;

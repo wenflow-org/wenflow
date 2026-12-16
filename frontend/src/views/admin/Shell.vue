@@ -15,8 +15,11 @@
         <!-- 展开：长方形全 logo（图标 + 问流）；折叠：正方形图标。
              暗色用深色版资产（深墨字标→浅色，保留品牌蓝），而非 CSS 提亮滤镜。
              折叠开关不在这里——原型把「收起导航」放在侧栏底部（见 .mshell__foot），
-             品牌行只承担品牌。 -->
-        <img :src="theme === 'dark' ? '/logo-dark.png' : '/logo.png'" alt="问流" class="mshell__logo-full" />
+             品牌行只承担品牌。2026-12-16 加「教学运营工作台」副标，给侧栏一点温度。 -->
+        <div class="mshell__brand-lockup">
+          <img :src="theme === 'dark' ? '/logo-dark.png' : '/logo.png'" alt="问流" class="mshell__logo-full" />
+          <span class="mshell__brand-tag" aria-hidden="true">教学运营工作台</span>
+        </div>
         <img :src="theme === 'dark' ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="mshell__logo-mark" />
       </div>
       <!-- aria-label：页面内存在多个 <nav>/地标时读屏需要可区分的名称 -->
@@ -866,12 +869,17 @@ const groupedScenes = computed(() => {
 <style scoped>
 .mshell {
   display: grid;
-  /* 底色档 244 → 200（2026-11-07 用户「左侧太宽了的感觉，收一下」）。
-     依据是实测余量：导航最宽标签 73px，行尾却挂着 97px 空白带（trailingGap）——
-     244 是照原型 --nav-w 定死的 px，与实际内容（图标 17 + gap 10 + 标签 73 + 徽标）
-     无关。200 = 图标列 + 标签 + 计数徽标（Skill 目录 29）刚好排下，右侧留 ~30 兜底。
-     标签是 nowrap：再往下收（<190）「学习者卡库」会被裁。 */
-  --mshell-side-w: clamp(200px, 12vw, 256px);
+  /* 2026-12-16 呼吸感改版：200 → 212 起（1440 档），1920 档 236 封顶；较原 200–230 各宽 6–12，
+     配合行高/组间距一起松开（用户反馈「太严肃、太紧凑」）。仍远低于 2026-11-07 收窄前的 244–260，
+     不再用「一屏硬塞」换空白。 */
+  --mshell-side-w: clamp(212px, 14vw, 236px);
+  /* 展开态纵向节奏：默认（高视口）档；视口高度分档见文件末尾，所有分档只改这几个变量。 */
+  --mshell-item-py: 8px;
+  --mshell-cap-pt: 8px;
+  --mshell-cap-pb: 4px;
+  --mshell-group-mt: 8px;
+  --mshell-nav-gap: 4px;
+  --mshell-pinned-pb: 8px;
   /* 折叠轨宽度：64px 时图标与可点区只有 20×28，4K 下尤其像一排小点（2026-12-13 用户反馈）。
      基础档 72，随 2560 / 4K 字级递增；折叠态的所有尺寸都从这里派生。 */
   --mshell-collapsed-w: 72px;
@@ -891,12 +899,12 @@ const groupedScenes = computed(() => {
 .mshell__side {
   display: flex;
   flex-direction: column;
-  background: var(--mk-side-bg);
+  /* 2026-12-16：顶部一层极淡的品牌蓝渐变暖场，避免整条侧栏像灰色目录；深色用同公式混侧栏底。 */
+  background: linear-gradient(180deg, color-mix(in srgb, var(--wf-color-primary) 7%, var(--mk-side-bg)) 0%, var(--mk-side-bg) 46%);
   border-right: 1px solid var(--mk-side-line);
-  /* 内边距/间距对齐原型 .side（12px 12px 8px，gap 8px）：导航项自带左右 10px，
-     与外沿 12px 只差 2px，选中胶囊看上去近乎贴边——这是原型的读法。 */
+  /* 左右 12（与选中胶囊同边距），上 12 / 下 8；模块间距 12 由 gap 统一给。 */
   padding: 12px 12px 8px;
-  gap: var(--wf-space-2);
+  gap: var(--wf-space-3);
   /* 高于抽屉遮罩(200)：抽屉打开时侧栏仍可点击，
      点击导航由 AdminConsole watch(scene) 联动关闭抽屉 */
   position: relative;
@@ -906,12 +914,17 @@ const groupedScenes = computed(() => {
   position: relative; /* 承载导航上缘渐隐（::after，见下方「导航溢出提示」） */
   display: flex;
   align-items: center;
-  /* 左对齐（原型 .brand 口径）：折叠按钮靠 margin-left:auto 顶到右端，
-     收紧到 34px 的字标不再居中悬浮 */
   justify-content: flex-start;
-  gap: var(--wf-space-3);
-  min-height: 44px;
+  gap: var(--wf-space-2);
+  min-height: 50px;
   padding: 0 4px;
+}
+.mshell__brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
 }
 .mshell__logo-full {
   height: 34px;
@@ -923,6 +936,16 @@ const groupedScenes = computed(() => {
   height: 34px;
   width: 34px;
 }
+/* 副标：给侧栏一点温和的身份说明（纯装饰、不抢导航层级）；折叠态与短视口收起。 */
+.mshell__brand-tag {
+  padding-left: 2px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  color: var(--mk-muted);
+  white-space: nowrap;
+  user-select: none;
+}
 
 /* 组间距 8px：组标题自带 padding-top，原 14px gap 叠加后组间隔 ≈28px 过散（用户反馈 2026-09-29）；
    对齐原型后组间隔由 .mshell__group 的 margin-top 统一表达，容器 gap 收到 4px */
@@ -930,7 +953,7 @@ const groupedScenes = computed(() => {
   flex: 1;
   overflow-y: auto;
   display: grid;
-  gap: var(--wf-space-1);
+  gap: var(--mshell-nav-gap, var(--wf-space-1));
   align-content: start;
   padding-bottom: 8px;
   /* 徽章计数晚到会让导航从「不溢出」变「溢出」，滚动条出现时整列文字横向跳 10px。
@@ -945,62 +968,73 @@ const groupedScenes = computed(() => {
 .mshell__pinned {
   display: grid;
   gap: 2px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--mk-line, #e1e8f2);
-  margin-bottom: 2px;
+  padding-bottom: var(--mshell-pinned-pb, 12px);
+  border-bottom: 1px solid var(--mk-side-line, #e1e8f2);
+  margin-bottom: 0;
 }
 /* 置顶入口比组内子项略收高度：驾驶舱入口不再显高（用户反馈 2026-09-05）。
    注意：这里**不能写 color**——`.mshell__pinned .mshell__item`（0,2,0）会压过
    `.mshell__item--active`（0,1,0），而置顶项（平台总览）恰恰常年是选中项，
    于是它的文字被这条抢成灰色，选中态只剩浅蓝底、没有主色字。
    文字色统一由 .mshell__item / --active 决定。 */
-.mshell__pinned .mshell__item { font-weight: 600; padding-top: 6px; padding-bottom: 6px; }
-.mshell__group { display: grid; gap: 1px; margin-top: 12px; }
+.mshell__pinned .mshell__item { font-weight: 600; }
+.mshell__group { display: grid; gap: 1px; margin-top: var(--mshell-group-mt, 12px); }
 /* 分组标题 = 纯文字小标签，不是可点入口（走查 2026-09-27「组名比组大」整改：
    原组头是按钮+图标+徽章+箭头，比组内页面项还重。现在页面项是导航唯一主体，
    标签只负责分区命名；恒展开，折叠状态机已删）。
    规格对齐原型 .nav__cap：字距 0.12em + 大写，与导航项同一左起点（不再缩进子项）。 */
 .mshell__caption {
-  padding: 0 8px;
-  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  padding: var(--mshell-cap-pt, 8px) var(--wf-space-2) var(--mshell-cap-pb, 4px);
+  margin-bottom: 0;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--mk-faint);
-  opacity: 0.78;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--mk-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   user-select: none;
 }
+/* 组名前的品牌蓝小圆点：给纯文字标签一点温度；不承担状态语义（红/黄/绿仍归状态语义色）。 */
+.mshell__caption::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wf-color-primary);
+  opacity: 0.55;
+  flex: none;
+}
 .mshell__group-body { display: grid; gap: 1px; }
 /* 子项不再缩进：原型里分组标签与导航项共用同一左起点，层级由标签的小字/大写/字距承担，
    缩进会把「组内从属」重复表达一次并把标签+计数挤到折行 */
-.mshell__group-body .mshell__item { padding-left: 10px; }
+.mshell__group-body .mshell__item { padding-left: var(--wf-space-3); }
 .mshell__item {
   display: flex;
   align-items: center;
-  gap: var(--wf-space-2);
-  /* 宽度交给 grid 拉伸（保持整行可点）。
-     内缩 8px 与 3px 左条已撤：原型选中态是整行浅蓝胶囊（--brand-bg）+ 主色字 + 加粗，
-     不再用「左条 + 内缩胶囊」双重标注（原写法在扁平导航里会读成缩进层级）。 */
-  padding: 8px 10px;
+  gap: var(--wf-space-3);
+  /* 宽度交给 grid 拉伸（保持整行可点）。2026-12-16：行内边距改由 --mshell-item-py 随视口高度分档，
+     图标与文字间距 8→12、行高 1.38，并把选中胶囊维持为整行浅蓝。 */
+  padding: var(--mshell-item-py, 8px) var(--wf-space-3);
   border: 0;
   border-radius: var(--wf-radius-md);
   background: transparent;
-  /* 原型 .nav__item 用 --muted（不是侧栏专用的深一档文字色）：扁平导航下
-     条目与分组标签同色系，靠选中态（浅蓝胶囊+主色字）承担定位，不用整体加深 */
   color: var(--mk-muted);
   font: inherit;
   font-size: var(--mk-fs-body);
   font-weight: 400;
+  line-height: 1.38;
   text-align: left;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
   margin: 0;
 }
 .mshell__item:hover { background: var(--mk-side-hover); color: var(--mk-ink); }
+.mshell__item:hover .mshell__item-glyph { color: var(--wf-color-primary); }
 /* 点击导航后不残留聚焦描边环（选中态由 --active 底色表达）；键盘 Tab 仍有可见环 */
 .mshell__item:focus { outline: none; }
 .mshell__item:focus-visible { outline: 2px solid var(--mk-blue, #2f6ae0); outline-offset: -2px; }
@@ -1009,18 +1043,20 @@ const groupedScenes = computed(() => {
   color: var(--mk-blue-text);
   font-weight: 600;
 }
-/* 图标常显（newui 原型壳：展开态=图标+文字，折叠轨=仅图标）。
-   原型是裸线性图标（17px，无底衬），不做 28px 圆角芯片——芯片底在扁平导航里
-   会把每一项都读成「可点的方块」，选中态反而被稀释。 */
+/* 图标常显（展开态=图标+文字，折叠轨=仅图标）。保持裸线性图标（不做 28px 芯片底，
+   否则每一项都像可点的方块、稀释选中态）；2026-12-16 起用柔和的品牌蓝给图标一点温度，
+   不再整列只有灰字；悬停回主色，选中态继承当前字色。 */
 .mshell__item-glyph {
   display: inline-flex;
   width: 20px;
   height: 20px;
   align-items: center;
   justify-content: center;
-  color: inherit;
+  color: color-mix(in srgb, var(--wf-color-primary) 58%, var(--mk-muted));
   flex-shrink: 0;
+  transition: color var(--wf-duration-fast) var(--wf-ease-out);
 }
+.mshell__item--active .mshell__item-glyph { color: inherit; }
 .mshell__item-glyph svg { display: block; }
 /* 实时运行绿点：只表达「有仿真会话在跑」，不显示总数；点它进入列表并筛「进行中」 */
 .mshell__item-dot {
@@ -1064,7 +1100,7 @@ const groupedScenes = computed(() => {
   position: relative; /* 承载导航下缘渐隐（::before，见下方「导航溢出提示」） */
   display: grid;
   gap: 2px;
-  padding: 8px 0 0;
+  padding: var(--wf-space-3) 0 0;
   border-top: 1px solid var(--mk-side-line);
   flex-shrink: 0;
 }
@@ -1097,7 +1133,7 @@ const groupedScenes = computed(() => {
   align-items: center;
   gap: var(--wf-space-2);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--wf-space-2) var(--wf-space-3);
   border: 0;
   border-radius: var(--wf-radius-md);
   background: transparent;
@@ -1105,15 +1141,16 @@ const groupedScenes = computed(() => {
   font: inherit;
   font-size: var(--mk-fs-body);
   font-weight: 400;
+  line-height: 1.38;
   text-align: left;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mshell__collapse:hover { background: var(--mk-side-hover); color: var(--mk-ink); }
 .mshell__collapse:disabled { cursor: default; opacity: 0.5; }
 .mshell__collapse:focus { outline: none; }
 .mshell__collapse:focus-visible { outline: 2px solid var(--mk-blue, #2f6ae0); outline-offset: -2px; }
-.mshell__collapse-icon { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex-shrink: 0; }
+.mshell__collapse-icon { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex-shrink: 0; color: color-mix(in srgb, var(--wf-color-primary) 55%, var(--mk-muted)); }
 .mshell__collapse-icon svg { display: block; }
 .mshell__collapse-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mshell__spin { animation: mshell-spin 0.8s linear infinite; }
@@ -1316,12 +1353,12 @@ const groupedScenes = computed(() => {
   border: 1px solid var(--mk-line, #e6ebf4);
   border-radius: var(--wf-radius-lg);
   background: var(--mk-surface, #fff);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   display: grid;
   gap: 2px;
   z-index: 60;
   transform-origin: top center;
-  animation: mshell-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mshell-pop-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mshell__search-hit {
   display: flex;
@@ -1340,7 +1377,7 @@ const groupedScenes = computed(() => {
   text-align: left;
   /* 页名 / 相关词 / 分组各占一行内一段，任何一段都不折行（弹层已按内容撑宽） */
   white-space: nowrap;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mshell__search-hit svg { color: var(--mk-muted); flex: none; }
 .mshell__search-hit:hover { background: var(--mk-hover-surface); }
@@ -1398,13 +1435,13 @@ const groupedScenes = computed(() => {
   border: 1px solid var(--mk-line, #e6ebf4);
   border-radius: var(--wf-radius-lg);
   background: var(--mk-surface, #fff);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   display: grid;
   gap: 2px;
   z-index: 60;
   transform-origin: top right;
   /* 进场动效直接用 animation（Vue Transition 的 name 派生类会被死类门禁误报） */
-  animation: mshell-pop-in 0.14s var(--mk-ease-out, ease);
+  animation: mshell-pop-in 0.14s var(--wf-ease-out, ease);
 }
 /* 身份抬头（2026-11-02 评审 R5）：名字 + 角色 + 邮箱。邮箱可能很长，
    单行省略并把全文留在 title 上，避免把菜单撑成一条宽带 */
@@ -1467,7 +1504,7 @@ const groupedScenes = computed(() => {
   color: var(--mk-ink);
   cursor: pointer;
   text-align: left;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mshell__user-item svg { color: var(--mk-muted); flex: none; }
 .mshell__user-item:hover { background: var(--mk-hover-surface); }
@@ -1497,24 +1534,24 @@ const groupedScenes = computed(() => {
 /* 1440px 中间档：侧栏适度放大（幅度约为 2000 档一半）。
    260 → 216（2026-11-07 收窄，实测该档 trailingGap 97px）：收的是纯空白，标签不缩。 */
 @media (min-width: 1440px) {
-  .mshell__item { font-size: var(--mk-fs-body); padding: 8px 11px; }
+  .mshell__item { font-size: var(--mk-fs-body); padding-left: var(--wf-space-3); padding-right: var(--wf-space-3); }
   .mshell__caption { font-size: var(--mk-fs-micro); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); }
   .mshell__logo-full { height: 36px; }
 }
 
 @media (min-width: 1920px) {
-  .mshell__item { font-size: var(--mk-fs-body); padding: 8px 12px; }
+  .mshell__item { font-size: var(--mk-fs-body); padding-left: var(--wf-space-3); padding-right: var(--wf-space-3); }
   .mshell__caption { font-size: var(--mk-fs-micro); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); }
   .mshell__logo-full { height: 38px; }
 }
 @media (min-width: 2560px) {
   .mshell { --mshell-collapsed-w: 80px; }
-  .mshell__side { padding: 16px 14px 12px; gap: var(--wf-space-2); }
+  .mshell__side { padding: 16px 16px 12px; gap: var(--wf-space-3); }
   .mshell__logo-full { height: 42px; }
   .mshell__caption { font-size: var(--mk-fs-micro); }
-  .mshell__item { font-size: var(--mk-fs-body); padding: 10px 14px; gap: var(--wf-space-2); }
+  .mshell__item { font-size: var(--mk-fs-body); padding: var(--mshell-item-py, 8px) var(--wf-space-4); gap: var(--wf-space-3); }
   .mshell__item-badge { font-size: var(--mk-fs-micro); padding: 2px 8px; }
   .mshell__foot { font-size: var(--mk-fs-micro); }
   .mshell__user-avatar { width: 28px; height: 28px; }
@@ -1525,9 +1562,9 @@ const groupedScenes = computed(() => {
    56px 高与 200~256px 轨宽，在 3840 宽画布上显得过细。 */
 @media (min-width: 3400px) {
   .mshell { --mshell-side-w: clamp(260px, 8vw, 300px); --mshell-collapsed-w: 96px; }
-  .mshell__side { padding: 20px 18px 16px; gap: var(--wf-space-4); }
+  .mshell__side { padding: 20px 16px 16px; gap: var(--wf-space-4); }
   .mshell__logo-full { height: 48px; }
-  .mshell__item { padding: 12px 16px; gap: var(--wf-space-3); }
+  .mshell__item { padding: var(--mshell-item-py, 8px) var(--wf-space-4); gap: var(--wf-space-3); }
   .mshell__item-badge { padding: 3px 10px; }
   .mshell__user-avatar { width: 34px; height: 34px; }
   .mshell__top { height: 68px; padding: 0 26px; }
@@ -1568,7 +1605,9 @@ const groupedScenes = computed(() => {
 .mshell[data-collapsed='true'] .mshell__item-glyph svg { display: inline-flex; width: 20px; height: 20px; }
 .mshell[data-collapsed='true'] .mshell__logo-full { display: none; }
 .mshell[data-collapsed='true'] .mshell__logo-mark { display: block; }
-.mshell[data-collapsed='true'] .mshell__brand { justify-content: center; padding: 2px 0 0; }
+.mshell[data-collapsed='true'] .mshell__brand-lockup,
+.mshell[data-collapsed='true'] .mshell__brand-tag { display: none; }
+.mshell[data-collapsed='true'] .mshell__brand { justify-content: center; padding: 2px 0 0; min-height: 44px; }
 /* 不要在这里写 justify-content:center：置顶区是 grid，center 会把自动列收到图标的 24px，
    按钮跟着只剩 24 宽（组内区没有这条，所以一直是整条可点）。居中交给按钮自己的
    justify-content，列宽保持撑满。 */
@@ -1621,12 +1660,46 @@ const groupedScenes = computed(() => {
   .mshell__brand { justify-content: center; padding: 2px 0 0; }
 }
 
+/* 短视口纵向节奏（2026-12-16 呼吸感改版，替换原「1100 / 900 / 740」三档压缩）：
+   水平宽度/字号仍按上面的宽屏断点走；这里只按视口高度改展开态节奏变量与折叠轨行高。
+   900 以上尽量把空间还给行高/组标签/组间距；只有 768 / 720 及以下回到紧凑档，
+   仍放不下的交给滚动 + 边缘渐隐（[data-nav-more-down/up]）。
+   数字来自 1440/1920 × 720/768/900/1000/1080 实测，改档请复测。 */
+@media (max-height: 1060px) {
+  .mshell { --mshell-item-py: 7px; --mshell-cap-pt: 4px; --mshell-cap-pb: 2px; --mshell-group-mt: 8px; --mshell-nav-gap: 4px; --mshell-pinned-pb: 8px; }
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 8px; padding-bottom: 8px; }
+}
+@media (max-height: 980px) {
+  .mshell { --mshell-item-py: 6px; --mshell-cap-pt: 2px; --mshell-cap-pb: 0px; --mshell-group-mt: 8px; --mshell-nav-gap: 0px; --mshell-pinned-pb: 8px; }
+  .mshell__nav { padding-bottom: var(--wf-space-1); }
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 7px; padding-bottom: 7px; }
+}
+@media (max-height: 880px) {
+  .mshell { gap: var(--wf-space-2); --mshell-item-py: 4px; --mshell-cap-pt: 2px; --mshell-cap-pb: 0px; --mshell-group-mt: 4px; --mshell-nav-gap: 0px; --mshell-pinned-pb: 4px; }
+  .mshell__brand-tag { display: none; }
+  .mshell__brand { min-height: 44px; }
+  .mshell__foot { padding-top: var(--wf-space-2); }
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 5px; padding-bottom: 5px; }
+  .mshell[data-collapsed='true'] .mshell__group { margin-top: 4px; }
+  .mshell[data-collapsed='true'] .mshell__group + .mshell__group { margin-top: 6px; padding-top: 4px; }
+}
+@media (max-height: 800px) {
+  /* 1366×768 这一档差 ~12px，行 28→26 刚好一屏放下；≤740 再收一档 */
+  .mshell { --mshell-item-py: 3px; }
+}
+@media (max-height: 740px) {
+  .mshell { --mshell-item-py: 2px; --mshell-cap-pt: 2px; --mshell-cap-pb: 0px; --mshell-group-mt: 4px; --mshell-nav-gap: 0px; --mshell-pinned-pb: 4px; }
+  .mshell__brand { min-height: 38px; }
+  .mshell[data-collapsed='true'] .mshell__item { padding-top: 3px; padding-bottom: 3px; }
+  .mshell[data-collapsed='true'] .mshell__group { margin-top: 2px; }
+}
+
 /* ================= 暗色模式（D1）：壳层硬编码色覆写 ================= */
 html[data-theme='dark'] {
   .mshell { background: var(--mk-bg); color: var(--mk-ink); }
   /* 侧栏夹在 bg 与 surface 之间（bg < side < card < 表头条带）。原 #19191a 距 bg 仅 5 级，
      卡片抬到 #202124 后侧栏反而比内容更"浅"，主次颠倒。 */
-  .mshell__side { background: var(--mk-side-bg); border-right-color: var(--mk-side-line); }
+  .mshell__side { background: linear-gradient(180deg, color-mix(in srgb, var(--wf-color-primary) 9%, var(--mk-side-bg)) 0%, var(--mk-side-bg) 46%); border-right-color: var(--mk-side-line); }
   .mshell__pinned { border-bottom-color: var(--mk-line); }
   /* 分组标签（次级文字）：走查实测 #808389 在侧栏底 --mk-side-bg(#1b1c1f) 上对比度 4.43:1，
      未达 WCAG 4.5:1。同色相等量提亮为 #898d94（WCAG 公式复算 5.11:1），达标且不明显破坏次级层级。 */
@@ -1661,22 +1734,24 @@ html[data-theme='dark'] {
     left: 0;
     width: min(280px, 82vw);
     transform: translateX(-100%);
-    transition: transform var(--mk-dur) var(--mk-ease-out);
+    transition: transform var(--wf-duration-normal) var(--wf-ease-out);
     z-index: 210;
   }
-  .mshell[data-navopen='true'] .mshell__side { transform: none; box-shadow: var(--mk-shadow-pop); }
+  .mshell[data-navopen='true'] .mshell__side { transform: none; box-shadow: var(--wf-shadow-overlay); }
   /* 抽屉态下折叠（强制/手动）不生效：恢复完整标签导航 */
   .mshell[data-collapsed='true'] { grid-template-columns: minmax(0, 1fr); }
   .mshell[data-collapsed='true'] .mshell__item-label,
   .mshell[data-collapsed='true'] .mshell__item-badge,
-  .mshell[data-collapsed='true'] .mshell__item-dot,
-  .mshell[data-collapsed='true'] .mshell__caption { display: block; }
-  .mshell[data-collapsed='true'] .mshell__item { justify-content: flex-start; padding: 8px 10px; }
-  .mshell[data-collapsed='true'] .mshell__group-body .mshell__item { padding-left: 10px; }
+  .mshell[data-collapsed='true'] .mshell__item-dot { display: block; }
+  .mshell[data-collapsed='true'] .mshell__caption { display: flex; }
+  .mshell[data-collapsed='true'] .mshell__item { justify-content: flex-start; padding: var(--mshell-item-py, 8px) var(--wf-space-3); }
+  .mshell[data-collapsed='true'] .mshell__group-body .mshell__item { padding-left: var(--wf-space-3); }
+  .mshell[data-collapsed='true'] .mshell__brand-lockup { display: flex; }
+  .mshell[data-collapsed='true'] .mshell__brand-tag { display: block; }
   .mshell[data-collapsed='true'] .mshell__logo-full { display: block; }
   .mshell[data-collapsed='true'] .mshell__logo-mark { display: none; }
   .mshell[data-collapsed='true'] .mshell__collapse-label { display: inline; }
-  .mshell[data-collapsed='true'] .mshell__collapse { justify-content: flex-start; padding: 8px 10px; }
+  .mshell[data-collapsed='true'] .mshell__collapse { justify-content: flex-start; padding: var(--wf-space-2) var(--wf-space-3); }
   .mshell[data-collapsed='true'] .mshell__foot { padding: 8px 0 0; }
   .mshell__navscrim {
     position: fixed;
@@ -1686,7 +1761,7 @@ html[data-theme='dark'] {
     background: var(--wf-overlay);
     z-index: 200;
     cursor: pointer;
-    animation: mk-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+    animation: mk-fade-in var(--wf-duration-fast) var(--wf-ease-out);
   }
 }
 
@@ -1701,43 +1776,4 @@ html[data-theme='dark'] {
   .mshell__top-crumb { order: 10; flex: 1 1 100%; }
 }
 
-/* 短视口（1080P 及以下）收紧导航纵向节奏：20 个场景 + 6 组标签在 953px 可视高里溢出 78px，
-   末两项（模型与接入 / 用户账号）要滚动才看得到——导航一屏看不全等于没有。
-   只压行高与组间距，字号与图标尺寸不动（可读性不变）。
-   必须放在文件末尾：与 .mshell__group / .mshell__item 的基础规则同优先级，
-   写在前面会被后面那几条覆盖（实测写在 755 行时 margin-top 仍是 12px）。 */
-@media (max-height: 1100px) {
-  .mshell__nav { gap: 2px; }
-  .mshell__item { padding-top: 5px; padding-bottom: 5px; }
-  .mshell__group { margin-top: 6px; }
-  .mshell__pinned { padding-bottom: 6px; }
-  .mshell__caption { margin-bottom: 0; }
-  /* 折叠轨的行高也随视口收：1080 档 38→36，仍比原来的 28 大，同时保住一屏放得下 */
-  .mshell[data-collapsed='true'] .mshell__item { padding-top: 8px; padding-bottom: 8px; }
-}
-
-/* ≤900px 高（1280×720 / 1536×864 / 1024×768）：1100 档收完仍放不下 1–4 项（2026-12-03
-   多分辨率走查 P1-5 实测 720 高差 ~210px、864 高差 ~80px）。再收半档——行内边距 5→3、
-   组间距与容器 gap 归零、组标签行高收紧；字号与图标不动（可读性不变）。收完仍有差几十像素的
-   组合，交给滚动 + 边缘渐隐提示（见 .mshell__foot::before）。 */
-@media (max-height: 900px) {
-  .mshell__nav { gap: 0; }
-  .mshell__item { padding-top: 3px; padding-bottom: 3px; }
-  .mshell__group { margin-top: 4px; }
-  .mshell__pinned { padding-bottom: 4px; }
-  .mshell__caption { line-height: 1.25; }
-  /* 图标轨（≤1024 宽强制折叠）：组分隔线与行高一起收一档，否则 1024×768 下「健康中心」差 30px。
-     分组 margin 必须带折叠前缀：基础行与短视口行的选择器权重相同，不带会被 10px 反压。 */
-  .mshell[data-collapsed='true'] .mshell__item { padding-top: 5px; padding-bottom: 5px; }
-  .mshell[data-collapsed='true'] .mshell__group { margin-top: 6px; }
-  .mshell[data-collapsed='true'] .mshell__group + .mshell__group { margin-top: 8px; padding-top: 6px; }
-}
-/* ≤740px 高（1280×720）：再收最后 50px 让 19 项一屏放下；行高 24px 仍够鼠标点选 */
-@media (max-height: 740px) {
-  .mshell__item { padding-top: 2px; padding-bottom: 2px; }
-  .mshell__group { margin-top: 2px; }
-  .mshell__brand { min-height: 38px; }
-  .mshell[data-collapsed='true'] .mshell__item { padding-top: 3px; padding-bottom: 3px; }
-  .mshell[data-collapsed='true'] .mshell__group { margin-top: 2px; }
-}
 </style>

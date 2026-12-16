@@ -585,7 +585,7 @@ async function doImport() {
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-lg);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: var(--wf-shadow-raised);
 }
 .ci-actionbar__summary { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
 

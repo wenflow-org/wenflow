@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = process.cwd()
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const read = (p: string) => readFileSync(resolve(root, p), 'utf8').replace(/\r\n/g, '\n')
 
 describe('Batch 2 宽屏版面', () => {
   it('最近调用：结果列降权，5 条文本列分走余量', () => {

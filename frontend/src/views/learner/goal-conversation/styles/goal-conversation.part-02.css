@@ -61,7 +61,7 @@
   background: color-mix(in srgb, var(--line) 55%, transparent);
   overflow: hidden;
 }
-.goal .panel__bar i { display: block; height: 100%; transition: width var(--wf-duration-slow) var(--mk-ease-out); }
+.goal .panel__bar i { display: block; height: 100%; transition: width var(--wf-duration-slow) var(--wf-ease-out); }
 /* 已确认段：品牌蓝；默认段：中性灰——两者合起来才是「已填」，但视觉权重明确分层 */
 .goal .panel__bar-done { background: linear-gradient(90deg, var(--blue), var(--cyan)); }
 .goal .panel__bar-default { background: color-mix(in srgb, var(--ink) 16%, transparent); }
@@ -219,7 +219,7 @@
   background: color-mix(in srgb, var(--blue) 8%, var(--surface)); color: var(--blue-deep);
   border-radius: var(--wf-radius-md);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .chat__show-proposal:hover { background: color-mix(in srgb, var(--blue) 18%, var(--surface)); }
 .goal .chat__show-proposal:active:not(:disabled) { transform: scale(0.98); }
@@ -270,7 +270,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
 .goal .chat__clear {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); cursor: pointer;
   padding: 4px 8px; border-radius: var(--wf-radius-sm);
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .chat__clear:hover { color: var(--red-ink); background: color-mix(in srgb, var(--red) 8%, transparent); }
 
@@ -284,7 +284,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
      92%/78% 上限——短回复也变成整幅宽卡片，typing 三点也成一整条横杠。
      改成 flex-start 后由内容决定气泡宽度；用户消息仍靠 .msg--user 的 align-self:flex-end。 */
   align-items: flex-start;
-  transition: opacity var(--mk-dur) var(--mk-ease-out), filter var(--mk-dur) var(--mk-ease-out);
+  transition: opacity var(--wf-duration-normal) var(--wf-ease-out), filter var(--wf-duration-normal) var(--wf-ease-out);
   /* 原生滚动条隐藏（2026-11-05 屏效比）：桌面 Windows 的经典粗滚动条在移动视口仿真里
      出戏且挤占右缘；触屏滚动手势/滚轮不受影响，内容可达性不变 */
   scrollbar-width: none;
@@ -308,7 +308,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   color: var(--muted);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
-  animation: v2-jump-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-jump-in var(--wf-duration-fast) var(--wf-ease-out);
   transition: color .15s ease, border-color .15s ease, background .15s ease;
 }
 .goal .chat__jump:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 40%, transparent); }
@@ -394,7 +394,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   background: var(--surface);
   resize: vertical;
   outline: none;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .msg__edit-input:focus, .goal .msg__edit-input:focus-visible {
   border-color: var(--blue);
@@ -408,7 +408,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   /* 8px 控件圆角（2026-11-06 审计 §1）：编辑动作是紧凑内嵌按钮，不是全圆胶囊 */
   border-radius: var(--wf-radius-md);
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .msg__edit-save {
   color: var(--text-on-primary);

@@ -99,7 +99,7 @@ function toggle(e: MouseEvent, on: boolean) {
   border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-switch-track-line);
   background: var(--mk-surface-3);
-  transition: background 0.15s var(--mk-ease-out), border-color 0.15s var(--mk-ease-out);
+  transition: background 0.15s var(--wf-ease-out), border-color 0.15s var(--wf-ease-out);
 }
 .mk-switch__knob {
   position: absolute;
@@ -112,7 +112,7 @@ function toggle(e: MouseEvent, on: boolean) {
   /* 旋钮边界同样要能看见：12% 只有 1.07:1，55% 墨在轨道上约 3.2:1。 */
   border: 1px solid color-mix(in srgb, var(--mk-ink) 55%, transparent);
   box-sizing: border-box;
-  transition: transform 0.15s var(--mk-ease-out);
+  transition: transform 0.15s var(--wf-ease-out);
 }
 .mk-switch--on .mk-switch__track {
   background: var(--mk-switch-track-on);

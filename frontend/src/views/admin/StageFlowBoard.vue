@@ -497,7 +497,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   color: var(--mk-muted);
   cursor: pointer;
 }
-.sfb__view.is-on { background: var(--mk-surface); color: var(--mk-ink); box-shadow: var(--mk-shadow-sm); }
+.sfb__view.is-on { background: var(--mk-surface); color: var(--mk-ink); box-shadow: var(--wf-shadow-raised); }
 .sfb__count {
   margin-left: auto;
   font-size: var(--mk-fs-micro);
@@ -551,7 +551,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 .sfb__cross-head {
   padding: 6px 10px;

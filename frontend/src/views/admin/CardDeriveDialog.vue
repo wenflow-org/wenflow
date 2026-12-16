@@ -470,7 +470,7 @@ defineExpose({ openWith, openPicker })
   padding: 10px 12px;
   cursor: pointer;
   border-radius: var(--wf-radius-sm);
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .cdd-card__row:hover { background: var(--mk-surface-2); }
 /* 勾选框固定不收缩、与首行文字基线对齐（margin-top 补偿 13px 行的视觉中线） */

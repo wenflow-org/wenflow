@@ -468,7 +468,7 @@ onMounted(() => {
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   /* 错误页出现时不弹跳，只做一次轻微的落位 */
   animation: ac-error-in 0.22s ease-out;
 }

@@ -155,9 +155,9 @@
      （暗色 3.25:1），亮色两枚同值、观感不变。 */
   border: 1px solid var(--mk-card-line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   transform-origin: top right;
-  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-pop-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-menu__item {
   display: flex;
@@ -175,7 +175,7 @@
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-menu__item:hover { background: var(--mk-menu-item-hover-bg); color: var(--mk-ink); }
 /* 禁用项（2026-11-11 管理台困惑测试 #42）：此前没有 disabled 样式，禁用项与可点项同色同指针。 */
@@ -210,9 +210,9 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   transform-origin: top right;
-  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-pop-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 2026-11-04 390 窄屏走查：弹层锚在卡头右组内的触发钮（.mk-adv 只有按钮宽）上，right:0 +
    min-width:280 从按钮右缘（实测 x=256）向左顶出视口（popLeft=-24，标签/输入框左缘被裁，
@@ -514,7 +514,7 @@ html[data-theme='dark'] .mk-menu__pop { background: var(--mk-surface-2); }
    2026-10-03 收敛为全局原语。段条 = 胶囊分色带 + 左聚图例（色块+名+计数）；
    可点档 .sbl--link / 选中档 .sbl--on 由列表页按需挂。 ---- */
 .stageband { display: flex; gap: 2px; height: 12px; border-radius: var(--wf-radius-pill); overflow: hidden; background: var(--mk-surface-3); }
-.stageband > span { display: block; height: 100%; transition: width var(--mk-dur) var(--mk-ease-out); }
+.stageband > span { display: block; height: 100%; transition: width var(--wf-duration-normal) var(--wf-ease-out); }
 /* 紧凑档：卡内构成条（8px）。两档 = md 12 / sm 8，**只此两档**——
    自搓高度是 OpsHub .ow-state__seg 与原型分叉的四项之一，收编后不要再在页面上发明新高度。 */
 .stageband--sm { height: 8px; }

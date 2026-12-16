@@ -291,7 +291,7 @@ onUnmounted(() => {
   --green: var(--mk-green);
   --green-deep: color-mix(in srgb, var(--mk-green) 78%, var(--mk-ink));
   --accent: var(--mk-purple);
-  --ease: var(--mk-ease-out);
+  --ease: var(--wf-ease-out);
   [data-theme='dark'] & {
     --ink: var(--mk-ink);
     --muted: var(--mk-muted);

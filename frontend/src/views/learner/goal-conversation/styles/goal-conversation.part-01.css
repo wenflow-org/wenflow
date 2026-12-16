@@ -56,7 +56,7 @@
   border-radius: var(--wf-radius-lg);
   font: inherit; text-align: left; cursor: pointer;
   min-width: 0;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .resume:hover {
   border-color: color-mix(in srgb, var(--blue) 48%, transparent);
@@ -113,7 +113,7 @@
   transition: background 0.15s ease;
 }
 .goal .recent__item:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.goal .recent__preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); transition: color var(--mk-dur-fast) var(--mk-ease-out); }
+.goal .recent__preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); transition: color var(--wf-duration-fast) var(--wf-ease-out); }
 .goal .recent__item:hover .recent__preview { color: var(--ink); }
 .goal .recent__time { flex: none; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
 /* 生成中行（2026-11-06 走查 图4）：时间位换成蓝色状态字 + 脉点，与生成中状态同一语言。
@@ -186,7 +186,7 @@
   text-decoration: underline;
   cursor: pointer;
   font-weight: 800;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .errorbar__retry:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 12%, transparent); }
 .goal .chat__errorbar { margin: 8px 4px 0; }
@@ -207,7 +207,7 @@
   border: 0; border-radius: var(--wf-radius-md);
   background: transparent; color: var(--faint);
   font: inherit; cursor: pointer;
-  transition: color .15s ease, background .15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color .15s ease, background .15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .cards-nav__btn:hover:not(:disabled) {
   color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -231,7 +231,7 @@
      场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
   color: var(--muted);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* hover：底色用回该场景自己的浅色调（--sc-bg 由模板按 c.bg 注入，静止态保持透明、
    不抢输入框的底色） */
@@ -249,7 +249,7 @@
 .goal .scene-card__body strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; line-height: 1; white-space: nowrap; }
 
 /* ---------- 输入区 ---------- */
-.goal .composer { display: grid; gap: 7px; transition: opacity var(--mk-dur) var(--mk-ease-out); }
+.goal .composer { display: grid; gap: 7px; transition: opacity var(--wf-duration-normal) var(--wf-ease-out); }
 /* 底部渐隐遮罩整套退役（2026-11-06 走查）：26px「透明→--canvas」渐变铺在固定区上方，
    深色下是「黑带」、浅色下是灰蓝脏带，还盖住贴底气泡的末行与下边框（用户三图实证）。
    改为严格 Flex 三段：滚动区在 .chat__dock 上方自然结束（不重叠、无遮罩、无分割线，
@@ -272,7 +272,7 @@
   padding: 8px;
   min-height: 54px;
   box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 聚焦：柔和提示 —— 细蓝边 + 全站唯一一圈（原型 .wf-composer__box:focus-within，
    取代原「有内容才高亮」：空输入框聚焦时同样是当前操作焦点） */

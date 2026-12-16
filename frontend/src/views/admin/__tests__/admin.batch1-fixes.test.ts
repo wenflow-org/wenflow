@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = process.cwd()
-const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
+const read = (p: string) => readFileSync(resolve(root, p), 'utf8').replace(/\r\n/g, '\n')
 
 describe('4K 页头与内容同轴', () => {
   it('≥3000 时顶栏内衬按 2800 页宽换算', () => {

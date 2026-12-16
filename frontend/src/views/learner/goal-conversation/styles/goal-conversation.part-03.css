@@ -111,7 +111,7 @@
 @media (min-width: 2200px) { .goal .proposal-invite { max-width: 960px; } }
 @media (min-width: 2800px) { .goal .proposal-invite { max-width: 1040px; } }
 @media (prefers-reduced-motion: no-preference) {
-  .goal .proposal-invite { animation: invite-in var(--mk-dur) var(--mk-ease-out) both; }
+  .goal .proposal-invite { animation: invite-in var(--wf-duration-normal) var(--wf-ease-out) both; }
 }
 @keyframes invite-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -191,7 +191,7 @@
      1px 模糊在任何设备上都读不出来，只是白白多一次全屏合成；
      遮罩靠 62% 的 canvas 混色表达「压暗隔断」，足够。 */
   z-index: 60;
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* dialog 三段：head（可关） / body（滚动） / foot（贴底不随内容滚） */
 .goal .proposal__head {
@@ -208,7 +208,7 @@
   color: var(--muted);
   font: inherit; font-size: calc(17px * var(--mk-fs-scale)); line-height: 1;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background 0.15s ease, color 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .proposal__x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, var(--surface)); }
 .goal .proposal__x:active:not(:disabled) { transform: scale(0.98); }
@@ -256,8 +256,8 @@
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 /* 卡片内嵌按钮（2026-11-06 审计 §1 同心圆角）：外卡 16/12 圆角里不再塞全圆胶囊，
    改 8px 控件圆角；高度保 34（审计档 30~34 的上限）——它落在 .proposal--center
@@ -271,7 +271,7 @@
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
   border-radius: var(--wf-radius-md);
   cursor: pointer;
-  transition: background 0.15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background 0.15s ease, transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .goal .proposal__stop:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .goal .proposal__stop:active:not(:disabled) { transform: scale(0.98); }
@@ -382,7 +382,7 @@
   box-shadow: 0 0 0 8px color-mix(in srgb, var(--wf-color-success) 7%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .goal .done-ring { animation: done-ring-in var(--mk-dur) var(--mk-ease-out) both; }
+  .goal .done-ring { animation: done-ring-in var(--wf-duration-normal) var(--wf-ease-out) both; }
 }
 @keyframes done-ring-in {
   from { opacity: 0; transform: scale(0.92); }
@@ -463,7 +463,7 @@
     background: color-mix(in srgb, var(--surface) 88%, transparent);
     color: var(--muted);
     font-size: calc(12px * var(--mk-fs-scale));
-    transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+    transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
   }
   .goal .panel__head:active { transform: scale(0.98); }
   .goal .panel__head strong { font-size: calc(12px * var(--mk-fs-scale)); }
@@ -508,7 +508,7 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--wf-radius-overlay);
-    box-shadow: var(--mk-shadow-modal); /* 模态档 */
+    box-shadow: var(--wf-shadow-modal); /* 模态档 */
   }
   .goal .panel:not(.panel--collapsed) .panel__scroll {
     /* 底衬 28（2026-11-05）：滚到底时最后一行完整停在渐隐带上方 */
@@ -559,7 +559,7 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .goal .panel__mask { animation: panel-mask-in 0.16s ease-out both; }
-    .goal .panel:not(.panel--collapsed) .panel__body { animation: panel-drop-in var(--mk-dur) var(--mk-ease-out) both; }
+    .goal .panel:not(.panel--collapsed) .panel__body { animation: panel-drop-in var(--wf-duration-normal) var(--wf-ease-out) both; }
   }
   @keyframes panel-mask-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes panel-drop-in {

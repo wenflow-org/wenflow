@@ -1274,7 +1274,7 @@ onMounted(() => {
   background: color-mix(in srgb, var(--blue) 3%, var(--surface));
   color: var(--ink);
   text-decoration: none;
-  transition: border-color var(--mk-dur-fast) ease, background var(--mk-dur-fast) ease;
+  transition: border-color var(--wf-duration-fast) ease, background var(--wf-duration-fast) ease;
 }
 .pathrail__item:hover {
   border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
@@ -1495,7 +1495,7 @@ onMounted(() => {
 }
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
 .action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.action__today-bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
+.action__today-bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
 .action__examples { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 快捷示例（空态卡的点击建议）：2026-11-07 用户走查两处——
    ① 虚线边框（dashed）在 UI 语言里是「未添加 / 拖拽上传占位」，不是「可点的快捷入口」，
@@ -1538,7 +1538,7 @@ onMounted(() => {
    避免分隔线+进度条重新悬在半空。 */
 .path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: var(--wf-space-2); margin-top: auto; }
 .path__progress { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.path__progress i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
+.path__progress i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--wf-ease-out); }
 .path__nums { display: flex; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 </style>
 

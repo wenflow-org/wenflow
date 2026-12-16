@@ -13,7 +13,7 @@ import { resolve } from 'node:path'
 import { readCssBundle } from '../../../test-utils/cssBundle'
 
 const root = process.cwd()
-const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8'))
+const read = (p: string) => (p.endsWith('.css') ? readCssBundle(resolve(root, p)) : readFileSync(resolve(root, p), 'utf8').replace(/\r\n/g, '\n'))
 
 describe('4K 可读栏宽', () => {
   it('≥3000 时整页收在 2800px 并居中', () => {

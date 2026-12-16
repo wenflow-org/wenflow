@@ -2284,7 +2284,7 @@ function loadGuidance() {
   background: color-mix(in srgb, var(--blue) 6%, transparent);
   padding: 7px 13px; border-radius: var(--wf-radius-md);
   cursor: pointer; white-space: nowrap;
-  transition: background var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease;
 }
 .sug__cta:hover { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 /* 2026-09-27 死 CSS 清理：.sug--done / .sug__done 的「已完成」形态模板已无（level 只剩 info/warning/critical） */
@@ -2352,7 +2352,7 @@ function loadGuidance() {
 }
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
 .wf-bar { height: 6px; border-radius: var(--wf-radius-pill); background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
-.wf-bar > i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
+.wf-bar > i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--wf-ease-out, ease); }
 /* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar）。
    2026-12-05 走查修复：待学习不再渲染前景段，剩余量由 .mbar 的空轨道承担——
    此前 .mbar__seg--pending 用 --muted 实色铺满 100%，0/4 时整条读成「全部学完」。
@@ -2391,7 +2391,7 @@ function loadGuidance() {
   border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
   padding: 7px 14px; border-radius: var(--wf-radius-md); cursor: pointer;
-  transition: background var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease;
 }
 .chart__retry:hover { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 .chart__empty {
@@ -2594,7 +2594,7 @@ function loadGuidance() {
   margin-left: 8px; padding: 9px 12px; border-radius: var(--wf-radius-md);
   border: 1px solid var(--line); background: var(--surface);
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--blue-deep); cursor: pointer;
-  transition: background var(--mk-dur-fast, 120ms) ease, border-color var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease, border-color var(--wf-duration-fast, 120ms) ease;
 }
 .guide-retry:not(:disabled):hover {
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);
@@ -2612,7 +2612,7 @@ function loadGuidance() {
   display: inline-grid; place-items: center;
   width: 22px; height: 22px; border-radius: 50%;
   color: var(--faint); font-size: calc(14px * var(--mk-fs-scale)); line-height: 1;
-  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 .band__help-btn::-webkit-details-marker { display: none; }
 .band__help-btn:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
@@ -2627,10 +2627,10 @@ function loadGuidance() {
   width: min(340px, calc(100vw - 64px));
   padding: 12px 14px;
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--wf-radius-lg); box-shadow: var(--mk-shadow-modal);
+  border-radius: var(--wf-radius-lg); box-shadow: var(--wf-shadow-modal);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .band__help[open] .legend { animation: state-pop-in 0.14s var(--mk-ease-out, ease) both; }
+  .band__help[open] .legend { animation: state-pop-in 0.14s var(--wf-ease-out, ease) both; }
 }
 @keyframes state-pop-in {
   from { opacity: 0; transform: translateY(-4px); }
@@ -2647,7 +2647,7 @@ function loadGuidance() {
   display: flex; height: 8px; border-radius: var(--wf-radius-pill); overflow: hidden;
   background: color-mix(in srgb, var(--line) 55%, transparent);
 }
-.mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
+.mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--wf-ease-out, ease); }
 .mbar__seg--mastered { background: var(--wf-color-success); }
 .mbar__seg--learning { background: var(--blue); }
 /* 待学习不再画前景段（2026-12-05 走查）：0/4 时曾把整条轨道填成实心灰，
@@ -2762,7 +2762,7 @@ function loadGuidance() {
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-md);
   background: var(--surface);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: var(--wf-shadow-raised);
   font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.5;
   color: var(--muted);

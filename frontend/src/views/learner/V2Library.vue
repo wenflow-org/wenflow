@@ -915,7 +915,7 @@ onMounted(load);
   place-items: center;
   padding: 20px;
   background: color-mix(in srgb, var(--ink) 35%, transparent);
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 
 .lib-modal__card {
@@ -925,9 +925,9 @@ onMounted(load);
   flex-direction: column;
   border-radius: var(--wf-radius-overlay);
   background: var(--surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   overflow: hidden;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 
 .lib-modal__card--confirm {

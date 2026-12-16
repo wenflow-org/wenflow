@@ -148,9 +148,9 @@
   /* 阴影（→ tokens.css 别名层，batch C 收口）
      规范只有三档（面/悬浮/弹层）。原 xs/lg/xl/2xl 四枚多余档已删（2026-10-01 死别名清理：
      --shadow-lg 唯一消费方 .hover-lift 同批删除，其余全仓零 var() 引用）。
-     现存两档均为 --mk-shadow-sm（悬浮档）的转发：sm 是正名，md 是历史调用名。 */
-  --shadow-sm: var(--mk-shadow-sm);
-  --shadow-md: var(--mk-shadow-sm);
+     现存两档均为 --wf-shadow-raised（悬浮档）的转发：sm 是正名，md 是历史调用名。 */
+  --shadow-sm: var(--wf-shadow-raised);
+  --shadow-md: var(--wf-shadow-raised);
   
   /* ==========================================
      排版系统（→ tokens.css 别名层）
@@ -301,9 +301,9 @@
   /* 阴影（→ tokens.css 别名层）
      与亮色档同批收口：--shadow-xs / -lg / -xl / -2xl 四枚多余档已删
      （--shadow-lg 唯一消费方 .hover-lift 同批删除，其余零 var() 引用）。
-     现存两档均为 --mk-shadow-sm（悬浮档）的转发。 */
-  --shadow-sm: var(--mk-shadow-sm);
-  --shadow-md: var(--mk-shadow-sm);
+     现存两档均为 --wf-shadow-raised（悬浮档）的转发。 */
+  --shadow-sm: var(--wf-shadow-raised);
+  --shadow-md: var(--wf-shadow-raised);
   
   /* ---- 已退役的 Fluent 材质暗色覆写（--acrylic-* / --glass-*）整体删除 ----
      这三行是「亚克力材质在暗色下长什么样」的唯一记录，而材质本身已在亮色档

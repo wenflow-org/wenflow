@@ -1030,7 +1030,7 @@ const handleDeactivate = async () => {
   border: 1px solid var(--line, #e3e9f4);
   border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: var(--wf-shadow-raised);
   flex-wrap: wrap;
 }
 
@@ -1303,7 +1303,7 @@ const handleDeactivate = async () => {
   align-items: center;
   padding: 6px 8px;
   border-radius: var(--wf-radius-md);
-  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 
 .uc-field__eye:hover {
@@ -1432,7 +1432,7 @@ const handleDeactivate = async () => {
   max-width: 640px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .mcp-form { animation: settings-reveal 0.15s var(--mk-ease-out, ease) both; }
+  .mcp-form { animation: settings-reveal 0.15s var(--wf-ease-out, ease) both; }
 }
 @keyframes settings-reveal {
   from { opacity: 0; transform: translateY(-4px); }

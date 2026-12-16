@@ -341,18 +341,15 @@
        --mk-accent-deep    → --wf-color-primary-dark
        --mk-purple         → --wf-color-accent
        （半径族 2026-12-16 已全量退场：--mk-radius-* 不再保留别名，直接使用 --wf-radius-*；modal 档用 --wf-radius-overlay）
-       --mk-shadow-sm      → --wf-shadow-raised
-       --mk-shadow-pop     → --wf-shadow-overlay
-       --mk-shadow-modal   → --wf-shadow-modal
+       （阴影 / 动效族 2026-12-16 已全量退场：--mk-shadow-sm/pop/drawer/modal 与 --mk-dur-fast/dur/ease-out 不再保留
+         别名，直接使用 --wf-shadow-raised/overlay/modal 与 --wf-duration-fast/normal、--wf-ease-out；
+         慢档直接用 --wf-duration-slow；原 --mk-shadow-drawer 并入 --wf-shadow-overlay）
        --mk-fs-micro/body/emphasis → --wf-fs-* 同名
        --mk-space-1..8     → --wf-space-*（7→space-8、8→space-12）
-       --mk-dur-fast/dur/dur-slow → --wf-duration-* 同名
-       --mk-ease-out       → --wf-ease-out
 
      尚未转接（有意的例外，逐条登记）：
        --mk-surface-2/3    值不同（#eef2fa/#f0f2f5 vs #f1f4f9/#e6ebf4）→ 批次 D
        --mk-blue-bg(-strong) 蓝底用色混而非纯色 → 批次 D
-       --mk-shadow-drawer  规范只有三档，抽屉并入 overlay → 批次 C
        --mk-green/amber/red 深色文字基线（白底对比 ≥4.5:1 的取舍）→ 保留，待规范补「语义文字色」档
        --mk-mono           2026-11-02 已收口：规范档改用 Cascadia Code，--mk-mono 反向别名到 --wf-font-mono
        --mk-faint(-soft)   弱化文字无规范等价物 → 保留

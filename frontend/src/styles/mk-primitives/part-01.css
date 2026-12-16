@@ -213,7 +213,7 @@
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-status__action:hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }
 .mk-status__action--primary { background: var(--mk-blue); border-color: var(--mk-blue); color: var(--mk-on-fill); }

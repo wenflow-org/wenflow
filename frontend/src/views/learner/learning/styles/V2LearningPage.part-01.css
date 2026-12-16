@@ -27,7 +27,7 @@
   border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   cursor: pointer;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn__back:hover { color: var(--blue-deep); border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 6%, var(--surface)); }
 .learn__back:active:not(:disabled) { transform: scale(0.98); }
@@ -58,7 +58,7 @@
   padding: 0 11px; border-radius: var(--wf-radius-md);
   height: 32px;
   cursor: pointer; white-space: nowrap;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn__kpbtn:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); border-color: color-mix(in srgb, var(--blue) 44%, transparent); }
 .learn__kpbtn[aria-expanded='true'] {
@@ -85,7 +85,7 @@
   color: var(--ink); background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   padding: 0 12px; height: 32px; cursor: pointer; white-space: nowrap;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn__finishbtn:hover { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); background: color-mix(in srgb, var(--blue) 5%, var(--surface)); color: var(--blue-deep); }
 .learn__finishbtn:active:not(:disabled) { transform: scale(0.98); }
@@ -206,7 +206,7 @@
   font-size: calc(11.5px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .boardrail__tab:hover { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
 .learn .boardrail__tab--on {
@@ -300,7 +300,7 @@
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
   background: var(--surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   opacity: 0;
   visibility: hidden;
   transform: translateY(-6px) scale(.985);
@@ -377,7 +377,7 @@
 .learn .kp__view {
   display: inline-flex; align-items: center; height: 30px;
   border: 0; background: transparent; cursor: pointer; padding: 0 12px; border-radius: var(--wf-radius-md); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .kp__view:hover:not(.kp__view--on) { color: var(--ink); }
 .learn .kp__view:active:not(:disabled) { transform: scale(0.98); }
@@ -398,7 +398,7 @@
   padding: 8px;
   border-radius: var(--wf-radius-lg);
   border: 1px solid transparent;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .kp__item--current { background: color-mix(in srgb, var(--blue) 6%, transparent); border-color: color-mix(in srgb, var(--blue) 20%, transparent); }
 .learn .kp__mark {

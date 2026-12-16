@@ -1197,7 +1197,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 }
 
 .logs-table tbody tr {
-  transition: background-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .logs-table tbody tr:hover {
   background: color-mix(in srgb, var(--blue) 4%, transparent);
@@ -1272,7 +1272,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   display: flex;
   align-items: center;
   gap: 6px;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 
 .detail-collapse summary:hover {

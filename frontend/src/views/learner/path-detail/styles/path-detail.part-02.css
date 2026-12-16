@@ -85,7 +85,7 @@
   display: flex; align-items: safe center; justify-content: center;
   padding: 24px 16px; overflow: auto;
   background: color-mix(in srgb, var(--canvas) 62%, transparent);
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .detail-portal .side-modal {
   /* Teleport 出 .v2-page 后不再继承页面 zoom，由 sideZoom 内联补偿；
@@ -94,7 +94,7 @@
   max-height: min(calc(82vh / var(--side-zoom, 1)), 900px);
   overflow: auto;
   padding: 20px 22px 22px; display: grid; gap: 14px;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .detail-portal .side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3); }
 .detail-portal .side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
@@ -309,13 +309,13 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .detail-portal .adjust-dialog {
   width: 100%;
   max-width: 480px;
   padding: 22px 24px;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 /* tabindex=-1 承接打开移焦：编程性聚焦不画焦点框，键盘 Tab 进入控件时仍正常显示 */
 .detail-portal .adjust-dialog:focus { outline: none; }
@@ -342,7 +342,7 @@
   background: transparent; color: var(--faint);
   display: grid; place-items: center;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .detail-portal .adjust-dialog__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 /* 三场景卡片选择 */

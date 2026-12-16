@@ -1149,7 +1149,7 @@ const {
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 600;
   color: var(--mk-muted); cursor: pointer;
   white-space: nowrap;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .cp-steptab:disabled { cursor: default; }
 .cp-steptab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; border-radius: var(--wf-radius-sm); }
@@ -1275,7 +1275,7 @@ const {
 /* 用一个小三角表达「可展开」，避免只靠浏览器默认 marker（各端样式不一） */
 .cp-goal-mats__summary::before {
   content: '▸'; flex: none; font-size: var(--mk-fs-micro); color: var(--mk-faint);
-  transition: transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .cp-goal-mats[open] .cp-goal-mats__summary::before { transform: rotate(90deg); }
 .cp-goal-mats__summary:hover { color: var(--mk-ink); }

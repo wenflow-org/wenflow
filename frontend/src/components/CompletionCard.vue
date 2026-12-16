@@ -558,7 +558,7 @@ const tagClass = (type: string) => ({
   width: min(240px, 55vw); margin: 0; padding: 8px 10px;
   font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.55; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--wf-radius-md); box-shadow: var(--mk-shadow-modal);
+  border-radius: var(--wf-radius-md); box-shadow: var(--wf-shadow-modal);
 }
 /* 首列卡片的 ⓘ 靠近屏幕左边，浮层再右对齐会整块跑到负坐标（真课 390/320 实测）；
    首列改为从图标左缘向右展开，其余列保持右对齐。

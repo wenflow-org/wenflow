@@ -733,12 +733,12 @@ onBeforeUnmount(() => {
   border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: var(--mk-shadow-pop); /* 弹层档 */
+  box-shadow: var(--wf-shadow-overlay); /* 弹层档 */
   overflow: hidden;
   z-index: 60;
   transform-origin: top right;
 }
-.nc-pop-enter-active, .nc-pop-leave-active { transition: opacity var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease), transform var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease); }
+.nc-pop-enter-active, .nc-pop-leave-active { transition: opacity var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease), transform var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease); }
 .nc-pop-enter-from, .nc-pop-leave-to { opacity: 0; transform: translateY(-6px) scale(0.97); }
 
 /* Tab 切换 */
@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
   background: var(--blue);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .nc__tab--on::after { animation: nc-tab-in 0.15s var(--mk-ease-out, ease) both; }
+  .nc__tab--on::after { animation: nc-tab-in 0.15s var(--wf-ease-out, ease) both; }
 }
 @keyframes nc-tab-in {
   from { transform: scaleX(0.4); opacity: 0; }
@@ -863,7 +863,7 @@ onBeforeUnmount(() => {
   padding: 4px 6px;
   min-height: 36px;
   border-radius: var(--wf-radius-sm);
-  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 .nc__more:hover, .nc__readall:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 
@@ -975,7 +975,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 .nc__task-dismiss:hover { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red-ink); }
 .nc__feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
@@ -1045,12 +1045,12 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 5px 14px;
   cursor: pointer;
-  transition: background var(--mk-dur-fast, 120ms) ease;
+  transition: background var(--wf-duration-fast, 120ms) ease;
 }
 .nc__retry:hover { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 
 /* ================= 暗色模式 =================
-   面板底/描边/阴影已直引 var(--surface)/var(--line)/var(--mk-shadow-pop)，随主题自动翻转，
+   面板底/描边/阴影已直引 var(--surface)/var(--line)/var(--wf-shadow-overlay)，随主题自动翻转，
    原暗色 .nc__panel 覆写块（含 0 20px 48px rgba(0,0,0,…) 第四档阴影）整块退役。 */
 [data-theme='dark'] .nc__bell:hover { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 [data-theme='dark'] .nc__bell--open { background: color-mix(in srgb, var(--blue) 16%, transparent); }

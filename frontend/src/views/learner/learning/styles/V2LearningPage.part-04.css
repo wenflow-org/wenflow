@@ -147,7 +147,7 @@
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--wf-color-success) 30%, transparent);
   border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
-  box-shadow: var(--mk-shadow-modal); /* 模态档 */
+  box-shadow: var(--wf-shadow-modal); /* 模态档 */
   padding: 28px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
@@ -173,7 +173,7 @@
   border: 0; background: none; padding: 2px 0;
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue);
   cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .finish__stay:hover { color: var(--blue-deep); }
 
@@ -190,7 +190,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   padding: 26px 26px 24px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
@@ -216,14 +216,14 @@
   background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
   text-align: left;
 }
-.learn .settle__step { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); transition: color var(--mk-dur-fast) var(--mk-ease-out); }
+.learn .settle__step { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); transition: color var(--wf-duration-fast) var(--wf-ease-out); }
 .learn .settle__step--active { color: var(--ink); font-weight: 600; }
 .learn .settle__step--done { color: var(--muted); }
 .learn .settle__mark {
   width: 20px; height: 20px; flex: none;
   display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--line); background: var(--surface); color: var(--green);
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .settle__step--active .settle__mark { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); }
 .learn .settle__step--done .settle__mark { border-color: color-mix(in srgb, var(--green) 38%, var(--line)); background: color-mix(in srgb, var(--green) 10%, var(--surface)); }
@@ -262,7 +262,7 @@
   border: 0; border-radius: var(--wf-radius-md); padding: 7px 12px;
   background: var(--mk-amber-fill); color: var(--mk-on-fill);
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
-  transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: filter var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .gate__go:hover { filter: brightness(1.06); }
 .learn .gate__go:active:not(:disabled) { transform: scale(0.98); }
@@ -273,7 +273,7 @@
   border-radius: var(--wf-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .gate__still:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .learn .gate__still:active:not(:disabled) { transform: scale(0.98); }
@@ -283,7 +283,7 @@
   border-radius: var(--wf-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--muted); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .gate__end:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .learn .gate__end:active:not(:disabled) { transform: scale(0.98); }
@@ -292,7 +292,7 @@
   width: 26px; height: 26px; border: 0; border-radius: 50%;
   background: transparent; color: var(--muted);
   font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .gate__close:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .learn .gate__close:active:not(:disabled) { transform: scale(0.98); }

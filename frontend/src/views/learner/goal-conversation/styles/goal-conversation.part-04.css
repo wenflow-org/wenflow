@@ -10,7 +10,7 @@
   height: 56px;
   object-fit: contain;
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--mk-shadow-pop); /* 弹层档 */
+  box-shadow: var(--wf-shadow-overlay); /* 弹层档 */
 }
 
 
@@ -29,7 +29,7 @@
    （surface 92%+ink、var(--surface)），--mk-surface/--mk-ink 暗色自动翻转，
    原「白 3% 覆写」与逐主题字面量已冗余，随死 CSS 一并移除。 */
 /* 暗色适配（scoped 确保优先级与组件样式一致）
-   底色/描边/阴影已全部令牌化（--surface/--line/--bubble-ai-bg/--mk-shadow-* 与
+   底色/描边/阴影已全部令牌化（--surface/--line/--bubble-ai-bg/--wf-shadow-* 与
    color-mix(--ink/--amber/--blue) 派生），随 [data-theme='dark'] 自动翻转——
    原逐条暗色字面量覆写（rgba 纯黑/纯白影、琥珀底、shimmer 白纱）整块退役。 */
 

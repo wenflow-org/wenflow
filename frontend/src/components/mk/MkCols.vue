@@ -192,9 +192,9 @@ function resetToDefault() {
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   transform-origin: top right;
-  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-pop-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-cols__head {
   display: flex;
@@ -218,7 +218,7 @@ function resetToDefault() {
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-cols__item:hover { background: var(--mk-graph-flow-bg); } /* #f0f5ff/暗#252627 的成对令牌，字面量+暗色覆写退役 */
 /* 视口强制收起的列：禁用态（不撒谎的「不可勾」），悬停说明见 UNAVAILABLE_HINT */

@@ -738,7 +738,7 @@ onBeforeUnmount(() => {
      全圆胶囊把搜索框读成"按钮"；描边降为发丝（--line 本色已是低对比，这里不再加粗） */
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   color: var(--faint);
-  transition: border-color var(--mk-dur-fast, 120ms) ease, box-shadow var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease, box-shadow var(--wf-duration-fast, 120ms) ease;
 }
 .paths__search:focus-within {
   border-color: var(--blue);
@@ -818,7 +818,7 @@ onBeforeUnmount(() => {
   display: flex; flex-direction: column; gap: var(--wf-space-3);
   box-shadow: var(--wf-shadow-learn);
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast, 120ms) ease, box-shadow var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease, box-shadow var(--wf-duration-fast, 120ms) ease;
 }
 /* 宽屏多给 4px 呼吸；移动端档位在下方覆盖回 14/16 */
 @media (min-width: 1280px) {
@@ -896,7 +896,7 @@ onBeforeUnmount(() => {
   /* 负边距外扩触诊区（视觉不变、不占布局）；不能用 min-height 撑 44——
      单行标题会被撑出一行空白，就是卡头中间那道「鸿沟」 */
   display: block; padding: 8px 10px; margin: -8px -10px;
-  transition: color var(--mk-dur-fast, 120ms) ease;
+  transition: color var(--wf-duration-fast, 120ms) ease;
 }
 .pcard__title a:hover { color: var(--blue-deep); }
 /* 副行＝原型 wf-pathitem__sub（12px faint）：单行省略，窄卡不换行 */
@@ -984,7 +984,7 @@ onBeforeUnmount(() => {
   transform-origin: top right;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pcard__menu { animation: pcard-menu-in var(--mk-dur-fast, 120ms) var(--mk-ease-out, ease) both; }
+  .pcard__menu { animation: pcard-menu-in var(--wf-duration-fast, 120ms) var(--wf-ease-out, ease) both; }
 }
 @keyframes pcard-menu-in {
   from { opacity: 0; transform: translateY(-4px) scale(0.97); }
@@ -1148,11 +1148,11 @@ onBeforeUnmount(() => {
   border-radius: var(--wf-radius-overlay) var(--wf-radius-overlay) 0 0;
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   display: grid; gap: var(--wf-space-2);
-  box-shadow: var(--mk-shadow-pop); /* 弹层档（上抛第四档已并入 pop，规范 §0.5） */
+  box-shadow: var(--wf-shadow-overlay); /* 弹层档（上抛第四档已并入 pop，规范 §0.5） */
 }
 @media (prefers-reduced-motion: no-preference) {
   .paths__filter-mask { animation: paths-mask-in 0.16s ease both; }
-  .paths__filter-sheet { animation: paths-sheet-in 0.2s var(--mk-ease-out, ease) both; }
+  .paths__filter-sheet { animation: paths-sheet-in 0.2s var(--wf-ease-out, ease) both; }
 }
 @keyframes paths-mask-in {
   from { opacity: 0; }

@@ -77,7 +77,7 @@ useEscape(() => !!props.materialView, () => props.closeMaterialView())
   height: 100dvh;
   max-height: none;
   border-radius: 0;
-  animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
+  animation: mk-drawer-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .cp-matview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-matview__head .mk-modal__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

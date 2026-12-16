@@ -304,7 +304,7 @@ function goLogin() {
 .v2-page .field__eye:focus-visible { outline-offset: -2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .errorbar, .noticebar, .field__error { animation: reset-alert-in 0.18s var(--mk-ease-out) both; }
+  .errorbar, .noticebar, .field__error { animation: reset-alert-in 0.18s var(--wf-ease-out) both; }
 }
 @keyframes reset-alert-in {
   from { opacity: 0; transform: translateY(-4px); }

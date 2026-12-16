@@ -134,7 +134,7 @@ const cardTitle = computed(() => {
    抬 1px 会让相邻卡片在鼠标经过时保持原位、只有当前卡浮起，读作「错位」
    而不是「可点」。规范：悬停只允许变背景/边框/文字色，位移只留给
    :active 的 scale(0.98)。transform 已从 transition 移除——无变化可过渡。 */
-.mk-kpi--clickable { cursor: pointer; transition: border-color 0.12s var(--mk-ease-out); }
+.mk-kpi--clickable { cursor: pointer; transition: border-color 0.12s var(--wf-ease-out); }
 .mk-kpi--clickable:hover { border-color: color-mix(in srgb, var(--mk-blue) 50%, transparent); }
 .mk-kpi--clickable:active { transform: scale(0.98); }
 /* 根为 <button> 时抹掉 UA 默认（字体/对齐/宽度），保证与 div 版渲染一致 */

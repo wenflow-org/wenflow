@@ -419,7 +419,7 @@
   display: grid; place-items: center;
   padding: 24px;
   background: var(--wf-overlay);
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .reader .reader__card {
   width: min(760px, 100%);
@@ -429,9 +429,9 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   overflow: hidden;
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .reader .reader__card:focus { outline: none; }
 .reader .reader__head {
@@ -450,7 +450,7 @@
   background: transparent;
   font-size: calc(18px * var(--mk-fs-scale)); line-height: 1; color: var(--muted);
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .reader .reader__close:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .reader .reader__body {

@@ -108,9 +108,9 @@ function confirm() {
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-overlay);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   display: grid;
-  animation: mk-pop-in var(--mk-dur) var(--mk-ease-out);
+  animation: mk-pop-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 @keyframes mk-pop-in {
   from { transform: translateY(8px) scale(0.98); opacity: 0; }

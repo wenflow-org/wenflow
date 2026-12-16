@@ -812,7 +812,7 @@ async function saveRouting() {
   max-width: 92vw;
   border-left: 1px solid var(--mk-line);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-drawer);
+  box-shadow: var(--wf-shadow-overlay);
   display: flex;
   flex-direction: column;
   min-height: 0;

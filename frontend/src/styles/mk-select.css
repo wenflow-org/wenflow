@@ -33,9 +33,9 @@
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
   transform-origin: top center;
-  animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-pop-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 @keyframes mk-pop-in {
   from { opacity: 0; transform: translateY(-4px) scale(0.98); }
@@ -53,7 +53,7 @@
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* hover 与实际键盘焦点行（activeIndex）同一视觉：鼠标进哪行、↑↓ 停哪行，都是这块浅底 */
 .mk-listbox-opt.is-active {

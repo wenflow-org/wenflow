@@ -263,9 +263,9 @@ onMounted(loadStatus);
 .rules li i { font-style: normal; display: inline-block; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .rules { animation: reg-rules-in 0.18s var(--mk-ease-out) both; }
+  .rules { animation: reg-rules-in 0.18s var(--wf-ease-out) both; }
   .rules li.is-ok i { animation: reg-check-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-  .errorbar, .field__error { animation: reg-alert-in 0.18s var(--mk-ease-out) both; }
+  .errorbar, .field__error { animation: reg-alert-in 0.18s var(--wf-ease-out) both; }
 }
 @keyframes reg-rules-in {
   from { opacity: 0; transform: translateY(-3px); }

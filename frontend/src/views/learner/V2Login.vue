@@ -315,7 +315,7 @@ onMounted(() => {
   line-height: inherit;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .errorbar, .notice, .field__error { animation: login-alert-in 0.18s var(--mk-ease-out) both; }
+  .errorbar, .notice, .field__error { animation: login-alert-in 0.18s var(--wf-ease-out) both; }
 }
 @keyframes login-alert-in {
   from { opacity: 0; transform: translateY(-4px); }

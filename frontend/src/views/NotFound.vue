@@ -105,7 +105,7 @@ const adminSession = hasAdminSession();
 
 @media (prefers-reduced-motion: no-preference) {
   .not-found-card {
-    animation: nf-card-in 0.36s var(--mk-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation: nf-card-in 0.36s var(--wf-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
   }
 }
 

@@ -476,7 +476,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   text-align: left;
   cursor: pointer;
   position: relative;
-  transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
+  transition: border-color 0.12s var(--wf-ease-out), background 0.12s var(--wf-ease-out);
 }
 .ac-opt:not(.mk-choice--on) { border-color: var(--mk-line); background: var(--mk-surface); }
 .ac-opt:not(.mk-choice--on):hover { border-color: color-mix(in srgb, var(--mk-blue) 40%, var(--mk-line)); }

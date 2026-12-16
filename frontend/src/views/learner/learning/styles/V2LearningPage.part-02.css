@@ -48,7 +48,7 @@
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   padding: 5px 14px; border-radius: var(--wf-radius-md); cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .tutor__resume-go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
 .learn .tutor__resume-go:active:not(:disabled) { transform: scale(0.98); }
@@ -59,7 +59,7 @@
   color: var(--blue-deep);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   padding: 4px 12px; border-radius: var(--wf-radius-md); cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .tutor__resume-restart:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .learn .tutor__resume-restart:active:not(:disabled) { transform: scale(0.98); }
@@ -69,7 +69,7 @@
   border: 0; border-radius: var(--wf-radius-sm);
   background: transparent; color: var(--faint);
   cursor: pointer; flex: 0 0 auto;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .tutor__resume-close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--muted); }
 .learn .tutor__resume-close:active:not(:disabled) { transform: scale(0.98); }
@@ -123,7 +123,7 @@
   border: 0; background: none; padding: 4px 2px;
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue);
   cursor: pointer;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .oscene__expand:hover { color: var(--blue-deep); text-decoration: underline; }
 .learn .oscene__expand:active:not(:disabled) { transform: scale(0.98); }
@@ -162,7 +162,7 @@
      比项目自己的 lt36=0 硬线还低。用 min-height 抬到 36 而不改 padding——
      视觉密度不变，手指目标达标。 */
   min-height: 36px;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .resume-line__go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
 .learn .resume-line__go:active:not(:disabled) { transform: scale(0.98); }
@@ -175,7 +175,7 @@
   /* 同上：实测 26px。它是弱出口，但仍是一次真实点击，抬到 36。 */
   min-height: 36px;
   display: inline-flex; align-items: center;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .resume-line__restart:hover { color: var(--muted); text-decoration: underline; }
 .learn .resume-line__restart:active:not(:disabled) { transform: scale(0.98); }
@@ -231,7 +231,7 @@
   border: 0; background: transparent; color: var(--muted);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   padding: 4px 2px;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 触控热区（2026-12-03 mobile:spec 归零）：实测 48×26，低于 36 的地板。纵向补内边距到 36、
    负外边距抵消增量——文字位置与场景头的行高都不动（横屏窄高时尤其不能白吃高度）。 */
@@ -256,7 +256,7 @@
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
   box-shadow: var(--wf-shadow-overlay);
-  animation: v2-jump-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-jump-in var(--wf-duration-fast) var(--wf-ease-out);
   transition: color 0.15s ease;
 }
 /* hover 只变色（不再有居中位移，也就不需要保留 transform） */
@@ -326,7 +326,7 @@
   background: var(--surface);
   resize: vertical;
   outline: none;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .msg__edit-input:focus {
   border-color: color-mix(in srgb, var(--blue) 55%, transparent);
@@ -346,7 +346,7 @@
      默认高度，只能显式抬。 */
   min-height: 36px;
   display: inline-flex; align-items: center;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), filter var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .msg__edit-save {
   color: var(--text-on-primary);
@@ -387,7 +387,7 @@
   text-align: left; cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--wf-radius-md); /* 圆角阶梯：控件 */
   background: var(--surface); color: inherit;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .msg__supplement:hover { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 4%, var(--surface)); }
 .learn .msg__supplement:active:not(:disabled) { transform: scale(0.98); }
@@ -408,7 +408,7 @@
   display: block; width: auto; height: auto; max-width: 100%; max-height: 320px;
   border: 1px solid var(--mk-line); border-radius: var(--wf-radius-md);
   background: var(--surface);
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .msg__visual-btn:hover img,
 .learn .msg__pic:hover img {
@@ -427,7 +427,7 @@
   display: block; width: auto; height: auto; max-width: min(180px, 60vw); max-height: 180px;
   border: 1px solid var(--mk-line); border-radius: var(--wf-radius-md);
   background: var(--surface);
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 图片加载失败占位（历史图失效等）：不静默烂掉 */
 .learn .msg__pic-broken {
@@ -452,7 +452,7 @@
 .learn .boardrail,
 .learn .composer__pending-item,
 .learn .kp-mask,
-.learn .peer-backdrop { animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out); }
+.learn .peer-backdrop { animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out); }
 
   /* 初始化/错误/课堂 三态切换：淡入。
      用 CSS 关键帧而非 Vue Transition —— 关键帧即使不执行，元素也停在默认的可见状态；

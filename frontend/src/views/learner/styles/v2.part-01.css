@@ -534,7 +534,7 @@ html, body {
   height: 100%;
   border-radius: var(--wf-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
-  transition: width var(--wf-duration-slow) var(--mk-ease-out);
+  transition: width var(--wf-duration-slow) var(--wf-ease-out);
 }
 .v2-bar--lg {
   height: 8px;
@@ -619,7 +619,7 @@ html, body {
   font-weight: 700;
   color: var(--muted);
   cursor: pointer;
-  transition: transform var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur) var(--mk-ease-out), color var(--mk-dur) var(--mk-ease-out), background var(--mk-dur) var(--mk-ease-out);
+  transition: transform var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-normal) var(--wf-ease-out), color var(--wf-duration-normal) var(--wf-ease-out), background var(--wf-duration-normal) var(--wf-ease-out);
 }
 :is(.v2-page, .v2-portal) .btn-ghost:not(:disabled):hover {
   /* 原型 wf-btn--ghost:hover：边框/文字/浅底变色即可，无抬升 */

@@ -849,7 +849,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
   min-height: 46px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--mk-line);
-  transition: background 0.12s var(--mk-ease-out);
+  transition: background 0.12s var(--wf-ease-out);
 }
 /* 悬停整行高亮（2026-11-03 评审）：四列之间仍有留白，鼠标不跟着走就极易串行点错。 */
 .mpp-model-row:hover { background: var(--mk-table-row-hover-bg); }

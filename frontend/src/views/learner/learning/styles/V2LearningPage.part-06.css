@@ -282,7 +282,7 @@
   font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.2;
   white-space: nowrap;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .lessonbar__dot {
   flex: none;
@@ -290,7 +290,7 @@
   height: 6px;
   border-radius: 50%;
   background: var(--line);
-  transition: background var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .lessonbar__step.is-done {
   color: var(--muted);
@@ -333,7 +333,7 @@
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 600;
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .learn .lessonbar__board:hover {
   border-color: var(--blue);
@@ -410,7 +410,7 @@
   justify-content: center;
   padding: 16px;
   background: rgba(15, 23, 42, 0.72);
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 板书灯箱（全页唯一放大层，2026-12-05 走查）：标题栏 + 明确关闭键 + 遮罩/Esc 关闭。
    此前面板里没有标题条，关闭键是浮在内容右上角的胶囊，宽表一滚就压在表头上；
@@ -424,7 +424,7 @@
   overflow: hidden;
   background: var(--surface);
   border-radius: var(--wf-radius-xl);
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .boardmodal__head {
   flex: none;
@@ -461,7 +461,7 @@
   color: var(--muted);
   font-size: calc(12px * var(--mk-fs-scale));
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .boardmodal__close:hover {
   border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
@@ -585,7 +585,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   margin: 0;
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
 }
 /* 小测作答期间板书暂收：占位块撑满左栏并垂直居中（2026-12-13 视觉回顾：
    旧实现贴顶 20px 内边距，440px 宽左栏下方整片空白，像渲染失败）。 */

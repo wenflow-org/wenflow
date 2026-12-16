@@ -191,7 +191,7 @@ onUnmounted(() => {
   --surface-strong: var(--wf-bg-surface);
   /* 原 --shade: rgba(15,23,42,.08) —— 规范外的第四档投影。
      已连同当时的静态面板消费点一并删除：静态面板不承载层级关系，投影在这里只是灰雾。
-     需要浮层投影的元素直接引 --wf-shadow-overlay / --mk-shadow-pop，不再走本地别名。 */
+     需要浮层投影的元素直接引 --wf-shadow-overlay / --wf-shadow-overlay，不再走本地别名。 */
   /* 品牌色一律引 --mk-*：暗色档由 main.css 自动翻转，本页不再自带覆写
      （原型 newui/用户侧/index.html 的 --blue/--purple 同值：#2f6ae0 / #8d6bff） */
   --purple: var(--mk-purple);

@@ -92,7 +92,7 @@
   color: var(--mk-scope-idle-ink);
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
+  transition: color 0.12s var(--wf-ease-out), background 0.12s var(--wf-ease-out);
 }
 .mk-scope__item:hover:not(:disabled):not(.mk-scope__item--on) { color: var(--mk-scope-idle-ink-hover); }
 .mk-scope__item:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
@@ -155,14 +155,14 @@
   color: var(--mk-muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 大屏：高度跟 --mk-ctrl-h 同源，这里只放松**左右**内衬——
    上下内衬保持 3px（item = 档位 -6），改成 4 会让整条高 48 而不是 46。 */
 @media (min-width: 2000px) {
   .mk-seg__item { padding: 0 var(--mk-space-4); }
 }
-.mk-seg__item--active { background: var(--mk-pill-active-bg); color: var(--mk-ink); /* 2026-10-02：`0 1px 2px rgba(23,32,51,.1)` 是三档之外的第四档（色值 23,32,51 也不在调色板里）。激活分段要的是「轻微抬起」，正是 raised 档的职责，改引 token。 */ box-shadow: var(--mk-shadow-sm); }
+.mk-seg__item--active { background: var(--mk-pill-active-bg); color: var(--mk-ink); /* 2026-10-02：`0 1px 2px rgba(23,32,51,.1)` 是三档之外的第四档（色值 23,32,51 也不在调色板里）。激活分段要的是「轻微抬起」，正是 raised 档的职责，改引 token。 */ box-shadow: var(--wf-shadow-raised); }
 
 /* ----- 弹窗（表单/编辑） ----- */
 .mk-modal {
@@ -173,7 +173,7 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  animation: mk-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-modal__panel {
   width: min(var(--mk-modal-w, 480px), 100%);
@@ -182,10 +182,10 @@
   overflow: hidden;
   /* 入场动画（2026-09-26 弹层对齐）：与抽屉 mk-drawer-in 同词汇（fade+位移），
      此前弹窗硬切、抽屉滑入，开合观感割裂；reduce-motion 由文件末尾全局兜底关停 */
-  animation: mk-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: mk-modal-in var(--wf-duration-normal) var(--wf-ease-out);
   background: var(--mk-surface, #fff);
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   display: flex;
   flex-direction: column;
 }
@@ -217,7 +217,7 @@
   line-height: 1;
   flex-shrink: 0;
   font-size: var(--mk-fs-emphasis);
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-modal__close:hover { background: var(--mk-modal-close-hover-bg); color: var(--mk-ink); }
 .mk-modal__body { padding: 16px 18px; display: grid; gap: var(--wf-space-4); overflow-y: auto; min-height: 0; }
@@ -278,7 +278,7 @@
   font: inherit;
   font-size: var(--mk-fs-body);
   outline: none;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
 }
 /* 与 .mk-filter__input 同一口径：蓝边 + ring 是唯一一圈，focus 时关掉全局 outline
    （否则键盘聚焦叠出「描边 + 光圈」两道，2026-12-03 输入族统一）。 */
@@ -311,7 +311,7 @@
   font-size: var(--mk-fs-body);
   outline: none;
   box-sizing: border-box;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), box-shadow var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-input:focus { outline: none; border-color: var(--mk-blue, #2f6ae0); box-shadow: var(--mk-focus-ring); }
 .mk-input:disabled { background: var(--mk-input-disabled-bg); color: var(--mk-faint, #5f6f8c); cursor: not-allowed; }
@@ -354,7 +354,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   font-size: var(--mk-fs-body);
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-btn svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; }
 .mk-btn:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
@@ -502,7 +502,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   position: absolute;
   inset: 0;
   background: var(--wf-overlay);
-  animation: mk-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: mk-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-drawer__panel {
   position: relative;
@@ -513,8 +513,8 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   grid-template-rows: auto 1fr;
   background: var(--mk-surface, #fff);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--mk-shadow-drawer);
-  animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
+  box-shadow: var(--wf-shadow-overlay);
+  animation: mk-drawer-in var(--wf-duration-normal) var(--wf-ease-out);
   /* 子元素不得撑开面板或越界（宽内容只在 __body 内滚动） */
   min-width: 0;
   overflow: hidden;
@@ -555,7 +555,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   display: grid;
   place-items: center;
   line-height: 1;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .mk-drawer__close:hover { background: var(--mk-drawer-close-hover-bg); color: var(--mk-ink, #1a2a44); }
 .mk-drawer__body {

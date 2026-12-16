@@ -1483,7 +1483,7 @@ onUnmounted(() => {
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
   border-radius: var(--wf-radius-md);
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 
 .evaluation-degraded__retry:hover:not(:disabled) {
@@ -1546,7 +1546,7 @@ onUnmounted(() => {
   border-radius: var(--wf-radius-md);
   cursor: pointer;
   font-family: inherit;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .evaluation-head__pop-item:hover:not(:disabled) {
   background: var(--mk-surface-2);
@@ -1965,7 +1965,7 @@ onUnmounted(() => {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 
 .evaluation-transcript-card .evaluation-transcript-toggle:not(:disabled):hover {
@@ -2722,7 +2722,7 @@ onUnmounted(() => {
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .evaluation-ctabar__btn:not(:disabled):hover {
   border-color: color-mix(in srgb, var(--blue) 40%, transparent);

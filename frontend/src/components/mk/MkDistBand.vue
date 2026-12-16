@@ -110,7 +110,7 @@ function segTitle(b: MkDistBin): string {
 .mk-distband__seg {
   cursor: pointer;
   min-width: 14px;
-  transition: filter var(--mk-dur) var(--mk-ease-out), box-shadow var(--mk-dur) var(--mk-ease-out);
+  transition: filter var(--wf-duration-normal) var(--wf-ease-out), box-shadow var(--wf-duration-normal) var(--wf-ease-out);
 }
 .mk-distband__seg:hover { filter: brightness(1.08); }
 .mk-distband__seg--on { box-shadow: inset 0 0 0 2px var(--mk-surface), 0 0 0 1px var(--mk-ink); }

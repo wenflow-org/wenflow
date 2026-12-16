@@ -49,7 +49,7 @@
      --transition-normal: 0.22s ease
        同类越权：把 design-system 的 var(--wf-transition-normal)
        （200ms cubic-bezier(.16,1,.3,1)）覆盖成另一条曲线，于是全站出现两套
-       缓动词汇——而 --mk-dur-* 早就是规范的 200ms/.16 档了。删除后统一。
+       缓动词汇——而 --wf-duration-* 早就是规范的 200ms/.16 档了。删除后统一。
 
      这两行是本文件历史上唯一两处「非 --mk-* / 非语义」的硬覆盖；删完之后
      本文件只剩 --mk-* 的别名与语义角色，不再有能力改写令牌层的值。

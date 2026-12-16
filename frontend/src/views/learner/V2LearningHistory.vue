@@ -1007,7 +1007,7 @@ onMounted(async () => {
 }
 @media (prefers-reduced-motion: no-preference) {
   .history__subs[open] > .history__sublist {
-    animation: hist-sub-in 0.14s var(--mk-ease-out, ease) both;
+    animation: hist-sub-in 0.14s var(--wf-ease-out, ease) both;
   }
 }
 @keyframes hist-sub-in {
@@ -1123,7 +1123,7 @@ onMounted(async () => {
   color: var(--muted);
   font-size: calc(16px * var(--mk-fs-scale));
   line-height: 1;
-  transition: border-color var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease, background var(--wf-duration-fast, 120ms) ease;
 }
 .month__arrow:not(:disabled):hover {
   border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
@@ -1141,7 +1141,7 @@ onMounted(async () => {
   font-weight: 700;
   color: var(--blue-deep);
   cursor: pointer;
-  transition: color var(--mk-dur-fast, 120ms) ease;
+  transition: color var(--wf-duration-fast, 120ms) ease;
 }
 .month__clear:hover { color: var(--blue); text-decoration: underline; }
 .month__meta {

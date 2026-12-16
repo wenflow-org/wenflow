@@ -353,4 +353,23 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     // 规范名确有真实使用，不是把圆角删光
     expect(readFileSync(resolve(SRC, 'components/user/uc.css'), 'utf8')).toContain('var(--wf-radius-md)');
   });
+
+  it('阴影/动效族旧令牌全量退场：--mk-shadow-* / --mk-dur-* / --mk-ease-out 不再定义，前端不再引用', () => {
+    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    expect(main, 'main.css 仍定义阴影/动效旧别名').not.toMatch(/^[ \t]*--mk-(?:shadow|dur|ease)[-\w]*\s*:/m);
+    const hits: string[] = [];
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') visit(full);
+        } else if (/\.(vue|css|ts)$/.test(entry.name)) {
+          if (/var\(--mk-(?:shadow|dur|ease)/.test(stripComments(readFileSync(full, 'utf8')))) hits.push(full.slice(SRC.length + 1));
+        }
+      }
+    };
+    visit(SRC);
+    expect(hits, '仍在引用阴影/动效旧令牌：' + hits.slice(0, 6).join(', ')).toEqual([]);
+    expect(readFileSync(resolve(SRC, 'components/AnnouncementBanner.vue'), 'utf8')).toContain('var(--wf-shadow-raised)');
+  });
 });

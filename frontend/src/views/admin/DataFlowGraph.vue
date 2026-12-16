@@ -3168,7 +3168,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 .dfg-legend__item {
   display: inline-flex; align-items: center; gap: 5px;

@@ -310,7 +310,7 @@ async function goGoal() {
 .ob__logo img { height: 44px; width: auto; display: block; }
 /* 原型 wf-pob__logo：rise 0.6s（newui 1235 行），复用全局 v2-rise 关键帧 */
 @media (prefers-reduced-motion: no-preference) {
-  .ob__logo { animation: v2-rise 0.6s var(--mk-ease-out) both; }
+  .ob__logo { animation: v2-rise 0.6s var(--wf-ease-out) both; }
 }
 
 .ob__card {
@@ -362,7 +362,7 @@ async function goGoal() {
   width: 34px; height: 4px;
   border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
-  transition: background-color 0.18s ease, width 0.18s var(--mk-ease-out);
+  transition: background-color 0.18s ease, width 0.18s var(--wf-ease-out);
 }
 .ob__progress span.is-on { background: var(--blue); }
 .ob__progress span[aria-current="step"] { width: 44px; }
@@ -371,7 +371,7 @@ async function goGoal() {
    2026-12-11 C 端移动走查：out-in 的 140+220ms 加进度条 280ms，快速连点会像卡了半秒；
    进出各自压到 80/160ms，并在过渡期禁掉旧页点击，避免连点跨两步。 */
 .ob-swap-enter-active {
-  transition: opacity 0.16s var(--mk-ease-out), transform 0.16s var(--mk-ease-out);
+  transition: opacity 0.16s var(--wf-ease-out), transform 0.16s var(--wf-ease-out);
   pointer-events: none;
 }
 .ob-swap-leave-active {
@@ -510,7 +510,7 @@ async function goGoal() {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: var(--wf-shadow-raised);
 }
 /* 原型 wf-pavatar：24px / radius 8 / 白底 + line 描边 */
 .ob__bubble--ai img {
@@ -597,7 +597,7 @@ async function goGoal() {
 }
 @media (prefers-reduced-motion: no-preference) {
   .ob__demo-prog i {
-    animation: ob-prog-fill 0.8s var(--mk-ease-out) 0.15s both;
+    animation: ob-prog-fill 0.8s var(--wf-ease-out) 0.15s both;
   }
 }
 @keyframes ob-prog-fill {

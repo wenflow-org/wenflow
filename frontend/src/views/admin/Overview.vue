@@ -1692,7 +1692,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
   /* 白底细线框定界；正常阶段不再用绿色左条，异常阶段才由 --alert 单独亮琥珀细条。 */
   /* P2：五环可点穿（携 intent 深链跳目标页），交互 affordance 与 .card--kpi 同语言 */
   cursor: pointer;
-  transition: border-color 0.12s var(--mk-ease-out), background 0.12s var(--mk-ease-out);
+  transition: border-color 0.12s var(--wf-ease-out), background 0.12s var(--wf-ease-out);
 }
 /* 可点线索：悬停只换边框与底色（全站判例，不做位移）。
    阶段卡不挂行尾箭头：卡间连线已经表达「下一环」，卡内再画一个同向箭头是重复（2026-11-02 评审 R4） */
@@ -1780,7 +1780,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .feedrow { display: flex; gap: var(--wf-space-2); padding: 11px 0; border-bottom: 1px solid var(--mk-line); }
 .feedrow:last-child { border-bottom: 0; }
 .feedrow--bad .t { color: var(--mk-red); }
-.feedrow--link { cursor: pointer; border-radius: var(--wf-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
+.feedrow--link { cursor: pointer; border-radius: var(--wf-radius-sm); transition: background var(--wf-duration-fast) var(--wf-ease-out); }
 .feedrow--link:hover { background: var(--mk-btn-hover-bg); }
 .feedrow__time {
   /* 68px + nowrap：「17 小时前」在 62px 里会被硬折成两行（2026-12-03 走查）。 */

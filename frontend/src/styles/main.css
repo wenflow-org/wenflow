@@ -291,24 +291,11 @@
      2026-12-16 半径族旧令牌全量退场：全前端 180 个文件 / 1066 处 var(--mk-radius-*) 已改为
      直连 --wf-radius-*（原 --mk-radius-modal → --wf-radius-overlay）；这里的 7 个别名定义
      已删除，圆角不再经 main.css 中转。 */
-  /* 阴影：三档，全部中性（batch C 收口完毕）。
-     原为四档：sm / pop / drawer / modal。drawer 带 X 方向偏移
-     （-16px 0 48px），是规范外的一档，且与 overlay 语义重复（都是弹层），
-     现并入 overlay。pop 的扩散半径也一并对齐规范值 16px 40px。
-     连带影响：抽屉投影从「向左投影 + 更深」变为标准浮层投影。 */
-  --mk-shadow-sm: var(--wf-shadow-raised);
-  --mk-shadow-pop: var(--wf-shadow-overlay);
-  --mk-shadow-drawer: var(--wf-shadow-overlay);
-  --mk-shadow-modal: var(--wf-shadow-modal);
-  /* （--mk-shadow-xs 零消费已删：规范「面永远是平的」那一档的名字是 tokens.css 的
-     --wf-shadow-xs = none，别名层不必再转发一个没人调用的名字。） */
-
-  /* 动效令牌（双端共用，2026-09-23）：统一时长/缓动词汇；
-     reduce-motion 兜底已有文件末尾全局 @media，勿在页面里重复造
-     （--mk-dur-slow 零消费已删，慢档直接引用 --wf-duration-slow）。 */
-  --mk-dur-fast: var(--wf-duration-fast);
-  --mk-dur: var(--wf-duration-normal);
-  --mk-ease-out: var(--wf-ease-out);
+  /* 阴影 / 动效旧令牌（2026-12-16 退场）：原先这里的 9 个别名定义已删——
+     --mk-shadow-sm/pop/drawer/modal 与 --mk-dur-fast/dur/ease-out 全前端 77 个文件 / 628 处
+     改为直连 --wf-shadow-raised/overlay/modal、--wf-duration-fast/normal、--wf-ease-out。
+     阴影仍为三档中性（raised / overlay / modal；原 drawer 并入 overlay）；慢档直接用
+     --wf-duration-slow。reduce-motion 兜底仍是文件末尾的全局 @media。 */
 
   /* 业务徽章档位色（完成度五档 / 角色 / 流转 / 锁定 / core），供 mk-badge--* 扩展档引用 */
 
@@ -570,7 +557,7 @@ html.dark { color-scheme: dark; }
      · 业务 tint（badge- / graph- / overlay- / side- 前缀族）——它们不是设计语言的一部分。
    因此从本批起，以下档位的暗色覆写已删除且行为不变（值由 --wf-* 暗色档给出）：
      --mk-ink(#efeff0) --mk-muted(#afb1b6) --mk-line(#36373c) --mk-bg(#141415)
-     --mk-surface(#202124) --mk-blue(#5b8def) --mk-shadow-sm --mk-shadow-modal
+     --mk-surface(#202124) --mk-blue(#5b8def) --wf-shadow-raised --wf-shadow-modal
    ======================================== */
 html[data-theme='dark'] {
   color-scheme: dark;
@@ -715,7 +702,7 @@ html[data-theme='dark'] {
   --mk-code-fg: #c3cedd;
   --mk-code-border: #263040;
   --mk-close-bg: #262e3b;
-  /* --mk-shadow-sm / --mk-shadow-modal 的暗色覆写已删：:root 里是 var(--wf-shadow-raised)
+  /* --wf-shadow-raised / --wf-shadow-modal 的暗色覆写已删：:root 里是 var(--wf-shadow-raised)
      / var(--wf-shadow-modal)，由 tokens.css 暗色块自动翻转，值与原先字面量逐字相同。 */
   --mk-focus-ring: 0 0 0 3px rgba(91, 141, 239, 0.32);
   /* 暗色档的 pop / drawer 覆写已删：:root 里是 var(--wf-shadow-overlay)，

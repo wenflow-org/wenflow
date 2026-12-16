@@ -379,7 +379,7 @@ onMounted(() => {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
-  transition: color var(--mk-dur-fast, 120ms) ease;
+  transition: color var(--wf-duration-fast, 120ms) ease;
 }
 .filters__clear:hover { color: var(--blue); }
 
@@ -423,7 +423,7 @@ onMounted(() => {
   height: 100%;
   border-radius: var(--wf-radius-pill);
   background: var(--blue);
-  transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease);
+  transition: width var(--wf-duration-slow, 0.4s) var(--wf-ease-out, ease);
 }
 
 /* ── 42×42 类型色块（原型 wf-ach__icon 853-862）──
@@ -591,7 +591,7 @@ onMounted(() => {
   background: var(--ink); color: var(--surface);
   padding: 10px 20px; border-radius: var(--wf-radius-xl);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
-  box-shadow: var(--mk-shadow-modal); /* toast = 规范模态档 */
+  box-shadow: var(--wf-shadow-modal); /* toast = 规范模态档 */
   z-index: 9999;
   pointer-events: none;
 }

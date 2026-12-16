@@ -151,7 +151,7 @@ onUnmounted(() => {
   --burger-bg: var(--surface);
   --drawer-bg: var(--surface);
   --link-row-bg: color-mix(in srgb, var(--blue) 6%, transparent);
-  --ease: var(--mk-ease-out);
+  --ease: var(--wf-ease-out);
   [data-theme='dark'] & {
     --link-row-bg: color-mix(in srgb, var(--blue) 8%, transparent);
   }

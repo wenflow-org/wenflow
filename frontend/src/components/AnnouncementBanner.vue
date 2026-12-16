@@ -170,7 +170,7 @@ watch([current, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   font-size: calc(13px * var(--mk-fs-scale));
   border-bottom: 1px solid;
   /* 吸顶横幅 → 悬浮阴影档（0 4px 14px 自写档退役） */
-  box-shadow: var(--mk-shadow-sm);
+  box-shadow: var(--wf-shadow-raised);
 }
 /* 2026-12-03 视觉走查：浅色档 --brand-soft(#eef5ff) 与页面底(#f7f9fc) 几乎同色，
    吸顶信息条读成一行悬空文字。与暗色档同法，用画布底混 10% 主蓝，保留「浅蓝条」语义。 */

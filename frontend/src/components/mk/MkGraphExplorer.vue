@@ -927,7 +927,7 @@ function onPractice() {
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-modal);
+  box-shadow: var(--wf-shadow-modal);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
 }
@@ -1108,7 +1108,7 @@ function onPractice() {
   -webkit-box-orient: vertical;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color var(--mk-dur-fast, 120ms) ease, background var(--mk-dur-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease, background var(--wf-duration-fast, 120ms) ease;
 }
 .mk-ge__suggest-chip:hover,
 .mk-ge__suggest-chip:focus-visible {

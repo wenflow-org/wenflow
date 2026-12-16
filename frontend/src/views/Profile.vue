@@ -441,7 +441,7 @@ async function handleSaveName() {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
-  transition: color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), transform var(--wf-duration-fast) var(--wf-ease-out);
 }
 .profile-kpis__retry:hover:not(:disabled) { color: var(--blue); }
 .profile-kpis__retry:active:not(:disabled) { transform: scale(0.98); }

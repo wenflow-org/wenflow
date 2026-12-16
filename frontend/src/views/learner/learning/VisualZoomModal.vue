@@ -23,19 +23,19 @@ defineEmits<{ (e: 'close'): void }>();
   position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px; padding: 20px;
   background: rgba(15, 23, 42, .78);
-  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+  animation: v2-fade-in var(--wf-duration-fast) var(--wf-ease-out);
 }
 .visualmodal img {
   max-width: calc(94vw / var(--vp-zoom, 1)); max-height: calc(82vh / var(--vp-zoom, 1)); width: auto; height: auto;
   background: var(--surface); border-radius: var(--wf-radius-md); box-shadow: var(--wf-shadow-modal);
-  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+  animation: v2-modal-in var(--wf-duration-normal) var(--wf-ease-out);
 }
 .visualmodal__caption { margin: 0; max-width: 940px; color: var(--text-on-primary); font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; text-align: center; }
 .visualmodal__close {
   position: absolute; top: 14px; right: 14px; width: 36px; height: 36px;
   border: 1px solid color-mix(in srgb, var(--text-on-primary) 35%, transparent); border-radius: 50%;
   background: rgba(15,23,42,.45); color: var(--text-on-primary); font-size: calc(16px * var(--mk-fs-scale)); cursor: pointer;
-  transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
+  transition: background var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out);
 }
 .visualmodal__close:hover {
   background: rgba(15, 23, 42, 0.72);

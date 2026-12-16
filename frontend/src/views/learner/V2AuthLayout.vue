@@ -77,7 +77,7 @@ const isDark = useIsDark();
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay); /* 圆角阶梯：卡片/弹层 16 */
-  box-shadow: var(--mk-shadow-modal); /* 登录壳 = 规范模态档 */
+  box-shadow: var(--wf-shadow-modal); /* 登录壳 = 规范模态档 */
   overflow: hidden;
 }
 

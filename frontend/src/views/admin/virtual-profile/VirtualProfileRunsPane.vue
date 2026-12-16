@@ -168,7 +168,7 @@ const vp = reactive(props.vp)
   border: 1px solid var(--mk-line);
   border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 .vp-run-more__pop .mk-link { display: block; padding: 4px 6px; text-align: left; }
 

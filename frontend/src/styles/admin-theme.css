@@ -48,7 +48,7 @@ body.admin-session-concealed > #admin-session-validation-shell {
   /* 同批：`0 18px 48px rgba(22,34,55,.1)` 是三档之外的第四档（18/48 @10%，
      夹在 raised 与 overlay 之间）。它浮在整层遮罩之上，取 overlay 档。
      顺带把 rgba(22,34,55,…) 这个不在调色板里的色值换成规范中性色。 */
-  box-shadow: var(--mk-shadow-pop);
+  box-shadow: var(--wf-shadow-overlay);
 }
 
 .admin-session-validation-eyebrow {
@@ -196,10 +196,9 @@ html[data-theme='dark'] .admin-session-validation-card {
   background: var(--mk-surface, #1b1c1d);
   border-color: var(--mk-line, #313235);
   /* 2026-10-02：原为 `0 18px 48px rgba(0,0,0,.5)` —— 第四档（18/48），与浅色版
-     那句 18/48 是同一个手写投影的暗色副本。上一处已把浅色版换成 --mk-shadow-pop，
-     这里的手写副本随之**整个删除**：--mk-shadow-pop 转发 --wf-shadow-overlay，
-     而 tokens.css 的暗色块把 --wf-shadow-overlay 定成 0 16px 40px rgba(0,0,0,.6)，
-     按主题自动翻转，无需双写。 */
+     那句 18/48 是同一个手写投影的暗色副本。上一处已把浅色版换成 --wf-shadow-overlay，
+     这里的手写副本随之**整个删除**：tokens.css 的暗色块把 --wf-shadow-overlay 定成
+     0 16px 40px rgba(0,0,0,.6)，按主题自动翻转，无需双写。 */
 }
 
 html[data-theme='dark'] .admin-session-validation-card h1 { color: var(--mk-ink, #efeff0); }
