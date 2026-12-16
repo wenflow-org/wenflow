@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 全新部署健康中心自检：空库 → 三库迁移（主/系统/遥测）→ 冷启动 → 管理员登录 → 断言健康中心全绿。
+ * 全新部署健康中心自检：空库 → 三库迁移（主/系统/遥测）→ 冷启动 → 管理员登录 → 注册设置首启回退断言 → 断言健康中心全绿。
  *
  * 为什么要有它：本地健康中心是绿的，可能只是因为我们这台机器的库攒了历史状态。
  * 别人 git clone 后 `npm run dev`，健康中心必须同样全绿——这只能靠「从空库真起一次」
@@ -10,8 +10,8 @@
  *   --keep 保留临时库、日志与进程目录，便于排查（默认结束时清理）。
  * 退出码：0 = 全绿；1 = 有异常项 / 健康中心不可达 / 启动或迁移失败。
  *
- * 注意：脚本只碰自己的临时目录（backend/prisma/.fresh-health-*），不改 backend/.env、
- * 也不碰 dev.db / system.db；所有路径与端口均由本次运行生成。
+ * 注意：脚本只碰自己的临时目录（backend/prisma/.fresh-health-*，其中含独立 WENFLOW_RUNTIME_DIR），
+ * 不改 backend/.env，也不碰 dev.db / system.db 与 backend/.runtime 的钥匙环标记；所有路径与端口均由本次运行生成。
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs';
@@ -100,6 +100,31 @@ async function login(baseUrl) {
   return cookies.map((cookie) => cookie.split(';')[0]).filter(Boolean).join('; ');
 }
 
+/** R-03：全新空库首启时，平台注册设置必须可读（DB 无行 → 回退 backend/config/platform-settings.json 并回写）。 */
+async function assertRegistrationSettings(baseUrl, cookie) {
+  const publicRes = await fetch(`${baseUrl}/api/auth/registration-status`);
+  let publicPayload = null;
+  try { publicPayload = await publicRes.json(); } catch { /* 非 JSON 响应按失败处理 */ }
+  const publicOk = publicRes.ok
+    && publicPayload?.success === true
+    && publicPayload?.data?.registrationEnabled === true
+    && publicPayload?.data?.temporaryUnavailable !== true;
+  if (!publicOk) {
+    fail('空库注册设置读取失败（GET /api/auth/registration-status）', `HTTP ${publicRes.status} ${JSON.stringify(publicPayload).slice(0, 300)}`);
+  }
+
+  const adminRes = await fetch(`${baseUrl}/api/admin/settings/registration`, { headers: { Cookie: cookie } });
+  let adminPayload = null;
+  try { adminPayload = await adminRes.json(); } catch { /* 非 JSON 响应按失败处理 */ }
+  const adminOk = adminRes.ok && adminPayload?.success === true && adminPayload?.data?.registrationEnabled === true;
+  if (!adminOk) {
+    fail('空库管理端注册设置读取失败（GET /api/admin/settings/registration）', `HTTP ${adminRes.status} ${JSON.stringify(adminPayload).slice(0, 300)}`);
+  }
+  if (publicOk && adminOk) {
+    log('注册设置首启回退 OK：GET /api/auth/registration-status=200(registrationEnabled=true) · GET /api/admin/settings/registration=200');
+  }
+}
+
 async function main() {
   if (!existsSync(prismaBin) || !existsSync(tsNodeBin)) {
     fail('依赖未安装', `先执行 cd backend && npm ci（缺 ${existsSync(prismaBin) ? 'ts-node' : 'prisma'}）`);
@@ -129,6 +154,10 @@ async function main() {
     DATABASE_URL: `file:./${base}/main.db`,
     SYSTEM_DATABASE_URL: `file:../${base}/system.db`,
     TELEMETRY_DATABASE_URL: `file:${telemetryDbPath}`,
+    /* R-02：独立 runtime 目录（钥匙环指纹标记 + 实例锁）放进本次 workDir，
+       避免与仓库既有 backend/.runtime/keyring-fingerprint.json（v1 钥匙环）冲突，
+       也避免本次 fresh-health 的 fresh-health 钥匙环反向污染 backend/.runtime。 */
+    WENFLOW_RUNTIME_DIR: join(workDir, 'runtime'),
     JWT_SECRET: process.env.JWT_SECRET || randomBytes(48).toString('base64'),
     SECRET_ENCRYPTION_CURRENT_KEY_ID: 'fresh-health',
     SECRET_ENCRYPTION_KEYS: `fresh-health:${randomBytes(32).toString('base64')}`,
@@ -170,6 +199,7 @@ async function main() {
     }
 
     const cookie = await login(baseUrl);
+    await assertRegistrationSettings(baseUrl, cookie);
     const res = await fetch(`${baseUrl}/api/admin/health-center/summary?refresh=1`, {
       headers: { Cookie: cookie },
     });

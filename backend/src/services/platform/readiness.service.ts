@@ -3,6 +3,8 @@ import { isPlaceholderApiKey } from '../../utils/api-key-placeholder';
 import { FIELD_ROUTING_SEED_MANIFEST, detectFieldRoutingDrift } from '../field-routing/field-routing-bootstrap.service';
 import { checkSkillsReadiness } from '../skill-registry/skills-readiness.service';
 import { logger } from '../../utils/logger';
+import { access, readdir } from 'fs/promises';
+import path from 'path';
 
 export interface ReadinessResult {
   ready: boolean;
@@ -47,8 +49,54 @@ interface MigrationProbeClient {
   $queryRawUnsafe?: (query: string) => Promise<unknown>;
 }
 
-/** 迁移历史存在且没有未完成/已回滚行；total=0 也判失败（缺少 migration 历史）。 */
-const MIGRATION_STATE_SQL = "SELECT COUNT(*) AS total, SUM(CASE WHEN finished_at IS NULL OR rolled_back_at IS NOT NULL THEN 1 ELSE 0 END) AS pending FROM _prisma_migrations";
+/**
+ * 迁移状态明细：历史为空/有未完成或已回滚行判失败（R-01）。
+ * 仅看 DB 行不够：磁盘上新增但尚未 `prisma migrate deploy` 的迁移不会出现在 _prisma_migrations 里，
+ * 旧口径会把「DB 少一个迁移」误报为 ready；这里同时返回已应用迁移名，供与磁盘迁移目录比对。
+ */
+const MIGRATION_STATE_SQL = "SELECT migration_name AS name, CASE WHEN finished_at IS NULL OR rolled_back_at IS NOT NULL THEN 1 ELSE 0 END AS pending FROM _prisma_migrations";
+
+export interface MigrationDirs {
+  main?: string;
+  system?: string;
+  telemetry?: string;
+}
+
+/**
+ * 迁移目录锚点：`__dirname` 在 ts-node 为 backend/src/services/platform、dist 为 backend/dist/services/platform，
+ * 上三级都到 backend 包根；Docker 运行时为 /app（Dockerfile 已把 backend/prisma COPY 到 /app/prisma）。
+ * 因此同一相对锚点在三种布局均指向 <包根>/prisma/...。
+ */
+const BACKEND_ROOT = path.resolve(__dirname, '../../..');
+export const DEFAULT_MIGRATION_DIRS: Required<MigrationDirs> = {
+  main: path.join(BACKEND_ROOT, 'prisma', 'migrations'),
+  system: path.join(BACKEND_ROOT, 'prisma', 'system', 'migrations'),
+  telemetry: path.join(BACKEND_ROOT, 'prisma', 'telemetry', 'migrations'),
+};
+
+/**
+ * 读取磁盘上应已应用的迁移目录名（仅含 migration.sql 的子目录）。
+ * 目录缺失/不可读/为空时返回 null（调用方降级为只校验 DB 状态，不误报失败）。
+ */
+export async function readExpectedMigrationNames(dir: string): Promise<string[] | null> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    const names: string[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      try {
+        await access(path.join(dir, entry.name, 'migration.sql'));
+        names.push(entry.name);
+      } catch {
+        /* 非迁移目录（如 migration_lock.toml 之外的杂项目录）忽略 */
+      }
+    }
+    names.sort();
+    return names.length > 0 ? names : null;
+  } catch {
+    return null;
+  }
+}
 
 const CRITICAL_PROMPT_IDS = [
   'skill:goal-conversation',
@@ -64,7 +112,9 @@ export class ReadinessService {
     private readonly systemDatabase: SystemDatabase,
     private readonly timeoutMs = 2000,
     private readonly isDraining: () => boolean = () => false,
-    private readonly telemetryDatabase?: TelemetryDatabase | null
+    private readonly telemetryDatabase?: TelemetryDatabase | null,
+    /** 测试/特殊布局可覆盖迁移目录；默认按包根 prisma/ 解析 */
+    private readonly migrationDirs: MigrationDirs = {}
   ) {}
 
   async check(): Promise<ReadinessResult> {
@@ -185,27 +235,43 @@ export class ReadinessService {
   }
 
   /**
-   * 三库迁移状态：_prisma_migrations 存在、至少一行、且无未完成/已回滚记录。
-   * 客户端不提供 $queryRawUnsafe（单测桩/旧注入）时 skipped，不改变既有就绪口径。
+   * 三库迁移状态：_prisma_migrations 存在、至少一行、无未完成/已回滚记录，
+   * 且磁盘迁移目录中的每个迁移名都已出现在已应用集合里（R-01：防止「磁盘有、DB 未应用」漏检）。
+   * 客户端不提供 $queryRawUnsafe（单测桩/旧注入）时 skipped，不改变既有就绪口径；
+   * 迁移目录缺失/不可读时只做 DB 状态校验（不误报）；未分库时遥测客户端即主库客户端，
+   * 遥测表由主库迁移基线创建（独立 telemetry baseline 不应用到主库），不额外比对遥测目录。
    */
   private async checkMigrations(checks: ReadinessResult['checks']) {
-    const clients = [
-      this.mainDatabase,
-      this.systemDatabase,
-      ...(this.telemetryDatabase ? [this.telemetryDatabase] : []),
-    ] as unknown as MigrationProbeClient[];
-    if (clients.some(client => typeof client.$queryRawUnsafe !== 'function')) {
+    const targets: Array<{ label: string; client: MigrationProbeClient; dir: string }> = [
+      { label: 'main', client: this.mainDatabase as unknown as MigrationProbeClient, dir: this.migrationDirs.main ?? DEFAULT_MIGRATION_DIRS.main },
+      { label: 'system', client: this.systemDatabase as unknown as MigrationProbeClient, dir: this.migrationDirs.system ?? DEFAULT_MIGRATION_DIRS.system },
+    ];
+    // 遥测库未分库时 telemetryPrisma === prisma（同一客户端引用），此时只跟随主库迁移集合。
+    if (this.telemetryDatabase && this.telemetryDatabase !== (this.mainDatabase as unknown)) {
+      targets.push({ label: 'telemetry', client: this.telemetryDatabase as unknown as MigrationProbeClient, dir: this.migrationDirs.telemetry ?? DEFAULT_MIGRATION_DIRS.telemetry });
+    }
+    if (targets.some(target => typeof target.client.$queryRawUnsafe !== 'function')) {
       checks.migrations = 'skipped';
       return;
     }
     try {
-      for (const client of clients) {
-        const rows = await client.$queryRawUnsafe!(MIGRATION_STATE_SQL) as Array<Record<string, unknown>>;
-        const row = rows?.[0] ?? {};
-        const total = Number(row.total ?? 0);
-        const pending = Number(row.pending ?? 0);
-        if (!Number.isFinite(total) || total <= 0 || pending > 0) {
-          throw new Error('migration state invalid');
+      for (const target of targets) {
+        const rows = await target.client.$queryRawUnsafe!(MIGRATION_STATE_SQL) as Array<Record<string, unknown>>;
+        const list = Array.isArray(rows) ? rows : [];
+        if (list.length === 0) throw new Error('migration history empty');
+        const applied = new Set<string>();
+        for (const row of list) {
+          if (Number(row.pending ?? 0) > 0) throw new Error('migration pending');
+          const name = row.name ?? row.migration_name;
+          if (name !== undefined && name !== null && String(name) !== '') applied.add(String(name));
+        }
+        const expected = await readExpectedMigrationNames(target.dir);
+        if (expected && expected.some(name => !applied.has(name))) {
+          logger.warn('[readiness] 磁盘存在未应用迁移', {
+            database: target.label,
+            missing: expected.filter(name => !applied.has(name)).slice(0, 5),
+          });
+          throw new Error('migration not applied');
         }
       }
       checks.migrations = 'ok';
