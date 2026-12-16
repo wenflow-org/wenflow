@@ -114,6 +114,54 @@ export function useEvaluationPolling(options: {
     }, delay);
   };
 
+  /** 轮询快照指纹：状态/消息数/总结可用性都没变时不重赋详情，避免每 2s 让整份报告与对话重渲染。 */
+  const detailSignature = (d: SessionDetail | null): string => {
+    if (!d) return '';
+    const w = d.wrapup;
+    const msgs = Array.isArray(d.messages) ? d.messages : [];
+    const tail = msgs.length ? msgs[msgs.length - 1] as { timestamp?: string; content?: string } : null;
+    return [
+      d.status,
+      d.revision ?? '',
+      msgs.length,
+      tail?.timestamp || '',
+      typeof tail?.content === 'string' ? tail.content.length : '',
+      w?.status || '',
+      w?.summary?.topicSummary ? '1' : '0',
+      w?.regeneratedAt || '',
+    ].join('|');
+  };
+  const applyDetail = (detail: SessionDetail) => {
+    if (detailSignature(sessionDetail.value) === detailSignature(detail)) return false;
+    sessionDetail.value = detail;
+    return true;
+  };
+
+  /* 2026-12-16 性能：轮询优先走轻量结算状态端点（无 messages / teachingState），
+     只在会话完成且总结就绪时再取一次完整详情用于报告渲染；旧测试/旧客户端没有
+     getFinalization 时回落 getSessionDetail，行为不变。 */
+  const canPollFinalization = typeof aiTeachingAPI.getFinalization === 'function';
+  async function fetchPollSnapshot(): Promise<{ detail: SessionDetail | null; light: boolean }> {
+    if (!canPollFinalization) {
+      return { detail: await aiTeachingAPI.getSessionDetail(sessionId.value), light: false };
+    }
+    const fin = await aiTeachingAPI.getFinalization(sessionId.value);
+    const sessionStatus = String(fin?.session?.status || '');
+    const status = sessionStatus === 'completed'
+      ? 'completed'
+      : sessionStatus === 'finalization_failed'
+        ? 'finalization_failed'
+        : ['failed', 'discarded', 'superseded', 'abandoned'].includes(sessionStatus)
+          ? sessionStatus
+          : fin?.status === 'failed'
+            ? 'finalization_failed'
+            : sessionStatus || 'active';
+    return {
+      detail: { status, wrapup: fin?.wrapup ?? null } as SessionDetail,
+      light: true,
+    };
+  }
+
   const pollEvaluation = async () => {
     if (!pollingActive || componentUnmounted || document.hidden) return;
     // 结算自动重试期间不套用 60s 总超时：后端冷却 2 分钟/次，窗口由重试轮数约束
@@ -124,15 +172,20 @@ export function useEvaluationPolling(options: {
     }
 
     try {
-      const detail = await aiTeachingAPI.getSessionDetail(sessionId.value);
+      const snapshot = await fetchPollSnapshot();
       if (componentUnmounted || !pollingActive) return;
-      if (!detail) throw new Error(EVAL_NOT_FOUND_MSG);
-      sessionDetail.value = detail;
+      if (!snapshot.detail) throw new Error(EVAL_NOT_FOUND_MSG);
+      const detail = snapshot.detail;
+      if (!snapshot.light) applyDetail(detail);
       void probeTaskCompleted();
       if (shouldContinuePolling(detail)) {
         schedulePoll(finalizationRetrying.value ? FINALIZATION_RETRY_POLL_MS : POLL_INTERVAL_MS);
       } else {
         stopPolling();
+        if (snapshot.light && detail.status === 'completed') {
+          const full = await aiTeachingAPI.getSessionDetail(sessionId.value);
+          if (!componentUnmounted && full) applyDetail(full);
+        }
       }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
     } catch (err: any) {
@@ -188,9 +241,31 @@ export function useEvaluationPolling(options: {
       return;
     }
     try {
-      const detail = await aiTeachingAPI.getSessionDetail(sessionId.value);
+      let detail: SessionDetail | null = null;
+      if (canPollFinalization) {
+        const fin = await aiTeachingAPI.getFinalization(sessionId.value);
+        if (componentUnmounted || !regenPolling.value) return;
+        detail = { status: String(fin?.session?.status || fin?.status || 'completed'), wrapup: fin?.wrapup ?? null } as SessionDetail;
+        const regenAt = String(fin?.wrapup?.regeneratedAt || '');
+        if (regenAt && regenAt !== regenBaselineAt) {
+          const full = await aiTeachingAPI.getSessionDetail(sessionId.value).catch(() => null);
+          if (componentUnmounted || !regenPolling.value) return;
+          if (full) applyDetail(full);
+          stopRegenPolling();
+          if (wrapupStillDegraded(full ?? detail)) {
+            regenNotice.value = '这次重试仍未生成完整总结，可再试一次';
+          } else {
+            regenNotice.value = '';
+            toast.success('学习总结已重新生成');
+          }
+          return;
+        }
+        scheduleRegenPoll();
+        return;
+      }
+      detail = await aiTeachingAPI.getSessionDetail(sessionId.value);
       if (componentUnmounted || !regenPolling.value) return;
-      if (detail) sessionDetail.value = detail;
+      if (detail) applyDetail(detail);
       // regeneratedAt 出现/变化 = 后端一轮重生成已落库（时钟无关的落库信号），按产物质量收口
       const regenAt = String(detail?.wrapup?.regeneratedAt || '');
       if (regenAt && regenAt !== regenBaselineAt) {

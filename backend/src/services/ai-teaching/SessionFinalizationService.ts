@@ -510,14 +510,14 @@ export class SessionFinalizationService {
   }
 
   async getStatus(sessionId: string, userId: string) {
-    let session = await teachingSessionRepository.assertOwnership(sessionId, userId);
+    let session = await teachingSessionRepository.assertOwnership(sessionId, userId, { light: true });
     if (
       session.operationId
       && session.operationKind?.startsWith('finalize:')
       && (!session.operationLeaseExpiresAt || session.operationLeaseExpiresAt <= new Date())
     ) {
       await teachingSessionRepository.recoverExpiredFinalizations(1, sessionId, session.operationId);
-      session = await teachingSessionRepository.assertOwnership(sessionId, userId);
+      session = await teachingSessionRepository.assertOwnership(sessionId, userId, { light: true });
     }
     const state = finalizationState(session);
     const isProcessing = !!(

@@ -153,7 +153,7 @@ export function resolveCheckpointAnswer(
   return selectedOptions.map((option) => `${option!.id}. ${option!.text}`).join('；');
 }
 
-export async function getSessionHistory(userId: string): Promise<Array<{
+export async function getSessionHistory(userId: string, statuses?: string[]): Promise<Array<{
   id: string;
   subject: string;
   topic: string;
@@ -166,7 +166,7 @@ export async function getSessionHistory(userId: string): Promise<Array<{
   /** 最近一条消息的时间（无消息回退到 startTime）：通知面板据此区分「进行中 / 空闲中」 */
   lastActiveAt: Date;
 }>> {
-  const sessions = await teachingSessionRepository.listByUser(userId);
+  const sessions = await teachingSessionRepository.listByUser(userId, 50, statuses);
   return sessions.map((session) => ({
     id: session.id,
     subject: session.subject,
@@ -680,11 +680,7 @@ export async function getLatestTaskEvaluation(taskId: string, userId: string): P
   wrapup: Record<string, unknown> | null;
   advisory?: ReplanAdvisory | null;
 } | null> {
-  const sessions = await teachingSessionRepository.listByUser(userId);
-  const target = sessions
-    .filter((session) => session.taskId === taskId && session.status === 'completed' && session.wrapup)
-    .sort((a, b) => (b.endTime?.getTime() || 0) - (a.endTime?.getTime() || 0))[0];
-
+  const target = await teachingSessionRepository.findLatestCompletedWithWrapup(userId, taskId);
   if (!target || !target.wrapup) {
     return null;
   }

@@ -113,22 +113,6 @@ export async function loadLiveData(force = false) {
      门闩（周窗 200 行样本）会把其余域整体后推同样时长——浏览器时间线实测执行日志页
      因此白等 ~1.8s。两批无数据依赖；「整体失败换错误页」的判定仍只看门闩两笔，
      后台域各自失败只落 liveFailures（局部降级语义不变）。 */
-  const entries = Object.entries(rest)
-  const background = Promise.all(
-    entries.map(async ([key, fn]) => {
-      if (liveDomainSkippable(key, force)) return
-      try {
-        await fn()
-        liveFetchAt[key] = Date.now()
-      } catch (e) {
-        liveFailures.value[key] = errMsg(e)
-        liveFailureRaw.value[key] = errRaw(e)
-      }
-    })
-  ).then(() => {
-    liveLoading.value = false
-  })
-
   const [spansResult, overviewResult] = await Promise.allSettled([
     spansSkippable ? Promise.resolve() : jobs.spans(),
     overviewSkippable ? Promise.resolve() : overview(),
@@ -157,7 +141,26 @@ export async function loadLiveData(force = false) {
     return
   }
 
-  // 关键域就绪即放行首屏；后台域已在并行推进
+  /* 关键域落定后才发起后台域（2026-12-16 性能）：SQLite 单连接下 12 个后台请求同时抢占
+     会让首屏 overview/spans 排队；现在先让首屏两笔跑完，再并行水合其余域与侧栏角标。
+     后台域仍并行，页面响应式填充，liveLoading 到全部结束才复位。 */
+  const entries = Object.entries(rest)
+  const background = Promise.all(
+    entries.map(async ([key, fn]) => {
+      if (liveDomainSkippable(key, force)) return
+      try {
+        await fn()
+        liveFetchAt[key] = Date.now()
+      } catch (e) {
+        liveFailures.value[key] = errMsg(e)
+        liveFailureRaw.value[key] = errRaw(e)
+      }
+    })
+  ).then(() => {
+    liveLoading.value = false
+  })
+
+  // 关键域就绪即放行首屏；后台域随后并行推进
   dataSource.value = 'live'
   void background
 }

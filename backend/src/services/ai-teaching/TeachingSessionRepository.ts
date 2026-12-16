@@ -17,6 +17,7 @@ import { simulatedNowOr } from '../../core/clock';
 import {
   commitTeachingMessages,
   hydrateTeachingSessionMessages,
+  loadTeachingMessagesForIds,
   appendTeachingMessages,
   TeachingMessageBaseStaleError,
   type TeachingMessageStoreClient
@@ -377,8 +378,12 @@ export class TeachingSessionRepository {
     return figures;
   }
 
-  async assertOwnership(sessionId: string, userId: string): Promise<TeachingSessionRecord> {
-    const session = await this.getById(sessionId);
+  async assertOwnership(
+    sessionId: string,
+    userId: string,
+    options: { light?: boolean } = {}
+  ): Promise<TeachingSessionRecord> {
+    const session = options.light ? await this.getByIdLight(sessionId) : await this.getById(sessionId);
     if (!session) {
       throw new Error('会话不存在');
     }
@@ -386,6 +391,40 @@ export class TeachingSessionRepository {
       throw new Error('无权访问此会话');
     }
     return session;
+  }
+
+  /** 只读状态/归属检查：不读 messages 大列、不水合消息子表（状态轮询等高频读点用）。 */
+  async getByIdLight(sessionId: string): Promise<TeachingSessionRecord | null> {
+    const row = await prisma.teaching_sessions.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true,
+        userId: true,
+        taskId: true,
+        learningPathId: true,
+        milestoneId: true,
+        subject: true,
+        topic: true,
+        taskType: true,
+        mode: true,
+        status: true,
+        teachingState: true,
+        wrapup: true,
+        advisory: true,
+        startTime: true,
+        endTime: true,
+        duration: true,
+        revision: true,
+        openKey: true,
+        operationId: true,
+        operationKind: true,
+        operationLeaseExpiresAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    if (!row) return null;
+    return mapRecord({ ...row, messages: null, knowledgeState: null });
   }
 
   /**
@@ -715,16 +754,45 @@ export class TeachingSessionRepository {
     });
   }
 
-  async listByUser(userId: string, limit: number = 50): Promise<TeachingSessionRecord[]> {
+  async listByUser(userId: string, limit: number = 50, statuses?: string[]): Promise<TeachingSessionRecord[]> {
     // 已知限制（L5）：固定 take 50，无分页；历史消息较多的用户只返回最近 50 条。
-    // 完整历史需引入游标/offset 分页，且需同步调整调用方（getSessionHistory / getLatestTaskEvaluation）。
+    // 完整历史需引入游标/offset 分页。
     const records = await prisma.teaching_sessions.findMany({
-      where: { userId },
+      where: {
+        userId,
+        ...(statuses && statuses.length ? { status: { in: statuses } } : {}),
+      },
       orderBy: { startTime: 'desc' },
       take: limit,
     });
+    const sessions = records.map(mapRecord);
+    // 批量水合消息子表：原先逐会话 findMany = N+1（50 会话最多 51 次查询，单连接 SQLite 下排队明显）。
+    const needHydration = sessions.filter((session) => session.messages.length === 0).map((session) => session.id);
+    if (needHydration.length) {
+      const hydrated = await loadTeachingMessagesForIds(needHydration);
+      for (const session of sessions) {
+        if (session.messages.length) continue;
+        const rows = hydrated.get(session.id);
+        if (rows && rows.length) session.messages = rows;
+      }
+    }
+    return sessions;
+  }
 
-    return Promise.all(records.map((record) => mapRecordHydrated(record, { lazy: true })));
+  /** 指定任务下最近一节已完成且带 wrapup 的会话：评估查询直接命中，避免拉取用户全部会话与消息。 */
+  async findLatestCompletedWithWrapup(userId: string, taskId: string): Promise<TeachingSessionRecord | null> {
+    const record = await prisma.teaching_sessions.findFirst({
+      where: { userId, taskId, status: 'completed', wrapup: { not: null } },
+      orderBy: [{ endTime: 'desc' }, { updatedAt: 'desc' }],
+    });
+    if (!record) return null;
+    const session = mapRecord(record);
+    if (session.messages.length === 0) {
+      const hydrated = await loadTeachingMessagesForIds([session.id]);
+      const rows = hydrated.get(session.id);
+      if (rows && rows.length) session.messages = rows;
+    }
+    return session;
   }
 
   async commitTurnState(

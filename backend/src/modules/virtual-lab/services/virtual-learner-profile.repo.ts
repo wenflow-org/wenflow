@@ -213,7 +213,8 @@ export function createVirtualLearnerProfile(args: { data: Prisma.virtual_learner
  * 标记在 `profile` JSON 里、没有独立列，故按 JSON 子串判定（不改 schema：本库客户端的
  * 迁移面受共享生成物约束，见 `prisma/schema.prisma` 的平台数据库说明）。
  */
-/** 列表页：实例 + 会话样本（50 条）+ 会话计数（范围见 INSTANCE_PROFILE_WHERE） */
+/** 列表页：实例 + 会话样本（20 条足供列表活跃/最近摘要与兼容字段）+ 会话计数（范围见 INSTANCE_PROFILE_WHERE）。
+ *  样本窗口从 50 收到 20：调用方只取前 3 条活跃/最近运行，其余会话样本仍携带 stageResults 大 JSON。 */
 export function listProfilesWithSessionSamples(skip: number, limit: number) {
   return prisma.virtual_learner_profiles.findMany({
     where: INSTANCE_PROFILE_WHERE,
@@ -245,7 +246,7 @@ export function listProfilesWithSessionSamples(skip: number, limit: number) {
           totalTasks: true
         },
         orderBy: { createdAt: 'desc' },
-        take: 50
+        take: 20
       },
       _count: {
         select: { sessions: true }

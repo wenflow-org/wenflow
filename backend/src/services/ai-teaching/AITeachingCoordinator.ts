@@ -277,8 +277,8 @@ export class AITeachingOrchestrator {
   }
 
 
-  async getSessionHistory(userId: string) {
-    return getSessionHistoryImpl(userId);
+  async getSessionHistory(userId: string, statuses?: string[]) {
+    return getSessionHistoryImpl(userId, statuses);
   }
 
   async getSessionDetail(sessionId: string, userId: string) {

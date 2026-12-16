@@ -187,12 +187,16 @@ export function useDfgEdges(options: DfgEdgeOptions) {
     return s ? s.name.replace(/ Skill$/, '') : key
   }
 
-  function renderEdges() {
+  /** remeasure=false 用于 hover / 数据族等只改样式不改布局的轻量重绘：
+      复用已缓存的几何与锚点，跳过对全部卡片/芯片/组行的 getBoundingClientRect 读取。 */
+  function renderEdges(remeasure = true) {
     const f = flow.value
     if (!f) return
-    /* 每次渲染先采一帧当前几何（2026-12-09）：渲染与量测同源，避免窗口缩放 / 页面 zoom
-       后连线继续用旧坐标。 */
-    if (!collectRects()) return
+    if (remeasure) {
+      /* 每次量测先采一帧当前几何（2026-12-09）：渲染与量测同源，避免窗口缩放 / 页面 zoom
+         后连线继续用旧坐标。 */
+      if (!collectRects()) return
+    }
     /* 折叠分组后叶子芯片可能一个都没渲染（默认态只剩组头），nodeRects 为空；
        此时组级连线仍然成立，不能按「没有芯片」提前退出。
        viewBox 同源：svg 用 preserveAspectRatio="none" 铺满内容层，只要 viewBox 与盒尺寸不同步
@@ -332,7 +336,7 @@ export function useDfgEdges(options: DfgEdgeOptions) {
   }
 
   function rerenderIfMeasured() {
-    if (nodeRects.value.size || groupRects.size) renderEdges()
+    if (nodeRects.value.size || groupRects.size) renderEdges(false)
   }
 
   return {
