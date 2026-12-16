@@ -262,10 +262,6 @@ html, body {
 }
 
 /* 暗色模式：组件级覆写（:root 已定义全局暗色变量，以下仅处理非 scoped 元素） */
-[data-theme='dark'] .v2-page .card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 10px 28px rgba(0, 0, 0, 0.25);
-}
-
 [data-theme='dark'] .v2-page .chart__empty {
   background: rgba(255, 255, 255, 0.03);
 }
@@ -411,9 +407,6 @@ html, body {
   background: #111212;
   color: #dadbdd;
 }
-[data-theme='dark'] .stage-card {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 16px 40px rgba(0, 0, 0, 0.3);
-}
 [data-theme='dark'] .checkpoint__option {
   background: var(--surface);
   border-color: var(--line);
@@ -515,11 +508,13 @@ html, body {
   color: var(--blue-deep);
 }
 
+/* 2026-12-16 1.2 一致性：C 端卡片统一平面白/炭灰底 + 1px solid var(--line)、0 阴影。
+   原 --shadow-sm 与暗色卡片投影一并撤除（卡片与弹层分离：阴影只留给弹层/模态/Toast）。 */
 .v2-page .card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 /* 进度条原语（原型 .wf-bar：6px 轨 / 蓝→青渐变填充 / --lg 8px）——页面共用 */

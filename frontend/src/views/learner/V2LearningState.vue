@@ -2095,7 +2095,8 @@ function loadGuidance() {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--shadow-sm);
+  /* 1.2 一致性：卡片 0 阴影（原 --shadow-sm 已撤）。 */
+  box-shadow: none;
 }
 /* 2026-09-27 死 CSS 清理：.card-head / .muted 模板已无对应元素（卡头统一走 band__head） */
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /

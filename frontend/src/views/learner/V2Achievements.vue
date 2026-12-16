@@ -327,8 +327,7 @@ onMounted(() => {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  /* 1.2：成就页卡片是平面 + 1px 边；全局 .v2-page .card 有 --shadow-sm，
-     这里必须显式清零（同权重 + 本 SFC 后载），否则契约测试只看本地规则会假绿。 */
+  /* 1.2：成就页卡片是平面 + 1px 边；显式清零阴影，防任何全局卡片投影命中本页。 */
   box-shadow: none;
 }
 

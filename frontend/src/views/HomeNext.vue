@@ -496,11 +496,12 @@ main {
   display: grid;
   gap: 0;
   /* 单卡聚焦（2026-11-30）：原来上下两张各自旋转的微缩卡，视觉上像两个独立浮层；
-     现在收成一张完整的产品卡——外层承担圆角/边框/弥散阴影，内部两段用分隔线分区。 */
+     现在收成一张完整的产品卡——外层承担圆角/边框，内部两段用分隔线分区。
+     2026-12-16 1.2 一致性：平面 1px solid var(--line)、0 阴影。 */
   background: var(--surface);
-  border: 1px solid var(--wf-card-border-soft);
+  border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
   padding: 12px;
 }
 .hn-stage__chat,
@@ -521,13 +522,13 @@ main {
   margin-top: 4px;
   padding-top: 16px;
 }
-/* 首屏之外的面板仍保持独立卡片语言（学习状态预览等） */
+/* 首屏之外的面板仍保持独立卡片语言（学习状态预览等）；1.2：平面 1px line + 0 阴影 */
 .hn-panel {
   background: var(--surface);
-  border: 1px solid var(--wf-card-border-soft);
+  border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
   padding: 18px;
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
 }
 .hn-stage__bar {
   display: flex;

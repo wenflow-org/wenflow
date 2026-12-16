@@ -810,15 +810,15 @@ onBeforeUnmount(() => {
 .pcard {
   position: relative;
   background: var(--surface);
-  /* 学习端材质（2026-11-30）：与后台 1px 发丝线拉开档位——边框压到 50% 透明度，
-     用低透明弥散阴影托出陈列感；圆角沿用 16px 卡片档。 */
-  border: 1px solid var(--wf-card-border-soft);
+  /* 2026-12-16 1.2 一致性：卡片统一平面 1px solid var(--line) + 0 阴影；
+     hover 只变边框色，不再投影/抬升。 */
+  border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
   padding: 16px;
   display: flex; flex-direction: column; gap: var(--wf-space-3);
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
   cursor: pointer;
-  transition: border-color var(--wf-duration-fast, 120ms) ease, box-shadow var(--wf-duration-fast, 120ms) ease;
+  transition: border-color var(--wf-duration-fast, 120ms) ease;
 }
 /* 宽屏多给 4px 呼吸；移动端档位在下方覆盖回 14/16 */
 @media (min-width: 1280px) {

@@ -410,3 +410,71 @@ describe('契约 1.2/1.3：控件单一化与数字排版（2026-12-16 核对）
     }
   });
 });
+
+describe('契约 1.2：卡片材质统一（2026-12-16 一致性）', () => {
+  it('学习端旧材质令牌退场：--wf-shadow-learn / --wf-card-border-soft 不再定义或引用', () => {
+    const tokens = stripComments(readFileSync(resolve(SRC, 'styles/tokens.css'), 'utf8'));
+    expect(tokens).not.toMatch(/^[ \t]*--wf-shadow-learn\s*:/m);
+    expect(tokens).not.toMatch(/^[ \t]*--wf-card-border-soft\s*:/m);
+    const hits: string[] = [];
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') visit(full);
+        } else if (/\.(vue|css|ts)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+          if (/var\(--wf-(?:shadow-learn|card-border-soft)\)/.test(stripComments(readFileSync(full, 'utf8')))) {
+            hits.push(full.slice(SRC.length + 1));
+          }
+        }
+      }
+    };
+    visit(SRC);
+    expect(hits, '仍在引用已退役学习端材质令牌：' + hits.slice(0, 6).join(', ')).toEqual([]);
+  });
+
+  it('C 端卡片统一：1px solid var(--line) + 0 阴影（学习台/状态/路径/详情/首页/认证/引导/目标对话/学习页）', () => {
+    const cards: Array<[string, string]> = [
+      ['views/learner/styles/v2.part-01.css', '.v2-page .card'],
+      ['views/learner/V2Dashboard.vue', '.card'],
+      ['views/learner/V2LearningState.vue', '.card'],
+      ['views/learner/V2LearningPaths.vue', '.pcard'],
+      ['views/learner/path-detail/styles/path-detail.part-01.css', ':is(.detail, .detail-portal) .card'],
+      ['views/HomeNext.vue', '.hn-stage'],
+      ['views/HomeNext.vue', '.hn-panel'],
+      ['views/learner/V2AuthLayout.vue', '.auth__card'],
+      ['views/learner/V2Onboarding.vue', '.ob__card'],
+      ['views/learner/goal-conversation/styles/goal-conversation.part-02.css', '.goal .panel'],
+      ['views/learner/goal-conversation/styles/goal-conversation.part-02.css', '.goal .chat'],
+      ['views/learner/learning/styles/V2LearningPage.part-02.css', '.learn .oscene'],
+      ['views/learner/learning/styles/V2LearningPage.part-05.css', '.learn .stage-card'],
+    ];
+    for (const [rel, sel] of cards) {
+      const rule = ruleBody(read(rel), sel, 'border');
+      const shadow = decl(rule, 'box-shadow');
+      expect(shadow === null || shadow === 'none', rel + ' ' + sel + ' 仍有卡片阴影: ' + shadow).toBe(true);
+      expect(decl(rule, 'border'), rel + ' ' + sel + ' 应为 1px solid var(--line)').toBe('1px solid var(--line)');
+    }
+    // 终态/手机档阶段卡、用户中心面板、设置状态条
+    for (const [rel, sel] of [
+      ['views/learner/learning/styles/V2LearningPage.part-06.css', '.learn .stage-card--terminal'],
+      ['views/learner/learning/styles/V2LearningPage.part-06.css', '.learn .stage-card'],
+    ]) {
+      const rule = ruleBody(read(rel), sel, 'box-shadow');
+      expect(decl(rule, 'box-shadow'), rel + ' ' + sel).toBe('none');
+    }
+    expect(read('components/user/CapabilityShell.vue')).not.toContain('box-shadow: var(--wf-shadow-xs)');
+    const status = ruleBody(read('views/user/Settings.vue'), '.settings-status');
+    expect(decl(status, 'box-shadow'), 'Settings .settings-status').toBeNull();
+  });
+
+  it('暗色模式不再为卡片补投影（卡片与浮层阴影分离）', () => {
+    const dark1 = stripComments(read('views/learner/styles/v2.part-01.css'));
+    expect(dark1).not.toContain("[data-theme='dark'] .v2-page .card");
+    expect(dark1).not.toContain("[data-theme='dark'] .stage-card");
+    const dark2 = stripComments(read('views/learner/styles/v2.part-02.css'));
+    for (const sel of ['ach-card:hover {', 'auth__card {', 'history__stat {', 'oscene {', 'pcard {']) {
+      expect(dark2, sel + ' 仍有暗色卡片投影').not.toContain("html[data-theme='dark'] ." + sel);
+    }
+  });
+});

@@ -33,10 +33,10 @@
 
 :is(.detail, .detail-portal) .card {
   background: var(--surface);
-  /* 学习端材质（2026-11-30）：与学习台/路径列表同档——弱化边框、弥散阴影。 */
-  border: 1px solid var(--wf-card-border-soft);
+  /* 2026-12-16 1.2 一致性：与学习台/路径列表同档——平面 1px solid var(--line) + 0 阴影。 */
+  border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
 }
 :is(.detail, .detail-portal) .kicker { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; letter-spacing: .06em; color: var(--blue-deep); }
 /* 状态标签（2026-11-06 §1 标签规范）：非点击类标签禁「全圆胶囊 + 大内边距」，

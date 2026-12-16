@@ -318,7 +318,7 @@ async function goGoal() {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片 */
-  box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
+  box-shadow: none; /* 1.2 一致性：平面卡片 0 阴影 */
   padding: 26px 30px 24px;
   text-align: center;
   animation: ob-card-in 0.65s cubic-bezier(0.16,1,0.3,1) both;

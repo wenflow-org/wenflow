@@ -1030,7 +1030,6 @@ const handleDeactivate = async () => {
   border: 1px solid var(--line, #e3e9f4);
   border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
-  box-shadow: var(--wf-shadow-raised);
   flex-wrap: wrap;
 }
 

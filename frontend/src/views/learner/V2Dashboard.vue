@@ -1248,11 +1248,11 @@ onMounted(() => {
 /* ---------- 卡片基座 ---------- */
 .card {
   background: var(--surface);
-  /* 学习端材质（2026-11-30）：弱化 1px 灰线框，改用低透明弥散阴影托层次；
-     后台继续用发丝线 + 平面，不与 C 端抢同一档质感。 */
-  border: 1px solid var(--wf-card-border-soft);
+  /* 2026-12-16 1.2 一致性：C 端卡片统一平面白/炭灰底 + 1px solid var(--line)、0 阴影；
+     原 2026-11-30 的「学习端弥散阴影」退出，与成就页/后台同一材质语言。 */
+  border: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--wf-shadow-learn);
+  box-shadow: none;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(14px * var(--mk-fs-scale)); }
 /* 进行中路径：一条紧凑横栏，宽屏最多 3 列（2026-11-29 用户走查：原 auto-fit 在 1440

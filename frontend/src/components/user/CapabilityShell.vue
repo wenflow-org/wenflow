@@ -229,8 +229,8 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  /* 批次 D「卡片 0 阴影」：.uc-card 本体已删投影，这层 raised 残留同步退役（显式平档） */
-  box-shadow: var(--wf-shadow-xs);
+  /* 批次 D「卡片 0 阴影」+ 2026-12-16 1.2 一致性：用户中心面板统一平面 0 阴影 */
+  box-shadow: none;
   backdrop-filter: none;
 }
 

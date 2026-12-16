@@ -12,7 +12,7 @@
   width: min(640px, 100%);
   border-bottom: 1px solid var(--line);
   border-radius: var(--wf-radius-xl);
-  box-shadow: var(--wf-shadow-raised);
+  box-shadow: none; /* 1.2 一致性：终态卡平面 0 阴影 */
   padding: 32px 28px;
 }
 .learn .stage-card h2 { margin: 0; font-size: calc(20px * var(--mk-fs-scale)); }
@@ -87,7 +87,7 @@
     padding: 24px 18px;
     border-radius: var(--wf-radius-overlay);
     border-bottom: 1px solid var(--line);
-    box-shadow: var(--wf-shadow-raised);
+    box-shadow: none; /* 1.2 一致性：手机档阶段卡平面 0 阴影 */
   }
   .learn .stage-card--loading {
     grid-template-columns: minmax(0, 1fr);

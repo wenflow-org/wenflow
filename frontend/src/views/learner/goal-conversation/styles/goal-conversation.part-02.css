@@ -32,7 +32,8 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
-  box-shadow: var(--shadow-sm);
+  /* 1.2 一致性：信息面板卡平面 0 阴影。 */
+  box-shadow: none;
   padding: 14px 16px;
   display: flex; flex-direction: column; gap: var(--wf-space-3);
   min-height: 0;
@@ -179,7 +180,8 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--wf-radius-overlay);
-    box-shadow: var(--shadow-sm);
+    /* 1.2 一致性：右侧对话流卡壳平面 0 阴影；气泡/浮层语义不变。 */
+    box-shadow: none;
   }
   /* AI 声明已在输入框正下方（.chat__under-hint），全断面对话流顶部不再重复 */
   /* 输入框正下方的合并元数据行：AI 声明 + 快捷键（+ ≥3500 字数计数）居中一行浅灰小字 */

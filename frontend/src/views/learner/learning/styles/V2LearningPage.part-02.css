@@ -95,7 +95,8 @@
   border: 1px solid var(--line);
   border-radius: var(--wf-radius-overlay);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  /* 1.2 一致性：开场卡平面 0 阴影。 */
+  box-shadow: none;
   display: grid; gap: 9px;
   flex: 0 0 auto;
 }

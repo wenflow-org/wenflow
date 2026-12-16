@@ -18,9 +18,10 @@ describe('课堂准备态：与正文同列的全高工作台', () => {
     expect(page).toMatch(/@media \(min-width: 1280px\) \{\s*\.learn__stage \{ max-width: 960px; \}/);
   });
 
-  it('状态卡吃满剩余高度，桌面贴底，手机恢复完整四边框', () => {
+  it('状态卡吃满剩余高度，桌面贴底，手机恢复完整四边框（平面 0 阴影）', () => {
     expect(page).toMatch(/\.stage-card \{[\s\S]*?flex: 1;[\s\S]*?width: 100%;[\s\S]*?align-content: center;/);
-    expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-card \{[\s\S]*?border-bottom: 1px solid var\(--line\);[\s\S]*?box-shadow: var\(--wf-shadow-raised\)/);
+    // 2026-12-16 1.2 一致性：阶段卡去投影，手机档同样只保留完整四边框。
+    expect(page).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.stage-card \{[\s\S]*?border-bottom: 1px solid var\(--line\);[\s\S]*?box-shadow: none;/);
     expect(page).toContain('.learn__stage--terminal { justify-content: center; align-items: center;');
   });
 
