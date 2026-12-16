@@ -104,7 +104,7 @@ const emit = defineEmits<{
   font-size: var(--mk-fs-micro);
   font-weight: 600;
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 .ld-copy:hover { text-decoration: underline; }
 .ld-copy:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }

@@ -398,7 +398,7 @@ onUnmounted(() => {
   .v2nav-topnav__link {
     display: flex; align-items: center; gap: 7px;
     min-height: 40px; padding: 0 12px;
-    border-radius: var(--mk-radius-pill);
+    border-radius: var(--wf-radius-pill);
     color: var(--muted);
     font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; text-decoration: none;
     white-space: nowrap;
@@ -462,7 +462,7 @@ onUnmounted(() => {
      只有屏幕的 4.7%，菜单里的字却已经按档位放大——按 --mk-fs-scale 同倍率放宽。 */
   min-width: calc(180px * var(--mk-fs-scale));
   padding: 6px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--mk-shadow-pop); /* 弹层档 */
@@ -501,7 +501,7 @@ onUnmounted(() => {
 .v2nav__menu-role {
   flex: none;
   padding: 1px 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   /* 12px 而不是 11px：仓库字号硬下沿 = 12（design:check 规则 16 / mobile:spec fonts），
      11px 会直接破门禁；紧凑感由 1px/6px 内衬与 4px 小圆角承担，不靠压字号 */
@@ -517,7 +517,7 @@ onUnmounted(() => {
   text-align: left;
   padding: 10px 12px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   font: inherit;
   font-size: calc(13px * var(--mk-fs-scale));
@@ -552,7 +552,7 @@ onUnmounted(() => {
   color: var(--red-ink) !important;
   border-top: 1px solid var(--line) !important;
   margin-top: 2px;
-  border-radius: 0 0 var(--mk-radius-md) var(--mk-radius-md) !important;
+  border-radius: 0 0 var(--wf-radius-md) var(--wf-radius-md) !important;
 }
 /* 窄屏顶栏：头像 44px 触控（已由基线保证），图标微缩 */
 @media (max-width: 1023.98px) {
@@ -590,7 +590,7 @@ onUnmounted(() => {
     gap: 3px;
     min-height: 48px;
     padding: 6px 2px 4px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     color: var(--muted);
     text-decoration: none;
     transition: background 0.14s ease, color 0.14s ease;

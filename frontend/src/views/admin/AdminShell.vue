@@ -466,7 +466,7 @@ onMounted(() => {
   width: min(560px, 100%);
   padding: 26px 30px 22px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-modal);
   /* 错误页出现时不弹跳，只做一次轻微的落位 */
@@ -500,7 +500,7 @@ onMounted(() => {
   flex: none;
   width: 40px;
   height: 40px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-red-bg);
   color: var(--mk-red);
 }
@@ -558,7 +558,7 @@ onMounted(() => {
   overflow: auto;
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-3);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

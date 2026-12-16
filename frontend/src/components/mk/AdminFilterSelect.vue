@@ -208,7 +208,7 @@ function onClearKeydown(e: KeyboardEvent) {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
   color: var(--mk-pill-active-fg);
   cursor: pointer;
@@ -220,7 +220,7 @@ function onClearKeydown(e: KeyboardEvent) {
   position: absolute;
   inset: 4px;
   z-index: -1;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
 }
 .afs__clear:hover::before {
@@ -238,7 +238,7 @@ function onClearKeydown(e: KeyboardEvent) {
   gap: var(--wf-space-3);
   padding: 8px 10px;
   white-space: normal;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 .afs__opt.is-active {
   background: var(--mk-btn-hover-bg);

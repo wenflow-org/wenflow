@@ -76,7 +76,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
   --soft: color-mix(in srgb, var(--mk-surface) 92%, var(--mk-ink));
 }
 .skel {
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: linear-gradient(
     100deg,
     var(--soft) 30%,
@@ -117,25 +117,25 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
 }
 .skel--badge {
   height: 24px; width: 80px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   flex: 0 0 auto;
 }
 .skel--pill {
   height: 36px; width: 120px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   flex: 0 0 auto;
 }
 .skel--card-hero {
   height: 200px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 .skel--card-side {
   height: 160px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 .skel--card-sm {
   height: 120px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 
 /* ---- rows（默认 lines 变体） ---- */
@@ -154,7 +154,7 @@ const widths = ['100%', '85%', '70%', '90%', '60%']
   display: grid;
   gap: 10px;
   padding: 16px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
 }

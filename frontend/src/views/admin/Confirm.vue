@@ -106,7 +106,7 @@ function confirm() {
   width: min(480px, 100%);
   padding: 0;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-modal);
   display: grid;
@@ -201,7 +201,7 @@ function confirm() {
 .mk-modal.mk-modal--confirm { z-index: var(--mk-z-confirm, 340); }
 .mk-btn {
   padding: 5px 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-line, #e1e8f2);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink, #1a2a44);

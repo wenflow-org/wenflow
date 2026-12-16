@@ -465,7 +465,7 @@ const ariaLabel = computed(() => {
   background: #ffffff;
   border: 1px solid var(--mk-line);
   /* 嵌入式图面 = 次级面板档 12 */
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   overflow-x: auto;
 }
 .teaching-figure__canvas {
@@ -489,7 +489,7 @@ const ariaLabel = computed(() => {
   top: 8px;
   right: 10px;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: rgba(15, 23, 42, 0.06);
   color: #6b7280;
   font-size: var(--mk-fs-micro);
@@ -606,7 +606,7 @@ const ariaLabel = computed(() => {
   overflow: auto;
   /* 放大层 = 模态弹层 → 卡片·弹层档 16；纸面 #ffffff 同上（教具纸，保留登记） */
   background: #ffffff;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   cursor: default;
 }
 .figure-zoom__canvas--visual {
@@ -624,7 +624,7 @@ const ariaLabel = computed(() => {
   right: 20px;
   padding: 6px 14px;
   border: 1px solid rgba(255, 255, 255, 0.4);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: rgba(15, 23, 42, 0.6);
   color: #fff;
   /* 放大层按钮是 UI 文本（不在 SVG 坐标内），随用户侧字级倍率放大 */

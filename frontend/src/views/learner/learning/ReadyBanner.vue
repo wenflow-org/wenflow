@@ -34,7 +34,7 @@ defineEmits<{ (e: 'action'): void }>();
   padding: 9px 12px;
   display: flex; align-items: center; gap: var(--wf-space-3);
   border: 1px solid color-mix(in srgb, var(--green) 32%, var(--line));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--green) 7%, var(--surface));
   flex: 0 0 auto;
 }

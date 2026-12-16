@@ -1399,7 +1399,7 @@ useEscape(
   .skd-metric-band .mk-kpi-grid {
     gap: 0;
     border: 1px solid var(--mk-line);
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     background: var(--mk-surface);
     overflow: hidden;
   }

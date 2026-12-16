@@ -336,7 +336,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 }
 .exec-drawer__test {
   padding: 1px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-3);
 }
 /* 事实条：栅格与省略行为全部由 .mk-facts--wide 提供（2026-12-09 抽屉审计）。
@@ -365,7 +365,7 @@ async function copy(value: string | null | undefined, key: string, label: string
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-muted);
   cursor: pointer;
@@ -393,7 +393,7 @@ async function copy(value: string | null | undefined, key: string, label: string
 .exec-drawer__error-line {
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-red-bg);
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);
@@ -422,7 +422,7 @@ async function copy(value: string | null | undefined, key: string, label: string
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
   border-left: 3px solid var(--mk-green);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
 }
 .exec-attempt--fail { border-left-color: var(--mk-red); }

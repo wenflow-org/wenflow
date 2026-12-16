@@ -6,7 +6,7 @@
   color: var(--amber-ink);
   background: color-mix(in srgb, var(--wf-color-warning) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--wf-color-warning) 20%, transparent);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   margin-top: 6px; margin-bottom: 8px;
 }
 .learn .msg__chip--confuse svg { flex: none; }
@@ -32,7 +32,7 @@
   max-height: 440px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
   /* 原 0 16px 40px rgba(190,92,26,.14) 是橙色染色投影：按三档中性档改用 overlay
      （悬浮抽屉本就该压住滚动内容，不靠颜色分层）。 */
   box-shadow: var(--wf-shadow-overlay);
@@ -106,12 +106,12 @@
 .learn .peerdock__bubble {
   max-width: 100%; padding: 9px 12px;
   font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6;
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl); /* 圆角阶梯：卡片/弹层 + 内芯尾角 */
   background: color-mix(in srgb, var(--blue) 6%, var(--surface)); color: var(--ink);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
 }
 .learn .peerdock__msg--me .peerdock__bubble {
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   /* 实色 --blue（原 var(--blue,·)→var(--blue-deep,·) 渐变退役；--blue 挂在 :root，无需 fallback） */
   background: var(--blue);
   color: var(--text-on-primary); border: 0;
@@ -141,7 +141,7 @@
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.5; color: var(--blue-deep);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -162,7 +162,7 @@
 .learn .peerdock__input input {
   flex: 1; min-width: 0; height: 38px; padding: 0 12px;
   font: inherit; font-size: calc(13px * var(--mk-fs-scale));
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   outline: none;
   background: var(--surface);
   color: var(--ink);
@@ -178,7 +178,7 @@
   width: 32px; height: 32px; padding: 0;
   display: grid; place-items: center;
   /* 2026-12-16 设计契约：发送是主操作，走 8px 控件档（不再 32 圆形图标钮）。 */
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   color: var(--text-on-primary); background: var(--blue);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -196,7 +196,7 @@
   position: fixed; right: 22px; bottom: 22px; z-index: 59;
   min-width: 52px; height: 52px; padding: 0 14px 0 12px;
   /* 2026-12-16 设计契约：52px 带文字标签的悬浮操作钮属操作按钮档 → 8px；小圆形纯图标钮才保留 50%。 */
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: var(--blue);
   /* 原 0 14px 32px rgba(239,125,31,.4) 橙色发光改为 overlay 中性档：
      FAB 常驻压在滚动内容之上，确实需要抬升才能读出来，这是规范允许的例外；
@@ -223,7 +223,7 @@
   transform: translateY(-50%);
   max-width: 190px;
   padding: 6px 10px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   box-shadow: var(--wf-shadow-raised);
@@ -249,7 +249,7 @@
   .learn .peerdock {
     left: 10px; right: 10px; bottom: 8px; width: auto; z-index: 80;
     max-height: 64dvh;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   /* 移动端伴学面板收密度（2026-11-20 用户反馈「UI 太大」）：
@@ -281,7 +281,7 @@
     min-height: 44px; padding: 0 14px;
     /* 同卡同色系（2026-11-06 走查）：小测卡已全部转蓝，这颗「问伴学」不再单独用紫 */
     border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
     background: transparent; color: var(--blue-deep);
     font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   }
@@ -313,7 +313,7 @@
   margin: 8px 0 0;
   background: #182338;
   color: #d6e4ff;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 12px 14px;
   font-family: var(--mk-mono);
   font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6;
@@ -342,7 +342,7 @@
 .learn .kp-btn {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 40px; padding: 0 16px;
-  border-radius: var(--mk-radius-md); border: 1px solid transparent;
+  border-radius: var(--wf-radius-md); border: 1px solid transparent;
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer; transition: transform 0.15s ease, background 0.15s ease;
 }
@@ -378,7 +378,7 @@
   width: 100%;
   text-align: left;
   padding: 9px 12px;
-  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：面板 */
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -427,7 +427,7 @@
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   display: grid; gap: 6px;
 }
 .learn .checkpoint--attention {
@@ -444,14 +444,14 @@
 .learn .checkpoint__skip {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint);
   padding: 4px 6px; margin-right: -6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   cursor: pointer;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .checkpoint__skip:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .learn .checkpoint__skip:active:not(:disabled) { transform: scale(0.98); }
 .learn .checkpoint__head strong { font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.5; }
-.learn .checkpoint__head code { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale)); }
+.learn .checkpoint__head code { background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep); padding: 1px 6px; border-radius: var(--wf-radius-sm); font-size: calc(12.5px * var(--mk-fs-scale)); }
 /* 标签是纯文字（原型 .wf-checkpoint__label 不做胶囊），蓝字 + 字距 */
 .learn .checkpoint__voided {
   margin: 6px 0 0;
@@ -465,7 +465,7 @@
 }
 .learn .checkpoint__input {
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 10px 12px;
   /* 学生答题写的是自然语言，跟全站正文；等宽只给代码/ID */
   font-family: var(--mk-sans);

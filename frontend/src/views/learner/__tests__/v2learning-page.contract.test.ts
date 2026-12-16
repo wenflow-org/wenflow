@@ -505,7 +505,7 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     expect(has(follows, /flex-wrap:\s*wrap/)).toBe(true);
     expect(has(follows, /flex-direction:\s*column/), '又变回竖排长条了').toBe(false);
     const follow = ruleOf('.peerdock__follow');
-    expect(has(follow, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(follow, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
     expect(has(follow, /padding:\s*4px 10px/)).toBe(true);
     expect(source, '缺 ↳ 前缀，追问又读成消息气泡').toContain(".peerdock__follow::before { content: '↳'");
   });
@@ -514,7 +514,7 @@ describe('伴学浮窗「问流伴学」：去掉重复标签，控件与主界�
     const send = ruleOf('.peerdock__send');
     expect(has(send, /width:\s*32px/)).toBe(true);
     expect(has(send, /height:\s*32px/)).toBe(true);
-    expect(has(send, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(send, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
     const input = ruleOf('.peerdock__input');
     expect(has(input, /align-items:\s*center/)).toBe(true);
     /* 发送键必须是输入条的直接子节点（外挂椭圆文字钮已退役） */
@@ -689,7 +689,7 @@ describe('顶栏：四种长相收成一套 32/8 控件', () => {
     expect(texts.map((c) => (c as unknown as { content?: string }).content).join('').trim()).toBe('');
     const rule = ruleOf('.learn__back');
     expect(has(rule, /width:\s*32px/)).toBe(true);
-    expect(has(rule, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(rule, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
   });
 
   it('标题左侧有细竖线（与返回钮分开）', () => {
@@ -701,7 +701,7 @@ describe('顶栏：四种长相收成一套 32/8 控件', () => {
     for (const sel of ['.learn__kpbtn', '.learn__finishbtn']) {
       const rule = ruleOf(sel);
       expect(has(rule, /height:\s*32px/), `${sel} 没收到 32 高`).toBe(true);
-      expect(has(rule, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/), `${sel} 还是圆胶囊`).toBe(true);
+      expect(has(rule, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/), `${sel} 还是圆胶囊`).toBe(true);
     }
     const menu = source.slice(source.indexOf('.learn__head-right .imm-menu__btn {'));
     expect(has(menu.slice(0, menu.indexOf('}')), /width:\s*32px/)).toBe(true);
@@ -725,7 +725,7 @@ describe('快捷选项：横排短签，不再是满宽长条', () => {
     const reply = ruleOf('.reply');
     expect(has(reply, /width:\s*fit-content/)).toBe(true);
     expect(has(reply, /min-height:\s*32px/)).toBe(true);
-    expect(has(reply, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(reply, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
     expect(stripComments(source), '蓝点前缀已撤').not.toContain('.reply::before');
   });
 });
@@ -751,7 +751,7 @@ describe('对话流：用户气泡保持品牌蓝、左缘只有一条线', () =
 
   it('卡点签是 6px 小方签并带图标', () => {
     const chip = ruleOf('.msg__chip--confuse');
-    expect(has(chip, /border-radius:\s*(?:6px|var\(--mk-radius-sm\))/)).toBe(true);
+    expect(has(chip, /border-radius:\s*(?:6px|var\(--wf-radius-sm\))/)).toBe(true);
     const chipNodes = all(root as TplNode, (n) => hasClass(n, 'msg__chip--confuse'));
     expect(chipNodes.length).toBe(1);
     expect(all(chipNodes[0], (n) => n.tag === 'svg').length, '卡点签缺前置图标').toBe(1);
@@ -769,7 +769,7 @@ describe('小测卡：蓝色系 + 紧凑', () => {
   it('选项压到 36 高 / 8px 圆角', () => {
     const option = ruleOf('.checkpoint__option');
     expect(has(option, /min-height:\s*36px/)).toBe(true);
-    expect(has(option, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(option, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
   });
 
   it('「跳过」收进头部（不再与提交并排占一行）', () => {
@@ -802,7 +802,7 @@ describe('输入区细节', () => {
     const send = ruleOf('.composer__send');
     expect(has(send, /width:\s*32px/)).toBe(true);
     expect(has(send, /height:\s*32px/)).toBe(true);
-    expect(has(send, /border-radius:\s*(?:8px|var\(--mk-radius-md\))/)).toBe(true);
+    expect(has(send, /border-radius:\s*(?:8px|var\(--wf-radius-md\))/)).toBe(true);
     expect(source, '停止态只换底色，不另设尺寸').not.toMatch(/\.composer__send--stop\s*\{[^}]*width:/);
   });
 });

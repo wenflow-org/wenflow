@@ -243,7 +243,7 @@ onMounted(load)
 .session-feedback {
   padding: 24px 28px;
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--bg-surface);
   color: var(--text-primary);
 }
@@ -270,7 +270,7 @@ onMounted(load)
 
 .session-feedback__saved {
   padding: 5px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--color-success-bg);
   color: var(--color-success);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -316,7 +316,7 @@ onMounted(load)
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: none;
   color: var(--border-default);
   cursor: pointer;
@@ -373,7 +373,7 @@ onMounted(load)
      是 15/12px，同一组选项两个字号。显式声明后两组都落在 13px（与 legend 13px 同级） */
   font-size: calc(13px * var(--mk-fs-scale));
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -402,7 +402,7 @@ onMounted(load)
   font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 600;
   border: 1px solid var(--border-default);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -472,7 +472,7 @@ onMounted(load)
   box-sizing: border-box;
   padding: 5px 11px;
   border: none;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--bg-surface);
   color: var(--text-primary);
   box-shadow: 0 0 0 1px var(--border-default) inset;
@@ -522,7 +522,7 @@ onMounted(load)
   font-size: calc(14px * var(--mk-fs-scale));
   border: 1px solid transparent;
   /* 2026-12-16 设计契约：提交反馈是主操作 → 8px 控件档（各断点原就已是 md）。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: all var(--transition-fast);
 }
 
@@ -603,7 +603,7 @@ onMounted(load)
     height: 36px;
     padding: 0 16px;
     font-size: calc(13px * var(--mk-fs-scale));
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
   }
 }
 
@@ -662,7 +662,7 @@ onMounted(load)
   .session-feedback__actions .feedback-btn {
     width: 100%;
     height: 44px;
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
     font-size: calc(13px * var(--mk-fs-scale));
   }
 }

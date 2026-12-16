@@ -179,7 +179,7 @@ const colsSummary = computed(() => {
   justify-content: flex-end;
   gap: var(--wf-space-1);
   min-width: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 0;
   background: transparent;
   padding: 0;
@@ -210,7 +210,7 @@ const colsSummary = computed(() => {
   width: max-content;
   align-items: flex-end;
   padding: 0 3px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font-weight: 700;
@@ -249,7 +249,7 @@ const colsSummary = computed(() => {
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  border-radius: var(--mk-radius-sm) var(--mk-radius-sm) 0 0;
+  border-radius: var(--wf-radius-sm) var(--wf-radius-sm) 0 0;
   background: color-mix(in srgb, var(--mk-line) 42%, transparent);
 }
 /* 历史日 = 克制的浅灰蓝；今日 / 悬停列 = 主蓝。颜色走变量，避免整列染底 */
@@ -262,7 +262,7 @@ const colsSummary = computed(() => {
 .ovbars__bar {
   position: relative;
   z-index: 1;
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xs) 0 0;
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xs) 0 0;
   /* 历史日原 55% 蓝对白卡只有 2.41:1（2026-12-13 对比度复核），抬到 75%（3.30:1）；
      今日柱仍是 full 蓝 4.93:1，靠明度差继续突出。 */
   background: var(--ovbars-bar-bg, color-mix(in srgb, var(--mk-blue) 75%, var(--mk-surface-3)));

@@ -110,10 +110,10 @@ const vp = reactive(props.vp)
 .lsm { display: grid; gap: var(--wf-space-2); }
 .lsm__label { font-size: var(--mk-fs-micro); color: var(--mk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lsm__track {
-  display: block; height: 4px; border-radius: var(--mk-radius-pill);
+  display: block; height: 4px; border-radius: var(--wf-radius-pill);
   background: var(--mk-minibar-bg); overflow: hidden;
 }
-.lsm__track i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: var(--mk-blue); }
+.lsm__track i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: var(--mk-blue); }
 .lsm__track i[data-tone='ok'] { background: var(--mk-green); }
 .lsm__track i[data-tone='warn'] { background: var(--mk-amber); }
 .lsm__track i[data-tone='bad'] { background: var(--mk-red); }
@@ -144,7 +144,7 @@ const vp = reactive(props.vp)
 /* 特征标签（原型 .chip 词汇：胶囊描边 + surface 底 + muted 字） */
 .vp-trait {
   padding: 4px 11px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   color: var(--mk-muted);
@@ -155,7 +155,7 @@ const vp = reactive(props.vp)
   display: grid;
   gap: var(--wf-space-1);
   padding: 12px 14px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-blue-bg);
 }
 .vp-goal span { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 700; }

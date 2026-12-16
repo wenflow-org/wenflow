@@ -32,7 +32,7 @@
   list-style: none;
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   transform-origin: top center;
   animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
@@ -47,7 +47,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
   cursor: pointer;
@@ -91,7 +91,7 @@
   /* 右内衬 8px：箭头不再需要给原生 select 的 1.75em 留位 */
   padding: 0 8px 0 11px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;

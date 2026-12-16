@@ -11,7 +11,7 @@
   flex: 0 1 auto;
   width: min(640px, 100%);
   border-bottom: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--wf-shadow-raised);
   padding: 32px 28px;
 }
@@ -85,7 +85,7 @@
   /* 手机档状态卡回到卡片的四边完整描边；桌面才是贴底的工作台面板 */
   .learn .stage-card {
     padding: 24px 18px;
-    border-radius: var(--mk-radius-modal);
+    border-radius: var(--wf-radius-overlay);
     border-bottom: 1px solid var(--line);
     box-shadow: var(--wf-shadow-raised);
   }
@@ -110,7 +110,7 @@
   .learn .oscene__restart { padding: 4px 0; }
   .learn__stage { padding: 28px 16px; }
   .learn .finish { padding: 16px; }
-  .learn .finish__card { padding: 20px; border-radius: var(--mk-radius-modal); }
+  .learn .finish__card { padding: 20px; border-radius: var(--wf-radius-overlay); }
   /* 结算浮层与门禁提示：窄屏留边收窄；门禁动作行换到第二行，标题/原因不被按钮挤成竖排 */
   .learn .settle { padding: 14px; }
   .learn .settle__card { padding: 20px 18px; }
@@ -277,7 +277,7 @@
   align-items: center;
   gap: var(--wf-space-1);
   padding: 3px 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   color: var(--faint);
   font-size: calc(12px * var(--mk-fs-scale));
   line-height: 1.2;
@@ -327,7 +327,7 @@
   min-height: 28px;
   padding: 3px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -355,7 +355,7 @@
   min-height: 28px;
   padding: 0 9px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--surface);
   color: var(--muted);
   font-size: calc(11.5px * var(--mk-fs-scale));
@@ -423,7 +423,7 @@
   max-height: calc(88vh / var(--vp-zoom, 1));
   overflow: hidden;
   background: var(--surface);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 .boardmodal__head {
@@ -456,7 +456,7 @@
   padding: 0;
   border: 1px solid var(--line);
   /* 控件档 8px：与全站按钮同圆角（此前是胶囊，弹窗里孤一颗） */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--muted);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -471,7 +471,7 @@
 .learn .oscene__anchor {
   margin: 8px 0 10px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
 }
@@ -502,7 +502,7 @@
   width: 100%;
   margin-top: 8px;
   padding: 9px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
   color: var(--ink);
@@ -538,7 +538,7 @@
   align-items: center;
   height: 24px;
   padding: 0 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -563,7 +563,7 @@
   height: 26px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 40%, var(--line));
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
   color: var(--amber, #b45309);
   font: inherit;
@@ -599,7 +599,7 @@
   padding: 20px 14px;
   text-align: center;
   border: 1px dashed var(--line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale));
 }
@@ -614,7 +614,7 @@
 }
 .learn .boardrail__quiz-btn {
   padding: 4px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--blue-deep);
@@ -625,7 +625,7 @@
 .learn .msg--pulse {
   outline: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
   outline-offset: 4px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   transition: outline-color 0.3s ease;
 }
 

@@ -810,7 +810,7 @@ defineExpose({ refresh, openPull, openHostPull, openAdd: onPullAdd, testModelByI
 /* 通道类型：平台内置 / 自建通道 */
 .mpp-type {
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

@@ -191,7 +191,7 @@ function resetToDefault() {
   gap: 2px;
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   transform-origin: top right;
   animation: mk-pop-in var(--mk-dur-fast) var(--mk-ease-out);
@@ -212,7 +212,7 @@ function resetToDefault() {
   align-items: center;
   gap: var(--wf-space-2);
   padding: 6px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   cursor: pointer;
@@ -245,7 +245,7 @@ function resetToDefault() {
   border: 0;
   background: transparent;
   padding: 6px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border-top: 1px dashed var(--mk-line);
   font: inherit;
   font-size: var(--mk-fs-micro);

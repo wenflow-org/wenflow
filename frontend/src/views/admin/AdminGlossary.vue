@@ -465,7 +465,7 @@ onMounted(() => {
   gap: var(--wf-space-1);
   padding: 4px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   text-decoration: none;
@@ -499,7 +499,7 @@ onMounted(() => {
   gap: 3px;
   align-content: start;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
 }
 .mg__term-name { font-size: var(--mk-fs-body); font-weight: 700; color: var(--mk-ink); display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
@@ -528,7 +528,7 @@ onMounted(() => {
 /* 出处 chip 在浅蓝底上：--mk-blue 只有 4.39:1，改 accent-deep（亮色 5.68 / 暗色自动翻转） */
 .mg__term-where { font-style: normal; color: var(--mk-accent-deep); }
 /* 命中高亮：只加底色不改字号，命中词在标题与描述里都看得出位置 */
-.mg__hl { background: var(--mk-amber-bg); color: inherit; border-radius: var(--mk-radius-xs); }
+.mg__hl { background: var(--mk-amber-bg); color: inherit; border-radius: var(--wf-radius-xs); }
 /* 空态里的动作并排（MkEmptyState 的默认插槽排在说明之后） */
 .mg__empty-actions {
   display: flex;

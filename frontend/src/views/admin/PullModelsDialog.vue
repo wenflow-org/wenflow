@@ -580,7 +580,7 @@ defineExpose({ openWith, isOpen: () => open.value })
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
 }
 .pmd-row {
   display: grid;

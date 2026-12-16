@@ -605,7 +605,7 @@ onMounted(load)
 .note {
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

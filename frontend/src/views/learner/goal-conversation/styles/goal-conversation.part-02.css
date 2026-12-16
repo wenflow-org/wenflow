@@ -31,7 +31,7 @@
 .goal .panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   box-shadow: var(--shadow-sm);
   padding: 14px 16px;
   display: flex; flex-direction: column; gap: var(--wf-space-3);
@@ -57,7 +57,7 @@
   display: flex;
   /* 面板内容溢出时 flex 子项默认会被压扁：进度条必须锁死 6px，否则整条高度塌成 0 */
   flex: 0 0 6px;
-  height: 6px; border-radius: var(--mk-radius-pill);
+  height: 6px; border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 55%, transparent);
   overflow: hidden;
 }
@@ -75,7 +75,7 @@
   position: relative;
   display: grid; grid-template-columns: 16px 1fr; gap: 9px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--ink) 4%, var(--surface));
 }
 .goal .field__mark {
@@ -126,7 +126,7 @@
   display: flex; align-items: center; gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint);
 }
 .goal .todo__o { flex: none; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1; opacity: .8; }
@@ -178,7 +178,7 @@
   .goal .chat {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--mk-radius-modal);
+    border-radius: var(--wf-radius-overlay);
     box-shadow: var(--shadow-sm);
   }
   /* AI 声明已在输入框正下方（.chat__under-hint），全断面对话流顶部不再重复 */
@@ -217,7 +217,7 @@
   min-height: 30px; padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface)); color: var(--blue-deep);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -269,7 +269,7 @@
 html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk-blue-hover); }
 .goal .chat__clear {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); cursor: pointer;
-  padding: 4px 8px; border-radius: var(--mk-radius-sm);
+  padding: 4px 8px; border-radius: var(--wf-radius-sm);
   transition: color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out);
 }
 .goal .chat__clear:hover { color: var(--red-ink); background: color-mix(in srgb, var(--red) 8%, transparent); }
@@ -302,7 +302,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   min-height: 36px; padding: 0 13px;
   border: 1px solid var(--line);
   /* 2026-12-16 设计契约：回到底部是按钮 → 8px 控件档。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   color: var(--muted);
@@ -344,7 +344,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   /* 原型 .wf-msg--me p：右上 4px 圆角 + 实色蓝底（蓝渐变与 24% 蓝色投影已退役） */
   background: var(--blue);
   color: var(--text-on-primary);
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   white-space: pre-wrap;
 }
 /* 用户消息编辑按钮（hover 显示；触屏常显） */
@@ -360,7 +360,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   display: inline-grid; place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -387,7 +387,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
 .goal .msg__edit-input {
   width: 100%;
   border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   padding: 9px 12px;
   font: inherit; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6;
   color: var(--ink);
@@ -406,7 +406,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
   min-height: 30px; padding: 0 12px;
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   /* 8px 控件圆角（2026-11-06 审计 §1）：编辑动作是紧凑内嵌按钮，不是全圆胶囊 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -430,7 +430,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
      2026-11-18：行高回到 1.68（用户走查 1.6–1.75 档），长回复不再压成字墙 */
   padding: 12px 14px;
   font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.68;
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片/弹层 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片/弹层 */
   background: var(--surface); color: var(--ink);
 }
 /* AI 气泡（原型 .wf-msg--ai p）：白面 + 发丝线 + 左上 5px + shadow-sm，
@@ -452,7 +452,7 @@ html[data-theme='dark'] .goal .stage-nav__item--current i { background: var(--mk
 .goal .msg__bubble--html code {
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
-  padding: 1px 6px; border-radius: var(--mk-radius-sm);
+  padding: 1px 6px; border-radius: var(--wf-radius-sm);
   font-size: calc(12.5px * var(--mk-fs-scale));
 }
 /* 流式渐进渲染气泡：末尾光标提示仍在生成 */

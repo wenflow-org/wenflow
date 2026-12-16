@@ -186,14 +186,14 @@ const emit = defineEmits<{
   flex: 0 0 56px;
   width: 56px;
   height: 4px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-minibar-bg);
   overflow: hidden;
 }
 .ld-metric__bar > i {
   display: block;
   height: 100%;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   /* 微条不再跟着状态上色：低掌握度用红、其余统一中性蓝（单色锚点，不做三色交通灯） */
   background: var(--mk-blue);
   transition: width 0.15s ease;

@@ -1,6 +1,6 @@
 /* 分片来源：frontend/src/styles/mk-primitives.css（拆分前原始顺序段；Admin 共享原语（mk-primitives）） */
 
-.sbl__sw { width: 10px; height: 10px; border-radius: var(--mk-radius-xs); flex: none; }
+.sbl__sw { width: 10px; height: 10px; border-radius: var(--wf-radius-xs); flex: none; }
 .sbl__name { color: var(--mk-muted); }
 .sbl__n { font-weight: 700; font-variant-numeric: tabular-nums; }
 /* min-height 24：分布条图例是可点筛选入口，实测只有 23px 高（14px 字号 × 行高），
@@ -54,7 +54,7 @@
      7px 时内容盒只剩 16px，比行盒矮 3.6px，Chrome 对 select 的原生文本渲染会
      裁掉字形下缘——2026-10-22 用户截图「筛选里面的字体显示不全」即此。 */
   padding: 5px 11px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   color: var(--mk-ink);
@@ -134,7 +134,7 @@
      与同排被撑高的按钮差一头。 */
   height: var(--mk-ctrl-h);
   padding: 0 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font: inherit;
   font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
@@ -173,7 +173,7 @@ html[data-theme='dark'] .mk-pill--active {
   /* 与胶囊的 gap 4px 相加 = 视觉 6px。此前胶囊非 flex，靠 margin 单独让位 */
   margin-left: 2px;
   padding: 0 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface-3);
   color: var(--mk-muted);
   font-size: var(--mk-admin-fs-aux);
@@ -307,7 +307,7 @@ html[data-theme='dark'] .mk-card__note { color: var(--mk-muted); }
   cursor: pointer;
   padding: 4px 8px;
   margin-left: -8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   width: fit-content;
   transition: background 0.12s ease;
 }
@@ -323,7 +323,7 @@ html[data-theme='dark'] .mk-card__note { color: var(--mk-muted); }
   font-size: var(--mk-admin-fs-body);
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -403,7 +403,7 @@ html[data-theme='dark'] .mk-link,
   background: transparent;
   color: var(--mk-faint);
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   transition: background 0.12s, color 0.12s;
 }
 .mk-icon-btn:hover { background: var(--mk-hover-surface); color: var(--mk-blue, #2f6ae0); }
@@ -423,7 +423,7 @@ html[data-theme='dark'] .mk-link,
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--mk-code-border);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-code-bg);
   color: var(--mk-code-fg);
   font: 11px/1.6 var(--mk-mono);
@@ -519,7 +519,7 @@ html[data-theme='dark'] .mk-link,
   width: 66px;
   height: 66px;
   margin-bottom: 8px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
   color: var(--mk-blue-text);
   display: grid;
@@ -536,7 +536,7 @@ html[data-theme='dark'] .mk-link,
   min-height: 32px;
   padding: 5px 14px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-blue-fill, #2f6ae0);
   color: var(--mk-on-fill);
   font: inherit;

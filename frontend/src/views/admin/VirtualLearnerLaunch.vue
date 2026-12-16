@@ -291,7 +291,7 @@ defineExpose({ open })
   color: var(--mk-ink);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   cursor: pointer;
 }
 .vl-story-option:hover { background: var(--mk-hover-surface); }

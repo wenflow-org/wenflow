@@ -534,7 +534,7 @@ async function doImport() {
   justify-items: center;
   padding: 24px 16px;
   border: 1px dashed var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface-2);
   cursor: pointer;
   text-align: center;
@@ -559,7 +559,7 @@ async function doImport() {
   margin: 6px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);
@@ -584,7 +584,7 @@ async function doImport() {
   padding: 12px 16px;
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   box-shadow: var(--mk-shadow-sm);
 }
 .ci-actionbar__summary { font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
@@ -607,7 +607,7 @@ async function doImport() {
   gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font: inherit;
@@ -621,7 +621,7 @@ async function doImport() {
 .ci-pcard {
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
 }
 .ci-pcard.is-error { border-color: color-mix(in srgb, var(--mk-red) 45%, var(--mk-line)); }

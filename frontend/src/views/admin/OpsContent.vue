@@ -809,7 +809,7 @@ defineExpose({ reload: () => void reload(true) })
   align-items: center;
   gap: var(--wf-space-2);
   padding: 12px 14px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid color-mix(in srgb, var(--mk-red) 35%, var(--mk-line));
   background: var(--mk-surface);
 }

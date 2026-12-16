@@ -2301,7 +2301,7 @@ function stepHue(step: FlowStep): string {
   width: 200px;
   height: var(--dfg-ctl-h);
   padding: 0 26px 0 10px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm);
   font: inherit; font-size: var(--mk-fs-micro);
   background: var(--mk-graph-field);
   outline: none;
@@ -2654,7 +2654,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   position: relative; z-index: 2;
   border: 1px solid var(--mk-line);
   border-top: 2px solid var(--mk-role-base);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   padding: 12px 14px 14px;
   transition: border-color 0.15s ease;
@@ -2667,7 +2667,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 .dfg-gate__head { display: flex; align-items: center; gap: 9px; }
 .dfg-gate__icon {
   width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
-  border-radius: var(--mk-radius-sm); color: var(--mk-graph-on-accent); font-size: var(--mk-fs-micro); font-weight: 800; flex-shrink: 0;
+  border-radius: var(--wf-radius-sm); color: var(--mk-graph-on-accent); font-size: var(--mk-fs-micro); font-weight: 800; flex-shrink: 0;
   /* 2026-09-27 admin 走查：白字压 --hz 实心底最低仅 3.74:1（path 青 #0d9488）<4.5:1，
      底色混入 --mk-ink 加深为同色相深档（白字对青升到约 5.6:1、最差的琥珀约 5.0:1，白字本身不动） */
   background: color-mix(in srgb, var(--hz) 70%, var(--mk-ink));
@@ -2689,7 +2689,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
    去哪一端由卡题的「入口/出口 · 阶段名」本文与 title 说明。 */
 .dfg-gate__count {
   flex-shrink: 0; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted);
-  background: var(--mk-graph-badge-bg); padding: 2px 9px; border-radius: var(--mk-radius-xs); font-variant-numeric: tabular-nums;
+  background: var(--mk-graph-badge-bg); padding: 2px 9px; border-radius: var(--wf-radius-xs); font-variant-numeric: tabular-nums;
 }
 /* 悬空入口标记（2026-12-10）：如实说「移交未落线」，不用告警色——目标可能在旁路里，也可能本阶段没声明消费方 */
 /* 编排层汇总出口（2026-12-10）：它只有「回传了多少字段」这一条信息，占 300px 会把
@@ -2741,7 +2741,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
 }
 .dfg-extra__item {
   display: flex; flex-direction: column; gap: 2px; min-width: 0;
-  padding: 5px 9px; border-radius: var(--mk-radius-xs);
+  padding: 5px 9px; border-radius: var(--wf-radius-xs);
   border: 1px dashed color-mix(in srgb, var(--mk-muted) 28%, transparent);
   background: var(--mk-surface);
 }
@@ -2773,7 +2773,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   position: relative; z-index: 2;
   border: 1px solid var(--mk-line);
   border-top: 2px solid var(--mk-role-trunk);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   overflow: hidden;
   transition: border-color 0.15s ease;
@@ -2809,7 +2809,7 @@ html[data-theme='dark'] .dfg-step__port:hover { background: var(--mk-graph-port-
   width: 100%;
   padding: 7px 10px;
   border: 1px dashed color-mix(in srgb, var(--hz) 42%, var(--mk-line));
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
@@ -2856,7 +2856,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
 .dfg-gate-detail__badge {
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-blue-bg);
   color: var(--mk-blue-text);
   font-size: var(--mk-fs-micro);
@@ -2990,7 +2990,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   min-width: 0;
   padding: 0 5px;
   border: 1px dashed color-mix(in srgb, var(--mk-muted) 34%, transparent);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   color: var(--mk-muted);
   font-family: var(--mk-mono);
   font-size: 10px;
@@ -3030,7 +3030,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   width: 21px; height: 21px; display: inline-flex; align-items: center; justify-content: center;
   /* 序号方对齐原型 .odg-col__no（软底 + 彩色字，非实心块）：--hz 软底 12% + 同色相深档字，
      与下方 .dfg-step__badge--gate 同一混色；原实心 --hz + 白字在浅色 --hz（青 #0d9488）仅 3.74:1 */
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--hz) 12%, var(--mk-graph-node-bg));
   color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink));
   font-size: var(--mk-fs-micro); font-weight: 800; flex-shrink: 0;
@@ -3054,7 +3054,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
 }
 .dfg-step__name--link:hover { text-decoration: underline; }
 .dfg-step__badge {
-  padding: 1px 7px; border-radius: var(--mk-radius-xs); background: var(--mk-graph-badge-bg); color: var(--mk-muted);
+  padding: 1px 7px; border-radius: var(--wf-radius-xs); background: var(--mk-graph-badge-bg); color: var(--mk-muted);
   font-size: var(--mk-fs-micro); font-weight: 800;
 }
 .dfg-step__badge--gate { background: color-mix(in srgb, var(--hz) 14%, var(--mk-graph-node-bg)); color: color-mix(in srgb, var(--hz) 75%, var(--mk-ink)); }
@@ -3136,7 +3136,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -3166,13 +3166,13 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   max-width: 560px;
   padding: 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-pop);
 }
 .dfg-legend__item {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 8px; border-radius: var(--mk-radius-sm);
+  padding: 2px 8px; border-radius: var(--wf-radius-sm);
   border: 1px solid transparent; background: transparent;
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
   cursor: pointer;
@@ -3238,12 +3238,12 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
 .dfg-badge--accum { background: var(--mk-amber-bg); color: var(--fam-knowledge); }
 
 /* 事实清单（原型 dl.kv：96px 标签列、不画线、标签不描字重，值可嵌徽标/色块） */
-.dfg-dl__family { width: 10px; height: 10px; border-radius: var(--mk-radius-xs); display: inline-block; }
+.dfg-dl__family { width: 10px; height: 10px; border-radius: var(--wf-radius-xs); display: inline-block; }
 
 /* 区块（原型 section = 区块头 + 内容；原 .dfg-flow 虚线自绘框并入此文法） */
 .dfg-section { display: grid; gap: 8px; }
 .dfg-flow__list { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dfg-flow__chip { padding: 2px 9px; border-radius: var(--mk-radius-sm); background: var(--mk-blue); color: var(--mk-graph-on-accent); font-size: var(--mk-fs-micro); font-weight: 700; }
+.dfg-flow__chip { padding: 2px 9px; border-radius: var(--wf-radius-sm); background: var(--mk-blue); color: var(--mk-graph-on-accent); font-size: var(--mk-fs-micro); font-weight: 700; }
 .dfg-flow__chip--soft { background: var(--mk-graph-flow-soft-bg); color: var(--mk-accent-deep); }
 .dfg-flow__chip--out { background: var(--mk-graph-flow-out); }
 .dfg-flow__arrow { color: var(--mk-blue-text); font-weight: 800; }
@@ -3283,7 +3283,7 @@ html[data-theme='dark'] .dfg-pill__btn:hover { background: var(--mk-blue-bg); }
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro);

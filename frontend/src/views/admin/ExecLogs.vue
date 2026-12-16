@@ -1576,7 +1576,7 @@ const statusText = { ok: '成功', warn: '超时', err: '失败' } as const
   font-weight: 700;
   letter-spacing: 0.03em;
   padding: 1px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-line, #e6ebf4);
   color: var(--mk-muted, #5b6577);
   white-space: nowrap;
@@ -1612,7 +1612,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   height: 28px;
   flex-shrink: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-faint);
   cursor: pointer;
@@ -1667,7 +1667,7 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   justify-content: center;
   font-size: var(--mk-fs-micro);
   font-weight: 700;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   padding: 1px 8px;
   white-space: nowrap;
 }

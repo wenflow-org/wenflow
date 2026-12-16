@@ -452,7 +452,7 @@ watch(() => props.seed?.token, () => {
 }
 /* 输入契约字段清单（编辑器下方）：一行小字 + 等宽字段名，避免再开一块表格占版面 */
 .sdp-trial__decl { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); line-height: 1.9; }
-.sdp-trial__decl code { margin-right: 8px; padding: 1px 6px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); color: var(--mk-muted); }
+.sdp-trial__decl code { margin-right: 8px; padding: 1px 6px; border-radius: var(--wf-radius-sm); background: var(--mk-surface-2); color: var(--mk-muted); }
 .sdp-trial__meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sdp-trial__meta b { color: var(--mk-ink); font-weight: 600; }
 
@@ -460,7 +460,7 @@ watch(() => props.seed?.token, () => {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   font-size: var(--mk-fs-micro);
   line-height: 1.6;
   resize: vertical;
@@ -472,7 +472,7 @@ watch(() => props.seed?.token, () => {
 .sdp-codehl--json,
 .sdp-codehl--json .sdp-codehl__pre,
 .sdp-codehl--json .sdp-codehl__ta { min-height: 0; }
-.sdp-codehl--json { height: 180px; position: relative; display: flex; flex-direction: column; border-radius: var(--mk-radius-xl); overflow: hidden; }
+.sdp-codehl--json { height: 180px; position: relative; display: flex; flex-direction: column; border-radius: var(--wf-radius-xl); overflow: hidden; }
 .sdp-codehl--json .sdp-codehl__pre,
 .sdp-codehl--json .sdp-codehl__ta { height: 100%; padding: 10px 12px; font-size: var(--mk-fs-micro); }
 .sdp-codehl--json .sdp-codehl__pre {
@@ -501,7 +501,7 @@ watch(() => props.seed?.token, () => {
 .sdp-output {
   margin: 0;
   padding: 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-code-bg, #101826);
   border: 1px solid var(--mk-code-border, #1c2a40);
   color: var(--mk-code-fg, #9db8dc);

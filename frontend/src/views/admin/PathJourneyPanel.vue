@@ -800,7 +800,7 @@ async function retryGeneration() {
   width: 100%;
   padding: 9px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   font: inherit;
   color: inherit;
@@ -867,7 +867,7 @@ async function retryGeneration() {
 .pd-stage__chevron { flex: none; width: 14px; text-align: center; color: var(--mk-muted); font-size: var(--mk-fs-body); }
 /* 里程碑编号：实心亮蓝圆 → 全站统一的浅蓝软标（2026-12-03 降噪），等宽数字对齐 */
 .pd-stage__n {
-  min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--mk-radius-xs);
+  min-width: 22px; height: 22px; padding: 0 5px; border-radius: var(--wf-radius-xs);
   display: grid; place-items: center; flex: none;
   font-family: var(--mk-mono); font-size: var(--mk-fs-micro); font-weight: 600;
   background: var(--mk-blue-bg); color: var(--mk-blue-text);
@@ -949,7 +949,7 @@ async function retryGeneration() {
   max-width: 100%;
   padding: 1px 7px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font: inherit;

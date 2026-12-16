@@ -27,7 +27,7 @@ defineEmits<{ (e: 'close'): void }>();
 }
 .visualmodal img {
   max-width: calc(94vw / var(--vp-zoom, 1)); max-height: calc(82vh / var(--vp-zoom, 1)); width: auto; height: auto;
-  background: var(--surface); border-radius: var(--mk-radius-md); box-shadow: var(--wf-shadow-modal);
+  background: var(--surface); border-radius: var(--wf-radius-md); box-shadow: var(--wf-shadow-modal);
   animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
 }
 .visualmodal__caption { margin: 0; max-width: 940px; color: var(--text-on-primary); font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; text-align: center; }

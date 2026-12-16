@@ -711,7 +711,7 @@ onMounted(() => {
 .ac-icon-img {
   width: 20px;
   height: 20px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   object-fit: cover;
   vertical-align: -4px;
 }
@@ -811,7 +811,7 @@ onMounted(() => {
   gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
 }
 .ac-grant-target > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
@@ -823,7 +823,7 @@ onMounted(() => {
   gap: 1px;
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   font: inherit;
   text-align: left;
@@ -857,7 +857,7 @@ onMounted(() => {
 .oa-xp {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: var(--mk-fs-micro);

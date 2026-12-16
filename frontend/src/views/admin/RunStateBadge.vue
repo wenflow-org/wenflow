@@ -66,7 +66,7 @@ function onActivate(e: KeyboardEvent) {
   align-items: center;
   gap: var(--wf-space-1);
   padding: 2px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   line-height: 1.5;

@@ -1448,7 +1448,7 @@ onUnmounted(() => {
   /* ≤1100 密度在下方媒体块覆写 */
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
   border-left: 4px solid var(--amber);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   color: var(--ink);
 }
@@ -1481,7 +1481,7 @@ onUnmounted(() => {
   color: var(--amber-ink);
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -1520,7 +1520,7 @@ onUnmounted(() => {
   gap: var(--wf-space-4);
   padding: 20px 28px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
 }
 
@@ -1543,7 +1543,7 @@ onUnmounted(() => {
   color: var(--ink);
   background: none;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   font-family: inherit;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
@@ -1582,7 +1582,7 @@ onUnmounted(() => {
 .evaluation-error {
   padding: 60px 24px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
   display: grid;
   justify-items: center;
@@ -1601,7 +1601,7 @@ onUnmounted(() => {
   margin: 14px 0 0;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--line));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   display: flex;
   align-items: center;
@@ -1623,7 +1623,7 @@ onUnmounted(() => {
 .evaluation-loading__inner { width: 100%; display: grid; gap: 14px; justify-items: stretch; }
 .evaluation-loading__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .evaluation-loading__summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--wf-space-3); }
-.evaluation-loading__card { display: grid; gap: var(--wf-space-2); padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--mk-radius-lg); background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
+.evaluation-loading__card { display: grid; gap: var(--wf-space-2); padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--wf-radius-lg); background: color-mix(in srgb, var(--surface) 70%, var(--canvas)); }
 .evaluation-loading__text { display: inline-flex; align-items: center; gap: var(--wf-space-2); justify-content: center; margin: 4px 0 0; }
 /* 加载 spinner（替代 el-icon Loading，统一 v2 风格） */
 .evaluation-spinner {
@@ -1641,14 +1641,14 @@ onUnmounted(() => {
 .evaluation-loading__summary i,
 .evaluation-loading__card i {
   height: 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 60%, var(--canvas)) 25%, var(--surface) 50%, color-mix(in srgb, var(--surface) 60%, var(--canvas)) 75%);
   background-size: 200% 100%;
   animation: eval-shimmer 1.4s ease infinite;
 }
 .evaluation-loading .sk-bar { display: block; height: 14px; }
-.evaluation-loading__head .sk-bar--btn { width: 84px; height: 34px; border-radius: var(--mk-radius-md); }
-.evaluation-loading__summary i { height: 64px; border-radius: var(--mk-radius-lg); }
+.evaluation-loading__head .sk-bar--btn { width: 84px; height: 34px; border-radius: var(--wf-radius-md); }
+.evaluation-loading__summary i { height: 64px; border-radius: var(--wf-radius-lg); }
 @keyframes eval-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
@@ -1677,7 +1677,7 @@ onUnmounted(() => {
   padding: 28px 32px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background-image: none;
 }
 
@@ -1702,7 +1702,7 @@ onUnmounted(() => {
   gap: var(--wf-space-4);
   padding: 16px 20px;
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   margin-bottom: 20px;
 }
 
@@ -1725,7 +1725,7 @@ onUnmounted(() => {
   padding: 18px 20px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   margin-bottom: 14px;
 }
 
@@ -1757,7 +1757,7 @@ onUnmounted(() => {
 
 .evaluation-shell :deep(.metric-card) {
   padding: 14px 16px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
@@ -1772,7 +1772,7 @@ onUnmounted(() => {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   padding: 3px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 
 .evaluation-shell :deep(.metric-card--good .metric-badge) {
@@ -1805,7 +1805,7 @@ onUnmounted(() => {
 
 .evaluation-shell :deep(.knowledge-item) {
   padding: 14px 16px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
@@ -1835,7 +1835,7 @@ onUnmounted(() => {
 }
 
 .evaluation-shell :deep(.advisory-section) {
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 
 .evaluation-shell :deep(.completion-actions) {
@@ -1848,7 +1848,7 @@ onUnmounted(() => {
 .evaluation-transcript-card {
   padding: 24px 28px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
   display: grid;
   /* minmax(0,1fr)：宽表格 max-content 撑破链的中间层（P0，根因注释见 .evaluation-transcript-list） */
@@ -1903,7 +1903,7 @@ onUnmounted(() => {
   min-height: 24px;
   padding: 0 9px;
   border: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   color: var(--blue-deep);
   font-size: var(--mk-fs-micro);
@@ -1958,7 +1958,7 @@ onUnmounted(() => {
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -2034,7 +2034,7 @@ onUnmounted(() => {
   width: 32px;
   height: 32px;
   margin-top: 17px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   display: grid;
   place-items: center;
   font-size: calc(12px * var(--mk-fs-scale));
@@ -2068,18 +2068,18 @@ onUnmounted(() => {
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
 }
 
 .evaluation-transcript-item--user .evaluation-transcript-item__main {
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl);
   border-color: color-mix(in srgb, var(--blue) 22%, transparent);
   background: color-mix(in srgb, var(--blue) 7%, var(--surface));
 }
 
 .evaluation-transcript-item--checkpoint .evaluation-transcript-item__main {
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border-color: color-mix(in srgb, var(--green) 22%, var(--line));
 }
 
@@ -2089,7 +2089,7 @@ onUnmounted(() => {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 18%, var(--line));
   border-left: 3px solid var(--blue);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
 }
 
@@ -2229,7 +2229,7 @@ onUnmounted(() => {
   gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(13px * var(--mk-fs-scale));
   color: var(--muted);
 }
@@ -2257,7 +2257,7 @@ onUnmounted(() => {
 
 .evaluation-transcript-empty {
   padding: 20px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--surface) 60%, var(--canvas));
   color: var(--muted);
   font-size: calc(14px * var(--mk-fs-scale));
@@ -2300,7 +2300,7 @@ onUnmounted(() => {
   .evaluation-head {
     padding: 12px 16px;
     gap: 10px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
   }
 
   .evaluation-head h1 {
@@ -2608,7 +2608,7 @@ onUnmounted(() => {
 
   .evaluation-transcript-item__main {
     padding: 10px 12px;
-    border-radius: var(--mk-radius-lg);
+    border-radius: var(--wf-radius-lg);
   }
 
   .evaluation-transcript-avatar {
@@ -2698,7 +2698,7 @@ onUnmounted(() => {
        靠 overlay 档中性投影 + 1px 描边表达「浮在正文之上」，不再依赖模糊。 */
     background: var(--wf-bg-elevated);
     border: 1px solid var(--line);
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     box-shadow: var(--wf-shadow-overlay);
   }
 }
@@ -2714,7 +2714,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--ink);
   font-size: calc(13px * var(--mk-fs-scale));
@@ -2749,7 +2749,7 @@ onUnmounted(() => {
 .evaluation-mistakes-card {
   margin: 16px 0;
   padding: 18px 20px;
-  border-radius: var(--mk-radius-xl, 16px);
+  border-radius: var(--wf-radius-xl, 16px);
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
   background: var(--surface);
 }
@@ -2767,7 +2767,7 @@ onUnmounted(() => {
 }
 .evaluation-mistakes-item {
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
 }

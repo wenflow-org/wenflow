@@ -2094,12 +2094,12 @@ function loadGuidance() {
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   box-shadow: var(--shadow-sm);
 }
 /* 2026-09-27 死 CSS 清理：.card-head / .muted 模板已无对应元素（卡头统一走 band__head） */
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
-   --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
+   --wf-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
@@ -2122,7 +2122,7 @@ function loadGuidance() {
 .vitals--meta .vitals__item {
   display: grid; gap: 7px; align-content: start; min-width: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--canvas);
 }
 .vitals--meta .vitals__head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2147,7 +2147,7 @@ function loadGuidance() {
   width: fit-content; max-width: 100%; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--mk-fs-12); font-weight: 800;
-  line-height: 16px; padding: 2px 6px; border-radius: var(--mk-radius-xs);
+  line-height: 16px; padding: 2px 6px; border-radius: var(--wf-radius-xs);
 }
 /* PC 1 行 4 列（2026-11-05 用户定稿；2026-11-06 审计 §2 对齐 >= 1024 桌面档）：
    2×2 是窄屏的排法，PC 每格 500px 宽、字挤在最左、右边空 80% 灰底。
@@ -2178,7 +2178,7 @@ function loadGuidance() {
 .vitals__verdict {  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
   margin: -2px 0 12px;
   padding: 8px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6;
   background: color-mix(in srgb, var(--muted) 8%, var(--surface));
   color: var(--muted);
@@ -2243,7 +2243,7 @@ function loadGuidance() {
   min-height: 26px; padding: 2px 10px;
   display: inline-flex; align-items: center;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
@@ -2263,10 +2263,10 @@ function loadGuidance() {
   align-items: center; gap: var(--wf-space-3);
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg); /* 圆角阶梯：面板 */
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：面板 */
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.sug__icon { width: 38px; height: 38px; border-radius: var(--mk-radius-lg); display: grid; place-items: center; }
+.sug__icon { width: 38px; height: 38px; border-radius: var(--wf-radius-lg); display: grid; place-items: center; }
 .sug__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); }
 .sug__body p { margin: 3px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.6; }
 /* 建议动作单独一行（不再塞进括号）：状态一行、动作一行，布局自己说明先后 */
@@ -2282,7 +2282,7 @@ function loadGuidance() {
   font-size: var(--mk-fs-12); font-weight: 800; color: var(--blue-deep);
   border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
-  padding: 7px 13px; border-radius: var(--mk-radius-md);
+  padding: 7px 13px; border-radius: var(--wf-radius-md);
   cursor: pointer; white-space: nowrap;
   transition: background var(--mk-dur-fast, 120ms) ease;
 }
@@ -2319,12 +2319,12 @@ function loadGuidance() {
 /* 区块头「学习调控」已撤（2026-11-05）：.advisory__subhead 样式随之删除 */
 
 /* 主次双按钮（原型 wf-btn 279-286；2026-11-06 审计 §1 同心圆角 + 高度收敛）：
-   卡内按钮 32px / 8px 圆角（外层卡 16px，内层控件走 --mk-radius-md），禁用 44px 全圆胶囊；
+   卡内按钮 32px / 8px 圆角（外层卡 16px，内层控件走 --wf-radius-md），禁用 44px 全圆胶囊；
    字号走 micro 档（12~13px）。窄屏由文末 640 档抬回 44 触控带。 */
 .adv-btn {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 32px; padding: 0 14px;
-  border: 1px solid transparent; border-radius: var(--mk-radius-md);
+  border: 1px solid transparent; border-radius: var(--wf-radius-md);
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
   cursor: pointer; white-space: nowrap;
   transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
@@ -2351,8 +2351,8 @@ function loadGuidance() {
   text-align: right; color: var(--faint); font-size: calc(12px * var(--mk-fs-scale)); font-variant-numeric: tabular-nums;
 }
 /* 进度条原语（原型 wf-bar 267-268）：6px 轨（--bar-track）+ 蓝→青渐变填充 */
-.wf-bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
-.wf-bar > i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
+.wf-bar { height: 6px; border-radius: var(--wf-radius-pill); background: var(--bar-track, color-mix(in srgb, var(--line) 60%, transparent)); overflow: hidden; }
+.wf-bar > i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
 /* 逐行进度条样式（.rlist__row 系列）现由复习清单独用；掌握分布已改三色分段条（.mbar）。
    2026-12-05 走查修复：待学习不再渲染前景段，剩余量由 .mbar 的空轨道承担——
    此前 .mbar__seg--pending 用 --muted 实色铺满 100%，0/4 时整条读成「全部学完」。
@@ -2390,13 +2390,13 @@ function loadGuidance() {
   font: inherit; font-size: var(--mk-fs-12); font-weight: 800; color: var(--blue-deep);
   border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
-  padding: 7px 14px; border-radius: var(--mk-radius-md); cursor: pointer;
+  padding: 7px 14px; border-radius: var(--wf-radius-md); cursor: pointer;
   transition: background var(--mk-dur-fast, 120ms) ease;
 }
 .chart__retry:hover { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 .chart__empty {
   padding: 30px 0; text-align: center; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale));
-  border: 1px dashed var(--line); border-radius: var(--mk-radius-xl); background: var(--canvas);
+  border: 1px dashed var(--line); border-radius: var(--wf-radius-xl); background: var(--canvas);
 }
 /* 首用空态（无任何学习状态数据）：补一枚图标与一个可执行的下一步——
    只说「还在积累」而不给去处，用户只能停在原地。图标用蓝底圆盘，与「失败/告警」的红黄态区分开。 */
@@ -2414,7 +2414,7 @@ function loadGuidance() {
   margin-top: 14px;
   display: inline-flex; align-items: center;
   min-height: 44px; padding: 0 22px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--blue); color: var(--text-on-primary);
   font-size: calc(14px * var(--mk-fs-scale)); font-weight: 700; text-decoration: none;
   transition: background 0.16s ease;
@@ -2473,7 +2473,7 @@ function loadGuidance() {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wf-space-2);
   padding: 13px 15px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
-  border-radius: var(--mk-radius-lg); /* 圆角阶梯：次级面板 */
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：次级面板 */
   background: color-mix(in srgb, var(--blue) 4%, var(--surface));
 }
 .ctl-card__head { display: flex; align-items: center; gap: var(--wf-space-2); }
@@ -2491,7 +2491,7 @@ function loadGuidance() {
   display: grid; gap: var(--wf-space-2);
   padding: 11px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 5%, transparent);
 }
 .ctl-card__preview-head { display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap; }
@@ -2503,7 +2503,7 @@ function loadGuidance() {
   /* 2026-11-06 审计 §1：卡内按钮 32px 高 / 8px 圆角（外层 .ctl-card 12px，同心圆角法则），
      不再用全圆胶囊；字号走 micro 档。窄屏由下方 640 档抬回 44 触控带。 */
   min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   font-size: var(--mk-fs-micro); font-weight: 700; cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.15s ease;
@@ -2536,10 +2536,10 @@ function loadGuidance() {
   cursor: pointer;
 }
 .ctl__more:hover { text-decoration: underline; }
-.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
+.ctl__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: var(--wf-radius-xs); }
 /* 状态小方签（2026-11-06 审计 §1）：12px 字 + 16px 行高 + 2px 上下内衬 = 20px 高，
    4px 圆角、半透明底、无描边（6px 内衬只影响左右，不撑高） */
-.dec__tag { font-size: var(--mk-fs-12); font-weight: 800; line-height: 16px; padding: 2px 6px; border-radius: var(--mk-radius-xs); white-space: nowrap; }
+.dec__tag { font-size: var(--mk-fs-12); font-weight: 800; line-height: 16px; padding: 2px 6px; border-radius: var(--wf-radius-xs); white-space: nowrap; }
 .dec__tag--blue { color: var(--blue-ink); background: color-mix(in srgb, var(--blue-deep) 12%, var(--surface)); }
 .dec__tag--purple { color: var(--purple-ink); background: color-mix(in srgb, var(--purple-ink) 12%, var(--surface)); }
 .dec__tag--cyan { color: var(--wf-color-secondary-dark); background: color-mix(in srgb, var(--cyan) 12%, var(--surface)); }
@@ -2591,7 +2591,7 @@ function loadGuidance() {
 /* 引导文案加载失败时的原地重试按钮（2026-11-06 审计 §1：卡内按钮改 8px 控件圆角，
    不再用 16px 大圆角；高度维持 36+ 的触控带，见 .chart__retry 同类取舍） */
 .guide-retry {
-  margin-left: 8px; padding: 9px 12px; border-radius: var(--mk-radius-md);
+  margin-left: 8px; padding: 9px 12px; border-radius: var(--wf-radius-md);
   border: 1px solid var(--line); background: var(--surface);
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--blue-deep); cursor: pointer;
   transition: background var(--mk-dur-fast, 120ms) ease, border-color var(--mk-dur-fast, 120ms) ease;
@@ -2627,7 +2627,7 @@ function loadGuidance() {
   width: min(340px, calc(100vw - 64px));
   padding: 12px 14px;
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg); box-shadow: var(--mk-shadow-modal);
+  border-radius: var(--wf-radius-lg); box-shadow: var(--mk-shadow-modal);
 }
 @media (prefers-reduced-motion: no-preference) {
   .band__help[open] .legend { animation: state-pop-in 0.14s var(--mk-ease-out, ease) both; }
@@ -2644,7 +2644,7 @@ function loadGuidance() {
 }
 /* 掌握分布三色分段条 */
 .mbar {
-  display: flex; height: 8px; border-radius: var(--mk-radius-pill); overflow: hidden;
+  display: flex; height: 8px; border-radius: var(--wf-radius-pill); overflow: hidden;
   background: color-mix(in srgb, var(--line) 55%, transparent);
 }
 .mbar__seg { display: block; height: 100%; transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease); }
@@ -2711,7 +2711,7 @@ function loadGuidance() {
 }
 .ff-chart svg { display: block; width: 100%; height: auto; min-height: 190px; }
 /* 键盘聚焦（EG22）：图本身不承担视觉容器，聚焦用圆角描边提示可操作 */
-.ff-chart:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: var(--mk-radius-md); }
+.ff-chart:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: var(--wf-radius-md); }
 /* y 轴刻度（原型 wf-trend__yaxis）：贴左侧 AXIS_W 留白（46/760 ≈ 6.05%），
    与 5 条网格线同位、右对齐，正好落在 grid 的 x1=plotX0 之外的空白里 */
 /* bottom 必须扣掉 X 轴占位（16px 高 + 8px 上边距）：否则最低刻度 -35 会落到
@@ -2760,7 +2760,7 @@ function loadGuidance() {
   max-width: min(340px, 88%);
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   box-shadow: var(--mk-shadow-sm);
   font-size: calc(12px * var(--mk-fs-scale));

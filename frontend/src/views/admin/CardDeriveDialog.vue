@@ -430,7 +430,7 @@ defineExpose({ openWith, openPicker })
   gap: var(--wf-space-2);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface-2);
 }
 .cdd-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-2); }
@@ -442,7 +442,7 @@ defineExpose({ openWith, openPicker })
 .cdd-task__pick input[type='checkbox'] { accent-color: var(--mk-blue, #2f6ae0); cursor: pointer; margin-top: 2px; flex: none; }
 .cdd-task__title { font-size: var(--mk-fs-body); color: var(--mk-ink); line-height: 1.5; min-width: 0; }
 .cdd-task__opening { margin: 0; padding-left: 26px; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.5; }
-.cdd-failed { padding: 10px 12px; border-radius: var(--mk-radius-lg); background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); font-size: var(--mk-fs-micro); }
+.cdd-failed { padding: 10px 12px; border-radius: var(--wf-radius-lg); background: var(--mk-red-bg, #fef2f2); color: var(--mk-red, #dc2626); font-size: var(--mk-fs-micro); }
 .cdd-failed ul { margin: 4px 0 0; padding-left: 18px; }
 .cdd-foot__note { font-size: var(--mk-fs-micro); color: var(--mk-muted); margin-right: auto; }
 /* 选卡列表（2026-12-04 排版修复）
@@ -469,7 +469,7 @@ defineExpose({ openWith, openPicker })
   gap: var(--wf-space-3);
   padding: 10px 12px;
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   transition: background var(--mk-dur-fast) var(--mk-ease-out);
 }
 .cdd-card__row:hover { background: var(--mk-surface-2); }

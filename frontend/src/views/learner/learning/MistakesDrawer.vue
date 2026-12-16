@@ -35,7 +35,7 @@ defineEmits<{ (e: 'close'): void }>();
 .mistakes-drawer {
   margin: 8px 16px 4px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, var(--line));
   background: color-mix(in srgb, var(--amber, #d97706) 4%, var(--surface));
 }
@@ -63,7 +63,7 @@ defineEmits<{ (e: 'close'): void }>();
 }
 .mistakes-drawer__item {
   padding: 8px 10px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: calc(12.5px * var(--mk-fs-scale));

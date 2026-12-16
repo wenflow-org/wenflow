@@ -337,7 +337,7 @@ function rowTitle(r: RankRow): string {
 /* 未定价行：「未定价」是状态，「去配置」是动作，分开排，不粘成一句「未定价·去配置」 */
 .tc-c__price-act { margin-left: 6px; color: var(--mk-amber); }
 .tc-c__price--missing { color: var(--mk-amber); }
-.tc-c__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--mk-radius-xs); }
+.tc-c__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--wf-radius-xs); }
 .tc-c--share {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;

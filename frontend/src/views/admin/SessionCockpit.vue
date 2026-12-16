@@ -1068,7 +1068,7 @@ const {
 .cp-advisory {
   display: flex; align-items: baseline; gap: var(--wf-space-2);
   margin: 12px 0 0; padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-amber-bg); color: var(--mk-amber);
   font-size: var(--mk-fs-micro); line-height: 1.65;
 }
@@ -1085,7 +1085,7 @@ const {
   flex-wrap: wrap;
   padding: 8px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   box-shadow: none;
   margin-top: 12px;
@@ -1152,7 +1152,7 @@ const {
   transition: color var(--mk-dur-fast) var(--mk-ease-out);
 }
 .cp-steptab:disabled { cursor: default; }
-.cp-steptab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; border-radius: var(--mk-radius-sm); }
+.cp-steptab:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: -2px; border-radius: var(--wf-radius-sm); }
 .cp-steptab:not(:disabled):hover { color: var(--mk-ink); }
 /* 当前查看阶段：纯白 600 + 底部 2px 主题蓝。只有这一种蓝，不另有蓝框/蓝底。 */
 .cp-steptab--current { color: var(--mk-ink); font-weight: 600; }
@@ -1348,7 +1348,7 @@ const {
 /* ===== Shared components ===== */
 .cp-btn {
   padding: 7px 14px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   color: var(--mk-ink);
@@ -1358,7 +1358,7 @@ const {
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--mk-radius-sm); }
+.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--wf-radius-sm); }
 .cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
 .cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，
@@ -1368,7 +1368,7 @@ const {
 .cp-btn--primary:hover:not(:disabled) { color: var(--mk-on-fill); opacity: 0.9; }
 /* 危险动作按钮改用 mk 原语 .mk-btn--danger（hero 动作区）；原 .cp-danger-btn 已删 */
 .cp-turn-cap {
-  width: 56px; padding: 5px 6px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
+  width: 56px; padding: 5px 6px; border-radius: var(--wf-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); color: var(--mk-ink); font: inherit; font-size: var(--mk-fs-micro);
 }
 .cp-turn-cap-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 600; }
@@ -1381,7 +1381,7 @@ const {
 /* Degrade */
 .cp-degrade {
   margin: 0; display: flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro);
-  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg);
+  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--wf-radius-sm); background: var(--mk-red-bg);
 }
 .cp-degrade .mk-link { font-size: var(--mk-fs-micro); }
 
@@ -1434,7 +1434,7 @@ const {
 .cp-goal-head-right { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-left: auto; }
 .cp-goal-filter {
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
@@ -1562,12 +1562,12 @@ const {
   flex-direction: row;
 }
 .cp-transcript {
-  display: grid; gap: var(--wf-space-2); padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl);
+  display: grid; gap: var(--wf-space-2); padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-xl);
 }
 .cp-transcript summary { cursor: pointer; font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-muted); }
 .cp-transcript__message {
   display: flex; align-items: flex-start; gap: var(--wf-space-2);
-  padding: 8px 10px; border-left: 3px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
+  padding: 8px 10px; border-left: 3px solid var(--mk-line); border-radius: var(--wf-radius-sm); background: var(--mk-surface-2);
 }
 .cp-transcript__message.is-teacher { border-left: 2px solid var(--mk-blue); background: var(--mk-surface); }
 .cp-transcript__message.is-learner { border-left: 2px solid var(--mk-teal); background: var(--mk-surface); }
@@ -1580,7 +1580,7 @@ const {
 
 /* 头像 + 气泡正文：头像固定在说话人一侧，正文列独立成网格，长文/表格不再顶破整行 */
 .cp-transcript__message .cp-msg__avatar {
-  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: var(--mk-radius-md);
+  flex: 0 0 auto; width: 26px; height: 26px; margin-top: 15px; border-radius: var(--wf-radius-md);
   display: grid; place-items: center; font-size: var(--mk-fs-micro); font-weight: 800; line-height: 1;
   color: var(--mk-blue-text); background: var(--mk-blue-bg-strong); border: 1px solid var(--mk-line);
 }
@@ -1654,12 +1654,12 @@ const {
 .cp-transcript__content :deep(p:last-child) { margin-bottom: 0; }
 .cp-transcript__content :deep(pre) {
   margin: 6px 0; padding: 8px 10px; overflow-x: auto;
-  background: var(--mk-surface); border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm);
+  background: var(--mk-surface); border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm);
 }
 .cp-transcript__content :deep(pre code) { font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: pre; }
 .cp-transcript__content :deep(code) { font-family: var(--mk-mono); font-size: 0.95em; }
 .cp-transcript__content :deep(:not(pre) > code) {
-  padding: 1px 4px; border-radius: var(--mk-radius-xs);
+  padding: 1px 4px; border-radius: var(--wf-radius-xs);
   background: color-mix(in srgb, var(--mk-ink) 8%, transparent);
 }
 .cp-transcript__content :deep(strong) { font-weight: 700; }
@@ -1669,7 +1669,7 @@ const {
 /* 检查点（题目不走聊天逐字稿，单独渲染；2026-10-13 走查 lesson 13） */
 .cp-checkpoints {
   display: grid; gap: var(--wf-space-2); margin-top: 10px; padding: 10px 12px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); background: var(--mk-surface-2);
 }
 .cp-checkpoints__head { display: flex; align-items: baseline; gap: var(--wf-space-2); }
 .cp-checkpoints__title { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-ink); }
@@ -1684,7 +1684,7 @@ const {
 .cp-checkpoint__opts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--wf-space-1); }
 .cp-checkpoint__opt {
   display: flex; align-items: baseline; gap: var(--wf-space-1);
-  padding: 4px 8px; border-radius: var(--mk-radius-xs);
+  padding: 4px 8px; border-radius: var(--wf-radius-xs);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro); line-height: 1.55; color: var(--mk-muted);
 }
@@ -1697,7 +1697,7 @@ const {
 .cp-checkpoint__opt-mark { flex: none; margin-left: auto; font-weight: 400; color: var(--mk-muted); }
 /* 合并卡片里的作答（2026-11-30）：与题干同卡展示，不再单独占一条学习者气泡 */
 .cp-checkpoint__answer {
-  margin: 0; padding: 5px 8px; border-radius: var(--mk-radius-xs);
+  margin: 0; padding: 5px 8px; border-radius: var(--wf-radius-xs);
   background: rgba(45, 212, 191, 0.08);
   font-size: var(--mk-fs-micro); line-height: 1.6; color: var(--mk-ink); word-break: break-word;
 }
@@ -1717,7 +1717,7 @@ const {
 .cp-checkpoint--inline {
   gap: var(--wf-space-2); padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
 }
 .cp-checkpoint--inline:first-of-type { padding-top: 10px; }
@@ -1725,7 +1725,7 @@ const {
    系统里没有「浅紫文字」这一档令牌，硬造一个会和主题色系打架——这里干脆让标签走中性，
    检查点的身份由「检查点」三个字本身承担，不需要靠颜色。 */
 .cp-checkpoint__kind {
-  padding: 1px 7px; border-radius: var(--mk-radius-pill);
+  padding: 1px 7px; border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-muted);
 }
@@ -1840,7 +1840,7 @@ const {
   max-width: 360px;
   padding: 2px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
@@ -1855,7 +1855,7 @@ const {
 .cp-know-state {
   flex: none;
   padding: 0 7px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   font-weight: 400;
   line-height: 18px;
@@ -1870,11 +1870,11 @@ const {
 /* 里程碑副标题独立一行（2026-10-31 外部评审）：不再与标题抢同一行 */
 .cp-lesson-head__ms { display: block; margin-top: 2px; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-lesson-head__count {
-  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: var(--mk-radius-pill);
+  justify-self: start; margin-top: 4px; padding: 1px 7px; border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-line); background: var(--mk-surface);
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted);
 }
-.cp-lesson-head__state { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
+.cp-lesson-head__state { padding: 2px 9px; border-radius: var(--wf-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-lesson-head__state[data-state='done'] { background: var(--mk-green-bg); color: var(--mk-green); }
 /* 本课有建议的轻提示（2026-12-05）：一行弱字 + 可点链接，不占横幅高度。
    放在标题区（justify-self: start 与其他 meta 行同列），跟着课头一起滚走。 */

@@ -40,7 +40,7 @@
 .goal .login-gate {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片 */
   padding: 48px 32px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
 }
@@ -53,7 +53,7 @@
   padding: 11px 16px;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   font: inherit; text-align: left; cursor: pointer;
   min-width: 0;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -75,7 +75,7 @@
 .goal .resume__tag {
   flex: none;
   display: inline-flex; align-items: center; height: 22px; padding: 0 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; white-space: nowrap;
@@ -108,7 +108,7 @@
   min-height: 44px; padding: 9px 10px;
   /* 弱化（2026-11-07 用户走查）：无描边、无底色，只有 hover 时一层极浅的灰——
      它与输入大卡/胶囊不在一个材质层级上（见 .recent 注释） */
-  border: 0; border-radius: var(--mk-radius-lg);
+  border: 0; border-radius: var(--wf-radius-lg);
   background: transparent; color: var(--ink); text-decoration: none;
   transition: background 0.15s ease;
 }
@@ -173,7 +173,7 @@
 .goal .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 10px 14px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
@@ -182,7 +182,7 @@
 .goal .entry > .errorbar { max-width: 640px; width: 100%; margin: 0 auto; }
 .goal .errorbar__retry {
   padding: 2px 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   text-decoration: underline;
   cursor: pointer;
   font-weight: 800;
@@ -204,7 +204,7 @@
 .goal .cards-nav__btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 36px; height: 36px; padding: 0; /* 30→36：lt36 门禁口径（任何可点元素 ≥36px） */
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: transparent; color: var(--faint);
   font: inherit; cursor: pointer;
   transition: color .15s ease, background .15s ease, transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -225,7 +225,7 @@
   background: transparent;
   border: 1px solid var(--line);
   /* 2026-12-16 设计契约：36px 可点场景选择 chip（>28px）按控件档 8px，不再全圆胶囊。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   /* 2026-12-05 走查：芯片文字与图标统一用 --muted，不再逐条继承场景色（c.ink）。
      此前同一行里抽到 amber 的那颗是暖黄、另两颗是冷色，看着像「一颗被选中了」；
      场景色只在 hover 时通过 --sc-bg 露一次，静止态三颗同材质。 */
@@ -265,7 +265,7 @@
   border: 1px solid var(--line);
   /* 16 → 12（2026-11-05 去肥胖化）：现代 AI 工具（Claude/Cursor）的输入框是 12px
      圆角矩形而非全圆胶囊；与上方方案卡同档圆角，底部两块不再「圆角打架」 */
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   /* 四边等距：原为 8px 8px 8px 16px（左 16 是给回形针单独留的），桌面档实测左右不对称
      ——回形针一侧比发送键一侧多缩进 8px，整条控件视觉重心偏左（2026-10-08 用户侧视觉检查）。
      移动档早就是四边 6px，这里对齐同一取法。 */
@@ -291,7 +291,7 @@
   flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px;
-  border: 0; border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
+  border: 0; border-radius: var(--wf-radius-md); /* 圆角阶梯：控件 */
   background: transparent;
   color: var(--faint);
   cursor: pointer;
@@ -304,7 +304,7 @@
 .goal .composer__attach-count {
   position: absolute; top: -1px; right: -3px;
   min-width: 14px; height: 14px; padding: 0 3px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--blue); color: var(--text-on-primary);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 14px;
   pointer-events: none;
@@ -320,7 +320,7 @@
   display: flex; align-items: center; justify-content: center; gap: 6px;
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, var(--surface));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   pointer-events: none;
   z-index: 2;
 }
@@ -351,7 +351,7 @@
 /* 44→42：原型 .wf-composer__send 42px 方键（移动端媒体查询仍保留 44 的触控档）；
    2026-12-16 设计契约：发送是主操作 → 8px 控件档（不再用 16px 大圆角）。 */
 .goal .composer__send {
-  width: 42px; height: 42px; border-radius: var(--mk-radius-md);
+  width: 42px; height: 42px; border-radius: var(--wf-radius-md);
   display: grid; place-items: center;
   /* 实色 --blue（蓝渐变 + 30% 发光一并退役）；按压反馈 scale(.98) */
   background: var(--blue);
@@ -406,7 +406,7 @@
       两个测试）会先命中我这里，把它们测的基础规则挤掉。 */
 .goal .entry .composer--entry .composer__box {
   flex-wrap: wrap; justify-content: space-between; align-content: space-between;
-  min-height: 110px; padding: 14px 16px; border-radius: var(--mk-radius-xl);
+  min-height: 110px; padding: 14px 16px; border-radius: var(--wf-radius-xl);
 }
 .goal .entry .composer--entry .composer__textarea { order: 0; flex: 1 0 100%; align-self: stretch; min-height: 52px; padding: 0; }
 .goal .entry .composer--entry .composer__attach { order: 1; }

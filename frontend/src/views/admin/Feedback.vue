@@ -791,7 +791,7 @@ onMounted(() => {
   height: 20px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-faint);
   cursor: pointer;
@@ -860,7 +860,7 @@ onMounted(() => {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   font: inherit;
   font-size: var(--mk-fs-micro);

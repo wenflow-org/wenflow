@@ -1163,7 +1163,7 @@ defineExpose({ refresh })
 }
 .hc-raw-list li {
   padding: 6px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
@@ -1176,7 +1176,7 @@ defineExpose({ refresh })
    选择器用 .hc-check__detail p.hc-check__code 提高特异性，撤掉原先 3 处 !important。 */
 .hc-check__detail p.hc-check__code {
   padding: 3px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);

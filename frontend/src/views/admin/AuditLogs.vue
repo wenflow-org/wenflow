@@ -1514,7 +1514,7 @@ function goExport() {
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-muted);
   cursor: pointer;

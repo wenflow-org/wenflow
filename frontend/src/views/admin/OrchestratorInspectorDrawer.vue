@@ -895,7 +895,7 @@ async function saveRouting() {
   gap: 5px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font: inherit;
@@ -952,7 +952,7 @@ async function saveRouting() {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -971,7 +971,7 @@ async function saveRouting() {
   padding: 1px 7px;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-line);
 }
 .orch-drawer__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wf-space-2); }
@@ -980,7 +980,7 @@ async function saveRouting() {
   gap: 3px;
   min-width: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--mk-line) 28%, transparent);
   font-size: var(--mk-fs-micro);
 }
@@ -1020,7 +1020,7 @@ async function saveRouting() {
   flex: none;
   font-size: var(--mk-fs-micro);
   padding: 1px 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-line);
   white-space: nowrap;
 }
@@ -1037,7 +1037,7 @@ async function saveRouting() {
   height: 24px;
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--hz) 35%, var(--mk-line));
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   font: inherit;
   font-size: var(--mk-fs-micro);
@@ -1055,7 +1055,7 @@ async function saveRouting() {
 .orch-edit-lock {
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

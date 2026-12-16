@@ -1139,7 +1139,7 @@ const primaryCoverageText = computed(() =>
   display: inline-block;
   max-width: 100%;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -1231,7 +1231,7 @@ const primaryCoverageText = computed(() =>
   align-items: center;
   max-width: 100%;
   padding: 2px 9px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-line);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

@@ -834,7 +834,7 @@ function expiresLabel(iso: string): string {
 .an-severity { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; }
 .an-sev {
   padding: 6px 14px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   font: inherit;

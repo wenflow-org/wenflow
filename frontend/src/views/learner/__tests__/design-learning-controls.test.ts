@@ -47,7 +47,7 @@ const completion = read('../../../components/CompletionCard.vue');
 const evaluation = read('../../LearningEvaluationPage.vue');
 const notif = read('../V2NotifCenter.vue');
 const paths = read('../V2LearningPaths.vue');
-const pathDetail = read('../path-detail/path-detail.css');
+const pathDetail = readCssBundle(resolve(here, '../path-detail/path-detail.css'));
 const materialUpload = read('../../../components/learning/MaterialUploadArea.vue');
 const graphExplorer = read('../../../components/mk/MkGraphExplorer.vue');
 

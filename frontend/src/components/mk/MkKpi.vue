@@ -88,7 +88,7 @@ const cardTitle = computed(() => {
   gap: 3px;
   padding: 10px 14px;
   /* KPI 瓦片 = 卡片·弹层档 16（§0.5；批次 C 抬 xl 时此字面量漏改） */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
 }
@@ -150,7 +150,7 @@ button.mk-kpi:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
    「筛选联动激活态」需求未接线——如需启用应加 prop（如 linkedOn）而不是保留不可达样式 */
 
 /* 紧凑模式（列表页顶部 KPI）：压高度 */
-.mk-kpi--compact { padding: 6px 10px; gap: 1px; border-radius: var(--mk-radius-sm); }
+.mk-kpi--compact { padding: 6px 10px; gap: 1px; border-radius: var(--wf-radius-sm); }
 .mk-kpi--compact .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
 .mk-kpi--compact .mk-kpi__num { font-size: var(--mk-fs-emphasis); line-height: 1.2; }
 
@@ -174,7 +174,7 @@ html[data-theme='dark'] .mk-kpi { border-color: var(--mk-line); }
 
 /* 4K 三档（对齐全站 mk 体系） */
 @media (min-width: 2000px) {
-  .mk-kpi { padding: 14px 17px; border-radius: var(--mk-radius-xl); gap: 5px; }
+  .mk-kpi { padding: 14px 17px; border-radius: var(--wf-radius-xl); gap: 5px; }
   .mk-kpi__label { font-size: var(--mk-admin-fs-aux); }
   }
 @media (min-width: 2800px) {

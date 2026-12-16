@@ -287,22 +287,10 @@
   --mk-code-bg: #0d1420;
   --mk-code-fg: #8ba3c7;
   --mk-code-border: #1c2a40;
-  /* 圆角：唯一阶梯 4 / 6 / 8 / 12 / 16 / 999（tokens.css）。
-     batch C（2026-10-02）收口完毕，7 档全部转为别名：
-       lg 10 → 12、xl 12 → 16 —— 关闭 SPEC §0.5 登记的「暂留档」。
-     砍掉 10px 的连带影响（全部自动生效，无需逐处改）：
-       · .mk-card / .mk-entity / .mk-menu__pop / .mk-empty__icon / .mk-seg /
-         .mk-status 走 --mk-radius-xl → 12px 抬到 16px（即规范的「卡片 16」）
-       · 走 --mk-radius-lg 的原型复刻件（loop__step/bucket）10px → 12px
-     这是一次**有意的观感变更**：全站卡片圆角 +4px。
-     验收需覆盖 admin 列表/详情/弹层三态 × 明暗两色。 */
-  --mk-radius-xs: var(--wf-radius-xs);
-  --mk-radius-sm: var(--wf-radius-sm);
-  --mk-radius-md: var(--wf-radius-md);
-  --mk-radius-lg: var(--wf-radius-lg);
-  --mk-radius-xl: var(--wf-radius-xl);
-  --mk-radius-modal: var(--wf-radius-overlay);
-  --mk-radius-pill: var(--wf-radius-pill);
+  /* 圆角：唯一阶梯 4 / 6 / 8 / 12 / 16 / 999（tokens.css 的 --wf-radius-*）。
+     2026-12-16 半径族旧令牌全量退场：全前端 180 个文件 / 1066 处 var(--mk-radius-*) 已改为
+     直连 --wf-radius-*（原 --mk-radius-modal → --wf-radius-overlay）；这里的 7 个别名定义
+     已删除，圆角不再经 main.css 中转。 */
   /* 阴影：三档，全部中性（batch C 收口完毕）。
      原为四档：sm / pop / drawer / modal。drawer 带 X 方向偏移
      （-16px 0 48px），是规范外的一档，且与 overlay 语义重复（都是弹层），

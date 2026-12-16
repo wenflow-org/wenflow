@@ -305,7 +305,7 @@ defineExpose({ refresh, openPicker, addFiles });
   max-width: 260px;
   padding: 3px 4px 3px 6px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--surface);
   /* 字号下限 12px（§9 偏离 1） */
   font-size: var(--mk-fs-micro);
@@ -316,7 +316,7 @@ defineExpose({ refresh, openPicker, addFiles });
   flex: 0 0 auto;
   padding: 1px 5px;
   /* 行内小 tag → 芯片档 6（5px 中间档退役） */
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
   font-size: var(--mk-fs-micro);
@@ -338,7 +338,7 @@ defineExpose({ refresh, openPicker, addFiles });
   border: 0;
   background: none;
   padding: 0 3px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   color: var(--faint);
   font-size: var(--mk-fs-micro);
   cursor: pointer;
@@ -395,7 +395,7 @@ defineExpose({ refresh, openPicker, addFiles });
   width: min(620px, 100%);
   max-height: min(70vh, 520px);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-lg, 14px);
+  border-radius: var(--wf-radius-lg, 14px);
   background: var(--surface);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
   overflow: hidden;
@@ -441,7 +441,7 @@ defineExpose({ refresh, openPicker, addFiles });
   align-items: center;
   gap: var(--wf-space-2);
   padding: 8px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   cursor: pointer;
   font-size: var(--mk-fs-micro);
   color: var(--ink);
@@ -515,7 +515,7 @@ defineExpose({ refresh, openPicker, addFiles });
 
 .mat-upload__picker-browse {
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   padding: 5px 12px;
   color: var(--ink);
@@ -531,7 +531,7 @@ defineExpose({ refresh, openPicker, addFiles });
 
 .mat-upload__picker-upload {
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   padding: 5px 12px;
   color: var(--blue-deep);
@@ -554,7 +554,7 @@ defineExpose({ refresh, openPicker, addFiles });
 
 .mat-upload__picker-done {
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--blue);
   color: #fff;
   padding: 6px 16px;

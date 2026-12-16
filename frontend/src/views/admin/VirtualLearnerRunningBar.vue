@@ -112,7 +112,7 @@ function openRunningSession(s: Sample) {
    ③间距归页栈 --mk-stack-gap（原 margin:10px 与页栅格叠加成 22px 双重节拍） ===== */
 .vl-running {
   padding: 5px 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   display: flex;
@@ -150,7 +150,7 @@ function openRunningSession(s: Sample) {
   align-items: center;
   gap: var(--wf-space-1);
   padding: 2px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid color-mix(in srgb, var(--mk-green) 35%, transparent);
   background: var(--mk-surface);
   color: var(--mk-green);

@@ -270,9 +270,12 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     { entry: 'views/learner/learning/V2LearningPage.css', dir: 'views/learner/learning/styles', parts: 6, marker: '.learn .kp-btn' },
     { entry: 'views/learner/goal-conversation/goal-conversation.css', dir: 'views/learner/goal-conversation/styles', parts: 4, marker: '.goal .chat__jump' },
     { entry: 'styles/mk-primitives.css', dir: 'styles/mk-primitives', parts: 5, marker: '.mk-pillselect__txt' },
+    { entry: 'views/admin/learner-detail/learner-detail.css', dir: 'views/admin/learner-detail/styles', parts: 3, marker: '.ld-ev__dot.is-bad' },
+    { entry: 'views/learner/path-detail/path-detail.css', dir: 'views/learner/path-detail/styles', parts: 3, marker: '.adjust-form__hint-group' },
+    { entry: 'views/learner/v2.css', dir: 'views/learner/styles', parts: 2, marker: '.btn-primary--block' },
   ];
 
-  it('三份超长 CSS 改为「入口仅 @import + 按原顺序拆片」，入口不再承载规则', () => {
+  it('超长 CSS 改为「入口仅 @import + 按原顺序拆片」，入口不再承载规则', () => {
     for (const split of SPLITS) {
       const raw = readFileSync(resolve(SRC, split.entry), 'utf8');
       expect(raw.length, split.entry + ' 入口应只保留拆包说明与 @import').toBeLessThan(4096);
@@ -297,10 +300,15 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
     }
   });
 
-  it('六份共享整表读取点统一走 readCssBundle（避免拆包后源码断言空转）', () => {
+  it('共享整表读取点统一走 readCssBundle（避免拆包后源码断言空转）', () => {
     for (const rel of [
       'test-utils/learningPageSource.ts',
       'test-utils/goalConversationBundle.ts',
+      'test-utils/pathDetailBundle.ts',
+      'components/mk/__tests__/mkSelect.user-cascade.test.ts',
+      'views/learner/__tests__/crosspage-polish.test.ts',
+      'views/learner/__tests__/design-account-controls.test.ts',
+      'views/learner/__tests__/v2learning-path-detail.walkthrough-1205.test.ts',
       'views/learner/__tests__/design-learning-controls.test.ts',
       'styles/__tests__/c-design-contract.test.ts',
       'views/admin/__tests__/admin.contrast-guards.test.ts',
@@ -323,5 +331,26 @@ describe('契约 5：大 CSS 拆包与旧令牌退场（2026-12-16 后续批）'
       expect(re.test(main) || re.test(design), t + ' 已退场却重新定义').toBe(false);
     }
     expect(main).toContain('--mk-space-4');
+  });
+
+  it('半径族旧令牌全量退场：--mk-radius-* 不再定义，前端源码/测试不再引用', () => {
+    const main = stripComments(readFileSync(resolve(SRC, 'styles/main.css'), 'utf8'));
+    expect(main, 'main.css 仍定义 --mk-radius-* 别名').not.toMatch(/^[ \t]*--mk-radius-/m);
+    const hits: string[] = [];
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') visit(full);
+        } else if (/\.(vue|css|ts)$/.test(entry.name)) {
+          // 注释里可以写「原 var(--mk-radius-*) 已迁移」这类历史说明；只查真实引用
+          if (/var\(--mk-radius-/.test(stripComments(readFileSync(full, 'utf8')))) hits.push(full.slice(SRC.length + 1));
+        }
+      }
+    };
+    visit(SRC);
+    expect(hits, '仍在引用 --mk-radius-*：' + hits.slice(0, 6).join(', ')).toEqual([]);
+    // 规范名确有真实使用，不是把圆角删光
+    expect(readFileSync(resolve(SRC, 'components/user/uc.css'), 'utf8')).toContain('var(--wf-radius-md)');
   });
 });

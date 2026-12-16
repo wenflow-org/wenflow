@@ -245,12 +245,12 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
   border: none;
   font: inherit;
   font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-amber); cursor: pointer;
-  padding: 2px 9px; border-radius: var(--mk-radius-xs); background: rgba(217, 119, 6, 0.08);
+  padding: 2px 9px; border-radius: var(--wf-radius-xs); background: rgba(217, 119, 6, 0.08);
 }
 .cp-logs__follow:hover { background: rgba(217, 119, 6, 0.15); }
 .cp-logs__filter { display: flex; gap: var(--wf-space-1); flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--mk-line); margin-bottom: 4px; }
 .cp-logs__filter-chip {
-  padding: 2px 8px; border-radius: var(--mk-radius-sm); border: 1px solid var(--mk-line);
+  padding: 2px 8px; border-radius: var(--wf-radius-sm); border: 1px solid var(--mk-line);
   background: var(--mk-surface); font: inherit; font-size: var(--mk-fs-micro); font-weight: 600;
   color: var(--mk-muted); cursor: pointer; transition: all 0.12s ease;
 }
@@ -263,10 +263,10 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 /* 条目分割（2026-10-31 四轮评审 R6）：自动跟随滚到中部时，上一条的尾巴（39.9s / ▸ 原文）
    紧贴下一条的头部（18:31:20 学习者回复），人眼会把耗时读成时间戳——给一条分隔线 */
 .cp-log + .cp-log { border-top: 1px solid var(--mk-line); padding-top: 6px; }
-.cp-log--error { padding: 4px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg); }
+.cp-log--error { padding: 4px 8px; border-radius: var(--wf-radius-sm); background: var(--mk-red-bg); }
 .cp-log__time { color: var(--mk-faint); font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: nowrap; padding-top: 1px; font-variant-numeric: tabular-nums; }
 .cp-log__phase {
-  padding: 0 5px; border-radius: var(--mk-radius-pill); font-size: var(--mk-fs-micro); font-weight: 700;
+  padding: 0 5px; border-radius: var(--wf-radius-pill); font-size: var(--mk-fs-micro); font-weight: 700;
   background: var(--mk-blue-bg); color: var(--mk-accent-deep); white-space: nowrap;
 }
 /* 阶段标签色语义（2026-11-11）：目标对话=信息蓝，路径=推进绿，课堂=中性墨（正在上课不报警），
@@ -290,7 +290,7 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
   text-decoration: underline; text-underline-offset: 2px;
 }
 .cp-log__jump:hover { color: var(--mk-blue-text); }
-.cp-log__jump:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
+.cp-log__jump:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; border-radius: var(--wf-radius-xs); }
 .cp-log__dur { color: var(--mk-faint); font-family: var(--mk-mono); font-size: var(--mk-fs-micro); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cp-log__raw { font-size: var(--mk-fs-micro); flex-basis: 100%; }
 .cp-log__raw summary { cursor: pointer; color: var(--mk-faint); font-weight: 600; user-select: none; list-style: none; }
@@ -299,7 +299,7 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 .cp-log__raw summary::before { content: '▸'; display: inline-block; margin-right: 5px; transition: transform 0.12s ease; }
 .cp-log__raw[open] summary::before { transform: rotate(90deg); }
 .cp-log__raw pre {
-  margin: 4px 0 0; padding: 6px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg);
+  margin: 4px 0 0; padding: 6px 8px; border-radius: var(--wf-radius-sm); background: var(--mk-code-bg);
   color: var(--mk-code-fg); font: var(--mk-fs-micro)/1.5 var(--mk-mono); white-space: pre-wrap;
   word-break: break-all; max-height: 120px; overflow: auto;
 }
@@ -307,7 +307,7 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 
 /* ===== Trace panels ===== */
 .cp-trace-panel {
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface-2);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); background: var(--mk-surface-2);
 }
 .cp-trace-panel > summary {
   list-style: none; cursor: pointer; padding: 8px 12px; display: flex; align-items: center;
@@ -318,43 +318,43 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 .cp-trace-panel[open] > summary::before { content: '▾'; }
 .cp-trace-panel > summary code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list { list-style: none; margin: 0; padding: 0 12px 12px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--wf-space-2); }
-.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); background: var(--mk-surface); display: grid; gap: var(--wf-space-1); }
+.cp-trace-list > li { padding: 7px 10px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); background: var(--mk-surface); display: grid; gap: var(--wf-space-1); }
 .cp-trace-list__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); }
 .cp-trace-list__seq { font-variant-numeric: tabular-nums; color: var(--mk-faint); font-weight: 700; }
 .cp-trace-list__head time { color: var(--mk-faint); font-variant-numeric: tabular-nums; }
 .cp-trace-list__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
-.cp-trace-list__stage { padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); }
+.cp-trace-list__stage { padding: 1px 6px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); }
 .cp-trace-list__stage[data-stage='learning'] { background: var(--mk-green-bg); color: var(--mk-green); }
-.cp-trace-list__emotion, .cp-trace-list__transition { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-muted); }
-.cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
+.cp-trace-list__emotion, .cp-trace-list__transition { padding: 1px 7px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-muted); }
+.cp-trace-list__degraded { padding: 1px 7px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-red-bg); color: var(--mk-red); }
 .cp-trace-list__focus, .cp-trace-list__reason { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 2026-12-13 字体复核：信号原文是中文短句，italic 在中文里只能靠合成倾斜，
    笔画会发虚；弱化交给 faint 颜色，不再用假斜体。 */
 .cp-trace-list__signal { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__metrics { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
-.cp-trace-list__metrics > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; background: var(--mk-surface-2); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
+.cp-trace-list__metrics > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 7px; background: var(--mk-surface-2); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
 .cp-trace-list__metrics code { font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-trace-list__metrics strong { font-variant-numeric: tabular-nums; color: var(--mk-ink); }
 .cp-trace-list__kv { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
-.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
+.cp-trace-list__kv > span { display: inline-flex; align-items: baseline; gap: var(--wf-space-1); padding: 1px 8px; border-radius: var(--wf-radius-sm); background: var(--mk-surface-2); font-size: var(--mk-fs-micro); max-width: 100%; }
 .cp-trace-list__kv code { flex: 0 0 auto; color: var(--mk-faint); }
 .cp-trace-list__kv strong { color: var(--mk-ink); font-weight: 600; word-break: break-all; }
 .cp-trace-list__raw { font-size: var(--mk-fs-micro); }
 .cp-trace-list__raw summary { cursor: pointer; color: var(--mk-faint); font-weight: 600; user-select: none; }
 .cp-trace-list__raw .cp-trace-list__body { margin-top: 4px; }
 .cp-trace-list__flags { display: flex; flex-wrap: wrap; gap: var(--wf-space-1); }
-.cp-trace-list__flags > span { padding: 1px 7px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-faint); border: 1px solid transparent; }
+.cp-trace-list__flags > span { padding: 1px 7px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); background: var(--mk-surface-2); color: var(--mk-faint); border: 1px solid transparent; }
 .cp-trace-list__flags > span.active { background: var(--mk-blue-bg); color: #0958d9; border-color: #91caff; }
 .cp-trace-list__blockers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-1); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
-.cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--mk-radius-sm); }
-.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
+.cp-trace-list__blocker { padding: 1px 7px; background: var(--mk-amber-bg); color: var(--mk-amber); border-radius: var(--wf-radius-sm); }
+.cp-trace-list__body { margin: 4px 0 0; padding: 6px 8px; background: var(--mk-surface-2); border-radius: var(--wf-radius-xs); font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; }
 /* 抽屉内的诊断轨迹（2026-12-09 抽屉审计）：外层 .cp-logdrawer__body 已经是滚动容器，
    每条轨迹再限高 160px + 内滚就是第二层套娃。抽屉里取消内滚，限高只留给右栏窄档。 */
 .cp-logdrawer .cp-trace-list__body { max-height: none; overflow-y: visible; }
 
 /* Timeline */
 .cp-timeline__kind {
-  padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-surface-2); color: var(--mk-muted); white-space: nowrap;
+  padding: 1px 6px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-surface-2); color: var(--mk-muted); white-space: nowrap;
 }
 .cp-timeline__kind[data-kind='referee'] { background: var(--mk-red-bg); color: var(--mk-red-strong); }
 .cp-timeline__kind[data-kind='private'] { background: #f5f3ff; color: #6d28d9; }
@@ -363,7 +363,7 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 .cp-timeline__kind[data-kind='path'] { background: var(--mk-amber-bg); color: #c2410c; }
 .cp-timeline__kind[data-kind='teaching'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-timeline__kind[data-kind='evidence'] { background: #ecfeff; color: #0e7490; }
-.cp-timeline__stage { padding: 1px 6px; border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); white-space: nowrap; }
+.cp-timeline__stage { padding: 1px 6px; border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); font-weight: 700; background: var(--mk-blue-bg); color: var(--mk-accent-deep); white-space: nowrap; }
 .cp-timeline__stage[data-stage='learning'], .cp-timeline__stage[data-stage='teaching'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-timeline__stage[data-stage='goal'] { background: #faf5ff; color: #7c3aed; }
 .cp-timeline__stage[data-stage='path'] { background: var(--mk-amber-bg); color: #c2410c; }
@@ -373,7 +373,7 @@ useEscape(() => props.logsDrawerOpen, () => props.closeLogsDrawer())
 .cp-none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-degrade {
   margin: 0; display: flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro);
-  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg);
+  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--wf-radius-sm); background: var(--mk-red-bg);
 }
 .cp-degrade .mk-link { font-size: var(--mk-fs-micro); }
 @media (min-width: 2000px) {

@@ -238,7 +238,7 @@ onUnmounted(() => {
   /* 原型 wf-pbtn：44 / 0 18 / 15px / 800 / 999 */
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-size: calc(15px * var(--mk-fs-scale));
   font-weight: 800;
   text-decoration: none;
@@ -286,7 +286,7 @@ main {
 .vn-pill {
   width: fit-content;
   padding: 7px 12px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -346,7 +346,7 @@ main {
   gap: var(--wf-space-4);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
 }
 .vn-quote__meta {
   display: flex;
@@ -633,7 +633,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   padding: 5px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .vn-status__links {
   display: flex;

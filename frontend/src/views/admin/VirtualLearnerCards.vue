@@ -1102,7 +1102,7 @@ watch(liveRefreshSeq, () => {
   gap: var(--wf-space-2);
   padding: 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   cursor: pointer;
   transition: border-color 0.12s ease, background 0.12s ease;
   min-width: 0;
@@ -1313,7 +1313,7 @@ watch(liveRefreshSeq, () => {
   padding: 0 10px;
   height: 30px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
   cursor: pointer;

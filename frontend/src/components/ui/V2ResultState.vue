@@ -46,7 +46,7 @@ defineEmits<{ (e: 'action'): void }>();
   height: 66px;
   margin: 0 auto 14px;
   /* 空态图标底 → 卡片·弹层档 16（§0.5 圆角阶梯点名「空态图标底」） */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   display: grid;
   place-items: center;
   background: var(--mk-surface-2);
@@ -82,7 +82,7 @@ defineEmits<{ (e: 'action'): void }>();
   border: 0;
   /* 2026-12-05 走查：全站主按钮都是标准小圆角（8px），只有这张空态卡里的
      「去学习台」是全胶囊，与学习台/学习状态/设置页三处主按钮不一致。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--blue);   /* 批次 D：135deg 渐变 → 纯色友好蓝（规范禁渐变） */
   color: var(--wf-text-on-primary);
   font: inherit;

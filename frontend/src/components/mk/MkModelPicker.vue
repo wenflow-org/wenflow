@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
   min-height: var(--mk-field-h);
   padding: 9px 38px 9px 11px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
@@ -430,7 +430,7 @@ onBeforeUnmount(() => {
   gap: var(--wf-space-2);
   padding: 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-pop);
 }
@@ -438,7 +438,7 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 7px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
   font: inherit;
@@ -474,7 +474,7 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-ink);
   font: inherit;

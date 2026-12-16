@@ -196,7 +196,7 @@ onUnmounted(() => {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
 }
 .mknav__logo img {
   height: 44px;
@@ -251,7 +251,7 @@ onUnmounted(() => {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -324,7 +324,7 @@ onUnmounted(() => {
   width: 42px;
   height: 42px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--burger-bg);
   cursor: pointer;
   transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
@@ -343,7 +343,7 @@ onUnmounted(() => {
   height: 2px;
   margin: 4px auto;
   background: var(--ink);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   transition: transform 0.28s var(--ease), opacity 0.2s var(--ease);
 }
 .mknav__burger--open span:nth-child(1) {
@@ -410,7 +410,7 @@ onUnmounted(() => {
     gap: var(--wf-space-2);
     margin: 0 auto;
     padding: 16px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     background: var(--drawer-bg);
     border: 1px solid var(--line);
     /* 悬浮抽屉：投影对齐中性 overlay 档（--wf-shadow-overlay），去掉原先自定的 4 档阴影值 */
@@ -418,7 +418,7 @@ onUnmounted(() => {
   }
   .mknav__drawer a:not(.mknav__btn) {
     padding: 12px;
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
     text-decoration: none;
     color: var(--ink);
     font-weight: 700;

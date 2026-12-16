@@ -74,7 +74,7 @@ useMaskClose(diagMaskRef, () => { vp.diagStoryOpen = false })
   margin: 6px 0 0;
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);

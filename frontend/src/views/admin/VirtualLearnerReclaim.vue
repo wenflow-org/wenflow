@@ -214,7 +214,7 @@ defineExpose({ open, state })
   align-items: center;
   gap: var(--wf-space-2);
   padding: 7px 10px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);

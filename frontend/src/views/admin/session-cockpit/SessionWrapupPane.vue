@@ -278,7 +278,7 @@ defineProps<{
 .cp-lesson-wrapup__notice {
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-size: var(--mk-fs-micro);
   line-height: 1.6;
   color: var(--mk-amber);
@@ -295,7 +295,7 @@ defineProps<{
   color: var(--mk-muted);
   background: var(--mk-surface);
   padding: 2px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   border: 1px solid var(--mk-line);
 }
 .cp-lesson-wrapup__score--primary {
@@ -393,7 +393,7 @@ defineProps<{
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
 }
 /* 颜色由 .cp-know-state[data-tone] 统一给出（与学习页本课状态胶囊同一套软胶囊） */
 .cp-lesson-wrapup__kp-unverified {
@@ -401,7 +401,7 @@ defineProps<{
   white-space: nowrap;
   font-size: var(--mk-fs-micro);
   padding: 1px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface-2);
   color: var(--mk-faint);
 }
@@ -427,7 +427,7 @@ defineProps<{
   font-weight: 600;
   padding: 1px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   text-align: center;
   height: fit-content;
   white-space: nowrap;
@@ -505,7 +505,7 @@ defineProps<{
   margin: 10px 20px 0;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   display: grid;
   gap: var(--wf-space-2);
@@ -527,7 +527,7 @@ defineProps<{
   font-weight: 600;
   color: var(--mk-faint);
   padding: 0 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface-2);
 }
 .cp-advcard__status--pending,
@@ -566,7 +566,7 @@ defineProps<{
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   overflow: hidden;
 }
@@ -586,7 +586,7 @@ defineProps<{
 .cp-metric__tier {
   flex: none;
   padding: 0 7px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--mk-blue-text);
@@ -630,7 +630,7 @@ defineProps<{
   flex: none;
   margin-left: auto;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   font-weight: 700;
   color: var(--mk-amber);
@@ -652,7 +652,7 @@ defineProps<{
   gap: var(--wf-space-3);
   padding: 14px 16px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
   transition: border-color 0.12s ease;
 }
@@ -666,7 +666,7 @@ defineProps<{
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-blue-bg);
   flex-shrink: 0;
 }
@@ -684,7 +684,7 @@ defineProps<{
   gap: var(--wf-space-1);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-table-head-bg);
 }
 .cp-wrapup-section__label { font-size: var(--mk-fs-micro); font-weight: 800; color: var(--mk-faint); letter-spacing: 0.04em; }
@@ -705,13 +705,13 @@ defineProps<{
 .cp-none { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }
 .cp-degrade {
   margin: 0; display: flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro);
-  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--mk-radius-sm); background: var(--mk-red-bg);
+  font-weight: 600; color: var(--mk-red); padding: 7px 10px; border-radius: var(--wf-radius-sm); background: var(--mk-red-bg);
 }
 .cp-degrade .mk-link { font-size: var(--mk-fs-micro); }
 .cp-know-state {
   flex: none;
   padding: 0 7px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   font-weight: 400;
   line-height: 18px;

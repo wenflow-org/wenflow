@@ -1658,7 +1658,7 @@ onBeforeUnmount(() => { feedRo?.disconnect(); feedRo = null })
 
 /* ---- 胶囊（原型 .pill：卡头 tools 徽标）---- */.pill {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 9px; border-radius: var(--mk-radius-sm);
+  padding: 2px 9px; border-radius: var(--wf-radius-sm);
   font-size: var(--mk-fs-micro); font-weight: 600;
   border: 1px solid transparent; white-space: nowrap;
 }
@@ -1780,7 +1780,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .feedrow { display: flex; gap: var(--wf-space-2); padding: 11px 0; border-bottom: 1px solid var(--mk-line); }
 .feedrow:last-child { border-bottom: 0; }
 .feedrow--bad .t { color: var(--mk-red); }
-.feedrow--link { cursor: pointer; border-radius: var(--mk-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
+.feedrow--link { cursor: pointer; border-radius: var(--wf-radius-sm); transition: background var(--mk-dur-fast) var(--mk-ease-out); }
 .feedrow--link:hover { background: var(--mk-btn-hover-bg); }
 .feedrow__time {
   /* 68px + nowrap：「17 小时前」在 62px 里会被硬折成两行（2026-12-03 走查）。 */
@@ -1984,7 +1984,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
    替代整排同款「去排查 →」胶囊的视觉噪声 */
 .todo-act {
   border: 0; background: none; padding: 4px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
   color: var(--mk-blue-text); cursor: pointer; white-space: nowrap;
 }
@@ -1993,7 +1993,7 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 /* 空态/说明行（原型 .note） */
 .note {
   margin: 0; padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2); color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
 }

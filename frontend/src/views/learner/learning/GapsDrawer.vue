@@ -48,7 +48,7 @@ defineEmits<{
 .gaps-drawer {
   margin: 8px 16px 4px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
   background: color-mix(in srgb, var(--blue) 4%, var(--surface));
 }
@@ -77,7 +77,7 @@ defineEmits<{
 }
 .gaps-drawer__chip {
   padding: 2px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -93,7 +93,7 @@ defineEmits<{
   min-height: 28px;
   padding: 3px 10px;
   /* 2026-12-16 设计契约：动作按钮走 8px 控件档；上方 .gaps-drawer__chip 是轻量 tag，继续 pill。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line));
   background: var(--surface);
   color: var(--blue-deep);

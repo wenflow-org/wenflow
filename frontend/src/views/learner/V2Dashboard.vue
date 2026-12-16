@@ -1167,11 +1167,11 @@ onMounted(() => {
 .probe__q { margin: 0 0 8px; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6; }
 .probe__q b { font-weight: 600; }
 .probe__options { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
-.probe__opt { padding: 6px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--mk-radius-md); background: transparent; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer; }
+.probe__opt { padding: 6px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--wf-radius-md); background: transparent; font-size: calc(13px * var(--mk-fs-scale)); cursor: pointer; }
 .probe__opt:hover:not(:disabled) { border-color: var(--blue, #2563eb); color: var(--blue, #2563eb); }
 .probe__opt:disabled { opacity: .6; cursor: default; }
 .probe__answer { display: flex; gap: var(--wf-space-2); }
-.probe__input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--mk-radius-md); font-size: calc(13px * var(--mk-fs-scale)); }
+.probe__input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: var(--wf-radius-md); font-size: calc(13px * var(--mk-fs-scale)); }
 .probe__meta { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint, #6b7280); }
 .probe__verdict { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); line-height: 1.6; }
 .probe__verdict--ok { color: var(--green-ink, #15803d); }
@@ -1210,7 +1210,7 @@ onMounted(() => {
   display: flex; align-items: center; gap: var(--wf-space-2);
   /* 11/12 → 8/12（2026-11-05 屏效比）：单行小字横幅，AI 声明行高度对齐 */
   padding: 8px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, transparent);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
 }
@@ -1227,7 +1227,7 @@ onMounted(() => {
   display: grid; place-items: center;
   margin: -8px -8px -8px 0;
   color: var(--faint); font-size: calc(19px * var(--mk-fs-scale)); line-height: 1; cursor: pointer;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
 }
 .tip__close:hover { background-color: color-mix(in srgb, var(--line) 55%, transparent); }
 
@@ -1251,7 +1251,7 @@ onMounted(() => {
   /* 学习端材质（2026-11-30）：弱化 1px 灰线框，改用低透明弥散阴影托层次；
      后台继续用发丝线 + 平面，不与 C 端抢同一档质感。 */
   border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--wf-shadow-learn);
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; font-size: calc(14px * var(--mk-fs-scale)); }
@@ -1270,7 +1270,7 @@ onMounted(() => {
   gap: 3px 8px;
   padding: 9px 11px;
   border: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 3%, var(--surface));
   color: var(--ink);
   text-decoration: none;
@@ -1310,7 +1310,7 @@ onMounted(() => {
   grid-column: 1 / -1;
   height: 4px;
   overflow: hidden;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
 }
 .pathrail__bar i { display: block; height: 100%; background: var(--blue); }
@@ -1353,7 +1353,7 @@ onMounted(() => {
 .action__art {
   width: 40px; height: 40px;
   flex: none;
-  border-radius: var(--mk-radius-lg); /* 圆角阶梯：图标底（40px 盘收一档） */
+  border-radius: var(--wf-radius-lg); /* 圆角阶梯：图标底（40px 盘收一档） */
   display: grid; place-items: center;
   background: color-mix(in srgb, var(--surface) 92%, var(--ink));
   color: var(--blue);
@@ -1362,7 +1362,7 @@ onMounted(() => {
    改成顶部留白后的短竖条（与 eyebrow 同高），只保留状态色，不再用紫。 */
 .action::before {
   content: ''; position: absolute; left: 0; top: 16px; width: 3px; height: 28px;
-  border-radius: 0 var(--mk-radius-xs) var(--mk-radius-xs) 0;
+  border-radius: 0 var(--wf-radius-xs) var(--wf-radius-xs) 0;
   background: var(--blue);
 }
 .action--alert::before { background: var(--red); }
@@ -1421,7 +1421,7 @@ onMounted(() => {
 .tag {
   display: inline-flex; align-items: center;
   height: 22px; padding: 1px 6px;
-  border: 0; border-radius: var(--mk-radius-sm);
+  border: 0; border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--line) 60%, transparent);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1; color: var(--muted);
   white-space: nowrap; flex-shrink: 0;
@@ -1457,7 +1457,7 @@ onMounted(() => {
    与卡片 16px 圆角成同心圆角阶梯；移动端仍由 v2.css 的 44px min-height 兜触控。 */
 .btn-primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  height: 32px; padding: 0 14px; border-radius: var(--mk-radius-md);
+  height: 32px; padding: 0 14px; border-radius: var(--wf-radius-md);
   /* 实色主按钮：蓝渐变与 30% 蓝色发光投影一并退役（按钮不承担层级，用留白表达） */
   background: var(--blue);
   /* 深色模式下品牌蓝底的文字必须是纯白：显式钉 token，不靠继承翻转 */
@@ -1476,7 +1476,7 @@ onMounted(() => {
   max-width: 100%;
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 28%, transparent);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   text-decoration: none;
@@ -1494,8 +1494,8 @@ onMounted(() => {
   -webkit-box-orient: vertical;
 }
 .action__control b { color: var(--blue-deep); font-weight: 800; white-space: nowrap; }
-.action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.action__today-bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
+.action__today-bar { flex: 1; min-width: 0; height: 6px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
+.action__today-bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
 .action__examples { display: flex; gap: var(--wf-space-2); flex-wrap: wrap; }
 /* 快捷示例（空态卡的点击建议）：2026-11-07 用户走查两处——
    ① 虚线边框（dashed）在 UI 语言里是「未添加 / 拖拽上传占位」，不是「可点的快捷入口」，
@@ -1506,7 +1506,7 @@ onMounted(() => {
    2026-12-09：行尾那颗 ↗ 撤了——芯片是站内跳转，不是外链。 */
 .example {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 36px; padding: 0 12px; border-radius: var(--mk-radius-md);
+  height: 36px; padding: 0 12px; border-radius: var(--wf-radius-md);
   border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
   background: color-mix(in srgb, var(--blue) 6%, transparent);
   color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
@@ -1528,7 +1528,7 @@ onMounted(() => {
 .badge {
   display: inline-flex; align-items: center; flex: none;
   height: 22px; padding: 1px 6px;
-  border: 0; border-radius: var(--mk-radius-sm);
+  border: 0; border-radius: var(--wf-radius-sm);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1; white-space: nowrap;
 }
 .badge--blue { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 10%, transparent); }
@@ -1537,8 +1537,8 @@ onMounted(() => {
    margin-top:auto 无余量可吸；保留它作为「若哪天去掉 align-self、卡片又被拉伸」时的兜底，
    避免分隔线+进度条重新悬在半空。 */
 .path__foot { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: var(--wf-space-2); margin-top: auto; }
-.path__progress { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
-.path__progress i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
+.path__progress { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 55%, transparent); overflow: hidden; }
+.path__progress i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width var(--wf-duration-slow) var(--mk-ease-out); }
 .path__nums { display: flex; justify-content: space-between; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 </style>
 
@@ -1580,7 +1580,7 @@ onMounted(() => {
 .cal__cell {
   display: grid; place-items: center; gap: 2px;
   min-height: 46px; padding: 5px 2px;
-  border: 1px solid transparent; border-radius: var(--mk-radius-lg);
+  border: 1px solid transparent; border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--line) 45%, transparent);
   color: var(--muted); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
@@ -1607,13 +1607,13 @@ onMounted(() => {
   color: var(--muted);
   background: color-mix(in srgb, var(--amber) 8%, transparent);
   border: 1px dashed color-mix(in srgb, var(--amber) 35%, transparent);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 .dash__source-retry {
   margin-left: 8px; padding: 0 10px; height: 30px;
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue-deep);
   background: none; border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
-  border-radius: var(--mk-radius-md); cursor: pointer;
+  border-radius: var(--wf-radius-md); cursor: pointer;
 }
 .dash__source-retry:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .week__stats { display: flex; gap: 18px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); flex-wrap: wrap; }

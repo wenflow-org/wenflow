@@ -734,7 +734,7 @@ function onPractice() {
 }
 /* 骨架中段占位块（原型 wf-skel__bar--xl 的画布块）：不做 shimmer，条形占位由 SkeletonLoader 承担 */
 .mk-ge__skel-graph {
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: color-mix(in srgb, var(--line) 55%, var(--surface));
 }
 /* 路径切换：单个下拉（§5 2026-11-06 定稿），与统计、视图筛选同在 .mk-ge__bar 一栏左端。
@@ -812,7 +812,7 @@ function onPractice() {
   width: 8px;
   height: 8px;
   margin-right: var(--mk-space-1);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   vertical-align: middle;
 }
 .mk-ge__stat--ok i { background: var(--mk-green); }
@@ -829,7 +829,7 @@ function onPractice() {
   display: inline-flex;
   overflow: hidden;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 .mk-ge__seg-btn {
   /* §1（2026-11-06）：卡内控件收敛到 32px 高（30~34 档），不再靠 4px 内衬凑出 27px 的矮条 */
@@ -902,7 +902,7 @@ function onPractice() {
   place-items: center;
   list-style: none;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font-size: var(--mk-admin-fs-body);
@@ -925,7 +925,7 @@ function onPractice() {
   gap: var(--wf-space-2);
   padding: 8px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-modal);
   font-size: var(--mk-fs-micro);
@@ -948,7 +948,7 @@ function onPractice() {
   vertical-align: -1px;
 }
 .mk-ge__shape--round { border-radius: 50%; }
-.mk-ge__shape--square { border-radius: var(--mk-radius-xs); }
+.mk-ge__shape--square { border-radius: var(--wf-radius-xs); }
 .mk-ge__legend-item {
   display: inline-flex;
   align-items: center;
@@ -964,7 +964,7 @@ function onPractice() {
   width: 32px; height: 32px;
   display: grid; place-items: center;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
@@ -980,7 +980,7 @@ function onPractice() {
   min-height: 26px;
   padding: 2px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   font: inherit;
@@ -1012,7 +1012,7 @@ function onPractice() {
   width: 26px; height: 26px;
   display: grid; place-items: center;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-muted);
   cursor: pointer;
@@ -1023,7 +1023,7 @@ function onPractice() {
   position: relative;
   padding: var(--mk-space-3);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   /* 2026-11-29：详情按内容自适应高度（细看时才展开），不再拉满整列；
      超出画布高度时自己滚。 */
@@ -1057,7 +1057,7 @@ function onPractice() {
   height: 20px;
   padding: 1px 6px;
   border: 0;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-weight: 600;
 }
 /* 建议 + 统计摘要条（2026-11-29）：横向一条，替代原先常驻右栏的「图谱概览」。
@@ -1096,7 +1096,7 @@ function onPractice() {
   max-width: 320px;
   padding: 3px 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
   font: inherit;
@@ -1139,7 +1139,7 @@ function onPractice() {
 .mk-ge__mastery {
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
 }
 .mk-ge__mastery-head {
@@ -1184,13 +1184,13 @@ function onPractice() {
 .mk-ge__meter {
   height: 6px;
   overflow: hidden;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
 }
 .mk-ge__meter i {
   display: block;
   height: 100%;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
   transition: width 0.3s ease;
 }
@@ -1215,7 +1215,7 @@ function onPractice() {
      ≤900 媒体块里单独抬回 36（mobile:spec 的 lt36 硬下沿）。 */
   min-height: 32px;
   padding: 0 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font: inherit;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
@@ -1254,7 +1254,7 @@ function onPractice() {
 }
 .mk-ge__cell {
   padding: 5px 9px 6px;
-  border-radius: var(--mk-radius-sm, 8px);
+  border-radius: var(--wf-radius-sm, 8px);
   background: var(--mk-surface-3);
 }
 .mk-ge__cell dt {
@@ -1301,7 +1301,7 @@ function onPractice() {
      上下 padding 抬到 10px → 命中高 ≈37px 达标，微字号视觉密度不变。 */
   padding: 10px 7px;
   border: 0;
-  border-radius: var(--mk-radius-sm, 8px);
+  border-radius: var(--wf-radius-sm, 8px);
   background: transparent;
   color: inherit;
   font-size: var(--mk-fs-micro);
@@ -1338,7 +1338,7 @@ function onPractice() {
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
     white-space: normal;
     -webkit-line-clamp: unset;
   }

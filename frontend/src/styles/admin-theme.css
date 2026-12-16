@@ -41,9 +41,9 @@ body.admin-session-concealed > #admin-session-validation-shell {
   width: min(100%, 440px);
   padding: 32px;
   border: 1px solid var(--mk-overlay-card-line);
-  /* 2026-10-02：14px → --mk-radius-xl（16）。本块是**卡**，与 .mk-card 同族，
+  /* 2026-10-02：14px → --wf-radius-xl（16）。本块是**卡**，与 .mk-card 同族，
      14px 落在阶梯（4/6/8/12/16/999）之外——同批次 C 在 .mk-card 上做过的收口。 */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   /* 同批：`0 18px 48px rgba(22,34,55,.1)` 是三档之外的第四档（18/48 @10%，
      夹在 raised 与 overlay 之间）。它浮在整层遮罩之上，取 overlay 档。
@@ -85,8 +85,8 @@ body.admin-session-concealed > #admin-session-validation-shell {
   min-height: 40px;
   padding: 0 16px;
   border: 1px solid var(--mk-overlay-btn-line);
-  /* 8px = 控件档（--mk-radius-md），原为同值字面量，token 化 */
-  border-radius: var(--mk-radius-md);
+  /* 8px = 控件档（--wf-radius-md），原为同值字面量，token 化 */
+  border-radius: var(--wf-radius-md);
   background: var(--mk-overlay-btn-bg);
   color: var(--mk-overlay-btn-fg);
   font: inherit;

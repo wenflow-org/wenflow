@@ -10,7 +10,7 @@
   margin: 10px 14px 0;
   padding: 8px 14px;
   border: 1px solid color-mix(in srgb, var(--amber, #d97706) 35%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   /* 2026-12-02 走查：原 transparent 底在消息滚过时会透出正文；吸顶提示条必须不透明。 */
   background: color-mix(in srgb, var(--amber, #d97706) 8%, var(--surface));
   color: var(--amber-ink, #92400e);
@@ -47,7 +47,7 @@
   display: inline-flex; align-items: center; gap: 6px;
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
-  padding: 5px 14px; border-radius: var(--mk-radius-md); cursor: pointer;
+  padding: 5px 14px; border-radius: var(--wf-radius-md); cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .tutor__resume-go:hover { background: color-mix(in srgb, var(--blue-deep) 85%, var(--blue)); }
@@ -58,7 +58,7 @@
   background: var(--surface);
   color: var(--blue-deep);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
-  padding: 4px 12px; border-radius: var(--mk-radius-md); cursor: pointer;
+  padding: 4px 12px; border-radius: var(--wf-radius-md); cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .tutor__resume-restart:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
@@ -66,7 +66,7 @@
 .learn .tutor__resume-close {
   display: grid; place-items: center;
   width: 44px; height: 44px;
-  border: 0; border-radius: var(--mk-radius-sm);
+  border: 0; border-radius: var(--wf-radius-sm);
   background: transparent; color: var(--faint);
   cursor: pointer; flex: 0 0 auto;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -81,7 +81,7 @@
 .learn .finish__notcounted {
   margin: 2px 0 0;
   padding: 6px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--canvas);
   color: var(--ink);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -93,7 +93,7 @@
   margin: 10px 14px 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
   display: grid; gap: 9px;
@@ -157,7 +157,7 @@
   display: inline-flex; align-items: center; gap: 6px;
   border: 0; background: var(--blue); color: var(--text-on-primary);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
-  padding: 5px 14px; border-radius: var(--mk-radius-md); cursor: pointer;
+  padding: 5px 14px; border-radius: var(--wf-radius-md); cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：这行是续课的**主操作**，实测只有 28px 高，
      比项目自己的 lt36=0 硬线还低。用 min-height 抬到 36 而不改 padding——
      视觉密度不变，手指目标达标。 */
@@ -191,7 +191,7 @@
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
-  padding: 2px 8px; border-radius: var(--mk-radius-pill);
+  padding: 2px 8px; border-radius: var(--wf-radius-pill);
 }
 .learn .oscene--review .oscene__tag { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 12%, transparent); border-color: color-mix(in srgb, var(--blue) 32%, transparent); }
 .learn .oscene__title {
@@ -221,7 +221,7 @@
   color: var(--ink);
   background: var(--canvas);
   border: 1px solid var(--line);
-  padding: 2px 8px; border-radius: var(--mk-radius-pill);
+  padding: 2px 8px; border-radius: var(--wf-radius-pill);
 }
 .learn .oscene__warn { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6; color: var(--amber-ink); }
 .learn .oscene__warn span { font-weight: 700; }
@@ -251,7 +251,7 @@
   /* z-index 5 → 9（2026-11-06 走查）：浮标此前与滚动内容同层，底下的白色气泡文字
      从胶囊上透出来读成重影；抬到消息层之上 + 实色底 + 明确描边/投影，彻底不透字 */
   z-index: 9;
-  padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
@@ -277,7 +277,7 @@
      白字在 #2f6ae0 上对比度约 4.9:1，仍过 AA。 */
   background: var(--blue);
   color: var(--text-on-primary);
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   white-space: pre-wrap;
 }
 /* 用户消息编辑按钮（hover 显示；触屏常显） */
@@ -292,7 +292,7 @@
   display: inline-grid; place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -319,7 +319,7 @@
 .learn .msg__edit-input {
   width: 100%;
   border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   padding: 9px 12px;
   font: inherit; font-size: calc(13.5px * var(--mk-fs-scale)); line-height: 1.6;
   color: var(--ink);
@@ -339,7 +339,7 @@
 .learn .msg__edit-cancel {
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   padding: 5px 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   /* 触控下沿 36（2026-12-05 视觉复核）：编辑态的两个出口实测 28–29px，
      低于本仓 lt36=0 的硬线。它们挂在 span 上（role=button），没有表单控件的
@@ -367,7 +367,7 @@
   /* 2026-11-25 阅读版式：14→14.5、行高 1.65→1.75，段落间距 8→10；
      720px 列宽下中文约 45 字/行，读起来不再像运维日志。 */
   font-size: calc(14.5px * var(--mk-fs-scale)); line-height: 1.75;
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
   background: color-mix(in srgb, var(--surface) 72%, var(--blue) 4%); color: var(--ink);
 }
 .learn .msg--ai .msg__bubble { border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
@@ -385,7 +385,7 @@
 .learn .msg__supplement {
   display: grid; gap: 2px; width: 100%; margin-top: 8px; padding: 8px 10px;
   text-align: left; cursor: pointer;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md); /* 圆角阶梯：控件 */
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md); /* 圆角阶梯：控件 */
   background: var(--surface); color: inherit;
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -393,7 +393,7 @@
 .learn .msg__supplement:active:not(:disabled) { transform: scale(0.98); }
 .learn .msg__supplement:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .learn .msg__supplement-tag {
-  justify-self: start; padding: 1px 6px; border-radius: var(--mk-radius-pill);
+  justify-self: start; padding: 1px 6px; border-radius: var(--wf-radius-pill);
   background: var(--blue); color: var(--text-on-primary); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
 }
 .learn .msg__supplement-title { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -401,12 +401,12 @@
 .learn .msg__visual { margin: 0; display: grid; gap: var(--wf-space-1); }
 .learn .msg__visual-btn {
   display: block; width: 100%; padding: 0; border: 0; background: none;
-  cursor: zoom-in; border-radius: var(--mk-radius-md);
+  cursor: zoom-in; border-radius: var(--wf-radius-md);
 }
 .learn .msg__visual-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .learn .msg__visual img {
   display: block; width: auto; height: auto; max-width: 100%; max-height: 320px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-md);
   background: var(--surface);
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -420,12 +420,12 @@
 .learn .msg__visuals--user { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .learn .msg__pic {
   display: block; padding: 0; border: 0; background: none;
-  cursor: zoom-in; border-radius: var(--mk-radius-md);
+  cursor: zoom-in; border-radius: var(--wf-radius-md);
 }
 .learn .msg__pic:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .learn .msg__pic img {
   display: block; width: auto; height: auto; max-width: min(180px, 60vw); max-height: 180px;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-md);
   background: var(--surface);
   transition: border-color var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -433,7 +433,7 @@
 .learn .msg__pic-broken {
   display: inline-flex; align-items: center; padding: 10px 12px;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
-  border: 1px dashed var(--line); border-radius: var(--mk-radius-md);
+  border: 1px dashed var(--line); border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
 }
 /* P3-40（设计评审）：「问流导师 · 00:37」在 73px 窄容器折行断眉标——nowrap 单行；
@@ -507,7 +507,7 @@
 /* 卡点依据 chip */
 .learn .msg__chip {
   display: inline-flex; align-items: center; gap: 5px;
-  width: fit-content; max-width: 100%; padding: 4px 10px; border-radius: var(--mk-radius-pill);
+  width: fit-content; max-width: 100%; padding: 4px 10px; border-radius: var(--wf-radius-pill);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.5;
   /* chip 放在 grid 布局的 msg__content 里时必须跨全列，否则被挤进窄列竖排 */
   grid-column: 1 / -1;

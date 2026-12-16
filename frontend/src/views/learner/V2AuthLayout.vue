@@ -76,7 +76,7 @@ const isDark = useIsDark();
   grid-template-columns: 1fr 1fr;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal); /* 圆角阶梯：卡片/弹层 16 */
+  border-radius: var(--wf-radius-overlay); /* 圆角阶梯：卡片/弹层 16 */
   box-shadow: var(--mk-shadow-modal); /* 登录壳 = 规范模态档 */
   overflow: hidden;
 }
@@ -92,7 +92,7 @@ const isDark = useIsDark();
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); text-decoration: none; justify-self: start;
   /* ≥36px 可点高度（走查 2026-09-27：19px 高的文字链触控不达标） */
   display: inline-flex; align-items: center; min-height: 36px; padding: 0 4px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease, background 0.15s ease;
 }
 .auth__back:hover { color: var(--blue-deep); }
@@ -151,7 +151,7 @@ const isDark = useIsDark();
 @media (max-width: 640px) {
   .auth__main { gap: var(--wf-space-5); padding: 28px 16px 24px; }
   .auth__logo img { height: 60px; }
-  .auth__card { border-radius: var(--mk-radius-modal); }
+  .auth__card { border-radius: var(--wf-radius-overlay); }
   .auth__form-side :deep(.field__input) { font-size: calc(14px * var(--mk-fs-scale)); }
 }
 
@@ -161,7 +161,7 @@ const isDark = useIsDark();
   .auth__main { gap: 36px; }
   .auth__card {
     width: min(1080px, 100%);
-    border-radius: var(--mk-radius-modal); /* 与基档同阶 16（4K 缩放交给 v2.css zoom 机制） */
+    border-radius: var(--wf-radius-overlay); /* 与基档同阶 16（4K 缩放交给 v2.css zoom 机制） */
   }
   .auth__form-side { padding: 36px 40px 28px; gap: 22px; }
   .auth__demo-side { padding: 36px 36px 38px; }

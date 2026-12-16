@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import MkSelect from '../../../components/mk/MkSelect.vue';
 import { cssPx } from '../../../test-utils/cssPx';
+import { readCssBundle } from '../../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
@@ -28,7 +29,7 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s
 const graph = read('../../../components/mk/MkGraph.vue');
 const explorer = read('../../../components/mk/MkGraphExplorer.vue');
 const km = read('../V2KnowledgeMap.vue');
-const v2css = read('../v2.css');
+const v2css = readCssBundle(resolve(here, '../v2.css'));
 const state = read('../V2LearningState.vue');
 const dash = read('../V2Dashboard.vue');
 const paths = read('../V2LearningPaths.vue');

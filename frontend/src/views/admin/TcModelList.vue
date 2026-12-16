@@ -168,11 +168,11 @@ function rowTitle(r: RankRow): string {
   position: relative;
   display: block;
   height: 3px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--mk-line) 60%, transparent);
   overflow: hidden;
 }
-.tc-models__bar > .mk-minibar__fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--mk-radius-pill); background: var(--mk-blue); }
+.tc-models__bar > .mk-minibar__fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--wf-radius-pill); background: var(--mk-blue); }
 /* 第 2 行：极轻灰字，读数齐全但不抢第 1 行 */
 .tc-models__line2 {
   display: flex;
@@ -198,7 +198,7 @@ function rowTitle(r: RankRow): string {
 }
 .tc-models__price:hover { color: var(--mk-muted); }
 .tc-models__price.is-missing { color: var(--mk-amber); }
-.tc-models__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--mk-radius-xs); }
+.tc-models__price:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; border-radius: var(--wf-radius-xs); }
 
 @media (min-width: 2000px) {
   .tc-models { gap: var(--wf-space-3); padding: 4px 16px 14px; }

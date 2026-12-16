@@ -600,7 +600,7 @@ defineExpose({ openOrchestration });
 .note {
   margin: 0 0 14px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -637,7 +637,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   flex: 1 1 auto;
   min-height: 320px;
   border: 1px solid var(--mk-code-border, #1c2a40);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-code-bg, #0d1420);
   overflow: hidden;
 }
@@ -689,7 +689,7 @@ html[data-theme='dark'] .note--info { color: var(--mk-badge-info-fg); }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.frt__alias { color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: var(--mk-radius-sm); padding: 0 5px; }
+.frt__alias { color: var(--mk-amber); background: var(--mk-amber-bg); border-radius: var(--wf-radius-sm); padding: 0 5px; }
 .frt__lockchip { font-size: var(--mk-fs-micro); padding: 0 5px; line-height: 1.5; }
 .frt__handoff { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 搜索框宽度（2026-11-02 评审）：占位文案「搜索字段 / 含义 / 角色 / 移交」实测 196px，

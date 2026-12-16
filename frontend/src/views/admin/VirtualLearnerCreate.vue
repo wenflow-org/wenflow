@@ -238,7 +238,7 @@ defineExpose({ open })
 /* 高级折叠区（可选字段）：描边浅底盒，色值走 token（暗色由 token 自适应，不再打补丁） */
 .vl-advanced {
   margin-top: 4px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-2);
   padding: 8px 12px;

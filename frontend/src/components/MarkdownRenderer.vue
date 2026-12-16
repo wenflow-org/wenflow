@@ -259,7 +259,7 @@ onMounted(async () => {
   line-height: 1.45;
   /* 代码块固定深底：GitHub 风格阅读面的有意的「纸中黑板」，无对应令牌，保留登记 */
   background-color: #161b22;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   margin-bottom: 16px;
 }
 
@@ -277,7 +277,7 @@ onMounted(async () => {
   margin: 0;
   font-size: 85%;
   background-color: rgba(175, 184, 193, 0.2);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-family: var(--mk-mono);
 }
 

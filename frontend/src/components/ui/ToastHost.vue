@@ -95,7 +95,7 @@ const runAction = (item: ToastItem) => {
   width: min(340px, calc(100vw - 40px));
   padding: 12px 14px;
   /* toast = 弹层 → 卡片·弹层档 16（§0.5 圆角阶梯） */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   /* 浅底卡片：底色/描边/文字走 --mk-* 成对 token，暗色主题随 token 一起翻转
      （底部深底胶囊那版的 --mk-toast-bg/-fg 成对口径随之退役） */
   background: var(--mk-surface);
@@ -168,7 +168,7 @@ const runAction = (item: ToastItem) => {
   flex-shrink: 0;
   padding: 2px 7px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-surface-2);
   color: var(--mk-blue-text);
   font: inherit;
@@ -190,7 +190,7 @@ const runAction = (item: ToastItem) => {
   background: transparent;
   color: var(--mk-faint);
   cursor: pointer;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   transition: color 0.15s ease, background 0.15s ease;
 }
 

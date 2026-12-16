@@ -633,7 +633,7 @@ onMounted(async () => {
   justify-content: space-between;
   gap: var(--wf-space-3);
   flex-wrap: wrap;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   font-size: var(--mk-fs-micro);
 }
 /* 标题一句、说明一句，各自成行（原先四处内容挤在一行里连读） */

@@ -1085,7 +1085,7 @@ defineExpose({ progressMainTitle, progressNote })
   color: var(--mk-muted);
   background: var(--mk-surface-3);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   padding: 1px 6px;
   margin-left: 6px;
 }
@@ -1106,7 +1106,7 @@ defineExpose({ progressMainTitle, progressNote })
   display: grid;
   gap: var(--wf-space-1);
   padding: 10px 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-amber-bg);
   border: 1px solid color-mix(in srgb, var(--mk-amber) 30%, var(--mk-line));
   color: var(--mk-amber);

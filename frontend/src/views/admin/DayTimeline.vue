@@ -578,7 +578,7 @@ watch(
   gap: var(--wf-space-2);
   padding: 10px 14px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
 }
 .dt-forecast__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-3); flex-wrap: wrap; }
@@ -591,7 +591,7 @@ watch(
   color: var(--mk-muted);
   font-variant-numeric: tabular-nums;
 }
-.dt-forecast__swatch { width: 10px; height: 2px; border-radius: var(--mk-radius-xs); display: inline-block; }
+.dt-forecast__swatch { width: 10px; height: 2px; border-radius: var(--wf-radius-xs); display: inline-block; }
 .dt-forecast__swatch.is-ktl { background: var(--mk-blue); }
 .dt-forecast__swatch.is-lf { background: var(--mk-green); }
 .dt-forecast__swatch.is-retention { background: var(--mk-muted); }
@@ -618,7 +618,7 @@ watch(
   align-content: start;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   /* LY8：网格项默认 min-width:auto 会被内部 nowrap 内容（任务 meta / 读数行）顶开，
      258px 的格宽下 345px 子内容溢出到右邻格。置 0 让子元素按格宽收缩。 */
@@ -634,7 +634,7 @@ watch(
   font-size: var(--mk-fs-micro);
   font-weight: 600;
   padding: 0 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   border: 1px solid currentColor;
   opacity: 0.85;
 }
@@ -651,7 +651,7 @@ watch(
 .dt-cell__detail { display: grid; gap: var(--wf-space-1); margin-top: 4px; min-width: 0; }
 
 /* 状态 chip（节奏/信号）：胶囊词汇，同原型 .pill（238-244） */
-.dt-chip { font-size: var(--mk-fs-micro); padding: 1px 8px; border-radius: var(--mk-radius-sm); background: var(--mk-surface-3); color: var(--mk-muted); }
+.dt-chip { font-size: var(--mk-fs-micro); padding: 1px 8px; border-radius: var(--wf-radius-sm); background: var(--mk-surface-3); color: var(--mk-muted); }
 .dt-chip--warn { background: var(--mk-amber-bg); color: var(--mk-amber); }
 .dt-chip--pace-slow { background: var(--mk-amber-bg); color: var(--mk-amber-fill); }
 .dt-chip--pace-fast { background: var(--mk-blue-bg); color: var(--mk-blue-text); }
@@ -667,7 +667,7 @@ watch(
 
 .dt-adjust { font-size: var(--mk-fs-micro); display: flex; flex-wrap: wrap; gap: var(--wf-space-2); align-items: center; }
 .dt-adjust__label { color: var(--mk-faint); }
-.dt-adjust__item { background: var(--mk-surface-3); padding: 1px 6px; border-radius: var(--mk-radius-xs); }
+.dt-adjust__item { background: var(--mk-surface-3); padding: 1px 6px; border-radius: var(--wf-radius-xs); }
 .dt-adjust__item em { font-style: normal; margin-left: 4px; color: var(--mk-faint); }
 
 .dt-paths { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); font-size: var(--mk-fs-micro); color: var(--mk-faint); }

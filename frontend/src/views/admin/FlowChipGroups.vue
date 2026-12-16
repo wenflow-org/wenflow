@@ -237,7 +237,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   padding: 0 4px;
   box-sizing: border-box;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   font: inherit;
   color: var(--mk-ink);
@@ -271,7 +271,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   font-weight: 700;
   color: var(--mk-faint);
   background: transparent;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   padding: 0 4px;
   line-height: 1.7;
 }
@@ -303,7 +303,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   opacity: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-faint);
   font: inherit;
@@ -351,7 +351,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   min-height: 26px;
   padding: 2px 6px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
@@ -378,7 +378,7 @@ function groupClass(g: ReturnType<typeof groupChips>[number]) {
   flex-shrink: 0; font-size: 10px; font-weight: 700;
   color: var(--mk-faint);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   padding: 0 4px; line-height: 1.6;
 }
 .dfg-chip__flag--accum { border-color: color-mix(in srgb, var(--mk-role-trigger-ink) 18%, transparent); }

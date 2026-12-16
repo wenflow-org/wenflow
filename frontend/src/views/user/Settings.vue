@@ -1028,7 +1028,7 @@ const handleDeactivate = async () => {
   gap: var(--wf-space-4);
   padding: 14px 18px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
   box-shadow: var(--mk-shadow-sm);
   flex-wrap: wrap;
@@ -1170,7 +1170,7 @@ const handleDeactivate = async () => {
   align-items: center;
   height: 20px;
   padding: 0 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--red) 12%, transparent);
   color: var(--red-ink);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -1232,7 +1232,7 @@ const handleDeactivate = async () => {
 .help-tip {
   margin-top: 16px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -1302,7 +1302,7 @@ const handleDeactivate = async () => {
   display: inline-flex;
   align-items: center;
   padding: 6px 8px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 
@@ -1332,7 +1332,7 @@ const handleDeactivate = async () => {
 
 .model-chip {
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   font-family: var(--mk-mono);
@@ -1369,7 +1369,7 @@ const handleDeactivate = async () => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface, #fff);
 }
 
@@ -1378,7 +1378,7 @@ const handleDeactivate = async () => {
   place-items: center;
   min-width: 46px;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -1442,7 +1442,7 @@ const handleDeactivate = async () => {
 .mcp-hint {
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--canvas, #f3f6fb);
   border: 1px dashed var(--line, #e3e9f4);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -1456,7 +1456,7 @@ const handleDeactivate = async () => {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   color: var(--blue-deep, #1f57cc);
   padding: 1px 5px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
 }
 .settings-off__hint {
   margin: 0;

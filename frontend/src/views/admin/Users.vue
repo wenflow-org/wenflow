@@ -1073,7 +1073,7 @@ html[data-theme='dark'] {
     width: 14px;
     height: 14px;
     border: 1.5px solid var(--mk-card-line);
-    border-radius: var(--mk-radius-xs);
+    border-radius: var(--wf-radius-xs);
     background: transparent;
     cursor: pointer;
     vertical-align: middle;

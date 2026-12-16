@@ -1249,7 +1249,7 @@ td.mr__sub { display: table-cell; }
 .mr__overdue { color: var(--mk-red-strong); font-weight: 600; }
 
 
-.mr__warn { margin: 8px 16px 14px; padding: 8px 10px; border-radius: var(--mk-radius-xl); border: 1px solid color-mix(in srgb, var(--mk-amber) 30%, transparent); background: color-mix(in srgb, var(--mk-amber) 6%, transparent); font-size: var(--mk-fs-micro); }
+.mr__warn { margin: 8px 16px 14px; padding: 8px 10px; border-radius: var(--wf-radius-xl); border: 1px solid color-mix(in srgb, var(--mk-amber) 30%, transparent); background: color-mix(in srgb, var(--mk-amber) 6%, transparent); font-size: var(--mk-fs-micro); }
 .mr__chip { display: inline-block; margin-left: 8px; }
 /* 明细容器：嵌入态不做内部滚动（列表态的 flex:1 + overflow-y:auto 随独立页退役） */
 .mr__detail { display: grid; gap: var(--wf-space-3); align-content: start; }

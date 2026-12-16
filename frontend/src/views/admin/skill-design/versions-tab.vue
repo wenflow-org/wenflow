@@ -461,10 +461,10 @@ watch(() => props.skillId, () => {
   background: var(--mk-surface);
 }
 /* A/B 变体区：行内权重输入 + 建变体表单 */
-.sdp-var__w { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
+.sdp-var__w { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
 /* 权重非法（空/越界）：字段级红边提示（#117） */
 .sdp-var__w--err { border-color: var(--mk-red); background: var(--mk-red-bg); }
-.sdp-var__key { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm); font-size: var(--mk-fs-micro); }
+.sdp-var__key { width: 56px; padding: 2px 6px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm); font-size: var(--mk-fs-micro); }
 /* 建对照臂：标题 + 字段栅格 + 说明（2026-11-02 评审：原为一行 flex，标签与控件全挤在一起，
    字段名对不齐，说明也混在按钮之间） */
 .sdp-var__createbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 2px; }

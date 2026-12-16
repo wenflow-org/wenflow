@@ -243,7 +243,7 @@ function goLogin() {
   align-items: center;
   gap: var(--wf-space-2);
   padding: 12px 14px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
@@ -257,7 +257,7 @@ function goLogin() {
   align-items: center;
   gap: var(--wf-space-2);
   padding: 12px 14px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 25%, transparent);
   color: var(--blue-deep);
@@ -278,7 +278,7 @@ function goLogin() {
   padding: 0 6px;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease, background 0.15s ease;
 }
 .switch button:hover { text-decoration: underline; }
@@ -292,7 +292,7 @@ function goLogin() {
   right: 4px; top: 50%;
   transform: translateY(-50%);
   width: 36px; height: 36px;
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--faint);
   cursor: pointer;

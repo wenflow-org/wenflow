@@ -87,7 +87,7 @@ function agentLabel(agentId: string) {
   box-sizing: border-box;
   border: 1px solid var(--mk-line);
   border-left: 3px solid var(--flb-role);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
 }
 .flb__node + .flb__node::before {

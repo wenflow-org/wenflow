@@ -194,14 +194,13 @@
   --spacing-8: var(--wf-space-8);   /* 32px */
   
   /* ==========================================
-     圆角系统（间接引用 --mk-radius-*，再间接指向 tokens.css 的 --wf-radius-*）
-     刻意保持 --mk-* 间接而非直连 --wf-*：--mk-radius-lg/xl 的档位调整属批次 C，
-     走别名链可以只改 main.css 一处，不必同时动本文件。
+     圆角系统：直连 tokens.css 的 --wf-radius-*（2026-12-16 半径族旧令牌退场后，
+     原 --mk-radius-* 别名链已删除；档位唯一真源仍是 tokens.css）。
      ========================================== */
-  --radius-sm: var(--mk-radius-sm);
-  --radius-md: var(--mk-radius-md);
-  --radius-lg: var(--mk-radius-lg);     /* batch C：10 → 12 */
-  --radius-full: var(--mk-radius-pill);
+  --radius-sm: var(--wf-radius-sm);
+  --radius-md: var(--wf-radius-md);
+  --radius-lg: var(--wf-radius-lg);     /* batch C：10 → 12 */
+  --radius-full: var(--wf-radius-pill);
   /* 已删除（死别名清理）：--radius-none / --radius-xl / --radius-2xl（零 var() 引用）。 */
 
   /* ==========================================

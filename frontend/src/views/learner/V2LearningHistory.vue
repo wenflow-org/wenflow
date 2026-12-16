@@ -918,7 +918,7 @@ onMounted(async () => {
 .history__dot {
   width: 8px;
   height: 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--faint);
   flex: none;
   margin-top: 6px;
@@ -966,7 +966,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 12px 14px;
   border: 1px dashed var(--line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   font-size: calc(12.5px * var(--mk-fs-scale));
   color: var(--muted);
 }
@@ -1114,7 +1114,7 @@ onMounted(async () => {
   /* 36×36 → 44×44（P2-35 触控地板）：min 尺寸扩的是热区，居中仍由 grid place-items 承担 */
   min-width: 44px;
   min-height: 44px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   display: grid;
@@ -1169,7 +1169,7 @@ onMounted(async () => {
   gap: 9px;
   padding: 4px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--surface);
   color: var(--muted);
   font-weight: 600;
@@ -1180,7 +1180,7 @@ onMounted(async () => {
 .lg {
   width: 14px;
   height: 14px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   display: inline-block;
   /* 所有档统一描边：浅档（无 / <30）在深色与浅色底上都能看出边界 */
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
@@ -1191,7 +1191,7 @@ onMounted(async () => {
    所以顺序固定为：.mday 基座 → 四档覆盖 → 外部/未来日重置（同为双类，靠后写生效）。 */
 .mday {
   min-height: 36px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid transparent;
   background: none;
   font: inherit;

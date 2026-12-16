@@ -7,7 +7,7 @@
 
 ## 1. 令牌与圆角阶梯
 
-圆角只允许 4 / 6 / 8 / 12 / 16 / 999 / 50%（圆形）。新代码统一引用 `--wf-radius-*`；存量 `--mk-radius-*` 是等值别名。三份超长 CSS 已拆包、62 个零引用旧令牌已退场（见 §4 后续批）；其余存量 `--mk-*` 按页面渐进迁移，不新造。
+圆角只允许 4 / 6 / 8 / 12 / 16 / 999 / 50%（圆形），全站统一直接引用 `--wf-radius-*`。2026-12-16 半径族旧令牌已全量退场：`--mk-radius-*` 7 个别名定义删除，180 个文件 / 1066 处引用改为直连（原 `--mk-radius-modal` → `--wf-radius-overlay`）；其余 `--mk-*` 族仍按页面渐进迁移，不新造新别名。
 
 | 用途 | Token | 值 | 说明 |
 |---|---|---|---|
@@ -54,7 +54,10 @@ C 端主界面禁用以下游戏化表达：
   - 大 CSS 拆包：`views/learner/learning/V2LearningPage.css`（约 163KB / 3200 行）→ 入口仅 `@import` + 6 片（26–29KB）；`views/learner/goal-conversation/goal-conversation.css`（约 104KB）→ 入口 + 4 片；`styles/mk-primitives.css`（约 151KB）→ 入口 + 5 片。分片按原顶层规则顺序内联，级联等价；需要整表文本的测试/工具统一用 `frontend/src/test-utils/cssBundle.ts` 的 `readCssBundle` 展开 `@import`。
   - 旧令牌退场：从 `styles/main.css` 删除 60 个零引用 `--mk-*`（99 行，含暗色重复定义），从 `styles/design-system.css` 删除 `--color-primary-light` / `--text-disabled`（3 行）；共 62 个令牌名、102 行，退役清单锁在 `c-design-contract.test.ts` 契约 5。`--wf-*` 唯一真源与既有在用 `--mk-*` 不动。
   - 学习状态页口径人话化、管理端「成长值」称谓见 §3 补充口径。
-- 不在本批：`--mk-*`/`--ink`/`.uc-*` 等旧令牌全面退场；`V2LearningState.vue`（约 166KB 内联样式）、`learner-detail.css`（约 73KB）、`path-detail.css`（约 68KB）、`v2.css`（约 55KB）等其余大文件的拆包；管理端表格原生 checkbox 迁移；营销页整体视觉重做。
+- 2026-12-16 第二批（已落地）：
+  - 剩余大 CSS 拆包：`views/admin/learner-detail/learner-detail.css`（约 71KB / 1291 行）→ 入口 + 3 片；`views/learner/path-detail/path-detail.css`（约 67KB / 1300 行）→ 入口 + 3 片；`views/learner/v2.css`（约 53KB / 1137 行）→ 入口 + 2 片。至此 6 份超长 CSS（累计 23 片）均为入口仅 `@import` + 顺序分片，入口与单片均 < 50KB；读取继续统一走 `readCssBundle`。
+  - 半径族旧令牌全量退场：全前端 180 个文件 / 1066 处 `var(--mk-radius-*)` → `var(--wf-radius-*)`（`--mk-radius-modal` → `--wf-radius-overlay`），并删除 `styles/main.css` 中的 7 个 `--mk-radius-*` 别名定义；`design-system.css` 的 `--radius-sm/md/lg/full` 改为直连 `--wf-radius-*`。契约 5 守卫禁止 `--mk-radius-*` 回流。
+- 不在本批：其余 `--mk-*`（间距/字号/色彩/阴影等）/ `--ink` / `.uc-*` 全面退场；`V2LearningState.vue`（约 166KB，含多段 scoped 内联样式）、`V2Dashboard.vue`、`LearningEvaluationPage.vue` 等大 SFC 的样式抽取与拆包；`main.css`（约 57KB）拆包；管理端原生 checkbox 批量迁移；营销页整体视觉重做。
 
 ---
 

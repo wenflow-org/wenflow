@@ -711,7 +711,7 @@ onBeforeUnmount(() => {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 36px; padding: 0 14px;
   /* 16 → 8（2026-11-05 去肥胖化）：工具条里与搜索框同档控件圆角 */
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   font-family: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700;
   cursor: pointer;
@@ -736,7 +736,7 @@ onBeforeUnmount(() => {
   padding: 0 12px; min-height: 36px;
   /* 胶囊 → 8px 控件圆角、描边弱化（2026-11-05 去肥胖化）：成熟 UI 的输入框是小圆角矩形，
      全圆胶囊把搜索框读成"按钮"；描边降为发丝（--line 本色已是低对比，这里不再加粗） */
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   color: var(--faint);
   transition: border-color var(--mk-dur-fast, 120ms) ease, box-shadow var(--mk-dur-fast, 120ms) ease;
 }
@@ -774,7 +774,7 @@ onBeforeUnmount(() => {
 }
 
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
-   --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
+   --wf-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
 .filter {
   min-height: 36px; padding: 7px 14px;
   border: 1px solid var(--line); background: var(--surface);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
@@ -813,7 +813,7 @@ onBeforeUnmount(() => {
   /* 学习端材质（2026-11-30）：与后台 1px 发丝线拉开档位——边框压到 50% 透明度，
      用低透明弥散阴影托出陈列感；圆角沿用 16px 卡片档。 */
   border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   padding: 16px;
   display: flex; flex-direction: column; gap: var(--wf-space-3);
   box-shadow: var(--wf-shadow-learn);
@@ -836,12 +836,12 @@ onBeforeUnmount(() => {
 /* 状态标签（2026-11-05 去肥胖化 / 2026-11-06 §1 两处补齐）：原 4/10 内边距 + 全圆胶囊，
    视觉面积压过标题。改紧凑小方签、无描边（只留 11–14% 底色），「进行中」不再冒充按钮。
    数值与学习台「路径状态签」(.badge)、v2.css 全局 .v2-page .badge 取同一组
-   ——22px 高 / 1px 6px / --mk-radius-sm：同一枚「进行中」在两页必须一样大，
+   ——22px 高 / 1px 6px / --wf-radius-sm：同一枚「进行中」在两页必须一样大，
    20px + 4px 圆角是本页自己的旧值（终审 2026-11-06 比对两页时发现）。
    字号固定 12px，不用 --mk-fs-micro（≥1440 档会是 12.5px，见 v2.css:690 的说明）。 */
 .pcard__badge {
   display: inline-flex; align-items: center;
-  height: 22px; padding: 1px 6px; border-radius: var(--mk-radius-sm);
+  height: 22px; padding: 1px 6px; border-radius: var(--wf-radius-sm);
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1; flex: 0 0 auto;
   border: 0;
 }
@@ -872,7 +872,7 @@ onBeforeUnmount(() => {
   position: relative;
   width: 36px; height: 36px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: none; color: var(--faint); cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -919,21 +919,21 @@ onBeforeUnmount(() => {
   padding-top: 11px;
   display: grid; gap: 7px;
 }
-.pcard__bar { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
-.pcard__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.pcard__bar { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
+.pcard__bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 .pcard__nums {
   display: flex; justify-content: space-between; gap: 10px;
   font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .pcard__actions { display: flex; justify-content: flex-end; margin-top: auto; }
-/* 卡内嵌按钮（2026-11-06 §1 同心圆角）：外卡 16px 圆角 → 内按钮统一 8px（--mk-radius-md）、
+/* 卡内嵌按钮（2026-11-06 §1 同心圆角）：外卡 16px 圆角 → 内按钮统一 8px（--wf-radius-md）、
    高 32、13px 字，替掉原先 11/22 内边距 + 16px 圆角的大按钮（「重新生成路径 / 刷新状态」）。
    ≤1100 由媒体块抬到 36px 触控下沿（mobile:spec lt36 硬门禁）。 */
 .pcard__actions .btn-primary,
 .pcard__actions .btn-ghost {
   min-height: 32px; padding: 0 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(13px * var(--mk-fs-scale));
 }
 
@@ -947,7 +947,7 @@ onBeforeUnmount(() => {
   font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.6; color: var(--red);
   background: color-mix(in srgb, var(--red) 7%, transparent);
   border: 1px dashed color-mix(in srgb, var(--red) 35%, transparent);
-  border-radius: var(--mk-radius-lg); padding: 9px 12px;
+  border-radius: var(--wf-radius-lg); padding: 9px 12px;
 }
 /* 失败：原因区弹性拉伸，重试按钮压底（与 ready 卡内容高度对齐） */
 .pcard--failed .pcard__fail-reason { flex: 1; display: grid; align-content: center; }
@@ -978,7 +978,7 @@ onBeforeUnmount(() => {
      原来贴着（top 40 = 触发器下沿）是误触的另一来源 */
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 10;
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); padding: 6px;
+  border-radius: var(--wf-radius-xl); padding: 6px;
   box-shadow: var(--shadow-md);
   display: grid; min-width: 152px;
   transform-origin: top right;
@@ -994,7 +994,7 @@ onBeforeUnmount(() => {
   /* 2026-09-27 防误触重设计：两个操作原来是贴着的 33px 文本行，「重新生成」
      一下没点中就落到「删除路径」。加高到 40（移动 44）、拉开间距、加分隔线、
      配 lucide 图标，让两个操作在触觉上就不是一个量级的操作。 */
-  min-height: 40px; padding: 0 11px; border-radius: var(--mk-radius-md);
+  min-height: 40px; padding: 0 11px; border-radius: var(--wf-radius-md);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
   cursor: pointer; white-space: nowrap;
   text-align: left;
@@ -1009,7 +1009,7 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; gap: var(--wf-space-2); flex-wrap: wrap;
   font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted);
   background: var(--canvas); border: 1px dashed var(--line);
-  border-radius: var(--mk-radius-lg); padding: 9px 11px;
+  border-radius: var(--wf-radius-lg); padding: 9px 11px;
 }
 .pcard__confirm > span:first-child { flex: 1; min-width: 0; }
 /* 防误触重设计（2026-09-27）：原来「删除/取消」是两粒挨着的小字，一记快 tap 就能
@@ -1019,7 +1019,7 @@ onBeforeUnmount(() => {
    原来是 999 胶囊 + 36 高，与卡片 16 圆角不同心。≤1100 由媒体块抬回 40 触控带。 */
 .pcard__confirm-yes {
   min-height: 32px; padding: 0 14px;
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: var(--red); color: var(--text-on-primary);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 800; cursor: pointer;
   transition: filter 0.15s ease;
@@ -1027,7 +1027,7 @@ onBeforeUnmount(() => {
 .pcard__confirm-yes:hover { filter: brightness(1.06); }
 .pcard__confirm-no {
   min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
@@ -1072,7 +1072,7 @@ onBeforeUnmount(() => {
   align-items: center; gap: 6px;
   min-height: 36px; padding: 7px 12px;
   /* 胶囊 → 8px（2026-11-05 去肥胖化）：筛选与排序同为「轻量文字下拉」，不再套大胶囊 */
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600; font-family: inherit; cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
@@ -1145,7 +1145,7 @@ onBeforeUnmount(() => {
 .paths__filter-sheet {
   width: 100%;
   background: var(--surface);
-  border-radius: var(--mk-radius-modal) var(--mk-radius-modal) 0 0;
+  border-radius: var(--wf-radius-overlay) var(--wf-radius-overlay) 0 0;
   padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   display: grid; gap: var(--wf-space-2);
   box-shadow: var(--mk-shadow-pop); /* 弹层档（上抛第四档已并入 pop，规范 §0.5） */
@@ -1172,14 +1172,14 @@ onBeforeUnmount(() => {
   display: grid; place-items: center;
   border: 0; background: none;
   color: var(--muted); font-size: calc(22px * var(--mk-fs-scale));
-  cursor: pointer; border-radius: var(--mk-radius-md); font-family: inherit;
+  cursor: pointer; border-radius: var(--wf-radius-md); font-family: inherit;
 }
 .paths__filter-opt {
   min-height: 44px;
   display: flex; align-items: center; gap: 10px;
   padding: 7px 14px;
   /* 2026-12-16 设计契约：底部筛选面板的选项是整行 44px 操作项 → 8px（顶部 .filter 筛选钮同档收紧）。 */
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface);
   font-size: calc(13.5px * var(--mk-fs-scale)); font-weight: 600; font-family: inherit;
   color: var(--muted);

@@ -752,7 +752,7 @@ watch(liveRefreshSeq, () => {
   align-items: center;
   gap: var(--wf-space-1);
   padding: 2px 9px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid transparent;
   background: var(--mk-surface-3);
   font-size: var(--mk-fs-micro);
@@ -774,7 +774,7 @@ watch(liveRefreshSeq, () => {
   color: var(--mk-muted);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   padding: 2px 10px;
   white-space: nowrap;
   overflow: hidden;
@@ -817,7 +817,7 @@ watch(liveRefreshSeq, () => {
 .loop__step {
   flex: 1 1 0; min-width: 0; display: grid; gap: var(--wf-space-1);
   padding: 10px 11px; border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl); background: var(--mk-surface);
+  border-radius: var(--wf-radius-xl); background: var(--mk-surface);
 }
 .loop__step--active { border-color: var(--mk-blue); background: var(--mk-blue-bg); }
 .loop__step--done { border-color: color-mix(in srgb, var(--mk-green) 34%, var(--mk-line)); }
@@ -868,7 +868,7 @@ watch(liveRefreshSeq, () => {
   gap: var(--wf-space-1) var(--wf-space-2);
   padding: 9px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   min-width: 0;
 }
@@ -877,10 +877,10 @@ watch(liveRefreshSeq, () => {
 .lsm__cell .mk-badge { grid-row: 1; justify-self: end; font-size: var(--mk-fs-micro); }
 .lsm__track {
   grid-column: 1 / -1;
-  display: block; height: 4px; border-radius: var(--mk-radius-pill);
+  display: block; height: 4px; border-radius: var(--wf-radius-pill);
   background: var(--mk-minibar-bg); overflow: hidden;
 }
-.lsm__track i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: var(--mk-blue); }
+.lsm__track i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: var(--mk-blue); }
 .lsm__track i[data-tone='ok'] { background: var(--mk-green); }
 .lsm__track i[data-tone='warn'] { background: var(--mk-amber); }
 .lsm__track i[data-tone='bad'] { background: var(--mk-red); }
@@ -907,7 +907,7 @@ watch(liveRefreshSeq, () => {
   width: var(--mk-ctrl-h);
   height: var(--mk-ctrl-h);
   border-color: var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   color: var(--mk-muted);
 }
 
@@ -926,7 +926,7 @@ watch(liveRefreshSeq, () => {
   padding: 8px 14px;
   background: var(--mk-surface);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
 }
 .vp-toolbar__spacer { flex: 1 1 auto; min-width: 0; }
 /* 故事池状态过滤 chips（操作台「视图筛选」槽；对齐一级页 vl-filters） */
@@ -1005,7 +1005,7 @@ watch(liveRefreshSeq, () => {
   gap: var(--wf-space-2);
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
 }
 .vp-memory__completed-dot {

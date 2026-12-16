@@ -813,7 +813,7 @@ defineExpose({ getScrollTop, setScrollTop })
   display: inline-block;
   max-width: 100%;
   padding: 1px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: color-mix(in srgb, var(--mk-line) 22%, transparent);
   color: var(--mk-muted);

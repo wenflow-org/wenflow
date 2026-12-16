@@ -24,7 +24,7 @@
   width: 32px; height: 32px; flex: 0 0 auto;
   display: inline-grid; place-items: center;
   padding: 0;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   background: var(--surface); color: var(--muted);
   cursor: pointer;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -39,7 +39,7 @@
   font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
   color: var(--muted);
   text-decoration: none;
-  padding: 4px 11px; border-radius: var(--mk-radius-md);
+  padding: 4px 11px; border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
@@ -55,7 +55,7 @@
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
-  padding: 0 11px; border-radius: var(--mk-radius-md);
+  padding: 0 11px; border-radius: var(--wf-radius-md);
   height: 32px;
   cursor: pointer; white-space: nowrap;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -73,7 +73,7 @@
   font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
-  border-radius: var(--mk-radius-pill); padding: 0 10px; height: 26px; white-space: nowrap;
+  border-radius: var(--wf-radius-pill); padding: 0 10px; height: 26px; white-space: nowrap;
 }
 .learn__hypo::before {
   content: ''; width: 6px; height: 6px; border-radius: 50%;
@@ -83,7 +83,7 @@
 .learn__finishbtn {
   font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 800; line-height: 1.4;
   color: var(--ink); background: var(--surface);
-  border: 1px solid var(--line); border-radius: var(--mk-radius-md);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
   padding: 0 12px; height: 32px; cursor: pointer; white-space: nowrap;
   transition: color var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out), background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -97,7 +97,7 @@
 }
 .learn__head-right .imm-menu__btn {
   /* 与左右两颗按钮同档（组件默认 44 是给无标题页面的触控档；本页头部已有 32 档基准线） */
-  width: 32px; height: 32px; border-radius: var(--mk-radius-md); font-size: calc(15px * var(--mk-fs-scale)); padding: 0 0 1px;
+  width: 32px; height: 32px; border-radius: var(--wf-radius-md); font-size: calc(15px * var(--mk-fs-scale)); padding: 0 0 1px;
 }
 .learn__head-right .imm-menu__btn:active { background: color-mix(in srgb, var(--blue) 10%, var(--surface)); transform: scale(.97); }
 /* boot 失败态 (P2-25 核查 2026-10-04)：红字显式失败——正文已显「本节暂时开不了课」，
@@ -175,7 +175,7 @@
     min-height: 0;
     padding: 12px 14px 14px;
     border: 1px solid var(--line);
-    border-radius: var(--mk-radius-modal);
+    border-radius: var(--wf-radius-overlay);
     background: var(--surface);
     /* 嵌套滚动修复（2026-12-05 课堂走查）：此前这里是 `overflow: auto`，里面材料区和板书区
        又各带一个 `overflow-y: auto`——三层滚动条互相挤压，材料展开后板书标题被外层的滚动
@@ -198,7 +198,7 @@
 .learn .boardrail__tab {
   flex: none;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -217,7 +217,7 @@
 .learn .boardrail__expand-btn {
   flex: none;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--blue-deep);
@@ -252,7 +252,7 @@
 .learn .boardrail__body svg { max-width: 100%; height: auto; display: block; }
 /* 材料容器也是左栏的 flex 子项（2026-12-05 课堂走查）：要能收缩，否则内容一长就顶住
    板书区，把板面挤成一条缝；min-height: 0 是 flex 里允许子项缩到内容以下的前提。 */
-.learn .boardrail__material { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 12px; border-radius: var(--mk-radius-modal); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); min-height: 0; flex: 0 1 auto; }
+.learn .boardrail__material { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: 10px 12px; border-radius: var(--wf-radius-overlay); background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); min-height: 0; flex: 0 1 auto; }
 /* 有板书时材料退成左栏里的裸滚动区（2026-12-05 走查）：一块板已经是张卡，
    材料再套一层描边就成了「卡里的卡」，还把可用高度吃掉两圈内衬。 */
 .learn .boardrail__material--compact {
@@ -298,7 +298,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: var(--surface);
   box-shadow: var(--mk-shadow-modal);
   opacity: 0;
@@ -354,29 +354,29 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--line);
   background: var(--mk-surface-2);
 }
 .learn .kp__anchor-label { font-size: calc(11px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue-deep); letter-spacing: .02em; }
 .learn .kp__anchor-q { margin: 0; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.45; color: var(--ink); }
 .learn .kp__anchor-list { margin: 0; padding-left: 16px; display: grid; gap: var(--wf-space-1); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.45; color: var(--muted); }
-.learn .kp__bar { height: 6px; border-radius: var(--mk-radius-pill); background: var(--bar-track); overflow: hidden; }
-.learn .kp__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
+.learn .kp__bar { height: 6px; border-radius: var(--wf-radius-pill); background: var(--bar-track); overflow: hidden; }
+.learn .kp__bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .4s ease; }
 .learn .kp__need {
   margin-left: 6px;
   padding: 0 5px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--amber) 16%, transparent);
   color: var(--amber-ink);
   font-weight: 700;
 }
 /* 视图切换（列表/图谱）：左对齐 fit-content 紧凑分段器（2026-12-16 设计契约：外轨 12 / 项 8 / 总高 36）。
    走既有 token（mk token 深浅主题自动跟随，2026-09-25 深色修复）；选中态逻辑不变。 */
-.learn .kp__views { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--mk-radius-lg); background: var(--mk-surface-2); align-self: flex-start; }
+.learn .kp__views { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--wf-radius-lg); background: var(--mk-surface-2); align-self: flex-start; }
 .learn .kp__view {
   display: inline-flex; align-items: center; height: 30px;
-  border: 0; background: transparent; cursor: pointer; padding: 0 12px; border-radius: var(--mk-radius-md); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
+  border: 0; background: transparent; cursor: pointer; padding: 0 12px; border-radius: var(--wf-radius-md); font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--faint);
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), box-shadow var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
 }
 .learn .kp__view:hover:not(.kp__view--on) { color: var(--ink); }
@@ -396,7 +396,7 @@
 .learn .kp__item {
   display: grid; grid-template-columns: 20px 1fr; gap: 9px;
   padding: 8px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid transparent;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), border-color var(--mk-dur-fast) var(--mk-ease-out);
 }
@@ -420,7 +420,7 @@
   display: flex; flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   overflow: hidden;
   /* 单列布局：tutor 吃掉 .learn__body 的全部高度（2026-10-08 起正文只剩它一个），
      高度由 flex 决定 —— 不再写死 vh 上限。 */
@@ -467,4 +467,4 @@
 .learn .msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .learn .msg__material-collapse { border: 0; background: transparent; color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer; padding: 0; }
 .learn .msg__material-collapse:hover { color: var(--blue-deep); }
-.learn .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--mk-radius-md); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }
+.learn .msg__material-toggle { display: inline-flex; align-items: center; width: fit-content; align-self: flex-start; margin-top: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--wf-radius-md); background: var(--surface); color: var(--muted); font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; font-weight: 500; cursor: pointer; transition: border-color .15s, color .15s; }

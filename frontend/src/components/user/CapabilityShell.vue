@@ -228,7 +228,7 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
 .uc__body :deep(.logs-list) {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   /* 批次 D「卡片 0 阴影」：.uc-card 本体已删投影，这层 raised 残留同步退役（显式平档） */
   box-shadow: var(--wf-shadow-xs);
   backdrop-filter: none;

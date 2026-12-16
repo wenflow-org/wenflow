@@ -127,7 +127,7 @@ watch(
   align-items: center;
   gap: var(--wf-space-2);
   padding: 8px 11px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--line, rgba(15, 23, 42, 0.1));
   background: var(--surface, #fff);
   color: var(--ink, #0f172a);
@@ -145,7 +145,7 @@ watch(
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   display: inline-flex;
   align-items: center;
   justify-content: center;

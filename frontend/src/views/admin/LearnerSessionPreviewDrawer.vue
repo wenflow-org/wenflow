@@ -359,7 +359,7 @@ useMaskClose(maskRef, () => emit('close'))
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -389,7 +389,7 @@ useMaskClose(maskRef, () => emit('close'))
 .ld-sess-advance {
   padding: 2px 8px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -409,7 +409,7 @@ useMaskClose(maskRef, () => emit('close'))
   gap: 3px;
   padding: 9px 11px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   min-width: 0;
 }

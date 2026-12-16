@@ -128,7 +128,7 @@ useMaskClose(genMaskRef, () => { if (!vp.genBusy) vp.genOpen = false })
   text-align: left;
   padding: 10px 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;

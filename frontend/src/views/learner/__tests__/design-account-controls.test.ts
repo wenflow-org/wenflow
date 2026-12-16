@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cssPx } from '../../../test-utils/cssPx';
+import { readCssBundle } from '../../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
@@ -20,7 +21,7 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s
 
 const uc = read('../../../components/user/uc.css');
 const shell = read('../../../components/user/CapabilityShell.vue');
-const v2css = read('../v2.css');
+const v2css = readCssBundle(resolve(here, '../v2.css'));
 const login = read('../V2Login.vue');
 const register = read('../V2Register.vue');
 const reset = read('../V2ResetPassword.vue');
@@ -107,7 +108,7 @@ describe('个人中心分段器：外轨 12px / 分段项 8px / 36px 高', () =>
   it('页内 design-system .btn 系覆盖也统一到 8px 控件档', () => {
     const block = strip(shell).match(/\.uc__body :deep\(\.btn\),[\s\S]*?\}/)?.[0] ?? '';
     expect(block, '取不到 .uc__body :deep(.btn) 覆盖规则').toContain('border-radius: var(--wf-radius-md) !important;');
-    expect(block).not.toContain('var(--mk-radius-lg)');
+    expect(block).not.toContain('var(--wf-radius-lg)');
   });
 });
 

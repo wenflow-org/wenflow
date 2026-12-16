@@ -293,7 +293,7 @@ watch(
   height: calc(var(--mk-ctrl-h) - 2px);
   padding: 0 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;

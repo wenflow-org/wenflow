@@ -179,7 +179,7 @@ html[data-theme='dark'] {
   }
   .mk-page { gap: 16px; }
   /* 本档原写 `border-radius: 14px`，2026-10-02 删除：基础档 .mk-status 已是
-     var(--mk-radius-xl)=16px（批次 C 把 xl 从 12 抬到 16）。那句 14px 当年是
+     var(--wf-radius-xl)=16px（批次 C 把 xl 从 12 抬到 16）。那句 14px 当年是
      「12 → 14 的超大屏放大」，xl 抬档后它既落在阶梯外（4/6/8/12/16/999），又比
      基础档**更小** —— 即在 ≥2800px 上把状态条圆角从 16 缩回 14，是批次 C 的回归。
      删除后全档位恒为 16px（阶梯上限），无需在档内重写。 */
@@ -266,7 +266,7 @@ body.admin-route pre { border: 0; }
   height: 36px;
   padding: 0;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface, #fff);
   color: var(--mk-muted, #5b6577);
   font: inherit;
@@ -326,7 +326,7 @@ body.admin-route pre { border: 0; }
   max-width: calc(100vw - 32px);
   margin: 0 auto;
   padding: 8px 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-pop);
@@ -383,7 +383,7 @@ body.admin-route pre { border: 0; }
   gap: 5px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
@@ -404,7 +404,7 @@ body.admin-route pre { border: 0; }
   gap: 5px;
   height: 32px;
   padding: 0 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-blue-fill);
   background: var(--mk-blue-fill);
   color: var(--mk-on-fill);
@@ -425,7 +425,7 @@ body.admin-route pre { border: 0; }
   gap: 5px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-red);
   background: transparent;
   color: var(--mk-red);
@@ -446,7 +446,7 @@ body.admin-route pre { border: 0; }
   gap: 5px;
   height: 32px;
   padding: 0 14px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-red-fill);
   background: var(--mk-red-fill);
   color: var(--mk-on-fill);
@@ -509,7 +509,7 @@ body.admin-route pre { border: 0; }
 .mk-alert {
   display: block;
   padding: 8px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-red-bg, #fef2f2);
   color: var(--mk-red, #dc2626);
   font-size: var(--mk-fs-body);

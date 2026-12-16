@@ -218,7 +218,7 @@ onMounted(() => {
   line-height: 1.5;
   color: var(--blue-deep);
   background: var(--mk-blue-bg);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   padding: 9px 12px;
 }
 
@@ -268,7 +268,7 @@ onMounted(() => {
   cursor: pointer;
   padding: 5px 8px;
   min-height: 36px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease;
 }
 .switch button:hover { text-decoration: underline; }
@@ -287,7 +287,7 @@ onMounted(() => {
   align-items: center;
   min-height: 36px;
   padding: 0 6px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease, background 0.15s ease;
 }
 .forgot-link:hover {
@@ -333,7 +333,7 @@ onMounted(() => {
   /* 34→36：低于仓库「可点元素不低于 36px」的硬线；登录/注册不在 mobile:spec 的
      测量清单里，所以一直没被门禁抓到（2026-10-08 用户侧视觉检查报出）。 */
   width: 36px; height: 36px;
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--faint);
   cursor: pointer;

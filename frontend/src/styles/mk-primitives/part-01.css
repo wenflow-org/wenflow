@@ -139,7 +139,7 @@
      使同一条状态条在不同页高度不同（用户与学习者页曾收缩到 44.6）。 */
   flex: none;
   box-sizing: border-box;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   flex-wrap: wrap;
@@ -173,7 +173,7 @@
   bottom: calc(100% + 7px);
   transform: translateX(-50%) translateY(2px);
   padding: 3px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   /* 2026-12-13 对比度复核：原先用 --mk-ink 当底，暗色下 ink 翻成浅色、白字变成 1.11:1。
      tooltip 在两种主题下都应是深色气泡，走与 toast 同一对「固定深底 + 浅字」token。 */
   background: var(--mk-toast-bg, #1a2a44);
@@ -201,7 +201,7 @@
   margin-left: auto;
   height: 28px;
   padding: 0 11px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   color: var(--mk-blue-text);
@@ -228,7 +228,7 @@
   padding: 4px 6px; margin: -4px -6px;
   font: inherit; font-size: var(--mk-fs-micro); font-weight: 700;
   color: var(--mk-muted); cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   transition: color 0.12s ease, background 0.12s ease;
 }
 .mk-status__meta-link:hover { color: var(--mk-blue-text); background: color-mix(in srgb, var(--mk-blue) 8%, transparent); }
@@ -247,7 +247,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
   align-items: center;
   gap: var(--wf-space-1);
   padding: 3px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-red-bg);
   color: var(--mk-red);
   font-size: var(--mk-fs-micro);
@@ -269,7 +269,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
   align-items: center;
   gap: var(--wf-space-1);
   padding: 4px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
   white-space: nowrap;
@@ -317,7 +317,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
    4. 画布与卡片只保留一层反差，不再出现「灰页 → 白卡 → 灰子块」三层套娃。 */
 .mk-card {
   border: 1px solid var(--mk-card-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   box-shadow: none;
   /* overflow: clip（而非 hidden）：同样裁圆角溢出，但不产生滚动容器，
@@ -350,7 +350,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
   gap: 12px;
   padding: 16px 18px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
 }
 /* 无卡片形态：头部与页面同平面（用于本身已有页面留白的详情页） */
@@ -360,7 +360,7 @@ html[data-theme='dark'] .mk-status__meta-link:hover { background: rgba(91, 141, 
 .mk-entity__avatar {
   width: 46px;
   height: 46px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   color: var(--mk-on-fill);
   display: grid;
   place-content: center;

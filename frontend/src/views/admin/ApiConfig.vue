@@ -1650,7 +1650,7 @@ async function resetConfig() {
   min-width: 22px;
   height: 20px;
   padding: 0 5px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
   color: var(--mk-blue-text);
   font-size: var(--mk-fs-micro);
@@ -1857,7 +1857,7 @@ async function resetConfig() {
   min-height: 440px;
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
@@ -1878,7 +1878,7 @@ async function resetConfig() {
   margin: 0;
   padding: 12px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
@@ -1895,7 +1895,7 @@ async function resetConfig() {
   flex-shrink: 0;
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-2);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   width: 32px;
   height: 32px;
   font-size: var(--mk-fs-body);

@@ -326,16 +326,16 @@ onMounted(() => {
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
 }
 
 /* 概览条（原型 wf-ovline 835-839 / 2072-2076）：两行——大数字 → 进度条 */
 .ov-line { padding: 14px 18px; display: grid; gap: 10px; }
 .ov-line__top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: calc(13px * var(--mk-fs-scale)); color: var(--muted); }
 .ov-line__top strong { font-size: calc(20px * var(--mk-fs-scale)); font-weight: 800; color: var(--ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.ov-line__bar { height: 8px; border-radius: var(--mk-radius-pill); background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
+.ov-line__bar { height: 8px; border-radius: var(--wf-radius-pill); background: color-mix(in srgb, var(--line, #eef0f4) 60%, transparent); overflow: hidden; }
 /* 原为纯紫 --accent（旧强调色语言）→ 原型 wf-bar 填充：蓝→青 */
-.ov-line__bar i { display: block; height: 100%; border-radius: var(--mk-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }
+.ov-line__bar i { display: block; height: 100%; border-radius: var(--wf-radius-pill); background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width 0.4s ease; }
 
 /* 筛选（原型 wf-filters / wf-filter 840-846）：状态 chip 与类型 chip 同一套胶囊语言 */
 .filters { display: flex; gap: var(--wf-space-2) var(--wf-space-4); align-items: center; flex-wrap: wrap; }
@@ -350,7 +350,7 @@ onMounted(() => {
   padding: 7px 14px;
   border: 1px solid var(--line);
   background: var(--surface);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   color: var(--muted);
   font: inherit; font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   /* 2026-11-24：320 实测整组只差 6px 时 flex 会把单个 chip 压窄，「里程碑」断成两行。
@@ -414,14 +414,14 @@ onMounted(() => {
 /* 未解锁卡底部极细进度条：1/3 的比例感由条补，数字仍在状态行 */
 .ach-card__progress {
   height: 3px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
 }
 .ach-card__progress i {
   display: block;
   height: 100%;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--blue);
   transition: width var(--wf-duration-slow, 0.4s) var(--mk-ease-out, ease);
 }
@@ -432,7 +432,7 @@ onMounted(() => {
   position: relative;
   width: 40px; height: 40px;
   flex: none;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   display: grid; place-items: center;
 }
 /* 图标尺寸：42px 块里放 20px 线稿（lucide 默认 24 偏满） */
@@ -526,7 +526,7 @@ onMounted(() => {
 .ach-share {
   position: absolute; top: 8px; right: 8px;
   width: 32px; height: 32px;
-  border-radius: var(--mk-radius-md); border: 0;
+  border-radius: var(--wf-radius-md); border: 0;
   /* 底色用 ink 派生：写死的 rgba(0,0,0,…) 在暗色下看不见 */
   background: color-mix(in srgb, var(--ink) 5%, transparent);
   color: var(--faint);
@@ -572,7 +572,7 @@ onMounted(() => {
 .errorbar {
   display: flex; align-items: center; gap: var(--wf-space-2);
   padding: 12px 16px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--red) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   color: var(--red-ink);
@@ -580,7 +580,7 @@ onMounted(() => {
 }
 .errorbar__retry { text-decoration: underline; cursor: pointer; font-weight: 800; }
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
-   --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
+   --wf-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 .empty { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 48px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
@@ -589,7 +589,7 @@ onMounted(() => {
 .ach-toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
   background: var(--ink); color: var(--surface);
-  padding: 10px 20px; border-radius: var(--mk-radius-xl);
+  padding: 10px 20px; border-radius: var(--wf-radius-xl);
   font-size: calc(13px * var(--mk-fs-scale)); font-weight: 600;
   box-shadow: var(--mk-shadow-modal); /* toast = 规范模态档 */
   z-index: 9999;

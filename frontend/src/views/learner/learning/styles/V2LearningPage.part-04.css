@@ -11,7 +11,7 @@
   min-height: 54px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   padding: 6px 6px 6px 16px;
   /* 原 0 6px 20px color-mix(in srgb, var(--ink) 6%, transparent) 是墨色染色投影
      （暗色下会翻成发光），按三档中性档改用 raised 档。 */
@@ -41,7 +41,7 @@
 .learn .composer__send {
   /* 32×32 / 8px 控件档（2026-12-16 设计契约）：发送是主操作，不再圆形化；
      生成中的停止态同尺寸同圆角，只换底色。触屏档在 ≤900 媒体块里回到 44（触控下沿）。 */
-  width: 32px; height: 32px; border-radius: var(--mk-radius-md);
+  width: 32px; height: 32px; border-radius: var(--wf-radius-md);
   display: grid; place-items: center;
   /* 实色 --blue（蓝渐变与 28% 发光一并退役） */
   background: var(--blue);
@@ -110,7 +110,7 @@
 .learn .composer__pending-item { position: relative; display: block; }
 .learn .composer__pending-item img {
   display: block; width: 64px; height: 64px; object-fit: cover;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-sm);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
 }
 .learn .composer__pending-del {
@@ -127,7 +127,7 @@
 .learn .composer__pending-note { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); font-variant-numeric: tabular-nums; }
 
 /* 按钮基座单源：v2.css 的 .v2-page .btn-primary / .btn-ghost（32px 高 / 0 14px 内衬 /
-   --mk-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
+   --wf-radius-md / 13px 字）。本页原有一份 10~11px 竖内衬 + 16px 圆角的旧副本
    （2026-11-06 UI 排查 §1），与全局同优先级 (0,2,0) 而后加载——实机上一直是这份旧值在赢。
    删除后由全局统一定档，本页只留自己的变体（如 .proposal__foot 的定宽比例）。 */
 
@@ -146,7 +146,7 @@
   width: min(480px, 100%);
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--wf-color-success) 30%, transparent);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
   box-shadow: var(--mk-shadow-modal); /* 模态档 */
   padding: 28px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
@@ -189,7 +189,7 @@
   width: min(440px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-modal);
   padding: 26px 26px 24px;
   display: grid; gap: 14px; justify-items: center; text-align: center;
@@ -212,7 +212,7 @@
 .learn .settle__steps {
   width: 100%; margin: 2px 0 0; padding: 12px 14px;
   list-style: none; display: grid; gap: 10px;
-  border: 1px solid var(--line); border-radius: var(--mk-radius-lg);
+  border: 1px solid var(--line); border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
   text-align: left;
 }
@@ -242,7 +242,7 @@
   margin: 8px 14px 0; padding: 11px 12px;
   border: 1px solid var(--wf-color-warning-border);
   background: var(--wf-color-warning-bg);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
 }
 .learn .gate__icon {
   width: 20px; height: 20px; flex: none; margin-top: 1px;
@@ -259,7 +259,7 @@
 .learn .gate__gaps { color: var(--amber-ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; }
 .learn .gate__actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .learn .gate__go {
-  border: 0; border-radius: var(--mk-radius-md); padding: 7px 12px;
+  border: 0; border-radius: var(--wf-radius-md); padding: 7px 12px;
   background: var(--mk-amber-fill); color: var(--mk-on-fill);
   font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
   transition: filter var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -270,7 +270,7 @@
    主路径仍是先回答。与「返回」类次级动作同口径，不用第二颗实心块抢注意力。 */
 .learn .gate__still {
   border: 1px solid var(--wf-color-warning-border);
-  border-radius: var(--mk-radius-md); padding: 6px 11px;
+  border-radius: var(--wf-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--ink); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -280,7 +280,7 @@
 /* 持久出口「结束学习（不计入完成）」：所有门禁同一颗，描边中性色，低于「去回答」主路径。 */
 .learn .gate__end {
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md); padding: 6px 11px;
+  border-radius: var(--wf-radius-md); padding: 6px 11px;
   background: transparent;
   color: var(--muted); font-size: calc(12.5px * var(--mk-fs-scale)); font-weight: 600; cursor: pointer;
   transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out), transform var(--mk-dur-fast) var(--mk-ease-out);
@@ -327,7 +327,7 @@
      不再单独换成圆形（同一颗按钮在两档两种长相，正是本次走查要收的问题） */
   .learn__back {
     width: 36px; height: 36px; padding: 0; flex: 0 0 auto;
-    border-radius: var(--mk-radius-md);
+    border-radius: var(--wf-radius-md);
   }
   .learn__back:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
   /* 移动端 tutor 撑满可用高度：聊天区内部滚动、composer 吸底，消除滚动到底的底部空白 */

@@ -19,7 +19,7 @@
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   border: 1px solid transparent;
   font-size: var(--mk-admin-fs-aux);
   font-weight: 600;
@@ -110,7 +110,7 @@ html[data-theme='dark'] .mk-badge--bad { color: color-mix(in srgb, var(--mk-red)
   display: block;
   background: linear-gradient(90deg, var(--mk-skel-from) 25%, var(--mk-skel-to) 50%, var(--mk-skel-from) 75%);
   background-size: 200% 100%;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   animation: mk-skeleton-shimmer 1.2s ease infinite;
 }
 @keyframes mk-skeleton-shimmer {
@@ -118,7 +118,7 @@ html[data-theme='dark'] .mk-badge--bad { color: color-mix(in srgb, var(--mk-red)
   to { background-position: -200% 0; }
 }
 .mk-skeleton--circle { border-radius: 50%; }
-.mk-skeleton--block { border-radius: var(--mk-radius-xl); }
+.mk-skeleton--block { border-radius: var(--wf-radius-xl); }
 @media (prefers-reduced-motion: reduce) {
   .mk-skeleton { animation: none; }
 }

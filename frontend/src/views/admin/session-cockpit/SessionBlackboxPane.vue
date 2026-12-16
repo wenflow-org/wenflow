@@ -111,7 +111,7 @@ defineProps<{
   gap: var(--wf-space-2);
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-red-bg, rgba(207, 59, 59, .08));
   font-size: var(--mk-fs-micro);
   line-height: 1.55;

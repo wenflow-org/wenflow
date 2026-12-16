@@ -54,7 +54,7 @@ useEscape(() => props.rawOpen, () => props.closeRaw())
 .cp-rawview__head { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
 .cp-rawview__meta { color: var(--mk-faint); font-size: var(--mk-fs-micro); }
 .cp-rawview__pre {
-  margin: 0; padding: 12px; border-radius: var(--mk-radius-sm); background: var(--mk-code-bg); color: var(--mk-code-fg);
+  margin: 0; padding: 12px; border-radius: var(--wf-radius-sm); background: var(--mk-code-bg); color: var(--mk-code-fg);
   /* 不折行（pre）：pre-wrap + break-all 会把超长字符串从第 0 列接着排，JSON 的缩进层级
      因此整段失真——排查时最需要的正是层级。超长行走横向滚动。
      上限取行高（10.5×1.6=16.8px）的整数倍，避免最后一行被下缘横向切成半截字；

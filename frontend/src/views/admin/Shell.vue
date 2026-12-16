@@ -987,7 +987,7 @@ const groupedScenes = computed(() => {
      不再用「左条 + 内缩胶囊」双重标注（原写法在扁平导航里会读成缩进层级）。 */
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   /* 原型 .nav__item 用 --muted（不是侧栏专用的深一档文字色）：扁平导航下
      条目与分组标签同色系，靠选中态（浅蓝胶囊+主色字）承担定位，不用整体加深 */
@@ -1037,7 +1037,7 @@ const groupedScenes = computed(() => {
 .mshell__item-badge {
   margin-left: auto;
   padding: 0 2px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
@@ -1099,7 +1099,7 @@ const groupedScenes = computed(() => {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--mk-muted);
   font: inherit;
@@ -1193,7 +1193,7 @@ const groupedScenes = computed(() => {
   height: 34px;
   flex: none;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink);
   cursor: pointer;
@@ -1233,7 +1233,7 @@ const groupedScenes = computed(() => {
   height: 34px;
   flex: none;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--mk-muted);
   cursor: pointer;
@@ -1271,7 +1271,7 @@ const groupedScenes = computed(() => {
   height: 34px;
   padding: 0 34px 0 30px;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink);
   font: inherit;
@@ -1295,7 +1295,7 @@ const groupedScenes = computed(() => {
   font-size: var(--mk-fs-micro, 12px);
   color: var(--mk-faint);
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   padding: 0 5px;
   background: var(--mk-surface-2, #eef2fa);
   pointer-events: none;
@@ -1314,7 +1314,7 @@ const groupedScenes = computed(() => {
   max-width: min(420px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface, #fff);
   box-shadow: var(--mk-shadow-pop);
   display: grid;
@@ -1330,7 +1330,7 @@ const groupedScenes = computed(() => {
   width: 100%;
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   font: inherit;
   font-size: var(--mk-fs-micro, 12px);
@@ -1353,7 +1353,7 @@ const groupedScenes = computed(() => {
 .mshell__search-hit-mark { background: transparent; color: var(--mk-blue-text); font-weight: 800; }
 .mshell__search-hit-why {
   padding: 1px 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-weight: 400;
@@ -1364,7 +1364,7 @@ const groupedScenes = computed(() => {
 .mshell__search-empty-title { margin: 0 0 8px; font-weight: 600; color: var(--mk-ink); }
 .mshell__search-fallback {
   display: block; width: 100%; margin-top: 4px; padding: 6px 8px; text-align: left;
-  border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm, 6px);
+  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm, 6px);
   background: var(--mk-surface); color: var(--mk-ink); font-size: var(--mk-fs-micro, 12px); cursor: pointer;
 }
 .mshell__search-fallback:hover { background: var(--mk-hover-surface); }
@@ -1384,7 +1384,7 @@ const groupedScenes = computed(() => {
   font-weight: 700;
   color: var(--mk-ink);
   padding: 4px 8px 4px 4px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   cursor: pointer;
   transition: background 0.14s ease;
 }
@@ -1396,7 +1396,7 @@ const groupedScenes = computed(() => {
   min-width: 210px;
   padding: 6px;
   border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface, #fff);
   box-shadow: var(--mk-shadow-pop);
   display: grid;
@@ -1429,7 +1429,7 @@ const groupedScenes = computed(() => {
   grid-row: 1;
   grid-column: 2;
   padding: 1px 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro, 12px);
@@ -1459,7 +1459,7 @@ const groupedScenes = computed(() => {
   width: 100%;
   padding: 9px 12px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   font: inherit;
   font-size: var(--mk-fs-micro, 12px);

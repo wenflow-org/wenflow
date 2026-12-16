@@ -291,7 +291,7 @@ onMounted(loadStatus);
   cursor: pointer;
   padding: 5px 8px;
   min-height: 36px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease;
 }
 .switch button:hover { text-decoration: underline; }
@@ -307,7 +307,7 @@ onMounted(loadStatus);
   /* 34→36：低于仓库「可点元素不低于 36px」的硬线；登录/注册不在 mobile:spec 的
      测量清单里，所以一直没被门禁抓到（2026-10-08 用户侧视觉检查报出）。 */
   width: 36px; height: 36px;
-  border: 0; border-radius: var(--mk-radius-md);
+  border: 0; border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--faint);
   cursor: pointer;

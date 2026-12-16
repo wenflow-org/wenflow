@@ -72,7 +72,7 @@ function toggle(e: MouseEvent, on: boolean) {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   /* 2026-12-06 用户走查：开态原先是高饱和荧光绿轨道 + 暗色旋钮，像霓虹灯。
      改为低饱和轨道（与中性面混色），旋钮亮色；绿色只做「开」的语义提示，不抢视线。
      2026-12-12 用户走查「右下角启用为什么有个灰色」：28% 混色在浅色下算出来是
@@ -96,7 +96,7 @@ function toggle(e: MouseEvent, on: boolean) {
   flex: none;
   width: 36px;
   height: 20px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-switch-track-line);
   background: var(--mk-surface-3);
   transition: background 0.15s var(--mk-ease-out), border-color 0.15s var(--mk-ease-out);
@@ -107,7 +107,7 @@ function toggle(e: MouseEvent, on: boolean) {
   left: 2px;
   width: 14px;
   height: 14px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-switch-knob);
   /* 旋钮边界同样要能看见：12% 只有 1.07:1，55% 墨在轨道上约 3.2:1。 */
   border: 1px solid color-mix(in srgb, var(--mk-ink) 55%, transparent);

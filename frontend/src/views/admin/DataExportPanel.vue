@@ -314,7 +314,7 @@ async function runExport() {
   box-sizing: border-box;
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }

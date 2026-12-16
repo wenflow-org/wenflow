@@ -250,7 +250,7 @@ const menu = reactive(props.menu)
   inset-block: 8px;
   inset-inline-start: 0;
   width: 2px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: var(--mk-blue);
 }
 /* 多选 checkbox（对齐一级页批量操作） */
@@ -302,7 +302,7 @@ const menu = reactive(props.menu)
   white-space: nowrap;
   /* 标题格 = 该故事的入口（#72）：可点 + 键盘焦点环 */
   cursor: pointer;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
 }
 .vp-story__title:hover { color: var(--mk-blue-text); }
 .vp-story__title:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
@@ -313,7 +313,7 @@ const menu = reactive(props.menu)
   background: var(--mk-amber-bg);
   border: 1px solid transparent;
   padding: 1px 8px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   flex-shrink: 0;
   white-space: nowrap;
 }

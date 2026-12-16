@@ -12,9 +12,9 @@ describe('cssPx', () => {
   it('解析 token 与别名链', () => {
     expect(cssPx('var(--wf-space-2)')).toBe(8)
     expect(cssPx('var(--wf-space-3)')).toBe(12)
-    expect(cssPx('var(--mk-radius-sm)')).toBe(6)
-    expect(cssPx('var(--mk-radius-md)')).toBe(8)
-    expect(cssPx('var(--mk-radius-pill)')).toBe(999)
+    expect(cssPx('var(--wf-radius-sm)')).toBe(6)
+    expect(cssPx('var(--wf-radius-md)')).toBe(8)
+    expect(cssPx('var(--wf-radius-pill)')).toBe(999)
   })
 
   it('未知 token 或空值返回 null', () => {

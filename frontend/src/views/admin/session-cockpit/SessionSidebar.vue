@@ -287,7 +287,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
 }
 .cp-sidebar__section {
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface);
   overflow: hidden;
 }
@@ -320,7 +320,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
    是「白卡内大面积灰底铺块」。改为无底色、只留上下细线分段。 */
 .cp-review { display: grid; gap: var(--wf-space-2); padding: 8px 0; border-top: 1px solid var(--mk-line); }
 .cp-review__badges { display: flex; align-items: baseline; gap: var(--wf-space-2); flex-wrap: wrap; }
-.cp-review__badge { padding: 2px 9px; border-radius: var(--mk-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
+.cp-review__badge { padding: 2px 9px; border-radius: var(--wf-radius-xs); font-size: var(--mk-fs-micro); font-weight: 800; background: var(--mk-surface-2); color: var(--mk-muted); }
 .cp-review__badge[data-decision='accept'] { background: var(--mk-green-bg); color: var(--mk-green); }
 .cp-review__badge[data-decision='modify'] { background: var(--mk-amber-bg); color: var(--mk-amber); }
 .cp-review__badge[data-decision='reject'] { background: var(--mk-red-bg); color: var(--mk-red); }
@@ -332,7 +332,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
 
 .cp-btn {
   padding: 7px 14px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   color: var(--mk-ink);
@@ -342,7 +342,7 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
   cursor: pointer;
   transition: all 0.12s ease;
 }
-.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--mk-radius-sm); }
+.cp-btn--sm { padding: 5px 10px; font-size: var(--mk-fs-micro); border-radius: var(--wf-radius-sm); }
 .cp-btn:hover:not(:disabled) { border-color: rgba(47, 106, 224, 0.4); color: var(--mk-blue-text); }
 .cp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 禁用主钮灰化（2026-10-31 四轮评审 R2）：半透明蓝仍读作「可点的主操作」，

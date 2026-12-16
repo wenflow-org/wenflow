@@ -131,7 +131,7 @@ function advisoryTitleOf(l: LearnLesson): string {
   font-variant-numeric: tabular-nums;
   background: var(--mk-surface);
   padding: 1px 6px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
 }
 .cp-learn-tree__lesson {
   display: flex;

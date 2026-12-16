@@ -271,7 +271,7 @@ defineExpose({ open, state })
   color: var(--mk-ink);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   padding: 6px 8px;
 }
 .vl-cleanup-field textarea { resize: vertical; min-height: 56px; }
@@ -290,7 +290,7 @@ defineExpose({ open, state })
   align-items: center;
   gap: var(--wf-space-2);
   padding: 6px 10px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
   border: 1px solid var(--mk-line);
   font-size: var(--mk-fs-micro);

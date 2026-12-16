@@ -303,7 +303,7 @@ onMounted(() => {
   grid-template-columns: 1fr 1fr;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-pop);
   overflow: hidden;
 }
@@ -313,7 +313,7 @@ onMounted(() => {
   .auth__logo img { height: 96px; }
   .auth__card {
     width: min(1080px, 100%);
-    border-radius: var(--mk-radius-xl);
+    border-radius: var(--wf-radius-xl);
   }
   .auth__form-side { padding: 36px 40px 28px; gap: 22px; }
   .auth__demo-side { padding: 36px 36px 38px; }
@@ -341,7 +341,7 @@ onMounted(() => {
   color: var(--mk-muted);
   background: color-mix(in srgb, var(--mk-blue) 9%, transparent);
   padding: 5px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
 }
 
 .auth__back {
@@ -388,8 +388,8 @@ onMounted(() => {
 .field__input {
   width: 100%;
   border: 1px solid var(--line);
-  /* 审核 #21（2026-10-06）：控件档圆角 = --mk-radius-md(8px)，原 12px 是面板档 */
-  border-radius: var(--mk-radius-md);
+  /* 审核 #21（2026-10-06）：控件档圆角 = --wf-radius-md(8px)，原 12px 是面板档 */
+  border-radius: var(--wf-radius-md);
   padding: 11px 14px;
   font: inherit;
   font-size: var(--mk-fs-body);
@@ -451,7 +451,7 @@ onMounted(() => {
   height: 28px;
   border: 0;
   /* 审核 #21：眼睛钮同属控件档（8px），原 6px 是行内芯片档 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: transparent;
   color: var(--faint);
   cursor: pointer;
@@ -498,7 +498,7 @@ onMounted(() => {
      对齐 SPEC §0.5「lg 36-40 / 登录主按钮 40」与 .mk-btn 的 8px）。
      只在本页 scoped 收敛（不动 v2.css 的认证页共享基线，避免连带注册页）；
      ≥2000 档 v2.css 的认证页阶梯（padding 14px / 16px）特异性更高，照旧接管。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   padding: 9px 22px;
   font-size: var(--mk-fs-emphasis);
   transition: background 0.15s ease, transform 0.15s ease;
@@ -573,7 +573,7 @@ onMounted(() => {
   height: 28px;
   align-items: center;
   justify-content: center;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--muted);
@@ -628,7 +628,7 @@ onMounted(() => {
 .auth__footer-logo {
   height: 14px;
   width: 14px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   opacity: 0.8;
 }
 

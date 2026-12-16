@@ -432,7 +432,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   max-width: 720px;
   padding: 8px 12px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md, 8px);
+  border-radius: var(--wf-radius-md, 8px);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
@@ -478,7 +478,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
    读数用 margin-left: auto 贴右缘 —— 它不再独占一行居中飘着（那样会在表格上方留一条
    只有两个数字的空白带，还把页面的左右基准线切成第三段）。窄屏自动折行。 */
 .sfb__bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--wf-space-2); flex: none; }
-.sfb__views { display: inline-flex; padding: 2px; border-radius: var(--mk-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
+.sfb__views { display: inline-flex; padding: 2px; border-radius: var(--wf-radius-md); background: color-mix(in srgb, var(--mk-line) 34%, transparent); }
 .sfb__view {
   /* 行内控件同高（2026-12-10 用户「大大小小 UI 都不一致」）：同一行的视图切换 / 搜索框 /
      筛选下拉 / 清除按钮全部取 --sfb-ctl-h。此前 28 / 32 / 36 三种高度混排，
@@ -489,7 +489,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   display: inline-flex;
   align-items: center;
   border: none;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   font: inherit;
   font-size: var(--mk-fs-micro);
@@ -519,7 +519,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   height: var(--sfb-ctl-h);
   padding: 0 26px 0 9px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;
@@ -549,7 +549,7 @@ const countHint = computed(() => `本页签：${chipCount.value} 条字段路由
   max-height: 300px;
   overflow-y: auto;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-pop);
 }

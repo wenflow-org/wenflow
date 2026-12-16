@@ -70,7 +70,7 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
   align-items: center;
   gap: var(--wf-space-1);
   padding: 1px 4px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   cursor: default;
 }
 /* 圆点 7px = 原型 .stagedots > i（566）；四态色见下，基础态 = 原型未命名的 surface-3 */
@@ -87,7 +87,7 @@ const LABEL: Record<RunStageName, string> = { goal: '目标', path: '路径', le
   width: 14px;
   height: 12px;
   background: var(--mk-surface-3);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   flex-shrink: 0;
 }
 

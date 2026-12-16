@@ -1049,7 +1049,7 @@ const copyText = async (text: string, successMessage: string) => {
   margin: 0;
   padding: 14px 16px;
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface, #fff);
   min-width: 0;
   display: flex;
@@ -1140,7 +1140,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .stat-card {
   padding: 14px 16px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   border: 1px solid var(--line, #e3e9f4);
   background: var(--canvas, #f3f6fb);
   box-shadow: none;
@@ -1249,7 +1249,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
 .detail-collapse {
   border: 1px solid var(--line, #e3e9f4);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface, #fff);
   overflow: hidden;
 }
@@ -1344,7 +1344,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
   /* 墨色走 token：写死的 #c0454a 在暗色下对比度不足 */
   color: var(--red-ink, #c0454a);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 12px;
   margin: 12px;
   line-height: 1.6;
@@ -1358,7 +1358,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
   background: var(--canvas, #f3f6fb);
   border: 1px solid var(--line, #e3e9f4);
   padding: 10px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
@@ -1406,7 +1406,7 @@ html[data-theme='dark'] .filter-dates input[type='date'] {
 
   .logs-scroll::-webkit-scrollbar-thumb {
     background: var(--line, #cbd5e1);
-    border-radius: var(--mk-radius-xs);
+    border-radius: var(--wf-radius-xs);
   }
 
   .stats {

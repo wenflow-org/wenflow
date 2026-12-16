@@ -685,7 +685,7 @@ function filterEvidenceByConcept(label: string) {
 }
 .ld-calib__basis-btn:hover { color: var(--mk-ink); }
 .ld-calib__basis-btn.is-expanded { white-space: normal; overflow-wrap: anywhere; color: var(--mk-ink); cursor: zoom-out; }
-.ld-calib__basis-btn:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; border-radius: var(--mk-radius-xs); }
+.ld-calib__basis-btn:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; border-radius: var(--wf-radius-xs); }
 .ld-calib__time { font-size: var(--mk-fs-micro); color: var(--mk-faint); text-align: right; }
 /* 事件列表小节标题（2026-10-31 外部评审 P2-6）：与校准明细同级的小标题，随列表滚动区外常驻 */
 .ld-ev-listhead { padding: 0 16px 6px; }
@@ -732,7 +732,7 @@ function filterEvidenceByConcept(label: string) {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -787,7 +787,7 @@ function filterEvidenceByConcept(label: string) {
 .ld-sig-list::-webkit-scrollbar-track { background: transparent; }
 .ld-sig-list::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--mk-muted) 45%, transparent);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .ld-sig-list::-webkit-scrollbar-thumb:hover { background: var(--mk-muted); }
 /* 脚注（2026-11-02 P1-6）：只在有标签落在卡头概念清单外时出现，点名它们去哪儿了。
@@ -806,7 +806,7 @@ function filterEvidenceByConcept(label: string) {
   font-weight: 700;
   color: var(--mk-muted);
   background: var(--mk-surface-2);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   padding: 1px 7px;
   font-variant-numeric: tabular-nums;
 }
@@ -939,14 +939,14 @@ function filterEvidenceByConcept(label: string) {
   width: 64px;
   height: 5px;
   flex: none;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
   overflow: hidden;
 }
 .ld-ev__confbar {
   display: block;
   height: 100%;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   transition: width 0.2s var(--mk-ease-out);
 }
 .ld-ev__confbar.is-ok { background: var(--mk-green); }
@@ -996,7 +996,7 @@ function filterEvidenceByConcept(label: string) {
 .ld-cal { padding: 12px 14px 14px; display: grid; gap: var(--wf-space-3); }
 /* 3 张命中率卡等宽横排（2026-12-01）：原先 2 列，右下必然空一格 */
 .ld-cal__hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--wf-space-3); }
-.ld-cal__hit { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); background: var(--mk-surface); }
+.ld-cal__hit { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-xl); background: var(--mk-surface); }
 .ld-cal__hit span { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .ld-cal__hit strong { font-size: var(--mk-fs-20); font-variant-numeric: tabular-nums; }
 .ld-cal__hit strong.is-good { color: var(--mk-green); }
@@ -1058,7 +1058,7 @@ function filterEvidenceByConcept(label: string) {
   height: 10px;
   overflow: hidden;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-surface-2);
 }
 /* 期望区间只做参照：浅中性带（color-mix 随主题走），要比轨道底色更明确一点，
@@ -1068,9 +1068,9 @@ function filterEvidenceByConcept(label: string) {
   top: 0;
   bottom: 0;
   background: color-mix(in srgb, var(--mk-muted) 28%, transparent);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
-.ld-cal__fill { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; background: var(--mk-blue); border-radius: var(--mk-radius-pill); }
+.ld-cal__fill { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; background: var(--mk-blue); border-radius: var(--wf-radius-pill); }
 .ld-cal__fill.is-warn { background: var(--mk-amber); }
 .ld-cal__val { flex: 0 0 38px; text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .ld-cal__n { text-align: right; color: var(--mk-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

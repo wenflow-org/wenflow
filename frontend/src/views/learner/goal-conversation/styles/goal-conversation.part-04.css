@@ -9,7 +9,7 @@
   width: 56px;
   height: 56px;
   object-fit: contain;
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   box-shadow: var(--mk-shadow-pop); /* 弹层档 */
 }
 

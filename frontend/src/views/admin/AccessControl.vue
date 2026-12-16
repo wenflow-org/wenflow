@@ -471,7 +471,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnloadH
   gap: 3px;
   padding: 11px 36px 11px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   color: var(--mk-muted);
   text-align: left;
   cursor: pointer;

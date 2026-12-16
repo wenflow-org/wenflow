@@ -73,7 +73,7 @@
   padding: 2px;
   box-sizing: border-box;
   border: 1px solid var(--mk-scope-track-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-scope-track-bg);
   flex: none;
   vertical-align: middle;
@@ -83,7 +83,7 @@
   height: calc(var(--mk-ctrl-h) - 6px);
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
   font: inherit;
   font-size: var(--mk-admin-fs-aux);
@@ -123,7 +123,7 @@
   gap: 4px;
   padding: 3px;
   background: var(--mk-pills-bg);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   width: fit-content;
   /* 高度取工具条标准档（2026-12-06 全站视觉走查）：此前只有 padding + item 的 6px 上下内衬，
      实际高度跟着字号/行高漂——实测同一个 .mk-seg 在卡库卡头 35px、在详情页卡头 39px，
@@ -148,7 +148,7 @@
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font: inherit;
   font-size: var(--mk-fs-micro);
   font-weight: 600;
@@ -184,7 +184,7 @@
      此前弹窗硬切、抽屉滑入，开合观感割裂；reduce-motion 由文件末尾全局兜底关停 */
   animation: mk-modal-in var(--mk-dur) var(--mk-ease-out);
   background: var(--mk-surface, #fff);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   box-shadow: var(--mk-shadow-modal);
   display: flex;
   flex-direction: column;
@@ -209,7 +209,7 @@
   background: var(--mk-modal-close-bg);
   width: 28px;
   height: 28px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   cursor: pointer;
   color: var(--mk-muted);
   display: grid;
@@ -271,7 +271,7 @@
      （2026-12-06 全站走查）。textarea 是多行，高度由行数与 min-height 决定，
      在下面的单条规则里单独给上下衬。 */
   padding: 0 11px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line, #e1e8f2);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink, #1a2a44);
@@ -303,7 +303,7 @@
   width: 100%;
   padding: 0 11px;
   height: var(--mk-field-h);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line, #e6ebf4);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink, #1a2a44);
@@ -346,7 +346,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
      字重 600 = 原型；字号保留 14px 是**有意偏离**——原型 .btn 与 .btn--sm 同为 12px，
      字号在那里不承载层级，高度（34/28）才是；我们保留 14/12 让两级按钮多一维区分，
      且 12px 中文按钮标签在密集管理台里偏小。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--mk-line, #e1e8f2);
   background: var(--mk-surface, #fff);
   color: var(--mk-ink, #1a2a44);
@@ -455,7 +455,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-size: var(--mk-fs-body);
   font-weight: 600;
 }
@@ -512,7 +512,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   display: grid;
   grid-template-rows: auto 1fr;
   background: var(--mk-surface, #fff);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-drawer);
   animation: mk-drawer-in var(--mk-dur) var(--mk-ease-out);
   /* 子元素不得撑开面板或越界（宽内容只在 __body 内滚动） */
@@ -548,7 +548,7 @@ textarea.mk-input { height: auto; padding: 8px 11px; line-height: 1.6; resize: v
   color: var(--mk-muted, #5b6577);
   width: 28px;
   height: 28px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   cursor: pointer;
   font-size: var(--mk-fs-emphasis);
   flex-shrink: 0;

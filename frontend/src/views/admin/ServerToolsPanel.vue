@@ -278,7 +278,7 @@ defineExpose({ refresh, reload: loadDead })
   gap: var(--wf-space-2);
   margin: 0 16px 12px;
   padding: 8px 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--mk-amber) 9%, transparent);
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
@@ -294,7 +294,7 @@ defineExpose({ refresh, reload: loadDead })
   margin: 0 16px 16px;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--mk-green) 22%, var(--mk-line));
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: color-mix(in srgb, var(--mk-green) 7%, var(--mk-surface));
 }
 .stp-ok__icon {

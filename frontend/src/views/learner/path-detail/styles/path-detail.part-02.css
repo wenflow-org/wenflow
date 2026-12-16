@@ -1,0 +1,396 @@
+/* 分片来源：frontend/src/views/learner/path-detail/path-detail.css（拆分前原始顺序段；学习路径详情页样式（path-detail）） */
+
+.detail .stage__pending-icon {
+  display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: var(--wf-radius-sm);
+  background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--faint);
+}
+.detail .stage__pending-icon svg { display: block; }
+.detail .stage__pending-copy { display: grid; gap: 1px; min-width: 0; }
+.detail .stage__pending-copy strong { font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; color: var(--ink); }
+.detail .stage__pending-copy small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.detail .stage__pending--preparing .stage__pending-icon {
+  background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue-deep);
+}
+.detail .task__body strong { display: block; font-size: calc(13.5px * var(--mk-fs-scale)); }
+.detail .task__body small { display: block; margin-top: 2px; font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.detail .task__cta {
+  height: 32px;
+  display: inline-flex; align-items: center;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue-deep);
+  /* 主区 hero 已有唯一实心 CTA；任务行这颗降为描边，和相邻「微调」同高同圆角 */
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+  padding: 0 12px; border-radius: var(--wf-radius-md); /* 圆角阶梯：控件 */
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.detail .task__cta:not(:disabled):active { transform: scale(0.98); }
+.detail .task__done-label { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--green); cursor: pointer; display: inline-flex; align-items: center; height: 32px; padding: 0 8px; min-width: 44px; border-radius: var(--wf-radius-md); }
+.detail .task__lock-label, .detail .task__todo-label { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
+.detail .task__goal-preview { margin: 4px 0 2px; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-muted); }
+.detail .task__goal-toggle {
+  margin-left: 8px; padding: 2px 8px; border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--line); background: transparent;
+  color: var(--blue-deep); font: inherit; font-size: calc(12px * var(--mk-fs-scale)); cursor: pointer;
+  /* 触控下沿 36（2026-12-05 视觉复核）：实测 23px，低于本仓 lt36=0 的硬线。
+     它是任务行里唯一的「展开/收起目标」入口，抬 min-height 不改视觉密度。 */
+  min-height: 36px;
+  display: inline-flex; align-items: center;
+}
+.detail .task__goal-toggle:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+/* 展开的本课目标（2026-12-11 C 端移动走查）：原先是一整块 280×246 的灰底圆角盒子，
+   四段长文糊在一起，像在任务卡里又塞了一张卡。现在去掉盒底，改为左侧细引线 +
+   标签/正文两列：手机档标签在上、正文吃满宽，方块感消失，扫读顺序仍是「概念 → 说明 → 目标 → 验收」。 */
+.detail .task__goal-detail {
+  grid-column: 2;
+  margin-top: 8px;
+  padding: 10px 0 2px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  background: none;
+  border-radius: 0;
+  display: grid;
+  gap: 9px;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--mk-muted);
+}
+.detail .task__goal-row {
+  margin: 0;
+  display: grid;
+  /* 标签列随字号档一起长：固定 62px 在 4K（16px 档）会把 4 字标签折成 2+2。
+     62 × --mk-fs-scale 与 11px 标签同倍率，所有行仍共用同一条正文起始线。 */
+  grid-template-columns: calc(62px * var(--mk-fs-scale)) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.detail .task__goal-label {
+  font-size: calc(11px * var(--mk-fs-scale));
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1.8;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.detail .task__goal-value { margin: 0; }
+.detail .task__goal-list { margin: 0; padding: 0 0 0 16px; display: grid; gap: 2px; }
+
+/* 「路径说明」弹层（2026-11-25 单栏化）：原右栏内容整体搬进来，默认关闭。
+   2026-12-05 走查：此前 align-items: flex-start + padding-top 56 把它顶贴在顶部导航附近，
+   与同页「调整这条路径」的居中弹窗对不上轴；改成标准垂直居中。
+   内容比视口高时由 align-items: center 的 safe 回退（safe center）保证顶部不被裁。 */
+.detail-portal.side-modal-mask {
+  position: fixed; inset: 0; z-index: var(--mk-z-modal, 200);
+  display: flex; align-items: safe center; justify-content: center;
+  padding: 24px 16px; overflow: auto;
+  background: color-mix(in srgb, var(--canvas) 62%, transparent);
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.detail-portal .side-modal {
+  /* Teleport 出 .v2-page 后不再继承页面 zoom，由 sideZoom 内联补偿；
+     视口高度是视觉 px，先除回逻辑 px，否则 4K 下 max-height 再放大 1.3 会溢出屏幕。 */
+  width: min(760px, 100%);
+  max-height: min(calc(82vh / var(--side-zoom, 1)), 900px);
+  overflow: auto;
+  padding: 20px 22px 22px; display: grid; gap: 14px;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
+.detail-portal .side-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--wf-space-3); }
+.detail-portal .side-modal__head p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--faint); }
+.detail-portal .side-modal__body { display: grid; gap: var(--wf-space-3); }
+.detail-portal .side-modal .side { position: static; }
+.detail-portal .side-modal .sidecard { background: var(--canvas); }
+.detail-portal .side { display: grid; gap: var(--wf-space-3); position: sticky; top: 16px; }
+.detail-portal .sidecard { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+.detail-portal .sidecard strong { font-size: calc(15px * var(--mk-fs-scale)); line-height: 1.5; }
+.detail-portal .sidecard p { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
+/* 侧栏折叠头（设计意图，2026-09-25）：与问题背景的 bg-head 同款箭头语言 */
+.detail-portal .sidecard__head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2);
+  min-height: 44px;
+  border: 0; background: transparent; padding: 0; margin: 0; font: inherit;
+  color: inherit; cursor: pointer; text-align: left;
+}
+.detail-portal .sidecard__chev { display: inline-block; color: var(--faint); transition: transform 0.16s ease; }
+/* 展开方向与阶段卡（.stage__chev--open）一致：rotate(180deg) 朝上；
+   原 rotate(90deg) 把「▾」转成朝左，看不出是展开态（2026-10-08 走查 #77）。 */
+.detail-portal .sidecard__chev--open { transform: rotate(180deg); }
+.detail-portal .sidecard__body { display: grid; gap: 10px; align-content: start; }
+/* 折叠态摘要：一行真实内容，避免收起后只剩「设计意图 + 箭头」像空卡 */
+.detail-portal .sidecard .sidecard__preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.5;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+/* 卡内子分区（接下来 / 原文预览）：与主 kicker 同语言、低一档 */
+.detail-portal .sidecard__sub { display: grid; gap: 6px; align-content: start; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
+.detail-portal .sidecard__sub-head { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); }
+.detail-portal .materials-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.detail-portal .materials-list > li { display: flex; flex-direction: column; gap: var(--wf-space-1); }
+.detail-portal .materials-list strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
+.detail-portal .materials-list small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.detail-portal .materials-sections { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); }
+.detail-portal .materials-sections li { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
+.detail-portal .materials-toggle { align-self: flex-start; background: none; border: none; padding: 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--blue); cursor: pointer; }
+.detail-portal .materials-note { margin: 10px 0 0; font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
+/* .task__material / .stage__material 随「资料」独占行一并删除（2026-11-06 二次走查）：
+   引用签已并入 .task__meta，阶段头那行「本阶段依据资料」与任务行重复 */
+/* 资料引用＝无底色轻文字链接（2026-11-30 走查）：
+   辅助资料和知识点、行动按钮都穿同款蓝胶囊，主次分不清。现在只保留文档小图标 +
+   灰字，hover 才给蓝字下划线；蓝色让给「开始学习」。 */
+.detail .material-ref {
+  display: inline-flex; align-items: center; gap: var(--wf-space-1);
+  margin: 2px 8px 2px 0; padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; line-height: 1.4;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: none;
+}
+.detail .material-ref:hover { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 2px; }
+.detail .material-ref svg { flex: none; opacity: .8; }
+.detail .material-ref:disabled { color: var(--faint); background: transparent; cursor: default; }
+/* 收起的第 3 条起：只留计数，不再做成虚线胶囊 */
+.detail .material-ref--more {
+  margin: 0; padding: 0; border: 0;
+  background: transparent; color: var(--faint); font-weight: 600; cursor: default;
+}
+.detail .material-ref--more:hover { background: transparent; text-decoration: none; }
+/* 引文块（2026-11-06 走查 图3/4）：左竖线 + 浅底，用户最该看的就是这一句 */
+.detail-portal .material-quote {
+  margin: 0;
+  padding: 6px 0 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.7; color: var(--ink);
+}
+/* 去大弹窗读全文的轻量入口 */
+.detail-portal .materials-open {
+  align-self: flex-start;
+  display: inline-flex; align-items: center;
+  min-height: 30px; padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  border-radius: var(--wf-radius-sm);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  font-family: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700;
+  color: var(--blue-deep);
+  cursor: pointer;
+}
+.detail-portal .materials-open:hover { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+/* 通用小签（§1）：同样收紧为紧凑小方签，不再全圆胶囊 */
+:is(.detail, .detail-portal) .tag {
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px; border-radius: var(--wf-radius-sm);
+  background: var(--line);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--muted);
+}
+:is(.detail, .detail-portal) .tag--blue { background: color-mix(in srgb, var(--blue) 9%, transparent); color: var(--blue-deep); }
+/* .next-list 随「接下来」卡片一并删除（2026-11-06 走查 图1/2/3） */
+.detail-portal .sidecard__sum { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; }
+.detail-portal .sidecard__text { font-size: calc(13px * var(--mk-fs-scale)); }
+.detail-portal .sidecard__intent-title {
+  font-size: calc(14px * var(--mk-fs-scale));
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.detail-portal .sidecard__intent-title--expanded { display: block; overflow: visible; }
+.detail-portal .sidecard__rows { margin: 0; display: grid; gap: var(--wf-space-2); }
+.detail-portal .sidecard__row { display: grid; gap: 2px; }
+.detail-portal .sidecard__row dt { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--faint); letter-spacing: 0.03em; }
+.detail-portal .sidecard__row dd { margin: 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
+.detail-portal .sidecard__bg { border-top: 1px dashed var(--line); padding-top: 8px; }
+/* 调整历史卡：来源路径链接 + 与快照回退区的互引说明 */
+.detail-portal .lineage-link { font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; color: var(--blue); text-decoration: underline; }
+/* 「还没调整过 + 初始创建时间」：不是卡，是一句事实说明，与两家依据信息同栏。 */
+.detail-portal .sidecard__lineage-none {
+  margin: 0;
+  padding: 0 4px;
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--faint);
+}
+/* 2026-11-30 走查：这是原生 button，之前只写了 display/font/color，浏览器默认边框
+   在软阴影卡片里露出一圈直角硬框。收成统一轻按钮：圆角胶囊 + 极浅中性底 + 无描边。 */
+.detail-portal .sidecard__bg-head {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 30px; padding: 0 10px; margin-left: -10px;
+  border: 1px solid transparent;
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font: inherit;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.detail-portal .sidecard__bg-head:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-color: color-mix(in srgb, var(--line) 65%, transparent);
+  color: var(--blue-deep);
+}
+.detail-portal .sidecard__bg-head:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); }
+.detail-portal .sidecard__bg-chev { font-size: calc(12px * var(--mk-fs-scale)); transition: transform 0.15s ease; }
+.detail-portal .sidecard__bg-chev--open { transform: rotate(180deg); }
+.detail-portal .sidecard__bg-text { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
+/* 弹层内平铺时的段名（2026-12-05）：折叠按钮撤掉了，仍需一个「问题背景」标签定位，
+   否则那段正文接在字段表后面看不出是新的一节。 */
+.detail-portal .sidecard__bg-label { margin: 6px 0 0; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600; letter-spacing: 0.03em; color: var(--faint); }
+
+@media (max-width: 1100px) {
+  .detail__main { padding: 14px 14px 32px; }
+  .detail__grid { grid-template-columns: 1fr; }
+  /* 单列顺序改回 DOM 序（2026-11-06 走查 图7）：原先 order:-1 把「学习资料/设计意图」
+     提到阶段列表之前，一旦展开学习资料，阶段 1~4 就被挤到屏外最底下。
+     现在 = 概览卡 → 阶段与任务 → 学习资料 → 设计意图，任务永远排第一优先级。 */
+  .detail-portal .side { position: static; }
+}
+
+
+.detail__loading { display: grid; justify-items: center; gap: var(--wf-space-3); padding: 64px 0; color: var(--faint); font-size: calc(13px * var(--mk-fs-scale)); }
+.detail .badge--green { color: var(--green-ink); background: color-mix(in srgb, var(--wf-color-success) 12%, transparent); }
+.detail .badge--cyan { color: var(--cyan-ink); background: color-mix(in srgb, var(--cyan) 14%, transparent); }
+.detail .badge--red { color: var(--red-ink); background: color-mix(in srgb, var(--wf-color-danger) 12%, transparent); }
+.detail .genbar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 16px 20px;
+}
+.detail .genbar--failed { border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+.detail .genbar--muted { border-color: var(--line); }
+.detail .genbar__text { flex: 1; }
+.detail .genbar__text strong { font-size: calc(14px * var(--mk-fs-scale)); }
+.detail .genbar__text p { margin: 4px 0 0; font-size: calc(12.5px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }
+.detail .objectives {
+  margin: 0 0 8px; padding: 10px 12px 10px 28px;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: var(--wf-radius-lg);
+  display: grid; gap: var(--wf-space-1);
+}
+.detail .objectives li { font-size: calc(12.5px * var(--mk-fs-scale)); color: var(--muted); line-height: 1.5; }
+.detail .task--current .task__todo-label { color: var(--blue-deep); font-weight: 700; }
+.detail__main { width: 100%; }
+
+
+/* 超长机器生成标题：两行截断 */
+.detail .pcard__title, .detail .hero h1, .detail .path__title strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+
+/* ===== 主内容列（主内容列） ===== */
+.detail .stages-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 1100px) {
+  .detail .crumbs { flex-wrap: wrap; row-gap: 6px; }
+}
+
+/* ===== 补充说明调整弹窗 ===== */
+.detail-portal.adjust-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--wf-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: v2-fade-in var(--mk-dur-fast) var(--mk-ease-out);
+}
+.detail-portal .adjust-dialog {
+  width: 100%;
+  max-width: 480px;
+  padding: 22px 24px;
+  animation: v2-modal-in var(--mk-dur) var(--mk-ease-out);
+}
+/* tabindex=-1 承接打开移焦：编程性聚焦不画焦点框，键盘 Tab 进入控件时仍正常显示 */
+.detail-portal .adjust-dialog:focus { outline: none; }
+.detail-portal .adjust-dialog__title {
+  margin: 0 0 8px;
+  font-size: calc(17px * var(--mk-fs-scale));
+}
+.detail-portal .adjust-dialog__desc {
+  margin: 0 0 14px;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.5;
+  color: var(--muted);
+}
+.detail-portal .adjust-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.detail-portal .adjust-dialog__close {
+  flex: 0 0 auto;
+  width: 26px; height: 26px;
+  border: 0; border-radius: var(--wf-radius-md);
+  background: transparent; color: var(--faint);
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: background var(--mk-dur-fast) var(--mk-ease-out), color var(--mk-dur-fast) var(--mk-ease-out);
+}
+.detail-portal .adjust-dialog__close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+/* 三场景卡片选择 */
+.detail-portal .adjust-modes { display: grid; gap: var(--wf-space-2); margin-top: 4px; }
+.detail-portal .adjust-mode {
+  display: flex; align-items: center; gap: var(--wf-space-3);
+  width: 100%;
+  padding: 12px 14px;
+  /* 同心圆角（2026-11-06 §1）：外层弹窗 16px → 内层选项 12px，不再与弹窗同档 */
+  border: 1px solid var(--line); border-radius: var(--wf-radius-lg);
+  background: var(--surface); text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  font: inherit;
+}
+/* hover 的 0 2px 10px 蓝色 8% 发光改为中性 raised 档（边框/底色变化仍是允许的 hover 反馈） */
+.detail-portal .adjust-mode:hover { border-color: var(--wf-color-primary-lighter); background: var(--canvas); box-shadow: var(--wf-shadow-raised); }
+.detail-portal .adjust-mode--warn .adjust-mode__icon {
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+/* 手动微调不是「重新规划」的一种，用虚线边与三张主场景卡拉开层级 */
+.detail-portal .adjust-mode--manual { border-style: dashed; background: transparent; }
+.detail-portal .adjust-mode--manual .adjust-mode__icon { color: var(--muted); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.detail-portal .adjust-mode__icon {
+  flex: 0 0 auto;
+  width: 34px; height: 34px; border-radius: var(--wf-radius-lg);
+  display: grid; place-items: center;
+  font-size: calc(16px * var(--mk-fs-scale)); font-weight: 700; color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+.detail-portal .adjust-mode__body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.detail-portal .adjust-mode__body strong { font-size: calc(13.5px * var(--mk-fs-scale)); color: var(--ink); }
+.detail-portal .adjust-mode__body small { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--mk-faint); }
+.detail-portal .adjust-mode__arrow { color: var(--faint); font-size: calc(16px * var(--mk-fs-scale)); }
+/* 策略禁用的场景入口：压暗 + 原因副文案（amber 一档，与整建警示同色语言） */
+.detail-portal .adjust-mode:disabled { opacity: 0.55; cursor: not-allowed; }
+.detail-portal .adjust-mode:disabled:hover { border-color: var(--line); background: var(--surface); box-shadow: none; }
+.detail-portal .adjust-mode__blocked { color: var(--amber-ink); }
+/* 策略推荐引导标记：场景卡标题角标 + 填写步提示条内文案
+   （2026-11-06 §1）：胶囊 → 紧凑小方签，去掉 1px 描边，只留柔和半透明底 */
+.detail-portal .adjust-mode__rec {
+  margin-left: 6px;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 1px 6px;
+  border-radius: var(--wf-radius-sm);
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 600;
+  color: var(--blue-deep);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  vertical-align: 1px;
+}

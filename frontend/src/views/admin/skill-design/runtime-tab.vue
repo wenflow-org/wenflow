@@ -879,7 +879,7 @@ watch(() => props.skillId, () => {
 .sdp-form__msg.is-err { color: var(--mk-red); }
 .sdp-error {
   padding: 10px 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-red-bg);
   border: 1px solid rgba(220, 38, 38, 0.3);
   color: var(--mk-red);
@@ -889,7 +889,7 @@ watch(() => props.skillId, () => {
 .sdp-cap-note {
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-amber-bg, rgba(217, 119, 6, 0.12));
   color: var(--mk-amber);
   font-size: var(--mk-fs-micro);

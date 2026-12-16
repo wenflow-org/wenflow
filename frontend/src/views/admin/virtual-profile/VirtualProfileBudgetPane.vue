@@ -102,7 +102,7 @@ const vp = reactive(props.vp)
 .vp-budget .mk-field__input,
 .vp-budget .mk-select--block .mk-select__trigger {
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
 }
 @media (max-width: 700px) {

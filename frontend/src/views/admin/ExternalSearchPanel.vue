@@ -574,7 +574,7 @@ defineExpose({ refresh })
   min-width: 22px;
   height: 20px;
   padding: 0 5px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: color-mix(in srgb, var(--mk-blue) 12%, transparent);
   color: var(--mk-blue-text);
   font-size: var(--mk-fs-micro);
@@ -624,7 +624,7 @@ defineExpose({ refresh })
   min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
 }
 .xsp-prio__rank { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
@@ -634,7 +634,7 @@ defineExpose({ refresh })
   border: 0;
   background: none;
   padding: 2px 3px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-fs-micro);
   color: var(--mk-muted);
   cursor: pointer;
@@ -647,7 +647,7 @@ defineExpose({ refresh })
   gap: var(--wf-space-3);
   padding: 14px 16px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
 }
 .xsp-provider__head { display: flex; align-items: center; gap: var(--wf-space-2); }

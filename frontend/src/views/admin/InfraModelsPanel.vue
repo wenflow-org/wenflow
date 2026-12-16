@@ -1283,7 +1283,7 @@ defineExpose({ load, openDrawer, testAllActive })
   flex: none;
   padding: 1px 6px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
   font-weight: 400;
@@ -1300,13 +1300,13 @@ defineExpose({ load, openDrawer, testAllActive })
   padding: 3px;
   margin-bottom: 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
 }
 .mpp-drawer-tab {
   padding: 5px 14px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);
@@ -1326,7 +1326,7 @@ defineExpose({ load, openDrawer, testAllActive })
   padding: 10px 14px;
   margin: 0;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
@@ -1346,7 +1346,7 @@ defineExpose({ load, openDrawer, testAllActive })
    这里不引 .mpp-type--platform（那是对话卡局部的修饰类），直接给出同一组值。 */
 .mpp-type {
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--mk-blue) 10%, transparent);
   color: var(--mk-blue-text);
   font-size: var(--mk-fs-micro);
@@ -1378,7 +1378,7 @@ defineExpose({ load, openDrawer, testAllActive })
 .infra-inherit {
   margin: 0;
   padding: 9px 11px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--mk-muted);
   font-size: var(--mk-fs-micro);

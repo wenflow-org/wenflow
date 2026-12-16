@@ -360,7 +360,7 @@ onMounted(async () => {
 .km__card :deep(.mk-ge__card) {
   padding: 10px 10px 4px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   box-shadow: none;
   background: var(--surface);
 }

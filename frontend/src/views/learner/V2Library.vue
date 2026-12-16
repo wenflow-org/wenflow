@@ -597,7 +597,7 @@ onMounted(load);
   min-height: 38px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--blue);
   color: var(--mk-on-fill);
   font-family: inherit;
@@ -631,7 +631,7 @@ onMounted(load);
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   color: var(--faint);
 }
@@ -718,7 +718,7 @@ onMounted(load);
    不额外画一个只在拖拽时才出现的虚线大框 */
 .library__main--drop {
   background: color-mix(in srgb, var(--blue) 4%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   outline: 2px dashed color-mix(in srgb, var(--blue) 45%, transparent);
   outline-offset: -4px;
 }
@@ -726,7 +726,7 @@ onMounted(load);
 .library__drop-hint {
   margin: 0;
   padding: 8px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, var(--surface));
   color: var(--blue-deep);
   font-size: calc(12.5px * var(--mk-fs-scale));
@@ -741,7 +741,7 @@ onMounted(load);
   gap: var(--wf-space-4);
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
 }
 
@@ -764,7 +764,7 @@ onMounted(load);
   min-width: 34px;
   height: 34px;
   padding: 0 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -823,7 +823,7 @@ onMounted(load);
   margin-top: 8px;
 }
 
-/* 徽章 = 非点击类状态标签，走 §1 的紧凑小方签（22px / 1px 6px / --mk-radius-sm / 12px），
+/* 徽章 = 非点击类状态标签，走 §1 的紧凑小方签（22px / 1px 6px / --wf-radius-sm / 12px），
    与 v2.css 全局 .v2-page .badge 同一组；原 2px 7px + 999px 药丸已退役。
    字号固定 12px，不用 --mk-fs-micro（宽屏会涨到 12.5px，顶破 §1 的 11~12px 上限）。 */
 .lib-badge {
@@ -831,7 +831,7 @@ onMounted(load);
   align-items: center;
   height: 22px;
   padding: 1px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--muted);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -882,7 +882,7 @@ onMounted(load);
   min-height: 32px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--muted);
   font-family: inherit;
@@ -923,7 +923,7 @@ onMounted(load);
   max-height: min(calc(82vh / var(--vp-zoom, 1)), 760px);
   display: flex;
   flex-direction: column;
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   background: var(--surface);
   box-shadow: var(--mk-shadow-modal);
   overflow: hidden;
@@ -952,7 +952,7 @@ onMounted(load);
 /* 使用警示：比确认文案低一档（micro），配色对齐 lib-badge--warn 的琥珀警示。 */
 .lib-modal__card--confirm .lib-modal__usage-warn {
   padding: 8px 10px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--amber) 12%, var(--surface));
   color: var(--amber-ink);
   font-size: var(--mk-fs-micro);
@@ -992,7 +992,7 @@ onMounted(load);
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -1010,7 +1010,7 @@ onMounted(load);
 .lib-preview__brief {
   margin-bottom: 12px;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface-2);
   color: var(--muted);
   font-size: calc(12.5px * var(--mk-fs-scale));

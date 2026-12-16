@@ -317,7 +317,7 @@ async function goGoal() {
   width: min(520px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片 */
   box-shadow: var(--wf-shadow-raised); /* 悬浮档 */
   padding: 26px 30px 24px;
   text-align: center;
@@ -331,7 +331,7 @@ async function goGoal() {
 /* 大屏（2K/4K 桌面）：520px 定宽卡在 3840px 视口下视觉过小，按断点放大卡片与主字号
    （1600 档必须 ≥ 基准 21px：曾写 20px 造成「越大屏字越小」的反向跳变） */
 @media (min-width: 1600px) {
-  .ob__card { width: min(660px, 100%); padding: 34px 44px 32px; border-radius: var(--mk-radius-modal); /* 大屏放大交给 zoom/宽度，圆角保持 16 阶 */ }
+  .ob__card { width: min(660px, 100%); padding: 34px 44px 32px; border-radius: var(--wf-radius-overlay); /* 大屏放大交给 zoom/宽度，圆角保持 16 阶 */ }
   .ob__title { font-size: calc(22px * var(--mk-fs-scale)); }
   .ob__sub { font-size: calc(15px * var(--mk-fs-scale)); }
   .ob__logo img { height: 52px; }
@@ -360,7 +360,7 @@ async function goGoal() {
 }
 .ob__progress span {
   width: 34px; height: 4px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 70%, transparent);
   transition: background-color 0.18s ease, width 0.18s var(--mk-ease-out);
 }
@@ -431,7 +431,7 @@ async function goGoal() {
   padding: 12px 10px 10px;
   flex: 1;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 96%, var(--canvas));
 }
 .ob__flow-item i {
@@ -453,7 +453,7 @@ async function goGoal() {
 .ob__demo {
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：卡片 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：卡片 */
   background: color-mix(in srgb, var(--surface) 97%, var(--canvas));
   padding: 14px;
   display: grid;
@@ -478,7 +478,7 @@ async function goGoal() {
   color: var(--faint);
   border: 1px solid var(--line);
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .ob__chip {
   font-size: calc(12px * var(--mk-fs-scale));
@@ -486,7 +486,7 @@ async function goGoal() {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   padding: 3px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 
 /* 聊天演示（第 2 步） */
@@ -494,14 +494,14 @@ async function goGoal() {
   display: flex;
   gap: var(--wf-space-2);
   padding: 9px 12px;
-  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs); /* 圆角阶梯：面板 + 内芯尾角 */
+  border-radius: var(--wf-radius-lg) var(--wf-radius-lg) var(--wf-radius-lg) var(--wf-radius-xs); /* 圆角阶梯：面板 + 内芯尾角 */
   font-size: calc(12.5px * var(--mk-fs-scale));
   line-height: 1.55;
   max-width: 86%;
 }
 .ob__bubble--user {
   justify-self: end;
-  border-radius: var(--mk-radius-lg) var(--mk-radius-lg) var(--mk-radius-xs) var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg) var(--wf-radius-lg) var(--wf-radius-xs) var(--wf-radius-lg);
   color: var(--ink);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 16%, transparent);
@@ -518,7 +518,7 @@ async function goGoal() {
   height: 24px;
   flex: none;
   margin-top: 1px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
   object-fit: cover;
@@ -530,7 +530,7 @@ async function goGoal() {
   font-weight: 700;
   color: var(--muted);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   padding: 3px 9px;
 }
 .ob__demo-tags span.is-on {
@@ -550,7 +550,7 @@ async function goGoal() {
      原 opacity:.72 会把卡内 12px 的「已完成 / 待开始」一起压到 2.93:1（< 4.5:1），
      比当前阶段同名文字（5.07:1）淡一大截；边框仍按原 72% 合成值保持原有轻重。 */
   border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
 }
 .ob__stage i {
@@ -584,7 +584,7 @@ async function goGoal() {
 }
 .ob__demo-prog {
   height: 5px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--line) 60%, transparent);
   overflow: hidden;
 }
@@ -593,7 +593,7 @@ async function goGoal() {
   height: 100%;
   width: var(--w);
   background: linear-gradient(90deg, var(--blue), var(--blue-deep));
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ob__demo-prog i {
@@ -613,7 +613,7 @@ async function goGoal() {
   gap: 8px 10px;
   padding: 11px 12px;
   border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: color-mix(in srgb, var(--blue) 6%, transparent);
 }
 /* 第 3 步：竖向堆叠（chip 在上、标题在下，与真实学习台「今日行动」样式一致，避免任何横向重叠） */
@@ -630,7 +630,7 @@ async function goGoal() {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 12%, transparent);
   padding: 5px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   white-space: nowrap;
 }
 .ob__demo-action__body { display: grid; gap: 3px; min-width: 0; }
@@ -648,7 +648,7 @@ async function goGoal() {
   gap: 2px;
   padding: 9px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
 }
 .ob__demo-metrics small { font-size: calc(12px * var(--mk-fs-scale)); color: var(--faint); }
@@ -674,7 +674,7 @@ async function goGoal() {
   font-weight: 700;
   color: var(--muted);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   padding: 4px 10px;
   background: var(--surface);
 }
@@ -695,7 +695,7 @@ async function goGoal() {
   background: none; border: 0;
   padding: 6px 10px;
   cursor: pointer;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 .ob__back:hover { color: var(--blue-deep); background: color-mix(in srgb, var(--blue) 6%, transparent); }
@@ -739,7 +739,7 @@ async function goGoal() {
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s ease, background 0.15s ease;
 }
 .ob__goal:hover { text-decoration: underline; }
@@ -759,7 +759,7 @@ async function goGoal() {
   min-height: 44px;
   line-height: 36px;
   cursor: pointer;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   transition: color 0.15s, background 0.15s;
 }
 .ob__later:hover {
@@ -768,7 +768,7 @@ async function goGoal() {
 }
 
 @media (max-width: 640px) {
-  .ob__card { padding: 22px 16px 18px; border-radius: var(--mk-radius-modal); }
+  .ob__card { padding: 22px 16px 18px; border-radius: var(--wf-radius-overlay); }
   .ob__title { font-size: calc(18px * var(--mk-fs-scale)); }
   .ob__progress span { width: 24px; }
   .ob__progress span[aria-current="step"] { width: 32px; }

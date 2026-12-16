@@ -527,7 +527,7 @@ defineExpose({ openWith, close })
 .med-more__sum::before { content: '▸'; color: var(--mk-faint); font-weight: 400; }
 .med-more[open] > .med-more__sum::before { content: '▾'; }
 .med-more__sum:hover { color: var(--mk-ink); }
-.med-more__sum:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); border-radius: var(--mk-radius-sm); }
+.med-more__sum:focus-visible { outline: none; box-shadow: var(--mk-focus-ring); border-radius: var(--wf-radius-sm); }
 .med-more__hint { color: var(--mk-faint); font-weight: 400; letter-spacing: 0; }
 .med-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .med-label-tag { font-style: normal; font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 400; }
@@ -544,7 +544,7 @@ defineExpose({ openWith, close })
   margin: 0;
   padding: 7px 10px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   cursor: pointer;
 }
@@ -566,7 +566,7 @@ defineExpose({ openWith, close })
   gap: var(--wf-space-3);
   margin-top: 10px;
   padding: 12px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface-2);
 }
 /* 推理强度挡位：一排「词 + 删除」，末尾一个输入框（填的就是请求里发的那个值） */
@@ -577,7 +577,7 @@ defineExpose({ openWith, close })
   gap: 2px;
   padding: 2px 3px 2px 8px;
   border: 1px solid var(--mk-blue);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: color-mix(in srgb, var(--mk-blue) 6%, var(--mk-surface));
   color: var(--mk-ink);
   font-size: var(--mk-fs-micro);
@@ -591,7 +591,7 @@ defineExpose({ openWith, close })
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: transparent;
   color: var(--mk-faint);
   font-size: var(--mk-fs-micro);
@@ -604,7 +604,7 @@ defineExpose({ openWith, close })
   min-width: 120px;
   padding: 3px 6px;
   border: 1px dashed var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: transparent;
   color: var(--mk-ink);
   font: inherit;

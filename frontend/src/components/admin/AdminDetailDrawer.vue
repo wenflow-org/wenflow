@@ -115,7 +115,7 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   min-width: 0;
   overflow: hidden;
   background: var(--mk-surface);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--mk-shadow-drawer);
   animation: admin-drawer-in var(--mk-dur) var(--mk-ease-out);
 }
@@ -154,7 +154,7 @@ onMounted(() => panelEl.value?.focus({ preventScroll: true }))
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-drawer-close-bg);
   color: var(--mk-muted);
   cursor: pointer;

@@ -1349,7 +1349,7 @@ function onBatchReclaim(ids: string[]) {
   display: inline-block;
   margin-left: 6px;
   padding: 1px 7px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   font-size: var(--mk-admin-fs-aux);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1405,7 +1405,7 @@ function onBatchReclaim(ids: string[]) {
 /* 名称列可点击进二级（整行不再监听点击，避免多选勾选时误触） */
 .vl-cell--click {
   cursor: pointer;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   transition: background 0.12s ease;
   /* 桌面命中区：21px 名称格补 2px 透明内衬到 25px，负外边距抵消，行高不变 */
   padding-block: 2px;

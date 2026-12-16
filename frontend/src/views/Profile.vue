@@ -399,7 +399,7 @@ async function handleSaveName() {
 .profile-kpi {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-modal, 16px);
+  border-radius: var(--wf-radius-overlay, 16px);
   padding: 13px 8px;
   display: grid;
   justify-items: center;
@@ -435,7 +435,7 @@ async function handleSaveName() {
   margin-left: 4px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: none;
   color: var(--blue-deep);
   font: inherit;
@@ -469,7 +469,7 @@ async function handleSaveName() {
   min-height: 52px;
   padding: 4px 2px;
   border-top: 1px solid var(--line);
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   font-size: calc(14px * var(--mk-fs-scale));
   font-weight: 600;
   color: var(--ink);

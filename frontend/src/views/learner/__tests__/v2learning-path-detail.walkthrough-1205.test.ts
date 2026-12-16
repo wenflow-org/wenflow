@@ -22,10 +22,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { pathDetailBundle } from '../../../test-utils/pathDetailBundle';
+import { readCssBundle } from '../../../test-utils/cssBundle';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = pathDetailBundle.source;
-const v2css = readFileSync(resolve(here, '../v2.css'), 'utf8');
+const v2css = readCssBundle(resolve(here, '../v2.css'));
 const strip = readFileSync(resolve(here, '../../../components/learning/PathStageStrip.vue'), 'utf8');
 const constants = readFileSync(
   resolve(here, '../../../../../backend/src/services/learning/learning.constants.ts'),
@@ -181,7 +182,7 @@ describe('路径详情页走查（2026-12-05）', () => {
 
   it('⑥ 主按钮回标准控件档圆角（不再同屏一胶囊一 8px）', () => {
     const primary = ruleOf(bareCss, ':is(.v2-page, .v2-portal) .btn-primary');
-    expect(decl(primary, 'border-radius'), '主按钮又变成胶囊了：与课表里的同名按钮两形状').toBe('var(--mk-radius-md)');
+    expect(decl(primary, 'border-radius'), '主按钮又变成胶囊了：与课表里的同名按钮两形状').toBe('var(--wf-radius-md)');
     // 2026-12-16 设计契约首批：大幅 CTA 与表单全宽提交键也收回控件档 8px，不再保留胶囊/16px
     expect(
       decl(ruleOf(bareCss, ':is(.v2-page, .v2-portal) .btn-primary--lg', 'border-radius'), 'border-radius'),

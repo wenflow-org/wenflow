@@ -1387,7 +1387,7 @@ function handoffFamiliesTitle(fromId: string, toId: string): string {
   gap: var(--wf-space-1);
   padding: 3px 9px;
   border: 1px solid color-mix(in srgb, var(--mk-amber) 45%, var(--mk-line));
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: var(--mk-amber-bg);
   color: var(--mk-amber);
   font: inherit;
@@ -1533,7 +1533,7 @@ html[data-theme='dark'] {
   padding: 20px 20px 18px;
   /* 分区框（2026-12-09 框套框审计）：画布不再是灰板，这一层也不再需要半透明白底——
      它与节点卡同为白底时两层的边界靠虚线框表达即可，否则又变成「白框里套白卡」。 */
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   /* 分区虚框同样铺在白底上：26% 主干蓝 + 发丝线色只剩一条淡到断开的轮廓。
      2026-12-11 浅色走查抬到 40%，仍弱于节点卡描边，保「分区」而非「容器」的层级。 */
   border: 1px dashed color-mix(in srgb, var(--mk-role-trunk) 40%, var(--mk-line));
@@ -1544,7 +1544,7 @@ html[data-theme='dark'] {
   top: -10px;
   left: 16px;
   padding: 1px 10px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid color-mix(in srgb, var(--mk-role-trunk) 35%, var(--mk-line));
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1589,7 +1589,7 @@ html[data-theme='dark'] {
   z-index: 3;
   pointer-events: none;
   padding: 2px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface);
   font-size: var(--mk-fs-micro);
@@ -1656,7 +1656,7 @@ html[data-theme='dark'] {
      卡片像浮在空白上的文字。这里只在本画布把描边混入 muted 墨色（约 1.9:1），
      不改进全局 --mk-line，避免影响其他白卡压灰底的页面。 */
   border: 1px solid color-mix(in srgb, var(--mk-muted) 34%, var(--mk-line));
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
   transition: border-color 0.15s ease, opacity 0.15s ease;
 }
@@ -1668,7 +1668,7 @@ html[data-theme='dark'] {
   align-items: center;
   justify-content: center;
   padding: 10px 14px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   text-align: center;
   cursor: default;
 }
@@ -1731,7 +1731,7 @@ html[data-theme='dark'] {
 .orch-node__parts { display: flex; flex-wrap: wrap; gap: 4px var(--wf-space-2); }
 .orch-node__part {
   padding: 1px 6px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   border: 1px solid var(--mk-line);
   background: var(--mk-surface-2);
   font-size: var(--mk-fs-micro);
@@ -1777,7 +1777,7 @@ html[data-theme='dark'] {
   gap: 3px;
   padding: 6px 10px;
   border: 1px solid var(--mk-role-trunk-line, var(--mk-line));
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font: inherit;

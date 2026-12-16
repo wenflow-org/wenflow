@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
 .payload-block__toggle {
   display: inline-flex;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   overflow: hidden;
 }
 .payload-block__toggle button {
@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
 .payload-block__body {
   margin: 0;
   padding: 10px 12px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-code-bg);
   color: var(--mk-code-fg);
   font: 11px/1.65 var(--mk-mono);

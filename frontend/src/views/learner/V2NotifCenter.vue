@@ -730,7 +730,7 @@ onBeforeUnmount(() => {
   max-height: calc((100dvh - var(--nc-panel-top, 64px) - 20px) / var(--vp-zoom, 1));
   display: flex;
   flex-direction: column;
-  border-radius: var(--mk-radius-xl); /* 圆角阶梯：弹层 */
+  border-radius: var(--wf-radius-xl); /* 圆角阶梯：弹层 */
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--mk-shadow-pop); /* 弹层档 */
@@ -766,7 +766,7 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 20%; right: 20%; bottom: 0;
   height: 2px;
-  border-radius: var(--mk-radius-xs); /* 阶梯下限内芯 4 */
+  border-radius: var(--wf-radius-xs); /* 阶梯下限内芯 4 */
   background: var(--blue);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -862,7 +862,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   padding: 4px 6px;
   min-height: 36px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   transition: background var(--mk-dur-fast, 120ms) ease, color var(--mk-dur-fast, 120ms) ease;
 }
 .nc__more:hover, .nc__readall:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
@@ -888,7 +888,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 10px;
   padding: 9px 8px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   align-items: center;
 }
 .nc__task--running { background: color-mix(in srgb, var(--blue) 5%, transparent); }
@@ -899,9 +899,9 @@ onBeforeUnmount(() => {
 /* 有业务对象的行整行可点；没有目标的行不装可点（不给 hover 底） */
 .nc__task--done:not(.nc__task--linkable):hover { background: transparent; }
 .nc__task-content { position: relative; flex: 1; min-width: 0; display: grid; gap: 2px; }
-.nc__task-content--link { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--mk-radius-sm); }
+.nc__task-content--link { color: inherit; text-decoration: none; cursor: pointer; border-radius: var(--wf-radius-sm); }
 .nc__task-content--link:hover .nc__task-label { color: var(--blue-deep); text-decoration: underline; }
-.nc__task-bar { width: 3px; align-self: stretch; border-radius: var(--mk-radius-xs); background: var(--blue); }
+.nc__task-bar { width: 3px; align-self: stretch; border-radius: var(--wf-radius-xs); background: var(--blue); }
 .nc__task-bar--done { background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .nc__task-bar--ok { background: var(--green); }
 .nc__task-bar--err { background: var(--red); }
@@ -946,13 +946,13 @@ onBeforeUnmount(() => {
 .nc__task-detail { font-size: calc(12px * var(--mk-fs-scale)); color: var(--muted); }
 .nc__task-progress {
   height: 3px;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   background: color-mix(in srgb, var(--blue) 14%, transparent);
   overflow: hidden;
 }
 .nc__task-progress i {
   display: block; height: 100%; width: 38%;
-  border-radius: var(--mk-radius-xs);
+  border-radius: var(--wf-radius-xs);
   /* 原「蓝→#8d6bff 紫」为旧强调色残余 → 收敛到全站进度条同款蓝→青 */
   background: linear-gradient(90deg, var(--blue), var(--cyan));
   animation: nc-slide 1.3s ease-in-out infinite;
@@ -971,7 +971,7 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   padding: 0;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
   /* 2026-12-16 设计契约：重试是操作按钮 → 8px；圆形铃铛图标钮 .nc__bell 保持 50%。 */
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   min-height: 36px;
   padding: 5px 14px;
   cursor: pointer;

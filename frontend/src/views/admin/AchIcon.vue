@@ -31,7 +31,7 @@ const meta = computed(() => achIconMeta(props.type))
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   flex: none;
   color: var(--mk-on-fill);
   line-height: 1;
@@ -63,7 +63,7 @@ const meta = computed(() => achIconMeta(props.type))
 .ach-icon--lg {
   width: 26px;
   height: 26px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   vertical-align: middle;
 }
 .ach-icon--lg svg { width: 15px; height: 15px; }

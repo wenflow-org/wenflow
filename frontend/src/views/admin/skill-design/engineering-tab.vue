@@ -389,7 +389,7 @@ const fmtTime = (v: string) => (v ? formatTime(v) || '—' : '—')
   display: grid;
   gap: var(--wf-space-1);
   padding: 9px 12px;
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-amber-bg);
   border: 1px solid rgba(180, 83, 9, 0.3);
   color: var(--mk-amber);

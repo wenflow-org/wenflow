@@ -127,7 +127,7 @@ describe('列表与首页：可读性与演示节奏', () => {
 describe('知识图谱：窄屏建议区', () => {
   it('「建议先看」独占一行，三颗建议同宽左对齐并带行尾箭头', () => {
     expect(graphExplorer).toMatch(/@media \(max-width: 900px\)[\s\S]*?\.mk-ge__summary-label \{ flex: 0 0 100%/);
-    expect(graphExplorer).toMatch(/\.mk-ge__suggest-chip \{[\s\S]*?width: 100%;[\s\S]*?border-radius: var\(--mk-radius-md\)/);
+    expect(graphExplorer).toMatch(/\.mk-ge__suggest-chip \{[\s\S]*?width: 100%;[\s\S]*?border-radius: var\(--wf-radius-md\)/);
     expect(graphExplorer).toMatch(/\.mk-ge__suggest-chip::after \{/);
   });
 });

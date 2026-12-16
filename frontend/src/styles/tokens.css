@@ -340,7 +340,7 @@
        --mk-blue-hover     → --wf-color-primary-dark
        --mk-accent-deep    → --wf-color-primary-dark
        --mk-purple         → --wf-color-accent
-       --mk-radius-xs/sm/md/lg/xl/modal/pill → --wf-radius-* 同名
+       （半径族 2026-12-16 已全量退场：--mk-radius-* 不再保留别名，直接使用 --wf-radius-*；modal 档用 --wf-radius-overlay）
        --mk-shadow-sm      → --wf-shadow-raised
        --mk-shadow-pop     → --wf-shadow-overlay
        --mk-shadow-modal   → --wf-shadow-modal

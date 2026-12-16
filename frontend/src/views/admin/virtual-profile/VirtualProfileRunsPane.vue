@@ -150,7 +150,7 @@ const vp = reactive(props.vp)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   color: var(--mk-muted);
   cursor: pointer;
   font-size: var(--mk-fs-emphasis);
@@ -166,7 +166,7 @@ const vp = reactive(props.vp)
   min-width: 88px;
   padding: 4px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   box-shadow: var(--mk-shadow-pop);
 }

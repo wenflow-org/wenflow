@@ -42,7 +42,7 @@ defineEmits<{
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
   background: var(--surface);
-  border-radius: var(--mk-radius-modal);
+  border-radius: var(--wf-radius-overlay);
   display: grid;
   gap: 8px;
 }

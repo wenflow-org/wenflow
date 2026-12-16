@@ -377,7 +377,7 @@ main {
 .hn-pill {
   width: fit-content;
   padding: 7px 12px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--blue) 9%, transparent);
   color: var(--blue-deep);
   font-size: calc(12px * var(--mk-fs-scale));
@@ -499,7 +499,7 @@ main {
      现在收成一张完整的产品卡——外层承担圆角/边框/弥散阴影，内部两段用分隔线分区。 */
   background: var(--surface);
   border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   box-shadow: var(--wf-shadow-learn);
   padding: 12px;
 }
@@ -507,7 +507,7 @@ main {
 .hn-stage__desk {
   background: transparent;
   border: 0;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   padding: 14px;
   /* 去旋转：单卡内不再需要错位装饰；入场位移也一并取消，避免首屏截图出现半透明歪卡 */
   transform: none;
@@ -525,7 +525,7 @@ main {
 .hn-panel {
   background: var(--surface);
   border: 1px solid var(--wf-card-border-soft);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   padding: 18px;
   box-shadow: var(--wf-shadow-learn);
 }
@@ -544,7 +544,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 10%, transparent);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .hn-chip--green {
   color: var(--green-deep);
@@ -561,7 +561,7 @@ main {
      420px 上限只在宽卡时生效，桌面 420 卡和手机 362 卡都保持原宽度。 */
   max-width: min(92%, 420px);
   padding: 10px 13px;
-  border-radius: var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xs) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xs) var(--wf-radius-xl);
   color: var(--text-on-primary);
   /* 用户气泡同样退掉渐变，改实心品牌蓝（主色实心化是全站口径） */
   background: var(--blue);
@@ -573,7 +573,7 @@ main {
 .hn-bubble--ai img {
   width: 24px;
   height: 24px;
-  border-radius: var(--mk-radius-md);
+  border-radius: var(--wf-radius-md);
   border: 1px solid var(--line);
   background: var(--surface);
   flex: 0 0 auto;
@@ -582,7 +582,7 @@ main {
   position: relative;
   background: var(--soft);
   border: 1px solid var(--line);
-  border-radius: var(--mk-radius-xs) var(--mk-radius-xl) var(--mk-radius-xl) var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xs) var(--wf-radius-xl) var(--wf-radius-xl) var(--wf-radius-xl);
   padding: 10px 13px;
   color: var(--ink);
 }
@@ -607,7 +607,7 @@ main {
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 .hn-tag--on {
   color: var(--blue-deep);
@@ -620,7 +620,7 @@ main {
   gap: var(--wf-space-1);
   margin-top: 8px;
   padding: 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--blue) 5%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--blue) 18%, transparent);
 }
@@ -728,7 +728,7 @@ main {
 }
 .hn-stage__prog {
   height: 6px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   overflow: hidden;
   margin-bottom: 12px;
@@ -737,7 +737,7 @@ main {
   display: block;
   height: 100%;
   width: var(--w, 0);
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   background: linear-gradient(90deg, var(--blue), var(--cyan));
 }
 /* hero 进度条随入场充能；desk 卡片的进度条随 v-reveal 充能 */
@@ -787,7 +787,7 @@ main {
   display: grid;
   gap: var(--wf-space-2);
   padding: 22px;
-  border-radius: var(--mk-radius-xl);   /* 批次 D：22px（档外）→ 16px */
+  border-radius: var(--wf-radius-xl);   /* 批次 D：22px（档外）→ 16px */
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -890,9 +890,9 @@ main {
   align-content: start;
   min-height: 196px;
   padding: 20px 18px;
-  /* 批次 D：22px 圆角（档外）→ --mk-radius-xl；第四档投影 ink@6% 删除。
+  /* 批次 D：22px 圆角（档外）→ --wf-radius-xl；第四档投影 ink@6% 删除。
      步骤卡是静态卡，靠 border 分层即可。 */
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -927,7 +927,7 @@ main {
   color: var(--blue-deep);
   background: color-mix(in srgb, var(--blue) 8%, transparent);
   padding: 4px 9px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
 }
 
 /* Desk */
@@ -985,7 +985,7 @@ main {
   display: grid;
   gap: 3px;
   padding: 12px 14px;
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--surface);
   border: 1px solid var(--line);
 }

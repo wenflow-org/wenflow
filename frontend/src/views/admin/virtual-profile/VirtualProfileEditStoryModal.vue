@@ -117,7 +117,7 @@ useMaskClose(storyMaskRef, () => { if (!vp.storySaving) vp.editStoryOpen = false
   gap: var(--wf-space-2);
   padding: 12px 14px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-xl);
+  border-radius: var(--wf-radius-xl);
   background: var(--mk-surface-2);
 }
 .vp-pk > .mk-field__label { font-size: var(--mk-fs-micro); color: var(--mk-faint); font-weight: 700; }

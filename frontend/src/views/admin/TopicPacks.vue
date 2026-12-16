@@ -1891,7 +1891,7 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   flex-wrap: wrap;
   padding: var(--wf-space-2) var(--wf-space-4);
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-lg);
+  border-radius: var(--wf-radius-lg);
   background: var(--mk-surface);
 }
 .tp-readiness__label {
@@ -2038,7 +2038,7 @@ defineExpose({ refresh: () => Promise.all([loadStats(), reload()]) })
   min-width: 0;
   padding: var(--wf-space-2) 11px;
   border: 1px solid var(--mk-line);
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   background: var(--mk-surface);
   color: var(--mk-ink);
   font-family: var(--mk-mono);

@@ -1271,7 +1271,7 @@ defineExpose({ refreshNow })
 <style scoped>/* 嵌入模式（宿主学习会话页 flex 列内）：占满剩余高度，表格区内滚（对齐 oc-embedded 先例） */
 /* 首载占位（#44）：等比 MkKpi 卡一排（16px 内边距 + 三行内容 ≈ 114px）。
    2026-10-17 分布带退役，原 ts-skel-distband 占位随之下线 */
-.ts-skel-kpi { height: 114px; border-radius: var(--mk-radius-xl); }
+.ts-skel-kpi { height: 114px; border-radius: var(--wf-radius-xl); }
 .ts-embedded { flex: 1; min-height: 0; overflow: hidden; }/* 总结预览行（P1-2）：副行语义走 .mk-cell-sub（截断/灰阶原语承担）；页私有只留 help 悬停。
    2026-10-14 用户质询「怎么会有 emoji」：原 ::before 给副行加了个记事本 emoji 前缀，且对所有带
    topicSummary 的行生效——包括异常会话那条降级替代文案（显示的是兜底读数「开始于 …」，加总结

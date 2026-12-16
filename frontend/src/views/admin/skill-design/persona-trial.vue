@@ -274,12 +274,12 @@ async function run() {
 .spt__run { margin-left: auto; }
 .spt__note { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted); line-height: 1.6; }
 /* 跳过提示：与「未通过」区分——中性告警底色，不出现通过/未通过徽标 */
-.spt__skip { margin: 0; padding: 8px 12px; border-radius: var(--mk-radius-xl); border: 1px solid var(--mk-line); background: var(--mk-surface); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
+.spt__skip { margin: 0; padding: 8px 12px; border-radius: var(--wf-radius-xl); border: 1px solid var(--mk-line); background: var(--mk-surface); font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .spt__result { display: grid; gap: 10px; }
 .spt__verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .spt__meta { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 .spt__clear { margin-left: auto; }
-.spt__io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-xl); padding: 10px 12px; background: var(--mk-surface); }
+.spt__io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 1px solid var(--mk-line); border-radius: var(--wf-radius-xl); padding: 10px 12px; background: var(--mk-surface); }
 .spt__io-col { display: grid; gap: 6px; align-content: start; }
 .spt__io-title { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--mk-muted); }
 .spt__io-row { font-size: var(--mk-fs-micro); color: var(--mk-ink); line-height: 1.5; word-break: break-word; }
@@ -288,7 +288,7 @@ async function run() {
 .spt__field {
   font-size: var(--mk-fs-micro);
   padding: 1px 7px;
-  border-radius: var(--mk-radius-sm);
+  border-radius: var(--wf-radius-sm);
   font-family: var(--mk-mono);
   background: color-mix(in srgb, var(--mk-purple) 10%, transparent);
   color: var(--mk-purple);
@@ -303,7 +303,7 @@ async function run() {
   gap: 4px;
   font-size: var(--mk-fs-micro);
   padding: 1px 8px;
-  border-radius: var(--mk-radius-pill);
+  border-radius: var(--wf-radius-pill);
   font-weight: 600;
 }
 .spt__check > svg { flex: none; }
