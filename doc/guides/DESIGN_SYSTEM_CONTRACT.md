@@ -29,7 +29,8 @@
 - 开关：开/关型配置用 `MkSwitch.vue`；不要把并排双按钮当开关。
 - 卡片与提示：平面白底/炭灰底 + `1px solid var(--line)`；禁止左侧粗彩色竖条装饰、禁止无图标的灰底纯文字占位方块。状态标签（如危险提示）如保留语义色条，应按状态语义而非装饰处理。
 - 数字排版：统计数值、时长、百分比统一 `font-variant-numeric: tabular-nums`。
-- 阴影：卡片 0 阴影；弹层/模态/Toast 仍按既有阴影阶梯（`--wf-shadow-*`）。
+- 阴影：卡片 0 阴影；弹层/模态/Toast 仍按既有阴影阶梯（`--wf-shadow-*`）。路径详情两个 Teleport 模态（`.detail-portal .side-modal.card`、`.adjust-dialog.card`）显式保留 `--wf-shadow-modal`，不参与卡片平面化。
+- 例外（锁定语义）：未解锁成就卡保留 `1px dashed var(--line)` 以区分未解锁状态（仍 0 阴影）；其余卡片统一 `1px solid var(--line)`。
 
 ## 3. C 端文案红线
 

@@ -21,7 +21,7 @@
 | 门禁 | 替哪个决定站岗 | 状态 | PR | 主线 | 复审条件 | 豁免方式 |
 |---|---|---|---|---|---|---|
 | `local/no-silent-empty-catch` | 失败必须可表达：失败 ≠ 空结果（`ADMIN_VISUAL_LAYER_SPEC` §2.2） | settled | 阻断 | 阻断 | `usePageData` 覆盖全部取数页后复审 | 内联 `eslint-disable-line` + 原因 |
-| `test:integration` | 真实 DB 契约（Prisma 校验 / 事务 / 唯一约束 / outbox） | settled | 阻断 | 阻断 | — | 门控套件自身维护 |
+| `test:integration` | 真实 DB 契约（Prisma 校验 / 事务 / 唯一约束 / outbox）；默认隔离到临时库，显式 `ALLOW_DB_INTEGRATION_ON_MAIN=1` 或显式非默认地址才用主库 | settled | 阻断 | 阻断 | — | 门控套件自身维护 |
 | `pipeline:map:check` | 生成物与源一致，且不依赖代码行号 | settled | 阻断 | 阻断 | — | 运行 `npm --prefix backend run pipeline:map` |
 | `agent-catalog` 读取 | 配置必须可解析；读/解析失败留痕，不静默重置 | settled | 阻断 | 阻断 | — | 修 BOM / 修解析 |
 

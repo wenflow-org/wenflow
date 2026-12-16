@@ -14,6 +14,7 @@
 - **字段流转与编排可观测**：引擎编排工作台新增全局字段搜索、三层门控遥测与血缘详情抽屉；单 Skill 试跑支持临时参数与真实入参复现。
 - **目标与成本口径对齐**：管理端目标详情页同步 C 端确认面板与对话事件锚点；成本分析与模型设置口径对齐（缓存、单价、入口与占比）；「发起实验」与「控制会话」拆分为独立操作。
 - **虚拟学习者卡库按需加载**：卡库不再随服务启动自动播种，改为在卡库页显式点击「加载卡库」按需导入。
+- **管理端运维工具页**：新增 `/admin/ops-tools`（观测排查组）——后台任务队列重排/取消（B-07）与结算失败人工重试（B-08）的人工处置面；支持按状态筛选与计数、会话座舱 `finalization_failed` 带 `?sessionId=` 直达重试。
 
 ### 调整
 
@@ -24,9 +25,28 @@
 - **业务口径与文案统一**：统一学习状态、掌握度证据台账与记忆调度口径，消除跨页数字不一致与「近 7 天」双算法差异；全站管理台与学习端文案去除内部术语。
 - **数据库僵尸表/列清理**：删除零读写零数据的 `user_skill_configs` 表与 `memory_traces.decayFactor`、`learning_metrics.depth_score`、`subtasks.usersId`，以及 System 库 `agent_lab_configs` 的五个模型字段与 `skill_model_configs.temperature`/`maxTokens`（两条迁移见 `20261208180000` / `20261208181000`）；`subtasks` 相关统计改走 `milestones → learning_paths → users`。
 - **README 与演示口径校准**：中英文 README 统一为同一行为经济学演示案例（目标澄清 → 6 阶段路径 → 回合式课堂 → 学习状态 → 课后反馈），替换五张学习闭环截图并更新管理后台总览；同步卡库数量 200→100、外部接入能力清单、课堂阶段文案与部署文档口径；截图文件名追加版本号，避免 GitHub / 浏览器继续命中旧图缓存。
+- **文档口径与运维手册同步（封板审计）**：README/README_EN 卡库 100 张与外部接入能力对齐现状；DEPLOYMENT 健康检查补 `/readyz` 迁移比对、TRUST_PROXY/XFF 安全边界与生图/插件现状；系统设置页签统一为「模型与外部接入 / 数据导出 / 会话安全 / 访问与安全」；管理手册补运维工具页与登出即时失效；SECURITY 补会话/登出、代理边界与依赖公告；DEV_SCRIPTS/GATE_REGISTRY 补 health:fresh、test:integration 安全默认与新页索引。
+- **C 端设计契约首批（2026-12-16）**：统一圆角阶梯（4/6/8/12/16/999）、按钮 / 输入 / 分段器 / 页签 / 勾选框归位、卡片平面 1px 边框 + 0 阴影；C 端禁用等级、XP、旧称号与火焰催办文案，学习状态页改三档人话，管理端积分统一称「成长值」。规范见 `doc/guides/DESIGN_SYSTEM_CONTRACT.md`。
+- **大 CSS 拆包与旧令牌退场（2026-12-16）**：6 份超长 CSS（V2LearningPage / goal-conversation / mk-primitives / learner-detail / path-detail / v2，共 23 片）改为入口 `@import` + 顺序分片；`--mk-radius-*`、`--mk-shadow-*`、`--mk-dur-*` 等旧令牌全量退场并删除别名定义；B 端管理壳侧栏呼吸感改版。随后 1.2/1.3 核对补 `tabular-nums` 继承、成就卡真平面、去粗彩色左竖条，并把 C 端全部卡片统一为平面 1px 边框 + 0 阴影（路径详情两个弹层保留模态阴影）。
 
 ### 修复
 
+- **全新库注册设置回退路径（封板审计 F-01）**：`platform-settings.service.ts` 的旧 JSON 回退路径只上溯两级，解析到 `src/config` / `dist/config`（文件实际在包根 `backend/config/platform-settings.json`），导致全新库 `GET /api/auth/registration-status` 503、管理端注册设置 500；改为上溯三级并补回归测试。
+- **路径详情弹层阴影（封板审计 U-01）**：恢复路径详情两个弹层的模态阴影（此前平面化误伤），并补设计契约守卫。
+- **登出即时失效 access token（封板审计 F-03）**：登录/注册签发的 access/refresh 令牌新增 `sid` 会话声明并绑定 `user_sessions` 行；认证链对带 `sid` 的 access 校验会话未登出/吊销/过期（失效返回 401 `SESSION_INVALID`）；`POST /api/auth/logout` 同时按 refresh token 与 access `sid` 吊销**当前设备**会话（其它设备不受影响），只带 access 的客户端也能即时登出。修复前已签发的无 `sid` 旧令牌在过期前保持兼容。
+- **C 端重置密码回跳与 token 兼容**：重置成功不再固定跳 `/login` 丢掉 `redirect`——仅接受同源站内绝对路径（`//` 与外部 origin 丢弃），带回登录页后继续原目标；重置令牌兼容现行 `?token=` 与旧式 hash 链接（`#token=…` / `#/reset-password?token=…`）。
+- **依赖安全升级（封板审计 S-01）**：`multer` ^2.5.0（实际 2.5.0）、`dompurify` ^3.5.1（3.5.1），并以 `overrides` 升级 `tar` 8.1.9、`follow-redirects` 1.16.3、`body-parser` 1.20.9、`qs` 6.17.2、`semver` 7.8.6、`undici` 6.29.2；`npm audit --omit=dev` high 从 10 降到 3（剩余 3 项实为同一 zod 公告 GHSA-mrhx-c7xc-m3w5，修复需 zod 4.6.7 major，另案排期），moderate 从 2 降到 0。
+- **异常回显与业务错误码（封板审计 F-05/F-06）**：管理端目标对话 6 处、会话座舱 2 处 catch 不再把底层异常 message 回显给前端（统一可读兜底文案，原始错误仅进日志）；反馈接口放行 `AppError`（不存在返回 404）、学习目标 PATCH 不存在返回 404、Prompt 实验台非法 skillId 返回 400 通用文案（不再 500 且不回显原始输入）。
+- **readiness 迁移真检测（封板审计 R-01）**：`/readyz` 的 `migrations` 检查除 `_prisma_migrations` 行状态外，还会把磁盘迁移目录（主/系统，拆分遥测时含遥测）中的迁移名与已应用集合比对——磁盘有而 DB 未应用的迁移判 failed（503）；迁移目录缺失/不可读时降级为只校验 DB 行状态。
+- **health:fresh 隔离与注册首启断言（封板审计 R-02/R-03）**：全新部署自检把 `WENFLOW_RUNTIME_DIR` 隔离到本次临时目录，不再污染 `backend/.runtime` 钥匙环标记；并在登录后断言空库注册设置首启回退（公开 `registration-status` 与管理端 `settings/registration` 均 200），回归 F-01 的 503/500。
+- **测试隔离安全默认（封板审计 T-02）**：仅设 `RUN_DB_INTEGRATION_TESTS=1` 不再放行 `.env` 主库；需同时显式给出非默认 `DATABASE_URL`/`SYSTEM_DATABASE_URL`（如 CI 库或显式隔离库）或显式 `ALLOW_DB_INTEGRATION_ON_MAIN=1` 才在原库地址上跑，否则集成测试仍隔离到进程临时库。`database-vacuum` 单测超时提高到 60s（不改全项目默认）并对临时目录清理做退避重试，消除高负载下超时与 EBUSY 残留（T-01）；前端 3 个易超时套件（onboarding-redirect-query / public-routes-session-probe 用例 60s，admin-console.smoke 文件 90s、重点 waitFor 60s）只加时间余量，不改断言与全局 testTimeout。
+- **配置路径与已跟踪文件不一致（封板审计 F-02）**：`agent-catalog.service.ts` 的目录文件路径由包根 `config/agent-catalog.json` 上溯三级解析（原上溯两级落到 `src/config` / `dist/config`），并补存在性回归断言。
+- **T7-01 反注入围栏补齐（D-03）**：goal-conversation 的 `userInput` / 历史 / 资料 brief / state，教学结课 wrapup 的会话信息与转写摘录，画像自适应文案、学习表现预测、课后知识增强，以及画像状态评审/概念归并等 aux Skill 与保留探针的 domain 输入，统一做非破坏性 untrusted 围栏（命中注入信号才转义并包 UNTRUSTED 边界，正常文本字节不变、不改落库原文）。
+- **学习状态建议口径（D-03）**：ACWR 在甜区、疲劳低且未失衡、单次负荷不高（`lss < 5`）时给出「状态平稳」，不再落入默认 `efficiency_drop` 误报「注意效率」；低/中疲劳但本节压力偏高时仍可提示关注效率，阈值判定未改。
+- **迟到 abandon 与投影状态口径**：已 completed/abandoned 会话收到迟到 learner-abandoned 时不再复位任务（`resetTaskAfterEndOnly` 仅在真正弃课收尾时执行）；收束响应的 `projectionStatus` 改为按该会话完成事件是否已入 `learner_evidence` 返回 `completed`/`pending`，不再恒为 `pending`。
+- **管理端验课轮询与重复取数**：验课轮询连续失败到上限后不再静默停在「跑批中」——显示「状态刷新已停止」与「重试刷新」按钮（后台跑批可能仍在继续）；切走验课分区立即停表、切回仍在跑时续订，在途回调按轮询代数失效；离开页面同时清理搜索定时器；运营中心顶栏刷新不再对平台方向页重复取数（由 TopicPacks 自己的 `liveRefreshSeq` 承接）。
+- **登录页首屏空面板与设计 P3 收口（U-03）**：登录页右栏 `AuthGoalDemo` 字段不再 `opacity:0` 等 1.3–2.6s 才显形（首屏只剩标题与进度条）；改为首帧即可见（起始 0.72 不透明度）、保留轻微位移入场。学习页 `.kp-act:hover`、目标对话 AI 气泡、引导页静态 AI 气泡的去投影遗留一并收口为 0 阴影，并补 3 条设计契约守卫。
+- **反向代理 X-Forwarded-For 口径加固（封板审计 F-04）**：复核更正——显式代理 IP/CIDR 名单下，代理追加客户端自带值不能远程伪造 `req.ip`；仍需 `TRUST_PROXY=true`/非零跳数才会被判为可伪造管理端白名单（生产启动拒绝）。加固：`nginx.docker.conf` 的 5 处 `X-Forwarded-For` 改为 `$remote_addr` 覆盖（不再追加），`.env.production.example` 与部署文档补充同机代理必须覆盖该头、`TRUST_PROXY` 禁止 `true`/跳数、直接暴露后端时设 `TRUST_PROXY=false`；补代理追加链回归测试。
 - **平台方向四条走不通的路**：① 验课——页面从接口外壳里取运行 id，取到空值就报「未返回运行 id」，而验课（真实计费）其实已经在跑；轮询又把外壳当成结果，立刻报「验课失败」。现按信封取数；后端同一方向同时只跑一轮（已有在跑的拒绝并回填那一轮），跑批中途出错与服务重启留下的「运行中」都会对账为失败并写明原因。② 导出——下载的是接口的 `{ success, data }` 外壳，导出的文件导不回任何一套环境；现在下载方向数据本身。③ 本地目录重扫——名额检查排在「记为已见」之前，资料池一满或改扫另一个子目录，目录里还在的资料全被当成「消失」删掉；现在只摘除「这次扫的目录树里、文件确实不在了」的资料，目录清单被截断时不做摘除并说明原因。④ 归档回不来——已归档的方向只给了「启用」，而后端只允许回到草稿，点了必报错；现在按状态给「启用 / 下线 / 回到草稿」，下线弹确认，列表里对学习者的效果与页头开关同口径，删除方向后留在列表而不是自己跳进主方向。
 - **开课超时与课堂加载骨架**：修复 SQLite 单连接（`connection_limit=1`）下 `TeachingSessionRepository.reserve` 在事务内用全局 Prisma 查消息侧表造成的连接池自锁——事务占着唯一连接、侧表查询排队到 10s 超时，前端表现为「本节暂时开不了课」（P2028）；消息水合移到事务提交后，最终化 claim / step 的水合改传事务客户端，开课与结课事务都回到毫秒级。课堂加载态此前只有一块板书占位、整屏像一张空卡，现改为与正文同构的骨架：阶段条 + AI/用户气泡 + 板书栏 + 输入栏，窄屏隐藏板书栏。
 - **重启后的回合失败与重试卡死**：后端热重启会杀死在途回合，但幂等账本 `teaching_message_operations` 仍留 `processing`，同 key 重试按 15 分钟 TTL 一律 409（`TEACHING_MESSAGE_IN_FLIGHT`），会话 operation 租约再占 2 分钟——用户看到「这次回复失败了」且点重试仍失败。启动序列在绑定端口后新增回收（`teaching-runtime-reclaim.service`）：只把 `updatedAt < 进程启动时刻` 的 processing 行标 `failed(PROCESS_RESTARTED)` 并清旧租约，前端则可立即接管；结课账本同样回收。前端「重试」只在文本与 revision 都未变时复用旧 Idempotency-Key，revision 被对账推进后改用新 key，避免 `TEACHING_IDEMPOTENCY_KEY_REUSED` 导致重试永久打不通。
@@ -112,7 +132,7 @@
 - **可用时间单一权威**：单次时长/每日分钟/展示文本统一由 `capacity-authority` 解析，删除虚拟学习者设置里无生产读者的 45/5 死旋钮。
 - **门禁扩展**：services 分层棘轮（反向 HTTP 零容忍、超大文件只许缩短）、启动入口守卫（禁止裸启 ts-node）、常量来源守卫、文档死链检查。
 - **课堂白板（图教分离 v19）**：教学回合内按板书意图生成课堂白板并随讲解推进更新（脚本行↔手工动作映射、流程回路、对照表等图型白名单归一化），学生可放大细看；板书设计器（board-designer）与开场交互生成器（teaching-opening-generator）登记入 Agent manifest 与 Skill 户口簿，归属教学监控组。
-- **学习者卡库纯档案化**：卡只是档案、不再带账号——导入卡不建账号（资料存卡归属目录），从卡库派生学习者才创建 user+档案；存量模板卡账号迁移（档案 210 不变）；**新部署首次启动自动种子 200 张默认金标卡**（卡库为空时，`WENFLOW_SEED_LEARNER_CARDS=false` 可关闭）。
+- **学习者卡库纯档案化**：卡只是档案、不再带账号——导入卡不建账号（资料存卡归属目录），从卡库派生学习者才创建 user+档案；存量模板卡账号迁移（档案 210 不变）；**新部署首次启动自动种子默认金标卡**（当时为 200 张，卡库为空时触发、`WENFLOW_SEED_LEARNER_CARDS=false` 可关闭；该行为后续已调整：2026-11-25 卡库压缩为 100 张，2026-12-04 起改为卡库页按需加载、不再自动播种——见 2026-12 条目）。
 
 ### 仓库基线收口（可阅性维护）
 

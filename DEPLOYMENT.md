@@ -111,6 +111,8 @@ cd backend
 
 Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿主机用反向代理提供 HTTPS，并转发至 `127.0.0.1:<NGINX_PORT>`。将 `backend/.env` 中的 `FRONTEND_URL` 和 `CORS_ORIGIN` 配置为外部 HTTPS 地址。生产登录使用 Secure Cookie，浏览器必须通过 HTTPS 访问远程入口。
 
+反向代理应**覆盖** `X-Forwarded-For` 而不是追加客户端自带值（同机 Nginx：`proxy_set_header X-Forwarded-For $remote_addr;`；随附 `nginx.docker.conf` 已按此配置）。说明：`TRUST_PROXY` 配显式代理 IP/CIDR 名单时，Express 取最右未受信地址，追加链**不能**用于远程伪造 `req.ip`；覆盖是为了让审计/限流与日志的来源 IP 单一、不携带客户端自带值。真正可让远程伪造 `req.ip` 的是 `TRUST_PROXY=true` 或非零跳数（生产已拒绝/判可伪造）；本机直连时客户端仍可自带单条 XFF（仅影响本机来源的审计/限流 IP 口径）。
+
 Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app/data/prompts`。后续容器重建会保留管理台已发布的文件，镜像附带的新文件会补入，新版本的已有文件需要通过提示词发布流程合入。
 
 路径质量评审在后台运行，不影响正常路径交付。仅在隔离实验环境设置 `VIRTUAL_PATH_REVIEW_EXPERIMENT=1`，用于比较虚拟学员路径的原版和一次返工版；返工版不会覆盖已交付路径。
@@ -144,7 +146,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
-首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；200 张默认金标学习者卡不再随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置 **100 张**金标学习者卡（golden 53 张 + frontier 47 张）不随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
 
 **第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
 
@@ -154,12 +156,14 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
 | 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
-| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 插件生图外挂 | 插件页显示不可用 |
+| 生图 | `IMAGE_PROVIDER/URL/KEY/MODEL` | 仅环境变量配置的后端生图能力（无管理界面；产品面已下线） | 不配置则不可用 |
 | 离线质量评审 | `OFFLINE_EVAL_*` | 课堂/路径质量离线评审 | 评审不可用，不影响在线教学 |
 
 **第 3 档：访问拓扑（本机玩可全部默认；远程/反代必改）**
 
-`CORS_ORIGIN`（去掉尾部 `/`）、`TRUST_PROXY`（直连后端的代理 IP/CIDR，禁止 `true`）、`ADMIN_ACCESS_MODE`（`private` 默认 = 本机+局域网）、`ADMIN_ALLOWED_IPS`、`FRONTEND_URL`。
+`CORS_ORIGIN`（去掉尾部 `/`）、`TRUST_PROXY`（直连后端的代理 IP/CIDR 或逗号分隔列表，也接受非负跳数；生产禁止 `true`，非法值启动即失败）、`ADMIN_ACCESS_MODE`（`private` 默认 = 本机+局域网）、`ADMIN_ALLOWED_IPS`、`FRONTEND_URL`。
+
+> `TRUST_PROXY` 决定 Express 是否采信客户端可自带的 `X-Forwarded-For`。管理端按 IP 放行（`private`/`loopback`）与 `TRUST_PROXY=true` 或非零跳数同时生效时，伪造 `X-Forwarded-For: 127.0.0.1` 可穿过白名单：生产环境启动即拒绝，非生产高声告警；反代场景请只登记直连后端的代理 IP/CIDR。
 
 判定是否配够：`npm run doctor`（只读体检）与 `/readyz`（`aiConfiguration=warning` 即第 1 档 AI 密钥未配真实值）。
 
@@ -173,7 +177,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | `DATABASE_URL` / `SYSTEM_DATABASE_URL` | 必需 | 默认使用本地 SQLite 双库（见「数据库与迁移」） |
 | `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | UI 或 env 可选 | 允许空 Key 启动（`/readyz` 报 `aiConfiguration = warning`，`/admin` 总览弹出欢迎引导）；需填真实密钥并选择默认模型后 AI 教学才可用 |
 | Embedding / Rerank | 可选 | 留空正常启动，语义检索与重排自动 fail-open 回退关键词检索与窗口截断 |
-| 联网 / 决策 / 生图 / MCP 插件 | 可选 | 新库默认启用 4 个插件 bundle，缺密钥时界面提示「缺少密钥」，全部停用后仍保持 ready；MCP 内置本机工具 `file-reader`，可在插件页停用或移除 |
+| 联网插件（web） | 可选 | 插件目录仅保留「联网」（`web-search` / `web-fetch` / `path-material-collect`），默认启用；开关在「模型与外部接入 → 外部检索」，缺密钥时提示未配置，停用后仍保持 ready。决策/生图/MCP 已不在插件目录（2026-12-06 插件页签下线；MCP 本机文件读取收回系统原生解析） |
 | `INIT_ADMIN_PASSWORD` | 开发可选 / 生产必需 | 开发环境留空使用内置默认密码；生产环境留空则跳过初始管理员创建 |
 
 ### 无 AI Key 直接启动与后台 UI 配置
@@ -239,7 +243,7 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `DATABASE_URL` | 本地 SQLite 数据库路径 | `file:./dev.db` |
 | `CORS_ORIGIN` | 允许来源（逗号分隔） | `https://demo.example.com` |
 | `FRONTEND_URL` | 前端主地址 | `https://demo.example.com` |
-| `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR；生产禁止 `true` | `127.0.0.1` |
+| `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR（或逗号分隔列表 / 非负跳数）；生产禁止 `true`（启动拒绝），非法值启动失败；`ADMIN_ACCESS_MODE` 非 `any` 时 `true`/跳数会被判为可伪造管理端白名单 | `127.0.0.1` |
 | `SHUTDOWN_DEADLINE_MS` | SIGTERM 后 HTTP drain 和后台组件停止的总时限 | `25000` |
 | `INIT_ADMIN_NAME` | 初始管理员用户名 | `admin` |
 | `INIT_ADMIN_PASSWORD` | 初始管理员密码，至少 12 位且包含大小写字母和数字 | 无默认值 |
@@ -453,7 +457,7 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 - 首次启动会校验密码强度：少于 12 位、缺少大小写字母或数字、或使用文档示例口令都会导致启动失败
 - 建议首次登录后立即修改密码
 
-管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与注册」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
+管理员登录默认 `ADMIN_ACCESS_MODE=private`（仅本机与局域网），可设为 `loopback` 或 `any`，并用 `ADMIN_ALLOWED_IPS` 精确放行；该策略可在管理端「系统设置 → 访问与安全」调整。确有公网远程管理需求时，请配合 VPN 或精确 IP 白名单。
 
 详见 [`doc/admin/ADMIN_OPERATIONS_MANUAL.md`](doc/admin/ADMIN_OPERATIONS_MANUAL.md)。
 
@@ -520,6 +524,8 @@ npm --prefix backend run prisma:prepare
 TRUST_PROXY=127.0.0.1
 ```
 
+若启动报 `生产环境禁止 TRUST_PROXY=true` 或 `TRUST_PROXY 只允许代理 IP、CIDR、逗号分隔地址或非负跳数`，按提示改为显式代理地址；不要用 `true` / 跳数来绕开管理端 IP 白名单的伪造防护。
+
 ### 4) 访问到 Welcome to nginx 默认页
 
 说明系统 Nginx 默认站点在响应。使用 `-UseNginx` 时脚本会先停止系统 nginx 并启动 runtime 配置。
@@ -533,7 +539,7 @@ TRUST_PROXY=127.0.0.1
 curl http://localhost:3001/health
 curl http://localhost:3001/livez
 
-# 双库、ACTIVE Prompt、字段路由和 Gateway 注册就绪
+# 三库（拆分遥测时）、迁移、ACTIVE Prompt、字段路由和 Gateway 注册就绪
 curl http://localhost:3001/readyz
 
 # 生产 Docker 只经 Nginx 访问，宿主机不会发布后端 3001
@@ -541,6 +547,8 @@ curl http://127.0.0.1/readyz
 ```
 
 `/readyz` 失败返回 HTTP 503，并且不会返回数据库路径、SQL 或异常堆栈。外部 AI/MCP Provider 健康度不作为实例 readiness 的硬条件。
+
+`migrations` 检查除核对 `_prisma_migrations` 存在且无未完成/已回滚行外，还会把磁盘迁移目录（`prisma/migrations`、`prisma/system/migrations`，拆分遥测时含 `prisma/telemetry/migrations`）中的迁移名与已应用集合比对：磁盘有而 DB 未应用的迁移判失败（503）；迁移目录缺失/不可读时降级为只校验 DB 行状态。`aiConfiguration` 仍为 warning-only，不计入 ready。
 
 收到 `SIGTERM` 或 `SIGINT` 后，后端会立即进入 drain，`/readyz` 返回 503，并停止接受新连接。Background Task Tracker 会先拒绝新后台生成或刷新任务，并等待已经启动的路径生成、阶段补全、Dashboard/学习者快照和启动回填完成。随后依次停止 HTTP 活跃请求、Teaching/协作、Outbox、Gateway/EventBus 和双 Prisma 连接。默认总时限为 25 秒；超时会强制关闭 HTTP 连接并以非零状态退出。Docker `stop_grace_period` 为 35 秒，应始终大于 `SHUTDOWN_DEADLINE_MS`。
 

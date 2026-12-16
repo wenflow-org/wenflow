@@ -64,8 +64,8 @@ Taking *"I want to map out behavioral economics before deciding where to go deep
 ### 2. Personal library, multi-model routing, and admin observability
 
 - **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
-- **Multi-model gateway & plugins**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, single platform default + user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control, plus plugins for web search, web fetch, decision routing, text-to-image, and MCP tools.
-- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, orchestration & field lineage, Prompt A/B experiments, and the **Virtual Learner Lab** (200 on-demand golden persona cards, cross-day simulation, and an independent LLM judge).
+- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, single platform default + user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations cover web search and web fetch (System Settings → Models & Integrations).
+- **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, orchestration & field lineage, Prompt A/B experiments, ops tools (background-job requeue/cancel and finalization retry), and the **Virtual Learner Lab** (100 on-demand golden persona cards, cross-day simulation, and an independent LLM judge).
 
 <details>
 <summary>Screenshot: Admin console (/admin) platform overview</summary>

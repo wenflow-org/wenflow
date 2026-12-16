@@ -46,6 +46,18 @@ Known historical credential fingerprints requiring provider-side revocation and 
 - `fe378c96ef44`
 - `4800af1fb4d4`
 
+## Session, Logout & Proxy Boundaries
+
+- Authentication cookies (`wenflow_token`, `wenflow_refresh_token`, `wenflow_admin_token`) are `HttpOnly`, `SameSite=Strict`, and `Secure` in production; refresh tokens rotate on use, and password change/reset bumps `tokenVersion` and revokes all user sessions (see `backend/src/utils/auth-cookie.ts`, `backend/src/services/auth/`).
+- User access tokens carry a `sid` claim bound to a `user_sessions` row. The authentication chain rejects a token whose session is revoked, expired, or whose `tokenVersion` no longer matches (`401 SESSION_INVALID`). `POST /api/auth/logout` revokes the current device's session by refresh token and/or the access token's `sid`, so both access and refresh stop working immediately for that device only. Legacy tokens issued before this change (no `sid`) remain accepted until they expire.
+- `TRUST_PROXY` accepts only explicit proxy IPs/CIDRs, a comma-separated list, or a non-negative hop count; invalid values fail startup, and `TRUST_PROXY=true` is rejected in production. When `ADMIN_ACCESS_MODE` is not `any`, `TRUST_PROXY=true` or a non-zero hop count would allow a client-supplied `X-Forwarded-For` to spoof `req.ip` and pass the admin IP allowlist: production refuses to start, non-production logs a warning. With an explicit proxy IP/CIDR list, an appended client-supplied value does not override `req.ip` (only the right-most untrusted address is used); the bundled `nginx.docker.conf` additionally overwrites `X-Forwarded-For` with `$remote_addr` so audit and rate-limit IPs stay single-sourced. Residual: in local loopback development (`TRUST_PROXY=127.0.0.1`), a client on the same machine can still send a single `X-Forwarded-For` value; local clients are already inside the access allowlist, and the impact is limited to audit/rate-limit IP attribution (per-account login limits still apply).
+- `/readyz` returns 503 without database paths, SQL, or stack traces. `migrations` compares migration names on disk (main/system, plus telemetry when split) against the applied `_prisma_migrations` rows, so a migration present in the repo but not applied to the database makes the instance not ready; if a migration directory is missing or unreadable the check degrades to the database state only. AI configuration remains warning-only by product decision.
+
+## Dependency Advisories
+
+- 2026-12-16: upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and pinned overrides `tar` 8.1.9, `follow-redirects` 1.16.3, `body-parser` 1.20.9, `qs` 6.17.2, `semver` 7.8.6, `undici` 6.29.2. `npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
+- Remaining high advisory: GHSA-mrhx-c7xc-m3w5 (`zod < 4.6.6`, fixed only in `zod@4.6.7`, a major upgrade). It accounts for all three remaining high entries (backend `zod`, contracts `zod`, and `openai` flagged transitively through `zod`). Upgrading requires source changes across backend and contracts; it is tracked separately and mitigated by request-size limits and input validation. Re-run `npm audit --omit=dev` after any dependency change.
+
 ## Database Backups
 
 - Store backups outside the Git worktree in an access-controlled backup directory.

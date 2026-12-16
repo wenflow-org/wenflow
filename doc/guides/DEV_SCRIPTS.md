@@ -233,7 +233,8 @@ node scripts/<名字>.mjs [参数]
 
 - **行为 / mount 优先**：能挂组件或用真实 router 驱动的，不写源码字符串锁；静态源码断言只用于「无法挂载但必须钉住接线」的场景。
 - **一个页面一个 contract 套件**：同一页面的断言合并进 `<page>.contract.test.ts`，每个场景用独立函数作用域包住，避免 helper/常量重名。
-- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。
+- **门控测试必须可发现**：真实 DB / 真实模型的套件默认 `describe.skip`，通过 npm 入口触发——`npm --prefix backend run test:integration`（`RUN_DB_INTEGRATION_TESTS=1`）与 `test:llm`（`PROFILE_GOLDEN_LLM=1`）。新增门控套件统一复用 `backend/scripts/run-jest-with-env.mjs`。其中 `test:integration` 已由 CI 的 `test-integration` job 承接（真实迁移 + 真实 Prisma），改动相关契约时不用等人工本地跑。**安全默认（2026-12-16）**：仅设 `RUN_DB_INTEGRATION_TESTS=1` 不再放行 `.env` 主库——只有 `DATABASE_URL` 与 `SYSTEM_DATABASE_URL` 都显式给出且不是本地默认 `dev.db`/`system.db`（如 CI 的 `ci-main.db`/`ci-system.db` 或显式隔离库），或显式 `ALLOW_DB_INTEGRATION_ON_MAIN=1`，才在原库地址上跑；否则仍隔离到进程临时库。
+- **全新部署自检**：`npm run health:fresh [-- --keep]` 从空库跑三库迁移 → 冷启动 → 管理员登录 → 注册设置首启回退断言（`/api/auth/registration-status` 与 `/api/admin/settings/registration` 均 200）→ 健康中心全绿；临时库与 `WENFLOW_RUNTIME_DIR` 都放在 `backend/prisma/.fresh-health-*`，不碰 `dev.db`/`system.db` 与 `backend/.runtime` 的钥匙环标记。CI 的 `fresh-deploy-health` job 使用同一入口。
 - **覆盖率跑分片**：本地使用 `npm --prefix backend run test:coverage:sharded`（默认 3 片串行并合并校验阈值）；单进程 `test:coverage` 供 CI 单分片 job 使用。
 
 ---
@@ -257,10 +258,11 @@ node scripts/<名字>.mjs [参数]
 | `npm run dev` | 跨平台开发入口（`scripts/dev-entry.mjs`） |
 | `npm run vl:e2e` / `vl:batch-path` / `vl:preset-run` | 虚拟学习者 3 个主入口 |
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
+| `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 注册设置首启回退断言 → 健康中心全绿；临时 DB 与 runtime 目录均隔离） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
 | `npm run check:quality` / `check:test` / `check:build` / `check` | 与 CI 三个 job 一一对应 |
 | `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片，避免单进程 OOM） |
-| `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
+| `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB（默认隔离到临时库；主库需 `ALLOW_DB_INTEGRATION_ON_MAIN=1`）/ 真实模型 |
 | `npm --prefix backend run offline:eval` / `offline:eval:selftest` | 课堂/路径离线判读（真实模型 / 自检） |
 | `npm --prefix backend run test:live` / `test:live:plan` | 真实上游 LLM 契约烟测（live / 计划） |
 | `npm --prefix backend run test:e2e:live` / `test:e2e:long` | 真实 HTTP 幂等 / 长课收束 E2E（需先启动后端） |

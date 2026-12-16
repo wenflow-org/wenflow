@@ -12,6 +12,7 @@
 - **入口与跳转**：访问 `/admin` 自动重定向至 `/admin/overview`；未登录访问受保护页会跳转至 `/admin/login?redirect=<原路径>`，登录后回到原深链（仅允许同源 `/admin/` 路径）。
 - **鉴权方式**：后端使用 **HttpOnly Cookie** 维护会话；前端在 `localStorage`（勾选「记住本机登录状态」）或 `sessionStorage` 中保存登录标记 `wenflow_admin_session` 与账号信息 `admin_user`。
 - **顶栏全局工具**：运营术语表（`/admin/glossary`）、明暗主题切换、刷新按钮，以及右上角账户菜单（退出登录）。
+- **登出即时失效**：用户域 access token 带 `sid` 绑定当前设备会话；登出会吊销该会话（access 与 refresh 同时失效，其它设备不受影响），后续请求返回 401 `SESSION_INVALID`。修复前签发的无 `sid` 旧令牌在过期前保持兼容。
 - **密码规则**：管理端新建或重置普通用户密码须 ≥8 位且同时包含字母与数字；初始管理员密码须 ≥12 位且包含大小写字母与数字。
 
 ### 1.2 页面地图（2 置顶 + 5 业务分组）
@@ -35,9 +36,10 @@
 | 观测排查 | `/admin/health-center` | 健康中心 | 服务检查、契约/哈希一致性核查、事件投递失败重发 | `HealthCenter.vue` |
 | 观测排查 | `/admin/execution-logs` | 执行日志 | Skill 执行日志与 Trace 链路检索 | `ExecLogs.vue` |
 | 观测排查 | `/admin/token-cost` | 成本分析 | 按模型、Skill、用户维度的 Token 与成本透视 | `TokenCost.vue` |
+| 观测排查 | `/admin/ops-tools` | 运维工具 | 后台任务队列重排/取消、结算失败人工重试 | `OpsTools.vue` |
 | 系统与安全 | `/admin/people` | 用户账号 | 账号管理、角色调整、软删/恢复、批量导出 | `People.vue` / `Users.vue` |
 | 系统与安全 | `/admin/audit-logs` | 审计日志 | 管理操作审计与管理员登录审计 | `AuditLogs.vue` |
-| 系统与安全 | `/admin/system-settings` | 系统设置 | 模型与外部接入、数据导出、会话安全、访问与注册 | `SystemSettings.vue` |
+| 系统与安全 | `/admin/system-settings` | 系统设置 | 模型与外部接入、数据导出、会话安全、访问与安全 | `SystemSettings.vue` |
 
 ### 1.3 二级详情页与隐藏页面
 
@@ -81,6 +83,7 @@
 - **健康中心（`/admin/health-center`）**：每 60s 自动巡检服务可用性、文件与DB 契约与编译哈希一致性、技能对账及完成度，并提供「事件投递失败」重发入口。支持对 `w4-corehash`、`field-routing`、`field-routing-contract`、`snapshots` 四项可修复检查执行备份后一键修复。
 - **执行日志（`/admin/execution-logs`）**：提供日志列表与 Trace 链路双视图，支持按时间窗、Skill、状态、错误类别、Trace ID、Session ID 与关键词检索，支持 URL 参数（`agent/status/cat/range/q/trace/session/test/from/to`）直达现场。
 - **成本分析（`/admin/token-cost`）**：支持 7 / 30 / 90 天时间窗，展示调用成本、已定价调用、总 Token 与失败数，提供按 Skill、按用户（支持搜索）、按模型排行及 CSV 导出。
+- **运维工具（`/admin/ops-tools`）**：两个人工处置面板同页——① **后台任务队列**：按状态筛选与计数，查看最近错误，`failed`/`cancelled` 可重排（重试次数归零、清空最近错误），`pending` 可取消，`running` 不在此处打断（等租约过期回收）；② **结算失败重试**：按会话 ID 重驱同一 finalize，后端 404/409 业务门禁文案原样展示。会话座舱的 `finalization_failed` 状态可直接带 `?sessionId=` 跳入本页重试。
 
 ### 2.6 系统与安全
 
@@ -90,7 +93,7 @@
   - **模型与外部接入（`api`）**：配置主通道连接与调用策略（最大重试、重试间隔、全站共享 RPM 上限）、对话/向量/重排/决策能力模型（支持拉取上游清单、配置参数与单价、单行连通性测试），以及联网搜索/网页抓取的外部检索配置。
   - **数据导出（`export`）**：只读导出账号与学习、运营与对话、日志与审计六张业务表（不含密码哈希、API Key 等敏感字段）。
   - **会话安全（`security`）**：查看管理员活跃与历史会话，支持单条或批量吊销活跃会话及清理历史记录。
-  - **访问与注册（`access`）**：配置后台来源访问策略（`loopback` / `private` / `any` + IP 白名单）、出站网络策略及用户注册开关。
+  - **访问与安全（`access`）**：配置后台来源访问策略（`loopback` / `private` / `any` + IP 白名单）、出站网络策略及用户注册开关。
 
 ### 2.7 平台方向（`/admin/ops-hub?tab=topic`，`TopicPacks.vue`）
 
@@ -223,7 +226,7 @@ INIT_ADMIN_PASSWORD=<set-a-unique-strong-password>
 
 ### 5.2 访问策略
 
-管理员来源策略可通过「系统设置 → 访问与注册」持久化至 System DB 并热生效；环境变量仅在数据库未配置时作为默认值：
+管理员来源策略可通过「系统设置 → 访问与安全」持久化至 System DB 并热生效；环境变量仅在数据库未配置时作为默认值：
 
 ```env
 # loopback: 仅本机（localhost / 127.0.0.1 / ::1）
