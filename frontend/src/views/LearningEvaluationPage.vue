@@ -41,6 +41,11 @@
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('back')">返回学习路径</button>
         </ImmersiveMenu>
       </header>
+      <!-- 长报告图片版提示（2026-12-16 按钮级走查 P2）：只在“展开全文会超出画布”的导出瞬间出现，
+           让导出的摘要图自带说明；正常短报告仍整篇展开、不出现此提示。 -->
+      <div v-if="exportTranscriptOmitted" class="evaluation-export-note" role="note">
+        图片版仅导出报告摘要。课堂回看共 {{ transcriptTotalCount }} 条记录未展开，完整内容请用「打印或另存为 PDF」。
+      </div>
 
       <!-- 页内目录条 2026-11-06 撤除：模块合并 + 高度压缩后报告只剩 ~1.5 屏，右侧常驻的
            9 项锚点条比它索引的内容还长；章节自己就在一屏内，滚动定位的价值不抵它的视觉噪声。 -->
@@ -398,7 +403,7 @@ const actions = useEvaluationActions({
   subjectiveDifficulty, durationSeconds, transcriptExpanded, expandTranscriptForExport,
 });
 const {
-  goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
+  exportTranscriptOmitted, goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
   formatTime, exportImage, exportPdf, pickHeadMenu,
 } = actions;
 </script>

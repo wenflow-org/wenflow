@@ -36,7 +36,19 @@
   .evaluation-transcript-card {
     animation: eval-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
-  .evaluation-degraded { animation-delay: 0.06s; }
+  /* 长报告图片版说明（只在导出瞬间显示并进入图片） */
+.evaluation-export-note {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  color: var(--ink);
+  font-size: var(--mk-fs-body);
+  line-height: 1.65;
+}
+
+.evaluation-degraded { animation-delay: 0.06s; }
   .evaluation-shell :deep(.completion-card) { animation-delay: 0.1s; }
   /* 对话转录：逐条上浮（动画延迟由行内 style 提供，最多 500ms） */
   .evaluation-transcript-item {

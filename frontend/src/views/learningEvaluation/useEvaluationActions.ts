@@ -1,7 +1,7 @@
 /**
  * LearningEvaluationPage 动作/导出/导航（拆分自页面 SFC，行为不变）。
  */
-import { nextTick, type ComputedRef, type Ref } from 'vue';
+import { nextTick, ref, type ComputedRef, type Ref } from 'vue';
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router';
 import { askConfirm } from '@/views/admin/useConfirm';
 import { aiTeachingAPI, type SessionDetail } from '@/api/aiTeaching';
@@ -271,39 +271,83 @@ export function useEvaluationActions(options: {
     return `${safeTopic}-${date}`;
   };
 
+  /** 仅图片导出瞬间为 true：长报告折叠课堂回看后，导出的摘要图里带一条说明。 */
+  const exportTranscriptOmitted = ref(false);
+  /* 单张 PNG 的保守安全上限：Chromium 单边约 32767px、总面积约 268M；
+     这里留一半余量，也避开移动 WebKit 的 16M 像素上限。页面在 1920 视口
+     实测 2735px 高 → ×2 = 5470px，正常摘要远低于上限。 */
+  const EXPORT_IMAGE_SCALE = 2;
+  const MAX_EXPORT_CANVAS_SIDE = 16000;
+  const MAX_EXPORT_CANVAS_AREA = 64_000_000;
+
+  /** 展开全文后按 2× 截图会超过浏览器单张 canvas 上限？无布局的测试环境（0）按不超限处理。 */
+  const exportCanvasWouldOverflow = (el: HTMLElement) => {
+    const width = el.scrollWidth;
+    const height = el.scrollHeight;
+    if (width <= 0 || height <= 0) return false;
+    const canvasWidth = Math.ceil(width * EXPORT_IMAGE_SCALE);
+    const canvasHeight = Math.ceil(height * EXPORT_IMAGE_SCALE);
+    return canvasWidth > MAX_EXPORT_CANVAS_SIDE
+      || canvasHeight > MAX_EXPORT_CANVAS_SIDE
+      || canvasWidth * canvasHeight > MAX_EXPORT_CANVAS_AREA;
+  };
+
   const exportImage = async () => {
     if (!reportRef.value || exportingImage.value) return;
     exportingImage.value = true;
-    const collapsedForExport = await expandTranscriptForExport();
+    const transcriptWasExpanded = transcriptExpanded.value;
+    const expandedForExport = await expandTranscriptForExport();
+    let collapsedForCanvasLimit = false;
     /* html2canvas-pro 不识别 CSS zoom：报告在 .v2-page 内（≥1600 视口 zoom 1.08–1.3），
        它会拿视觉 rect 当布局坐标，导出图按 1/zoom 缩小、右侧留白或被裁。导出期间把
        页面 zoom 摘掉（还原后无痕），截完再恢复。 */
     const zoomHost = reportRef.value.closest('.v2-page') as HTMLElement | null;
     try {
+      await nextTick();
+      /* 2026-12-16 按钮级走查 P2：完整展开长课回看后（实测 66,385px 高），2× 画布达
+         3150×131,638，超过浏览器上限，toDataURL 返回 data:,（下载 0 字节却提示成功）。
+         超限时图片版退回摘要：临时折叠课堂回看并明确告知，仍保留摘要/掌握度/反馈等报告主体；
+         完整对话继续走打印/PDF（支持分页，不受单张画布限制）。 */
+      if (exportCanvasWouldOverflow(reportRef.value)) {
+        if (transcriptExpanded.value) {
+          transcriptExpanded.value = false;
+          collapsedForCanvasLimit = true;
+          await nextTick();
+        }
+        exportTranscriptOmitted.value = true;
+        await nextTick();
+      }
       if (zoomHost) {
         zoomHost.style.setProperty('zoom', '1');
         await nextTick();
       }
       const { default: html2canvas } = await import('html2canvas-pro');
       const canvas = await html2canvas(reportRef.value, {
-        scale: 2,
+        scale: EXPORT_IMAGE_SCALE,
         useCORS: true,
         // 取当前主题画布色（暗色下导出也跟随暗色）；--canvas 全局必有值，去掉了旧 hex 死兜底
         backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
         logging: false,
       });
+      const dataUrl = canvas.toDataURL('image/png');
+      /* 空 canvas 的 toDataURL 是 data:,；绝不能继续触发下载并提示成功。 */
+      if (!dataUrl || !dataUrl.startsWith('data:image/png')) {
+        throw new Error('图片生成失败，请改用「打印或另存为 PDF」');
+      }
       const link = document.createElement('a');
       link.download = `${getExportFilename()}.png`;
-      link.href = canvas.toDataURL('image/png');
+      link.href = dataUrl;
       link.click();
-      toast.success('图片已导出');
+      toast.success(exportTranscriptOmitted.value ? '报告较长，已导出摘要图片；完整回看请用「打印或另存为 PDF」' : '图片已导出');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 迁移自既有 SFC：动态后端/错误载荷逐字段判空，保持原行为
     } catch (err: any) {
       toast.error(err?.message || '导出图片失败');
     } finally {
+      exportTranscriptOmitted.value = false;
+      if (collapsedForCanvasLimit && transcriptWasExpanded) transcriptExpanded.value = true;
+      else if (expandedForExport) transcriptExpanded.value = false;
       if (zoomHost) zoomHost.style.removeProperty('zoom');
       exportingImage.value = false;
-      if (collapsedForExport) transcriptExpanded.value = false;
     }
   };
 
@@ -324,7 +368,7 @@ export function useEvaluationActions(options: {
   }
 
   return {
-    goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
+    exportTranscriptOmitted, goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
     formatTime, getExportFilename, exportImage, exportPdf, pickHeadMenu,
   };
 }

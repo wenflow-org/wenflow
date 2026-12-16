@@ -143,3 +143,10 @@
    滚轮 / 触控 / 键盘滚动、焦点滚入视野均不变）。 */
 .goal .panel, .goal .panel__body, .goal .proposal__body, .goal .proposal--center, .goal .entry { scrollbar-width: none; }
 .goal .panel::-webkit-scrollbar, .goal .panel__body::-webkit-scrollbar, .goal .proposal__body::-webkit-scrollbar, .goal .proposal--center::-webkit-scrollbar, .goal .entry::-webkit-scrollbar { width: 0; height: 0; }
+
+/* 2026-12-16 同 1101+ 档修复：≤1100 会话态同样是锁高滚动容器；sticky top 若再取
+   --wf-anb-h 会在 1024 等宽度再下移一整个横幅高（实测 nav y=82–143 遮住工作区顶部）。
+   放在 part-04 末尾保持同一媒体档且不突破 part-03 体积棘轮。 */
+@media (max-width: 1100px) {
+  .goal.goal:not(.goal--entry) > .v2nav-bar { top: 0; }
+}
