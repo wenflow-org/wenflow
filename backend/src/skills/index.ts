@@ -24,17 +24,6 @@ import { lessonKnowledgeEnricher as lessonKnowledgeEnricherFn } from './profile-
 export { learningPredictorDefinition } from './profile-learning-predict';
 import { learningPredictor as learningPredictorFn } from './profile-learning-predict';
 
-// 目标理解编排器（新增：understanding 管理）
-// 已退役（code-only，见 retired-skills.ts）：纯函数 sanitize/merge/buildCollected 仍被 goal-conversation 直接引用，
-// 但 handler 调度器无任何调用点，故不再在此 import（曾长期挂着未使用的 import）。
-export { goalUnderstandingComposerDefinition } from './goal-understanding-composer';
-
-// 任务完成度评估器（新增：acceptance criteria 匹配）
-export { acceptanceEvidenceEvaluatorDefinition } from './acceptance-evidence-evaluator';
-
-// 教学策略选择器（新增：策略别名映射 + 引导 prompt 构建）
-export { teachingStrategySelectorDefinition } from './teaching-strategy-selector';
-
 // MCP 非 LLM 工具能力
 export { mcpToolDefinition } from './mcp-tool';
 import { executeMcpTool as executeMcpToolFn } from './mcp-tool';

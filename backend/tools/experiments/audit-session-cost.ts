@@ -20,7 +20,7 @@
  *   npx ts-node --transpile-only tools/experiments/audit-session-cost.ts --top=10 [--days=7]
  */
 import 'dotenv/config';
-import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 import { summarizeCosts, type CallCostInput, type CostSummary } from '../../src/services/cost/model-cost';
 
 interface Args {
@@ -127,7 +127,7 @@ function printSession(row: SessionRow, indent = '  ') {
 }
 
 async function breakdownByActor(sessionId: string) {
-  const rows = await prisma.agent_call_logs.groupBy({
+  const rows = await telemetryPrisma.agent_call_logs.groupBy({
     by: ['actorId', 'actorType'],
     where: { sessionId },
     _count: { _all: true },
@@ -151,7 +151,7 @@ async function main() {
   const since = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000);
 
   if (args.session) {
-    const rows = await prisma.agent_call_logs.findMany({
+    const rows = await telemetryPrisma.agent_call_logs.findMany({
       where: { sessionId: args.session },
       select: { model: true, promptTokens: true, completionTokens: true, tokensUsed: true, durationMs: true, success: true },
     });
@@ -170,7 +170,7 @@ async function main() {
 
   const where: Record<string, unknown> = { calledAt: { gte: since } };
   if (args.user) where.userId = args.user;
-  const rows = await prisma.agent_call_logs.findMany({
+  const rows = await telemetryPrisma.agent_call_logs.findMany({
     where,
     select: { sessionId: true, model: true, promptTokens: true, completionTokens: true, tokensUsed: true, durationMs: true, success: true },
   });
@@ -221,6 +221,6 @@ if (require.main === module) {
       process.exit(1);
     })
     .finally(async () => {
-      await prisma.$disconnect();
+      await telemetryPrisma.$disconnect();
     });
 }

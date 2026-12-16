@@ -11,8 +11,8 @@ import { validatePathPlanningOutput } from '../../skills/path-planning';
 import { validateStageDesignerOutput } from '../../skills/path-task-design';
 import { virtualLearnerGoalDialogueSimulatorDefinition } from '../../skills/simulation-goal-dialogue';
 import { virtualLearnerPersonaDesignerDefinition } from '../../skills/simulation-persona-designer';
-import { resolveStorySessionDemand } from '../../modules/virtual-lab/story-demand';
-import { findProfileById } from '../../modules/virtual-lab/services/virtual-learner-profile.repo';
+import { resolveStorySessionDemand } from '../../core/story-demand';
+import { findProfileById } from '../../core/virtual-learner-profile.repo';
 import { findAgentPromptById, findAgentPromptByVersion, findActiveAgentPrompt } from '../admin/prompt-ops.repo';
 type UnknownRecord = Record<string, unknown>;
 

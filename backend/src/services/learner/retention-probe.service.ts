@@ -16,9 +16,9 @@
 import crypto from 'node:crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context';
+import { getSimulatedAsOf } from '../../core/clock';
 import { now as clockNow } from '../../core/clock';
-import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../core/simulation-clock-resolver';
 import { executeSkill, auxSkillDefinitionMap } from '../../skills';
 import { normalizeConceptKey } from '../memory/memory-trace.service';
 import type { LessonReport } from '../ai-teaching/lesson-contract';

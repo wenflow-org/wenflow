@@ -17,7 +17,7 @@
  * 用法：
  *   npx ts-node --transpile-only tools/experiments/measure-prompt-cache-rate.ts [--userId=xxx] [--sinceMin=180]
  */
-import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   const where: Record<string, unknown> = { startedAt: { gte: since } };
   if (userId) where.userId = userId;
 
-  const rows = await prisma.llm_execution_attempts.findMany({
+  const rows = await telemetryPrisma.llm_execution_attempts.findMany({
     where,
     select: {
       promptCallId: true,
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
   const agentByCallId = new Map<string, string>();
   for (let i = 0; i < callIds.length; i += 200) {
     const batch = callIds.slice(i, i + 200);
-    const logs = await prisma.prompt_call_logs.findMany({
+    const logs = await telemetryPrisma.prompt_call_logs.findMany({
       where: { id: { in: batch } },
       select: { id: true, agentId: true },
     });
@@ -196,7 +196,7 @@ async function main(): Promise<void> {
   }
 
   console.log(lines.join('\n'));
-  await prisma.$disconnect();
+  await telemetryPrisma.$disconnect();
 }
 
 main().catch((e) => {

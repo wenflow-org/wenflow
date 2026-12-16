@@ -9,9 +9,8 @@
  *  B. 相邻两回合载荷的首个发散字节位置 → 当前可命中前缀；对比「稳定块前置重排」后的理论前缀
  *  C. 5 个零缓存上报 skill 的 attempts 采样（routing/模型/是否有 cache 字段）
  */
-import { PrismaClient } from '@prisma/client';
+import telemetryPrisma from '../../src/config/telemetry-database';
 
-const prisma = new PrismaClient();
 const AGENT = 'skill:teaching-turn';
 const ZERO_CACHE_SKILLS = [
   'skill:teaching-replan-attribution',
@@ -57,7 +56,7 @@ function estTokens(bytes: number): number {
 }
 
 async function main(): Promise<void> {
-  const calls = (await prisma.prompt_call_logs.findMany({
+  const calls = (await telemetryPrisma.prompt_call_logs.findMany({
     where: { agentId: AGENT, createdAt: { gte: new Date(Date.now() - 36 * 3600 * 1000) } },
     orderBy: { createdAt: 'asc' },
   })) as unknown as Array<CallRow & Record<string, unknown>>;
@@ -86,7 +85,7 @@ async function main(): Promise<void> {
   const attemptByCall = new Map<string, AttemptRow[]>();
   for (let i = 0; i < callIds.length; i += 200) {
     const batch = callIds.slice(i, i + 200);
-    const rows = (await prisma.llm_execution_attempts.findMany({
+    const rows = (await telemetryPrisma.llm_execution_attempts.findMany({
       where: { promptCallId: { in: batch } },
       orderBy: [{ promptCallId: 'asc' }, { promptAttemptNo: 'asc' }],
     })) as unknown as AttemptRow[];
@@ -180,7 +179,7 @@ async function main(): Promise<void> {
   // C. 零缓存 skill 抽样
   console.log('\n=== 零缓存上报 skill 抽样（最近 5 条/each）===');
   for (const skill of ZERO_CACHE_SKILLS) {
-    const rows = (await prisma.prompt_call_logs.findMany({
+    const rows = (await telemetryPrisma.prompt_call_logs.findMany({
       where: { agentId: skill },
       orderBy: { createdAt: 'desc' },
       take: 5,
@@ -189,7 +188,7 @@ async function main(): Promise<void> {
     if (!rows.length) { console.log(`${skill}: 无记录`); continue; }
     let withAttempts = 0; let hitSum = 0; let ptSum = 0;
     for (const r of rows) {
-      const ats = (await prisma.llm_execution_attempts.findMany({ where: { promptCallId: r.id } })) as unknown as AttemptRow[];
+      const ats = (await telemetryPrisma.llm_execution_attempts.findMany({ where: { promptCallId: r.id } })) as unknown as AttemptRow[];
       if (ats.length) withAttempts += 1;
       for (const at of ats) { hitSum += at.promptCacheHitTokens || 0; ptSum += at.promptTokens || 0; }
       if (r === rows[0]) console.log(`  ${skill} 最新: provider=${r.providerId} model=${r.model} ${r.createdAt.toISOString().slice(0, 16)}`);
@@ -197,7 +196,7 @@ async function main(): Promise<void> {
     console.log(`    5条中 ${withAttempts} 条有 attempts; hit合计 ${hitSum}/${ptSum} tok`);
   }
 
-  await prisma.$disconnect();
+  await telemetryPrisma.$disconnect();
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

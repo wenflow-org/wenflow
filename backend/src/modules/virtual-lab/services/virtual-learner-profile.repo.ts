@@ -22,9 +22,7 @@ export function findRecentProfilesForHints() {
   });
 }
 
-export function findProfileById(id: string) {
-  return prisma.virtual_learner_profiles.findUnique({ where: { id } });
-}
+export { findProfileById } from '../../../core/virtual-learner-profile.repo';
 
 /** 批量存在性检查（评估用例列表标记「人设引用失效」用；避免逐条 findUnique） */
 export async function filterExistingProfileIds(ids: string[]): Promise<Set<string>> {
@@ -330,7 +328,7 @@ export function findCustomCardsForExport() {
 }
 
 /** 卡墙索引取数（2026-10-05 卡库改版）：全部卡（预置+自建）带展示列与账号信息，新卡在前。
- *  known/struggleConcepts 供「卡 → 虚拟学习者」派生时随身份带走（2026-10-16）。
+ *  known/struggleConcepts/personalityTraits 供「卡 → 虚拟学习者」派生时随身份带走（2026-10-16）。
  *  2026-10-29：模板卡是纯档案，userId/users 均为空——展示名走档案内字段，不依赖账号。 */
 export function findProfilesForCardWall() {
   return prisma.virtual_learner_profiles.findMany({
@@ -343,6 +341,7 @@ export function findProfilesForCardWall() {
       knowledgeLevel: true,
       knownConcepts: true,
       struggleConcepts: true,
+      personalityTraits: true,
       presetKey: true,
       notes: true,
       createdAt: true,

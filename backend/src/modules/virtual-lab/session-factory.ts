@@ -10,7 +10,7 @@ import bcrypt from 'bcryptjs';
 import prisma from '../../config/database';
 import blackboxVirtualLearnerRunner from './blackbox-runner';
 import { withKeyedLock } from '../../utils/keyed-lock';
-import { appendSessionLogs } from './services/virtual-session-log-store';
+import { appendSessionLogs } from '../../services/platform/virtual-session-log-store';
 import { cleanDisplayName } from './services/card-display-name';
 import type { StageResults, VirtualSessionRow } from './vlab-types';
 

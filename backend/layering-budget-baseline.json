@@ -6,6 +6,8 @@
     "skills": 1500,
     "agents": 1500,
     "coordinators": 1500,
+    "modules/virtual-lab/services": 1500,
+    "modules/virtual-lab": 1500,
     "modules": 1500,
     "gateway": 600,
     "composers": 600,
@@ -14,14 +16,13 @@
     "events": 600
   },
   "oversize": {
-    "src/composers/prompt-composer.ts": 812,
+    "src/composers/prompt-composer.ts": 809,
     "src/gateway/api-gateway/router.ts": 613,
     "src/utils/safe-http.ts": 825
   },
   "directionExempt": [
-    "src/middleware/acp-context.middleware.ts -> ../gateway/api-gateway/context",
-    "src/utils/logger.ts -> ../gateway/api-gateway/context",
-    "src/utils/safe-http.ts -> ../services/security/runtime-network-policy.service",
-    "src/utils/vision-content.ts -> ../gateway/api-gateway/types"
+    "src/services/jobs/handlers/learner-followup.jobs.ts -> ../../../modules/virtual-lab/services/story-chapter.service",
+    "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/coordinators/simulation.coordinator",
+    "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/session-factory"
   ]
 }

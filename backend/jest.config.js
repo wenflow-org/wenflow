@@ -20,10 +20,13 @@ module.exports = {
       ? 'ts-jest'
       : ['ts-jest', { isolatedModules: true, diagnostics: false }]
   },
+  // tools/ 的测试由 roots 正常执行，但覆盖率统计显式排除：tools 多为实验/运维 CLI 与一次性
+  // 评估脚本，纳入会把全局阈值稀释到产品代码覆盖率之外；如未来决定纳入需单独评审并调整阈值。
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',
-    '!src/**/*.test.ts'
+    '!src/**/*.test.ts',
+    '!tools/**'
   ],
   // 防劣化门槛（2026-09 审计接入）：按当时实测 49.69/37.91/48.3/50.45 略降设置，
   // 只允许上调、不允许为过 CI 下调。

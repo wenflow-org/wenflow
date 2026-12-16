@@ -10,7 +10,7 @@
  * 状态持久化在 stageResults.autopilot（前端驾驶舱直接读取展示）。
  */
 import prisma from '../../config/database'
-import { appendSessionLogs } from './services/virtual-session-log-store'
+import { appendSessionLogs } from '../../services/platform/virtual-session-log-store'
 import { logger } from '../../utils/logger'
 import { withTransaction } from '../../utils/with-transaction'
 import { runWithContext } from '../../gateway/api-gateway/context'

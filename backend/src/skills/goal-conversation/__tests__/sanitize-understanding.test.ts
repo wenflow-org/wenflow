@@ -6,7 +6,7 @@
  * `sanitizeUnderstanding` 用 `...understanding` 透传未知键，只对显式列出的顶层键清占位，
  * 这里锁定新字段「保留有效值、清理占位值」的行为，防止以后收敛字段时被误删。
  */
-import { sanitizeUnderstanding } from '../index';
+import { sanitizeUnderstanding } from '../understanding';
 
 describe('sanitizeUnderstanding · 阻塞类型诊断字段', () => {
   it('保留 primary_block_type / recurrence / block_type_evidence / support_need', () => {

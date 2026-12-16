@@ -3,8 +3,8 @@ import telemetryPrisma, { isTelemetryDatabaseSplit } from '../../config/telemetr
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { runBackgroundTask } from '../jobs/background-task-tracker.service';
-import { boundSimulationLog } from '../../modules/virtual-lab/services/simulation-log-buffer';
-import { trimSessionLogRows, type VirtualSessionLogStoreClient } from '../../modules/virtual-lab/services/virtual-session-log-store';
+import { boundSimulationLog } from './simulation-log-buffer';
+import { trimSessionLogRows, type VirtualSessionLogStoreClient } from './virtual-session-log-store';
 import type { ApplicationLifecycle } from './application-lifecycle.service';
 
 export const DEFAULT_LOG_RETENTION_DAYS = 90;

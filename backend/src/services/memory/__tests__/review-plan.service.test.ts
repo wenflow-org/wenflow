@@ -14,7 +14,7 @@ import {
   type ReviewPlanDeps,
   type WarmupOutcome,
 } from '../review-plan.service';
-import { runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context';
+import { runWithSimulatedClock } from '../../../core/clock';
 
 type FindEvidenceArgs = { select?: { evidenceKey?: unknown } };
 

@@ -12,13 +12,12 @@ jest.mock('../../../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_learner_profiles: { findUnique: mockProfileFindUnique },
+    virtual_sessions: {
+      findFirst: (...args: unknown[]) => mockFindLatestSessionForProfile(...args),
+    },
   },
 }))
-jest.mock('../virtual-session.repo', () => ({
-  __esModule: true,
-  findLatestSessionForProfile: (...args: unknown[]) => mockFindLatestSessionForProfile(...args),
-}))
-jest.mock('../virtual-lab-settings.service', () => ({
+jest.mock('../../../../core/virtual-lab-settings', () => ({
   __esModule: true,
   getVirtualLabSettings: (...args: unknown[]) => mockGetVirtualLabSettings(...args),
   DEFAULT_VIRTUAL_LAB_SETTINGS: {

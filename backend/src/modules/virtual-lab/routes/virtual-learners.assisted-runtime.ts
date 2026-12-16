@@ -18,7 +18,7 @@ import { z } from 'zod';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { logger } from '../../../utils/logger';
 import { validateBody } from '../../../core/validation';
-import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
+import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import {
   assistedCommandBodySchema,
   getAssistedCommandId,

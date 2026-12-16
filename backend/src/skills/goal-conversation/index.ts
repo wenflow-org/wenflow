@@ -28,12 +28,6 @@ import { fenceUntrustedValue } from '../../services/ai-teaching/input-fence';
 const GOAL_CONVERSATION_PROMPT = loadPromptFile('skill:goal-conversation')?.systemPrompt || '';
 
 import {
-  isPlaceholderValue,
-  mergeUnderstanding,
-  sanitizeUnderstanding,
-  buildCollected
-} from '../../skills/goal-understanding-composer';
-import {
   buildDefaultRuntimeContract,
   type RuntimeContract,
 } from '../../services/prompt-lab/runtime-contract';

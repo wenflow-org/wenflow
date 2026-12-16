@@ -23,8 +23,6 @@ import { VIRTUAL_LEARNER_PATH_EVALUATOR_PROMPT } from '../../skills/simulation-p
 import { VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT } from '../../skills/simulation-learn-turn';
 import { VIRTUAL_LEARNER_REFEREE_PROMPT } from '../../skills/simulation-referee';
 import { VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT } from '../../skills/simulation-actor-audit';
-import { GOAL_UNDERSTANDING_COMPOSER_PROMPT } from '../../skills/goal-understanding-composer';
-import { ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT } from '../../skills/acceptance-evidence-evaluator';
 import { checkSkillsReadinessFromSystemDb } from '../../services/skill-registry/skills-readiness.service';
 import { analyzeW2, isRetiredSkill } from '../../services/skill-registry/skills-readiness.service';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
@@ -58,8 +56,6 @@ export const SKILL_FALLBACK_PROMPTS: Record<string, string> = {
   'simulation-learn-turn': VIRTUAL_LEARNER_LEARN_TURN_SIMULATOR_PROMPT,
   'simulation-referee': VIRTUAL_LEARNER_REFEREE_PROMPT,
   'simulation-actor-audit': VIRTUAL_LEARNER_ACTOR_AUDITOR_PROMPT,
-  'goal-understanding-composer': GOAL_UNDERSTANDING_COMPOSER_PROMPT,
-  'acceptance-evidence-evaluator': ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT,
 };
 
 export type SkillRuntimeStats = {

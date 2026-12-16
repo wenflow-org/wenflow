@@ -15,7 +15,7 @@ import {
   VIRTUAL_SESSION_LEASE_TTL_MS,
   isLeaseDatabaseBusyError,
   isPrismaErrorCode,
-} from '../lease-protocol';
+} from '../../../core/lease-protocol';
 import { PATH_GENERATION_LEASE_MS as PATH_GENERATION_LEASE_MS_SOURCE } from '../../../services/learning/path-generation-status';
 
 describe('lease-protocol 常量', () => {
@@ -59,7 +59,7 @@ describe('#106 单源化守卫（源码）', () => {
     expect(blackbox).not.toContain('const LEASE_RETRY_DELAYS_MS = [25, 50, 100]');
     expect(blackbox).not.toContain('function isLeaseDatabaseBusyError');
     expect(blackbox).toContain('COMMAND_LEASE_MS = VIRTUAL_SESSION_LEASE_TTL_MS');
-    expect(blackbox).toContain("from './lease-protocol'");
+    expect(blackbox).toContain("from '../../core/lease-protocol'");
   });
 
   it('assisted 常量改为 re-export（不再写字面量）', () => {
@@ -86,13 +86,13 @@ describe('#106② 三套租约 TTL 单源化', () => {
   });
 
   it('path-generation-status 由 lease-protocol 转出，且运行时值一致', () => {
-    expect(pathStatus).toContain("from '../../modules/virtual-lab/lease-protocol'");
+    expect(pathStatus).toContain("from '../../core/lease-protocol'");
     expect(pathStatus).not.toMatch(/PATH_GENERATION_LEASE_MS\s*=\s*[\d_]/);
     expect(PATH_GENERATION_LEASE_MS_SOURCE).toBe(PATH_GENERATION_LEASE_MS_AUTHORITY);
   });
 
   it('TeachingSessionRepository 不再定义教学操作/finalization TTL 字面量', () => {
-    expect(teachingRepo).toContain("from '../../modules/virtual-lab/lease-protocol'");
+    expect(teachingRepo).toContain("from '../../core/lease-protocol'");
     expect(teachingRepo).not.toMatch(
       /(TEACHING_OPERATION_LEASE_MS|TEACHING_OPERATION_RENEW_MS|FINALIZATION_LEASE_MS|FINALIZATION_LEASE_RENEW_MS)\s*=\s*[\d_]/
     );

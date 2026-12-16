@@ -5,7 +5,7 @@
  * success_criteria.observable_result）。非 delta 路径下模型某一轮只输出容器子集时，
  * 上一轮的兄弟键不能被整包覆盖丢掉，否则阶段会从 proposing 被压回 understanding。
  */
-import { mergeUnderstanding } from '../index';
+import { mergeUnderstanding } from '../understanding';
 
 describe('mergeUnderstanding · canonical 容器跨轮合并', () => {
   it('本轮只给容器子集时，上一轮兄弟键仍在（不被整包覆盖）', () => {

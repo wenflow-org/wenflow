@@ -40,14 +40,14 @@ jest.mock('../../../skills/degradation-telemetry', () => ({
 
 // M-15：实例模拟钟解析在消费者测试里整体 mock（真实实现会连带拉起 settings/repo 依赖）
 const mockResolveUserSimulatedNow = jest.fn()
-jest.mock('../../../modules/virtual-lab/services/simulation-clock-resolver', () => ({
+jest.mock('../../../core/simulation-clock-resolver', () => ({
   __esModule: true,
   resolveUserSimulatedNow: (...args: unknown[]) => mockResolveUserSimulatedNow(...args),
 }))
 
 import { mapReviewStatusToRating, ReviewCompletedConsumer } from '../ReviewCompletedConsumer'
 import { createDomainEvent } from '../../../events/contracts'
-import { getSimulatedAsOf, runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context'
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../../core/clock'
 
 describe('mapReviewStatusToRating（复习结果 → FSRS 语义评分映射）', () => {
   it('mastered 满进度 → easy + 0.9', () => {

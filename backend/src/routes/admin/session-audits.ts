@@ -15,7 +15,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { logger } from '../../utils/logger';
 import { AppError, isAppError } from '../../core/app-error';
 import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
-import { sendVirtualSessionError } from './virtual-session-http';
+import { sendVirtualSessionError } from '../../core/virtual-session-http';
 import { requireUser } from '../../middleware/require-user';
 import { findRecentAuditableSessions } from '../../modules/virtual-lab/services/virtual-session.repo';
 import { startBackgroundTask } from '../../services/jobs/background-task-tracker.service';

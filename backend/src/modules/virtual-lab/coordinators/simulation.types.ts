@@ -1,4 +1,6 @@
 import type { LeaseClientLike } from '../../../modules/virtual-lab/vlab-types';
+import type { SimulationLogEntry } from '../../../core/simulation-log-entry';
+export type { SimulationLogEntry, SimulationLogPayload } from '../../../core/simulation-log-entry';
 
 export interface VirtualLearnerProfileData {
   age?: number;
@@ -147,19 +149,6 @@ export interface GoalConcernPool {
   hidden: string[];
 }
 
-export interface SimulationLogPayload {
-  [key: string]: unknown;
-  welcomeMessage?: unknown;
-  reply?: unknown;
-  aiResponse?: unknown;
-  currentTask?: unknown;
-  currentMilestone?: unknown;
-  emotion?: unknown;
-  userVisible?: unknown;
-  learnerState?: Record<string, unknown> | null;
-  learnerFeedback?: Record<string, unknown> | null;
-}
-
 export interface SimulationGoalState {
   [key: string]: unknown;
   stage?: string;
@@ -221,17 +210,6 @@ export interface SimulationContext {
   knowledgeState?: KnowledgePointState[];
   goalState?: SimulationGoalState;
   learningState?: SimulationLearningState;
-}
-
-export interface SimulationLogEntry {
-  timestamp: string;
-  phase: 'virtual-reply' | 'virtual-leave' | 'goal-response' | 'stage-transition' | 'path-review' | 'path-replan' | 'path-replan-completed' | 'path-replan-guard' | 'path-regenerate' | 'path-enrichment-not-ready' | 'teaching-reply' | 'teaching-response' | 'teaching-start' | 'teaching-interrupted' | 'closure-attribution' | 'error';
-  durationMs?: number;
-  details: {
-    input?: SimulationLogPayload;
-    output?: SimulationLogPayload;
-    error?: string;
-  };
 }
 
 export interface SimulationStepResult {

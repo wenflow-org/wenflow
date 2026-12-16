@@ -38,6 +38,8 @@ screenshots
 outputs
 .zcode
 frontend/src/.zcode
+backend/config/backups
+backend/vlab-runs
 audit-reports
 WenFlow-Design-System*
 data

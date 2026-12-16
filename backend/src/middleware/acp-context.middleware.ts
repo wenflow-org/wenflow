@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { RequestContext, SourceEntry, requestContextStorage } from '../gateway/api-gateway/context';
+import { RequestContext, SourceEntry, requestContextStorage } from '../core/request-context';
 
 /**
  * ACP (Agent Call Protocol) 上下文中间件

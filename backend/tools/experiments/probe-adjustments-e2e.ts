@@ -15,6 +15,7 @@
  */
 import 'dotenv/config';
 import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 import pathOrchestrator from '../../src/coordinators/path.coordinator';
 import { executeSkill } from '../../src/skills';
 import { pathAgentDefinition } from '../../src/skills/path-planning';
@@ -76,7 +77,7 @@ async function main() {
   console.log('[probe] ③ 生成 name =', payload?.name ?? '(无输出)', '| milestones =', payload?.milestones?.length ?? 'n/a');
 
   await new Promise((resolve) => setTimeout(resolve, 3000));
-  const calls = await prisma.prompt_call_logs.findMany({
+  const calls = await telemetryPrisma.prompt_call_logs.findMany({
     where: { agentId: 'skill:path-planning', createdAt: { gte: startedAt } },
     select: { userPayload: true },
     orderBy: { createdAt: 'desc' },
@@ -93,4 +94,7 @@ async function main() {
 
 main()
   .catch((error) => { console.error(error); process.exitCode = 1; })
-  .finally(async () => { await prisma.$disconnect(); });
+  .finally(async () => {
+    await prisma.$disconnect();
+    if (telemetryPrisma !== prisma) await telemetryPrisma.$disconnect();
+  });

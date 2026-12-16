@@ -2,7 +2,7 @@ import winston from 'winston';
 import 'dotenv/config';
 import { mkdirSync } from 'fs';
 import { isAbsolute, resolve } from 'path';
-import { getRequestContext } from '../gateway/api-gateway/context';
+import { getRequestContext } from '../core/request-context';
 import { redactLogValue, redactSecretText } from './secret-redaction';
 
 if (process.platform !== 'win32') process.umask(0o077);

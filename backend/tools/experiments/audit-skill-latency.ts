@@ -10,7 +10,7 @@
  *   npx ts-node --transpile-only tools/experiments/audit-skill-latency.ts [--days=7] [--user=<id>] [--top=15] [--json]
  */
 import 'dotenv/config';
-import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 
 function arg(name: string): string | null {
   const hit = process.argv.find((item) => item.startsWith(`--${name}=`));
@@ -31,7 +31,7 @@ async function main() {
 
   const since = new Date(Date.now() - (Number.isFinite(days) && days > 0 ? days : 7) * 86400000);
 
-  const rows = await prisma.agent_call_logs.findMany({
+  const rows = await telemetryPrisma.agent_call_logs.findMany({
     where: {
       calledAt: { gte: since },
       ...(userId ? { userId } : {}),
@@ -94,5 +94,5 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await telemetryPrisma.$disconnect();
   });

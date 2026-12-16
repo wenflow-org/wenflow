@@ -9,7 +9,7 @@ import { validateBody } from '../../../core/validation';
 import { BadRequestError, ConflictError, NotFoundError } from '../../../core/app-error';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { findSessionById } from '../services/virtual-session.repo';
-import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
+import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import {
   assistedCommandBodySchema,
   clearSessionStageResultsKey,

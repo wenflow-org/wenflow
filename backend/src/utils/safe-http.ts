@@ -3,7 +3,7 @@ import { lookup } from 'dns/promises'
 import http from 'http'
 import https from 'https'
 import { isIP } from 'net'
-import { canAccessPrivateNetwork } from '../services/security/runtime-network-policy.service'
+import { canAccessPrivateNetwork } from '../core/runtime-network-policy'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 /**

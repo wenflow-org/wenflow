@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '../../generated/system-client';
 import { randomUUID } from 'crypto';
-import { getCanonicalAgentId, getAgentManifest } from '../agents/agent-manifest.service';
+import { getCanonicalAgentId, getAgentManifest } from '../../core/agent-manifest';
 import {
   loadOrchestrationFiles,
   type OrchestrationStage

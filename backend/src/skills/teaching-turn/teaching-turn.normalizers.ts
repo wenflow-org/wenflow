@@ -1,5 +1,5 @@
 import { logger } from '../../utils/logger';
-import { getFallbackStrategies, normalizeStrategy } from '../../skills/teaching-strategy-selector';
+import { getFallbackStrategies, normalizeStrategy } from './teaching-strategy';
 import { findArithmeticMismatches, type ArithmeticMismatch } from '../../services/ai-teaching/teaching-arithmetic-guard';
 import { normalizeForKeywordMatch, resolveCheckpointStemGap, resolveUnderstandingReading } from '../../services/ai-teaching/checkpoint-shared';
 import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching-precheck-arbiter';

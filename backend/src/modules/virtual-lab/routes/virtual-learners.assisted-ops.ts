@@ -15,12 +15,12 @@ import { findProfileById, countAllInstances, listCleanupCandidatesBefore } from 
 import { findSessionById, findSessionsByIdPair, overwriteSessionStageResults, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
 import { selectCleanupCandidates } from '../services/cleanup-candidates';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
-import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../services/virtual-session-log-store';
+import { hydrateSessionLogsField as hydrateVirtualSessionLogsField } from '../../../services/platform/virtual-session-log-store';
 import { virtualCleanupService } from '../services/virtual-cleanup.service';
 import { validateCards as validateCardDocument, importCards as importCardDocument, exportCards as exportCardLibrary, getCardWallIndex, getCardDetail, getCardTaskGroups, cloneCardsToLearners, CLONE_MAX_ITEMS } from '../services/card-import.service';
 import { getBundledCardLibraryInfo, loadBundledCardLibrary } from '../services/card-library-load.service';
-import { cardLibraryAdminService, CardDeleteError } from '../services/card-library-admin.service';
-import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
+import { cardLibraryAdminService, CardDeleteError, type CardCleanupScope } from '../services/card-library-admin.service';
+import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import type { LeaseClientLike, VirtualSessionRow } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
 import { createSessionForProfile, parseJson } from '../../../modules/virtual-lab/session-factory';
@@ -57,6 +57,16 @@ const cardImportBodySchema = z.object({
   enrich: z.boolean().optional(),
   update: z.boolean().optional(),
 }).passthrough().prefault({});
+
+/** POST /cards/library/load：可选 update=true 时覆盖更新同 cardKey 卡。 */
+const cardLibraryLoadBodySchema = z.object({
+  update: z.boolean().optional(),
+}).passthrough().default({});
+
+/** POST /cards/cleanup：按范围清理身份卡（默认 all）。 */
+const cardCleanupBodySchema = z.object({
+  scope: z.enum(['all', 'synthetic', 'custom', 'stale_bundled']).default('all'),
+}).passthrough().default({ scope: 'all' });
 
 /** POST /cards/clone：items/note 可选，选择校验与条数上限由 handler 保留。 */
 const cardCloneBodySchema = z.object({
@@ -658,12 +668,13 @@ router.get('/cards/library', async (_req: Request, res, next) => {
 
 /**
  * 加载内置卡库（2026-12-04 用户拍板：不再预制，以加载 / 导入为主）。
- * 幂等补缺：只补卡库缺的卡，已有的跳过；不建账号（模板卡 userId=null）。
+ * 默认幂等补缺（update=false）；传 update=true 时可覆盖刷新同 cardKey 卡为内置最新版本。
  * POST /api/admin/virtual-learners/cards/library/load
  */
-router.post('/cards/library/load', async (_req: Request, res, next) => {
+router.post('/cards/library/load', validateBody(cardLibraryLoadBodySchema), async (req: Request, res, next) => {
   try {
-    const result = await loadBundledCardLibrary();
+    const update = req.body?.update === true;
+    const result = await loadBundledCardLibrary(undefined, update ? { update: true } : {});
     if (result.parseError) {
       throw new ConflictError(result.parseError);
     }
@@ -675,6 +686,74 @@ router.post('/cards/library/load', async (_req: Request, res, next) => {
     }
     logger.error('内置卡库加载失败:', error);
     next(new AppError((error as Error).message || '内置卡库加载失败', { status: 500, expose: true }));
+  }
+});
+
+/**
+ * 卡库清理干跑预览（按 scope 列出可安全清除与受派生实例保护的卡）。
+ * GET /api/admin/virtual-learners/cards/cleanup/preview?scope=all|synthetic|custom|stale_bundled
+ */
+router.get('/cards/cleanup/preview', async (req: Request, res, next) => {
+  try {
+    const raw = typeof req.query.scope === 'string' ? req.query.scope : 'all';
+    const scope: CardCleanupScope = (raw === 'synthetic' || raw === 'custom' || raw === 'stale_bundled') ? raw : 'all';
+    const preview = await cardLibraryAdminService.getClearPreview(scope);
+    res.json({ success: true, data: preview });
+  } catch (error) {
+    logger.error('卡库清理预览失败:', error);
+    next(new AppError('卡库清理预览失败', { status: 500, expose: true }));
+  }
+});
+
+/**
+ * 清空 / 按范围清理卡库身份卡（仅删除无账号、无派生实例、非系统预置卡；随卡资料目录一并清除）。
+ * POST /api/admin/virtual-learners/cards/cleanup  body: { scope }
+ */
+router.post('/cards/cleanup', validateBody(cardCleanupBodySchema), async (req: Request, res, next) => {
+  try {
+    const scope = (req.body?.scope || 'all') as CardCleanupScope;
+    const result = await cardLibraryAdminService.clearCards(scope, {
+      adminId: req.user?.userId ?? null,
+      adminName: req.user?.email ?? null,
+    });
+    res.json({ success: result.errors.length === 0, data: result });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    logger.error('卡库清理失败:', error);
+    next(new AppError((error as Error).message || '卡库清理失败', { status: 500, expose: true }));
+  }
+});
+
+/**
+ * 批量删除选中的身份卡（上限 100 张；单张受衍生实例/预置守卫保护则归入 skipped）。
+ * POST /api/admin/virtual-learners/cards/batch-delete  body: { profileIds: string[] }
+ */
+router.post('/cards/batch-delete', validateBody(batchDeleteBodySchema), async (req: Request, res, next) => {
+  try {
+    const profileIds: string[] = Array.isArray(req.body?.profileIds)
+      ? (req.body.profileIds as unknown[]).map(String).filter(Boolean)
+      : [];
+    if (!profileIds.length) {
+      throw new BadRequestError('profileIds 至少提供一个');
+    }
+    if (profileIds.length > 100) {
+      throw new BadRequestError('单批最多删除 100 张卡，请分批操作');
+    }
+    const result = await cardLibraryAdminService.batchDeleteCards(profileIds, {
+      adminId: req.user?.userId ?? null,
+      adminName: req.user?.email ?? null,
+    });
+    res.json({ success: result.errors.length === 0, data: result });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    logger.error('批量删除身份卡失败:', error);
+    next(new AppError((error as Error).message || '批量删除身份卡失败', { status: 500, expose: true }));
   }
 });
 

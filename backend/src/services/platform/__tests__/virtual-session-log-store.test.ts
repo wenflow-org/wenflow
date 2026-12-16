@@ -6,7 +6,7 @@
  * - 惰性播种：首写把列内容搬进侧表并把列置 null（原地回收）；二写不再播种
  * - 字节预算：超出裁最旧行，始终保留最新一条
  */
-jest.mock('../../../../config/database', () => ({
+jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     virtual_sessions: {
@@ -21,11 +21,11 @@ jest.mock('../../../../config/database', () => ({
   }
 }))
 
-jest.mock('../../../../utils/logger', () => ({
+jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
 }))
 
-import prisma from '../../../../config/database';
+import prisma from '../../../config/database';
 import {
   appendSessionLogs,
   loadSessionLogs,

@@ -37,7 +37,7 @@ import {
   LEASE_RETRY_DELAYS_MS,
   isPrismaErrorCode,
   isLeaseDatabaseBusyError,
-} from './lease-protocol'
+} from '../../core/lease-protocol'
 import { resolveStorySessionDemand } from './story-demand'
 import {
   executeSkill,

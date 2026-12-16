@@ -23,7 +23,7 @@ import {
 } from '../field-dispatcher';
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger';
-import { PROMPT_ROLE_META } from '../prompt-lab/yaml-vocabulary';
+import { PROMPT_ROLE_META } from '../../core/prompt-role-meta';
 
 const SUPPLEMENT_BANNER = '═══ 字段路由 SUPPLEMENT（运行时由路由表自动渲染，admin 可调）═══';
 const SUPPLEMENT_END_BANNER = '═══ SUPPLEMENT 结束 ═══';

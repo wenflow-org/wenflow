@@ -9,6 +9,7 @@
  */
 import 'dotenv/config';
 import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 import { executeSkillWithResult } from '../skills';
 import { goalConversationAgentDefinition } from '../skills/goal-conversation';
 
@@ -33,7 +34,7 @@ const FIXED_INPUT = {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function latestAttempt(): Promise<{ ttftMs: number | null; hit: number | null; miss: number | null; promptTokens: number | null } | null> {
-  const attempt = await prisma.llm_execution_attempts.findFirst({
+  const attempt = await telemetryPrisma.llm_execution_attempts.findFirst({
     where: { userId: VERIFY_USER_ID },
     orderBy: { startedAt: 'desc' },
     select: { ttftMs: true, promptCacheHitTokens: true, promptCacheMissTokens: true, promptTokens: true },
@@ -113,4 +114,5 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    if (telemetryPrisma !== prisma) await telemetryPrisma.$disconnect();
   });

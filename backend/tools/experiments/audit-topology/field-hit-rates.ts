@@ -29,7 +29,7 @@
  * 用法：
  *   npx ts-node --transpile-only tools/experiments/audit-topology.ts --mode=field-hit [--days=30] [--skill=<id>] [--stage=<name>] [--limit=200000] [--json]
  */
-import prisma from '../../../src/config/database';
+import telemetryPrisma from '../../../src/config/telemetry-database';
 import { loadCoreFile, scanCoreFiles, type CoreOutputMedia } from '../../../src/services/prompt-lab/core-file-loader';
 import {
   loadOrchestrationFiles,
@@ -316,7 +316,7 @@ export async function runFieldHitRates(): Promise<void> {
       ? { createdAt: { gte: since }, agentId: { in: scopeSkillIds.map((skillId) => `skill:${skillId}`) } }
       : { createdAt: { gte: since }, agentId: { startsWith: 'skill:' } };
 
-  const rows = await prisma.prompt_call_logs.findMany({
+  const rows = await telemetryPrisma.prompt_call_logs.findMany({
     where,
     select: { agentId: true, extractedJson: true, createdAt: true, success: true },
     orderBy: { createdAt: 'desc' },

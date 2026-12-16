@@ -14,7 +14,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import yaml from 'js-yaml';
-import { deriveContract } from '../prompt-manifest/seed-contract-helper';
+import { deriveContract } from '../../core/seed-contract-helper';
 import {
   CORE_VALUE_TYPES,
   PROMPT_ROLES,
@@ -24,12 +24,12 @@ import {
   type PromptRole,
   type RenderValue,
   type RoutingReachability,
-} from '../prompt-lab/yaml-vocabulary';
-import { cachedFileParse } from '../prompt-lab/yaml-file-cache';
+} from '../../core/yaml-vocabulary';
+import { cachedFileParse } from '../../core/yaml-file-cache';
 
 /** 兼容 re-export：定义单一源为 yaml-vocabulary（rewrite-output-section / field-routings 既有 import 不变） */
-export { PROMPT_ROLES, RENDER_VALUES } from '../prompt-lab/yaml-vocabulary';
-export type { PromptRole, RenderValue } from '../prompt-lab/yaml-vocabulary';
+export { PROMPT_ROLES, RENDER_VALUES } from '../../core/yaml-vocabulary';
+export type { PromptRole, RenderValue } from '../../core/yaml-vocabulary';
 
 /** 编排文件目录：默认仓库根 prompts/orchestration/，可用 ORCHESTRATION_DIR 覆盖 */
 export const ORCHESTRATION_DIR = process.env.ORCHESTRATION_DIR

@@ -1,0 +1,14 @@
+{
+  "generatedAt": "2026-12-16",
+  "note": "skills ↔ services 跨层 import 计数冻结表（按方向区分 runtime / typeOnly）；只许下降，新增方向或计数上涨失败。--update 仅允许收缩。",
+  "directions": {
+    "services -> skills": {
+      "runtime": 94,
+      "typeOnly": 38
+    },
+    "skills -> services": {
+      "runtime": 87,
+      "typeOnly": 20
+    }
+  }
+}

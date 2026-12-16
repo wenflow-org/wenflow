@@ -4,7 +4,19 @@
  */
 
 import type { Response } from 'express';
-import { asErrorLike } from '../../modules/virtual-lab/vlab-types';
+
+interface ErrorLike {
+  statusCode?: unknown;
+  status?: unknown;
+  code?: unknown;
+  message?: string;
+  retryable?: unknown;
+}
+
+/** 保持与原 vlab-types.asErrorLike 相同口径，但去掉 core -> modules 的反向依赖。 */
+function asErrorLike(error: unknown): ErrorLike {
+  return typeof error === 'object' && error !== null ? (error as ErrorLike) : {};
+}
 
 export function virtualSessionErrorStatus(error: unknown, fallback = 500) {
   const err = asErrorLike(error);

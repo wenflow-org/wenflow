@@ -12,7 +12,7 @@
  *   npx ts-node --transpile-only tools/experiments/audit-topology.ts --mode=field-hit [--days=30] [--skill=<id>] [--stage=<name>] [--limit=200000] [--json]
  */
 import 'dotenv/config';
-import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 import { runHandoffEdges } from './audit-topology/handoff-edges';
 import { runFieldHitRates } from './audit-topology/field-hit-rates';
 
@@ -42,5 +42,5 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await telemetryPrisma.$disconnect();
   });

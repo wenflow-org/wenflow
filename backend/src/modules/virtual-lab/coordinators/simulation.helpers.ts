@@ -36,7 +36,7 @@ export function isProviderRetryable(errorMsg: string): boolean {
 }
 
 // #106：租约/DB_BUSY 判定单源化到 virtual-lab/lease-protocol，保留原导出名供既有调用方使用
-export { isPrismaErrorCode, isLeaseDatabaseBusyError } from '../../../modules/virtual-lab/lease-protocol';
+export { isPrismaErrorCode, isLeaseDatabaseBusyError } from '../../../core/lease-protocol';
 
 export function sanitizeVisibleDialogue(text: string): string {
   if (!text) return '';

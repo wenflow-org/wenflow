@@ -27,23 +27,11 @@ const router = Router();
 type TeachingSessionWithUser = NonNullable<Awaited<ReturnType<typeof findTeachingSessionWithUser>>>;
 type GoalConversationWithUser = NonNullable<Awaited<ReturnType<typeof findGoalConversationWithUser>>>;
 
-export interface TeachingSessionHistoryRow {
-  id: string;
-  taskId?: string | null;
-  status?: string | null;
-  startTime?: Date | string | null;
-  endTime?: Date | string | null;
-  updatedAt?: Date | string | null;
-  createdAt?: Date | string | null;
-  wrapup?: string | null;
-  advisory?: string | null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
-}
+import {
+  teachingSessionHistoryOf,
+  type TeachingSessionHistoryRow,
+} from '../../services/admin/session-console.history';
+export { teachingSessionHistoryOf, advisoryStatusOf, type TeachingSessionHistoryRow } from '../../services/admin/session-console.history';
 
 
 import {
@@ -233,71 +221,6 @@ async function buildTeachingConsole(session: TeachingSessionWithUser) {
 }
 
 /** goal_conversations → 控制台同构载荷 */
-
-/** 同路径课堂清单 → 前端 teachingSessionHistory 契约（课程树把每节课映射到课堂会话 id）。
- *  只取定位所需字段：单课正文不进清单（点开时由 /:sessionId 按需取）。
- *  导出给虚拟会话详情复用（virtual-learners.ts）：两个控制台必须下发同一形状，否则
- *  「真实会话点得开已上完的课、虚拟会话点不开」又是一处两套说法。
- *
- *  2026-12-05（教学建议归位）：补 advisory 摘要。此前只给 id/taskId/status，前端课表树
- *  无从判断「哪一节课后产出过路径调整建议」——外壳「教学会话」列表的 `有建议` 列看得见，
- *  点进详情页左侧 01~07 却没有任何标记。建议本体按课次存在 teaching_sessions.advisory
- *  （每节一条，实测同路径可有多条，从不覆盖），这里只投影**判定所需的极小摘要**：
- *  - hasAdvisory：是否存在且 shouldSuggest 为真（无建议的行不占载荷）
- *  - advisoryAt：触发时刻（取 endTime 优先，其次 updatedAt），供「第 X 课后 · 时间」出处行
- *  - advisoryStatus：处理状态，由 learnerResponse.action 与路径 replanReason 联合推导
- *  正文（ui.title / ui.body）不在清单里下发——它只属于触发它的那节课，点开该课再取。
- *
- *  2026-12-12 走查（总结页「1 篇」却空白）：补 hasWrapup / startTime。`status === completed`
- *  不等于有总结——真实数据里同课可以有多条 completed 会话，其中一条 0 消息、wrapup 为空
- *  （重开又立即收尾），前端按终态推断会把空会话当成「有总结的那条」。是否真有总结只有
- *  库里的 wrapup 列说得准，这里直接投影布尔值；startTime 供总结正文标注出处课堂。
- */
-export function teachingSessionHistoryOf(sessions: TeachingSessionHistoryRow[], pathHasReplan = false) {
-  return (sessions || []).map((s) => {
-    const advisory = asRecord(parseJsonSafe<unknown>(s.advisory, null))
-    const hasAdvisory = !!(advisory && advisory.shouldSuggest === true)
-    const wrapup = asRecord(parseJsonSafe<unknown>(s.wrapup, null))
-    return {
-      teachingSessionId: s.id,
-      taskId: s.taskId,
-      taskTitle: null,
-      status: s.status,
-      hasWrapup: !!wrapup && Object.keys(wrapup).length > 0,
-      startTime: s.startTime || null,
-      hasAdvisory,
-      ...(hasAdvisory
-        ? {
-            advisoryAt: s.endTime || s.updatedAt || s.createdAt || null,
-            advisoryStatus: advisoryStatusOf(advisory, pathHasReplan),
-          }
-        : {}),
-    }
-  });
-}
-
-/**
- * 建议处理状态（2026-12-05）。
- *
- * 数据现状：`teaching_sessions.advisory.learnerResponse.action` 是学习者侧处置
- * （keep / later / preview / adopt，2026-10-21 起留痕）；路径真正重排会在
- * `learning_paths.replanReason` 留痕。B 端要回答的是「这条建议后来怎么了」，所以两处合看：
- *  - adopt 且路径确有 replanReason → `adopted`（已采纳并调整了路径）
- *  - adopt 但路径无 replanReason   → `adopt_pending`（学习者确认了，重排尚未发生）
- *  - keep                          → `dismissed`（学习者选择保持原计划）
- *  - later / preview               → `pending`（尚未定论）
- *  - 无 learnerResponse            → `pending`（存量 15 条全部是这一档）
- * 绝不把「无记录」推断成「已忽略」——那是把沉默当否决。
- */
-export function advisoryStatusOf(
-  advisory: Record<string, unknown> | null | undefined,
-  pathHasReplan: boolean,
-): 'pending' | 'adopted' | 'adopt_pending' | 'dismissed' {
-  const action = String(asRecord(advisory?.learnerResponse)?.action || '')
-  if (action === 'adopt') return pathHasReplan ? 'adopted' : 'adopt_pending'
-  if (action === 'keep') return 'dismissed'
-  return 'pending'
-}
 
 async function buildGoalConsole(conversation: GoalConversationWithUser) {
   const [path, teachingSessions, evidence] = await Promise.all([

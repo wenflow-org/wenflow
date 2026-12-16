@@ -19,7 +19,7 @@ import { goalAgentRuntimeDefinition } from '../../coordinators/goal.definition';
 import { pathAgentRuntimeDefinition } from '../../coordinators/path.definition';
 import { AITeachingCoordinatorRuntimeDefinition } from '../../coordinators/ai-teaching.definition';
 import { learnerAgentRuntimeDefinition } from '../../coordinators/learner.definition';
-import { simulationAgentRuntimeDefinition } from '../../modules/virtual-lab/coordinators/simulation.definition';
+import { simulationAgentRuntimeDefinition } from '../../core/simulation.definition';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const PROMPTS_DIR = path.join(ROOT, 'prompts');

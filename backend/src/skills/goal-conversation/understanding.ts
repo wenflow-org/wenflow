@@ -1,37 +1,10 @@
-﻿/**
- * goal-understanding-composer Skill
+/**
+ * Goal understanding 纯函数工具。
  *
- * 目标对话阶段的理解数据管理。
- * 处理多轮理解数据的合并、去重、净化，以及 proposal 完整性检查。
+ * 原 `skills/goal-understanding-composer` 已正式退役（code-only LLM skill 身份注销），
+ * 其确定性纯函数（merge/sanitize/buildCollected）由 goal-conversation 直接消费，
+ * 因此随退役一并收拢到此处，不再保留独立 skill 目录 / Definition 导出。
  */
-
-import { SkillDefinition } from '../protocol'
-
-export const GOAL_UNDERSTANDING_COMPOSER_PROMPT = ''
-
-export const goalUnderstandingComposerDefinition: SkillDefinition = {
-  name: 'goal-understanding-composer',
-  displayName: '目标理解编排器',
-  version: '1.0.0',
-  category: 'analysis',
-  description: '管理目标对话阶段的理解数据：合并多轮理解、去重净化、proposal 完整性检查',
-  capabilities: ['understanding-merge', 'data-sanitization', 'proposal-validation'],
-  inputSchema: {
-    type: 'object',
-    properties: {
-      previousUnderstanding: { type: 'object', description: '上一轮累积的理解数据' },
-      parsedJson: { type: 'object', description: '本轮 AI 返回的解析结果' },
-      action: { type: 'string', description: '操作类型: merge / sanitize / buildCollected' }
-    }
-  },
-  outputSchema: {
-    type: 'object',
-    properties: {
-      result: { type: 'object', description: '操作结果' }
-    }
-  },
-  stats: { callCount: 0, successRate: 1, avgLatency: 0 }
-}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)

@@ -12,7 +12,9 @@
  * - `now()` 返回**新 Date**（按毫秒复制），调用方 `setHours/setDate` 等原地修改
  *   不会污染注入时钟的共享时刻。
  *
- * 虚拟学习者兼容层见 `modules/virtual-lab/services/simulation-clock-context.ts`。
+ * 虚拟学习者兼容层见 `modules/virtual-lab/services/simulation-clock-context.ts`（仅转出本文件）。
+ * 2026-12-16 结构治理：模拟钟 helper（runWithSimulatedClock / getSimulatedAsOf / simulatedNowOr）
+ * 一并收口到 core/clock，业务 services 不再反向依赖 modules/virtual-lab。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -53,4 +55,36 @@ export function getClock(): Clock | null {
 export function now(): Date {
   const clock = storage.getStore() ?? systemClock;
   return new Date(clock.now().getTime());
+}
+
+export interface SimulatedClockStore {
+  asOf: Date;
+}
+
+/** 固定时钟：每次 `now()` 都返回 asOf 的拷贝，调用方原地修改不会污染共享时刻。 */
+function fixedClock(asOf: Date): Clock {
+  return {
+    now: () => new Date(asOf.getTime()),
+  };
+}
+
+/** 在"模拟当前时刻"下执行（仅本调用链可见；不影响真实用户）。 */
+export function runWithSimulatedClock<T>(asOf: Date, fn: () => T): T {
+  return runWithClock(fixedClock(asOf), fn);
+}
+
+/** 取当前模拟时刻；不在模拟上下文内返回 null。 */
+export function getSimulatedAsOf(): Date | null {
+  const clock = getClock();
+  return clock ? new Date(clock.now().getTime()) : null;
+}
+
+/** 写入/读取统一入口：优先模拟时刻，否则 fallback（默认真墙钟，行为不变）。 */
+export function simulatedNowOr(fallback: Date = new Date()): Date {
+  const clock = getClock();
+  return clock ? new Date(clock.now().getTime()) : fallback;
+}
+
+export function isSimulatedClockActive(): boolean {
+  return getClock() !== null;
 }

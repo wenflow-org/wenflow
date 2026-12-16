@@ -10,7 +10,7 @@
  * 用法：npm run telemetry:guards [-- --hours 24] [-- --limit 20]
  * 退出码：0 = 窗口内零命中；1 = 有命中（打印样本，接 CI/巡检即可报警）。
  */
-import prisma from '../config/database';
+import telemetryPrisma from '../config/telemetry-database';
 
 interface AttemptRow {
   id: string;
@@ -37,7 +37,7 @@ async function main() {
   const limit = argValue('limit', 20);
   const since = new Date(Date.now() - hours * 3600_000);
 
-  const attempts = await prisma.llm_execution_attempts.findMany({
+  const attempts = await telemetryPrisma.llm_execution_attempts.findMany({
     where: { startedAt: { gte: since } },
     select: {
       id: true,
@@ -90,11 +90,11 @@ async function main() {
   } else {
     console.log('[telemetry:guards] OK：窗口内无 length 截断、无缓存遥测矛盾');
   }
-  await prisma.$disconnect();
+  await telemetryPrisma.$disconnect();
 }
 
 main().catch(async (error) => {
   console.error('[telemetry:guards] 执行失败', error);
-  await prisma.$disconnect().catch(() => undefined);
+  await telemetryPrisma.$disconnect().catch(() => undefined);
   process.exitCode = 2;
 });

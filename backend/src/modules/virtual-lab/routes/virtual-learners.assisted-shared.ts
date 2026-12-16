@@ -13,7 +13,7 @@ import { withTransaction } from '../../../utils/with-transaction';
 import simulationCoordinator from '../coordinators/simulation.coordinator';
 import { findSessionById, findSessionStageFields, findSessionStatus, deleteSessionLeases, markSessionAbandoned, createAdminAuditLog, findLiveSessionsByProfiles } from '../services/virtual-session.repo';
 import { autopilotService } from '../../../modules/virtual-lab/autopilot.service';
-import { appendSessionLogs as appendVirtualSessionLogs } from '../services/virtual-session-log-store';
+import { appendSessionLogs as appendVirtualSessionLogs } from '../../../services/platform/virtual-session-log-store';
 import { assertAssistedSessionMode } from '../../../modules/virtual-lab/session-mode';
 import { runWithSimulatedClock } from '../services/simulation-clock-context';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';

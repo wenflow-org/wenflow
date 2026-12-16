@@ -13,7 +13,7 @@
  * 用法：npx ts-node --transpile-only tools/experiments/probe-peer-contract-e2e.ts [--runs=2]
  */
 import 'dotenv/config';
-import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 import { executePeerDiscussion, type PeerDiscussionInput } from '../../src/skills/teaching-peer-reinforcement';
 
 function arg(name: string): string | null {
@@ -52,15 +52,15 @@ const CASES: PeerDiscussionInput[] = [
 ];
 
 async function failureCount(): Promise<string> {
-  const rows = await prisma.prompt_call_logs.groupBy({
+  const rows = await telemetryPrisma.prompt_call_logs.groupBy({
     by: ['success'],
     where: { agentId: 'skill:teaching-peer-reinforcement' },
     _count: { _all: true },
   });
-  const failed = await prisma.prompt_call_logs.count({
+  const failed = await telemetryPrisma.prompt_call_logs.count({
     where: { agentId: 'skill:teaching-peer-reinforcement', success: false },
   });
-  const byMsg = await prisma.prompt_call_logs.groupBy({
+  const byMsg = await telemetryPrisma.prompt_call_logs.groupBy({
     by: ['errorMessage'],
     where: { agentId: 'skill:teaching-peer-reinforcement', success: false },
     _count: { _all: true },
@@ -84,7 +84,7 @@ async function main() {
       console.log(`[probe] #${i + 1} 失败 | ${(error as Error).message}`);
     }
     await new Promise((r) => setTimeout(r, 1500));
-    const rows = await prisma.prompt_call_logs.findMany({
+    const rows = await telemetryPrisma.prompt_call_logs.findMany({
       where: { agentId: 'skill:teaching-peer-reinforcement', createdAt: { gte: startedAt } },
       select: { success: true, errorMessage: true, normalizedOutput: true, extractedJson: true, userPayload: true },
     });
@@ -106,4 +106,4 @@ async function main() {
 
 main()
   .catch((error) => { console.error(error); process.exitCode = 1; })
-  .finally(async () => { await prisma.$disconnect(); });
+  .finally(async () => { await telemetryPrisma.$disconnect(); });

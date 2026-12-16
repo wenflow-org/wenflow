@@ -1,5 +1,5 @@
 import { safeJsonParse } from '../../utils/safe-json';
-import { VIRTUAL_SESSION_LEASE_TTL_MS, VIRTUAL_SESSION_LEASE_RENEW_MS } from './lease-protocol';
+import { VIRTUAL_SESSION_LEASE_TTL_MS, VIRTUAL_SESSION_LEASE_RENEW_MS } from '../../core/lease-protocol';
 import type { ResolvedRoute } from '../../gateway/api-gateway';
 import type { SkillDefinition } from '../../skills/protocol';
 import type {

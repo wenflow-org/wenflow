@@ -1,47 +1,10 @@
 /**
- * acceptance-evidence-evaluator Skill
+ * 验收证据确定性评估（criteria / profile 两种模式）。
  *
- * 任务完成度评估器。
- * 根据接收标准（acceptanceCriteria）或任务画像（taskProfile/knowledgeType/cognitiveLevel），
- * 评估学生是否提供了足够的学习证据来完成当前任务。
+ * 原 `skills/acceptance-evidence-evaluator` 已正式退役（code-only LLM skill 身份注销；
+ * 仅在显式开启 `ENABLE_RETIRED_ACCEPTANCE_EVIDENCE=1` 时作为观测信号调用），
+ * 纯函数收拢到 teaching-turn 内部，不再保留独立 skill 目录 / Definition 导出。
  */
-
-import { SkillDefinition, SkillExecutionResult } from '../protocol'
-
-export const ACCEPTANCE_EVIDENCE_EVALUATOR_PROMPT = ''
-
-export const acceptanceEvidenceEvaluatorDefinition: SkillDefinition = {
-  name: 'acceptance-evidence-evaluator',
-  displayName: '任务完成度评估器',
-  version: '1.0.0',
-  category: 'analysis',
-  description: '根据接收标准或任务画像评估学生是否提供了足够的学习证据来完成当前任务',
-  capabilities: ['task-completion-evaluation', 'evidence-assessment', 'acceptance-criteria-matching'],
-  inputSchema: {
-    type: 'object',
-    properties: {
-      messages: { type: 'array', description: '对话消息列表' },
-      acceptanceCriteria: { type: 'string', description: '接收标准文本' },
-      taskType: { type: 'string', description: '任务类型' },
-      knowledgeType: { type: 'string', description: '知识类型: factual/conceptual/procedural/metacognitive' },
-      cognitiveLevel: { type: 'string', description: '认知层级: remember/understand/apply/analyze/evaluate/create' },
-      knowledgePoints: { type: 'array', description: '知识点列表' },
-      mode: { type: 'string', description: '评估模式: criteria / profile / auto' }
-    }
-  },
-  outputSchema: {
-    type: 'object',
-    properties: {
-      matched: { type: 'boolean' },
-      decision: { type: 'string' },
-      reason: { type: 'string' },
-      matchedRatio: { type: 'number' },
-      anchorTokens: { type: 'array' },
-      matchedTokens: { type: 'array' }
-    }
-  },
-  stats: { callCount: 0, successRate: 1, avgLatency: 0 }
-}
 
 export interface AcceptanceEvidenceEvaluatorInput {
   messages: Array<{ role: string; content: string }>
@@ -118,30 +81,6 @@ function matchAnchorsInEvidence(anchors: string[], evidenceLines: string[]): str
       return !(after.startsWith('吗') || after.startsWith('？') || after.startsWith('?'))
     })
   })
-}
-
-export async function acceptanceEvidenceEvaluator(
-  input: AcceptanceEvidenceEvaluatorInput
-): Promise<SkillExecutionResult<AcceptanceEvidenceEvaluatorOutput>> {
-  const startedAt = Date.now()
-  try {
-    const mode = input.mode || (input.acceptanceCriteria ? 'criteria' : 'profile')
-    const result = mode === 'criteria' && input.acceptanceCriteria
-      ? evaluateByCriteria(input)
-      : evaluateByProfile(input)
-    return { success: true, output: result, duration: Date.now() - startedAt }
-  } catch (error: unknown) {
-    const message = error instanceof Error
-      ? error.message
-      : error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string'
-        ? (error as { message: string }).message
-        : '';
-    return {
-      success: false,
-      error: { code: 'EVAL_FAILED', message: message || '评估失败' },
-      duration: Date.now() - startedAt
-    }
-  }
 }
 
 export function evaluateByCriteria(input: AcceptanceEvidenceEvaluatorInput): AcceptanceEvidenceEvaluatorOutput {

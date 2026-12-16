@@ -12,6 +12,7 @@
  */
 import 'dotenv/config';
 import prisma from '../../src/config/database';
+import telemetryPrisma from '../../src/config/telemetry-database';
 import {
   summarizeThroughput,
   applyThroughputActivity,
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
   const since = new Date(Date.now() - args.windowMinutes * 60_000);
   const now = new Date();
   const [rows, activeSessions, activeBatches, activeLeases] = await Promise.all([
-    prisma.llm_execution_attempts.findMany({
+    telemetryPrisma.llm_execution_attempts.findMany({
       where: { startedAt: { gte: since } },
       select: { startedAt: true, success: true, errorCategory: true },
     }),
@@ -84,5 +85,6 @@ if (require.main === module) {
     })
     .finally(async () => {
       await prisma.$disconnect().catch(() => undefined);
+      if (telemetryPrisma !== prisma) await telemetryPrisma.$disconnect().catch(() => undefined);
     });
 }

@@ -3,7 +3,7 @@ import {
   hasValidStructuredPayload,
 } from '../structured-validator';
 import { normalizeGoalConversationModelPayload } from '../index';
-import { buildCollected } from '../../goal-understanding-composer';
+import { buildCollected } from '../understanding';
 
 const VALID_UNDERSTANDING = {
   surface_goal: '掌握 React',

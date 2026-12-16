@@ -40,8 +40,8 @@ import { resolveConceptIdSafe, mapKnowledgeStatusToMastery } from '../memory/mem
 import { isPlaceholderConceptKey, normalizeConceptKey } from '../memory/concept-key';
 import { getActiveForConcepts, type ActiveMisconceptionLookupClient } from './misconception-ledger.service';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
-import { getSimulatedAsOf, runWithSimulatedClock } from '../../modules/virtual-lab/services/simulation-clock-context';
-import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../core/clock';
+import { resolveUserSimulatedNow } from '../../core/simulation-clock-resolver';
 import { inferReviewProvenance, resolveActorTypeForUser } from './evidence-provenance';
 
 const CONSUMER_ID = 'review-completed-consumer-v1';

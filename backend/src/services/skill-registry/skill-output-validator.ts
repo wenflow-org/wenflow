@@ -24,7 +24,7 @@
  * 严格编译器单一来源：prompt-lab/json-schema-compiler（纯函数，无 IO）。
  */
 
-import { CORE_FIELD_TYPES } from '../prompt-lab/yaml-vocabulary';
+import { CORE_FIELD_TYPES } from '../../core/yaml-vocabulary';
 import {
   compileStrictJsonSchema,
   type JsonSchema,

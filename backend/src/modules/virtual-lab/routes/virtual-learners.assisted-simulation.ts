@@ -23,7 +23,7 @@ import { runWithSimulatedClock } from '../services/simulation-clock-context';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
 import { SIMULATION_FRICTION_BUDGETS, parseJson } from '../../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
-import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
+import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import {
   assistedCommandBodySchema,
   mergeSessionStageResults,

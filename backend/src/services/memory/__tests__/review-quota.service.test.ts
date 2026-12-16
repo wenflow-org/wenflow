@@ -7,7 +7,7 @@ import {
   reviewDailyQuotaKey,
   type ReviewQuotaDeps,
 } from '../review-quota.service';
-import { getSimulatedAsOf, runWithSimulatedClock } from '../../../modules/virtual-lab/services/simulation-clock-context';
+import { getSimulatedAsOf, runWithSimulatedClock } from '../../../core/clock';
 
 function build(over: Partial<ReviewQuotaDeps> = {}) {
   const writes = { write: jest.fn().mockResolvedValue({}) };

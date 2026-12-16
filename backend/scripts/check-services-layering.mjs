@@ -55,7 +55,14 @@ const TOLERANCE_RATIO = 0.01
  * - strictGrowth：冻结表是否零容差（新覆盖目录为 true，只许下降）
  */
 export const SCOPES = Object.freeze([
-  { dir: 'services', budget: LEGACY_BUDGET, forbid: ['routes', 'middleware'], strictGrowth: false },
+  {
+    dir: 'services',
+    budget: LEGACY_BUDGET,
+    // services 不得反向依赖路由/中间件/仿真模块；12 条既有 virtual-lab 依赖已冻结在
+    // layering-budget-baseline.json directionExempt，后续只许删除、不许新增。
+    forbid: ['routes', 'middleware', 'modules/virtual-lab'],
+    strictGrowth: false
+  },
   { dir: 'routes', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   { dir: 'skills', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
   { dir: 'agents', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
@@ -68,7 +75,10 @@ export const SCOPES = Object.freeze([
     forbid: ['routes', 'middleware'],
     strictGrowth: false
   },
-  { dir: 'modules', budget: LEGACY_BUDGET, forbid: [], strictGrowth: false },
+  // Phase 4.2 边界收口：virtual-lab 全部源码（routes/coordinators/root）不得反向依赖主路由。
+  // 共享的 lease-protocol / virtual-session-http 已下沉 core，会话历史映射已下沉 services/admin。
+  { dir: 'modules/virtual-lab', budget: LEGACY_BUDGET, forbid: ['routes'], strictGrowth: false },
+  { dir: 'modules', budget: LEGACY_BUDGET, forbid: ['routes'], strictGrowth: false },
   // 网关是执行基础层：不得反向依赖路由/编排/仿真/中间件/事件。
   // gateway → services/agents/skills 的历史边仍存在（secrets/超时/清单读取），本轮不强行清零。
   {

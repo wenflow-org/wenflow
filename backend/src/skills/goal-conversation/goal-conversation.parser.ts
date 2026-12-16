@@ -10,7 +10,7 @@ import {
   deriveNextQuestionsFromClarification,
 } from './clarification-derivation';
 import { extractStructuredPayload, type GoalStructuredFailureType, type StructuredParseResult, validateGoalConversationStructuredOutput } from './structured-validator';
-import { isPlaceholderValue, mergeUnderstanding, sanitizeUnderstanding, buildCollected } from '../../skills/goal-understanding-composer';
+import { mergeUnderstanding, sanitizeUnderstanding, buildCollected } from './understanding';
 import { buildDefaultRuntimeContract, type RuntimeContract } from '../../services/prompt-lab/runtime-contract';
 import { adaptGoalConversationEnvelope, type RuntimeEnvelope } from '../../services/prompt-lab/envelope-adapter';
 import type { QuickReply, GoalConversationInternal, GoalConversationAgentResult, StageControlOptions, GoalConversationStateSnapshot } from './index';

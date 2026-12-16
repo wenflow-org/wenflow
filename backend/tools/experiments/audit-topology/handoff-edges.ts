@@ -22,7 +22,7 @@
  * 用法：
  *   npx ts-node --transpile-only tools/experiments/audit-topology.ts --mode=handoff [--days=30] [--top=15] [--limit=200000] [--json]
  */
-import prisma from '../../../src/config/database';
+import telemetryPrisma from '../../../src/config/telemetry-database';
 import { loadOrchestrationFiles } from '../../../src/services/field-routing/orchestration-file';
 import {
   aggregateHandoffEdgeUsage,
@@ -76,7 +76,7 @@ export async function runHandoffEdges() {
   const since = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000);
 
   const [rows, stages] = await Promise.all([
-    prisma.agent_call_logs.findMany({
+    telemetryPrisma.agent_call_logs.findMany({
       where: { calledAt: { gte: since } },
       select: { callerAgent: true, agentId: true, success: true, calledAt: true },
       orderBy: { calledAt: 'desc' },

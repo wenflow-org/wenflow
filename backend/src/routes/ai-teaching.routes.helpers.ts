@@ -648,4 +648,16 @@ export const handleStreamingSession = async (
   }
 };
 
+/** 错误对象上的 code 字段（保持旧有可选链读取语义，避免手写宽类型）。 */
+export const readErrorCode = (error: unknown, fallback: string): string => {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : fallback;
+};
+
+/** 从业务结果中安全读取数字 revision（缺失/非数字回落 null）。 */
+export const readRevision = (value: unknown): number | null => {
+  const revision = (value as { revision?: unknown } | null | undefined)?.revision;
+  return typeof revision === 'number' ? revision : null;
+};
+
 // 应用认证中间件

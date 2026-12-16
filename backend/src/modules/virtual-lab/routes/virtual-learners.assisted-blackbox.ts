@@ -14,7 +14,7 @@ import { findSessionById, findSessionsForTerminate } from '../services/virtual-s
 import { createSessionForProfile, SIMULATION_FRICTION_BUDGETS, parseJson } from '../../../modules/virtual-lab/session-factory';
 import type { StageResults } from '../../../modules/virtual-lab/vlab-types';
 import { asErrorLike } from '../../../modules/virtual-lab/vlab-types';
-import { sendVirtualSessionError } from '../../../routes/admin/virtual-session-http';
+import { sendVirtualSessionError } from '../../../core/virtual-session-http';
 import { validateBody } from '../../../core/validation';
 import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../../core/app-error';
 import {

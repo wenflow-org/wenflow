@@ -12,9 +12,9 @@
 import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
-import { getSimulatedAsOf } from '../../modules/virtual-lab/services/simulation-clock-context';
+import { getSimulatedAsOf } from '../../core/clock';
 import { now as clockNow } from '../../core/clock';
-import { resolveUserSimulatedNow } from '../../modules/virtual-lab/services/simulation-clock-resolver';
+import { resolveUserSimulatedNow } from '../../core/simulation-clock-resolver';
 
 export const DISTRESS_ABANDON_EVIDENCE_TYPE = 'session:distress_abandon';
 export const DISTRESS_RECOVER_HOURS = 72;

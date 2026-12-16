@@ -1,5 +1,5 @@
 import { calculateCognitiveEngagement, CognitiveEngagementInput } from '../learning/cognitive-engagement.service';
-import { calculateLSS as calculateDisplayLss } from '../metrics/LearningMetricService';
+import { calculateLSS as calculateDisplayLss } from '../../core/learning-metric-formula';
 import type { LearningSignal, ProgressMetrics } from '../../agents/protocol';
 
 const THRESHOLDS = {
