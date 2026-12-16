@@ -112,7 +112,8 @@ backend/            Node.js + Express + TypeScript 后端
     gateway/        OpenAI 兼容模型网关
     routes/         HTTP 路由（用户端 / 管理端）
     services/       领域服务与数据访问
-    virtual-lab/    虚拟学习者实验室
+    core/           跨层基础协议（错误/校验/时钟/租约/共享 HTTP 工具）
+    modules/virtual-lab/ 虚拟学习者实验室（仿真域物理隔离模块）
     events/         持久化事件与 outbox
     scripts/        正式工具：门禁 / 只读审计 / 探针 / 回填 / 运维
   prisma/           主库 schema 与 migrations；system/ 为 System DB

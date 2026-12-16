@@ -21,7 +21,7 @@
 运行方式 ──────┴── blackbox-api 链：黑盒实验（step / observe / evaluate / checkpoint）
 ```
 
-- 模式开关：`backend/src/virtual-lab/session-mode.ts` → `'assisted' | 'blackbox-api'`（互斥，混用会抛 `VirtualSessionModeError`）。
+- 模式开关：`backend/src/modules/virtual-lab/session-mode.ts` → `'assisted' | 'blackbox-api'`（互斥，混用会抛 `VirtualSessionModeError`）。
 - 关键点：系统由 LLM **扮演**学习者，与真实的 Goal / Path / 教学 agent 对话（§6）。
 
 ---
@@ -130,7 +130,7 @@ learnerMemory: ← 长期记忆注入（见 §7）
 
 ## 7. 记忆（三链统一）
 
-`backend/src/virtual-lab/learner-memory.ts`：
+`backend/src/modules/virtual-lab/learner-memory.ts`：
 
 - **写**：课后把知识看板回写画像（`mastered → knownConcepts`；`review/learning → struggleConcepts`）；任务结算登记已完成事项（`recentCompleted`）。
 - **读**：`buildLearnerMemorySnapshot(userId)` → `{mastered, dueReview（memory_traces 到期点）, recentCompleted, …}`。
@@ -244,11 +244,11 @@ persona.availableTime / cognitiveLoadTolerance
 |---|---|
 | 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/modules/virtual-lab/routes/virtual-learners.ts` |
 | 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/modules/virtual-lab/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
-| 记忆三链统一 | `backend/src/virtual-lab/learner-memory.ts` |
+| 记忆三链统一 | `backend/src/modules/virtual-lab/learner-memory.ts` |
 | 摩擦预算/隐性状态 | `backend/src/skills/virtual-learner-shared/schemas.ts` |
-| 故事→诉求传递 | `backend/src/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |
-| 会话模式/工厂/预算 | `backend/src/virtual-lab/session-{mode,factory,budget}.ts` |
-| 黑盒实验 | `backend/src/virtual-lab/blackbox-{runner,checkpoint}.ts` |
+| 故事→诉求传递 | `backend/src/modules/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |
+| 会话模式/工厂/预算 | `backend/src/modules/virtual-lab/session-{mode,factory,budget}.ts` |
+| 黑盒实验 | `backend/src/modules/virtual-lab/blackbox-{runner,checkpoint}.ts` |
 | 体量收敛（受 §10 影响） | `backend/src/services/learning/path-planning-hints.ts` + `backend/src/skills/path-planning/index.ts` |
 
 ---

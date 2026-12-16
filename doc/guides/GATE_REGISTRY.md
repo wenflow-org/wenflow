@@ -24,6 +24,20 @@
 | `test:integration` | 真实 DB 契约（Prisma 校验 / 事务 / 唯一约束 / outbox）；默认隔离到临时库，显式 `ALLOW_DB_INTEGRATION_ON_MAIN=1` 或显式非默认地址才用主库 | settled | 阻断 | 阻断 | — | 门控套件自身维护 |
 | `pipeline:map:check` | 生成物与源一致，且不依赖代码行号 | settled | 阻断 | 阻断 | — | 运行 `npm --prefix backend run pipeline:map` |
 | `agent-catalog` 读取 | 配置必须可解析；读/解析失败留痕，不静默重置 | settled | 阻断 | 阻断 | — | 修 BOM / 修解析 |
+| `route-input:check` | 路由 handler 在读取 `req.body` 前必须经过 Zod/等价校验 | settled | 阻断 | 阻断 | — | 基线只降不升 |
+| `route-error:check` | 路由错误统一走 `AppError` + 全局错误信封 | settled | 阻断 | 阻断 | — | 基线只降不升 |
+| `route-skill-coupling:check` | 路由层不得继续新增对 skills 实现的直接 import（存量按文件冻结） | provisional | 阻断 | 阻断 | skill 编排下沉 services 后复审 | `route-skill-coupling-baseline.json`，`--update` 只许收缩 |
+| `boundaries:check`（route-db） | 路由层不得直接访问主库/系统库/生成客户端 | settled | 阻断 | 阻断 | — | 0 基线，默不允许豁免 |
+| `telemetry:boundary:check` | 业务代码不得通过主库 prisma 直连遥测三表（须走 `telemetryPrisma`）；已扩圈到 services/scripts/tools/experiments/tools/ops/routes/agents/coordinators，并带 `--selftest` | settled | 阻断 | 阻断 | 独立遥测库启用后继续保持 | 确需直连须登记脚本白名单 |
+| `schema:sync:check` | 主库与遥测库重复定义的三张遥测表结构必须一致（含 `--selftest`） | settled | 阻断 | 阻断 | 独立遥测库启用后继续保持 | 同步修改 `prisma/schema.prisma` 与 `prisma/telemetry/schema.prisma` |
+| `layering:check` + `--selftest` | 目录级反向依赖与单文件体积棘轮（含 oversized 预算/历史 directionExempt） | settled | 阻断 | 阻断 | 基线只降不升 | `layering-budget-baseline.json`；增长需 `--update --allow-grow` 且受硬顶约束 |
+| `domain-coupling:check` | services 领域间 runtime import 只降不增（防 SCC 继续扩大） | provisional | 阻断 | 阻断 | 拆环出清后复审阈值/规则 | `service-domain-coupling-baseline.json`，`--update` 只许收缩 |
+| `skills-coupling:check` | skills 与 services 跨层 runtime / type-only 引用计数只降不增 | provisional | 阻断 | 阻断 | 拆环出清后复审阈值/规则 | `skills-services-coupling-baseline.json`，`--update` 只许收缩 |
+| `prompts:lineage:check` | `prompts/field-lineage.yaml` 与 TS 内置 `FIELD_LINEAGE` 兜底表一致，且 skillId 均在活跃清单 | settled | 阻断 | 阻断 | — | 以 YAML 为真源同步 TS 兜底表 |
+| `frontend filesize:check` | 前端非测试 `.vue/.ts/.css` 超 500 行文件只降不增 | provisional | 阻断 | 阻断 | 存量巨石拆完后复审 | `frontend/filesize-baseline.json`，`--update` 只许收缩 |
+| `frontend storage:access:check` | 前端不得裸调 localStorage/sessionStorage，统一走安全封装 | settled | 阻断 | 阻断 | — | 0 基线 |
+| `llm:calls:check` | 业务 LLM 调用统一走 `callPrompt`（仅 allowlist 例外） | settled | 阻断 | 阻断 | — | `check-llm-call-boundary.ts` 的显式 allowlist |
+| `gates:catalog:check` | 门控目录与遥测发射点一致，避免健康面缺失 | settled | 阻断 | 阻断 | — | 修改目录/发射点后同步登记 |
 
 ## 3. 迁移工具（不是门禁）
 

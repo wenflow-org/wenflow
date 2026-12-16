@@ -21,7 +21,7 @@
 | 变量 | 开启后失去了什么 | 读取点 |
 | --- | --- | --- |
 | `SKIP_PERMISSIONS_AUDIT` | 敏感存储权限审计不再校验（.env / 日志 / SQLite 文件权限） | backend/src/bootstrap/runtime-policy.ts |
-| `WENFLOW_ALLOW_MULTI_INSTANCE` | 单实例锁失效：限流与定时任务互斥失效，多实例写同一 SQLite 会互相踩 | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
+| `WENFLOW_ALLOW_MULTI_INSTANCE` | 单实例锁失效：限流与定时任务互斥失效，多实例写同一 SQLite 会互相踩 | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts |
 | `KC_PROMOTION_ALLOW_REAL` | 允许对真实用户执行概念晋升，直接改真实学习者的记忆数据 | backend/src/services/learner/KcPromotionService.ts |
 | `PATH_EVAL_BYPASS_GATES` | 路径产出绕过代码层质检门（范围/契约校验） | backend/src/skills/path-planning/index.ts |
 | `SKILLS_FILE_DISABLED` | 跳过 skills.yaml 户口簿校验（规格里的单版回滚点，不得长期开着） | backend/src/bootstrap/gateway.ts |
@@ -39,11 +39,9 @@
 | 变量 | 行为差异 | 读取点 |
 | --- | --- | --- |
 | `WENFLOW_TWO_STAGE_TEACHING` | 两阶段教学：先 reasoning 产 analysis，再 chat 产 reply | backend/src/skills/teaching-turn/index.ts |
-| `TEACHING_PRECHECK_MODE` | 课堂前检模式：`shadow`（默认，只判定 + 记遥测）/ `on`（注入 controls.precheck）/ `off` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_DECISION` | 旧开关：`1` = on / `0` = off（未设 MODE 时生效） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_PREFILTER_DISABLED` | 课堂前检跳过代码预过滤 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_PREFILTER` | 课堂前检预筛：`always`（默认，每轮都判）/ `hints`（旧白名单，实测漏掉 84.7% 学员发言） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_MAX_ATTEMPTS` | 单轮判定尝试次数（默认 shadow 2 / on 1）；提高会增加决策模型调用量 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MODE` | 课堂前检模式（配置驱动）：默认 `on`（决策模型接入即生效，未接入自动跳过）；`observe`/`shadow` 仅排障诊断；`off` 显式关闭 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_DECISION` | 旧开关：`0` = off（未设 MODE 时生效；其余回落默认 on） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
+| `TEACHING_PRECHECK_MAX_ATTEMPTS` | 单轮判定尝试次数（默认 2）；提高会增加决策模型调用量 | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | 重试退避基数（默认 600ms，按尝试次数线性放大） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_ARGUMENT_TASK_DECISION` | 论证判别改用决策模型 | backend/src/services/ai-teaching/teaching-argument-task.ts |
 | `RESPONSE_TRIAGE_DECISION` | 响应分诊改用决策模型 | backend/src/services/learning/response-triage.ts |
@@ -71,9 +69,9 @@
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
-| `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.ts<br>backend/src/services/agent-manifest.service.ts |
-| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/scripts/deploy-telemetry-schema.ts<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/log-retention.service.ts<br>backend/src/services/ttl-cleanup.service.ts |
-| `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
+| `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.ts<br>backend/src/services/agents/agent-manifest.service.ts |
+| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/services/platform/ttl-cleanup.service.ts |
+| `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/platform/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/sensitive-storage-permissions.service.ts |
 
@@ -103,7 +101,6 @@
 | `TEACHING_MESSAGES_MAX_PER_HOUR` | backend/src/routes/ai-teaching.routes.helpers.ts |
 | `TEACHING_PRECHECK_DECISION`（待复查） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_MAX_ATTEMPTS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
-| `TEACHING_PRECHECK_PREFILTER`（待复查） | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_RETRY_BACKOFF_MS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_SCHEMA_HYPOTHESIS_TIMEOUT_MS` | backend/src/services/ai-teaching/teaching-schema-hypothesis.ts |
 | `TEACHING_TEMPORAL_LONG_GAP_DAYS` | backend/src/services/ai-teaching/TeachingContextBuilder.ts |
@@ -131,7 +128,7 @@
 | `TRIAGE_CASE_DIR`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
 | `TRIAGE_RETRIES`（仅脚本） | backend/tools/experiments/eval-systemone.ts --eval=triage-v2 |
 | `USE_COMPILED_PROMPT`（待复查） | backend/tools/experiments/probe-confirm-intent.ts |
-| `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/virtual-lab/autopilot.service.ts |
+| `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
 | `WENFLOW_TWO_STAGE_TEACHING`（待复查） | backend/src/skills/teaching-turn/index.ts |
 
@@ -186,22 +183,22 @@
 | 变量 | 读取点 |
 | --- | --- |
 | `AUTOPILOT_CONCURRENCY_LIMIT` | backend/src/modules/virtual-lab/services/virtual-lab-settings.service.ts |
-| `AUTOPILOT_PATH_WAIT_LIMIT_MS` | backend/src/virtual-lab/autopilot.types.ts |
-| `BLACKBOX_FLOW_MAX_PATH_SWITCHES` | backend/src/virtual-lab/blackbox-runner.errors.ts |
-| `BLACKBOX_PATH_MAX_RETRIES` | backend/src/virtual-lab/blackbox-runner.errors.ts |
-| `BLACKBOX_STALE_COMMAND_MS` | backend/src/virtual-lab/blackbox-runner.errors.ts |
-| `VIRTUAL_LAB_FINALIZE_TIMEOUT_MS` | backend/src/virtual-lab/platform-user-adapter.ts |
-| `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/virtual-lab/platform-user-adapter.ts |
-| `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/virtual-lab/builtin-learners/loader.ts |
+| `AUTOPILOT_PATH_WAIT_LIMIT_MS` | backend/src/modules/virtual-lab/autopilot.types.ts |
+| `BLACKBOX_FLOW_MAX_PATH_SWITCHES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
+| `BLACKBOX_PATH_MAX_RETRIES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
+| `BLACKBOX_STALE_COMMAND_MS` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
+| `VIRTUAL_LAB_FINALIZE_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
+| `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
+| `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/modules/virtual-lab/builtin-learners/loader.ts |
 | `VIRTUAL_LEARNER_PROXY_CONFIRM` | backend/src/modules/virtual-lab/coordinators/simulation.execution.step.ts |
 | `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/rpm-limit-config.service.ts |
 | `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
 | `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
 | `VIRTUAL_PATH_REVIEW_EXPERIMENT`（待复查） | backend/src/services/learning/generation/path-generation.core.ts |
 | `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
-| `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
-| `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/virtual-lab/session-reclaim.service.ts |
-| `VLAB_STALE_SESSION_HOURS` | backend/src/virtual-lab/session-reclaim.service.ts |
+| `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
+| `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
+| `VLAB_STALE_SESSION_HOURS` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
 
 ## 9. 知识图谱 / 复习 / 向量
 

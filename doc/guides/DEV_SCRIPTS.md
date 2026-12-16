@@ -131,6 +131,13 @@ node scripts/<名字>.mjs [参数]
 | `check-constants-provenance.ts` | 常量出处 | `constants:check` |
 | `check-prompt-runtime-contract-metadata-parity.ts` | 运行时契约元数据 parity | `prompts:runtime-contract:check` |
 | `check-route-db-boundary.mjs`（在 `backend/scripts/`） | 路由层不得直连 DB | `boundaries:check`（`--update` 仅允许收缩） |
+| `check-telemetry-db-boundary.mjs`（在 `backend/scripts/`） | 业务/脚本/工具层不得用主库直连遥测三表 | `telemetry:boundary:check` / `:selftest` |
+| `check-schema-sync.mjs`（在 `backend/scripts/`） | 主库与遥测库重复遥测表结构一致 | `schema:sync:check` / `:selftest` |
+| `check-services-layering.mjs`（在 `backend/scripts/`） | 目录反向依赖与单文件体积棘轮 | `layering:check` / `:selftest`（`--update` 只许收缩） |
+| `check-service-domain-coupling.mjs`（在 `backend/scripts/`） | services 域间 runtime import 只降不增 | `domain-coupling:check` / `:update` |
+| `check-skills-services-coupling.mjs`（在 `backend/scripts/`） | skills 与 services 跨层 runtime/type-only 引用棘轮 | `skills-coupling:check` / `:update` |
+| `check-field-lineage.ts` | `field-lineage.yaml` 真源与 TS 兜底表一致且 skillId 活跃 | `prompts:lineage:check` |
+| `check-route-skill-coupling.mjs`（在 `backend/scripts/`） | 路由层直接 import skills 的存量按文件冻结、只降不增 | `route-skill-coupling:check` / `:update` |
 
 > 注：上表中若干门禁（constants / core-fields-sync / core-hash-parity / yaml-vocabulary / runtime-contract / agent-snapshots）的核心实现位于 `backend/src/services/prompt-manifest/`，脚本作为 CLI 入口调用。
 

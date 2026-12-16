@@ -106,7 +106,7 @@ scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→
 
 ### 4.1 manifest 登记（F12：mainline/handler-only 必须登记，kind=skill）
 
-`backend/src/services/agent-manifest.service.ts` 的 `AGENT_MANIFEST` 数组追加（对照既有 skill 条目）：
+`backend/src/services/agents/agent-manifest.service.ts` 的 `AGENT_MANIFEST` 数组追加（对照既有 skill 条目）：
 
 ```ts
 {
@@ -204,6 +204,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 | `prompts:reachability:check` | 编排文件 routing 可达性静态声明与基线一致（`manual`/`external` 或 `auto` 入口登记） | error |
 | `prompts:fields-sync:check` | core fields 与 编排产出行：缺项（error）/ 孤儿（warn）/ 类型不一致（error） | 见上 |
 | `prompts:threshold-coupling:check` | 提示词文本 与 代码常量阈值耦合（memory-curator 阈值、teaching-wrapup 档位锚点等） | error |
+| `prompts:lineage:check` | `prompts/field-lineage.yaml` 真源与 TS 内置兜底表一致，且 skillId 均在活跃清单 | error |
 
 > `prompts:payload-prefix:check:strict` 依赖真实调用遥测（`prompt_call_logs`），不在干净空库的 `prompts:check:all` 中执行。发布后或本地已有实际对话/课堂样本时，单独在 `backend/` 运行；任一已声明 skill 没有可解析样本或最新载荷的稳定段键序违规，都会非零退出。无遥测环境可用报告模式 `npm run prompts:payload-prefix:check` 查看覆盖率。
 
