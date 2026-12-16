@@ -41,6 +41,11 @@
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('back')">返回学习路径</button>
         </ImmersiveMenu>
       </header>
+      <!-- 长报告图片版提示（2026-12-16 按钮级走查 P2）：只在“展开全文会超出画布”的导出瞬间出现，
+           让导出的摘要图自带说明；正常短报告仍整篇展开、不出现此提示。 -->
+      <div v-if="exportTranscriptOmitted" class="evaluation-export-note" role="note">
+        图片版仅导出报告摘要。课堂回看共 {{ transcriptTotalCount }} 条记录未展开，完整内容请用「打印或另存为 PDF」。
+      </div>
 
       <!-- 页内目录条 2026-11-06 撤除：模块合并 + 高度压缩后报告只剩 ~1.5 屏，右侧常驻的
            9 项锚点条比它索引的内容还长；章节自己就在一屏内，滚动定位的价值不抵它的视觉噪声。 -->
@@ -402,6 +407,14 @@ const sessionDetail = ref<SessionDetail | null>(null);
 const pollTimer = ref<number | null>(null);
 const reportRef = ref<HTMLElement | null>(null);
 const exportingImage = ref(false);
+/** 仅图片导出瞬间为 true：长报告折叠课堂回看后，导出的摘要图里带一条说明。 */
+const exportTranscriptOmitted = ref(false);
+/* 单张 PNG 的保守安全上限：Chromium 单边约 32767px、总面积约 268M；
+   这里留一半余量，也避开移动 WebKit 的 16M 像素上限。页面在 1920 视口
+   实测 2735px 高 → ×2 = 5470px，正常摘要远低于上限。 */
+const EXPORT_IMAGE_SCALE = 2;
+const MAX_EXPORT_CANVAS_SIDE = 16000;
+const MAX_EXPORT_CANVAS_AREA = 64_000_000;
 const completeTaskBusy = ref(false);
 /** 结算门禁（末问未答/小测未闭合/契约未达）时的可执行提示；null 表示无阻断。
  *  与课堂页共用同一份 code → 文案映射（见 views/learner/closureGate.ts）。 */
@@ -635,7 +648,8 @@ const toTs = (value: unknown): number => {
 /* 当堂对话默认**整块折叠**（2026-11-06 走查）：用户刚从课堂出来，进报告页是看总结的，
    不是把聊天记录再读一遍。此前默认铺开最近两条（长讲解一条就几百字），底部这个模块
    仍然占掉小半屏且没有"可以收起来"的预期。现在只有标题行 + 一颗展开按钮。
-   导出图片/打印前会临时全展开，避免导出的报告缺内容。 */
+   导出图片/打印前会临时全展开，避免导出的报告缺内容；若展开后超过单张 canvas
+   上限，图片版折叠回看并在导出图顶部说明，完整内容由打印/PDF 承接。 */
 const transcriptExpanded = ref(false);
 const transcriptEntries = computed<TranscriptEntry[]>(() => {
   // 白板快照去重（2026-11-04 用户反馈「看图都是一张图」）：直播时每回合内联当前板快照
@@ -1316,38 +1330,74 @@ const getExportFilename = () => {
   return `${safeTopic}-${date}`;
 };
 
+
+/** 展开全文后按 2× 截图会超过浏览器单张 canvas 上限？无布局的测试环境（0）按不超限处理。 */
+const exportCanvasWouldOverflow = (el: HTMLElement) => {
+  const width = el.scrollWidth;
+  const height = el.scrollHeight;
+  if (width <= 0 || height <= 0) return false;
+  const canvasWidth = Math.ceil(width * EXPORT_IMAGE_SCALE);
+  const canvasHeight = Math.ceil(height * EXPORT_IMAGE_SCALE);
+  return canvasWidth > MAX_EXPORT_CANVAS_SIDE
+    || canvasHeight > MAX_EXPORT_CANVAS_SIDE
+    || canvasWidth * canvasHeight > MAX_EXPORT_CANVAS_AREA;
+};
+
 const exportImage = async () => {
   if (!reportRef.value || exportingImage.value) return;
   exportingImage.value = true;
-  const collapsedForExport = await expandTranscriptForExport();
+  const transcriptWasExpanded = transcriptExpanded.value;
+  const expandedForExport = await expandTranscriptForExport();
+  let collapsedForCanvasLimit = false;
   /* html2canvas-pro 不识别 CSS zoom：报告在 .v2-page 内（≥1600 视口 zoom 1.08–1.3），
      它会拿视觉 rect 当布局坐标，导出图按 1/zoom 缩小、右侧留白或被裁。导出期间把
      页面 zoom 摘掉（还原后无痕），截完再恢复。 */
   const zoomHost = reportRef.value.closest('.v2-page') as HTMLElement | null;
   try {
+    await nextTick();
+    /* 2026-12-16 按钮级走查 P2：完整展开长课回看后（实测 66,385px 高），2× 画布达
+       3150×131,638，超过浏览器上限，toDataURL 返回 data:,（下载 0 字节却提示成功）。
+       超限时图片版退回摘要：临时折叠课堂回看并明确告知，仍保留摘要/掌握度/反馈等报告主体；
+       完整对话继续走打印/PDF（支持分页，不受单张画布限制）。 */
+    if (exportCanvasWouldOverflow(reportRef.value)) {
+      if (transcriptExpanded.value) {
+        transcriptExpanded.value = false;
+        collapsedForCanvasLimit = true;
+        await nextTick();
+      }
+      exportTranscriptOmitted.value = true;
+      await nextTick();
+    }
     if (zoomHost) {
       zoomHost.style.setProperty('zoom', '1');
       await nextTick();
     }
     const { default: html2canvas } = await import('html2canvas-pro');
     const canvas = await html2canvas(reportRef.value, {
-      scale: 2,
+      scale: EXPORT_IMAGE_SCALE,
       useCORS: true,
       // 取当前主题画布色（暗色下导出也跟随暗色）；--canvas 全局必有值，去掉了旧 hex 死兜底
       backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
       logging: false,
     });
+    const dataUrl = canvas.toDataURL('image/png');
+    /* 空 canvas 的 toDataURL 是 data:,；绝不能继续触发下载并提示成功。 */
+    if (!dataUrl || !dataUrl.startsWith('data:image/png')) {
+      throw new Error('图片生成失败，请改用「打印或另存为 PDF」');
+    }
     const link = document.createElement('a');
     link.download = `${getExportFilename()}.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.href = dataUrl;
     link.click();
-    toast.success('图片已导出');
+    toast.success(exportTranscriptOmitted.value ? '报告较长，已导出摘要图片；完整回看请用「打印或另存为 PDF」' : '图片已导出');
   } catch (err: any) {
     toast.error(err?.message || '导出图片失败');
   } finally {
+    exportTranscriptOmitted.value = false;
+    if (collapsedForCanvasLimit && transcriptWasExpanded) transcriptExpanded.value = true;
+    else if (expandedForExport) transcriptExpanded.value = false;
     if (zoomHost) zoomHost.style.removeProperty('zoom');
     exportingImage.value = false;
-    if (collapsedForExport) transcriptExpanded.value = false;
   }
 };
 
@@ -1450,6 +1500,18 @@ onUnmounted(() => {
   border-radius: var(--wf-radius-lg);
   background: color-mix(in srgb, var(--amber) 8%, var(--surface));
   color: var(--ink);
+}
+
+/* 长报告图片版说明（只在导出瞬间显示并进入图片） */
+.evaluation-export-note {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line));
+  border-radius: var(--wf-radius-lg);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  color: var(--ink);
+  font-size: var(--mk-fs-body);
+  line-height: 1.65;
 }
 
 .evaluation-degraded strong {

@@ -638,7 +638,12 @@ function toggle() {
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
 }
 function onDocClick(e: MouseEvent) {
-  if (open.value && rootRef.value && !rootRef.value.contains(e.target as Node)) closePanel();
+  /* 通知「加载更多」点击后 notifLoading 会立刻清空旧列表，被点的 .nc__more 已从 DOM
+     移除；此时 contains(e.target) 为 false，会把面板误判成点了外部而关闭（2026-12-16
+     按钮级走查 P3）。事件派发时保存的 composedPath 仍含 .nc 根节点，用它判断来源。 */
+  if (!open.value || !rootRef.value) return;
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+  if (!path.includes(rootRef.value) && !rootRef.value.contains(e.target as Node)) closePanel();
 }
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') closePanel();

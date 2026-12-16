@@ -404,6 +404,9 @@
      v2.css 全局 .v2-page { padding-bottom:72px } 为底部导航让位，此处保留。
      入口态同桌面档一并不锁：那一页有页脚，锁高会把页脚裁掉。 */
   .goal.goal:not(.goal--entry) { height: calc((var(--vvh, 100dvh) - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1)); min-height: 0; flex: 0 0 auto; overflow: hidden; }
+  /* 2026-12-16 同 1101+ 档修复：≤1100 会话态同样是锁高滚动容器；sticky top 若再取
+     --wf-anb-h 会在 1024 等宽度再下移一整个横幅高（实测 nav y=82–143 遮住工作区顶部）。 */
+  .goal.goal:not(.goal--entry) > .v2nav-bar { top: 0; }
   .goal .work {
     grid-template-columns: 1fr;
     /* 信息面板在移动端改绝对定位（零占位锚点），chat 独占整行撑满 */

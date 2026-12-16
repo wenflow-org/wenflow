@@ -39,9 +39,10 @@ const NOTIFS = [
   }
 ];
 
-async function mountCenter() {
+async function mountCenter(attachTo?: HTMLElement) {
   const linkStub = { props: ['to'], template: '<a :href="to"><slot /></a>' };
   const w = mount(V2NotifCenter, {
+    attachTo,
     global: { stubs: { 'router-link': linkStub, RouterLink: linkStub } }
   });
   await flushPromises();
@@ -214,5 +215,47 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(w.text()).toContain('AI 任务记录加载失败');
     expect(w.find('.nc__empty--error .nc__retry').exists()).toBe(true);
     expect(w.text()).not.toContain('暂无 AI 任务');
+  });
+
+  it('加载更多时被点的 .nc__more 被 loading 移出 DOM，点外关闭不应误关面板', async () => {
+    const page = (from: number) => Array.from({ length: 10 }, (_, i) => ({
+      id: `n${from + i}`, title: `通知 ${from + i}`, body: '正文', kind: 'system',
+      link: null, isRead: true, createdAt: '2026-11-11T08:00:00Z'
+    }));
+    api.get.mockImplementation((url: string, cfg?: { params?: { page?: number; limit?: number } }) => {
+      if (String(url).includes('/notifications')) {
+        if (cfg?.params?.limit === 1) return Promise.resolve({ data: { unread: 1 } });
+        return Promise.resolve({
+          data: { items: (cfg?.params?.page ?? 1) === 1 ? page(0) : page(10), pagination: { total: 20 }, unread: 1 }
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = await mountCenter(document.body);
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    expect(w.find('.nc__panel').exists()).toBe(true);
+    expect(w.find('.nc__more').exists()).toBe(true);
+
+    // 真实浏览器里 Vue 的 loading 更新会在目标事件与 document 冒泡监听之间移除 .nc__more；
+    // 这里用 root 冒泡监听移除被点的子元素，模拟“事件路径已固定、e.target 已脱离 DOM”。
+    const more = w.find('.nc__more').element as HTMLElement;
+    const root = w.find('.nc').element as HTMLElement;
+    const inner = document.createElement('span');
+    more.appendChild(inner);
+    root.addEventListener('click', () => inner.remove(), { once: true });
+    inner.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('.nc__panel').exists(), '加载更多不应把面板关掉').toBe(true);
+
+    // 真正的点外仍然关闭（不能为了修这个问题把文档点击全吞掉）
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.click();
+    await flushPromises();
+    expect(w.find('.nc__panel').exists()).toBe(false);
+    outside.remove();
+    w.unmount();
   });
 });
