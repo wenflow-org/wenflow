@@ -1,5 +1,8 @@
 # WenFlow 全仓结构调查报告（2026-12）
 
+> 类型：结果台账（全仓结构风险、量化基线与整改路线及落地记录）｜索引见 [doc/README.md](../README.md)。
+> 摘要：以 develop @ 6d69db455 为调查基线盘点 D0–D8 全仓结构与门禁，给出 Top 10 风险、量化指标、P0/P1/P2 路线图及本轮整改落地记录。
+
 > 调查基线：`develop` @ `6d69db455`（2026-12-16）
 > 工作区状态：调查时工作区含 111 项未提交改动（判定统一、卡库/管理端及本轮结构治理改动）；核心代码指标按当前工作区实测，基线提交与 dirty 明细见 `outputs/structure-audit/baseline.txt`。
 > 调查方式：只读调查；未修改业务源码、未写数据库、未执行迁移。
@@ -15,8 +18,8 @@
 |---|---|---|---|---|
 | 1 | P0 | 遥测分库边界只覆盖 services，脚本/tools 仍在主库查遥测三表 | `check-telemetry-db-boundary.mjs` 只扫 `src/services` + `modules/virtual-lab/services`；`src/scripts`、`tools/experiments`、`tools/ops` 等 14 个文件直接 `prisma.agent_call_logs/prompt_call_logs/llm_execution_attempts` 查询 | 扩展守卫扫描范围；脚本改用 `telemetryPrisma` 或显式豁免清单 |
 | 2 | P0 | 三库 schema 存在重复定义但无漂移门禁 | `schema.prisma` 59 models / `system` 14 / `telemetry` 3；三张遥测表在主库与 telemetry schema 中定义完全重复；`verify-prisma-clean-replay.ts` 只各库自校验，`adopt-prisma-baseline.ts` 仅 main/system；`.env.example` 遥测相对路径锚点错误 | 增加跨 schema 模型同步校验；补 telemetry baseline 工具；修正 env 示例与运行时锚点说明 |
-| 3 | P1 | services 域级强耦合，存在 24 个域组成的强连通分量 | 110 条跨域边 / 472 处 runtime import；SCC 包含 `ai-teaching/learner/learning/materials/memory/decision/jobs/gates/prompt-*` 等 24 域；高权重环如 `ai-teaching↔learner`（43/4）、`learning↔learner`（30/14） | 用图算法输出环路径和优先拆环边；按“共享内核/端口/事件”逐批解耦；域耦合棘轮只降不升 |
-| 4 | P1 | skills ↔ services 双向依赖未设防 | skills→services 84 处（另有 19 处 type-only）；services→skills 132 处（含 36 处 type-only）；`skills.forbid` 为空 | 冻结双向边计数；优先把纯函数/契约/状态仓储下沉 `core` 或接口端口；新增依赖需登记 |
+| 3 | P1 | services 域级强耦合，存在 24 个域组成的强连通分量 | 110 条跨域边 / 472 处 runtime import；SCC 包含 `ai-teaching/learner/learning/materials/memory/decision/jobs/gates/prompt-*` 等 24 域；高权重环如 `ai-teaching与learner`（43/4）、`learning与learner`（30/14） | 用图算法输出环路径和优先拆环边；按“共享内核/端口/事件”逐批解耦；域耦合棘轮只降不升 |
+| 4 | P1 | skills 与 services 双向依赖未设防 | skills→services 84 处（另有 19 处 type-only）；services→skills 132 处（含 36 处 type-only）；`skills.forbid` 为空 | 冻结双向边计数；优先把纯函数/契约/状态仓储下沉 `core` 或接口端口；新增依赖需登记 |
 | 5 | P1 | virtual-lab 物理隔离仍有跨层残留 | `services→virtual-lab` 12 条冻结反向依赖；`routes→virtual-lab` 8 文件；`skills→virtual-lab` 2、`agents/coordinators` 各 1；lab 对外依赖 utils 104 / services 98 / skills 58；`modules` 内 51 测试，旧目录仍有 44 个相关测试 | 明确“外部→lab”允许入口仅限 bootstrap/显式调用面；迁移旧路径测试；逐条消融冻结边 |
 | 6 | P1 | 前端巨石仍占主导，500 行棘轮只冻结未拆 | 前端 491 文件 / 180,062 行；超 500 行 111 个、超 1000 行 43 个；`views/admin` 187 文件 90,789 行（60/27）；top: `render.ts` 3452、`DataFlowGraph.vue` 3413、`V2LearningState.vue` 2851、`LearningEvaluationPage.vue` 2818、`SessionCockpit.vue` 2200 | 延续棘轮；先按“纯渲染/纯转换/composable/API”拆 top 20，禁止机械按行切分 |
 | 7 | P1 | skill/prompt 单一事实源分散在 6+ 处，且存在退役残留 | `prompts/core` 34 + `manifests` 34 + `orchestration` 5 + `skills.yaml` 38 条 + `field-lineage.yaml` + `skills/**` + `agent-manifest.service.ts`；3 个已退役 skill 目录仍在且仍被 `skills/index.ts` 导出；`field-lineage.yaml` 与 TS 内置表双源 | 保留外部 Prompt 内容修改口径；整理注册/加载链为明确单一入口；清理退役 skill 代码残留；补双源一致性门禁 |
@@ -76,8 +79,8 @@
 - `learner → memory 21`
 - `learning → materials 21`
 - `ai-teaching → learning 20`，反向 `learning → ai-teaching 5`
-- `learning → jobs 17`，双向 `jobs ↔ learning/learner/ai-teaching`
-- prompt 子环：`prompt-manifest ↔ prompt-lab`、`prompt-lab ↔ skill-registry/field-routing`
+- `learning → jobs 17`，双向 `jobs 与 learning/learner/ai-teaching`
+- prompt 子环：`prompt-manifest 与 prompt-lab`、`prompt-lab 与 skill-registry/field-routing`
 
 详细样本路径见 `outputs/structure-audit/graph-metrics.json`。
 
@@ -134,7 +137,7 @@
 ## 4. D0–D8 覆盖清单
 
 - **D0 仓库与工具链**：HEAD/脏文件/依赖版本已冻结；backend zod 4.6.7 与远端一致；脚本分布与 CI job（quality/fresh-deploy-health/test-backend/test-integration/test-frontend/coverage-merge/build）已盘点。
-- **D1 后端依赖与边界**：完成顶层 import 矩阵、服务域 SCC、skills↔services、virtual-lab 内外依赖、现有守卫盲区。
+- **D1 后端依赖与边界**：完成顶层 import 矩阵、服务域 SCC、skills与services、virtual-lab 内外依赖、现有守卫盲区。
 - **D2 文件规模**：完成 backend/frontend 行数分布、top 文件、超大基线覆盖/盲区；top 文件职责抽样已结合文件命名/依赖判断。
 - **D3 路由与契约**：完成路由数量/行数/handler/跨层 import、前端 API 体量、shared contracts 覆盖与缺口。
 - **D4 Skills/Prompts**：完成 skill 目录分类、退役残留、prompt 资产规模、7 处元数据源与双源 lineage。
@@ -152,9 +155,9 @@
    - 验收：只改主 schema 遥测表而不改 telemetry schema 时门禁失败；`prisma validate`/verify-clean 全绿。
 
 ### P1（结构性收口）
-3. **服务域 SCC 拆环**：基于 `service-domain-coupling-baseline.json` 和 import 图输出每个 SCC 的环路径，优先处理 `ai-teaching↔learner/learning`、`learner↔memory/learning`、`prompt-lab/skill-registry`；每批只解一条双向边并同步更新基线。
+3. **服务域 SCC 拆环**：基于 `service-domain-coupling-baseline.json` 和 import 图输出每个 SCC 的环路径，优先处理 `ai-teaching与learner/learning`、`learner与memory/learning`、`prompt-lab/skill-registry`；每批只解一条双向边并同步更新基线。
    - 验收：跨域边数和 SCC 节点数下降；对应测试/typecheck 通过。
-4. **skills↔services 依赖规则**：为 skills 增加 forbid（至少不允许直接依赖 services 实现；必须通过 core/registry 端口），或先冻结 skills→services 计数（84/19 type）；清理 3 个退役 skill 导出与目录。
+4. **skills与services 依赖规则**：为 skills 增加 forbid（至少不允许直接依赖 services 实现；必须通过 core/registry 端口），或先冻结 skills→services 计数（84/19 type）；清理 3 个退役 skill 导出与目录。
    - 验收：新增 skills→services 依赖被拦截；退役目录引用清零。
 5. **virtual-lab 边界收口**：明确外部入口白名单（index/bootstrap/显式 routes/agent）；逐条消费 12 条冻结 services→virtual-lab 边（优先 `simulation-clock-resolver`、`log-retention`、`top-pack`/`prompt-manifest`）；把旧路径 44 个测试迁到模块或标记例外。
    - 验收：冻结边下降；旧路径测试清零或有明确豁免；bootstrap/agent/coordinator 依赖有文档契约。
@@ -202,10 +205,16 @@
 
 - **P0 遥测/schema**：`check-telemetry-db-boundary.mjs` 扩圈到 scripts/tools/routes/agents/coordinators 并配 selftest，13 个脚本/tools 迁 `telemetryPrisma`；新增 `check-schema-sync.mjs` 校验主库/遥测库三张重复表并接入 check:arch；`adopt-prisma-baseline` 补齐 telemetry；`.env.example` 路径锚点修正。
 - **P1 skills/lineage**：3 个退役 skill 目录/导出清零；新增 `skills-coupling:check`（当前 skills→services runtime=87/typeOnly=20，services→skills runtime=94/typeOnly=38）；`field-lineage.yaml` 与 TS 兜底表对齐为 32 条并新增 `prompts:lineage:check`。
-- **P1 分层与域耦合**：`directionExempt` 从 16 条降至 3 条（剩余为 learner-followup→story-chapter、topic-pack-validation→simulation.coordinator/session-factory）；`service-domain-coupling` 从 110 边/472 引用收缩为 100 边/444 引用（拆掉 plugins↔search、fetch↔plugins、prompt-composer↔prompt-lab、platform↔prompt-lab、learner↔metrics、field-routing↔prompt-lab/prompt-manifest、agents↔field-dispatcher 等环）；共享纯逻辑/类型下沉到 `src/core/` 并保留旧路径 re-export。
+- **P1 分层与域耦合**：`directionExempt` 从 16 条降至 3 条（剩余为 learner-followup→story-chapter、topic-pack-validation→simulation.coordinator/session-factory）；`service-domain-coupling` 从 110 边/472 引用收缩为 100 边/444 引用（拆掉 plugins与search、fetch与plugins、prompt-composer与prompt-lab、platform与prompt-lab、learner与metrics、field-routing与prompt-lab/prompt-manifest、agents与field-dispatcher 等环）；共享纯逻辑/类型下沉到 `src/core/` 并保留旧路径 re-export。
 - **P2 路由**：完成 `prompt-lab.ts`、`admin/field-routings.ts`、`ai-teaching.routes.ts`、`admin/memory-review.ts`、`learning.ts`、`admin/session-console.builders.ts`、`admin/platform.ts`、`admin/skills.ts` 拆分，主路由/新建文件均 ≤500 行；新增 `route-skill-coupling:check`，路由直接引用 skills 从 29 降至 20（4 个文件）。
 - **P2 前端**：完成 `teaching-figure/render.ts`、`views/admin/dataFlow.ts`、`DataFlowGraph.vue`、`LearningEvaluationPage.vue` 拆分，以及 `AdminGlossary.vue`/`AccessControl.vue`/`CardDeriveDialog.vue`/`MarketingNav.vue` 逻辑外提；同时 3 个 admin API 模块经契约迁移降行；前端冻结基线从 111 降至 99。
 - **P2 契约/测试口径**：`packages/contracts` 新增 virtual-learners/topic-packs/admin-security/admin-skills/admin-platform/ai-teaching/learning 等 DTO 并从 API 模块重导出；Jest 覆盖率配置显式排除 `tools/**`（测试仍由 roots 运行）。
 - **验证**：`check:arch`、`check:contracts`、`lint`、backend/frontend typecheck、`prisma:validate`、`prisma:migrate:verify-clean`、文档格式/死链、定向 Jest（96 路由套件/875 用例、123 受影响服务/工具套件/1241 用例等）与受影响 Vitest 均通过。
 
 仍保留的结构债务（已由门禁冻结、后续可继续整批收缩）：3 条 services→virtual-lab 分层豁免、100 条服务域耦合边、99 个前端超 500 行冻结文件，以及大量路由 handler 仍以同目录 handler 模块形式位于 `src/routes`（尚未全部下沉 services）。
+
+## 相关文档
+
+- [GATE_REGISTRY.md](../guides/GATE_REGISTRY.md)：门禁登记、状态与执行强度
+- [DEV_SCRIPTS.md](../guides/DEV_SCRIPTS.md)：脚本目录与工具索引
+- [doc/README.md](../README.md)：文档总索引
